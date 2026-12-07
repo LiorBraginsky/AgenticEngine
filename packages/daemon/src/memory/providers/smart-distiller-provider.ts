@@ -33,7 +33,7 @@ import { memDebug, previewStr } from "../debug-log.js";
 
 // ── Tunable constants (exported for unit tests) ────────────────────────────
 
-export const SMART_MODEL = "claude-haiku-4-5";
+export const SMART_MODEL = "claude-haiku-5-5"; // thinking:"disabled" below is valid on Haiku 5.5 only at effort <= high (default medium); no sampling params / prefill (400)
 /**
  * Cap on the LLM OUTPUT (the JSON delta op array). RUNWAY, NOT A CURE.
  * The v2-03 incremental path outputs ONE conversation's delta (new-tail ops), so the

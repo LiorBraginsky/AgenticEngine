@@ -56,7 +56,7 @@ tags: [notes, settings, config, inventory, arc]
 | Knob | Where | Now |
 |---|---|---|
 | `MEMORY_PROVIDER` | env | provider selection |
-| distiller model | `smart-distiller-provider.ts:36` | `claude-haiku-4-5` |
+| distiller model | `smart-distiller-provider.ts:36` | `claude-haiku-5-5` |
 | `SMART_MAX_TOKENS` | `…:46` | `4096` |
 | `SMART_DIGEST_MAX_MSGS_PER_THREAD` | `…:48` | `50` |
 | `RETRIEVE_SLICE_N` | `…:51`, `dumb-tail-provider.ts:9` | `20` (injected slice size) |

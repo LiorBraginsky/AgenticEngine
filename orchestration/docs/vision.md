@@ -1,146 +1,152 @@
 ---
 title: Vision
 status: living-document
-last-major-update: 2026-08-06
-tags: [vision, north-star]
+last-major-update: 2026-12-08
+owner: Lior (product decisions are his; agents propose, never decide)
 ---
 
 # Vision
 
-> **The OS layer for AI agents.**
-> Plugins ship widgets and tools, users program rituals, AI-powered services come to you.
->
-> *Mechanism: voice in, widgets out.*
+> **A voice companion that closes your tasks.**
+> You talk to it like a person. It remembers what you owe, prepares the next step while you are
+> away, and brings it back at the moment you can act. Widgets are its hands.
 
-**Alternate phrasings** (kept here as reference for different surfaces — landing page, pitch deck, README):
+Internal shorthand: **"a super Jarvis."** That is a metaphor for the team, never a product name or
+a marketing claim (it is someone else's trademark). The working product name is **AgenticEngine**.
 
-- *"Voice in. Widgets out. Plugins ship interfaces. Users program rituals."* (rhythm/mantra)
-- *"The OS layer where you speak to AI, see widgets, and pull in services through plugins."* (single sentence)
-- *"Your AI shell. Programmable in voice."* (dev-focused MVP positioning)
-
----
-
-## The world we want to live in
-
-Today, when you have a question or a small task, you do one of:
-
-- Open a new ChatGPT/Claude tab, type a paragraph, paste back a paragraph.
-- Open an app, navigate menus, do a thing, close it.
-- Ask Siri/Alexa/Google, get a one-shot fragile answer.
-
-All three are friction. The first treats AI as a destination. The second treats your machine as a museum of separate apps. The third treats voice as a parlor trick.
+This document is the product source of truth. If any other document disagrees with it, this one
+wins and the other one is a bug. Decisions below were made by Lior on 2026-12-07/08 after a model
+council review; the reasoning lives in project history, not here.
 
 ---
 
-## 🎯 THE NORTH-STAR HORIZON — conversation is the stream, widgets are the agent's hands
+## 1. The problem
 
-> **Recorded 2026-08-06 — Lior's own framing, deliberately set down in the vision doc rather than a backlog.**
-> This is the **destination**, not the next build. It changes **nothing** about what we are building now.
-> It exists so that nothing we build accidentally forecloses it.
+People who work alone at a computer carry dozens of small open loops: a reply they promised, a
+file they need to send, a decision they postponed, "remind me tomorrow". Today they either keep
+those loops in their head, scatter them across notes and to-do apps that never act, or ask a
+chatbot that forgets everything the moment the tab closes.
 
-### The end-state, in Lior's words
+Voice assistants exist (Siri, Gemini, ChatGPT voice), but they are one-shot: they answer and
+forget. A plain "voice assistant on the Mac" is already a commodity. What does not exist is a
+voice companion that **holds your unfinished work across days and actually finishes parts of it**.
 
-> **I talk with the agent in conversation mode.** I say something, it answers me — **and it shows me widgets.**
-> The **conversation is the main stream.** The **widgets are its hands** — what it uses to show me something,
-> or what we interact with together.
+## 2. What we build
 
-### Why this is being written down only now — and why it is NOT a pivot
+A **portable Engine** (the "heart") with a voice you talk to naturally, a memory that persists,
+and hands that act through widgets and connected services.
 
-When this project started, **there were no speech-to-speech implementations to look at.** By mid-2026 there are —
-native realtime speech-to-speech (sub-second, with barge-in) exists across multiple providers. The absence of this
-idea from the original framing had a reason, and that reason has expired. So this is a **horizon that became
-visible**, not a change of mind.
+1. **Natural realtime voice conversation is the core interface.** You speak, it answers out loud,
+   you can interrupt it mid-sentence. Text input exists as a quiet fallback, not as a chat app.
+2. **It closes tasks, not just answers questions.** It captures what you owe, drafts the reply,
+   prepares the file, reminds you at the right moment, and asks before anything leaves your
+   machine.
+3. **Memory is the moat.** It remembers people, projects and promises across days. You can always
+   see what it remembers, correct it, and make it forget. (Shipped; see [[memory]].)
+4. **Widgets are its hands.** When it needs to show you something or let you choose, it renders an
+   interactive widget next to the conversation. Any service can plug in as a widget through the
+   open **MCP Apps** standard (see [[adr/0021-widgets-are-mcp-apps]]).
+5. **The Engine is portable.** It runs on the Mac first. The same core later runs on mobile, on
+   home assistants, or hosted, with a thin platform adapter for each.
 
-### What this does NOT change — most of the concept survives intact
+## 3. The daily loop (what makes people use it every day)
 
-- **Widgets out stays.** This is not "voice replaces the visual answer." It is the **completion of
-  [[adr/0002-ui-as-tool-calls]]**: a widget *is* a tool call, so in a continuous conversation the speech carries the
-  dialogue and the tool calls render as widgets. Structurally that is what ADR-0002 already says.
-- **Agent-not-chatbot stays.** The stream is *spoken*, not a scrolling transcript. ADR-0012 decision 3 is untouched.
-- **Dual-modality, one behavioral contract** ([[adr/0012-conversation-and-memory-model]] decision 2) is not just
-  preserved — it is *strengthened*: a spoken turn and a typed turn remain the same thing underneath.
-- **The memory model is unaffected.** Super-chat, threads, transparency hatch — all orthogonal.
+"Viral" for us means **people want to use it every day**, not a share button.
 
-### What it eventually revises (do NOT touch these now)
+| Moment | What happens | Length |
+|---|---|---|
+| **Evening close** | You say what is open: "Wrapping up. Jo wants layout two, and nudge Dave about the invoice." | ~15 s of voice |
+| **Overnight prep** | The Engine prepares: links the file, drafts the nudge, queues tomorrow's reminder. Nothing is sent. | background, cheap models |
+| **Morning return** | When you sit down (and only if you allowed it), one short spoken line plus a card with the drafts, ready to approve. | under 10 s |
+| **Anytime errands** | During the day you just talk: "remind me at 3", "draft a reply to this", "what did I promise Anna?" | any time |
 
-- **[[adr/0007-voice-mvp-strategy]]'s accepted trade-off** — *"the answer is a widget, not a voice… actually aligns
-  with our positioning"*. In the end-state it becomes **widget AND voice**: voice carries the dialogue, the widget
-  carries the demonstrable artifact. The ADR's *MVP scope line* (push-to-talk, cloud-STT-first, no TTS) stands until
-  then; the trade-off sentence is what flips.
-- **The invocation model** — hotkey-per-turn ([[adr/0006-dual-hotkey-2zone-ux]]) versus an **open session**. These are
-  different interaction models, not a setting.
-- **Ephemeral sessions + eviction** ([[adr/0001-interaction-pattern]]) — a live conversation pins a session alive.
-  The same tension the [[widget-lifecycle-model]] already names for awaiting widgets, one level up.
+Rules of the loop:
+- The morning return is **short**: one sentence, a result, never small talk or guilt.
+- **Nothing leaves your machine without your approval** (sending an email, posting, paying).
+- Project switches during the day use the same mechanism as evening/morning ("leave this for
+  future me" / "where did I leave this?").
 
-### The two hard constraints, named now so they are not a surprise later
+## 4. Who it is for
 
-1. **The Claude API has no audio modality at all** (verified 2026-08-06: text · images · PDF; no audio block, no
-   realtime endpoint). Claude's own "voice mode" is dictation in Anthropic's *apps*, not an API capability. So a
-   native speech-to-speech lane means **a different model drives the voice loop**, or a cascaded
-   STT→LLM→TTS pipeline with its own turn-taking layer keeps Claude as the brain at a higher latency floor.
-2. **Two postures take the hit:** subscription-first ([[adr/0011-llm-auth-and-subscription-strategy]]) — realtime is
-   metered, on the order of cents per minute — and the egress posture
-   ([[adr/0017-embedding-provider-plane-and-egress-posture]]) — a realtime lane streams a **live microphone** to a
-   third party, which is the opposite of the local-first stance we just shipped for embeddings.
+**First segment: anyone who works solo on a Mac** (freelancers, consultants, founders, designers,
+students, remote employees): people with many open loops and no assistant.
 
-### What it authorizes right now: nothing
+Not first: teams and enterprise, children (the product is 18+), people without a Mac (mobile comes
+later through the portable core).
 
-No build, no chunk, no ADR edit, no provider switch. **The current direction continues unchanged** (see
-[[roadmap]] — the conversational-surface arc). The cheapest honest next step, whenever it comes, is a **throwaway
-spike outside the product** to answer one question: *is this AgenticEngine's product, or just someone else's
-impressive demo?* Everything downstream of that is a §5.2 north-star decision, and Lior's alone.
+## 5. Languages
 
-In **the AgenticEngine world**:
+1. **English** first: product copy, default voice, tests.
+2. **Ukrainian** second: Lior's own daily language, must work well in conversation and memory.
+3. **Russian** third.
+4. Later, ideally any language the voice and brain models support.
 
-- **You speak when your hands are busy. You type when others are around.** The agent is one hotkey away in both modes.
-- **The agent's answer is a thing you can touch** — a color picker for a color question, a flight selector for a travel question, a chart for a data question. Reading paragraphs is the fallback, not the default.
-- **The agent learns your rituals.** Once you teach it "every Monday morning, brief me on the week," it survives there. You don't reopen anything.
-- **The ecosystem extends naturally.** Want music control? Install the Spotify plugin — it brings its own player widget. Want weather? Plugin brings its own forecast widget. The AI doesn't just *act* — it *speaks the visual language* of each domain.
+The product is **not positioned** as a Ukrainian-language app. Language is a user setting with
+auto-detection; nothing in the core may assume one language (memory already handles cross-script
+facts, see [[memory]]).
 
----
+## 6. Presence: character, orb, or voice only
 
-## Who it is for
+- The user picks a **presence**: one of **3-4 preset characters**, a minimal **orb**, or
+  **voice-only** (nothing on screen). Any of them can be hidden with one click.
+- No avatar editor at the start. Presets are the place to invest craft.
+- The character never changes what the Engine can do; it is a skin over the same behavior.
 
-**Primary persona: the prosumer-developer hybrid.**
+## 7. Speaking first (proactivity)
 
-People who:
-- Live with their computer (5-8+ hours a day),
-- Already extend their tools (Raycast extensions, iOS Shortcuts, Obsidian plugins, Notion templates, VS Code extensions),
-- Don't necessarily write code professionally — but **can declaratively describe behavior**,
-- Are tired of context-switching to AI tabs.
+The agent is **silent by default**. It may speak first only through an explicit **permission
+ladder** the user controls (see [[adr/0022-proactivity-permission-ladder]]):
 
-**Secondary persona: AI-curious mainstream users** — who want one consistent place to ask their machine to do things, without learning a new app per task.
+- Separate permissions to *remember*, to *prepare a draft*, and to *speak aloud*.
+- It speaks first only on a trigger the user armed (scheduled reminder, morning return, resuming
+  a project with a pending handoff). Opening the laptop alone never qualifies.
+- **Never** during a call, screen sharing, presentation, macOS Focus/Do Not Disturb, quiet hours,
+  or when the microphone or camera is in use by another app. When unsure, it shows a silent card.
+- **No camera.** No continuous open-mic listening.
+- Every spoken cue can answer "why did you speak?" and offers "mute today" / "never for this".
 
-**Not the target (yet):**
-- Enterprise teams (different sale, different concerns).
-- Mobile-first users (desktop-first by design — overlay UX requires a windowed OS).
-- Hardcore voice-only users (we serve voice, but visual is primary).
+## 8. Settings
 
----
+Very flexible, but with good defaults so that **install and use** works with zero setup beyond
+sign-in. Everything behavioral (voice, presence, language, proactivity, which models, which
+services) is a setting; the defaults are opinionated. See [[architecture]] §Config.
 
-## What success looks like
+## 9. Product principles (use these to settle arguments)
 
-In rough order of ambition:
+1. **Voice first, never voice only.** Speak by default; widgets show what voice cannot.
+2. **Close the loop.** Prefer features that finish a task over features that talk about it.
+3. **Trust over cleverness.** Visible memory, approvals before side effects, honest "I don't know".
+4. **Short.** Spoken output is brief; the card carries the detail.
+5. **Lightweight.** Install and use. No heavy local model setup required for the default path.
+6. **Provider-agnostic.** Any model provider can fill any role (local, OpenAI, Anthropic, Chinese
+   providers...). No single vendor is load-bearing.
+7. **Private by default.** Memory lives with the user. Anything that leaves the device is named
+   and consented to (see [[adr/0017-embedding-provider-plane-and-egress-posture]]).
+8. **Costs are a feature.** The free tier must not burn cloud money per user; expensive realtime
+   voice is metered or bring-your-own-key.
 
-1. **6 months:** Lior uses it daily for at least one personal workflow that doesn't exist in any other tool.
-2. **12 months:** 3rd-party plugin authors publish widgets and earn organic adoption.
-3. **24 months:** "Ritual" becomes a recognized concept — people share their `.ritual` files like they share dotfiles today.
-4. **36 months:** AgenticEngine is the answer to "where do I run my AI?" the way `cron` is the answer to "where do I schedule things?"
+## 10. What we are NOT
 
----
+- **Not a chatbot or chat app.** There is a conversation history you can look at, but the product
+  is the voice + the closed tasks, not a scrolling transcript.
+- **Not an emotional-companion app.** Warmth is welcome; the promise is follow-through.
+- **Not a launcher or command palette.**
+- **Not a closed ecosystem.** Integrations use open standards (MCP, MCP Apps).
+- **Not a heavy local-AI install.** Local models are an option, never a requirement.
 
-## Anti-vision (what we are NOT)
+## 11. How we will know it works
 
-- **Not a chat app.** No persistent chat scrollback as the primary surface.
-- **Not a Raycast clone.** Raycast is a launcher. We are an interaction layer for AI conversations + UI generation.
-- **Not closed.** Plugin ecosystem is core, not bolted on.
-- **Not voice-only.** Voice is one mode. Visual response is the moat.
-- **Not cloud-hosted.** Engine runs on the user's machine. Cloud is opt-in for specific features later.
-
----
+1. **Now:** Lior uses it every working day for the evening close and morning return, in English
+   and Ukrainian, on his Mac. Lior is the first tester; there is no separate manual
+   (Wizard-of-Oz) test.
+2. **Next:** people outside Lior's circle install it without help and are still using it after
+   30 days.
+3. **Then:** enough of them pay for the hosted tier that the unit economics hold (see
+   [[adr/0019-model-roles-and-provider-layer]] for cost guardrails).
 
 ## Related
 
-- [[concept]] — product thesis and four pillars of differentiation
-- [[architecture]] — how this vision becomes software
-- [[roadmap]] — phased path from concept to v1
+- [[architecture]]: how this becomes software
+- [[roadmap]]: the order we build it in
+- [[open-questions]]: what is still undecided
+- [[glossary]]: the words we use

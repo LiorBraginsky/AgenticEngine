@@ -1,199 +1,155 @@
 ---
-title: Architecture Overview
+title: Architecture
 status: living-document
-last-major-update: 2026-05-25
-tags: [architecture, system-design]
+last-major-update: 2026-12-08
 ---
 
-# Architecture Overview
+# Architecture
 
-This document captures the **high-level shape** of AgenticEngine. Detailed protocol specs, primitive definitions, and plugin authoring are in dedicated docs (forthcoming).
-
-For per-decision reasoning, see ADRs.
+How the [[vision]] becomes software. Each section says what **exists today** and what the
+**target** is, so nobody mistakes a plan for shipped code. Per-decision reasoning lives in the ADRs
+linked from each section.
 
 ---
 
-## System diagram
+## 1. Shape in one picture
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│                       USER'S MACHINE                                 │
-│                                                                      │
-│   ┌──────────────────────────────────────────────────┐               │
-│   │             AgenticEngine Daemon                  │               │
-│   │             (TypeScript on Bun)                   │               │
-│   │                                                   │               │
-│   │  ┌────────────┐  ┌──────────────┐  ┌───────────┐ │               │
-│   │  │ LLM Client │  │ Tool Registry│  │  Session  │ │               │
-│   │  │ (Anthropic │  │              │  │  Manager  │ │               │
-│   │  │  /OpenAI)  │  │ - MCP tools  │  │           │ │               │
-│   │  └─────┬──────┘  │ - UI tools   │  └───────────┘ │               │
-│   │        │         │ - Meta tools │                 │               │
-│   │  ┌─────▼──────┐  └──────────────┘  ┌───────────┐ │               │
-│   │  │  Reasoning │                    │   Cron    │ │               │
-│   │  │    Loop    │                    │  Scheduler│ │               │
-│   │  └────────────┘                    │ (Rituals) │ │               │
-│   │                                    └───────────┘ │               │
-│   │            WebSocket on localhost:7777            │               │
-│   └────────────────────────────┬──────────────────────┘               │
-│                                │                                      │
-│         ┌──────────────────────┼──────────────────────┐               │
-│         ▼                      ▼                      ▼               │
-│  ┌─────────────┐       ┌─────────────┐       ┌─────────────┐         │
-│  │   macOS     │       │  Web admin  │       │     CLI     │         │
-│  │  Overlay    │       │     tab     │       │   client    │         │
-│  │  (Tauri)    │       │ (localhost) │       │  (future)   │         │
-│  │             │       │             │       │             │         │
-│  │ - Hotkey    │       │ - Settings  │       │             │         │
-│  │ - Input     │       │ - Plugins   │       │             │         │
-│  │   panel     │       │ - History   │       │             │         │
-│  │ - Widgets   │       │ - Cron mgmt │       │             │         │
-│  │ - Voice STT │       │ - Devtools  │       │             │         │
-│  └─────────────┘       └─────────────┘       └─────────────┘         │
-│                                                                      │
-└─────────────────────────────────────────────────────────────────────┘
-
-External services (optional):
-  - OpenAI Whisper API (STT) — for cloud transcription
-  - Anthropic / OpenAI LLM APIs — for reasoning
-  - Third-party MCP servers (GitHub, Slack, Filesystem, ...) — for tools
+                         ┌──────────────────────────── ENGINE CORE (portable TS) ───────────────────────────┐
+  user speaks ──► ┌────────────┐   ask_engine   ┌──────────────┐   tools   ┌───────────────────────────┐ │
+  user hears ◄─── │ Voice lane │ ─────────────► │  Brain loop  │ ────────► │ Tool host                 │ │
+                  │ (realtime) │ ◄───────────── │ (reasoning)  │ ◄──────── │  • memory tools           │ │
+                  └────────────┘   result/say   └──────┬───────┘           │  • task/commitment tools  │ │
+                        │                              │                   │  • MCP servers + MCP Apps │ │
+                        │                ┌─────────────┼──────────────┐    └───────────────────────────┘ │
+                        │                ▼             ▼              ▼                                   │
+                        │          ┌──────────┐ ┌────────────┐ ┌────────────┐  ┌─────────────────────┐   │
+                        │          │  Memory  │ │ Scheduler  │ │  Policy    │  │ Model router        │   │
+                        │          │ (shipped)│ │ (loops,    │ │ (permission│  │ roles → providers   │   │
+                        │          │          │ │ reminders) │ │  ladder)   │  │ voice/brain/fast/…  │   │
+                        │          └──────────┘ └────────────┘ └────────────┘  └─────────────────────┘   │
+                        └──────────────────────────────────────────────────────────────────────────────────┘
+                                         ▲ one protocol (sessions, audio state, widgets)
+                    ┌────────────────────┼──────────────────────┬───────────────────────┐
+             ┌──────┴───────┐     ┌──────┴───────┐       ┌──────┴───────┐        ┌──────┴───────┐
+             │ Mac host     │     │ Mobile host  │       │ Home device  │        │ Hosted       │
+             │ (Tauri, now) │     │ (later)      │       │ (later)      │        │ (later)      │
+             └──────────────┘     └──────────────┘       └──────────────┘        └──────────────┘
+             mic/speaker, presence (character/orb), widgets (MCP Apps iframes), tray, settings, keychain
 ```
 
----
-
-## Key components
-
-### 1. **Engine Daemon** (core process)
-
-- **Runtime:** TypeScript on Bun. See [[adr/0004-typescript-bun-mcp]].
-- **Lifecycle:** Long-running daemon, started by `launchd` on macOS, on-demand activation.
-- **State:** In-memory session state + persistent plugin registry + persistent rituals.
-- **Transport:** WebSocket server on `localhost:7777`. See [[adr/0003-local-daemon-ws-architecture]].
-
-The daemon **owns**:
-- The LLM client(s).
-- The tool registry (backend tools via MCP + UI tools native).
-- Active session state for in-progress streaming sessions.
-- The cron scheduler that fires ritual triggers.
-
-The daemon **does NOT own** any UI rendering — it only emits tool-call events.
-
-### 2. **Tool Registry**
-
-Two categories, unified interface:
-
-**Backend tools** (MCP-spoken):
-- `web_search`, `read_file`, `run_shell_command`, `send_email`, etc.
-- Provided by MCP servers (built-in or installed plugins).
-- Synchronous from agent's perspective: call → result.
-
-**UI tools** (AgenticEngine-native protocol):
-- `show_color_picker`, `show_image_gallery`, `show_form`, `show_file_preview`, etc.
-- Declared by plugins via a typed schema (args, returns, ui description).
-- Asynchronous from agent's perspective: call → user-interaction → result (or cancellation).
-- See [[adr/0002-ui-as-tool-calls]] and [[adr/0005-ui-contract-closed-set]].
-
-**Meta tools** (special):
-- `create_plugin` — generates new plugins on user request.
-- `create_ritual` — saves a workflow as a recurring trigger.
-- `update_ritual`, `list_rituals`, etc.
-
-### 3. **Frontends** (multiple, parallel)
-
-Frontends are **independent clients** that connect to the daemon over WebSocket. Each frontend:
-- Subscribes to **a subset of events** relevant to its purpose.
-- Renders UI tool calls using its own native primitives.
-- Does NOT contain any LLM logic or tool definitions.
-
-**MVP frontends:**
-
-| Frontend | Tech | Purpose |
-|----------|------|---------|
-| **macOS Overlay** | Tauri (Rust shell + web renderer) | Primary interactive surface. Hotkey, input panel, widgets, voice. |
-| **Web admin tab** | Same web codebase, runs in browser | Settings, plugin management, history, cron management, devtools. |
-
-**Post-MVP:**
-- **macOS native overlay** (SwiftUI) — for premium native feel.
-- **CLI client** — for power users and scripting.
-- **iOS/Android** — via remote engine (requires hybrid cloud architecture; see [[adr/0003]]).
-
-### 4. **Plugin System**
-
-Plugins are **npm packages** that declare themselves via a custom `agentic-engine` field in `package.json`:
-
-```json
-{
-  "name": "agentic-plugin-spotify",
-  "agentic-engine": {
-    "backend-tools": ["./tools/play.ts", "./tools/search.ts"],
-    "ui-tools": ["./ui/now-playing.ts", "./ui/album-card.ts"],
-    "permissions": ["network:api.spotify.com", "oauth"]
-  }
-}
-```
-
-The daemon scans `~/.agentic-engine/plugins/` on startup and registers everything declared.
-
-**Plugin distribution** is an open question — see [[open-questions]].
-
-### 5. **Cron Scheduler (Rituals)**
-
-Rituals are **named, persistent, scheduled workflows**:
-
-```yaml
-name: "morning-brief"
-cron: "0 8 * * *"
-prompt: |
-  Check today's weather. Check my calendar.
-  Show me one summary widget with both.
-created-from: "user voice command 2026-05-25"
-```
-
-The scheduler:
-- Runs in the daemon process.
-- Triggers stored rituals at their cron times.
-- Each trigger starts a new session that proceeds like a user-initiated one — but with `inbound: cron` as the trigger source.
+The **Engine core** holds all behavior. A **host** owns only the device: audio I/O, rendering,
+OS signals (Focus, calls, idle), secure storage, autostart. See [[adr/0018-portable-engine-core]].
 
 ---
 
-## Cross-cutting concerns
+## 2. Repository layout (today)
 
-### Privacy & data ownership
+| Path | What it is | State |
+|---|---|---|
+| `packages/protocol` | Zod schemas for the host ↔ engine wire format | Exists. Turn-based envelopes; needs voice/session additions ([[adr/0020-realtime-voice-conversation]]). |
+| `packages/daemon` | The Engine today: Bun process, WS on `127.0.0.1:7777`, providers, memory, secrets | Exists. Core and Mac wiring are mixed in `index.ts`; to be split into `createEngine(config)`. |
+| `apps/overlay` | Mac host: Tauri 2 shell, text panel, widgets, Memory window, tray | Exists. No mic, no audio out, no presence, no settings screen yet. |
 
-- **Everything runs locally by default.** Sessions, history, plugin configs — all on the user's machine.
-- **External calls** (LLM API, web search) are opt-in per provider; user supplies their own API keys.
-- **Optional cloud sync** (post-MVP) is a separate layer; never required.
-
-### Security model (open)
-
-- Plugin code runs in the daemon process. Sandboxing strategy — TBD. See [[open-questions]].
-- API keys stored in macOS Keychain (or equivalent on other OSes).
-
-### Versioning
-
-- Engine + protocol use semver.
-- Plugins declare minimum engine version via `peerDependencies`.
-- UI primitives are versioned in lockstep with the engine; new primitives = minor version bump; removed primitives = major.
+Tests: `bun test` (~850), `bun run lint:strict`, `bun run typecheck`. See [[dev-runbook]].
 
 ---
 
-## Related ADRs
+## 3. Components
 
-- [[adr/0001-interaction-pattern]] — streaming session + inbound triggers
-- [[adr/0002-ui-as-tool-calls]] — UI is tools, not a separate output channel
-- [[adr/0003-local-daemon-ws-architecture]] — daemon + WS + multiple frontends
-- [[adr/0004-typescript-bun-mcp]] — runtime and ecosystem choices
-- [[adr/0005-ui-contract-closed-set]] — UI contract: primitives, not React
-- [[adr/0006-dual-hotkey-2zone-ux]] — UX surface and activation
-- [[adr/0007-voice-mvp-strategy]] — voice in MVP scope
-- [[adr/0008-plugin-distribution-economic-model]] — plugin distribution and economic model
+### 3.1 Voice lane — [[adr/0020-realtime-voice-conversation]]
+- **Target:** an open, interruptible voice session. A realtime speech-to-speech model handles
+  listening, turn-taking, barge-in and speaking. It owns small talk and fast replies; for anything
+  needing memory, tools or reasoning it calls one tool, `ask_engine`, which runs the brain loop.
+- Free tier runs a **local** voice pipeline (local VAD + STT + TTS) so it costs nothing per user;
+  the cloud realtime voice is metered (paid tier) or bring-your-own-key.
+- Vendor not chosen yet: decided by a spike (see [[roadmap]] Phase 1).
+- **Today:** nothing. Text input only.
+
+### 3.2 Brain loop
+- Reasoning + tool use over one conversation thread. Provider-agnostic through the model router.
+- **Today:** `AgentProvider.advance()` in `packages/daemon/src/providers`, Anthropic only, no
+  streaming. Replaced by the role-based layer in [[adr/0019-model-roles-and-provider-layer]].
+
+### 3.3 Model router — [[adr/0019-model-roles-and-provider-layer]]
+- Roles: `voice`, `brain`, `fast`, `memory`, `embeddings`. Each role maps to a provider + model in
+  config. Any provider: Anthropic, OpenAI, Google, OpenAI-compatible endpoints (local servers,
+  Chinese providers), on-device models.
+- **Today:** brain = `claude-sonnet-4-6` hardcoded; memory distiller = `claude-haiku-5-5`;
+  embeddings = local `multilingual-e5-small` via WASM ([[adr/0017-embedding-provider-plane-and-egress-posture]]).
+
+### 3.4 Memory — [[memory]], ADRs 0012/0013/0015/0016/0017
+- Threads + a persistent "super-chat"; distilled facts injected per turn; hybrid retrieval
+  (BM25 + local embeddings); agent tools `memory_remember` / `memory_forget` / `memory_search`;
+  Memory window to view, edit and forget. **Shipped and kept.**
+- Next: commitments (what the user owes, to whom, by when) as a first-class memory type, because
+  the daily loop is built on them.
+
+### 3.5 Tool host and widgets — [[adr/0021-widgets-are-mcp-apps]], [[adr/0002-ui-as-tool-calls]]
+- Every capability is a tool. A tool may render a widget. Widgets are **MCP Apps** (`ui://` HTML
+  resources rendered in a sandboxed iframe by the host). First-party widgets (cards, drafts,
+  checklists, comparison) are MCP Apps served by the Engine itself; third-party services plug in as
+  MCP servers with their own MCP Apps.
+- **Today:** a custom closed set of two primitives (`text`, `color-picker`) over the custom WS
+  protocol. Migrating now.
+
+### 3.6 Scheduler — part of [[adr/0022-proactivity-permission-ladder]]
+- Runs the daily loop: evening close → overnight prep jobs → morning return, plus user reminders.
+  Overnight jobs use cheap models and never send anything externally without approval.
+- **Today:** nothing.
+
+### 3.7 Policy — [[adr/0022-proactivity-permission-ladder]]
+- Decides whether the Engine may speak, show a card, or stay silent, from user permissions plus
+  host signals (call in progress, Focus, screen sharing, quiet hours, headphones).
+- Also the **approval gate** for side effects: sending, posting, paying, deleting.
+- **Today:** nothing.
+
+### 3.8 Presence — [[adr/0023-presence-layer]]
+- Character (3-4 presets), orb, or voice-only. Rendered by the host from engine state
+  (listening / thinking / speaking / idle). Hideable at any time.
+- **Today:** nothing.
+
+### 3.9 Hosts
+- **Mac (now):** Tauri 2. Owns mic + speaker with echo cancellation, presence window, widget
+  iframes, tray, settings screen, Keychain, autostart. Must bundle the Engine as a sidecar so the
+  `.app` is "install and use".
+- **Later:** mobile (Tauri 2 mobile or native), home devices, hosted engine. Same core.
 
 ---
+
+## 4. Protocol
+
+- One protocol between host and Engine, transport-independent (WebSocket today).
+- **Today:** six envelopes (`session_start`, `session_ack`, `tool_call`, `tool_result`,
+  `tool_cancel`, `session_end`) for turn-based exchange.
+- **Target additions** (via the ADRs above): voice session state (`listening/thinking/speaking`),
+  partial transcript/captions, session resume after a dropped connection, engine-initiated
+  sessions (scheduled/proactive), MCP Apps resource delivery.
+- The protocol is a **guarded surface**: any change needs an ADR and Lior's OK
+  (see [[engineering-guardrails]] §Guarded surfaces).
+
+---
+
+## 5. Config
+
+- One typed config object (`createEngine(config)`), layered: defaults → user settings file →
+  environment (dev only). Every behavioral value is config, so the settings screen can expose it.
+- Secrets never live in config: they come from the host's secure store (Keychain on Mac).
+- The current inventory of knobs is in [[config-surface-inventory]].
+
+---
+
+## 6. Security and privacy (summary)
+
+Full rules: [[engineering-guardrails]]. Key facts:
+- Engine binds to loopback only; every WS/HTTP caller needs the per-install token (shipped).
+- API keys live in the OS secure store, never in files, logs or the repo (shipped for Anthropic).
+- Audio is never written to disk. Live mic audio leaves the device only when a cloud voice
+  provider is selected, and the settings screen says so.
+- Third-party MCP servers and MCP Apps are untrusted: sandboxed iframes, explicit per-server
+  permission, no access to memory unless the user grants it.
+- Side effects outside the device (send, post, pay, delete) always need explicit user approval.
 
 ## Related
 
-- [[concept]] — what we're building and why
-- [[plugin-anatomy]] — concrete shape of a plugin
-- [[roadmap]] — phased path from concept to v1
-- [[known-gotchas]] — engineering watch list
-- [[glossary]] — terminology
+[[vision]] · [[roadmap]] · [[memory]] · [[engineering-guardrails]] · [[glossary]] · [ADR index](adr/README.md)

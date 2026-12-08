@@ -10,6 +10,10 @@ export default defineConfig({
     strictPort: true,
   },
   build: {
+    // main.ts uses top-level await (read_auth_token). Vite 5's default target
+    // (safari14) rejects it and `vite build` / `tauri build` fail. The overlay only
+    // ever runs in macOS WKWebView (Tauri), which supports TLA from Safari 15.
+    target: ["es2022", "safari15"],
     rollupOptions: {
       input: {
         main: resolve(__dirname, "index.html"),

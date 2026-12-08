@@ -1,4 +1,4 @@
-import { test, expect } from "bun:test";
+import { test, expect, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
@@ -235,12 +235,19 @@ test("kick() coalesces rapid calls into one debounced drain that eventually embe
   const provider = new FixtureEmbeddingProvider();
   const drain = new EmbeddingDrain(store, provider, { debounceMs: 5 });
 
+  const drainSpy = spyOn(drain, "drain");
+
   drain.kick();
   drain.kick();
   drain.kick();
 
-  await new Promise((resolve) => setTimeout(resolve, 40));
+  // Poll instead of a fixed sleep: a fixed 40ms window flaked under CI/parallel load.
+  const deadline = Date.now() + 2000;
+  while (store.pendingFactEmbeddings(provider.modelId, 10).length > 0 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
   expect(store.pendingFactEmbeddings(provider.modelId, 10)).toEqual([]);
+  expect(drainSpy).toHaveBeenCalledTimes(1); // three kicks coalesced into ONE drain
   store.close();
 });
 

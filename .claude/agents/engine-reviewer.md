@@ -50,7 +50,21 @@ Default baseline: `main`. Override if brief specifies.
 - TypeScript symbols match file conventions.
 - Glossary terms used correctly per `orchestration/docs/glossary.md`.
 
-### 6. Performance
+### 6. Security (always — see CLAUDE.md "Quality & security guardrails")
+
+- Any secret, token, key, `.env`, or real user data in the diff (including test fixtures and logs)? → blocker.
+- Untrusted input (WS frames, HTTP bodies, LLM tool-call args, files, MCP/SaaS responses) used without a schema parse? → blocker.
+- New listener/endpoint without loopback bind + per-install token + Origin check? → blocker.
+- `eval` / `new Function` / string-built shell commands / `innerHTML` with non-constant content? → blocker.
+- Widened Tauri capabilities, new dependency, or relaxed lint/tsconfig/CI without a stated reason? → at least major.
+- Touches auth, tokens, Keychain, network, file access, or Tauri capabilities? → say so in the output and require `/security-review` (+ `hard-reviewer` if non-trivial) before merge.
+
+### 7. Tests
+
+- New behavior has a test that would fail without it; a bug fix has a regression test.
+- No skipped/`.only`/deleted tests, no fixed-time sleeps, no leaked timers/sockets/servers.
+
+### 8. Performance
 
 - No obvious unbounded loops, N+1 patterns, missing memoization on hot paths.
 - Streaming and cancellation handled (ADR 0001).

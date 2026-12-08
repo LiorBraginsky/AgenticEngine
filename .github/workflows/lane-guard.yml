@@ -1,0 +1,26 @@
+# Process v2 (CLAUDE.md "How work flows"): a spike branch never merges to main.
+# Make "Lane guard / Spike never merges" a required check on main so this blocks the merge.
+# No third-party actions, no secrets, read-only token.
+name: Lane guard
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  spike-guard:
+    name: Spike never merges
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Refuse spike/* branches
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          case "$HEAD_REF" in
+            spike/*) echo "::error::spike/* branches never merge to main. Rebuild the idea on a feat/ or fix/ branch."; exit 1 ;;
+            *) echo "Not a spike branch: $HEAD_REF" ;;
+          esac

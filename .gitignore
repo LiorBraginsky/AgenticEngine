@@ -26,8 +26,6 @@ apps/overlay/src-tauri/gen/schemas
 .env.*
 !.env.example
 
-# Conveyor — ephemeral generated handoff briefs (PIPELINE §11; ledger IS tracked)
-orchestration/.conveyor/
 
 # Serena MCP — tool-local project state (symbol cache + regenerable project.yml).
 # Single-user repo, so there is nothing to share; regenerates on activation.

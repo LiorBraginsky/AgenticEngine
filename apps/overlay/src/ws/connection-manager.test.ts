@@ -65,7 +65,7 @@ test("ConnectionManager: frames with an unknown/non-active session_id are silent
   await expect(p).resolves.toEqual({ sessionId: "srv-real", reason: "completed" });
 });
 
-test("ConnectionManager: an ack for an unknown client_session_id is dropped (no false bind)", () => {
+test("ConnectionManager: an ack for an unknown client_session_id is dropped (no false bind)", async () => {
   const fake = makeFake();
   const mgr = new ConnectionManager(() => fake.ws, "test-token");
   mgr.connect();
@@ -76,8 +76,11 @@ test("ConnectionManager: an ack for an unknown client_session_id is dropped (no 
   })).not.toThrow();
   // The pending-by-cid context is untouched: a session_end on "x" must not settle it.
   fake.fire("message", { data: JSON.stringify({ type: "session_end", session_id: "x", reason: "completed" }) });
-  // (No assertion on p resolving — it stays pending; this test only proves no throw / no false bind.)
-  void p;
+  // The turn is still pending (no false bind). Tear down via dismiss() so the real 10s
+  // handshake timer is disarmed — leaving it armed fired a HandshakeTimeoutError as an
+  // "unhandled error between tests" ~10s later, in whatever test file was running then.
+  mgr.dismiss();
+  await expect(p).resolves.toEqual({ sessionId: "", reason: "cancelled" });
 });
 
 // ---------------------------------------------------------------------------

@@ -71,8 +71,8 @@ Rules of the loop:
 **First segment: anyone who works solo on a Mac** (freelancers, consultants, founders, designers,
 students, remote employees): people with many open loops and no assistant.
 
-Not first: teams and enterprise, children (the product is 18+), people without a Mac (mobile comes
-later through the portable core).
+Not first: teams and enterprise, people without a Mac (mobile comes later through the portable
+core). Minimum age is an open question ([[open-questions]]).
 
 ## 5. Languages
 

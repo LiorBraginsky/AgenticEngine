@@ -61,9 +61,9 @@ Tests: `bun test` (~850), `bun run lint:strict`, `bun run typecheck`. See [[dev-
 - **Target:** an open, interruptible voice session. A realtime speech-to-speech model handles
   listening, turn-taking, barge-in and speaking. It owns small talk and fast replies; for anything
   needing memory, tools or reasoning it calls one tool, `ask_engine`, which runs the brain loop.
-- Free tier runs a **local** voice pipeline (local VAD + STT + TTS) so it costs nothing per user;
-  the cloud realtime voice is metered (paid tier) or bring-your-own-key.
-- Vendor not chosen yet: decided by a spike (see [[roadmap]] Phase 1).
+- Two tiers: a **local** pipeline (VAD + STT + TTS on device) and **cloud** realtime voice
+  (metered). Vendors, and which tier the free plan uses, are decided after the Phase 1 spike
+  ([[roadmap]]).
 - **Today:** nothing. Text input only.
 
 ### 3.2 Brain loop

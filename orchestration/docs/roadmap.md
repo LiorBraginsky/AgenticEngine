@@ -52,8 +52,8 @@ After the MVP: a small outside beta (Phase 7).
   reliability with an `ask_engine` tool, Ukrainian and Russian quality, cost per active hour.
 - Prove mic capture + playback + echo cancellation inside the Tauri shell.
 
-**DoD:** a short report with numbers, a chosen default for each voice tier, and an updated
-[[adr/0020-realtime-voice-conversation]] naming the vendors. Lior picks.
+**DoD:** a short report with numbers, a chosen default for each voice tier, which tier the free
+plan uses, and an updated [[adr/0020-realtime-voice-conversation]] naming the vendors. Lior picks.
 
 ## Phase 2: Portable core and model layer
 

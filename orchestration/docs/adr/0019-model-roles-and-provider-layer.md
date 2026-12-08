@@ -47,8 +47,9 @@ vendors as prices and quality move every few months.
    working assumption; a hosted proxy with Free and Pro tiers comes later. Whatever is chosen, the
    core does not care: a hosted proxy is just another provider endpoint.
 6. **Cost guardrails are part of the design:**
-   - Free tier must cost ~$0 per user in cloud inference: local voice pipeline, cheap or local
-     models, prompt caching.
+   - The free plan has a small, hard-capped cloud cost per user: cheap or local models, prompt
+     caching, and either local voice or a capped cloud-voice allowance (decided after the voice
+     spike, [[0020-realtime-voice-conversation]]).
    - Every model call records role, provider, model, tokens/minutes and estimated cost, so cost per
      user per day is measurable from day one.
    - A per-user budget cap per role can be configured; when it is hit the Engine degrades to a

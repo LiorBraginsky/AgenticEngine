@@ -122,8 +122,8 @@ services) is a setting; the defaults are opinionated. See [[architecture]] §Con
    providers...). No single vendor is load-bearing.
 7. **Private by default.** Memory lives with the user. Anything that leaves the device is named
    and consented to (see [[adr/0017-embedding-provider-plane-and-egress-posture]]).
-8. **Costs are a feature.** The free tier must not burn cloud money per user; expensive realtime
-   voice is metered or bring-your-own-key.
+8. **Costs are a feature.** The free plan must have a small, capped cost per user; expensive
+   realtime voice is metered, capped or bring-your-own-key.
 
 ## 10. What we are NOT
 

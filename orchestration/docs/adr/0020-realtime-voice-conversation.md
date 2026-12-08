@@ -34,12 +34,14 @@ run locally, but are slower and less natural.
    barge-in and speaking. It answers simple things itself and delegates anything needing memory,
    tools or reasoning through **one tool, `ask_engine`**, to the brain loop. The brain's result
    comes back as text for the voice front to speak, plus any widgets.
-3. **Two voice tiers.**
-   - **Local pipeline (default, free tier):** local VAD + speech-to-text + text-to-speech on the
-     device, brain via the configured `brain`/`fast` roles. Zero cloud audio cost.
-   - **Cloud realtime (paid tier or bring-your-own-key):** a speech-to-speech model for the most
-     natural conversation, metered in minutes.
-   The rest of the Engine cannot tell which tier is active.
+3. **Two voice tiers behind the `voice` role.**
+   - **Local pipeline:** local VAD + speech-to-text + text-to-speech on the device, brain via the
+     configured `brain`/`fast` roles. Zero cloud audio cost, but a model download and possibly
+     weaker Ukrainian.
+   - **Cloud realtime:** a speech-to-speech model for the most natural conversation, metered in
+     minutes (paid tier, a daily allowance, or bring-your-own-key).
+   The rest of the Engine cannot tell which tier is active. **Which tier the free plan uses is
+   decided after the Phase 1 spike** from measured quality and cost (Lior, 2026-12-08).
 4. **Text is a fallback, not a mode.** The user can type into the same session (quiet places);
    it is the same turn underneath. Spoken replies are short; detail goes to a card/widget.
    Captions of the conversation are available and are the source for the conversation history.
@@ -60,7 +62,7 @@ run locally, but are slower and less natural.
 ### Positive
 - The product finally matches its promise: you talk, it talks back, and it shows things.
 - Claude (or any brain) stays in charge of memory and tools regardless of voice vendor.
-- The free tier can exist without burning money.
+- A free plan stays possible: either local voice or a capped cloud allowance.
 
 ### Negative
 - Two voice paths to build and test (local and cloud).
@@ -72,7 +74,7 @@ run locally, but are slower and less natural.
 ## Alternatives considered
 - **Push-to-talk with text answers** (old ADR-0007): cheap, but not a companion. Rejected by Lior.
 - **Cloud speech-to-speech only:** best quality, but ~$20+/user/month kills a free tier.
-- **Local cascaded only:** free, but less natural; kept as the default tier, not the only one.
+- **Local cascaded only:** free, but less natural; kept as one of the two tiers.
 
 ## Related
 [[0019-model-roles-and-provider-layer]] · [[0022-proactivity-permission-ladder]] · [[0023-presence-layer]]

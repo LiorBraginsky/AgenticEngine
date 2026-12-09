@@ -10,8 +10,11 @@ import { resolveAnthropicKey, type ResolveOpts } from "../../secrets/cloud-secre
 import type { ModelClient, ModelErrorKind } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, kindForStatus } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
+import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 
 export interface AnthropicClientOptions {
+  /** Silence limits on the HTTP call (tests); defaults in stall-watch.ts. */
+  stall?: StallWatchOptions;
   model: string;
   /** Truthy → used verbatim and the resolver is NOT called. "" → missing-key error. */
   apiKey?: string;
@@ -66,7 +69,7 @@ export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelC
         return { ok: false, kind: "auth", detail: key.detail };
       }
       if (!cached || cached.key !== key.key) {
-        cached = { key: key.key, provider: createAnthropic({ apiKey: key.key, fetch: withHttpStatusLog("anthropic", opts.fetch) }) };
+        cached = { key: key.key, provider: createAnthropic({ apiKey: key.key, fetch: withHttpStatusLog("anthropic", withStallWatch(opts.fetch, opts.stall)) }) };
       }
       return { ok: true, model: cached.provider(opts.model) };
     },

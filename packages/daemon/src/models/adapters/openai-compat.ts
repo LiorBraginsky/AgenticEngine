@@ -14,8 +14,11 @@ import type { ModelClient, ModelErrorKind, ModelRef } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, type AiSdkVendor } from "./ai-sdk-client.js";
 import { stripTaggedBlocks } from "./strip-tagged-blocks.js";
 import { withHttpStatusLog } from "./http-status-log.js";
+import { LOCAL_STALL, withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 
 export interface OpenAICompatClientOptions {
+  /** Silence limits on the HTTP call (tests); defaults in stall-watch.ts. */
+  stall?: StallWatchOptions;
   /** The role's model ref (provider openai-compat, with endpoint; `local` for loopback). */
   ref: ModelRef;
   endpoint: EndpointConfig;
@@ -66,6 +69,11 @@ export function classifyOpenAICompatError(err: unknown, endpoint: EndpointConfig
   return { kind: "unavailable", detail: "provider returned an invalid response" };
 }
 
+/** Silence limits for an endpoint: a model on this machine gets the wide local limits. */
+export function stallLimitsFor(endpoint: EndpointConfig, override?: StallWatchOptions): StallWatchOptions {
+  return override ?? (endpoint.loopback ? LOCAL_STALL : {});
+}
+
 export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): ModelClient {
   const { endpoint } = opts;
   const profile = PROFILES[endpoint.profile];
@@ -104,7 +112,7 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
             baseURL: endpoint.baseUrl,
             includeUsage: true,
             ...(key.key ? { apiKey: key.key } : {}),
-            fetch: withHttpStatusLog(providerName, opts.fetch),
+            fetch: withHttpStatusLog(providerName, withStallWatch(opts.fetch, stallLimitsFor(endpoint, opts.stall))),
           }),
         };
       }

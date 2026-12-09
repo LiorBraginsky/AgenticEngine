@@ -122,6 +122,21 @@ describe("local thinking models (Qwen3 on Ollama)", () => {
     expect(remote.requests[0]!.body["reasoning_effort"]).toBeUndefined();
   });
 
+  test("provider options use the key the AI SDK expects, so no deprecation warning is logged", async () => {
+    const g = globalThis as { AI_SDK_LOG_WARNINGS?: unknown };
+    const prev = g.AI_SDK_LOG_WARNINGS;
+    const seen: unknown[] = [];
+    g.AI_SDK_LOG_WARNINGS = (o: { warnings: unknown[] }) => seen.push(...o.warnings);
+    try {
+      const local = client([{ text: "hi" }]);
+      await complete(local.c, REQ);
+      expect(local.requests[0]!.body["reasoning_effort"]).toBe("none");
+      expect(seen.filter((w) => (w as { type?: string }).type === "deprecated")).toEqual([]);
+    } finally {
+      g.AI_SDK_LOG_WARNINGS = prev;
+    }
+  });
+
   test("<think> blocks and unparsed <tool_call> text never reach the reply", async () => {
     const { c } = client([{ text: "<think>\nplan the answer\n</think>\n\nHello <tool_call>{\"name\":\"x\"}</tool_call>there" }]);
     expect(await complete(c, REQ)).toMatchObject({ ok: true, text: "Hello there" });

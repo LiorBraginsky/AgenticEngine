@@ -65,6 +65,9 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
   const { endpoint } = opts;
   const profile = PROFILES[endpoint.profile];
   const providerName = `compat-${endpoint.name}`;
+  // The AI SDK reads provider options under the camelCase form of the provider name
+  // (same rule as its toCamelCase); the raw name still works but logs a deprecation.
+  const optionsKey = providerName.replace(/[_-]([a-z])/g, (_m, c: string) => c.toUpperCase());
   let cached: { key: string | undefined; provider: ReturnType<typeof createOpenAICompatible> } | null = null;
 
   function resolveKey(): { ok: true; key: string | undefined } | { ok: false; detail: string } {
@@ -78,7 +81,7 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
     ref: opts.ref,
     capabilities: { tools: opts.tools, streaming: true, promptCaching: false },
     forcedFinal: profile.forcedFinal,
-    ...(profile.reasoningEffort ? { providerOptions: { [providerName]: { reasoningEffort: profile.reasoningEffort } } } : {}),
+    ...(profile.reasoningEffort ? { providerOptions: { [optionsKey]: { reasoningEffort: profile.reasoningEffort } } } : {}),
     classifyError: (err) => classifyOpenAICompatError(err, endpoint),
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),

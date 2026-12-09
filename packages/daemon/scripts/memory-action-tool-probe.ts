@@ -65,7 +65,7 @@ console.log("");
 console.log("╔══════════════════════════════════════════════════════════════════════════════╗");
 console.log("║  memory-action-tool-probe — Strike-5 EXECUTED evidence (chunk 2c-02)       ║");
 console.log("║  Scenario 1: advance() -> tool_use(memory_forget) -> MemoryActionPort ->   ║");
-console.log("║              durable delete, on a REAL sonnet-4-6 API call.               ║");
+console.log("║              durable delete, on a REAL model call (AGENTIC_MODEL_BRAIN).  ║");
 console.log("║  Scenario 2: review FIX 1 — forced-final shape (tools declared +          ║");
 console.log("║              tool_choice:none w/ tool blocks in history) is API-valid.    ║");
 console.log("║  Type-check alone is NOT evidence. ORCHESTRATOR runs this for DoD.         ║");
@@ -189,7 +189,7 @@ try {
 
   const userText = "please forget my favourite colour";
   console.log(`[memory-action-tool-probe] calling advance() with text: ${JSON.stringify(userText)}`);
-  console.log("  (This is a live API call — requires internet + valid key + billing)");
+  console.log("  (Live model call: a cloud model needs a valid key and billing; a local one needs its server running)");
   console.log("");
 
   const result = await provider.advance(priorState, {

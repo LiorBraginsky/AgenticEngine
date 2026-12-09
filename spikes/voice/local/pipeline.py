@@ -1,6 +1,11 @@
 # /// script
-# requires-python = ">=3.11"
-# dependencies = ["websockets>=13", "numpy>=2", "httpx>=0.27", "mlx-whisper>=0.4"]
+# requires-python = ">=3.11,<3.13"
+# dependencies = [
+#   "websockets>=13", "numpy>=2", "httpx>=0.27", "mlx-whisper>=0.4", "parakeet-mlx>=0.8",
+#   "holos-tts-mlx>=0.1", "mlx-audio>=0.2", "misaki[en]",
+#   "ukrainian-word-stress @ git+https://github.com/patriotyk/ukrainian-word-stress.git",
+#   "ipa-uk @ git+https://github.com/patriotyk/ipa-uk.git",
+# ]
 # ///
 """Local voice pipeline for the voice spike (spike lane, never merges).
 
@@ -10,7 +15,7 @@ It speaks a small subset of the Gemini Live wire format, so the bench page drive
 Gemini (the Bun server relays /ws/local here). Every stage is a small class: swap in the models from
 the research shortlist by adding a class and a --stt/--tts/--brain choice.
 
-Run:  uv run spikes/voice/local/pipeline.py [--stt whisper-turbo] [--tts say] [--brain claude|ollama:<model>]
+Run:  uv run spikes/voice/local/pipeline.py [--stt parakeet-v3|whisper-turbo] [--tts holos|say] [--brain claude|ollama:<model>]
 
 Privacy: mic audio stays in memory and is never written to disk or logged. The `say` TTS writes the
 *assistant's* synthesized speech to a temp file that is deleted right after it is read.
@@ -89,7 +94,28 @@ class WhisperMLX:
         return str(out.get("text", "")).strip(), str(out.get("language", ""))
 
 
+class ParakeetMLX:
+    """NVIDIA Parakeet TDT v3 (25 European languages incl. uk/ru/en). No language id: see detect_lang."""
+
+    def __init__(self, repo: str = "mlx-community/parakeet-tdt-0.6b-v3"):
+        from parakeet_mlx import from_pretrained
+
+        self.model = from_pretrained(repo)
+        self.transcribe(np.zeros(IN_RATE // 2, dtype=np.float32))
+
+    def transcribe(self, audio: np.ndarray) -> tuple[str, str]:
+        import mlx.core as mx
+        from parakeet_mlx.audio import get_logmel
+
+        if audio.size < 1600:
+            return "", ""
+        mel = get_logmel(mx.array(audio, dtype=mx.float32), self.model.preprocessor_config)
+        text = self.model.generate(mel)[0].text.strip()
+        return text, ""
+
+
 STT = {
+    "parakeet-v3": ParakeetMLX,
     "whisper-turbo": lambda: WhisperMLX("mlx-community/whisper-large-v3-turbo"),
     "whisper-small": lambda: WhisperMLX("mlx-community/whisper-small-mlx"),
 }
@@ -101,6 +127,9 @@ class MacSay:
     """Baseline: macOS system voices (Lesya / Milena / Samantha). Zero download."""
 
     VOICES = {"uk": "Lesya", "ru": "Milena", "en": "Samantha"}
+
+    def stream(self, text: str, lang: str):
+        yield self.synth(text, lang)
 
     def synth(self, text: str, lang: str) -> np.ndarray:
         voice = self.VOICES.get(lang, "Samantha")
@@ -119,24 +148,98 @@ class MacSay:
         return pcm
 
 
-TTS = {"say": MacSay}
+class Holos:
+    """HolosTTS (Ukrainian) on MLX, streamed in ~0.5 s chunks. Text -> stress marks -> IPA -> audio."""
+
+    def __init__(self, voice: str | None = None):
+        from holos_mlx import HolosTTS
+        from ipa_uk import ipa
+        from ukrainian_word_stress import Stressifier
+
+        self.model = HolosTTS()
+        self.stressify = Stressifier()
+        self.ipa = ipa
+        self.voice = voice or os.environ.get("SPIKE_HOLOS_VOICE") or self.model.list_voices()[0]
+        list(self.stream("Привіт.", "uk"))  # warm up
+
+    def stream(self, text: str, lang: str):
+        phonemes = self.ipa(self.stressify(text))
+        for chunk in self.model.stream(phonemes, voice=self.voice, chunk_frames=20):
+            yield (np.clip(np.asarray(chunk, dtype=np.float32), -1, 1) * 32767).astype(np.int16)
+
+
+class Kokoro:
+    """Kokoro-82M (English) on MLX via mlx-audio. ~150-300 ms per sentence on Apple silicon."""
+
+    def __init__(self, voice: str | None = None):
+        from mlx_audio.tts.utils import load
+
+        self.model = load("mlx-community/Kokoro-82M-bf16")
+        self.voice = voice or os.environ.get("SPIKE_KOKORO_VOICE") or "af_heart"
+        list(self.stream("Warm up.", "en"))  # first call fetches the G2P data
+
+    def stream(self, text: str, lang: str):
+        for r in self.model.generate(text, voice=self.voice, lang_code="a"):
+            yield (np.clip(np.asarray(r.audio, dtype=np.float32), -1, 1) * 32767).astype(np.int16)
+
+
+class Router:
+    """Picks a voice per language: Holos for Ukrainian, Kokoro for English, macOS Milena for Russian."""
+
+    def __init__(self):
+        self.say = MacSay()
+        self.uk = Holos()
+        self.en = Kokoro()
+
+    def stream(self, text: str, lang: str):
+        if lang == "uk":
+            return self.uk.stream(text, lang)
+        if lang == "en":
+            return self.en.stream(text, lang)
+        return self.say.stream(text, lang)
+
+
+TTS = {"say": MacSay, "holos": Router}
+
+
+def detect_lang(text: str, hint: str = "") -> str:
+    """Parakeet gives no language id, so guess from the letters: і/ї/є/ґ -> uk, ы/э/ъ/ё -> ru."""
+    if hint in ("uk", "ru", "en"):
+        return hint
+    low = text.lower()
+    if re.search("[іїєґ]", low):
+        return "uk"
+    if re.search("[ыэъё]", low):
+        return "ru"
+    if re.search("[а-я]", low):
+        return "uk"
+    return "en"
 
 # ---------------------------------------------------------------- brain
 
 
+SENTENCE_END = re.compile(r"^(.+?[.!?…])\s+", re.S)
+
+
 class ClaudeViaBench:
-    """Claude through the bench server's ask_engine (synthetic memory)."""
+    """Claude through the bench server's streaming ask_engine (synthetic memory): yields sentences."""
 
     def __init__(self, cfg: dict):
         self.url = cfg["brainUrl"]
         self.headers = {"origin": cfg["origin"], "x-spike-token": cfg["token"]}
         self.client = httpx.AsyncClient(timeout=30)
 
-    async def answer(self, text: str, history: list[dict]) -> tuple[str, dict]:
-        r = await self.client.post(self.url, headers=self.headers, json={"question": text, "history": history})
-        r.raise_for_status()
-        body = r.json()
-        return body["answer"], {"brainMs": body.get("ms")}
+    async def sentences(self, text: str, history: list[dict]):
+        async with self.client.stream("POST", self.url, headers=self.headers, json={"question": text, "history": history}) as r:
+            r.raise_for_status()
+            async for line in r.aiter_lines():
+                if not line.strip():
+                    continue
+                msg = json.loads(line)
+                if "error" in msg:
+                    raise RuntimeError(msg["error"])
+                if "sentence" in msg:
+                    yield msg["sentence"]
 
 
 class Ollama:
@@ -144,23 +247,35 @@ class Ollama:
 
     SYSTEM = (
         "You are Jarvis, a warm voice companion. Reply in the user's language (English, Ukrainian "
-        "or Russian) in 1-2 short spoken sentences, no lists or markdown."
+        "or Russian) in 1-2 short spoken sentences, no lists or markdown. Never mix languages."
     )
 
-    def __init__(self, model: str):
+    def __init__(self, model: str, system: str | None = None):
         self.model = model
-        self.client = httpx.AsyncClient(timeout=60)
+        # The bench sends Claude's system prompt (with the synthetic memory) so both brains know the same facts.
+        self.system = system or self.SYSTEM
+        self.client = httpx.AsyncClient(timeout=120)
 
-    async def answer(self, text: str, history: list[dict]) -> tuple[str, dict]:
-        msgs = [{"role": "system", "content": self.SYSTEM}]
+    async def sentences(self, text: str, history: list[dict]):
+        msgs = [{"role": "system", "content": self.system}]
         msgs += [{"role": t["role"], "content": t["text"]} for t in history[-10:]]
         msgs.append({"role": "user", "content": text})
-        r = await self.client.post(
+        buf = ""
+        async with self.client.stream(
+            "POST",
             "http://127.0.0.1:11434/api/chat",
-            json={"model": self.model, "messages": msgs, "stream": False, "think": False},
-        )
-        r.raise_for_status()
-        return r.json()["message"]["content"].strip(), {}
+            json={"model": self.model, "messages": msgs, "stream": True, "think": False, "keep_alive": "30m"},
+        ) as r:
+            r.raise_for_status()
+            async for line in r.aiter_lines():
+                if not line.strip():
+                    continue
+                buf += json.loads(line).get("message", {}).get("content", "")
+                while m := SENTENCE_END.match(buf):
+                    yield m.group(1).strip()
+                    buf = buf[m.end() :]
+        if buf.strip():
+            yield buf.strip()
 
 
 # ---------------------------------------------------------------- session
@@ -194,7 +309,7 @@ class Session:
             if "spikeConfig" in msg:
                 cfg = msg["spikeConfig"]
                 b = self.args.brain
-                self.brain = Ollama(b.split(":", 1)[1]) if b.startswith("ollama:") else ClaudeViaBench(cfg)
+                self.brain = Ollama(b.split(":", 1)[1], cfg.get("system")) if b.startswith("ollama:") else ClaudeViaBench(cfg)
                 await self.send({"setupComplete": {}})
                 continue
             audio = msg.get("realtimeInput", {}).get("audio")
@@ -236,37 +351,44 @@ class Session:
         self.history.append({"role": "user", "text": text})
 
         t1 = time.monotonic()
-        answer, extra = await self.brain.answer(text, self.history[:-1])
-        stages["llmMs"] = round((time.monotonic() - t1) * 1000)
-        stages.update(extra)
-        await self.send({"spikeTool": {"name": self.args.brain, "question": text, "answer": answer, "brainMs": stages["llmMs"]}})
-        self.history.append({"role": "assistant", "text": answer})
-
-        lang = lang if lang in ("uk", "ru", "en") else "en"
+        lang = detect_lang(text, lang)
+        answer_parts: list[str] = []
         first = True
-        for s in sentences(answer):
+        async for sentence in self.brain.sentences(text, self.history[:-1]):
+            if not answer_parts:
+                stages["llmFirstSentenceMs"] = round((time.monotonic() - t1) * 1000)
+            answer_parts.append(sentence)
+            await self.send({"serverContent": {"outputTranscription": {"text": sentence + " "}}})
             t2 = time.monotonic()
-            pcm = await asyncio.to_thread(self.tts.synth, s, lang)
-            if first:
-                stages["ttsFirstMs"] = round((time.monotonic() - t2) * 1000)
-                stages["totalToFirstAudioMs"] = round((time.monotonic() - t0) * 1000)
-                await self.send({"spikeStages": stages})
-                first = False
-            await self.send({"serverContent": {"outputTranscription": {"text": s + " "}}})
-            for i in range(0, len(pcm), OUT_RATE // 2):  # 0.5 s chunks
-                chunk = pcm[i : i + OUT_RATE // 2].tobytes()
-                await self.send(
-                    {"serverContent": {"modelTurn": {"parts": [{"inlineData": {"mimeType": f"audio/pcm;rate={OUT_RATE}", "data": base64.b64encode(chunk).decode()}}]}}}
-                )
-            self.speaking_until = max(self.speaking_until, time.monotonic()) + len(pcm) / OUT_RATE
+            gen = self.tts.stream(sentence, lang)
+            while True:
+                pcm = await asyncio.to_thread(next, gen, None)
+                if pcm is None:
+                    break
+                if first:
+                    stages["ttsFirstMs"] = round((time.monotonic() - t2) * 1000)
+                    stages["totalToFirstAudioMs"] = round((time.monotonic() - t0) * 1000)
+                    stages["lang"] = lang
+                    await self.send({"spikeStages": stages})
+                    first = False
+                for i in range(0, len(pcm), OUT_RATE // 2):  # 0.5 s chunks
+                    chunk = pcm[i : i + OUT_RATE // 2].tobytes()
+                    await self.send(
+                        {"serverContent": {"modelTurn": {"parts": [{"inlineData": {"mimeType": f"audio/pcm;rate={OUT_RATE}", "data": base64.b64encode(chunk).decode()}}]}}}
+                    )
+                self.speaking_until = max(self.speaking_until, time.monotonic()) + len(pcm) / OUT_RATE
+        answer = " ".join(answer_parts)
+        stages["llmMs"] = round((time.monotonic() - t1) * 1000)
+        await self.send({"spikeTool": {"name": self.args.brain, "question": text, "answer": answer, "brainMs": stages.get("llmFirstSentenceMs")}})
+        self.history.append({"role": "assistant", "text": answer})
         await self.send({"serverContent": {"turnComplete": True}})
 
 
 async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=4321)
-    ap.add_argument("--stt", choices=sorted(STT), default="whisper-turbo")
-    ap.add_argument("--tts", choices=sorted(TTS), default="say")
+    ap.add_argument("--stt", choices=sorted(STT), default="parakeet-v3")
+    ap.add_argument("--tts", choices=sorted(TTS), default="holos")
     ap.add_argument("--brain", default="claude", help="claude | ollama:<model>")
     args = ap.parse_args()
 

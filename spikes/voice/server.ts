@@ -64,31 +64,76 @@ ${SYNTHETIC_MEMORY}`;
 
 type Turn = { role: "user" | "assistant"; text: string };
 
-async function askEngine(question: string, history: Turn[]): Promise<{ answer: string; ms: number; usage: unknown }> {
-  const key = await anthropicKey();
-  if (!key) throw new Error("Anthropic key missing in Keychain (agentic-engine / ANTHROPIC_API_KEY)");
+function brainRequest(question: string, history: Turn[], stream: boolean) {
   const transcript = history
     .slice(-12)
     .map((t) => `${t.role === "user" ? "User" : "Assistant"}: ${t.text}`)
     .join("\n");
+  return JSON.stringify({
+    model: BRAIN_MODEL,
+    stream,
+    max_tokens: 600,
+    // Lowest-latency settings: Sonnet 5.5 rejects "disabled" but accepts "between_tools" at effort <= high.
+    thinking: { type: BRAIN_MODEL.startsWith("claude-sonnet-5-5") ? "between_tools" : "disabled" },
+    output_config: { effort: "low" },
+    system: BRAIN_SYSTEM,
+    messages: [
+      { role: "user", content: `Recent conversation:\n${transcript || "(none)"}\n\nTask from the voice model: ${question}` },
+    ],
+  });
+}
+
+const SENTENCE_END = /^(.+?[.!?…])\s+/s;
+
+/** Streams Claude's answer and yields each sentence as soon as it is complete. */
+async function* askEngineStream(question: string, history: Turn[]): AsyncGenerator<{ sentence: string; ms: number }> {
+  const key = await anthropicKey();
+  if (!key) throw new Error("Anthropic key missing in Keychain (agentic-engine / ANTHROPIC_API_KEY)");
   const started = performance.now();
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({
-      model: BRAIN_MODEL,
-      max_tokens: 600,
-      // Lowest-latency settings: Sonnet 5.5 rejects "disabled" but accepts "between_tools" at effort <= high.
-      thinking: { type: BRAIN_MODEL.startsWith("claude-sonnet-5-5") ? "between_tools" : "disabled" },
-      output_config: { effort: "low" },
-      system: BRAIN_SYSTEM,
-      messages: [
-        {
-          role: "user",
-          content: `Recent conversation:\n${transcript || "(none)"}\n\nTask from the voice model: ${question}`,
-        },
-      ],
-    }),
+    body: brainRequest(question, history, true),
+  });
+  if (!res.ok || !res.body) throw new Error(`Claude HTTP ${res.status}`);
+  const decoder = new TextDecoder();
+  let sse = "";
+  let text = "";
+  const reader = res.body.getReader();
+  for (;;) {
+    const { value: bytes, done } = await reader.read();
+    if (done) break;
+    sse += decoder.decode(bytes, { stream: true });
+    let nl: number;
+    while ((nl = sse.indexOf("\n")) >= 0) {
+      const line = sse.slice(0, nl).trim();
+      sse = sse.slice(nl + 1);
+      if (!line.startsWith("data:")) continue;
+      let ev: { type?: string; delta?: { type?: string; text?: string } };
+      try {
+        ev = JSON.parse(line.slice(5));
+      } catch {
+        continue;
+      }
+      if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") text += ev.delta.text ?? "";
+      let m: RegExpExecArray | null;
+      while ((m = SENTENCE_END.exec(text))) {
+        yield { sentence: m[1].trim(), ms: Math.round(performance.now() - started) };
+        text = text.slice(m[0].length);
+      }
+    }
+  }
+  if (text.trim()) yield { sentence: text.trim(), ms: Math.round(performance.now() - started) };
+}
+
+async function askEngine(question: string, history: Turn[]): Promise<{ answer: string; ms: number; usage: unknown }> {
+  const key = await anthropicKey();
+  if (!key) throw new Error("Anthropic key missing in Keychain (agentic-engine / ANTHROPIC_API_KEY)");
+  const started = performance.now();
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: brainRequest(question, history, false),
   });
   const ms = Math.round(performance.now() - started);
   if (!res.ok) throw new Error(`Claude HTTP ${res.status}`);
@@ -182,6 +227,32 @@ const server = Bun.serve<GeminiSocketData>({
       },
     },
 
+    "/api/ask_engine_stream": {
+      POST: async (req: Request) => {
+        const denied = guard(req);
+        if (denied) return denied;
+        const body = (await readJson(req)) as { question?: unknown; history?: unknown };
+        if (!isString(body.question)) return Response.json({ error: "question required" }, { status: 400 });
+        const question = body.question.slice(0, 4000);
+        const history = parseHistory(body.history);
+        const enc = new TextEncoder();
+        // NDJSON: one {"sentence","ms"} line per finished sentence, then {"done":true}.
+        const stream = new ReadableStream<Uint8Array>({
+          async start(ctrl) {
+            try {
+              for await (const part of askEngineStream(question, history)) ctrl.enqueue(enc.encode(JSON.stringify(part) + "\n"));
+              ctrl.enqueue(enc.encode(JSON.stringify({ done: true }) + "\n"));
+            } catch (err) {
+              console.error("ask_engine_stream failed:", err instanceof Error ? err.message : "unknown");
+              ctrl.enqueue(enc.encode(JSON.stringify({ error: "ask_engine failed" }) + "\n"));
+            }
+            ctrl.close();
+          },
+        });
+        return new Response(stream, { headers: { "content-type": "application/x-ndjson" } });
+      },
+    },
+
     "/api/openai/session": {
       POST: async (req: Request) => {
         const denied = guard(req);
@@ -231,7 +302,10 @@ const server = Bun.serve<GeminiSocketData>({
         ws.data.upstream = upstream;
         upstream.addEventListener("open", () => {
           upstream.send(
-            JSON.stringify({ spikeConfig: { brainUrl: `${ORIGIN}/api/ask_engine`, origin: ORIGIN, token: RUN_TOKEN } }),
+            JSON.stringify({
+              // The same system prompt + synthetic memory, so a local brain is compared on equal terms.
+              spikeConfig: { brainUrl: `${ORIGIN}/api/ask_engine_stream`, origin: ORIGIN, token: RUN_TOKEN, system: BRAIN_SYSTEM },
+            }),
           );
           for (const msg of ws.data.pending.splice(0)) upstream.send(msg);
         });

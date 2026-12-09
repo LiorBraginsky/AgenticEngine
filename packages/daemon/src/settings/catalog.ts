@@ -21,12 +21,24 @@ export interface VoiceModel {
   label: string;
   /** Languages it handles. STT input is never locked to one of them (ADR-0020 decision 4). */
   languages: readonly VoiceLanguage[];
-  /** Approximate download size in MB; 0 when unknown or nothing to download. */
+  /** Approximate download size in MB (Hugging Face file sizes, 2026-12-09); 0 when nothing to download. */
   sizeMb: number;
   license: string;
   /** The default for its stage (per language for TTS). */
   isDefault: boolean;
   note?: string;
+  /**
+   * Where the weights come from (Hugging Face repo and file patterns); absent when nothing
+   * is downloaded (a system voice). Must match CATALOG in packages/voice-worker/voice_worker.py,
+   * which loads these exact files from the same Hugging Face cache.
+   */
+  source?: HfSource;
+}
+
+export interface HfSource {
+  repo: string;
+  /** Glob patterns of the files to fetch; absent fetches the whole repo. */
+  include?: readonly string[];
 }
 
 export const VOICE_MODELS: readonly VoiceModel[] = [
@@ -35,10 +47,15 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     stage: "stt",
     label: "Parakeet TDT 0.6B v3 (Ukrainian fine-tune)",
     languages: ["uk", "en", "ru"],
-    sizeMb: 640,
+    sizeMb: 2510,
     license: "CC-BY-4.0",
     isDefault: true,
     note: "Default. Ukrainian, English and English words inside Ukrainian.",
+    // The fine-tune repo also carries CoreML exports; fetch only what the worker loads.
+    source: {
+      repo: "ihnatov-yuri/parakeet-tdt-0.6b-v3-uk",
+      include: ["*config.json", "tokenizer*", "special_tokens_map.json", "model*.safetensors*", "vocab*"],
+    },
   },
   {
     id: "parakeet-tdt-0.6b-v3",
@@ -55,38 +72,42 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     stage: "stt",
     label: "Whisper large-v3-turbo",
     languages: ["uk", "en", "ru"],
-    sizeMb: 1600,
+    sizeMb: 1615,
     license: "MIT",
     isDefault: false,
     note: "Better Russian, about 0.6 s slower.",
+    source: { repo: "mlx-community/whisper-large-v3-turbo" },
   },
   {
     id: "holos-uk",
     stage: "tts",
     label: "HolosTTS (Ukrainian)",
     languages: ["uk"],
-    sizeMb: 0,
+    sizeMb: 540,
     license: "to be confirmed",
     note: "The shipped Ukrainian voice must be one we have the rights to (ADR-0020).",
     isDefault: true,
+    source: { repo: "patriotyk/HolosTTS", include: ["mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz"] },
   },
   {
     id: "kokoro-en",
     stage: "tts",
     label: "Kokoro (English)",
     languages: ["en"],
-    sizeMb: 330,
+    sizeMb: 345,
     license: "Apache-2.0",
     isDefault: true,
+    source: { repo: "mlx-community/Kokoro-82M-bf16" },
   },
   {
     id: "qwen3-tts-ru",
     stage: "tts",
     label: "Qwen3-TTS (Russian)",
     languages: ["ru"],
-    sizeMb: 1200,
+    sizeMb: 1900,
     license: "Apache-2.0",
     isDefault: true,
+    source: { repo: "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16" },
   },
   {
     id: "zonos3-mini",
@@ -108,6 +129,23 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     isDefault: false,
     note: "No download; fallback when a model is missing.",
   },
+];
+
+/**
+ * Helpers every voice conversation needs (voice activity and end-of-turn detection).
+ * Not user choices, so not in settings; listed so the model screen can fetch them too.
+ */
+export interface VoiceHelper {
+  id: string;
+  label: string;
+  sizeMb: number;
+  license: string;
+  source: HfSource;
+}
+
+export const VOICE_HELPERS: readonly VoiceHelper[] = [
+  { id: "silero-vad", label: "Silero VAD (hears when you speak)", sizeMb: 2, license: "MIT", source: { repo: "mlx-community/silero-vad" } },
+  { id: "smart-turn-v3", label: "Smart Turn v3 (hears when you finished)", sizeMb: 32, license: "BSD-2-Clause", source: { repo: "mlx-community/smart-turn-v3" } },
 ];
 
 export function voiceModel(id: string): VoiceModel | undefined {

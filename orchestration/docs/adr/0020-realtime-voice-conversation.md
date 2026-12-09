@@ -13,7 +13,7 @@ tags: [adr, voice, ux, latency, privacy]
 `accepted` for the interaction model and the architecture pattern (Lior, 2026-12-07/08: natural
 voice conversation is the core; push-to-talk and turn-by-turn text are no longer interesting).
 The **vendor** of the realtime voice model is **not chosen**: it is decided by the voice spike
-(roadmap Phase 1). Replaces ADR-0006 (dual hotkey, hotkey per turn), ADR-0007 (push-to-talk,
+(roadmap Phase 1). The spike's result and proposed choices are under "Phase 1 spike result" below. Replaces ADR-0006 (dual hotkey, hotkey per turn), ADR-0007 (push-to-talk,
 Whisper, no TTS) and ADR-0009 (text as the main answer surface).
 
 ## Context
@@ -56,6 +56,47 @@ run locally, but are slower and less natural.
 7. **Protocol additions** (guarded surface, implemented with the voice work): session voice
    state (`listening` / `thinking` / `speaking` / `idle`), partial captions, barge-in/cancel of
    the current reply, and session resume.
+
+## Phase 1 spike result (proposed, awaiting Lior's acceptance)
+
+Measured in the voice spike (branch `spike/voice-stack`, PR #136, never merged) on Lior's Mac
+(M1 Pro), 2026-12-09. Latency is end of speech to first audio. Live numbers come from Lior's own
+voice in the bench's script mode; the full report holds every run.
+
+| Language | Live latency | Live recognition errors (plain phrases) |
+| --- | --- | --- |
+| Ukrainian | 1.05-1.35 s | 0-9 % |
+| English | 1.0-1.8 s | 6-11 % |
+| Russian | 1.7-2.6 s (Whisper) | 33-37 % |
+
+Barge-in stops the answer 0.20-0.25 s after the user starts talking. No echo was logged in Chrome
+with echo cancellation on; the Tauri/WKWebView echo test is still open.
+
+Proposed decisions:
+
+1. **The free plan uses the local tier.** Lior chose local first and no paid realtime
+   subscriptions (2026-12-09), so the cloud tier was not measured and stays an optional paid tier
+   for later.
+2. **One default model per stage, others downloadable in settings** (Lior, 2026-12-09: "one
+   good model", with a model picker like SuperWhisper):
+   - voice detection: Silero VAD; end of turn: Smart Turn v3 at 0.9, waiting 0.8-1.2 s of silence
+     when it is unsure, and joining a turn the user continues within 2.5 s;
+   - speech-to-text: Parakeet TDT 0.6B v3 fine-tuned for Ukrainian (CC-BY-4.0), which also handles
+     English and English words inside Ukrainian. Whisper large-v3-turbo is the optional download
+     for Russian speakers (better Russian, about 0.6 s slower);
+   - brain: Claude through `ask_engine` (Sonnet 5.5, low effort); Haiku 5.5 was faster but worse in
+     Ukrainian.
+3. **Text-to-speech keeps a fast voice per language** (HolosTTS uk, Kokoro en, Qwen3-TTS ru), behind
+   one voice setting. One multilingual voice (OmniVoice) was tested: Lior did not like it and it
+   added about 1 s. The shipped Ukrainian voice must be one we have the rights to.
+4. **One assistant character in every language**: same register, same address form, same
+   behaviour; the reply language is fixed per session while the input language is never locked
+   (mixed Ukrainian, Russian and English must be understood).
+5. **Every stage sits behind a small interface** (audio in, events or text or audio out), with the
+   model choice in configuration, so any model can be replaced and measured with the same phrase
+   set and latency probe.
+
+Open: Russian quality, Smart Turn cutting mixed-language phrases, the WKWebView echo test.
 
 ## Consequences
 

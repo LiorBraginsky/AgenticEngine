@@ -1,0 +1,39 @@
+/**
+ * Settings window entry point. Reads the per-install token Rust-side (read_auth_token),
+ * loads GET /settings and re-loads when the window regains focus.
+ * Token discipline (ADR-0013): Bearer header ONLY, never logged, never in a URL.
+ * A normal, user-closed window: no auto-hide timers.
+ */
+import { invoke } from "@tauri-apps/api/core";
+import { createSettingsController } from "./settings/controller.js";
+import { render } from "./settings/render.js";
+
+const BASE_URL = "http://127.0.0.1:7777";
+
+async function main(): Promise<void> {
+  const root = document.getElementById("settings-root");
+  if (root === null) return;
+  const noToken = (): void =>
+    render(root, null, null, { conn: "no-token", saving: false, dirty: false, issues: [], saved: false, keyNotes: {} }, {
+      edit: () => undefined, save: () => undefined, revert: () => undefined, copy: () => undefined, storeKey: () => undefined,
+    });
+  let token: string;
+  try {
+    token = (await invoke<string>("read_auth_token")).trim();
+  } catch {
+    noToken();
+    return;
+  }
+  if (!token) {
+    noToken();
+    return;
+  }
+  const controller = createSettingsController({
+    api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token },
+    root,
+  });
+  await controller.load();
+  window.addEventListener("focus", () => void controller.load());
+}
+
+void main();

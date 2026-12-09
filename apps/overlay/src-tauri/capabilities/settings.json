@@ -1,0 +1,6 @@
+{
+  "identifier": "settings",
+  "description": "Settings window: core defaults only (it needs no shortcut or window-position permissions)",
+  "windows": ["settings"],
+  "permissions": ["core:default"]
+}

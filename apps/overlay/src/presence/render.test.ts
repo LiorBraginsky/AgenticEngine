@@ -1,0 +1,53 @@
+import { test, expect } from "bun:test";
+import { mountPresence } from "./render.js";
+
+function makeHost(): HTMLElement {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  return host;
+}
+
+test("orb mode renders an orb and exposes state as a data attribute", () => {
+  const host = makeHost();
+  const h = mountPresence(host, { mode: "orb", character: "ember" });
+  expect(host.querySelector(".presence-orb")).not.toBeNull();
+  expect(h.el.dataset.state).toBe("idle");
+  h.update({ state: "working", label: "Still working · 0:12", elapsedMs: 12_000 });
+  expect(h.el.dataset.state).toBe("working");
+  expect(host.querySelector(".presence-label")!.textContent).toBe("Still working · 0:12");
+  expect(h.el.classList.contains("has-label")).toBe(true);
+});
+
+test("character mode renders the chosen preset as SVG", () => {
+  const host = makeHost();
+  const h = mountPresence(host, { mode: "character", character: "bit" });
+  expect(host.querySelector("svg.char-bit")).not.toBeNull();
+  expect(h.el.dataset.character).toBe("bit");
+  h.setPref({ mode: "character", character: "ember" });
+  expect(host.querySelector("svg.char-bit")).toBeNull();
+  expect(host.querySelector("svg.char-ember")).not.toBeNull();
+});
+
+test("voice-only shows no visual, but the status label still speaks", () => {
+  const host = makeHost();
+  const h = mountPresence(host, { mode: "voice-only", character: "ember" });
+  expect(host.querySelector(".presence-visual")!.childElementCount).toBe(0);
+  h.update({ state: "thinking", label: "Thinking…", elapsedMs: 1 });
+  expect(host.querySelector(".presence-label")!.textContent).toBe("Thinking…");
+});
+
+test("switching modes keeps a single presence element and swaps the visual", () => {
+  const host = makeHost();
+  const h = mountPresence(host, { mode: "orb", character: "ember" });
+  h.setPref({ mode: "voice-only", character: "ember" });
+  h.setPref({ mode: "orb", character: "ember" });
+  expect(host.querySelectorAll(".presence").length).toBe(1);
+  expect(host.querySelectorAll(".presence-orb").length).toBe(1);
+});
+
+test("label is set as text, never parsed as HTML", () => {
+  const host = makeHost();
+  const h = mountPresence(host, { mode: "orb", character: "ember" });
+  h.update({ state: "thinking", label: "<b>x</b>", elapsedMs: 0 });
+  expect(host.querySelector(".presence-label b")).toBeNull();
+});

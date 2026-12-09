@@ -83,7 +83,9 @@ function brainRequest(question: string, history: Turn[], stream: boolean) {
   });
 }
 
-const SENTENCE_END = /^(.+?[.!?…])\s+/s;
+// A sentence end, or a clause break once the chunk is long, so a long first sentence
+// (a list, counting) does not hold back the first audio.
+const SENTENCE_END = /^(.+?[.!?…])\s+|^(.{60,}?[,;:])\s+/s;
 
 /** Streams Claude's answer and yields each sentence as soon as it is complete. */
 async function* askEngineStream(question: string, history: Turn[]): AsyncGenerator<{ sentence: string; ms: number }> {
@@ -118,7 +120,7 @@ async function* askEngineStream(question: string, history: Turn[]): AsyncGenerat
       if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") text += ev.delta.text ?? "";
       let m: RegExpExecArray | null;
       while ((m = SENTENCE_END.exec(text))) {
-        yield { sentence: m[1].trim(), ms: Math.round(performance.now() - started) };
+        yield { sentence: (m[1] ?? m[2] ?? "").trim(), ms: Math.round(performance.now() - started) };
         text = text.slice(m[0].length);
       }
     }

@@ -123,6 +123,9 @@ function startMeters(ctx: AudioContext, micNode: AudioNode, outNode: AudioNode) 
   let micRunStart = 0;
   let bargeAt = 0;
   let current: Row | null = null;
+  // A turn the server announced before its audio reached the speakers (local mode sends its stage
+  // timings just ahead of the first audio chunk); the meter fills in latency on the same row.
+  let pending: Row | null = null;
 
   const timer = setInterval(() => {
     const now = performance.now();
@@ -144,7 +147,8 @@ function startMeters(ctx: AudioContext, micNode: AudioNode, outNode: AudioNode) 
       if (!outActive && now - lastOutAudio > 400) {
         // assistant starts a new stretch of audio
         if (userSpokeSinceOut) {
-          current = newRow();
+          current = pending ?? newRow();
+          pending = null;
           current.latencyMs = Math.round(now - lastMicVoice);
           userSpokeSinceOut = false;
           render();
@@ -169,6 +173,7 @@ function startMeters(ctx: AudioContext, micNode: AudioNode, outNode: AudioNode) 
 
   return {
     currentRow: () => current ?? newRow(),
+    beginTurn: () => (pending ??= newRow()),
     stop: () => clearInterval(timer),
   };
 }
@@ -399,7 +404,7 @@ async function startGemini(path = "/ws/gemini") {
     }
     if (msg.spikeStages) {
       const st = msg.spikeStages as Record<string, number>;
-      const row = meters.currentRow();
+      const row = meters.beginTurn();
       row.stages = st;
       caption("sys", `stages: ${Object.entries(st).map(([k, v]) => `${k}=${v}`).join(" ")}`);
       render();
@@ -407,7 +412,15 @@ async function startGemini(path = "/ws/gemini") {
     if (msg.usageMetadata) state.usage.push({ vendor: "gemini", usage: msg.usageMetadata });
     const sc = msg.serverContent;
     if (!sc) return;
-    if (sc.interrupted) flush();
+    if (sc.interrupted) {
+      flush();
+      // Local mode: the sidecar says how much voice it heard before cutting in; playback stops here at once.
+      const voiceMs = (msg.spikeBarge as { voiceMs?: number } | undefined)?.voiceMs;
+      if (voiceMs !== undefined) {
+        meters.currentRow().bargeStopMs = voiceMs;
+        render();
+      }
+    }
     if (sc.inputTranscription?.text) caption("user", sc.inputTranscription.text);
     if (sc.outputTranscription?.text) caption("assistant", sc.outputTranscription.text);
     for (const part of sc.modelTurn?.parts ?? []) {

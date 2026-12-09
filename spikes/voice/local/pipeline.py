@@ -40,6 +40,7 @@ import websockets
 
 IN_RATE = 16000
 OUT_RATE = 24000
+BARGE_MIN_S = 0.2  # sustained voice needed to interrupt the assistant
 
 # ---------------------------------------------------------------- VAD
 
@@ -218,7 +219,8 @@ def detect_lang(text: str, hint: str = "") -> str:
 # ---------------------------------------------------------------- brain
 
 
-SENTENCE_END = re.compile(r"^(.+?[.!?…])\s+", re.S)
+# A sentence end, or a clause break once the chunk is long (same rule as server.ts).
+SENTENCE_END = re.compile(r"^(.+?[.!?…])\s+|^(.{60,}?[,;:])\s+", re.S)
 
 
 class ClaudeViaBench:
@@ -272,7 +274,7 @@ class Ollama:
                     continue
                 buf += json.loads(line).get("message", {}).get("content", "")
                 while m := SENTENCE_END.match(buf):
-                    yield m.group(1).strip()
+                    yield (m.group(1) or m.group(2)).strip()
                     buf = buf[m.end() :]
         if buf.strip():
             yield buf.strip()
@@ -299,6 +301,7 @@ class Session:
         self.history: list[dict] = []
         self.reply_task: asyncio.Task | None = None
         self.speaking_until = 0.0
+        self.barged = False
 
     async def send(self, obj: dict) -> None:
         await self.ws.send(json.dumps(obj))
@@ -327,13 +330,18 @@ class Session:
         if ev == "start":
             self.buf = self.pre + self.buf
             self.pre = []
-            # barge-in: user talks while we are generating or speaking
-            if (self.reply_task and not self.reply_task.done()) or now < self.speaking_until:
-                if self.reply_task:
-                    self.reply_task.cancel()
-                self.speaking_until = 0.0
-                await self.send({"serverContent": {"interrupted": True}})
-        elif ev == "drop":
+            self.barged = False
+        # Barge-in: the user has talked for BARGE_MIN_S while we generate or speak. One noisy frame
+        # (a cough, a click, our own echo) must not cut the answer off, so wait for sustained voice.
+        busy = (self.reply_task and not self.reply_task.done()) or now < self.speaking_until
+        if self.vad.in_speech and not self.barged and busy and now - self.vad.speech_started >= BARGE_MIN_S:
+            self.barged = True
+            if self.reply_task:
+                self.reply_task.cancel()
+            self.speaking_until = 0.0
+            heard_ms = round((now - self.vad.speech_started) * 1000)
+            await self.send({"serverContent": {"interrupted": True}, "spikeBarge": {"voiceMs": heard_ms}})
+        if ev == "drop":
             self.buf = []
         elif ev == "end":
             audio = np.concatenate(self.buf) if self.buf else np.zeros(0, dtype=np.float32)

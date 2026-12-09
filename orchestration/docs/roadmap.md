@@ -13,8 +13,8 @@ it starts. Shipped history lives in git, not here.
 ## MVP: what "done" means
 
 > **Lior runs the full daily loop on his Mac every working day for two weeks, in English and in
-> Ukrainian, by voice: evening close → overnight prep → morning return with a draft card he
-> approves, plus anytime errands, and does not want to stop.**
+> Ukrainian, by voice: his own rituals (close → prep → return with a draft card he approves),
+> plus anytime errands, and does not want to stop.**
 
 Lior is the first and only tester for the MVP; there is no separate manual (Wizard-of-Oz) test.
 After the MVP: a small outside beta (Phase 7).
@@ -95,11 +95,13 @@ interrupting it at will, with no audio written to disk.
 
 ## Phase 5: Closing the loop (the daily habit)
 
-**Goal:** the evening close → overnight prep → morning return loop and anytime errands
+**Goal:** user-defined rituals (close → prep → return) and anytime errands
 ([[adr/0022-proactivity-permission-ladder]]).
 - **Commitments** in memory: who, what, by when, status, source.
-- Scheduler: reminders, evening close prompt, overnight prep jobs within a per-user budget.
-- Morning return: one sentence + draft card; approval gate for every external side effect.
+- **Rituals**: the user creates, edits and removes them by voice or in settings: any time, any
+  number per day, scheduled or on an event (e.g. opening a project).
+- Scheduler: reminders, ritual prompts, prep jobs between rituals within a per-user budget.
+- Return: one sentence + draft card; approval gate for every external side effect.
 - Permission ladder (remember / prepare / speak first) and hard blocks from Mac signals (calls,
   Focus, screen sharing, quiet hours, headphones, calendar).
 
@@ -109,12 +111,12 @@ interrupting it at will, with no audio written to disk.
 
 **Goal:** it feels like a product and is configurable without editing files.
 - 3-4 preset characters + orb + voice-only, hideable ([[adr/0023-presence-layer]]).
-- Settings screen over the single config: voice, language, presence, permissions, quiet hours,
+- Settings screen over the single config: voice, language, presence, rituals, permissions, quiet hours,
   models per role, connected MCP servers, API keys.
 - First-run onboarding: language, presence, microphone permission, "may I speak first?",
-  one evening close rehearsal.
+  set up a first ritual (when and how often) and rehearse one close.
 
-**DoD:** a new user can go from first launch to a first evening close with no docs.
+**DoD:** a new user can go from first launch to a first ritual close with no docs.
 
 ## Phase 7: Install and use (outside beta)
 

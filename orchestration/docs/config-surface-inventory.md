@@ -96,7 +96,7 @@ Not built yet: mic mute ([[adr/0020-realtime-voice-conversation]]).
 ## 2. Classification for the settings design
 
 **User-facing (settings screen):** language, voice tier and voice, presence (character / orb /
-voice-only), permission ladder (remember / prepare / speak first), quiet hours, models per role,
+voice-only), rituals (times, frequency, events), permission ladder (remember / prepare / speak first), quiet hours, models per role,
 connected MCP servers, API keys (entered here, stored in the Keychain), hotkey, tray mute.
 
 **Advanced (hidden by default):** memory caps and timers (1.4, 1.5), embedding batch/debounce,

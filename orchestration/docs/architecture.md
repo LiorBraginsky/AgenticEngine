@@ -94,8 +94,9 @@ Tests: `bun test` (~850), `bun run lint:strict`, `bun run typecheck`. See [[dev-
   protocol. Migrating now.
 
 ### 3.6 Scheduler — part of [[adr/0022-proactivity-permission-ladder]]
-- Runs the daily loop: evening close → overnight prep jobs → morning return, plus user reminders.
-  Overnight jobs use cheap models and never send anything externally without approval.
+- Runs the user's rituals (any time, any number per day, scheduled or event-based): close →
+  prep jobs between rituals → return, plus reminders. Prep jobs use cheap models and never send
+  anything externally without approval.
 - **Today:** nothing.
 
 ### 3.7 Policy — [[adr/0022-proactivity-permission-ladder]]

@@ -30,7 +30,7 @@ and removed numbers are not reused.
 |---|---|---|
 | 6 | Invalid or expired API key. | Clear error card + "enter a new key" in settings, per provider. |
 | 7 | Provider rate limits. | Back off; degrade to a cheaper role mapping ([[adr/0019-model-roles-and-provider-layer]]). |
-| 8 | Network down. | Local voice + memory keep working; queue overnight jobs; say honestly what is unavailable. |
+| 8 | Network down. | Local voice + memory keep working; queue prep jobs; say honestly what is unavailable. |
 | 35 | Consumer-subscription OAuth tokens (e.g. Claude Code's) must never be reused by the app. | Vendor-prohibited and server-enforced. Official API keys only. |
 | 38 | `.env` keys load in `bun run dev` but not in a packaged app. | Production keys come from the Keychain only. |
 | 42 | Replies arrive only after full generation (no streaming); the overlay handshake timeout is 30 s as a stopgap. | Fixed by streaming in Phase 2: ack immediately, stream text. |

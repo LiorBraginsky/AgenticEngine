@@ -10,8 +10,9 @@ tags: [adr, proactivity, policy, scheduler, privacy, trust]
 ## Status
 
 `accepted` (Lior, 2026-12-07/08: the agent speaks first only with permission; no camera; never
-during calls or Focus; daily loop = evening close → overnight prep → morning return, plus
-anytime errands).
+during calls or Focus; daily loop = user-defined rituals (close → prep → return) plus anytime
+errands; 2026-12-09: rituals happen whenever the user wants, evening, morning or several times a
+day).
 
 ## Context
 
@@ -24,14 +25,14 @@ uninstalled: speaking during a call, nagging, or sending something the user did 
 ### 1. Silent by default; separate permissions
 Three independent permissions, each `never` / `this once` / `on armed triggers`:
 - **remember** (write to memory from a conversation),
-- **prepare** (run background work: drafts, lookups, overnight prep),
+- **prepare** (run background work: drafts, lookups, prep between rituals),
 - **speak first** (start talking without being asked).
 Defaults: remember = on, prepare = on armed triggers, speak first = **off** until the user turns
 it on during onboarding or later.
 
 ### 2. Only armed triggers may start a conversation
 - A reminder or deadline the user set.
-- The morning return, if the user armed it during an evening close.
+- A ritual the user defined (its time or event), including the return of prepared work.
 - Resuming a project that has a pending handoff.
 Opening the laptop or unlocking alone never qualifies.
 
@@ -58,8 +59,9 @@ item. Background jobs never execute side effects on their own. When the Engine a
 behalf toward a third party, it does not pretend to be the user in a way the user has not approved.
 
 ### 6. Scheduler
-The scheduler in the core runs: evening close prompts (if armed), overnight prep jobs (cheap
-models, within the per-user budget), morning return, and user reminders. Jobs are visible and
+The scheduler in the core runs the user's rituals: their prompts (if armed), prep jobs between
+them (cheap models, within the per-user budget), the return, and user reminders. Rituals are
+user-defined: any time of day, any number per day, scheduled or event-based; none is built in. Jobs are visible and
 cancellable in settings.
 
 ## Consequences

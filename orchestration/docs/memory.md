@@ -61,8 +61,8 @@ ADRs 0012, 0013, 0015, 0016, 0017; the code is in `packages/daemon/src/memory/`.
 ## 5. What memory needs next (for the daily loop)
 
 These are roadmap items, not built:
-- **Commitments** as a first-class type: who, what, by when, status, source. The evening close
-  writes them; overnight prep and the morning return read them.
+- **Commitments** as a first-class type: who, what, by when, status, source. A ritual's close
+  writes them; prep and the return read them.
 - **Storage behind an interface** so the core can run where `bun:sqlite` does not (mobile,
   hosted); see [[adr/0018-portable-engine-core]].
 - **Distiller model from config** (`memory` role) instead of a constant; see

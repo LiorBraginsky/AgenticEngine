@@ -18,10 +18,14 @@ The words we use in code, docs and conversation. If a term drifts, fix it here f
   word "frontend".
 - **Presence:** what the user sees of the agent: a preset **character**, the **orb**, or nothing
   (**voice-only**). A skin; never changes behavior.
-- **Daily loop:** evening close → overnight prep → morning return, plus anytime errands.
-- **Evening close:** a short spoken wrap-up where the user lists what is open.
-- **Overnight prep:** background jobs that prepare drafts and reminders, never sending anything.
-- **Morning return:** one short spoken line plus a card with prepared drafts, when allowed.
+- **Ritual:** a check-in the user defines: when (any time, scheduled or on an event such as
+  opening a project) and how often (once or several times a day). Evening for some, morning for
+  others.
+- **Daily loop:** close → prep → return across the user's rituals, plus anytime errands.
+- **Close:** the short spoken part of a ritual where the user lists what is open.
+- **Prep:** background jobs between rituals that prepare drafts and reminders, never sending anything.
+- **Return:** one short spoken line plus a card with prepared drafts, at the next ritual or when
+  the user sits down, if allowed.
 - **Errand:** any task the user hands over by voice during the day.
 - **Commitment:** something the user owes someone (what, to whom, by when, status, source). The
   unit the daily loop is built on. Not built yet.
@@ -68,7 +72,7 @@ The words we use in code, docs and conversation. If a term drifts, fix it here f
 ## Policy
 
 - **Permission ladder:** the user's separate permissions to remember, prepare and speak first.
-- **Armed trigger:** an event the user allowed to start a conversation (reminder, morning return,
+- **Armed trigger:** an event the user allowed to start a conversation (reminder, a ritual,
   resuming a project with a pending handoff).
 - **Hard block:** a state in which the Engine never speaks first (call, Focus, screen sharing,
   quiet hours, locked device...).

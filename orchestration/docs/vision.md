@@ -53,18 +53,24 @@ and hands that act through widgets and connected services.
 
 "Viral" for us means **people want to use it every day**, not a share button.
 
+The loop is built on **rituals the user defines**: when and how often is their choice. For one
+person it is an evening wrap-up, for another a morning start, for someone else several short
+check-ins a day or a ritual at every project switch.
+
 | Moment | What happens | Length |
 |---|---|---|
-| **Evening close** | You say what is open: "Wrapping up. Jo wants layout two, and nudge Dave about the invoice." | ~15 s of voice |
-| **Overnight prep** | The Engine prepares: links the file, drafts the nudge, queues tomorrow's reminder. Nothing is sent. | background, cheap models |
-| **Morning return** | When you sit down (and only if you allowed it), one short spoken line plus a card with the drafts, ready to approve. | under 10 s |
-| **Anytime errands** | During the day you just talk: "remind me at 3", "draft a reply to this", "what did I promise Anna?" | any time |
+| **Close** (in a ritual) | You say what is open: "Wrapping up. Jo wants layout two, and nudge Dave about the invoice." | ~15 s of voice |
+| **Prep** (between rituals) | The Engine prepares: links the file, drafts the nudge, queues the reminder. Nothing is sent. | background, cheap models |
+| **Return** (next ritual, or when you sit down) | Only if you allowed it: one short spoken line plus a card with the drafts, ready to approve. | under 10 s |
+| **Anytime errands** | Between rituals you just talk: "remind me at 3", "draft a reply to this", "what did I promise Anna?" | any time |
 
 Rules of the loop:
-- The morning return is **short**: one sentence, a result, never small talk or guilt.
+- **Rituals are user-defined**: any time of day, any number per day, on a schedule or on an event
+  ("when I open the Acme project"). The Engine may suggest a rhythm; it never imposes one.
+- The return is **short**: one sentence, a result, never small talk or guilt.
 - **Nothing leaves your machine without your approval** (sending an email, posting, paying).
-- Project switches during the day use the same mechanism as evening/morning ("leave this for
-  future me" / "where did I leave this?").
+- Project switches use the same mechanism ("leave this for future me" / "where did I leave
+  this?").
 
 ## 4. Who it is for
 
@@ -98,7 +104,7 @@ The agent is **silent by default**. It may speak first only through an explicit 
 ladder** the user controls (see [[adr/0022-proactivity-permission-ladder]]):
 
 - Separate permissions to *remember*, to *prepare a draft*, and to *speak aloud*.
-- It speaks first only on a trigger the user armed (scheduled reminder, morning return, resuming
+- It speaks first only on a trigger the user armed (scheduled reminder, a ritual's return, resuming
   a project with a pending handoff). Opening the laptop alone never qualifies.
 - **Never** during a call, screen sharing, presentation, macOS Focus/Do Not Disturb, quiet hours,
   or when the microphone or camera is in use by another app. When unsure, it shows a silent card.
@@ -136,7 +142,7 @@ services) is a setting; the defaults are opinionated. See [[architecture]] §Con
 
 ## 11. How we will know it works
 
-1. **Now:** Lior uses it every working day for the evening close and morning return, in English
+1. **Now:** Lior uses it every working day for his own rituals (close → prep → return), in English
    and Ukrainian, on his Mac. Lior is the first tester; there is no separate manual
    (Wizard-of-Oz) test.
 2. **Next:** people outside Lior's circle install it without help and are still using it after

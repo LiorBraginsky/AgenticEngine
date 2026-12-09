@@ -26,6 +26,7 @@ import { RuleBasedScanner } from "./scanner/memory-scanner.js";
 import { MemoryActionPort } from "./memory-action-port.js";
 import type { AgentProvider } from "../providers/provider.js";
 import { TokenStore } from "./token-store.js";
+import { MEMORY_SECTION_HEADING } from "../providers/system-prompt.js";
 
 const ORIGIN = "tauri://localhost";
 
@@ -49,13 +50,13 @@ interface FakeScriptedResponse {
  *  with a params-capture hook for the "with-facts" test below. */
 function makeScriptedClient(
   responses: FakeScriptedResponse[],
-  onCall?: (callIndex: number, params: { messages: Array<{ role: string; content: unknown }> }) => void,
+  onCall?: (callIndex: number, params: { system?: unknown; messages: Array<{ role: string; content: unknown }> }) => void,
 ) {
   let calls = 0;
   return {
     messages: {
       create: async (params: unknown) => {
-        onCall?.(calls, params as { messages: Array<{ role: string; content: unknown }> });
+        onCall?.(calls, params as { system?: unknown; messages: Array<{ role: string; content: unknown }> });
         const idx = Math.min(calls, responses.length - 1);
         calls++;
         return responses[idx]!;
@@ -159,7 +160,7 @@ test("FIX 2: fresh store, NO injected facts, first 'remember X' turn -> memoryAc
   }
 });
 
-test("FIX 2: with-facts case -- the '[remembered] 1.' index prefix reaches the provider and the ordinal round-trips (forget)", async () => {
+test("FIX 2: with-facts case -- fact 1 reaches the model's remembered section and the ordinal round-trips (forget)", async () => {
   const dataDir = mkdtempSync(join(tmpdir(), "2c02-fix2-facts-"));
   const prevDataDir = process.env.AGENTIC_DATA_DIR;
   process.env.AGENTIC_DATA_DIR = dataDir;
@@ -192,6 +193,7 @@ test("FIX 2: with-facts case -- the '[remembered] 1.' index prefix reaches the p
   const port = new MemoryActionPort(portStore, gate, scanner);
 
   let firstCallMessages: Array<{ role: string; content: unknown }> | undefined;
+  let firstCallSystem: unknown;
   const scriptedClient = makeScriptedClient(
     [
       {
@@ -201,7 +203,10 @@ test("FIX 2: with-facts case -- the '[remembered] 1.' index prefix reaches the p
       { stop_reason: "end_turn", content: [{ type: "text", text: "Forgotten." }] },
     ],
     (callIndex, params) => {
-      if (callIndex === 0) firstCallMessages = params.messages;
+      if (callIndex === 0) {
+        firstCallMessages = params.messages;
+        firstCallSystem = params.system;
+      }
     },
   );
 
@@ -221,15 +226,19 @@ test("FIX 2: with-facts case -- the '[remembered] 1.' index prefix reaches the p
     const envelopes = await runTurn(p, token, "please forget my favourite colour");
     expect(envelopes.some((e) => e.type === "session_end")).toBe(true);
 
-    // The [remembered] N. index prefix reached the REAL provider call.
+    // Fact 1 reached the REAL provider call in the system prompt's numbered remembered
+    // section (memory-block.ts), and no longer as a labelled user message.
     expect(firstCallMessages).toBeDefined();
+    expect(JSON.stringify(firstCallSystem)).toContain(`## ${MEMORY_SECTION_HEADING}`);
+    expect(JSON.stringify(firstCallSystem)).toContain("\\n1. favourite colour: blue");
     // Phase 2 S1: the AI SDK sends text as content blocks and merges consecutive user
     // messages into one turn (the Messages API merges them the same way), so look at
     // every text block on the wire.
     const contents = (firstCallMessages ?? []).flatMap((m) =>
       typeof m.content === "string" ? [m.content] : (m.content as Array<{ type: string; text?: string }>).map((b) => b.text),
     );
-    expect(contents).toContain("[remembered] 1. favourite colour: blue");
+    expect(contents.some((t) => (t?.includes("[remembered]") || t?.includes("blue")) ?? false)).toBe(false);
+    expect(contents).toContain("please forget my favourite colour");
 
     // The ordinal round-tripped through the port: the fact is durably gone.
     expect(portStore.readFactById(factId)).toBeNull();
@@ -298,7 +307,9 @@ test("S1: capability, not provider id — a non-Anthropic brain gets the indexed
     const envelopes = await runTurn(server.port!, token, "please forget my favourite colour");
     expect(envelopes.some((e) => e.type === "session_end")).toBe(true);
     const firstTexts = requests[0]!.messages.flatMap((m) => (m.role === "tool" ? [] : [m.content]));
-    expect(firstTexts).toContain("[remembered] 1. favourite colour: blue");
+    expect(firstTexts).toEqual(["please forget my favourite colour"]);
+    expect(requests[0]!.system).toContain(`## ${MEMORY_SECTION_HEADING}`);
+    expect(requests[0]!.system).toContain("\n1. favourite colour: blue");
     expect(portStore.readFactById(factId)).toBeNull();
   } finally {
     server.stop(true);

@@ -18,6 +18,9 @@ describe("detectLang", () => {
     expect(detectLang("Добре, давай зараз")).toBe("uk");
     expect(detectLang("Зроби це, будь ласка")).toBe("uk");
     expect(detectLang("Давай")).toBe("uk");
+    expect(detectLang("Давайте почнемо")).toBe("uk");
+    expect(detectLang("Хто там")).toBe("uk");
+    expect(detectLang("Кто там")).toBe("ru");
   });
 });
 

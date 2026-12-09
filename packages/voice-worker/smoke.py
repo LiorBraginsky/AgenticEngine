@@ -109,7 +109,7 @@ class Worker:
             raise WorkerError(f"worker exited (code {self.proc.wait()})")
         return msg
 
-    def wait_ready(self, timeout: float = 120) -> bool:
+    def wait_ready(self, timeout: float = 30 * 60) -> bool:  # first run: uv installs torch + MLX
         deadline = time.monotonic() + timeout
         while True:
             msg = self._get(deadline)
@@ -122,8 +122,11 @@ class Worker:
         self._next += 1
         rid = f"s{self._next}"
         assert self.proc.stdin is not None
-        self.proc.stdin.write(json.dumps({"op": op, "id": rid, **fields}, ensure_ascii=False) + "\n")
-        self.proc.stdin.flush()
+        try:
+            self.proc.stdin.write(json.dumps({"op": op, "id": rid, **fields}, ensure_ascii=False) + "\n")
+            self.proc.stdin.flush()
+        except (BrokenPipeError, OSError):
+            raise WorkerError(f"worker exited (code {self.proc.poll()})") from None
         return rid
 
     def call(self, op: str, timeout: float = CALL_TIMEOUT_S, **fields: Any) -> dict[str, Any]:
@@ -164,7 +167,10 @@ class Worker:
 
     def close(self) -> None:
         if self.proc.stdin:
-            self.proc.stdin.close()
+            try:
+                self.proc.stdin.close()
+            except OSError:
+                pass
         try:
             self.proc.wait(timeout=10)
         except subprocess.TimeoutExpired:

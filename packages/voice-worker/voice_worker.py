@@ -171,14 +171,13 @@ def decode_pcm(value: Any, rate: int = IN_RATE) -> bytes:
 # ы/э/ъ/ё ("Привет, как дела"), so letters alone heard them as Ukrainian. Keep in step with the
 # daemon's packages/daemon/src/voice/text.ts.
 RU_WORDS = frozenset(
-    "и что как это привет нет да спасибо хорошо пожалуйста сейчас меня мне его она они можно нужно "
-    "только тоже очень сегодня здесь где когда почему если или вот был была было будет надо давайте "
-    "какой какая скажи открой покажи включи сделай".split()
+    "и что как это кто ты привет нет да спасибо хорошо пожалуйста сейчас меня мне его она они можно "
+    "нужно только тоже очень сегодня здесь где когда почему если или вот был была было будет надо "
+    "какой какая открой сделай".split()
 )
 UK_WORDS = frozenset(
-    "і й що як це ні дякую добре будь мені зараз можна треба тільки теж дуже сьогодні тут де коли "
-    "чому якщо або та він вона вони був була було буде ось який яка скажи відкрий покажи увімкни "
-    "зроби".split()
+    "і й що як це хто ти ні дякую добре мені зараз можна треба тільки теж дуже сьогодні тут де коли "
+    "чому якщо або він вона вони був була було буде ось який яка відкрий увімкни зроби".split()
 )
 
 
@@ -539,7 +538,8 @@ class Zonos3:
         if ref and not os.path.isfile(ref):
             log.warning("AGENTIC_ZONOS_REF_AUDIO is not a file; using a preset voice")
             ref = None
-        self.ref = ref
+        # The speaker embedding of a reference clip is computed once, not on every phrase.
+        self.embedding = self.model.extract_speaker_embedding(ref) if ref else None
         self.voice = None if ref else (os.environ.get("AGENTIC_ZONOS_VOICE") or "jett")
         for _ in self.stream("Привіт.", "uk"):  # warm up
             pass
@@ -548,7 +548,7 @@ class Zonos3:
         for r in self.model.generate(
             text=text,
             voice=self.voice,
-            ref_audio=self.ref,
+            speaker_embedding=self.embedding,
             lang_code="en",
             text_normalization=lang == "en",
             stream=True,

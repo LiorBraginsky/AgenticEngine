@@ -218,3 +218,23 @@ describe("request timeout", () => {
     expect(r).toEqual({ ok: false, kind: "unavailable", detail: "provider timed out" });
   });
 });
+
+describe("stall watch (silence, not total time)", () => {
+  test("no response headers within the first-byte limit → unavailable, one request, no retry", async () => {
+    let calls = 0;
+    const silent = ((_input: unknown, init?: RequestInit) => {
+      calls++;
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      });
+    }) as typeof globalThis.fetch;
+    const err = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const c = createAnthropicModelClient({ model: "m", apiKey: "sk-ant-test-x", fetch: silent, maxRetries: 2, stall: { firstByteMs: 50 } });
+      expect(await complete(c, REQ)).toEqual({ ok: false, kind: "unavailable", detail: "provider sent no response in 50ms" });
+      expect(calls).toBe(1);
+    } finally {
+      err.mockRestore();
+    }
+  });
+});

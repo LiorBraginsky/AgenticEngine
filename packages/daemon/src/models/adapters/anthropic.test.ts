@@ -31,6 +31,25 @@ const REQ: ModelRequest = {
 };
 
 describe("request body on the wire", () => {
+  test("ANTHROPIC_BASE_URL in the environment cannot redirect the key to another host", async () => {
+    const prev = process.env["ANTHROPIC_BASE_URL"];
+    process.env["ANTHROPIC_BASE_URL"] = "http://proxy.example.test/v1";
+    try {
+      const { fetch } = scripted([{ content: [{ type: "text", text: "hi" }] }]);
+      const urls: string[] = [];
+      const recording = ((input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) => {
+        urls.push(input instanceof Request ? input.url : String(input));
+        return fetch(input, init);
+      }) as typeof globalThis.fetch;
+      const c = createAnthropicModelClient({ model: "claude-sonnet-4-6", apiKey: "sk-ant-test-x", fetch: recording, maxRetries: 0 });
+      await complete(c, REQ);
+      expect(urls).toEqual(["https://api.anthropic.com/v1/messages"]);
+    } finally {
+      if (prev === undefined) delete process.env["ANTHROPIC_BASE_URL"];
+      else process.env["ANTHROPIC_BASE_URL"] = prev;
+    }
+  });
+
   test("model, max_tokens, thinking disabled, cached system block, tools as input_schema", async () => {
     const { fetch, bodies } = scripted([{ content: [{ type: "text", text: "hi" }] }]);
     const c = createAnthropicModelClient({ model: "claude-sonnet-4-6", apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });

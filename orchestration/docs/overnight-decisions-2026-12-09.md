@@ -59,3 +59,8 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
 - **PR #157 (MCP App card names its connector; onboarding follows ⌘.).** Light lane. The
   "via <connector>" chip is provenance for third-party content (ADR-0021). **Unproven live:**
   open any MCP App and check the header.
+
+- **Anthropic base URL pinned (follow-up to #156).** `anthropic.ts` now passes
+  `baseURL: https://api.anthropic.com/v1`, so an `ANTHROPIC_BASE_URL` env var no longer
+  redirects the Keychain key (nothing in the repo used it). Proven by a unit test on the wire URL.
+  Undo: drop the `baseURL` option.

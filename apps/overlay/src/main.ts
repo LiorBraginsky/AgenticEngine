@@ -25,6 +25,7 @@ import { mountPresence } from "./presence/render.js";
 import { getPresencePref, nextPresencePref, parsePresencePref, setPresencePref, type PresencePref } from "./presence/prefs.js";
 import { CHARACTERS, MODE_LABELS } from "./presence/presets.js";
 import { EV_PRESENCE, EV_PRESENCE_PREF } from "./presence/events.js";
+import { readEnginePresence, samePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
@@ -86,10 +87,34 @@ function applyPanelPresence(p: PresencePref): void {
 }
 applyPanelPresence(presencePref);
 
-// The widget (onboarding) or settings changed the choice.
+// The Engine's settings are the source of truth (GET/PUT /settings); localStorage is the
+// fast copy we paint from at boot. Last presence known to be in the Engine:
+const settingsApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: "http://127.0.0.1:7777", token: authToken.trim() };
+let enginePresence: PresencePref | undefined;
+
+/** Pull the Engine's presence; repaint panel + widget if it differs from what we show. */
+async function syncPresenceFromEngine(): Promise<void> {
+  const fromEngine = await readEnginePresence(settingsApi);
+  if (fromEngine === undefined) return; // Engine not reachable: keep the local copy.
+  enginePresence = fromEngine;
+  if (samePresence(fromEngine, presencePref)) return;
+  applyPanelPresence(setPresencePref(localStorage, fromEngine));
+  emitTo(WIDGET_LABEL, EV_PRESENCE_PREF, fromEngine).catch(() => {/* ignore */});
+}
+
+/** Store a presence picked here or in onboarding in the Engine (best effort). */
+function pushPresenceToEngine(p: PresencePref): void {
+  if (enginePresence !== undefined && samePresence(enginePresence, p)) return;
+  void writeEnginePresence(settingsApi, p).then((ok) => { if (ok) enginePresence = p; });
+}
+
+// The widget (onboarding) or the settings window changed the choice.
 void listen<unknown>(EV_PRESENCE_PREF, (event) => {
-  applyPanelPresence(parsePresencePref(event.payload));
+  const p = parsePresencePref(event.payload);
+  applyPanelPresence(p);
+  pushPresenceToEngine(p);
 });
+void syncPresenceFromEngine();
 
 async function hidePanel(): Promise<void> {
   await invoke("hide_panel");
@@ -268,6 +293,7 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
     const next = setPresencePref(localStorage, nextPresencePref(presencePref));
     applyPanelPresence(next);
     emitTo(WIDGET_LABEL, EV_PRESENCE_PREF, next).catch(() => {/* ignore */});
+    pushPresenceToEngine(next);
     return;
   }
   if (e.key === "Enter") {
@@ -458,6 +484,7 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
 //   NOTE: No idle-timer clear — clearing on open is the only trigger (OUT per spec).
 // ---------------------------------------------------------------------------
 window.addEventListener("focus", () => {
+  void syncPresenceFromEngine();
   if (inFlight) return;        // NIT-2: don't disturb an in-flight round-trip
   input.value = "";
   input.focus();

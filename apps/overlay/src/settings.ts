@@ -7,6 +7,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { createSettingsController } from "./settings/controller.js";
 import { render } from "./settings/render.js";
+import { emit } from "@tauri-apps/api/event";
+import { parsePresencePref, setPresencePref } from "./presence/prefs.js";
+import { EV_PRESENCE_PREF } from "./presence/events.js";
 
 const BASE_URL = "http://127.0.0.1:7777";
 
@@ -31,6 +34,11 @@ async function main(): Promise<void> {
   const controller = createSettingsController({
     api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token },
     root,
+    // Presence repaints live in the panel and widget (and their local copy stays in step).
+    onSaved: (settings) => {
+      const pref = setPresencePref(localStorage, parsePresencePref(settings.presence));
+      void emit(EV_PRESENCE_PREF, pref);
+    },
   });
   await controller.load();
   window.addEventListener("focus", () => void controller.load());

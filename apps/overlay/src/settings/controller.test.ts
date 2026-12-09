@@ -15,7 +15,7 @@ afterEach(() => {
   root = null;
 });
 
-function setup(opts: { putStatus?: number; putIssues?: string[]; view?: SettingsView } = {}) {
+function setup(opts: { putStatus?: number; putIssues?: string[]; view?: SettingsView; onSaved?: (s: EngineSettings) => void } = {}) {
   const puts: Put[] = [];
   const view = opts.view ?? sampleView();
   const fetchFn = (_url: string, init?: RequestInit): Promise<Response> => {
@@ -36,6 +36,7 @@ function setup(opts: { putStatus?: number; putIssues?: string[]; view?: Settings
     api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 },
     root,
     copy: (t) => { copied.push(t); return Promise.resolve(); },
+    onSaved: opts.onSaved,
   });
   return { c, puts, copied, root };
 }
@@ -228,4 +229,20 @@ test("key entry off (not macOS): the keychain-set command is shown instead of an
   const { root: r } = await loaded();
   expect(r.querySelector('[name="key-GOOGLE_API_KEY"]')).toBeNull();
   expect(r.textContent).toContain("keychain-set google");
+});
+
+test("onSaved reports what the Engine stored (presence repaints live), and not on a rejected save", async () => {
+  const saved: EngineSettings[] = [];
+  const ok = setup({ onSaved: (st) => saved.push(st) });
+  await ok.c.load();
+  change(ok.root, "presence-mode", "voice-only");
+  await clickSave(ok.root);
+  expect(saved.map((x) => x.presence.mode)).toEqual(["voice-only"]);
+  ok.root.remove();
+
+  const bad = setup({ putStatus: 400, putIssues: ["nope"], onSaved: (st) => saved.push(st) });
+  await bad.c.load();
+  change(bad.root, "presence-mode", "character");
+  await clickSave(bad.root);
+  expect(saved.length).toBe(1);
 });

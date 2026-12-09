@@ -13,7 +13,7 @@
  * is present in the Keychain.
  */
 import { isOriginAllowed } from "../origin.js";
-import { roleTarget } from "../models/config.js";
+import { parseBaseUrl, roleTarget } from "../models/config.js";
 import type { ModelRole } from "../models/types.js";
 import type { TokenStore } from "../memory/token-store.js";
 import { compatSecretName, type ApiKeyName } from "../secrets/cloud-secrets.js";
@@ -80,8 +80,12 @@ async function route(req: Request, deps: SettingsHttpDeps): Promise<Response> {
   }
   if (req.method === "GET") return Response.json(view(deps));
   if (req.method === "PUT") {
+    const declared = Number(req.headers.get("content-length") ?? "0");
+    if (declared > MAX_BODY_BYTES) return Response.json({ error: "too_large" }, { status: 413 });
     const text = await req.text();
-    if (text.length > MAX_BODY_BYTES) return Response.json({ error: "too_large" }, { status: 413 });
+    if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) {
+      return Response.json({ error: "too_large" }, { status: 413 });
+    }
     let body: unknown;
     try {
       body = JSON.parse(text);
@@ -104,7 +108,8 @@ function keysFor(s: EngineSettings): { name: ApiKeyName; label: string; setComma
     { name: "GOOGLE_API_KEY", label: "Google", setCommand: `${cmd} google` },
   ];
   for (const [name, ep] of Object.entries(s.endpoints)) {
-    if (/^http:\/\/(127\.0\.0\.1|\[::1\])[:/]/.test(ep.baseUrl)) continue; // loopback: no key
+    const u = parseBaseUrl(ep.baseUrl);
+    if (u.ok && u.value.loopback) continue; // same rule as the model layer: loopback needs no key
     keys.push({ name: compatSecretName(name), label: name, setCommand: `${cmd} compat:${name}` });
   }
   return keys;
@@ -112,7 +117,10 @@ function keysFor(s: EngineSettings): { name: ApiKeyName; label: string; setComma
 
 function view(deps: SettingsHttpDeps) {
   const settings = deps.settings.get();
-  const changedSinceBoot = JSON.stringify(settingsToEnv(settings)) !== JSON.stringify(settingsToEnv(deps.bootSettings));
+  // Names the environment overrides do not change what runs, so they never need a restart.
+  const effective = (x: EngineSettings): string =>
+    JSON.stringify(Object.entries(settingsToEnv(x)).filter(([k]) => !deps.bootLayer.overriddenByEnv.includes(k)));
+  const changedSinceBoot = effective(settings) !== effective(deps.bootSettings);
   return {
     settings,
     status: {

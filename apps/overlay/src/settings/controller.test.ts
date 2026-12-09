@@ -96,6 +96,27 @@ test("openai-compat builds model@endpoint and follows an endpoint rename", async
   expect(c.draft()!.models.memory).toBe("openai-compat:qwen3:8b@local");
 });
 
+test("a typed model survives a later endpoint change (review: stale render closure)", async () => {
+  const view = sampleView();
+  view.settings.endpoints = { ...view.settings.endpoints, lmstudio: { baseUrl: "http://127.0.0.1:1234/v1", profile: "generic" } };
+  const s = setup({ view });
+  await s.c.load();
+  change(s.root, "provider-brain", "openai-compat");
+  type(s.root, "model-brain", "llama3.2:3b");
+  change(s.root, "endpoint-brain", "lmstudio");
+  expect(s.c.draft()!.models.brain).toBe("openai-compat:llama3.2:3b@lmstudio");
+});
+
+test("edits are refused while a save is in flight", async () => {
+  const { c, root: r } = await loaded();
+  change(r, "replyLanguage", "uk");
+  saveBtn(r).click();
+  change(r, "replyLanguage", "ru");
+  expect(c.draft()!.voice.replyLanguage).toBe("uk");
+  for (let i = 0; i < 50 && saveBtn(r).textContent === "Saving…"; i++) await new Promise((res) => setTimeout(res, 0));
+  expect(c.draft()!.voice.replyLanguage).toBe("uk");
+});
+
 test("coming-soon providers are shown but not selectable", async () => {
   const { root: r } = await loaded();
   const opt = q<HTMLOptionElement>(r, '[name="provider-brain"] option[value="chatgpt"]');

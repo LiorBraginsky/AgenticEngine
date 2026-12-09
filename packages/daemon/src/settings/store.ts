@@ -9,7 +9,7 @@
  *   follow without a restart. Model and endpoint changes still need a restart: the model
  *   layer reads its config once at boot (spec S2, "Role config").
  */
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultSettings, parseSettings, type EngineSettings } from "./schema.js";
 
@@ -58,6 +58,7 @@ export class SettingsStore {
     const tmp = `${this.path}.tmp`;
     try {
       writeFileSync(tmp, `${JSON.stringify(r.value, null, 2)}\n`, { mode: 0o600 });
+      chmodSync(tmp, 0o600); // the mode option applies only when the file is created
       renameSync(tmp, this.path);
     } catch (err: unknown) {
       return { ok: false, issues: [`could not write ${SETTINGS_FILENAME}: ${err instanceof Error ? err.message : String(err)}`] };

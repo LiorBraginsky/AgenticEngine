@@ -79,3 +79,11 @@ test("get() returns a copy: mutating it does not change the store", () => {
   g.voice.replyLanguage = "ru";
   expect(s.get().voice.replyLanguage).toBe("auto");
 });
+
+test("a stale temp file with loose permissions does not leak its mode into settings.json", () => {
+  const d = dir();
+  const path = join(d, SETTINGS_FILENAME);
+  writeFileSync(`${path}.tmp`, "old", { mode: 0o644 });
+  expect(new SettingsStore(d).save({}).ok).toBe(true);
+  expect(statSync(path).mode & 0o777).toBe(0o600);
+});

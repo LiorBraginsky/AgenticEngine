@@ -48,3 +48,11 @@ test("a remote endpoint from settings needs its own Keychain key", () => {
   applySettingsUnderEnv(s, env);
   expect(roleTarget("brain", env).secret).toBe("COMPAT_DEEPSEEK_API_KEY");
 });
+
+test("an endpoint is one unit: an env URL is never paired with a settings profile", () => {
+  const s = settings({});
+  const env: Record<string, string | undefined> = { AGENTIC_PROVIDER_OLLAMA_BASE_URL: "http://127.0.0.1:9999/v1" };
+  const r = applySettingsUnderEnv(s, env);
+  expect(env["AGENTIC_PROVIDER_OLLAMA_PROFILE"]).toBeUndefined();
+  expect(r.overriddenByEnv.sort()).toEqual(["AGENTIC_PROVIDER_OLLAMA_BASE_URL", "AGENTIC_PROVIDER_OLLAMA_PROFILE"]);
+});

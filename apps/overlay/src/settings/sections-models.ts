@@ -60,7 +60,8 @@ function roleRow(role: Role, view: SettingsView, draft: EngineSettings, cb: Call
   if (parts) {
     const listId = `models-${role}`;
     const model = textInput(`model-${role}`, parts.model, (v) =>
-      cb.edit((d) => { d.models[role] = buildRef({ ...parts, model: v }); }, false),
+      // Re-read the draft: other edits since this render must not be overwritten.
+      cb.edit((d) => { const cur = parseRef(d.models[role]) ?? parts; d.models[role] = buildRef({ ...cur, model: v }); }, false),
     );
     model.setAttribute("list", listId);
     const suggestions = view.catalog.providers.find((p) => p.vendor === parts.vendor)?.suggestedModels ?? [];
@@ -75,7 +76,7 @@ function roleRow(role: Role, view: SettingsView, draft: EngineSettings, cb: Call
         `endpoint-${role}`,
         endpoints.map((e) => ({ value: e, label: e })),
         parts.endpoint,
-        (v) => cb.edit((d) => { d.models[role] = buildRef({ ...parts, endpoint: v }); }),
+        (v) => cb.edit((d) => { const cur = parseRef(d.models[role]) ?? parts; d.models[role] = buildRef({ ...cur, endpoint: v }); }),
       );
       children.push(field("Endpoint", ep, endpoints.length ? undefined : "Add an endpoint below first."));
     }

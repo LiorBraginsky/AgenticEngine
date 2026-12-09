@@ -41,9 +41,19 @@ export interface LayerResult {
 export function applySettingsUnderEnv(s: EngineSettings, env: Record<string, string | undefined>): LayerResult {
   const applied: string[] = [];
   const overriddenByEnv: string[] = [];
+  const isSet = (k: string): boolean => env[k] !== undefined && env[k] !== "";
+  // An endpoint is one unit: if the env sets its URL or its profile, settings fill neither,
+  // so an env URL is never paired with a settings profile (or the reverse).
+  const envOwned = new Set<string>();
+  for (const name of Object.keys(s.endpoints)) {
+    const pair = [endpointBaseUrlVar(name), endpointProfileVar(name)];
+    if (pair.some(isSet)) for (const k of pair) envOwned.add(k);
+  }
   for (const [k, v] of Object.entries(settingsToEnv(s))) {
     const cur = env[k];
-    if (cur === undefined || cur === "") {
+    if (envOwned.has(k)) {
+      if (cur !== v) overriddenByEnv.push(k);
+    } else if (cur === undefined || cur === "") {
       env[k] = v;
       applied.push(k);
     } else if (cur !== v) {

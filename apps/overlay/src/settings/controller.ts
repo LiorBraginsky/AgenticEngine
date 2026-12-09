@@ -27,7 +27,8 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
 
   const cb = {
     edit(mutate: (d: EngineSettings) => void, rerender = true): void {
-      if (!draft) return;
+      // A save in flight replaces the draft with the server copy: refuse edits until it lands.
+      if (!draft || ui.saving) return;
       mutate(draft);
       ui.dirty = isDirty();
       if (ui.dirty) ui.saved = false;
@@ -79,6 +80,8 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     // Never drop unsaved edits on a focus reload.
     if (ui.dirty || ui.saving) return;
     const r = await loadSettings(deps.api);
+    // An edit or save may have started while the GET was in flight.
+    if (ui.dirty || ui.saving) return;
     if (r.kind === "ok") {
       view = r.view;
       draft = structuredClone(r.view.settings);

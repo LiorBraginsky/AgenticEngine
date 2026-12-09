@@ -12,6 +12,7 @@ import type { ModelClient, ModelErrorKind } from "../types.js";
 import { APICallError } from "ai";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, unwrapRetry } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
+import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 
 /**
  * Gemini counts thinking tokens against maxOutputTokens. This much is added on the wire so
@@ -20,6 +21,8 @@ import { withHttpStatusLog } from "./http-status-log.js";
 export const GEMINI_THINKING_HEADROOM_TOKENS = 2048;
 
 export interface GoogleClientOptions {
+  /** Silence limits on the HTTP call (tests); defaults in stall-watch.ts. */
+  stall?: StallWatchOptions;
   model: string;
   /** Set → used verbatim and the resolver is NOT called; "" → missing-key error (as Anthropic). */
   apiKey?: string | undefined;
@@ -81,7 +84,7 @@ export function createGoogleModelClient(opts: GoogleClientOptions): ModelClient 
       if (!cached || cached.key !== key.key) {
         cached = {
           key: key.key,
-          provider: createGoogleGenerativeAI({ apiKey: key.key, fetch: withHttpStatusLog("google", opts.fetch) }),
+          provider: createGoogleGenerativeAI({ apiKey: key.key, fetch: withHttpStatusLog("google", withStallWatch(opts.fetch, opts.stall)) }),
         };
       }
       return { ok: true, model: cached.provider(opts.model) };

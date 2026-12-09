@@ -4,7 +4,8 @@
  * adapter: text, tool round, forced final, errors, timeout, keys, cost.
  */
 import { test, expect, describe, spyOn, beforeEach } from "bun:test";
-import { createOpenAICompatModelClient, type OpenAICompatClientOptions } from "./openai-compat.js";
+import { createOpenAICompatModelClient, stallLimitsFor, type OpenAICompatClientOptions } from "./openai-compat.js";
+import { LOCAL_STALL } from "./stall-watch.js";
 import { complete } from "../complete.js";
 import { withCostRecording, type CostRecord } from "../cost.js";
 import { fakeOpenAIFetch, type FakeOpenAIReply } from "../testing/fake-openai-fetch.js";
@@ -277,5 +278,14 @@ describe("cost", () => {
     const { c } = client([{ text: "hi" }], { endpoint: DEEPSEEK, apiKey: "sk-ds-test-x" });
     await complete(withCostRecording(c, "brain", (r) => records.push(r)), REQ);
     expect(records[0]!.estUsd).toBeNull();
+  });
+});
+
+describe("stall limits", () => {
+  test("a local endpoint waits much longer in silence (cold model load, buffered tool calls); a remote one uses the defaults", () => {
+    expect(stallLimitsFor(OLLAMA)).toEqual(LOCAL_STALL);
+    expect(LOCAL_STALL.firstByteMs).toBeGreaterThanOrEqual(120_000);
+    expect(stallLimitsFor(DEEPSEEK)).toEqual({});
+    expect(stallLimitsFor(OLLAMA, { firstByteMs: 5 })).toEqual({ firstByteMs: 5 });
   });
 });

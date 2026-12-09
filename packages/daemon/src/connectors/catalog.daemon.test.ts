@@ -113,7 +113,7 @@ async function waitFor<T>(fn: () => Promise<T | undefined>, ms = 8000): Promise<
   }
 }
 
-type CatalogView = { id: string; name: string; auth: { type: string }; added_id: string | null; params: unknown[] };
+type CatalogView = { id: string; name: string; auth: { type: string }; added_id: string | null; params: unknown[]; transport: unknown };
 type ConnectorView = { id: string; name: string; enabled: boolean; source: string; status: string; transport: unknown; tools: Array<{ name: string; policy: string; read_only: boolean; has_app: boolean }> };
 
 // ── Gates ─────────────────────────────────────────────────────────────────
@@ -143,6 +143,9 @@ test("GET /connectors/catalog lists every entry, not yet added", async () => {
   expect(body.catalog.map((e) => e.id)).toEqual(CATALOG.map((e) => e.id));
   expect(body.catalog.every((e) => e.added_id === null)).toBe(true);
   expect(body.catalog.find((e) => e.id === "github")).toMatchObject({ name: "GitHub", auth: { type: "oauth" }, params: [] });
+  // No absolute local path of this install in the view (the add path still uses the real ones).
+  expect(body.catalog.find((e) => e.id === "engine-examples")!.transport).toEqual({ type: "stdio", command: "bun (built in)", args: ["engine-examples"] });
+  expect(JSON.stringify(body)).not.toContain(ENGINE_EXAMPLES_SERVER_PATH);
 });
 
 test("add an oauth entry: enabled http connector, connect kicked, catalog shows it added, a second add is 409", async () => {

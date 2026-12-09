@@ -63,8 +63,24 @@ test("oauth entries are https remote servers; local entries never use a shell", 
 
 test("Engine examples runs the daemon's own bun on the shipped example server", () => {
   const e = entry("engine-examples");
-  expect(e.transport).toEqual({ type: "stdio", command: process.execPath, args: [ENGINE_EXAMPLES_SERVER_PATH] });
+  expect(e.transport).toEqual({
+    type: "stdio",
+    command: process.execPath,
+    args: [ENGINE_EXAMPLES_SERVER_PATH],
+    display: { command: "bun (built in)", args: ["engine-examples"] },
+  });
   expect(e.auth).toEqual({ type: "none" });
+  // The add path builds the connector from the REAL command and path.
+  const built = buildCatalogConnector(e, {});
+  expect(built.ok && built.body.transport).toEqual({ type: "stdio", command: process.execPath, args: [ENGINE_EXAMPLES_SERVER_PATH], env: {} });
+});
+
+test("catalogView: Engine examples shows a display command, never the absolute local paths", () => {
+  const v = catalogView(entry("engine-examples"), null);
+  expect(v.transport).toEqual({ type: "stdio", command: "bun (built in)", args: ["engine-examples"] });
+  const json = JSON.stringify(v);
+  expect(json).not.toContain(process.execPath);
+  expect(json).not.toContain(ENGINE_EXAMPLES_SERVER_PATH);
 });
 
 test("the schema rejects broken entries", () => {

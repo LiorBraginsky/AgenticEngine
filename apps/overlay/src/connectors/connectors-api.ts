@@ -116,10 +116,13 @@ export interface ConnectorsApiDeps {
  *    (packages/daemon/src/connectors/manager.ts; connect 15 s + call 30 s) → 50 s here.
  *  - oauth/start: authorization discovery is bounded by OAUTH_START_DEADLINE_MS = 15 s
  *    (the connect timeout) → 25 s here.
+ *  - catalog/:id/add: writes each API key to the macOS Keychain, which may show a system prompt
+ *    the user has to answer → 30 s here (not the quick-route default).
  * The route timeout wins over `deps.timeoutMs` (the default for the quick routes).
  */
 export const APP_CALL_TIMEOUT_MS = 50_000;
 export const OAUTH_START_TIMEOUT_MS = 25_000;
+export const CATALOG_ADD_TIMEOUT_MS = 30_000;
 
 type Raw = { kind: "response"; status: number; body: unknown } | { kind: "unreachable" };
 
@@ -225,7 +228,7 @@ export async function listCatalog(deps: ConnectorsApiDeps): Promise<ApiResult<Ca
 
 /** POST /connectors/catalog/:id/add — the daemon builds a normal connector (secrets → Keychain). */
 export async function addFromCatalog(deps: ConnectorsApiDeps, id: string, values: CatalogAddRequest = {}): Promise<ApiResult<ConnectorView>> {
-  const r = interpret(await send(deps, "POST", `/connectors/catalog/${enc(id)}/add`, values), [201], ConnectorResponse);
+  const r = interpret(await send(deps, "POST", `/connectors/catalog/${enc(id)}/add`, values, CATALOG_ADD_TIMEOUT_MS), [201], ConnectorResponse);
   return r.kind === "ok" ? { kind: "ok", data: r.data.connector } : r;
 }
 

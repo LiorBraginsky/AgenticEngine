@@ -6,7 +6,7 @@ import { test, expect, spyOn } from "bun:test";
 import {
   listConnectors, addConnector, updateConnector, deleteConnector, previewClaudeDesktopImport,
   confirmClaudeDesktopImport, startOAuth, callAppTool, openLink, listCatalog, addFromCatalog, type ConnectorsApiDeps,
-  APP_CALL_TIMEOUT_MS, OAUTH_START_TIMEOUT_MS,
+  APP_CALL_TIMEOUT_MS, OAUTH_START_TIMEOUT_MS, CATALOG_ADD_TIMEOUT_MS,
   type CatalogEntryView, type ConnectorView, type ImportCandidate,
 } from "./connectors-api.js";
 
@@ -165,6 +165,24 @@ test("slow routes: client timeouts exceed the daemon's worst case (apps/call ≥
     spy.mockRestore();
   }
   expect(delays).toEqual([APP_CALL_TIMEOUT_MS, OAUTH_START_TIMEOUT_MS, 8000]);
+});
+
+test("catalog add: client timeout ≥ 25 s (a Keychain write may show a system prompt), not the quick-route default", async () => {
+  expect(CATALOG_ADD_TIMEOUT_MS).toBeGreaterThanOrEqual(25_000);
+  const delays: number[] = [];
+  const realSetTimeout = globalThis.setTimeout;
+  const spy = spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+    delays.push(ms ?? 0);
+    return realSetTimeout(fn, ms);
+  }) as typeof setTimeout);
+  try {
+    const { d } = deps(() => json(409, { error: "already_added" }));
+    d.timeoutMs = 8000;
+    await addFromCatalog(d, "brave-search", { secrets: { BRAVE_API_KEY: "test-key" } });
+  } finally {
+    spy.mockRestore();
+  }
+  expect(delays).toEqual([CATALOG_ADD_TIMEOUT_MS]);
 });
 
 // ── Catalog ───────────────────────────────────────────────────────────────

@@ -68,6 +68,11 @@ const CatalogTransport = z.discriminatedUnion("type", [
       args: z.array(z.string().max(4096)).max(64),
       /** Non-secret env only (e.g. LOG_LEVEL). Secrets come from `auth.secrets`. */
       env: z.record(z.string().regex(ENV_NAME_RE), z.string().max(4096)).optional(),
+      /**
+       * What GET /connectors/catalog shows instead of command/args, for entries whose real ones
+       * are absolute local paths (the daemon's bun, a file in the install). Adding uses the real ones.
+       */
+      display: z.object({ command: z.string().min(1).max(200), args: z.array(z.string().max(200)).max(8) }).strict().optional(),
     })
     .strict(),
 ]);
@@ -331,7 +336,12 @@ export const RAW_CATALOG: unknown[] = [
     name: "Engine examples",
     description: "Two example widgets that run in the overlay: a focus timer and a checklist.",
     category: "examples",
-    transport: { type: "stdio", command: process.execPath, args: [ENGINE_EXAMPLES_SERVER_PATH] },
+    transport: {
+      type: "stdio",
+      command: process.execPath,
+      args: [ENGINE_EXAMPLES_SERVER_PATH],
+      display: { command: "bun (built in)", args: ["engine-examples"] },
+    },
     params: [],
     auth: { type: "none" },
     docs_url: "https://modelcontextprotocol.io/docs/extensions/apps",
@@ -370,7 +380,10 @@ export function catalogView(entry: CatalogEntry, addedId: string | null): Catalo
     name: entry.name,
     description: entry.description,
     category: entry.category,
-    transport: t.type === "http" ? { type: "http", url: t.url } : { type: "stdio", command: t.command, args: [...t.args] },
+    transport:
+      t.type === "http"
+        ? { type: "http", url: t.url }
+        : { type: "stdio", command: t.display?.command ?? t.command, args: [...(t.display?.args ?? t.args)] },
     params: entry.params.map((p) => ({ ...p })),
     auth:
       entry.auth.type === "api-key"

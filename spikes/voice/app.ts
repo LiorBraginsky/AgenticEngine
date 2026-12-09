@@ -20,6 +20,7 @@ type Row = {
   brainMs?: number;
   bargeStopMs?: number;
   verdict?: string;
+  stages?: Record<string, number>;
   at: string;
 };
 
@@ -335,7 +336,7 @@ function b64(buf: ArrayBuffer) {
   return btoa(s);
 }
 
-async function startGemini() {
+async function startGemini(path = "/ws/gemini") {
   const ctx = new AudioContext();
   const mic = await getMic();
   const micSrc = ctx.createMediaStreamSource(mic);
@@ -347,7 +348,7 @@ async function startGemini() {
   const cap = new AudioWorkletNode(ctx, "capture");
   micSrc.connect(cap);
 
-  const ws = new WebSocket(`ws://${location.host}/ws/gemini?t=${encodeURIComponent(token)}`);
+  const ws = new WebSocket(`ws://${location.host}${path}?t=${encodeURIComponent(token)}`);
   let ready = false;
   cap.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
     if (!ready || ws.readyState !== WebSocket.OPEN) return;
@@ -396,6 +397,13 @@ async function startGemini() {
       caption("sys", `Claude ${msg.spikeTool.brainMs ?? "?"} ms: ${msg.spikeTool.answer ?? "(failed)"}`);
       render();
     }
+    if (msg.spikeStages) {
+      const st = msg.spikeStages as Record<string, number>;
+      const row = meters.currentRow();
+      row.stages = st;
+      caption("sys", `stages: ${Object.entries(st).map(([k, v]) => `${k}=${v}`).join(" ")}`);
+      render();
+    }
     if (msg.usageMetadata) state.usage.push({ vendor: "gemini", usage: msg.usageMetadata });
     const sc = msg.serverContent;
     if (!sc) return;
@@ -438,6 +446,7 @@ $("start").addEventListener("click", async () => {
   caption("sys", `start ${state.vendor} (${state.lang}, AEC ${($("aec") as HTMLInputElement).checked ? "on" : "off"})`);
   try {
     if (state.vendor === "openai") await startOpenAI();
+    else if (state.vendor === "local") await startGemini("/ws/local");
     else await startGemini();
   } catch (err) {
     caption("sys", `failed: ${err instanceof Error ? err.message : String(err)}`);

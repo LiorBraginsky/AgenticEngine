@@ -144,7 +144,9 @@ backend and then say its answer in your own words. Chit-chat you can answer your
 
 // --- server -----------------------------------------------------------------------------------
 
-type GeminiSocketData = { upstream?: WebSocket; history: Turn[]; pending: string[] };
+type GeminiSocketData = { kind: "gemini" | "local"; upstream?: WebSocket; history: Turn[]; pending: string[] };
+
+const LOCAL_PIPELINE_URL = process.env.SPIKE_LOCAL_URL ?? "ws://127.0.0.1:4321";
 
 const server = Bun.serve<GeminiSocketData>({
   hostname: "127.0.0.1",
@@ -210,10 +212,11 @@ const server = Bun.serve<GeminiSocketData>({
 
   async fetch(req, srv) {
     const url = new URL(req.url);
-    if (url.pathname === "/ws/gemini") {
+    if (url.pathname === "/ws/gemini" || url.pathname === "/ws/local") {
       const denied = guard(req);
       if (denied) return denied;
-      if (srv.upgrade(req, { data: { history: [], pending: [] } })) return undefined;
+      const kind = url.pathname === "/ws/local" ? "local" : "gemini";
+      if (srv.upgrade(req, { data: { kind, history: [], pending: [] } })) return undefined;
       return new Response("upgrade failed", { status: 400 });
     }
     return new Response("not found", { status: 404 });
@@ -222,6 +225,26 @@ const server = Bun.serve<GeminiSocketData>({
   websocket: {
     maxPayloadLength: 1024 * 1024,
     async open(ws) {
+      if (ws.data.kind === "local") {
+        // Plain relay to the local Python pipeline; it calls back /api/ask_engine for the brain.
+        const upstream = new WebSocket(LOCAL_PIPELINE_URL);
+        ws.data.upstream = upstream;
+        upstream.addEventListener("open", () => {
+          upstream.send(
+            JSON.stringify({ spikeConfig: { brainUrl: `${ORIGIN}/api/ask_engine`, origin: ORIGIN, token: RUN_TOKEN } }),
+          );
+          for (const msg of ws.data.pending.splice(0)) upstream.send(msg);
+        });
+        upstream.addEventListener("message", (ev) => ws.send(String(ev.data)));
+        upstream.addEventListener("close", (ev) => {
+          ws.send(JSON.stringify({ spikeClosed: { code: ev.code, reason: ev.reason.slice(0, 300) } }));
+          ws.close();
+        });
+        upstream.addEventListener("error", () =>
+          ws.send(JSON.stringify({ spikeError: `local pipeline not reachable at ${LOCAL_PIPELINE_URL}` })),
+        );
+        return;
+      }
       const key = await googleKey();
       if (!key) {
         ws.send(JSON.stringify({ spikeError: "Google key missing in Keychain" }));

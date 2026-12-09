@@ -24,6 +24,8 @@ import { TokenStore } from "./memory/token-store.js";
 import { stampProvenance } from "./memory/provenance-stamp.js";
 import { memDebug, previewStr } from "./memory/debug-log.js";
 import { REMEMBERED_LABEL } from "./providers/system-prompt.js";
+import { VOICE_WS_PATH } from "@agentic/voice-wire";
+import { VoiceHub, voiceHubOptionsFromEnv } from "./voice/hub.js";
 
 export const DAEMON_HOST = "127.0.0.1"; // loopback only (ADR-0003 p.3)
 export const DAEMON_PORT = 7777;
@@ -48,6 +50,8 @@ type SocketData = {
    * a permanently-nonzero refcount (thread stuck 409 until daemon restart). The increment site
    * checks this flag and skips (both the increment AND the touched.add) once the socket is closed. */
   closed?: boolean;
+  /** voice-in-app-v1: set at upgrade for `/voice` sockets; their frames go to the VoiceHub only. */
+  voice?: true;
 };
 
 function send(
@@ -139,6 +143,8 @@ export function startDaemon(
   // the requested `port` when port=0 is used for ephemeral test ports). Capture via
   // a mutable ref that is set immediately after Bun.serve() returns.
   let boundPort: number = port === 0 ? DAEMON_PORT : port;
+  // voice-in-app-v1: `/voice` sockets (same token + Origin gates) are handled by the VoiceHub.
+  const voiceHub = new VoiceHub(voiceHubOptionsFromEnv());
 
   const server = Bun.serve<SocketData>({
     hostname: DAEMON_HOST,
@@ -179,13 +185,17 @@ export function startDaemon(
       // Bun echoes Sec-WebSocket-Protocol automatically when the client offered it —
       // DO NOT manually repeat it in `headers`; doing so causes a 1002 protocol error
       // (Bun detects the duplicate and closes the connection). Verified by runtime probe.
+      // voice-in-app-v1: path check AFTER both gates; a voice socket is tagged and never reaches
+      // the frozen-protocol handler below.
+      const voice = url.pathname === VOICE_WS_PATH;
       if (server.upgrade(req, {
-        data: { sessionIds: new Set<string>() },
+        data: voice ? { sessionIds: new Set<string>(), voice: true } : { sessionIds: new Set<string>() },
       })) return undefined; // 101 Switching Protocols
       return new Response("Upgrade failed", { status: 400 });
     },
     websocket: {
       async message(ws, raw) {
+        if (ws.data.voice) return voiceHub.message(ws, raw); // voice-in-app-v1
         let json: unknown;
         try {
           json = JSON.parse(typeof raw === "string" ? raw : raw.toString());
@@ -333,6 +343,7 @@ export function startDaemon(
         // this fires; setting the flag NOW — before anything else — lets that suspended
         // handler see it the moment it resumes, so it never strands a liveThreads refcount.
         ws.data.closed = true;
+        if (ws.data.voice) return voiceHub.close(ws); // voice-in-app-v1
         // ── S1 partial-turn flush (UNCHANGED): persist any in-flight turn's delta
         //    before dropping RAM, so the distiller (below) sees the final turn.
         for (const sid of ws.data.sessionIds) {
@@ -394,6 +405,7 @@ export function startDaemon(
   const rawStop = server.stop.bind(server);
   server.stop = (closeActiveConnections?: boolean): Promise<void> => {
     embeddingDrain.stop();
+    voiceHub.stop(); // voice-in-app-v1: close voice sessions, kill the worker
     return rawStop(closeActiveConnections);
   };
   return server;

@@ -1,0 +1,166 @@
+/**
+ * Voice hub: the daemon side of `/voice` sockets (spec voice-in-app-v1).
+ *
+ * One VoiceSession per socket, one shared worker process for all of them. The worker is spawned
+ * on first need (`voice_start`), and killed after `idleMs` with no voice session (default 10 min,
+ * so a quick re-open does not reload models) and on daemon stop.
+ *
+ * index.ts only tags voice sockets at upgrade (after the token + Origin gates) and forwards their
+ * message/close here; voice frames never reach the frozen-protocol handler.
+ */
+import { z } from "zod";
+import type { ServerMessage } from "@agentic/voice-wire";
+import { DEFAULT_VOICE_SETTINGS, VoiceSession, type VoiceSettings } from "./voice-session.js";
+import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, type VoiceWorker } from "./worker-host.js";
+
+export const DEFAULT_VOICE_IDLE_MS = 10 * 60_000;
+
+export interface VoiceHubOptions {
+  /** Worker command as an argument array. Default: `uv run --script voice_worker.py`. */
+  workerCommand?: readonly string[];
+  /** Kill the worker this long after the last voice session closed (0 = at once). */
+  idleMs?: number;
+  /** false: ignore mic input while the Engine speaks (AGENTIC_VOICE_BARGE_IN=0). */
+  bargeIn?: boolean;
+  /** Model choice; the settings thread will pass its store's getter here. */
+  settings?: () => VoiceSettings;
+  /** Test seam: build the worker. */
+  createWorker?: (command: readonly string[]) => VoiceWorker;
+}
+
+/** The socket surface the hub needs (Bun's ServerWebSocket satisfies it). */
+export interface VoiceSocket {
+  readonly data: object;
+  send(data: string | Uint8Array): number;
+}
+
+const CommandFromEnv = z.array(z.string().min(1)).min(1);
+
+/**
+ * Options from the daemon's environment (same trust level as the daemon process itself):
+ *   AGENTIC_VOICE_WORKER_CMD  JSON array, e.g. ["python3","/abs/voice_worker.py","--fake"] (tests, dev)
+ *   AGENTIC_VOICE_IDLE_MS     worker idle kill delay in ms
+ *   AGENTIC_VOICE_BARGE_IN=0  disable barge-in
+ */
+export function voiceHubOptionsFromEnv(env: Record<string, string | undefined> = Bun.env): VoiceHubOptions {
+  const opts: VoiceHubOptions = {};
+  const rawCmd = env.AGENTIC_VOICE_WORKER_CMD;
+  if (rawCmd) {
+    let json: unknown;
+    try {
+      json = JSON.parse(rawCmd);
+    } catch {
+      json = undefined;
+    }
+    const cmd = CommandFromEnv.safeParse(json);
+    if (cmd.success) opts.workerCommand = cmd.data;
+    else console.error("[voice] AGENTIC_VOICE_WORKER_CMD is not a JSON string array; using the default");
+  }
+  const idle = Number(env.AGENTIC_VOICE_IDLE_MS);
+  if (env.AGENTIC_VOICE_IDLE_MS !== undefined && Number.isFinite(idle) && idle >= 0) opts.idleMs = idle;
+  if (env.AGENTIC_VOICE_BARGE_IN === "0") opts.bargeIn = false;
+  return opts;
+}
+
+/** Live hubs, for diagnostics and the daemon tests' leak checks. */
+export const liveVoiceHubs = new Set<VoiceHub>();
+
+export class VoiceHub {
+  private readonly sessions = new Map<object, VoiceSession>();
+  private readonly opts: VoiceHubOptions;
+  private worker: VoiceWorker | undefined;
+  private idleTimer: ReturnType<typeof setTimeout> | undefined;
+  private stopped = false;
+
+  constructor(opts: VoiceHubOptions = {}) {
+    this.opts = opts;
+    liveVoiceHubs.add(this);
+  }
+
+  /** A frame from a voice socket. Never throws. */
+  message(ws: VoiceSocket, raw: string | Uint8Array): void {
+    if (this.stopped) return;
+    try {
+      const session = this.sessions.get(ws.data) ?? this.open(ws);
+      if (typeof raw === "string") session.handleText(raw);
+      else session.handleBinary(raw);
+    } catch (err) {
+      console.error("[voice] frame handling failed:", (err as Error).message);
+    }
+  }
+
+  close(ws: VoiceSocket): void {
+    const session = this.sessions.get(ws.data);
+    if (!session) return;
+    this.sessions.delete(ws.data);
+    session.close();
+    if (this.sessions.size === 0) this.armIdle();
+  }
+
+  /** Daemon stop: close every session and kill the worker. */
+  stop(): void {
+    this.stopped = true;
+    for (const s of this.sessions.values()) s.close();
+    this.sessions.clear();
+    this.clearIdle();
+    this.killWorker();
+    liveVoiceHubs.delete(this);
+  }
+
+  /** Diagnostics: what this hub still holds. */
+  stats(): { sessions: number; workerPid: number | undefined; idleTimer: boolean } {
+    return { sessions: this.sessions.size, workerPid: this.worker?.pid, idleTimer: this.idleTimer !== undefined };
+  }
+
+  private open(ws: VoiceSocket): VoiceSession {
+    const session = new VoiceSession({
+      send: (msg: ServerMessage) => {
+        ws.send(JSON.stringify(msg));
+      },
+      sendAudio: (pcm) => {
+        ws.send(pcm);
+      },
+      acquireWorker: () => this.acquireWorker(),
+      settings: this.opts.settings ?? (() => DEFAULT_VOICE_SETTINGS),
+      bargeIn: this.opts.bargeIn ?? true,
+    });
+    this.sessions.set(ws.data, session);
+    this.clearIdle();
+    return session;
+  }
+
+  private acquireWorker(): VoiceWorker {
+    if (this.stopped) throw new Error("voice hub stopped");
+    this.clearIdle();
+    if (!this.worker || this.worker.exited) {
+      const cmd = this.opts.workerCommand ?? DEFAULT_WORKER_COMMAND;
+      this.worker = this.opts.createWorker ? this.opts.createWorker(cmd) : new ProcessVoiceWorker(cmd);
+    }
+    return this.worker;
+  }
+
+  private armIdle(): void {
+    this.clearIdle();
+    if (!this.worker) return;
+    const idleMs = this.opts.idleMs ?? DEFAULT_VOICE_IDLE_MS;
+    if (idleMs <= 0) {
+      this.killWorker();
+      return;
+    }
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = undefined;
+      if (this.sessions.size === 0) this.killWorker();
+    }, idleMs);
+  }
+
+  private clearIdle(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = undefined;
+  }
+
+  private killWorker(): void {
+    const w = this.worker;
+    this.worker = undefined;
+    if (w) void w.dispose();
+  }
+}

@@ -1,0 +1,331 @@
+import { describe, expect, test } from "bun:test";
+import type { SpokenLang } from "@agentic/voice-wire";
+import { TurnTaker, VAD_FRAME, type TakerState, type TurnWorker } from "./turn-taker.js";
+
+/**
+ * Fake worker: the VAD probability of a 512-sample frame is its first sample / 10000, so a test
+ * "speaks" by feeding frames filled with round(p * 10000). Smart Turn and STT answers are scripted.
+ * Everything resolves at once; `taker.settled()` drains the queue, so no test sleeps.
+ */
+class FakeWorker implements TurnWorker {
+  turnProb = 0.2;
+  sttLang = "uk";
+  vadCalls = 0;
+  vadResets = 0;
+  sttAudio: number[] = [];
+  private leftover = new Int16Array(0);
+
+  async vad(pcm: Int16Array): Promise<number[]> {
+    this.vadCalls++;
+    const all = new Int16Array(this.leftover.length + pcm.length);
+    all.set(this.leftover);
+    all.set(pcm, this.leftover.length);
+    const probs: number[] = [];
+    let i = 0;
+    for (; i + VAD_FRAME <= all.length; i += VAD_FRAME) probs.push(all[i]! / 10000);
+    this.leftover = all.slice(i);
+    return probs;
+  }
+  async vadReset(): Promise<void> {
+    this.vadResets++;
+    this.leftover = new Int16Array(0);
+  }
+  async turn(): Promise<number> {
+    return this.turnProb;
+  }
+  async stt(pcm: Int16Array): Promise<{ text: string; lang: string }> {
+    this.sttAudio.push(pcm.length);
+    return { text: `utterance ${this.sttAudio.length}`, lang: this.sttLang };
+  }
+}
+
+type Turn = { turnId: string; text: string; lang: SpokenLang };
+
+function setup(opts: { bargeIn?: boolean } = {}) {
+  const worker = new FakeWorker();
+  let clock = 1_000_000;
+  let ids = 0;
+  const turns: Turn[] = [];
+  const retracted: string[] = [];
+  const states: TakerState[] = [];
+  const errors: string[] = [];
+  let barges = 0;
+  const taker = new TurnTaker({
+    worker,
+    now: () => clock,
+    bargeIn: opts.bargeIn ?? true,
+    newId: () => `t${++ids}`,
+    events: {
+      onState: (s) => states.push(s),
+      onUserTurn: (t) => turns.push(t),
+      onRetract: (id) => retracted.push(id),
+      onBargeIn: () => barges++,
+      onError: (code) => errors.push(code),
+    },
+  });
+  /** Feed `secs` of audio at probability `p`, 4 frames (128 ms) at a time, advancing the clock with it. */
+  async function say(p: number, secs: number): Promise<void> {
+    const total = Math.round((secs * 16000) / VAD_FRAME);
+    for (let done = 0; done < total; done += 4) {
+      const n = Math.min(4, total - done);
+      taker.feed(new Int16Array(n * VAD_FRAME).fill(Math.round(p * 10000)));
+      clock += (n * VAD_FRAME * 1000) / 16000;
+      await taker.settled();
+    }
+  }
+  const silence = (secs: number) => say(0, secs);
+  return {
+    worker,
+    taker,
+    turns,
+    retracted,
+    states,
+    errors,
+    say,
+    silence,
+    barges: () => barges,
+    advance: (ms: number) => {
+      clock += ms;
+    },
+  };
+}
+
+describe("TurnTaker — ending a turn", () => {
+  test("plain turn: Smart Turn unsure (<0.5) → the turn ends after 1.2 s of silence, not before", async () => {
+    const t = setup();
+    await t.say(0.9, 1.0);
+    expect(t.states).toEqual(["hearing"]);
+    await t.silence(1.0);
+    expect(t.turns).toHaveLength(0);
+    await t.silence(0.3);
+    expect(t.turns).toEqual([{ turnId: "t1", text: "utterance 1", lang: "uk" }]);
+    expect(t.states).toEqual(["hearing", "thinking"]);
+    // the speculative STT taken at the pause was reused: one STT call in total
+    expect(t.worker.sttAudio).toHaveLength(1);
+  });
+
+  test("Smart Turn ≥ 0.9 ends the turn at the pause (0.2 s), long before the silence rules", async () => {
+    const t = setup();
+    t.worker.turnProb = 0.95;
+    await t.say(0.9, 1.0);
+    await t.silence(0.3);
+    expect(t.turns.map((x) => x.turnId)).toEqual(["t1"]);
+  });
+
+  test("Smart Turn 0.5–0.9 waits 0.8 s of silence", async () => {
+    const t = setup();
+    t.worker.turnProb = 0.7;
+    await t.say(0.9, 1.0);
+    await t.silence(0.65);
+    expect(t.turns).toHaveLength(0);
+    await t.silence(0.25);
+    expect(t.turns).toHaveLength(1);
+  });
+
+  test("resumed speech discards the speculation; the turn uses a fresh STT of all the audio", async () => {
+    const t = setup();
+    await t.say(0.9, 0.5);
+    await t.silence(0.4); // pause → speculation #1
+    expect(t.worker.sttAudio).toHaveLength(1);
+    await t.say(0.9, 0.5); // resume: speculation #1 is thrown away
+    await t.silence(1.5); // pause → speculation #2, then the 1.2 s rule
+    expect(t.turns).toHaveLength(1);
+    expect(t.turns[0]!.text).toBe("utterance 2");
+    expect(t.worker.sttAudio).toHaveLength(2);
+    expect(t.worker.sttAudio[1]!).toBeGreaterThan(t.worker.sttAudio[0]!);
+  });
+
+  test("hysteresis: 0.4 keeps speech going but does not start it", async () => {
+    const t = setup();
+    await t.say(0.4, 1.0);
+    expect(t.states).toEqual([]);
+    await t.say(0.9, 0.3);
+    await t.say(0.4, 1.0); // above 0.35: still speech, no pause
+    expect(t.worker.sttAudio).toHaveLength(0);
+    await t.silence(1.5);
+    expect(t.turns).toHaveLength(1);
+  });
+
+  test("a blip shorter than 0.25 s is dropped: no STT, back to listening", async () => {
+    const t = setup();
+    await t.say(0.9, 0.15);
+    await t.silence(2.0);
+    expect(t.turns).toHaveLength(0);
+    expect(t.worker.sttAudio).toHaveLength(0);
+    expect(t.states).toEqual(["hearing", "listening"]);
+  });
+
+  test("empty STT text: no user turn, back to listening", async () => {
+    const t = setup();
+    t.worker.stt = async () => ({ text: "  ", lang: "" });
+    await t.say(0.9, 0.5);
+    await t.silence(1.5);
+    expect(t.turns).toHaveLength(0);
+    expect(t.states.at(-1)).toBe("listening");
+  });
+
+  test("a 30 s monologue is force-ended at 30 s", async () => {
+    const t = setup();
+    await t.say(0.9, 31);
+    expect(t.turns).toHaveLength(1);
+    const samples = t.worker.sttAudio[0]!;
+    expect(samples / 16000).toBeGreaterThanOrEqual(30);
+    expect(samples / 16000).toBeLessThan(30.5); // 30 s + ≤ 0.3 s pre-roll
+  });
+
+  test("lang falls back to the transcript's letters when STT gives none", async () => {
+    const t = setup();
+    t.worker.sttLang = "";
+    t.worker.stt = async () => ({ text: "Привет, как дела? Всё хорошо, ёлки", lang: "" });
+    await t.say(0.9, 0.5);
+    await t.silence(1.5);
+    expect(t.turns[0]!.lang).toBe("ru");
+  });
+
+  test("reset (mute) forgets the utterance in progress and resets the worker VAD", async () => {
+    const t = setup();
+    await t.say(0.9, 0.5);
+    t.taker.reset();
+    await t.taker.settled();
+    await t.silence(2);
+    expect(t.turns).toHaveLength(0);
+    expect(t.worker.vadResets).toBe(1);
+    expect(t.states.at(-1)).toBe("listening");
+  });
+});
+
+describe("TurnTaker — barge-in and retraction", () => {
+  async function turnAndSpeak(t: ReturnType<typeof setup>) {
+    t.worker.turnProb = 0.95;
+    await t.say(0.9, 0.6);
+    await t.silence(0.3);
+    expect(t.turns).toHaveLength(1);
+    const id = t.turns[0]!.turnId;
+    expect(t.taker.beginReply(id)).toBe(true);
+    t.taker.addPlayback(24000 * 10); // 10 s of speech queued
+    expect(t.taker.state).toBe("speaking");
+    return id;
+  }
+
+  test("barge-in while speaking needs 0.2 s of sustained speech, then cancels speech", async () => {
+    const t = setup();
+    await turnAndSpeak(t);
+    await t.say(0.9, 0.13);
+    expect(t.barges()).toBe(0);
+    expect(t.taker.state).toBe("speaking");
+    await t.say(0.9, 0.13);
+    expect(t.barges()).toBe(1);
+    expect(t.taker.state).toBe("hearing");
+    expect(t.retracted).toEqual([]);
+    await t.say(0.9, 0.5);
+    expect(t.barges()).toBe(1); // once per utterance
+  });
+
+  test("speech within 2.5 s of a turn end, before its reply speaks → retract and merge the audio", async () => {
+    const t = setup();
+    t.worker.turnProb = 0.95;
+    await t.say(0.9, 0.6);
+    await t.silence(0.3);
+    const first = t.turns[0]!.turnId;
+    const firstAudio = t.worker.sttAudio[0]!;
+    t.advance(1000);
+    t.worker.turnProb = 0.2;
+    await t.say(0.9, 0.5);
+    expect(t.retracted).toEqual([first]);
+    expect(t.barges()).toBe(0);
+    expect(t.taker.beginReply(first)).toBe(false); // its reply is never spoken
+    await t.silence(1.5);
+    expect(t.turns).toHaveLength(2);
+    const merged = t.worker.sttAudio.at(-1)!;
+    // carried turn + 0.2 s gap + the continuation
+    expect(merged).toBeGreaterThan(firstAudio + 3200 + 0.5 * 16000 - 1);
+    expect(t.taker.beginReply(t.turns[1]!.turnId)).toBe(true);
+  });
+
+  test("a retraction before the transcript arrived emits no turn_retracted and no stale user_turn", async () => {
+    const t = setup();
+    t.worker.turnProb = 0.95;
+    let release: (v: { text: string; lang: string }) => void = () => undefined;
+    const original = t.worker.stt.bind(t.worker);
+    t.worker.stt = (pcm) => {
+      if (t.worker.sttAudio.length === 0) {
+        t.worker.sttAudio.push(pcm.length);
+        return new Promise((r) => (release = r));
+      }
+      return original(pcm);
+    };
+    await t.say(0.9, 0.6);
+    // 0.26 s of silence: Smart Turn ends the turn; its STT stays pending (settled() would wait on it)
+    for (let i = 0; i < 2; i++) t.taker.feed(new Int16Array(4 * VAD_FRAME));
+    await t.taker.vadSettled();
+    // the (already resolved) Smart Turn answer runs a few microtasks later: poll with a bound
+    for (let i = 0; i < 100 && t.taker.state !== "thinking"; i++) await Promise.resolve();
+    expect(t.taker.state).toBe("thinking");
+    t.advance(500);
+    t.worker.turnProb = 0.2;
+    // drive frames without settled() blocking on the pending STT
+    for (let i = 0; i < 4; i++) t.taker.feed(new Int16Array(4 * VAD_FRAME).fill(9000));
+    await t.taker.vadSettled(); // settled() would wait on the held STT
+    expect(t.taker.state).toBe("hearing");
+    release({ text: "stale", lang: "uk" });
+    await t.taker.settled();
+    expect(t.retracted).toEqual([]);
+    expect(t.turns.map((x) => x.text)).not.toContain("stale");
+    await t.silence(1.5);
+    expect(t.turns).toHaveLength(1);
+  });
+
+  test("speech 2.5 s or more after a turn end while its reply is pending → barge_in, reply superseded", async () => {
+    const t = setup();
+    t.worker.turnProb = 0.95;
+    await t.say(0.9, 0.6);
+    await t.silence(0.3);
+    const first = t.turns[0]!.turnId;
+    expect(t.taker.state).toBe("thinking");
+    t.advance(3000);
+    await t.say(0.9, 0.3);
+    expect(t.barges()).toBe(1);
+    expect(t.retracted).toEqual([]);
+    expect(t.taker.beginReply(first)).toBe(false);
+  });
+
+  test("once the reply speaks, speech within 2.5 s is a barge-in, not a retraction", async () => {
+    const t = setup();
+    await turnAndSpeak(t);
+    await t.say(0.9, 0.3);
+    expect(t.barges()).toBe(1);
+    expect(t.retracted).toEqual([]);
+  });
+
+  test("barge-in disabled: mic input is ignored while speaking, heard again after playback", async () => {
+    const t = setup({ bargeIn: false });
+    const id = await turnAndSpeak(t);
+    const vadBefore = t.worker.vadCalls;
+    await t.say(0.9, 1.0);
+    await t.silence(1.5);
+    expect(t.barges()).toBe(0);
+    expect(t.worker.vadCalls).toBe(vadBefore); // nothing even reached the VAD
+    expect(t.turns).toHaveLength(1);
+    t.taker.endReply(id);
+    t.advance(10_000); // playback over
+    t.taker.tick();
+    expect(t.taker.state).toBe("listening");
+    t.worker.turnProb = 0.95;
+    await t.say(0.9, 0.6);
+    await t.silence(0.3);
+    expect(t.turns).toHaveLength(2);
+  });
+
+  test("speaking → listening once playback should be over", async () => {
+    const t = setup();
+    const id = await turnAndSpeak(t);
+    t.taker.endReply(id);
+    expect(t.taker.state).toBe("speaking");
+    t.advance(9_999);
+    t.taker.tick();
+    expect(t.taker.state).toBe("speaking");
+    t.advance(2);
+    t.taker.tick();
+    expect(t.taker.state).toBe("listening");
+  });
+});

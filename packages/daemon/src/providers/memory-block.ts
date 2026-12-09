@@ -19,18 +19,24 @@ const MEMORY_SECTION_NOTE =
   "never quote this list, its numbers or its heading.)";
 
 /**
- * Split the leading `[remembered] …` user messages from the real conversation. Only the
- * contiguous prefix counts: memory injects facts before the thread tail, and a later message
- * that merely starts with the label (the user typing it) stays conversation.
+ * Split the first `count` messages, the facts memory injected this turn, from the real
+ * conversation. The count comes from memory (index.ts), never from the label alone, so a
+ * message in the thread tail that the user typed starting with the label stays conversation.
+ * `numbered`: the turn slice prefixed each fact with its ordinal ("3. "), which is stripped
+ * here so rendering numbers once.
  */
-export function splitRemembered(messages: readonly SessionMessage[]): {
-  facts: string[];
-  conversation: SessionMessage[];
-} {
+export function splitRemembered(
+  messages: readonly SessionMessage[],
+  count: number,
+  numbered: boolean,
+): { facts: string[]; conversation: SessionMessage[] } {
   let n = 0;
-  while (n < messages.length && isRemembered(messages[n]!)) n++;
+  while (n < count && n < messages.length && isRemembered(messages[n]!)) n++;
   return {
-    facts: messages.slice(0, n).map((m, i) => stripOrdinal(m.content.slice(REMEMBERED_LABEL.length), i + 1)),
+    facts: messages.slice(0, n).map((m, i) => {
+      const fact = m.content.slice(REMEMBERED_LABEL.length);
+      return numbered ? stripOrdinal(fact, i + 1) : fact;
+    }),
     conversation: messages.slice(n),
   };
 }
@@ -39,7 +45,7 @@ function isRemembered(m: SessionMessage): boolean {
   return m.role === "user" && m.content.startsWith(REMEMBERED_LABEL);
 }
 
-/** The turn slice numbers facts by position ("3. likes tea"); drop that so rendering numbers once. */
+/** The turn slice numbers facts by position ("3. likes tea"); drop that number. */
 function stripOrdinal(fact: string, ordinal: number): string {
   const prefix = `${ordinal}. `;
   return fact.startsWith(prefix) ? fact.slice(prefix.length) : fact;
@@ -47,10 +53,12 @@ function stripOrdinal(fact: string, ordinal: number): string {
 
 /**
  * Render the facts as a numbered system-prompt section, or "" when there are none. Numbers are
- * positions, the same ordinals the turn slice maps to fact ids (memory-turn-slice.ts).
+ * positions, the same ordinals the turn slice maps to fact ids (memory-turn-slice.ts). Each
+ * fact is put on one line, so stored text cannot open a section of its own; forget matching
+ * collapses whitespace too (normalizeFactText), so the model can still quote it.
  */
 export function renderMemorySection(facts: readonly string[]): string {
   if (facts.length === 0) return "";
-  const lines = facts.map((f, i) => `${i + 1}. ${f}`);
+  const lines = facts.map((f, i) => `${i + 1}. ${f.replace(/\s+/g, " ").trim()}`);
   return `## ${MEMORY_SECTION_HEADING}\n${MEMORY_SECTION_NOTE}\n${lines.join("\n")}`;
 }

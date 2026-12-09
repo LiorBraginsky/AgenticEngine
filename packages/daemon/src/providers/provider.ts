@@ -25,10 +25,18 @@ export interface MemoryTurnSlice {
  * mock's existing phase machine: phase fields stay; messages[] is new.
  * `memoryActionSlice?` is ONE additive OPTIONAL field (2c chunk-02) — the mock
  * ignores it (byte-unchanged, verified by the frozen mock-provider.ts diff).
+ * `rememberedCount?` is how many leading `messages` are remembered facts that memory
+ * injected this turn (index.ts, from retrieve's injectedFactIds); the LLM provider moves
+ * exactly those into the system prompt (memory-block.ts). Absent means 0.
  */
+interface SessionStateExtras {
+  memoryActionSlice?: MemoryTurnSlice;
+  rememberedCount?: number;
+}
+
 export type ProviderSessionState =
-  | { phase: "awaiting_pick"; session_id: string; call_id: string; messages: SessionMessage[]; memoryActionSlice?: MemoryTurnSlice }
-  | { phase: "done"; session_id: string; messages: SessionMessage[]; memoryActionSlice?: MemoryTurnSlice };
+  | ({ phase: "awaiting_pick"; session_id: string; call_id: string; messages: SessionMessage[] } & SessionStateExtras)
+  | ({ phase: "done"; session_id: string; messages: SessionMessage[] } & SessionStateExtras);
 
 /** The three inbound envelopes a provider consumes (= existing MockAgentInput). */
 export type ProviderInput =

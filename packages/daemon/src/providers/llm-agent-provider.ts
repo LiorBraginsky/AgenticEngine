@@ -257,7 +257,11 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const includeSearch = useTools && (port?.canSearch ?? false); // spec §3.6 D6d
       // Remembered facts go to the system prompt as one numbered section, not as fake user
       // messages (memory-block.ts): small models echoed the per-message label back.
-      const { facts, conversation } = splitRemembered(priorMessages);
+      const { facts, conversation } = splitRemembered(
+        priorMessages,
+        state?.rememberedCount ?? 0,
+        (state?.memoryActionSlice?.ordinalMap.size ?? 0) > 0,
+      );
       const memorySection = renderMemorySection(facts);
       const basePrompt = composeSystemPrompt(useTools, includeSearch);
       const systemPromptText = memorySection ? `${basePrompt}\n\n${memorySection}` : basePrompt;

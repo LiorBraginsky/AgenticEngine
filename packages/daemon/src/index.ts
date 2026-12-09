@@ -276,7 +276,13 @@ export function startDaemon(
           // (ADR-0016 dec-4(e) audit-visibility guardrail + spec §3.9). Passing an
           // empty-`messages` state with the slice is behavior-neutral otherwise.
           priorState = (priorMessages.length || memoryActionSlice)
-            ? { phase: "done", session_id: "", messages: priorMessages, ...(memoryActionSlice ? { memoryActionSlice } : {}) }
+            ? {
+                phase: "done",
+                session_id: "",
+                messages: priorMessages,
+                rememberedCount: begin.injectedFactIds.length,
+                ...(memoryActionSlice ? { memoryActionSlice } : {}),
+              }
             : undefined;
         } else {
           priorState = sessions.get(inbound.session_id);

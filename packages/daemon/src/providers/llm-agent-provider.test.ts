@@ -94,6 +94,7 @@ test("remembered facts go to the system prompt as a numbered section, not as use
         { role: "user", content: "earlier question" },
         { role: "assistant", content: "earlier answer" },
       ],
+      rememberedCount: 1,
     },
     { ...START, text: "what do I like?" },
   );

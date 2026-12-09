@@ -7,6 +7,10 @@ import { createAnthropicModelClient } from "./adapters/anthropic.js";
 import { createOpenAICompatModelClient } from "./adapters/openai-compat.js";
 import { createGoogleModelClient } from "./adapters/google.js";
 import { createOpenAIModelClient } from "./adapters/openai.js";
+import { createChatGPTModelClient, type ChatGPTAccessToken } from "./adapters/chatgpt.js";
+import { sharedChatGPTTokenSource } from "./chatgpt-auth/shared-source.js";
+import { CHATGPT_OAUTH_ACCOUNT, keychainItem } from "./chatgpt-auth/oauth-item-store.js";
+import { decodeRecord } from "./chatgpt-auth/record.js";
 import { roleTarget, type RoleTarget, type SupportedProvider } from "./config.js";
 import { withCostRecording } from "./cost.js";
 import type { StallWatchOptions } from "./adapters/stall-watch.js";
@@ -22,6 +26,8 @@ export interface RoleClientOptions {
   maxRetries?: number;
   timeoutMs?: number;
   stall?: StallWatchOptions;
+  /** ChatGPT sign-in token source (tests). Default: the daemon's shared Keychain-backed source. */
+  chatgptToken?: ChatGPTAccessToken;
   /** Env to read the role config from (tests). Default Bun.env. */
   env?: Record<string, string | undefined>;
 }
@@ -36,6 +42,15 @@ const BUILDERS: Readonly<Record<SupportedProvider, (target: RoleTarget, transpor
   },
   google: (t, transport) => createGoogleModelClient({ ...transport, model: t.ref.model }),
   openai: (t, transport) => createOpenAIModelClient({ ...transport, model: t.ref.model }),
+  chatgpt: (t, transport) =>
+    createChatGPTModelClient({
+      model: t.ref.model,
+      accessToken: transport.chatgptToken ?? sharedChatGPTTokenSource(),
+      ...(transport.fetch ? { fetch: transport.fetch } : {}),
+      ...(transport.maxRetries !== undefined ? { maxRetries: transport.maxRetries } : {}),
+      ...(transport.timeoutMs !== undefined ? { timeoutMs: transport.timeoutMs } : {}),
+      ...(transport.stall ? { stall: transport.stall } : {}),
+    }),
 };
 
 /** A role whose config is unusable: every call fails with the config error, nothing is sent. */
@@ -70,9 +85,22 @@ export function roleCredential(
   env?: Record<string, string | undefined>,
   resolverOpts?: ResolveOpts,
 ): RoleCredential {
-  const { secret, configError } = roleTarget(role, env);
+  const { secret, configError, signIn } = roleTarget(role, env);
   if (configError !== undefined) return { ok: false, fixHint: configError };
+  // A sign-in is checked for presence only; the record itself never becomes an `apiKey`.
+  if (signIn === "chatgpt") return chatgptSignedIn(resolverOpts);
   if (secret === null) return { ok: true };
   const r = resolveSecret(secret, resolverOpts);
   return r.ok ? { ok: true, apiKey: r.key } : { ok: false, fixHint: r.fixHint };
+}
+
+const NOT_SIGNED_IN_HINT = "not signed in to ChatGPT. Fix: bun run --cwd packages/daemon chatgpt-sign-in";
+
+function chatgptSignedIn(resolverOpts?: ResolveOpts): RoleCredential {
+  const item = keychainItem(CHATGPT_OAUTH_ACCOUNT, {
+    ...(resolverOpts?.service ? { service: resolverOpts.service } : {}),
+    ...(resolverOpts?.keychainGet ? { keychainGet: resolverOpts.keychainGet } : {}),
+  });
+  const r = item.read();
+  return r.ok && decodeRecord(r.value) ? { ok: true } : { ok: false, fixHint: NOT_SIGNED_IN_HINT };
 }

@@ -27,6 +27,7 @@ may be missing. Update this file when you add a knob.
 | Knob | Where | Now |
 |---|---|---|
 | provider API keys | Keychain service `agentic-engine`, one account per key: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `COMPAT_<NAME>_API_KEY`; env of the same name in dev only | written by `keychain-set [anthropic\|openai\|google\|compat:<name>]` (Phase 2 S2a) |
+| ChatGPT sign-in | Keychain service `agentic-engine`, account `CHATGPT_OAUTH` (base64url JSON: issued client id, account `sub`, scopes, ID/access/refresh tokens; never read through the API-key resolver) and `CHATGPT_HOST_ID` (stable per Mac); lock `<dataDir>/chatgpt-oauth.lock` | written by `chatgpt-sign-in [--new-account]` and by the daemon's token refresh (Phase 2 S2c) |
 | per-install auth token | `packages/daemon/src/memory/token-store.ts:19` (`auth-token`) | token-gated HTTP + WS subprotocol (ADR-0013 / ADR-0014) |
 | Keychain | security-hardening pass | where secrets belong |
 
@@ -35,7 +36,7 @@ may be missing. Update this file when you add a knob.
 | Knob | Where | Now |
 |---|---|---|
 | `LLM_PROVIDER` | env | `mock` or `llm` (real brain on the brain role's model; `anthropic-api` is an alias, Phase 2 S2b) |
-| `AGENTIC_MODEL_BRAIN` | env, `packages/daemon/src/models/config.ts` | `vendor:model[@endpoint]`, default `anthropic:claude-sonnet-4-6`; vendors `anthropic`, `openai` (Responses API, key `OPENAI_API_KEY`, e.g. `openai:gpt-6-luna`, `store: false`), `google` (Gemini, key `GOOGLE_API_KEY`, e.g. `google:gemini-3.8-flash`, Phase 2 S2d), `openai-compat` (needs `@endpoint`, e.g. `openai-compat:qwen3:8b@ollama`). An invalid value turns the role off with a named error; it never falls back to the default vendor |
+| `AGENTIC_MODEL_BRAIN` | env, `packages/daemon/src/models/config.ts` | `vendor:model[@endpoint]`, default `anthropic:claude-sonnet-4-6`; vendors `anthropic`, `openai` (Responses API, key `OPENAI_API_KEY`, e.g. `openai:gpt-6-luna`, `store: false`), `google` (Gemini, key `GOOGLE_API_KEY`, e.g. `google:gemini-3.8-flash`, Phase 2 S2d), `openai-compat` (needs `@endpoint`, e.g. `openai-compat:qwen3:8b@ollama`), `chatgpt` (the user's ChatGPT plan through `chatgpt-sign-in`, e.g. `chatgpt:gpt-6.2-sol`; cost lines say `billing: "plan"`, `estUsd: null`). An invalid value turns the role off with a named error; it never falls back to the default vendor |
 | `AGENTIC_MODEL_MEMORY` | env, `packages/daemon/src/models/config.ts` | same format, for the smart distiller; default `anthropic:claude-haiku-5-5` |
 | `AGENTIC_PROVIDER_<ENDPOINT>_BASE_URL` | env, `packages/daemon/src/models/config.ts` | base URL of a named OpenAI-compatible endpoint: `https://…`, or `http://` on `127.0.0.1` / `[::1]` only (no key needed there, cost 0). Other endpoints read Keychain `COMPAT_<ENDPOINT>_API_KEY` (Phase 2 S2b) |
 | `AGENTIC_PROVIDER_<ENDPOINT>_PROFILE` | env, `packages/daemon/src/models/config.ts` | server quirks: `ollama` (forced final without tools, thinking off) or `generic`; default is the endpoint's name if it is a profile, else `generic` (Phase 2 S2b) |

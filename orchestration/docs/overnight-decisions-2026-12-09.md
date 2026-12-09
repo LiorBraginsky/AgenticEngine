@@ -52,3 +52,25 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
   developers.openai.com/siwc/token-sharing-open-source (checked 2026-12-09). Proof: tests against
   a fake Responses server. **Unproven live**: this needs a ChatGPT Go/Plus/Pro plan and part 2.
   Undo: delete `adapters/chatgpt.ts`.
+- **S2c part 2: ChatGPT sign-in, token storage and refresh, `chatgpt:<model>` vendor.**
+  New network-facing capability: a one-shot loopback listener in the `chatgpt-sign-in` CLI
+  only, never in the daemon, plus egress to auth.openai.com. It also stores a new kind of user
+  data: the OAuth record in the Keychain. Gates: a fresh pre-mortem (3 blockers, all designed
+  in), a separate review and `/security-review`. Agent decisions:
+  - The record is base64url JSON in one Keychain item. It is never read through the memoized
+    API-key resolver, and it never becomes an `apiKey`.
+  - Refresh runs single-flight in the process, behind a cross-process lock at
+    `<dataDir>/chatgpt-oauth.lock` (not the spec's `~/Library/...` path). The record is re-read
+    under the lock and written to the Keychain before the token is used.
+  - Plan usage costs `estUsd: null` and `billing: "plan"`, as the spec terms say.
+  - New dependency `jose` 6.3.1 (MIT, no dependencies) to verify the ID token against
+    OpenAI's JWKS.
+  - Scopes follow the current docs (`resource.invoke` added).
+  **Unproven live**: this needs a ChatGPT Go/Plus/Pro plan. Lior should check three things:
+  1. `bun run --cwd packages/daemon chatgpt-sign-in` completes in the browser.
+  2. One turn on `AGENTIC_MODEL_BRAIN=chatgpt:<model>` works.
+  3. `security -i` stores the roughly 6–10 KB record. This is the pre-mortem's unverified
+     assumption. If it fails, split the record across two Keychain items.
+
+  Undo: revert the PR. The Keychain items stay until `security delete-generic-password -s
+  agentic-engine -a CHATGPT_OAUTH`.

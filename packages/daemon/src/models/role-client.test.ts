@@ -60,3 +60,43 @@ test("AGENTIC_MODEL_BRAIN=openai:<model> builds the OpenAI Responses adapter and
   expect(fake.requests[0]!.url).toBe("https://api.openai.com/v1/responses");
   expect(fake.requests[0]!.body["model"]).toBe("gpt-6-luna");
 });
+
+const CHATGPT_ENV = { AGENTIC_MODEL_BRAIN: "chatgpt:gpt-6.2-sol" };
+
+test("AGENTIC_MODEL_BRAIN=chatgpt:<model> builds the plan-usage adapter with the sign-in token", async () => {
+  const fake = fakeOpenAIResponsesFetch([{ text: "hi from the plan" }]);
+  const c = createRoleBaseClient("brain", {
+    env: CHATGPT_ENV,
+    fetch: fake.fetch,
+    chatgptToken: () => Promise.resolve({ ok: true, token: "oauth-test" }),
+  });
+  expect(c.ref).toEqual({ provider: "chatgpt", model: "gpt-6.2-sol" });
+  const res = await complete(c, { system: "s", messages: [{ role: "user", content: "hi" }], maxTokens: 64 });
+  expect(res).toMatchObject({ ok: true, text: "hi from the plan" });
+  expect(fake.requests[0]!.headers.get("authorization")).toBe("Bearer oauth-test");
+  expect(fake.requests[0]!.body["max_output_tokens"]).toBeUndefined();
+});
+
+test("a ChatGPT role's credential is the sign-in record's presence: never an apiKey, never memoized", () => {
+  const record = Buffer.from(
+    JSON.stringify({ issuedClientId: "oaiapp_t", sub: "u", scopes: [], idToken: "i", access: "SECRET-ACCESS", accessExpiresAt: 1, refresh: "SECRET-REFRESH", savedAt: 1 }),
+  ).toString("base64url");
+  let reads = 0;
+  const opts = {
+    keychainGet: (_s: string, account: string) => {
+      reads++;
+      return account === "CHATGPT_OAUTH" ? ({ ok: true, value: record } as const) : ({ ok: false, reason: "missing" } as const);
+    },
+  };
+  const a = roleCredential("brain", CHATGPT_ENV, opts);
+  const b = roleCredential("brain", CHATGPT_ENV, opts);
+  expect(a).toEqual({ ok: true });
+  expect(b).toEqual({ ok: true });
+  expect(JSON.stringify(a)).not.toContain("SECRET");
+  expect(reads).toBe(2); // read each time: the record rotates, so it is never memoized
+});
+
+test("a ChatGPT role without a sign-in names the sign-in command", () => {
+  const cred = roleCredential("brain", CHATGPT_ENV, { keychainGet: () => ({ ok: false, reason: "missing" }) });
+  expect(cred).toEqual({ ok: false, fixHint: expect.stringContaining("chatgpt-sign-in") });
+});

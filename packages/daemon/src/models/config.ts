@@ -18,18 +18,22 @@ export const DEFAULT_ROLE_MODELS: Readonly<Record<ModelRole, ModelRef>> = {
   memory: { provider: "anthropic", model: "claude-haiku-5-5" },
 };
 
-/** Vendors that can be built today. S2c adds chatgpt, S2d google. */
-export const SUPPORTED_PROVIDERS = ["anthropic", "openai-compat"] as const;
+/** Vendors that can be built today. S2c adds chatgpt. */
+export const SUPPORTED_PROVIDERS = ["anthropic", "openai-compat", "google"] as const;
 export type SupportedProvider = (typeof SUPPORTED_PROVIDERS)[number];
 
 function isSupportedProvider(p: string): p is SupportedProvider {
   return (SUPPORTED_PROVIDERS as readonly string[]).includes(p);
 }
 
-/** Per-vendor config rules: the one table a new vendor adds a row to. */
-const VENDOR_RULES: Readonly<Record<SupportedProvider, { endpoint: "none" | "required" }>> = {
-  anthropic: { endpoint: "none" },
+/**
+ * Per-vendor config rules: the one table a new vendor adds a row to. A vendor without an
+ * endpoint has one fixed Keychain account; an endpoint vendor's key depends on the endpoint.
+ */
+const VENDOR_RULES: Readonly<Record<SupportedProvider, { endpoint: "none"; secret: ApiKeyName } | { endpoint: "required" }>> = {
+  anthropic: { endpoint: "none", secret: "ANTHROPIC_API_KEY" },
   "openai-compat": { endpoint: "required" },
+  google: { endpoint: "none", secret: "GOOGLE_API_KEY" },
 };
 
 /**
@@ -156,8 +160,9 @@ export function _resetConfigErrorLog(): void {
   loggedConfigErrors.clear();
 }
 
-function anthropicTarget(ref: ModelRef): RoleTarget {
-  return { ref, secret: "ANTHROPIC_API_KEY", tools: true };
+/** The default model for a role (Anthropic). */
+function defaultTarget(role: ModelRole): RoleTarget {
+  return { ref: DEFAULT_ROLE_MODELS[role], secret: "ANTHROPIC_API_KEY", tools: true };
 }
 
 /**
@@ -167,7 +172,7 @@ function anthropicTarget(ref: ModelRef): RoleTarget {
  */
 export function roleTarget(role: ModelRole, env: Record<string, string | undefined> = Bun.env): RoleTarget {
   const raw = env[ENV_VAR[role]];
-  if (raw === undefined || raw === "") return anthropicTarget(DEFAULT_ROLE_MODELS[role]);
+  if (raw === undefined || raw === "") return defaultTarget(role);
   const fail = (detail: string): RoleTarget => {
     const line = `[models] ignoring ${ENV_VAR[role]}: ${detail}; using default`;
     // Several builders read the same role at startup: report each bad value once.
@@ -176,12 +181,15 @@ export function roleTarget(role: ModelRole, env: Record<string, string | undefin
       loggedConfigErrors.add(key);
       console.error(line);
     }
-    return anthropicTarget(DEFAULT_ROLE_MODELS[role]);
+    return defaultTarget(role);
   };
   const parsed = parseModelRef(raw);
   if (!parsed.ok) return fail(parsed.detail);
   const ref = parsed.value;
-  if (ref.provider === "anthropic" || ref.endpoint === undefined) return anthropicTarget(ref);
+  const rule = VENDOR_RULES[ref.provider as SupportedProvider]; // parseModelRef accepts only supported vendors
+  // A first-party vendor: its own Keychain account, tools on.
+  if (rule.endpoint === "none") return { ref, secret: rule.secret, tools: true };
+  if (ref.endpoint === undefined) return fail("missing @endpoint"); // parseModelRef already rejects this
 
   const ep = endpointConfig(ref.endpoint, env);
   if (!ep.ok) return fail(ep.detail);

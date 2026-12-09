@@ -160,3 +160,16 @@ describe("endpoint profiles (S2b)", () => {
     }
   });
 });
+
+describe("Google (S2d)", () => {
+  test("google:<model> parses, takes no @endpoint, and needs GOOGLE_API_KEY with tools on", () => {
+    expect(parseModelRef("google:gemini-3.8-flash")).toEqual({ ok: true, value: { provider: "google", model: "gemini-3.8-flash" } });
+    expect(parseModelRef("google:gemini-3.8-flash@ollama").ok).toBe(false);
+    expect(roleTarget("brain", { AGENTIC_MODEL_BRAIN: "google:gemini-3.8-flash" })).toEqual({
+      ref: { provider: "google", model: "gemini-3.8-flash" },
+      secret: "GOOGLE_API_KEY",
+      tools: true,
+    });
+    expect(roleSecretName("memory", { AGENTIC_MODEL_MEMORY: "google:gemini-3.5-flash-lite" })).toBe("GOOGLE_API_KEY");
+  });
+});

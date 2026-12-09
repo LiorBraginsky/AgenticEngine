@@ -44,6 +44,14 @@ export interface AiSdkVendor {
    * for servers that ignore tool_choice (Ollama's OpenAI-compatible API does).
    */
   forcedFinal?: "tool_choice" | "drop_tools";
+  /** The SDK's model-independent reasoning level, mapped per model by the provider. Default: provider default. */
+  reasoning?: "none" | "minimal" | "low" | "medium" | "high";
+  /**
+   * Carry each tool call's provider metadata in `ModelToolCall.replay` and send it back when
+   * the call is replayed. For vendors that reject a replayed call without it (Gemini 3+
+   * thought signatures).
+   */
+  replayToolCallMetadata?: boolean;
 }
 
 /** A stalled stream (half-open connection, silent proxy) must end, not hang its caller. */
@@ -84,7 +92,7 @@ export function kindForStatus(status: number | undefined): ModelErrorKind | unde
   return undefined;
 }
 
-function toAiMessages(messages: ModelMessage[]): AiMessage[] {
+function toAiMessages(messages: ModelMessage[], replay: boolean): AiMessage[] {
   return messages.map((m): AiMessage => {
     if (m.role === "user") return { role: "user", content: m.content };
     if (m.role === "assistant") {
@@ -93,7 +101,13 @@ function toAiMessages(messages: ModelMessage[]): AiMessage[] {
         role: "assistant",
         content: [
           ...(m.content ? [{ type: "text" as const, text: m.content }] : []),
-          ...m.toolCalls.map((c) => ({ type: "tool-call" as const, toolCallId: c.id, toolName: c.name, input: c.input })),
+          ...m.toolCalls.map((c) => ({
+            type: "tool-call" as const,
+            toolCallId: c.id,
+            toolName: c.name,
+            input: c.input,
+            ...(replay && c.replay ? { providerOptions: c.replay as ProviderOptions as never } : {}),
+          })),
         ],
       };
     }
@@ -146,10 +160,11 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
           instructions: useCache
             ? { role: "system", content: req.system, providerOptions: vendor.systemCacheOptions as never }
             : req.system,
-          messages: toAiMessages(req.messages),
+          messages: toAiMessages(req.messages, vendor.replayToolCallMetadata === true),
           ...(sendTools ? { tools: toAiTools(req.tools ?? []) } : {}),
           ...(sendTools && req.toolChoice === "none" ? { toolChoice: "none" as const } : {}),
           maxOutputTokens: req.maxTokens,
+          ...(vendor.reasoning ? { reasoning: vendor.reasoning } : {}),
           maxRetries: vendor.maxRetries ?? 2,
           // The SDK's default onError prints the raw error, which carries the full request
           // body (prompt + memory). Errors are handled from the stream below instead.
@@ -185,7 +200,15 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
               // nothing may run it, and its raw input never reaches the dispatcher.
               if (!sendTools && part.dynamic === true && part.invalid === true) break;
               toolCallSeen = true;
-              yield { type: "tool_call", call: { id: part.toolCallId, name: part.toolName, input: part.input } };
+              yield {
+                type: "tool_call",
+                call: {
+                  id: part.toolCallId,
+                  name: part.toolName,
+                  input: part.input,
+                  ...(vendor.replayToolCallMetadata && part.providerMetadata ? { replay: part.providerMetadata } : {}),
+                },
+              };
               break;
             case "error":
               // toolChoice "none" forced a final answer but the model still produced a

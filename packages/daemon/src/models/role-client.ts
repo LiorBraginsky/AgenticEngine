@@ -1,10 +1,11 @@
 /**
  * One place that turns a role into a ready ModelClient: role config → vendor adapter →
- * cost recording (Phase 2 S1, S2b). A new vendor adds one entry to BUILDERS.
+ * cost recording (Phase 2 S1, S2b, S2d). A new vendor adds one entry to BUILDERS.
  */
 import type { ModelClient, ModelRole } from "./types.js";
 import { createAnthropicModelClient } from "./adapters/anthropic.js";
 import { createOpenAICompatModelClient } from "./adapters/openai-compat.js";
+import { createGoogleModelClient } from "./adapters/google.js";
 import { roleTarget, type RoleTarget, type SupportedProvider } from "./config.js";
 import { withCostRecording } from "./cost.js";
 import { resolveSecret, type ResolveOpts } from "../secrets/cloud-secrets.js";
@@ -30,6 +31,7 @@ const BUILDERS: Readonly<Record<SupportedProvider, (target: RoleTarget, transpor
     if (!t.endpoint) throw new Error("[models] openai-compat target without an endpoint"); // config guarantees one
     return createOpenAICompatModelClient({ ...transport, ref: t.ref, endpoint: t.endpoint, secret: t.secret, tools: t.tools });
   },
+  google: (t, transport) => createGoogleModelClient({ ...transport, model: t.ref.model }),
 };
 
 /** The role's adapter without cost recording (for callers that wrap it themselves). */

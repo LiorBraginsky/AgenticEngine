@@ -7,7 +7,7 @@
 import type { ModelClient, ModelRef, ModelRole, ModelUsage } from "./types.js";
 import { ZERO_USAGE } from "./types.js";
 
-/** USD per million tokens (Anthropic first-party list prices, checked 2026-12-09; cache write = 1.25x input). */
+/** USD per million tokens (vendor list prices, checked 2026-12-09; Anthropic cache write = 1.25x input). */
 export interface ModelPrice {
   input: number;
   output: number;
@@ -24,6 +24,12 @@ export const PRICE_TABLE: Readonly<Record<string, ModelPrice>> = {
   "anthropic:claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
   "anthropic:claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
   "anthropic:claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+  // Gemini paid-tier list prices (ai.google.dev pricing, checked 2026-12-09). The free tier
+  // bills 0, so estUsd is what the same traffic would cost on a paid key. Caching is implicit
+  // (no write charge). gemini-3.8-flash doubles from 2027-01-01 (1.5 / 7.5 / 0.15).
+  "google:gemini-3.8-flash": { input: 0.75, output: 3.75, cacheRead: 0.075, cacheWrite: 0 },
+  "google:gemini-4-hydrogen": { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
+  "google:gemini-3.5-flash-lite": { input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0 },
 };
 
 export function estimateUsd(ref: ModelRef, usage: ModelUsage): number | null {

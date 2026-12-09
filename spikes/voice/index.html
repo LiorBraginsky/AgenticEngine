@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Voice spike</title>
+    <style>
+      body { font: 14px/1.4 -apple-system, system-ui, sans-serif; margin: 24px; max-width: 980px; }
+      fieldset { border: 1px solid #ccc; border-radius: 8px; margin-bottom: 12px; }
+      button { font-size: 14px; padding: 6px 14px; margin-right: 6px; }
+      #state { font-weight: 600; }
+      #captions { height: 260px; overflow: auto; border: 1px solid #ddd; padding: 8px; border-radius: 6px; }
+      #captions .user { color: #135; }
+      #captions .assistant { color: #531; }
+      #captions .sys { color: #777; font-size: 12px; }
+      table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+      td, th { border: 1px solid #ddd; padding: 4px 6px; text-align: left; font-size: 13px; }
+      .meter { display: inline-block; width: 160px; height: 10px; background: #eee; vertical-align: middle; }
+      .meter > i { display: block; height: 100%; width: 0; background: #3a3; }
+      #out-meter > i { background: #c63; }
+    </style>
+  </head>
+  <body>
+    <h2>Voice spike: realtime front + Claude brain</h2>
+    <fieldset>
+      <label>Vendor
+        <select id="vendor">
+          <option value="openai">OpenAI GPT-Live (client delegation → Claude)</option>
+          <option value="gemini">Gemini Live (ask_engine tool → Claude)</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="aec" checked /> Echo cancellation</label>
+      <label>Language under test
+        <select id="lang"><option>en</option><option>uk</option><option>ru</option></select>
+      </label>
+      <button id="start">Start</button>
+      <button id="stop" disabled>Stop</button>
+      <span id="state">idle</span>
+      <div id="keys"></div>
+    </fieldset>
+    <fieldset>
+      mic <span class="meter" id="mic-meter"><i></i></span>
+      out <span class="meter" id="out-meter"><i></i></span>
+      <span id="live"></span>
+    </fieldset>
+    <div id="captions"></div>
+    <fieldset>
+      <legend>Turns (latency = your last voice frame → first assistant audio)</legend>
+      <button id="mark-ok">Mark last turn: understood ✓</button>
+      <button id="mark-bad">Mark last turn: wrong ✗</button>
+      <button id="mark-echo">Log: it heard itself (echo)</button>
+      <button id="download">Download results</button>
+      <table>
+        <thead><tr><th>#</th><th>vendor</th><th>lang</th><th>latency ms</th><th>tool</th><th>brain ms</th><th>barge-in stop ms</th><th>verdict</th></tr></thead>
+        <tbody id="turns"></tbody>
+      </table>
+    </fieldset>
+    <script type="module" src="./app.ts"></script>
+  </body>
+</html>

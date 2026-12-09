@@ -12,6 +12,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseEnvelope } from "@agentic/protocol";
+// Gate 2 (CLAUDE.md): the producer → consumer path runs the overlay's own consumer code.
+import { decideAppRender } from "../../../../apps/overlay/src/ws/tool-call-handler.js";
+import { buildAppCsp } from "../../../../apps/overlay/src/apps/app-csp.js";
 import { TokenStore } from "../memory/token-store.js";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
 import { ConnectorManager } from "./manager.js";
@@ -302,6 +305,17 @@ test("a turn calls the real stdio MCP server: results reach the model; outbound 
   });
   const text = (envelopes[2] as { payload: { args: { text: { content: string } } } }).payload.args.text.content;
   expect(text).toBe("Sunny in Oslo; dashboard below.");
+
+  // Gate 2, consumer half: the overlay's REAL decider and CSP builder accept what the daemon produced.
+  const ack = envelopes[0] as { session_id: string };
+  const call = parseEnvelope(envelopes[1]);
+  if (call.kind !== "ok" || call.message.type !== "tool_call") throw new Error("show_app envelope did not parse");
+  const decision = decideAppRender(call.message, ack.session_id);
+  expect(decision.kind).toBe("render-app");
+  if (decision.kind === "render-app") {
+    const csp = buildAppCsp(decision.app.csp);
+    expect(csp).toContain("connect-src https://api.example.com");
+  }
 
   // Round 1 declared the fixture's model-visible tools; round 2 carried the real results back.
   expect(d.requests[0]!.tools!.map((t) => t.name)).toEqual(["fixture__get_weather", "fixture__delete_file", "fixture__show_dashboard", "fixture__big_output"]);

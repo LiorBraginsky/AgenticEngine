@@ -261,3 +261,44 @@ html, body {
   color: var(--widget-fg);
   letter-spacing: 0.01em;
 }
+
+/* ── MCP App card (Phase 3a D4) ──────────────────────────────────────────
+   Title + optional text reply + the sandboxed app iframe. The iframe gets a
+   light background: apps are third-party documents styled for their own theme. */
+.app-card {
+  padding-top: 40px;
+}
+
+.app-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--widget-fg);
+  margin: 0 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-text {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--widget-fg);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 120px;
+  overflow-y: auto;
+  margin: 0 0 10px;
+}
+
+.app-frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.app-error {
+  font-size: 13px;
+  color: rgba(var(--tint-error), 0.95);
+}

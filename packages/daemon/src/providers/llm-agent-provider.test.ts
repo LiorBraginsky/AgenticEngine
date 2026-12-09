@@ -117,3 +117,28 @@ test("no remembered facts leaves the system prompt without a section", async () 
   await provider.advance(undefined, START);
   expect(requests[0]!.system).not.toContain("## What you remember about this user");
 });
+
+test("with an early channel the ack goes out before the model call and not again at the end", async () => {
+  const order: string[] = [];
+  const { client } = scriptedModel([[{ type: "text", delta: "Hi." }, DONE("end")]], false);
+  const model: ModelClient = { ...client, stream: (req) => { order.push("model"); return client.stream(req); } };
+  const provider = createLlmAgentProvider({ id: "llm", model });
+  const r = await provider.advance(undefined, START, { emitEarly: (e) => order.push(e.type) });
+  expect(order).toEqual(["session_ack", "model"]);
+  expect(r.outbound.map((e) => e.type)).toEqual(["tool_call", "session_end"]);
+});
+
+test("with an early channel a failed turn still ends with session_end and no second ack", async () => {
+  const { client } = scriptedModel([[{ type: "error", kind: "unavailable", detail: "down" }]], false);
+  const provider = createLlmAgentProvider({ id: "llm", model: client });
+  const early: string[] = [];
+  const r = await provider.advance(undefined, START, { emitEarly: (e) => early.push(e.type) });
+  expect(early).toEqual(["session_ack"]);
+  expect(r.outbound.map((e) => e.type)).toEqual(["session_end"]);
+});
+
+test("without an early channel the ack stays first in the result (mock-compatible order)", async () => {
+  const { client } = scriptedModel([[{ type: "text", delta: "Hi." }, DONE("end")]], false);
+  const r = await createLlmAgentProvider({ id: "llm", model: client }).advance(undefined, START);
+  expect(r.outbound.map((e) => e.type)).toEqual(["session_ack", "tool_call", "session_end"]);
+});

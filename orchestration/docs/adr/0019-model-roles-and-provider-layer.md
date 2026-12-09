@@ -54,8 +54,17 @@ vendors as prices and quality move every few months.
      user per day is measurable from day one.
    - A per-user budget cap per role can be configured; when it is hit the Engine degrades to a
      cheaper role mapping instead of failing.
-7. **Never use subscription OAuth tokens** of consumer chat apps to call models (prohibited by the
-   vendors). Official APIs and user-owned keys only.
+7. **Three ways to connect, the user chooses** (amended 2026-12-09, Lior: "the choice stays with
+   the user; we test every option"):
+   - **API key** of any provider, kept in the host's secure store.
+   - **Local model** (Ollama, LM Studio, other OpenAI-compatible local servers), no key.
+   - **Subscription sign-in**, only through a flow the vendor officially offers to third-party
+     apps (for example OpenAI's "Sign in with ChatGPT" plan usage, launched 2026-09-29). The
+     OAuth tokens live in the secure store like keys.
+   We never reuse a consumer app's own session or OAuth token outside a vendor-approved flow:
+   Anthropic forbids Claude Pro/Max credentials in third-party apps (Feb 2026), and doing it
+   anyway would put the user's account at risk. When a vendor opens an official flow, it is
+   added as one more auth method of that provider's adapter.
 
 ## Consequences
 

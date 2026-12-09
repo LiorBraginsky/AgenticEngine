@@ -1,6 +1,10 @@
 import { test, expect } from "bun:test";
 import { dismissPolicy } from "./dismiss-policy.js";
 
+test("content (app) persists — no timer (Phase 3a D4)", () => {
+  expect(dismissPolicy("app")).toEqual({ kind: "persist" });
+});
+
 test("content (text) persists — no timer", () => {
   expect(dismissPolicy("text")).toEqual({ kind: "persist" });
 });

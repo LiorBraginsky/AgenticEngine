@@ -518,6 +518,34 @@ test("ConnectionManager.runSession: onSessionStart fires once, right after sessi
   expect(order).toEqual(["start", "text"]); // start never fires again
 });
 
+test("ConnectionManager.runSession: show_app then show_text in one turn fires onShowApp then onShowText (Phase 3a D4 order)", async () => {
+  const fake = makeFake();
+  const mgr = new ConnectionManager(() => fake.ws, "test-token");
+  mgr.connect();
+  const order: string[] = [];
+  let shownConnector = "";
+  const p = mgr.runSession("hi", {
+    onShowApp: (app) => { order.push("app"); shownConnector = app.connector_id; },
+    onShowText: () => order.push("text"),
+  });
+  fake.fire("open");
+  const cid = (JSON.parse(fake.sent[0]!) as { client_session_id: string }).client_session_id;
+  fake.fire("message", { data: JSON.stringify({ type: "session_ack", session_id: "s4", client_session_id: cid }) });
+  const app = {
+    connector_id: "weather", tool_name: "forecast", title: "Forecast", html: "<p>x</p>",
+    csp: { connect_domains: [], resource_domains: [] }, tool_input: {}, tool_result: { content: [] },
+  };
+  fake.fire("message", { data: JSON.stringify({ type: "tool_call", session_id: "s4", call_id: "a1", payload: { tool: "show_app", args: { app } } }) });
+  fake.fire("message", {
+    data: JSON.stringify({ type: "tool_call", session_id: "s4", call_id: "t1", payload: { tool: "show_text", args: { text: { primitive: "text", content: "done" } } } }),
+  });
+  fake.fire("message", { data: JSON.stringify({ type: "session_end", session_id: "s4", reason: "completed" }) });
+  await expect(p).resolves.toEqual({ sessionId: "s4", reason: "completed" });
+  expect(order).toEqual(["app", "text"]);
+  expect(shownConnector).toBe("weather");
+  expect(fake.sent).toHaveLength(1); // display-only: nothing sent back for show_app
+});
+
 // ---------------------------------------------------------------------------
 // chunk-01 (memory-transparency-ui) — read-only onConnectionState tap for the tray
 // ---------------------------------------------------------------------------

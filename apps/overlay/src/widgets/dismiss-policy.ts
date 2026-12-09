@@ -2,7 +2,7 @@
  * Rule-of-three dismiss policy (ADR-0006 Amendment 2026-06-03).
  *
  * Every render mode in the widget window maps to exactly one dismiss behaviour:
- *   - content (text, picker)  → persist until the user dismisses (Escape/×/new-request)
+ *   - content (text, app, picker) → persist until the user dismisses (Escape/×/new-request)
  *   - loader                  → until-replaced: shown until content/status arrives
  *   - status (error, timeout, cancelled, confirmation) → timed auto-dismiss
  *
@@ -11,6 +11,7 @@
 
 export type RenderMode =
   | "text"
+  | "app"
   | "picker"
   | "loader"
   | "error"
@@ -33,6 +34,9 @@ export type DismissPolicy =
 export function dismissPolicy(mode: RenderMode): DismissPolicy {
   switch (mode) {
     case "text":
+      return { kind: "persist" };
+    case "app":
+      // MCP App card (Phase 3a D4): content, like text — dismissed by ×/Escape/new request only.
       return { kind: "persist" };
     case "picker":
       // User-driven: settles via pick (→ confirmation) or cancel (→ EV_CANCEL).

@@ -2,7 +2,12 @@
 import { listen, emit } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
+import { invoke } from "@tauri-apps/api/core";
+import { ShowAppArgs } from "@agentic/protocol";
 import type { ColorPickerPrimitive, ColorSwatch } from "@agentic/protocol";
+import { mountApp, type MountedApp } from "./apps/app-host.js";
+import type { AppRouterApi } from "./apps/bridge-routing.js";
+import { callAppTool, openLink, DAEMON_BASE_URL, type ConnectorsApiDeps } from "./connectors/connectors-api.js";
 import { renderColorPicker, renderConfirmation } from "./widgets/color-picker.js";
 import { renderTextReply } from "./widgets/text-reply.js";
 import { renderLoader, renderStatus } from "./widgets/status.js";
@@ -18,13 +23,45 @@ const EV_SHOW_TEXT = "show-text";        // main → widget : { content } (displ
 const EV_TEXT_DISMISS = "text-dismiss";  // widget → main : user dismissed text card (× or Escape)
 const EV_SHOW_LOADER = "show-loader";    // main → widget : {} — thinking loader
 const EV_SHOW_STATUS = "show-status";    // main → widget : { variant, message }
+const EV_SHOW_APP = "show-app";          // main → widget : { app } (display-only, Phase 3a D4)
 
 // Current render mode — tracks what the widget is showing so Escape can be
 // routed to the right handler (cancel picker vs dismiss text card).
 // Status modes (loader, error, timeout, cancelled) are timed — they are NOT
 // human-dismissed via Escape (that would require the user to hunt for Escape
 // while the card auto-dismisses anyway).
-let currentMode: "picker" | "text" | "loader" | "error" | "timeout" | "cancelled" | undefined;
+let currentMode: "picker" | "text" | "app" | "loader" | "error" | "timeout" | "cancelled" | undefined;
+
+// The live MCP App (iframe + bridge), if any. Torn down whenever anything else renders and on
+// dismiss, so a hidden widget never keeps a third-party app running.
+let activeApp: MountedApp | undefined;
+function teardownApp(): void {
+  activeApp?.destroy();
+  activeApp = undefined;
+}
+
+// Daemon access for the app bridge (tools/call, open-link). The token is read Rust-side on first
+// use (same read_auth_token command as main/memory) and only ever rides the Authorization header.
+let tokenPromise: Promise<string> | undefined;
+async function connectorsDeps(): Promise<ConnectorsApiDeps> {
+  tokenPromise ??= invoke<string>("read_auth_token").then((t) => t.trim());
+  let token = "";
+  try { token = await tokenPromise; } catch { tokenPromise = undefined; }
+  return { fetchFn: (u, i) => fetch(u, i), baseUrl: DAEMON_BASE_URL, token };
+}
+const appApi: AppRouterApi = {
+  callAppTool: async (req) => callAppTool(await connectorsDeps(), req),
+  openLink: async (url) => openLink(await connectorsDeps(), url),
+};
+
+/** × / Escape / app-requested teardown on the app card: same conversation dismiss as text. */
+function dismissApp(): void {
+  if (currentMode !== "app") return;
+  teardownApp();
+  host.replaceChildren();
+  currentMode = undefined;
+  void emit(EV_TEXT_DISMISS);
+}
 
 const hostEl = document.getElementById("widget-host");
 if (hostEl === null) throw new Error("Required DOM element #widget-host not found");
@@ -108,6 +145,7 @@ function resizeToContent(): void {
 }
 
 void listen<{ picker: ColorPickerPrimitive }>(EV_SHOW, (event) => {
+  teardownApp();
   currentMode = "picker";
   // C2: focus the document so Escape keydown is received.
   // The widget window is declared focus:false in tauri.conf.json (so it doesn't
@@ -132,6 +170,13 @@ void listen<{ picker: ColorPickerPrimitive }>(EV_SHOW, (event) => {
 
 // Display-only text reply — wired with onDismiss so × and Escape can dismiss.
 void listen<{ content: string }>(EV_SHOW_TEXT, (event) => {
+  // Phase 3a D4: the daemon sends show_app BEFORE the turn's show_text. When an app card is
+  // live, the text reply joins it (above the app) instead of replacing it.
+  if (currentMode === "app" && activeApp !== undefined) {
+    activeApp.setText(event.payload.content);
+    return;
+  }
+  teardownApp();
   currentMode = "text";
   // Focus the body so Escape keydown is received (mirrors the picker path above).
   document.body.focus();
@@ -144,6 +189,7 @@ void listen<{ content: string }>(EV_SHOW_TEXT, (event) => {
 // Thinking loader — shown from onSessionStart until content/status arrives.
 // Loader is "until-replaced" — no timer here; main.ts manages the lifecycle.
 void listen(EV_SHOW_LOADER, () => {
+  teardownApp();
   currentMode = "loader";
   renderLoader(host);
   resizeToContent();
@@ -153,8 +199,26 @@ void listen(EV_SHOW_LOADER, () => {
 // main.ts drives the dismiss timer via HideScheduler (not here).
 void listen<{ variant: StatusVariant; message: string }>(EV_SHOW_STATUS, (event) => {
   const { variant, message } = event.payload;
+  teardownApp();
   currentMode = variant;
   renderStatus(host, variant, message);
+  resizeToContent();
+});
+
+// MCP App card (Phase 3a D4). The payload crosses a window boundary, so it is re-validated.
+void listen<unknown>(EV_SHOW_APP, (event) => {
+  const parsed = ShowAppArgs.safeParse(event.payload);
+  if (!parsed.success) return;
+  teardownApp();
+  currentMode = "app";
+  document.body.focus();
+  activeApp = mountApp(host, parsed.data.app, {
+    api: appApi,
+    onDismiss: dismissApp,
+    onLayoutChange: resizeToContent,
+    screenHeight: () => window.screen.availHeight || window.innerHeight || 800,
+    prefersDark: () => window.matchMedia("(prefers-color-scheme: dark)").matches,
+  });
   resizeToContent();
 });
 
@@ -163,11 +227,14 @@ void listen<{ variant: StatusVariant; message: string }>(EV_SHOW_STATUS, (event)
 // Routes to the right dismiss event based on currentMode:
 //   "picker" → EV_CANCEL (picker cancel, idempotent via pickerSettled in main.ts)
 //   "text"   → EV_TEXT_DISMISS (text card dismiss, idempotent via lastRenderKind in main.ts)
+//   "app"    → dismissApp(): tear down the iframe/bridge, then EV_TEXT_DISMISS (same dismiss)
 //   status modes (loader/error/timeout/cancelled) → no Escape action (timed, not human-dismissed)
 document.addEventListener("keydown", (e: KeyboardEvent) => {
   if (e.key === "Escape") {
     if (currentMode === "text") {
       void emit(EV_TEXT_DISMISS);
+    } else if (currentMode === "app") {
+      dismissApp();
     } else if (currentMode === "picker") {
       void emit(EV_CANCEL);
     }

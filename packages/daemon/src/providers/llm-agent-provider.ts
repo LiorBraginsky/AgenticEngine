@@ -14,6 +14,7 @@
 import { ShowTextArgs, type ShowAppArgs } from "@agentic/protocol";
 import type { Envelope } from "@agentic/protocol";
 import type {
+  AdvanceHooks,
   AgentProvider,
   ProviderError,
   ProviderInput,
@@ -234,6 +235,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
     async advance(
       state: ProviderSessionState | undefined,
       inbound: ProviderInput,
+      hooks?: AdvanceHooks,
     ): Promise<ProviderResult> {
       // ── display-only park guard (no interactive loop for show_text) ──────
       if (inbound.type === "tool_result" || inbound.type === "tool_cancel") {
@@ -263,13 +265,21 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       // Terminal state (used for error paths too)
       const doneState: ProviderSessionState = { phase: "done", session_id, messages };
 
+      // Ack the turn now, before the model call, when the daemon gives an early channel: the
+      // overlay then waits for the turn (silence is bounded by the stall watch), not 30s for
+      // the first envelope. The formatters still start with session_ack; it is dropped below.
+      const ackedEarly = hooks?.emitEarly !== undefined;
+      hooks?.emitEarly?.({ type: "session_ack", session_id, client_session_id });
+      const withoutEarlyAck = (envs: Envelope[]): Envelope[] =>
+        ackedEarly ? envs.filter((e) => e.type !== "session_ack") : envs;
+
       const fail = (detail: string): ProviderResult => {
         const error: ProviderError = { kind: "provider_failure", detail };
         return {
           ok: false,
           error,
           nextState: doneState,
-          outbound: formatErrorEnd({ client_session_id, session_id }, detail),
+          outbound: withoutEarlyAck(formatErrorEnd({ client_session_id, session_id }, detail)),
         };
       };
 
@@ -429,7 +439,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         session_id,
         messages: [...messages, { role: "assistant", content: replyText }],
       };
-      return { ok: true, nextState, outbound, finalText: replyText };
+      return { ok: true, nextState, outbound: withoutEarlyAck(outbound), finalText: replyText };
     },
   };
 }

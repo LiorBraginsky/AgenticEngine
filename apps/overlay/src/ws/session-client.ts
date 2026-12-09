@@ -43,6 +43,16 @@ export const WS_URL = "ws://127.0.0.1:7777";
 export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 30_000;
 
 /**
+ * Once the daemon acks the turn (it now sends session_ack before the model call), the 30s
+ * handshake limit is replaced by this one. Long but active work (research, tool loops, long
+ * answers) must not be cut: the daemon itself ends a turn whose provider goes silent (20s
+ * before the first byte, 60s mid-stream; stall-watch.ts). It caps each model request at 600s,
+ * not the whole turn: a tool loop of several requests can in theory run longer than this
+ * timer. This is the overlay's backstop for a daemon that acked and never ended the turn.
+ */
+export const DEFAULT_TURN_TIMEOUT_MS = 11 * 60_000;
+
+/**
  * The frozen session_start shape derived from the Envelope union.
  * Using Extract<Envelope, {type:"session_start"}> avoids a direct import of
  * the SessionStart Zod-schema value (which causes TS2749 under the root
@@ -90,6 +100,13 @@ export interface RunSessionOptions {
    * so the suite stays fast.
    */
   handshakeTimeoutMs?: number;
+  /**
+   * How long (ms) a turn may run after its session_ack before the overlay gives up.
+   * Defaults to DEFAULT_TURN_TIMEOUT_MS (11 min).
+   */
+  turnTimeoutMs?: number;
+  /** Fired once when the daemon acks this turn: the turn is accepted and work is running. */
+  onAck?: () => void;
   /**
    * CM-01 (spec §3.3): the durable thread to continue. The overlay mints this
    * client-side (crypto.randomUUID, same posture as client_session_id) on the
@@ -142,6 +159,8 @@ export interface SessionContext {
   settle: (result: SessionResult) => void;       // resolve the turn promise
   failTurn: (err: Error) => void;                  // reject the turn promise
   disarmTimeout: () => void;
+  /** The daemon acked this turn: swap the handshake timer for the turn timer. */
+  onAcked: () => void;
   send: (data: string) => void;                    // shared-socket write
   settled: boolean;
 }
@@ -156,8 +175,9 @@ export function routeInbound(env: Envelope, ctx: SessionContext): void {
   if (ctx.settled) return;
 
   if (env.type === "session_ack") {
-    if (env.client_session_id === ctx.clientSessionId) {
+    if (env.client_session_id === ctx.clientSessionId && ctx.confirmedSessionId === undefined) {
       ctx.confirmedSessionId = env.session_id;
+      ctx.onAcked();
     }
     return;
   }

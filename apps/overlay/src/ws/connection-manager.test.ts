@@ -581,3 +581,59 @@ test("onConnectionState fires 'disconnected' on socket close (reconnect suppress
   (listeners["close"] ?? []).forEach((cb) => cb({ data: undefined }));
   expect(states).toEqual(["connected", "disconnected"]);
 });
+
+// ---------------------------------------------------------------------------
+// Early ack: the daemon acks before the model call; the ack swaps the 30s handshake
+// timer for the long turn timer, so long but active work is not cut by the overlay.
+// ---------------------------------------------------------------------------
+
+function fakeClock() {
+  const timers = new Map<number, { cb: () => void; ms: number }>();
+  let next = 1;
+  return {
+    timers,
+    setTimeoutFn: (cb: () => void, ms: number) => {
+      const id = next++;
+      timers.set(id, { cb, ms });
+      return id as unknown as ReturnType<typeof setTimeout>;
+    },
+    clearTimeoutFn: (h: ReturnType<typeof setTimeout>) => { timers.delete(h as unknown as number); },
+    armedMs: () => [...timers.values()].map((t) => t.ms),
+    fireAll: () => { for (const [id, t] of [...timers]) { timers.delete(id); t.cb(); } },
+  };
+}
+
+test("ConnectionManager: session_ack replaces the handshake timer with the turn timer and fires onAck once", async () => {
+  const fake = makeFake();
+  const clock = fakeClock();
+  const mgr = new ConnectionManager(() => fake.ws, "test-token", { setTimeoutFn: clock.setTimeoutFn, clearTimeoutFn: clock.clearTimeoutFn });
+  mgr.connect();
+  let acks = 0;
+  const p = mgr.runSession("hi", { handshakeTimeoutMs: 30_000, turnTimeoutMs: 660_000, onAck: () => { acks++; }, onShowText: () => {} });
+  fake.fire("open");
+  expect(clock.armedMs()).toEqual([30_000]);
+  const cid = (JSON.parse(fake.sent.at(-1)!) as { client_session_id: string }).client_session_id;
+  const ack = JSON.stringify({ type: "session_ack", session_id: "srv", client_session_id: cid });
+  fake.fire("message", { data: ack });
+  expect(clock.armedMs()).toEqual([660_000]);
+  // A duplicate ack (the daemon's final bundle on an older build) neither re-arms nor re-fires.
+  fake.fire("message", { data: ack });
+  expect(clock.armedMs()).toEqual([660_000]);
+  expect(acks).toBe(1);
+  fake.fire("message", { data: JSON.stringify({ type: "session_end", session_id: "srv", reason: "completed" }) });
+  await expect(p).resolves.toEqual({ sessionId: "srv", reason: "completed" });
+  expect(clock.armedMs()).toEqual([]);
+});
+
+test("ConnectionManager: a turn acked but never ended still fails after the turn timer", async () => {
+  const fake = makeFake();
+  const clock = fakeClock();
+  const mgr = new ConnectionManager(() => fake.ws, "test-token", { setTimeoutFn: clock.setTimeoutFn, clearTimeoutFn: clock.clearTimeoutFn });
+  mgr.connect();
+  const p = mgr.runSession("hi", { turnTimeoutMs: 660_000 });
+  fake.fire("open");
+  const cid = (JSON.parse(fake.sent.at(-1)!) as { client_session_id: string }).client_session_id;
+  fake.fire("message", { data: JSON.stringify({ type: "session_ack", session_id: "srv", client_session_id: cid }) });
+  clock.fireAll();
+  await expect(p).rejects.toMatchObject({ name: "HandshakeTimeoutError" });
+});

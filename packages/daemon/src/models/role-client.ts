@@ -95,7 +95,8 @@ export function roleCredential(
 }
 
 const NOT_SIGNED_IN_HINT = "not signed in to ChatGPT. Fix: bun run --cwd packages/daemon chatgpt-sign-in";
-const UNREADABLE_HINT = "the ChatGPT sign-in in the Keychain could not be read (access denied or damaged). Fix: allow access in Keychain Access, or run chatgpt-sign-in again";
+const UNREADABLE_HINT =
+  "the ChatGPT sign-in in the Keychain could not be read. Fix: if macOS denied access, choose Always Allow for the agentic-engine CHATGPT_OAUTH items in Keychain Access (or delete them); if the record is damaged, run chatgpt-sign-in again";
 
 function chatgptSignedIn(resolverOpts?: ResolveOpts): RoleCredential {
   const item = chunkedKeychainItem(CHATGPT_OAUTH_ACCOUNT, {

@@ -101,10 +101,12 @@ export function createChatGPTTokenSource(deps: TokenSourceDeps): ChatGPTAccessTo
       ...(t.scope ? { scopes: t.scope.split(" ").filter(Boolean) } : {}),
       savedAt: now(),
     };
-    // Under a held lock nobody else writes, so a failed re-read is a Keychain hiccup, not a
-    // conflict: try once more, then write anyway (the old refresh token is already spent).
+    // Under a held lock nobody else writes, so an UNREADABLE re-read is a Keychain hiccup, not
+    // a conflict: try once more, then write anyway (the old refresh token is already spent).
+    // A record that is now missing or undecodable was removed by hand: that removal stands.
     let before = load();
-    if (!before.ok && lock.stillHeld()) before = load();
+    if (!before.ok && before.detail === UNREADABLE && lock.stillHeld()) before = load();
+    if (!before.ok && before.detail !== UNREADABLE) return before;
     const conflict = !lock.stillHeld() || (before.ok && before.record.refresh !== current.record.refresh);
     if (conflict) {
       // Someone else wrote meanwhile (took the lock over, or signed in anew): theirs stands.

@@ -79,3 +79,11 @@ test("a header the Keychain refuses to read is never written over (it may point 
   expect((await item.write("new-value")).ok).toBe(false);
   expect(k.state.writes.length).toBe(before);
 });
+
+test("damaged header contents are repaired by the next write", async () => {
+  const k = fakeKeychain();
+  k.items.set("REC", "garbage");
+  const item = chunkedKeychainItem("REC", k.opts);
+  expect(await item.write("v")).toEqual({ ok: true });
+  expect(item.read()).toEqual({ ok: true, value: "v" });
+});

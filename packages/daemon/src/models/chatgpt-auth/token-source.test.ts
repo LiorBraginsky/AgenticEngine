@@ -270,6 +270,44 @@ describe("token source", () => {
     expect(m.writes).toHaveLength(1);
   });
 
+  test("both re-reads fail under a held lock → the rotated record is still written", async () => {
+    const m = memItem(rec());
+    let reads = 0;
+    const item: KeychainItem = {
+      read: () => (++reads === 3 || reads === 4 ? { ok: false, reason: "unreadable" } : m.item.read()),
+      write: m.item.write,
+    };
+    const src = createChatGPTTokenSource({ item, lockPath: lockPath(), now: () => NOW, refresh: () => Promise.resolve(okTokens(1)) });
+    expect(await src()).toEqual({ ok: true, token: "access-1" });
+    expect(reads).toBe(4);
+    expect(m.writes).toHaveLength(1);
+  });
+
+  test("re-read fails and the lock was lost → busy, nothing written", async () => {
+    const m = memItem(rec());
+    let reads = 0;
+    let held = true;
+    const item: KeychainItem = { read: () => (++reads === 3 ? { ok: false, reason: "unreadable" } : m.item.read()), write: m.item.write };
+    const src = createChatGPTTokenSource({
+      item,
+      lockPath: lockPath(),
+      now: () => NOW,
+      acquire: () => Promise.resolve({ stillHeld: () => held, release: () => {} }),
+      refresh: async () => ((held = false), okTokens(1)),
+    });
+    expect(await src()).toEqual({ ok: false, detail: expect.stringContaining("another process") });
+    expect(m.writes).toHaveLength(0);
+  });
+
+  test("record removed by hand during the refresh → not written back", async () => {
+    const m = memItem(rec());
+    let reads = 0;
+    const item: KeychainItem = { read: () => (++reads >= 3 ? { ok: false, reason: "missing" } : m.item.read()), write: m.item.write };
+    const src = createChatGPTTokenSource({ item, lockPath: lockPath(), now: () => NOW, refresh: () => Promise.resolve(okTokens(1)) });
+    expect(await src()).toEqual({ ok: false, detail: expect.stringContaining("not signed in") });
+    expect(m.writes).toHaveLength(0);
+  });
+
   test("the in-memory record is re-read after a minute (an account switch reaches the daemon)", async () => {
     const m = memItem(rec({ access: "access-a", accessExpiresAt: NOW + 50 * 60_000 }));
     let t = NOW;

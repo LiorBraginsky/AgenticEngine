@@ -61,8 +61,8 @@ async function withDaemon(
   const modelClient = createOpenAICompatModelClient({
     ref: { provider: "openai-compat", model: "qwen3:8b", endpoint: "ollama", local: true },
     endpoint: OLLAMA, secret: null, tools, fetch: fake.fetch, maxRetries: 0 });
-  const { createAnthropicApiProvider } = await import("../providers/anthropic-api-provider.js");
-  const provider = createAnthropicApiProvider({ modelClient, memoryActionPort });
+  const { createBrainProvider } = await import("../providers/brain-provider.js");
+  const provider = createBrainProvider({ modelClient, memoryActionPort });
   const { startDaemon } = await import("../index.js");
   const server = startDaemon(0, provider);
   try {

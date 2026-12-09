@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildInjector } from "./injector.js";
-import { anthropicApiProvider } from "./anthropic-api-provider.js";
+import { brainProvider } from "./brain-provider.js";
 import { mockProvider } from "./mock-provider.js";
 import { MemoryStore } from "../memory/store.js";
 import { WriteGate } from "../memory/write-gate.js";
@@ -52,18 +52,18 @@ describe("buildInjector", () => {
   it("(v) LLM_PROVIDER='llm' with NO memoryActionPort dep returns the byte-identical singleton", () => {
     const active = buildInjector({ LLM_PROVIDER: "llm" });
     expect(active.id).toBe("llm");
-    expect(active).toBe(anthropicApiProvider);
+    expect(active).toBe(brainProvider);
   });
 
   it("(v-b) the old LLM_PROVIDER='anthropic-api' is an alias for the same provider", () => {
-    expect(buildInjector({ LLM_PROVIDER: "anthropic-api" })).toBe(anthropicApiProvider);
+    expect(buildInjector({ LLM_PROVIDER: "anthropic-api" })).toBe(brainProvider);
   });
 
   it("(vi) LLM_PROVIDER='anthropic-api' WITH a memoryActionPort dep returns a distinct llm instance (the port was threaded through construction)", () => {
     const memoryActionPort = freshMemoryActionPort();
     const active = buildInjector({ LLM_PROVIDER: "anthropic-api" }, { memoryActionPort });
     expect(active.id).toBe("llm");
-    expect(active).not.toBe(anthropicApiProvider);
+    expect(active).not.toBe(brainProvider);
   });
 
   it("(vii) LLM_PROVIDER='mock' WITH a memoryActionPort dep still returns the mock, unaffected", () => {

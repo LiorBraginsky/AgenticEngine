@@ -1395,7 +1395,7 @@ try {
   // process.exit(1)). The deterministic, headless proof of the guardrails
   // (including the d7 blast-radius ceiling) is the automated
   // "injection drill + honesty (spec §5, d7 ceiling)" describe block in
-  // anthropic-api-provider.test.ts — never asserted "verified" from this
+  // brain-provider.test.ts — never asserted "verified" from this
   // harness (PIPELINE §6.1, behavioral DoD = chunk-04's live demo).
   console.log("[demo-harness] 2c: MEMORY-ACTION TOOLS (spec §5 items 1-5 rehearsal)");
   if (MODE !== "real") {

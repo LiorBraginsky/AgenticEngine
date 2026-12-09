@@ -1,5 +1,5 @@
 import { mockProvider } from "./mock-provider.js";
-import { LLM_PROVIDER_ALIAS, anthropicApiProvider, createAnthropicApiProvider } from "./anthropic-api-provider.js";
+import { LLM_PROVIDER_ALIAS, brainProvider, createBrainProvider } from "./brain-provider.js";
 import type { AgentProvider } from "./provider.js";
 import type { MemoryActionPort } from "../memory/memory-action-port.js";
 
@@ -22,8 +22,8 @@ export function buildInjector(
   deps?: { memoryActionPort?: MemoryActionPort },
 ): AgentProvider {
   const anthropic = deps?.memoryActionPort
-    ? createAnthropicApiProvider({ memoryActionPort: deps.memoryActionPort })
-    : anthropicApiProvider; // byte-identical singleton when no port
+    ? createBrainProvider({ memoryActionPort: deps.memoryActionPort })
+    : brainProvider; // byte-identical singleton when no port
 
   const registry = new Map<string, AgentProvider>([
     [mockProvider.id, mockProvider],

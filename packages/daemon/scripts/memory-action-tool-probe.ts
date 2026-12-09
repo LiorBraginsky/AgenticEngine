@@ -20,10 +20,10 @@
  *   reach this path (it only exercises ONE tool round) — the Anthropic API
  *   400s ANY request with tool blocks in history but no `tools` declared, so
  *   this is the deterministic proof the FIX-1 shape is API-valid (not just
- *   type-checked against the FakeClient in anthropic-api-provider.test.ts).
+ *   type-checked against the FakeClient in brain-provider.test.ts).
  *
  * The ANTHROPIC key is resolved INTERNALLY (inside the ModelClient adapter →
- * `resolveAnthropicKey`, the same path `createAnthropicApiProvider` uses in
+ * `resolveAnthropicKey`, the same path `createBrainProvider` uses in
  * production, for both scenarios) — this script NEVER prints,
  * echoes, or logs the key value (not even its length).
  *
@@ -79,7 +79,7 @@ import { MemoryStore } from "../src/memory/store.js";
 import { WriteGate } from "../src/memory/write-gate.js";
 import { RuleBasedScanner } from "../src/memory/scanner/memory-scanner.js";
 import { MemoryActionPort } from "../src/memory/memory-action-port.js";
-import { createAnthropicApiProvider } from "../src/providers/anthropic-api-provider.js";
+import { createBrainProvider } from "../src/providers/brain-provider.js";
 import type { ProviderSessionState } from "../src/providers/provider.js";
 import { complete } from "../src/models/complete.js";
 import { createRoleBaseClient, createRoleModelClient } from "../src/models/role-client.js";
@@ -150,7 +150,7 @@ try {
   // Phase 2 S1: observe the brain's ModelClient (vendor-neutral) instead of wrapping the
   // Anthropic SDK client. The key is resolved inside the adapter and never logged.
   let replyTextSoFar = "";
-  const provider = createAnthropicApiProvider({
+  const provider = createBrainProvider({
     memoryActionPort: port,
     modelClient: observeModelClient(createRoleBaseClient("brain"), {
       onRequest: (req) => {

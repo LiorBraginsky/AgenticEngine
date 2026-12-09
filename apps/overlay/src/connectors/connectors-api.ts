@@ -10,8 +10,6 @@
  */
 import { z } from "zod";
 
-export const DAEMON_BASE_URL = "http://127.0.0.1:7777";
-
 export const Policy = z.enum(["auto", "ask", "off"]);
 export type Policy = z.infer<typeof Policy>;
 
@@ -134,6 +132,23 @@ function interpret<T>(raw: Raw, okStatuses: readonly number[], schema: z.ZodType
   return { kind: "unreachable" };
 }
 
+export type ApiFailure = Exclude<ApiResult<unknown>, { kind: "ok" }>;
+
+/**
+ * A short, honest message for a failed call (never the raw response). The daemon's own `message`
+ * wins for rejected/failed; `wording` lets a surface phrase the generic cases its own way.
+ */
+export function describeFailure(r: ApiFailure, wording: Partial<Record<ApiFailure["kind"], string>> = {}): string {
+  switch (r.kind) {
+    case "unauthorized": return wording.unauthorized ?? "The engine rejected this app's token.";
+    case "unreachable": return wording.unreachable ?? "Engine unreachable — is it running?";
+    case "not_found": return wording.not_found ?? "Not found — it may have been removed.";
+    case "rejected": return r.message ?? wording.rejected ?? `The engine refused the request${r.error !== undefined ? ` (${r.error})` : ""}.`;
+    case "failed": return r.message ?? wording.failed ?? "The engine could not complete the request.";
+    case "bad_response": return wording.bad_response ?? "The engine sent an unexpected response.";
+  }
+}
+
 const enc = encodeURIComponent;
 
 export async function listConnectors(deps: ConnectorsApiDeps): Promise<ApiResult<ConnectorView[]>> {
@@ -185,11 +200,11 @@ export async function openLink(deps: ConnectorsApiDeps, url: string): Promise<Ap
   return interpret<void>(await send(deps, "POST", "/connectors/open-link", { url }), [204], undefined);
 }
 
-/** True only for an absolute http: or https: URL (the daemon re-checks). */
-export function isHttpUrl(value: string): boolean {
+/** True only for an absolute http: or https: URL (https: only with `httpsOnly`). The daemon re-checks. */
+export function isHttpUrl(value: string, opts: { httpsOnly?: boolean } = {}): boolean {
   try {
     const u = new URL(value);
-    return u.protocol === "http:" || u.protocol === "https:";
+    return u.protocol === "https:" || (u.protocol === "http:" && opts.httpsOnly !== true);
   } catch {
     return false;
   }

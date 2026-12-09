@@ -16,7 +16,7 @@ import { z } from "zod";
 import { CallToolResultSchema } from "@modelcontextprotocol/core";
 import type { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import {
-  callAppTool, openLink, isHttpUrl,
+  callAppTool, openLink, isHttpUrl, describeFailure,
   type ApiResult, type AppCallRequest, type ConnectorsApiDeps,
 } from "../connectors/connectors-api.js";
 
@@ -36,10 +36,11 @@ export interface AppRouterDeps {
   api: AppRouterApi;
 }
 
-export function apiFromDeps(deps: ConnectorsApiDeps): AppRouterApi {
+/** The real routes over deps resolved per request (e.g. a lazily read token). */
+export function apiFromDeps(deps: () => Promise<ConnectorsApiDeps>): AppRouterApi {
   return {
-    callAppTool: (req) => callAppTool(deps, req),
-    openLink: (url) => openLink(deps, url),
+    callAppTool: async (req) => callAppTool(await deps(), req),
+    openLink: async (url) => openLink(await deps(), url),
   };
 }
 
@@ -54,16 +55,12 @@ function errorResult(text: string): AppCallToolResult {
   return { content: [{ type: "text", text }], isError: true };
 }
 
-function describeFailure(r: Exclude<ApiResult<unknown>, { kind: "ok" }>): string {
-  switch (r.kind) {
-    case "rejected": return r.message ?? (r.status === 403 ? "This tool is not allowed." : "The request was rejected.");
-    case "not_found": return "The connector or tool was not found.";
-    case "failed": return r.message ?? "The tool call failed.";
-    case "unauthorized": return "The engine rejected this request.";
-    case "bad_response": return "The engine returned an unexpected response.";
-    case "unreachable": return "The engine is unreachable.";
-  }
-}
+/** How a failed app tool call reads to the app (the daemon's own message still wins). */
+const APP_CALL_WORDING = {
+  not_found: "The connector or tool was not found.",
+  failed: "The tool call failed.",
+  unreachable: "The engine is unreachable.",
+} as const;
 
 /** tools/call from the app. Never throws: every failure is an `isError` CallToolResult. */
 export async function routeAppToolCall(deps: AppRouterDeps, params: unknown): Promise<AppCallToolResult> {
@@ -74,7 +71,7 @@ export async function routeAppToolCall(deps: AppRouterDeps, params: unknown): Pr
     tool_name: p.data.name,
     arguments: p.data.arguments ?? {},
   });
-  if (r.kind !== "ok") return errorResult(describeFailure(r));
+  if (r.kind !== "ok") return errorResult(describeFailure(r, APP_CALL_WORDING));
   const parsed = parseCallToolResult(r.data);
   return parsed ?? errorResult("The tool returned an invalid result.");
 }

@@ -56,3 +56,12 @@ export function dismissPolicy(mode: RenderMode): DismissPolicy {
       return { kind: "timed", ms: 1200 };
   }
 }
+
+/**
+ * Content = a reply the user reads (the text answer, or an app card that holds it). Content
+ * persists until dismissed, and dismissing it ends the conversation. Derived from the policy:
+ * a persisting mode other than the picker (which persists but settles by pick or cancel).
+ */
+export function isContent(mode: RenderMode | undefined): mode is "text" | "app" {
+  return mode !== undefined && mode !== "picker" && dismissPolicy(mode).kind === "persist";
+}

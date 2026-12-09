@@ -5,10 +5,9 @@
  * `<iframe sandbox="allow-scripts">` (opaque origin) with `srcdoc` = a CSP `<meta>` + the HTML.
  * The CSP is built only from https origins that pass a strict re-validation; anything else is
  * dropped, so a hostile "origin" can never inject a directive or break out of the attribute.
+ * The check is the wire schema's own (HTTPS_ORIGIN_RE), re-applied here.
  */
-
-/** Same shape the wire schema enforces (packages/protocol tools.ts HttpsOrigin), re-checked here. */
-const HTTPS_ORIGIN = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
+import { HTTPS_ORIGIN_RE } from "@agentic/protocol";
 
 export interface AppCspDomains {
   connect_domains: readonly string[];
@@ -19,7 +18,7 @@ export interface AppCspDomains {
 export function sanitizeOrigins(origins: readonly string[]): string[] {
   const out: string[] = [];
   for (const o of origins) {
-    if (typeof o === "string" && HTTPS_ORIGIN.test(o) && !out.includes(o)) out.push(o);
+    if (typeof o === "string" && HTTPS_ORIGIN_RE.test(o) && !out.includes(o)) out.push(o);
   }
   return out;
 }

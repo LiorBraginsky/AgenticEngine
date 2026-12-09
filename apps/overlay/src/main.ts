@@ -21,6 +21,8 @@ import type { AppPayload, ColorSwatch } from "@agentic/protocol";
 import { HideScheduler } from "./lifecycle/hide-scheduler.js";
 import { statusForEndReason } from "./lifecycle/session-end-reason.js";
 import type { StatusVariant } from "./widgets/status.js";
+import { isContent, type RenderMode } from "./widgets/dismiss-policy.js";
+import { readAuthToken } from "./daemon-auth.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
 // health poll (lib.rs, single source) — independent of this webview and the
@@ -30,7 +32,7 @@ import type { StatusVariant } from "./widgets/status.js";
 // Per-install auth token — read once at boot via Rust command (spec §3.2, B1).
 // The token is install-stable; reading once satisfies every reconnect (A1 approach).
 // ---------------------------------------------------------------------------
-const authToken = await invoke<string>("read_auth_token");
+const authToken = await readAuthToken();
 
 // ---------------------------------------------------------------------------
 // Real WebSocket factory — adapts browser WebSocket to the seam's WebSocketLike.
@@ -93,7 +95,7 @@ let pickerSettled = false;
 // persist-content path is not confused with a real text answer.
 // "app" (Phase 3a D4) is content like "text": an MCP App card, possibly with the turn's text
 // reply inside it. It persists until dismissed and is never auto-hidden.
-let lastRenderKind: "picker" | "text" | "app" | "loader" | "error" | "timeout" | "cancelled" | undefined;
+let lastRenderKind: Exclude<RenderMode, "confirmation"> | undefined;
 
 // Widget window dimensions — must match tauri.conf.json width:360.
 const WIDGET_WIDTH_LOGICAL = 360;
@@ -205,7 +207,7 @@ void listen(EV_CANCEL, () => {
 // on the distilled slice (spec §3.2/§3.3). Voluntary: dismiss() does NOT reconnect.
 // A fresh manager is created+connected so the next submit has a live socket.
 void listen(EV_TEXT_DISMISS, () => {
-  if (lastRenderKind !== "text" && lastRenderKind !== "app") return;
+  if (!isContent(lastRenderKind)) return;
   hideWidgetWindow().catch(() => {/* ignore */});
   lastRenderKind = undefined;
   input.value = "";
@@ -342,7 +344,7 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
         // a text answer or an app card. "text" and "app" are the ONLY content render
         // kinds; no other path may set lastRenderKind to either before this branch.
 
-        if (lastRenderKind === "text" || lastRenderKind === "app") {
+        if (isContent(lastRenderKind)) {
           // Content persists. Only release the input/session latches.
           // lastRenderKind stays "text"/"app" so dismiss handlers (Escape/×/new-request)
           // know a card is live and can hide the widget on demand.

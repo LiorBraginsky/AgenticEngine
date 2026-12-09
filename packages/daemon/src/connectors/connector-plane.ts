@@ -12,7 +12,7 @@
  * - At most 8 connector calls per turn.
  * - The LAST successful call of a tool with an app becomes the turn's ONE show_app.
  */
-import { ShowAppArgs } from "@agentic/protocol";
+import { HTTPS_ORIGIN_RE, ShowAppArgs } from "@agentic/protocol";
 import { z } from "zod";
 import type { ModelToolDef } from "../models/types.js";
 import { MEMORY_ACTION_TOOLS } from "../providers/memory-action-tools.js";
@@ -129,7 +129,7 @@ export function httpsOrigins(values: unknown): string[] {
     }
     if (u.protocol !== "https:" || u.username || u.password || u.search || u.hash) continue;
     if (u.pathname !== "/" || v.replace(/\/$/, "") !== u.origin) continue;
-    if (!/^[A-Za-z0-9.-]+$/.test(u.hostname)) continue;
+    if (!HTTPS_ORIGIN_RE.test(u.origin)) continue; // the wire schema's own rule (show_app csp)
     out.add(u.origin);
     if (out.size >= MAX_CSP_DOMAINS) break;
   }

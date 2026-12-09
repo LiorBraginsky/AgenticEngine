@@ -2,12 +2,13 @@
 import { listen, emit } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
-import { invoke } from "@tauri-apps/api/core";
 import { ShowAppArgs } from "@agentic/protocol";
 import type { ColorPickerPrimitive, ColorSwatch } from "@agentic/protocol";
 import { mountApp, type MountedApp } from "./apps/app-host.js";
-import type { AppRouterApi } from "./apps/bridge-routing.js";
-import { callAppTool, openLink, DAEMON_BASE_URL, type ConnectorsApiDeps } from "./connectors/connectors-api.js";
+import { apiFromDeps } from "./apps/bridge-routing.js";
+import type { ConnectorsApiDeps } from "./connectors/connectors-api.js";
+import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
+import type { RenderMode } from "./widgets/dismiss-policy.js";
 import { renderColorPicker, renderConfirmation } from "./widgets/color-picker.js";
 import { renderTextReply } from "./widgets/text-reply.js";
 import { renderLoader, renderStatus } from "./widgets/status.js";
@@ -30,34 +31,46 @@ const EV_SHOW_APP = "show-app";          // main → widget : { app } (display-o
 // Status modes (loader, error, timeout, cancelled) are timed — they are NOT
 // human-dismissed via Escape (that would require the user to hunt for Escape
 // while the card auto-dismisses anyway).
-let currentMode: "picker" | "text" | "app" | "loader" | "error" | "timeout" | "cancelled" | undefined;
+let currentMode: Exclude<RenderMode, "confirmation"> | undefined;
 
-// The live MCP App (iframe + bridge), if any. Torn down whenever anything else renders and on
-// dismiss, so a hidden widget never keeps a third-party app running.
+// The live MCP App (iframe + bridge), if any. Owned by the mounted content's teardown (below),
+// so it is destroyed whenever anything else renders and on dismiss: a hidden widget never keeps
+// a third-party app running.
 let activeApp: MountedApp | undefined;
-function teardownApp(): void {
-  activeApp?.destroy();
-  activeApp = undefined;
+
+// Teardown of whatever render() mounted last. Every render path goes through render(), so the
+// previous content is always disposed before the next one is drawn.
+let teardownContent: (() => void) | undefined;
+
+/** Dispose the current content, switch mode, draw the new content, and fit the window to it. */
+function render(mode: NonNullable<typeof currentMode>, draw: () => (() => void) | void): void {
+  clearContent();
+  currentMode = mode;
+  teardownContent = draw() ?? undefined;
+  resizeToContent();
+}
+
+/** Dispose the current content (if any) without drawing anything new. */
+function clearContent(): void {
+  const teardown = teardownContent;
+  teardownContent = undefined;
+  teardown?.();
 }
 
 // Daemon access for the app bridge (tools/call, open-link). The token is read Rust-side on first
-// use (same read_auth_token command as main/memory) and only ever rides the Authorization header.
-let tokenPromise: Promise<string> | undefined;
+// use (shared read_auth_token reader) and only ever rides the Authorization header. A failed read
+// sends an empty token, which the daemon answers 401 (the app sees an honest error result).
 async function connectorsDeps(): Promise<ConnectorsApiDeps> {
-  tokenPromise ??= invoke<string>("read_auth_token").then((t) => t.trim());
   let token = "";
-  try { token = await tokenPromise; } catch { tokenPromise = undefined; }
-  return { fetchFn: (u, i) => fetch(u, i), baseUrl: DAEMON_BASE_URL, token };
+  try { token = await readAuthToken(); } catch { token = ""; }
+  return { fetchFn: (u, i) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token };
 }
-const appApi: AppRouterApi = {
-  callAppTool: async (req) => callAppTool(await connectorsDeps(), req),
-  openLink: async (url) => openLink(await connectorsDeps(), url),
-};
+const appApi = apiFromDeps(connectorsDeps);
 
 /** × / Escape / app-requested teardown on the app card: same conversation dismiss as text. */
 function dismissApp(): void {
   if (currentMode !== "app") return;
-  teardownApp();
+  clearContent();
   host.replaceChildren();
   currentMode = undefined;
   void emit(EV_TEXT_DISMISS);
@@ -145,27 +158,26 @@ function resizeToContent(): void {
 }
 
 void listen<{ picker: ColorPickerPrimitive }>(EV_SHOW, (event) => {
-  teardownApp();
-  currentMode = "picker";
-  // C2: focus the document so Escape keydown is received.
-  // The widget window is declared focus:false in tauri.conf.json (so it doesn't
-  // steal focus from the user's running app), but we need keyboard events for
-  // Escape-to-cancel. Focusing the body here gives us keydown without blocking
-  // the pick flow — the user must click a swatch anyway to pick.
-  document.body.focus();
+  render("picker", () => {
+    // C2: focus the document so Escape keydown is received.
+    // The widget window is declared focus:false in tauri.conf.json (so it doesn't
+    // steal focus from the user's running app), but we need keyboard events for
+    // Escape-to-cancel. Focusing the body here gives us keydown without blocking
+    // the pick flow — the user must click a swatch anyway to pick.
+    document.body.focus();
 
-  renderColorPicker(host, event.payload.picker, {
-    onPick: (picked: ColorSwatch) => {
-      // C1: show confirmation card before emitting the result.
-      // main.ts has moved hideWidgetWindow() to the linger timer (~1200ms),
-      // so this card remains visible until the window hides.
-      renderConfirmation(host, picked);
-      resizeToContent();
-      void emit(EV_RESULT, picked);
-    },
-    onCancel: () => { void emit(EV_CANCEL); },
+    renderColorPicker(host, event.payload.picker, {
+      onPick: (picked: ColorSwatch) => {
+        // C1: show confirmation card before emitting the result.
+        // main.ts has moved hideWidgetWindow() to the linger timer (~1200ms),
+        // so this card remains visible until the window hides.
+        renderConfirmation(host, picked);
+        resizeToContent();
+        void emit(EV_RESULT, picked);
+      },
+      onCancel: () => { void emit(EV_CANCEL); },
+    });
   });
-  resizeToContent();
 });
 
 // Display-only text reply — wired with onDismiss so × and Escape can dismiss.
@@ -176,50 +188,47 @@ void listen<{ content: string }>(EV_SHOW_TEXT, (event) => {
     activeApp.setText(event.payload.content);
     return;
   }
-  teardownApp();
-  currentMode = "text";
-  // Focus the body so Escape keydown is received (mirrors the picker path above).
-  document.body.focus();
-  renderTextReply(host, event.payload.content, () => {
-    void emit(EV_TEXT_DISMISS);
+  render("text", () => {
+    // Focus the body so Escape keydown is received (mirrors the picker path above).
+    document.body.focus();
+    renderTextReply(host, event.payload.content, () => {
+      void emit(EV_TEXT_DISMISS);
+    });
   });
-  resizeToContent();
 });
 
 // Thinking loader — shown from onSessionStart until content/status arrives.
 // Loader is "until-replaced" — no timer here; main.ts manages the lifecycle.
 void listen(EV_SHOW_LOADER, () => {
-  teardownApp();
-  currentMode = "loader";
-  renderLoader(host);
-  resizeToContent();
+  render("loader", () => { renderLoader(host); });
 });
 
 // Timed status card — error, timeout, or cancelled.
 // main.ts drives the dismiss timer via HideScheduler (not here).
 void listen<{ variant: StatusVariant; message: string }>(EV_SHOW_STATUS, (event) => {
   const { variant, message } = event.payload;
-  teardownApp();
-  currentMode = variant;
-  renderStatus(host, variant, message);
-  resizeToContent();
+  render(variant, () => { renderStatus(host, variant, message); });
 });
 
 // MCP App card (Phase 3a D4). The payload crosses a window boundary, so it is re-validated.
 void listen<unknown>(EV_SHOW_APP, (event) => {
   const parsed = ShowAppArgs.safeParse(event.payload);
   if (!parsed.success) return;
-  teardownApp();
-  currentMode = "app";
-  document.body.focus();
-  activeApp = mountApp(host, parsed.data.app, {
-    api: appApi,
-    onDismiss: dismissApp,
-    onLayoutChange: resizeToContent,
-    screenHeight: () => window.screen.availHeight || window.innerHeight || 800,
-    prefersDark: () => window.matchMedia("(prefers-color-scheme: dark)").matches,
+  render("app", () => {
+    document.body.focus();
+    const app = mountApp(host, parsed.data.app, {
+      api: appApi,
+      onDismiss: dismissApp,
+      onLayoutChange: resizeToContent,
+      screenHeight: () => window.screen.availHeight || window.innerHeight || 800,
+      prefersDark: () => window.matchMedia("(prefers-color-scheme: dark)").matches,
+    });
+    activeApp = app;
+    return () => {
+      app.destroy();
+      if (activeApp === app) activeApp = undefined;
+    };
   });
-  resizeToContent();
 });
 
 // C2: Escape-to-cancel — document-level keydown listener.

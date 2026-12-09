@@ -11,7 +11,7 @@
  */
 import {
   listConnectors, addConnector, updateConnector, deleteConnector, previewClaudeDesktopImport,
-  confirmClaudeDesktopImport, startOAuth, openLink,
+  confirmClaudeDesktopImport, startOAuth, openLink, describeFailure, isHttpUrl,
   type ApiResult, type ConnectorsApiDeps, type ConnectorView, type ImportCandidate, type Policy,
   type TransportView,
 } from "./connectors-api.js";
@@ -32,18 +32,6 @@ const STATUS_LABELS: Record<ConnectorView["status"], string> = {
   disabled: "Disabled", idle: "Idle", connecting: "Connecting…", ready: "Ready",
   error: "Error", needs_auth: "Needs sign-in",
 };
-
-/** A short, honest message for a failed call (never the raw response). */
-export function describeFailure(r: Exclude<ApiResult<unknown>, { kind: "ok" }>): string {
-  switch (r.kind) {
-    case "unauthorized": return "The engine rejected this app's token.";
-    case "unreachable": return "Engine unreachable — is it running?";
-    case "not_found": return "Not found — it may have been removed.";
-    case "rejected": return r.message ?? `The engine refused the request${r.error !== undefined ? ` (${r.error})` : ""}.`;
-    case "failed": return r.message ?? "The engine could not complete the request.";
-    case "bad_response": return "The engine sent an unexpected response.";
-  }
-}
 
 export function transportSummary(t: TransportView): string {
   return t.type === "http" ? t.url : [t.command, ...t.args].join(" ");
@@ -305,7 +293,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     const name = urlName.value.trim();
     const url = urlInput.value.trim();
     if (name.length === 0) { say("Give the connector a name.", "error"); return; }
-    if (!isHttpsUrl(url)) { say("The server URL must start with https://", "error"); return; }
+    if (!isHttpUrl(url, { httpsOnly: true })) { say("The server URL must start with https://", "error"); return; }
     urlSubmit.disabled = true;
     void mutate(() => addConnector(api, { name, transport: { type: "http", url } }), (c) => `Added ${c.name}.`)
       .then((r) => {
@@ -340,12 +328,4 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
 /** One argument per line; surrounding whitespace trimmed, blank lines dropped. No shell parsing. */
 export function parseArgLines(text: string): string[] {
   return text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
-}
-
-export function isHttpsUrl(value: string): boolean {
-  try {
-    return new URL(value).protocol === "https:";
-  } catch {
-    return false;
-  }
 }

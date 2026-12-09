@@ -10,8 +10,9 @@ import { securityAddLine, SECURITY_LINE_MAX } from "../../secrets/secret-store.j
 
 function fakeKeychain() {
   const items = new Map<string, string>();
-  const state = { failAccount: null as string | null, writes: [] as string[] };
+  const state = { failAccount: null as string | null, writes: [] as string[], deny: false };
   const keychainGet: KeychainGetFn = (_s, account) => {
+    if (state.deny) return { ok: false, reason: "acl_denied" };
     const v = items.get(account);
     return v === undefined ? { ok: false, reason: "missing" } : { ok: true, value: v };
   };
@@ -67,4 +68,14 @@ test("a damaged header is unreadable, not signed out", () => {
 test("security -i lines over the limit are refused, never sent truncated", () => {
   expect(securityAddLine("s", "a", "v".repeat(SECURITY_LINE_MAX))).toBeNull();
   expect(securityAddLine("s", "a", "v".repeat(100))).toContain("-w " + "v".repeat(100));
+});
+
+test("a header the Keychain refuses to read is never written over (it may point at either bank)", async () => {
+  const k = fakeKeychain();
+  const item = chunkedKeychainItem("REC", k.opts);
+  await item.write("old-value");
+  k.state.deny = true;
+  const before = k.state.writes.length;
+  expect((await item.write("new-value")).ok).toBe(false);
+  expect(k.state.writes.length).toBe(before);
 });

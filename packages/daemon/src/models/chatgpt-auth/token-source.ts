@@ -2,7 +2,7 @@
  * The daemon's ChatGPT access-token source (spec S2c, "one writer, write before use").
  *
  *  - A fresh access token (more than a minute left) is used as is. The decoded record is kept
- *    in memory while its token is fresh, so a normal turn does not spawn `security` at all.
+ *    in memory for up to a minute while its token is fresh, so most turns spawn no `security`.
  *  - Otherwise one refresh runs: one in-flight promise per process (brain and memory may both
  *    ask at once), then the cross-process lock, then the record is READ AGAIN under the lock
  *    (another process may have rotated it), refreshed if still stale, WRITTEN to the Keychain,
@@ -33,6 +33,7 @@ const CANCELLED = "request cancelled while the ChatGPT sign-in was renewed";
  * slow renewal surfaces as its own error, not as "provider sent no response".
  */
 export const DEFAULT_LOCK_WAIT_MS = 5_000;
+const CACHE_MS = 60_000;
 
 export interface TokenSourceDeps {
   item: KeychainItem;
@@ -68,7 +69,9 @@ export function createChatGPTTokenSource(deps: TokenSourceDeps): ChatGPTAccessTo
   const refresh = deps.refresh ?? ((r: ChatGPTRecord) => postTokenGrant(refreshGrant(r.issuedClientId, r.refresh)));
   const acquire = deps.acquire ?? acquireLock;
   let inFlight: Promise<Access> | null = null;
-  let cached: ChatGPTRecord | null = null;
+  // Kept at most CACHE_MS, so a `chatgpt-sign-in --new-account` switch reaches a running daemon
+  // within a minute.
+  let cached: { record: ChatGPTRecord; at: number } | null = null;
 
   function load(): Loaded {
     const read = deps.item.read();
@@ -78,7 +81,7 @@ export function createChatGPTTokenSource(deps: TokenSourceDeps): ChatGPTAccessTo
   }
 
   function use(record: ChatGPTRecord): Access {
-    cached = record;
+    cached = { record, at: now() };
     return { ok: true, token: record.access };
   }
 
@@ -98,8 +101,12 @@ export function createChatGPTTokenSource(deps: TokenSourceDeps): ChatGPTAccessTo
       ...(t.scope ? { scopes: t.scope.split(" ").filter(Boolean) } : {}),
       savedAt: now(),
     };
-    const before = load();
-    if (!lock.stillHeld() || !before.ok || before.record.refresh !== current.record.refresh) {
+    // Under a held lock nobody else writes, so a failed re-read is a Keychain hiccup, not a
+    // conflict: try once more, then write anyway (the old refresh token is already spent).
+    let before = load();
+    if (!before.ok && lock.stillHeld()) before = load();
+    const conflict = !lock.stillHeld() || (before.ok && before.record.refresh !== current.record.refresh);
+    if (conflict) {
       // Someone else wrote meanwhile (took the lock over, or signed in anew): theirs stands.
       return before.ok && accessIsFresh(before.record, now()) ? use(before.record) : { ok: false, detail: BUSY };
     }
@@ -124,7 +131,7 @@ export function createChatGPTTokenSource(deps: TokenSourceDeps): ChatGPTAccessTo
   }
 
   return async (signal) => {
-    if (cached && accessIsFresh(cached, now())) return { ok: true, token: cached.access };
+    if (cached && now() - cached.at < CACHE_MS && accessIsFresh(cached.record, now())) return { ok: true, token: cached.record.access };
     cached = null;
     const first = load();
     if (!first.ok) return first;

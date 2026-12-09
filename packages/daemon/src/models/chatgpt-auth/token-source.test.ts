@@ -257,4 +257,28 @@ describe("token source", () => {
     await src();
     expect(reads).toBe(1);
   });
+
+  test("a re-read hiccup under a held lock does not throw the rotated tokens away", async () => {
+    const m = memItem(rec());
+    let reads = 0;
+    const item: KeychainItem = {
+      read: () => (++reads === 3 ? { ok: false, reason: "unreadable" } : m.item.read()), // the CAS re-read fails once
+      write: m.item.write,
+    };
+    const src = createChatGPTTokenSource({ item, lockPath: lockPath(), now: () => NOW, refresh: () => Promise.resolve(okTokens(1)) });
+    expect(await src()).toEqual({ ok: true, token: "access-1" });
+    expect(m.writes).toHaveLength(1);
+  });
+
+  test("the in-memory record is re-read after a minute (an account switch reaches the daemon)", async () => {
+    const m = memItem(rec({ access: "access-a", accessExpiresAt: NOW + 50 * 60_000 }));
+    let t = NOW;
+    const src = createChatGPTTokenSource({ item: m.item, lockPath: lockPath(), now: () => t, refresh: () => Promise.resolve(okTokens(1)) });
+    expect(await src()).toEqual({ ok: true, token: "access-a" });
+    m.set(rec({ sub: "user-2", access: "access-b", accessExpiresAt: NOW + 50 * 60_000 }));
+    t = NOW + 30_000;
+    expect(await src()).toEqual({ ok: true, token: "access-a" });
+    t = NOW + 61_000;
+    expect(await src()).toEqual({ ok: true, token: "access-b" });
+  });
 });

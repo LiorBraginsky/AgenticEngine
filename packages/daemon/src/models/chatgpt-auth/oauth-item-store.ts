@@ -89,6 +89,12 @@ export function chunkedKeychainItem(account: string, opts: KeychainItemOpts = {}
     async write(value) {
       const n = Math.max(1, Math.ceil(value.length / CHUNK_CHARS));
       if (n > MAX_CHUNKS) return { ok: false, detail: "value too large for the Keychain record" };
+      // A header the Keychain refused to read may point at either bank: writing could overwrite
+      // the live one in place, so refuse. Missing or damaged contents: start at bank a.
+      const raw = header.read();
+      if (!raw.ok && raw.reason === "unreadable") {
+        return { ok: false, detail: "Keychain record not readable; not overwriting it" };
+      }
       const current = readHeader();
       const bank = current.ok && current.bank === "a" ? "b" : "a";
       const gen = randomBytes(8).toString("hex");

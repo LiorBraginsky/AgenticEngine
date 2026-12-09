@@ -25,7 +25,7 @@ import { z } from "zod";
 import type { ModelToolDef } from "../models/types.js";
 import { MEMORY_ACTION_TOOLS } from "../providers/memory-action-tools.js";
 import { CALL_TIMEOUT_MS, shortReason, withTimeout, type ConnectorCallOpts, type ConnectorTool } from "./manager.js";
-import { qualifyToolName } from "./naming.js";
+import { ENGINE_CONNECTOR_ID, qualifyToolName } from "./naming.js";
 import type { Policy } from "./types.js";
 import { classifyAnswer, type PendingApproval, type PendingApprovals } from "./approvals.js";
 import { approvalCardApp } from "./approval-card.js";
@@ -42,6 +42,8 @@ const MAX_CSP_DOMAINS = 32;
 export interface ConnectorToolSet {
   connectorId: string;
   connectorName: string;
+  /** The record instance (ConnectorStore.instanceOf); an approval is bound to it. */
+  connectorInstance?: string;
   tools: Array<ConnectorTool & { policy: Policy }>;
 }
 
@@ -74,6 +76,7 @@ export interface ConnectorToolPort {
 interface Entry {
   connectorId: string;
   connectorName: string;
+  connectorInstance: string | undefined;
   tool: ConnectorTool & { policy: Policy };
 }
 
@@ -277,8 +280,13 @@ export function boundAppToolResult(result: unknown, max = APP_TOOL_RESULT_MAX_BY
   return shape([]);
 }
 export interface ConnectorTurnOpts {
-  /** Total connector time for the turn (default CONNECTOR_TURN_BUDGET_MS). */
+  /** Total connector time for the turn (default CONNECTOR_TURN_BUDGET_MS). Ignored with `budget`. */
   budgetMs?: number;
+  /**
+   * A budget already opened for this turn (e.g. charged by a spoken approval run before the
+   * model): the turn spends what is left of it, so the whole turn stays within one budget.
+   */
+  budget?: ConnectorTurnBudget;
   /** The durable thread of this turn: scopes its pending approval (spoken "yes" next turn). */
   threadId?: string;
   /** Clock seam for tests. */
@@ -290,9 +298,13 @@ export function budgetRefusal(connectorName: string): string {
   return `the ${connectorName} connector timed out (this turn's time for connectors is used up); tell the user it timed out and answer with what you have`;
 }
 
-class TurnBudget {
+/** One turn's connector time. Opened at the start of the turn; everything connector-side shares it. */
+export class ConnectorTurnBudget {
   private readonly start: number;
-  constructor(private readonly ms: number, private readonly now: () => number) {
+  constructor(
+    private readonly ms: number = CONNECTOR_TURN_BUDGET_MS,
+    private readonly now: () => number = Date.now,
+  ) {
     this.start = now();
   }
   remaining(): number {
@@ -311,7 +323,7 @@ export class ConnectorTurn {
   private constructor(
     private readonly port: ConnectorToolPort,
     sets: ConnectorToolSet[],
-    private readonly budget: TurnBudget,
+    private readonly budget: ConnectorTurnBudget,
     private readonly threadId: string | undefined,
   ) {
     this.entries = new Map();
@@ -322,7 +334,7 @@ export class ConnectorTurn {
       for (const tool of set.tools) {
         if (tool.policy === "off" || !tool.modelVisible) continue;
         const q = qualifyToolName(set.connectorId, tool.name, taken);
-        this.entries.set(q, { connectorId: set.connectorId, connectorName: set.connectorName, tool });
+        this.entries.set(q, { connectorId: set.connectorId, connectorName: set.connectorName, connectorInstance: set.connectorInstance, tool });
         const what = tool.description ?? tool.title ?? tool.name;
         this.tools.push({ name: q, description: `[${set.connectorName}] ${what}`.slice(0, 2048), inputSchema: tool.inputSchema });
       }
@@ -334,7 +346,7 @@ export class ConnectorTurn {
    * The turn's connector time budget starts here (listing counts against it).
    */
   static async open(port: ConnectorToolPort, opts: ConnectorTurnOpts = {}): Promise<ConnectorTurn> {
-    const budget = new TurnBudget(opts.budgetMs ?? CONNECTOR_TURN_BUDGET_MS, opts.now ?? Date.now);
+    const budget = opts.budget ?? new ConnectorTurnBudget(opts.budgetMs ?? CONNECTOR_TURN_BUDGET_MS, opts.now ?? Date.now);
     if (!port.hasEnabledConnectors()) return new ConnectorTurn(port, [], budget, opts.threadId);
     try {
       return new ConnectorTurn(port, await port.listTools(), budget, opts.threadId);
@@ -400,6 +412,7 @@ export class ConnectorTurn {
       threadId: this.threadId,
       connectorId: e.connectorId,
       connectorName: e.connectorName,
+      connectorInstance: e.connectorInstance,
       toolName: e.tool.name,
       arguments: input,
     });
@@ -409,6 +422,24 @@ export class ConnectorTurn {
   /** The approval this turn created, if any (tests, logs). */
   get pendingApproval(): PendingApproval | undefined {
     return this.approval;
+  }
+
+  /**
+   * The turn succeeded and `emitted` is the show_app it sent. If that is this turn's approval
+   * card, the approval becomes spoken-eligible (the next reply may answer it); if the card was
+   * not emitted, the approval is dropped (nobody saw a card to answer).
+   */
+  settleApproval(emitted: ShowAppArgs | undefined): void {
+    const a = this.approval;
+    if (!a || !this.port.approvals) return;
+    const shown = emitted?.app.connector_id === ENGINE_CONNECTOR_ID && emitted.app.tool_input["approval_id"] === a.id;
+    if (shown) this.port.approvals.pending.markShown(a.id);
+    else this.port.approvals.pending.discard(a.id);
+  }
+
+  /** The turn failed: its approval (if any) is dropped entirely; no card was shown. */
+  abandon(): void {
+    if (this.approval) this.port.approvals?.pending.discard(this.approval.id);
   }
 
   /**
@@ -458,15 +489,17 @@ export class ConnectorTurn {
 export interface SpokenApprovalOutcome {
   kind: "ran" | "failed" | "declined";
   approval: PendingApproval;
-  /** A JSON note for the model's context; any connector output inside is wrapped as UNTRUSTED. */
+  /** A JSON note for the model's context; any connector or error text inside is wrapped as UNTRUSTED. */
   note: string;
 }
 
 /**
  * Resolves the thread's pending approval from the user's next message, BEFORE the model runs.
- * Only a short, unambiguous yes/no counts, and only when exactly one fresh approval is pending
- * in this thread; anything else leaves it pending. A "yes" runs the ORIGINAL call (the gate
- * re-checks the connector and policy); a "no" drops it. Never throws.
+ * Every new turn of the thread consumes its spoken eligibility (PendingApprovals.takeSpoken):
+ * only a short, unambiguous yes/no, as the very next reply, within SPOKEN_WINDOW_MS of the card
+ * a successful turn emitted, answers it; any other reply leaves it card-only. A "yes" runs the
+ * ORIGINAL call (the gate re-checks the connector instance and policy) within `deadlineMs`
+ * (the turn's connector budget); a "no" drops it. Never throws.
  */
 export async function resolveSpokenApproval(
   gate: ApprovalGatePort,
@@ -476,10 +509,7 @@ export async function resolveSpokenApproval(
 ): Promise<SpokenApprovalOutcome | undefined> {
   if (threadId === undefined) return undefined;
   const answer = classifyAnswer(text);
-  if (answer === "unclear") return undefined;
-  const pending = gate.pending.forThread(threadId);
-  if (pending.length !== 1) return undefined;
-  const approval = gate.pending.take(pending[0]!.id);
+  const approval = gate.pending.takeSpoken(threadId, answer !== "unclear");
   if (!approval) return undefined;
   const what = { connector: approval.connectorName, tool: approval.toolName };
   if (answer === "no") {
@@ -489,17 +519,27 @@ export async function resolveSpokenApproval(
       note: JSON.stringify({ ...what, outcome: "declined", note: "The user declined. Nothing ran. Acknowledge it in one short sentence." }),
     };
   }
+  const ms = Math.min(CALL_TIMEOUT_MS, deadlineMs);
   let outcome: ApprovedCallOutcome;
-  try {
-    outcome = await gate.run(approval, deadlineMs);
-  } catch (err: unknown) {
-    outcome = { ok: false, error: "call_failed", message: shortReason(err) };
+  if (ms <= 0) {
+    outcome = { ok: false, error: "call_failed", message: "this turn's time for connectors is used up" };
+  } else {
+    try {
+      outcome = await withTimeout(gate.run(approval, ms), ms, "approved connector call");
+    } catch (err: unknown) {
+      outcome = { ok: false, error: "call_failed", message: shortReason(err) };
+    }
   }
   if (!outcome.ok) {
     return {
       kind: "failed",
       approval,
-      note: JSON.stringify({ ...what, outcome: "failed", error: capUtf8(outcome.message, 500), note: "The user approved it, but it did not run successfully. Tell the user in one short sentence." }),
+      note: JSON.stringify({
+        ...what,
+        outcome: "failed",
+        note: "The user approved it, but it did not run successfully. Tell the user in one short sentence.",
+        error: JSON.parse(wrapResultText(approval.connectorName, { text: capUtf8(outcome.message, 500), isError: true })) as unknown,
+      }),
     };
   }
   return {
@@ -512,4 +552,26 @@ export async function resolveSpokenApproval(
       result: JSON.parse(wrapConnectorResult(approval.connectorName, outcome.result)) as unknown,
     }),
   };
+}
+
+export const SPOKEN_BLOCK_START = "<engine_note kind=\"pending_action_answered\">";
+export const SPOKEN_BLOCK_END = "</engine_note>";
+
+/**
+ * The user's message for this turn with the spoken outcome prepended as one clearly delimited
+ * block (never in the system prompt). The block is written by the Engine, not the user; any
+ * connector or error text inside is already wrapped as UNTRUSTED DATA. A `</engine_note>` the
+ * note might carry is neutralised so the block cannot be closed early.
+ */
+export function withSpokenOutcome(userText: string, outcome: SpokenApprovalOutcome): string {
+  const note = outcome.note.replaceAll("</engine_note", "<\\/engine_note");
+  return [
+    SPOKEN_BLOCK_START,
+    "Written by the Engine, not by the user. The user's message below answers the approval card for a connector action; " +
+      "the Engine has already handled it (do not call the tool again):",
+    note,
+    SPOKEN_BLOCK_END,
+    "",
+    userText,
+  ].join("\n");
 }

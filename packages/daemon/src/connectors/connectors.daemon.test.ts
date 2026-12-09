@@ -18,6 +18,7 @@ import { buildAppCsp } from "../../../../apps/overlay/src/apps/app-csp.js";
 import { TokenStore } from "../memory/token-store.js";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
 import { ConnectorManager } from "./manager.js";
+import { SPOKEN_BLOCK_END, SPOKEN_BLOCK_START } from "./connector-plane.js";
 import { ConnectorStore } from "./store.js";
 import { createMemoryConnectorSecrets } from "./secrets.js";
 import { FIXTURE_APP_HTML, FIXTURE_SERVER_PATH } from "./fixtures/stdio-fixture-server.js";
@@ -401,6 +402,12 @@ async function stderrSync(d: D, err: { text: () => string }, tag: string): Promi
   return waitFor(async () => (err.text().includes(`WEATHER_RAN ${tag}`) ? err.text() : undefined));
 }
 
+function lastUserText(req: ModelRequest): string {
+  const m = req.messages.at(-1)!;
+  if (m.role !== "user") throw new Error("expected the turn's user message last");
+  return m.content;
+}
+
 function appOf(envelopes: unknown[]): { connector_id: string; tool_name: string; tool_input: Record<string, unknown> } | undefined {
   for (const e of envelopes) {
     const env = e as { type: string; payload?: { tool: string; args: { app: { connector_id: string; tool_name: string; tool_input: Record<string, unknown> } } } };
@@ -498,40 +505,99 @@ test("spoken approval: the next turn's \"так\" in the same thread runs the pe
   expect(d.manager.approvals.pending.forThread(threadId)).toHaveLength(1);
 
   await runTurn(d.port, d.token, "так", crypto.randomUUID());
-  expect(d.requests[2]!.system).not.toContain("Pending action answered");
+  expect(lastUserText(d.requests[2]!)).toBe("так");
   expect(d.manager.approvals.pending.forThread(threadId)).toHaveLength(1);
 
   const envelopes = await runTurn(d.port, d.token, "Так!", threadId);
   expect(appOf(envelopes)).toBeUndefined();
-  const system = d.requests[3]!.system ?? "";
-  expect(system).toContain("Pending action answered");
-  expect(system).toContain('"outcome":"ran"');
-  expect(system).toContain("UNTRUSTED DATA from connector Fixture");
+  // Finding 2 (changed behaviour): the outcome rides in THIS turn's user message as a delimited
+  // Engine block, never in the system prompt.
+  expect(d.requests[3]!.system ?? "").not.toContain("engine_note");
+  expect(d.requests[3]!.system ?? "").not.toContain('"outcome"');
+  const user = lastUserText(d.requests[3]!);
+  expect(user.startsWith(SPOKEN_BLOCK_START)).toBe(true);
+  expect(user).toContain('"outcome":"ran"');
+  expect(user).toContain("UNTRUSTED DATA from connector Fixture");
+  expect(user.endsWith(`${SPOKEN_BLOCK_END}\n\nТак!`)).toBe(true);
   expect(d.manager.approvals.pending.forThread(threadId)).toHaveLength(0);
   const out = await stderrSync(d, err, "sync-yes");
   expect(out.match(/DELETE_FILE_RAN \/tmp\/spoken-yes/g)).toHaveLength(1);
 });
 
-test("spoken approval: an unclear reply leaves it pending; \"ні\" drops it and nothing runs", async () => {
+// Finding 1b (changed behaviour, rewritten): an unclear reply used to leave the approval answerable
+// by a LATER "так". Now any reply other than yes/no consumes the spoken chance: the approval stays
+// approvable on its card, but a later "так" no longer runs it.
+test("spoken approval: after an unclear reply it is card-only — a later \"так\" does not run it, Allow still does", async () => {
   const err = captureStderr();
   const d = await boot({
     rounds: [
-      ...askDelete("/tmp/spoken-no"),
+      ...askDelete("/tmp/spoken-unclear"),
       [{ type: "text", delta: "Sure, here it is first." }, DONE("end")],
-      [{ type: "text", delta: "OK, I won't." }, DONE("end")],
+      [{ type: "text", delta: "Which one?" }, DONE("end")],
     ],
   });
   await d.api("/connectors", { method: "POST", json: FIXTURE_BODY });
   const threadId = crypto.randomUUID();
-  await runTurn(d.port, d.token, "delete /tmp/spoken-no", threadId);
+  const card = appOf(await runTurn(d.port, d.token, "delete /tmp/spoken-unclear", threadId))!;
 
   await runTurn(d.port, d.token, "так, але спочатку покажи файл", threadId);
-  expect(d.requests[2]!.system).not.toContain("Pending action answered");
+  expect(lastUserText(d.requests[2]!)).toBe("так, але спочатку покажи файл");
   expect(d.manager.approvals.pending.forThread(threadId)).toHaveLength(1);
 
+  await runTurn(d.port, d.token, "так", threadId);
+  expect(lastUserText(d.requests[3]!)).toBe("так");
+  expect(d.manager.approvals.pending.forThread(threadId)).toHaveLength(1);
+  expect(await stderrSync(d, err, "sync-unclear")).not.toContain("DELETE_FILE_RAN");
+
+  const ok = await d.api("/connectors/apps/call", { method: "POST", json: { connector_id: "engine", tool_name: "approve", arguments: { approval_id: card.tool_input["approval_id"] } } });
+  expect(ok.status).toBe(200);
+  const out = await stderrSync(d, err, "sync-unclear-allow");
+  expect(out.match(/DELETE_FILE_RAN \/tmp\/spoken-unclear/g)).toHaveLength(1);
+});
+
+test("spoken approval: \"ні\" as the next reply drops it and nothing runs", async () => {
+  const err = captureStderr();
+  const d = await boot({ rounds: [...askDelete("/tmp/spoken-no"), [{ type: "text", delta: "OK, I won't." }, DONE("end")]] });
+  await d.api("/connectors", { method: "POST", json: FIXTURE_BODY });
+  const threadId = crypto.randomUUID();
+  await runTurn(d.port, d.token, "delete /tmp/spoken-no", threadId);
+
   await runTurn(d.port, d.token, "ні", threadId);
-  expect(d.requests[3]!.system).toContain('"outcome":"declined"');
+  expect(lastUserText(d.requests[2]!)).toContain('"outcome":"declined"');
+  expect(d.requests[2]!.system ?? "").not.toContain("declined");
   expect(d.manager.approvals.pending.forThread(threadId)).toHaveLength(0);
   const out = await stderrSync(d, err, "sync-no");
   expect(out).not.toContain("DELETE_FILE_RAN");
+});
+
+test("approval: a turn whose model fails drops its approval (no card was shown, nothing can answer it)", async () => {
+  const d = await boot({ rounds: [askDelete("/tmp/failed-turn")[0]!, [{ type: "error", kind: "unavailable", detail: "boom" }]] });
+  await d.api("/connectors", { method: "POST", json: FIXTURE_BODY });
+  const threadId = crypto.randomUUID();
+  const errLog = console.error;
+  console.error = () => {};
+  cleanups.push(() => {
+    console.error = errLog;
+  });
+  const envelopes = await runTurn(d.port, d.token, "delete /tmp/failed-turn", threadId);
+  expect(appOf(envelopes)).toBeUndefined();
+  expect(d.manager.approvals.pending.size).toBe(0);
+});
+
+test("approval: a connector removed and added again under the same id ⇒ Allow is 409 expired and nothing runs", async () => {
+  const err = captureStderr();
+  const d = await boot({ rounds: askDelete("/tmp/recreated") });
+  await d.api("/connectors", { method: "POST", json: FIXTURE_BODY });
+  const threadId = crypto.randomUUID();
+  const card = appOf(await runTurn(d.port, d.token, "delete /tmp/recreated", threadId))!;
+
+  expect((await d.api("/connectors/fixture", { method: "DELETE" })).status).toBe(204);
+  const again = await d.api("/connectors", { method: "POST", json: FIXTURE_BODY });
+  expect(again.status).toBe(201);
+  expect(d.store.get("fixture")).toBeDefined();
+
+  const r = await d.api("/connectors/apps/call", { method: "POST", json: { connector_id: "engine", tool_name: "approve", arguments: { approval_id: card.tool_input["approval_id"] } } });
+  expect(r.status).toBe(409);
+  expect(await r.json()).toMatchObject({ error: "expired" });
+  expect(await stderrSync(d, err, "sync-recreated")).not.toContain("DELETE_FILE_RAN");
 });

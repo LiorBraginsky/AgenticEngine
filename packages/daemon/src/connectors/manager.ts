@@ -142,7 +142,7 @@ export interface ConnectorCallOpts {
 /** Outcome of callChecked: the raw CallToolResult, or why nothing ran / the call failed. */
 export type CheckedCall =
   | { ok: true; result: unknown }
-  | { ok: false; error: "not_found" | "not_allowed" | "call_failed"; message: string };
+  | { ok: false; error: "not_found" | "not_allowed" | "call_failed" | "expired"; message: string };
 
 interface Runtime {
   status: Exclude<ConnectorStatus, "disabled">;
@@ -218,7 +218,7 @@ export class ConnectorManager implements ConnectorToolPort {
     this.approvals = {
       pending: new PendingApprovals(this.now),
       run: (a: PendingApproval, deadlineMs: number) =>
-        this.callChecked(a.connectorId, a.toolName, a.arguments, { allowAsk: true, deadlineMs }),
+        this.callChecked(a.connectorId, a.toolName, a.arguments, { allowAsk: true, deadlineMs, instance: a.connectorInstance ?? null }),
     };
   }
 
@@ -485,6 +485,7 @@ export class ConnectorManager implements ConnectorToolPort {
     return sets.map(({ record, tools }) => ({
       connectorId: record.id,
       connectorName: record.name,
+      connectorInstance: this.store.instanceOf(record.id),
       tools: tools.map((t) => ({ ...t, policy: effectivePolicy(record, t) })),
     }));
   }
@@ -518,10 +519,17 @@ export class ConnectorManager implements ConnectorToolPort {
     connectorId: string,
     toolName: string,
     args: Record<string, unknown>,
-    opts: { allowAsk: boolean; deadlineMs: number },
+    /**
+     * `instance`: the record instance an approval was bound to; a different (re-created) or
+     * missing one ⇒ "expired" and nothing runs. `null` = an approval with no instance: expired too.
+     */
+    opts: { allowAsk: boolean; deadlineMs: number; instance?: string | null },
   ): Promise<CheckedCall> {
     const rec = this.store.get(connectorId);
     if (!rec) return { ok: false, error: "not_found", message: "the connector was removed" };
+    if (opts.instance !== undefined && (opts.instance === null || this.store.instanceOf(rec.id) !== opts.instance)) {
+      return { ok: false, error: "expired", message: "the connector was removed and added again since this was asked; ask again" };
+    }
     if (!rec.enabled) return { ok: false, error: "not_allowed", message: "this connector is turned off in Settings → Connectors" };
     const start = this.now();
     if (!(await this.readyWithin(rec.id, opts.deadlineMs))) {

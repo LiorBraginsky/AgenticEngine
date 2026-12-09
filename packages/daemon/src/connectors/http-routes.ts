@@ -266,7 +266,8 @@ async function appsCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHttp
  * The approval card's buttons: `approve` runs the ORIGINAL pending call (connector, tool and
  * arguments as the model asked, re-checked now: enabled, still its tool, policy ask or auto,
  * never off); `deny` drops it. Single use: the approval is taken before anything runs, so a
- * double click cannot run it twice. Unknown or expired id → 404.
+ * double click cannot run it twice. Unknown or expired id → 404. The connector was removed and
+ * added again since the ask (another record instance) → 409 expired, nothing runs.
  */
 async function engineCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHttpDeps): Promise<Response> {
   if (body.tool_name !== APPROVE_TOOL && body.tool_name !== DENY_TOOL) return err(404, "not_found");
@@ -282,6 +283,7 @@ async function engineCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHt
   console.log(`[connectors] approval granted on the card: ${approval.connectorId}/${approval.toolName}`);
   const r = await gate.run(approval, APP_CALL_DEADLINE_MS);
   if (r.ok) return Response.json({ result: boundAppToolResult(r.result) });
+  if (r.error === "expired") return err(409, "expired", r.message);
   if (r.error === "not_found") return err(404, "not_found", r.message);
   if (r.error === "not_allowed") return err(403, "not_allowed", r.message);
   return err(502, "call_failed", "the action did not run successfully");

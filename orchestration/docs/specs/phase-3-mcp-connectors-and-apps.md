@@ -159,15 +159,20 @@ implements: [adr/0021-widgets-are-mcp-apps, adr/0022-proactivity-permission-ladd
     `POST /connectors/apps/call` with `connector_id: "engine"`. `approve` runs the ORIGINAL call
     after re-checking it now (connector exists and is enabled, still its tool, policy `ask` or
     `auto`, never `off`), within the app-call deadline; `deny` drops it. Unknown, used or expired
-    id → 404.
-  - **Spoken / typed "yes"**: on the next `session_start` of the same thread, if the text
+    id → 404. The approval is bound to the connector record instance it was asked against: if the
+    connector was removed and added again since, `approve` → 409 `expired` and nothing runs.
+  - **Spoken / typed "yes"** answers only the card the user was just shown. An approval becomes
+    spoken-eligible only once a successful turn emitted its card; a failed turn drops it. The
+    very next `session_start` of the same thread consumes that eligibility: if the text
     (trimmed, lowercased, punctuation stripped, ≤ 4 words) is made only of phrases from a closed
     uk/ru/en/surzhyk affirmative list ("так", "да", "ага", "yes", "ok", "окей", "давай",
-    "дозволяю", "підтверджую", "go ahead", …) and exactly one fresh approval is pending there,
-    the daemon runs it before the model and adds the outcome to the turn's system prompt (the
-    connector output wrapped as UNTRUSTED DATA) so the model reports it. A short negative ("ні",
-    "нет", "no", "скасуй", "cancel", …) drops it. Anything else (mixed, conditional, longer)
-    leaves it pending.
+    "дозволяю", "підтверджую", "go ahead", …), arrives within 2 minutes of the card, and exactly
+    one eligible approval is pending there, the daemon runs it before the model (charged to the
+    turn's connector budget) and prepends the outcome to that turn's user message as a delimited
+    Engine block (never the system prompt; connector output and error text wrapped as UNTRUSTED
+    DATA) so the model reports it. A short negative ("ні", "нет", "no", "скасуй", "cancel", …)
+    drops it. Any other reply (mixed, conditional, longer, late) leaves it card-only: Allow / Deny
+    still work until the TTL, a later "yes" does not.
   - The model can never approve: there is no model-callable approve tool, and an MCP App's own
     `tools/call` of an `ask` tool is still refused (403).
 - `off`: not offered.

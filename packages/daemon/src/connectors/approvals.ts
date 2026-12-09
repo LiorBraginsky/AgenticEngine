@@ -5,8 +5,13 @@
  * turn shows the first-party approval card (approval-card.ts). The call runs only after an
  * explicit user approval:
  *   - the card's Allow button → POST /connectors/apps/call {connector_id:"engine", tool_name:"approve"}
- *   - or a short spoken/typed "yes" as the NEXT turn of the same thread, when exactly one
- *     approval is pending there (resolved by the daemon before the model runs).
+ *   - or a short spoken/typed "yes" as the NEXT turn of the same thread (resolved by the daemon
+ *     before the model runs), and only for the card the user was just shown:
+ *       · an approval becomes spoken-eligible only once a successful turn emitted its card
+ *         (markShown); a failed turn discards it entirely;
+ *       · the very next turn of that thread consumes the eligibility (takeSpoken): a yes/no answers
+ *         it, any other reply leaves it card-only (Allow/Deny still work until the TTL);
+ *       · the reply must come within SPOKEN_WINDOW_MS of the card being emitted.
  * The model never approves: no model-callable tool reaches this store's take().
  *
  * In memory only (a restart drops every pending approval). TTL 10 min, single use, one pending
@@ -16,6 +21,8 @@
 
 export const APPROVAL_TTL_MS = 10 * 60_000;
 export const MAX_PENDING_TOTAL = 32;
+/** A spoken yes/no must come this soon after the card was emitted; later, only the card answers. */
+export const SPOKEN_WINDOW_MS = 2 * 60_000;
 
 export interface PendingApproval {
   id: string;
@@ -23,12 +30,20 @@ export interface PendingApproval {
   threadId: string | undefined;
   connectorId: string;
   connectorName: string;
+  /**
+   * The connector record instance the call was asked against (ConnectorStore.instanceOf). An
+   * approval never runs against a connector that was removed and added again under the same id.
+   * Missing ⇒ the manager treats the approval as expired (nothing runs).
+   */
+  connectorInstance?: string | undefined;
   toolName: string;
   arguments: Record<string, unknown>;
   createdAt: number;
+  /** When a successful turn emitted this approval's card; undefined ⇒ not spoken-eligible. */
+  cardShownAt?: number;
 }
 
-export type NewApproval = Omit<PendingApproval, "id" | "createdAt">;
+export type NewApproval = Omit<PendingApproval, "id" | "createdAt" | "cardShownAt">;
 
 export class PendingApprovals {
   private readonly items = new Map<string, PendingApproval>();
@@ -73,6 +88,33 @@ export class PendingApprovals {
     if (!a) return undefined;
     this.items.delete(id);
     return this.fresh(a) ? a : undefined;
+  }
+
+  /** Drops an approval without running it (its turn failed, or its card was never emitted). */
+  discard(id: string): void {
+    this.items.delete(id);
+  }
+
+  /** The approval's card was emitted by a successful turn: a spoken answer may now answer it. */
+  markShown(id: string): void {
+    const a = this.items.get(id);
+    if (a && this.fresh(a)) a.cardShownAt = this.now();
+  }
+
+  /**
+   * Called once per new turn of a thread, before the model runs. Consumes the thread's spoken
+   * eligibility in every case (one reply, one chance). When `answered` is true and exactly one
+   * approval of the thread is spoken-eligible and still within SPOKEN_WINDOW_MS of its card,
+   * that approval is removed and returned (single use); otherwise it stays pending, card-only.
+   */
+  takeSpoken(threadId: string, answered: boolean): PendingApproval | undefined {
+    const pending = this.forThread(threadId);
+    const eligible = pending.flatMap((a) => (a.cardShownAt !== undefined ? [{ id: a.id, shownAt: a.cardShownAt }] : []));
+    for (const a of pending) delete a.cardShownAt;
+    if (!answered || eligible.length !== 1) return undefined;
+    const { id, shownAt } = eligible[0]!;
+    if (this.now() - shownAt >= SPOKEN_WINDOW_MS) return undefined;
+    return this.take(id);
   }
 
   /** Fresh approvals pending for a thread (oldest first). */

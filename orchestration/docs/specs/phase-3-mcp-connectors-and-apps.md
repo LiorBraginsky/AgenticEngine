@@ -140,14 +140,37 @@ implements: [adr/0021-widgets-are-mcp-apps, adr/0022-proactivity-permission-ladd
   in 3a (no injection into the conversation yet).
 - **Call route.** `POST /connectors/apps/call {connector_id, tool_name, arguments}`: same policy as D5,
   plus the tool must belong to that connector. The app cannot reach other connectors.
+  `connector_id: "engine"` is the approval card's own route (D5).
 
 ## D5. Permissions
 
 - A connector is used only when `enabled`. Default per tool: `auto` if the server marks it
   `readOnlyHint: true`, else `ask`. The user can set any tool to `auto`, `ask` or `off`.
-- `ask` (until ADR-0022's approval card exists): the tool is offered to the model, but a call returns
-  a refusal ("the user has not allowed <tool> yet; ask them to allow it in Settings → Connectors")
-  and nothing runs. `off`: not offered.
+- `ask` (ADR-0022 §5 approval gate, 2026-12-09): the tool is offered to the model; a call runs
+  NOTHING. The daemon keeps a pending approval `{id, thread, connector, tool, arguments}` (in
+  memory, 10 min TTL, single use, one per thread: a newer one replaces the older; ≤ 32 overall;
+  one per turn) and the model gets "needs the user's approval; a card is shown; tell the user in
+  one short sentence what you want to do and that they can press Allow or say yes". The turn's
+  `show_app` is the **approval card**: connector `engine` (a reserved id no user connector can
+  take), tool `approval`, constant HTML written in the daemon, CSP with no domains; the
+  connector name, tool name and a bounded arguments summary travel only in `tool_input` and are
+  rendered with `textContent`. The card wins over a third-party app in the same turn.
+  - **Allow / Deny on the card**: the bridge's `tools/call` `approve` / `deny` `{approval_id}` →
+    `POST /connectors/apps/call` with `connector_id: "engine"`. `approve` runs the ORIGINAL call
+    after re-checking it now (connector exists and is enabled, still its tool, policy `ask` or
+    `auto`, never `off`), within the app-call deadline; `deny` drops it. Unknown, used or expired
+    id → 404.
+  - **Spoken / typed "yes"**: on the next `session_start` of the same thread, if the text
+    (trimmed, lowercased, punctuation stripped, ≤ 4 words) is made only of phrases from a closed
+    uk/ru/en/surzhyk affirmative list ("так", "да", "ага", "yes", "ok", "окей", "давай",
+    "дозволяю", "підтверджую", "go ahead", …) and exactly one fresh approval is pending there,
+    the daemon runs it before the model and adds the outcome to the turn's system prompt (the
+    connector output wrapped as UNTRUSTED DATA) so the model reports it. A short negative ("ні",
+    "нет", "no", "скасуй", "cancel", …) drops it. Anything else (mixed, conditional, longer)
+    leaves it pending.
+  - The model can never approve: there is no model-callable approve tool, and an MCP App's own
+    `tools/call` of an `ask` tool is still refused (403).
+- `off`: not offered.
 - ADR-0021 §5 holds: no memory access for any server; every side-effect tool passes the gate.
 
 ## D6. HTTP surface (3a-5)
@@ -182,4 +205,5 @@ the settings screen to place; until that screen lands, the panel opens from the 
 
 - Q1: Imported connectors start disabled (safer) or enabled (faster first run)? Spec: disabled.
 - Q2: `ask` tools refused until the approval card exists (spec), or allowed with a voice/text
-  "yes" in the next turn?
+  "yes" in the next turn? **Resolved 2026-12-09 (agent, overnight):** both, via the approval
+  card and a short spoken/typed yes (D5); see `overnight-decisions-2026-12-09-connectors.md`.

@@ -5,8 +5,8 @@
  * (spec §3.8 amendment: the capability-PRESENT variant flips D1-6; see the
  * "capability-conditional composition (2c §3.8)" describe block below):
  *   (1) truthful + unconditional "one persistent agent with memory across conversations with this user"
- *   (2) [remembered]=PAST-conversations vs unlabelled=THIS-conversation discriminator (unambiguous)
- *   (3) never-claim-stateless / "nothing relevant" framing when no [remembered] messages
+ *   (2) remembered section=PAST-conversations vs conversation=THIS-conversation discriminator (unambiguous)
+ *   (3) never-claim-stateless / "nothing relevant" framing when there is no remembered section
  *   (4) user can view/edit/delete via the History page
  *   (5) no-fabricated-links rule (link attached automatically post-reply)
  *   (6) cannot-self-forget (spec §3.6 D-V6d) — capability-ABSENT variant ONLY
@@ -17,6 +17,7 @@ import {
   MEMORY_SELF_CONCEPT,
   COMPOSED_SYSTEM_PROMPT,
   REMEMBERED_LABEL,
+  MEMORY_SECTION_HEADING,
   MEMORY_SELF_CONCEPT_WITH_ACTIONS,
   COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS,
   composeSystemPrompt,
@@ -66,12 +67,13 @@ describe("D1 requirement 1 — truthful persistent-agent ownership", () => {
   });
 });
 
-// ── D1 requirement (2): [remembered]=PAST vs unlabelled=THIS discriminator ─
+// ── D1 requirement (2): remembered section=PAST vs conversation=THIS discriminator ─
 
-describe("D1 requirement 2 — [remembered]/THIS-conversation discriminator", () => {
-  test("MEMORY_SELF_CONCEPT contains the [remembered] label (trimmed)", () => {
-    // REMEMBERED_LABEL.trim() strips the trailing space for the content test
-    expect(MEMORY_SELF_CONCEPT.includes(REMEMBERED_LABEL.trim())).toBe(true);
+describe("D1 requirement 2 — remembered-section/THIS-conversation discriminator", () => {
+  test("MEMORY_SELF_CONCEPT names the remembered-facts section (where PAST facts live)", () => {
+    // Facts reach the model as a system-prompt section (memory-block.ts), not as labelled messages.
+    expect(MEMORY_SELF_CONCEPT).toContain(`"${MEMORY_SECTION_HEADING}" section`);
+    expect(MEMORY_SELF_CONCEPT).not.toContain(REMEMBERED_LABEL.trim());
   });
 
   test("MEMORY_SELF_CONCEPT references THIS conversation / current conversation context", () => {
@@ -105,18 +107,10 @@ describe("D1 requirement 3 — never-claim-stateless + nothing-relevant framing"
     expect(MEMORY_SELF_CONCEPT.toLowerCase()).toContain("nothing relevant");
   });
 
-  test('MEMORY_SELF_CONCEPT references no [remembered] messages scenario', () => {
-    // The text uses: 'If no "[remembered] " messages are present'
-    // Match the actual format used in the constant (quotes around the label)
+  test("MEMORY_SELF_CONCEPT covers the no-remembered-section scenario", () => {
     const lower = MEMORY_SELF_CONCEPT.toLowerCase();
-    const hasAbsenceCoverage =
-      lower.includes('no "[remembered]') ||
-      lower.includes("no '[remembered]") ||
-      lower.includes("no `[remembered]") ||
-      lower.includes("no [remembered]") ||
-      lower.includes("if no");
-    // Must include "nothing relevant" AND reference absence of [remembered]
-    expect(hasAbsenceCoverage && lower.includes("nothing relevant")).toBe(true);
+    // Must include "nothing relevant" AND reference absence of the remembered section
+    expect(lower.includes("if there is no remembered section") && lower.includes("nothing relevant")).toBe(true);
   });
 });
 
@@ -185,7 +179,7 @@ describe("D-V6d — self-concept cannot self-forget (capability-ABSENT variant; 
 
 // ── D1-7: A′ recall-usage instruction (v2-07) ─────────────────────────────
 
-describe("D1-7 — A′ recall-usage: FIRST check [remembered], USE it, NEVER say you lack info", () => {
+describe("D1-7 — A′ recall-usage: FIRST check remembered facts, USE it, NEVER say you lack info", () => {
   test('MEMORY_SELF_CONCEPT contains "FIRST check" recall-usage directive', () => {
     expect(MEMORY_SELF_CONCEPT).toContain("FIRST check");
   });
@@ -194,9 +188,9 @@ describe("D1-7 — A′ recall-usage: FIRST check [remembered], USE it, NEVER sa
     expect(MEMORY_SELF_CONCEPT).toContain("USE it");
   });
 
-  test('MEMORY_SELF_CONCEPT contains a NEVER-say-you-lack-info directive referencing "[remembered]"', () => {
+  test("MEMORY_SELF_CONCEPT contains a NEVER-say-you-lack-info directive referencing remembered facts", () => {
     expect(MEMORY_SELF_CONCEPT).toContain(
-      'NEVER say you do not have, do not know, or cannot find information that appears in a "[remembered] " message.',
+      "NEVER say you do not have, do not know, or cannot find information that appears in a remembered fact.",
     );
   });
 });
@@ -234,7 +228,7 @@ test("v2-09: over-correction clause re-tightened — never redirect to History f
   // History only for EXISTING memories:
   expect(MEMORY_SELF_CONCEPT).toContain("EXISTING");
   // D1 clauses must all SURVIVE (don't drop one while tightening another):
-  expect(MEMORY_SELF_CONCEPT).toContain("[remembered] ");          // D1-2
+  expect(MEMORY_SELF_CONCEPT).toContain(MEMORY_SECTION_HEADING);    // D1-2
   expect(MEMORY_SELF_CONCEPT).toContain("not a stateless model");  // D1-1
   expect(MEMORY_SELF_CONCEPT).toContain("FIRST check");            // D1-7 (A′)
   expect(MEMORY_SELF_CONCEPT).toContain("cannot modify, delete, or forget your own memory"); // D1-6
@@ -288,7 +282,7 @@ describe("capability-conditional composition (2c §3.8)", () => {
 
   test("present-variant KEEPS the still-true clauses (D1-1..5, D1-7, D1-8 carry — spec §3.8)", () => {
     expect(MEMORY_SELF_CONCEPT_WITH_ACTIONS.toLowerCase()).toContain("one persistent agent");
-    expect(MEMORY_SELF_CONCEPT_WITH_ACTIONS).toContain("[remembered] ");
+    expect(MEMORY_SELF_CONCEPT_WITH_ACTIONS).toContain(MEMORY_SECTION_HEADING);
     expect(MEMORY_SELF_CONCEPT_WITH_ACTIONS).toContain("FIRST check");
     expect(MEMORY_SELF_CONCEPT_WITH_ACTIONS).toContain("attached");
     expect(MEMORY_SELF_CONCEPT_WITH_ACTIONS).toContain("automatically");

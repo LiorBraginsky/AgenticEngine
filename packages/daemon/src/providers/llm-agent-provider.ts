@@ -22,6 +22,7 @@ import type {
   SessionMessage,
 } from "./provider.js";
 import { composeSystemPrompt } from "./system-prompt.js";
+import { renderMemorySection, splitRemembered } from "./memory-block.js";
 import type {
   MemoryActionPort,
   MemoryActionTurnContext,
@@ -254,7 +255,12 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
 
       const useTools = port !== undefined;
       const includeSearch = useTools && (port?.canSearch ?? false); // spec §3.6 D6d
-      const systemPromptText = composeSystemPrompt(useTools, includeSearch);
+      // Remembered facts go to the system prompt as one numbered section, not as fake user
+      // messages (memory-block.ts): small models echoed the per-message label back.
+      const { facts, conversation } = splitRemembered(priorMessages);
+      const memorySection = renderMemorySection(facts);
+      const basePrompt = composeSystemPrompt(useTools, includeSearch);
+      const systemPromptText = memorySection ? `${basePrompt}\n\n${memorySection}` : basePrompt;
       const toolsParam = buildMemoryToolsParam(includeSearch); // stable across rounds
       const slice = state?.memoryActionSlice;
       // Constructed ONCE per turn (spec §7 CLOSED): the SAME object is handed
@@ -265,7 +271,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         ? { threadId: slice?.threadId ?? "", ordinalMap: slice?.ordinalMap ?? new Map(), actionsUsed: 0, searchesUsed: 0 }
         : undefined;
 
-      const convo: ModelMessage[] = messages.map((m) => ({ role: m.role, content: m.content }));
+      const convo: ModelMessage[] = [...conversation, userMessage].map((m) => ({ role: m.role, content: m.content }));
       let replyText = "";
       let rounds = 0;
       let requestTools = useTools;

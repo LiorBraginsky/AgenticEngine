@@ -40,5 +40,7 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
   should run `keychain-set openai`, set `AGENTIC_MODEL_BRAIN=openai:gpt-6-luna` and do one turn.
   The prices in `cost.ts` come from a third-party list and are not yet checked against OpenAI's
   page. Undo: revert #156.
-- **Follow-up, not done:** `anthropic.ts` likewise lets `ANTHROPIC_BASE_URL` from the
-  environment redirect its key. It should be pinned the same way in a small PR.
+- **Anthropic base URL pinned (follow-up to #156).** `anthropic.ts` now passes
+  `baseURL: https://api.anthropic.com/v1`, so an `ANTHROPIC_BASE_URL` env var no longer
+  redirects the Keychain key (nothing in the repo used it). Proven by a unit test on the wire URL.
+  Undo: drop the `baseURL` option.

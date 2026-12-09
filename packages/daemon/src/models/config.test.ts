@@ -180,3 +180,16 @@ describe("Google (S2d)", () => {
     expect(roleSecretName("memory", { AGENTIC_MODEL_MEMORY: "google:gemini-3.5-flash-lite" })).toBe("GOOGLE_API_KEY");
   });
 });
+
+describe("OpenAI (first-party key)", () => {
+  test("openai:<model> parses apart from openai-compat, takes no @endpoint, and needs OPENAI_API_KEY with tools on", () => {
+    expect(parseModelRef("openai:gpt-6-luna")).toEqual({ ok: true, value: { provider: "openai", model: "gpt-6-luna" } });
+    expect(parseModelRef("openai:gpt-6-luna@ollama").ok).toBe(false);
+    expect(roleTarget("brain", { AGENTIC_MODEL_BRAIN: "openai:gpt-6.2-sol" })).toEqual({
+      ref: { provider: "openai", model: "gpt-6.2-sol" },
+      secret: "OPENAI_API_KEY",
+      tools: true,
+    });
+    expect(roleSecretName("memory", { AGENTIC_MODEL_MEMORY: "openai:gpt-6-luna" })).toBe("OPENAI_API_KEY");
+  });
+});

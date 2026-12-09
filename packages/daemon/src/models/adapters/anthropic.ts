@@ -43,6 +43,9 @@ function statusOf(err: unknown): number | undefined {
   return undefined;
 }
 
+/** Pinned so an ANTHROPIC_BASE_URL in the environment can't send the Keychain key to another host. */
+export const ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1";
+
 export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelClient {
   let cached: { key: string; provider: ReturnType<typeof createAnthropic> } | null = null;
 
@@ -69,7 +72,7 @@ export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelC
         return { ok: false, kind: "auth", detail: key.detail };
       }
       if (!cached || cached.key !== key.key) {
-        cached = { key: key.key, provider: createAnthropic({ apiKey: key.key, fetch: withHttpStatusLog("anthropic", withStallWatch(opts.fetch, opts.stall)) }) };
+        cached = { key: key.key, provider: createAnthropic({ apiKey: key.key, baseURL: ANTHROPIC_BASE_URL, fetch: withHttpStatusLog("anthropic", withStallWatch(opts.fetch, opts.stall)) }) };
       }
       return { ok: true, model: cached.provider(opts.model) };
     },

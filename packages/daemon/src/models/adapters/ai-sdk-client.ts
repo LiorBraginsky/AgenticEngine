@@ -52,6 +52,11 @@ export interface AiSdkVendor {
    * thought signatures).
    */
   replayToolCallMetadata?: boolean;
+  /**
+   * Tokens added to `maxTokens` on the wire, for vendors that count thinking against the
+   * output limit (Gemini): the reply itself keeps the budget the caller asked for.
+   */
+  outputHeadroomTokens?: number;
 }
 
 /** A stalled stream (half-open connection, silent proxy) must end, not hang its caller. */
@@ -163,7 +168,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
           messages: toAiMessages(req.messages, vendor.replayToolCallMetadata === true),
           ...(sendTools ? { tools: toAiTools(req.tools ?? []) } : {}),
           ...(sendTools && req.toolChoice === "none" ? { toolChoice: "none" as const } : {}),
-          maxOutputTokens: req.maxTokens,
+          maxOutputTokens: req.maxTokens + (vendor.outputHeadroomTokens ?? 0),
           ...(vendor.reasoning ? { reasoning: vendor.reasoning } : {}),
           maxRetries: vendor.maxRetries ?? 2,
           // The SDK's default onError prints the raw error, which carries the full request

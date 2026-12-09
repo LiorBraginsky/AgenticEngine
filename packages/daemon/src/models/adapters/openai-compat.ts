@@ -35,14 +35,18 @@ interface Profile {
   forcedFinal: NonNullable<AiSdkVendor["forcedFinal"]>;
   /** Chat Completions `reasoning_effort` to send, if any. */
   reasoningEffort?: string;
+  /** Remove `<think>` / unparsed `<tool_call>` blocks the server leaves in plain text. */
+  stripTaggedBlocks: boolean;
 }
 
 const PROFILES: Readonly<Record<EndpointProfile, Profile>> = {
   // Ollama's OpenAI layer has no tool_choice field, so a forced final answer must leave the
   // tools out. Its thinking models (Qwen3) think by default and those tokens count against
   // max_tokens; reasoning_effort "none" maps to think=false.
-  ollama: { forcedFinal: "drop_tools", reasoningEffort: "none" },
-  generic: { forcedFinal: "tool_choice" },
+  // Qwen3 on Ollama may still put reasoning or an unparsed tool call into content.
+  ollama: { forcedFinal: "drop_tools", reasoningEffort: "none", stripTaggedBlocks: true },
+  // A plain server returns prose as-is: a literal tag in an answer is content.
+  generic: { forcedFinal: "tool_choice", stripTaggedBlocks: false },
 };
 
 export function classifyOpenAICompatError(err: unknown, endpoint: EndpointConfig): { kind: ModelErrorKind; detail: string } {
@@ -106,6 +110,6 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
       return { ok: true, model: cached.provider.chatModel(opts.ref.model) };
     },
   });
-  // Any OpenAI-compatible server may put thinking or an unparsed tool call into plain text.
+  if (!profile.stripTaggedBlocks) return inner;
   return { ref: inner.ref, capabilities: inner.capabilities, stream: (req, signal) => stripTaggedBlocks(inner.stream(req, signal)) };
 }

@@ -12,9 +12,15 @@ import type { ModelClient, ModelErrorKind } from "../types.js";
 import { APICallError } from "ai";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, unwrapRetry } from "./ai-sdk-client.js";
 
+/**
+ * Gemini counts thinking tokens against maxOutputTokens. This much is added on the wire so
+ * thinking at "low" cannot eat a small reply budget (brain 512, distiller). Paid only if used.
+ */
+export const GEMINI_THINKING_HEADROOM_TOKENS = 2048;
+
 export interface GoogleClientOptions {
   model: string;
-  /** Truthy → used verbatim and the resolver is NOT called. */
+  /** Set → used verbatim and the resolver is NOT called; "" → missing-key error (as Anthropic). */
   apiKey?: string | undefined;
   resolverOpts?: ResolveOpts;
   /** HTTP seam for tests and probes; production uses the global fetch. */
@@ -49,7 +55,9 @@ export function createGoogleModelClient(opts: GoogleClientOptions): ModelClient 
   let cached: { key: string; provider: ReturnType<typeof createGoogleGenerativeAI> } | null = null;
 
   function resolveKey(): { ok: true; key: string } | { ok: false; detail: string } {
-    if (opts.apiKey) return { ok: true, key: opts.apiKey };
+    if (opts.apiKey !== undefined) {
+      return opts.apiKey.trim() ? { ok: true, key: opts.apiKey } : { ok: false, detail: "GOOGLE_API_KEY not set (key was an empty string)" };
+    }
     const r = resolveSecret("GOOGLE_API_KEY", opts.resolverOpts);
     return r.ok ? { ok: true, key: r.key } : { ok: false, detail: r.fixHint };
   }
@@ -59,6 +67,7 @@ export function createGoogleModelClient(opts: GoogleClientOptions): ModelClient 
     capabilities: { tools: true, streaming: true, promptCaching: false },
     reasoning: "low",
     replayToolCallMetadata: true,
+    outputHeadroomTokens: GEMINI_THINKING_HEADROOM_TOKENS,
     classifyError: classifyGoogleError,
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),

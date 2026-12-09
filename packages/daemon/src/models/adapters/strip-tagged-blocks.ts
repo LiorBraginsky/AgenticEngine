@@ -30,7 +30,14 @@ export async function* stripTaggedBlocks(events: AsyncIterable<ModelEvent>): Asy
       if (close !== null) {
         const end = held.indexOf(close);
         if (end === -1) {
-          held = final ? "" : held.slice(held.length - partialSuffix(held, close));
+          if (final) {
+            // The block never closed before a non-text event or the end: drop it and leave
+            // the block, so text after (e.g. after a tool call) is kept.
+            held = "";
+            close = null;
+          } else {
+            held = held.slice(held.length - partialSuffix(held, close));
+          }
           return out;
         }
         held = held.slice(end + close.length);

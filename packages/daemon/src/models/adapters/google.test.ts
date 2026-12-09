@@ -4,7 +4,7 @@
  * final, thought signatures, errors, timeout, keys, cost.
  */
 import { test, expect, describe, spyOn, beforeEach } from "bun:test";
-import { createGoogleModelClient, type GoogleClientOptions } from "./google.js";
+import { GEMINI_THINKING_HEADROOM_TOKENS, createGoogleModelClient, type GoogleClientOptions } from "./google.js";
 import { complete } from "../complete.js";
 import { withCostRecording, type CostRecord } from "../cost.js";
 import { fakeGoogleFetch, type FakeGoogleReply } from "../testing/fake-google-fetch.js";
@@ -40,7 +40,8 @@ describe("request on the wire", () => {
     expect(r.headers.get("x-goog-api-key")).toBe("AIza-test-key");
     expect(r.body["systemInstruction"]).toEqual({ parts: [{ text: "SYSTEM PROMPT" }] });
     const gen = r.body["generationConfig"] as Record<string, unknown>;
-    expect(gen["maxOutputTokens"]).toBe(512);
+    // Gemini counts thinking against maxOutputTokens: the reply keeps its full budget on top.
+    expect(gen["maxOutputTokens"]).toBe(512 + GEMINI_THINKING_HEADROOM_TOKENS);
     expect(gen["thinkingConfig"]).toEqual({ thinkingLevel: "low" });
     const tools = r.body["tools"] as Array<{ functionDeclarations: Array<{ name: string }> }>;
     expect(tools[0]!.functionDeclarations.map((f) => f.name)).toEqual(["memory_search"]);
@@ -163,6 +164,22 @@ describe("errors are typed events, never throws", () => {
       const res = await complete(c, REQ);
       expect(res).toMatchObject({ ok: false, kind: "auth" });
       expect(res.ok ? "" : res.detail).toContain("keychain-set google");
+      expect(requests).toHaveLength(0);
+    } finally {
+      err.mockRestore();
+    }
+  });
+
+  test('apiKey "" is a missing key (no Keychain read, no network call), like the Anthropic adapter', async () => {
+    const err = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      let keychainReads = 0;
+      const { c, requests } = client([{ text: "never" }], {
+        apiKey: "",
+        resolverOpts: { keychainGet: () => (keychainReads++, { ok: true, value: "AIza-from-keychain" }) },
+      });
+      expect(await complete(c, REQ)).toMatchObject({ ok: false, kind: "auth" });
+      expect(keychainReads).toBe(0);
       expect(requests).toHaveLength(0);
     } finally {
       err.mockRestore();

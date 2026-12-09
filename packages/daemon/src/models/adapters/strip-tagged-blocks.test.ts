@@ -45,3 +45,15 @@ test("a plain '<' does not split the text into extra events", async () => {
   const { events } = await run(["a < b"], [DONE]);
   expect(events.filter((e) => e.type === "text")).toEqual([{ type: "text", delta: "a < b" }]);
 });
+
+test("text after a tool call that interrupted an unclosed block is kept", async () => {
+  async function* src(): AsyncIterable<ModelEvent> {
+    yield { type: "text", delta: "<think>plan" };
+    yield { type: "tool_call", call: { id: "c1", name: "memory_search", input: {} } };
+    yield { type: "text", delta: "Done, saved." };
+    yield DONE;
+  }
+  const events: ModelEvent[] = [];
+  for await (const ev of stripTaggedBlocks(src())) events.push(ev);
+  expect(events.map((e) => (e.type === "text" ? e.delta : "")).join("")).toBe("Done, saved.");
+});

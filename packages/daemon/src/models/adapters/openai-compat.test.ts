@@ -137,6 +137,11 @@ describe("local thinking models (Qwen3 on Ollama)", () => {
     }
   });
 
+  test("a generic endpoint keeps a literal tag in prose (stripping is an Ollama-profile quirk)", async () => {
+    const { c } = client([{ text: "The <tool_call> tag wraps a call." }], { endpoint: DEEPSEEK, apiKey: "sk-ds-test-x" });
+    expect(await complete(c, REQ)).toMatchObject({ ok: true, text: "The <tool_call> tag wraps a call." });
+  });
+
   test("<think> blocks and unparsed <tool_call> text never reach the reply", async () => {
     const { c } = client([{ text: "<think>\nplan the answer\n</think>\n\nHello <tool_call>{\"name\":\"x\"}</tool_call>there" }]);
     expect(await complete(c, REQ)).toMatchObject({ ok: true, text: "Hello there" });

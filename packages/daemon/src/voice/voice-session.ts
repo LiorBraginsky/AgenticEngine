@@ -138,7 +138,8 @@ export class VoiceSession {
   // ── lifecycle ────────────────────────────────────────────────────────
 
   private async start(replyLang: ReplyLang): Promise<void> {
-    this.replyLang = replyLang;
+    // The overlay's choice wins; "auto" from the overlay defers to the settings screen's choice.
+    this.replyLang = replyLang !== "auto" ? replyLang : this.deps.settings().replyLang;
     if (this.phase === "loading" || this.phase === "active") return; // already on: reply_lang updated
     const gen = ++this.gen;
     this.phase = "loading";

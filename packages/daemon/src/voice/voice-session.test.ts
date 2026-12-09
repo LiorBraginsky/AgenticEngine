@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
 import { VoiceHub } from "./hub.js";
-import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, VoiceSession } from "./voice-session.js";
+import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, VoiceSession, type VoiceSettings } from "./voice-session.js";
 import { VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker, type WorkerEvent } from "./worker-host.js";
 
 /** In-memory worker: VAD prob = first sample / 10000 per frame; Smart Turn 0.95; tts held open. */
@@ -71,7 +71,7 @@ afterEach(() => {
   for (const s of sessions.splice(0)) s.close();
 });
 
-function setup(acquire?: () => VoiceWorker) {
+function setup(acquire?: () => VoiceWorker, settings: VoiceSettings = DEFAULT_VOICE_SETTINGS) {
   const worker = new FakeWorker();
   const out: ServerMessage[] = [];
   let audio = 0;
@@ -79,7 +79,7 @@ function setup(acquire?: () => VoiceWorker) {
     send: (m) => out.push(m),
     sendAudio: (b) => (audio += b.byteLength),
     acquireWorker: acquire ?? (() => worker),
-    settings: () => DEFAULT_VOICE_SETTINGS,
+    settings: () => settings,
   });
   sessions.push(session);
   const flush = async () => {
@@ -152,6 +152,31 @@ describe("VoiceSession", () => {
     t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "Again." }));
     await t.flush();
     expect(t.out.slice(before).some((m) => m.type === "speak_started")).toBe(false);
+  });
+});
+
+describe("VoiceSession — reply language", () => {
+  const spokenLang = async (overlay: string, setting: VoiceSettings["replyLang"]) => {
+    const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, replyLang: setting });
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: overlay }));
+    await t.flush();
+    t.mic(9000, 16);
+    t.mic(0, 10);
+    await t.flush();
+    const turn = t.out.find((m) => m.type === "user_turn") as { turn_id: string };
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: turn.turn_id, text: "Добре." }));
+    await t.flush();
+    return (t.out.find((m) => m.type === "speak_started") as { lang: string }).lang;
+  };
+
+  test("overlay 'auto' defers to the settings screen's reply language", async () => {
+    // the fake STT hears English; the settings say Ukrainian → the Ukrainian voice speaks
+    expect(await spokenLang("auto", "uk")).toBe("uk");
+  });
+
+  test("an explicit overlay choice wins over the setting; both auto → the user's language", async () => {
+    expect(await spokenLang("ru", "uk")).toBe("ru");
+    expect(await spokenLang("auto", "auto")).toBe("en");
   });
 });
 

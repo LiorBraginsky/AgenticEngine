@@ -24,11 +24,39 @@ import { TokenStore } from "./memory/token-store.js";
 import { stampProvenance } from "./memory/provenance-stamp.js";
 import { memDebug, previewStr } from "./memory/debug-log.js";
 import { REMEMBERED_LABEL } from "./providers/system-prompt.js";
+import { SettingsStore } from "./settings/store.js";
+import { applySettingsUnderEnv, type LayerResult } from "./settings/env-layer.js";
+import { handleSettingsHttp, isSettingsPath, type KeyState } from "./settings/http-routes.js";
+import { resolveSecret, type ApiKeyName } from "./secrets/cloud-secrets.js";
+import { createSecretStore, type SetResult } from "./secrets/secret-store.js";
 import { VOICE_WS_PATH } from "@agentic/voice-wire";
 import { VoiceHub, voiceHubOptionsFromEnv } from "./voice/hub.js";
 
 export const DAEMON_HOST = "127.0.0.1"; // loopback only (ADR-0003 p.3)
 export const DAEMON_PORT = 7777;
+
+/** <dataDir>: AGENTIC_DATA_DIR, else ~/.agentic-engine (mirrored by lib.rs read_auth_token). */
+export function resolveDataDir(): string {
+  return Bun.env.AGENTIC_DATA_DIR ?? join(homedir(), ".agentic-engine");
+}
+
+/** Keychain status for the settings screen; the value itself never leaves resolveSecret. */
+function keychainStatus(name: ApiKeyName): KeyState {
+  const r = resolveSecret(name);
+  if (r.ok) return "present";
+  return r.reason === "missing" ? "missing" : r.reason === "acl_denied" ? "denied" : "unavailable";
+}
+
+export interface DaemonOptions {
+  /** The settings store; built from the data dir when omitted (tests). */
+  settings?: SettingsStore;
+  /** What applySettingsUnderEnv did at boot. */
+  bootLayer?: LayerResult;
+  /** Keychain status seam for tests. */
+  keyStatus?: (name: ApiKeyName) => KeyState;
+  /** Keychain writer seam for tests; production uses SecretStore.set (macOS only). */
+  setKey?: (name: ApiKeyName, value: string) => Promise<SetResult>;
+}
 
 const sessions = new Map<string, ProviderSessionState>();
 /** thread-forget 2e §0.5 [critic MAJOR-1]: module-level refcount registry (matches `sessions`).
@@ -95,8 +123,9 @@ export function startDaemon(
   provider?: AgentProvider,
   memoryProvider?: MemoryProvider,
   embeddingProvider?: EmbeddingProvider | null,
+  opts: DaemonOptions = {},
 ) {
-  const dataDir = Bun.env.AGENTIC_DATA_DIR ?? join(homedir(), ".agentic-engine");
+  const dataDir = resolveDataDir();
   const store = new MemoryStore({ dataDir });
   const scanner = new RuleBasedScanner();
   const gate = new WriteGate(store, scanner);
@@ -138,13 +167,32 @@ export function startDaemon(
 
   const isThreadLive = (id: string): boolean => (liveThreads.get(id) ?? 0) > 0;
   const memoryDeps = { hatch, store, tokenStore, isThreadLive };
+  const settingsStore = opts.settings ?? new SettingsStore(dataDir);
+  const secretStore = createSecretStore();
+  const settingsDeps = {
+    settings: settingsStore,
+    tokenStore,
+    keyStatus: opts.keyStatus ?? keychainStatus,
+    bootLayer: opts.bootLayer ?? { applied: [], overriddenByEnv: [] },
+    bootSettings: settingsStore.get(),
+    env: Bun.env,
+    // Key entry writes the Keychain, so it exists only where the Keychain does.
+    setKey: opts.setKey ?? (process.platform === "darwin" ? (n: ApiKeyName, v: string) => secretStore.set(n, v) : undefined),
+  };
 
   // T2.3a: the websocket handler needs the actual bound port (which may differ from
   // the requested `port` when port=0 is used for ephemeral test ports). Capture via
   // a mutable ref that is set immediately after Bun.serve() returns.
   let boundPort: number = port === 0 ? DAEMON_PORT : port;
   // voice-in-app-v1: `/voice` sockets (same token + Origin gates) are handled by the VoiceHub.
-  const voiceHub = new VoiceHub(voiceHubOptionsFromEnv());
+  // Models and reply language come from the settings store (read on each voice_start).
+  const voiceHub = new VoiceHub({
+    ...voiceHubOptionsFromEnv(),
+    settings: () => {
+      const v = settingsStore.get().voice;
+      return { stt: v.stt, tts: { uk: v.tts.uk, en: v.tts.en, ru: v.tts.ru }, replyLang: v.replyLanguage };
+    },
+  });
 
   const server = Bun.serve<SocketData>({
     hostname: DAEMON_HOST,
@@ -163,6 +211,10 @@ export function startDaemon(
           return new Response("forbidden host", { status: 403 });
         }
         return handleMemoryHttp(req, url, memoryDeps);
+      }
+      // Settings HTTP surface: Host guard + Origin allowlist + bearer token (settings/http-routes.ts).
+      if (isSettingsPath(url.pathname)) {
+        return handleSettingsHttp(req, server.port ?? boundPort, settingsDeps);
       }
       // ── WS upgrade path: token gate (layer 1) + origin gate (layer 2) ──
       // Token gate (spec §3.2, ADR-0003 p.5 un-deferred): verify the per-install
@@ -286,7 +338,13 @@ export function startDaemon(
           // (ADR-0016 dec-4(e) audit-visibility guardrail + spec §3.9). Passing an
           // empty-`messages` state with the slice is behavior-neutral otherwise.
           priorState = (priorMessages.length || memoryActionSlice)
-            ? { phase: "done", session_id: "", messages: priorMessages, ...(memoryActionSlice ? { memoryActionSlice } : {}) }
+            ? {
+                phase: "done",
+                session_id: "",
+                messages: priorMessages,
+                rememberedCount: begin.injectedFactIds.length,
+                ...(memoryActionSlice ? { memoryActionSlice } : {}),
+              }
             : undefined;
         } else {
           priorState = sessions.get(inbound.session_id);
@@ -412,6 +470,13 @@ export function startDaemon(
 }
 
 if (import.meta.main) {
-  const server = startDaemon();
+  // Settings are a config layer under the environment (architecture §5): fill the env
+  // names the model layer reads before anything builds a model client.
+  const settings = new SettingsStore(resolveDataDir());
+  const bootLayer = applySettingsUnderEnv(settings.get(), Bun.env);
+  if (bootLayer.overriddenByEnv.length > 0) {
+    console.log(`[settings] environment overrides settings for: ${bootLayer.overriddenByEnv.join(", ")}`);
+  }
+  const server = startDaemon(DAEMON_PORT, undefined, undefined, undefined, { settings, bootLayer });
   console.log(`[daemon] listening on ws://${server.hostname}:${server.port}`);
 }

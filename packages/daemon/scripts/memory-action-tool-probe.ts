@@ -188,6 +188,7 @@ try {
     session_id: "",
     messages: [{ role: "user", content: `[remembered] 1. ${FACT_TEXT}` }],
     memoryActionSlice: { threadId, ordinalMap: new Map([[1, factId]]) },
+    rememberedCount: 1,
   };
 
   const userText = "please forget my favourite colour";

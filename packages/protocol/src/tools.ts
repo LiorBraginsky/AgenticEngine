@@ -31,12 +31,40 @@ export const ShowTextArgs = z.object({
 export type ShowTextArgs = z.infer<typeof ShowTextArgs>;
 
 /**
+ * An MCP App to show (ADR-0021; Phase 3a spec D4). DISPLAY-ONLY on the wire: the app's own
+ * interactions go to the daemon's token-gated HTTP routes, never back as a tool_result.
+ * `html` is the server's `ui://` resource (text/html;profile=mcp-app), rendered by the overlay
+ * in a sandboxed iframe; `csp` lists the https origins the app declared it needs.
+ */
+export const APP_HTML_MAX_CHARS = 512 * 1024;
+const HttpsOrigin = z.string().regex(/^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/);
+export const AppPayload = z.object({
+  connector_id: z.string().regex(/^[a-z0-9-]{1,24}$/),
+  tool_name: z.string().min(1).max(128),
+  title: z.string().max(200),
+  html: z.string().min(1).max(APP_HTML_MAX_CHARS),
+  csp: z.object({
+    connect_domains: z.array(HttpsOrigin).max(32),
+    resource_domains: z.array(HttpsOrigin).max(32),
+  }),
+  tool_input: z.record(z.unknown()),
+  tool_result: z.unknown(),
+});
+export type AppPayload = z.infer<typeof AppPayload>;
+
+export const ShowAppArgs = z.object({
+  app: AppPayload,
+});
+export type ShowAppArgs = z.infer<typeof ShowAppArgs>;
+
+/**
  * Tool registry — discriminated union on `tool`. Grows 1 → 2 additively.
  * Adding a tool = a NEW frozen-contract chunk (stop-the-line), never ad-hoc.
  */
 export const ToolCallPayload = z.discriminatedUnion("tool", [
   z.object({ tool: z.literal("show_color_picker"), args: ShowColorPickerArgs }),
   z.object({ tool: z.literal("show_text"), args: ShowTextArgs }),
+  z.object({ tool: z.literal("show_app"), args: ShowAppArgs }),
 ]);
 export type ToolCallPayload = z.infer<typeof ToolCallPayload>;
 
@@ -46,7 +74,7 @@ export const ToolResultPayload = z.discriminatedUnion("tool", [
 export type ToolResultPayload = z.infer<typeof ToolResultPayload>;
 
 /** The closed set of known tool names — for graceful unknown-tool handling. */
-export const KNOWN_TOOLS = ["show_color_picker", "show_text"] as const;
+export const KNOWN_TOOLS = ["show_color_picker", "show_text", "show_app"] as const;
 export type KnownToolName = (typeof KNOWN_TOOLS)[number];
 
 /**
@@ -80,6 +108,7 @@ export function classifyTool(
 export const TOOL_INTERACTION = {
   show_color_picker: "interactive",
   show_text: "display-only",
+  show_app: "display-only",
 } as const satisfies Record<KnownToolName, "interactive" | "display-only">;
 
 export type ToolInteraction = (typeof TOOL_INTERACTION)[KnownToolName];

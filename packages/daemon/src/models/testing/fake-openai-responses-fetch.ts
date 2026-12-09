@@ -10,6 +10,8 @@ export type FakeResponsesReply =
   | { status: number; body?: unknown }
   /** Some text, then `response.failed` with this error code (a plan limit arrives this way). */
   | { textThenFail: string; code: string }
+  /** No output at all: the stream opens with an `error` or `response.failed` frame. */
+  | { failFirst: "error" | "response.failed"; code: string }
   | { hang: true }
   | { networkError: true };
 
@@ -74,6 +76,17 @@ export function fakeOpenAIResponsesFetch(replies: FakeResponsesReply[]): { fetch
         if (signal?.aborted) reject(signal.reason);
         signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
       });
+    }
+    if ("failFirst" in reply) {
+      const id = `resp_${requests.length}`;
+      const frame =
+        reply.failFirst === "error"
+          ? sse("error", { sequence_number: 1, code: reply.code, message: "fake failure", param: null })
+          : sse("response.failed", {
+              sequence_number: 1,
+              response: { id, object: "response", status: "failed", error: { code: reply.code, message: "fake failure" }, incomplete_details: null },
+            });
+      return new Response(frame, { status: 200, headers: { "content-type": "text/event-stream" } });
     }
     if ("textThenFail" in reply) {
       const id = `resp_${requests.length}`;

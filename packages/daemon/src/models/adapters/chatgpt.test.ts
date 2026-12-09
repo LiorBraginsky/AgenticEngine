@@ -3,11 +3,13 @@
  * endpoint. Asserts the body the plan route would see (preview limitations), the bearer token
  * per request, and how each plan error reaches the caller.
  */
-import { test, expect, describe } from "bun:test";
+import { test, expect, describe, spyOn } from "bun:test";
 import {
   createChatGPTModelClient,
   toPlanRouteBody,
   classifyChatGPTError,
+  planRouteFetch,
+  ChatGPTRequestShapeError,
   TOOL_NAMESPACE,
   type ChatGPTAccessToken,
   type ChatGPTClientOptions,
@@ -172,8 +174,40 @@ describe("errors", () => {
     expect(res.ok).toBe(false);
   });
 
-  test("details never carry the token", () => {
-    const d = classifyChatGPTError(new Error("Bearer oauth-access-test"));
-    expect(JSON.stringify(d)).not.toContain("oauth-access-test");
+  for (const kind of ["error", "response.failed"] as const) {
+    test(`plan limit as the first stream frame (${kind}) → rate_limit`, async () => {
+      const { c } = client([{ failFirst: kind, code: "subscription_sharing_usage_limit_exceeded" }]);
+      const res = await complete(c, REQ);
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res).toMatchObject({ kind: "rate_limit", detail: expect.stringContaining("plan usage limit") });
+    });
+  }
+
+  test("a body that cannot be rewritten is never sent raw", async () => {
+    const inner = fakeOpenAIResponsesFetch([{ text: "x" }]);
+    const f = planRouteFetch(token(), inner.fetch);
+    await expect(f("https://api.openai.com/v1/responses", { method: "POST", body: new Uint8Array([1]) })).rejects.toBeInstanceOf(
+      ChatGPTRequestShapeError,
+    );
+    expect(inner.requests).toHaveLength(0);
+    expect(classifyChatGPTError(new ChatGPTRequestShapeError("x")).kind).toBe("bad_request");
+  });
+
+  test("the token reaches neither the logs nor the error, on a 401 and a mid-stream failure", async () => {
+    const secret = "oauth-SECRET-token-123";
+    const logged: string[] = [];
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((m) =>
+      spyOn(console, m).mockImplementation((...a: unknown[]) => void logged.push(a.map(String).join(" "))),
+    );
+    try {
+      for (const reply of [{ status: 401 }, { textThenFail: "p", code: "subscription_sharing_invalid_user" }] satisfies FakeResponsesReply[]) {
+        const { c } = client([reply], { accessToken: token(secret) });
+        const ev = await events(c);
+        expect(JSON.stringify(ev)).not.toContain(secret);
+      }
+    } finally {
+      for (const s of spies) s.mockRestore();
+    }
+    expect(logged.join("\n")).not.toContain(secret);
   });
 });

@@ -21,7 +21,12 @@ import { withHttpStatusLog } from "./http-status-log.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 import { OPENAI_BASE_URL } from "./openai.js";
 
-/** Where the access token comes from. Never returns or logs anything but the token itself. */
+/**
+ * Where the access token comes from (part 2: Keychain record + single-writer refresh).
+ * `detail` is shown to the user as is: it must never hold a token or a raw OAuth server body.
+ * It runs inside the stall watch, so a refresh slower than the first-byte limit reads as
+ * "no response"; keep refresh fast or bounded.
+ */
 export type ChatGPTAccessToken = (signal?: AbortSignal) => Promise<{ ok: true; token: string } | { ok: false; detail: string }>;
 
 export interface ChatGPTClientOptions {
@@ -62,7 +67,12 @@ const UNSUPPORTED_FIELDS = [
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** Rewrite a Responses request body for the plan route. Pure; the input is not changed. */
+/**
+ * Rewrite a Responses request body for the plan route. Pure; the input is not changed.
+ * Limits (not reachable through createAiSdkClient today): a `function_call` in history whose tool
+ * is not declared in this request keeps no namespace, and an object `tool_choice`
+ * (`{type:"function"}`) is not namespaced; only "auto"/"none" are sent.
+ */
 export function toPlanRouteBody(body: Json): Json {
   const out: Json = { ...body };
   for (const f of UNSUPPORTED_FIELDS) delete out[f];
@@ -95,6 +105,11 @@ export class ChatGPTSignInError extends Error {
   override readonly name = "ChatGPTSignInError";
 }
 
+/** The SDK sent a body this layer cannot rewrite (not a JSON object): nothing is sent. */
+export class ChatGPTRequestShapeError extends Error {
+  override readonly name = "ChatGPTRequestShapeError";
+}
+
 /** Fetch for the plan route: fresh bearer token per request, rewritten body. */
 export function planRouteFetch(accessToken: ChatGPTAccessToken, inner: typeof globalThis.fetch = globalThis.fetch): typeof globalThis.fetch {
   const f = async (input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit): Promise<Response> => {
@@ -102,12 +117,11 @@ export function planRouteFetch(accessToken: ChatGPTAccessToken, inner: typeof gl
     if (!t.ok) throw new ChatGPTSignInError(t.detail);
     const headers = new Headers(init?.headers);
     headers.set("authorization", `Bearer ${t.token}`);
-    let body = init?.body;
-    if (typeof body === "string" && headers.get("content-type")?.includes("application/json")) {
-      const parsed: unknown = JSON.parse(body);
-      if (isObj(parsed)) body = JSON.stringify(toPlanRouteBody(parsed));
-    }
-    return inner(input, { ...init, headers, ...(body !== undefined ? { body } : {}) });
+    // Fail closed: a request the plan route would reject (or bill differently) never goes out raw.
+    const raw = init?.body;
+    const parsed: unknown = typeof raw === "string" ? JSON.parse(raw) : undefined;
+    if (!isObj(parsed)) throw new ChatGPTRequestShapeError("request body could not be rewritten for the ChatGPT plan route");
+    return inner(input, { ...init, headers, body: JSON.stringify(toPlanRouteBody(parsed)) });
   };
   return f as typeof globalThis.fetch;
 }
@@ -137,13 +151,14 @@ function errorCode(err: unknown): string | undefined {
   const data = isObj(r["data"]) ? r["data"] : undefined;
   const candidates = [
     r["code"],
+    data?.["code"], // a pre-output SSE `error` frame becomes the APICallError's data
     isObj(data?.["error"]) ? data["error"]["code"] : undefined,
     isObj(data?.["response"]) && isObj(data["response"]["error"]) ? data["response"]["error"]["code"] : undefined,
   ];
   if (typeof r["responseBody"] === "string") {
     try {
       const b: unknown = JSON.parse(r["responseBody"]);
-      if (isObj(b) && isObj(b["error"])) candidates.push(b["error"]["code"]);
+      if (isObj(b)) candidates.push(isObj(b["error"]) ? b["error"]["code"] : b["code"]);
     } catch {
       // Not JSON (e.g. `{detail}` admission text or HTML): the status decides.
     }
@@ -154,6 +169,7 @@ function errorCode(err: unknown): string | undefined {
 export function classifyChatGPTError(err: unknown): { kind: ModelErrorKind; detail: string } {
   const e = unwrapRetry(err);
   if (e instanceof ChatGPTSignInError) return { kind: "auth", detail: e.message };
+  if (e instanceof ChatGPTRequestShapeError) return { kind: "bad_request", detail: e.message };
   const code = errorCode(err);
   if (code !== undefined && CODE_KIND[code]) return CODE_KIND[code];
   const status = errorStatus(err);

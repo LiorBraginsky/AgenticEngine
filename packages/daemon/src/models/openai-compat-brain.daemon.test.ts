@@ -5,7 +5,7 @@
  * MemoryActionPort, REAL OpenAI-compatible adapter stack. Only the HTTP endpoint is faked
  * (the Chat Completions shape Ollama serves).
  */
-import { test, expect } from "bun:test";
+import { test, expect, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -49,6 +49,7 @@ async function withDaemon(
   replies: FakeOpenAIReply[],
   tools: boolean,
   body: (ctx: { port: number; token: string; store: MemoryStore; requests: ReturnType<typeof fakeOpenAIFetch>["requests"] }) => Promise<void>,
+  turnDeadlineMs?: number,
 ): Promise<void> {
   const dataDir = mkdtempSync(join(tmpdir(), "s2b-brain-"));
   const prev = { AGENTIC_DATA_DIR: process.env.AGENTIC_DATA_DIR, EMBEDDING_PROVIDER: process.env.EMBEDDING_PROVIDER };
@@ -62,7 +63,7 @@ async function withDaemon(
     ref: { provider: "openai-compat", model: "qwen3:8b", endpoint: "ollama", local: true },
     endpoint: OLLAMA, secret: null, tools, fetch: fake.fetch, maxRetries: 0 });
   const { createBrainProvider } = await import("../providers/brain-provider.js");
-  const provider = createBrainProvider({ modelClient, memoryActionPort });
+  const provider = createBrainProvider({ modelClient, memoryActionPort, ...(turnDeadlineMs !== undefined ? { turnDeadlineMs } : {}) });
   const { startDaemon } = await import("../index.js");
   const server = startDaemon(0, provider);
   try {
@@ -105,4 +106,26 @@ test("a model without tool support gets no tools and replies with text only", as
     expect(requests[0]!.body["tools"]).toBeUndefined();
     expect(store.readDistilledFacts(50)).toHaveLength(0);
   });
+});
+
+// Gate 2 (producer → consumer): the daemon must answer a stuck model with session_end{error}
+// over the real WS before the overlay's handshake timeout, not stay silent.
+test("a model server that never answers: the client gets session_ack + session_end{error} at the turn deadline", async () => {
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await withDaemon(
+      [{ hang: true }],
+      false,
+      async ({ port, token }) => {
+        const started = Date.now();
+        const envelopes = await runTurn(port, token, "hello");
+        expect(Date.now() - started).toBeLessThan(3000);
+        expect(envelopes.map((e) => e.type)).toEqual(["session_ack", "session_end"]);
+        expect(envelopes[1]!["reason"]).toBe("error");
+      },
+      100,
+    );
+  } finally {
+    err.mockRestore();
+  }
 });

@@ -2,11 +2,11 @@
  * The brain loop is vendor-agnostic (Phase 2 S1, ADR-0019 §3): it runs on ANY ModelClient
  * and gates the memory-action loop on the model's `tools` capability, never on an id.
  */
-import { afterEach, test, expect } from "bun:test";
+import { afterEach, test, expect, spyOn } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createLlmAgentProvider } from "./llm-agent-provider.js";
+import { TURN_DEADLINE_MS, createLlmAgentProvider } from "./llm-agent-provider.js";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
 import { MemoryStore } from "../memory/store.js";
 import { WriteGate } from "../memory/write-gate.js";
@@ -80,4 +80,41 @@ test("a model error becomes provider_failure with [session_ack, session_end{erro
   expect(r.ok).toBe(false);
   if (!r.ok) expect(r.error).toEqual({ kind: "provider_failure", detail: "rate limited" });
   expect(r.outbound.map((e) => e.type)).toEqual(["session_ack", "session_end"]);
+});
+
+// The overlay gets no envelope until the turn ends and gives up after its 30s handshake
+// timeout; the turn must end first, as a typed error the overlay already renders.
+test("a model that never answers ends the turn with an error at the turn deadline, and the call is aborted", async () => {
+  let sawAbort = false;
+  const client: ModelClient = {
+    ref: { provider: "some-other-vendor", model: "m" },
+    capabilities: { tools: false, streaming: true, promptCaching: false },
+    async *stream(_req, signal) {
+      await new Promise<void>((resolve) => {
+        if (signal?.aborted) return resolve();
+        signal?.addEventListener("abort", () => resolve(), { once: true });
+      });
+      sawAbort = signal?.aborted === true;
+      yield { type: "error", kind: "unavailable", detail: "request aborted" };
+    },
+  };
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const provider = createLlmAgentProvider({ id: "llm", model: client, turnDeadlineMs: 50 });
+    const started = Date.now();
+    const r = await provider.advance(undefined, START);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.detail).toBe("the model took too long to answer");
+      expect(r.outbound.map((e) => e.type)).toEqual(["session_ack", "session_end"]);
+    }
+    expect(sawAbort).toBe(true);
+  } finally {
+    err.mockRestore();
+  }
+});
+
+test("the default turn deadline ends a turn before the overlay's 30s handshake timeout", () => {
+  expect(TURN_DEADLINE_MS).toBeLessThan(30_000);
 });

@@ -191,6 +191,15 @@ function searchDebugFields(input: unknown): { scope: string; query: string } {
 
 // ── Factory ────────────────────────────────────────────────────────────────
 
+/**
+ * Whole-turn deadline: every model round of one turn shares it. The overlay sees no envelope
+ * until the turn ends and gives up after DEFAULT_HANDSHAKE_TIMEOUT_MS (30s,
+ * apps/overlay/src/ws/session-client.ts), so the turn must end first, as session_end{error}.
+ * Keep it below that value.
+ */
+export const TURN_DEADLINE_MS = 25_000;
+const TURN_DEADLINE_DETAIL = "the model took too long to answer";
+
 export interface LlmAgentProviderOptions {
   /** Port id (selects the provider via LLM_PROVIDER). */
   id: string;
@@ -199,6 +208,8 @@ export interface LlmAgentProviderOptions {
   /** ADR-0016 decision 3 DI seam. Present AND the model supports tools ⇒ `tools` is
    *  declared and the bounded tool loop runs. Absent ⇒ no tools on the request, no loop. */
   memoryActionPort?: MemoryActionPort;
+  /** Whole-turn deadline override (tests). Default TURN_DEADLINE_MS. */
+  turnDeadlineMs?: number;
 }
 
 export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProvider {
@@ -278,6 +289,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       //
       // review FIX 4: tool-capable turns get a larger budget (1024 vs 512) because
       // tool-call JSON shares it with the reply text.
+      const deadline = AbortSignal.timeout(opts.turnDeadlineMs ?? TURN_DEADLINE_MS);
       try {
         for (;;) {
           const res = await complete(model, {
@@ -292,11 +304,12 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             ...(useTools ? { tools: toolsParam } : {}),
             ...(useTools && !requestTools ? { toolChoice: "none" as const } : {}),
             maxTokens: useTools ? 1024 : 512,
-          });
+          }, deadline);
 
           if (!res.ok) {
-            console.error(`[${opts.id}] model error:`, res.kind, res.detail);
-            return fail(res.detail);
+            const detail = deadline.aborted ? TURN_DEADLINE_DETAIL : res.detail;
+            console.error(`[${opts.id}] model error:`, res.kind, detail);
+            return fail(detail);
           }
 
           if (!requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0) {

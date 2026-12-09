@@ -39,6 +39,10 @@ export const WS_URL = "ws://127.0.0.1:7777";
  * v0's 2000ms was calibrated for the instant mock.  Proper fix (emit
  * session_ack IMMEDIATELY on session_start, before the LLM call, then stream
  * content) is deferred — see known-gotchas #42 / #43.
+ *
+ * The daemon ends every brain turn within TURN_DEADLINE_MS (25s,
+ * packages/daemon/src/providers/llm-agent-provider.ts) with session_end{error}, so a stuck
+ * model shows as an error before this timeout fires. Keep this value above that one.
  */
 export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 30_000;
 

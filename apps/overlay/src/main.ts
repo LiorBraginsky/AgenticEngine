@@ -22,9 +22,10 @@ import { HideScheduler } from "./lifecycle/hide-scheduler.js";
 import { statusForEndReason } from "./lifecycle/session-end-reason.js";
 import type { StatusVariant } from "./widgets/status.js";
 import { mountPresence } from "./presence/render.js";
-import { getPresencePref, nextPresencePref, parsePresencePref, setPresencePref, type PresencePref } from "./presence/prefs.js";
+import { getPresencePref, hasLocalPresence, nextPresencePref, parsePresencePref, setPresencePref, type PresencePref } from "./presence/prefs.js";
 import { CHARACTERS, MODE_LABELS } from "./presence/presets.js";
 import { EV_PRESENCE, EV_PRESENCE_PREF } from "./presence/events.js";
+import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
@@ -86,10 +87,33 @@ function applyPanelPresence(p: PresencePref): void {
 }
 applyPanelPresence(presencePref);
 
-// The widget (onboarding) or settings changed the choice.
-void listen<unknown>(EV_PRESENCE_PREF, (event) => {
-  applyPanelPresence(parsePresencePref(event.payload));
+// The Engine's settings hold the presence (GET/PUT /settings); localStorage is the fast
+// copy we paint from at boot. PresenceSync owns the ordering rules (engine-sync.ts).
+const settingsApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: "http://127.0.0.1:7777", token: authToken.trim() };
+const presenceSync = new PresenceSync({
+  read: () => readEnginePresence(settingsApi),
+  write: (p) => writeEnginePresence(settingsApi, p),
+  local: () => presencePref,
+  hadLocalChoice: hasLocalPresence(localStorage),
+  applyFromEngine: (p) => {
+    applyPanelPresence(setPresencePref(localStorage, p));
+    emitTo(WIDGET_LABEL, EV_PRESENCE_PREF, p).catch(() => {/* ignore */});
+  },
 });
+
+// The widget (onboarding) or the settings window changed the choice. The settings window
+// tags its event source:"engine" (already stored there), so it is not pushed back.
+void listen<unknown>(EV_PRESENCE_PREF, (event) => {
+  const p = parsePresencePref(event.payload);
+  const fromEngine = (event.payload as { source?: unknown } | null)?.source === "engine";
+  if (fromEngine) {
+    presenceSync.engineSaved(p);
+  } else {
+    applyPanelPresence(p);
+    void presenceSync.choose(p);
+  }
+});
+void presenceSync.pull();
 
 async function hidePanel(): Promise<void> {
   await invoke("hide_panel");
@@ -268,6 +292,7 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
     const next = setPresencePref(localStorage, nextPresencePref(presencePref));
     applyPanelPresence(next);
     emitTo(WIDGET_LABEL, EV_PRESENCE_PREF, next).catch(() => {/* ignore */});
+    void presenceSync.choose(next);
     return;
   }
   if (e.key === "Enter") {
@@ -458,6 +483,7 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
 //   NOTE: No idle-timer clear — clearing on open is the only trigger (OUT per spec).
 // ---------------------------------------------------------------------------
 window.addEventListener("focus", () => {
+  void presenceSync.pull();
   if (inFlight) return;        // NIT-2: don't disturb an in-flight round-trip
   input.value = "";
   input.focus();

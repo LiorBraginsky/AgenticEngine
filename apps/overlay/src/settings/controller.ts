@@ -10,6 +10,8 @@ export interface SettingsControllerDeps {
   api: SettingsApiDeps;
   root: HTMLElement;
   copy?: (text: string) => Promise<void>;
+  /** After a successful save, with what the Engine stored (e.g. to repaint presence live). */
+  onSaved?: (settings: EngineSettings) => void;
 }
 
 export interface SettingsController {
@@ -71,6 +73,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       ui.dirty = false;
       ui.saved = true;
       ui.conn = "connected";
+      deps.onSaved?.(r.view.settings);
     } else if (r.kind === "invalid") {
       ui.issues = r.issues;
     } else {

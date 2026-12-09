@@ -11,6 +11,7 @@ import { resolveSecret, type ResolveOpts } from "../../secrets/cloud-secrets.js"
 import type { ModelClient, ModelErrorKind } from "../types.js";
 import { APICallError } from "ai";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, unwrapRetry } from "./ai-sdk-client.js";
+import { withHttpStatusLog } from "./http-status-log.js";
 
 /**
  * Gemini counts thinking tokens against maxOutputTokens. This much is added on the wire so
@@ -80,7 +81,7 @@ export function createGoogleModelClient(opts: GoogleClientOptions): ModelClient 
       if (!cached || cached.key !== key.key) {
         cached = {
           key: key.key,
-          provider: createGoogleGenerativeAI({ apiKey: key.key, ...(opts.fetch ? { fetch: opts.fetch } : {}) }),
+          provider: createGoogleGenerativeAI({ apiKey: key.key, fetch: withHttpStatusLog("google", opts.fetch) }),
         };
       }
       return { ok: true, model: cached.provider(opts.model) };

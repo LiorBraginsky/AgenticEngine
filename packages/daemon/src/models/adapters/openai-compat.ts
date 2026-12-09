@@ -13,6 +13,7 @@ import type { EndpointConfig, EndpointProfile } from "../config.js";
 import type { ModelClient, ModelErrorKind, ModelRef } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, type AiSdkVendor } from "./ai-sdk-client.js";
 import { stripTaggedBlocks } from "./strip-tagged-blocks.js";
+import { withHttpStatusLog } from "./http-status-log.js";
 
 export interface OpenAICompatClientOptions {
   /** The role's model ref (provider openai-compat, with endpoint; `local` for loopback). */
@@ -103,7 +104,7 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
             baseURL: endpoint.baseUrl,
             includeUsage: true,
             ...(key.key ? { apiKey: key.key } : {}),
-            ...(opts.fetch ? { fetch: opts.fetch } : {}),
+            fetch: withHttpStatusLog(providerName, opts.fetch),
           }),
         };
       }

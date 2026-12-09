@@ -52,7 +52,12 @@ function kbd(text: string): HTMLElement {
   return el("kbd", "kbd", text);
 }
 
-export function renderOnboarding(host: HTMLElement, initial: PresencePref, cb: OnboardingCallbacks): void {
+export interface OnboardingHandle {
+  /** The presence changed elsewhere (panel ⌘., Settings): show it as the current pick. */
+  setPref(pref: PresencePref): void;
+}
+
+export function renderOnboarding(host: HTMLElement, initial: PresencePref, cb: OnboardingCallbacks): OnboardingHandle {
   let step = 0;
   let pref = initial;
   let hero: PresenceHandle | undefined;
@@ -145,4 +150,10 @@ export function renderOnboarding(host: HTMLElement, initial: PresencePref, cb: O
   };
 
   draw();
+  return {
+    setPref(p: PresencePref): void {
+      pref = p;
+      draw();
+    },
+  };
 }

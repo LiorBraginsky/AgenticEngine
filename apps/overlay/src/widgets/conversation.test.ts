@@ -93,6 +93,31 @@ describe("ConversationLog", () => {
     expect(log.turns.map((t) => t.text)).toEqual(["pick a colour", "why that one?", "It matches your theme."]);
   });
 
+  test("picker outcome (choice or cancel) is recorded as the user's turn", () => {
+    const log = new ConversationLog();
+    log.requestSent("pick a colour");
+    log.pickerShown();
+    log.pickerSettled({ label: "Ocean" });
+    log.requestSent("again");
+    log.pickerShown();
+    log.pickerSettled("cancelled");
+    expect(log.turns.map((t) => `${t.role}:${t.text}`)).toEqual([
+      "user:pick a colour",
+      "user:Chose “Ocean”",
+      "user:again",
+      "user:Cancelled the choice",
+    ]);
+  });
+
+  test("a picker settles once: Esc after a pick records nothing more", () => {
+    const log = new ConversationLog();
+    log.requestSent("pick");
+    log.pickerShown();
+    log.pickerSettled({ label: "Ocean" });
+    log.pickerSettled("cancelled");
+    expect(log.turns.map((t) => t.text)).toEqual(["pick", "Chose “Ocean”"]);
+  });
+
   test("a reply-less request does not leak its prompt into the next turn", () => {
     const log = new ConversationLog();
     log.requestSent("lost");

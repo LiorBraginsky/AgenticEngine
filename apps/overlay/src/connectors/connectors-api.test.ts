@@ -2,10 +2,11 @@
  * connectors-api — fake-fetch unit tests: ok / 401 / unreachable / bad JSON per route shape,
  * plus token discipline (Bearer header only, never in the URL).
  */
-import { test, expect } from "bun:test";
+import { test, expect, spyOn } from "bun:test";
 import {
   listConnectors, addConnector, updateConnector, deleteConnector, previewClaudeDesktopImport,
   confirmClaudeDesktopImport, startOAuth, callAppTool, openLink, type ConnectorsApiDeps,
+  APP_CALL_TIMEOUT_MS, OAUTH_START_TIMEOUT_MS,
   type ConnectorView, type ImportCandidate,
 } from "./connectors-api.js";
 
@@ -141,4 +142,27 @@ test("openLink: 204 -> ok; non-http(s) URL is refused client-side without a requ
   expect((await openLink(d, "file:///etc/passwd")).kind).toBe("rejected");
   expect((await openLink(d, "javascript:alert(1)")).kind).toBe("rejected");
   expect(calls).toHaveLength(1);
+});
+
+test("slow routes: client timeouts exceed the daemon's worst case (apps/call ≥ 15 s connect + 30 s call; oauth/start ≥ 15 s discovery)", async () => {
+  // Daemon side: APP_CALL_DEADLINE_MS = 45 s, OAUTH_START_DEADLINE_MS = 15 s (connectors/manager.ts).
+  expect(APP_CALL_TIMEOUT_MS).toBeGreaterThan(15_000 + 30_000);
+  expect(OAUTH_START_TIMEOUT_MS).toBeGreaterThan(15_000);
+  const delays: number[] = [];
+  const realSetTimeout = globalThis.setTimeout;
+  const spy = spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+    delays.push(ms ?? 0);
+    return realSetTimeout(fn, ms);
+  }) as typeof setTimeout);
+  try {
+    // Even with a short default for the quick routes, the slow routes keep their own timeout.
+    const { d } = deps(() => json(200, { result: {}, authorization_url: "https://auth.example.com/a" }));
+    d.timeoutMs = 8000;
+    await callAppTool(d, { connector_id: "weather", tool_name: "forecast", arguments: {} });
+    await startOAuth(d, "weather");
+    await listConnectors(d);
+  } finally {
+    spy.mockRestore();
+  }
+  expect(delays).toEqual([APP_CALL_TIMEOUT_MS, OAUTH_START_TIMEOUT_MS, 8000]);
 });

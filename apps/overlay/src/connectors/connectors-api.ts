@@ -84,6 +84,18 @@ export interface ConnectorsApiDeps {
   timeoutMs?: number;
 }
 
+/**
+ * Client timeouts for the slow routes must EXCEED the daemon's worst case for that route, or the
+ * overlay reports "unreachable" for a call that is still running and then succeeds.
+ *  - apps/call: the daemon bounds connect + call by APP_CALL_DEADLINE_MS = 45 s
+ *    (packages/daemon/src/connectors/manager.ts; connect 15 s + call 30 s) → 50 s here.
+ *  - oauth/start: authorization discovery is bounded by OAUTH_START_DEADLINE_MS = 15 s
+ *    (the connect timeout) → 25 s here.
+ * The route timeout wins over `deps.timeoutMs` (the default for the quick routes).
+ */
+export const APP_CALL_TIMEOUT_MS = 50_000;
+export const OAUTH_START_TIMEOUT_MS = 25_000;
+
 type Raw = { kind: "response"; status: number; body: unknown } | { kind: "unreachable" };
 
 async function send(deps: ConnectorsApiDeps, method: string, path: string, body?: unknown, timeoutMs?: number): Promise<Raw> {
@@ -182,15 +194,15 @@ export async function confirmClaudeDesktopImport(
 }
 
 export async function startOAuth(deps: ConnectorsApiDeps, id: string): Promise<ApiResult<string>> {
-  const r = interpret(await send(deps, "POST", `/connectors/${enc(id)}/oauth/start`), [200], OAuthStartResponse);
+  const r = interpret(await send(deps, "POST", `/connectors/${enc(id)}/oauth/start`, undefined, OAUTH_START_TIMEOUT_MS), [200], OAuthStartResponse);
   if (r.kind !== "ok") return r;
   return isHttpUrl(r.data.authorization_url) ? { kind: "ok", data: r.data.authorization_url } : { kind: "bad_response" };
 }
 
 /** POST /connectors/apps/call. `result` is returned unparsed (unknown): the caller validates it
- *  as an MCP CallToolResult (see apps/bridge-routing.ts). Longer timeout: a real tool call. */
+ *  as an MCP CallToolResult (see apps/bridge-routing.ts). Longer timeout: connect + a real tool call. */
 export async function callAppTool(deps: ConnectorsApiDeps, req: AppCallRequest): Promise<ApiResult<unknown>> {
-  const r = interpret(await send(deps, "POST", "/connectors/apps/call", req, deps.timeoutMs ?? 30_000), [200], AppCallResponse);
+  const r = interpret(await send(deps, "POST", "/connectors/apps/call", req, APP_CALL_TIMEOUT_MS), [200], AppCallResponse);
   return r.kind === "ok" ? { kind: "ok", data: r.data.result } : r;
 }
 

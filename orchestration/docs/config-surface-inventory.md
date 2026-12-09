@@ -26,7 +26,7 @@ may be missing. Update this file when you add a knob.
 
 | Knob | Where | Now |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | env | the only provider key today ([[adr/0019-model-roles-and-provider-layer]] adds one per provider) |
+| provider API keys | Keychain service `agentic-engine`, one account per key: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `COMPAT_<NAME>_API_KEY`; env of the same name in dev only | written by `keychain-set [anthropic\|openai\|google\|compat:<name>]` (Phase 2 S2a) |
 | per-install auth token | `packages/daemon/src/memory/token-store.ts:19` (`auth-token`) | token-gated HTTP + WS subprotocol (ADR-0013 / ADR-0014) |
 | Keychain | security-hardening pass | where secrets belong |
 

@@ -8,6 +8,7 @@
  */
 import { z } from "zod";
 import type { ModelRef, ModelRole } from "./types.js";
+import type { ApiKeyName } from "../secrets/cloud-secrets.js";
 
 export const DEFAULT_ROLE_MODELS: Readonly<Record<ModelRole, ModelRef>> = {
   brain: { provider: "anthropic", model: "claude-sonnet-4-6" },
@@ -17,6 +18,23 @@ export const DEFAULT_ROLE_MODELS: Readonly<Record<ModelRole, ModelRef>> = {
 
 /** Providers S1 can build. S2 adds openai-compatible and google. */
 export const SUPPORTED_PROVIDERS = ["anthropic"] as const;
+export type SupportedProvider = (typeof SUPPORTED_PROVIDERS)[number];
+
+/** The Keychain secret each vendor needs (S2a). S2b adds keyless loopback endpoints. */
+export const VENDOR_SECRET: Readonly<Record<SupportedProvider, ApiKeyName>> = {
+  anthropic: "ANTHROPIC_API_KEY",
+};
+
+function isSupportedProvider(p: string): p is SupportedProvider {
+  return (SUPPORTED_PROVIDERS as readonly string[]).includes(p);
+}
+
+/** The secret a role's vendor needs. roleModelRef only yields supported providers. */
+export function roleSecretName(role: ModelRole, env: Record<string, string | undefined> = Bun.env): ApiKeyName {
+  const { provider } = roleModelRef(role, env);
+  if (!isSupportedProvider(provider)) throw new Error(`[models] no secret mapping for provider "${provider}"`);
+  return VENDOR_SECRET[provider];
+}
 
 const ENV_VAR: Readonly<Record<ModelRole, string>> = {
   brain: "AGENTIC_MODEL_BRAIN",
@@ -31,7 +49,7 @@ const RefString = z
     const i = s.indexOf(":");
     return { provider: s.slice(0, i), model: s.slice(i + 1) };
   })
-  .refine((r) => (SUPPORTED_PROVIDERS as readonly string[]).includes(r.provider), "unsupported provider");
+  .refine((r) => isSupportedProvider(r.provider), "unsupported provider");
 
 /**
  * The model for a role. An unset value gives the default; an invalid value logs

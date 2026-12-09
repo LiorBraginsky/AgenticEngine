@@ -1,5 +1,5 @@
-import { test, expect, spyOn } from "bun:test";
-import { roleModelRef, DEFAULT_ROLE_MODELS } from "./config.js";
+import { test, expect, spyOn, describe } from "bun:test";
+import { roleModelRef, roleSecretName, DEFAULT_ROLE_MODELS } from "./config.js";
 
 test("unset role env gives the pre-S1 defaults (no behavior change)", () => {
   expect(roleModelRef("brain", {})).toEqual({ provider: "anthropic", model: "claude-sonnet-4-6" });
@@ -23,4 +23,11 @@ test("invalid or unsupported values fall back to the default with a named error 
   } finally {
     err.mockRestore();
   }
+});
+
+describe("roleSecretName (S2a)", () => {
+  test("the memory role's vendor decides which secret is needed", () => {
+    expect(roleSecretName("memory", {})).toBe("ANTHROPIC_API_KEY");
+    expect(roleSecretName("brain", { AGENTIC_MODEL_BRAIN: "anthropic:claude-sonnet-5-5" })).toBe("ANTHROPIC_API_KEY");
+  });
 });

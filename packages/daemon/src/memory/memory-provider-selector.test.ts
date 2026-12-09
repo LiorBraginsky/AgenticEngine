@@ -87,3 +87,20 @@ test("unknown MEMORY_PROVIDER id => console.error + falls back to dumb-tail (got
   errSpy.mockRestore();
   expect(provider.id).toBe("dumb-tail");
 });
+
+test("the default key resolver asks the Keychain for the memory role vendor's account", async () => {
+  const { resolveMemoryRoleKey } = await import("./memory-provider-selector.js");
+  const { _resetMemo } = await import("../secrets/cloud-secrets.js");
+  _resetMemo();
+  const reads: string[] = [];
+  const r = resolveMemoryRoleKey({ AGENTIC_MODEL_MEMORY: "anthropic:claude-haiku-5-5" }, {
+    service: "agentic-engine-selector-test",
+    keychainGet: (_service, account) => {
+      reads.push(account);
+      return { ok: true, value: "sk-ant-test-selector" };
+    },
+  });
+  expect(r).toMatchObject({ ok: true, key: "sk-ant-test-selector" });
+  expect(reads).toEqual(["ANTHROPIC_API_KEY"]);
+  _resetMemo();
+});

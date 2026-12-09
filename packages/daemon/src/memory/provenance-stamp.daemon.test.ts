@@ -40,6 +40,7 @@
  */
 
 import { test, expect, beforeAll, afterAll } from "bun:test";
+import { fakeAnthropicFetch } from "../models/testing/fake-anthropic-fetch.js";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
@@ -107,7 +108,7 @@ beforeAll(async () => {
   const { createAnthropicApiProvider } = await import("../providers/anthropic-api-provider.js");
   const fakeProvider: AgentProvider = createAnthropicApiProvider({
     apiKey: "sk-ant-fake",
-    client: makeFakeClient("The LLM reply.") as never,
+    fetch: fakeAnthropicFetch(makeFakeClient("The LLM reply.")), maxRetries: 0,
   });
 
   const { startDaemon } = await import("../index.js");
@@ -398,7 +399,7 @@ test("T2.3a-E: known-thread turn with EMPTY memory → NOT stamped (tail-only hy
   // never constructs a real LocalWasmEmbeddingProvider (ENOENT noise; CI never has the model).
   process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
   const { createAnthropicApiProvider } = await import("../providers/anthropic-api-provider.js");
-  const fake = createAnthropicApiProvider({ apiKey: "sk-ant-fake", client: makeFakeClient("Reply E.") as never });
+  const fake = createAnthropicApiProvider({ apiKey: "sk-ant-fake", fetch: fakeAnthropicFetch(makeFakeClient("Reply E.")), maxRetries: 0 });
   const { startDaemon } = await import("../index.js");
   const srv = startDaemon(0, fake, noopMemoryProvider);
   const p = srv.port!;

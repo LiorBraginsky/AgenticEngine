@@ -12,7 +12,6 @@
  * Q1 CONTINGENCY: if the model does NOT call memory_search, print the transcript + exit 1
  * (a sequencing finding for the orchestrator — do NOT mask).
  */
-import Anthropic from "@anthropic-ai/sdk";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,6 +24,9 @@ import { EmbeddingDrain } from "../src/memory/embedding/embedding-drain.js";
 import { MemoryActionPort } from "../src/memory/memory-action-port.js";
 import { createAnthropicApiProvider } from "../src/providers/anthropic-api-provider.js";
 import type { ProviderSessionState } from "../src/providers/provider.js";
+import { createAnthropicModelClient } from "../src/models/adapters/anthropic.js";
+import { observeModelClient } from "../src/models/observe.js";
+import { roleModelRef } from "../src/models/config.js";
 
 const tmpDir = mkdtempSync(join(tmpdir(), "memory-search-probe-"));
 process.on("exit", () => { try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ } });
@@ -52,30 +54,28 @@ async function main() {
   let currentScenario: "facts" | "archive" | undefined;
   const scenarioObserved: { facts: boolean; archive: boolean } = { facts: false, archive: false };
   const observed: { name: string; input: unknown }[] = [];
+  // Phase 2 S1: observe the brain's ModelClient (vendor-neutral); the key never leaves the adapter.
+  let textSoFar = "";
   const provider = createAnthropicApiProvider({
     memoryActionPort: port,
-    clientFactory: (apiKey: string) => {
-      const real = new Anthropic({ apiKey }); // apiKey NEVER logged
-      return { messages: { create: async (params: Anthropic.MessageCreateParamsNonStreaming) => {
-        const last = params.messages[params.messages.length - 1];
-        if (last && Array.isArray(last.content)) for (const b of last.content) {
-          if (typeof b === "object" && b !== null && "type" in b && b.type === "tool_result") {
-            const trb = b as Anthropic.ToolResultBlockParam;
-            console.log(`[probe] tool_result → ${typeof trb.content === "string" ? trb.content : JSON.stringify(trb.content)}`);
-          }
+    modelClient: observeModelClient(createAnthropicModelClient({ model: roleModelRef("brain").model }), {
+      onRequest: (req) => {
+        const last = req.messages[req.messages.length - 1];
+        if (last?.role === "tool") for (const r of last.results) console.log(`[probe] tool_result → ${r.content}`);
+        textSoFar = "";
+      },
+      onEvent: (ev) => {
+        if (ev.type === "tool_call") {
+          if (ev.call.name === "memory_search" && currentScenario !== undefined) scenarioObserved[currentScenario] = true;
+          observed.push({ name: ev.call.name, input: ev.call.input });
+          console.log(`[probe] tool_use: ${ev.call.name} ${JSON.stringify(ev.call.input)}`);
+        } else if (ev.type === "text") {
+          textSoFar += ev.delta;
+        } else if (ev.type === "done" && textSoFar) {
+          console.log(`[probe] text: ${JSON.stringify(textSoFar)}`);
         }
-        const resp = await real.messages.create(params);
-        for (const blk of resp.content) {
-          if (blk.type === "tool_use") {
-            if (blk.name === "memory_search" && currentScenario !== undefined) scenarioObserved[currentScenario] = true;
-            observed.push({ name: blk.name, input: blk.input });
-            console.log(`[probe] tool_use: ${blk.name} ${JSON.stringify(blk.input)}`);
-          }
-          if (blk.type === "text" && blk.text) console.log(`[probe] text: ${JSON.stringify(blk.text)}`);
-        }
-        return resp;
-      } } } as unknown as Anthropic;
-    },
+      },
+    }),
   });
 
   // Empty injected slice (the seeded fact is NOT in view) → the agent must SEARCH to answer.

@@ -14,7 +14,7 @@
  * hybrid-retrieval 2d (chunk-05) the read slot is CONSUMED by `memory_search` — a
  * read tool has NO durable side-effect, so the d1–d7 write guardrails do not widen.
  */
-import type Anthropic from "@anthropic-ai/sdk";
+import type { ModelToolDef } from "../models/types.js";
 import type { MemoryActionResult } from "../memory/memory-action-port.js";
 
 export type MemoryActionToolName = "memory_forget" | "memory_remember" | "memory_search";
@@ -26,7 +26,7 @@ export interface MemoryActionToolSpec {
   name: MemoryActionToolName;
   kind: ToolKind;
   description: string;
-  input_schema: Anthropic.Tool.InputSchema; // { type:"object", properties, required }
+  input_schema: { type: "object"; properties: Record<string, unknown>; required?: string[] }; // plain JSON Schema
 }
 
 /** Total interaction table: `satisfies Record<…>` ⇒ adding a MemoryActionToolName
@@ -94,18 +94,15 @@ export const MEMORY_ACTION_TOOLS = {
 
 /** The WRITE-tool `tools[]` (memory_forget, memory_remember) — byte-identical to the 2c param.
  *  The read tool is added ONLY via buildMemoryToolsParam so it stays capability-gated (D6d). */
-export const MEMORY_ACTION_TOOLS_PARAM: Anthropic.Tool[] =
-  Object.values(MEMORY_ACTION_TOOLS)
-    .filter((t) => t.kind === "write")
-    .map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema }));
+export const MEMORY_ACTION_TOOLS_PARAM: ModelToolDef[] = buildMemoryToolsParam(false);
 
 /** The declared tools[] as a function of the search capability (spec §3.6 D6d): write tools
  *  always; memory_search (kind:read) ONLY when a ranker is wired. includeSearch=false ⇒
  *  byte-identical to MEMORY_ACTION_TOOLS_PARAM ⇒ the self-concept never claims search. */
-export function buildMemoryToolsParam(includeSearch: boolean): Anthropic.Tool[] {
+export function buildMemoryToolsParam(includeSearch: boolean): ModelToolDef[] {
   return Object.values(MEMORY_ACTION_TOOLS)
     .filter((t) => includeSearch || t.kind === "write")
-    .map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema }));
+    .map((t) => ({ name: t.name, description: t.description, inputSchema: t.input_schema }));
 }
 
 /** STABLE tool_result serialization = the MemoryActionResult JSON. For the `search` READ variant

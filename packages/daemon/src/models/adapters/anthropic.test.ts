@@ -1,0 +1,207 @@
+/**
+ * Anthropic adapter (Phase 2 S1): the REAL AI SDK + @ai-sdk/anthropic stack against a
+ * fake HTTP endpoint. Asserts on the actual wire body and on the ModelEvents produced.
+ */
+import { test, expect, describe, spyOn } from "bun:test";
+import { createAnthropicModelClient } from "./anthropic.js";
+import { complete } from "../complete.js";
+import { fakeAnthropicFetch, type FakeAnthropicResponse } from "../testing/fake-anthropic-fetch.js";
+import type { ModelRequest } from "../types.js";
+
+function scripted(responses: FakeAnthropicResponse[]) {
+  const bodies: Array<Record<string, unknown>> = [];
+  let i = 0;
+  const fetch = fakeAnthropicFetch({
+    messages: {
+      create: (params) => {
+        bodies.push(params as Record<string, unknown>);
+        return responses[Math.min(i++, responses.length - 1)]!;
+      },
+    },
+  });
+  return { fetch, bodies };
+}
+
+const REQ: ModelRequest = {
+  system: "SYSTEM PROMPT",
+  cacheSystem: true,
+  messages: [{ role: "user", content: "hello" }],
+  tools: [{ name: "memory_search", description: "search", inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } }],
+  maxTokens: 1024,
+};
+
+describe("request body on the wire", () => {
+  test("model, max_tokens, thinking disabled, cached system block, tools as input_schema", async () => {
+    const { fetch, bodies } = scripted([{ content: [{ type: "text", text: "hi" }] }]);
+    const c = createAnthropicModelClient({ model: "claude-sonnet-4-6", apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });
+    await complete(c, REQ);
+    const b = bodies[0]!;
+    expect(b["model"]).toBe("claude-sonnet-4-6");
+    expect(b["max_tokens"]).toBe(1024);
+    expect(b["thinking"]).toEqual({ type: "disabled" });
+    expect(b["system"]).toEqual([{ type: "text", text: "SYSTEM PROMPT", cache_control: { type: "ephemeral" } }]);
+    const tools = b["tools"] as Array<{ name: string; input_schema: unknown }>;
+    expect(tools.map((t) => t.name)).toEqual(["memory_search"]);
+    expect(tools[0]!.input_schema).toEqual(REQ.tools![0]!.inputSchema);
+    expect(b["tool_choice"] === undefined || (b["tool_choice"] as { type: string }).type === "auto").toBe(true);
+  });
+
+  test("thinking option fits the model (AI SDK rewrites disabled where the API would 400)", async () => {
+    const cases: Array<[string, unknown]> = [
+      ["claude-sonnet-4-6", { type: "disabled" }],
+      ["claude-haiku-4-5", { type: "disabled" }],
+      ["claude-sonnet-5-5", { type: "between_tools" }],
+      ["claude-opus-5-5", undefined],
+      ["claude-haiku-5-5", { type: "disabled" }],
+    ];
+    for (const [model, expected] of cases) {
+      const { fetch, bodies } = scripted([{ content: [{ type: "text", text: "hi" }] }]);
+      const c = createAnthropicModelClient({ model, apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });
+      const r = await complete(c, REQ);
+      expect(r.ok).toBe(true);
+      expect({ model, thinking: bodies[0]!["thinking"] }).toEqual({ model, thinking: expected });
+    }
+  });
+
+  test("two text blocks are kept and separated, not glued together", async () => {
+    const { fetch } = scripted([{ content: [{ type: "text", text: "Sure." }, { type: "text", text: "Done." }] }]);
+    const c = createAnthropicModelClient({ model: "m", apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });
+    const r = await complete(c, REQ);
+    expect(r.ok && r.text).toBe("Sure.\n\nDone.");
+  });
+
+  test("toolChoice none keeps tools declared and sends tool_choice {type:none}", async () => {
+    const { fetch, bodies } = scripted([{ content: [{ type: "text", text: "final" }] }]);
+    const c = createAnthropicModelClient({ model: "m", apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });
+    await complete(c, { ...REQ, toolChoice: "none" });
+    expect((bodies[0]!["tools"] as unknown[]).length).toBe(1);
+    expect(bodies[0]!["tool_choice"]).toEqual({ type: "none" });
+  });
+
+  test("assistant tool calls and tool results map to tool_use / tool_result blocks", async () => {
+    const { fetch, bodies } = scripted([{ content: [{ type: "text", text: "ok" }] }]);
+    const c = createAnthropicModelClient({ model: "m", apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });
+    await complete(c, {
+      ...REQ,
+      messages: [
+        { role: "user", content: "hi" },
+        { role: "assistant", content: "", toolCalls: [{ id: "tu1", name: "memory_search", input: { query: "q" } }] },
+        { role: "tool", results: [{ callId: "tu1", name: "memory_search", content: "{\"ok\":true}" }] },
+      ],
+    });
+    const msgs = bodies[0]!["messages"] as Array<{ role: string; content: Array<Record<string, unknown>> }>;
+    expect(msgs[1]!.content).toEqual([{ type: "tool_use", id: "tu1", name: "memory_search", input: { query: "q" } }]);
+    expect(msgs[2]!.role).toBe("user");
+    expect(msgs[2]!.content[0]).toMatchObject({ type: "tool_result", tool_use_id: "tu1", content: "{\"ok\":true}" });
+  });
+
+  test("the resolved key (not the explicit one) reaches x-api-key when apiKey is omitted", async () => {
+    let seen: string | null = null;
+    const fetch = fakeAnthropicFetch({ messages: { create: () => ({ content: [{ type: "text", text: "x" }] }) } }, { onApiKey: (k) => { seen = k; } });
+    const c = createAnthropicModelClient({
+      model: "m",
+      fetch,
+      maxRetries: 0,
+      resolverOpts: { keychainGet: () => ({ ok: true, value: "sk-ant-test-from-keychain" }) },
+    });
+    const { _resetMemo } = await import("../../secrets/cloud-secrets.js");
+    _resetMemo();
+    try {
+      const r = await complete(c, REQ);
+      expect(r.ok).toBe(true);
+      expect(seen === "sk-ant-test-from-keychain").toBe(true);
+    } finally {
+      _resetMemo();
+    }
+  });
+});
+
+describe("stream → events", () => {
+  test("text, tool calls, stop reason and usage (cache tokens separated)", async () => {
+    const { fetch } = scripted([
+      {
+        content: [{ type: "text", text: "Let me look." }, { type: "tool_use", id: "tu9", name: "memory_search", input: { query: "blue" } }],
+        stop_reason: "tool_use",
+        usage: { input_tokens: 100, output_tokens: 7, cache_read_input_tokens: 40, cache_creation_input_tokens: 5 },
+      },
+    ]);
+    const c = createAnthropicModelClient({ model: "m", apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });
+    const r = await complete(c, REQ);
+    expect(r).toEqual({
+      ok: true,
+      text: "Let me look.",
+      toolCalls: [{ id: "tu9", name: "memory_search", input: { query: "blue" } }],
+      stopReason: "tool_use",
+      usage: { inputTokens: 100, outputTokens: 7, cacheReadTokens: 40, cacheWriteTokens: 5 },
+    });
+  });
+
+  test("toolChoice none + a stray tool call: keep the text, drop the call, no error", async () => {
+    const { fetch } = scripted([
+      { content: [{ type: "text", text: "Final answer." }, { type: "tool_use", id: "x", name: "memory_search", input: { query: "q" } }], stop_reason: "tool_use" },
+    ]);
+    const c = createAnthropicModelClient({ model: "m", apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });
+    const r = await complete(c, { ...REQ, toolChoice: "none" });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.text).toBe("Final answer.");
+      expect(r.toolCalls).toEqual([]);
+    }
+  });
+});
+
+describe("errors are typed events, never throws", () => {
+  function failing(status: number | undefined) {
+    return fakeAnthropicFetch({
+      messages: {
+        create: () => {
+          throw Object.assign(new Error("boom"), status === undefined ? {} : { status });
+        },
+      },
+    });
+  }
+  test.each([
+    [401, "auth", "invalid/missing API key"],
+    [429, "rate_limit", "rate limited"],
+    [500, "unavailable", "provider unavailable"],
+    [undefined, "unavailable", "provider unavailable"],
+  ] as const)("HTTP %p → %s", async (status, kind, detail) => {
+    const c = createAnthropicModelClient({ model: "m", apiKey: "sk-ant-test-x", fetch: failing(status), maxRetries: 0 });
+    expect(await complete(c, REQ)).toEqual({ ok: false, kind, detail });
+  });
+
+  test("empty key: no network call, named auth error", async () => {
+    let called = false;
+    const fetch = fakeAnthropicFetch({ messages: { create: () => { called = true; return { content: [] }; } } });
+    const err = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const c = createAnthropicModelClient({ model: "m", apiKey: "", fetch, maxRetries: 0 });
+      const r = await complete(c, REQ);
+      expect(called).toBe(false);
+      expect(r.ok).toBe(false);
+      if (!r.ok) {
+        expect(r.kind).toBe("auth");
+        expect(r.detail).toContain("ANTHROPIC_API_KEY");
+      }
+    } finally {
+      err.mockRestore();
+    }
+  });
+
+  test("a failed call never prints the prompt or the key (the SDK's default error log is off)", async () => {
+    const logged: string[] = [];
+    const spies = (["error", "log", "warn", "info"] as const).map((m) =>
+      spyOn(console, m).mockImplementation((...a: unknown[]) => { logged.push(a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ")); }),
+    );
+    try {
+      const c = createAnthropicModelClient({ model: "m", apiKey: "sk-ant-test-secret", fetch: failing(401), maxRetries: 0 });
+      await complete(c, { ...REQ, messages: [{ role: "user", content: "MY PRIVATE MEMORY" }] });
+    } finally {
+      for (const s of spies) s.mockRestore();
+    }
+    const all = logged.join("\n");
+    expect(all).not.toContain("MY PRIVATE MEMORY");
+    expect(all).not.toContain("SYSTEM PROMPT");
+    expect(all).not.toContain("sk-ant-test-secret");
+  });
+});

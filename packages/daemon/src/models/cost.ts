@@ -1,0 +1,101 @@
+/**
+ * Per-call cost record (ADR-0019 §6; Phase 2 spec S1).
+ *
+ * Every model call produces exactly one record: role, provider, model, token
+ * counts, estimated USD, latency, ok. NEVER prompt text or user content.
+ */
+import type { ModelClient, ModelRef, ModelRole, ModelUsage } from "./types.js";
+import { ZERO_USAGE } from "./types.js";
+
+/** USD per million tokens (Anthropic first-party list prices, checked 2026-12-09; cache write = 1.25x input). */
+export interface ModelPrice {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+/**
+ * Keyed by `${provider}:${model}`. An unknown model costs `null` (raw tokens are still recorded).
+ * Flat base-tier prices: a long-context surcharge tier (e.g. Haiku 5.5 above 100K prompt
+ * tokens) is not modelled, so estUsd runs low for very large prompts.
+ */
+export const PRICE_TABLE: Readonly<Record<string, ModelPrice>> = {
+  "anthropic:claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+  "anthropic:claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+  "anthropic:claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+};
+
+export function estimateUsd(ref: ModelRef, usage: ModelUsage): number | null {
+  const price = PRICE_TABLE[`${ref.provider}:${ref.model}`];
+  if (!price) return null;
+  const usd =
+    (usage.inputTokens * price.input +
+      usage.outputTokens * price.output +
+      usage.cacheReadTokens * price.cacheRead +
+      usage.cacheWriteTokens * price.cacheWrite) /
+    1_000_000;
+  return Math.round(usd * 1_000_000) / 1_000_000; // micro-dollar precision
+}
+
+export interface CostRecord {
+  ts: number;
+  role: ModelRole;
+  provider: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  estUsd: number | null;
+  latencyMs: number;
+  ok: boolean;
+}
+
+export type CostSink = (record: CostRecord) => void;
+
+/** Default sink: one structured log line per call. Contains no prompt or user content. */
+export const logCostSink: CostSink = (r) => {
+  console.log("[model-cost]", JSON.stringify(r));
+};
+
+/**
+ * Wrap any ModelClient so every call emits one CostRecord, success or failure.
+ * Vendor-agnostic: works for every adapter. `now` is injectable for tests.
+ */
+export function withCostRecording(
+  client: ModelClient,
+  role: ModelRole,
+  sink: CostSink = logCostSink,
+  now: () => number = Date.now,
+): ModelClient {
+  return {
+    ref: client.ref,
+    capabilities: client.capabilities,
+    async *stream(req, signal) {
+      const started = now();
+      let usage: ModelUsage = ZERO_USAGE;
+      let ok = false;
+      try {
+        for await (const ev of client.stream(req, signal)) {
+          if (ev.type === "done") {
+            usage = ev.usage;
+            ok = true;
+          }
+          yield ev;
+        }
+      } finally {
+        sink({
+          ts: started,
+          role,
+          provider: client.ref.provider,
+          model: client.ref.model,
+          ...usage,
+          estUsd: estimateUsd(client.ref, usage),
+          latencyMs: now() - started,
+          ok,
+        });
+      }
+    },
+  };
+}

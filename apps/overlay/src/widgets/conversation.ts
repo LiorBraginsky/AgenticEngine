@@ -36,12 +36,12 @@ export function renderConversation(host: HTMLElement, turns: readonly Turn[], on
   const list = document.createElement("div");
   list.className = "text-reply-content conversation";
   const visible = turns.slice(-MAX_VISIBLE_TURNS);
-  const lastEngine = visible.map((t) => t.role).lastIndexOf("engine");
+  // Everything before the latest user prompt is history; the latest exchange stays bright.
+  const lastUser = visible.map((t) => t.role).lastIndexOf("user");
   visible.forEach((turn, i) => {
     const el = document.createElement("div");
     el.className = `turn turn-${turn.role}`;
-    if (turn.role === "engine" && i < lastEngine) el.classList.add("turn-past");
-    if (turn.role === "user" && i < lastEngine - 1) el.classList.add("turn-past");
+    if (i < lastUser) el.classList.add("turn-past");
     el.textContent = turn.text;
     list.appendChild(el);
   });
@@ -56,6 +56,42 @@ export function renderConversation(host: HTMLElement, turns: readonly Turn[], on
 export function appendTurn(turns: readonly Turn[], role: TurnRole, text: string): Turn[] {
   const trimmed = text.trim();
   return trimmed === "" ? [...turns] : [...turns, { role, text: trimmed }];
+}
+
+/**
+ * The current thread as the widget shows it. The prompt arrives with the loader and
+ * becomes a turn when the reply comes, whatever kind it is (text or picker), so the
+ * view matches the thread the daemon keeps.
+ */
+export class ConversationLog {
+  private turnsInternal: Turn[] = [];
+  private pending: string | undefined;
+
+  get turns(): readonly Turn[] { return this.turnsInternal; }
+
+  /** A request was sent. A prompt left over from a reply-less turn is dropped. */
+  requestSent(prompt: unknown): void {
+    this.pending = typeof prompt === "string" ? prompt : undefined;
+  }
+
+  private flushPrompt(): void {
+    if (this.pending !== undefined) this.turnsInternal = appendTurn(this.turnsInternal, "user", this.pending);
+    this.pending = undefined;
+  }
+
+  /** A picker answered the prompt: keep the prompt in the thread. */
+  pickerShown(): void { this.flushPrompt(); }
+
+  textShown(content: string): readonly Turn[] {
+    this.flushPrompt();
+    this.turnsInternal = appendTurn(this.turnsInternal, "engine", content);
+    return this.turnsInternal;
+  }
+
+  reset(): void {
+    this.turnsInternal = [];
+    this.pending = undefined;
+  }
 }
 
 /** main → widget Tauri event: the conversation was dismissed, a new thread starts (CM-03). Intra-app only. */

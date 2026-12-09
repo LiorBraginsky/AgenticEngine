@@ -50,3 +50,14 @@ test("back returns to the previous step", () => {
   click(host, ".ob-back");
   expect(host.querySelector(".onboarding-card")!.getAttribute("data-step")).toBe("0");
 });
+
+test("onRender fires after every step change so the window can be resized", () => {
+  const host = makeHost();
+  let renders = 0;
+  renderOnboarding(host, DEFAULT_PRESENCE, { onDone: () => {}, onRender: () => { renders += 1; } });
+  expect(renders).toBe(1);
+  click(host, ".ob-next");
+  click(host, '.ob-choice[data-choice="ember"]');
+  click(host, ".ob-back");
+  expect(renders).toBe(4);
+});

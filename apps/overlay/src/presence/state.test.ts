@@ -3,6 +3,7 @@ import {
   BUSY_AFTER_MS,
   formatElapsed,
   initialPresence,
+  presenceStripVisible,
   presenceView,
   reducePresence,
   type PresenceEvent,
@@ -78,4 +79,19 @@ test("formatElapsed renders m:ss", () => {
   expect(formatElapsed(9_999)).toBe("0:09");
   expect(formatElapsed(125_000)).toBe("2:05");
   expect(formatElapsed(-5)).toBe("0:00");
+});
+
+describe("presence strip visibility", () => {
+  const idle = { state: "idle", label: "", elapsedMs: 0 } as const;
+  const thinking = { state: "thinking", label: "Thinking…", elapsedMs: 0 } as const;
+  const speaking = { state: "speaking", label: "", elapsedMs: 0 } as const;
+  test("hidden over an idle answer, shown while waiting or active", () => {
+    expect(presenceStripVisible(idle, false, false)).toBe(false);
+    expect(presenceStripVisible(idle, false, true)).toBe(true);
+    expect(presenceStripVisible(speaking, false, false)).toBe(true);
+  });
+  test("voice-only shows only text labels, never a bare visual", () => {
+    expect(presenceStripVisible(speaking, true, false)).toBe(false);
+    expect(presenceStripVisible(thinking, true, true)).toBe(true);
+  });
 });

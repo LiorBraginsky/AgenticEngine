@@ -98,3 +98,13 @@ export function presenceView(model: PresenceModel, now: number): PresenceView {
   };
   return { state: model.state, label: labels[model.state], elapsedMs };
 }
+
+/**
+ * Whether the widget's presence strip is shown. While waiting (loader) it is the card;
+ * otherwise only when the Engine is doing something (an idle strip over an answer is noise).
+ * Voice-only shows nothing but a text label (ADR-0023 §1).
+ */
+export function presenceStripVisible(view: PresenceView, voiceOnly: boolean, waiting: boolean): boolean {
+  const active = waiting || view.state !== "idle";
+  return active && !(voiceOnly && view.label === "");
+}

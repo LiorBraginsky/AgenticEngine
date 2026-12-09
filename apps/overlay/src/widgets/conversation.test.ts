@@ -1,5 +1,5 @@
-import { test, expect } from "bun:test";
-import { appendTurn, MAX_VISIBLE_TURNS, renderConversation, type Turn } from "./conversation.js";
+import { test, expect, describe } from "bun:test";
+import { appendTurn, ConversationLog, MAX_VISIBLE_TURNS, renderConversation, type Turn } from "./conversation.js";
 
 function makeHost(): HTMLElement {
   const host = document.createElement("div");
@@ -58,4 +58,57 @@ test("re-render replaces the card", () => {
 test("appendTurn trims and skips empty text", () => {
   expect(appendTurn([], "user", "  hi  ")).toEqual([{ role: "user", text: "hi" }]);
   expect(appendTurn([], "engine", "   ")).toEqual([]);
+});
+
+test("several answers to one prompt keep that prompt bright", () => {
+  const host = makeHost();
+  renderConversation(host, [
+    { role: "user", text: "old" },
+    { role: "engine", text: "old answer" },
+    { role: "user", text: "Q" },
+    { role: "engine", text: "part 1" },
+    { role: "engine", text: "part 2" },
+  ]);
+  const past = [...host.querySelectorAll(".turn-past")].map((t) => t.textContent);
+  expect(past).toEqual(["old", "old answer"]);
+});
+
+describe("ConversationLog", () => {
+  test("prompt from the loader becomes a turn when the text answer arrives", () => {
+    const log = new ConversationLog();
+    log.requestSent("hello");
+    expect(log.turns).toEqual([]);
+    expect(log.textShown("hi!")).toEqual([
+      { role: "user", text: "hello" },
+      { role: "engine", text: "hi!" },
+    ]);
+  });
+
+  test("a picker reply keeps its prompt in the thread", () => {
+    const log = new ConversationLog();
+    log.requestSent("pick a colour");
+    log.pickerShown();
+    log.requestSent("why that one?");
+    log.textShown("It matches your theme.");
+    expect(log.turns.map((t) => t.text)).toEqual(["pick a colour", "why that one?", "It matches your theme."]);
+  });
+
+  test("a reply-less request does not leak its prompt into the next turn", () => {
+    const log = new ConversationLog();
+    log.requestSent("lost");
+    log.requestSent("kept");
+    log.textShown("ok");
+    expect(log.turns.map((t) => t.text)).toEqual(["kept", "ok"]);
+  });
+
+  test("non-string prompt is ignored; reset clears everything", () => {
+    const log = new ConversationLog();
+    log.requestSent({ evil: true });
+    log.textShown("a");
+    expect(log.turns).toEqual([{ role: "engine", text: "a" }]);
+    log.requestSent("x");
+    log.reset();
+    log.textShown("b");
+    expect(log.turns).toEqual([{ role: "engine", text: "b" }]);
+  });
 });

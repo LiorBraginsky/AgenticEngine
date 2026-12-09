@@ -15,6 +15,8 @@ export interface OnboardingCallbacks {
   onPrefChange?: (pref: PresencePref) => void;
   /** Finished or skipped. `pref` is the final pick. */
   onDone: (pref: PresencePref) => void;
+  /** After every (re)draw: steps differ in height, so the window must be resized. */
+  onRender?: () => void;
 }
 
 export const ONBOARDING_STEPS = 3;
@@ -139,6 +141,7 @@ export function renderOnboarding(host: HTMLElement, initial: PresencePref, cb: O
     card.appendChild(nav);
 
     host.appendChild(card);
+    cb.onRender?.();
   };
 
   draw();

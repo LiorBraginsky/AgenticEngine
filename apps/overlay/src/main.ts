@@ -24,7 +24,7 @@ import type { StatusVariant } from "./widgets/status.js";
 import { mountPresence } from "./presence/render.js";
 import { getPresencePref, nextPresencePref, parsePresencePref, setPresencePref, type PresencePref } from "./presence/prefs.js";
 import { CHARACTERS, MODE_LABELS } from "./presence/presets.js";
-import { EV_PRESENCE_PREF } from "./presence/events.js";
+import { EV_PRESENCE, EV_PRESENCE_PREF } from "./presence/events.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
@@ -391,8 +391,10 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
           // "loader" / undefined: session ended before content — hide immediately.
           hidePanel().catch(() => {});
           if (lastRenderKind !== "cancelled") {
-            // No cancel card is showing — tear down immediately.
+            // No cancel card is showing — tear down immediately, and end the widget's
+            // "thinking" presence (otherwise its busy clock keeps ticking while hidden).
             hideWidgetWindow().catch(() => {/* ignore */});
+            emitTo(WIDGET_LABEL, EV_PRESENCE, { type: "settled" }).catch(() => {/* ignore */});
             lastRenderKind = undefined;
           }
           // For "cancelled": keep lastRenderKind so the EV_CANCEL hide callback

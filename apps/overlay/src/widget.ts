@@ -4,11 +4,17 @@ import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalPosition, LogicalSize } from "@tauri-apps/api/dpi";
 import type { ColorPickerPrimitive, ColorSwatch } from "@agentic/protocol";
 import { renderColorPicker, renderConfirmation } from "./widgets/color-picker.js";
-import { appendTurn, EV_CONVERSATION_RESET, renderConversation, type Turn } from "./widgets/conversation.js";
+import { ConversationLog, EV_CONVERSATION_RESET, renderConversation } from "./widgets/conversation.js";
 import { renderStatus } from "./widgets/status.js";
 import type { StatusVariant } from "./widgets/status.js";
 import { clampWidgetHeight } from "./lifecycle/measure-height.js";
-import { initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
+import {
+  initialPresence,
+  presenceStripVisible,
+  presenceView,
+  reducePresence,
+  type PresenceEvent,
+} from "./presence/state.js";
 import { mountPresence } from "./presence/render.js";
 import {
   getPresencePref,
@@ -62,10 +68,7 @@ function renderPresence(): void {
   presence.update(view);
   const loaderMode = currentMode === "loader";
   strip.classList.toggle("as-card", loaderMode);
-  // Show the strip while the Engine is doing something; an idle strip over an answer is noise.
-  // Voice-only shows nothing but the text label (ADR-0023 §1).
-  const visible = loaderMode || view.state !== "idle";
-  strip.hidden = !visible || (presencePref.mode === "voice-only" && view.label === "");
+  strip.hidden = !presenceStripVisible(view, presencePref.mode === "voice-only", loaderMode);
 }
 
 function presenceEvent(event: PresenceEvent): void {
@@ -83,8 +86,7 @@ function presenceEvent(event: PresenceEvent): void {
 }
 
 // ── Conversation (current thread) ──────────────────────────────────────────
-let turns: Turn[] = [];
-let pendingPrompt: string | undefined;
+const conversation = new ConversationLog();
 
 // Width must match tauri.conf.json width:360 and main.ts WIDGET_WIDTH_LOGICAL.
 // Height-only resize keeps computeWidgetX() (right-anchor) correct without
@@ -162,7 +164,9 @@ function resizeToContent(): void {
 }
 
 void listen<{ picker: ColorPickerPrimitive }>(EV_SHOW, (event) => {
+  finishOnboardingIfOpen();
   currentMode = "picker";
+  conversation.pickerShown();
   presenceEvent({ type: "content-shown" });
   // C2: focus the document so Escape keydown is received.
   // The widget window is declared focus:false in tauri.conf.json (so it doesn't
@@ -188,12 +192,11 @@ void listen<{ picker: ColorPickerPrimitive }>(EV_SHOW, (event) => {
 // Display-only text reply, shown as the conversation so far (user prompt + answers).
 // × and Escape dismiss it (and main.ts starts a new conversation).
 void listen<{ content: string }>(EV_SHOW_TEXT, (event) => {
+  finishOnboardingIfOpen();
   currentMode = "text";
   // Focus the body so Escape keydown is received (mirrors the picker path above).
   document.body.focus();
-  if (pendingPrompt !== undefined) turns = appendTurn(turns, "user", pendingPrompt);
-  pendingPrompt = undefined;
-  turns = appendTurn(turns, "engine", String(event.payload.content));
+  const turns = conversation.textShown(String(event.payload.content));
   renderConversation(content, turns, () => {
     void emit(EV_TEXT_DISMISS);
   });
@@ -205,9 +208,9 @@ void listen<{ content: string }>(EV_SHOW_TEXT, (event) => {
 // presence strip is the card ("Thinking…", then "Still working · 0:42": busy, not error).
 // "until-replaced" — no timer here; main.ts manages the lifecycle.
 void listen<{ prompt?: unknown }>(EV_SHOW_LOADER, (event) => {
+  finishOnboardingIfOpen();
   currentMode = "loader";
-  const prompt = event.payload?.prompt;
-  pendingPrompt = typeof prompt === "string" ? prompt : undefined;
+  conversation.requestSent(event.payload?.prompt);
   content.replaceChildren();
   presenceEvent({ type: "request-sent" });
   resizeToContent();
@@ -215,8 +218,7 @@ void listen<{ prompt?: unknown }>(EV_SHOW_LOADER, (event) => {
 
 // main.ts started a new conversation (dismiss): forget the shown turns.
 void listen(EV_CONVERSATION_RESET, () => {
-  turns = [];
-  pendingPrompt = undefined;
+  conversation.reset();
   presenceEvent({ type: "settled" });
 });
 
@@ -238,6 +240,7 @@ void listen<unknown>(EV_PRESENCE_PREF, (event) => {
 // main.ts drives the dismiss timer via HideScheduler (not here).
 void listen<{ variant: StatusVariant; message: string }>(EV_SHOW_STATUS, (event) => {
   const { variant, message } = event.payload;
+  finishOnboardingIfOpen();
   currentMode = variant;
   renderStatus(content, variant, message);
   presenceEvent({ type: "settled" });
@@ -263,6 +266,19 @@ document.addEventListener("keydown", (e: KeyboardEvent) => {
 
 // ── First run ──────────────────────────────────────────────────────────────
 // Shown once, centred, in this window (it already has show/position/size rights).
+/** Save the current choice and never show onboarding again. */
+function completeOnboarding(): void {
+  presencePref = setPresencePref(localStorage, presencePref);
+  markOnboarded(localStorage);
+  presence.setPref(presencePref);
+  void emit(EV_PRESENCE_PREF, presencePref);
+}
+
+/** A request arrived while onboarding was open: keep the pick, let the answer take over. */
+function finishOnboardingIfOpen(): void {
+  if (currentMode === "onboarding") completeOnboarding();
+}
+
 async function showOnboarding(): Promise<void> {
   currentMode = "onboarding";
   renderOnboarding(content, presencePref, {
@@ -270,26 +286,23 @@ async function showOnboarding(): Promise<void> {
       presencePref = p;
       presence.setPref(p);
     },
-    onDone: (p) => {
-      presencePref = setPresencePref(localStorage, p);
-      markOnboarded(localStorage);
-      presence.setPref(presencePref);
-      void emit(EV_PRESENCE_PREF, presencePref);
-      if (currentMode === "onboarding") {
-        currentMode = undefined;
-        content.replaceChildren();
-        void getCurrentWindow().hide();
-      }
+    // presencePref, not the card's copy: ⌘. in the panel may have changed it meanwhile.
+    onDone: () => {
+      if (currentMode !== "onboarding") return;
+      completeOnboarding();
+      currentMode = undefined;
+      content.replaceChildren();
+      void getCurrentWindow().hide();
     },
+    onRender: resizeToContent,
   });
-  resizeToContent();
   const win = getCurrentWindow();
   try {
     const monitor = await currentMonitor();
     if (monitor !== null) {
       const sf = monitor.scaleFactor;
       const x = monitor.workArea.position.x / sf + (monitor.workArea.size.width / sf - WIDGET_WIDTH_LOGICAL) / 2;
-      const y = monitor.workArea.position.y / sf + monitor.workArea.size.height / sf * 0.18;
+      const y = monitor.workArea.position.y / sf + (monitor.workArea.size.height / sf) * 0.18;
       await win.setPosition(new LogicalPosition(Math.round(x), Math.round(y)));
     }
   } catch {

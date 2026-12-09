@@ -157,7 +157,7 @@ async function dispatchTool(
     return { ok: false, code: "not_in_view", message: "Unknown memory tool." };
   } catch (err) {
     console.error(
-      "[anthropic-provider] memory tool threw (should not happen):",
+      "[llm-agent-provider] memory tool threw (should not happen):",
       err instanceof Error ? err.message : err,
     );
     // review FIX 5: branch the fallback code on the tool name — `stale_target`
@@ -279,81 +279,81 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       // review FIX 4: tool-capable turns get a larger budget (1024 vs 512) because
       // tool-call JSON shares it with the reply text.
       try {
-      for (;;) {
-        const res = await complete(model, {
-          system: systemPromptText,
-          // Prompt caching on the system prompt (R2). The tiny prompt is below the
-          // provider's cache minimum, so this is a documented no-op today.
-          cacheSystem: true,
-          messages: convo,
-          // review FIX 1 (BLOCKER): `tools` must stay declared for the ENTIRE turn once
-          // useTools is true (Anthropic 400s a convo holding tool calls with no `tools`).
-          // The forced-final round uses toolChoice "none" instead of dropping `tools`.
-          ...(useTools ? { tools: toolsParam } : {}),
-          ...(useTools && !requestTools ? { toolChoice: "none" as const } : {}),
-          maxTokens: useTools ? 1024 : 512,
-        });
+        for (;;) {
+          const res = await complete(model, {
+            system: systemPromptText,
+            // Prompt caching on the system prompt (R2). The tiny prompt is below the
+            // provider's cache minimum, so this is a documented no-op today.
+            cacheSystem: true,
+            messages: convo,
+            // review FIX 1 (BLOCKER): `tools` must stay declared for the ENTIRE turn once
+            // useTools is true (providers such as Anthropic 400 a convo holding tool calls with no `tools`).
+            // The forced-final round uses toolChoice "none" instead of dropping `tools`.
+            ...(useTools ? { tools: toolsParam } : {}),
+            ...(useTools && !requestTools ? { toolChoice: "none" as const } : {}),
+            maxTokens: useTools ? 1024 : 512,
+          });
 
-        if (!res.ok) {
-          console.error(`[${opts.id}] model error:`, res.kind, res.detail);
-          return fail(res.detail);
-        }
+          if (!res.ok) {
+            console.error(`[${opts.id}] model error:`, res.kind, res.detail);
+            return fail(res.detail);
+          }
 
-        if (!requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0) {
-          // review FIX 4 (residual): a `max_tokens` truncation mid-tool-generation can land
-          // here with empty text; the empty-guard below is the minimal hardening.
-          replyText = res.text;
-          break;
-        }
+          if (!requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0) {
+            // review FIX 4 (residual): a `max_tokens` truncation mid-tool-generation can land
+            // here with empty text; the empty-guard below is the minimal hardening.
+            replyText = res.text;
+            break;
+          }
 
-        convo.push({ role: "assistant", content: res.text, toolCalls: res.toolCalls });
-        // hybrid-05: SEQUENTIAL await loop — cap-counting is order-dependent (the shared
-        // turnCtx counters mutate per call), so parallel dispatch is not safe.
-        const results: Array<{ callId: string; name: string; content: string }> = [];
-        for (const tu of res.toolCalls) {
-          const result = await dispatchTool(tu.name, tu.input, port!, turnCtx!);
-          if (result.ok && result.action === "search") {
-            // MEMORY_DEBUG `search` channel (hybrid-05, spec §3.6 D6b): reads have NO audit
-            // event, so this line is the only observability.
-            const { scope, query } = searchDebugFields(tu.input);
-            memDebug("search", {
-              threadId: turnCtx!.threadId,
-              scope,
-              query: previewStr(query),
-              resultCount: result.results.length,
-              withheldCount: result.results.filter((r) => r.withheld).length,
-            });
-          } else {
-            // MEMORY_DEBUG `action` channel (chunk 2c-03, spec §3.9): one line per result.
-            memDebug("action", {
-              threadId: turnCtx!.threadId,
-              tool: tu.name,
-              outcome: result.ok ? "applied" : `refused-${result.code}`,
-              ...(result.ok && result.factId !== undefined ? { factId: result.factId } : {}),
-              factPreview: previewStr(actionInputPreview(tu.name, tu.input)),
-            });
-            // review-gate FIX 5: a memory_search REFUSAL still gets a `search`-channel line.
-            if (tu.name === "memory_search" && !result.ok) {
+          convo.push({ role: "assistant", content: res.text, toolCalls: res.toolCalls });
+          // hybrid-05: SEQUENTIAL await loop — cap-counting is order-dependent (the shared
+          // turnCtx counters mutate per call), so parallel dispatch is not safe.
+          const results: Array<{ callId: string; name: string; content: string }> = [];
+          for (const tu of res.toolCalls) {
+            const result = await dispatchTool(tu.name, tu.input, port!, turnCtx!);
+            if (result.ok && result.action === "search") {
+              // MEMORY_DEBUG `search` channel (hybrid-05, spec §3.6 D6b): reads have NO audit
+              // event, so this line is the only observability.
               const { scope, query } = searchDebugFields(tu.input);
               memDebug("search", {
                 threadId: turnCtx!.threadId,
                 scope,
                 query: previewStr(query),
-                resultCount: 0,
-                refused: result.code,
+                resultCount: result.results.length,
+                withheldCount: result.results.filter((r) => r.withheld).length,
               });
+            } else {
+              // MEMORY_DEBUG `action` channel (chunk 2c-03, spec §3.9): one line per result.
+              memDebug("action", {
+                threadId: turnCtx!.threadId,
+                tool: tu.name,
+                outcome: result.ok ? "applied" : `refused-${result.code}`,
+                ...(result.ok && result.factId !== undefined ? { factId: result.factId } : {}),
+                factPreview: previewStr(actionInputPreview(tu.name, tu.input)),
+              });
+              // review-gate FIX 5: a memory_search REFUSAL still gets a `search`-channel line.
+              if (tu.name === "memory_search" && !result.ok) {
+                const { scope, query } = searchDebugFields(tu.input);
+                memDebug("search", {
+                  threadId: turnCtx!.threadId,
+                  scope,
+                  query: previewStr(query),
+                  resultCount: 0,
+                  refused: result.code,
+                });
+              }
             }
+            results.push({ callId: tu.id, name: tu.name, content: serializeToolResult(result) });
           }
-          results.push({ callId: tu.id, name: tu.name, content: serializeToolResult(result) });
-        }
-        convo.push({ role: "tool", results });
+          convo.push({ role: "tool", results });
 
-        rounds++;
-        // C1 backstop (spec §3.6 D6b): bound tool-executing rounds at write-cap + read-cap;
-        // the port's per-tool caps are the real terminators. This ONLY flips requestTools
-        // (→ toolChoice "none"), never the presence of `tools`.
-        if (rounds >= MEMORY_ACTIONS_MAX_PER_TURN + MEMORY_SEARCH_MAX_PER_TURN) requestTools = false;
-      }
+          rounds++;
+          // C1 backstop (spec §3.6 D6b): bound tool-executing rounds at write-cap + read-cap;
+          // the port's per-tool caps are the real terminators. This ONLY flips requestTools
+          // (→ toolChoice "none"), never the presence of `tools`.
+          if (rounds >= MEMORY_ACTIONS_MAX_PER_TURN + MEMORY_SEARCH_MAX_PER_TURN) requestTools = false;
+        }
       } catch (err: unknown) {
         // Never-throw port (gotcha #9): ModelClient streams never throw, so this is a backstop.
         console.error(`[${opts.id}] unexpected error:`, err instanceof Error ? `${err.name}: ${err.message}` : err);

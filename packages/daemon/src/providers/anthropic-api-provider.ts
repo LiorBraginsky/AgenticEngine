@@ -14,9 +14,6 @@ import { withCostRecording } from "../models/cost.js";
 import { roleModelRef } from "../models/config.js";
 import { createLlmAgentProvider } from "./llm-agent-provider.js";
 
-export { formatShowTextEnvelopes, formatErrorEnd } from "./llm-agent-provider.js";
-export { classifyAnthropicError } from "../models/adapters/anthropic.js";
-
 export interface AnthropicProviderOptions {
   /** Truthy → used verbatim (resolver NOT called). "" → missing-key failure, no network call. */
   apiKey?: string;

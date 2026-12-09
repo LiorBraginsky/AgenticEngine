@@ -10,8 +10,7 @@ import type { MemoryActionPort } from "../memory/memory-action-port.js";
  * @param env - Injectable env record (defaults to Bun.env). Tests pass an
  *   explicit object so they never depend on process env.
  * @param deps - ADR-0016 decision 3 DI seam: a `memoryActionPort`, when present,
- *   is threaded into a freshly-constructed anthropic-api provider (the
- *   `clientFactory` posture) so its `advance()` runs the bounded memory-action
+ *   is threaded into a freshly-constructed anthropic-api provider so its `advance()` runs the bounded memory-action
  *   tool loop. Absent ⇒ the byte-identical singleton (no port, no tools[]).
  *   The mock provider is unaffected either way.
  *

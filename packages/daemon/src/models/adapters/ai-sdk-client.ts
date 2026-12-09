@@ -6,7 +6,7 @@
  * Nothing from the AI SDK crosses `ModelClient`: requests and events are mapped
  * to and from our own types here.
  */
-import { APICallError, RetryError, jsonSchema, streamText, tool, type LanguageModel, type ModelMessage as AiMessage, type ToolSet } from "ai";
+import { APICallError, RetryError, ToolChoiceViolationError, jsonSchema, streamText, tool, type LanguageModel, type ModelMessage as AiMessage, type ToolSet } from "ai";
 import type {
   ModelCapabilities,
   ModelClient,
@@ -78,17 +78,13 @@ function toAiTools(tools: ModelToolDef[]): ToolSet {
   return set;
 }
 
-function toStopReason(finishReason: string, raw: string | undefined): ModelStopReason {
+function toStopReason(finishReason: string): ModelStopReason {
   if (finishReason === "stop") return "end";
   if (finishReason === "tool-calls") return "tool_use";
   if (finishReason === "length") return "max_tokens";
-  if (raw === "tool_use") return "tool_use";
   return "other";
 }
 
-function isToolChoiceViolation(err: unknown): boolean {
-  return err instanceof Error && err.name === "AI_ToolChoiceViolationError";
-}
 
 export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
   return {
@@ -130,7 +126,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
             case "error":
               // toolChoice "none" forced a final answer but the model still produced a
               // tool call: keep the text, drop the call (same as the pre-S1 loop did).
-              if (isToolChoiceViolation(part.error)) {
+              if (ToolChoiceViolationError.isInstance(part.error)) {
                 violatedNone = true;
                 break;
               }
@@ -140,7 +136,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
               const u = part.totalUsage;
               yield {
                 type: "done",
-                stopReason: violatedNone ? "tool_use" : toStopReason(part.finishReason, part.rawFinishReason),
+                stopReason: violatedNone ? "tool_use" : toStopReason(part.finishReason),
                 usage: {
                   inputTokens: u.inputTokenDetails?.noCacheTokens ?? u.inputTokens ?? 0,
                   outputTokens: u.outputTokens ?? 0,

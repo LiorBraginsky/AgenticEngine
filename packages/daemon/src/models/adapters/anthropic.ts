@@ -20,6 +20,8 @@ export interface AnthropicClientOptions {
   maxRetries?: number;
 }
 
+const EMPTY_KEY_DETAIL = "ANTHROPIC_API_KEY not set (tried: none — key was empty string)";
+
 export function classifyAnthropicError(err: unknown): { kind: ModelErrorKind; detail: string } {
   const status = errorStatus(err) ?? statusOf(err);
   if (status === 401 || status === 403) return { kind: "auth", detail: "invalid/missing API key" };
@@ -41,14 +43,11 @@ export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelC
   let cached: { key: string; provider: ReturnType<typeof createAnthropic> } | null = null;
 
   function resolveKey(): { ok: true; key: string } | { ok: false; detail: string } {
-    if (opts.apiKey !== undefined && opts.apiKey !== null) {
-      return opts.apiKey.trim()
-        ? { ok: true, key: opts.apiKey }
-        : { ok: false, detail: "ANTHROPIC_API_KEY not set (tried: none — key was empty string)" };
-    }
-    const resolved = resolveAnthropicKey(opts.resolverOpts);
-    if (resolved.ok && resolved.key.trim()) return { ok: true, key: resolved.key };
-    return { ok: false, detail: resolved.ok ? "ANTHROPIC_API_KEY not set (tried: none — key was empty string)" : resolved.fixHint };
+    const resolved = opts.apiKey !== undefined
+      ? { ok: true as const, key: opts.apiKey }
+      : resolveAnthropicKey(opts.resolverOpts);
+    if (!resolved.ok) return { ok: false, detail: resolved.fixHint };
+    return resolved.key.trim() ? { ok: true, key: resolved.key } : { ok: false, detail: EMPTY_KEY_DETAIL };
   }
 
   return createAiSdkClient({

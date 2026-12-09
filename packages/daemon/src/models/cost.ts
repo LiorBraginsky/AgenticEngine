@@ -15,8 +15,6 @@ export interface ModelPrice {
   cacheWrite: number;
 }
 
-export const PRICES_CHECKED_ON = "2026-12-09";
-
 /** Keyed by `${provider}:${model}`. An unknown model costs `null` (raw tokens are still recorded). */
 export const PRICE_TABLE: Readonly<Record<string, ModelPrice>> = {
   "anthropic:claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
@@ -79,8 +77,6 @@ export function withCostRecording(
           if (ev.type === "done") {
             usage = ev.usage;
             ok = true;
-          } else if (ev.type === "error") {
-            ok = false;
           }
           yield ev;
         }

@@ -25,9 +25,8 @@ describe("opts.apiKey precedence — resolver NOT invoked when apiKey provided",
   test("resolver is not called when opts.apiKey is set (truthy)", async () => {
     let resolverCalled = false;
 
-    // Inject a clientFactory that would record if the key came from keychain;
-    // but the key we provide is the direct opts.apiKey — resolver must not be called.
-    // We also inject a fake client so no network call occurs.
+    // The key we provide is the direct opts.apiKey — the resolver must not be called.
+    // A fake HTTP endpoint records the key that reaches the network; no real call occurs.
     const fakeClient = {
       messages: {
         create: async () => ({
@@ -36,19 +35,15 @@ describe("opts.apiKey precedence — resolver NOT invoked when apiKey provided",
       },
     };
 
-    // Spy: if resolveAnthropicKey were called, it would go through the clientFactory
-    // with an empty key (since ANTHROPIC_API_KEY not in env here). We verify it
-    // never fires at all by checking no keychain Get was attempted.
-    // Since the resolver is injected via ResolveOpts, we instead test the behavior:
-    // when opts.apiKey is "sk-ant-direct", the result must be ok:true with that key
-    // reaching the clientFactory.
-    let clientFactoryCalledWith: string | undefined;
+    // If resolveAnthropicKey ran, it would find no key here (no Keychain, no env) and the
+    // call would fail; ok:true with exactly the injected key on x-api-key proves it did not.
+    let keyAtNetwork: string | undefined;
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-direct-key",
       // Phase 2 S1: the key is asserted where it reaches the network (x-api-key header).
       fetch: fakeAnthropicFetch(fakeClient, {
         onApiKey: (k) => {
-          clientFactoryCalledWith = k ?? undefined;
+          keyAtNetwork = k ?? undefined;
           resolverCalled = false; // would be overwritten if resolver ran
         },
       }),
@@ -58,8 +53,8 @@ describe("opts.apiKey precedence — resolver NOT invoked when apiKey provided",
     const result = await provider.advance(undefined, SESSION_START);
 
     expect(result.ok).toBe(true);
-    // The factory received exactly the injected apiKey
-    expect(clientFactoryCalledWith).toBe("sk-ant-direct-key");
+    // The network saw exactly the injected apiKey
+    expect(keyAtNetwork).toBe("sk-ant-direct-key");
     // No secondary resolver interference
     expect(resolverCalled).toBe(false);
   });

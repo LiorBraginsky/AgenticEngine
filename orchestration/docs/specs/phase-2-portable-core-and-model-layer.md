@@ -97,6 +97,14 @@ direct control of prompt caching, but more code to keep.
 
 ## S2 sketch (heavy; detailed spec before code)
 
+- **Auth methods per provider** (ADR-0019 §7 as amended 2026-12-09): API key, local (no key), and
+  official subscription sign-in where the vendor offers one (first: "Sign in with ChatGPT" plan
+  usage; its terms for open-source vs paid apps are checked before we ship it). The adapter, not
+  the core, knows how a provider authenticates.
+- **Test matrix (Lior: "we test every option"):** every role mapping offered as a choice passes
+  the same contract tests and a small tool-use eval, for each auth method: Anthropic key, OpenAI
+  key, ChatGPT sign-in, a Chinese model via OpenAI-compatible, local Ollama, Google key.
+
 - `SecretStore` interface (`get(name)`, `set(name, value)`, `has(name)`); Mac adapter = Keychain,
   service `agentic-engine`, one account per provider key (`ANTHROPIC_API_KEY` unchanged, plus
   `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `OPENAI_COMPAT_<NAME>_API_KEY`). `.env` stays dev-only.
@@ -129,7 +137,9 @@ direct control of prompt caching, but more code to keep.
 
 ## Decisions for Lior
 
-- **D1. Lanes:** S1 and S4 light, S2 and S3 heavy (table above), or the whole phase heavy.
+- **D1. Lanes — decided 2026-12-09 (Lior):** S1 and S4 light, S2 and S3 heavy, as in the table.
+- **D1b. Connection methods — decided 2026-12-09 (Lior):** the user chooses between subscription,
+  API key and local; we support every option a vendor officially allows and test all of them.
 - **D2. Adapter library:** Vercel AI SDK 7 inside adapters (recommended), or own adapters on the
   official Anthropic + OpenAI SDKs.
 - **D3. Brain default model (S4):** current Sonnet (`claude-sonnet-5-5`), or a cheaper default

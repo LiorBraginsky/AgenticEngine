@@ -18,6 +18,13 @@ export interface StallWatchOptions {
 export const DEFAULT_FIRST_BYTE_MS = 20_000;
 export const DEFAULT_IDLE_MS = 60_000;
 
+/**
+ * A model on this machine (loopback endpoint): silence is compute, not a dead server. A cold
+ * Ollama loads the model and evaluates the prompt before its first byte, and buffers tool
+ * calls until generation ends, so the limits are much wider there.
+ */
+export const LOCAL_STALL: Required<StallWatchOptions> = { firstByteMs: 180_000, idleMs: 180_000 };
+
 function span(ms: number): string {
   return ms >= 1000 ? `${Math.round(ms / 1000)}s` : `${ms}ms`;
 }
@@ -36,7 +43,12 @@ export function findStallError(err: unknown): ModelStallError | undefined {
   return undefined;
 }
 
-function watchBody(body: ReadableStream<Uint8Array>, idleMs: number, abort: (reason: ModelStallError) => void): ReadableStream<Uint8Array> {
+function watchBody(
+  body: ReadableStream<Uint8Array>,
+  idleMs: number,
+  abort: (reason: ModelStallError) => void,
+  done: () => void,
+): ReadableStream<Uint8Array> {
   const reader = body.getReader();
   let timer: ReturnType<typeof setTimeout> | undefined;
   return new ReadableStream<Uint8Array>({
@@ -51,18 +63,23 @@ function watchBody(body: ReadableStream<Uint8Array>, idleMs: number, abort: (rea
           abort(err);
           void reader.cancel(err).catch(() => {});
           controller.error(err);
+          done();
           return;
         }
-        if (next.done) controller.close();
-        else controller.enqueue(next.value);
+        if (next.done) {
+          controller.close();
+          done();
+        } else controller.enqueue(next.value);
       } catch (err: unknown) {
         controller.error(err);
+        done();
       } finally {
         clearTimeout(timer);
       }
     },
     cancel(reason) {
       clearTimeout(timer);
+      done();
       return reader.cancel(reason);
     },
   });
@@ -95,7 +112,12 @@ export function withStallWatch(fetchImpl?: typeof globalThis.fetch, opts: StallW
       outer?.removeEventListener("abort", onOuterAbort);
       return res;
     }
-    const body = watchBody(res.body, idleMs, (reason) => ctrl.abort(reason));
+    const body = watchBody(
+      res.body,
+      idleMs,
+      (reason) => ctrl.abort(reason),
+      () => outer?.removeEventListener("abort", onOuterAbort),
+    );
     return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
   };
   return wrapped as typeof globalThis.fetch;

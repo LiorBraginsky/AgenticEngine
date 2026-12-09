@@ -1,0 +1,70 @@
+import { test, expect } from "bun:test";
+import { defaultSettings, parseSettings } from "./schema.js";
+
+test("defaults follow ADR-0022 and ADR-0020: speak first off, default voices, reply language auto", () => {
+  const s = defaultSettings();
+  expect(s.proactivity).toEqual({ remember: "armed", prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" } });
+  expect(s.voice.stt).toBe("parakeet-tdt-0.6b-v3-uk");
+  expect(s.voice.tts).toEqual({ uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" });
+  expect(s.voice.replyLanguage).toBe("auto");
+  expect(s.models).toEqual({ brain: null, fast: null, memory: null });
+  expect(s.agent).toBe("default");
+});
+
+test("there is no input-language setting: an unknown key is dropped, never stored", () => {
+  const r = parseSettings({ voice: { inputLanguage: "uk" } });
+  expect(r.ok).toBe(true);
+  if (r.ok) expect("inputLanguage" in r.value.voice).toBe(false);
+});
+
+test("a partial (older) file gets defaults for every missing section", () => {
+  const r = parseSettings({ voice: { replyLanguage: "uk" } });
+  expect(r.ok).toBe(true);
+  if (r.ok) {
+    expect(r.value.voice.replyLanguage).toBe("uk");
+    expect(r.value.voice.stt).toBe("parakeet-tdt-0.6b-v3-uk");
+    expect(r.value.presence.mode).toBe("orb");
+  }
+});
+
+test("model refs are checked with the model layer's parser", () => {
+  expect(parseSettings({ models: { brain: "anthropic:claude-haiku-5-5" } }).ok).toBe(true);
+  const bad = parseSettings({ models: { brain: "nonsense" } });
+  expect(bad.ok).toBe(false);
+  const unsupported = parseSettings({ models: { brain: "acme:model-1" } });
+  expect(unsupported.ok).toBe(false);
+});
+
+test("an openai-compat role must name an endpoint defined in settings", () => {
+  expect(parseSettings({ models: { brain: "openai-compat:qwen3:8b@ollama" } }).ok).toBe(true);
+  const r = parseSettings({ models: { brain: "openai-compat:qwen3:8b@lmstudio" } });
+  expect(r).toEqual({ ok: false, issues: ['models.brain: endpoint "lmstudio" is not defined'] });
+});
+
+test("endpoint base URLs: https or loopback http only; localhost and plain http are rejected", () => {
+  const ok = parseSettings({ endpoints: { deepseek: { baseUrl: "https://api.deepseek.com/v1", profile: "generic" } } });
+  expect(ok.ok).toBe(true);
+  for (const baseUrl of ["http://localhost:11434/v1", "http://192.168.1.5:11434/v1", "https://u:p@x.com/v1"]) {
+    expect(parseSettings({ endpoints: { x: { baseUrl, profile: "generic" } } }).ok).toBe(false);
+  }
+  expect(parseSettings({ endpoints: { "Bad Name": { baseUrl: "https://x.com", profile: "generic" } } }).ok).toBe(false);
+});
+
+test("voice ids must exist in the catalogue, at the right stage and language", () => {
+  expect(parseSettings({ voice: { stt: "whisper-large-v3-turbo" } }).ok).toBe(true);
+  expect(parseSettings({ voice: { stt: "kokoro-en" } }).ok).toBe(false);
+  expect(parseSettings({ voice: { tts: { uk: "kokoro-en" } } }).ok).toBe(false);
+  expect(parseSettings({ voice: { tts: { ru: "macos-say" } } }).ok).toBe(true);
+});
+
+test("permissions and quiet hours are validated", () => {
+  expect(parseSettings({ proactivity: { speakFirst: "always" } }).ok).toBe(false);
+  expect(parseSettings({ proactivity: { quietHours: { start: "25:00", end: "08:00" } } }).ok).toBe(false);
+  expect(parseSettings({ proactivity: { speakFirst: "armed" } }).ok).toBe(true);
+});
+
+test("parseSettings never throws on junk", () => {
+  for (const junk of [null, 42, "x", [], { version: 2 }]) {
+    expect(parseSettings(junk).ok).toBe(false);
+  }
+});

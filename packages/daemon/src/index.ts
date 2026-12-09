@@ -28,9 +28,43 @@ import { ConnectorStore } from "./connectors/store.js";
 import { ConnectorManager } from "./connectors/manager.js";
 import { createKeychainConnectorSecrets } from "./connectors/secrets.js";
 import { handleConnectorsHttp, openLinkMacOS, type OpenLinkFn } from "./connectors/http-routes.js";
+import { SettingsStore } from "./settings/store.js";
+import { applySettingsUnderEnv, type LayerResult } from "./settings/env-layer.js";
+import { handleSettingsHttp, isSettingsPath, type KeyState } from "./settings/http-routes.js";
+import { resolveSecret, type ApiKeyName } from "./secrets/cloud-secrets.js";
+import { createSecretStore, type SetResult } from "./secrets/secret-store.js";
 
 export const DAEMON_HOST = "127.0.0.1"; // loopback only (ADR-0003 p.3)
 export const DAEMON_PORT = 7777;
+
+/** <dataDir>: AGENTIC_DATA_DIR, else ~/.agentic-engine (mirrored by lib.rs read_auth_token). */
+export function resolveDataDir(): string {
+  return Bun.env.AGENTIC_DATA_DIR ?? join(homedir(), ".agentic-engine");
+}
+
+/** Keychain status for the settings screen; the value itself never leaves resolveSecret. */
+function keychainStatus(name: ApiKeyName): KeyState {
+  const r = resolveSecret(name);
+  if (r.ok) return "present";
+  return r.reason === "missing" ? "missing" : r.reason === "acl_denied" ? "denied" : "unavailable";
+}
+
+export interface DaemonOptions {
+  /** The settings store; built from the data dir when omitted (tests). */
+  settings?: SettingsStore;
+  /** What applySettingsUnderEnv did at boot. */
+  bootLayer?: LayerResult;
+  /** Keychain status seam for tests. */
+  keyStatus?: (name: ApiKeyName) => KeyState;
+  /** Keychain writer seam for tests; production uses SecretStore.set (macOS only). */
+  setKey?: (name: ApiKeyName, value: string) => Promise<SetResult>;
+  /** Phase 3a connector store + manager; production builds them over <dataDir> and the Keychain.
+   *  The manager doubles as the brain's ConnectorToolPort, so an injected provider should be
+   *  built with the same manager. */
+  connectors?: { store: ConnectorStore; manager: ConnectorManager };
+  /** Opens http(s) links for POST /connectors/open-link; default `/usr/bin/open <url>`. */
+  openLink?: OpenLinkFn;
+}
 
 const sessions = new Map<string, ProviderSessionState>();
 /** thread-forget 2e §0.5 [critic MAJOR-1]: module-level refcount registry (matches `sessions`).
@@ -73,16 +107,6 @@ function send(
 
 const REDUCER_INPUT_TYPES = new Set(["session_start", "tool_result", "tool_cancel"]);
 
-/** Phase 3a test/harness seams (additive, like provider?/memoryProvider?). */
-export interface DaemonExtras {
-  /** Connector store + manager; production builds them over <dataDir> and the Keychain. The
-   *  manager doubles as the brain's ConnectorToolPort, so an injected provider should be built
-   *  with the same manager. */
-  connectors?: { store: ConnectorStore; manager: ConnectorManager };
-  /** Opens http(s) links for POST /connectors/open-link; default `/usr/bin/open <url>`. */
-  openLink?: OpenLinkFn;
-}
-
 /**
  * Start the daemon on the given port.
  *
@@ -99,16 +123,16 @@ export interface DaemonExtras {
  *                   memoryProvider?; hybrid-retrieval chunk-03); production selects via
  *                   buildEmbeddingProvider(). Construction alone never touches the
  *                   filesystem/network — no test here risks a model download.
- * @param extras - Phase 3a connector seams (see DaemonExtras).
+ * @param opts - settings and Phase 3a connector seams (see DaemonOptions).
  */
 export function startDaemon(
   port: number = DAEMON_PORT,
   provider?: AgentProvider,
   memoryProvider?: MemoryProvider,
   embeddingProvider?: EmbeddingProvider | null,
-  extras?: DaemonExtras,
+  opts: DaemonOptions = {},
 ) {
-  const dataDir = Bun.env.AGENTIC_DATA_DIR ?? join(homedir(), ".agentic-engine");
+  const dataDir = resolveDataDir();
   const store = new MemoryStore({ dataDir });
   const scanner = new RuleBasedScanner();
   const gate = new WriteGate(store, scanner);
@@ -145,10 +169,10 @@ export function startDaemon(
   // Phase 3a D1/D2: connectors (MCP servers). Lazy: nothing connects until a turn or the
   // settings panel needs it. The manager is also the brain's ConnectorToolPort (D3).
   const connectorStore =
-    extras?.connectors?.store ?? new ConnectorStore({ dataDir, secrets: createKeychainConnectorSecrets() });
+    opts.connectors?.store ?? new ConnectorStore({ dataDir, secrets: createKeychainConnectorSecrets() });
   const connectorManager =
-    extras?.connectors?.manager ?? new ConnectorManager({ store: connectorStore, port: () => boundPort });
-  const connectorsDeps = { tokenStore, store: connectorStore, manager: connectorManager, openLink: extras?.openLink ?? openLinkMacOS };
+    opts.connectors?.manager ?? new ConnectorManager({ store: connectorStore, port: () => boundPort });
+  const connectorsDeps = { tokenStore, store: connectorStore, manager: connectorManager, openLink: opts.openLink ?? openLinkMacOS };
   const activeProvider = provider ?? buildInjector(undefined, { memoryActionPort, connectorToolPort: connectorManager });
   // ADR-0019 §3: a capability, not a provider id.
   const memoryActionsActive = activeProvider.supportsMemoryActions === true;
@@ -160,6 +184,18 @@ export function startDaemon(
 
   const isThreadLive = (id: string): boolean => (liveThreads.get(id) ?? 0) > 0;
   const memoryDeps = { hatch, store, tokenStore, isThreadLive };
+  const settingsStore = opts.settings ?? new SettingsStore(dataDir);
+  const secretStore = createSecretStore();
+  const settingsDeps = {
+    settings: settingsStore,
+    tokenStore,
+    keyStatus: opts.keyStatus ?? keychainStatus,
+    bootLayer: opts.bootLayer ?? { applied: [], overriddenByEnv: [] },
+    bootSettings: settingsStore.get(),
+    env: Bun.env,
+    // Key entry writes the Keychain, so it exists only where the Keychain does.
+    setKey: opts.setKey ?? (process.platform === "darwin" ? (n: ApiKeyName, v: string) => secretStore.set(n, v) : undefined),
+  };
 
   const server = Bun.serve<SocketData>({
     hostname: DAEMON_HOST,
@@ -187,6 +223,10 @@ export function startDaemon(
         // only" boundary (Option B intact). Writes stay token-gated; reads protected here.
         if (!hostOk()) return new Response("forbidden host", { status: 403 });
         return handleMemoryHttp(req, url, memoryDeps);
+      }
+      // Settings HTTP surface: Host guard + Origin allowlist + bearer token (settings/http-routes.ts).
+      if (isSettingsPath(url.pathname)) {
+        return handleSettingsHttp(req, server.port ?? boundPort, settingsDeps);
       }
       // ── WS upgrade path: token gate (layer 1) + origin gate (layer 2) ──
       // Token gate (spec §3.2, ADR-0003 p.5 un-deferred): verify the per-install
@@ -437,6 +477,13 @@ export function startDaemon(
 }
 
 if (import.meta.main) {
-  const server = startDaemon();
+  // Settings are a config layer under the environment (architecture §5): fill the env
+  // names the model layer reads before anything builds a model client.
+  const settings = new SettingsStore(resolveDataDir());
+  const bootLayer = applySettingsUnderEnv(settings.get(), Bun.env);
+  if (bootLayer.overriddenByEnv.length > 0) {
+    console.log(`[settings] environment overrides settings for: ${bootLayer.overriddenByEnv.join(", ")}`);
+  }
+  const server = startDaemon(DAEMON_PORT, undefined, undefined, undefined, { settings, bootLayer });
   console.log(`[daemon] listening on ws://${server.hostname}:${server.port}`);
 }

@@ -1,7 +1,7 @@
 {
   "identifier": "default",
   "description": "default",
-  "windows": ["main", "widget", "memory", "connectors"],
+  "windows": ["main", "widget", "memory", "settings", "connectors"],
   "permissions": [
     "core:default",
     "global-shortcut:allow-register",

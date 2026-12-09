@@ -1,0 +1,89 @@
+import { test, expect, afterEach } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SettingsStore, SETTINGS_FILENAME } from "./store.js";
+import { defaultSettings } from "./schema.js";
+
+const dirs: string[] = [];
+function dir(): string {
+  const d = mkdtempSync(join(tmpdir(), "settings-"));
+  dirs.push(d);
+  return d;
+}
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+test("no file: defaults, no error, nothing written", () => {
+  const d = dir();
+  const s = new SettingsStore(d);
+  expect(s.get()).toEqual(defaultSettings());
+  expect(s.loadError).toBeNull();
+  expect(existsSync(join(d, SETTINGS_FILENAME))).toBe(false);
+});
+
+test("save writes a 0600 file that a new store reads back", () => {
+  const d = dir();
+  const s = new SettingsStore(d);
+  const r = s.save({ ...defaultSettings(), voice: { ...defaultSettings().voice, replyLanguage: "en" } });
+  expect(r.ok).toBe(true);
+  const path = join(d, SETTINGS_FILENAME);
+  expect(statSync(path).mode & 0o777).toBe(0o600);
+  expect(new SettingsStore(d).get().voice.replyLanguage).toBe("en");
+  expect(existsSync(`${path}.tmp`)).toBe(false);
+});
+
+test("invalid save is refused: nothing written, state unchanged, no event", () => {
+  const d = dir();
+  const s = new SettingsStore(d);
+  let events = 0;
+  s.subscribe(() => events++);
+  const r = s.save({ models: { brain: "nonsense" } });
+  expect(r.ok).toBe(false);
+  expect(existsSync(join(d, SETTINGS_FILENAME))).toBe(false);
+  expect(s.get()).toEqual(defaultSettings());
+  expect(events).toBe(0);
+});
+
+test("a broken file yields defaults + loadError and is left untouched until a save", () => {
+  const d = dir();
+  const path = join(d, SETTINGS_FILENAME);
+  writeFileSync(path, "{ not json");
+  const s = new SettingsStore(d);
+  expect(s.get()).toEqual(defaultSettings());
+  expect(s.loadError).toContain("not valid JSON");
+  expect(readFileSync(path, "utf8")).toBe("{ not json");
+
+  writeFileSync(path, JSON.stringify({ models: { brain: "openai-compat:x@nowhere" } }));
+  const s2 = new SettingsStore(d);
+  expect(s2.loadError).toContain("is invalid");
+});
+
+test("subscribers get next and prev on save; a throwing listener does not break the save", () => {
+  const s = new SettingsStore(dir());
+  const seen: string[] = [];
+  s.subscribe(() => {
+    throw new Error("boom");
+  });
+  const off = s.subscribe((next, prev) => seen.push(`${prev.voice.replyLanguage}->${next.voice.replyLanguage}`));
+  expect(s.save({ voice: { replyLanguage: "uk" } }).ok).toBe(true);
+  off();
+  expect(s.save({ voice: { replyLanguage: "ru" } }).ok).toBe(true);
+  expect(seen).toEqual(["auto->uk"]);
+});
+
+test("get() returns a copy: mutating it does not change the store", () => {
+  const s = new SettingsStore(dir());
+  const g = s.get();
+  g.voice.replyLanguage = "ru";
+  expect(s.get().voice.replyLanguage).toBe("auto");
+});
+
+test("a stale temp file with loose permissions does not leak its mode into settings.json", () => {
+  const d = dir();
+  const path = join(d, SETTINGS_FILENAME);
+  writeFileSync(`${path}.tmp`, "old", { mode: 0o644 });
+  expect(new SettingsStore(d).save({}).ok).toBe(true);
+  expect(statSync(path).mode & 0o777).toBe(0o600);
+});

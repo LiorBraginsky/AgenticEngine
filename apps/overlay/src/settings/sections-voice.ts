@@ -1,0 +1,121 @@
+/** Sections: Voice, Presence, Proactivity. */
+import { field, h, section, select, textInput } from "./dom.js";
+import type { Character, EngineSettings, Permission, PresenceMode, ReplyLanguage, SettingsView, VoiceLanguage, VoiceModel } from "./types.js";
+import { VOICE_LANGUAGES } from "./types.js";
+import type { Callbacks } from "./ui-types.js";
+
+const LANGUAGE_LABELS: Record<ReplyLanguage, string> = {
+  auto: "Same as I speak (auto)",
+  uk: "Українська",
+  en: "English",
+  ru: "Русский",
+};
+
+export const REPLY_LANGUAGE_NOTE = "You can always speak in any language; this only sets the language of replies.";
+
+function modelLabel(m: VoiceModel): string {
+  const size = m.sizeMb > 0 ? ` · ${m.sizeMb} MB` : "";
+  return `${m.label}${m.isDefault ? " (default)" : ""}${size}`;
+}
+
+/**
+ * The download control for a voice model. Downloads come with the voice integration;
+ * until then this is a disabled placeholder. One place to wire it later.
+ */
+export function downloadControl(m: VoiceModel): HTMLElement | null {
+  if (m.sizeMb <= 0) return null;
+  const b = h("button", { className: "secondary", text: "Download", title: "coming with voice integration", attrs: { type: "button", "data-download": m.id } });
+  b.disabled = true;
+  return b;
+}
+
+function modelDetails(m: VoiceModel | undefined): HTMLElement | null {
+  if (!m) return null;
+  const bits = [m.sizeMb > 0 ? `${m.sizeMb} MB` : "no download", `licence ${m.license}`];
+  return h("div", { className: "model-details" }, [
+    m.isDefault ? h("span", { className: "badge", text: "Default" }) : null,
+    h("span", { className: "hint", text: bits.join(" · ") }),
+    m.note ? h("p", { className: "hint", text: m.note }) : null,
+    downloadControl(m),
+  ]);
+}
+
+export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
+  const models = view.catalog.voiceModels;
+  const stt = models.filter((m) => m.stage === "stt");
+  const sttSelect = select("stt", stt.map((m) => ({ value: m.id, label: modelLabel(m) })), draft.voice.stt, (v) =>
+    cb.edit((d) => { d.voice.stt = v; }),
+  );
+  const tts = VOICE_LANGUAGES.map((lang: VoiceLanguage) => {
+    const options = models.filter((m) => m.stage === "tts" && m.languages.includes(lang));
+    const s = select(`tts-${lang}`, options.map((m) => ({ value: m.id, label: modelLabel(m) })), draft.voice.tts[lang], (v) =>
+      cb.edit((d) => { d.voice.tts[lang] = v; }),
+    );
+    return h("div", { className: "tts" }, [
+      field(`Voice for ${LANGUAGE_LABELS[lang]}`, s),
+      modelDetails(models.find((m) => m.id === draft.voice.tts[lang])),
+    ]);
+  });
+  const reply = select(
+    "replyLanguage",
+    view.catalog.replyLanguages.map((l) => ({ value: l, label: LANGUAGE_LABELS[l] })),
+    draft.voice.replyLanguage,
+    (v) => cb.edit((d) => { d.voice.replyLanguage = v as ReplyLanguage; }),
+  );
+  return section("voice", "Voice", [
+    field("Reply language", reply),
+    h("p", { className: "hint", attrs: { "data-note": "reply-language" }, text: REPLY_LANGUAGE_NOTE }),
+    field("Speech recognition", sttSelect),
+    modelDetails(models.find((m) => m.id === draft.voice.stt)),
+    ...tts,
+  ]);
+}
+
+const PRESENCE_LABELS: Record<PresenceMode, string> = {
+  character: "Character",
+  orb: "Orb",
+  "voice-only": "Voice only (nothing on screen)",
+};
+const CHARACTER_LABELS: Record<Character, string> = { ember: "Ember", bit: "Bit" };
+
+export function presenceSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
+  const mode = select("presence-mode", view.catalog.presenceModes.map((m) => ({ value: m, label: PRESENCE_LABELS[m] })), draft.presence.mode, (v) =>
+    cb.edit((d) => { d.presence.mode = v as PresenceMode; }),
+  );
+  const character = select(
+    "presence-character",
+    view.catalog.characters.map((c) => ({ value: c, label: CHARACTER_LABELS[c] })),
+    draft.presence.character,
+    (v) => cb.edit((d) => { d.presence.character = v as Character; }),
+    draft.presence.mode !== "character",
+  );
+  return section("presence", "Presence", [field("How the assistant appears", mode), field("Character", character)]);
+}
+
+const PERMISSION_LABELS: Record<Permission, string> = { never: "Never", once: "Ask each time", armed: "On my triggers" };
+const PERMISSIONS: { key: "remember" | "prepare" | "speakFirst"; label: string; hint: string }[] = [
+  { key: "remember", label: "Remember", hint: "Save things from our conversations to memory." },
+  { key: "prepare", label: "Prepare", hint: "Do background work between your rituals." },
+  { key: "speakFirst", label: "Speak first", hint: "Start talking without being asked." },
+];
+
+export function proactivitySection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
+  const rows = PERMISSIONS.map((p) =>
+    field(
+      p.label,
+      select(p.key, view.catalog.permissionLevels.map((l) => ({ value: l, label: PERMISSION_LABELS[l] })), draft.proactivity[p.key], (v) =>
+        cb.edit((d) => { d.proactivity[p.key] = v as Permission; }),
+      ),
+      p.hint,
+    ),
+  );
+  const start = textInput("quiet-start", draft.proactivity.quietHours.start, (v) =>
+    cb.edit((d) => { d.proactivity.quietHours.start = v; }, false), "time");
+  const end = textInput("quiet-end", draft.proactivity.quietHours.end, (v) =>
+    cb.edit((d) => { d.proactivity.quietHours.end = v; }, false), "time");
+  return section("proactivity", "Proactivity", [
+    ...rows,
+    h("div", { className: "row" }, [field("Quiet hours from", start), field("to", end)]),
+    h("p", { className: "hint", text: "The assistant never speaks first during calls, Focus, screen sharing or quiet hours. No setting overrides that." }),
+  ]);
+}

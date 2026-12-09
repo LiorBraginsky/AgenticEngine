@@ -112,10 +112,21 @@ liveness poll, port, `MEMORY_DEBUG`.
 rule of [[adr/0017-embedding-provider-plane-and-egress-posture]], embedding `dims` (derived from the
 model), the per-install token, the hard blocks of [[adr/0022-proactivity-permission-ladder]].
 
+### 1.10 Settings file (settings screen)
+
+`<dataDir>/settings.json` (`packages/daemon/src/settings/`), edited by the overlay's Settings
+window (tray → **Settings…**) over token-gated `GET/PUT /settings`. At daemon boot it fills
+`LLM_PROVIDER`, `AGENTIC_MODEL_*` and `AGENTIC_PROVIDER_<EP>_BASE_URL/_PROFILE` only where the
+environment leaves them unset (env wins). Model, endpoint and agent changes need a restart;
+voice, presence and proactivity are live (`SettingsStore.subscribe`). Fields: `agent`,
+`models.{brain,fast,memory}`, `endpoints`, `voice.{stt,tts.{uk,en,ru},replyLanguage}` (no input
+language, by design), `presence.{mode,character}`, `proactivity.{remember,prepare,speakFirst,quietHours}`.
+Keys are never in it: the screen shows Keychain status and the `keychain-set` command.
+
 ## 3. Known debts
 
-- No settings store exists: every knob is an env var or a constant. Target: one typed config
-  object owned by the Engine, persisted under the data dir, read by hosts over the protocol.
+- Settings cover models, endpoints, voice, presence and proactivity; the other knobs above are
+  still env vars or constants.
 - Port and base URL are declared twice (1.1 and 1.7).
 - Brain model and `max_tokens` are hardcoded (1.3).
 - Hotkey is hardcoded in Rust (1.7).

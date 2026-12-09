@@ -23,6 +23,11 @@ import { statusForEndReason } from "./lifecycle/session-end-reason.js";
 import type { StatusVariant } from "./widgets/status.js";
 import { isContent, type RenderMode } from "./widgets/dismiss-policy.js";
 import { readAuthToken } from "./daemon-auth.js";
+import { mountPresence } from "./presence/render.js";
+import { getPresencePref, nextPresencePref, parsePresencePref, setPresencePref, type PresencePref } from "./presence/prefs.js";
+import { CHARACTERS, MODE_LABELS } from "./presence/presets.js";
+import { EV_PRESENCE, EV_PRESENCE_PREF } from "./presence/events.js";
+import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
 // health poll (lib.rs, single source) — independent of this webview and the
@@ -67,6 +72,27 @@ function getElement<T extends HTMLElement>(id: string): T {
 
 const input = getElement<HTMLInputElement>("query-input");
 
+// ── Presence in the input bar (ADR-0023) + ⌘. quick switch ─────────────────
+const presenceName = getElement<HTMLElement>("presence-name");
+let presencePref = getPresencePref(localStorage);
+const panelPresence = mountPresence(getElement<HTMLElement>("panel-presence"), presencePref);
+
+function presenceDisplayName(p: PresencePref): string {
+  return p.mode === "character" ? CHARACTERS[p.character].name : MODE_LABELS[p.mode].name;
+}
+
+function applyPanelPresence(p: PresencePref): void {
+  presencePref = p;
+  panelPresence.setPref(p);
+  presenceName.textContent = presenceDisplayName(p);
+}
+applyPanelPresence(presencePref);
+
+// The widget (onboarding) or settings changed the choice.
+void listen<unknown>(EV_PRESENCE_PREF, (event) => {
+  applyPanelPresence(parsePresencePref(event.payload));
+});
+
 async function hidePanel(): Promise<void> {
   await invoke("hide_panel");
 }
@@ -81,7 +107,7 @@ const EV_RESULT = "picker-result";
 const EV_CANCEL = "picker-cancel";
 const EV_SHOW_TEXT = "show-text";       // main → widget : { content } (display-only)
 const EV_TEXT_DISMISS = "text-dismiss"; // widget → main : user dismissed the text card
-const EV_SHOW_LOADER = "show-loader";   // main → widget : {} — thinking loader (chunk 3)
+const EV_SHOW_LOADER = "show-loader";   // main → widget : { prompt } — thinking state (chunk 3)
 const EV_SHOW_STATUS = "show-status";   // main → widget : { variant, message } (chunk 3)
 const EV_SHOW_APP = "show-app";         // main → widget : { app } — MCP App card (Phase 3a D4)
 
@@ -214,6 +240,7 @@ void listen(EV_TEXT_DISMISS, () => {
   // CM-03 dismiss = close + reset (the voluntary side of the drop/dismiss asymmetry).
   try { connection.dismiss(); } catch { /* never throw out of the listener */ }
   currentThreadId = undefined;
+  emitTo(WIDGET_LABEL, EV_CONVERSATION_RESET, {}).catch(() => {/* ignore */});
   // Re-arm for the next conversation: dismiss() left the manager inactive (no reconnect),
   // so construct a fresh one and open its socket on activation-equivalent. The prior
   // manager is intentionally orphaned — active=false guarantees its trailing close
@@ -253,6 +280,14 @@ let sessionToken = 0; // monotonic; incremented per submit
 // Submit handler — Enter key
 // ---------------------------------------------------------------------------
 input.addEventListener("keydown", (e: KeyboardEvent) => {
+  // ⌘. cycles the presence: orb → Ember → Bit → voice only (ADR-0023: switchable in one step).
+  if (e.key === "." && (e.metaKey || e.ctrlKey)) {
+    e.preventDefault();
+    const next = setPresencePref(localStorage, nextPresencePref(presencePref));
+    applyPanelPresence(next);
+    emitTo(WIDGET_LABEL, EV_PRESENCE_PREF, next).catch(() => {/* ignore */});
+    return;
+  }
   if (e.key === "Enter") {
     // Guard: ignore re-submit while a round-trip is in progress (6.5a).
     if (inFlight) return;
@@ -291,7 +326,8 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
         // Loader is "until-replaced" (not timed) — it is replaced by the first
         // onToolCall / onShowText / error / cancel, never by a timer.
         lastRenderKind = "loader";
-        emitTo(WIDGET_LABEL, EV_SHOW_LOADER, {}).catch(() => {/* ignore */});
+        // The prompt rides along so the widget can show it in the conversation view.
+        emitTo(WIDGET_LABEL, EV_SHOW_LOADER, { prompt: text }).catch(() => {/* ignore */});
         showWidgetWindow().catch(() => {/* ignore */});
       },
     })
@@ -375,8 +411,11 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
           // "loader" / undefined: session ended before content — hide immediately.
           hidePanel().catch(() => {});
           if (lastRenderKind !== "cancelled") {
-            // No cancel card is showing — tear down immediately.
+            // No cancel card is showing — tear down immediately, and end the widget's
+            // "thinking" presence (otherwise its busy clock keeps ticking while hidden).
             hideWidgetWindow().catch(() => {/* ignore */});
+            // content-shown (not settled): ends thinking but keeps voice speaking/listening.
+            emitTo(WIDGET_LABEL, EV_PRESENCE, { type: "content-shown" }).catch(() => {/* ignore */});
             lastRenderKind = undefined;
           }
           // For "cancelled": keep lastRenderKind so the EV_CANCEL hide callback

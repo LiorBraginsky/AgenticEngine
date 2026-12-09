@@ -1,0 +1,86 @@
+/* ─────────────────────────────────────────────────────────────────────────
+   Engine design tokens — one source for every overlay window
+   (panel, widget, settings, memory). @import this file; don't copy values.
+   Dark glass language: near-black glass, soft white text, one accent per state.
+   ───────────────────────────────────────────────────────────────────────── */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --ui-glass:            rgba(22, 22, 26, 0.94);
+  --ui-glass-strong:     rgba(14, 14, 18, 0.97);
+  --ui-glass-raised:     rgba(255, 255, 255, 0.06);
+  --ui-glass-hover:      rgba(255, 255, 255, 0.10);
+  --ui-border:           rgba(255, 255, 255, 0.09);
+  --ui-border-strong:    rgba(255, 255, 255, 0.18);
+  --ui-highlight:        linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 0px, transparent 1px);
+
+  /* Text */
+  --ui-fg:               #f5f5f7;
+  --ui-fg-muted:         rgba(245, 245, 247, 0.58);
+  --ui-fg-faint:         rgba(245, 245, 247, 0.36);
+
+  /* Type */
+  --ui-font:             -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
+  --ui-font-display:     -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", sans-serif;
+  --ui-text-xs:          11px;
+  --ui-text-sm:          12.5px;
+  --ui-text-md:          14px;
+  --ui-text-lg:          17px;
+  --ui-text-xl:          22px;
+
+  /* Shape */
+  --ui-radius-sm:        8px;
+  --ui-radius-md:        12px;
+  --ui-radius-lg:        16px;
+  --ui-radius-pill:      999px;
+  --ui-shadow:           0 12px 40px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --ui-shadow-soft:      0 6px 20px rgba(0, 0, 0, 0.35);
+
+  /* Spacing */
+  --ui-space-1:          4px;
+  --ui-space-2:          8px;
+  --ui-space-3:          12px;
+  --ui-space-4:          16px;
+  --ui-space-5:          20px;
+
+  /* Motion */
+  --ui-ease:             cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ui-fast:             140ms;
+  --ui-med:              260ms;
+
+  /* Brand accent + presence state accents (RGB triplets so alpha can vary) */
+  --ui-accent:           139, 124, 255;   /* Engine violet */
+  --state-idle:          200, 204, 220;
+  --state-listening:     90, 200, 250;    /* cyan */
+  --state-thinking:      159, 132, 255;   /* violet */
+  --state-working:       159, 132, 255;   /* same hue as thinking: busy is not a warning */
+  --state-speaking:      52, 211, 153;    /* green */
+  --state-attention:     96, 165, 250;    /* blue */
+
+  /* Semantic status tints (only for real problems) */
+  --tint-error:          255, 69, 58;
+  --tint-timeout:        255, 159, 10;
+  --tint-cancelled:      142, 142, 147;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --ui-fast: 0ms; --ui-med: 0ms; }
+}
+
+/* Keyboard hint chip, shared */
+.kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 1px 5px;
+  margin: 0 2px;
+  border: 1px solid var(--ui-border-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--ui-glass-raised);
+  color: var(--ui-fg);
+  font-family: var(--ui-font);
+  font-size: var(--ui-text-xs);
+  line-height: 16px;
+  text-align: center;
+}

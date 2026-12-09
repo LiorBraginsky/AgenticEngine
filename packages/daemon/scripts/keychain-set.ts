@@ -1,8 +1,9 @@
 /**
- * keychain-set — store ANTHROPIC_API_KEY in the macOS Keychain.
+ * keychain-set — store a provider API key in the macOS Keychain (Phase 2 S2a).
  *
- * Writes to service="agentic-engine", account="ANTHROPIC_API_KEY" (the exact
- * pair the production daemon reads). These names MUST match cloud-secrets.ts.
+ * Writes service="agentic-engine", account=<secret name> (ANTHROPIC_API_KEY by
+ * default; OPENAI_API_KEY, GOOGLE_API_KEY, COMPAT_<NAME>_API_KEY by argument),
+ * the pairs the daemon reads. The write itself lives in src/secrets/secret-store.ts.
  *
  * ─── Security discipline ─────────────────────────────────────────────────
  * The key is read from STDIN — not stored in shell history and NOT visible in
@@ -17,7 +18,7 @@
  * the operator sees them but the value is never echoed and never in argv.
  *
  * ─── Usage ───────────────────────────────────────────────────────────────
- *   bun run --cwd packages/daemon keychain-set
+ *   bun run --cwd packages/daemon keychain-set [anthropic|openai|google|compat:<name>]
  *
  * Or add to daemon package.json scripts:
  *   "keychain-set": "bun run scripts/keychain-set.ts"
@@ -31,103 +32,43 @@
  * existing item rather than failing on a duplicate.
  */
 
-import { KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT } from "../src/secrets/cloud-secrets.js";
+import { KEYCHAIN_SERVICE } from "../src/secrets/cloud-secrets.js";
+import { createSecretStore, secretNameForProvider } from "../src/secrets/secret-store.js";
 
-// ── Prompt & read from stdin ───────────────────────────────────────────────
+// Usage: bun run keychain-set [anthropic | openai | google | compat:<name>]   (default: anthropic)
+const target = secretNameForProvider(process.argv[2]);
+if (!target.ok) {
+  process.stderr.write(`[keychain-set] ERROR: ${target.detail}\n`);
+  process.exit(2);
+}
+const account = target.name;
 
 process.stderr.write(
-  `\n[keychain-set] Writing ANTHROPIC_API_KEY to macOS Keychain\n` +
+  `\n[keychain-set] Writing ${account} to macOS Keychain\n` +
   `  service : ${KEYCHAIN_SERVICE}\n` +
-  `  account : ${KEYCHAIN_ACCOUNT}\n\n` +
-  `Paste your Anthropic API key and press Enter (not stored in shell history / not visible in argv):\n`,
+  `  account : ${account}\n\n` +
+  `Paste the API key and press Enter (not stored in shell history / not visible in argv):\n`,
 );
 
-// Read one line from stdin (Bun synchronous stdin read)
-const stdin = Bun.stdin.text();
-const lines = (await stdin).split("\n");
-const rawValue = lines[0]?.trim() ?? "";
+// Read one line from stdin; the secret never enters argv (SecretStore pipes it to security).
+const rawValue = ((await Bun.stdin.text()).split("\n")[0] ?? "").trim();
 
-if (!rawValue) {
-  process.stderr.write("[keychain-set] ERROR: no key provided — nothing written.\n");
-  process.exit(1);
-}
-
-// ── Write to Keychain via stdin pipe ──────────────────────────────────────
-//
-// SECURITY: user-supplied secrets must NEVER appear in the argv array.
-// /usr/bin/security add-generic-password with -w as the LAST argument (no value)
-// reads the password and its confirmation from stdin when stdin is not a TTY.
-// We pipe "rawValue\nrawValue\n" (password + retype) via the child's stdin so
-// the secret stays out of argv entirely.
-
-const stdinPayload = new TextEncoder().encode(rawValue + "\n" + rawValue + "\n");
-
-let proc: ReturnType<typeof Bun.spawn> | null = null;
-let exitCode: number | null = null;
-let spawnError: unknown = null;
-
-try {
-  proc = Bun.spawn(
-    [
-      "/usr/bin/security",
-      "add-generic-password",
-      "-U",          // update if exists
-      "-s", KEYCHAIN_SERVICE,
-      "-a", KEYCHAIN_ACCOUNT,
-      // NOTE: -w is the LAST flag with NO value following it — this signals
-      // that /usr/bin/security should read the password from stdin.
-      // The secret must NEVER appear as an argument here.
-      "-w",
-    ],
-    {
-      stdin: new ReadableStream({
-        start(controller) {
-          controller.enqueue(stdinPayload);
-          controller.close();
-        },
-      }),
-      stderr: "pipe",
-      stdout: "pipe",
-    },
-  );
-  exitCode = await proc.exited;
-} catch (err: unknown) {
-  spawnError = err;
-}
-
-if (spawnError !== null) {
-  const msg = spawnError instanceof Error ? spawnError.message : String(spawnError);
+const result = await createSecretStore().set(account, rawValue);
+if (!result.ok) {
   process.stderr.write(
-    `[keychain-set] ERROR: /usr/bin/security spawn failed: ${msg}\n` +
-    `  Is this macOS? /usr/bin/security must exist.\n`,
+    `[keychain-set] ERROR: ${result.detail} — nothing written.\n` +
+    `  If Keychain asked for permission, open Keychain Access.app, grant it, then retry.\n`,
   );
   process.exit(1);
 }
-
-if (exitCode !== 0) {
-  let stderrText = "";
-  if (proc?.stderr instanceof ReadableStream) {
-    stderrText = new TextDecoder().decode(
-      await new Response(proc.stderr).arrayBuffer(),
-    ).trim();
-  }
-  process.stderr.write(
-    `[keychain-set] ERROR: security command failed (exitCode=${exitCode}).\n` +
-    (stderrText ? `  stderr: ${stderrText}\n` : "") +
-    `  Try opening Keychain Access.app and granting permission, then retry.\n`,
-  );
-  process.exit(1);
-}
-
-// ── Success ───────────────────────────────────────────────────────────────
 
 // NEVER echo the key value — spec §3.8
 process.stdout.write(
   `\n[keychain-set] SUCCESS — key written to macOS Keychain.\n` +
   `  service : ${KEYCHAIN_SERVICE}\n` +
-  `  account : ${KEYCHAIN_ACCOUNT}\n\n` +
+  `  account : ${account}\n\n` +
   `To verify the item was stored correctly, run:\n` +
-  `  /usr/bin/security find-generic-password -s ${KEYCHAIN_SERVICE} -a ${KEYCHAIN_ACCOUNT} -w\n\n` +
+  `  /usr/bin/security find-generic-password -s ${KEYCHAIN_SERVICE} -a ${account} -w\n\n` +
   `The daemon reads this item on first use (bun run dev or prod).\n`,
 );
 

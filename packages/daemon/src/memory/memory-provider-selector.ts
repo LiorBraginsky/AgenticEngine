@@ -1,7 +1,8 @@
 import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { SmartDistillerProvider } from "./providers/smart-distiller-provider.js";
 import type { MemoryProvider } from "./memory-provider.js";
-import { resolveAnthropicKey, type ResolveResult } from "../secrets/cloud-secrets.js";
+import { resolveSecret, type ResolveResult } from "../secrets/cloud-secrets.js";
+import { roleSecretName } from "../models/config.js";
 
 const REGISTRY = new Map<string, MemoryProvider>([
   ["dumb-tail", new DumbTailProvider()],
@@ -12,7 +13,7 @@ const REGISTRY = new Map<string, MemoryProvider>([
  *
  * resolveKey — test seam (Strike-4: no shell-out in unit tests). Injected tests
  * supply a fake resolver; production callers pass nothing (defaults to the real
- * resolveAnthropicKey). */
+ * key of the memory role's vendor, resolveMemoryRoleKey). */
 export interface BuildMemoryProviderOpts {
   resolveKey?: () => ResolveResult;
 }
@@ -29,12 +30,17 @@ function buildSmartProvider(resolveKey: () => ResolveResult): MemoryProvider | n
   const resolved = resolveKey();
   if (!resolved.ok) {
     console.error(
-      `[memory] MEMORY_PROVIDER=smart but no ANTHROPIC_API_KEY resolved; ` +
+      `[memory] MEMORY_PROVIDER=smart but the memory role's key did not resolve; ` +
         `falling back to dumb-tail. ${resolved.fixHint}`,
     );
     return null;
   }
   return new SmartDistillerProvider({ apiKey: resolved.key });
+}
+
+/** Phase 2 S2a: the key the memory role's vendor needs (not always Anthropic's). */
+function resolveMemoryRoleKey(): ResolveResult {
+  return resolveSecret(roleSecretName("memory"));
 }
 
 /**
@@ -46,7 +52,7 @@ function buildSmartProvider(resolveKey: () => ResolveResult): MemoryProvider | n
  * leg (spec §6).
  *
  * opts.resolveKey — injectable key-resolver (test seam; Strike-4: no shell-out
- * in unit tests). Production callers omit this; the real resolveAnthropicKey is used.
+ * in unit tests). Production callers omit this; the memory role's vendor key is resolved.
  */
 export function buildMemoryProvider(opts?: BuildMemoryProviderOpts): MemoryProvider {
   // v2-05 cutover (§3.8 / §6): the incremental SmartDistiller is the default.
@@ -57,7 +63,7 @@ export function buildMemoryProvider(opts?: BuildMemoryProviderOpts): MemoryProvi
   const id = process.env["MEMORY_PROVIDER"] ?? "smart";
 
   if (id === "smart") {
-    const resolveKey = opts?.resolveKey ?? resolveAnthropicKey;
+    const resolveKey = opts?.resolveKey ?? resolveMemoryRoleKey;
     const smart = buildSmartProvider(resolveKey);
     if (smart) return smart;
     // No key → loud-log fallback: return dumb-tail (daemon stays up)

@@ -8,6 +8,7 @@
  */
 import { z } from "zod";
 import type { ModelRef, ModelRole } from "./types.js";
+import type { ApiKeyName } from "../secrets/cloud-secrets.js";
 
 export const DEFAULT_ROLE_MODELS: Readonly<Record<ModelRole, ModelRef>> = {
   brain: { provider: "anthropic", model: "claude-sonnet-4-6" },
@@ -17,6 +18,17 @@ export const DEFAULT_ROLE_MODELS: Readonly<Record<ModelRole, ModelRef>> = {
 
 /** Providers S1 can build. S2 adds openai-compatible and google. */
 export const SUPPORTED_PROVIDERS = ["anthropic"] as const;
+export type SupportedProvider = (typeof SUPPORTED_PROVIDERS)[number];
+
+/** The Keychain secret each vendor needs (S2a). S2b adds keyless loopback endpoints. */
+export const VENDOR_SECRET: Readonly<Record<SupportedProvider, ApiKeyName>> = {
+  anthropic: "ANTHROPIC_API_KEY",
+};
+
+/** The secret a role's vendor needs. roleModelRef only yields supported providers. */
+export function roleSecretName(role: ModelRole, env: Record<string, string | undefined> = Bun.env): ApiKeyName {
+  return VENDOR_SECRET[roleModelRef(role, env).provider as SupportedProvider];
+}
 
 const ENV_VAR: Readonly<Record<ModelRole, string>> = {
   brain: "AGENTIC_MODEL_BRAIN",

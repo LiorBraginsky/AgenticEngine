@@ -22,8 +22,8 @@
  * buildSessionStart, routeInbound, SessionContext + the option/result types.
  */
 
-import type { Envelope, ColorPickerPrimitive, ColorSwatch } from "@agentic/protocol";
-import { decideRender, decideTextRender, buildToolResult, buildToolCancel } from "./tool-call-handler.js";
+import type { AppPayload, Envelope, ColorPickerPrimitive, ColorSwatch } from "@agentic/protocol";
+import { decideRender, decideTextRender, decideAppRender, buildToolResult, buildToolCancel } from "./tool-call-handler.js";
 
 export const WS_URL = "ws://127.0.0.1:7777";
 
@@ -41,6 +41,16 @@ export const WS_URL = "ws://127.0.0.1:7777";
  * content) is deferred — see known-gotchas #42 / #43.
  */
 export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 30_000;
+
+/**
+ * Once the daemon acks the turn (it now sends session_ack before the model call), the 30s
+ * handshake limit is replaced by this one. Long but active work (research, tool loops, long
+ * answers) must not be cut: the daemon itself ends a turn whose provider goes silent (20s
+ * before the first byte, 60s mid-stream; stall-watch.ts). It caps each model request at 600s,
+ * not the whole turn: a tool loop of several requests can in theory run longer than this
+ * timer. This is the overlay's backstop for a daemon that acked and never ended the turn.
+ */
+export const DEFAULT_TURN_TIMEOUT_MS = 11 * 60_000;
 
 /**
  * The frozen session_start shape derived from the Envelope union.
@@ -73,6 +83,9 @@ export interface RunSessionOptions {
   /** Called when a show_text tool_call arrives (display-only path).
    *  The promise stays open until session_end resolves it. */
   onShowText?: (content: string) => void;
+  /** Called when a show_app tool_call arrives (Phase 3a D4, display-only). The daemon sends it
+   *  BEFORE the turn's show_text, so a turn can carry both: app first, then the text reply. */
+  onShowApp?: (app: AppPayload) => void;
   /**
    * Fired right after session_start is sent — frontend-only in-flight signal
    * for the thinking loader. NOT a wire event; NOT a protocol change.
@@ -87,6 +100,13 @@ export interface RunSessionOptions {
    * so the suite stays fast.
    */
   handshakeTimeoutMs?: number;
+  /**
+   * How long (ms) a turn may run after its session_ack before the overlay gives up.
+   * Defaults to DEFAULT_TURN_TIMEOUT_MS (11 min).
+   */
+  turnTimeoutMs?: number;
+  /** Fired once when the daemon acks this turn: the turn is accepted and work is running. */
+  onAck?: () => void;
   /**
    * CM-01 (spec §3.3): the durable thread to continue. The overlay mints this
    * client-side (crypto.randomUUID, same posture as client_session_id) on the
@@ -139,6 +159,8 @@ export interface SessionContext {
   settle: (result: SessionResult) => void;       // resolve the turn promise
   failTurn: (err: Error) => void;                  // reject the turn promise
   disarmTimeout: () => void;
+  /** The daemon acked this turn: swap the handshake timer for the turn timer. */
+  onAcked: () => void;
   send: (data: string) => void;                    // shared-socket write
   settled: boolean;
 }
@@ -153,8 +175,9 @@ export function routeInbound(env: Envelope, ctx: SessionContext): void {
   if (ctx.settled) return;
 
   if (env.type === "session_ack") {
-    if (env.client_session_id === ctx.clientSessionId) {
+    if (env.client_session_id === ctx.clientSessionId && ctx.confirmedSessionId === undefined) {
       ctx.confirmedSessionId = env.session_id;
+      ctx.onAcked();
     }
     return;
   }
@@ -174,6 +197,12 @@ export function routeInbound(env: Envelope, ctx: SessionContext): void {
     if (textDecision.kind === "render-text") {
       ctx.disarmTimeout();
       ctx.options.onShowText?.(textDecision.content);
+      return;
+    }
+    const appDecision = decideAppRender(env, ctx.confirmedSessionId);
+    if (appDecision.kind === "render-app") {
+      ctx.disarmTimeout();
+      ctx.options.onShowApp?.(appDecision.app);
     }
     return;
   }

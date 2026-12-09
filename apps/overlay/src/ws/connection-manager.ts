@@ -1,7 +1,7 @@
 import { parseEnvelope } from "@agentic/protocol";
 import type { WebSocketFactory } from "./types.js";
 import {
-  buildSessionStart, routeInbound, WS_URL, DEFAULT_HANDSHAKE_TIMEOUT_MS,
+  buildSessionStart, routeInbound, WS_URL, DEFAULT_HANDSHAKE_TIMEOUT_MS, DEFAULT_TURN_TIMEOUT_MS,
   type RunSessionOptions, type SessionResult, type SessionContext,
 } from "./session-client.js";
 import { backoffDelayMs, DEFAULT_BACKOFF } from "./backoff.js";
@@ -108,12 +108,27 @@ export class ConnectionManager {
     return new Promise<SessionResult>((resolve, reject) => {
       const { msg, clientSessionId } = buildSessionStart(text, options.threadId);
       const timeoutMs = options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
+      const turnTimeoutMs = options.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
       let timer: ReturnType<typeof setTimeout> | undefined;
+      const arm = (ms: number, what: string): void => {
+        timer = this.setTimeoutFn(() => {
+          const err = new Error(`runSession timed out after ${ms}ms (${what})`);
+          err.name = "HandshakeTimeoutError";
+          ctx.failTurn(err);
+        }, ms);
+      };
 
       const ctx: SessionContext = {
         clientSessionId, options, settled: false,
         send: (d) => this.ws?.send(d),
         disarmTimeout: () => { if (timer !== undefined) { this.clearTimeoutFn(timer); timer = undefined; } },
+        onAcked: () => {
+          // Re-arm only while a timer runs: a reply that already disarmed it stays disarmed.
+          if (ctx.settled || timer === undefined) return;
+          ctx.disarmTimeout();
+          arm(turnTimeoutMs, "no reply after session_ack");
+          options.onAck?.();
+        },
         settle: (result) => {
           if (ctx.settled) return;
           ctx.settled = true; ctx.disarmTimeout();
@@ -132,11 +147,7 @@ export class ConnectionManager {
 
       this.pendingByCid = ctx;
 
-      timer = this.setTimeoutFn(() => {
-        const err = new Error(`runSession timed out after ${timeoutMs}ms`);
-        err.name = "HandshakeTimeoutError";
-        ctx.failTurn(err);
-      }, timeoutMs);
+      arm(timeoutMs, "no session_ack");
 
       if (this.ws === undefined) {
         // No live socket yet (rare: submit before first open). Fail this turn as timeout

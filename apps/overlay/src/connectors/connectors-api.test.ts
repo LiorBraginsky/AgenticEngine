@@ -1,0 +1,168 @@
+/**
+ * connectors-api — fake-fetch unit tests: ok / 401 / unreachable / bad JSON per route shape,
+ * plus token discipline (Bearer header only, never in the URL).
+ */
+import { test, expect, spyOn } from "bun:test";
+import {
+  listConnectors, addConnector, updateConnector, deleteConnector, previewClaudeDesktopImport,
+  confirmClaudeDesktopImport, startOAuth, callAppTool, openLink, type ConnectorsApiDeps,
+  APP_CALL_TIMEOUT_MS, OAUTH_START_TIMEOUT_MS,
+  type ConnectorView, type ImportCandidate,
+} from "./connectors-api.js";
+
+interface Call { url: string; init: RequestInit | undefined }
+
+function deps(respond: (call: Call) => Response | Promise<Response>): { d: ConnectorsApiDeps; calls: Call[] } {
+  const calls: Call[] = [];
+  const d: ConnectorsApiDeps = {
+    baseUrl: "http://127.0.0.1:7777",
+    token: "tok-test-123",
+    fetchFn: async (url, init) => { const c = { url, init }; calls.push(c); return respond(c); },
+  };
+  return { d, calls };
+}
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+const connector: ConnectorView = {
+  id: "weather", name: "Weather", enabled: true, source: "manual", status: "ready",
+  transport: { type: "http", url: "https://mcp.example.com/mcp" },
+  tools: [{ name: "forecast", policy: "auto", read_only: true, has_app: true }],
+};
+
+test("listConnectors: 200 -> ok with parsed connectors; token in header only", async () => {
+  const { d, calls } = deps(() => json(200, { connectors: [connector] }));
+  const r = await listConnectors(d);
+  expect(r).toEqual({ kind: "ok", data: [connector] });
+  expect(calls[0]!.url).toBe("http://127.0.0.1:7777/connectors");
+  expect(calls[0]!.url).not.toContain("tok-test-123");
+  expect((calls[0]!.init!.headers as Record<string, string>)["Authorization"]).toBe("Bearer tok-test-123");
+  expect(calls[0]!.init!.method).toBe("GET");
+});
+
+test("listConnectors: 401 -> unauthorized", async () => {
+  const { d } = deps(() => json(401, { error: "unauthorized" }));
+  expect((await listConnectors(d)).kind).toBe("unauthorized");
+});
+
+test("listConnectors: network failure -> unreachable", async () => {
+  const { d } = deps(() => { throw new TypeError("connection refused"); });
+  expect((await listConnectors(d)).kind).toBe("unreachable");
+});
+
+test("listConnectors: 500 -> unreachable", async () => {
+  const { d } = deps(() => json(500, { error: "boom" }));
+  expect((await listConnectors(d)).kind).toBe("unreachable");
+});
+
+test("listConnectors: invalid JSON body -> bad_response", async () => {
+  const { d } = deps(() => new Response("not json{", { status: 200 }));
+  expect((await listConnectors(d)).kind).toBe("bad_response");
+});
+
+test("listConnectors: off-contract body (bad status enum) -> bad_response", async () => {
+  const { d } = deps(() => json(200, { connectors: [{ ...connector, status: "pwned" }] }));
+  expect((await listConnectors(d)).kind).toBe("bad_response");
+});
+
+test("addConnector: POSTs the body and expects 201", async () => {
+  const { d, calls } = deps(() => json(201, { connector }));
+  const r = await addConnector(d, { name: "Weather", transport: { type: "http", url: "https://mcp.example.com/mcp" } });
+  expect(r.kind).toBe("ok");
+  expect(calls[0]!.init!.method).toBe("POST");
+  expect(JSON.parse(String(calls[0]!.init!.body))).toEqual({ name: "Weather", transport: { type: "http", url: "https://mcp.example.com/mcp" } });
+});
+
+test("addConnector: 400 -> rejected with the daemon's error/message", async () => {
+  const { d } = deps(() => json(400, { error: "bad_body", message: "url must be https" }));
+  expect(await addConnector(d, { name: "x", transport: { type: "http", url: "http://x" } }))
+    .toEqual({ kind: "rejected", status: 400, error: "bad_body", message: "url must be https" });
+});
+
+test("updateConnector: PATCH with encoded id; 404 -> not_found", async () => {
+  const { d, calls } = deps(() => json(404, { error: "not_found" }));
+  const r = await updateConnector(d, "a/b", { enabled: false });
+  expect(r.kind).toBe("not_found");
+  expect(calls[0]!.url).toBe("http://127.0.0.1:7777/connectors/a%2Fb");
+  expect(calls[0]!.init!.method).toBe("PATCH");
+  expect(JSON.parse(String(calls[0]!.init!.body))).toEqual({ enabled: false });
+});
+
+test("deleteConnector: 204 -> ok", async () => {
+  const { d, calls } = deps(() => new Response(null, { status: 204 }));
+  expect((await deleteConnector(d, "weather")).kind).toBe("ok");
+  expect(calls[0]!.init!.method).toBe("DELETE");
+});
+
+test("import preview / confirm: bodies and parsed results", async () => {
+  const candidate: ImportCandidate = { name: "fs", id: "fs", transport: { type: "stdio", command: "npx", args: ["-y", "x"] }, secret_keys: ["API_KEY"], exists: false };
+  const { d, calls } = deps((c) => {
+    const body = JSON.parse(String(c.init!.body)) as { confirm: boolean };
+    return body.confirm ? json(200, { imported: ["fs"], skipped: [] }) : json(200, { candidates: [candidate] });
+  });
+  expect(await previewClaudeDesktopImport(d)).toEqual({ kind: "ok", data: [candidate] });
+  expect(await confirmClaudeDesktopImport(d, ["fs"])).toEqual({ kind: "ok", data: { imported: ["fs"], skipped: [] } });
+  expect(JSON.parse(String(calls[0]!.init!.body))).toEqual({ confirm: false });
+  expect(JSON.parse(String(calls[1]!.init!.body))).toEqual({ confirm: true, names: ["fs"] });
+});
+
+test("import preview: 404 (Claude Desktop config missing) -> not_found", async () => {
+  const { d } = deps(() => json(404, { error: "not_found" }));
+  expect((await previewClaudeDesktopImport(d)).kind).toBe("not_found");
+});
+
+test("startOAuth: ok returns the URL; 409 -> rejected; non-http URL -> bad_response", async () => {
+  let reply: Response = json(200, { authorization_url: "https://auth.example.com/authorize?x=1" });
+  const { d } = deps(() => reply);
+  expect(await startOAuth(d, "weather")).toEqual({ kind: "ok", data: "https://auth.example.com/authorize?x=1" });
+  reply = json(409, { error: "not_oauth" });
+  expect(await startOAuth(d, "weather")).toEqual({ kind: "rejected", status: 409, error: "not_oauth" });
+  reply = json(200, { authorization_url: "javascript:alert(1)" });
+  expect((await startOAuth(d, "weather")).kind).toBe("bad_response");
+});
+
+test("callAppTool: ok passes result through; 403 -> rejected; 502 -> failed", async () => {
+  let reply: Response = json(200, { result: { content: [{ type: "text", text: "hi" }] } });
+  const { d, calls } = deps(() => reply);
+  expect(await callAppTool(d, { connector_id: "weather", tool_name: "forecast", arguments: { a: 1 } }))
+    .toEqual({ kind: "ok", data: { content: [{ type: "text", text: "hi" }] } });
+  expect(JSON.parse(String(calls[0]!.init!.body))).toEqual({ connector_id: "weather", tool_name: "forecast", arguments: { a: 1 } });
+  reply = json(403, { error: "not_allowed", message: "tool is off" });
+  expect(await callAppTool(d, { connector_id: "weather", tool_name: "x", arguments: {} }))
+    .toEqual({ kind: "rejected", status: 403, error: "not_allowed", message: "tool is off" });
+  reply = json(502, { error: "call_failed" });
+  expect((await callAppTool(d, { connector_id: "weather", tool_name: "x", arguments: {} })).kind).toBe("failed");
+});
+
+test("openLink: 204 -> ok; non-http(s) URL is refused client-side without a request", async () => {
+  const { d, calls } = deps(() => new Response(null, { status: 204 }));
+  expect((await openLink(d, "https://example.com/a")).kind).toBe("ok");
+  expect(JSON.parse(String(calls[0]!.init!.body))).toEqual({ url: "https://example.com/a" });
+  expect((await openLink(d, "file:///etc/passwd")).kind).toBe("rejected");
+  expect((await openLink(d, "javascript:alert(1)")).kind).toBe("rejected");
+  expect(calls).toHaveLength(1);
+});
+
+test("slow routes: client timeouts exceed the daemon's worst case (apps/call ≥ 15 s connect + 30 s call; oauth/start ≥ 15 s discovery)", async () => {
+  // Daemon side: APP_CALL_DEADLINE_MS = 45 s, OAUTH_START_DEADLINE_MS = 15 s (connectors/manager.ts).
+  expect(APP_CALL_TIMEOUT_MS).toBeGreaterThan(15_000 + 30_000);
+  expect(OAUTH_START_TIMEOUT_MS).toBeGreaterThan(15_000);
+  const delays: number[] = [];
+  const realSetTimeout = globalThis.setTimeout;
+  const spy = spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+    delays.push(ms ?? 0);
+    return realSetTimeout(fn, ms);
+  }) as typeof setTimeout);
+  try {
+    // Even with a short default for the quick routes, the slow routes keep their own timeout.
+    const { d } = deps(() => json(200, { result: {}, authorization_url: "https://auth.example.com/a" }));
+    d.timeoutMs = 8000;
+    await callAppTool(d, { connector_id: "weather", tool_name: "forecast", arguments: {} });
+    await startOAuth(d, "weather");
+    await listConnectors(d);
+  } finally {
+    spy.mockRestore();
+  }
+  expect(delays).toEqual([APP_CALL_TIMEOUT_MS, OAUTH_START_TIMEOUT_MS, 8000]);
+});

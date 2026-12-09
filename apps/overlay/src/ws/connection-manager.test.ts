@@ -518,6 +518,34 @@ test("ConnectionManager.runSession: onSessionStart fires once, right after sessi
   expect(order).toEqual(["start", "text"]); // start never fires again
 });
 
+test("ConnectionManager.runSession: show_app then show_text in one turn fires onShowApp then onShowText (Phase 3a D4 order)", async () => {
+  const fake = makeFake();
+  const mgr = new ConnectionManager(() => fake.ws, "test-token");
+  mgr.connect();
+  const order: string[] = [];
+  let shownConnector = "";
+  const p = mgr.runSession("hi", {
+    onShowApp: (app) => { order.push("app"); shownConnector = app.connector_id; },
+    onShowText: () => order.push("text"),
+  });
+  fake.fire("open");
+  const cid = (JSON.parse(fake.sent[0]!) as { client_session_id: string }).client_session_id;
+  fake.fire("message", { data: JSON.stringify({ type: "session_ack", session_id: "s4", client_session_id: cid }) });
+  const app = {
+    connector_id: "weather", tool_name: "forecast", title: "Forecast", html: "<p>x</p>",
+    csp: { connect_domains: [], resource_domains: [] }, tool_input: {}, tool_result: { content: [] },
+  };
+  fake.fire("message", { data: JSON.stringify({ type: "tool_call", session_id: "s4", call_id: "a1", payload: { tool: "show_app", args: { app } } }) });
+  fake.fire("message", {
+    data: JSON.stringify({ type: "tool_call", session_id: "s4", call_id: "t1", payload: { tool: "show_text", args: { text: { primitive: "text", content: "done" } } } }),
+  });
+  fake.fire("message", { data: JSON.stringify({ type: "session_end", session_id: "s4", reason: "completed" }) });
+  await expect(p).resolves.toEqual({ sessionId: "s4", reason: "completed" });
+  expect(order).toEqual(["app", "text"]);
+  expect(shownConnector).toBe("weather");
+  expect(fake.sent).toHaveLength(1); // display-only: nothing sent back for show_app
+});
+
 // ---------------------------------------------------------------------------
 // chunk-01 (memory-transparency-ui) — read-only onConnectionState tap for the tray
 // ---------------------------------------------------------------------------
@@ -552,4 +580,60 @@ test("onConnectionState fires 'disconnected' on socket close (reconnect suppress
   (listeners["open"] ?? []).forEach((cb) => cb({ data: undefined }));
   (listeners["close"] ?? []).forEach((cb) => cb({ data: undefined }));
   expect(states).toEqual(["connected", "disconnected"]);
+});
+
+// ---------------------------------------------------------------------------
+// Early ack: the daemon acks before the model call; the ack swaps the 30s handshake
+// timer for the long turn timer, so long but active work is not cut by the overlay.
+// ---------------------------------------------------------------------------
+
+function fakeClock() {
+  const timers = new Map<number, { cb: () => void; ms: number }>();
+  let next = 1;
+  return {
+    timers,
+    setTimeoutFn: (cb: () => void, ms: number) => {
+      const id = next++;
+      timers.set(id, { cb, ms });
+      return id as unknown as ReturnType<typeof setTimeout>;
+    },
+    clearTimeoutFn: (h: ReturnType<typeof setTimeout>) => { timers.delete(h as unknown as number); },
+    armedMs: () => [...timers.values()].map((t) => t.ms),
+    fireAll: () => { for (const [id, t] of [...timers]) { timers.delete(id); t.cb(); } },
+  };
+}
+
+test("ConnectionManager: session_ack replaces the handshake timer with the turn timer and fires onAck once", async () => {
+  const fake = makeFake();
+  const clock = fakeClock();
+  const mgr = new ConnectionManager(() => fake.ws, "test-token", { setTimeoutFn: clock.setTimeoutFn, clearTimeoutFn: clock.clearTimeoutFn });
+  mgr.connect();
+  let acks = 0;
+  const p = mgr.runSession("hi", { handshakeTimeoutMs: 30_000, turnTimeoutMs: 660_000, onAck: () => { acks++; }, onShowText: () => {} });
+  fake.fire("open");
+  expect(clock.armedMs()).toEqual([30_000]);
+  const cid = (JSON.parse(fake.sent.at(-1)!) as { client_session_id: string }).client_session_id;
+  const ack = JSON.stringify({ type: "session_ack", session_id: "srv", client_session_id: cid });
+  fake.fire("message", { data: ack });
+  expect(clock.armedMs()).toEqual([660_000]);
+  // A duplicate ack (the daemon's final bundle on an older build) neither re-arms nor re-fires.
+  fake.fire("message", { data: ack });
+  expect(clock.armedMs()).toEqual([660_000]);
+  expect(acks).toBe(1);
+  fake.fire("message", { data: JSON.stringify({ type: "session_end", session_id: "srv", reason: "completed" }) });
+  await expect(p).resolves.toEqual({ sessionId: "srv", reason: "completed" });
+  expect(clock.armedMs()).toEqual([]);
+});
+
+test("ConnectionManager: a turn acked but never ended still fails after the turn timer", async () => {
+  const fake = makeFake();
+  const clock = fakeClock();
+  const mgr = new ConnectionManager(() => fake.ws, "test-token", { setTimeoutFn: clock.setTimeoutFn, clearTimeoutFn: clock.clearTimeoutFn });
+  mgr.connect();
+  const p = mgr.runSession("hi", { turnTimeoutMs: 660_000 });
+  fake.fire("open");
+  const cid = (JSON.parse(fake.sent.at(-1)!) as { client_session_id: string }).client_session_id;
+  fake.fire("message", { data: JSON.stringify({ type: "session_ack", session_id: "srv", client_session_id: cid }) });
+  clock.fireAll();
+  await expect(p).rejects.toMatchObject({ name: "HandshakeTimeoutError" });
 });

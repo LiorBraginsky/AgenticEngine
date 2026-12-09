@@ -17,14 +17,17 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import type { WebSocketFactory } from "./ws/types.js";
 import type { ToolCallContext } from "./ws/session-client.js";
 import { ConnectionManager } from "./ws/connection-manager.js";
-import type { ColorSwatch } from "@agentic/protocol";
+import type { AppPayload, ColorSwatch } from "@agentic/protocol";
 import { HideScheduler } from "./lifecycle/hide-scheduler.js";
 import { statusForEndReason } from "./lifecycle/session-end-reason.js";
 import type { StatusVariant } from "./widgets/status.js";
+import { isContent, type RenderMode } from "./widgets/dismiss-policy.js";
+import { readAuthToken } from "./daemon-auth.js";
 import { mountPresence } from "./presence/render.js";
-import { getPresencePref, nextPresencePref, parsePresencePref, setPresencePref, type PresencePref } from "./presence/prefs.js";
+import { getPresencePref, hasLocalPresence, nextPresencePref, parsePresencePref, setPresencePref, type PresencePref } from "./presence/prefs.js";
 import { CHARACTERS, MODE_LABELS } from "./presence/presets.js";
 import { EV_PRESENCE, EV_PRESENCE_PREF } from "./presence/events.js";
+import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 import { mountVoice, type MountedVoice } from "./voice/mount.js"; // voice:
 
@@ -36,7 +39,7 @@ import { mountVoice, type MountedVoice } from "./voice/mount.js"; // voice:
 // Per-install auth token — read once at boot via Rust command (spec §3.2, B1).
 // The token is install-stable; reading once satisfies every reconnect (A1 approach).
 // ---------------------------------------------------------------------------
-const authToken = await invoke<string>("read_auth_token");
+const authToken = await readAuthToken();
 
 // ---------------------------------------------------------------------------
 // Real WebSocket factory — adapts browser WebSocket to the seam's WebSocketLike.
@@ -87,13 +90,36 @@ function applyPanelPresence(p: PresencePref): void {
 }
 applyPanelPresence(presencePref);
 
-// The widget (onboarding) or settings changed the choice.
-void listen<unknown>(EV_PRESENCE_PREF, (event) => {
-  applyPanelPresence(parsePresencePref(event.payload));
+// The Engine's settings hold the presence (GET/PUT /settings); localStorage is the fast
+// copy we paint from at boot. PresenceSync owns the ordering rules (engine-sync.ts).
+const settingsApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: "http://127.0.0.1:7777", token: authToken.trim() };
+const presenceSync = new PresenceSync({
+  read: () => readEnginePresence(settingsApi),
+  write: (p) => writeEnginePresence(settingsApi, p),
+  local: () => presencePref,
+  hadLocalChoice: hasLocalPresence(localStorage),
+  applyFromEngine: (p) => {
+    applyPanelPresence(setPresencePref(localStorage, p));
+    emitTo(WIDGET_LABEL, EV_PRESENCE_PREF, p).catch(() => {/* ignore */});
+  },
 });
 // voice: set at the end of this module. While a voice session is on, the panel never hides
 // (WKWebView may pause mic capture in a hidden window); Escape ends voice first.
 const voiceRef: { current?: MountedVoice } = {};
+
+// The widget (onboarding) or the settings window changed the choice. The settings window
+// tags its event source:"engine" (already stored there), so it is not pushed back.
+void listen<unknown>(EV_PRESENCE_PREF, (event) => {
+  const p = parsePresencePref(event.payload);
+  const fromEngine = (event.payload as { source?: unknown } | null)?.source === "engine";
+  if (fromEngine) {
+    presenceSync.engineSaved(p);
+  } else {
+    applyPanelPresence(p);
+    void presenceSync.choose(p);
+  }
+});
+void presenceSync.pull();
 
 async function hidePanel(): Promise<void> {
   if (voiceRef.current?.active === true) return; // voice:
@@ -112,6 +138,7 @@ const EV_SHOW_TEXT = "show-text";       // main → widget : { content } (displa
 const EV_TEXT_DISMISS = "text-dismiss"; // widget → main : user dismissed the text card
 const EV_SHOW_LOADER = "show-loader";   // main → widget : { prompt } — thinking state (chunk 3)
 const EV_SHOW_STATUS = "show-status";   // main → widget : { variant, message } (chunk 3)
+const EV_SHOW_APP = "show-app";         // main → widget : { app } — MCP App card (Phase 3a D4)
 
 // Only one picker is live at a time in v0 (single in-flight session, 6.5a guard).
 let activeCtx: ToolCallContext | undefined;
@@ -121,7 +148,9 @@ let pickerSettled = false;
 // ephemeral picker confirmation but NEVER the persistent text answer.
 // Status modes (loader, error, timeout, cancelled) are set here so the
 // persist-content path is not confused with a real text answer.
-let lastRenderKind: "picker" | "text" | "loader" | "error" | "timeout" | "cancelled" | undefined;
+// "app" (Phase 3a D4) is content like "text": an MCP App card, possibly with the turn's text
+// reply inside it. It persists until dismissed and is never auto-hidden.
+let lastRenderKind: Exclude<RenderMode, "confirmation"> | undefined;
 
 // Widget window dimensions — must match tauri.conf.json width:360.
 const WIDGET_WIDTH_LOGICAL = 360;
@@ -187,9 +216,22 @@ function onToolCall(ctx: ToolCallContext): void {
  * request / ×). The teardown timer is NOT invoked for text (see .then() branch).
  */
 function onShowText(content: string): void {
-  lastRenderKind = "text";
+  // Phase 3a D4: show_app precedes show_text in a turn. When the app card is up, the widget
+  // places the text inside it, so the render kind stays "app".
+  if (lastRenderKind !== "app") lastRenderKind = "text";
   hidePanel().catch(() => {/* ignore */});
   emitTo(WIDGET_LABEL, EV_SHOW_TEXT, { content }).catch(() => {/* ignore */});
+  showWidgetWindow().catch(() => {/* ignore */});
+}
+
+/**
+ * Display-only handler for show_app (Phase 3a D4). The widget window hosts the app in a
+ * sandboxed iframe; any following show_text joins the same card. No tool_result is ever sent.
+ */
+function onShowApp(app: AppPayload): void {
+  lastRenderKind = "app";
+  hidePanel().catch(() => {/* ignore */});
+  emitTo(WIDGET_LABEL, EV_SHOW_APP, { app }).catch(() => {/* ignore */});
   showWidgetWindow().catch(() => {/* ignore */});
 }
 
@@ -220,7 +262,7 @@ void listen(EV_CANCEL, () => {
 // on the distilled slice (spec §3.2/§3.3). Voluntary: dismiss() does NOT reconnect.
 // A fresh manager is created+connected so the next submit has a live socket.
 void listen(EV_TEXT_DISMISS, () => {
-  if (lastRenderKind !== "text") return;
+  if (!isContent(lastRenderKind)) return;
   hideWidgetWindow().catch(() => {/* ignore */});
   lastRenderKind = undefined;
   input.value = "";
@@ -305,6 +347,7 @@ function submitText(rawText: string): Promise<string | undefined> {
       shown = content;
       onShowText(content);
     },
+    onShowApp,
     onSessionStart: () => {
       // Chunk 3: show the thinking loader in the widget zone immediately after
       // session_start is sent — before any content arrives.
@@ -354,6 +397,7 @@ function submitText(rawText: string): Promise<string | undefined> {
       //
       // Exactly THREE paths reach .then():
       //   "text"      — content persists (no hide ever). Release latches only.
+      //   "app"       — MCP App card (Phase 3a D4): content, same as "text".
       //   "picker"    — ephemeral confirmation. Schedule the 1200ms teardown.
       //   "cancelled" — EV_CANCEL handler ALREADY owns the 1200ms timed dismiss.
       //                 Release latches immediately; do NOT schedule a second hide.
@@ -361,12 +405,12 @@ function submitText(rawText: string): Promise<string | undefined> {
       //   undefined   — defensive fallback; behave like loader.
       //
       // INVARIANT (content-persist): No timer in this .then() ever auto-hides
-      // a text answer. "text" is the ONLY content render kind; no other path
-      // may set lastRenderKind to "text" before reaching this branch.
+      // a text answer or an app card. "text" and "app" are the ONLY content render
+      // kinds; no other path may set lastRenderKind to either before this branch.
 
-      if (lastRenderKind === "text") {
+      if (isContent(lastRenderKind)) {
         // Content persists. Only release the input/session latches.
-        // lastRenderKind stays "text" so dismiss handlers (Escape/×/new-request)
+        // lastRenderKind stays "text"/"app" so dismiss handlers (Escape/×/new-request)
         // know a card is live and can hide the widget on demand.
         hidePanel().catch(() => {});
         inFlight = false;
@@ -451,6 +495,7 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
     const next = setPresencePref(localStorage, nextPresencePref(presencePref));
     applyPanelPresence(next);
     emitTo(WIDGET_LABEL, EV_PRESENCE_PREF, next).catch(() => {/* ignore */});
+    void presenceSync.choose(next);
     return;
   }
   if (e.key === "Enter") {
@@ -477,6 +522,7 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
 //   NOTE: No idle-timer clear — clearing on open is the only trigger (OUT per spec).
 // ---------------------------------------------------------------------------
 window.addEventListener("focus", () => {
+  void presenceSync.pull();
   if (inFlight) return;        // NIT-2: don't disturb an in-flight round-trip
   input.value = "";
   input.focus();

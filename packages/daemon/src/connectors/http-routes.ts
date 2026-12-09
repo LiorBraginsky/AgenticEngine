@@ -1,0 +1,237 @@
+/**
+ * /connectors HTTP surface (Phase 3a spec D6; shared contract with the overlay).
+ *
+ * index.ts applies the Host guard (127.0.0.1:<port> | localhost:<port>) before calling this.
+ * Here: every route except the OAuth callback requires the bearer token (same TokenStore as
+ * /memory), an allowlisted Origin when one is sent, and gets the /memory CORS reflection.
+ * The callback is tokenless (a browser redirect cannot carry one) and is instead bound to a
+ * pending one-time `state` (10 min TTL, single use); it renders a constant page.
+ * Every JSON body is zod-parsed; errors are `{ error, message? }`. No secret is ever returned.
+ */
+import { z } from "zod";
+import { preflightResponse, withCors } from "../cors.js";
+import { isOriginAllowed } from "../origin.js";
+import type { TokenStore } from "../memory/token-store.js";
+import { askRefusal } from "./connector-plane.js";
+import type { ConnectorManager } from "./manager.js";
+import { APP_CALL_DEADLINE_MS, effectivePolicy } from "./manager.js";
+import { OAUTH_CALLBACK_PATH } from "./oauth.js";
+import type { ConnectorStore } from "./store.js";
+import { AddConnectorBody, CONNECTOR_ID_RE, PatchConnectorBody } from "./types.js";
+
+export type OpenLinkFn = (url: string) => void;
+
+/** Opens an http(s) URL in the default browser: argument array, no shell. */
+export const openLinkMacOS: OpenLinkFn = (url) => {
+  try {
+    Bun.spawn(["/usr/bin/open", url], { stdout: "ignore", stderr: "ignore" });
+  } catch (err: unknown) {
+    console.error("[connectors] open failed:", err instanceof Error ? err.message : String(err));
+  }
+};
+
+export interface ConnectorsHttpDeps {
+  tokenStore: TokenStore;
+  store: ConnectorStore;
+  manager: ConnectorManager;
+  openLink: OpenLinkFn;
+}
+
+const MAX_BODY_BYTES = 1024 * 1024;
+const CORS_METHODS = "GET, POST, PATCH, DELETE, OPTIONS";
+const OAUTH_START_RE = /^\/connectors\/([^/]+)\/oauth\/start$/;
+
+const CALLBACK_OK_HTML =
+  "<!doctype html><html><head><meta charset=\"utf-8\"><title>Agentic Engine</title></head>" +
+  "<body><p>Signed in. You can close this tab.</p></body></html>";
+const CALLBACK_FAIL_HTML =
+  "<!doctype html><html><head><meta charset=\"utf-8\"><title>Agentic Engine</title></head>" +
+  "<body><p>Sign-in did not complete. You can close this tab and try again from the Engine.</p></body></html>";
+
+const ImportBody = z.object({ confirm: z.boolean(), names: z.array(z.string().min(1).max(100)).max(200).optional() });
+const AppsCallBody = z.object({
+  connector_id: z.string().regex(CONNECTOR_ID_RE),
+  tool_name: z.string().min(1).max(128),
+  arguments: z.record(z.unknown()),
+});
+const OpenLinkBody = z.object({ url: z.string().min(1).max(8192) });
+
+function err(status: number, error: string, message?: string): Response {
+  return Response.json(message ? { error, message } : { error }, { status });
+}
+
+async function readJson(req: Request): Promise<{ ok: true; value: unknown } | { ok: false; res: Response }> {
+  const len = Number(req.headers.get("content-length") ?? "0");
+  if (len > MAX_BODY_BYTES) return { ok: false, res: err(413, "too_large") };
+  try {
+    const text = await req.text();
+    if (text.length > MAX_BODY_BYTES) return { ok: false, res: err(413, "too_large") };
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    return { ok: false, res: err(400, "bad_body", "body is not JSON") };
+  }
+}
+
+/** Read a JSON body and zod-parse it; any failure is a ready-to-return 400/413 response. */
+async function parseBody<S extends z.ZodTypeAny>(
+  req: Request,
+  schema: S,
+): Promise<{ ok: true; data: z.infer<S> } | { ok: false; res: Response }> {
+  const body = await readJson(req);
+  if (!body.ok) return body;
+  const parsed = schema.safeParse(body.value);
+  return parsed.success ? { ok: true, data: parsed.data } : { ok: false, res: err(400, "bad_body", parsed.error.issues[0]?.message) };
+}
+
+function html(body: string, status: number): Response {
+  return new Response(body, {
+    status,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "content-security-policy": "default-src 'none'",
+      "referrer-policy": "no-referrer",
+    },
+  });
+}
+
+export async function handleConnectorsHttp(req: Request, url: URL, deps: ConnectorsHttpDeps): Promise<Response> {
+  // OAuth callback: tokenless, state-checked (D2). Constant pages only.
+  if (url.pathname === OAUTH_CALLBACK_PATH) {
+    if (req.method !== "GET") return err(405, "method_not_allowed");
+    const state = url.searchParams.get("state");
+    const code = url.searchParams.get("code");
+    if (!state || !code || state.length > 512 || code.length > 4096) return html(CALLBACK_FAIL_HTML, 400);
+    const iss = url.searchParams.get("iss") ?? undefined;
+    const ok = await deps.manager.finishOAuth(state, code, iss);
+    return html(ok ? CALLBACK_OK_HTML : CALLBACK_FAIL_HTML, ok ? 200 : 400);
+  }
+
+  const origin = req.headers.get("origin");
+  if (origin !== null && !isOriginAllowed(origin)) return err(403, "forbidden_origin");
+
+  if (req.method === "OPTIONS") return preflightResponse(origin, CORS_METHODS);
+
+  let res: Response;
+  if (!deps.tokenStore.verify(req.headers.get("authorization"))) {
+    // Never log the credential; path + reason only.
+    console.error("[connectors-http] rejected:", { path: url.pathname, reason: "bad-or-missing-token" });
+    res = err(401, "unauthorized");
+  } else {
+    res = await route(req, url, deps);
+  }
+  return withCors(res, origin);
+}
+
+async function route(req: Request, url: URL, deps: ConnectorsHttpDeps): Promise<Response> {
+  const { store, manager } = deps;
+  const p = url.pathname;
+  const m = req.method;
+
+  if (p === "/connectors" && m === "GET") {
+    const records = store.list();
+    for (const r of records) if (r.enabled && manager.status(r.id).status === "idle") manager.kick(r.id);
+    return Response.json({ connectors: records.map((r) => manager.view(r)) });
+  }
+
+  if (p === "/connectors" && m === "POST") {
+    const parsed = await parseBody(req, AddConnectorBody);
+    if (!parsed.ok) return parsed.res;
+    const added = await store.add(parsed.data);
+    if (!added.ok) return err(added.error === "bad_request" ? 400 : 500, added.error, added.message);
+    manager.kick(added.record.id);
+    return Response.json({ connector: manager.view(added.record) }, { status: 201 });
+  }
+
+  if (p === "/connectors/import/claude-desktop" && m === "POST") {
+    const parsed = await parseBody(req, ImportBody);
+    if (!parsed.ok) return parsed.res;
+    if (!parsed.data.confirm) {
+      const r = store.previewClaudeDesktop();
+      return r.ok ? Response.json({ candidates: r.candidates }) : err(404, "not_found");
+    }
+    const r = await store.importClaudeDesktop(parsed.data.names);
+    return r.ok ? Response.json({ imported: r.imported, skipped: r.skipped }) : err(404, "not_found");
+  }
+
+  if (p === "/connectors/apps/call" && m === "POST") {
+    const parsed = await parseBody(req, AppsCallBody);
+    if (!parsed.ok) return parsed.res;
+    return appsCall(parsed.data, deps);
+  }
+
+  if (p === "/connectors/open-link" && m === "POST") {
+    const parsed = await parseBody(req, OpenLinkBody);
+    if (!parsed.ok) return parsed.res;
+    let u: URL;
+    try {
+      u = new URL(parsed.data.url);
+    } catch {
+      return err(400, "bad_url");
+    }
+    if (u.protocol !== "https:" && u.protocol !== "http:") return err(400, "bad_url", "only http and https links open");
+    deps.openLink(u.href);
+    return new Response(null, { status: 204 });
+  }
+
+  const oauthStart = p.match(OAUTH_START_RE);
+  if (oauthStart && m === "POST") {
+    if (!CONNECTOR_ID_RE.test(oauthStart[1]!)) return err(404, "not_found");
+    const r = await manager.startOAuth(oauthStart[1]!);
+    if (r.ok) return Response.json({ authorization_url: r.authorization_url });
+    if (r.error === "not_found") return err(404, "not_found");
+    if (r.error === "not_oauth" || r.error === "already_authorized") return err(409, r.error);
+    return err(502, "oauth_failed");
+  }
+
+  const one = p.match(/^\/connectors\/([^/]+)$/);
+  if (one) {
+    const id = one[1]!;
+    if (!CONNECTOR_ID_RE.test(id) || !store.get(id)) return err(404, "not_found");
+    if (m === "PATCH") {
+      const parsed = await parseBody(req, PatchConnectorBody);
+      if (!parsed.ok) return parsed.res;
+      const rec = store.update(id, parsed.data);
+      if (!rec) return err(404, "not_found");
+      if (parsed.data.enabled === false) await manager.disconnect(id);
+      if (parsed.data.enabled === true) manager.kick(id);
+      return Response.json({ connector: manager.view(rec) });
+    }
+    if (m === "DELETE") {
+      // Record first, then the connection: a connect racing this DELETE sees the record gone and
+      // closes what it opened (manager.connect's superseded check), so no child is orphaned.
+      const removed = store.remove(id); // drops the record synchronously; Keychain cleanup follows
+      await manager.disconnect(id);
+      await removed;
+      return new Response(null, { status: 204 });
+    }
+  }
+
+  return err(404, "not_found");
+}
+
+/** D4 call route: the tool must belong to that connector and its policy must be `auto` NOW. */
+async function appsCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHttpDeps): Promise<Response> {
+  const { store, manager } = deps;
+  const rec = store.get(body.connector_id);
+  if (!rec) return err(404, "not_found");
+  if (!rec.enabled) return err(403, "not_allowed", "this connector is turned off in Settings → Connectors");
+  // One deadline for connecting + the call, so the overlay's client timeout can exceed it.
+  const start = Date.now();
+  if (!(await manager.readyWithin(rec.id, APP_CALL_DEADLINE_MS))) {
+    return err(502, "call_failed", manager.status(rec.id).error ?? "the connector did not connect in time");
+  }
+  const tool = manager.cachedTools(rec.id)?.find((t) => t.name === body.tool_name);
+  if (!tool) return err(404, "not_found");
+  const policy = effectivePolicy(rec, tool);
+  if (policy !== "auto") {
+    return err(403, "not_allowed", askRefusal(tool.name));
+  }
+  try {
+    const result = await manager.callTool(rec.id, tool.name, body.arguments, { timeoutMs: APP_CALL_DEADLINE_MS - (Date.now() - start) });
+    return Response.json({ result });
+  } catch (e: unknown) {
+    console.error(`[connectors-http] ${rec.id}/${tool.name} app call failed:`, e instanceof Error ? e.message.slice(0, 200) : String(e));
+    return err(502, "call_failed");
+  }
+}

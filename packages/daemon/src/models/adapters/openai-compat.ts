@@ -5,13 +5,15 @@
  * Keys: a loopback endpoint needs none. Any other endpoint needs the Keychain account
  * `COMPAT_<ENDPOINT>_API_KEY` (`bun run keychain-set compat:<endpoint>`); an explicit
  * `apiKey` wins. Tools are declared only when the model is known (or opted in) to handle
- * them. A forced final answer leaves the tools out of the request, because Ollama ignores
- * `tool_choice` (its OpenAI layer has no such field).
+ * them. On a loopback endpoint a forced final answer leaves the tools out of the request,
+ * because Ollama ignores `tool_choice` (its OpenAI layer has no such field); remote
+ * endpoints get tools plus `tool_choice: "none"`.
  */
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { resolveSecret, type ApiKeyName, type ResolveOpts } from "../../secrets/cloud-secrets.js";
 import type { EndpointConfig } from "../config.js";
 import type { ModelClient, ModelErrorKind } from "../types.js";
+import { APICallError, RetryError } from "ai";
 import { createAiSdkClient, errorStatus } from "./ai-sdk-client.js";
 
 export interface OpenAICompatClientOptions {
@@ -30,14 +32,25 @@ export interface OpenAICompatClientOptions {
   timeoutMs?: number;
 }
 
+/** No HTTP response at all: the connection itself failed (refused, reset, DNS). */
+function isConnectionFailure(err: unknown): boolean {
+  const e = RetryError.isInstance(err) ? err.lastError : err;
+  if (APICallError.isInstance(e)) return e.statusCode === undefined;
+  return e instanceof TypeError; // fetch rejects with TypeError on a network failure
+}
+
 export function classifyOpenAICompatError(err: unknown, endpoint: EndpointConfig): { kind: ModelErrorKind; detail: string } {
   const status = errorStatus(err);
   if (status === 401 || status === 403) return { kind: "auth", detail: `invalid/missing API key for endpoint "${endpoint.name}"` };
   if (status === 429) return { kind: "rate_limit", detail: "rate limited" };
   if (status === 400 || status === 404 || status === 422) return { kind: "bad_request", detail: "provider rejected the request" };
-  if (status === undefined && endpoint.loopback) {
-    return { kind: "unavailable", detail: `local model server not reachable at ${endpoint.baseUrl}` };
+  if (status === undefined && isConnectionFailure(err)) {
+    return {
+      kind: "unavailable",
+      detail: endpoint.loopback ? `local model server not reachable at ${endpoint.baseUrl}` : "provider not reachable",
+    };
   }
+  if (status === undefined) return { kind: "unavailable", detail: "provider returned an invalid response" };
   return { kind: "unavailable", detail: "provider unavailable" };
 }
 
@@ -55,7 +68,9 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
   return createAiSdkClient({
     ref: { provider: "openai-compat", model: opts.model, endpoint: endpoint.name, ...(endpoint.loopback ? { local: true } : {}) },
     capabilities: { tools: opts.tools, streaming: true, promptCaching: false },
-    forcedFinal: "drop_tools",
+    // Local servers (Ollama) ignore tool_choice, so the forced final round sends no tools.
+    // Remote APIs honour tool_choice and may reject tool history without declared tools.
+    forcedFinal: endpoint.loopback ? "drop_tools" : "tool_choice",
     classifyError: (err) => classifyOpenAICompatError(err, endpoint),
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),

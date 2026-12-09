@@ -53,7 +53,22 @@ describe("request on the wire", () => {
     expect(tools.map((t) => t.function.name)).toEqual(["memory_search"]);
   });
 
-  test("forced final answer leaves tools and tool_choice out (Ollama ignores tool_choice)", async () => {
+  test("remote endpoint: forced final keeps tools declared and sends tool_choice none", async () => {
+    const { c, requests } = client([{ text: "final" }], { endpoint: DEEPSEEK, apiKey: "sk-ds-test-x" });
+    await complete(c, {
+      ...REQ,
+      toolChoice: "none",
+      messages: [
+        { role: "user", content: "find tea" },
+        { role: "assistant", content: "", toolCalls: [{ id: "call_1", name: "memory_search", input: { query: "tea" } }] },
+        { role: "tool", results: [{ callId: "call_1", name: "memory_search", content: "oolong" }] },
+      ],
+    });
+    expect((requests[0]!.body["tools"] as unknown[]).length).toBe(1);
+    expect(requests[0]!.body["tool_choice"]).toBe("none");
+  });
+
+  test("loopback: forced final answer leaves tools and tool_choice out (Ollama ignores tool_choice)", async () => {
     const { c, requests } = client([{ text: "final" }]);
     const res = await complete(c, { ...REQ, toolChoice: "none" });
     expect(res).toMatchObject({ ok: true, text: "final" });
@@ -145,6 +160,18 @@ describe("errors are typed events, never throws", () => {
       kind: "unavailable",
       detail: "local model server not reachable at http://127.0.0.1:11434/v1",
     });
+  });
+
+  test("a running local server that sends a malformed stream is not reported as unreachable", async () => {
+    const { c } = client([{ rawSse: "data: {not json\n\ndata: [DONE]\n\n" }]);
+    const res = await complete(c, REQ);
+    expect(res.ok).toBe(false);
+    expect(res.ok ? "" : res.detail).not.toContain("not reachable");
+  });
+
+  test("a refused remote connection says the provider is not reachable", async () => {
+    const { c } = client([{ networkError: true }], { endpoint: DEEPSEEK, apiKey: "sk-ds-test-x" });
+    expect(await complete(c, REQ)).toEqual({ ok: false, kind: "unavailable", detail: "provider not reachable" });
   });
 
   test("remote endpoint without a key: no network call, auth error with the keychain-set fix", async () => {

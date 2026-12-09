@@ -24,9 +24,8 @@ import { EmbeddingDrain } from "../src/memory/embedding/embedding-drain.js";
 import { MemoryActionPort } from "../src/memory/memory-action-port.js";
 import { createAnthropicApiProvider } from "../src/providers/anthropic-api-provider.js";
 import type { ProviderSessionState } from "../src/providers/provider.js";
-import { createAnthropicModelClient } from "../src/models/adapters/anthropic.js";
+import { createRoleBaseClient } from "../src/models/role-client.js";
 import { observeModelClient } from "../src/models/observe.js";
-import { roleModelRef } from "../src/models/config.js";
 
 const tmpDir = mkdtempSync(join(tmpdir(), "memory-search-probe-"));
 process.on("exit", () => { try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ } });
@@ -58,7 +57,7 @@ async function main() {
   let textSoFar = "";
   const provider = createAnthropicApiProvider({
     memoryActionPort: port,
-    modelClient: observeModelClient(createAnthropicModelClient({ model: roleModelRef("brain").model }), {
+    modelClient: observeModelClient(createRoleBaseClient("brain"), {
       onRequest: (req) => {
         const last = req.messages[req.messages.length - 1];
         if (last?.role === "tool") for (const r of last.results) console.log(`[probe] tool_result → ${r.content}`);

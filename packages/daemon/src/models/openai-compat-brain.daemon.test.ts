@@ -7,7 +7,7 @@
  */
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { MemoryStore } from "../memory/store.js";
 import { WriteGate } from "../memory/write-gate.js";
@@ -24,7 +24,12 @@ function runTurn(port: number, token: string, text: string): Promise<Array<{ typ
   return new Promise((resolve, reject) => {
     const envelopes: Array<{ type: string; [k: string]: unknown }> = [];
     const ws = new WebSocket(`ws://127.0.0.1:${port}`, { headers: { Origin: ORIGIN }, protocols: [token] });
-    const timer = setTimeout(() => reject(new Error("timeout")), 5000);
+    const fail = (err: Error): void => {
+      clearTimeout(timer);
+      ws.close();
+      reject(err);
+    };
+    const timer = setTimeout(() => fail(new Error("timeout")), 5000);
     ws.addEventListener("open", () => ws.send(JSON.stringify({ type: "session_start", trigger: "user", text, client_session_id: "c" })));
     ws.addEventListener("message", (e) => {
       const m = JSON.parse(e.data as string) as { type: string; [k: string]: unknown };
@@ -35,10 +40,7 @@ function runTurn(port: number, token: string, text: string): Promise<Array<{ typ
         resolve(envelopes);
       }
     });
-    ws.addEventListener("error", () => {
-      clearTimeout(timer);
-      reject(new Error("ws error"));
-    });
+    ws.addEventListener("error", () => fail(new Error("ws error")));
   });
 }
 
@@ -48,9 +50,9 @@ async function withDaemon(
   body: (ctx: { port: number; token: string; store: MemoryStore; requests: ReturnType<typeof fakeOpenAIFetch>["requests"] }) => Promise<void>,
 ): Promise<void> {
   const dataDir = mkdtempSync(join(tmpdir(), "s2b-brain-"));
-  const prevDataDir = process.env.AGENTIC_DATA_DIR;
+  const prev = { AGENTIC_DATA_DIR: process.env.AGENTIC_DATA_DIR, EMBEDDING_PROVIDER: process.env.EMBEDDING_PROVIDER };
   process.env.AGENTIC_DATA_DIR = dataDir;
-  process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
+  process.env.EMBEDDING_PROVIDER = "none"; // lexical only: no local embedding model in tests
   const store = new MemoryStore({ dataDir });
   const scanner = new RuleBasedScanner();
   const memoryActionPort = new MemoryActionPort(store, new WriteGate(store, scanner), scanner);
@@ -65,7 +67,11 @@ async function withDaemon(
   } finally {
     server.stop(true);
     store.close();
-    process.env.AGENTIC_DATA_DIR = prevDataDir;
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    rmSync(dataDir, { recursive: true, force: true });
   }
 }
 

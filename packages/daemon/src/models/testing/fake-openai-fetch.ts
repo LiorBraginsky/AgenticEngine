@@ -12,7 +12,9 @@ export type FakeOpenAIReply =
   /** Never answers until the request is aborted (timeouts). */
   | { hang: true }
   /** fetch itself rejects, like a refused connection. */
-  | { networkError: true };
+  | { networkError: true }
+  /** A 200 SSE response with this exact body (malformed streams). */
+  | { rawSse: string };
 
 export interface FakeOpenAIRequest {
   url: string;
@@ -25,7 +27,7 @@ function chunk(delta: Record<string, unknown>, finish: string | null): string {
   return `data: ${JSON.stringify(c)}\n\n`;
 }
 
-function toSse(r: Exclude<FakeOpenAIReply, { status: number } | { hang: true } | { networkError: true }>): string {
+function toSse(r: Exclude<FakeOpenAIReply, { status: number } | { hang: true } | { networkError: true } | { rawSse: string }>): string {
   let out = "";
   if ("toolCalls" in r) {
     if (r.text) out += chunk({ role: "assistant", content: r.text }, null);
@@ -55,6 +57,7 @@ export function fakeOpenAIFetch(replies: FakeOpenAIReply[]): { fetch: typeof glo
     requests.push({ url, headers: new Headers(init?.headers), body });
     const reply = replies[Math.min(requests.length - 1, replies.length - 1)]!;
     if ("networkError" in reply) throw new TypeError("fetch failed: connection refused");
+    if ("rawSse" in reply) return new Response(reply.rawSse, { status: 200, headers: { "content-type": "text/event-stream" } });
     if ("hang" in reply) {
       return new Promise((_resolve, reject) => {
         const signal = init?.signal;

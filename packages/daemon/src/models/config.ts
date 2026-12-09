@@ -121,6 +121,13 @@ function endpointConfig(name: string, env: Record<string, string | undefined>): 
   return { ok: true, value: { name, baseUrl: parsed.value.url, loopback: parsed.value.loopback } };
 }
 
+const loggedConfigErrors = new Set<string>();
+
+/** Tests only: let the same config error log again. */
+export function _resetConfigErrorLog(): void {
+  loggedConfigErrors.clear();
+}
+
 function defaultTarget(role: ModelRole): RoleTarget {
   return { ref: DEFAULT_ROLE_MODELS[role], vendor: "anthropic", secret: "ANTHROPIC_API_KEY" };
 }
@@ -134,7 +141,13 @@ export function roleTarget(role: ModelRole, env: Record<string, string | undefin
   const raw = env[ENV_VAR[role]];
   if (raw === undefined || raw === "") return defaultTarget(role);
   const fail = (detail: string): RoleTarget => {
-    console.error(`[models] ignoring ${ENV_VAR[role]}: ${detail}; using default`);
+    const line = `[models] ignoring ${ENV_VAR[role]}: ${detail}; using default`;
+    // Several builders read the same role at startup: report each bad value once.
+    const key = `${ENV_VAR[role]}\u0000${raw}\u0000${detail}`;
+    if (!loggedConfigErrors.has(key)) {
+      loggedConfigErrors.add(key);
+      console.error(line);
+    }
     return defaultTarget(role);
   };
   const parsed = parseModelRef(raw);

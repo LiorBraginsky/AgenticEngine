@@ -23,7 +23,7 @@ import type { MemoryProvider, DistilledFact, DistillDelta, FactOp, RetrievedSlic
 import type { MemoryStore } from "../store.js";
 import { REDACTION_MARKER } from "../schema.js";
 import { REMEMBERED_LABEL } from "../../providers/system-prompt.js";
-import type { ModelClient } from "../../models/types.js";
+import type { ModelClient, ModelRef } from "../../models/types.js";
 import { complete } from "../../models/complete.js";
 import { createRoleModelClient, type RoleClientOptions } from "../../models/role-client.js";
 // Imported from the shared module to avoid a store→provider import cycle.
@@ -457,6 +457,11 @@ export class SmartDistillerProvider implements MemoryProvider {
 
   constructor(opts: SmartDistillerOptions = {}) {
     this._model = createRoleModelClient("memory", opts);
+  }
+
+  /** Which vendor and model distill (diagnostics, tests). */
+  get modelRef(): ModelRef {
+    return this._model.ref;
   }
 
   /**

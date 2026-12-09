@@ -16,6 +16,8 @@ const REGISTRY = new Map<string, MemoryProvider>([
  * key of the memory role's vendor, resolveMemoryRoleKey). */
 export interface BuildMemoryProviderOpts {
   resolveKey?: () => MemoryRoleKey;
+  /** Env the memory role is read from (tests). Default Bun.env. */
+  env?: Record<string, string | undefined>;
 }
 
 /** A resolved key, a failure with its fix hint, or `key: null` when the vendor needs none (loopback). */
@@ -29,7 +31,10 @@ export type MemoryRoleKey = ResolveResult | { ok: true; key: null };
  * `"smart"` is NOT in the static REGISTRY map — it requires key resolution at
  * build-time and is never zero-arg constructible from the map.
  */
-function buildSmartProvider(resolveKey: () => MemoryRoleKey): MemoryProvider | null {
+function buildSmartProvider(
+  resolveKey: () => MemoryRoleKey,
+  env: Record<string, string | undefined> | undefined,
+): MemoryProvider | null {
   const resolved = resolveKey();
   if (!resolved.ok) {
     console.error(
@@ -38,7 +43,7 @@ function buildSmartProvider(resolveKey: () => MemoryRoleKey): MemoryProvider | n
     );
     return null;
   }
-  return new SmartDistillerProvider(resolved.key === null ? {} : { apiKey: resolved.key });
+  return new SmartDistillerProvider({ ...(resolved.key === null ? {} : { apiKey: resolved.key }), ...(env ? { env } : {}) });
 }
 
 /**
@@ -75,8 +80,8 @@ export function buildMemoryProvider(opts?: BuildMemoryProviderOpts): MemoryProvi
   const id = process.env["MEMORY_PROVIDER"] ?? "smart";
 
   if (id === "smart") {
-    const resolveKey = opts?.resolveKey ?? (() => resolveMemoryRoleKey());
-    const smart = buildSmartProvider(resolveKey);
+    const resolveKey = opts?.resolveKey ?? (() => resolveMemoryRoleKey(opts?.env));
+    const smart = buildSmartProvider(resolveKey, opts?.env);
     if (smart) return smart;
     // No key → loud-log fallback: return dumb-tail (daemon stays up)
     return REGISTRY.get("dumb-tail")!;

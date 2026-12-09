@@ -1,5 +1,8 @@
-import { test, expect, spyOn, describe } from "bun:test";
-import { roleModelRef, roleSecretName, roleTarget, parseModelRef, parseBaseUrl, DEFAULT_ROLE_MODELS } from "./config.js";
+import { test, expect, spyOn, describe, beforeEach } from "bun:test";
+import { roleModelRef, roleSecretName, roleTarget, parseModelRef, parseBaseUrl, DEFAULT_ROLE_MODELS, _resetConfigErrorLog } from "./config.js";
+
+// Config errors log once per process; each test starts with a clean slate.
+beforeEach(() => _resetConfigErrorLog());
 
 test("unset role env gives the pre-S1 defaults (no behavior change)", () => {
   expect(roleModelRef("brain", {})).toEqual({ provider: "anthropic", model: "claude-sonnet-4-6" });
@@ -120,4 +123,17 @@ describe("roleTarget (S2b)", () => {
       err.mockRestore();
     }
   });
+});
+
+test("the same config error is logged once, however many builders read the role", () => {
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const env = { AGENTIC_MODEL_BRAIN: "openai-compat:qwen3:8b@ollama" };
+    roleTarget("brain", env);
+    roleTarget("brain", env);
+    roleSecretName("brain", env);
+    expect(err).toHaveBeenCalledTimes(1);
+  } finally {
+    err.mockRestore();
+  }
 });

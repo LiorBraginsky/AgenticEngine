@@ -122,5 +122,13 @@ test("a loopback memory role needs no key: resolver says key null and the smart 
   ).toEqual({ ok: true, key: null });
   expect(reads).toEqual([]);
   process.env["MEMORY_PROVIDER"] = "smart";
-  expect(buildMemoryProvider({ resolveKey: () => ({ ok: true, key: null }) }).id).toBe("smart");
+  const built = buildMemoryProvider({ env });
+  const { SmartDistillerProvider } = await import("./providers/smart-distiller-provider.js");
+  expect(built).toBeInstanceOf(SmartDistillerProvider);
+  expect((built as InstanceType<typeof SmartDistillerProvider>).modelRef).toEqual({
+    provider: "openai-compat",
+    model: "qwen3:8b",
+    endpoint: "ollama",
+    local: true,
+  });
 });

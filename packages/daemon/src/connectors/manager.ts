@@ -125,7 +125,8 @@ export interface ConnectorManagerOpts {
   fetch?: typeof globalThis.fetch;
 }
 
-function shortReason(err: unknown): string {
+/** One-line, ≤ 200-char reason for logs and refusals (never a stack). */
+export function shortReason(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   return msg.replace(/\s+/g, " ").slice(0, 200) || "connection failed";
 }

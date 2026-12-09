@@ -37,9 +37,13 @@ export type ShowTextArgs = z.infer<typeof ShowTextArgs>;
  * in a sandboxed iframe; `csp` lists the https origins the app declared it needs.
  */
 export const APP_HTML_MAX_CHARS = 512 * 1024;
-const HttpsOrigin = z.string().regex(/^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/);
+/** `https://host[:port]`, nothing else (no path, credentials or wildcard). Shared with the overlay CSP builder. */
+export const HTTPS_ORIGIN_RE = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
+export const HttpsOrigin = z.string().regex(HTTPS_ORIGIN_RE);
+/** A connector id (daemon connectors.json `id`); shared with the daemon's HTTP routes. */
+export const CONNECTOR_ID_RE = /^[a-z0-9-]{1,24}$/;
 export const AppPayload = z.object({
-  connector_id: z.string().regex(/^[a-z0-9-]{1,24}$/),
+  connector_id: z.string().regex(CONNECTOR_ID_RE),
   tool_name: z.string().min(1).max(128),
   title: z.string().max(200),
   html: z.string().min(1).max(APP_HTML_MAX_CHARS),

@@ -2,7 +2,11 @@
  * Connector types (Phase 3a spec D1, D5, D6). The on-disk schema and the HTTP views.
  * Everything read from disk or HTTP is parsed with these zod schemas before use.
  */
+import { CONNECTOR_ID_RE } from "@agentic/protocol";
 import { z } from "zod";
+
+/** The wire contract's connector-id rule (show_app `connector_id`), re-exported for the daemon. */
+export { CONNECTOR_ID_RE };
 
 export const Policy = z.enum(["auto", "ask", "off"]);
 export type Policy = z.infer<typeof Policy>;
@@ -13,7 +17,6 @@ export type SecretRef = z.infer<typeof SecretRef>;
 
 const SecretOrString = z.union([SecretRef, z.string()]);
 
-export const CONNECTOR_ID_RE = /^[a-z0-9-]{1,24}$/;
 /** Env names and header names travel inside Keychain account names: keep them to safe characters. */
 export const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 export const HEADER_NAME_RE = /^[A-Za-z0-9-]{1,128}$/;

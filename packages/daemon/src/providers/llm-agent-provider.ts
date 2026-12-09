@@ -31,7 +31,7 @@ import { MEMORY_ACTIONS_MAX_PER_TURN, MEMORY_SEARCH_MAX_PER_TURN } from "../memo
 import { buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
 import { memDebug, previewStr } from "../memory/debug-log.js";
 import { complete } from "../models/complete.js";
-import { CONNECTOR_CALLS_MAX_PER_TURN, ConnectorTurn, type ConnectorToolPort } from "../connectors/connector-plane.js";
+import { CONNECTOR_CALLS_MAX_PER_TURN, ConnectorTurn, refusal, type ConnectorToolPort } from "../connectors/connector-plane.js";
 import type { ModelClient, ModelMessage } from "../models/types.js";
 
 // ── Pure formatters (functional core) ─────────────────────────────────────
@@ -345,7 +345,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             }
             if (!port || !turnCtx) {
               // Not a declared tool (no memory plane this turn): an honest error, nothing runs.
-              results.push({ callId: tu.id, name: tu.name, content: JSON.stringify({ ok: false, error: "unknown tool" }) });
+              results.push({ callId: tu.id, name: tu.name, content: refusal("unknown tool") });
               continue;
             }
             const result = await dispatchTool(tu.name, tu.input, port, turnCtx);

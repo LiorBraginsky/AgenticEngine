@@ -9,8 +9,10 @@
  * Every JSON body is zod-parsed; errors are `{ error, message? }`. No secret is ever returned.
  */
 import { z } from "zod";
+import { preflightResponse, withCors } from "../cors.js";
 import { isOriginAllowed } from "../origin.js";
 import type { TokenStore } from "../memory/token-store.js";
+import { askRefusal } from "./connector-plane.js";
 import type { ConnectorManager } from "./manager.js";
 import { effectivePolicy } from "./manager.js";
 import { OAUTH_CALLBACK_PATH } from "./oauth.js";
@@ -37,7 +39,7 @@ export interface ConnectorsHttpDeps {
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const CORS_METHODS = "GET, POST, PATCH, DELETE, OPTIONS";
-const CORS_ALLOW_HEADERS = "authorization, content-type";
+const OAUTH_START_RE = /^\/connectors\/([^/]+)\/oauth\/start$/;
 
 const CALLBACK_OK_HTML =
   "<!doctype html><html><head><meta charset=\"utf-8\"><title>Agentic Engine</title></head>" +
@@ -54,10 +56,6 @@ const AppsCallBody = z.object({
 });
 const OpenLinkBody = z.object({ url: z.string().min(1).max(8192) });
 
-function corsHeaders(origin: string | null): Record<string, string> {
-  return isOriginAllowed(origin) ? { "access-control-allow-origin": origin as string, vary: "Origin" } : {};
-}
-
 function err(status: number, error: string, message?: string): Response {
   return Response.json(message ? { error, message } : { error }, { status });
 }
@@ -72,6 +70,17 @@ async function readJson(req: Request): Promise<{ ok: true; value: unknown } | { 
   } catch {
     return { ok: false, res: err(400, "bad_body", "body is not JSON") };
   }
+}
+
+/** Read a JSON body and zod-parse it; any failure is a ready-to-return 400/413 response. */
+async function parseBody<S extends z.ZodTypeAny>(
+  req: Request,
+  schema: S,
+): Promise<{ ok: true; data: z.infer<S> } | { ok: false; res: Response }> {
+  const body = await readJson(req);
+  if (!body.ok) return body;
+  const parsed = schema.safeParse(body.value);
+  return parsed.success ? { ok: true, data: parsed.data } : { ok: false, res: err(400, "bad_body", parsed.error.issues[0]?.message) };
 }
 
 function html(body: string, status: number): Response {
@@ -101,17 +110,7 @@ export async function handleConnectorsHttp(req: Request, url: URL, deps: Connect
   const origin = req.headers.get("origin");
   if (origin !== null && !isOriginAllowed(origin)) return err(403, "forbidden_origin");
 
-  if (req.method === "OPTIONS") {
-    return new Response(null, {
-      status: 204,
-      headers: {
-        ...corsHeaders(origin),
-        "access-control-allow-methods": CORS_METHODS,
-        "access-control-allow-headers": CORS_ALLOW_HEADERS,
-        "access-control-max-age": "600",
-      },
-    });
-  }
+  if (req.method === "OPTIONS") return preflightResponse(origin, CORS_METHODS);
 
   let res: Response;
   if (!deps.tokenStore.verify(req.headers.get("authorization"))) {
@@ -121,8 +120,7 @@ export async function handleConnectorsHttp(req: Request, url: URL, deps: Connect
   } else {
     res = await route(req, url, deps);
   }
-  for (const [k, v] of Object.entries(corsHeaders(origin))) res.headers.set(k, v);
-  return res;
+  return withCors(res, origin);
 }
 
 async function route(req: Request, url: URL, deps: ConnectorsHttpDeps): Promise<Response> {
@@ -137,10 +135,8 @@ async function route(req: Request, url: URL, deps: ConnectorsHttpDeps): Promise<
   }
 
   if (p === "/connectors" && m === "POST") {
-    const body = await readJson(req);
-    if (!body.ok) return body.res;
-    const parsed = AddConnectorBody.safeParse(body.value);
-    if (!parsed.success) return err(400, "bad_body", parsed.error.issues[0]?.message);
+    const parsed = await parseBody(req, AddConnectorBody);
+    if (!parsed.ok) return parsed.res;
     const added = await store.add(parsed.data);
     if (!added.ok) return err(added.error === "bad_request" ? 400 : 500, added.error, added.message);
     manager.kick(added.record.id);
@@ -148,10 +144,8 @@ async function route(req: Request, url: URL, deps: ConnectorsHttpDeps): Promise<
   }
 
   if (p === "/connectors/import/claude-desktop" && m === "POST") {
-    const body = await readJson(req);
-    if (!body.ok) return body.res;
-    const parsed = ImportBody.safeParse(body.value);
-    if (!parsed.success) return err(400, "bad_body", parsed.error.issues[0]?.message);
+    const parsed = await parseBody(req, ImportBody);
+    if (!parsed.ok) return parsed.res;
     if (!parsed.data.confirm) {
       const r = store.previewClaudeDesktop();
       return r.ok ? Response.json({ candidates: r.candidates }) : err(404, "not_found");
@@ -161,18 +155,14 @@ async function route(req: Request, url: URL, deps: ConnectorsHttpDeps): Promise<
   }
 
   if (p === "/connectors/apps/call" && m === "POST") {
-    const body = await readJson(req);
-    if (!body.ok) return body.res;
-    const parsed = AppsCallBody.safeParse(body.value);
-    if (!parsed.success) return err(400, "bad_body", parsed.error.issues[0]?.message);
+    const parsed = await parseBody(req, AppsCallBody);
+    if (!parsed.ok) return parsed.res;
     return appsCall(parsed.data, deps);
   }
 
   if (p === "/connectors/open-link" && m === "POST") {
-    const body = await readJson(req);
-    if (!body.ok) return body.res;
-    const parsed = OpenLinkBody.safeParse(body.value);
-    if (!parsed.success) return err(400, "bad_body");
+    const parsed = await parseBody(req, OpenLinkBody);
+    if (!parsed.ok) return parsed.res;
     let u: URL;
     try {
       u = new URL(parsed.data.url);
@@ -184,8 +174,9 @@ async function route(req: Request, url: URL, deps: ConnectorsHttpDeps): Promise<
     return new Response(null, { status: 204 });
   }
 
-  const oauthStart = p.match(/^\/connectors\/([a-z0-9-]{1,24})\/oauth\/start$/);
+  const oauthStart = p.match(OAUTH_START_RE);
   if (oauthStart && m === "POST") {
+    if (!CONNECTOR_ID_RE.test(oauthStart[1]!)) return err(404, "not_found");
     const r = await manager.startOAuth(oauthStart[1]!);
     if (r.ok) return Response.json({ authorization_url: r.authorization_url });
     if (r.error === "not_found") return err(404, "not_found");
@@ -198,10 +189,8 @@ async function route(req: Request, url: URL, deps: ConnectorsHttpDeps): Promise<
     const id = one[1]!;
     if (!CONNECTOR_ID_RE.test(id) || !store.get(id)) return err(404, "not_found");
     if (m === "PATCH") {
-      const body = await readJson(req);
-      if (!body.ok) return body.res;
-      const parsed = PatchConnectorBody.safeParse(body.value);
-      if (!parsed.success) return err(400, "bad_body", parsed.error.issues[0]?.message);
+      const parsed = await parseBody(req, PatchConnectorBody);
+      if (!parsed.ok) return parsed.res;
       const rec = store.update(id, parsed.data);
       if (!rec) return err(404, "not_found");
       if (parsed.data.enabled === false) await manager.disconnect(id);
@@ -229,7 +218,7 @@ async function appsCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHttp
   if (!tool) return err(404, "not_found");
   const policy = effectivePolicy(rec, tool);
   if (policy !== "auto") {
-    return err(403, "not_allowed", `the user has not allowed ${tool.name} yet; allow it in Settings → Connectors`);
+    return err(403, "not_allowed", askRefusal(tool.name));
   }
   try {
     const result = await manager.callTool(rec.id, tool.name, body.arguments);

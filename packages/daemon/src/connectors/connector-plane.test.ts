@@ -1,10 +1,14 @@
 import { expect, spyOn, test } from "bun:test";
 import {
+  APP_TOOL_RESULT_MAX_BYTES,
   CONNECTOR_CALLS_MAX_PER_TURN,
+  CONNECTOR_TURN_BUDGET_MS,
   CONNECTOR_RESULT_MAX_BYTES,
   ConnectorTurn,
   appFromResource,
   askRefusal,
+  boundAppToolResult,
+  budgetRefusal,
   capUtf8,
   httpsOrigins,
   wrapConnectorResult,
@@ -186,4 +190,146 @@ test("httpsOrigins / appFromResource edge cases", () => {
   expect(blob).toEqual({ html: "<b>x</b>", connect: [], resource: [] });
   expect(appFromResource("ui://a", { contents: [{ uri: "ui://other", mimeType: "text/html;profile=mcp-app", text: "x" }] })).toBeUndefined();
   expect(appFromResource("ui://a", "junk")).toBeUndefined();
+});
+
+// ── Turn time budget ──────────────────────────────────────────────────────
+
+test("turn budget: each call gets min(call timeout, what is left); once spent, calls are refused and show_app is skipped", async () => {
+  let now = 1_000;
+  const timeouts: Array<number | undefined> = [];
+  let reads = 0;
+  const { port, calls } = fakePort(SETS, {
+    callTool: async (id, name, args, opts) => {
+      calls.push({ id, name, args });
+      timeouts.push(opts?.timeoutMs);
+      now += 12_000; // each call takes 12 s of the turn's clock
+      return { content: [{ type: "text", text: `ran ${name}` }] };
+    },
+    readResource: async () => {
+      reads++;
+      return { contents: [] };
+    },
+  });
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const turn = await ConnectorTurn.open(port, { now: () => now });
+    expect(turn.remainingMs).toBe(CONNECTOR_TURN_BUDGET_MS);
+    expect(JSON.parse(await turn.dispatch("gh__dash", {}))).toMatchObject({ ok: true });
+    expect(JSON.parse(await turn.dispatch("gh__search", {}))).toMatchObject({ ok: true });
+    expect(timeouts).toEqual([CONNECTOR_TURN_BUDGET_MS, CONNECTOR_TURN_BUDGET_MS - 12_000]);
+    // 24 s used of 20 s: the next call does not run; the model is told to tell the user.
+    const refused = JSON.parse(await turn.dispatch("gh__search", {})) as { ok: boolean; error: string };
+    expect(refused).toEqual({ ok: false, error: budgetRefusal("GitHub") });
+    expect(refused.error).toContain("timed out");
+    expect(refused.error).toContain("tell the user");
+    expect(calls).toHaveLength(2);
+    expect(await turn.showApp()).toBeUndefined();
+    expect(reads).toBe(0);
+  } finally {
+    err.mockRestore();
+  }
+});
+
+test("turn budget: a call that hangs past the budget returns the timed-out refusal (port ignoring its timeout)", async () => {
+  const { port } = fakePort(SETS, { callTool: () => new Promise<never>(() => {}) });
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const turn = await ConnectorTurn.open(port, { budgetMs: 30 });
+    const t0 = Date.now();
+    expect(JSON.parse(await turn.dispatch("gh__search", {}))).toEqual({ ok: false, error: budgetRefusal("GitHub") });
+    expect(Date.now() - t0).toBeLessThan(2000);
+  } finally {
+    err.mockRestore();
+  }
+});
+
+test("turn budget: the show_app resource read gets what is left of the budget", async () => {
+  let now = 0;
+  let readTimeout: number | undefined;
+  const { port } = fakePort(SETS, {
+    callTool: async () => {
+      now += 5_000;
+      return { content: [{ type: "text", text: "ok" }] };
+    },
+  });
+  const read = port.readResource;
+  port.readResource = (id, uri, opts) => {
+    readTimeout = opts?.timeoutMs;
+    return read(id, uri);
+  };
+  const turn = await ConnectorTurn.open(port, { now: () => now });
+  await turn.dispatch("gh__dash", {});
+  expect(await turn.showApp()).toBeDefined();
+  expect(readTimeout).toBe(CONNECTOR_TURN_BUDGET_MS - 5_000);
+});
+
+// ── show_app tool_result bound ────────────────────────────────────────────
+
+const jsonBytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
+
+test("boundAppToolResult: image/audio/blob resources become small placeholders; text, links and structuredContent stay", () => {
+  const big = "A".repeat(200_000);
+  const r = boundAppToolResult({
+    content: [
+      { type: "text", text: "hello" },
+      { type: "image", data: big, mimeType: "image/png" },
+      { type: "audio", data: big, mimeType: "audio/wav" },
+      { type: "resource", resource: { uri: "file://a", blob: big, mimeType: "application/pdf" } },
+      { type: "resource", resource: { uri: "file://b", text: "inline" } },
+      { type: "resource_link", uri: "file://c", name: "c" },
+    ],
+    structuredContent: { open: 3 },
+  });
+  expect(r).toEqual({
+    content: [
+      { type: "text", text: "hello" },
+      { type: "text", text: "[image (image/png) omitted]" },
+      { type: "text", text: "[audio (audio/wav) omitted]" },
+      { type: "text", text: "[binary resource (application/pdf) omitted]" },
+      { type: "resource", resource: { uri: "file://b", text: "inline" } },
+      { type: "resource_link", uri: "file://c", name: "c" },
+    ],
+    structuredContent: { open: 3 },
+  });
+  expect(JSON.stringify(r)).not.toContain("AAAA");
+});
+
+test(`boundAppToolResult: over ${APP_TOOL_RESULT_MAX_BYTES} bytes ⇒ text blocks only, truncated so the JSON fits`, () => {
+  const r = boundAppToolResult({
+    content: [
+      { type: "text", text: "x".repeat(50_000) },
+      { type: "text", text: '"\n\u0001'.repeat(20_000) }, // JSON escaping grows this one
+      { type: "text", text: "é".repeat(40_000) },
+    ],
+    structuredContent: { rows: "y".repeat(100_000) },
+  }) as { content: Array<{ type: string; text: string }>; structuredContent?: unknown };
+  expect(jsonBytes(r)).toBeLessThanOrEqual(APP_TOOL_RESULT_MAX_BYTES);
+  expect(r.structuredContent).toBeUndefined();
+  expect(r.content.length).toBeGreaterThan(0);
+  expect(r.content.every((b) => b.type === "text")).toBe(true);
+  expect(r.content[0]!.text.startsWith("xxxx")).toBe(true);
+  expect(r.content.some((b) => b.text.includes("…[truncated:"))).toBe(true);
+  // Small results pass through unchanged; junk becomes a placeholder.
+  const small = { content: [{ type: "text", text: "ok" }], isError: false };
+  expect(boundAppToolResult(small)).toEqual(small);
+  expect(boundAppToolResult("junk")).toEqual({ content: [{ type: "text", text: "[result the Engine could not read omitted]" }] });
+});
+
+test("show_app carries the bounded tool_result (binary stripped, ≤ 64 KB) and still validates", async () => {
+  const { port } = fakePort(SETS, {
+    callTool: async () => ({
+      content: [
+        { type: "text", text: "z".repeat(100_000) },
+        { type: "image", data: "B".repeat(500_000), mimeType: "image/png" },
+      ],
+    }),
+  });
+  const turn = await ConnectorTurn.open(port);
+  await turn.dispatch("gh__dash", {});
+  const app = await turn.showApp();
+  expect(app).toBeDefined();
+  const result = app!.app.tool_result as { content: Array<{ type: string; text: string }> };
+  expect(jsonBytes(result)).toBeLessThanOrEqual(APP_TOOL_RESULT_MAX_BYTES);
+  expect(JSON.stringify(result)).not.toContain("BBBB");
+  expect(result.content[0]!.text).toContain("…[truncated:");
 });

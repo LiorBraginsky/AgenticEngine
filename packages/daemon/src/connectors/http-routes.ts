@@ -14,7 +14,7 @@ import { isOriginAllowed } from "../origin.js";
 import type { TokenStore } from "../memory/token-store.js";
 import { askRefusal } from "./connector-plane.js";
 import type { ConnectorManager } from "./manager.js";
-import { effectivePolicy } from "./manager.js";
+import { APP_CALL_DEADLINE_MS, effectivePolicy } from "./manager.js";
 import { OAUTH_CALLBACK_PATH } from "./oauth.js";
 import type { ConnectorStore } from "./store.js";
 import { AddConnectorBody, CONNECTOR_ID_RE, PatchConnectorBody } from "./types.js";
@@ -198,8 +198,11 @@ async function route(req: Request, url: URL, deps: ConnectorsHttpDeps): Promise<
       return Response.json({ connector: manager.view(rec) });
     }
     if (m === "DELETE") {
+      // Record first, then the connection: a connect racing this DELETE sees the record gone and
+      // closes what it opened (manager.connect's superseded check), so no child is orphaned.
+      const removed = store.remove(id); // drops the record synchronously; Keychain cleanup follows
       await manager.disconnect(id);
-      await store.remove(id);
+      await removed;
       return new Response(null, { status: 204 });
     }
   }
@@ -213,7 +216,11 @@ async function appsCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHttp
   const rec = store.get(body.connector_id);
   if (!rec) return err(404, "not_found");
   if (!rec.enabled) return err(403, "not_allowed", "this connector is turned off in Settings → Connectors");
-  if (!(await manager.ensureConnected(rec.id))) return err(502, "call_failed", manager.status(rec.id).error);
+  // One deadline for connecting + the call, so the overlay's client timeout can exceed it.
+  const start = Date.now();
+  if (!(await manager.readyWithin(rec.id, APP_CALL_DEADLINE_MS))) {
+    return err(502, "call_failed", manager.status(rec.id).error ?? "the connector did not connect in time");
+  }
   const tool = manager.cachedTools(rec.id)?.find((t) => t.name === body.tool_name);
   if (!tool) return err(404, "not_found");
   const policy = effectivePolicy(rec, tool);
@@ -221,7 +228,7 @@ async function appsCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHttp
     return err(403, "not_allowed", askRefusal(tool.name));
   }
   try {
-    const result = await manager.callTool(rec.id, tool.name, body.arguments);
+    const result = await manager.callTool(rec.id, tool.name, body.arguments, { timeoutMs: APP_CALL_DEADLINE_MS - (Date.now() - start) });
     return Response.json({ result });
   } catch (e: unknown) {
     console.error(`[connectors-http] ${rec.id}/${tool.name} app call failed:`, e instanceof Error ? e.message.slice(0, 200) : String(e));

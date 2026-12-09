@@ -13,6 +13,8 @@
  *   - `show_dashboard` readOnlyHint: true, `_meta.ui.resourceUri` = ui://fixture/dashboard
  *                     → an MCP App; resources/read returns text/html;profile=mcp-app.
  *   - `big_output`    readOnlyHint: true; returns > 16 KB of text plus an image block.
+ *   - With env FIXTURE_PROTO_TOOLS=1, also `constructor` (no hints), `toString` (readOnlyHint)
+ *     and `__proto__` (no hints): names that collide with Object.prototype members.
  *
  * Run manually: `bun packages/daemon/src/connectors/fixtures/stdio-fixture-server.ts`
  * then type JSON-RPC lines on stdin.
@@ -59,6 +61,15 @@ const TOOLS = [
   },
 ];
 
+/** Tools whose names are Object.prototype members (opt-in via FIXTURE_PROTO_TOOLS=1). */
+const PROTO_TOOLS = [
+  { name: "constructor", description: "Named like Object.prototype.constructor.", inputSchema: { type: "object", properties: {} } },
+  { name: "toString", description: "Named like Object.prototype.toString.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
+  { name: "__proto__", description: "Named like Object.prototype.__proto__.", inputSchema: { type: "object", properties: {} } },
+];
+const PROTO_NAMES = new Set(PROTO_TOOLS.map((t) => t.name));
+const protoTools = (): boolean => process.env["FIXTURE_PROTO_TOOLS"] === "1";
+
 function reply(id: number | string, result: unknown): void {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result }) + "\n");
 }
@@ -82,7 +93,7 @@ function handle(req: RpcRequest): void {
       reply(req.id, {});
       return;
     case "tools/list":
-      reply(req.id, { tools: TOOLS });
+      reply(req.id, { tools: protoTools() ? [...TOOLS, ...PROTO_TOOLS] : TOOLS });
       return;
     case "tools/call": {
       const name = p["name"];
@@ -104,6 +115,8 @@ function handle(req: RpcRequest): void {
             { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" },
           ],
         });
+      } else if (protoTools() && typeof name === "string" && PROTO_NAMES.has(name)) {
+        reply(req.id, { content: [{ type: "text", text: `ran ${name}` }] });
       } else {
         replyError(req.id, -32602, `unknown tool ${String(name)}`);
       }

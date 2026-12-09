@@ -176,6 +176,11 @@ export class PendingOAuthFlows {
     this.flows.set(state, { ...flow, expiresAt: this.now() + OAUTH_STATE_TTL_MS });
   }
 
+  /** Forget every pending flow of a connector (removed or disconnected): its callback then fails. */
+  dropFor(connectorId: string): void {
+    for (const [k, f] of this.flows) if (f.connectorId === connectorId) this.flows.delete(k);
+  }
+
   /** Returns the flow once; a second call with the same state, or an expired one, gets undefined. */
   take(state: string): PendingFlow | undefined {
     const f = this.flows.get(state);

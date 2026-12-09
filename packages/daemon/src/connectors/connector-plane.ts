@@ -10,19 +10,29 @@
  * - Arguments must be a JSON object (the server validates against its own schema).
  * - Results are wrapped as UNTRUSTED DATA, text capped at 16 KB, binary replaced by a placeholder.
  * - At most 8 connector calls per turn.
- * - The LAST successful call of a tool with an app becomes the turn's ONE show_app.
+ * - The LAST successful call of a tool with an app becomes the turn's ONE show_app; its
+ *   tool_result is bounded (binary stripped, ≤ 64 KB of JSON) before it goes on the wire.
+ * - Time budget: the daemon sends nothing until the tool loop ends and the overlay gives up on a
+ *   silent turn after 30 s (DEFAULT_HANDSHAKE_TIMEOUT_MS in apps/overlay/src/ws/session-client.ts).
+ *   So all connector work of one turn (listing, connects, calls, the show_app resource read)
+ *   shares CONNECTOR_TURN_BUDGET_MS. Each request gets min(CALL_TIMEOUT_MS, what is left); once
+ *   it is spent, calls return a "timed out, tell the user" refusal and show_app is skipped.
  */
 import { HTTPS_ORIGIN_RE, ShowAppArgs } from "@agentic/protocol";
 import { z } from "zod";
 import type { ModelToolDef } from "../models/types.js";
 import { MEMORY_ACTION_TOOLS } from "../providers/memory-action-tools.js";
-import { shortReason, type ConnectorTool } from "./manager.js";
+import { CALL_TIMEOUT_MS, shortReason, withTimeout, type ConnectorCallOpts, type ConnectorTool } from "./manager.js";
 import { qualifyToolName } from "./naming.js";
 import type { Policy } from "./types.js";
 
 export const CONNECTOR_CALLS_MAX_PER_TURN = 8;
 export const CONNECTOR_RESULT_MAX_BYTES = 16 * 1024;
 export const APP_MIME = "text/html;profile=mcp-app";
+/** Total connector time per turn; well under the overlay's 30 s silent-turn timeout. */
+export const CONNECTOR_TURN_BUDGET_MS = 20_000;
+/** Max JSON size (UTF-8 bytes) of the tool_result carried in show_app. */
+export const APP_TOOL_RESULT_MAX_BYTES = 64 * 1024;
 const MAX_CSP_DOMAINS = 32;
 
 export interface ConnectorToolSet {
@@ -37,10 +47,10 @@ export interface ConnectorToolPort {
   hasEnabledConnectors(): boolean;
   /** Enabled connectors' tools with their effective policy. Never throws. */
   listTools(): Promise<ConnectorToolSet[]>;
-  /** Runs a tool; resolves to the raw MCP CallToolResult. May throw. */
-  callTool(connectorId: string, toolName: string, args: Record<string, unknown>): Promise<unknown>;
-  /** Reads a resource; resolves to the raw MCP ReadResourceResult. May throw. */
-  readResource(connectorId: string, uri: string): Promise<unknown>;
+  /** Runs a tool; resolves to the raw MCP CallToolResult. May throw. `opts.timeoutMs` bounds connect + call. */
+  callTool(connectorId: string, toolName: string, args: Record<string, unknown>, opts?: ConnectorCallOpts): Promise<unknown>;
+  /** Reads a resource; resolves to the raw MCP ReadResourceResult. May throw. `opts.timeoutMs` bounds connect + read. */
+  readResource(connectorId: string, uri: string, opts?: ConnectorCallOpts): Promise<unknown>;
 }
 
 interface Entry {
@@ -175,13 +185,100 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+function jsonBytes(v: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(v) ?? "").length;
+}
+
+/** Placeholder text block for content the app's tool_result does not carry. */
+function omitted(what: string): { type: "text"; text: string } {
+  return { type: "text", text: `[${what} omitted]` };
+}
+
+/**
+ * The tool_result that rides in show_app, bounded: image/audio blocks and binary (blob) embedded
+ * resources become a small text placeholder; if the JSON still exceeds `max` bytes, only the
+ * text blocks are kept, truncated so the whole result fits.
+ */
+export function boundAppToolResult(result: unknown, max = APP_TOOL_RESULT_MAX_BYTES): unknown {
+  const parsed = CallToolResultShape.safeParse(result);
+  if (!parsed.success) return { content: [omitted("result the Engine could not read")] };
+  const content = (parsed.data.content ?? []).map((raw): unknown => {
+    const b = Block.safeParse(raw);
+    if (!b.success) return omitted("content");
+    const blk = b.data;
+    const mime = typeof blk["mimeType"] === "string" ? blk["mimeType"].slice(0, 100) : "unknown type";
+    if (blk.type === "image" || blk.type === "audio") return omitted(`${blk.type} (${mime})`);
+    if (blk.type === "resource") {
+      const r = isPlainObject(blk["resource"]) ? blk["resource"] : {};
+      if (typeof r["text"] !== "string") {
+        return omitted(`binary resource (${typeof r["mimeType"] === "string" ? r["mimeType"].slice(0, 100) : "unknown type"})`);
+      }
+    }
+    return blk;
+  });
+  const stripped = { ...parsed.data, content };
+  if (jsonBytes(stripped) <= max) return stripped;
+
+  // Too big still: text blocks only, cut so the JSON fits.
+  const texts: string[] = [];
+  for (const raw of content) {
+    const b = Block.safeParse(raw);
+    if (b.success && b.data.type === "text" && typeof b.data["text"] === "string") texts.push(b.data["text"]);
+  }
+  const shape = (parts: string[]) => ({
+    content: parts.map((text) => ({ type: "text", text })),
+    ...(parsed.data.isError !== undefined ? { isError: parsed.data.isError } : {}),
+  });
+  let budget = max - jsonBytes(shape(texts.map(() => ""))) - 64 * Math.max(1, texts.length);
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const out: string[] = [];
+    let left = budget;
+    for (const t of texts) {
+      if (left <= 0) break;
+      const cut = capUtf8(t, left);
+      out.push(cut);
+      left -= jsonBytes(cut);
+    }
+    const bounded = shape(out);
+    const size = jsonBytes(bounded);
+    if (size <= max) return bounded;
+    budget -= size - max + 64; // JSON escaping grew it: shrink by the excess and retry
+  }
+  return shape([]);
+}
+export interface ConnectorTurnOpts {
+  /** Total connector time for the turn (default CONNECTOR_TURN_BUDGET_MS). */
+  budgetMs?: number;
+  /** Clock seam for tests. */
+  now?: () => number;
+}
+
+/** The model-facing refusal once the turn's connector time is spent. */
+export function budgetRefusal(connectorName: string): string {
+  return `the ${connectorName} connector timed out (this turn's time for connectors is used up); tell the user it timed out and answer with what you have`;
+}
+
+class TurnBudget {
+  private readonly start: number;
+  constructor(private readonly ms: number, private readonly now: () => number) {
+    this.start = now();
+  }
+  remaining(): number {
+    return this.ms - (this.now() - this.start);
+  }
+}
+
 export class ConnectorTurn {
   readonly tools: ModelToolDef[];
   private readonly entries: Map<string, Entry>;
   private calls = 0;
   private lastApp: { entry: Entry; input: Record<string, unknown>; result: unknown } | undefined;
 
-  private constructor(private readonly port: ConnectorToolPort, sets: ConnectorToolSet[]) {
+  private constructor(
+    private readonly port: ConnectorToolPort,
+    sets: ConnectorToolSet[],
+    private readonly budget: TurnBudget,
+  ) {
     this.entries = new Map();
     this.tools = [];
     // Connector tools never take a memory tool's name (the memory plane owns those).
@@ -197,15 +294,24 @@ export class ConnectorTurn {
     }
   }
 
-  /** Lists tools for this turn. Never throws: a broken port yields a turn with no tools. */
-  static async open(port: ConnectorToolPort): Promise<ConnectorTurn> {
-    if (!port.hasEnabledConnectors()) return new ConnectorTurn(port, []);
+  /**
+   * Lists tools for this turn. Never throws: a broken port yields a turn with no tools.
+   * The turn's connector time budget starts here (listing counts against it).
+   */
+  static async open(port: ConnectorToolPort, opts: ConnectorTurnOpts = {}): Promise<ConnectorTurn> {
+    const budget = new TurnBudget(opts.budgetMs ?? CONNECTOR_TURN_BUDGET_MS, opts.now ?? Date.now);
+    if (!port.hasEnabledConnectors()) return new ConnectorTurn(port, [], budget);
     try {
-      return new ConnectorTurn(port, await port.listTools());
+      return new ConnectorTurn(port, await port.listTools(), budget);
     } catch (err: unknown) {
       console.error("[connectors] listing tools failed:", err instanceof Error ? err.message : String(err));
-      return new ConnectorTurn(port, []);
+      return new ConnectorTurn(port, [], budget);
     }
+  }
+
+  /** Milliseconds of connector time left this turn (≤ 0 once spent). */
+  get remainingMs(): number {
+    return this.budget.remaining();
   }
 
   handles(name: string): boolean {
@@ -226,11 +332,18 @@ export class ConnectorTurn {
     if (this.calls >= CONNECTOR_CALLS_MAX_PER_TURN) {
       return refusal(`connector call limit reached for this turn (${CONNECTOR_CALLS_MAX_PER_TURN}); answer with what you have`);
     }
+    const ms = Math.min(CALL_TIMEOUT_MS, this.budget.remaining());
+    if (ms <= 0) return refusal(budgetRefusal(e.connectorName));
     this.calls++;
     let result: unknown;
     try {
-      result = await this.port.callTool(e.connectorId, e.tool.name, input);
+      // The port gets the same bound; the race is the backstop for a port that ignores it.
+      result = await withTimeout(this.port.callTool(e.connectorId, e.tool.name, input, { timeoutMs: ms }), ms, "connector call");
     } catch (err: unknown) {
+      if (this.budget.remaining() <= 0) {
+        console.error(`[connectors] ${e.connectorId}/${e.tool.name} call ran out of the turn's time budget`);
+        return refusal(budgetRefusal(e.connectorName));
+      }
       const reason = shortReason(err);
       console.error(`[connectors] ${e.connectorId}/${e.tool.name} call failed:`, reason);
       return refusal(`the ${e.connectorName} connector failed: ${reason}`);
@@ -244,8 +357,13 @@ export class ConnectorTurn {
   async showApp(): Promise<ShowAppArgs | undefined> {
     const a = this.lastApp;
     if (!a || !a.entry.tool.appUri) return undefined;
+    const ms = Math.min(CALL_TIMEOUT_MS, this.budget.remaining());
+    if (ms <= 0) {
+      console.error("[connectors] show_app skipped: the turn's connector time budget is spent");
+      return undefined;
+    }
     try {
-      const read = await this.port.readResource(a.entry.connectorId, a.entry.tool.appUri);
+      const read = await withTimeout(this.port.readResource(a.entry.connectorId, a.entry.tool.appUri, { timeoutMs: ms }), ms, "reading the app");
       const app = appFromResource(a.entry.tool.appUri, read);
       if (!app) return undefined;
       const args = {
@@ -256,7 +374,7 @@ export class ConnectorTurn {
           html: app.html,
           csp: { connect_domains: app.connect, resource_domains: app.resource },
           tool_input: a.input,
-          tool_result: a.result,
+          tool_result: boundAppToolResult(a.result),
         },
       };
       const check = ShowAppArgs.safeParse(args);

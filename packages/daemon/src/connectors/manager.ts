@@ -27,6 +27,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { z } from "zod";
 import { parseBaseUrl } from "../models/config.js";
 import { ConnectorOAuthProvider, OAUTH_CALLBACK_PATH, PendingOAuthFlows, backgroundAuthProvider } from "./oauth.js";
+import { oauthAccount } from "./secrets.js";
 import type { ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
 import type { ConnectorStore } from "./store.js";
 import type { ConnectorRecord, ConnectorStatus, ConnectorToolView, ConnectorView, Policy } from "./types.js";
@@ -37,6 +38,17 @@ export const CALL_TIMEOUT_MS = 30_000;
 export const RETRY_BACKOFF_MS = 30_000;
 /** How long a turn waits for enabled connectors to become ready before listing tools without them. */
 export const TOOLS_DEADLINE_MS = 1_500;
+/**
+ * Worst case of POST /connectors/apps/call: connecting (when needed) and the call share this one
+ * deadline. The overlay's client timeout for that route (APP_CALL_TIMEOUT_MS in
+ * apps/overlay/src/connectors/connectors-api.ts) must stay above it.
+ */
+export const APP_CALL_DEADLINE_MS = 45_000;
+/**
+ * Worst case of POST /connectors/:id/oauth/start (authorization discovery, bounded by the connect
+ * timeout). The overlay's OAUTH_START_TIMEOUT_MS must stay above it.
+ */
+export const OAUTH_START_DEADLINE_MS = CONNECT_TIMEOUT_MS;
 
 const BASE_ENV_KEYS = ["PATH", "HOME", "TMPDIR", "LANG"] as const;
 
@@ -104,9 +116,26 @@ export function parseTools(raw: unknown[]): ConnectorTool[] {
   return out;
 }
 
-/** D5: `auto` when the server marks the tool read-only, else `ask`; the user's override wins. */
+/**
+ * D5: `auto` when the server marks the tool read-only, else `ask`; the user's override wins.
+ * Tool names come from the server: only OWN keys of the override map count, so a tool named
+ * "constructor", "toString" or "__proto__" never picks up Object.prototype members.
+ */
 export function effectivePolicy(record: ConnectorRecord, tool: ConnectorTool): Policy {
-  return record.tools[tool.name] ?? (tool.readOnly ? "auto" : "ask");
+  if (Object.hasOwn(record.tools, tool.name)) {
+    const p = record.tools[tool.name];
+    if (p !== undefined) return p;
+  }
+  return tool.readOnly ? "auto" : "ask";
+}
+
+/** Per-request options for callTool/readResource. */
+export interface ConnectorCallOpts {
+  /**
+   * Total time for this request, connecting included (the turn's remaining budget, or the app
+   * call route's deadline). The SDK request timeout is min(call timeout, what is left).
+   */
+  timeoutMs?: number;
 }
 
 interface Runtime {
@@ -143,13 +172,13 @@ function isAuthError(err: unknown): boolean {
   return err instanceof SdkHttpError && err.status === 401;
 }
 
-async function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+export async function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       p,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`${what} timed out after ${ms / 1000}s`)), ms);
+        timer = setTimeout(() => reject(new Error(`${what} timed out after ${Math.round(ms / 100) / 10}s`)), Math.max(0, ms));
       }),
     ]);
   } finally {
@@ -259,16 +288,23 @@ export class ConnectorManager implements ConnectorToolPort {
       delete rt.transport;
       return false;
     };
-    const superseded = () => this.runtimes.get(rec.id) !== rt || this.closed;
+    // Superseded: disconnected, stopping, or the record was removed/disabled meanwhile (DELETE
+    // removes the record before it disconnects) — whatever this connect opened is closed.
+    const superseded = () => this.runtimes.get(rec.id) !== rt || this.closed || this.store.get(rec.id)?.enabled !== true;
+    const dropIfMine = () => {
+      if (this.runtimes.get(rec.id) === rt) this.runtimes.delete(rec.id);
+    };
     try {
       const client = rec.transport.type === "stdio" ? await this.connectStdio(rec, rt) : await this.connectHttp(rec, rt);
       if (superseded()) {
         await client.close().catch(() => {});
+        dropIfMine();
         return false;
       }
       const list = await client.listTools(undefined, { timeout: this.connectTimeout });
       if (superseded()) {
         await client.close().catch(() => {});
+        dropIfMine();
         return false;
       }
       rt.client = client;
@@ -286,7 +322,12 @@ export class ConnectorManager implements ConnectorToolPort {
     } catch (err: unknown) {
       // A connect that fails after the handshake (e.g. tools/list) must not leave the child running.
       await rt.transport?.close().catch(() => {});
-      if (superseded()) return fail("error", "connection closed"); // disconnected or stopping: nothing to report
+      if (superseded()) {
+        // disconnected, stopping or removed: nothing to report
+        fail("error", "connection closed");
+        dropIfMine();
+        return false;
+      }
       if (isAuthError(err)) {
         this.store.setOAuth(rec.id, true);
         return fail("needs_auth", "sign-in required");
@@ -369,13 +410,17 @@ export class ConnectorManager implements ConnectorToolPort {
       return await this.connectClient(rt, new StreamableHTTPClientTransport(target, common));
     } catch (err: unknown) {
       if (!(err instanceof SdkHttpError) || (err.status !== 404 && err.status !== 405)) throw err;
-      if (this.runtimes.get(rec.id) !== rt || this.closed) throw err;
+      if (this.runtimes.get(rec.id) !== rt || this.closed || this.store.get(rec.id)?.enabled !== true) throw err;
       return this.connectClient(rt, new SSEClientTransport(target, common));
     }
   }
 
-  /** Close the connector's client (kills a stdio child). Safe to call when not connected. */
+  /**
+   * Close the connector's client (kills a stdio child) and drop its pending OAuth flows (a later
+   * callback for them fails). Safe to call when not connected.
+   */
   async disconnect(id: string): Promise<void> {
+    this.pendingOAuth.dropFor(id);
     const rt = this.runtimes.get(id);
     this.runtimes.delete(id);
     if (!rt) return;
@@ -431,23 +476,57 @@ export class ConnectorManager implements ConnectorToolPort {
     }));
   }
 
-  /** Calls a tool. Throws on transport/protocol failure (callers map it to a typed result). */
-  async callTool(id: string, name: string, args: Record<string, unknown>): Promise<unknown> {
-    const client = await this.readyClient(id);
-    return client.callTool({ name, arguments: args }, { timeout: this.callTimeout });
+  /**
+   * Like ensureConnected, but waits at most `ms`: false when not ready by then (the connect keeps
+   * going in the background and is offered later). Never throws.
+   */
+  async readyWithin(id: string, ms: number): Promise<boolean> {
+    if (ms <= 0) return false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        this.ensureConnected(id),
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), ms);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
-  async readResource(id: string, uri: string): Promise<unknown> {
-    const client = await this.readyClient(id);
-    return client.readResource({ uri }, { timeout: this.callTimeout });
+  /**
+   * Calls a tool. Throws on transport/protocol failure (callers map it to a typed result).
+   * `opts.timeoutMs` bounds connecting + the call together.
+   */
+  async callTool(id: string, name: string, args: Record<string, unknown>, opts: ConnectorCallOpts = {}): Promise<unknown> {
+    const { client, timeout } = await this.readyClient(id, opts);
+    return client.callTool({ name, arguments: args }, { timeout });
   }
 
-  /** The connected client, connecting if needed. Throws with the connector's error when it cannot. */
-  private async readyClient(id: string): Promise<Client> {
-    if (!(await this.ensureConnected(id))) throw new Error(this.status(id).error ?? "connector not available");
+  async readResource(id: string, uri: string, opts: ConnectorCallOpts = {}): Promise<unknown> {
+    const { client, timeout } = await this.readyClient(id, opts);
+    return client.readResource({ uri }, { timeout });
+  }
+
+  /**
+   * The connected client (connecting if needed, within `opts.timeoutMs`) and the request timeout
+   * left for the call. Throws with the connector's error when it cannot.
+   */
+  private async readyClient(id: string, opts: ConnectorCallOpts): Promise<{ client: Client; timeout: number }> {
+    const start = this.now();
+    const total = opts.timeoutMs;
+    if (total === undefined) {
+      if (!(await this.ensureConnected(id))) throw new Error(this.status(id).error ?? "connector not available");
+    } else if (!(await this.readyWithin(id, total))) {
+      const s = this.status(id);
+      throw new Error(s.status === "connecting" || total <= 0 ? `connect timed out after ${Math.round(total / 100) / 10}s` : (s.error ?? "connector not available"));
+    }
     const client = this.runtimes.get(id)?.client;
     if (!client) throw new Error("connector not available");
-    return client;
+    const left = total === undefined ? this.callTimeout : Math.min(this.callTimeout, total - (this.now() - start));
+    if (left <= 0) throw new Error("call timed out: no time left");
+    return { client, timeout: left };
   }
 
   // ── OAuth (D2) ───────────────────────────────────────────────────────────
@@ -486,6 +565,13 @@ export class ConnectorManager implements ConnectorToolPort {
   async finishOAuth(state: string, code: string, iss?: string): Promise<boolean> {
     const flow = this.pendingOAuth.take(state);
     if (!flow) return false;
+    // The connector must still exist with the SAME server URL the flow was started for: a code
+    // issued for a removed (or re-added elsewhere) connector is never exchanged.
+    const stillOurs = (): boolean => {
+      const rec = this.store.get(flow.connectorId);
+      return rec !== undefined && rec.transport.type === "http" && rec.transport.url === flow.serverUrl;
+    };
+    if (!stillOurs()) return false;
     try {
       const result = await withTimeout(
         auth(flow.provider, {
@@ -498,6 +584,11 @@ export class ConnectorManager implements ConnectorToolPort {
         "token exchange",
       );
       if (result !== "AUTHORIZED") return false;
+      if (!stillOurs()) {
+        // Removed during the exchange: do not leave its tokens behind in the Keychain.
+        await this.store.secretStore.delete(oauthAccount(flow.connectorId));
+        return false;
+      }
       this.store.setOAuth(flow.connectorId, true);
       await this.disconnect(flow.connectorId); // reconnect with the new token on next use
       return true;

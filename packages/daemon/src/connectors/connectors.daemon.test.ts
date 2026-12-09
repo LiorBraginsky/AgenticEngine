@@ -201,6 +201,33 @@ test("add → list (tools appear) → policy → apps/call auto 200 / ask 403 / 
   expect(await (await d.api("/connectors")).json()).toEqual({ connectors: [] });
 });
 
+test("tool names like constructor / toString / __proto__ get normal policies in GET /connectors, PATCH and apps/call", async () => {
+  const d = await boot();
+  const add = await d.api("/connectors", { method: "POST", json: { ...FIXTURE_BODY, transport: { ...FIXTURE_BODY.transport, env: { FIXTURE_PROTO_TOOLS: "1" } } } });
+  expect(add.status).toBe(201);
+  type View = { status: string; tools: Array<{ name: string; policy: unknown; read_only: boolean }> };
+  // Entry pairs, not an object literal: `{ __proto__: x }` would set a prototype, not a key.
+  const policies = (v: View) => v.tools.filter((t) => ["constructor", "toString", "__proto__"].includes(t.name)).map((t) => [t.name, t.policy]);
+  const view = await waitFor(async () => {
+    const r = (await (await d.api("/connectors")).json()) as { connectors: View[] };
+    return r.connectors[0]?.status === "ready" ? r.connectors[0] : undefined;
+  });
+  expect(policies(view)).toEqual([["constructor", "ask"], ["toString", "auto"], ["__proto__", "ask"]]);
+
+  // toString is read-only ⇒ auto ⇒ the app call runs; constructor is ask ⇒ 403.
+  const run = await d.api("/connectors/apps/call", { method: "POST", json: { connector_id: "fixture", tool_name: "toString", arguments: {} } });
+  expect(run.status).toBe(200);
+  expect(await run.json()).toEqual({ result: { content: [{ type: "text", text: "ran toString" }] } });
+  const ask = await d.api("/connectors/apps/call", { method: "POST", json: { connector_id: "fixture", tool_name: "constructor", arguments: {} } });
+  expect(ask.status).toBe(403);
+
+  const patch = await d.api("/connectors/fixture", { method: "PATCH", json: { tools: { constructor: "auto", toString: "off" } } });
+  expect(patch.status).toBe(200);
+  expect(policies(((await patch.json()) as { connector: View }).connector)).toEqual([["constructor", "auto"], ["toString", "off"], ["__proto__", "ask"]]);
+  const after = (await (await d.api("/connectors")).json()) as { connectors: View[] };
+  expect(policies(after.connectors[0]!)).toEqual([["constructor", "auto"], ["toString", "off"], ["__proto__", "ask"]]);
+});
+
 test("import from Claude Desktop: preview, confirm (disabled), skip existing; missing file is 404", async () => {
   const cfgDir = mkdtempSync(join(tmpdir(), "claude-cfg-"));
   cleanups.push(() => rmSync(cfgDir, { recursive: true, force: true }));

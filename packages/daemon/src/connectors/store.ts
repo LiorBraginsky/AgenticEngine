@@ -73,6 +73,11 @@ export class ConnectorStore {
   private readonly secrets: ConnectorSecrets;
   private readonly claudeDesktopPath: string;
   private connectors: ConnectorRecord[];
+  /**
+   * Ids handed out by an add() that has not finished yet (it awaits the Keychain). Reserved
+   * synchronously, before the first await, so concurrent adds and imports never share an id.
+   */
+  private readonly pendingIds = new Set<string>();
 
   constructor(opts: ConnectorStoreOpts) {
     this.path = join(opts.dataDir, CONNECTORS_FILENAME);
@@ -130,7 +135,26 @@ export class ConnectorStore {
     source: ConnectorRecord["source"] = "manual",
     enabled = true,
   ): Promise<{ ok: true; record: ConnectorRecord } | StoreError> {
-    const id = deriveConnectorId(body.name, new Set(this.connectors.map((c) => c.id)));
+    const id = deriveConnectorId(body.name, this.takenIds());
+    this.pendingIds.add(id);
+    try {
+      return await this.addWithId(id, body, source, enabled);
+    } finally {
+      this.pendingIds.delete(id);
+    }
+  }
+
+  /** Ids in the file plus ids reserved by adds still in flight. */
+  private takenIds(): Set<string> {
+    return new Set([...this.connectors.map((c) => c.id), ...this.pendingIds]);
+  }
+
+  private async addWithId(
+    id: string,
+    body: AddConnectorBody,
+    source: ConnectorRecord["source"],
+    enabled: boolean,
+  ): Promise<{ ok: true; record: ConnectorRecord } | StoreError> {
     const written: string[] = [];
     /** Moves each value to the Keychain (except `inline` names) → `{ $secret }`; null on the first failure. */
     const putSecrets = async (
@@ -172,7 +196,7 @@ export class ConnectorStore {
     try {
       this.save();
     } catch (err: unknown) {
-      this.connectors.pop();
+      this.connectors = this.connectors.filter((c) => c !== record);
       console.error("[connectors] write failed:", err instanceof Error ? err.message : String(err));
       await rollback();
       throw err;
@@ -258,7 +282,7 @@ export class ConnectorStore {
     const r = this.readClaudeDesktop();
     if (!r.ok) return { ok: false, error: "not_found" };
     const names = new Set(this.connectors.map((c) => c.name));
-    const taken = new Set(this.connectors.map((c) => c.id));
+    const taken = this.takenIds();
     const candidates = r.entries.map(({ name, body }): ImportCandidate => {
       const exists = names.has(name);
       const id = exists ? this.connectors.find((c) => c.name === name)!.id : deriveConnectorId(name, taken);

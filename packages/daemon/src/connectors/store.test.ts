@@ -227,3 +227,16 @@ test("qualifyToolName: sanitized, ≤ 64 chars, collisions suffixed", () => {
   expect(long2).not.toBe(long);
   expect(long2).toMatch(/^[A-Za-z0-9_-]+$/);
 });
+
+test("concurrent adds of the same name never share an id (the id is reserved before the Keychain await)", async () => {
+  const secrets = createMemoryConnectorSecrets();
+  const store = new ConnectorStore({ dataDir: dir, secrets });
+  const body = { name: "Same", transport: { type: "stdio" as const, command: "x", args: [], env: { TOKEN: FAKE_KEY } } };
+  const results = await Promise.all([store.add(body), store.add(body), store.add(body)]);
+  const ids = results.map((r) => (r.ok ? r.record.id : "failed"));
+  expect(ids).toEqual(["same", "same-2", "same-3"]);
+  expect(store.list().map((c) => c.id)).toEqual(["same", "same-2", "same-3"]);
+  for (const id of ids) expect(secrets.get(`connector.${id}.env.TOKEN`)).toBe(FAKE_KEY);
+  // A fresh load accepts the file (duplicate ids would quarantine it).
+  expect(new ConnectorStore({ dataDir: dir, secrets }).list()).toHaveLength(3);
+});

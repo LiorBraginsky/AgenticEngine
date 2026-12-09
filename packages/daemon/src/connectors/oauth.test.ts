@@ -141,3 +141,41 @@ test("pending OAuth state: single use and 10 minute TTL", () => {
   now += OAUTH_STATE_TTL_MS;
   expect(flows.take("s2")).toBeUndefined();
 });
+
+test("a pending OAuth flow dies with its connector: disconnect/remove drops it; a changed URL is never exchanged", async () => {
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  cleanup.push(() => err.mockRestore());
+  const { server, seen } = fakeOAuthMcpServer();
+  cleanup.push(() => server.stop(true));
+  const secrets = createMemoryConnectorSecrets();
+  const store = new ConnectorStore({ dataDir: dir, secrets });
+  const url = `http://127.0.0.1:${server.port}/mcp`;
+  await store.add({ name: "Remote", transport: { type: "http", url } });
+  const m = new ConnectorManager({ store, port: () => 4321 });
+  cleanup.push(() => m.closeAll());
+  const stateOf = async (): Promise<string> => {
+    const start = await m.startOAuth("remote");
+    if (!start.ok) throw new Error(`oauth start failed: ${start.error}`);
+    return new URL(start.authorization_url).searchParams.get("state")!;
+  };
+
+  // 1. disconnect (the DELETE route and PATCH enabled:false both call it) drops pending flows.
+  const s1 = await stateOf();
+  await m.disconnect("remote");
+  expect(await m.finishOAuth(s1, "code-1")).toBe(false);
+
+  // 2. Removed from the store (without disconnect): the record check refuses the exchange.
+  const s2 = await stateOf();
+  await store.remove("remote");
+  expect(await m.finishOAuth(s2, "code-2")).toBe(false);
+
+  // 3. Re-added under the same id but another server URL: the old flow is not exchanged.
+  await store.add({ name: "Remote", transport: { type: "http", url } });
+  const s3 = await stateOf();
+  await store.remove("remote");
+  await store.add({ name: "Remote", transport: { type: "http", url: `http://127.0.0.1:${server.port}/other` } });
+  expect(await m.finishOAuth(s3, "code-3")).toBe(false);
+
+  expect(seen.tokenRequests).toHaveLength(0);
+  expect(secrets.get("connector.remote.oauth")).toBeUndefined();
+});

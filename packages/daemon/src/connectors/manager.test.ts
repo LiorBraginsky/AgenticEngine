@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConnectorManager, appUriFromMeta, parseTools } from "./manager.js";
+import { ConnectorManager, appUriFromMeta, effectivePolicy, parseTools } from "./manager.js";
 import { ConnectorStore } from "./store.js";
 import { createMemoryConnectorSecrets } from "./secrets.js";
 import { FIXTURE_APP_URI, FIXTURE_SERVER_PATH as FIXTURE_PATH } from "./fixtures/stdio-fixture-server.js";
@@ -171,4 +171,51 @@ test("(B) closeAll kills an in-flight connect's child at once instead of waiting
   } finally {
     err.mockRestore();
   }
+});
+
+test("a connect whose record is removed (or disabled) meanwhile is superseded: it closes what it opened", async () => {
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    for (const change of ["remove", "disable"] as const) {
+      const { store, m } = await setup();
+      const connecting = m.ensureConnected("fixture");
+      const pid = m.childPid("fixture");
+      // DELETE removes the record BEFORE it disconnects; no disconnect() here on purpose.
+      if (change === "remove") await store.remove("fixture");
+      else store.update("fixture", { enabled: false });
+      expect([change, await connecting]).toEqual([change, false]);
+      expect(m.childPid("fixture")).toBeNull();
+      if (pid !== null) await waitFor(() => !isAlive(pid));
+      await m.closeAll();
+      rmSync(dir, { recursive: true, force: true });
+      dir = mkdtempSync(join(tmpdir(), "connectors-mgr-"));
+    }
+  } finally {
+    err.mockRestore();
+  }
+});
+
+test("callTool with a timeout bounds the connect too: a hung connector fails fast instead of after the connect timeout", async () => {
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const store = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets() });
+    await store.add({ name: "Hang", transport: { type: "stdio", command: process.execPath, args: HANG_ARGS } });
+    manager = new ConnectorManager({ store, port: () => 7777, connectTimeoutMs: 60_000 });
+    const t0 = Date.now();
+    await expect(manager.callTool("hang", "x", {}, { timeoutMs: 200 })).rejects.toThrow("timed out");
+    await expect(manager.readResource("hang", "ui://x", { timeoutMs: 0 })).rejects.toThrow("timed out");
+    expect(Date.now() - t0).toBeLessThan(3000);
+  } finally {
+    err.mockRestore();
+  }
+});
+
+test("effectivePolicy: Object.prototype member names behave like any other tool name", () => {
+  const rec = { id: "x", name: "x", enabled: true, source: "manual", transport: { type: "stdio", command: "c", args: [], env: {} }, tools: { toString: "off" } } as const;
+  const t = (name: string, readOnly: boolean) => ({ name, inputSchema: {}, readOnly, modelVisible: true });
+  const record = structuredClone(rec) as unknown as Parameters<typeof effectivePolicy>[0];
+  expect(effectivePolicy(record, t("constructor", false))).toBe("ask");
+  expect(effectivePolicy(record, t("__proto__", true))).toBe("auto");
+  expect(effectivePolicy(record, t("hasOwnProperty", false))).toBe("ask");
+  expect(effectivePolicy(record, t("toString", true))).toBe("off");
 });

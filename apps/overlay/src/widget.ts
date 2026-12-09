@@ -1,13 +1,30 @@
 // apps/overlay/src/widget.ts
 import { listen, emit } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { LogicalSize } from "@tauri-apps/api/dpi";
+import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
+import { LogicalPosition, LogicalSize } from "@tauri-apps/api/dpi";
 import type { ColorPickerPrimitive, ColorSwatch } from "@agentic/protocol";
 import { renderColorPicker, renderConfirmation } from "./widgets/color-picker.js";
-import { renderTextReply } from "./widgets/text-reply.js";
-import { renderLoader, renderStatus } from "./widgets/status.js";
+import { ConversationLog, EV_CONVERSATION_RESET, renderConversation } from "./widgets/conversation.js";
+import { renderStatus } from "./widgets/status.js";
 import type { StatusVariant } from "./widgets/status.js";
 import { clampWidgetHeight } from "./lifecycle/measure-height.js";
+import {
+  initialPresence,
+  presenceStripVisible,
+  presenceView,
+  reducePresence,
+  type PresenceEvent,
+} from "./presence/state.js";
+import { mountPresence } from "./presence/render.js";
+import {
+  getPresencePref,
+  isOnboarded,
+  markOnboarded,
+  parsePresencePref,
+  setPresencePref,
+} from "./presence/prefs.js";
+import { EV_PRESENCE, EV_PRESENCE_PREF, parsePresenceEvent } from "./presence/events.js";
+import { renderOnboarding } from "./onboarding/onboarding.js";
 
 // Event channel names — shared contract between main.ts and widget.ts.
 // (Intra-app only; NOT part of the frozen wire protocol.)
@@ -16,7 +33,7 @@ const EV_RESULT = "picker-result";       // widget → main : ColorSwatch
 const EV_CANCEL = "picker-cancel";       // widget → main : (no payload)
 const EV_SHOW_TEXT = "show-text";        // main → widget : { content } (display-only)
 const EV_TEXT_DISMISS = "text-dismiss";  // widget → main : user dismissed text card (× or Escape)
-const EV_SHOW_LOADER = "show-loader";    // main → widget : {} — thinking loader
+const EV_SHOW_LOADER = "show-loader";    // main → widget : { prompt? } — thinking loader
 const EV_SHOW_STATUS = "show-status";    // main → widget : { variant, message }
 
 // Current render mode — tracks what the widget is showing so Escape can be
@@ -24,15 +41,54 @@ const EV_SHOW_STATUS = "show-status";    // main → widget : { variant, message
 // Status modes (loader, error, timeout, cancelled) are timed — they are NOT
 // human-dismissed via Escape (that would require the user to hunt for Escape
 // while the card auto-dismisses anyway).
-let currentMode: "picker" | "text" | "loader" | "error" | "timeout" | "cancelled" | undefined;
+let currentMode: "picker" | "text" | "loader" | "error" | "timeout" | "cancelled" | "onboarding" | undefined;
 
-const hostEl = document.getElementById("widget-host");
-if (hostEl === null) throw new Error("Required DOM element #widget-host not found");
-// After the null guard, alias to a non-nullable reference so closures (e.g.
-// resizeToContent's requestAnimationFrame callback) can use it without a
-// possible-null narrowing error — TS doesn't narrow module-level vars inside
-// nested functions because they can be re-assigned.
-const host: HTMLElement = hostEl;
+function requireEl(id: string): HTMLElement {
+  const el = document.getElementById(id);
+  if (el === null) throw new Error(`Required DOM element #${id} not found`);
+  return el;
+}
+// #widget-host is the measured shell; cards render into #widget-content; the
+// presence strip (ADR-0023) sits above them.
+const host: HTMLElement = requireEl("widget-host");
+const content: HTMLElement = requireEl("widget-content");
+const strip: HTMLElement = requireEl("presence-strip");
+
+// ── Presence ────────────────────────────────────────────────────────────────
+// The widget derives presence from the events it already gets (loader → thinking,
+// content → idle, status → settled). Voice (or any window) can drive it directly
+// with EV_PRESENCE: { type: "listen-start" | "speak-start" | ... }.
+let presencePref = getPresencePref(localStorage);
+const presence = mountPresence(strip, presencePref);
+let presenceModel = initialPresence(Date.now());
+let presenceTick: ReturnType<typeof setInterval> | undefined;
+
+function renderPresence(): void {
+  const view = presenceView(presenceModel, Date.now());
+  presence.update(view);
+  const loaderMode = currentMode === "loader";
+  strip.classList.toggle("as-card", loaderMode);
+  strip.hidden = !presenceStripVisible(view, presencePref.mode === "voice-only", loaderMode);
+}
+
+function presenceEvent(event: PresenceEvent): void {
+  const before = presenceModel.state;
+  presenceModel = reducePresence(presenceModel, event, Date.now());
+  // A turn that ended without a reply leaves loader mode: nothing is being waited for.
+  if (currentMode === "loader" && presenceModel.state !== "thinking") currentMode = undefined;
+  renderPresence();
+  if (presenceModel.state === "thinking" && presenceTick === undefined) {
+    // 1 s tick only while thinking, to move "Thinking…" → "Still working · 0:42".
+    presenceTick = setInterval(renderPresence, 1000);
+  } else if (presenceModel.state !== "thinking" && presenceTick !== undefined) {
+    clearInterval(presenceTick);
+    presenceTick = undefined;
+  }
+  if (before !== presenceModel.state) resizeToContent();
+}
+
+// ── Conversation (current thread) ──────────────────────────────────────────
+const conversation = new ConversationLog();
 
 // Width must match tauri.conf.json width:360 and main.ts WIDGET_WIDTH_LOGICAL.
 // Height-only resize keeps computeWidgetX() (right-anchor) correct without
@@ -77,7 +133,9 @@ function resizeToContent(): void {
     const TEXT_CARD_CHROME_PX = 58; // .text-reply-card inner padding (top 40 + bottom 18)
     const HOST_SHELL_PX = 24;       // #widget-host padding (12 × 2)
 
-    const contentEl = host.querySelector<HTMLElement>(".text-reply-content");
+    const contentEl = content.querySelector<HTMLElement>(".text-reply-content");
+    // Presence strip above the cards: its height + 8px margin (#presence-strip in widget.css).
+    const stripPx = strip.hidden ? 0 : Math.ceil(strip.getBoundingClientRect().height) + 8;
 
     let fullContent: number;
     if (contentEl !== null) {
@@ -86,7 +144,7 @@ function resizeToContent(): void {
       contentEl.style.maxHeight = "";
       // scrollHeight always returns the full scrollable height regardless of
       // overflow:auto — it is NOT capped by the absence of a CSS max-height.
-      fullContent = contentEl.scrollHeight + TEXT_CARD_CHROME_PX + HOST_SHELL_PX;
+      fullContent = contentEl.scrollHeight + TEXT_CARD_CHROME_PX + HOST_SHELL_PX + stripPx;
     } else {
       // Loader / status / picker / confirmation — no inner scroll container.
       // host.scrollHeight correctly reflects their natural height.
@@ -101,14 +159,17 @@ function resizeToContent(): void {
     // setting a px max-height on the inner element = available scroll area.
     // This is screen-stable (no circular dependency on window height).
     if (contentEl !== null && fullContent > h) {
-      const scrollArea = h - TEXT_CARD_CHROME_PX - HOST_SHELL_PX;
+      const scrollArea = h - TEXT_CARD_CHROME_PX - HOST_SHELL_PX - stripPx;
       contentEl.style.maxHeight = `${Math.max(scrollArea, 0)}px`;
     }
   });
 }
 
 void listen<{ picker: ColorPickerPrimitive }>(EV_SHOW, (event) => {
+  finishOnboardingIfOpen();
   currentMode = "picker";
+  conversation.pickerShown();
+  presenceEvent({ type: "content-shown" });
   // C2: focus the document so Escape keydown is received.
   // The widget window is declared focus:false in tauri.conf.json (so it doesn't
   // steal focus from the user's running app), but we need keyboard events for
@@ -116,12 +177,12 @@ void listen<{ picker: ColorPickerPrimitive }>(EV_SHOW, (event) => {
   // the pick flow — the user must click a swatch anyway to pick.
   document.body.focus();
 
-  renderColorPicker(host, event.payload.picker, {
+  renderColorPicker(content, event.payload.picker, {
     onPick: (picked: ColorSwatch) => {
       // C1: show confirmation card before emitting the result.
       // main.ts has moved hideWidgetWindow() to the linger timer (~1200ms),
       // so this card remains visible until the window hides.
-      renderConfirmation(host, picked);
+      renderConfirmation(content, picked);
       resizeToContent();
       void emit(EV_RESULT, picked);
     },
@@ -130,22 +191,50 @@ void listen<{ picker: ColorPickerPrimitive }>(EV_SHOW, (event) => {
   resizeToContent();
 });
 
-// Display-only text reply — wired with onDismiss so × and Escape can dismiss.
+// Display-only text reply, shown as the conversation so far (user prompt + answers).
+// × and Escape dismiss it (and main.ts starts a new conversation).
 void listen<{ content: string }>(EV_SHOW_TEXT, (event) => {
+  finishOnboardingIfOpen();
   currentMode = "text";
   // Focus the body so Escape keydown is received (mirrors the picker path above).
   document.body.focus();
-  renderTextReply(host, event.payload.content, () => {
+  const turns = conversation.textShown(String(event.payload.content));
+  renderConversation(content, turns, () => {
     void emit(EV_TEXT_DISMISS);
   });
+  presenceEvent({ type: "content-shown" });
   resizeToContent();
 });
 
-// Thinking loader — shown from onSessionStart until content/status arrives.
-// Loader is "until-replaced" — no timer here; main.ts manages the lifecycle.
-void listen(EV_SHOW_LOADER, () => {
+// Thinking state — shown from onSessionStart until content/status arrives. The
+// presence strip is the card ("Thinking…", then "Still working · 0:42": busy, not error).
+// "until-replaced" — no timer here; main.ts manages the lifecycle.
+void listen<{ prompt?: unknown }>(EV_SHOW_LOADER, (event) => {
+  finishOnboardingIfOpen();
   currentMode = "loader";
-  renderLoader(host);
+  conversation.requestSent(event.payload?.prompt);
+  content.replaceChildren();
+  presenceEvent({ type: "request-sent" });
+  resizeToContent();
+});
+
+// main.ts started a new conversation (dismiss): forget the shown turns.
+void listen(EV_CONVERSATION_RESET, () => {
+  conversation.reset();
+  presenceEvent({ type: "settled" });
+});
+
+// Presence driven from outside (voice: listen/speak; proactivity: attention).
+void listen<unknown>(EV_PRESENCE, (event) => {
+  const parsed = parsePresenceEvent(event.payload);
+  if (parsed !== undefined) presenceEvent(parsed);
+});
+
+// Presence choice changed elsewhere (panel ⌘. toggle, settings window).
+void listen<unknown>(EV_PRESENCE_PREF, (event) => {
+  presencePref = parsePresencePref(event.payload);
+  presence.setPref(presencePref);
+  renderPresence();
   resizeToContent();
 });
 
@@ -153,8 +242,10 @@ void listen(EV_SHOW_LOADER, () => {
 // main.ts drives the dismiss timer via HideScheduler (not here).
 void listen<{ variant: StatusVariant; message: string }>(EV_SHOW_STATUS, (event) => {
   const { variant, message } = event.payload;
+  finishOnboardingIfOpen();
   currentMode = variant;
-  renderStatus(host, variant, message);
+  renderStatus(content, variant, message);
+  presenceEvent({ type: "settled" });
   resizeToContent();
 });
 
@@ -174,3 +265,57 @@ document.addEventListener("keydown", (e: KeyboardEvent) => {
     // Status modes are timed auto-dismiss — Escape does nothing (the card goes away on its own).
   }
 });
+
+// ── First run ──────────────────────────────────────────────────────────────
+// Shown once, centred, in this window (it already has show/position/size rights).
+/** Save the current choice and never show onboarding again. */
+function completeOnboarding(): void {
+  presencePref = setPresencePref(localStorage, presencePref);
+  markOnboarded(localStorage);
+  presence.setPref(presencePref);
+  void emit(EV_PRESENCE_PREF, presencePref);
+}
+
+/** A request arrived while onboarding was open: keep the pick, let the answer take over. */
+function finishOnboardingIfOpen(): void {
+  if (currentMode === "onboarding") completeOnboarding();
+}
+
+async function showOnboarding(): Promise<void> {
+  currentMode = "onboarding";
+  renderOnboarding(content, presencePref, {
+    onPrefChange: (p) => {
+      presencePref = p;
+      presence.setPref(p);
+    },
+    // presencePref, not the card's copy: ⌘. in the panel may have changed it meanwhile.
+    onDone: () => {
+      if (currentMode !== "onboarding") return;
+      completeOnboarding();
+      currentMode = undefined;
+      content.replaceChildren();
+      void getCurrentWindow().hide();
+    },
+    onRender: resizeToContent,
+  });
+  const win = getCurrentWindow();
+  try {
+    const monitor = await currentMonitor();
+    // A request may have taken the window over while we waited: don't move or reshow it.
+    if (currentMode !== "onboarding") return;
+    if (monitor !== null) {
+      const sf = monitor.scaleFactor;
+      const x = monitor.workArea.position.x / sf + (monitor.workArea.size.width / sf - WIDGET_WIDTH_LOGICAL) / 2;
+      const y = monitor.workArea.position.y / sf + (monitor.workArea.size.height / sf) * 0.18;
+      await win.setPosition(new LogicalPosition(Math.round(x), Math.round(y)));
+    }
+  } catch {
+    // Keep the configured position if the monitor can't be read.
+  }
+  if (currentMode !== "onboarding") return;
+  await win.setAlwaysOnTop(true);
+  await win.show();
+}
+
+renderPresence();
+if (!isOnboarded(localStorage)) void showOnboarding();

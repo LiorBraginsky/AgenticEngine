@@ -25,7 +25,8 @@ roadmap: "Phase 7 (first item: Engine bundled in the .app)"
 ## Design
 
 1. **Compile.** `packages/daemon/scripts/build-sidecar.ts` runs `bun build --compile` on
-   `src/index.ts` for the Rust host triple into
+   `src/index.ts` for the Rust host triple, with `.env`/`bunfig.toml` autoload off (and an ad-hoc
+   `codesign` on macOS), into
    `apps/overlay/src-tauri/target/sidecar/agentic-daemon-<triple>` (a build output under `target/`, which git and ESLint already ignore), and copies
    `ort-wasm-simd-threaded.{mjs,wasm}` from onnxruntime-web next to it.
 2. **Bundle.** `apps/overlay/src-tauri/tauri.bundle.conf.json` is merged only by `build:app`
@@ -35,15 +36,18 @@ roadmap: "Phase 7 (first item: Engine bundled in the .app)"
 3. **Start** (`src-tauri/src/sidecar.rs`, in `setup`). Nothing is started when something already
    listens on `127.0.0.1:7777` (a dev daemon) or when no `agentic-daemon` sits next to the app's
    executable (dev build). Otherwise `std::process::Command` (no shell plugin, no capability:
-   the webview still cannot start processes) with `AGENTIC_PARENT_PID`, `AGENTIC_ORT_WASM_DIR`,
-   PATH plus the Homebrew dirs, and `AGENTIC_ENV` removed (the app reads keys from the Keychain
-   only). Output goes to `<dataDir>/logs/daemon.log`, the previous run's kept as `.log.1`.
+   the webview still cannot start processes), working dir `<dataDir>`, with `AGENTIC_PARENT_PID`,
+   `AGENTIC_ORT_WASM_DIR` (bundled dir only), PATH plus the Homebrew dirs, and `AGENTIC_ENV`,
+   `MEMORY_DEBUG`, `AGENTIC_DAEMON_PORT` removed (the app reads keys from the Keychain only).
+   Output goes to `<dataDir>/logs/daemon.log` (dir 0700, files 0600), the previous run's kept as
+   `.log.1`. The daemon no longer prints the reply text at info level, only its length.
 4. **Token.** On the first run the overlay can ask for the token before the new daemon has
-   minted it. `read_auth_token` became async and, only when we started the daemon, waits up to
-   15 s for `<dataDir>/auth-token` off the main thread.
-5. **Stop.** On `RunEvent::Exit` the shell sends SIGTERM, waits 3 s, then kills. The daemon
-   handles SIGTERM/SIGINT by `server.stop(true)` (sockets, connector children, embedding drain)
-   with a 3 s cap (`packages/daemon/src/lifecycle.ts`). If the app dies without a clean quit, the
+   minted it. `read_auth_token` became async and, only while the daemon we started is alive, waits
+   up to 15 s for a non-empty `<dataDir>/auth-token` off the main thread.
+5. **Stop.** On `RunEvent::Exit` the shell sends SIGTERM, waits 10 s, then kills. The daemon
+   handles SIGTERM/SIGINT by `server.stop(true)` (sockets, connector children, embedding drain,
+   and the dismiss/distill each closed socket starts, ADR-0012) with an 8 s cap
+   (`packages/daemon/src/lifecycle.ts`), so a quit does not cut off the last thread's distill. If the app dies without a clean quit, the
    daemon sees its parent pid change and shuts itself down within ~2 s, so the next launch can
    bind 7777.
 6. **Embeddings.** A compiled binary has no `node_modules`, so `import.meta.resolve` throws.
@@ -59,6 +63,8 @@ roadmap: "Phase 7 (first item: Engine bundled in the .app)"
 
 ## Proof
 
+- Process: `lifecycle.process.test.ts` runs the real `src/index.ts` (port 0, temp data dir): SIGTERM
+  → exit 0; a parent pid that is not its parent → it shuts itself down.
 - Unit: `lifecycle.test.ts`, `build-sidecar-lib.test.ts`, `resolveOrtWasmDir` tests, Rust
   `sidecar::tests` (token wait, log rotation, PATH, data dir).
 - Runtime on Linux (the CI shell target): the built app started the bundled daemon, which

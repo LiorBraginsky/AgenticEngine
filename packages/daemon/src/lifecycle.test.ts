@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { makeShutdown, parseParentPid, watchParent } from "./lifecycle.js";
+import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
 /** A manual repeating timer: tick() runs the scheduled callback once. */
 function manualTimer() {
@@ -106,4 +106,27 @@ test("makeShutdown exits 1 when stop() throws", async () => {
     console.error = origErr;
   }
   expect(codes).toEqual([1]);
+});
+
+test("parseDaemonPort accepts 0..65535 and rejects the rest", () => {
+  expect(parseDaemonPort("0")).toBe(0);
+  expect(parseDaemonPort("7777")).toBe(7777);
+  expect(parseDaemonPort(undefined)).toBeNull();
+  expect(parseDaemonPort("x")).toBeNull();
+  expect(parseDaemonPort("70000")).toBeNull();
+});
+
+test("settlePending waits for tracked work, including work added while it waits", async () => {
+  const pending = new Set<Promise<unknown>>();
+  const order: string[] = [];
+  let release!: () => void;
+  const first = trackPending(pending, new Promise<void>((r) => (release = r)).then(() => void order.push("first")));
+  const settled = settlePending(pending).then(() => void order.push("settled"));
+  // A close handler that the stop has just scheduled registers before settlePending looks.
+  void trackPending(pending, Promise.reject(new Error("distill failed"))).catch(() => order.push("failed"));
+  release();
+  await settled;
+  await first;
+  expect(order).toEqual(["failed", "first", "settled"]);
+  expect(pending.size).toBe(0);
 });

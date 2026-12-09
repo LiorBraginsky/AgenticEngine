@@ -33,7 +33,7 @@ import { applySettingsUnderEnv, type LayerResult } from "./settings/env-layer.js
 import { handleSettingsHttp, isSettingsPath, type KeyState } from "./settings/http-routes.js";
 import { resolveSecret, type ApiKeyName } from "./secrets/cloud-secrets.js";
 import { createSecretStore, type SetResult } from "./secrets/secret-store.js";
-import { makeShutdown, parseParentPid, watchParent } from "./lifecycle.js";
+import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
 export const DAEMON_HOST = "127.0.0.1"; // loopback only (ADR-0003 p.3)
 export const DAEMON_PORT = 7777;
@@ -197,6 +197,9 @@ export function startDaemon(
     // Key entry writes the Keychain, so it exists only where the Keychain does.
     setKey: opts.setKey ?? (process.platform === "darwin" ? (n: ApiKeyName, v: string) => secretStore.set(n, v) : undefined),
   };
+
+  /** Dismiss batches started by socket closes and not yet settled (see server.stop). */
+  const pendingDismisses = new Set<Promise<unknown>>();
 
   const server = Bun.serve<SocketData>({
     hostname: DAEMON_HOST,
@@ -382,7 +385,9 @@ export function startDaemon(
         if (!result.ok) {
           console.error("[daemon] provider typed error:", result.error);
         } else if (result.finalText) {
-          console.log("[daemon] agent final text:", result.finalText);
+          // Length only: the reply can carry memory contents, and the packaged app keeps this
+          // output in <dataDir>/logs/daemon.log (guardrail: no prompts/memory at info level).
+          console.log(`[daemon] agent final text (${result.finalText.length} chars)`);
         }
 
         // The overlay may already hold an early ack, so the turn's envelopes (session_end)
@@ -458,7 +463,8 @@ export function startDaemon(
         );
         if (toDismiss.length > 0) {
           try {
-            await hook.dismiss(toDismiss);
+            // Tracked so a shutdown (SIGTERM on app quit) waits for this distill (server.stop below).
+            await trackPending(pendingDismisses, hook.dismiss(toDismiss));
           } catch (err) {
             console.error("[daemon] batch dismiss error on close (non-fatal, threads:", toDismiss, "):", err);
           } finally {
@@ -478,10 +484,13 @@ export function startDaemon(
   // teardown hook, so wrapping .stop() is the seam — every caller (tests + the real
   // process) already goes through it. Idempotent: drain.stop() clears at most one timer.
   const rawStop = server.stop.bind(server);
-  server.stop = (closeActiveConnections?: boolean): Promise<void> => {
+  server.stop = async (closeActiveConnections?: boolean): Promise<void> => {
     embeddingDrain.stop();
     // Phase 3a D2: kill every connector child / close every MCP session with the daemon.
-    return Promise.all([connectorManager.closeAll(), rawStop(closeActiveConnections)]).then(() => undefined);
+    await Promise.all([connectorManager.closeAll(), rawStop(closeActiveConnections)]);
+    // Closing the sockets starts each one's dismiss (persist + distill, ADR-0012); a process
+    // exit right after stop() must not cut it off.
+    await settlePending(pendingDismisses);
   };
   return server;
 }
@@ -494,7 +503,8 @@ if (import.meta.main) {
   if (bootLayer.overriddenByEnv.length > 0) {
     console.log(`[settings] environment overrides settings for: ${bootLayer.overriddenByEnv.join(", ")}`);
   }
-  const server = startDaemon(DAEMON_PORT, undefined, undefined, undefined, { settings, bootLayer });
+  const port = parseDaemonPort(Bun.env.AGENTIC_DAEMON_PORT) ?? DAEMON_PORT;
+  const server = startDaemon(port, undefined, undefined, undefined, { settings, bootLayer });
   console.log(`[daemon] listening on ws://${server.hostname}:${server.port}`);
 
   // Bundled in the Mac app as a sidecar: end with the app (see lifecycle.ts).

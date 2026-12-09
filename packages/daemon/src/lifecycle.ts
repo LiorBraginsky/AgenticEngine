@@ -18,6 +18,31 @@ export function parseParentPid(raw: string | undefined): number | null {
   return Number.isSafeInteger(pid) && pid > 1 ? pid : null;
 }
 
+/**
+ * AGENTIC_DAEMON_PORT, for tests that run the real entry point (0 = any free port). The app
+ * and the overlay always use 7777, so nothing else should set it. Null when unset or invalid.
+ */
+export function parseDaemonPort(raw: string | undefined): number | null {
+  if (raw === undefined || !/^\d+$/.test(raw.trim())) return null;
+  const port = Number(raw.trim());
+  return port <= 65535 ? port : null;
+}
+
+/** Add `p` to `pending` until it settles; returns `p`. */
+export function trackPending<T>(pending: Set<Promise<unknown>>, p: Promise<T>): Promise<T> {
+  pending.add(p);
+  const forget = (): void => void pending.delete(p);
+  p.then(forget, forget);
+  return p;
+}
+
+/** Wait until every tracked promise has settled, including ones added while waiting. One
+ *  macrotask first, so close handlers that a server stop has just scheduled get to register. */
+export async function settlePending(pending: Set<Promise<unknown>>): Promise<void> {
+  await new Promise((r) => setTimeout(r, 0));
+  while (pending.size > 0) await Promise.allSettled([...pending]);
+}
+
 export interface WatchParentOptions {
   parentPid: number;
   /** Called when the parent is gone. Called at most once. */
@@ -52,11 +77,14 @@ export function watchParent(opts: WatchParentOptions): () => void {
   return () => cancel();
 }
 
+export const SHUTDOWN_TIMEOUT_MS = 8000;
+
 export interface ShutdownDeps {
   /** Stops the server and everything it owns. */
   stop: () => Promise<void>;
   exit: (code: number) => void;
-  /** Exit anyway after this long if stop() hangs. */
+  /** Exit anyway after this long if stop() hangs (default 8 s: a dismiss may be mid-distill).
+   *  Keep it below the shell's STOP_GRACE (sidecar.rs) so our ordered exit wins the race. */
   timeoutMs?: number;
   log?: (msg: string) => void;
 }
@@ -70,7 +98,7 @@ export function makeShutdown(deps: ShutdownDeps): (reason: string) => Promise<vo
     (deps.log ?? console.log)(`[daemon] shutting down (${reason})`);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<"timeout">((resolve) => {
-      timer = setTimeout(() => resolve("timeout"), deps.timeoutMs ?? 3000);
+      timer = setTimeout(() => resolve("timeout"), deps.timeoutMs ?? SHUTDOWN_TIMEOUT_MS);
     });
     let code = 0;
     try {

@@ -27,8 +27,10 @@ use tauri::Manager;
 
 pub const DAEMON_ADDR: &str = "127.0.0.1:7777";
 const SIDECAR_NAME: &str = "agentic-daemon";
-/// How long a clean quit waits for the daemon to stop before killing it.
-const STOP_GRACE: Duration = Duration::from_secs(3);
+/// How long a clean quit waits for the daemon to stop before killing it. Longer than the
+/// daemon's own shutdown cap (SHUTDOWN_TIMEOUT_MS = 8 s in packages/daemon/src/lifecycle.ts),
+/// so its ordered exit (finish a distill, close connector children) wins the race.
+const STOP_GRACE: Duration = Duration::from_secs(10);
 /// How long `read_auth_token` waits for a just-started daemon to mint the token.
 pub const TOKEN_WAIT: Duration = Duration::from_secs(15);
 /// A Finder-launched app gets launchd's PATH (/usr/bin:/bin:/usr/sbin:/sbin). Stdio MCP
@@ -40,8 +42,10 @@ const EXTRA_PATH: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
 pub struct Sidecar(Mutex<Option<Child>>);
 
 impl Sidecar {
+    /// We started a daemon and it has not exited (a crash at boot ends the token wait early).
     pub fn is_running(&self) -> bool {
-        self.0.lock().map(|g| g.is_some()).unwrap_or(false)
+        let Ok(mut g) = self.0.lock() else { return false };
+        matches!(g.as_mut().map(|c| c.try_wait()), Some(Ok(None)))
     }
 }
 
@@ -87,14 +91,32 @@ fn sidecar_binary() -> Option<PathBuf> {
 }
 
 /// Open `<dataDir>/logs/daemon.log` fresh, keeping the previous run's as `daemon.log.1`.
+/// Owner-only (dir 0700, files 0600), like the settings and token files: the log is user data.
 fn open_log(data_dir: &Path) -> std::io::Result<File> {
     let logs = data_dir.join("logs");
     fs::create_dir_all(&logs)?;
     let log = logs.join("daemon.log");
+    let prev = logs.join("daemon.log.1");
     if log.exists() {
-        let _ = fs::rename(&log, logs.join("daemon.log.1"));
+        let _ = fs::rename(&log, &prev);
     }
-    OpenOptions::new().create(true).write(true).truncate(true).open(log)
+    let mut opts = OpenOptions::new();
+    opts.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        opts.mode(0o600);
+        // Files and a dir left by an older build keep their old mode; tighten them.
+        fs::set_permissions(&logs, fs::Permissions::from_mode(0o700))?;
+        if prev.exists() {
+            fs::set_permissions(&prev, fs::Permissions::from_mode(0o600))?;
+        }
+        let f = opts.open(&log)?;
+        f.set_permissions(fs::Permissions::from_mode(0o600))?;
+        return Ok(f);
+    }
+    #[allow(unreachable_code)] // non-unix: no mode bits
+    opts.open(log)
 }
 
 /// Start the bundled daemon unless one is already listening or this build has none.
@@ -115,11 +137,22 @@ pub fn start(app: &tauri::AppHandle) {
         }
     };
 
+    // The daemon runs in the data dir (and creates it with its own modes if it is missing).
+    if let Err(e) = fs::create_dir_all(&dir) {
+        eprintln!("[sidecar] cannot create the data dir {}: {e}", dir.display());
+        return;
+    }
     let mut cmd = Command::new(&bin);
     cmd.env("AGENTIC_PARENT_PID", std::process::id().to_string())
         .env("PATH", daemon_path_env(std::env::var("PATH").ok().as_deref()))
         // The packaged app reads API keys from the Keychain only, never a .env (cloud-secrets.ts).
+        // The binary is also compiled with .env/bunfig autoload off (build-sidecar.ts), and
+        // runs in the data dir rather than whatever directory the app was launched from.
         .env_remove("AGENTIC_ENV")
+        .env_remove("MEMORY_DEBUG")
+        .env_remove("AGENTIC_ORT_WASM_DIR")
+        .env_remove("AGENTIC_DAEMON_PORT")
+        .current_dir(&dir)
         .stdin(Stdio::null());
     if let Ok(res) = app.path().resource_dir() {
         let ort = res.join("ort-wasm");
@@ -176,15 +209,16 @@ pub fn stop(app: &tauri::AppHandle) {
 }
 
 /// Read the token file, waiting up to `wait` for it to appear (a just-started daemon mints it).
-pub fn read_token(path: &Path, wait: Duration) -> Result<String, String> {
+/// While waiting, an empty file counts as "not yet": the daemon may be mid-write.
+/// `keep_waiting` lets the caller stop early (the daemon died).
+pub fn read_token(path: &Path, wait: Duration, keep_waiting: impl Fn() -> bool) -> Result<String, String> {
     let deadline = Instant::now() + wait;
     loop {
+        let can_wait = Instant::now() < deadline && keep_waiting();
         match fs::read_to_string(path) {
-            Ok(s) => return Ok(s.trim().to_string()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            Err(e) => return Err(e.to_string()),
+            Ok(s) if !s.trim().is_empty() || !can_wait => return Ok(s.trim().to_string()),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound || !can_wait => return Err(e.to_string()),
+            _ => std::thread::sleep(Duration::from_millis(100)),
         }
     }
 }
@@ -233,7 +267,7 @@ mod tests {
     fn read_token_returns_a_present_token_trimmed() {
         let d = temp_dir("present");
         fs::write(d.join("auth-token"), "abc\n").unwrap();
-        assert_eq!(read_token(&d.join("auth-token"), Duration::ZERO).unwrap(), "abc");
+        assert_eq!(read_token(&d.join("auth-token"), Duration::ZERO, || true).unwrap(), "abc");
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -248,7 +282,7 @@ mod tests {
                 fs::write(p, "late-token").unwrap();
             })
         };
-        assert_eq!(read_token(&p, Duration::from_secs(10)).unwrap(), "late-token");
+        assert_eq!(read_token(&p, Duration::from_secs(10), || true).unwrap(), "late-token");
         writer.join().unwrap();
         let _ = fs::remove_dir_all(&d);
     }
@@ -256,7 +290,49 @@ mod tests {
     #[test]
     fn read_token_gives_up_after_the_wait() {
         let d = temp_dir("missing");
-        assert!(read_token(&d.join("auth-token"), Duration::from_millis(150)).is_err());
+        assert!(read_token(&d.join("auth-token"), Duration::from_millis(150), || true).is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn read_token_treats_an_empty_file_as_not_yet() {
+        let d = temp_dir("empty");
+        let p = d.join("auth-token");
+        fs::write(&p, "").unwrap();
+        let writer = {
+            let p = p.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(200));
+                fs::write(p, "minted").unwrap();
+            })
+        };
+        assert_eq!(read_token(&p, Duration::from_secs(10), || true).unwrap(), "minted");
+        writer.join().unwrap();
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn read_token_stops_waiting_when_told_to() {
+        let d = temp_dir("dead");
+        let started = Instant::now();
+        assert!(read_token(&d.join("auth-token"), Duration::from_secs(10), || false).is_err());
+        assert!(started.elapsed() < Duration::from_secs(2));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_log_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = temp_dir("perms");
+        fs::create_dir_all(d.join("logs")).unwrap();
+        fs::write(d.join("logs/daemon.log"), "old").unwrap();
+        fs::set_permissions(d.join("logs/daemon.log"), fs::Permissions::from_mode(0o644)).unwrap();
+        let _f = open_log(&d).unwrap();
+        let mode = |p: &str| fs::metadata(d.join(p)).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode("logs"), 0o700);
+        assert_eq!(mode("logs/daemon.log"), 0o600);
+        assert_eq!(mode("logs/daemon.log.1"), 0o600);
         let _ = fs::remove_dir_all(&d);
     }
 

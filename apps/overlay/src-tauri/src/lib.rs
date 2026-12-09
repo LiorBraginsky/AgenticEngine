@@ -21,16 +21,16 @@ fn hide_panel(window: tauri::Window) {
 /// When we just started the bundled daemon, its first run may not have minted the token yet,
 /// so wait for the file (off the main thread) instead of failing the window's boot.
 #[tauri::command]
-async fn read_auth_token(sidecar_state: tauri::State<'_, sidecar::Sidecar>) -> Result<String, String> {
+async fn read_auth_token(app: tauri::AppHandle) -> Result<String, String> {
     let path = sidecar::data_dir()?.join("auth-token");
-    let wait = if sidecar_state.is_running() {
-        sidecar::TOKEN_WAIT
-    } else {
-        std::time::Duration::ZERO
-    };
-    tauri::async_runtime::spawn_blocking(move || sidecar::read_token(&path, wait))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<sidecar::Sidecar>();
+        // Waits only while the daemon we started is alive; a dev daemon's token already exists.
+        let wait = if state.is_running() { sidecar::TOKEN_WAIT } else { std::time::Duration::ZERO };
+        sidecar::read_token(&path, wait, || state.is_running())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Shared tray-mutation sink (Demo-1 fix, Step 6): sets the glyph + tooltip on

@@ -9,12 +9,18 @@ Lior was asleep and asked agents to decide alone. Review these later.
 - **The shell spawns the daemon with `std::process`, not `tauri-plugin-shell`.** Why: no new
   crate and no new capability; the webview still cannot start any process. Undo: revert the PR;
   the app goes back to needing `bun run dev`.
-- **New stored data: `~/.agentic-engine/logs/daemon.log` (+ `.log.1`).** The daemon's own
-  console output, which already follows the "no secrets, no full prompts at info" rule. Two
-  files at most, rotated per launch. Check: skim one after a session for anything that should
-  not be there.
-- **The bundled daemon never uses `.env`** (`AGENTIC_ENV` is removed when spawning): keys come
-  from the Keychain only, as the release design says.
+- **New stored data: `~/.agentic-engine/logs/daemon.log` (+ `.log.1`).** The daemon's console
+  output, owner-only (dir 0700, files 0600), two files at most, rotated per launch. The security
+  review found the daemon printed every full reply at info level (`agent final text`); it now
+  prints only the length. Check: skim a log after a session for anything else that should not
+  be there (error paths can still print provider error objects).
+- **The bundled daemon never uses `.env`**: `AGENTIC_ENV` is removed when spawning, the binary is
+  compiled with `.env`/`bunfig.toml` autoload off (Bun turns it on by default for compiled
+  binaries; found by the pre-mortem), and it runs in the data dir. Keys come from the Keychain
+  only, as the release design says.
+- **A quit waits for the last distill** (up to 8 s in the daemon, 10 s before the shell kills),
+  found by the code review: before, the daemon outlived the overlay, so a closed thread was
+  always distilled; now the app's quit ends the daemon too.
 - **The daemon's PATH gets `/opt/homebrew/bin` and `/usr/local/bin`** so stdio MCP connectors
   (`npx`, `uvx`) work from a Finder launch. Those dirs are already on every Homebrew user's PATH.
 - **Not done:** restart a crashed daemon (the tray shows ○; restart the app), launch at login,

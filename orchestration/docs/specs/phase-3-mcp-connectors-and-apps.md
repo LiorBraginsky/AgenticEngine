@@ -1,6 +1,6 @@
 ---
 title: "Phase 3a: MCP connectors (stdio + remote) and MCP Apps widgets"
-status: draft v1 (awaiting Lior)
+status: accepted (overnight, per Lior 2026-12-09 "decide yourselves"; see overnight-decisions-2026-12-09-connectors.md)
 date: 2026-12-09
 lane: heavy
 implements: [adr/0021-widgets-are-mcp-apps, adr/0022-proactivity-permission-ladder]

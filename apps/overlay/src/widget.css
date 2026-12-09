@@ -1,25 +1,24 @@
+@import "./ui/tokens.css";
+@import "./ui/presence.css";
+
 /* ─────────────────────────────────────────────────────────────────────────
    Overlay widget — refined dark glass aesthetic (chunk 4 polish)
    Transparent body; Tauri window transparency shows through.
    All class names preserved — tests + main.ts/widget.ts depend on them.
    ───────────────────────────────────────────────────────────────────────── */
 
-/* Design tokens — single source of truth for the dark glass language */
+/* Design tokens live in ui/tokens.css (shared by every window). The --widget-* names
+   below are kept as aliases because existing rules and tests depend on them. */
 :root {
-  --widget-bg:          rgba(22, 22, 24, 0.96);
-  --widget-border:      rgba(255, 255, 255, 0.08);
-  --widget-radius:      16px;
-  --widget-shadow:      0 12px 40px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.3);
-  --widget-font:        -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
-  --widget-fg:          #f5f5f7;
-  --widget-fg-muted:    rgba(245, 245, 247, 0.55);
+  --widget-bg:          var(--ui-glass);
+  --widget-border:      var(--ui-border);
+  --widget-radius:      var(--ui-radius-lg);
+  --widget-shadow:      var(--ui-shadow);
+  --widget-font:        var(--ui-font);
+  --widget-fg:          var(--ui-fg);
+  --widget-fg-muted:    var(--ui-fg-muted);
   --widget-pad-v:       18px;
   --widget-pad-h:       18px;
-
-  /* Semantic status tints */
-  --tint-error:         255, 59, 48;
-  --tint-timeout:       255, 149, 0;
-  --tint-cancelled:     142, 142, 147;
 }
 
 html, body {
@@ -261,3 +260,137 @@ html, body {
   color: var(--widget-fg);
   letter-spacing: 0.01em;
 }
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Presence strip — the Engine's state above the cards (ADR-0023).
+   Long work reads "Still working · 0:42": busy, in the thinking colour, never red.
+   ───────────────────────────────────────────────────────────────────────── */
+#presence-strip {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  margin-bottom: 8px;
+  padding: 0 14px 0 8px;
+  width: max-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-glass-strong);
+  border: 1px solid var(--ui-border);
+  box-shadow: var(--ui-shadow-soft);
+  transition: opacity var(--ui-med) var(--ui-ease);
+}
+#presence-strip[hidden] { display: none; }
+/* Loader mode: the strip IS the card, a bit larger and centred. */
+#presence-strip.as-card {
+  height: 56px;
+  padding: 0 18px 0 12px;
+  margin-bottom: 0;
+}
+#presence-strip.as-card .presence { --p-size: 34px; gap: 12px; }
+#presence-strip.as-card .presence-label { font-size: var(--ui-text-md); color: var(--ui-fg); }
+
+/* ── Conversation view ── */
+.conversation {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  white-space: normal;
+}
+.turn {
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  transition: opacity var(--ui-med) var(--ui-ease);
+}
+.turn-user {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: 7px 12px;
+  border-radius: 14px 14px 4px 14px;
+  background: rgba(var(--ui-accent), 0.22);
+  border: 1px solid rgba(var(--ui-accent), 0.30);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.turn-engine { font-size: var(--ui-text-md); line-height: 1.6; }
+.turn-past { opacity: 0.5; }
+
+/* ── Onboarding ── */
+.onboarding-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px 18px;
+}
+.onboarding-top { display: flex; align-items: center; justify-content: space-between; }
+.onboarding-dots { display: flex; gap: 6px; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ui-border-strong); transition: background var(--ui-fast), width var(--ui-fast); }
+.dot-on { width: 18px; border-radius: 3px; background: rgb(var(--ui-accent)); }
+.onboarding-hero { display: flex; justify-content: center; padding: 6px 0 2px; }
+.ob-title {
+  margin: 0 0 6px;
+  font-family: var(--ui-font-display);
+  font-size: var(--ui-text-xl);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-align: center;
+}
+.ob-text {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ui-fg-muted);
+  text-align: center;
+}
+.ob-how { color: var(--ui-fg); margin-top: 12px; }
+.ob-tip { font-size: var(--ui-text-xs); margin-top: 10px; }
+.ob-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.ob-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 8px;
+  border-radius: var(--ui-radius-md);
+  border: 1.5px solid var(--ui-border);
+  background: var(--ui-glass-raised);
+  color: var(--ui-fg);
+  font-family: var(--ui-font);
+  cursor: pointer;
+  transition: border-color var(--ui-fast), background var(--ui-fast);
+}
+.ob-choice:hover { background: var(--ui-glass-hover); }
+.ob-choice.selected { border-color: rgba(var(--ui-accent), 0.9); background: rgba(var(--ui-accent), 0.14); }
+.ob-choice-preview { height: 30px; display: flex; align-items: center; }
+.ob-choice[data-choice="voice-only"] .ob-choice-preview::before {
+  content: "";
+  width: 22px;
+  height: 14px;
+  /* three little bars = sound, no face */
+  background:
+    linear-gradient(rgb(var(--state-speaking)), rgb(var(--state-speaking))) 0 50% / 4px 8px no-repeat,
+    linear-gradient(rgb(var(--state-speaking)), rgb(var(--state-speaking))) 9px 50% / 4px 14px no-repeat,
+    linear-gradient(rgb(var(--state-speaking)), rgb(var(--state-speaking))) 18px 50% / 4px 6px no-repeat;
+}
+.ob-choice-name { font-size: 13px; font-weight: 600; }
+.ob-choice-blurb { font-size: 10.5px; line-height: 1.35; color: var(--ui-fg-muted); text-align: center; }
+.onboarding-nav { display: flex; gap: 8px; justify-content: flex-end; }
+.ob-btn, .ob-skip {
+  height: 32px;
+  padding: 0 16px;
+  border-radius: var(--ui-radius-sm);
+  border: 1px solid var(--ui-border-strong);
+  background: var(--ui-glass-raised);
+  color: var(--ui-fg);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ob-next { background: rgb(var(--ui-accent)); border-color: transparent; color: #fff; }
+.ob-next:hover { filter: brightness(1.1); }
+.ob-skip { height: 24px; padding: 0 8px; border: none; background: transparent; color: var(--ui-fg-faint); font-weight: 500; }
+.ob-skip:hover { color: var(--ui-fg); }
+
+/* No label (e.g. speaking): a round chip, not an empty pill. */
+#presence-strip:has(.presence:not(.has-label)) { padding: 0 6px; }

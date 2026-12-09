@@ -1,0 +1,123 @@
+/* ─────────────────────────────────────────────────────────────────────────
+   Presence (ADR-0023): orb / character / voice-only, driven by data-state.
+   States: idle · listening · thinking · working · speaking · attention
+   ───────────────────────────────────────────────────────────────────────── */
+.presence {
+  --p-size: 28px;
+  --p-rgb: var(--state-idle);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  font-family: var(--ui-font);
+}
+.presence-lg { --p-size: 76px; }
+.presence[data-state="listening"] { --p-rgb: var(--state-listening); }
+.presence[data-state="thinking"]  { --p-rgb: var(--state-thinking); }
+.presence[data-state="working"]   { --p-rgb: var(--state-working); }
+.presence[data-state="speaking"]  { --p-rgb: var(--state-speaking); }
+.presence[data-state="attention"] { --p-rgb: var(--state-attention); }
+
+.presence-visual {
+  position: relative;
+  width: var(--p-size);
+  height: var(--p-size);
+  flex-shrink: 0;
+}
+.presence[data-mode="voice-only"] .presence-visual { display: none; }
+
+.presence-label {
+  font-size: var(--ui-text-sm);
+  color: var(--ui-fg-muted);
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  white-space: nowrap;
+}
+.presence:not(.has-label) .presence-label { display: none; }
+
+/* ── Orb ── */
+.presence-orb {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 38%),
+    radial-gradient(circle at 50% 55%, rgba(var(--p-rgb), 0.95), rgba(var(--p-rgb), 0.35) 70%, rgba(var(--p-rgb), 0.15));
+  box-shadow: 0 0 calc(var(--p-size) * 0.45) rgba(var(--p-rgb), 0.45);
+  transition: box-shadow var(--ui-med) var(--ui-ease), background var(--ui-med) var(--ui-ease);
+  animation: orb-breathe 4.2s ease-in-out infinite;
+}
+.presence-orb-core {
+  position: absolute;
+  inset: 22%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 70%);
+  opacity: 0.6;
+}
+/* Busy ring for thinking/working, ripples for listening/speaking/attention */
+.presence-visual::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  opacity: 0;
+  pointer-events: none;
+}
+.presence[data-state="thinking"] .presence-visual::after,
+.presence[data-state="working"] .presence-visual::after {
+  opacity: 1;
+  border-top-color: rgba(var(--p-rgb), 0.9);
+  border-right-color: rgba(var(--p-rgb), 0.35);
+  animation: spin 1.1s linear infinite;
+}
+.presence[data-state="working"] .presence-visual::after { animation-duration: 1.8s; }
+.presence[data-state="listening"] .presence-visual::after,
+.presence[data-state="speaking"] .presence-visual::after,
+.presence[data-state="attention"] .presence-visual::after {
+  opacity: 1;
+  border-color: rgba(var(--p-rgb), 0.55);
+  animation: ripple 1.4s var(--ui-ease) infinite;
+}
+.presence[data-state="speaking"] .presence-visual::after { animation-duration: 0.9s; }
+
+.presence[data-state="thinking"] .presence-orb,
+.presence[data-state="working"] .presence-orb { animation: orb-think 1.6s ease-in-out infinite; }
+.presence[data-state="speaking"] .presence-orb { animation: orb-speak 0.45s ease-in-out infinite alternate; }
+.presence[data-state="listening"] .presence-orb { animation: orb-listen 1.2s ease-in-out infinite; }
+
+/* ── Characters ── */
+.char { overflow: visible; display: block; }
+.char-body { transform-origin: 50% 90%; animation: char-bob 3.6s ease-in-out infinite; }
+.char-eyes { transform-box: fill-box; transform-origin: center; animation: char-blink 5s infinite; }
+.char-mouth { transform-box: fill-box; transform-origin: center; transition: transform var(--ui-fast) var(--ui-ease); }
+.presence[data-state="listening"] .char-eyes { animation: none; transform: scale(1.15); }
+.presence[data-state="thinking"] .char-eyes,
+.presence[data-state="working"] .char-eyes { animation: char-look 2.2s ease-in-out infinite; }
+.presence[data-state="speaking"] .char-mouth { animation: char-talk 0.32s ease-in-out infinite alternate; }
+.presence[data-state="attention"] .char-body { animation: char-hop 1.2s var(--ui-ease) infinite; }
+.char-antenna { transition: fill var(--ui-med); }
+.presence[data-state="thinking"] .char-antenna,
+.presence[data-state="working"] .char-antenna { fill: rgb(var(--state-thinking)); animation: antenna 0.9s ease-in-out infinite alternate; }
+.presence[data-state="speaking"] .char-antenna { fill: rgb(var(--state-speaking)); }
+.presence[data-state="listening"] .char-antenna { fill: rgb(var(--state-listening)); }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes ripple {
+  0%   { transform: scale(0.92); opacity: 0.9; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+@keyframes orb-breathe { 0%, 100% { transform: scale(0.96); } 50% { transform: scale(1.02); } }
+@keyframes orb-think { 0%, 100% { transform: scale(0.94); filter: hue-rotate(0deg); } 50% { transform: scale(1); filter: hue-rotate(25deg); } }
+@keyframes orb-speak { from { transform: scale(0.95); } to { transform: scale(1.06); } }
+@keyframes orb-listen { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+@keyframes char-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
+@keyframes char-hop { 0%, 100% { transform: translateY(0); } 30% { transform: translateY(-4px); } }
+@keyframes char-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+@keyframes char-look { 0%, 100% { transform: translateX(0); } 30% { transform: translateX(-2px) translateY(-1px); } 70% { transform: translateX(2px) translateY(-1px); } }
+@keyframes char-talk { from { transform: scale(1, 0.6); } to { transform: scale(1.1, 2.2); } }
+@keyframes antenna { from { opacity: 0.55; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .presence *, .presence *::after, .presence-visual::after { animation: none !important; }
+}

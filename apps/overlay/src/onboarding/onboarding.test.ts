@@ -1,0 +1,52 @@
+import { test, expect } from "bun:test";
+import { renderOnboarding, ONBOARDING_STEPS } from "./onboarding.js";
+import { DEFAULT_PRESENCE, type PresencePref } from "../presence/prefs.js";
+
+function makeHost(): HTMLElement {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  return host;
+}
+const click = (host: HTMLElement, sel: string): void => host.querySelector<HTMLElement>(sel)!.click();
+
+test("walks through all steps and finishes with the picked presence", () => {
+  const host = makeHost();
+  let done: PresencePref | undefined;
+  const previews: PresencePref[] = [];
+  renderOnboarding(host, DEFAULT_PRESENCE, { onDone: (p) => { done = p; }, onPrefChange: (p) => previews.push(p) });
+
+  expect(host.querySelector(".onboarding-card")!.getAttribute("data-step")).toBe("0");
+  expect(host.querySelector(".ob-back")).toBeNull();
+  click(host, ".ob-next");
+  expect(host.querySelectorAll(".ob-choice").length).toBe(4);
+
+  click(host, '.ob-choice[data-choice="bit"]');
+  expect(previews).toEqual([{ mode: "character", character: "bit" }]);
+  expect(host.querySelector('.ob-choice[data-choice="bit"]')!.getAttribute("aria-checked")).toBe("true");
+  // Hero preview follows the pick.
+  expect(host.querySelector(".onboarding-hero svg.char-bit")).not.toBeNull();
+
+  click(host, ".ob-next");
+  expect(host.querySelector(".ob-next")!.textContent).toBe("Start");
+  expect(host.querySelectorAll(".dot").length).toBe(ONBOARDING_STEPS);
+  click(host, ".ob-next");
+  expect(done).toEqual({ mode: "character", character: "bit" });
+});
+
+test("voice-only keeps the earlier character choice for later", () => {
+  const host = makeHost();
+  let done: PresencePref | undefined;
+  renderOnboarding(host, { mode: "character", character: "bit" }, { onDone: (p) => { done = p; } });
+  click(host, ".ob-next");
+  click(host, '.ob-choice[data-choice="voice-only"]');
+  click(host, ".ob-skip");
+  expect(done).toEqual({ mode: "voice-only", character: "bit" });
+});
+
+test("back returns to the previous step", () => {
+  const host = makeHost();
+  renderOnboarding(host, DEFAULT_PRESENCE, { onDone: () => {} });
+  click(host, ".ob-next");
+  click(host, ".ob-back");
+  expect(host.querySelector(".onboarding-card")!.getAttribute("data-step")).toBe("0");
+});

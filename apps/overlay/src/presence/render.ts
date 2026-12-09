@@ -1,0 +1,129 @@
+/**
+ * Presence renderer (ADR-0023): orb, a preset character, or nothing (voice-only).
+ *
+ * Mount once, then update(): only data attributes and the label change, so CSS
+ * animations keep running smoothly between ticks. Built with createElement /
+ * createElementNS and textContent only (no innerHTML).
+ * DOM-only, no Tauri.
+ */
+import type { PresenceView } from "./state.js";
+import type { PresencePref } from "./prefs.js";
+import type { CharacterId } from "./presets.js";
+import { CHARACTERS } from "./presets.js";
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+type Attrs = Record<string, string | number>;
+
+function svgEl(tag: string, attrs: Attrs, cls?: string): SVGElement {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  if (cls !== undefined) el.setAttribute("class", cls);
+  return el;
+}
+
+// Gradient ids must be unique per document: onboarding shows several Embers at once.
+let gradientSeq = 0;
+
+function buildEmber(): SVGElement {
+  const svg = svgEl("svg", { viewBox: "0 0 64 64", width: "100%", height: "100%" }, "char char-ember");
+  const defs = svgEl("defs", {});
+  const gradId = `ember-body-${++gradientSeq}`;
+  const grad = svgEl("radialGradient", { id: gradId, cx: "50%", cy: "62%", r: "60%" });
+  grad.appendChild(svgEl("stop", { offset: "0%", "stop-color": "#ffd27a" }));
+  grad.appendChild(svgEl("stop", { offset: "55%", "stop-color": "#ff8a4c" }));
+  grad.appendChild(svgEl("stop", { offset: "100%", "stop-color": "#e8466a" }));
+  defs.appendChild(grad);
+  svg.appendChild(defs);
+  // Soft flame-drop body.
+  svg.appendChild(
+    svgEl(
+      "path",
+      {
+        d: "M32 5 C38 15 52 24 52 40 C52 52 43 59 32 59 C21 59 12 52 12 40 C12 28 22 22 26 12 C28 17 30 19 32 20 C32 14 31 9 32 5 Z",
+        fill: `url(#${gradId})`,
+      },
+      "char-body",
+    ),
+  );
+  const eyes = svgEl("g", {}, "char-eyes");
+  eyes.appendChild(svgEl("ellipse", { cx: 25, cy: 39, rx: 3, ry: 4, fill: "#2a1220" }));
+  eyes.appendChild(svgEl("ellipse", { cx: 39, cy: 39, rx: 3, ry: 4, fill: "#2a1220" }));
+  svg.appendChild(eyes);
+  svg.appendChild(svgEl("ellipse", { cx: 32, cy: 48, rx: 3.5, ry: 1.6, fill: "#2a1220" }, "char-mouth"));
+  svg.appendChild(svgEl("circle", { cx: 20, cy: 45, r: 2.6, fill: "#ff5a7a", opacity: 0.45 }));
+  svg.appendChild(svgEl("circle", { cx: 44, cy: 45, r: 2.6, fill: "#ff5a7a", opacity: 0.45 }));
+  return svg;
+}
+
+function buildBit(): SVGElement {
+  const svg = svgEl("svg", { viewBox: "0 0 64 64", width: "100%", height: "100%" }, "char char-bit");
+  svg.appendChild(svgEl("line", { x1: 32, y1: 6, x2: 32, y2: 15, stroke: "#9aa4b8", "stroke-width": 2.5, "stroke-linecap": "round" }));
+  svg.appendChild(svgEl("circle", { cx: 32, cy: 6, r: 3.5, fill: "#7cc7ff" }, "char-antenna"));
+  svg.appendChild(svgEl("rect", { x: 10, y: 15, width: 44, height: 40, rx: 12, fill: "#d9dee8" }, "char-body"));
+  svg.appendChild(svgEl("rect", { x: 16, y: 22, width: 32, height: 24, rx: 7, fill: "#1b2030" }));
+  const eyes = svgEl("g", {}, "char-eyes");
+  eyes.appendChild(svgEl("rect", { x: 22, y: 29, width: 6, height: 7, rx: 2, fill: "#7cc7ff" }));
+  eyes.appendChild(svgEl("rect", { x: 36, y: 29, width: 6, height: 7, rx: 2, fill: "#7cc7ff" }));
+  svg.appendChild(eyes);
+  svg.appendChild(svgEl("rect", { x: 28, y: 40, width: 8, height: 2.2, rx: 1.1, fill: "#7cc7ff" }, "char-mouth"));
+  return svg;
+}
+
+const CHARACTER_BUILDERS: Readonly<Record<CharacterId, () => SVGElement>> = {
+  ember: buildEmber,
+  bit: buildBit,
+};
+
+function buildOrb(): HTMLElement {
+  const orb = document.createElement("div");
+  orb.className = "presence-orb";
+  const core = document.createElement("div");
+  core.className = "presence-orb-core";
+  orb.appendChild(core);
+  return orb;
+}
+
+export interface PresenceHandle {
+  readonly el: HTMLElement;
+  update(view: PresenceView): void;
+  setPref(pref: PresencePref): void;
+}
+
+/**
+ * Mounts a presence element at the end of `host` and returns a handle.
+ * `size` picks the CSS size variant: "sm" (status strip, 28px) or "lg" (onboarding, 72px).
+ */
+export function mountPresence(host: HTMLElement, pref: PresencePref, size: "sm" | "lg" = "sm"): PresenceHandle {
+  const el = document.createElement("div");
+  el.className = `presence presence-${size}`;
+  const visual = document.createElement("div");
+  visual.className = "presence-visual";
+  visual.setAttribute("aria-hidden", "true");
+  const label = document.createElement("span");
+  label.className = "presence-label";
+  label.setAttribute("aria-live", "polite");
+  el.appendChild(visual);
+  el.appendChild(label);
+  host.appendChild(el);
+
+  const setPref = (p: PresencePref): void => {
+    el.dataset.mode = p.mode;
+    if (p.mode === "character") el.dataset.character = p.character;
+    else delete el.dataset.character;
+    if (p.mode === "orb") visual.replaceChildren(buildOrb());
+    else if (p.mode === "character") visual.replaceChildren(CHARACTER_BUILDERS[p.character]());
+    else visual.replaceChildren(); // voice-only: nothing on screen (ADR-0023 §1)
+    visual.title = p.mode === "character" ? CHARACTERS[p.character].name : "";
+  };
+
+  const update = (view: PresenceView): void => {
+    el.dataset.state = view.state;
+    label.textContent = view.label;
+    el.classList.toggle("has-label", view.label !== "");
+  };
+
+  setPref(pref);
+  update({ state: "idle", label: "", elapsedMs: 0 });
+  return { el, update, setPref };
+}

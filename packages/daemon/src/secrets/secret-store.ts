@@ -1,7 +1,8 @@
 /**
  * SecretStore (Phase 2 S2a): one Keychain account per provider key.
  *
- * Writers are the CLI scripts only (`keychain-set <provider>`); the daemon reads and
+ * Writers are the CLI scripts (`keychain-set <provider>`) and the settings screen's
+ * POST /settings/key (spec S2 amendment 2026-12-09); the daemon reads and
  * memoizes, so a replaced key reaches a running daemon only after it restarts.
  * A value never appears in argv, logs or error text: it travels inside the command that
  * `security -i` reads from stdin (see keychainSetMacOS).

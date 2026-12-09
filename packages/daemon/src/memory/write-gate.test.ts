@@ -9,7 +9,7 @@ import { normalizeFactText } from "./normalize-fact-text.js";
 import { encodeVector } from "./embedding/vector-codec.js";
 import { SmartDistillerProvider } from "./providers/smart-distiller-provider.js";
 import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
-import type { Anthropic } from "@anthropic-ai/sdk";
+import { fakeAnthropicOpts, type FakeAnthropicClient } from "../models/testing/fake-anthropic-fetch.js";
 
 function fresh() {
   const dir = mkdtempSync(join(tmpdir(), "mf01-wg-"));
@@ -709,17 +709,17 @@ test("forgetThread is all-or-nothing — a mid-tx fault leaves the thread fully 
 // Proof-of-contract over the forgetThread ↔ distiller/drain paths — no new production
 // code (unless a test reveals a real defect). Permitted stubs ONLY = the LLM client.
 
-/** Minimal stub Anthropic client (Strike-4 boundary — the LLM client is the ONLY
+/** Minimal fake Anthropic endpoint (Strike-4 boundary — the LLM client is the ONLY
  *  permitted mock). Mirrors providers/smart-distiller-provider.test.ts's echoClient
  *  shape so `spyOn` can wrap the EXACT method (`messages.create`) that
  *  SmartDistillerProvider.distill invokes — proving the call never happens, not just
  *  asserting on a stub's return value. */
-function makeSpyableClient(): Anthropic {
+function makeSpyableClient(): FakeAnthropicClient {
   return {
     messages: {
       create: async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: "[]" }] }),
     },
-  } as unknown as Anthropic;
+  } as unknown as FakeAnthropicClient;
 }
 
 test("distill over an erased thread is a no-op — zero ops, no LLM call", async () => {
@@ -728,7 +728,7 @@ test("distill over an erased thread is a no-op — zero ops, no LLM call", async
   gate.appendTurn(t, [{ role: "user", content: "will be erased" }], "s1", CTX);
   const stubClient = makeSpyableClient();
   const createSpy = spyOn(stubClient.messages, "create");
-  const smart = new SmartDistillerProvider({ client: stubClient });
+  const smart = new SmartDistillerProvider(fakeAnthropicOpts(stubClient));
   gate.forgetThread(t, CTX); // tombstones + scrubs every message
   const delta = await smart.distill(store, t); // all-[forgotten] tail → filtered empty → short-circuit
   expect(delta.ops).toEqual([]);

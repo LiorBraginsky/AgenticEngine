@@ -79,7 +79,7 @@ const REDUCER_INPUT_TYPES = new Set(["session_start", "tool_result", "tool_cance
  *                   show_text envelopes without a real LLM key or network call.
  * @param memoryProvider - additive test/harness injection seam (mirrors provider?);
  *                   production uses buildMemoryProvider(). The demo harness injects
- *                   a SmartDistillerProvider with a scripted clientFactory so the full
+ *                   a SmartDistillerProvider over a scripted fake LLM endpoint so the full
  *                   flow runs deterministically without a live Anthropic key.
  * @param embeddingProvider - additive test/harness injection seam (mirrors provider?/
  *                   memoryProvider?; hybrid-retrieval chunk-03); production selects via
@@ -117,14 +117,15 @@ export function startDaemon(
   // ADR-0016 decision 3 DI seam: the port is constructed once and threaded into
   // buildInjector so the anthropic-api provider (if selected) can declare tools[]
   // and run the bounded memory-action tool loop. memoryActionsActive gates the
-  // index.ts-side ordinal-map/prefix wiring below — only the anthropic-api
-  // provider consumes the capability today.
+  // index.ts-side ordinal-map/prefix wiring below — on when the provider reports
+  // it runs the memory-action loop (model supports tools AND the port is wired).
   // hybrid-retrieval chunk-05 (spec §3.6 D6a): reuse the SAME HybridRanker (constructed :102 for
   // the distiller) so memory_search runs over the identical hybrid legs. Ranker present ⇒
   // port.canSearch ⇒ memory_search declared in tools[] (D6d).
   const memoryActionPort = new MemoryActionPort(store, gate, scanner, factRanker);
   const activeProvider = provider ?? buildInjector(undefined, { memoryActionPort });
-  const memoryActionsActive = activeProvider.id === "anthropic-api";
+  // ADR-0019 §3: a capability, not a provider id.
+  const memoryActionsActive = activeProvider.supportsMemoryActions === true;
   // memoryProvider? — additive test/harness injection seam (mirrors provider?); production uses buildMemoryProvider().
   const memProvider = memoryProvider ?? buildMemoryProvider();
   const hook = new ConsolidationHook(store);

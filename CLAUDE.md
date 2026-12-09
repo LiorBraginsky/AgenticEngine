@@ -4,50 +4,97 @@ These project rules **override** my global `~/.claude/CLAUDE.md` defaults where
 they conflict (per the "more specific wins" rule stated there). Both files load
 together; this one is more specific, so it wins for this repo.
 
-## Git workflow (scoped override of global "Git is sacred")
+## How work flows (process v2, adopted 2026-12-08)
 
-During feature / chunk implementation in **this repo**, agents are AUTHORIZED to
-manage git autonomously, within these rails:
+This section is the whole process. It replaced the old conveyor (`PIPELINE.md`, eight agent
+definitions, chunk files, Jimmy/tmux/ledger), which lives under the git tag `process/conveyor-v1`.
+The old machinery made up for weaker models and a repo without CI. What it protected against is
+kept below as gates. Keep this section short: if it grows past ~120 lines, cut before adding.
 
-- **Branch first.** Never commit on `main`. Create/checkout a feature branch
-  before any commit: `chunk/<chunk-id>-<short-slug>` (e.g. `chunk/03-e2e-wiring`).
-- **Commit per task.** After each completed task, make a focused commit with a
-  clear message and the trailer:
-  `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`
-- **Push the feature branch** to `origin`.
-- **Open a PR** with `gh pr create` targeting `main`. The PR body summarizes
-  what the chunk did and how it was verified (tests / manual checklist), and
-  ends with the standard Claude Code attribution line.
-- **Auto-merge on all-green** (changed 2026-06-06; see PIPELINE §5.2). Merge is the
-  *effect* of the automated gates passing, not a human gate — Lior is no longer pinged per PR.
+### Lanes — Lior picks one in the task brief
 
-### Auto-merge — allowed ONLY on an all-green gate set (2026-06-06)
+Every task starts with a short brief (~10 lines): the problem, non-goals, the demo that would
+convince Lior, and the lane.
 
-Agents MAY auto-merge a PR to `main`, but ONLY when ALL automated gates are green:
-- **CI green:** tests + `lint:strict` + typecheck all passing.
-- **Reviewer-clean:** `engine-reviewer` / `/code-review` reports 0 blockers.
-- **Frozen surfaces byte-unchanged** (e.g. `@agentic/protocol`, the mock reducer) — any change
-  → freeze gate (human, PIPELINE §5.2), NOT an auto-merge.
-- **Behavioral DoD?** → Lior's live demo already signed off (PIPELINE §6.1).
+- **Spike** (default while the product direction is exploratory). Branch `spike/<slug>`. A spike
+  **never merges to `main`**. No TDD, spec or ADR required. Use synthetic or isolated memory only,
+  never Lior's real memory store. Gates: gitleaks, build, Lior's demo. Output: a ~10-line learning
+  note in the PR. If Lior wants it, rebuild it cleanly on the light or heavy lane.
+- **Light** (default for production work). Branch `feat/<slug>` or `fix/<slug>`. One thread, one
+  branch, serial. Open a draft PR early; the PR body holds the plan and checklist.
+- **Heavy** if ANY of these hold: it touches a frozen surface; the token/Origin/loopback checks,
+  Keychain, Tauri capabilities, microphone or other OS permissions; the on-disk memory schema or a
+  migration; behaviour shared across the daemon and the overlay (what the daemon replies vs. what
+  the overlay handles); work split across parallel threads; a hard-to-reverse ADR; or Lior marks
+  it heavy.
 
-Any gate red → **do NOT merge; escalate.** "CI green" means every required GitHub check on the PR
-is green: `CI / Lint · typecheck · test · build`, `CI / Dependency audit`, `CI / Secret scan
-(gitleaks)`, `CI / Tauri shell (cargo check)`, `Security / CodeQL (*)`, `Security / Dependency
-review` (workflows in `.github/workflows/`). A green local run is NOT a substitute. If the PR has no
-checks at all, that is a red gate. The replacement net is these checks, not trust.
+### The gates (structural; a smarter model does not remove them)
 
-### Still sacred — agents NEVER:
-- push to `main` directly,
-- `--force` / force-push, rewrite published history, or `amend` pushed commits,
-- use `--no-verify`,
-- merge with ANY gate above red (a red gate is a hard stop, not a judgment call).
+1. **Done means proven, not claimed.** Mechanical criteria need command output (CI). Behavioural
+   criteria (visible UI, an end-to-end path, "works on macOS") need runtime proof: Lior's live
+   demo or an automated behavioural test that passes. Reading the code is not evidence. A previous
+   "verified ✅" is not evidence. Demo from a clean build and a cold start. Never write "verified"
+   into docs before the demo passed.
+2. **Coupling is runtime, not files.** Before two threads work in parallel, or when the daemon and
+   overlay both change, write down the runtime state they share (daemon replies, handlers, guards,
+   connection lifecycle). A frozen wire envelope does not freeze behaviour: a reply can change
+   legally inside it and turn a handler into dead code. When that boundary moves, add a test that
+   runs the real producer → consumer path.
+3. **The implementer does not grade itself.** Never edit your own acceptance criteria. Fixing a
+   test is fine; weakening an assertion, deleting a case, or mocking out the thing under test to
+   get green is not, unless Lior says so. Review is always a separate pass, never the author.
+4. **Flag always, stop narrowly (citation test).** Stop and escalate only if you can cite a
+   specific frozen artifact the work contradicts (an acceptance line, an ADR, a frozen contract)
+   or a wrong guess would be expensive to unwind. Otherwise proceed and note the assumption.
+5. **Frozen means frozen.** Frozen surfaces: `packages/protocol/` (`@agentic/protocol`) and the
+   mock reducer (`advanceMockAgent` in `packages/daemon/src/mock-agent.ts`), plus anything an
+   accepted ADR freezes. Any change there is Lior's call.
+6. **git + PR are the source of truth.** Commit in small recoverable steps and keep the next action
+   in the PR body, so a fresh thread can resume from the branch and PR alone. Do not create
+   tactical status files in the repo (chunk files, ledgers, per-feature plans): task state lives in
+   the PR and the project thread.
 
-> Rationale: per-chunk commit+PR is the *authoritative* behavior for every chat in the repo
-> (not reliant on Claude memory, which subagents don't see). As of 2026-06-06 the merge step is
-> **automated behind the green-gate set above** instead of Lior's per-PR eyes — Lior's review
-> attention moves to the irreplaceable gates (behavioral demo, north-star/design, freeze; PIPELINE
-> §5.2). Piloted on MF-04/MF-05 with a revert switch
-> (`orchestration/docs/experiments/2026-06-06-conveyor-pilot.md`).
+### Light lane flow
+
+brief → draft PR → failing test first → code → local checks (below) → `/simplify` → separate
+`/code-review` → fix → CI green → demo if anything is user-visible or machine-dependent → merge.
+
+### Heavy lane adds
+
+- A short spec in `orchestration/docs/specs/` that Lior accepts before code.
+- A pre-mortem from a **fresh** thread (not the author) answering exactly three questions:
+  which load-bearing assumptions are unverified (→ the cheapest spike that settles each), which
+  key terms have two plausible meanings, and what runtime state the parts share. Max 3 blockers;
+  each cites a file or line. A clean pre-mortem is not evidence of anything.
+- `/security-review` when the security surface moves; a deeper second review for concurrency.
+- An ADR Lior accepts before merge when the decision is hard to reverse.
+- Lior's demo is mandatory. No auto-merge.
+
+### Decisions that stay with Lior
+
+Lane choice, spec acceptance, ADR acceptance (a low-stakes ADR that only records a choice may
+merge with a one-line note for Lior to accept afterwards), unfreezing a surface, a conflict with the
+vision or roadmap, behavioural demo sign-off, and weakening any check. Everything else agents do
+on their own. Product decisions go in ADRs and specs; process decisions go here, never in an ADR.
+
+### Git
+
+- Never commit on `main`. Branch first (`spike/`, `feat/`, `fix/`, `docs/`, `chore/`).
+- Focused commits with a clear message and the `Co-Authored-By` trailer your session gives you.
+- Push the branch and open a PR to `main` with `gh pr create`. The body says what changed and how
+  it was verified, and ends with the Claude Code attribution line.
+- **Merge** only when ALL are true: every required GitHub check is green; a separate review reports
+  0 blockers; no frozen surface changed; no proposed ADR in the diff that needs Lior first; a
+  behavioural change already has Lior's demo sign-off; the lane is light. Heavy-lane PRs and
+  spikes never auto-merge.
+
+"CI green" means every required GitHub check on the PR is green: `CI / Lint · typecheck · test ·
+build`, `CI / Dependency audit`, `CI / Secret scan (gitleaks)`, `CI / Tauri shell (cargo check)`,
+`Security / CodeQL (*)`, `Security / Dependency review`, `Lane guard / Spike never merges` (workflows in `.github/workflows/`). A green
+local run is NOT a substitute. If the PR has no checks at all, that is a red gate.
+
+**Agents NEVER:** push to `main` directly; force-push, rewrite published history, or amend pushed
+commits; use `--no-verify`; merge with any gate red (a red gate is a hard stop, not a judgment call).
 
 ## Quality & security guardrails (all agents, every change)
 
@@ -84,7 +131,7 @@ rest is on the author and the reviewer.
 - GitHub Actions: pin third-party actions to a full commit SHA, keep `permissions` minimal, never
   use `pull_request_target`, never echo secrets.
 - Changes touching auth, tokens, Keychain, network listeners, file access, or Tauri capabilities
-  get a security review (`/security-review`, plus `hard-reviewer` for anything non-trivial) before merge.
+  get a security review (`/security-review`, plus a deeper second review for anything non-trivial) before merge.
 
 **Escalate to Lior instead of deciding alone:** turning off or weakening any check, adding an
 `--ignore` to the audit job, changing a frozen surface, adding a network-facing capability, or

@@ -38,7 +38,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentProvider, ProviderSessionState, ProviderInput, ProviderResult, SessionMessage } from "../src/providers/provider.js";
 import { SmartDistillerProvider } from "../src/memory/providers/smart-distiller-provider.js";
-import type Anthropic from "@anthropic-ai/sdk";
+import { fakeAnthropicOpts, wireText, type FakeAnthropicClient } from "../src/models/testing/fake-anthropic-fetch.js";
 import { MemoryStore } from "../src/memory/store.js";
 import type { FactOp } from "../src/memory/memory-provider.js";
 import { HybridRanker } from "../src/memory/embedding/hybrid-ranker.js";
@@ -184,7 +184,7 @@ function buildChatStub(): AgentProvider {
   };
 }
 
-// ── Scripted mem stub (SmartDistillerProvider clientFactory) ───────────────
+// ── Scripted mem stub (SmartDistillerProvider fake LLM endpoint) ───────────────
 //
 // The scripted client (post-fix / v2-06):
 //   - Parses the NEW TAIL section from the LLM user-message content
@@ -209,11 +209,11 @@ function buildChatStub(): AgentProvider {
 // A-race delay constant (mirrors the daemon integration test DELAY_MS).
 const A_RACE_DELAY_MS = 80;
 
-function buildScriptedClient(): Anthropic {
+function buildScriptedClient(): FakeAnthropicClient {
   return {
     messages: {
       create: async (params: { messages: { role: string; content: string }[]; system?: unknown }) => {
-        const userContent = params.messages.find((m) => m.role === "user")?.content ?? "";
+        const userContent = wireText(params.messages.find((m) => m.role === "user")?.content);
 
         // Extract NEW TAIL lines and EXISTING FACTS (candidate pool)
         const newTailStart = userContent.indexOf("NEW TAIL:");
@@ -323,7 +323,7 @@ function buildScriptedClient(): Anthropic {
         };
       },
     },
-  } as unknown as Anthropic;
+  } as unknown as FakeAnthropicClient;
 }
 
 // ── run2dSuite ───────────────────────────────────────────────────────────────
@@ -471,7 +471,7 @@ async function run2dSuite(): Promise<void> {
     // concurrent writer, no SQLITE_BUSY race.
     const { startDaemon } = await import("../src/index.js");
     const scriptedClient = buildScriptedClient();
-    const memStub = new SmartDistillerProvider({ client: scriptedClient });
+    const memStub = new SmartDistillerProvider(fakeAnthropicOpts(scriptedClient));
     srv = startDaemon(0, buildChatStub(), memStub, provider);
     const PORT = srv.port!;
     const token = readFileSync(join(dir, "auth-token"), "utf8").trim();
@@ -761,7 +761,7 @@ try {
     process.env.LLM_PROVIDER = "mock"; // so the daemon's injector picks mock
     const chatStub = buildChatStub();
     const scriptedClient = buildScriptedClient();
-    const memStub = new SmartDistillerProvider({ client: scriptedClient });
+    const memStub = new SmartDistillerProvider(fakeAnthropicOpts(scriptedClient));
     server = startDaemon(0, chatStub, memStub);
   } else {
     // real mode — check for key
@@ -1387,15 +1387,15 @@ try {
   // ── 2c MEMORY-ACTION TOOLS (chunk 2c-03, spec §5 items 1-5) ───────────────
   //
   // ADR-0016 decision 3 / spec §3.4: the memory-action tool loop runs ONLY
-  // through the `anthropic-api` provider with the port wired — index.ts gates
-  // `memoryActionsActive` on `activeProvider.id === "anthropic-api"` (FLAG 2).
+  // through a tool-capable provider with the port wired — index.ts gates
+  // `memoryActionsActive` on `activeProvider.supportsMemoryActions` (Phase 2 S1).
   // stub mode's chat-stub + SmartDistillerProvider never wire the port, so
   // this section is REAL-MODE-ONLY. It is chunk-04's live-demo REHEARSAL:
   // every observation below is informational (LLM-fuzzy — printed, never
   // process.exit(1)). The deterministic, headless proof of the guardrails
   // (including the d7 blast-radius ceiling) is the automated
   // "injection drill + honesty (spec §5, d7 ceiling)" describe block in
-  // anthropic-api-provider.test.ts — never asserted "verified" from this
+  // brain-provider.test.ts — never asserted "verified" from this
   // harness (PIPELINE §6.1, behavioral DoD = chunk-04's live demo).
   console.log("[demo-harness] 2c: MEMORY-ACTION TOOLS (spec §5 items 1-5 rehearsal)");
   if (MODE !== "real") {

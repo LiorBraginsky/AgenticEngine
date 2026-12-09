@@ -20,15 +20,24 @@
  *   reach this path (it only exercises ONE tool round) — the Anthropic API
  *   400s ANY request with tool blocks in history but no `tools` declared, so
  *   this is the deterministic proof the FIX-1 shape is API-valid (not just
- *   type-checked against the FakeClient in anthropic-api-provider.test.ts).
+ *   type-checked against the FakeClient in brain-provider.test.ts).
  *
- * The ANTHROPIC key is resolved INTERNALLY (via the `clientFactory` DI seam →
- * `resolveAnthropicKey`, the same path `createAnthropicApiProvider` uses in
- * production, and directly for scenario 2) — this script NEVER prints,
+ * The ANTHROPIC key is resolved INTERNALLY (inside the ModelClient adapter →
+ * `resolveAnthropicKey`, the same path `createBrainProvider` uses in
+ * production, for both scenarios) — this script NEVER prints,
  * echoes, or logs the key value (not even its length).
  *
  * ─── Exact invocation command ────────────────────────────────────────────────
- *   LLM_PROVIDER=anthropic-api bun run packages/daemon/scripts/memory-action-tool-probe.ts
+ *   LLM_PROVIDER=llm bun run packages/daemon/scripts/memory-action-tool-probe.ts
+ *
+ * Phase 2 S2b: both scenarios run on whatever serves the brain role, e.g. local Ollama:
+ *   AGENTIC_MODEL_BRAIN=openai-compat:qwen3:8b@ollama \
+ *   AGENTIC_PROVIDER_OLLAMA_BASE_URL=http://127.0.0.1:11434/v1 AGENTIC_MODEL_TOOLS=1 \
+ *   LLM_PROVIDER=llm bun run packages/daemon/scripts/memory-action-tool-probe.ts
+ * (On openai-compat the forced final round sends no tools; scenario 2 checks that shape.)
+ * Phase 2 S2d: Gemini, with the key stored by `bun run keychain-set google`:
+ *   AGENTIC_MODEL_BRAIN=google:gemini-3.8-flash LLM_PROVIDER=llm \
+ *   bun run packages/daemon/scripts/memory-action-tool-probe.ts
  *
  * ─── What success looks like ──────────────────────────────────────────────────
  *   [memory-action-tool-probe] key resolved (source=keychain)
@@ -59,14 +68,13 @@ console.log("");
 console.log("╔══════════════════════════════════════════════════════════════════════════════╗");
 console.log("║  memory-action-tool-probe — Strike-5 EXECUTED evidence (chunk 2c-02)       ║");
 console.log("║  Scenario 1: advance() -> tool_use(memory_forget) -> MemoryActionPort ->   ║");
-console.log("║              durable delete, on a REAL sonnet-4-6 API call.               ║");
+console.log("║              durable delete, on a REAL model call (AGENTIC_MODEL_BRAIN).  ║");
 console.log("║  Scenario 2: review FIX 1 — forced-final shape (tools declared +          ║");
 console.log("║              tool_choice:none w/ tool blocks in history) is API-valid.    ║");
 console.log("║  Type-check alone is NOT evidence. ORCHESTRATOR runs this for DoD.         ║");
 console.log("╚══════════════════════════════════════════════════════════════════════════════╝");
 console.log("");
 
-import Anthropic from "@anthropic-ai/sdk";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -74,11 +82,14 @@ import { MemoryStore } from "../src/memory/store.js";
 import { WriteGate } from "../src/memory/write-gate.js";
 import { RuleBasedScanner } from "../src/memory/scanner/memory-scanner.js";
 import { MemoryActionPort } from "../src/memory/memory-action-port.js";
-import { createAnthropicApiProvider } from "../src/providers/anthropic-api-provider.js";
+import { createBrainProvider } from "../src/providers/brain-provider.js";
 import type { ProviderSessionState } from "../src/providers/provider.js";
-import { resolveAnthropicKey } from "../src/secrets/cloud-secrets.js";
+import { complete } from "../src/models/complete.js";
+import { createRoleBaseClient, createRoleModelClient } from "../src/models/role-client.js";
+import type { ModelMessage } from "../src/models/types.js";
 import { MEMORY_ACTION_TOOLS_PARAM, serializeToolResult } from "../src/providers/memory-action-tools.js";
 import { composeSystemPrompt } from "../src/providers/system-prompt.js";
+import { observeModelClient } from "../src/models/observe.js";
 
 function assert(condition: boolean, label: string, detail?: string): void {
   if (!condition) {
@@ -133,50 +144,42 @@ try {
 
   // ── Step 2: build the provider with a REAL client, transcript-logging wrapper ──
   //
-  // The `clientFactory` receives the ALREADY-RESOLVED key from createAnthropicApiProvider's
-  // internal resolveAnthropicKey() call (production path — Keychain in prod, .env in dev).
-  // This script NEVER logs `apiKey` — it is used ONLY to construct the real client.
+  // The adapter resolves the key internally (Keychain in prod, .env in dev) and never logs it.
   let toolUseObserved = false;
   let observedToolUseName: string | undefined;
   let observedToolUseInput: unknown;
   let observedToolResultJSON: string | undefined;
 
-  const provider = createAnthropicApiProvider({
+  // Phase 2 S1: observe the brain's ModelClient (vendor-neutral) instead of wrapping the
+  // Anthropic SDK client. The key is resolved inside the adapter and never logged.
+  let replyTextSoFar = "";
+  const provider = createBrainProvider({
     memoryActionPort: port,
-    clientFactory: (apiKey: string) => {
-      const real = new Anthropic({ apiKey }); // apiKey never logged
-      const wrapped = {
-        messages: {
-          create: async (params: Anthropic.MessageCreateParamsNonStreaming) => {
-            // Log any OUTBOUND tool_result blocks (the loop's 2nd+ call).
-            const last = params.messages[params.messages.length - 1];
-            if (last && Array.isArray(last.content)) {
-              for (const block of last.content) {
-                if (typeof block === "object" && block !== null && "type" in block && block.type === "tool_result") {
-                  const toolResultBlock = block as Anthropic.ToolResultBlockParam;
-                  observedToolResultJSON = typeof toolResultBlock.content === "string" ? toolResultBlock.content : JSON.stringify(toolResultBlock.content);
-                  console.log(`[memory-action-tool-probe] tool_result → ${observedToolResultJSON}`);
-                }
-              }
-            }
-            const response = await real.messages.create(params);
-            for (const block of response.content) {
-              if (block.type === "tool_use") {
-                toolUseObserved = toolUseObserved || block.name === "memory_forget";
-                observedToolUseName = block.name;
-                observedToolUseInput = block.input;
-                console.log(`[memory-action-tool-probe] tool_use observed: name=${block.name} input=${JSON.stringify(block.input)}`);
-              }
-              if (block.type === "text" && block.text) {
-                console.log(`[memory-action-tool-probe] text block: ${JSON.stringify(block.text)}`);
-              }
-            }
-            return response;
-          },
-        },
-      };
-      return wrapped as unknown as Anthropic;
-    },
+    modelClient: observeModelClient(createRoleBaseClient("brain"), {
+      onRequest: (req) => {
+        // Log any OUTBOUND tool results (the loop's 2nd+ call).
+        const last = req.messages[req.messages.length - 1];
+        if (last?.role === "tool") {
+          for (const r of last.results) {
+            observedToolResultJSON = r.content;
+            console.log(`[memory-action-tool-probe] tool_result → ${observedToolResultJSON}`);
+          }
+        }
+        replyTextSoFar = "";
+      },
+      onEvent: (ev) => {
+        if (ev.type === "tool_call") {
+          toolUseObserved = toolUseObserved || ev.call.name === "memory_forget";
+          observedToolUseName = ev.call.name;
+          observedToolUseInput = ev.call.input;
+          console.log(`[memory-action-tool-probe] tool_use observed: name=${ev.call.name} input=${JSON.stringify(ev.call.input)}`);
+        } else if (ev.type === "text") {
+          replyTextSoFar += ev.delta;
+        } else if (ev.type === "done" && replyTextSoFar) {
+          console.log(`[memory-action-tool-probe] text block: ${JSON.stringify(replyTextSoFar)}`);
+        }
+      },
+    }),
   });
 
   // ── Step 3: build the hydrated state + memoryActionSlice ──────────────────
@@ -189,7 +192,7 @@ try {
 
   const userText = "please forget my favourite colour";
   console.log(`[memory-action-tool-probe] calling advance() with text: ${JSON.stringify(userText)}`);
-  console.log("  (This is a live API call — requires internet + valid key + billing)");
+  console.log("  (Live model call: a cloud model needs a valid key and billing; a local one needs its server running)");
   console.log("");
 
   const result = await provider.advance(priorState, {
@@ -256,28 +259,23 @@ try {
   console.log("╚══════════════════════════════════════════════════════════════════════════════╝");
   console.log("");
 
-  const resolved = resolveAnthropicKey();
-  if (!resolved.ok) {
-    console.error(`[memory-action-tool-probe] PROBE FAILED: could not resolve ANTHROPIC key for scenario 2 — ${resolved.fixHint}`);
-    process.exit(1);
-  }
-  const realClient = new Anthropic({ apiKey: resolved.key }); // key never logged, used only to construct the client
+  // Phase 2 S1b: the same shape through the vendor-neutral adapter (key resolved inside it, never logged).
+  const scenario2Client = createRoleModelClient("brain");
 
   const simulatedToolUseId = "tu-sim-1";
-  const convoWithCompletedToolRound: Anthropic.MessageParam[] = [
+  const convoWithCompletedToolRound: ModelMessage[] = [
     { role: "user", content: `[remembered] 1. ${FACT_TEXT}\n\n${userText}` },
     {
       role: "assistant",
-      content: [
-        { type: "tool_use", id: simulatedToolUseId, name: "memory_forget", input: { ordinal: 1, expected_text: FACT_TEXT } },
-      ],
+      content: "",
+      toolCalls: [{ id: simulatedToolUseId, name: "memory_forget", input: { ordinal: 1, expected_text: FACT_TEXT } }],
     },
     {
-      role: "user",
-      content: [
+      role: "tool",
+      results: [
         {
-          type: "tool_result",
-          tool_use_id: simulatedToolUseId,
+          callId: simulatedToolUseId,
+          name: "memory_forget",
           content: serializeToolResult({ ok: true, action: "forget", factId, message: "Forgotten." }),
         },
       ],
@@ -285,23 +283,25 @@ try {
   ];
 
   try {
-    const forcedFinalResponse = await realClient.messages.create({
-      model: "claude-sonnet-4-6",
-      max_tokens: 512,
-      thinking: { type: "disabled" },
-      system: [{ type: "text", text: composeSystemPrompt(true), cache_control: { type: "ephemeral" } }],
+    const forcedFinal = await complete(scenario2Client, {
+      system: composeSystemPrompt(true),
+      cacheSystem: true,
       messages: convoWithCompletedToolRound,
       tools: MEMORY_ACTION_TOOLS_PARAM,
-      tool_choice: { type: "none" },
+      toolChoice: "none",
+      maxTokens: 512,
     });
-
-    const textBlock = forcedFinalResponse.content.find((b) => b.type === "text");
-    console.log(`[memory-action-tool-probe] scenario 2: HTTP 200 — stop_reason=${forcedFinalResponse.stop_reason}`);
-    console.log(`[memory-action-tool-probe] scenario 2: text block present: ${textBlock !== undefined}`);
-    if (textBlock && textBlock.type === "text") {
-      console.log(`[memory-action-tool-probe] scenario 2: text: ${JSON.stringify(textBlock.text)}`);
+    if (!forcedFinal.ok && forcedFinal.kind !== "bad_request") {
+      // Not a verdict on the shape: no key, rate limit, outage or timeout.
+      console.error(`[memory-action-tool-probe] PROBE FAILED: scenario 2 could not reach the API — ${forcedFinal.kind}: ${forcedFinal.detail}`);
+      process.exit(1);
     }
-    assert(textBlock !== undefined, "scenario 2: forced-final response contains a text block");
+    if (!forcedFinal.ok) throw new Error(`${forcedFinal.kind}: ${forcedFinal.detail}`);
+
+    console.log(`[memory-action-tool-probe] scenario 2: HTTP 200 — stopReason=${forcedFinal.stopReason}`);
+    console.log(`[memory-action-tool-probe] scenario 2: text present: ${forcedFinal.text !== ""}`);
+    console.log(`[memory-action-tool-probe] scenario 2: text: ${JSON.stringify(forcedFinal.text)}`);
+    assert(forcedFinal.text !== "", "scenario 2: forced-final response contains text");
   } catch (err) {
     console.error("╔══════════════════════════════════════════════════════════════════════════════╗");
     console.error("║  SCENARIO 2 FAILED — the forced-final shape was REJECTED by the real API   ║");

@@ -1,0 +1,87 @@
+---
+status: accepted
+date: 2026-12-08
+deciders: [lior]
+supersedes: [0010, 0011]
+tags: [adr, llm, providers, cost, auth]
+---
+
+# ADR-0019: Model roles and a provider-agnostic model layer
+
+## Status
+
+`accepted` (Lior, 2026-12-07: "plug in any model: local, OpenAI, Anthropic, Chinese"; Haiku 4.5 →
+5.5 approved). Replaces ADR-0010 (single `AgentProvider.advance()` port) and ADR-0011 (Anthropic
+API key as the only auth). How the hosted tier is billed is still open (see §5).
+
+## Context
+
+Today the brain is `claude-sonnet-4-6` hardcoded in `anthropic-api-provider.ts`, the port returns
+a whole reply at once (no streaming), memory tools are enabled only when the provider id is
+`"anthropic-api"`, and the only secret the Engine knows is `ANTHROPIC_API_KEY`. A voice companion
+needs streaming, several models with different cost/latency profiles, and freedom to switch
+vendors as prices and quality move every few months.
+
+## Decision
+
+1. **Roles, not a single model.** The Engine asks for a role; config maps each role to a
+   provider + model:
+
+   | Role | Job | Default direction |
+   |---|---|---|
+   | `voice` | realtime listening/speaking, turn-taking | see [[0020-realtime-voice-conversation]] |
+   | `brain` | reasoning, tool use, drafting | strong model (Claude Sonnet class) |
+   | `fast` | routing, short replies, classification | cheap model (Haiku class or similar) |
+   | `memory` | fact distillation, commitment extraction | cheap model; today `claude-haiku-5-5` |
+   | `embeddings` | retrieval vectors | local WASM `multilingual-e5-small` ([[0017-embedding-provider-plane-and-egress-posture]]) |
+
+2. **One model-client interface** with streaming text, tool calls, and structured output.
+   Adapters: Anthropic, OpenAI, Google, and **OpenAI-compatible** (covers local servers such as
+   Ollama/LM Studio and most Chinese providers). Using an established multi-provider SDK inside
+   the adapters is allowed; it must not leak into the core's types.
+3. **Capabilities, not vendor checks.** Features ask "does this role support tools / streaming /
+   prompt caching?" No code may branch on a provider id (removes `id === "anthropic-api"`).
+4. **Keys per provider** in the host's secure store (Keychain on Mac), entered through the
+   settings screen. Never in files, logs, config, or the repo. `.env` stays dev-only.
+5. **Who pays for inference** (open, Lior to decide): bring-your-own-key for the beta is the
+   working assumption; a hosted proxy with Free and Pro tiers comes later. Whatever is chosen, the
+   core does not care: a hosted proxy is just another provider endpoint.
+6. **Cost guardrails are part of the design:**
+   - The free plan has a small, hard-capped cloud cost per user: cheap or local models, prompt
+     caching, and either local voice or a capped cloud-voice allowance (decided after the voice
+     spike, [[0020-realtime-voice-conversation]]).
+   - Every model call records role, provider, model, tokens/minutes and estimated cost, so cost per
+     user per day is measurable from day one.
+   - A per-user budget cap per role can be configured; when it is hit the Engine degrades to a
+     cheaper role mapping instead of failing.
+7. **Three ways to connect, the user chooses** (amended 2026-12-09, Lior: "the choice stays with
+   the user; we test every option"):
+   - **API key** of any provider, kept in the host's secure store.
+   - **Local model** (Ollama, LM Studio, other OpenAI-compatible local servers), no key.
+   - **Subscription sign-in**, only through a flow the vendor officially offers to third-party
+     apps (for example OpenAI's "Sign in with ChatGPT" plan usage, launched 2026-09-29). The
+     OAuth tokens live in the secure store like keys.
+   We never reuse a consumer app's own session or OAuth token outside a vendor-approved flow:
+   Anthropic forbids Claude Pro/Max credentials in third-party apps (Feb 2026), and doing it
+   anyway would put the user's account at risk. When a vendor opens an official flow, it is
+   added as one more auth method of that provider's adapter.
+
+## Consequences
+
+### Positive
+- Switching or mixing vendors is a config change.
+- Streaming makes spoken replies start fast.
+- Cost is visible per role, which the pricing decision needs.
+
+### Negative
+- A rewrite of `packages/daemon/src/providers` and the secrets module.
+- Tool-calling quality differs across vendors; each role mapping needs a small eval before it is
+  offered as a default.
+
+## Alternatives considered
+- **Keep Anthropic-only.** Simplest, but makes cost and voice options hostage to one vendor.
+- **Route everything through one aggregator service.** Fast to start, but adds a third party to
+  every request and to the privacy story. Allowed as one optional provider, not the base.
+
+## Related
+[[../architecture]] · [[0018-portable-engine-core]] · [[0020-realtime-voice-conversation]]

@@ -1,20 +1,17 @@
 ---
 title: "Hybrid retrieval (BM25 + embeddings) for the memory 2d design pass"
 date: 2026-07-13
-status: current
-supersedes: 2026-06-13-memory-similarity-approaches.md
-purpose: input to 2d design pass
-triggered-by: memory-backlog.md §D (2d hybrid retrieval charter) — Lior directive 2026-07-13 ("BM25+embeddings, дослідити гарненько, важливо все")
+status: research snapshot (July 2026); the decisions it fed are in ADR-0017 and memory.md
+purpose: evidence behind the shipped hybrid retrieval (BM25 + local embeddings)
 ---
+
+> **Reading note (2026-12-08):** this is a dated research snapshot. ADR numbers and constraints it
+> cites (ADR-0004, 0010, 0011) refer to the ADR set of July 2026, since replaced by ADR-0018/0019.
+> The current, binding decisions are [ADR-0017](../adr/0017-embedding-provider-plane-and-egress-posture.md)
+> and [memory.md](../memory.md); use this file for evidence and citations only.
 
 # Hybrid Retrieval (BM25 + Embeddings) — Research Report for 2d
 
-> **Relationship to the prior report** (`2026-06-13-memory-similarity-approaches.md`): that report answered
-> "FTS5 vs local embeddings vs hosted embeddings for the 2b incremental distiller's dedup layer" and
-> recommended FTS5-now / embeddings-deferred-to-2d. **This report supersedes it for the 2d question**
-> (hybrid retrieval architecture, not "which one instead of the other"). Every load-bearing claim from
-> the June report that is still relevant is re-verified below; where the picture changed (mostly: it got
-> *more* cautious on local embeddings, not less), that is called out explicitly.
 
 ---
 
@@ -583,5 +580,3 @@ evaluation than any borrowed benchmark number, precisely because those benchmark
 **Embedding lifecycle:**
 - [Gary Stafford — Different Embedding Models, Different Spaces (re-embedding strategies)](https://medium.com/data-science-collective/different-embedding-models-different-spaces-the-hidden-cost-of-model-upgrades-899db24ad233)
 
-**Prior report (re-verified against):**
-- [2026-06-13-memory-similarity-approaches.md](./2026-06-13-memory-similarity-approaches.md)

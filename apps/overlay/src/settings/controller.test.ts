@@ -229,3 +229,34 @@ test("key entry off (not macOS): the keychain-set command is shown instead of an
   expect(r.querySelector('[name="key-GOOGLE_API_KEY"]')).toBeNull();
   expect(r.textContent).toContain("keychain-set google");
 });
+
+test("Save keeps a presence change made elsewhere while another field was being edited; onSaved gets the saved copy", async () => {
+  let server = sampleView();
+  const puts: EngineSettings[] = [];
+  const fetchFn = (_url: string, init?: RequestInit): Promise<Response> => {
+    if (init?.method === "PUT") {
+      const body = JSON.parse(String(init.body)) as EngineSettings;
+      puts.push(body);
+      server = { ...server, settings: body };
+    }
+    return Promise.resolve(new Response(JSON.stringify(server), { status: 200 }));
+  };
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  const saved: EngineSettings[] = [];
+  const c = createSettingsController({
+    api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 },
+    root,
+    onSaved: (s) => saved.push(s),
+  });
+  await c.load();
+  change(root, "replyLanguage", "uk");
+  // Meanwhile the panel switches presence through the engine.
+  server = { ...server, settings: { ...server.settings, presence: { ...server.settings.presence, mode: "voice-only" } } };
+  await clickSave(root);
+  expect(puts).toHaveLength(1);
+  expect(puts[0]!.voice.replyLanguage).toBe("uk");
+  expect(puts[0]!.presence.mode).toBe("voice-only");
+  expect(saved).toHaveLength(1);
+  expect(saved[0]!.presence.mode).toBe("voice-only");
+});

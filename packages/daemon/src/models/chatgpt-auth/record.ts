@@ -1,7 +1,8 @@
 /**
  * The ChatGPT sign-in record (Phase 2 S2c): what one successful sign-in leaves behind, kept in
- * one Keychain item (account CHATGPT_OAUTH) as base64url JSON, so it is one plain word for
- * `security -i` (the store's value charset has no quotes or braces).
+ * the chunked Keychain item CHATGPT_OAUTH as base64url JSON, so it is plain words for
+ * `security -i` (the store's value charset has no quotes or braces). The ID token is verified
+ * at sign-in and not kept: only its subject and email are.
  *
  * This record is NEVER read through `resolveSecret`: that memoizes for the process lifetime and
  * logs on every read, and the access token rotates hourly. See oauth-item-store.ts.
@@ -15,8 +16,6 @@ export const ChatGPTRecordSchema = z.object({
   sub: z.string().min(1),
   email: z.string().optional(),
   scopes: z.array(z.string()),
-  /** Kept for `id_token_hint` on a later sign-in. */
-  idToken: z.string().min(1),
   access: z.string().min(1),
   /** Unix ms, by our clock at receipt (expires_in added). */
   accessExpiresAt: z.number().int().positive(),

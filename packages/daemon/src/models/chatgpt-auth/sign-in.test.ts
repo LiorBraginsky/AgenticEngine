@@ -18,15 +18,14 @@ const { privateKey, publicKey } = await generateKeyPair("RS256");
 const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "RS256" };
 const JWKS: JWTVerifyGetKey = createLocalJWKSet({ keys: [jwk] });
 
-async function idToken(claims: { aud: string; nonce: string; sub?: string; iss?: string; email?: string }): Promise<string> {
-  return new SignJWT({ nonce: claims.nonce, ...(claims.email ? { email: claims.email } : {}) })
+async function idToken(claims: { aud: string; nonce: string; sub?: string; iss?: string; email?: string; noExp?: boolean }): Promise<string> {
+  const jwt = new SignJWT({ nonce: claims.nonce, ...(claims.email ? { email: claims.email } : {}) })
     .setProtectedHeader({ alg: "RS256", kid: "k1" })
     .setIssuer(claims.iss ?? AUTH_ISSUER)
     .setAudience(claims.aud)
     .setSubject(claims.sub ?? "user-1")
-    .setIssuedAt()
-    .setExpirationTime("1h")
-    .sign(privateKey);
+    .setIssuedAt();
+  return (claims.noExp ? jwt : jwt.setExpirationTime("1h")).sign(privateKey);
 }
 
 function memItem(initial: string | null) {
@@ -42,7 +41,7 @@ let dirs: string[] = [];
 function lockPath(): string {
   const d = mkdtempSync(join(tmpdir(), "signin-"));
   dirs.push(d);
-  return chatgptLockPath(d);
+  return chatgptLockPath("test", d);
 }
 afterEach(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
@@ -56,7 +55,7 @@ interface Script {
   token: (form: URLSearchParams, authorize: URL) => Promise<{ status: number; body: unknown }>;
 }
 
-function harness(script: Script, over: { stored?: ChatGPTRecord; newAccount?: boolean } = {}) {
+function harness(script: Script, over: { stored?: ChatGPTRecord; newAccount?: boolean; jwksFails?: boolean } = {}) {
   const record = memItem(over.stored ? encodeRecord(over.stored) : null);
   const host = memItem(null);
   let opened: URL | null = null;
@@ -82,7 +81,7 @@ function harness(script: Script, over: { stored?: ChatGPTRecord; newAccount?: bo
       opened = new URL(u);
       resolveCb(new URLSearchParams(script.callback(opened)));
     },
-    jwks: () => Promise.resolve(JWKS),
+    jwks: () => (over.jwksFails ? Promise.reject(new Error("offline")) : Promise.resolve(JWKS)),
     fetch: fetchImpl,
     listen,
     now: () => 1_800_000_000_000,
@@ -152,7 +151,7 @@ describe("sign-in flow", () => {
   });
 
   test("wrong nonce, wrong audience, wrong issuer → refused, nothing saved", async () => {
-    for (const bad of [{ nonce: "other" }, { aud: "oaiapp_someone_else" }, { iss: "https://evil.example" }]) {
+    for (const bad of [{ nonce: "other" }, { aud: "oaiapp_someone_else" }, { iss: "https://evil.example" }, { noExp: true }]) {
       const h = harness({
         ...firstTime,
         token: async (form, a) => ({
@@ -171,6 +170,13 @@ describe("sign-in flow", () => {
     }
   });
 
+  test("OpenAI's keys unreachable → clear message before the browser opens", async () => {
+    const h = harness(firstTime, { jwksFails: true });
+    expect(await h.run).toMatchObject({ ok: false, detail: expect.stringContaining("sign-in keys") });
+    expect(h.opened()).toBeNull();
+    expect(h.forms).toHaveLength(0);
+  });
+
   test("state mismatch → refused before any exchange", async () => {
     const h = harness({ ...firstTime, callback: () => ({ code: "c", state: "forged", client_id: "oaiapp_new" }) });
     expect((await h.run).ok).toBe(false);
@@ -187,19 +193,18 @@ describe("sign-in flow", () => {
     issuedClientId: "oaiapp_known",
     sub: "user-1",
     scopes: [],
-    idToken: "old.id.token",
     access: "old",
     accessExpiresAt: 1,
     refresh: "old-r",
     savedAt: 1,
   };
 
-  test("returning sign-in: issued client id + id_token_hint, no agent_name_hint", async () => {
+  test("returning sign-in: issued client id, no agent_name_hint, no token in the URL", async () => {
     const h = harness({ ...firstTime, callback: (a) => ({ code: "c2", state: a.searchParams.get("state")!, scope: FULL_SCOPE }) }, { stored });
     expect((await h.run).ok).toBe(true);
     const a = h.opened().searchParams;
     expect(a.get("client_id")).toBe("oaiapp_known");
-    expect(a.get("id_token_hint")).toBe("old.id.token");
+    expect(a.get("id_token_hint")).toBeNull();
     expect(a.get("agent_name_hint")).toBeNull();
     expect(h.forms[0]!.get("client_id")).toBe("oaiapp_known");
   });
@@ -240,6 +245,12 @@ describe("loopback listener", () => {
       const ok = await fetch(`${l.redirectUri}?code=c&state=s`);
       expect(ok.status).toBe(200);
       expect((await l.next)!.get("code")).toBe("c");
+      // A second callback is never served: refused while closing, or the port is gone.
+      const second = await fetch(`${l.redirectUri}?code=c2&state=s`).then(
+        (r) => r.status,
+        () => "closed",
+      );
+      expect(second === 404 || second === "closed").toBe(true);
     } finally {
       l.close();
     }

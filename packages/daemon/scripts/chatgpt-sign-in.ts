@@ -11,9 +11,9 @@
  * Plan usage is documented by OpenAI for open-source and locally hosted apps. Nothing here
  * prints a token, code or verifier.
  */
-import { resolveDataDir } from "../src/data-dir.js";
+import { KEYCHAIN_SERVICE } from "../src/secrets/cloud-secrets.js";
 import { chatgptLockPath } from "../src/models/chatgpt-auth/file-lock.js";
-import { CHATGPT_HOST_ID_ACCOUNT, CHATGPT_OAUTH_ACCOUNT, keychainItem } from "../src/models/chatgpt-auth/oauth-item-store.js";
+import { CHATGPT_HOST_ID_ACCOUNT, CHATGPT_OAUTH_ACCOUNT, chunkedKeychainItem, keychainItem } from "../src/models/chatgpt-auth/oauth-item-store.js";
 import { openaiJwks, signIn } from "../src/models/chatgpt-auth/sign-in.js";
 
 const args = process.argv.slice(2);
@@ -24,15 +24,20 @@ if (unknown.length > 0) {
 }
 
 const result = await signIn({
-  record: keychainItem(CHATGPT_OAUTH_ACCOUNT),
+  record: chunkedKeychainItem(CHATGPT_OAUTH_ACCOUNT),
   hostId: keychainItem(CHATGPT_HOST_ID_ACCOUNT),
-  lockPath: chatgptLockPath(resolveDataDir()),
+  lockPath: chatgptLockPath(KEYCHAIN_SERVICE),
   jwks: () => openaiJwks(),
   newAccount: args.includes("--new-account"),
   openBrowser: (url) => {
     process.stdout.write("Opening your browser to sign in with ChatGPT.\nIf it does not open, paste this address into it:\n\n" + url + "\n\n");
-    // Argument array, no shell. The URL holds only public values (state, nonce, PKCE challenge).
-    Bun.spawn(["/usr/bin/open", url], { stdout: "ignore", stderr: "ignore" });
+    // Argument array, no shell. The URL holds only public values (client id, state, nonce,
+    // PKCE challenge, host id): no token, so printing it is fine.
+    try {
+      Bun.spawn(["/usr/bin/open", url], { stdout: "ignore", stderr: "ignore" });
+    } catch {
+      // No `open` (not macOS): the printed address is enough.
+    }
   },
 });
 

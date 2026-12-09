@@ -79,13 +79,16 @@ test("AGENTIC_MODEL_BRAIN=chatgpt:<model> builds the plan-usage adapter with the
 
 test("a ChatGPT role's credential is the sign-in record's presence: never an apiKey, never memoized", () => {
   const record = Buffer.from(
-    JSON.stringify({ issuedClientId: "oaiapp_t", sub: "u", scopes: [], idToken: "i", access: "SECRET-ACCESS", accessExpiresAt: 1, refresh: "SECRET-REFRESH", savedAt: 1 }),
+    JSON.stringify({ issuedClientId: "oaiapp_t", sub: "u", scopes: [], access: "SECRET-ACCESS", accessExpiresAt: 1, refresh: "SECRET-REFRESH", savedAt: 1 }),
   ).toString("base64url");
+  const gen = "0123456789abcdef";
+  const items: Record<string, string> = { CHATGPT_OAUTH: `v1.${gen}.a.1`, CHATGPT_OAUTH_a0: `${gen}.${record}` };
   let reads = 0;
   const opts = {
     keychainGet: (_s: string, account: string) => {
       reads++;
-      return account === "CHATGPT_OAUTH" ? ({ ok: true, value: record } as const) : ({ ok: false, reason: "missing" } as const);
+      const v = items[account];
+      return v !== undefined ? ({ ok: true, value: v } as const) : ({ ok: false, reason: "missing" } as const);
     },
   };
   const a = roleCredential("brain", CHATGPT_ENV, opts);
@@ -93,7 +96,12 @@ test("a ChatGPT role's credential is the sign-in record's presence: never an api
   expect(a).toEqual({ ok: true });
   expect(b).toEqual({ ok: true });
   expect(JSON.stringify(a)).not.toContain("SECRET");
-  expect(reads).toBe(2); // read each time: the record rotates, so it is never memoized
+  expect(reads).toBe(4); // header + chunk, read each time: the record rotates, so it is never memoized
+});
+
+test("a ChatGPT sign-in the Keychain refuses to read is not reported as signed out", () => {
+  const cred = roleCredential("brain", CHATGPT_ENV, { keychainGet: () => ({ ok: false, reason: "acl_denied" }) });
+  expect(cred).toEqual({ ok: false, fixHint: expect.stringContaining("Keychain Access") });
 });
 
 test("a ChatGPT role without a sign-in names the sign-in command", () => {

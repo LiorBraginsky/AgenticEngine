@@ -9,7 +9,7 @@ import { createGoogleModelClient } from "./adapters/google.js";
 import { createOpenAIModelClient } from "./adapters/openai.js";
 import { createChatGPTModelClient, type ChatGPTAccessToken } from "./adapters/chatgpt.js";
 import { sharedChatGPTTokenSource } from "./chatgpt-auth/shared-source.js";
-import { CHATGPT_OAUTH_ACCOUNT, keychainItem } from "./chatgpt-auth/oauth-item-store.js";
+import { CHATGPT_OAUTH_ACCOUNT, chunkedKeychainItem } from "./chatgpt-auth/oauth-item-store.js";
 import { decodeRecord } from "./chatgpt-auth/record.js";
 import { roleTarget, type RoleTarget, type SupportedProvider } from "./config.js";
 import { withCostRecording } from "./cost.js";
@@ -95,12 +95,14 @@ export function roleCredential(
 }
 
 const NOT_SIGNED_IN_HINT = "not signed in to ChatGPT. Fix: bun run --cwd packages/daemon chatgpt-sign-in";
+const UNREADABLE_HINT = "the ChatGPT sign-in in the Keychain could not be read (access denied or damaged). Fix: allow access in Keychain Access, or run chatgpt-sign-in again";
 
 function chatgptSignedIn(resolverOpts?: ResolveOpts): RoleCredential {
-  const item = keychainItem(CHATGPT_OAUTH_ACCOUNT, {
+  const item = chunkedKeychainItem(CHATGPT_OAUTH_ACCOUNT, {
     ...(resolverOpts?.service ? { service: resolverOpts.service } : {}),
     ...(resolverOpts?.keychainGet ? { keychainGet: resolverOpts.keychainGet } : {}),
   });
   const r = item.read();
-  return r.ok && decodeRecord(r.value) ? { ok: true } : { ok: false, fixHint: NOT_SIGNED_IN_HINT };
+  if (!r.ok) return { ok: false, fixHint: r.reason === "unreadable" ? UNREADABLE_HINT : NOT_SIGNED_IN_HINT };
+  return decodeRecord(r.value) ? { ok: true } : { ok: false, fixHint: NOT_SIGNED_IN_HINT };
 }

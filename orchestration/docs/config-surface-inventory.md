@@ -27,7 +27,7 @@ may be missing. Update this file when you add a knob.
 | Knob | Where | Now |
 |---|---|---|
 | provider API keys | Keychain service `agentic-engine`, one account per key: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `COMPAT_<NAME>_API_KEY`; env of the same name in dev only | written by `keychain-set [anthropic\|openai\|google\|compat:<name>]` (Phase 2 S2a) |
-| ChatGPT sign-in | Keychain service `agentic-engine`, account `CHATGPT_OAUTH` (base64url JSON: issued client id, account `sub`, scopes, ID/access/refresh tokens; never read through the API-key resolver) and `CHATGPT_HOST_ID` (stable per Mac); lock `<dataDir>/chatgpt-oauth.lock` | written by `chatgpt-sign-in [--new-account]` and by the daemon's token refresh (Phase 2 S2c) |
+| ChatGPT sign-in | Keychain service `agentic-engine`, account `CHATGPT_OAUTH` (header `v1.<gen>.<bank>.<n>`) plus chunk accounts `CHATGPT_OAUTH_<a|b><i>` (base64url JSON: issued client id, account `sub`, scopes, access/refresh tokens; never read through the API-key resolver) and `CHATGPT_HOST_ID` (stable per Mac); lock `~/.agentic-engine/locks/<service>.chatgpt-oauth.lock` | written by `chatgpt-sign-in [--new-account]` and by the daemon's token refresh (Phase 2 S2c) |
 | per-install auth token | `packages/daemon/src/memory/token-store.ts:19` (`auth-token`) | token-gated HTTP + WS subprotocol (ADR-0013 / ADR-0014) |
 | Keychain | security-hardening pass | where secrets belong |
 

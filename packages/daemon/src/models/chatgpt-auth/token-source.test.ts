@@ -19,7 +19,6 @@ function rec(over: Partial<ChatGPTRecord> = {}): ChatGPTRecord {
     issuedClientId: "oaiapp_test",
     sub: "user-1",
     scopes: ["openid", "chatgpt.tokens.use.direct"],
-    idToken: "id.test",
     access: "access-old",
     accessExpiresAt: NOW - 1,
     refresh: "refresh-old",
@@ -54,7 +53,7 @@ let dirs: string[] = [];
 function lockPath(): string {
   const d = mkdtempSync(join(tmpdir(), "chatgpt-lock-"));
   dirs.push(d);
-  return chatgptLockPath(d);
+  return chatgptLockPath("test", d);
 }
 afterEach(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
@@ -132,7 +131,7 @@ describe("token source", () => {
       // The "other process" rotates the record between our first read and our lock.
       acquire: async () => {
         m.set(rec({ access: "access-other", refresh: "refresh-other", accessExpiresAt: NOW + 3_600_000 }));
-        return () => {};
+        return { stillHeld: () => true, release: () => {} };
       },
       refresh: () => (calls++, Promise.resolve(okTokens(9))),
     });
@@ -171,5 +170,91 @@ describe("token source", () => {
     const item: KeychainItem = { read: () => ({ ok: true, value: "not-a-record" }), write: () => Promise.resolve({ ok: true }) };
     const src = createChatGPTTokenSource({ item, lockPath: lockPath(), now: () => NOW, refresh: () => Promise.resolve(okTokens(1)) });
     expect(await src()).toEqual({ ok: false, detail: expect.stringContaining("not signed in") });
+  });
+
+  test("two token sources (two processes) on one lock path and one item → ONE refresh", async () => {
+    const m = memItem(rec());
+    const path = lockPath();
+    let calls = 0;
+    const refresh = async (r: ChatGPTRecord) => {
+      calls++;
+      expect(r.refresh).toBe("refresh-old"); // never a spent token
+      await new Promise((res) => setTimeout(res, 20));
+      return okTokens(calls);
+    };
+    const a = createChatGPTTokenSource({ item: m.item, lockPath: path, now: () => NOW, refresh });
+    const b = createChatGPTTokenSource({ item: m.item, lockPath: path, now: () => NOW, refresh });
+    const [ra, rb] = await Promise.all([a(), b()]);
+    expect(ra).toEqual({ ok: true, token: "access-1" });
+    expect(rb).toEqual({ ok: true, token: "access-1" });
+    expect(calls).toBe(1);
+  });
+
+  test("a failed renewal does not stick: the next call tries again", async () => {
+    const m = memItem(rec());
+    let calls = 0;
+    const src = createChatGPTTokenSource({
+      item: m.item,
+      lockPath: lockPath(),
+      now: () => NOW,
+      refresh: () => (++calls === 1 ? Promise.reject(new Error("boom")) : Promise.resolve(okTokens(calls))),
+    });
+    await expect(src()).rejects.toThrow("boom");
+    expect(await src()).toEqual({ ok: true, token: "access-2" });
+  });
+
+  test("lock taken over before the request → no refresh (fencing)", async () => {
+    let calls = 0;
+    const src = createChatGPTTokenSource({
+      item: memItem(rec()).item,
+      lockPath: lockPath(),
+      now: () => NOW,
+      acquire: () => Promise.resolve({ stillHeld: () => false, release: () => {} }),
+      refresh: () => (calls++, Promise.resolve(okTokens(1))),
+    });
+    expect((await src()).ok).toBe(false);
+    expect(calls).toBe(0);
+  });
+
+  test("a new sign-in lands during our refresh → ours is not written over it (compare-and-swap)", async () => {
+    const m = memItem(rec());
+    const signedIn = rec({ sub: "user-1", access: "access-signin", refresh: "refresh-signin", accessExpiresAt: NOW + 3_600_000 });
+    const src = createChatGPTTokenSource({
+      item: m.item,
+      lockPath: lockPath(),
+      now: () => NOW,
+      refresh: async () => {
+        m.set(signedIn); // another process (lock taken over) saved a fresh sign-in meanwhile
+        return okTokens(1);
+      },
+    });
+    expect(await src()).toEqual({ ok: true, token: "access-signin" });
+    expect(m.writes).toHaveLength(0);
+  });
+
+  test("a caller that aborts returns at once; the shared refresh still finishes for others", async () => {
+    const m = memItem(rec());
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const src = createChatGPTTokenSource({ item: m.item, lockPath: lockPath(), now: () => NOW, refresh: async () => (await gate, okTokens(1)) });
+    const ac = new AbortController();
+    const aborting = src(ac.signal);
+    const waiting = src();
+    ac.abort();
+    expect(await aborting).toEqual({ ok: false, detail: expect.stringContaining("cancelled") });
+    release();
+    expect(await waiting).toEqual({ ok: true, token: "access-1" });
+    expect(m.writes).toHaveLength(1);
+  });
+
+  test("a fresh token is served from memory: the Keychain is not read on every turn", async () => {
+    const m = memItem(rec({ access: "access-fresh", accessExpiresAt: NOW + 10 * 60_000 }));
+    let reads = 0;
+    const item: KeychainItem = { read: () => (reads++, m.item.read()), write: m.item.write };
+    const src = createChatGPTTokenSource({ item, lockPath: lockPath(), now: () => NOW, refresh: () => Promise.resolve(okTokens(1)) });
+    await src();
+    await src();
+    await src();
+    expect(reads).toBe(1);
   });
 });

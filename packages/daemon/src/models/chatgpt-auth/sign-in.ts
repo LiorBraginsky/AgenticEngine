@@ -7,8 +7,8 @@
  *    `ext_agent_host_id`); the callback returns the per-account issued client id (`oaiapp_…`),
  *    which every later sign-in and refresh uses.
  *  - PKCE S256, `state`, OIDC `nonce`; redirect exactly `http://127.0.0.1:<port>/auth/callback`.
- *  - The ID token is verified against OpenAI's JWKS (issuer, audience = issued client id, exp)
- *    and its nonce. Without the plan scope nothing is stored.
+ *  - The ID token is verified against OpenAI's JWKS (issuer, audience = issued client id,
+ *    exp and iat required) and its nonce; it is not stored. Without the plan scope nothing is stored.
  *  - The loopback listener serves ONE request on 127.0.0.1, then closes; 5-minute deadline.
  *    It runs only inside this CLI, never in the daemon.
  *
@@ -17,7 +17,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
-import { acquireLock } from "./file-lock.js";
+import { acquireLock, type Lock } from "./file-lock.js";
 import type { KeychainItem } from "./oauth-item-store.js";
 import { PLAN_SCOPE, decodeRecord, encodeRecord, type ChatGPTRecord } from "./record.js";
 import { AUTHORIZE_URL, AUTH_ISSUER, PLAN_RESOURCE, postTokenGrant } from "./token-endpoint.js";
@@ -39,8 +39,9 @@ export interface AuthorizeParams {
   state: string;
   nonce: string;
   challenge: string;
-  /** Reauth: the account's issued client id and its last ID token (as a hint). */
-  returning?: { issuedClientId: string; idTokenHint?: string };
+  /** Reauth: the account's issued client id. (No `id_token_hint`: the URL is printed and
+   *  passed to `open`, so it carries only public values.) */
+  returning?: { issuedClientId: string };
 }
 
 export function authorizeUrl(p: AuthorizeParams): string {
@@ -56,11 +57,7 @@ export function authorizeUrl(p: AuthorizeParams): string {
     code_challenge: p.challenge,
     ext_agent_host_id: p.hostId,
   });
-  if (p.returning) {
-    if (p.returning.idTokenHint) q.set("id_token_hint", p.returning.idTokenHint);
-  } else {
-    q.set("agent_name_hint", AGENT_NAME);
-  }
+  if (!p.returning) q.set("agent_name_hint", AGENT_NAME);
   return `${AUTHORIZE_URL}?${q.toString()}`;
 }
 
@@ -94,7 +91,11 @@ export async function verifyIdToken(
   opts: { jwks: JWTVerifyGetKey; issuedClientId: string; nonce: string },
 ): Promise<{ ok: true; sub: string; email?: string } | { ok: false; detail: string }> {
   try {
-    const { payload } = await jwtVerify(idToken, opts.jwks, { issuer: AUTH_ISSUER, audience: opts.issuedClientId });
+    const { payload } = await jwtVerify(idToken, opts.jwks, {
+      issuer: AUTH_ISSUER,
+      audience: opts.issuedClientId,
+      requiredClaims: ["exp", "iat"],
+    });
     const claims = IdClaims.safeParse(payload);
     if (!claims.success) return { ok: false, detail: "ID token is missing claims" };
     if (claims.data.nonce !== opts.nonce) return { ok: false, detail: "ID token nonce did not match this attempt" };
@@ -182,6 +183,14 @@ export async function signIn(deps: SignInDeps): Promise<SignInResult> {
   const stored = storedRead.ok ? decodeRecord(storedRead.value) : null;
   const returning = stored && !deps.newAccount ? stored : null;
 
+  // Before the browser opens: a failure here must not waste the user's consent.
+  let jwks: JWTVerifyGetKey;
+  try {
+    jwks = await deps.jwks();
+  } catch {
+    return { ok: false, detail: "could not reach OpenAI's sign-in keys; check the network and try again" };
+  }
+
   const state = randomBytes(16).toString("base64url");
   const nonce = randomBytes(16).toString("base64url");
   const { verifier, challenge } = pkcePair();
@@ -194,7 +203,7 @@ export async function signIn(deps: SignInDeps): Promise<SignInResult> {
         state,
         nonce,
         challenge,
-        ...(returning ? { returning: { issuedClientId: returning.issuedClientId, idTokenHint: returning.idToken } } : {}),
+        ...(returning ? { returning: { issuedClientId: returning.issuedClientId } } : {}),
       }),
     );
     const params = await listener.next;
@@ -209,7 +218,7 @@ export async function signIn(deps: SignInDeps): Promise<SignInResult> {
     if (!t.ok) return { ok: false, detail: t.detail };
     if (!t.tokens.id_token) return { ok: false, detail: "sign-in reply had no ID token" };
 
-    const id = await verifyIdToken(t.tokens.id_token, { jwks: await deps.jwks(), issuedClientId: cb.issuedClientId, nonce });
+    const id = await verifyIdToken(t.tokens.id_token, { jwks, issuedClientId: cb.issuedClientId, nonce });
     if (!id.ok) return id;
     if (returning && id.sub !== returning.sub) {
       return { ok: false, detail: "signed in as a different ChatGPT account; run with --new-account to switch" };
@@ -224,20 +233,25 @@ export async function signIn(deps: SignInDeps): Promise<SignInResult> {
       sub: id.sub,
       ...(id.email ? { email: id.email } : {}),
       scopes,
-      idToken: t.tokens.id_token,
       access: t.tokens.access_token,
       accessExpiresAt: now() + t.tokens.expires_in * 1000,
       refresh: t.tokens.refresh_token,
       savedAt: now(),
     };
-    // Same lock as the daemon's refresh, so a refresh in flight never overwrites this sign-in.
-    const release = await acquireLock(deps.lockPath, { waitMs: 15_000 });
-    if (!release) return { ok: false, detail: "the daemon is renewing the ChatGPT sign-in; try again in a moment" };
+    // Same lock as the daemons' refresh, so a refresh in flight never overwrites this sign-in.
+    let lock: Lock | null;
     try {
+      lock = await acquireLock(deps.lockPath, { waitMs: 15_000 });
+    } catch {
+      lock = null;
+    }
+    if (!lock) return { ok: false, detail: "another process is updating the ChatGPT sign-in; try again in a moment" };
+    try {
+      if (!lock.stillHeld()) return { ok: false, detail: "another process is updating the ChatGPT sign-in; try again in a moment" };
       const w = await deps.record.write(encodeRecord(record));
       if (!w.ok) return { ok: false, detail: "could not save the ChatGPT sign-in to the Keychain" };
     } finally {
-      release();
+      lock.release();
     }
     return { ok: true, planUsage: true, ...(id.email ? { email: id.email } : {}) };
   } finally {

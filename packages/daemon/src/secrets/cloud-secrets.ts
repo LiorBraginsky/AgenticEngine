@@ -159,7 +159,7 @@ export function _classifyKeychainStderr(
  * This is the macOS-specific backend. A future non-macOS backend slots here
  * beside it without touching the resolver's contract.
  */
-function keychainGetMacOS(service: string, account: string): KeychainResult {
+export function keychainGetMacOS(service: string, account: string): KeychainResult {
   let proc: ReturnType<typeof Bun.spawnSync>;
   try {
     proc = Bun.spawnSync(

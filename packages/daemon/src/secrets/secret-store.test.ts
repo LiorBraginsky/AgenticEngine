@@ -4,7 +4,7 @@
  */
 import { test, expect, describe, beforeEach, afterEach, spyOn } from "bun:test";
 import { resolveSecret, resolveAnthropicKey, _resetMemo, KEYCHAIN_SERVICE, type ApiKeyName, type KeychainGetFn } from "./cloud-secrets.js";
-import { createSecretStore, secretNameForProvider, type KeychainSetFn } from "./secret-store.js";
+import { createSecretStore, keychainSetMacOS, secretNameForProvider, type KeychainSetFn } from "./secret-store.js";
 
 const ENV_NAMES = ["AGENTIC_ENV", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "COMPAT_DEEPSEEK_API_KEY"];
 
@@ -137,6 +137,30 @@ describe("SecretStore", () => {
     );
     resolveSecret("OPENAI_API_KEY", { keychainGet: prod.get });
     expect(prod.reads).toHaveLength(1);
+  });
+
+  test("set fails when the read-back does not show the written value", async () => {
+    const kc = fakeKeychain({});
+    const silentNoop: KeychainSetFn = async () => ({ ok: true }); // like `security -i` exiting 0 after a failed command
+    const store = createSecretStore({ keychainGet: kc.get, keychainSet: silentNoop });
+    expect(await store.set("OPENAI_API_KEY", "sk-openai-test-x")).toEqual({ ok: false, detail: "write not confirmed by read-back" });
+  });
+
+  test.each(["sk test", 'sk-"x', "sk-x\\y", "sk-x\nadd-generic-password", "ключ"])(
+    "set refuses a value an API key never has (%p) and writes nothing",
+    async (bad) => {
+      const kc = fakeKeychain({});
+      const store = createSecretStore({ keychainGet: kc.get, keychainSet: kc.set });
+      expect((await store.set("OPENAI_API_KEY", bad)).ok).toBe(false);
+      expect(kc.store.has("OPENAI_API_KEY")).toBe(false);
+    },
+  );
+
+  test("keychainSetMacOS refuses an unsafe value before spawning anything", async () => {
+    expect(await keychainSetMacOS("agentic-engine-test", "OPENAI_API_KEY", "a b")).toEqual({
+      ok: false,
+      detail: "value has characters an API key never has",
+    });
   });
 
   test("has reflects whether the secret resolves", () => {

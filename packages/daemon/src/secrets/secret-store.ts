@@ -3,13 +3,14 @@
  *
  * Writers are the CLI scripts only (`keychain-set <provider>`); the daemon reads and
  * memoizes, so a replaced key reaches a running daemon only after it restarts.
- * A value never appears in argv, logs or error text: `security add-generic-password -w`
- * reads it from stdin (see scripts/keychain-set.ts for the stdin contract).
+ * A value never appears in argv, logs or error text: it travels inside the command that
+ * `security -i` reads from stdin (see keychainSetMacOS).
  */
 import {
   KEYCHAIN_SERVICE,
   forgetResolved,
   isApiKeyName,
+  keychainGetMacOS,
   resolveSecret,
   type ApiKeyName,
   type KeychainGetFn,
@@ -27,13 +28,28 @@ export interface SecretStore {
   has(name: ApiKeyName): boolean;
 }
 
+/**
+ * Characters a provider key may hold. Keys are token-like (sk-ant-…, sk-proj-…, AIza…);
+ * no whitespace, quotes or backslashes, so the value is one plain word for `security -i`.
+ */
+const KEY_VALUE = /^[A-Za-z0-9._~+/=:@-]+$/;
+
+export function isAcceptableKeyValue(value: string): boolean {
+  return KEY_VALUE.test(value);
+}
+
+/**
+ * Writes via `security -i`, which reads its COMMAND from stdin. `add-generic-password -w`
+ * without a value is not usable: when a terminal is attached, security ignores stdin and
+ * prompts on /dev/tty (seen on macOS in the PR #141 demo). With -i the value stays off
+ * argv (ps) and no prompt runs. security -i may exit 0 when the inner command fails, so
+ * the caller confirms the write by reading the item back.
+ */
 export async function keychainSetMacOS(service: string, account: string, value: string): Promise<SetResult> {
-  // -w as the LAST argument with no value: security reads the password and its
-  // confirmation from stdin when stdin is not a TTY.
-  const payload = new TextEncoder().encode(`${value}\n${value}\n`);
+  if (!isAcceptableKeyValue(value)) return { ok: false, detail: "value has characters an API key never has" };
+  const payload = new TextEncoder().encode(`add-generic-password -U -s ${service} -a ${account} -w ${value}\n`);
   try {
-    const proc = Bun.spawn(["/usr/bin/security", "add-generic-password", "-U", "-s", service, "-a", account, "-w"], {
-      // Same ReadableStream form keychain-set has used on macOS since the key chunk.
+    const proc = Bun.spawn(["/usr/bin/security", "-i"], {
       stdin: new ReadableStream({
         start(controller) {
           controller.enqueue(payload);
@@ -41,12 +57,11 @@ export async function keychainSetMacOS(service: string, account: string, value: 
         },
       }),
       stdout: "ignore",
-      stderr: "pipe",
+      // Not echoed: an error line from security -i could quote the command, value included.
+      stderr: "ignore",
     });
     const code = await proc.exited;
-    if (code === 0) return { ok: true };
-    const stderr = (await new Response(proc.stderr).text()).trim();
-    return { ok: false, detail: `security exited ${code}${stderr ? `: ${stderr}` : ""}` };
+    return code === 0 ? { ok: true } : { ok: false, detail: `security exited ${code}` };
   } catch (err: unknown) {
     return { ok: false, detail: `/usr/bin/security spawn failed: ${err instanceof Error ? err.message : String(err)}` };
   }
@@ -61,6 +76,7 @@ export interface SecretStoreOpts {
 export function createSecretStore(opts: SecretStoreOpts = {}): SecretStore {
   const service = opts.service ?? KEYCHAIN_SERVICE;
   const writer = opts.keychainSet ?? keychainSetMacOS;
+  const reader = opts.keychainGet ?? keychainGetMacOS;
   const resolveOpts = { service, ...(opts.keychainGet ? { keychainGet: opts.keychainGet } : {}) };
   return {
     get: (name) => resolveSecret(name, resolveOpts),
@@ -68,9 +84,14 @@ export function createSecretStore(opts: SecretStoreOpts = {}): SecretStore {
     async set(name, value) {
       const v = value.trim();
       if (!v) return { ok: false, detail: "empty value — nothing written" };
+      if (!isAcceptableKeyValue(v)) return { ok: false, detail: "value has characters an API key never has" };
       const r = await writer(service, name, v);
-      if (r.ok) forgetResolved(name, { service });
-      return r;
+      if (!r.ok) return r;
+      forgetResolved(name, { service });
+      // Read back: the write counts only if the Keychain now holds exactly this value.
+      const back = reader(service, name);
+      if (!back.ok || back.value !== v) return { ok: false, detail: "write not confirmed by read-back" };
+      return { ok: true };
     },
   };
 }

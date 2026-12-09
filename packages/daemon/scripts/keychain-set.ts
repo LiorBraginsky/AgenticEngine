@@ -10,12 +10,9 @@
  * the process argument list (ps output). User-supplied secrets must NEVER
  * appear in the argv array; they are piped to the child process via stdin.
  *
- * /usr/bin/security add-generic-password expects the password AND a re-type
- * confirmation from stdin when -w is the last argument with no value. Both are
- * sent via the child's stdin pipe so the secret never enters argv.
- *
- * Note: /usr/bin/security writes its "password data:" prompts to stderr —
- * the operator sees them but the value is never echoed and never in argv.
+ * In a terminal the key is read with echo off. The write goes through
+ * `security -i` (command on stdin), so security never prompts on the terminal,
+ * and the item is read back to confirm it (src/secrets/secret-store.ts).
  *
  * ─── Usage ───────────────────────────────────────────────────────────────
  *   bun run --cwd packages/daemon keychain-set [anthropic|openai|google|compat:<name>]
@@ -47,7 +44,7 @@ process.stderr.write(
   `\n[keychain-set] Writing ${account} to macOS Keychain\n` +
   `  service : ${KEYCHAIN_SERVICE}\n` +
   `  account : ${account}\n\n` +
-  `Paste the API key and press Enter (not stored in shell history / not visible in argv):\n`,
+  `Paste the API key and press Enter (input is hidden; never in shell history or argv):\n`,
 );
 
 /** Read up to the first newline (or EOF), so Enter finishes the input. */
@@ -62,8 +59,41 @@ async function readFirstLine(): Promise<string> {
   return buf + decoder.decode();
 }
 
+/**
+ * In a terminal: read with echo off (raw mode), so a pasted key never shows on screen.
+ * Enter finishes, Backspace deletes, Ctrl-C / Ctrl-D abort.
+ */
+function readHiddenLine(): Promise<string> {
+  const stdin = process.stdin;
+  return new Promise((resolve) => {
+    let buf = "";
+    const finish = (value: string | null): void => {
+      stdin.setRawMode(false);
+      stdin.pause();
+      stdin.off("data", onData);
+      process.stderr.write("\n");
+      if (value === null) {
+        process.stderr.write("[keychain-set] aborted — nothing written.\n");
+        process.exit(130);
+      }
+      resolve(value);
+    };
+    const onData = (chunk: Buffer): void => {
+      for (const ch of chunk.toString("utf8")) {
+        if (ch === "\r" || ch === "\n") return finish(buf);
+        if (ch === "\u0003" || ch === "\u0004") return finish(null);
+        if (ch === "\u007f" || ch === "\b") buf = buf.slice(0, -1);
+        else buf += ch;
+      }
+    };
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.on("data", onData);
+  });
+}
+
 // The secret never enters argv (SecretStore pipes it to security via stdin).
-const rawValue = (await readFirstLine()).trim();
+const rawValue = (process.stdin.isTTY ? await readHiddenLine() : await readFirstLine()).trim();
 if (!rawValue) {
   process.stderr.write("[keychain-set] ERROR: empty value — nothing written.\n");
   process.exit(1);

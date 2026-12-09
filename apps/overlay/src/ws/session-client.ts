@@ -46,8 +46,9 @@ export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 30_000;
  * Once the daemon acks the turn (it now sends session_ack before the model call), the 30s
  * handshake limit is replaced by this one. Long but active work (research, tool loops, long
  * answers) must not be cut: the daemon itself ends a turn whose provider goes silent (20s
- * before the first byte, 60s mid-stream; stall-watch.ts) and caps a request at 600s. This is
- * only the overlay's backstop for a daemon that acked and then never ended the turn.
+ * before the first byte, 60s mid-stream; stall-watch.ts). It caps each model request at 600s,
+ * not the whole turn: a tool loop of several requests can in theory run longer than this
+ * timer. This is the overlay's backstop for a daemon that acked and never ended the turn.
  */
 export const DEFAULT_TURN_TIMEOUT_MS = 11 * 60_000;
 

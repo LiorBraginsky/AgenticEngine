@@ -18,7 +18,8 @@ model was done. The overlay fails a turn when no envelope arrives within 30 s
    `session_start`, before the model call, and drops session_ack from its final `outbound`. A
    provider that ignores hooks (the frozen mock) keeps the old bundled order.
 2. **Overlay.** On the first matching session_ack, `ConnectionManager` replaces the handshake
-   timer with a turn timer, `DEFAULT_TURN_TIMEOUT_MS` = 11 min (> the daemon's 600 s backstop), and
+   timer with a turn timer, `DEFAULT_TURN_TIMEOUT_MS` = 11 min (longer than one model request's
+   600 s backstop; a tool loop of several requests could in theory run longer and would be cut), and
    fires the new optional `RunSessionOptions.onAck`. A later duplicate ack is ignored. A reply
    that already disarmed the timer is not re-armed.
 
@@ -35,6 +36,8 @@ No envelope shape changes; `packages/protocol` and `advanceMockAgent` are untouc
 ## Failure modes
 
 - Daemon hangs after ack: overlay fails the turn after 11 min (HandshakeTimeoutError, same UI).
+- Daemon bookkeeping throws after advance() (thread flush): index.ts logs it and still sends the
+  turn's envelopes, so the overlay gets session_end instead of waiting 11 min.
 - Provider silent: daemon sends session_end{error} after 20 s / 60 s; overlay shows the error.
 - Old daemon + new overlay: no early ack; the bundled ack arrives right before the reply, so the
   turn timer is armed for an instant and the reply disarms it. Behaviour as before (30 s limit).

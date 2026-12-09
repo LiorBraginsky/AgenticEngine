@@ -116,6 +116,7 @@ test("no remembered facts leaves the system prompt without a section", async () 
   const provider = createLlmAgentProvider({ id: "llm", model: client });
   await provider.advance(undefined, START);
   expect(requests[0]!.system).not.toContain("## What you remember about this user");
+});
 
 test("with an early channel the ack goes out before the model call and not again at the end", async () => {
   const order: string[] = [];

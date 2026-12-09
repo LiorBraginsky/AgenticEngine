@@ -6,7 +6,7 @@
  */
 import { test, expect, afterAll } from "bun:test";
 import { tmpdir } from "node:os";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { ConnectionManager } from "./connection-manager.js";
 import type { WebSocketLike } from "./types.js";
@@ -25,10 +25,18 @@ function realFactory(url: string, token: string, onOpen: () => void): WebSocketL
 }
 
 const stops: Array<() => void> = [];
-afterAll(() => { for (const stop of stops) stop(); });
+const prevEnv = { AGENTIC_DATA_DIR: process.env.AGENTIC_DATA_DIR, EMBEDDING_PROVIDER: process.env.EMBEDDING_PROVIDER };
+afterAll(() => {
+  for (const stop of stops) stop();
+  for (const [k, v] of Object.entries(prevEnv)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+});
 
 test("real daemon acks before the model answers; the overlay then runs on the turn timer", async () => {
   const dataDir = mkdtempSync(join(tmpdir(), "early-ack-realio-"));
+  stops.push(() => rmSync(dataDir, { recursive: true, force: true }));
   process.env.AGENTIC_DATA_DIR = dataDir;
   process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
 
@@ -63,12 +71,13 @@ test("real daemon acks before the model answers; the overlay then runs on the tu
   await open;
 
   let shown = "";
+  let armedAtAck: number[] = [];
   const turn = mgr.runSession("think long", {
     handshakeTimeoutMs: 30_000,
     turnTimeoutMs: 660_000,
     onAck: () => {
-      // Seen while the model is still held: the handshake timer is gone, the turn timer runs.
-      expect([...armed.values()]).toEqual([660_000]);
+      // Seen while the model is still held (without the early ack this test never finishes).
+      armedAtAck = [...armed.values()];
       release();
     },
     onShowText: (c) => { shown = c; },
@@ -76,4 +85,6 @@ test("real daemon acks before the model answers; the overlay then runs on the tu
   const result = await turn;
   expect(result.reason).toBe("completed");
   expect(shown).toBe("done thinking");
+  // At the ack the handshake timer was gone and the turn timer ran.
+  expect(armedAtAck).toEqual([660_000]);
 }, 10_000);

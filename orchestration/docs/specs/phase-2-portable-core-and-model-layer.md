@@ -86,7 +86,7 @@ type ModelEvent =
   tool loop bounds, error classification, empty-reply fallback). Contract tests run every adapter
   against the same scripted cases.
 
-### Proposed choice inside adapters (decision D2 below)
+### Library inside adapters (decision D2, decided)
 
 Use the Vercel AI SDK 7 (`ai` + `@ai-sdk/anthropic`, `@ai-sdk/openai-compatible`,
 `@ai-sdk/google`; Apache-2.0) **inside** the adapters only, as ADR-0019 §2 allows. It already
@@ -140,8 +140,8 @@ direct control of prompt caching, but more code to keep.
 - **D1. Lanes — decided 2026-12-09 (Lior):** S1 and S4 light, S2 and S3 heavy, as in the table.
 - **D1b. Connection methods — decided 2026-12-09 (Lior):** the user chooses between subscription,
   API key and local; we support every option a vendor officially allows and test all of them.
-- **D2. Adapter library:** Vercel AI SDK 7 inside adapters (recommended), or own adapters on the
-  official Anthropic + OpenAI SDKs.
+- **D2. Adapter library — decided 2026-12-09 (Lior):** Vercel AI SDK 7 inside the adapters only.
+  Once S1 lands, `@anthropic-ai/sdk` is no longer needed by the daemon and is removed.
 - **D3. Brain default model (S4):** current Sonnet (`claude-sonnet-5-5`), or a cheaper default
   with Sonnet as an option. Memory stays on `claude-haiku-5-5`.
 - **D4. First non-Anthropic provider for the demo:** OpenAI, Google, a Chinese model via

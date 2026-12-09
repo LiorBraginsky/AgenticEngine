@@ -39,7 +39,7 @@ export const MEMORY_ACTION_TOOLS = {
       "Permanently forget (delete) ONE fact from the numbered list of remembered " +
       "facts shown to you this turn. Call this when the user asks you to forget a " +
       "fact you can see in that list. `ordinal` is the fact's number (e.g. 3 for " +
-      "`[remembered] 3. …`). `expected_text` is that fact's text EXACTLY as shown, " +
+      "`3. …` in the remembered section). `expected_text` is that fact's text EXACTLY as shown, " +
       "WITHOUT the leading number. Only facts in the current list can be forgotten.",
     input_schema: {
       type: "object",
@@ -75,7 +75,7 @@ export const MEMORY_ACTION_TOOLS = {
     kind: "read",
     description:
       "Search your own memory (remembered facts) AND the archive of past conversations with " +
-      "this user for something that is NOT in the numbered [remembered] list shown to you this " +
+      "this user for something that is NOT in the numbered remembered list shown to you this " +
       "turn. Use this BEFORE telling the user you don't remember or don't know. `query` is what " +
       "to look for, in the user's own words. `scope` picks where to look: \"facts\" (remembered " +
       "facts only), \"archive\" (past messages only), or \"all\" (both — the default). Results " +

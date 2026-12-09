@@ -81,3 +81,39 @@ test("a model error becomes provider_failure with [session_ack, session_end{erro
   if (!r.ok) expect(r.error).toEqual({ kind: "provider_failure", detail: "rate limited" });
   expect(r.outbound.map((e) => e.type)).toEqual(["session_ack", "session_end"]);
 });
+
+test("remembered facts go to the system prompt as a numbered section, not as user messages", async () => {
+  const { client, requests } = scriptedModel([[{ type: "text", delta: "Tea." }, DONE("end")]], false);
+  const provider = createLlmAgentProvider({ id: "llm", model: client });
+  const r = await provider.advance(
+    {
+      phase: "done",
+      session_id: "",
+      messages: [
+        { role: "user", content: "[remembered] likes tea" },
+        { role: "user", content: "earlier question" },
+        { role: "assistant", content: "earlier answer" },
+      ],
+      rememberedCount: 1,
+    },
+    { ...START, text: "what do I like?" },
+  );
+  expect(r.ok).toBe(true);
+  const req = requests[0]!;
+  expect(req.system).toContain("## What you remember about this user");
+  expect(req.system).toMatch(/\n1\. likes tea$/);
+  expect(req.messages.map((m) => (m.role === "tool" ? "" : m.content))).toEqual([
+    "earlier question",
+    "earlier answer",
+    "what do I like?",
+  ]);
+  // The session keeps the labelled facts: index.ts and the distiller still read them.
+  if (r.ok) expect(r.nextState.messages[0]).toEqual({ role: "user", content: "[remembered] likes tea" });
+});
+
+test("no remembered facts leaves the system prompt without a section", async () => {
+  const { client, requests } = scriptedModel([[{ type: "text", delta: "Hi." }, DONE("end")]], false);
+  const provider = createLlmAgentProvider({ id: "llm", model: client });
+  await provider.advance(undefined, START);
+  expect(requests[0]!.system).not.toContain("## What you remember about this user");
+});

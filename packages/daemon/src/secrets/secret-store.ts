@@ -8,6 +8,8 @@
  */
 import {
   KEYCHAIN_SERVICE,
+  COMPAT_ENDPOINT_NAME,
+  compatSecretName,
   forgetResolved,
   isApiKeyName,
   keychainGetMacOS,
@@ -104,9 +106,8 @@ export function secretNameForProvider(arg: string | undefined): { ok: true; name
   if (arg === undefined || arg === "anthropic") return { ok: true, name: "ANTHROPIC_API_KEY" };
   if (arg === "openai") return { ok: true, name: "OPENAI_API_KEY" };
   if (arg === "google") return { ok: true, name: "GOOGLE_API_KEY" };
-  const m = /^compat:([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(arg);
-  if (m) {
-    const name = `COMPAT_${m[1]!.toUpperCase().replaceAll("-", "_")}_API_KEY`;
+  if (arg.startsWith("compat:") && COMPAT_ENDPOINT_NAME.test(arg.slice("compat:".length))) {
+    const name = compatSecretName(arg.slice("compat:".length));
     if (isApiKeyName(name)) return { ok: true, name };
   }
   return { ok: false, detail: `unknown provider "${arg}"; use anthropic | openai | google | compat:<name>` };

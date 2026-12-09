@@ -1,5 +1,5 @@
 import { mockProvider } from "./mock-provider.js";
-import { anthropicApiProvider, createAnthropicApiProvider } from "./anthropic-api-provider.js";
+import { LLM_PROVIDER_ALIAS, brainProvider, createBrainProvider } from "./brain-provider.js";
 import type { AgentProvider } from "./provider.js";
 import type { MemoryActionPort } from "../memory/memory-action-port.js";
 
@@ -10,7 +10,7 @@ import type { MemoryActionPort } from "../memory/memory-action-port.js";
  * @param env - Injectable env record (defaults to Bun.env). Tests pass an
  *   explicit object so they never depend on process env.
  * @param deps - ADR-0016 decision 3 DI seam: a `memoryActionPort`, when present,
- *   is threaded into a freshly-constructed anthropic-api provider so its `advance()` runs the bounded memory-action
+ *   is threaded into a freshly-constructed llm provider so its `advance()` runs the bounded memory-action
  *   tool loop. Absent ⇒ the byte-identical singleton (no port, no tools[]).
  *   The mock provider is unaffected either way.
  *
@@ -22,12 +22,13 @@ export function buildInjector(
   deps?: { memoryActionPort?: MemoryActionPort },
 ): AgentProvider {
   const anthropic = deps?.memoryActionPort
-    ? createAnthropicApiProvider({ memoryActionPort: deps.memoryActionPort })
-    : anthropicApiProvider; // byte-identical singleton when no port
+    ? createBrainProvider({ memoryActionPort: deps.memoryActionPort })
+    : brainProvider; // byte-identical singleton when no port
 
   const registry = new Map<string, AgentProvider>([
     [mockProvider.id, mockProvider],
-    [anthropic.id, anthropic],
+    [anthropic.id, anthropic], // "llm": the brain role's model, any vendor
+    [LLM_PROVIDER_ALIAS, anthropic],
   ]);
 
   const requested = (env ?? Bun.env)["LLM_PROVIDER"] ?? "mock";

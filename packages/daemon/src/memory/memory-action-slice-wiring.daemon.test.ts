@@ -12,7 +12,7 @@
  * Uses the REAL daemon (startDaemon on an ephemeral port) with a REAL
  * MemoryStore/WriteGate/RuleBasedScanner/MemoryActionPort. The ONLY stub is
  * the LLM network boundary (a scripted client emitting `tool_use` blocks) —
- * mirrors the pattern in anthropic-api-provider.test.ts / provenance-stamp.daemon.test.ts.
+ * mirrors the pattern in brain-provider.test.ts / provenance-stamp.daemon.test.ts.
  */
 import { test, expect } from "bun:test";
 import { fakeAnthropicFetch } from "../models/testing/fake-anthropic-fetch.js";
@@ -45,7 +45,7 @@ interface FakeScriptedResponse {
   stop_reason: string;
 }
 
-/** Scriptable fake client mirroring anthropic-api-provider.test.ts's makeScriptedClient,
+/** Scriptable fake client mirroring brain-provider.test.ts's makeScriptedClient,
  *  with a params-capture hook for the "with-facts" test below. */
 function makeScriptedClient(
   responses: FakeScriptedResponse[],
@@ -123,8 +123,8 @@ test("FIX 2: fresh store, NO injected facts, first 'remember X' turn -> memoryAc
     { stop_reason: "end_turn", content: [{ type: "text", text: "Got it." }] },
   ]);
 
-  const { createAnthropicApiProvider } = await import("../providers/anthropic-api-provider.js");
-  const fakeProvider: AgentProvider = createAnthropicApiProvider({
+  const { createBrainProvider } = await import("../providers/brain-provider.js");
+  const fakeProvider: AgentProvider = createBrainProvider({
     apiKey: "sk-ant-fake",
     fetch: fakeAnthropicFetch(scriptedClient), maxRetries: 0,
     memoryActionPort: port,
@@ -205,8 +205,8 @@ test("FIX 2: with-facts case -- the '[remembered] 1.' index prefix reaches the p
     },
   );
 
-  const { createAnthropicApiProvider } = await import("../providers/anthropic-api-provider.js");
-  const fakeProvider: AgentProvider = createAnthropicApiProvider({
+  const { createBrainProvider } = await import("../providers/brain-provider.js");
+  const fakeProvider: AgentProvider = createBrainProvider({
     apiKey: "sk-ant-fake",
     fetch: fakeAnthropicFetch(scriptedClient), maxRetries: 0,
     memoryActionPort: port,

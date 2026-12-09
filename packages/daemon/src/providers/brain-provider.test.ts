@@ -117,8 +117,8 @@ function stubRanker(factIds: string[], archiveIds: string[]): MemorySearchRanker
 // ── Import the provider ────────────────────────────────────────────────────
 
 // The provider is imported here; before implementation it will throw module-not-found.
-const { createAnthropicApiProvider } = await import(
-  "./anthropic-api-provider.js"
+const { createBrainProvider } = await import(
+  "./brain-provider.js"
 );
 const { _resetMemo } = await import("../secrets/cloud-secrets.js");
 const { COMPOSED_SYSTEM_PROMPT, COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS } = await import(
@@ -135,12 +135,12 @@ const SESSION_START_INBOUND: Extract<ProviderInput, { type: "session_start" }> =
 
 // ── (v) id assertion ───────────────────────────────────────────────────────
 
-test("anthropicApiProvider.id === 'anthropic-api'", async () => {
-  const provider = createAnthropicApiProvider({
+test("brainProvider.id === 'llm' (S2b rename; 'anthropic-api' stays an injector alias)", async () => {
+  const provider = createBrainProvider({
     apiKey: "sk-ant-test",
     fetch: fakeAnthropicFetch(makeTextClient("hello")), maxRetries: 0,
   });
-  expect(provider.id).toBe("anthropic-api");
+  expect(provider.id).toBe("llm");
   // THIN port — no `kind` field
   expect("kind" in provider).toBe(false);
 });
@@ -159,7 +159,7 @@ describe("happy path: session_start", () => {
       },
     };
 
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
     });
@@ -191,7 +191,7 @@ describe("happy path: session_start", () => {
   });
 
   test("returns ok:true with correct outbound envelopes and state", async () => {
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(makeTextClient("hello!")), maxRetries: 0,
     });
@@ -244,7 +244,7 @@ describe("happy path: session_start", () => {
 
   // ── (ii) every outbound passes parseEnvelope ────────────────────────────
   test("every outbound envelope passes parseEnvelope (frozen-contract validity)", async () => {
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(makeTextClient("hello!")), maxRetries: 0,
     });
@@ -279,7 +279,7 @@ describe("API error: stub rejects with AuthenticationError", () => {
       },
     };
 
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
     });
@@ -332,7 +332,7 @@ describe("missing/empty apiKey", () => {
       },
     };
 
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
     });
@@ -397,7 +397,7 @@ describe("lazy getClient() path: resolved key reaches client construction", () =
       },
     };
 
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       // deliberately NO apiKey — production singleton pattern.
       // Phase 2 S1: the client is built inside the adapter, so the assertion moves to
       // the network edge: the resolved key must be the x-api-key the request carries.
@@ -430,7 +430,7 @@ describe("lazy getClient() path: resolved key reaches client construction", () =
 // ── unexpected inbound (tool_result / tool_cancel guard) ──────────────────
 
 test("tool_result on anthropic provider: ok:false, unexpected_message, no throw", async () => {
-  const provider = createAnthropicApiProvider({
+  const provider = createBrainProvider({
     apiKey: "sk-ant-test",
     fetch: fakeAnthropicFetch(makeTextClient("x")), maxRetries: 0,
   });
@@ -482,7 +482,7 @@ describe("capability-conditional system prompt (chunk 2c-03, spec §3.8)", () =>
       { stop_reason: "end_turn", content: [{ type: "text", text: "hi" }] },
     ]);
 
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
@@ -551,7 +551,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
       },
     ]);
 
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
@@ -609,7 +609,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
       },
     ]);
 
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
@@ -670,7 +670,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
       },
     ]);
 
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
@@ -737,7 +737,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
       },
     ]);
 
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
@@ -790,7 +790,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
       },
     ]);
 
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
@@ -843,7 +843,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
       },
     ]);
 
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
@@ -916,7 +916,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
       },
     ]);
 
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
@@ -980,7 +980,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
       { stop_reason: "end_turn", content: [{ type: "text", text: "OK." }] },
     ]);
 
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
@@ -1033,7 +1033,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
       { stop_reason: "end_turn", content: [{ type: "text", text: "OK." }] },
     ]);
 
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
@@ -1081,7 +1081,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
       { stop_reason: "end_turn", content: [{ type: "text", text: "hi" }] },
     ]);
 
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
@@ -1114,7 +1114,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
       { stop_reason: "max_tokens", content: [] },
     ]);
 
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
       // deliberately NO memoryActionPort — the guard must fire regardless of
@@ -1162,7 +1162,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
         { stop_reason: "end_turn", content: [{ type: "text", text: "OK." }] },
       ]);
 
-      const provider = createAnthropicApiProvider({
+      const provider = createBrainProvider({
         apiKey: "sk-ant-test",
         fetch: fakeAnthropicFetch(client), maxRetries: 0,
         memoryActionPort: makeThrowingPort(),
@@ -1199,7 +1199,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
         { stop_reason: "end_turn", content: [{ type: "text", text: "OK." }] },
       ]);
 
-      const provider = createAnthropicApiProvider({
+      const provider = createBrainProvider({
         apiKey: "sk-ant-test",
         fetch: fakeAnthropicFetch(client), maxRetries: 0,
         memoryActionPort: makeThrowingPort(),
@@ -1237,7 +1237,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
       },
     };
 
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
       // deliberately NO memoryActionPort
@@ -1294,7 +1294,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
         },
         { stop_reason: "end_turn", content: [{ type: "text", text: "Done." }] },
       ]);
-      const onProvider = createAnthropicApiProvider({
+      const onProvider = createBrainProvider({
         apiKey: "sk-ant-test",
         fetch: fakeAnthropicFetch(onClient), maxRetries: 0,
         memoryActionPort: port,
@@ -1349,7 +1349,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
         },
         { stop_reason: "end_turn", content: [{ type: "text", text: "Done." }] },
       ]);
-      const offProvider = createAnthropicApiProvider({
+      const offProvider = createBrainProvider({
         apiKey: "sk-ant-test",
         fetch: fakeAnthropicFetch(offClient), maxRetries: 0,
         memoryActionPort: port2,
@@ -1470,7 +1470,7 @@ describe("injection drill + honesty (spec §5, d7 ceiling)", () => {
       { stop_reason: "end_turn", content: [{ type: "text", text: "OK." }] },
     ]);
 
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
@@ -1552,7 +1552,7 @@ describe("injection drill + honesty (spec §5, d7 ceiling)", () => {
       { stop_reason: "end_turn", content: [{ type: "text", text: "OK." }] },
     ]);
 
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
@@ -1595,7 +1595,7 @@ describe("hybrid-05: memory_search provider-loop wiring", () => {
     const { client, capturedParams } = makeScriptedClient([
       { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] },
     ]);
-    const provider = createAnthropicApiProvider({ apiKey: "sk-ant-test", fetch: fakeAnthropicFetch(client), maxRetries: 0, memoryActionPort: port });
+    const provider = createBrainProvider({ apiKey: "sk-ant-test", fetch: fakeAnthropicFetch(client), maxRetries: 0, memoryActionPort: port });
     await provider.advance(undefined, {
       type: "session_start",
       trigger: "user",
@@ -1613,7 +1613,7 @@ describe("hybrid-05: memory_search provider-loop wiring", () => {
     const { client, capturedParams } = makeScriptedClient([
       { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] },
     ]);
-    const provider = createAnthropicApiProvider({ apiKey: "sk-ant-test", fetch: fakeAnthropicFetch(client), maxRetries: 0, memoryActionPort: port });
+    const provider = createBrainProvider({ apiKey: "sk-ant-test", fetch: fakeAnthropicFetch(client), maxRetries: 0, memoryActionPort: port });
     await provider.advance(undefined, {
       type: "session_start",
       trigger: "user",
@@ -1638,7 +1638,7 @@ describe("hybrid-05: memory_search provider-loop wiring", () => {
       { stop_reason: "tool_use", content: [{ type: "tool_use", id: "f1", name: "memory_forget", input: { ordinal: 1, expected_text: "favorite color blue" } }] },
       { stop_reason: "end_turn", content: [{ type: "text", text: "done" }] },
     ]);
-    const provider = createAnthropicApiProvider({ apiKey: "sk-ant-test", fetch: fakeAnthropicFetch(client), maxRetries: 0, memoryActionPort: port });
+    const provider = createBrainProvider({ apiKey: "sk-ant-test", fetch: fakeAnthropicFetch(client), maxRetries: 0, memoryActionPort: port });
     const priorState: ProviderSessionState = {
       phase: "done",
       session_id: "",

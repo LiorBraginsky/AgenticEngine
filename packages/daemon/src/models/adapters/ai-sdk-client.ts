@@ -38,16 +38,50 @@ export interface AiSdkVendor {
   maxRetries?: number;
   /** Whole-request deadline, retries included. Default DEFAULT_REQUEST_TIMEOUT_MS. */
   timeoutMs?: number;
+  /**
+   * How a forced final answer (`toolChoice: "none"`) is sent. "tool_choice" (default) keeps
+   * the tools and sends tool_choice none. "drop_tools" leaves the tools out of that request,
+   * for servers that ignore tool_choice (Ollama's OpenAI-compatible API does).
+   */
+  forcedFinal?: "tool_choice" | "drop_tools";
 }
 
 /** A stalled stream (half-open connection, silent proxy) must end, not hang its caller. */
 export const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
 const TIMEOUT_DETAIL = "provider timed out";
 
+/** The last attempt's error when the SDK retried, else the error itself. */
+export function unwrapRetry(err: unknown): unknown {
+  return RetryError.isInstance(err) ? err.lastError : err;
+}
+
 /** HTTP status of an AI SDK call error, unwrapping a RetryError. */
 export function errorStatus(err: unknown): number | undefined {
-  const e = RetryError.isInstance(err) ? err.lastError : err;
+  const e = unwrapRetry(err);
   return APICallError.isInstance(e) ? e.statusCode : undefined;
+}
+
+/** No HTTP response at all: the connection itself failed (refused, reset, DNS). */
+export function isConnectionFailure(err: unknown): boolean {
+  const e = unwrapRetry(err);
+  if (APICallError.isInstance(e)) return e.statusCode === undefined;
+  return e instanceof TypeError; // fetch rejects with TypeError on a network failure
+}
+
+/** User-safe detail for each shared kind (no body, no key). */
+export const STATUS_DETAIL: Readonly<Record<ModelErrorKind, string>> = {
+  auth: "invalid/missing API key",
+  rate_limit: "rate limited",
+  bad_request: "provider rejected the request",
+  unavailable: "provider unavailable",
+};
+
+/** The error kinds every vendor shares by HTTP status; undefined → the adapter decides. */
+export function kindForStatus(status: number | undefined): ModelErrorKind | undefined {
+  if (status === 401 || status === 403) return "auth";
+  if (status === 429) return "rate_limit";
+  if (status === 400) return "bad_request";
+  return undefined;
 }
 
 function toAiMessages(messages: ModelMessage[]): AiMessage[] {
@@ -104,6 +138,8 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
       }
       const useCache = req.cacheSystem === true && vendor.systemCacheOptions !== undefined;
       const deadline = AbortSignal.timeout(vendor.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
+      const forcedFinal = req.toolChoice === "none";
+      const sendTools = (req.tools?.length ?? 0) > 0 && !(forcedFinal && vendor.forcedFinal === "drop_tools");
       try {
         const result = streamText({
           model: built.model,
@@ -111,8 +147,8 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
             ? { role: "system", content: req.system, providerOptions: vendor.systemCacheOptions as never }
             : req.system,
           messages: toAiMessages(req.messages),
-          ...(req.tools?.length ? { tools: toAiTools(req.tools) } : {}),
-          ...(req.tools?.length && req.toolChoice === "none" ? { toolChoice: "none" as const } : {}),
+          ...(sendTools ? { tools: toAiTools(req.tools ?? []) } : {}),
+          ...(sendTools && req.toolChoice === "none" ? { toolChoice: "none" as const } : {}),
           maxOutputTokens: req.maxTokens,
           maxRetries: vendor.maxRetries ?? 2,
           // The SDK's default onError prints the raw error, which carries the full request
@@ -122,6 +158,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
           ...(vendor.providerOptions ? { providerOptions: vendor.providerOptions as never } : {}),
         });
         let violatedNone = false;
+        let toolCallSeen = false;
         let textSoFar = false;
         let newTextBlock = false;
         for await (const part of result.fullStream) {
@@ -144,6 +181,10 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
                 : { type: "error", kind: "unavailable", detail: "request aborted" };
               return;
             case "tool-call":
+              // A call to a tool this request did not declare (forced final without tools):
+              // nothing may run it, and its raw input never reaches the dispatcher.
+              if (!sendTools && part.dynamic === true && part.invalid === true) break;
+              toolCallSeen = true;
               yield { type: "tool_call", call: { id: part.toolCallId, name: part.toolName, input: part.input } };
               break;
             case "error":
@@ -161,7 +202,9 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
               const u = part.totalUsage;
               yield {
                 type: "done",
-                stopReason: violatedNone ? "tool_use" : toStopReason(part.finishReason),
+                // Some servers (Ollama versions) report "stop" alongside tool calls.
+                stopReason:
+                  violatedNone || (toolCallSeen && part.finishReason === "stop") ? "tool_use" : toStopReason(part.finishReason),
                 usage: {
                   inputTokens: u.inputTokenDetails?.noCacheTokens ?? u.inputTokens ?? 0,
                   outputTokens: u.outputTokens ?? 0,

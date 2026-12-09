@@ -56,7 +56,7 @@ export type ProviderResult =
  * branch here (Lior 2026-06-02; ADR-0010 revised).
  */
 export interface AgentProvider {
-  readonly id: string; // e.g. "mock", "anthropic-api" (chunk-03)
+  readonly id: string; // e.g. "mock", "llm" (alias "anthropic-api")
   /** True when advance() runs the memory-action tool loop (ADR-0016 d.3). index.ts reads this
    *  capability instead of checking a provider id (ADR-0019 §3). Absent = false. */
   readonly supportsMemoryActions?: boolean;

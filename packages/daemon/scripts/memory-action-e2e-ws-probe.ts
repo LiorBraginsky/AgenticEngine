@@ -18,7 +18,7 @@
  * GONE plus a `{action:"forget", outcome:"applied"}` audit row.
  *
  * ─── What is stubbed (spec §5: only the LLM network boundary) ───────────────
- * ONLY the Anthropic `client` handed to `createAnthropicApiProvider` is
+ * ONLY the Anthropic `client` handed to `createBrainProvider` is
  * scripted (a deterministic, hard-coded two-call script — no network, no key).
  * Everything else is the real production path:
  *   - real `MemoryStore` (WAL) / `WriteGate` / `RuleBasedScanner` / `MemoryActionPort`
@@ -71,7 +71,7 @@ import { WriteGate } from "../src/memory/write-gate.js";
 import { RuleBasedScanner } from "../src/memory/scanner/memory-scanner.js";
 import { MemoryActionPort } from "../src/memory/memory-action-port.js";
 import { DumbTailProvider } from "../src/memory/providers/dumb-tail-provider.js";
-import { createAnthropicApiProvider } from "../src/providers/anthropic-api-provider.js";
+import { createBrainProvider } from "../src/providers/brain-provider.js";
 import { startDaemon } from "../src/index.js";
 import { fakeAnthropicFetch, type FakeAnthropicClient } from "../src/models/testing/fake-anthropic-fetch.js";
 
@@ -206,9 +206,9 @@ try {
 
   // ── Step 3: real provider over the scripted client + real port ────────────
   // apiKey is a dummy truthy string ONLY to satisfy the resolved-key guard
-  // (anthropic-api-provider.ts:329) — `client` is already injected so the
+  // (brain-provider.ts:329) — `client` is already injected so the
   // factory (and any real key resolution) is never invoked. Fully key-free.
-  const provider = createAnthropicApiProvider({
+  const provider = createBrainProvider({
     apiKey: "e2e-ws-probe-not-a-real-key",
     // Phase 2 S1: the scripted client now answers behind a fake HTTP endpoint, so the
     // REAL adapter (AI SDK + @ai-sdk/anthropic) runs end to end. Still fully key-free.

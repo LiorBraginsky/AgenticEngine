@@ -13,6 +13,10 @@ export type ModelRole = "brain" | "fast" | "memory";
 export interface ModelRef {
   provider: string;
   model: string;
+  /** Named endpoint for vendors that need one (`openai-compat:qwen3:8b@ollama` → "ollama"). */
+  endpoint?: string;
+  /** The model runs on this machine (a loopback endpoint): its cost is 0. */
+  local?: boolean;
 }
 
 /** What a model can do. Features check these, never a provider id (ADR-0019 §3). */

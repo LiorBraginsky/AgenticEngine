@@ -10,8 +10,8 @@ import { fakeAnthropicFetch } from "../models/testing/fake-anthropic-fetch.js";
 import type { ProviderInput } from "../providers/provider.js";
 
 // The provider is imported dynamically to match the existing test convention
-const { createAnthropicApiProvider } = await import(
-  "../providers/anthropic-api-provider.js"
+const { createBrainProvider } = await import(
+  "../providers/brain-provider.js"
 );
 
 const SESSION_START: Extract<ProviderInput, { type: "session_start" }> = {
@@ -38,7 +38,7 @@ describe("opts.apiKey precedence — resolver NOT invoked when apiKey provided",
     // If resolveAnthropicKey ran, it would find no key here (no Keychain, no env) and the
     // call would fail; ok:true with exactly the injected key on x-api-key proves it did not.
     let keyAtNetwork: string | undefined;
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-direct-key",
       // Phase 2 S1: the key is asserted where it reaches the network (x-api-key header).
       fetch: fakeAnthropicFetch(fakeClient, {
@@ -67,7 +67,7 @@ describe("opts.apiKey precedence — resolver NOT invoked when apiKey provided",
         }),
       },
     };
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "sk-ant-direct",
       fetch: fakeAnthropicFetch(fakeClient), maxRetries: 0,
     });
@@ -77,7 +77,7 @@ describe("opts.apiKey precedence — resolver NOT invoked when apiKey provided",
   });
 
   test("empty apiKey still triggers missing-key guard (not resolver)", async () => {
-    const provider = createAnthropicApiProvider({
+    const provider = createBrainProvider({
       apiKey: "",
     });
 

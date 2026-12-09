@@ -15,7 +15,7 @@
  *    (verified correct: overlay has no @agentic/daemon workspace dep, only @agentic/protocol).
  *
  * WHY loopback for show_text: the mock daemon's mock-agent/mock-provider only ever emits
- * show_color_picker. show_text is emitted only by anthropicApiProvider (key-gated). There is
+ * show_color_picker. show_text is emitted only by brainProvider (key-gated). There is
  * no test-injectable provider seam into startDaemon(). Therefore: picker half hits the REAL
  * mock daemon (highest fidelity, exercises ws.data.sessionIds); show_text half hits a scripted
  * real Bun.serve WebSocket loopback — real-I/O at the transport/dispatcher level, touches no

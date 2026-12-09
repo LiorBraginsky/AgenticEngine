@@ -20,15 +20,21 @@
  *   reach this path (it only exercises ONE tool round) — the Anthropic API
  *   400s ANY request with tool blocks in history but no `tools` declared, so
  *   this is the deterministic proof the FIX-1 shape is API-valid (not just
- *   type-checked against the FakeClient in anthropic-api-provider.test.ts).
+ *   type-checked against the FakeClient in brain-provider.test.ts).
  *
  * The ANTHROPIC key is resolved INTERNALLY (inside the ModelClient adapter →
- * `resolveAnthropicKey`, the same path `createAnthropicApiProvider` uses in
+ * `resolveAnthropicKey`, the same path `createBrainProvider` uses in
  * production, for both scenarios) — this script NEVER prints,
  * echoes, or logs the key value (not even its length).
  *
  * ─── Exact invocation command ────────────────────────────────────────────────
- *   LLM_PROVIDER=anthropic-api bun run packages/daemon/scripts/memory-action-tool-probe.ts
+ *   LLM_PROVIDER=llm bun run packages/daemon/scripts/memory-action-tool-probe.ts
+ *
+ * Phase 2 S2b: both scenarios run on whatever serves the brain role, e.g. local Ollama:
+ *   AGENTIC_MODEL_BRAIN=openai-compat:qwen3:8b@ollama \
+ *   AGENTIC_PROVIDER_OLLAMA_BASE_URL=http://127.0.0.1:11434/v1 AGENTIC_MODEL_TOOLS=1 \
+ *   LLM_PROVIDER=llm bun run packages/daemon/scripts/memory-action-tool-probe.ts
+ * (On openai-compat the forced final round sends no tools; scenario 2 checks that shape.)
  *
  * ─── What success looks like ──────────────────────────────────────────────────
  *   [memory-action-tool-probe] key resolved (source=keychain)
@@ -59,7 +65,7 @@ console.log("");
 console.log("╔══════════════════════════════════════════════════════════════════════════════╗");
 console.log("║  memory-action-tool-probe — Strike-5 EXECUTED evidence (chunk 2c-02)       ║");
 console.log("║  Scenario 1: advance() -> tool_use(memory_forget) -> MemoryActionPort ->   ║");
-console.log("║              durable delete, on a REAL sonnet-4-6 API call.               ║");
+console.log("║              durable delete, on a REAL model call (AGENTIC_MODEL_BRAIN).  ║");
 console.log("║  Scenario 2: review FIX 1 — forced-final shape (tools declared +          ║");
 console.log("║              tool_choice:none w/ tool blocks in history) is API-valid.    ║");
 console.log("║  Type-check alone is NOT evidence. ORCHESTRATOR runs this for DoD.         ║");
@@ -73,16 +79,14 @@ import { MemoryStore } from "../src/memory/store.js";
 import { WriteGate } from "../src/memory/write-gate.js";
 import { RuleBasedScanner } from "../src/memory/scanner/memory-scanner.js";
 import { MemoryActionPort } from "../src/memory/memory-action-port.js";
-import { createAnthropicApiProvider } from "../src/providers/anthropic-api-provider.js";
+import { createBrainProvider } from "../src/providers/brain-provider.js";
 import type { ProviderSessionState } from "../src/providers/provider.js";
 import { complete } from "../src/models/complete.js";
-import { createRoleModelClient } from "../src/models/role-client.js";
+import { createRoleBaseClient, createRoleModelClient } from "../src/models/role-client.js";
 import type { ModelMessage } from "../src/models/types.js";
 import { MEMORY_ACTION_TOOLS_PARAM, serializeToolResult } from "../src/providers/memory-action-tools.js";
 import { composeSystemPrompt } from "../src/providers/system-prompt.js";
-import { createAnthropicModelClient } from "../src/models/adapters/anthropic.js";
 import { observeModelClient } from "../src/models/observe.js";
-import { roleModelRef } from "../src/models/config.js";
 
 function assert(condition: boolean, label: string, detail?: string): void {
   if (!condition) {
@@ -146,9 +150,9 @@ try {
   // Phase 2 S1: observe the brain's ModelClient (vendor-neutral) instead of wrapping the
   // Anthropic SDK client. The key is resolved inside the adapter and never logged.
   let replyTextSoFar = "";
-  const provider = createAnthropicApiProvider({
+  const provider = createBrainProvider({
     memoryActionPort: port,
-    modelClient: observeModelClient(createAnthropicModelClient({ model: roleModelRef("brain").model }), {
+    modelClient: observeModelClient(createRoleBaseClient("brain"), {
       onRequest: (req) => {
         // Log any OUTBOUND tool results (the loop's 2nd+ call).
         const last = req.messages[req.messages.length - 1];
@@ -185,7 +189,7 @@ try {
 
   const userText = "please forget my favourite colour";
   console.log(`[memory-action-tool-probe] calling advance() with text: ${JSON.stringify(userText)}`);
-  console.log("  (This is a live API call — requires internet + valid key + billing)");
+  console.log("  (Live model call: a cloud model needs a valid key and billing; a local one needs its server running)");
   console.log("");
 
   const result = await provider.advance(priorState, {

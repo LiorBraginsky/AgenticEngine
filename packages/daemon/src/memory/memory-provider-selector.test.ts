@@ -9,18 +9,12 @@
  * ResolveResult values. Production callers pass nothing (real resolveAnthropicKey).
  */
 import { test, expect, spyOn, beforeEach, afterEach } from "bun:test";
-import type { ResolveResult } from "../secrets/cloud-secrets.js";
+import type { RoleCredential } from "../models/role-client.js";
 
-const fakeOk: ResolveResult = {
-  ok: true,
-  key: "test-key-abc",
-  source: "keychain",
-};
+const fakeOk: RoleCredential = { ok: true, apiKey: "sk-ant-test-abc" };
 
-const fakeMissing: ResolveResult = {
+const fakeMissing: RoleCredential = {
   ok: false,
-  reason: "missing",
-  triedStores: ["keychain", "dotenv"],
   fixHint: "Add your ANTHROPIC_API_KEY to macOS Keychain under 'agentic-engine'.",
 };
 
@@ -100,7 +94,35 @@ test("the default key resolver asks the Keychain for the memory role vendor's ac
       return { ok: true, value: "sk-ant-test-selector" };
     },
   });
-  expect(r).toMatchObject({ ok: true, key: "sk-ant-test-selector" });
+  expect(r).toEqual({ ok: true, apiKey: "sk-ant-test-selector" });
   expect(reads).toEqual(["ANTHROPIC_API_KEY"]);
   _resetMemo();
+});
+
+test("a loopback memory role needs no key: no Keychain read, and an openai-compat distiller is built (S2b)", async () => {
+  const { resolveMemoryRoleKey, buildMemoryProvider } = await import("./memory-provider-selector.js");
+  const reads: string[] = [];
+  const env = {
+    AGENTIC_MODEL_MEMORY: "openai-compat:qwen3:8b@ollama",
+    AGENTIC_PROVIDER_OLLAMA_BASE_URL: "http://127.0.0.1:11434/v1",
+  };
+  expect(
+    resolveMemoryRoleKey(env, {
+      keychainGet: (_s, account) => {
+        reads.push(account);
+        return { ok: false, reason: "missing" };
+      },
+    }),
+  ).toEqual({ ok: true });
+  expect(reads).toEqual([]);
+  process.env["MEMORY_PROVIDER"] = "smart";
+  const built = buildMemoryProvider({ env });
+  const { SmartDistillerProvider } = await import("./providers/smart-distiller-provider.js");
+  expect(built).toBeInstanceOf(SmartDistillerProvider);
+  expect((built as InstanceType<typeof SmartDistillerProvider>).modelRef).toEqual({
+    provider: "openai-compat",
+    model: "qwen3:8b",
+    endpoint: "ollama",
+    local: true,
+  });
 });

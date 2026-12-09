@@ -1,14 +1,16 @@
 /**
- * Role → model config (ADR-0019 §1; Phase 2 spec S1).
+ * Role → model config (ADR-0019 §1; Phase 2 spec S1, S2b).
  *
- * S1 reads dev-style env vars only; defaults equal the pre-S1 hardcoded models, so
- * S1 changes no behavior. S2 adds the settings file and per-provider keys.
- * Wired today: `brain` (AGENTIC_MODEL_BRAIN) and `memory` (AGENTIC_MODEL_MEMORY, the
- * smart distiller); `fast` has no consumer yet.
+ * Env vars only (a settings file comes later); defaults equal the pre-S1 hardcoded
+ * models. Wired today: `brain` (AGENTIC_MODEL_BRAIN) and `memory` (AGENTIC_MODEL_MEMORY,
+ * the smart distiller); `fast` has no consumer yet.
+ *
+ * Model ref: `vendor:model[@endpoint]`, split at the FIRST ":" and the LAST "@"
+ * (model ids may contain ":", e.g. `qwen3:8b`). `openai-compat` needs an endpoint whose
+ * base URL comes from `AGENTIC_PROVIDER_<ENDPOINT>_BASE_URL`.
  */
-import { z } from "zod";
 import type { ModelRef, ModelRole } from "./types.js";
-import type { ApiKeyName } from "../secrets/cloud-secrets.js";
+import { COMPAT_ENDPOINT_NAME, compatSecretName, type ApiKeyName } from "../secrets/cloud-secrets.js";
 
 export const DEFAULT_ROLE_MODELS: Readonly<Record<ModelRole, ModelRef>> = {
   brain: { provider: "anthropic", model: "claude-sonnet-4-6" },
@@ -16,24 +18,52 @@ export const DEFAULT_ROLE_MODELS: Readonly<Record<ModelRole, ModelRef>> = {
   memory: { provider: "anthropic", model: "claude-haiku-5-5" },
 };
 
-/** Providers S1 can build. S2 adds openai-compatible and google. */
-export const SUPPORTED_PROVIDERS = ["anthropic"] as const;
+/** Vendors that can be built today. S2c adds chatgpt, S2d google. */
+export const SUPPORTED_PROVIDERS = ["anthropic", "openai-compat"] as const;
 export type SupportedProvider = (typeof SUPPORTED_PROVIDERS)[number];
-
-/** The Keychain secret each vendor needs (S2a). S2b adds keyless loopback endpoints. */
-export const VENDOR_SECRET: Readonly<Record<SupportedProvider, ApiKeyName>> = {
-  anthropic: "ANTHROPIC_API_KEY",
-};
 
 function isSupportedProvider(p: string): p is SupportedProvider {
   return (SUPPORTED_PROVIDERS as readonly string[]).includes(p);
 }
 
-/** The secret a role's vendor needs. roleModelRef only yields supported providers. */
-export function roleSecretName(role: ModelRole, env: Record<string, string | undefined> = Bun.env): ApiKeyName {
-  const { provider } = roleModelRef(role, env);
-  if (!isSupportedProvider(provider)) throw new Error(`[models] no secret mapping for provider "${provider}"`);
-  return VENDOR_SECRET[provider];
+/** Per-vendor config rules: the one table a new vendor adds a row to. */
+const VENDOR_RULES: Readonly<Record<SupportedProvider, { endpoint: "none" | "required" }>> = {
+  anthropic: { endpoint: "none" },
+  "openai-compat": { endpoint: "required" },
+};
+
+/**
+ * Models known to handle our memory tools (tool calling + forced final answer). A model
+ * enters only after the tool probe and eval pass on it (spec S2b); none has yet.
+ * Unknown models run without tools unless AGENTIC_MODEL_TOOLS=1 opts in.
+ */
+export const OPENAI_COMPAT_TOOL_MODELS: ReadonlySet<string> = new Set<string>();
+
+/**
+ * Server quirks of an OpenAI-compatible endpoint. `ollama`: ignores tool_choice and thinks
+ * by default. `generic`: plain Chat Completions. Picked by AGENTIC_PROVIDER_<EP>_PROFILE,
+ * else the endpoint's own name when it is a profile, else `generic`.
+ */
+export const ENDPOINT_PROFILES = ["ollama", "generic"] as const;
+export type EndpointProfile = (typeof ENDPOINT_PROFILES)[number];
+
+/** A named OpenAI-compatible endpoint (Ollama, LM Studio, DeepSeek, …). */
+export interface EndpointConfig {
+  name: string;
+  baseUrl: string;
+  /** 127.0.0.1 or [::1]: no key needed, cost 0. */
+  loopback: boolean;
+  profile: EndpointProfile;
+}
+
+/** Everything needed to build the client for one role. `endpoint` is set exactly when the vendor needs one. */
+export interface RoleTarget {
+  ref: ModelRef;
+  endpoint?: EndpointConfig;
+  /** Keychain account to read, or null when no key is needed (a loopback endpoint). */
+  secret: ApiKeyName | null;
+  /** Declare tools (memory actions) to this model. */
+  tools: boolean;
 }
 
 const ENV_VAR: Readonly<Record<ModelRole, string>> = {
@@ -42,26 +72,128 @@ const ENV_VAR: Readonly<Record<ModelRole, string>> = {
   memory: "AGENTIC_MODEL_MEMORY",
 };
 
-const RefString = z
-  .string()
-  .regex(/^[a-z0-9-]+:[A-Za-z0-9._/-]+$/, "expected provider:model")
-  .transform((s): ModelRef => {
-    const i = s.indexOf(":");
-    return { provider: s.slice(0, i), model: s.slice(i + 1) };
-  })
-  .refine((r) => isSupportedProvider(r.provider), "unsupported provider");
+const VENDOR = /^[a-z0-9-]+$/;
+const MODEL_ID = /^[A-Za-z0-9._/:-]+$/;
+
+type Parsed<T> = { ok: true; value: T } | { ok: false; detail: string };
+
+/** Parse `vendor:model[@endpoint]`. Pure; no env access. */
+export function parseModelRef(raw: string): Parsed<ModelRef> {
+  const colon = raw.indexOf(":");
+  if (colon <= 0) return { ok: false, detail: "expected vendor:model" };
+  const provider = raw.slice(0, colon);
+  let model = raw.slice(colon + 1);
+  let endpoint: string | undefined;
+  const at = model.lastIndexOf("@");
+  if (at !== -1) {
+    endpoint = model.slice(at + 1);
+    model = model.slice(0, at);
+    if (!COMPAT_ENDPOINT_NAME.test(endpoint)) return { ok: false, detail: "endpoint name must be lowercase letters, digits, '-'" };
+  }
+  if (!VENDOR.test(provider) || !MODEL_ID.test(model)) return { ok: false, detail: "expected vendor:model" };
+  if (!isSupportedProvider(provider)) return { ok: false, detail: "unsupported provider" };
+  const rule = VENDOR_RULES[provider].endpoint;
+  if (rule === "none" && endpoint !== undefined) return { ok: false, detail: `${provider} takes no @endpoint` };
+  if (rule === "required" && endpoint === undefined) {
+    return { ok: false, detail: `${provider} needs @endpoint (e.g. openai-compat:qwen3:8b@ollama)` };
+  }
+  return { ok: true, value: endpoint === undefined ? { provider, model } : { provider, model, endpoint } };
+}
+
+/** `ollama` → `AGENTIC_PROVIDER_OLLAMA_BASE_URL`. */
+export function endpointBaseUrlVar(name: string): string {
+  return `AGENTIC_PROVIDER_${name.toUpperCase().replaceAll("-", "_")}_BASE_URL`;
+}
+
+/** `ollama` → `AGENTIC_PROVIDER_OLLAMA_PROFILE`. */
+export function endpointProfileVar(name: string): string {
+  return `AGENTIC_PROVIDER_${name.toUpperCase().replaceAll("-", "_")}_PROFILE`;
+}
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "[::1]"]);
 
 /**
- * The model for a role. An unset value gives the default; an invalid value logs
- * a named error and falls back to the default (never throws — config is untrusted input).
+ * A base URL is accepted only if it is https (any host) or http on a loopback IP literal.
+ * `localhost` is rejected (spec S2 terms: it can resolve off-machine). No credentials,
+ * query or fragment in the URL.
  */
-export function roleModelRef(role: ModelRole, env: Record<string, string | undefined> = Bun.env): ModelRef {
-  const raw = env[ENV_VAR[role]];
-  if (raw === undefined || raw === "") return DEFAULT_ROLE_MODELS[role];
-  const parsed = RefString.safeParse(raw);
-  if (!parsed.success) {
-    console.error(`[models] ignoring ${ENV_VAR[role]}: ${parsed.error.issues[0]?.message ?? "invalid"}; using default`);
-    return DEFAULT_ROLE_MODELS[role];
+export function parseBaseUrl(raw: string): Parsed<{ url: string; loopback: boolean }> {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return { ok: false, detail: "not a URL" };
   }
-  return parsed.data;
+  if (u.username || u.password) return { ok: false, detail: "credentials in the URL are not allowed" };
+  if (u.search || u.hash) return { ok: false, detail: "query or fragment not allowed" };
+  const loopback = LOOPBACK_HOSTS.has(u.hostname);
+  if (u.protocol === "https:" || (u.protocol === "http:" && loopback)) {
+    return { ok: true, value: { url: u.href.replace(/\/$/, ""), loopback } };
+  }
+  return { ok: false, detail: "must be https://, or http:// on 127.0.0.1 or [::1]" };
+}
+
+function isProfile(p: string): p is EndpointProfile {
+  return (ENDPOINT_PROFILES as readonly string[]).includes(p);
+}
+
+function endpointConfig(name: string, env: Record<string, string | undefined>): Parsed<EndpointConfig> {
+  const v = endpointBaseUrlVar(name);
+  const raw = env[v];
+  if (raw === undefined || raw === "") return { ok: false, detail: `${v} is not set` };
+  const parsed = parseBaseUrl(raw);
+  if (!parsed.ok) return { ok: false, detail: `${v}: ${parsed.detail}` };
+  const pv = endpointProfileVar(name);
+  const rawProfile = env[pv] || (isProfile(name) ? name : "generic");
+  if (!isProfile(rawProfile)) return { ok: false, detail: `${pv}: expected ${ENDPOINT_PROFILES.join(" | ")}` };
+  return { ok: true, value: { name, baseUrl: parsed.value.url, loopback: parsed.value.loopback, profile: rawProfile } };
+}
+
+const loggedConfigErrors = new Set<string>();
+
+/** Tests only: let the same config error log again. */
+export function _resetConfigErrorLog(): void {
+  loggedConfigErrors.clear();
+}
+
+function anthropicTarget(ref: ModelRef): RoleTarget {
+  return { ref, secret: "ANTHROPIC_API_KEY", tools: true };
+}
+
+/**
+ * What serves a role. An unset value gives the default; an invalid value (bad ref, missing
+ * or unsafe base URL) logs a named error and falls back to the default. Never throws:
+ * config is untrusted input.
+ */
+export function roleTarget(role: ModelRole, env: Record<string, string | undefined> = Bun.env): RoleTarget {
+  const raw = env[ENV_VAR[role]];
+  if (raw === undefined || raw === "") return anthropicTarget(DEFAULT_ROLE_MODELS[role]);
+  const fail = (detail: string): RoleTarget => {
+    const line = `[models] ignoring ${ENV_VAR[role]}: ${detail}; using default`;
+    // Several builders read the same role at startup: report each bad value once.
+    const key = `${ENV_VAR[role]}\u0000${raw}\u0000${detail}`;
+    if (!loggedConfigErrors.has(key)) {
+      loggedConfigErrors.add(key);
+      console.error(line);
+    }
+    return anthropicTarget(DEFAULT_ROLE_MODELS[role]);
+  };
+  const parsed = parseModelRef(raw);
+  if (!parsed.ok) return fail(parsed.detail);
+  const ref = parsed.value;
+  if (ref.provider === "anthropic" || ref.endpoint === undefined) return anthropicTarget(ref);
+
+  const ep = endpointConfig(ref.endpoint, env);
+  if (!ep.ok) return fail(ep.detail);
+  return {
+    ref: { ...ref, ...(ep.value.loopback ? { local: true } : {}) },
+    endpoint: ep.value,
+    secret: ep.value.loopback ? null : compatSecretName(ref.endpoint),
+    tools: OPENAI_COMPAT_TOOL_MODELS.has(ref.model) || env["AGENTIC_MODEL_TOOLS"] === "1",
+  };
+}
+
+/** The model for a role (see roleTarget). */
+export function roleModelRef(role: ModelRole, env: Record<string, string | undefined> = Bun.env): ModelRef {
+  return roleTarget(role, env).ref;
 }

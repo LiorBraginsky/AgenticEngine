@@ -27,6 +27,7 @@ export const PRICE_TABLE: Readonly<Record<string, ModelPrice>> = {
 };
 
 export function estimateUsd(ref: ModelRef, usage: ModelUsage): number | null {
+  if (ref.local) return 0; // runs on this machine
   const price = PRICE_TABLE[`${ref.provider}:${ref.model}`];
   if (!price) return null;
   const usd =
@@ -43,6 +44,8 @@ export interface CostRecord {
   role: ModelRole;
   provider: string;
   model: string;
+  /** Named endpoint (openai-compat), when the vendor has one. */
+  endpoint?: string;
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
@@ -90,6 +93,7 @@ export function withCostRecording(
           role,
           provider: client.ref.provider,
           model: client.ref.model,
+          ...(client.ref.endpoint ? { endpoint: client.ref.endpoint } : {}),
           ...usage,
           estUsd: estimateUsd(client.ref, usage),
           latencyMs: now() - started,

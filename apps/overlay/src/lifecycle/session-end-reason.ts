@@ -9,7 +9,7 @@
  * undefined, which the caller interprets as "no card to show".
  *
  * The daemon strips detail from error reasons by design (see `formatErrorEnd`
- * in anthropic-api-provider.ts), so the messages here are generic.
+ * in brain-provider.ts), so the messages here are generic.
  * Protocol-level detail would require a wire change.
  *
  * DOM-free, no Tauri, no WebSocket.

@@ -34,9 +34,12 @@ may be missing. Update this file when you add a knob.
 
 | Knob | Where | Now |
 |---|---|---|
-| `LLM_PROVIDER` | env | `mock` or `anthropic-api` (real brain); replaced by role mapping in Phase 2 S2 |
-| `AGENTIC_MODEL_BRAIN` | env, `packages/daemon/src/models/config.ts` | `provider:model`, default `anthropic:claude-sonnet-4-6` (Phase 2 S1) |
-| `AGENTIC_MODEL_MEMORY` | env, `packages/daemon/src/models/config.ts` | `provider:model` for the smart distiller, default `anthropic:claude-haiku-5-5` (Phase 2 S1b) |
+| `LLM_PROVIDER` | env | `mock` or `llm` (real brain on the brain role's model; `anthropic-api` is an alias, Phase 2 S2b) |
+| `AGENTIC_MODEL_BRAIN` | env, `packages/daemon/src/models/config.ts` | `vendor:model[@endpoint]`, default `anthropic:claude-sonnet-4-6`; vendors `anthropic`, `openai-compat` (needs `@endpoint`, e.g. `openai-compat:qwen3:8b@ollama`) |
+| `AGENTIC_MODEL_MEMORY` | env, `packages/daemon/src/models/config.ts` | same format, for the smart distiller; default `anthropic:claude-haiku-5-5` |
+| `AGENTIC_PROVIDER_<ENDPOINT>_BASE_URL` | env, `packages/daemon/src/models/config.ts` | base URL of a named OpenAI-compatible endpoint: `https://…`, or `http://` on `127.0.0.1` / `[::1]` only (no key needed there, cost 0). Other endpoints read Keychain `COMPAT_<ENDPOINT>_API_KEY` (Phase 2 S2b) |
+| `AGENTIC_PROVIDER_<ENDPOINT>_PROFILE` | env, `packages/daemon/src/models/config.ts` | server quirks: `ollama` (forced final without tools, thinking off) or `generic`; default is the endpoint's name if it is a profile, else `generic` (Phase 2 S2b) |
+| `AGENTIC_MODEL_TOOLS` | env, `packages/daemon/src/models/config.ts` | `1` declares memory tools to an openai-compat model not yet in `OPENAI_COMPAT_TOOL_MODELS` (Phase 2 S2b) |
 | model request timeout | `packages/daemon/src/models/adapters/ai-sdk-client.ts` (`DEFAULT_REQUEST_TIMEOUT_MS`) | `120000` ms per call, retries included |
 | `max_tokens` | `packages/daemon/src/providers/llm-agent-provider.ts` | `1024` with tools / `512` without, hardcoded |
 | model prices | `packages/daemon/src/models/cost.ts` (`PRICE_TABLE`) | per-call `[model-cost]` log line: role, model, tokens, est. USD; no content |
@@ -46,7 +49,7 @@ may be missing. Update this file when you add a knob.
 | Knob | Where | Now |
 |---|---|---|
 | `MEMORY_PROVIDER` | env | provider selection |
-| distiller model | `AGENTIC_MODEL_MEMORY` (see 1.3) | `claude-haiku-5-5` default; Anthropic models only until S2 (the AI SDK adapts `thinking` per model) |
+| distiller model | `AGENTIC_MODEL_MEMORY` (see 1.3) | `claude-haiku-5-5` default; any vendor since S2b (the AI SDK adapts Anthropic `thinking` per model) |
 | `SMART_MAX_TOKENS` | `smart-distiller-provider.ts` | `4096` |
 | `SMART_DIGEST_MAX_MSGS_PER_THREAD` | `smart-distiller-provider.ts` | `50` |
 | `RETRIEVE_SLICE_N` | `smart-distiller-provider.ts`, `dumb-tail-provider.ts:9` | `20` (injected slice size) |

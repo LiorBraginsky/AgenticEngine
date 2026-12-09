@@ -3,8 +3,8 @@
  *
  * Uses the REAL daemon (startDaemon on an ephemeral port) with a real MemoryStore.
  * The mock provider never emits show_text, so this test injects
- * createAnthropicApiProvider with a FAKE in-process client — the same pattern
- * used in anthropic-api-provider.test.ts (no network call, no real API key).
+ * createBrainProvider with a FAKE in-process client — the same pattern
+ * used in brain-provider.test.ts (no network call, no real API key).
  * This is NOT env-gated.
  *
  * The daemon's startDaemon accepts an optional provider parameter (added for
@@ -105,8 +105,8 @@ beforeAll(async () => {
   seedStore.close();
 
   // Build a fake Anthropic provider (no network, no real key).
-  const { createAnthropicApiProvider } = await import("../providers/anthropic-api-provider.js");
-  const fakeProvider: AgentProvider = createAnthropicApiProvider({
+  const { createBrainProvider } = await import("../providers/brain-provider.js");
+  const fakeProvider: AgentProvider = createBrainProvider({
     apiKey: "sk-ant-fake",
     fetch: fakeAnthropicFetch(makeFakeClient("The LLM reply.")), maxRetries: 0,
   });
@@ -398,8 +398,8 @@ test("T2.3a-E: known-thread turn with EMPTY memory → NOT stamped (tail-only hy
   // hybrid-retrieval chunk-03 (reviewer MINOR fix): pin lexical-only so this daemon boot
   // never constructs a real LocalWasmEmbeddingProvider (ENOENT noise; CI never has the model).
   process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
-  const { createAnthropicApiProvider } = await import("../providers/anthropic-api-provider.js");
-  const fake = createAnthropicApiProvider({ apiKey: "sk-ant-fake", fetch: fakeAnthropicFetch(makeFakeClient("Reply E.")), maxRetries: 0 });
+  const { createBrainProvider } = await import("../providers/brain-provider.js");
+  const fake = createBrainProvider({ apiKey: "sk-ant-fake", fetch: fakeAnthropicFetch(makeFakeClient("Reply E.")), maxRetries: 0 });
   const { startDaemon } = await import("../index.js");
   const srv = startDaemon(0, fake, noopMemoryProvider);
   const p = srv.port!;

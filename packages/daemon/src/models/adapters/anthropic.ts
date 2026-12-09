@@ -8,7 +8,7 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { resolveAnthropicKey, type ResolveOpts } from "../../secrets/cloud-secrets.js";
 import type { ModelClient, ModelErrorKind } from "../types.js";
-import { createAiSdkClient, errorStatus } from "./ai-sdk-client.js";
+import { STATUS_DETAIL, createAiSdkClient, errorStatus, kindForStatus } from "./ai-sdk-client.js";
 
 export interface AnthropicClientOptions {
   model: string;
@@ -25,10 +25,8 @@ export interface AnthropicClientOptions {
 const EMPTY_KEY_DETAIL = "ANTHROPIC_API_KEY not set (tried: none — key was empty string)";
 
 export function classifyAnthropicError(err: unknown): { kind: ModelErrorKind; detail: string } {
-  const status = errorStatus(err) ?? statusOf(err);
-  if (status === 401 || status === 403) return { kind: "auth", detail: "invalid/missing API key" };
-  if (status === 429) return { kind: "rate_limit", detail: "rate limited" };
-  if (status === 400) return { kind: "bad_request", detail: "provider rejected the request" };
+  const kind = kindForStatus(errorStatus(err) ?? statusOf(err));
+  if (kind) return { kind, detail: STATUS_DETAIL[kind] };
   if (err instanceof Error && err.name === "AI_LoadAPIKeyError") return { kind: "auth", detail: "invalid/missing API key" };
   return { kind: "unavailable", detail: "provider unavailable" };
 }

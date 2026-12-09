@@ -172,7 +172,7 @@ if (Bun.env.ANTHROPIC_API_KEY) {
 // ── Step 1: Resolve from Keychain ─────────────────────────────────────────
 
 import { resolveAnthropicKey } from "../src/secrets/cloud-secrets.js";
-import { createAnthropicApiProvider } from "../src/providers/anthropic-api-provider.js";
+import { createBrainProvider } from "../src/providers/brain-provider.js";
 import type { ProviderInput } from "../src/providers/provider.js";
 
 const resolved = resolveAnthropicKey();
@@ -217,10 +217,10 @@ console.log("[probe] Sending session_start to Anthropic API...");
 console.log("  (This is a real network call — requires internet + valid key)");
 console.log("");
 
-// Use createAnthropicApiProvider() with NO apiKey — the resolver fires
+// Use createBrainProvider() with NO apiKey — the resolver fires
 // internally on advance(). The key is already resolved so resolveAnthropicKey()
 // returns the memoized value.
-const provider = createAnthropicApiProvider();
+const provider = createBrainProvider();
 
 const sessionStart: Extract<ProviderInput, { type: "session_start" }> = {
   type: "session_start",

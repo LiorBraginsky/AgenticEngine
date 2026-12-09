@@ -1,7 +1,7 @@
 ---
 title: Engineering guardrails
 status: living-document
-last-major-update: 2026-12-08
+last-major-update: 2026-12-09
 ---
 
 # Engineering guardrails
@@ -9,9 +9,12 @@ last-major-update: 2026-12-08
 Rules every change to the product must keep, for humans and agents alike. The automated gates
 (CI checks, branch rules, agent permissions) are defined in `CLAUDE.md` and `.github/`; this page
 is the product-level part: what must stay true about privacy, security and quality as the voice
-companion grows. A change that breaks a rule here needs an ADR and Lior's OK, not a workaround.
+companion grows. A change that breaks a rule here needs an ADR, not a workaround. Who may accept
+that ADR and merge the change is set in `CLAUDE.md` ("Decisions that stay with Lior", "Merge"):
+breaking changes, and any weakening of the auth model, egress rule, approval gate or MCP trust
+boundary, stay with Lior; agents may accept and log additive changes.
 
-## 1. Guarded surfaces (change only with an ADR + Lior's OK)
+## 1. Guarded surfaces (change only with an ADR)
 
 - The host ↔ Engine protocol (`packages/protocol`).
 - Memory invariants ([[memory]] §4) and the memory ADRs 0012-0017.

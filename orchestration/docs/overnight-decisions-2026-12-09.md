@@ -22,6 +22,27 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
 - **No input-language setting.** Only the reply language and voices are settings (Lior,
   2026-12-09: never lock the input language).
 
+## Model layer
+
+- **PR #152 (early `session_ack`) merged without a live demo.** Behaviour shared by the daemon
+  and overlay, so heavy lane. Lior approved the contract change ("Так, го"). Proof: a
+  real-daemon → real-ConnectionManager test (`early-ack.realio.test.ts`). Still
+  **unproven live**: Lior should run one long turn (over 30 s, e.g. a slow local model) and
+  check that the overlay waits instead of timing out. Undo: revert #152; the overlay goes back to
+  the 30 s wait.
+- **PR #156 adds the `openai` vendor (new network-facing capability, new Keychain account
+  `OPENAI_API_KEY`).** Agent-chosen heavy lane. Why: Lior decided to "support every
+  vendor-official option". It is opt-in only: nothing calls OpenAI unless a role names an
+  `openai:` model. `store: false` (no server-side retention). The base URL is pinned to
+  `api.openai.com`, so an `OPENAI_BASE_URL` env var cannot redirect the key. Gates: separate
+  review and `/security-review` on head a7b28db, both reporting 0 blockers (only minors; comment
+  and import style fixed after). **Unproven live** (no OpenAI key): Lior
+  should run `keychain-set openai`, set `AGENTIC_MODEL_BRAIN=openai:gpt-6-luna` and do one turn.
+  The prices in `cost.ts` come from a third-party list and are not yet checked against OpenAI's
+  page. Undo: revert #156.
+- **Follow-up, not done:** `anthropic.ts` likewise lets `ANTHROPIC_BASE_URL` from the
+  environment redirect its key. It should be pinned the same way in a small PR.
+
 ## Voice in the app (PR #151)
 
 - **Heavy lane, not merged overnight.** The voice work touches the microphone, a new loopback

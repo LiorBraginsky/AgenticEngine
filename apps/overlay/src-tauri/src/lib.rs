@@ -70,7 +70,7 @@ fn set_tray_status(app: tauri::AppHandle, status: String) {
     apply_tray_status(&app, &status);
 }
 
-/// Show a user-facing window (memory, settings, connectors): re-show the hidden webview, or build
+/// Show a user-facing window (memory, settings): re-show the hidden webview, or build
 /// it from its tauri.conf.json entry the first time. These windows hide on close (see
 /// `on_window_event`), so the same webview is reused.
 fn show_window(app: &tauri::AppHandle, label: &str) {
@@ -102,7 +102,7 @@ pub fn run() {
         // alive also lets memory.ts's liveness poll (Step 5) survive close/reopen. Filtered by
         // label so main/widget are unaffected.
         .on_window_event(|window, event| {
-            if window.label() == "memory" || window.label() == "settings" || window.label() == "connectors" {
+            if window.label() == "memory" || window.label() == "settings" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.hide();
@@ -138,14 +138,12 @@ pub fn run() {
             // `set_title` glyph, not the icon itself.
             let settings_i = MenuItem::with_id(app, "open_settings", "Settings…", true, None::<&str>)?;
             let open_i = MenuItem::with_id(app, "open_memory", "Open Memory…", true, None::<&str>)?;
-            let connectors_i =
-                MenuItem::with_id(app, "open_connectors", "Connectors…", true, None::<&str>)?;
             // voice: global mic mute (ADR-0020 privacy rule "global mute in the tray stops the
             // mic immediately"). The check state is the source of truth; each click emits
             // "voice-mute" (bool) to the main window, whose voice controller stops/reopens the mic.
             let mute_i = CheckMenuItem::with_id(app, "voice_mute", "Mute microphone", true, false, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&settings_i, &open_i, &connectors_i, &mute_i, &quit_i])?;
+            let menu = Menu::with_items(app, &[&settings_i, &open_i, &mute_i, &quit_i])?;
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
                 .tooltip("AgenticEngine — connecting…")
@@ -154,7 +152,6 @@ pub fn run() {
                 .on_menu_event(move |app, event| match event.id.as_ref() {
                     "open_settings" => show_window(app, "settings"),
                     "open_memory" => show_window(app, "memory"),
-                    "open_connectors" => show_window(app, "connectors"),
                     "voice_mute" => {
                         // The native item has already toggled its own check mark on click.
                         let muted = mute_i.is_checked().unwrap_or(false);

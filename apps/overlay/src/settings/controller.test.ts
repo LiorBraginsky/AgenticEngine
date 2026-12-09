@@ -231,6 +231,79 @@ test("key entry off (not macOS): the keychain-set command is shown instead of an
   expect(r.textContent).toContain("keychain-set google");
 });
 
+test("Save keeps a presence change made elsewhere while another field was being edited; onSaved gets the saved copy", async () => {
+  let server = sampleView();
+  const puts: EngineSettings[] = [];
+  const fetchFn = (_url: string, init?: RequestInit): Promise<Response> => {
+    if (init?.method === "PUT") {
+      const body = JSON.parse(String(init.body)) as EngineSettings;
+      puts.push(body);
+      server = { ...server, settings: body };
+    }
+    return Promise.resolve(new Response(JSON.stringify(server), { status: 200 }));
+  };
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  const saved: EngineSettings[] = [];
+  const c = createSettingsController({
+    api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 },
+    root,
+    onSaved: (s) => saved.push(s),
+  });
+  await c.load();
+  change(root, "replyLanguage", "uk");
+  // Meanwhile the panel switches presence through the engine.
+  server = { ...server, settings: { ...server.settings, presence: { ...server.settings.presence, mode: "voice-only" } } };
+  await clickSave(root);
+  expect(puts).toHaveLength(1);
+  expect(puts[0]!.voice.replyLanguage).toBe("uk");
+  expect(puts[0]!.presence.mode).toBe("voice-only");
+  expect(saved).toHaveLength(1);
+  expect(saved[0]!.presence.mode).toBe("voice-only");
+});
+
+test("Save does not PUT when the fresh GET fails (no blind overwrite)", async () => {
+  let failGet = false;
+  const puts: string[] = [];
+  const view = sampleView();
+  const fetchFn = (_url: string, init?: RequestInit): Promise<Response> => {
+    if (init?.method === "PUT") {
+      puts.push(String(init.body));
+      return Promise.resolve(new Response(JSON.stringify(view), { status: 200 }));
+    }
+    return failGet ? Promise.reject(new Error("down")) : Promise.resolve(new Response(JSON.stringify(view), { status: 200 }));
+  };
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root });
+  await c.load();
+  change(root, "replyLanguage", "uk");
+  failGet = true;
+  await clickSave(root);
+  expect(puts).toHaveLength(0);
+  expect(c.draft()!.voice.replyLanguage).toBe("uk");
+});
+
+test("a rejected merged save shows the merged settings, including the field changed elsewhere", async () => {
+  let server = sampleView();
+  const fetchFn = (_url: string, init?: RequestInit): Promise<Response> => {
+    if (init?.method === "PUT") {
+      return Promise.resolve(new Response(JSON.stringify({ error: "invalid", issues: ['models.fast: endpoint "ollama" is not defined'] }), { status: 400 }));
+    }
+    return Promise.resolve(new Response(JSON.stringify(server), { status: 200 }));
+  };
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root });
+  await c.load();
+  q<HTMLButtonElement>(root, '[data-endpoint="ollama"] button.secondary').click();
+  server = { ...server, settings: { ...server.settings, models: { ...server.settings.models, fast: "openai-compat:qwen3:8b@ollama" } } };
+  await clickSave(root);
+  expect(c.draft()!.models.fast).toBe("openai-compat:qwen3:8b@ollama");
+  expect(c.draft()!.endpoints).toEqual({});
+  expect(root.textContent).toContain('endpoint "ollama" is not defined');
+});
+
 test("onSaved reports what the Engine stored (presence repaints live), and not on a rejected save", async () => {
   const saved: EngineSettings[] = [];
   const ok = setup({ onSaved: (st) => saved.push(st) });

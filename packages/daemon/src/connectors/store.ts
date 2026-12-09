@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { parseBaseUrl } from "../models/config.js";
-import { deriveConnectorId } from "./naming.js";
+import { deriveConnectorId, RESERVED_CONNECTOR_IDS } from "./naming.js";
 import { envAccount, headerAccount, oauthAccount, type ConnectorSecrets } from "./secrets.js";
 import {
   ConnectorsFile,
@@ -93,7 +93,14 @@ export class ConnectorStore {
       const parsed = ConnectorsFile.safeParse(JSON.parse(readFileSync(this.path, "utf8")));
       if (parsed.success) {
         const ids = new Set(parsed.data.connectors.map((c) => c.id));
-        if (ids.size === parsed.data.connectors.length) return parsed.data.connectors;
+        if (ids.size === parsed.data.connectors.length) {
+          // A reserved id (the Engine's own "engine") can only come from a hand edit: drop it.
+          const kept = parsed.data.connectors.filter((c) => !RESERVED_CONNECTOR_IDS.has(c.id));
+          if (kept.length !== parsed.data.connectors.length) {
+            console.error("[connectors] connectors.json holds a reserved connector id; that entry is ignored");
+          }
+          return kept;
+        }
       }
     } catch {
       // fall through to quarantine

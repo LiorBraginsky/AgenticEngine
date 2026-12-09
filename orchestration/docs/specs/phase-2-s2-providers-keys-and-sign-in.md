@@ -64,7 +64,7 @@ to Q-a and Q-b.
   ```ts
   interface SecretStore {
     get(name: SecretName): SecretResult;              // never throws; no value in errors or logs
-    set(name: SecretName, value: string): SetResult;  // writers: CLI scripts; the daemon only for CHATGPT_OAUTH refresh (S2c)
+    set(name: SecretName, value: string): SetResult;  // writers: CLI scripts; the daemon for CHATGPT_OAUTH refresh (S2c) and POST /settings/key (amendment below)
     has(name: SecretName): boolean;
   }
   type SecretName = "ANTHROPIC_API_KEY" | "OPENAI_API_KEY" | "GOOGLE_API_KEY"
@@ -85,6 +85,16 @@ to Q-a and Q-b.
   for that vendor, or a loopback endpoint that needs none. Otherwise dumb-tail, as today.
 - **Tests:** a fake Keychain getter per name; names that do not cross over; a key never appears
   in any log line (spy on `console.*`); existing Anthropic precedence tests unchanged.
+
+### Amendment 2026-12-09: key entry from the settings screen
+
+Decided overnight under Lior's standing instruction to decide alone and log it
+([[../overnight-decisions-2026-12-09]]). The daemon is a second writer of API keys:
+`POST /settings/key {provider, value}` calls `SecretStore.set` (value through `security -i`
+stdin, never argv; confirmed by read-back). Gates: Host guard, Origin allowlist, per-install
+Bearer token, 64 KB body cap. macOS only (no writer elsewhere, so the route answers 404 and the
+screen falls back to the `keychain-set` command). The value is never logged, echoed or put in
+an error; tests spy on every `console` method. The CLI scripts stay as they are.
 
 ## S2b: OpenAI-compatible adapter + role config
 

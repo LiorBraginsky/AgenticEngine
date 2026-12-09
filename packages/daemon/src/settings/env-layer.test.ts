@@ -1,0 +1,58 @@
+import { test, expect } from "bun:test";
+import { applySettingsUnderEnv, settingsToEnv } from "./env-layer.js";
+import { parseSettings, defaultSettings } from "./schema.js";
+import { roleTarget } from "../models/config.js";
+
+function settings(input: unknown) {
+  const r = parseSettings(input);
+  if (!r.ok) throw new Error(r.issues.join("; "));
+  return r.value;
+}
+
+test("defaults set only the endpoint names, never a model or the agent", () => {
+  const env = settingsToEnv(defaultSettings());
+  expect(env).toEqual({
+    AGENTIC_PROVIDER_OLLAMA_BASE_URL: "http://127.0.0.1:11434/v1",
+    AGENTIC_PROVIDER_OLLAMA_PROFILE: "ollama",
+  });
+});
+
+test("settings fill unset env; env that is already set wins and is reported", () => {
+  const s = settings({ agent: "llm", models: { brain: "openai-compat:qwen3:8b@ollama", memory: "anthropic:claude-haiku-5-5" } });
+  const env: Record<string, string | undefined> = { AGENTIC_MODEL_MEMORY: "google:gemini-3.8-flash", LLM_PROVIDER: "" };
+  const r = applySettingsUnderEnv(s, env);
+  expect(env["AGENTIC_MODEL_BRAIN"]).toBe("openai-compat:qwen3:8b@ollama");
+  expect(env["LLM_PROVIDER"]).toBe("llm");
+  expect(env["AGENTIC_MODEL_MEMORY"]).toBe("google:gemini-3.8-flash");
+  expect(r.overriddenByEnv).toEqual(["AGENTIC_MODEL_MEMORY"]);
+  expect(r.applied).toContain("AGENTIC_MODEL_BRAIN");
+});
+
+test("the real model layer resolves a role configured only through settings", () => {
+  const s = settings({ models: { brain: "openai-compat:qwen3:8b@ollama" } });
+  const env: Record<string, string | undefined> = {};
+  applySettingsUnderEnv(s, env);
+  const t = roleTarget("brain", env);
+  expect(t.configError).toBeUndefined();
+  expect(t.ref).toMatchObject({ provider: "openai-compat", model: "qwen3:8b", endpoint: "ollama", local: true });
+  expect(t.endpoint?.profile).toBe("ollama");
+  expect(t.secret).toBeNull();
+});
+
+test("a remote endpoint from settings needs its own Keychain key", () => {
+  const s = settings({
+    endpoints: { deepseek: { baseUrl: "https://api.deepseek.com/v1", profile: "generic" } },
+    models: { brain: "openai-compat:deepseek-chat@deepseek" },
+  });
+  const env: Record<string, string | undefined> = {};
+  applySettingsUnderEnv(s, env);
+  expect(roleTarget("brain", env).secret).toBe("COMPAT_DEEPSEEK_API_KEY");
+});
+
+test("an endpoint is one unit: an env URL is never paired with a settings profile", () => {
+  const s = settings({});
+  const env: Record<string, string | undefined> = { AGENTIC_PROVIDER_OLLAMA_BASE_URL: "http://127.0.0.1:9999/v1" };
+  const r = applySettingsUnderEnv(s, env);
+  expect(env["AGENTIC_PROVIDER_OLLAMA_PROFILE"]).toBeUndefined();
+  expect(r.overriddenByEnv.sort()).toEqual(["AGENTIC_PROVIDER_OLLAMA_BASE_URL", "AGENTIC_PROVIDER_OLLAMA_PROFILE"]);
+});

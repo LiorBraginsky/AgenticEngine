@@ -62,10 +62,15 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     stage: "stt",
     label: "Parakeet TDT 0.6B v3 (multilingual)",
     languages: ["uk", "en", "ru"],
-    sizeMb: 2500,
+    sizeMb: 2510,
     license: "CC-BY-4.0",
     isDefault: false,
     note: "NVIDIA's base model: stronger Russian, slightly weaker Ukrainian. Same speed as the default.",
+    // The repo also holds .nemo and .gguf copies (~3 GB); only the transformers files are needed.
+    source: {
+      repo: "nvidia/parakeet-tdt-0.6b-v3",
+      include: ["config.json", "generation_config.json", "processor_config.json", "tokenizer*", "model.safetensors"],
+    },
   },
   {
     id: "whisper-large-v3-turbo",
@@ -114,10 +119,11 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     stage: "tts",
     label: "ZONOS3-Mini (one voice, all languages)",
     languages: ["uk", "en", "ru"],
-    sizeMb: 1000,
+    sizeMb: 1410,
     license: "Apache-2.0",
     isDefault: false,
     note: "Experimental. One voice for every language; clones AGENTIC_ZONOS_REF_AUDIO if set.",
+    source: { repo: "mlx-community/ZONOS3-Mini" },
   },
   {
     id: "macos-say",

@@ -77,7 +77,7 @@ while a reply is being spoken (barge-in depends on that).
 | `holos-uk` | `patriotyk/HolosTTS` (`mlx/` folder) + Ukrainian stress model | ~0.5 GB |
 | `kokoro-en` | `mlx-community/Kokoro-82M-bf16` | ~0.3 GB |
 | `qwen3-tts-ru` | `mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16` | ~1.8 GB |
-| `zonos3-mini` (experimental, one voice for uk/en/ru) | `mlx-community/ZONOS3-Mini` | ~1 GB |
+| `zonos3-mini` (experimental, one voice for uk/en/ru) | `mlx-community/ZONOS3-Mini` | ~1.4 GB |
 | `macos-say` | built into macOS | 0 |
 | `silero-vad`, `smart-turn-v3` | `mlx-community/…` | < 50 MB |
 

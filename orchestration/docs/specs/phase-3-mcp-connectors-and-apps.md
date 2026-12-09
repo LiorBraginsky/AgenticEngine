@@ -136,8 +136,7 @@ implements: [adr/0021-widgets-are-mcp-apps, adr/0022-proactivity-permission-ladd
 - **Bridge.** `AppBridge` from `@modelcontextprotocol/ext-apps` (MIT, the spec's reference host
   library) over `PostMessageTransport` bound to that iframe's `contentWindow`. Handled:
   `ui/initialize`, tool input/result notifications, `ui/notifications/size-changed` (resize, clamped),
-  `tools/call` (→ D4 call route), `ui/open-link` (http/https only, opened by the daemon with
-  `/usr/bin/open` and an argument array). `ui/message` and `ui/update-model-context` are refused
+  `tools/call` (→ D4 call route), `ui/open-link` (http/https only, via `POST /connectors/open-link`). `ui/message` and `ui/update-model-context` are refused
   in 3a (no injection into the conversation yet).
 - **Call route.** `POST /connectors/apps/call {connector_id, tool_name, arguments}`: same policy as D5,
   plus the tool must belong to that connector. The app cannot reach other connectors.
@@ -166,6 +165,7 @@ Origin when one is sent, and the Host guard, with the same CORS reflection as `/
 | `POST /connectors/:id/oauth/start` | returns the authorization URL |
 | `GET /connectors/oauth/callback` | state-checked, see D2 |
 | `POST /connectors/apps/call` | D4 |
+| `POST /connectors/open-link` | `ui/open-link`: http(s) only, `/usr/bin/open` with an argument array |
 
 The overlay gets `mountConnectorsPanel(el, deps)` (list, enable, policy, import, add by URL) for
 the settings screen to place; until that screen lands, the panel opens from the tray menu.

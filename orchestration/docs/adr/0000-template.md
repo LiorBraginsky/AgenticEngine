@@ -9,7 +9,7 @@ tags: [adr, template]
 
 ## Status
 
-`proposed` | `accepted` | `deprecated` | `superseded by ADR-YYYY`
+`proposed` | `accepted` (when a decision is replaced, the old ADR file is deleted and the new one lists it under `supersedes:`)
 
 ## Context
 
@@ -54,5 +54,5 @@ What is the change we're proposing or doing? State the decision crisply in one o
 ## Related
 
 - [[some-other-adr]]
-- [[concept]]
+- [[../vision]]
 - ...

@@ -1,131 +1,84 @@
 ---
 title: Glossary
-status: proposed
-last-major-update: 2026-05-25
-tags: [glossary, terminology]
+status: living-document
+last-major-update: 2026-12-08
 ---
 
 # Glossary
 
-The **language of AgenticEngine**. Every term here is a load-bearing piece of vocabulary — if it drifts, the whole codebase drifts with it.
+The words we use in code, docs and conversation. If a term drifts, fix it here first.
 
-> [TODO: Lior — review each term below. For each, decide: **keep as-is** / **rename to ___** / **kill (don't use)**. The proposed names are my recommendations after the grilling. Once you sign off, this becomes the canonical reference.]
+## Product
 
----
+- **Engine:** the portable core that holds all behavior: conversation, memory, tools, scheduler,
+  policy, model router. Runs locally on the Mac today (the process is still called the *daemon*
+  in code: `packages/daemon`).
+- **Host:** a platform shell that connects to the Engine and owns the device: audio, rendering,
+  OS signals, secure storage. Today: the Mac overlay (`apps/overlay`, Tauri). Replaces the older
+  word "frontend".
+- **Presence:** what the user sees of the agent: a preset **character**, the **orb**, or nothing
+  (**voice-only**). A skin; never changes behavior.
+- **Ritual:** a check-in the user defines: when (any time, scheduled or on an event such as
+  opening a project) and how often (once or several times a day). Evening for some, morning for
+  others.
+- **Daily loop:** close → prep → return across the user's rituals, plus anytime errands.
+- **Close:** the short spoken part of a ritual where the user lists what is open.
+- **Prep:** background jobs between rituals that prepare drafts and reminders, never sending anything.
+- **Return:** one short spoken line plus a card with prepared drafts, at the next ritual or when
+  the user sits down, if allowed.
+- **Errand:** any task the user hands over by voice during the day.
+- **Commitment:** something the user owes someone (what, to whom, by when, status, source). The
+  unit the daily loop is built on. Not built yet.
+- **Draft card:** a widget holding a prepared action (an email, a message) with approve / edit /
+  discard. The only way side effects leave the device.
 
-## Core actors
+## Conversation
 
-### **Engine** *(or rename: Core, Kernel, Brain, Hub)*
+- **Voice session / session:** one live conversation, voice or text, attached to a thread. Started
+  by the user, the scheduler, or an external event. In code, `session_id` is minted by the Engine.
+- **Thread:** the memory unit of a conversation; its messages live in the archive. `thread_id` is
+  minted by the host and adopted by the Engine.
+- **Barge-in:** the user interrupting the agent while it speaks; the agent stops immediately.
+- **Captions:** the text of what was said, used for history and accessibility.
+- **`ask_engine`:** the single tool the realtime voice model uses to hand work to the brain loop.
 
-> *[TODO: Lior — keep "Engine"? It's in the product name. But "AgenticEngine engine" sounds awkward. Maybe "Core" for the runtime?]*
+## Memory
 
-The local daemon process that runs the LLM loop, manages tools, executes rituals, and serves WebSocket connections. Singleton on the user's machine.
+- **Archive:** all messages, append-only.
+- **Fact:** a distilled, durable piece of knowledge shared across threads, with provenance and
+  authorship (`human` or `machine`).
+- **Distiller:** the process that turns a finished conversation into fact changes.
+- **Forget (fact / thread):** see [[adr/0015-intent-based-memory-forget]].
+- **Memory window:** the in-app place to view, edit and forget memory.
 
-### **Frontend** *(or rename: Client, Host, Surface)*
+## Models
 
-> *[TODO: Lior — "Frontend" is fine but generic. "Host" is interesting because each frontend hosts a different mode (overlay, admin, CLI). Pick one.]*
+- **Role:** a job a model does: `voice`, `brain`, `fast`, `memory`, `embeddings`. Config maps each
+  role to a provider + model.
+- **Provider:** a vendor or endpoint that serves models (Anthropic, OpenAI, Google, any
+  OpenAI-compatible server, on-device).
+- **Brain loop:** reasoning + tool use for one turn of a thread.
 
-A connected client that renders UI tool calls in its own native vocabulary. Multiple frontends can connect to one engine simultaneously. Examples: macOS overlay, web admin tab, CLI.
+## Tools and widgets
 
-### **Daemon**
+- **Tool:** a function the agent can call. Built-in or from an MCP server.
+- **MCP server:** a process or remote endpoint that exposes tools (Model Context Protocol). Every
+  integration is one.
+- **Widget / MCP App:** interactive UI a tool shows, delivered as a `ui://` HTML resource and
+  rendered by the host in a sandboxed iframe.
+- **Side effect:** an action that leaves the device or cannot be undone (send, post, pay, delete
+  outside the Engine). Always needs approval.
 
-Synonym for Engine's process form. Use "Engine" when talking about behavior, "daemon" when talking about the process (launchd, restart, kill).
+## Policy
 
----
+- **Permission ladder:** the user's separate permissions to remember, prepare and speak first.
+- **Armed trigger:** an event the user allowed to start a conversation (reminder, a ritual,
+  resuming a project with a pending handoff).
+- **Hard block:** a state in which the Engine never speaks first (call, Focus, screen sharing,
+  quiet hours, locked device...).
 
-## Tools & UI
+## Engineering
 
-### **Tool**
-
-A function callable by the agent. Two subcategories:
-
-### **Backend Tool**
-
-A tool that performs an action without involving the user: `web_search`, `read_file`, `send_email`. Synchronous (call → result). Spoken in MCP.
-
-### **UI Tool**
-
-A tool that asks the user something **through a generated UI widget**: `show_color_picker`, `show_form`. Asynchronous (call → user interacts → result). Spoken in AgenticEngine's own protocol.
-
-> *[TODO: Lior — consider whether "UI Tool" is the right term. Alternative: "Surface", "Prompt-Tool", "Widget-Tool", "Ask". The term needs to be intuitive for plugin authors. Default: keep "UI Tool".]*
-
-### **Meta Tool**
-
-A special tool the engine offers to itself, like `create_plugin` or `create_ritual`. These are tools that **modify the engine's own capabilities**.
-
-### **Widget**
-
-The **rendered UI** that a UI tool produces. A widget has a lifecycle: open → user-interaction → close (or dismiss, or cancel). Widgets are ephemeral by design.
-
-> *[TODO: Lior — "Widget" is fine but ambiguous (everyone uses it for everything). Alternative: "Card", "Tile", "Bubble", "Pane". Default: keep "Widget".]*
-
-### **Primitive**
-
-A **single UI building block** defined by the engine: `button`, `text`, `slider`, `image`. Plugins compose primitives to declare widget appearance. The set of primitives is closed; new ones added by minor version bumps to the engine.
-
----
-
-## Plugins & extension
-
-### **Plugin**
-
-A bundle of tools + UI declarations + permissions, packaged as an npm package and registered with the engine. Sources can be: first-party (built-in), third-party (community-published), user-created (generated via `create_plugin` meta-tool).
-
-### **Plugin Manifest**
-
-The `agentic-engine` field in a plugin's `package.json`, declaring its tools, ui-tools, permissions, and minimum engine version.
-
----
-
-## Interaction concepts
-
-### **Session**
-
-A **bounded streaming interaction** with the agent. Starts on user trigger (hotkey, voice) or inbound trigger (cron ritual). Ends on completion, cancellation, or timeout. Sessions have an ID. Long-term memory across sessions is post-MVP.
-
-### **Ritual**
-
-A **named, persistent, scheduled workflow** — a saved agentic flow triggered by cron. The user-facing name for "scheduled agent flow." Rituals are how the product accumulates value over time.
-
-> *[TODO: Lior — "Ritual" is poetic but might be confusing. Alternatives: "Routine", "Recipe", "Flow", "Schedule", "Habit". Default: keep "Ritual" — it has emotional resonance and is search-distinct.]*
-
-### **Inbound Trigger**
-
-Any non-user-initiated start of a session — currently means "a ritual fired by cron." Future: webhook, system event, file change, etc.
-
-### **Hotkey**
-
-A keyboard shortcut that triggers the engine. AgenticEngine uses **two hotkeys**: tap-to-open-text-panel and hold-to-talk-voice.
-
----
-
-## Architecture concepts
-
-### **Protocol** *(or rename: Wire Protocol)*
-
-The set of WebSocket messages spoken between engine and frontends. Versioned. See `orchestration/docs/protocol/` (forthcoming).
-
-### **Reasoning Loop**
-
-The core LLM-driven cycle: receive input → think → call tools → receive results → think more → respond. The "agentic" part of the engine.
-
-### **Tool Registry**
-
-The in-memory list of all tools known to the engine: backend tools, UI tools, meta tools. Populated at startup by scanning plugins.
-
----
-
-## Conventions
-
-When in doubt, follow these:
-
-1. **Engine has tools, frontends render widgets.** Tools are server-side; widgets are client-side. Don't mix.
-2. **"UI Tool" describes what the agent calls; "Widget" describes what the user sees.** They are two views of the same thing.
-3. **Sessions are bounded; rituals are recurring.** A ritual fires sessions; a session never becomes a ritual.
-
----
-
-## Related
-
-- [[concept]] — these terms in product context
-- [[architecture]] — these terms in system context
+- **Guarded surface:** code or contract that needs an ADR and Lior's OK to change (see
+  [[engineering-guardrails]]).
+- **Per-install token:** the random secret every local connection to the Engine must present.

@@ -7,7 +7,9 @@
 export type FakeResponsesReply =
   | { text: string; incomplete?: "max_output_tokens"; usage?: { input: number; output: number; cached?: number } }
   | { toolCalls: Array<{ name: string; args: unknown }>; usage?: { input: number; output: number } }
-  | { status: number }
+  | { status: number; body?: unknown }
+  /** Some text, then `response.failed` with this error code (a plan limit arrives this way). */
+  | { textThenFail: string; code: string }
   | { hang: true }
   | { networkError: true };
 
@@ -73,8 +75,21 @@ export function fakeOpenAIResponsesFetch(replies: FakeResponsesReply[]): { fetch
         signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
       });
     }
+    if ("textThenFail" in reply) {
+      const id = `resp_${requests.length}`;
+      const item = { type: "message", id: `msg_${requests.length}`, role: "assistant", status: "in_progress", content: [] };
+      const out =
+        sse("response.created", { response: { id, object: "response", created_at: 1, model: "fake", status: "in_progress" } }) +
+        sse("response.output_item.added", { output_index: 0, item }) +
+        sse("response.output_text.delta", { item_id: item.id, output_index: 0, content_index: 0, delta: reply.textThenFail }) +
+        sse("response.failed", {
+          sequence_number: 4,
+          response: { id, object: "response", status: "failed", error: { code: reply.code, message: "fake failure" }, incomplete_details: null, usage: usageOf({ input: 0, output: 0 }) },
+        });
+      return new Response(out, { status: 200, headers: { "content-type": "text/event-stream" } });
+    }
     if ("status" in reply) {
-      return new Response(JSON.stringify({ error: { message: "fake error", type: "fake", code: null } }), {
+      return new Response(JSON.stringify(reply.body ?? { error: { message: "fake error", type: "fake", code: null } }), {
         status: reply.status,
         headers: { "content-type": "application/json" },
       });

@@ -42,7 +42,9 @@ async function waitFor(cond: () => boolean, ms = 5000): Promise<void> {
 async function setup(env: Record<string, string> = {}): Promise<{ store: ConnectorStore; m: ConnectorManager }> {
   const store = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets() });
   await store.add({ name: "Fixture", transport: { type: "stdio", command: process.execPath, args: [FIXTURE_PATH], env } });
-  manager = new ConnectorManager({ store, port: () => 7777 });
+  // A cold stdio spawn can exceed the production per-turn deadline on a loaded CI box: these tests
+  // are about connecting, not the deadline (which has its own test below).
+  manager = new ConnectorManager({ store, port: () => 7777, toolsDeadlineMs: 10_000 });
   return { store, m: manager };
 }
 
@@ -123,4 +125,50 @@ test("parseTools: drops malformed tools, defaults the schema, reads legacy ui/re
   expect(tools[1]).toMatchObject({ appUri: "ui://x/y", modelVisible: true, inputSchema: { type: "object", properties: {} } });
   expect(tools[2]).toMatchObject({ modelVisible: false });
   expect(appUriFromMeta({ ui: { resourceUri: "https://not-ui" } })).toBeUndefined();
+});
+
+/** A stdio "server" that starts but never answers initialize (a hung connector). */
+const HANG_ARGS = ["-e", "setInterval(() => {}, 1000)"];
+
+test("(B) a connection that closes is backed off like a failed connect: the dead server is not respawned next turn", async () => {
+  const { m } = await setup();
+  expect(await m.ensureConnected("fixture")).toBe(true);
+  const pid = m.childPid("fixture")!;
+  process.kill(pid, "SIGKILL");
+  await waitFor(() => m.status("fixture").status === "error");
+  expect(m.status("fixture")).toEqual({ status: "error", error: "connection closed" });
+  expect(await m.ensureConnected("fixture")).toBe(false);
+  expect(m.childPid("fixture")).toBeNull();
+});
+
+test("(B) listTools waits at most the tools deadline: a hung connector is skipped and keeps connecting", async () => {
+  const { store, m: warm } = await setup();
+  await warm.closeAll();
+  await store.add({ name: "Hang", transport: { type: "stdio", command: process.execPath, args: HANG_ARGS } });
+  manager = new ConnectorManager({ store, port: () => 7777, toolsDeadlineMs: 200, connectTimeoutMs: 60_000 });
+  expect(await manager.ensureConnected("fixture")).toBe(true);
+  const t0 = Date.now();
+  const sets = await manager.listTools();
+  expect(Date.now() - t0).toBeLessThan(3000);
+  expect(sets.map((s) => s.connectorId)).toEqual(["fixture"]);
+  expect(manager.status("hang")).toEqual({ status: "connecting" });
+});
+
+test("(B) closeAll kills an in-flight connect's child at once instead of waiting for the connect timeout", async () => {
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const store = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets() });
+    await store.add({ name: "Hang", transport: { type: "stdio", command: process.execPath, args: HANG_ARGS } });
+    manager = new ConnectorManager({ store, port: () => 7777, connectTimeoutMs: 60_000 });
+    const connecting = manager.ensureConnected("hang");
+    await waitFor(() => manager!.childPid("hang") !== null);
+    const pid = manager.childPid("hang")!;
+    const t0 = Date.now();
+    await manager.closeAll();
+    expect(Date.now() - t0).toBeLessThan(3000);
+    expect(await connecting).toBe(false);
+    await waitFor(() => !isAlive(pid));
+  } finally {
+    err.mockRestore();
+  }
 });

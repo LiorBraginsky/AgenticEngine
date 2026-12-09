@@ -9,6 +9,9 @@
  * - Lazy: a connector connects on first use; the tool list is cached and refreshed on
  *   notifications/tools/list_changed. Connect timeout 15 s, call timeout 30 s.
  * - A failing connector is marked `error` (short reason) and skipped; it never fails a turn.
+ *   A connector that failed or whose connection closed is not retried for RETRY_BACKOFF_MS.
+ * - A turn waits at most TOOLS_DEADLINE_MS for connectors to become ready; slower ones keep
+ *   connecting in the background and are offered from a later turn.
  * - Children are killed on disable, remove and daemon stop (closeAll()).
  */
 import {
@@ -32,6 +35,8 @@ export const CONNECT_TIMEOUT_MS = 15_000;
 export const CALL_TIMEOUT_MS = 30_000;
 /** A connector that failed is not retried for this long (so a dead server does not slow every turn). */
 export const RETRY_BACKOFF_MS = 30_000;
+/** How long a turn waits for enabled connectors to become ready before listing tools without them. */
+export const TOOLS_DEADLINE_MS = 1_500;
 
 const BASE_ENV_KEYS = ["PATH", "HOME", "TMPDIR", "LANG"] as const;
 
@@ -120,6 +125,8 @@ export interface ConnectorManagerOpts {
   port: () => number;
   connectTimeoutMs?: number;
   callTimeoutMs?: number;
+  /** Overall wait for connectors in enabledTools()/listTools() (default TOOLS_DEADLINE_MS). */
+  toolsDeadlineMs?: number;
   now?: () => number;
   /** HTTP seam for tests. */
   fetch?: typeof globalThis.fetch;
@@ -155,6 +162,7 @@ export class ConnectorManager implements ConnectorToolPort {
   private readonly runtimes = new Map<string, Runtime>();
   private readonly connectTimeout: number;
   private readonly callTimeout: number;
+  private readonly toolsDeadline: number;
   private readonly now: () => number;
   private readonly fetchFn: typeof globalThis.fetch | undefined;
   private readonly port: () => number;
@@ -166,6 +174,7 @@ export class ConnectorManager implements ConnectorToolPort {
     this.port = opts.port;
     this.connectTimeout = opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
     this.callTimeout = opts.callTimeoutMs ?? CALL_TIMEOUT_MS;
+    this.toolsDeadline = opts.toolsDeadlineMs ?? TOOLS_DEADLINE_MS;
     this.now = opts.now ?? Date.now;
     this.fetchFn = opts.fetch;
     this.pendingOAuth = new PendingOAuthFlows(this.now);
@@ -250,32 +259,34 @@ export class ConnectorManager implements ConnectorToolPort {
       delete rt.transport;
       return false;
     };
+    const superseded = () => this.runtimes.get(rec.id) !== rt || this.closed;
     try {
-      const connected = rec.transport.type === "stdio" ? await this.connectStdio(rec, rt) : await this.connectHttp(rec, rt);
-      if (!connected) return false;
-      const { client, transport } = connected;
-      if (this.runtimes.get(rec.id) !== rt || this.closed) {
+      const client = rec.transport.type === "stdio" ? await this.connectStdio(rec, rt) : await this.connectHttp(rec, rt);
+      if (superseded()) {
         await client.close().catch(() => {});
         return false;
       }
       const list = await client.listTools(undefined, { timeout: this.connectTimeout });
+      if (superseded()) {
+        await client.close().catch(() => {});
+        return false;
+      }
       rt.client = client;
-      rt.transport = transport;
       rt.tools = parseTools(list.tools);
       rt.status = "ready";
       delete rt.error;
       delete rt.failedAt;
       client.onclose = () => {
         if (this.runtimes.get(rec.id) === rt && rt.client === client) {
-          // No backoff: a closed connection may reconnect on the next turn.
-          rt.status = "error";
-          rt.error = "connection closed";
-          delete rt.client;
-          delete rt.transport;
+          // Backoff like a failed connect, so a crash-looping server is not respawned every turn.
+          fail("error", "connection closed");
         }
       };
       return true;
     } catch (err: unknown) {
+      // A connect that fails after the handshake (e.g. tools/list) must not leave the child running.
+      await rt.transport?.close().catch(() => {});
+      if (superseded()) return fail("error", "connection closed"); // disconnected or stopping: nothing to report
       if (isAuthError(err)) {
         this.store.setOAuth(rec.id, true);
         return fail("needs_auth", "sign-in required");
@@ -300,15 +311,26 @@ export class ConnectorManager implements ConnectorToolPort {
     );
   }
 
-  private async connectStdio(rec: ConnectorRecord, rt: Runtime): Promise<{ client: Client; transport: Transport } | false> {
-    if (rec.transport.type !== "stdio") return false;
-    const resolved = this.store.resolveValues(rec.transport.env);
-    if (!resolved.ok) {
-      rt.status = "error";
-      rt.error = `missing secret ${resolved.missing}`;
-      rt.failedAt = this.now();
-      return false;
+  /**
+   * Connects a fresh client over `transport`. The transport is recorded on the runtime first, so
+   * disconnect()/closeAll() can close an in-flight connect; on failure it is closed here.
+   */
+  private async connectClient(rt: Runtime, transport: Transport): Promise<Client> {
+    rt.transport = transport;
+    const client = this.newClient(rt);
+    try {
+      await withTimeout(client.connect(transport, { timeout: this.connectTimeout }), this.connectTimeout, "connect");
+      return client;
+    } catch (err) {
+      await transport.close().catch(() => {});
+      throw err;
     }
+  }
+
+  private async connectStdio(rec: ConnectorRecord, rt: Runtime): Promise<Client> {
+    if (rec.transport.type !== "stdio") throw new Error("not a stdio connector");
+    const resolved = this.store.resolveValues(rec.transport.env);
+    if (!resolved.ok) throw new Error(`missing secret ${resolved.missing}`);
     const env: Record<string, string> = {};
     for (const k of BASE_ENV_KEYS) {
       const v = process.env[k];
@@ -327,51 +349,28 @@ export class ConnectorManager implements ConnectorToolPort {
         console.error(`[connector:${rec.id}:stderr]`, String(chunk).slice(0, 2000));
       }
     });
-    const client = this.newClient(rt);
-    try {
-      await withTimeout(client.connect(transport, { timeout: this.connectTimeout }), this.connectTimeout, "connect");
-    } catch (err) {
-      await transport.close().catch(() => {});
-      throw err;
-    }
-    return { client, transport };
+    return this.connectClient(rt, transport);
   }
 
-  private async connectHttp(rec: ConnectorRecord, rt: Runtime): Promise<{ client: Client; transport: Transport } | false> {
-    if (rec.transport.type !== "http") return false;
+  private async connectHttp(rec: ConnectorRecord, rt: Runtime): Promise<Client> {
+    if (rec.transport.type !== "http") throw new Error("not an http connector");
     const url = parseBaseUrl(rec.transport.url);
     if (!url.ok) throw new Error(`url ${url.detail}`);
     const headers = this.store.resolveValues(rec.transport.headers);
-    if (!headers.ok) {
-      rt.status = "error";
-      rt.error = `missing secret ${headers.missing}`;
-      rt.failedAt = this.now();
-      return false;
-    }
+    if (!headers.ok) throw new Error(`missing secret ${headers.missing}`);
     const oauth = new ConnectorOAuthProvider(rec.id, this.store.secretStore, this.redirectUrl);
     const common = {
       authProvider: backgroundAuthProvider(oauth, this.fetchFn),
       requestInit: { headers: headers.values },
       ...(this.fetchFn ? { fetch: this.fetchFn } : {}),
     };
-    const attempt = async (transport: Transport): Promise<Client> => {
-      const client = this.newClient(rt);
-      try {
-        await withTimeout(client.connect(transport, { timeout: this.connectTimeout }), this.connectTimeout, "connect");
-        return client;
-      } catch (err) {
-        await transport.close().catch(() => {});
-        throw err;
-      }
-    };
     const target = new URL(url.value.url);
     try {
-      const transport = new StreamableHTTPClientTransport(target, common);
-      return { client: await attempt(transport), transport };
+      return await this.connectClient(rt, new StreamableHTTPClientTransport(target, common));
     } catch (err: unknown) {
       if (!(err instanceof SdkHttpError) || (err.status !== 404 && err.status !== 405)) throw err;
-      const transport = new SSEClientTransport(target, common);
-      return { client: await attempt(transport), transport };
+      if (this.runtimes.get(rec.id) !== rt || this.closed) throw err;
+      return this.connectClient(rt, new SSEClientTransport(target, common));
     }
   }
 
@@ -386,21 +385,37 @@ export class ConnectorManager implements ConnectorToolPort {
     else if (rt.transport) await rt.transport.close().catch(() => {});
   }
 
-  /** Daemon stop: close every client; no connector connects afterwards. */
+  /**
+   * Daemon stop: close every client AND every in-flight connect's transport right away (a stdio
+   * child is killed even mid-handshake); no connector connects afterwards.
+   */
   async closeAll(): Promise<void> {
     this.closed = true;
     const pending = [...this.runtimes.values()].map((rt) => rt.connecting).filter((p): p is Promise<boolean> => p !== undefined);
-    await Promise.allSettled(pending);
     await Promise.allSettled([...this.runtimes.keys()].map((id) => this.disconnect(id)));
+    await Promise.allSettled(pending);
   }
 
   // ── Use ──────────────────────────────────────────────────────────────────
 
-  /** Enabled connectors with their tools, connecting lazily; failing ones are skipped. */
+  /**
+   * Enabled connectors with their tools, connecting lazily. Waits at most `toolsDeadline` overall:
+   * connectors not ready by then (slow, failing, dead) are skipped for this call and keep
+   * connecting in the background.
+   */
   async enabledTools(): Promise<Array<{ record: ConnectorRecord; tools: ConnectorTool[] }>> {
     const enabled = this.store.list().filter((c) => c.enabled);
-    const ready = await Promise.all(enabled.map((c) => this.ensureConnected(c.id)));
-    return enabled.flatMap((record, i) => (ready[i] ? [{ record, tools: this.cachedTools(record.id) ?? [] }] : []));
+    const all = Promise.all(enabled.map((c) => this.ensureConnected(c.id)));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([all, new Promise<void>((resolve) => { timer = setTimeout(resolve, this.toolsDeadline); })]);
+    } finally {
+      clearTimeout(timer);
+    }
+    return enabled.flatMap((record) => {
+      const rt = this.runtimes.get(record.id);
+      return rt?.status === "ready" && rt.client ? [{ record, tools: rt.tools ?? [] }] : [];
+    });
   }
 
   hasEnabledConnectors(): boolean {
@@ -418,17 +433,21 @@ export class ConnectorManager implements ConnectorToolPort {
 
   /** Calls a tool. Throws on transport/protocol failure (callers map it to a typed result). */
   async callTool(id: string, name: string, args: Record<string, unknown>): Promise<unknown> {
-    if (!(await this.ensureConnected(id))) throw new Error(this.status(id).error ?? "connector not available");
-    const client = this.runtimes.get(id)?.client;
-    if (!client) throw new Error("connector not available");
+    const client = await this.readyClient(id);
     return client.callTool({ name, arguments: args }, { timeout: this.callTimeout });
   }
 
   async readResource(id: string, uri: string): Promise<unknown> {
+    const client = await this.readyClient(id);
+    return client.readResource({ uri }, { timeout: this.callTimeout });
+  }
+
+  /** The connected client, connecting if needed. Throws with the connector's error when it cannot. */
+  private async readyClient(id: string): Promise<Client> {
     if (!(await this.ensureConnected(id))) throw new Error(this.status(id).error ?? "connector not available");
     const client = this.runtimes.get(id)?.client;
     if (!client) throw new Error("connector not available");
-    return client.readResource({ uri }, { timeout: this.callTimeout });
+    return client;
   }
 
   // ── OAuth (D2) ───────────────────────────────────────────────────────────

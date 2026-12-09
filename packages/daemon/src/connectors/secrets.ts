@@ -56,17 +56,18 @@ export function createKeychainConnectorSecrets(opts: KeychainConnectorSecretsOpt
   const get = opts.keychainGet ?? keychainGetMacOS;
   const set = opts.keychainSet ?? keychainSetMacOS;
   const del = opts.keychainDelete ?? keychainDeleteMacOS;
-  const cache = new Map<string, string>(); // decoded values; process lifetime
+  // Decoded values for the process lifetime; `null` caches a miss so a missing account does not
+  // re-spawn /usr/bin/security (synchronously) on every request. set()/delete() clear the entry.
+  const cache = new Map<string, string | null>();
   return {
     get(account) {
       if (!isConnectorAccount(account)) return undefined;
       const hit = cache.get(account);
-      if (hit !== undefined) return hit;
+      if (hit !== undefined) return hit ?? undefined;
       const r = get(service, account);
-      if (!r.ok) return undefined;
-      const value = Buffer.from(r.value, "base64").toString("utf8");
+      const value = r.ok ? Buffer.from(r.value, "base64").toString("utf8") : null;
       cache.set(account, value);
-      return value;
+      return value ?? undefined;
     },
     async set(account, value) {
       if (!isConnectorAccount(account)) return false;

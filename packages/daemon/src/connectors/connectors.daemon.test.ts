@@ -54,7 +54,8 @@ async function boot(opts: { rounds?: ModelEvent[][]; claudeConfig?: string } = {
   process.env.LLM_PROVIDER = "mock";
   const store = new ConnectorStore({ dataDir, secrets: createMemoryConnectorSecrets(), claudeDesktopConfigPath: opts.claudeConfig ?? join(dataDir, "none.json") });
   let port = 0;
-  const manager = new ConnectorManager({ store, port: () => port });
+  // Generous tools deadline: a cold stdio spawn on a loaded CI box must not drop the fixture's tools.
+  const manager = new ConnectorManager({ store, port: () => port, toolsDeadlineMs: 10_000 });
   const opened: string[] = [];
   const model = scriptedModel(opts.rounds ?? [[{ type: "text", delta: "hi" }, DONE("end")]]);
   const { createBrainProvider } = await import("../providers/brain-provider.js");

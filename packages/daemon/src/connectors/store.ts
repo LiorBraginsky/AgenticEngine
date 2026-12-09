@@ -132,11 +132,23 @@ export class ConnectorStore {
   ): Promise<{ ok: true; record: ConnectorRecord } | StoreError> {
     const id = deriveConnectorId(body.name, new Set(this.connectors.map((c) => c.id)));
     const written: string[] = [];
-    const putSecret = async (account: string, value: string): Promise<SecretRef | null> => {
-      const ok = await this.secrets.set(account, value);
-      if (!ok) return null;
-      written.push(account);
-      return { $secret: account };
+    /** Moves each value to the Keychain (except `inline` names) → `{ $secret }`; null on the first failure. */
+    const putSecrets = async (
+      values: Record<string, string>,
+      account: (name: string) => string,
+      inline: (name: string) => boolean = () => false,
+    ): Promise<Record<string, SecretRef | string> | null> => {
+      const out: Record<string, SecretRef | string> = {};
+      for (const [k, v] of Object.entries(values)) {
+        if (inline(k)) {
+          out[k] = v;
+          continue;
+        }
+        if (!(await this.secrets.set(account(k), v))) return null;
+        written.push(account(k));
+        out[k] = { $secret: account(k) };
+      }
+      return out;
     };
     const rollback = async (): Promise<StoreError> => {
       for (const a of written) await this.secrets.delete(a);
@@ -145,26 +157,14 @@ export class ConnectorStore {
 
     let transport: ConnectorRecord["transport"];
     if (body.transport.type === "stdio") {
-      const env: Record<string, SecretRef | string> = {};
-      for (const [k, v] of Object.entries(body.transport.env ?? {})) {
-        if (NON_SECRET_ENV.has(k)) {
-          env[k] = v;
-          continue;
-        }
-        const ref = await putSecret(envAccount(id, k), v);
-        if (!ref) return rollback();
-        env[k] = ref;
-      }
+      const env = await putSecrets(body.transport.env ?? {}, (k) => envAccount(id, k), (k) => NON_SECRET_ENV.has(k));
+      if (!env) return rollback();
       transport = { type: "stdio", command: body.transport.command, args: body.transport.args ?? [], env };
     } else {
       const url = parseBaseUrl(body.transport.url);
       if (!url.ok) return { ok: false, error: "bad_request", message: `url ${url.detail}` };
-      const headers: Record<string, SecretRef | string> = {};
-      for (const [k, v] of Object.entries(body.transport.headers ?? {})) {
-        const ref = await putSecret(headerAccount(id, k), v);
-        if (!ref) return rollback();
-        headers[k] = ref;
-      }
+      const headers = await putSecrets(body.transport.headers ?? {}, (k) => headerAccount(id, k));
+      if (!headers) return rollback();
       transport = { type: "http", url: url.value.url, headers };
     }
     const record: ConnectorRecord = { id, name: body.name, enabled, source, transport, tools: {} };
@@ -272,7 +272,7 @@ export class ConnectorStore {
             secret_keys: Object.keys(t.env ?? {}).filter((k) => !NON_SECRET_ENV.has(k)),
             exists,
           }
-        : { name, id, transport: { type: "http", url: parseBaseUrl(t.url).ok ? t.url : "" }, secret_keys: Object.keys(t.headers ?? {}), exists };
+        : { name, id, transport: { type: "http", url: t.url }, secret_keys: Object.keys(t.headers ?? {}), exists };
     });
     return { ok: true, candidates };
   }

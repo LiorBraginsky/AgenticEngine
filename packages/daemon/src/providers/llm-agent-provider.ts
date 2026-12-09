@@ -335,12 +335,18 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           }
 
           convo.push({ role: "assistant", content: res.text, toolCalls: res.toolCalls });
-          // hybrid-05: SEQUENTIAL await loop — cap-counting is order-dependent (the shared
-          // turnCtx counters mutate per call), so parallel dispatch is not safe.
+          // Connector calls of this round start together (independent servers; dispatch() counts
+          // its cap synchronously, in call order, and never throws). Memory calls stay a
+          // SEQUENTIAL await loop (hybrid-05): their cap-counting is order-dependent (the shared
+          // turnCtx counters mutate per call). Results keep the model's call order.
+          const connectorCalls = res.toolCalls.map((tu) =>
+            connectorTurn?.handles(tu.name) ? connectorTurn.dispatch(tu.name, tu.input) : undefined,
+          );
           const results: Array<{ callId: string; name: string; content: string }> = [];
-          for (const tu of res.toolCalls) {
-            if (connectorTurn?.handles(tu.name)) {
-              results.push({ callId: tu.id, name: tu.name, content: await connectorTurn.dispatch(tu.name, tu.input) });
+          for (const [i, tu] of res.toolCalls.entries()) {
+            const connectorResult = connectorCalls[i];
+            if (connectorResult) {
+              results.push({ callId: tu.id, name: tu.name, content: await connectorResult });
               continue;
             }
             if (!port || !turnCtx) {

@@ -34,6 +34,8 @@ export class ConnectorOAuthProvider implements OAuthClientProvider {
   authorizationUrl: URL | undefined;
   private verifier: string | undefined;
   private discovery: OAuthDiscoveryState | undefined;
+  /** The parsed Keychain entry; dropped on every write so the next read sees the stored value. */
+  private stored: StoredOAuth | undefined;
 
   constructor(
     private readonly connectorId: string,
@@ -62,6 +64,11 @@ export class ConnectorOAuthProvider implements OAuthClientProvider {
   }
 
   private read(): StoredOAuth {
+    this.stored ??= this.parseStored();
+    return this.stored;
+  }
+
+  private parseStored(): StoredOAuth {
     const raw = this.secrets.get(oauthAccount(this.connectorId));
     if (raw === undefined) return {};
     try {
@@ -73,6 +80,7 @@ export class ConnectorOAuthProvider implements OAuthClientProvider {
   }
 
   private async write(next: StoredOAuth): Promise<void> {
+    this.stored = undefined;
     const ok = await this.secrets.set(oauthAccount(this.connectorId), JSON.stringify(next));
     if (!ok) console.error(`[connectors] could not store OAuth credentials for ${this.connectorId} in the Keychain`);
   }
@@ -120,9 +128,11 @@ export class ConnectorOAuthProvider implements OAuthClientProvider {
   async invalidateCredentials(scope: "all" | "client" | "tokens" | "verifier" | "discovery"): Promise<void> {
     if (scope === "verifier") this.verifier = undefined;
     else if (scope === "discovery") this.discovery = undefined;
-    else if (scope === "all") await this.secrets.delete(oauthAccount(this.connectorId));
-    else {
-      const cur = this.read();
+    else if (scope === "all") {
+      this.stored = undefined;
+      await this.secrets.delete(oauthAccount(this.connectorId));
+    } else {
+      const cur = { ...this.read() };
       if (scope === "tokens") delete cur.tokens;
       else delete cur.client;
       await this.write(cur);

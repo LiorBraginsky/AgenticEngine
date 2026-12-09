@@ -153,3 +153,44 @@ test("the round backstop grows by the connector call cap only when connector too
   expect(requests.at(-1)!.toolChoice).toBe("none");
   expect(calls).toHaveLength(CONNECTOR_CALLS_MAX_PER_TURN);
 });
+
+test("(B) connector calls of one round run concurrently; memory calls stay sequential; results keep call order", async () => {
+  // Each connector call waits on a gate that opens only once BOTH calls have started: sequential
+  // dispatch would deadlock (the deadline below turns that into a failure, not a hang).
+  const started: string[] = [];
+  let open!: () => void;
+  const gate = new Promise<void>((r) => { open = r; });
+  const port: ConnectorToolPort = {
+    hasEnabledConnectors: () => true,
+    listTools: async () => SETS,
+    callTool: async (_id, name, args) => {
+      started.push(name);
+      if (started.length === 2) open();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([gate, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("not concurrent")), 2000); })]);
+      clearTimeout(timer);
+      return { content: [{ type: "text", text: `${name}:${String(args["city"] ?? "")}` }] };
+    },
+    readResource: async () => ({ contents: [] }),
+  };
+  const { client, requests } = scriptedModel([
+    [
+      CALL("c1", "wx__get", { city: "Oslo" }),
+      CALL("m1", "memory_search", { query: "weather" }),
+      CALL("c2", "wx__get", { city: "Rome" }),
+      DONE("tool_use"),
+    ],
+    [TEXT("Done."), DONE("end")],
+  ]);
+  const provider = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: port, memoryActionPort: memoryPort() });
+  const r = await provider.advance(undefined, START);
+  expect(r.ok).toBe(true);
+  expect(started).toEqual(["get", "get"]);
+  const toolMsg = requests[1]!.messages.at(-1)!;
+  expect(toolMsg.role).toBe("tool");
+  if (toolMsg.role === "tool") {
+    expect(toolMsg.results.map((x) => x.callId)).toEqual(["c1", "m1", "c2"]);
+    expect(JSON.parse(toolMsg.results[0]!.content)).toMatchObject({ ok: true, content: "get:Oslo" });
+    expect(JSON.parse(toolMsg.results[2]!.content)).toMatchObject({ ok: true, content: "get:Rome" });
+  }
+});

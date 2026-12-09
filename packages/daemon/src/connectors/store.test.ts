@@ -176,6 +176,36 @@ test("Keychain secrets: value is base64 on the stdin writer, decoded on read, fo
   expect(s.get("connector.x.header.Authorization")).toBeUndefined();
 });
 
+test("(B) Keychain secrets: a missing account is looked up once (cached miss), cleared by set and delete", async () => {
+  const kc = new Map<string, string>();
+  let lookups = 0;
+  const s = createKeychainConnectorSecrets({
+    service: "agentic-engine-test",
+    keychainGet: (_svc, a) => {
+      lookups++;
+      return kc.has(a) ? { ok: true, value: kc.get(a)! } : { ok: false, reason: "missing" };
+    },
+    keychainSet: async (_svc, a, v) => {
+      kc.set(a, v);
+      return { ok: true };
+    },
+    keychainDelete: async (_svc, a) => {
+      kc.delete(a);
+    },
+  });
+  const account = "connector.x.env.API_KEY";
+  expect(s.get(account)).toBeUndefined();
+  expect(s.get(account)).toBeUndefined();
+  expect(lookups).toBe(1);
+  expect(await s.set(account, "sk-ant-test-x")).toBe(true);
+  expect(s.get(account)).toBe("sk-ant-test-x");
+  await s.delete(account);
+  const before = lookups;
+  expect(s.get(account)).toBeUndefined();
+  expect(s.get(account)).toBeUndefined();
+  expect(lookups).toBe(before + 1);
+});
+
 // ── Naming ────────────────────────────────────────────────────────────────
 
 test("deriveConnectorId: slug, 24-char cap, uniqueness suffix, fallback", () => {

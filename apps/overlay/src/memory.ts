@@ -15,12 +15,11 @@
  * re-check on window focus/visibility. This is a read-only STATUS POLL — it never changes
  * window visibility, so it is unrelated to gotchas #33/#34.
  */
-import { invoke } from "@tauri-apps/api/core";
+import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import { createMemoryLiveness, type ShellState } from "./memory-liveness.js";
 import { createMemoryController } from "./memory/controller.js";
 
-const BASE_URL = "http://127.0.0.1:7777";
-const THREADS_URL = `${BASE_URL}/memory/threads`;
+const THREADS_URL = `${DAEMON_HTTP_BASE}/memory/threads`;
 
 function renderBanner(state: ShellState, detail?: string): void {
   const el = document.getElementById("conn-state");
@@ -41,14 +40,14 @@ function el(id: string): HTMLElement {
 
 async function main(): Promise<void> {
   let token: string;
-  try { token = (await invoke<string>("read_auth_token")).trim(); }
+  try { token = await readAuthToken(); }
   catch { renderBanner("no-token"); return; }
   if (!token) { renderBanner("no-token"); return; }
 
   // Read UI (chunk-02): threads list + thread detail. Constructed BEFORE the liveness poll so
   // the banner's per-poll onState result can be forwarded into the controller (Demo-1 fix item 4).
   const controller = createMemoryController({
-    api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token },
+    api: { fetchFn: (u, i) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token },
     els: {
       listView: el("thread-list-view"), detailView: el("thread-view"),
       threadListEl: el("thread-list"), messagesEl: el("messages-container"),

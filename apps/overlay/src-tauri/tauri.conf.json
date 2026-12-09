@@ -69,6 +69,22 @@
         "transparent": false,
         "alwaysOnTop": false,
         "skipTaskbar": false
+      },
+      {
+        "label": "connectors",
+        "url": "connectors.html",
+        "title": "AgenticEngine — Connectors",
+        "width": 640,
+        "height": 640,
+        "minWidth": 480,
+        "minHeight": 400,
+        "resizable": true,
+        "center": true,
+        "visible": false,
+        "decorations": true,
+        "transparent": false,
+        "alwaysOnTop": false,
+        "skipTaskbar": false
       }
     ]
   },

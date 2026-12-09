@@ -1,65 +1,55 @@
 # AgenticEngine
 
-> **Voice in, widgets out.**
-> An open OS-overlay AI agent where plugins ship their own interfaces and users program rituals in natural language.
+> **A voice companion that closes your tasks.**
+> Talk to it like a person. It remembers what you owe, prepares the next step while you are away,
+> and brings it back when you can act. Widgets are its hands.
 
-**Status:** Early concept — pre-implementation. Architecture decided, build not started.
+**Status (December 2026):** working prototype on macOS. Text conversation with real Claude replies
+and a complete, transparent memory system (threads, stable facts, local hybrid retrieval, "forget"
+that really forgets). Voice, the daily loop, MCP Apps widgets and installable packaging are next.
+See the [roadmap](orchestration/docs/roadmap.md).
 
----
+## Read first
 
-## What it is
+| Doc | What it answers |
+|---|---|
+| [Vision](orchestration/docs/vision.md) | What we build, for whom, and what we will not build. The product source of truth. |
+| [Architecture](orchestration/docs/architecture.md) | How it is built today and the target shape. |
+| [Roadmap](orchestration/docs/roadmap.md) | The order of work and the MVP definition. |
+| [ADRs](orchestration/docs/adr/README.md) | Current architecture decisions. |
+| [Memory](orchestration/docs/memory.md) | The shipped memory subsystem. |
+| [Open questions](orchestration/docs/open-questions.md) | What is still undecided. |
+| [Glossary](orchestration/docs/glossary.md) | The words we use. |
+| [Known gotchas](orchestration/docs/known-gotchas.md) | Engineering pitfalls. |
+| [Dev runbook](orchestration/docs/dev-runbook.md) | How to run, test and debug. |
 
-AgenticEngine is a **local-first AI agent platform** that replaces "open another ChatGPT tab" with a thin **OS-overlay** invoked by hotkey. When you ask a question, the agent doesn't write a paragraph back — it generates **interactive widgets** (color pickers, file previews, multi-step forms, image galleries, charts) that you click, dismiss, or compose with.
+## Repository
 
-It is **not** a chatbot. It is **not** a Raycast clone. It is a **new interaction layer between the user and their machine**, where:
+| Path | What |
+|---|---|
+| `packages/daemon` | The Engine (Bun, TypeScript): WebSocket + HTTP on `127.0.0.1:7777`, providers, memory, secrets |
+| `packages/protocol` | Zod schemas for the host ↔ Engine protocol |
+| `apps/overlay` | The Mac host (Tauri 2): input panel, widgets, Memory window, tray |
+| `orchestration/` | Product docs, ADRs and the development process |
 
-- **Input is voice or quick text** (push-to-talk hotkey, or text panel).
-- **Output is ephemeral UI widgets** rendered in the corner of the screen.
-- **Plugins are first-class** — third-party authors and even end users can extend behavior **and** the visual vocabulary.
-- **Rituals** — recurring agentic flows ("every morning at 8am, summarize my calendar") — are programmable in natural language.
+## Quick start (macOS)
 
----
+```bash
+bun install
+bun test && bun run lint:strict && bun run typecheck   # the quality gates
+bun run --cwd packages/daemon keychain-set             # once: store ANTHROPIC_API_KEY in the Keychain
+LLM_PROVIDER=anthropic-api bun run --cwd packages/daemon dev   # terminal A: the Engine
+bun run --cwd apps/overlay tauri dev                    # terminal B: the Mac host (needs Rust)
+```
+Press `⌘⇧Space` and type. Details and Accessibility permission: [apps/overlay/README.md](apps/overlay/README.md).
 
-## Why it might matter
+## Stack
 
-The market is full of "AI chat in a box" products. AgenticEngine bets on three structural differences:
-
-1. **Generative UI as the answer format** — not text, not voice, but tappable, dismissable interactive widgets.
-2. **Plugin authors ship widgets, not just functions** — the ecosystem extends the UX vocabulary, not just the tool list.
-3. **Programmable rituals** — users teach the agent reusable workflows by voice, and those rituals live on as cron-style triggers.
-
-See [`orchestration/docs/concept.md`](orchestration/docs/concept.md) for the full positioning.
-
----
-
-## Quick links
-
-- [Vision](orchestration/docs/vision.md) — the north star
-- [Concept](orchestration/docs/concept.md) — product thesis and 5 pillars of differentiation
-- [Architecture](orchestration/docs/architecture.md) — high-level system shape
-- [Plugin Anatomy](orchestration/docs/plugin-anatomy.md) — what a plugin is, layer by layer
-- [Roadmap](orchestration/docs/roadmap.md) — milestones and MVP definition
-- [Open Questions](orchestration/docs/open-questions.md) — what's still unresolved
-- [Known Gotchas](orchestration/docs/known-gotchas.md) — engineering watch list for later
-- [Glossary](orchestration/docs/glossary.md) — terminology
-- [ADRs](orchestration/docs/adr/) — architecture decision records (0001-0008)
-
----
-
-## Tech stack (decided)
-
-- **Engine runtime:** TypeScript on Bun (Node-compatible fallback)
-- **Transport:** WebSocket on `localhost:7777`
-- **Backend tools:** MCP (Model Context Protocol) servers
-- **UI contract:** Closed-set primitives + custom escape hatch
-- **Frontends:** macOS overlay (Tauri-based for MVP, native Swift later) + web admin tab
-- **STT (voice):** Cloud Whisper API for MVP, local Whisper opt-in
-- **TTS:** Not in MVP
-
-See ADRs in [`orchestration/docs/adr/`](orchestration/docs/adr/) for full reasoning per decision.
-
----
+TypeScript everywhere; Bun runtime; Tauri 2 for the Mac host; SQLite (+ FTS5) for memory; local
+multilingual embeddings via `onnxruntime-web`; Claude via the Anthropic API today, any provider per
+role next ([ADR-0019](orchestration/docs/adr/0019-model-roles-and-provider-layer.md)); MCP and MCP Apps
+for tools and widgets ([ADR-0021](orchestration/docs/adr/0021-widgets-are-mcp-apps.md)).
 
 ## License
 
-TBD. Likely permissive (MIT / Apache-2.0) to encourage plugin ecosystem.
+Not decided yet (see [open questions](orchestration/docs/open-questions.md)).

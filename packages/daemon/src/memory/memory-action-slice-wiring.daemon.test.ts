@@ -12,9 +12,10 @@
  * Uses the REAL daemon (startDaemon on an ephemeral port) with a REAL
  * MemoryStore/WriteGate/RuleBasedScanner/MemoryActionPort. The ONLY stub is
  * the LLM network boundary (a scripted client emitting `tool_use` blocks) —
- * mirrors the pattern in anthropic-api-provider.test.ts / provenance-stamp.daemon.test.ts.
+ * mirrors the pattern in brain-provider.test.ts / provenance-stamp.daemon.test.ts.
  */
 import { test, expect } from "bun:test";
+import { fakeAnthropicFetch } from "../models/testing/fake-anthropic-fetch.js";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
@@ -44,7 +45,7 @@ interface FakeScriptedResponse {
   stop_reason: string;
 }
 
-/** Scriptable fake client mirroring anthropic-api-provider.test.ts's makeScriptedClient,
+/** Scriptable fake client mirroring brain-provider.test.ts's makeScriptedClient,
  *  with a params-capture hook for the "with-facts" test below. */
 function makeScriptedClient(
   responses: FakeScriptedResponse[],
@@ -122,10 +123,10 @@ test("FIX 2: fresh store, NO injected facts, first 'remember X' turn -> memoryAc
     { stop_reason: "end_turn", content: [{ type: "text", text: "Got it." }] },
   ]);
 
-  const { createAnthropicApiProvider } = await import("../providers/anthropic-api-provider.js");
-  const fakeProvider: AgentProvider = createAnthropicApiProvider({
+  const { createBrainProvider } = await import("../providers/brain-provider.js");
+  const fakeProvider: AgentProvider = createBrainProvider({
     apiKey: "sk-ant-fake",
-    client: scriptedClient as never,
+    fetch: fakeAnthropicFetch(scriptedClient), maxRetries: 0,
     memoryActionPort: port,
   });
 
@@ -204,10 +205,10 @@ test("FIX 2: with-facts case -- the '[remembered] 1.' index prefix reaches the p
     },
   );
 
-  const { createAnthropicApiProvider } = await import("../providers/anthropic-api-provider.js");
-  const fakeProvider: AgentProvider = createAnthropicApiProvider({
+  const { createBrainProvider } = await import("../providers/brain-provider.js");
+  const fakeProvider: AgentProvider = createBrainProvider({
     apiKey: "sk-ant-fake",
-    client: scriptedClient as never,
+    fetch: fakeAnthropicFetch(scriptedClient), maxRetries: 0,
     memoryActionPort: port,
   });
 
@@ -222,10 +223,82 @@ test("FIX 2: with-facts case -- the '[remembered] 1.' index prefix reaches the p
 
     // The [remembered] N. index prefix reached the REAL provider call.
     expect(firstCallMessages).toBeDefined();
-    const contents = (firstCallMessages ?? []).map((m) => m.content);
+    // Phase 2 S1: the AI SDK sends text as content blocks and merges consecutive user
+    // messages into one turn (the Messages API merges them the same way), so look at
+    // every text block on the wire.
+    const contents = (firstCallMessages ?? []).flatMap((m) =>
+      typeof m.content === "string" ? [m.content] : (m.content as Array<{ type: string; text?: string }>).map((b) => b.text),
+    );
     expect(contents).toContain("[remembered] 1. favourite colour: blue");
 
     // The ordinal round-tripped through the port: the fact is durably gone.
+    expect(portStore.readFactById(factId)).toBeNull();
+  } finally {
+    server.stop(true);
+    portStore.close();
+    process.env.AGENTIC_DATA_DIR = prevDataDir;
+  }
+});
+
+// Phase 2 S1 (ADR-0019 §3): index.ts turns the memory-action slice on from the provider's
+// CAPABILITY, not from `id === "anthropic-api"`. A provider with another id and a
+// non-Anthropic model must still get the indexed facts and round-trip a forget.
+test("S1: capability, not provider id — a non-Anthropic brain gets the indexed slice and forgets by ordinal", async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "s1-capability-"));
+  const seedStore = new MemoryStore({ dataDir });
+  const seedThreadId = seedStore.createThread("seed");
+  const factId = seedStore.insertFact(
+    {
+      fact: "favourite colour: blue",
+      canonical: "favourite colour: blue",
+      provenance: `thread:${seedThreadId}`,
+      scope: "cross-thread",
+      expiry: null,
+      confidence: 1,
+      authored_by: "machine",
+      topics: [],
+    },
+    "seed",
+  );
+  seedStore.close();
+
+  const prevDataDir = process.env.AGENTIC_DATA_DIR;
+  process.env.AGENTIC_DATA_DIR = dataDir;
+  process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
+  const portStore = new MemoryStore({ dataDir });
+  const scanner = new RuleBasedScanner();
+  const port = new MemoryActionPort(portStore, new WriteGate(portStore, scanner), scanner);
+
+  const { createLlmAgentProvider } = await import("../providers/llm-agent-provider.js");
+  type ModelClient = import("../models/types.js").ModelClient;
+  type ModelRequest = import("../models/types.js").ModelRequest;
+  const requests: ModelRequest[] = [];
+  let call = 0;
+  const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+  const model: ModelClient = {
+    ref: { provider: "not-anthropic", model: "m" },
+    capabilities: { tools: true, streaming: true, promptCaching: false },
+    async *stream(req) {
+      requests.push(structuredClone(req));
+      if (call++ === 0) {
+        yield { type: "tool_call", call: { id: "t1", name: "memory_forget", input: { ordinal: 1, expected_text: "favourite colour: blue" } } };
+        yield { type: "done", stopReason: "tool_use", usage };
+      } else {
+        yield { type: "text", delta: "Forgotten." };
+        yield { type: "done", stopReason: "end", usage };
+      }
+    },
+  };
+  const provider: AgentProvider = createLlmAgentProvider({ id: "some-other-brain", model, memoryActionPort: port });
+
+  const { startDaemon } = await import("../index.js");
+  const server = startDaemon(0, provider);
+  const token = new TokenStore(dataDir).token();
+  try {
+    const envelopes = await runTurn(server.port!, token, "please forget my favourite colour");
+    expect(envelopes.some((e) => e.type === "session_end")).toBe(true);
+    const firstTexts = requests[0]!.messages.flatMap((m) => (m.role === "tool" ? [] : [m.content]));
+    expect(firstTexts).toContain("[remembered] 1. favourite colour: blue");
     expect(portStore.readFactById(factId)).toBeNull();
   } finally {
     server.stop(true);

@@ -1,10 +1,11 @@
 /**
- * cloud-secrets — resolve ANTHROPIC_API_KEY from macOS Keychain (prod) or
+ * cloud-secrets — resolve provider API keys from macOS Keychain (prod) or
  * Bun.env/.env fallback (dev only).
  *
  * ─── Service / account ────────────────────────────────────────────────────
  *   service  : "agentic-engine"
- *   account  : "ANTHROPIC_API_KEY"
+ *   account  : the secret name, one per provider (Phase 2 S2a):
+ *              ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_API_KEY, COMPAT_<NAME>_API_KEY
  *
  * These names MUST match the setup script (packages/daemon/scripts/keychain-set.ts)
  * and the behavioral probe (keychain-prod-probe.ts). A mismatch is the #1 cause
@@ -23,8 +24,9 @@
  * ─── NEVER log the key value (spec §3.8) ─────────────────────────────────
  *
  * ─── Memoization (B1) ─────────────────────────────────────────────────────
- * Successful resolution is cached for the process lifetime — one shell-out per
- * process. Failures are NOT memoized so transient ACL conditions can recover.
+ * Successful resolution is cached per secret name for the process lifetime — one
+ * shell-out per name per process. Failures are NOT memoized so transient ACL
+ * conditions can recover. SecretStore.set() clears that name's memo.
  */
 
 // ── Constants ─────────────────────────────────────────────────────────────
@@ -33,6 +35,36 @@ export const KEYCHAIN_SERVICE = "agentic-engine";
 export const KEYCHAIN_ACCOUNT = "ANTHROPIC_API_KEY";
 
 const FIX_COMMAND = "bun run --cwd packages/daemon keychain-set";
+
+/** API-key secret names. One Keychain account each, under KEYCHAIN_SERVICE. */
+export type ApiKeyName =
+  | "ANTHROPIC_API_KEY"
+  | "OPENAI_API_KEY"
+  | "GOOGLE_API_KEY"
+  | `COMPAT_${string}_API_KEY`;
+
+const API_KEY_NAME = /^(?:(?:ANTHROPIC|OPENAI|GOOGLE)_API_KEY|COMPAT_[A-Z0-9]+(?:_[A-Z0-9]+)*_API_KEY)$/;
+
+/** A named OpenAI-compatible endpoint: lowercase letters and digits, '-' between them. */
+export const COMPAT_ENDPOINT_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** `deep-seek` → `COMPAT_DEEP_SEEK_API_KEY`: the one mapping config and keychain-set share. */
+export function compatSecretName(endpoint: string): ApiKeyName {
+  return `COMPAT_${endpoint.toUpperCase().replaceAll("-", "_")}_API_KEY`;
+}
+
+export function isApiKeyName(name: string): name is ApiKeyName {
+  return API_KEY_NAME.test(name);
+}
+
+/** The `keychain-set` argument that writes this secret (empty for the default, Anthropic). */
+function fixCommandFor(name: ApiKeyName): string {
+  if (name === "ANTHROPIC_API_KEY") return FIX_COMMAND;
+  if (name === "OPENAI_API_KEY") return `${FIX_COMMAND} openai`;
+  if (name === "GOOGLE_API_KEY") return `${FIX_COMMAND} google`;
+  const compat = name.slice("COMPAT_".length, -"_API_KEY".length).toLowerCase().replaceAll("_", "-");
+  return `${FIX_COMMAND} compat:${compat}`;
+}
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -58,7 +90,7 @@ export type ResolveFailure = {
 };
 export type ResolveResult = ResolveSuccess | ResolveFailure;
 
-/** Options for resolveAnthropicKey — allows test injection. */
+/** Options for resolveSecret — allows test injection. */
 export interface ResolveOpts {
   /** Override the Keychain backend (for unit tests). Defaults to the real implementation. */
   keychainGet?: KeychainGetFn;
@@ -72,7 +104,7 @@ export interface ResolveOpts {
   /**
    * Override the Keychain account name looked up by the production keychainGetMacOS
    * implementation. Used ONLY by the real-I/O integration test to target a
-   * random-UUID test account. Never set in production code — defaults to KEYCHAIN_ACCOUNT.
+   * random-UUID test account. Never set in production code — defaults to the secret name.
    */
   account?: string;
 }
@@ -135,7 +167,7 @@ export function _classifyKeychainStderr(
  * This is the macOS-specific backend. A future non-macOS backend slots here
  * beside it without touching the resolver's contract.
  */
-function keychainGetMacOS(service: string, account: string): KeychainResult {
+export function keychainGetMacOS(service: string, account: string): KeychainResult {
   let proc: ReturnType<typeof Bun.spawnSync>;
   try {
     proc = Bun.spawnSync(
@@ -177,82 +209,87 @@ function buildTriedStores(): string[] {
   return stores;
 }
 
-function buildFixHint(reason: "missing" | "acl_denied" | "cli_not_found"): string {
+function buildFixHint(name: ApiKeyName, reason: "missing" | "acl_denied" | "cli_not_found"): string {
   const storesStr = buildTriedStores().join("; ");
+  const fix = fixCommandFor(name);
   switch (reason) {
     case "missing":
-      return (
-        `ANTHROPIC_API_KEY not found in Keychain (tried: ${storesStr}). ` +
-        `Fix: ${FIX_COMMAND}`
-      );
+      return `${name} not found in Keychain (tried: ${storesStr}). Fix: ${fix}`;
     case "acl_denied":
       return (
-        `ANTHROPIC_API_KEY Keychain read was denied (ACL prompt / access denied) ` +
-        `(tried: ${storesStr}). Fix: re-add the key via ${FIX_COMMAND} or grant CLI access in Keychain Access.app`
+        `${name} Keychain read was denied (ACL prompt / access denied) ` +
+        `(tried: ${storesStr}). Fix: re-add the key via ${fix} or grant CLI access in Keychain Access.app`
       );
     case "cli_not_found":
       return (
-        `ANTHROPIC_API_KEY could not be read — /usr/bin/security not found or failed to spawn ` +
-        `(tried: ${storesStr}). Fix: verify macOS installation or ${FIX_COMMAND}`
+        `${name} could not be read — /usr/bin/security not found or failed to spawn ` +
+        `(tried: ${storesStr}). Fix: verify macOS installation or ${fix}`
       );
   }
 }
 
 // ── Memoization ───────────────────────────────────────────────────────────
 
-let _memo: ResolveSuccess | null = null;
+/** Keyed by Keychain service + account, so a test namespace never serves (or poisons) production. */
+const _memo = new Map<string, ResolveSuccess>();
+
+function memoKey(name: ApiKeyName, opts: Pick<ResolveOpts, "service" | "account">): string {
+  return `${opts.service ?? KEYCHAIN_SERVICE}\u0000${opts.account ?? name}`;
+}
 
 /**
  * Reset the memo — for unit tests only (exported as _resetMemo).
  * Never call this in production code.
  */
 export function _resetMemo(): void {
-  _memo = null;
+  _memo.clear();
+}
+
+/**
+ * Drop one item's memo in THIS process (SecretStore.set after a successful write).
+ * A running daemon keeps its own memo: a replaced key takes effect after a daemon restart.
+ */
+export function forgetResolved(name: ApiKeyName, opts: Pick<ResolveOpts, "service" | "account"> = {}): void {
+  _memo.delete(memoKey(name, opts));
 }
 
 // ── Public resolver ───────────────────────────────────────────────────────
 
 /**
- * Resolve the Anthropic API key.
+ * Resolve one provider API key.
  *
  * Resolution order:
- *   1. macOS Keychain (service="agentic-engine", account="ANTHROPIC_API_KEY")
- *   2. Bun.env.ANTHROPIC_API_KEY — ONLY if AGENTIC_ENV === "dev" (C1 gate)
+ *   1. macOS Keychain (service="agentic-engine", account=<name>)
+ *   2. Bun.env[<name>] — ONLY if AGENTIC_ENV === "dev" (C1 gate)
  *
  * Returns a result object — never throws, never logs the key value.
- * Successful results are memoized; failures are not (transient ACL recovery).
+ * Successful results are memoized per Keychain service + account for the process
+ * lifetime; failures are not (transient ACL recovery).
  */
-export function resolveAnthropicKey(opts: ResolveOpts = {}): ResolveResult {
-  // Return memoized success immediately
-  if (_memo) return _memo;
+export function resolveSecret(name: ApiKeyName, opts: ResolveOpts = {}): ResolveResult {
+  const key = memoKey(name, opts);
+  const memo = _memo.get(key);
+  if (memo) return memo;
 
   const get: KeychainGetFn = opts.keychainGet ?? keychainGetMacOS;
   const service = opts.service ?? KEYCHAIN_SERVICE;
-  const account = opts.account ?? KEYCHAIN_ACCOUNT;
+  const account = opts.account ?? name;
   const keychainResult = get(service, account);
 
   if (keychainResult.ok) {
-    const success: ResolveSuccess = {
-      ok: true,
-      key: keychainResult.value,
-      source: "keychain",
-    };
-    _memo = success;
-    console.log("[cloud-secrets] resolved source=keychain");
+    const success: ResolveSuccess = { ok: true, key: keychainResult.value, source: "keychain" };
+    _memo.set(key, success);
+    console.log(`[cloud-secrets] resolved ${name} source=keychain`);
     return success;
   }
 
   // Keychain failed — try .env fallback if dev gate permits
   if (Bun.env.AGENTIC_ENV === "dev") {
-    const envKey = Bun.env.ANTHROPIC_API_KEY;
+    const envKey = Bun.env[name];
     if (envKey && envKey.trim().length > 0) {
-      const success: ResolveSuccess = {
-        ok: true,
-        key: envKey,
-        source: "dotenv",
-      };
-      _memo = success;
-      console.log("[cloud-secrets] resolved source=dotenv (dev)");
+      const success: ResolveSuccess = { ok: true, key: envKey, source: "dotenv" };
+      _memo.set(key, success);
+      console.log(`[cloud-secrets] resolved ${name} source=dotenv (dev)`);
       return success;
     }
   }
@@ -260,8 +297,13 @@ export function resolveAnthropicKey(opts: ResolveOpts = {}): ResolveResult {
   // Both stores failed — build a loud, named failure
   const reason = keychainResult.reason;
   const triedStores = buildTriedStores();
-  const fixHint = buildFixHint(reason);
-  console.error(`[cloud-secrets] resolution failed reason=${reason}`);
+  const fixHint = buildFixHint(name, reason);
+  console.error(`[cloud-secrets] ${name} resolution failed reason=${reason}`);
 
   return { ok: false, reason, triedStores, fixHint };
+}
+
+/** The Anthropic key (account ANTHROPIC_API_KEY — existing Keychain items keep working). */
+export function resolveAnthropicKey(opts: ResolveOpts = {}): ResolveResult {
+  return resolveSecret("ANTHROPIC_API_KEY", opts);
 }

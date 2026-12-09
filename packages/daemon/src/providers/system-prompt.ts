@@ -8,7 +8,7 @@
  * Implements ADR-0012 decisions 1+4 (memory self-awareness); spec §3.1 D1/D2.
  */
 
-// ── Base prompt (verbatim from anthropic-api-provider.ts:29-30) ───────────
+// ── Base prompt (verbatim from brain-provider.ts:29-30) ───────────
 
 export const BASE_SYSTEM_PROMPT =
   "You are a concise assistant rendered in a small desktop overlay. Keep replies short.";

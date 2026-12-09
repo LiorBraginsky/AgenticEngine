@@ -1,7 +1,7 @@
 ---
 title: Dev Runbook
 status: living-document
-last-major-update: 2026-05-31
+last-major-update: 2026-12-08
 tags: [dev, debugging, commands, cheatsheet]
 ---
 
@@ -9,13 +9,13 @@ tags: [dev, debugging, commands, cheatsheet]
 
 **Purpose:** the "how did I do that again?" cheatsheet. Practical commands for running, verifying, and debugging the engine locally — grouped by the question you're actually asking, not by theory. Add to it whenever you figure something out the hard way.
 
-> Repo layout: `packages/daemon` (Bun WS server), `packages/protocol` (frozen contract), `apps/overlay` (Tauri frontend). Runtime: Bun. Daemon listens on `127.0.0.1:7777` (loopback only).
+> Repo layout: `packages/daemon` (Bun WS server), `packages/protocol` (guarded wire contract), `apps/overlay` (Tauri frontend). Runtime: Bun. Daemon listens on `127.0.0.1:7777` (loopback only).
 
 ---
 
 ## Verify / build (the gate commands)
 
-Run from repo root. These are what "green" means before any chunk is done.
+Run from repo root. These are what "green" means before any change is done (CI runs the same).
 
 | Question | Command |
 |---|---|
@@ -34,7 +34,16 @@ cd packages/daemon && bun run dev
 ```
 - Prints `listening on ws://127.0.0.1:7777` when up.
 - Leave the terminal open — it's a long-running process. `Ctrl+C` to stop.
-- Sessions are **in-memory** — stopping the daemon loses nothing on disk; just restart it.
+- Live sessions are in memory; memory (threads, facts) persists in SQLite under the data dir (`AGENTIC_DATA_DIR`). Restarting is safe.
+
+**Real model instead of the mock** (macOS): store the key once in the Keychain, then select the
+provider:
+```bash
+cd packages/daemon && bun run keychain-set          # prompts for ANTHROPIC_API_KEY
+LLM_PROVIDER=anthropic-api bun run dev
+```
+Without `LLM_PROVIDER` the daemon uses the mock agent; without a key, memory falls back to the
+no-LLM distiller.
 
 **Quick manual round-trip** (separate terminal, daemon running):
 ```bash
@@ -124,6 +133,6 @@ The window must be **visible** during a spike so "window appeared but no log" (c
 
 ## Related
 
-- [[known-gotchas]] — engineering watch-list (e.g. #31 CSWSH / Origin-allowlist)
-- [[architecture]] — daemon + WS + frontends shape
-- [[adr/0003-local-daemon-ws-architecture]] — loopback, allowlist, Origin rationale
+- [[known-gotchas]] — engineering watch-list
+- [[architecture]] — Engine + hosts shape
+- [[adr/0013-daemon-memory-write-http-surface-caller-auth]] — token + Origin allowlist

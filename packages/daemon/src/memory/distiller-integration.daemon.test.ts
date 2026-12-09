@@ -3,7 +3,7 @@
  * observable, and lossless integrity.
  *
  * All tests use real SQLite, real daemon, no mocks for store/injection-point/provider.
- * The ONLY mock is the LLM clientFactory (Strike-4: no real API call in tests).
+ * The ONLY fake is the LLM HTTP endpoint (Strike-4: no real API call in tests).
  *
  * v2-03 CHANGES:
  *   - FixedMarkerProvider RETIRED — swap-proof test rewritten to the delta+stability
@@ -30,7 +30,7 @@ import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { SmartDistillerProvider } from "./providers/smart-distiller-provider.js";
 import { registerDistiller } from "./distiller-registration.js";
 import { TokenStore } from "./token-store.js";
-import type Anthropic from "@anthropic-ai/sdk";
+import { fakeAnthropicOpts, wireText, type FakeAnthropicClient } from "../models/testing/fake-anthropic-fetch.js";
 
 // ─── Shared daemon (tests 5.1, 5.2, 5.3 drive WS turns) ───────────────────
 let sharedDataDir: string;
@@ -360,20 +360,20 @@ test("lossless: distill/re-dismiss cycle does not alter messages or mutations", 
   store.close();
 });
 
-// ─── Smart provider integration tests (stub clientFactory) ───────────────────
+// ─── Smart provider integration tests (fake LLM endpoint) ───────────────────
 //
 // ALL smart tests below use FRESH isolated stores — never the sharedDataDir.
 //
-// The ONLY mock is the LLM clientFactory (Strike-4: no real API call in tests).
+// The ONLY fake is the LLM HTTP endpoint (Strike-4: no real API call in tests).
 // Everything else — store, scanner, hook, registration path — is real SQLite.
 //
 // Delta echo-stub: returns a JSON array of FactOps (op:"new", one per [role|id] line).
 // This matches the v2-03 DistillDelta port (parseOps parser).
 
-/** Build a deterministic delta echo-stub Anthropic client.
+/** Build a deterministic delta echo-stub Anthropic endpoint.
  * Parses NEW TAIL text lines like [role|id] content and returns FactOps (op:"new").
  * Throws if asked to throw (throwError=true). */
-function makeEchoStub(opts: { throwError?: boolean } = {}): Anthropic {
+function makeEchoStub(opts: { throwError?: boolean } = {}): FakeAnthropicClient {
   return {
     messages: {
       create: async (params: { messages: { role: string; content: string }[] }) => {
@@ -381,7 +381,7 @@ function makeEchoStub(opts: { throwError?: boolean } = {}): Anthropic {
           throw new Error("echo-stub: simulated LLM failure");
         }
         // Parse the tail text from the user message content (NEW TAIL section)
-        const userContent = params.messages[0]?.content ?? "";
+        const userContent = wireText(params.messages[0]?.content);
         const lines = userContent.split("\n");
         const ops: { op: string; fact: string; canonical: string; topics: string[] }[] = [];
         for (const line of lines) {
@@ -402,7 +402,7 @@ function makeEchoStub(opts: { throwError?: boolean } = {}): Anthropic {
         };
       },
     },
-  } as unknown as Anthropic;
+  } as unknown as FakeAnthropicClient;
 }
 
 // ─── Test: swap-proof (delta+stability contract — both providers) ─────────────
@@ -441,7 +441,7 @@ test("swap-proof (delta+stability): DumbTail + Smart (stub) — both produce Dis
   // Now switch to smart (echo-stub) and add a new message — proves both providers
   // honor the delta port on the same store.
   const smartHook = new ConsolidationHook(store);
-  const smart = new SmartDistillerProvider({ client: makeEchoStub() });
+  const smart = new SmartDistillerProvider(fakeAnthropicOpts(makeEchoStub()));
   registerDistiller(smartHook, store, smart, new RuleBasedScanner());
 
   store.appendMessages(t, [{ role: "user", content: "new smart fact" }], "s2");
@@ -466,7 +466,7 @@ test("smart quarantine-survives-summarization: quarantined source never appears 
   const dir = mkdtempSync(join(tmpdir(), "mq03-smart-quarantine-"));
   const store = new MemoryStore({ dataDir: dir });
   const hook = new ConsolidationHook(store);
-  const smart = new SmartDistillerProvider({ client: makeEchoStub() });
+  const smart = new SmartDistillerProvider(fakeAnthropicOpts(makeEchoStub()));
   registerDistiller(hook, store, smart, new RuleBasedScanner());
 
   const t = store.createThread();
@@ -492,7 +492,7 @@ test("smart forget-survives (Ruling 2): source-forget keeps the fact across a re
   const store = new MemoryStore({ dataDir: dir });
   const gate = new WriteGate(store, new RuleBasedScanner());
   const hook = new ConsolidationHook(store);
-  const smart = new SmartDistillerProvider({ client: makeEchoStub() });
+  const smart = new SmartDistillerProvider(fakeAnthropicOpts(makeEchoStub()));
   registerDistiller(hook, store, smart, new RuleBasedScanner());
 
   const t = store.createThread();
@@ -538,7 +538,7 @@ test("smart failure-keeps-projection: throwing stub => prior facts INTACT, disti
   const hook = new ConsolidationHook(store);
 
   // Seed a prior fact with the echo-stub smart provider
-  const smart = new SmartDistillerProvider({ client: makeEchoStub() });
+  const smart = new SmartDistillerProvider(fakeAnthropicOpts(makeEchoStub()));
   const hook2 = new ConsolidationHook(store);
   registerDistiller(hook2, store, smart, new RuleBasedScanner());
   const tPrior = store.createThread();
@@ -547,7 +547,7 @@ test("smart failure-keeps-projection: throwing stub => prior facts INTACT, disti
   expect(store.readDistilledFacts(50).some((f) => f.fact.includes("prior smart fact"))).toBe(true);
 
   // Now register a THROWING smart provider
-  const throwingSmart = new SmartDistillerProvider({ client: makeEchoStub({ throwError: true }) });
+  const throwingSmart = new SmartDistillerProvider(fakeAnthropicOpts(makeEchoStub({ throwError: true })));
   registerDistiller(hook, store, throwingSmart, new RuleBasedScanner());
 
   const t = store.createThread();
@@ -692,7 +692,7 @@ test("thread-level provenance fact is durably deleted after forget (FixedMarker 
 
 /** Scripted stub: first call emits the seed fact; second call emits a new op
  * whose canonical matches the already-inserted seed. */
-function makeDedupStub(): Anthropic {
+function makeDedupStub(): FakeAnthropicClient {
   let callCount = 0;
   return {
     messages: {
@@ -708,14 +708,14 @@ function makeDedupStub(): Anthropic {
         return { content: [{ type: "text", text: JSON.stringify(ops) }], stop_reason: "end_turn" };
       },
     },
-  } as unknown as Anthropic;
+  } as unknown as FakeAnthropicClient;
 }
 
 test("v2-07 E-b dedup guard: second new op with same canonical is a no-op (no duplicate row)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "mq07-dedup-"));
   const store = new MemoryStore({ dataDir: dir });
   const hook = new ConsolidationHook(store);
-  const smart = new SmartDistillerProvider({ client: makeDedupStub() });
+  const smart = new SmartDistillerProvider(fakeAnthropicOpts(makeDedupStub()));
   registerDistiller(hook, store, smart, new RuleBasedScanner());
 
   // Thread 1: seed the name fact
@@ -758,7 +758,7 @@ test("v2-07 E-b dedup guard: second new op with same canonical is a no-op (no du
 //     fact/canonical text are byte-identical (replace/merge would have rewritten it).
 
 /** Scripted stub for the cited connector-variant case (v2-08 refined-B). */
-function makeConnectorDedupStub(secondCanonical: string): Anthropic {
+function makeConnectorDedupStub(secondCanonical: string): FakeAnthropicClient {
   let callCount = 0;
   return {
     messages: {
@@ -774,7 +774,7 @@ function makeConnectorDedupStub(secondCanonical: string): Anthropic {
         return { content: [{ type: "text", text: JSON.stringify(ops) }], stop_reason: "end_turn" };
       },
     },
-  } as unknown as Anthropic;
+  } as unknown as FakeAnthropicClient;
 }
 
 test("v2-08 refined-B (a) cited case: connector variant new op is a no-op (count stays 1, FTS=DF)", async () => {
@@ -782,7 +782,7 @@ test("v2-08 refined-B (a) cited case: connector variant new op is a no-op (count
   const store = new MemoryStore({ dataDir: dir });
   const hook = new ConsolidationHook(store);
   // Use connector-variant canonical — "favorite color is blue" vs seed "favorite color blue"
-  const smart = new SmartDistillerProvider({ client: makeConnectorDedupStub("favorite color is blue") });
+  const smart = new SmartDistillerProvider(fakeAnthropicOpts(makeConnectorDedupStub("favorite color is blue")));
   registerDistiller(hook, store, smart, new RuleBasedScanner());
 
   // Thread 1: seed the colour fact (raw connector-free canonical)
@@ -833,7 +833,7 @@ test("v2-08 refined-B (b) hazard: negation variant is NOT suppressed (count beco
   const store = new MemoryStore({ dataDir: dir });
   const hook = new ConsolidationHook(store);
   // Hazard: second op emits "favorite color is not blue" — must NOT be suppressed
-  const smart = new SmartDistillerProvider({ client: makeConnectorDedupStub("favorite color is not blue") });
+  const smart = new SmartDistillerProvider(fakeAnthropicOpts(makeConnectorDedupStub("favorite color is not blue")));
   registerDistiller(hook, store, smart, new RuleBasedScanner());
 
   // Thread 1: seed
@@ -873,12 +873,12 @@ test("v2-08 refined-B (b) hazard: negation variant is NOT suppressed (count beco
  * The delay ensures the distill from thread A is still "in-flight" when
  * thread B's beginTurn fires — the whenIdle wait must block B's retrieve
  * until A's distill commits. */
-function makeDelayedEchoStub(delayMs: number): Anthropic {
+function makeDelayedEchoStub(delayMs: number): FakeAnthropicClient {
   return {
     messages: {
       create: async (params: { messages: { role: string; content: string }[] }) => {
         // Parse the tail text and produce ops (same logic as makeEchoStub)
-        const userContent = params.messages[0]?.content ?? "";
+        const userContent = wireText(params.messages[0]?.content);
         const lines = userContent.split("\n");
         const ops: { op: string; fact: string; canonical: string; topics: string[] }[] = [];
         for (const line of lines) {
@@ -900,7 +900,7 @@ function makeDelayedEchoStub(delayMs: number): Anthropic {
         };
       },
     },
-  } as unknown as Anthropic;
+  } as unknown as FakeAnthropicClient;
 }
 
 test("v2-07: overlapping-dismiss — thread B retrieve INCLUDES thread A's in-flight fact (whenIdle blocks until distill commits)", async () => {
@@ -910,7 +910,7 @@ test("v2-07: overlapping-dismiss — thread B retrieve INCLUDES thread A's in-fl
   const store = new MemoryStore({ dataDir: dir });
   const gate = new WriteGate(store, new RuleBasedScanner());
   const hook = new ConsolidationHook(store);
-  const smart = new SmartDistillerProvider({ client: makeDelayedEchoStub(DELAY_MS) });
+  const smart = new SmartDistillerProvider(fakeAnthropicOpts(makeDelayedEchoStub(DELAY_MS)));
 
   // registerDistiller returns { whenIdle } — the hook that signals distill completion.
   const { whenIdle } = registerDistiller(hook, store, smart, new RuleBasedScanner());

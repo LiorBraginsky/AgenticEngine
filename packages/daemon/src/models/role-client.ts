@@ -6,6 +6,7 @@ import type { ModelClient, ModelRole } from "./types.js";
 import { createAnthropicModelClient } from "./adapters/anthropic.js";
 import { createOpenAICompatModelClient } from "./adapters/openai-compat.js";
 import { createGoogleModelClient } from "./adapters/google.js";
+import { createOpenAIModelClient } from "./adapters/openai.js";
 import { roleTarget, type RoleTarget, type SupportedProvider } from "./config.js";
 import { withCostRecording } from "./cost.js";
 import type { StallWatchOptions } from "./adapters/stall-watch.js";
@@ -34,6 +35,7 @@ const BUILDERS: Readonly<Record<SupportedProvider, (target: RoleTarget, transpor
     return createOpenAICompatModelClient({ ...transport, ref: t.ref, endpoint: t.endpoint, secret: t.secret, tools: t.tools });
   },
   google: (t, transport) => createGoogleModelClient({ ...transport, model: t.ref.model }),
+  openai: (t, transport) => createOpenAIModelClient({ ...transport, model: t.ref.model }),
 };
 
 /** A role whose config is unusable: every call fails with the config error, nothing is sent. */

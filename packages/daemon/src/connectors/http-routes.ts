@@ -12,9 +12,11 @@ import { z } from "zod";
 import { preflightResponse, withCors } from "../cors.js";
 import { isOriginAllowed } from "../origin.js";
 import type { TokenStore } from "../memory/token-store.js";
-import { askRefusal } from "./connector-plane.js";
+import { boundAppToolResult } from "./connector-plane.js";
+import { APPROVE_TOOL, DENY_TOOL } from "./approval-card.js";
 import type { ConnectorManager } from "./manager.js";
-import { APP_CALL_DEADLINE_MS, effectivePolicy } from "./manager.js";
+import { APP_CALL_DEADLINE_MS } from "./manager.js";
+import { ENGINE_CONNECTOR_ID } from "./naming.js";
 import { OAUTH_CALLBACK_PATH } from "./oauth.js";
 import type { ConnectorStore } from "./store.js";
 import { AddConnectorBody, CONNECTOR_ID_RE, PatchConnectorBody } from "./types.js";
@@ -55,6 +57,7 @@ const AppsCallBody = z.object({
   arguments: z.record(z.unknown()),
 });
 const OpenLinkBody = z.object({ url: z.string().min(1).max(8192) });
+const ApprovalArgs = z.object({ approval_id: z.string().uuid() }).strict();
 
 function err(status: number, error: string, message?: string): Response {
   return Response.json(message ? { error, message } : { error }, { status });
@@ -210,28 +213,44 @@ async function route(req: Request, url: URL, deps: ConnectorsHttpDeps): Promise<
   return err(404, "not_found");
 }
 
-/** D4 call route: the tool must belong to that connector and its policy must be `auto` NOW. */
+/**
+ * D4 call route: the tool must belong to that connector and its policy must be `auto` NOW.
+ * Connector "engine" is the Engine's own approval card (ADR-0022 §5), handled by engineCall.
+ */
 async function appsCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHttpDeps): Promise<Response> {
-  const { store, manager } = deps;
-  const rec = store.get(body.connector_id);
-  if (!rec) return err(404, "not_found");
-  if (!rec.enabled) return err(403, "not_allowed", "this connector is turned off in Settings → Connectors");
-  // One deadline for connecting + the call, so the overlay's client timeout can exceed it.
-  const start = Date.now();
-  if (!(await manager.readyWithin(rec.id, APP_CALL_DEADLINE_MS))) {
-    return err(502, "call_failed", manager.status(rec.id).error ?? "the connector did not connect in time");
+  if (body.connector_id === ENGINE_CONNECTOR_ID) return engineCall(body, deps);
+  const r = await deps.manager.callChecked(body.connector_id, body.tool_name, body.arguments, {
+    allowAsk: false,
+    deadlineMs: APP_CALL_DEADLINE_MS,
+  });
+  if (r.ok) return Response.json({ result: r.result });
+  if (r.error === "not_found") return err(404, "not_found");
+  if (r.error === "not_allowed") return err(403, "not_allowed", r.message);
+  // The connector's own error text stays in the daemon log (callChecked logs it).
+  return err(502, "call_failed");
+}
+
+/**
+ * The approval card's buttons: `approve` runs the ORIGINAL pending call (connector, tool and
+ * arguments as the model asked, re-checked now: enabled, still its tool, policy ask or auto,
+ * never off); `deny` drops it. Single use: the approval is taken before anything runs, so a
+ * double click cannot run it twice. Unknown or expired id → 404.
+ */
+async function engineCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHttpDeps): Promise<Response> {
+  if (body.tool_name !== APPROVE_TOOL && body.tool_name !== DENY_TOOL) return err(404, "not_found");
+  const args = ApprovalArgs.safeParse(body.arguments);
+  if (!args.success) return err(400, "bad_body", "approval_id must be a UUID");
+  const gate = deps.manager.approvals;
+  const approval = gate.pending.take(args.data.approval_id);
+  if (!approval) return err(404, "not_found", "this approval has expired or was already answered");
+  if (body.tool_name === DENY_TOOL) {
+    console.log(`[connectors] approval declined on the card: ${approval.connectorId}/${approval.toolName}`);
+    return Response.json({ result: { content: [{ type: "text", text: "Cancelled. Nothing ran." }] } });
   }
-  const tool = manager.cachedTools(rec.id)?.find((t) => t.name === body.tool_name);
-  if (!tool) return err(404, "not_found");
-  const policy = effectivePolicy(rec, tool);
-  if (policy !== "auto") {
-    return err(403, "not_allowed", askRefusal(tool.name));
-  }
-  try {
-    const result = await manager.callTool(rec.id, tool.name, body.arguments, { timeoutMs: APP_CALL_DEADLINE_MS - (Date.now() - start) });
-    return Response.json({ result });
-  } catch (e: unknown) {
-    console.error(`[connectors-http] ${rec.id}/${tool.name} app call failed:`, e instanceof Error ? e.message.slice(0, 200) : String(e));
-    return err(502, "call_failed");
-  }
+  console.log(`[connectors] approval granted on the card: ${approval.connectorId}/${approval.toolName}`);
+  const r = await gate.run(approval, APP_CALL_DEADLINE_MS);
+  if (r.ok) return Response.json({ result: boundAppToolResult(r.result) });
+  if (r.error === "not_found") return err(404, "not_found", r.message);
+  if (r.error === "not_allowed") return err(403, "not_allowed", r.message);
+  return err(502, "call_failed", "the action did not run successfully");
 }

@@ -33,7 +33,13 @@ import { MEMORY_ACTIONS_MAX_PER_TURN, MEMORY_SEARCH_MAX_PER_TURN } from "../memo
 import { buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
 import { memDebug, previewStr } from "../memory/debug-log.js";
 import { complete } from "../models/complete.js";
-import { CONNECTOR_CALLS_MAX_PER_TURN, ConnectorTurn, refusal, type ConnectorToolPort } from "../connectors/connector-plane.js";
+import {
+  CONNECTOR_CALLS_MAX_PER_TURN,
+  ConnectorTurn,
+  refusal,
+  resolveSpokenApproval,
+  type ConnectorToolPort,
+} from "../connectors/connector-plane.js";
 import type { ModelClient, ModelMessage } from "../models/types.js";
 
 // ── Pure formatters (functional core) ─────────────────────────────────────
@@ -294,9 +300,20 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       );
       const memorySection = renderMemorySection(facts);
       const basePrompt = composeSystemPrompt(useMemory, includeSearch);
-      const systemPromptText = memorySection ? `${basePrompt}\n\n${memorySection}` : basePrompt;
+      // ADR-0022 §5: a short yes/no to this thread's ONE pending approval is resolved by the
+      // daemon before the model runs (the model can never approve); the outcome reaches the
+      // model as a note whose connector output is wrapped as UNTRUSTED DATA.
+      const gate = connectorPort?.approvals;
+      const spoken = gate ? await resolveSpokenApproval(gate, hooks?.threadId, inbound.text ?? "") : undefined;
+      if (spoken) console.log(`[connectors] approval ${spoken.kind} by the user's reply: ${spoken.approval.connectorId}/${spoken.approval.toolName}`);
+      const approvalSection = spoken
+        ? `## Pending action answered\nThe user's message answers the approval card for a connector action. The Engine has already handled it (you do not need to call the tool): ${spoken.note}`
+        : "";
+      const systemPromptText = [basePrompt, memorySection, approvalSection].filter((x) => x.length > 0).join("\n\n");
       // Phase 3a D3: the connector plane (never throws; no enabled connector ⇒ no tools).
-      const connectorTurn = connectorPort ? await ConnectorTurn.open(connectorPort) : undefined;
+      const connectorTurn = connectorPort
+        ? await ConnectorTurn.open(connectorPort, hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {})
+        : undefined;
       const connectorTools = connectorTurn?.tools ?? [];
       const useTools = useMemory || connectorTools.length > 0;
       // stable across rounds
@@ -431,7 +448,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         // Defensive: ShowTextArgs.safeParse rejected the content (never-throw discipline).
         return fail("show_text args validation failed");
       }
-      // Phase 3a D4: at most one show_app (the last app-bearing connector call), before show_text.
+      // Phase 3a D4: at most one show_app (an approval card, else the last app-bearing call), before show_text.
       const outbound = withShowApp(textEnvelopes, session_id, await connectorTurn?.showApp());
 
       const nextState: ProviderSessionState = {

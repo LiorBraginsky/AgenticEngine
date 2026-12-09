@@ -68,9 +68,16 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     paint();
     // Send only the user's edits on top of the latest server copy (see merge.ts), so a change
     // made elsewhere since this screen loaded (e.g. presence from the panel) is kept.
-    let toSave = draft;
+    // A write landing between this GET and the PUT can still be lost (no version check yet).
     const latest = await loadSettings(deps.api);
-    if (latest.kind === "ok" && view) toSave = mergeEdits(view.settings, draft, latest.view.settings);
+    if (latest.kind !== "ok" || !view) {
+      // Never fall back to a blind overwrite of the whole draft.
+      ui.saving = false;
+      if (latest.kind !== "ok") ui.conn = latest.kind;
+      paint();
+      return;
+    }
+    const toSave = mergeEdits(view.settings, draft, latest.view.settings);
     const r = await saveSettings(deps.api, toSave);
     ui.saving = false;
     if (r.kind === "ok") {
@@ -81,6 +88,11 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       ui.conn = "connected";
       deps.onSaved?.(structuredClone(r.view.settings));
     } else if (r.kind === "invalid") {
+      // Show what was actually sent (the user's edits on the latest copy), so an issue in a
+      // field changed elsewhere is visible and fixable here.
+      view = latest.view;
+      draft = toSave;
+      ui.dirty = isDirty();
       ui.issues = r.issues;
     } else {
       ui.conn = r.kind;

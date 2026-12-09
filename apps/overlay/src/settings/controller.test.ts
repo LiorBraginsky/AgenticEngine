@@ -260,3 +260,45 @@ test("Save keeps a presence change made elsewhere while another field was being 
   expect(saved).toHaveLength(1);
   expect(saved[0]!.presence.mode).toBe("voice-only");
 });
+
+test("Save does not PUT when the fresh GET fails (no blind overwrite)", async () => {
+  let failGet = false;
+  const puts: string[] = [];
+  const view = sampleView();
+  const fetchFn = (_url: string, init?: RequestInit): Promise<Response> => {
+    if (init?.method === "PUT") {
+      puts.push(String(init.body));
+      return Promise.resolve(new Response(JSON.stringify(view), { status: 200 }));
+    }
+    return failGet ? Promise.reject(new Error("down")) : Promise.resolve(new Response(JSON.stringify(view), { status: 200 }));
+  };
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root });
+  await c.load();
+  change(root, "replyLanguage", "uk");
+  failGet = true;
+  await clickSave(root);
+  expect(puts).toHaveLength(0);
+  expect(c.draft()!.voice.replyLanguage).toBe("uk");
+});
+
+test("a rejected merged save shows the merged settings, including the field changed elsewhere", async () => {
+  let server = sampleView();
+  const fetchFn = (_url: string, init?: RequestInit): Promise<Response> => {
+    if (init?.method === "PUT") {
+      return Promise.resolve(new Response(JSON.stringify({ error: "invalid", issues: ['models.fast: endpoint "ollama" is not defined'] }), { status: 400 }));
+    }
+    return Promise.resolve(new Response(JSON.stringify(server), { status: 200 }));
+  };
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root });
+  await c.load();
+  q<HTMLButtonElement>(root, '[data-endpoint="ollama"] button.secondary').click();
+  server = { ...server, settings: { ...server.settings, models: { ...server.settings.models, fast: "openai-compat:qwen3:8b@ollama" } } };
+  await clickSave(root);
+  expect(c.draft()!.models.fast).toBe("openai-compat:qwen3:8b@ollama");
+  expect(c.draft()!.endpoints).toEqual({});
+  expect(root.textContent).toContain('endpoint "ollama" is not defined');
+});

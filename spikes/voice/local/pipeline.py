@@ -42,7 +42,13 @@ IN_RATE = 16000
 OUT_RATE = 24000
 BARGE_MIN_S = 0.2  # sustained voice needed to interrupt the assistant
 PAUSE_S = 0.2  # a short pause: start transcribing and thinking speculatively
-TURN_DONE = float(os.environ.get("SPIKE_TURN_THRESHOLD", "0.7"))  # Smart Turn: end the turn at the pause
+TURN_DONE = float(os.environ.get("SPIKE_TURN_THRESHOLD", "0.9"))  # Smart Turn: end the turn at the pause
+# When Smart Turn thinks the user is not done, wait longer in silence before ending the turn.
+# Lior's live run (2026-12-09): turns ended by silence at turnProb 0.3-0.5 cut "Okay, і ще одне, ..."
+# in half; turns at 0.84 cut "Hold on, I'm not finished yet". Complete phrases scored 0.93-0.99.
+UNSURE_SILENCE_S = 0.8  # Smart Turn 0.5 .. TURN_DONE
+DOUBT_SILENCE_S = 1.2  # Smart Turn under 0.5
+CONTINUE_S = 2.5  # speech this soon after a turn ended, while we answer, continues that turn
 
 # ---------------------------------------------------------------- VAD
 
@@ -255,7 +261,24 @@ class FastThenWhisper:
         return self.whisper.transcribe(audio, prior)
 
 
+class PerLanguage:
+    """Speech-to-text chosen by the session's reply language: the language the user mostly speaks.
+
+    The map is configuration, so a better model for one language is a one-line change. Lior's live
+    run (2026-12-09): Parakeet UK gave plain WER 9% uk and 11% en, but 37% on Russian (it writes
+    Russian with Ukrainian letters), so Russian sessions use Whisper."""
+
+    MAP = {"uk": "parakeet-uk", "en": "parakeet-uk", "ru": "whisper-turbo"}
+
+    def __init__(self):
+        self.models = {name: STT[name]() for name in sorted(set(self.MAP.values()))}
+
+    def transcribe(self, audio: np.ndarray, prior: str = "") -> tuple[str, str]:
+        return self.models[self.MAP.get(prior, "parakeet-uk")].transcribe(audio, prior)
+
+
 STT = {
+    "per-language": lambda: PerLanguage(),
     "parakeet-uk": ParakeetUK,
     "fast-then-whisper": FastThenWhisper,
     "parakeet-v3": ParakeetMLX,
@@ -459,6 +482,8 @@ class Turn:
         self.end_at = 0.0
         self.ended_by = ""
         self.turn_prob: float | None = None
+        self.audio: np.ndarray | None = None
+        self.history_at: int | None = None  # len(history) before this turn added to it
 
 
 class Session:
@@ -469,6 +494,7 @@ class Session:
         self.tts = tts
         self.brain = None
         self.vad = SileroVAD() if args.vad == "silero" else EnergyVAD()
+        self.vad_end_default = self.vad.end_silence
         self.buf: list[np.ndarray] = []
         self.pre: list[np.ndarray] = []  # ~300 ms before VAD start
         self.history: list[dict] = []
@@ -476,6 +502,8 @@ class Session:
         self.spec: Turn | None = None  # a reply started at a pause, waiting for the turn to end
         self.speaking_until = 0.0
         self.barged = False
+        self.last_turn: Turn | None = None
+        self.carry: np.ndarray | None = None  # audio of a turn the user is still continuing
         # The reply language (the page's language select): the voice and the answer stay in it for
         # the whole session, whatever mix of languages the user speaks.
         self.reply_lang = "uk"
@@ -513,6 +541,7 @@ class Session:
             self.buf = self.pre + self.buf
             self.pre = []
             self.barged = False
+            self.vad.end_silence = self.vad_end_default
         # Barge-in: the user has talked for BARGE_MIN_S while we generate or speak. One noisy frame
         # (a cough, a click, our own echo) must not cut the answer off, so wait for sustained voice.
         busy = (self.reply_task and not self.reply_task.done()) or now < self.speaking_until
@@ -522,11 +551,22 @@ class Session:
                 self.reply_task.cancel()
             self.speaking_until = 0.0
             heard_ms = round((now - self.vad.speech_started) * 1000)
-            await self.send({"serverContent": {"interrupted": True}, "spikeBarge": {"voiceMs": heard_ms}})
+            barge = {"voiceMs": heard_ms}
+            last = self.last_turn
+            if last is not None and last.audio is not None and self.vad.speech_started - last.end_at < CONTINUE_S:
+                # We ended their turn too early: they are still talking. Take that turn back and
+                # answer the whole thing once they finish.
+                self.carry = last.audio
+                if last.history_at is not None:
+                    del self.history[last.history_at :]
+                self.last_turn = None
+                barge["continued"] = True
+            await self.send({"serverContent": {"interrupted": True}, "spikeBarge": barge})
         if ev == "pause":
             # Start transcribing and thinking now; nothing is said until the turn is confirmed.
-            audio = np.concatenate(self.buf)
+            audio = self.with_carry(np.concatenate(self.buf))
             self.spec = Turn()
+            self.spec.audio = audio
             self.spec.task = asyncio.create_task(self.reply(audio, self.spec))
             if self.args.turn == "smart":
                 p = smart_turn().predict_endpoint(audio, sample_rate=IN_RATE).probability
@@ -535,21 +575,37 @@ class Session:
                     self.vad.force_end()
                     self.buf = []
                     self.confirm(now, "smartTurn")
+                else:
+                    self.vad.end_silence = UNSURE_SILENCE_S if p >= 0.5 else DOUBT_SILENCE_S
         elif ev == "resume" and self.spec:
             self.spec.task.cancel()  # they kept talking: throw the guess away
             self.spec = None
         elif ev == "drop":
             self.buf = []
+            self.carry = None
         elif ev == "end":
             audio = np.concatenate(self.buf) if self.buf else np.zeros(0, dtype=np.float32)
+            audio = self.with_carry(audio)
             self.buf = []
+            if self.spec and self.spec.audio is not None and audio.size > self.spec.audio.size:
+                self.spec.audio = audio
             if not self.spec:  # no pause was seen (energy VAD): start the reply now
                 self.spec = Turn()
+                self.spec.audio = audio
                 self.spec.task = asyncio.create_task(self.reply(audio, self.spec))
             self.confirm(now, "silence")
 
+    def with_carry(self, audio: np.ndarray) -> np.ndarray:
+        """Prepend the turn the user is continuing, with a short gap, so STT hears one utterance."""
+        if self.carry is None:
+            return audio
+        return np.concatenate([self.carry, np.zeros(IN_RATE // 5, dtype=np.float32), audio])
+
     def confirm(self, now: float, by: str) -> None:
         turn, self.spec = self.spec, None
+        self.vad.end_silence = self.vad_end_default
+        self.carry = None
+        self.last_turn = turn
         turn.end_at = now
         turn.ended_by = by
         turn.gate.set()
@@ -588,6 +644,7 @@ class Session:
 
     async def speak(self, text, lang, stages, turn, sentences, t1) -> None:
         await self.send({"serverContent": {"inputTranscription": {"text": text}}})
+        turn.history_at = len(self.history)
         self.history.append({"role": "user", "text": text})
         stages["endedBy"] = turn.ended_by
         if turn.turn_prob is not None:
@@ -626,7 +683,7 @@ class Session:
 async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=4321)
-    ap.add_argument("--stt", choices=sorted(STT), default="parakeet-uk")
+    ap.add_argument("--stt", choices=sorted(STT), default="per-language")
     ap.add_argument("--vad", choices=["silero", "energy"], default="silero")
     ap.add_argument("--turn", choices=["smart", "silence"], default="smart", help="end a turn early with Smart Turn")
     ap.add_argument("--tts", choices=sorted(TTS), default="holos")

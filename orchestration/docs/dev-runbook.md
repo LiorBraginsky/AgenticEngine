@@ -123,6 +123,46 @@ The window must be **visible** during a spike so "window appeared but no log" (c
 
 ---
 
+## Build the Mac app (one `.app` with the Engine inside)
+
+Prerequisites once: Rust (`rustup`), Bun 1.x, Xcode command line tools.
+
+```bash
+git pull && bun install --frozen-lockfile
+bun run build:app
+open apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
+```
+- `build:app` compiles the daemon into one binary (`packages/daemon/scripts/build-sidecar.ts`),
+  then runs `tauri build --bundles app` with `src-tauri/tauri.bundle.conf.json`, which puts it at
+  `overlay.app/Contents/MacOS/agentic-daemon`. Unsigned; built locally, so Gatekeeper does not
+  block it.
+- The app starts the daemon on launch and stops it on Quit. If a daemon already listens on
+  `:7777` (a `bun run dev` in a terminal), the app uses that one and starts none, so quit the dev
+  daemon first when you want to test the bundled one.
+- Daemon output: `~/.agentic-engine/logs/daemon.log` (previous run: `daemon.log.1`).
+  `tail -f ~/.agentic-engine/logs/daemon.log` while testing.
+- The bundled daemon reads API keys from the Keychain only (no `.env`): `bun run --cwd
+  packages/daemon keychain-set` once. The first read may show a Keychain prompt: "Always Allow".
+- Settings (model, provider) come from the Settings window (`~/.agentic-engine/settings.json`);
+  a Finder-launched app does not see your shell's env vars.
+
+**Morning check (what "works" means):**
+1. No daemon running: `lsof -nP -iTCP:7777 -sTCP:LISTEN` prints nothing.
+2. Open the app. Within a few seconds the tray shows ● and `lsof` shows `agentic-daemon`.
+3. `⌘⇧Space`, ask something, get an answer.
+4. Tray → Quit. `lsof` is empty again.
+5. Crash case: open the app, `pkill -9 overlay`; within ~2 s `agentic-daemon` is gone too.
+
+Quit can take a few seconds (up to 10) when the last conversation is still being distilled
+into memory: the app waits for it. After a crash, the old daemon needs ~2 s to notice and stops
+itself; reopen the app after that, or it may attach to the daemon that is shutting down.
+
+**If something fails:** the tray stays ○ → read `daemon.log`; "address in use" → an old daemon
+holds 7777 (`lsof` shows its pid, `kill` it); the panel shows an auth error → the token file
+`~/.agentic-engine/auth-token` is missing, so the daemon did not start (see the log).
+
+---
+
 ## Tauri gotchas hit so far
 
 - **`failed to open icon .../icons/icon.png`** at build — Tauri's `generate_context!` macro needs `src-tauri/icons/icon.png` even if `tauri.conf.json` `"icon"` is `[]`. Fix: generate a full icon set from any 1024×1024 PNG — `bunx @tauri-apps/cli icon <source>.png` — then list the outputs in `tauri.conf.json` `bundle.icon`. (Hit 2026-05-30, walking-skeleton 02b-i spike.)

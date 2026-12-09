@@ -40,6 +40,32 @@ export interface VoiceModel {
   license: string;
   isDefault: boolean;
   note?: string;
+  /** Hugging Face source; absent for a system voice (nothing to download). */
+  source?: { repo: string; include?: string[] };
+}
+
+/** GET /settings/voice-models (daemon settings/http-routes.ts `voiceModelsView`). */
+export type ModelState =
+  | { state: "builtin" }
+  | { state: "installed"; bytes: number }
+  | { state: "missing"; bytes: number }
+  | { state: "queued"; bytes: number }
+  | { state: "downloading"; bytes: number }
+  | { state: "failed"; bytes: number; detail: string };
+
+export interface VoiceHelper {
+  id: string;
+  label: string;
+  sizeMb: number;
+  license: string;
+}
+
+export interface VoiceModelsView {
+  canDownload: boolean;
+  inUse: string[];
+  models: VoiceModel[];
+  helpers: VoiceHelper[];
+  states: Record<string, ModelState>;
 }
 
 export interface ProviderEntry {

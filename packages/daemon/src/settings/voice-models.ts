@@ -6,6 +6,9 @@
  *   <cache>/models--<org>--<name>/refs/main names a snapshot; every `include` pattern matches a
  *   file in it (a whole-repo source needs a weights file); no blob is still being written
  *   (`*.incomplete` touched in the last 10 minutes: an older one is a leftover and ignored).
+ * Limit: "each pattern matches a file" is weaker than "every file is there" (one shard of
+ * several, or a whole repo with one weights file). A download this library ran exits 0 only
+ * when complete; the gap is an interrupted or outside download, which the worker then reports.
  * The cache root follows huggingface_hub: HF_HUB_CACHE, else HF_HOME/hub, else
  * XDG_CACHE_HOME/huggingface/hub, else ~/.cache/huggingface/hub.
  *
@@ -236,7 +239,8 @@ export const HF_HUB_REQUIREMENT = "huggingface_hub==2.6.0";
 const SNAPSHOT_PY = "import sys\nfrom huggingface_hub import snapshot_download\nsnapshot_download(sys.argv[1], allow_patterns=sys.argv[2:] or None)\n";
 
 export function downloadArgv(source: HfSource, uv = "uv"): string[] {
-  return [uv, "run", "--no-project", "--quiet", "--with", HF_HUB_REQUIREMENT, "python", "-I", "-c", SNAPSHOT_PY, source.repo, ...(source.include ?? [])];
+  // --no-config: no uv.toml/pyproject.toml from the cwd or its parents can redirect the index.
+  return [uv, "run", "--no-project", "--no-config", "--quiet", "--with", HF_HUB_REQUIREMENT, "python", "-I", "-c", SNAPSHOT_PY, source.repo, ...(source.include ?? [])];
 }
 
 const DOWNLOAD_TIMEOUT_MS = 60 * 60 * 1000;

@@ -21,7 +21,7 @@ export interface VoiceModel {
   label: string;
   /** Languages it handles. STT input is never locked to one of them (ADR-0020 decision 4). */
   languages: readonly VoiceLanguage[];
-  /** Approximate download size in MB; 0 when unknown or nothing to download. */
+  /** Approximate download size in MB (Hugging Face file sizes, 2026-12-09); 0 when nothing to download. */
   sizeMb: number;
   license: string;
   /** The default for its stage (per language for TTS). */
@@ -47,7 +47,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     stage: "stt",
     label: "Parakeet TDT 0.6B v3 (Ukrainian fine-tune)",
     languages: ["uk", "en", "ru"],
-    sizeMb: 640,
+    sizeMb: 2510,
     license: "CC-BY-4.0",
     isDefault: true,
     note: "Default. Ukrainian, English and English words inside Ukrainian.",
@@ -62,7 +62,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     stage: "stt",
     label: "Whisper large-v3-turbo",
     languages: ["uk", "en", "ru"],
-    sizeMb: 1600,
+    sizeMb: 1615,
     license: "MIT",
     isDefault: false,
     note: "Better Russian, about 0.6 s slower.",
@@ -73,7 +73,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     stage: "tts",
     label: "HolosTTS (Ukrainian)",
     languages: ["uk"],
-    sizeMb: 0,
+    sizeMb: 540,
     license: "to be confirmed",
     note: "The shipped Ukrainian voice must be one we have the rights to (ADR-0020).",
     isDefault: true,
@@ -84,7 +84,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     stage: "tts",
     label: "Kokoro (English)",
     languages: ["en"],
-    sizeMb: 330,
+    sizeMb: 345,
     license: "Apache-2.0",
     isDefault: true,
     source: { repo: "mlx-community/Kokoro-82M-bf16" },
@@ -94,7 +94,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     stage: "tts",
     label: "Qwen3-TTS (Russian)",
     languages: ["ru"],
-    sizeMb: 1200,
+    sizeMb: 1900,
     license: "Apache-2.0",
     isDefault: true,
     source: { repo: "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16" },
@@ -124,8 +124,8 @@ export interface VoiceHelper {
 }
 
 export const VOICE_HELPERS: readonly VoiceHelper[] = [
-  { id: "silero-vad", label: "Silero VAD (hears when you speak)", sizeMb: 0, license: "MIT", source: { repo: "mlx-community/silero-vad" } },
-  { id: "smart-turn-v3", label: "Smart Turn v3 (hears when you finished)", sizeMb: 0, license: "BSD-2-Clause", source: { repo: "mlx-community/smart-turn-v3" } },
+  { id: "silero-vad", label: "Silero VAD (hears when you speak)", sizeMb: 2, license: "MIT", source: { repo: "mlx-community/silero-vad" } },
+  { id: "smart-turn-v3", label: "Smart Turn v3 (hears when you finished)", sizeMb: 32, license: "BSD-2-Clause", source: { repo: "mlx-community/smart-turn-v3" } },
 ];
 
 export function voiceModel(id: string): VoiceModel | undefined {

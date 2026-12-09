@@ -195,10 +195,10 @@ test("the subprocess env carries no API keys or tokens", () => {
 
 test("argv: repo and patterns are arguments, never part of the code string", () => {
   const argv = downloadArgv({ repo: "org/name", include: ["a/*.json", "b"] });
-  expect(argv.slice(0, 9)).toEqual(["uv", "run", "--no-project", "--quiet", "--with", HF_HUB_REQUIREMENT, "python", "-I", "-c"]);
+  expect(argv.slice(0, 10)).toEqual(["uv", "run", "--no-project", "--no-config", "--quiet", "--with", HF_HUB_REQUIREMENT, "python", "-I", "-c"]);
   expect(HF_HUB_REQUIREMENT).toMatch(/^huggingface_hub==\d+\.\d+\.\d+$/);
-  expect(argv[9]).not.toContain("org/name");
-  expect(argv.slice(10)).toEqual(["org/name", "a/*.json", "b"]);
+  expect(argv[10]).not.toContain("org/name");
+  expect(argv.slice(11)).toEqual(["org/name", "a/*.json", "b"]);
 });
 
 /** A stand-in for uv: records its argv and env under $HOME, exits with the given code. */

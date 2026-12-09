@@ -49,16 +49,20 @@ describe("buildInjector", () => {
 
   // ── 2c chunk-02: MemoryActionPort DI wiring (ADR-0016 decision 3) ─────────
 
-  it("(v) LLM_PROVIDER='anthropic-api' with NO memoryActionPort dep returns the byte-identical singleton", () => {
-    const active = buildInjector({ LLM_PROVIDER: "anthropic-api" });
-    expect(active.id).toBe("anthropic-api");
+  it("(v) LLM_PROVIDER='llm' with NO memoryActionPort dep returns the byte-identical singleton", () => {
+    const active = buildInjector({ LLM_PROVIDER: "llm" });
+    expect(active.id).toBe("llm");
     expect(active).toBe(anthropicApiProvider);
   });
 
-  it("(vi) LLM_PROVIDER='anthropic-api' WITH a memoryActionPort dep returns a distinct anthropic-api instance (the port was threaded through construction)", () => {
+  it("(v-b) the old LLM_PROVIDER='anthropic-api' is an alias for the same provider", () => {
+    expect(buildInjector({ LLM_PROVIDER: "anthropic-api" })).toBe(anthropicApiProvider);
+  });
+
+  it("(vi) LLM_PROVIDER='anthropic-api' WITH a memoryActionPort dep returns a distinct llm instance (the port was threaded through construction)", () => {
     const memoryActionPort = freshMemoryActionPort();
     const active = buildInjector({ LLM_PROVIDER: "anthropic-api" }, { memoryActionPort });
-    expect(active.id).toBe("anthropic-api");
+    expect(active.id).toBe("llm");
     expect(active).not.toBe(anthropicApiProvider);
   });
 

@@ -98,7 +98,8 @@ to Q-a and Q-b.
   AGENTIC_PROVIDER_OLLAMA_BASE_URL=http://127.0.0.1:11434/v1
   ```
   Format `provider:model[@endpointName]`.
-  - A base URL is accepted only if it is `https://…` or loopback `http://127.0.0.1|localhost|[::1]`.
+  - A base URL is accepted only if it is `https://…` or loopback `http://127.0.0.1|[::1]`
+    (`localhost` is rejected, per Terms; corrected during S2b).
     Anything else is rejected with a named error and the default is used.
   - The endpoint name picks the secret `COMPAT_<NAME>_API_KEY`. Loopback endpoints need no key.
 - **Capabilities per model are static.** A table says whether a model supports tools; it is read

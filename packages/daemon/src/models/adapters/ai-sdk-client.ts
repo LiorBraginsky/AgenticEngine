@@ -38,6 +38,12 @@ export interface AiSdkVendor {
   maxRetries?: number;
   /** Whole-request deadline, retries included. Default DEFAULT_REQUEST_TIMEOUT_MS. */
   timeoutMs?: number;
+  /**
+   * How a forced final answer (`toolChoice: "none"`) is sent. "tool_choice" (default) keeps
+   * the tools and sends tool_choice none. "drop_tools" leaves the tools out of that request,
+   * for servers that ignore tool_choice (Ollama's OpenAI-compatible API does).
+   */
+  forcedFinal?: "tool_choice" | "drop_tools";
 }
 
 /** A stalled stream (half-open connection, silent proxy) must end, not hang its caller. */
@@ -104,6 +110,8 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
       }
       const useCache = req.cacheSystem === true && vendor.systemCacheOptions !== undefined;
       const deadline = AbortSignal.timeout(vendor.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
+      const forcedFinal = req.toolChoice === "none";
+      const sendTools = (req.tools?.length ?? 0) > 0 && !(forcedFinal && vendor.forcedFinal === "drop_tools");
       try {
         const result = streamText({
           model: built.model,
@@ -111,8 +119,8 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
             ? { role: "system", content: req.system, providerOptions: vendor.systemCacheOptions as never }
             : req.system,
           messages: toAiMessages(req.messages),
-          ...(req.tools?.length ? { tools: toAiTools(req.tools) } : {}),
-          ...(req.tools?.length && req.toolChoice === "none" ? { toolChoice: "none" as const } : {}),
+          ...(sendTools ? { tools: toAiTools(req.tools ?? []) } : {}),
+          ...(sendTools && req.toolChoice === "none" ? { toolChoice: "none" as const } : {}),
           maxOutputTokens: req.maxTokens,
           maxRetries: vendor.maxRetries ?? 2,
           // The SDK's default onError prints the raw error, which carries the full request

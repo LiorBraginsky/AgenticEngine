@@ -1,9 +1,9 @@
 /**
- * anthropic-api-provider.ts — the brain on Anthropic (Phase 2 spec S1).
+ * anthropic-api-provider.ts — the brain provider (Phase 2 spec S1, S2b).
  *
- * Since S1 this is a thin composition: the generic LlmAgentProvider loop over the
- * Anthropic ModelClient adapter. The id stays "anthropic-api" so LLM_PROVIDER and
- * existing scripts keep working; S2 generalizes selection to per-role config.
+ * A thin composition: the generic LlmAgentProvider loop over the `brain` role's
+ * ModelClient, whatever vendor serves it (AGENTIC_MODEL_BRAIN). Its id is "llm"; the
+ * injector keeps "anthropic-api" as an alias so existing scripts and env keep working.
  */
 import type { AgentProvider } from "./provider.js";
 import type { ResolveOpts } from "../secrets/cloud-secrets.js";
@@ -30,10 +30,14 @@ export interface AnthropicProviderOptions {
   memoryActionPort?: MemoryActionPort;
 }
 
+export const LLM_PROVIDER_ID = "llm";
+/** Older LLM_PROVIDER value, still accepted (spec S2 terms). */
+export const LLM_PROVIDER_ALIAS = "anthropic-api";
+
 export function createAnthropicApiProvider(opts: AnthropicProviderOptions = {}): AgentProvider {
   const { modelClient, memoryActionPort, ...transport } = opts;
   return createLlmAgentProvider({
-    id: "anthropic-api",
+    id: LLM_PROVIDER_ID,
     model: modelClient ? withCostRecording(modelClient, "brain") : createRoleModelClient("brain", transport),
     ...(memoryActionPort ? { memoryActionPort } : {}),
   });

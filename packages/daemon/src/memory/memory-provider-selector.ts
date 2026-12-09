@@ -15,8 +15,11 @@ const REGISTRY = new Map<string, MemoryProvider>([
  * supply a fake resolver; production callers pass nothing (defaults to the real
  * key of the memory role's vendor, resolveMemoryRoleKey). */
 export interface BuildMemoryProviderOpts {
-  resolveKey?: () => ResolveResult;
+  resolveKey?: () => MemoryRoleKey;
 }
+
+/** A resolved key, a failure with its fix hint, or `key: null` when the vendor needs none (loopback). */
+export type MemoryRoleKey = ResolveResult | { ok: true; key: null };
 
 /**
  * Build a SmartDistillerProvider when MEMORY_PROVIDER=smart and a key is resolvable.
@@ -26,7 +29,7 @@ export interface BuildMemoryProviderOpts {
  * `"smart"` is NOT in the static REGISTRY map — it requires key resolution at
  * build-time and is never zero-arg constructible from the map.
  */
-function buildSmartProvider(resolveKey: () => ResolveResult): MemoryProvider | null {
+function buildSmartProvider(resolveKey: () => MemoryRoleKey): MemoryProvider | null {
   const resolved = resolveKey();
   if (!resolved.ok) {
     console.error(
@@ -35,19 +38,21 @@ function buildSmartProvider(resolveKey: () => ResolveResult): MemoryProvider | n
     );
     return null;
   }
-  return new SmartDistillerProvider({ apiKey: resolved.key });
+  return new SmartDistillerProvider(resolved.key === null ? {} : { apiKey: resolved.key });
 }
 
 /**
  * Phase 2 S2a: the key the memory role's vendor needs (not always Anthropic's).
- * The distiller is Anthropic-only until S2b; SUPPORTED_PROVIDERS keeps the two in step.
+ * A loopback endpoint needs no key (`key: null`); the distiller's role client builds the
+ * matching adapter (models/role-client.ts).
  * Exported for tests (opts is the Keychain test seam).
  */
 export function resolveMemoryRoleKey(
   env: Record<string, string | undefined> = Bun.env,
   opts: ResolveOpts = {},
-): ResolveResult {
-  return resolveSecret(roleSecretName("memory", env), opts);
+): MemoryRoleKey {
+  const name = roleSecretName("memory", env);
+  return name === null ? { ok: true, key: null } : resolveSecret(name, opts);
 }
 
 /**

@@ -28,7 +28,13 @@
  * echoes, or logs the key value (not even its length).
  *
  * ─── Exact invocation command ────────────────────────────────────────────────
- *   LLM_PROVIDER=anthropic-api bun run packages/daemon/scripts/memory-action-tool-probe.ts
+ *   LLM_PROVIDER=llm bun run packages/daemon/scripts/memory-action-tool-probe.ts
+ *
+ * Phase 2 S2b: both scenarios run on whatever serves the brain role, e.g. local Ollama:
+ *   AGENTIC_MODEL_BRAIN=openai-compat:qwen3:8b@ollama \
+ *   AGENTIC_PROVIDER_OLLAMA_BASE_URL=http://127.0.0.1:11434/v1 AGENTIC_MODEL_TOOLS=1 \
+ *   LLM_PROVIDER=llm bun run packages/daemon/scripts/memory-action-tool-probe.ts
+ * (On openai-compat the forced final round sends no tools; scenario 2 checks that shape.)
  *
  * ─── What success looks like ──────────────────────────────────────────────────
  *   [memory-action-tool-probe] key resolved (source=keychain)
@@ -76,13 +82,11 @@ import { MemoryActionPort } from "../src/memory/memory-action-port.js";
 import { createAnthropicApiProvider } from "../src/providers/anthropic-api-provider.js";
 import type { ProviderSessionState } from "../src/providers/provider.js";
 import { complete } from "../src/models/complete.js";
-import { createRoleModelClient } from "../src/models/role-client.js";
+import { createRoleBaseClient, createRoleModelClient } from "../src/models/role-client.js";
 import type { ModelMessage } from "../src/models/types.js";
 import { MEMORY_ACTION_TOOLS_PARAM, serializeToolResult } from "../src/providers/memory-action-tools.js";
 import { composeSystemPrompt } from "../src/providers/system-prompt.js";
-import { createAnthropicModelClient } from "../src/models/adapters/anthropic.js";
 import { observeModelClient } from "../src/models/observe.js";
-import { roleModelRef } from "../src/models/config.js";
 
 function assert(condition: boolean, label: string, detail?: string): void {
   if (!condition) {
@@ -148,7 +152,7 @@ try {
   let replyTextSoFar = "";
   const provider = createAnthropicApiProvider({
     memoryActionPort: port,
-    modelClient: observeModelClient(createAnthropicModelClient({ model: roleModelRef("brain").model }), {
+    modelClient: observeModelClient(createRoleBaseClient("brain"), {
       onRequest: (req) => {
         // Log any OUTBOUND tool results (the loop's 2nd+ call).
         const last = req.messages[req.messages.length - 1];

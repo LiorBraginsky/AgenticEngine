@@ -135,12 +135,12 @@ const SESSION_START_INBOUND: Extract<ProviderInput, { type: "session_start" }> =
 
 // ── (v) id assertion ───────────────────────────────────────────────────────
 
-test("anthropicApiProvider.id === 'anthropic-api'", async () => {
+test("anthropicApiProvider.id === 'llm' (S2b rename; 'anthropic-api' stays an injector alias)", async () => {
   const provider = createAnthropicApiProvider({
     apiKey: "sk-ant-test",
     fetch: fakeAnthropicFetch(makeTextClient("hello")), maxRetries: 0,
   });
-  expect(provider.id).toBe("anthropic-api");
+  expect(provider.id).toBe("llm");
   // THIN port — no `kind` field
   expect("kind" in provider).toBe(false);
 });

@@ -104,3 +104,23 @@ test("the default key resolver asks the Keychain for the memory role vendor's ac
   expect(reads).toEqual(["ANTHROPIC_API_KEY"]);
   _resetMemo();
 });
+
+test("a loopback memory role needs no key: resolver says key null and the smart provider is built (S2b)", async () => {
+  const { resolveMemoryRoleKey, buildMemoryProvider } = await import("./memory-provider-selector.js");
+  const reads: string[] = [];
+  const env = {
+    AGENTIC_MODEL_MEMORY: "openai-compat:qwen3:8b@ollama",
+    AGENTIC_PROVIDER_OLLAMA_BASE_URL: "http://127.0.0.1:11434/v1",
+  };
+  expect(
+    resolveMemoryRoleKey(env, {
+      keychainGet: (_s, account) => {
+        reads.push(account);
+        return { ok: false, reason: "missing" };
+      },
+    }),
+  ).toEqual({ ok: true, key: null });
+  expect(reads).toEqual([]);
+  process.env["MEMORY_PROVIDER"] = "smart";
+  expect(buildMemoryProvider({ resolveKey: () => ({ ok: true, key: null }) }).id).toBe("smart");
+});

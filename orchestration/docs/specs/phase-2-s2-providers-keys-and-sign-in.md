@@ -1,6 +1,6 @@
 ---
 title: "Phase 2 S2: per-provider keys, non-Anthropic adapters, subscription sign-in"
-status: draft (awaiting Lior)
+status: draft v2 (pre-mortem addressed; awaiting Lior)
 date: 2026-12-09
 lane: heavy
 parent: specs/phase-2-portable-core-and-model-layer.md
@@ -37,11 +37,26 @@ implements: [adr/0019-model-roles-and-provider-layer]
 |---|---|---|---|
 | S2a | `SecretStore` + one Keychain account per provider; generalized key resolver; `keychain-set <provider>` | heavy | Keychain |
 | S2b | OpenAI-compatible adapter (OpenAI, DeepSeek, Qwen, Kimi, Ollama, LM Studio) + role config with `baseUrl` | heavy | new network egress |
-| S2c | "Sign in with ChatGPT" plan usage: OAuth (PKCE, loopback redirect), tokens in Keychain, Responses API adapter | heavy | auth, tokens, a new loopback listener |
+| S2c | "Sign in with ChatGPT" plan usage: OpenAI's open-source OAuth flow (dynamic registration), tokens in Keychain, plan-usage Responses adapter | heavy | auth, tokens, a new loopback listener |
 | S2d | Google (Gemini) adapter | light, once S2a/S2b are in | only config + adapter |
 
-The order follows decision D4. S2a always comes first. S2c depends on an external step that is
-Lior's alone (below).
+Order (D4): S2a → S2b → S2c → S2d. S2c starts only after its spikes (below) and Lior's answers
+to Q-a and Q-b.
+
+## Terms (one meaning each)
+
+- **vendor**: the `provider` part of a model ref (`anthropic`, `openai-compat`, `chatgpt`,
+  `google`). **AgentProvider** stays the `LLM_PROVIDER` id (`mock`, `anthropic-api`). S2 renames
+  the `anthropic-api` AgentProvider to `llm` with `anthropic-api` kept as an alias, so the demo
+  does not need `LLM_PROVIDER=anthropic-api` while the brain runs on Ollama.
+- **model ref**: `vendor:model[@endpoint]`. Parsing: split at the **first** `:` and the **last**
+  `@`; the endpoint name matches `[a-z0-9-]+`. Model ids may contain `:` (`qwen3:8b`); a model id
+  containing `@` must be written with an explicit endpoint.
+- **loopback**: the IP literals `127.0.0.1` and `[::1]` only, everywhere (base URLs and the OAuth
+  redirect). `localhost` is rejected, as OpenAI also requires for the redirect.
+- **session** (for limits or flags): one WS connection.
+- **plan usage cost**: `estUsd: null` plus `billing: "plan"` in the cost record; `0` is only for
+  local models.
 
 ## S2a: secrets per provider
 
@@ -49,20 +64,25 @@ Lior's alone (below).
   ```ts
   interface SecretStore {
     get(name: SecretName): SecretResult;              // never throws; no value in errors or logs
-    set(name: SecretName, value: string): SetResult;  // CLI only; the daemon never writes keys
+    set(name: SecretName, value: string): SetResult;  // writers: CLI scripts; the daemon only for CHATGPT_OAUTH refresh (S2c)
     has(name: SecretName): boolean;
   }
   type SecretName = "ANTHROPIC_API_KEY" | "OPENAI_API_KEY" | "GOOGLE_API_KEY"
     | `COMPAT_${Uppercase<string>}_API_KEY`          // one per named OpenAI-compatible endpoint
-    | "CHATGPT_OAUTH";                                 // S2c: JSON {refresh, access, expiresAt, hostId}
+    | "CHATGPT_OAUTH"                                  // S2c: JSON, see S2c
+    | "CHATGPT_HOST_ID";                               // S2c: stable per host, survives sign-out
   ```
 - **Mac adapter.** Keychain service `agentic-engine`, one account per `SecretName`. Existing
   `ANTHROPIC_API_KEY` items keep working with no migration. The `/usr/bin/security` call keeps
   argument arrays. Values are never passed on the command line when writing: `security
   add-generic-password -w` reads from stdin in the CLI script, as `keychain-set` already does.
 - `.env` stays dev-only (`AGENTIC_ENV=dev`), with the same names.
-- `resolveAnthropicKey` becomes `resolveSecret(name)`. The memo is kept per name. A failure
-  message names the account and the fix (`bun run keychain-set openai`), never the value.
+- `resolveAnthropicKey` becomes `resolveSecret(name)`. The success memo is kept per name for API
+  keys only; `CHATGPT_OAUTH` is never memoized (it rotates), and `set()` clears that name's memo.
+  A failure message names the account and the fix (`bun run keychain-set openai`), never the value.
+- **Memory selector** (`memory/memory-provider-selector.ts:60`) stops checking
+  `ANTHROPIC_API_KEY`. It asks whether the **memory role's vendor** can run: a resolvable secret
+  for that vendor, or a loopback endpoint that needs none. Otherwise dumb-tail, as today.
 - **Tests:** a fake Keychain getter per name; names that do not cross over; a key never appears
   in any log line (spy on `console.*`); existing Anthropic precedence tests unchanged.
 
@@ -81,10 +101,12 @@ Lior's alone (below).
   - A base URL is accepted only if it is `https://…` or loopback `http://127.0.0.1|localhost|[::1]`.
     Anything else is rejected with a named error and the default is used.
   - The endpoint name picks the secret `COMPAT_<NAME>_API_KEY`. Loopback endpoints need no key.
-- **Capabilities per model.** A small table says whether a model supports tools. A model without
-  tools runs the brain without memory actions; the capability switch from S1 already handles
-  that. Unknown models default to `tools: true` and degrade on the first tool-call error to
-  "no tools" for the session, with a log line.
+- **Capabilities per model are static.** A table says whether a model supports tools; it is read
+  once when the client is built, like today's `supportsMemoryActions` (`llm-agent-provider.ts`)
+  and `memoryActionsActive` (`index.ts:128`). There is **no runtime degradation**: switching tools
+  off mid-run would leave ordinal prefixes in the prompt that the model can no longer act on.
+  Unknown models default to `tools: false`; `AGENTIC_MODEL_TOOLS=1` opts in. A model enters the
+  table with `tools: true` only after the probe and eval below pass.
 - **Cost.** Prices are added for the chosen models. Local models record `estUsd: 0`. Unknown
   models record `null`, which is what happens today.
 - **Fallback (ADR-0019 §6).** A role whose provider has no key fails like a missing Anthropic key
@@ -93,45 +115,93 @@ Lior's alone (below).
 - **Tests:** contract tests run every adapter through the same scripted cases (text, tool round,
   forced final, errors, timeout) against a fake HTTP endpoint for each dialect. A daemon WS test
   covers a non-Anthropic brain with memory tools.
+- **Spike before code (Lior's Mac, free):** `memory-action-tool-probe` against Ollama `qwen3:8b`,
+  both scenarios. The forced final (tool history + `tool_choice: none`) is proven only on
+  Anthropic so far, and Ollama may ignore `tool_choice`. If it does, the adapter drops `tools` on
+  the forced round for that vendor and a test pins it.
 
 ## S2c: Sign in with ChatGPT (plan usage)
 
-Facts checked 2026-12-09 (OpenAI developer docs `developers.openai.com/siwc`, help article
-20001542):
-- It is an OAuth flow. The scopes include `chatgpt.tokens.use.direct` (spend plan allowance) and
-  `offline_access`.
-- Access tokens last 1 hour. Refresh tokens last 30 days and renew on use.
-- Requests go to the **Responses API** with streaming. Some API features are not available
-  ("preview limitations").
-- Each environment needs a persistent **host ID**.
-- Plan usage is documented for **open-source and locally hosted apps**. Paid or remotely hosted
-  products go through an interest form. AgenticEngine today is a public repo running locally,
-  which matches the documented case. A paid hosted tier later would need OpenAI's agreement.
-- The user controls a per-app weekly cap and can disconnect at any time. Plus plans share a
-  5-hour window across apps.
+Contract, from OpenAI's open-source docs, checked 2026-12-09 by the pre-mortem
+([sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in),
+[inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference),
+[preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)):
+
+- **Dynamic registration, no dashboard client.**
+  - The first authorize uses `client_id=dynamic_agent_client` with `agent_name_hint` and
+    `ext_agent_host_id`.
+  - The callback returns a **per-account issued `client_id`** (`oaiapp_…`). It is stored and used
+    for the token exchange and for reauth.
+- **Required parameters.**
+  - `resource=https://api.openai.com/v1`, on both authorize and exchange.
+  - PKCE S256 and `state`.
+  - An OIDC `nonce`, and ID-token validation against JWKS: issuer, audience = issued client_id,
+    exp, nonce.
+  - Redirect exactly `http://127.0.0.1:<port>/auth/callback`. Only the port may vary.
+- **Scopes.**
+  - `openid profile email offline_access` plus `chatgpt.tokens.use.direct`.
+  - Without that last scope, nothing is stored ("signed in, plan usage not granted").
+- **Tokens.** Access tokens last 1 hour. Refresh tokens last 30 days and are **replaced on every
+  refresh**.
+- **Requests.**
+  - Responses API with `stream: true` and `store: false`.
+  - `max_output_tokens`, `temperature` and `system` messages are rejected. Use `instructions`
+    instead.
+  - Function tools go in a namespace, or through `additional_tools`.
+  - A usage limit can arrive as `response.failed` (`subscription_sharing_usage_limit_exceeded`)
+    **after** streaming has started.
+- **Eligibility.**
+  - Plan usage needs ChatGPT Go, Plus, Pro or Business.
+  - It is documented for open-source and locally hosted apps. A paid or hosted product needs
+    OpenAI's agreement.
 
 Design:
-- **Client registration (Lior, outside code).** Register an OAuth client in the OpenAI Platform
-  dashboard. It starts in review mode, then is published. The client ID is public and goes into
-  config; there is no client secret in the app (PKCE).
-- **Flow.** A CLI script `bun run chatgpt-sign-in` does the following:
-  1. Opens the browser to the authorize URL (PKCE S256, `state`).
-  2. Receives the code on a one-shot loopback listener `127.0.0.1:<random port>`. The listener
-     checks `state`, serves one request, then closes, with a 5-minute deadline.
-  3. Exchanges the code and stores `{refresh, access, expiresAt, hostId}` in the Keychain as
-     `CHATGPT_OAUTH`.
-  4. Refuses to store anything if the granted `scope` lacks `chatgpt.tokens.use.direct`, and says
-     so ("signed in but plan usage not granted").
+- **Secrets.**
+  - `CHATGPT_HOST_ID` is generated once per Mac and survives sign-out.
+  - `CHATGPT_OAUTH` holds `{issuedClientId, sub, scopes, idToken, access, accessExpiresAt,
+    refresh}`.
+- **Sign-in CLI** (`bun run chatgpt-sign-in`).
+  - It runs the flow above with a one-shot listener on `127.0.0.1:<random>/auth/callback`, a
+    5-minute deadline, one request served, then closed.
+  - It validates the ID token and writes `CHATGPT_OAUTH`.
+  - The daemon opens no listener.
+  - JWKS validation likely needs a JOSE dependency (`jose`, MIT, zero deps), justified in the PR.
+- **Adapter.**
+  - A `chatgpt` vendor. If spike 1 shows `@ai-sdk/openai` cannot produce the required request
+    body, the adapter is written on `fetch` directly, still inside `models/adapters/`.
+  - `ModelRequest.maxTokens` becomes advisory: an adapter whose route rejects it omits it, and the
+    contract test records that.
+  - A `response.failed` mid-stream becomes an `error` event, so the partial text is discarded and
+    the user sees the error, not a truncated reply.
+- **Refresh: one writer, write before use (B2).**
+  - Only the daemon refreshes. CLI probes that need ChatGPT go through the daemon's WS path (as
+    the e2e probe already does), never refreshing on their own.
+  - A refresh takes an exclusive lock file (`~/Library/Application Support/agentic-engine/
+    chatgpt-oauth.lock`). It re-reads `CHATGPT_OAUTH` under the lock, because another process may
+    have rotated it.
+  - It refreshes, **writes the new record to the Keychain**, and only then uses the new access
+    token.
+  - If the Keychain write fails, the turn ends with an `auth` error. The old refresh token is
+    then already spent, so the user signs in again.
+  - Tests cover: refresh ok + write fails; two concurrent refreshes; a stale record re-read under
+    the lock.
+- **Errors.**
+  - `401` or `invalid_grant` → `auth` ("run chatgpt-sign-in again").
+  - Usage limit → `rate_limit` "plan limit reached". There is no automatic switch to a paid
+    option.
+  - A WS test pins how the overlay shows each new kind, so none becomes a dead path.
+- **Gate.** `/security-review` plus a second deep review (token storage, refresh lock, loopback
+  listener, ID-token validation). Lior OKs the new listener and the egress.
 
-  The daemon never opens a listener for this.
-- **Adapter.** `chatgpt` provider on `@ai-sdk/openai` (Responses API) with a custom `fetch` that
-  adds the bearer token. It refreshes ahead of expiry, with a single refresh in flight at a time.
-  The rotated refresh token is written back to the Keychain. `401` or `invalid_grant` becomes an
-  `auth` error with the hint "run chatgpt-sign-in again".
-- **Errors** map to our kinds: usage limit reached → `rate_limit` with a "plan limit" detail, and
-  no automatic switch to a paid option (OpenAI's rule, and ours).
-- **Gate.** Needs `/security-review` plus a second deep review (token storage, refresh race,
-  loopback listener). Lior OKs the new listener and the egress.
+Spikes before S2c code:
+1. **Request shape (free, no account).** A fake HTTP server records the body `@ai-sdk/openai`
+   sends for our `ModelRequest` with tools and a forced final. It is compared with the preview
+   limitations. That decides SDK vs `fetch`.
+2. **Daemon Keychain write without a TTY (Lior's Mac, about 10 minutes).** Write and read back a
+   compact JSON with `security add-generic-password` from a process with no terminal, as the
+   daemon sidecar will run.
+3. **OAuth flow** against a fake authorize/token/JWKS server with dynamic registration (the issued
+   `client_id` in the callback) and a mid-stream `response.failed`.
 
 ## S2d: Google adapter
 
@@ -146,7 +216,7 @@ patterns that are already reviewed.
 | Anthropic key | contract tests, fake endpoint | `memory-action-tool-probe` |
 | OpenAI-compatible key (DeepSeek or Qwen) | contract tests, fake endpoint | same probe, `AGENTIC_MODEL_BRAIN` switched |
 | Local Ollama | contract tests, fake endpoint | same probe against `127.0.0.1:11434` |
-| ChatGPT sign-in | contract tests + OAuth flow against a fake authorize/token server | sign-in + same probe |
+| ChatGPT sign-in | contract tests + OAuth flow against a fake authorize/token/JWKS server (dynamic registration, mid-stream `response.failed`) | sign-in + same probe through the daemon |
 | Google key | contract tests, fake endpoint | same probe |
 
 A mode is offered as a default only after its real probe passes and the small tool-use eval
@@ -154,8 +224,19 @@ A mode is offered as a default only after its real probe passes and the small to
 
 ## Runtime state shared (gate 2)
 
-- **Keychain items.** Written by the CLI scripts and read by the daemon. S2a keeps the existing
-  `ANTHROPIC_API_KEY` item byte-compatible. A test covers the old item through the new resolver.
+- **Keychain items.**
+  - API keys are written by the CLI scripts and read by the daemon.
+  - `CHATGPT_OAUTH` is written by the sign-in CLI and, on refresh, by the daemon under the lock
+    file. It is never memoized.
+  - `CHATGPT_HOST_ID` is written once.
+  - S2a keeps the existing `ANTHROPIC_API_KEY` item byte-compatible. A test covers the old item
+    through the new resolver.
+- **Per-process secret memo** (`cloud-secrets.ts`): API keys only, cleared on `set()`.
+- **Capabilities** (`supportsMemoryActions`, `memoryActionsActive`): fixed at boot from the static
+  table. There is no runtime change.
+- **Memory provider choice at boot**: it follows the memory role's vendor, not the Anthropic key.
+- **New `session_end{error}` texts** (plan limit, sign in again) travel inside the frozen
+  envelope. A WS test runs the real producer → overlay path for them.
 - **Role config.** Read once at daemon start (S1 behaviour), so a config change needs a restart.
   This is documented, not hot-reloaded.
 - **MCP Apps thread.** Shares only the brain tool loop. S2 changes which model runs it, not the
@@ -166,8 +247,13 @@ A mode is offered as a default only after its real probe passes and the small to
 - **D4. First non-Anthropic provider — decided 2026-12-09 (Lior): local model via Ollama.**
   Order: S2a → S2b (demo on Ollama, loopback, no key) → S2c → S2d.
 - **D5. Accept this spec** (heavy lane), including the S2c flow and its loopback listener.
-- **D6. Register the ChatGPT OAuth client** (only when S2c starts). It needs your OpenAI
-  Platform account; I cannot do it.
+- **Q-a (before S2c).** Do you have ChatGPT Go, Plus or Pro? Plan usage needs one. Without it,
+  S2c is built and tested only against the fake server until someone with a plan can demo it.
+- **Q-b (before S2c).** The repo has no LICENSE, so it is public but not formally open-source.
+  OpenAI's plan-usage docs target open-source and local apps. Choose a licence, or ask OpenAI via
+  the interest form.
+- (D6 "register a client in the dashboard" is dropped: the open-source flow registers itself
+  dynamically per account.)
 
 ## Risks
 

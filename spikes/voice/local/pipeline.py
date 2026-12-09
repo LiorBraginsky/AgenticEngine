@@ -78,6 +78,52 @@ class EnergyVAD:
 # ---------------------------------------------------------------- STT
 
 
+_SILERO = None
+
+
+class SileroVAD:
+    """Silero VAD (neural, MLX). Same events as EnergyVAD, but a breath, a click or a keyboard is not speech.
+
+    Hysteresis: speech starts above 0.5 probability and continues until it stays under 0.35.
+    """
+
+    CHUNK = 512  # 32 ms at 16 kHz, the model's frame
+
+    def __init__(self, end_silence_ms: int = 450, min_speech_ms: int = 250):
+        global _SILERO
+        if _SILERO is None:
+            from mlx_audio.vad.utils import load_model
+
+            _SILERO = load_model("mlx-community/silero-vad")
+        self.model = _SILERO
+        self.state = None
+        self.pending = np.zeros(0, dtype=np.float32)
+        self.end_silence = end_silence_ms / 1000
+        self.min_speech = min_speech_ms / 1000
+        self.in_speech = False
+        self.speech_started = 0.0
+        self.last_voice = 0.0
+
+    def feed(self, frame: np.ndarray, now: float) -> str | None:
+        self.pending = np.concatenate([self.pending, frame])
+        event = None
+        while self.pending.size >= self.CHUNK:
+            chunk, self.pending = self.pending[: self.CHUNK], self.pending[self.CHUNK :]
+            prob, self.state = self.model.feed(chunk, self.state, sample_rate=IN_RATE)
+            p = float(np.asarray(prob).reshape(-1)[0])
+            voiced = p > (0.35 if self.in_speech else 0.5)
+            if voiced:
+                self.last_voice = now
+                if not self.in_speech:
+                    self.in_speech = True
+                    self.speech_started = now
+                    event = "start"
+            elif self.in_speech and now - self.last_voice > self.end_silence:
+                self.in_speech = False
+                event = "end" if self.last_voice - self.speech_started >= self.min_speech else "drop"
+        return event
+
+
 class WhisperMLX:
     """Whisper on MLX. One encoder pass: pick the language among uk/ru/en per utterance, then decode.
 
@@ -200,19 +246,39 @@ class Kokoro:
             yield (np.clip(np.asarray(r.audio, dtype=np.float32), -1, 1) * 32767).astype(np.int16)
 
 
+class Qwen3Russian:
+    """Qwen3-TTS 0.6B CustomVoice (Apache-2.0) for Russian, streamed: first audio ~0.25 s, faster than real time."""
+
+    def __init__(self, speaker: str | None = None):
+        from mlx_audio.tts.utils import load_model
+
+        self.model = load_model("mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16")
+        self.speaker = speaker or os.environ.get("SPIKE_QWEN_SPEAKER") or "serena"
+        list(self.stream("Привет.", "ru"))  # warm up
+
+    def stream(self, text: str, lang: str):
+        for r in self.model.generate_custom_voice(
+            text=text, speaker=self.speaker, language="Russian", stream=True, streaming_interval=0.32
+        ):
+            yield (np.clip(np.asarray(r.audio, dtype=np.float32), -1, 1) * 32767).astype(np.int16)
+
+
 class Router:
-    """Picks a voice per language: Holos for Ukrainian, Kokoro for English, macOS Milena for Russian."""
+    """Picks a voice per language: Holos for Ukrainian, Kokoro for English, Qwen3-TTS for Russian."""
 
     def __init__(self):
         self.say = MacSay()
         self.uk = Holos()
         self.en = Kokoro()
+        self.ru = Qwen3Russian()
 
     def stream(self, text: str, lang: str):
         if lang == "uk":
             return self.uk.stream(text, lang)
         if lang == "en":
             return self.en.stream(text, lang)
+        if lang == "ru":
+            return self.ru.stream(text, lang)
         return self.say.stream(text, lang)
 
 
@@ -311,7 +377,7 @@ class Session:
         self.stt = stt
         self.tts = tts
         self.brain = None
-        self.vad = EnergyVAD()
+        self.vad = SileroVAD() if args.vad == "silero" else EnergyVAD()
         self.buf: list[np.ndarray] = []
         self.pre: list[np.ndarray] = []  # ~300 ms before VAD start
         self.history: list[dict] = []
@@ -423,6 +489,7 @@ async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=4321)
     ap.add_argument("--stt", choices=sorted(STT), default="whisper-turbo")
+    ap.add_argument("--vad", choices=["silero", "energy"], default="silero")
     ap.add_argument("--tts", choices=sorted(TTS), default="holos")
     ap.add_argument("--brain", default="claude", help="claude | ollama:<model>")
     args = ap.parse_args()
@@ -430,6 +497,8 @@ async def main() -> None:
     print(f"loading STT {args.stt} …", flush=True)
     stt = STT[args.stt]()
     tts = TTS[args.tts]()
+    if args.vad == "silero":
+        SileroVAD()  # load the model before the first session
 
     async def handler(ws):
         # Only the bench server (a non-browser client) may connect: browsers always send Origin.

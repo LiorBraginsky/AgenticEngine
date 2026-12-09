@@ -2,6 +2,7 @@
  * Wires in-app voice into the panel (DOM + Tauri). Kept out of main.ts so the panel redesign
  * only has to keep two elements (a toggle button and a state label) and one call.
  */
+import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import type { ReplyLang } from "@agentic/voice-wire";
 import { MicCapture } from "./mic-capture.js";
@@ -70,9 +71,19 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     onState: render,
   });
 
+  // Privacy: read the tray's mute state before the mic can ever open (a webview reload must not
+  // forget a checked "Mute microphone"). If the read fails, start muted-safe: stay closed.
+  let muteKnown = false;
+  void invoke<boolean>("voice_muted").then(
+    (muted) => {
+      if (muted) controller.setMuted(true);
+      muteKnown = true;
+    },
+    () => render("error", "could not read the tray mute state"),
+  );
   const toggle = (): void => {
     if (controller.active) controller.stop();
-    else controller.start(getReplyLang());
+    else if (muteKnown) controller.start(getReplyLang());
   };
   button.addEventListener("click", toggle);
   // Alt+V in the panel. `code`, not `key`: on macOS Option+V types "√".

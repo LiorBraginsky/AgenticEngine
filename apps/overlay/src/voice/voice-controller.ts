@@ -68,6 +68,8 @@ interface Session {
   brainBusy: boolean;
   /** After barge-in, speech already in transit is dropped until the next speak_started. */
   dropAudio: boolean;
+  /** The daemon's last state, shown again on unmute (states are not shown while muted). */
+  lastState: { state: VoiceState; detail?: string };
 }
 
 export class VoiceController {
@@ -109,6 +111,7 @@ export class VoiceController {
       pending: undefined,
       brainBusy: false,
       dropAudio: false,
+      lastState: { state: "loading", detail: "connecting" },
     };
     this.session = s;
     this.deps.onState("loading", "connecting");
@@ -141,7 +144,7 @@ export class VoiceController {
       this.deps.onState("muted");
     } else {
       s.client.send({ type: "mute", muted: false });
-      this.deps.onState("listening");
+      this.deps.onState(s.lastState.state, s.lastState.detail);
       this.openMic(s);
     }
   }
@@ -200,6 +203,15 @@ export class VoiceController {
     if (s === undefined || s.gen !== gen) return;
     switch (msg.type) {
       case "voice_state":
+        if (msg.state === "error") {
+          // Fatal on the daemon side (it already stopped the session): close the mic too, so the
+          // OS indicator goes off and the panel can hide again. Non-fatal errors (tts_failed)
+          // arrive as voice_error only.
+          this.teardown();
+          this.deps.onState("error", msg.detail);
+          return;
+        }
+        s.lastState = msg.detail === undefined ? { state: msg.state } : { state: msg.state, detail: msg.detail };
         if (!this.muted) this.deps.onState(msg.state, msg.detail);
         return;
       case "voice_error":

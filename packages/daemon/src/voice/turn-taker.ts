@@ -45,6 +45,8 @@ export interface TurnTakerEvents {
   /** The user talked over the Engine: stop speech now. */
   onBargeIn(): void;
   onError(code: string, message: string): void;
+  /** A non-fatal problem with one turn (e.g. one STT request failed); the session goes on. */
+  onTurnError?(code: string, message: string): void;
 }
 
 export type TurnWorker = Pick<VoiceWorker, "vad" | "vadReset" | "turn" | "stt">;
@@ -70,6 +72,8 @@ type TurnRecord = {
   superseded: boolean;
   replying: boolean;
   done: boolean;
+  /** Ended by the 30 s cap while the user was still talking: never retracted or barged. */
+  forced: boolean;
 };
 
 type Speculation = { audio: Int16Array; stt: Promise<{ text: string; lang: string }> };
@@ -302,7 +306,7 @@ export class TurnTaker {
         this.endSilence = TURN.DOUBT_SILENCE_S;
       }
       this.checkBarge();
-      if (this.inSpeech && sec(end - this.speechStart) >= TURN.MAX_TURN_S) this.endTurn();
+      if (this.inSpeech && sec(end - this.speechStart) >= TURN.MAX_TURN_S) this.endTurn(true);
       return;
     }
     if (!this.inSpeech) return;
@@ -314,7 +318,7 @@ export class TurnTaker {
       return;
     }
     if (sec(end - this.speechStart) >= TURN.MAX_TURN_S) {
-      this.endTurn();
+      this.endTurn(true);
       return;
     }
     if (!this.paused && silence >= TURN.PAUSE_S) {
@@ -352,8 +356,11 @@ export class TurnTaker {
     if (this.barged || !this.inSpeech) return;
     if (sec(this.lastVoiceEnd - this.speechStart) < TURN.BARGE_MIN_S) return;
     if (!this.isBusy()) return;
-    this.barged = true;
     const cur = this.current;
+    // A monologue cut by the 30 s cap goes on: the next segment is a new turn, not a retraction
+    // of the last one (that would loop forever and drop the start) and not an interruption.
+    if (cur?.forced && !this.isSpeaking()) return;
+    this.barged = true;
     if (cur && !cur.replying && !cur.done && this.speechStartWall - cur.endedAt < TURN.CONTINUE_MS) {
       // The turn was ended too early: they are still talking. Take it back and merge its audio.
       cur.retracted = true;
@@ -377,7 +384,7 @@ export class TurnTaker {
     this.clearSpeech();
   }
 
-  private endTurn(): void {
+  private endTurn(forced = false): void {
     const audio = this.withCarry(this.audio.slice(this.speechStart - this.prerollSamples(), this.lastFrameEnd));
     let stt = this.spec?.stt; // no voiced audio since the pause: reuse the speculative STT
     if (!stt) {
@@ -392,6 +399,7 @@ export class TurnTaker {
       superseded: false,
       replying: false,
       done: false,
+      forced,
     };
     this.turns.set(rec.id, rec);
     if (this.turns.size > MAX_TURN_RECORDS) {
@@ -418,7 +426,9 @@ export class TurnTaker {
         (err: unknown) => {
           if (this.disposed) return;
           if (this.current === rec) this.current = undefined;
-          this.fail(err, "stt_failed");
+          if (isFatal(err)) this.fail(err, "stt_failed");
+          // One failed transcription drops that turn only; the session keeps listening.
+          else this.events.onTurnError?.("stt_failed", err instanceof Error ? err.message : String(err));
           this.emitState();
         },
       ),
@@ -479,10 +489,7 @@ export class TurnTaker {
   }
 
   private fail(err: unknown, fallback: string): void {
-    const code =
-      err instanceof VoiceWorkerError && (err.code === "worker_crashed" || err.code === "worker_stopped" || err.code === "worker_unavailable")
-        ? err.code
-        : fallback;
+    const code = isFatal(err) ? err.code : fallback;
     this.events.onError(code, err instanceof Error ? err.message : String(err));
   }
 
@@ -490,4 +497,12 @@ export class TurnTaker {
     const t = p.finally(() => this.inflight.delete(t));
     this.inflight.add(t);
   }
+}
+
+/** The worker itself is gone: the session cannot go on. */
+function isFatal(err: unknown): err is VoiceWorkerError {
+  return (
+    err instanceof VoiceWorkerError &&
+    (err.code === "worker_crashed" || err.code === "worker_stopped" || err.code === "worker_unavailable")
+  );
 }

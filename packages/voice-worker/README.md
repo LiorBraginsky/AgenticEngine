@@ -7,7 +7,7 @@ when a turn ends and what to say, and asks the worker for single model calls.
 
 ## How the daemon runs it
 
-The daemon spawns it on the first `voice_start` and kills it when the last voice socket closes:
+The daemon spawns it on the first `voice_start` and kills it 10 minutes after the last voice socket closes (`AGENTIC_VOICE_IDLE_MS`) and on daemon stop:
 
 ```
 uv run --script packages/voice-worker/voice_worker.py          # real models (macOS, Apple silicon)

@@ -49,6 +49,7 @@ function setup(opts: { bargeIn?: boolean } = {}) {
   const retracted: string[] = [];
   const states: TakerState[] = [];
   const errors: string[] = [];
+  const turnErrors: string[] = [];
   let barges = 0;
   const taker = new TurnTaker({
     worker,
@@ -61,6 +62,7 @@ function setup(opts: { bargeIn?: boolean } = {}) {
       onRetract: (id) => retracted.push(id),
       onBargeIn: () => barges++,
       onError: (code) => errors.push(code),
+      onTurnError: (code) => turnErrors.push(code),
     },
   });
   /** Feed `secs` of audio at probability `p`, 4 frames (128 ms) at a time, advancing the clock with it. */
@@ -81,6 +83,7 @@ function setup(opts: { bargeIn?: boolean } = {}) {
     retracted,
     states,
     errors,
+    turnErrors,
     say,
     silence,
     barges: () => barges,
@@ -171,6 +174,32 @@ describe("TurnTaker — ending a turn", () => {
     const samples = t.worker.sttAudio[0]!;
     expect(samples / 16000).toBeGreaterThanOrEqual(30);
     expect(samples / 16000).toBeLessThan(30.5); // 30 s + ≤ 0.3 s pre-roll
+  });
+
+  test("a 65 s monologue becomes consecutive 30 s turns: none retracted, no barge-in, no audio lost", async () => {
+    const t = setup();
+    await t.say(0.9, 65);
+    expect(t.retracted).toEqual([]);
+    expect(t.barges()).toBe(0);
+    expect(t.turns.map((x) => x.turnId)).toEqual(["t1", "t2"]);
+    // each segment is ~30 s (no carried-over audio from the previous one)
+    for (const n of t.worker.sttAudio) expect(n / 16000).toBeLessThan(30.5);
+  });
+
+  test("one failed STT drops that turn only: a turn error, not a session error, and the next turn works", async () => {
+    const t = setup();
+    const ok = t.worker.stt.bind(t.worker);
+    t.worker.stt = () => Promise.reject(new Error("stt failed (RuntimeError)"));
+    await t.say(0.9, 0.5);
+    await t.silence(1.5);
+    expect(t.turns).toHaveLength(0);
+    expect(t.errors).toEqual([]);
+    expect(t.turnErrors).toEqual(["stt_failed"]);
+    expect(t.states.at(-1)).toBe("listening");
+    t.worker.stt = ok;
+    await t.say(0.9, 0.5);
+    await t.silence(1.5);
+    expect(t.turns).toHaveLength(1);
   });
 
   test("lang falls back to the transcript's letters when STT gives none", async () => {

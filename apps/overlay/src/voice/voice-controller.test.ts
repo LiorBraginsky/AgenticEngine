@@ -266,3 +266,26 @@ test("the daemon closing the socket ends the session with an error", () => {
   expect(t.captures[0]!.stopped).toBe(true);
   expect(t.states.at(-1)).toEqual({ state: "error", detail: "Voice connection lost" });
 });
+
+test("a fatal daemon error (voice_state error) closes the mic and ends the session", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server({ type: "voice_error", code: "worker_crashed", message: "voice worker exited" });
+  expect(t.ctl.active).toBe(true); // voice_error alone is not fatal (e.g. tts_failed)
+  t.server({ type: "voice_state", state: "error", detail: "worker_crashed" });
+  expect(t.ctl.active).toBe(false);
+  expect(t.captures[0]!.stopped).toBe(true);
+  expect(t.states.at(-1)).toEqual({ state: "error", detail: "worker_crashed" });
+});
+
+test("unmute restores the daemon's last state instead of claiming 'listening'", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.ctl.setMuted(true);
+  t.server({ type: "voice_state", state: "loading", detail: "holos-uk" });
+  expect(t.states.at(-1)).toEqual({ state: "muted" });
+  t.ctl.setMuted(false);
+  expect(t.states.at(-1)).toEqual({ state: "loading", detail: "holos-uk" });
+});

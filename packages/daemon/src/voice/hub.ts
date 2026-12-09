@@ -71,6 +71,7 @@ export class VoiceHub {
   private worker: VoiceWorker | undefined;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
+  private vadOwner: VoiceSession | undefined;
 
   constructor(opts: VoiceHubOptions = {}) {
     this.opts = opts;
@@ -93,6 +94,7 @@ export class VoiceHub {
     const session = this.sessions.get(ws.data);
     if (!session) return;
     this.sessions.delete(ws.data);
+    if (this.vadOwner === session) this.vadOwner = undefined;
     session.close();
     if (this.sessions.size === 0) this.armIdle();
   }
@@ -113,14 +115,15 @@ export class VoiceHub {
   }
 
   private open(ws: VoiceSocket): VoiceSession {
-    const session = new VoiceSession({
+    // acquireWorker's closure runs later (on voice_start), after `session` is initialised.
+    const session: VoiceSession = new VoiceSession({
       send: (msg: ServerMessage) => {
         ws.send(JSON.stringify(msg));
       },
       sendAudio: (pcm) => {
         ws.send(pcm);
       },
-      acquireWorker: () => this.acquireWorker(),
+      acquireWorker: () => this.acquireWorker(session),
       settings: this.opts.settings ?? (() => DEFAULT_VOICE_SETTINGS),
       bargeIn: this.opts.bargeIn ?? true,
     });
@@ -129,9 +132,13 @@ export class VoiceHub {
     return session;
   }
 
-  private acquireWorker(): VoiceWorker {
+  private acquireWorker(session: VoiceSession): VoiceWorker {
     if (this.stopped) throw new Error("voice hub stopped");
     this.clearIdle();
+    // The worker keeps ONE Silero VAD stream: the newest voice session owns it, an older one ends.
+    const prev = this.vadOwner;
+    this.vadOwner = session;
+    if (prev && prev !== session) prev.replaced();
     if (!this.worker || this.worker.exited) {
       const cmd = this.opts.workerCommand ?? DEFAULT_WORKER_COMMAND;
       this.worker = this.opts.createWorker ? this.opts.createWorker(cmd) : new ProcessVoiceWorker(cmd);

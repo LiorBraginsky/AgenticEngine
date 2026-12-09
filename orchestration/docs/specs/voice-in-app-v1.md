@@ -27,6 +27,9 @@ Talk over it: it stops within ~0.3 s and listens. Click mute: the mic stops at o
   change, owned by the core thread.
 - Bundling Python into the .app (the daemon is not bundled either yet).
 - Russian quality tuning; the Whisper download path works but is not the default.
+- Cancelling a brain turn that was retracted: the overlay starts the brain at once, so a retracted
+  fragment still gets an answer card and a thread entry (it is never spoken). Fixing it needs a
+  brain-turn cancel in the frozen protocol, or a delay before asking the brain.
 
 ## Architecture
 
@@ -41,7 +44,10 @@ overlay (WKWebView)                 daemon (Bun)                         voice w
 
 - **The worker is ears and mouth only.** It never calls a brain, never writes audio to disk,
   never logs audio or transcripts. It is spawned by the daemon on the first `voice_start`, talks
-  JSON lines over stdin/stdout (no port), and is killed when the last voice socket closes.
+  JSON lines over stdin/stdout (no port), and is killed 10 minutes after the last voice socket
+  closes (models take long to load; `AGENTIC_VOICE_IDLE_MS` changes it) and on daemon stop. It
+  keeps one VAD stream, so one voice session owns it: a newer session ends the older one
+  (`voice_error{code:"replaced"}`), which covers a webview reload.
 - **Turn-taking lives in TypeScript** (`packages/daemon/src/voice/turn-taker.ts`), with an
   injected clock, so CI tests it without models: VAD hysteresis (start 0.5, stay 0.35), a pause
   after 0.2 s silence triggers speculative STT + Smart Turn; prob ≥ 0.9 ends the turn now, 0.5-0.9

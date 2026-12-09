@@ -9,6 +9,16 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
+/// voice: the tray "Mute microphone" state, readable by the webview at load so a reload never
+/// shows a checked tray item while the mic is live (the check mark alone is not readable from JS).
+#[derive(Default)]
+struct VoiceMute(std::sync::atomic::AtomicBool);
+
+#[tauri::command]
+fn voice_muted(state: tauri::State<'_, VoiceMute>) -> bool {
+    state.0.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 #[tauri::command]
 fn hide_panel(window: tauri::Window) {
     let _ = window.hide();
@@ -62,6 +72,7 @@ fn set_tray_status(app: tauri::AppHandle, status: String) {
 
 pub fn run() {
     tauri::Builder::default()
+        .manage(VoiceMute::default()) // voice: tray mute state (see voice_muted)
         // Demo-1 fix (cluster 1): the memory window's native x must HIDE, not DESTROY, so
         // "Open Memory…" can re-show the SAME webview every time (a destroyed window makes
         // get_webview_window("memory") return None -> dead until restart). Keeping the webview
@@ -139,6 +150,7 @@ pub fn run() {
                     "voice_mute" => {
                         // The native item has already toggled its own check mark on click.
                         let muted = mute_i.is_checked().unwrap_or(false);
+                        app.state::<VoiceMute>().0.store(muted, std::sync::atomic::Ordering::SeqCst);
                         let _ = app.emit_to("main", "voice-mute", muted);
                     }
                     "quit" => app.exit(0),
@@ -184,7 +196,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             hide_panel,
             read_auth_token,
-            set_tray_status
+            set_tray_status,
+            voice_muted
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

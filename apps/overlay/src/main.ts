@@ -470,7 +470,12 @@ voiceRef.current = mountVoice({
   button: getElement<HTMLButtonElement>("voice-toggle"),
   label: getElement<HTMLElement>("voice-state"),
   token: authToken,
-  askBrain: (text) => {
+  askBrain: async (text) => {
+    // A typed turn or a picker's 1200 ms linger may still hold the in-flight latch: wait for it
+    // (bounded by the handshake timeout) instead of dropping the spoken turn.
+    const deadline = Date.now() + 35_000;
+    while (inFlight && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+    if (inFlight) return undefined;
     input.value = text;
     return submitText(text);
   },

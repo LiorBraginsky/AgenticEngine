@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
+import { VoiceHub } from "./hub.js";
 import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, VoiceSession } from "./voice-session.js";
 import { VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker, type WorkerEvent } from "./worker-host.js";
 
@@ -26,7 +27,9 @@ class FakeWorker implements VoiceWorker {
     this.leftover = total - n * VAD_FRAME;
     return Array.from({ length: n }, () => (pcm[0] ?? 0) / 10000);
   }
+  vadResets = 0;
   async vadReset(): Promise<void> {
+    this.vadResets++;
     this.leftover = 0;
   }
   async turn(): Promise<number> {
@@ -149,5 +152,45 @@ describe("VoiceSession", () => {
     t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "Again." }));
     await t.flush();
     expect(t.out.slice(before).some((m) => m.type === "speak_started")).toBe(false);
+  });
+});
+
+describe("VoiceHub — one VAD stream per worker", () => {
+  test("a second session replaces the first: the first ends with an error, and its close does not reset the new session's VAD", async () => {
+    const worker = new FakeWorker();
+    const hub = new VoiceHub({ createWorker: () => worker, idleMs: 0 });
+    try {
+      const sent: { a: ServerMessage[]; b: ServerMessage[] } = { a: [], b: [] };
+      const sock = (k: "a" | "b") => ({
+        data: {},
+        send: (d: string | Uint8Array) => {
+          if (typeof d === "string") sent[k].push(JSON.parse(d) as ServerMessage);
+          return 1;
+        },
+      });
+      const a = sock("a");
+      const b = sock("b");
+      const start = JSON.stringify({ type: "voice_start", reply_lang: "en" });
+      const listening = (k: "a" | "b") =>
+        sent[k].some((m) => m.type === "voice_state" && m.state === "listening");
+      hub.message(a, start);
+      const deadline = Date.now() + 2000;
+      while (!listening("a") && Date.now() < deadline) await Promise.resolve();
+      expect(listening("a")).toBe(true);
+
+      hub.message(b, start);
+      while (!listening("b") && Date.now() < deadline) await Promise.resolve();
+      expect(listening("b")).toBe(true);
+      expect(sent.a.some((m) => m.type === "voice_error" && m.code === "replaced")).toBe(true);
+      expect(sent.a.at(-1)).toEqual({ type: "voice_state", state: "error", detail: "replaced" });
+
+      const resets = worker.vadResets;
+      hub.close(a); // the old socket's close arrives late
+      expect(worker.vadResets).toBe(resets);
+      hub.close(b);
+      expect(worker.vadResets).toBe(resets + 1);
+    } finally {
+      hub.stop();
+    }
   });
 });

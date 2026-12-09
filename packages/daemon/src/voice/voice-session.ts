@@ -118,6 +118,18 @@ export class VoiceSession {
     this.closed = true;
   }
 
+  /**
+   * A newer voice session took the worker (one VAD stream per worker: e.g. the webview reloaded
+   * before the old socket's close arrived). This session ends; the overlay tears down on the error.
+   */
+  replaced(): void {
+    if (this.closed || this.phase === "off" || this.phase === "error") return;
+    this.wasReplaced = true;
+    this.fail(new Error("another voice session started"), "replaced");
+  }
+
+  private wasReplaced = false;
+
   /** The TurnTaker, for tests that wait on it. */
   get turnTaker(): TurnTaker | undefined {
     return this.taker;
@@ -156,6 +168,9 @@ export class VoiceSession {
       return;
     }
     if (gen !== this.gen || this.closed) return;
+    // Start from a clean Silero state: a previous owner may have left frames or state behind.
+    await worker.vadReset().catch(() => undefined);
+    if (gen !== this.gen || this.closed) return;
     this.taker = new TurnTaker({
       worker,
       now: this.now,
@@ -174,6 +189,10 @@ export class VoiceSession {
           this.deps.send({ type: "barge_in" });
         },
         onError: (code, message) => this.fail(new Error(message), code),
+        onTurnError: (code, message) => {
+          console.error("[voice] turn dropped:", code);
+          this.deps.send({ type: "voice_error", code, message });
+        },
       },
     });
     this.phase = "active";
@@ -192,8 +211,9 @@ export class VoiceSession {
     if (this.taker) {
       this.taker.dispose();
       this.taker = undefined;
-      // Clear the shared worker's Silero state for the next session (best effort).
-      if (this.worker && !this.worker.exited) this.worker.vadReset().catch(() => undefined);
+      // Clear the shared worker's Silero state for the next session (best effort), unless a newer
+      // session already owns that state: resetting it would cut that session's turn in half.
+      if (!this.wasReplaced && this.worker && !this.worker.exited) this.worker.vadReset().catch(() => undefined);
     }
     this.worker = undefined;
     this.phase = "off";

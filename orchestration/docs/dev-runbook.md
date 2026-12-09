@@ -97,6 +97,33 @@ open apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
 
 ---
 
+## Voice in the app (local tier, spec voice-in-app-v1)
+
+Needs `uv` (`brew install uv`) and an Apple-silicon Mac. The daemon starts the Python voice worker
+itself on the first mic click; the first run downloads the models (several GB, minutes) and the
+state label shows `loading… <model>` meanwhile. Later runs load from the cache.
+
+```bash
+# optional: download the default models ahead of time, with progress on stderr
+uv run --script packages/voice-worker/voice_worker.py   # then paste the load line from its README
+
+cd packages/daemon && bun run dev          # terminal 1
+cd apps/overlay && bun run tauri dev       # terminal 2
+```
+
+Then: open the panel (Cmd+Shift+Space), click the mic (or Alt+V). macOS asks for the microphone
+(under `tauri dev` it may name your terminal). Talk; the answer card appears and is spoken.
+
+- Talk over the answer: it should stop within ~0.3 s. If the Engine hears itself (no echo
+  cancellation in WKWebView), restart the daemon with `AGENTIC_VOICE_BARGE_IN=0`.
+- Tray → "Mute microphone": the macOS mic indicator must go off at once.
+- Escape ends voice. The panel stays visible while voice is on (a hidden WKWebView may pause the mic).
+- Daemon env: `AGENTIC_VOICE_IDLE_MS` (worker kept warm, default 10 min),
+  `AGENTIC_VOICE_WORKER_CMD` (JSON array, e.g. the `--fake` worker without models).
+- Audio is never written to disk or logged; transcripts are not logged at info level.
+
+---
+
 ## Measure the WS Origin (the "spike" debug technique)
 
 Used to find out what `Origin` header a webview actually sends on the WS handshake (dev vs prod differ; the daemon's allowlist depends on it). Useful any time origin-rejection is suspected.

@@ -10,7 +10,20 @@
 import phraseFile from "./phrases.json";
 
 type Phrase = { kind: string; text: string };
-const PHRASES = phraseFile as unknown as Record<string, Phrase[]>;
+const ALL_PHRASES = phraseFile as unknown as Record<string, Phrase[]>;
+// A live run reads at most 8 phrases (Lior, 2026-12-09: more is too much talking). Take every
+// non-plain phrase (numbers, surzhyk, mixed) first, then fill with plain ones. The offline STT check
+// (local/stt_eval.py) still uses the whole file.
+const LIVE_RUN_MAX = 8;
+const PHRASES: Record<string, Phrase[]> = Object.fromEntries(
+  Object.entries(ALL_PHRASES)
+    .filter(([, list]) => Array.isArray(list))
+    .map(([lang, list]) => {
+      const special = list.filter((p) => p.kind !== "plain");
+      const plain = list.filter((p) => p.kind === "plain");
+      return [lang, [...plain.slice(0, Math.max(0, LIVE_RUN_MAX - special.length)), ...special].slice(0, LIVE_RUN_MAX)];
+    }),
+);
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const token = new URLSearchParams(location.hash.slice(1)).get("t") ?? "";

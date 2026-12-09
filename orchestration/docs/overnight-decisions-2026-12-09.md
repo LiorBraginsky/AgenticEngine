@@ -42,3 +42,20 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
   page. Undo: revert #156.
 - **Follow-up, not done:** `anthropic.ts` likewise lets `ANTHROPIC_BASE_URL` from the
   environment redirect its key. It should be pinned the same way in a small PR.
+
+## Overlay UI/UX
+
+- **PR #149 (presence, characters, conversation view, onboarding) merged without a live demo.**
+  Light lane, overlay only. Proof: unit/DOM tests for the presence state machine, renderer,
+  onboarding and conversation view; screenshots from the dev gallery (`ui-gallery.html`).
+  **Unproven live:** first-run onboarding centred on screen, "Still working · m:ss" on a long
+  turn, ⌘. cycling the look. Undo: revert #149.
+- **PR #154 (presence follows Engine settings) merged as heavy lane without spec, pre-mortem or
+  demo** (overlay paints what `/settings` replies). Agent chose the lane while Lior was away.
+  Rules: a local pick wins until the Engine confirms it; writes serialized, latest wins; the
+  first pull pushes a pre-existing local choice if the Engine still has the default; unknown
+  Engine values are ignored. Proof: `PresenceSync` tests through the real `settings/api.ts`.
+  **Unproven live:** change the look in Settings and via ⌘., restart, the look is kept.
+- **PR #157 (MCP App card names its connector; onboarding follows ⌘.).** Light lane. The
+  "via <connector>" chip is provenance for third-party content (ADR-0021). **Unproven live:**
+  open any MCP App and check the header.

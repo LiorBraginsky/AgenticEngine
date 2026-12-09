@@ -15,6 +15,7 @@ import type { EndpointConfig } from "../config.js";
 import type { ModelClient, ModelErrorKind } from "../types.js";
 import { APICallError, RetryError } from "ai";
 import { createAiSdkClient, errorStatus } from "./ai-sdk-client.js";
+import { stripTaggedBlocks } from "./strip-tagged-blocks.js";
 
 export interface OpenAICompatClientOptions {
   model: string;
@@ -65,12 +66,17 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
     return r.ok ? { ok: true, key: r.key } : { ok: false, detail: r.fixHint };
   }
 
-  return createAiSdkClient({
+  const providerName = `compat-${endpoint.name}`;
+  const inner = createAiSdkClient({
     ref: { provider: "openai-compat", model: opts.model, endpoint: endpoint.name, ...(endpoint.loopback ? { local: true } : {}) },
     capabilities: { tools: opts.tools, streaming: true, promptCaching: false },
     // Local servers (Ollama) ignore tool_choice, so the forced final round sends no tools.
     // Remote APIs honour tool_choice and may reject tool history without declared tools.
     forcedFinal: endpoint.loopback ? "drop_tools" : "tool_choice",
+    // Local thinking models (Qwen3 on Ollama) think by default, and those tokens count
+    // against max_tokens: a short reply budget would end with no answer. Ollama maps
+    // reasoning_effort "none" to think=false.
+    ...(endpoint.loopback ? { providerOptions: { [providerName]: { reasoningEffort: "none" } } } : {}),
     classifyError: (err) => classifyOpenAICompatError(err, endpoint),
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
@@ -84,7 +90,7 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
         cached = {
           key: key.key,
           provider: createOpenAICompatible({
-            name: `compat-${endpoint.name}`,
+            name: providerName,
             baseURL: endpoint.baseUrl,
             includeUsage: true,
             ...(key.key ? { apiKey: key.key } : {}),
@@ -95,4 +101,5 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
       return { ok: true, model: cached.provider.chatModel(opts.model) };
     },
   });
+  return { ref: inner.ref, capabilities: inner.capabilities, stream: (req, signal) => stripTaggedBlocks(inner.stream(req, signal)) };
 }

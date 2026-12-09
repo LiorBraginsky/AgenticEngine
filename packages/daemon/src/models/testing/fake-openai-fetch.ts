@@ -7,7 +7,13 @@
 
 export type FakeOpenAIReply =
   | { text: string; finish?: "stop" | "length"; usage?: { prompt: number; completion: number } }
-  | { toolCalls: Array<{ id: string; name: string; args: unknown }>; text?: string; usage?: { prompt: number; completion: number } }
+  | {
+      toolCalls: Array<{ id: string; name: string; args: unknown }>;
+      text?: string;
+      usage?: { prompt: number; completion: number };
+      /** Finish reason sent with the calls; default "tool_calls" (some Ollama versions send "stop"). */
+      finish?: "tool_calls" | "stop";
+    }
   | { status: number }
   /** Never answers until the request is aborted (timeouts). */
   | { hang: true }
@@ -37,7 +43,7 @@ function toSse(r: Exclude<FakeOpenAIReply, { status: number } | { hang: true } |
         null,
       );
     });
-    out += chunk({}, "tool_calls");
+    out += chunk({}, r.finish ?? "tool_calls");
   } else {
     out += chunk({ role: "assistant", content: r.text }, null);
     out += chunk({}, r.finish ?? "stop");

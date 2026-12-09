@@ -110,6 +110,33 @@ describe("request on the wire", () => {
   });
 });
 
+describe("local thinking models (Qwen3 on Ollama)", () => {
+  test("a loopback endpoint asks for no thinking (reasoning_effort none); a remote one sends nothing", async () => {
+    const local = client([{ text: "hi" }]);
+    await complete(local.c, REQ);
+    expect(local.requests[0]!.body["reasoning_effort"]).toBe("none");
+    const remote = client([{ text: "hi" }], { endpoint: DEEPSEEK, apiKey: "sk-ds-test-x" });
+    await complete(remote.c, REQ);
+    expect(remote.requests[0]!.body["reasoning_effort"]).toBeUndefined();
+  });
+
+  test("<think> blocks and unparsed <tool_call> text never reach the reply", async () => {
+    const { c } = client([{ text: "<think>\nplan the answer\n</think>\n\nHello <tool_call>{\"name\":\"x\"}</tool_call>there" }]);
+    expect(await complete(c, REQ)).toMatchObject({ ok: true, text: "Hello there" });
+  });
+
+  test("tool calls that arrive with finish_reason stop still count as a tool round", async () => {
+    const { c } = client([{ toolCalls: [{ id: "call_2", name: "memory_search", args: { query: "tea" } }], finish: "stop" }]);
+    expect(await complete(c, REQ)).toMatchObject({ ok: true, stopReason: "tool_use", toolCalls: [{ id: "call_2" }] });
+  });
+
+  test("forced final without tools: a tool call the model emits anyway is dropped, not dispatched", async () => {
+    const { c } = client([{ toolCalls: [{ id: "call_3", name: "memory_search", args: { query: "tea" } }], text: "Here you go." }]);
+    const res = await complete(c, { ...REQ, toolChoice: "none" });
+    expect(res).toMatchObject({ ok: true, text: "Here you go.", toolCalls: [] });
+  });
+});
+
 describe("stream → events", () => {
   test("text, stop reason and usage", async () => {
     const { c } = client([{ text: "hello there", usage: { prompt: 12, completion: 3 } }]);

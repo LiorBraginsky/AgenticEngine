@@ -130,6 +130,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
           ...(vendor.providerOptions ? { providerOptions: vendor.providerOptions as never } : {}),
         });
         let violatedNone = false;
+        let toolCallSeen = false;
         let textSoFar = false;
         let newTextBlock = false;
         for await (const part of result.fullStream) {
@@ -152,6 +153,10 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
                 : { type: "error", kind: "unavailable", detail: "request aborted" };
               return;
             case "tool-call":
+              // A call to a tool this request did not declare (forced final without tools):
+              // nothing may run it, and its raw input never reaches the dispatcher.
+              if (!sendTools && part.dynamic === true && part.invalid === true) break;
+              toolCallSeen = true;
               yield { type: "tool_call", call: { id: part.toolCallId, name: part.toolName, input: part.input } };
               break;
             case "error":
@@ -169,7 +174,9 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
               const u = part.totalUsage;
               yield {
                 type: "done",
-                stopReason: violatedNone ? "tool_use" : toStopReason(part.finishReason),
+                // Some servers (Ollama versions) report "stop" alongside tool calls.
+                stopReason:
+                  violatedNone || (toolCallSeen && part.finishReason === "stop") ? "tool_use" : toStopReason(part.finishReason),
                 usage: {
                   inputTokens: u.inputTokenDetails?.noCacheTokens ?? u.inputTokens ?? 0,
                   outputTokens: u.outputTokens ?? 0,

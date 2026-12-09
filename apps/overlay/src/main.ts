@@ -26,6 +26,7 @@ import { getPresencePref, nextPresencePref, parsePresencePref, setPresencePref, 
 import { CHARACTERS, MODE_LABELS } from "./presence/presets.js";
 import { EV_PRESENCE, EV_PRESENCE_PREF } from "./presence/events.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
+import { mountVoice, type MountedVoice } from "./voice/mount.js"; // voice:
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
 // health poll (lib.rs, single source) — independent of this webview and the
@@ -90,8 +91,12 @@ applyPanelPresence(presencePref);
 void listen<unknown>(EV_PRESENCE_PREF, (event) => {
   applyPanelPresence(parsePresencePref(event.payload));
 });
+// voice: set at the end of this module. While a voice session is on, the panel never hides
+// (WKWebView may pause mic capture in a hidden window); Escape ends voice first.
+const voiceRef: { current?: MountedVoice } = {};
 
 async function hidePanel(): Promise<void> {
+  if (voiceRef.current?.active === true) return; // voice:
   await invoke("hide_panel");
 }
 
@@ -261,6 +266,184 @@ let sessionToken = 0; // monotonic; incremented per submit
 // ---------------------------------------------------------------------------
 // Submit handler — Enter key
 // ---------------------------------------------------------------------------
+// Submit — shared by the Enter key and voice. Resolves once the turn has settled, with that
+// turn's show_text content (undefined for a picker, error, timeout, or a guarded re-submit).
+function submitText(rawText: string): Promise<string | undefined> {
+  // Guard: ignore re-submit while a round-trip is in progress (6.5a).
+  if (inFlight) return Promise.resolve(undefined);
+
+  const text = rawText.trim();
+  if (!text) return Promise.resolve(undefined);
+
+  // A new request replaces any persistent answer (content dismiss-on-new-request).
+  if (lastRenderKind !== undefined) {
+    hideWidgetWindow().catch(() => {});
+    lastRenderKind = undefined;
+  }
+
+  // #33: cancel any pending prior-session hide timer and bump the session
+  // token so stale in-flight callbacks know they are superseded.
+  hideScheduler.cancelPending();
+  sessionToken += 1;
+
+  // Lock against re-submit (6.5a). Loader is shown via onSessionStart below.
+  inFlight = true;
+
+  // CM-01: mint the thread id once, on the first submit of the app run; reuse
+  // it on every continuation turn. (No reset until chunk 03's dismiss.)
+  if (currentThreadId === undefined) {
+    currentThreadId = crypto.randomUUID();
+  }
+
+  // voice: remember this turn's show_text so the voice path can speak it.
+  let shown: string | undefined;
+
+  return connection.runSession(text, {
+    threadId: currentThreadId,
+    onToolCall,
+    onShowText: (content) => {
+      shown = content;
+      onShowText(content);
+    },
+    onSessionStart: () => {
+      // Chunk 3: show the thinking loader in the widget zone immediately after
+      // session_start is sent — before any content arrives.
+      // Loader is "until-replaced" (not timed) — it is replaced by the first
+      // onToolCall / onShowText / error / cancel, never by a timer.
+      lastRenderKind = "loader";
+      // The prompt rides along so the widget can show it in the conversation view.
+      emitTo(WIDGET_LABEL, EV_SHOW_LOADER, { prompt: text }).catch(() => {/* ignore */});
+      showWidgetWindow().catch(() => {/* ignore */});
+    },
+  })
+    .then((result) => {
+      // 6.5b SUCCESS: branch on what the widget rendered.
+      // Status is shown in the widget zone (chunk 3) — #status in the main window
+      // has been removed (Nit A: vestigial element gone).
+
+      // ── D1 (chunk 4): wire-level error/timeout card ────────────────────
+      // The daemon emits session_end{reason:"error"|"timeout"} on provider
+      // failures (formatErrorEnd strips detail). runSession resolves (not
+      // rejects) for all reason values — the .catch() path only fires on
+      // transport-level failures. So D1 lives here, not in .catch().
+      // Guard: only intercept when the widget is showing a loader or nothing
+      // (if text/picker is already rendered, a race-condition session_end
+      // must not override real content).
+      const endStatus = statusForEndReason(result.reason);
+      if (
+        endStatus !== undefined &&
+        (lastRenderKind === "loader" || lastRenderKind === undefined)
+      ) {
+        lastRenderKind = endStatus.variant;
+        emitTo(WIDGET_LABEL, EV_SHOW_STATUS, {
+          variant: endStatus.variant satisfies StatusVariant,
+          message: endStatus.message,
+        }).catch(() => {/* ignore */});
+        showWidgetWindow().catch(() => {/* ignore */});
+        hideScheduler.scheduleHide(endStatus.ms, () => {
+          hideWidgetWindow().catch(() => {/* ignore */});
+        });
+        hidePanel().catch(() => {/* ignore */});
+        inFlight = false;
+        activeCtx = undefined;
+        pickerSettled = false;
+        return;
+      }
+
+      // ── Fix 2 (review hardening): single-owner cancel dismiss ──────────
+      //
+      // Exactly THREE paths reach .then():
+      //   "text"      — content persists (no hide ever). Release latches only.
+      //   "picker"    — ephemeral confirmation. Schedule the 1200ms teardown.
+      //   "cancelled" — EV_CANCEL handler ALREADY owns the 1200ms timed dismiss.
+      //                 Release latches immediately; do NOT schedule a second hide.
+      //   "loader"    — session ended before any content (edge case). Hide immediately.
+      //   undefined   — defensive fallback; behave like loader.
+      //
+      // INVARIANT (content-persist): No timer in this .then() ever auto-hides
+      // a text answer. "text" is the ONLY content render kind; no other path
+      // may set lastRenderKind to "text" before reaching this branch.
+
+      if (lastRenderKind === "text") {
+        // Content persists. Only release the input/session latches.
+        // lastRenderKind stays "text" so dismiss handlers (Escape/×/new-request)
+        // know a card is live and can hide the widget on demand.
+        hidePanel().catch(() => {});
+        inFlight = false;
+        activeCtx = undefined;
+        pickerSettled = false;
+      } else if (lastRenderKind === "picker") {
+        // Picker confirmation stays ephemeral (~1200ms, ADR-0006 2026-06-01).
+        // #33: capture the token at schedule time; the callback is a no-op if a
+        // newer session started before the 1200ms elapsed (belt-and-suspenders
+        // alongside HideScheduler's own cancelPending).
+        const myToken = sessionToken;
+        hideScheduler.scheduleHide(1200, () => {
+          if (myToken !== sessionToken) return; // superseded — abort
+          hidePanel().catch(() => {/* ignore hide errors */});
+          hideWidgetWindow().catch(() => {/* ignore */});
+          input.value = "";
+          inFlight = false;
+          activeCtx = undefined;
+          pickerSettled = false;
+          lastRenderKind = undefined;
+        });
+      } else {
+        // "cancelled": EV_CANCEL already scheduled the 1200ms hide — release
+        //              latches here so a new request is not blocked, but do NOT
+        //              schedule another hide (that would cancel the EV_CANCEL one).
+        // "loader" / undefined: session ended before content — hide immediately.
+        hidePanel().catch(() => {});
+        if (lastRenderKind !== "cancelled") {
+          // No cancel card is showing — tear down immediately, and end the widget's
+          // "thinking" presence (otherwise its busy clock keeps ticking while hidden).
+          hideWidgetWindow().catch(() => {/* ignore */});
+          // content-shown (not settled): ends thinking but keeps voice speaking/listening.
+          emitTo(WIDGET_LABEL, EV_PRESENCE, { type: "content-shown" }).catch(() => {/* ignore */});
+          lastRenderKind = undefined;
+        }
+        // For "cancelled": keep lastRenderKind so the EV_CANCEL hide callback
+        // can identify what it's dismissing; it clears the window at 1200ms.
+        inFlight = false;
+        activeCtx = undefined;
+        pickerSettled = false;
+      }
+    })
+    .catch((err: unknown) => {
+      // 6.5c FAILURE: classify the rejection and show a timed status card in
+      // the widget zone (chunk 3 — moves status out of the hidden main window).
+      //
+      // Handshake-timeout (gotcha #42): discriminated by err.name === "HandshakeTimeoutError"
+      // (set in session-client.ts), with a /timed out/i message fallback for safety.
+      // Timeout renders a friendly "taking too long" card (~2500ms) — never the raw message.
+      // Any other error renders the "error" card with the message (~2000ms).
+      //
+      // The widget window is already visible (shown on onSessionStart), so we
+      // only need to schedule the auto-dismiss — no showWidgetWindow() needed.
+      const isTimeout =
+        (err instanceof Error && err.name === "HandshakeTimeoutError") ||
+        (err instanceof Error && /timed out/i.test(err.message));
+
+      if (isTimeout) {
+        lastRenderKind = "timeout";
+        emitTo(WIDGET_LABEL, EV_SHOW_STATUS, {
+          variant: "timeout" satisfies StatusVariant,
+          message: "No response — the model is taking too long. Try again.",
+        }).catch(() => {/* ignore */});
+        hideScheduler.scheduleHide(2500, () => { hideWidgetWindow().catch(() => {/* ignore */}); });
+      } else {
+        const msg = err instanceof Error ? err.message : String(err);
+        lastRenderKind = "error";
+        emitTo(WIDGET_LABEL, EV_SHOW_STATUS, { variant: "error" satisfies StatusVariant, message: msg }).catch(() => {/* ignore */});
+        hideScheduler.scheduleHide(2000, () => { hideWidgetWindow().catch(() => {/* ignore */}); });
+      }
+      inFlight = false;
+      activeCtx = undefined;
+      pickerSettled = false;
+    })
+    .then(() => shown);
+}
+
 input.addEventListener("keydown", (e: KeyboardEvent) => {
   // ⌘. cycles the presence: orb → Ember → Bit → voice only (ADR-0023: switchable in one step).
   if (e.key === "." && (e.metaKey || e.ctrlKey)) {
@@ -271,175 +454,11 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
     return;
   }
   if (e.key === "Enter") {
-    // Guard: ignore re-submit while a round-trip is in progress (6.5a).
-    if (inFlight) return;
-
-    const text = input.value.trim();
-    if (!text) return;
-
-    // A new request replaces any persistent answer (content dismiss-on-new-request).
-    if (lastRenderKind !== undefined) {
-      hideWidgetWindow().catch(() => {});
-      lastRenderKind = undefined;
-    }
-
-    // #33: cancel any pending prior-session hide timer and bump the session
-    // token so stale in-flight callbacks know they are superseded.
-    hideScheduler.cancelPending();
-    sessionToken += 1;
-
-    // Lock against re-submit (6.5a). Loader is shown via onSessionStart below.
-    inFlight = true;
-
-    // CM-01: mint the thread id once, on the first submit of the app run; reuse
-    // it on every continuation turn. (No reset until chunk 03's dismiss.)
-    if (currentThreadId === undefined) {
-      currentThreadId = crypto.randomUUID();
-    }
-
-    connection.runSession(text, {
-      threadId: currentThreadId,
-      onToolCall,
-      onShowText,
-      onSessionStart: () => {
-        // Chunk 3: show the thinking loader in the widget zone immediately after
-        // session_start is sent — before any content arrives.
-        // Loader is "until-replaced" (not timed) — it is replaced by the first
-        // onToolCall / onShowText / error / cancel, never by a timer.
-        lastRenderKind = "loader";
-        // The prompt rides along so the widget can show it in the conversation view.
-        emitTo(WIDGET_LABEL, EV_SHOW_LOADER, { prompt: text }).catch(() => {/* ignore */});
-        showWidgetWindow().catch(() => {/* ignore */});
-      },
-    })
-      .then((result) => {
-        // 6.5b SUCCESS: branch on what the widget rendered.
-        // Status is shown in the widget zone (chunk 3) — #status in the main window
-        // has been removed (Nit A: vestigial element gone).
-
-        // ── D1 (chunk 4): wire-level error/timeout card ────────────────────
-        // The daemon emits session_end{reason:"error"|"timeout"} on provider
-        // failures (formatErrorEnd strips detail). runSession resolves (not
-        // rejects) for all reason values — the .catch() path only fires on
-        // transport-level failures. So D1 lives here, not in .catch().
-        // Guard: only intercept when the widget is showing a loader or nothing
-        // (if text/picker is already rendered, a race-condition session_end
-        // must not override real content).
-        const endStatus = statusForEndReason(result.reason);
-        if (
-          endStatus !== undefined &&
-          (lastRenderKind === "loader" || lastRenderKind === undefined)
-        ) {
-          lastRenderKind = endStatus.variant;
-          emitTo(WIDGET_LABEL, EV_SHOW_STATUS, {
-            variant: endStatus.variant satisfies StatusVariant,
-            message: endStatus.message,
-          }).catch(() => {/* ignore */});
-          showWidgetWindow().catch(() => {/* ignore */});
-          hideScheduler.scheduleHide(endStatus.ms, () => {
-            hideWidgetWindow().catch(() => {/* ignore */});
-          });
-          hidePanel().catch(() => {/* ignore */});
-          inFlight = false;
-          activeCtx = undefined;
-          pickerSettled = false;
-          return;
-        }
-
-        // ── Fix 2 (review hardening): single-owner cancel dismiss ──────────
-        //
-        // Exactly THREE paths reach .then():
-        //   "text"      — content persists (no hide ever). Release latches only.
-        //   "picker"    — ephemeral confirmation. Schedule the 1200ms teardown.
-        //   "cancelled" — EV_CANCEL handler ALREADY owns the 1200ms timed dismiss.
-        //                 Release latches immediately; do NOT schedule a second hide.
-        //   "loader"    — session ended before any content (edge case). Hide immediately.
-        //   undefined   — defensive fallback; behave like loader.
-        //
-        // INVARIANT (content-persist): No timer in this .then() ever auto-hides
-        // a text answer. "text" is the ONLY content render kind; no other path
-        // may set lastRenderKind to "text" before reaching this branch.
-
-        if (lastRenderKind === "text") {
-          // Content persists. Only release the input/session latches.
-          // lastRenderKind stays "text" so dismiss handlers (Escape/×/new-request)
-          // know a card is live and can hide the widget on demand.
-          hidePanel().catch(() => {});
-          inFlight = false;
-          activeCtx = undefined;
-          pickerSettled = false;
-        } else if (lastRenderKind === "picker") {
-          // Picker confirmation stays ephemeral (~1200ms, ADR-0006 2026-06-01).
-          // #33: capture the token at schedule time; the callback is a no-op if a
-          // newer session started before the 1200ms elapsed (belt-and-suspenders
-          // alongside HideScheduler's own cancelPending).
-          const myToken = sessionToken;
-          hideScheduler.scheduleHide(1200, () => {
-            if (myToken !== sessionToken) return; // superseded — abort
-            hidePanel().catch(() => {/* ignore hide errors */});
-            hideWidgetWindow().catch(() => {/* ignore */});
-            input.value = "";
-            inFlight = false;
-            activeCtx = undefined;
-            pickerSettled = false;
-            lastRenderKind = undefined;
-          });
-        } else {
-          // "cancelled": EV_CANCEL already scheduled the 1200ms hide — release
-          //              latches here so a new request is not blocked, but do NOT
-          //              schedule another hide (that would cancel the EV_CANCEL one).
-          // "loader" / undefined: session ended before content — hide immediately.
-          hidePanel().catch(() => {});
-          if (lastRenderKind !== "cancelled") {
-            // No cancel card is showing — tear down immediately, and end the widget's
-            // "thinking" presence (otherwise its busy clock keeps ticking while hidden).
-            hideWidgetWindow().catch(() => {/* ignore */});
-            // content-shown (not settled): ends thinking but keeps voice speaking/listening.
-            emitTo(WIDGET_LABEL, EV_PRESENCE, { type: "content-shown" }).catch(() => {/* ignore */});
-            lastRenderKind = undefined;
-          }
-          // For "cancelled": keep lastRenderKind so the EV_CANCEL hide callback
-          // can identify what it's dismissing; it clears the window at 1200ms.
-          inFlight = false;
-          activeCtx = undefined;
-          pickerSettled = false;
-        }
-      })
-      .catch((err: unknown) => {
-        // 6.5c FAILURE: classify the rejection and show a timed status card in
-        // the widget zone (chunk 3 — moves status out of the hidden main window).
-        //
-        // Handshake-timeout (gotcha #42): discriminated by err.name === "HandshakeTimeoutError"
-        // (set in session-client.ts), with a /timed out/i message fallback for safety.
-        // Timeout renders a friendly "taking too long" card (~2500ms) — never the raw message.
-        // Any other error renders the "error" card with the message (~2000ms).
-        //
-        // The widget window is already visible (shown on onSessionStart), so we
-        // only need to schedule the auto-dismiss — no showWidgetWindow() needed.
-        const isTimeout =
-          (err instanceof Error && err.name === "HandshakeTimeoutError") ||
-          (err instanceof Error && /timed out/i.test(err.message));
-
-        if (isTimeout) {
-          lastRenderKind = "timeout";
-          emitTo(WIDGET_LABEL, EV_SHOW_STATUS, {
-            variant: "timeout" satisfies StatusVariant,
-            message: "No response — the model is taking too long. Try again.",
-          }).catch(() => {/* ignore */});
-          hideScheduler.scheduleHide(2500, () => { hideWidgetWindow().catch(() => {/* ignore */}); });
-        } else {
-          const msg = err instanceof Error ? err.message : String(err);
-          lastRenderKind = "error";
-          emitTo(WIDGET_LABEL, EV_SHOW_STATUS, { variant: "error" satisfies StatusVariant, message: msg }).catch(() => {/* ignore */});
-          hideScheduler.scheduleHide(2000, () => { hideWidgetWindow().catch(() => {/* ignore */}); });
-        }
-        inFlight = false;
-        activeCtx = undefined;
-        pickerSettled = false;
-      });
+    void submitText(input.value);
   }
 
   if (e.key === "Escape") {
+    voiceRef.current?.stop(); // voice: Escape ends a voice session, then hides as before
     hidePanel().catch(() => {/* ignore hide errors */});
   }
 });
@@ -476,5 +495,26 @@ window.addEventListener("focus", () => {
 // ---------------------------------------------------------------------------
 window.addEventListener("blur", () => {
   if (inFlight) return;
+  if (voiceRef.current?.active === true) return; // voice: keep the panel (and the mic) alive
   hidePanel().catch(() => {/* ignore */});
+});
+
+// ---------------------------------------------------------------------------
+// voice: in-app voice (spec voice-in-app-v1). Logic lives in src/voice/; main.ts only supplies
+// the two panel elements and the brain path (the same submitText as typed text, so the answer
+// card, memory and widgets behave identically). The transcript is shown in the input.
+// ---------------------------------------------------------------------------
+voiceRef.current = mountVoice({
+  button: getElement<HTMLButtonElement>("voice-toggle"),
+  label: getElement<HTMLElement>("voice-state"),
+  token: authToken,
+  askBrain: async (text) => {
+    // A typed turn or a picker's 1200 ms linger may still hold the in-flight latch: wait for it
+    // (bounded by the handshake timeout) instead of dropping the spoken turn.
+    const deadline = Date.now() + 35_000;
+    while (inFlight && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+    if (inFlight) return undefined;
+    input.value = text;
+    return submitText(text);
+  },
 });

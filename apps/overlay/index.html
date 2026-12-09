@@ -18,11 +18,14 @@
           autocomplete="off"
           spellcheck="false"
         />
+        <!-- voice: mic toggle (Alt+V); logic in src/voice/mount.ts -->
+        <button id="voice-toggle" type="button" aria-pressed="false" title="Voice (Alt+V)" aria-label="Voice">🎙</button>
       </div>
       <div id="hints" aria-hidden="true">
         <span><span class="kbd">⏎</span> send</span>
         <span><span class="kbd">esc</span> hide</span>
         <span><span class="kbd">⌘</span><span class="kbd">.</span> look: <span id="presence-name">Orb</span></span>
+        <span><span class="kbd">⌥</span><span class="kbd">V</span> voice: <span id="voice-state" aria-live="polite">off</span></span>
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>

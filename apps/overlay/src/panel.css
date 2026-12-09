@@ -77,3 +77,19 @@ body {
   user-select: none;
 }
 #hints .kbd { background: var(--ui-glass-strong); }
+
+/* voice: mic toggle in the bar + a short state word in the hints (src/voice/mount.ts). The
+   widget's presence owns the listening/speaking look. */
+#voice-toggle {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 14px;
+  background: var(--ui-glass-strong);
+  cursor: pointer;
+  font-size: 14px;
+}
+#voice-toggle[aria-pressed="true"] { background: rgb(var(--ui-accent)); }
+#voice-state[data-state="error"] { color: #ffb4b4; }

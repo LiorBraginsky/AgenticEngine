@@ -1,0 +1,508 @@
+/**
+ * Turn-taking (spec voice-in-app-v1, "Architecture"). Pure logic: no sockets, no timers.
+ *
+ * Mic PCM goes in; the worker returns one Silero probability per 512-sample frame and this class
+ * walks those frames in order. Every speech timing (pause, end-of-turn silence, minimum speech,
+ * barge-in sustain, 30 s cap) is measured in AUDIO time — samples consumed / 16 kHz — so a test
+ * that feeds the same frames gets the same turns. Wall-clock questions (is the Engine speaking
+ * now, did the last turn end less than 2.5 s ago) use the injected `now()`.
+ *
+ * Constants come from the spike (spikes/voice/local/pipeline.py on spike/voice-stack), tuned on
+ * Lior's live runs.
+ */
+import { MIC_SAMPLE_RATE, SPEECH_SAMPLE_RATE, SpokenLang } from "@agentic/voice-wire";
+import { detectLang } from "./text.js";
+import { VoiceWorkerError, type VoiceWorker } from "./worker-host.js";
+
+export const VAD_FRAME = 512; // Silero's frame: 32 ms at 16 kHz
+
+export const TURN = {
+  START_PROB: 0.5, // hysteresis: speech starts above this…
+  STAY_PROB: 0.35, // …and continues while above this
+  PAUSE_S: 0.2, // silence that triggers speculative STT + Smart Turn
+  MIN_SPEECH_S: 0.25, // shorter speech is a blip and is dropped
+  BLIP_END_S: 0.45, // silence after which a blip is dropped (the spike's default end silence)
+  TURN_DONE: 0.9, // Smart Turn ≥ this ends the turn at once
+  UNSURE_PROB: 0.5, // Smart Turn in [0.5, 0.9) …
+  UNSURE_SILENCE_S: 0.8, // … ends after this much silence
+  DOUBT_SILENCE_S: 1.2, // Smart Turn < 0.5, or no answer yet
+  BARGE_MIN_S: 0.2, // sustained speech that interrupts the Engine
+  CONTINUE_MS: 2500, // speech this soon after a turn ended (reply not speaking yet) continues it
+  MAX_TURN_S: 30, // force-end a turn
+  PREROLL_S: 0.3, // audio kept before the detected speech start
+  MERGE_GAP_S: 0.2, // silence inserted between a retracted turn and its continuation
+  REPLY_WAIT_MS: 60_000, // a turn whose reply never came stops counting as busy
+  MAX_REQUEST_S: 58, // the worker's per-request audio cap is 60 s
+} as const;
+
+export type TakerState = "listening" | "hearing" | "thinking" | "speaking";
+
+export interface TurnTakerEvents {
+  onState(state: TakerState): void;
+  onUserTurn(turn: { turnId: string; text: string; lang: SpokenLang }): void;
+  /** A turn already announced with onUserTurn was taken back; a merged turn follows. */
+  onRetract(turnId: string): void;
+  /** The user talked over the Engine: stop speech now. */
+  onBargeIn(): void;
+  onError(code: string, message: string): void;
+  /** A non-fatal problem with one turn (e.g. one STT request failed); the session goes on. */
+  onTurnError?(code: string, message: string): void;
+}
+
+export type TurnWorker = Pick<VoiceWorker, "vad" | "vadReset" | "turn" | "stt">;
+
+export interface TurnTakerOptions {
+  worker: TurnWorker;
+  events: TurnTakerEvents;
+  /** Wall clock in ms. */
+  now?: () => number;
+  /** false: mic input is ignored while the Engine speaks (fallback when echo cancellation fails). */
+  bargeIn?: boolean;
+  newId?: () => string;
+  /** Language hint for STT ("" = none). */
+  prior?: () => string;
+}
+
+type TurnRecord = {
+  id: string;
+  audio: Int16Array;
+  endedAt: number;
+  emitted: boolean;
+  retracted: boolean;
+  superseded: boolean;
+  replying: boolean;
+  done: boolean;
+  /** Ended by the 30 s cap while the user was still talking: never retracted or barged. */
+  forced: boolean;
+};
+
+type Speculation = { audio: Int16Array; stt: Promise<{ text: string; lang: string }> };
+
+/** Mic samples indexed by absolute sample number, trimmed as frames are consumed. */
+class AudioLog {
+  private chunks: { start: number; pcm: Int16Array }[] = [];
+  end = 0;
+
+  append(pcm: Int16Array): void {
+    this.chunks.push({ start: this.end, pcm });
+    this.end += pcm.length;
+  }
+
+  slice(from: number, to: number): Int16Array {
+    const a = Math.max(from, this.chunks[0]?.start ?? this.end);
+    const b = Math.min(to, this.end);
+    const out = new Int16Array(Math.max(0, b - a));
+    for (const c of this.chunks) {
+      const s = Math.max(a, c.start);
+      const e = Math.min(b, c.start + c.pcm.length);
+      if (e > s) out.set(c.pcm.subarray(s - c.start, e - c.start), s - a);
+    }
+    return out;
+  }
+
+  trimBefore(sample: number): void {
+    while (this.chunks.length > 0) {
+      const c = this.chunks[0]!;
+      if (c.start + c.pcm.length > sample) break;
+      this.chunks.shift();
+    }
+  }
+
+  clear(): void {
+    this.chunks = [];
+  }
+}
+
+const sec = (samples: number) => samples / MIC_SAMPLE_RATE;
+const MAX_TURN_RECORDS = 32;
+
+export class TurnTaker {
+  private readonly worker: TurnWorker;
+  private readonly events: TurnTakerEvents;
+  private readonly now: () => number;
+  private readonly bargeIn: boolean;
+  private readonly newId: () => string;
+  private readonly prior: () => string;
+
+  private readonly audio = new AudioLog();
+  /** First sample of the frame stream since the last reset. */
+  private base = 0;
+  private frames = 0;
+  private lastFrameEnd = 0;
+  /** Bumped on reset/dispose: VAD and Smart Turn answers from before are ignored. */
+  private gen = 0;
+  private chain: Promise<void> = Promise.resolve();
+  private readonly inflight = new Set<Promise<unknown>>();
+  private disposed = false;
+
+  private inSpeech = false;
+  private speechStart = 0;
+  private speechStartWall = 0;
+  private lastVoiceEnd = 0;
+  private paused = false;
+  private barged = false;
+  private endSilence: number = TURN.DOUBT_SILENCE_S;
+  private spec: Speculation | undefined;
+  /** Audio of a retracted turn, merged into the next one. */
+  private carry: Int16Array | undefined;
+
+  private current: TurnRecord | undefined;
+  private readonly turns = new Map<string, TurnRecord>();
+  private speakingUntil = 0;
+  private lastState: TakerState = "listening";
+
+  constructor(opts: TurnTakerOptions) {
+    this.worker = opts.worker;
+    this.events = opts.events;
+    this.now = opts.now ?? Date.now;
+    this.bargeIn = opts.bargeIn ?? true;
+    this.newId = opts.newId ?? (() => crypto.randomUUID());
+    this.prior = opts.prior ?? (() => "");
+  }
+
+  get state(): TakerState {
+    return this.lastState;
+  }
+
+  /** Feed mic PCM16 at 16 kHz. VAD requests go out in order and their answers are walked in order. */
+  feed(pcm: Int16Array): void {
+    if (this.disposed || pcm.length === 0) return;
+    if (!this.bargeIn && this.isSpeaking()) {
+      // Barge-in off: the mic is deaf while the Engine talks, so its own echo cannot start a turn.
+      if (this.inSpeech) {
+        this.clearSpeech();
+        this.carry = undefined;
+        this.emitState();
+      }
+      return;
+    }
+    this.audio.append(pcm);
+    const gen = this.gen;
+    const req = this.worker.vad(pcm);
+    req.catch(() => undefined); // handled in order below; avoids an unhandled rejection meanwhile
+    this.chain = this.chain.then(async () => {
+      let probs: number[];
+      try {
+        probs = await req;
+      } catch (err) {
+        if (gen === this.gen && !this.disposed) this.fail(err, "vad_failed");
+        return;
+      }
+      if (gen !== this.gen || this.disposed) return;
+      for (const p of probs) {
+        if (this.base + (this.frames + 1) * VAD_FRAME > this.audio.end) break; // more probs than audio: ignore
+        this.onFrame(p);
+      }
+      this.audio.trimBefore((this.inSpeech ? this.speechStart : this.lastFrameEnd) - this.prerollSamples());
+      this.emitState();
+    });
+  }
+
+  /** Mute / stop: forget the utterance in progress and the VAD state. A pending reply is kept. */
+  reset(): void {
+    if (this.disposed) return;
+    this.gen++;
+    this.audio.clear();
+    this.base = this.audio.end;
+    this.frames = 0;
+    this.lastFrameEnd = this.base;
+    this.clearSpeech();
+    this.carry = undefined;
+    this.track(this.worker.vadReset().catch((err: unknown) => this.fail(err, "vad_failed")));
+    this.emitState();
+  }
+
+  /** The overlay is about to speak the reply of `turnId`. false: unknown, retracted or superseded. */
+  beginReply(turnId: string): boolean {
+    const rec = this.turns.get(turnId);
+    if (!rec || !rec.emitted || rec.retracted || rec.superseded || rec.done) return false;
+    rec.replying = true;
+    this.emitState();
+    return true;
+  }
+
+  /** All speech for `turnId` was sent (or it was cancelled). */
+  endReply(turnId: string): void {
+    const rec = this.turns.get(turnId);
+    if (!rec) return;
+    rec.replying = false;
+    rec.done = true;
+    if (this.current === rec) this.current = undefined;
+    this.emitState();
+  }
+
+  /** `samples` of 24 kHz speech were sent to the overlay. Returns the new speaking-until (ms). */
+  addPlayback(samples: number): number {
+    this.speakingUntil = Math.max(this.now(), this.speakingUntil) + (samples / SPEECH_SAMPLE_RATE) * 1000;
+    this.emitState();
+    return this.speakingUntil;
+  }
+
+  /** Playback was flushed (barge-in or the overlay stopped it). */
+  stopPlayback(): void {
+    this.speakingUntil = 0;
+    this.emitState();
+  }
+
+  get playbackEndsAt(): number {
+    return this.speakingUntil;
+  }
+
+  /** Re-evaluate wall-clock state (the session calls this when playback should be over). */
+  tick(): void {
+    this.emitState();
+  }
+
+  /** Resolves when every queued VAD answer and every Smart Turn / STT callback has run (tests). */
+  async settled(): Promise<void> {
+    for (;;) {
+      const chain = this.chain;
+      await chain;
+      await Promise.allSettled([...this.inflight]);
+      if (chain === this.chain && this.inflight.size === 0) return;
+    }
+  }
+
+  /** Resolves when every queued VAD answer was walked (not waiting on STT / Smart Turn). */
+  async vadSettled(): Promise<void> {
+    for (let chain = this.chain; ; chain = this.chain) {
+      await chain;
+      if (chain === this.chain) return;
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.gen++;
+    this.audio.clear();
+    this.spec = undefined;
+    this.carry = undefined;
+    this.current = undefined;
+    this.turns.clear();
+  }
+
+  // ── frame walk ───────────────────────────────────────────────────────
+
+  private onFrame(p: number): void {
+    const start = this.base + this.frames * VAD_FRAME;
+    this.frames++;
+    const end = start + VAD_FRAME;
+    this.lastFrameEnd = end;
+    const voiced = p > (this.inSpeech ? TURN.STAY_PROB : TURN.START_PROB);
+
+    if (voiced) {
+      this.lastVoiceEnd = end;
+      if (!this.inSpeech) {
+        this.inSpeech = true;
+        this.speechStart = start;
+        this.speechStartWall = this.now();
+        this.paused = false;
+        this.barged = false;
+        this.endSilence = TURN.DOUBT_SILENCE_S;
+      } else if (this.paused) {
+        // They kept talking: throw the speculation away.
+        this.paused = false;
+        this.spec = undefined;
+        this.endSilence = TURN.DOUBT_SILENCE_S;
+      }
+      this.checkBarge();
+      if (this.inSpeech && sec(end - this.speechStart) >= TURN.MAX_TURN_S) this.endTurn(true);
+      return;
+    }
+    if (!this.inSpeech) return;
+
+    const silence = sec(end - this.lastVoiceEnd);
+    const spoken = sec(this.lastVoiceEnd - this.speechStart);
+    if (spoken < TURN.MIN_SPEECH_S) {
+      if (silence >= TURN.BLIP_END_S) this.drop();
+      return;
+    }
+    if (sec(end - this.speechStart) >= TURN.MAX_TURN_S) {
+      this.endTurn(true);
+      return;
+    }
+    if (!this.paused && silence >= TURN.PAUSE_S) {
+      this.paused = true;
+      this.speculate(end);
+    }
+    if (this.paused && silence >= this.endSilence) this.endTurn();
+  }
+
+  private speculate(end: number): void {
+    const audio = this.withCarry(this.audio.slice(this.speechStart - this.prerollSamples(), end));
+    const stt = this.worker.stt(audio, this.prior());
+    stt.catch(() => undefined); // consumed by endTurn if the speculation survives
+    const spec: Speculation = { audio, stt };
+    this.spec = spec;
+    const gen = this.gen;
+    this.track(
+      this.worker.turn(audio).then(
+        (prob) => {
+          if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
+          if (prob >= TURN.TURN_DONE) {
+            this.endTurn();
+          } else {
+            this.endSilence = prob >= TURN.UNSURE_PROB ? TURN.UNSURE_SILENCE_S : TURN.DOUBT_SILENCE_S;
+            if (sec(this.lastFrameEnd - this.lastVoiceEnd) >= this.endSilence) this.endTurn();
+          }
+          this.emitState();
+        },
+        () => undefined, // no Smart Turn answer: the 1.2 s silence rule ends the turn
+      ),
+    );
+  }
+
+  private checkBarge(): void {
+    if (this.barged || !this.inSpeech) return;
+    if (sec(this.lastVoiceEnd - this.speechStart) < TURN.BARGE_MIN_S) return;
+    if (!this.isBusy()) return;
+    const cur = this.current;
+    // A monologue cut by the 30 s cap goes on: the next segment is a new turn, not a retraction
+    // of the last one (that would loop forever and drop the start) and not an interruption.
+    if (cur?.forced && !this.isSpeaking()) return;
+    this.barged = true;
+    if (cur && !cur.replying && !cur.done && this.speechStartWall - cur.endedAt < TURN.CONTINUE_MS) {
+      // The turn was ended too early: they are still talking. Take it back and merge its audio.
+      cur.retracted = true;
+      this.carry = cur.audio;
+      this.current = undefined;
+      if (cur.emitted) this.events.onRetract(cur.id);
+      return;
+    }
+    if (cur) cur.superseded = true;
+    this.current = undefined;
+    this.speakingUntil = 0;
+    this.events.onBargeIn();
+  }
+
+  private drop(): void {
+    if (this.carry) {
+      // A blip after a retraction: still answer the retracted turn.
+      this.endTurn();
+      return;
+    }
+    this.clearSpeech();
+  }
+
+  private endTurn(forced = false): void {
+    const audio = this.withCarry(this.audio.slice(this.speechStart - this.prerollSamples(), this.lastFrameEnd));
+    let stt = this.spec?.stt; // no voiced audio since the pause: reuse the speculative STT
+    if (!stt) {
+      stt = this.worker.stt(audio, this.prior());
+    }
+    const rec: TurnRecord = {
+      id: this.newId(),
+      audio,
+      endedAt: this.now(),
+      emitted: false,
+      retracted: false,
+      superseded: false,
+      replying: false,
+      done: false,
+      forced,
+    };
+    this.turns.set(rec.id, rec);
+    if (this.turns.size > MAX_TURN_RECORDS) {
+      const oldest = this.turns.keys().next().value;
+      if (oldest !== undefined) this.turns.delete(oldest);
+    }
+    this.current = rec;
+    this.carry = undefined;
+    this.clearSpeech();
+    this.track(
+      stt.then(
+        (r) => {
+          if (this.disposed || rec.retracted) return;
+          const text = r.text.trim();
+          if (!text) {
+            if (this.current === rec) this.current = undefined;
+            this.emitState();
+            return;
+          }
+          rec.emitted = true;
+          const parsed = SpokenLang.safeParse(r.lang);
+          this.events.onUserTurn({ turnId: rec.id, text, lang: parsed.success ? parsed.data : detectLang(text) });
+        },
+        (err: unknown) => {
+          if (this.disposed) return;
+          if (this.current === rec) this.current = undefined;
+          if (isFatal(err)) this.fail(err, "stt_failed");
+          // One failed transcription drops that turn only; the session keeps listening.
+          else this.events.onTurnError?.("stt_failed", err instanceof Error ? err.message : String(err));
+          this.emitState();
+        },
+      ),
+    );
+  }
+
+  // ── helpers ──────────────────────────────────────────────────────────
+
+  private clearSpeech(): void {
+    this.inSpeech = false;
+    this.paused = false;
+    this.barged = false;
+    this.spec = undefined;
+    this.endSilence = TURN.DOUBT_SILENCE_S;
+  }
+
+  private withCarry(audio: Int16Array): Int16Array {
+    if (!this.carry) return audio;
+    const gap = Math.round(TURN.MERGE_GAP_S * MIC_SAMPLE_RATE);
+    const out = new Int16Array(this.carry.length + gap + audio.length);
+    out.set(this.carry, 0);
+    out.set(audio, this.carry.length + gap);
+    // The worker refuses requests over 60 s of audio: keep the most recent part.
+    const max = TURN.MAX_REQUEST_S * MIC_SAMPLE_RATE;
+    return out.length > max ? out.slice(out.length - max) : out;
+  }
+
+  private prerollSamples(): number {
+    return Math.round(TURN.PREROLL_S * MIC_SAMPLE_RATE);
+  }
+
+  private isSpeaking(): boolean {
+    return this.now() < this.speakingUntil || (this.current?.replying ?? false);
+  }
+
+  private isPending(): boolean {
+    const cur = this.current;
+    return !!cur && !cur.done && this.now() - cur.endedAt < TURN.REPLY_WAIT_MS;
+  }
+
+  private isBusy(): boolean {
+    return this.isSpeaking() || this.isPending();
+  }
+
+  private computeState(): TakerState {
+    if (this.isSpeaking()) return "speaking";
+    if (this.inSpeech) return "hearing";
+    if (this.isPending()) return "thinking";
+    return "listening";
+  }
+
+  private emitState(): void {
+    if (this.disposed) return;
+    const s = this.computeState();
+    if (s === this.lastState) return;
+    this.lastState = s;
+    this.events.onState(s);
+  }
+
+  private fail(err: unknown, fallback: string): void {
+    const code = isFatal(err) ? err.code : fallback;
+    this.events.onError(code, err instanceof Error ? err.message : String(err));
+  }
+
+  private track(p: Promise<unknown>): void {
+    const t = p.finally(() => this.inflight.delete(t));
+    this.inflight.add(t);
+  }
+}
+
+/** The worker itself is gone: the session cannot go on. */
+function isFatal(err: unknown): err is VoiceWorkerError {
+  return (
+    err instanceof VoiceWorkerError &&
+    (err.code === "worker_crashed" || err.code === "worker_stopped" || err.code === "worker_unavailable")
+  );
+}

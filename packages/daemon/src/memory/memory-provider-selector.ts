@@ -1,7 +1,7 @@
 import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { SmartDistillerProvider } from "./providers/smart-distiller-provider.js";
 import type { MemoryProvider } from "./memory-provider.js";
-import { resolveSecret, type ResolveResult } from "../secrets/cloud-secrets.js";
+import { resolveSecret, type ResolveOpts, type ResolveResult } from "../secrets/cloud-secrets.js";
 import { roleSecretName } from "../models/config.js";
 
 const REGISTRY = new Map<string, MemoryProvider>([
@@ -38,9 +38,16 @@ function buildSmartProvider(resolveKey: () => ResolveResult): MemoryProvider | n
   return new SmartDistillerProvider({ apiKey: resolved.key });
 }
 
-/** Phase 2 S2a: the key the memory role's vendor needs (not always Anthropic's). */
-function resolveMemoryRoleKey(): ResolveResult {
-  return resolveSecret(roleSecretName("memory"));
+/**
+ * Phase 2 S2a: the key the memory role's vendor needs (not always Anthropic's).
+ * The distiller is Anthropic-only until S2b; SUPPORTED_PROVIDERS keeps the two in step.
+ * Exported for tests (opts is the Keychain test seam).
+ */
+export function resolveMemoryRoleKey(
+  env: Record<string, string | undefined> = Bun.env,
+  opts: ResolveOpts = {},
+): ResolveResult {
+  return resolveSecret(roleSecretName("memory", env), opts);
 }
 
 /**
@@ -56,14 +63,14 @@ function resolveMemoryRoleKey(): ResolveResult {
  */
 export function buildMemoryProvider(opts?: BuildMemoryProviderOpts): MemoryProvider {
   // v2-05 cutover (§3.8 / §6): the incremental SmartDistiller is the default.
-  // Keyless env (no resolvable ANTHROPIC key) falls back to the DumbTail delta with
+  // Keyless env (the memory role's key does not resolve) falls back to the DumbTail delta with
   // the loud log below — daemon stays up; quality degrades, not availability. This
   // keyless leg keeps the full suite green + deterministic with no network, AND is the
   // swap-proof second leg (spec §6).
   const id = process.env["MEMORY_PROVIDER"] ?? "smart";
 
   if (id === "smart") {
-    const resolveKey = opts?.resolveKey ?? resolveMemoryRoleKey;
+    const resolveKey = opts?.resolveKey ?? (() => resolveMemoryRoleKey());
     const smart = buildSmartProvider(resolveKey);
     if (smart) return smart;
     // No key → loud-log fallback: return dumb-tail (daemon stays up)

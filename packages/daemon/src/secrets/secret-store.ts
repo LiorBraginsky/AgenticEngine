@@ -1,7 +1,8 @@
 /**
  * SecretStore (Phase 2 S2a): one Keychain account per provider key.
  *
- * Writers are the CLI scripts only (`keychain-set <provider>`); the daemon reads.
+ * Writers are the CLI scripts only (`keychain-set <provider>`); the daemon reads and
+ * memoizes, so a replaced key reaches a running daemon only after it restarts.
  * A value never appears in argv, logs or error text: `security add-generic-password -w`
  * reads it from stdin (see scripts/keychain-set.ts for the stdin contract).
  */
@@ -68,7 +69,7 @@ export function createSecretStore(opts: SecretStoreOpts = {}): SecretStore {
       const v = value.trim();
       if (!v) return { ok: false, detail: "empty value — nothing written" };
       const r = await writer(service, name, v);
-      if (r.ok) forgetResolved(name);
+      if (r.ok) forgetResolved(name, { service });
       return r;
     },
   };

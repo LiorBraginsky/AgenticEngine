@@ -25,9 +25,15 @@ export const VENDOR_SECRET: Readonly<Record<SupportedProvider, ApiKeyName>> = {
   anthropic: "ANTHROPIC_API_KEY",
 };
 
+function isSupportedProvider(p: string): p is SupportedProvider {
+  return (SUPPORTED_PROVIDERS as readonly string[]).includes(p);
+}
+
 /** The secret a role's vendor needs. roleModelRef only yields supported providers. */
 export function roleSecretName(role: ModelRole, env: Record<string, string | undefined> = Bun.env): ApiKeyName {
-  return VENDOR_SECRET[roleModelRef(role, env).provider as SupportedProvider];
+  const { provider } = roleModelRef(role, env);
+  if (!isSupportedProvider(provider)) throw new Error(`[models] no secret mapping for provider "${provider}"`);
+  return VENDOR_SECRET[provider];
 }
 
 const ENV_VAR: Readonly<Record<ModelRole, string>> = {
@@ -43,7 +49,7 @@ const RefString = z
     const i = s.indexOf(":");
     return { provider: s.slice(0, i), model: s.slice(i + 1) };
   })
-  .refine((r) => (SUPPORTED_PROVIDERS as readonly string[]).includes(r.provider), "unsupported provider");
+  .refine((r) => isSupportedProvider(r.provider), "unsupported provider");
 
 /**
  * The model for a role. An unset value gives the default; an invalid value logs

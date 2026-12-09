@@ -82,7 +82,7 @@ export type ResolveFailure = {
 };
 export type ResolveResult = ResolveSuccess | ResolveFailure;
 
-/** Options for resolveAnthropicKey — allows test injection. */
+/** Options for resolveSecret — allows test injection. */
 export interface ResolveOpts {
   /** Override the Keychain backend (for unit tests). Defaults to the real implementation. */
   keychainGet?: KeychainGetFn;
@@ -96,7 +96,7 @@ export interface ResolveOpts {
   /**
    * Override the Keychain account name looked up by the production keychainGetMacOS
    * implementation. Used ONLY by the real-I/O integration test to target a
-   * random-UUID test account. Never set in production code — defaults to KEYCHAIN_ACCOUNT.
+   * random-UUID test account. Never set in production code — defaults to the secret name.
    */
   account?: string;
 }
@@ -222,7 +222,12 @@ function buildFixHint(name: ApiKeyName, reason: "missing" | "acl_denied" | "cli_
 
 // ── Memoization ───────────────────────────────────────────────────────────
 
-const _memo = new Map<ApiKeyName, ResolveSuccess>();
+/** Keyed by Keychain service + account, so a test namespace never serves (or poisons) production. */
+const _memo = new Map<string, ResolveSuccess>();
+
+function memoKey(name: ApiKeyName, opts: Pick<ResolveOpts, "service" | "account">): string {
+  return `${opts.service ?? KEYCHAIN_SERVICE}\u0000${opts.account ?? name}`;
+}
 
 /**
  * Reset the memo — for unit tests only (exported as _resetMemo).
@@ -232,9 +237,12 @@ export function _resetMemo(): void {
   _memo.clear();
 }
 
-/** Drop one name's memo (SecretStore.set after a successful write). */
-export function forgetResolved(name: ApiKeyName): void {
-  _memo.delete(name);
+/**
+ * Drop one item's memo in THIS process (SecretStore.set after a successful write).
+ * A running daemon keeps its own memo: a replaced key takes effect after a daemon restart.
+ */
+export function forgetResolved(name: ApiKeyName, opts: Pick<ResolveOpts, "service" | "account"> = {}): void {
+  _memo.delete(memoKey(name, opts));
 }
 
 // ── Public resolver ───────────────────────────────────────────────────────
@@ -247,10 +255,12 @@ export function forgetResolved(name: ApiKeyName): void {
  *   2. Bun.env[<name>] — ONLY if AGENTIC_ENV === "dev" (C1 gate)
  *
  * Returns a result object — never throws, never logs the key value.
- * Successful results are memoized per name; failures are not (transient ACL recovery).
+ * Successful results are memoized per Keychain service + account for the process
+ * lifetime; failures are not (transient ACL recovery).
  */
 export function resolveSecret(name: ApiKeyName, opts: ResolveOpts = {}): ResolveResult {
-  const memo = _memo.get(name);
+  const key = memoKey(name, opts);
+  const memo = _memo.get(key);
   if (memo) return memo;
 
   const get: KeychainGetFn = opts.keychainGet ?? keychainGetMacOS;
@@ -260,7 +270,7 @@ export function resolveSecret(name: ApiKeyName, opts: ResolveOpts = {}): Resolve
 
   if (keychainResult.ok) {
     const success: ResolveSuccess = { ok: true, key: keychainResult.value, source: "keychain" };
-    _memo.set(name, success);
+    _memo.set(key, success);
     console.log(`[cloud-secrets] resolved ${name} source=keychain`);
     return success;
   }
@@ -270,7 +280,7 @@ export function resolveSecret(name: ApiKeyName, opts: ResolveOpts = {}): Resolve
     const envKey = Bun.env[name];
     if (envKey && envKey.trim().length > 0) {
       const success: ResolveSuccess = { ok: true, key: envKey, source: "dotenv" };
-      _memo.set(name, success);
+      _memo.set(key, success);
       console.log(`[cloud-secrets] resolved ${name} source=dotenv (dev)`);
       return success;
     }

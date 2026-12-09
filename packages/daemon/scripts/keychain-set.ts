@@ -50,13 +50,29 @@ process.stderr.write(
   `Paste the API key and press Enter (not stored in shell history / not visible in argv):\n`,
 );
 
-// Read one line from stdin; the secret never enters argv (SecretStore pipes it to security).
-const rawValue = ((await Bun.stdin.text()).split("\n")[0] ?? "").trim();
+/** Read up to the first newline (or EOF), so Enter finishes the input. */
+async function readFirstLine(): Promise<string> {
+  const decoder = new TextDecoder();
+  let buf = "";
+  for await (const chunk of Bun.stdin.stream()) {
+    buf += decoder.decode(chunk, { stream: true });
+    const nl = buf.indexOf("\n");
+    if (nl !== -1) return buf.slice(0, nl);
+  }
+  return buf + decoder.decode();
+}
+
+// The secret never enters argv (SecretStore pipes it to security via stdin).
+const rawValue = (await readFirstLine()).trim();
+if (!rawValue) {
+  process.stderr.write("[keychain-set] ERROR: empty value — nothing written.\n");
+  process.exit(1);
+}
 
 const result = await createSecretStore().set(account, rawValue);
 if (!result.ok) {
   process.stderr.write(
-    `[keychain-set] ERROR: ${result.detail} — nothing written.\n` +
+    `[keychain-set] ERROR: ${result.detail}\n` +
     `  If Keychain asked for permission, open Keychain Access.app, grant it, then retry.\n`,
   );
   process.exit(1);
@@ -69,7 +85,7 @@ process.stdout.write(
   `  account : ${account}\n\n` +
   `To verify the item was stored correctly, run:\n` +
   `  /usr/bin/security find-generic-password -s ${KEYCHAIN_SERVICE} -a ${account} -w\n\n` +
-  `The daemon reads this item on first use (bun run dev or prod).\n`,
+  `The daemon reads this item on first use. If it is already running, restart it to use a replaced key.\n`,
 );
 
 process.exit(0);

@@ -115,6 +115,30 @@ describe("SecretStore", () => {
     expect(kc.store.has("OPENAI_API_KEY")).toBe(false);
   });
 
+  test("the memo is per Keychain service: a test namespace never serves or poisons production", () => {
+    const prod = fakeKeychain({ OPENAI_API_KEY: "sk-openai-test-prod" });
+    const other = fakeKeychain({ OPENAI_API_KEY: "sk-openai-test-other" });
+    expect(resolveSecret("OPENAI_API_KEY", { keychainGet: prod.get })).toMatchObject({ key: "sk-openai-test-prod" });
+    const testStore = createSecretStore({ service: "agentic-engine-test", keychainGet: other.get });
+    expect(testStore.get("OPENAI_API_KEY")).toMatchObject({ key: "sk-openai-test-other" });
+    expect(other.reads).toEqual([["agentic-engine-test", "OPENAI_API_KEY"]]);
+    // Production still answers from its own memo, without a second read.
+    expect(resolveSecret("OPENAI_API_KEY", { keychainGet: prod.get })).toMatchObject({ key: "sk-openai-test-prod" });
+    expect(prod.reads).toHaveLength(1);
+  });
+
+  test("set on another service leaves the default service's memo alone", async () => {
+    const prod = fakeKeychain({ OPENAI_API_KEY: "sk-openai-test-prod" });
+    resolveSecret("OPENAI_API_KEY", { keychainGet: prod.get });
+    const other = fakeKeychain({});
+    await createSecretStore({ service: "agentic-engine-test", keychainGet: other.get, keychainSet: other.set }).set(
+      "OPENAI_API_KEY",
+      "sk-openai-test-new",
+    );
+    resolveSecret("OPENAI_API_KEY", { keychainGet: prod.get });
+    expect(prod.reads).toHaveLength(1);
+  });
+
   test("has reflects whether the secret resolves", () => {
     const kc = fakeKeychain({ GOOGLE_API_KEY: "g-test" });
     const store = createSecretStore({ keychainGet: kc.get, keychainSet: kc.set });

@@ -114,3 +114,15 @@ code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: va
 #connectors-root .cx-delete { color: var(--error); }
 #connectors-root .cx-title { font-size: 15px; }
 #connectors-root .cx-delete.armed { background: #b02020; border-color: #b02020; color: #fff; }
+
+/* Voice models panel (voice-models-panel.ts) */
+.vm-group h3 { font-size: 13px; margin: 12px 0 4px; color: var(--muted); font-weight: 600; }
+.vm-list { list-style: none; margin: 0; padding: 0; }
+.vm-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+.vm-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.vm-title { display: flex; align-items: center; gap: 8px; }
+.vm-label { font-weight: 500; }
+.vm-state { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; max-width: 45%; text-align: right; }
+.vm-state progress { width: 140px; accent-color: var(--accent); }
+.vm-ok { color: var(--ok); font-size: 12px; }
+.badge.vm-muted-badge { background: var(--border); color: var(--text); }

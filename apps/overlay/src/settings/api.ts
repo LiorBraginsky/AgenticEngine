@@ -2,7 +2,7 @@
  * Settings HTTP client: GET/PUT /settings on the local daemon.
  * Token discipline (ADR-0013): Bearer header ONLY, never logged, never in a URL.
  */
-import type { EngineSettings, SettingsView } from "./types.js";
+import type { EngineSettings, SettingsView, VoiceModelsView } from "./types.js";
 
 export interface SettingsApiDeps {
   fetchFn: (url: string, init?: RequestInit) => Promise<Response>;
@@ -103,4 +103,59 @@ export async function storeKey(deps: SettingsApiDeps, provider: string, value: s
   }
   if (!res.ok) return { kind: "unreachable" };
   return toView(res);
+}
+
+export type VoiceModelsResult =
+  | { kind: "ok"; view: VoiceModelsView }
+  | { kind: "unauthorized" }
+  | { kind: "unreachable" }
+  | { kind: "refused"; detail: string };
+
+function isVoiceModelsView(x: unknown): x is VoiceModelsView {
+  if (typeof x !== "object" || x === null) return false;
+  const o = x as Record<string, unknown>;
+  return (
+    typeof o["canDownload"] === "boolean" &&
+    Array.isArray(o["inUse"]) &&
+    Array.isArray(o["models"]) &&
+    Array.isArray(o["helpers"]) &&
+    typeof o["states"] === "object" &&
+    o["states"] !== null
+  );
+}
+
+async function toVoiceModels(res: Response | null): Promise<VoiceModelsResult> {
+  if (res === null) return { kind: "unreachable" };
+  if (res.status === 401) return { kind: "unauthorized" };
+  if (res.status === 400 || res.status === 409) {
+    try {
+      const body = (await res.json()) as { detail?: unknown };
+      return { kind: "refused", detail: typeof body.detail === "string" ? body.detail : "refused" };
+    } catch {
+      return { kind: "refused", detail: "refused" };
+    }
+  }
+  if (!res.ok) return { kind: "unreachable" };
+  try {
+    const body: unknown = await res.json();
+    return isVoiceModelsView(body) ? { kind: "ok", view: body } : { kind: "unreachable" };
+  } catch {
+    return { kind: "unreachable" };
+  }
+}
+
+/** GET /settings/voice-models: what is installed, downloading or missing. */
+export async function loadVoiceModels(deps: SettingsApiDeps): Promise<VoiceModelsResult> {
+  return toVoiceModels(await call(deps, { method: "GET" }, "/settings/voice-models"));
+}
+
+/** POST /settings/voice-models/download: queue one model; the reply carries the new states. */
+export async function requestVoiceDownload(deps: SettingsApiDeps, model: string): Promise<VoiceModelsResult> {
+  return toVoiceModels(
+    await call(
+      deps,
+      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model }) },
+      "/settings/voice-models/download",
+    ),
+  );
 }

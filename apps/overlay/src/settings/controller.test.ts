@@ -5,7 +5,7 @@
 import { test, expect, afterEach } from "bun:test";
 import { createSettingsController } from "./controller.js";
 import { sampleView } from "./fixtures.test-util.js";
-import { REPLY_LANGUAGE_NOTE } from "./sections-voice.js";
+import { DOWNLOADS_NOTE, REPLY_LANGUAGE_NOTE } from "./sections-voice.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 
 type Put = { body: EngineSettings };
@@ -152,10 +152,10 @@ test("TTS choices per language only list voices that speak it", async () => {
   expect(ids).toEqual(["holos-uk", "macos-say"]);
 });
 
-test("downloadable models show a disabled Download placeholder", async () => {
+test("the form only chooses models; downloads live in the Voice models panel", async () => {
   const { root: r } = await loaded();
-  const b = q<HTMLButtonElement>(r, '[data-download="parakeet-tdt-0.6b-v3-uk"]');
-  expect(b.disabled).toBe(true);
+  expect(r.querySelector("[data-download]")).toBeNull();
+  expect(q<HTMLElement>(r, '[data-note="downloads"]').textContent).toBe(DOWNLOADS_NOTE);
 });
 
 test("save sends the draft and shows Saved; the engine's 400 issues are listed", async () => {

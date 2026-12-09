@@ -1,5 +1,6 @@
 /**
- * Settings HTTP surface: GET /settings and PUT /settings.
+ * Settings HTTP surface: GET /settings and PUT /settings, POST /settings/key, and the voice
+ * model library (GET /settings/voice-models, POST /settings/voice-models/download).
  *
  * Gates, in order (CLAUDE.md: every endpoint checks the token and the Origin allowlist):
  *   1. Host header is the loopback address and bound port (DNS-rebinding guard).
@@ -18,10 +19,11 @@ import type { ModelRole } from "../models/types.js";
 import type { TokenStore } from "../memory/token-store.js";
 import { compatSecretName, type ApiKeyName } from "../secrets/cloud-secrets.js";
 import { secretNameForProvider, type SetResult } from "../secrets/secret-store.js";
-import { PROVIDERS, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS } from "./catalog.js";
+import { PROVIDERS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_MODELS, PRESENCE_MODES, CHARACTERS } from "./catalog.js";
 import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
 import { settingsToEnv, type LayerResult } from "./env-layer.js";
 import type { SettingsStore } from "./store.js";
+import type { VoiceModelLibrary } from "./voice-models.js";
 
 export type KeyState = "present" | "missing" | "denied" | "unavailable";
 
@@ -41,6 +43,8 @@ export interface SettingsHttpDeps {
    * Absent: key entry is off and POST /settings/key answers 404.
    */
   setKey?: (name: ApiKeyName, value: string) => Promise<SetResult>;
+  /** Voice model library (installed state, downloads). Absent: the routes answer 404. */
+  voiceModels?: VoiceModelLibrary;
 }
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -51,9 +55,11 @@ function corsHeaders(origin: string | null): Record<string, string> {
 }
 
 const KEY_PATH = "/settings/key";
+const MODELS_PATH = "/settings/voice-models";
+const DOWNLOAD_PATH = "/settings/voice-models/download";
 
 export function isSettingsPath(pathname: string): boolean {
-  return pathname === "/settings" || pathname === KEY_PATH;
+  return pathname === "/settings" || pathname === KEY_PATH || pathname === MODELS_PATH || pathname === DOWNLOAD_PATH;
 }
 
 export async function handleSettingsHttp(req: Request, port: number, deps: SettingsHttpDeps): Promise<Response> {
@@ -78,7 +84,10 @@ export async function handleSettingsHttp(req: Request, port: number, deps: Setti
   }
 
   const path = new URL(req.url).pathname;
-  const res = path === KEY_PATH ? await keyRoute(req, deps) : await route(req, deps);
+  const res =
+    path === KEY_PATH ? await keyRoute(req, deps)
+    : path === MODELS_PATH || path === DOWNLOAD_PATH ? await voiceModelsRoute(req, path, deps)
+    : await route(req, deps);
   for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
   return res;
 }
@@ -154,6 +163,46 @@ async function keyRoute(req: Request, deps: SettingsHttpDeps): Promise<Response>
   console.log(`[settings] stored ${name.name} in the Keychain`);
   return Response.json(view(deps));
 }
+
+/**
+ * GET /settings/voice-models: the state of every voice model (and the voice helpers).
+ * POST /settings/voice-models/download {model}: queue one download; answers 202 with the states.
+ */
+async function voiceModelsRoute(req: Request, path: string, deps: SettingsHttpDeps): Promise<Response> {
+  if (!deps.tokenStore.verify(req.headers.get("authorization"))) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const lib = deps.voiceModels;
+  if (!lib) return Response.json({ error: "not_found" }, { status: 404 });
+  if (path === MODELS_PATH) {
+    if (req.method !== "GET") return Response.json({ error: "method_not_allowed" }, { status: 405 });
+    return Response.json(voiceModelsView(lib, deps.settings.get()));
+  }
+  if (req.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405 });
+  if (!lib.canDownload) return Response.json({ error: "downloads_off", detail: "downloads are not available on this platform" }, { status: 409 });
+  const read = await readJson(req);
+  if (!read.ok) return read.res;
+  const b = read.body;
+  const model = typeof b === "object" && b !== null ? (b as Record<string, unknown>)["model"] : undefined;
+  if (typeof model !== "string" || !lib.knows(model)) {
+    return Response.json({ error: "unknown_model", detail: "unknown voice model" }, { status: 400 });
+  }
+  lib.request(model);
+  return Response.json(voiceModelsView(lib, deps.settings.get()), { status: 202 });
+}
+
+function voiceModelsView(lib: VoiceModelLibrary, s: EngineSettings) {
+  return {
+    canDownload: lib.canDownload,
+    /** Ids the current settings use: the screen marks them "in use". */
+    inUse: [s.voice.stt, ...Object.values(s.voice.tts)],
+    models: VOICE_MODELS,
+    helpers: VOICE_HELPERS,
+    states: lib.states(),
+  };
+}
+
+export type VoiceModelsView = ReturnType<typeof voiceModelsView>;
 
 async function route(req: Request, deps: SettingsHttpDeps): Promise<Response> {
   if (!deps.tokenStore.verify(req.headers.get("authorization"))) {

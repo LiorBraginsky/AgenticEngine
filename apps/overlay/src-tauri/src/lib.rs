@@ -143,50 +143,21 @@ pub fn run() {
             // "voice-mute" (bool) to the main window, whose voice controller stops/reopens the mic.
             let mute_i = CheckMenuItem::with_id(app, "voice_mute", "Mute microphone", true, false, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-<<<<<<< HEAD
-            let menu = Menu::with_items(app, &[&open_i, &mute_i, &quit_i])?;
-=======
-            let menu = Menu::with_items(app, &[&settings_i, &open_i, &quit_i])?;
->>>>>>> origin/main
+            let menu = Menu::with_items(app, &[&settings_i, &open_i, &mute_i, &quit_i])?;
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
                 .tooltip("AgenticEngine — connecting…")
                 .menu(&menu)
                 .show_menu_on_left_click(true)
-<<<<<<< HEAD
                 .on_menu_event(move |app, event| match event.id.as_ref() {
-                    "open_memory" => {
-                        if let Some(win) = app.get_webview_window("memory") {
-                            let _ = win.show();
-                            let _ = win.unminimize();
-                            let _ = win.set_focus();
-                        } else if let Some(cfg) = app
-                            .config()
-                            .app
-                            .windows
-                            .iter()
-                            .find(|w| w.label == "memory")
-                            .cloned()
-                        {
-                            if let Ok(win) =
-                                WebviewWindowBuilder::from_config(app, &cfg).and_then(|b| b.build())
-                            {
-                                let _ = win.show();
-                                let _ = win.set_focus();
-                            }
-                        }
-                    }
+                    "open_settings" => show_window(app, "settings"),
+                    "open_memory" => show_window(app, "memory"),
                     "voice_mute" => {
                         // The native item has already toggled its own check mark on click.
                         let muted = mute_i.is_checked().unwrap_or(false);
                         app.state::<VoiceMute>().0.store(muted, std::sync::atomic::Ordering::SeqCst);
                         let _ = app.emit_to("main", "voice-mute", muted);
                     }
-=======
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "open_settings" => show_window(app, "settings"),
-                    "open_memory" => show_window(app, "memory"),
->>>>>>> origin/main
                     "quit" => app.exit(0),
                     _ => {}
                 });

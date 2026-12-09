@@ -19,6 +19,7 @@ export default defineConfig({
         main: resolve(__dirname, "index.html"),
         widget: resolve(__dirname, "widget.html"),
         memory: resolve(__dirname, "memory.html"),
+        connectors: resolve(__dirname, "connectors.html"),
       },
     },
   },

@@ -60,6 +60,28 @@ fn set_tray_status(app: tauri::AppHandle, status: String) {
     apply_tray_status(&app, &status);
 }
 
+/// Show (and focus) a configured secondary window such as "memory" or "connectors"; if it was
+/// never built or was destroyed, build it from its tauri.conf.json entry first.
+fn show_config_window(app: &tauri::AppHandle, label: &str) {
+    if let Some(win) = app.get_webview_window(label) {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    } else if let Some(cfg) = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == label)
+        .cloned()
+    {
+        if let Ok(win) = WebviewWindowBuilder::from_config(app, &cfg).and_then(|b| b.build()) {
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         // Demo-1 fix (cluster 1): the memory window's native x must HIDE, not DESTROY, so
@@ -68,7 +90,8 @@ pub fn run() {
         // alive also lets memory.ts's liveness poll (Step 5) survive close/reopen. Filtered by
         // label so main/widget are unaffected.
         .on_window_event(|window, event| {
-            if window.label() == "memory" {
+            // Phase 3a: the connectors window follows the same hide-not-destroy rule.
+            if window.label() == "memory" || window.label() == "connectors" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.hide();
@@ -103,35 +126,18 @@ pub fn run() {
             // visible connected/error state change is driven by `set_tray_status`'s
             // `set_title` glyph, not the icon itself.
             let open_i = MenuItem::with_id(app, "open_memory", "Open Memory…", true, None::<&str>)?;
+            let connectors_i =
+                MenuItem::with_id(app, "open_connectors", "Connectors…", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open_i, &quit_i])?;
+            let menu = Menu::with_items(app, &[&open_i, &connectors_i, &quit_i])?;
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
                 .tooltip("AgenticEngine — connecting…")
                 .menu(&menu)
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, event| match event.id.as_ref() {
-                    "open_memory" => {
-                        if let Some(win) = app.get_webview_window("memory") {
-                            let _ = win.show();
-                            let _ = win.unminimize();
-                            let _ = win.set_focus();
-                        } else if let Some(cfg) = app
-                            .config()
-                            .app
-                            .windows
-                            .iter()
-                            .find(|w| w.label == "memory")
-                            .cloned()
-                        {
-                            if let Ok(win) =
-                                WebviewWindowBuilder::from_config(app, &cfg).and_then(|b| b.build())
-                            {
-                                let _ = win.show();
-                                let _ = win.set_focus();
-                            }
-                        }
-                    }
+                    "open_memory" => show_config_window(app, "memory"),
+                    "open_connectors" => show_config_window(app, "connectors"),
                     "quit" => app.exit(0),
                     _ => {}
                 });

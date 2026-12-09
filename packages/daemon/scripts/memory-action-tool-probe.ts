@@ -79,6 +79,9 @@ import type { ProviderSessionState } from "../src/providers/provider.js";
 import { resolveAnthropicKey } from "../src/secrets/cloud-secrets.js";
 import { MEMORY_ACTION_TOOLS_PARAM, serializeToolResult } from "../src/providers/memory-action-tools.js";
 import { composeSystemPrompt } from "../src/providers/system-prompt.js";
+import { createAnthropicModelClient } from "../src/models/adapters/anthropic.js";
+import { observeModelClient } from "../src/models/observe.js";
+import { roleModelRef } from "../src/models/config.js";
 
 function assert(condition: boolean, label: string, detail?: string): void {
   if (!condition) {
@@ -141,42 +144,36 @@ try {
   let observedToolUseInput: unknown;
   let observedToolResultJSON: string | undefined;
 
+  // Phase 2 S1: observe the brain's ModelClient (vendor-neutral) instead of wrapping the
+  // Anthropic SDK client. The key is resolved inside the adapter and never logged.
+  let replyTextSoFar = "";
   const provider = createAnthropicApiProvider({
     memoryActionPort: port,
-    clientFactory: (apiKey: string) => {
-      const real = new Anthropic({ apiKey }); // apiKey never logged
-      const wrapped = {
-        messages: {
-          create: async (params: Anthropic.MessageCreateParamsNonStreaming) => {
-            // Log any OUTBOUND tool_result blocks (the loop's 2nd+ call).
-            const last = params.messages[params.messages.length - 1];
-            if (last && Array.isArray(last.content)) {
-              for (const block of last.content) {
-                if (typeof block === "object" && block !== null && "type" in block && block.type === "tool_result") {
-                  const toolResultBlock = block as Anthropic.ToolResultBlockParam;
-                  observedToolResultJSON = typeof toolResultBlock.content === "string" ? toolResultBlock.content : JSON.stringify(toolResultBlock.content);
-                  console.log(`[memory-action-tool-probe] tool_result → ${observedToolResultJSON}`);
-                }
-              }
-            }
-            const response = await real.messages.create(params);
-            for (const block of response.content) {
-              if (block.type === "tool_use") {
-                toolUseObserved = toolUseObserved || block.name === "memory_forget";
-                observedToolUseName = block.name;
-                observedToolUseInput = block.input;
-                console.log(`[memory-action-tool-probe] tool_use observed: name=${block.name} input=${JSON.stringify(block.input)}`);
-              }
-              if (block.type === "text" && block.text) {
-                console.log(`[memory-action-tool-probe] text block: ${JSON.stringify(block.text)}`);
-              }
-            }
-            return response;
-          },
-        },
-      };
-      return wrapped as unknown as Anthropic;
-    },
+    modelClient: observeModelClient(createAnthropicModelClient({ model: roleModelRef("brain").model }), {
+      onRequest: (req) => {
+        // Log any OUTBOUND tool results (the loop's 2nd+ call).
+        const last = req.messages[req.messages.length - 1];
+        if (last?.role === "tool") {
+          for (const r of last.results) {
+            observedToolResultJSON = r.content;
+            console.log(`[memory-action-tool-probe] tool_result → ${observedToolResultJSON}`);
+          }
+        }
+        replyTextSoFar = "";
+      },
+      onEvent: (ev) => {
+        if (ev.type === "tool_call") {
+          toolUseObserved = toolUseObserved || ev.call.name === "memory_forget";
+          observedToolUseName = ev.call.name;
+          observedToolUseInput = ev.call.input;
+          console.log(`[memory-action-tool-probe] tool_use observed: name=${ev.call.name} input=${JSON.stringify(ev.call.input)}`);
+        } else if (ev.type === "text") {
+          replyTextSoFar += ev.delta;
+        } else if (ev.type === "done" && replyTextSoFar) {
+          console.log(`[memory-action-tool-probe] text block: ${JSON.stringify(replyTextSoFar)}`);
+        }
+      },
+    }),
   });
 
   // ── Step 3: build the hydrated state + memoryActionSlice ──────────────────
@@ -291,7 +288,7 @@ try {
       thinking: { type: "disabled" },
       system: [{ type: "text", text: composeSystemPrompt(true), cache_control: { type: "ephemeral" } }],
       messages: convoWithCompletedToolRound,
-      tools: MEMORY_ACTION_TOOLS_PARAM,
+      tools: MEMORY_ACTION_TOOLS_PARAM.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Tool.InputSchema })),
       tool_choice: { type: "none" },
     });
 

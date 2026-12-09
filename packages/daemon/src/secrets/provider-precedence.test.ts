@@ -6,6 +6,7 @@
  * resolver replaces ONLY the Bun.env.ANTHROPIC_API_KEY ?? "" tail.
  */
 import { test, expect, describe } from "bun:test";
+import { fakeAnthropicFetch } from "../models/testing/fake-anthropic-fetch.js";
 import type { ProviderInput } from "../providers/provider.js";
 
 // The provider is imported dynamically to match the existing test convention
@@ -44,11 +45,14 @@ describe("opts.apiKey precedence — resolver NOT invoked when apiKey provided",
     let clientFactoryCalledWith: string | undefined;
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-direct-key",
-      clientFactory: (apiKey: string) => {
-        clientFactoryCalledWith = apiKey;
-        resolverCalled = false; // would be overwritten if resolver ran
-        return fakeClient as never;
-      },
+      // Phase 2 S1: the key is asserted where it reaches the network (x-api-key header).
+      fetch: fakeAnthropicFetch(fakeClient, {
+        onApiKey: (k) => {
+          clientFactoryCalledWith = k ?? undefined;
+          resolverCalled = false; // would be overwritten if resolver ran
+        },
+      }),
+      maxRetries: 0,
     });
 
     const result = await provider.advance(undefined, SESSION_START);
@@ -70,7 +74,7 @@ describe("opts.apiKey precedence — resolver NOT invoked when apiKey provided",
     };
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-direct",
-      client: fakeClient as never,
+      fetch: fakeAnthropicFetch(fakeClient), maxRetries: 0,
     });
 
     const result = await provider.advance(undefined, SESSION_START);

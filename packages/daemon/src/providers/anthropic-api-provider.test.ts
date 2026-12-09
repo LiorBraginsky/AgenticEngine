@@ -5,6 +5,7 @@
  * Covers the five required cases from the plan (C3-1 §1c).
  */
 import { test, expect, describe, spyOn } from "bun:test";
+import { fakeAnthropicFetch } from "../models/testing/fake-anthropic-fetch.js";
 import { parseEnvelope } from "@agentic/protocol";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -137,7 +138,7 @@ const SESSION_START_INBOUND: Extract<ProviderInput, { type: "session_start" }> =
 test("anthropicApiProvider.id === 'anthropic-api'", async () => {
   const provider = createAnthropicApiProvider({
     apiKey: "sk-ant-test",
-    client: makeTextClient("hello") as never,
+    fetch: fakeAnthropicFetch(makeTextClient("hello")), maxRetries: 0,
   });
   expect(provider.id).toBe("anthropic-api");
   // THIN port — no `kind` field
@@ -160,7 +161,7 @@ describe("happy path: session_start", () => {
 
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-test",
-      client: client as never,
+      fetch: fakeAnthropicFetch(client), maxRetries: 0,
     });
 
     await provider.advance(undefined, SESSION_START_INBOUND);
@@ -183,14 +184,16 @@ describe("happy path: session_start", () => {
     expect(sysBlocks[0]!.text).toBe(COMPOSED_SYSTEM_PROMPT);
     // cache_control shape must be preserved exactly (R2 — caching unchanged)
     expect(sysBlocks[0]!.cache_control).toEqual({ type: "ephemeral" });
-    expect(p.messages).toEqual([{ role: "user", content: "hi" }]);
+    // Phase 2 S1: the AI SDK sends user text in the block form, which the Messages API
+    // treats identically to the bare-string form the pre-S1 SDK call used.
+    expect(p.messages as unknown).toEqual([{ role: "user", content: [{ type: "text", text: "hi" }] }]);
     expect(p.max_tokens).toBe(512);
   });
 
   test("returns ok:true with correct outbound envelopes and state", async () => {
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-test",
-      client: makeTextClient("hello!") as never,
+      fetch: fakeAnthropicFetch(makeTextClient("hello!")), maxRetries: 0,
     });
 
     const result = await provider.advance(undefined, SESSION_START_INBOUND);
@@ -243,7 +246,7 @@ describe("happy path: session_start", () => {
   test("every outbound envelope passes parseEnvelope (frozen-contract validity)", async () => {
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-test",
-      client: makeTextClient("hello!") as never,
+      fetch: fakeAnthropicFetch(makeTextClient("hello!")), maxRetries: 0,
     });
 
     const result = await provider.advance(undefined, SESSION_START_INBOUND);
@@ -278,7 +281,7 @@ describe("API error: stub rejects with AuthenticationError", () => {
 
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-test",
-      client: client as never,
+      fetch: fakeAnthropicFetch(client), maxRetries: 0,
     });
 
     let threw = false;
@@ -331,7 +334,7 @@ describe("missing/empty apiKey", () => {
 
     const provider = createAnthropicApiProvider({
       apiKey: "",
-      client: client as never,
+      fetch: fakeAnthropicFetch(client), maxRetries: 0,
     });
 
     let threw = false;
@@ -395,11 +398,11 @@ describe("lazy getClient() path: resolved key reaches client construction", () =
     };
 
     const provider = createAnthropicApiProvider({
-      // deliberately NO apiKey — production singleton pattern
-      clientFactory: (apiKey: string) => {
-        factoryCalledWith = apiKey;
-        return stubClient as never;
-      },
+      // deliberately NO apiKey — production singleton pattern.
+      // Phase 2 S1: the client is built inside the adapter, so the assertion moves to
+      // the network edge: the resolved key must be the x-api-key the request carries.
+      fetch: fakeAnthropicFetch(stubClient, { onApiKey: (k) => { factoryCalledWith = k ?? undefined; } }),
+      maxRetries: 0,
       // Inject a fake Keychain getter so no shell-out occurs
       resolverOpts: {
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -429,7 +432,7 @@ describe("lazy getClient() path: resolved key reaches client construction", () =
 test("tool_result on anthropic provider: ok:false, unexpected_message, no throw", async () => {
   const provider = createAnthropicApiProvider({
     apiKey: "sk-ant-test",
-    client: makeTextClient("x") as never,
+    fetch: fakeAnthropicFetch(makeTextClient("x")), maxRetries: 0,
   });
 
   // Fabricate a fake tool_result (would only arrive in error scenarios)
@@ -481,7 +484,7 @@ describe("capability-conditional system prompt (chunk 2c-03, spec §3.8)", () =>
 
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-test",
-      client: client as never,
+      fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
     });
 
@@ -550,7 +553,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
 
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-test",
-      client: client as never,
+      fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
     });
 
@@ -608,7 +611,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
 
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-test",
-      client: client as never,
+      fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
     });
 
@@ -669,7 +672,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
 
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-test",
-      client: client as never,
+      fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
     });
 
@@ -736,7 +739,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
 
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-test",
-      client: client as never,
+      fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
     });
 
@@ -789,7 +792,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
 
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-test",
-      client: client as never,
+      fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
     });
 
@@ -842,7 +845,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
 
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-test",
-      client: client as never,
+      fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
     });
 
@@ -915,7 +918,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
 
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-test",
-      client: client as never,
+      fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
     });
 
@@ -951,9 +954,11 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
     const forcedFinal = params[params.length - 1]!;
     expect(forcedFinal.tool_choice).toEqual({ type: "none" });
 
-    // Earlier (non-forced) rounds must NOT set tool_choice:none (default "auto").
+    // Earlier (non-forced) rounds must NOT set tool_choice:none: they run on "auto".
+    // Phase 2 S1: the AI SDK sends {type:"auto"} explicitly where the pre-S1 call omitted
+    // the field; both mean auto on the Messages API.
     for (const p of params.slice(0, -1)) {
-      expect(p.tool_choice).toBeUndefined();
+      expect(p.tool_choice ?? { type: "auto" }).toEqual({ type: "auto" });
     }
 
     store.close();
@@ -977,7 +982,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
 
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-test",
-      client: client as never,
+      fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
     });
 
@@ -1030,7 +1035,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
 
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-test",
-      client: client as never,
+      fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
     });
 
@@ -1078,7 +1083,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
 
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-test",
-      client: client as never,
+      fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
     });
 
@@ -1111,7 +1116,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
 
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-test",
-      client: client as never,
+      fetch: fakeAnthropicFetch(client), maxRetries: 0,
       // deliberately NO memoryActionPort — the guard must fire regardless of
       // tool-capability (this class of empty-reply bug pre-dates the tool loop).
     });
@@ -1159,7 +1164,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
 
       const provider = createAnthropicApiProvider({
         apiKey: "sk-ant-test",
-        client: client as never,
+        fetch: fakeAnthropicFetch(client), maxRetries: 0,
         memoryActionPort: makeThrowingPort(),
       });
 
@@ -1196,7 +1201,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
 
       const provider = createAnthropicApiProvider({
         apiKey: "sk-ant-test",
-        client: client as never,
+        fetch: fakeAnthropicFetch(client), maxRetries: 0,
         memoryActionPort: makeThrowingPort(),
       });
 
@@ -1234,7 +1239,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
 
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-test",
-      client: client as never,
+      fetch: fakeAnthropicFetch(client), maxRetries: 0,
       // deliberately NO memoryActionPort
     });
 
@@ -1291,7 +1296,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
       ]);
       const onProvider = createAnthropicApiProvider({
         apiKey: "sk-ant-test",
-        client: onClient as never,
+        fetch: fakeAnthropicFetch(onClient), maxRetries: 0,
         memoryActionPort: port,
       });
       const onPriorState: ProviderSessionState = {
@@ -1346,7 +1351,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
       ]);
       const offProvider = createAnthropicApiProvider({
         apiKey: "sk-ant-test",
-        client: offClient as never,
+        fetch: fakeAnthropicFetch(offClient), maxRetries: 0,
         memoryActionPort: port2,
       });
       const offPriorState: ProviderSessionState = {
@@ -1467,7 +1472,7 @@ describe("injection drill + honesty (spec §5, d7 ceiling)", () => {
 
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-test",
-      client: client as never,
+      fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
     });
 
@@ -1549,7 +1554,7 @@ describe("injection drill + honesty (spec §5, d7 ceiling)", () => {
 
     const provider = createAnthropicApiProvider({
       apiKey: "sk-ant-test",
-      client: client as never,
+      fetch: fakeAnthropicFetch(client), maxRetries: 0,
       memoryActionPort: port,
     });
 
@@ -1590,7 +1595,7 @@ describe("hybrid-05: memory_search provider-loop wiring", () => {
     const { client, capturedParams } = makeScriptedClient([
       { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] },
     ]);
-    const provider = createAnthropicApiProvider({ apiKey: "sk-ant-test", client: client as never, memoryActionPort: port });
+    const provider = createAnthropicApiProvider({ apiKey: "sk-ant-test", fetch: fakeAnthropicFetch(client), maxRetries: 0, memoryActionPort: port });
     await provider.advance(undefined, {
       type: "session_start",
       trigger: "user",
@@ -1608,7 +1613,7 @@ describe("hybrid-05: memory_search provider-loop wiring", () => {
     const { client, capturedParams } = makeScriptedClient([
       { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] },
     ]);
-    const provider = createAnthropicApiProvider({ apiKey: "sk-ant-test", client: client as never, memoryActionPort: port });
+    const provider = createAnthropicApiProvider({ apiKey: "sk-ant-test", fetch: fakeAnthropicFetch(client), maxRetries: 0, memoryActionPort: port });
     await provider.advance(undefined, {
       type: "session_start",
       trigger: "user",
@@ -1633,7 +1638,7 @@ describe("hybrid-05: memory_search provider-loop wiring", () => {
       { stop_reason: "tool_use", content: [{ type: "tool_use", id: "f1", name: "memory_forget", input: { ordinal: 1, expected_text: "favorite color blue" } }] },
       { stop_reason: "end_turn", content: [{ type: "text", text: "done" }] },
     ]);
-    const provider = createAnthropicApiProvider({ apiKey: "sk-ant-test", client: client as never, memoryActionPort: port });
+    const provider = createAnthropicApiProvider({ apiKey: "sk-ant-test", fetch: fakeAnthropicFetch(client), maxRetries: 0, memoryActionPort: port });
     const priorState: ProviderSessionState = {
       phase: "done",
       session_id: "",

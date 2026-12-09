@@ -1,0 +1,162 @@
+/**
+ * ai-sdk-client.ts — wraps a Vercel AI SDK language model as our ModelClient
+ * (ADR-0019 §2; Phase 2 spec S1, decision D2).
+ *
+ * The ONLY place (with its vendor siblings in this folder) that imports `ai`.
+ * Nothing from the AI SDK crosses `ModelClient`: requests and events are mapped
+ * to and from our own types here.
+ */
+import { APICallError, RetryError, jsonSchema, streamText, tool, type LanguageModel, type ModelMessage as AiMessage, type ToolSet } from "ai";
+import type {
+  ModelCapabilities,
+  ModelClient,
+  ModelErrorKind,
+  ModelEvent,
+  ModelMessage,
+  ModelRef,
+  ModelRequest,
+  ModelStopReason,
+  ModelToolDef,
+} from "../types.js";
+
+/** JSON value type the AI SDK accepts in provider options. */
+export type ProviderOptions = Record<string, Record<string, unknown>>;
+
+/** How a vendor adapter plugs into the generic client. */
+export interface AiSdkVendor {
+  ref: ModelRef;
+  capabilities: ModelCapabilities;
+  /** Build the AI SDK model, or explain why it cannot (e.g. no key). Called once per request. */
+  model(): { ok: true; model: LanguageModel } | { ok: false; kind: ModelErrorKind; detail: string };
+  /** Provider options sent on every request (e.g. Anthropic `thinking`). */
+  providerOptions?: ProviderOptions;
+  /** Provider options that mark the system prompt cacheable, when the vendor supports it. */
+  systemCacheOptions?: ProviderOptions;
+  /** Map a thrown SDK error to a typed kind + a user-safe detail (no secrets, no raw body). */
+  classifyError(err: unknown): { kind: ModelErrorKind; detail: string };
+  /** Retries on 429/5xx inside the SDK. Default 2 (the vendors' SDK default). */
+  maxRetries?: number;
+}
+
+/** HTTP status of an AI SDK call error, unwrapping a RetryError. */
+export function errorStatus(err: unknown): number | undefined {
+  const e = RetryError.isInstance(err) ? err.lastError : err;
+  return APICallError.isInstance(e) ? e.statusCode : undefined;
+}
+
+function toAiMessages(messages: ModelMessage[]): AiMessage[] {
+  return messages.map((m): AiMessage => {
+    if (m.role === "user") return { role: "user", content: m.content };
+    if (m.role === "assistant") {
+      if (!m.toolCalls?.length) return { role: "assistant", content: m.content };
+      return {
+        role: "assistant",
+        content: [
+          ...(m.content ? [{ type: "text" as const, text: m.content }] : []),
+          ...m.toolCalls.map((c) => ({ type: "tool-call" as const, toolCallId: c.id, toolName: c.name, input: c.input })),
+        ],
+      };
+    }
+    return {
+      role: "tool",
+      content: m.results.map((r) => ({
+        type: "tool-result" as const,
+        toolCallId: r.callId,
+        toolName: r.name,
+        output: { type: "text" as const, value: r.content },
+      })),
+    };
+  });
+}
+
+function toAiTools(tools: ModelToolDef[]): ToolSet {
+  const set: ToolSet = {};
+  for (const t of tools) {
+    // No `execute`: the Engine runs tools itself, so the SDK stops at each tool call.
+    set[t.name] = tool({ description: t.description, inputSchema: jsonSchema(t.inputSchema) });
+  }
+  return set;
+}
+
+function toStopReason(finishReason: string, raw: string | undefined): ModelStopReason {
+  if (finishReason === "stop") return "end";
+  if (finishReason === "tool-calls") return "tool_use";
+  if (finishReason === "length") return "max_tokens";
+  if (raw === "tool_use") return "tool_use";
+  return "other";
+}
+
+function isToolChoiceViolation(err: unknown): boolean {
+  return err instanceof Error && err.name === "AI_ToolChoiceViolationError";
+}
+
+export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
+  return {
+    ref: vendor.ref,
+    capabilities: vendor.capabilities,
+    async *stream(req: ModelRequest, signal?: AbortSignal): AsyncIterable<ModelEvent> {
+      const built = vendor.model();
+      if (!built.ok) {
+        yield { type: "error", kind: built.kind, detail: built.detail };
+        return;
+      }
+      const useCache = req.cacheSystem === true && vendor.systemCacheOptions !== undefined;
+      try {
+        const result = streamText({
+          model: built.model,
+          instructions: useCache
+            ? { role: "system", content: req.system, providerOptions: vendor.systemCacheOptions as never }
+            : req.system,
+          messages: toAiMessages(req.messages),
+          ...(req.tools?.length ? { tools: toAiTools(req.tools) } : {}),
+          ...(req.tools?.length && req.toolChoice === "none" ? { toolChoice: "none" as const } : {}),
+          maxOutputTokens: req.maxTokens,
+          maxRetries: vendor.maxRetries ?? 2,
+          // The SDK's default onError prints the raw error, which carries the full request
+          // body (prompt + memory). Errors are handled from the stream below instead.
+          onError: () => {},
+          ...(signal ? { abortSignal: signal } : {}),
+          ...(vendor.providerOptions ? { providerOptions: vendor.providerOptions as never } : {}),
+        });
+        let violatedNone = false;
+        for await (const part of result.fullStream) {
+          switch (part.type) {
+            case "text-delta":
+              if (part.text) yield { type: "text", delta: part.text };
+              break;
+            case "tool-call":
+              yield { type: "tool_call", call: { id: part.toolCallId, name: part.toolName, input: part.input } };
+              break;
+            case "error":
+              // toolChoice "none" forced a final answer but the model still produced a
+              // tool call: keep the text, drop the call (same as the pre-S1 loop did).
+              if (isToolChoiceViolation(part.error)) {
+                violatedNone = true;
+                break;
+              }
+              yield { type: "error", ...vendor.classifyError(part.error) };
+              return;
+            case "finish": {
+              const u = part.totalUsage;
+              yield {
+                type: "done",
+                stopReason: violatedNone ? "tool_use" : toStopReason(part.finishReason, part.rawFinishReason),
+                usage: {
+                  inputTokens: u.inputTokenDetails?.noCacheTokens ?? u.inputTokens ?? 0,
+                  outputTokens: u.outputTokens ?? 0,
+                  cacheReadTokens: u.inputTokenDetails?.cacheReadTokens ?? 0,
+                  cacheWriteTokens: u.inputTokenDetails?.cacheWriteTokens ?? 0,
+                },
+              };
+              break;
+            }
+            default:
+              break;
+          }
+        }
+      } catch (err: unknown) {
+        yield { type: "error", ...vendor.classifyError(err) };
+      }
+    },
+  };
+}

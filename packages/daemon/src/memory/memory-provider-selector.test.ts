@@ -9,18 +9,12 @@
  * ResolveResult values. Production callers pass nothing (real resolveAnthropicKey).
  */
 import { test, expect, spyOn, beforeEach, afterEach } from "bun:test";
-import type { ResolveResult } from "../secrets/cloud-secrets.js";
+import type { RoleCredential } from "../models/role-client.js";
 
-const fakeOk: ResolveResult = {
-  ok: true,
-  key: "test-key-abc",
-  source: "keychain",
-};
+const fakeOk: RoleCredential = { ok: true, apiKey: "sk-ant-test-abc" };
 
-const fakeMissing: ResolveResult = {
+const fakeMissing: RoleCredential = {
   ok: false,
-  reason: "missing",
-  triedStores: ["keychain", "dotenv"],
   fixHint: "Add your ANTHROPIC_API_KEY to macOS Keychain under 'agentic-engine'.",
 };
 
@@ -100,12 +94,12 @@ test("the default key resolver asks the Keychain for the memory role vendor's ac
       return { ok: true, value: "sk-ant-test-selector" };
     },
   });
-  expect(r).toMatchObject({ ok: true, key: "sk-ant-test-selector" });
+  expect(r).toEqual({ ok: true, apiKey: "sk-ant-test-selector" });
   expect(reads).toEqual(["ANTHROPIC_API_KEY"]);
   _resetMemo();
 });
 
-test("a loopback memory role needs no key: resolver says key null and the smart provider is built (S2b)", async () => {
+test("a loopback memory role needs no key: no Keychain read, and an openai-compat distiller is built (S2b)", async () => {
   const { resolveMemoryRoleKey, buildMemoryProvider } = await import("./memory-provider-selector.js");
   const reads: string[] = [];
   const env = {
@@ -119,7 +113,7 @@ test("a loopback memory role needs no key: resolver says key null and the smart 
         return { ok: false, reason: "missing" };
       },
     }),
-  ).toEqual({ ok: true, key: null });
+  ).toEqual({ ok: true });
   expect(reads).toEqual([]);
   process.env["MEMORY_PROVIDER"] = "smart";
   const built = buildMemoryProvider({ env });

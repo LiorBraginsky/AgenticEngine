@@ -50,10 +50,38 @@ export interface AiSdkVendor {
 export const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
 const TIMEOUT_DETAIL = "provider timed out";
 
+/** The last attempt's error when the SDK retried, else the error itself. */
+export function unwrapRetry(err: unknown): unknown {
+  return RetryError.isInstance(err) ? err.lastError : err;
+}
+
 /** HTTP status of an AI SDK call error, unwrapping a RetryError. */
 export function errorStatus(err: unknown): number | undefined {
-  const e = RetryError.isInstance(err) ? err.lastError : err;
+  const e = unwrapRetry(err);
   return APICallError.isInstance(e) ? e.statusCode : undefined;
+}
+
+/** No HTTP response at all: the connection itself failed (refused, reset, DNS). */
+export function isConnectionFailure(err: unknown): boolean {
+  const e = unwrapRetry(err);
+  if (APICallError.isInstance(e)) return e.statusCode === undefined;
+  return e instanceof TypeError; // fetch rejects with TypeError on a network failure
+}
+
+/** User-safe detail for each shared kind (no body, no key). */
+export const STATUS_DETAIL: Readonly<Record<ModelErrorKind, string>> = {
+  auth: "invalid/missing API key",
+  rate_limit: "rate limited",
+  bad_request: "provider rejected the request",
+  unavailable: "provider unavailable",
+};
+
+/** The error kinds every vendor shares by HTTP status; undefined → the adapter decides. */
+export function kindForStatus(status: number | undefined): ModelErrorKind | undefined {
+  if (status === 401 || status === 403) return "auth";
+  if (status === 429) return "rate_limit";
+  if (status === 400) return "bad_request";
+  return undefined;
 }
 
 function toAiMessages(messages: ModelMessage[]): AiMessage[] {

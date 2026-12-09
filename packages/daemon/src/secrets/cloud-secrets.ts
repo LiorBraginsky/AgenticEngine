@@ -45,6 +45,14 @@ export type ApiKeyName =
 
 const API_KEY_NAME = /^(?:(?:ANTHROPIC|OPENAI|GOOGLE)_API_KEY|COMPAT_[A-Z0-9]+(?:_[A-Z0-9]+)*_API_KEY)$/;
 
+/** A named OpenAI-compatible endpoint: lowercase letters and digits, '-' between them. */
+export const COMPAT_ENDPOINT_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** `deep-seek` → `COMPAT_DEEP_SEEK_API_KEY`: the one mapping config and keychain-set share. */
+export function compatSecretName(endpoint: string): ApiKeyName {
+  return `COMPAT_${endpoint.toUpperCase().replaceAll("-", "_")}_API_KEY`;
+}
+
 export function isApiKeyName(name: string): name is ApiKeyName {
   return API_KEY_NAME.test(name);
 }

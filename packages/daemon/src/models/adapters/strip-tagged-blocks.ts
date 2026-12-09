@@ -7,59 +7,74 @@
  */
 import type { ModelEvent } from "../types.js";
 
-const TAGS = ["think", "tool_call"] as const;
+const BLOCKS: ReadonlyArray<readonly [open: string, close: string]> = [
+  ["<think>", "</think>"],
+  ["<tool_call>", "</tool_call>"],
+];
+
+/** Length of the longest suffix of `s` that could still grow into `tag`. */
+function partialSuffix(s: string, tag: string): number {
+  for (let n = Math.min(s.length, tag.length - 1); n > 0; n--) if (tag.startsWith(s.slice(-n))) return n;
+  return 0;
+}
 
 export async function* stripTaggedBlocks(events: AsyncIterable<ModelEvent>): AsyncIterable<ModelEvent> {
-  let held = ""; // text not yet safe to emit (may start a tag)
-  let inside: string | null = null; // closing tag we are waiting for
+  let held = ""; // text not yet safe to emit
+  let close: string | null = null; // closing tag we are inside of
   let emittedAny = false;
 
-  function* drain(final: boolean): Generator<ModelEvent> {
+  /** Consume `held` as far as is safe; return the text to emit (one delta per call). */
+  function drain(final: boolean): string {
+    let out = "";
     for (;;) {
-      if (inside !== null) {
-        const end = held.indexOf(inside);
+      if (close !== null) {
+        const end = held.indexOf(close);
         if (end === -1) {
-          // Keep only what could still begin the closing tag.
-          held = final ? "" : held.slice(Math.max(0, held.length - (inside.length - 1)));
-          return;
+          held = final ? "" : held.slice(held.length - partialSuffix(held, close));
+          return out;
         }
-        held = held.slice(end + inside.length);
-        inside = null;
+        held = held.slice(end + close.length);
+        close = null;
         continue;
       }
-      const lt = held.indexOf("<");
-      const cut = lt === -1 ? held.length : lt;
-      let out = held.slice(0, cut);
-      held = held.slice(cut);
-      if (!emittedAny) out = out.replace(/^\s+/, "");
-      if (out) {
-        emittedAny = true;
-        yield { type: "text", delta: out };
+      // Earliest full opening tag.
+      let at = -1;
+      let block: (typeof BLOCKS)[number] | undefined;
+      for (const b of BLOCKS) {
+        const i = held.indexOf(b[0]);
+        if (i !== -1 && (at === -1 || i < at)) [at, block] = [i, b];
       }
-      if (held === "") return;
-      const open = TAGS.find((t) => held.startsWith(`<${t}>`));
-      if (open) {
-        held = held.slice(open.length + 2);
-        inside = `</${open}>`;
+      if (block) {
+        out += held.slice(0, at);
+        held = held.slice(at + block[0].length);
+        close = block[1];
         continue;
       }
-      const couldOpen = TAGS.some((t) => `<${t}>`.startsWith(held));
-      if (couldOpen && !final) return; // wait for more text
-      // A plain "<": emit it and go on.
+      // No full tag: keep back only a tail that may still become one.
+      const keep = final ? 0 : Math.max(...BLOCKS.map(([open]) => partialSuffix(held, open)));
+      out += held.slice(0, held.length - keep);
+      held = held.slice(held.length - keep);
+      return out;
+    }
+  }
+
+  function* flush(final: boolean): Generator<ModelEvent> {
+    let out = drain(final);
+    if (!emittedAny) out = out.replace(/^\s+/, "");
+    if (out) {
       emittedAny = true;
-      yield { type: "text", delta: "<" };
-      held = held.slice(1);
+      yield { type: "text", delta: out };
     }
   }
 
   for await (const ev of events) {
     if (ev.type === "text") {
       held += ev.delta;
-      yield* drain(false);
+      yield* flush(false);
       continue;
     }
-    yield* drain(true);
+    yield* flush(true);
     yield ev;
   }
-  yield* drain(true);
+  yield* flush(true);
 }

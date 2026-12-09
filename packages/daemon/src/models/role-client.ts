@@ -1,13 +1,13 @@
 /**
  * One place that turns a role into a ready ModelClient: role config → vendor adapter →
- * cost recording (Phase 2 S1, S2b).
+ * cost recording (Phase 2 S1, S2b). A new vendor adds one entry to BUILDERS.
  */
 import type { ModelClient, ModelRole } from "./types.js";
 import { createAnthropicModelClient } from "./adapters/anthropic.js";
 import { createOpenAICompatModelClient } from "./adapters/openai-compat.js";
-import { roleTarget } from "./config.js";
+import { roleTarget, type RoleTarget, type SupportedProvider } from "./config.js";
 import { withCostRecording } from "./cost.js";
-import type { ResolveOpts } from "../secrets/cloud-secrets.js";
+import { resolveSecret, type ResolveOpts } from "../secrets/cloud-secrets.js";
 
 /** Transport options for the role's adapter (tests, probes). `model` overrides the configured model id. */
 export interface RoleClientOptions {
@@ -22,22 +22,38 @@ export interface RoleClientOptions {
   env?: Record<string, string | undefined>;
 }
 
+type Transport = Omit<RoleClientOptions, "model" | "env">;
+
+const BUILDERS: Readonly<Record<SupportedProvider, (target: RoleTarget, transport: Transport) => ModelClient>> = {
+  anthropic: (t, transport) => createAnthropicModelClient({ ...transport, model: t.ref.model }),
+  "openai-compat": (t, transport) => {
+    if (!t.endpoint) throw new Error("[models] openai-compat target without an endpoint"); // config guarantees one
+    return createOpenAICompatModelClient({ ...transport, ref: t.ref, endpoint: t.endpoint, secret: t.secret, tools: t.tools });
+  },
+};
+
 /** The role's adapter without cost recording (for callers that wrap it themselves). */
 export function createRoleBaseClient(role: ModelRole, opts: RoleClientOptions = {}): ModelClient {
   const { model, env, ...transport } = opts;
-  const target = roleTarget(role, env);
-  const modelId = model ?? target.ref.model;
-  return target.vendor === "anthropic"
-      ? createAnthropicModelClient({ ...transport, model: modelId })
-      : createOpenAICompatModelClient({
-          ...transport,
-          model: modelId,
-          endpoint: target.endpoint,
-          secret: target.secret,
-          tools: target.tools,
-        });
+  let target = roleTarget(role, env);
+  if (model) target = { ...target, ref: { ...target.ref, model } };
+  return BUILDERS[target.ref.provider as SupportedProvider](target, transport);
 }
 
 export function createRoleModelClient(role: ModelRole, opts: RoleClientOptions = {}): ModelClient {
   return withCostRecording(createRoleBaseClient(role, opts), role);
+}
+
+/** Can the role's vendor run? A key that resolves, or none needed. Never logs a value. */
+export type RoleCredential = { ok: true; apiKey?: string } | { ok: false; fixHint: string };
+
+export function roleCredential(
+  role: ModelRole,
+  env?: Record<string, string | undefined>,
+  resolverOpts?: ResolveOpts,
+): RoleCredential {
+  const { secret } = roleTarget(role, env);
+  if (secret === null) return { ok: true };
+  const r = resolveSecret(secret, resolverOpts);
+  return r.ok ? { ok: true, apiKey: r.key } : { ok: false, fixHint: r.fixHint };
 }

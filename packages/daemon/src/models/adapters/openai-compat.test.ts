@@ -10,9 +10,10 @@ import { withCostRecording, type CostRecord } from "../cost.js";
 import { fakeOpenAIFetch, type FakeOpenAIReply } from "../testing/fake-openai-fetch.js";
 import { _resetMemo } from "../../secrets/cloud-secrets.js";
 import type { ModelRequest } from "../types.js";
+import type { EndpointConfig } from "../config.js";
 
-const OLLAMA = { name: "ollama", baseUrl: "http://127.0.0.1:11434/v1", loopback: true };
-const DEEPSEEK = { name: "deepseek", baseUrl: "https://api.deepseek.example/v1", loopback: false };
+const OLLAMA: EndpointConfig = { name: "ollama", baseUrl: "http://127.0.0.1:11434/v1", loopback: true, profile: "ollama" };
+const DEEPSEEK: EndpointConfig = { name: "deepseek", baseUrl: "https://api.deepseek.example/v1", loopback: false, profile: "generic" };
 
 const REQ: ModelRequest = {
   system: "SYSTEM PROMPT",
@@ -23,9 +24,10 @@ const REQ: ModelRequest = {
 
 function client(replies: FakeOpenAIReply[], over: Partial<OpenAICompatClientOptions> = {}) {
   const fake = fakeOpenAIFetch(replies);
+  const endpoint = over.endpoint ?? OLLAMA;
   const c = createOpenAICompatModelClient({
-    model: "qwen3:8b",
-    endpoint: OLLAMA,
+    ref: { provider: "openai-compat", model: "qwen3:8b", endpoint: endpoint.name, ...(endpoint.loopback ? { local: true } : {}) },
+    endpoint,
     secret: null,
     tools: true,
     fetch: fake.fetch,
@@ -53,7 +55,7 @@ describe("request on the wire", () => {
     expect(tools.map((t) => t.function.name)).toEqual(["memory_search"]);
   });
 
-  test("remote endpoint: forced final keeps tools declared and sends tool_choice none", async () => {
+  test("generic profile: forced final keeps tools declared and sends tool_choice none", async () => {
     const { c, requests } = client([{ text: "final" }], { endpoint: DEEPSEEK, apiKey: "sk-ds-test-x" });
     await complete(c, {
       ...REQ,
@@ -68,7 +70,7 @@ describe("request on the wire", () => {
     expect(requests[0]!.body["tool_choice"]).toBe("none");
   });
 
-  test("loopback: forced final answer leaves tools and tool_choice out (Ollama ignores tool_choice)", async () => {
+  test("ollama profile: forced final answer leaves tools and tool_choice out (Ollama ignores tool_choice)", async () => {
     const { c, requests } = client([{ text: "final" }]);
     const res = await complete(c, { ...REQ, toolChoice: "none" });
     expect(res).toMatchObject({ ok: true, text: "final" });
@@ -111,7 +113,7 @@ describe("request on the wire", () => {
 });
 
 describe("local thinking models (Qwen3 on Ollama)", () => {
-  test("a loopback endpoint asks for no thinking (reasoning_effort none); a remote one sends nothing", async () => {
+  test("the ollama profile asks for no thinking (reasoning_effort none); a generic endpoint sends nothing", async () => {
     const local = client([{ text: "hi" }]);
     await complete(local.c, REQ);
     expect(local.requests[0]!.body["reasoning_effort"]).toBe("none");

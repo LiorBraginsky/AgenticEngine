@@ -1,5 +1,7 @@
 import { test, expect, spyOn, describe, beforeEach } from "bun:test";
-import { roleModelRef, roleSecretName, roleTarget, parseModelRef, parseBaseUrl, DEFAULT_ROLE_MODELS, _resetConfigErrorLog } from "./config.js";
+
+const roleSecretName = (role: "brain" | "memory", env: Record<string, string>) => roleTarget(role, env).secret;
+import { roleModelRef, roleTarget, parseModelRef, parseBaseUrl, DEFAULT_ROLE_MODELS, _resetConfigErrorLog } from "./config.js";
 
 // Config errors log once per process; each test starts with a clean slate.
 beforeEach(() => _resetConfigErrorLog());
@@ -28,7 +30,7 @@ test("invalid or unsupported values fall back to the default with a named error 
   }
 });
 
-describe("roleSecretName (S2a)", () => {
+describe("the secret a role needs (S2a)", () => {
   test("the memory role's vendor decides which secret is needed", () => {
     expect(roleSecretName("memory", {})).toBe("ANTHROPIC_API_KEY");
     expect(roleSecretName("brain", { AGENTIC_MODEL_BRAIN: "anthropic:claude-sonnet-5-5" })).toBe("ANTHROPIC_API_KEY");
@@ -88,8 +90,7 @@ describe("roleTarget (S2b)", () => {
   test("a loopback endpoint: local, no secret, tools off for an unknown model", () => {
     expect(roleTarget("brain", OLLAMA_ENV)).toEqual({
       ref: { provider: "openai-compat", model: "qwen3:8b", endpoint: "ollama", local: true },
-      vendor: "openai-compat",
-      endpoint: { name: "ollama", baseUrl: "http://127.0.0.1:11434/v1", loopback: true },
+      endpoint: { name: "ollama", baseUrl: "http://127.0.0.1:11434/v1", loopback: true, profile: "ollama" },
       secret: null,
       tools: false,
     });
@@ -98,7 +99,7 @@ describe("roleTarget (S2b)", () => {
 
   test("AGENTIC_MODEL_TOOLS=1 opts an unknown model into tools", () => {
     const t = roleTarget("brain", { ...OLLAMA_ENV, AGENTIC_MODEL_TOOLS: "1" });
-    expect(t.vendor === "openai-compat" && t.tools).toBe(true);
+    expect(t.tools).toBe(true);
   });
 
   test("a remote endpoint needs COMPAT_<NAME>_API_KEY", () => {
@@ -136,4 +137,26 @@ test("the same config error is logged once, however many builders read the role"
   } finally {
     err.mockRestore();
   }
+});
+
+describe("endpoint profiles (S2b)", () => {
+  const base = { AGENTIC_MODEL_BRAIN: "openai-compat:m@lm-studio", AGENTIC_PROVIDER_LM_STUDIO_BASE_URL: "http://127.0.0.1:1234/v1" };
+
+  test("an endpoint named after a profile gets it; any other name is generic", () => {
+    expect(roleTarget("brain", base).endpoint?.profile).toBe("generic");
+    expect(
+      roleTarget("brain", { AGENTIC_MODEL_BRAIN: "openai-compat:m@ollama", AGENTIC_PROVIDER_OLLAMA_BASE_URL: "http://127.0.0.1:11434/v1" }).endpoint?.profile,
+    ).toBe("ollama");
+  });
+
+  test("AGENTIC_PROVIDER_<EP>_PROFILE overrides; an unknown profile is a named error", () => {
+    expect(roleTarget("brain", { ...base, AGENTIC_PROVIDER_LM_STUDIO_PROFILE: "ollama" }).endpoint?.profile).toBe("ollama");
+    const err = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(roleTarget("brain", { ...base, AGENTIC_PROVIDER_LM_STUDIO_PROFILE: "vllm" }).ref).toEqual(DEFAULT_ROLE_MODELS.brain);
+      expect(String(err.mock.calls[0]?.[0])).toContain("AGENTIC_PROVIDER_LM_STUDIO_PROFILE");
+    } finally {
+      err.mockRestore();
+    }
+  });
 });

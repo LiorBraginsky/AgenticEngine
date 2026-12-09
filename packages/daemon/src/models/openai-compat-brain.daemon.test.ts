@@ -15,10 +15,11 @@ import { RuleBasedScanner } from "../memory/scanner/memory-scanner.js";
 import { MemoryActionPort } from "../memory/memory-action-port.js";
 import { TokenStore } from "../memory/token-store.js";
 import { createOpenAICompatModelClient } from "./adapters/openai-compat.js";
+import type { EndpointConfig } from "./config.js";
 import { fakeOpenAIFetch, type FakeOpenAIReply } from "./testing/fake-openai-fetch.js";
 
 const ORIGIN = "tauri://localhost";
-const OLLAMA = { name: "ollama", baseUrl: "http://127.0.0.1:11434/v1", loopback: true };
+const OLLAMA: EndpointConfig = { name: "ollama", baseUrl: "http://127.0.0.1:11434/v1", loopback: true, profile: "ollama" };
 
 function runTurn(port: number, token: string, text: string): Promise<Array<{ type: string; [k: string]: unknown }>> {
   return new Promise((resolve, reject) => {
@@ -57,7 +58,9 @@ async function withDaemon(
   const scanner = new RuleBasedScanner();
   const memoryActionPort = new MemoryActionPort(store, new WriteGate(store, scanner), scanner);
   const fake = fakeOpenAIFetch(replies);
-  const modelClient = createOpenAICompatModelClient({ model: "qwen3:8b", endpoint: OLLAMA, secret: null, tools, fetch: fake.fetch, maxRetries: 0 });
+  const modelClient = createOpenAICompatModelClient({
+    ref: { provider: "openai-compat", model: "qwen3:8b", endpoint: "ollama", local: true },
+    endpoint: OLLAMA, secret: null, tools, fetch: fake.fetch, maxRetries: 0 });
   const { createAnthropicApiProvider } = await import("../providers/anthropic-api-provider.js");
   const provider = createAnthropicApiProvider({ modelClient, memoryActionPort });
   const { startDaemon } = await import("../index.js");

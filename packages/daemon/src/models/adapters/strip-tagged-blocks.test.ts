@@ -40,3 +40,8 @@ test("an unclosed think block is dropped; later events still pass in order", asy
 test("text without tags passes through unchanged", async () => {
   expect((await run(["Hello", ", ", "world"])).text).toBe("Hello, world");
 });
+
+test("a plain '<' does not split the text into extra events", async () => {
+  const { events } = await run(["a < b"], [DONE]);
+  expect(events.filter((e) => e.type === "text")).toEqual([{ type: "text", delta: "a < b" }]);
+});

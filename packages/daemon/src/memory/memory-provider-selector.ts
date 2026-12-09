@@ -1,8 +1,8 @@
 import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { SmartDistillerProvider } from "./providers/smart-distiller-provider.js";
 import type { MemoryProvider } from "./memory-provider.js";
-import { resolveSecret, type ResolveOpts, type ResolveResult } from "../secrets/cloud-secrets.js";
-import { roleSecretName } from "../models/config.js";
+import type { ResolveOpts } from "../secrets/cloud-secrets.js";
+import { roleCredential, type RoleCredential } from "../models/role-client.js";
 
 const REGISTRY = new Map<string, MemoryProvider>([
   ["dumb-tail", new DumbTailProvider()],
@@ -15,13 +15,11 @@ const REGISTRY = new Map<string, MemoryProvider>([
  * supply a fake resolver; production callers pass nothing (defaults to the real
  * key of the memory role's vendor, resolveMemoryRoleKey). */
 export interface BuildMemoryProviderOpts {
-  resolveKey?: () => MemoryRoleKey;
+  resolveKey?: () => RoleCredential;
   /** Env the memory role is read from (tests). Default Bun.env. */
   env?: Record<string, string | undefined>;
 }
 
-/** A resolved key, a failure with its fix hint, or `key: null` when the vendor needs none (loopback). */
-export type MemoryRoleKey = ResolveResult | { ok: true; key: null };
 
 /**
  * Build a SmartDistillerProvider when MEMORY_PROVIDER=smart and a key is resolvable.
@@ -32,7 +30,7 @@ export type MemoryRoleKey = ResolveResult | { ok: true; key: null };
  * build-time and is never zero-arg constructible from the map.
  */
 function buildSmartProvider(
-  resolveKey: () => MemoryRoleKey,
+  resolveKey: () => RoleCredential,
   env: Record<string, string | undefined> | undefined,
 ): MemoryProvider | null {
   const resolved = resolveKey();
@@ -43,21 +41,12 @@ function buildSmartProvider(
     );
     return null;
   }
-  return new SmartDistillerProvider({ ...(resolved.key === null ? {} : { apiKey: resolved.key }), ...(env ? { env } : {}) });
+  return new SmartDistillerProvider({ ...(resolved.apiKey ? { apiKey: resolved.apiKey } : {}), ...(env ? { env } : {}) });
 }
 
-/**
- * Phase 2 S2a: the key the memory role's vendor needs (not always Anthropic's).
- * A loopback endpoint needs no key (`key: null`); the distiller's role client builds the
- * matching adapter (models/role-client.ts).
- * Exported for tests (opts is the Keychain test seam).
- */
-export function resolveMemoryRoleKey(
-  env: Record<string, string | undefined> = Bun.env,
-  opts: ResolveOpts = {},
-): MemoryRoleKey {
-  const name = roleSecretName("memory", env);
-  return name === null ? { ok: true, key: null } : resolveSecret(name, opts);
+/** Phase 2 S2a/S2b: whether the memory role's vendor can run (see models/role-client.ts). */
+export function resolveMemoryRoleKey(env?: Record<string, string | undefined>, opts?: ResolveOpts): RoleCredential {
+  return roleCredential("memory", env, opts);
 }
 
 /**

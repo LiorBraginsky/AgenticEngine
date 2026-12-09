@@ -4,21 +4,19 @@
  *
  * Keys: a loopback endpoint needs none. Any other endpoint needs the Keychain account
  * `COMPAT_<ENDPOINT>_API_KEY` (`bun run keychain-set compat:<endpoint>`); an explicit
- * `apiKey` wins. Tools are declared only when the model is known (or opted in) to handle
- * them. On a loopback endpoint a forced final answer leaves the tools out of the request,
- * because Ollama ignores `tool_choice` (its OpenAI layer has no such field); remote
- * endpoints get tools plus `tool_choice: "none"`.
+ * `apiKey` wins. Server quirks live in one table (PROFILES), keyed by the endpoint's
+ * profile, so a new server is a new row, not a new branch.
  */
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { resolveSecret, type ApiKeyName, type ResolveOpts } from "../../secrets/cloud-secrets.js";
-import type { EndpointConfig } from "../config.js";
-import type { ModelClient, ModelErrorKind } from "../types.js";
-import { APICallError, RetryError } from "ai";
-import { createAiSdkClient, errorStatus } from "./ai-sdk-client.js";
+import type { EndpointConfig, EndpointProfile } from "../config.js";
+import type { ModelClient, ModelErrorKind, ModelRef } from "../types.js";
+import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, type AiSdkVendor } from "./ai-sdk-client.js";
 import { stripTaggedBlocks } from "./strip-tagged-blocks.js";
 
 export interface OpenAICompatClientOptions {
-  model: string;
+  /** The role's model ref (provider openai-compat, with endpoint; `local` for loopback). */
+  ref: ModelRef;
   endpoint: EndpointConfig;
   /** Keychain account for a non-loopback endpoint; null for loopback. */
   secret: ApiKeyName | null;
@@ -33,30 +31,40 @@ export interface OpenAICompatClientOptions {
   timeoutMs?: number;
 }
 
-/** No HTTP response at all: the connection itself failed (refused, reset, DNS). */
-function isConnectionFailure(err: unknown): boolean {
-  const e = RetryError.isInstance(err) ? err.lastError : err;
-  if (APICallError.isInstance(e)) return e.statusCode === undefined;
-  return e instanceof TypeError; // fetch rejects with TypeError on a network failure
+interface Profile {
+  forcedFinal: NonNullable<AiSdkVendor["forcedFinal"]>;
+  /** Chat Completions `reasoning_effort` to send, if any. */
+  reasoningEffort?: string;
 }
+
+const PROFILES: Readonly<Record<EndpointProfile, Profile>> = {
+  // Ollama's OpenAI layer has no tool_choice field, so a forced final answer must leave the
+  // tools out. Its thinking models (Qwen3) think by default and those tokens count against
+  // max_tokens; reasoning_effort "none" maps to think=false.
+  ollama: { forcedFinal: "drop_tools", reasoningEffort: "none" },
+  generic: { forcedFinal: "tool_choice" },
+};
 
 export function classifyOpenAICompatError(err: unknown, endpoint: EndpointConfig): { kind: ModelErrorKind; detail: string } {
   const status = errorStatus(err);
-  if (status === 401 || status === 403) return { kind: "auth", detail: `invalid/missing API key for endpoint "${endpoint.name}"` };
-  if (status === 429) return { kind: "rate_limit", detail: "rate limited" };
-  if (status === 400 || status === 404 || status === 422) return { kind: "bad_request", detail: "provider rejected the request" };
-  if (status === undefined && isConnectionFailure(err)) {
+  const kind = kindForStatus(status);
+  if (kind === "auth") return { kind, detail: `invalid/missing API key for endpoint "${endpoint.name}"` };
+  if (kind) return { kind, detail: STATUS_DETAIL[kind] };
+  if (status === 404 || status === 422) return { kind: "bad_request", detail: STATUS_DETAIL.bad_request };
+  if (status !== undefined) return { kind: "unavailable", detail: STATUS_DETAIL.unavailable };
+  if (isConnectionFailure(err)) {
     return {
       kind: "unavailable",
       detail: endpoint.loopback ? `local model server not reachable at ${endpoint.baseUrl}` : "provider not reachable",
     };
   }
-  if (status === undefined) return { kind: "unavailable", detail: "provider returned an invalid response" };
-  return { kind: "unavailable", detail: "provider unavailable" };
+  return { kind: "unavailable", detail: "provider returned an invalid response" };
 }
 
 export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): ModelClient {
   const { endpoint } = opts;
+  const profile = PROFILES[endpoint.profile];
+  const providerName = `compat-${endpoint.name}`;
   let cached: { key: string | undefined; provider: ReturnType<typeof createOpenAICompatible> } | null = null;
 
   function resolveKey(): { ok: true; key: string | undefined } | { ok: false; detail: string } {
@@ -66,17 +74,11 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
     return r.ok ? { ok: true, key: r.key } : { ok: false, detail: r.fixHint };
   }
 
-  const providerName = `compat-${endpoint.name}`;
   const inner = createAiSdkClient({
-    ref: { provider: "openai-compat", model: opts.model, endpoint: endpoint.name, ...(endpoint.loopback ? { local: true } : {}) },
+    ref: opts.ref,
     capabilities: { tools: opts.tools, streaming: true, promptCaching: false },
-    // Local servers (Ollama) ignore tool_choice, so the forced final round sends no tools.
-    // Remote APIs honour tool_choice and may reject tool history without declared tools.
-    forcedFinal: endpoint.loopback ? "drop_tools" : "tool_choice",
-    // Local thinking models (Qwen3 on Ollama) think by default, and those tokens count
-    // against max_tokens: a short reply budget would end with no answer. Ollama maps
-    // reasoning_effort "none" to think=false.
-    ...(endpoint.loopback ? { providerOptions: { [providerName]: { reasoningEffort: "none" } } } : {}),
+    forcedFinal: profile.forcedFinal,
+    ...(profile.reasoningEffort ? { providerOptions: { [providerName]: { reasoningEffort: profile.reasoningEffort } } } : {}),
     classifyError: (err) => classifyOpenAICompatError(err, endpoint),
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
@@ -98,8 +100,9 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
           }),
         };
       }
-      return { ok: true, model: cached.provider.chatModel(opts.model) };
+      return { ok: true, model: cached.provider.chatModel(opts.ref.model) };
     },
   });
+  // Any OpenAI-compatible server may put thinking or an unparsed tool call into plain text.
   return { ref: inner.ref, capabilities: inner.capabilities, stream: (req, signal) => stripTaggedBlocks(inner.stream(req, signal)) };
 }

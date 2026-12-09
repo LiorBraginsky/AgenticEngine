@@ -41,6 +41,8 @@ import websockets
 IN_RATE = 16000
 OUT_RATE = 24000
 BARGE_MIN_S = 0.2  # sustained voice needed to interrupt the assistant
+PAUSE_S = 0.2  # a short pause: start transcribing and thinking speculatively
+TURN_DONE = float(os.environ.get("SPIKE_TURN_THRESHOLD", "0.7"))  # Smart Turn: end the turn at the pause
 
 # ---------------------------------------------------------------- VAD
 
@@ -101,6 +103,7 @@ class SileroVAD:
         self.end_silence = end_silence_ms / 1000
         self.min_speech = min_speech_ms / 1000
         self.in_speech = False
+        self.paused = False
         self.speech_started = 0.0
         self.last_voice = 0.0
 
@@ -117,11 +120,42 @@ class SileroVAD:
                 if not self.in_speech:
                     self.in_speech = True
                     self.speech_started = now
+                    self.paused = False
                     event = "start"
+                elif self.paused:
+                    self.paused = False
+                    event = "resume"
             elif self.in_speech and now - self.last_voice > self.end_silence:
                 self.in_speech = False
+                self.paused = False
                 event = "end" if self.last_voice - self.speech_started >= self.min_speech else "drop"
+            elif (
+                self.in_speech
+                and not self.paused
+                and now - self.last_voice >= PAUSE_S
+                and self.last_voice - self.speech_started >= self.min_speech
+            ):
+                self.paused = True
+                event = "pause"
         return event
+
+    def force_end(self) -> None:
+        """The turn detector decided the user is done before the silence timeout."""
+        self.in_speech = False
+        self.paused = False
+
+
+_SMART_TURN = None
+
+
+def smart_turn():
+    """Smart Turn v3 (MLX, ~10 ms): probability that the user has finished their turn, from the audio."""
+    global _SMART_TURN
+    if _SMART_TURN is None:
+        from mlx_audio.vad.utils import load_model
+
+        _SMART_TURN = load_model("mlx-community/smart-turn-v3")
+    return _SMART_TURN
 
 
 class WhisperMLX:
@@ -177,7 +211,23 @@ class ParakeetMLX:
         return text, ""
 
 
+class FastThenWhisper:
+    """Parakeet first (~0.13 s). Latin text is English: done. Cyrillic goes to Whisper (~0.7 s), which
+    tells Ukrainian from Russian and transcribes both far better than Parakeet."""
+
+    def __init__(self):
+        self.fast = ParakeetMLX()
+        self.whisper = WhisperMLX("mlx-community/whisper-large-v3-turbo")
+
+    def transcribe(self, audio: np.ndarray, prior: str = "") -> tuple[str, str]:
+        text, _ = self.fast.transcribe(audio)
+        if not re.search("[а-яіїєґё]", text.lower()) and re.search("[a-z]", text.lower()):
+            return text, "en"
+        return self.whisper.transcribe(audio, prior)
+
+
 STT = {
+    "fast-then-whisper": FastThenWhisper,
     "parakeet-v3": ParakeetMLX,
     "whisper-turbo": lambda: WhisperMLX("mlx-community/whisper-large-v3-turbo"),
     "whisper-small": lambda: WhisperMLX("mlx-community/whisper-small-mlx"),
@@ -370,6 +420,17 @@ def sentences(text: str) -> list[str]:
     return [p for p in parts if p]
 
 
+class Turn:
+    """One user turn whose reply may start before the user has finished (speculation)."""
+
+    def __init__(self):
+        self.gate = asyncio.Event()
+        self.task: asyncio.Task | None = None
+        self.end_at = 0.0
+        self.ended_by = ""
+        self.turn_prob: float | None = None
+
+
 class Session:
     def __init__(self, ws, args, stt, tts):
         self.ws = ws
@@ -382,6 +443,7 @@ class Session:
         self.pre: list[np.ndarray] = []  # ~300 ms before VAD start
         self.history: list[dict] = []
         self.reply_task: asyncio.Task | None = None
+        self.spec: Turn | None = None  # a reply started at a pause, waiting for the turn to end
         self.speaking_until = 0.0
         self.barged = False
         # The reply language (the page's language select): the voice and the answer stay in it for
@@ -431,33 +493,78 @@ class Session:
             self.speaking_until = 0.0
             heard_ms = round((now - self.vad.speech_started) * 1000)
             await self.send({"serverContent": {"interrupted": True}, "spikeBarge": {"voiceMs": heard_ms}})
-        if ev == "drop":
+        if ev == "pause":
+            # Start transcribing and thinking now; nothing is said until the turn is confirmed.
+            audio = np.concatenate(self.buf)
+            self.spec = Turn()
+            self.spec.task = asyncio.create_task(self.reply(audio, self.spec))
+            if self.args.turn == "smart":
+                p = smart_turn().predict_endpoint(audio, sample_rate=IN_RATE).probability
+                self.spec.turn_prob = round(p, 2)
+                if p >= TURN_DONE:
+                    self.vad.force_end()
+                    self.buf = []
+                    self.confirm(now, "smartTurn")
+        elif ev == "resume" and self.spec:
+            self.spec.task.cancel()  # they kept talking: throw the guess away
+            self.spec = None
+        elif ev == "drop":
             self.buf = []
         elif ev == "end":
             audio = np.concatenate(self.buf) if self.buf else np.zeros(0, dtype=np.float32)
             self.buf = []
-            self.reply_task = asyncio.create_task(self.reply(audio))
+            if not self.spec:  # no pause was seen (energy VAD): start the reply now
+                self.spec = Turn()
+                self.spec.task = asyncio.create_task(self.reply(audio, self.spec))
+            self.confirm(now, "silence")
 
-    async def reply(self, audio: np.ndarray) -> None:
+    def confirm(self, now: float, by: str) -> None:
+        turn, self.spec = self.spec, None
+        turn.end_at = now
+        turn.ended_by = by
+        turn.gate.set()
+        self.reply_task = turn.task
+
+    async def reply(self, audio: np.ndarray, turn: "Turn") -> None:
+        """Transcribe and ask the brain right away; speak only after turn.gate opens (the turn ended)."""
         stages: dict = {}
         t0 = time.monotonic()
         text, heard = await asyncio.to_thread(self.stt.transcribe, audio, self.reply_lang)
         stages["sttMs"] = round((time.monotonic() - t0) * 1000)
         if not text:
             return
-        await self.send({"serverContent": {"inputTranscription": {"text": text}}})
-        self.history.append({"role": "user", "text": text})
-
-        t1 = time.monotonic()
         lang = self.reply_lang
         stages["heardLang"] = heard or detect_lang(text)
-        answer_parts: list[str] = []
-        first = True
         names = {"uk": "Ukrainian", "ru": "Russian", "en": "English"}
         ask = f"{text}\n\n(Reply language: {names[lang]}.)"
-        async for sentence in self.brain.sentences(ask, self.history[:-1]):
-            if not answer_parts:
-                stages["llmFirstSentenceMs"] = round((time.monotonic() - t1) * 1000)
+        sentences: asyncio.Queue = asyncio.Queue()
+        t1 = time.monotonic()
+
+        async def think() -> None:
+            try:
+                async for sentence in self.brain.sentences(ask, list(self.history)):
+                    if "llmFirstSentenceMs" not in stages:
+                        stages["llmFirstSentenceMs"] = round((time.monotonic() - t1) * 1000)
+                    await sentences.put(sentence)
+            finally:
+                await sentences.put(None)
+
+        thinker = asyncio.create_task(think())
+        try:
+            await turn.gate.wait()
+            await self.speak(text, lang, stages, turn, sentences, t1)
+        finally:
+            thinker.cancel()
+
+    async def speak(self, text, lang, stages, turn, sentences, t1) -> None:
+        await self.send({"serverContent": {"inputTranscription": {"text": text}}})
+        self.history.append({"role": "user", "text": text})
+        stages["endedBy"] = turn.ended_by
+        if turn.turn_prob is not None:
+            stages["turnProb"] = turn.turn_prob
+        answer_parts: list[str] = []
+        first = True
+        while (sentence := await sentences.get()) is not None:
             answer_parts.append(sentence)
             await self.send({"serverContent": {"outputTranscription": {"text": sentence + " "}}})
             t2 = time.monotonic()
@@ -468,7 +575,8 @@ class Session:
                     break
                 if first:
                     stages["ttsFirstMs"] = round((time.monotonic() - t2) * 1000)
-                    stages["totalToFirstAudioMs"] = round((time.monotonic() - t0) * 1000)
+                    # From the moment the turn ended (what the user waits), not from when work began.
+                    stages["totalToFirstAudioMs"] = round((time.monotonic() - turn.end_at) * 1000)
                     stages["lang"] = lang
                     await self.send({"spikeStages": stages})
                     first = False
@@ -488,8 +596,9 @@ class Session:
 async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=4321)
-    ap.add_argument("--stt", choices=sorted(STT), default="whisper-turbo")
+    ap.add_argument("--stt", choices=sorted(STT), default="fast-then-whisper")
     ap.add_argument("--vad", choices=["silero", "energy"], default="silero")
+    ap.add_argument("--turn", choices=["smart", "silence"], default="smart", help="end a turn early with Smart Turn")
     ap.add_argument("--tts", choices=sorted(TTS), default="holos")
     ap.add_argument("--brain", default="claude", help="claude | ollama:<model>")
     args = ap.parse_args()
@@ -499,6 +608,8 @@ async def main() -> None:
     tts = TTS[args.tts]()
     if args.vad == "silero":
         SileroVAD()  # load the model before the first session
+    if args.turn == "smart":
+        smart_turn()
 
     async def handler(ws):
         # Only the bench server (a non-browser client) may connect: browsers always send Origin.

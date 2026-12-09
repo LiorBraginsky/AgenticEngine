@@ -28,8 +28,6 @@ export interface BrainProviderOptions {
   maxRetries?: number;
   /** ADR-0016 decision 3 DI seam: present ⇒ tools declared + bounded tool loop. */
   memoryActionPort?: MemoryActionPort;
-  /** Whole-turn deadline override (tests). Default TURN_DEADLINE_MS. */
-  turnDeadlineMs?: number;
 }
 
 export const LLM_PROVIDER_ID = "llm";
@@ -37,12 +35,11 @@ export const LLM_PROVIDER_ID = "llm";
 export const LLM_PROVIDER_ALIAS = "anthropic-api";
 
 export function createBrainProvider(opts: BrainProviderOptions = {}): AgentProvider {
-  const { modelClient, memoryActionPort, turnDeadlineMs, ...transport } = opts;
+  const { modelClient, memoryActionPort, ...transport } = opts;
   return createLlmAgentProvider({
     id: LLM_PROVIDER_ID,
     model: modelClient ? withCostRecording(modelClient, "brain") : createRoleModelClient("brain", transport),
     ...(memoryActionPort ? { memoryActionPort } : {}),
-    ...(turnDeadlineMs !== undefined ? { turnDeadlineMs } : {}),
   });
 }
 

@@ -63,6 +63,16 @@ export type ProviderResult =
  * trivially. agent-harness providers get a SEPARATE future sub-seam, not a
  * branch here (Lior 2026-06-02; ADR-0010 revised).
  */
+/**
+ * Optional per-call hooks from the daemon. `emitEarly` sends an envelope to the overlay right
+ * away, before advance() returns: a provider that takes long (a model call) acks the turn
+ * first so the overlay swaps its 30s handshake limit for the turn limit. An envelope sent
+ * this way must not appear again in the result's `outbound`. Providers may ignore hooks.
+ */
+export interface AdvanceHooks {
+  emitEarly?: (envelope: Envelope) => void;
+}
+
 export interface AgentProvider {
   readonly id: string; // e.g. "mock", "llm" (alias "anthropic-api")
   /** True when advance() runs the memory-action tool loop (ADR-0016 d.3). index.ts reads this
@@ -71,5 +81,6 @@ export interface AgentProvider {
   advance(
     state: ProviderSessionState | undefined,
     inbound: ProviderInput,
+    hooks?: AdvanceHooks,
   ): Promise<ProviderResult>;
 }

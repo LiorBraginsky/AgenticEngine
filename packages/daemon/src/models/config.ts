@@ -3,8 +3,8 @@
  *
  * S1 reads dev-style env vars only; defaults equal the pre-S1 hardcoded models, so
  * S1 changes no behavior. S2 adds the settings file and per-provider keys.
- * Wired today: `brain` (AGENTIC_MODEL_BRAIN). The memory distiller moves onto this
- * config in the next S1 PR; `fast` has no consumer yet.
+ * Wired today: `brain` (AGENTIC_MODEL_BRAIN) and `memory` (AGENTIC_MODEL_MEMORY, the
+ * smart distiller); `fast` has no consumer yet.
  */
 import { z } from "zod";
 import type { ModelRef, ModelRole } from "./types.js";

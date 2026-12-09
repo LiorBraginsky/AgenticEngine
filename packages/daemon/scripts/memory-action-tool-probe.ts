@@ -66,7 +66,6 @@ console.log("║  Type-check alone is NOT evidence. ORCHESTRATOR runs this for D
 console.log("╚══════════════════════════════════════════════════════════════════════════════╝");
 console.log("");
 
-import Anthropic from "@anthropic-ai/sdk";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -76,7 +75,8 @@ import { RuleBasedScanner } from "../src/memory/scanner/memory-scanner.js";
 import { MemoryActionPort } from "../src/memory/memory-action-port.js";
 import { createAnthropicApiProvider } from "../src/providers/anthropic-api-provider.js";
 import type { ProviderSessionState } from "../src/providers/provider.js";
-import { resolveAnthropicKey } from "../src/secrets/cloud-secrets.js";
+import { complete } from "../src/models/complete.js";
+import type { ModelMessage } from "../src/models/types.js";
 import { MEMORY_ACTION_TOOLS_PARAM, serializeToolResult } from "../src/providers/memory-action-tools.js";
 import { composeSystemPrompt } from "../src/providers/system-prompt.js";
 import { createAnthropicModelClient } from "../src/models/adapters/anthropic.js";
@@ -253,28 +253,23 @@ try {
   console.log("╚══════════════════════════════════════════════════════════════════════════════╝");
   console.log("");
 
-  const resolved = resolveAnthropicKey();
-  if (!resolved.ok) {
-    console.error(`[memory-action-tool-probe] PROBE FAILED: could not resolve ANTHROPIC key for scenario 2 — ${resolved.fixHint}`);
-    process.exit(1);
-  }
-  const realClient = new Anthropic({ apiKey: resolved.key }); // key never logged, used only to construct the client
+  // Phase 2 S1b: the same shape through the vendor-neutral adapter (key resolved inside it, never logged).
+  const scenario2Client = createAnthropicModelClient({ model: "claude-sonnet-4-6" });
 
   const simulatedToolUseId = "tu-sim-1";
-  const convoWithCompletedToolRound: Anthropic.MessageParam[] = [
+  const convoWithCompletedToolRound: ModelMessage[] = [
     { role: "user", content: `[remembered] 1. ${FACT_TEXT}\n\n${userText}` },
     {
       role: "assistant",
-      content: [
-        { type: "tool_use", id: simulatedToolUseId, name: "memory_forget", input: { ordinal: 1, expected_text: FACT_TEXT } },
-      ],
+      content: "",
+      toolCalls: [{ id: simulatedToolUseId, name: "memory_forget", input: { ordinal: 1, expected_text: FACT_TEXT } }],
     },
     {
-      role: "user",
-      content: [
+      role: "tool",
+      results: [
         {
-          type: "tool_result",
-          tool_use_id: simulatedToolUseId,
+          callId: simulatedToolUseId,
+          name: "memory_forget",
           content: serializeToolResult({ ok: true, action: "forget", factId, message: "Forgotten." }),
         },
       ],
@@ -282,23 +277,20 @@ try {
   ];
 
   try {
-    const forcedFinalResponse = await realClient.messages.create({
-      model: "claude-sonnet-4-6",
-      max_tokens: 512,
-      thinking: { type: "disabled" },
-      system: [{ type: "text", text: composeSystemPrompt(true), cache_control: { type: "ephemeral" } }],
+    const forcedFinal = await complete(scenario2Client, {
+      system: composeSystemPrompt(true),
+      cacheSystem: true,
       messages: convoWithCompletedToolRound,
-      tools: MEMORY_ACTION_TOOLS_PARAM.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Tool.InputSchema })),
-      tool_choice: { type: "none" },
+      tools: MEMORY_ACTION_TOOLS_PARAM,
+      toolChoice: "none",
+      maxTokens: 512,
     });
+    if (!forcedFinal.ok) throw new Error(`${forcedFinal.kind}: ${forcedFinal.detail}`);
 
-    const textBlock = forcedFinalResponse.content.find((b) => b.type === "text");
-    console.log(`[memory-action-tool-probe] scenario 2: HTTP 200 — stop_reason=${forcedFinalResponse.stop_reason}`);
-    console.log(`[memory-action-tool-probe] scenario 2: text block present: ${textBlock !== undefined}`);
-    if (textBlock && textBlock.type === "text") {
-      console.log(`[memory-action-tool-probe] scenario 2: text: ${JSON.stringify(textBlock.text)}`);
-    }
-    assert(textBlock !== undefined, "scenario 2: forced-final response contains a text block");
+    console.log(`[memory-action-tool-probe] scenario 2: HTTP 200 — stopReason=${forcedFinal.stopReason}`);
+    console.log(`[memory-action-tool-probe] scenario 2: text present: ${forcedFinal.text !== ""}`);
+    console.log(`[memory-action-tool-probe] scenario 2: text: ${JSON.stringify(forcedFinal.text)}`);
+    assert(forcedFinal.text !== "", "scenario 2: forced-final response contains text");
   } catch (err) {
     console.error("╔══════════════════════════════════════════════════════════════════════════════╗");
     console.error("║  SCENARIO 2 FAILED — the forced-final shape was REJECTED by the real API   ║");

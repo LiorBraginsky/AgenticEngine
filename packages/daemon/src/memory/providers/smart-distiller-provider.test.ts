@@ -37,11 +37,13 @@ import {
   normalizeFactText,
   SMART_SYSTEM_PROMPT,
   SMART_DELTA_SYSTEM_PROMPT,
+  SMART_MODEL,
+  SMART_MAX_TOKENS,
   parseOps,
   parseFacts,
 } from "./smart-distiller-provider.js";
 import { REMEMBERED_LABEL } from "../../providers/system-prompt.js";
-import type { Anthropic } from "@anthropic-ai/sdk";
+import { fakeAnthropicOpts, wireText, type FakeAnthropicClient } from "../../models/testing/fake-anthropic-fetch.js";
 import type { DistillDelta, FactOp } from "../memory-provider.js";
 
 // ── helpers ────────────────────────────────────────────────────────────────
@@ -53,7 +55,7 @@ function freshStore() {
 
 /** Builds a minimal stub Anthropic client whose `messages.create` returns the
  *  given raw text as a single text block. ONLY this (the clientFactory) is mocked. */
-function echoClient(raw: string): Anthropic {
+function echoClient(raw: string): FakeAnthropicClient {
   return {
     messages: {
       create: async () => ({
@@ -61,23 +63,23 @@ function echoClient(raw: string): Anthropic {
         content: [{ type: "text", text: raw }],
       }),
     },
-  } as unknown as Anthropic;
+  } as unknown as FakeAnthropicClient;
 }
 
 /** Throws if called — asserts no LLM call was made. */
-function neverCallClient(): Anthropic {
+function neverCallClient(): FakeAnthropicClient {
   return {
     messages: {
       create: async () => {
         throw new Error("clientFactory must NOT be called (empty new-tail)");
       },
     },
-  } as unknown as Anthropic;
+  } as unknown as FakeAnthropicClient;
 }
 
 /** Captures all calls to messages.create; returns text result and recorded params. */
 function capturingClient(raw: string): {
-  client: Anthropic;
+  client: FakeAnthropicClient;
   getCalls: () => Array<Record<string, unknown>>;
 } {
   const calls: Array<Record<string, unknown>> = [];
@@ -88,12 +90,12 @@ function capturingClient(raw: string): {
         return { stop_reason: "end_turn", content: [{ type: "text", text: raw }] };
       },
     },
-  } as unknown as Anthropic;
+  } as unknown as FakeAnthropicClient;
   return { client, getCalls: () => calls };
 }
 
 /** Returns stop_reason:"max_tokens" with a partial body. */
-function maxTokensClient(): Anthropic {
+function maxTokensClient(): FakeAnthropicClient {
   return {
     messages: {
       create: async () => ({
@@ -101,13 +103,13 @@ function maxTokensClient(): Anthropic {
         content: [{ type: "text", text: '[{"op":"new","fact":"partial' }],
       }),
     },
-  } as unknown as Anthropic;
+  } as unknown as FakeAnthropicClient;
 }
 
 // ── Test 1: provider.id ────────────────────────────────────────────────────
 
 test("SmartDistillerProvider.id is 'smart'", () => {
-  const provider = new SmartDistillerProvider({ client: echoClient("[]") });
+  const provider = new SmartDistillerProvider(fakeAnthropicOpts(echoClient("[]")));
   expect(provider.id).toBe("smart");
 });
 
@@ -125,7 +127,7 @@ describe("delta distill contract (v2-03 incremental)", () => {
       { op: "new", fact: "Ім'я користувача — Ліор", canonical: "user name is lior", topics: ["#about-user"] },
     ] satisfies FactOp[]);
 
-    const provider = new SmartDistillerProvider({ client: capturingClient(opsRaw).client });
+    const provider = new SmartDistillerProvider(fakeAnthropicOpts(capturingClient(opsRaw).client));
     const result = await provider.distill(store, threadId);
 
     // Must be DistillDelta shape, not DistillResult
@@ -151,7 +153,7 @@ describe("delta distill contract (v2-03 incremental)", () => {
     const threadId = store.createThread();
 
     // No messages at all → new tail is empty
-    const provider = new SmartDistillerProvider({ client: neverCallClient() });
+    const provider = new SmartDistillerProvider(fakeAnthropicOpts(neverCallClient()));
     const result = await provider.distill(store, threadId);
 
     const delta = result as unknown as DistillDelta;
@@ -189,7 +191,7 @@ describe("delta distill contract (v2-03 incremental)", () => {
 
     // Capture what the LLM sees
     const { client, getCalls } = capturingClient("[]");
-    const provider = new SmartDistillerProvider({ client });
+    const provider = new SmartDistillerProvider(fakeAnthropicOpts(client));
     await provider.distill(store, threadId);
 
     // The LLM was called (at least the normal message is in the tail)
@@ -197,7 +199,7 @@ describe("delta distill contract (v2-03 incremental)", () => {
 
     const params = getCalls()[0]!;
     const messages = params["messages"] as Array<{ content: string }>;
-    const userContent = messages[messages.length - 1]?.content ?? "";
+    const userContent = wireText(messages[messages.length - 1]?.content);
 
     // The user content (NEW TAIL section) must NOT contain the forgotten/quarantined content
     expect(userContent).not.toContain("secret forgotten content");
@@ -232,7 +234,7 @@ describe("delta distill contract (v2-03 incremental)", () => {
     store.appendMessages(threadId, [{ role: "user", content: "I like tea" }], "s1");
 
     const { client, getCalls } = capturingClient("[]");
-    const provider = new SmartDistillerProvider({ client });
+    const provider = new SmartDistillerProvider(fakeAnthropicOpts(client));
     await provider.distill(store, threadId);
 
     // The LLM must have been called exactly once
@@ -241,7 +243,7 @@ describe("delta distill contract (v2-03 incremental)", () => {
     // The user message (last in messages array) must contain the candidate pool
     const params = getCalls()[0]!;
     const messages = params["messages"] as Array<{ content: string }>;
-    const userContent = messages[messages.length - 1]?.content ?? "";
+    const userContent = wireText(messages[messages.length - 1]?.content);
 
     // The pre-existing fact text must appear in the user message (the candidate pool section)
     expect(userContent).toContain("User's name is Lior");
@@ -266,7 +268,7 @@ describe("delta distill contract (v2-03 incremental)", () => {
       },
     ] satisfies FactOp[]);
 
-    const provider = new SmartDistillerProvider({ client: capturingClient(opsRaw).client });
+    const provider = new SmartDistillerProvider(fakeAnthropicOpts(capturingClient(opsRaw).client));
     const result = await provider.distill(store, threadId);
     const delta = result as unknown as DistillDelta;
 
@@ -290,9 +292,7 @@ describe("delta distill contract (v2-03 incremental)", () => {
     const threadId = store.createThread();
     store.appendMessages(threadId, [{ role: "user", content: "hello" }], "s1");
 
-    const provider = new SmartDistillerProvider({
-      client: echoClient("This is not JSON at all!"),
-    });
+    const provider = new SmartDistillerProvider(fakeAnthropicOpts(echoClient("This is not JSON at all!")));
     await expect(provider.distill(store, threadId)).rejects.toBeInstanceOf(SmartDistillError);
 
     store.close();
@@ -304,9 +304,7 @@ describe("delta distill contract (v2-03 incremental)", () => {
     const threadId = store.createThread();
     store.appendMessages(threadId, [{ role: "user", content: "hello" }], "s1");
 
-    const provider = new SmartDistillerProvider({
-      client: echoClient(JSON.stringify({ op: "new", fact: "not an array" })),
-    });
+    const provider = new SmartDistillerProvider(fakeAnthropicOpts(echoClient(JSON.stringify({ op: "new", fact: "not an array" }))));
     await expect(provider.distill(store, threadId)).rejects.toBeInstanceOf(SmartDistillError);
 
     store.close();
@@ -327,7 +325,7 @@ describe("delta distill contract (v2-03 incremental)", () => {
       { op: "new", fact: "Good op fact", canonical: "good op fact", topics: ["#about-user"] },
     ]);
 
-    const provider = new SmartDistillerProvider({ client: echoClient(opsRaw) });
+    const provider = new SmartDistillerProvider(fakeAnthropicOpts(echoClient(opsRaw)));
     const result = await provider.distill(store, threadId);
     const delta = result as unknown as DistillDelta;
 
@@ -344,7 +342,7 @@ describe("delta distill contract (v2-03 incremental)", () => {
     const threadId = store.createThread();
     store.appendMessages(threadId, [{ role: "user", content: "hello" }], "s1");
 
-    const provider = new SmartDistillerProvider({ client: maxTokensClient() });
+    const provider = new SmartDistillerProvider(fakeAnthropicOpts(maxTokensClient()));
     let caught: unknown;
     try {
       await provider.distill(store, threadId);
@@ -388,7 +386,7 @@ describe("delta distill contract (v2-03 incremental)", () => {
       { op: "new", fact: "Some fact", canonical: "some fact", topics: [] },
     ] satisfies FactOp[]);
 
-    const provider = new SmartDistillerProvider({ client: capturingClient(opsRaw).client });
+    const provider = new SmartDistillerProvider(fakeAnthropicOpts(capturingClient(opsRaw).client));
     const result = await provider.distill(store, threadId);
     const delta = result as unknown as DistillDelta;
 
@@ -404,15 +402,14 @@ describe("delta distill contract (v2-03 incremental)", () => {
     const threadId = store.createThread();
     store.appendMessages(threadId, [{ role: "user", content: "hello" }], "s1");
 
-    const provider = new SmartDistillerProvider({
-      client: {
-        messages: {
-          create: async () => { throw new Error("Network failure"); },
-        },
-      } as unknown as Anthropic,
-    });
+    const provider = new SmartDistillerProvider(fakeAnthropicOpts({
+      messages: {
+        create: async () => { throw new Error("Network failure"); },
+      },
+    }));
 
-    await expect(provider.distill(store, threadId)).rejects.toThrow("Network failure");
+    // S1b: the adapter classifies the failure; the raw error text is not passed through.
+    await expect(provider.distill(store, threadId)).rejects.toThrow("[smart-distiller] model call failed (unavailable)");
 
     store.close();
   });
@@ -423,7 +420,7 @@ describe("delta distill contract (v2-03 incremental)", () => {
     const threadId = store.createThread();
     store.appendMessages(threadId, [{ role: "user", content: "hello" }], "s1");
 
-    const provider = new SmartDistillerProvider({ client: echoClient("This is not JSON at all!") });
+    const provider = new SmartDistillerProvider(fakeAnthropicOpts(echoClient("This is not JSON at all!")));
     let caught: unknown;
     try {
       await provider.distill(store, threadId);
@@ -449,12 +446,12 @@ describe("delta distill contract (v2-03 incremental)", () => {
     store.appendMessages(threadId, [{ role: "user", content: "I like coffee" }], "s1");
 
     const { client, getCalls } = capturingClient("[]");
-    const provider = new SmartDistillerProvider({ client });
+    const provider = new SmartDistillerProvider(fakeAnthropicOpts(client));
     await provider.distill(store, threadId);
 
     const params = getCalls()[0]!;
     const messages = params["messages"] as Array<{ content: string }>;
-    const userContent = messages[messages.length - 1]?.content ?? "";
+    const userContent = wireText(messages[messages.length - 1]?.content);
 
     // hybrid-retrieval chunk-01 R3: match with a non-digit boundary so "forgotten-fact-1"
     // does NOT collide with "forgotten-fact-10".."forgotten-fact-14" (a plain .includes()
@@ -491,7 +488,7 @@ test("SmartDistillerProvider.retrieve returns distilled facts prefixed with REME
     "smart",
   );
 
-  const provider = new SmartDistillerProvider({ client: echoClient("[]") });
+  const provider = new SmartDistillerProvider(fakeAnthropicOpts(echoClient("[]")));
   const { messages } = await provider.retrieve(store, threadId);
 
   expect(messages.length).toBe(1);
@@ -521,7 +518,7 @@ test("SmartDistillerProvider.retrieve skips tombstoned fact provenances (defense
   );
   store.tombstoneFact(provenance, { actor: "user", authored_by: "human" });
 
-  const provider = new SmartDistillerProvider({ client: echoClient("[]") });
+  const provider = new SmartDistillerProvider(fakeAnthropicOpts(echoClient("[]")));
   const { messages } = await provider.retrieve(store, threadId);
 
   expect(messages.length).toBe(0);
@@ -745,7 +742,7 @@ describe("D-V6e — distiller language preservation", () => {
     // then returns [] (no ops) — because no new USER fact was stated.
     const { client, getCalls } = capturingClient("[]");
 
-    const provider = new SmartDistillerProvider({ client });
+    const provider = new SmartDistillerProvider(fakeAnthropicOpts(client));
     const result = await provider.distill(store, threadId);
 
     const delta = result as unknown as DistillDelta;
@@ -788,5 +785,59 @@ describe("v2-07 E-a — user QUESTION is not a fact source (distiller prompt)", 
   test('SMART_DELTA_SYSTEM_PROMPT still retains the USER-only derivation rule (regression lock)', () => {
     // Ensure the new clause does not silently drop the existing rule
     expect(SMART_DELTA_SYSTEM_PROMPT).toContain("ONLY from the USER");
+  });
+});
+
+// ── Phase 2 S1b: the distiller runs on the ModelClient layer ───────────────
+describe("S1b: memory role on ModelClient", () => {
+  function storeWithTail() {
+    const store = freshStore();
+    const threadId = store.createThread();
+    store.appendMessages(threadId, [{ role: "user", content: "I like tea" }], "s1");
+    return { store, threadId };
+  }
+
+  test("default request on the wire: memory-role model, max_tokens cap, uncached system prompt", async () => {
+    const { store, threadId } = storeWithTail();
+    try {
+      const cap = capturingClient("[]");
+      await new SmartDistillerProvider(fakeAnthropicOpts(cap.client)).distill(store, threadId);
+      const body = cap.getCalls()[0]!;
+      expect(body["model"]).toBe(SMART_MODEL);
+      expect(body["max_tokens"]).toBe(SMART_MAX_TOKENS);
+      expect(body["system"]).toEqual([{ type: "text", text: SMART_DELTA_SYSTEM_PROMPT }]);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("AGENTIC_MODEL_MEMORY picks the model sent on the wire", async () => {
+    const { store, threadId } = storeWithTail();
+    const prev = Bun.env["AGENTIC_MODEL_MEMORY"];
+    Bun.env["AGENTIC_MODEL_MEMORY"] = "anthropic:claude-sonnet-4-6";
+    try {
+      const cap = capturingClient("[]");
+      await new SmartDistillerProvider(fakeAnthropicOpts(cap.client)).distill(store, threadId);
+      expect(cap.getCalls()[0]!["model"]).toBe("claude-sonnet-4-6");
+    } finally {
+      if (prev === undefined) delete Bun.env["AGENTIC_MODEL_MEMORY"];
+      else Bun.env["AGENTIC_MODEL_MEMORY"] = prev;
+      store.close();
+    }
+  });
+
+  test("an unreachable key rejects (never-drop failure path) and makes no network call", async () => {
+    const { store, threadId } = storeWithTail();
+    try {
+      const { fetch } = fakeAnthropicOpts(neverCallClient());
+      const provider = new SmartDistillerProvider({
+        fetch,
+        maxRetries: 0,
+        resolverOpts: { keychainGet: () => ({ ok: false, reason: "missing" as const }) }, // fake Keychain: no key
+      });
+      await expect(provider.distill(store, threadId)).rejects.toThrow("[smart-distiller] model call failed (auth)");
+    } finally {
+      store.close();
+    }
   });
 });

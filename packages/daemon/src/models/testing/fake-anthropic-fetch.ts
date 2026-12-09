@@ -99,3 +99,20 @@ export function fakeAnthropicFetch(client: FakeAnthropicClient, hooks: FakeFetch
   };
   return f as typeof globalThis.fetch;
 }
+
+/** Adapter options that route a client-style fake through the real stack: fake key, no retries. */
+export function fakeAnthropicOpts(
+  client: FakeAnthropicClient,
+  hooks: FakeFetchHooks = {},
+): { fetch: typeof globalThis.fetch; maxRetries: 0; apiKey: string } {
+  return { fetch: fakeAnthropicFetch(client, hooks), maxRetries: 0, apiKey: "sk-ant-test-fake" };
+}
+
+/** The text of a wire message's content: the AI SDK sends user content as text blocks. */
+export function wireText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((b: unknown) => (b !== null && typeof b === "object" && "text" in b && typeof b.text === "string" ? b.text : ""))
+    .join("");
+}

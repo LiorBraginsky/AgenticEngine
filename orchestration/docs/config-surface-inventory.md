@@ -36,6 +36,7 @@ may be missing. Update this file when you add a knob.
 |---|---|---|
 | `LLM_PROVIDER` | env | `mock` or `anthropic-api` (real brain); replaced by role mapping in Phase 2 S2 |
 | `AGENTIC_MODEL_BRAIN` | env, `packages/daemon/src/models/config.ts` | `provider:model`, default `anthropic:claude-sonnet-4-6` (Phase 2 S1) |
+| `AGENTIC_MODEL_MEMORY` | env, `packages/daemon/src/models/config.ts` | `provider:model` for the smart distiller, default `anthropic:claude-haiku-5-5` (Phase 2 S1b) |
 | `max_tokens` | `packages/daemon/src/providers/llm-agent-provider.ts` | `1024` with tools / `512` without, hardcoded |
 | model prices | `packages/daemon/src/models/cost.ts` (`PRICE_TABLE`) | per-call `[model-cost]` log line: role, model, tokens, est. USD; no content |
 
@@ -44,7 +45,7 @@ may be missing. Update this file when you add a knob.
 | Knob | Where | Now |
 |---|---|---|
 | `MEMORY_PROVIDER` | env | provider selection |
-| distiller model | `smart-distiller-provider.ts:36` | `claude-haiku-5-5` |
+| distiller model | `AGENTIC_MODEL_MEMORY` (see 1.3) | `claude-haiku-5-5` default |
 | `SMART_MAX_TOKENS` | `…:46` | `4096` |
 | `SMART_DIGEST_MAX_MSGS_PER_THREAD` | `…:48` | `50` |
 | `RETRIEVE_SLICE_N` | `…:51`, `dumb-tail-provider.ts:9` | `20` (injected slice size) |

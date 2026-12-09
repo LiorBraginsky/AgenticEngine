@@ -63,7 +63,6 @@ console.log("║  Type-check alone is NOT evidence. ORCHESTRATOR runs this for D
 console.log("╚══════════════════════════════════════════════════════════════════════════════╝");
 console.log("");
 
-import Anthropic from "@anthropic-ai/sdk";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -150,20 +149,21 @@ try {
 
   const scriptedClient = {
     messages: {
-      create: async (params: Anthropic.MessageCreateParamsNonStreaming) => {
+      create: async (raw: unknown) => {
+        const params = raw as { messages: Array<{ content: unknown }> };
         callCount++;
         const last = params.messages[params.messages.length - 1];
         const lastHasToolResult =
           !!last &&
           Array.isArray(last.content) &&
           last.content.some(
-            (block) => typeof block === "object" && block !== null && "type" in block && block.type === "tool_result",
+            (block: unknown) => typeof block === "object" && block !== null && "type" in block && block.type === "tool_result",
           );
 
         if (lastHasToolResult && Array.isArray(last!.content)) {
-          for (const block of last!.content) {
+          for (const block of last!.content as unknown[]) {
             if (typeof block === "object" && block !== null && "type" in block && block.type === "tool_result") {
-              const trBlock = block as Anthropic.ToolResultBlockParam;
+              const trBlock = block as unknown as { content: unknown };
               observedToolResultJSON = typeof trBlock.content === "string" ? trBlock.content : JSON.stringify(trBlock.content);
               console.log(`[memory-action-e2e-ws-probe] tool_result -> ${observedToolResultJSON}`);
             }
@@ -185,7 +185,7 @@ try {
             stop_reason: "tool_use",
             stop_sequence: null,
             usage: { input_tokens: 0, output_tokens: 0 },
-          } as unknown as Anthropic.Message;
+          };
         }
 
         const finalText = "Done — forgotten.";
@@ -199,10 +199,10 @@ try {
           stop_reason: "end_turn",
           stop_sequence: null,
           usage: { input_tokens: 0, output_tokens: 0 },
-        } as unknown as Anthropic.Message;
+        };
       },
     },
-  } as unknown as Anthropic;
+  } satisfies FakeAnthropicClient;
 
   // ── Step 3: real provider over the scripted client + real port ────────────
   // apiKey is a dummy truthy string ONLY to satisfy the resolved-key guard
@@ -212,7 +212,7 @@ try {
     apiKey: "e2e-ws-probe-not-a-real-key",
     // Phase 2 S1: the scripted client now answers behind a fake HTTP endpoint, so the
     // REAL adapter (AI SDK + @ai-sdk/anthropic) runs end to end. Still fully key-free.
-    fetch: fakeAnthropicFetch(scriptedClient as unknown as FakeAnthropicClient),
+    fetch: fakeAnthropicFetch(scriptedClient),
     maxRetries: 0,
     memoryActionPort: port,
   });

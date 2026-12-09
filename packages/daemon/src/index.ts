@@ -303,7 +303,10 @@ export function startDaemon(
           })),
         });
 
-        const result = await activeProvider.advance(priorState, inbound);
+        // The provider acks a session_start before its model call (overlay turn timer).
+        const result = await activeProvider.advance(priorState, inbound, {
+          emitEarly: (env) => send(ws, env, false),
+        });
 
         if (!result.ok) {
           console.error("[daemon] provider typed error:", result.error);

@@ -35,7 +35,8 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
   vendor-official option". It is opt-in only: nothing calls OpenAI unless a role names an
   `openai:` model. `store: false` (no server-side retention). The base URL is pinned to
   `api.openai.com`, so an `OPENAI_BASE_URL` env var cannot redirect the key. Gates: separate
-  review and `/security-review`, both with 0 blockers. **Unproven live** (no OpenAI key): Lior
+  review and `/security-review` on head a7b28db, both reporting 0 blockers (only minors; comment
+  and import style fixed after). **Unproven live** (no OpenAI key): Lior
   should run `keychain-set openai`, set `AGENTIC_MODEL_BRAIN=openai:gpt-6-luna` and do one turn.
   The prices in `cost.ts` come from a third-party list and are not yet checked against OpenAI's
   page. Undo: revert #156.

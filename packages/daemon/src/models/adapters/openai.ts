@@ -3,9 +3,10 @@
  *
  * Key: an explicit `apiKey`, else the Keychain account OPENAI_API_KEY (`keychain-set openai`).
  * Requests go to the Responses API with `store: false`, so OpenAI keeps no copy of the
- * conversation for later retrieval; reasoning items travel back encrypted inside the request
- * (the SDK asks for `reasoning.encrypted_content` when store is off). Reasoning runs at "low"
- * so short overlay replies stay fast.
+ * conversation for later retrieval. Tool calls and results are replayed inline; reasoning items
+ * are not replayed (ModelMessage has no reasoning part), so reasoning restarts each tool round.
+ * Known limit, accepted: the API takes the call either way. Reasoning runs at "low" so short
+ * overlay replies stay fast.
  *
  * The same Responses adapter is the base for the ChatGPT sign-in vendor (spec S2c).
  */

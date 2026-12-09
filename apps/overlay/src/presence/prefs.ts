@@ -40,6 +40,18 @@ export function parsePresencePref(raw: unknown): PresencePref {
   };
 }
 
+/** Strict parse: undefined unless both fields are known (e.g. a newer Engine's new mode). */
+export function parsePresencePrefStrict(raw: unknown): PresencePref | undefined {
+  if (raw === null || typeof raw !== "object") return undefined;
+  const r = raw as { mode?: unknown; character?: unknown };
+  return isMode(r.mode) && isCharacter(r.character) ? { mode: r.mode, character: r.character } : undefined;
+}
+
+/** Whether the user ever stored a presence on this Mac (vs. running on the default). */
+export function hasLocalPresence(store: KeyValueStore): boolean {
+  return store.getItem(PRESENCE_KEY) !== null;
+}
+
 export function getPresencePref(store: KeyValueStore): PresencePref {
   const text = store.getItem(PRESENCE_KEY);
   if (text === null) return DEFAULT_PRESENCE;

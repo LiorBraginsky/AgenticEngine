@@ -11,7 +11,8 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@agentic/protocol": "workspace:*"
+    "@agentic/protocol": "workspace:*",
+    "@agentic/voice-wire": "workspace:*"
   },
   "devDependencies": {
     "@tauri-apps/api": "^2.0.0",

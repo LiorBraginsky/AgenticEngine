@@ -1,7 +1,7 @@
 ---
 title: Engineering guardrails
 status: living-document
-last-major-update: 2026-12-08
+last-major-update: 2026-12-09
 ---
 
 # Engineering guardrails
@@ -11,7 +11,8 @@ Rules every change to the product must keep, for humans and agents alike. The au
 is the product-level part: what must stay true about privacy, security and quality as the voice
 companion grows. A change that breaks a rule here needs an ADR, not a workaround. Who may accept
 that ADR and merge the change is set in `CLAUDE.md` ("Decisions that stay with Lior", "Merge"):
-breaking changes and weakened checks stay with Lior; agents may accept and log the rest.
+breaking changes, and any weakening of the auth model, egress rule, approval gate or MCP trust
+boundary, stay with Lior; agents may accept and log additive changes.
 
 ## 1. Guarded surfaces (change only with an ADR)
 

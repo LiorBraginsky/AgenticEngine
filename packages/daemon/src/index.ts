@@ -24,6 +24,10 @@ import { TokenStore } from "./memory/token-store.js";
 import { stampProvenance } from "./memory/provenance-stamp.js";
 import { memDebug, previewStr } from "./memory/debug-log.js";
 import { REMEMBERED_LABEL } from "./providers/system-prompt.js";
+import { ConnectorStore } from "./connectors/store.js";
+import { ConnectorManager } from "./connectors/manager.js";
+import { createKeychainConnectorSecrets } from "./connectors/secrets.js";
+import { handleConnectorsHttp, openLinkMacOS, type OpenLinkFn } from "./connectors/http-routes.js";
 import { SettingsStore } from "./settings/store.js";
 import { applySettingsUnderEnv, type LayerResult } from "./settings/env-layer.js";
 import { handleSettingsHttp, isSettingsPath, type KeyState } from "./settings/http-routes.js";
@@ -54,6 +58,12 @@ export interface DaemonOptions {
   keyStatus?: (name: ApiKeyName) => KeyState;
   /** Keychain writer seam for tests; production uses SecretStore.set (macOS only). */
   setKey?: (name: ApiKeyName, value: string) => Promise<SetResult>;
+  /** Phase 3a connector store + manager; production builds them over <dataDir> and the Keychain.
+   *  The manager doubles as the brain's ConnectorToolPort, so an injected provider should be
+   *  built with the same manager. */
+  connectors?: { store: ConnectorStore; manager: ConnectorManager };
+  /** Opens http(s) links for POST /connectors/open-link; default `/usr/bin/open <url>`. */
+  openLink?: OpenLinkFn;
 }
 
 const sessions = new Map<string, ProviderSessionState>();
@@ -113,6 +123,7 @@ const REDUCER_INPUT_TYPES = new Set(["session_start", "tool_result", "tool_cance
  *                   memoryProvider?; hybrid-retrieval chunk-03); production selects via
  *                   buildEmbeddingProvider(). Construction alone never touches the
  *                   filesystem/network — no test here risks a model download.
+ * @param opts - settings and Phase 3a connector seams (see DaemonOptions).
  */
 export function startDaemon(
   port: number = DAEMON_PORT,
@@ -152,7 +163,17 @@ export function startDaemon(
   // the distiller) so memory_search runs over the identical hybrid legs. Ranker present ⇒
   // port.canSearch ⇒ memory_search declared in tools[] (D6d).
   const memoryActionPort = new MemoryActionPort(store, gate, scanner, factRanker);
-  const activeProvider = provider ?? buildInjector(undefined, { memoryActionPort });
+  // T2.3a: the actual bound port (port=0 resolves after Bun.serve); read lazily by the
+  // connector manager for its OAuth redirect URI.
+  let boundPort: number = port === 0 ? DAEMON_PORT : port;
+  // Phase 3a D1/D2: connectors (MCP servers). Lazy: nothing connects until a turn or the
+  // settings panel needs it. The manager is also the brain's ConnectorToolPort (D3).
+  const connectorStore =
+    opts.connectors?.store ?? new ConnectorStore({ dataDir, secrets: createKeychainConnectorSecrets() });
+  const connectorManager =
+    opts.connectors?.manager ?? new ConnectorManager({ store: connectorStore, port: () => boundPort });
+  const connectorsDeps = { tokenStore, store: connectorStore, manager: connectorManager, openLink: opts.openLink ?? openLinkMacOS };
+  const activeProvider = provider ?? buildInjector(undefined, { memoryActionPort, connectorToolPort: connectorManager });
   // ADR-0019 §3: a capability, not a provider id.
   const memoryActionsActive = activeProvider.supportsMemoryActions === true;
   // memoryProvider? — additive test/harness injection seam (mirrors provider?); production uses buildMemoryProvider().
@@ -176,27 +197,31 @@ export function startDaemon(
     setKey: opts.setKey ?? (process.platform === "darwin" ? (n: ApiKeyName, v: string) => secretStore.set(n, v) : undefined),
   };
 
-  // T2.3a: the websocket handler needs the actual bound port (which may differ from
-  // the requested `port` when port=0 is used for ephemeral test ports). Capture via
-  // a mutable ref that is set immediately after Bun.serve() returns.
-  let boundPort: number = port === 0 ? DAEMON_PORT : port;
-
   const server = Bun.serve<SocketData>({
     hostname: DAEMON_HOST,
     port,
     fetch(req, server) {
       const url = new URL(req.url);
+      // DNS-rebinding guard: only 127.0.0.1 and localhost with the bound port are
+      // allowed as Host headers (ADR-0013 Option B boundary).
+      const hostOk = (): boolean => {
+        const host = req.headers.get("host") ?? "";
+        const p = (server.port ?? boundPort).toString();
+        return host === `127.0.0.1:${p}` || host === `localhost:${p}`;
+      };
+      // Connectors HTTP surface (Phase 3a D6): Host guard here; token, Origin allowlist and
+      // CORS inside (only the state-checked OAuth callback is tokenless).
+      if (url.pathname === "/connectors" || url.pathname.startsWith("/connectors/")) {
+        if (!hostOk()) return new Response("forbidden host", { status: 403 });
+        return handleConnectorsHttp(req, url, connectorsDeps);
+      }
       // Memory HTTP surface — BEFORE origin gate (ADR-0013 Option B: reads open on loopback).
       // /history.html will 404 via handleMemoryHttp until T2.2a builds it — that's correct.
       if (url.pathname.startsWith("/memory/") || url.pathname === "/history.html") {
         // DNS-rebinding guard: only 127.0.0.1 and localhost with the bound port are
         // allowed as Host headers — this preserves ADR-0013's "local-process read-disclosure
         // only" boundary (Option B intact). Writes stay token-gated; reads protected here.
-        const host = req.headers.get("host") ?? "";
-        const p = (server.port ?? boundPort).toString();
-        if (host !== `127.0.0.1:${p}` && host !== `localhost:${p}`) {
-          return new Response("forbidden host", { status: 403 });
-        }
+        if (!hostOk()) return new Response("forbidden host", { status: 403 });
         return handleMemoryHttp(req, url, memoryDeps);
       }
       // Settings HTTP surface: Host guard + Origin allowlist + bearer token (settings/http-routes.ts).
@@ -454,7 +479,8 @@ export function startDaemon(
   const rawStop = server.stop.bind(server);
   server.stop = (closeActiveConnections?: boolean): Promise<void> => {
     embeddingDrain.stop();
-    return rawStop(closeActiveConnections);
+    // Phase 3a D2: kill every connector child / close every MCP session with the daemon.
+    return Promise.all([connectorManager.closeAll(), rawStop(closeActiveConnections)]).then(() => undefined);
   };
   return server;
 }

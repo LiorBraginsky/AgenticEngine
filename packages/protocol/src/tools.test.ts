@@ -86,9 +86,9 @@ test("ToolCallPayload still accepts show_color_picker (existing variant unchange
   expect(r.success).toBe(true);
 });
 
-test("ToolCallPayload tool union has exactly 2 known tools", () => {
-  // structural witness: 1 (v0) + show_text (this chunk). Asserts ADDITIVE growth.
-  expect(ToolCallPayload.options.length).toBe(2);
+test("ToolCallPayload tool union has exactly 3 known tools", () => {
+  // structural witness: 1 (v0) + show_text + show_app (Phase 3a D4). Asserts ADDITIVE growth.
+  expect(ToolCallPayload.options.length).toBe(3);
 });
 
 test("ToolResultPayload does NOT accept show_text (display-only: no result)", () => {
@@ -123,4 +123,42 @@ test("toolInteraction: display-only consumer branch is readable by name alone", 
 test("toolInteraction: unknown tool => undefined, never throws", () => {
   expect(toolInteraction("show_mystery")).toBeUndefined();
   expect(() => toolInteraction("show_mystery")).not.toThrow();
+});
+
+// ── show_app (Phase 3a spec D4) ─────────────────────────────────────────────
+import { ShowAppArgs, APP_HTML_MAX_CHARS } from "./tools.js";
+
+const validApp = {
+  app: {
+    connector_id: "weather",
+    tool_name: "forecast",
+    title: "Forecast",
+    html: "<html><body>hi</body></html>",
+    csp: { connect_domains: ["https://api.example.com"], resource_domains: [] },
+    tool_input: { city: "Kyiv" },
+    tool_result: { content: [{ type: "text", text: "sunny" }] },
+  },
+};
+
+test("show_app is a known display-only tool", () => {
+  expect(classifyTool("show_app")).toEqual({ known: true, name: "show_app" });
+  expect(toolInteraction("show_app")).toBe("display-only");
+  expect(ToolCallPayload.safeParse({ tool: "show_app", args: validApp }).success).toBe(true);
+});
+
+test("show_app has no tool_result variant (display-only on the wire)", () => {
+  expect(ToolResultPayload.safeParse({ tool: "show_app", result: {} }).success).toBe(false);
+});
+
+test("show_app rejects non-https CSP origins, paths and bad connector ids", () => {
+  const withCsp = (d: string) => ({ app: { ...validApp.app, csp: { connect_domains: [d], resource_domains: [] } } });
+  expect(ShowAppArgs.safeParse(withCsp("http://api.example.com")).success).toBe(false);
+  expect(ShowAppArgs.safeParse(withCsp("https://api.example.com/path")).success).toBe(false);
+  expect(ShowAppArgs.safeParse(withCsp("https://*")).success).toBe(false);
+  expect(ShowAppArgs.safeParse({ app: { ...validApp.app, connector_id: "Bad Id" } }).success).toBe(false);
+});
+
+test("show_app caps the html size", () => {
+  const big = { app: { ...validApp.app, html: "x".repeat(APP_HTML_MAX_CHARS + 1) } };
+  expect(ShowAppArgs.safeParse(big).success).toBe(false);
 });

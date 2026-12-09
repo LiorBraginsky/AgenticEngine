@@ -11,7 +11,7 @@
  * Lint: no `any` outside test fixtures (strict-mode enforced).
  */
 
-import { ShowTextArgs } from "@agentic/protocol";
+import { ShowTextArgs, type ShowAppArgs } from "@agentic/protocol";
 import type { Envelope } from "@agentic/protocol";
 import type {
   AdvanceHooks,
@@ -33,6 +33,7 @@ import { MEMORY_ACTIONS_MAX_PER_TURN, MEMORY_SEARCH_MAX_PER_TURN } from "../memo
 import { buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
 import { memDebug, previewStr } from "../memory/debug-log.js";
 import { complete } from "../models/complete.js";
+import { CONNECTOR_CALLS_MAX_PER_TURN, ConnectorTurn, refusal, type ConnectorToolPort } from "../connectors/connector-plane.js";
 import type { ModelClient, ModelMessage } from "../models/types.js";
 
 // ── Pure formatters (functional core) ─────────────────────────────────────
@@ -201,12 +202,31 @@ export interface LlmAgentProviderOptions {
   /** ADR-0016 decision 3 DI seam. Present AND the model supports tools ⇒ `tools` is
    *  declared and the bounded tool loop runs. Absent ⇒ no tools on the request, no loop. */
   memoryActionPort?: MemoryActionPort;
+  /** Phase 3a D3 DI seam: MCP connector tools, the third tool plane. Present AND the model
+   *  supports tools AND a connector is enabled ⇒ its tools are declared (with or without memory). */
+  connectorToolPort?: ConnectorToolPort;
+}
+
+/**
+ * Phase 3a D4: puts the turn's ONE show_app right after session_ack, before show_text.
+ * Pure; `envelopes` is the formatShowTextEnvelopes output.
+ */
+export function withShowApp(envelopes: Envelope[], session_id: string, app: ShowAppArgs | undefined): Envelope[] {
+  if (!app) return envelopes;
+  const appCall: Envelope = {
+    type: "tool_call",
+    session_id,
+    call_id: crypto.randomUUID(),
+    payload: { tool: "show_app", args: app },
+  };
+  return [envelopes[0]!, appCall, ...envelopes.slice(1)];
 }
 
 export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProvider {
   const model = opts.model;
   // Capabilities, not vendor ids (ADR-0019 §3): the loop runs only when the model can call tools.
   const port = model.capabilities.tools ? opts.memoryActionPort : undefined;
+  const connectorPort = model.capabilities.tools ? opts.connectorToolPort : undefined;
 
   return {
     id: opts.id,
@@ -263,8 +283,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         };
       };
 
-      const useTools = port !== undefined;
-      const includeSearch = useTools && (port?.canSearch ?? false); // spec §3.6 D6d
+      const useMemory = port !== undefined;
+      const includeSearch = useMemory && (port?.canSearch ?? false); // spec §3.6 D6d
       // Remembered facts go to the system prompt as one numbered section, not as fake user
       // messages (memory-block.ts): small models echoed the per-message label back.
       const { facts, conversation } = splitRemembered(
@@ -273,15 +293,23 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         (state?.memoryActionSlice?.ordinalMap.size ?? 0) > 0,
       );
       const memorySection = renderMemorySection(facts);
-      const basePrompt = composeSystemPrompt(useTools, includeSearch);
+      const basePrompt = composeSystemPrompt(useMemory, includeSearch);
       const systemPromptText = memorySection ? `${basePrompt}\n\n${memorySection}` : basePrompt;
-      const toolsParam = buildMemoryToolsParam(includeSearch); // stable across rounds
+      // Phase 3a D3: the connector plane (never throws; no enabled connector ⇒ no tools).
+      const connectorTurn = connectorPort ? await ConnectorTurn.open(connectorPort) : undefined;
+      const connectorTools = connectorTurn?.tools ?? [];
+      const useTools = useMemory || connectorTools.length > 0;
+      // stable across rounds
+      const toolsParam = [...(useMemory ? buildMemoryToolsParam(includeSearch) : []), ...connectorTools];
+      // C1 backstop grows by the connector call cap only when connector tools are declared.
+      const roundBackstop =
+        MEMORY_ACTIONS_MAX_PER_TURN + MEMORY_SEARCH_MAX_PER_TURN + (connectorTools.length > 0 ? CONNECTOR_CALLS_MAX_PER_TURN : 0);
       const slice = state?.memoryActionSlice;
       // Constructed ONCE per turn (spec §7 CLOSED): the SAME object is handed
       // to every port call this turn, so the shared cap counter (actionsUsed)
       // is enforced across the whole turn, not per-call. "" is a defensive
       // floor — production always populates the slice when useTools (index.ts).
-      const turnCtx: MemoryActionTurnContext | undefined = useTools
+      const turnCtx: MemoryActionTurnContext | undefined = useMemory
         ? { threadId: slice?.threadId ?? "", ordinalMap: slice?.ordinalMap ?? new Map(), actionsUsed: 0, searchesUsed: 0 }
         : undefined;
 
@@ -327,17 +355,32 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           }
 
           convo.push({ role: "assistant", content: res.text, toolCalls: res.toolCalls });
-          // hybrid-05: SEQUENTIAL await loop — cap-counting is order-dependent (the shared
-          // turnCtx counters mutate per call), so parallel dispatch is not safe.
+          // Connector calls of this round start together (independent servers; dispatch() counts
+          // its cap synchronously, in call order, and never throws). Memory calls stay a
+          // SEQUENTIAL await loop (hybrid-05): their cap-counting is order-dependent (the shared
+          // turnCtx counters mutate per call). Results keep the model's call order.
+          const connectorCalls = res.toolCalls.map((tu) =>
+            connectorTurn?.handles(tu.name) ? connectorTurn.dispatch(tu.name, tu.input) : undefined,
+          );
           const results: Array<{ callId: string; name: string; content: string }> = [];
-          for (const tu of res.toolCalls) {
-            const result = await dispatchTool(tu.name, tu.input, port!, turnCtx!);
+          for (const [i, tu] of res.toolCalls.entries()) {
+            const connectorResult = connectorCalls[i];
+            if (connectorResult) {
+              results.push({ callId: tu.id, name: tu.name, content: await connectorResult });
+              continue;
+            }
+            if (!port || !turnCtx) {
+              // Not a declared tool (no memory plane this turn): an honest error, nothing runs.
+              results.push({ callId: tu.id, name: tu.name, content: refusal("unknown tool") });
+              continue;
+            }
+            const result = await dispatchTool(tu.name, tu.input, port, turnCtx);
             if (result.ok && result.action === "search") {
               // MEMORY_DEBUG `search` channel (hybrid-05, spec §3.6 D6b): reads have NO audit
               // event, so this line is the only observability.
               const { scope, query } = searchDebugFields(tu.input);
               memDebug("search", {
-                threadId: turnCtx!.threadId,
+                threadId: turnCtx.threadId,
                 scope,
                 query: previewStr(query),
                 resultCount: result.results.length,
@@ -346,7 +389,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             } else {
               // MEMORY_DEBUG `action` channel (chunk 2c-03, spec §3.9): one line per result.
               memDebug("action", {
-                threadId: turnCtx!.threadId,
+                threadId: turnCtx.threadId,
                 tool: tu.name,
                 outcome: result.ok ? "applied" : `refused-${result.code}`,
                 ...(result.ok && result.factId !== undefined ? { factId: result.factId } : {}),
@@ -356,7 +399,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               if (tu.name === "memory_search" && !result.ok) {
                 const { scope, query } = searchDebugFields(tu.input);
                 memDebug("search", {
-                  threadId: turnCtx!.threadId,
+                  threadId: turnCtx.threadId,
                   scope,
                   query: previewStr(query),
                   resultCount: 0,
@@ -372,7 +415,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           // C1 backstop (spec §3.6 D6b): bound tool-executing rounds at write-cap + read-cap;
           // the port's per-tool caps are the real terminators. This ONLY flips requestTools
           // (→ toolChoice "none"), never the presence of `tools`.
-          if (rounds >= MEMORY_ACTIONS_MAX_PER_TURN + MEMORY_SEARCH_MAX_PER_TURN) requestTools = false;
+          if (rounds >= roundBackstop) requestTools = false;
         }
       } catch (err: unknown) {
         // Never-throw port (gotcha #9): ModelClient streams never throw, so this is a backstop.
@@ -383,11 +426,13 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       // review FIX 4: never ship an empty show_text bubble.
       if (!replyText) replyText = EMPTY_REPLY_FALLBACK_TEXT;
 
-      const outbound = formatShowTextEnvelopes(client_session_id, session_id, call_id, replyText);
-      if (!outbound) {
+      const textEnvelopes = formatShowTextEnvelopes(client_session_id, session_id, call_id, replyText);
+      if (!textEnvelopes) {
         // Defensive: ShowTextArgs.safeParse rejected the content (never-throw discipline).
         return fail("show_text args validation failed");
       }
+      // Phase 3a D4: at most one show_app (the last app-bearing connector call), before show_text.
+      const outbound = withShowApp(textEnvelopes, session_id, await connectorTurn?.showApp());
 
       const nextState: ProviderSessionState = {
         phase: "done",

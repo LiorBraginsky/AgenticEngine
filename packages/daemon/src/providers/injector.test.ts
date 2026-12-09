@@ -72,4 +72,16 @@ describe("buildInjector", () => {
     expect(active.id).toBe("mock");
     expect(active).toBe(mockProvider);
   });
+
+  it("(viii) a connectorToolPort alone also yields a distinct llm instance (Phase 3a D3)", () => {
+    const connectorToolPort = {
+      hasEnabledConnectors: () => false,
+      listTools: async () => [],
+      callTool: async () => ({}),
+      readResource: async () => ({}),
+    };
+    const active = buildInjector({ LLM_PROVIDER: "llm" }, { connectorToolPort });
+    expect(active.id).toBe("llm");
+    expect(active).not.toBe(brainProvider);
+  });
 });

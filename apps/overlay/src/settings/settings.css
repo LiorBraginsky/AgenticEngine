@@ -125,3 +125,12 @@ code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: va
 .vm-state progress { width: 140px; accent-color: var(--accent); }
 .vm-ok { color: var(--ok); font-size: 12px; }
 .badge.vm-muted-badge { background: var(--border); color: var(--text); }
+
+/* Quick setup card (provider-setup.ts) */
+.qs-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.qs-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; background: var(--bg); color: var(--text); border: 1px solid var(--border); padding: 10px 12px; }
+.qs-choice:hover:not(:disabled) { border-color: var(--accent); }
+.qs-choice:disabled { opacity: 0.55; }
+.qs-choice-title { font-weight: 600; }
+#quick-setup-root .row { display: flex; gap: 8px; margin-top: 8px; }
+#quick-setup-root input[type="password"], #quick-setup-root select { width: 100%; margin-top: 6px; }

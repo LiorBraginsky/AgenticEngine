@@ -37,6 +37,16 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
   Voice models, press Download on Whisper and watch the bar fill, then reopen Settings and see
   "Installed".
 
+- **First-run "How should Engine think?" card in Settings (Quick setup).** Light lane, but it
+  adds one loopback-only probe: `GET /settings/local-models?endpoint=<name>` asks an endpoint
+  from settings (names only, never a URL; loopback only; no key sent; reply schema-parsed and
+  capped at 256 KB) which models it has. Choosing writes through the normal PUT /settings and
+  POST /settings/key paths: local → every role `openai-compat:<model>@ollama`; Claude → the
+  default roles; OpenAI → its first suggested model; `agent` becomes `llm`. Placement agreed
+  with the UI thread: onboarding's last step opens Settings and emits `settings://focus`
+  `{section:"quick-setup"}` (or `#quick-setup`), so the widget window never holds the token.
+  **Unproven live:** Lior should try all three paths with Ollama on and off.
+
 ## Model layer
 
 - **PR #152 (early `session_ack`) merged without a live demo.** Behaviour shared by the daemon

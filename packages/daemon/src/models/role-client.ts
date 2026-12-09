@@ -8,6 +8,7 @@ import { createOpenAICompatModelClient } from "./adapters/openai-compat.js";
 import { createGoogleModelClient } from "./adapters/google.js";
 import { roleTarget, type RoleTarget, type SupportedProvider } from "./config.js";
 import { withCostRecording } from "./cost.js";
+import type { StallWatchOptions } from "./adapters/stall-watch.js";
 import { resolveSecret, type ResolveOpts } from "../secrets/cloud-secrets.js";
 
 /** Transport options for the role's adapter (tests, probes). `model` overrides the configured model id. */
@@ -19,6 +20,7 @@ export interface RoleClientOptions {
   fetch?: typeof globalThis.fetch;
   maxRetries?: number;
   timeoutMs?: number;
+  stall?: StallWatchOptions;
   /** Env to read the role config from (tests). Default Bun.env. */
   env?: Record<string, string | undefined>;
 }

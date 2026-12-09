@@ -203,6 +203,19 @@ describe("errors are typed events, never throws", () => {
   });
 });
 
+describe("stall watch (silence, not total time)", () => {
+  test("no response at all → unavailable with a clear detail, no retry", async () => {
+    const err = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { c, requests } = client([{ hang: true }], { maxRetries: 2, stall: { firstByteMs: 50 } });
+      expect(await complete(c, REQ)).toEqual({ ok: false, kind: "unavailable", detail: "provider sent no response in 50ms" });
+      expect(requests).toHaveLength(1);
+    } finally {
+      err.mockRestore();
+    }
+  });
+});
+
 describe("request timeout", () => {
   test("a stalled response ends as an unavailable error instead of hanging", async () => {
     const { c } = client([{ hang: true }], { timeoutMs: 50 });

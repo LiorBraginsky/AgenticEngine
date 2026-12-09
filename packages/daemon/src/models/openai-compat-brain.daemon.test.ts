@@ -5,7 +5,7 @@
  * MemoryActionPort, REAL OpenAI-compatible adapter stack. Only the HTTP endpoint is faked
  * (the Chat Completions shape Ollama serves).
  */
-import { test, expect } from "bun:test";
+import { test, expect, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -17,6 +17,7 @@ import { TokenStore } from "../memory/token-store.js";
 import { createOpenAICompatModelClient } from "./adapters/openai-compat.js";
 import type { EndpointConfig } from "./config.js";
 import { fakeOpenAIFetch, type FakeOpenAIReply } from "./testing/fake-openai-fetch.js";
+import type { StallWatchOptions } from "./adapters/stall-watch.js";
 
 const ORIGIN = "tauri://localhost";
 const OLLAMA: EndpointConfig = { name: "ollama", baseUrl: "http://127.0.0.1:11434/v1", loopback: true, profile: "ollama" };
@@ -49,6 +50,7 @@ async function withDaemon(
   replies: FakeOpenAIReply[],
   tools: boolean,
   body: (ctx: { port: number; token: string; store: MemoryStore; requests: ReturnType<typeof fakeOpenAIFetch>["requests"] }) => Promise<void>,
+  stall?: StallWatchOptions,
 ): Promise<void> {
   const dataDir = mkdtempSync(join(tmpdir(), "s2b-brain-"));
   const prev = { AGENTIC_DATA_DIR: process.env.AGENTIC_DATA_DIR, EMBEDDING_PROVIDER: process.env.EMBEDDING_PROVIDER };
@@ -60,7 +62,7 @@ async function withDaemon(
   const fake = fakeOpenAIFetch(replies);
   const modelClient = createOpenAICompatModelClient({
     ref: { provider: "openai-compat", model: "qwen3:8b", endpoint: "ollama", local: true },
-    endpoint: OLLAMA, secret: null, tools, fetch: fake.fetch, maxRetries: 0 });
+    endpoint: OLLAMA, secret: null, tools, fetch: fake.fetch, maxRetries: 0, ...(stall ? { stall } : {}) });
   const { createBrainProvider } = await import("../providers/brain-provider.js");
   const provider = createBrainProvider({ modelClient, memoryActionPort });
   const { startDaemon } = await import("../index.js");
@@ -105,4 +107,27 @@ test("a model without tool support gets no tools and replies with text only", as
     expect(requests[0]!.body["tools"]).toBeUndefined();
     expect(store.readDistilledFacts(50)).toHaveLength(0);
   });
+});
+
+// Gate 2 (producer → consumer): a silent model server must reach the client as
+// session_end{error} once the stall watch fires, not leave the turn hanging.
+test("a model server that sends nothing: the client gets session_ack + session_end{error} after the first-byte limit", async () => {
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await withDaemon(
+      [{ hang: true }],
+      false,
+      async ({ port, token }) => {
+        const started = Date.now();
+        const envelopes = await runTurn(port, token, "hello");
+        expect(Date.now() - started).toBeLessThan(3000);
+        expect(envelopes.map((e) => e.type)).toEqual(["session_ack", "session_end"]);
+        expect(envelopes[1]!["reason"]).toBe("error");
+        expect(err.mock.calls.some((c) => c.map(String).join(" ").includes("provider sent no response in 100ms"))).toBe(true);
+      },
+      { firstByteMs: 100 },
+    );
+  } finally {
+    err.mockRestore();
+  }
 });

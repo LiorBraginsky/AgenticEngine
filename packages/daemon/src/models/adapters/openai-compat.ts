@@ -14,8 +14,11 @@ import type { ModelClient, ModelErrorKind, ModelRef } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, type AiSdkVendor } from "./ai-sdk-client.js";
 import { stripTaggedBlocks } from "./strip-tagged-blocks.js";
 import { withHttpStatusLog } from "./http-status-log.js";
+import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 
 export interface OpenAICompatClientOptions {
+  /** Silence limits on the HTTP call (tests); defaults in stall-watch.ts. */
+  stall?: StallWatchOptions;
   /** The role's model ref (provider openai-compat, with endpoint; `local` for loopback). */
   ref: ModelRef;
   endpoint: EndpointConfig;
@@ -104,7 +107,7 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
             baseURL: endpoint.baseUrl,
             includeUsage: true,
             ...(key.key ? { apiKey: key.key } : {}),
-            fetch: withHttpStatusLog(providerName, opts.fetch),
+            fetch: withHttpStatusLog(providerName, withStallWatch(opts.fetch, opts.stall)),
           }),
         };
       }

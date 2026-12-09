@@ -27,11 +27,14 @@ is still holding it.
 
 ## Build
 
+From the repo root:
 ```
-cd apps/overlay && bun run tauri build
+bun run build:app
 ```
-The `.app` lands in `src-tauri/target/release/bundle/macos/`. It does not bundle the Engine yet
-(roadmap Phase 7), so the daemon must be running separately.
+The `.app` lands in `src-tauri/target/release/bundle/macos/`. It bundles the Engine as a sidecar
+(`Contents/MacOS/agentic-daemon`), starts it on launch and stops it on quit; see
+`src-tauri/src/sidecar.rs` and `orchestration/docs/dev-runbook.md` ("Build the Mac app").
+A plain `bun run tauri build` still works and makes an `.app` without the Engine.
 
 ## macOS Accessibility permission (required for the global hotkey)
 

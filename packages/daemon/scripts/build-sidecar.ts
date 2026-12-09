@@ -1,0 +1,52 @@
+/**
+ * Build the daemon as a single executable for the Mac app (Tauri sidecar).
+ *
+ *   bun run --cwd packages/daemon build:sidecar
+ *
+ * 1. `bun build --compile` src/index.ts for the Rust host triple into
+ *    apps/overlay/src-tauri/target/sidecar/agentic-daemon-<triple>;
+ * 2. copy the two onnxruntime-web runtime files to apps/overlay/src-tauri/target/sidecar/ort-wasm/
+ *    (a compiled binary has no node_modules; the shell passes their bundled path in
+ *    AGENTIC_ORT_WASM_DIR).
+ * The root `bun run build:app` runs this, then `tauri build` with tauri.bundle.conf.json.
+ */
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ORT_WASM_FILES, bunTargetFor, parseRustHostTriple, sidecarPaths } from "./build-sidecar-lib.js";
+
+const daemonDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const srcTauri = resolve(daemonDir, "../../apps/overlay/src-tauri");
+
+function run(cmd: string[], cwd = daemonDir): string {
+  const p = Bun.spawnSync(cmd, { cwd, stdout: "pipe", stderr: "inherit" });
+  if (p.exitCode !== 0) {
+    console.error(`[build-sidecar] failed: ${cmd.join(" ")}`);
+    process.exit(p.exitCode ?? 1);
+  }
+  return p.stdout.toString();
+}
+
+const triple = parseRustHostTriple(run(["rustc", "-vV"]));
+if (triple === null) {
+  console.error("[build-sidecar] could not read the host triple from `rustc -vV`");
+  process.exit(1);
+}
+const target = bunTargetFor(triple);
+if (target === null) {
+  console.error(`[build-sidecar] no Bun compile target for ${triple}`);
+  process.exit(1);
+}
+
+const out = sidecarPaths(srcTauri, triple);
+rmSync(out.dir, { recursive: true, force: true });
+mkdirSync(out.ortDir, { recursive: true });
+
+console.log(`[build-sidecar] compiling the daemon for ${triple} (${target})`);
+run(["bun", "build", "--compile", `--target=${target}`, "src/index.ts", "--outfile", out.binary]);
+
+const ortDist = dirname(fileURLToPath(import.meta.resolve("onnxruntime-web")));
+for (const f of ORT_WASM_FILES) copyFileSync(join(ortDist, f), join(out.ortDir, f));
+
+console.log(`[build-sidecar] ${out.binary}`);
+console.log(`[build-sidecar] ${out.ortDir}/ (${ORT_WASM_FILES.join(", ")})`);

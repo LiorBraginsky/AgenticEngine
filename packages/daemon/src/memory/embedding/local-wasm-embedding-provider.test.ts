@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as ort from "onnxruntime-web";
 import { XlmRobertaTokenizer } from "./tokenizer.js";
-import { LocalWasmEmbeddingProvider } from "./local-wasm-embedding-provider.js";
+import { LocalWasmEmbeddingProvider, resolveOrtWasmDir } from "./local-wasm-embedding-provider.js";
 
 test("doWarmup early-exits when already ready — a second warmup builds no second InferenceSession", async () => {
   const dataDir = mkdtempSync(join(tmpdir(), "warmup-guard-"));
@@ -23,5 +23,30 @@ test("doWarmup early-exits when already ready — a second warmup builds no seco
   } finally {
     createSpy.mockRestore();
     tokSpy.mockRestore();
+  }
+});
+
+// Packaged app (bundle-daemon-sidecar): a compiled binary has no node_modules, so the shell
+// points the daemon at the bundled ort files with AGENTIC_ORT_WASM_DIR.
+test("resolveOrtWasmDir: AGENTIC_ORT_WASM_DIR wins and gets a trailing slash", () => {
+  const pkg = () => "file:///repo/node_modules/onnxruntime-web/dist/ort.node.min.js";
+  expect(resolveOrtWasmDir({ AGENTIC_ORT_WASM_DIR: "/App/Resources/ort-wasm" }, pkg)).toBe("/App/Resources/ort-wasm/");
+  expect(resolveOrtWasmDir({ AGENTIC_ORT_WASM_DIR: "/x/" }, pkg)).toBe("/x/");
+});
+
+test("resolveOrtWasmDir: falls back to the installed package's dist/", () => {
+  const pkg = () => "file:///repo/node_modules/onnxruntime-web/dist/ort.node.min.js";
+  expect(resolveOrtWasmDir({}, pkg)).toBe("/repo/node_modules/onnxruntime-web/dist/");
+});
+
+test("resolveOrtWasmDir: an unresolvable package is null, not a throw (compiled binary, no override)", () => {
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const pkg = () => {
+      throw new Error("Cannot find package 'onnxruntime-web' from '/$bunfs/root/agentic-daemon'");
+    };
+    expect(resolveOrtWasmDir({}, pkg)).toBeNull();
+  } finally {
+    err.mockRestore();
   }
 });

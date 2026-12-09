@@ -33,6 +33,7 @@ import { applySettingsUnderEnv, type LayerResult } from "./settings/env-layer.js
 import { handleSettingsHttp, isSettingsPath, type KeyState } from "./settings/http-routes.js";
 import { resolveSecret, type ApiKeyName } from "./secrets/cloud-secrets.js";
 import { createSecretStore, type SetResult } from "./secrets/secret-store.js";
+import { makeShutdown, parseParentPid, watchParent } from "./lifecycle.js";
 
 export const DAEMON_HOST = "127.0.0.1"; // loopback only (ADR-0003 p.3)
 export const DAEMON_PORT = 7777;
@@ -495,4 +496,11 @@ if (import.meta.main) {
   }
   const server = startDaemon(DAEMON_PORT, undefined, undefined, undefined, { settings, bootLayer });
   console.log(`[daemon] listening on ws://${server.hostname}:${server.port}`);
+
+  // Bundled in the Mac app as a sidecar: end with the app (see lifecycle.ts).
+  const shutdown = makeShutdown({ stop: () => server.stop(true), exit: (code) => process.exit(code) });
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  const parentPid = parseParentPid(Bun.env.AGENTIC_PARENT_PID);
+  if (parentPid !== null) watchParent({ parentPid, onGone: () => void shutdown("the app is gone") });
 }

@@ -115,10 +115,20 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
           ...(vendor.providerOptions ? { providerOptions: vendor.providerOptions as never } : {}),
         });
         let violatedNone = false;
+        let textSoFar = false;
+        let newTextBlock = false;
         for await (const part of result.fullStream) {
           switch (part.type) {
+            case "text-start":
+              newTextBlock = textSoFar;
+              break;
             case "text-delta":
-              if (part.text) yield { type: "text", delta: part.text };
+              if (!part.text) break;
+              // Separate text blocks (e.g. around a dropped tool call) instead of gluing them.
+              if (newTextBlock) yield { type: "text", delta: "\n\n" };
+              newTextBlock = false;
+              textSoFar = true;
+              yield { type: "text", delta: part.text };
               break;
             case "tool-call":
               yield { type: "tool_call", call: { id: part.toolCallId, name: part.toolName, input: part.input } };

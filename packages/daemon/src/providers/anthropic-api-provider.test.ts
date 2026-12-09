@@ -958,7 +958,7 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
     // Phase 2 S1: the AI SDK sends {type:"auto"} explicitly where the pre-S1 call omitted
     // the field; both mean auto on the Messages API.
     for (const p of params.slice(0, -1)) {
-      expect(p.tool_choice ?? { type: "auto" }).toEqual({ type: "auto" });
+      expect(p.tool_choice).toEqual({ type: "auto" });
     }
 
     store.close();

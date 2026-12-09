@@ -2,7 +2,7 @@
  * The brain loop is vendor-agnostic (Phase 2 S1, ADR-0019 §3): it runs on ANY ModelClient
  * and gates the memory-action loop on the model's `tools` capability, never on an id.
  */
-import { test, expect } from "bun:test";
+import { afterEach, test, expect } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,14 +31,20 @@ function scriptedModel(rounds: ModelEvent[][], tools: boolean) {
   return { client, requests };
 }
 
+const openStores: MemoryStore[] = [];
+afterEach(() => {
+  for (const s of openStores.splice(0)) s.close();
+});
+
 function port() {
   const store = new MemoryStore({ dataDir: mkdtempSync(join(tmpdir(), "llm-agent-")) });
+  openStores.push(store);
   const scanner = new RuleBasedScanner();
   return { store, port: new MemoryActionPort(store, new WriteGate(store, scanner), scanner) };
 }
 
 test("a non-Anthropic model with tools runs the memory-action loop end to end", async () => {
-  const { store, port: p } = port();
+  const { port: p } = port();
   const { client, requests } = scriptedModel(
     [
       [{ type: "tool_call", call: { id: "t1", name: "memory_remember", input: { fact: "likes tea" } } }, DONE("tool_use")],
@@ -56,18 +62,16 @@ test("a non-Anthropic model with tools runs the memory-action loop end to end", 
   const last = requests[1]!.messages.at(-1)!;
   expect(last.role).toBe("tool");
   if (last.role === "tool") expect(JSON.parse(last.results[0]!.content)).toMatchObject({ ok: true, action: "remember" });
-  store.close();
 });
 
 test("a model without tool support never gets tools, even with a port wired", async () => {
-  const { store, port: p } = port();
+  const { port: p } = port();
   const { client, requests } = scriptedModel([[{ type: "text", delta: "hi" }, DONE("end")]], false);
   const provider = createLlmAgentProvider({ id: "llm", model: client, memoryActionPort: p });
   expect(provider.supportsMemoryActions).toBe(false);
   const r = await provider.advance(undefined, START);
   expect(r.ok).toBe(true);
   expect(requests[0]!.tools).toBeUndefined();
-  store.close();
 });
 
 test("a model error becomes provider_failure with [session_ack, session_end{error}]", async () => {

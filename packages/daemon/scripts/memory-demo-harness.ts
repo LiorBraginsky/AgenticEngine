@@ -1387,8 +1387,8 @@ try {
   // ── 2c MEMORY-ACTION TOOLS (chunk 2c-03, spec §5 items 1-5) ───────────────
   //
   // ADR-0016 decision 3 / spec §3.4: the memory-action tool loop runs ONLY
-  // through the `anthropic-api` provider with the port wired — index.ts gates
-  // `memoryActionsActive` on `activeProvider.id === "anthropic-api"` (FLAG 2).
+  // through a tool-capable provider with the port wired — index.ts gates
+  // `memoryActionsActive` on `activeProvider.supportsMemoryActions` (Phase 2 S1).
   // stub mode's chat-stub + SmartDistillerProvider never wire the port, so
   // this section is REAL-MODE-ONLY. It is chunk-04's live-demo REHEARSAL:
   // every observation below is informational (LLM-fuzzy — printed, never

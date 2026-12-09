@@ -46,6 +46,30 @@ describe("request body on the wire", () => {
     expect(b["tool_choice"] === undefined || (b["tool_choice"] as { type: string }).type === "auto").toBe(true);
   });
 
+  test("thinking option fits the model (AI SDK rewrites disabled where the API would 400)", async () => {
+    const cases: Array<[string, unknown]> = [
+      ["claude-sonnet-4-6", { type: "disabled" }],
+      ["claude-haiku-4-5", { type: "disabled" }],
+      ["claude-sonnet-5-5", { type: "between_tools" }],
+      ["claude-opus-5-5", undefined],
+      ["claude-haiku-5-5", { type: "disabled" }],
+    ];
+    for (const [model, expected] of cases) {
+      const { fetch, bodies } = scripted([{ content: [{ type: "text", text: "hi" }] }]);
+      const c = createAnthropicModelClient({ model, apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });
+      const r = await complete(c, REQ);
+      expect(r.ok).toBe(true);
+      expect({ model, thinking: bodies[0]!["thinking"] }).toEqual({ model, thinking: expected });
+    }
+  });
+
+  test("two text blocks are kept and separated, not glued together", async () => {
+    const { fetch } = scripted([{ content: [{ type: "text", text: "Sure." }, { type: "text", text: "Done." }] }]);
+    const c = createAnthropicModelClient({ model: "m", apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });
+    const r = await complete(c, REQ);
+    expect(r.ok && r.text).toBe("Sure.\n\nDone.");
+  });
+
   test("toolChoice none keeps tools declared and sends tool_choice {type:none}", async () => {
     const { fetch, bodies } = scripted([{ content: [{ type: "text", text: "final" }] }]);
     const c = createAnthropicModelClient({ model: "m", apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });

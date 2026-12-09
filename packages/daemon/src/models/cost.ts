@@ -15,7 +15,11 @@ export interface ModelPrice {
   cacheWrite: number;
 }
 
-/** Keyed by `${provider}:${model}`. An unknown model costs `null` (raw tokens are still recorded). */
+/**
+ * Keyed by `${provider}:${model}`. An unknown model costs `null` (raw tokens are still recorded).
+ * Flat base-tier prices: a long-context surcharge tier (e.g. Haiku 5.5 above 100K prompt
+ * tokens) is not modelled, so estUsd runs low for very large prompts.
+ */
 export const PRICE_TABLE: Readonly<Record<string, ModelPrice>> = {
   "anthropic:claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
   "anthropic:claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },

@@ -17,6 +17,7 @@ import type { ConnectorManager } from "./manager.js";
 import { APP_CALL_DEADLINE_MS, effectivePolicy } from "./manager.js";
 import { OAUTH_CALLBACK_PATH } from "./oauth.js";
 import type { ConnectorStore } from "./store.js";
+import { CATALOG, CatalogAddBody, buildCatalogConnector, catalogView, findCatalogEntry } from "./catalog.js";
 import { AddConnectorBody, CONNECTOR_ID_RE, PatchConnectorBody } from "./types.js";
 
 export type OpenLinkFn = (url: string) => void;
@@ -40,6 +41,9 @@ export interface ConnectorsHttpDeps {
 const MAX_BODY_BYTES = 1024 * 1024;
 const CORS_METHODS = "GET, POST, PATCH, DELETE, OPTIONS";
 const OAUTH_START_RE = /^\/connectors\/([^/]+)\/oauth\/start$/;
+const CATALOG_ADD_RE = /^\/connectors\/catalog\/([a-z0-9-]{1,24})\/add$/;
+/** Catalog entries being added right now: a double click cannot add the same entry twice. */
+const catalogAddsInFlight = new Set<string>();
 
 const CALLBACK_OK_HTML =
   "<!doctype html><html><head><meta charset=\"utf-8\"><title>Agentic Engine</title></head>" +
@@ -172,6 +176,34 @@ async function route(req: Request, url: URL, deps: ConnectorsHttpDeps): Promise<
     if (u.protocol !== "https:" && u.protocol !== "http:") return err(400, "bad_url", "only http and https links open");
     deps.openLink(u.href);
     return new Response(null, { status: 204 });
+  }
+
+  // Curated catalog: list, and add an entry as a normal connector (store.add → Keychain).
+  if (p === "/connectors/catalog" && m === "GET") {
+    const records = store.list();
+    return Response.json({ catalog: CATALOG.map((e) => catalogView(e, records.find((r) => r.name === e.name)?.id ?? null)) });
+  }
+  const catalogAdd = p.match(CATALOG_ADD_RE);
+  if (catalogAdd && m === "POST") {
+    const entry = findCatalogEntry(catalogAdd[1]!);
+    if (!entry) return err(404, "not_found");
+    const parsed = await parseBody(req, CatalogAddBody);
+    if (!parsed.ok) return parsed.res;
+    if (catalogAddsInFlight.has(entry.id) || store.list().some((r) => r.name === entry.name)) {
+      return err(409, "already_added", `${entry.name} is already in your connectors`);
+    }
+    const built = buildCatalogConnector(entry, parsed.data);
+    if (!built.ok) return err(400, "bad_request", built.message);
+    catalogAddsInFlight.add(entry.id);
+    try {
+      // An explicit click on one entry: it starts enabled (unlike a bulk import).
+      const added = await store.add(built.body, "manual", true);
+      if (!added.ok) return err(added.error === "bad_request" ? 400 : 500, added.error, added.message);
+      manager.kick(added.record.id);
+      return Response.json({ connector: manager.view(added.record) }, { status: 201 });
+    } finally {
+      catalogAddsInFlight.delete(entry.id);
+    }
   }
 
   const oauthStart = p.match(OAUTH_START_RE);

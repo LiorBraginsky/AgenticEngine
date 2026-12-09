@@ -1,0 +1,151 @@
+/**
+ * Connector catalog: every entry passes the schema, the schema rejects bad entries, and
+ * buildCatalogConnector turns an entry + user values into exactly the normal add body.
+ */
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CATALOG, CatalogEntry, RAW_CATALOG, buildCatalogConnector, catalogView, checkDirectory, findCatalogEntry } from "./catalog.js";
+import { ENGINE_EXAMPLES_SERVER_PATH } from "./examples/engine-examples-server.js";
+import { AddConnectorBody } from "./types.js";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+function tempDir(): string {
+  const d = mkdtempSync(join(tmpdir(), "catalog-"));
+  dirs.push(d);
+  return d;
+}
+
+const entry = (id: string) => {
+  const e = findCatalogEntry(id);
+  if (!e) throw new Error(`no catalog entry ${id}`);
+  return e;
+};
+
+test("the catalog parses at load, has 10–20 entries, unique ids and names, https docs", () => {
+  expect(CATALOG.length).toBe(RAW_CATALOG.length);
+  expect(CATALOG.length).toBeGreaterThanOrEqual(10);
+  expect(CATALOG.length).toBeLessThanOrEqual(20);
+  expect(new Set(CATALOG.map((e) => e.id)).size).toBe(CATALOG.length);
+  expect(new Set(CATALOG.map((e) => e.name)).size).toBe(CATALOG.length);
+  for (const e of CATALOG) {
+    expect(CatalogEntry.safeParse(e).success).toBe(true);
+    expect(e.docs_url.startsWith("https://")).toBe(true);
+  }
+});
+
+test("every entry with no required input builds a body the normal add schema accepts", () => {
+  for (const e of CATALOG) {
+    const needsSecret = e.auth.type === "api-key" && e.auth.secrets.some((s) => !s.optional);
+    if (e.params.length > 0 || needsSecret) continue;
+    const r = buildCatalogConnector(e, {});
+    expect([e.id, r.ok]).toEqual([e.id, true]);
+    if (r.ok) expect(AddConnectorBody.safeParse(r.body).success).toBe(true);
+  }
+});
+
+test("oauth entries are https remote servers; local entries never use a shell", () => {
+  for (const e of CATALOG) {
+    if (e.auth.type === "oauth") {
+      expect(e.transport.type).toBe("http");
+      if (e.transport.type === "http") expect(e.transport.url.startsWith("https://")).toBe(true);
+    }
+    if (e.transport.type === "stdio") {
+      expect(["npx", "uvx", process.execPath]).toContain(e.transport.command);
+      for (const sh of ["sh", "bash", "zsh", "/bin/sh", "-c"]) expect(e.transport.args).not.toContain(sh);
+    }
+  }
+});
+
+test("Engine examples runs the daemon's own bun on the shipped example server", () => {
+  const e = entry("engine-examples");
+  expect(e.transport).toEqual({ type: "stdio", command: process.execPath, args: [ENGINE_EXAMPLES_SERVER_PATH] });
+  expect(e.auth).toEqual({ type: "none" });
+});
+
+test("the schema rejects broken entries", () => {
+  const base = { id: "x", name: "X", description: "d", category: "utilities", params: [], auth: { type: "none" }, docs_url: "https://example.com" };
+  const bad: unknown[] = [
+    { ...base, transport: { type: "http", url: "http://example.com/mcp" } }, // not https
+    { ...base, transport: { type: "http", url: "https://example.com/mcp?x=1" } }, // query
+    { ...base, auth: { type: "oauth" }, transport: { type: "stdio", command: "npx", args: [] } }, // oauth on stdio
+    { ...base, transport: { type: "stdio", command: "npx", args: ["{{DIR}}"] } }, // undeclared placeholder
+    { ...base, transport: { type: "stdio", command: "npx", args: ["--root={{DIR}}"] }, params: [{ name: "DIR", label: "D", kind: "directory" }] }, // partial
+    { ...base, transport: { type: "stdio", command: "npx", args: [] }, params: [{ name: "DIR", label: "D", kind: "directory" }] }, // unused
+    { ...base, id: "Bad Id", transport: { type: "http", url: "https://example.com/mcp" } },
+    { ...base, docs_url: "http://example.com", transport: { type: "http", url: "https://example.com/mcp" } },
+    {
+      ...base,
+      transport: { type: "stdio", command: "npx", args: [] },
+      auth: { type: "api-key", secrets: [{ name: "K", label: "K", optional: false, target: { type: "env", env: "PATH" } }] },
+    }, // secret on the non-secret env list
+    { ...base, transport: { type: "http", url: "https://example.com/mcp" }, extra: true }, // strict
+  ];
+  for (const b of bad) expect(CatalogEntry.safeParse(b).success).toBe(false);
+});
+
+test("directory params: absolute, existing folder, normalised; anything else is refused", () => {
+  const dir = tempDir();
+  const file = join(dir, "f.txt");
+  writeFileSync(file, "x");
+  expect(checkDirectory(`${dir}/`)).toEqual({ ok: true, path: dir });
+  expect(checkDirectory(`${dir}/sub/..`)).toEqual({ ok: true, path: dir });
+  for (const v of ["", "relative/path", "~/Documents", file, join(dir, "missing"), `${dir}\n--evil`, `${dir}\u0000`]) {
+    expect(checkDirectory(v).ok).toBe(false);
+  }
+});
+
+test("filesystem: the folder replaces the whole placeholder argument", () => {
+  const dir = tempDir();
+  const r = buildCatalogConnector(entry("filesystem"), { params: { FOLDER: dir } });
+  expect(r).toEqual({
+    ok: true,
+    body: { name: "Files (one folder)", transport: { type: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", dir], env: {} } },
+  });
+});
+
+test("bad input is refused with a reason: missing / unknown / relative params, missing / unknown secrets", () => {
+  const dir = tempDir();
+  const fail = (id: string, input: Parameters<typeof buildCatalogConnector>[1]) => {
+    const r = buildCatalogConnector(entry(id), input);
+    expect(r.ok).toBe(false);
+    return r.ok ? "" : r.message;
+  };
+  expect(fail("filesystem", {})).toContain("required");
+  expect(fail("filesystem", { params: { FOLDER: "docs" } })).toContain("absolute");
+  expect(fail("filesystem", { params: { FOLDER: dir, OTHER: dir } })).toContain("unknown param");
+  expect(fail("filesystem", { params: { FOLDER: dir }, secrets: { X: "y" } })).toContain("unknown secret");
+  expect(fail("brave-search", {})).toContain("required");
+  expect(fail("brave-search", { secrets: { BRAVE_API_KEY: "   " } })).toContain("required");
+  expect(fail("brave-search", { secrets: { BRAVE_API_KEY: "a\r\nX-Evil: 1" } })).toContain("control characters");
+  expect(fail("github", { params: { FOLDER: dir } })).toContain("unknown param");
+});
+
+test("secrets land in env (stdio) or a prefixed header (http); optional secrets may be left out", () => {
+  expect(buildCatalogConnector(entry("brave-search"), { secrets: { BRAVE_API_KEY: "sk-ant-test-brave" } })).toEqual({
+    ok: true,
+    body: {
+      name: "Brave Search",
+      transport: { type: "stdio", command: "npx", args: ["-y", "@brave/brave-search-mcp-server", "--transport", "stdio"], env: { BRAVE_API_KEY: "sk-ant-test-brave" } },
+    },
+  });
+  expect(buildCatalogConnector(entry("hugging-face"), { secrets: { HF_TOKEN: "hf_test_123" } })).toEqual({
+    ok: true,
+    body: { name: "Hugging Face", transport: { type: "http", url: "https://huggingface.co/mcp", headers: { Authorization: "Bearer hf_test_123" } } },
+  });
+  expect(buildCatalogConnector(entry("hugging-face"), {})).toEqual({
+    ok: true,
+    body: { name: "Hugging Face", transport: { type: "http", url: "https://huggingface.co/mcp", headers: {} } },
+  });
+});
+
+test("catalogView never exposes where a secret goes, only what to ask for", () => {
+  const v = catalogView(entry("brave-search"), null);
+  expect(v.auth).toEqual({ type: "api-key", secrets: [{ name: "BRAVE_API_KEY", label: "Brave Search API key", optional: false, help_url: "https://brave.com/search/api/" }] });
+  expect(v.added_id).toBeNull();
+  expect(catalogView(entry("github"), "github").added_id).toBe("github");
+});

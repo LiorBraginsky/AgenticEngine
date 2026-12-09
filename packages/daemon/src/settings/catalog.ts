@@ -27,6 +27,18 @@ export interface VoiceModel {
   /** The default for its stage (per language for TTS). */
   isDefault: boolean;
   note?: string;
+  /**
+   * Where the weights come from (Hugging Face repo and file patterns); absent when nothing
+   * is downloaded (a system voice). Must match CATALOG in packages/voice-worker/voice_worker.py,
+   * which loads these exact files from the same Hugging Face cache.
+   */
+  source?: HfSource;
+}
+
+export interface HfSource {
+  repo: string;
+  /** Glob patterns of the files to fetch; absent fetches the whole repo. */
+  include?: readonly string[];
 }
 
 export const VOICE_MODELS: readonly VoiceModel[] = [
@@ -39,6 +51,11 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     license: "CC-BY-4.0",
     isDefault: true,
     note: "Default. Ukrainian, English and English words inside Ukrainian.",
+    // The fine-tune repo also carries CoreML exports; fetch only what the worker loads.
+    source: {
+      repo: "ihnatov-yuri/parakeet-tdt-0.6b-v3-uk",
+      include: ["*config.json", "tokenizer*", "special_tokens_map.json", "model*.safetensors*", "vocab*"],
+    },
   },
   {
     id: "whisper-large-v3-turbo",
@@ -49,6 +66,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     license: "MIT",
     isDefault: false,
     note: "Better Russian, about 0.6 s slower.",
+    source: { repo: "mlx-community/whisper-large-v3-turbo" },
   },
   {
     id: "holos-uk",
@@ -59,6 +77,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     license: "to be confirmed",
     note: "The shipped Ukrainian voice must be one we have the rights to (ADR-0020).",
     isDefault: true,
+    source: { repo: "patriotyk/HolosTTS", include: ["mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz"] },
   },
   {
     id: "kokoro-en",
@@ -68,6 +87,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     sizeMb: 330,
     license: "Apache-2.0",
     isDefault: true,
+    source: { repo: "mlx-community/Kokoro-82M-bf16" },
   },
   {
     id: "qwen3-tts-ru",
@@ -77,6 +97,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     sizeMb: 1200,
     license: "Apache-2.0",
     isDefault: true,
+    source: { repo: "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16" },
   },
   {
     id: "macos-say",
@@ -88,6 +109,23 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     isDefault: false,
     note: "No download; fallback when a model is missing.",
   },
+];
+
+/**
+ * Helpers every voice conversation needs (voice activity and end-of-turn detection).
+ * Not user choices, so not in settings; listed so the model screen can fetch them too.
+ */
+export interface VoiceHelper {
+  id: string;
+  label: string;
+  sizeMb: number;
+  license: string;
+  source: HfSource;
+}
+
+export const VOICE_HELPERS: readonly VoiceHelper[] = [
+  { id: "silero-vad", label: "Silero VAD (hears when you speak)", sizeMb: 0, license: "MIT", source: { repo: "mlx-community/silero-vad" } },
+  { id: "smart-turn-v3", label: "Smart Turn v3 (hears when you finished)", sizeMb: 0, license: "BSD-2-Clause", source: { repo: "mlx-community/smart-turn-v3" } },
 ];
 
 export function voiceModel(id: string): VoiceModel | undefined {

@@ -3,7 +3,7 @@
  * observable, and lossless integrity.
  *
  * All tests use real SQLite, real daemon, no mocks for store/injection-point/provider.
- * The ONLY mock is the LLM clientFactory (Strike-4: no real API call in tests).
+ * The ONLY fake is the LLM HTTP endpoint (Strike-4: no real API call in tests).
  *
  * v2-03 CHANGES:
  *   - FixedMarkerProvider RETIRED — swap-proof test rewritten to the delta+stability
@@ -360,17 +360,17 @@ test("lossless: distill/re-dismiss cycle does not alter messages or mutations", 
   store.close();
 });
 
-// ─── Smart provider integration tests (stub clientFactory) ───────────────────
+// ─── Smart provider integration tests (fake LLM endpoint) ───────────────────
 //
 // ALL smart tests below use FRESH isolated stores — never the sharedDataDir.
 //
-// The ONLY mock is the LLM clientFactory (Strike-4: no real API call in tests).
+// The ONLY fake is the LLM HTTP endpoint (Strike-4: no real API call in tests).
 // Everything else — store, scanner, hook, registration path — is real SQLite.
 //
 // Delta echo-stub: returns a JSON array of FactOps (op:"new", one per [role|id] line).
 // This matches the v2-03 DistillDelta port (parseOps parser).
 
-/** Build a deterministic delta echo-stub Anthropic client.
+/** Build a deterministic delta echo-stub Anthropic endpoint.
  * Parses NEW TAIL text lines like [role|id] content and returns FactOps (op:"new").
  * Throws if asked to throw (throwError=true). */
 function makeEchoStub(opts: { throwError?: boolean } = {}): FakeAnthropicClient {

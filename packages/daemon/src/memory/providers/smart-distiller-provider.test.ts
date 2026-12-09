@@ -1,7 +1,7 @@
 /**
  * smart-distiller-provider.test.ts — v2-03 incremental delta distiller tests.
  *
- * ONLY permitted mock: the LLM `clientFactory` (Strike-4 boundary).
+ * ONLY permitted fake: the LLM HTTP endpoint behind the real adapter (Strike-4 boundary).
  * Real SQLite everywhere else (mkdtempSync fresh store per test).
  *
  * Step 1 tests (kept where still valid after the distill rewrite):
@@ -37,7 +37,6 @@ import {
   normalizeFactText,
   SMART_SYSTEM_PROMPT,
   SMART_DELTA_SYSTEM_PROMPT,
-  SMART_MODEL,
   SMART_MAX_TOKENS,
   parseOps,
   parseFacts,
@@ -45,6 +44,7 @@ import {
 import { REMEMBERED_LABEL } from "../../providers/system-prompt.js";
 import { fakeAnthropicOpts, wireText, type FakeAnthropicClient } from "../../models/testing/fake-anthropic-fetch.js";
 import type { DistillDelta, FactOp } from "../memory-provider.js";
+import { DEFAULT_ROLE_MODELS } from "../../models/config.js";
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -53,8 +53,8 @@ function freshStore() {
   return new MemoryStore({ dataDir: dir });
 }
 
-/** Builds a minimal stub Anthropic client whose `messages.create` returns the
- *  given raw text as a single text block. ONLY this (the clientFactory) is mocked. */
+/** Builds a fake Anthropic endpoint whose `messages.create` returns the
+ *  given raw text as a single text block. ONLY the HTTP endpoint is faked. */
 function echoClient(raw: string): FakeAnthropicClient {
   return {
     messages: {
@@ -71,7 +71,7 @@ function neverCallClient(): FakeAnthropicClient {
   return {
     messages: {
       create: async () => {
-        throw new Error("clientFactory must NOT be called (empty new-tail)");
+        throw new Error("LLM must NOT be called (empty new-tail)");
       },
     },
   } as unknown as FakeAnthropicClient;
@@ -803,7 +803,7 @@ describe("S1b: memory role on ModelClient", () => {
       const cap = capturingClient("[]");
       await new SmartDistillerProvider(fakeAnthropicOpts(cap.client)).distill(store, threadId);
       const body = cap.getCalls()[0]!;
-      expect(body["model"]).toBe(SMART_MODEL);
+      expect(body["model"]).toBe(DEFAULT_ROLE_MODELS.memory.model);
       expect(body["max_tokens"]).toBe(SMART_MAX_TOKENS);
       expect(body["system"]).toEqual([{ type: "text", text: SMART_DELTA_SYSTEM_PROMPT }]);
     } finally {

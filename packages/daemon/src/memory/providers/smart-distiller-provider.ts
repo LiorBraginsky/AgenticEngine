@@ -1,5 +1,5 @@
 /**
- * smart-distiller-provider.ts — LLM-backed incremental memory distiller (Haiku).
+ * smart-distiller-provider.ts — LLM-backed incremental memory distiller (memory role, default Haiku 5.5).
  *
  * id = "smart". Non-default; selected via MEMORY_PROVIDER=smart + resolvable key.
  *
@@ -23,12 +23,9 @@ import type { MemoryProvider, DistilledFact, DistillDelta, FactOp, RetrievedSlic
 import type { MemoryStore } from "../store.js";
 import { REDACTION_MARKER } from "../schema.js";
 import { REMEMBERED_LABEL } from "../../providers/system-prompt.js";
-import type { ResolveOpts } from "../../secrets/cloud-secrets.js";
 import type { ModelClient } from "../../models/types.js";
 import { complete } from "../../models/complete.js";
-import { createAnthropicModelClient } from "../../models/adapters/anthropic.js";
-import { DEFAULT_ROLE_MODELS, roleModelRef } from "../../models/config.js";
-import { logCostSink, withCostRecording } from "../../models/cost.js";
+import { createRoleModelClient, type RoleClientOptions } from "../../models/role-client.js";
 // Imported from the shared module to avoid a store→provider import cycle.
 // Also re-exported so external callers can still use "from ./smart-distiller-provider.js".
 import { normalizeFactText } from "../normalize-fact-text.js";
@@ -37,8 +34,6 @@ import { memDebug, previewStr } from "../debug-log.js";
 
 // ── Tunable constants (exported for unit tests) ────────────────────────────
 
-/** Default memory-role model (override: AGENTIC_MODEL_MEMORY). No sampling params / prefill (400 on Haiku 5.5). */
-export const SMART_MODEL = DEFAULT_ROLE_MODELS.memory.model;
 /**
  * Cap on the LLM OUTPUT (the JSON delta op array). RUNWAY, NOT A CURE.
  * The v2-03 incremental path outputs ONE conversation's delta (new-tail ops), so the
@@ -425,36 +420,13 @@ export function parseOps(raw: string): FactOp[] {
 
 // ── DI options ─────────────────────────────────────────────────────────────
 
-export interface SmartDistillerOptions {
-  /** Pre-built model client (Phase 2 S1b). Takes highest precedence. */
-  model?: ModelClient;
-  /** Injected resolver options for unit tests (fakes the Keychain without shelling out). */
-  resolverOpts?: ResolveOpts;
-  /** Direct key injection (callers with an explicit key). Empty string = resolve. */
-  apiKey?: string;
-  /** HTTP seam for tests (a fake Anthropic endpoint behind the real adapter). */
-  fetch?: typeof globalThis.fetch;
-  /** Adapter retry count (tests pass 0). */
-  maxRetries?: number;
-}
-
-function defaultMemoryModel(opts: SmartDistillerOptions): ModelClient {
-  // roleModelRef("memory") only yields "anthropic" until S2 adds other providers.
-  const ref = roleModelRef("memory");
-  const client = createAnthropicModelClient({
-    model: ref.model,
-    ...(opts.apiKey ? { apiKey: opts.apiKey } : {}),
-    ...(opts.resolverOpts ? { resolverOpts: opts.resolverOpts } : {}),
-    ...(opts.fetch ? { fetch: opts.fetch } : {}),
-    ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
-  });
-  return withCostRecording(client, "memory", logCostSink);
-}
+/** Transport options for the memory-role client (model: AGENTIC_MODEL_MEMORY, default Haiku 5.5). */
+export type SmartDistillerOptions = RoleClientOptions;
 
 // ── Provider class ─────────────────────────────────────────────────────────
 
 /**
- * SmartDistillerProvider — LLM-backed incremental distiller (Haiku).
+ * SmartDistillerProvider — LLM-backed incremental distiller (memory role).
  *
  * id = "smart". Non-default; register via MEMORY_PROVIDER=smart.
  *
@@ -465,8 +437,8 @@ function defaultMemoryModel(opts: SmartDistillerOptions): ModelClient {
  *   4. Build tail text; fetchCandidatesRanked(tailText) — ALL facts when corpus ≤ ALL_FACTS_CAP (50); hybrid RRF ranker (≤ CANDIDATE_TOP_K) above the cap (2d).
  *   5. Build numbered candidate pool (1..K → {fact, topics}).
  *   6. ONE LLM call (SMART_DELTA_SYSTEM_PROMPT; outside any tx — Phase-1 compute seam).
- *   7. stop_reason guard → throw SmartDistillError({truncated:true}).
- *   8. parseOps(rawText) → FactOp[] (defensive; drops malformed ops).
+ *   7. stopReason "max_tokens" guard → throw SmartDistillError({truncated:true}).
+ *   8. parseOps(response.text) → FactOp[] (defensive; drops malformed ops).
  *   9. Return DistillDelta {threadId, ops, candidateIds, distilledThroughMarker, distilledThroughTurn}.
  *
  * Dead Layer-1/Layer-T/Layer-P projection post-filters DROPPED (they filtered a full
@@ -484,7 +456,7 @@ export class SmartDistillerProvider implements MemoryProvider {
   private readonly _model: ModelClient;
 
   constructor(opts: SmartDistillerOptions = {}) {
-    this._model = opts.model ?? defaultMemoryModel(opts);
+    this._model = createRoleModelClient("memory", opts);
   }
 
   /**
@@ -571,7 +543,6 @@ export class SmartDistillerProvider implements MemoryProvider {
       })),
     });
 
-    // Phase 6: ONE LLM call (outside any tx — grill #6 seam)
 
     // D6c soft layer (spec §3.6, 2c chunk-01): nudge the LLM not to re-emit facts the user
     // asked to forget. Honestly ranked a nudge, not defense (the D6b consult is the real
@@ -587,6 +558,7 @@ export class SmartDistillerProvider implements MemoryProvider {
 
     const userContent = `NEW TAIL:\n${tailText}${poolSection}${forgottenSection}`;
 
+    // Phase 6: ONE LLM call (outside any tx — grill #6 seam)
     const response = await complete(this._model, {
       system: SMART_DELTA_SYSTEM_PROMPT,
       messages: [{ role: "user", content: userContent }],

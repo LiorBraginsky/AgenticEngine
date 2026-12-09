@@ -184,7 +184,7 @@ function buildChatStub(): AgentProvider {
   };
 }
 
-// ── Scripted mem stub (SmartDistillerProvider clientFactory) ───────────────
+// ── Scripted mem stub (SmartDistillerProvider fake LLM endpoint) ───────────────
 //
 // The scripted client (post-fix / v2-06):
 //   - Parses the NEW TAIL section from the LLM user-message content

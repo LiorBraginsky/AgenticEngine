@@ -9,7 +9,7 @@
  * second read. Re-asserted here on BOTH providers (the swap-proof contract).
  *
  * Real SQLite throughout (mkdtempSync fresh store); the ONLY stub is the LLM
- * clientFactory for SmartDistillerProvider (never invoked by retrieve()).
+ * fake LLM endpoint for SmartDistillerProvider (never invoked by retrieve()).
  */
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";

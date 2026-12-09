@@ -9,9 +9,8 @@ import type { AgentProvider } from "./provider.js";
 import type { ResolveOpts } from "../secrets/cloud-secrets.js";
 import type { MemoryActionPort } from "../memory/memory-action-port.js";
 import type { ModelClient } from "../models/types.js";
-import { createAnthropicModelClient } from "../models/adapters/anthropic.js";
 import { withCostRecording } from "../models/cost.js";
-import { roleModelRef } from "../models/config.js";
+import { createRoleModelClient } from "../models/role-client.js";
 import { createLlmAgentProvider } from "./llm-agent-provider.js";
 
 export interface AnthropicProviderOptions {
@@ -32,19 +31,11 @@ export interface AnthropicProviderOptions {
 }
 
 export function createAnthropicApiProvider(opts: AnthropicProviderOptions = {}): AgentProvider {
-  const client =
-    opts.modelClient ??
-    createAnthropicModelClient({
-      model: opts.model ?? roleModelRef("brain").model,
-      ...(opts.apiKey !== undefined ? { apiKey: opts.apiKey } : {}),
-      ...(opts.resolverOpts ? { resolverOpts: opts.resolverOpts } : {}),
-      ...(opts.fetch ? { fetch: opts.fetch } : {}),
-      ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
-    });
+  const { modelClient, memoryActionPort, ...transport } = opts;
   return createLlmAgentProvider({
     id: "anthropic-api",
-    model: withCostRecording(client, "brain"),
-    ...(opts.memoryActionPort ? { memoryActionPort: opts.memoryActionPort } : {}),
+    model: modelClient ? withCostRecording(modelClient, "brain") : createRoleModelClient("brain", transport),
+    ...(memoryActionPort ? { memoryActionPort } : {}),
   });
 }
 

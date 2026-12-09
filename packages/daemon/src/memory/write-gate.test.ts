@@ -709,7 +709,7 @@ test("forgetThread is all-or-nothing — a mid-tx fault leaves the thread fully 
 // Proof-of-contract over the forgetThread ↔ distiller/drain paths — no new production
 // code (unless a test reveals a real defect). Permitted stubs ONLY = the LLM client.
 
-/** Minimal stub Anthropic client (Strike-4 boundary — the LLM client is the ONLY
+/** Minimal fake Anthropic endpoint (Strike-4 boundary — the LLM client is the ONLY
  *  permitted mock). Mirrors providers/smart-distiller-provider.test.ts's echoClient
  *  shape so `spyOn` can wrap the EXACT method (`messages.create`) that
  *  SmartDistillerProvider.distill invokes — proving the call never happens, not just

@@ -254,7 +254,7 @@ try {
   console.log("");
 
   // Phase 2 S1b: the same shape through the vendor-neutral adapter (key resolved inside it, never logged).
-  const scenario2Client = createAnthropicModelClient({ model: "claude-sonnet-4-6" });
+  const scenario2Client = createAnthropicModelClient({ model: roleModelRef("brain").model });
 
   const simulatedToolUseId = "tu-sim-1";
   const convoWithCompletedToolRound: ModelMessage[] = [

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "AGENTIC_ENV=dev bun run src/index.ts",
+    "build:sidecar": "bun run scripts/build-sidecar.ts",
     "test-client": "bun run scripts/test-client.ts",
     "memory-smoke": "bun run scripts/memory-smoke.ts",
     "keychain-set": "bun run scripts/keychain-set.ts",

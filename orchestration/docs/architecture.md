@@ -126,8 +126,9 @@ Tests: `bun test` (~850), `bun run lint:strict`, `bun run typecheck`. See [[dev-
 - **Target additions** (via the ADRs above): voice session state (`listening/thinking/speaking`),
   partial transcript/captions, session resume after a dropped connection, engine-initiated
   sessions (scheduled/proactive), MCP Apps resource delivery.
-- The protocol is a **guarded surface**: any change needs an ADR and Lior's OK
-  (see [[engineering-guardrails]] §Guarded surfaces).
+- The protocol is a **guarded surface**: any change needs an ADR; additive changes may be
+  accepted by an agent, breaking ones need Lior's OK (see `CLAUDE.md` "Frozen means frozen" and
+  [[engineering-guardrails]] §Guarded surfaces).
 
 ---
 

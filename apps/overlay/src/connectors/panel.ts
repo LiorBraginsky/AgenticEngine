@@ -3,8 +3,7 @@
  *
  * Lists connectors (status, enable toggle, per-tool policy, delete, sign-in for needs_auth),
  * imports from Claude Desktop (preview → pick → confirm), and adds connectors by https URL or as a
- * local command. A settings screen can host it later; until then connectors.html mounts it in its
- * own window (tray → "Connectors…").
+ * local command. The Settings window hosts it (settings.ts, below the settings form).
  *
  * All daemon data is untrusted text: DOM via createElement + textContent only, never innerHTML.
  * Add/delete/import are followed by a re-list; a PATCH (enable, policy) re-renders that one

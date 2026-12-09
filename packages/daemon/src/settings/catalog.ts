@@ -130,6 +130,13 @@ export const PROVIDERS: readonly ProviderEntry[] = [
     suggestedModels: ["claude-sonnet-4-6", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"],
   },
   {
+    vendor: "openai",
+    label: "OpenAI (API key)",
+    connection: "api-key",
+    keyProvider: "openai",
+    suggestedModels: ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol"],
+  },
+  {
     vendor: "google",
     label: "Google (Gemini)",
     connection: "api-key",

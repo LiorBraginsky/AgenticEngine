@@ -98,3 +98,18 @@ code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: va
 }
 .saved { color: var(--ok); }
 .issues { width: 100%; color: var(--error); padding-left: 18px; }
+
+/* Connectors panel embedded in Settings: follow the settings theme (light and dark). */
+#connectors-root .cx-connector,
+#connectors-root .cx-section,
+#connectors-root .cx-input,
+#connectors-root .cx-btn { background: var(--bg); color: var(--text); border-color: var(--border); }
+#connectors-root .cx-status,
+#connectors-root .cx-transport,
+#connectors-root .cx-field-label,
+#connectors-root .cx-note,
+#connectors-root .cx-empty { color: var(--muted); }
+#connectors-root .cx-error,
+#connectors-root .cx-delete { color: var(--error); }
+#connectors-root .cx-title { font-size: 15px; }
+#connectors-root .cx-delete.armed { background: #b02020; border-color: #b02020; color: #fff; }

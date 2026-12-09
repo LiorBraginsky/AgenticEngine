@@ -19,7 +19,7 @@ export const DEFAULT_ROLE_MODELS: Readonly<Record<ModelRole, ModelRef>> = {
 };
 
 /** Vendors that can be built today. S2c adds chatgpt. */
-export const SUPPORTED_PROVIDERS = ["anthropic", "openai-compat", "google"] as const;
+export const SUPPORTED_PROVIDERS = ["anthropic", "openai", "openai-compat", "google"] as const;
 export type SupportedProvider = (typeof SUPPORTED_PROVIDERS)[number];
 
 function isSupportedProvider(p: string): p is SupportedProvider {
@@ -32,6 +32,7 @@ function isSupportedProvider(p: string): p is SupportedProvider {
  */
 const VENDOR_RULES: Readonly<Record<SupportedProvider, { endpoint: "none"; secret: ApiKeyName } | { endpoint: "required" }>> = {
   anthropic: { endpoint: "none", secret: "ANTHROPIC_API_KEY" },
+  openai: { endpoint: "none", secret: "OPENAI_API_KEY" },
   "openai-compat": { endpoint: "required" },
   google: { endpoint: "none", secret: "GOOGLE_API_KEY" },
 };

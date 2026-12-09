@@ -79,6 +79,6 @@ The words we use in code, docs and conversation. If a term drifts, fix it here f
 
 ## Engineering
 
-- **Guarded surface:** code or contract that needs an ADR and Lior's OK to change (see
-  [[engineering-guardrails]]).
+- **Guarded surface:** code or contract that needs an ADR to change; a breaking change or a
+  weakened guard needs Lior's OK (see [[engineering-guardrails]] and `CLAUDE.md`).
 - **Per-install token:** the random secret every local connection to the Engine must present.

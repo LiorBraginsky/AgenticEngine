@@ -31,6 +31,7 @@ import { handleConnectorsHttp, openLinkMacOS, type OpenLinkFn } from "./connecto
 import { SettingsStore } from "./settings/store.js";
 import { applySettingsUnderEnv, type LayerResult } from "./settings/env-layer.js";
 import { handleSettingsHttp, isSettingsPath, type KeyState } from "./settings/http-routes.js";
+import { uvDownloader, VoiceModelLibrary } from "./settings/voice-models.js";
 import { resolveSecret, type ApiKeyName } from "./secrets/cloud-secrets.js";
 import { createSecretStore, type SetResult } from "./secrets/secret-store.js";
 import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
@@ -65,6 +66,8 @@ export interface DaemonOptions {
   connectors?: { store: ConnectorStore; manager: ConnectorManager };
   /** Opens http(s) links for POST /connectors/open-link; default `/usr/bin/open <url>`. */
   openLink?: OpenLinkFn;
+  /** Voice model library seam for tests; production reads the HF cache and downloads with uv on macOS. */
+  voiceModels?: VoiceModelLibrary;
 }
 
 const sessions = new Map<string, ProviderSessionState>();
@@ -196,6 +199,14 @@ export function startDaemon(
     env: Bun.env,
     // Key entry writes the Keychain, so it exists only where the Keychain does.
     setKey: opts.setKey ?? (process.platform === "darwin" ? (n: ApiKeyName, v: string) => secretStore.set(n, v) : undefined),
+    // The voice models run on Apple silicon only, so downloads are offered only on macOS.
+    voiceModels:
+      opts.voiceModels ??
+      new VoiceModelLibrary({
+        env: Bun.env,
+        ...(process.platform === "darwin" ? { downloader: uvDownloader(Bun.env) } : {}),
+        log: (l) => console.log(l),
+      }),
   };
 
   /** Dismiss batches started by socket closes and not yet settled (see server.stop). */

@@ -153,6 +153,10 @@ open apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
 4. Tray → Quit. `lsof` is empty again.
 5. Crash case: open the app, `pkill -9 overlay`; within ~2 s `agentic-daemon` is gone too.
 
+Quit can take a few seconds (up to 10) when the last conversation is still being distilled
+into memory: the app waits for it. After a crash, the old daemon needs ~2 s to notice and stops
+itself; reopen the app after that, or it may attach to the daemon that is shutting down.
+
 **If something fails:** the tray stays ○ → read `daemon.log`; "address in use" → an old daemon
 holds 7777 (`lsof` shows its pid, `kill` it); the panel shows an auth error → the token file
 `~/.agentic-engine/auth-token` is missing, so the daemon did not start (see the log).

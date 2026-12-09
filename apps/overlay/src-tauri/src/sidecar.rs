@@ -137,7 +137,7 @@ pub fn start(app: &tauri::AppHandle) {
         }
     };
 
-    // The daemon runs in the data dir (and creates it with its own modes if it is missing).
+    // The daemon runs in the data dir, so it must exist before the spawn.
     if let Err(e) = fs::create_dir_all(&dir) {
         eprintln!("[sidecar] cannot create the data dir {}: {e}", dir.display());
         return;
@@ -216,7 +216,8 @@ pub fn read_token(path: &Path, wait: Duration, keep_waiting: impl Fn() -> bool) 
     loop {
         let can_wait = Instant::now() < deadline && keep_waiting();
         match fs::read_to_string(path) {
-            Ok(s) if !s.trim().is_empty() || !can_wait => return Ok(s.trim().to_string()),
+            Ok(s) if !s.trim().is_empty() => return Ok(s.trim().to_string()),
+            Ok(_) if !can_wait => return Err("the auth token file is empty".into()),
             Err(e) if e.kind() != std::io::ErrorKind::NotFound || !can_wait => return Err(e.to_string()),
             _ => std::thread::sleep(Duration::from_millis(100)),
         }
@@ -308,6 +309,14 @@ mod tests {
         };
         assert_eq!(read_token(&p, Duration::from_secs(10), || true).unwrap(), "minted");
         writer.join().unwrap();
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn read_token_refuses_a_file_that_stays_empty() {
+        let d = temp_dir("stays-empty");
+        fs::write(d.join("auth-token"), "  \n").unwrap();
+        assert!(read_token(&d.join("auth-token"), Duration::from_millis(150), || true).is_err());
         let _ = fs::remove_dir_all(&d);
     }
 

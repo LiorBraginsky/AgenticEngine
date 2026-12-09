@@ -26,6 +26,8 @@ async fn read_auth_token(app: tauri::AppHandle) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<sidecar::Sidecar>();
         // Waits only while the daemon we started is alive; a dev daemon's token already exists.
+        // Ordering: `setup` (which runs sidecar::start) runs on the main thread before any IPC
+        // is served, so the child is stored before the first call. Keep `start` there.
         let wait = if state.is_running() { sidecar::TOKEN_WAIT } else { std::time::Duration::ZERO };
         sidecar::read_token(&path, wait, || state.is_running())
     })

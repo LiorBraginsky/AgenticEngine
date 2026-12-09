@@ -20,7 +20,9 @@ Lior was asleep and asked agents to decide alone. Review these later.
   only, as the release design says.
 - **A quit waits for the last distill** (up to 8 s in the daemon, 10 s before the shell kills),
   found by the code review: before, the daemon outlived the overlay, so a closed thread was
-  always distilled; now the app's quit ends the daemon too.
+  always distilled; now the app's quit ends the daemon too. `stop-waits-for-dismiss.daemon.test.ts`
+  proves it on a real daemon and socket. Unproven UX: Lior should check that Quit does not feel
+  hung (it can block up to 10 s while a distill finishes).
 - **The daemon's PATH gets `/opt/homebrew/bin` and `/usr/local/bin`** so stdio MCP connectors
   (`npx`, `uvx`) work from a Finder launch. Those dirs are already on every Homebrew user's PATH.
 - **Not done:** restart a crashed daemon (the tray shows ○; restart the app), launch at login,

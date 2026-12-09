@@ -30,7 +30,7 @@ function spawnDaemon(extraEnv: Record<string, string>) {
     AGENTIC_PARENT_PID: undefined,
     ...extraEnv,
   };
-  const proc = Bun.spawn(["bun", ENTRY], { env, stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn(["bun", ENTRY], { env, stdout: "pipe", stderr: "ignore" });
   procs.push(proc);
   let out = "";
   const reader = proc.stdout.getReader();

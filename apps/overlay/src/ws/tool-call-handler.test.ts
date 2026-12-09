@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { decideRender, decideTextRender } from "./tool-call-handler.js";
+import { decideRender, decideTextRender, decideAppRender } from "./tool-call-handler.js";
 
 const colorPickerToolCall = {
   type: "tool_call" as const,
@@ -82,4 +82,62 @@ test("decideTextRender returns ignore for mismatched session_id", () => {
 test("decideRender (color-picker) ignores a show_text tool_call — regression guard", () => {
   const d = decideRender(showTextToolCall as unknown as Parameters<typeof decideRender>[0], "srv-1");
   expect(d.kind).toBe("ignore");
+});
+
+// ---------------------------------------------------------------------------
+// decideAppRender tests (Phase 3a D4 — show_app, display-only)
+// ---------------------------------------------------------------------------
+
+const validApp = {
+  connector_id: "weather-1",
+  tool_name: "get_forecast",
+  title: "Forecast",
+  html: "<!doctype html><html><body>hi</body></html>",
+  csp: { connect_domains: ["https://api.example.com"], resource_domains: [] },
+  tool_input: { city: "Paris" },
+  tool_result: { content: [{ type: "text", text: "sunny" }] },
+};
+
+const showAppToolCall = {
+  type: "tool_call" as const,
+  session_id: "srv-1",
+  call_id: "call-app-1",
+  payload: { tool: "show_app" as const, args: { app: validApp } },
+};
+
+test("decideAppRender returns render-app with the app when tool_call matches confirmed session", () => {
+  const d = decideAppRender(showAppToolCall, "srv-1");
+  expect(d.kind).toBe("render-app");
+  if (d.kind === "render-app") {
+    expect(d.app.connector_id).toBe("weather-1");
+    expect(d.app.tool_input).toEqual({ city: "Paris" });
+  }
+});
+
+test("decideAppRender ignores unconfirmed / mismatched sessions", () => {
+  expect(decideAppRender(showAppToolCall, undefined).kind).toBe("ignore");
+  expect(decideAppRender(showAppToolCall, "other").kind).toBe("ignore");
+});
+
+test("decideAppRender ignores show_text and show_color_picker calls", () => {
+  expect(decideAppRender(showTextToolCall, "srv-1").kind).toBe("ignore");
+  expect(decideAppRender(colorPickerToolCall, "srv-1").kind).toBe("ignore");
+});
+
+test("decideAppRender re-validates args and ignores a malformed app (never throws)", () => {
+  const badOrigin = {
+    ...showAppToolCall,
+    payload: { tool: "show_app" as const, args: { app: { ...validApp, csp: { connect_domains: ["https://x.com; script-src *"], resource_domains: [] } } } },
+  };
+  expect(decideAppRender(badOrigin, "srv-1").kind).toBe("ignore");
+  const noHtml = { ...showAppToolCall, payload: { tool: "show_app" as const, args: { app: { ...validApp, html: "" } } } };
+  expect(decideAppRender(noHtml, "srv-1").kind).toBe("ignore");
+  const garbage = { ...showAppToolCall, payload: { tool: "show_app", args: null } } as unknown as Parameters<typeof decideAppRender>[0];
+  expect(() => decideAppRender(garbage, "srv-1")).not.toThrow();
+  expect(decideAppRender(garbage, "srv-1").kind).toBe("ignore");
+});
+
+test("decideTextRender / decideRender do not claim a show_app call — regression guard", () => {
+  expect(decideTextRender(showAppToolCall, "srv-1").kind).toBe("ignore");
+  expect(decideRender(showAppToolCall, "srv-1").kind).toBe("ignore");
 });

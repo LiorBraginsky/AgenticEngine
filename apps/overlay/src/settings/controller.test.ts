@@ -1,0 +1,171 @@
+/**
+ * Settings controller + renderer (happy-dom). Fake fetch: GET returns the sample view,
+ * PUT echoes the body back as the saved settings (or a scripted 400).
+ */
+import { test, expect, afterEach } from "bun:test";
+import { createSettingsController } from "./controller.js";
+import { sampleView } from "./fixtures.test-util.js";
+import { REPLY_LANGUAGE_NOTE } from "./sections-voice.js";
+import type { EngineSettings, SettingsView } from "./types.js";
+
+type Put = { body: EngineSettings };
+let root: HTMLElement | null = null;
+afterEach(() => {
+  root?.remove();
+  root = null;
+});
+
+function setup(opts: { putStatus?: number; putIssues?: string[]; view?: SettingsView } = {}) {
+  const puts: Put[] = [];
+  const view = opts.view ?? sampleView();
+  const fetchFn = (_url: string, init?: RequestInit): Promise<Response> => {
+    if (init?.method === "PUT") {
+      const body = JSON.parse(String(init.body)) as EngineSettings;
+      puts.push({ body });
+      if (opts.putStatus === 400) {
+        return Promise.resolve(new Response(JSON.stringify({ error: "invalid", issues: opts.putIssues ?? [] }), { status: 400 }));
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ...view, settings: body }), { status: 200 }));
+    }
+    return Promise.resolve(new Response(JSON.stringify(view), { status: 200 }));
+  };
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  const copied: string[] = [];
+  const c = createSettingsController({
+    api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 },
+    root,
+    copy: (t) => { copied.push(t); return Promise.resolve(); },
+  });
+  return { c, puts, copied, root };
+}
+
+function q<T extends Element>(r: HTMLElement, sel: string): T {
+  const n = r.querySelector<T>(sel);
+  if (!n) throw new Error(`missing ${sel}`);
+  return n;
+}
+function change(r: HTMLElement, name: string, value: string): void {
+  const s = q<HTMLSelectElement | HTMLInputElement>(r, `[name="${name}"]`);
+  s.value = value;
+  s.dispatchEvent(new window.Event("change") as unknown as Event);
+}
+function type(r: HTMLElement, name: string, value: string): void {
+  const s = q<HTMLInputElement>(r, `[name="${name}"]`);
+  s.value = value;
+  s.dispatchEvent(new window.Event("input") as unknown as Event);
+}
+const saveBtn = (r: HTMLElement) => q<HTMLButtonElement>(r, "[data-action=save]");
+
+async function loaded(): Promise<ReturnType<typeof setup>> {
+  const s = setup();
+  await s.c.load();
+  return s;
+}
+
+/** Click Save and wait (bounded) until the controller leaves the saving state. */
+async function clickSave(r: HTMLElement): Promise<void> {
+  saveBtn(r).click();
+  for (let i = 0; i < 50 && saveBtn(r).textContent === "Saving…"; i++) await new Promise((res) => setTimeout(res, 0));
+  expect(saveBtn(r).textContent).toBe("Save");
+}
+
+test("Save is disabled until something changes", async () => {
+  const { root: r } = await loaded();
+  expect(saveBtn(r).disabled).toBe(true);
+  change(r, "replyLanguage", "uk");
+  expect(saveBtn(r).disabled).toBe(false);
+});
+
+test("choosing a provider builds vendor:model; Engine default is null", async () => {
+  const { c, root: r } = await loaded();
+  change(r, "provider-brain", "anthropic");
+  expect(c.draft()!.models.brain).toBe("anthropic:claude-sonnet-4-6");
+  type(r, "model-brain", "claude-opus-5-5");
+  expect(c.draft()!.models.brain).toBe("anthropic:claude-opus-5-5");
+  change(r, "provider-brain", "");
+  expect(c.draft()!.models.brain).toBeNull();
+});
+
+test("openai-compat builds model@endpoint and follows an endpoint rename", async () => {
+  const { c, root: r } = await loaded();
+  change(r, "provider-memory", "openai-compat");
+  expect(c.draft()!.models.memory).toBe("openai-compat:qwen3:8b@ollama");
+  change(r, "endpoint-name-ollama", "local");
+  expect(Object.keys(c.draft()!.endpoints)).toEqual(["local"]);
+  expect(c.draft()!.models.memory).toBe("openai-compat:qwen3:8b@local");
+});
+
+test("coming-soon providers are shown but not selectable", async () => {
+  const { root: r } = await loaded();
+  const opt = q<HTMLOptionElement>(r, '[name="provider-brain"] option[value="chatgpt"]');
+  expect(opt.disabled).toBe(true);
+  expect(opt.textContent).toContain("(soon)");
+});
+
+test("character select is enabled only when presence mode is character", async () => {
+  const { root: r } = await loaded();
+  expect(q<HTMLSelectElement>(r, '[name="presence-character"]').disabled).toBe(true);
+  change(r, "presence-mode", "character");
+  expect(q<HTMLSelectElement>(r, '[name="presence-character"]').disabled).toBe(false);
+});
+
+test("a missing key shows its keychain-set command with Copy; a present key does not", async () => {
+  const { root: r, copied } = await loaded();
+  const google = q<HTMLElement>(r, '[data-key="GOOGLE_API_KEY"]');
+  expect(google.querySelector("code")?.textContent).toBe("bun run --cwd packages/daemon keychain-set google");
+  google.querySelector("button")!.click();
+  expect(copied).toEqual(["bun run --cwd packages/daemon keychain-set google"]);
+  expect(q<HTMLElement>(r, '[data-key="ANTHROPIC_API_KEY"]').querySelector("code")).toBeNull();
+});
+
+test("the reply-language note says input is never locked", async () => {
+  const { root: r } = await loaded();
+  expect(q<HTMLElement>(r, '[data-note="reply-language"]').textContent).toBe(REPLY_LANGUAGE_NOTE);
+});
+
+test("TTS choices per language only list voices that speak it", async () => {
+  const { root: r } = await loaded();
+  const ids = [...r.querySelectorAll<HTMLOptionElement>('[name="tts-uk"] option')].map((o) => o.value);
+  expect(ids).toEqual(["holos-uk", "macos-say"]);
+});
+
+test("downloadable models show a disabled Download placeholder", async () => {
+  const { root: r } = await loaded();
+  const b = q<HTMLButtonElement>(r, '[data-download="parakeet-tdt-0.6b-v3-uk"]');
+  expect(b.disabled).toBe(true);
+});
+
+test("save sends the draft and shows Saved; the engine's 400 issues are listed", async () => {
+  const ok = await loaded();
+  change(ok.root, "speakFirst", "once");
+  await clickSave(ok.root);
+  expect(ok.puts[0]!.body.proactivity.speakFirst).toBe("once");
+  expect(ok.root.querySelector(".saved")?.textContent).toBe("Saved");
+  expect(saveBtn(ok.root).disabled).toBe(true);
+  ok.root.remove();
+
+  const bad = setup({ putStatus: 400, putIssues: ["models.brain: endpoint \"x\" is not defined"] });
+  root = bad.root;
+  await bad.c.load();
+  change(bad.root, "agent", "llm");
+  await clickSave(bad.root);
+  expect(q<HTMLElement>(bad.root, "[data-issues]").textContent).toContain("is not defined");
+  expect(saveBtn(bad.root).disabled).toBe(false);
+});
+
+test("revert restores the saved settings", async () => {
+  const { c, root: r } = await loaded();
+  change(r, "agent", "llm");
+  q<HTMLButtonElement>(r, "[data-action=revert]").click();
+  expect(c.draft()!.agent).toBe("default");
+  expect(saveBtn(r).disabled).toBe(true);
+});
+
+test("restart note appears when the engine says a restart is required", async () => {
+  const view = sampleView();
+  view.status.restartRequired = true;
+  const s = setup({ view });
+  await s.c.load();
+  expect(s.root.querySelector('[data-note="restart"]')).not.toBeNull();
+});

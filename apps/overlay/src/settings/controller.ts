@@ -1,0 +1,93 @@
+/**
+ * Settings controller: owns the one draft object, talks to the API, re-renders.
+ */
+import { loadSettings, saveSettings, type SettingsApiDeps } from "./api.js";
+import { render, updateActions } from "./render.js";
+import type { EngineSettings, SettingsView } from "./types.js";
+import type { UiState } from "./ui-types.js";
+
+export interface SettingsControllerDeps {
+  api: SettingsApiDeps;
+  root: HTMLElement;
+  copy?: (text: string) => Promise<void>;
+}
+
+export interface SettingsController {
+  load(): Promise<void>;
+  /** For tests and focus reloads: the current draft. */
+  draft(): EngineSettings | null;
+}
+
+export function createSettingsController(deps: SettingsControllerDeps): SettingsController {
+  let view: SettingsView | null = null;
+  let draft: EngineSettings | null = null;
+  const ui: UiState = { conn: "connecting", saving: false, dirty: false, issues: [], saved: false };
+
+  const isDirty = (): boolean => view !== null && draft !== null && JSON.stringify(view.settings) !== JSON.stringify(draft);
+
+  const cb = {
+    edit(mutate: (d: EngineSettings) => void, rerender = true): void {
+      if (!draft) return;
+      mutate(draft);
+      ui.dirty = isDirty();
+      if (ui.dirty) ui.saved = false;
+      if (rerender) paint();
+      else updateActions(deps.root, ui);
+    },
+    save(): void {
+      void doSave();
+    },
+    revert(): void {
+      if (!view) return;
+      draft = structuredClone(view.settings);
+      ui.dirty = false;
+      ui.issues = [];
+      paint();
+    },
+    copy(text: string): void {
+      const fn = deps.copy ?? ((t: string) => (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.resolve()));
+      fn(text).catch(() => undefined);
+    },
+  };
+
+  function paint(): void {
+    render(deps.root, view, draft, ui, cb);
+  }
+
+  async function doSave(): Promise<void> {
+    if (!draft || ui.saving) return;
+    ui.saving = true;
+    ui.issues = [];
+    paint();
+    const r = await saveSettings(deps.api, draft);
+    ui.saving = false;
+    if (r.kind === "ok") {
+      view = r.view;
+      draft = structuredClone(r.view.settings);
+      ui.dirty = false;
+      ui.saved = true;
+      ui.conn = "connected";
+    } else if (r.kind === "invalid") {
+      ui.issues = r.issues;
+    } else {
+      ui.conn = r.kind;
+    }
+    paint();
+  }
+
+  async function load(): Promise<void> {
+    // Never drop unsaved edits on a focus reload.
+    if (ui.dirty || ui.saving) return;
+    const r = await loadSettings(deps.api);
+    if (r.kind === "ok") {
+      view = r.view;
+      draft = structuredClone(r.view.settings);
+      ui.conn = "connected";
+    } else {
+      ui.conn = r.kind;
+    }
+    paint();
+  }
+
+  return { load, draft: () => draft };
+}

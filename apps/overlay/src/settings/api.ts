@@ -1,0 +1,79 @@
+/**
+ * Settings HTTP client: GET/PUT /settings on the local daemon.
+ * Token discipline (ADR-0013): Bearer header ONLY, never logged, never in a URL.
+ */
+import type { EngineSettings, SettingsView } from "./types.js";
+
+export interface SettingsApiDeps {
+  fetchFn: (url: string, init?: RequestInit) => Promise<Response>;
+  baseUrl: string;
+  token: string;
+  timeoutMs?: number;
+}
+
+export type LoadResult =
+  | { kind: "ok"; view: SettingsView }
+  | { kind: "unauthorized" }
+  | { kind: "unreachable" };
+
+export type SaveResult = LoadResult | { kind: "invalid"; issues: string[] };
+
+async function call(deps: SettingsApiDeps, init: RequestInit): Promise<Response | null> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), deps.timeoutMs ?? 5000);
+  try {
+    return await deps.fetchFn(`${deps.baseUrl}/settings`, {
+      ...init,
+      headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${deps.token}` },
+      signal: ctrl.signal,
+    });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function isView(x: unknown): x is SettingsView {
+  if (typeof x !== "object" || x === null) return false;
+  const o = x as Record<string, unknown>;
+  return typeof o["settings"] === "object" && typeof o["status"] === "object" && typeof o["catalog"] === "object";
+}
+
+async function toView(res: Response): Promise<LoadResult> {
+  try {
+    const body: unknown = await res.json();
+    return isView(body) ? { kind: "ok", view: body } : { kind: "unreachable" };
+  } catch {
+    return { kind: "unreachable" };
+  }
+}
+
+export async function loadSettings(deps: SettingsApiDeps): Promise<LoadResult> {
+  const res = await call(deps, { method: "GET" });
+  if (res === null) return { kind: "unreachable" };
+  if (res.status === 401) return { kind: "unauthorized" };
+  if (!res.ok) return { kind: "unreachable" };
+  return toView(res);
+}
+
+export async function saveSettings(deps: SettingsApiDeps, settings: EngineSettings): Promise<SaveResult> {
+  const res = await call(deps, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(settings),
+  });
+  if (res === null) return { kind: "unreachable" };
+  if (res.status === 401) return { kind: "unauthorized" };
+  if (res.status === 400) {
+    try {
+      const body = (await res.json()) as { issues?: unknown };
+      const issues = Array.isArray(body.issues) ? body.issues.filter((i): i is string => typeof i === "string") : [];
+      return { kind: "invalid", issues: issues.length ? issues : ["The engine rejected these settings."] };
+    } catch {
+      return { kind: "invalid", issues: ["The engine rejected these settings."] };
+    }
+  }
+  if (!res.ok) return { kind: "unreachable" };
+  return toView(res);
+}

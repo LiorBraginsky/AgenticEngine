@@ -28,7 +28,9 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
   loads); `POST /settings/voice-models/download {model}` queues one catalogue id. The daemon
   runs `uv run --with huggingface_hub python -c <fixed code> <repo> <patterns>` as an argv
   array with a whitelisted env (no API keys, no HF token), one download at a time, a 1 h cap,
-  macOS only. Only catalogue ids are accepted, so a caller cannot name a repo. Why not the
+  macOS only. `huggingface_hub` is pinned (2.6.0) and Python runs isolated (`-I`, cwd = tmp).
+  "Installed" means every file pattern the worker loads is in the snapshot; a `*.incomplete`
+  blob older than 10 min counts as a leftover, not a running download. Only catalogue ids are accepted, so a caller cannot name a repo. Why not the
   worker's `download` op: PR #151 is not merged and waits for Lior's demo; the voice thread
   agreed to drop its downloader and leave this route as the only one. Undo: drop `voiceModels`
   from the daemon deps (routes answer 404). **Unproven live:** Lior should open Settings →

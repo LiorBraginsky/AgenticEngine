@@ -18,6 +18,7 @@ let PORT: number;
 let token: string;
 const downloads: HfSource[] = [];
 let release: (() => void) | null = null;
+let library: VoiceModelLibrary;
 
 beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "voice-models-http-"));
@@ -25,7 +26,7 @@ beforeAll(async () => {
   process.env.AGENTIC_DATA_DIR = dataDir;
   process.env.LLM_PROVIDER = "mock";
   process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
-  const voiceModels = new VoiceModelLibrary({
+  const voiceModels = (library = new VoiceModelLibrary({
     env: { HF_HUB_CACHE: cache },
     downloader: {
       download(source) {
@@ -35,7 +36,7 @@ beforeAll(async () => {
         });
       },
     },
-  });
+  }));
   const { startDaemon } = await import("../index.js");
   server = startDaemon(0, undefined, undefined, null, { keyStatus: () => "missing", voiceModels });
   PORT = server.port!;
@@ -44,6 +45,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   release?.();
+  await library.settled();
   await server.stop(true);
   rmSync(dataDir, { recursive: true, force: true });
 });

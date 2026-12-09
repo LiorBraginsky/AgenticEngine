@@ -3,8 +3,9 @@
  *
  * "Installed" is read from the Hugging Face cache, the same place the voice worker
  * (packages/voice-worker) loads weights from, so both agree without talking to each other:
- *   <cache>/models--<org>--<name>/refs/main names a snapshot, that snapshot holds files,
- *   and no blob is still `*.incomplete`.
+ *   <cache>/models--<org>--<name>/refs/main names a snapshot; every `include` pattern matches a
+ *   file in it (a whole-repo source needs a weights file); no blob is still being written
+ *   (`*.incomplete` touched in the last 10 minutes: an older one is a leftover and ignored).
  * The cache root follows huggingface_hub: HF_HUB_CACHE, else HF_HOME/hub, else
  * XDG_CACHE_HOME/huggingface/hub, else ~/.cache/huggingface/hub.
  *
@@ -14,7 +15,7 @@
  * Downloads run one at a time; the rest wait in a queue.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { VOICE_HELPERS, VOICE_MODELS, type HfSource } from "./catalog.js";
 
@@ -50,28 +51,50 @@ export function repoDir(cacheRoot: string, repo: string): string {
   return join(cacheRoot, `models--${repo.split("/").join("--")}`);
 }
 
-function hasFile(dir: string, depth = 0): boolean {
-  if (depth > 6) return false;
+/** Snapshot-relative paths of files that resolve (a dangling link to a removed blob does not). */
+function listFiles(dir: string, prefix = "", depth = 0, out: string[] = []): string[] {
+  if (depth > 6) return out;
   let entries: string[];
   try {
     entries = readdirSync(dir);
   } catch {
-    return false;
+    return out;
   }
   for (const e of entries) {
     const p = join(dir, e);
     try {
       const st = statSync(p); // follows the snapshot's symlinks into blobs/
-      if (st.isFile() || (st.isDirectory() && hasFile(p, depth + 1))) return true;
+      if (st.isFile()) out.push(prefix + e);
+      else if (st.isDirectory()) listFiles(p, `${prefix}${e}/`, depth + 1, out);
     } catch {
       // a dangling link: the blob is gone, so it does not count
     }
   }
-  return false;
+  return out;
 }
 
+/** huggingface_hub's allow_patterns are fnmatch globs, where `*` also crosses `/`. */
+function globToRegExp(glob: string): RegExp {
+  const body = glob.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
+  return new RegExp(`^${body}$`);
+}
+
+const WEIGHTS = /\.(safetensors|npz|bin|onnx|gguf|pt|pth)$/;
+
+/** Every pattern matched by some file; a whole-repo source needs at least one weights file. */
+export function snapshotComplete(files: readonly string[], source: HfSource): boolean {
+  if (files.length === 0) return false;
+  if (!source.include) return files.some((f) => WEIGHTS.test(f));
+  return source.include.every((g) => {
+    const re = globToRegExp(g);
+    return files.some((f) => re.test(f));
+  });
+}
+
+const STALE_INCOMPLETE_MS = 10 * 60 * 1000;
+
 /** Bytes in blobs/ (finished and partial). Used for progress, so it is approximate. */
-function blobBytes(dir: string): { bytes: number; incomplete: boolean } {
+function blobBytes(dir: string, now = Date.now()): { bytes: number; incomplete: boolean } {
   let bytes = 0;
   let incomplete = false;
   let entries: string[] = [];
@@ -81,9 +104,10 @@ function blobBytes(dir: string): { bytes: number; incomplete: boolean } {
     return { bytes, incomplete };
   }
   for (const e of entries) {
-    if (e.endsWith(".incomplete")) incomplete = true;
     try {
-      bytes += statSync(join(dir, "blobs", e)).size;
+      const st = statSync(join(dir, "blobs", e));
+      bytes += st.size;
+      if (e.endsWith(".incomplete") && now - st.mtimeMs < STALE_INCOMPLETE_MS) incomplete = true;
     } catch {
       // removed while we looked
     }
@@ -103,7 +127,7 @@ export function isInstalled(cacheRoot: string, source: HfSource): { installed: b
   }
   // A commit hash only: refs/main is a file on disk, not trusted as a path.
   if (!/^[0-9a-f]{7,64}$/.test(ref)) return { installed: false, bytes };
-  return { installed: hasFile(join(dir, "snapshots", ref)), bytes };
+  return { installed: snapshotComplete(listFiles(join(dir, "snapshots", ref)), source), bytes };
 }
 
 export interface VoiceLibraryDeps {
@@ -176,6 +200,10 @@ export class VoiceModelLibrary {
       this.deps.log?.(`[voice-models] downloading ${id}`);
       try {
         await downloader.download(source);
+        // A clean exit is not proof: check the files the worker will load are really there.
+        if (!isInstalled(hfCacheRoot(this.deps.env), source).installed) {
+          throw new Error("download finished but some model files are missing");
+        }
         this.deps.log?.(`[voice-models] ${id} downloaded`);
       } catch (e) {
         const detail = e instanceof Error ? e.message : "download failed";
@@ -197,11 +225,18 @@ export function downloadEnv(env: Record<string, string | undefined>): Record<str
   return out;
 }
 
-/** Python run under uv; the repo and patterns arrive as argv, never inside the code. */
+/** Pinned so a fresh machine gets the version this was written against, not whatever is newest. */
+export const HF_HUB_REQUIREMENT = "huggingface_hub==2.6.0";
+
+/**
+ * Python run under uv; the repo and patterns arrive as argv, never inside the code.
+ * `-I` (isolated): no PYTHON* env, no user site, and the working folder is not on the import
+ * path, so a planted `huggingface_hub.py` next to the daemon is never imported.
+ */
 const SNAPSHOT_PY = "import sys\nfrom huggingface_hub import snapshot_download\nsnapshot_download(sys.argv[1], allow_patterns=sys.argv[2:] or None)\n";
 
 export function downloadArgv(source: HfSource, uv = "uv"): string[] {
-  return [uv, "run", "--no-project", "--quiet", "--with", "huggingface_hub", "python", "-c", SNAPSHOT_PY, source.repo, ...(source.include ?? [])];
+  return [uv, "run", "--no-project", "--quiet", "--with", HF_HUB_REQUIREMENT, "python", "-I", "-c", SNAPSHOT_PY, source.repo, ...(source.include ?? [])];
 }
 
 const DOWNLOAD_TIMEOUT_MS = 60 * 60 * 1000;
@@ -212,7 +247,7 @@ export function uvDownloader(env: Record<string, string | undefined>, uv = "uv")
     async download(source) {
       let proc: ReturnType<typeof Bun.spawn>;
       try {
-        proc = Bun.spawn(downloadArgv(source, uv), { env: downloadEnv(env), stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+        proc = Bun.spawn(downloadArgv(source, uv), { cwd: tmpdir(), env: downloadEnv(env), stdin: "ignore", stdout: "ignore", stderr: "ignore" });
       } catch {
         throw new Error("uv is not installed (brew install uv)");
       }

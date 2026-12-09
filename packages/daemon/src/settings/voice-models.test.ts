@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { VOICE_HELPERS, VOICE_MODELS, type HfSource } from "./catalog.js";
 import {
   downloadArgv,
   downloadEnv,
+  HF_HUB_REQUIREMENT,
   hfCacheRoot,
   isInstalled,
+  snapshotComplete,
   repoDir,
   uvDownloader,
   VoiceModelLibrary,
@@ -56,6 +58,36 @@ test("not installed: absent, partial, empty snapshot, or a ref that is not a has
   expect(isInstalled(dir, { repo: "org/empty" }).installed).toBe(false);
   fakeRepo(dir, "org/evil", { ref: "../../../etc" });
   expect(isInstalled(dir, { repo: "org/evil" }).installed).toBe(false);
+});
+
+test("an old *.incomplete leftover does not block; a fresh one does", () => {
+  fakeRepo(dir, "org/left", { incomplete: true });
+  const old = (Date.now() - 60 * 60 * 1000) / 1000;
+  utimesSync(join(repoDir(dir, "org/left"), "blobs", "bbb.incomplete"), old, old);
+  expect(isInstalled(dir, { repo: "org/left" }).installed).toBe(true);
+});
+
+test("include patterns must each match a file; a whole repo needs a weights file", () => {
+  const parakeet = VOICE_MODELS.find((m) => m.id === "parakeet-tdt-0.6b-v3-uk")!.source!;
+  const all = ["config.json", "tokenizer.json", "special_tokens_map.json", "model.safetensors", "vocab.txt"];
+  expect(snapshotComplete(all, parakeet)).toBe(true);
+  expect(snapshotComplete(all.filter((f) => f !== "model.safetensors"), parakeet)).toBe(false); // stopped between files
+  const holos = VOICE_MODELS.find((m) => m.id === "holos-uk")!.source!;
+  expect(snapshotComplete(["mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz"], holos)).toBe(true);
+  expect(snapshotComplete(["mlx/config.json"], holos)).toBe(false);
+  expect(snapshotComplete(["config.json"], { repo: "o/n" })).toBe(false); // only a config fetched by another tool
+  expect(snapshotComplete(["config.json", "model.safetensors"], { repo: "o/n" })).toBe(true);
+  expect(snapshotComplete([], { repo: "o/n" })).toBe(false);
+});
+
+test("a clean exit with the files still missing is reported as a failure", async () => {
+  const d = manualDownloader();
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  lib.request("kokoro-en");
+  await until(() => d.calls.length === 1);
+  d.finish(); // exits 0 but wrote nothing
+  await lib.settled();
+  expect(lib.state("kokoro-en")).toEqual({ state: "failed", bytes: 0, detail: "download finished but some model files are missing" });
 });
 
 test("a dangling snapshot link does not count as installed", () => {
@@ -163,9 +195,10 @@ test("the subprocess env carries no API keys or tokens", () => {
 
 test("argv: repo and patterns are arguments, never part of the code string", () => {
   const argv = downloadArgv({ repo: "org/name", include: ["a/*.json", "b"] });
-  expect(argv.slice(0, 7)).toEqual(["uv", "run", "--no-project", "--quiet", "--with", "huggingface_hub", "python"]);
-  expect(argv[8]).not.toContain("org/name");
-  expect(argv.slice(9)).toEqual(["org/name", "a/*.json", "b"]);
+  expect(argv.slice(0, 9)).toEqual(["uv", "run", "--no-project", "--quiet", "--with", HF_HUB_REQUIREMENT, "python", "-I", "-c"]);
+  expect(HF_HUB_REQUIREMENT).toMatch(/^huggingface_hub==\d+\.\d+\.\d+$/);
+  expect(argv[9]).not.toContain("org/name");
+  expect(argv.slice(10)).toEqual(["org/name", "a/*.json", "b"]);
 });
 
 /** A stand-in for uv: records its argv and env under $HOME, exits with the given code. */

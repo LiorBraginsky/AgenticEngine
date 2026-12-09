@@ -175,3 +175,35 @@ test("api: a body that is not a models view reads as unreachable; 401 as unautho
   const unauth = fakeDaemon({ get: () => json(401, {}), post: () => json(401, {}) });
   expect((await requestVoiceDownload(unauth.api, "kokoro-en")).kind).toBe("unauthorized");
 });
+
+test("a slow older reply never overwrites a newer one", async () => {
+  const replies: ((r: Response) => void)[] = [];
+  const api: SettingsApiDeps = {
+    fetchFn: () => new Promise<Response>((resolve) => replies.push(resolve)),
+    baseUrl: "http://127.0.0.1:7777",
+    token: "TOK",
+    timeoutMs: 1000,
+  };
+  mount(api);
+  const first = panel!.refresh();
+  const second = panel!.refresh();
+  replies[1]!(json(200, viewWith({ "kokoro-en": { state: "installed", bytes: 1 } })));
+  await second;
+  replies[0]!(json(200, viewWith({})));
+  await first;
+  expect(stateOf("kokoro-en")).toBe("installed");
+});
+
+test("polling stops after repeated failures and resumes on the next refresh", async () => {
+  let up = true;
+  const d = fakeDaemon({ get: () => (up ? json(200, viewWith({ "kokoro-en": { state: "downloading", bytes: 0 } })) : json(500, {})) });
+  const timers = mount(d.api);
+  await panel!.refresh();
+  up = false;
+  for (let i = 0; i < 5; i++) await timers.fire();
+  expect(timers.pending.length).toBe(0);
+  expect(host.textContent).toContain("Engine unreachable");
+  up = true;
+  await panel!.refresh();
+  expect(timers.pending.length).toBe(1);
+});

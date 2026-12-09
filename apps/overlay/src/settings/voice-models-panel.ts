@@ -5,7 +5,9 @@
  * fetches files. Mounted once by settings.ts, outside the form that re-renders on each edit.
  *
  * Polls GET /settings/voice-models once a second while anything is queued or downloading,
- * and stops when nothing is. DOM via createElement + textContent only.
+ * and stops when nothing is, or after a few failed polls in a row (the engine went away; the
+ * next focus refresh starts again). Replies are numbered, so a slow, older reply never
+ * overwrites a newer one. DOM via createElement + textContent only.
  */
 import { loadVoiceModels, requestVoiceDownload, type SettingsApiDeps, type VoiceModelsResult } from "./api.js";
 import { h } from "./dom.js";
@@ -34,6 +36,7 @@ interface Row {
 }
 
 const MB = 1_000_000;
+const MAX_FAILED_POLLS = 5;
 const LANG_NAMES: Record<string, string> = { uk: "UK", en: "EN", ru: "RU" };
 
 function mb(bytes: number): string {
@@ -57,6 +60,9 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
   let view: VoiceModelsView | null = null;
   let note = "";
   const pending = new Set<string>();
+  let seq = 0;
+  let applied = 0;
+  let failures = 0;
 
   const root = h("div", { className: "vm-panel" });
   el.replaceChildren(root);
@@ -148,7 +154,11 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
     root.replaceChildren(...children.filter((c): c is Node => c !== null));
   }
 
-  function apply(r: VoiceModelsResult): void {
+  /** Apply reply number `n`; false when a newer reply is already shown. */
+  function apply(n: number, r: VoiceModelsResult): boolean {
+    if (n < applied) return false;
+    applied = n;
+    failures = r.kind === "ok" || r.kind === "refused" ? 0 : failures + 1;
     if (r.kind === "ok") {
       view = r.view;
       note = "";
@@ -159,10 +169,11 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
     } else {
       note = "Engine unreachable — is it running?";
     }
+    return true;
   }
 
   function schedule(): void {
-    if (destroyed || timer !== null || !view || !isBusy(view)) return;
+    if (destroyed || timer !== null || !view || !isBusy(view) || failures >= MAX_FAILED_POLLS) return;
     timer = setTimer(() => {
       timer = null;
       void refresh();
@@ -171,8 +182,9 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
 
   async function refresh(): Promise<void> {
     if (destroyed) return;
-    apply(await loadVoiceModels(deps.api));
-    if (destroyed) return;
+    const n = ++seq;
+    const r = await loadVoiceModels(deps.api);
+    if (destroyed || !apply(n, r)) return;
     render();
     schedule();
   }
@@ -180,10 +192,11 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
   async function startDownload(id: string): Promise<void> {
     pending.add(id);
     render();
+    const n = ++seq;
     const r = await requestVoiceDownload(deps.api, id);
     pending.delete(id);
     if (destroyed) return;
-    apply(r);
+    apply(n, r);
     render();
     schedule();
   }

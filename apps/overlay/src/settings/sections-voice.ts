@@ -18,16 +18,7 @@ function modelLabel(m: VoiceModel): string {
   return `${m.label}${m.isDefault ? " (default)" : ""}${size}`;
 }
 
-/**
- * The download control for a voice model. Downloads come with the voice integration;
- * until then this is a disabled placeholder. One place to wire it later.
- */
-export function downloadControl(m: VoiceModel): HTMLElement | null {
-  if (m.sizeMb <= 0) return null;
-  const b = h("button", { className: "secondary", text: "Download", title: "coming with voice integration", attrs: { type: "button", "data-download": m.id } });
-  b.disabled = true;
-  return b;
-}
+export const DOWNLOADS_NOTE = "Download models in Voice models below.";
 
 function modelDetails(m: VoiceModel | undefined): HTMLElement | null {
   if (!m) return null;
@@ -36,7 +27,6 @@ function modelDetails(m: VoiceModel | undefined): HTMLElement | null {
     m.isDefault ? h("span", { className: "badge", text: "Default" }) : null,
     h("span", { className: "hint", text: bits.join(" · ") }),
     m.note ? h("p", { className: "hint", text: m.note }) : null,
-    downloadControl(m),
   ]);
 }
 
@@ -65,6 +55,7 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
   return section("voice", "Voice", [
     field("Reply language", reply),
     h("p", { className: "hint", attrs: { "data-note": "reply-language" }, text: REPLY_LANGUAGE_NOTE }),
+    h("p", { className: "hint", attrs: { "data-note": "downloads" }, text: DOWNLOADS_NOTE }),
     field("Speech recognition", sttSelect),
     modelDetails(models.find((m) => m.id === draft.voice.stt)),
     ...tts,

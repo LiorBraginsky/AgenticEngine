@@ -107,15 +107,19 @@ state label shows `loading… <model>` meanwhile. Later runs load from the cache
 # optional: download the default models ahead of time, with progress on stderr
 uv run --script packages/voice-worker/voice_worker.py   # then paste the load line from its README
 
-cd packages/daemon && bun run dev          # terminal 1
+cd packages/daemon && AGENTIC_VOICE=1 bun run dev   # terminal 1 (voice is OFF without AGENTIC_VOICE=1)
 cd apps/overlay && bun run tauri dev       # terminal 2
 ```
 
 Then: open the panel (Cmd+Shift+Space), click the mic (or Alt+V). macOS asks for the microphone
 (under `tauri dev` it may name your terminal). Talk; the answer card appears and is spoken.
 
-- Talk over the answer: it should stop within ~0.3 s. If the Engine hears itself (no echo
-  cancellation in WKWebView), restart the daemon with `AGENTIC_VOICE_BARGE_IN=0`.
+- Without `AGENTIC_VOICE=1` the label shows `error: voice_disabled` and no worker starts.
+- Talk over the answer: it should stop within ~0.5 s (while the Engine speaks, 0.45 s of steady
+  speech is needed, so its own voice leaking into the mic does not cut it off). If it still hears
+  itself, restart the daemon with `AGENTIC_VOICE_BARGE_IN=0`.
+- Mixed phrase test: say "Окей, open the settings, і ще одне…" with a short pause in the middle.
+  The turn should not be cut at the pause (mixed uk+en phrases wait 0.8 s of silence).
 - Tray → "Mute microphone": the macOS mic indicator must go off at once.
 - Escape ends voice. The panel stays visible while voice is on (a hidden WKWebView may pause the mic).
 - Daemon env: `AGENTIC_VOICE_IDLE_MS` (worker kept warm, default 10 min),

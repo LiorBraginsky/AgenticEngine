@@ -26,7 +26,10 @@ export const TURN = {
   UNSURE_PROB: 0.5, // Smart Turn in [0.5, 0.9) …
   UNSURE_SILENCE_S: 0.8, // … ends after this much silence
   DOUBT_SILENCE_S: 1.2, // Smart Turn < 0.5, or no answer yet
-  BARGE_MIN_S: 0.2, // sustained speech that interrupts the Engine
+  BARGE_MIN_S: 0.2, // sustained speech that continues a pending turn (nothing is playing)
+  // While the Engine is audibly speaking, leftover echo (WKWebView echo cancellation is not proven)
+  // must not cut it off: a real interruption needs this much sustained speech.
+  BARGE_SPEAKING_MIN_S: 0.45,
   CONTINUE_MS: 2500, // speech this soon after a turn ended (reply not speaking yet) continues it
   MAX_TURN_S: 30, // force-end a turn
   PREROLL_S: 0.3, // audio kept before the detected speech start
@@ -340,7 +343,26 @@ export class TurnTaker {
         (prob) => {
           if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
           if (prob >= TURN.TURN_DONE) {
-            this.endTurn();
+            // Smart Turn was trained on single-language speech and cuts code-switched phrases
+            // ("Okay, і ще одне, …") at a pause. When the speculative transcript mixes Latin and
+            // Cyrillic words, trust the silence rule instead of the early end.
+            void spec.stt.then(
+              (r) => {
+                if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
+                if (isMixedScript(r.text)) {
+                  this.endSilence = TURN.UNSURE_SILENCE_S;
+                  if (sec(this.lastFrameEnd - this.lastVoiceEnd) >= this.endSilence) this.endTurn();
+                } else {
+                  this.endTurn();
+                }
+                this.emitState();
+              },
+              () => {
+                if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
+                this.endTurn(); // the transcription failed: endTurn reports it
+                this.emitState();
+              },
+            );
           } else {
             this.endSilence = prob >= TURN.UNSURE_PROB ? TURN.UNSURE_SILENCE_S : TURN.DOUBT_SILENCE_S;
             if (sec(this.lastFrameEnd - this.lastVoiceEnd) >= this.endSilence) this.endTurn();
@@ -354,7 +376,9 @@ export class TurnTaker {
 
   private checkBarge(): void {
     if (this.barged || !this.inSpeech) return;
-    if (sec(this.lastVoiceEnd - this.speechStart) < TURN.BARGE_MIN_S) return;
+    const spoken = sec(this.lastVoiceEnd - this.speechStart);
+    if (spoken < TURN.BARGE_MIN_S) return;
+    if (this.isSpeaking() && spoken < TURN.BARGE_SPEAKING_MIN_S) return; // could be our own echo
     if (!this.isBusy()) return;
     const cur = this.current;
     // A monologue cut by the 30 s cap goes on: the next segment is a new turn, not a retraction
@@ -505,4 +529,9 @@ function isFatal(err: unknown): err is VoiceWorkerError {
     err instanceof VoiceWorkerError &&
     (err.code === "worker_crashed" || err.code === "worker_stopped" || err.code === "worker_unavailable")
   );
+}
+
+/** Latin and Cyrillic words in one phrase: code-switched speech (e.g. Ukrainian with English). */
+export function isMixedScript(text: string): boolean {
+  return /\p{Script=Latin}{2,}/u.test(text) && /\p{Script=Cyrillic}{2,}/u.test(text);
 }

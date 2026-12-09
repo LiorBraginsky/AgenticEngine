@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
-import { VoiceHub } from "./hub.js";
+import { VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
 import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, VoiceSession, type VoiceSettings } from "./voice-session.js";
 import { VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker, type WorkerEvent } from "./worker-host.js";
 
@@ -142,7 +142,7 @@ describe("VoiceSession", () => {
     t.worker.chunk(24000 * 5);
     expect(t.audio()).toBe(24000 * 5 * 2);
     expect(t.out).toContainEqual({ type: "voice_state", state: "speaking" });
-    t.mic(9000, 10); // 0.32 s of speech over the Engine
+    t.mic(9000, 16); // 0.51 s of speech over the Engine (the echo guard needs 0.45 s)
     await t.flush();
     expect(t.out).toContainEqual({ type: "barge_in" });
     expect(t.worker.ttsCancelled).toBe(1);
@@ -177,6 +177,36 @@ describe("VoiceSession — reply language", () => {
   test("an explicit overlay choice wins over the setting; both auto → the user's language", async () => {
     expect(await spokenLang("ru", "uk")).toBe("ru");
     expect(await spokenLang("auto", "auto")).toBe("en");
+  });
+});
+
+describe("VoiceHub — default-off flag", () => {
+  test("voice is off unless AGENTIC_VOICE=1", () => {
+    expect(voiceHubOptionsFromEnv({}).enabled).toBe(false);
+    expect(voiceHubOptionsFromEnv({ AGENTIC_VOICE: "true" }).enabled).toBe(false);
+    expect(voiceHubOptionsFromEnv({ AGENTIC_VOICE: "1" }).enabled).toBe(true);
+  });
+
+  test("a disabled hub answers voice_start with voice_disabled and never builds a worker", () => {
+    let built = 0;
+    const hub = new VoiceHub({ enabled: false, createWorker: () => (built++, new FakeWorker()), idleMs: 0 });
+    try {
+      const sent: ServerMessage[] = [];
+      const ws = {
+        data: {},
+        send: (d: string | Uint8Array) => {
+          if (typeof d === "string") sent.push(JSON.parse(d) as ServerMessage);
+          return 1;
+        },
+      };
+      hub.message(ws, JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+      expect(built).toBe(0);
+      expect(sent.some((m) => m.type === "voice_error" && m.code === "voice_disabled")).toBe(true);
+      expect(sent.at(-1)).toEqual({ type: "voice_state", state: "error", detail: "voice_disabled" });
+      hub.close(ws);
+    } finally {
+      hub.stop();
+    }
   });
 });
 

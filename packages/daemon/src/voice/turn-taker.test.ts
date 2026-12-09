@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SpokenLang } from "@agentic/voice-wire";
-import { TurnTaker, VAD_FRAME, type TakerState, type TurnWorker } from "./turn-taker.js";
+import { isMixedScript, TurnTaker, VAD_FRAME, type TakerState, type TurnWorker } from "./turn-taker.js";
 
 /**
  * Fake worker: the VAD probability of a 512-sample frame is its first sample / 10000, so a test
@@ -10,6 +10,7 @@ import { TurnTaker, VAD_FRAME, type TakerState, type TurnWorker } from "./turn-t
 class FakeWorker implements TurnWorker {
   turnProb = 0.2;
   sttLang = "uk";
+  sttText: string | undefined;
   vadCalls = 0;
   vadResets = 0;
   sttAudio: number[] = [];
@@ -35,7 +36,7 @@ class FakeWorker implements TurnWorker {
   }
   async stt(pcm: Int16Array): Promise<{ text: string; lang: string }> {
     this.sttAudio.push(pcm.length);
-    return { text: `utterance ${this.sttAudio.length}`, lang: this.sttLang };
+    return { text: this.sttText ?? `utterance ${this.sttAudio.length}`, lang: this.sttLang };
   }
 }
 
@@ -113,6 +114,33 @@ describe("TurnTaker — ending a turn", () => {
     await t.say(0.9, 1.0);
     await t.silence(0.3);
     expect(t.turns.map((x) => x.turnId)).toEqual(["t1"]);
+  });
+
+  test("mixed uk+en phrase: Smart Turn ≥ 0.9 is not trusted, the turn waits 0.8 s of silence", async () => {
+    const t = setup();
+    t.worker.turnProb = 0.95;
+    t.worker.sttText = "Окей, open the settings і";
+    await t.say(0.9, 1.0);
+    await t.silence(0.65);
+    expect(t.turns).toHaveLength(0);
+    await t.silence(0.25);
+    expect(t.turns.map((x) => x.text)).toEqual(["Окей, open the settings і"]);
+  });
+
+  test("single-script phrase with Latin names still ends at the pause", async () => {
+    const t = setup();
+    t.worker.turnProb = 0.95;
+    t.worker.sttText = "Відкрий налаштування, будь ласка";
+    await t.say(0.9, 1.0);
+    await t.silence(0.3);
+    expect(t.turns).toHaveLength(1);
+  });
+
+  test("isMixedScript needs two letters of each script", () => {
+    expect(isMixedScript("Окей, open it")).toBe(true);
+    expect(isMixedScript("open the door")).toBe(false);
+    expect(isMixedScript("відкрий двері")).toBe(false);
+    expect(isMixedScript("вітамін C")).toBe(false);
   });
 
   test("Smart Turn 0.5–0.9 waits 0.8 s of silence", async () => {
@@ -236,13 +264,13 @@ describe("TurnTaker — barge-in and retraction", () => {
     return id;
   }
 
-  test("barge-in while speaking needs 0.2 s of sustained speech, then cancels speech", async () => {
+  test("barge-in while speaking needs 0.45 s of sustained speech (echo guard), then cancels speech", async () => {
     const t = setup();
     await turnAndSpeak(t);
-    await t.say(0.9, 0.13);
+    await t.say(0.9, 0.3); // a short burst, e.g. our own voice leaking into the mic
     expect(t.barges()).toBe(0);
     expect(t.taker.state).toBe("speaking");
-    await t.say(0.9, 0.13);
+    await t.say(0.9, 0.26);
     expect(t.barges()).toBe(1);
     expect(t.taker.state).toBe("hearing");
     expect(t.retracted).toEqual([]);
@@ -273,7 +301,9 @@ describe("TurnTaker — barge-in and retraction", () => {
 
   test("a retraction before the transcript arrived emits no turn_retracted and no stale user_turn", async () => {
     const t = setup();
-    t.worker.turnProb = 0.95;
+    // Smart Turn 0.5–0.9: the silence rule ends the turn without waiting for the transcript
+    // (a ≥ 0.9 answer waits for it, to check for a mixed-language phrase)
+    t.worker.turnProb = 0.7;
     let release: (v: { text: string; lang: string }) => void = () => undefined;
     const original = t.worker.stt.bind(t.worker);
     t.worker.stt = (pcm) => {
@@ -284,10 +314,14 @@ describe("TurnTaker — barge-in and retraction", () => {
       return original(pcm);
     };
     await t.say(0.9, 0.6);
-    // 0.26 s of silence: Smart Turn ends the turn; its STT stays pending (settled() would wait on it)
+    // 0.26 s of silence: the pause asks Smart Turn (0.7 → wait 0.8 s); its STT stays pending
     for (let i = 0; i < 2; i++) t.taker.feed(new Int16Array(4 * VAD_FRAME));
     await t.taker.vadSettled();
-    // the (already resolved) Smart Turn answer runs a few microtasks later: poll with a bound
+    // the (already resolved) Smart Turn answer runs a few microtasks later
+    for (let i = 0; i < 100; i++) await Promise.resolve();
+    // 0.77 s more silence (1.02 s in all) ends the turn by the silence rule
+    for (let i = 0; i < 6; i++) t.taker.feed(new Int16Array(4 * VAD_FRAME));
+    await t.taker.vadSettled();
     for (let i = 0; i < 100 && t.taker.state !== "thinking"; i++) await Promise.resolve();
     expect(t.taker.state).toBe("thinking");
     t.advance(500);
@@ -321,7 +355,7 @@ describe("TurnTaker — barge-in and retraction", () => {
   test("once the reply speaks, speech within 2.5 s is a barge-in, not a retraction", async () => {
     const t = setup();
     await turnAndSpeak(t);
-    await t.say(0.9, 0.3);
+    await t.say(0.9, 0.52);
     expect(t.barges()).toBe(1);
     expect(t.retracted).toEqual([]);
   });

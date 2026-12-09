@@ -15,6 +15,7 @@ import { z } from "zod";
 import type { SpokenLang } from "@agentic/voice-wire";
 
 export type VoiceWorkerErrorCode =
+  | "voice_disabled"
   | "worker_unavailable"
   | "worker_crashed"
   | "worker_stopped"

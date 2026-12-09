@@ -45,10 +45,26 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
 
 ## Voice in the app (PR #151)
 
-- **Heavy lane, not merged overnight.** The voice work touches the microphone, a new loopback
-  endpoint and daemon↔overlay behaviour (CLAUDE.md heavy-lane triggers). It stays a draft until
-  Lior accepts `orchestration/docs/specs/voice-in-app-v1.md` and runs the demo in
-  `dev-runbook.md` → "Voice in the app". Nothing about it has run on a Mac yet.
+- **Heavy lane, merged behind a default-off flag.** The voice work touches the microphone, a new
+  loopback endpoint and daemon↔overlay behaviour (CLAUDE.md heavy-lane triggers). Under the
+  2026-12-09 rules the agent marked `specs/voice-in-app-v1.md` `accepted-by-agent` and merges once
+  CI is green and a separate review has 0 blockers. Voice stays OFF unless the daemon runs with
+  `AGENTIC_VOICE=1` (else `voice_disabled`, no worker spawned), so nothing changes for anyone
+  until Lior's live demo (`dev-runbook.md` → "Voice in the app"). **Unproven on a Mac:** mic
+  permission, WKWebView capture/playback, real models, echo. Undo: revert the merge commit.
+- **Echo guard (unproven).** While the Engine is audibly speaking, barge-in needs 0.45 s of steady
+  speech instead of 0.2 s, so a leak of its own voice into the mic does not cut it off. Costs
+  ~0.25 s of extra reaction when the user really interrupts. Lior should check: talk over a reply
+  with speakers (not headphones); it must stop for real speech and not stop on its own.
+- **Mixed-language cutoff (unproven).** Smart Turn v3 ends code-switched phrases ("Окей, open …")
+  too early. When Smart Turn says ≥ 0.9 but the speculative transcript mixes ≥2 Latin and ≥2
+  Cyrillic letters, the turn waits 0.8 s of silence instead (same as a 0.5-0.9 answer). A high
+  Smart Turn answer now waits for the speculative STT before ending; that STT is needed for the
+  user turn anyway, so the brain gets the text no later. Lior should check the mixed phrase in
+  the runbook.
+- **Model downloader is not in this PR.** The settings thread builds `GET /voice/models` and
+  `POST /voice/models/download` (HF cache, `hf download` argv) independently; this PR adds no
+  download endpoint, to avoid two parallel ones.
 - **Frozen protocol untouched.** Voice rides a separate `/voice` socket with its own contract
   (`@agentic/voice-wire`); a spoken turn reaches the brain as an ordinary `session_start`.
 - **gitleaks false positive.** A daemon test had the RFC 6455 sample `Sec-WebSocket-Key` as a

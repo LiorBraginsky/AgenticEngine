@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted-by-agent (2026-12-09, Lior away; see overnight-decisions-2026-12-09.md)
 date: 2026-12-09
 lane: heavy (microphone, new loopback endpoint, daemon + overlay shared behaviour)
 adr: 0020 (Phase 1 spike result)
@@ -51,7 +51,9 @@ overlay (WKWebView)                 daemon (Bun)                         voice w
 - **Turn-taking lives in TypeScript** (`packages/daemon/src/voice/turn-taker.ts`), with an
   injected clock, so CI tests it without models: VAD hysteresis (start 0.5, stay 0.35), a pause
   after 0.2 s silence triggers speculative STT + Smart Turn; prob ≥ 0.9 ends the turn now, 0.5-0.9
-  waits 0.8 s of silence, under 0.5 waits 1.2 s; barge-in after 0.2 s of sustained speech while
+  waits 0.8 s of silence, under 0.5 waits 1.2 s (a ≥ 0.9 answer on a transcript that mixes Latin and
+  Cyrillic words is treated as 0.5-0.9: Smart Turn cuts code-switched phrases); barge-in after 0.2 s
+  of sustained speech (0.45 s while the Engine is audibly speaking, an echo guard) while
   speaking; speech within 2.5 s of a turn end, while the reply is pending, retracts that turn and
   merges the audio.
 - **The brain path does not change.** The overlay sends the final transcript as an ordinary
@@ -114,6 +116,9 @@ STT `parakeet-tdt-0.6b-v3-uk` (default), `whisper-large-v3-turbo`. TTS `holos-uk
 
 - WKWebView mic: needs `NSMicrophoneUsageDescription`; capture may pause when the window hides
   (the panel stays visible while voice is on).
-- Echo: WKWebView `echoCancellation` was not tested in the spike; barge-in needs it.
+- Echo: WKWebView `echoCancellation` was not tested in the spike; barge-in needs it. Mitigation in
+  v1: the 0.45 s barge threshold while speaking, and `AGENTIC_VOICE_BARGE_IN=0` as the fallback.
+- Default off: the daemon refuses voice (`voice_disabled`) unless started with `AGENTIC_VOICE=1`,
+  until Lior's live Mac test signs it off.
 - Spoken reply length: the brain does not know it is speaking; long answers are cut to the first
   sentences for speech and shown in full in the card.

@@ -11,11 +11,16 @@
 import { z } from "zod";
 import type { ServerMessage } from "@agentic/voice-wire";
 import { DEFAULT_VOICE_SETTINGS, VoiceSession, type VoiceSettings } from "./voice-session.js";
-import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, type VoiceWorker } from "./worker-host.js";
+import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type VoiceWorker } from "./worker-host.js";
 
 export const DEFAULT_VOICE_IDLE_MS = 10 * 60_000;
 
 export interface VoiceHubOptions {
+  /**
+   * false: every voice_start ends with voice_error "voice_disabled" and no worker is spawned.
+   * Default true here; the daemon passes voiceHubOptionsFromEnv(), which is OFF unless AGENTIC_VOICE=1.
+   */
+  enabled?: boolean;
   /** Worker command as an argument array. Default: `uv run --script voice_worker.py`. */
   workerCommand?: readonly string[];
   /** Kill the worker this long after the last voice session closed (0 = at once). */
@@ -38,12 +43,13 @@ const CommandFromEnv = z.array(z.string().min(1)).min(1);
 
 /**
  * Options from the daemon's environment (same trust level as the daemon process itself):
+ *   AGENTIC_VOICE=1           turn voice on (default OFF until Lior's live Mac test signs it off)
  *   AGENTIC_VOICE_WORKER_CMD  JSON array, e.g. ["python3","/abs/voice_worker.py","--fake"] (tests, dev)
  *   AGENTIC_VOICE_IDLE_MS     worker idle kill delay in ms
  *   AGENTIC_VOICE_BARGE_IN=0  disable barge-in
  */
 export function voiceHubOptionsFromEnv(env: Record<string, string | undefined> = Bun.env): VoiceHubOptions {
-  const opts: VoiceHubOptions = {};
+  const opts: VoiceHubOptions = { enabled: env.AGENTIC_VOICE === "1" };
   const rawCmd = env.AGENTIC_VOICE_WORKER_CMD;
   if (rawCmd) {
     let json: unknown;
@@ -134,6 +140,9 @@ export class VoiceHub {
 
   private acquireWorker(session: VoiceSession): VoiceWorker {
     if (this.stopped) throw new Error("voice hub stopped");
+    if (this.opts.enabled === false) {
+      throw new VoiceWorkerError("voice_disabled", "voice is off: start the daemon with AGENTIC_VOICE=1");
+    }
     this.clearIdle();
     // The worker keeps ONE Silero VAD stream: the newest voice session owns it, an older one ends.
     const prev = this.vadOwner;

@@ -16,6 +16,11 @@
         autocomplete="off"
         spellcheck="false"
       />
+      <!-- voice: mic toggle (Alt+V) + state label; logic in src/voice/mount.ts -->
+      <div id="voice-bar">
+        <button id="voice-toggle" type="button" aria-pressed="false" title="Voice (Alt+V)">🎙</button>
+        <span id="voice-state" aria-live="polite">idle</span>
+      </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

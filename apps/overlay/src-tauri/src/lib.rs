@@ -4,9 +4,9 @@
 // with "the trait `FromStr` is not implemented for `Shortcut`", fall back to the
 // Modifiers variant (see plan Step 3c FLAG-IF-UNSURE note) and report to Lior.
 
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{Manager, WebviewWindowBuilder, WindowEvent};
+use tauri::{Emitter, Manager, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 #[tauri::command]
@@ -103,14 +103,18 @@ pub fn run() {
             // visible connected/error state change is driven by `set_tray_status`'s
             // `set_title` glyph, not the icon itself.
             let open_i = MenuItem::with_id(app, "open_memory", "Open Memory…", true, None::<&str>)?;
+            // voice: global mic mute (ADR-0020 privacy rule "global mute in the tray stops the
+            // mic immediately"). The check state is the source of truth; each click emits
+            // "voice-mute" (bool) to the main window, whose voice controller stops/reopens the mic.
+            let mute_i = CheckMenuItem::with_id(app, "voice_mute", "Mute microphone", true, false, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open_i, &quit_i])?;
+            let menu = Menu::with_items(app, &[&open_i, &mute_i, &quit_i])?;
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
                 .tooltip("AgenticEngine — connecting…")
                 .menu(&menu)
                 .show_menu_on_left_click(true)
-                .on_menu_event(|app, event| match event.id.as_ref() {
+                .on_menu_event(move |app, event| match event.id.as_ref() {
                     "open_memory" => {
                         if let Some(win) = app.get_webview_window("memory") {
                             let _ = win.show();
@@ -131,6 +135,11 @@ pub fn run() {
                                 let _ = win.set_focus();
                             }
                         }
+                    }
+                    "voice_mute" => {
+                        // The native item has already toggled its own check mark on click.
+                        let muted = mute_i.is_checked().unwrap_or(false);
+                        let _ = app.emit_to("main", "voice-mute", muted);
                     }
                     "quit" => app.exit(0),
                     _ => {}

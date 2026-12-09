@@ -59,7 +59,7 @@ export function render(root: HTMLElement, view: SettingsView | null, draft: Engi
     assistantSection(view, draft, cb),
     modelsSection(view, draft, cb),
     endpointsSection(draft, cb),
-    keysSection(view, cb),
+    keysSection(view, ui, cb),
     voiceSection(view, draft, cb),
     presenceSection(view, draft, cb),
     proactivitySection(view, draft, cb),

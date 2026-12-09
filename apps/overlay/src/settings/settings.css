@@ -75,6 +75,9 @@ button:disabled { opacity: 0.45; cursor: default; }
 .key-state.missing, .key-state.unavailable { color: var(--muted); }
 .key-state.denied { color: var(--error); }
 .key-fix { display: flex; gap: 6px; align-items: center; width: 100%; }
+.key-entry { display: flex; gap: 6px; align-items: center; width: 100%; }
+.key-entry input { flex: 1; }
+.key-note { width: 100%; margin: 0; }
 code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--bg); padding: 3px 6px; border-radius: 4px; overflow-x: auto; }
 .model-details { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
 .badge { font-size: 11px; background: var(--accent); color: #fff; border-radius: 10px; padding: 1px 8px; }

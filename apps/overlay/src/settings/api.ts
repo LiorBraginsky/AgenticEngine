@@ -18,11 +18,11 @@ export type LoadResult =
 
 export type SaveResult = LoadResult | { kind: "invalid"; issues: string[] };
 
-async function call(deps: SettingsApiDeps, init: RequestInit): Promise<Response | null> {
+async function call(deps: SettingsApiDeps, init: RequestInit, path = "/settings"): Promise<Response | null> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), deps.timeoutMs ?? 5000);
   try {
-    return await deps.fetchFn(`${deps.baseUrl}/settings`, {
+    return await deps.fetchFn(`${deps.baseUrl}${path}`, {
       ...init,
       headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${deps.token}` },
       signal: ctrl.signal,
@@ -72,6 +72,33 @@ export async function saveSettings(deps: SettingsApiDeps, settings: EngineSettin
       return { kind: "invalid", issues: issues.length ? issues : ["The engine rejected these settings."] };
     } catch {
       return { kind: "invalid", issues: ["The engine rejected these settings."] };
+    }
+  }
+  if (!res.ok) return { kind: "unreachable" };
+  return toView(res);
+}
+
+export type KeyResult = LoadResult | { kind: "not-stored"; detail: string };
+
+/**
+ * Store one API key in the Keychain through the engine (POST /settings/key).
+ * The value travels only in the request body: never logged, never kept by this module.
+ */
+export async function storeKey(deps: SettingsApiDeps, provider: string, value: string): Promise<KeyResult> {
+  const res = await call(
+    deps,
+    { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ provider, value }) },
+    "/settings/key",
+  );
+  if (res === null) return { kind: "unreachable" };
+  if (res.status === 401) return { kind: "unauthorized" };
+  if (res.status === 422 || res.status === 400) {
+    try {
+      const body = (await res.json()) as { detail?: unknown; error?: unknown };
+      const detail = typeof body.detail === "string" ? body.detail : typeof body.error === "string" ? body.error : "not stored";
+      return { kind: "not-stored", detail };
+    } catch {
+      return { kind: "not-stored", detail: "not stored" };
     }
   }
   if (!res.ok) return { kind: "unreachable" };

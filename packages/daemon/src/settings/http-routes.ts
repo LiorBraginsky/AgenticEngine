@@ -17,6 +17,7 @@ import { parseBaseUrl, roleTarget } from "../models/config.js";
 import type { ModelRole } from "../models/types.js";
 import type { TokenStore } from "../memory/token-store.js";
 import { compatSecretName, type ApiKeyName } from "../secrets/cloud-secrets.js";
+import { secretNameForProvider, type SetResult } from "../secrets/secret-store.js";
 import { PROVIDERS, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS } from "./catalog.js";
 import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
 import { settingsToEnv, type LayerResult } from "./env-layer.js";
@@ -35,6 +36,11 @@ export interface SettingsHttpDeps {
   bootSettings: EngineSettings;
   /** The env the model layer reads (for "running now"). */
   env: Record<string, string | undefined>;
+  /**
+   * Write one provider key to the Keychain (SecretStore.set: value via stdin, read back).
+   * Absent: key entry is off and POST /settings/key answers 404.
+   */
+  setKey?: (name: ApiKeyName, value: string) => Promise<SetResult>;
 }
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -44,8 +50,10 @@ function corsHeaders(origin: string | null): Record<string, string> {
   return isOriginAllowed(origin) ? { "access-control-allow-origin": origin as string, vary: "Origin" } : {};
 }
 
+const KEY_PATH = "/settings/key";
+
 export function isSettingsPath(pathname: string): boolean {
-  return pathname === "/settings";
+  return pathname === "/settings" || pathname === KEY_PATH;
 }
 
 export async function handleSettingsHttp(req: Request, port: number, deps: SettingsHttpDeps): Promise<Response> {
@@ -62,16 +70,63 @@ export async function handleSettingsHttp(req: Request, port: number, deps: Setti
       status: 204,
       headers: {
         ...cors,
-        "access-control-allow-methods": "GET, PUT, OPTIONS",
+        "access-control-allow-methods": "GET, PUT, POST, OPTIONS",
         "access-control-allow-headers": "authorization, content-type",
         "access-control-max-age": "600",
       },
     });
   }
 
-  const res = await route(req, deps);
+  const path = new URL(req.url).pathname;
+  const res = path === KEY_PATH ? await keyRoute(req, deps) : await route(req, deps);
   for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
   return res;
+}
+
+/** Read a JSON body of at most MAX_BODY_BYTES; null when it is too large or not JSON. */
+async function readJson(req: Request): Promise<{ ok: true; body: unknown } | { ok: false; res: Response }> {
+  const declared = Number(req.headers.get("content-length") ?? "0");
+  if (declared > MAX_BODY_BYTES) return { ok: false, res: Response.json({ error: "too_large" }, { status: 413 }) };
+  const text = await req.text();
+  if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) {
+    return { ok: false, res: Response.json({ error: "too_large" }, { status: 413 }) };
+  }
+  try {
+    return { ok: true, body: JSON.parse(text) };
+  } catch {
+    return { ok: false, res: Response.json({ error: "bad_json" }, { status: 400 }) };
+  }
+}
+
+/**
+ * POST /settings/key {provider, value}: store one API key in the Keychain.
+ * The value is never logged, echoed or put in an error; the reply is the settings view,
+ * whose key list shows only the new state.
+ */
+async function keyRoute(req: Request, deps: SettingsHttpDeps): Promise<Response> {
+  if (!deps.tokenStore.verify(req.headers.get("authorization"))) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!deps.setKey) return Response.json({ error: "not_found" }, { status: 404 });
+  if (req.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405 });
+  const read = await readJson(req);
+  if (!read.ok) return read.res;
+  const b = read.body;
+  if (typeof b !== "object" || b === null) return Response.json({ error: "bad_body" }, { status: 400 });
+  const { provider, value } = b as Record<string, unknown>;
+  if (typeof provider !== "string" || typeof value !== "string") {
+    return Response.json({ error: "bad_body" }, { status: 400 });
+  }
+  const name = secretNameForProvider(provider);
+  if (!name.ok) return Response.json({ error: "unknown_provider" }, { status: 400 });
+  const r = await deps.setKey(name.name, value);
+  if (!r.ok) {
+    // r.detail never contains the value (SecretStore contract); log the name only.
+    console.error(`[settings] storing ${name.name} failed: ${r.detail}`);
+    return Response.json({ error: "not_stored", detail: r.detail }, { status: 422 });
+  }
+  console.log(`[settings] stored ${name.name} in the Keychain`);
+  return Response.json(view(deps));
 }
 
 async function route(req: Request, deps: SettingsHttpDeps): Promise<Response> {
@@ -80,19 +135,9 @@ async function route(req: Request, deps: SettingsHttpDeps): Promise<Response> {
   }
   if (req.method === "GET") return Response.json(view(deps));
   if (req.method === "PUT") {
-    const declared = Number(req.headers.get("content-length") ?? "0");
-    if (declared > MAX_BODY_BYTES) return Response.json({ error: "too_large" }, { status: 413 });
-    const text = await req.text();
-    if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) {
-      return Response.json({ error: "too_large" }, { status: 413 });
-    }
-    let body: unknown;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      return Response.json({ error: "bad_json" }, { status: 400 });
-    }
-    const r = deps.settings.save(body);
+    const read = await readJson(req);
+    if (!read.ok) return read.res;
+    const r = deps.settings.save(read.body);
     if (!r.ok) return Response.json({ error: "invalid", issues: r.issues }, { status: 400 });
     return Response.json(view(deps));
   }
@@ -100,17 +145,18 @@ async function route(req: Request, deps: SettingsHttpDeps): Promise<Response> {
 }
 
 /** Keys worth showing: the first-party vendors plus every non-loopback endpoint. */
-function keysFor(s: EngineSettings): { name: ApiKeyName; label: string; setCommand: string }[] {
+function keysFor(s: EngineSettings): { name: ApiKeyName; label: string; provider: string; setCommand: string }[] {
   const cmd = "bun run --cwd packages/daemon keychain-set";
-  const keys: { name: ApiKeyName; label: string; setCommand: string }[] = [
-    { name: "ANTHROPIC_API_KEY", label: "Anthropic", setCommand: `${cmd} anthropic` },
-    { name: "OPENAI_API_KEY", label: "OpenAI", setCommand: `${cmd} openai` },
-    { name: "GOOGLE_API_KEY", label: "Google", setCommand: `${cmd} google` },
+  const row = (name: ApiKeyName, label: string, provider: string) => ({ name, label, provider, setCommand: `${cmd} ${provider}` });
+  const keys = [
+    row("ANTHROPIC_API_KEY", "Anthropic", "anthropic"),
+    row("OPENAI_API_KEY", "OpenAI", "openai"),
+    row("GOOGLE_API_KEY", "Google", "google"),
   ];
   for (const [name, ep] of Object.entries(s.endpoints)) {
     const u = parseBaseUrl(ep.baseUrl);
     if (u.ok && u.value.loopback) continue; // same rule as the model layer: loopback needs no key
-    keys.push({ name: compatSecretName(name), label: name, setCommand: `${cmd} compat:${name}` });
+    keys.push(row(compatSecretName(name), name, `compat:${name}`));
   }
   return keys;
 }
@@ -139,6 +185,8 @@ function view(deps: SettingsHttpDeps) {
       ),
       keys: keysFor(settings).map((k) => ({ ...k, state: deps.keyStatus(k.name) })),
     },
+    /** Keys can be entered on the screen (POST /settings/key). */
+    keyEntry: deps.setKey !== undefined,
     catalog: {
       providers: PROVIDERS,
       voiceModels: VOICE_MODELS,

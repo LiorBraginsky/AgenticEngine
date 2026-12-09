@@ -14,8 +14,8 @@ async function main(): Promise<void> {
   const root = document.getElementById("settings-root");
   if (root === null) return;
   const noToken = (): void =>
-    render(root, null, null, { conn: "no-token", saving: false, dirty: false, issues: [], saved: false }, {
-      edit: () => undefined, save: () => undefined, revert: () => undefined, copy: () => undefined,
+    render(root, null, null, { conn: "no-token", saving: false, dirty: false, issues: [], saved: false, keyNotes: {} }, {
+      edit: () => undefined, save: () => undefined, revert: () => undefined, copy: () => undefined, storeKey: () => undefined,
     });
   let token: string;
   try {

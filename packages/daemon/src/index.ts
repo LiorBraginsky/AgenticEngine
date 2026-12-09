@@ -28,6 +28,7 @@ import { SettingsStore } from "./settings/store.js";
 import { applySettingsUnderEnv, type LayerResult } from "./settings/env-layer.js";
 import { handleSettingsHttp, isSettingsPath, type KeyState } from "./settings/http-routes.js";
 import { resolveSecret, type ApiKeyName } from "./secrets/cloud-secrets.js";
+import { createSecretStore, type SetResult } from "./secrets/secret-store.js";
 
 export const DAEMON_HOST = "127.0.0.1"; // loopback only (ADR-0003 p.3)
 export const DAEMON_PORT = 7777;
@@ -51,6 +52,8 @@ export interface DaemonOptions {
   bootLayer?: LayerResult;
   /** Keychain status seam for tests. */
   keyStatus?: (name: ApiKeyName) => KeyState;
+  /** Keychain writer seam for tests; production uses SecretStore.set (macOS only). */
+  setKey?: (name: ApiKeyName, value: string) => Promise<SetResult>;
 }
 
 const sessions = new Map<string, ProviderSessionState>();
@@ -161,6 +164,7 @@ export function startDaemon(
   const isThreadLive = (id: string): boolean => (liveThreads.get(id) ?? 0) > 0;
   const memoryDeps = { hatch, store, tokenStore, isThreadLive };
   const settingsStore = opts.settings ?? new SettingsStore(dataDir);
+  const secretStore = createSecretStore();
   const settingsDeps = {
     settings: settingsStore,
     tokenStore,
@@ -168,6 +172,8 @@ export function startDaemon(
     bootLayer: opts.bootLayer ?? { applied: [], overriddenByEnv: [] },
     bootSettings: settingsStore.get(),
     env: Bun.env,
+    // Key entry writes the Keychain, so it exists only where the Keychain does.
+    setKey: opts.setKey ?? (process.platform === "darwin" ? (n: ApiKeyName, v: string) => secretStore.set(n, v) : undefined),
   };
 
   // T2.3a: the websocket handler needs the actual bound port (which may differ from

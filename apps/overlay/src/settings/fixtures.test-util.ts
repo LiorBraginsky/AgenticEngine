@@ -23,8 +23,8 @@ export function sampleView(): SettingsView {
         memory: { ref: "anthropic:claude-haiku-5-5", error: null },
       },
       keys: [
-        { name: "ANTHROPIC_API_KEY", label: "Anthropic", setCommand: "bun run --cwd packages/daemon keychain-set anthropic", state: "present" },
-        { name: "GOOGLE_API_KEY", label: "Google", setCommand: "bun run --cwd packages/daemon keychain-set google", state: "missing" },
+        { name: "ANTHROPIC_API_KEY", label: "Anthropic", provider: "anthropic", setCommand: "bun run --cwd packages/daemon keychain-set anthropic", state: "present" },
+        { name: "GOOGLE_API_KEY", label: "Google", provider: "google", setCommand: "bun run --cwd packages/daemon keychain-set google", state: "missing" },
       ],
     },
     catalog: {

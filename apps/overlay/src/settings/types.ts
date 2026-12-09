@@ -56,6 +56,8 @@ export type KeyState = "present" | "missing" | "denied" | "unavailable";
 export interface KeyStatus {
   name: string;
   label: string;
+  /** `keychain-set` / POST /settings/key provider argument. */
+  provider: string;
   setCommand: string;
   state: KeyState;
 }
@@ -75,6 +77,8 @@ export interface SettingsView {
     running: Record<Role, RunningRole>;
     keys: KeyStatus[];
   };
+  /** Keys can be entered on this screen (macOS daemon). */
+  keyEntry?: boolean;
   catalog: {
     providers: ProviderEntry[];
     voiceModels: VoiceModel[];

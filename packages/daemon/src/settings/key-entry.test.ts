@@ -1,0 +1,132 @@
+/**
+ * POST /settings/key: storing an API key from the settings screen. The Keychain writer is
+ * faked; the real one (SecretStore.set, value via stdin + read-back) is covered by
+ * secrets/secret-store.test.ts.
+ */
+import { test, expect, afterEach, spyOn } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { handleSettingsHttp, type SettingsHttpDeps } from "./http-routes.js";
+import { SettingsStore } from "./store.js";
+import { TokenStore } from "../memory/token-store.js";
+import type { ApiKeyName } from "../secrets/cloud-secrets.js";
+import type { SetResult } from "../secrets/secret-store.js";
+
+const SECRET = "sk-ant-test-0123456789abcdef";
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+function setup(writer?: (n: ApiKeyName, v: string) => Promise<SetResult>) {
+  const d = mkdtempSync(join(tmpdir(), "key-entry-"));
+  dirs.push(d);
+  const stored = new Map<string, string>();
+  const tokenStore = new TokenStore(d);
+  const settings = new SettingsStore(d);
+  const deps: SettingsHttpDeps = {
+    settings,
+    tokenStore,
+    keyStatus: (n) => (stored.has(n) ? "present" : "missing"),
+    bootLayer: { applied: [], overriddenByEnv: [] },
+    bootSettings: settings.get(),
+    env: {},
+    setKey:
+      writer ??
+      ((n, v) => {
+        stored.set(n, v);
+        return Promise.resolve({ ok: true });
+      }),
+  };
+  const post = (body: unknown, headers: Record<string, string> = { authorization: `Bearer ${tokenStore.token()}` }) =>
+    handleSettingsHttp(
+      new Request("http://127.0.0.1:7777/settings/key", {
+        method: "POST",
+        headers: { host: "127.0.0.1:7777", ...headers },
+        body: typeof body === "string" ? body : JSON.stringify(body),
+      }),
+      7777,
+      deps,
+    );
+  return { deps, stored, post, token: tokenStore.token() };
+}
+
+test("stores the key under the provider's account and reports it present, without echoing it", async () => {
+  const { post, stored } = setup();
+  const res = await post({ provider: "openai", value: SECRET });
+  expect(res.status).toBe(200);
+  expect(stored.get("OPENAI_API_KEY")).toBe(SECRET);
+  const text = await res.text();
+  expect(text).not.toContain(SECRET);
+  const body = JSON.parse(text) as { keyEntry: boolean; status: { keys: { name: string; state: string }[] } };
+  expect(body.keyEntry).toBe(true);
+  expect(body.status.keys.find((k) => k.name === "OPENAI_API_KEY")?.state).toBe("present");
+});
+
+test("compat:<name> maps to COMPAT_<NAME>_API_KEY", async () => {
+  const { post, stored } = setup();
+  expect((await post({ provider: "compat:deep-seek", value: SECRET })).status).toBe(200);
+  expect(stored.has("COMPAT_DEEP_SEEK_API_KEY")).toBe(true);
+});
+
+test("no token → 401 and nothing is written; a foreign Origin → 403", async () => {
+  const { post, stored, token } = setup();
+  expect((await post({ provider: "openai", value: SECRET }, {})).status).toBe(401);
+  expect((await post({ provider: "openai", value: SECRET }, { authorization: `Bearer ${token}`, origin: "http://evil.example" })).status).toBe(403);
+  expect(stored.size).toBe(0);
+});
+
+test("bad bodies are refused: unknown provider, missing fields, non-JSON", async () => {
+  const { post, stored } = setup();
+  expect((await post({ provider: "acme", value: SECRET })).status).toBe(400);
+  expect((await post({ provider: "openai" })).status).toBe(400);
+  expect((await post("{")).status).toBe(400);
+  expect((await post({ value: SECRET })).status).toBe(400);
+  expect(stored.size).toBe(0);
+});
+
+test("a failed write → 422 with the store's detail; the value is in no log line and no reply", async () => {
+  const logs: string[] = [];
+  const spies = (["log", "error", "warn", "info", "debug"] as const).map((m) =>
+    spyOn(console, m).mockImplementation((...a: unknown[]) => {
+      logs.push(a.map(String).join(" "));
+    }),
+  );
+  try {
+    const { post } = setup(() => Promise.resolve({ ok: false, detail: "write not confirmed by read-back" }));
+    const res = await post({ provider: "anthropic", value: SECRET });
+    expect(res.status).toBe(422);
+    const text = await res.text();
+    expect(text).toContain("read-back");
+    expect(text).not.toContain(SECRET);
+    const ok = setup();
+    await ok.post({ provider: "google", value: SECRET });
+    expect(logs.length).toBeGreaterThan(0);
+    for (const l of logs) expect(l).not.toContain(SECRET);
+  } finally {
+    for (const s of spies) s.mockRestore();
+  }
+});
+
+test("without a Keychain writer (not macOS) the route is off: 404, keyEntry false", async () => {
+  const s = setup();
+  delete s.deps.setKey;
+  expect((await s.post({ provider: "openai", value: SECRET })).status).toBe(404);
+  const get = await handleSettingsHttp(
+    new Request("http://127.0.0.1:7777/settings", { headers: { host: "127.0.0.1:7777", authorization: `Bearer ${s.token}` } }),
+    7777,
+    s.deps,
+  );
+  expect(((await get.json()) as { keyEntry: boolean }).keyEntry).toBe(false);
+});
+
+test("GET on /settings/key → 405", async () => {
+  const s = setup();
+  const res = await handleSettingsHttp(
+    new Request("http://127.0.0.1:7777/settings/key", { headers: { host: "127.0.0.1:7777", authorization: `Bearer ${s.token}` } }),
+    7777,
+    s.deps,
+  );
+  expect(res.status).toBe(405);
+});

@@ -190,3 +190,42 @@ test("restart note appears when the engine says a restart is required", async ()
   await s.c.load();
   expect(s.root.querySelector('[data-note="restart"]')).not.toBeNull();
 });
+
+test("key entry: the value goes only in the POST body, the input is cleared, the row turns present", async () => {
+  const view = sampleView();
+  view.keyEntry = true;
+  const posts: { url: string; body: string; auth: string }[] = [];
+  const fetchFn = (url: string, init?: RequestInit): Promise<Response> => {
+    if (init?.method === "POST") {
+      const headers = init.headers as Record<string, string>;
+      posts.push({ url, body: String(init.body), auth: headers["Authorization"] ?? "" });
+      const keys = view.status.keys.map((k) => (k.name === "GOOGLE_API_KEY" ? { ...k, state: "present" as const } : k));
+      return Promise.resolve(new Response(JSON.stringify({ ...view, status: { ...view.status, keys } }), { status: 200 }));
+    }
+    return Promise.resolve(new Response(JSON.stringify(view), { status: 200 }));
+  };
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root });
+  await c.load();
+  change(root, "replyLanguage", "uk"); // an unsaved edit must survive storing a key
+  const input = q<HTMLInputElement>(root, '[name="key-GOOGLE_API_KEY"]');
+  expect(input.type).toBe("password");
+  input.value = "AIza-test-key";
+  q<HTMLButtonElement>(root, '[data-key="GOOGLE_API_KEY"] [data-action=store-key]').click();
+  expect(input.value).toBe("");
+  for (let i = 0; i < 50 && !root.textContent?.includes("Saved to the Keychain."); i++) await new Promise((res) => setTimeout(res, 0));
+  expect(posts).toHaveLength(1);
+  expect(posts[0]!.url).toBe("http://127.0.0.1:7777/settings/key");
+  expect(JSON.parse(posts[0]!.body)).toEqual({ provider: "google", value: "AIza-test-key" });
+  expect(posts[0]!.auth).toBe("Bearer TOK");
+  expect(q(root, '[data-key="GOOGLE_API_KEY"] .key-state').textContent).toBe("✓ Saved");
+  expect(c.draft()!.voice.replyLanguage).toBe("uk");
+  expect(root.textContent).not.toContain("AIza-test-key");
+});
+
+test("key entry off (not macOS): the keychain-set command is shown instead of an input", async () => {
+  const { root: r } = await loaded();
+  expect(r.querySelector('[name="key-GOOGLE_API_KEY"]')).toBeNull();
+  expect(r.textContent).toContain("keychain-set google");
+});

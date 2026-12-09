@@ -10,6 +10,8 @@ export interface UiState {
   issues: string[];
   /** The last save succeeded and nothing changed since. */
   saved: boolean;
+  /** Per key name: the result of the last "Save key". */
+  keyNotes: Record<string, string>;
 }
 
 export interface Callbacks {
@@ -18,4 +20,6 @@ export interface Callbacks {
   save(): void;
   revert(): void;
   copy(text: string): void;
+  /** Store a key in the Keychain; the input is cleared whatever the outcome. */
+  storeKey(name: string, provider: string, value: string): void;
 }

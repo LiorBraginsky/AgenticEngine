@@ -1,7 +1,7 @@
 /**
  * Settings controller: owns the one draft object, talks to the API, re-renders.
  */
-import { loadSettings, saveSettings, type SettingsApiDeps } from "./api.js";
+import { loadSettings, saveSettings, storeKey, type SettingsApiDeps } from "./api.js";
 import { render, updateActions } from "./render.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 import type { UiState } from "./ui-types.js";
@@ -21,7 +21,7 @@ export interface SettingsController {
 export function createSettingsController(deps: SettingsControllerDeps): SettingsController {
   let view: SettingsView | null = null;
   let draft: EngineSettings | null = null;
-  const ui: UiState = { conn: "connecting", saving: false, dirty: false, issues: [], saved: false };
+  const ui: UiState = { conn: "connecting", saving: false, dirty: false, issues: [], saved: false, keyNotes: {} };
 
   const isDirty = (): boolean => view !== null && draft !== null && JSON.stringify(view.settings) !== JSON.stringify(draft);
 
@@ -44,6 +44,9 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       ui.dirty = false;
       ui.issues = [];
       paint();
+    },
+    storeKey(name: string, provider: string, value: string): void {
+      void doStoreKey(name, provider, value);
     },
     copy(text: string): void {
       const fn = deps.copy ?? ((t: string) => (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.resolve()));
@@ -71,6 +74,23 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     } else if (r.kind === "invalid") {
       ui.issues = r.issues;
     } else {
+      ui.conn = r.kind;
+    }
+    paint();
+  }
+
+  async function doStoreKey(name: string, provider: string, value: string): Promise<void> {
+    ui.keyNotes[name] = "Saving…";
+    paint();
+    const r = await storeKey(deps.api, provider, value);
+    if (r.kind === "ok") {
+      // Only the key list changes: keep unsaved edits in the draft.
+      if (view) view = { ...view, status: { ...view.status, keys: r.view.status.keys } };
+      ui.keyNotes[name] = "Saved to the Keychain.";
+    } else if (r.kind === "not-stored") {
+      ui.keyNotes[name] = `Not saved: ${r.detail}`;
+    } else {
+      ui.keyNotes[name] = "Not saved: the engine is not reachable.";
       ui.conn = r.kind;
     }
     paint();

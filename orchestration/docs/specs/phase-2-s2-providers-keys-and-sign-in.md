@@ -24,8 +24,8 @@ implements: [adr/0019-model-roles-and-provider-layer]
   reuse, ever (ADR-0019 §7): no Claude Pro/Max credentials, no scraped web sessions.
 - **Demo that convinces Lior.** On his Mac, from a clean build and cold start:
   1. One conversation with the brain on Claude (API key).
-  2. The same conversation after `AGENTIC_MODEL_BRAIN` is pointed at the first non-Anthropic
-     option (decision D4).
+  2. The same conversation after `AGENTIC_MODEL_BRAIN` is pointed at a local Ollama model
+     (decision D4).
   3. Then his ChatGPT plan through sign-in, if S2c is ready.
 
   Memory recall and `memory_remember` work in every mode. A `[model-cost]` line appears for each
@@ -163,8 +163,8 @@ A mode is offered as a default only after its real probe passes and the small to
 
 ## Decisions for Lior
 
-- **D4. First non-Anthropic provider** (card in the thread). It sets the order of S2b, S2c and
-  S2d.
+- **D4. First non-Anthropic provider — decided 2026-12-09 (Lior): local model via Ollama.**
+  Order: S2a → S2b (demo on Ollama, loopback, no key) → S2c → S2d.
 - **D5. Accept this spec** (heavy lane), including the S2c flow and its loopback listener.
 - **D6. Register the ChatGPT OAuth client** (only when S2c starts). It needs your OpenAI
   Platform account; I cannot do it.

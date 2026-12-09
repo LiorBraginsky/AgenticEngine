@@ -138,7 +138,8 @@ function upgradeHeaders(extra: Record<string, string>): Record<string, string> {
   return {
     Upgrade: "websocket",
     Connection: "Upgrade",
-    "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+    // A fresh random nonce (RFC 6455 §4.1), built at runtime so no key-like literal is committed.
+    "Sec-WebSocket-Key": Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64"),
     "Sec-WebSocket-Version": "13",
     ...extra,
   };

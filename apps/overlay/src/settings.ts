@@ -45,6 +45,7 @@ async function main(): Promise<void> {
   // Connectors (MCP servers, Phase 3a) live in Settings too; the panel owns its own DOM and
   // re-lists on focus, e.g. after an OAuth sign-in finished in the browser.
   const connectorsRoot = document.getElementById("connectors-root");
+  connectorsRoot?.removeAttribute("hidden");
   const connectors = connectorsRoot
     ? mountConnectorsPanel(connectorsRoot, { api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token } })
     : null;

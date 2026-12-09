@@ -6,6 +6,7 @@ import { test, expect, beforeEach, spyOn } from "bun:test";
 import { createRoleBaseClient, roleCredential } from "./role-client.js";
 import { complete } from "./complete.js";
 import { fakeGoogleFetch } from "./testing/fake-google-fetch.js";
+import { fakeOpenAIResponsesFetch } from "./testing/fake-openai-responses-fetch.js";
 import { _resetMemo } from "../secrets/cloud-secrets.js";
 
 beforeEach(() => _resetMemo());
@@ -48,4 +49,14 @@ test("a broken role config fails every call with the config error and sends noth
   } finally {
     err.mockRestore();
   }
+});
+
+test("AGENTIC_MODEL_BRAIN=openai:<model> builds the OpenAI Responses adapter and calls that model", async () => {
+  const fake = fakeOpenAIResponsesFetch([{ text: "hi from openai" }]);
+  const c = createRoleBaseClient("brain", { env: { AGENTIC_MODEL_BRAIN: "openai:gpt-6-luna" }, apiKey: "sk-test-openai", fetch: fake.fetch, maxRetries: 0 });
+  expect(c.ref).toEqual({ provider: "openai", model: "gpt-6-luna" });
+  const res = await complete(c, { system: "s", messages: [{ role: "user", content: "hi" }], maxTokens: 64 });
+  expect(res).toMatchObject({ ok: true, text: "hi from openai" });
+  expect(fake.requests[0]!.url).toBe("https://api.openai.com/v1/responses");
+  expect(fake.requests[0]!.body["model"]).toBe("gpt-6-luna");
 });

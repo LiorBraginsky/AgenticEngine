@@ -30,6 +30,11 @@ export const PRICE_TABLE: Readonly<Record<string, ModelPrice>> = {
   "google:gemini-3.8-flash": { input: 0.75, output: 3.75, cacheRead: 0.075, cacheWrite: 0 },
   "google:gemini-4-hydrogen": { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
   "google:gemini-3.5-flash-lite": { input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0 },
+  // OpenAI list prices (OpenAI model pages via benchlm.ai, checked 2026-12-09). Cache writes on
+  // the GPT-6 tiers bill 1.25x input; above 272K input tokens the whole request bills higher.
+  "openai:gpt-6-luna": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+  "openai:gpt-6.1-terra": { input: 1, output: 5, cacheRead: 0.05, cacheWrite: 1.25 },
+  "openai:gpt-6.2-sol": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
 };
 
 export function estimateUsd(ref: ModelRef, usage: ModelUsage): number | null {

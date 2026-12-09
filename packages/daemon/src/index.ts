@@ -348,7 +348,10 @@ export function startDaemon(
           })),
         });
 
-        const result = await activeProvider.advance(priorState, inbound);
+        // The provider acks a session_start before its model call (overlay turn timer).
+        const result = await activeProvider.advance(priorState, inbound, {
+          emitEarly: (env) => send(ws, env, false),
+        });
 
         if (!result.ok) {
           console.error("[daemon] provider typed error:", result.error);
@@ -356,26 +359,32 @@ export function startDaemon(
           console.log("[daemon] agent final text:", result.finalText);
         }
 
-        const sid = result.nextState.session_id;
-        if (sid) {
-          // bindSession is called on every advance that returns a sid, but
-          // hydratedCount is only meaningful on the session_start advance (the
-          // first message of a session). For non-session_start messages, the
-          // binding already exists (set during the session_start advance) and
-          // we must NOT overwrite the stored hydratedCount with 0.
-          if (turnThreadId && inbound.type === "session_start") lifecycle.bindSession(sid, turnThreadId, hydratedCount);
-          if (result.nextState.phase === "done") {
-            // ── §7.1 behavioral change: flush the turn to the durable thread,
-            //    THEN drop RAM (was a bare sessions.delete(sid) at index.ts:70).
-            const threadId = lifecycle.threadForSession(sid) ?? turnThreadId;
-            if (threadId) lifecycle.endTurn(threadId, sid, result.nextState.messages);
-            sessions.delete(sid);
-          } else {
-            sessions.set(sid, result.nextState);
-            ws.data.sessionIds.add(sid);
+        // The overlay may already hold an early ack, so the turn's envelopes (session_end)
+        // must go out even if the bookkeeping below throws; otherwise it waits for its turn
+        // timer. The failure is logged (message only, never turn content).
+        try {
+          const sid = result.nextState.session_id;
+          if (sid) {
+            // bindSession is called on every advance that returns a sid, but
+            // hydratedCount is only meaningful on the session_start advance (the
+            // first message of a session). For non-session_start messages, the
+            // binding already exists (set during the session_start advance) and
+            // we must NOT overwrite the stored hydratedCount with 0.
+            if (turnThreadId && inbound.type === "session_start") lifecycle.bindSession(sid, turnThreadId, hydratedCount);
+            if (result.nextState.phase === "done") {
+              // ── §7.1 behavioral change: flush the turn to the durable thread,
+              //    THEN drop RAM (was a bare sessions.delete(sid) at index.ts:70).
+              const threadId = lifecycle.threadForSession(sid) ?? turnThreadId;
+              if (threadId) lifecycle.endTurn(threadId, sid, result.nextState.messages);
+              sessions.delete(sid);
+            } else {
+              sessions.set(sid, result.nextState);
+              ws.data.sessionIds.add(sid);
+            }
           }
+        } catch (err) {
+          console.error("[daemon] post-turn bookkeeping failed:", err instanceof Error ? `${err.name}: ${err.message}` : "non-Error thrown");
         }
-
         for (const out of result.outbound) send(ws, out, injectedMemory);
       },
       async close(ws) {

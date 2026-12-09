@@ -59,3 +59,11 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
   `baseURL: https://api.anthropic.com/v1`, so an `ANTHROPIC_BASE_URL` env var no longer
   redirects the Keychain key (nothing in the repo used it). Proven by a unit test on the wire URL.
   Undo: drop the `baseURL` option.
+- **S2c part 1: ChatGPT plan-usage adapter (heavy lane per spec #139, which Lior accepted).**
+  The adapter is library code only and nothing calls it yet. Sign-in, token storage, refresh and
+  config wiring come in part 2. Decision: it is built on `@ai-sdk/openai` with a fetch layer that
+  rewrites the body (no own Responses client). The plan route needs function tools inside a
+  namespace, no `max_output_tokens`/`temperature`, and no `system` items. Docs used:
+  developers.openai.com/siwc/token-sharing-open-source (checked 2026-12-09). Proof: tests against
+  a fake Responses server. **Unproven live**: this needs a ChatGPT Go/Plus/Pro plan and part 2.
+  Undo: delete `adapters/chatgpt.ts`.

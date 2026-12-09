@@ -79,20 +79,36 @@ class EnergyVAD:
 
 
 class WhisperMLX:
+    """Whisper on MLX. One encoder pass: pick the language among uk/ru/en per utterance, then decode.
+
+    Nothing is locked: each utterance is heard in whatever language it is in (surzhyk, Russian or
+    English all come through). The reply language only nudges a close uk/ru call (prior x3), because
+    Ukrainian with Russian words was often heard as Russian.
+    """
+
+    LANGS = ("uk", "ru", "en")
+
     def __init__(self, repo: str):
-        import mlx_whisper  # noqa: F401  (import here so --help works without the model)
+        import mlx.core as mx
+        from mlx_whisper.transcribe import ModelHolder
 
-        self.repo = repo
-        self._warm()
-
-    def _warm(self) -> None:
+        self.mx = mx
+        self.model = ModelHolder.get_model(repo, mx.float16)
         self.transcribe(np.zeros(IN_RATE // 2, dtype=np.float32))
 
-    def transcribe(self, audio: np.ndarray) -> tuple[str, str]:
-        import mlx_whisper
+    def transcribe(self, audio: np.ndarray, prior: str = "") -> tuple[str, str]:
+        from mlx_whisper.audio import N_FRAMES, log_mel_spectrogram, pad_or_trim
+        from mlx_whisper.decoding import DecodingOptions, decode, detect_language
 
-        out = mlx_whisper.transcribe(audio, path_or_hf_repo=self.repo, temperature=0.0)
-        return str(out.get("text", "")).strip(), str(out.get("language", ""))
+        if audio.size < 1600:
+            return "", ""
+        mel = pad_or_trim(log_mel_spectrogram(audio, n_mels=self.model.dims.n_mels), N_FRAMES, axis=-2)
+        feats = self.model.encoder(mel.astype(self.mx.float16)[None])
+        _, probs = detect_language(self.model, feats)
+        p = {c: probs[0][c] * (3.0 if c == prior else 1.0) for c in self.LANGS}
+        lang = max(p, key=p.get)
+        out = decode(self.model, feats, DecodingOptions(language=lang, temperature=0.0, without_timestamps=True))[0]
+        return out.text.strip(), lang
 
 
 class ParakeetMLX:
@@ -104,7 +120,7 @@ class ParakeetMLX:
         self.model = from_pretrained(repo)
         self.transcribe(np.zeros(IN_RATE // 2, dtype=np.float32))
 
-    def transcribe(self, audio: np.ndarray) -> tuple[str, str]:
+    def transcribe(self, audio: np.ndarray, prior: str = "") -> tuple[str, str]:
         import mlx.core as mx
         from parakeet_mlx.audio import get_logmel
 
@@ -302,6 +318,9 @@ class Session:
         self.reply_task: asyncio.Task | None = None
         self.speaking_until = 0.0
         self.barged = False
+        # The reply language (the page's language select): the voice and the answer stay in it for
+        # the whole session, whatever mix of languages the user speaks.
+        self.reply_lang = "uk"
 
     async def send(self, obj: dict) -> None:
         await self.ws.send(json.dumps(obj))
@@ -309,6 +328,11 @@ class Session:
     async def run(self) -> None:
         async for raw in self.ws:
             msg = json.loads(raw)
+            if "spikeSession" in msg:
+                lang = msg["spikeSession"].get("lang")
+                if lang in ("uk", "ru", "en"):
+                    self.reply_lang = lang
+                continue
             if "spikeConfig" in msg:
                 cfg = msg["spikeConfig"]
                 b = self.args.brain
@@ -351,7 +375,7 @@ class Session:
     async def reply(self, audio: np.ndarray) -> None:
         stages: dict = {}
         t0 = time.monotonic()
-        text, lang = await asyncio.to_thread(self.stt.transcribe, audio)
+        text, heard = await asyncio.to_thread(self.stt.transcribe, audio, self.reply_lang)
         stages["sttMs"] = round((time.monotonic() - t0) * 1000)
         if not text:
             return
@@ -359,10 +383,13 @@ class Session:
         self.history.append({"role": "user", "text": text})
 
         t1 = time.monotonic()
-        lang = detect_lang(text, lang)
+        lang = self.reply_lang
+        stages["heardLang"] = heard or detect_lang(text)
         answer_parts: list[str] = []
         first = True
-        async for sentence in self.brain.sentences(text, self.history[:-1]):
+        names = {"uk": "Ukrainian", "ru": "Russian", "en": "English"}
+        ask = f"{text}\n\n(Reply language: {names[lang]}.)"
+        async for sentence in self.brain.sentences(ask, self.history[:-1]):
             if not answer_parts:
                 stages["llmFirstSentenceMs"] = round((time.monotonic() - t1) * 1000)
             answer_parts.append(sentence)
@@ -395,7 +422,7 @@ class Session:
 async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=4321)
-    ap.add_argument("--stt", choices=sorted(STT), default="parakeet-v3")
+    ap.add_argument("--stt", choices=sorted(STT), default="whisper-turbo")
     ap.add_argument("--tts", choices=sorted(TTS), default="holos")
     ap.add_argument("--brain", default="claude", help="claude | ollama:<model>")
     args = ap.parse_args()

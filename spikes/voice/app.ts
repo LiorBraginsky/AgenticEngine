@@ -389,6 +389,8 @@ async function startGemini(path = "/ws/gemini") {
   ws.onmessage = (e) => {
     const msg = JSON.parse(String(e.data));
     if (msg.setupComplete) {
+      // Local mode: the language select is the reply language; what the user says is not restricted.
+      if (path === "/ws/local") ws.send(JSON.stringify({ spikeSession: { lang: state.lang } }));
       ready = true;
       setState("connected");
       caption("sys", "session started");

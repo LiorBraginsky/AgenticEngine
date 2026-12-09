@@ -11,6 +11,7 @@ import { emit } from "@tauri-apps/api/event";
 import { parsePresencePref, setPresencePref } from "./presence/prefs.js";
 import { EV_PRESENCE_PREF } from "./presence/events.js";
 import { mountConnectorsPanel } from "./connectors/panel.js";
+import { mountVoiceModelsPanel } from "./settings/voice-models-panel.js";
 
 const BASE_URL = "http://127.0.0.1:7777";
 
@@ -49,10 +50,17 @@ async function main(): Promise<void> {
   const connectors = connectorsRoot
     ? mountConnectorsPanel(connectorsRoot, { api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token } })
     : null;
-  await controller.load();
+  // Voice model downloads: its own DOM, polls only while a download runs.
+  const voiceModelsRoot = document.getElementById("voice-models-root");
+  voiceModelsRoot?.removeAttribute("hidden");
+  const voiceModels = voiceModelsRoot
+    ? mountVoiceModelsPanel(voiceModelsRoot, { api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token } })
+    : null;
+  await Promise.all([controller.load(), voiceModels?.refresh()]);
   window.addEventListener("focus", () => {
     void controller.load();
     void connectors?.refresh();
+    void voiceModels?.refresh();
   });
 }
 

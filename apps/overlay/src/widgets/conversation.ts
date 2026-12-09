@@ -37,7 +37,9 @@ export function renderConversation(host: HTMLElement, turns: readonly Turn[], on
   list.className = "text-reply-content conversation";
   const visible = turns.slice(-MAX_VISIBLE_TURNS);
   // Everything before the latest user prompt is history; the latest exchange stays bright.
-  const lastUser = visible.map((t) => t.role).lastIndexOf("user");
+  const roles = visible.map((t) => t.role);
+  // No prompt in view (cut off by the cap): the newest answer is the current one.
+  const lastUser = roles.includes("user") ? roles.lastIndexOf("user") : roles.lastIndexOf("engine");
   visible.forEach((turn, i) => {
     const el = document.createElement("div");
     el.className = `turn turn-${turn.role}`;

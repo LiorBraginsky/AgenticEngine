@@ -112,3 +112,13 @@ describe("ConversationLog", () => {
     expect(log.turns).toEqual([{ role: "engine", text: "b" }]);
   });
 });
+
+test("with no prompt in view, only the newest answer stays bright", () => {
+  const host = makeHost();
+  renderConversation(host, [
+    { role: "engine", text: "a" },
+    { role: "engine", text: "b" },
+    { role: "engine", text: "c" },
+  ]);
+  expect([...host.querySelectorAll(".turn-past")].map((t) => t.textContent)).toEqual(["a", "b"]);
+});

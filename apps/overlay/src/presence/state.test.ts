@@ -95,3 +95,8 @@ describe("presence strip visibility", () => {
     expect(presenceStripVisible(thinking, true, true)).toBe(true);
   });
 });
+
+test("content-shown after a reply-less turn ends thinking but never cuts speech", () => {
+  expect(run([["request-sent", 1], ["content-shown", 2]]).state).toBe("idle");
+  expect(run([["speak-start", 1], ["content-shown", 2]]).state).toBe("speaking");
+});

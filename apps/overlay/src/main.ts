@@ -394,7 +394,8 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
             // No cancel card is showing — tear down immediately, and end the widget's
             // "thinking" presence (otherwise its busy clock keeps ticking while hidden).
             hideWidgetWindow().catch(() => {/* ignore */});
-            emitTo(WIDGET_LABEL, EV_PRESENCE, { type: "settled" }).catch(() => {/* ignore */});
+            // content-shown (not settled): ends thinking but keeps voice speaking/listening.
+            emitTo(WIDGET_LABEL, EV_PRESENCE, { type: "content-shown" }).catch(() => {/* ignore */});
             lastRenderKind = undefined;
           }
           // For "cancelled": keep lastRenderKind so the EV_CANCEL hide callback

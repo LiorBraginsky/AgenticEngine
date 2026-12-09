@@ -74,6 +74,8 @@ function renderPresence(): void {
 function presenceEvent(event: PresenceEvent): void {
   const before = presenceModel.state;
   presenceModel = reducePresence(presenceModel, event, Date.now());
+  // A turn that ended without a reply leaves loader mode: nothing is being waited for.
+  if (currentMode === "loader" && presenceModel.state !== "thinking") currentMode = undefined;
   renderPresence();
   if (presenceModel.state === "thinking" && presenceTick === undefined) {
     // 1 s tick only while thinking, to move "Thinking…" → "Still working · 0:42".
@@ -299,6 +301,8 @@ async function showOnboarding(): Promise<void> {
   const win = getCurrentWindow();
   try {
     const monitor = await currentMonitor();
+    // A request may have taken the window over while we waited: don't move or reshow it.
+    if (currentMode !== "onboarding") return;
     if (monitor !== null) {
       const sf = monitor.scaleFactor;
       const x = monitor.workArea.position.x / sf + (monitor.workArea.size.width / sf - WIDGET_WIDTH_LOGICAL) / 2;
@@ -308,6 +312,7 @@ async function showOnboarding(): Promise<void> {
   } catch {
     // Keep the configured position if the monitor can't be read.
   }
+  if (currentMode !== "onboarding") return;
   await win.setAlwaysOnTop(true);
   await win.show();
 }

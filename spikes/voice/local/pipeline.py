@@ -168,7 +168,7 @@ class WhisperMLX:
     """Whisper on MLX. One encoder pass: pick the language among uk/ru/en per utterance, then decode.
 
     Nothing is locked: each utterance is heard in whatever language it is in (surzhyk, Russian or
-    English all come through). The reply language only nudges a close uk/ru call (prior x3), because
+    English all come through). The reply language nudges a close call (prior x6), because
     Ukrainian with Russian words was often heard as Russian.
     """
 
@@ -191,7 +191,10 @@ class WhisperMLX:
         mel = pad_or_trim(log_mel_spectrogram(audio, n_mels=self.model.dims.n_mels), N_FRAMES, axis=-2)
         feats = self.model.encoder(mel.astype(self.mx.float16)[None])
         _, probs = detect_language(self.model, feats)
-        p = {c: probs[0][c] * (3.0 if c == prior else 1.0) for c in self.LANGS}
+        # x6: Lior's Russian run (2026-12-09) heard "Когда у меня звонок с Даной?" as English nonsense
+        # at x3. Clear English still wins (its probability is near 1), mixed or short phrases lean
+        # to the session's language.
+        p = {c: probs[0][c] * (6.0 if c == prior else 1.0) for c in self.LANGS}
         lang = max(p, key=p.get)
         out = decode(self.model, feats, DecodingOptions(language=lang, temperature=0.0, without_timestamps=True))[0]
         return out.text.strip(), lang

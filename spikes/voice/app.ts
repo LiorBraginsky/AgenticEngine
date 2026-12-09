@@ -112,6 +112,19 @@ function scoreHeard(row: Row, heard: string) {
   renderScript();
 }
 
+/** The last user turn is being continued: rewind the script and the history by one turn. */
+function undoLastTurn() {
+  const row = [...state.rows].reverse().find((r) => r.heard !== undefined);
+  if (state.script.lang && row && state.script.i > 0) {
+    state.script.i -= 1;
+    row.said = row.kind = row.heard = row.wer = undefined;
+    renderScript();
+  }
+  while (state.history.at(-1)?.role === "assistant") state.history.pop();
+  if (state.history.at(-1)?.role === "user") state.history.pop();
+  caption("sys", "continuing the previous phrase");
+}
+
 async function api<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(path, {
     method: "POST",
@@ -495,11 +508,14 @@ async function startGemini(path = "/ws/gemini") {
     if (sc.interrupted) {
       flush();
       // Local mode: the sidecar says how much voice it heard before cutting in; playback stops here at once.
-      const voiceMs = (msg.spikeBarge as { voiceMs?: number } | undefined)?.voiceMs;
-      if (voiceMs !== undefined) {
-        meters.currentRow().bargeStopMs = voiceMs;
+      const barge = msg.spikeBarge as { voiceMs?: number; continued?: boolean } | undefined;
+      if (barge?.voiceMs !== undefined) {
+        meters.currentRow().bargeStopMs = barge.voiceMs;
         render();
       }
+      // The sidecar took the previous turn back: the user was still talking. Its transcript will
+      // come again, joined with the rest, so un-score it and drop it from the history.
+      if (barge?.continued) undoLastTurn();
     }
     if (sc.inputTranscription?.text) {
       caption("user", sc.inputTranscription.text);

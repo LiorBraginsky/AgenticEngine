@@ -1,5 +1,5 @@
-import { classifyTool, ShowColorPickerResult } from "@agentic/protocol";
-import type { Envelope, ColorPickerPrimitive, ColorSwatch } from "@agentic/protocol";
+import { classifyTool, ShowAppArgs, ShowColorPickerResult } from "@agentic/protocol";
+import type { AppPayload, Envelope, ColorPickerPrimitive, ColorSwatch } from "@agentic/protocol";
 
 type ToolCall = Extract<Envelope, { type: "tool_call" }>;
 type ToolResult = Extract<Envelope, { type: "tool_result" }>;
@@ -43,6 +43,33 @@ export function decideTextRender(call: ToolCall, confirmedSessionId: string | un
   // Narrow the payload to show_text before reading args (type-safe access).
   const content = call.payload.args.text.content;
   return { kind: "render-text", content };
+}
+
+export type AppRenderDecision =
+  | { kind: "render-app"; app: AppPayload }
+  | { kind: "ignore" };
+
+/**
+ * Display-only decider for show_app tool_calls (Phase 3a D4). Parallel to decideTextRender.
+ * The envelope was already parsed at the socket boundary, but the app is about to be handed to
+ * an iframe host, so the args are RE-VALIDATED here (ShowAppArgs.safeParse): https-only CSP
+ * origins, html size bound, connector id shape. Anything malformed is ignored.
+ * NEVER throws (gotcha #9 discipline).
+ */
+export function decideAppRender(call: ToolCall, confirmedSessionId: string | undefined): AppRenderDecision {
+  try {
+    if (confirmedSessionId === undefined || call.session_id !== confirmedSessionId) {
+      return { kind: "ignore" };
+    }
+    if (call.payload.tool !== "show_app") {
+      return { kind: "ignore" };
+    }
+    const parsed = ShowAppArgs.safeParse(call.payload.args);
+    if (!parsed.success) return { kind: "ignore" };
+    return { kind: "render-app", app: parsed.data.app };
+  } catch {
+    return { kind: "ignore" };
+  }
 }
 
 export function buildToolResult(session_id: string, call_id: string, picked: ColorSwatch): ToolResult {

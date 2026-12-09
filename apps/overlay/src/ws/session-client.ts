@@ -22,8 +22,8 @@
  * buildSessionStart, routeInbound, SessionContext + the option/result types.
  */
 
-import type { Envelope, ColorPickerPrimitive, ColorSwatch } from "@agentic/protocol";
-import { decideRender, decideTextRender, buildToolResult, buildToolCancel } from "./tool-call-handler.js";
+import type { AppPayload, Envelope, ColorPickerPrimitive, ColorSwatch } from "@agentic/protocol";
+import { decideRender, decideTextRender, decideAppRender, buildToolResult, buildToolCancel } from "./tool-call-handler.js";
 
 export const WS_URL = "ws://127.0.0.1:7777";
 
@@ -83,6 +83,9 @@ export interface RunSessionOptions {
   /** Called when a show_text tool_call arrives (display-only path).
    *  The promise stays open until session_end resolves it. */
   onShowText?: (content: string) => void;
+  /** Called when a show_app tool_call arrives (Phase 3a D4, display-only). The daemon sends it
+   *  BEFORE the turn's show_text, so a turn can carry both: app first, then the text reply. */
+  onShowApp?: (app: AppPayload) => void;
   /**
    * Fired right after session_start is sent — frontend-only in-flight signal
    * for the thinking loader. NOT a wire event; NOT a protocol change.
@@ -194,6 +197,12 @@ export function routeInbound(env: Envelope, ctx: SessionContext): void {
     if (textDecision.kind === "render-text") {
       ctx.disarmTimeout();
       ctx.options.onShowText?.(textDecision.content);
+      return;
+    }
+    const appDecision = decideAppRender(env, ctx.confirmedSessionId);
+    if (appDecision.kind === "render-app") {
+      ctx.disarmTimeout();
+      ctx.options.onShowApp?.(appDecision.app);
     }
     return;
   }

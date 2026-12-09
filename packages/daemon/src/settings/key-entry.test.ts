@@ -64,8 +64,13 @@ test("stores the key under the provider's account and reports it present, withou
   expect(body.status.keys.find((k) => k.name === "OPENAI_API_KEY")?.state).toBe("present");
 });
 
-test("compat:<name> maps to COMPAT_<NAME>_API_KEY", async () => {
-  const { post, stored } = setup();
+test("compat:<name> maps to COMPAT_<NAME>_API_KEY, only for an endpoint in settings", async () => {
+  const { post, stored, deps } = setup();
+  expect((await post({ provider: "compat:deep-seek", value: SECRET })).status).toBe(400);
+  const settingsWithEndpoint = () =>
+    deps.settings.save({ endpoints: { "deep-seek": { baseUrl: "https://api.deepseek.com/v1", profile: "generic" } } }).ok;
+  const s = settingsWithEndpoint();
+  expect(s).toBe(true);
   expect((await post({ provider: "compat:deep-seek", value: SECRET })).status).toBe(200);
   expect(stored.has("COMPAT_DEEP_SEEK_API_KEY")).toBe(true);
 });
@@ -86,7 +91,7 @@ test("bad bodies are refused: unknown provider, missing fields, non-JSON", async
   expect(stored.size).toBe(0);
 });
 
-test("a failed write → 422 with the store's detail; the value is in no log line and no reply", async () => {
+test("a failed write → 422 with a fixed message; the value is in no log line and no reply", async () => {
   const logs: string[] = [];
   const spies = (["log", "error", "warn", "info", "debug"] as const).map((m) =>
     spyOn(console, m).mockImplementation((...a: unknown[]) => {
@@ -98,7 +103,7 @@ test("a failed write → 422 with the store's detail; the value is in no log lin
     const res = await post({ provider: "anthropic", value: SECRET });
     expect(res.status).toBe(422);
     const text = await res.text();
-    expect(text).toContain("read-back");
+    expect(text).toContain("Keychain did not accept");
     expect(text).not.toContain(SECRET);
     const ok = setup();
     await ok.post({ provider: "google", value: SECRET });
@@ -129,4 +134,40 @@ test("GET on /settings/key → 405", async () => {
     s.deps,
   );
   expect(res.status).toBe(405);
+});
+
+test("a chunked body over 64 KB without Content-Length → 413", async () => {
+  const { deps, token } = setup();
+  const big = new TextEncoder().encode(JSON.stringify({ provider: "openai", value: "x".repeat(70_000) }));
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      for (let i = 0; i < big.length; i += 8192) c.enqueue(big.slice(i, i + 8192));
+      c.close();
+    },
+  });
+  const res = await handleSettingsHttp(
+    new Request("http://127.0.0.1:7777/settings/key", {
+      method: "POST",
+      headers: { host: "127.0.0.1:7777", authorization: `Bearer ${token}` },
+      body,
+    }),
+    7777,
+    deps,
+  );
+  expect(res.status).toBe(413);
+});
+
+test("concurrent writes run one at a time", async () => {
+  let active = 0;
+  let maxActive = 0;
+  const { post } = setup(async () => {
+    active++;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((r) => setTimeout(r, 5));
+    active--;
+    return { ok: true };
+  });
+  const rs = await Promise.all([post({ provider: "openai", value: SECRET }), post({ provider: "google", value: SECRET })]);
+  expect(rs.map((r) => r.status)).toEqual([200, 200]);
+  expect(maxActive).toBe(1);
 });

@@ -85,14 +85,33 @@ export async function handleSettingsHttp(req: Request, port: number, deps: Setti
 
 /** Read a JSON body of at most MAX_BODY_BYTES; null when it is too large or not JSON. */
 async function readJson(req: Request): Promise<{ ok: true; body: unknown } | { ok: false; res: Response }> {
+  const tooLarge = { ok: false as const, res: Response.json({ error: "too_large" }, { status: 413 }) };
   const declared = Number(req.headers.get("content-length") ?? "0");
-  if (declared > MAX_BODY_BYTES) return { ok: false, res: Response.json({ error: "too_large" }, { status: 413 }) };
-  const text = await req.text();
-  if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) {
-    return { ok: false, res: Response.json({ error: "too_large" }, { status: 413 }) };
+  if (declared > MAX_BODY_BYTES) return tooLarge;
+  // Count bytes as they arrive, so a chunked body without Content-Length is cut off too.
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  if (req.body) {
+    const reader = req.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_BODY_BYTES) {
+        await reader.cancel();
+        return tooLarge;
+      }
+      chunks.push(value);
+    }
+  }
+  const bytes = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    bytes.set(c, off);
+    off += c.byteLength;
   }
   try {
-    return { ok: true, body: JSON.parse(text) };
+    return { ok: true, body: JSON.parse(new TextDecoder().decode(bytes)) };
   } catch {
     return { ok: false, res: Response.json({ error: "bad_json" }, { status: 400 }) };
   }
@@ -103,6 +122,8 @@ async function readJson(req: Request): Promise<{ ok: true; body: unknown } | { o
  * The value is never logged, echoed or put in an error; the reply is the settings view,
  * whose key list shows only the new state.
  */
+let keyWrites: Promise<void> = Promise.resolve();
+
 async function keyRoute(req: Request, deps: SettingsHttpDeps): Promise<Response> {
   if (!deps.tokenStore.verify(req.headers.get("authorization"))) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -117,13 +138,18 @@ async function keyRoute(req: Request, deps: SettingsHttpDeps): Promise<Response>
   if (typeof provider !== "string" || typeof value !== "string") {
     return Response.json({ error: "bad_body" }, { status: 400 });
   }
+  // Only the keys the screen lists: the first-party vendors and the endpoints in settings.
+  const listed = keysFor(deps.settings.get()).some((k) => k.provider === provider);
   const name = secretNameForProvider(provider);
-  if (!name.ok) return Response.json({ error: "unknown_provider" }, { status: 400 });
-  const r = await deps.setKey(name.name, value);
+  if (!listed || !name.ok) return Response.json({ error: "unknown_provider", detail: "unknown provider" }, { status: 400 });
+  // One Keychain write at a time: the read-back must see this write, not a concurrent one.
+  const run = keyWrites.then(() => deps.setKey?.(name.name, value) ?? Promise.resolve({ ok: false, detail: "off" } as SetResult));
+  keyWrites = run.then(() => undefined, () => undefined);
+  const r = await run;
   if (!r.ok) {
     // r.detail never contains the value (SecretStore contract); log the name only.
     console.error(`[settings] storing ${name.name} failed: ${r.detail}`);
-    return Response.json({ error: "not_stored", detail: r.detail }, { status: 422 });
+    return Response.json({ error: "not_stored", detail: "the Keychain did not accept the key" }, { status: 422 });
   }
   console.log(`[settings] stored ${name.name} in the Keychain`);
   return Response.json(view(deps));

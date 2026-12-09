@@ -37,7 +37,8 @@ async function main(): Promise<void> {
     // Presence repaints live in the panel and widget (and their local copy stays in step).
     onSaved: (settings) => {
       const pref = setPresencePref(localStorage, parsePresencePref(settings.presence));
-      void emit(EV_PRESENCE_PREF, pref);
+      // source:"engine": the Engine already has it, so the panel must not push it back.
+      void emit(EV_PRESENCE_PREF, { ...pref, source: "engine" });
     },
   });
   await controller.load();

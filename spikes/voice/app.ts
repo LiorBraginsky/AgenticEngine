@@ -7,6 +7,11 @@
  * No audio is stored. "Download results" saves timings and captions as JSON.
  */
 
+import phraseFile from "./phrases.json";
+
+type Phrase = { kind: string; text: string };
+const PHRASES = phraseFile as unknown as Record<string, Phrase[]>;
+
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const token = new URLSearchParams(location.hash.slice(1)).get("t") ?? "";
 
@@ -21,6 +26,10 @@ type Row = {
   bargeStopMs?: number;
   verdict?: string;
   stages?: Record<string, number>;
+  said?: string;
+  kind?: string;
+  heard?: string;
+  wer?: number;
   at: string;
 };
 
@@ -32,7 +41,63 @@ const state = {
   echoEvents: 0,
   usage: [] as unknown[],
   stop: null as null | (() => void),
+  script: { lang: "", i: 0 },
 };
+
+// ---- script mode: read phrases from phrases.json, score each heard transcript by word error rate.
+
+function words(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[’ʼ]/g, "'")
+    .replace(/ё/g, "е")
+    .replace(/[^\p{L}\p{N}' ]+/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+/** Word error rate: word-level edit distance divided by the number of words said. */
+function wordErrorRate(said: string, heard: string): number {
+  const r = words(said);
+  const h = words(heard);
+  let d = Array.from({ length: h.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= r.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= h.length; j++) {
+      next[j] = Math.min(d[j] + 1, next[j - 1] + 1, d[j - 1] + (r[i - 1] === h[j - 1] ? 0 : 1));
+    }
+    d = next;
+  }
+  return d[h.length] / Math.max(1, r.length);
+}
+
+function scriptPhrase(): Phrase | undefined {
+  return PHRASES[state.script.lang]?.[state.script.i];
+}
+
+function renderScript() {
+  const list = PHRASES[state.script.lang] ?? [];
+  const p = scriptPhrase();
+  $("script-phrase").textContent = state.script.lang ? (p ? p.text : "Done: download the results.") : "";
+  $("script-progress").textContent = state.script.lang ? `${Math.min(state.script.i + 1, list.length)} / ${list.length}` : "";
+  const scored = state.rows.filter((r) => r.wer !== undefined && r.kind === "plain");
+  const mean = scored.reduce((a, r) => a + (r.wer ?? 0), 0) / Math.max(1, scored.length);
+  $("script-score").textContent = scored.length
+    ? `Plain phrases: word error rate ${(mean * 100).toFixed(1)}% over ${scored.length}. Numbers, surzhyk and mixed phrases: mark them understood ✓ or wrong ✗.`
+    : "";
+}
+
+/** A user turn was transcribed: attach the phrase being read and move to the next one. */
+function scoreHeard(row: Row, heard: string) {
+  const p = scriptPhrase();
+  if (!p) return;
+  row.said = p.text;
+  row.kind = p.kind;
+  row.heard = heard;
+  row.wer = Math.round(wordErrorRate(p.text, heard) * 100) / 100;
+  state.script.i += 1;
+  renderScript();
+}
 
 async function api<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(path, {
@@ -98,7 +163,7 @@ function render() {
       .reverse()
       .map((r) => {
         const tr = document.createElement("tr");
-        for (const v of [r.n, r.vendor, r.lang, r.latencyMs, r.tool, r.brainMs, r.bargeStopMs, r.verdict]) {
+        for (const v of [r.n, r.vendor, r.lang, r.latencyMs, r.tool, r.brainMs, r.bargeStopMs, r.verdict, r.said, r.heard, r.wer]) {
           const td = document.createElement("td");
           td.textContent = v === undefined ? "" : String(v);
           tr.append(td);
@@ -423,7 +488,14 @@ async function startGemini(path = "/ws/gemini") {
         render();
       }
     }
-    if (sc.inputTranscription?.text) caption("user", sc.inputTranscription.text);
+    if (sc.inputTranscription?.text) {
+      caption("user", sc.inputTranscription.text);
+      // The local sidecar sends one whole transcript per turn, so it can be scored as is.
+      if (path === "/ws/local" && state.script.lang) {
+        scoreHeard(meters.beginTurn(), sc.inputTranscription.text);
+        render();
+      }
+    }
     if (sc.outputTranscription?.text) caption("assistant", sc.outputTranscription.text);
     for (const part of sc.modelTurn?.parts ?? []) {
       const d = part.inlineData;
@@ -470,6 +542,14 @@ $("start").addEventListener("click", async () => {
   }
 });
 $("stop").addEventListener("click", () => state.stop?.());
+$("script").addEventListener("change", () => {
+  state.script = { lang: ($("script") as HTMLSelectElement).value, i: 0 };
+  renderScript();
+});
+$("script-skip").addEventListener("click", () => {
+  state.script.i += 1;
+  renderScript();
+});
 $("mark-ok").addEventListener("click", () => {
   const r = state.rows.at(-1);
   if (r) r.verdict = "ok";

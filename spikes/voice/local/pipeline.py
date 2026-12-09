@@ -221,7 +221,9 @@ class FastThenWhisper:
 
     def transcribe(self, audio: np.ndarray, prior: str = "") -> tuple[str, str]:
         text, _ = self.fast.transcribe(audio)
-        if not re.search("[а-яіїєґё]", text.lower()) and re.search("[a-z]", text.lower()):
+        low = text.lower()
+        # Parakeet sometimes emits <unk> tokens for speech it cannot place: never take that as English.
+        if "<unk>" not in low and not re.search("[а-яіїєґё]", low) and re.search("[a-z]", low):
             return text, "en"
         return self.whisper.transcribe(audio, prior)
 

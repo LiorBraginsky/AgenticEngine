@@ -43,6 +43,16 @@
       out <span class="meter" id="out-meter"><i></i></span>
       <span id="live"></span>
     </fieldset>
+    <fieldset>
+      <legend>Script (local mode): read the phrase, the page scores what was heard</legend>
+      <label>Phrases
+        <select id="script"><option value="">off</option><option>uk</option><option>en</option><option>ru</option></select>
+      </label>
+      <button id="script-skip">Skip</button>
+      <span id="script-progress"></span>
+      <div id="script-phrase" style="font-size: 22px; margin: 8px 0"></div>
+      <div id="script-score"></div>
+    </fieldset>
     <div id="captions"></div>
     <fieldset>
       <legend>Turns (latency = your last voice frame → first assistant audio)</legend>
@@ -51,7 +61,7 @@
       <button id="mark-echo">Log: it heard itself (echo)</button>
       <button id="download">Download results</button>
       <table>
-        <thead><tr><th>#</th><th>vendor</th><th>lang</th><th>latency ms</th><th>tool</th><th>brain ms</th><th>barge-in stop ms</th><th>verdict</th></tr></thead>
+        <thead><tr><th>#</th><th>vendor</th><th>lang</th><th>latency ms</th><th>tool</th><th>brain ms</th><th>barge-in stop ms</th><th>verdict</th><th>said</th><th>heard</th><th>WER</th></tr></thead>
         <tbody id="turns"></tbody>
       </table>
     </fieldset>

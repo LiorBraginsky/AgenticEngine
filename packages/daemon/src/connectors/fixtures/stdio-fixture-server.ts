@@ -18,6 +18,8 @@
  * then type JSON-RPC lines on stdin.
  */
 
+/** Absolute path of this script, for spawning it with `bun`. */
+export const FIXTURE_SERVER_PATH = import.meta.path;
 export const FIXTURE_APP_URI = "ui://fixture/dashboard";
 export const FIXTURE_APP_HTML = "<!doctype html><html><body><h1>Fixture dashboard</h1></body></html>";
 

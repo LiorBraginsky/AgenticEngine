@@ -1,10 +1,11 @@
 /**
  * One place that turns a role into a ready ModelClient: role config → vendor adapter →
- * cost recording (Phase 2 S1, S2b). A new vendor adds one entry to BUILDERS.
+ * cost recording (Phase 2 S1, S2b, S2d). A new vendor adds one entry to BUILDERS.
  */
 import type { ModelClient, ModelRole } from "./types.js";
 import { createAnthropicModelClient } from "./adapters/anthropic.js";
 import { createOpenAICompatModelClient } from "./adapters/openai-compat.js";
+import { createGoogleModelClient } from "./adapters/google.js";
 import { roleTarget, type RoleTarget, type SupportedProvider } from "./config.js";
 import { withCostRecording } from "./cost.js";
 import { resolveSecret, type ResolveOpts } from "../secrets/cloud-secrets.js";
@@ -30,12 +31,25 @@ const BUILDERS: Readonly<Record<SupportedProvider, (target: RoleTarget, transpor
     if (!t.endpoint) throw new Error("[models] openai-compat target without an endpoint"); // config guarantees one
     return createOpenAICompatModelClient({ ...transport, ref: t.ref, endpoint: t.endpoint, secret: t.secret, tools: t.tools });
   },
+  google: (t, transport) => createGoogleModelClient({ ...transport, model: t.ref.model }),
 };
+
+/** A role whose config is unusable: every call fails with the config error, nothing is sent. */
+function misconfiguredClient(target: RoleTarget, detail: string): ModelClient {
+  return {
+    ref: target.ref,
+    capabilities: { tools: false, streaming: true, promptCaching: false },
+    async *stream() {
+      yield { type: "error", kind: "bad_request", detail };
+    },
+  };
+}
 
 /** The role's adapter without cost recording (for callers that wrap it themselves). */
 export function createRoleBaseClient(role: ModelRole, opts: RoleClientOptions = {}): ModelClient {
   const { model, env, ...transport } = opts;
   let target = roleTarget(role, env);
+  if (target.configError !== undefined) return misconfiguredClient(target, target.configError);
   if (model) target = { ...target, ref: { ...target.ref, model } };
   return BUILDERS[target.ref.provider as SupportedProvider](target, transport);
 }
@@ -52,7 +66,8 @@ export function roleCredential(
   env?: Record<string, string | undefined>,
   resolverOpts?: ResolveOpts,
 ): RoleCredential {
-  const { secret } = roleTarget(role, env);
+  const { secret, configError } = roleTarget(role, env);
+  if (configError !== undefined) return { ok: false, fixHint: configError };
   if (secret === null) return { ok: true };
   const r = resolveSecret(secret, resolverOpts);
   return r.ok ? { ok: true, apiKey: r.key } : { ok: false, fixHint: r.fixHint };

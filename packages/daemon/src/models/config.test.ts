@@ -1,7 +1,7 @@
 import { test, expect, spyOn, describe, beforeEach } from "bun:test";
 
 const roleSecretName = (role: "brain" | "memory", env: Record<string, string>) => roleTarget(role, env).secret;
-import { roleModelRef, roleTarget, parseModelRef, parseBaseUrl, DEFAULT_ROLE_MODELS, _resetConfigErrorLog } from "./config.js";
+import { roleModelRef, roleTarget, parseModelRef, parseBaseUrl, DEFAULT_ROLE_MODELS, UNCONFIGURED_REF, _resetConfigErrorLog } from "./config.js";
 
 // Config errors log once per process; each test starts with a clean slate.
 beforeEach(() => _resetConfigErrorLog());
@@ -17,12 +17,16 @@ test("AGENTIC_MODEL_BRAIN=provider:model overrides the brain only", () => {
   expect(roleModelRef("memory", env)).toEqual(DEFAULT_ROLE_MODELS.memory);
 });
 
-test("invalid or unsupported values fall back to the default with a named error (never throw)", () => {
+// Lior 2026-12-09: a broken config turns the role off; it never falls back to another vendor
+// (a user who chose a local model must not have prompts sent to the cloud).
+test("invalid or unsupported values turn the role off with a named error (no fallback, never throw)", () => {
   const err = spyOn(console, "error").mockImplementation(() => {});
   try {
-    expect(roleModelRef("brain", { AGENTIC_MODEL_BRAIN: "no-colon" })).toEqual(DEFAULT_ROLE_MODELS.brain);
-    expect(roleModelRef("brain", { AGENTIC_MODEL_BRAIN: "acme:some-model" })).toEqual(DEFAULT_ROLE_MODELS.brain);
-    expect(roleModelRef("brain", { AGENTIC_MODEL_BRAIN: "anthropic:bad model;rm" })).toEqual(DEFAULT_ROLE_MODELS.brain);
+    for (const raw of ["no-colon", "acme:some-model", "anthropic:bad model;rm"]) {
+      const t = roleTarget("brain", { AGENTIC_MODEL_BRAIN: raw });
+      expect(t).toMatchObject({ ref: UNCONFIGURED_REF, secret: null, tools: false });
+      expect(t.configError).toContain("AGENTIC_MODEL_BRAIN is invalid");
+    }
     expect(err).toHaveBeenCalledTimes(3);
     expect(String(err.mock.calls[0]?.[0])).toContain("AGENTIC_MODEL_BRAIN");
   } finally {
@@ -111,13 +115,16 @@ describe("roleTarget (S2b)", () => {
     expect(roleModelRef("memory", env)).toEqual({ provider: "openai-compat", model: "deepseek-chat", endpoint: "deep-seek" });
   });
 
-  test("missing or unsafe base URL falls back to the default with a named error", () => {
+  test("missing or unsafe base URL (incl. localhost) turns the role off: no secret, no fallback to Anthropic", () => {
     const err = spyOn(console, "error").mockImplementation(() => {});
     try {
-      expect(roleTarget("brain", { AGENTIC_MODEL_BRAIN: "openai-compat:qwen3:8b@ollama" }).ref).toEqual(DEFAULT_ROLE_MODELS.brain);
+      expect(roleTarget("brain", { AGENTIC_MODEL_BRAIN: "openai-compat:qwen3:8b@ollama" })).toMatchObject({ ref: UNCONFIGURED_REF, secret: null });
       expect(
         roleTarget("brain", { AGENTIC_MODEL_BRAIN: "openai-compat:qwen3:8b@ollama", AGENTIC_PROVIDER_OLLAMA_BASE_URL: "http://10.0.0.2/v1" }).ref,
-      ).toEqual(DEFAULT_ROLE_MODELS.brain);
+      ).toEqual(UNCONFIGURED_REF);
+      expect(
+        roleTarget("brain", { AGENTIC_MODEL_BRAIN: "openai-compat:qwen3:8b@ollama", AGENTIC_PROVIDER_OLLAMA_BASE_URL: "http://localhost:11434/v1" }).configError,
+      ).toContain("AGENTIC_PROVIDER_OLLAMA_BASE_URL");
       expect(String(err.mock.calls[0]?.[0])).toContain("AGENTIC_PROVIDER_OLLAMA_BASE_URL is not set");
       expect(String(err.mock.calls[1]?.[0])).toContain("AGENTIC_PROVIDER_OLLAMA_BASE_URL: must be https://");
     } finally {
@@ -153,10 +160,23 @@ describe("endpoint profiles (S2b)", () => {
     expect(roleTarget("brain", { ...base, AGENTIC_PROVIDER_LM_STUDIO_PROFILE: "ollama" }).endpoint?.profile).toBe("ollama");
     const err = spyOn(console, "error").mockImplementation(() => {});
     try {
-      expect(roleTarget("brain", { ...base, AGENTIC_PROVIDER_LM_STUDIO_PROFILE: "vllm" }).ref).toEqual(DEFAULT_ROLE_MODELS.brain);
+      expect(roleTarget("brain", { ...base, AGENTIC_PROVIDER_LM_STUDIO_PROFILE: "vllm" }).ref).toEqual(UNCONFIGURED_REF);
       expect(String(err.mock.calls[0]?.[0])).toContain("AGENTIC_PROVIDER_LM_STUDIO_PROFILE");
     } finally {
       err.mockRestore();
     }
+  });
+});
+
+describe("Google (S2d)", () => {
+  test("google:<model> parses, takes no @endpoint, and needs GOOGLE_API_KEY with tools on", () => {
+    expect(parseModelRef("google:gemini-3.8-flash")).toEqual({ ok: true, value: { provider: "google", model: "gemini-3.8-flash" } });
+    expect(parseModelRef("google:gemini-3.8-flash@ollama").ok).toBe(false);
+    expect(roleTarget("brain", { AGENTIC_MODEL_BRAIN: "google:gemini-3.8-flash" })).toEqual({
+      ref: { provider: "google", model: "gemini-3.8-flash" },
+      secret: "GOOGLE_API_KEY",
+      tools: true,
+    });
+    expect(roleSecretName("memory", { AGENTIC_MODEL_MEMORY: "google:gemini-3.5-flash-lite" })).toBe("GOOGLE_API_KEY");
   });
 });

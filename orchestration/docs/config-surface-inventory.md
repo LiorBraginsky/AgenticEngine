@@ -35,7 +35,7 @@ may be missing. Update this file when you add a knob.
 | Knob | Where | Now |
 |---|---|---|
 | `LLM_PROVIDER` | env | `mock` or `llm` (real brain on the brain role's model; `anthropic-api` is an alias, Phase 2 S2b) |
-| `AGENTIC_MODEL_BRAIN` | env, `packages/daemon/src/models/config.ts` | `vendor:model[@endpoint]`, default `anthropic:claude-sonnet-4-6`; vendors `anthropic`, `openai-compat` (needs `@endpoint`, e.g. `openai-compat:qwen3:8b@ollama`) |
+| `AGENTIC_MODEL_BRAIN` | env, `packages/daemon/src/models/config.ts` | `vendor:model[@endpoint]`, default `anthropic:claude-sonnet-4-6`; vendors `anthropic`, `google` (Gemini, key `GOOGLE_API_KEY`, e.g. `google:gemini-3.8-flash`, Phase 2 S2d), `openai-compat` (needs `@endpoint`, e.g. `openai-compat:qwen3:8b@ollama`). An invalid value turns the role off with a named error; it never falls back to the default vendor |
 | `AGENTIC_MODEL_MEMORY` | env, `packages/daemon/src/models/config.ts` | same format, for the smart distiller; default `anthropic:claude-haiku-5-5` |
 | `AGENTIC_PROVIDER_<ENDPOINT>_BASE_URL` | env, `packages/daemon/src/models/config.ts` | base URL of a named OpenAI-compatible endpoint: `https://…`, or `http://` on `127.0.0.1` / `[::1]` only (no key needed there, cost 0). Other endpoints read Keychain `COMPAT_<ENDPOINT>_API_KEY` (Phase 2 S2b) |
 | `AGENTIC_PROVIDER_<ENDPOINT>_PROFILE` | env, `packages/daemon/src/models/config.ts` | server quirks: `ollama` (forced final without tools, thinking off) or `generic`; default is the endpoint's name if it is a profile, else `generic` (Phase 2 S2b) |

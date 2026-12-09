@@ -9,6 +9,7 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { resolveAnthropicKey, type ResolveOpts } from "../../secrets/cloud-secrets.js";
 import type { ModelClient, ModelErrorKind } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, kindForStatus } from "./ai-sdk-client.js";
+import { withHttpStatusLog } from "./http-status-log.js";
 
 export interface AnthropicClientOptions {
   model: string;
@@ -65,7 +66,7 @@ export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelC
         return { ok: false, kind: "auth", detail: key.detail };
       }
       if (!cached || cached.key !== key.key) {
-        cached = { key: key.key, provider: createAnthropic({ apiKey: key.key, ...(opts.fetch ? { fetch: opts.fetch } : {}) }) };
+        cached = { key: key.key, provider: createAnthropic({ apiKey: key.key, fetch: withHttpStatusLog("anthropic", opts.fetch) }) };
       }
       return { ok: true, model: cached.provider(opts.model) };
     },

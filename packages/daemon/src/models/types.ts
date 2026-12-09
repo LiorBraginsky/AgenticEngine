@@ -38,7 +38,16 @@ export interface ModelToolCall {
   name: string;
   /** Raw arguments as the model produced them. Untrusted: the caller schema-parses. */
   input: unknown;
+  /**
+   * Opaque data the adapter needs back when this call is replayed in a later request of the
+   * same turn (e.g. Gemini's thought signature). Callers pass the call through unchanged and
+   * never read or persist this field.
+   */
+  replay?: VendorReplay;
 }
+
+/** Opaque per-vendor data; only the adapter that produced it reads it. */
+export type VendorReplay = Readonly<Record<string, unknown>>;
 
 export type ModelMessage =
   | { role: "user"; content: string }

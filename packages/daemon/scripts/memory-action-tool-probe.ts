@@ -35,6 +35,9 @@
  *   AGENTIC_PROVIDER_OLLAMA_BASE_URL=http://127.0.0.1:11434/v1 AGENTIC_MODEL_TOOLS=1 \
  *   LLM_PROVIDER=llm bun run packages/daemon/scripts/memory-action-tool-probe.ts
  * (On openai-compat the forced final round sends no tools; scenario 2 checks that shape.)
+ * Phase 2 S2d: Gemini, with the key stored by `bun run keychain-set google`:
+ *   AGENTIC_MODEL_BRAIN=google:gemini-3.8-flash LLM_PROVIDER=llm \
+ *   bun run packages/daemon/scripts/memory-action-tool-probe.ts
  *
  * ─── What success looks like ──────────────────────────────────────────────────
  *   [memory-action-tool-probe] key resolved (source=keychain)

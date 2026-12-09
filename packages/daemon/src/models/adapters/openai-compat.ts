@@ -13,6 +13,7 @@ import type { EndpointConfig, EndpointProfile } from "../config.js";
 import type { ModelClient, ModelErrorKind, ModelRef } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, type AiSdkVendor } from "./ai-sdk-client.js";
 import { stripTaggedBlocks } from "./strip-tagged-blocks.js";
+import { withHttpStatusLog } from "./http-status-log.js";
 
 export interface OpenAICompatClientOptions {
   /** The role's model ref (provider openai-compat, with endpoint; `local` for loopback). */
@@ -35,14 +36,18 @@ interface Profile {
   forcedFinal: NonNullable<AiSdkVendor["forcedFinal"]>;
   /** Chat Completions `reasoning_effort` to send, if any. */
   reasoningEffort?: string;
+  /** Remove `<think>` / unparsed `<tool_call>` blocks the server leaves in plain text. */
+  stripTaggedBlocks: boolean;
 }
 
 const PROFILES: Readonly<Record<EndpointProfile, Profile>> = {
   // Ollama's OpenAI layer has no tool_choice field, so a forced final answer must leave the
   // tools out. Its thinking models (Qwen3) think by default and those tokens count against
   // max_tokens; reasoning_effort "none" maps to think=false.
-  ollama: { forcedFinal: "drop_tools", reasoningEffort: "none" },
-  generic: { forcedFinal: "tool_choice" },
+  // Qwen3 on Ollama may still put reasoning or an unparsed tool call into content.
+  ollama: { forcedFinal: "drop_tools", reasoningEffort: "none", stripTaggedBlocks: true },
+  // A plain server returns prose as-is: a literal tag in an answer is content.
+  generic: { forcedFinal: "tool_choice", stripTaggedBlocks: false },
 };
 
 export function classifyOpenAICompatError(err: unknown, endpoint: EndpointConfig): { kind: ModelErrorKind; detail: string } {
@@ -99,13 +104,13 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
             baseURL: endpoint.baseUrl,
             includeUsage: true,
             ...(key.key ? { apiKey: key.key } : {}),
-            ...(opts.fetch ? { fetch: opts.fetch } : {}),
+            fetch: withHttpStatusLog(providerName, opts.fetch),
           }),
         };
       }
       return { ok: true, model: cached.provider.chatModel(opts.ref.model) };
     },
   });
-  // Any OpenAI-compatible server may put thinking or an unparsed tool call into plain text.
+  if (!profile.stripTaggedBlocks) return inner;
   return { ref: inner.ref, capabilities: inner.capabilities, stream: (req, signal) => stripTaggedBlocks(inner.stream(req, signal)) };
 }

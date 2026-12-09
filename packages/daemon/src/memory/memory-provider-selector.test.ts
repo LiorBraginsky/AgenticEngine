@@ -126,3 +126,25 @@ test("a loopback memory role needs no key: no Keychain read, and an openai-compa
     local: true,
   });
 });
+
+// Lior 2026-12-09: a broken memory-role config falls to dumb-tail; it never uses the Anthropic key.
+test("a broken memory-role config builds dumb-tail and reads no Keychain item", async () => {
+  const { resolveMemoryRoleKey, buildMemoryProvider } = await import("./memory-provider-selector.js");
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const reads: string[] = [];
+    const env = { AGENTIC_MODEL_MEMORY: "openai-compat:qwen3:8b@ollama", AGENTIC_PROVIDER_OLLAMA_BASE_URL: "http://localhost:11434/v1" };
+    const cred = resolveMemoryRoleKey(env, {
+      keychainGet: (_s, account) => {
+        reads.push(account);
+        return { ok: true, value: "sk-ant-test-x" };
+      },
+    });
+    expect(cred.ok).toBe(false);
+    expect(reads).toEqual([]);
+    process.env["MEMORY_PROVIDER"] = "smart";
+    expect(buildMemoryProvider({ env }).id).toBe("dumb-tail");
+  } finally {
+    err.mockRestore();
+  }
+});

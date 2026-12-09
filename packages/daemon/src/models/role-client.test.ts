@@ -1,0 +1,51 @@
+/**
+ * role-client: a role's config picks the vendor adapter (Phase 2 S2d adds Google).
+ * The REAL adapter stack runs; only the network is faked.
+ */
+import { test, expect, beforeEach, spyOn } from "bun:test";
+import { createRoleBaseClient, roleCredential } from "./role-client.js";
+import { complete } from "./complete.js";
+import { fakeGoogleFetch } from "./testing/fake-google-fetch.js";
+import { _resetMemo } from "../secrets/cloud-secrets.js";
+
+beforeEach(() => _resetMemo());
+
+const GOOGLE_ENV = { AGENTIC_MODEL_BRAIN: "google:gemini-3.8-flash" };
+
+test("AGENTIC_MODEL_BRAIN=google:<model> builds the Gemini adapter and calls that model", async () => {
+  const fake = fakeGoogleFetch([{ text: "hi from gemini" }]);
+  const c = createRoleBaseClient("brain", { env: GOOGLE_ENV, apiKey: "AIza-test-key", fetch: fake.fetch, maxRetries: 0 });
+  expect(c.ref).toEqual({ provider: "google", model: "gemini-3.8-flash" });
+  const res = await complete(c, { system: "s", messages: [{ role: "user", content: "hi" }], maxTokens: 64 });
+  expect(res).toMatchObject({ ok: true, text: "hi from gemini" });
+  expect(fake.requests[0]!.url).toContain("/models/gemini-3.8-flash:streamGenerateContent");
+});
+
+test("a Google role's credential is the GOOGLE_API_KEY Keychain item", () => {
+  const seen: string[] = [];
+  const cred = roleCredential("brain", GOOGLE_ENV, {
+    keychainGet: (_s, account) => {
+      seen.push(account);
+      return account === "GOOGLE_API_KEY" ? { ok: true, value: "AIza-test-key" } : { ok: false, reason: "missing" };
+    },
+  });
+  expect(cred).toEqual({ ok: true, apiKey: "AIza-test-key" });
+  expect(seen).toEqual(["GOOGLE_API_KEY"]);
+});
+
+// Lior 2026-12-09: a broken local-model config must fail, never send prompts to the cloud.
+test("a broken role config fails every call with the config error and sends nothing", async () => {
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const env = { AGENTIC_MODEL_BRAIN: "openai-compat:qwen3:8b@ollama", AGENTIC_PROVIDER_OLLAMA_BASE_URL: "http://localhost:11434/v1" };
+    const fake = fakeGoogleFetch([{ text: "never" }]);
+    const c = createRoleBaseClient("brain", { env, apiKey: "sk-ant-test-x", fetch: fake.fetch, maxRetries: 0 });
+    const res = await complete(c, { system: "s", messages: [{ role: "user", content: "hi" }], maxTokens: 64 });
+    expect(res).toMatchObject({ ok: false, kind: "bad_request" });
+    expect(res.ok ? "" : res.detail).toContain("AGENTIC_PROVIDER_OLLAMA_BASE_URL");
+    expect(fake.requests).toHaveLength(0);
+    expect(roleCredential("brain", env)).toMatchObject({ ok: false });
+  } finally {
+    err.mockRestore();
+  }
+});

@@ -100,7 +100,9 @@ to Q-a and Q-b.
   Format `provider:model[@endpointName]`.
   - A base URL is accepted only if it is `https://…` or loopback `http://127.0.0.1|[::1]`
     (`localhost` is rejected, per Terms; Lior decided 2026-12-09).
-    Anything else is rejected with a named error and the default is used.
+    Anything else is rejected with a named error and the role is off (brain: `session_end{error}`;
+    memory: dumb-tail). It never falls back to another vendor, so a broken local setup cannot send
+    prompts to the cloud (Lior decided 2026-12-09).
   - The endpoint name picks the secret `COMPAT_<NAME>_API_KEY`. Loopback endpoints need no key.
 - **Capabilities per model are static.** A table says whether a model supports tools; it is read
   once when the client is built, like today's `supportsMemoryActions` (`llm-agent-provider.ts`)

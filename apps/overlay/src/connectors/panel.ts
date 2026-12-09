@@ -7,12 +7,13 @@
  * own window (tray → "Connectors…").
  *
  * All daemon data is untrusted text: DOM via createElement + textContent only, never innerHTML.
- * Every mutation is followed by a re-list, so the view always shows the daemon's state.
+ * Add/delete/import are followed by a re-list; a PATCH (enable, policy) re-renders that one
+ * connector from the daemon's reply. Either way the view shows the daemon's state.
  */
 import {
   listConnectors, addConnector, updateConnector, deleteConnector, previewClaudeDesktopImport,
   confirmClaudeDesktopImport, startOAuth, openLink, describeFailure, isHttpUrl,
-  type ApiResult, type ConnectorsApiDeps, type ConnectorView, type ImportCandidate, type Policy,
+  type ApiResult, type ConnectorPatch, type ConnectorsApiDeps, type ConnectorView, type ImportCandidate, type Policy,
   type TransportView,
 } from "./connectors-api.js";
 
@@ -135,6 +136,15 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     return r;
   }
 
+  /** PATCH one connector and re-render just its row from the reply (on failure, from `c` as it was). */
+  async function patchConnector(c: ConnectorView, patch: ConnectorPatch): Promise<void> {
+    const r = await updateConnector(api, c.id, patch);
+    if (r.kind === "ok") say("");
+    else say(describeFailure(r), "error");
+    const row = [...list.children].find((li) => li instanceof HTMLElement && li.dataset.id === c.id);
+    row?.replaceWith(renderConnector(r.kind === "ok" ? r.data : c));
+  }
+
   function renderList(connectors: ConnectorView[]): void {
     list.replaceChildren(...connectors.map(renderConnector));
   }
@@ -160,7 +170,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     enable.checked = c.enabled;
     enable.addEventListener("change", () => {
       enable.disabled = true;
-      void mutate(() => updateConnector(api, c.id, { enabled: enable.checked }));
+      void patchConnector(c, { enabled: enable.checked });
     });
     const enableLabel = h("label", "cx-enable-label");
     enableLabel.append(enable, h("span", undefined, "Enabled"));
@@ -220,7 +230,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
           const value = select.value;
           if (value !== "auto" && value !== "ask" && value !== "off") return;
           select.disabled = true;
-          void mutate(() => updateConnector(api, c.id, { tools: { [t.name]: value } }));
+          void patchConnector(c, { tools: { [t.name]: value } });
         });
         row.appendChild(select);
         tools.appendChild(row);

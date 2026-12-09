@@ -97,15 +97,20 @@ test("daemon text is rendered as text, never markup", async () => {
   expect(q(el, ".cx-name").textContent).toBe("<img src=x onerror=alert(1)>");
 });
 
-test("toggling Enabled sends PATCH {enabled} and re-lists", async () => {
-  const d = fakeDaemon({ "PATCH /connectors/weather": () => json(200, { connector: { ...weather, enabled: false } }) });
+test("toggling Enabled sends PATCH {enabled} and re-renders that connector from the reply (no re-list)", async () => {
+  const d = fakeDaemon({ "PATCH /connectors/weather": () => json(200, { connector: { ...weather, enabled: false, status: "disabled" } }) });
   const el = mount(d);
   await waitFor(() => el.querySelector('.cx-connector[data-id="weather"]') !== null);
   const box = q<HTMLInputElement>(el, '.cx-connector[data-id="weather"] .cx-enable');
   box.checked = false;
   change(box);
-  await waitFor(() => d.reqs.filter((r) => r.method === "GET").length >= 2);
+  await waitFor(() => q(el, '.cx-connector[data-id="weather"] .cx-state').textContent === "Disabled");
   expect(d.reqs.find((r) => r.method === "PATCH")).toEqual({ method: "PATCH", path: "/connectors/weather", body: { enabled: false } });
+  const row = q<HTMLElement>(el, '.cx-connector[data-id="weather"]');
+  expect(q<HTMLInputElement>(row, ".cx-enable").checked).toBe(false);
+  expect(q<HTMLInputElement>(row, ".cx-enable").disabled).toBe(false);
+  expect(el.querySelectorAll(".cx-connector").length).toBe(2);
+  expect(d.reqs.filter((r) => r.method === "GET")).toHaveLength(1);
 });
 
 test("changing a tool's policy sends PATCH {tools: {name: policy}}", async () => {
@@ -128,6 +133,9 @@ test("a failed PATCH reports the daemon's message", async () => {
   change(box);
   await waitFor(() => status(el) === "unknown tool");
   expect(q<HTMLElement>(el, ".cx-status").dataset.kind).toBe("error");
+  // The row is re-rendered as it was: the toggle shows the daemon's (unchanged) state again.
+  await waitFor(() => q<HTMLInputElement>(el, '.cx-connector[data-id="weather"] .cx-enable').checked);
+  expect(q<HTMLInputElement>(el, '.cx-connector[data-id="weather"] .cx-enable').disabled).toBe(false);
 });
 
 test("Delete needs a second click to confirm, then sends DELETE", async () => {

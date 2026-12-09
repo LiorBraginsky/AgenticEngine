@@ -230,7 +230,6 @@ void listen<{ picker: ColorPickerPrimitive }>(EV_SHOW, (event) => {
 
     renderColorPicker(content, event.payload.picker, {
       onPick: (picked: ColorSwatch) => {
-        conversation.pickerSettled({ label: picked.label });
         // C1: show confirmation card before emitting the result.
         // main.ts has moved hideWidgetWindow() to the linger timer (~1200ms),
         // so this card remains visible until the window hides.
@@ -238,10 +237,7 @@ void listen<{ picker: ColorPickerPrimitive }>(EV_SHOW, (event) => {
         resizeToContent();
         void emit(EV_RESULT, picked);
       },
-      onCancel: () => {
-        conversation.pickerSettled("cancelled");
-        void emit(EV_CANCEL);
-      },
+      onCancel: () => { void emit(EV_CANCEL); },
     });
   });
 });
@@ -351,7 +347,6 @@ document.addEventListener("keydown", (e: KeyboardEvent) => {
     } else if (currentMode === "app") {
       dismissApp();
     } else if (currentMode === "picker") {
-      conversation.pickerSettled("cancelled");
       void emit(EV_CANCEL);
     }
     // Status modes are timed auto-dismiss — Escape does nothing (the card goes away on its own).

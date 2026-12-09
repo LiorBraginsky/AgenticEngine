@@ -68,7 +68,6 @@ export function appendTurn(turns: readonly Turn[], role: TurnRole, text: string)
 export class ConversationLog {
   private turnsInternal: Turn[] = [];
   private pending: string | undefined;
-  private awaitingPick = false;
 
   get turns(): readonly Turn[] { return this.turnsInternal; }
 
@@ -83,18 +82,7 @@ export class ConversationLog {
   }
 
   /** A picker answered the prompt: keep the prompt in the thread. */
-  pickerShown(): void {
-    this.flushPrompt();
-    this.awaitingPick = true;
-  }
-
-  /** The user settled the picker: record the outcome so the thread reads as it happened. */
-  pickerSettled(outcome: { label: string } | "cancelled"): void {
-    if (!this.awaitingPick) return; // already settled (e.g. Esc after a pick)
-    this.awaitingPick = false;
-    const text = outcome === "cancelled" ? "Cancelled the choice" : `Chose “${outcome.label}”`;
-    this.turnsInternal = appendTurn(this.turnsInternal, "user", text);
-  }
+  pickerShown(): void { this.flushPrompt(); }
 
   textShown(content: string): readonly Turn[] {
     this.flushPrompt();
@@ -105,7 +93,6 @@ export class ConversationLog {
   reset(): void {
     this.turnsInternal = [];
     this.pending = undefined;
-    this.awaitingPick = false;
   }
 }
 

@@ -58,7 +58,12 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     prevState = state;
     label.dataset["state"] = state;
     // textContent only: `detail` comes from the daemon / an error message.
-    label.textContent = state === "error" && detail ? `error: ${detail}` : VOICE_STATE_LABELS[state];
+    label.textContent =
+      state === "error" && detail === "voice_disabled"
+        ? "off (daemon needs AGENTIC_VOICE=1)"
+        : state === "error" && detail
+          ? `error: ${detail}`
+          : VOICE_STATE_LABELS[state];
     label.title = detail ?? "";
     button.setAttribute("aria-pressed", String(controller.active));
   };

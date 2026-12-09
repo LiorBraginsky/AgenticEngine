@@ -127,7 +127,7 @@ describe("TurnTaker — ending a turn", () => {
     expect(t.turns.map((x) => x.text)).toEqual(["Окей, open the settings і"]);
   });
 
-  test("single-script phrase with Latin names still ends at the pause", async () => {
+  test("a single-script phrase still ends at the pause", async () => {
     const t = setup();
     t.worker.turnProb = 0.95;
     t.worker.sttText = "Відкрий налаштування, будь ласка";
@@ -136,7 +136,46 @@ describe("TurnTaker — ending a turn", () => {
     expect(t.turns).toHaveLength(1);
   });
 
+  test("≥ 0.9 waiting on STT: a failed STT still ends the turn and reports stt_failed", async () => {
+    const t = setup();
+    t.worker.turnProb = 0.95;
+    t.worker.stt = () => Promise.reject(new Error("boom"));
+    await t.say(0.9, 1.0);
+    await t.silence(0.3);
+    expect(t.turns).toHaveLength(0);
+    expect(t.turnErrors.length + t.errors.length).toBe(1);
+    expect(t.taker.state).toBe("listening");
+  });
+
+  test("≥ 0.9 waiting on STT: speech resuming before the transcript arrives ends nothing early", async () => {
+    const t = setup();
+    t.worker.turnProb = 0.95;
+    let release: (v: { text: string; lang: string }) => void = () => undefined;
+    const original = t.worker.stt.bind(t.worker);
+    t.worker.stt = (pcm) => {
+      if (t.worker.sttAudio.length === 0) {
+        t.worker.sttAudio.push(pcm.length);
+        return new Promise((r) => (release = r));
+      }
+      return original(pcm);
+    };
+    await t.say(0.9, 1.0);
+    for (let i = 0; i < 2; i++) t.taker.feed(new Int16Array(4 * VAD_FRAME)); // 0.26 s pause
+    await t.taker.vadSettled();
+    for (let i = 0; i < 4; i++) t.taker.feed(new Int16Array(4 * VAD_FRAME).fill(9000)); // talks on
+    await t.taker.vadSettled();
+    release({ text: "early", lang: "uk" });
+    await t.taker.settled();
+    expect(t.turns).toHaveLength(0);
+    expect(t.taker.state).toBe("hearing");
+    await t.silence(0.3);
+    expect(t.turns).toHaveLength(1);
+    expect(t.turns[0]!.text).not.toBe("early");
+  });
+
   test("isMixedScript needs two letters of each script", () => {
+    // a Latin brand name counts as mixed: such commands wait 0.8 s (accepted trade-off)
+    expect(isMixedScript("Відкрий Slack")).toBe(true);
     expect(isMixedScript("Окей, open it")).toBe(true);
     expect(isMixedScript("open the door")).toBe(false);
     expect(isMixedScript("відкрий двері")).toBe(false);

@@ -346,7 +346,8 @@ export class TurnTaker {
             // Smart Turn was trained on single-language speech and cuts code-switched phrases
             // ("Okay, і ще одне, …") at a pause. When the speculative transcript mixes Latin and
             // Cyrillic words, trust the silence rule instead of the early end.
-            void spec.stt.then(
+            // tracked, so settled() also waits for this deferred end (slow real STT)
+            this.track(spec.stt.then(
               (r) => {
                 if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
                 if (isMixedScript(r.text)) {
@@ -362,7 +363,7 @@ export class TurnTaker {
                 this.endTurn(); // the transcription failed: endTurn reports it
                 this.emitState();
               },
-            );
+            ));
           } else {
             this.endSilence = prob >= TURN.UNSURE_PROB ? TURN.UNSURE_SILENCE_S : TURN.DOUBT_SILENCE_S;
             if (sec(this.lastFrameEnd - this.lastVoiceEnd) >= this.endSilence) this.endTurn();

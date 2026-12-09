@@ -62,6 +62,8 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
   Smart Turn answer now waits for the speculative STT before ending; that STT is needed for the
   user turn anyway, so the brain gets the text no later. Lior should check the mixed phrase in
   the runbook.
+  Trade-off: a Ukrainian command with one Latin brand name ("Відкрий Slack") also counts as
+  mixed and waits 0.8 s instead of ending at the pause. Tune with real usage.
 - **Model downloader is not in this PR.** The settings thread builds `GET /voice/models` and
   `POST /voice/models/download` (HF cache, `hf download` argv) independently; this PR adds no
   download endpoint, to avoid two parallel ones.

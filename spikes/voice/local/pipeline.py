@@ -686,7 +686,7 @@ class Session:
 async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=4321)
-    ap.add_argument("--stt", choices=sorted(STT), default="per-language")
+    ap.add_argument("--stt", choices=sorted(STT), default="parakeet-uk")
     ap.add_argument("--vad", choices=["silero", "energy"], default="silero")
     ap.add_argument("--turn", choices=["smart", "silence"], default="smart", help="end a turn early with Smart Turn")
     ap.add_argument("--tts", choices=sorted(TTS), default="holos")

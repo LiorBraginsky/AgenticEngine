@@ -34,3 +34,17 @@ export function clampWidgetHeight(contentHeight: number, screenHeight: number): 
   const ceiling = Math.floor(screenHeight * MAX_HEIGHT_FRACTION);
   return Math.min(Math.max(contentHeight, WIDGET_MIN_HEIGHT), ceiling);
 }
+
+/** Smallest height an MCP App iframe is given, whatever it requests. */
+export const APP_FRAME_MIN_HEIGHT = 40;
+
+/**
+ * Clamp the height an MCP App requests (ui/notifications/size-changed, spec D4) so the widget
+ * window, including `reservedPx` of card chrome around the iframe, never exceeds the same ceiling
+ * clampWidgetHeight enforces. Non-finite or negative requests fall back to the minimum.
+ */
+export function clampAppFrameHeight(requested: number, screenHeight: number, reservedPx: number): number {
+  const ceiling = Math.floor(screenHeight * MAX_HEIGHT_FRACTION) - Math.max(reservedPx, 0);
+  const want = Number.isFinite(requested) ? Math.ceil(requested) : APP_FRAME_MIN_HEIGHT;
+  return Math.max(APP_FRAME_MIN_HEIGHT, Math.min(want, ceiling));
+}

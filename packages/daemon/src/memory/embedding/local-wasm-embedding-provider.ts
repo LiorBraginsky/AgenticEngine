@@ -26,9 +26,31 @@ let ortConfigured = false;
 function configureOrtOnce(): void {
   if (ortConfigured) return;
   ortConfigured = true;
-  const distDir = dirname(fileURLToPath(import.meta.resolve("onnxruntime-web")));
-  ort.env.wasm.wasmPaths = `${distDir}/`;
+  const dir = resolveOrtWasmDir(process.env, () => import.meta.resolve("onnxruntime-web"));
+  if (dir !== null) ort.env.wasm.wasmPaths = dir;
   ort.env.wasm.numThreads = 1;
+}
+
+/**
+ * Where onnxruntime-web's `.wasm`/`.mjs` live, with a trailing slash. `AGENTIC_ORT_WASM_DIR`
+ * wins: the packaged app sets it, because a `bun build --compile` binary has no node_modules
+ * (`import.meta.resolve` throws there) and the shell ships the two files as bundle resources.
+ * Otherwise the installed package's `dist/`. `null` when neither resolves: the caller leaves
+ * ort's default, so the first model load fails, is caught, and memory degrades to lexical-only
+ * instead of the daemon dying at construction.
+ */
+export function resolveOrtWasmDir(
+  env: Record<string, string | undefined>,
+  resolvePkg: () => string,
+): string | null {
+  const override = env["AGENTIC_ORT_WASM_DIR"];
+  if (override) return override.endsWith("/") ? override : `${override}/`;
+  try {
+    return `${dirname(fileURLToPath(resolvePkg()))}/`;
+  } catch {
+    console.error("[embedding] onnxruntime-web not found (set AGENTIC_ORT_WASM_DIR); lexical-only");
+    return null;
+  }
 }
 
 export class LocalWasmEmbeddingProvider implements EmbeddingProvider {

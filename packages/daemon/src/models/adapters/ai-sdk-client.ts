@@ -7,6 +7,7 @@
  * to and from our own types here.
  */
 import { APICallError, RetryError, ToolChoiceViolationError, jsonSchema, streamText, tool, type LanguageModel, type ModelMessage as AiMessage, type ToolSet } from "ai";
+import { findStallError } from "./stall-watch.js";
 import type {
   ModelCapabilities,
   ModelClient,
@@ -59,8 +60,12 @@ export interface AiSdkVendor {
   outputHeadroomTokens?: number;
 }
 
-/** A stalled stream (half-open connection, silent proxy) must end, not hang its caller. */
-export const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
+/**
+ * Backstop on one whole request. Silence is caught much earlier by the stall watch
+ * (stall-watch.ts: no first byte in 20 s, or no chunk for 60 s); this only stops a request
+ * that keeps streaming without end, so a long but active answer is not cut (Lior, 2026-12-09).
+ */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 600_000;
 const TIMEOUT_DETAIL = "provider timed out";
 
 /** The last attempt's error when the SDK retried, else the error itself. */
@@ -145,6 +150,12 @@ function toStopReason(finishReason: string): ModelStopReason {
 }
 
 
+/** A silent provider (stall watch) is reported as such for every vendor; anything else is the vendor's call. */
+function classify(vendor: AiSdkVendor, err: unknown): { kind: ModelErrorKind; detail: string } {
+  const stall = findStallError(err);
+  return stall ? { kind: "unavailable", detail: stall.message } : vendor.classifyError(err);
+}
+
 export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
   return {
     ref: vendor.ref,
@@ -224,7 +235,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
               }
               yield deadline.aborted
                 ? { type: "error", kind: "unavailable", detail: TIMEOUT_DETAIL }
-                : { type: "error", ...vendor.classifyError(part.error) };
+                : { type: "error", ...classify(vendor, part.error) };
               return;
             case "finish": {
               const u = part.totalUsage;
@@ -249,7 +260,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
       } catch (err: unknown) {
         yield deadline.aborted
           ? { type: "error", kind: "unavailable", detail: TIMEOUT_DETAIL }
-          : { type: "error", ...vendor.classifyError(err) };
+          : { type: "error", ...classify(vendor, err) };
       }
     },
   };

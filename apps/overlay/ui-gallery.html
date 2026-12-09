@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Engine UI gallery (dev only)</title>
+    <!-- Dev-only page: `bun run dev`, then open http://localhost:1420/ui-gallery.html
+         Renders the real overlay components with fake data, no Tauri, no daemon.
+         Not part of the app build (vite.config.ts inputs). -->
+    <link rel="stylesheet" href="/src/widget.css" />
+    <link rel="stylesheet" href="/src/panel.css" />
+    <style>
+      html, body { overflow: auto; height: auto; }
+      body { background: linear-gradient(135deg, #3a4a6b, #8a6f8f 55%, #d7a37b); min-height: 100vh; }
+      .g-nav { position: fixed; bottom: 8px; left: 8px; font: 12px -apple-system, sans-serif; }
+      .g-nav a { color: #fff; margin-right: 8px; }
+      .g-panel-frame { width: 600px; height: 120px; }
+      .g-widget-frame { width: 360px; }
+    </style>
+  </head>
+  <body>
+    <div id="gallery-root"></div>
+    <script type="module" src="/src/gallery.ts"></script>
+  </body>
+</html>

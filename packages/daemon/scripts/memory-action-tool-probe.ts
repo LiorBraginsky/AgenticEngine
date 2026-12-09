@@ -22,9 +22,9 @@
  *   this is the deterministic proof the FIX-1 shape is API-valid (not just
  *   type-checked against the FakeClient in anthropic-api-provider.test.ts).
  *
- * The ANTHROPIC key is resolved INTERNALLY (via the `clientFactory` DI seam →
+ * The ANTHROPIC key is resolved INTERNALLY (inside the ModelClient adapter →
  * `resolveAnthropicKey`, the same path `createAnthropicApiProvider` uses in
- * production, and directly for scenario 2) — this script NEVER prints,
+ * production, for both scenarios) — this script NEVER prints,
  * echoes, or logs the key value (not even its length).
  *
  * ─── Exact invocation command ────────────────────────────────────────────────
@@ -76,6 +76,7 @@ import { MemoryActionPort } from "../src/memory/memory-action-port.js";
 import { createAnthropicApiProvider } from "../src/providers/anthropic-api-provider.js";
 import type { ProviderSessionState } from "../src/providers/provider.js";
 import { complete } from "../src/models/complete.js";
+import { createRoleModelClient } from "../src/models/role-client.js";
 import type { ModelMessage } from "../src/models/types.js";
 import { MEMORY_ACTION_TOOLS_PARAM, serializeToolResult } from "../src/providers/memory-action-tools.js";
 import { composeSystemPrompt } from "../src/providers/system-prompt.js";
@@ -136,9 +137,7 @@ try {
 
   // ── Step 2: build the provider with a REAL client, transcript-logging wrapper ──
   //
-  // The `clientFactory` receives the ALREADY-RESOLVED key from createAnthropicApiProvider's
-  // internal resolveAnthropicKey() call (production path — Keychain in prod, .env in dev).
-  // This script NEVER logs `apiKey` — it is used ONLY to construct the real client.
+  // The adapter resolves the key internally (Keychain in prod, .env in dev) and never logs it.
   let toolUseObserved = false;
   let observedToolUseName: string | undefined;
   let observedToolUseInput: unknown;
@@ -254,7 +253,7 @@ try {
   console.log("");
 
   // Phase 2 S1b: the same shape through the vendor-neutral adapter (key resolved inside it, never logged).
-  const scenario2Client = createAnthropicModelClient({ model: roleModelRef("brain").model });
+  const scenario2Client = createRoleModelClient("brain");
 
   const simulatedToolUseId = "tu-sim-1";
   const convoWithCompletedToolRound: ModelMessage[] = [
@@ -285,6 +284,11 @@ try {
       toolChoice: "none",
       maxTokens: 512,
     });
+    if (!forcedFinal.ok && forcedFinal.kind !== "bad_request") {
+      // Not a verdict on the shape: no key, rate limit, outage or timeout.
+      console.error(`[memory-action-tool-probe] PROBE FAILED: scenario 2 could not reach the API — ${forcedFinal.kind}: ${forcedFinal.detail}`);
+      process.exit(1);
+    }
     if (!forcedFinal.ok) throw new Error(`${forcedFinal.kind}: ${forcedFinal.detail}`);
 
     console.log(`[memory-action-tool-probe] scenario 2: HTTP 200 — stopReason=${forcedFinal.stopReason}`);

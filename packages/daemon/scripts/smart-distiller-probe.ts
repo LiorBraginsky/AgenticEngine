@@ -129,10 +129,10 @@ try {
   console.log(`[smart-probe] thread A: ${threadA}`);
   console.log("");
 
-  // ── Step 3: Construct SmartDistillerProvider (real client — no injected factory) ──
+  // ── Step 3: Construct SmartDistillerProvider (real model client — no fake endpoint) ──
 
   const provider = new SmartDistillerProvider();
-  // ^ No opts → getClient() uses resolveAnthropicKey() internally → real Haiku
+  // ^ No opts → the memory-role client (AGENTIC_MODEL_MEMORY, default Haiku 5.5) resolves the key internally
 
   const { ConsolidationHook } = await import("../src/memory/consolidation-hook.js");
   const { registerDistiller } = await import("../src/memory/distiller-registration.js");

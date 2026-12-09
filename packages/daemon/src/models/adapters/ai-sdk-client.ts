@@ -36,7 +36,13 @@ export interface AiSdkVendor {
   classifyError(err: unknown): { kind: ModelErrorKind; detail: string };
   /** Retries on 429/5xx inside the SDK. Default 2 (the vendors' SDK default). */
   maxRetries?: number;
+  /** Whole-request deadline, retries included. Default DEFAULT_REQUEST_TIMEOUT_MS. */
+  timeoutMs?: number;
 }
+
+/** A stalled stream (half-open connection, silent proxy) must end, not hang its caller. */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
+const TIMEOUT_DETAIL = "provider timed out";
 
 /** HTTP status of an AI SDK call error, unwrapping a RetryError. */
 export function errorStatus(err: unknown): number | undefined {
@@ -97,6 +103,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
         return;
       }
       const useCache = req.cacheSystem === true && vendor.systemCacheOptions !== undefined;
+      const deadline = AbortSignal.timeout(vendor.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
       try {
         const result = streamText({
           model: built.model,
@@ -111,7 +118,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
           // The SDK's default onError prints the raw error, which carries the full request
           // body (prompt + memory). Errors are handled from the stream below instead.
           onError: () => {},
-          ...(signal ? { abortSignal: signal } : {}),
+          abortSignal: signal ? AbortSignal.any([signal, deadline]) : deadline,
           ...(vendor.providerOptions ? { providerOptions: vendor.providerOptions as never } : {}),
         });
         let violatedNone = false;
@@ -130,6 +137,12 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
               textSoFar = true;
               yield { type: "text", delta: part.text };
               break;
+            case "abort":
+              // The SDK ends an aborted stream with an "abort" part and no "finish".
+              yield deadline.aborted
+                ? { type: "error", kind: "unavailable", detail: TIMEOUT_DETAIL }
+                : { type: "error", kind: "unavailable", detail: "request aborted" };
+              return;
             case "tool-call":
               yield { type: "tool_call", call: { id: part.toolCallId, name: part.toolName, input: part.input } };
               break;
@@ -140,7 +153,9 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
                 violatedNone = true;
                 break;
               }
-              yield { type: "error", ...vendor.classifyError(part.error) };
+              yield deadline.aborted
+                ? { type: "error", kind: "unavailable", detail: TIMEOUT_DETAIL }
+                : { type: "error", ...vendor.classifyError(part.error) };
               return;
             case "finish": {
               const u = part.totalUsage;
@@ -161,7 +176,9 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
           }
         }
       } catch (err: unknown) {
-        yield { type: "error", ...vendor.classifyError(err) };
+        yield deadline.aborted
+          ? { type: "error", kind: "unavailable", detail: TIMEOUT_DETAIL }
+          : { type: "error", ...vendor.classifyError(err) };
       }
     },
   };

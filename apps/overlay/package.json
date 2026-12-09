@@ -11,7 +11,11 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@agentic/protocol": "workspace:*"
+    "@agentic/protocol": "workspace:*",
+    "@modelcontextprotocol/client": "2.5.0",
+    "@modelcontextprotocol/core": "2.5.0",
+    "@modelcontextprotocol/ext-apps": "2.0.4",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@tauri-apps/api": "^2.0.0",

@@ -1,5 +1,9 @@
 import { test, expect } from "bun:test";
-import { dismissPolicy } from "./dismiss-policy.js";
+import { dismissPolicy, isContent } from "./dismiss-policy.js";
+
+test("content (app) persists — no timer (Phase 3a D4)", () => {
+  expect(dismissPolicy("app")).toEqual({ kind: "persist" });
+});
 
 test("content (text) persists — no timer", () => {
   expect(dismissPolicy("text")).toEqual({ kind: "persist" });
@@ -27,4 +31,12 @@ test("cancelled status auto-dismisses after 1200ms", () => {
 
 test("picker confirmation auto-dismisses after 1200ms (ADR-0006 2026-06-01 unchanged)", () => {
   expect(dismissPolicy("confirmation")).toEqual({ kind: "timed", ms: 1200 });
+});
+
+test("isContent: text and app only (the picker persists but is not content)", () => {
+  expect(isContent("text")).toBe(true);
+  expect(isContent("app")).toBe(true);
+  for (const m of ["picker", "loader", "error", "timeout", "cancelled", "confirmation", undefined] as const) {
+    expect(isContent(m)).toBe(false);
+  }
 });

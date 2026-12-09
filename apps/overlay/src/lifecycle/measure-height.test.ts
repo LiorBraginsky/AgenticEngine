@@ -3,6 +3,8 @@ import {
   clampWidgetHeight,
   WIDGET_MIN_HEIGHT,
   MAX_HEIGHT_FRACTION,
+  clampAppFrameHeight,
+  APP_FRAME_MIN_HEIGHT,
 } from "./measure-height.js";
 
 // Task 4.3 — height auto-resize (#44 core).
@@ -34,4 +36,23 @@ test("MAX_HEIGHT_FRACTION is between 0.6 and 0.7 (65vh intent)", () => {
 
 test("WIDGET_MIN_HEIGHT is 64", () => {
   expect(WIDGET_MIN_HEIGHT).toBe(64);
+});
+
+// Phase 3a D4 — MCP App size-changed requests are clamped to the widget ceiling.
+test("clampAppFrameHeight passes through a reasonable request", () => {
+  expect(clampAppFrameHeight(300, 1000, 100)).toBe(300);
+  expect(clampAppFrameHeight(299.2, 1000, 100)).toBe(300);
+});
+
+test("clampAppFrameHeight caps at the widget ceiling minus the reserved chrome", () => {
+  // ceiling = floor(1000 * 0.65) - 100 = 550
+  expect(clampAppFrameHeight(5000, 1000, 100)).toBe(550);
+  expect(clampAppFrameHeight(Number.POSITIVE_INFINITY, 1000, 100)).toBe(APP_FRAME_MIN_HEIGHT);
+});
+
+test("clampAppFrameHeight floors tiny, negative and NaN requests at the minimum", () => {
+  expect(clampAppFrameHeight(0, 1000, 100)).toBe(APP_FRAME_MIN_HEIGHT);
+  expect(clampAppFrameHeight(-50, 1000, 100)).toBe(APP_FRAME_MIN_HEIGHT);
+  expect(clampAppFrameHeight(Number.NaN, 1000, 100)).toBe(APP_FRAME_MIN_HEIGHT);
+  expect(clampAppFrameHeight(300, 100, 1000)).toBe(APP_FRAME_MIN_HEIGHT);
 });

@@ -45,7 +45,7 @@ import type { MemoryStore } from "./store.js";
 import type { TokenStore } from "./token-store.js";
 import type { WriteContext } from "./write-gate.js";
 import { HISTORY_HTML } from "./history-page.js";
-import { isOriginAllowed } from "../origin.js";
+import { preflightResponse, withCors } from "../cors.js";
 
 /** Hoisted (was duplicated at the fact-forget branch + handleEdit) — one module-scope regex. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -68,14 +68,6 @@ export interface MemoryHttpDeps {
 const HTTP_CTX: WriteContext = { actor: "user", authored_by: "human" };
 
 const CORS_METHODS = "GET, POST, OPTIONS";
-const CORS_ALLOW_HEADERS = "authorization, content-type";
-
-/** Reflect the request Origin iff it is the overlay's (origin.ts allowlist); never `*`. */
-function corsHeaders(origin: string | null): Record<string, string> {
-  return isOriginAllowed(origin)
-    ? { "access-control-allow-origin": origin as string, vary: "Origin" }
-    : {};
-}
 
 /**
  * Handle a request whose pathname starts with `/memory/` or equals `/history.html`.
@@ -96,21 +88,9 @@ export async function handleMemoryHttp(
   // enforced on the actual GET/POST in route(). We reflect only the allowlisted overlay
   // origin (origin.ts). ADR-0013 rider: this widens read-*visibility* to the overlay
   // browser only; the bearer-token gate is unchanged, and non-browser clients ignore CORS.
-  if (req.method === "OPTIONS") {
-    return new Response(null, {
-      status: 204,
-      headers: {
-        ...corsHeaders(origin),
-        "access-control-allow-methods": CORS_METHODS,
-        "access-control-allow-headers": CORS_ALLOW_HEADERS,
-        "access-control-max-age": "600",
-      },
-    });
-  }
+  if (req.method === "OPTIONS") return preflightResponse(origin, CORS_METHODS);
 
-  const res = await route(req, url, deps);
-  for (const [k, v] of Object.entries(corsHeaders(origin))) res.headers.set(k, v);
-  return res;
+  return withCors(await route(req, url, deps), origin);
 }
 
 async function route(

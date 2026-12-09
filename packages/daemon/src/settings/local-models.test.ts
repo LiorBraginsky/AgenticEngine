@@ -57,6 +57,20 @@ test("nothing listening → unreachable; a non-Ollama reply → bad_reply", asyn
   expect(await listLocalModels(settingsAt(`http://127.0.0.1:${ollama.port}/v1`), "ollama")).toEqual({ reachable: false, reason: "bad_reply" });
   reply = () => new Response("x".repeat(300 * 1024));
   expect(await listLocalModels(settingsAt(`http://127.0.0.1:${ollama.port}/v1`), "ollama")).toEqual({ reachable: false, reason: "bad_reply" });
+  // A chunked body (no Content-Length) is cut off as it streams, not read whole first.
+  let sent = 0;
+  reply = () =>
+    new Response(
+      new ReadableStream({
+        pull(c) {
+          sent += 64 * 1024;
+          if (sent > 64 * 1024 * 1024) c.close();
+          else c.enqueue(new Uint8Array(64 * 1024).fill(32));
+        },
+      }),
+    );
+  expect(await listLocalModels(settingsAt(`http://127.0.0.1:${ollama.port}/v1`), "ollama")).toEqual({ reachable: false, reason: "bad_reply" });
+  expect(sent).toBeLessThan(32 * 1024 * 1024); // stopped long before the 64 MB end (socket buffers pull some ahead)
   reply = () => new Response("nope", { status: 500 });
   expect(await listLocalModels(settingsAt(`http://127.0.0.1:${ollama.port}/v1`), "ollama")).toEqual({ reachable: false, reason: "unreachable" });
 });

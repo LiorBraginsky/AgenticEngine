@@ -45,6 +45,9 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
   default roles; OpenAI → its first suggested model; `agent` becomes `llm`. Placement agreed
   with the UI thread: onboarding's last step opens Settings and emits `settings://focus`
   `{section:"quick-setup"}` (or `#quick-setup`), so the widget window never holds the token.
+  Accepted limit: with the token, a caller can point an endpoint at any loopback port and tell
+  open from closed ports by the reply; the token gate makes that acceptable. If the form has
+  unsaved edits it does not reload after Quick setup (Save still merges onto the new copy).
   **Unproven live:** Lior should try all three paths with Ollama on and off.
 
 ## Model layer

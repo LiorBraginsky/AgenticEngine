@@ -138,3 +138,54 @@ test("rolesFor: OpenAI uses its first suggested model; unknown vendor list gives
   expect(rolesFor("openai", providers)).toEqual({ brain: "openai:gpt-a", fast: "openai:gpt-a", memory: "openai:gpt-a" });
   expect(rolesFor("openai", [])).toEqual({ brain: null, fast: null, memory: null });
 });
+
+test("OpenAI with no suggested model is an error, never a silent switch to Claude", async () => {
+  const e = fakeEngine();
+  const base = e.api.fetchFn;
+  const api = {
+    ...e.api,
+    fetchFn: async (u: string, i?: RequestInit) => {
+      const res = await base(u, i);
+      if (new URL(u).pathname !== "/settings" || (i?.method ?? "GET") !== "GET") return res;
+      const v = (await res.json()) as SettingsView;
+      v.catalog.providers = v.catalog.providers.filter((p) => p.vendor !== "openai");
+      return json(200, v);
+    },
+  };
+  mount(api);
+  await click('[data-choice="openai"]');
+  host.querySelector<HTMLInputElement>('[name="setup-key"]')!.value = "sk-test-not-a-key";
+  await click('[data-action="save-key"]');
+  expect(host.textContent).toContain("offers no model for this choice");
+  expect(e.reqs.some((r) => r.method === "PUT")).toBe(false);
+});
+
+test("model ids that cannot form a ref are not offered", async () => {
+  const e = fakeEngine({ local: () => json(200, { reachable: true, models: ["ok:1b", "bad@x", "has space"] }) });
+  mount(e.api);
+  await click('[data-choice="local"]');
+  expect([...host.querySelectorAll<HTMLOptionElement>('[name="local-model"] option')].map((o) => o.value)).toEqual(["ok:1b"]);
+});
+
+test("reset while saving is ignored, so a second write cannot start", async () => {
+  let releasePut: (() => void) | null = null;
+  const e = fakeEngine();
+  const base = e.api.fetchFn;
+  const api = {
+    ...e.api,
+    fetchFn: async (u: string, i?: RequestInit) => {
+      if ((i?.method ?? "GET") === "PUT") await new Promise<void>((r) => (releasePut = r));
+      return base(u, i);
+    },
+  };
+  const done = mount(api);
+  await click('[data-choice="local"]');
+  await click('[data-action="use-local"]');
+  expect(host.dataset["screen"]).toBe("working");
+  setup!.reset();
+  expect(host.dataset["screen"]).toBe("working");
+  releasePut!();
+  await flush();
+  expect(host.dataset["screen"]).toBe("done");
+  expect(done.length).toBe(1);
+});

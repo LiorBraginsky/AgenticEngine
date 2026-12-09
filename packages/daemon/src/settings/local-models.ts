@@ -23,6 +23,25 @@ const TIMEOUT_MS = 2000;
 
 export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 
+/** The body as text, counting bytes as they arrive; null once it passes the cap (chunked too). */
+async function readCapped(res: Response): Promise<string | null> {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_REPLY_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
 export async function listLocalModels(
   settings: EngineSettings,
   endpoint: string,
@@ -40,13 +59,14 @@ export async function listLocalModels(
     if (!res.ok) return { reachable: false, reason: "unreachable" };
     const declared = Number(res.headers.get("content-length") ?? "0");
     if (declared > MAX_REPLY_BYTES) return { reachable: false, reason: "bad_reply" };
-    text = await res.text();
+    const capped = await readCapped(res);
+    if (capped === null) return { reachable: false, reason: "bad_reply" };
+    text = capped;
   } catch {
     return { reachable: false, reason: "unreachable" };
   } finally {
     clearTimeout(timer);
   }
-  if (text.length > MAX_REPLY_BYTES) return { reachable: false, reason: "bad_reply" };
   let body: unknown;
   try {
     body = JSON.parse(text);

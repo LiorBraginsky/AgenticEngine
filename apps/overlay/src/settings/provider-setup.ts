@@ -66,7 +66,8 @@ async function fetchLocalModels(api: SettingsApiDeps): Promise<LocalModels> {
     if (typeof body === "object" && body !== null) {
       const o = body as Record<string, unknown>;
       if (o["reachable"] === true && Array.isArray(o["models"])) {
-        return { reachable: true, models: o["models"].filter((m): m is string => typeof m === "string") };
+        // An id with "@" or spaces cannot form a model ref (`openai-compat:<id>@ollama`).
+        return { reachable: true, models: o["models"].filter((m): m is string => typeof m === "string" && !/[@\s]/.test(m)) };
       }
       if (o["reachable"] === false) return { reachable: false, reason: typeof o["reason"] === "string" ? o["reason"] : "unreachable" };
     }
@@ -100,6 +101,9 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   let screen: Screen = { kind: "choose" };
   let destroyed = false;
   let view: SettingsView | null = null;
+  /** Bumped by every new flow and by reset(): a reply from an older flow is dropped. */
+  let run = 0;
+  let busy = false;
 
   const go = (s: Screen): void => {
     if (destroyed) return;
@@ -115,33 +119,51 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
 
   /** Latest settings → change the roles → PUT. Never writes a stale copy over the form's edits. */
   async function apply(choice: SetupChoice, localModel?: string): Promise<void> {
-    go({ kind: "working", text: "Saving…" });
-    const latest = await loadSettings(deps.api);
-    if (latest.kind !== "ok") return go({ kind: "error", text: "Engine unreachable — is it running?" });
-    view = latest.view;
-    const next: EngineSettings = structuredClone(latest.view.settings);
-    next.agent = "llm";
-    next.models = rolesFor(choice, latest.view.catalog.providers, localModel);
-    const saved = await saveSettings(deps.api, next);
-    if (saved.kind === "invalid") return go({ kind: "error", text: saved.issues.join("; ") });
-    if (saved.kind !== "ok") return go({ kind: "error", text: "Engine unreachable — is it running?" });
-    const result: SetupResult = { choice, brain: next.models.brain, restartRequired: saved.view.status.restartRequired };
-    go({ kind: "done", result });
-    deps.onDone?.(result);
+    const mine = ++run;
+    busy = true;
+    try {
+      go({ kind: "working", text: "Saving…" });
+      const latest = await loadSettings(deps.api);
+      if (mine !== run) return;
+      if (latest.kind !== "ok") return go({ kind: "error", text: "Engine unreachable — is it running?" });
+      view = latest.view;
+      const models = rolesFor(choice, latest.view.catalog.providers, localModel);
+      // Every vendor but Claude must name a model: all-null would silently mean Claude.
+      if (choice !== "anthropic" && models.brain === null) {
+        return go({ kind: "error", text: "The engine offers no model for this choice. Pick one in Models below." });
+      }
+      const next: EngineSettings = structuredClone(latest.view.settings);
+      next.agent = "llm";
+      next.models = models;
+      const saved = await saveSettings(deps.api, next);
+      if (mine !== run) return;
+      if (saved.kind === "invalid") return go({ kind: "error", text: saved.issues.join("; ") });
+      if (saved.kind !== "ok") return go({ kind: "error", text: "Engine unreachable — is it running?" });
+      const result: SetupResult = { choice, brain: next.models.brain, restartRequired: saved.view.status.restartRequired };
+      go({ kind: "done", result });
+      deps.onDone?.(result);
+    } finally {
+      if (mine === run) busy = false;
+    }
   }
 
   async function checkLocal(): Promise<void> {
+    const mine = ++run;
     go({ kind: "local-checking" });
     const result = await fetchLocalModels(deps.api);
-    go({ kind: "local", result });
+    if (mine === run) go({ kind: "local", result });
   }
 
   async function saveKey(vendor: "anthropic" | "openai", input: HTMLInputElement): Promise<void> {
     const value = input.value.trim();
     input.value = ""; // the key never stays in the DOM
     if (!value) return go({ kind: "key", vendor, error: "Paste a key first." });
+    const mine = ++run;
+    busy = true;
     go({ kind: "working", text: "Storing the key in the Keychain…" });
     const r = await storeKey(deps.api, vendor, value);
+    if (mine !== run) return;
+    busy = false;
     if (r.kind === "not-stored") return go({ kind: "key", vendor, error: r.detail });
     if (r.kind !== "ok") return go({ kind: "key", vendor, error: r.kind === "unauthorized" ? "The engine did not accept this app's token." : "Engine unreachable — is it running?" });
     await apply(vendor);
@@ -267,7 +289,12 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     }
   });
   return {
-    reset: () => go({ kind: "choose" }),
+    // While a key or settings write runs, keep showing it: a reset would let a second one start.
+    reset: () => {
+      if (busy) return;
+      run++;
+      go({ kind: "choose" });
+    },
     destroy() {
       destroyed = true;
       el.replaceChildren();

@@ -38,6 +38,9 @@ export function classifyOpenAIError(err: unknown): { kind: ModelErrorKind; detai
   return { kind: "unavailable", detail: STATUS_DETAIL.unavailable };
 }
 
+/** Pinned so an OPENAI_BASE_URL in the environment can't send the Keychain key to another host. */
+export const OPENAI_BASE_URL = "https://api.openai.com/v1";
+
 export function createOpenAIModelClient(opts: OpenAIClientOptions): ModelClient {
   let cached: { key: string; provider: ReturnType<typeof createOpenAI> } | null = null;
 
@@ -66,7 +69,7 @@ export function createOpenAIModelClient(opts: OpenAIClientOptions): ModelClient 
       if (!cached || cached.key !== key.key) {
         cached = {
           key: key.key,
-          provider: createOpenAI({ apiKey: key.key, fetch: withHttpStatusLog("openai", withStallWatch(opts.fetch, opts.stall)) }),
+          provider: createOpenAI({ apiKey: key.key, baseURL: OPENAI_BASE_URL, fetch: withHttpStatusLog("openai", withStallWatch(opts.fetch, opts.stall)) }),
         };
       }
       return { ok: true, model: cached.provider.responses(opts.model) };

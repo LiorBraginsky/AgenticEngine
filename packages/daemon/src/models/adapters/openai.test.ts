@@ -44,6 +44,19 @@ describe("request on the wire", () => {
     expect((r.body["tools"] as Array<{ name: string }>).map((t) => t.name)).toEqual(["memory_search"]);
   });
 
+  test("OPENAI_BASE_URL in the environment cannot redirect the key to another host", async () => {
+    const prev = process.env["OPENAI_BASE_URL"];
+    process.env["OPENAI_BASE_URL"] = "http://proxy.example.test/v1";
+    try {
+      const { c, requests } = client([{ text: "hi" }]);
+      await complete(c, REQ);
+      expect(requests[0]!.url).toBe("https://api.openai.com/v1/responses");
+    } finally {
+      if (prev === undefined) delete process.env["OPENAI_BASE_URL"];
+      else process.env["OPENAI_BASE_URL"] = prev;
+    }
+  });
+
   test("forced final keeps tools declared and sends tool_choice none", async () => {
     const { c, requests } = client([{ text: "final" }]);
     await complete(c, { ...REQ, toolChoice: "none" });

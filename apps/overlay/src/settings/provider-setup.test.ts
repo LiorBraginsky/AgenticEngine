@@ -167,6 +167,14 @@ test("model ids that cannot form a ref are not offered", async () => {
   expect([...host.querySelectorAll<HTMLOptionElement>('[name="local-model"] option')].map((o) => o.value)).toEqual(["ok:1b"]);
 });
 
+test("when every local model name is unusable, the card says so instead of suggesting a pull", async () => {
+  const e = fakeEngine({ local: () => json(200, { reachable: true, models: ["bad@x", "é"] }) });
+  mount(e.api);
+  await click('[data-choice="local"]');
+  expect(host.querySelector('[data-note="local"]')?.textContent).toContain("names Engine can't use");
+  expect(host.querySelector("code")).toBeNull();
+});
+
 test("reset while saving is ignored, so a second write cannot start", async () => {
   let releasePut: (() => void) | null = null;
   const e = fakeEngine();

@@ -41,7 +41,10 @@ export interface ProviderSetup {
 export const LOCAL_ENDPOINT = "ollama";
 export const LOCAL_SUGGESTED_PULL = "ollama pull qwen3:8b";
 
-type LocalModels = { reachable: true; models: string[] } | { reachable: false; reason: string };
+type LocalModels = { reachable: true; models: string[]; skipped: number } | { reachable: false; reason: string };
+
+/** Same rule as MODEL_ID in packages/daemon/src/models/config.ts (the overlay never imports daemon code). */
+const USABLE_MODEL_ID = /^[A-Za-z0-9._/:-]+$/;
 
 type Screen =
   | { kind: "choose" }
@@ -66,8 +69,10 @@ async function fetchLocalModels(api: SettingsApiDeps): Promise<LocalModels> {
     if (typeof body === "object" && body !== null) {
       const o = body as Record<string, unknown>;
       if (o["reachable"] === true && Array.isArray(o["models"])) {
-        // An id with "@" or spaces cannot form a model ref (`openai-compat:<id>@ollama`).
-        return { reachable: true, models: o["models"].filter((m): m is string => typeof m === "string" && !/[@\s]/.test(m)) };
+        const all = o["models"].filter((m): m is string => typeof m === "string");
+        // Only ids the engine accepts in a model ref (MODEL_ID in the daemon's models/config.ts).
+        const models = all.filter((m) => USABLE_MODEL_ID.test(m));
+        return { reachable: true, models, skipped: all.length - models.length };
       }
       if (o["reachable"] === false) return { reachable: false, reason: typeof o["reason"] === "string" ? o["reason"] : "unreachable" };
     }
@@ -161,9 +166,13 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     const mine = ++run;
     busy = true;
     go({ kind: "working", text: "Storing the key in the Keychain…" });
-    const r = await storeKey(deps.api, vendor, value);
+    let r: Awaited<ReturnType<typeof storeKey>>;
+    try {
+      r = await storeKey(deps.api, vendor, value);
+    } finally {
+      if (mine === run) busy = false;
+    }
     if (mine !== run) return;
-    busy = false;
     if (r.kind === "not-stored") return go({ kind: "key", vendor, error: r.detail });
     if (r.kind !== "ok") return go({ kind: "key", vendor, error: r.kind === "unauthorized" ? "The engine did not accept this app's token." : "Engine unreachable — is it running?" });
     await apply(vendor);
@@ -204,6 +213,12 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
               ? "Something answered on Ollama's port, but not like Ollama."
               : "Engine unreachable — is it running?";
       return [h("p", { className: "warn", attrs: { "data-note": "local" }, text }), h("div", { className: "row" }, [again, back])];
+    }
+    if (result.models.length === 0 && result.skipped > 0) {
+      return [
+        h("p", { className: "warn", attrs: { "data-note": "local" }, text: "Ollama's models have names Engine can't use. Pick a model in Models below." }),
+        h("div", { className: "row" }, [again, back]),
+      ];
     }
     if (result.models.length === 0) {
       return [

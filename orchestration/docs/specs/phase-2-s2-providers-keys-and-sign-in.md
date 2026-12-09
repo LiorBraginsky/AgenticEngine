@@ -247,11 +247,9 @@ A mode is offered as a default only after its real probe passes and the small to
 - **D4. First non-Anthropic provider — decided 2026-12-09 (Lior): local model via Ollama.**
   Order: S2a → S2b (demo on Ollama, loopback, no key) → S2c → S2d.
 - **D5. Accept this spec** (heavy lane), including the S2c flow and its loopback listener.
-- **Q-a (before S2c).** Do you have ChatGPT Go, Plus or Pro? Plan usage needs one. Without it,
-  S2c is built and tested only against the fake server until someone with a plan can demo it.
-- **Q-b (before S2c).** The repo has no LICENSE, so it is public but not formally open-source.
-  OpenAI's plan-usage docs target open-source and local apps. Choose a licence, or ask OpenAI via
-  the interest form.
+- **Q-a (before S2c).** Lior has no ChatGPT plan today and can get one for testing (2026-12-09);
+  ask again when S2c starts.
+- **Q-b — decided 2026-12-09 (Lior): open source under Apache-2.0** (`LICENSE`, `NOTICE`).
 - (D6 "register a client in the dashboard" is dropped: the open-source flow registers itself
   dynamically per account.)
 

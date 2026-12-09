@@ -171,7 +171,7 @@ test("dismiss invokes the registered consolidation-hook and flips status to dism
  * A's just-committed fact.
  *
  * Uses real SQLite, real ConsolidationHook, real ThreadLifecycle, real WriteGate.
- * Only the LLM clientFactory is stubbed (Strike-4: no real API call).
+ * Only the LLM endpoint is faked (Strike-4: no real API call).
  * A 80ms artificial delay in distill() creates a deterministic race window:
  *   - WITHOUT whenIdle: beginTurn runs retrieve while distill is in-flight → stale 0 facts → RED
  *   - WITH whenIdle: beginTurn blocks until distill commits → sees the fact → GREEN

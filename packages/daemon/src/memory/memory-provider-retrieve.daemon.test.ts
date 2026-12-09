@@ -9,7 +9,7 @@
  * second read. Re-asserted here on BOTH providers (the swap-proof contract).
  *
  * Real SQLite throughout (mkdtempSync fresh store); the ONLY stub is the LLM
- * clientFactory for SmartDistillerProvider (never invoked by retrieve()).
+ * fake LLM endpoint for SmartDistillerProvider (never invoked by retrieve()).
  */
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
@@ -19,14 +19,14 @@ import { MemoryStore } from "./store.js";
 import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { SmartDistillerProvider } from "./providers/smart-distiller-provider.js";
 import { REMEMBERED_LABEL } from "../providers/system-prompt.js";
-import type Anthropic from "@anthropic-ai/sdk";
+import { fakeAnthropicOpts, type FakeAnthropicClient } from "../models/testing/fake-anthropic-fetch.js";
 
 function freshStore() {
   const dir = mkdtempSync(join(tmpdir(), "2c02-retrieve-"));
   return new MemoryStore({ dataDir: dir });
 }
 
-function echoClient(raw: string): Anthropic {
+function echoClient(raw: string): FakeAnthropicClient {
   return {
     messages: {
       create: async () => ({
@@ -34,7 +34,7 @@ function echoClient(raw: string): Anthropic {
         content: [{ type: "text", text: raw }],
       }),
     },
-  } as unknown as Anthropic;
+  } as unknown as FakeAnthropicClient;
 }
 
 function seedTwoCrossThreadFacts(store: MemoryStore, threadId: string): { id1: string; id2: string } {
@@ -88,7 +88,7 @@ test("SmartDistillerProvider.retrieve returns {messages, injectedFactIds} — id
   const t = store.createThread();
   const { id1, id2 } = seedTwoCrossThreadFacts(store, t);
 
-  const provider = new SmartDistillerProvider({ client: echoClient("[]") });
+  const provider = new SmartDistillerProvider(fakeAnthropicOpts(echoClient("[]")));
   const slice = await provider.retrieve(store, t);
 
   // The live list's order is a store-internal detail (most-recently-derived

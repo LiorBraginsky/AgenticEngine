@@ -18,6 +18,8 @@ export interface AnthropicClientOptions {
   /** HTTP seam for tests and probes; production uses the global fetch. */
   fetch?: typeof globalThis.fetch;
   maxRetries?: number;
+  /** Request deadline override (tests); default DEFAULT_REQUEST_TIMEOUT_MS. */
+  timeoutMs?: number;
 }
 
 const EMPTY_KEY_DETAIL = "ANTHROPIC_API_KEY not set (tried: none — key was empty string)";
@@ -57,6 +59,7 @@ export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelC
     systemCacheOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
     classifyError: classifyAnthropicError,
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
+    ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
     model() {
       const key = resolveKey();
       if (!key.ok) {

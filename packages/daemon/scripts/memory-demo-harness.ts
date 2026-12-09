@@ -38,7 +38,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentProvider, ProviderSessionState, ProviderInput, ProviderResult, SessionMessage } from "../src/providers/provider.js";
 import { SmartDistillerProvider } from "../src/memory/providers/smart-distiller-provider.js";
-import type Anthropic from "@anthropic-ai/sdk";
+import { fakeAnthropicOpts, wireText, type FakeAnthropicClient } from "../src/models/testing/fake-anthropic-fetch.js";
 import { MemoryStore } from "../src/memory/store.js";
 import type { FactOp } from "../src/memory/memory-provider.js";
 import { HybridRanker } from "../src/memory/embedding/hybrid-ranker.js";
@@ -184,7 +184,7 @@ function buildChatStub(): AgentProvider {
   };
 }
 
-// ── Scripted mem stub (SmartDistillerProvider clientFactory) ───────────────
+// ── Scripted mem stub (SmartDistillerProvider fake LLM endpoint) ───────────────
 //
 // The scripted client (post-fix / v2-06):
 //   - Parses the NEW TAIL section from the LLM user-message content
@@ -209,11 +209,11 @@ function buildChatStub(): AgentProvider {
 // A-race delay constant (mirrors the daemon integration test DELAY_MS).
 const A_RACE_DELAY_MS = 80;
 
-function buildScriptedClient(): Anthropic {
+function buildScriptedClient(): FakeAnthropicClient {
   return {
     messages: {
       create: async (params: { messages: { role: string; content: string }[]; system?: unknown }) => {
-        const userContent = params.messages.find((m) => m.role === "user")?.content ?? "";
+        const userContent = wireText(params.messages.find((m) => m.role === "user")?.content);
 
         // Extract NEW TAIL lines and EXISTING FACTS (candidate pool)
         const newTailStart = userContent.indexOf("NEW TAIL:");
@@ -323,7 +323,7 @@ function buildScriptedClient(): Anthropic {
         };
       },
     },
-  } as unknown as Anthropic;
+  } as unknown as FakeAnthropicClient;
 }
 
 // ── run2dSuite ───────────────────────────────────────────────────────────────
@@ -471,7 +471,7 @@ async function run2dSuite(): Promise<void> {
     // concurrent writer, no SQLITE_BUSY race.
     const { startDaemon } = await import("../src/index.js");
     const scriptedClient = buildScriptedClient();
-    const memStub = new SmartDistillerProvider({ client: scriptedClient });
+    const memStub = new SmartDistillerProvider(fakeAnthropicOpts(scriptedClient));
     srv = startDaemon(0, buildChatStub(), memStub, provider);
     const PORT = srv.port!;
     const token = readFileSync(join(dir, "auth-token"), "utf8").trim();
@@ -761,7 +761,7 @@ try {
     process.env.LLM_PROVIDER = "mock"; // so the daemon's injector picks mock
     const chatStub = buildChatStub();
     const scriptedClient = buildScriptedClient();
-    const memStub = new SmartDistillerProvider({ client: scriptedClient });
+    const memStub = new SmartDistillerProvider(fakeAnthropicOpts(scriptedClient));
     server = startDaemon(0, chatStub, memStub);
   } else {
     // real mode — check for key

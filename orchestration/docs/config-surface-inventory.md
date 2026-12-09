@@ -36,6 +36,8 @@ may be missing. Update this file when you add a knob.
 |---|---|---|
 | `LLM_PROVIDER` | env | `mock` or `anthropic-api` (real brain); replaced by role mapping in Phase 2 S2 |
 | `AGENTIC_MODEL_BRAIN` | env, `packages/daemon/src/models/config.ts` | `provider:model`, default `anthropic:claude-sonnet-4-6` (Phase 2 S1) |
+| `AGENTIC_MODEL_MEMORY` | env, `packages/daemon/src/models/config.ts` | `provider:model` for the smart distiller, default `anthropic:claude-haiku-5-5` (Phase 2 S1b) |
+| model request timeout | `packages/daemon/src/models/adapters/ai-sdk-client.ts` (`DEFAULT_REQUEST_TIMEOUT_MS`) | `120000` ms per call, retries included |
 | `max_tokens` | `packages/daemon/src/providers/llm-agent-provider.ts` | `1024` with tools / `512` without, hardcoded |
 | model prices | `packages/daemon/src/models/cost.ts` (`PRICE_TABLE`) | per-call `[model-cost]` log line: role, model, tokens, est. USD; no content |
 
@@ -44,11 +46,11 @@ may be missing. Update this file when you add a knob.
 | Knob | Where | Now |
 |---|---|---|
 | `MEMORY_PROVIDER` | env | provider selection |
-| distiller model | `smart-distiller-provider.ts:36` | `claude-haiku-5-5` |
-| `SMART_MAX_TOKENS` | `…:46` | `4096` |
-| `SMART_DIGEST_MAX_MSGS_PER_THREAD` | `…:48` | `50` |
-| `RETRIEVE_SLICE_N` | `…:51`, `dumb-tail-provider.ts:9` | `20` (injected slice size) |
-| `FORGOTTEN_NUDGE_MAX` | `…:59` | `10` |
+| distiller model | `AGENTIC_MODEL_MEMORY` (see 1.3) | `claude-haiku-5-5` default; Anthropic models only until S2 (the AI SDK adapts `thinking` per model) |
+| `SMART_MAX_TOKENS` | `smart-distiller-provider.ts` | `4096` |
+| `SMART_DIGEST_MAX_MSGS_PER_THREAD` | `smart-distiller-provider.ts` | `50` |
+| `RETRIEVE_SLICE_N` | `smart-distiller-provider.ts`, `dumb-tail-provider.ts:9` | `20` (injected slice size) |
+| `FORGOTTEN_NUDGE_MAX` | `smart-distiller-provider.ts` | `10` |
 | `TAIL_LIMIT` | `thread-lifecycle.ts:12` | `50` |
 | `WHEN_IDLE_TIMEOUT_MS_DEFAULT` | `thread-lifecycle.ts:19` | `5000` (dismiss-idle → distill) |
 | `CANDIDATE_TOP_K` | `store.ts:15` | `10` (hybrid candidate fetch) |

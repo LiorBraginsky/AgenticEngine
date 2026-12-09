@@ -1,5 +1,5 @@
 /**
- * smart-distiller-provider.ts — LLM-backed incremental memory distiller (Haiku).
+ * smart-distiller-provider.ts — LLM-backed incremental memory distiller (memory role, default Haiku 5.5).
  *
  * id = "smart". Non-default; selected via MEMORY_PROVIDER=smart + resolvable key.
  *
@@ -19,12 +19,13 @@
  * _getForgottenSuppression removed (3.0b — orphaned). retrieve kept exactly as-is.
  */
 
-import Anthropic from "@anthropic-ai/sdk";
 import type { MemoryProvider, DistilledFact, DistillDelta, FactOp, RetrievedSlice } from "../memory-provider.js";
 import type { MemoryStore } from "../store.js";
 import { REDACTION_MARKER } from "../schema.js";
 import { REMEMBERED_LABEL } from "../../providers/system-prompt.js";
-import { resolveAnthropicKey, type ResolveOpts } from "../../secrets/cloud-secrets.js";
+import type { ModelClient } from "../../models/types.js";
+import { complete } from "../../models/complete.js";
+import { createRoleModelClient, type RoleClientOptions } from "../../models/role-client.js";
 // Imported from the shared module to avoid a store→provider import cycle.
 // Also re-exported so external callers can still use "from ./smart-distiller-provider.js".
 import { normalizeFactText } from "../normalize-fact-text.js";
@@ -33,7 +34,6 @@ import { memDebug, previewStr } from "../debug-log.js";
 
 // ── Tunable constants (exported for unit tests) ────────────────────────────
 
-export const SMART_MODEL = "claude-haiku-5-5"; // thinking:"disabled" below is valid on Haiku 5.5 only at effort <= high (default medium); no sampling params / prefill (400)
 /**
  * Cap on the LLM OUTPUT (the JSON delta op array). RUNWAY, NOT A CURE.
  * The v2-03 incremental path outputs ONE conversation's delta (new-tail ops), so the
@@ -418,23 +418,15 @@ export function parseOps(raw: string): FactOp[] {
   return ops;
 }
 
-// ── DI options (mirrors anthropic-api-provider.ts pattern) ────────────────
+// ── DI options ─────────────────────────────────────────────────────────────
 
-export interface SmartDistillerOptions {
-  /** Pre-built Anthropic client (injectable for tests). Takes highest precedence. */
-  client?: Anthropic;
-  /** Factory used to construct the lazy client (injectable for tests). */
-  clientFactory?: (apiKey: string) => Anthropic;
-  /** Injected resolver options for unit tests (fakes the Keychain without shelling out). */
-  resolverOpts?: ResolveOpts;
-  /** Direct key injection (tests / callers with an explicit key). */
-  apiKey?: string;
-}
+/** Transport options for the memory-role client (model: AGENTIC_MODEL_MEMORY, default Haiku 5.5). */
+export type SmartDistillerOptions = RoleClientOptions;
 
 // ── Provider class ─────────────────────────────────────────────────────────
 
 /**
- * SmartDistillerProvider — LLM-backed incremental distiller (Haiku).
+ * SmartDistillerProvider — LLM-backed incremental distiller (memory role).
  *
  * id = "smart". Non-default; register via MEMORY_PROVIDER=smart.
  *
@@ -445,8 +437,8 @@ export interface SmartDistillerOptions {
  *   4. Build tail text; fetchCandidatesRanked(tailText) — ALL facts when corpus ≤ ALL_FACTS_CAP (50); hybrid RRF ranker (≤ CANDIDATE_TOP_K) above the cap (2d).
  *   5. Build numbered candidate pool (1..K → {fact, topics}).
  *   6. ONE LLM call (SMART_DELTA_SYSTEM_PROMPT; outside any tx — Phase-1 compute seam).
- *   7. stop_reason guard → throw SmartDistillError({truncated:true}).
- *   8. parseOps(rawText) → FactOp[] (defensive; drops malformed ops).
+ *   7. stopReason "max_tokens" guard → throw SmartDistillError({truncated:true}).
+ *   8. parseOps(response.text) → FactOp[] (defensive; drops malformed ops).
  *   9. Return DistillDelta {threadId, ops, candidateIds, distilledThroughMarker, distilledThroughTurn}.
  *
  * Dead Layer-1/Layer-T/Layer-P projection post-filters DROPPED (they filtered a full
@@ -460,40 +452,11 @@ export interface SmartDistillerOptions {
 export class SmartDistillerProvider implements MemoryProvider {
   readonly id = "smart";
 
-  private _client: Anthropic | null;
-  private readonly _opts: SmartDistillerOptions;
+  /** Key resolution is lazy inside the adapter (first distill), and never logs the key. */
+  private readonly _model: ModelClient;
 
   constructor(opts: SmartDistillerOptions = {}) {
-    this._opts = opts;
-    this._client = opts.client ?? null;
-  }
-
-  /**
-   * Lazy-cached Anthropic client. Mirrors anthropic-api-provider.ts:179-186.
-   * If no client or key is reachable, throws (routes to failure path).
-   * NEVER logs the key value.
-   */
-  private getClient(): Anthropic {
-    if (this._client) return this._client;
-
-    let resolvedKey: string;
-
-    if (this._opts.apiKey !== undefined && this._opts.apiKey !== "") {
-      resolvedKey = this._opts.apiKey;
-    } else {
-      const resolved = resolveAnthropicKey(this._opts.resolverOpts);
-      if (!resolved.ok) {
-        throw new Error(
-          `[smart-distiller] Cannot resolve ANTHROPIC_API_KEY: ${resolved.fixHint}`,
-        );
-      }
-      resolvedKey = resolved.key;
-    }
-
-    const factory =
-      this._opts.clientFactory ?? ((apiKey: string) => new Anthropic({ apiKey }));
-    this._client = factory(resolvedKey);
-    return this._client;
+    this._model = createRoleModelClient("memory", opts);
   }
 
   /**
@@ -580,8 +543,6 @@ export class SmartDistillerProvider implements MemoryProvider {
       })),
     });
 
-    // Phase 6: ONE LLM call (outside any tx — grill #6 seam)
-    const client = this.getClient();
 
     // D6c soft layer (spec §3.6, 2c chunk-01): nudge the LLM not to re-emit facts the user
     // asked to forget. Honestly ranked a nudge, not defense (the D6b consult is the real
@@ -597,17 +558,20 @@ export class SmartDistillerProvider implements MemoryProvider {
 
     const userContent = `NEW TAIL:\n${tailText}${poolSection}${forgottenSection}`;
 
-    const response = await client.messages.create({
-      model: SMART_MODEL,
-      max_tokens: SMART_MAX_TOKENS,
-      thinking: { type: "disabled" },
-      system: [{ type: "text", text: SMART_DELTA_SYSTEM_PROMPT }],
+    // Phase 6: ONE LLM call (outside any tx — grill #6 seam)
+    const response = await complete(this._model, {
+      system: SMART_DELTA_SYSTEM_PROMPT,
       messages: [{ role: "user", content: userContent }],
+      maxTokens: SMART_MAX_TOKENS,
     });
+    // A model/key failure rejects → registration's never-drop failure path (unchanged contract).
+    if (!response.ok) {
+      throw new Error(`[smart-distiller] model call failed (${response.kind}): ${response.detail}`);
+    }
 
     // Phase 7: output-truncation guard — throw a DISTINCT truncation error
     // so registration can route to trigger="distill-truncated" (not "distill-failed").
-    if (response.stop_reason === "max_tokens") {
+    if (response.stopReason === "max_tokens") {
       throw new SmartDistillError(
         "[smart-distiller] LLM delta output hit the SMART_MAX_TOKENS cap (stop_reason=max_tokens); " +
           "the op array is truncated. Not parsing the partial body.",
@@ -615,17 +579,8 @@ export class SmartDistillerProvider implements MemoryProvider {
       );
     }
 
-    // Extract text from first text block
-    let rawText = "";
-    for (const block of response.content) {
-      if (block.type === "text") {
-        rawText = block.text;
-        break;
-      }
-    }
-
     // Phase 8: defensive parse (throws SmartDistillError on bad JSON/non-array; drops malformed ops)
-    const ops = parseOps(rawText);
+    const ops = parseOps(response.text);
 
     // Phase 9: return the delta
     return {

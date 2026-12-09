@@ -79,7 +79,7 @@ const REDUCER_INPUT_TYPES = new Set(["session_start", "tool_result", "tool_cance
  *                   show_text envelopes without a real LLM key or network call.
  * @param memoryProvider - additive test/harness injection seam (mirrors provider?);
  *                   production uses buildMemoryProvider(). The demo harness injects
- *                   a SmartDistillerProvider with a scripted clientFactory so the full
+ *                   a SmartDistillerProvider over a scripted fake LLM endpoint so the full
  *                   flow runs deterministically without a live Anthropic key.
  * @param embeddingProvider - additive test/harness injection seam (mirrors provider?/
  *                   memoryProvider?; hybrid-retrieval chunk-03); production selects via

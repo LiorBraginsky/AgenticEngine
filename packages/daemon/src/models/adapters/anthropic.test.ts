@@ -205,3 +205,16 @@ describe("errors are typed events, never throws", () => {
     expect(all).not.toContain("sk-ant-test-secret");
   });
 });
+
+describe("request timeout", () => {
+  test("a stalled response ends as an unavailable error instead of hanging", async () => {
+    // A fetch that never answers but honours its abort signal (like a half-open connection).
+    const stalled = ((_input: unknown, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      })) as typeof globalThis.fetch;
+    const c = createAnthropicModelClient({ model: "m", apiKey: "sk-ant-test-x", fetch: stalled, maxRetries: 0, timeoutMs: 50 });
+    const r = await complete(c, REQ);
+    expect(r).toEqual({ ok: false, kind: "unavailable", detail: "provider timed out" });
+  });
+});

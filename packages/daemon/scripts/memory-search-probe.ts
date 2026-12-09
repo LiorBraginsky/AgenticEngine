@@ -4,7 +4,7 @@
  * Proves the memory_search READ tool end-to-end through the REAL
  *   AnthropicApiProvider.advance() → tool_use(memory_search) → MemoryActionPort.search → HybridRanker → store
  * path, on a REAL sonnet-4-6 API call. TWO scenarios cover BOTH scopes (facts + archive).
- * The ANTHROPIC key resolves INTERNALLY (clientFactory → resolveAnthropicKey); NEVER logged.
+ * The ANTHROPIC key resolves INTERNALLY (ModelClient adapter → resolveAnthropicKey); NEVER logged.
  *
  * Invocation:
  *   LLM_PROVIDER=anthropic-api bun run packages/daemon/scripts/memory-search-probe.ts

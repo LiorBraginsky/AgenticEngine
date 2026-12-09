@@ -34,10 +34,22 @@ const BUILDERS: Readonly<Record<SupportedProvider, (target: RoleTarget, transpor
   google: (t, transport) => createGoogleModelClient({ ...transport, model: t.ref.model }),
 };
 
+/** A role whose config is unusable: every call fails with the config error, nothing is sent. */
+function misconfiguredClient(target: RoleTarget, detail: string): ModelClient {
+  return {
+    ref: target.ref,
+    capabilities: { tools: false, streaming: true, promptCaching: false },
+    async *stream() {
+      yield { type: "error", kind: "bad_request", detail };
+    },
+  };
+}
+
 /** The role's adapter without cost recording (for callers that wrap it themselves). */
 export function createRoleBaseClient(role: ModelRole, opts: RoleClientOptions = {}): ModelClient {
   const { model, env, ...transport } = opts;
   let target = roleTarget(role, env);
+  if (target.configError !== undefined) return misconfiguredClient(target, target.configError);
   if (model) target = { ...target, ref: { ...target.ref, model } };
   return BUILDERS[target.ref.provider as SupportedProvider](target, transport);
 }
@@ -54,7 +66,8 @@ export function roleCredential(
   env?: Record<string, string | undefined>,
   resolverOpts?: ResolveOpts,
 ): RoleCredential {
-  const { secret } = roleTarget(role, env);
+  const { secret, configError } = roleTarget(role, env);
+  if (configError !== undefined) return { ok: false, fixHint: configError };
   if (secret === null) return { ok: true };
   const r = resolveSecret(secret, resolverOpts);
   return r.ok ? { ok: true, apiKey: r.key } : { ok: false, fixHint: r.fixHint };

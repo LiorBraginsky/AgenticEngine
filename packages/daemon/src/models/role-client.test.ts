@@ -2,7 +2,7 @@
  * role-client: a role's config picks the vendor adapter (Phase 2 S2d adds Google).
  * The REAL adapter stack runs; only the network is faked.
  */
-import { test, expect, beforeEach } from "bun:test";
+import { test, expect, beforeEach, spyOn } from "bun:test";
 import { createRoleBaseClient, roleCredential } from "./role-client.js";
 import { complete } from "./complete.js";
 import { fakeGoogleFetch } from "./testing/fake-google-fetch.js";
@@ -31,4 +31,21 @@ test("a Google role's credential is the GOOGLE_API_KEY Keychain item", () => {
   });
   expect(cred).toEqual({ ok: true, apiKey: "AIza-test-key" });
   expect(seen).toEqual(["GOOGLE_API_KEY"]);
+});
+
+// Lior 2026-12-09: a broken local-model config must fail, never send prompts to the cloud.
+test("a broken role config fails every call with the config error and sends nothing", async () => {
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const env = { AGENTIC_MODEL_BRAIN: "openai-compat:qwen3:8b@ollama", AGENTIC_PROVIDER_OLLAMA_BASE_URL: "http://localhost:11434/v1" };
+    const fake = fakeGoogleFetch([{ text: "never" }]);
+    const c = createRoleBaseClient("brain", { env, apiKey: "sk-ant-test-x", fetch: fake.fetch, maxRetries: 0 });
+    const res = await complete(c, { system: "s", messages: [{ role: "user", content: "hi" }], maxTokens: 64 });
+    expect(res).toMatchObject({ ok: false, kind: "bad_request" });
+    expect(res.ok ? "" : res.detail).toContain("AGENTIC_PROVIDER_OLLAMA_BASE_URL");
+    expect(fake.requests).toHaveLength(0);
+    expect(roleCredential("brain", env)).toMatchObject({ ok: false });
+  } finally {
+    err.mockRestore();
+  }
 });

@@ -68,7 +68,16 @@ export interface RoleTarget {
   secret: ApiKeyName | null;
   /** Declare tools (memory actions) to this model. */
   tools: boolean;
+  /**
+   * Set when the role's config is present but unusable. The role then fails with this
+   * detail instead of falling back to another vendor: a user who configured a local model
+   * must never have prompts silently sent to the cloud (Lior, 2026-12-09).
+   */
+  configError?: string;
 }
+
+/** The ref of a role whose config is unusable: it names no real model and costs nothing. */
+export const UNCONFIGURED_REF: ModelRef = { provider: "unconfigured", model: "unconfigured" };
 
 const ENV_VAR: Readonly<Record<ModelRole, string>> = {
   brain: "AGENTIC_MODEL_BRAIN",
@@ -166,22 +175,24 @@ function defaultTarget(role: ModelRole): RoleTarget {
 }
 
 /**
- * What serves a role. An unset value gives the default; an invalid value (bad ref, missing
- * or unsafe base URL) logs a named error and falls back to the default. Never throws:
+ * What serves a role. An unset value gives the default. An invalid value (bad ref, missing
+ * or unsafe base URL, unknown profile) logs a named error and yields a target with
+ * `configError`: the role fails, it never falls back to another vendor. Never throws:
  * config is untrusted input.
  */
 export function roleTarget(role: ModelRole, env: Record<string, string | undefined> = Bun.env): RoleTarget {
   const raw = env[ENV_VAR[role]];
   if (raw === undefined || raw === "") return defaultTarget(role);
   const fail = (detail: string): RoleTarget => {
-    const line = `[models] ignoring ${ENV_VAR[role]}: ${detail}; using default`;
+    const configError = `${ENV_VAR[role]} is invalid: ${detail}`;
+    const line = `[models] ${configError}; the ${role} role is off until it is fixed`;
     // Several builders read the same role at startup: report each bad value once.
     const key = `${ENV_VAR[role]}\u0000${raw}\u0000${detail}`;
     if (!loggedConfigErrors.has(key)) {
       loggedConfigErrors.add(key);
       console.error(line);
     }
-    return defaultTarget(role);
+    return { ref: UNCONFIGURED_REF, secret: null, tools: false, configError };
   };
   const parsed = parseModelRef(raw);
   if (!parsed.ok) return fail(parsed.detail);

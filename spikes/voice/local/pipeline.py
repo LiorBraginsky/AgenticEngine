@@ -2,7 +2,7 @@
 # requires-python = ">=3.11,<3.13"
 # dependencies = [
 #   "websockets>=13", "numpy>=2", "httpx>=0.27", "mlx-whisper>=0.4", "parakeet-mlx>=0.8",
-#   "holos-tts-mlx>=0.1", "mlx-audio>=0.2", "misaki[en]",
+#   "holos-tts-mlx>=0.1", "mlx-audio>=0.2", "misaki[en]", "transformers>=5", "torch",
 #   "ukrainian-word-stress @ git+https://github.com/patriotyk/ukrainian-word-stress.git",
 #   "ipa-uk @ git+https://github.com/patriotyk/ipa-uk.git",
 # ]
@@ -211,6 +211,33 @@ class ParakeetMLX:
         return text, ""
 
 
+class ParakeetUK:
+    """Parakeet TDT v3 fine-tuned for Ukrainian, keeps English words in Ukrainian speech
+    (ihnatov-yuri/parakeet-tdt-0.6b-v3-uk, CC-BY-4.0). transformers on the Mac GPU (MPS): ~0.06-0.15 s
+    for uk, ru and en alike, so no second model is needed."""
+
+    REPO = "ihnatov-yuri/parakeet-tdt-0.6b-v3-uk"
+
+    def __init__(self):
+        import torch
+        from transformers import AutoProcessor, ParakeetForTDT
+
+        self.torch = torch
+        self.proc = AutoProcessor.from_pretrained(self.REPO)
+        self.model = ParakeetForTDT.from_pretrained(self.REPO, dtype=torch.float16).to("mps").eval()
+        self.transcribe(np.zeros(IN_RATE, dtype=np.float32))
+
+    def transcribe(self, audio: np.ndarray, prior: str = "") -> tuple[str, str]:
+        if audio.size < 1600:
+            return "", ""
+        inputs = self.proc(audio, sampling_rate=IN_RATE, return_tensors="pt").to("mps", self.torch.float16)
+        with self.torch.no_grad():
+            out = self.model.generate(**inputs)
+        seq = getattr(out, "sequences", out)
+        text = self.proc.batch_decode(seq, skip_special_tokens=True)[0].strip()
+        return text, detect_lang(text)
+
+
 class FastThenWhisper:
     """Parakeet first (~0.13 s). Latin text is English: done. Cyrillic goes to Whisper (~0.7 s), which
     tells Ukrainian from Russian and transcribes both far better than Parakeet."""
@@ -229,6 +256,7 @@ class FastThenWhisper:
 
 
 STT = {
+    "parakeet-uk": ParakeetUK,
     "fast-then-whisper": FastThenWhisper,
     "parakeet-v3": ParakeetMLX,
     "whisper-turbo": lambda: WhisperMLX("mlx-community/whisper-large-v3-turbo"),
@@ -598,7 +626,7 @@ class Session:
 async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=4321)
-    ap.add_argument("--stt", choices=sorted(STT), default="fast-then-whisper")
+    ap.add_argument("--stt", choices=sorted(STT), default="parakeet-uk")
     ap.add_argument("--vad", choices=["silero", "energy"], default="silero")
     ap.add_argument("--turn", choices=["smart", "silence"], default="smart", help="end a turn early with Smart Turn")
     ap.add_argument("--tts", choices=sorted(TTS), default="holos")

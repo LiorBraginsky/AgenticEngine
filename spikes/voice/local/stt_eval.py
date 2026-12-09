@@ -1,7 +1,7 @@
 # /// script
 # requires-python = ">=3.11,<3.13"
 # dependencies = [
-#   "numpy>=2", "mlx-whisper>=0.4", "parakeet-mlx>=0.8",
+#   "numpy>=2", "mlx-whisper>=0.4", "parakeet-mlx>=0.8", "transformers>=5", "torch",
 #   "websockets>=13", "httpx>=0.27", "holos-tts-mlx>=0.1", "mlx-audio>=0.2", "misaki[en]",
 #   "ukrainian-word-stress @ git+https://github.com/patriotyk/ukrainian-word-stress.git",
 #   "ipa-uk @ git+https://github.com/patriotyk/ipa-uk.git",

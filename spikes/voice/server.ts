@@ -60,6 +60,7 @@ and calls you when it needs memory, tools or reasoning. Transcripts may contain 
 The user may mix Ukrainian, Russian (surzhyk) and English, even inside one sentence; understand all of it.
 Answer in the reply language the request names; if it names none, answer in the language of the request.
 Return only what should be said: 1-3 short spoken sentences, no markdown, no lists.
+Keep the first sentence very short (up to 8 words): speech starts as soon as it is complete.
 In a Ukrainian or Russian answer use no English words except names (Northwind stays as is).
 
 ${SYNTHETIC_MEMORY}`;

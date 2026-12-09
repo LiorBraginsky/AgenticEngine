@@ -9,6 +9,7 @@ import type { AgentProvider } from "./provider.js";
 import type { ResolveOpts } from "../secrets/cloud-secrets.js";
 import type { MemoryActionPort } from "../memory/memory-action-port.js";
 import type { ModelClient } from "../models/types.js";
+import type { ConnectorToolPort } from "../connectors/connector-plane.js";
 import { withCostRecording } from "../models/cost.js";
 import { createRoleModelClient } from "../models/role-client.js";
 import { createLlmAgentProvider } from "./llm-agent-provider.js";
@@ -28,6 +29,8 @@ export interface BrainProviderOptions {
   maxRetries?: number;
   /** ADR-0016 decision 3 DI seam: present ⇒ tools declared + bounded tool loop. */
   memoryActionPort?: MemoryActionPort;
+  /** Phase 3a D3 DI seam: connector tools (third plane). */
+  connectorToolPort?: ConnectorToolPort;
 }
 
 export const LLM_PROVIDER_ID = "llm";
@@ -35,11 +38,12 @@ export const LLM_PROVIDER_ID = "llm";
 export const LLM_PROVIDER_ALIAS = "anthropic-api";
 
 export function createBrainProvider(opts: BrainProviderOptions = {}): AgentProvider {
-  const { modelClient, memoryActionPort, ...transport } = opts;
+  const { modelClient, memoryActionPort, connectorToolPort, ...transport } = opts;
   return createLlmAgentProvider({
     id: LLM_PROVIDER_ID,
     model: modelClient ? withCostRecording(modelClient, "brain") : createRoleModelClient("brain", transport),
     ...(memoryActionPort ? { memoryActionPort } : {}),
+    ...(connectorToolPort ? { connectorToolPort } : {}),
   });
 }
 

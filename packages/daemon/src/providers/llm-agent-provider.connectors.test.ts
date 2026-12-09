@@ -1,0 +1,155 @@
+/**
+ * Phase 3a D3/D4/D5: connector tools as the third plane of the brain loop, with a scripted
+ * model and a fake ConnectorToolPort (the real MCP path is covered by connectors.daemon.test.ts).
+ */
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseEnvelope } from "@agentic/protocol";
+import { createLlmAgentProvider } from "./llm-agent-provider.js";
+import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
+import type { ProviderInput } from "./provider.js";
+import type { ConnectorToolPort, ConnectorToolSet } from "../connectors/connector-plane.js";
+import { CONNECTOR_CALLS_MAX_PER_TURN } from "../connectors/connector-plane.js";
+import { MEMORY_ACTIONS_MAX_PER_TURN, MEMORY_SEARCH_MAX_PER_TURN, MemoryActionPort } from "../memory/memory-action-port.js";
+import { MemoryStore } from "../memory/store.js";
+import { WriteGate } from "../memory/write-gate.js";
+import { RuleBasedScanner } from "../memory/scanner/memory-scanner.js";
+
+const START: Extract<ProviderInput, { type: "session_start" }> = { type: "session_start", trigger: "user", text: "weather?", client_session_id: "c" };
+const DONE = (stop: "end" | "tool_use"): ModelEvent => ({ type: "done", stopReason: stop, usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } });
+const CALL = (id: string, name: string, input: unknown): ModelEvent => ({ type: "tool_call", call: { id, name, input } });
+const TEXT = (t: string): ModelEvent => ({ type: "text", delta: t });
+
+function scriptedModel(rounds: ModelEvent[][], tools = true) {
+  const requests: ModelRequest[] = [];
+  let i = 0;
+  const client: ModelClient = {
+    ref: { provider: "fake", model: "m" },
+    capabilities: { tools, streaming: true, promptCaching: false },
+    async *stream(req) {
+      requests.push(structuredClone(req));
+      for (const e of rounds[Math.min(i++, rounds.length - 1)]!) yield e;
+    },
+  };
+  return { client, requests };
+}
+
+const SETS: ConnectorToolSet[] = [
+  {
+    connectorId: "wx",
+    connectorName: "Weather",
+    tools: [
+      { name: "get", inputSchema: { type: "object" }, readOnly: true, modelVisible: true, policy: "auto", description: "Get weather" },
+      { name: "delete", inputSchema: { type: "object" }, readOnly: false, modelVisible: true, policy: "ask" },
+      { name: "dash", title: "Dash", inputSchema: { type: "object" }, readOnly: true, modelVisible: true, policy: "auto", appUri: "ui://wx/dash" },
+    ],
+  },
+];
+
+function fakePort(sets = SETS) {
+  const calls: string[] = [];
+  const port: ConnectorToolPort = {
+    hasEnabledConnectors: () => sets.length > 0,
+    listTools: async () => sets,
+    callTool: async (_id, name) => {
+      calls.push(name);
+      return { content: [{ type: "text", text: `${name}: sunny` }] };
+    },
+    readResource: async (_id, uri) => ({ contents: [{ uri, mimeType: "text/html;profile=mcp-app", text: "<p>app</p>" }] }),
+  };
+  return { port, calls };
+}
+
+const openStores: MemoryStore[] = [];
+afterEach(() => {
+  for (const s of openStores.splice(0)) s.close();
+});
+function memoryPort(): MemoryActionPort {
+  const store = new MemoryStore({ dataDir: mkdtempSync(join(tmpdir(), "llm-conn-")) });
+  openStores.push(store);
+  const scanner = new RuleBasedScanner();
+  return new MemoryActionPort(store, new WriteGate(store, scanner), scanner);
+}
+
+test("connector tools are declared without a memory port, run, and come back wrapped as untrusted", async () => {
+  const { port, calls } = fakePort();
+  const { client, requests } = scriptedModel([[CALL("t1", "wx__get", { city: "Oslo" }), DONE("tool_use")], [TEXT("Sunny."), DONE("end")]]);
+  const provider = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: port });
+  expect(provider.supportsMemoryActions).toBe(false);
+  const r = await provider.advance(undefined, START);
+  expect(r.ok).toBe(true);
+  expect(requests[0]!.tools?.map((t) => t.name)).toEqual(["wx__get", "wx__delete", "wx__dash"]);
+  expect(calls).toEqual(["get"]);
+  const toolMsg = requests[1]!.messages.at(-1)!;
+  expect(toolMsg.role).toBe("tool");
+  if (toolMsg.role === "tool") {
+    expect(JSON.parse(toolMsg.results[0]!.content)).toMatchObject({ ok: true, content: "get: sunny", note: expect.stringContaining("UNTRUSTED DATA from connector Weather") });
+  }
+  // No app called ⇒ the frozen 3-envelope shape.
+  expect(r.outbound.map((e) => e.type)).toEqual(["session_ack", "tool_call", "session_end"]);
+});
+
+test("memory tools and connector tools are declared together", async () => {
+  const { port } = fakePort();
+  const { client, requests } = scriptedModel([[TEXT("hi"), DONE("end")]]);
+  await createLlmAgentProvider({ id: "llm", model: client, memoryActionPort: memoryPort(), connectorToolPort: port }).advance(
+    { phase: "done", session_id: "", messages: [], memoryActionSlice: { threadId: "t", ordinalMap: new Map() } },
+    START,
+  );
+  expect(requests[0]!.tools?.map((t) => t.name)).toEqual(["memory_forget", "memory_remember", "wx__get", "wx__delete", "wx__dash"]);
+});
+
+test("an `ask` tool is refused with the Settings sentence and never runs", async () => {
+  const { port, calls } = fakePort();
+  const { client, requests } = scriptedModel([[CALL("t1", "wx__delete", {}), DONE("tool_use")], [TEXT("I can't yet."), DONE("end")]]);
+  const r = await createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: port }).advance(undefined, START);
+  expect(r.ok).toBe(true);
+  expect(calls).toEqual([]);
+  const toolMsg = requests[1]!.messages.at(-1)!;
+  if (toolMsg.role === "tool") expect(toolMsg.results[0]!.content).toContain("Settings → Connectors");
+});
+
+test("a model without tool support gets no connector tools and the port is never asked", async () => {
+  let listed = false;
+  const { port } = fakePort();
+  const { client, requests } = scriptedModel([[TEXT("hi"), DONE("end")]], false);
+  await createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: { ...port, listTools: async () => ((listed = true), SETS) } }).advance(undefined, START);
+  expect(requests[0]!.tools).toBeUndefined();
+  expect(listed).toBe(false);
+});
+
+test("no enabled connector and no memory port ⇒ no tools declared", async () => {
+  const { port } = fakePort([]);
+  const { client, requests } = scriptedModel([[TEXT("hi"), DONE("end")]]);
+  await createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: port }).advance(undefined, START);
+  expect(requests[0]!.tools).toBeUndefined();
+  expect(requests[0]!.maxTokens).toBe(512);
+});
+
+test("an app-bearing call ⇒ outbound is session_ack, show_app, show_text, session_end — all valid envelopes", async () => {
+  const { port } = fakePort();
+  const { client } = scriptedModel([[CALL("t1", "wx__dash", { range: "week" }), DONE("tool_use")], [TEXT("Here it is."), DONE("end")]]);
+  const r = await createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: port }).advance(undefined, START);
+  expect(r.ok).toBe(true);
+  const kinds = r.outbound.map((e) => (e.type === "tool_call" ? e.payload.tool : e.type));
+  expect(kinds).toEqual(["session_ack", "show_app", "show_text", "session_end"]);
+  for (const e of r.outbound) expect(parseEnvelope(e).kind).toBe("ok");
+  const app = r.outbound[1]!;
+  if (app.type === "tool_call" && app.payload.tool === "show_app") {
+    expect(app.payload.args.app).toMatchObject({ connector_id: "wx", tool_name: "dash", title: "Dash", html: "<p>app</p>", tool_input: { range: "week" } });
+  }
+});
+
+test("the round backstop grows by the connector call cap only when connector tools are declared", async () => {
+  const { port, calls } = fakePort();
+  // A model that never stops calling tools: the loop must still end with a forced final round.
+  const { client, requests } = scriptedModel([[CALL("t", "wx__get", {}), DONE("tool_use")]]);
+  const r = await createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: port }).advance(undefined, START);
+  expect(r.ok).toBe(true);
+  const backstop = MEMORY_ACTIONS_MAX_PER_TURN + MEMORY_SEARCH_MAX_PER_TURN + CONNECTOR_CALLS_MAX_PER_TURN;
+  expect(requests).toHaveLength(backstop + 1);
+  expect(requests.at(-1)!.toolChoice).toBe("none");
+  expect(calls).toHaveLength(CONNECTOR_CALLS_MAX_PER_TURN);
+});

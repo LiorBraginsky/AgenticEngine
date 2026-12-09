@@ -21,7 +21,7 @@ implements: [adr/0021-widgets-are-mcp-apps, adr/0022-proactivity-permission-ladd
 - **Non-goals.** No first-party in-process MCP server and no draft/commitment cards (Phase 3b).
   `text` and `color-picker` stay (removed in 3b once first-party cards replace them). No voice
   summary per widget (Phase 4). No approval card UI: until ADR-0022's card exists, a tool that is
-  not read-only runs only when the user set it to "allow" (D5). No marketplace or curated list.
+  not read-only runs only when the user set it to "allow" (D5). No marketplace (amended 2026-12-09 night: a small reviewed catalog of official servers was added; see the decision log).
   No sharing memory with any server.
 - **Demo that convinces Lior.** From a clean build and cold start on his Mac:
   1. Settings → Connectors → "Import from Claude Desktop" lists his servers; he enables one.

@@ -41,6 +41,16 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     note: "Default. Ukrainian, English and English words inside Ukrainian.",
   },
   {
+    id: "parakeet-tdt-0.6b-v3",
+    stage: "stt",
+    label: "Parakeet TDT 0.6B v3 (multilingual)",
+    languages: ["uk", "en", "ru"],
+    sizeMb: 2500,
+    license: "CC-BY-4.0",
+    isDefault: false,
+    note: "NVIDIA's base model: stronger Russian, slightly weaker Ukrainian. Same speed as the default.",
+  },
+  {
     id: "whisper-large-v3-turbo",
     stage: "stt",
     label: "Whisper large-v3-turbo",
@@ -77,6 +87,16 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     sizeMb: 1200,
     license: "Apache-2.0",
     isDefault: true,
+  },
+  {
+    id: "zonos3-mini",
+    stage: "tts",
+    label: "ZONOS3-Mini (one voice, all languages)",
+    languages: ["uk", "en", "ru"],
+    sizeMb: 1000,
+    license: "Apache-2.0",
+    isDefault: false,
+    note: "Experimental. One voice for every language; clones AGENTIC_ZONOS_REF_AUDIO if set.",
   },
   {
     id: "macos-say",

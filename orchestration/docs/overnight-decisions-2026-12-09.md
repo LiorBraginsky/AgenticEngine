@@ -66,6 +66,26 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
   the runbook.
   Trade-off: a Ukrainian command with one Latin brand name ("Відкрий Slack") also counts as
   mixed and waits 0.8 s instead of ending at the pause. Tune with real usage.
+- **Russian (voice quality PR, stacked on #151).** Three changes, default STT unchanged:
+  (a) language id for the reply voice no longer calls Cyrillic without ы/э/ъ/ё Ukrainian: short
+  Russian phrases ("Привет, как дела") go by common words only one language uses (worker and
+  daemon share the lists; a test checks they match). (b) `parakeet-tdt-0.6b-v3` (NVIDIA's
+  multilingual base, FLEURS WER ru 5.5 %, uk 6.8 %) is added as a downloadable STT; the default
+  Ukrainian fine-tune (uk 6.2 %) has no Russian in its training data and reports no Russian WER.
+  (c) `smoke.py` compares both on the same audio. Why not switch the default tonight: Ukrainian
+  matters most and nothing was measured on Lior's voice; the swap is one settings value. Lior
+  should run the STT comparison plus one `--wav` Russian recording; if the base is not worse on
+  Ukrainian, make it the default.
+- **One multilingual voice: ZONOS3-Mini added as an experimental TTS (unproven).** Research
+  (2026-12-09): it is the only candidate found that speaks uk/en/ru with Apache-2.0 weights and an
+  MLX port (mlx-audio ≥ 0.6.6, so the worker's pin moved from 0.2). Qwen3-TTS, Chatterbox v3,
+  VoxCPM2 and MOSS-TTS have no Ukrainian; Higgs v3 is non-commercial; Fish Drama-3's licence caps
+  revenue; KugelAudio is 9 B. Its Ukrainian quality and M1 Pro latency are unverified; no uk/ru
+  preset voice exists, so it clones a reference clip (`AGENTIC_ZONOS_REF_AUDIO`) from a speaker
+  who agreed. Lior should listen to `smoke.py --tts-all zonos3-mini` against the default set.
+  Runner-up for Ukrainian only: `Mikhailo/mova-tts` (Apache-2.0, GGUF, no MLX).
+- **Worker Python tests now run in `bun test`** (`worker-python.test.ts`), so CI covers the
+  worker protocol, language-id parity and the smoke script without a new workflow.
 - **Model downloader is not in this PR.** The settings thread builds `GET /voice/models` and
   `POST /voice/models/download` (HF cache, `hf download` argv) independently; this PR adds no
   download endpoint, to avoid two parallel ones.

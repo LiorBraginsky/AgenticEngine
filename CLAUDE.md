@@ -48,11 +48,15 @@ convince Lior, and the lane.
    or a wrong guess would be expensive to unwind. Otherwise proceed and note the assumption.
 5. **Frozen means frozen.** Frozen surfaces: `packages/protocol/` (`@agentic/protocol`) and the
    mock reducer (`advanceMockAgent` in `packages/daemon/src/mock-agent.ts`), plus anything an
-   accepted ADR freezes. Any change there is Lior's call.
+   accepted ADR freezes. An **additive**, backward-compatible change (a new optional field, a new
+   message type old peers ignore) may be made and merged by an agent under the merge rule below,
+   with an ADR or spec note and a test of the real producer → consumer path. A **breaking** change
+   (removing or renaming, changing a type or meaning, changing what the mock reducer returns for an
+   existing input) is Lior's call.
 6. **git + PR are the source of truth.** Commit in small recoverable steps and keep the next action
    in the PR body, so a fresh thread can resume from the branch and PR alone. Do not create
    tactical status files in the repo (chunk files, ledgers, per-feature plans): task state lives in
-   the PR and the project thread.
+   the PR and the project thread. The one exception is the agent decision log (see "Merge").
 
 ### Light lane flow
 
@@ -61,21 +65,27 @@ brief → draft PR → failing test first → code → local checks (below) → 
 
 ### Heavy lane adds
 
-- A short spec in `orchestration/docs/specs/` that Lior accepts before code.
+- A short spec in `orchestration/docs/specs/` that Lior accepts before code. When Lior is away or
+  has said to decide alone, the agent may proceed on its own spec after the pre-mortem below,
+  mark it `status: accepted-by-agent`, and log the decision; Lior reviews it later.
 - A pre-mortem from a **fresh** thread (not the author) answering exactly three questions:
   which load-bearing assumptions are unverified (→ the cheapest spike that settles each), which
   key terms have two plausible meanings, and what runtime state the parts share. Max 3 blockers;
   each cites a file or line. A clean pre-mortem is not evidence of anything.
 - `/security-review` when the security surface moves; a deeper second review for concurrency.
-- An ADR Lior accepts before merge when the decision is hard to reverse.
-- Lior's demo is mandatory. No auto-merge.
+- An ADR for a hard-to-reverse decision. Same rule as specs: Lior accepts it, or, when he is away
+  or has said to decide alone, the agent marks it `accepted-by-agent` and logs it.
+- Lior's demo is still wanted, but it no longer blocks the merge: a heavy-lane PR may merge under
+  the merge rule below, and the PR body plus the decision log say what Lior should try live.
 
 ### Decisions that stay with Lior
 
-Lane choice, spec acceptance, ADR acceptance (a low-stakes ADR that only records a choice may
-merge with a one-line note for Lior to accept afterwards), unfreezing a surface, a conflict with the
-vision or roadmap, behavioural demo sign-off, and weakening any check. Everything else agents do
-on their own. Product decisions go in ADRs and specs; process decisions go here, never in an ADR.
+Lior authorised agents (2026-12-09) to merge without him and to decide alone while he is away, so
+he is not a blocker. What stays with him, always: a breaking change to a frozen surface, a
+conflict with the vision or roadmap, and turning off, weakening or narrowing any check (secret
+scanning above all) or bypassing the `main` ruleset. Lane choice, spec and ADR acceptance and demo
+sign-off are his when he is around; when he is away the agent decides, logs it, and he reviews
+later. Everything else agents do on their own. Product decisions go in ADRs and specs; process decisions go here, never in an ADR.
 
 ### Git
 
@@ -83,10 +93,15 @@ on their own. Product decisions go in ADRs and specs; process decisions go here,
 - Focused commits with a clear message and the `Co-Authored-By` trailer your session gives you.
 - Push the branch and open a PR to `main` with `gh pr create`. The body says what changed and how
   it was verified, and ends with the Claude Code attribution line.
-- **Merge** only when ALL are true: every required GitHub check is green; a separate review reports
-  0 blockers; no frozen surface changed; no proposed ADR in the diff that needs Lior first; a
-  behavioural change already has Lior's demo sign-off; the lane is light. Heavy-lane PRs and
-  spikes never auto-merge.
+- **Merge.** An agent merges any light- or heavy-lane PR itself (enabling GitHub auto-merge is
+  fine) when ALL are true: every required GitHub check is green; a separate review (not the
+  author) reports 0 blockers, plus `/security-review` when the security surface moves; no
+  breaking change to a frozen surface; no check was weakened, skipped or narrowed. Merge through
+  the normal ruleset only, never with admin bypass. Spikes never merge (the lane guard enforces it).
+- **Decision log.** Every merge of a heavy-lane PR, an additive frozen-surface change, or an
+  `accepted-by-agent` spec/ADR gets one entry in `orchestration/docs/overnight-decisions-YYYY-MM-DD.md`
+  (date, PR, what was decided, why, what Lior should check or demo). If something goes wrong, we
+  start the reflection from this log.
 
 "CI green" means every required GitHub check on the PR is green: `CI / Lint · typecheck · test ·
 build`, `CI / Dependency audit`, `CI / Secret scan (gitleaks)`, `CI / Tauri shell (cargo check)`,
@@ -133,6 +148,8 @@ rest is on the author and the reviewer.
 - Changes touching auth, tokens, Keychain, network listeners, file access, or Tauri capabilities
   get a security review (`/security-review`, plus a deeper second review for anything non-trivial) before merge.
 
-**Escalate to Lior instead of deciding alone:** turning off or weakening any check, adding an
-`--ignore` to the audit job, changing a frozen surface, adding a network-facing capability, or
-storing a new kind of user data.
+**Escalate to Lior instead of deciding alone:** turning off, weakening or narrowing any check
+(gitleaks and its allowlist above all), adding an `--ignore` to the audit job, bypassing the
+`main` ruleset, or a breaking change to a frozen surface. Adding a network-facing capability or
+storing a new kind of user data an agent may decide only with `/security-review`, 0 blockers and
+a decision-log entry.

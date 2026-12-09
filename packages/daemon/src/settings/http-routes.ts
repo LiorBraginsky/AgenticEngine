@@ -1,0 +1,145 @@
+/**
+ * Settings HTTP surface: GET /settings and PUT /settings.
+ *
+ * Gates, in order (CLAUDE.md: every endpoint checks the token and the Origin allowlist):
+ *   1. Host header is the loopback address and bound port (DNS-rebinding guard).
+ *   2. An Origin, when present, is on the overlay allowlist (origin.ts). Non-browser
+ *      callers (CLI, tests) send none and rely on the token alone.
+ *   3. Bearer per-install token on every GET and PUT (settings reveal which providers
+ *      and endpoints the user has; that is private).
+ * The CORS preflight carries no credentials and is answered for allowlisted origins only.
+ *
+ * Secret VALUES never pass through here: the response reports only whether each key
+ * is present in the Keychain.
+ */
+import { isOriginAllowed } from "../origin.js";
+import { roleTarget } from "../models/config.js";
+import type { ModelRole } from "../models/types.js";
+import type { TokenStore } from "../memory/token-store.js";
+import { compatSecretName, type ApiKeyName } from "../secrets/cloud-secrets.js";
+import { PROVIDERS, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS } from "./catalog.js";
+import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
+import { settingsToEnv, type LayerResult } from "./env-layer.js";
+import type { SettingsStore } from "./store.js";
+
+export type KeyState = "present" | "missing" | "denied" | "unavailable";
+
+export interface SettingsHttpDeps {
+  settings: SettingsStore;
+  tokenStore: TokenStore;
+  /** Keychain status of one key; never its value. */
+  keyStatus: (name: ApiKeyName) => KeyState;
+  /** What the boot-time settings layer did (env wins over settings). */
+  bootLayer: LayerResult;
+  /** The settings the running daemon was started with. */
+  bootSettings: EngineSettings;
+  /** The env the model layer reads (for "running now"). */
+  env: Record<string, string | undefined>;
+}
+
+const MAX_BODY_BYTES = 64 * 1024;
+const ROLES: readonly ModelRole[] = ["brain", "fast", "memory"];
+
+function corsHeaders(origin: string | null): Record<string, string> {
+  return isOriginAllowed(origin) ? { "access-control-allow-origin": origin as string, vary: "Origin" } : {};
+}
+
+export function isSettingsPath(pathname: string): boolean {
+  return pathname === "/settings";
+}
+
+export async function handleSettingsHttp(req: Request, port: number, deps: SettingsHttpDeps): Promise<Response> {
+  const host = req.headers.get("host") ?? "";
+  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) {
+    return new Response("forbidden host", { status: 403 });
+  }
+  const origin = req.headers.get("origin");
+  if (origin !== null && !isOriginAllowed(origin)) return new Response("Forbidden origin", { status: 403 });
+  const cors = corsHeaders(origin);
+
+  if (req.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        ...cors,
+        "access-control-allow-methods": "GET, PUT, OPTIONS",
+        "access-control-allow-headers": "authorization, content-type",
+        "access-control-max-age": "600",
+      },
+    });
+  }
+
+  const res = await route(req, deps);
+  for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
+  return res;
+}
+
+async function route(req: Request, deps: SettingsHttpDeps): Promise<Response> {
+  if (!deps.tokenStore.verify(req.headers.get("authorization"))) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (req.method === "GET") return Response.json(view(deps));
+  if (req.method === "PUT") {
+    const text = await req.text();
+    if (text.length > MAX_BODY_BYTES) return Response.json({ error: "too_large" }, { status: 413 });
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return Response.json({ error: "bad_json" }, { status: 400 });
+    }
+    const r = deps.settings.save(body);
+    if (!r.ok) return Response.json({ error: "invalid", issues: r.issues }, { status: 400 });
+    return Response.json(view(deps));
+  }
+  return Response.json({ error: "method_not_allowed" }, { status: 405 });
+}
+
+/** Keys worth showing: the first-party vendors plus every non-loopback endpoint. */
+function keysFor(s: EngineSettings): { name: ApiKeyName; label: string; setCommand: string }[] {
+  const cmd = "bun run --cwd packages/daemon keychain-set";
+  const keys: { name: ApiKeyName; label: string; setCommand: string }[] = [
+    { name: "ANTHROPIC_API_KEY", label: "Anthropic", setCommand: `${cmd} anthropic` },
+    { name: "OPENAI_API_KEY", label: "OpenAI", setCommand: `${cmd} openai` },
+    { name: "GOOGLE_API_KEY", label: "Google", setCommand: `${cmd} google` },
+  ];
+  for (const [name, ep] of Object.entries(s.endpoints)) {
+    if (/^http:\/\/(127\.0\.0\.1|\[::1\])[:/]/.test(ep.baseUrl)) continue; // loopback: no key
+    keys.push({ name: compatSecretName(name), label: name, setCommand: `${cmd} compat:${name}` });
+  }
+  return keys;
+}
+
+function view(deps: SettingsHttpDeps) {
+  const settings = deps.settings.get();
+  const changedSinceBoot = JSON.stringify(settingsToEnv(settings)) !== JSON.stringify(settingsToEnv(deps.bootSettings));
+  return {
+    settings,
+    status: {
+      loadError: deps.settings.loadError,
+      /** Model, endpoint and agent changes apply after the engine restarts. */
+      restartRequired: changedSinceBoot,
+      overriddenByEnv: deps.bootLayer.overriddenByEnv,
+      /** The agent the running daemon answers with (LLM_PROVIDER; unset means mock). */
+      runningAgent: deps.env["LLM_PROVIDER"] || "mock",
+      running: Object.fromEntries(
+        ROLES.map((role) => {
+          const t = roleTarget(role, deps.env);
+          const ref = `${t.ref.provider}:${t.ref.model}${t.ref.endpoint ? `@${t.ref.endpoint}` : ""}`;
+          return [role, t.configError ? { ref: null, error: t.configError } : { ref, error: null }];
+        }),
+      ),
+      keys: keysFor(settings).map((k) => ({ ...k, state: deps.keyStatus(k.name) })),
+    },
+    catalog: {
+      providers: PROVIDERS,
+      voiceModels: VOICE_MODELS,
+      replyLanguages: REPLY_LANGUAGES,
+      permissionLevels: PERMISSION_LEVELS,
+      presenceModes: PRESENCE_MODES,
+      characters: CHARACTERS,
+    },
+  };
+}
+
+export type SettingsView = ReturnType<typeof view>;

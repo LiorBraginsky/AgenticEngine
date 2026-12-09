@@ -31,7 +31,7 @@ beforeAll(async () => {
     },
   });
   PORT = server.port!;
-  token = readFileSync(join(dataDir, "auth-token"), "utf8").trim();
+  token = new TokenStore(dataDir).token(); // same idiom as the other daemon tests
 });
 
 afterAll(async () => {

@@ -258,10 +258,15 @@ export function startDaemon(
   // new settings (names the environment set itself keep winning), then the brain and the
   // memory role are built again. A turn already running finishes on the model it started with.
   const baseEnv = envBeforeSettings(env, bootLayer);
+  let rebuildPending = false; // the last rebuild threw: try again on the next save
   const unsubscribeSettings = settingsStore.subscribe((next, prev) => {
     const changed = relayerSettings(next, prev, baseEnv, env);
-    if (changed.some((k) => k !== "AGENTIC_VOICE")) rebuildModels();
     voiceHub.setEnabled(env["AGENTIC_VOICE"] === "1");
+    if (rebuildPending || changed.some((k) => k !== "AGENTIC_VOICE")) {
+      rebuildPending = true;
+      rebuildModels();
+      rebuildPending = false;
+    }
     // Only after it all worked: if a rebuild throws (the store logs it), the view keeps
     // reporting restartRequired instead of claiming the change is in use.
     appliedSettings = next;

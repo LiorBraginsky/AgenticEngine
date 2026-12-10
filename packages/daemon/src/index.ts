@@ -26,6 +26,7 @@ import { ConnectorStore } from "./connectors/store.js";
 import { ConnectorManager } from "./connectors/manager.js";
 import { createKeychainConnectorSecrets } from "./connectors/secrets.js";
 import { handleConnectorsHttp, openLinkMacOS, type OpenLinkFn } from "./connectors/http-routes.js";
+import { ENGINE_EXAMPLES_FLAG, runEngineExamplesServer } from "./connectors/examples/engine-examples-server.js";
 import { SettingsStore } from "./settings/store.js";
 import { applySettingsUnderEnv, type LayerResult } from "./settings/env-layer.js";
 import { handleSettingsHttp, isSettingsPath, type KeyState } from "./settings/http-routes.js";
@@ -503,7 +504,10 @@ export function startDaemon(
   return server;
 }
 
-if (import.meta.main) {
+if (import.meta.main && process.argv[2] === ENGINE_EXAMPLES_FLAG) {
+  // The packaged daemon doubles as the "Engine examples" MCP server (see engineExamplesCommand).
+  runEngineExamplesServer();
+} else if (import.meta.main) {
   // Settings are a config layer under the environment (architecture §5): fill the env
   // names the model layer reads before anything builds a model client.
   const settings = new SettingsStore(resolveDataDir());

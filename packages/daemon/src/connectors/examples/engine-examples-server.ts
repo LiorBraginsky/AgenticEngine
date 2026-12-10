@@ -19,25 +19,45 @@
  *
  * The app HTML lives next to this file (apps/*.html): self-contained, inline CSS/JS only.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { z } from "zod";
+// Text imports, so `bun build --compile` embeds the app HTML in the packaged daemon (a compiled
+// binary has no source tree next to it to read files from).
+import focusTimerHtml from "./apps/focus-timer.html" with { type: "text" };
+import checklistHtml from "./apps/checklist.html" with { type: "text" };
 
-/** Absolute path of this script, for spawning it with `bun`. */
+/** Absolute path of this script, for spawning it with `bun` (dev runs from source). */
 export const ENGINE_EXAMPLES_SERVER_PATH = import.meta.path;
+/**
+ * The daemon's argument that runs this server instead of the daemon. The packaged app's daemon
+ * is a compiled binary: there is no `bun` to hand a script to, so it starts itself in this mode.
+ */
+export const ENGINE_EXAMPLES_FLAG = "--engine-examples-server";
+
+/**
+ * How to start this server as a child process: `<bun> <this file>` from source, or
+ * `<daemon binary> --engine-examples-server` inside a `bun build --compile` binary, whose
+ * modules live in Bun's embedded filesystem and cannot be run by path.
+ */
+export function engineExamplesCommand(
+  execPath: string = process.execPath,
+  modulePath: string = ENGINE_EXAMPLES_SERVER_PATH,
+): { command: string; args: string[] } {
+  const compiled = modulePath.startsWith("/$bunfs/") || /^[A-Za-z]:[\\/]~BUN[\\/]/.test(modulePath);
+  return { command: execPath, args: [compiled ? ENGINE_EXAMPLES_FLAG : modulePath] };
+}
 export const FOCUS_TIMER_URI = "ui://engine-examples/focus-timer";
 export const CHECKLIST_URI = "ui://engine-examples/checklist";
 export const MCP_APP_MIME = "text/html;profile=mcp-app";
 
-const APP_FILES: Record<string, string> = {
-  [FOCUS_TIMER_URI]: "focus-timer.html",
-  [CHECKLIST_URI]: "checklist.html",
+// bun-types types every `*.html` import as an HTMLBundle; `with { type: "text" }` makes it a string.
+const APP_HTML: Record<string, string> = {
+  [FOCUS_TIMER_URI]: focusTimerHtml as unknown as string,
+  [CHECKLIST_URI]: checklistHtml as unknown as string,
 };
 
-/** The app HTML for a ui:// URI (read from disk on demand), or undefined. */
+/** The app HTML for a ui:// URI, or undefined. */
 export function exampleAppHtml(uri: string): string | undefined {
-  const file = Object.hasOwn(APP_FILES, uri) ? APP_FILES[uri] : undefined;
-  return file === undefined ? undefined : readFileSync(join(import.meta.dir, "apps", file), "utf8");
+  return Object.hasOwn(APP_HTML, uri) ? APP_HTML[uri] : undefined;
 }
 
 const MAX_ITEMS = 50;
@@ -221,7 +241,8 @@ function handle(state: ExampleState, req: RpcRequest, send: (msg: unknown) => vo
   }
 }
 
-if (import.meta.main) {
+/** Serve MCP over this process's stdin/stdout until stdin ends. */
+export function runEngineExamplesServer(): void {
   const state = new ExampleState();
   const send = (msg: unknown) => process.stdout.write(JSON.stringify(msg) + "\n");
   let buf = "";
@@ -246,3 +267,5 @@ if (import.meta.main) {
   });
   process.stdin.on("end", () => process.exit(0));
 }
+
+if (import.meta.main) runEngineExamplesServer();

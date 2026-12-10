@@ -736,14 +736,23 @@ voiceRef.current = mountVoice({
   onCaption: (ev) => quickRef.current?.caption(ev),
 });
 // Appearance (pill place and style): the local copy is read each time the pill appears. The
-// Engine's copy wins at boot; the settings window announces every save.
+// Engine's copy wins at boot; the settings window announces every save. Latest wins: a reply
+// from the Engine is applied only if nothing changed locally since it was asked for.
 let appearance: AppearancePref = getAppearance(localStorage);
-void readEngineAppearance(settingsApi).then((a) => {
-  if (a) appearance = setAppearance(localStorage, a);
-});
-void listen<unknown>(EV_APPEARANCE_PREF, (event) => {
-  appearance = setAppearance(localStorage, parseAppearance(event.payload));
-});
+let appearanceGen = 0;
+const applyAppearance = (a: AppearancePref): void => {
+  appearanceGen += 1;
+  appearance = setAppearance(localStorage, a);
+};
+{
+  const gen = appearanceGen;
+  void readEngineAppearance(settingsApi).then((a) => {
+    if (a && gen === appearanceGen) applyAppearance(a);
+  });
+}
+void listen<unknown>(EV_APPEARANCE_PREF, (event) => applyAppearance(parseAppearance(event.payload)));
+// Pill writes go to the Engine one after another, so an older drag can't land after a newer one.
+let pillWrites: Promise<void> = Promise.resolve();
 // voice: second global hotkey (lib.rs, ⌥⇧Space): voice conversation in a top-right pill, no palette.
 quickRef.current = mountQuickVoice({
   voice: () => voiceRef.current,
@@ -759,10 +768,10 @@ quickRef.current = mountQuickVoice({
   // A dragged pill stays where it was put: remembered locally at once, then in the Engine.
   onDragged: (custom) => {
     const pill = { ...appearance.pill, position: "custom" as const, custom };
-    appearance = setAppearance(localStorage, { ...appearance, pill });
-    void writeEnginePill(settingsApi, pill).then((stored) => {
-      if (stored) appearance = setAppearance(localStorage, stored);
-    });
+    applyAppearance({ ...appearance, pill });
+    const gen = appearanceGen;
+    pillWrites = pillWrites.then(() => writeEnginePill(settingsApi, pill)).then((stored) => {
+      if (stored && gen === appearanceGen) applyAppearance(stored);
+    }, () => {/* Engine unreachable: the local copy keeps the place */});
   },
 });
-

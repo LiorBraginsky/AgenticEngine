@@ -24,3 +24,9 @@ Unproven on a Mac (gate 1), please try: drag the pill and reopen it (stays where
 pick "Bottom left" in Settings (moves on next show); with a second screen the place is relative to
 the screen the pill opens on; theme Light/Dark in Settings. Shots: project files
 `ui-redesign/wp3/appearance/`.
+
+Review (separate pass, 0 blockers) follow-ups fixed in this PR: pill writes run in order and a
+stale Engine reply never overwrites a newer local place; a drag ends when the pill hides (no late
+move of the palette, `lostpointercapture` handled); a pill dropped half off screen snaps back
+inside at once. Left as follow-up: a version check (ETag/If-Match) on PUT /settings, so a drag
+saved between Settings' GET and PUT can't put back older values of other fields.

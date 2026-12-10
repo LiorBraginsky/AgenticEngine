@@ -85,6 +85,8 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     // Rust must know, so the palette hotkey expands a focused pill instead of hiding it (lib.rs).
     void invoke("set_pill_mode", { on: pillOn }).catch(() => {/* older shell: best effort */});
     pill.hidden = !pillOn;
+    // A drag in progress ends with the pill: a late frame must not move the palette.
+    if (!pillOn) cancelDrag();
     if (pillOn) document.documentElement.dataset["layout"] = "pill";
     else delete document.documentElement.dataset["layout"];
   };
@@ -175,6 +177,11 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   let placed = { x: 0, y: 0 };
   let drag: { id: number; sx: number; sy: number; wx: number; wy: number; moved: boolean } | null = null;
   let frame = 0;
+  function cancelDrag(): void {
+    drag = null;
+    if (frame !== 0) cancelAnimationFrame(frame);
+    frame = 0;
+  }
   pill.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || (e.target as Element | null)?.closest(".vp-stop")) return;
     drag = { id: e.pointerId, sx: e.screenX, sy: e.screenY, wx: placed.x, wy: placed.y, moved: false };
@@ -191,21 +198,32 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     if (frame !== 0) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
+      if (pill.hidden) return;
       void win.setPosition(new LogicalPosition(placed.x, placed.y)).catch(() => {/* best effort */});
     });
   });
   const endDrag = (e: PointerEvent): void => {
     const d = drag;
     if (d === null || e.pointerId !== d.id) return;
-    drag = null;
-    if (!d.moved) return;
+    cancelDrag();
+    if (!d.moved || pill.hidden) return;
     const at = placed;
-    void currentMonitor().then((m) => {
-      if (m !== null) opts.onDragged?.(customFromPoint(m, opts.pill().style, at.x, at.y));
-    }, () => {/* no monitor: the place is not remembered */});
+    // Queued behind any window move, so the last drag frame has landed before we read the monitor.
+    queue(async () => {
+      const m = await currentMonitor();
+      if (m === null || pill.hidden) return; // no monitor: the place is not remembered
+      const style = opts.pill().style;
+      const custom = customFromPoint(m, style, at.x, at.y);
+      // Snap back inside the screen now (the stored place is clamped), not only on the next show.
+      const r = pillRect(m, { position: "custom", custom, style });
+      placed = { x: r.x, y: r.y };
+      if (r.x !== at.x || r.y !== at.y) await win.setPosition(new LogicalPosition(r.x, r.y));
+      opts.onDragged?.(custom);
+    });
   };
   pill.addEventListener("pointerup", endDrag);
   pill.addEventListener("pointercancel", endDrag);
+  pill.addEventListener("lostpointercapture", endDrag);
 
   // A reloaded webview starts with no pill: make Rust agree (its flag outlives the page).
   setLayout(false);

@@ -19,25 +19,40 @@
  *
  * The app HTML lives next to this file (apps/*.html): self-contained, inline CSS/JS only.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { z } from "zod";
+// Embedded as text at build time, so the compiled daemon (the packaged app's sidecar, which has
+// no source tree) serves them too. bun-types declares every `*.html` import as an HTMLBundle
+// (for Bun.serve); with `type: "text"` the runtime value is the file's text, hence the casts.
+import focusTimerHtml from "./apps/focus-timer.html" with { type: "text" };
+import checklistHtml from "./apps/checklist.html" with { type: "text" };
 
 /** Absolute path of this script, for spawning it with `bun`. */
 export const ENGINE_EXAMPLES_SERVER_PATH = import.meta.path;
+/** Argument that makes the compiled daemon run this server instead of the daemon (index.ts). */
+export const ENGINE_EXAMPLES_FLAG = "--engine-examples-server";
+
+/** True when `path` is inside a `bun build --compile` executable (no file on disk to run). */
+export function isCompiledModulePath(path: string): boolean {
+  return path.startsWith("/$bunfs/") || path.startsWith("B:/~BUN/") || path.startsWith("B:\\~BUN\\");
+}
+
+/** Args for `process.execPath` that start this server: `bun <this file>` from source; the
+ *  compiled daemon re-runs itself with ENGINE_EXAMPLES_FLAG. */
+export function engineExamplesArgs(selfPath: string = ENGINE_EXAMPLES_SERVER_PATH): string[] {
+  return isCompiledModulePath(selfPath) ? [ENGINE_EXAMPLES_FLAG] : [selfPath];
+}
 export const FOCUS_TIMER_URI = "ui://engine-examples/focus-timer";
 export const CHECKLIST_URI = "ui://engine-examples/checklist";
 export const MCP_APP_MIME = "text/html;profile=mcp-app";
 
-const APP_FILES: Record<string, string> = {
-  [FOCUS_TIMER_URI]: "focus-timer.html",
-  [CHECKLIST_URI]: "checklist.html",
+const APP_HTML: Record<string, string> = {
+  [FOCUS_TIMER_URI]: focusTimerHtml as unknown as string, // text import, see the imports above
+  [CHECKLIST_URI]: checklistHtml as unknown as string,
 };
 
-/** The app HTML for a ui:// URI (read from disk on demand), or undefined. */
+/** The app HTML for a ui:// URI, or undefined. */
 export function exampleAppHtml(uri: string): string | undefined {
-  const file = Object.hasOwn(APP_FILES, uri) ? APP_FILES[uri] : undefined;
-  return file === undefined ? undefined : readFileSync(join(import.meta.dir, "apps", file), "utf8");
+  return Object.hasOwn(APP_HTML, uri) ? APP_HTML[uri] : undefined;
 }
 
 const MAX_ITEMS = 50;
@@ -221,7 +236,10 @@ function handle(state: ExampleState, req: RpcRequest, send: (msg: unknown) => vo
   }
 }
 
-if (import.meta.main) {
+if (import.meta.main) runEngineExamplesServer();
+
+/** Serve newline-delimited JSON-RPC on stdin/stdout until stdin ends. */
+export function runEngineExamplesServer(): void {
   const state = new ExampleState();
   const send = (msg: unknown) => process.stdout.write(JSON.stringify(msg) + "\n");
   let buf = "";

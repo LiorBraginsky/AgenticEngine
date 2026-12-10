@@ -5,7 +5,14 @@
 const ID_MAX = 24;
 export const QUALIFIED_NAME_MAX = 64;
 
-/** `My GitHub (work)` → `my-github-work`, unique among `taken`, ≤ 24 chars, `[a-z0-9-]`. */
+/**
+ * The Engine's own first-party "connector" (ADR-0022 §5 approval card). No user connector may
+ * take this id: the store never derives it and drops a record that carries it.
+ */
+export const ENGINE_CONNECTOR_ID = "engine";
+export const RESERVED_CONNECTOR_IDS: ReadonlySet<string> = new Set([ENGINE_CONNECTOR_ID]);
+
+/** `My GitHub (work)` → `my-github-work`, unique among `taken` and never reserved, ≤ 24 chars, `[a-z0-9-]`. */
 export function deriveConnectorId(name: string, taken: ReadonlySet<string>): string {
   const base =
     name
@@ -15,11 +22,12 @@ export function deriveConnectorId(name: string, taken: ReadonlySet<string>): str
       .replace(/^-+|-+$/g, "")
       .slice(0, ID_MAX)
       .replace(/-+$/g, "") || "connector";
-  if (!taken.has(base)) return base;
+  const free = (id: string) => !taken.has(id) && !RESERVED_CONNECTOR_IDS.has(id);
+  if (free(base)) return base;
   for (let n = 2; ; n++) {
     const suffix = `-${n}`;
     const candidate = `${base.slice(0, ID_MAX - suffix.length).replace(/-+$/g, "")}${suffix}`;
-    if (!taken.has(candidate)) return candidate;
+    if (free(candidate)) return candidate;
   }
 }
 

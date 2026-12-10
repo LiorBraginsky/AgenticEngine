@@ -53,6 +53,31 @@ export const ImportCandidate = z.object({
 });
 export type ImportCandidate = z.infer<typeof ImportCandidate>;
 
+/** One curated catalog entry (GET /connectors/catalog). Secret VALUES never travel back. */
+export const CatalogEntryView = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  category: z.string(),
+  transport: TransportView,
+  params: z.array(z.object({ name: z.string(), label: z.string(), kind: z.literal("directory"), help: z.string().optional() })),
+  auth: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("none") }),
+    z.object({ type: z.literal("oauth") }),
+    z.object({
+      type: z.literal("api-key"),
+      secrets: z.array(z.object({ name: z.string(), label: z.string(), optional: z.boolean(), help_url: z.string().optional() })),
+    }),
+  ]),
+  docs_url: z.string(),
+  added_id: z.string().nullable(),
+});
+export type CatalogEntryView = z.infer<typeof CatalogEntryView>;
+const CatalogResponse = z.object({ catalog: z.array(CatalogEntryView) });
+
+/** Values the user typed for a catalog entry: placeholder params and secrets, by name. */
+export interface CatalogAddRequest { params?: Record<string, string>; secrets?: Record<string, string> }
+
 const ListResponse = z.object({ connectors: z.array(ConnectorView) });
 const ConnectorResponse = z.object({ connector: ConnectorView });
 const PreviewResponse = z.object({ candidates: z.array(ImportCandidate) });
@@ -91,10 +116,13 @@ export interface ConnectorsApiDeps {
  *    (packages/daemon/src/connectors/manager.ts; connect 15 s + call 30 s) → 50 s here.
  *  - oauth/start: authorization discovery is bounded by OAUTH_START_DEADLINE_MS = 15 s
  *    (the connect timeout) → 25 s here.
+ *  - catalog/:id/add: writes each API key to the macOS Keychain, which may show a system prompt
+ *    the user has to answer → 30 s here (not the quick-route default).
  * The route timeout wins over `deps.timeoutMs` (the default for the quick routes).
  */
 export const APP_CALL_TIMEOUT_MS = 50_000;
 export const OAUTH_START_TIMEOUT_MS = 25_000;
+export const CATALOG_ADD_TIMEOUT_MS = 30_000;
 
 type Raw = { kind: "response"; status: number; body: unknown } | { kind: "unreachable" };
 
@@ -191,6 +219,17 @@ export async function confirmClaudeDesktopImport(
   deps: ConnectorsApiDeps, names: string[],
 ): Promise<ApiResult<{ imported: string[]; skipped: string[] }>> {
   return interpret(await send(deps, "POST", "/connectors/import/claude-desktop", { confirm: true, names }), [200], ImportResponse);
+}
+
+export async function listCatalog(deps: ConnectorsApiDeps): Promise<ApiResult<CatalogEntryView[]>> {
+  const r = interpret(await send(deps, "GET", "/connectors/catalog"), [200], CatalogResponse);
+  return r.kind === "ok" ? { kind: "ok", data: r.data.catalog } : r;
+}
+
+/** POST /connectors/catalog/:id/add — the daemon builds a normal connector (secrets → Keychain). */
+export async function addFromCatalog(deps: ConnectorsApiDeps, id: string, values: CatalogAddRequest = {}): Promise<ApiResult<ConnectorView>> {
+  const r = interpret(await send(deps, "POST", `/connectors/catalog/${enc(id)}/add`, values, CATALOG_ADD_TIMEOUT_MS), [201], ConnectorResponse);
+  return r.kind === "ok" ? { kind: "ok", data: r.data.connector } : r;
 }
 
 export async function startOAuth(deps: ConnectorsApiDeps, id: string): Promise<ApiResult<string>> {

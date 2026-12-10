@@ -1,5 +1,5 @@
-import { test, expect } from "bun:test";
-import { levelActive, receiveLevel, SILENT, STALE_AFTER_MS, stepLevel } from "./level.js";
+import { describe, test, expect } from "bun:test";
+import { createLevelDriver, levelActive, receiveLevel, SILENT, STALE_AFTER_MS, stepLevel } from "./level.js";
 import { parsePresenceLevel } from "./events.js";
 
 test("rises fast toward a received level and falls back slower", () => {
@@ -33,4 +33,27 @@ test("level payloads are validated and clamped", () => {
   expect(parsePresenceLevel({ level: Number.NaN })).toBeUndefined();
   expect(parsePresenceLevel({ level: "0.5" })).toBeUndefined();
   expect(parsePresenceLevel(null)).toBeUndefined();
+});
+
+describe("createLevelDriver", () => {
+  test("runs frames only while there is a level, then stops at silence", () => {
+    let now = 0;
+    const queue: ((t: number) => void)[] = [];
+    const shown: number[] = [];
+    const push = createLevelDriver((v) => shown.push(v), { now: () => now, request: (cb) => queue.push(cb) });
+    push(0.8);
+    push(0.9); // already running: no second frame loop
+    expect(queue.length).toBe(1);
+    let frames = 0;
+    while (queue.length > 0 && frames < 500) {
+      now += 16;
+      queue.shift()!(now);
+      frames += 1;
+    }
+    expect(frames).toBeLessThan(500); // the loop ends by itself once the level goes stale
+    expect(Math.max(...shown)).toBeGreaterThan(0.5);
+    expect(shown[shown.length - 1]).toBe(0);
+    push(0.5); // a new level restarts it
+    expect(queue.length).toBe(1);
+  });
 });

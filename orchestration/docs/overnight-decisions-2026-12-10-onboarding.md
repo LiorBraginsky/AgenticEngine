@@ -17,15 +17,14 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
   Voice only: only ⌥⇧Space. The user is never left without a hotkey: in voice-only mode, if the
   voice hotkey cannot be registered, the palette hotkey is bound after all. Runtime state shared
   (gate 2): settings.json (daemon writes, shell reads), and `voice.enabled`.
-- **Picking "Voice only" or "Both" turns voice on (`voice.enabled = true`); a default never does.**
-  The mode step shows Keyboard (the board's default) until the Engine answers (the widget
-  retries while the daemon starts), then the Engine's mode; with voice off it shows Keyboard as
-  display only. Continue writes the shown mode only when it is the Engine's stored one (a no-op),
-  so clicking through changes nothing; Skip writes nothing. So clicking through
-  never switches the microphone feature on; clicking Voice only or Both does. (Two review rounds
-  pulled in opposite directions here; this is the rule that satisfies both.) A voice hotkey
-  with voice off would do nothing. "Keyboard" leaves voice as it was.
-  Same rule in Settings → Keyboard shortcuts → Use.
+- **Only a click on a mode is a pick; clicking Voice only or Both turns voice on
+  (`voice.enabled = true`).** Continue and Skip write nothing, so clicking through never switches
+  the microphone feature on or changes the hotkeys. The step shows Keyboard (the board's
+  default) until the Engine answers (the widget retries while the daemon starts), then the
+  Engine's stored mode, which is what the shell binds. When that mode uses voice but voice is
+  off, the card says "Voice is off now. Click Voice only or Both to turn it on." (Review rounds
+  pulled in opposite directions on auto-enabling; this keeps what you see equal to what is bound
+  and makes turning voice on an explicit click.)
 - **Who writes it.** The widget (onboarding) only reads settings (to show the user's real
   shortcuts); it hands the mode to main (`usage-chosen` event), which owns settings writes and may
   call `apply_hotkeys`. Main runs the presence write and the usage write one at a time
@@ -38,9 +37,13 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
 - **Voice only with voice turned off later binds ⌘⇧Space too** (the shell reads `voice.enabled`),
   so the user is never left with only a dead voice hotkey; Settings shows the palette row as in
   use. One owner for "voice on" vs Use belongs to the Settings content redesign (WP3).
-- **A newer choice retires an older retry loop** (main's usage generation, bumped by every
-  Settings save), so a slow first-run retry cannot overwrite a Use the user set in Settings.
-- **Accepted:** the Settings window still saves on its own, outside main's write queue; its Save
+- **A newer choice retires an older retry loop** (main's usage generation, checked when the
+  queued write runs; bumped by a new pick, or by a Settings save whose Use differs), so a slow
+  first-run retry cannot overwrite a Use the user set in Settings.
+- **Accepted:** voice only releases ⌘⇧Space as soon as voice is on and its hotkey registers; if
+  voice then fails at use (model not downloaded, microphone denied) the way back is the tray menu
+  or Settings. The quick setup ("Choose how I think") re-reads settings right before its own PUT,
+  so it keeps main's usage write. The Settings window still saves on its own, outside main's write queue; its Save
   merges onto the latest server copy (merge.ts), so it keeps main's change unless the user edited
   the same field. If the daemon is unreachable for over ~1 minute after onboarding, the pick is
   dropped (logged here, not shown); the user can set Use in Settings.

@@ -36,7 +36,8 @@ import { createLevelDriver, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 import { EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding.js";
-import { EV_USAGE_CHOSEN, parseUsage, persistUsage, writeEngineUsage } from "./onboarding/usage.js";
+import { EV_USAGE_CHOSEN, EV_USAGE_SAVED, persistUsage, usageFromPayload, writeEngineUsage } from "./onboarding/usage.js";
+import type { UsageMode } from "./settings/types.js";
 import { createSerial } from "./settings/api.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
@@ -200,12 +201,17 @@ const presenceSync = new PresenceSync({
 
 // Onboarding's mode step (ONB-04, widget window): store the mode, then let the shell bind only
 // the hotkeys it uses. First run may end before the daemon is up, so persistUsage retries. A
-// newer choice (another pick, or any Settings save) retires an older retry loop.
+// newer choice (another pick, or a Settings save with a different Use) retires an older retry loop.
 let usageGeneration = 0;
+let pendingUsage: UsageMode | undefined;
+void listen<unknown>(EV_USAGE_SAVED, (event) => {
+  const saved = usageFromPayload(event.payload);
+  if (pendingUsage !== undefined && saved !== undefined && saved !== pendingUsage) usageGeneration += 1;
+});
 void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
-  const p = event.payload;
-  const usage = parseUsage(typeof p === "object" && p !== null ? (p as { usage?: unknown }).usage : undefined);
+  const usage = usageFromPayload(event.payload);
   if (usage === undefined) return;
+  pendingUsage = usage;
   const generation = ++usageGeneration;
   void persistUsage(
     {
@@ -225,7 +231,6 @@ void listen<unknown>(EV_PRESENCE_PREF, (event) => {
   const p = parsePresencePref(event.payload);
   const fromEngine = (event.payload as { source?: unknown } | null)?.source === "engine";
   if (fromEngine) {
-    usageGeneration += 1; // Settings saved: its Use value is now the newest
     presenceSync.engineSaved(p);
   } else {
     applyPanelPresence(p);

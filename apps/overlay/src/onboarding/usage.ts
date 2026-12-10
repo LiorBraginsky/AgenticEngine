@@ -14,6 +14,13 @@ import { USAGE_MODES, type EngineSettings, type HotkeyId, type UsageMode } from 
 
 /** Widget → main: the user picked a usage mode in onboarding. Payload `{ usage }`. */
 export const EV_USAGE_CHOSEN = "usage-chosen";
+/** Settings → main: settings were saved with this mode. Payload `{ usage }`. */
+export const EV_USAGE_SAVED = "usage-saved";
+
+/** `{ usage }` from an event payload, or undefined. */
+export function usageFromPayload(p: unknown): UsageMode | undefined {
+  return parseUsage(typeof p === "object" && p !== null ? (p as { usage?: unknown }).usage : undefined);
+}
 
 /** One label per mode, shared by onboarding and Settings. */
 export const USAGE_LABELS: Readonly<Record<UsageMode, string>> = { keyboard: "Keyboard", voice: "Voice only", both: "Both" };

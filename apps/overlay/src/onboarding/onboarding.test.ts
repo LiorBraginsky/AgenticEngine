@@ -42,16 +42,16 @@ test("four steps: hello, mode, look, think; Continue walks them and Start finish
   expect(done).toEqual({ pref: DEFAULT_PRESENCE });
 });
 
-test("Continue accepts the shown mode only once it is the Engine's real one", () => {
+test("Continue never writes a mode: only a click is a pick", () => {
   const host = makeHost();
   let done: OnboardingResult | undefined;
   const h = renderOnboarding(host, { presence: DEFAULT_PRESENCE }, { onDone: (r) => { done = r; } });
   click(host, ".ob-next");
   // The board's default before the Engine answers.
   expect(host.querySelector('.ob-mode[data-usage="keyboard"]')!.getAttribute("aria-checked")).toBe("true");
-  h.setSettings({ usage: "both" });
+  h.setSettings({ usage: "both", voiceOn: true });
   for (let i = 1; i < ONBOARDING_STEPS; i++) click(host, ".ob-next");
-  expect(done).toEqual({ pref: DEFAULT_PRESENCE, usage: "both" });
+  expect(done).toEqual({ pref: DEFAULT_PRESENCE });
 });
 
 test("Skip before or on the mode step reports no mode", () => {
@@ -234,12 +234,23 @@ test("result() gives the picks as they stand, from the Engine until the user pic
   expect(h.result().usage).toBe("voice");
 });
 
-test("a display-only mode (voice off shown as Keyboard) is not written by Continue; a click is", () => {
+test("voice off: the Engine's mode is shown with a note; clicking the selected Both is a pick", () => {
   const host = makeHost();
   let done: OnboardingResult | undefined;
   const h = renderOnboarding(host, { presence: DEFAULT_PRESENCE }, { onDone: (r) => { done = r; } });
-  h.setSettings({ usage: "keyboard", stored: false });
-  for (let i = 1; i < ONBOARDING_STEPS; i++) click(host, ".ob-next");
   click(host, ".ob-next");
-  expect(done).toEqual({ pref: DEFAULT_PRESENCE });
+  h.setSettings({ usage: "both", voiceOn: false });
+  expect(host.querySelector('.ob-mode[data-usage="both"]')!.getAttribute("aria-checked")).toBe("true");
+  expect(host.querySelector(".ob-shortcuts .ds-group-foot")?.textContent).toContain("Voice is off");
+  click(host, '.ob-mode[data-usage="both"]');
+  expect(host.querySelector(".ob-shortcuts .ds-group-foot")).toBeNull();
+  click(host, ".ob-skip");
+  expect(done).toEqual({ pref: DEFAULT_PRESENCE, usage: "both" });
+
+  // Keyboard needs no voice: no note.
+  const kb = makeHost();
+  const k = renderOnboarding(kb, { presence: DEFAULT_PRESENCE }, { onDone: () => {} });
+  click(kb, ".ob-next");
+  k.setSettings({ usage: "keyboard", voiceOn: false });
+  expect(kb.querySelector(".ob-shortcuts .ds-group-foot")).toBeNull();
 });

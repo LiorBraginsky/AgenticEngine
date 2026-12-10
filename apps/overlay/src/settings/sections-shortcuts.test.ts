@@ -104,3 +104,10 @@ test("voice only with voice off: the palette shortcut stays in use (the shell ke
   const on = mount({ ...draft, voice: { ...draft.voice, enabled: true } });
   expect(on.host.querySelector("[data-hotkey-off=palette]")).not.toBeNull();
 });
+
+test("voice only with the voice hotkey taken: the palette shortcut stays in use", () => {
+  const draft = { ...sampleView().settings, usage: "voice" as const };
+  draft.voice = { ...draft.voice, enabled: true };
+  const m = mount(draft, { voice: "⌥⇧Space is taken by another app" });
+  expect(m.host.querySelector("[data-hotkey-off=palette]")).toBeNull();
+});

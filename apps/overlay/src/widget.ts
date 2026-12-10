@@ -396,13 +396,8 @@ async function loadOnboardingSettings(): Promise<void> {
     if (r.kind === "unreachable") continue;
     if (r.kind !== "ok") return;
     const { usage, hotkeys, voice } = r.view.settings;
-    // With voice off the Engine is keyboard-only in practice: show that, but as display only,
-    // so Continue writes nothing; picking a mode does (Voice only / Both turn voice on).
-    onboarding?.setSettings({
-      usage: voice.enabled ? (parseUsage(usage) ?? DEFAULT_USAGE) : "keyboard",
-      stored: voice.enabled,
-      ...(hotkeys ? { hotkeys } : {}),
-    });
+    // Show what the shell binds now (the stored mode); the card notes when voice is off.
+    onboarding?.setSettings({ usage: parseUsage(usage) ?? DEFAULT_USAGE, voiceOn: voice.enabled, ...(hotkeys ? { hotkeys } : {}) });
     return;
   }
 }

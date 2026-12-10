@@ -57,8 +57,10 @@ const USAGE_OPTIONS = USAGE_MODES.map((m) => ({ value: m, label: USAGE_LABELS[m]
 export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbacks): HTMLElement {
   const current = { ...DEFAULT_HOTKEYS, ...draft.hotkeys };
   const usage = draft.usage ?? DEFAULT_USAGE;
-  // Voice only with voice off: the shell binds the palette hotkey too (hotkeys.rs palette_on).
-  const inUse = usage === "voice" && !draft.voice.enabled ? ["palette", "voice"] : hotkeysFor(usage);
+  // Voice only, but voice is off or its hotkey is not in use (the shell said why): the shell
+  // binds the palette hotkey too (hotkeys.rs palette_wanted + fallback).
+  const voiceUnusable = !draft.voice.enabled || ui.hotkeyNotes.voice !== undefined;
+  const inUse = usage === "voice" && voiceUnusable ? ["palette", "voice"] : hotkeysFor(usage);
   // Same rule as onboarding (ONB-04): a mode with voice turns voice on.
   const use = select("usage", USAGE_OPTIONS, usage, (v) => {
     const u = parseUsage(v);

@@ -85,6 +85,33 @@ export const SpeakDone = z.object({ type: z.literal("speak_done"), turn_id: z.st
 export const VoiceErrorCode = z.enum(["worker_unavailable", "worker_crashed", "model_load_failed", "stt_failed", "tts_failed"]).or(z.string());
 export const VoiceError = z.object({ type: z.literal("voice_error"), code: VoiceErrorCode, message: z.string() });
 
+// ── captions (spec voice-pill-captions, additive) ─────────────────────────
+// Display only: nothing here changes what is sent to the brain or spoken. An overlay that does
+// not know these types ignores them (parseServerMessage returns undefined), so an older overlay
+// keeps working against a newer daemon.
+
+/**
+ * What the user has said so far in the utterance that is still going on (an interim transcript).
+ * Each one replaces the previous; the finished turn arrives as `user_turn`. If the utterance is
+ * dropped (a blip, an empty transcript) the state goes back to `listening` without a `user_turn`.
+ */
+export const UserPartial = z.object({ type: z.literal("user_partial"), text: z.string().max(4_000) });
+/**
+ * The sentence the Engine is about to speak. Sent right before that sentence's first audio frame,
+ * so the overlay can show it when its audio starts playing (audio is queued in order).
+ */
+export const SpeakText = z.object({
+  type: z.literal("speak_text"),
+  turn_id: z.string(),
+  text: z.string().max(4_000),
+});
+/** While thinking: a short line about what the Engine is doing ("Searching memory…"). */
+export const Activity = z.object({
+  type: z.literal("activity"),
+  turn_id: z.string(),
+  label: z.string().max(200),
+});
+
 export const ServerMessage = z.discriminatedUnion("type", [
   VoiceStateMsg,
   UserTurn,
@@ -93,6 +120,9 @@ export const ServerMessage = z.discriminatedUnion("type", [
   SpeakStarted,
   SpeakDone,
   VoiceError,
+  UserPartial,
+  SpeakText,
+  Activity,
 ]);
 export type ServerMessage = z.infer<typeof ServerMessage>;
 

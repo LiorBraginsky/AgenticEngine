@@ -731,6 +731,7 @@ voiceRef.current = mountVoice({
     return submitText(text, onSent);
   },
   onStateChange: (state, detail, active) => quickRef.current?.voiceState(state, detail, active),
+  onCaption: (ev) => quickRef.current?.caption(ev),
 });
 // voice: second global hotkey (lib.rs, ⌥⇧Space): voice conversation in a top-right pill, no palette.
 quickRef.current = mountQuickVoice({

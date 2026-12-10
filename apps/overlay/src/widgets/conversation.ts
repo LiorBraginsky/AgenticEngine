@@ -71,6 +71,12 @@ export class ConversationLog {
 
   get turns(): readonly Turn[] { return this.turnsInternal; }
 
+  /** The prompt sent but not answered yet. */
+  get pendingPrompt(): string | undefined { return this.pending; }
+
+  /** The turn ended without an answer (error): keep the prompt in the thread. */
+  keepPrompt(): void { this.flushPrompt(); }
+
   /** A request was sent. A prompt left over from a reply-less turn is dropped. */
   requestSent(prompt: unknown): void {
     this.pending = typeof prompt === "string" ? prompt : undefined;

@@ -9,13 +9,14 @@ import type { EngineSettings } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
 
 export const CLAUDE_CODE_HINT =
-  "The project Claude Code works in when you talk to it by voice. A full path. Leave empty to use Engine's own workspace. Not your whole home folder.";
+  "The project Claude Code works in when you talk to it by voice. A full path starting with / (not ~). Leave empty to use Engine's own workspace. Not your whole home folder.";
 
 export function claudeCodeSection(draft: EngineSettings, cb: Callbacks): HTMLElement {
   const input = textInput("claude-code-folder", draft.claudeCode?.folder ?? "", (v) =>
     cb.edit((d) => {
-      const folder = v.trim();
-      d.claudeCode = { ...d.claudeCode, folder: folder === "" ? null : folder };
+      // Not trimmed: a re-render mid-typing ("/Users/me/My " on the way to "My Project") must not
+      // eat the space. Only a blank field means "Engine's own workspace".
+      d.claudeCode = { ...d.claudeCode, folder: v.trim() === "" ? null : v };
     }, false),
   );
   input.placeholder = "/Users/you/Projects/my-app";

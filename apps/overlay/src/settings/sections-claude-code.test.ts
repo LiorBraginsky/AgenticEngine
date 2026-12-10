@@ -28,10 +28,10 @@ test("an engine without the setting shows an empty folder (Engine's own workspac
   expect(host!.querySelector("[data-section=claude-code]")).not.toBeNull();
 });
 
-test("typing a folder saves it trimmed, without re-rendering the field", () => {
+test("typing a folder saves it as typed (a space mid-name is kept), without re-rendering the field", () => {
   const m = mount(sampleView().settings);
-  m.type("  /Users/me/Projects/app  ");
-  expect(m.edits.at(-1)!.d.claudeCode).toEqual({ folder: "/Users/me/Projects/app" });
+  m.type("/Users/me/My ");
+  expect(m.edits.at(-1)!.d.claudeCode).toEqual({ folder: "/Users/me/My " });
   expect(m.edits.at(-1)!.rerender).toBe(false);
 });
 

@@ -101,30 +101,52 @@ test("an older engine without hotkeys shows the defaults; the app's note is show
   expect(m.host.querySelector("[data-hotkey-problem=voice]")?.textContent).toBe("Another app uses ⌥⇧Space.");
 });
 
-test("'Use' picks only the mode (voice stays its own switch); unused shortcuts say so", () => {
-  const draft = { ...sampleView().settings, usage: "both" as const };
+test("'Main way' is Talk or Type; the main shortcut follows it; voice stays its own switch", () => {
+  const draft = { ...sampleView().settings, usage: "keyboard" as const };
   draft.voice = { ...draft.voice, enabled: false };
   const m = mount(draft);
-  const use = m.host.querySelector<HTMLSelectElement>("select[name=usage]")!;
-  expect(use.value).toBe("both");
-  expect([...use.options].map((o) => o.value)).toEqual(["keyboard", "voice", "both"]);
-  use.value = "voice";
-  use.dispatchEvent(new window.Event("change", { bubbles: true }));
+  const main = m.host.querySelector<HTMLSelectElement>("select[name=usage]")!;
+  expect(main.value).toBe("keyboard");
+  expect([...main.options].map((o) => [o.value, o.textContent])).toEqual([["voice", "Talk"], ["keyboard", "Type"]]);
+  main.value = "voice";
+  main.dispatchEvent(new window.Event("change", { bubbles: true }));
   expect(m.edits.at(-1)?.usage).toBe("voice");
+  // Lior 2026-12-10: the main shortcut opens the main way; the window gets ⌥⇧Space (not PageUp).
+  expect(m.edits.at(-1)?.hotkeys).toEqual({ palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" });
   expect(m.edits.at(-1)?.voice.enabled).toBe(false);
 
-  const kb = mount({ ...draft, usage: "keyboard" });
-  expect(kb.host.querySelector("[data-hotkey-off=voice]")?.textContent).toContain("Not in use");
-  expect(kb.host.querySelector("[data-hotkey-off=palette]")).toBeNull();
+  // Type as the main way never takes the voice shortcut away (Lior 2026-12-10).
+  const kb = mount({ ...draft, voice: { ...draft.voice, enabled: true } });
+  expect(kb.host.querySelector("[data-hotkey-off]")).toBeNull();
 });
 
-test("an older engine without usage shows Both", () => {
+test("an older engine without usage, or the old \"both\", shows Type whether voice is on or off", () => {
   const draft = { ...sampleView().settings };
   delete draft.usage;
   draft.voice = { ...draft.voice, enabled: true };
   const m = mount(draft);
-  expect(m.host.querySelector<HTMLSelectElement>("select[name=usage]")!.value).toBe("both");
+  expect(m.host.querySelector<HTMLSelectElement>("select[name=usage]")!.value).toBe("keyboard");
   expect(m.host.querySelector("[data-hotkey-off]")).toBeNull();
+  for (const enabled of [true, false]) {
+    const both = mount({ ...draft, usage: "both", voice: { ...draft.voice, enabled } });
+    expect(both.host.querySelector<HTMLSelectElement>("select[name=usage]")!.value).toBe("keyboard");
+  }
+});
+
+test("review: after the Talk swap, no reset puts both shortcuts on one key", () => {
+  const draft = { ...sampleView().settings, usage: "voice" as const, hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" } };
+  const m = mount(draft);
+  expect(m.host.querySelector("[data-hotkey-reset=palette]")).toBeNull();
+  expect(m.host.querySelector("[data-hotkey-reset=voice]")).not.toBeNull();
+});
+
+test("Talk with voice turned off says the main shortcut does nothing", () => {
+  const draft = { ...sampleView().settings, usage: "voice" as const, hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" } };
+  draft.voice = { ...draft.voice, enabled: false };
+  const m = mount(draft);
+  expect(m.host.querySelector("[data-main-off]")?.textContent).toContain("Voice is off, so your main shortcut does nothing.");
+  const on = mount({ ...draft, voice: { ...draft.voice, enabled: true } });
+  expect(on.host.querySelector("[data-main-off]")).toBeNull();
 });
 
 test("with voice off, the voice shortcut says it is off (the shell does not take PageUp from other apps)", () => {

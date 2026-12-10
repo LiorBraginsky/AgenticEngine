@@ -380,9 +380,11 @@ function completeOnboarding(): void {
   markOnboarded(localStorage);
   presence.setPref(presencePref);
   void emit(EV_PRESENCE_PREF, presencePref);
-  // Only a mode the user picked: main owns settings writes and may re-bind hotkeys.
-  const usage = onboarding?.result().usage;
-  if (usage !== undefined) emitTo("main", EV_USAGE_CHOSEN, { usage }).catch(() => {/* ignore */});
+  // Only what the user picked or changed: main owns settings writes and re-binds hotkeys.
+  const r = onboarding?.result();
+  if (r !== undefined && (r.usage !== undefined || r.hotkeys !== undefined)) {
+    emitTo("main", EV_USAGE_CHOSEN, { usage: r.usage, hotkeys: r.hotkeys }).catch(() => {/* ignore */});
+  }
 }
 
 /** A request arrived while onboarding was open: keep the picks, let the answer take over. */
@@ -402,7 +404,7 @@ async function loadOnboardingSettings(): Promise<void> {
     if (r.kind === "unreachable") continue;
     if (r.kind !== "ok") return;
     const { usage, hotkeys, voice } = r.view.settings;
-    // Show what the shell binds now (the stored mode); the card notes when voice is off.
+    // The stored main way and shortcuts; the Talk card notes when voice is off.
     onboarding?.setSettings({ usage: parseUsage(usage) ?? DEFAULT_USAGE, voiceOn: voice.enabled, ...(hotkeys ? { hotkeys } : {}) });
     return;
   }

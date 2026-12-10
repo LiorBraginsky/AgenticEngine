@@ -59,6 +59,8 @@ describe("showing a hotkey", () => {
     expect(formatAccelerator("CommandOrControl+Shift+Space")).toBe("⌘⇧Space");
     expect(formatAccelerator("Alt+Shift+Space")).toBe("⌥⇧Space");
     expect(formatAccelerator("Control+Alt+M")).toBe("⌃⌥M");
+    // Review: the mute shortcut is never recorded as another hotkey (the Engine would refuse it).
+    expect(acceleratorFromKey({ code: "KeyM", metaKey: false, ctrlKey: true, altKey: true, shiftKey: false })).toEqual({ kind: "invalid", reason: "⌃⌥M is the mute shortcut." });
     expect(formatAccelerator("Alt+Up")).toBe("⌥↑");
     expect(formatAccelerator("CommandOrControl+Period")).toBe("⌘.");
   });

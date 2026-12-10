@@ -142,7 +142,7 @@ test("GET /connectors/catalog lists every entry, not yet added", async () => {
   const body = (await (await d.api("/connectors/catalog")).json()) as { catalog: CatalogView[] };
   expect(body.catalog.map((e) => e.id)).toEqual(CATALOG.map((e) => e.id));
   expect(body.catalog.every((e) => e.added_id === null)).toBe(true);
-  expect(body.catalog.find((e) => e.id === "github")).toMatchObject({ name: "GitHub", auth: { type: "oauth" }, params: [] });
+  expect(body.catalog.find((e) => e.id === "github")).toMatchObject({ name: "GitHub", auth: { type: "api-key" }, params: [] });
   // No absolute local path of this install in the view (the add path still uses the real ones).
   expect(body.catalog.find((e) => e.id === "engine-examples")!.transport).toEqual({ type: "stdio", command: "bun (built in)", args: ["engine-examples"] });
   expect(JSON.stringify(body)).not.toContain(ENGINE_EXAMPLES_SERVER_PATH);

@@ -28,6 +28,8 @@ export const SECTION_TAB: Readonly<Record<string, TabId>> = {
   models: "advanced",
   voice: "voice",
   presence: "appearance",
+  pill: "appearance",
+  look: "appearance",
   proactivity: "privacy",
   assistant: "advanced",
   endpoints: "advanced",

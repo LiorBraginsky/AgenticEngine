@@ -26,6 +26,14 @@
     "mode": "orb",
     "character": "ember"
   },
+  "appearance": {
+    "theme": "system",
+    "pill": {
+      "position": "top-right",
+      "custom": null,
+      "style": "captions"
+    }
+  },
   "hotkeys": {
     "palette": "Alt+K",
     "voice": "Control+Alt+J"

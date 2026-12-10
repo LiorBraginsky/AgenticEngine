@@ -41,6 +41,8 @@ import { EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding.js";
 import { EV_USAGE_CHOSEN, persistUsage, usageFromPayload, writeEngineUsage } from "./onboarding/usage.js";
 import { createSerial } from "./settings/api.js";
 import { applyTheme, icon } from "./ui/ds.js";
+import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
+import { readEngineAppearance, writeEnginePill } from "./appearance/engine.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
 // health poll (lib.rs, single source) — independent of this webview and the
@@ -765,6 +767,24 @@ voiceRef.current = mountVoice({
   onStateChange: (state, detail, active) => quickRef.current?.voiceState(state, detail, active),
   onCaption: (ev) => quickRef.current?.caption(ev),
 });
+// Appearance (pill place and style): the local copy is read each time the pill appears. The
+// Engine's copy wins at boot; the settings window announces every save. Latest wins: a reply
+// from the Engine is applied only if nothing changed locally since it was asked for.
+let appearance: AppearancePref = getAppearance(localStorage);
+let appearanceGen = 0;
+const applyAppearance = (a: AppearancePref): void => {
+  appearanceGen += 1;
+  appearance = setAppearance(localStorage, a);
+};
+{
+  const gen = appearanceGen;
+  void readEngineAppearance(settingsApi).then((a) => {
+    if (a && gen === appearanceGen) applyAppearance(a);
+  });
+}
+void listen<unknown>(EV_APPEARANCE_PREF, (event) => applyAppearance(parseAppearance(event.payload)));
+// Pill writes go to the Engine one after another, so an older drag can't land after a newer one.
+let pillWrites: Promise<void> = Promise.resolve();
 // voice: second global hotkey (lib.rs, ⌥⇧Space): voice conversation in a top-right pill, no palette.
 quickRef.current = mountQuickVoice({
   voice: () => voiceRef.current,
@@ -775,5 +795,15 @@ quickRef.current = mountQuickVoice({
   onExpanded: () => {
     paletteVisible = true;
     palette.focus();
+  },
+  pill: () => appearance.pill,
+  // A dragged pill stays where it was put: remembered locally at once, then in the Engine.
+  onDragged: (custom) => {
+    const pill = { ...appearance.pill, position: "custom" as const, custom };
+    applyAppearance({ ...appearance, pill });
+    const gen = appearanceGen;
+    pillWrites = pillWrites.then(() => writeEnginePill(settingsApi, pill)).then((stored) => {
+      if (stored && gen === appearanceGen) applyAppearance(stored);
+    }, () => {/* Engine unreachable: the local copy keeps the place */});
   },
 });

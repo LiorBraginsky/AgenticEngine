@@ -15,7 +15,9 @@ import {
   type ServerMessage,
   type SpokenLang,
   type VoiceState,
+  type VoiceTargetName,
 } from "@agentic/voice-wire";
+import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
 import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
 import { activityLabel, captionText, detectLang, MAX_SPOKEN_SENTENCES, SentenceStream, speakableSentences } from "./text.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
@@ -52,7 +54,19 @@ export interface VoiceSessionDeps {
   replies?: ReplyTap;
   /** Interim transcripts while the user talks (captions). Off unless the daemon turns it on. */
   interim?: boolean;
+  /** Claude Code bridge (spec claude-code-voice-bridge): where turns go in "claude_code" mode. */
+  bridge?: BridgeLink;
 }
+
+/** What a voice session needs from the Claude Code bridge. */
+export interface BridgeLink {
+  readonly connected: boolean;
+  /** Sends what the user said to Claude Code. false: no session is connected. */
+  forward(text: string): boolean;
+}
+
+/** Speech that Claude Code asked for has turn ids with this prefix (never a TurnTaker id). */
+export const BRIDGE_SPEECH_PREFIX = "cc-";
 
 type Phase = "off" | "loading" | "active" | "error";
 
@@ -91,6 +105,9 @@ export class VoiceSession {
   private link: ReplyLink | undefined;
   private playbackTimer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
+  /** Who answers finished turns on this socket (voice_target). */
+  private target: VoiceTargetName = "engine";
+  private announceSeq = 0;
 
   constructor(deps: VoiceSessionDeps) {
     this.deps = deps;
@@ -117,6 +134,10 @@ export class VoiceSession {
         return;
       case "speak":
         this.speakFinal(msg.turn_id, msg.text);
+        return;
+      case "voice_target":
+        this.target = msg.target;
+        this.sendBridgeStatus();
         return;
       case "playback_stopped":
         this.cancelSpeech();
@@ -154,6 +175,67 @@ export class VoiceSession {
   }
 
   private wasReplaced = false;
+
+  /** The Claude Code bridge connected or went away: tell the overlay. */
+  bridgeChanged(): void {
+    this.sendBridgeStatus();
+  }
+
+  /** True while this session can speak (models loaded, not stopped). */
+  get canSpeak(): boolean {
+    return this.phase === "active" && !this.closed;
+  }
+
+  /**
+   * Speak text that is not the reply to a turn: Claude Code's `speak` (spec
+   * claude-code-voice-bridge). Barge-in and captions work as for a reply. Text that arrives while
+   * an earlier announcement is still being spoken is queued after it; a brain reply in progress is
+   * cut (in Claude Code mode the brain gets no turns, so that only happens right after a switch).
+   */
+  announce(text: string): AnnounceResult {
+    if (this.closed || this.phase !== "active" || !this.taker || !this.worker) {
+      return { spoken: false, reason: "Engine voice is not on (no open voice session)" };
+    }
+    const sentences = speakableSentences(text).slice(0, MAX_SPOKEN_SENTENCES);
+    if (sentences.length === 0) return { spoken: false, reason: "nothing speakable in the text" };
+    const current = this.speech;
+    if (current && current.turnId.startsWith(BRIDGE_SPEECH_PREFIX) && !current.cancelled) {
+      // Still speaking an earlier announcement: queue after it (its pump drains the queue).
+      current.queue.push(...sentences);
+      current.said.push(...sentences);
+      current.wake?.();
+      return { spoken: true };
+    }
+    this.cancelSpeech();
+    const turnId = `${BRIDGE_SPEECH_PREFIX}${++this.announceSeq}`;
+    const job: SpeechJob = { turnId, cancelled: false, stream: undefined, queue: [], said: [], ended: false, wake: undefined };
+    this.speech = job;
+    this.enqueue(job, sentences);
+    job.ended = true;
+    void this.pump(job, this.taker, this.worker);
+    return { spoken: true };
+  }
+
+  private sendBridgeStatus(): void {
+    if (this.closed) return;
+    this.deps.send({ type: "bridge_status", target: this.target, connected: this.deps.bridge?.connected ?? false });
+  }
+
+  /** Claude Code mode: the finished turn goes to the bridge, never to the brain. */
+  private toBridge(turnId: string, text: string): void {
+    this.deps.send({ type: "bridge_turn", turn_id: turnId, text: captionText(text) });
+    // The turn is answered elsewhere and maybe much later: back to listening now. Claude's answer
+    // is spoken through announce(); a pause mid-sentence makes two messages, which Claude reads
+    // together when it is busy.
+    this.taker?.endReply(turnId);
+    if (!this.deps.bridge?.forward(text)) {
+      this.deps.send({
+        type: "voice_error",
+        code: "bridge_not_connected",
+        message: "No Claude Code session is connected. Start one with the engine-voice channel.",
+      });
+    }
+  }
 
   /** The TurnTaker, for tests that wait on it. */
   get turnTaker(): TurnTaker | undefined {
@@ -208,7 +290,8 @@ export class VoiceSession {
         onState: (s) => this.onTakerState(s),
         onUserTurn: (t) => {
           this.sessionLang ??= t.lang;
-          this.deps.send({ type: "user_turn", turn_id: t.turnId, text: t.text, lang: t.lang });
+          if (this.target === "claude_code") this.toBridge(t.turnId, t.text);
+          else this.deps.send({ type: "user_turn", turn_id: t.turnId, text: t.text, lang: t.lang });
         },
         onRetract: (id) => {
           // A retracted turn is never spoken: stop following its reply (no activity, no speech).

@@ -12,7 +12,7 @@
  * - retracted turns: a reply for a retracted turn is never spoken.
  * - one brain turn at a time: while one is in flight, only the newest arriving turn is queued.
  */
-import type { ReplyLang, ServerMessage, VoiceState } from "@agentic/voice-wire";
+import type { ReplyLang, ServerMessage, VoiceState, VoiceTargetName } from "@agentic/voice-wire";
 import type { CaptionEvent } from "./captions.js";
 import { VoiceClient, type VoiceSocketFactory } from "./voice-client.js";
 
@@ -61,6 +61,8 @@ export interface VoiceControllerDeps {
   /** Captions for the voice pill (captions.ts). A spoken sentence arrives when its audio starts. */
   onCaption?(ev: CaptionEvent): void;
   timers?: CaptionTimers;
+  /** Claude Code bridge status from the daemon (target and whether a session is connected). */
+  onBridgeStatus?(status: { target: VoiceTargetName; connected: boolean }): void;
   /** Override for tests; defaults to VOICE_WS_URL. */
   url?: string;
 }
@@ -99,6 +101,8 @@ export class VoiceController {
   private session: Session | undefined;
   private muted = false;
   private gen = 0;
+  /** Who answers spoken turns (spec claude-code-voice-bridge). Kept across sessions. */
+  private target: VoiceTargetName = "engine";
 
   constructor(private readonly deps: VoiceControllerDeps) {}
 
@@ -108,6 +112,19 @@ export class VoiceController {
 
   get isMuted(): boolean {
     return this.muted;
+  }
+
+  get voiceTarget(): VoiceTargetName {
+    return this.target;
+  }
+
+  /**
+   * "claude_code": the daemon sends finished turns to the connected Claude Code session (we get
+   * `bridge_turn` and never call the brain); its answers arrive as ordinary speech.
+   */
+  setTarget(target: VoiceTargetName): void {
+    this.target = target;
+    this.session?.client.send({ type: "voice_target", target });
   }
 
   /** Starts a voice session. Call from a user gesture (the player's AudioContext needs one). */
@@ -142,6 +159,8 @@ export class VoiceController {
     this.deps.onState("loading", "connecting");
     client.connect();
     client.send({ type: "voice_start", reply_lang: replyLang });
+    // A new socket starts at "engine" on the daemon: only a non-default target is sent.
+    if (this.target !== "engine") client.send({ type: "voice_target", target: this.target });
     if (this.muted) {
       client.send({ type: "mute", muted: true });
       this.deps.onState("muted");
@@ -247,6 +266,13 @@ export class VoiceController {
         this.deps.onCaption?.({ type: "user", text: msg.text });
         if (s.brainBusy) s.pending = { turn_id: msg.turn_id, text: msg.text };
         else void this.runTurn(s, msg.turn_id, msg.text);
+        return;
+      case "bridge_turn":
+        // Answered by Claude Code, not the brain: only a caption here.
+        this.deps.onCaption?.({ type: "user", text: msg.text });
+        return;
+      case "bridge_status":
+        this.deps.onBridgeStatus?.({ target: msg.target, connected: msg.connected });
         return;
       case "turn_retracted":
         this.deps.onCaption?.({ type: "retract" });

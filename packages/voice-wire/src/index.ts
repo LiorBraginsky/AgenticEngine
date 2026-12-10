@@ -59,7 +59,16 @@ export const TurnLink = z.object({
 /** The overlay flushed its playback queue (after barge-in or a local stop). */
 export const PlaybackStopped = z.object({ type: z.literal("playback_stopped") });
 
-export const ClientMessage = z.discriminatedUnion("type", [VoiceStart, VoiceStop, Mute, Speak, TurnLink, PlaybackStopped]);
+/**
+ * Who answers finished spoken turns (spec claude-code-voice-bridge, additive): "engine" (default,
+ * the overlay sends `user_turn` to the brain) or "claude_code" (the daemon forwards the turn to
+ * the connected Claude Code session and sends `bridge_turn` instead of `user_turn`). Per socket;
+ * a new socket starts at "engine". A daemon that does not know this type ignores it.
+ */
+export const VoiceTarget = z.object({ type: z.literal("voice_target"), target: z.enum(["engine", "claude_code"]) });
+export type VoiceTargetName = z.infer<typeof VoiceTarget>["target"];
+
+export const ClientMessage = z.discriminatedUnion("type", [VoiceStart, VoiceStop, Mute, Speak, TurnLink, PlaybackStopped, VoiceTarget]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
 // ── daemon → overlay ─────────────────────────────────────────────────────
@@ -112,7 +121,29 @@ export const Activity = z.object({
   label: z.string().max(200),
 });
 
+// ── Claude Code bridge (spec claude-code-voice-bridge, additive) ─────────────
+// Old overlays ignore these (parseServerMessage returns undefined), and never send voice_target,
+// so for them nothing changes.
+
+/**
+ * A finished turn that went to Claude Code instead of the brain: show it as the user's caption,
+ * do NOT send it to the brain. Claude's answer arrives later as ordinary speak_started /
+ * speak_text / speak_done frames with a `turn_id` that starts with "cc-".
+ */
+export const BridgeTurn = z.object({ type: z.literal("bridge_turn"), turn_id: z.string(), text: z.string().max(4_000) });
+/**
+ * The current target and whether a Claude Code session is connected. Sent on voice_target, and
+ * whenever a session connects or goes away while the socket is open.
+ */
+export const BridgeStatus = z.object({
+  type: z.literal("bridge_status"),
+  target: z.enum(["engine", "claude_code"]),
+  connected: z.boolean(),
+});
+
 export const ServerMessage = z.discriminatedUnion("type", [
+  BridgeTurn,
+  BridgeStatus,
   VoiceStateMsg,
   UserTurn,
   TurnRetracted,

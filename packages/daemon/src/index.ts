@@ -37,6 +37,8 @@ import { createSecretStore, type SetResult } from "./secrets/secret-store.js";
 import { ENGINE_EXAMPLES_FLAG, runEngineExamplesServer } from "./connectors/examples/engine-examples-server.js";
 import { VOICE_WS_PATH } from "@agentic/voice-wire";
 import { VoiceHub, voiceHubOptionsFromEnv } from "./voice/hub.js";
+import { ClaudeCodeBridge } from "./bridge/claude-code-bridge.js";
+import { BRIDGE_WS_PATH } from "./bridge/wire.js";
 import { ReplyTap, type ReplyTextEvent } from "./voice/reply-tap.js";
 import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
@@ -105,6 +107,8 @@ type SocketData = {
   closed?: boolean;
   /** voice-in-app-v1: set at upgrade for `/voice` sockets; their frames go to the VoiceHub only. */
   voice?: true;
+  /** claude-code-voice-bridge: set at upgrade for `/bridge` sockets (the engine-voice channel). */
+  bridge?: true;
 };
 
 function send(
@@ -244,14 +248,19 @@ export function startDaemon(
   // Models and reply language come from the settings store (read on each voice_start).
   const replyTap = new ReplyTap();
   const voiceOpts = voiceHubOptionsFromEnv(env);
+  // claude-code-voice-bridge: one engine-voice channel at a time; its speech goes to the hub.
+  const claudeCodeBridge = new ClaudeCodeBridge();
   const voiceHub = new VoiceHub({
     ...voiceOpts,
     replies: replyTap,
+    bridge: claudeCodeBridge,
     settings: () => {
       const v = settingsStore.get().voice;
       return { stt: v.stt, tts: resolveTts(v.tts), replyLang: v.replyLanguage };
     },
   });
+  claudeCodeBridge.setSink((text) => voiceHub.announce(text));
+  claudeCodeBridge.onChange(() => voiceHub.bridgeChanged());
   // voice latency: load the voice models at start instead of on the first mic click.
   if (voiceHub.enabled && voiceOpts.prewarm) void voiceHub.prewarm();
 
@@ -322,6 +331,14 @@ export function startDaemon(
         });
         return new Response("Unauthorized", { status: 401 });
       }
+      // claude-code-voice-bridge: `/bridge` is for the engine-voice channel, a local process that
+      // Claude Code spawns. It sends NO Origin; any Origin (a browser page, even the overlay's own)
+      // is refused here, so the browser-facing allowlist below never applies to this path.
+      if (url.pathname === BRIDGE_WS_PATH) {
+        if (req.headers.has("origin")) return new Response("Forbidden origin", { status: 403 });
+        if (server.upgrade(req, { data: { sessionIds: new Set<string>(), bridge: true } })) return undefined;
+        return new Response("Upgrade failed", { status: 400 });
+      }
       // Origin-allowlist gate (layer 2, interim CSWSH mitigation — ADR-0003 Amendment).
       if (!isOriginAllowed(req.headers.get("origin"))) {
         return new Response("Forbidden origin", { status: 403 });
@@ -340,8 +357,12 @@ export function startDaemon(
       return new Response("Upgrade failed", { status: 400 });
     },
     websocket: {
+      open(ws) {
+        if (ws.data.bridge) claudeCodeBridge.open(ws); // claude-code-voice-bridge
+      },
       async message(ws, raw) {
         if (ws.data.voice) return voiceHub.message(ws, raw); // voice-in-app-v1
+        if (ws.data.bridge) return claudeCodeBridge.message(ws, raw); // claude-code-voice-bridge
         let json: unknown;
         try {
           json = JSON.parse(typeof raw === "string" ? raw : raw.toString());
@@ -518,6 +539,7 @@ export function startDaemon(
         // handler see it the moment it resumes, so it never strands a liveThreads refcount.
         ws.data.closed = true;
         if (ws.data.voice) return voiceHub.close(ws); // voice-in-app-v1
+        if (ws.data.bridge) return claudeCodeBridge.close(ws); // claude-code-voice-bridge
         // ── S1 partial-turn flush (UNCHANGED): persist any in-flight turn's delta
         //    before dropping RAM, so the distiller (below) sees the final turn.
         for (const sid of ws.data.sessionIds) {
@@ -582,6 +604,7 @@ export function startDaemon(
   server.stop = async (closeActiveConnections?: boolean): Promise<void> => {
     embeddingDrain.stop();
     unsubscribeSettings();
+    claudeCodeBridge.stop(); // claude-code-voice-bridge: close the channel socket
     voiceHub.stop(); // voice-in-app-v1: close voice sessions, kill the worker
     replyTap.clear();
     // Phase 3a D2: kill every connector child / close every MCP session with the daemon.

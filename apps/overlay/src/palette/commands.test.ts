@@ -4,7 +4,7 @@ import { matchScore, visibleCommands } from "./commands.js";
 const ctx = { query: "", hasConversation: false, lookName: "Orb" };
 
 test("empty query: Ask first, then every command; Continue only with a conversation", () => {
-  expect(visibleCommands(ctx).map((c) => c.id)).toEqual(["ask", "new", "look", "settings", "memory", "hide"]);
+  expect(visibleCommands(ctx).map((c) => c.id)).toEqual(["ask", "new", "claude", "look", "settings", "memory", "hide"]);
   expect(visibleCommands({ ...ctx, hasConversation: true }).map((c) => c.id)[1]).toBe("continue");
 });
 
@@ -28,4 +28,11 @@ test("matchScore: subsequence, prefers word starts and runs", () => {
   expect(matchScore("New conversation", "nc")).toBeGreaterThan(0);
   expect(matchScore("New conversation", "xz")).toBe(-1);
   expect(matchScore("Settings", "set")).toBeGreaterThan(matchScore("Settings", "stn"));
+});
+
+test("Claude Code command flips with the voice target and matches 'claude'", () => {
+  const off = visibleCommands({ ...ctx, query: "claude" });
+  expect(off[1]).toMatchObject({ id: "claude", title: "Talk to Claude Code" });
+  const on = visibleCommands({ ...ctx, talkingToClaudeCode: true });
+  expect(on.find((c) => c.id === "claude")?.title).toBe("Talk to Engine again");
 });

@@ -13,7 +13,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { z } from "zod";
 import type { AnnounceOptions } from "../voice/voice-session.js";
 import { speakableSentences } from "../voice/text.js";
 import type { AnnounceResult } from "./claude-code-bridge.js";
@@ -27,47 +26,66 @@ export type Decision = { allow: boolean; message?: string };
 
 // ── what to say ──────────────────────────────────────────────────────
 
-const Field = z.string().max(4000);
-const InputShape = z.object({ command: Field.optional(), file_path: Field.optional(), path: Field.optional(), url: Field.optional() }).passthrough();
 /** Longest untrusted part said aloud; anything longer is not voice-approvable. */
 export const MAX_SPOKEN_DETAIL = 160;
 const TOOL_NAME = /^[A-Za-z0-9_-]{1,100}$/;
-/** Characters that speech keeps verbatim. Anything else (| ; & > $ ` URLs…) can't be voice-approved. */
-const PLAIN = /^[\p{L}\p{N} \-/.=:,@+%'"]+$/u;
+/**
+ * Characters speech keeps verbatim and that change nothing unheard: single spaces only (no
+ * newline or tab: a second command), no quotes (grouping is not heard), no | ; & > $ ` etc.
+ */
+const PLAIN = /^[\p{L}\p{N}\-/.=:,@+% ]+$/u;
+
+/**
+ * Tools that may be approved by voice, and which input keys each may carry. A key's role:
+ * "spoken" is said aloud verbatim; "quiet" is harmless metadata (never executed). Any other key,
+ * or any other tool, is denied: the user would approve something they did not hear.
+ * File tools say the path only, not the new content (accepted risk, decision log).
+ */
+const VOICE_TOOLS: Record<string, { spoken: "command" | "file_path" | "notebook_path"; quiet: string[]; verb: string }> = {
+  Bash: { spoken: "command", quiet: ["description", "timeout"], verb: "run the command" },
+  Edit: { spoken: "file_path", quiet: ["old_string", "new_string", "replace_all"], verb: "edit the file" },
+  MultiEdit: { spoken: "file_path", quiet: ["edits"], verb: "edit the file" },
+  Write: { spoken: "file_path", quiet: ["content"], verb: "write the file" },
+  NotebookEdit: { spoken: "notebook_path", quiet: ["new_source", "cell_id", "cell_type", "edit_mode"], verb: "edit the notebook" },
+};
 
 export type Question = { ok: true; text: string } | { ok: false; reason: string };
 
 const NOT_SPEAKABLE =
-  "This request can't be read aloud exactly, so the user could not approve it by voice. Split it into simple steps (one plain command, no pipes, redirects or chains), or ask the user to do it themselves.";
+  "This request can't be read aloud exactly, so the user could not approve it by voice. Split it into simple steps (one plain command without quotes, pipes, redirects, chains or newlines), or ask the user to do it themselves.";
 
 /**
- * The question said to the user, or why it can't be asked. Untrusted parts (tool name, command,
- * path) must be spoken verbatim and in one piece: if speech would drop, change or split any of
- * it, the request is denied rather than approved unheard (security review B1).
+ * The question said to the user, or why it can't be asked. Only known tools whose every input
+ * field is either said verbatim or harmless metadata qualify, and the spoken part must survive
+ * the voice path unchanged and in one sentence. Anything else is denied, never approved unheard
+ * (security review B1).
  */
 export function describeRequest(toolName: string, inputJson: string, folder?: string): Question {
-  if (!TOOL_NAME.test(toolName)) return { ok: false, reason: NOT_SPEAKABLE };
-  let input: z.infer<typeof InputShape> = {};
+  const deny: Question = { ok: false, reason: NOT_SPEAKABLE };
+  if (!TOOL_NAME.test(toolName)) return deny;
+  const spec = VOICE_TOOLS[toolName];
+  if (!spec) return deny;
+  let input: unknown;
   try {
-    const parsed = InputShape.safeParse(JSON.parse(inputJson));
-    if (parsed.success) input = parsed.data;
+    input = JSON.parse(inputJson); // a cut (over-long) input does not parse: denied
   } catch {
-    // unreadable input: the tool name alone
+    return deny;
   }
-  const tool = (toolName.startsWith("mcp__") ? toolName.split("__").slice(1).join(" ") : toolName).replace(/_/g, " ");
-  let detail = "";
-  if (input.command !== undefined) detail = `the command ${input.command}`;
-  else if (input.file_path !== undefined || input.path !== undefined) {
-    const file = (input.file_path ?? input.path)!;
-    const inside = folder !== undefined && file.startsWith(folder.endsWith("/") ? folder : `${folder}/`);
-    detail = inside ? `the file ${file.slice(folder!.length).replace(/^\/+/, "")} in the project` : `the file ${file}, outside the project folder`;
-  } else if (input.url !== undefined) detail = `the address ${input.url}`;
-  const plain = detail.replace(/\s+/g, " ").trim();
-  if (plain.length > MAX_SPOKEN_DETAIL || (plain && !PLAIN.test(plain))) return { ok: false, reason: NOT_SPEAKABLE };
-  const sentence = `Claude Code wants to use ${tool}${plain ? `, with ${plain}` : ""}.`;
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return deny;
+  const fields = input as Record<string, unknown>;
+  for (const key of Object.keys(fields)) if (key !== spec.spoken && !spec.quiet.includes(key)) return deny;
+  const raw = fields[spec.spoken];
+  if (typeof raw !== "string" || raw.length === 0 || raw.length > MAX_SPOKEN_DETAIL || !PLAIN.test(raw) || / {2}/.test(raw)) return deny;
+  let detail: string;
+  if (spec.spoken === "command") detail = raw;
+  else {
+    const base = folder === undefined ? undefined : folder.endsWith("/") ? folder : `${folder}/`;
+    detail = base !== undefined && raw.startsWith(base) && raw.length > base.length ? `${raw.slice(base.length)} in the project` : `${raw}, outside the project folder`;
+  }
+  const sentence = `Claude Code wants to ${spec.verb} ${detail}.`;
   // The voice path must say it exactly, as one sentence.
   const spoken = speakableSentences(sentence);
-  if (spoken.length !== 1 || spoken[0] !== sentence) return { ok: false, reason: NOT_SPEAKABLE };
+  if (spoken.length !== 1 || spoken[0] !== sentence) return deny;
   return { ok: true, text: sentence };
 }
 
@@ -119,6 +137,8 @@ export interface VoiceApprovalsOptions {
   timeoutMs?: number;
 }
 
+/** The answer window opens this long after the question's audio ends. */
+export const ANSWER_MARGIN_MS = 300;
 /** How many times a question may be cut (barge-in) before it is denied. */
 const MAX_CUTS = 2;
 
@@ -139,6 +159,7 @@ export class VoiceApprovals {
     if (this.pending) return Promise.resolve({ allow: false, message: "Another permission question is still waiting for the user." });
     const q = describeRequest(toolName, inputJson, this.opts.folder?.());
     if (!q.ok) return Promise.resolve({ allow: false, message: q.reason });
+    if (signal?.aborted) return Promise.resolve({ allow: false, message: "The request was withdrawn." });
     return new Promise((resolve) => {
       const p: Pending = { resolve, question: `${q.text} Say yes or no.`, armedAt: undefined, timer: undefined, cuts: 0, reasked: false };
       this.pending = p;
@@ -187,7 +208,8 @@ export class VoiceApprovals {
           else this.say(p, p.question);
           return;
         }
-        p.armedAt = at;
+        // A margin for audio still buffered on the client and for VAD noticing speech late.
+        p.armedAt = at + ANSWER_MARGIN_MS;
         p.timer = setTimeout(() => this.finish(p, { allow: false, message: "The user did not answer in time." }), this.timeoutMs);
       },
     });

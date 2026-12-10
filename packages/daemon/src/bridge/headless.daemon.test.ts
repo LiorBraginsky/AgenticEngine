@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
 import { TokenStore } from "../memory/token-store.js";
+import { ANSWER_MARGIN_MS } from "./approvals.js";
 import { fakeClaudeBinary } from "./fixtures/fake-claude-bin.js";
 
 const ORIGIN = "tauri://localhost";
@@ -105,13 +106,16 @@ test("no channel: headless claude asks permission → Engine asks aloud → spok
     await find("speak_done", (m) => m.turn_id === st.turn_id);
     const from = messages.findIndex((m) => m.type === "speak_done" && m.turn_id === st.turn_id);
     await until(() => (messages.slice(from).some((m) => m.type === "voice_state" && m.state === "listening") ? true : undefined), "listening after speech");
+    // The answer window opens ANSWER_MARGIN_MS after the audio ends: let that much time pass.
+    const t0 = Date.now();
+    await until(() => (Date.now() >= t0 + ANSWER_MARGIN_MS + 50 ? true : undefined), "answer margin");
   };
 
   // Turn 1: Claude Code (fake) needs permission for `git push`; Engine asks aloud.
   speak();
   const bt = await find("bridge_turn");
   expect(bt.text).toMatch(/fake transcript \d+ samples/);
-  await saidText((t) => t === "Claude Code wants to use Bash, with the command git push.");
+  await saidText((t) => t === "Claude Code wants to run the command git push.");
   await heard((t) => t === "Say yes or no.");
   // Turn 2 is the answer, not a message to Claude; "fake transcript…" is not a clear yes.
   speak();

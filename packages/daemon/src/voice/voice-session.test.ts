@@ -590,6 +590,36 @@ describe("VoiceSession: Claude Code bridge (spec claude-code-voice-bridge)", () 
     expect(t.worker.ttsCancelled).toBe(1);
   });
 
+  test("announce exclusive + onHeard: cut → reported, and speech started from the callback stays current (cuttable)", async () => {
+    const t = setup();
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    t.session.announce("Narration first.");
+    const events: string[] = [];
+    // Like VoiceApprovals: a cut question is said again from inside the callback.
+    const ask = (n: number): void => {
+      t.session.announce(`Question ${n}.`, { exclusive: true, onHeard: (at) => (events.push(`${n}:${at === undefined ? "cut" : "heard"}`), at === undefined && n < 2 ? ask(n + 1) : undefined) });
+    };
+    ask(1);
+    await t.flush();
+    expect(t.worker.ttsCancelled).toBe(1); // exclusive cut the narration
+    t.session.handleText(JSON.stringify({ type: "playback_stopped" })); // barge-in over question 1
+    await t.flush();
+    expect(events).toEqual(["1:cut"]);
+    t.session.handleText(JSON.stringify({ type: "playback_stopped" })); // and over question 2: it must be cuttable too
+    await t.flush();
+    expect(events).toEqual(["1:cut", "2:cut"]);
+
+    // A question that plays to the end is heard, at or after its playback end.
+    let heardAt: number | undefined;
+    t.session.announce("Last question.", { exclusive: true, onHeard: (at) => (heardAt = at) });
+    await t.flush();
+    for (let i = 0; i < 4; i++) t.worker.finishTts(); // the cut streams are still listed first
+    await t.flush();
+    expect(t.worker.ttsTexts.at(-1)).toBe("Last question.");
+    expect(heardAt).toBeNumber();
+  });
+
   test("voice_target claude_code: the turn goes to the bridge as bridge_turn, never user_turn", async () => {
     const forwarded: string[] = [];
     let connected = true;

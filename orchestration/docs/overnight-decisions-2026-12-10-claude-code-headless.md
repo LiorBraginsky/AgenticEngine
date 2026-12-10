@@ -53,7 +53,15 @@ message; (B2) an answer could predate the question (narration "say yes", talking
 question is spoken alone and only a turn begun after it finished playing counts. Also: a dead
 engine_approve connection withdraws its question; allow echoes `updatedInput`.
 
-More accepted risks: the agent (same user) can read the MCP config secret and make Engine speak a
+Second re-review (3 blockers, fixed): an unparseable/cut or over-long input was asked as the
+bare tool name; newlines were flattened into spaces; unspoken input fields (MCP tools) → now an
+allowlist of tools and keys, the raw value must be plain, a cut input is denied; and a re-asked
+question started from the cut callback lost ownership of the speech → `cancelSpeech` clears the
+current job before reporting (regression test in voice-session.test.ts). TTS failure is now "not
+heard"; a 300 ms margin after the audio ends; an already-withdrawn request is denied at once.
+
+More accepted risks: file tools say the path, not the new content (a write outside the project
+is named as such). Underscores and quotes make a request not voice-approvable (denied). the agent (same user) can read the MCP config secret and make Engine speak a
 fake question or hold the single question slot; it cannot answer. Speaker echo of "Say yes or no"
 parses as unclear. **Lior should confirm in the thread that a spoken yes may approve Claude Code
 actions** (before: every prompt was denied); merge waits for that.

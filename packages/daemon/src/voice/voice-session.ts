@@ -464,6 +464,7 @@ export class VoiceSession {
 
   private async pump(job: SpeechJob, taker: TurnTaker, worker: VoiceWorker): Promise<void> {
     let lang: SpokenLang | undefined;
+    let ttsFailed = false;
     try {
       for (;;) {
         while (job.queue.length === 0 && !job.ended && !job.cancelled) {
@@ -491,13 +492,14 @@ export class VoiceSession {
         await job.stream.done;
       }
     } catch (err) {
+      ttsFailed = true;
       if (!job.cancelled && !this.closed) {
         const message = err instanceof Error ? err.message : String(err);
         console.error("[voice] tts failed:", message);
         this.deps.send({ type: "voice_error", code: "tts_failed", message });
       }
     } finally {
-      const failed = job.cancelled;
+      const failed = job.cancelled || ttsFailed;
       job.cancelled = true; // a late sentence for a failed job is dropped
       heard(job, failed ? undefined : Math.max(this.now(), taker.playbackEndsAt));
       if (this.speech === job) this.speech = undefined;
@@ -517,8 +519,9 @@ export class VoiceSession {
     job.cancelled = true;
     job.stream?.cancel();
     job.wake?.();
-    heard(job, undefined);
     this.speech = undefined;
+    // Last: the listener may start new speech (a re-asked question), which must stay current.
+    heard(job, undefined);
   }
 
   /** One timer: wake when playback should be over so the state goes speaking → listening. */

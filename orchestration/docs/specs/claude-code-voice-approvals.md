@@ -23,16 +23,21 @@ say "yes" or "no" instead.
   (same pattern as the Engine examples server). It forwards each prompt to the daemon over a
   **Unix socket** `<dataDir>/run/cc-approve-<pid>.sock` (dir 0700, socket 0600, per-run 48-hex
   secret compared in constant time). No TCP listener, no new HTTP/WS endpoint.
-- **What is said is exactly what is approved** (review B1). The question is "Claude Code wants to
-  use <tool>, with the command <command> | the file <path in the project> | the file <absolute
-  path>, outside the project folder | the address <url>." The untrusted part must be at most 160
-  characters of plain text (letters, digits, space, `- / . = : , @ + % ' "`), and the voice
-  path's own sentence splitter and markdown stripping must leave the sentence unchanged and in
-  one piece. Otherwise the request is **denied** with a message telling Claude to split it into
-  plain steps (so pipes, chains, redirects, `$()`, URLs and long commands are never voice-approved).
+- **What is said is exactly what is approved** (review B1). Only known tools are
+  voice-approvable, and each may carry only the input keys listed for it: Bash (`command` said;
+  `description`, `timeout` quiet), Edit / MultiEdit / Write / NotebookEdit (the path said; the
+  new content quiet: accepted risk). The question is "Claude Code wants to run the command
+  <command>." or "… to edit|write the file <path> in the project | <absolute path>, outside the
+  project folder." The said part must be at most 160 characters of plain text (letters, digits,
+  single spaces, `- / . = : , @ + %`: no newline, tab, quote, pipe, chain, redirect, `$`, backtick,
+  underscore), the input must parse in full (a cut input is denied), and the voice path's sentence
+  splitter and markdown stripping must leave the sentence unchanged and whole. Otherwise the
+  request is **denied** with a message telling Claude to split it into plain steps. Any other tool
+  (MCP tools, WebFetch, …) is denied.
 - **Only an answer to a question that was heard counts** (review B2). The question is spoken
   alone (it cuts Claude's narration, never queues behind it). The answer window opens when its
-  audio has finished playing (`playbackEndsAt`); only a turn the user **began** after that is an
+  audio has finished playing (`playbackEndsAt`) plus a 300 ms margin; only a turn the user
+  **began** after that is an
   answer (TurnTaker now reports each turn's `startedAt`). While a question waits, every other
   Claude Code turn is swallowed (never sent to Claude). A question cut by barge-in is said
   again, at most twice, then denied.

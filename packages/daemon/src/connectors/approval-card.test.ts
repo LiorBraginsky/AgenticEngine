@@ -146,5 +146,7 @@ test("Always allow → one tools/call approve_always with the approval id; every
   expect(calls).toHaveLength(1);
   expect(calls[0]!.params).toEqual({ name: "approve_always", arguments: { approval_id: pending.id } });
   expect(c.$("always").disabled).toBe(true);
+  expect(c.$("allow").disabled).toBe(true);
   expect(c.$("deny").disabled).toBe(true);
+  expect(c.$("status").textContent).toBe("Running\u2026");
 });

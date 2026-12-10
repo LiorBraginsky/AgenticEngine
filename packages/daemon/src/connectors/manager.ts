@@ -271,7 +271,6 @@ export class ConnectorManager implements ConnectorToolPort {
       pending: new PendingApprovals(this.now),
       run: (a: PendingApproval, deadlineMs: number) =>
         this.callChecked(a.connectorId, a.toolName, a.arguments, { allowAsk: true, deadlineMs, instance: a.connectorInstance ?? null }),
-      allowAlways: (a: PendingApproval) => this.allowAlways(a),
     };
   }
 
@@ -610,15 +609,20 @@ export class ConnectorManager implements ConnectorToolPort {
    * "Always allow" (spec approval-always-allow.md): after the approved call ran, save `auto` for
    * that ONE tool of that connector, the same override Settings → Connectors writes and revokes.
    * Synchronous re-check right before the write: same record instance as the approval, and the
-   * user has not set the tool to `off` since (never `off` → `auto`).
+   * user has not set the tool to `off` since (never `off` → `auto`). False ⇒ nothing saved.
    */
-  private allowAlways(a: PendingApproval): boolean {
+  allowAlways(a: PendingApproval): boolean {
     const rec = this.store.get(a.connectorId);
     if (!rec || a.connectorInstance === undefined || this.store.instanceOf(rec.id) !== a.connectorInstance) return false;
     if (Object.hasOwn(rec.tools, a.toolName) && rec.tools[a.toolName] === "off") return false;
-    const saved = this.store.setToolPolicy(rec.id, a.toolName, "auto");
-    if (saved) console.log(`[connectors] always allowed on the card: ${rec.id}/${a.toolName}`);
-    return saved;
+    try {
+      this.store.update(rec.id, { tools: { [a.toolName]: "auto" } });
+    } catch (err: unknown) {
+      console.error("[connectors] could not save Always allow:", err instanceof Error ? err.message : String(err));
+      return false;
+    }
+    console.log(`[connectors] always allowed on the card: ${rec.id}/${a.toolName}`);
+    return true;
   }
 
   /**

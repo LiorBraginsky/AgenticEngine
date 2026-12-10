@@ -575,6 +575,16 @@ test("approval card: Always allow after the tool was set to off runs nothing and
   expect(await stderrSync(d, err, "sync-off-always")).not.toContain("DELETE_FILE_RAN");
 });
 
+test("approval card: Always allow when the tool reports an error shows the error and saves nothing", async () => {
+  const d = await boot({ rounds: askDelete("/tmp/fail") });
+  await d.api("/connectors", { method: "POST", json: FIXTURE_BODY });
+  const card = appOf(await runTurn(d.port, d.token, "delete it", crypto.randomUUID()))!;
+  const r = await d.api("/connectors/apps/call", { method: "POST", json: { connector_id: "engine", tool_name: "approve_always", arguments: { approval_id: card.tool_input["approval_id"] } } });
+  expect(r.status).toBe(200);
+  expect(await r.json()).toEqual({ result: { content: [{ type: "text", text: "permission denied" }], isError: true } });
+  expect((await toolPolicies(d))["delete_file"]).toBe("ask");
+});
+
 test("spoken approval: the next turn's \"так\" in the same thread runs the pending call before the model; another thread's \"так\" does not", async () => {
   const err = captureStderr();
   const d = await boot({

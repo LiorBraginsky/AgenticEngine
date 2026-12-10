@@ -55,7 +55,7 @@ agent-confirmed: no frozen surface, no capability file, no settings schema chang
      something with the palette hidden: "Engine isn't running" appears; Restart Engine starts it.
   3. An MCP app card (weather example) still shows on its white frame with "via weather".
 
-## "Always allow" on the approval card (heavy lane, agent-chosen), PR after 186
+## "Always allow" on the approval card (heavy lane, agent-chosen), PR 196
 
 Lior approved adding the button (2026-12-10 13:34, "додавати"). Spec
 `orchestration/docs/specs/approval-always-allow.md`, `status: accepted-by-agent`; a fresh-agent
@@ -64,7 +64,7 @@ pre-mortem raised 2 blockers, both folded into the spec (save only after the cal
 
 - **What it does:** runs the call exactly like Allow once, and only if it ran saves `auto` for
   that ONE tool of that connector, in the existing per-tool override that Settings → Connectors
-  writes. No new kind of stored data. Never turns `off` into `auto`; a re-created connector or a
+  writes. A tool that answers with an error (isError) saves nothing. No new kind of stored data. Never turns `off` into `auto`; a re-created connector or a
   failed write saves nothing. A spoken "yes" stays allow-once.
 - **ADR-0022 §5:** a user-set `auto` is a standing approval for that tool with any arguments,
   until revoked (D5 already allowed it from Settings); §5's per-item approval holds for every

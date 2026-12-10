@@ -25,7 +25,6 @@ import {
   type AddConnectorBody,
   type ConnectorRecord,
   type PatchConnectorBody,
-  type Policy,
 } from "./types.js";
 
 export const CONNECTORS_FILENAME = "connectors.json";
@@ -225,33 +224,25 @@ export class ConnectorStore {
     return { ok: true, record: structuredClone(record) };
   }
 
+  /**
+   * Apply a PATCH (Settings) or an "Always allow" (one tool → auto). Tool keys are spread as OWN
+   * properties. If the file write fails, the in-memory record is put back and the error is
+   * rethrown, so memory and connectors.json never disagree.
+   */
   update(id: string, patch: PatchConnectorBody): ConnectorRecord | undefined {
     const c = this.connectors.find((x) => x.id === id);
     if (!c) return undefined;
+    const before = { enabled: c.enabled, tools: c.tools };
     if (patch.enabled !== undefined) c.enabled = patch.enabled;
     if (patch.tools) c.tools = { ...c.tools, ...patch.tools };
-    this.save();
-    return structuredClone(c);
-  }
-
-  /**
-   * Set one tool's policy override ("Always allow" on the approval card). The key is set as an
-   * OWN property (a tool named "__proto__" stays data). If the file write fails, the in-memory
-   * record is put back and false is returned: memory and connectors.json never disagree.
-   */
-  setToolPolicy(id: string, toolName: string, policy: Policy): boolean {
-    const c = this.connectors.find((x) => x.id === id);
-    if (!c) return false;
-    const before = c.tools;
-    c.tools = { ...before, [toolName]: policy };
     try {
       this.save();
-      return true;
     } catch (err: unknown) {
-      c.tools = before;
-      console.error("[connectors] write failed:", err instanceof Error ? err.message : String(err));
-      return false;
+      c.enabled = before.enabled;
+      c.tools = before.tools;
+      throw err;
     }
+    return structuredClone(c);
   }
 
   setOAuth(id: string, oauth: boolean): void {

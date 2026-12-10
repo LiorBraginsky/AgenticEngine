@@ -290,6 +290,10 @@ async function appsCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHttp
 export const ALWAYS_SAVED_NOTE = "Always allowed. Change it in Settings → Connectors.";
 export const ALWAYS_NOT_SAVED_NOTE = "Done once. Always allow could not be saved.";
 
+function isToolError(result: unknown): boolean {
+  return result !== null && typeof result === "object" && (result as { isError?: unknown }).isError === true;
+}
+
 /** Put the Engine's own note first in a bounded tool result, so the card shows it before any cut. */
 function withLeadingNote(result: unknown, note: string): unknown {
   const r = result !== null && typeof result === "object" ? (result as { content?: unknown }) : {};
@@ -298,8 +302,9 @@ function withLeadingNote(result: unknown, note: string): unknown {
 }
 
 /**
- * The approval card's buttons: `approve` runs the ORIGINAL pending call; `approve_always` runs it
- * the same way and, only if it ran, saves `auto` for that tool (spec approval-always-allow.md); (connector, tool and
+ * The approval card's buttons. `approve_always` behaves exactly like `approve` and, only when the
+ * call ran without a tool error, also saves `auto` for that tool (spec approval-always-allow.md).
+ * `approve` runs the ORIGINAL pending call (connector, tool and
  * arguments as the model asked, re-checked now: enabled, still its tool, policy ask or auto,
  * never off); `deny` drops it. Single use: the approval is taken before anything runs, so a
  * double click cannot run it twice. Unknown or expired id → 404. The connector was removed and
@@ -309,7 +314,6 @@ async function engineCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHt
   const gate = deps.manager.approvals;
   const always = body.tool_name === APPROVE_ALWAYS_TOOL;
   if (body.tool_name !== APPROVE_TOOL && body.tool_name !== DENY_TOOL && !always) return err(404, "not_found");
-  if (always && gate.allowAlways === undefined) return err(404, "not_found");
   const args = ApprovalArgs.safeParse(body.arguments);
   if (!args.success) return err(400, "bad_body", "approval_id must be a UUID");
   const approval = gate.pending.take(args.data.approval_id);
@@ -320,9 +324,10 @@ async function engineCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHt
   }
   console.log(`[connectors] approval granted on the card: ${approval.connectorId}/${approval.toolName}`);
   const r = await gate.run(approval, APP_CALL_DEADLINE_MS);
-  if (r.ok && always) {
-    // Saved only after the call ran: whatever blocked the run blocks the save too (spec).
-    const saved = gate.allowAlways?.(approval) === true;
+  if (r.ok && always && !isToolError(r.result)) {
+    // Saved only after the call ran and the tool did not report an error: whatever blocked or
+    // failed the call blocks the save too (spec). A tool error is shown as is, nothing saved.
+    const saved = deps.manager.allowAlways(approval);
     return Response.json({ result: withLeadingNote(boundAppToolResult(r.result), saved ? ALWAYS_SAVED_NOTE : ALWAYS_NOT_SAVED_NOTE) });
   }
   if (r.ok) return Response.json({ result: boundAppToolResult(r.result) });

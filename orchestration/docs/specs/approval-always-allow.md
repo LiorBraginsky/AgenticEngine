@@ -25,8 +25,8 @@ amends: phase-3-mcp-connectors-and-apps.md D5
   every case that blocks the run (removed, re-added, disabled, not connected, tool gone, `off`,
   failed call) also blocks the save and the reply is the same as `approve`'s.
 - The save writes the EXISTING per-tool override (`ConnectorRecord.tools[tool] = "auto"`, the
-  same field `PATCH /connectors/:id {tools}` and the Settings policy select write) through a
-  store method that sets an own key and rolls the in-memory record back if the file write fails.
+  same field `PATCH /connectors/:id {tools}` and the Settings policy select write) through
+  `store.update`, which sets own keys and rolls the in-memory record back if the file write fails.
   It re-checks right before writing (synchronously): same record instance, tool not set to
   `off` meanwhile. It never turns `off` into `auto` and never touches another tool or connector.
   The card's result text leads with what happened: "Always allowed. Change it in Settings →

@@ -17,7 +17,12 @@ export interface OnboardingCallbacks {
   onDone: (pref: PresencePref) => void;
   /** After every (re)draw: steps differ in height, so the window must be resized. */
   onRender?: () => void;
+  /** Last step's "Choose how Engine thinks": finish and open Settings at its quick setup. */
+  onSetupThinking?: (pref: PresencePref) => void;
 }
+
+/** Widget → main: open Settings on its quick-setup card (only main may open windows). */
+export const EV_OPEN_QUICK_SETUP = "open-quick-setup";
 
 export const ONBOARDING_STEPS = 3;
 
@@ -127,6 +132,12 @@ export function renderOnboarding(host: HTMLElement, initial: PresencePref, cb: O
       body.appendChild(el("h1", "ob-title", "Your memory stays yours."));
       body.appendChild(el("p", "ob-text", "What I remember is stored on this Mac. Open Memory from the menu bar icon to see, edit or forget anything."));
       body.appendChild(el("p", "ob-text", "I only speak first if you allow it."));
+    }
+    if (step === ONBOARDING_STEPS - 1 && cb.onSetupThinking !== undefined) {
+      const setup = el("button", "ob-setup", "Choose how I think (on this Mac or with a key) →");
+      const onSetup = cb.onSetupThinking;
+      setup.addEventListener("click", () => onSetup(pref));
+      body.appendChild(setup);
     }
     card.appendChild(body);
 

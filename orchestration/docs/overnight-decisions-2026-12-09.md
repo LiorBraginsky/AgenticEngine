@@ -224,3 +224,13 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
   Tab asks, ⌘K opens actions, Esc steps back; the answer appears inline; press the hotkey (or click
   another app) while it thinks, then the answer arrives as a card at the top right; the panel has a blurred glass
   background; after 90 s away it reopens on the list. Undo: revert the PR.
+- **Onboarding → Settings quick setup (light lane, agent-chosen).** On the last onboarding step, a
+  "Choose how I think" link finishes onboarding. The widget then asks main, over the intra-app
+  event `open-quick-setup`, to call `open_window("settings", section: "quick-setup")`. The widget
+  window gets no new Tauri permission. `open_window` still accepts calls only from `main`.
+  `section` is allowlisted to `quick-setup`. When the Settings window is already open, Rust sends
+  it `settings://focus`. When the window is first built, Rust adds `#quick-setup` to its URL,
+  which the settings page reads on load (Settings thread, #165). **Unproven live:** on a fresh
+  profile, click the link on the last step: Settings opens and scrolls to "How should Engine
+  think?" (also with Settings already open). The `#fragment` on a Tauri app URL was not tested on
+  macOS.

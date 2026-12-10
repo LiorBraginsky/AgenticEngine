@@ -63,6 +63,54 @@ describe("ProcessVoiceWorker", () => {
     expect(samples).toBeGreaterThan(0);
   });
 
+  test("a degraded load (a voice fell back to say) is asked again next time; a full load is not", async () => {
+    // A stand-in worker: every load reports one "loading" event; the first two are degraded.
+    const script = [
+      "import json, sys",
+      "n = 0",
+      "for line in sys.stdin:",
+      "    m = json.loads(line)",
+      "    if m.get('op') == 'load':",
+      "        n += 1",
+      "        print(json.dumps({'ev': 'loading', 'model': 'try-%d' % n}), flush=True)",
+      "        print(json.dumps({'id': m['id'], 'ok': True, **({'degraded': True} if n <= 2 else {})}), flush=True)",
+    ].join("\n");
+    let t = 0;
+    const w = new ProcessVoiceWorker(["python3", "-c", script], { degradedRetryMs: 1000, now: () => t });
+    workers.push(w);
+    const tries: string[] = [];
+    w.onEvent((e) => { if (e.ev === "loading") tries.push(e.model); });
+    await w.ensureLoaded(CFG); // degraded
+    await w.ensureLoaded(CFG); // within the cooldown: not sent
+    expect(tries).toEqual(["try-1"]);
+    t = 1000;
+    await w.ensureLoaded(CFG); // degraded again
+    await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "macos-say" } }); // other voices: at once, full
+    await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "macos-say" } }); // remembered: not sent
+    expect(tries).toEqual(["try-1", "try-2", "try-3"]);
+  });
+
+  test("going back to a fully loaded set after a degraded one loads it again", async () => {
+    // Stand-in worker: a load whose en voice is "bad" is degraded, any other load is full.
+    const script = [
+      "import json, sys",
+      "for line in sys.stdin:",
+      "    m = json.loads(line)",
+      "    if m.get('op') == 'load':",
+      "        en = m['tts']['en']",
+      "        print(json.dumps({'ev': 'loading', 'model': en}), flush=True)",
+      "        print(json.dumps({'id': m['id'], 'ok': True, **({'degraded': True} if en == 'bad' else {})}), flush=True)",
+    ].join("\n");
+    const w = spawn(["python3", "-c", script]);
+    const tries: string[] = [];
+    w.onEvent((e) => { if (e.ev === "loading") tries.push(e.model); });
+    await w.ensureLoaded(CFG);
+    await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "bad" } });
+    await w.ensureLoaded(CFG);
+    await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "bad" } }); // the worker holds CFG now: sent
+    expect(tries).toEqual(["kokoro-en", "bad", "kokoro-en", "bad"]);
+  });
+
   test("cancel resolves a running tts at once and later chunks are dropped", async () => {
     const w = spawn(["python3", FAKE_WORKER, "--fake"]);
     await w.ensureLoaded(CFG);

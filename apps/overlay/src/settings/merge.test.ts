@@ -34,3 +34,17 @@ test("a null model ref set by the user is kept", () => {
   const draft = { ...structuredClone(b), models: { ...b.models, brain: null } };
   expect(mergeEdits(b, draft, structuredClone(b)).models.brain).toBeNull();
 });
+
+test("per-language voices merge per language: a removed override stays removed, a server change to another is kept", () => {
+  const base = sampleView().settings;
+  base.voice.tts = { default: "zonos3-mini", languages: { uk: "holos-uk", en: "kokoro-en" } };
+  const draft = structuredClone(base);
+  delete draft.voice.tts.languages.uk;
+  const latest = structuredClone(base);
+  latest.voice.tts.languages.en = "macos-say";
+  latest.voice.replyLanguage = "uk";
+  const merged = mergeEdits(base, draft, latest);
+  // JSON drops the undefined left by the removal, so it is gone on the wire too.
+  expect(JSON.parse(JSON.stringify(merged.voice.tts.languages))).toEqual({ en: "macos-say" });
+  expect(merged.voice.replyLanguage).toBe("uk");
+});

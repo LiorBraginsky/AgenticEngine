@@ -16,9 +16,8 @@
     "enabled": true,
     "stt": "parakeet-tdt-0.6b-v3-uk",
     "tts": {
-      "uk": "holos-uk",
-      "en": "kokoro-en",
-      "ru": "qwen3-tts-ru"
+      "default": "zonos3-mini",
+      "languages": {}
     },
     "replyLanguage": "auto"
   },

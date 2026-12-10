@@ -101,11 +101,55 @@ function voiceId(stage: "stt" | "tts", lang?: VoiceLanguage) {
   });
 }
 
-const TtsVoices = z.object(
-  Object.fromEntries(VOICE_LANGUAGES.map((l) => [l, voiceId("tts", l).default(defaultTts(l))])) as Record<
-    VoiceLanguage,
-    z.ZodDefault<z.ZodEffects<z.ZodString>>
-  >,
+/** What the store wrote for `voice.tts` before 2026-12-10 when nobody changed it. Hardcoded on
+ * purpose: the catalog's defaults moved, these must not. */
+const OLD_DEFAULT_TTS: Record<VoiceLanguage, string> = { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" };
+
+/**
+ * Old shape `{ uk, en, ru }` → new `{ languages }` (the default is filled in by the schema).
+ * The store always wrote all three, so a value equal to the old default was not a choice: it is
+ * dropped and that language gets the universal voice. Any other value becomes an override.
+ * Anything else (new shape, mixed shape, not an object) passes through for the schema to judge.
+ */
+export function migrateTts(v: unknown): unknown {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return v;
+  const o = v as Record<string, unknown>;
+  if ("default" in o || "languages" in o || !VOICE_LANGUAGES.some((l) => l in o)) return v;
+  // Other keys were stripped by the old schema, so they are dropped here too (no new failure).
+  const languages: Record<string, unknown> = {};
+  for (const l of VOICE_LANGUAGES) if (l in o && o[l] !== OLD_DEFAULT_TTS[l]) languages[l] = o[l];
+  return { languages };
+}
+
+const TtsLanguages = z
+  .object(
+    Object.fromEntries(VOICE_LANGUAGES.map((l) => [l, voiceId("tts", l).optional()])) as Record<
+      VoiceLanguage,
+      z.ZodOptional<z.ZodEffects<z.ZodString>>
+    >,
+  )
+  .strict();
+
+/** One voice for every language, plus per-language overrides (spec settings-voice-one-default). */
+const TtsVoices = z.preprocess(
+  migrateTts,
+  z
+    .object({
+      default: z
+        .string()
+        .superRefine((v, ctx) => {
+          const m = voiceModel(v);
+          if (!m || m.stage !== "tts") ctx.addIssue({ code: z.ZodIssueCode.custom, message: `unknown tts model "${v}"` });
+          else if (!VOICE_LANGUAGES.every((l) => m.languages.includes(l))) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, message: `"${v}" does not speak every language; set it per language instead` });
+          }
+        })
+        .default(defaultTts()),
+      languages: TtsLanguages.default({}),
+    })
+    // Strict: a half-old object such as { default, uk } is refused, not silently stripped.
+    .strict()
+    .default({}),
 );
 
 export const EngineSettingsSchema = z
@@ -136,8 +180,8 @@ export const EngineSettingsSchema = z
          */
         enabled: z.boolean().default(false),
         stt: voiceId("stt").default(defaultStt()),
-        /** One voice per reply language (ADR-0020 decision 3). */
-        tts: TtsVoices.default({}),
+        /** One voice for every language; overrides per language (amends ADR-0020 decision 3). */
+        tts: TtsVoices,
         /**
          * The language the assistant replies in. Input language is never locked
          * (ADR-0020 decision 4), so there is deliberately no setting for it.

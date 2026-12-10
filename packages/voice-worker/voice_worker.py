@@ -233,12 +233,13 @@ class FakeModels:
         self.loaded: set[str] = set()
         self.pending = b""  # leftover bytes short of a whole VAD frame, like Silero's
 
-    async def load(self, cfg: LoadConfig, out: Out) -> None:
+    async def load(self, cfg: LoadConfig, out: Out) -> bool:
         for model in [*HELPERS, cfg.stt, *cfg.tts.values()]:
             if model not in self.loaded:
                 out.event("loading", model=model)
                 self.loaded.add(model)
                 out.event("loaded", model=model)
+        return False
 
     def vad(self, raw: bytes) -> list[float]:
         buf = self.pending + raw
@@ -582,7 +583,11 @@ class RealModels:
         out.event("loaded", model=model)
         return obj
 
-    async def load(self, cfg: LoadConfig, out: Out) -> None:
+    async def load(self, cfg: LoadConfig, out: Out) -> bool:
+        """Returns True when a voice fell back to macOS say. That fallback is not remembered as the
+        model: the next load tries the model again (e.g. after it was downloaded)."""
+        degraded = False
+        failed: dict[str, Locked | None] = {}  # one try per model per load, not one per language
         if self.vad_model is None:
             self.vad_model = await self._load_one("silero-vad", SileroVAD, out)
         if self.turn_model is None:
@@ -599,16 +604,23 @@ class RealModels:
             if self.tts_ids.get(lang) == model_id:
                 continue
             engine = self.tts_by_model.get(model_id)
-            if engine is None:
+            if engine is None and model_id not in failed:
                 try:
                     engine = Locked(await self._load_one(model_id, TTS_MODELS[model_id], out))
+                    self.tts_by_model[model_id] = engine
                 except Exception as e:
                     log.error("tts %s failed to load: %s", model_id, type(e).__name__, exc_info=DEBUG)
-                    engine = await self._say_fallback(model_id, lang, type(e).__name__, out)
-                    if engine is None:
-                        continue
-                self.tts_by_model[model_id] = engine
+                    failed[model_id] = await self._say_fallback(model_id, lang, type(e).__name__, out)
+            if engine is None:
+                degraded = True
+                # Forget what this language had: going back to it later must load it again.
+                self.tts_ids.pop(lang, None)
+                fallback = failed.get(model_id)
+                if fallback is not None:
+                    self.tts_by_lang[lang] = fallback  # tts_ids stays unset: the next load retries
+                continue
             self.tts_by_lang[lang], self.tts_ids[lang] = engine, model_id
+        return degraded
 
     async def _say_fallback(self, model_id: str, lang: str, why: str, out: Out) -> Locked | None:
         """A voice that failed to load must not take voice down: speak that language with `say`."""
@@ -786,8 +798,9 @@ class Worker:
 
     async def run_load(self, rid: str | int, cfg: LoadConfig) -> None:
         async with self.load_lock:  # two loads at once would load the same model twice
-            await self.models.load(cfg, self.out)
-        self.out.send({"id": rid, "ok": True})
+            degraded = await self.models.load(cfg, self.out)
+        # degraded: some voice speaks with macOS say for now; the daemon will ask again next time.
+        self.out.send({"id": rid, "ok": True, **({"degraded": True} if degraded else {})})
 
     async def run_stt(self, rid: str | int, raw: bytes, prior: str) -> None:
         t0 = time.monotonic()

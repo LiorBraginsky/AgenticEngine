@@ -9,7 +9,7 @@
  * message/close here; voice frames never reach the frozen-protocol handler.
  */
 import { z } from "zod";
-import type { ServerMessage } from "@agentic/voice-wire";
+import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
 import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
 import { DEFAULT_VOICE_SETTINGS, VoiceSession, type AnnounceOptions, type BridgeLink, type VoiceSettings } from "./voice-session.js";
@@ -144,9 +144,23 @@ export class VoiceHub {
    */
   announce(text: string, opts?: AnnounceOptions): AnnounceResult {
     if (this.stopped) return { spoken: false, reason: "daemon stopping" };
-    const owner = this.vadOwner?.canSpeak ? this.vadOwner : [...this.sessions.values()].find((s) => s.canSpeak);
+    const owner = this.speaker();
     if (!owner) return { spoken: false, reason: "Engine voice is not on (no open voice session)" };
     return owner.announce(text, opts);
+  }
+
+  /** True when a voice session is open that can speak. */
+  get canSpeak(): boolean {
+    return !this.stopped && this.speaker() !== undefined;
+  }
+
+  /** The language Engine speaks in on that session, if known. */
+  spokenLang(): SpokenLang | undefined {
+    return this.speaker()?.spokenLang;
+  }
+
+  private speaker(): VoiceSession | undefined {
+    return this.vadOwner?.canSpeak ? this.vadOwner : [...this.sessions.values()].find((s) => s.canSpeak);
   }
 
   /** The bridge connected or went away: every open voice socket hears about it. */

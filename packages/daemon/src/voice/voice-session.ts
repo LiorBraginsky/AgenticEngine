@@ -104,7 +104,15 @@ export interface AnnounceOptions {
   exclusive?: boolean;
   /** When the whole text finished playing (wall ms), or undefined when it was cut or failed. */
   onHeard?: (heardAt: number | undefined) => void;
+  /**
+   * Speak only into silence: refused (reason "busy") while anything is said, a reply is on its
+   * way, or the user is talking. The caller tries again later (spec engine-claude-code-tool).
+   */
+  polite?: boolean;
 }
+
+/** announce()'s refusal reason when a polite text has to wait. */
+export const ANNOUNCE_BUSY = "busy";
 
 /** A turn's streamed reply text, before (and while) it is spoken. */
 type ReplyLink = { turnId: string; splitter: SentenceStream; unsubscribe: () => void; dead: boolean };
@@ -202,6 +210,11 @@ export class VoiceSession {
     this.sendBridgeStatus();
   }
 
+  /** The language this session speaks in: the reply language, else the user's first turn's. */
+  get spokenLang(): SpokenLang | undefined {
+    return this.replyLang !== "auto" ? this.replyLang : this.sessionLang;
+  }
+
   /** True while this session can speak (models loaded, not stopped). */
   get canSpeak(): boolean {
     return this.phase === "active" && !this.closed;
@@ -219,6 +232,7 @@ export class VoiceSession {
     }
     const sentences = speakableSentences(text).slice(0, MAX_SPOKEN_SENTENCES);
     if (sentences.length === 0) return { spoken: false, reason: "nothing speakable in the text" };
+    if (opts.polite && (this.speech || this.link || this.taker.state !== "listening")) return { spoken: false, reason: ANNOUNCE_BUSY };
     const current = this.speech;
     if (!opts.exclusive && current?.exclusive && !current.cancelled) {
       // A question is being asked (voice approvals): nothing else is spoken over or into it.
@@ -258,13 +272,12 @@ export class VoiceSession {
   }
 
   /** Claude Code mode: the finished turn goes to the bridge, never to the brain. */
-  private toBridge(turnId: string, text: string, startedAt: number): void {
+  private toBridge(turnId: string, text: string): void {
     this.deps.send({ type: "bridge_turn", turn_id: turnId, text: captionText(text) });
     // The turn is answered elsewhere and maybe much later: back to listening now. Claude's answer
     // is spoken through announce(); a pause mid-sentence makes two messages, which Claude reads
     // together when it is busy.
     this.taker?.endReply(turnId);
-    if (this.deps.bridge?.consumeAnswer?.(text, startedAt)) return;
     if (!this.deps.bridge?.forward(text)) {
       this.deps.send({
         type: "voice_error",
@@ -327,7 +340,13 @@ export class VoiceSession {
         onState: (s) => this.onTakerState(s),
         onUserTurn: (t) => {
           this.sessionLang ??= t.lang;
-          if (this.target === "claude_code") this.toBridge(t.turnId, t.text, t.startedAt);
+          // A permission question for Claude Code may be waiting in any mode (Engine's brain
+          // starts Claude Code too): its answer is taken first and never sent on.
+          if (this.deps.bridge?.consumeAnswer?.(t.text, t.startedAt)) {
+            this.taker?.endReply(t.turnId);
+            return;
+          }
+          if (this.target === "claude_code") this.toBridge(t.turnId, t.text);
           else this.deps.send({ type: "user_turn", turn_id: t.turnId, text: t.text, lang: t.lang });
         },
         onRetract: (id) => {
@@ -463,6 +482,11 @@ export class VoiceSession {
     const taker = this.taker;
     const worker = this.worker;
     if (this.phase !== "active" || !taker || !worker) return undefined;
+    if (this.speech?.exclusive && !this.speech.cancelled) {
+      // A permission question is being asked: the reply never cuts it (its text is still shown).
+      taker.endReply(turnId);
+      return undefined;
+    }
     if (!taker.beginReply(turnId)) return undefined;
     this.cancelSpeech();
     const job: SpeechJob = { turnId, cancelled: false, stream: undefined, queue: [], said: [], ended: false, wake: undefined };

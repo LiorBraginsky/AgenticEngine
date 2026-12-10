@@ -40,6 +40,10 @@ import { VoiceHub, voiceHubOptionsFromEnv } from "./voice/hub.js";
 import { ClaudeCodeBridge, type AnnounceResult } from "./bridge/claude-code-bridge.js";
 import { BRIDGE_WS_PATH } from "./bridge/wire.js";
 import { HeadlessClaudeCode } from "./bridge/headless.js";
+import { ClaudeCodeTool } from "./bridge/claude-code-tool.js";
+import type { EngineToolPort } from "./providers/engine-tools.js";
+import { createBrainProvider } from "./providers/brain-provider.js";
+import type { ModelClient } from "./models/types.js";
 import { ApprovalHost, quietWhileAsking, VoiceApprovals, writeApproveMcpConfig, type Decision } from "./bridge/approvals.js";
 import { APPROVE_SERVER_FLAG, runApproveServer } from "./bridge/approve-server.js";
 import { ReplyTap, type ReplyTextEvent } from "./voice/reply-tap.js";
@@ -83,6 +87,9 @@ export interface DaemonOptions {
   openLink?: OpenLinkFn;
   /** Voice model library seam for tests; production reads the HF cache and downloads with uv on macOS. */
   voiceModels?: VoiceModelLibrary;
+  /** Test seam: the brain's model. The daemon builds the brain over it with all its tool planes
+   *  (memory, connectors, engine tools), unlike an injected `provider`. */
+  brainModel?: ModelClient;
 }
 
 const sessions = new Map<string, ProviderSessionState>();
@@ -200,9 +207,20 @@ export function startDaemon(
     opts.connectors?.manager ?? new ConnectorManager({ store: connectorStore, port: () => boundPort });
   const connectorsDeps = { tokenStore, store: connectorStore, manager: connectorManager, openLink: opts.openLink ?? openLinkMacOS };
   const env = opts.env ?? Bun.env;
+  // engine-claude-code-tool: Engine's own tools, filled in once the Claude Code runner exists below.
+  const engineTools: { claudeCode?: ClaudeCodeTool } = {};
+  const engineToolPort: EngineToolPort = {
+    tools: () => engineTools.claudeCode?.tools() ?? [],
+    handles: (name) => engineTools.claudeCode?.handles(name) ?? false,
+    call: (name, input, turn) =>
+      engineTools.claudeCode?.call(name, input, turn) ?? Promise.resolve({ content: JSON.stringify({ ok: false, error: "not ready" }) }),
+  };
   // Rebuilt when saved settings change the agent or a model (see the settings subscription).
   const buildProvider = (): AgentProvider =>
-    provider ?? buildInjector(env, { memoryActionPort, connectorToolPort: connectorManager });
+    provider ??
+    (opts.brainModel
+      ? createBrainProvider({ modelClient: opts.brainModel, memoryActionPort, connectorToolPort: connectorManager, engineToolPort })
+      : buildInjector(env, { memoryActionPort, connectorToolPort: connectorManager, engineToolPort }));
   let activeProvider = buildProvider();
   // ADR-0019 §3: a capability, not a provider id.
   let memoryActionsActive = activeProvider.supportsMemoryActions === true;
@@ -283,6 +301,8 @@ export function startDaemon(
   const approvalHost: ApprovalHost = new ApprovalHost({ dataDir, ask: (tool, input, signal): Promise<Decision> => voiceApprovals.ask(tool, input, signal) });
   claudeCodeBridge.setAnswerTaker((text, startedAt) => voiceApprovals.answer(text, startedAt));
   claudeCodeBridge.setFallback(headless);
+  // engine-claude-code-tool: the brain hands tasks to the same runner; reports are said when quiet.
+  engineTools.claudeCode = new ClaudeCodeTool({ runner: headless, voice: voiceHub, questionWaiting: () => voiceApprovals.waiting });
   // voice latency: load the voice models at start instead of on the first mic click.
   if (voiceHub.enabled && voiceOpts.prewarm) void voiceHub.prewarm();
 
@@ -627,6 +647,7 @@ export function startDaemon(
     embeddingDrain.stop();
     unsubscribeSettings();
     claudeCodeBridge.stop(); // claude-code-voice-bridge: close the channel socket
+    engineTools.claudeCode?.stop(); // engine-claude-code-tool: no report is said after stop
     voiceApprovals.cancel(); // claude-code-voice-approvals: a waiting question is denied
     approvalHost.stop();
     voiceHub.stop(); // voice-in-app-v1: close voice sessions, kill the worker

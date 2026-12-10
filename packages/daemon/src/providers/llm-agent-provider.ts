@@ -43,6 +43,7 @@ import {
   type ConnectorToolPort,
 } from "../connectors/connector-plane.js";
 import type { ModelClient, ModelMessage } from "../models/types.js";
+import { ENGINE_CALLS_MAX_PER_TURN, type EngineToolPort, type EngineToolTurn } from "./engine-tools.js";
 
 // ── Pure formatters (functional core) ─────────────────────────────────────
 
@@ -213,6 +214,8 @@ export interface LlmAgentProviderOptions {
   /** Phase 3a D3 DI seam: MCP connector tools, the third tool plane. Present AND the model
    *  supports tools AND a connector is enabled ⇒ its tools are declared (with or without memory). */
   connectorToolPort?: ConnectorToolPort;
+  /** Engine's own tools (spec engine-claude-code-tool), declared when the model supports tools. */
+  engineToolPort?: EngineToolPort;
 }
 
 /**
@@ -235,6 +238,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
   // Capabilities, not vendor ids (ADR-0019 §3): the loop runs only when the model can call tools.
   const port = model.capabilities.tools ? opts.memoryActionPort : undefined;
   const connectorPort = model.capabilities.tools ? opts.connectorToolPort : undefined;
+  const enginePort = model.capabilities.tools ? opts.engineToolPort : undefined;
 
   return {
     id: opts.id,
@@ -327,12 +331,18 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           })
         : undefined;
       const connectorTools = connectorTurn?.tools ?? [];
-      const useTools = useMemory || connectorTools.length > 0;
+      const engineTools = enginePort?.tools() ?? [];
+      const useTools = useMemory || connectorTools.length > 0 || engineTools.length > 0;
       // stable across rounds
-      const toolsParam = [...(useMemory ? buildMemoryToolsParam(includeSearch) : []), ...connectorTools];
+      const toolsParam = [...(useMemory ? buildMemoryToolsParam(includeSearch) : []), ...connectorTools, ...engineTools];
       // C1 backstop grows by the connector call cap only when connector tools are declared.
       const roundBackstop =
-        MEMORY_ACTIONS_MAX_PER_TURN + MEMORY_SEARCH_MAX_PER_TURN + (connectorTools.length > 0 ? CONNECTOR_CALLS_MAX_PER_TURN : 0);
+        MEMORY_ACTIONS_MAX_PER_TURN +
+        MEMORY_SEARCH_MAX_PER_TURN +
+        (connectorTools.length > 0 ? CONNECTOR_CALLS_MAX_PER_TURN : 0) +
+        (engineTools.length > 0 ? ENGINE_CALLS_MAX_PER_TURN : 0);
+      // Shared by the engine tools of this turn: untrusted text seen, tools already used.
+      const engineTurn: EngineToolTurn = { model, untrustedSeen: false, used: new Set() };
       const slice = state?.memoryActionSlice;
       // Constructed ONCE per turn (spec §7 CLOSED): the SAME object is handed
       // to every port call this turn, so the shared cap counter (actionsUsed)
@@ -411,6 +421,14 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             const connectorResult = connectorCalls[i];
             if (connectorResult) {
               results.push({ callId: tu.id, name: tu.name, content: await connectorResult });
+              // SaaS/web text is in the turn now: no engine tool may start an agent after it.
+              engineTurn.untrustedSeen = true;
+              continue;
+            }
+            if (enginePort?.handles(tu.name) && engineTools.some((t) => t.name === tu.name)) {
+              const r = await enginePort.call(tu.name, tu.input, engineTurn);
+              if (r.untrusted) engineTurn.untrustedSeen = true;
+              results.push({ callId: tu.id, name: tu.name, content: r.content });
               continue;
             }
             if (!port || !turnCtx) {
@@ -419,6 +437,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               continue;
             }
             const result = await dispatchTool(tu.name, tu.input, port, turnCtx);
+            // Search results quote stored text and past messages: treated as untrusted (spec).
+            if (tu.name === "memory_search") engineTurn.untrustedSeen = true;
             if (result.ok && result.action === "search") {
               // MEMORY_DEBUG `search` channel (hybrid-05, spec §3.6 D6b): reads have NO audit
               // event, so this line is the only observability.

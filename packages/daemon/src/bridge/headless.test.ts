@@ -154,6 +154,37 @@ describe("HeadlessClaudeCode with the fake claude", () => {
     expect(spoken).toEqual(["Claude Code reported an error. Not logged in."]);
   });
 
+  test("run(): each task's result goes to its own caller, in order; nothing is spoken", async () => {
+    const { runner, spoken } = setup();
+    const got: { which: string; ok: boolean; text: string }[] = [];
+    expect(runner.run("first task", (o) => got.push({ which: "a", ...o }))).toBeUndefined();
+    expect(runner.run("second", (o) => got.push({ which: "b", ...o }))).toBeUndefined();
+    expect(runner.state).toBe("working");
+    await until(() => (got.length === 2 ? true : undefined), "both results");
+    expect(got).toEqual([
+      { which: "a", ok: true, text: "Done. You said 10 characters." },
+      { which: "b", ok: true, text: "Done. You said 6 characters." },
+    ]);
+    expect(spoken).toEqual([]);
+    expect(runner.state).toBe("idle");
+  });
+
+  test("run(): a crash or a stop tells the caller once; a start failure is returned, not spoken", async () => {
+    const { runner, spoken } = setup();
+    const got: string[] = [];
+    runner.run("please crash", (o) => got.push(`${o.ok}:${o.text}`));
+    await until(() => got[0], "crash outcome");
+    expect(got).toEqual(["false:Claude Code stopped before it answered."]);
+    runner.run("slow", (o) => got.push(`${o.ok}:${o.text}`));
+    runner.stop();
+    expect(got[1]).toBe("false:Claude Code stopped before it answered.");
+    expect(spoken).toEqual([]);
+
+    const missing = setup(join(tempDir("cc-folder-"), "nope"));
+    expect(missing.runner.run("hi", () => undefined)).toContain("does not exist");
+    expect(missing.spoken).toEqual([]);
+  });
+
   test("a configured folder is used as is (never created); a missing one is reported", async () => {
     const folder = tempDir("cc-folder-");
     const ok = setup(folder);

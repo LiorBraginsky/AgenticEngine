@@ -170,11 +170,25 @@ export const EXIT_DRAIN_MS = 2000;
 
 export type HeadlessState = "stopped" | "idle" | "working";
 
+/** How one forwarded turn ended: Claude Code's result text, or why there is none. */
+export interface RunOutcome {
+  ok: boolean;
+  text: string;
+}
+
+/** Who gets a turn's result: a caller (Engine's tool), or undefined (spoken as it is). */
+type Waiter = ((outcome: RunOutcome) => void) | undefined;
+
+const STOPPED_EARLY = "Claude Code stopped before it answered.";
+
 export class HeadlessClaudeCode {
   private proc: ClaudeProcess | undefined;
   private cwd: string | undefined;
   private sessionId: string | undefined;
-  private pending = 0;
+  /** One entry per forwarded turn, oldest first: Claude Code answers turns in order. */
+  private waiters: Waiter[] = [];
+  /** Why the last start failed, for a caller to say in its own words. */
+  private startError: string | undefined;
   private stopped = false;
   private readonly spawnFn: SpawnClaude;
   private readonly find: (env: Record<string, string | undefined>) => string | undefined;
@@ -198,7 +212,7 @@ export class HeadlessClaudeCode {
 
   get state(): HeadlessState {
     if (!this.proc) return "stopped";
-    return this.pending > 0 ? "working" : "idle";
+    return this.waiters.length > 0 ? "working" : "idle";
   }
 
   /** Why a turn cannot be forwarded, for the user. undefined: it can. */
@@ -206,19 +220,37 @@ export class HeadlessClaudeCode {
     return this.available ? undefined : "Claude Code is not installed. Install it from claude.ai/install.sh and sign in once.";
   }
 
-  /** Sends a spoken turn to Claude Code, starting it if needed. false: it could not be sent. */
+  /** Sends a spoken turn to Claude Code, starting it if needed. Its result is spoken as it is. */
   forward(text: string): boolean {
-    if (this.stopped) return false;
+    const sent = this.send(text, undefined);
+    if (sent === true) return true;
+    if (sent) this.opts.speak(sent);
+    return false;
+  }
+
+  /**
+   * Hands a task to Claude Code for a caller (Engine's brain tool). `done` gets this task's
+   * result, or why it stopped, exactly once. Returns undefined when sent, else why it was not.
+   */
+  run(task: string, done: (outcome: RunOutcome) => void): string | undefined {
+    const sent = this.send(task, done);
+    return sent === true ? undefined : (sent ?? "Claude Code could not be started.");
+  }
+
+  /** true: sent. A string: why not, to tell the user. undefined: not sent (stopped). */
+  private send(text: string, waiter: Waiter): true | string | undefined {
+    if (this.stopped) return undefined;
+    this.startError = undefined;
     const proc = this.proc ?? this.start();
-    if (!proc) return false;
+    if (!proc) return this.startError;
     try {
       proc.stdin.write(userLine(text));
       // A child that died between turns rejects the flush (EPIPE); its exit is reported by onExit.
       void Promise.resolve(proc.stdin.flush?.()).catch(() => undefined);
     } catch {
-      return false;
+      return undefined;
     }
-    this.pending++;
+    this.waiters.push(waiter);
     return true;
   }
 
@@ -226,6 +258,9 @@ export class HeadlessClaudeCode {
     this.stopped = true;
     const proc = this.proc;
     this.proc = undefined;
+    const lost = this.waiters;
+    this.waiters = [];
+    for (const w of lost) w?.({ ok: false, text: STOPPED_EARLY });
     try {
       proc?.stdin.end?.();
     } catch {
@@ -252,12 +287,12 @@ export class HeadlessClaudeCode {
       return undefined;
     }
     if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
-      this.opts.speak("The Claude Code folder in settings does not exist.");
+      this.startError = "The Claude Code folder in settings does not exist.";
       return undefined;
     }
     if (tooBroad(cwd, this.opts.env.HOME || homedir())) {
       // An auto-mode agent over the whole disk or home folder is too broad for a spoken command.
-      this.opts.speak("The Claude Code folder can't be the whole disk or your home folder. Choose a project folder in settings.");
+      this.startError = "The Claude Code folder can't be the whole disk or your home folder. Choose a project folder in settings.";
       return undefined;
     }
     const cmd = [
@@ -284,7 +319,7 @@ export class HeadlessClaudeCode {
     }
     this.proc = proc;
     this.cwd = realFolder(cwd);
-    this.pending = 0;
+    this.waiters = [];
     this.log(`[claude-code] started ${bin}`);
     // Drain stdout before handling the exit, so a last result line (e.g. an error) is still spoken.
     // A grandchild that keeps the pipe open must not hold the exit forever: wait at most 2 s more.
@@ -305,10 +340,17 @@ export class HeadlessClaudeCode {
   private onExit(proc: ClaudeProcess, code: number): void {
     if (this.proc !== proc) return;
     this.proc = undefined;
-    const lost = this.pending;
-    this.pending = 0;
+    const lost = this.waiters;
+    this.waiters = [];
     this.log(`[claude-code] exited with code ${code}`);
-    if (lost > 0 && !this.stopped) this.opts.speak("Claude Code stopped before it answered. Say it again to restart it.");
+    let spoken = false;
+    for (const w of lost) {
+      if (w) w({ ok: false, text: STOPPED_EARLY });
+      else if (!spoken && !this.stopped) {
+        spoken = true;
+        this.opts.speak(`${STOPPED_EARLY} Say it again to restart it.`);
+      }
+    }
   }
 
   private async read(proc: ClaudeProcess): Promise<void> {
@@ -340,8 +382,9 @@ export class HeadlessClaudeCode {
       return;
     }
     if (parsed.sessionId) this.sessionId = parsed.sessionId;
-    this.pending = Math.max(0, this.pending - 1);
+    const waiter = this.waiters.shift();
     const text = parsed.error ? `Claude Code reported an error. ${parsed.text}`.trim() : parsed.text;
-    if (text.trim()) this.opts.speak(text);
+    if (waiter) waiter({ ok: !parsed.error, text });
+    else if (text.trim()) this.opts.speak(text);
   }
 }

@@ -104,3 +104,11 @@ actions** (before: every prompt was denied); merge waits for that.
 
 ### PR 201: Lior's OK
 - 2026-12-10 18:21Z Lior chose "Так, мерджити" on the decision card: a spoken yes may approve Claude Code permission prompts. Live check still wanted on his Mac (see "Unproven" in the spec).
+
+## Claude Code as a tool of Engine's brain (spec engine-claude-code-tool, heavy lane)
+
+- Why: Lior's live test 2026-12-10 21:14 Kyiv (item 6). The palette's "Talk to Claude Code" read Claude Code's raw answer aloud (hard to follow in Ukrainian) and did not show the pill. He wants: voice hotkey, talk to Engine, "go to Claude, do X".
+- Decision (accepted-by-agent; Lior described the behaviour himself): palette command removed; brain tools `claude_code` (returns at once) and `claude_code_status`; Claude Code's report is summarized by the turn's brain model in the user's spoken language and said politely (never over a reply, the user or a waiting permission question; gives up after 2 min, report stays in status). Spoken yes/no for permission questions now works in Engine mode too. A brain reply never cuts a permission question (the reply's text still shows).
+- New capability, security: the brain can start an auto-mode agent with shell access. Guard: refused in a turn where a connector result, a memory search or Claude Code's own report already reached the model (injection path). Accepted risks: memory facts in the system prompt and earlier turns' history are not counted as untrusted; Claude Code's own permission prompts stay voice-approved (PR 201) and auto mode applies.
+- Pre-mortem (fresh): 3 blockers, all addressed: per-task result waiters in HeadlessClaudeCode (no mixing with the dev voice target); speech priority (exclusive > reply > polite); a swallowed answer ends its TurnTaker turn.
+- Unproven (needs Lior's Mac): the real brain choosing the tool from "піди в Claude, зроби …"; the summary's language and voice; answering a permission question while in normal mode; what Lior hears when voice is off.

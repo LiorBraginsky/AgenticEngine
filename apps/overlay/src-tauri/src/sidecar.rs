@@ -35,7 +35,9 @@ const STOP_GRACE: Duration = Duration::from_secs(10);
 /// How long `read_auth_token` waits for a just-started daemon to mint the token.
 pub const TOKEN_WAIT: Duration = Duration::from_secs(15);
 /// A Finder-launched app gets launchd's PATH (/usr/bin:/bin:/usr/sbin:/sbin). Stdio MCP
-/// connectors (`npx`, `uvx`, …) usually live in Homebrew's bin, so the daemon gets these too.
+/// connectors (`npx`, `uvx`, …) and the voice worker's `uv` usually live in Homebrew's bin or,
+/// for uv's own installer, `~/.local/bin`, so the daemon gets these too (appended, so they never
+/// shadow a system binary).
 const EXTRA_PATH: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
 
 /// How often the supervisor checks whether the daemon is still alive.
@@ -147,14 +149,16 @@ pub fn daemon_listening(timeout: Duration) -> bool {
     TcpStream::connect_timeout(&addr, timeout).is_ok()
 }
 
-/// PATH for the daemon: ours, plus the Homebrew dirs it lacks.
-fn daemon_path_env(current: Option<&str>) -> String {
-    let mut parts: Vec<&str> = current
+/// PATH for the daemon: ours, plus the Homebrew dirs and `<home>/.local/bin` it lacks.
+fn daemon_path_env(current: Option<&str>, home: Option<&str>) -> String {
+    let mut parts: Vec<String> = current
         .unwrap_or("/usr/bin:/bin:/usr/sbin:/sbin")
         .split(':')
         .filter(|p| !p.is_empty())
+        .map(str::to_string)
         .collect();
-    for extra in EXTRA_PATH {
+    let local_bin = home.filter(|h| !h.is_empty()).map(|h| format!("{h}/.local/bin"));
+    for extra in EXTRA_PATH.iter().map(|s| s.to_string()).chain(local_bin) {
         if !parts.contains(&extra) {
             parts.push(extra);
         }
@@ -272,13 +276,17 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
     }
     let mut cmd = Command::new(&bin);
     cmd.env("AGENTIC_PARENT_PID", std::process::id().to_string())
-        .env("PATH", daemon_path_env(std::env::var("PATH").ok().as_deref()))
+        .env(
+            "PATH",
+            daemon_path_env(std::env::var("PATH").ok().as_deref(), std::env::var("HOME").ok().as_deref()),
+        )
         // The packaged app reads API keys from the Keychain only, never a .env (cloud-secrets.ts).
         // The binary is also compiled with .env/bunfig autoload off (build-sidecar.ts), and
         // runs in the data dir rather than whatever directory the app was launched from.
         .env_remove("AGENTIC_ENV")
         .env_remove("MEMORY_DEBUG")
         .env_remove("AGENTIC_ORT_WASM_DIR")
+        .env_remove("AGENTIC_VOICE_WORKER_SCRIPT")
         .env_remove("AGENTIC_DAEMON_PORT")
         .current_dir(&dir)
         .stdin(Stdio::null());
@@ -286,6 +294,10 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
         let ort = res.join("ort-wasm");
         if ort.is_dir() {
             cmd.env("AGENTIC_ORT_WASM_DIR", ort);
+        }
+        let voice = res.join("voice-worker").join("voice_worker.py");
+        if voice.is_file() {
+            cmd.env("AGENTIC_VOICE_WORKER_SCRIPT", voice);
         }
     }
     match open_log(&dir).and_then(|f| Ok((f.try_clone()?, f))) {
@@ -430,16 +442,20 @@ mod tests {
     #[test]
     fn path_env_adds_homebrew_once() {
         assert_eq!(
-            daemon_path_env(Some("/usr/bin:/bin")),
+            daemon_path_env(Some("/usr/bin:/bin"), None),
             "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin"
         );
         assert_eq!(
-            daemon_path_env(Some("/opt/homebrew/bin:/usr/bin")),
+            daemon_path_env(Some("/opt/homebrew/bin:/usr/bin"), None),
             "/opt/homebrew/bin:/usr/bin:/usr/local/bin"
         );
         assert_eq!(
-            daemon_path_env(None),
-            "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
+            daemon_path_env(None, Some("/Users/l")),
+            "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:/Users/l/.local/bin"
+        );
+        assert_eq!(
+            daemon_path_env(Some("/Users/l/.local/bin:/usr/bin"), Some("/Users/l")),
+            "/Users/l/.local/bin:/usr/bin:/opt/homebrew/bin:/usr/local/bin"
         );
     }
 

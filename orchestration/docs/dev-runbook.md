@@ -201,6 +201,12 @@ Quit can take a few seconds (up to 10) when the last conversation is still being
 into memory: the app waits for it. After a crash, the old daemon needs ~2 s to notice and stops
 itself; reopen the app after that, or it may attach to the daemon that is shutting down.
 
+**Voice in the built app.** Voice is off unless the daemon runs with `AGENTIC_VOICE=1`, and a
+Finder-launched app cannot set that yet (a settings switch is coming from the voice work). Until
+then: `cd packages/daemon && AGENTIC_VOICE=1 bun run dev`, then open the `.app`; it attaches to
+that daemon. The bundled daemon already finds the bundled `voice_worker.py` and `uv` in
+Homebrew or `~/.local/bin`, so once the switch exists, voice works without a terminal.
+
 **If something fails:** the tray stays ○ → read `daemon.log`; "address in use" → an old daemon
 holds 7777 (`lsof` shows its pid, `kill` it); the panel shows an auth error → the token file
 `~/.agentic-engine/auth-token` is missing, so the daemon did not start (see the log).

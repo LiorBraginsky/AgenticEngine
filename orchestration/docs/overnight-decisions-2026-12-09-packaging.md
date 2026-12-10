@@ -41,3 +41,8 @@ Lior was asleep and asked agents to decide alone. Review these later.
   edits `.github/`, so only Lior can merge it.
 - **Unproven on macOS** (proven on Linux only, see the spec): Lior should run the "Morning
   check" in `dev-runbook.md` ("Build the Mac app").
+- **Voice worker bundled** (third PR): `voice_worker.py` ships in `Contents/Resources/voice-worker/`;
+  the shell passes its path in `AGENTIC_VOICE_WORKER_SCRIPT` (a new env name, kept apart from
+  `AGENTIC_VOICE_WORKER_CMD`), and the daemon's PATH gains `~/.local/bin` for uv's own
+  installer. Agreed with the voice thread, which owns the on/off switch (settings field after
+  PR 167). Unproven on macOS until that switch exists; meanwhile the runbook's dev-daemon route.

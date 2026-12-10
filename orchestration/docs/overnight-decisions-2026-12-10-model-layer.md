@@ -15,8 +15,8 @@ his Mac. Review these entries later.
     mind) and faster on memory actions.
   - Not tested: `qwen3:30b-a3b`. The Mac had only 8.9 GB of disk free.
   - Caveat: that eval did not separate the two models, so this PR adds harder cases:
-    - 24-fact memory;
-    - forgetting the right one of 24;
+    - 20-fact memory (the most production shows at once);
+    - forgetting the right one of 20;
     - replacing a changed fact;
     - recall after unrelated turns;
     - a mixed Ukrainian/English question;

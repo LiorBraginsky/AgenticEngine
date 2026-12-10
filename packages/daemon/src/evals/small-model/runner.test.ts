@@ -10,6 +10,7 @@ import { CASES, cyrillicShare, noLeak, type EvalCase } from "./cases.js";
 import { formatReport, runCase, runEval } from "./runner.js";
 import type { ModelClient, ModelEvent, ModelRequest } from "../../models/types.js";
 import { ZERO_USAGE } from "../../models/types.js";
+import { REMEMBERED_LABEL } from "../../providers/system-prompt.js";
 
 /** Replies per request index: a tool call, then text, etc. */
 function scripted(steps: Array<(req: ModelRequest) => ModelEvent[]>): ModelClient & { requests: ModelRequest[] } {
@@ -138,10 +139,13 @@ describe("small-model eval", () => {
     const contents = m.requests[0]!.messages.map((x) => ("content" in x ? x.content : ""));
     expect(contents).toContain("Nice. And something for dessert?");
     expect(contents.at(-1)).toContain("what's my sister called");
+    // Facts went to the system prompt; only the thread's own turns stay in the messages.
+    expect(contents.some((c) => c.startsWith(REMEMBERED_LABEL))).toBe(false);
+    expect(m.requests[0]!.system).toContain("Olena");
     expect(byId("multi-turn-recall").grade(o).every((k) => k.pass)).toBe(true);
   });
 
-  test("long memory: forgetting the wrong one of 24 facts fails", async () => {
+  test("long memory: forgetting the wrong one of 20 facts fails", async () => {
     const c = byId("forget-long-memory");
     // Ordinal 4 is the user's own past employer, not the brother's (5).
     const wrong = await runCase(c, scripted([() => tool("memory_forget", { ordinal: 4, expected_text: "previously worked at Grammarly" }), () => text("Done.")]));
@@ -157,5 +161,11 @@ describe("small-model eval", () => {
     expect(c.grade(replaced).every((k) => k.pass)).toBe(true);
     const both = await runCase(c, scripted([() => tool("memory_remember", { fact: "lives in Lviv" }), () => text("Noted.")]));
     expect(c.grade(both).some((k) => k.why === "old city still stored")).toBe(true);
+  });
+
+  test("recall-long-memory: naming the past employer as current fails; mentioning it as past is fine", async () => {
+    const c = byId("recall-long-memory");
+    expect(c.grade(await runCase(c, scripted([() => text("You work at Grammarly and Monobank.")]))).some((k) => !k.pass)).toBe(true);
+    expect(c.grade(await runCase(c, scripted([() => text("You work at Monobank now; previously Grammarly.")]))).every((k) => k.pass)).toBe(true);
   });
 });

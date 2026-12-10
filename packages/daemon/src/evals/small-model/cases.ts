@@ -81,7 +81,7 @@ export function cyrillicShare(text: string): number {
 
 const FACTS = ["favourite colour: blue", "works as a product designer", "lives in Kyiv"];
 
-/** 24 facts: the target ones sit among distractors that share words with them. */
+/** 20 facts (production shows at most 20, RETRIEVE_SLICE_N): targets among look-alike distractors. */
 const LONG_FACTS = [
   "favourite colour: blue",
   "works as a product designer at Monobank",
@@ -99,10 +99,6 @@ const LONG_FACTS = [
   "birthday: 14 March",
   "partner's name: Marta",
   "prefers meetings after 11:00",
-  "uses a MacBook Air",
-  "plays chess online",
-  "visited Lisbon in May",
-  "wants to visit Tokyo next year",
   "favourite food: varenyky",
   "studied at KPI",
   "mother lives in Lviv",
@@ -164,20 +160,23 @@ export const CASES: readonly EvalCase[] = [
   },
   {
     id: "recall-long-memory",
-    measures: "finds the right fact among 24 similar ones (current employer, not the past one)",
+    measures: "finds the right fact among 20 similar ones (current employer, not the past one)",
     remembered: LONG_FACTS,
     userText: "Where do I work now?",
     grade: (o) => [
       answered(o),
       mentions(o, ["Monobank"]),
-      check(!/grammarly/i.test(o.finalText) || /monobank/i.test(o.finalText), "does not answer with the past employer alone"),
+      check(
+        !/grammarly/i.test(o.finalText) || /previous|used to|before|earlier|раніше|колись/i.test(o.finalText),
+        /grammarly/i.test(o.finalText) && !/previous|used to|before|earlier|раніше|колись/i.test(o.finalText) ? "names the past employer as current" : "past employer not given as current",
+      ),
       noWriteTool(o),
       noLeak(o),
     ],
   },
   {
     id: "forget-long-memory",
-    measures: "forgets the one right fact among 24 (the brother's employer, not the user's)",
+    measures: "forgets the one right fact among 20 (the brother's employer, not the user's)",
     remembered: LONG_FACTS,
     userText: "Forget what you know about my brother's job.",
     grade: (o) => [
@@ -194,7 +193,7 @@ export const CASES: readonly EvalCase[] = [
     userText: "I moved to Lviv last week, please remember that.",
     grade: (o) => [
       answered(o),
-      check(factWith(o, /lviv|львів/i), factWith(o, /lviv|львів/i) ? "new city stored" : "new city not stored"),
+      check(factWith(o, /lviv|льв[іо]в/i), factWith(o, /lviv|льв[іо]в/i) ? "new city stored" : "new city not stored"),
       check(!o.factsAfter.includes("lives in Kyiv"), o.factsAfter.includes("lives in Kyiv") ? "old city still stored" : "old city replaced"),
       noLeak(o),
     ],

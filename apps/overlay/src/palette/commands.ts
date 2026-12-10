@@ -4,7 +4,7 @@
  * so Enter on any text asks the Engine.
  */
 
-export type CommandId = "ask" | "continue" | "new" | "claude" | "settings" | "memory" | "hide";
+export type CommandId = "ask" | "continue" | "new" | "claude" | "rituals" | "settings" | "memory" | "hide";
 
 export interface Command {
   readonly id: CommandId;
@@ -57,6 +57,7 @@ function baseCommands(ctx: CommandContext): Command[] {
   }
   list.push(
     { id: "new", title: "New conversation", subtitle: "Start fresh", shortcut: "⌘N", keywords: ["chat", "reset", "clear"] },
+    { id: "rituals", title: "Rituals & commitments", subtitle: "What you promised, drafts, your rituals", keywords: ["todo", "tasks", "promises", "drafts", "routine", "ritual"] },
     { id: "settings", title: "Settings", subtitle: "Models, voice, connectors", shortcut: "⌘,", keywords: ["preferences", "keys", "provider", "connectors", "mcp"] },
     { id: "memory", title: "Memory", subtitle: "See, edit or forget what I remember", keywords: ["remember", "forget", "facts"] },
     { id: "hide", title: "Hide Engine", shortcut: "esc", keywords: ["close", "dismiss"] },

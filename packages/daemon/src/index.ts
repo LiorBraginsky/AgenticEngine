@@ -14,6 +14,14 @@ import { RuleBasedScanner } from "./memory/scanner/memory-scanner.js";
 import { ThreadLifecycle } from "./memory/thread-lifecycle.js";
 import { ConsolidationHook } from "./memory/consolidation-hook.js";
 import { IdleConsolidator, memoryIdleMsFromEnv } from "./memory/idle-consolidation.js";
+import { SqliteRitualStore } from "./rituals/store.js";
+import { RitualScheduler } from "./rituals/scheduler.js";
+import { PrepWorker } from "./rituals/prep.js";
+import { RitualTools } from "./rituals/tools.js";
+import { handleRitualsHttp, isRitualsPath } from "./rituals/http-routes.js";
+import { NO_PROACTIVITY } from "./rituals/no-proactivity.js";
+import type { ProactivityPort } from "./proactivity/types.js";
+import { createRoleModelClient } from "./models/role-client.js";
 import { buildMemoryProvider } from "./memory/memory-provider-selector.js";
 import type { MemoryProvider } from "./memory/memory-provider.js";
 import { registerDistiller } from "./memory/distiller-registration.js";
@@ -92,6 +100,12 @@ export interface DaemonOptions {
   /** Test seam: the brain's model. The daemon builds the brain over it with all its tool planes
    *  (memory, connectors, engine tools), unlike an injected `provider`. */
   brainModel?: ModelClient;
+  /** Where ritual and reminder offers go (speak-first thread). Default: dropped (no proactivity). */
+  proactivity?: ProactivityPort;
+  /** Test seam: the clock of the rituals scheduler, tools and routes. */
+  ritualsNow?: () => number;
+  /** Test seam: the rituals scheduler's tick interval (default 30 s). */
+  ritualsTickMs?: number;
 }
 
 const sessions = new Map<string, ProviderSessionState>();
@@ -212,14 +226,45 @@ export function startDaemon(
   // engine-claude-code-tool: Engine's own tools, filled in once the Claude Code runner exists below.
   // voice-end-conversation: end_conversation joins them once the VoiceHub exists.
   const engineTools: { claudeCode?: ClaudeCodeTool; endConversation?: EndConversationTool } = {};
-  const enginePorts = (): EngineToolPort[] => [engineTools.claudeCode, engineTools.endConversation].filter((p) => p !== undefined);
+  // Rituals, commitments and background prep (spec rituals-and-commitments).
+  const ritualStore = new SqliteRitualStore({ dataDir });
+  const ritualsNow = opts.ritualsNow ?? Date.now;
+  const proactivity = (): ProactivityPort => opts.proactivity ?? NO_PROACTIVITY;
+  const prepWorker = new PrepWorker({
+    store: ritualStore,
+    model: () => {
+      try {
+        return opts.brainModel ?? createRoleModelClient("brain", { env });
+      } catch (err) {
+        console.error("[rituals] no brain model for prep:", err instanceof Error ? err.message : "non-Error thrown");
+        return undefined;
+      }
+    },
+    permission: () => settingsStore.get().proactivity.prepare,
+    proactivity,
+    now: ritualsNow,
+  });
+  const kickPrep = (): void => void prepWorker.kick();
+  const ritualTools = new RitualTools({ store: ritualStore, onPrepQueued: kickPrep, now: ritualsNow });
+  const ritualScheduler = new RitualScheduler({
+    store: ritualStore,
+    proactivity,
+    now: ritualsNow,
+    ...(opts.ritualsTickMs !== undefined ? { tickMs: opts.ritualsTickMs } : {}),
+  });
+  const ritualsDeps = { store: ritualStore, tokenStore, onChange: kickPrep, now: ritualsNow };
+  const enginePlanes = (): EngineToolPort[] => [
+    ...(engineTools.claudeCode ? [engineTools.claudeCode] : []),
+    ...(engineTools.endConversation ? [engineTools.endConversation] : []),
+    ritualTools,
+  ];
   const engineToolPort: EngineToolPort = {
-    tools: () => enginePorts().flatMap((p) => p.tools()),
-    handles: (name) => enginePorts().some((p) => p.handles(name)),
+    tools: () => enginePlanes().flatMap((p) => p.tools()),
+    handles: (name) => enginePlanes().some((p) => p.handles(name)),
     call: (name, input, turn) =>
-      enginePorts()
-        .find((p) => p.handles(name))
-        ?.call(name, input, turn) ?? Promise.resolve({ content: JSON.stringify({ ok: false, error: "not ready" }) }),
+      enginePlanes().find((p) => p.handles(name))?.call(name, input, turn) ??
+      Promise.resolve({ content: JSON.stringify({ ok: false, error: "not ready" }) }),
+    promptSection: (threadId, tools) => ritualTools.promptSection(threadId, tools),
   };
   // Rebuilt when saved settings change the agent or a model (see the settings subscription).
   const buildProvider = (): AgentProvider =>
@@ -371,6 +416,10 @@ export function startDaemon(
         // only" boundary (Option B intact). Writes stay token-gated; reads protected here.
         if (!hostOk()) return new Response("forbidden host", { status: 403 });
         return handleMemoryHttp(req, url, memoryDeps);
+      }
+      // Rituals HTTP surface: Host guard + Origin allowlist + bearer token (rituals/http-routes.ts).
+      if (isRitualsPath(url.pathname)) {
+        return handleRitualsHttp(req, server.port ?? boundPort, ritualsDeps);
       }
       // Settings HTTP surface: Host guard + Origin allowlist + bearer token (settings/http-routes.ts).
       if (isSettingsPath(url.pathname)) {
@@ -659,6 +708,8 @@ export function startDaemon(
   // T2.3a: update boundPort to the actual OS-assigned port (matters when port=0).
   // server.port is number | undefined per Bun types; port=0 always resolves to a real port.
   if (server.port !== undefined) boundPort = server.port;
+  ritualScheduler.start();
+  kickPrep(); // prep jobs queued before a restart
   // hybrid-retrieval chunk-03 (reviewer MINOR fix): wrap server.stop so a debounced
   // embeddingDrain.kick() timer never outlives the daemon. Bun's Server has no separate
   // teardown hook, so wrapping .stop() is the seam — every caller (tests + the real
@@ -667,6 +718,8 @@ export function startDaemon(
   server.stop = async (closeActiveConnections?: boolean): Promise<void> => {
     embeddingDrain.stop();
     idleConsolidator.stop(); // a pending idle distill is dropped; the closing sockets' dismiss distills
+    ritualScheduler.stop();
+    const prepDone = prepWorker.stop(); // a running prep finishes its model call; nothing new starts
     unsubscribeSettings();
     engineTools.claudeCode?.stop(); // engine-claude-code-tool: first, so a stopping runner starts no summary
     claudeCodeBridge.stop(); // claude-code-voice-bridge: close the channel socket
@@ -679,6 +732,8 @@ export function startDaemon(
     // Closing the sockets starts each one's dismiss (persist + distill, ADR-0012); a process
     // exit right after stop() must not cut it off.
     await settlePending(pendingDismisses);
+    await prepDone;
+    ritualStore.close();
   };
   return server;
 }

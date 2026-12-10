@@ -2,12 +2,13 @@
  * The example apps' inline scripts against a fake MCP Apps host (happy-dom with script
  * evaluation, the app in a real srcdoc iframe). Checks the hand-written app side of the
  * protocol: ui/initialize → ui/notifications/initialized, tool-input / tool-result rendering,
- * ui/notifications/size-changed, and the checklist's tools/call save round trip.
+ * ui/notifications/size-changed, the checklist's tools/call save round trip, the notes card's
+ * delete round trip, and the weather card's rendering.
  * Real WKWebView sandbox/CSP enforcement still needs a live demo.
  */
 import { afterEach, expect, test } from "bun:test";
 import { Window, type Document, type HTMLButtonElement, type HTMLInputElement } from "happy-dom";
-import { CHECKLIST_URI, FOCUS_TIMER_URI, exampleAppHtml } from "./engine-examples-server.js";
+import { CHECKLIST_URI, FOCUS_TIMER_URI, NOTES_URI, exampleAppHtml } from "./engine-examples-server.js";
 
 type Rpc = { jsonrpc: "2.0"; id?: number; method?: string; params?: Record<string, unknown>; result?: unknown };
 
@@ -155,4 +156,76 @@ test("focus timer: handshake, minutes and label from the tool input, start / pau
   app.send({ jsonrpc: "2.0", id: 7, method: "ping" });
   await waitFor(() => app.posted.some((m) => (m as { id?: number }).id === 7));
   expect(app.doc.querySelector("#clock")!.textContent).toBe("15:00");
+});
+
+const ID_A = "11111111-1111-4111-8111-111111111111";
+const ID_B = "22222222-2222-4222-8222-222222222222";
+
+test("notes: handshake, renders the tool result as text only, deletes via tools/call delete_note", async () => {
+  const app = await mountApp(NOTES_URI);
+  await handshake(app, "engine-examples-notes");
+  expect(app.doc.querySelector("#notes")!.textContent).toContain("Loading notes");
+
+  app.send({
+    jsonrpc: "2.0",
+    method: "ui/notifications/tool-result",
+    params: {
+      content: [{ type: "text", text: "ok" }],
+      structuredContent: {
+        notes: [
+          { id: ID_B, text: "<img src=x onerror=alert(1)>", created_at: "2026-12-10T09:30:00.000Z" },
+          { id: ID_A, title: "Shopping <b>", text: "Buy milk", created_at: "2026-12-09T08:00:00.000Z" },
+          { id: "not-a-uuid", text: "dropped", created_at: "2026-12-09T08:00:00.000Z" },
+        ],
+        total: 2,
+        added_id: ID_B,
+      },
+    },
+  });
+  await waitFor(() => app.doc.querySelectorAll("#notes button.delete").length === 2);
+  expect(app.doc.querySelector("#count")!.textContent).toBe("2 notes");
+  expect(app.doc.querySelector("#notes img")).toBeNull();
+  expect(app.doc.querySelector("#notes b")).toBeNull();
+  expect(app.doc.querySelector("#notes")!.textContent).toContain("<img src=x onerror=alert(1)>");
+  expect(app.doc.querySelector("#notes .ntitle")!.textContent).toBe("Shopping <b>");
+  expect(app.doc.querySelector("#notes")!.textContent).not.toContain("dropped");
+  expect(app.doc.querySelector("#notes li.added button")!.getAttribute("data-id")).toBe(ID_B);
+
+  const del = app.doc.querySelector(`#notes button[data-id="${ID_A}"]`) as unknown as HTMLButtonElement;
+  del.click();
+  expect(del.disabled).toBe(true);
+  await waitFor(() => app.posted.some((m) => m.method === "tools/call"));
+  const call = app.posted.find((m) => m.method === "tools/call")!;
+  expect(call.params).toEqual({ name: "delete_note", arguments: { id: ID_A } });
+
+  // A refusal (policy "ask") is shown, and the note stays deletable.
+  app.send({ jsonrpc: "2.0", id: call.id, result: { content: [{ type: "text", text: "the user has not allowed delete_note yet" }], isError: true } });
+  await waitFor(() => app.doc.querySelector("#msg")!.getAttribute("data-kind") === "error");
+  expect(app.doc.querySelector("#msg")!.textContent).toContain("has not allowed");
+  expect(del.disabled).toBe(false);
+  expect(app.doc.querySelectorAll("#notes button.delete").length).toBe(2);
+
+  del.click();
+  await waitFor(() => app.posted.filter((m) => m.method === "tools/call").length === 2);
+  const again = app.posted.filter((m) => m.method === "tools/call")[1]!;
+  app.send({
+    jsonrpc: "2.0",
+    id: again.id,
+    result: { content: [{ type: "text", text: "Deleted the note." }], structuredContent: { notes: [{ id: ID_B, text: "left", created_at: "2026-12-10T09:30:00.000Z" }], total: 1 } },
+  });
+  await waitFor(() => app.doc.querySelector("#msg")!.getAttribute("data-kind") === "ok");
+  expect(app.doc.querySelectorAll("#notes button.delete").length).toBe(1);
+  expect(app.doc.querySelector("#count")!.textContent).toBe("1 note");
+  expect(app.doc.querySelector("#notes .ntext")!.textContent).toBe("left");
+});
+
+test("notes: an error tool result is shown; an empty list says so", async () => {
+  const app = await mountApp(NOTES_URI);
+  await handshake(app, "engine-examples-notes");
+  app.send({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { content: [{ type: "text", text: "There are already 500 notes" }], isError: true } });
+  await waitFor(() => app.doc.querySelector("#msg")!.getAttribute("data-kind") === "error");
+  expect(app.doc.querySelector("#msg")!.textContent).toContain("500 notes");
+  app.send({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { content: [], structuredContent: { notes: [], total: 0, query: "milk" } } });
+  await waitFor(() => app.doc.querySelector("#notes")!.textContent === "No notes match.");
+  expect(app.doc.querySelector("#title")!.textContent).toBe("Notes: \u201cmilk\u201d");
 });

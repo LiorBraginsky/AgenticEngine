@@ -36,6 +36,7 @@ import { createLevelDriver, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 import { EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding.js";
+import { icon } from "./ui/ds.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
 // health poll (lib.rs, single source) — independent of this webview and the
@@ -704,7 +705,7 @@ voiceButton.title = "Voice (Alt+V)";
 voiceButton.setAttribute("aria-label", "Voice");
 voiceButton.setAttribute("aria-pressed", "false");
 voiceButton.tabIndex = -1;
-voiceButton.textContent = "🎙";
+voiceButton.appendChild(icon("mic", 17)); // monochrome line icon in the field (board R-PAL)
 palette.micSlot.appendChild(voiceButton); // #voice-slot at the right end of the search bar
 const voiceLabel = document.createElement("span");
 voiceLabel.id = "voice-state";

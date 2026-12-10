@@ -1,7 +1,7 @@
 /**
  * Dev-only UI gallery (ui-gallery.html): renders one overlay state with fake data so the
  * look can be checked in a browser and screenshotted without Tauri or the daemon.
- *   ?view=panel&look=orb|ember|bit|voice-only&text=…&ask=1&answer=0&keys=ArrowDown,cmdk
+ *   ?view=panel&look=orb|ember|bit|voice-only&text=…&ask=1&answer=0&keys=ArrowDown,cmdk&theme=light|dark
  *   ?view=pill&look=…&state=listening|speaking|loading|muted|error&detail=…
  *   ?view=ds&theme=light|dark|system   (redesign v1 tokens + base components)
  *   ?view=widget&state=thinking|working|listening|speaking|attention|answer|conversation|app|error|onboarding-0..2
@@ -17,6 +17,7 @@ import { createPalette } from "./palette/palette.js";
 import { createPillView } from "./voice/pill-view.js";
 import type { VoiceIndicatorState } from "./voice/voice-controller.js";
 import { mountDsGallery } from "./ui/ds-gallery.js";
+import { applyTheme } from "./ui/ds.js";
 
 const params = new URLSearchParams(location.search);
 const root = document.getElementById("gallery-root");
@@ -59,6 +60,8 @@ if (params.get("view") === "ds") {
   }
 } else if (params.get("view") === "panel") {
   // The palette as main.ts builds it, with fake Engine replies.
+  const theme = params.get("theme");
+  applyTheme(theme === "light" || theme === "dark" ? theme : "system");
   const frame = el("div", { class: "g-panel-frame" });
   root.appendChild(frame);
   let busy = false;

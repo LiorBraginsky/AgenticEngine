@@ -1,0 +1,128 @@
+/**
+ * ADR-0022 §5 approval gate, pure parts: the pending store (TTL, single use, thread scoping,
+ * bounds), the yes/no matcher (closed lists, uk/ru/en/surzhyk) and the arguments summary.
+ */
+import { expect, test } from "bun:test";
+import {
+  APPROVAL_TTL_MS,
+  ARGS_SUMMARY_MAX_CHARS,
+  MAX_PENDING_TOTAL,
+  PendingApprovals,
+  classifyAnswer,
+  normalizeAnswer,
+  summarizeArguments,
+  type NewApproval,
+} from "./approvals.js";
+
+function clock(start = 1_000_000) {
+  let t = start;
+  return { now: () => t, advance: (ms: number) => (t += ms) };
+}
+
+const call = (threadId: string | undefined, toolName = "delete_file"): NewApproval => ({
+  threadId,
+  connectorId: "fixture",
+  connectorName: "Fixture",
+  toolName,
+  arguments: { path: "/tmp/x" },
+});
+
+test("pending store: create → take once (single use); a second take and an unknown id are undefined", () => {
+  const store = new PendingApprovals();
+  const a = store.create(call("t1"));
+  expect(a.id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(store.take(a.id)).toMatchObject({ id: a.id, threadId: "t1", connectorId: "fixture", toolName: "delete_file", arguments: { path: "/tmp/x" } });
+  expect(store.take(a.id)).toBeUndefined();
+  expect(store.take(crypto.randomUUID())).toBeUndefined();
+});
+
+test("pending store: the arguments are a copy (a later change by the caller does not alter the pending call)", () => {
+  const store = new PendingApprovals();
+  const args: Record<string, unknown> = { path: "/tmp/x" };
+  const a = store.create({ ...call("t1"), arguments: args });
+  args["path"] = "/etc/passwd";
+  expect(store.take(a.id)!.arguments).toEqual({ path: "/tmp/x" });
+});
+
+test("pending store: TTL 10 min — fresh just before, gone at the deadline (take and forThread)", () => {
+  const c = clock();
+  const store = new PendingApprovals(c.now);
+  const a = store.create(call("t1"));
+  const b = store.create(call("t2"));
+  c.advance(APPROVAL_TTL_MS - 1);
+  expect(store.forThread("t1").map((x) => x.id)).toEqual([a.id]);
+  expect(store.take(a.id)?.id).toBe(a.id);
+  c.advance(1);
+  expect(store.forThread("t2")).toEqual([]);
+  expect(store.take(b.id)).toBeUndefined();
+  expect(store.size).toBe(0);
+});
+
+test("pending store: scoped by thread; a newer approval in the same thread replaces the older one", () => {
+  const store = new PendingApprovals();
+  const a1 = store.create(call("t1"));
+  const b1 = store.create(call("t2"));
+  expect(store.forThread("t1").map((x) => x.id)).toEqual([a1.id]);
+  expect(store.forThread("t2").map((x) => x.id)).toEqual([b1.id]);
+  expect(store.forThread("t3")).toEqual([]);
+  const a2 = store.create(call("t1", "send_mail"));
+  expect(store.forThread("t1").map((x) => x.id)).toEqual([a2.id]);
+  expect(store.take(a1.id)).toBeUndefined();
+  expect(store.forThread("t2").map((x) => x.id)).toEqual([b1.id]);
+});
+
+test("pending store: approvals without a thread never match a thread; the total is bounded (oldest dropped)", () => {
+  const store = new PendingApprovals();
+  const lone = store.create(call(undefined));
+  const lone2 = store.create(call(undefined));
+  expect(store.size).toBe(2); // no thread ⇒ no replacement
+  expect(store.forThread("undefined")).toEqual([]);
+  for (let i = 0; i < MAX_PENDING_TOTAL; i++) store.create(call(`t${i}`));
+  expect(store.size).toBe(MAX_PENDING_TOTAL);
+  expect(store.take(lone.id)).toBeUndefined();
+  expect(store.take(lone2.id)).toBeUndefined();
+  expect(store.forThread(`t${MAX_PENDING_TOTAL - 1}`)).toHaveLength(1);
+});
+
+test("matcher: short affirmatives in uk / ru / en / surzhyk, with punctuation, case and fillers", () => {
+  for (const yes of [
+    "так", "Так!", "  так.  ", "да", "Да, давай", "ага", "угу", "yes", "Yes.", "OK", "ok!", "окей", "ок", "давай",
+    "дозволяю", "Підтверджую", "подтверждаю", "go ahead", "Go ahead!", "так, давай", "yes please", "ок, будь ласка",
+    "так давай роби", "ok давай", "да, конечно", "sure", "do it", "звісно", "окі",
+  ]) {
+    expect([yes, classifyAnswer(yes)]).toEqual([yes, "yes"]);
+  }
+});
+
+test("matcher: short negatives", () => {
+  for (const no of ["ні", "Ні.", "нет", "no", "No!", "скасуй", "cancel", "не треба", "не надо", "nope", "ні, дякую", "стоп", "отмена", "don't"]) {
+    expect([no, classifyAnswer(no)]).toEqual([no, "no"]);
+  }
+});
+
+test("matcher: anything longer, mixed or conditional stays unclear (the approval stays pending)", () => {
+  for (const other of [
+    "", "   ", "!!!", "так, але спочатку покажи файл", "так але", "yes but first show me", "да нет", "так ні", "не роби",
+    "що це?", "what is this", "please", "будь ласка", "так так так так так", "yes yes yes yes yes", "так, видали інший файл",
+    "дозволяю видалити все", "ok google", "no wait yes",
+  ]) {
+    expect([other, classifyAnswer(other)]).toEqual([other, "unclear"]);
+  }
+});
+
+test("normalizeAnswer: NFKC, lowercase, punctuation and symbols dropped, apostrophes unified", () => {
+  expect(normalizeAnswer("  ТАК!!! 👍 ")).toBe("так");
+  expect(normalizeAnswer("Don’t")).toBe("don't");
+  expect(normalizeAnswer("ｙｅｓ")).toBe("yes");
+});
+
+test("summarizeArguments: key: value lines, long values and the total cut, plain text", () => {
+  expect(summarizeArguments({})).toBe("(no arguments)");
+  expect(summarizeArguments({ path: "/tmp/x", n: 3, deep: { a: [1, 2] } })).toBe('path: /tmp/x\nn: 3\ndeep: {"a":[1,2]}');
+  const long = summarizeArguments({ body: "x".repeat(1000) });
+  expect(long.length).toBeLessThanOrEqual(200);
+  expect(long.endsWith("…")).toBe(true);
+  const many = summarizeArguments(Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`k${i}`, "v".repeat(100)])));
+  expect(many.length).toBeLessThanOrEqual(ARGS_SUMMARY_MAX_CHARS);
+  expect(summarizeArguments({ html: "<img src=x onerror=alert(1)>" })).toBe("html: <img src=x onerror=alert(1)>"); // text, rendered via textContent
+});

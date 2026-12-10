@@ -5,9 +5,9 @@
 import { test, expect, spyOn } from "bun:test";
 import {
   listConnectors, addConnector, updateConnector, deleteConnector, previewClaudeDesktopImport,
-  confirmClaudeDesktopImport, startOAuth, callAppTool, openLink, type ConnectorsApiDeps,
-  APP_CALL_TIMEOUT_MS, OAUTH_START_TIMEOUT_MS,
-  type ConnectorView, type ImportCandidate,
+  confirmClaudeDesktopImport, startOAuth, callAppTool, openLink, listCatalog, addFromCatalog, type ConnectorsApiDeps,
+  APP_CALL_TIMEOUT_MS, OAUTH_START_TIMEOUT_MS, CATALOG_ADD_TIMEOUT_MS,
+  type CatalogEntryView, type ConnectorView, type ImportCandidate,
 } from "./connectors-api.js";
 
 interface Call { url: string; init: RequestInit | undefined }
@@ -165,4 +165,62 @@ test("slow routes: client timeouts exceed the daemon's worst case (apps/call ≥
     spy.mockRestore();
   }
   expect(delays).toEqual([APP_CALL_TIMEOUT_MS, OAUTH_START_TIMEOUT_MS, 8000]);
+});
+
+test("catalog add: client timeout ≥ 25 s (a Keychain write may show a system prompt), not the quick-route default", async () => {
+  expect(CATALOG_ADD_TIMEOUT_MS).toBeGreaterThanOrEqual(25_000);
+  const delays: number[] = [];
+  const realSetTimeout = globalThis.setTimeout;
+  const spy = spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+    delays.push(ms ?? 0);
+    return realSetTimeout(fn, ms);
+  }) as typeof setTimeout);
+  try {
+    const { d } = deps(() => json(409, { error: "already_added" }));
+    d.timeoutMs = 8000;
+    await addFromCatalog(d, "brave-search", { secrets: { BRAVE_API_KEY: "test-key" } });
+  } finally {
+    spy.mockRestore();
+  }
+  expect(delays).toEqual([CATALOG_ADD_TIMEOUT_MS]);
+});
+
+// ── Catalog ───────────────────────────────────────────────────────────────
+
+const catalogEntry: CatalogEntryView = {
+  id: "filesystem", name: "Files (one folder)", description: "Read files in one folder.", category: "files",
+  transport: { type: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "{{FOLDER}}"] },
+  params: [{ name: "FOLDER", label: "Folder", kind: "directory" }],
+  auth: { type: "none" }, docs_url: "https://example.com/docs", added_id: null,
+};
+
+test("listCatalog: 200 -> ok with parsed entries; GET /connectors/catalog with the token in the header", async () => {
+  const oauth: CatalogEntryView = { ...catalogEntry, id: "github", auth: { type: "oauth" }, params: [], added_id: "github", transport: { type: "http", url: "https://api.githubcopilot.com/mcp" } };
+  const { d, calls } = deps(() => json(200, { catalog: [catalogEntry, oauth] }));
+  expect(await listCatalog(d)).toEqual({ kind: "ok", data: [catalogEntry, oauth] });
+  expect(calls[0]!.url).toBe("http://127.0.0.1:7777/connectors/catalog");
+  expect(calls[0]!.init!.method).toBe("GET");
+  expect((calls[0]!.init!.headers as Record<string, string>)["Authorization"]).toBe("Bearer tok-test-123");
+});
+
+test("listCatalog: a body off the contract is bad_response, never cast through", async () => {
+  for (const body of [{ catalog: [{ ...catalogEntry, auth: { type: "magic" } }] }, { catalog: [{ ...catalogEntry, added_id: undefined }] }, { entries: [] }]) {
+    const { d } = deps(() => json(200, body));
+    expect((await listCatalog(d)).kind).toBe("bad_response");
+  }
+});
+
+test("addFromCatalog: POSTs params and secrets to /connectors/catalog/:id/add; 201 -> the connector; 400/409 -> rejected with the daemon's message", async () => {
+  const { d, calls } = deps(() => json(201, { connector }));
+  const r = await addFromCatalog(d, "filesystem", { params: { FOLDER: "/Users/me/notes" }, secrets: { K: "sk-ant-test-1" } });
+  expect(r).toEqual({ kind: "ok", data: connector });
+  expect(calls[0]!.url).toBe("http://127.0.0.1:7777/connectors/catalog/filesystem/add");
+  expect(calls[0]!.init!.method).toBe("POST");
+  expect(JSON.parse(String(calls[0]!.init!.body))).toEqual({ params: { FOLDER: "/Users/me/notes" }, secrets: { K: "sk-ant-test-1" } });
+
+  const bad = deps(() => json(400, { error: "bad_request", message: "Folder is not an existing folder" }));
+  expect(await addFromCatalog(bad.d, "filesystem", {})).toEqual({ kind: "rejected", status: 400, error: "bad_request", message: "Folder is not an existing folder" });
+  const dup = deps(() => json(409, { error: "already_added" }));
+  expect(await addFromCatalog(dup.d, "github")).toMatchObject({ kind: "rejected", status: 409, error: "already_added" });
+  expect(JSON.parse(String(dup.calls[0]!.init!.body))).toEqual({});
 });

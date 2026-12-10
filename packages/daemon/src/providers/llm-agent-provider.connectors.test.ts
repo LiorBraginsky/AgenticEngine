@@ -2,7 +2,7 @@
  * Phase 3a D3/D4/D5: connector tools as the third plane of the brain loop, with a scripted
  * model and a fake ConnectorToolPort (the real MCP path is covered by connectors.daemon.test.ts).
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,8 +10,9 @@ import { parseEnvelope } from "@agentic/protocol";
 import { createLlmAgentProvider } from "./llm-agent-provider.js";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
 import type { ProviderInput } from "./provider.js";
-import type { ConnectorToolPort, ConnectorToolSet } from "../connectors/connector-plane.js";
-import { CONNECTOR_CALLS_MAX_PER_TURN } from "../connectors/connector-plane.js";
+import type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "../connectors/connector-plane.js";
+import { CONNECTOR_CALLS_MAX_PER_TURN, CONNECTOR_TURN_BUDGET_MS } from "../connectors/connector-plane.js";
+import { PendingApprovals } from "../connectors/approvals.js";
 import { MEMORY_ACTIONS_MAX_PER_TURN, MEMORY_SEARCH_MAX_PER_TURN, MemoryActionPort } from "../memory/memory-action-port.js";
 import { MemoryStore } from "../memory/store.js";
 import { WriteGate } from "../memory/write-gate.js";
@@ -193,4 +194,67 @@ test("(B) connector calls of one round run concurrently; memory calls stay seque
     expect(JSON.parse(toolMsg.results[0]!.content)).toMatchObject({ ok: true, content: "get:Oslo" });
     expect(JSON.parse(toolMsg.results[2]!.content)).toMatchObject({ ok: true, content: "get:Rome" });
   }
+});
+
+// ── ADR-0022 §5 spoken approval: one connector budget per turn ──────────────
+
+test("a spoken approval run is charged to the turn's connector budget: later calls get only what is left", async () => {
+  let t = 1_000_000;
+  const now = spyOn(Date, "now").mockImplementation(() => t);
+  try {
+    const timeouts: number[] = [];
+    const gate: ApprovalGatePort = {
+      pending: new PendingApprovals(),
+      run: async () => {
+        t += 15_000; // the approved call takes 15 s of the turn
+        return { ok: true, result: { content: [{ type: "text", text: "deleted" }] } };
+      },
+    };
+    const port: ConnectorToolPort = {
+      ...fakePort().port,
+      callTool: async (_id, name, _args, opts) => {
+        timeouts.push(opts?.timeoutMs ?? -1);
+        return { content: [{ type: "text", text: `${name}: sunny` }] };
+      },
+      approvals: gate,
+    };
+    const { client, requests } = scriptedModel([
+      [CALL("a1", "wx__delete", { what: "x" }), DONE("tool_use")],
+      [TEXT("Press Allow or say yes."), DONE("end")],
+      [CALL("g1", "wx__get", { city: "Oslo" }), DONE("tool_use")],
+      [TEXT("Done; sunny."), DONE("end")],
+    ]);
+    const provider = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: port });
+    await provider.advance(undefined, START, { threadId: "th" });
+    expect(gate.pending.forThread("th")).toHaveLength(1);
+    const r = await provider.advance(undefined, { ...START, text: "так" }, { threadId: "th" });
+    expect(r.ok).toBe(true);
+    expect(gate.pending.size).toBe(0);
+    // 20 s per turn − 15 s spent by the spoken run = 5 s left for the model's call.
+    expect(timeouts).toEqual([CONNECTOR_TURN_BUDGET_MS - 15_000]);
+    // The outcome rides in the user message, not the system prompt.
+    expect(requests[2]!.system ?? "").not.toContain("engine_note");
+    expect(requests[2]!.messages.at(-1)).toMatchObject({ role: "user" });
+  } finally {
+    now.mockRestore();
+  }
+});
+
+test("a failed turn drops the approval it asked for; a successful one makes it answerable", async () => {
+  const gate: ApprovalGatePort = { pending: new PendingApprovals(), run: async () => ({ ok: true, result: { content: [] } }) };
+  const port: ConnectorToolPort = { ...fakePort().port, approvals: gate };
+  const failing = scriptedModel([[CALL("a1", "wx__delete", {}), DONE("tool_use")], [{ type: "error", kind: "unavailable", detail: "down" }]]);
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const r = await createLlmAgentProvider({ id: "llm", model: failing.client, connectorToolPort: port }).advance(undefined, START, { threadId: "th" });
+    expect(r.ok).toBe(false);
+  } finally {
+    err.mockRestore();
+  }
+  expect(gate.pending.size).toBe(0);
+
+  const ok = scriptedModel([[CALL("a1", "wx__delete", {}), DONE("tool_use")], [TEXT("Allow?"), DONE("end")]]);
+  await createLlmAgentProvider({ id: "llm", model: ok.client, connectorToolPort: port }).advance(undefined, START, { threadId: "th" });
+  const [a] = gate.pending.forThread("th");
+  expect(a?.cardShownAt).toBeDefined();
 });

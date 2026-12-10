@@ -223,3 +223,18 @@
 /* Keyboard focus is always visible */
 .palette :focus-visible { outline: 2px solid rgb(var(--ui-accent)); outline-offset: 1px; }
 .pl-input:focus-visible { outline: none; }
+
+/* Screen-reader-only live region (announces answers and errors). */
+.pl-sr {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pl-dots i, .pl-actions { animation: none !important; }
+  .palette * { transition: none !important; }
+}
+
+/* Voice controls slot (right end of the search bar); empty until voice mounts into it. */
+.pl-mic { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.pl-mic:empty { display: none; }

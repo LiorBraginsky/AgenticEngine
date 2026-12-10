@@ -68,6 +68,41 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
   developers.openai.com/siwc/token-sharing-open-source (checked 2026-12-09). Proof: tests against
   a fake Responses server. **Unproven live**: this needs a ChatGPT Go/Plus/Pro plan and part 2.
   Undo: delete `adapters/chatgpt.ts`.
+- **S2c part 2: ChatGPT sign-in, token storage and refresh, `chatgpt:<model>` vendor.**
+  New network-facing capability: a one-shot loopback listener in the `chatgpt-sign-in` CLI
+  only, never in the daemon, plus egress to auth.openai.com. It also stores a new kind of user
+  data: the OAuth record in the Keychain. Gates: a fresh pre-mortem (3 blockers, all designed
+  in), a separate review and `/security-review`. Agent decisions:
+  - The record is base64url JSON. It is never read through the memoized API-key resolver, and
+    it never becomes an `apiKey`. The ID token is verified (exp and iat required) and not kept.
+  - The record is split over chunk items (`CHATGPT_OAUTH` header + `CHATGPT_OAUTH_<a|b><i>`,
+    ≤3,000 chars each), because `security -i` reads one command line of at most 4 KB (Apple's
+    line buffer, per review; not checked on a Mac). A write fills the other bank and switches
+    the header last, so a failed write keeps the old record. Any `security -i` line over 4,000
+    bytes is now refused instead of sent truncated, and the write is killed after 10 s.
+  - Refresh runs single-flight in the process, behind one cross-process lock per Keychain
+    service at `~/.agentic-engine/locks/<service>.chatgpt-oauth.lock` (not per data dir: two
+    daemons on different `AGENTIC_DATA_DIR` share the record, so they share the lock). The
+    holder heartbeats the file; before the refresh request and before the write it checks it
+    still holds the lock (fencing), and it writes only if the stored refresh token is still the
+    one it spent (compare-and-swap). Lock wait 5 s, so lock + request stay under the 20 s
+    first-byte stall limit.
+  - Known limit: if the refresh request succeeds but the Keychain write fails, the rotated
+    refresh token is lost and the user signs in again (the error says so). Follow-up: keep
+    the unsaved record in memory and retry the write.
+  - Plan usage costs `estUsd: null` and `billing: "plan"`, as the spec terms say.
+  - New dependency `jose` 6.3.1 (MIT, no dependencies) to verify the ID token against
+    OpenAI's JWKS.
+  - Scopes follow the current docs (`resource.invoke` added).
+  **Unproven live**: this needs a ChatGPT Go/Plus/Pro plan. Lior should check three things:
+  1. `bun run --cwd packages/daemon chatgpt-sign-in` completes in the browser.
+  2. One turn on `AGENTIC_MODEL_BRAIN=chatgpt:<model>` works.
+  3. The chunked record survives a daemon restart (the sign-in is still there), and
+     `security find-generic-password -s agentic-engine -a CHATGPT_OAUTH -w` shows a short
+     `v1.…` header, not a token.
+
+  Undo: revert the PR. The Keychain items stay until `security delete-generic-password -s
+  agentic-engine -a CHATGPT_OAUTH` (and the `CHATGPT_OAUTH_a0…`/`_b0…` chunk items).
 
 ## Overlay UI/UX
 

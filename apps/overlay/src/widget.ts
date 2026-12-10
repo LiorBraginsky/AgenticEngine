@@ -30,7 +30,7 @@ import {
   setPresencePref,
 } from "./presence/prefs.js";
 import { EV_PRESENCE, EV_PRESENCE_PREF, parsePresenceEvent } from "./presence/events.js";
-import { renderOnboarding } from "./onboarding/onboarding.js";
+import { renderOnboarding, type OnboardingHandle } from "./onboarding/onboarding.js";
 
 // Event channel names — shared contract between main.ts and widget.ts.
 // (Intra-app only; NOT part of the frozen wire protocol.)
@@ -112,6 +112,7 @@ let presencePref = getPresencePref(localStorage);
 const presence = mountPresence(strip, presencePref);
 let presenceModel = initialPresence(Date.now());
 let presenceTick: ReturnType<typeof setInterval> | undefined;
+let onboarding: OnboardingHandle | undefined;
 
 function renderPresence(): void {
   const view = presenceView(presenceModel, Date.now());
@@ -292,6 +293,8 @@ void listen<unknown>(EV_PRESENCE, (event) => {
 void listen<unknown>(EV_PRESENCE_PREF, (event) => {
   presencePref = parsePresencePref(event.payload);
   presence.setPref(presencePref);
+  // Keep an open onboarding card in step with ⌘. / Settings, so Start saves what is shown.
+  if (currentMode === "onboarding") onboarding?.setPref(presencePref);
   renderPresence();
   resizeToContent();
 });
@@ -367,7 +370,7 @@ function finishOnboardingIfOpen(): void {
 
 async function showOnboarding(): Promise<void> {
   currentMode = "onboarding";
-  renderOnboarding(content, presencePref, {
+  onboarding = renderOnboarding(content, presencePref, {
     onPrefChange: (p) => {
       presencePref = p;
       presence.setPref(p);

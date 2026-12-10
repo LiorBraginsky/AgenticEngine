@@ -45,10 +45,21 @@ export const Speak = z.object({
   turn_id: z.string().min(1).max(100),
   text: z.string().max(20_000),
 });
+/**
+ * The brain session that answers a voice turn: the overlay's `client_session_id` from its
+ * session_start. The daemon follows that reply's text as it streams and starts speaking at the
+ * first finished sentence; the later `speak` adds what was not said yet. Optional: without it
+ * the whole reply is spoken after `speak`.
+ */
+export const TurnLink = z.object({
+  type: z.literal("turn_link"),
+  turn_id: z.string().min(1).max(100),
+  client_session_id: z.string().min(1).max(100),
+});
 /** The overlay flushed its playback queue (after barge-in or a local stop). */
 export const PlaybackStopped = z.object({ type: z.literal("playback_stopped") });
 
-export const ClientMessage = z.discriminatedUnion("type", [VoiceStart, VoiceStop, Mute, Speak, PlaybackStopped]);
+export const ClientMessage = z.discriminatedUnion("type", [VoiceStart, VoiceStop, Mute, Speak, TurnLink, PlaybackStopped]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
 // ── daemon → overlay ─────────────────────────────────────────────────────

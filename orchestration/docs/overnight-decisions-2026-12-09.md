@@ -141,6 +141,25 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
 - **Echo fallback.** If WKWebView echo cancellation fails and the Engine interrupts itself, run the
   daemon with `AGENTIC_VOICE_BARGE_IN=0`.
 
+### Voice latency and push-to-mute (PR stacked on #164, heavy lane, agent-chosen)
+
+- **First sentence speaks while the brain still writes.** The LLM provider publishes reply text
+  deltas to an in-process `ReplyTap` (bounded: 16 replies, 8000 chars, 30 s), keyed by the
+  overlay's `client_session_id`. The overlay sends a new voice-wire message `turn_link` once its
+  `session_start` is out, and the voice session speaks each finished sentence as it arrives (same
+  3-sentence / 400-char budget as before; the final `speak` is deduped against what was said).
+  The frozen protocol is untouched: nothing new on the main socket. Proven by
+  `voice-stream.daemon.test.ts` (real daemon, fake streaming model: audio starts before the
+  reply ends). Real time-to-first-audio on the Mac is **unproven**: Lior should time it live.
+- **Models load at daemon start** when `AGENTIC_VOICE=1` (`AGENTIC_VOICE_PREWARM=0` turns it off),
+  so the first voice turn does not pay the model load.
+- **Push-to-mute `Control+Alt+M`** (global shortcut) and the tray item share one Rust
+  `set_voice_mute`, so the check mark follows. A failed shortcut registration is only logged.
+- **Mic-state seam for the UI thread:** `<html data-voice-mic="off|live|muted">` and a
+  `voice-mic` Tauri event to the widget. Styling belongs to the UI thread.
+- **Known gap (follow-up):** in the packaged `.app` (sidecar, #162) the worker path resolves from
+  `import.meta.dir`, so a compiled daemon will not find `voice_worker.py`. Voice is off by default
+  and dev runs work; bundling the worker is a follow-up.
 - **S2c part 2: ChatGPT sign-in, token storage and refresh, `chatgpt:<model>` vendor.**
   New network-facing capability: a one-shot loopback listener in the `chatgpt-sign-in` CLI
   only, never in the daemon, plus egress to auth.openai.com. It also stores a new kind of user

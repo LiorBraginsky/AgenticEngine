@@ -22,6 +22,30 @@ fn voice_muted(state: tauri::State<'_, VoiceMute>) -> bool {
     state.0.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// voice: the tray's "Mute microphone" item, kept so the mute hotkey can flip its check mark.
+#[derive(Default)]
+struct MuteItem(std::sync::Mutex<Option<CheckMenuItem<tauri::Wry>>>);
+
+/// voice: global push-to-mute. Control+Option+M on macOS (Ctrl+Alt+M elsewhere): rarely taken
+/// by other apps, "M" for mute. It does exactly what the tray item does.
+const MUTE_SHORTCUT: &str = "Control+Alt+M";
+
+/// One place that sets the mute state: the tray click passes the item's new check state, the
+/// hotkey passes None (toggle). The webview gets "voice-mute" (bool) and closes or reopens the mic.
+fn set_voice_mute(app: &tauri::AppHandle, checked: Option<bool>) {
+    let state = app.state::<VoiceMute>();
+    let muted = checked.unwrap_or_else(|| !state.0.load(std::sync::atomic::Ordering::SeqCst));
+    state.0.store(muted, std::sync::atomic::Ordering::SeqCst);
+    if checked.is_none() {
+        if let Ok(guard) = app.state::<MuteItem>().0.lock() {
+            if let Some(item) = guard.as_ref() {
+                let _ = item.set_checked(muted);
+            }
+        }
+    }
+    let _ = app.emit_to("main", "voice-mute", muted);
+}
+
 #[tauri::command]
 fn hide_panel(window: tauri::Window) {
     let _ = window.hide();
@@ -117,6 +141,7 @@ fn open_window(app: tauri::AppHandle, window: tauri::Window, label: String) -> R
 pub fn run() {
     tauri::Builder::default()
         .manage(VoiceMute::default()) // voice: tray mute state (see voice_muted)
+        .manage(MuteItem::default())
         .manage(sidecar::Sidecar::default())
         // Demo-1 fix (cluster 1): the memory window's native x must HIDE, not DESTROY, so
         // "Open Memory…" can re-show the SAME webview every time (a destroyed window makes
@@ -141,10 +166,15 @@ pub fn run() {
                     .parse()
                     .expect("valid accelerator string");
                 let trigger = shortcut.clone();
+                let mute_shortcut: Shortcut = MUTE_SHORTCUT.parse().expect("valid accelerator string");
+                let mute_trigger = mute_shortcut.clone();
                 app.handle().plugin(
                     tauri_plugin_global_shortcut::Builder::new()
                         .with_handler(move |app, sc, event| {
-                            if sc == &trigger && event.state() == ShortcutState::Pressed {
+                            if event.state() != ShortcutState::Pressed {
+                                return;
+                            }
+                            if sc == &trigger {
                                 // Toggle, like a launcher: the hotkey opens the palette, and
                                 // pressing it again while it has focus hides it.
                                 if let Some(win) = app.get_webview_window("main") {
@@ -165,11 +195,17 @@ pub fn run() {
                                         let _ = win.set_focus();
                                     }
                                 }
+                            } else if sc == &mute_trigger {
+                                set_voice_mute(app, None);
                             }
                         })
                         .build(),
                 )?;
                 app.global_shortcut().register(shortcut)?;
+                // Another app may own the mute combo: the tray item still works, so do not fail.
+                if let Err(e) = app.global_shortcut().register(mute_shortcut) {
+                    eprintln!("[voice] mute shortcut {MUTE_SHORTCUT} not registered: {e}");
+                }
             }
 
             // Menu-bar tray: status indicator + "Open Memory…" / "Quit" (ADR-0006 p.4,
@@ -182,7 +218,10 @@ pub fn run() {
             // voice: global mic mute (ADR-0020 privacy rule "global mute in the tray stops the
             // mic immediately"). The check state is the source of truth; each click emits
             // "voice-mute" (bool) to the main window, whose voice controller stops/reopens the mic.
-            let mute_i = CheckMenuItem::with_id(app, "voice_mute", "Mute microphone", true, false, None::<&str>)?;
+            let mute_i = CheckMenuItem::with_id(app, "voice_mute", "Mute microphone", true, false, Some(MUTE_SHORTCUT))?;
+            if let Ok(mut slot) = app.state::<MuteItem>().0.lock() {
+                *slot = Some(mute_i.clone());
+            }
             let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             // "Open at Login" (off by default): offered only for a bundled .app.
             let login = login_item::context();
@@ -221,9 +260,7 @@ pub fn run() {
                     }
                     "voice_mute" => {
                         // The native item has already toggled its own check mark on click.
-                        let muted = mute_i.is_checked().unwrap_or(false);
-                        app.state::<VoiceMute>().0.store(muted, std::sync::atomic::Ordering::SeqCst);
-                        let _ = app.emit_to("main", "voice-mute", muted);
+                        set_voice_mute(app, Some(mute_i.is_checked().unwrap_or(false)));
                     }
                     "quit" => app.exit(0),
                     _ => {}

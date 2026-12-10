@@ -97,11 +97,10 @@ let presencePref = getPresencePref(localStorage);
 // because the presence code below reaches it (a later `let` would be in its dead zone).
 const quickRef: { current?: QuickVoice } = {};
 
-// The main window's native vibrancy is hudWindow (dark), and the quick-voice pill in this same
-// window still uses the dark-only legacy tokens. Until the pill moves to --ds-* (WP5) and the
-// window effect follows macOS appearance, pin this window dark so palette and pill match.
-// The palette itself is ready for light (gallery ?view=panel&theme=light).
-applyTheme("dark");
+// Theme: palette and pill are on --ds-* tokens, so this window takes the Appearance setting
+// (System by default = follows macOS light/dark). The local copy paints the first frame; the
+// Engine's copy and later saves arrive through applyAppearance below.
+applyTheme(getAppearance(localStorage).theme);
 // voice: set at the end of this module. While a voice session is on, the panel never hides
 // (WKWebView may pause mic capture in a hidden window); Escape ends voice first. Declared before
 // the palette, whose command list reads the voice target.
@@ -830,6 +829,7 @@ let appearanceGen = 0;
 const applyAppearance = (a: AppearancePref): void => {
   appearanceGen += 1;
   appearance = setAppearance(localStorage, a);
+  applyTheme(appearance.theme);
 };
 {
   const gen = appearanceGen;

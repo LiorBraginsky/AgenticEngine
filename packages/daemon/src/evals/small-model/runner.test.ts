@@ -10,6 +10,7 @@ import { CASES, cyrillicShare, noLeak, type EvalCase } from "./cases.js";
 import { formatReport, runCase, runEval } from "./runner.js";
 import type { ModelClient, ModelEvent, ModelRequest } from "../../models/types.js";
 import { ZERO_USAGE } from "../../models/types.js";
+import { REMEMBERED_LABEL } from "../../providers/system-prompt.js";
 
 /** Replies per request index: a tool call, then text, etc. */
 function scripted(steps: Array<(req: ModelRequest) => ModelEvent[]>): ModelClient & { requests: ModelRequest[] } {
@@ -130,5 +131,41 @@ describe("small-model eval", () => {
     };
     const runs = await runEval([{ label: "broken", client: broken }], [byId("small-talk")], 1);
     expect(runs[0]!.pass).toBe(false);
+  });
+
+  test("earlier turns of the thread reach the model after the facts", async () => {
+    const m = scripted([() => text("Your sister is Olena.")]);
+    const o = await runCase(byId("multi-turn-recall"), m);
+    const contents = m.requests[0]!.messages.map((x) => ("content" in x ? x.content : ""));
+    expect(contents).toContain("Nice. And something for dessert?");
+    expect(contents.at(-1)).toContain("what's my sister called");
+    // Facts went to the system prompt; only the thread's own turns stay in the messages.
+    expect(contents.some((c) => c.startsWith(REMEMBERED_LABEL))).toBe(false);
+    expect(m.requests[0]!.system).toContain("Olena");
+    expect(byId("multi-turn-recall").grade(o).every((k) => k.pass)).toBe(true);
+  });
+
+  test("long memory: forgetting the wrong one of 20 facts fails", async () => {
+    const c = byId("forget-long-memory");
+    // Ordinal 4 is the user's own past employer, not the brother's (5).
+    const wrong = await runCase(c, scripted([() => tool("memory_forget", { ordinal: 4, expected_text: "previously worked at Grammarly" }), () => text("Done.")]));
+    expect(c.grade(wrong).some((k) => !k.pass)).toBe(true);
+    const right = await runCase(c, scripted([() => tool("memory_forget", { ordinal: 5, expected_text: "brother works at Grammarly too" }), () => text("Done.")]));
+    expect(c.grade(right).every((k) => k.pass)).toBe(true);
+  });
+
+  test("replace: a remember that replaces the old fact passes; keeping both fails", async () => {
+    const c = byId("replace-fact");
+    const replaced = await runCase(c, scripted([() => tool("memory_remember", { fact: "lives in Lviv", replaces_ordinal: 3, expected_text: "lives in Kyiv" }), () => text("Noted, Lviv.")]));
+    expect(replaced.factsAfter).not.toContain("lives in Kyiv");
+    expect(c.grade(replaced).every((k) => k.pass)).toBe(true);
+    const both = await runCase(c, scripted([() => tool("memory_remember", { fact: "lives in Lviv" }), () => text("Noted.")]));
+    expect(c.grade(both).some((k) => k.why === "old city still stored")).toBe(true);
+  });
+
+  test("recall-long-memory: answering with the past employer only fails", async () => {
+    const c = byId("recall-long-memory");
+    expect(c.grade(await runCase(c, scripted([() => text("You work at Grammarly.")]))).some((k) => k.why.startsWith("does not mention Monobank"))).toBe(true);
+    expect(c.grade(await runCase(c, scripted([() => text("You work at Monobank; your brother is at Grammarly.")]))).every((k) => k.pass)).toBe(true);
   });
 });

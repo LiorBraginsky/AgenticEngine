@@ -387,6 +387,7 @@ pub fn run() {
             hide_panel,
             open_window,
             read_auth_token,
+            reset::finish_reset,
             reset::reset_engine,
             restart_daemon,
             set_pill_mode,

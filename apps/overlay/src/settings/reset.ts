@@ -1,16 +1,20 @@
 /**
  * Settings → About → Reset Engine (spec reset-engine.md). Two steps: "Reset Engine…" shows what
  * goes and what stays, then "Erase and restart" asks the app shell (`reset_engine`, no arguments)
- * to wipe and restart. Nothing is deleted from here: the shell decides what is deleted.
+ * to wipe. Only when it did does this page clear localStorage (shared by every window: the
+ * onboarding flag, presence, appearance) and ask the shell to restart (`finish_reset`). Nothing
+ * else is deleted from here: the shell decides what is deleted.
  * DOM via createElement + textContent only.
  */
 import { button, group, row } from "../ui/ds.js";
 
 export interface ResetDeps {
-  /** invoke("reset_engine"): resolves when the shell restarts (or reports what failed). */
+  /** invoke("reset_engine"): the shell stopped the daemon and wiped; resolves with what failed. */
   reset: () => Promise<unknown>;
   /** localStorage.clear(). */
   clearLocal: () => void;
+  /** invoke("finish_reset"): restart the app. */
+  restart: () => Promise<unknown>;
 }
 
 export const GOES = "Settings, memory, conversations, connectors and their sign-ins, onboarding, logs.";
@@ -22,6 +26,7 @@ export function refusalText(err: unknown): string {
   if (code === "foreign-daemon") return "A developer Engine (bun run dev) is running. Stop it, then try again.";
   if (code === "no-data-dir") return "Engine's data folder could not be found safely; nothing was deleted.";
   if (code === "not allowed") return "Only the Settings window can reset Engine.";
+  if (code === "still-running") return "Engine did not stop in time, so nothing was deleted. Engine restarts; try again.";
   return "The reset did not run. Nothing was deleted.";
 }
 
@@ -37,6 +42,7 @@ export function mountReset(host: HTMLElement, deps: ResetDeps): void {
   };
 
   function confirm(): void {
+    note.className = "hint";
     note.textContent = "";
     const go = button("Erase and restart", { kind: "danger", onClick: () => void erase(go, cancel) });
     go.dataset["action"] = "reset-confirm";
@@ -55,25 +61,27 @@ export function mountReset(host: HTMLElement, deps: ResetDeps): void {
   async function erase(go: HTMLButtonElement, cancel: HTMLButtonElement): Promise<void> {
     go.disabled = true;
     cancel.disabled = true;
+    note.className = "hint";
     note.textContent = "Erasing…";
+    let r: unknown;
     try {
-      // localStorage is shared by every window of the app. Clear it here, synchronously, so the
-      // onboarding flag is gone even if the shell's browsing-data clear has not finished when
-      // the app restarts.
-      deps.clearLocal();
-      const r = await deps.reset();
-      // On success the app restarts; if we are still here, say what could not be removed.
-      const failed = typeof r === "object" && r !== null && Array.isArray((r as { failed?: unknown }).failed)
-        ? (r as { failed: unknown[] }).failed.filter((x): x is string => typeof x === "string")
-        : [];
-      note.textContent = failed.length > 0 ? `Restarting. Could not remove: ${failed.join(", ")}.` : "Restarting…";
+      r = await deps.reset();
     } catch (e: unknown) {
-      // A refusal deleted nothing in the shell; the local copies (theme, tab) are rebuilt from
-      // the Engine's settings on the next load.
+      // The shell refused or failed before wiping: this page's own data stays too.
       idle();
       note.className = "hint error";
       note.textContent = refusalText(e);
+      return;
     }
+    // The shell wiped. Clear the windows' shared localStorage now, then restart.
+    deps.clearLocal();
+    const failed = typeof r === "object" && r !== null && Array.isArray((r as { failed?: unknown }).failed)
+      ? (r as { failed: unknown[] }).failed.filter((x): x is string => typeof x === "string")
+      : [];
+    note.textContent = failed.length > 0 ? `Restarting. Could not remove: ${failed.join(", ")}.` : "Restarting…";
+    await deps.restart().catch(() => {
+      note.textContent = "Erased. Quit Engine from the menu bar and open it again.";
+    });
   }
 
   idle();

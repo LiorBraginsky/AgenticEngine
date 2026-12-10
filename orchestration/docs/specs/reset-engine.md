@@ -16,26 +16,29 @@ app, without Terminal.
 
 Settings → About → "Reset Engine…". The first click only shows what goes and what stays. "Erase
 and restart" calls the shell command `reset_engine`, which takes no arguments and is accepted from
-the `settings` window only. The shell:
+the `settings` window only. Only when it has wiped does the page clear localStorage (shared by
+all windows) and call `finish_reset`, which restarts the app. A refusal leaves the page's data
+alone. The shell:
 
 1. Refuses (`foreign-daemon`) if a daemon it did not start listens on 127.0.0.1:7777 (`bun run
    dev`): that daemon would keep the files open and write them back. It refuses (`no-data-dir`) if
    the data dir is unknown, relative, `/` or `$HOME`, or is neither named `.agentic-engine` nor
-   holds the daemon's `auth-token` (an `AGENTIC_DATA_DIR` override could point anywhere).
+   holds the daemon's `auth-token` (an `AGENTIC_DATA_DIR` override could point anywhere). A data dir
+   that is a symlink is refused, and its canonical path must pass the same checks.
 2. Stops its own daemon with `sidecar::stop` (SIGTERM, 10 s grace; the supervisor stops too), so
    nothing writes during the wipe, then waits (up to 5 s) until nothing listens on the port: a
    supervisor caught between its check and a spawn may start a daemon that `adopt` then kills.
+   If something still listens after 5 s, nothing is deleted (`still-running`) and the app restarts,
+   so it is never left without a daemon. If the wipe itself fails unexpectedly, the app restarts too.
 3. Deletes the connectors' Keychain items: service `agentic-engine`, accounts `connector.*`, as
    listed by `security dump-keychain` (attributes only, no `-d`). API keys
    (`ANTHROPIC_API_KEY` …) and the ChatGPT sign-in (`chatgpt.*`) are **kept** (Lior, 2026-12-10:
    "everything except API keys").
 4. Deletes every entry of the data dir except `models/`. Links are removed, never followed.
 5. Removes the "Open at Login" LaunchAgent plist.
-6. The Settings page clears localStorage itself, synchronously, before calling the shell
-   (localStorage is shared by all windows of the app). The shell also clears every webview's
-   browsing data (WKWebsiteDataStore: localStorage holds onboarding done,
+6. The shell clears every webview's browsing data (WKWebsiteDataStore: localStorage holds onboarding done,
    presence, appearance and the Settings tab).
-7. Waits 500 ms (the WebKit clear completes asynchronously), then restarts the app
+7. Returns. The page clears localStorage and calls `finish_reset`, which restarts the app
    (`request_restart`). The new process starts a fresh daemon (new auth token,
    default settings) and shows onboarding.
 

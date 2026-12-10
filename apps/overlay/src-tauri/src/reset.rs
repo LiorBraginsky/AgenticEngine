@@ -113,52 +113,85 @@ fn wipe_connector_keychain(report: &mut Report) {
     };
     for acct in connector_accounts(&dump, SERVICE) {
         // Argument array, no shell; the account name comes from the Keychain's own listing.
-        let ok = Command::new("/usr/bin/security")
-            .args(["delete-generic-password", "-s", SERVICE, "-a", &acct])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
+        // `delete-generic-password` removes the first match only: repeat until none is left
+        // (a copy in another keychain), at most a few times.
+        let delete = || {
+            Command::new("/usr/bin/security")
+                .args(["delete-generic-password", "-s", SERVICE, "-a", &acct])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
+        };
+        let ok = delete();
+        if ok {
+            for _ in 0..4 {
+                if !delete() {
+                    break;
+                }
+            }
+        }
         if !ok {
             report.failed.push(format!("keychain {acct}"));
         }
     }
 }
 
-/// What the Settings window gets back when the reset could not run at all.
+/// Why the reset did not wipe. `ForeignDaemon` and `NoDataDir` are found before anything is
+/// stopped; `StillRunning` after our daemon was stopped (the app is then restarted anyway).
 #[derive(Debug, PartialEq)]
 pub enum Refusal {
     /// A daemon this app did not start (`bun run dev`) owns the data: stop it first.
     ForeignDaemon,
     /// The data dir is unknown or not safe to empty.
     NoDataDir,
+    /// Something still listened on the port after our daemon was stopped: nothing was deleted.
+    StillRunning,
 }
 
-fn refusal_text(r: Refusal) -> String {
+fn refusal_text(r: &Refusal) -> String {
     match r {
         Refusal::ForeignDaemon => "foreign-daemon".into(),
         Refusal::NoDataDir => "no-data-dir".into(),
+        Refusal::StillRunning => "still-running".into(),
     }
 }
 
-/// Stop the daemon, wipe, then restart the app. Blocking: run off the main thread.
-fn run(app: &tauri::AppHandle) -> Result<Report, Refusal> {
+/// The data dir to empty, or a refusal. A symlinked data dir is refused (deleting inside it
+/// would empty the link's target); the canonical path must pass `safe_data_dir` too.
+fn checked_data_dir() -> Result<PathBuf, Refusal> {
     let dir: PathBuf = sidecar::data_dir().map_err(|_| Refusal::NoDataDir)?;
     let home = std::env::var("HOME").ok().map(PathBuf::from);
-    if !safe_data_dir(&dir, home.as_deref(), dir.join("auth-token").is_file()) {
+    if fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(Refusal::NoDataDir);
     }
+    let canon = fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
+    let home_canon = home.as_deref().map(|h| fs::canonicalize(h).unwrap_or_else(|_| h.to_path_buf()));
+    let marker = dir.join("auth-token").is_file();
+    if !safe_data_dir(&dir, home.as_deref(), marker) || !safe_data_dir(&canon, home_canon.as_deref(), marker) {
+        return Err(Refusal::NoDataDir);
+    }
+    Ok(dir)
+}
+
+/// Stop the daemon and wipe. Blocking: run off the main thread. Does not restart the app.
+fn run(app: &tauri::AppHandle) -> Result<Report, Refusal> {
+    let dir = checked_data_dir()?;
+    let home = std::env::var("HOME").ok().map(PathBuf::from);
     // A dev daemon would keep its files open and write them back: refuse instead of half a reset.
     if !app.state::<sidecar::Sidecar>().is_running() && sidecar::daemon_listening(Duration::from_millis(300)) {
         return Err(Refusal::ForeignDaemon);
     }
     // Stops the supervisor too, so the daemon is not restarted while its files go. A supervisor
     // caught between its check and a spawn may still start one (adopt() kills it): wait until
-    // nothing listens on the port before deleting anything.
+    // nothing listens on the port, and delete nothing if something still does.
     sidecar::stop(app);
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while sidecar::daemon_listening(Duration::from_millis(200)) && std::time::Instant::now() < deadline {
+    while sidecar::daemon_listening(Duration::from_millis(200)) {
+        if std::time::Instant::now() >= deadline {
+            return Err(Refusal::StillRunning);
+        }
         std::thread::sleep(Duration::from_millis(100));
     }
 
@@ -180,30 +213,46 @@ fn run(app: &tauri::AppHandle) -> Result<Report, Refusal> {
     Ok(report)
 }
 
-/// Settings → Advanced → Reset Engine. No arguments. On success the app restarts (the call
-/// returns only when something failed or was refused).
+/// Settings → About → Reset Engine, step 1: stop the daemon and wipe. No arguments. Returns what
+/// could not be removed; the page then clears its localStorage and calls `finish_reset`. Once our
+/// daemon was stopped, any failure restarts the app, so it is never left without a daemon.
 #[tauri::command]
 pub async fn reset_engine(app: tauri::AppHandle, window: tauri::Window) -> Result<Report, String> {
     if window.label() != "settings" {
         return Err("not allowed".into());
     }
     let handle = app.clone();
-    let outcome = tauri::async_runtime::spawn_blocking(move || run(&handle)).await.map_err(|e| e.to_string())?;
-    match outcome {
-        Err(r) => Err(refusal_text(r)),
-        Ok(report) => {
+    match tauri::async_runtime::spawn_blocking(move || run(&handle)).await {
+        Ok(Ok(report)) => {
             if !report.failed.is_empty() {
                 eprintln!("[reset] not everything was removed: {:?}", report.failed);
             }
-            // Clearing browsing data is queued on the main thread and finishes asynchronously
-            // (WKWebsiteDataStore); the Settings page has already cleared localStorage itself.
-            // Give the store a moment before the process goes.
-            std::thread::sleep(Duration::from_millis(500));
-            // Start fresh: the new process starts the daemon and shows onboarding.
-            app.request_restart();
             Ok(report)
         }
+        Ok(Err(r)) => {
+            if r == Refusal::StillRunning {
+                app.request_restart();
+            }
+            Err(refusal_text(&r))
+        }
+        Err(e) => {
+            // run() panicked, perhaps after stopping the daemon: start over in a fresh process.
+            eprintln!("[reset] failed: {e}");
+            app.request_restart();
+            Err("failed".into())
+        }
     }
+}
+
+/// Step 2, after the page cleared its localStorage: restart into a fresh app (new daemon,
+/// onboarding). Settings window only; does nothing else.
+#[tauri::command]
+pub fn finish_reset(app: tauri::AppHandle, window: tauri::Window) -> Result<(), String> {
+    if window.label() != "settings" {
+        return Err("not allowed".into());
+    }
+    app.request_restart();
+    Ok(())
 }
 
 #[cfg(test)]
@@ -280,9 +329,18 @@ attributes:
         assert!(!safe_data_dir(Path::new("rel/.agentic-engine"), Some(home), true));
     }
 
+    /// Removes the temp dir even when an assertion fails.
+    struct TempDir(PathBuf);
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
     fn removes_entries_but_keeps_models() {
-        let dir = std::env::temp_dir().join(format!("reset-test-{}", std::process::id()));
+        let guard = TempDir(std::env::temp_dir().join(format!("reset-test-{}", std::process::id())));
+        let dir = guard.0.clone();
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("models/e5")).unwrap();
         fs::create_dir_all(dir.join("threads")).unwrap();
@@ -295,6 +353,5 @@ attributes:
         assert!(dir.join("models/e5/model.onnx").exists());
         assert!(!dir.join("threads").exists());
         assert!(!dir.join("settings.json").exists());
-        fs::remove_dir_all(&dir).unwrap();
     }
 }

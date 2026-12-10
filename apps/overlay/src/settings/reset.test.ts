@@ -13,9 +13,14 @@ function mount(reset: () => Promise<unknown>) {
   document.body.appendChild(host);
   let calls = 0;
   let cleared = 0;
-  mountReset(host, { reset: () => { calls++; return reset(); }, clearLocal: () => { cleared++; } });
+  let restarts = 0;
+  mountReset(host, {
+    reset: () => { calls++; return reset(); },
+    clearLocal: () => { cleared++; },
+    restart: () => { restarts++; return new Promise(() => { /* the app restarts */ }); },
+  });
   const click = (action: string) => host!.querySelector<HTMLButtonElement>(`[data-action=${action}]`)!.click();
-  return { click, calls: () => calls, cleared: () => cleared, host: host };
+  return { click, calls: () => calls, cleared: () => cleared, restarts: () => restarts, host: host };
 }
 
 test("nothing is erased by the first click: it only shows what goes and what stays", () => {
@@ -30,15 +35,21 @@ test("nothing is erased by the first click: it only shows what goes and what sta
   expect(m.host.querySelector("[data-action=reset-start]")).not.toBeNull();
 });
 
-test("Erase and restart asks the shell once and disables the buttons", async () => {
-  const m = mount(() => new Promise(() => { /* the app restarts: never resolves */ }));
+test("Erase and restart asks the shell once and disables the buttons; local data waits for the wipe", async () => {
+  let finish: (v: unknown) => void = () => undefined;
+  const m = mount(() => new Promise((res) => { finish = res; }));
   m.click("reset-start");
   m.click("reset-confirm");
   await flush();
   expect(m.calls()).toBe(1);
-  expect(m.cleared()).toBe(1);
+  expect(m.cleared()).toBe(0);
   expect(m.host.querySelector<HTMLButtonElement>("[data-action=reset-confirm]")!.disabled).toBe(true);
   expect(m.host.querySelector("[data-reset-note]")?.textContent).toBe("Erasing…");
+  finish({ failed: [] });
+  await flush();
+  expect(m.cleared()).toBe(1);
+  expect(m.restarts()).toBe(1);
+  expect(m.host.querySelector("[data-reset-note]")?.textContent).toBe("Restarting…");
 });
 
 test("a refusal is explained and nothing else happens", async () => {
@@ -48,6 +59,12 @@ test("a refusal is explained and nothing else happens", async () => {
   await flush();
   expect(m.host.querySelector("[data-reset-note]")?.textContent).toBe(refusalText("foreign-daemon"));
   expect(m.host.querySelector("[data-action=reset-start]")).not.toBeNull();
+  // A refusal deleted nothing, so this page's data stays too, and the app does not restart.
+  expect(m.cleared()).toBe(0);
+  expect(m.restarts()).toBe(0);
+  // A second try is not styled as an error.
+  m.click("reset-start");
+  expect(m.host.querySelector("[data-reset-note]")?.className).toBe("hint");
   expect(refusalText(new Error("x"))).toBe("The reset did not run. Nothing was deleted.");
 });
 

@@ -232,6 +232,9 @@ function buildFixHint(name: ApiKeyName, reason: "missing" | "acl_denied" | "cli_
 
 /** Keyed by Keychain service + account, so a test namespace never serves (or poisons) production. */
 const _memo = new Map<string, ResolveSuccess>();
+/** The failure reason last logged per item: the settings screen polls key status, so one missing
+ *  key logged on every poll buried the daemon log (60 lines on Lior's Mac, 2026-12-10). */
+const _loggedFailure = new Map<string, string>();
 
 function memoKey(name: ApiKeyName, opts: Pick<ResolveOpts, "service" | "account">): string {
   return `${opts.service ?? KEYCHAIN_SERVICE}\u0000${opts.account ?? name}`;
@@ -243,6 +246,7 @@ function memoKey(name: ApiKeyName, opts: Pick<ResolveOpts, "service" | "account"
  */
 export function _resetMemo(): void {
   _memo.clear();
+  _loggedFailure.clear();
 }
 
 /**
@@ -251,6 +255,7 @@ export function _resetMemo(): void {
  */
 export function forgetResolved(name: ApiKeyName, opts: Pick<ResolveOpts, "service" | "account"> = {}): void {
   _memo.delete(memoKey(name, opts));
+  _loggedFailure.delete(memoKey(name, opts));
 }
 
 // ── Public resolver ───────────────────────────────────────────────────────
@@ -279,6 +284,7 @@ export function resolveSecret(name: ApiKeyName, opts: ResolveOpts = {}): Resolve
   if (keychainResult.ok) {
     const success: ResolveSuccess = { ok: true, key: keychainResult.value, source: "keychain" };
     _memo.set(key, success);
+    _loggedFailure.delete(key);
     console.log(`[cloud-secrets] resolved ${name} source=keychain`);
     return success;
   }
@@ -298,7 +304,10 @@ export function resolveSecret(name: ApiKeyName, opts: ResolveOpts = {}): Resolve
   const reason = keychainResult.reason;
   const triedStores = buildTriedStores();
   const fixHint = buildFixHint(name, reason);
-  console.error(`[cloud-secrets] ${name} resolution failed reason=${reason}`);
+  if (_loggedFailure.get(key) !== reason) {
+    _loggedFailure.set(key, reason);
+    console.error(`[cloud-secrets] ${name} resolution failed reason=${reason} (logged once until it changes)`);
+  }
 
   return { ok: false, reason, triedStores, fixHint };
 }

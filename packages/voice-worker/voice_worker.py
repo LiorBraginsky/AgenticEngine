@@ -618,6 +618,14 @@ class RealModels:
                 fallback = failed.get(model_id)
                 if fallback is not None:
                     self.tts_by_lang[lang] = fallback  # tts_ids stays unset: the next load retries
+                    # One warning per language, so the daemon knows every language `say` speaks.
+                    out.event(
+                        "warning",
+                        message=f"{model_id} failed to load; using macos-say for {lang}",
+                        model=model_id,
+                        lang=lang,
+                        fallback="macos-say",
+                    )
                 continue
             self.tts_by_lang[lang], self.tts_ids[lang] = engine, model_id
         return degraded
@@ -632,10 +640,11 @@ class RealModels:
                 out.event(
                     "warning",
                     message=f"{model_id} failed to load ({why}) and macOS say is unavailable; no voice for {lang}",
+                    model=model_id,
+                    lang=lang,
                 )
                 return None
             self.tts_by_model["macos-say"] = engine
-        out.event("warning", message=f"{model_id} failed to load ({why}); using macos-say for {lang}")
         return engine
 
     def _need(self, model: Any, name: str) -> Any:

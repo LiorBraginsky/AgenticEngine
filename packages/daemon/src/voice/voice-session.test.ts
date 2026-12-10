@@ -822,3 +822,45 @@ describe("VoiceSession: Claude Code as Engine's tool (spec engine-claude-code-to
     expect(out.some((m) => m.type === "turn_retracted")).toBe(false);
   });
 });
+
+// Lior's live test 2026-12-10: nothing said which model heard a turn or which voice spoke it,
+// and a voice that failed to load fell back to macOS say silently (the worker's warning was dropped).
+describe("turn trace — who heard and who spoke", () => {
+  test("records the STT model, the voice asked for, and the stand-in when that voice failed to load", async () => {
+    const worker = new FakeWorker();
+    const tap = new ReplyTap();
+    const trace: import("../turn-trace.js").TraceEntry[] = [];
+    const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, stt: "parakeet-tdt-0.6b-v3-uk", tts: { uk: "zonos3-mini", en: "zonos3-mini", ru: "zonos3-mini" } };
+    const hub = new VoiceHub({ createWorker: () => worker, idleMs: 0, replies: tap, settings: () => settings, trace: { record: (e) => void trace.push(e) } });
+    const sent: ServerMessage[] = [];
+    const ws = { data: {}, send: (d: string | Uint8Array) => (typeof d === "string" && sent.push(JSON.parse(d) as ServerMessage), 1) };
+    const tick = async () => {
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    };
+    try {
+      hub.message(ws, JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+      const deadline = Date.now() + 2000;
+      while (!sent.some((m) => m.type === "voice_state" && m.state === "listening") && Date.now() < deadline) await Promise.resolve();
+      worker.emit({ ev: "warning", message: "zonos3-mini failed to load; using macos-say for en", model: "zonos3-mini", lang: "en", fallback: "macos-say" });
+      expect(trace).toContainEqual({ kind: "voice-warning", message: "zonos3-mini failed to load; using macos-say for en" });
+
+      hub.message(ws, new Uint8Array(new Int16Array(16 * VAD_FRAME).fill(9000).buffer));
+      hub.message(ws, new Uint8Array(new Int16Array(10 * VAD_FRAME).buffer));
+      while (!sent.some((m) => m.type === "user_turn") && Date.now() < deadline) await tick();
+      const turn = sent.find((m) => m.type === "user_turn") as { turn_id: string };
+      expect(trace).toContainEqual({ kind: "heard", stt: "parakeet-tdt-0.6b-v3-uk", lang: "en" });
+
+      hub.message(ws, JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: "c1" }));
+      tap.publish("c1", { type: "delta", text: "Hello there. Sec" });
+      await tick();
+      expect(trace).toContainEqual({ kind: "spoke", tts: "zonos3-mini", lang: "en", fallback: "macos-say" });
+
+      // Once the voice loads after all, it is no longer reported as replaced.
+      worker.emit({ ev: "loaded", model: "zonos3-mini" });
+      expect(hub.fallbackFor("en", "zonos3-mini")).toBeUndefined();
+    } finally {
+      hub.close(ws);
+      hub.stop();
+    }
+  });
+});

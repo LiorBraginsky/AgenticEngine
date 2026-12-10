@@ -451,17 +451,24 @@ function resetConversation(): void {
  */
 async function startRitual(runId: string): Promise<boolean> {
   if (inFlight) return false;
-  resetConversation();
+  // Bind first, reset after: a failed start leaves the current conversation as it was.
   const threadId = crypto.randomUUID();
   const opening = await ritualsApi.start(runId, threadId);
   if (opening === undefined || inFlight) {
     void ritualsPanel.refresh();
     return false;
   }
+  resetConversation();
   currentThreadId = threadId;
   void submitText(opening);
   return true;
 }
+
+// While the rituals view is on screen it stays fresh (drafts land in the background).
+const RITUALS_POLL_MS = 15_000;
+setInterval(() => {
+  if (paletteVisible && palette.view() === "rituals") void ritualsPanel.refresh();
+}, RITUALS_POLL_MS);
 
 // ---------------------------------------------------------------------------
 // In-flight guard — prevents double-Enter opening a second session (6.5a)

@@ -103,7 +103,11 @@ const SetInput = z.object({
 
 /** ISO date-time (local when no zone) → epoch ms; undefined when it does not parse. */
 export function parseDue(raw: string): number | undefined {
-  const t = Date.parse(raw.trim());
+  const s = raw.trim();
+  // A date alone is read as local 09:00 (Date.parse would read it as UTC midnight).
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (dateOnly) return new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]), 9, 0).getTime();
+  const t = Date.parse(s);
   return Number.isFinite(t) ? t : undefined;
 }
 

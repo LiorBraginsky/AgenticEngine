@@ -145,7 +145,13 @@ async function route(req: Request, deps: RitualsHttpDeps): Promise<Response> {
     return r.ok ? Response.json({ ok: true, ritual: r.value }) : bad(r.error);
   }
   if (a === "rituals" && b === "runs" && c !== undefined && (d === "start" || d === "skip")) {
-    if (d === "skip") return store.getRun(c) && store.setRunStatus(c, "skipped") ? Response.json({ ok: true }) : notFound();
+    if (d === "skip") {
+      const run = store.getRun(c);
+      if (!run) return notFound();
+      if (run.status !== "due" && run.status !== "missed") return Response.json({ error: "not_skippable" }, { status: 409 });
+      store.setRunStatus(c, "skipped");
+      return Response.json({ ok: true });
+    }
     const p = StartBody.safeParse(body);
     if (!p.success) return bad("thread_id_required");
     const run = store.startRun(c, p.data.threadId, now);

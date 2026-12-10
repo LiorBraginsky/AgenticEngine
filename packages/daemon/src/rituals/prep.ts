@@ -48,8 +48,10 @@ export class PrepWorker {
     return this.running;
   }
 
-  stop(): void {
+  /** No new job starts; resolves when the one in flight (if any) has written its end state. */
+  stop(): Promise<void> {
     this.stopped = true;
+    return this.running ?? Promise.resolve();
   }
 
   private async drain(): Promise<void> {
@@ -60,9 +62,12 @@ export class PrepWorker {
       if (!job) return;
       store.setPrep(job.id, "running", null, this.now());
       const result = await this.runOne(job);
-      // The user may have closed or deleted it meanwhile: then the draft is dropped.
+      // Always an end state. Closed meanwhile: the draft is dropped (a reopen shows no stale "preparing").
       const cur = store.getCommitment(job.id);
-      if (cur && cur.status === "open") store.setPrep(job.id, result.ok ? "ready" : "failed", result.ok ? result.text : null, this.now());
+      if (cur) {
+        if (cur.status !== "open") store.setPrep(job.id, "none", null, this.now());
+        else store.setPrep(job.id, result.ok ? "ready" : "failed", result.ok ? result.text : null, this.now());
+      }
       if (job.runId) await this.maybeHandoff(job.runId);
     }
   }

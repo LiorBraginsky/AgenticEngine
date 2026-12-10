@@ -56,8 +56,16 @@ export function createRitualsPanel(deps: RitualsPanelDeps): RitualsPanel {
       control: actions(
         button("Done", { kind: "plain", onClick: act(() => deps.api.setCommitment(c.id, { status: "done" })) }),
         button("Drop", { kind: "plain", onClick: act(() => deps.api.setCommitment(c.id, { status: "dropped" })) }),
+        deleteButton(c),
       ),
     });
+  }
+
+  /** Delete for good (the commitment and its draft leave rituals.sqlite). */
+  function deleteButton(c: CommitmentView): HTMLButtonElement {
+    const b = button("Delete", { kind: "plain", onClick: act(() => deps.api.deleteCommitment(c.id)) });
+    b.setAttribute("aria-label", `Delete “${c.text}”`);
+    return b;
   }
 
   function draftRow(c: CommitmentView): HTMLElement {
@@ -68,6 +76,7 @@ export function createRitualsPanel(deps: RitualsPanelDeps): RitualsPanel {
       control: actions(
         button("Copy", { kind: "primary", onClick: () => { deps.copy(c.prepResult ?? ""); void deps.api.setCommitment(c.id, { seen: true }); } }),
         button("Done", { kind: "plain", onClick: act(() => deps.api.setCommitment(c.id, { status: "done", seen: true })) }),
+        deleteButton(c),
       ),
     });
     const draft = el("pre", "rt-draft", c.prepResult ?? "");
@@ -111,7 +120,10 @@ export function createRitualsPanel(deps: RitualsPanelDeps): RitualsPanel {
             row({
               label: c.text,
               sub: c.status === "done" ? "Done" : "Dropped",
-              control: actions(button("Reopen", { kind: "plain", onClick: act(() => deps.api.setCommitment(c.id, { status: "open" })) })),
+              control: actions(
+                button("Reopen", { kind: "plain", onClick: act(() => deps.api.setCommitment(c.id, { status: "open" })) }),
+                deleteButton(c),
+              ),
             }),
           ),
         ),

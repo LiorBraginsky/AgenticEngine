@@ -711,7 +711,7 @@ export function startDaemon(
     embeddingDrain.stop();
     idleConsolidator.stop(); // a pending idle distill is dropped; the closing sockets' dismiss distills
     ritualScheduler.stop();
-    prepWorker.stop(); // a running prep finishes its model call; nothing new starts
+    const prepDone = prepWorker.stop(); // a running prep finishes its model call; nothing new starts
     unsubscribeSettings();
     engineTools.claudeCode?.stop(); // engine-claude-code-tool: first, so a stopping runner starts no summary
     claudeCodeBridge.stop(); // claude-code-voice-bridge: close the channel socket
@@ -724,6 +724,8 @@ export function startDaemon(
     // Closing the sockets starts each one's dismiss (persist + distill, ADR-0012); a process
     // exit right after stop() must not cut it off.
     await settlePending(pendingDismisses);
+    await prepDone;
+    ritualStore.close();
   };
   return server;
 }

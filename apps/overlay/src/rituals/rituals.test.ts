@@ -63,6 +63,10 @@ test("panel: due ritual with Start/Skip, draft as text (never HTML), open and cl
   expect(calls).toContain('set c1 {"seen":true}');
   expect(calls).toContain('set c2 {"status":"dropped"}');
   expect(calls).toContain("skip run1");
+  // Every commitment row (open, draft, closed) can be deleted for good.
+  expect(buttons(root, "Delete").length).toBe(4); // 3 commitments + 1 ritual
+  buttons(root, "Delete")[0]!.click();
+  expect(calls).toContain("delete c1");
 });
 
 test("panel: empty state hint, and an unreachable Engine shows a status line", async () => {

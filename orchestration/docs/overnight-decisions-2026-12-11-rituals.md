@@ -22,3 +22,13 @@ overnight.
 3. Back in "Rituals & commitments": both are **Open**; within a minute the Dana one moves to
    **Drafts ready** with a draft; **Copy** works; **Done** moves it to "Closed today".
 4. In any later conversation ask "what did I promise?" → Engine lists them.
+
+## Review fixes (separate review, 3 blockers → fixed)
+- Prep never stays "running": closed mid-prep → no draft; a cut-off prep is re-queued at start.
+- Commitments and drafts have Delete in every row of the view.
+- Test DBs closed; the daemon awaits the prep in flight, then closes rituals.sqlite on stop.
+- Also: start is idempotent for the same thread, skip only for due/missed runs, duplicate ritual
+  names refused, a date-only due is local 09:00, the view refreshes every 15 s while shown, Start
+  binds the run before it resets the conversation.
+- Known, not fixed: every brain turn now declares the rituals tools (more tokens per turn, tool
+  rounds only when the model calls them). Watch voice latency in the live test.

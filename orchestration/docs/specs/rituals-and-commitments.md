@@ -88,7 +88,7 @@ retried in a loop. New stored user data (commitments, drafts): visible, closable
 the overlay; removed by Reset Engine with the data dir.
 
 ### 6. HTTP (`/rituals*`, `/commitments*`) — Host guard + Origin allowlist + bearer token on every
-route, JSON bodies ≤ 64 KB, zod-parsed.
+route, JSON bodies ≤ 16 KB, zod-parsed.
 GET and POST only (the CORS preflight allows nothing else).
 `GET /rituals` (rituals, due runs, open commitments + those closed in the last 24 h, drafts) ·
 `POST /rituals` (create) · `POST /rituals/:id` (update) · `POST /rituals/:id/delete` ·
@@ -116,7 +116,11 @@ thread from POST start; done rule (§1, §3). Non-blocking: no PATCH/DELETE (§6
 card/palette only (Brief); overlay actions built here (§7).
 
 ## Risks / open
-- Clock changes and DST: the window logic uses wall-clock occurrences; a skipped hour creates no
-  run, a repeated hour may not duplicate (unique key on the timestamp).
+- Clock changes and DST: wall-clock occurrences; a time in a skipped hour fires at the first valid
+  minute after it (JS Date rolls forward); a repeated hour fires once (unique key on the timestamp).
+- Reminders are marked sent when offered; while no proactivity port is wired the offer is dropped,
+  so an overdue commitment shows only in the palette view (its due time is visible there).
+- A prep cut off by a quit is queued again when the store opens; a commitment closed mid-prep gets
+  no draft.
 - Proactivity port is another thread's work; until it lands, rituals show only when the user opens
   the palette.

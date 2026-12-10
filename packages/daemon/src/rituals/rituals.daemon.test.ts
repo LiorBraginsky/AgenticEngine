@@ -111,6 +111,9 @@ test("ritual end to end: due → start on a fresh thread → guided turn saves c
     const threadId = crypto.randomUUID();
     const started = (await (await fetch(`${base}/rituals/runs/${runId}/start`, { method: "POST", headers: auth, body: JSON.stringify({ threadId }) })).json()) as { opening: string };
     expect(started.opening).toBe("▶ Close the day");
+    // A lost reply can be retried; a started run cannot be skipped.
+    expect((await fetch(`${base}/rituals/runs/${runId}/start`, { method: "POST", headers: auth, body: JSON.stringify({ threadId }) })).status).toBe(200);
+    expect((await fetch(`${base}/rituals/runs/${runId}/skip`, { method: "POST", headers: auth, body: "{}" })).status).toBe(409);
 
     await turn(port, token, started.opening, threadId);
     expect(brain.requests[0]!.system).toContain("Ritual in progress");

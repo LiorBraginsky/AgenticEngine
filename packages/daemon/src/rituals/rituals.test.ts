@@ -1,14 +1,22 @@
-import { test, expect, describe } from "bun:test";
+import { test, expect, describe, afterEach } from "bun:test";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
 import type { ProactiveOffer, ProactivityPort } from "../proactivity/types.js";
 import type { EngineToolTurn } from "../providers/engine-tools.js";
 import { LIMITS, RUN_ACTIVE_MS, SqliteRitualStore } from "./store.js";
 import { GRACE_MS, RitualScheduler, occurrencesBetween } from "./scheduler.js";
-import { COMMITMENTS_SAVE, COMMITMENTS_UPDATE, RITUALS_SET, RitualTools } from "./tools.js";
+import { COMMITMENTS_SAVE, COMMITMENTS_UPDATE, RITUALS_SET, RitualTools, parseDue } from "./tools.js";
 import { PrepWorker, type PrepPermission } from "./prep.js";
 
 const at = (y: number, mo: number, d: number, h: number, mi: number): number => new Date(y, mo - 1, d, h, mi).getTime();
-const memStore = (): SqliteRitualStore => new SqliteRitualStore({ path: ":memory:" });
+const opened: SqliteRitualStore[] = [];
+const memStore = (): SqliteRitualStore => {
+  const s = new SqliteRitualStore({ path: ":memory:" });
+  opened.push(s);
+  return s;
+};
+afterEach(() => {
+  for (const s of opened.splice(0)) s.close();
+});
 
 function recorder(): { port: ProactivityPort; offers: ProactiveOffer[] } {
   const offers: ProactiveOffer[] = [];
@@ -173,6 +181,11 @@ describe("scheduler", () => {
 });
 
 describe("tools", () => {
+  test("parseDue: a date alone is local 09:00; junk is undefined", () => {
+    expect(parseDue("2026-12-11")).toBe(new Date(2026, 11, 11, 9, 0).getTime());
+    expect(parseDue("tomorrow-ish")).toBeUndefined();
+  });
+
   const setup = (now = 5_000) => {
     const s = memStore();
     let queued = 0;
@@ -245,6 +258,69 @@ describe("tools", () => {
     expect(mine).toContain('"wrap up work"');
     expect(mine).toContain("commitments_save");
     expect(tools.promptSection("t-ritual", false)).not.toContain("commitments_save");
+  });
+});
+
+describe("prep recovery and edge cases", () => {
+  test("a commitment closed while its draft is written ends with no draft; a reopen shows no stale prep", async () => {
+    const s = memStore();
+    const c = s.addCommitment({ text: "x", dueAt: null, runId: null, prepare: true }, 1);
+    if (!c.ok) throw new Error("setup");
+    const model = textModel(() => {
+      s.updateCommitment(c.value.id, { status: "done" }, 2); // the user presses Done mid-call
+      return "draft";
+    });
+    const w = new PrepWorker({ store: s, model: () => model.client, permission: () => "armed", proactivity: () => recorder().port });
+    await w.kick();
+    s.updateCommitment(c.value.id, { status: "open" }, 3);
+    expect(s.getCommitment(c.value.id)).toMatchObject({ prepStatus: "none", prepResult: null });
+  });
+
+  test("a prep cut off by a quit is queued again when the store opens; stop waits for the job in flight", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = mkdtempSync(join(tmpdir(), "rituals-store-"));
+    try {
+      const a = new SqliteRitualStore({ dataDir: dir });
+      const c = a.addCommitment({ text: "y", dueAt: null, runId: null, prepare: true }, 1);
+      if (!c.ok) throw new Error("setup");
+      a.setPrep(c.value.id, "running", null, 2);
+      a.close();
+      const b = new SqliteRitualStore({ dataDir: dir });
+      expect(b.getCommitment(c.value.id)?.prepStatus).toBe("queued");
+      let release!: () => void;
+      const gate = new Promise<void>((r) => { release = r; });
+      const slow: ModelClient = {
+        ref: { provider: "fake", model: "m" },
+        capabilities: { tools: false, streaming: true, promptCaching: false },
+        async *stream(): AsyncIterable<ModelEvent> {
+          await gate;
+          yield { type: "text", delta: "late draft" };
+          yield { type: "done", stopReason: "end", usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } };
+        },
+      };
+      const w = new PrepWorker({ store: b, model: () => slow, permission: () => "armed", proactivity: () => recorder().port });
+      void w.kick();
+      const stopped = w.stop();
+      release();
+      await stopped;
+      expect(b.getCommitment(c.value.id)?.prepStatus).toBe("ready");
+      b.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("start is idempotent for the same thread; skip only for due runs; duplicate ritual names are refused", () => {
+    const s = memStore();
+    const r = s.createRitual({ name: "A", times: ["10:00"] }, 1);
+    if (!r.ok) throw new Error("setup");
+    expect(s.createRitual({ name: "a", times: ["11:00"] }, 1)).toEqual({ ok: false, error: "name_taken" });
+    const run = s.insertRun(r.value.id, 1000, "due")!;
+    expect(s.startRun(run.id, "t1", 2000)?.status).toBe("started");
+    expect(s.startRun(run.id, "t1", 2001)?.threadId).toBe("t1");
+    expect(s.startRun(run.id, "t2", 2002)).toBeUndefined();
   });
 });
 

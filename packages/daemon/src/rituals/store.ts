@@ -186,6 +186,8 @@ export class SqliteRitualStore implements RitualStore {
         reminded INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `);
+    // A prep cut off by a quit or crash would show "preparing" forever: queue it again.
+    this.db.exec("UPDATE commitments SET prep_status = 'queued' WHERE prep_status = 'running'");
   }
 
   listRituals(): Ritual[] {
@@ -206,6 +208,7 @@ export class SqliteRitualStore implements RitualStore {
     const n = normaliseRitual(input);
     if (!n.ok) return n;
     if (this.listRituals().length >= LIMITS.ritualsMax) return { ok: false, error: "too_many_rituals" };
+    if (this.findRitualByName(n.value.name)) return { ok: false, error: "name_taken" };
     const id = crypto.randomUUID();
     this.db
       .query("INSERT INTO rituals (id, name, purpose, times, days, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
@@ -216,6 +219,10 @@ export class SqliteRitualStore implements RitualStore {
   updateRitual(id: string, patch: Partial<RitualInput>, now: number): StoreResult<Ritual> {
     const cur = this.getRitual(id);
     if (!cur) return { ok: false, error: "not_found" };
+    if (patch.name !== undefined) {
+      const other = this.findRitualByName(patch.name);
+      if (other && other.id !== id) return { ok: false, error: "name_taken" };
+    }
     const n = normaliseRitual({
       name: patch.name ?? cur.name,
       purpose: patch.purpose ?? cur.purpose,
@@ -262,7 +269,10 @@ export class SqliteRitualStore implements RitualStore {
   startRun(id: string, threadId: string, now: number): RitualRun | undefined {
     const tx = this.db.transaction(() => {
       const run = this.getRun(id);
-      if (!run || (run.status !== "due" && run.status !== "missed" && run.status !== "skipped")) return undefined;
+      if (!run || !this.getRitual(run.ritualId)) return undefined;
+      // Idempotent: a retry of the same start (lost reply) succeeds.
+      if (run.status === "started" && run.threadId === threadId) return run;
+      if (run.status !== "due" && run.status !== "missed" && run.status !== "skipped") return undefined;
       this.db.query("UPDATE ritual_runs SET status = 'done' WHERE status = 'started'").run();
       this.db.query("UPDATE ritual_runs SET status = 'started', started_at = ?, thread_id = ? WHERE id = ?").run(now, threadId, id);
       return this.getRun(id);

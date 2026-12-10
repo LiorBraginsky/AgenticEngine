@@ -46,3 +46,11 @@ Lior was asleep and asked agents to decide alone. Review these later.
   `AGENTIC_VOICE_WORKER_CMD`), and the daemon's PATH gains `~/.local/bin` for uv's own
   installer. Agreed with the voice thread, which owns the on/off switch (settings field after
   PR 167). Unproven on macOS until that switch exists; meanwhile the runbook's dev-daemon route.
+- **macOS CI build of the `.app`** (`.github/workflows/app-build.yml`, fourth PR, Lior merges it
+  because it edits `.github/`): builds the unsigned `.app` on `macos-latest`, checks that the
+  daemon, ort runtime and voice worker are inside, smoke-tests the bundled daemon (listens, mints
+  the token, exits on SIGTERM) and the Engine examples server, and uploads a zip (7 days). Not a
+  required check, since macOS runners can queue for a long time; runs on demand, on pushes to
+  `main` touching the app/daemon, and on PRs touching packaging. Read-only token, no secrets, no
+  signing; actions pinned to the same SHAs as `ci.yml` plus `upload-artifact` v7.0.2. Also
+  scrubbed: an inherited `AGENTIC_VOICE_WORKER_CMD` no longer reaches the bundled daemon (PR 176).

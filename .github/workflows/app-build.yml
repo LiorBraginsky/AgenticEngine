@@ -1,0 +1,101 @@
+# Builds the unsigned macOS .app (`bun run build:app`) and smoke-tests the bundled daemon.
+# Not a required check: macOS runners have been slow to be assigned (see ci.yml), so this must
+# never block a merge. Runs on demand, on pushes to main that touch the app or the daemon,
+# and on PRs that touch the packaging itself.
+# Guardrails (CLAUDE.md): actions pinned to full SHAs, read-only token, no secrets, no signing.
+name: App build (macOS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "apps/overlay/**"
+      - "packages/daemon/**"
+      - "packages/protocol/**"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/app-build.yml"
+  pull_request:
+    paths:
+      - "apps/overlay/src-tauri/**"
+      - "packages/daemon/scripts/build-sidecar*.ts"
+      - "packages/daemon/src/lifecycle.ts"
+      - "apps/overlay/package.json"
+      - "package.json"
+      - ".github/workflows/app-build.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUN_VERSION: "1.4.4"
+
+jobs:
+  build-app:
+    name: Build .app (unsigned) + daemon smoke test
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/overlay/src-tauri
+      - run: bun install --frozen-lockfile
+      - name: bun run build:app
+        run: bun run build:app
+      - name: The .app contains the daemon, the ort runtime and the voice worker
+        run: |
+          APP=apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
+          test -x "$APP/Contents/MacOS/overlay"
+          test -x "$APP/Contents/MacOS/agentic-daemon"
+          test -f "$APP/Contents/Resources/ort-wasm/ort-wasm-simd-threaded.wasm"
+          test -f "$APP/Contents/Resources/ort-wasm/ort-wasm-simd-threaded.mjs"
+          test -f "$APP/Contents/Resources/voice-worker/voice_worker.py"
+          codesign --verify --verbose=2 "$APP/Contents/MacOS/agentic-daemon"
+      - name: Smoke test the bundled daemon (listens, mints a token, stops on SIGTERM)
+        run: |
+          APP=apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
+          export AGENTIC_DATA_DIR="$RUNNER_TEMP/agentic-data"
+          export EMBEDDING_PROVIDER=none
+          # No Keychain on a CI runner: skip the cloud memory key lookup; mock LLM, no API key.
+          export MEMORY_PROVIDER=dumb-tail
+          export LLM_PROVIDER=mock
+          mkdir -p "$AGENTIC_DATA_DIR"
+          "$APP/Contents/MacOS/agentic-daemon" > "$RUNNER_TEMP/daemon.log" 2>&1 &
+          PID=$!
+          for _ in $(seq 1 100); do
+            grep -q "listening on" "$RUNNER_TEMP/daemon.log" && break
+            sleep 0.2
+          done
+          grep "listening on" "$RUNNER_TEMP/daemon.log" || { cat "$RUNNER_TEMP/daemon.log"; exit 1; }
+          test -s "$AGENTIC_DATA_DIR/auth-token"
+          kill -TERM "$PID"
+          wait "$PID"
+          grep "shutting down (SIGTERM)" "$RUNNER_TEMP/daemon.log"
+      - name: Engine examples server runs from the compiled daemon
+        run: |
+          APP=apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' \
+            | "$APP/Contents/MacOS/agentic-daemon" --engine-examples-server \
+            | grep -q '"focus_timer"'
+      - name: Zip the .app
+        run: |
+          cd apps/overlay/src-tauri/target/release/bundle/macos
+          ditto -c -k --keepParent overlay.app "$RUNNER_TEMP/overlay-macos-unsigned.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: overlay-macos-unsigned
+          path: ${{ runner.temp }}/overlay-macos-unsigned.zip
+          retention-days: 7
+          if-no-files-found: error

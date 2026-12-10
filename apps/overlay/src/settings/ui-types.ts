@@ -1,4 +1,4 @@
-import type { EngineSettings } from "./types.js";
+import type { EngineSettings, HotkeyId } from "./types.js";
 
 export type ConnState = "connecting" | "connected" | "unreachable" | "unauthorized" | "no-token";
 
@@ -12,6 +12,8 @@ export interface UiState {
   saved: boolean;
   /** Per key name: the result of the last "Save key". */
   keyNotes: Record<string, string>;
+  /** Per hotkey: why the app could not take it (another app owns it, …). Absent = in use. */
+  hotkeyNotes: Partial<Record<HotkeyId, string>>;
 }
 
 export interface Callbacks {

@@ -10,6 +10,11 @@ export type Character = "ember" | "bit";
 export type AgentChoice = "default" | "llm" | "mock";
 export type Role = "brain" | "fast" | "memory";
 export type EndpointProfile = "ollama" | "generic";
+export type HotkeyId = "palette" | "voice";
+export const DEFAULT_HOTKEYS: Readonly<Record<HotkeyId, string>> = {
+  palette: "CommandOrControl+Shift+Space",
+  voice: "Alt+Shift+Space",
+};
 
 export interface EndpointSettings {
   baseUrl: string;
@@ -23,6 +28,8 @@ export interface EngineSettings {
   endpoints: Record<string, EndpointSettings>;
   voice: { enabled: boolean; stt: string; tts: Record<VoiceLanguage, string>; replyLanguage: ReplyLanguage };
   presence: { mode: PresenceMode; character: Character };
+  /** Global hotkeys (accelerators, hotkeys/accelerator.ts). Absent from an older engine. */
+  hotkeys?: Record<HotkeyId, string>;
   proactivity: {
     remember: Permission;
     prepare: Permission;

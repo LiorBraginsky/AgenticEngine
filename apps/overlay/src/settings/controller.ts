@@ -19,12 +19,14 @@ export interface SettingsController {
   load(): Promise<void>;
   /** For tests and focus reloads: the current draft. */
   draft(): EngineSettings | null;
+  /** What the app shell said when it applied the saved hotkeys. */
+  setHotkeyNotes(notes: UiState["hotkeyNotes"]): void;
 }
 
 export function createSettingsController(deps: SettingsControllerDeps): SettingsController {
   let view: SettingsView | null = null;
   let draft: EngineSettings | null = null;
-  const ui: UiState = { conn: "connecting", saving: false, dirty: false, issues: [], saved: false, keyNotes: {} };
+  const ui: UiState = { conn: "connecting", saving: false, dirty: false, issues: [], saved: false, keyNotes: {}, hotkeyNotes: {} };
 
   const isDirty = (): boolean => view !== null && draft !== null && JSON.stringify(view.settings) !== JSON.stringify(draft);
 
@@ -133,5 +135,12 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     paint();
   }
 
-  return { load, draft: () => draft };
+  return {
+    load,
+    draft: () => draft,
+    setHotkeyNotes(notes) {
+      ui.hotkeyNotes = notes;
+      paint();
+    },
+  };
 }

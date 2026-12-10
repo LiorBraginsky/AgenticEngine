@@ -14,6 +14,7 @@ import { mountConnectorsPanel } from "./connectors/panel.js";
 import { mountVoiceModelsPanel } from "./settings/voice-models-panel.js";
 import { mountProviderSetup } from "./settings/provider-setup.js";
 import { mountTabs } from "./settings/tabs.js";
+import { parseHotkeyNotes } from "./hotkeys/notes.js";
 
 /** Emitted (e.g. by onboarding's last step) to bring a section of Settings into view. */
 export const EV_SETTINGS_FOCUS = "settings://focus";
@@ -27,7 +28,7 @@ async function main(): Promise<void> {
   const nav = document.getElementById("settings-tabs");
   const tabs = mainEl && nav ? mountTabs(nav, mainEl, { storage: localStorage }) : null;
   const noToken = (): void =>
-    render(root, null, null, { conn: "no-token", saving: false, dirty: false, issues: [], saved: false, keyNotes: {} }, {
+    render(root, null, null, { conn: "no-token", saving: false, dirty: false, issues: [], saved: false, keyNotes: {}, hotkeyNotes: {} }, {
       edit: () => undefined, save: () => undefined, revert: () => undefined, copy: () => undefined, storeKey: () => undefined,
     });
   let token: string;
@@ -41,6 +42,13 @@ async function main(): Promise<void> {
     noToken();
     return;
   }
+  // The app shell re-reads the saved hotkeys and says which ones it could not take.
+  const applyHotkeys = (): void => {
+    invoke<unknown>("apply_hotkeys").then(
+      (r) => controller.setHotkeyNotes(parseHotkeyNotes(r)),
+      () => {/* an older shell without the command: nothing to show */},
+    );
+  };
   const controller = createSettingsController({
     api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token },
     root,
@@ -49,6 +57,7 @@ async function main(): Promise<void> {
       const pref = setPresencePref(localStorage, parsePresencePref(settings.presence));
       // source:"engine": the Engine already has it, so the panel must not push it back.
       void emit(EV_PRESENCE_PREF, { ...pref, source: "engine" });
+      applyHotkeys();
     },
   });
   // Connectors (MCP servers, Phase 3a) live in Settings too; the panel owns its own DOM and
@@ -83,6 +92,7 @@ async function main(): Promise<void> {
     ? mountVoiceModelsPanel(voiceModelsRoot, { api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token } })
     : null;
   await Promise.all([controller.load(), voiceModels?.refresh()]);
+  applyHotkeys();
   window.addEventListener("focus", () => {
     void controller.load();
     void connectors?.refresh();

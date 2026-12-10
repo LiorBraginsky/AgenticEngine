@@ -29,6 +29,28 @@ export const SETTINGS_VERSION = 1;
 export const PERMISSION_LEVELS = ["never", "once", "armed"] as const;
 const Permission = z.enum(PERMISSION_LEVELS);
 
+/**
+ * A global hotkey as the Tauri shell parses it (global-hotkey crate): modifiers in a fixed order,
+ * then one key. At least one of CommandOrControl / Control / Alt, so a hotkey never takes plain
+ * typing. The shell reads these from settings.json (lib.rs hotkeys), so keep this grammar strict.
+ */
+export const HOTKEY_KEYS = [
+  ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".split(""),
+  ...Array.from({ length: 20 }, (_, i) => `F${i + 1}`),
+  "Space", "Enter", "Tab", "Backspace", "Delete", "Home", "End", "PageUp", "PageDown",
+  "Up", "Down", "Left", "Right",
+  "Comma", "Period", "Slash", "Semicolon", "Quote", "BracketLeft", "BracketRight", "Backslash", "Minus", "Equal", "Backquote",
+] as const;
+const HOTKEY_RE = new RegExp(`^(CommandOrControl\\+)?(Control\\+)?(Alt\\+)?(Shift\\+)?(${HOTKEY_KEYS.join("|")})$`);
+export const DEFAULT_HOTKEYS = { palette: "CommandOrControl+Shift+Space", voice: "Alt+Shift+Space" } as const;
+const Hotkey = z
+  .string()
+  .max(64)
+  .refine((v) => {
+    const m = HOTKEY_RE.exec(v);
+    return m !== null && (m[1] !== undefined || m[2] !== undefined || m[3] !== undefined);
+  }, "expected a hotkey like CommandOrControl+Shift+Space (with ⌘, ⌃ or ⌥)");
+
 const HHMM = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "expected HH:MM");
 
 /** `vendor:model[@endpoint]`, checked with the model layer's own parser. `null` = engine default. */
@@ -115,6 +137,13 @@ export const EngineSettingsSchema = z
         character: z.enum(CHARACTERS).default("ember"),
       })
       .default({}),
+    /** Global hotkeys, read by the app shell (lib.rs), not by the engine. */
+    hotkeys: z
+      .object({
+        palette: Hotkey.default(DEFAULT_HOTKEYS.palette),
+        voice: Hotkey.default(DEFAULT_HOTKEYS.voice),
+      })
+      .default({}),
     /** ADR-0022 §1 defaults: remember on, prepare on armed triggers, speak first off. */
     proactivity: z
       .object({
@@ -126,6 +155,13 @@ export const EngineSettingsSchema = z
       .default({}),
   })
   .superRefine((s, ctx) => {
+    if (s.hotkeys.palette === s.hotkeys.voice) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["hotkeys", "voice"],
+        message: "the voice hotkey must differ from the palette hotkey",
+      });
+    }
     // A role on an OpenAI-compatible endpoint must name one that is defined here, so the
     // settings file alone is enough to run it.
     for (const role of ["brain", "fast", "memory"] as const) {

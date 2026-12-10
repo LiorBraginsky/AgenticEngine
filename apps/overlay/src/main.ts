@@ -29,7 +29,8 @@ import { readAuthToken } from "./daemon-auth.js";
 import { mountPresence } from "./presence/render.js";
 import { getPresencePref, hasLocalPresence, nextPresencePref, parsePresencePref, setPresencePref, type PresencePref } from "./presence/prefs.js";
 import { CHARACTERS, MODE_LABELS } from "./presence/presets.js";
-import { EV_PRESENCE, EV_PRESENCE_PREF } from "./presence/events.js";
+import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, parsePresenceLevel } from "./presence/events.js";
+import { createLevelDriver, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 
@@ -130,6 +131,20 @@ function palettePresenceEvent(event: PresenceEvent): void {
   if (palettePresence.state === "thinking") paletteTick ??= setInterval(paintPalettePresence, 1000);
   else if (paletteTick !== undefined) { clearInterval(paletteTick); paletteTick = undefined; }
 }
+
+// Voice drives the palette's presence too: listening/speaking states and the live level.
+// Turn events (request-sent, content-shown, ...) are this window's own; it already applies
+// them, so only the voice ones are taken from the shared presence events.
+const VOICE_EVENTS = new Set(["listen-start", "listen-stop", "speak-start", "speak-end"]);
+void listen<unknown>(EV_PRESENCE, (event) => {
+  const e = parsePresenceEvent(event.payload);
+  if (e !== undefined && VOICE_EVENTS.has(e.type)) palettePresenceEvent(e);
+});
+const pushPaletteLevel = createLevelDriver((v) => panelPresence.setLevel(v), rafClock);
+void listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
+  const v = parsePresenceLevel(event.payload);
+  if (v !== undefined) pushPaletteLevel(v);
+});
 
 // Shown/hidden state of this window. Answers go inline when the palette is up, else to the widget.
 // The window starts hidden; the first focus (hotkey) marks it visible.

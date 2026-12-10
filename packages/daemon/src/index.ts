@@ -313,6 +313,7 @@ export function startDaemon(
     // "Who answers" on the Model screen: what runs now and the last turns (no content).
     whoAnswers: () => ({ agent: activeProvider.id, brain: providerModel.get(activeProvider) ?? null }),
     recentTurns: () => trace.recent(),
+    voiceEnabled: () => voiceHub.enabled,
     tokenStore,
     keyStatus: opts.keyStatus ?? keychainStatus,
     bootLayer,
@@ -618,7 +619,8 @@ export function startDaemon(
           ...(turnThreadId !== undefined && inbound.type === "session_start" ? { threadId: turnThreadId } : {}),
         });
 
-        trace.record({
+        // One entry per user turn: a tool_result/tool_cancel continues the same turn.
+        if (inbound.type === "session_start") trace.record({
           kind: "answered",
           agent: turnProvider.id,
           model: providerModel.get(turnProvider) ?? null,

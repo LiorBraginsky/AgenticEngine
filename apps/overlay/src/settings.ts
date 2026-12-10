@@ -133,6 +133,7 @@ async function main(): Promise<void> {
   const voiceLabels = new Map<string, string>();
   const whoApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: BASE_URL, token };
   const who = whoRoot ? mountWhoPanel(whoRoot, { api: whoApi, labelFor: (id) => voiceLabels.get(id) }) : null;
+  void who?.refresh(); // ids until the labels arrive; never waits on the voice-models call
   void loadVoiceModels(whoApi).then((r) => {
     if (r.kind !== "ok") return;
     for (const m of r.view.models) voiceLabels.set(m.id, m.label);

@@ -10,7 +10,7 @@
  *     `tail -f ~/.agentic-engine/logs/turns.log` shows only this,
  *   - a ring of the last entries that GET /settings returns (Settings → Model shows them).
  */
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export type TraceEntry =
@@ -33,6 +33,8 @@ export interface TraceSink {
 export type TimedEntry = TraceEntry & { at: string };
 
 const RING = 30;
+/** turns.log is rotated at start once past this (the previous one kept as turns.log.1). */
+const MAX_LOG_BYTES = 2 * 1024 * 1024;
 
 export class TurnTrace implements TraceSink {
   private readonly ring: TimedEntry[] = [];
@@ -41,6 +43,14 @@ export class TurnTrace implements TraceSink {
 
   constructor(opts: { dataDir?: string; now?: () => Date; log?: (line: string) => void } = {}) {
     this.file = opts.dataDir ? join(opts.dataDir, "logs", "turns.log") : undefined;
+    if (this.file) {
+      try {
+        mkdirSync(join(this.file, ".."), { recursive: true, mode: 0o700 });
+        if ((statSync(this.file, { throwIfNoEntry: false })?.size ?? 0) > MAX_LOG_BYTES) renameSync(this.file, `${this.file}.1`);
+      } catch {
+        // append() reports a file problem once
+      }
+    }
     this.now = opts.now ?? (() => new Date());
     this.log = opts.log ?? ((l) => console.log(l));
   }
@@ -64,7 +74,6 @@ export class TurnTrace implements TraceSink {
   private append(entry: TimedEntry): void {
     if (!this.file || this.fileFailed) return;
     try {
-      mkdirSync(join(this.file, ".."), { recursive: true, mode: 0o700 });
       appendFileSync(this.file, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
     } catch (err) {
       // The trace must never break a turn: report once and keep the stdout line.

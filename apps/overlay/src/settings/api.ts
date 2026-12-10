@@ -187,11 +187,57 @@ export interface TurnsView {
 
 export type TurnsResult = { kind: "ok"; view: TurnsView } | { kind: "unauthorized" } | { kind: "unreachable" };
 
-function isTurnsView(x: unknown): x is TurnsView {
-  if (typeof x !== "object" || x === null) return false;
+const str = (v: unknown): v is string => typeof v === "string";
+
+/** One trace entry, checked field by field; an unknown or malformed entry is dropped. */
+function parseTurn(x: unknown): TurnEntry | null {
+  if (typeof x !== "object" || x === null) return null;
   const o = x as Record<string, unknown>;
-  const v = o["voice"] as Record<string, unknown> | null | undefined;
-  return Array.isArray(o["recentTurns"]) && typeof v === "object" && v !== null && typeof v["stt"] === "string" && typeof v["tts"] === "object";
+  if (!str(o["at"])) return null;
+  const at = o["at"];
+  switch (o["kind"]) {
+    case "heard":
+      return str(o["stt"]) && str(o["lang"]) ? { at, kind: "heard", stt: o["stt"], lang: o["lang"] } : null;
+    case "answered": {
+      const model = o["model"];
+      if (!str(o["agent"]) || !(model === null || str(model)) || typeof o["ok"] !== "boolean" || typeof o["ms"] !== "number") return null;
+      return { at, kind: "answered", agent: o["agent"], model, ok: o["ok"], ms: o["ms"], ...(str(o["error"]) ? { error: o["error"] } : {}) };
+    }
+    case "routed":
+      return str(o["to"]) ? { at, kind: "routed", to: o["to"] } : null;
+    case "spoke":
+      return str(o["tts"]) && str(o["lang"])
+        ? { at, kind: "spoke", tts: o["tts"], lang: o["lang"], ...(str(o["fallback"]) ? { fallback: o["fallback"] } : {}) }
+        : null;
+    case "voice-warning":
+      return str(o["message"]) ? { at, kind: "voice-warning", message: o["message"] } : null;
+    default:
+      return null;
+  }
+}
+
+/** The /settings/turns reply, checked before use (it crosses the daemon/overlay boundary). */
+export function parseTurnsView(x: unknown): TurnsView | null {
+  if (typeof x !== "object" || x === null) return null;
+  const o = x as Record<string, unknown>;
+  const v = o["voice"];
+  if (typeof v !== "object" || v === null) return null;
+  const voice = v as Record<string, unknown>;
+  const ttsRaw = voice["tts"];
+  if (!str(voice["stt"]) || typeof ttsRaw !== "object" || ttsRaw === null || !Array.isArray(o["recentTurns"])) return null;
+  const tts: Record<string, string> = {};
+  for (const [k, id] of Object.entries(ttsRaw)) if (str(id)) tts[k] = id;
+  const w = o["whoAnswers"];
+  let whoAnswers: TurnsView["whoAnswers"] = null;
+  if (typeof w === "object" && w !== null) {
+    const wa = w as Record<string, unknown>;
+    if (str(wa["agent"]) && (wa["brain"] === null || str(wa["brain"]))) whoAnswers = { agent: wa["agent"], brain: wa["brain"] };
+  }
+  return {
+    whoAnswers,
+    voice: { enabled: voice["enabled"] === true, stt: voice["stt"], tts },
+    recentTurns: o["recentTurns"].map(parseTurn).filter((t): t is TurnEntry => t !== null),
+  };
 }
 
 /** GET /settings/turns: who answers now and the last turns. */
@@ -201,8 +247,8 @@ export async function loadTurns(deps: SettingsApiDeps): Promise<TurnsResult> {
   if (res.status === 401) return { kind: "unauthorized" };
   if (!res.ok) return { kind: "unreachable" };
   try {
-    const body: unknown = await res.json();
-    return isTurnsView(body) ? { kind: "ok", view: body } : { kind: "unreachable" };
+    const view = parseTurnsView((await res.json()) as unknown);
+    return view ? { kind: "ok", view } : { kind: "unreachable" };
   } catch {
     return { kind: "unreachable" };
   }

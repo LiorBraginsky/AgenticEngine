@@ -123,8 +123,9 @@ const OLD_DEFAULT_TTS: Record<VoiceLanguage, string> = { uk: "holos-uk", en: "ko
 
 /**
  * Old shape `{ uk, en, ru }` → new `{ languages }` (the default is filled in by the schema).
- * The store always wrote all three, so a value equal to the old default was not a choice: it is
- * dropped and that language gets the universal voice. Any other value becomes an override.
+ * Every value is kept as that language's voice, and a missing language gets its old default:
+ * since 2026-12-10 those per-language voices are the defaults again (ZONOS3-Mini, the only
+ * universal voice, sounded poor in Lior's live test).
  * Anything else (new shape, mixed shape, not an object) passes through for the schema to judge.
  */
 export function migrateTts(v: unknown): unknown {

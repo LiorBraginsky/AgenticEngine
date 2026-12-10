@@ -53,6 +53,8 @@ export interface SettingsHttpDeps {
   whoAnswers?: () => { agent: string; brain: string | null };
   /** The last turns: which model heard, answered and spoke each (no content). */
   recentTurns?: () => readonly TimedEntry[];
+  /** Voice as running (the environment can turn it on over the saved setting). */
+  voiceEnabled?: () => boolean;
   /** fetch for GET /settings/local-models (loopback endpoints only); tests inject one. */
   localFetch?: FetchFn;
 }
@@ -270,7 +272,7 @@ function turnsRoute(req: Request, deps: SettingsHttpDeps): Response {
   const v = deps.appliedSettings().voice;
   return Response.json({
     whoAnswers: deps.whoAnswers?.() ?? null,
-    voice: { enabled: v.enabled, stt: v.stt, tts: resolveTts(v.tts) },
+    voice: { enabled: deps.voiceEnabled?.() ?? v.enabled, stt: v.stt, tts: resolveTts(v.tts) },
     recentTurns: deps.recentTurns?.() ?? [],
   });
 }

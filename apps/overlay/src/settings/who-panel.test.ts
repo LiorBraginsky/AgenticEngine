@@ -80,3 +80,15 @@ test("labels", () => {
   expect(answererText({ agent: "llm", brain: "unconfigured (AGENTIC_MODEL_BRAIN is invalid: x)" }).alarm).toBe(true);
   expect(entryText({ at: "", kind: "answered", agent: "llm", model: "anthropic:x", ok: false, ms: 10, error: "provider_failure" }, (i) => i).bad).toBe(true);
 });
+
+test("the reply is checked: unknown or broken entries are dropped, a null voice map is refused", async () => {
+  const { parseTurnsView } = await import("./api.js");
+  const v = parseTurnsView({
+    whoAnswers: { agent: "llm", brain: "anthropic:x" },
+    voice: { enabled: true, stt: "s", tts: { uk: "a", en: 3 } },
+    recentTurns: [{ at: "t", kind: "future-kind" }, { at: "t", kind: "spoke", tts: null, lang: "uk" }, { at: "t", kind: "heard", stt: "s", lang: "uk" }],
+  });
+  expect(v?.recentTurns).toEqual([{ at: "t", kind: "heard", stt: "s", lang: "uk" }]);
+  expect(v?.voice.tts).toEqual({ uk: "a" });
+  expect(parseTurnsView({ whoAnswers: null, voice: { stt: "s", tts: null }, recentTurns: [] })).toBeNull();
+});

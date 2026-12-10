@@ -89,10 +89,10 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
   the runbook.
   Trade-off: a Ukrainian command with one Latin brand name ("Відкрий Slack") also counts as
   mixed and waits 0.8 s instead of ending at the pause. Tune with real usage.
-- **Russian (voice quality PR, stacked on #151).** Three changes, default STT unchanged:
-  (a) language id for the reply voice no longer calls Cyrillic without ы/э/ъ/ё Ukrainian: short
-  Russian phrases ("Привет, как дела") go by common words only one language uses (worker and
-  daemon share the lists; a test checks they match). (b) `parakeet-tdt-0.6b-v3` (NVIDIA's
+- **Multilingual STT option (voice quality PR, stacked on #151).** Default STT unchanged.
+  (a) A per-language word-list fix for Russian language id was built, then REMOVED on Lior's
+  ruling (2026-12-10 00:27 UTC): no per-language workarounds; every language is treated the same,
+  and a user a model serves badly picks another model in settings. (b) `parakeet-tdt-0.6b-v3` (NVIDIA's
   multilingual base, FLEURS WER ru 5.5 %, uk 6.8 %) is added as a downloadable STT; the default
   Ukrainian fine-tune (uk 6.2 %) has no Russian in its training data and reports no Russian WER.
   (c) `smoke.py` compares both on the same audio. Why not switch the default tonight: Ukrainian

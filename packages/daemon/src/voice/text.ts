@@ -6,33 +6,16 @@
 import type { SpokenLang } from "@agentic/voice-wire";
 
 /**
- * Common words only one of the two languages uses. Parakeet gives no language id, and short
- * Russian phrases often have none of ы/э/ъ/ё ("Привет, как дела"), so letters alone heard them as
- * Ukrainian and the reply came in the Ukrainian voice. Keep in step with voice_worker.py.
- */
-const RU_WORDS = new Set(
-  "и что как это кто ты привет нет да спасибо хорошо пожалуйста сейчас меня мне его она они можно нужно только тоже очень сегодня здесь где когда почему если или вот был была было будет надо какой какая открой сделай".split(" "),
-);
-const UK_WORDS = new Set(
-  "і й що як це хто ти ні дякую добре мені зараз можна треба тільки теж дуже сьогодні тут де коли чому якщо або він вона вони був була було буде ось який яка відкрий увімкни зроби".split(" "),
-);
-
-/**
- * Guess a transcript's language: і/ї/є/ґ → uk, ы/э/ъ/ё → ru; otherwise Cyrillic goes by which
- * language's common words it has more of (ties → uk); no Cyrillic → en.
+ * Parakeet gives no language id, so a plain letter guess picks the reply voice in auto mode (same
+ * rule as the worker's detect_lang): і/ї/є/ґ → uk, ы/э/ъ/ё → ru, other Cyrillic → uk, else en.
+ * No per-language tuning: a user it guesses badly for sets the reply language or picks another model.
  */
 export function detectLang(text: string): SpokenLang {
   const low = text.toLowerCase();
   if (/[іїєґ]/u.test(low)) return "uk";
   if (/[ыэъё]/u.test(low)) return "ru";
-  if (!/[а-я]/u.test(low)) return "en";
-  let ru = 0;
-  let uk = 0;
-  for (const w of low.match(/[а-яіїєґʼ']+/gu) ?? []) {
-    if (RU_WORDS.has(w)) ru++;
-    if (UK_WORDS.has(w)) uk++;
-  }
-  return ru > uk ? "ru" : "uk";
+  if (/[а-я]/u.test(low)) return "uk";
+  return "en";
 }
 
 export const MAX_SPOKEN_SENTENCES = 3;

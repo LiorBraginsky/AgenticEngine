@@ -279,21 +279,7 @@ class DetectLangTest(unittest.TestCase):
         self.assertEqual(d("Привіт, як справи?"), "uk")
         self.assertEqual(d("Это всё"), "ru")
         self.assertEqual(d("Hello there"), "en")
-        self.assertEqual(d("Привет, как дела"), "ru")
-        self.assertEqual(d("Открой настройки, пожалуйста"), "ru")
-        self.assertEqual(d("Добре, давай зараз"), "uk")
-        self.assertEqual(d("Давай"), "uk")
         self.assertEqual(d("Привет", hint="en"), "en")
-
-    def test_word_lists_match_the_daemon(self) -> None:
-        import re
-
-        ts = (HERE.parent / "daemon" / "src" / "voice" / "text.ts").read_text(encoding="utf-8")
-        for name, words in (("RU_WORDS", self.vw.RU_WORDS), ("UK_WORDS", self.vw.UK_WORDS)):
-            m = re.search(name + r' = new Set\(\s*"([^"]+)"', ts)
-            self.assertIsNotNone(m, name)
-            assert m is not None
-            self.assertEqual(set(m.group(1).split()), set(words), name)
 
 
 class SmokeScriptTest(unittest.TestCase):

@@ -12,7 +12,7 @@ import { z } from "zod";
 import type { ServerMessage } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
 import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
-import { DEFAULT_VOICE_SETTINGS, VoiceSession, type BridgeLink, type VoiceSettings } from "./voice-session.js";
+import { DEFAULT_VOICE_SETTINGS, VoiceSession, type AnnounceOptions, type BridgeLink, type VoiceSettings } from "./voice-session.js";
 import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type VoiceWorker } from "./worker-host.js";
 
 export const DEFAULT_VOICE_IDLE_MS = 10 * 60_000;
@@ -142,11 +142,11 @@ export class VoiceHub {
    * Speak Claude Code's words on the voice session that owns the mic (the newest one), or, failing
    * that, on any session that can speak. Never throws.
    */
-  announce(text: string): AnnounceResult {
+  announce(text: string, opts?: AnnounceOptions): AnnounceResult {
     if (this.stopped) return { spoken: false, reason: "daemon stopping" };
     const owner = this.vadOwner?.canSpeak ? this.vadOwner : [...this.sessions.values()].find((s) => s.canSpeak);
     if (!owner) return { spoken: false, reason: "Engine voice is not on (no open voice session)" };
-    return owner.announce(text);
+    return owner.announce(text, opts);
   }
 
   /** The bridge connected or went away: every open voice socket hears about it. */

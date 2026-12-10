@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { z } from "zod";
+import { PERMISSION_PROMPT_TOOL } from "./approve-server.js";
 import { MAX_BRIDGE_TEXT } from "./wire.js";
 
 /** What Claude is told, on top of its own system prompt, because its answer is spoken. */
@@ -46,6 +47,11 @@ export interface HeadlessOptions {
   /** Finds the binary; injectable for tests. */
   findBinary?: (env: Record<string, string | undefined>) => string | undefined;
   log?: (line: string) => void;
+  /**
+   * Voice approvals (spec claude-code-voice-approvals): the `--mcp-config` file that starts
+   * engine_approve, written at each start. undefined (or no option): prompts are denied instead.
+   */
+  approvalConfig?: () => string | undefined;
 }
 
 // ── stream-json output (untrusted: parsed, unknown lines ignored) ─────────
@@ -148,6 +154,15 @@ export function tooBroad(folder: string, home: string): boolean {
   return dir === parse(dir).root || h === dir || h.startsWith(dir.endsWith(sep) ? dir : dir + sep);
 }
 
+/** A folder with symlinks resolved (paths Claude Code reports are real paths). */
+function realFolder(dir: string): string {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return resolve(dir);
+  }
+}
+
 /** After the process exits, how long stdout may still drain. */
 export const EXIT_DRAIN_MS = 2000;
 
@@ -157,6 +172,7 @@ export type HeadlessState = "stopped" | "idle" | "working";
 
 export class HeadlessClaudeCode {
   private proc: ClaudeProcess | undefined;
+  private cwd: string | undefined;
   private sessionId: string | undefined;
   private pending = 0;
   private stopped = false;
@@ -173,6 +189,11 @@ export class HeadlessClaudeCode {
   /** A turn can be forwarded: the binary exists. */
   get available(): boolean {
     return this.find(this.opts.env) !== undefined;
+  }
+
+  /** The folder the running (or last) Claude Code works in. */
+  get workingFolder(): string | undefined {
+    return this.cwd;
   }
 
   get state(): HeadlessState {
@@ -249,8 +270,7 @@ export class HeadlessClaudeCode {
       "--verbose",
       "--permission-mode",
       "auto",
-      "--permission-prompts",
-      "none",
+      ...this.permissionArgs(),
       "--append-system-prompt",
       VOICE_SYSTEM_PROMPT,
       ...(this.sessionId ? ["--resume", this.sessionId] : []),
@@ -263,6 +283,7 @@ export class HeadlessClaudeCode {
       return undefined;
     }
     this.proc = proc;
+    this.cwd = realFolder(cwd);
     this.pending = 0;
     this.log(`[claude-code] started ${bin}`);
     // Drain stdout before handling the exit, so a last result line (e.g. an error) is still spoken.
@@ -272,6 +293,13 @@ export class HeadlessClaudeCode {
       .then((code) => Promise.race([reading, Bun.sleep(EXIT_DRAIN_MS)]).then(() => code))
       .then((code) => this.onExit(proc, code));
     return proc;
+  }
+
+  /** Who answers a permission prompt: Engine by voice, else nobody (the call is denied). */
+  private permissionArgs(): string[] {
+    const config = this.opts.approvalConfig?.();
+    if (config) return ["--mcp-config", config, "--permission-prompt-tool", PERMISSION_PROMPT_TOOL];
+    return ["--permission-prompts", "none"];
   }
 
   private onExit(proc: ClaudeProcess, code: number): void {

@@ -40,7 +40,7 @@ class FakeWorker implements TurnWorker {
   }
 }
 
-type Turn = { turnId: string; text: string; lang: SpokenLang };
+type Turn = { turnId: string; text: string; lang: SpokenLang; startedAt?: number };
 
 function setup(opts: { bargeIn?: boolean; interim?: boolean } = {}) {
   const worker = new FakeWorker();
@@ -95,10 +95,23 @@ function setup(opts: { bargeIn?: boolean; interim?: boolean } = {}) {
     advance: (ms: number) => {
       clock += ms;
     },
+    now: () => clock,
   };
 }
 
 describe("TurnTaker — ending a turn", () => {
+  test("a turn carries when the user began it (voice approvals answer only after the question)", async () => {
+    const t = setup();
+    await t.silence(2.0);
+    const before = t.now();
+    await t.say(0.9, 1.0);
+    await t.silence(1.3);
+    expect(t.turns).toHaveLength(1);
+    const started = t.turns[0]!.startedAt!;
+    expect(started).toBeGreaterThanOrEqual(before);
+    expect(started).toBeLessThan(before + 300); // speech began within the first frames, not at the end
+  });
+
   test("plain turn: Smart Turn unsure (<0.5) → the turn ends after 1.2 s of silence, not before", async () => {
     const t = setup();
     await t.say(0.9, 1.0);
@@ -106,7 +119,7 @@ describe("TurnTaker — ending a turn", () => {
     await t.silence(1.0);
     expect(t.turns).toHaveLength(0);
     await t.silence(0.3);
-    expect(t.turns).toEqual([{ turnId: "t1", text: "utterance 1", lang: "uk" }]);
+    expect(t.turns).toEqual([{ turnId: "t1", text: "utterance 1", lang: "uk", startedAt: expect.any(Number) }]);
     expect(t.states).toEqual(["hearing", "thinking"]);
     // the speculative STT taken at the pause was reused: one STT call in total
     expect(t.worker.sttAudio).toHaveLength(1);

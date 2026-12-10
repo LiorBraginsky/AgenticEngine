@@ -63,6 +63,11 @@ export interface BridgeLink {
   readonly connected: boolean;
   /** Why a turn cannot be forwarded, said to the user. */
   readonly unavailableReason?: string | undefined;
+  /**
+   * A spoken turn while Claude Code waits for a yes/no (spec claude-code-voice-approvals): true
+   * when the turn was taken as that answer and must not go to Claude Code.
+   */
+  consumeAnswer?(text: string, startedAt: number): boolean;
   /** Sends what the user said to Claude Code. false: no session is connected. */
   forward(text: string): boolean;
 }
@@ -87,7 +92,19 @@ type SpeechJob = {
   said: string[];
   ended: boolean;
   wake: (() => void) | undefined;
+  /** Called once when the job ends: when its audio stops playing, or undefined if it was cut. */
+  onHeard?: ((heardAt: number | undefined) => void) | undefined;
+  /** Said alone (a question): nothing may be queued into it or start over it. */
+  exclusive?: boolean;
 };
+
+/** Options for announce (spec claude-code-voice-approvals). */
+export interface AnnounceOptions {
+  /** Speak this alone: cut whatever is being said, never queue behind it. */
+  exclusive?: boolean;
+  /** When the whole text finished playing (wall ms), or undefined when it was cut or failed. */
+  onHeard?: (heardAt: number | undefined) => void;
+}
 
 /** A turn's streamed reply text, before (and while) it is spoken. */
 type ReplyLink = { turnId: string; splitter: SentenceStream; unsubscribe: () => void; dead: boolean };
@@ -196,14 +213,18 @@ export class VoiceSession {
    * an earlier announcement is still being spoken is queued after it; a brain reply in progress is
    * cut (in Claude Code mode the brain gets no turns, so that only happens right after a switch).
    */
-  announce(text: string): AnnounceResult {
+  announce(text: string, opts: AnnounceOptions = {}): AnnounceResult {
     if (this.closed || this.phase !== "active" || !this.taker || !this.worker) {
       return { spoken: false, reason: "Engine voice is not on (no open voice session)" };
     }
     const sentences = speakableSentences(text).slice(0, MAX_SPOKEN_SENTENCES);
     if (sentences.length === 0) return { spoken: false, reason: "nothing speakable in the text" };
     const current = this.speech;
-    if (current && current.turnId.startsWith(BRIDGE_SPEECH_PREFIX) && !current.cancelled) {
+    if (!opts.exclusive && current?.exclusive && !current.cancelled) {
+      // A question is being asked (voice approvals): nothing else is spoken over or into it.
+      return { spoken: false, reason: "Engine is asking the user a question" };
+    }
+    if (!opts.exclusive && current && current.turnId.startsWith(BRIDGE_SPEECH_PREFIX) && !current.cancelled) {
       // Still speaking an earlier announcement: queue after it (its pump drains the queue).
       if (current.queue.length >= MAX_QUEUED_ANNOUNCE_SENTENCES) return { spoken: false, reason: "Engine is still speaking; too much queued" };
       current.queue.push(...sentences);
@@ -213,7 +234,17 @@ export class VoiceSession {
     }
     this.cancelSpeech();
     const turnId = `${BRIDGE_SPEECH_PREFIX}${++this.announceSeq}`;
-    const job: SpeechJob = { turnId, cancelled: false, stream: undefined, queue: [], said: [], ended: false, wake: undefined };
+    const job: SpeechJob = {
+      turnId,
+      cancelled: false,
+      stream: undefined,
+      queue: [],
+      said: [],
+      ended: false,
+      wake: undefined,
+      onHeard: opts.onHeard,
+      exclusive: opts.exclusive === true,
+    };
     this.speech = job;
     this.enqueue(job, sentences);
     job.ended = true;
@@ -227,12 +258,13 @@ export class VoiceSession {
   }
 
   /** Claude Code mode: the finished turn goes to the bridge, never to the brain. */
-  private toBridge(turnId: string, text: string): void {
+  private toBridge(turnId: string, text: string, startedAt: number): void {
     this.deps.send({ type: "bridge_turn", turn_id: turnId, text: captionText(text) });
     // The turn is answered elsewhere and maybe much later: back to listening now. Claude's answer
     // is spoken through announce(); a pause mid-sentence makes two messages, which Claude reads
     // together when it is busy.
     this.taker?.endReply(turnId);
+    if (this.deps.bridge?.consumeAnswer?.(text, startedAt)) return;
     if (!this.deps.bridge?.forward(text)) {
       this.deps.send({
         type: "voice_error",
@@ -295,7 +327,7 @@ export class VoiceSession {
         onState: (s) => this.onTakerState(s),
         onUserTurn: (t) => {
           this.sessionLang ??= t.lang;
-          if (this.target === "claude_code") this.toBridge(t.turnId, t.text);
+          if (this.target === "claude_code") this.toBridge(t.turnId, t.text, t.startedAt);
           else this.deps.send({ type: "user_turn", turn_id: t.turnId, text: t.text, lang: t.lang });
         },
         onRetract: (id) => {
@@ -448,6 +480,7 @@ export class VoiceSession {
 
   private async pump(job: SpeechJob, taker: TurnTaker, worker: VoiceWorker): Promise<void> {
     let lang: SpokenLang | undefined;
+    let ttsFailed = false;
     try {
       for (;;) {
         while (job.queue.length === 0 && !job.ended && !job.cancelled) {
@@ -475,13 +508,16 @@ export class VoiceSession {
         await job.stream.done;
       }
     } catch (err) {
+      ttsFailed = true;
       if (!job.cancelled && !this.closed) {
         const message = err instanceof Error ? err.message : String(err);
         console.error("[voice] tts failed:", message);
         this.deps.send({ type: "voice_error", code: "tts_failed", message });
       }
     } finally {
+      const failed = job.cancelled || ttsFailed;
       job.cancelled = true; // a late sentence for a failed job is dropped
+      heard(job, failed ? undefined : Math.max(this.now(), taker.playbackEndsAt));
       if (this.speech === job) this.speech = undefined;
       if (!this.closed) {
         taker.endReply(job.turnId);
@@ -500,6 +536,8 @@ export class VoiceSession {
     job.stream?.cancel();
     job.wake?.();
     this.speech = undefined;
+    // Last: the listener may start new speech (a re-asked question), which must stay current.
+    heard(job, undefined);
   }
 
   /** One timer: wake when playback should be over so the state goes speaking → listening. */
@@ -528,6 +566,13 @@ export class VoiceSession {
     if (this.closed) return;
     this.deps.send(detail === undefined ? { type: "voice_state", state } : { type: "voice_state", state, detail });
   }
+}
+
+/** Reports a job's end once. */
+function heard(job: SpeechJob, at: number | undefined): void {
+  const fn = job.onHeard;
+  job.onHeard = undefined;
+  fn?.(at);
 }
 
 /** A sentence's identity for dedupe: lower-case letters and digits, nothing else. */

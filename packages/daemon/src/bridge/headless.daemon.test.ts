@@ -5,11 +5,12 @@
  * Every wait is event-driven with a deadline; no fixed sleeps.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
 import { TokenStore } from "../memory/token-store.js";
+import { ANSWER_MARGIN_MS } from "./approvals.js";
 import { fakeClaudeBinary } from "./fixtures/fake-claude-bin.js";
 
 const ORIGIN = "tauri://localhost";
@@ -67,7 +68,7 @@ async function until<T>(get: () => T | undefined, what: string, timeoutMs = 8000
   }
 }
 
-test("no channel: target Claude Code → headless claude answers, Engine speaks it; nothing reaches the brain", async () => {
+test("no channel: headless claude asks permission → Engine asks aloud → spoken answers decide; then turns flow again", async () => {
   const ws = new WebSocket(`ws://127.0.0.1:${PORT}/voice`, { headers: { Origin: ORIGIN }, protocols: [token] });
   ws.binaryType = "arraybuffer";
   const messages: ServerMessage[] = [];
@@ -94,20 +95,48 @@ test("no channel: target Claude Code → headless claude answers, Engine speaks 
   // The binary exists, so a turn can be forwarded with no channel connected.
   await find("bridge_status", (m) => m.target === "claude_code" && m.connected);
 
-  mic(5000, 1.0);
-  mic(0, 0.5);
+  const speak = () => {
+    mic(5000, 1.0);
+    mic(0, 0.5);
+  };
+  const saidText = (pred: (t: string) => boolean) => find("speak_text", (m) => m.turn_id.startsWith("cc-") && pred(m.text));
+  /** Waits until Engine finished saying `text` and is listening again (the answer window opens). */
+  const heard = async (pred: (t: string) => boolean) => {
+    const st = await saidText(pred);
+    await find("speak_done", (m) => m.turn_id === st.turn_id);
+    const from = messages.findIndex((m) => m.type === "speak_done" && m.turn_id === st.turn_id);
+    await until(() => (messages.slice(from).some((m) => m.type === "voice_state" && m.state === "listening") ? true : undefined), "listening after speech");
+    // The answer window opens ANSWER_MARGIN_MS after the audio ends: let that much time pass.
+    const t0 = Date.now();
+    await until(() => (Date.now() >= t0 + ANSWER_MARGIN_MS + 50 ? true : undefined), "answer margin");
+  };
+
+  // Turn 1: Claude Code (fake) needs permission for `git push`; Engine asks aloud.
+  speak();
   const bt = await find("bridge_turn");
   expect(bt.text).toMatch(/fake transcript \d+ samples/);
-  const started = await find("speak_started", (m) => m.turn_id.startsWith("cc-"));
-  await find("speak_done", (m) => m.turn_id === started.turn_id);
-  const said = messages.flatMap((m) => (m.type === "speak_text" && m.turn_id === started.turn_id ? [m.text] : []));
-  expect(said).toEqual(["Done.", `You said ${bt.text.length} characters.`]);
+  await saidText((t) => t === "Claude Code wants to run the command git space push.");
+  await heard((t) => t === "Say yes or no.");
+  // Turn 2 is the answer, not a message to Claude; "fake transcript…" is not a clear yes.
+  speak();
+  await heard((t) => t.startsWith("Sorry, please say yes or no"));
+  // Turn 3: still unclear, so denied; Claude Code reports it did not push.
+  speak();
+  await saidText((t) => t === "Not pushed.");
+  await saidText((t) => t.includes("not a clear yes"));
+  // Turn 4 goes to Claude Code again.
+  speak();
+  await saidText((t) => /^You said \d+ characters\.$/.test(t));
+
   expect(messages.some((m) => m.type === "user_turn")).toBe(false);
   expect(messages.some((m) => m.type === "voice_error")).toBe(false);
-  expect(existsSync(join(dataDir, "claude-workspace", "fake-claude-record.json"))).toBe(true);
+  const rec = JSON.parse(readFileSync(join(dataDir, "claude-workspace", "fake-claude-record.json"), "utf8")) as { argv: string[] };
+  expect(rec.argv).toContain("--permission-prompt-tool");
+  expect(rec.argv).toContain("mcp__engine_approve__approve");
+  expect(rec.argv).not.toContain("--permission-prompts");
 
   await new Promise<void>((res) => {
     ws.addEventListener("close", () => res());
     ws.close();
   });
-}, 20_000);
+}, 30_000);

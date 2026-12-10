@@ -37,9 +37,11 @@ import { createSecretStore, type SetResult } from "./secrets/secret-store.js";
 import { ENGINE_EXAMPLES_FLAG, runEngineExamplesServer } from "./connectors/examples/engine-examples-server.js";
 import { VOICE_WS_PATH } from "@agentic/voice-wire";
 import { VoiceHub, voiceHubOptionsFromEnv } from "./voice/hub.js";
-import { ClaudeCodeBridge } from "./bridge/claude-code-bridge.js";
+import { ClaudeCodeBridge, type AnnounceResult } from "./bridge/claude-code-bridge.js";
 import { BRIDGE_WS_PATH } from "./bridge/wire.js";
 import { HeadlessClaudeCode } from "./bridge/headless.js";
+import { ApprovalHost, quietWhileAsking, VoiceApprovals, writeApproveMcpConfig, type Decision } from "./bridge/approvals.js";
+import { APPROVE_SERVER_FLAG, runApproveServer } from "./bridge/approve-server.js";
 import { ReplyTap, type ReplyTextEvent } from "./voice/reply-tap.js";
 import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
@@ -260,17 +262,27 @@ export function startDaemon(
       return { stt: v.stt, tts: resolveTts(v.tts), replyLang: v.replyLanguage };
     },
   });
-  claudeCodeBridge.setSink((text) => voiceHub.announce(text));
-  // claude-code-headless-voice: with no channel connected, turns go to a headless `claude -p`.
-  claudeCodeBridge.setFallback(
-    new HeadlessClaudeCode({
-      folder: () => settingsStore.get().claudeCode.folder,
-      dataDir,
-      env,
-      speak: (text) => void voiceHub.announce(text),
-    }),
-  );
+  // While a permission question waits for the user's answer, Claude's words are not spoken: the
+  // model must not talk right before the user's "yes" (spec claude-code-voice-approvals).
+  const voiceApprovals: VoiceApprovals = new VoiceApprovals({
+    speak: (text, o) => voiceHub.announce(text, o),
+    folder: (): string | undefined => headless.workingFolder,
+  });
+  const claudeSays = (text: string): AnnounceResult => quietWhileAsking(voiceApprovals, (t) => voiceHub.announce(t))(text);
+  claudeCodeBridge.setSink(claudeSays);
   claudeCodeBridge.onChange(() => voiceHub.bridgeChanged());
+  // claude-code-headless-voice: with no channel connected, turns go to a headless `claude -p`.
+  // claude-code-voice-approvals: its permission prompts are asked aloud; the next spoken turn answers.
+  const headless: HeadlessClaudeCode = new HeadlessClaudeCode({
+    folder: () => settingsStore.get().claudeCode.folder,
+    dataDir,
+    env,
+    speak: (text) => void claudeSays(text),
+    approvalConfig: (): string | undefined => writeApproveMcpConfig(approvalHost),
+  });
+  const approvalHost: ApprovalHost = new ApprovalHost({ dataDir, ask: (tool, input, signal): Promise<Decision> => voiceApprovals.ask(tool, input, signal) });
+  claudeCodeBridge.setAnswerTaker((text, startedAt) => voiceApprovals.answer(text, startedAt));
+  claudeCodeBridge.setFallback(headless);
   // voice latency: load the voice models at start instead of on the first mic click.
   if (voiceHub.enabled && voiceOpts.prewarm) void voiceHub.prewarm();
 
@@ -615,6 +627,8 @@ export function startDaemon(
     embeddingDrain.stop();
     unsubscribeSettings();
     claudeCodeBridge.stop(); // claude-code-voice-bridge: close the channel socket
+    voiceApprovals.cancel(); // claude-code-voice-approvals: a waiting question is denied
+    approvalHost.stop();
     voiceHub.stop(); // voice-in-app-v1: close voice sessions, kill the worker
     replyTap.clear();
     // Phase 3a D2: kill every connector child / close every MCP session with the daemon.
@@ -626,7 +640,10 @@ export function startDaemon(
   return server;
 }
 
-if (import.meta.main && Bun.argv.includes(ENGINE_EXAMPLES_FLAG)) {
+if (import.meta.main && Bun.argv.includes(APPROVE_SERVER_FLAG)) {
+  // The compiled daemon is also engine_approve's executable (approvals.ts approveServerArgs).
+  runApproveServer();
+} else if (import.meta.main && Bun.argv.includes(ENGINE_EXAMPLES_FLAG)) {
   // The compiled daemon (packaged app) is also the "Engine examples" MCP server's executable:
   // the catalog starts it with this flag (engine-examples-server.ts engineExamplesArgs).
   runEngineExamplesServer();

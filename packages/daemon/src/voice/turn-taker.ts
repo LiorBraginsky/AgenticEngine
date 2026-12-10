@@ -46,7 +46,8 @@ export type TakerState = "listening" | "hearing" | "thinking" | "speaking";
 
 export interface TurnTakerEvents {
   onState(state: TakerState): void;
-  onUserTurn(turn: { turnId: string; text: string; lang: SpokenLang }): void;
+  /** `startedAt`: when the user began this turn (wall clock; a merged turn: its first part). */
+  onUserTurn(turn: { turnId: string; text: string; lang: SpokenLang; startedAt: number }): void;
   /** A turn already announced with onUserTurn was taken back; a merged turn follows. */
   onRetract(turnId: string): void;
   /** The user talked over the Engine: stop speech now. */
@@ -84,6 +85,8 @@ type TurnRecord = {
   id: string;
   audio: Int16Array;
   endedAt: number;
+  /** When the user began speaking this turn (wall clock). */
+  startedAt: number;
   emitted: boolean;
   retracted: boolean;
   superseded: boolean;
@@ -163,6 +166,8 @@ export class TurnTaker {
   private spec: Speculation | undefined;
   /** Audio of a retracted turn, merged into the next one. */
   private carry: Int16Array | undefined;
+  /** When the carried (retracted) turn began: a merged turn keeps its start. */
+  private carryStartedAt = 0;
   /** Bumped whenever an utterance starts or ends: a late interim answer from before is dropped. */
   private utterance = 0;
   /** Speech end (sample) the last interim STT covered; the utterance start until the first one. */
@@ -429,6 +434,7 @@ export class TurnTaker {
       // The turn was ended too early: they are still talking. Take it back and merge its audio.
       cur.retracted = true;
       this.carry = cur.audio;
+      this.carryStartedAt = cur.startedAt;
       this.current = undefined;
       if (cur.emitted) this.events.onRetract(cur.id);
       return;
@@ -458,6 +464,7 @@ export class TurnTaker {
       id: this.newId(),
       audio,
       endedAt: this.now(),
+      startedAt: this.carry ? Math.min(this.carryStartedAt, this.speechStartWall) : this.speechStartWall,
       emitted: false,
       retracted: false,
       superseded: false,
@@ -485,7 +492,7 @@ export class TurnTaker {
           }
           rec.emitted = true;
           const parsed = SpokenLang.safeParse(r.lang);
-          this.events.onUserTurn({ turnId: rec.id, text, lang: parsed.success ? parsed.data : detectLang(text) });
+          this.events.onUserTurn({ turnId: rec.id, text, lang: parsed.success ? parsed.data : detectLang(text), startedAt: rec.startedAt });
         },
         (err: unknown) => {
           if (this.disposed) return;

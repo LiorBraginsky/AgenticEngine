@@ -36,6 +36,7 @@ export interface BridgeFallback {
 export class ClaudeCodeBridge {
   private socket: BridgeSocket | undefined;
   private fallback: BridgeFallback | undefined;
+  private answerTaker: ((text: string, startedAt: number) => boolean) | undefined;
   private readonly listeners = new Set<(connected: boolean) => void>();
   private nextUtterance = 1;
   private sink: SpeechSink = () => ({ spoken: false, reason: "voice is not ready" });
@@ -43,6 +44,16 @@ export class ClaudeCodeBridge {
   /** Set once the VoiceHub exists (they reference each other). */
   setSink(sink: SpeechSink): void {
     this.sink = sink;
+  }
+
+  /** Voice approvals for headless Claude Code (spec claude-code-voice-approvals). */
+  setAnswerTaker(take: (text: string, startedAt: number) => boolean): void {
+    this.answerTaker = take;
+  }
+
+  /** A spoken turn that answers a waiting permission question; false: it goes to Claude Code. */
+  consumeAnswer(text: string, startedAt: number): boolean {
+    return this.answerTaker?.(text, startedAt) ?? false;
   }
 
   /** Set once at daemon start; a connected channel still wins over it. */

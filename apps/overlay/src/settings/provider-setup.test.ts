@@ -2,7 +2,7 @@
 import { afterEach, expect, test } from "bun:test";
 import type { SettingsApiDeps } from "./api.js";
 import { sampleView } from "./fixtures.test-util.js";
-import { CHATGPT_SIGN_IN, LOCAL_SUGGESTED_PULL, mountProviderSetup, rolesFor, type ProviderSetup, type SetupResult } from "./provider-setup.js";
+import { CHATGPT_SIGN_IN, LOCAL_SUGGESTED_PULL, currentChoice, mountProviderSetup, rolesFor, type ProviderSetup, type SetupResult } from "./provider-setup.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 
 interface Req { method: string; path: string; body: unknown; auth: string | null }
@@ -236,4 +236,29 @@ test("reset while saving is ignored, so a second write cannot start", async () =
   await flush();
   expect(host.dataset["screen"]).toBe("done");
   expect(done.length).toBe(1);
+});
+
+test("currentChoice maps the brain ref to the way of thinking in use", () => {
+  expect(currentChoice(null)).toBeNull();
+  expect(currentChoice("openai-compat:qwen3:8b@ollama")).toBe("local");
+  expect(currentChoice("anthropic:claude-sonnet-4-6")).toBe("anthropic");
+  expect(currentChoice("openai:gpt-5")).toBe("openai");
+  expect(currentChoice("chatgpt:gpt-5")).toBe("chatgpt");
+  expect(currentChoice("google:gemini")).toBeNull();
+});
+
+test("the row in use carries a check and 'In use'; the others do not (board R-SET Model)", async () => {
+  const e = fakeEngine();
+  await e.api.fetchFn("http://127.0.0.1:7777/settings", {
+    method: "PUT",
+    headers: { Authorization: "Bearer TOK" },
+    body: JSON.stringify({ ...sampleView().settings, models: { brain: "anthropic:claude-sonnet-4-6", fast: null, memory: null } }),
+  });
+  mount(e.api);
+  await flush();
+  const on = host.querySelectorAll('[data-choice][aria-current="true"]');
+  expect(on.length).toBe(1);
+  expect((on[0] as HTMLElement).dataset["choice"]).toBe("anthropic");
+  expect(on[0]!.textContent).toContain("In use");
+  expect(host.querySelector('[data-choice="local"]')!.textContent).not.toContain("In use");
 });

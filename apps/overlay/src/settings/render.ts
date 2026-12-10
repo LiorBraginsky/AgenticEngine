@@ -85,14 +85,14 @@ export function render(root: HTMLElement, view: SettingsView | null, draft: Engi
     return;
   }
   const cards = [
-    assistantSection(view, draft, cb),
     shortcutsSection(draft, ui, cb),
-    modelsSection(view, draft, cb),
-    endpointsSection(draft, cb),
     keysSection(view, ui, cb),
     voiceSection(view, draft, cb),
     presenceSection(view, draft, cb),
     proactivitySection(view, draft, cb),
+    modelsSection(view, draft, cb),
+    endpointsSection(draft, cb),
+    assistantSection(view, draft, cb),
     envSection(view),
   ].filter((c): c is HTMLElement => c !== null);
   // Each card belongs to one section (tabs.ts); a problem card shows in every section.

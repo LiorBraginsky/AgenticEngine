@@ -31,7 +31,7 @@ export function assistantSection(view: SettingsView, draft: EngineSettings, cb: 
       return h("li", { className: r.error ? "error" : "", text: `${ROLE_LABELS[role].title}: ${r.error ?? r.ref ?? "—"}` });
     }),
   ]);
-  return section("assistant", "Assistant", [field("Who answers", agent), running]);
+  return section("assistant", "Developer", [field("Who answers", agent, "The offline test agent makes no model calls."), running]);
 }
 
 function roleRow(role: Role, view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
@@ -89,7 +89,10 @@ function roleRow(role: Role, view: SettingsView, draft: EngineSettings, cb: Call
 }
 
 export function modelsSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
-  return section("models", "Models per role", ROLES.map((r) => roleRow(r, view, draft, cb)));
+  return section("models", "Model per role", [
+    h("p", { className: "hint", text: "Engine uses one model for everything unless you pick one for a role here." }),
+    ...ROLES.map((r) => roleRow(r, view, draft, cb)),
+  ]);
 }
 
 function renameEndpoint(d: EngineSettings, from: string, to: string): void {
@@ -131,7 +134,7 @@ export function endpointsSection(draft: EngineSettings, cb: Callbacks): HTMLElem
       d.endpoints[`endpoint-${n}`] = { baseUrl: "http://127.0.0.1:1234/v1", profile: "generic" };
     }),
   );
-  return section("endpoints", "Local models & endpoints", [
+  return section("endpoints", "Custom model servers", [
     h("p", { className: "hint", text: "A server on this Mac (http://127.0.0.1) needs no key and costs nothing. Any other server needs https:// and a key." }),
     ...rows,
     add,
@@ -171,7 +174,7 @@ export function keysSection(view: SettingsView, ui: UiState, cb: Callbacks): HTM
     }
     return h("div", { className: "key", attrs: { "data-key": k.name } }, children);
   });
-  return section("keys", "API keys", [
+  return section("keys", "Keys", [
     h("p", {
       className: "hint",
       text: view.keyEntry

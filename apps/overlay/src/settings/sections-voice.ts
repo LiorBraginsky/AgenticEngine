@@ -89,14 +89,14 @@ export function presenceSection(view: SettingsView, draft: EngineSettings, cb: C
     (v) => cb.edit((d) => { d.presence.character = v as Character; }),
     draft.presence.mode !== "character",
   );
-  return section("presence", "Presence", [field("How the assistant appears", mode), field("Character", character)]);
+  return section("presence", "Presence", [field("How Engine appears", mode), field("Character", character, draft.presence.mode === "character" ? undefined : "Used when Engine appears as a character.")]);
 }
 
 const PERMISSION_LABELS: Record<Permission, string> = { never: "Never", once: "Ask each time", armed: "On my triggers" };
 const PERMISSIONS: { key: "remember" | "prepare" | "speakFirst"; label: string; hint: string }[] = [
-  { key: "remember", label: "Remember", hint: "Save things from our conversations to memory." },
-  { key: "prepare", label: "Prepare", hint: "Do background work between your rituals." },
-  { key: "speakFirst", label: "Speak first", hint: "Start talking without being asked." },
+  { key: "remember", label: "Remember things from our chats", hint: "You can see and delete them in Memory." },
+  { key: "prepare", label: "Prepare things in the background", hint: "Only when you set a trigger." },
+  { key: "speakFirst", label: "Speak first", hint: "Never during calls, Focus or screen sharing." },
 ];
 
 export function proactivitySection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
@@ -113,9 +113,8 @@ export function proactivitySection(view: SettingsView, draft: EngineSettings, cb
     cb.edit((d) => { d.proactivity.quietHours.start = v; }, false), "time");
   const end = textInput("quiet-end", draft.proactivity.quietHours.end, (v) =>
     cb.edit((d) => { d.proactivity.quietHours.end = v; }, false), "time");
-  return section("proactivity", "Proactivity", [
+  return section("proactivity", "What Engine does on its own", [
     ...rows,
-    h("div", { className: "row" }, [field("Quiet hours from", start), field("to", end)]),
-    h("p", { className: "hint", text: "The assistant never speaks first during calls, Focus, screen sharing or quiet hours. No setting overrides that." }),
+    field("Quiet hours", h("span", { className: "row quiet" }, [start, h("span", { className: "hint", text: "to" }), end]), "Engine never speaks first in these hours. No setting overrides that."),
   ]);
 }

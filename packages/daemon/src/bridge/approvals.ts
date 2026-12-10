@@ -30,12 +30,18 @@ export type Decision = { allow: boolean; message?: string };
 export const MAX_SPOKEN_DETAIL = 160;
 const TOOL_NAME = /^[A-Za-z0-9_-]{1,100}$/;
 /**
- * Characters speech keeps verbatim and that change nothing unheard: single spaces only (no
- * newline or tab: a second command), no quotes (grouping is not heard), no | ; & > $ ` etc.
+ * A shell command is voice-approvable only in a small grammar where every token sounds unique:
+ * lowercase words of letters and digits, joined inside a token only by "/" or "." (said "slash",
+ * "dot"), and flags "-x" / "--word" said "flag x" / "double flag word". No uppercase (case is not
+ * heard: -D vs -d), no dash inside a word (build-delete vs build -delete), no punctuation at a
+ * token's edge, no word that sounds like the spelled punctuation, single spaces only.
  */
-const PLAIN = /^[A-Za-z0-9\-/.=:,@+% ]+$/;
-/** Punctuation at an argument's edge or alone: spoken as a word, the boundary is not heard. */
-const EDGE_PUNCTUATION = /(^|\s)[-/.=:,@+%]+(\s|$)|[-/.=:,@+%](\s|$)|(^|\s)[/.=:,@+%]/;
+const COMMAND_WORD = /^[a-z0-9]+(?:[/.][a-z0-9]+)*$/;
+const COMMAND_FLAG = /^(--?)([a-z0-9]+)$/;
+/** A path: absolute, components of letters/digits joined by . _ - (an optional leading dot). */
+const PATH_COMPONENT = /^\.?[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$/;
+/** Words that would sound like spelled punctuation or a flag. */
+const RESERVED_WORDS = new Set(["dash", "slash", "dot", "underscore", "flag", "double"]);
 
 /**
  * Tools that may be approved by voice, and which input keys each may carry. A key's role:
@@ -51,31 +57,48 @@ const VOICE_TOOLS: Record<string, { spoken: "command" | "file_path" | "notebook_
   NotebookEdit: { spoken: "notebook_path", quiet: ["new_source", "cell_id", "cell_type", "edit_mode"], verb: "edit the notebook" },
 };
 
-/** Punctuation the voice would not say, as words: what is heard is exactly what runs. */
-const SPOKEN_PUNCTUATION: Record<string, string> = {
-  "-": "dash",
-  "/": "slash",
-  ".": "dot",
-  "=": "equals",
-  ":": "colon",
-  ",": "comma",
-  "@": "at",
-  "+": "plus",
-  "%": "percent",
-};
+/** Punctuation as words, so what is heard is what runs. */
+const SPOKEN_PUNCTUATION: Record<string, string> = { "-": "dash", "/": "slash", ".": "dot", _: "underscore" };
 
-/** "rm -rf /tmp" → "rm dash rf slash tmp": letters, digits and words only. */
+/** "src/main.ts" → "src slash main dot ts". */
 export function spellOut(plain: string): string {
   return plain
-    .replace(/[-/.=:,@+%]/g, (c) => ` ${SPOKEN_PUNCTUATION[c]!} `)
+    .replace(/[-/._]/g, (c) => ` ${SPOKEN_PUNCTUATION[c]!} `)
     .replace(/ +/g, " ")
     .trim();
+}
+
+/** Each piece between punctuation, for the reserved-word check. */
+function pieces(token: string): string[] {
+  return token.split(/[-/._]+/).filter((p) => p.length > 0);
+}
+
+/** The spoken form of a command in the grammar above, or undefined if it is outside it. */
+export function speakCommand(command: string): string | undefined {
+  if (!/^[a-z0-9\-/. ]+$/.test(command) || command.startsWith(" ") || command.endsWith(" ") || / {2}/.test(command)) return undefined;
+  const out: string[] = [];
+  for (const token of command.split(" ")) {
+    const flag = COMMAND_FLAG.exec(token);
+    if (flag) {
+      if (RESERVED_WORDS.has(flag[2]!)) return undefined;
+      out.push(`${flag[1] === "--" ? "double flag" : "flag"} ${flag[2]!}`);
+    } else if (COMMAND_WORD.test(token) && !pieces(token).some((p) => RESERVED_WORDS.has(p))) out.push(spellOut(token));
+    else return undefined;
+  }
+  return out.join(" ");
+}
+
+/** The spoken form of an absolute path, or undefined. */
+function speakablePath(path: string): boolean {
+  const parts = path.split("/");
+  if (parts[0] !== "" || parts.length < 2) return false;
+  return parts.slice(1).every((c) => PATH_COMPONENT.test(c) && !pieces(c).some((p) => RESERVED_WORDS.has(p.toLowerCase())));
 }
 
 export type Question = { ok: true; text: string } | { ok: false; reason: string };
 
 const NOT_SPEAKABLE =
-  "This request can't be read aloud exactly, so the user could not approve it by voice. Split it into simple steps (one plain command without quotes, pipes, redirects, chains or newlines), or ask the user to do it themselves.";
+  "This request can't be read aloud exactly, so the user could not approve it by voice. Only simple commands can be approved by voice: lowercase words and paths with single spaces, flags like -x or --word, no quotes, pipes, redirects, chains, uppercase or dashes inside words. Split it into such steps, or ask the user to do it themselves.";
 
 /**
  * The question said to the user, or why it can't be asked. Only known tools whose every input
@@ -98,17 +121,15 @@ export function describeRequest(toolName: string, inputJson: string, folder?: st
   const fields = input as Record<string, unknown>;
   for (const key of Object.keys(fields)) if (key !== spec.spoken && !spec.quiet.includes(key)) return deny;
   const raw = fields[spec.spoken];
-  if (typeof raw !== "string" || raw.length === 0 || raw.length > MAX_SPOKEN_DETAIL || !PLAIN.test(raw) || / {2}/.test(raw)) return deny;
+  if (typeof raw !== "string" || raw.length === 0 || raw.length > MAX_SPOKEN_DETAIL) return deny;
   let detail: string;
   if (spec.spoken === "command") {
-    // "rm -rf ./ x" would be heard as ./x: every argument must start with a letter or digit
-    // (a leading dash for flags is fine) and end with one.
-    if (EDGE_PUNCTUATION.test(raw)) return deny;
-    detail = spellOut(raw);
-  }
-  else {
-    // No "." or ".." segments (a/../../.zshrc must not read as "in the project").
-    if (raw.split("/").some((seg) => seg === "." || seg === "..")) return deny;
+    const said = speakCommand(raw);
+    if (said === undefined) return deny;
+    detail = said;
+  } else {
+    // Plain absolute paths only: no "." or ".." segments (a/../../.zshrc is not "in the project").
+    if (!speakablePath(raw)) return deny;
     const base = folder === undefined ? undefined : folder.endsWith("/") ? folder : `${folder}/`;
     const inside = base !== undefined && raw.startsWith(base) && raw.length > base.length;
     const rel = inside ? raw.slice(base.length) : raw;
@@ -269,6 +290,14 @@ export class VoiceApprovals {
     if (p.timer) clearTimeout(p.timer);
     p.resolve(d);
   }
+}
+
+/**
+ * Wraps the speech of Claude's own words: while a question waits for the user's answer, nothing
+ * Claude says is spoken (the model must not talk right before the user's "yes").
+ */
+export function quietWhileAsking(approvals: { readonly waiting: boolean }, speak: (text: string) => AnnounceResult): (text: string) => AnnounceResult {
+  return (text) => (approvals.waiting ? { spoken: false, reason: "Engine is asking the user a question" } : speak(text));
 }
 
 // ── the socket ───────────────────────────────────────────────────────

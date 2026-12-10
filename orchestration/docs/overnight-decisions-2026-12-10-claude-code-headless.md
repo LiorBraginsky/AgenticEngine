@@ -74,6 +74,15 @@ like ./x) → punctuation alone or at an argument's edge is denied; the deny lis
 case-insensitive (APFS) and covers .ssh/.config/login files; commands are ASCII only; Claude's
 words are not spoken at all while a question waits for its answer.
 
+Fifth re-review (3 blockers, fixed by narrowing): words that sound like spelled punctuation, a dash
+inside a word vs a flag, and upper/lower case were not distinguishable by ear → voice approval now
+covers only a small command grammar: lowercase words, "/" and "." inside a token (said "slash",
+"dot"), flags "-x"/"--word" said "flag x"/"double flag word", single spaces; reserved words
+(dash, slash, dot, underscore, flag, double) are refused; everything else is denied with a message
+telling Claude which commands can be voice-approved. Paths: absolute, components of letters/digits
+joined by . _ - (said as words). Claude's words are not spoken while a question waits
+(quietWhileAsking, unit-tested).
+
 More accepted risks: file tools say the path, not the new content (a write outside the project
 is named as such). Underscores and quotes make a request not voice-approvable (denied). the agent (same user) can read the MCP config secret and make Engine speak a
 fake question or hold the single question slot; it cannot answer. Speaker echo of "Say yes or no"

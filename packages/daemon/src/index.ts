@@ -37,10 +37,10 @@ import { createSecretStore, type SetResult } from "./secrets/secret-store.js";
 import { ENGINE_EXAMPLES_FLAG, runEngineExamplesServer } from "./connectors/examples/engine-examples-server.js";
 import { VOICE_WS_PATH } from "@agentic/voice-wire";
 import { VoiceHub, voiceHubOptionsFromEnv } from "./voice/hub.js";
-import { ClaudeCodeBridge } from "./bridge/claude-code-bridge.js";
+import { ClaudeCodeBridge, type AnnounceResult } from "./bridge/claude-code-bridge.js";
 import { BRIDGE_WS_PATH } from "./bridge/wire.js";
 import { HeadlessClaudeCode } from "./bridge/headless.js";
-import { ApprovalHost, VoiceApprovals, writeApproveMcpConfig, type Decision } from "./bridge/approvals.js";
+import { ApprovalHost, quietWhileAsking, VoiceApprovals, writeApproveMcpConfig, type Decision } from "./bridge/approvals.js";
 import { APPROVE_SERVER_FLAG, runApproveServer } from "./bridge/approve-server.js";
 import { ReplyTap, type ReplyTextEvent } from "./voice/reply-tap.js";
 import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
@@ -264,8 +264,8 @@ export function startDaemon(
   });
   // While a permission question waits for the user's answer, Claude's words are not spoken: the
   // model must not talk right before the user's "yes" (spec claude-code-voice-approvals).
-  const QUESTION_WAITS = { spoken: false as const, reason: "Engine is asking the user a question" };
-  claudeCodeBridge.setSink((text) => (voiceApprovals.waiting ? QUESTION_WAITS : voiceHub.announce(text)));
+  const claudeSays = (text: string): AnnounceResult => quietWhileAsking(voiceApprovals, (t) => voiceHub.announce(t))(text);
+  claudeCodeBridge.setSink(claudeSays);
   claudeCodeBridge.onChange(() => voiceHub.bridgeChanged());
   // claude-code-headless-voice: with no channel connected, turns go to a headless `claude -p`.
   // claude-code-voice-approvals: its permission prompts are asked aloud; the next spoken turn answers.
@@ -273,7 +273,7 @@ export function startDaemon(
     folder: () => settingsStore.get().claudeCode.folder,
     dataDir,
     env,
-    speak: (text) => void (voiceApprovals.waiting ? QUESTION_WAITS : voiceHub.announce(text)),
+    speak: (text) => void claudeSays(text),
     approvalConfig: (): string | undefined => writeApproveMcpConfig(approvalHost),
   });
   const voiceApprovals: VoiceApprovals = new VoiceApprovals({

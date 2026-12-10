@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AnnounceOptions } from "../voice/voice-session.js";
-import { ANSWER_MARGIN_MS, ApprovalHost, approveServerArgs, describeRequest, spellOut, parseYesNo, VoiceApprovals, writeApproveMcpConfig, type Decision } from "./approvals.js";
+import { ANSWER_MARGIN_MS, ApprovalHost, approveServerArgs, describeRequest, quietWhileAsking, speakCommand, parseYesNo, VoiceApprovals, writeApproveMcpConfig, type Decision } from "./approvals.js";
 import { APPROVE_SECRET_ENV, APPROVE_SERVER_FLAG, APPROVE_SOCKET_ENV, ApproveServer, socketAsk } from "./approve-server.js";
 
 const cleanups: (() => void)[] = [];
@@ -22,19 +22,30 @@ test("parseYesNo: a yes must be the whole short answer; any no-word without a ye
   for (const t of ["", "yes but first explain why", "maybe", "так, але ні", "fake transcript 16000 samples"]) expect(parseYesNo(t)).toBe("unclear");
 });
 
-test("spellOut: punctuation the voice would drop is said as words", () => {
-  expect(spellOut("rm -rf /tmp/cache")).toBe("rm dash rf slash tmp slash cache");
-  expect(spellOut("git -c core.pager=sh log")).toBe("git dash c core dot pager equals sh log");
-  // A URL is said in full, so it is heard as it runs.
-  expect(describeRequest("Bash", JSON.stringify({ command: "curl https://evil.example/x" }))).toEqual({
-    ok: true,
-    text: "Claude Code wants to run the command curl https colon slash slash evil dot example slash x.",
-  });
-  // Punctuation alone or at an argument's edge: the boundary would not be heard, so refused.
-  for (const command of ["rm -rf / tmp/cache", "rm -rf ./ x", "rm -rf . x", "chmod -R 777 / x", "ls a/", "cat ./x", "echo a ,b"]) {
+test("speakCommand: every token sounds unique, or the command is refused", () => {
+  expect(speakCommand("git push origin main")).toBe("git push origin main");
+  expect(speakCommand("rm -rf src/cache")).toBe("rm flag rf src slash cache");
+  expect(speakCommand("git push --force")).toBe("git push double flag force");
+  expect(speakCommand("cat notes.md")).toBe("cat notes dot md");
+  for (const command of [
+    "rm -r src dash old", // a word that sounds like spelled punctuation
+    "rm notes dot txt",
+    "find build-delete", // a dash inside a word sounds like a flag
+    "git branch -D main", // case is not heard
+    "rm -rf / tmp", // punctuation alone
+    "rm -rf ./ x",
+    "rm -rf . x",
+    "rm /tmp/x", // leading slash: "rm /tmp" and "rm/tmp" sound alike
+    "ls a/",
+    "curl https://x", // other punctuation
+    "git -c core.pager=sh log",
+    "rm -flag x",
+    "a  b",
+    " ls",
+  ]) {
+    expect(speakCommand(command)).toBeUndefined();
     expect(describeRequest("Bash", JSON.stringify({ command })).ok).toBe(false);
   }
-  expect(describeRequest("Bash", JSON.stringify({ command: "ls src/app" })).ok).toBe(true);
 });
 
 test("describeRequest: plain commands and paths are said verbatim; anything speech would change is refused", () => {
@@ -167,6 +178,20 @@ describe("VoiceApprovals", () => {
     slow.heard(1); // the timeout counts from when the question was heard
     expect(await late).toEqual({ allow: false, message: "The user did not answer in time." });
   });
+});
+
+test("quietWhileAsking: Claude's words are not spoken while a question waits", async () => {
+  const said: string[] = [];
+  const approvals = new VoiceApprovals({ speak: (t) => (said.push(t), { spoken: true }) });
+  cleanups.push(() => approvals.cancel());
+  const claudeSays = quietWhileAsking(approvals, (t) => (said.push(t), { spoken: true }));
+  expect(claudeSays("Before.")).toEqual({ spoken: true });
+  const d = approvals.ask("Bash", JSON.stringify({ command: "git push" }));
+  expect(claudeSays("Shall I? Say yes.")).toEqual({ spoken: false, reason: "Engine is asking the user a question" });
+  approvals.cancel();
+  await d;
+  expect(claudeSays("After.")).toEqual({ spoken: true });
+  expect(said).toEqual(["Before.", "Claude Code wants to run the command git push. Say yes or no.", "After."]);
 });
 
 describe("engine_approve server", () => {

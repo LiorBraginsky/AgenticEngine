@@ -79,3 +79,29 @@ test("a header the Keychain refuses to read is never written over (it may point 
   expect((await item.write("new-value")).ok).toBe(false);
   expect(k.state.writes.length).toBe(before);
 });
+
+test("damaged header contents are repaired by the next write", async () => {
+  const k = fakeKeychain();
+  k.items.set("REC", "garbage");
+  const item = chunkedKeychainItem("REC", k.opts);
+  expect(await item.write("v")).toEqual({ ok: true });
+  expect(item.read()).toEqual({ ok: true, value: "v" });
+});
+
+test("the bank comes from ONE header read: a refusal on a second read cannot redirect the write into the live bank", async () => {
+  const k = fakeKeychain();
+  await chunkedKeychainItem("REC", k.opts).write("old-value");
+  const liveBank = k.items.get("REC")!.split(".")[2];
+  const before = k.state.writes.length;
+  // The 2nd header read BEFORE any chunk is written is refused (the old code read it twice).
+  let headerReads = 0;
+  const flaky: KeychainGetFn = (s, account) => {
+    if (account === "REC" && ++headerReads === 2 && k.state.writes.length === before) return { ok: false, reason: "acl_denied" };
+    return k.opts.keychainGet(s, account);
+  };
+  const flakyItem = chunkedKeychainItem("REC", { ...k.opts, keychainGet: flaky });
+  expect(await flakyItem.write("new-value")).toEqual({ ok: true });
+  const touched = k.state.writes.slice(before);
+  expect(touched.some((a) => a.startsWith(`REC_${liveBank}`))).toBe(false);
+  expect(chunkedKeychainItem("REC", k.opts).read()).toEqual({ ok: true, value: "new-value" });
+});

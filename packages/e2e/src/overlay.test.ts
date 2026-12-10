@@ -237,14 +237,17 @@ describe("live test 2026-12-10: the look changes only in Settings", () => {
 });
 
 describe("live test 2026-12-10: windows open on the monitor in use, and cards can be dragged", () => {
-  // Two monitors side by side (2x Retina): main at x 0, the second at x 1728 (logical).
+  // In tao's macOS units (points × the monitor's own scale): a 2x MacBook at 0,0 (1728×1117 pt)
+  // and a 1x monitor to its right at 1728 pt (2560×1440 pt).
   const MAIN = { name: "main", scaleFactor: 2, position: { x: 0, y: 0 }, size: { width: 3456, height: 2234 }, workArea: { position: { x: 0, y: 74 }, size: { width: 3456, height: 2160 } } };
-  const SECOND = { name: "second", scaleFactor: 2, position: { x: 3456, y: 0 }, size: { width: 3840, height: 2160 }, workArea: { position: { x: 3456, y: 50 }, size: { width: 3840, height: 2110 } } };
+  const SECOND = { name: "second", scaleFactor: 1, position: { x: 1728, y: 0 }, size: { width: 2560, height: 1440 }, workArea: { position: { x: 1728, y: 25 }, size: { width: 2560, height: 1415 } } };
 
   function twoMonitors(e: Engine): void {
-    // The pointer is on the second monitor; every (hidden) window still sits on the main one.
-    e.handlers.set("plugin:window|cursor_position", () => ({ x: 4500, y: 600 }));
-    e.handlers.set("plugin:window|monitor_from_point", (c) => (Number(c.args.x) >= 3456 ? SECOND : MAIN));
+    // The pointer is at (2500 pt, 600 pt) on the second monitor: tao reports it × the primary's
+    // scale. Every (hidden) window still sits on the main monitor.
+    e.handlers.set("plugin:window|cursor_position", () => ({ x: 5000, y: 1200 }));
+    e.handlers.set("plugin:window|primary_monitor", () => MAIN);
+    e.handlers.set("plugin:window|available_monitors", () => [MAIN, SECOND]);
     e.handlers.set("plugin:window|current_monitor", () => MAIN);
     e.handlers.set("plugin:window|outer_position", () => ({ x: 4000, y: 200 }));
     e.handlers.set("plugin:window|scale_factor", () => 2);
@@ -264,9 +267,9 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     const widget = await e.open("widget", "widget.html");
     await widget.getByText("How do you want to use me?").or(widget.getByText("Continue", { exact: true })).first().waitFor();
     const xs = await waitFor("onboarding placed", () => { const p = positions(e, "widget", "widget"); return p.length > 0 ? p : undefined; });
-    // Logical x of the second monitor's work area: 1728 … 3648.
+    // Logical x of the second monitor's work area: 1728 … 4288.
     expect(xs[0]!).toBeGreaterThanOrEqual(1728);
-    expect(xs[0]!).toBeLessThan(3648);
+    expect(xs[0]!).toBeLessThan(4288);
   }, T);
 
   test("an answer card goes to the monitor in use, and dragging it moves the window", async () => {
@@ -283,9 +286,9 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     const card = widget.getByRole("button", { name: "Azure" });
     await card.waitFor();
     const xs = await waitFor("card placed", () => { const p = positions(e, "main", "widget"); return p.length > 0 ? p : undefined; });
-    // Right-anchored on the second monitor: its work area right edge (3648) minus the card.
-    expect(xs[0]!).toBeGreaterThanOrEqual(1728);
-    expect(xs[0]!).toBeLessThan(3648);
+    // Right-anchored on the second monitor: its work area right edge (4288) minus the card.
+    expect(xs[0]!).toBeGreaterThan(3648);
+    expect(xs[0]!).toBeLessThan(4288);
 
     // Drag the card by its background (not a swatch): the widget moves its own window.
     const before = positions(e, "widget", "widget").length;

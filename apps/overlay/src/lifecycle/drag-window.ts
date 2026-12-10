@@ -51,6 +51,7 @@ export function makeWindowDraggable(root: HTMLElement, mover: WindowMover): () =
     const dx = e.screenX - d.sx;
     const dy = e.screenY - d.sy;
     if (d.origin === undefined && Math.hypot(dx, dy) < DRAG_SLOP) return;
+    e.preventDefault(); // a drag, not a text selection
     d.origin ??= mover.position().catch(() => null);
     void d.origin.then((p) => {
       if (p === null || drag !== d) return;
@@ -58,7 +59,7 @@ export function makeWindowDraggable(root: HTMLElement, mover: WindowMover): () =
       if (frame !== 0) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        if (d.at !== undefined) mover.moveTo(d.at.x, d.at.y);
+        if (drag === d && d.at !== undefined) mover.moveTo(d.at.x, d.at.y);
       });
     });
   }, on);
@@ -66,6 +67,8 @@ export function makeWindowDraggable(root: HTMLElement, mover: WindowMover): () =
     const d = drag;
     if (d === null || e.pointerId !== d.id) return;
     drag = null;
+    if (frame !== 0) cancelAnimationFrame(frame);
+    frame = 0;
     // The last move may still be waiting on the origin; put the window where it was left.
     void d.origin?.then(() => {
       if (d.at === undefined) return;

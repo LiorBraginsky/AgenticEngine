@@ -290,7 +290,7 @@ const WIDGET_X_FALLBACK = 24;
 async function widgetPlace(): Promise<{ x: number; y: number }> {
   // While the quick-voice pill is in the top-right corner, the card goes under it.
   const [underPill, monitor] = await Promise.all([
-    quickRef.current?.widgetTop(),
+    quickRef.current?.widgetTop().catch(() => undefined),
     (quickRef.current?.isPill === true ? currentMonitor() : activeMonitor()).catch(() => null),
   ]);
   // Defensive: keep the window visible at a best-effort position.
@@ -302,18 +302,19 @@ async function widgetPlace(): Promise<{ x: number; y: number }> {
   };
 }
 
-// The card is placed only when it is shown from hidden: a turn shows it several times (loader,
-// answer, status), and it must neither jump to the monitor the pointer has moved to meanwhile nor
-// undo the user's drag (widget.ts). Cleared when main hides it.
+// The card is placed when it is shown from hidden: a turn shows it several times (loader, answer,
+// status), and it must neither jump to the monitor the pointer has moved to meanwhile nor undo the
+// user's drag (widget.ts). Cleared when main hides it. While the quick-voice pill is up the card
+// always follows it (the pill may have appeared mid-turn).
 let widgetPlaced = false;
 
 async function showWidgetWindow(): Promise<void> {
   const w = await WebviewWindow.getByLabel(WIDGET_LABEL);
   if (w === null) return;
-  if (!widgetPlaced) {
-    widgetPlaced = true;
+  if (!widgetPlaced || quickRef.current?.isPill === true) {
     const at = await widgetPlace();
     await w.setPosition(new LogicalPosition(at.x, at.y));
+    widgetPlaced = true;
   }
   await w.setAlwaysOnTop(true);
   await w.show();

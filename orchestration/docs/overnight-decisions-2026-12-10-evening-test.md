@@ -24,7 +24,12 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
 - **Windows open on the monitor in use (item 2).** Placement read `currentMonitor()`, the monitor the
   hidden window sits on, so everything opened on the main monitor. The palette (Rust, re-centred when
   shown), the voice pill, answer cards and onboarding now use the monitor under the pointer
-  (`cursor_position` → `monitor_from_point`), falling back to the old behaviour. Cards also take the
+  (matched in points across `available_monitors`, because tao 0.38 on macOS reports the cursor in
+  points × the primary monitor's scale while `monitor_from_point` compares raw points), falling
+  back to the old behaviour. While the voice pill is up the card always follows the pill.
+- **Dev runs answer with the real model too.** A daemon started without `LLM_PROVIDER` now follows
+  its settings file, whose default is the real model. Set `agent: "mock"` (or `LLM_PROVIDER=mock`)
+  for offline work; every test and the e2e harness set it already. Cards also take the
   monitor's top offset (they used an absolute y of 24).
 - **Cards and onboarding drag by their background (item 2).** Same technique as the pill
   (`setPosition` from pointer moves), so no `start_dragging` permission. Presses on buttons, fields,

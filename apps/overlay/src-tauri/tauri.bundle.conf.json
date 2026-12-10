@@ -1,6 +1,9 @@
 {
   "bundle": {
     "externalBin": ["target/sidecar/agentic-daemon"],
-    "resources": { "target/sidecar/ort-wasm/": "ort-wasm/" }
+    "resources": {
+      "target/sidecar/ort-wasm/": "ort-wasm/",
+      "target/sidecar/voice-worker/": "voice-worker/"
+    }
   }
 }

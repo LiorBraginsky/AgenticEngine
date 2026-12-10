@@ -61,6 +61,8 @@ export interface VoiceSessionDeps {
 /** What a voice session needs from the Claude Code bridge. */
 export interface BridgeLink {
   readonly connected: boolean;
+  /** Why a turn cannot be forwarded, said to the user. */
+  readonly unavailableReason?: string | undefined;
   /** Sends what the user said to Claude Code. false: no session is connected. */
   forward(text: string): boolean;
 }
@@ -235,7 +237,7 @@ export class VoiceSession {
       this.deps.send({
         type: "voice_error",
         code: "bridge_not_connected",
-        message: "No Claude Code session is connected. Start one with the engine-voice channel.",
+        message: this.deps.bridge?.unavailableReason ?? "Claude Code could not be reached.",
       });
     }
   }

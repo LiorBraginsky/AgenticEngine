@@ -39,6 +39,7 @@ import { VOICE_WS_PATH } from "@agentic/voice-wire";
 import { VoiceHub, voiceHubOptionsFromEnv } from "./voice/hub.js";
 import { ClaudeCodeBridge } from "./bridge/claude-code-bridge.js";
 import { BRIDGE_WS_PATH } from "./bridge/wire.js";
+import { HeadlessClaudeCode } from "./bridge/headless.js";
 import { ReplyTap, type ReplyTextEvent } from "./voice/reply-tap.js";
 import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
@@ -260,6 +261,15 @@ export function startDaemon(
     },
   });
   claudeCodeBridge.setSink((text) => voiceHub.announce(text));
+  // claude-code-headless-voice: with no channel connected, turns go to a headless `claude -p`.
+  claudeCodeBridge.setFallback(
+    new HeadlessClaudeCode({
+      folder: () => settingsStore.get().claudeCode.folder,
+      dataDir,
+      env,
+      speak: (text) => void voiceHub.announce(text),
+    }),
+  );
   claudeCodeBridge.onChange(() => voiceHub.bridgeChanged());
   // voice latency: load the voice models at start instead of on the first mic click.
   if (voiceHub.enabled && voiceOpts.prewarm) void voiceHub.prewarm();

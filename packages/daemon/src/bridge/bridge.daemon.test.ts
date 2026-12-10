@@ -14,7 +14,7 @@ import { EngineVoiceChannel } from "./channel.js";
 
 const ORIGIN = "tauri://localhost";
 const FAKE_WORKER = resolve(import.meta.dir, "../../../voice-worker/voice_worker.py");
-const ENV_KEYS = ["AGENTIC_DATA_DIR", "LLM_PROVIDER", "EMBEDDING_PROVIDER", "AGENTIC_VOICE", "AGENTIC_VOICE_PREWARM", "AGENTIC_VOICE_WORKER_CMD", "AGENTIC_VOICE_IDLE_MS"];
+const ENV_KEYS = ["AGENTIC_DATA_DIR", "LLM_PROVIDER", "EMBEDDING_PROVIDER", "AGENTIC_VOICE", "AGENTIC_VOICE_PREWARM", "AGENTIC_VOICE_WORKER_CMD", "AGENTIC_VOICE_IDLE_MS", "AGENTIC_CLAUDE_BIN"];
 
 let server: ReturnType<typeof import("../index.js").startDaemon>;
 let PORT: number;
@@ -31,6 +31,8 @@ beforeAll(async () => {
   process.env.AGENTIC_VOICE_PREWARM = "0";
   process.env.AGENTIC_VOICE_WORKER_CMD = JSON.stringify(["python3", FAKE_WORKER, "--fake"]);
   process.env.AGENTIC_VOICE_IDLE_MS = "0";
+  // No headless Claude Code here: this file tests the channel path (a nonexistent explicit binary).
+  process.env.AGENTIC_CLAUDE_BIN = join(dataDir, "no-claude");
   const { startDaemon } = await import("../index.js");
   server = startDaemon(0);
   PORT = server.port!;

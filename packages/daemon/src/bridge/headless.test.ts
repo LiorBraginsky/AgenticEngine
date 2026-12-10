@@ -1,0 +1,171 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fakeClaudeBinary } from "./fixtures/fake-claude-bin.js";
+import { childEnv, findClaudeBinary, HeadlessClaudeCode, parseClaudeLine, userLine, VOICE_SYSTEM_PROMPT } from "./headless.js";
+import { MAX_BRIDGE_TEXT } from "./wire.js";
+
+
+async function until<T>(get: () => T | undefined, what: string, timeoutMs = 5000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const v = get();
+    if (v !== undefined) return v;
+    if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
+    await Bun.sleep(5);
+  }
+}
+
+const runners: HeadlessClaudeCode[] = [];
+afterEach(() => {
+  for (const r of runners.splice(0)) r.stop();
+});
+
+describe("parseClaudeLine", () => {
+  test("init, result, error result; anything else is ignored", () => {
+    expect(parseClaudeLine(JSON.stringify({ type: "system", subtype: "init", session_id: "s1" }))).toEqual({ kind: "init", sessionId: "s1" });
+    expect(parseClaudeLine(JSON.stringify({ type: "result", result: "Hi.", is_error: false, session_id: "s1" }))).toEqual({
+      kind: "result",
+      text: "Hi.",
+      error: false,
+      sessionId: "s1",
+    });
+    expect(parseClaudeLine(JSON.stringify({ type: "result", is_error: true }))).toEqual({ kind: "result", text: "", error: true });
+    expect(parseClaudeLine(JSON.stringify({ type: "assistant", message: {} }))).toBeUndefined();
+    expect(parseClaudeLine(JSON.stringify({ type: "system", subtype: "init", session_id: 5 }))).toBeUndefined();
+    expect(parseClaudeLine("not json")).toBeUndefined();
+  });
+
+  test("a huge result is cut before speech", () => {
+    const p = parseClaudeLine(JSON.stringify({ type: "result", result: "a".repeat(50_000) }));
+    expect(p?.kind === "result" && p.text.length).toBe(2000);
+  });
+});
+
+test("userLine is one stream-json user message, capped like the channel", () => {
+  const line = userLine("x".repeat(MAX_BRIDGE_TEXT + 50));
+  expect(line.endsWith("\n")).toBe(true);
+  const o = JSON.parse(line) as { type: string; message: { role: string; content: string } };
+  expect(o.type).toBe("user");
+  expect(o.message.role).toBe("user");
+  expect(o.message.content.length).toBe(MAX_BRIDGE_TEXT);
+});
+
+test("childEnv passes no daemon secrets or ports, and adds the installer bin dirs", () => {
+  const env = childEnv({
+    HOME: "/Users/u",
+    PATH: "/usr/bin:/bin",
+    LANG: "uk_UA.UTF-8",
+    LC_ALL: "C",
+    AGENTIC_DATA_DIR: "/x",
+    AGENTIC_DAEMON_PORT: "7777",
+    ANTHROPIC_API_KEY: "sk-ant-test-fake",
+    OPENAI_API_KEY: "sk-test-fake",
+  });
+  expect(Object.keys(env).sort()).toEqual(["HOME", "LANG", "LC_ALL", "PATH"]);
+  expect(env.PATH!.split(":")[0]).toBe("/Users/u/.local/bin");
+  expect(env.PATH).toContain("/usr/bin");
+});
+
+test("findClaudeBinary: an explicit AGENTIC_CLAUDE_BIN wins and is never searched around", () => {
+  const dir = mkdtempSync(join(tmpdir(), "find-claude-"));
+  const bin = fakeClaudeBinary(dir);
+  expect(findClaudeBinary({ AGENTIC_CLAUDE_BIN: bin })).toBe(bin);
+  expect(findClaudeBinary({ AGENTIC_CLAUDE_BIN: join(dir, "missing"), PATH: dir })).toBeUndefined();
+  expect(findClaudeBinary({ AGENTIC_CLAUDE_BIN: "claude", PATH: dir })).toBeUndefined(); // relative: refused
+  expect(findClaudeBinary({ PATH: dir, HOME: dir })).toBe(bin);
+});
+
+describe("HeadlessClaudeCode with the fake claude", () => {
+  function setup(folder: string | null = null) {
+    const dataDir = mkdtempSync(join(tmpdir(), "headless-"));
+    const bin = fakeClaudeBinary(dataDir);
+    const spoken: string[] = [];
+    const runner = new HeadlessClaudeCode({
+      folder: () => folder,
+      dataDir,
+      env: { AGENTIC_CLAUDE_BIN: bin, HOME: dataDir, PATH: "/usr/bin:/bin", AGENTIC_DAEMON_PORT: "7777" },
+      speak: (t) => spoken.push(t),
+      log: () => undefined,
+    });
+    runners.push(runner);
+    return { runner, spoken, dataDir };
+  }
+
+  test("a turn starts claude -p in the workspace, its result is spoken, the process stays for the next turn", async () => {
+    const { runner, spoken, dataDir } = setup();
+    expect(runner.state).toBe("stopped");
+    expect(runner.forward("hello there")).toBe(true);
+    expect(runner.state).toBe("working");
+    await until(() => spoken[0], "first answer");
+    expect(spoken[0]).toBe("Done. You said 11 characters.");
+    expect(runner.state).toBe("idle");
+
+    const ws = join(dataDir, "claude-workspace");
+    expect(statSync(ws).mode & 0o777).toBe(0o700);
+    const rec = JSON.parse(readFileSync(join(ws, "fake-claude-record.json"), "utf8")) as { argv: string[]; envKeys: string[] };
+    expect(rec.argv.slice(0, 11)).toEqual([
+      "-p",
+      "--input-format",
+      "stream-json",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--permission-mode",
+      "auto",
+      "--permission-prompts",
+      "none",
+      "--append-system-prompt",
+    ]);
+    expect(rec.argv[11]).toBe(VOICE_SYSTEM_PROMPT);
+    expect(rec.argv).not.toContain("--resume");
+    expect(rec.envKeys.some((k) => k.startsWith("AGENTIC_"))).toBe(false);
+
+    expect(runner.forward("again")).toBe(true);
+    await until(() => spoken[1], "second answer");
+    expect(spoken[1]).toBe("Done. You said 5 characters.");
+  });
+
+  test("the process dies mid-turn: the user hears it, and the next turn resumes the same session", async () => {
+    const { runner, spoken, dataDir } = setup();
+    runner.forward("first");
+    await until(() => spoken[0], "first answer");
+    runner.forward("please crash");
+    await until(() => spoken.find((s) => s.includes("stopped before it answered")), "crash notice");
+    expect(runner.state).toBe("stopped");
+    runner.forward("after the restart");
+    await until(() => spoken.find((s) => s.includes("17 characters")), "answer after restart");
+    const rec = JSON.parse(readFileSync(join(dataDir, "claude-workspace", "fake-claude-record.json"), "utf8")) as { argv: string[] };
+    expect(rec.argv.slice(-2)).toEqual(["--resume", "fake-session-1"]);
+  });
+
+  test("a configured folder is used as is (never created); a missing one is reported", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "cc-folder-"));
+    const ok = setup(folder);
+    ok.runner.forward("hi");
+    await until(() => ok.spoken[0], "answer");
+    expect(existsSync(join(folder, "fake-claude-record.json"))).toBe(true);
+
+    const missing = setup(join(folder, "nope"));
+    expect(missing.runner.forward("hi")).toBe(false);
+    expect(missing.spoken[0]).toContain("does not exist");
+    expect(existsSync(join(folder, "nope"))).toBe(false);
+  });
+
+  test("no binary: not available, with a reason to tell the user", () => {
+    const runner = new HeadlessClaudeCode({ folder: () => null, dataDir: tmpdir(), env: {}, speak: () => undefined, findBinary: () => undefined });
+    expect(runner.available).toBe(false);
+    expect(runner.unavailableReason).toContain("not installed");
+    expect(runner.forward("hi")).toBe(false);
+  });
+
+  test("stop kills the process and refuses later turns", async () => {
+    const { runner, spoken } = setup();
+    runner.forward("hi");
+    await until(() => spoken[0], "answer");
+    runner.stop();
+    expect(runner.state).toBe("stopped");
+    expect(runner.forward("hi")).toBe(false);
+  });
+});

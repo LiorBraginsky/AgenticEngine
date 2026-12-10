@@ -102,7 +102,7 @@ export class SentenceStream {
   push(delta: string): string[] {
     this.round += delta;
     const sents = splitSentences(speakableText(this.round));
-    const finished = /[.!?…]["'»”)\]]*\s+$/u.test(this.round) ? sents.length : sents.length - 1;
+    const finished = sents.length - 1; // a sentence is finished once the next one has text (list markers and inline code settle by then)
     return this.take(sents, finished);
   }
 

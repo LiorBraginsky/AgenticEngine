@@ -319,6 +319,32 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
     expect(t.out.at(-1)).toEqual({ type: "speak_done", turn_id: t.id });
   });
 
+  test("the final speak skips sentences the stream said even when punctuation or markup differ", async () => {
+    const tap = new ReplyTap();
+    const t = await turnReady(tap);
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: t.id, client_session_id: "c5" }));
+    tap.publish("c5", { type: "delta", text: "Hello there. Bye" });
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["Hello there."]);
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: t.id, text: "Hello *there*! Bye now." }));
+    t.worker.finishTts();
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["Hello there.", "Bye now."]);
+  });
+
+  test("playback stopped by the overlay ends the link: later streamed text says nothing", async () => {
+    const tap = new ReplyTap();
+    const t = await turnReady(tap);
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: t.id, client_session_id: "c6" }));
+    tap.publish("c6", { type: "delta", text: "One. Two" });
+    await tick();
+    t.session.handleText(JSON.stringify({ type: "playback_stopped" }));
+    await tick();
+    tap.publish("c6", { type: "delta", text: " more. Three. " });
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["One."]);
+  });
+
   test("a link for a turn that may not speak (unknown id) says nothing", async () => {
     const tap = new ReplyTap();
     const t = await turnReady(tap);

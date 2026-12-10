@@ -57,9 +57,24 @@ describe("SentenceStream (speak while the reply streams)", () => {
     expect(s.endRound()).toEqual(["Second one"]);
   });
 
-  test("a trailing space after the stop releases it at once", () => {
+  test("a stop alone does not release it: a list marker or inline code can still change it", () => {
     const s = new SentenceStream();
-    expect(s.push("Done! ")).toEqual(["Done!"]);
+    expect(s.push("Done! ")).toEqual([]);
+    expect(s.endRound()).toEqual(["Done!"]);
+  });
+
+  test("numbered lists stream in the same order and words as the final text", () => {
+    const deltas = ["Here are steps:\n1. ", "Buy milk.\n2. ", "Eggs."];
+    const s = new SentenceStream();
+    const said = [...deltas.flatMap((d) => s.push(d)), ...s.endRound()];
+    expect(said).toEqual(speakableSentences(deltas.join("")));
+  });
+
+  test("inline code split across deltas is spoken without backticks", () => {
+    const deltas = ["See `a. ", "b` now. Ok."];
+    const s = new SentenceStream();
+    const said = [...deltas.flatMap((d) => s.push(d)), ...s.endRound()];
+    expect(said).toEqual(speakableSentences(deltas.join("")));
   });
 
   test("markdown and code are cleaned like the final text", () => {
@@ -70,8 +85,8 @@ describe("SentenceStream (speak while the reply streams)", () => {
 
   test("the budget (3 sentences) holds across rounds", () => {
     const s = new SentenceStream();
-    expect(s.push("One. Two. ")).toEqual(["One.", "Two."]);
-    s.endRound();
+    expect(s.push("One. Two. ")).toEqual(["One."]);
+    expect(s.endRound()).toEqual(["Two."]);
     expect(s.push("Three. Four. ")).toEqual(["Three."]);
     expect(s.full).toBe(true);
   });

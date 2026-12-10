@@ -59,7 +59,7 @@ export class ReplyTap {
     if (e.done) return;
     if (ev.type === "done") e.done = true;
     if (e.listener) {
-      e.listener(ev);
+      this.deliver(e.listener, ev);
       if (e.done) this.drop(id);
       return;
     }
@@ -81,13 +81,17 @@ export class ReplyTap {
     }
     const entry = e;
     entry.listener = listener;
+    // A subscribed reply lives until it is done or unsubscribed, however long its tool rounds take.
+    if (entry.expireTimer) clearTimeout(entry.expireTimer);
+    entry.expireTimer = undefined;
     const backlog = entry.events;
     entry.events = [];
     entry.bufferedChars = 0;
-    for (const ev of backlog) listener(ev);
+    for (const ev of backlog) this.deliver(listener, ev);
     if (entry.done) this.drop(id);
     return () => {
-      if (this.entries.get(id) === entry) this.drop(id);
+      // Only the current listener may drop the entry (a newer subscriber replaced this one).
+      if (this.entries.get(id) === entry && entry.listener === listener) this.drop(id);
     };
   }
 
@@ -98,6 +102,15 @@ export class ReplyTap {
 
   get size(): number {
     return this.entries.size;
+  }
+
+  /** A voice-side failure must never fail the brain turn that publishes. */
+  private deliver(listener: Listener, ev: ReplyTextEvent): void {
+    try {
+      listener(ev);
+    } catch (err) {
+      console.error("[voice] reply listener failed:", err instanceof Error ? err.name : "error");
+    }
   }
 
   private arm(id: string, e: Entry): void {

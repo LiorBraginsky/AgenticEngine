@@ -316,7 +316,9 @@ export class VoiceSession {
       if (!job) return;
     }
     const room = MAX_SPOKEN_SENTENCES - job.said.length;
-    const rest = speakableSentences(text).filter((s) => !job.said.includes(s));
+    // Compare letters and digits only: the stream and the final text can differ in markup.
+    const said = new Set(job.said.map(speechKey));
+    const rest = speakableSentences(text).filter((s) => !said.has(speechKey(s)));
     this.enqueue(job, rest.slice(0, Math.max(0, room)));
     job.ended = true;
     job.wake?.();
@@ -388,6 +390,8 @@ export class VoiceSession {
   private cancelSpeech(): void {
     const job = this.speech;
     if (!job) return;
+    // A cancelled reply must not restart from later streamed text.
+    if (this.link?.turnId === job.turnId) this.unlink();
     job.cancelled = true;
     job.stream?.cancel();
     job.wake?.();
@@ -420,4 +424,9 @@ export class VoiceSession {
     if (this.closed) return;
     this.deps.send(detail === undefined ? { type: "voice_state", state } : { type: "voice_state", state, detail });
   }
+}
+
+/** A sentence's identity for dedupe: lower-case letters and digits, nothing else. */
+function speechKey(s: string): string {
+  return s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 }

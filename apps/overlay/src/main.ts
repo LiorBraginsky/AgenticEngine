@@ -44,6 +44,9 @@ import { createSerial } from "./settings/api.js";
 import { applyTheme, icon } from "./ui/ds.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
 import { readEngineAppearance, writeEnginePill } from "./appearance/engine.js";
+import { createRitualsApi } from "./rituals/api.js";
+import { createRitualsPanel } from "./rituals/panel.js";
+import { DAEMON_HTTP_BASE } from "./daemon-auth.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
 // health poll (lib.rs, single source) — independent of this webview and the
@@ -103,7 +106,15 @@ applyTheme("dark");
 // (WKWebView may pause mic capture in a hidden window); Escape ends voice first. Declared before
 // the palette, whose command list reads the voice target.
 const voiceRef: { current?: MountedVoice } = {};
+// Rituals & commitments view (spec rituals-and-commitments §7). startRitual is hoisted below.
+const ritualsApi = createRitualsApi({ fetchFn: (u, i) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: () => authToken.trim() });
+const ritualsPanel = createRitualsPanel({
+  api: ritualsApi,
+  startRitual: (runId) => void startRitual(runId),
+  copy: (text) => { navigator.clipboard.writeText(text).catch(() => {/* ignore */}); },
+});
 const palette = createPalette(getElement<HTMLElement>("palette-host"), {
+  rituals: ritualsPanel,
   onAsk: (text) => void submitText(text),
   onCommand: (id) => {
     switch (id) {
@@ -431,6 +442,25 @@ function resetConversation(): void {
   // event neither reconnects nor reopens; GC reclaims it once the socket closes.
   connection = new ConnectionManager(factory, authToken);
   connection.connect();
+}
+
+/**
+ * Start a due ritual (spec rituals-and-commitments §3): a fresh conversation whose thread id the
+ * daemon binds to the run, so the ritual guide reaches only this conversation; then the opening
+ * is sent as the user's first turn (the user pressed Start). Not while an answer is on its way.
+ */
+async function startRitual(runId: string): Promise<boolean> {
+  if (inFlight) return false;
+  resetConversation();
+  const threadId = crypto.randomUUID();
+  const opening = await ritualsApi.start(runId, threadId);
+  if (opening === undefined || inFlight) {
+    void ritualsPanel.refresh();
+    return false;
+  }
+  currentThreadId = threadId;
+  void submitText(opening);
+  return true;
 }
 
 // ---------------------------------------------------------------------------

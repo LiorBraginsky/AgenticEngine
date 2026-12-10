@@ -405,3 +405,11 @@ test("a refused X-API-Key header is key_rejected too", async () => {
   const id = ((await res.json()) as { connector: View }).connector.id;
   expect(await check(api, id)).toMatchObject({ status: "error", error_kind: "key_rejected" });
 });
+
+test("a 401 on an OAuth server for a connector with only a non-credential header (X-Workspace-Id) is still needs_auth with Sign in", async () => {
+  const mock = mockProvider("dcr-public");
+  const { api } = await boot();
+  const res = await api("/connectors", { method: "POST", json: { name: "Ws", transport: { type: "http", url: mock.url, headers: { "X-Workspace-Id": "ws-1" } } } });
+  const id = ((await res.json()) as { connector: View }).connector.id;
+  expect(await check(api, id)).toMatchObject({ status: "needs_auth", error_kind: "auth" });
+});

@@ -176,6 +176,9 @@ export function shortReason(err: unknown): string {
   return msg.replace(/\s+/g, " ").slice(0, 200) || "connection failed";
 }
 
+/** Header names that carry a credential the user gave (Authorization, X-API-Key, X-Auth-Token, ...). */
+export const CREDENTIAL_HEADER_RE = /^(proxy-)?authorization$|^cookie$|api-?key|token|secret|auth/i;
+
 /**
  * Sorts a connect failure into a kind the Settings panel can explain. Reads only the error's
  * code and message (never logged in full); unknown shapes are "server".
@@ -429,7 +432,7 @@ export class ConnectorManager implements ConnectorToolPort {
         dropIfMine();
         return false;
       }
-      if (isAuthError(err) && rec.transport.type === "http" && Object.keys(rec.transport.headers).length > 0) {
+      if (isAuthError(err) && rec.transport.type === "http" && Object.keys(rec.transport.headers).some((h) => CREDENTIAL_HEADER_RE.test(h))) {
         // The user gave a credential header (a GitHub PAT, an X-API-Key): the server refused it.
         // Sign-in cannot fix that; a new key can.
         return fail("error", "the server refused the access token", "key_rejected");

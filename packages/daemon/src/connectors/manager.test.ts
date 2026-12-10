@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConnectorManager, appUriFromMeta, classifyConnectError, effectivePolicy, oauthStartFailure, parseTools } from "./manager.js";
+import { CREDENTIAL_HEADER_RE, ConnectorManager, appUriFromMeta, classifyConnectError, effectivePolicy, oauthStartFailure, parseTools } from "./manager.js";
 import { ConnectorStore } from "./store.js";
 import { createMemoryConnectorSecrets } from "./secrets.js";
 import { FIXTURE_APP_URI, FIXTURE_SERVER_PATH as FIXTURE_PATH } from "./fixtures/stdio-fixture-server.js";
@@ -312,4 +312,9 @@ test("check() on a connector whose server died while it still looked ready recon
   const fresh = m.childPid("fixture");
   expect(fresh).not.toBeNull();
   expect(fresh).not.toBe(pid);
+});
+
+test("CREDENTIAL_HEADER_RE: credential headers match, ordinary ones do not", () => {
+  for (const h of ["Authorization", "authorization", "X-API-Key", "Api-Key", "X-Auth-Token", "X-Client-Secret", "Cookie"]) expect([h, CREDENTIAL_HEADER_RE.test(h)]).toEqual([h, true]);
+  for (const h of ["Accept", "X-Workspace-Id", "User-Agent", "X-Region"]) expect([h, CREDENTIAL_HEADER_RE.test(h)]).toEqual([h, false]);
 });

@@ -86,6 +86,8 @@ test("hotkeys: canonical accelerators with a real modifier only", () => {
   // Keys that type no text may stand alone (or with Shift).
   for (const ok of ["PageUp", "PageDown", "F1", "F20", "Shift+F5"]) {
     expect(parseSettings({ hotkeys: { voice: ok } }).ok).toBe(true);
+    // The palette hotkey is always bound, so it always needs ⌘, ⌃ or ⌥.
+    expect(parseSettings({ hotkeys: { palette: ok } }).ok).toBe(false);
   }
   // Shift alone or no modifier would take ordinary typing; wrong order or unknown keys are not canonical.
   for (const bad of ["Space", "Shift+A", "A", "Home", "Enter", "Shift+Space", "F21", "Shift+Alt+Space", "Alt+Ä", "Alt+", "Alt+Space+K", "alt+space", "Alt+Space; rm"]) {

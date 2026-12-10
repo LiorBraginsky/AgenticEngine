@@ -84,8 +84,11 @@ daemon schema (validates and writes settings.json), the overlay recorder (produc
 the shell (reads the file and registers). Judged light because the change only widens that grammar:
 anything valid before stays valid. Gate 2 note: the shared runtime state is settings.json `hotkeys`,
 `usage` and `voice.enabled`, written by the daemon and read by hotkeys.rs on start and on every
-Settings save (`apply_hotkeys`). Producer → consumer is covered: store.test.ts writes a bare `PageUp`,
-and hotkeys.rs reads that same fixture and parses it.
+Settings save (`apply_hotkeys`). Producer → consumer: store.test.ts writes a bare `PageUp` into the fixture
+that hotkeys.rs reads and parses. The Rust half runs only under `cargo test`, and CI runs only
+`cargo check`/`clippy`, so it is **unproven in CI**. Adding `cargo test` to CI is a `.github/`
+change and Lior's call. Bare keys are allowed for the voice hotkey only (the palette hotkey is
+bound in every mode and always needs ⌘/⌃/⌥).
 
 | Decision | Why | What Lior should check |
 | --- | --- | --- |

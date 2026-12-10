@@ -31,7 +31,7 @@ function recorder(id: HotkeyId, value: string, cb: Callbacks, problem: HTMLEleme
     if (!b.isConnected) return stop(); // the section was re-rendered under us
     e.preventDefault();
     e.stopPropagation();
-    const r = acceleratorFromKey(e);
+    const r = acceleratorFromKey(e, id === "voice");
     if (r.kind === "pending") return;
     if (r.kind === "cancel") return stop();
     if (r.kind === "invalid") {

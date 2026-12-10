@@ -50,6 +50,14 @@ test("keys are read even when the click did not focus the button (WebKit on macO
   expect(m.edits).toHaveLength(1);
 });
 
+test("a bare PageUp is refused for the palette shortcut (it is bound in every mode)", () => {
+  const m = mount(sampleView().settings);
+  m.button("palette").click();
+  m.press("palette", { code: "PageUp" });
+  expect(m.edits).toHaveLength(0);
+  expect(m.host.querySelector("[data-hotkey-problem=palette]")?.textContent).toBe("Hold ⌘, ⌃ or ⌥ with the key.");
+});
+
 test("a key without ⌘/⌃/⌥ is refused with a reason; Escape cancels", () => {
   const m = mount(sampleView().settings);
   m.button("palette").click();

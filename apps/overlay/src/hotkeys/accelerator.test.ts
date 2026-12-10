@@ -39,11 +39,13 @@ describe("recording a hotkey from a key press", () => {
     expect(acceleratorFromKey(key("IntlBackslash", { altKey: true }))).toEqual({ kind: "invalid", reason: "That key can't be a shortcut." });
   });
 
-  test("PageUp, PageDown and F-keys may stand alone (they type no text)", () => {
-    expect(acceleratorFromKey(key("PageUp"))).toEqual({ kind: "ok", accelerator: "PageUp" });
-    expect(acceleratorFromKey(key("PageDown", { shiftKey: true }))).toEqual({ kind: "ok", accelerator: "Shift+PageDown" });
-    expect(acceleratorFromKey(key("F13"))).toEqual({ kind: "ok", accelerator: "F13" });
-    expect(acceleratorFromKey(key("Home"))).toEqual({ kind: "invalid", reason: "Hold ⌘, ⌃ or ⌥ with the key." });
+  test("PageUp, PageDown and F-keys may stand alone where allowed (voice; they type no text)", () => {
+    expect(acceleratorFromKey(key("PageUp"), true)).toEqual({ kind: "ok", accelerator: "PageUp" });
+    expect(acceleratorFromKey(key("PageDown", { shiftKey: true }), true)).toEqual({ kind: "ok", accelerator: "Shift+PageDown" });
+    expect(acceleratorFromKey(key("F13"), true)).toEqual({ kind: "ok", accelerator: "F13" });
+    expect(acceleratorFromKey(key("Home"), true)).toEqual({ kind: "invalid", reason: "Hold ⌘, ⌃ or ⌥ with the key." });
+    // Not for the palette hotkey.
+    expect(acceleratorFromKey(key("PageUp"))).toEqual({ kind: "invalid", reason: "Hold ⌘, ⌃ or ⌥ with the key." });
     expect(formatAccelerator("PageUp")).toBe("PgUp");
   });
 

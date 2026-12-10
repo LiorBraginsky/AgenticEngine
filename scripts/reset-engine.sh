@@ -30,8 +30,19 @@ done
 # Runs a deletion (or, with --dry-run, only says it would) and reports it.
 del() {
   local what="$1"; shift
-  if [ "$DRY" = 1 ]; then echo "would remove: $what"; else "$@" >/dev/null 2>&1 || true; echo "removed: $what"; fi
+  if [ "$DRY" = 1 ]; then echo "would remove: $what"; return; fi
+  if "$@" >/dev/null 2>&1; then echo "removed: $what"; else echo "FAILED to remove: $what" >&2; FAILED=1; fi
 }
+FAILED=0
+
+# Refuse anything that is not clearly an Engine data folder: step 3 empties it.
+case "$DATA_DIR" in
+  ""|"/"|"$HOME"|"$HOME/") echo "refusing: data folder is $DATA_DIR" >&2; exit 2 ;;
+esac
+if [ -d "$DATA_DIR" ] && [ ! -e "$DATA_DIR/settings.json" ] && [ ! -e "$DATA_DIR/auth-token" ] && [ ! -e "$DATA_DIR/memory.sqlite" ]; then
+  echo "refusing: $DATA_DIR has no settings.json, auth-token or memory.sqlite; is it really Engine's data folder?" >&2
+  exit 2
+fi
 
 echo "Engine reset. Data folder: $DATA_DIR"
 [ "$WITH_KEYS" = 1 ] && echo "API keys in the Keychain WILL be deleted too." || echo "API keys in the Keychain are kept."
@@ -83,4 +94,5 @@ for p in "$HOME/Library/WebKit/$BUNDLE_ID" "$HOME/Library/Caches/$BUNDLE_ID" \
   del "$p" rm -rf "$p"
 done
 
+if [ "$FAILED" = 1 ]; then echo "Some items could not be removed (see FAILED above)." >&2; exit 1; fi
 echo "Done. Open Engine: it starts fresh with onboarding."

@@ -169,7 +169,7 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
     let mut status = Status::default();
 
     let palette_want = wanted.palette.parse::<Shortcut>().ok().filter(|s| Some(*s) != reserved);
-    let (_, voice_on) = plan(wanted.usage, wanted.voice_enabled);
+    let (palette_on, voice_on) = plan(wanted.usage, wanted.voice_enabled);
     let mut voice_want = None;
     if voice_on {
         voice_want = wanted.voice.parse::<Shortcut>().ok().filter(|s| Some(*s) != reserved);
@@ -177,17 +177,17 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
             status.voice = problem(&wanted.voice, "invalid");
         }
     }
-    if palette_want.is_none() {
+    if palette_on && palette_want.is_none() {
         status.palette = problem(&wanted.palette, "invalid");
     }
-    if voice_want.is_some() && voice_want == palette_want {
+    if palette_on && voice_want.is_some() && voice_want == palette_want {
         // Two hotkeys on one key (only a hand-edited file: the daemon refuses it): the palette wins.
         voice_want = None;
         status.voice = problem(&wanted.voice, "taken");
     }
 
     // Release what changes. An invalid wanted palette keeps the current one bound.
-    let palette_target = palette_want.or(palette_now);
+    let palette_target = if palette_on { palette_want.or(palette_now) } else { None };
     if let Some(p) = palette_now.filter(|p| Some(*p) != palette_target) {
         let _ = gs.unregister(p);
     }
@@ -214,7 +214,7 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
     };
 
     let mut palette = palette_now.filter(|p| Some(*p) == palette_target);
-    if palette.is_none() {
+    if palette.is_none() && palette_on {
         palette = bind_palette(&[palette_target, palette_now, DEFAULT_PALETTE.parse().ok()], &mut status);
     }
 

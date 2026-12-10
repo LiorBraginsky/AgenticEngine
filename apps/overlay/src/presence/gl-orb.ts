@@ -61,7 +61,8 @@ void main(){
     float spark = exp(-length(uv - vec2(cos(ang), sin(ang))*R*1.22)*28.0) * (uSpin-1.0) * 1.4;
     col += uColC * spark; alpha = max(alpha, spark);
   }
-  gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+  alpha = clamp(alpha, 0.0, 1.0);
+  gl_FragColor = vec4(min(col, vec3(alpha)), alpha); // premultiplied: colour never above alpha
 }`;
 
 export interface GlOrbHandle {
@@ -87,6 +88,9 @@ export interface GlOrbDeps {
 
 /** A canvas out of the document this long frees its GL context (views that re-render drop old ones). */
 export const DETACHED_GIVE_UP_MS = 2_000;
+
+/** Without a voice level the orb only drifts: about 30 frames a second is enough (battery). */
+export const CALM_FRAME_MS = 33;
 
 function compile(gl: WebGLRenderingContext, type: number, src: string): WebGLShader | null {
   const s = gl.createShader(type);
@@ -147,6 +151,7 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
   let frame = 0;
   let alive = true;
   let detachedSince: number | undefined;
+  let lastDraw = -Infinity;
 
   const draw = (): void => {
     if (!alive) return;
@@ -169,6 +174,8 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
       return;
     }
     const t = now();
+    if (level < 0.01 && t - lastDraw < CALM_FRAME_MS - 1) return;
+    lastDraw = t;
     look = approachLook(look, target, Math.min(0.05, (t - last) / 1000));
     last = t;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);

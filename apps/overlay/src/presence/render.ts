@@ -98,7 +98,7 @@ function prefersReducedMotion(): boolean {
  * Upgrades a CSS orb to the GPU orb (gl-orb.ts) when the WebView can draw it and the user
  * has not asked for less motion. The CSS orb stays underneath as the fallback.
  */
-function upgradeOrb(orb: HTMLElement, initial: PresenceView["state"]): GlOrbHandle | null {
+function upgradeOrb(orb: HTMLElement, initial: PresenceView["state"], onStop: () => void): GlOrbHandle | null {
   if (prefersReducedMotion()) return null;
   const canvas = document.createElement("canvas");
   canvas.className = "presence-orb-gl";
@@ -109,6 +109,7 @@ function upgradeOrb(orb: HTMLElement, initial: PresenceView["state"]): GlOrbHand
     onStop: () => {
       orb.classList.remove("has-gl");
       canvas.remove();
+      onStop();
     },
   });
   if (gl === null) {
@@ -121,6 +122,8 @@ function upgradeOrb(orb: HTMLElement, initial: PresenceView["state"]): GlOrbHand
 
 export interface PresenceHandle {
   readonly el: HTMLElement;
+  /** Frees the GPU orb and listeners: views that re-render call it on the old presence. */
+  destroy(): void;
   update(view: PresenceView): void;
   setPref(pref: PresencePref): void;
   /** Live audio level 0..1 (smoothed by the caller); 0 hands motion back to the CSS loops. */
@@ -131,7 +134,16 @@ export interface PresenceHandle {
  * Mounts a presence element at the end of `host` and returns a handle.
  * `size` picks the CSS size variant: "sm" (status strip, 28px) or "lg" (onboarding, 72px).
  */
-export function mountPresence(host: HTMLElement, pref: PresencePref, size: "sm" | "lg" = "sm"): PresenceHandle {
+/** Context losses after which an orb stays on the CSS fallback until its look changes. */
+const MAX_GL_RETRIES = 3;
+const GL_RETRY_MS = 1_000;
+
+export function mountPresence(
+  host: HTMLElement,
+  pref: PresencePref,
+  size: "sm" | "lg" = "sm",
+  initialState: PresenceView["state"] = "idle",
+): PresenceHandle {
   const el = document.createElement("div");
   el.className = `presence presence-${size}`;
   const visual = document.createElement("div");
@@ -145,13 +157,25 @@ export function mountPresence(host: HTMLElement, pref: PresencePref, size: "sm" 
   host.appendChild(el);
 
   let orbGl: GlOrbHandle | null = null;
-  let lastState: PresenceView["state"] = "idle";
+  let lastState: PresenceView["state"] = initialState;
   let lastLevel = 0;
+  let retries = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let destroyed = false;
 
   const mountOrb = (): void => {
     const orb = buildOrb();
     visual.replaceChildren(orb);
-    orbGl = upgradeOrb(orb, lastState);
+    orbGl = upgradeOrb(orb, lastState, () => {
+      // The GPU dropped the context (GPU switch, sleep) or the canvas left the page: the CSS
+      // orb shows now; if this presence is still on screen, try the GPU orb again shortly.
+      orbGl = null;
+      if (retries >= MAX_GL_RETRIES || destroyed) return;
+      retries += 1;
+      retryTimer = setTimeout(() => {
+        if (!destroyed && el.isConnected && el.dataset.mode === "orb" && orbGl === null) mountOrb();
+      }, GL_RETRY_MS);
+    });
     orbGl?.setLevel(lastLevel);
   };
 
@@ -166,6 +190,7 @@ export function mountPresence(host: HTMLElement, pref: PresencePref, size: "sm" 
     }
     orbGl?.destroy();
     orbGl = null;
+    retries = 0;
     if (p.mode === "orb") mountOrb();
     else if (p.mode === "character") visual.replaceChildren(CHARACTER_BUILDERS[p.character]());
     else visual.replaceChildren(); // voice-only: nothing on screen (ADR-0023 §1)
@@ -189,16 +214,28 @@ export function mountPresence(host: HTMLElement, pref: PresencePref, size: "sm" 
   };
 
   setPref(pref);
-  update({ state: "idle", label: "", elapsedMs: 0 });
+  update({ state: initialState, label: "", elapsedMs: 0 });
   // Reduce motion switched while Engine runs: rebuild the orb so it follows the setting.
+  const onMotionPref = (): void => {
+    if (destroyed || !el.isConnected || el.dataset.mode !== "orb") return;
+    orbGl?.destroy();
+    orbGl = null;
+    mountOrb();
+  };
+  let motionQuery: MediaQueryList | undefined;
   try {
-    window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => {
-      if (el.dataset.mode !== "orb") return;
-      orbGl?.destroy();
-      mountOrb();
-    });
+    motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    motionQuery.addEventListener("change", onMotionPref);
   } catch {
-    // no matchMedia (tests): nothing to follow
+    motionQuery = undefined; // no matchMedia (tests): nothing to follow
   }
-  return { el, update, setPref, setLevel };
+  const destroy = (): void => {
+    if (destroyed) return;
+    destroyed = true;
+    clearTimeout(retryTimer);
+    motionQuery?.removeEventListener("change", onMotionPref);
+    orbGl?.destroy();
+    orbGl = null;
+  };
+  return { el, update, setPref, setLevel, destroy };
 }

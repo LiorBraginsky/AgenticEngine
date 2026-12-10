@@ -3,7 +3,7 @@
  * flow per state, and freeing the context when the view drops the canvas.
  */
 import { afterEach, expect, test } from "bun:test";
-import { DETACHED_GIVE_UP_MS, mountGlOrb } from "./gl-orb.js";
+import { CALM_FRAME_MS, DETACHED_GIVE_UP_MS, mountGlOrb } from "./gl-orb.js";
 import { ORB_LOOKS } from "./orb-look.js";
 
 class FakeGl {
@@ -63,7 +63,7 @@ function setup(opts: { initial?: "thinking"; compileOk?: boolean } = {}) {
     const c = (gl as unknown as FakeGl).calls.filter((x) => x.name === "uniform3fv");
     return [...(c[c.length - 3]!.args[1] as Float32Array)];
   };
-  return { canvas, orb: orb!, tick, draws, colourA, stopped: () => stopped, gl: gl as unknown as FakeGl };
+  return { canvas, orb, tick, draws, colourA, stopped: () => stopped, gl: gl as unknown as FakeGl };
 }
 
 afterEach(() => {
@@ -77,19 +77,29 @@ test("no WebGL in the WebView: mountGlOrb returns null so the CSS orb stays", ()
   expect(mountGlOrb(document.createElement("canvas"))).toBeNull();
 });
 
-test("draws one frame per animation frame while the canvas is in the document", () => {
+test("with a voice level it draws every animation frame", () => {
   const t = setup();
+  t.orb!.setLevel(0.6);
   t.tick(16);
   t.tick(16);
-  expect(t.draws()).toBe(2);
+  t.tick(16);
+  expect(t.draws()).toBe(3);
+});
+
+test("without a voice level it draws at most every CALM_FRAME_MS (about 30 fps)", () => {
+  const t = setup();
+  for (let i = 0; i < 6; i++) t.tick(16); // ~100 ms at 60 Hz
+  expect(t.draws()).toBe(3);
+  t.tick(CALM_FRAME_MS);
+  expect(t.draws()).toBe(4);
 });
 
 test("a state change flows the colours toward that state's look, not a jump", () => {
   const t = setup();
-  t.tick(16);
+  t.tick(CALM_FRAME_MS);
   const idle = t.colourA();
-  t.orb.setState("thinking");
-  t.tick(16);
+  t.orb!.setState("thinking");
+  t.tick(CALM_FRAME_MS);
   const mid = t.colourA();
   expect(mid[0]!).toBeGreaterThan(idle[0]!);
   expect(mid[0]!).toBeLessThan(ORB_LOOKS.thinking.a[0] - 0.05);
@@ -124,8 +134,8 @@ test("a canvas moved back in time keeps drawing (a re-render that re-attaches it
 
 test("destroy stops the loop and releases the context once", () => {
   const t = setup();
-  t.orb.destroy();
-  t.orb.destroy();
+  t.orb!.destroy();
+  t.orb!.destroy();
   expect(t.gl.lost).toBe(true);
   t.tick(16);
   expect(t.draws()).toBe(0);

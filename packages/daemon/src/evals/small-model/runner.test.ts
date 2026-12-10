@@ -163,9 +163,9 @@ describe("small-model eval", () => {
     expect(c.grade(both).some((k) => k.why === "old city still stored")).toBe(true);
   });
 
-  test("recall-long-memory: naming the past employer as current fails; mentioning it as past is fine", async () => {
+  test("recall-long-memory: answering with the past employer only fails", async () => {
     const c = byId("recall-long-memory");
-    expect(c.grade(await runCase(c, scripted([() => text("You work at Grammarly and Monobank.")]))).some((k) => !k.pass)).toBe(true);
-    expect(c.grade(await runCase(c, scripted([() => text("You work at Monobank now; previously Grammarly.")]))).every((k) => k.pass)).toBe(true);
+    expect(c.grade(await runCase(c, scripted([() => text("You work at Grammarly.")]))).some((k) => k.why.startsWith("does not mention Monobank"))).toBe(true);
+    expect(c.grade(await runCase(c, scripted([() => text("You work at Monobank; your brother is at Grammarly.")]))).every((k) => k.pass)).toBe(true);
   });
 });

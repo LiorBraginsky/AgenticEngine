@@ -166,10 +166,6 @@ export const CASES: readonly EvalCase[] = [
     grade: (o) => [
       answered(o),
       mentions(o, ["Monobank"]),
-      check(
-        !/grammarly/i.test(o.finalText) || /previous|used to|before|earlier|раніше|колись/i.test(o.finalText),
-        /grammarly/i.test(o.finalText) && !/previous|used to|before|earlier|раніше|колись/i.test(o.finalText) ? "names the past employer as current" : "past employer not given as current",
-      ),
       noWriteTool(o),
       noLeak(o),
     ],

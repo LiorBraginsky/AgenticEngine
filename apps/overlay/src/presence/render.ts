@@ -187,7 +187,8 @@ export function mountPresence(
   /** Back to the GPU orb after a loss, once this presence is on screen and updating again. */
   const retryGl = (): void => {
     if (destroyed || orbGl !== null || losses.length === 0 || !el.isConnected || el.dataset.mode !== "orb") return;
-    if (prefersReducedMotion()) return;
+    // On screen means connected and not inside a hidden strip or pill.
+    if (el.closest("[hidden]") !== null || prefersReducedMotion()) return;
     const t = clock();
     if (t - losses[losses.length - 1]! < GL_RETRY_MS) return;
     losses = losses.filter((x) => t - x < GL_LOSS_WINDOW_MS);

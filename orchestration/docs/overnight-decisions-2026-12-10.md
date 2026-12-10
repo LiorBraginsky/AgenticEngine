@@ -202,7 +202,7 @@ https://claude.ai/artifact/NXwiKQ91ib3ALaNT1ahX9b (Lior picks the character styl
   3. Colours flow between states (about a third of a second), no jumps.
   4. Leave it idle a minute: Activity Monitor shows only light CPU/GPU load from Engine
      (not measured; a visible orb draws ~30 fps when calm, every frame only with a voice level,
-     nothing while hidden).
+     a check twice a second while hidden).
   5. Close and reopen the lid (sleep): after you summon Engine again the swirling orb comes back
      (after a lost GPU context it retries on the next update while on screen).
   6. Look = Voice only: the pill has no mic icon; the wave leads.

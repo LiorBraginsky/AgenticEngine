@@ -84,6 +84,8 @@ export interface GlOrbDeps {
   readonly now?: () => number;
   readonly raf?: (cb: (t: number) => void) => number;
   readonly cancelRaf?: (id: number) => void;
+  readonly sleep?: (cb: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  readonly cancelSleep?: (id: ReturnType<typeof setTimeout>) => void;
 }
 
 /** A canvas out of the document this long frees its GL context (views that re-render drop old ones). */
@@ -91,6 +93,9 @@ export const DETACHED_GIVE_UP_MS = 2_000;
 
 /** Without a voice level the orb only drifts: about 30 frames a second is enough (battery). */
 export const CALM_FRAME_MS = 33;
+
+/** How often a hidden or detached orb checks whether it is back (or gone for good). */
+export const HIDDEN_POLL_MS = 500;
 
 function compile(gl: WebGLRenderingContext, type: number, src: string): WebGLShader | null {
   const s = gl.createShader(type);
@@ -142,6 +147,8 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
   const now = deps.now ?? (() => performance.now());
   const raf = deps.raf ?? ((cb) => window.requestAnimationFrame(cb));
   const cancelRaf = deps.cancelRaf ?? ((id) => window.cancelAnimationFrame(id));
+  const sleep = deps.sleep ?? ((cb, ms) => setTimeout(cb, ms));
+  const cancelSleep = deps.cancelSleep ?? ((id) => clearTimeout(id));
 
   let target: OrbLook = ORB_LOOKS[deps.initial ?? "idle"];
   let look: OrbLook = target;
@@ -152,52 +159,41 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
   let alive = true;
   let detachedSince: number | undefined;
   let lastDraw = -Infinity;
-  // Canvas size in CSS px from a ResizeObserver, so frames don't force layout. Until it reports
-  // (or where there is none) the size is read directly.
-  let observed: { w: number; h: number } | undefined;
-  // While a hidden ancestor gives the canvas no size, the loop sleeps; the observer wakes it.
-  let sleeping = false;
-  const ro = typeof ResizeObserver === "function"
-    ? new ResizeObserver((entries) => {
-        const r = entries[entries.length - 1]?.contentRect;
-        if (r === undefined) return;
-        observed = { w: r.width, h: r.height };
-        if (sleeping && r.width > 0 && alive) {
-          sleeping = false;
-          frame = raf(draw);
-        }
-      })
-    : undefined;
-  ro?.observe(canvas);
+  let wait: ReturnType<typeof setTimeout> | undefined;
+
+  // Visible: next animation frame. Hidden, detached or zero-size: a cheap check twice a second
+  // (rAF may be paused in a hidden window, and a detached canvas must still free its context).
+  const schedule = (visible: boolean): void => {
+    if (visible) frame = raf(draw);
+    else wait = sleep(draw, HIDDEN_POLL_MS);
+  };
 
   const draw = (): void => {
     if (!alive) return;
-    frame = raf(draw);
-    // Hidden window or detached canvas: skip the GPU work, keep the loop cheap.
     if (!canvas.isConnected) {
       const t = now();
       detachedSince ??= t;
+      last = t;
       if (t - detachedSince >= DETACHED_GIVE_UP_MS) {
         handle.destroy();
         deps.onStop?.();
+        return;
       }
-      last = t;
+      schedule(false);
       return;
     }
     detachedSince = undefined;
-    const cssW = observed?.w ?? canvas.clientWidth;
-    const cssH = observed?.h ?? canvas.clientHeight;
+    const cssW = canvas.clientWidth;
+    const cssH = canvas.clientHeight;
     // Hidden page, or a hidden ancestor (display:none strip or pill): nothing to draw, and the
     // colours jump to the current state so the orb reappears in the right one.
     if (document.hidden || cssW === 0) {
       look = target;
       last = now();
-      if (cssW === 0 && observed !== undefined) {
-        cancelRaf(frame); // the observer has the size: let it wake the loop
-        sleeping = true;
-      }
+      schedule(false);
       return;
     }
+    schedule(true);
     const t = now();
     if (level < 0.01 && t - lastDraw < CALM_FRAME_MS - 1) return;
     lastDraw = t;
@@ -244,7 +240,7 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
       if (!alive) return;
       alive = false;
       cancelRaf(frame);
-      ro?.disconnect();
+      if (wait !== undefined) cancelSleep(wait);
       canvas.removeEventListener("webglcontextlost", onLost);
       gl.getExtension("WEBGL_lose_context")?.loseContext();
     },

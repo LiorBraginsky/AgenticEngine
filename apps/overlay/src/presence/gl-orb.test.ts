@@ -55,6 +55,8 @@ function setup(opts: { initial?: "thinking"; compileOk?: boolean } = {}) {
     now: () => t,
     raf: (cb) => { queued = cb; return 1; },
     cancelRaf: () => { queued = undefined; },
+    sleep: (cb) => { queued = cb; return 0 as unknown as ReturnType<typeof setTimeout>; },
+    cancelSleep: () => { queued = undefined; },
     onStop: () => stopped++,
   });
   const tick = (ms: number) => { t += ms; const cb = queued; queued = undefined; cb?.(t); };

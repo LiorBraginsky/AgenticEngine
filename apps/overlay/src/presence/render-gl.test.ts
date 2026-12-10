@@ -139,3 +139,22 @@ test("after a loss, retries that cannot get the GPU are bounded (no remount ever
     clock.mockRestore();
   }
 });
+
+test("a lost GPU orb inside a hidden strip waits until the strip is shown to retry", () => {
+  let now = 300_000;
+  const clock = spyOn(Date, "now").mockImplementation(() => now);
+  try {
+    const t = mount();
+    t.host.hidden = true;
+    t.gpu()!.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
+    now += 1_100;
+    t.h.update({ state: "thinking", label: "", elapsedMs: 0 });
+    expect(t.gpu()).toBeNull();
+    t.host.hidden = false;
+    t.h.update({ state: "listening", label: "", elapsedMs: 0 });
+    expect(t.gpu()).not.toBeNull();
+    t.h.destroy();
+  } finally {
+    clock.mockRestore();
+  }
+});

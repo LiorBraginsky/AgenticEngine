@@ -93,6 +93,8 @@ const WorkerReplyLine = z.object({
   pcm: z.string().optional(),
   done: z.boolean().optional(),
   error: z.string().optional(),
+  /** load only: some voice fell back to macOS say for now (e.g. not downloaded yet). */
+  degraded: z.boolean().optional(),
 });
 type WorkerReply = z.infer<typeof WorkerReplyLine>;
 
@@ -202,8 +204,10 @@ export class ProcessVoiceWorker implements VoiceWorker {
     if (this.loadedKey === key) return Promise.resolve();
     if (this.loading?.key === key) return this.loading.promise;
     const promise = this.simple("load", { stt: cfg.stt, tts: cfg.tts }).then(
-      () => {
-        this.loadedKey = key;
+      (r) => {
+        // A degraded load is not remembered, so the next voice_start asks again and picks up a
+        // voice downloaded meanwhile (the worker loads only what is still missing).
+        if (r.degraded !== true) this.loadedKey = key;
         if (this.loading?.key === key) this.loading = undefined;
       },
       (err: unknown) => {

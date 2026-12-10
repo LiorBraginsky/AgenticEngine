@@ -91,7 +91,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     sizeMb: 540,
     license: "to be confirmed",
     note: "The shipped Ukrainian voice must be one we have the rights to (ADR-0020).",
-    isDefault: true,
+    isDefault: false,
     source: { repo: "patriotyk/HolosTTS", include: ["mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz"] },
   },
   {
@@ -101,7 +101,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     languages: ["en"],
     sizeMb: 345,
     license: "Apache-2.0",
-    isDefault: true,
+    isDefault: false,
     source: { repo: "mlx-community/Kokoro-82M-bf16" },
   },
   {
@@ -111,7 +111,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     languages: ["ru"],
     sizeMb: 1900,
     license: "Apache-2.0",
-    isDefault: true,
+    isDefault: false,
     source: { repo: "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16" },
   },
   {
@@ -121,8 +121,8 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     languages: ["uk", "en", "ru"],
     sizeMb: 1410,
     license: "Apache-2.0",
-    isDefault: false,
-    note: "Experimental. One voice for every language; clones AGENTIC_ZONOS_REF_AUDIO if set.",
+    isDefault: true,
+    note: "One voice for every language, even when you switch mid-conversation. Experimental until checked on a Mac; clones AGENTIC_ZONOS_REF_AUDIO if set.",
     source: { repo: "mlx-community/ZONOS3-Mini" },
   },
   {
@@ -164,10 +164,22 @@ export function defaultStt(): string {
   return m.id;
 }
 
-export function defaultTts(lang: VoiceLanguage): string {
-  const m = VOICE_MODELS.find((v) => v.stage === "tts" && v.isDefault && v.languages.includes(lang));
-  if (!m) throw new Error(`catalog has no default TTS voice for ${lang}`);
+/** The default voice: one model that speaks every voice language (Lior, 2026-12-10). */
+export function defaultTts(): string {
+  const m = VOICE_MODELS.find((v) => v.stage === "tts" && v.isDefault);
+  if (!m || !VOICE_LANGUAGES.every((l) => m.languages.includes(l))) throw new Error("catalog has no default multilingual TTS voice");
   return m.id;
+}
+
+/** settings.json `voice.tts`: one voice for every language, plus optional per-language overrides. */
+export interface TtsChoice {
+  default: string;
+  languages: Partial<Record<VoiceLanguage, string>>;
+}
+
+/** The voice each language is spoken with: its override, else the default. */
+export function resolveTts(t: TtsChoice): Record<VoiceLanguage, string> {
+  return Object.fromEntries(VOICE_LANGUAGES.map((l) => [l, t.languages[l] ?? t.default])) as Record<VoiceLanguage, string>;
 }
 
 export type ConnectionKind = "api-key" | "local" | "sign-in";

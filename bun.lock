@@ -20,6 +20,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@agentic/protocol": "workspace:*",
+        "@agentic/voice-wire": "workspace:*",
         "@modelcontextprotocol/client": "2.5.0",
         "@modelcontextprotocol/core": "2.5.0",
         "@modelcontextprotocol/ext-apps": "2.0.4",
@@ -37,6 +38,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@agentic/protocol": "workspace:*",
+        "@agentic/voice-wire": "workspace:*",
         "@ai-sdk/anthropic": "4.0.118",
         "@ai-sdk/google": "4.0.136",
         "@ai-sdk/openai": "4.0.133",
@@ -56,6 +58,13 @@
         "zod": "^3.23.0",
       },
     },
+    "packages/voice-wire": {
+      "name": "@agentic/voice-wire",
+      "version": "0.0.0",
+      "dependencies": {
+        "zod": "^3.23.0",
+      },
+    },
   },
   "packages": {
     "@agentic/daemon": ["@agentic/daemon@workspace:packages/daemon"],
@@ -63,6 +72,8 @@
     "@agentic/overlay": ["@agentic/overlay@workspace:apps/overlay"],
 
     "@agentic/protocol": ["@agentic/protocol@workspace:packages/protocol"],
+
+    "@agentic/voice-wire": ["@agentic/voice-wire@workspace:packages/voice-wire"],
 
     "@ai-sdk/anthropic": ["@ai-sdk/anthropic@4.0.118", "", { "dependencies": { "@ai-sdk/provider": "4.0.40", "@ai-sdk/provider-utils": "5.0.90" }, "peerDependencies": { "zod": "^3.25.76 || ^4.1.8" } }, "sha512-s3NFjqsD12jM45nxYQqh7MhiF1I4ctGoAEuHxZJKCHsSGWEmJRyV173V+UOf2/nuNedeHv7KiAi4gJdeAGe/6A=="],
 

@@ -32,6 +32,8 @@ import { handleSettingsHttp, isSettingsPath, type KeyState } from "./settings/ht
 import { uvDownloader, VoiceModelLibrary } from "./settings/voice-models.js";
 import { resolveSecret, type ApiKeyName } from "./secrets/cloud-secrets.js";
 import { createSecretStore, type SetResult } from "./secrets/secret-store.js";
+import { VOICE_WS_PATH } from "@agentic/voice-wire";
+import { VoiceHub, voiceHubOptionsFromEnv } from "./voice/hub.js";
 import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
 export const DAEMON_HOST = "127.0.0.1"; // loopback only (ADR-0003 p.3)
@@ -86,6 +88,8 @@ type SocketData = {
    * a permanently-nonzero refcount (thread stuck 409 until daemon restart). The increment site
    * checks this flag and skips (both the increment AND the touched.add) once the socket is closed. */
   closed?: boolean;
+  /** voice-in-app-v1: set at upgrade for `/voice` sockets; their frames go to the VoiceHub only. */
+  voice?: true;
 };
 
 function send(
@@ -205,6 +209,15 @@ export function startDaemon(
       }),
   };
 
+  // voice-in-app-v1: `/voice` sockets (same token + Origin gates) are handled by the VoiceHub.
+  // Models and reply language come from the settings store (read on each voice_start).
+  const voiceHub = new VoiceHub({
+    ...voiceHubOptionsFromEnv(),
+    settings: () => {
+      const v = settingsStore.get().voice;
+      return { stt: v.stt, tts: { uk: v.tts.uk, en: v.tts.en, ru: v.tts.ru }, replyLang: v.replyLanguage };
+    },
+  });
   /** Dismiss batches started by socket closes and not yet settled (see server.stop). */
   const pendingDismisses = new Set<Promise<unknown>>();
 
@@ -260,13 +273,17 @@ export function startDaemon(
       // Bun echoes Sec-WebSocket-Protocol automatically when the client offered it —
       // DO NOT manually repeat it in `headers`; doing so causes a 1002 protocol error
       // (Bun detects the duplicate and closes the connection). Verified by runtime probe.
+      // voice-in-app-v1: path check AFTER both gates; a voice socket is tagged and never reaches
+      // the frozen-protocol handler below.
+      const voice = url.pathname === VOICE_WS_PATH;
       if (server.upgrade(req, {
-        data: { sessionIds: new Set<string>() },
+        data: voice ? { sessionIds: new Set<string>(), voice: true } : { sessionIds: new Set<string>() },
       })) return undefined; // 101 Switching Protocols
       return new Response("Upgrade failed", { status: 400 });
     },
     websocket: {
       async message(ws, raw) {
+        if (ws.data.voice) return voiceHub.message(ws, raw); // voice-in-app-v1
         let json: unknown;
         try {
           json = JSON.parse(typeof raw === "string" ? raw : raw.toString());
@@ -432,6 +449,7 @@ export function startDaemon(
         // this fires; setting the flag NOW — before anything else — lets that suspended
         // handler see it the moment it resumes, so it never strands a liveThreads refcount.
         ws.data.closed = true;
+        if (ws.data.voice) return voiceHub.close(ws); // voice-in-app-v1
         // ── S1 partial-turn flush (UNCHANGED): persist any in-flight turn's delta
         //    before dropping RAM, so the distiller (below) sees the final turn.
         for (const sid of ws.data.sessionIds) {
@@ -494,6 +512,7 @@ export function startDaemon(
   const rawStop = server.stop.bind(server);
   server.stop = async (closeActiveConnections?: boolean): Promise<void> => {
     embeddingDrain.stop();
+    voiceHub.stop(); // voice-in-app-v1: close voice sessions, kill the worker
     // Phase 3a D2: kill every connector child / close every MCP session with the daemon.
     await Promise.all([connectorManager.closeAll(), rawStop(closeActiveConnections)]);
     // Closing the sockets starts each one's dismiss (persist + distill, ADR-0012); a process

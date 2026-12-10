@@ -188,3 +188,35 @@ test("no new conversation while a request runs", () => {
   expect(commands).toEqual(["new"]);
   expect(p.view()).toBe("root");
 });
+
+test("combobox a11y: the input points at the highlighted row of the open popup", () => {
+  const { p } = setup();
+  expect(p.input.getAttribute("role")).toBe("combobox");
+  expect(p.input.getAttribute("aria-expanded")).toBe("true");
+  expect(p.input.getAttribute("aria-controls")).toBe("pl-list");
+  expect(p.input.getAttribute("aria-activedescendant")).toBe("pl-opt-ask");
+  p.handleKey({ key: "ArrowDown" });
+  const second = p.root.querySelectorAll<HTMLElement>(".pl-item")[1]!;
+  expect(p.input.getAttribute("aria-activedescendant")).toBe(second.id);
+  expect(document.getElementById(second.id)).toBe(second);
+  p.handleKey({ key: "k", metaKey: true });
+  expect(p.input.getAttribute("aria-controls")).toBe("pl-actions");
+  const act = p.root.querySelector<HTMLElement>('.pl-action[aria-selected="true"]')!;
+  expect(p.input.getAttribute("aria-activedescendant")).toBe(act.id);
+  p.handleKey({ key: "Escape" });
+  p.requestStarted("hi");
+  expect(p.input.getAttribute("aria-expanded")).toBe("false");
+  expect(p.input.hasAttribute("aria-activedescendant")).toBe(false);
+});
+
+test("answers and errors are announced once through the live region", () => {
+  const { p } = setup();
+  const live = p.root.querySelector('[aria-live="polite"]')!;
+  expect(p.root.querySelector(".pl-chat")!.hasAttribute("aria-live")).toBe(false);
+  p.requestStarted("hi");
+  p.answer("hello there");
+  expect(live.textContent).toBe("hello there");
+  p.requestStarted("again");
+  p.failed("Can't reach the Engine.");
+  expect(live.textContent).toBe("Can't reach the Engine.");
+});

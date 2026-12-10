@@ -133,6 +133,13 @@ test("an older engine without usage, or the old \"both\", shows Type whether voi
   }
 });
 
+test("review: after the Talk swap, no reset puts both shortcuts on one key", () => {
+  const draft = { ...sampleView().settings, usage: "voice" as const, hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" } };
+  const m = mount(draft);
+  expect(m.host.querySelector("[data-hotkey-reset=palette]")).toBeNull();
+  expect(m.host.querySelector("[data-hotkey-reset=voice]")).not.toBeNull();
+});
+
 test("Talk with voice turned off says the main shortcut does nothing", () => {
   const draft = { ...sampleView().settings, usage: "voice" as const, hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" } };
   draft.voice = { ...draft.voice, enabled: false };

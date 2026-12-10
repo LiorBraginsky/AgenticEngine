@@ -157,8 +157,8 @@ follows the main way** (main = Talk → ⌘⇧Space opens voice, the window gets
   is picked again. Only Lior's test installs can be in that state; re-picking fixes it.
 - **Changing the main way swaps the two shortcuts** (`swapHotkeys`), in onboarding and Settings.
   The window can't take a key without ⌘/⌃/⌥ (PageUp, F5, Shift+F5) or the voice key
-  (`fixPalette` → ⌥⇧Space, or ⌘⇧Space). A round trip with the defaults restores PageUp; a custom
-  bare voice key (F5) comes back as PageUp. Shortcuts recorded on an onboarding card stay on it.
+  (`fixPalette` → ⌥⇧Space, or ⌘⇧Space). A round trip restores PageUp when voice had it; a custom
+  bare voice key (F5) comes back as PageUp. ⌃⌥M (mute) is refused when recorded. Shortcuts recorded on an onboarding card stay on it.
 - **Onboarding sends only the pick and the recorded keys**; main applies the same computation to
   the Engine's current settings (`withChoice`), so a late or missing copy in the widget can't
   write stale keys. A refused or failed save is logged (console.warn, no values).

@@ -46,6 +46,9 @@ function keyName(code: string): string | undefined {
   return NAMED[code];
 }
 
+/** The mute shortcut (lib.rs MUTE_SHORTCUT, daemon RESERVED_HOTKEY): never another hotkey. */
+export const RESERVED_ACCELERATOR = "Control+Alt+M";
+
 /** `allowBare`: PageUp / PageDown / F-keys alone are fine (the voice hotkey; never the palette). */
 export function acceleratorFromKey(e: KeyPress, allowBare = false): Recorded {
   if (MODIFIER_CODES.test(e.code)) return { kind: "pending" };
@@ -62,7 +65,9 @@ export function acceleratorFromKey(e: KeyPress, allowBare = false): Recorded {
     e.shiftKey ? "Shift" : null,
     name,
   ].filter((p): p is string => p !== null);
-  return { kind: "ok", accelerator: parts.join("+") };
+  const accelerator = parts.join("+");
+  if (accelerator === RESERVED_ACCELERATOR) return { kind: "invalid", reason: "⌃⌥M is the mute shortcut." };
+  return { kind: "ok", accelerator };
 }
 
 const SYMBOLS: Readonly<Record<string, string>> = {

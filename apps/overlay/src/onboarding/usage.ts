@@ -66,7 +66,9 @@ export function boundHotkeys(voiceOn: boolean): HotkeyId[] {
  * PageUp: the swap stores nothing else.
  */
 export function swapHotkeys(h: Readonly<Record<HotkeyId, string>>): Record<HotkeyId, string> {
-  const voice = h.palette === SECONDARY_PALETTE && h.voice === DEFAULT_HOTKEYS.palette ? DEFAULT_HOTKEYS.voice : h.palette;
+  // The window holds SECONDARY_PALETTE only because voice's key was one it can't take: give
+  // voice its default back rather than ⌥⇧Space.
+  const voice = h.palette === SECONDARY_PALETTE ? DEFAULT_HOTKEYS.voice : h.palette;
   return fixPalette({ palette: h.voice, voice });
 }
 

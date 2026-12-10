@@ -57,8 +57,10 @@ export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbac
     const problem = h("span", { className: "hint error", attrs: { "data-hotkey-problem": row.id } });
     const note = ui.hotkeyNotes[row.id];
     if (note !== undefined) problem.textContent = note;
+    const other: HotkeyId = row.id === "voice" ? "palette" : "voice";
+    // No reset onto the other shortcut's key (after a main-way swap): the Engine refuses two on one.
     const reset =
-      current[row.id] === DEFAULT_HOTKEYS[row.id]
+      current[row.id] === DEFAULT_HOTKEYS[row.id] || current[other] === DEFAULT_HOTKEYS[row.id]
         ? null
         : h("button", { className: "secondary", text: `Reset to ${formatAccelerator(DEFAULT_HOTKEYS[row.id])}`, attrs: { type: "button", "data-hotkey-reset": row.id } });
     reset?.addEventListener("click", () => cb.edit((d) => { d.hotkeys = { ...DEFAULT_HOTKEYS, ...d.hotkeys, [row.id]: DEFAULT_HOTKEYS[row.id] }; }));

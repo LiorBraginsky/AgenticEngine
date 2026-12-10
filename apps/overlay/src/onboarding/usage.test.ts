@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { boundHotkeys, choiceFromPayload, mainWayOf, parseUsage, persistUsage, swapHotkeys, withChoice, withMainWay } from "./usage.js";
+import { boundHotkeys, choiceFromPayload, fixPalette, mainWayOf, parseUsage, persistUsage, swapHotkeys, withChoice, withMainWay } from "./usage.js";
 import { DEFAULT_HOTKEYS, type EngineSettings } from "../settings/types.js";
 
 const base = {
@@ -69,7 +69,8 @@ test("swapHotkeys: the main shortcut moves to the other way; a bare key never op
   expect(swapHotkeys({ palette: "Alt+K", voice: "Control+Alt+J" })).toEqual({ palette: "Control+Alt+J", voice: "Alt+K" });
   expect(swapHotkeys(DEFAULT_HOTKEYS)).toEqual({ palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" });
   // ⌥⇧Space already on voice: the window falls back to the default.
-  expect(swapHotkeys({ palette: "Alt+Shift+Space", voice: "F5" })).toEqual({ palette: "CommandOrControl+Shift+Space", voice: "Alt+Shift+Space" });
+  expect(fixPalette({ palette: "F5", voice: "Alt+Shift+Space" })).toEqual({ palette: "CommandOrControl+Shift+Space", voice: "Alt+Shift+Space" });
+  expect(fixPalette({ palette: "Alt+K", voice: "Alt+K" }).palette).toBe("Alt+Shift+Space");
 });
 
 test("withMainWay (Settings) swaps only on a real change, leaves voice alone, and a round trip restores", () => {
@@ -79,6 +80,9 @@ test("withMainWay (Settings) swaps only on a real change, leaves voice alone, an
   expect(withMainWay(kb, "keyboard").hotkeys).toEqual(kb.hotkeys);
   // Review: Talk then Type gives back exactly what was there (PageUp included).
   expect(withMainWay(talk, "keyboard")).toEqual({ ...kb, hotkeys: DEFAULT_HOTKEYS });
+  // Review: a custom window key with PageUp voice: Talk and back gives PageUp back to voice.
+  const custom = { ...base, usage: "keyboard" as const, hotkeys: { palette: "Alt+K", voice: "PageUp" } };
+  expect(withMainWay(withMainWay(custom, "voice"), "keyboard").hotkeys).toEqual(custom.hotkeys);
   // Review: a key the window can't take (no ⌘/⌃/⌥, e.g. Shift+F5) never moves onto it.
   const shiftF5 = { ...base, usage: "keyboard" as const, hotkeys: { palette: "CommandOrControl+Shift+Space", voice: "Shift+F5" } };
   expect(withMainWay(shiftF5, "voice").hotkeys).toEqual({ palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" });

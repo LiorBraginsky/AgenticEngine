@@ -145,7 +145,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   let engineKeys: Record<HotkeyId, string> = { ...DEFAULT_HOTKEYS, ...init.hotkeys };
   /** Shortcuts recorded here, by card: they stay on that card whatever the main way. */
   let edits: Partial<Record<HotkeyId, string>> = {};
-  const problems: Partial<Record<HotkeyId, string>> = {};
+  let problems: Partial<Record<HotkeyId, string>> = {};
   /** After a radio pick by keyboard, put focus back on the picked radio once redrawn. */
   let refocus: string | undefined;
   const storedWay = (): MainWay => mainWayOf(stored);
@@ -223,6 +223,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     });
     body.appendChild(
       radioGroup("ob-modes", "How will you mostly use me?", items, current, ({ value }) => {
+        if (value !== current) problems = {}; // a clash in the old layout may be gone
         way = value;
         refocus = `.ob-mode[data-usage="${value}"]`;
         draw();

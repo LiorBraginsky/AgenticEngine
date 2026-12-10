@@ -164,3 +164,59 @@ test("speech starts at the first sentence while the brain is still streaming its
     main.close();
   }
 });
+
+test("captions on the real path: user_partial while talking, then each spoken sentence as speak_text before its audio", async () => {
+  release(); // this test's model reply streams straight through
+  const voice = await open("/voice");
+  const main = await open("/");
+  const vmsgs: ServerMessage[] = [];
+  /** Text frame types and "audio", in arrival order. */
+  const order: string[] = [];
+  voice.addEventListener("message", (e: MessageEvent) => {
+    if (typeof e.data === "string") {
+      const m = parseServerMessage(e.data);
+      if (m) {
+        vmsgs.push(m);
+        order.push(m.type);
+      }
+    } else {
+      order.push("audio");
+    }
+  });
+  const mainTypes: string[] = [];
+  main.addEventListener("message", (e: MessageEvent) => {
+    if (typeof e.data === "string") mainTypes.push((JSON.parse(e.data) as { type: string }).type);
+  });
+  try {
+    voice.send(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await until(() => vmsgs.find((m) => m.type === "voice_state" && m.state === "listening"), "listening");
+    // 1.6 s of speech: the daemon (interim on by default) captions it before the turn ends.
+    for (let i = 0; i < 16; i++) voice.send(new Int16Array(1600).fill(5000));
+    await until(() => vmsgs.find((m) => m.type === "user_partial"), "user_partial while talking");
+    for (let i = 0; i < 5; i++) voice.send(new Int16Array(1600));
+    const turn = await until(
+      () => vmsgs.find((m): m is Extract<ServerMessage, { type: "user_turn" }> => m.type === "user_turn"),
+      "user_turn",
+    );
+    expect(order.indexOf("user_partial")).toBeLessThan(order.indexOf("user_turn"));
+
+    const cid = crypto.randomUUID();
+    main.send(JSON.stringify({ type: "session_start", trigger: "user", text: turn.text, client_session_id: cid }));
+    voice.send(JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: cid }));
+    await until(() => (mainTypes.includes("session_end") ? true : undefined), "brain turn end");
+    voice.send(JSON.stringify({ type: "speak", turn_id: turn.turn_id, text: "Hello there. Second one." }));
+    await until(() => vmsgs.find((m) => m.type === "speak_done" && m.turn_id === turn.turn_id), "speak_done");
+
+    const texts = vmsgs.filter((m) => m.type === "speak_text").map((m) => (m as { text: string }).text);
+    expect(texts).toEqual(["Hello there.", "Second one."]);
+    // Each caption comes before that sentence's audio: the overlay can time it to playback.
+    const reply = order.slice(order.indexOf("speak_started"));
+    const first = reply.indexOf("speak_text");
+    const second = reply.lastIndexOf("speak_text");
+    expect(reply.slice(first + 1, second)).toContain("audio");
+    expect(reply.slice(second + 1)).toContain("audio");
+  } finally {
+    voice.close();
+    main.close();
+  }
+});

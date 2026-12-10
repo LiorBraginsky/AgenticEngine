@@ -17,7 +17,7 @@ import {
   type VoiceState,
 } from "@agentic/voice-wire";
 import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
-import { detectLang, MAX_SPOKEN_SENTENCES, SentenceStream, speakableSentences } from "./text.js";
+import { activityLabel, captionText, detectLang, MAX_SPOKEN_SENTENCES, SentenceStream, speakableSentences } from "./text.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
 
@@ -50,6 +50,8 @@ export interface VoiceSessionDeps {
   newId?: () => string;
   /** The brain's reply text while it streams (turn_link): speech starts at the first sentence. */
   replies?: ReplyTap;
+  /** Interim transcripts while the user talks (captions). Off unless the daemon turns it on. */
+  interim?: boolean;
 }
 
 type Phase = "off" | "loading" | "active" | "error";
@@ -199,6 +201,7 @@ export class VoiceSession {
       worker,
       now: this.now,
       bargeIn: this.deps.bargeIn ?? true,
+      interim: this.deps.interim ?? false,
       ...(this.deps.newId ? { newId: this.deps.newId } : {}),
       prior: () => this.sessionLang ?? (this.replyLang === "auto" ? "" : this.replyLang),
       events: {
@@ -208,6 +211,9 @@ export class VoiceSession {
           this.deps.send({ type: "user_turn", turn_id: t.turnId, text: t.text, lang: t.lang });
         },
         onRetract: (id) => this.deps.send({ type: "turn_retracted", turn_id: id }),
+        onPartial: (text) => {
+          if (!this.muted) this.deps.send({ type: "user_partial", text: captionText(text) });
+        },
         onBargeIn: () => {
           this.cancelSpeech();
           this.unlink();
@@ -284,6 +290,10 @@ export class VoiceSession {
 
   private onReplyText(link: ReplyLink, ev: ReplyTextEvent): void {
     if (link.dead || this.link !== link) return;
+    if (ev.type === "round_end" && ev.toolUse && ev.tools && ev.tools.length > 0 && this.speech?.turnId !== link.turnId) {
+      // Thinking, not speaking yet: say what it is doing.
+      this.deps.send({ type: "activity", turn_id: link.turnId, label: activityLabel(ev.tools) });
+    }
     const sentences =
       ev.type === "delta" ? link.splitter.push(ev.text) : ev.type === "round_end" ? link.splitter.endRound() : [];
     if (ev.type === "done") {
@@ -359,6 +369,8 @@ export class VoiceSession {
           lang = this.replyLang !== "auto" ? this.replyLang : (this.sessionLang ?? detectLang(sentence));
           this.deps.send({ type: "speak_started", turn_id: job.turnId, lang });
         }
+        // Before this sentence's first audio frame: the overlay shows it when that audio plays.
+        this.deps.send({ type: "speak_text", turn_id: job.turnId, text: captionText(sentence) });
         job.stream = worker.tts(sentence, lang, (pcm) => {
           if (job.cancelled || this.closed) return;
           for (let i = 0; i < pcm.length; i += SPEECH_FRAME_SAMPLES) {

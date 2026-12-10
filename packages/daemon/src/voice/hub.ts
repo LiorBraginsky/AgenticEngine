@@ -30,6 +30,8 @@ export interface VoiceHubOptions {
   prewarm?: boolean;
   /** false: ignore mic input while the Engine speaks (AGENTIC_VOICE_BARGE_IN=0). */
   bargeIn?: boolean;
+  /** Interim transcripts for the voice pill's captions (AGENTIC_VOICE_INTERIM=0 turns them off). */
+  interim?: boolean;
   /** The brain's streaming reply text (turn_link); without it speech waits for the whole reply. */
   replies?: ReplyTap;
   /** Model choice; the settings thread will pass its store's getter here. */
@@ -53,6 +55,7 @@ const CommandFromEnv = z.array(z.string().min(1)).min(1);
  *   AGENTIC_VOICE_IDLE_MS     worker idle kill delay in ms
  *   AGENTIC_VOICE_BARGE_IN=0  disable barge-in
  *   AGENTIC_VOICE_PREWARM=0   do not load the models at daemon start
+ *   AGENTIC_VOICE_INTERIM=0   no interim transcripts (captions of what the user says so far)
  */
 export function voiceHubOptionsFromEnv(env: Record<string, string | undefined> = Bun.env): VoiceHubOptions {
   const opts: VoiceHubOptions = { enabled: env.AGENTIC_VOICE === "1" };
@@ -72,6 +75,7 @@ export function voiceHubOptionsFromEnv(env: Record<string, string | undefined> =
   if (env.AGENTIC_VOICE_IDLE_MS !== undefined && Number.isFinite(idle) && idle >= 0) opts.idleMs = idle;
   if (env.AGENTIC_VOICE_BARGE_IN === "0") opts.bargeIn = false;
   opts.prewarm = env.AGENTIC_VOICE_PREWARM !== "0";
+  opts.interim = env.AGENTIC_VOICE_INTERIM !== "0";
   return opts;
 }
 
@@ -155,6 +159,7 @@ export class VoiceHub {
       acquireWorker: () => this.acquireWorker(session),
       settings: this.opts.settings ?? (() => DEFAULT_VOICE_SETTINGS),
       bargeIn: this.opts.bargeIn ?? true,
+      interim: this.opts.interim ?? false,
       ...(this.opts.replies ? { replies: this.opts.replies } : {}),
     });
     this.sessions.set(ws.data, session);

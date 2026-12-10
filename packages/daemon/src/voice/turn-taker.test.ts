@@ -42,7 +42,7 @@ class FakeWorker implements TurnWorker {
 
 type Turn = { turnId: string; text: string; lang: SpokenLang };
 
-function setup(opts: { bargeIn?: boolean } = {}) {
+function setup(opts: { bargeIn?: boolean; interim?: boolean } = {}) {
   const worker = new FakeWorker();
   let clock = 1_000_000;
   let ids = 0;
@@ -51,8 +51,10 @@ function setup(opts: { bargeIn?: boolean } = {}) {
   const states: TakerState[] = [];
   const errors: string[] = [];
   const turnErrors: string[] = [];
+  const partials: string[] = [];
   let barges = 0;
   const taker = new TurnTaker({
+    interim: opts.interim ?? false,
     worker,
     now: () => clock,
     bargeIn: opts.bargeIn ?? true,
@@ -64,6 +66,7 @@ function setup(opts: { bargeIn?: boolean } = {}) {
       onBargeIn: () => barges++,
       onError: (code) => errors.push(code),
       onTurnError: (code) => turnErrors.push(code),
+      onPartial: (text) => partials.push(text),
     },
   });
   /** Feed `secs` of audio at probability `p`, 4 frames (128 ms) at a time, advancing the clock with it. */
@@ -85,6 +88,7 @@ function setup(opts: { bargeIn?: boolean } = {}) {
     states,
     errors,
     turnErrors,
+    partials,
     say,
     silence,
     barges: () => barges,
@@ -429,5 +433,86 @@ describe("TurnTaker — barge-in and retraction", () => {
     t.advance(2);
     t.taker.tick();
     expect(t.taker.state).toBe("listening");
+  });
+});
+
+describe("TurnTaker — captions (interim transcripts)", () => {
+  test("interim off (default): only the pause speculation gives a caption, and no extra STT runs", async () => {
+    const t = setup();
+    await t.say(0.9, 2.5);
+    expect(t.partials).toEqual([]);
+    await t.silence(1.5);
+    expect(t.partials).toEqual(["utterance 1"]);
+    expect(t.worker.sttAudio).toHaveLength(1);
+    expect(t.turns.map((x) => x.text)).toEqual(["utterance 1"]);
+  });
+
+  test("interim on: one caption per second of speech, each of the utterance so far, before the turn", async () => {
+    const t = setup({ interim: true });
+    await t.say(0.9, 2.2);
+    // after ~1 s and ~2 s of speech; each STT covers more audio than the one before
+    expect(t.partials).toEqual(["utterance 1", "utterance 2"]);
+    expect(t.worker.sttAudio[1]!).toBeGreaterThan(t.worker.sttAudio[0]!);
+    expect(t.turns).toHaveLength(0);
+    await t.silence(1.5);
+    // the pause speculation is the 3rd STT; its words are the last caption and the turn
+    expect(t.partials.at(-1)).toBe("utterance 3");
+    expect(t.turns.map((x) => x.text)).toEqual(["utterance 3"]);
+  });
+
+  test("never two interim STTs at once: a slow one skips the next slot", async () => {
+    const t = setup({ interim: true });
+    let release: (() => void) | undefined;
+    const realStt = t.worker.stt.bind(t.worker);
+    let calls = 0;
+    t.worker.stt = async (pcm: Int16Array) => {
+      calls++;
+      if (calls === 1) await new Promise<void>((r) => (release = r));
+      return realStt(pcm);
+    };
+    // feed without waiting on the held STT: only VAD must settle
+    for (let i = 0; i < 20; i++) {
+      t.taker.feed(new Int16Array(4 * VAD_FRAME).fill(9000));
+      t.advance(128);
+      await t.taker.vadSettled();
+    }
+    expect(calls).toBe(1); // 2.5 s of speech, but the first interim is still running
+    release?.();
+    await t.taker.settled();
+    expect(t.partials).toEqual(["utterance 1"]);
+  });
+
+  test("an interim answer that lands after its utterance was dropped is not shown", async () => {
+    const t = setup({ interim: true });
+    let release: (() => void) | undefined;
+    const realStt = t.worker.stt.bind(t.worker);
+    t.worker.stt = async (pcm: Int16Array) => {
+      await new Promise<void>((r) => (release = r));
+      return realStt(pcm);
+    };
+    for (let i = 0; i < 9; i++) {
+      t.taker.feed(new Int16Array(4 * VAD_FRAME).fill(9000));
+      t.advance(128);
+      await t.taker.vadSettled();
+    }
+    t.taker.reset(); // mute: the utterance is forgotten
+    release?.();
+    await t.taker.settled();
+    expect(t.partials).toEqual([]);
+  });
+
+  test("no interim past 15 s of speech", async () => {
+    const t = setup({ interim: true });
+    await t.say(0.9, 20);
+    const n = t.partials.length;
+    expect(n).toBeGreaterThanOrEqual(13);
+    expect(n).toBeLessThanOrEqual(15);
+  });
+
+  test("a blip gives no caption", async () => {
+    const t = setup({ interim: true });
+    await t.say(0.9, 0.2);
+    await t.silence(1);
+    expect(t.partials).toEqual([]);
   });
 });

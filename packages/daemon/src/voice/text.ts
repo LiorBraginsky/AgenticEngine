@@ -125,3 +125,28 @@ export class SentenceStream {
     return out;
   }
 }
+
+/** Caption frames carry at most this many characters (voice-wire caps them at 4000). */
+export const MAX_CAPTION_CHARS = 2_000;
+
+/** A caption's text, cut to its last MAX_CAPTION_CHARS (the pill shows the end of it). */
+export function captionText(text: string): string {
+  return text.length <= MAX_CAPTION_CHARS ? text : `…${text.slice(text.length - MAX_CAPTION_CHARS + 1)}`;
+}
+
+/**
+ * What the Engine is doing, from the tool names of one model round ("Searching memory…").
+ * Connector tools are `<connectorId>__<tool>`: the connector id names the app. Names only.
+ */
+export function activityLabel(tools: readonly string[]): string {
+  const first = tools[0] ?? "";
+  if (first === "memory_search") return "Searching memory…";
+  if (first === "memory_remember") return "Remembering…";
+  if (first === "memory_forget") return "Forgetting…";
+  const sep = first.indexOf("__");
+  if (sep > 0) {
+    const app = first.slice(0, sep).replace(/[_-]+/g, " ").trim().slice(0, 40);
+    return `Using ${app.charAt(0).toUpperCase()}${app.slice(1)}…`;
+  }
+  return "Working…";
+}

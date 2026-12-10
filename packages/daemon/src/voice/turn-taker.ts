@@ -36,6 +36,10 @@ export const TURN = {
   MERGE_GAP_S: 0.2, // silence inserted between a retracted turn and its continuation
   REPLY_WAIT_MS: 60_000, // a turn whose reply never came stops counting as busy
   MAX_REQUEST_S: 58, // the worker's per-request audio cap is 60 s
+  // Interim transcripts (captions only): one STT of the utterance so far after every this much
+  // new speech, never two at once, and not past INTERIM_MAX_S (the pause speculation still runs).
+  INTERIM_S: 1.0,
+  INTERIM_MAX_S: 15,
 } as const;
 
 export type TakerState = "listening" | "hearing" | "thinking" | "speaking";
@@ -50,6 +54,11 @@ export interface TurnTakerEvents {
   onError(code: string, message: string): void;
   /** A non-fatal problem with one turn (e.g. one STT request failed); the session goes on. */
   onTurnError?(code: string, message: string): void;
+  /**
+   * Captions: what the user has said so far in the utterance still going on. Display only; the
+   * finished turn still comes as onUserTurn. Called only with `interim` on, or at a pause.
+   */
+  onPartial?(text: string): void;
 }
 
 export type TurnWorker = Pick<VoiceWorker, "vad" | "vadReset" | "turn" | "stt">;
@@ -64,6 +73,11 @@ export interface TurnTakerOptions {
   newId?: () => string;
   /** Language hint for STT ("" = none). */
   prior?: () => string;
+  /**
+   * Interim STT while the user talks, for captions (onPartial). Off by default: it adds STT
+   * requests, and the worker runs one STT at a time.
+   */
+  interim?: boolean;
 }
 
 type TurnRecord = {
@@ -126,6 +140,7 @@ export class TurnTaker {
   private readonly bargeIn: boolean;
   private readonly newId: () => string;
   private readonly prior: () => string;
+  private readonly interim: boolean;
 
   private readonly audio = new AudioLog();
   /** First sample of the frame stream since the last reset. */
@@ -148,6 +163,11 @@ export class TurnTaker {
   private spec: Speculation | undefined;
   /** Audio of a retracted turn, merged into the next one. */
   private carry: Int16Array | undefined;
+  /** Bumped whenever an utterance starts or ends: a late interim answer from before is dropped. */
+  private utterance = 0;
+  /** Speech end (sample) the last interim STT covered; -1 = none yet in this utterance. */
+  private interimAt = -1;
+  private interimBusy = false;
 
   private current: TurnRecord | undefined;
   private readonly turns = new Map<string, TurnRecord>();
@@ -161,6 +181,7 @@ export class TurnTaker {
     this.bargeIn = opts.bargeIn ?? true;
     this.newId = opts.newId ?? (() => crypto.randomUUID());
     this.prior = opts.prior ?? (() => "");
+    this.interim = opts.interim ?? false;
   }
 
   get state(): TakerState {
@@ -276,6 +297,7 @@ export class TurnTaker {
 
   dispose(): void {
     this.disposed = true;
+    this.utterance++;
     this.gen++;
     this.audio.clear();
     this.spec = undefined;
@@ -299,6 +321,8 @@ export class TurnTaker {
         this.inSpeech = true;
         this.speechStart = start;
         this.speechStartWall = this.now();
+        this.utterance++;
+        this.interimAt = start;
         this.paused = false;
         this.barged = false;
         this.endSilence = TURN.DOUBT_SILENCE_S;
@@ -309,7 +333,11 @@ export class TurnTaker {
         this.endSilence = TURN.DOUBT_SILENCE_S;
       }
       this.checkBarge();
-      if (this.inSpeech && sec(end - this.speechStart) >= TURN.MAX_TURN_S) this.endTurn(true);
+      if (this.inSpeech && sec(end - this.speechStart) >= TURN.MAX_TURN_S) {
+        this.endTurn(true);
+        return;
+      }
+      this.maybeInterim(end);
       return;
     }
     if (!this.inSpeech) return;
@@ -338,6 +366,17 @@ export class TurnTaker {
     const spec: Speculation = { audio, stt };
     this.spec = spec;
     const gen = this.gen;
+    if (this.events.onPartial) {
+      const utterance = this.utterance;
+      stt.then(
+        (r) => {
+          // Still the same utterance and still paused on this speculation: its words are the caption.
+          if (gen !== this.gen || this.disposed || this.utterance !== utterance || this.spec !== spec) return;
+          this.emitPartial(r.text);
+        },
+        () => undefined, // endTurn reports a failed transcription
+      );
+    }
     this.track(
       this.worker.turn(audio).then(
         (prob) => {
@@ -462,7 +501,37 @@ export class TurnTaker {
 
   // ── helpers ──────────────────────────────────────────────────────────
 
+  /** One interim STT of the utterance so far, when enough new speech came and none is running. */
+  private maybeInterim(end: number): void {
+    if (!this.interim || !this.events.onPartial || this.interimBusy || this.paused) return;
+    if (sec(end - this.interimAt) < TURN.INTERIM_S) return;
+    if (sec(end - this.speechStart) > TURN.INTERIM_MAX_S) return;
+    this.interimAt = end;
+    this.interimBusy = true;
+    const gen = this.gen;
+    const utterance = this.utterance;
+    const audio = this.withCarry(this.audio.slice(this.speechStart - this.prerollSamples(), end));
+    this.track(
+      this.worker.stt(audio, this.prior()).then(
+        (r) => {
+          this.interimBusy = false;
+          if (gen !== this.gen || this.disposed || this.utterance !== utterance || !this.inSpeech) return;
+          this.emitPartial(r.text);
+        },
+        () => {
+          this.interimBusy = false; // a caption is best effort: the final STT reports real failures
+        },
+      ),
+    );
+  }
+
+  private emitPartial(text: string): void {
+    const t = text.trim();
+    if (t) this.events.onPartial?.(t);
+  }
+
   private clearSpeech(): void {
+    if (this.inSpeech) this.utterance++;
     this.inSpeech = false;
     this.paused = false;
     this.barged = false;

@@ -80,6 +80,9 @@ export interface DaemonOptions {
 }
 
 const sessions = new Map<string, ProviderSessionState>();
+/** The provider each multi-step session started on, so a Settings switch mid-session (e.g. a
+ *  pending picker) still finishes on it. Same lifetime as `sessions`. */
+const sessionProviders = new Map<string, AgentProvider>();
 /** thread-forget 2e §0.5 [critic MAJOR-1]: module-level refcount registry (matches `sessions`).
  * refcount because two sockets can adopt one thread. inc on first session_start-bind, dec per
  * touched id on close. isThreadLive rides MemoryHttpDeps (daemon-internal — NOT the wire). */
@@ -256,12 +259,13 @@ export function startDaemon(
   // memory role are built again. A turn already running finishes on the model it started with.
   const baseEnv = envBeforeSettings(env, bootLayer);
   const unsubscribeSettings = settingsStore.subscribe((next, prev) => {
-    appliedSettings = next;
     const changed = relayerSettings(next, prev, baseEnv, env);
-    if (changed.length === 0) return;
     if (changed.some((k) => k !== "AGENTIC_VOICE")) rebuildModels();
     voiceHub.setEnabled(env["AGENTIC_VOICE"] === "1");
-    console.log(`[settings] applied without a restart: ${changed.join(", ")}`);
+    // Only after it all worked: if a rebuild throws (the store logs it), the view keeps
+    // reporting restartRequired instead of claiming the change is in use.
+    appliedSettings = next;
+    if (changed.length > 0) console.log(`[settings] applied without a restart: ${changed.join(", ")}`);
   });
   /** Dismiss batches started by socket closes and not yet settled (see server.stop). */
   const pendingDismisses = new Set<Promise<unknown>>();
@@ -348,8 +352,10 @@ export function startDaemon(
         if (!REDUCER_INPUT_TYPES.has(msg.type)) return; // session_ack/tool_call/session_end inbound = no-op
 
         const inbound = msg as ProviderInput;
-        // The provider this turn runs on, even if Settings swap it while the turn awaits.
-        const turnProvider = activeProvider;
+        // The provider this turn runs on, even if Settings swap it while the turn awaits; a
+        // continuing session stays on the provider it started on.
+        const turnProvider =
+          (inbound.type === "session_start" ? undefined : sessionProviders.get(inbound.session_id)) ?? activeProvider;
         const turnMemoryActions = memoryActionsActive;
 
         // Resolve the durable thread for THIS turn BEFORE the provider runs.
@@ -487,8 +493,10 @@ export function startDaemon(
               const threadId = lifecycle.threadForSession(sid) ?? turnThreadId;
               if (threadId) lifecycle.endTurn(threadId, sid, result.nextState.messages);
               sessions.delete(sid);
+              sessionProviders.delete(sid);
             } else {
               sessions.set(sid, result.nextState);
+              sessionProviders.set(sid, turnProvider);
               ws.data.sessionIds.add(sid);
             }
           }
@@ -517,6 +525,7 @@ export function startDaemon(
             }
           }
           sessions.delete(sid);
+          sessionProviders.delete(sid);
           lifecycle.forgetSession(sid);
         }
 

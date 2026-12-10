@@ -66,6 +66,8 @@ async function distillOneThread(
   scanner: MemoryScanner,
   threadId: string,
 ): Promise<void> {
+  // Read once: the memory provider can be swapped (Settings) while distill awaits.
+  const providerId = provider.id;
   // ── Idempotence skip-guard (D-V3b) ──────────────────────────────────────
   // Check BEFORE Phase 1. If distilled_through >= marker, nothing new has happened
   // in this thread since the last distill run.
@@ -73,7 +75,7 @@ async function distillOneThread(
   const currentMarker = store.readThreadMarker(threadId);
   if (state.distilled_through >= currentMarker) {
     // No-op: record a "distill-skipped" event so History shows it was considered
-    store.insertDistillationEvent(threadId, "distill-skipped", 0, provider.id);
+    store.insertDistillationEvent(threadId, "distill-skipped", 0, providerId);
     return;
   }
 
@@ -85,7 +87,7 @@ async function distillOneThread(
     phase: string,
     trigger: string = "distill-failed",
   ): void => {
-    store.insertDistillationEvent(threadId, trigger, 0, provider.id);
+    store.insertDistillationEvent(threadId, trigger, 0, providerId);
     console.error(`[distiller] ${phase} failed for thread ${threadId}:`, err);
   };
 
@@ -165,7 +167,7 @@ async function distillOneThread(
       throw err;
     }
     // ONE observable event with trigger "distill-noop-edit"
-    store.insertDistillationEvent(threadId, "distill-noop-edit", 0, provider.id);
+    store.insertDistillationEvent(threadId, "distill-noop-edit", 0, providerId);
     return;
   }
 
@@ -224,7 +226,7 @@ async function distillOneThread(
           targetId,
           expectedTargetText: op.expectedTargetText,
           reason: "distill-replace",
-        }, provider.id);
+        }, providerId);
 
         // 2c-01 review FIX 5: restore the dedup-skip glass-box the applyFactOp extraction
         // dropped — the pre-extraction code logged this on every dedup no-op (the debug
@@ -247,7 +249,7 @@ async function distillOneThread(
   }
 
   // Write ONE distillation event for THIS thread (trigger:"distill") with THAT thread's count.
-  store.insertDistillationEvent(threadId, "distill", cleanOps.length, provider.id);
+  store.insertDistillationEvent(threadId, "distill", cleanOps.length, providerId);
 }
 
 /**

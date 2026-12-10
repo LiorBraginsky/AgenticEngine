@@ -34,7 +34,7 @@ export function settingsToEnv(s: EngineSettings): Record<string, string> {
 export interface LayerResult {
   /** Names this call set from settings. */
   applied: string[];
-  /** Names settings wanted to set but the environment already had (env wins). */
+  /** Names settings wanted to set but the environment already had, same value or not (env wins). */
   overriddenByEnv: string[];
 }
 
@@ -53,11 +53,12 @@ export function applySettingsUnderEnv(s: EngineSettings, env: Record<string, str
   for (const [k, v] of Object.entries(settingsToEnv(s))) {
     const cur = env[k];
     if (envOwned.has(k)) {
-      if (cur !== v) overriddenByEnv.push(k);
+      overriddenByEnv.push(k);
     } else if (cur === undefined || cur === "") {
       env[k] = v;
       applied.push(k);
-    } else if (cur !== v) {
+    } else {
+      // Env-owned even when equal today: a later save must not report it as settings-driven.
       overriddenByEnv.push(k);
     }
   }

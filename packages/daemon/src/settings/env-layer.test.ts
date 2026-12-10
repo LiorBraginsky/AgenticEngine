@@ -103,3 +103,13 @@ test("relayer: a name the new settings no longer set is removed (back to the eng
   // Nothing changed → nothing reported.
   expect(relayerSettings(defaultSettings(), defaultSettings(), base, env)).toEqual([]);
 });
+
+test("a name the environment sets to the settings' own value is still env-owned", () => {
+  const s = settings({ agent: "llm" });
+  const env: Record<string, string | undefined> = { LLM_PROVIDER: "llm" };
+  const layer = applySettingsUnderEnv(s, env);
+  expect(layer.overriddenByEnv).toContain("LLM_PROVIDER");
+  const base = envBeforeSettings(env, layer);
+  relayerSettings(settings({ agent: "mock" }), s, base, env);
+  expect(env["LLM_PROVIDER"]).toBe("llm"); // the environment keeps winning
+});

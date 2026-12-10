@@ -186,6 +186,12 @@ test("no new conversation while a request runs, and the palette says why", () =>
   expect(commands).toEqual([]);
   expect(p.view()).toBe("chat");
   expect(p.root.querySelector(".pl-note")?.textContent).toBe(NEW_CONVERSATION_BUSY_NOTE);
+  // The busy note leaves a half-typed follow-up alone and goes once the answer is in.
+  p.input.value = "and then?";
+  p.handleKey({ key: "n", metaKey: true });
+  expect(p.input.value).toBe("and then?");
+  p.answer("hi");
+  expect(p.root.querySelector(".pl-note")).toBeNull();
   setBusy(false);
   p.handleKey({ key: "n", metaKey: true });
   expect(commands).toEqual(["new"]);

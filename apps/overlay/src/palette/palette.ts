@@ -172,7 +172,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
    */
   function newConversation(): void {
     if (deps.busy()) {
-      showNote(NEW_CONVERSATION_BUSY_NOTE);
+      showNote(NEW_CONVERSATION_BUSY_NOTE, { keepInput: true });
       return;
     }
     reset();
@@ -180,11 +180,11 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     showNote(NEW_CONVERSATION_NOTE);
   }
 
-  function showNote(text: string): void {
+  function showNote(text: string, opts: { keepInput?: boolean } = {}): void {
     noteText = text;
     errorText = undefined;
     view = "chat";
-    input.value = "";
+    if (opts.keepInput !== true) input.value = "";
     closeActions();
     render();
     announce(text);
@@ -442,6 +442,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       log.textShown(text);
       announce(text);
       thinking = false;
+      noteText = undefined; // e.g. "still answering" is stale once the answer is in
       render();
     },
     failed(message: string): void {

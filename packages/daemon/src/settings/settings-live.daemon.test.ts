@@ -120,3 +120,40 @@ test("switching back to the offline agent stops the model calls at once", async 
   expect(frames.some((f) => f.includes("LIVE_PONG"))).toBe(false);
   expect(modelBodies.filter((b) => b.model === "live-model").length).toBe(callsBefore);
 }, 15000);
+
+test("a session started on one agent finishes on it after Settings switch the agent", async () => {
+  await settingsCall("PUT", { agent: "mock" });
+  const ws = new WebSocket(`ws://127.0.0.1:${daemon.port}`, { headers: { Origin: ORIGIN }, protocols: [token] });
+  const frames: { type: string; session_id?: string; call_id?: string; payload?: { tool?: string; args?: { picker?: { palette?: { label: string; hex: string }[] } } } }[] = [];
+  ws.addEventListener("message", (e) => frames.push(JSON.parse(String(e.data)) as (typeof frames)[number]));
+  await new Promise<void>((resolve, reject) => {
+    ws.addEventListener("open", () => resolve());
+    ws.addEventListener("error", () => reject(new Error("ws error")));
+  });
+  const waitFor = async (pred: () => boolean): Promise<void> => {
+    const deadline = Date.now() + 5000;
+    while (!pred()) {
+      if (Date.now() > deadline) throw new Error(`timeout; frames: ${JSON.stringify(frames)}`);
+      await Bun.sleep(10);
+    }
+  };
+  try {
+    ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "pick", client_session_id: crypto.randomUUID() }));
+    await waitFor(() => frames.some((f) => f.type === "tool_call" && f.payload?.tool === "show_color_picker"));
+    const call = frames.find((f) => f.type === "tool_call")!;
+
+    // The user switches to the real model while the picker is open.
+    await settingsCall("PUT", {
+      agent: "llm",
+      endpoints: { fake: { baseUrl: `http://127.0.0.1:${model.port}/v1`, profile: "generic" } },
+      models: { brain: "openai-compat:live-model@fake" },
+    });
+    const pick = call.payload?.args?.picker?.palette?.[0];
+    ws.send(JSON.stringify({ type: "tool_result", session_id: call.session_id, call_id: call.call_id, payload: { tool: "show_color_picker", result: { picked: pick } } }));
+    await waitFor(() => frames.some((f) => f.type === "session_end" && f.session_id === call.session_id));
+    // The offline agent finished its own turn: no error frame for the pick.
+    expect(frames.some((f) => f.type === "error")).toBe(false);
+  } finally {
+    ws.close();
+  }
+}, 15000);

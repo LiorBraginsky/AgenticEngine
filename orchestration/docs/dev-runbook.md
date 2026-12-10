@@ -114,15 +114,21 @@ cd apps/overlay && bun run tauri dev       # terminal 2
 Then: open the panel (Cmd+Shift+Space), click the mic (or Alt+V). macOS asks for the microphone
 (under `tauri dev` it may name your terminal). Talk; the answer card appears and is spoken.
 
-- Without `AGENTIC_VOICE=1` the label shows `error: voice_disabled` and no worker starts.
+- Without `AGENTIC_VOICE=1` (or Settings → Voice on) the label says to turn voice on and no worker starts.
 - Talk over the answer: it should stop within ~0.5 s (while the Engine speaks, 0.45 s of steady
   speech is needed, so its own voice leaking into the mic does not cut it off). If it still hears
   itself, restart the daemon with `AGENTIC_VOICE_BARGE_IN=0`.
+- Before the app: `python3 packages/voice-worker/smoke.py` checks the models alone (load,
+  voice speed, recognition) and saves the 8 test phrases as WAVs in `~/agentic-voice-smoke`.
+  Compare STT models with `--stt parakeet-tdt-0.6b-v3-uk,parakeet-tdt-0.6b-v3` and try the one-voice
+  candidate with `--tts-all zonos3-mini` (details in `packages/voice-worker/README.md`).
 - Mixed phrase test: say "Окей, open the settings, і ще одне…" with a short pause in the middle.
   The turn should not be cut at the pause (mixed uk+en phrases wait 0.8 s of silence).
 - Tray → "Mute microphone": the macOS mic indicator must go off at once.
 - Escape ends voice. The panel stays visible while voice is on (a hidden WKWebView may pause the mic).
-- Daemon env: `AGENTIC_VOICE_IDLE_MS` (worker kept warm, default 10 min),
+- Mute: tray item or `Control+Alt+M` anywhere. The mic state is on `<html data-voice-mic>`.
+- Daemon env: `AGENTIC_VOICE_PREWARM=0` skips loading voice models at daemon start;
+  `AGENTIC_VOICE_IDLE_MS` (worker kept warm, default 10 min),
   `AGENTIC_VOICE_WORKER_CMD` (JSON array, e.g. the `--fake` worker without models).
 - Audio is never written to disk or logged; transcripts are not logged at info level.
 
@@ -183,10 +189,24 @@ open apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
 3. `⌘⇧Space`, ask something, get an answer.
 4. Tray → Quit. `lsof` is empty again.
 5. Crash case: open the app, `pkill -9 overlay`; within ~2 s `agentic-daemon` is gone too.
+6. Daemon crash: with the app open, `pkill -9 agentic-daemon`; within ~3 s a new one listens
+   (tray ○ then ●). Each restart keeps the crashed run's log as `daemon.log.1`. It gives up
+   after 5 failures in 2 minutes (the last one is in `daemon.log`). A daemon that exits cleanly
+   (exit 0, e.g. `kill` without `-9`) is left stopped.
+7. Tray → Open at Login (off by default): checking it writes
+   `~/Library/LaunchAgents/com.agentic.overlay.login.plist`, unchecking deletes it. Log out and
+   back in to see it start. macOS may show a "Background item added" notice. Not offered when
+   the app runs from a disk image or a translocated copy (move it to /Applications first); if
+   the app moves, the next launch updates the agent's path.
 
 Quit can take a few seconds (up to 10) when the last conversation is still being distilled
 into memory: the app waits for it. After a crash, the old daemon needs ~2 s to notice and stops
 itself; reopen the app after that, or it may attach to the daemon that is shutting down.
+
+**Voice in the built app.** Voice is off by default. Turn it on in Settings → Voice → "Voice
+conversation: On", then quit and reopen Engine (the daemon reads it at start). The bundled
+daemon finds the bundled `voice_worker.py` and `uv` in Homebrew or `~/.local/bin`. An
+`AGENTIC_VOICE` in the environment still wins (`AGENTIC_VOICE=0` forces it off in a dev run).
 
 **If something fails:** the tray stays ○ → read `daemon.log`; "address in use" → an old daemon
 holds 7777 (`lsof` shows its pid, `kill` it); the panel shows an auth error → the token file

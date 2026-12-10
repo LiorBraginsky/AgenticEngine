@@ -25,7 +25,24 @@ Lior was asleep and asked agents to decide alone. Review these later.
   hung (it can block up to 10 s while a distill finishes).
 - **The daemon's PATH gets `/opt/homebrew/bin` and `/usr/local/bin`** so stdio MCP connectors
   (`npx`, `uvx`) work from a Finder launch. Those dirs are already on every Homebrew user's PATH.
-- **Not done:** restart a crashed daemon (the tray shows ○; restart the app), launch at login,
-  signing/notarization, a macOS CI build of the `.app`.
+- **Restart a crashed daemon** (second PR): back off 1–16 s, give up after 5 crashes in
+  2 minutes. Why give up: a daemon that cannot stay up (bad key file, broken binary) should not
+  spin the CPU or rotate away its own crash log. A clean exit (0) is not restarted, and a
+  restart that could not spawn is retried (it counts toward the 5). The decision logic has unit
+  tests; the whole loop was only seen working in the author's manual Linux run (`kill -9` of the
+  daemon → a new one in ~3 s), so it is **unproven** until Lior's runbook step 6.
+- **Open at Login is a tray checkbox writing a LaunchAgent plist**, not `tauri-plugin-autostart`
+  and not the Settings window. Why: no new crate, no new capability for the webview, and the
+  Settings window would need a new IPC command into the shell. Off by default, only offered for a
+  bundled `.app` at a stable path (not a disk image or an App Translocation copy); a moved app
+  re-points the agent at the next launch. Unproven on macOS: Lior should tick it, log out and in. Follow-up: move it into
+  Settings once the shell has a settings bridge; consider `SMAppService` (macOS 13+) later.
+- **Not done:** signing/notarization; the macOS CI build of the `.app` is a separate PR that
+  edits `.github/`, so only Lior can merge it.
 - **Unproven on macOS** (proven on Linux only, see the spec): Lior should run the "Morning
   check" in `dev-runbook.md` ("Build the Mac app").
+- **Voice worker bundled** (third PR): `voice_worker.py` ships in `Contents/Resources/voice-worker/`;
+  the shell passes its path in `AGENTIC_VOICE_WORKER_SCRIPT` (a new env name, kept apart from
+  `AGENTIC_VOICE_WORKER_CMD`), and the daemon's PATH gains `~/.local/bin` for uv's own
+  installer. Agreed with the voice thread, which owns the on/off switch (settings field after
+  PR 167). Unproven on macOS until that switch exists; meanwhile the runbook's dev-daemon route.

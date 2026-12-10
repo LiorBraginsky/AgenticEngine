@@ -20,6 +20,7 @@ use std::fs::{self, File, OpenOptions};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -34,18 +35,98 @@ const STOP_GRACE: Duration = Duration::from_secs(10);
 /// How long `read_auth_token` waits for a just-started daemon to mint the token.
 pub const TOKEN_WAIT: Duration = Duration::from_secs(15);
 /// A Finder-launched app gets launchd's PATH (/usr/bin:/bin:/usr/sbin:/sbin). Stdio MCP
-/// connectors (`npx`, `uvx`, …) usually live in Homebrew's bin, so the daemon gets these too.
+/// connectors (`npx`, `uvx`, …) and the voice worker's `uv` usually live in Homebrew's bin or,
+/// for uv's own installer, `~/.local/bin` (computed from HOME in `daemon_path_env`), so the
+/// daemon gets these too (appended, so they never shadow a system binary).
 const EXTRA_PATH: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
 
-/// The daemon process we started, if any. Managed Tauri state.
+/// How often the supervisor checks whether the daemon is still alive.
+const SUPERVISE_EVERY: Duration = Duration::from_secs(2);
+
+/// The daemon process we started, if any, and whether the app is quitting. Managed Tauri state.
 #[derive(Default)]
-pub struct Sidecar(Mutex<Option<Child>>);
+pub struct Sidecar {
+    child: Mutex<Option<Child>>,
+    /// Set by `stop` before it takes the child: the supervisor must not restart it any more.
+    stopping: AtomicBool,
+}
 
 impl Sidecar {
     /// We started a daemon and it has not exited (a crash at boot ends the token wait early).
     pub fn is_running(&self) -> bool {
-        let Ok(mut g) = self.0.lock() else { return false };
+        let Ok(mut g) = self.child.lock() else { return false };
         matches!(g.as_mut().map(|c| c.try_wait()), Some(Ok(None)))
+    }
+
+    /// Store a freshly spawned child, unless the app started quitting meanwhile (then kill it).
+    fn adopt(&self, mut child: Child) {
+        let Ok(mut g) = self.child.lock() else { return };
+        if self.stopping.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+        } else {
+            *g = Some(child);
+        }
+    }
+
+    fn health(&self) -> Health {
+        let Ok(mut g) = self.child.lock() else { return Health::Alive };
+        match g.as_mut().map(|c| c.try_wait()) {
+            None => Health::Missing,
+            Some(Ok(Some(status))) => Health::Exited(status),
+            Some(_) => Health::Alive,
+        }
+    }
+}
+
+/// What the supervisor sees on one check.
+#[derive(Debug)]
+enum Health {
+    Alive,
+    Exited(std::process::ExitStatus),
+    /// No child: an earlier restart did not spawn (port taken, spawn failed).
+    Missing,
+}
+
+#[derive(Debug, PartialEq)]
+enum Next {
+    Wait,
+    Restart,
+    /// The daemon ended on its own with exit 0 (it was told to stop): leave it stopped.
+    Done,
+}
+
+fn next_step(health: &Health, other_daemon_listens: impl FnOnce() -> bool) -> Next {
+    match health {
+        Health::Alive => Next::Wait,
+        Health::Exited(status) if status.success() => Next::Done,
+        Health::Exited(_) => Next::Restart,
+        // Someone else (a dev daemon) serves 7777: nothing to do while it does.
+        Health::Missing if other_daemon_listens() => Next::Wait,
+        Health::Missing => Next::Restart,
+    }
+}
+
+/// When to restart a crashed daemon: back off 1 s, 2 s, 4 s … (max 30 s), and give up after
+/// `MAX_CRASHES` crashes within `WINDOW` (a daemon that cannot stay up should not spin).
+#[derive(Default)]
+pub struct RestartPolicy {
+    crashes: Vec<Instant>,
+}
+
+impl RestartPolicy {
+    const WINDOW: Duration = Duration::from_secs(120);
+    const MAX_CRASHES: usize = 5;
+
+    /// Record a crash at `now`; the delay before the next start, or None to give up.
+    pub fn on_crash(&mut self, now: Instant) -> Option<Duration> {
+        self.crashes.retain(|t| now.duration_since(*t) < Self::WINDOW);
+        self.crashes.push(now);
+        let n = self.crashes.len();
+        if n > Self::MAX_CRASHES {
+            return None;
+        }
+        Some(Duration::from_secs((1u64 << (n - 1)).min(30)))
     }
 }
 
@@ -68,14 +149,16 @@ pub fn daemon_listening(timeout: Duration) -> bool {
     TcpStream::connect_timeout(&addr, timeout).is_ok()
 }
 
-/// PATH for the daemon: ours, plus the Homebrew dirs it lacks.
-fn daemon_path_env(current: Option<&str>) -> String {
-    let mut parts: Vec<&str> = current
+/// PATH for the daemon: ours, plus the Homebrew dirs and `<home>/.local/bin` it lacks.
+fn daemon_path_env(current: Option<&str>, home: Option<&str>) -> String {
+    let mut parts: Vec<String> = current
         .unwrap_or("/usr/bin:/bin:/usr/sbin:/sbin")
         .split(':')
         .filter(|p| !p.is_empty())
+        .map(str::to_string)
         .collect();
-    for extra in EXTRA_PATH {
+    let local_bin = home.filter(|h| !h.is_empty()).map(|h| format!("{h}/.local/bin"));
+    for extra in EXTRA_PATH.iter().map(|s| s.to_string()).chain(local_bin) {
         if !parts.contains(&extra) {
             parts.push(extra);
         }
@@ -119,38 +202,93 @@ fn open_log(data_dir: &Path) -> std::io::Result<File> {
     opts.open(log)
 }
 
-/// Start the bundled daemon unless one is already listening or this build has none.
+/// Start the bundled daemon unless one is already listening or this build has none; when we
+/// started it, also watch it and restart it if it crashes.
 pub fn start(app: &tauri::AppHandle) {
+    let Some(child) = spawn_daemon(app) else { return };
+    app.state::<Sidecar>().adopt(child);
+    supervise(app.clone());
+}
+
+/// Restart the daemon after a crash (RestartPolicy), until the app quits or we give up.
+fn supervise(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let mut policy = RestartPolicy::default();
+        loop {
+            std::thread::sleep(SUPERVISE_EVERY);
+            let state = app.state::<Sidecar>();
+            if state.stopping.load(Ordering::SeqCst) {
+                return;
+            }
+            let health = state.health();
+            match next_step(&health, || daemon_listening(Duration::from_millis(300))) {
+                Next::Wait => continue,
+                Next::Done => {
+                    eprintln!("[sidecar] the daemon stopped cleanly; not restarting it");
+                    return;
+                }
+                Next::Restart => {}
+            }
+            // A restart that did not spawn counts too, so a daemon that cannot start gives up.
+            let Some(delay) = policy.on_crash(Instant::now()) else {
+                eprintln!("[sidecar] the daemon keeps failing ({health:?}); not restarting it again. See daemon.log");
+                return;
+            };
+            eprintln!("[sidecar] the daemon is down ({health:?}); restarting in {}s", delay.as_secs());
+            std::thread::sleep(delay);
+            if state.stopping.load(Ordering::SeqCst) {
+                return;
+            }
+            // Clear the dead child; if the spawn below fails, the next check sees Missing.
+            if let Ok(mut g) = state.child.lock() {
+                *g = None;
+            }
+            if let Some(child) = spawn_daemon(&app) {
+                state.adopt(child);
+            }
+        }
+    });
+}
+
+/// Spawn the bundled daemon, or None (one already listens, no sidecar in this build, or the
+/// spawn failed; each is logged).
+fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
     if daemon_listening(Duration::from_millis(300)) {
         eprintln!("[sidecar] a daemon already listens on {DAEMON_ADDR}; not starting the bundled one");
-        return;
+        return None;
     }
     let Some(bin) = sidecar_binary() else {
         eprintln!("[sidecar] no bundled daemon next to the app (dev build); start it with `bun run dev`");
-        return;
+        return None;
     };
     let dir = match data_dir() {
         Ok(d) => d,
         Err(e) => {
             eprintln!("[sidecar] cannot resolve the data dir: {e}");
-            return;
+            return None;
         }
     };
 
     // The daemon runs in the data dir, so it must exist before the spawn.
     if let Err(e) = fs::create_dir_all(&dir) {
         eprintln!("[sidecar] cannot create the data dir {}: {e}", dir.display());
-        return;
+        return None;
     }
     let mut cmd = Command::new(&bin);
     cmd.env("AGENTIC_PARENT_PID", std::process::id().to_string())
-        .env("PATH", daemon_path_env(std::env::var("PATH").ok().as_deref()))
+        .env(
+            "PATH",
+            daemon_path_env(std::env::var("PATH").ok().as_deref(), std::env::var("HOME").ok().as_deref()),
+        )
         // The packaged app reads API keys from the Keychain only, never a .env (cloud-secrets.ts).
         // The binary is also compiled with .env/bunfig autoload off (build-sidecar.ts), and
         // runs in the data dir rather than whatever directory the app was launched from.
         .env_remove("AGENTIC_ENV")
         .env_remove("MEMORY_DEBUG")
         .env_remove("AGENTIC_ORT_WASM_DIR")
+        // An inherited value (e.g. `launchctl setenv`) must not choose what the app runs.
+        .env_remove("AGENTIC_VOICE_WORKER_CMD")
+        .env_remove("AGENTIC_VOICE_WORKER_SCRIPT")
         .env_remove("AGENTIC_DAEMON_PORT")
         .current_dir(&dir)
         .stdin(Stdio::null());
@@ -158,6 +296,10 @@ pub fn start(app: &tauri::AppHandle) {
         let ort = res.join("ort-wasm");
         if ort.is_dir() {
             cmd.env("AGENTIC_ORT_WASM_DIR", ort);
+        }
+        let voice = res.join("voice-worker").join("voice_worker.py");
+        if voice.is_file() {
+            cmd.env("AGENTIC_VOICE_WORKER_SCRIPT", voice);
         }
     }
     match open_log(&dir).and_then(|f| Ok((f.try_clone()?, f))) {
@@ -173,17 +315,20 @@ pub fn start(app: &tauri::AppHandle) {
     match cmd.spawn() {
         Ok(child) => {
             eprintln!("[sidecar] started the daemon (pid {})", child.id());
-            if let Ok(mut g) = app.state::<Sidecar>().0.lock() {
-                *g = Some(child);
-            }
+            Some(child)
         }
-        Err(e) => eprintln!("[sidecar] failed to start {}: {e}", bin.display()),
+        Err(e) => {
+            eprintln!("[sidecar] failed to start {}: {e}", bin.display());
+            None
+        }
     }
 }
 
 /// Stop the daemon we started: SIGTERM (it closes connectors and sockets), then kill.
 pub fn stop(app: &tauri::AppHandle) {
-    let child = app.state::<Sidecar>().0.lock().ok().and_then(|mut g| g.take());
+    let state = app.state::<Sidecar>();
+    state.stopping.store(true, Ordering::SeqCst);
+    let child = state.child.lock().ok().and_then(|mut g| g.take());
     let Some(mut child) = child else { return };
     if matches!(child.try_wait(), Ok(Some(_))) {
         return; // already gone
@@ -229,6 +374,61 @@ mod tests {
     use super::*;
 
     #[test]
+    fn restart_policy_backs_off_then_gives_up() {
+        let mut p = RestartPolicy::default();
+        let t0 = Instant::now();
+        let delays: Vec<Option<u64>> = (0..6)
+            .map(|i| p.on_crash(t0 + Duration::from_secs(i)).map(|d| d.as_secs()))
+            .collect();
+        assert_eq!(delays, vec![Some(1), Some(2), Some(4), Some(8), Some(16), None]);
+    }
+
+    #[test]
+    fn restart_policy_forgets_crashes_outside_the_window() {
+        let mut p = RestartPolicy::default();
+        let t0 = Instant::now();
+        for i in 0..5 {
+            p.on_crash(t0 + Duration::from_secs(i));
+        }
+        // Long after: the old crashes no longer count, so it restarts quickly again.
+        assert_eq!(p.on_crash(t0 + Duration::from_secs(600)), Some(Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn sidecar_adopt_kills_a_child_spawned_after_stop_began() {
+        let s = Sidecar::default();
+        s.stopping.store(true, Ordering::SeqCst);
+        let child = Command::new("sleep").arg("30").spawn().unwrap();
+        s.adopt(child); // kills and reaps it (a 30 s sleep would otherwise hold the test)
+        assert!(s.child.lock().unwrap().is_none());
+    }
+
+    fn exited_with(cmd: &str) -> Sidecar {
+        let s = Sidecar::default();
+        let mut child = Command::new(cmd).spawn().unwrap();
+        let _ = child.wait(); // let it exit; try_wait then keeps returning the status
+        s.adopt(child);
+        s
+    }
+
+    #[test]
+    fn supervisor_restarts_a_crash_but_not_a_clean_stop() {
+        let crashed = exited_with("false");
+        assert!(!crashed.is_running());
+        assert_eq!(next_step(&crashed.health(), || false), Next::Restart);
+        let clean = exited_with("true");
+        assert_eq!(next_step(&clean.health(), || false), Next::Done);
+    }
+
+    #[test]
+    fn supervisor_retries_a_restart_that_did_not_spawn_unless_another_daemon_serves() {
+        let none = Sidecar::default();
+        assert_eq!(next_step(&none.health(), || false), Next::Restart);
+        assert_eq!(next_step(&none.health(), || true), Next::Wait);
+        assert_eq!(next_step(&Health::Alive, || panic!("not asked while alive")), Next::Wait);
+    }
+
+    #[test]
     fn data_dir_prefers_the_override_then_home() {
         assert_eq!(
             data_dir_from(Some("/d".into()), Some("/h".into())).unwrap(),
@@ -244,16 +444,20 @@ mod tests {
     #[test]
     fn path_env_adds_homebrew_once() {
         assert_eq!(
-            daemon_path_env(Some("/usr/bin:/bin")),
+            daemon_path_env(Some("/usr/bin:/bin"), None),
             "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin"
         );
         assert_eq!(
-            daemon_path_env(Some("/opt/homebrew/bin:/usr/bin")),
+            daemon_path_env(Some("/opt/homebrew/bin:/usr/bin"), None),
             "/opt/homebrew/bin:/usr/bin:/usr/local/bin"
         );
         assert_eq!(
-            daemon_path_env(None),
-            "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
+            daemon_path_env(None, Some("/Users/l")),
+            "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:/Users/l/.local/bin"
+        );
+        assert_eq!(
+            daemon_path_env(Some("/Users/l/.local/bin:/usr/bin"), Some("/Users/l")),
+            "/Users/l/.local/bin:/usr/bin:/opt/homebrew/bin:/usr/local/bin"
         );
     }
 

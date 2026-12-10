@@ -14,7 +14,7 @@ import { liveVoiceHubs } from "./hub.js";
 
 const ORIGIN = "tauri://localhost";
 const FAKE_WORKER = resolve(import.meta.dir, "../../../voice-worker/voice_worker.py");
-const ENV_KEYS = ["AGENTIC_DATA_DIR", "LLM_PROVIDER", "EMBEDDING_PROVIDER", "AGENTIC_VOICE", "AGENTIC_VOICE_WORKER_CMD", "AGENTIC_VOICE_IDLE_MS"];
+const ENV_KEYS = ["AGENTIC_DATA_DIR", "LLM_PROVIDER", "EMBEDDING_PROVIDER", "AGENTIC_VOICE", "AGENTIC_VOICE_PREWARM", "AGENTIC_VOICE_WORKER_CMD", "AGENTIC_VOICE_IDLE_MS"];
 
 let server: ReturnType<typeof import("../index.js").startDaemon>;
 let PORT: number;
@@ -28,6 +28,7 @@ beforeAll(async () => {
   process.env.LLM_PROVIDER = "mock";
   process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
   process.env.AGENTIC_VOICE = "1"; // voice is off by default
+  process.env.AGENTIC_VOICE_PREWARM = "0"; // these tests count worker spawns themselves
   process.env.AGENTIC_VOICE_WORKER_CMD = JSON.stringify(["python3", FAKE_WORKER, "--fake"]);
   process.env.AGENTIC_VOICE_IDLE_MS = "0"; // kill the worker as soon as the last voice socket closes
   const { startDaemon } = await import("../index.js");

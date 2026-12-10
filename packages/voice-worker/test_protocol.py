@@ -263,5 +263,67 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.assertNotIn(b"Traceback", self.w.stderr)
 
 
+
+class DetectLangTest(unittest.TestCase):
+    """Same cases as the daemon's detectLang tests (packages/daemon/src/voice/text.test.ts)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker  # stdlib-only at import time
+
+        cls.vw = voice_worker
+
+    def test_cases(self) -> None:
+        d = self.vw.detect_lang
+        self.assertEqual(d("Привіт, як справи?"), "uk")
+        self.assertEqual(d("Это всё"), "ru")
+        self.assertEqual(d("Hello there"), "en")
+        self.assertEqual(d("Привет как дела"), "uk")  # no telling letter: plain default, no tuning
+        self.assertEqual(d("Привет", hint="en"), "en")
+
+
+class SmokeScriptTest(unittest.TestCase):
+    """smoke.py (Lior's morning check) end to end against the --fake worker."""
+
+    def test_fake_run_writes_samples_and_a_table(self) -> None:
+        import wave
+
+        with tempfile.TemporaryDirectory() as out:
+            rec = Path(out) / "rec.wav"
+            with wave.open(str(rec), "wb") as w:  # 0.5 s "recording" at 48 kHz stereo
+                w.setnchannels(2)
+                w.setsampwidth(2)
+                w.setframerate(48000)
+                w.writeframes(struct.pack("<48000h", *loud(48000)))
+            r = subprocess.run(
+                [sys.executable, str(HERE / "smoke.py"), "--fake", "--out", out,
+                 "--stt", "parakeet-tdt-0.6b-v3-uk,parakeet-tdt-0.6b-v3", "--wav", f"{rec}=ru=Привет"],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+            wavs = sorted(p.name for p in Path(out).glob("*-*.wav"))
+            self.assertEqual(len(wavs), 8)  # at most 8 phrases per listening test
+            self.assertIn("summary", r.stdout)
+            self.assertIn("parakeet-tdt-0.6b-v3 ", r.stdout)
+            self.assertEqual(r.stdout.count(" wav "), 2)  # the recording, once per STT model
+
+    def test_unknown_model_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as out:
+            r = subprocess.run(
+                [sys.executable, str(HERE / "smoke.py"), "--fake", "--out", out, "--stt", "nope"],
+                capture_output=True, text=True, timeout=60,
+            )
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("unknown stt model", r.stderr)
+
+    def test_cer(self) -> None:
+        sys.path.insert(0, str(HERE))
+        import smoke
+
+        self.assertEqual(smoke.cer("Привіт, світ!", "привіт світ"), 0.0)
+        self.assertAlmostEqual(smoke.cer("abcd", "abed"), 0.25)
+        self.assertEqual(smoke.cer("дев'ятій", "девʼятій"), 0.0)
+
 if __name__ == "__main__":
     unittest.main()

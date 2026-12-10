@@ -38,7 +38,11 @@ export interface VoiceControllerDeps {
   createCapture(): MicCaptureLike;
   createPlayer(): SpeechPlayerLike;
   /** Runs one brain turn for the transcript; resolves with the reply text, or undefined. */
-  askBrain(text: string): Promise<string | undefined>;
+  /**
+   * Send the turn to the brain; resolves with the reply text. `onSent` gets the brain session's
+   * client id as soon as the turn is sent, so the daemon can speak the reply while it streams.
+   */
+  askBrain(text: string, onSent?: (clientSessionId: string) => void): Promise<string | undefined>;
   onState(state: VoiceIndicatorState, detail?: string): void;
   /** Override for tests; defaults to VOICE_WS_URL. */
   url?: string;
@@ -242,7 +246,11 @@ export class VoiceController {
     s.brainBusy = true;
     let reply: string | undefined;
     try {
-      reply = await this.deps.askBrain(text);
+      reply = await this.deps.askBrain(text, (clientSessionId) => {
+        if (this.isLive(s) && !s.retracted.has(turnId)) {
+          s.client.send({ type: "turn_link", turn_id: turnId, client_session_id: clientSessionId });
+        }
+      });
     } catch {
       reply = undefined;
     }

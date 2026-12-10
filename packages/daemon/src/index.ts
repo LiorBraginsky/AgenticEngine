@@ -32,8 +32,10 @@ import { handleSettingsHttp, isSettingsPath, type KeyState } from "./settings/ht
 import { uvDownloader, VoiceModelLibrary } from "./settings/voice-models.js";
 import { resolveSecret, type ApiKeyName } from "./secrets/cloud-secrets.js";
 import { createSecretStore, type SetResult } from "./secrets/secret-store.js";
+import { ENGINE_EXAMPLES_FLAG, runEngineExamplesServer } from "./connectors/examples/engine-examples-server.js";
 import { VOICE_WS_PATH } from "@agentic/voice-wire";
 import { VoiceHub, voiceHubOptionsFromEnv } from "./voice/hub.js";
+import { ReplyTap, type ReplyTextEvent } from "./voice/reply-tap.js";
 import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
 export const DAEMON_HOST = "127.0.0.1"; // loopback only (ADR-0003 p.3)
@@ -211,13 +213,18 @@ export function startDaemon(
 
   // voice-in-app-v1: `/voice` sockets (same token + Origin gates) are handled by the VoiceHub.
   // Models and reply language come from the settings store (read on each voice_start).
+  const replyTap = new ReplyTap();
+  const voiceOpts = voiceHubOptionsFromEnv();
   const voiceHub = new VoiceHub({
-    ...voiceHubOptionsFromEnv(),
+    ...voiceOpts,
+    replies: replyTap,
     settings: () => {
       const v = settingsStore.get().voice;
       return { stt: v.stt, tts: { uk: v.tts.uk, en: v.tts.en, ru: v.tts.ru }, replyLang: v.replyLanguage };
     },
   });
+  // voice latency: load the voice models at start instead of on the first mic click.
+  if (voiceHub.enabled && voiceOpts.prewarm) void voiceHub.prewarm();
   /** Dismiss batches started by socket closes and not yet settled (see server.stop). */
   const pendingDismisses = new Set<Promise<unknown>>();
 
@@ -402,8 +409,11 @@ export function startDaemon(
         });
 
         // The provider acks a session_start before its model call (overlay turn timer).
+        // voice: the reply text streams to the voice session (speak the first sentence early).
+        const tapId = inbound.type === "session_start" ? inbound.client_session_id : undefined;
         const result = await activeProvider.advance(priorState, inbound, {
           emitEarly: (env) => send(ws, env, false),
+          ...(tapId && voiceHub.enabled ? { onReplyText: (ev: ReplyTextEvent) => replyTap.publish(tapId, ev) } : {}),
           ...(turnThreadId !== undefined && inbound.type === "session_start" ? { threadId: turnThreadId } : {}),
         });
 
@@ -513,6 +523,7 @@ export function startDaemon(
   server.stop = async (closeActiveConnections?: boolean): Promise<void> => {
     embeddingDrain.stop();
     voiceHub.stop(); // voice-in-app-v1: close voice sessions, kill the worker
+    replyTap.clear();
     // Phase 3a D2: kill every connector child / close every MCP session with the daemon.
     await Promise.all([connectorManager.closeAll(), rawStop(closeActiveConnections)]);
     // Closing the sockets starts each one's dismiss (persist + distill, ADR-0012); a process
@@ -522,7 +533,11 @@ export function startDaemon(
   return server;
 }
 
-if (import.meta.main) {
+if (import.meta.main && Bun.argv.includes(ENGINE_EXAMPLES_FLAG)) {
+  // The compiled daemon (packaged app) is also the "Engine examples" MCP server's executable:
+  // the catalog starts it with this flag (engine-examples-server.ts engineExamplesArgs).
+  runEngineExamplesServer();
+} else if (import.meta.main) {
   // Settings are a config layer under the environment (architecture §5): fill the env
   // names the model layer reads before anything builds a model client.
   const settings = new SettingsStore(resolveDataDir());

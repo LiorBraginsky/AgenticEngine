@@ -56,3 +56,15 @@ test("an endpoint is one unit: an env URL is never paired with a settings profil
   expect(env["AGENTIC_PROVIDER_OLLAMA_PROFILE"]).toBeUndefined();
   expect(r.overriddenByEnv.sort()).toEqual(["AGENTIC_PROVIDER_OLLAMA_BASE_URL", "AGENTIC_PROVIDER_OLLAMA_PROFILE"]);
 });
+
+test("voice is off by default; Settings → Voice on sets AGENTIC_VOICE=1, an env value still wins", () => {
+  expect(settingsToEnv(defaultSettings())["AGENTIC_VOICE"]).toBeUndefined();
+  const on = settings({ voice: { enabled: true } });
+  expect(settingsToEnv(on)["AGENTIC_VOICE"]).toBe("1");
+  const env: Record<string, string | undefined> = {};
+  expect(applySettingsUnderEnv(on, env).applied).toContain("AGENTIC_VOICE");
+  expect(env["AGENTIC_VOICE"]).toBe("1");
+  const offByEnv: Record<string, string | undefined> = { AGENTIC_VOICE: "0" };
+  expect(applySettingsUnderEnv(on, offByEnv).overriddenByEnv).toContain("AGENTIC_VOICE");
+  expect(offByEnv["AGENTIC_VOICE"]).toBe("0");
+});

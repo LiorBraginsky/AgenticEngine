@@ -5,7 +5,11 @@
  */
 import type { SpokenLang } from "@agentic/voice-wire";
 
-/** Same rule as the spike's detect_lang: і/ї/є/ґ → uk, ы/э/ъ/ё → ru, other Cyrillic → uk, else en. */
+/**
+ * Parakeet gives no language id, so a plain letter guess picks the reply voice in auto mode (same
+ * rule as the worker's detect_lang): і/ї/є/ґ → uk, ы/э/ъ/ё → ru, other Cyrillic → uk, else en.
+ * No per-language tuning: a user it guesses badly for sets the reply language or picks another model.
+ */
 export function detectLang(text: string): SpokenLang {
   const low = text.toLowerCase();
   if (/[іїєґ]/u.test(low)) return "uk";
@@ -22,14 +26,18 @@ export function speakableText(raw: string): string {
   let t = raw;
   t = t.replace(/```[\s\S]*?(```|$)/g, " "); // fenced code blocks (also an unclosed one)
   t = t.replace(/`([^`\n]*)`/g, "$1"); // inline code: keep the words
-  t = t.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1"); // images → alt text
-  t = t.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1"); // links → link text
+  // Link and image targets have no spaces (an optional "title" aside), so a stray `](` can't
+  // swallow a sentence the stream already spoke.
+  t = t.replace(/!\[([^\][]*)\]\([^()\s]*(?:\s+"(?:[^"\n.!?…]|[.!?…](?!\s))*")?\)/g, "$1"); // images → alt text
+  t = t.replace(/\[([^\][]*)\]\([^()\s]*(?:\s+"(?:[^"\n.!?…]|[.!?…](?!\s))*")?\)/g, "$1"); // links → link text
   t = t.replace(/\b(?:https?:\/\/|www\.)\S+/gi, " "); // bare URLs
-  t = t.replace(/<[^>]+>/g, " "); // html tags
+  // html tags: a tag name, then attributes with no sentence end inside, so `i<n. … i>n` or arrows
+  // never swallow a sentence the stream already spoke.
+  t = t.replace(/<\/?[A-Za-z][A-Za-z0-9-]*(?:\s(?:[^<>\n.!?…]|[.!?…](?!\s))*)?\/?>/g, " ");
   t = t.replace(/^\s{0,3}(?:#{1,6}|>+|[-*+•]|\d+[.)])\s+/gm, ""); // headings, quotes, list markers
   t = t.replace(/^\s*(?:[-*_]\s*){3,}$/gm, " "); // horizontal rules
   t = t.replace(/\|/g, " "); // table pipes
-  t = t.replace(/[*_~#]+/g, ""); // emphasis and stray markers
+  t = t.replace(/[*_~#`[\]]+/g, ""); // emphasis and stray markers (also an unclosed ` or [)
   t = t.replace(/\s+/g, " ");
   return t.trim();
 }
@@ -64,4 +72,56 @@ export function speakableSentences(raw: string): string[] {
     used += extra;
   }
   return out;
+}
+
+/**
+ * Cuts a reply that is still streaming into speakable sentences, as soon as each one is finished
+ * (the next one has started, or the round ended). Same cleanup and the same budget as
+ * speakableSentences, counted over the whole reply.
+ */
+export class SentenceStream {
+  private round = "";
+  private emittedInRound = 0;
+  private count = 0;
+  private chars = 0;
+
+  /** New text; returns the sentences it finished. */
+  push(delta: string): string[] {
+    this.round += delta;
+    if (this.full) return []; // budget used up: no need to re-scan the round
+    const sents = splitSentences(speakableText(this.round));
+    const finished = sents.length - 1; // a sentence is finished once the next one has text (list markers and inline code settle by then)
+    return this.take(sents, finished);
+  }
+
+  /** The model round ended: its last sentence is finished too. The next round starts afresh. */
+  endRound(): string[] {
+    const sents = splitSentences(speakableText(this.round));
+    const out = this.take(sents, sents.length);
+    this.round = "";
+    this.emittedInRound = 0;
+    return out;
+  }
+
+  /** True once the spoken budget is used up. */
+  get full(): boolean {
+    return this.count >= MAX_SPOKEN_SENTENCES || this.chars >= MAX_SPOKEN_CHARS;
+  }
+
+  private take(sents: string[], finished: number): string[] {
+    const out: string[] = [];
+    while (this.emittedInRound < finished) {
+      const s = sents[this.emittedInRound++]!;
+      if (this.full) continue;
+      const extra = (this.count ? 1 : 0) + s.length;
+      if (this.chars + extra > MAX_SPOKEN_CHARS) {
+        this.count = MAX_SPOKEN_SENTENCES; // over the char budget: stop here (no half sentences)
+        continue;
+      }
+      this.count++;
+      this.chars += extra;
+      out.push(s);
+    }
+    return out;
+  }
 }

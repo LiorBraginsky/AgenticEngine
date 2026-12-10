@@ -17,6 +17,9 @@ export const CHECK_IDS = [
   "muted_today",
   "silenced",
   "quiet_hours",
+  // Engine-side checks come before host signals: the service skips reading the host when one of
+  // these already blocks, so the first block (the "why") must be one of them.
+  "voice_open",
   "locked",
   "mic_in_use",
   "camera_in_use",
@@ -24,7 +27,6 @@ export const CHECK_IDS = [
   "focus",
   "meeting",
   "private_audio",
-  "voice_open",
 ] as const;
 export type CheckId = (typeof CHECK_IDS)[number];
 

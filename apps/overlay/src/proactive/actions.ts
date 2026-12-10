@@ -6,6 +6,7 @@
  * as the first user turn. open_commitments: open the palette on the commitments list. Until the
  * rituals daemon routes exist, a failed call returns false and the card says so.
  */
+import { call } from "../settings/api.js";
 import type { ProactiveAction, ProactiveApiDeps } from "./api.js";
 
 export interface ActionHost {
@@ -20,13 +21,9 @@ export async function startProactiveAction(action: ProactiveAction, api: Proacti
     host.openCommitments();
     return true;
   }
+  const res = await call(api, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }, `/rituals/runs/${encodeURIComponent(action.runId)}/start`);
+  if (res === null || !res.ok) return false;
   try {
-    const res = await api.fetchFn(`${api.baseUrl}/rituals/runs/${encodeURIComponent(action.runId)}/start`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${api.token}`, "content-type": "application/json" },
-      body: "{}",
-    });
-    if (!res.ok) return false;
     const body = (await res.json()) as { opening?: unknown };
     if (typeof body.opening !== "string" || body.opening.length === 0 || body.opening.length > 4000) return false;
     host.submitText(body.opening);

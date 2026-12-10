@@ -4,13 +4,9 @@
  * a URL or a log. Replies cross a trust boundary, so they are parsed with zod.
  */
 import { z } from "zod";
+import { call, type SettingsApiDeps } from "../settings/api.js";
 
-export interface ProactiveApiDeps {
-  fetchFn: (url: string, init?: RequestInit) => Promise<Response>;
-  baseUrl: string;
-  token: string;
-  timeoutMs?: number;
-}
+export type ProactiveApiDeps = SettingsApiDeps;
 
 export const ProactiveAction = z.union([
   z.object({ kind: z.literal("start_ritual"), runId: z.string().min(1).max(200) }),
@@ -44,20 +40,8 @@ export type ProactiveStatus = z.infer<typeof ProactiveStatus>;
 
 export type CardEvent = "opened" | "dismissed" | "why" | "mute_today" | "never" | "say";
 
-async function call(deps: ProactiveApiDeps, path: string, init: RequestInit = {}): Promise<Response | null> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), deps.timeoutMs ?? 5000);
-  try {
-    return await deps.fetchFn(`${deps.baseUrl}/proactive${path}`, {
-      ...init,
-      headers: { ...(init.body !== undefined ? { "content-type": "application/json" } : {}), Authorization: `Bearer ${deps.token}` },
-      signal: ctrl.signal,
-    });
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+function send(deps: ProactiveApiDeps, path: string, init: RequestInit = {}): Promise<Response | null> {
+  return call(deps, init.body !== undefined ? { ...init, headers: { "content-type": "application/json" } } : init, `/proactive${path}`);
 }
 
 async function json<T>(res: Response | null, schema: z.ZodType<T>): Promise<T | null> {
@@ -74,24 +58,24 @@ async function json<T>(res: Response | null, schema: z.ZodType<T>): Promise<T | 
 export async function fetchOutbox(deps: ProactiveApiDeps, cursor: { epoch: string | null; after: number }): Promise<Outbox | null> {
   const q = new URLSearchParams({ after: String(cursor.after) });
   if (cursor.epoch !== null) q.set("epoch", cursor.epoch);
-  return json(await call(deps, `?${q.toString()}`), Outbox);
+  return json(await send(deps, `?${q.toString()}`), Outbox);
 }
 
 /** A card event. "say" answers 409 when voice is off: that comes back as "voice_off". */
 export async function postCardEvent(deps: ProactiveApiDeps, id: string, event: CardEvent): Promise<"ok" | "voice_off" | "failed"> {
-  const res = await call(deps, `/items/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ event }) });
+  const res = await send(deps, `/items/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ event }) });
   if (res?.ok) return "ok";
   return res?.status === 409 ? "voice_off" : "failed";
 }
 
 export async function fetchProactiveStatus(deps: ProactiveApiDeps): Promise<ProactiveStatus | null> {
-  return json(await call(deps, "/status"), ProactiveStatus);
+  return json(await send(deps, "/status"), ProactiveStatus);
 }
 
 export async function unmuteToday(deps: ProactiveApiDeps): Promise<boolean> {
-  return (await call(deps, "/unmute", { method: "POST", body: "{}" }))?.ok === true;
+  return (await send(deps, "/unmute", { method: "POST", body: "{}" }))?.ok === true;
 }
 
 export async function restoreTrigger(deps: ProactiveApiDeps, key: string): Promise<boolean> {
-  return (await call(deps, "/restore", { method: "POST", body: JSON.stringify({ key }) }))?.ok === true;
+  return (await send(deps, "/restore", { method: "POST", body: JSON.stringify({ key }) }))?.ok === true;
 }

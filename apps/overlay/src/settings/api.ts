@@ -18,7 +18,8 @@ export type LoadResult =
 
 export type SaveResult = LoadResult | { kind: "invalid"; issues: string[] };
 
-async function call(deps: SettingsApiDeps, init: RequestInit, path = "/settings"): Promise<Response | null> {
+/** One daemon call: Bearer token header, a timeout, null when unreachable. Shared by the speak-first client. */
+export async function call(deps: SettingsApiDeps, init: RequestInit, path = "/settings"): Promise<Response | null> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), deps.timeoutMs ?? 5000);
   try {

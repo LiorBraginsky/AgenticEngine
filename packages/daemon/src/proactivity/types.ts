@@ -6,33 +6,39 @@
  * decides whether that becomes one spoken sentence, a silent card, or nothing. Callers never
  * call voiceHub.announce for proactive output themselves.
  */
+import { z } from "zod";
 
 /** ADR-0022 §2: the only things that may start a conversation. */
 export const TRIGGER_KINDS = ["ritual", "reminder", "handoff"] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 
-export interface ArmedTrigger {
-  kind: TriggerKind;
-  /** This occurrence (a ritual run, a commitment). */
-  id: string;
-  /** Shown on the card and in "why did you speak?" (the ritual's or reminder's name). */
-  label: string;
-  /**
-   * What "never for this" and the two-ignored-cues downgrade remember. Default: `id`. A repeating
-   * ritual passes the ritual's id here, so muting it sticks across runs.
-   */
-  muteKey?: string;
-}
-
 /** Optional button on the card; passed through to the overlay unchanged. */
-export type ProactiveAction = { kind: "start_ritual"; runId: string } | { kind: "open_commitments" };
+export const ProactiveActionSchema = z.union([
+  z.object({ kind: z.literal("start_ritual"), runId: z.string().min(1).max(200) }),
+  z.object({ kind: z.literal("open_commitments") }),
+]);
+export type ProactiveAction = z.infer<typeof ProactiveActionSchema>;
 
-export interface ProactiveOffer {
-  trigger: ArmedTrigger;
+/** What a trigger source offers. Parsed with this schema inside offer() (callers may be untrusted: POST /proactive/offer). */
+export const ProactiveOfferSchema = z.object({
+  trigger: z.object({
+    kind: z.enum(TRIGGER_KINDS),
+    /** This occurrence (a ritual run, a commitment). */
+    id: z.string().min(1).max(200),
+    /** Shown on the card and in "why did you speak?" (the ritual's or reminder's name). */
+    label: z.string().max(120),
+    /**
+     * What "never for this" and the two-ignored-cues downgrade remember. Default: `id`. A
+     * repeating ritual passes the ritual's id here, so muting it sticks across runs.
+     */
+    muteKey: z.string().min(1).max(200).optional(),
+  }),
   /** One sentence that delivers a result, never small talk (ADR-0022 §4). Cut to one sentence, ≤ 200 chars. */
-  text: string;
-  action?: ProactiveAction;
-}
+  text: z.string().max(4000),
+  action: ProactiveActionSchema.optional(),
+});
+export type ProactiveOffer = z.infer<typeof ProactiveOfferSchema>;
+export type ArmedTrigger = ProactiveOffer["trigger"];
 
 export interface Delivery {
   /** spoken: said aloud (and shown); card: shown silently; dropped: nothing shown (bad offer, stopping). */

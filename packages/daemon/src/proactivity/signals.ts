@@ -31,14 +31,9 @@ export type RunCommand = (argv: readonly string[], timeoutMs: number) => Promise
 /** Run argv (no shell) and return stdout, or undefined on any failure or timeout. */
 export const runCommand: RunCommand = async (argv, timeoutMs) => {
   try {
-    const proc = Bun.spawn([...argv], { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
-    const timer = setTimeout(() => proc.kill(), timeoutMs);
-    try {
-      const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-      return code === 0 ? out : undefined;
-    } finally {
-      clearTimeout(timer);
-    }
+    const proc = Bun.spawn([...argv], { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: timeoutMs });
+    const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    return code === 0 ? out : undefined;
   } catch {
     return undefined;
   }

@@ -15,6 +15,7 @@
  */
 import { z } from "zod";
 import { isOriginAllowed } from "../origin.js";
+import { readJson } from "../settings/http-routes.js";
 import type { TokenStore } from "../memory/token-store.js";
 import { CARD_EVENTS, type Proactivity } from "./service.js";
 import type { ProactiveOffer } from "./types.js";
@@ -35,17 +36,6 @@ const EventBody = z.object({ event: z.enum(CARD_EVENTS) }).strict();
 const RestoreBody = z.object({ key: z.string().min(1).max(200) }).strict();
 const ITEM_RE = /^\/proactive\/items\/([0-9a-f-]{36})$/;
 
-async function readBody(req: Request): Promise<unknown> {
-  if (Number(req.headers.get("content-length") ?? "0") > MAX_BODY_BYTES) return TOO_LARGE;
-  const buf = new Uint8Array(await req.arrayBuffer());
-  if (buf.byteLength > MAX_BODY_BYTES) return TOO_LARGE;
-  try {
-    return JSON.parse(new TextDecoder().decode(buf));
-  } catch {
-    return undefined;
-  }
-}
-const TOO_LARGE = Symbol("too_large");
 
 export async function handleProactiveHttp(req: Request, port: number, deps: ProactiveHttpDeps): Promise<Response> {
   const host = req.headers.get("host") ?? "";
@@ -80,20 +70,20 @@ async function route(req: Request, deps: ProactiveHttpDeps): Promise<Response> {
     return Response.json(await p.status());
   }
   if (req.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405 });
-  const body = await readBody(req);
-  if (body === TOO_LARGE) return Response.json({ error: "too_large" }, { status: 413 });
+  if (path === `${PROACTIVE_PATH}/unmute`) {
+    return p.unmute() ? Response.json({ ok: true }) : Response.json({ error: "not_saved" }, { status: 500 });
+  }
+  const read = await readJson(req, MAX_BODY_BYTES);
+  if (!read.ok) return read.res;
+  const body = read.body;
 
   if (path === `${PROACTIVE_PATH}/offer`) {
-    if (body === undefined) return Response.json({ error: "bad_body" }, { status: 400 });
     // offer() parses the body itself (zod) and never throws; a speak attempt may take up to 30 s,
     // so the caller is not kept waiting for it.
     void p.offer(body as ProactiveOffer).then((d) => {
       if (d.delivered === "dropped") console.error(`[proactivity] offer over HTTP dropped: ${d.reason}`);
     });
     return Response.json({ accepted: true }, { status: 202 });
-  }
-  if (path === `${PROACTIVE_PATH}/unmute`) {
-    return p.unmute() ? Response.json({ ok: true }) : Response.json({ error: "not_saved" }, { status: 500 });
   }
   if (path === `${PROACTIVE_PATH}/restore`) {
     const b = RestoreBody.safeParse(body);

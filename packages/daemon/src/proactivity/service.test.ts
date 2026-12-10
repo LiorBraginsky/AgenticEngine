@@ -124,6 +124,17 @@ describe("offer", () => {
     expect(voice.said).toEqual([]);
   });
 
+  test("a card decided by a cheap check never reads the host (no ioreg per offer); status reads it", async () => {
+    let reads = 0;
+    const q = new Proactivity({ settings, signals: { read: async () => { reads++; return allClear(); } }, voice, now: () => time.now, setTimer: time.set, clearTimer: time.clear });
+    settings.value.proactivity.speakFirst = "never";
+    expect(await q.offer(offer())).toEqual({ delivered: "card", reason: "level" });
+    expect(reads).toBe(0);
+    await q.status();
+    expect(reads).toBe(1);
+    q.stop();
+  });
+
   test("an unknown host signal (no Focus detector) → card with the reason in Why", async () => {
     signals.focus = "unknown";
     expect(await p.offer(offer())).toEqual({ delivered: "card", reason: "focus" });

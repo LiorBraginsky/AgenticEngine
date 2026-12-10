@@ -8,12 +8,12 @@
  * two-ignored-cues downgrade write settings.proactivity through the store.
  */
 import { randomUUID } from "node:crypto";
-import { z } from "zod";
 import type { EngineSettings } from "../settings/schema.js";
 import type { SaveResult } from "../settings/store.js";
-import { CHECK_LABELS, decide, evaluate, type Check, type CheckId, type PolicyInput } from "./policy.js";
+import { CHECK_LABELS, decide, evaluate, inQuietHours, unknownSignals, type Check, type CheckId, type PolicyInput } from "./policy.js";
 import type { SignalSource } from "./signals.js";
-import { TRIGGER_KINDS, type Delivery, type ProactiveAction, type ProactiveOffer, type ProactivityPort, type TriggerKind } from "./types.js";
+import { splitSentences, speakableText } from "../voice/text.js";
+import { ProactiveOfferSchema, type Delivery, type ProactiveAction, type ProactiveOffer, type ProactivityPort, type TriggerKind } from "./types.js";
 
 export const CUE_DELAY_MS = 1500;
 export const PICKUP_TIMEOUT_MS = 30_000;
@@ -23,27 +23,9 @@ export const OUTBOX_MAX = 20;
 export const IGNORES_TO_SILENCE = 2;
 export const MAX_TEXT = 200;
 
-const Offer = z.object({
-  trigger: z.object({
-    kind: z.enum(TRIGGER_KINDS),
-    id: z.string().min(1).max(200),
-    label: z.string().max(120),
-    muteKey: z.string().min(1).max(200).optional(),
-  }),
-  text: z.string().max(4000),
-  action: z
-    .union([
-      z.object({ kind: z.literal("start_ritual"), runId: z.string().min(1).max(200) }),
-      z.object({ kind: z.literal("open_commitments") }),
-    ])
-    .optional(),
-});
-
 /** First sentence, control characters gone, at most MAX_TEXT characters. */
 export function oneSentence(text: string): string {
-  const clean = text.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
-  const m = /^.*?[.!?…](?=\s|$)/u.exec(clean);
-  const first = m ? m[0] : clean;
+  const first = splitSentences(speakableText(text.replace(/[\u0000-\u001f\u007f]+/g, " ")))[0] ?? "";
   return first.length <= MAX_TEXT ? first : `${first.slice(0, MAX_TEXT - 1).trimEnd()}…`;
 }
 
@@ -75,7 +57,7 @@ interface Item extends OutboxItemView {
 export interface SpeakerPort {
   /** A voice session is open, unmuted, so the user can stop speech by talking. */
   readonly canSpeakFirst: boolean;
-  announce(text: string, opts?: { polite?: boolean }): { spoken: boolean; reason?: string };
+  announce(text: string, opts?: { polite?: boolean; requireUnmuted?: boolean }): { spoken: boolean; reason?: string };
 }
 
 export interface SettingsPort {
@@ -127,54 +109,50 @@ export class Proactivity implements ProactivityPort {
   private items: Item[] = [];
   private readonly ignores = new Map<string, number>();
   private stopped = false;
-  private readonly d: Required<Omit<ProactivityDeps, "settings" | "signals" | "voice">> & ProactivityDeps;
+  private readonly d: Required<ProactivityDeps>;
 
   constructor(deps: ProactivityDeps) {
-    this.d = {
-      now: Date.now,
-      setTimer: (fn, ms) => setTimeout(fn, ms),
-      clearTimer: (t) => clearTimeout(t),
-      ...deps,
-    };
+    this.d = { now: Date.now, setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (t) => clearTimeout(t), ...deps };
   }
 
   private p(): EngineSettings["proactivity"] {
     return this.d.settings.get().proactivity;
   }
 
-  private mutedToday(): boolean {
-    const u = this.p().mutedUntil;
-    return u !== null && this.d.now() < Date.parse(u);
+  private mutedToday(p: EngineSettings["proactivity"]): boolean {
+    return p.mutedUntil !== null && this.d.now() < Date.parse(p.mutedUntil);
   }
 
-  private silenced(key: string): boolean {
-    return this.p().silenced.some((s) => s.key === key);
-  }
-
-  private async input(muteKey: string | undefined): Promise<PolicyInput> {
+  /**
+   * Everything the policy needs, from one settings read. `allSignals`: read the host even when a
+   * cheap check already blocks speech (Settings shows every check); otherwise ioreg is not spawned
+   * for an offer that ends as a card anyway.
+   */
+  private async input(muteKey: string | undefined, allSignals = false): Promise<PolicyInput> {
     const p = this.p();
-    return {
+    const base = {
       level: p.speakFirst,
-      signals: await this.d.signals.read(),
       nowMinutes: localMinutes(this.d.now()),
       quietHours: p.quietHours,
       privatePlace: p.privatePlace,
-      mutedToday: this.mutedToday(),
-      silenced: muteKey !== undefined && this.silenced(muteKey),
+      mutedToday: this.mutedToday(p),
+      silenced: muteKey !== undefined && p.silenced.some((s) => s.key === muteKey),
       voiceOpen: this.d.voice.canSpeakFirst,
     };
+    const cheapBlock = base.level !== "armed" || base.mutedToday || base.silenced || !base.voiceOpen || inQuietHours(base.nowMinutes, base.quietHours);
+    return { ...base, signals: cheapBlock && !allSignals ? unknownSignals() : await this.d.signals.read() };
   }
 
   /** Settings → Privacy: every check now (no trigger, so "silenced" is clear). */
   async status(): Promise<StatusView> {
     const p = this.p();
-    const checks = evaluate(await this.input(undefined)).map((c) => ({ ...c, label: CHECK_LABELS[c.id] }));
-    return { level: p.speakFirst, mutedUntil: this.mutedToday() ? p.mutedUntil : null, silenced: p.silenced, checks };
+    const checks = evaluate(await this.input(undefined, true)).map((c) => ({ ...c, label: CHECK_LABELS[c.id] }));
+    return { level: p.speakFirst, mutedUntil: this.mutedToday(p) ? p.mutedUntil : null, silenced: p.silenced, checks };
   }
 
   async offer(raw: ProactiveOffer): Promise<Delivery> {
     if (this.stopped) return { delivered: "dropped", reason: "stopping" };
-    const parsed = Offer.safeParse(raw);
+    const parsed = ProactiveOfferSchema.safeParse(raw);
     if (!parsed.success) return { delivered: "dropped", reason: "bad_offer" };
     const o = parsed.data;
     const text = oneSentence(o.text);
@@ -227,15 +205,19 @@ export class Proactivity implements ProactivityPort {
 
   private prune(): void {
     const now = this.d.now();
-    for (const it of this.items.filter((i) => i.expiresAt <= now)) this.finish(it, "card", "expired");
-    this.items = this.items.filter((i) => i.expiresAt > now);
+    const keep: Item[] = [];
+    for (const i of this.items) {
+      if (i.expiresAt > now) keep.push(i);
+      else this.finish(i, "card", "expired");
+    }
+    this.items = keep;
   }
 
   /** End an item's speech attempt (if any) and resolve its offer. Idempotent. */
   private finish(item: Item, state: "card" | "spoken", reason: string): void {
     if (item.timer !== undefined) this.d.clearTimer(item.timer);
     item.timer = undefined;
-    if (item.state === "waiting_cue" || item.state === "speaking_soon") item.state = state;
+    if (isPending(item)) item.state = state;
     const settle = item.settle;
     item.settle = undefined;
     settle?.({ delivered: state, reason });
@@ -263,7 +245,7 @@ export class Proactivity implements ProactivityPort {
     const decision = decide(await this.input(item.muteKey));
     if (item.state !== "speaking_soon") return; // dismissed / muted meanwhile
     if (decision.action !== "speak") return this.finish(item, "card", decision.reason);
-    const r = this.d.voice.announce(item.text, { polite: true });
+    const r = this.d.voice.announce(item.text, { polite: true, requireUnmuted: true });
     if (!r.spoken) return this.finish(item, "card", "voice_open");
     this.finish(item, "spoken", "allowed");
     item.timer = this.d.setTimer(() => this.ignored(item), IGNORE_AFTER_MS);
@@ -298,7 +280,7 @@ export class Proactivity implements ProactivityPort {
   }
 
   private addSilenced(item: Item, why: "never" | "ignored"): boolean {
-    if (this.silenced(item.muteKey)) return true;
+    if (this.p().silenced.some((s) => s.key === item.muteKey)) return true;
     return this.writeProactivity((p) => {
       p.silenced = [...p.silenced, { key: item.muteKey, label: item.trigger.label, why }].slice(-100);
     });
@@ -306,7 +288,7 @@ export class Proactivity implements ProactivityPort {
 
   /** Stop every pending speech attempt that matches. */
   private cancelSpeech(match: (i: Item) => boolean, reason: string): void {
-    for (const it of this.items) if ((it.state === "waiting_cue" || it.state === "speaking_soon") && match(it)) this.finish(it, "card", reason);
+    for (const it of this.items) if (isPending(it) && match(it)) this.finish(it, "card", reason);
   }
 
   /** POST /proactive/<id> {event}. */
@@ -324,11 +306,11 @@ export class Proactivity implements ProactivityPort {
       case "mute_today": {
         this.cancelSpeech(() => true, "muted_today");
         const until = nextLocalMidnight(this.d.now());
-        return this.writeProactivity((p) => { p.mutedUntil = until; }) ? { ok: true } : { ok: false, status: 500, error: "not_saved" };
+        return saved(this.writeProactivity((p) => { p.mutedUntil = until; }));
       }
       case "never":
         this.cancelSpeech((i) => i.muteKey === item.muteKey, "silenced");
-        return this.addSilenced(item, "never") ? { ok: true } : { ok: false, status: 500, error: "not_saved" };
+        return saved(this.addSilenced(item, "never"));
       case "say": {
         // The user asked to hear it: not speaking first, so only "voice is open" matters.
         if (!item.canSay) return { ok: false, status: 409, error: "say_off" };
@@ -355,24 +337,18 @@ export class Proactivity implements ProactivityPort {
 
   stop(): void {
     this.stopped = true;
-    for (const it of this.items) {
-      this.finish(it, "card", "stopping");
-      if (it.timer !== undefined) this.d.clearTimer(it.timer);
-      it.timer = undefined;
-    }
+    for (const it of this.items) this.finish(it, "card", "stopping");
   }
 }
 
+function isPending(i: Item): boolean {
+  return i.state === "waiting_cue" || i.state === "speaking_soon";
+}
+
+const saved = (ok: boolean): EventResult => (ok ? { ok: true } : { ok: false, status: 500, error: "not_saved" });
+
 function view(i: Item): OutboxItemView {
-  return {
-    id: i.id,
-    seq: i.seq,
-    createdAt: i.createdAt,
-    text: i.text,
-    trigger: i.trigger,
-    ...(i.action ? { action: i.action } : {}),
-    state: i.state,
-    canSay: i.canSay,
-    why: i.why,
-  };
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- daemon-only fields stay here
+  const { muteKey, expiresAt, interacted, timer, settle, ...v } = i;
+  return v;
 }

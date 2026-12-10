@@ -1,5 +1,6 @@
 /** Sections: Voice, Presence, Proactivity. */
 import { field, h, section, select, textInput } from "./dom.js";
+import { button } from "../ui/ds.js";
 import type { Character, EngineSettings, Permission, PresenceMode, ReplyLanguage, SettingsView, VoiceLanguage, VoiceModel } from "./types.js";
 import { VOICE_LANGUAGES } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
@@ -180,8 +181,8 @@ function speakFirstStatus(cb: Callbacks): HTMLElement | null {
     }
     const kids: (Node | null)[] = [h("div", { className: "field-label", text: "Can Engine speak first right now?" })];
     if (s.mutedUntil !== null) {
-      const unmute = h("button", { className: "ds-btn", text: "Unmute", attrs: { type: "button", "data-action": "unmute" } });
-      unmute.addEventListener("click", () => void api.unmute().then(() => api.reload()));
+      const unmute = button("Unmute", { onClick: () => void api.unmute().then(() => api.reload()) });
+      unmute.dataset["action"] = "unmute";
       kids.push(h("div", { className: "row" }, [h("span", { className: "hint", text: "Muted for today." }), unmute]));
     }
     kids.push(
@@ -195,8 +196,8 @@ function speakFirstStatus(cb: Callbacks): HTMLElement | null {
     if (s.silenced.length > 0) {
       kids.push(h("div", { className: "field-label", text: "Never speaks first for" }));
       for (const t of s.silenced) {
-        const restore = h("button", { className: "ds-btn", text: "Restore", attrs: { type: "button", "data-action": "restore" } });
-        restore.addEventListener("click", () => void api.restore(t.key).then(() => api.reload()));
+        const restore = button("Restore", { onClick: () => void api.restore(t.key).then(() => api.reload()) });
+        restore.dataset["action"] = "restore";
         kids.push(h("div", { className: "row", attrs: { "data-silenced": t.key } }, [
           h("span", { text: t.label || t.key }),
           h("span", { className: "hint", text: t.why === "ignored" ? " (ignored twice)" : "" }),

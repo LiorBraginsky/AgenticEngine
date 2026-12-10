@@ -111,6 +111,8 @@ export interface AnnounceOptions {
    * way, or the user is talking. The caller tries again later (spec engine-claude-code-tool).
    */
   polite?: boolean;
+  /** Refused (reason "muted") while the mic is muted: the user could not talk over it (speak first). */
+  requireUnmuted?: boolean;
 }
 
 /** announce()'s refusal reason when a polite text has to wait. */
@@ -239,6 +241,7 @@ export class VoiceSession {
     }
     const sentences = speakableSentences(text).slice(0, MAX_SPOKEN_SENTENCES);
     if (sentences.length === 0) return { spoken: false, reason: "nothing speakable in the text" };
+    if (opts.requireUnmuted && this.muted) return { spoken: false, reason: "muted" };
     if (opts.polite && (this.speech || this.link || this.taker.state !== "listening")) return { spoken: false, reason: ANNOUNCE_BUSY };
     const current = this.speech;
     if (!opts.exclusive && current?.exclusive && !current.cancelled) {

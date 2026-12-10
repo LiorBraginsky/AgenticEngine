@@ -101,10 +101,10 @@ export async function handleSettingsHttp(req: Request, port: number, deps: Setti
 }
 
 /** Read a JSON body of at most MAX_BODY_BYTES; null when it is too large or not JSON. */
-async function readJson(req: Request): Promise<{ ok: true; body: unknown } | { ok: false; res: Response }> {
+export async function readJson(req: Request, maxBytes = MAX_BODY_BYTES): Promise<{ ok: true; body: unknown } | { ok: false; res: Response }> {
   const tooLarge = { ok: false as const, res: Response.json({ error: "too_large" }, { status: 413 }) };
   const declared = Number(req.headers.get("content-length") ?? "0");
-  if (declared > MAX_BODY_BYTES) return tooLarge;
+  if (declared > maxBytes) return tooLarge;
   // Count bytes as they arrive, so a chunked body without Content-Length is cut off too.
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -114,7 +114,7 @@ async function readJson(req: Request): Promise<{ ok: true; body: unknown } | { o
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > MAX_BODY_BYTES) {
+      if (total > maxBytes) {
         await reader.cancel();
         return tooLarge;
       }

@@ -3,7 +3,7 @@
  * with Why? / Mute today / Never for this, an optional "Say it" and the trigger's action button.
  * DOM only, createElement + textContent (the text comes from a model): never innerHTML.
  */
-import { button } from "../ui/ds.js";
+import { button, el } from "../ui/ds.js";
 import { closeButton } from "../widgets/card-chrome.js";
 import type { CardEvent, OutboxItem, ProactiveAction } from "./api.js";
 
@@ -20,12 +20,6 @@ export interface CardHandlers {
 
 const KIND_LABEL: Record<OutboxItem["trigger"]["kind"], string> = { ritual: "Ritual", reminder: "Reminder", handoff: "Ready for you" };
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  e.className = className;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
 
 export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: CardHandlers): void {
   host.replaceChildren();
@@ -34,13 +28,13 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
   card.dataset["proactiveId"] = item.id;
 
   const head = el("div", "proactive-head");
-  head.append(el("span", "proactive-kind", item.trigger.label ? `${KIND_LABEL[item.trigger.kind]} · ${item.trigger.label}` : KIND_LABEL[item.trigger.kind]));
+  head.append(el("span", "proactive-kind", [item.trigger.label ? `${KIND_LABEL[item.trigger.kind]} · ${item.trigger.label}` : KIND_LABEL[item.trigger.kind]]));
   head.append(closeButton(() => {
     void h.event("dismissed");
     h.close();
   }));
   card.append(head);
-  card.append(el("p", "proactive-text", item.text));
+  card.append(el("p", "proactive-text", [item.text]));
 
   const note = el("p", "proactive-note");
   note.hidden = true;
@@ -86,28 +80,26 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
   }
   if (actions.childElementCount > 0) card.append(actions);
 
-  const why = el("p", "proactive-why", item.why);
+  const why = el("p", "proactive-why", [item.why]);
   why.hidden = true;
   const links = el("div", "proactive-links");
   const link = (label: string, key: string, onClick: () => void): HTMLButtonElement => {
-    const b = el("button", "proactive-link", label);
-    b.type = "button";
+    const b = button(label, { kind: "plain", onClick });
+    b.classList.add("proactive-link");
     b.dataset["proactive"] = key;
-    b.addEventListener("click", onClick);
     return b;
   };
+  /** Mute today / Never for this: close once the daemon saved it, else say where to do it. */
+  const closeOr = (ev: CardEvent, failure: string) => () =>
+    void h.event(ev).then((r) => (r === "ok" ? h.close() : say(failure)));
   links.append(
     link("Why?", "why", () => {
       why.hidden = !why.hidden;
       if (!why.hidden) void h.event("why");
       h.onLayoutChange?.();
     }),
-    link("Mute today", "mute_today", () => {
-      void h.event("mute_today").then((r) => (r === "ok" ? h.close() : say("Couldn't mute. Try Settings → Privacy.")));
-    }),
-    link("Never for this", "never", () => {
-      void h.event("never").then((r) => (r === "ok" ? h.close() : say("Couldn't save that. Try Settings → Privacy.")));
-    }),
+    link("Mute today", "mute_today", closeOr("mute_today", "Couldn't mute. Try Settings → Privacy.")),
+    link("Never for this", "never", closeOr("never", "Couldn't save that. Try Settings → Privacy.")),
   );
   card.append(links, why, note);
   host.append(card);

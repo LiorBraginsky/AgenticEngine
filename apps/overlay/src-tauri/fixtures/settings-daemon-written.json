@@ -38,6 +38,9 @@
     "voice": "PageUp"
   },
   "usage": "voice",
+  "claudeCode": {
+    "folder": null
+  },
   "proactivity": {
     "remember": "armed",
     "prepare": "armed",

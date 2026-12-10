@@ -235,6 +235,20 @@ export const EngineSettingsSchema = z
       })
       .default({}),
     usage: z.enum(USAGE_MODES).default("both"),
+    /**
+     * Talking to Claude Code by voice (spec claude-code-headless-voice): the folder the headless
+     * session works in. null: <dataDir>/claude-workspace, created on first use.
+     */
+    claudeCode: z
+      .object({
+        folder: z
+          .string()
+          .max(1024)
+          .refine((p) => p.startsWith("/") && !p.split("/").includes(".."), "an absolute path without ..")
+          .nullable()
+          .default(null),
+      })
+      .default({}),
     /** ADR-0022 §1 defaults: remember on, prepare on armed triggers, speak first off. */
     proactivity: z
       .object({

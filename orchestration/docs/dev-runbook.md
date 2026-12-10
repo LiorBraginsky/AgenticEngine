@@ -114,7 +114,7 @@ cd apps/overlay && bun run tauri dev       # terminal 2
 Then: open the panel (Cmd+Shift+Space), click the mic (or Alt+V). macOS asks for the microphone
 (under `tauri dev` it may name your terminal). Talk; the answer card appears and is spoken.
 
-- Without `AGENTIC_VOICE=1` the label shows `error: voice_disabled` and no worker starts.
+- Without `AGENTIC_VOICE=1` (or Settings → Voice on) the label says to turn voice on and no worker starts.
 - Talk over the answer: it should stop within ~0.5 s (while the Engine speaks, 0.45 s of steady
   speech is needed, so its own voice leaking into the mic does not cut it off). If it still hears
   itself, restart the daemon with `AGENTIC_VOICE_BARGE_IN=0`.
@@ -203,11 +203,10 @@ Quit can take a few seconds (up to 10) when the last conversation is still being
 into memory: the app waits for it. After a crash, the old daemon needs ~2 s to notice and stops
 itself; reopen the app after that, or it may attach to the daemon that is shutting down.
 
-**Voice in the built app.** Voice is off unless the daemon runs with `AGENTIC_VOICE=1`, and a
-Finder-launched app cannot set that yet (a settings switch is coming from the voice work). Until
-then: `cd packages/daemon && AGENTIC_VOICE=1 bun run dev`, then open the `.app`; it attaches to
-that daemon. The bundled daemon already finds the bundled `voice_worker.py` and `uv` in
-Homebrew or `~/.local/bin`, so once the switch exists, voice works without a terminal.
+**Voice in the built app.** Voice is off by default. Turn it on in Settings → Voice → "Voice
+conversation: On", then quit and reopen Engine (the daemon reads it at start). The bundled
+daemon finds the bundled `voice_worker.py` and `uv` in Homebrew or `~/.local/bin`. An
+`AGENTIC_VOICE` in the environment still wins (`AGENTIC_VOICE=0` forces it off in a dev run).
 
 **If something fails:** the tray stays ○ → read `daemon.log`; "address in use" → an old daemon
 holds 7777 (`lsof` shows its pid, `kill` it); the panel shows an auth error → the token file

@@ -8,7 +8,7 @@ export function sampleView(): SettingsView {
       agent: "default",
       models: { brain: null, fast: null, memory: null },
       endpoints: { ollama: { baseUrl: "http://127.0.0.1:11434/v1", profile: "ollama" } },
-      voice: { stt: "parakeet-tdt-0.6b-v3-uk", tts: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" }, replyLanguage: "auto" },
+      voice: { enabled: false, stt: "parakeet-tdt-0.6b-v3-uk", tts: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" }, replyLanguage: "auto" },
       presence: { mode: "orb", character: "ember" },
       proactivity: { remember: "armed", prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" } },
     },

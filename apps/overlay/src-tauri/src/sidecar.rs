@@ -20,6 +20,7 @@ use std::fs::{self, File, OpenOptions};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -37,15 +38,62 @@ pub const TOKEN_WAIT: Duration = Duration::from_secs(15);
 /// connectors (`npx`, `uvx`, …) usually live in Homebrew's bin, so the daemon gets these too.
 const EXTRA_PATH: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
 
-/// The daemon process we started, if any. Managed Tauri state.
+/// How often the supervisor checks whether the daemon is still alive.
+const SUPERVISE_EVERY: Duration = Duration::from_secs(2);
+
+/// The daemon process we started, if any, and whether the app is quitting. Managed Tauri state.
 #[derive(Default)]
-pub struct Sidecar(Mutex<Option<Child>>);
+pub struct Sidecar {
+    child: Mutex<Option<Child>>,
+    /// Set by `stop` before it takes the child: the supervisor must not restart it any more.
+    stopping: AtomicBool,
+}
 
 impl Sidecar {
     /// We started a daemon and it has not exited (a crash at boot ends the token wait early).
     pub fn is_running(&self) -> bool {
-        let Ok(mut g) = self.0.lock() else { return false };
+        let Ok(mut g) = self.child.lock() else { return false };
         matches!(g.as_mut().map(|c| c.try_wait()), Some(Ok(None)))
+    }
+
+    /// Store a freshly spawned child, unless the app started quitting meanwhile (then kill it).
+    fn adopt(&self, mut child: Child) {
+        let Ok(mut g) = self.child.lock() else { return };
+        if self.stopping.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+        } else {
+            *g = Some(child);
+        }
+    }
+
+    /// The child's exit status if it has exited (crashed); None while alive or when there is none.
+    fn exited(&self) -> Option<std::process::ExitStatus> {
+        let mut g = self.child.lock().ok()?;
+        g.as_mut()?.try_wait().ok().flatten()
+    }
+}
+
+/// When to restart a crashed daemon: back off 1 s, 2 s, 4 s … (max 30 s), and give up after
+/// `MAX_CRASHES` crashes within `WINDOW` (a daemon that cannot stay up should not spin).
+#[derive(Default)]
+pub struct RestartPolicy {
+    crashes: Vec<Instant>,
+}
+
+impl RestartPolicy {
+    const WINDOW: Duration = Duration::from_secs(120);
+    const MAX_CRASHES: usize = 5;
+
+    /// Record a crash at `now`; the delay before the next start, or None to give up.
+    pub fn on_crash(&mut self, now: Instant) -> Option<Duration> {
+        self.crashes.retain(|t| now.duration_since(*t) < Self::WINDOW);
+        self.crashes.push(now);
+        let n = self.crashes.len();
+        if n > Self::MAX_CRASHES {
+            return None;
+        }
+        Some(Duration::from_secs((1u64 << (n - 1)).min(30)))
     }
 }
 
@@ -119,28 +167,68 @@ fn open_log(data_dir: &Path) -> std::io::Result<File> {
     opts.open(log)
 }
 
-/// Start the bundled daemon unless one is already listening or this build has none.
+/// Start the bundled daemon unless one is already listening or this build has none; when we
+/// started it, also watch it and restart it if it crashes.
 pub fn start(app: &tauri::AppHandle) {
+    let Some(child) = spawn_daemon(app) else { return };
+    app.state::<Sidecar>().adopt(child);
+    supervise(app.clone());
+}
+
+/// Restart the daemon after a crash (RestartPolicy), until the app quits or we give up.
+fn supervise(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let mut policy = RestartPolicy::default();
+        loop {
+            std::thread::sleep(SUPERVISE_EVERY);
+            let state = app.state::<Sidecar>();
+            if state.stopping.load(Ordering::SeqCst) {
+                return;
+            }
+            let Some(status) = state.exited() else { continue };
+            let Some(delay) = policy.on_crash(Instant::now()) else {
+                eprintln!("[sidecar] the daemon keeps crashing ({status}); not restarting it again. See daemon.log.1");
+                return;
+            };
+            eprintln!("[sidecar] the daemon exited ({status}); restarting in {}s", delay.as_secs());
+            std::thread::sleep(delay);
+            if state.stopping.load(Ordering::SeqCst) {
+                return;
+            }
+            // Clear the dead child first, so a failed restart is not counted again as a crash.
+            if let Ok(mut g) = state.child.lock() {
+                *g = None;
+            }
+            if let Some(child) = spawn_daemon(&app) {
+                state.adopt(child);
+            }
+        }
+    });
+}
+
+/// Spawn the bundled daemon, or None (one already listens, no sidecar in this build, or the
+/// spawn failed; each is logged).
+fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
     if daemon_listening(Duration::from_millis(300)) {
         eprintln!("[sidecar] a daemon already listens on {DAEMON_ADDR}; not starting the bundled one");
-        return;
+        return None;
     }
     let Some(bin) = sidecar_binary() else {
         eprintln!("[sidecar] no bundled daemon next to the app (dev build); start it with `bun run dev`");
-        return;
+        return None;
     };
     let dir = match data_dir() {
         Ok(d) => d,
         Err(e) => {
             eprintln!("[sidecar] cannot resolve the data dir: {e}");
-            return;
+            return None;
         }
     };
 
     // The daemon runs in the data dir, so it must exist before the spawn.
     if let Err(e) = fs::create_dir_all(&dir) {
         eprintln!("[sidecar] cannot create the data dir {}: {e}", dir.display());
-        return;
+        return None;
     }
     let mut cmd = Command::new(&bin);
     cmd.env("AGENTIC_PARENT_PID", std::process::id().to_string())
@@ -173,17 +261,20 @@ pub fn start(app: &tauri::AppHandle) {
     match cmd.spawn() {
         Ok(child) => {
             eprintln!("[sidecar] started the daemon (pid {})", child.id());
-            if let Ok(mut g) = app.state::<Sidecar>().0.lock() {
-                *g = Some(child);
-            }
+            Some(child)
         }
-        Err(e) => eprintln!("[sidecar] failed to start {}: {e}", bin.display()),
+        Err(e) => {
+            eprintln!("[sidecar] failed to start {}: {e}", bin.display());
+            None
+        }
     }
 }
 
 /// Stop the daemon we started: SIGTERM (it closes connectors and sockets), then kill.
 pub fn stop(app: &tauri::AppHandle) {
-    let child = app.state::<Sidecar>().0.lock().ok().and_then(|mut g| g.take());
+    let state = app.state::<Sidecar>();
+    state.stopping.store(true, Ordering::SeqCst);
+    let child = state.child.lock().ok().and_then(|mut g| g.take());
     let Some(mut child) = child else { return };
     if matches!(child.try_wait(), Ok(Some(_))) {
         return; // already gone
@@ -227,6 +318,46 @@ pub fn read_token(path: &Path, wait: Duration, keep_waiting: impl Fn() -> bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restart_policy_backs_off_then_gives_up() {
+        let mut p = RestartPolicy::default();
+        let t0 = Instant::now();
+        let delays: Vec<Option<u64>> = (0..6)
+            .map(|i| p.on_crash(t0 + Duration::from_secs(i)).map(|d| d.as_secs()))
+            .collect();
+        assert_eq!(delays, vec![Some(1), Some(2), Some(4), Some(8), Some(16), None]);
+    }
+
+    #[test]
+    fn restart_policy_forgets_crashes_outside_the_window() {
+        let mut p = RestartPolicy::default();
+        let t0 = Instant::now();
+        for i in 0..5 {
+            p.on_crash(t0 + Duration::from_secs(i));
+        }
+        // Long after: the old crashes no longer count, so it restarts quickly again.
+        assert_eq!(p.on_crash(t0 + Duration::from_secs(600)), Some(Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn sidecar_adopt_kills_a_child_spawned_after_stop_began() {
+        let s = Sidecar::default();
+        s.stopping.store(true, Ordering::SeqCst);
+        let child = Command::new("sleep").arg("30").spawn().unwrap();
+        s.adopt(child); // kills and reaps it (a 30 s sleep would otherwise hold the test)
+        assert!(s.child.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn sidecar_reports_an_exited_child() {
+        let s = Sidecar::default();
+        let mut child = Command::new("true").spawn().unwrap();
+        let _ = child.wait(); // let it exit; try_wait then keeps returning the status
+        s.adopt(child);
+        assert!(s.exited().is_some());
+        assert!(!s.is_running());
+    }
 
     #[test]
     fn data_dir_prefers_the_override_then_home() {

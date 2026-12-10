@@ -4,11 +4,12 @@
 // with "the trait `FromStr` is not implemented for `Shortcut`", fall back to the
 // Modifiers variant (see plan Step 3c FLAG-IF-UNSURE note) and report to Lior.
 
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
+mod login_item;
 mod sidecar;
 
 #[tauri::command]
@@ -135,15 +136,36 @@ pub fn run() {
             let settings_i = MenuItem::with_id(app, "open_settings", "Settings…", true, None::<&str>)?;
             let open_i = MenuItem::with_id(app, "open_memory", "Open Memory…", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&settings_i, &open_i, &quit_i])?;
+            // "Open at Login" (off by default): offered only for a bundled .app.
+            let login = login_item::context();
+            let login_i = CheckMenuItem::with_id(
+                app,
+                "open_at_login",
+                "Open at Login",
+                login.is_some(),
+                login.as_ref().is_some_and(|(home, _)| login_item::is_enabled(home)),
+                None::<&str>,
+            )?;
+            let menu = Menu::with_items(app, &[&settings_i, &open_i, &login_i, &quit_i])?;
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
                 .tooltip("AgenticEngine — connecting…")
                 .menu(&menu)
                 .show_menu_on_left_click(true)
-                .on_menu_event(|app, event| match event.id.as_ref() {
+                .on_menu_event(move |app, event| match event.id.as_ref() {
                     "open_settings" => show_window(app, "settings"),
                     "open_memory" => show_window(app, "memory"),
+                    "open_at_login" => {
+                        // The native item has already toggled its check mark on click.
+                        let want = login_i.is_checked().unwrap_or(false);
+                        let applied = login
+                            .as_ref()
+                            .map(|(home, bundle)| login_item::set_enabled(home, bundle, want));
+                        if !matches!(applied, Some(Ok(()))) {
+                            eprintln!("[login-item] could not change Open at Login: {applied:?}");
+                            let _ = login_i.set_checked(!want);
+                        }
+                    }
                     "quit" => app.exit(0),
                     _ => {}
                 });

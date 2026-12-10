@@ -14,8 +14,8 @@ roadmap: "Phase 7 (first item: Engine bundled in the .app)"
   morning build-and-test session.
 - **Goal.** `bun run build:app` (repo root) builds an unsigned `.app` that contains the daemon,
   starts it on launch, and stops it on quit.
-- **Non-goals.** Signing, notarization, auto-update, launch-at-login, restarting a crashed
-  daemon, Windows/Linux packaging. No change to the wire protocol, the token/Origin/loopback
+- **Non-goals.** Signing, notarization, auto-update, Windows/Linux packaging. (Restarting a
+  crashed daemon and launch at login were added after the first PR; see Design 7 and 8.) No change to the wire protocol, the token/Origin/loopback
   checks, Tauri capabilities or the Keychain.
 - **Demo.** On a Mac: `bun install && bun run build:app`, open the `.app` with no daemon
   running, the tray shows ● (connected), a turn works, Quit, and `lsof -iTCP:7777` is empty.
@@ -53,6 +53,14 @@ roadmap: "Phase 7 (first item: Engine bundled in the .app)"
 6. **Embeddings.** A compiled binary has no `node_modules`, so `import.meta.resolve` throws.
    `resolveOrtWasmDir` takes `AGENTIC_ORT_WASM_DIR` first, and returns null instead of throwing,
    so a missing runtime degrades memory to lexical-only rather than killing the daemon.
+
+7. **Restart.** A supervisor thread checks the child every 2 s. When it exited and the app is not
+   quitting, it starts a new one after 1, 2, 4, 8, 16 s; after 5 crashes within 2 minutes it
+   gives up (logged). `stop` sets a flag first, and a child spawned after that flag is killed at
+   once, so quitting never leaves a restarted daemon behind.
+8. **Open at Login.** Tray checkbox, off by default, offered only for a bundled `.app`. On: a
+   per-user LaunchAgent `~/Library/LaunchAgents/com.agentic.overlay.login.plist` (0644,
+   `/usr/bin/open <the .app>`, `RunAtLoad`). Off: the file is deleted. No crate, no capability.
 
 ## Shared runtime state (gate 2)
 

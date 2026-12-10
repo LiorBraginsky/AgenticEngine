@@ -15,8 +15,6 @@ import { mountVoiceModelsPanel } from "./settings/voice-models-panel.js";
 import { mountProviderSetup } from "./settings/provider-setup.js";
 import { mountTabs } from "./settings/tabs.js";
 import { parseHotkeyNotes } from "./hotkeys/notes.js";
-import { EV_USAGE_SAVED } from "./onboarding/usage.js";
-import { DEFAULT_USAGE } from "./settings/types.js";
 
 /** Emitted (e.g. by onboarding's last step) to bring a section of Settings into view. */
 export const EV_SETTINGS_FOCUS = "settings://focus";
@@ -59,8 +57,6 @@ async function main(): Promise<void> {
       const pref = setPresencePref(localStorage, parsePresencePref(settings.presence));
       // source:"engine": the Engine already has it, so the panel must not push it back.
       void emit(EV_PRESENCE_PREF, { ...pref, source: "engine" });
-      // Main retires an older onboarding write of a different Use.
-      void emit(EV_USAGE_SAVED, { usage: settings.usage ?? DEFAULT_USAGE });
       applyHotkeys();
     },
   });

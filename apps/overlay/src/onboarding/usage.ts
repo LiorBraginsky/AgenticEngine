@@ -14,8 +14,6 @@ import { USAGE_MODES, type EngineSettings, type HotkeyId, type UsageMode } from 
 
 /** Widget → main: the user picked a usage mode in onboarding. Payload `{ usage }`. */
 export const EV_USAGE_CHOSEN = "usage-chosen";
-/** Settings → main: settings were saved with this mode. Payload `{ usage }`. */
-export const EV_USAGE_SAVED = "usage-saved";
 
 /** `{ usage }` from an event payload, or undefined. */
 export function usageFromPayload(p: unknown): UsageMode | undefined {
@@ -62,7 +60,8 @@ export interface PersistUsageDeps {
   wait(ms: number): Promise<void>;
 }
 
-const ATTEMPTS = 8;
+/** ~70 s in all, at most 4 s apart once the daemon answers. */
+const ATTEMPTS = 20;
 
 /**
  * Store the pick, retrying with backoff while the Engine is still starting (first run: the
@@ -70,7 +69,7 @@ const ATTEMPTS = 8;
  */
 export async function persistUsage(deps: PersistUsageDeps, usage: UsageMode): Promise<boolean> {
   for (let i = 0; i < ATTEMPTS; i++) {
-    if (i > 0) await deps.wait(backoffCeilingMs(i - 1, 500, 30_000));
+    if (i > 0) await deps.wait(backoffCeilingMs(i - 1, 500, 4_000));
     const outcome = await deps.write(usage);
     if (outcome === "ok") {
       deps.apply();

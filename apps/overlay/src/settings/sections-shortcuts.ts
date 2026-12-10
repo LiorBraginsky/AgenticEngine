@@ -4,7 +4,7 @@
  * (lib.rs apply_hotkeys), so they work at once, without a restart.
  */
 import { acceleratorFromKey, formatAccelerator } from "../hotkeys/accelerator.js";
-import { hotkeysFor, parseUsage, USAGE_LABELS, withUsage } from "../onboarding/usage.js";
+import { hotkeysFor, parseUsage, USAGE_LABELS } from "../onboarding/usage.js";
 import { field, h, section, select } from "./dom.js";
 import { DEFAULT_HOTKEYS, DEFAULT_USAGE, USAGE_MODES, type EngineSettings, type HotkeyId } from "./types.js";
 import type { Callbacks, UiState } from "./ui-types.js";
@@ -61,10 +61,11 @@ export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbac
   // binds the palette hotkey too (hotkeys.rs palette_wanted + fallback).
   const voiceUnusable = !draft.voice.enabled || ui.hotkeyNotes.voice !== undefined;
   const inUse = usage === "voice" && voiceUnusable ? ["palette", "voice"] : hotkeysFor(usage);
-  // Same rule as onboarding (ONB-04): a mode with voice turns voice on.
+  // Only the mode: voice on/off stays its own switch here (Voice tab), so trying modes and
+  // switching back never leaves voice on. With voice off, the shell keeps ⌘⇧Space bound.
   const use = select("usage", USAGE_OPTIONS, usage, (v) => {
     const u = parseUsage(v);
-    if (u !== undefined) cb.edit((d) => { Object.assign(d, withUsage(d, u)); });
+    if (u !== undefined) cb.edit((d) => { d.usage = u; });
   });
   const useField = field("Use", use, "Which shortcuts are on: the command window, voice, or both.");
   const rows = ROWS.map((row) => {

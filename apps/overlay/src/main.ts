@@ -36,8 +36,7 @@ import { createLevelDriver, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 import { EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding.js";
-import { EV_USAGE_CHOSEN, EV_USAGE_SAVED, persistUsage, usageFromPayload, writeEngineUsage } from "./onboarding/usage.js";
-import type { UsageMode } from "./settings/types.js";
+import { EV_USAGE_CHOSEN, persistUsage, usageFromPayload, writeEngineUsage } from "./onboarding/usage.js";
 import { createSerial } from "./settings/api.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
@@ -201,17 +200,12 @@ const presenceSync = new PresenceSync({
 
 // Onboarding's mode step (ONB-04, widget window): store the mode, then let the shell bind only
 // the hotkeys it uses. First run may end before the daemon is up, so persistUsage retries. A
-// newer choice (another pick, or a Settings save with a different Use) retires an older retry loop.
+// newer pick retires an older retry loop. Retries are short (persistUsage caps the wait at 4 s),
+// so a Settings save cannot realistically land between the daemon coming up and the write.
 let usageGeneration = 0;
-let pendingUsage: UsageMode | undefined;
-void listen<unknown>(EV_USAGE_SAVED, (event) => {
-  const saved = usageFromPayload(event.payload);
-  if (pendingUsage !== undefined && saved !== undefined && saved !== pendingUsage) usageGeneration += 1;
-});
 void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
   const usage = usageFromPayload(event.payload);
   if (usage === undefined) return;
-  pendingUsage = usage;
   const generation = ++usageGeneration;
   void persistUsage(
     {

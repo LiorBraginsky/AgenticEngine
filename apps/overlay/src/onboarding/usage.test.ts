@@ -50,6 +50,7 @@ test("persistUsage retries while the engine is not up, then applies the hotkeys 
   expect(ok).toBe(true);
   expect(calls).toBe(3);
   expect(waits).toEqual([500, 1000]);
+  expect(waits.every((w) => w <= 4000)).toBe(true);
   expect(applied).toBe(1);
 });
 
@@ -61,7 +62,7 @@ test("persistUsage gives up after its attempts and does not apply", async () => 
     "keyboard",
   );
   expect(ok).toBe(false);
-  expect(calls).toBe(8);
+  expect(calls).toBe(20);
   expect(applied).toBe(0);
 });
 

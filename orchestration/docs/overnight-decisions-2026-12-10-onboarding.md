@@ -14,7 +14,7 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
   file, or a user who skips onboarding, keeps both hotkeys. Additive: the old schema parses the new
   file (unknown keys are stripped) and the new schema parses old files (test in schema.test.ts).
 - **The shell binds only the hotkeys the mode uses (hotkeys.rs).** Keyboard: only ⌘⇧Space.
-  Voice only: only ⌥⇧Space. The user is never left without a hotkey: in voice-only mode, if the
+  Voice only (with voice on): only ⌥⇧Space. The user is never left without a hotkey: if the
   voice hotkey cannot be registered, the palette hotkey is bound after all. Runtime state shared
   (gate 2): settings.json (daemon writes, shell reads), and `voice.enabled`.
 - **Only a click on a mode is a pick; clicking Voice only or Both turns voice on
@@ -37,9 +37,11 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
 - **Voice only with voice turned off later binds ⌘⇧Space too** (the shell reads `voice.enabled`),
   so the user is never left with only a dead voice hotkey; Settings shows the palette row as in
   use. One owner for "voice on" vs Use belongs to the Settings content redesign (WP3).
-- **A newer choice retires an older retry loop** (main's usage generation, checked when the
-  queued write runs; bumped by a new pick, or by a Settings save whose Use differs), so a slow
-  first-run retry cannot overwrite a Use the user set in Settings.
+- **Settings → Keyboard shortcuts → Use sets only the mode**; voice stays its own switch (Voice
+  tab), so trying modes there never leaves voice on. Voice only with voice off keeps ⌘⇧Space.
+- **Retries are short:** main retries the onboarding write at most 4 s apart (~70 s in all) and
+  a newer pick retires an older loop (checked when the queued write runs). Accepted: a Settings
+  save of a different Use inside that ≤4 s gap after the daemon comes up would be overwritten.
 - **Accepted:** voice only releases ⌘⇧Space as soon as voice is on and its hotkey registers; if
   voice then fails at use (model not downloaded, microphone denied) the way back is the tray menu
   or Settings. The quick setup ("Choose how I think") re-reads settings right before its own PUT,
@@ -47,10 +49,11 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
   merges onto the latest server copy (merge.ts), so it keeps main's change unless the user edited
   the same field. If the daemon is unreachable for over ~1 minute after onboarding, the pick is
   dropped (logged here, not shown); the user can set Use in Settings.
+- **Accepted (shell nits):** in voice only with the voice key owned by another app, each apply
+  releases and re-binds the fallback ⌘⇧Space; and an invalid hand-edited palette key is not
+  reported while the fallback binds the default.
 - **Log file name** follows the existing per-topic pattern (`overnight-decisions-2026-12-10-*.md`,
-  as hotkeys, quick-voice, connectors do). And when the
-  voice-only fallback binds ⌘⇧Space, Settings still shows that row as "Not in use" next to the
-  "taken" note on the voice row.
+  as hotkeys, quick-voice, connectors do).
 - **Onboarding is now 4 steps (board R-ONB):** hello, mode + shortcuts (ONB-04), look, memory +
   "choose how I think". Built from the WP1 ds primitives, light and dark follow macOS.
   Deviation from the board: the look step keeps all four presences (Orb, Ember, Bit, Voice only);

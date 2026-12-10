@@ -179,12 +179,15 @@ export function mountPresence(
       orbGl = null;
       losses.push(clock());
     });
+    // A retry that could not get the GPU counts as a loss too, so retries stay bounded.
+    if (orbGl === null && losses.length > 0) losses.push(clock());
     orbGl?.setLevel(lastLevel);
   };
 
   /** Back to the GPU orb after a loss, once this presence is on screen and updating again. */
   const retryGl = (): void => {
     if (destroyed || orbGl !== null || losses.length === 0 || !el.isConnected || el.dataset.mode !== "orb") return;
+    if (prefersReducedMotion()) return;
     const t = clock();
     if (t - losses[losses.length - 1]! < GL_RETRY_MS) return;
     losses = losses.filter((x) => t - x < GL_LOSS_WINDOW_MS);
@@ -217,6 +220,11 @@ export function mountPresence(
     if (destroyed) return;
     el.dataset.state = view.state;
     lastState = view.state;
+    // Reduce motion turned on while this presence was off screen: drop the GPU orb now.
+    if (orbGl !== null && prefersReducedMotion()) {
+      orbGl.destroy();
+      mountOrb();
+    }
     retryGl();
     orbGl?.setState(view.state);
     label.textContent = view.label;

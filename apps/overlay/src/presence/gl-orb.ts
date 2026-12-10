@@ -155,10 +155,17 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
   // Canvas size in CSS px from a ResizeObserver, so frames don't force layout. Until it reports
   // (or where there is none) the size is read directly.
   let observed: { w: number; h: number } | undefined;
+  // While a hidden ancestor gives the canvas no size, the loop sleeps; the observer wakes it.
+  let sleeping = false;
   const ro = typeof ResizeObserver === "function"
     ? new ResizeObserver((entries) => {
         const r = entries[entries.length - 1]?.contentRect;
-        if (r !== undefined) observed = { w: r.width, h: r.height };
+        if (r === undefined) return;
+        observed = { w: r.width, h: r.height };
+        if (sleeping && r.width > 0 && alive) {
+          sleeping = false;
+          frame = raf(draw);
+        }
       })
     : undefined;
   ro?.observe(canvas);
@@ -185,6 +192,10 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
     if (document.hidden || cssW === 0) {
       look = target;
       last = now();
+      if (cssW === 0 && observed !== undefined) {
+        cancelRaf(frame); // the observer has the size: let it wake the loop
+        sleeping = true;
+      }
       return;
     }
     const t = now();

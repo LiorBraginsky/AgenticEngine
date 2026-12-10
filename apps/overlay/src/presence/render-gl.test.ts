@@ -118,3 +118,24 @@ test("destroy on a presence that stays on screen shows the CSS orb, not a dead c
   expect(t.host.querySelector(".presence-orb.has-gl")).toBeNull();
   expect(t.host.querySelector(".presence-orb")).not.toBeNull();
 });
+
+test("after a loss, retries that cannot get the GPU are bounded (no remount every voice frame)", () => {
+  let now = 200_000;
+  const clock = spyOn(Date, "now").mockImplementation(() => now);
+  try {
+    const t = mount();
+    t.gpu()!.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
+    let attempts = 0;
+    proto.getContext = () => { attempts++; return null; }; // the GPU is gone for now
+    for (let i = 0; i < 600; i++) {
+      now += 16; // ~10 s of voice frames at 60 Hz
+      t.h.setLevel(0.5);
+    }
+    // At most one try per GL_RETRY_MS, and at most 3 losses a minute: 2 tries here, not 600.
+    expect(attempts).toBeGreaterThan(0);
+    expect(attempts).toBeLessThanOrEqual(3);
+    t.h.destroy();
+  } finally {
+    clock.mockRestore();
+  }
+});

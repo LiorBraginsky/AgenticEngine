@@ -15,5 +15,5 @@ section R-PAL). Plan: project file `ui-board/redesign-plan.md`. Lane: light (fro
   pill would not match. Remove the pin when WP5 moves the pill to `--ds-*` and the window effect
   follows macOS appearance (try a semantic material such as `popover` in tauri.conf.json).
 - **Unproven on a Mac** (gate 1). Playwright gallery shots, light and dark, in project files
-  `ui-redesign/wp4-palette-*.png`. Lior should try: ⌥Space → palette looks like R-PAL-01b (dark),
+  `ui-redesign/wp4-palette-*.png`. Lior should try: palette hotkey → palette looks like R-PAL-01b (dark),
   type, ↑↓, ⌘K menu, ask a question (answer as text with an orb), voice mic button on/off.

@@ -223,29 +223,29 @@ test("mountApp: the card names the connector the app comes from, as text", () =>
 
 // Redesign v1 (WGT-04 fix): the first-party approval card sits on the card's glass. Its frame
 // is transparent and takes the widget theme, so the card's own colours and the host's agree.
-test("mountApp: a third-party app keeps the opaque frame and its via badge; the frame takes the widget theme", async () => {
+test("mountApp: a third-party app keeps the opaque frame (light scheme, like its white background) and its via badge", async () => {
   const { host } = setup({ prefersDark: () => true });
   const card = host.querySelector(".app-card")!;
   expect(card.classList.contains("app-card-first-party")).toBe(false);
   expect(host.querySelector(".app-source")!.textContent).toBe("via weather");
-  expect(host.querySelector<HTMLIFrameElement>("iframe")!.style.colorScheme).toBe("dark");
-  // The theme reaches the app in hostContext too.
+  expect(host.querySelector<HTMLIFrameElement>("iframe")!.style.colorScheme).toBe("light");
+  // The widget theme still reaches the app in hostContext too.
   fromFrame(initialize);
   await waitFor(() => posted().some((m) => m.id === 1));
   const reply = posted().find((m) => m.id === 1)!;
   expect((reply.result as { hostContext: { theme: string } }).hostContext.theme).toBe("dark");
 });
 
-test("mountApp: the Engine's own card (connector engine) is first-party: no via badge, light frame scheme in light", () => {
+test("mountApp: the Engine's own card (connector engine) is first-party: no via badge, frame scheme = widget theme", () => {
   const h = document.createElement("div");
   document.body.appendChild(h);
   mounted = mountApp(h, { ...app, connector_id: "engine", title: "Approval needed" }, {
     api: { callAppTool: async () => ({ kind: "unreachable" }), openLink: async () => ({ kind: "unreachable" }) },
-    onDismiss: () => {}, onLayoutChange: () => {}, screenHeight: () => 1000, prefersDark: () => false,
+    onDismiss: () => {}, onLayoutChange: () => {}, screenHeight: () => 1000, prefersDark: () => true,
   });
   expect(h.querySelector(".app-card")!.classList.contains("app-card-first-party")).toBe(true);
   expect(h.querySelector(".app-source")).toBeNull();
-  expect(h.querySelector<HTMLIFrameElement>("iframe")!.style.colorScheme).toBe("light");
+  expect(h.querySelector<HTMLIFrameElement>("iframe")!.style.colorScheme).toBe("dark");
 });
 
 test("mountApp: the close control is a labelled icon button", () => {

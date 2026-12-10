@@ -20,7 +20,7 @@ import { ConnectionManager } from "./ws/connection-manager.js";
 import type { AppPayload, ColorSwatch } from "@agentic/protocol";
 import { HideScheduler } from "./lifecycle/hide-scheduler.js";
 import { statusForEndReason } from "./lifecycle/session-end-reason.js";
-import { OFFLINE_HINT, OFFLINE_TITLE, type StatusVariant } from "./widgets/status.js";
+import { OFFLINE_TITLE, type StatusVariant } from "./widgets/status.js";
 /** How long the "Engine isn't running" card (with its Restart button) stays up. */
 const OFFLINE_CARD_MS = 12_000;
 import { createPalette } from "./palette/palette.js";
@@ -629,7 +629,7 @@ function submitText(raw: string, onSent?: (clientSessionId: string) => void): Pr
 
       const inlineMessage = isTimeout
         ? "No response — the model is taking too long. Try again."
-        : isOffline ? `${OFFLINE_TITLE}. ${OFFLINE_HINT}`
+        : isOffline ? `${OFFLINE_TITLE}. I'll reconnect on my own.`
         : err instanceof Error ? err.message : String(err);
       if (viaPalette && !answeredInline && lastRenderKind === undefined) palette.failed(inlineMessage);
       if (outcomeInline(route())) {

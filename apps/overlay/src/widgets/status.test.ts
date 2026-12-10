@@ -119,7 +119,8 @@ test("renderStatus without offline has no Restart button", () => {
 test("offline card: title, hint, and Restart Engine calls restart once and shows the outcome", async () => {
   const host = makeHost();
   let calls = 0;
-  renderStatus(host, "error", OFFLINE_TITLE, { restart: async () => { calls += 1; return "starting"; } });
+  let layouts = 0;
+  renderStatus(host, "error", OFFLINE_TITLE, { restart: async () => { calls += 1; return "starting"; }, onLayoutChange: () => { layouts += 1; } });
   expect(host.querySelector(".status-title")!.textContent).toBe(OFFLINE_TITLE);
   const hint = host.querySelector(".status-sub")!;
   expect(hint.textContent).toBe(OFFLINE_HINT);
@@ -130,6 +131,7 @@ test("offline card: title, hint, and Restart Engine calls restart once and shows
   await settle(() => hint.textContent === restartMessage("starting"));
   expect(calls).toBe(1);
   expect(btn.disabled).toBe(true);
+  expect(layouts).toBe(2); // "Starting Engine…", then the outcome
 });
 
 test("offline card: a failed or refused restart can be tried again; a thrown call reads as unavailable", async () => {

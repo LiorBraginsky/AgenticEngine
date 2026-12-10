@@ -227,8 +227,8 @@ test("ConnectionManager: if ws.send throws (CONNECTING-window race), runSession 
     caught = e;
   }
 
-  // runSession must reject (not hang).
-  expect(caught).toBeInstanceOf(Error);
+  // runSession must reject (not hang), as "no connection" so the offline card shows (WP6).
+  expect(caught).toBeInstanceOf(NoConnectionError);
   // The handshake timer that was armed must have been cleared (no leak).
   // The handshake timer is armed BEFORE send. After send throws → failTurn → disarmTimeout.
   // The handshake timer handle must appear in clearedHandles.

@@ -44,6 +44,8 @@ import { button } from "../ui/ds.js";
 /** The Engine could not be reached: the card offers Restart Engine (board R-WGT error card). */
 export interface OfflineAction {
   restart: () => Promise<RestartOutcome>;
+  /** The hint text changed (it may wrap): let the window refit. */
+  onLayoutChange?: () => void;
 }
 
 export const OFFLINE_TITLE = "Engine isn't running";
@@ -56,7 +58,7 @@ export function parseRestartOutcome(v: unknown): RestartOutcome {
 
 export function restartMessage(outcome: RestartOutcome): string {
   switch (outcome) {
-    case "starting": return "Starting Engine… Try again in a few seconds.";
+    case "starting": return "Starting Engine… I'll reconnect in a few seconds.";
     case "running": return "Engine is running again. Try again.";
     case "unavailable": return "Can't restart it from here. Quit and reopen Engine.";
     case "failed": return "Engine didn't start. Quit and reopen Engine.";
@@ -102,12 +104,14 @@ export function renderStatus(host: HTMLElement, variant: StatusVariant, message:
         if (btn.disabled) return;
         btn.disabled = true;
         hint.textContent = "Starting Engine…";
+        offline.onLayoutChange?.();
         offline.restart()
           .catch((): RestartOutcome => "unavailable")
           .then((outcome) => {
             hint.textContent = restartMessage(outcome);
             // Another try makes sense only when nothing started.
             btn.disabled = outcome === "starting" || outcome === "running";
+            offline.onLayoutChange?.();
           })
           .catch(() => {/* card already gone */});
       },

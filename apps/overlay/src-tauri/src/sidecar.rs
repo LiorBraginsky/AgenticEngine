@@ -279,6 +279,9 @@ pub fn restart(app: &tauri::AppHandle) -> RestartOutcome {
     start(app);
     if state.is_running() || state.supervising.load(Ordering::SeqCst) {
         RestartOutcome::Starting
+    } else if daemon_listening(Duration::from_millis(300)) {
+        // Another daemon bound 7777 between our probe and the spawn: the Engine is up.
+        RestartOutcome::Running
     } else {
         RestartOutcome::Failed
     }

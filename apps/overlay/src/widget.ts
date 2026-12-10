@@ -316,7 +316,7 @@ void listen<unknown>(EV_PRESENCE_PREF, (event) => {
 void listen<{ variant: StatusVariant; message: string; offline?: boolean }>(EV_SHOW_STATUS, (event) => {
   const { variant, message } = event.payload;
   const offline = event.payload.offline === true
-    ? { restart: async () => parseRestartOutcome(await invoke<unknown>("restart_daemon")) }
+    ? { restart: async () => parseRestartOutcome(await invoke<unknown>("restart_daemon")), onLayoutChange: resizeToContent }
     : undefined;
   finishOnboardingIfOpen();
   render(variant, () => {

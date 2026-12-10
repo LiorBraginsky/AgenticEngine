@@ -19,7 +19,7 @@ import { backoffDelayMs, DEFAULT_BACKOFF } from "./backoff.js";
  */
 export type ConnectionState = "connected" | "disconnected";
 
-/** A turn was asked for while no socket to the Engine is open (the daemon is down or starting). */
+/** A turn was asked for while no open socket to the Engine exists (the daemon is down or starting). */
 export class NoConnectionError extends Error {
   constructor() {
     super("no connection");
@@ -172,8 +172,9 @@ export class ConnectionManager {
       // Funnelling through failTurn ensures the timer is disarmed via the existing path (option b).
       try {
         this.ws.send(JSON.stringify(msg));
-      } catch (sendErr) {
-        ctx.failTurn(sendErr instanceof Error ? sendErr : new Error(String(sendErr)));
+      } catch {
+        // The socket is not open (CONNECTING to a daemon that may be down): same as no socket.
+        ctx.failTurn(new NoConnectionError());
         return;
       }
       options.onSessionStart?.(clientSessionId);

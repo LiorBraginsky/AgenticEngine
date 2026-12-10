@@ -109,9 +109,10 @@ export function mountApp(host: HTMLElement, app: AppPayload, deps: AppHostDeps):
   iframe.setAttribute("referrerpolicy", "no-referrer");
   iframe.title = title.textContent;
   iframe.style.height = `${APP_FRAME_INITIAL_HEIGHT}px`;
-  // Same colour scheme on the frame element and in the card it shows (hostContext.theme), so
-  // WebKit never paints an opaque canvas of the other scheme behind a transparent document.
-  iframe.style.colorScheme = theme;
+  // The frame's colour scheme matches what is behind the document. First-party: the widget theme,
+  // the same theme the card paints in. Third-party: "light", like its white frame, so a document
+  // that follows a dark OS scheme gets its own opaque dark canvas instead of light text on white.
+  iframe.style.colorScheme = firstParty ? theme : "light";
   card.appendChild(iframe);
 
   host.appendChild(card);

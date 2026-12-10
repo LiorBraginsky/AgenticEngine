@@ -218,10 +218,14 @@ export class ProcessVoiceWorker implements VoiceWorker {
     const d = this.degraded;
     if (d?.key === key && this.now() - d.at < this.degradedRetryMs) return Promise.resolve();
     if (this.loading?.key === key) return this.loading.promise;
+    // From here the worker no longer holds the old set (full or degraded): going back to it must
+    // load again.
+    this.loadedKey = undefined;
+    this.degraded = undefined;
     const promise = this.simple("load", { stt: cfg.stt, tts: cfg.tts }).then(
       (r) => {
-        // A degraded load is not remembered, so the next voice_start asks again and picks up a
-        // voice downloaded meanwhile (the worker loads only what is still missing).
+        // A degraded load is not remembered as loaded: it is asked again after the cooldown, or at
+        // once when the voices change, and picks up a voice downloaded meanwhile.
         if (r.degraded !== true) {
           this.loadedKey = key;
           this.degraded = undefined;

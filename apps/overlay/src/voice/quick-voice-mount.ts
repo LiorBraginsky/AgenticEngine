@@ -52,13 +52,20 @@ export interface QuickVoice {
 }
 
 export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
-  const view = createPillView(document.body, opts.pref, () => opts.voice()?.stop());
+  // × (and Escape) end voice; during the error moment they close the pill at once.
+  const endFromPill = (): void => {
+    if (mode === "closing") step({ type: "closing-elapsed" });
+    else opts.voice()?.stop();
+  };
+  const view = createPillView(document.body, opts.pref, endFromPill);
   const pill = view.el;
   pill.hidden = true;
   const presence = view.presence;
 
   const win = getCurrentWindow();
   let mode: QuickVoiceMode = "off";
+  // Bumped when the palette hotkey shows the window: a queued hide from before must not hide it.
+  let summonGen = 0;
   let lingerTimer: ReturnType<typeof setTimeout> | undefined;
   // Window moves run one after another, so a fast double press cannot interleave them.
   let chain: Promise<void> = Promise.resolve();
@@ -108,9 +115,10 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
       case "stop-voice":
         opts.voice()?.stop();
         return;
-      case "hide-pill":
+      case "hide-pill": {
+        const gen = summonGen;
         queue(async () => {
-          await win.hide();
+          if (gen === summonGen) await win.hide();
           setLayout(false);
           // Size and centre while hidden. Also centring here (not only in lib.rs) keeps the palette
           // centred if its hotkey lands between hide() and setSize().
@@ -122,6 +130,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
           }
         });
         return;
+      }
       case "hide-pill-later":
         lingerTimer = setTimeout(() => {
           lingerTimer = undefined;
@@ -151,13 +160,18 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     for (const e of next.effects) run(e);
   }
 
+  // A reloaded webview starts with no pill: make Rust agree (its flag outlives the page).
+  setLayout(false);
   void listen(EV_VOICE_HOTKEY, () => step({ type: "hotkey", voiceActive: opts.voice()?.active === true }));
-  void listen(EV_PANEL_SHOWN, () => step({ type: "palette-summoned" }));
+  void listen(EV_PANEL_SHOWN, () => {
+    summonGen += 1;
+    step({ type: "palette-summoned" });
+  });
   // Escape on a focused pill ends voice, like in the palette.
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && mode !== "off") {
       e.preventDefault();
-      opts.voice()?.stop();
+      endFromPill();
     }
   });
 

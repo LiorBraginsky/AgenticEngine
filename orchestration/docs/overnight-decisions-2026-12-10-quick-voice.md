@@ -37,3 +37,8 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
   suspended (silent replies). wry enables autoplay by default, so it should play. Unproven:
   step 2 above checks it. Any of our own webviews could emit `voice-hotkey`; they run only our
   code (MCP App iframes are sandboxed with an opaque origin), so no source check was added.
+- **Second review: 0 blockers.** Nits fixed: × / Escape close the error moment at once; the
+  webview resets Rust's pill flag on load (a reload cannot leave ⌘⇧Space unable to hide the
+  palette); a hide queued before ⌘⇧Space no longer hides the palette it summoned. The reviewer
+  also asked whether this is heavy lane (it adds a new trigger for the mic); asked Lior in the
+  thread, light kept meanwhile.

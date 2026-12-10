@@ -101,3 +101,6 @@ actions** (before: every prompt was denied); merge waits for that.
 ### Settings: Claude Code project folder (light lane, agent-chosen)
 - Settings → General → "Claude Code · Project folder" edits `claudeCode.folder` (empty = Engine's own workspace). Text field, not a native folder picker: a picker needs the Tauri dialog plugin and a wider capability, left for later. The daemon already validates the path and refuses /, home and above home at session start; read per start, so no restart.
 - Unproven on Mac: the field in the real Settings window, and that a new folder is used on the next "Talk to Claude Code".
+
+### PR 201: Lior's OK
+- 2026-12-10 18:21Z Lior chose "Так, мерджити" on the decision card: a spoken yes may approve Claude Code permission prompts. Live check still wanted on his Mac (see "Unproven" in the spec).

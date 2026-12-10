@@ -1,0 +1,281 @@
+//! "Reset Engine" (Settings → Advanced): wipe everything Engine stores on this Mac and start the
+//! app again as if it had never run. Spec: orchestration/docs/specs/reset-engine.md.
+//!
+//! Deleted: every entry of the data dir except `models/` (settings, memory, conversations,
+//! connectors, logs, auth token, bridge file), the connectors' Keychain items (accounts
+//! `connector.*` of service `agentic-engine`), the webviews' browsing data (localStorage: onboarding
+//! done, presence, appearance, Settings tab) and the "Open at Login" item.
+//! Kept: API keys and a ChatGPT sign-in in the Keychain, and downloaded models, so nothing has to
+//! be typed or downloaded again (Lior, 2026-12-10).
+//!
+//! The webview passes nothing: what is deleted is fixed here, so a page cannot point the reset at
+//! another folder or another Keychain item. Only the Settings window may call it.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use tauri::Manager;
+
+use crate::{login_item, sidecar};
+
+/// The Keychain service the daemon stores under (cloud-secrets.ts KEYCHAIN_SERVICE).
+const SERVICE: &str = "agentic-engine";
+/// Data-dir entries kept: downloaded models (the memory embedding model).
+const KEEP: [&str; 1] = ["models"];
+
+/// Connector accounts of `service` in the output of `security dump-keychain` (attributes only,
+/// never secret data: no `-d`). Each item starts with a `keychain:` line; `acct` comes before
+/// `svce` in its attribute list. Only `connector.<id>.…` accounts are returned, so an API key is
+/// never picked up.
+pub fn connector_accounts(dump: &str, service: &str) -> Vec<String> {
+    let want = format!("\"{service}\"");
+    let mut out: Vec<String> = Vec::new();
+    let mut acct: Option<String> = None;
+    for line in dump.lines() {
+        let l = line.trim();
+        if l.starts_with("keychain:") {
+            acct = None;
+        } else if let Some(v) = l.strip_prefix("\"acct\"<blob>=") {
+            acct = Some(v.trim().trim_matches('"').to_string());
+        } else if let Some(v) = l.strip_prefix("\"svce\"<blob>=") {
+            if v.trim() == want {
+                if let Some(a) = acct.as_ref().filter(|a| is_connector_account(a)) {
+                    if !out.contains(a) {
+                        out.push(a.clone());
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Same shape as the daemon's connectors/secrets.ts ACCOUNT_RE (prefix and charset), so only
+/// connector items match.
+fn is_connector_account(a: &str) -> bool {
+    let Some(rest) = a.strip_prefix("connector.") else { return false };
+    !rest.is_empty()
+        && rest.len() <= 300
+        && rest.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+}
+
+/// The data-dir entries to delete: everything but `KEEP`.
+pub fn entries_to_remove(names: &[String]) -> Vec<String> {
+    names.iter().filter(|n| !KEEP.contains(&n.as_str())).cloned().collect()
+}
+
+/// Refuse a data dir that is clearly not Engine's: `/`, the home folder, or a relative path.
+pub fn safe_data_dir(dir: &Path, home: Option<&Path>) -> bool {
+    dir.is_absolute() && dir.parent().is_some() && home.map_or(true, |h| dir != h)
+}
+
+#[derive(Debug, Default, serde::Serialize)]
+pub struct Report {
+    /// Paths and Keychain accounts that could not be removed (names only).
+    pub failed: Vec<String>,
+}
+
+fn wipe_data_dir(dir: &Path, report: &mut Report) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    let names: Vec<String> = rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    for name in entries_to_remove(&names) {
+        let p = dir.join(&name);
+        // symlink_metadata: a link is removed as a link, never followed.
+        let res = match fs::symlink_metadata(&p) {
+            Ok(m) if m.is_dir() => fs::remove_dir_all(&p),
+            Ok(_) => fs::remove_file(&p),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = res {
+            eprintln!("[reset] could not remove {name}: {e}");
+            report.failed.push(name);
+        }
+    }
+}
+
+fn wipe_connector_keychain(report: &mut Report) {
+    let dump = match Command::new("/usr/bin/security").arg("dump-keychain").stderr(Stdio::null()).output() {
+        Ok(o) => String::from_utf8_lossy(&o.stdout).into_owned(),
+        Err(e) => {
+            eprintln!("[reset] cannot list the Keychain: {e}");
+            report.failed.push("keychain".into());
+            return;
+        }
+    };
+    for acct in connector_accounts(&dump, SERVICE) {
+        // Argument array, no shell; the account name comes from the Keychain's own listing.
+        let ok = Command::new("/usr/bin/security")
+            .args(["delete-generic-password", "-s", SERVICE, "-a", &acct])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !ok {
+            report.failed.push(format!("keychain {acct}"));
+        }
+    }
+}
+
+/// What the Settings window gets back when the reset could not run at all.
+#[derive(Debug, PartialEq)]
+pub enum Refusal {
+    /// A daemon this app did not start (`bun run dev`) owns the data: stop it first.
+    ForeignDaemon,
+    /// The data dir is unknown or not safe to empty.
+    NoDataDir,
+}
+
+fn refusal_text(r: Refusal) -> String {
+    match r {
+        Refusal::ForeignDaemon => "foreign-daemon".into(),
+        Refusal::NoDataDir => "no-data-dir".into(),
+    }
+}
+
+/// Stop the daemon, wipe, then restart the app. Blocking: run off the main thread.
+fn run(app: &tauri::AppHandle) -> Result<Report, Refusal> {
+    let dir: PathBuf = sidecar::data_dir().map_err(|_| Refusal::NoDataDir)?;
+    let home = std::env::var("HOME").ok().map(PathBuf::from);
+    if !safe_data_dir(&dir, home.as_deref()) {
+        return Err(Refusal::NoDataDir);
+    }
+    // A dev daemon would keep its files open and write them back: refuse instead of half a reset.
+    if !app.state::<sidecar::Sidecar>().is_running() && sidecar::daemon_listening(Duration::from_millis(300)) {
+        return Err(Refusal::ForeignDaemon);
+    }
+    // Stops the supervisor too, so the daemon is not restarted while its files go.
+    sidecar::stop(app);
+
+    let mut report = Report::default();
+    wipe_connector_keychain(&mut report);
+    wipe_data_dir(&dir, &mut report);
+    if let Some(h) = home.as_deref() {
+        let plist = login_item::plist_path(h);
+        if plist.exists() && fs::remove_file(&plist).is_err() {
+            report.failed.push("login item".into());
+        }
+    }
+    for (label, win) in app.webview_windows() {
+        if let Err(e) = win.clear_all_browsing_data() {
+            eprintln!("[reset] could not clear browsing data of {label}: {e}");
+            report.failed.push(format!("window data {label}"));
+        }
+    }
+    Ok(report)
+}
+
+/// Settings → Advanced → Reset Engine. No arguments. On success the app restarts (the call
+/// returns only when something failed or was refused).
+#[tauri::command]
+pub async fn reset_engine(app: tauri::AppHandle, window: tauri::Window) -> Result<Report, String> {
+    if window.label() != "settings" {
+        return Err("not allowed".into());
+    }
+    let handle = app.clone();
+    let outcome = tauri::async_runtime::spawn_blocking(move || run(&handle)).await.map_err(|e| e.to_string())?;
+    match outcome {
+        Err(r) => Err(refusal_text(r)),
+        Ok(report) => {
+            if !report.failed.is_empty() {
+                eprintln!("[reset] not everything was removed: {:?}", report.failed);
+            }
+            // Start fresh: the new process starts the daemon and shows onboarding.
+            app.request_restart();
+            Ok(report)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DUMP: &str = r#"keychain: "/Users/u/Library/Keychains/login.keychain-db"
+version: 512
+class: "genp"
+attributes:
+    0x00000007 <blob>="agentic-engine"
+    "acct"<blob>="ANTHROPIC_API_KEY"
+    "svce"<blob>="agentic-engine"
+keychain: "/Users/u/Library/Keychains/login.keychain-db"
+class: "genp"
+attributes:
+    "acct"<blob>="connector.notion.oauth"
+    "svce"<blob>="agentic-engine"
+keychain: "/Users/u/Library/Keychains/login.keychain-db"
+class: "genp"
+attributes:
+    "acct"<blob>="connector.github.header.Authorization"
+    "svce"<blob>="agentic-engine"
+keychain: "/Users/u/Library/Keychains/login.keychain-db"
+class: "genp"
+attributes:
+    "acct"<blob>="connector.notion.oauth"
+    "svce"<blob>="some-other-app"
+keychain: "/Users/u/Library/Keychains/login.keychain-db"
+class: "genp"
+attributes:
+    "acct"<blob>="chatgpt.oauth.0"
+    "svce"<blob>="agentic-engine"
+"#;
+
+    #[test]
+    fn only_connector_items_of_our_service() {
+        assert_eq!(
+            connector_accounts(DUMP, SERVICE),
+            vec!["connector.notion.oauth".to_string(), "connector.github.header.Authorization".to_string()]
+        );
+    }
+
+    #[test]
+    fn api_keys_and_sign_ins_are_never_picked() {
+        let got = connector_accounts(DUMP, SERVICE);
+        assert!(!got.iter().any(|a| a.contains("API_KEY") || a.starts_with("chatgpt")));
+        assert!(connector_accounts("", SERVICE).is_empty());
+        // An item without an account, or a weird account, is skipped.
+        assert!(connector_accounts("keychain: x\n    \"svce\"<blob>=\"agentic-engine\"\n", SERVICE).is_empty());
+        assert!(!is_connector_account("connector."));
+        assert!(!is_connector_account("connector.a b"));
+        assert!(!is_connector_account("connector.a;rm"));
+    }
+
+    #[test]
+    fn models_are_kept_everything_else_goes() {
+        let names: Vec<String> =
+            ["settings.json", "memory.sqlite", "models", "threads", "logs", "auth-token", ".DS_Store"].map(String::from).to_vec();
+        assert_eq!(
+            entries_to_remove(&names),
+            ["settings.json", "memory.sqlite", "threads", "logs", "auth-token", ".DS_Store"].map(String::from).to_vec()
+        );
+    }
+
+    #[test]
+    fn refuses_home_root_and_relative_dirs() {
+        let home = Path::new("/Users/u");
+        assert!(safe_data_dir(Path::new("/Users/u/.agentic-engine"), Some(home)));
+        assert!(!safe_data_dir(Path::new("/Users/u"), Some(home)));
+        assert!(!safe_data_dir(Path::new("/"), Some(home)));
+        assert!(!safe_data_dir(Path::new("rel/dir"), Some(home)));
+    }
+
+    #[test]
+    fn removes_entries_but_keeps_models() {
+        let dir = std::env::temp_dir().join(format!("reset-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("models/e5")).unwrap();
+        fs::create_dir_all(dir.join("threads")).unwrap();
+        fs::write(dir.join("models/e5/model.onnx"), b"m").unwrap();
+        fs::write(dir.join("threads/a.jsonl"), b"t").unwrap();
+        fs::write(dir.join("settings.json"), b"{}").unwrap();
+        let mut report = Report::default();
+        wipe_data_dir(&dir, &mut report);
+        assert!(report.failed.is_empty());
+        assert!(dir.join("models/e5/model.onnx").exists());
+        assert!(!dir.join("threads").exists());
+        assert!(!dir.join("settings.json").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

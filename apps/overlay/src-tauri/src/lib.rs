@@ -5,6 +5,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 mod hotkeys;
 mod login_item;
+mod reset;
 mod sidecar;
 
 /// voice: the tray "Mute microphone" state, readable by the webview at load so a reload never
@@ -386,6 +387,7 @@ pub fn run() {
             hide_panel,
             open_window,
             read_auth_token,
+            reset::reset_engine,
             restart_daemon,
             set_pill_mode,
             set_tray_status,

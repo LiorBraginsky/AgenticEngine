@@ -1,0 +1,68 @@
+---
+status: accepted-by-agent
+date: 2026-12-10
+lane: heavy (deletes user data, deletes Keychain items, new shell command)
+---
+
+# Reset Engine
+
+## Problem
+
+Lior wanted a clean slate after a confusing live test ("start as if from a clean sheet"). He was
+given a one-off script (`scripts/reset-engine.sh`, PR 199), but users need the same thing from the
+app, without Terminal.
+
+## Behaviour
+
+Settings → About → "Reset Engine…". The first click only shows what goes and what stays. "Erase
+and restart" calls the shell command `reset_engine`, which takes no arguments and is accepted from
+the `settings` window only. The shell:
+
+1. Refuses (`foreign-daemon`) if a daemon it did not start listens on 127.0.0.1:7777 (`bun run
+   dev`): that daemon would keep the files open and write them back. It refuses (`no-data-dir`) if
+   the data dir is unknown, relative, `/` or `$HOME`.
+2. Stops its own daemon with `sidecar::stop` (SIGTERM, 10 s grace; the supervisor stops too), so
+   nothing writes during the wipe.
+3. Deletes the connectors' Keychain items: service `agentic-engine`, accounts `connector.*`, as
+   listed by `security dump-keychain` (attributes only, no `-d`). API keys
+   (`ANTHROPIC_API_KEY` …) and the ChatGPT sign-in (`chatgpt.*`) are **kept** (Lior, 2026-12-10:
+   "everything except API keys").
+4. Deletes every entry of the data dir except `models/`. Links are removed, never followed.
+5. Removes the "Open at Login" LaunchAgent plist.
+6. Clears every webview's browsing data (WKWebsiteDataStore: localStorage holds onboarding done,
+   presence, appearance and the Settings tab).
+7. Restarts the app (`request_restart`). The new process starts a fresh daemon (new auth token,
+   default settings) and shows onboarding.
+
+Anything that could not be removed is returned by name and logged. The reset still restarts the
+app.
+
+## Non-goals
+
+- Deleting API keys from the UI (a later "also erase API keys" option, if asked).
+- Deleting downloaded voice models (Hugging Face cache) or the embedding model.
+- Undo. The confirmation step is the only guard; nothing is backed up.
+
+## Trust boundary
+
+The webview passes nothing. What is deleted is fixed in `src-tauri/src/reset.rs`, so a page cannot
+aim the reset at another folder or Keychain item. Keychain account names come from the Keychain's
+own listing, are filtered to `connector.[A-Za-z0-9._-]+`, and are passed as an argument array
+(no shell). No new capability or permission is added: it is an app command checked by window label,
+like `apply_hotkeys`.
+
+## Shared runtime state (gate 2)
+
+The data dir is shared by the daemon (writer), the shell (token reader, hotkeys reader) and the
+Claude Code channel (reads `auth-token`). The daemon is stopped before the wipe and the app is
+restarted after it. A Claude Code channel still running holds a stale token and has to reconnect
+after a restart; that is acceptable.
+
+## Proof
+
+- Rust unit tests (`cargo test --lib reset`): picking Keychain accounts, keeping models, refusing
+  unsafe dirs, wiping a temp dir. CI runs only `cargo check`/`clippy`, so these are **unproven in
+  CI**.
+- Overlay DOM tests: two-step confirm, a single call, how a refusal is shown.
+- **Unproven on macOS, needs Lior's demo**: click Reset → the app restarts into onboarding,
+  `~/.agentic-engine` holds only `models/`, connector items are gone and the API keys stay.

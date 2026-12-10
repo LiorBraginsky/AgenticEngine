@@ -119,6 +119,7 @@
   font: 500 var(--ds-text-body)/1 var(--ds-font); cursor: default;
 }
 .ds-btn-primary { background: var(--ds-accent); color: var(--ds-accent-fg); box-shadow: none; }
+.ds-btn-danger { color: var(--ds-bad); }
 .ds-btn-plain { background: transparent; color: var(--ds-accent); box-shadow: none; padding: 0 4px; }
 .ds-btn:active:not(:disabled) { filter: brightness(0.94); }
 .ds-btn:disabled { opacity: 0.45; }

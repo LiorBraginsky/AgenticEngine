@@ -16,6 +16,7 @@ import { mountVoiceModelsPanel } from "./settings/voice-models-panel.js";
 import { mountProviderSetup } from "./settings/provider-setup.js";
 import { mountTabs, TABS } from "./settings/tabs.js";
 import { mountAbout } from "./settings/about.js";
+import { mountReset } from "./settings/reset.js";
 import { applyTheme, status } from "./ui/ds.js";
 import { EV_APPEARANCE_PREF, parseAppearance, setAppearance } from "./appearance/prefs.js";
 import type { ConnState } from "./settings/ui-types.js";
@@ -45,6 +46,9 @@ async function main(): Promise<void> {
   showConn("connecting");
   const aboutRoot = document.getElementById("about-root");
   if (aboutRoot) void mountAbout(aboutRoot, { version: getVersion });
+  // Works without the daemon's token too: the shell does the reset, not the daemon.
+  const resetRoot = document.getElementById("reset-root");
+  if (resetRoot) mountReset(resetRoot, { reset: () => invoke<unknown>("reset_engine") });
   const noToken = (): void => {
     showConn("no-token");
     render(root, null, null, { conn: "no-token", saving: false, dirty: false, issues: [], toast: null, keyNotes: {}, hotkeyNotes: {} }, {

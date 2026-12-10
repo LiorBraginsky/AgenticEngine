@@ -6,7 +6,7 @@
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
+use tauri::{Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 mod sidecar;
@@ -86,6 +86,23 @@ fn show_window(app: &tauri::AppHandle, label: &str) {
     }
 }
 
+/// Open Settings or Memory from the palette. Only these two labels are accepted, so the
+/// webview cannot reach any other window through this command.
+#[tauri::command]
+fn open_window(app: tauri::AppHandle, window: tauri::Window, label: String) -> Result<(), String> {
+    // Only the palette (main window) may open other windows.
+    if window.label() != "main" {
+        return Err("not allowed".into());
+    }
+    match label.as_str() {
+        "settings" | "memory" => {
+            show_window(&app, &label);
+            Ok(())
+        }
+        _ => Err("unknown window".into()),
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         .manage(sidecar::Sidecar::default())
@@ -116,9 +133,25 @@ pub fn run() {
                     tauri_plugin_global_shortcut::Builder::new()
                         .with_handler(move |app, sc, event| {
                             if sc == &trigger && event.state() == ShortcutState::Pressed {
+                                // Toggle, like a launcher: the hotkey opens the palette, and
+                                // pressing it again while it has focus hides it.
                                 if let Some(win) = app.get_webview_window("main") {
-                                    let _ = win.show();
-                                    let _ = win.set_focus();
+                                    let focused = win.is_visible().unwrap_or(false)
+                                        && win.is_focused().unwrap_or(false);
+                                    if focused {
+                                        let _ = win.hide();
+                                        // The palette tracks its own visibility to route answers
+                                        // inline or to the widget; tell it it was hidden here.
+                                        let _ = win.emit("panel-hidden", ());
+                                    } else {
+                                        // Re-centre only when it was hidden, so a visible
+                                        // palette does not jump when it takes focus again.
+                                        if !win.is_visible().unwrap_or(false) {
+                                            let _ = win.center();
+                                        }
+                                        let _ = win.show();
+                                        let _ = win.set_focus();
+                                    }
                                 }
                             }
                         })
@@ -186,6 +219,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             hide_panel,
+            open_window,
             read_auth_token,
             set_tray_status
         ])

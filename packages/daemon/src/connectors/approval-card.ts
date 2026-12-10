@@ -48,6 +48,8 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
     --ctl: #3a3a38; --ctl-line: rgba(255,255,255,.10);
     --accent: #0a84ff; --bad: #ff453a;
   }
+  /* The macOS accent where WebKit exposes it (as tokens.css does), else the theme's blue. */
+  @supports (color: -apple-system-control-accent) { :root { --sys-accent: -apple-system-control-accent; } }
   html, body { background: transparent; }
   body { margin: 0; padding: 2px 0 4px; color: var(--text);
          font: 400 13px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
@@ -63,9 +65,9 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
   button { height: 24px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--ctl); color: var(--text);
            box-shadow: inset 0 0 0 .5px var(--ctl-line), 0 1px 1px rgba(0,0,0,.06); font-family: inherit; font-size: 13px; font-weight: 500; line-height: 1; cursor: default; }
-  button#allow { background: var(--accent); color: var(--accent-fg); box-shadow: none; }
+  button#allow { background: var(--sys-accent, var(--accent)); color: var(--accent-fg); box-shadow: none; }
   button:focus { outline: none; }
-  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button:focus-visible { outline: 2px solid var(--sys-accent, var(--accent)); outline-offset: 1px; }
   button:disabled { opacity: .45; }
   #status { margin-top: 10px; color: var(--text-2); font-size: 12.5px; overflow-wrap: anywhere; }
   #status:empty { display: none; }

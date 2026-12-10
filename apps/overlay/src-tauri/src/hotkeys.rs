@@ -6,8 +6,13 @@
 //! hand the shell an arbitrary shortcut. The file is still untrusted input here: anything
 //! missing, oversized or unparsable falls back to the default.
 //!
-//! The palette hotkey is never left unbound: if a new one cannot be registered (another app owns
-//! it), the previous one is kept. The voice hotkey is simply off in that case.
+//! `usage` (onboarding ONB-04) says which of the two the user wants: "keyboard" binds only the
+//! palette hotkey, "voice" only the voice hotkey, "both" (the default, and anything unknown) both.
+//!
+//! The user is never left without a hotkey: the palette hotkey, when wanted, keeps the previous one
+//! (then the default) if a new one cannot be registered (another app owns it); in voice-only mode
+//! the palette hotkey is bound after all if the voice hotkey cannot be. A voice hotkey that cannot
+//! be registered is simply off.
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -20,10 +25,35 @@ pub const DEFAULT_PALETTE: &str = "CommandOrControl+Shift+Space";
 pub const DEFAULT_VOICE: &str = "Alt+Shift+Space";
 const MAX_LEN: usize = 64;
 
+/// Which hotkeys the user wants (settings.json `usage`, daemon schema USAGE_MODES).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Usage {
+    Keyboard,
+    Voice,
+    Both,
+}
+
+impl Usage {
+    fn parse(s: Option<&str>) -> Usage {
+        match s {
+            Some("keyboard") => Usage::Keyboard,
+            Some("voice") => Usage::Voice,
+            _ => Usage::Both,
+        }
+    }
+    pub fn palette(self) -> bool {
+        self != Usage::Voice
+    }
+    pub fn voice(self) -> bool {
+        self != Usage::Keyboard
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Wanted {
     pub palette: String,
     pub voice: String,
+    pub usage: Usage,
 }
 
 /// The hotkeys settings.json asks for; `None` (no file) or anything malformed gives defaults.
@@ -39,7 +69,11 @@ pub fn wanted_from_json(text: Option<&str>) -> Wanted {
             .unwrap_or(default)
             .to_string()
     };
-    Wanted { palette: pick("palette", DEFAULT_PALETTE), voice: pick("voice", DEFAULT_VOICE) }
+    Wanted {
+        palette: pick("palette", DEFAULT_PALETTE),
+        voice: pick("voice", DEFAULT_VOICE),
+        usage: Usage::parse(v.get("usage").and_then(|u| u.as_str())),
+    }
 }
 
 /// Why a hotkey is not in use; sent to the Settings window.
@@ -127,18 +161,22 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
     if palette_want.is_none() {
         status.palette = problem(&wanted.palette, "invalid");
     }
-    let mut voice_want = wanted.voice.parse::<Shortcut>().ok().filter(|s| Some(*s) != reserved);
-    if voice_want.is_none() {
-        status.voice = problem(&wanted.voice, "invalid");
+    let mut voice_want = None;
+    if wanted.usage.voice() {
+        voice_want = wanted.voice.parse::<Shortcut>().ok().filter(|s| Some(*s) != reserved);
+        if voice_want.is_none() {
+            status.voice = problem(&wanted.voice, "invalid");
+        }
     }
-    if voice_want.is_some() && voice_want == palette_want {
+    if wanted.usage.palette() && voice_want.is_some() && voice_want == palette_want {
         // Two hotkeys on one key (only a hand-edited file: the daemon refuses it): the palette wins.
         voice_want = None;
         status.voice = problem(&wanted.voice, "taken");
     }
 
-    // Release what changes. An invalid wanted palette keeps the current one bound.
-    let palette_target = palette_want.or(palette_now);
+    // Release what changes. An invalid wanted palette keeps the current one bound; a palette
+    // hotkey the usage does not want is released.
+    let palette_target = if wanted.usage.palette() { palette_want.or(palette_now) } else { None };
     if let Some(p) = palette_now.filter(|p| Some(*p) != palette_target) {
         let _ = gs.unregister(p);
     }
@@ -146,15 +184,12 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
         let _ = gs.unregister(v);
     }
 
-    let mut palette = palette_now.filter(|p| Some(*p) == palette_target);
-    if palette.is_none() {
-        for (i, candidate) in [palette_target, palette_now, DEFAULT_PALETTE.parse().ok()].into_iter().enumerate() {
+    // The first candidate that registers; a refused first candidate is reported as "taken".
+    let bind_palette = |candidates: [Option<Shortcut>; 3], status: &mut Status| -> Option<Shortcut> {
+        for (i, candidate) in candidates.into_iter().enumerate() {
             let Some(c) = candidate else { continue };
             match gs.register(c) {
-                Ok(()) => {
-                    palette = Some(c);
-                    break;
-                }
+                Ok(()) => return Some(c),
                 Err(e) => {
                     eprintln!("[hotkeys] palette hotkey not registered: {e}");
                     if i == 0 {
@@ -163,9 +198,13 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
                 }
             }
         }
-    }
-    if palette.is_none() {
         eprintln!("[hotkeys] no palette hotkey could be registered; the tray menu still works");
+        None
+    };
+
+    let mut palette = palette_now.filter(|p| Some(*p) == palette_target);
+    if palette.is_none() && wanted.usage.palette() {
+        palette = bind_palette([palette_target, palette_now, DEFAULT_PALETTE.parse().ok()], &mut status);
     }
 
     let mut voice = voice_now.filter(|v| Some(*v) == voice_want);
@@ -184,6 +223,12 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
                 }
             }
         }
+    }
+
+    // Voice only, but the voice hotkey is not in use: bind the palette hotkey after all, so the
+    // user still has a way in.
+    if palette.is_none() && voice.is_none() && !wanted.usage.palette() {
+        palette = bind_palette([palette_want, DEFAULT_PALETTE.parse().ok(), None], &mut status);
     }
 
     if let Ok(mut b) = state.bound.lock() {
@@ -208,7 +253,7 @@ mod tests {
 
     #[test]
     fn defaults_without_a_file_or_a_hotkeys_section() {
-        let d = Wanted { palette: DEFAULT_PALETTE.into(), voice: DEFAULT_VOICE.into() };
+        let d = Wanted { palette: DEFAULT_PALETTE.into(), voice: DEFAULT_VOICE.into(), usage: Usage::Both };
         assert_eq!(wanted_from_json(None), d);
         assert_eq!(wanted_from_json(Some("{\"voice\":{}}")), d);
         assert_eq!(wanted_from_json(Some("not json")), d);
@@ -217,7 +262,22 @@ mod tests {
     #[test]
     fn takes_the_saved_hotkeys() {
         let w = wanted_from_json(Some(r#"{"hotkeys":{"palette":"Alt+K","voice":"Control+Alt+J"}}"#));
-        assert_eq!(w, Wanted { palette: "Alt+K".into(), voice: "Control+Alt+J".into() });
+        assert_eq!(w, Wanted { palette: "Alt+K".into(), voice: "Control+Alt+J".into(), usage: Usage::Both });
+    }
+
+    #[test]
+    fn usage_picks_which_hotkeys_are_bound() {
+        let usage = |json: &str| wanted_from_json(Some(json)).usage;
+        assert_eq!(usage(r#"{"usage":"keyboard"}"#), Usage::Keyboard);
+        assert_eq!(usage(r#"{"usage":"voice"}"#), Usage::Voice);
+        assert_eq!(usage(r#"{"usage":"both"}"#), Usage::Both);
+        // An older file, or anything unknown, keeps both hotkeys (the behaviour before `usage`).
+        for other in [r#"{}"#, r#"{"usage":"Voice"}"#, r#"{"usage":1}"#, r#"{"usage":null}"#] {
+            assert_eq!(usage(other), Usage::Both, "{other}");
+        }
+        assert!(Usage::Keyboard.palette() && !Usage::Keyboard.voice());
+        assert!(!Usage::Voice.palette() && Usage::Voice.voice());
+        assert!(Usage::Both.palette() && Usage::Both.voice());
     }
 
     #[test]
@@ -226,7 +286,7 @@ mod tests {
         let text = format!(r#"{{"hotkeys":{{"palette":1,"voice":"{long}"}}}}"#);
         assert_eq!(
             wanted_from_json(Some(&text)),
-            Wanted { palette: DEFAULT_PALETTE.into(), voice: DEFAULT_VOICE.into() }
+            Wanted { palette: DEFAULT_PALETTE.into(), voice: DEFAULT_VOICE.into(), usage: Usage::Both }
         );
     }
 

@@ -233,3 +233,13 @@ test("result() gives the picks as they stand, from the Engine until the user pic
   click(host, '.ob-mode[data-usage="voice"]');
   expect(h.result().usage).toBe("voice");
 });
+
+test("a display-only mode (voice off shown as Keyboard) is not written by Continue; a click is", () => {
+  const host = makeHost();
+  let done: OnboardingResult | undefined;
+  const h = renderOnboarding(host, { presence: DEFAULT_PRESENCE }, { onDone: (r) => { done = r; } });
+  h.setSettings({ usage: "keyboard", stored: false });
+  for (let i = 1; i < ONBOARDING_STEPS; i++) click(host, ".ob-next");
+  click(host, ".ob-next");
+  expect(done).toEqual({ pref: DEFAULT_PRESENCE });
+});

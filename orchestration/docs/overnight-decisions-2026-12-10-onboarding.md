@@ -18,9 +18,10 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
   voice hotkey cannot be registered, the palette hotkey is bound after all. Runtime state shared
   (gate 2): settings.json (daemon writes, shell reads), and `voice.enabled`.
 - **Picking "Voice only" or "Both" turns voice on (`voice.enabled = true`); a default never does.**
-  The mode step first shows the Engine's real mode, with voice off counted as "Keyboard" (the
-  board also preselects Keyboard). Continue accepts that shown mode only once the Engine's
-  settings have arrived; Skip, or Continue before they arrive, writes nothing. So clicking through
+  The mode step shows Keyboard (the board's default) until the Engine answers (the widget
+  retries while the daemon starts), then the Engine's mode; with voice off it shows Keyboard as
+  display only. Continue writes the shown mode only when it is the Engine's stored one (a no-op),
+  so clicking through changes nothing; Skip writes nothing. So clicking through
   never switches the microphone feature on; clicking Voice only or Both does. (Two review rounds
   pulled in opposite directions here; this is the rule that satisfies both.) A voice hotkey
   with voice off would do nothing. "Keyboard" leaves voice as it was.

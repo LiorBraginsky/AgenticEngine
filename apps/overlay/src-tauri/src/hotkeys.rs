@@ -144,6 +144,13 @@ fn problem(accelerator: &str, p: &'static str) -> Option<Problem> {
     Some(Problem { accelerator: accelerator.to_string(), problem: p })
 }
 
+/// Whether the palette hotkey should be bound: whenever the usage has it, and in voice-only mode
+/// when the voice hotkey cannot be used (it does not parse, or voice is off), so the user always
+/// has a way in. (A voice hotkey refused by another app is handled after registering.)
+fn palette_wanted(usage: Usage, voice_hotkey_valid: bool, voice_enabled: bool) -> bool {
+    usage.palette() || !voice_hotkey_valid || !voice_enabled
+}
+
 /// Read settings.json and bind what it asks for. Safe to call again at any time.
 ///
 /// Both changing hotkeys are released before either is registered, so swapping the two keys
@@ -170,9 +177,7 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
             status.voice = problem(&wanted.voice, "invalid");
         }
     }
-    // Voice only with an unusable voice hotkey (invalid, or voice is off): want the palette
-    // hotkey from the start.
-    let palette_on = wanted.usage.palette() || voice_want.is_none() || !wanted.voice_enabled;
+    let palette_on = palette_wanted(wanted.usage, voice_want.is_some(), wanted.voice_enabled);
     // Report an invalid palette hotkey only when it is meant to be in use.
     if palette_on && palette_want.is_none() {
         status.palette = problem(&wanted.palette, "invalid");
@@ -289,6 +294,19 @@ mod tests {
         assert!(!wanted_from_json(Some("{}")).voice_enabled);
         assert!(!wanted_from_json(Some(r#"{"voice":{"enabled":"yes"}}"#)).voice_enabled);
         assert!(wanted_from_json(Some(r#"{"voice":{"enabled":true}}"#)).voice_enabled);
+    }
+
+    #[test]
+    fn palette_hotkey_is_wanted_unless_voice_only_works() {
+        // Keyboard and Both always want it.
+        for (valid, enabled) in [(true, true), (true, false), (false, true), (false, false)] {
+            assert!(palette_wanted(Usage::Keyboard, valid, enabled));
+            assert!(palette_wanted(Usage::Both, valid, enabled));
+        }
+        // Voice only: released only when the voice hotkey is usable.
+        assert!(!palette_wanted(Usage::Voice, true, true));
+        assert!(palette_wanted(Usage::Voice, false, true), "invalid voice hotkey");
+        assert!(palette_wanted(Usage::Voice, true, false), "voice is off");
     }
 
     #[test]

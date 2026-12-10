@@ -119,8 +119,11 @@ export interface OnboardingHandle {
   /** The presence changed elsewhere (panel ⌘., Settings): show it as the current pick. */
   setPref(pref: PresencePref): void;
   /** The Engine's settings arrived: its hotkeys, and its mode unless the user already picked one. */
-  /** `usage` is the mode the Engine is in now (the caller maps "voice is off" to "keyboard"). */
-  setSettings(s: { usage?: UsageMode; hotkeys?: Readonly<Record<HotkeyId, string>> }): void;
+  /**
+   * `usage` is the mode to show. `stored` (default true) says it is the Engine's stored value, so
+   * Continue may accept it; false for a display-only mapping (voice off shown as Keyboard).
+   */
+  setSettings(s: { usage?: UsageMode; stored?: boolean; hotkeys?: Readonly<Record<HotkeyId, string>> }): void;
   /** The picks as they stand now (e.g. when a request ends onboarding early). */
   result(): OnboardingResult;
 }
@@ -268,7 +271,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       if (s.hotkeys !== undefined) hotkeys = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
       if (s.usage !== undefined && !usagePicked) {
         usage = s.usage;
-        usageKnown = true;
+        usageKnown = s.stored ?? true;
       }
       // Only the mode step shows these: other steps pick them up when it is drawn. Keep
       // keyboard focus on the radio that had it.

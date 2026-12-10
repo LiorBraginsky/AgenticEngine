@@ -34,6 +34,7 @@ import { createLevelDriver, rafClock } from "./presence/level.js";
 import { EV_OPEN_QUICK_SETUP, renderOnboarding, type OnboardingHandle } from "./onboarding/onboarding.js";
 import { EV_USAGE_CHOSEN, parseUsage } from "./onboarding/usage.js";
 import { loadSettings } from "./settings/api.js";
+import { backoffCeilingMs } from "./ws/backoff.js";
 import { DEFAULT_USAGE } from "./settings/types.js";
 
 // Event channel names — shared contract between main.ts and widget.ts.
@@ -383,15 +384,27 @@ function finishOnboardingIfOpen(): void {
   if (currentMode === "onboarding") completeOnboarding();
 }
 
-/** The Engine's hotkeys and mode, so the mode step shows the user's real shortcuts. */
+/**
+ * The Engine's hotkeys and mode, so the mode step shows the user's real shortcuts. First run may
+ * show onboarding before the daemon listens: retry with backoff while onboarding is open.
+ */
 async function loadOnboardingSettings(): Promise<void> {
-  const r = await loadSettings(await connectorsDeps());
-  if (r.kind !== "ok" || currentMode !== "onboarding") return;
-  const { usage, hotkeys, voice } = r.view.settings;
-  // With voice off the Engine is keyboard-only in practice: show that, so Continue never turns
-  // voice on; picking Voice only or Both does.
-  const current = voice.enabled ? (parseUsage(usage) ?? DEFAULT_USAGE) : "keyboard";
-  onboarding?.setSettings({ usage: current, ...(hotkeys ? { hotkeys } : {}) });
+  for (let attempt = 0; attempt < 8 && currentMode === "onboarding"; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, backoffCeilingMs(attempt - 1, 500, 30_000)));
+    const r = await loadSettings(await connectorsDeps());
+    if (currentMode !== "onboarding") return;
+    if (r.kind === "unreachable") continue;
+    if (r.kind !== "ok") return;
+    const { usage, hotkeys, voice } = r.view.settings;
+    // With voice off the Engine is keyboard-only in practice: show that, but as display only,
+    // so Continue writes nothing; picking a mode does (Voice only / Both turn voice on).
+    onboarding?.setSettings({
+      usage: voice.enabled ? (parseUsage(usage) ?? DEFAULT_USAGE) : "keyboard",
+      stored: voice.enabled,
+      ...(hotkeys ? { hotkeys } : {}),
+    });
+    return;
+  }
 }
 
 async function showOnboarding(): Promise<void> {

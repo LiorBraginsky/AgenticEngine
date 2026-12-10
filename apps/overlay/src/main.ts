@@ -209,10 +209,9 @@ void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
   const generation = ++usageGeneration;
   void persistUsage(
     {
+      // Checked when the queued write runs, not when it is queued.
       write: (u) =>
-        generation === usageGeneration
-          ? settingsWrite(() => writeEngineUsage(settingsApi, u))
-          : Promise.resolve("refused" as const),
+        settingsWrite(() => (generation === usageGeneration ? writeEngineUsage(settingsApi, u) : Promise.resolve("refused" as const))),
       apply: () => { invoke("apply_hotkeys").catch(() => {/* an older shell: hotkeys apply at next start */}); },
       wait: (ms) => new Promise((r) => setTimeout(r, ms)),
     },

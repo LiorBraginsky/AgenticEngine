@@ -1,0 +1,93 @@
+/**
+ * The small-model eval runs cases through the real brain loop and memory port; only the model
+ * is scripted here. Checks that grading sees real effects (fact removed / stored) and catches
+ * the failures seen live (no tool call, memory block echoed, wrong language).
+ */
+import { test, expect, describe } from "bun:test";
+import { CASES, cyrillicShare, noLeak, type EvalCase } from "./cases.js";
+import { formatReport, runCase, runEval } from "./runner.js";
+import type { ModelClient, ModelEvent, ModelRequest } from "../../models/types.js";
+import { ZERO_USAGE } from "../../models/types.js";
+
+/** Replies per request index: a tool call, then text, etc. */
+function scripted(steps: Array<(req: ModelRequest) => ModelEvent[]>): ModelClient & { requests: ModelRequest[] } {
+  const requests: ModelRequest[] = [];
+  return {
+    ref: { provider: "fake", model: "scripted" },
+    capabilities: { tools: true, streaming: true, promptCaching: false },
+    requests,
+    async *stream(req) {
+      requests.push(req);
+      const step = steps[Math.min(requests.length - 1, steps.length - 1)]!;
+      for (const ev of step(req)) yield ev;
+    },
+  };
+}
+
+const text = (t: string): ModelEvent[] => [{ type: "text", delta: t }, { type: "done", stopReason: "end", usage: ZERO_USAGE }];
+const tool = (name: string, input: unknown): ModelEvent[] => [
+  { type: "tool_call", call: { id: "c1", name, input } },
+  { type: "done", stopReason: "tool_use", usage: ZERO_USAGE },
+];
+
+const byId = (id: string): EvalCase => CASES.find((c) => c.id === id)!;
+
+describe("small-model eval", () => {
+  test("forget: a correct tool call really removes the fact in the store and passes", async () => {
+    const c = byId("forget-by-ordinal");
+    const o = await runCase(c, scripted([() => tool("memory_forget", { ordinal: 3, expected_text: "lives in Kyiv" }), () => text("Done, I forgot where you live.")]));
+    expect(o.factsAfter).not.toContain("lives in Kyiv");
+    expect(o.factsAfter).toContain("favourite colour: blue");
+    expect(c.grade(o).every((k) => k.pass)).toBe(true);
+  });
+
+  test("forget: no tool call fails, and says why", async () => {
+    const c = byId("forget-by-ordinal");
+    const o = await runCase(c, scripted([() => text("Okay, forgotten!")]));
+    const failed = c.grade(o).filter((k) => !k.pass).map((k) => k.why);
+    expect(failed).toContain("did not call memory_forget");
+    expect(failed).toContain("fact still stored");
+  });
+
+  test("remember: the stored fact is checked in the real store", async () => {
+    const c = byId("remember-new");
+    const o = await runCase(c, scripted([() => tool("memory_remember", { fact: "sister's name is Olena" }), () => text("Got it.")]));
+    expect(o.factsAfter.some((f) => /olena/i.test(f))).toBe(true);
+    expect(c.grade(o).every((k) => k.pass)).toBe(true);
+  });
+
+  test("recall: the model sees the remembered facts in its request", async () => {
+    const m = scripted([() => text("You live in Kyiv.")]);
+    const o = await runCase(byId("recall"), m);
+    expect(JSON.stringify(m.requests[0])).toContain("lives in Kyiv");
+    expect(byId("recall").grade(o).every((k) => k.pass)).toBe(true);
+  });
+
+  test("recall: echoing the memory block is caught", async () => {
+    const o = await runCase(byId("recall"), scripted([() => text("[remembered] 3. lives in Kyiv — so Kyiv.")]));
+    expect(noLeak(o).pass).toBe(false);
+  });
+
+  test("Ukrainian: an English reply fails the language check", async () => {
+    const c = byId("recall-ukrainian");
+    expect(c.grade(await runCase(c, scripted([() => text("Your sister is Olena.")]))).some((k) => !k.pass)).toBe(true);
+    expect(c.grade(await runCase(c, scripted([() => text("Твою сестру звати Олена.")]))).every((k) => k.pass)).toBe(true);
+  });
+
+  test("a model error is a failed turn, not a crash", async () => {
+    const o = await runCase(byId("small-talk"), scripted([() => [{ type: "error", kind: "unavailable", detail: "down" }]]));
+    expect(byId("small-talk").grade(o)[0]!.pass).toBe(false);
+  });
+
+  test("runEval repeats each case and the report shows pass counts", async () => {
+    const runs = await runEval([{ label: "fake", client: scripted([() => text("Hello! All good.")]) }], [byId("small-talk")], 2);
+    expect(runs).toHaveLength(2);
+    expect(formatReport(runs)).toContain("small-talk");
+    expect(formatReport(runs)).toContain("2/2");
+  });
+
+  test("cyrillicShare counts letters only", () => {
+    expect(cyrillicShare("Олена, 2026!")).toBe(1);
+    expect(cyrillicShare("")).toBe(0);
+  });
+});

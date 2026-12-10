@@ -17,7 +17,7 @@ import { existsSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 import { parseBaseUrl } from "../models/config.js";
-import { ENGINE_EXAMPLES_SERVER_PATH } from "./examples/engine-examples-server.js";
+import { engineExamplesArgs } from "./examples/engine-examples-server.js";
 import { AddConnectorBody, CONNECTOR_ID_RE, ENV_NAME_RE, HEADER_NAME_RE, NON_SECRET_ENV } from "./types.js";
 
 /** Names of user-filled values (placeholders and secrets): also the keys of the add body. */
@@ -339,7 +339,7 @@ export const RAW_CATALOG: unknown[] = [
     transport: {
       type: "stdio",
       command: process.execPath,
-      args: [ENGINE_EXAMPLES_SERVER_PATH],
+      args: engineExamplesArgs(), // `bun <file>` from source; the compiled daemon runs it via a flag
       display: { command: "bun (built in)", args: ["engine-examples"] },
     },
     params: [],

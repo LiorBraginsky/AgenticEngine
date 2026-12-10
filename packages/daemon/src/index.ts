@@ -32,6 +32,7 @@ import { handleSettingsHttp, isSettingsPath, type KeyState } from "./settings/ht
 import { uvDownloader, VoiceModelLibrary } from "./settings/voice-models.js";
 import { resolveSecret, type ApiKeyName } from "./secrets/cloud-secrets.js";
 import { createSecretStore, type SetResult } from "./secrets/secret-store.js";
+import { ENGINE_EXAMPLES_FLAG, runEngineExamplesServer } from "./connectors/examples/engine-examples-server.js";
 import { VOICE_WS_PATH } from "@agentic/voice-wire";
 import { VoiceHub, voiceHubOptionsFromEnv } from "./voice/hub.js";
 import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
@@ -522,7 +523,11 @@ export function startDaemon(
   return server;
 }
 
-if (import.meta.main) {
+if (import.meta.main && Bun.argv.includes(ENGINE_EXAMPLES_FLAG)) {
+  // The compiled daemon (packaged app) is also the "Engine examples" MCP server's executable:
+  // the catalog starts it with this flag (engine-examples-server.ts engineExamplesArgs).
+  runEngineExamplesServer();
+} else if (import.meta.main) {
   // Settings are a config layer under the environment (architecture §5): fill the env
   // names the model layer reads before anything builds a model client.
   const settings = new SettingsStore(resolveDataDir());

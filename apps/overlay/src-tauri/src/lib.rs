@@ -9,6 +9,7 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
+mod login_item;
 mod sidecar;
 
 /// voice: the tray "Mute microphone" state, readable by the webview at load so a reload never
@@ -183,7 +184,22 @@ pub fn run() {
             // "voice-mute" (bool) to the main window, whose voice controller stops/reopens the mic.
             let mute_i = CheckMenuItem::with_id(app, "voice_mute", "Mute microphone", true, false, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&settings_i, &open_i, &mute_i, &quit_i])?;
+            // "Open at Login" (off by default): offered only for a bundled .app.
+            let login = login_item::context();
+            if let Some((home, bundle)) = &login {
+                if let Err(e) = login_item::refresh(home, bundle) {
+                    eprintln!("[login-item] could not update the login agent to this app's path: {e}");
+                }
+            }
+            let login_i = CheckMenuItem::with_id(
+                app,
+                "open_at_login",
+                "Open at Login",
+                login.is_some(),
+                login.as_ref().is_some_and(|(home, _)| login_item::is_enabled(home)),
+                None::<&str>,
+            )?;
+            let menu = Menu::with_items(app, &[&settings_i, &open_i, &login_i, &mute_i, &quit_i])?;
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
                 .tooltip("AgenticEngine — connecting…")
@@ -192,6 +208,17 @@ pub fn run() {
                 .on_menu_event(move |app, event| match event.id.as_ref() {
                     "open_settings" => show_window(app, "settings"),
                     "open_memory" => show_window(app, "memory"),
+                    "open_at_login" => {
+                        // The native item has already toggled its check mark on click.
+                        let want = login_i.is_checked().unwrap_or(false);
+                        let applied = login
+                            .as_ref()
+                            .map(|(home, bundle)| login_item::set_enabled(home, bundle, want));
+                        if !matches!(applied, Some(Ok(()))) {
+                            eprintln!("[login-item] could not change Open at Login: {applied:?}");
+                            let _ = login_i.set_checked(!want);
+                        }
+                    }
                     "voice_mute" => {
                         // The native item has already toggled its own check mark on click.
                         let muted = mute_i.is_checked().unwrap_or(false);

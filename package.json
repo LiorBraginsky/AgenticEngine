@@ -8,7 +8,8 @@
     "test": "bun test",
     "lint": "eslint .",
     "lint:strict": "eslint . --max-warnings=0",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build:app": "bun run --cwd packages/daemon build:sidecar && bun run --cwd apps/overlay build:app"
   },
   "dependencies": {
     "zod": "^3.25.76"

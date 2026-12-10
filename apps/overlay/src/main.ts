@@ -21,7 +21,10 @@ import type { AppPayload, ColorSwatch } from "@agentic/protocol";
 import { HideScheduler } from "./lifecycle/hide-scheduler.js";
 import { statusForEndReason } from "./lifecycle/session-end-reason.js";
 import type { StatusVariant } from "./widgets/status.js";
+import { createPalette } from "./palette/palette.js";
+import { initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
 import { isContent, type RenderMode } from "./widgets/dismiss-policy.js";
+import { answerInline, outcomeInline } from "./palette/routing.js";
 import { readAuthToken } from "./daemon-auth.js";
 import { mountPresence } from "./presence/render.js";
 import { getPresencePref, hasLocalPresence, nextPresencePref, parsePresencePref, setPresencePref, type PresencePref } from "./presence/prefs.js";
@@ -71,23 +74,75 @@ function getElement<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
-const input = getElement<HTMLInputElement>("query-input");
-
-// ── Presence in the input bar (ADR-0023) + ⌘. quick switch ─────────────────
-const presenceName = getElement<HTMLElement>("presence-name");
+// ── The palette (Raycast-style command window) ─────────────────────────────
+// Search field + live-filtered commands; answers to questions asked here show inline
+// (chat view). Picker and MCP App cards still go to the widget window (top right).
 let presencePref = getPresencePref(localStorage);
-const panelPresence = mountPresence(getElement<HTMLElement>("panel-presence"), presencePref);
 
 function presenceDisplayName(p: PresencePref): string {
   return p.mode === "character" ? CHARACTERS[p.character].name : MODE_LABELS[p.mode].name;
 }
 
+const palette = createPalette(getElement<HTMLElement>("palette-host"), {
+  onAsk: (text) => submitText(text),
+  onCommand: (id) => {
+    switch (id) {
+      case "new": if (!inFlight) resetConversation(); break;
+      case "look": cycleLook(); break;
+      case "settings": invoke("open_window", { label: "settings" }).catch(() => {/* ignore */}); break;
+      case "memory": invoke("open_window", { label: "memory" }).catch(() => {/* ignore */}); break;
+      case "hide": hidePanel().catch(() => {/* ignore */}); break;
+    }
+  },
+  onCopy: (text) => { navigator.clipboard.writeText(text).catch(() => {/* ignore */}); },
+  lookName: () => presenceDisplayName(presencePref),
+  busy: () => inFlight,
+});
+const input = palette.input;
+const panelPresence = mountPresence(palette.presenceSlot, presencePref);
+
 function applyPanelPresence(p: PresencePref): void {
   presencePref = p;
   panelPresence.setPref(p);
-  presenceName.textContent = presenceDisplayName(p);
+  palette.refresh();
 }
 applyPanelPresence(presencePref);
+
+/** ⌘. cycles the presence: orb → Ember → Bit → voice only (ADR-0023: switchable in one step). */
+function cycleLook(): void {
+  const next = setPresencePref(localStorage, nextPresencePref(presencePref));
+  applyPanelPresence(next);
+  emitTo(WIDGET_LABEL, EV_PRESENCE_PREF, next).catch(() => {/* ignore */});
+  void presenceSync.choose(next);
+}
+
+// Palette presence + status line: the same state machine as the widget (presence/state.ts).
+let palettePresence = initialPresence(Date.now());
+let paletteTick: ReturnType<typeof setInterval> | undefined;
+function paintPalettePresence(): void {
+  const view = presenceView(palettePresence, Date.now());
+  panelPresence.update(view);
+  palette.setStatus(view.label);
+}
+function palettePresenceEvent(event: PresenceEvent): void {
+  palettePresence = reducePresence(palettePresence, event, Date.now());
+  paintPalettePresence();
+  if (palettePresence.state === "thinking") paletteTick ??= setInterval(paintPalettePresence, 1000);
+  else if (paletteTick !== undefined) { clearInterval(paletteTick); paletteTick = undefined; }
+}
+
+// Shown/hidden state of this window. Answers go inline when the palette is up, else to the widget.
+// The window starts hidden; the first focus (hotkey) marks it visible.
+let paletteVisible = false;
+let hiddenAt = 0;
+function markPaletteHidden(): void {
+  paletteVisible = false;
+  hiddenAt = Date.now();
+}
+// The global hotkey hides the window from Rust (a toggle); it tells us so routing stays right.
+void listen("panel-hidden", markPaletteHidden);
+/** Like Raycast's "pop to root": after this long hidden, the palette reopens on the command list. */
+const POP_TO_ROOT_MS = 90_000;
 
 // The Engine's settings hold the presence (GET/PUT /settings); localStorage is the fast
 // copy we paint from at boot. PresenceSync owns the ordering rules (engine-sync.ts).
@@ -118,6 +173,7 @@ void listen<unknown>(EV_PRESENCE_PREF, (event) => {
 void presenceSync.pull();
 
 async function hidePanel(): Promise<void> {
+  markPaletteHidden();
   await invoke("hide_panel");
 }
 
@@ -258,10 +314,18 @@ void listen(EV_CANCEL, () => {
 // A fresh manager is created+connected so the next submit has a live socket.
 void listen(EV_TEXT_DISMISS, () => {
   if (!isContent(lastRenderKind)) return;
-  hideWidgetWindow().catch(() => {/* ignore */});
+  resetConversation();
+});
+
+/**
+ * New conversation (× on the widget card, ⌘N / "New conversation" in the palette).
+ * CM-03 dismiss = close + reset (the voluntary side of the drop/dismiss asymmetry).
+ */
+function resetConversation(): void {
+  if (lastRenderKind !== undefined) hideWidgetWindow().catch(() => {/* ignore */});
   lastRenderKind = undefined;
   input.value = "";
-  // CM-03 dismiss = close + reset (the voluntary side of the drop/dismiss asymmetry).
+  palette.reset();
   try { connection.dismiss(); } catch { /* never throw out of the listener */ }
   currentThreadId = undefined;
   emitTo(WIDGET_LABEL, EV_CONVERSATION_RESET, {}).catch(() => {/* ignore */});
@@ -271,7 +335,7 @@ void listen(EV_TEXT_DISMISS, () => {
   // event neither reconnects nor reopens; GC reclaims it once the socket closes.
   connection = new ConnectionManager(factory, authToken);
   connection.connect();
-});
+}
 
 // ---------------------------------------------------------------------------
 // In-flight guard — prevents double-Enter opening a second session (6.5a)
@@ -301,193 +365,231 @@ const hideScheduler = new HideScheduler();
 let sessionToken = 0; // monotonic; incremented per submit
 
 // ---------------------------------------------------------------------------
-// Submit handler — Enter key
+// Keyboard: the palette owns the keys (↑↓ ↵ ⇥ ⌘K Esc ⌘N ⌘. ⌘,); Enter/Tab on a
+// question calls submitText via palette.onAsk.
 // ---------------------------------------------------------------------------
 input.addEventListener("keydown", (e: KeyboardEvent) => {
-  // ⌘. cycles the presence: orb → Ember → Bit → voice only (ADR-0023: switchable in one step).
-  if (e.key === "." && (e.metaKey || e.ctrlKey)) {
-    e.preventDefault();
-    const next = setPresencePref(localStorage, nextPresencePref(presencePref));
-    applyPanelPresence(next);
-    emitTo(WIDGET_LABEL, EV_PRESENCE_PREF, next).catch(() => {/* ignore */});
-    void presenceSync.choose(next);
-    return;
+  // Enter that confirms an IME composition (e.g. accents, CJK) is not a submit.
+  if (e.isComposing) return;
+  if (palette.handleKey(e)) e.preventDefault();
+});
+
+/** Send one question to the Engine (the palette, and later voice, call this). */
+function submitText(raw: string): void {
+  // Guard: ignore re-submit while a round-trip is in progress (6.5a).
+  if (inFlight) return;
+  const text = raw.trim();
+  if (!text) return;
+
+  // A new request replaces any persistent answer (content dismiss-on-new-request).
+  if (lastRenderKind !== undefined) {
+    hideWidgetWindow().catch(() => {});
+    lastRenderKind = undefined;
   }
-  if (e.key === "Enter") {
-    // Guard: ignore re-submit while a round-trip is in progress (6.5a).
-    if (inFlight) return;
 
-    const text = input.value.trim();
-    if (!text) return;
+  // #33: cancel any pending prior-session hide timer and bump the session
+  // token so stale in-flight callbacks know they are superseded.
+  hideScheduler.cancelPending();
+  sessionToken += 1;
 
-    // A new request replaces any persistent answer (content dismiss-on-new-request).
-    if (lastRenderKind !== undefined) {
-      hideWidgetWindow().catch(() => {});
-      lastRenderKind = undefined;
-    }
+  // Lock against re-submit (6.5a). Loader is shown via onSessionStart below.
+  inFlight = true;
+  const viaPalette = paletteVisible;
+  let answeredInline = false;
+  const route = () => ({ viaPalette, paletteVisible, widgetKind: lastRenderKind, answeredInline });
+  // Asked from the palette: the prompt and thinking state show inline there right away, so a
+  // failure before the session starts (daemon down) still has a place to show.
+  if (viaPalette) palette.requestStarted(text);
 
-    // #33: cancel any pending prior-session hide timer and bump the session
-    // token so stale in-flight callbacks know they are superseded.
-    hideScheduler.cancelPending();
-    sessionToken += 1;
+  // CM-01: mint the thread id once per conversation; reuse it on every continuation turn.
+  if (currentThreadId === undefined) {
+    currentThreadId = crypto.randomUUID();
+  }
 
-    // Lock against re-submit (6.5a). Loader is shown via onSessionStart below.
-    inFlight = true;
-
-    // CM-01: mint the thread id once, on the first submit of the app run; reuse
-    // it on every continuation turn. (No reset until chunk 03's dismiss.)
-    if (currentThreadId === undefined) {
-      currentThreadId = crypto.randomUUID();
-    }
-
-    connection.runSession(text, {
-      threadId: currentThreadId,
-      onToolCall,
-      onShowText,
-      onShowApp,
-      onSessionStart: () => {
-        // Chunk 3: show the thinking loader in the widget zone immediately after
-        // session_start is sent — before any content arrives.
-        // Loader is "until-replaced" (not timed) — it is replaced by the first
-        // onToolCall / onShowText / error / cancel, never by a timer.
-        lastRenderKind = "loader";
-        // The prompt rides along so the widget can show it in the conversation view.
-        emitTo(WIDGET_LABEL, EV_SHOW_LOADER, { prompt: text }).catch(() => {/* ignore */});
-        showWidgetWindow().catch(() => {/* ignore */});
-      },
-    })
-      .then((result) => {
-        // 6.5b SUCCESS: branch on what the widget rendered.
-        // Status is shown in the widget zone (chunk 3) — #status in the main window
-        // has been removed (Nit A: vestigial element gone).
-
-        // ── D1 (chunk 4): wire-level error/timeout card ────────────────────
-        // The daemon emits session_end{reason:"error"|"timeout"} on provider
-        // failures (formatErrorEnd strips detail). runSession resolves (not
-        // rejects) for all reason values — the .catch() path only fires on
-        // transport-level failures. So D1 lives here, not in .catch().
-        // Guard: only intercept when the widget is showing a loader or nothing
-        // (if text/picker is already rendered, a race-condition session_end
-        // must not override real content).
-        const endStatus = statusForEndReason(result.reason);
-        if (
-          endStatus !== undefined &&
-          (lastRenderKind === "loader" || lastRenderKind === undefined)
-        ) {
-          lastRenderKind = endStatus.variant;
-          emitTo(WIDGET_LABEL, EV_SHOW_STATUS, {
-            variant: endStatus.variant satisfies StatusVariant,
-            message: endStatus.message,
-          }).catch(() => {/* ignore */});
-          showWidgetWindow().catch(() => {/* ignore */});
-          hideScheduler.scheduleHide(endStatus.ms, () => {
-            hideWidgetWindow().catch(() => {/* ignore */});
-          });
-          hidePanel().catch(() => {/* ignore */});
-          inFlight = false;
-          activeCtx = undefined;
-          pickerSettled = false;
+  connection.runSession(text, {
+    threadId: currentThreadId,
+    onToolCall: (ctx) => {
+      if (viaPalette) palette.handedOff();
+      onToolCall(ctx);
+    },
+    onShowText: (content) => {
+      // Inline in the palette when it is up; otherwise the widget card (and the palette
+      // still records it, so the chat is complete when it is summoned again).
+      if (viaPalette) {
+        palette.answer(content);
+        palettePresenceEvent({ type: "content-shown" });
+        if (answerInline(route())) {
+          answeredInline = true;
           return;
         }
+      }
+      onShowText(content);
+    },
+    onShowApp: (app) => {
+      if (viaPalette) palette.handedOff();
+      onShowApp(app);
+    },
+    onSessionStart: () => {
+      palettePresenceEvent({ type: "request-sent" });
+      // Asked from the palette: the thinking state and the answer show inline there.
+      if (viaPalette) return;
+      // Chunk 3: show the thinking loader in the widget zone immediately after
+      // session_start is sent — before any content arrives.
+      // Loader is "until-replaced" (not timed) — it is replaced by the first
+      // onToolCall / onShowText / error / cancel, never by a timer.
+      lastRenderKind = "loader";
+      // The prompt rides along so the widget can show it in the conversation view.
+      emitTo(WIDGET_LABEL, EV_SHOW_LOADER, { prompt: text }).catch(() => {/* ignore */});
+      showWidgetWindow().catch(() => {/* ignore */});
+    },
+  })
+    .then((result) => {
+      // 6.5b SUCCESS: branch on what the widget rendered.
+      // Status is shown in the widget zone (chunk 3) — #status in the main window
+      // has been removed (Nit A: vestigial element gone).
 
-        // ── Fix 2 (review hardening): single-owner cancel dismiss ──────────
-        //
-        // Exactly THREE paths reach .then():
-        //   "text"      — content persists (no hide ever). Release latches only.
-        //   "app"       — MCP App card (Phase 3a D4): content, same as "text".
-        //   "picker"    — ephemeral confirmation. Schedule the 1200ms teardown.
-        //   "cancelled" — EV_CANCEL handler ALREADY owns the 1200ms timed dismiss.
-        //                 Release latches immediately; do NOT schedule a second hide.
-        //   "loader"    — session ended before any content (edge case). Hide immediately.
-        //   undefined   — defensive fallback; behave like loader.
-        //
-        // INVARIANT (content-persist): No timer in this .then() ever auto-hides
-        // a text answer or an app card. "text" and "app" are the ONLY content render
-        // kinds; no other path may set lastRenderKind to either before this branch.
-
-        if (isContent(lastRenderKind)) {
-          // Content persists. Only release the input/session latches.
-          // lastRenderKind stays "text"/"app" so dismiss handlers (Escape/×/new-request)
-          // know a card is live and can hide the widget on demand.
-          hidePanel().catch(() => {});
-          inFlight = false;
-          activeCtx = undefined;
-          pickerSettled = false;
-        } else if (lastRenderKind === "picker") {
-          // Picker confirmation stays ephemeral (~1200ms, ADR-0006 2026-06-01).
-          // #33: capture the token at schedule time; the callback is a no-op if a
-          // newer session started before the 1200ms elapsed (belt-and-suspenders
-          // alongside HideScheduler's own cancelPending).
-          const myToken = sessionToken;
-          hideScheduler.scheduleHide(1200, () => {
-            if (myToken !== sessionToken) return; // superseded — abort
-            hidePanel().catch(() => {/* ignore hide errors */});
-            hideWidgetWindow().catch(() => {/* ignore */});
-            input.value = "";
-            inFlight = false;
-            activeCtx = undefined;
-            pickerSettled = false;
-            lastRenderKind = undefined;
-          });
-        } else {
-          // "cancelled": EV_CANCEL already scheduled the 1200ms hide — release
-          //              latches here so a new request is not blocked, but do NOT
-          //              schedule another hide (that would cancel the EV_CANCEL one).
-          // "loader" / undefined: session ended before content — hide immediately.
-          hidePanel().catch(() => {});
-          if (lastRenderKind !== "cancelled") {
-            // No cancel card is showing — tear down immediately, and end the widget's
-            // "thinking" presence (otherwise its busy clock keeps ticking while hidden).
-            hideWidgetWindow().catch(() => {/* ignore */});
-            // content-shown (not settled): ends thinking but keeps voice speaking/listening.
-            emitTo(WIDGET_LABEL, EV_PRESENCE, { type: "content-shown" }).catch(() => {/* ignore */});
-            lastRenderKind = undefined;
-          }
-          // For "cancelled": keep lastRenderKind so the EV_CANCEL hide callback
-          // can identify what it's dismissing; it clears the window at 1200ms.
-          inFlight = false;
-          activeCtx = undefined;
-          pickerSettled = false;
-        }
-      })
-      .catch((err: unknown) => {
-        // 6.5c FAILURE: classify the rejection and show a timed status card in
-        // the widget zone (chunk 3 — moves status out of the hidden main window).
-        //
-        // Handshake-timeout (gotcha #42): discriminated by err.name === "HandshakeTimeoutError"
-        // (set in session-client.ts), with a /timed out/i message fallback for safety.
-        // Timeout renders a friendly "taking too long" card (~2500ms) — never the raw message.
-        // Any other error renders the "error" card with the message (~2000ms).
-        //
-        // The widget window is already visible (shown on onSessionStart), so we
-        // only need to schedule the auto-dismiss — no showWidgetWindow() needed.
-        const isTimeout =
-          (err instanceof Error && err.name === "HandshakeTimeoutError") ||
-          (err instanceof Error && /timed out/i.test(err.message));
-
-        if (isTimeout) {
-          lastRenderKind = "timeout";
-          emitTo(WIDGET_LABEL, EV_SHOW_STATUS, {
-            variant: "timeout" satisfies StatusVariant,
-            message: "No response — the model is taking too long. Try again.",
-          }).catch(() => {/* ignore */});
-          hideScheduler.scheduleHide(2500, () => { hideWidgetWindow().catch(() => {/* ignore */}); });
-        } else {
-          const msg = err instanceof Error ? err.message : String(err);
-          lastRenderKind = "error";
-          emitTo(WIDGET_LABEL, EV_SHOW_STATUS, { variant: "error" satisfies StatusVariant, message: msg }).catch(() => {/* ignore */});
-          hideScheduler.scheduleHide(2000, () => { hideWidgetWindow().catch(() => {/* ignore */}); });
-        }
+      // ── D1 (chunk 4): wire-level error/timeout card ────────────────────
+      // The daemon emits session_end{reason:"error"|"timeout"} on provider
+      // failures (formatErrorEnd strips detail). runSession resolves (not
+      // rejects) for all reason values — the .catch() path only fires on
+      // transport-level failures. So D1 lives here, not in .catch().
+      // Guard: only intercept when the widget is showing a loader or nothing
+      // (if text/picker is already rendered, a race-condition session_end
+      // must not override real content).
+      const endStatus = statusForEndReason(result.reason);
+      palettePresenceEvent({ type: "content-shown" });
+      // Palette turn whose answer (or error) is shown inline: only release the latches.
+      // A palette turn with no answer: record the outcome in the chat (shown now or on next summon).
+      if (viaPalette && !answeredInline && lastRenderKind === undefined) {
+        palette.failed(endStatus?.message ?? "No answer this time. Try again.");
+      }
+      if (outcomeInline(route())) {
         inFlight = false;
         activeCtx = undefined;
         pickerSettled = false;
-      });
-  }
+        return;
+      }
+      if (
+        endStatus !== undefined &&
+        (lastRenderKind === "loader" || lastRenderKind === undefined)
+      ) {
+        lastRenderKind = endStatus.variant;
+        emitTo(WIDGET_LABEL, EV_SHOW_STATUS, {
+          variant: endStatus.variant satisfies StatusVariant,
+          message: endStatus.message,
+        }).catch(() => {/* ignore */});
+        showWidgetWindow().catch(() => {/* ignore */});
+        hideScheduler.scheduleHide(endStatus.ms, () => {
+          hideWidgetWindow().catch(() => {/* ignore */});
+        });
+        hidePanel().catch(() => {/* ignore */});
+        inFlight = false;
+        activeCtx = undefined;
+        pickerSettled = false;
+        return;
+      }
 
-  if (e.key === "Escape") {
-    hidePanel().catch(() => {/* ignore hide errors */});
-  }
-});
+      // ── Fix 2 (review hardening): single-owner cancel dismiss ──────────
+      //
+      // Exactly THREE paths reach .then():
+      //   "text"      — content persists (no hide ever). Release latches only.
+      //   "app"       — MCP App card (Phase 3a D4): content, same as "text".
+      //   "picker"    — ephemeral confirmation. Schedule the 1200ms teardown.
+      //   "cancelled" — EV_CANCEL handler ALREADY owns the 1200ms timed dismiss.
+      //                 Release latches immediately; do NOT schedule a second hide.
+      //   "loader"    — session ended before any content (edge case). Hide immediately.
+      //   undefined   — defensive fallback; behave like loader.
+      //
+      // INVARIANT (content-persist): No timer in this .then() ever auto-hides
+      // a text answer or an app card. "text" and "app" are the ONLY content render
+      // kinds; no other path may set lastRenderKind to either before this branch.
+
+      if (isContent(lastRenderKind)) {
+        // Content persists. Only release the input/session latches.
+        // lastRenderKind stays "text"/"app" so dismiss handlers (Escape/×/new-request)
+        // know a card is live and can hide the widget on demand.
+        hidePanel().catch(() => {});
+        inFlight = false;
+        activeCtx = undefined;
+        pickerSettled = false;
+      } else if (lastRenderKind === "picker") {
+        // Picker confirmation stays ephemeral (~1200ms, ADR-0006 2026-06-01).
+        // #33: capture the token at schedule time; the callback is a no-op if a
+        // newer session started before the 1200ms elapsed (belt-and-suspenders
+        // alongside HideScheduler's own cancelPending).
+        const myToken = sessionToken;
+        hideScheduler.scheduleHide(1200, () => {
+          if (myToken !== sessionToken) return; // superseded — abort
+          hidePanel().catch(() => {/* ignore hide errors */});
+          hideWidgetWindow().catch(() => {/* ignore */});
+          input.value = "";
+          inFlight = false;
+          activeCtx = undefined;
+          pickerSettled = false;
+          lastRenderKind = undefined;
+        });
+      } else {
+        // "cancelled": EV_CANCEL already scheduled the 1200ms hide — release
+        //              latches here so a new request is not blocked, but do NOT
+        //              schedule another hide (that would cancel the EV_CANCEL one).
+        // "loader" / undefined: session ended before content — hide immediately.
+        hidePanel().catch(() => {});
+        if (lastRenderKind !== "cancelled") {
+          // No cancel card is showing — tear down immediately, and end the widget's
+          // "thinking" presence (otherwise its busy clock keeps ticking while hidden).
+          hideWidgetWindow().catch(() => {/* ignore */});
+          // content-shown (not settled): ends thinking but keeps voice speaking/listening.
+          emitTo(WIDGET_LABEL, EV_PRESENCE, { type: "content-shown" }).catch(() => {/* ignore */});
+          lastRenderKind = undefined;
+        }
+        // For "cancelled": keep lastRenderKind so the EV_CANCEL hide callback
+        // can identify what it's dismissing; it clears the window at 1200ms.
+        inFlight = false;
+        activeCtx = undefined;
+        pickerSettled = false;
+      }
+    })
+    .catch((err: unknown) => {
+      palettePresenceEvent({ type: "settled" });
+      // 6.5c FAILURE: classify the rejection and show a timed status card in
+      // the widget zone (chunk 3 — moves status out of the hidden main window).
+      //
+      // Handshake-timeout (gotcha #42): discriminated by err.name === "HandshakeTimeoutError"
+      // (set in session-client.ts), with a /timed out/i message fallback for safety.
+      // Timeout renders a friendly "taking too long" card (~2500ms) — never the raw message.
+      // Any other error renders the "error" card with the message (~2000ms).
+      //
+      // A palette turn never showed the widget, so the card paths show it explicitly.
+      const isTimeout =
+        (err instanceof Error && err.name === "HandshakeTimeoutError") ||
+        (err instanceof Error && /timed out/i.test(err.message));
+
+      const inlineMessage = isTimeout
+        ? "No response — the model is taking too long. Try again."
+        : err instanceof Error ? err.message : String(err);
+      if (viaPalette && !answeredInline && lastRenderKind === undefined) palette.failed(inlineMessage);
+      if (outcomeInline(route())) {
+        // Shown inline in the palette; no widget card.
+      } else if (isTimeout) {
+        lastRenderKind = "timeout";
+        emitTo(WIDGET_LABEL, EV_SHOW_STATUS, {
+          variant: "timeout" satisfies StatusVariant,
+          message: "No response — the model is taking too long. Try again.",
+        }).catch(() => {/* ignore */});
+        showWidgetWindow().catch(() => {/* ignore */});
+        hideScheduler.scheduleHide(2500, () => { hideWidgetWindow().catch(() => {/* ignore */}); });
+      } else {
+        const msg = err instanceof Error ? err.message : String(err);
+        lastRenderKind = "error";
+        emitTo(WIDGET_LABEL, EV_SHOW_STATUS, { variant: "error" satisfies StatusVariant, message: msg }).catch(() => {/* ignore */});
+        showWidgetWindow().catch(() => {/* ignore */});
+        hideScheduler.scheduleHide(2000, () => { hideWidgetWindow().catch(() => {/* ignore */}); });
+      }
+      inFlight = false;
+      activeCtx = undefined;
+      pickerSettled = false;
+    });
+}
 
 // ---------------------------------------------------------------------------
 // On window focus (hotkey reveals the window): clear input + re-focus.
@@ -503,10 +605,11 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
 //   NOTE: No idle-timer clear — clearing on open is the only trigger (OUT per spec).
 // ---------------------------------------------------------------------------
 window.addEventListener("focus", () => {
+  paletteVisible = true;
   void presenceSync.pull();
-  if (inFlight) return;        // NIT-2: don't disturb an in-flight round-trip
-  input.value = "";
-  input.focus();
+  // Raycast-style "pop to root": after a while away, open on the command list.
+  if (!inFlight && hiddenAt !== 0 && Date.now() - hiddenAt > POP_TO_ROOT_MS) palette.popToRoot();
+  palette.focus();
 });
 
 // ---------------------------------------------------------------------------
@@ -521,6 +624,8 @@ window.addEventListener("focus", () => {
 // usage will not trigger blur; the guard is defense-in-depth).
 // ---------------------------------------------------------------------------
 window.addEventListener("blur", () => {
-  if (inFlight) return;
+  // Like a launcher, clicking away hides the palette even mid-turn; the answer then goes to the
+  // widget card (routing.ts). Only a turn not shown in the palette keeps the old guard.
+  if (inFlight && !paletteVisible) return;
   hidePanel().catch(() => {/* ignore */});
 });

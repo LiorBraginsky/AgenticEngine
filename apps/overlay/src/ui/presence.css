@@ -121,3 +121,23 @@
 @media (prefers-reduced-motion: reduce) {
   .presence *, .presence *::after, .presence-visual::after { animation: none !important; }
 }
+
+/* ── Live audio level (voice) ──
+   --p-level (0..1) arrives ~60 fps while the mic or playback is active. It drives size,
+   not the state loops, so speech looks spoken rather than looped. */
+.presence.has-level[data-state="listening"] .presence-visual,
+.presence.has-level[data-state="speaking"] .presence-visual {
+  transform: scale(calc(1 + var(--p-level, 0) * 0.22));
+}
+.presence.has-level[data-state="listening"] .presence-orb,
+.presence.has-level[data-state="speaking"] .presence-orb {
+  animation: none;
+  box-shadow: 0 0 calc(var(--p-size) * (0.35 + var(--p-level, 0) * 0.6)) rgba(var(--p-rgb), 0.55);
+}
+.presence.has-level[data-state="speaking"] .char-mouth {
+  animation: none;
+  transform: scale(calc(1 + var(--p-level, 0) * 0.2), calc(0.6 + var(--p-level, 0) * 2.2));
+}
+.presence.has-level[data-state="listening"] .char-eyes {
+  transform: scale(calc(1.05 + var(--p-level, 0) * 0.2));
+}

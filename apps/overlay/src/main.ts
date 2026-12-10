@@ -34,6 +34,7 @@ import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, p
 import { createLevelDriver, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
+import { EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
 // health poll (lib.rs, single source) — independent of this webview and the
@@ -145,6 +146,11 @@ const pushPaletteLevel = createLevelDriver((v) => panelPresence.setLevel(v), raf
 void listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
   const v = parsePresenceLevel(event.payload);
   if (v !== undefined) pushPaletteLevel(v);
+});
+
+// Onboarding's "Choose how I think…" (widget window): open Settings on the quick-setup card.
+void listen(EV_OPEN_QUICK_SETUP, () => {
+  invoke("open_window", { label: "settings", section: "quick-setup" }).catch(() => {/* ignore */});
 });
 
 // Shown/hidden state of this window. Answers go inline when the palette is up, else to the widget.

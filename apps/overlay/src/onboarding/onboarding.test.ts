@@ -73,3 +73,20 @@ test("setPref from outside updates the shown pick and what Start saves", () => {
   click(host, ".ob-skip");
   expect(done).toEqual({ mode: "character", character: "bit" });
 });
+
+test("last step offers 'how I think' only when wired, and it hands over the pick", () => {
+  const plain = makeHost();
+  renderOnboarding(plain, DEFAULT_PRESENCE, { onDone: () => {} });
+  for (let i = 1; i < ONBOARDING_STEPS; i++) click(plain, ".ob-next");
+  expect(plain.querySelector(".ob-setup")).toBeNull();
+
+  const host = makeHost();
+  let setup: PresencePref | undefined;
+  let done = false;
+  renderOnboarding(host, DEFAULT_PRESENCE, { onDone: () => { done = true; }, onSetupThinking: (p) => { setup = p; } });
+  expect(host.querySelector(".ob-setup")).toBeNull(); // not on the first step
+  for (let i = 1; i < ONBOARDING_STEPS; i++) click(host, ".ob-next");
+  click(host, ".ob-setup");
+  expect(setup).toEqual(DEFAULT_PRESENCE);
+  expect(done).toBe(false);
+});

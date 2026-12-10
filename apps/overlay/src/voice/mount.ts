@@ -70,7 +70,7 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     // textContent only: `detail` comes from the daemon / an error message.
     label.textContent =
       state === "error" && detail === "voice_disabled"
-        ? "off (daemon needs AGENTIC_VOICE=1)"
+        ? "off: turn voice on in Settings"
         : state === "error" && detail
           ? `error: ${detail}`
           : VOICE_STATE_LABELS[state];

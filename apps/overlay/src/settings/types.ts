@@ -21,7 +21,7 @@ export interface EngineSettings {
   agent: AgentChoice;
   models: Record<Role, string | null>;
   endpoints: Record<string, EndpointSettings>;
-  voice: { stt: string; tts: Record<VoiceLanguage, string>; replyLanguage: ReplyLanguage };
+  voice: { enabled: boolean; stt: string; tts: Record<VoiceLanguage, string>; replyLanguage: ReplyLanguage };
   presence: { mode: PresenceMode; character: Character };
   proactivity: {
     remember: Permission;

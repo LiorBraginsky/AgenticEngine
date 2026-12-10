@@ -39,7 +39,7 @@ export interface MountVoiceOptions {
   button: HTMLButtonElement;
   label: HTMLElement;
   token: string;
-  askBrain(text: string): Promise<string | undefined>;
+  askBrain(text: string, onSent?: (clientSessionId: string) => void): Promise<string | undefined>;
 }
 
 export interface MountedVoice {

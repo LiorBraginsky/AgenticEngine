@@ -86,3 +86,54 @@ export function speakableSentences(raw: string): string[] {
   }
   return out;
 }
+
+/**
+ * Cuts a reply that is still streaming into speakable sentences, as soon as each one is finished
+ * (the next one has started, or the round ended). Same cleanup and the same budget as
+ * speakableSentences, counted over the whole reply.
+ */
+export class SentenceStream {
+  private round = "";
+  private emittedInRound = 0;
+  private count = 0;
+  private chars = 0;
+
+  /** New text; returns the sentences it finished. */
+  push(delta: string): string[] {
+    this.round += delta;
+    const sents = splitSentences(speakableText(this.round));
+    const finished = /[.!?…]["'»”)\]]*\s+$/u.test(this.round) ? sents.length : sents.length - 1;
+    return this.take(sents, finished);
+  }
+
+  /** The model round ended: its last sentence is finished too. The next round starts afresh. */
+  endRound(): string[] {
+    const sents = splitSentences(speakableText(this.round));
+    const out = this.take(sents, sents.length);
+    this.round = "";
+    this.emittedInRound = 0;
+    return out;
+  }
+
+  /** True once the spoken budget is used up. */
+  get full(): boolean {
+    return this.count >= MAX_SPOKEN_SENTENCES || this.chars >= MAX_SPOKEN_CHARS;
+  }
+
+  private take(sents: string[], finished: number): string[] {
+    const out: string[] = [];
+    while (this.emittedInRound < finished) {
+      const s = sents[this.emittedInRound++]!;
+      if (this.full) continue;
+      const extra = (this.count ? 1 : 0) + s.length;
+      if (this.chars + extra > MAX_SPOKEN_CHARS) {
+        this.count = MAX_SPOKEN_SENTENCES; // over the char budget: stop here (no half sentences)
+        continue;
+      }
+      this.count++;
+      this.chars += extra;
+      out.push(s);
+    }
+    return out;
+  }
+}

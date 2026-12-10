@@ -310,7 +310,7 @@ let sessionToken = 0; // monotonic; incremented per submit
 // ---------------------------------------------------------------------------
 // Submit — shared by the Enter key and voice. Resolves once the turn has settled, with that
 // turn's show_text content (undefined for a picker, error, timeout, or a guarded re-submit).
-function submitText(rawText: string): Promise<string | undefined> {
+function submitText(rawText: string, onSent?: (clientSessionId: string) => void): Promise<string | undefined> {
   // Guard: ignore re-submit while a round-trip is in progress (6.5a).
   if (inFlight) return Promise.resolve(undefined);
 
@@ -348,7 +348,8 @@ function submitText(rawText: string): Promise<string | undefined> {
       onShowText(content);
     },
     onShowApp,
-    onSessionStart: () => {
+    onSessionStart: (clientSessionId) => {
+      onSent?.(clientSessionId); // voice: the daemon follows this reply's text while it streams
       // Chunk 3: show the thinking loader in the widget zone immediately after
       // session_start is sent — before any content arrives.
       // Loader is "until-replaced" (not timed) — it is replaced by the first
@@ -554,13 +555,13 @@ voiceRef.current = mountVoice({
   button: getElement<HTMLButtonElement>("voice-toggle"),
   label: getElement<HTMLElement>("voice-state"),
   token: authToken,
-  askBrain: async (text) => {
+  askBrain: async (text, onSent) => {
     // A typed turn or a picker's 1200 ms linger may still hold the in-flight latch: wait for it
     // (bounded by the handshake timeout) instead of dropping the spoken turn.
     const deadline = Date.now() + 35_000;
     while (inFlight && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
     if (inFlight) return undefined;
     input.value = text;
-    return submitText(text);
+    return submitText(text, onSent);
   },
 });

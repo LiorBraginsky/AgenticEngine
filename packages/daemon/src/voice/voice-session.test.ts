@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
 import { VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
+import { ReplyTap } from "./reply-tap.js";
 import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, VoiceSession, type VoiceSettings } from "./voice-session.js";
 import { VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker, type WorkerEvent } from "./worker-host.js";
 
@@ -12,6 +13,7 @@ class FakeWorker implements VoiceWorker {
   loads: LoadConfig[] = [];
   vadCalls = 0;
   ttsCancelled = 0;
+  ttsTexts: string[] = [];
   private listeners = new Set<(ev: WorkerEvent) => void>();
   private leftover = 0;
   private openTts: { onChunk: (pcm: Int16Array) => void; finish: () => void }[] = [];
@@ -38,7 +40,8 @@ class FakeWorker implements VoiceWorker {
   async stt(): Promise<{ text: string; lang: string }> {
     return { text: "hello", lang: "en" };
   }
-  tts(_text: string, _lang: SpokenLang, onChunk: (pcm: Int16Array) => void): TtsStream {
+  tts(text: string, _lang: SpokenLang, onChunk: (pcm: Int16Array) => void): TtsStream {
+    this.ttsTexts.push(text);
     let finish: () => void = () => undefined;
     const done = new Promise<void>((r) => (finish = r));
     this.openTts.push({ onChunk, finish });
@@ -49,6 +52,10 @@ class FakeWorker implements VoiceWorker {
         finish();
       },
     };
+  }
+  /** Finish the oldest open tts stream (its sentence was fully spoken). */
+  finishTts(): void {
+    this.openTts.shift()?.finish();
   }
   /** Push a chunk of 24 kHz audio to every open tts stream. */
   chunk(samples: number): void {
@@ -71,7 +78,7 @@ afterEach(() => {
   for (const s of sessions.splice(0)) s.close();
 });
 
-function setup(acquire?: () => VoiceWorker, settings: VoiceSettings = DEFAULT_VOICE_SETTINGS) {
+function setup(acquire?: () => VoiceWorker, settings: VoiceSettings = DEFAULT_VOICE_SETTINGS, replies?: ReplyTap) {
   const worker = new FakeWorker();
   const out: ServerMessage[] = [];
   let audio = 0;
@@ -80,6 +87,7 @@ function setup(acquire?: () => VoiceWorker, settings: VoiceSettings = DEFAULT_VO
     sendAudio: (b) => (audio += b.byteLength),
     acquireWorker: acquire ?? (() => worker),
     settings: () => settings,
+    ...(replies ? { replies } : {}),
   });
   sessions.push(session);
   const flush = async () => {
@@ -247,5 +255,134 @@ describe("VoiceHub — one VAD stream per worker", () => {
     } finally {
       hub.stop();
     }
+  });
+});
+
+describe("VoiceSession — speaking the reply while it streams (turn_link)", () => {
+  async function turnReady(replies: ReplyTap) {
+    const t = setup(undefined, DEFAULT_VOICE_SETTINGS, replies);
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    t.mic(9000, 16);
+    t.mic(0, 10);
+    await t.flush();
+    const turn = t.out.find((m) => m.type === "user_turn") as { turn_id: string } | undefined;
+    expect(turn).toBeDefined();
+    return { ...t, id: turn!.turn_id };
+  }
+  const tick = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+
+  test("the first sentence is spoken while the rest of the reply is still being written", async () => {
+    const tap = new ReplyTap();
+    const t = await turnReady(tap);
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: t.id, client_session_id: "c1" }));
+    tap.publish("c1", { type: "delta", text: "Hello there. Sec" });
+    await tick();
+    // Time to first audio no longer waits for the whole reply: TTS started on sentence 1 alone.
+    expect(t.worker.ttsTexts).toEqual(["Hello there."]);
+    expect(t.out).toContainEqual({ type: "speak_started", turn_id: t.id, lang: "en" });
+    tap.publish("c1", { type: "delta", text: "ond one" });
+    tap.publish("c1", { type: "round_end", toolUse: false });
+    tap.publish("c1", { type: "done" });
+    t.worker.finishTts();
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["Hello there.", "Second one"]);
+    // The overlay's final speak repeats nothing that was already said, then the reply ends.
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: t.id, text: "Hello there. Second one" }));
+    t.worker.finishTts();
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["Hello there.", "Second one"]);
+    expect(t.out.at(-1)).toEqual({ type: "speak_done", turn_id: t.id });
+    expect(tap.size).toBe(0);
+  });
+
+  test("text from before the link is replayed; a tool round's preamble is said once, then the answer", async () => {
+    const tap = new ReplyTap();
+    const t = await turnReady(tap);
+    tap.publish("c2", { type: "delta", text: "Let me check." });
+    tap.publish("c2", { type: "round_end", toolUse: true });
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: t.id, client_session_id: "c2" }));
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["Let me check."]);
+    tap.publish("c2", { type: "delta", text: "It is sunny." });
+    tap.publish("c2", { type: "round_end", toolUse: false });
+    tap.publish("c2", { type: "done" });
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: t.id, text: "It is **sunny**." }));
+    t.worker.finishTts();
+    await tick();
+    t.worker.finishTts();
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["Let me check.", "It is sunny."]);
+    expect(t.out.filter((m) => m.type === "speak_started")).toHaveLength(1);
+    expect(t.out.at(-1)).toEqual({ type: "speak_done", turn_id: t.id });
+  });
+
+  test("a link for a turn that may not speak (unknown id) says nothing", async () => {
+    const tap = new ReplyTap();
+    const t = await turnReady(tap);
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: "nope", client_session_id: "c3" }));
+    tap.publish("c3", { type: "delta", text: "One. Two. " });
+    await tick();
+    expect(t.worker.ttsTexts).toEqual([]);
+    expect(tap.size).toBe(0);
+  });
+
+  test("barge-in stops the streamed reply and later text for it is dropped", async () => {
+    const tap = new ReplyTap();
+    const t = await turnReady(tap);
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: t.id, client_session_id: "c4" }));
+    tap.publish("c4", { type: "delta", text: "One. Two" });
+    await tick();
+    t.worker.chunk(24000 * 5);
+    t.mic(9000, 16); // 0.51 s over the Engine
+    await t.flush();
+    expect(t.out).toContainEqual({ type: "barge_in" });
+    tap.publish("c4", { type: "delta", text: ". Three. " });
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["One."]);
+  });
+
+  test("without a link the whole reply is spoken after speak, as before", async () => {
+    const t = await turnReady(new ReplyTap());
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: t.id, text: "A. B." }));
+    await tick();
+    t.worker.finishTts();
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["A.", "B."]);
+  });
+});
+
+describe("VoiceHub — prewarm", () => {
+  test("loads the chosen models at start and then idles out", async () => {
+    const worker = new FakeWorker();
+    let built = 0;
+    const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, stt: "parakeet-tdt-0.6b-v3" };
+    const hub = new VoiceHub({ createWorker: () => (built++, worker), idleMs: 0, settings: () => settings });
+    try {
+      await hub.prewarm();
+      expect(built).toBe(1);
+      expect(worker.loads).toEqual([{ stt: "parakeet-tdt-0.6b-v3", tts: settings.tts }]);
+      expect(hub.stats().workerPid).toBeUndefined(); // idleMs 0: killed right after
+    } finally {
+      hub.stop();
+    }
+  });
+
+  test("a disabled hub does not spawn anything", async () => {
+    let built = 0;
+    const hub = new VoiceHub({ enabled: false, createWorker: () => (built++, new FakeWorker()) });
+    try {
+      await hub.prewarm();
+      expect(built).toBe(0);
+    } finally {
+      hub.stop();
+    }
+  });
+
+  test("prewarm is on by default and off with AGENTIC_VOICE_PREWARM=0", () => {
+    expect(voiceHubOptionsFromEnv({ AGENTIC_VOICE: "1" }).prewarm).toBe(true);
+    expect(voiceHubOptionsFromEnv({ AGENTIC_VOICE: "1", AGENTIC_VOICE_PREWARM: "0" }).prewarm).toBe(false);
   });
 });

@@ -16,7 +16,8 @@ import {
   type SpokenLang,
   type VoiceState,
 } from "@agentic/voice-wire";
-import { detectLang, speakableSentences } from "./text.js";
+import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
+import { detectLang, MAX_SPOKEN_SENTENCES, SentenceStream, speakableSentences } from "./text.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
 
@@ -47,11 +48,29 @@ export interface VoiceSessionDeps {
   now?: () => number;
   bargeIn?: boolean;
   newId?: () => string;
+  /** The brain's reply text while it streams (turn_link): speech starts at the first sentence. */
+  replies?: ReplyTap;
 }
 
 type Phase = "off" | "loading" | "active" | "error";
 
-type SpeechJob = { turnId: string; cancelled: boolean; stream: TtsStream | undefined };
+/**
+ * One spoken reply. Sentences are queued as they become known (streamed reply text, then the
+ * final `speak`); a single pump speaks them in order. `ended`: no more sentences will come.
+ */
+type SpeechJob = {
+  turnId: string;
+  cancelled: boolean;
+  stream: TtsStream | undefined;
+  queue: string[];
+  /** Every sentence queued so far (spoken or waiting), to skip repeats from the final text. */
+  said: string[];
+  ended: boolean;
+  wake: (() => void) | undefined;
+};
+
+/** A turn's streamed reply text, before (and while) it is spoken. */
+type ReplyLink = { turnId: string; splitter: SentenceStream; unsubscribe: () => void; dead: boolean };
 
 export class VoiceSession {
   private readonly deps: VoiceSessionDeps;
@@ -67,6 +86,7 @@ export class VoiceSession {
   private offWorkerEvents: (() => void) | undefined;
   private taker: TurnTaker | undefined;
   private speech: SpeechJob | undefined;
+  private link: ReplyLink | undefined;
   private playbackTimer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
 
@@ -90,8 +110,11 @@ export class VoiceSession {
       case "mute":
         this.setMuted(msg.muted);
         return;
+      case "turn_link":
+        this.linkReply(msg.turn_id, msg.client_session_id);
+        return;
       case "speak":
-        void this.speak(msg.turn_id, msg.text);
+        this.speakFinal(msg.turn_id, msg.text);
         return;
       case "playback_stopped":
         this.cancelSpeech();
@@ -187,6 +210,7 @@ export class VoiceSession {
         onRetract: (id) => this.deps.send({ type: "turn_retracted", turn_id: id }),
         onBargeIn: () => {
           this.cancelSpeech();
+          this.unlink();
           this.deps.send({ type: "barge_in" });
         },
         onError: (code, message) => this.fail(new Error(message), code),
@@ -205,6 +229,7 @@ export class VoiceSession {
   private stop(): void {
     this.gen++;
     this.cancelSpeech();
+    this.unlink();
     if (this.playbackTimer) clearTimeout(this.playbackTimer);
     this.playbackTimer = undefined;
     this.offWorkerEvents?.();
@@ -244,20 +269,94 @@ export class VoiceSession {
 
   // ── speech ───────────────────────────────────────────────────────────
 
-  private async speak(turnId: string, text: string): Promise<void> {
+  /**
+   * The overlay sent this turn's brain session to the daemon: follow its reply text and start
+   * speaking at the first finished sentence. A newer link replaces an older one.
+   */
+  private linkReply(turnId: string, clientSessionId: string): void {
+    const replies = this.deps.replies;
+    if (!replies || this.phase !== "active") return;
+    this.unlink();
+    const link: ReplyLink = { turnId, splitter: new SentenceStream(), unsubscribe: () => undefined, dead: false };
+    this.link = link;
+    link.unsubscribe = replies.subscribe(clientSessionId, (ev) => this.onReplyText(link, ev));
+  }
+
+  private onReplyText(link: ReplyLink, ev: ReplyTextEvent): void {
+    if (link.dead || this.link !== link) return;
+    const sentences =
+      ev.type === "delta" ? link.splitter.push(ev.text) : ev.type === "round_end" ? link.splitter.endRound() : [];
+    if (ev.type === "done") {
+      this.unlink(); // the final `speak` ends the job
+      return;
+    }
+    if (sentences.length === 0) return;
+    const job = this.speech?.turnId === link.turnId ? this.speech : this.startJob(link.turnId);
+    if (!job) {
+      this.unlink(); // retracted or superseded: this reply is never spoken
+      return;
+    }
+    this.enqueue(job, sentences);
+  }
+
+  private unlink(): void {
+    const link = this.link;
+    if (!link) return;
+    link.dead = true;
+    link.unsubscribe();
+    this.link = undefined;
+  }
+
+  /** The whole reply (overlay `speak`): speak what the stream has not said yet, then finish. */
+  private speakFinal(turnId: string, text: string): void {
+    if (this.link?.turnId === turnId) this.unlink();
+    let job: SpeechJob | undefined = this.speech?.turnId === turnId ? this.speech : undefined;
+    if (!job) {
+      job = this.startJob(turnId);
+      if (!job) return;
+    }
+    const room = MAX_SPOKEN_SENTENCES - job.said.length;
+    const rest = speakableSentences(text).filter((s) => !job.said.includes(s));
+    this.enqueue(job, rest.slice(0, Math.max(0, room)));
+    job.ended = true;
+    job.wake?.();
+  }
+
+  /** Starts speaking a turn's reply, or undefined if that turn may not speak (unknown, retracted, interrupted). */
+  private startJob(turnId: string): SpeechJob | undefined {
     const taker = this.taker;
     const worker = this.worker;
-    if (this.phase !== "active" || !taker || !worker) return;
-    // Unknown, retracted or interrupted turn: its reply is not spoken (no speak_started is sent).
-    if (!taker.beginReply(turnId)) return;
+    if (this.phase !== "active" || !taker || !worker) return undefined;
+    if (!taker.beginReply(turnId)) return undefined;
     this.cancelSpeech();
-    const lang: SpokenLang = this.replyLang !== "auto" ? this.replyLang : (this.sessionLang ?? detectLang(text));
-    const job: SpeechJob = { turnId, cancelled: false, stream: undefined };
+    const job: SpeechJob = { turnId, cancelled: false, stream: undefined, queue: [], said: [], ended: false, wake: undefined };
     this.speech = job;
-    this.deps.send({ type: "speak_started", turn_id: turnId, lang });
+    void this.pump(job, taker, worker);
+    return job;
+  }
+
+  private enqueue(job: SpeechJob, sentences: string[]): void {
+    if (job.cancelled || job.ended || sentences.length === 0) return;
+    job.queue.push(...sentences);
+    job.said.push(...sentences);
+    job.wake?.();
+  }
+
+  private async pump(job: SpeechJob, taker: TurnTaker, worker: VoiceWorker): Promise<void> {
+    let lang: SpokenLang | undefined;
     try {
-      for (const sentence of speakableSentences(text)) {
+      for (;;) {
+        while (job.queue.length === 0 && !job.ended && !job.cancelled) {
+          await new Promise<void>((r) => (job.wake = r));
+          job.wake = undefined;
+        }
         if (job.cancelled) break;
+        const sentence = job.queue.shift();
+        if (sentence === undefined) break; // ended and drained
+        if (!lang) {
+          lang = this.replyLang !== "auto" ? this.replyLang : (this.sessionLang ?? detectLang(sentence));
+          this.deps.send({ type: "speak_started", turn_id: job.turnId, lang });
+        }
         job.stream = worker.tts(sentence, lang, (pcm) => {
           if (job.cancelled || this.closed) return;
           for (let i = 0; i < pcm.length; i += SPEECH_FRAME_SAMPLES) {
@@ -276,10 +375,11 @@ export class VoiceSession {
         this.deps.send({ type: "voice_error", code: "tts_failed", message });
       }
     } finally {
+      job.cancelled = true; // a late sentence for a failed job is dropped
       if (this.speech === job) this.speech = undefined;
       if (!this.closed) {
-        taker.endReply(turnId);
-        this.deps.send({ type: "speak_done", turn_id: turnId });
+        taker.endReply(job.turnId);
+        this.deps.send({ type: "speak_done", turn_id: job.turnId });
         this.schedulePlaybackTick();
       }
     }
@@ -290,6 +390,7 @@ export class VoiceSession {
     if (!job) return;
     job.cancelled = true;
     job.stream?.cancel();
+    job.wake?.();
     this.speech = undefined;
   }
 

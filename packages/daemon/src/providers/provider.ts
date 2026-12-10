@@ -1,3 +1,4 @@
+import type { ReplyTextEvent } from "../voice/reply-tap.js";
 import type { Envelope } from "@agentic/protocol";
 
 /**
@@ -71,6 +72,11 @@ export type ProviderResult =
  */
 export interface AdvanceHooks {
   emitEarly?: (envelope: Envelope) => void;
+  /**
+   * The reply text as the model streams it (voice: speak the first sentence early). In-process
+   * only; never sent to the overlay. Providers that do not stream may ignore it.
+   */
+  onReplyText?: (ev: ReplyTextEvent) => void;
 }
 
 export interface AgentProvider {

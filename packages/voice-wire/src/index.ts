@@ -142,7 +142,19 @@ export const BridgeStatus = z.object({
   connected: z.boolean(),
 });
 
+// ── ending by voice (spec voice-end-conversation, additive) ─────────────────
+
+/**
+ * The user asked to end the conversation ("ok, that's all, thanks", "close", in any language) and
+ * the brain called its `end_conversation` tool. Sent once, after the goodbye's last audio frame;
+ * the daemon has stopped listening. The overlay lets queued audio finish playing, then ends voice
+ * as if the user had pressed the hotkey (the pill hides). An overlay that does not know this type
+ * ignores it and stays on (the daemon then hears nothing until the next voice_start).
+ */
+export const VoiceEnd = z.object({ type: z.literal("voice_end"), reason: z.literal("user_asked") });
+
 export const ServerMessage = z.discriminatedUnion("type", [
+  VoiceEnd,
   BridgeTurn,
   BridgeStatus,
   VoiceStateMsg,

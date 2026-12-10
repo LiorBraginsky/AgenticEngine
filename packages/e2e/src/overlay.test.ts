@@ -107,8 +107,8 @@ describe("settings: keyboard shortcuts", () => {
     await s.locator('select[name="usage"]').selectOption("voice");
     await waitFor("usage saved", () => settingsJson(e).usage === "voice" || undefined);
     // Live bug (PR 199): the palette shortcut was released in this mode, so nothing opened Engine.
-    // The section re-renders after the save: wait until it shows voice-only, then check.
-    await waitFor("the voice-only view", async () => (await s.locator('select[name="usage"]').inputValue()) === "voice" || undefined);
+    // The section re-renders after the save: wait until it shows Talk, then check.
+    await waitFor("the Talk view", async () => (await s.locator('select[name="usage"]').inputValue()) === "voice" || undefined);
     await s.locator('[data-hotkey="palette"]').waitFor();
     expect(await s.locator('[data-hotkey="palette"]').isEnabled()).toBe(true);
     expect(await s.locator('[data-hotkey-off="palette"]').count()).toBe(0);

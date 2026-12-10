@@ -40,11 +40,19 @@ export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbac
   // voice is on. Changing the main way swaps the two shortcuts (the main one follows it) and
   // Talk turns voice on (usage.ts withMainWay).
   const inUse = boundHotkeys(draft.voice.enabled);
-  const main = select("usage", MAIN_WAY_OPTIONS, mainWayOf(draft.usage, draft.voice.enabled), (v) => {
+  const way = mainWayOf(draft.usage);
+  const main = select("usage", MAIN_WAY_OPTIONS, way, (v) => {
     const u = parseMainWay(v);
     if (u !== undefined) cb.edit((d) => { Object.assign(d, withMainWay(d, u)); });
   });
-  const useField = field("Main way", main, "Your main shortcut opens it. Both ways always work.");
+  // Talk with voice turned off later: the main shortcut is the voice one, so nothing answers it.
+  const dead = way === "voice" && !draft.voice.enabled;
+  const useField = field(
+    "Main way",
+    main,
+    dead ? "Voice is off, so your main shortcut does nothing. Turn voice on (Voice tab) or pick Type." : "Your main shortcut opens it. Both ways always work.",
+  );
+  if (dead) useField.dataset["mainOff"] = "true";
   const rows = ROWS.map((row) => {
     const problem = h("span", { className: "hint error", attrs: { "data-hotkey-problem": row.id } });
     const note = ui.hotkeyNotes[row.id];

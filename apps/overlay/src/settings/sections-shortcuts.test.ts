@@ -120,15 +120,26 @@ test("'Main way' is Talk or Type; the main shortcut follows it and Talk turns vo
   expect(kb.host.querySelector("[data-hotkey-off]")).toBeNull();
 });
 
-test("an older engine without usage, or the old \"both\", shows Talk when voice is on", () => {
+test("an older engine without usage, or the old \"both\", shows Type whether voice is on or off", () => {
   const draft = { ...sampleView().settings };
   delete draft.usage;
   draft.voice = { ...draft.voice, enabled: true };
   const m = mount(draft);
-  expect(m.host.querySelector<HTMLSelectElement>("select[name=usage]")!.value).toBe("voice");
+  expect(m.host.querySelector<HTMLSelectElement>("select[name=usage]")!.value).toBe("keyboard");
   expect(m.host.querySelector("[data-hotkey-off]")).toBeNull();
-  const both = mount({ ...draft, usage: "both", voice: { ...draft.voice, enabled: false } });
-  expect(both.host.querySelector<HTMLSelectElement>("select[name=usage]")!.value).toBe("keyboard");
+  for (const enabled of [true, false]) {
+    const both = mount({ ...draft, usage: "both", voice: { ...draft.voice, enabled } });
+    expect(both.host.querySelector<HTMLSelectElement>("select[name=usage]")!.value).toBe("keyboard");
+  }
+});
+
+test("Talk with voice turned off says the main shortcut does nothing", () => {
+  const draft = { ...sampleView().settings, usage: "voice" as const };
+  draft.voice = { ...draft.voice, enabled: false };
+  const m = mount(draft);
+  expect(m.host.querySelector("[data-main-off]")?.textContent).toContain("Voice is off, so your main shortcut does nothing.");
+  const on = mount({ ...draft, voice: { ...draft.voice, enabled: true } });
+  expect(on.host.querySelector("[data-main-off]")).toBeNull();
 });
 
 test("with voice off, the voice shortcut says it is off (the shell does not take PageUp from other apps)", () => {

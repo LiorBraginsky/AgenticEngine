@@ -236,7 +236,10 @@ void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
       wait: (ms) => new Promise((r) => setTimeout(r, ms)),
     },
     choice,
-  );
+  ).then((saved) => {
+    // Not silent: the picks are lost (Engine refused them, or never came up). No values logged.
+    if (!saved && generation === usageGeneration) console.warn("onboarding: main way and shortcuts were not saved");
+  });
 });
 
 // The widget (onboarding) or the settings window changed the choice. The settings window

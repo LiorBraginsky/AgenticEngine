@@ -53,10 +53,10 @@ test("Continue never writes a main way: only a click is a pick", () => {
   let done: OnboardingResult | undefined;
   const h = renderOnboarding(host, { presence: DEFAULT_PRESENCE }, { onDone: (r) => { done = r; } });
   click(host, ".ob-next");
-  // The Engine's default ("both") with voice not known yet reads as Type.
+  // The Engine's default ("both") reads as Type, whether voice is on or not.
   expect(checked(host, "keyboard")).toBe("true");
   h.setSettings({ usage: "both", voiceOn: true });
-  expect(checked(host, "voice")).toBe("true");
+  expect(checked(host, "keyboard")).toBe("true");
   for (let i = 1; i < ONBOARDING_STEPS; i++) click(host, ".ob-next");
   expect(done).toEqual({ pref: DEFAULT_PRESENCE });
 });
@@ -136,8 +136,8 @@ test("a shortcut is changed right on the card: click it, press keys; the card is
   press(host, "voice", { code: "KeyJ", altKey: true });
   expect(ways(host)).toEqual([["voice", "⌥J", false], ["keyboard", "⌘⇧Space", true]]);
   click(host, ".ob-skip");
-  // Only the changed shortcut, and no main way (none was picked).
-  expect(done).toEqual({ pref: DEFAULT_PRESENCE, hotkeys: { voice: "Alt+J" } });
+  // The whole pair as shown (main writes both), and no main way (none was picked).
+  expect(done).toEqual({ pref: DEFAULT_PRESENCE, hotkeys: { palette: "CommandOrControl+Shift+Space", voice: "Alt+J" } });
 });
 
 test("a shortcut: bare PageUp only for voice, Escape cancels, the other shortcut's keys are refused", () => {
@@ -169,7 +169,7 @@ test("a shortcut changed after switching the main way swaps along when switching
   expect(ways(host)).toEqual([["voice", "⌘⇧Space", true], ["keyboard", "⌥K", false]]);
   click(host, '.ob-mode[data-usage="keyboard"]');
   expect(ways(host)).toEqual([["voice", "⌥K", false], ["keyboard", "⌘⇧Space", true]]);
-  expect(h.result().hotkeys).toEqual({ voice: "Alt+K" });
+  expect(h.result().hotkeys).toEqual({ palette: "CommandOrControl+Shift+Space", voice: "Alt+K" });
 });
 
 test("a shortcut changed here survives the Engine's settings arriving later", () => {
@@ -180,7 +180,32 @@ test("a shortcut changed here survives the Engine's settings arriving later", ()
   press(host, "voice", { code: "KeyJ", altKey: true });
   h.setSettings({ hotkeys: { palette: "Alt+K", voice: "F5" } });
   expect(ways(host).map((w) => w[1])).toEqual(["⌥J", "⌥K"]);
-  expect(h.result().hotkeys).toEqual({ voice: "Alt+J" });
+  expect(h.result().hotkeys).toEqual({ palette: "Alt+K", voice: "Alt+J" });
+});
+
+test("review: a shortcut recorded before the Engine's settings arrive stays on the card it was recorded on", () => {
+  const host = makeHost();
+  const h = renderOnboarding(host, { presence: DEFAULT_PRESENCE }, { onDone: () => {} });
+  click(host, ".ob-next");
+  click(host, '.ob-mode[data-usage="voice"]');
+  click(host, '.ob-key[data-hotkey="voice"]');
+  press(host, "voice", { code: "KeyJ", altKey: true });
+  // Late: the Engine says the stored way is already Talk.
+  h.setSettings({ usage: "voice", voiceOn: true, hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" } });
+  expect(ways(host)).toEqual([["voice", "⌥J", true], ["keyboard", "⌥⇧Space", false]]);
+  expect(h.result().hotkeys).toEqual({ palette: "Alt+Shift+Space", voice: "Alt+J" });
+});
+
+test("review: an invalid-key message goes away when recording is cancelled", () => {
+  const host = makeHost();
+  renderOnboarding(host, init, { onDone: () => {} });
+  click(host, ".ob-next");
+  click(host, '.ob-key[data-hotkey="palette"]');
+  press(host, "palette", { code: "PageUp" });
+  expect(host.querySelector('.ob-way[data-usage="keyboard"] .ob-problem')).not.toBeNull();
+  press(host, "palette", { code: "Escape" });
+  expect(host.querySelector('.ob-way[data-usage="keyboard"] .ob-problem')).toBeNull();
+  expect(host.querySelector('.ob-way[data-usage="keyboard"] .ob-mode-blurb')?.textContent).toBe("Command window");
 });
 
 test("look step: pick a presence, preview follows, Start saves it", () => {

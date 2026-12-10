@@ -29,8 +29,9 @@ export interface OnboardingInit {
   presence: PresencePref;
   /**
    * The stored mode, shown as a main way (usage.ts mainWayOf) until setSettings brings the
-   * Engine's. Only choosing a radio (click, or arrow keys as in any radio group) is a pick:
-   * Continue and Skip write nothing, so a default never turns voice on.
+   * Engine's. Only choosing a radio (click, or arrow keys as in any radio group) is a pick, and
+   * only recording a shortcut changes one: Continue and Skip hand over just those, so a default
+   * never turns voice on.
    */
   usage?: UsageMode;
   hotkeys?: Readonly<Record<HotkeyId, string>>;
@@ -140,27 +141,28 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   let voiceOn: boolean | undefined;
   /** The Engine's shortcuts (defaults until they arrive), for the stored main way. */
   let engineKeys: Record<HotkeyId, string> = { ...DEFAULT_HOTKEYS, ...init.hotkeys };
-  /** Shortcuts recorded here, for the stored main way: they win over the Engine's. */
-  const edits: Partial<Record<HotkeyId, string>> = {};
+  /** Shortcuts recorded here, as shown (for shownWay): they win over the Engine's. */
+  let edits: Partial<Record<HotkeyId, string>> = {};
   const problems: Partial<Record<HotkeyId, string>> = {};
   /** After a radio pick by keyboard, put focus back on the picked radio once redrawn. */
   let refocus: string | undefined;
-  const storedWay = (): MainWay => mainWayOf(stored, voiceOn ?? false);
+  const storedWay = (): MainWay => mainWayOf(stored);
   const shownWay = (): MainWay => way ?? storedWay();
   /** Another main way than the stored one: the shortcuts are shown swapped (Lior 2026-12-10). */
   const swapped = (): boolean => shownWay() !== storedWay();
-  const hotkeys = (): Record<HotkeyId, string> => {
-    const base = { ...engineKeys, ...edits };
-    return swapped() ? swapHotkeys(base) : paletteNotBare(base);
-  };
+  const hotkeys = (): Record<HotkeyId, string> =>
+    paletteNotBare({ ...(swapped() ? swapHotkeys(engineKeys) : engineKeys), ...edits });
+  /**
+   * The pair as shown, whole, when it differs from the Engine's: main writes both, so a stale
+   * copy of the Engine's keys can never leave the two on one key after the merge.
+   */
   const result = (): OnboardingResult => {
     const shown = hotkeys();
-    const diff: Partial<Record<HotkeyId, string>> = {};
-    for (const id of ["palette", "voice"] as const) if (shown[id] !== engineKeys[id]) diff[id] = shown[id];
+    const differs = shown.palette !== engineKeys.palette || shown.voice !== engineKeys.voice;
     return {
       pref,
       ...(way !== undefined ? { usage: way } : {}),
-      ...(Object.keys(diff).length > 0 ? { hotkeys: diff } : {}),
+      ...(differs ? { hotkeys: shown } : {}),
     };
   };
 
@@ -179,8 +181,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       problems[id] = `${formatAccelerator(acc)} is already ${SHORTCUT_NAMES[other]}.`;
     } else {
       delete problems[id];
-      // Kept for the stored main way, so switching the way back and forth swaps it along.
-      edits[swapped() ? other : id] = acc;
+      edits = { ...edits, [id]: acc };
     }
     refocus = `.ob-key[data-hotkey="${id}"]`;
     draw();
@@ -213,13 +214,17 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
         allowBare: w.hotkey === "voice",
         recordingText: "Press keys… (Esc)",
         onRecorded: (acc) => record(w.hotkey, acc),
+        // Shown while recording only; the card's own text comes back when it ends.
         onInvalid: (reason) => { blurb.textContent = reason; blurb.classList.add("ob-problem"); cb.onRender?.(); },
+        onCancel: () => { draw(); },
       });
       container.append(b, key);
       return { value: w.way, node: b, container };
     });
     body.appendChild(
       radioGroup("ob-modes", "How will you mostly use me?", items, current, ({ value }) => {
+        // A shortcut recorded here moves with its key, like the rest (swapHotkeys).
+        if (value !== current) edits = { ...(edits.voice !== undefined ? { palette: edits.voice } : {}), ...(edits.palette !== undefined ? { voice: edits.palette } : {}) };
         way = value;
         refocus = `.ob-mode[data-usage="${value}"]`;
         draw();

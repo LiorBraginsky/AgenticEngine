@@ -404,7 +404,7 @@ async function loadOnboardingSettings(): Promise<void> {
     if (r.kind === "unreachable") continue;
     if (r.kind !== "ok") return;
     const { usage, hotkeys, voice } = r.view.settings;
-    // Show what the shell binds now (the stored mode); the card notes when voice is off.
+    // The stored main way and shortcuts; the Talk card notes when voice is off.
     onboarding?.setSettings({ usage: parseUsage(usage) ?? DEFAULT_USAGE, voiceOn: voice.enabled, ...(hotkeys ? { hotkeys } : {}) });
     return;
   }

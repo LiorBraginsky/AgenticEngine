@@ -8,8 +8,9 @@ shortcuts) and added: **the main hotkey follows the main way** (main = Talk → 
 the window gets the other shortcut).
 
 - **Lane: light** (agent-chosen). The daemon schema is untouched (`usage` still parses
-  keyboard | voice | both); the overlay writes only keyboard | voice. Old "both" reads as Talk
-  when voice is on, else Type (`mainWayOf`).
+  keyboard | voice | both); the overlay writes only keyboard | voice. Old "both" (and a missing
+  value) reads as **Type**, whether voice is on or not: its keys are the Type layout (⌘⇧Space opens
+  the window), and the rule is "the main shortcut opens the main way" (`mainWayOf`; review fix).
 - **Hotkey binding no longer reads `usage`** (hotkeys.rs `plan(voice_enabled)`): palette always,
   voice whenever voice is on. A main way never takes a hotkey away.
 - **Changing the main way swaps the two shortcuts** (`swapHotkeys`), in onboarding and in
@@ -17,7 +18,13 @@ the window gets the other shortcut).
   window gets ⌥⇧Space (`SECONDARY_PALETTE`; ⌘⇧Space if voice already holds ⌥⇧Space). Switching
   back gives voice ⌥⇧Space, not PageUp (one less magic rule; Lior can rebind).
 - **Talk turns voice on** in onboarding and now in Settings too (otherwise the main shortcut would
-  do nothing). Type leaves voice as it was.
+  do nothing). Type leaves voice as it was, so trying Talk in Settings and going back leaves voice
+  on: a deliberate change from the old "trying modes never leaves voice on" (the reviewer flagged
+  it; the mic permission prompt is still only at first use). If voice is later turned off while
+  Talk is main, Settings says the main shortcut does nothing and how to fix it.
+- Onboarding sends the whole shown pair of shortcuts when either differs (not a diff), so a stale
+  copy of the Engine's keys can't leave both on one key; a refused or never-saved pick is logged
+  (console.warn, no values).
 - Onboarding sends main only what changed (`{ usage?, hotkeys? }` on `usage-chosen`); main writes
   through the daemon (which validates the accelerators) and asks the shell to re-apply hotkeys.
 

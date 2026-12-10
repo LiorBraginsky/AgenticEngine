@@ -1,9 +1,9 @@
 /**
  * Main way to use the Engine (onboarding ONB-04): Talk (quick voice pill) or Type (command
  * window). Stored in the Engine's settings as `usage` ("voice" | "keyboard"; the old "both" is
- * still read, see mainWayOf). The main way is a preference, not a lock: the shell binds the
- * palette hotkey always and the voice hotkey whenever voice is on, whatever the main way
- * (hotkeys.rs plan). Picking Talk turns voice on.
+ * still read, see mainWayOf). The main way locks nothing: the shell binds the palette hotkey
+ * always and the voice hotkey whenever voice is on (hotkeys.rs plan). The main shortcut opens the
+ * main way, so changing it swaps the two shortcuts (swapHotkeys). Picking Talk turns voice on.
  *
  * Runtime state shared (gate 2): settings.usage, settings.hotkeys and settings.voice.enabled in
  * the daemon, the shell's bound hotkeys. The widget (onboarding) only reads settings; it hands
@@ -30,12 +30,12 @@ export function parseMainWay(x: unknown): MainWay | undefined {
 }
 
 /**
- * The main way as stored. "both" (the old third choice, and the Engine's default) reads as
- * Talk when voice is on, else Type: that is what the user saw happen.
+ * The main way as stored. "both" (the old third choice, and the Engine's default) and a missing
+ * value read as Type: their shortcuts are the Type layout (⌘⇧Space opens the window), and the
+ * main shortcut must open the main way.
  */
-export function mainWayOf(usage: UsageMode | undefined, voiceOn: boolean): MainWay {
-  if (usage === "voice" || usage === "keyboard") return usage;
-  return voiceOn ? "voice" : "keyboard";
+export function mainWayOf(usage: UsageMode | undefined): MainWay {
+  return usage === "voice" ? "voice" : "keyboard";
 }
 
 /**
@@ -74,7 +74,7 @@ export function paletteNotBare(h: Readonly<Record<HotkeyId, string>>): Record<Ho
  * voice on, so the main shortcut always does something. Same way again: unchanged.
  */
 export function withMainWay(s: EngineSettings, way: MainWay): EngineSettings {
-  const from = mainWayOf(s.usage, s.voice.enabled);
+  const from = mainWayOf(s.usage);
   if (from === way) return { ...s, usage: way };
   const hotkeys = swapHotkeys({ ...DEFAULT_HOTKEYS, ...s.hotkeys });
   return { ...s, usage: way, hotkeys, voice: { ...s.voice, enabled: s.voice.enabled || way === "voice" } };

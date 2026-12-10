@@ -18,12 +18,19 @@ test("both hotkeys are bound whenever voice is on, whatever the main way (hotkey
   expect(boundHotkeys(false)).toEqual(["palette"]); // PageUp stays free for other apps while voice is off
 });
 
-test("mainWayOf: keyboard and voice as stored; the old \"both\" follows whether voice is on", () => {
-  expect(mainWayOf("keyboard", true)).toBe("keyboard");
-  expect(mainWayOf("voice", false)).toBe("voice");
-  expect(mainWayOf("both", true)).toBe("voice");
-  expect(mainWayOf("both", false)).toBe("keyboard");
-  expect(mainWayOf(undefined, true)).toBe("voice");
+test("mainWayOf: voice is Talk; keyboard, the old \"both\" and nothing are Type (their keys are the Type layout)", () => {
+  expect(mainWayOf("voice")).toBe("voice");
+  expect(mainWayOf("keyboard")).toBe("keyboard");
+  expect(mainWayOf("both")).toBe("keyboard");
+  expect(mainWayOf(undefined)).toBe("keyboard");
+});
+
+test("review: from the old \"both\" with voice on, picking Type swaps nothing (⌘⇧Space keeps the window)", () => {
+  const both = { ...base, usage: "both" as const, voice: { ...base.voice, enabled: true } };
+  const t = withMainWay(both, "keyboard");
+  expect(t.hotkeys).toEqual(both.hotkeys);
+  expect(t.usage).toBe("keyboard");
+  expect(withMainWay(both, "voice").hotkeys?.voice).toBe("CommandOrControl+Shift+Space");
 });
 
 test("parseUsage accepts only known modes", () => {

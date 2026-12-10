@@ -20,6 +20,8 @@ export interface RecorderOptions {
   onInvalid: (reason: string) => void;
   /** Recording began (e.g. clear an old problem). */
   onStart?: () => void;
+  /** Ended with no new shortcut (Escape, or focus left). */
+  onCancel?: () => void;
 }
 
 /** The one recorder that is listening, if any: starting another stops it (WebKit never blurs it). */
@@ -36,7 +38,7 @@ export function attachRecorder(b: HTMLButtonElement, opts: RecorderOptions): voi
     e.stopImmediatePropagation();
     const r = acceleratorFromKey(e, opts.allowBare);
     if (r.kind === "pending") return;
-    if (r.kind === "cancel") return stop();
+    if (r.kind === "cancel") return cancel();
     if (r.kind === "invalid") return opts.onInvalid(r.reason);
     stop();
     opts.onRecorded(r.accelerator);
@@ -61,5 +63,9 @@ export function attachRecorder(b: HTMLButtonElement, opts: RecorderOptions): voi
     b.focus();
     b.ownerDocument.addEventListener("keydown", onKey, true);
   });
-  b.addEventListener("blur", () => { if (recording) stop(); });
+  const cancel = (): void => {
+    stop();
+    opts.onCancel?.();
+  };
+  b.addEventListener("blur", () => { if (recording) cancel(); });
 }

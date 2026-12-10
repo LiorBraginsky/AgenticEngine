@@ -51,6 +51,7 @@ import { BRIDGE_WS_PATH } from "./bridge/wire.js";
 import { HeadlessClaudeCode } from "./bridge/headless.js";
 import { ClaudeCodeTool } from "./bridge/claude-code-tool.js";
 import type { EngineToolPort } from "./providers/engine-tools.js";
+import { EndConversationTool } from "./voice/end-conversation-tool.js";
 import { createBrainProvider } from "./providers/brain-provider.js";
 import type { ModelClient } from "./models/types.js";
 import { ApprovalHost, quietWhileAsking, VoiceApprovals, writeApproveMcpConfig, type Decision } from "./bridge/approvals.js";
@@ -223,7 +224,8 @@ export function startDaemon(
   const connectorsDeps = { tokenStore, store: connectorStore, manager: connectorManager, openLink: opts.openLink ?? openLinkMacOS };
   const env = opts.env ?? Bun.env;
   // engine-claude-code-tool: Engine's own tools, filled in once the Claude Code runner exists below.
-  const engineTools: { claudeCode?: ClaudeCodeTool } = {};
+  // voice-end-conversation: end_conversation joins them once the VoiceHub exists.
+  const engineTools: { claudeCode?: ClaudeCodeTool; endConversation?: EndConversationTool } = {};
   // Rituals, commitments and background prep (spec rituals-and-commitments).
   const ritualStore = new SqliteRitualStore({ dataDir });
   const ritualsNow = opts.ritualsNow ?? Date.now;
@@ -251,7 +253,11 @@ export function startDaemon(
     ...(opts.ritualsTickMs !== undefined ? { tickMs: opts.ritualsTickMs } : {}),
   });
   const ritualsDeps = { store: ritualStore, tokenStore, onChange: kickPrep, now: ritualsNow };
-  const enginePlanes = (): EngineToolPort[] => [...(engineTools.claudeCode ? [engineTools.claudeCode] : []), ritualTools];
+  const enginePlanes = (): EngineToolPort[] => [
+    ...(engineTools.claudeCode ? [engineTools.claudeCode] : []),
+    ...(engineTools.endConversation ? [engineTools.endConversation] : []),
+    ritualTools,
+  ];
   const engineToolPort: EngineToolPort = {
     tools: () => enginePlanes().flatMap((p) => p.tools()),
     handles: (name) => enginePlanes().some((p) => p.handles(name)),
@@ -350,6 +356,7 @@ export function startDaemon(
   );
   claudeCodeBridge.setFallback(headless);
   // engine-claude-code-tool: the brain hands tasks to the same runner; reports are said when quiet.
+  engineTools.endConversation = new EndConversationTool(voiceHub);
   engineTools.claudeCode = new ClaudeCodeTool({ runner: headless, voice: voiceHub, questionWaiting: () => voiceApprovals.waiting });
   // voice latency: load the voice models at start instead of on the first mic click.
   if (voiceHub.enabled && voiceOpts.prewarm) void voiceHub.prewarm();
@@ -592,6 +599,7 @@ export function startDaemon(
           emitEarly: (env) => send(ws, env, false),
           ...(tapId && voiceHub.enabled ? { onReplyText: (ev: ReplyTextEvent) => replyTap.publish(tapId, ev) } : {}),
           ...(turnThreadId !== undefined && inbound.type === "session_start" ? { threadId: turnThreadId } : {}),
+          ...(tapId ? { clientSessionId: tapId } : {}),
         });
 
         if (!result.ok) {

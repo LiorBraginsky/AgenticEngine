@@ -353,6 +353,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         model,
         untrustedSeen: spoken !== undefined,
         used: new Set(),
+        ...(hooks?.clientSessionId !== undefined ? { clientSessionId: hooks.clientSessionId } : {}),
         ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
       };
       const slice = state?.memoryActionSlice;

@@ -4,13 +4,14 @@
  *   ?view=panel&look=orb|ember|bit|voice-only&text=…&ask=1&answer=0&keys=ArrowDown,cmdk&theme=light|dark
  *   ?view=pill&look=…&state=listening|hearing|thinking|speaking|loading|muted|error&detail=…&theme=light|dark
  *   ?view=ds&theme=light|dark|system   (redesign v1 tokens + base components)
- *   ?view=widget&state=thinking|working|listening|speaking|attention|answer|conversation|app|error|onboarding-0..2
+ *   ?view=widget&theme=light|dark|system&state=thinking|working|listening|speaking|attention|answer|conversation|app|approval|error|cards|onboarding-0..2
+ *     (cards = answer, approval, app and error stacked, as board R-WGT)
  */
 import { mountPresence } from "./presence/render.js";
 import { BUSY_AFTER_MS, initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
 import type { PresencePref } from "./presence/prefs.js";
 import { renderConversation, type Turn } from "./widgets/conversation.js";
-import { renderStatus } from "./widgets/status.js";
+import { OFFLINE_TITLE, renderStatus } from "./widgets/status.js";
 import { renderOnboarding } from "./onboarding/onboarding.js";
 import { mountApp } from "./apps/app-host.js";
 import { createPalette } from "./palette/palette.js";
@@ -19,6 +20,11 @@ import { createPillView, WAVE_BARS } from "./voice/pill-view.js";
 import type { VoiceIndicatorState } from "./voice/voice-controller.js";
 import { mountDsGallery } from "./ui/ds-gallery.js";
 import { applyTheme } from "./ui/ds.js";
+import { isDarkTheme } from "./widgets/card-chrome.js";
+import type { AppPayload } from "@agentic/protocol";
+// Dev page only: the approval card exactly as the daemon builds it (constant HTML + fake input).
+import { approvalCardApp } from "../../../packages/daemon/src/connectors/approval-card.js";
+import { PendingApprovals } from "../../../packages/daemon/src/connectors/approvals.js";
 
 const params = new URLSearchParams(location.search);
 const root = document.getElementById("gallery-root");
@@ -42,6 +48,24 @@ function el(tag: string, attrs: Record<string, string> = {}): HTMLElement {
 const pref = lookPref(params.get("look"));
 const themeParam = params.get("theme");
 const theme = themeParam === "light" || themeParam === "dark" ? themeParam : "system";
+
+const WEATHER_APP: AppPayload = {
+  connector_id: "weather",
+  tool_name: "forecast",
+  title: "Oslo · 3 days",
+  html: "<!doctype html><html><body style='font:14px -apple-system,sans-serif;margin:12px'><b>Oslo</b><p>Thu 2° · Fri -1° · Sat 3°</p></body></html>",
+  csp: { connect_domains: [], resource_domains: [] },
+  tool_input: {},
+  tool_result: {},
+};
+
+const APPROVAL_APP: AppPayload = approvalCardApp(new PendingApprovals().create({
+  threadId: "gallery",
+  connectorId: "notion",
+  connectorName: "Notion",
+  toolName: "create_page",
+  arguments: { title: "Weekly plan", parent: "Work" },
+}))!.app;
 
 const PILL_STATES: readonly VoiceIndicatorState[] = ["loading", "listening", "hearing", "thinking", "speaking", "muted", "error"];
 
@@ -116,6 +140,7 @@ if (params.get("view") === "ds") {
   }
   pal.focus();
 } else {
+  applyTheme(theme);
   const frame = el("div", { class: "g-widget-frame" });
   const host = el("div", { id: "widget-host" });
   const strip = el("div", { id: "presence-strip" });
@@ -160,26 +185,29 @@ if (params.get("view") === "ds") {
       break;
     case "app":
       show(undefined);
-      mountApp(content, {
-        connector_id: "weather",
-        tool_name: "forecast",
-        title: "Oslo · 3-day forecast",
-        html: "<!doctype html><html><body style='font:14px -apple-system,sans-serif;margin:12px'><b>Oslo</b><p>Thu 2° ☁️ · Fri -1° ❄️ · Sat 3° ⛅</p></body></html>",
-        csp: { connect_domains: [], resource_domains: [] },
-        tool_input: {},
-        tool_result: {},
-      }, {
-        api: { callAppTool: async () => ({ ok: false, error: "gallery" }) as never, openLink: async () => ({ ok: false, error: "gallery" }) as never },
-        onDismiss: () => {},
-        onLayoutChange: () => {},
-        screenHeight: () => 900,
-        prefersDark: () => true,
-      });
+      showApp(content, WEATHER_APP);
+      break;
+    case "approval":
+      show(undefined);
+      showApp(content, APPROVAL_APP);
       break;
     case "error":
       show(undefined);
-      renderStatus(content, "error", "Can't reach the Engine. Is the daemon running?");
+      showOffline(content);
       break;
+    case "cards": {
+      // Board R-WGT: answer, approval, MCP app and error, one under the other.
+      show(undefined);
+      content.style.display = "flex";
+      content.style.flexDirection = "column";
+      content.style.gap = "16px";
+      const slot = () => content.appendChild(el("div"));
+      renderConversation(slot(), convo.slice(0, 2), () => {});
+      showApp(slot(), APPROVAL_APP);
+      showApp(slot(), WEATHER_APP);
+      showOffline(slot());
+      break;
+    }
     default: {
       const m = /^onboarding-(\d)$/.exec(state);
       show(undefined);
@@ -188,4 +216,18 @@ if (params.get("view") === "ds") {
       for (let i = 0; i < steps; i++) content.querySelector<HTMLElement>(".ob-next")?.click();
     }
   }
+}
+
+function showApp(host: HTMLElement, app: AppPayload): void {
+  mountApp(host, app, {
+    api: { callAppTool: async () => ({ ok: false, error: "gallery" }) as never, openLink: async () => ({ ok: false, error: "gallery" }) as never },
+    onDismiss: () => {},
+    onLayoutChange: () => {},
+    screenHeight: () => 900,
+    prefersDark: () => isDarkTheme(),
+  });
+}
+
+function showOffline(host: HTMLElement): void {
+  renderStatus(host, "error", OFFLINE_TITLE, { restart: async () => "starting" });
 }

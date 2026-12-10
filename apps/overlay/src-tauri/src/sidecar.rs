@@ -49,6 +49,9 @@ pub struct Sidecar {
     child: Mutex<Option<Child>>,
     /// Set by `stop` before it takes the child: the supervisor must not restart it any more.
     stopping: AtomicBool,
+    /// A supervisor thread is watching the daemon (it may be in a back-off before a restart).
+    /// Claimed with a swap, so at most one supervisor runs and Restart Engine never races it.
+    supervising: AtomicBool,
 }
 
 impl Sidecar {
@@ -205,14 +208,98 @@ fn open_log(data_dir: &Path) -> std::io::Result<File> {
 /// Start the bundled daemon unless one is already listening or this build has none; when we
 /// started it, also watch it and restart it if it crashes.
 pub fn start(app: &tauri::AppHandle) {
-    let Some(child) = spawn_daemon(app) else { return };
-    app.state::<Sidecar>().adopt(child);
+    let state = app.state::<Sidecar>();
+    // One supervisor at a time: if one already watches the daemon, it does the (re)start.
+    if state.supervising.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let Some(child) = spawn_daemon(app) else {
+        state.supervising.store(false, Ordering::SeqCst);
+        return;
+    };
+    state.adopt(child);
     supervise(app.clone());
 }
 
+/// What the "Restart Engine" button on the widget's error card gets back. The webview passes
+/// nothing: the command can only start the same bundled binary `start` would, never stop one.
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum RestartOutcome {
+    /// We (or the supervisor already watching it) are starting the daemon.
+    Starting,
+    /// Something already answers on 127.0.0.1:7777; nothing to do.
+    Running,
+    /// Not ours to start: the app is quitting, or this build bundles no daemon (`tauri dev`).
+    Unavailable,
+    /// We tried to spawn it and it did not start (see daemon.log).
+    Failed,
+}
+
+impl RestartOutcome {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RestartOutcome::Starting => "starting",
+            RestartOutcome::Running => "running",
+            RestartOutcome::Unavailable => "unavailable",
+            RestartOutcome::Failed => "failed",
+        }
+    }
+}
+
+/// What Restart Engine should do, before it does anything (pure, so it is unit-tested).
+/// `None` means: spawn and supervise it now.
+fn restart_decision(stopping: bool, listening: bool, supervising: bool, has_binary: bool) -> Option<RestartOutcome> {
+    if stopping {
+        Some(RestartOutcome::Unavailable)
+    } else if listening {
+        Some(RestartOutcome::Running)
+    } else if supervising {
+        // A supervisor is in its back-off and will restart it itself: do not start a second one.
+        Some(RestartOutcome::Starting)
+    } else if !has_binary {
+        Some(RestartOutcome::Unavailable)
+    } else {
+        None
+    }
+}
+
+/// Restart Engine: start the bundled daemon again after the supervisor gave up (or it stopped).
+pub fn restart(app: &tauri::AppHandle) -> RestartOutcome {
+    let state = app.state::<Sidecar>();
+    let decision = restart_decision(
+        state.stopping.load(Ordering::SeqCst),
+        daemon_listening(Duration::from_millis(300)),
+        state.supervising.load(Ordering::SeqCst),
+        sidecar_binary().is_some(),
+    );
+    if let Some(outcome) = decision {
+        return outcome;
+    }
+    eprintln!("[sidecar] Restart Engine: starting the daemon again");
+    start(app);
+    if state.is_running() || state.supervising.load(Ordering::SeqCst) {
+        RestartOutcome::Starting
+    } else if daemon_listening(Duration::from_millis(300)) {
+        // Another daemon bound 7777 between our probe and the spawn: the Engine is up.
+        RestartOutcome::Running
+    } else {
+        RestartOutcome::Failed
+    }
+}
+
+/// Clears `supervising` when the supervisor thread ends, on every return path.
+struct SupervisingGuard(tauri::AppHandle);
+impl Drop for SupervisingGuard {
+    fn drop(&mut self) {
+        self.0.state::<Sidecar>().supervising.store(false, Ordering::SeqCst);
+    }
+}
+
 /// Restart the daemon after a crash (RestartPolicy), until the app quits or we give up.
+/// The caller has claimed `supervising`; the thread releases it when it ends.
 fn supervise(app: tauri::AppHandle) {
     std::thread::spawn(move || {
+        let _guard = SupervisingGuard(app.clone());
         let mut policy = RestartPolicy::default();
         loop {
             std::thread::sleep(SUPERVISE_EVERY);
@@ -372,6 +459,22 @@ pub fn read_token(path: &Path, wait: Duration, keep_waiting: impl Fn() -> bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restart_engine_decision() {
+        // Quitting wins over everything.
+        assert_eq!(restart_decision(true, false, false, true), Some(RestartOutcome::Unavailable));
+        // A daemon (ours or a dev one) already answers.
+        assert_eq!(restart_decision(false, true, false, true), Some(RestartOutcome::Running));
+        // The supervisor is backing off and will restart it: never a second spawn.
+        assert_eq!(restart_decision(false, false, true, true), Some(RestartOutcome::Starting));
+        // tauri dev: no bundled daemon to start.
+        assert_eq!(restart_decision(false, false, false, false), Some(RestartOutcome::Unavailable));
+        // Down, nobody watching, binary present: spawn it.
+        assert_eq!(restart_decision(false, false, false, true), None);
+        assert_eq!(RestartOutcome::Starting.as_str(), "starting");
+        assert_eq!(RestartOutcome::Failed.as_str(), "failed");
+    }
 
     #[test]
     fn restart_policy_backs_off_then_gives_up() {

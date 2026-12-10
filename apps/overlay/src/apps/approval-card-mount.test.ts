@@ -7,7 +7,8 @@
  */
 import { afterEach, beforeEach, expect, spyOn, test, type Mock } from "bun:test";
 import type { AppPayload } from "@agentic/protocol";
-import { mountApp, type MountedApp } from "./app-host.js";
+import { FIRST_PARTY_CONNECTOR_ID, mountApp, type MountedApp } from "./app-host.js";
+import { ENGINE_CONNECTOR_ID } from "../../../../packages/daemon/src/connectors/naming.js";
 import { APPROVAL_CARD_HTML, approvalCardApp } from "../../../../packages/daemon/src/connectors/approval-card.js";
 import { PendingApprovals } from "../../../../packages/daemon/src/connectors/approvals.js";
 
@@ -86,4 +87,9 @@ test("overlay: mountApp renders the card (CSP meta first, no network), and its t
   await waitFor(() => frameWin.posted.some((m) => (m as Rpc).id === 2));
   expect(appCalls).toEqual([{ connector_id: "engine", tool_name: "approve", arguments: { approval_id: pending.id } }]);
   expect((frameWin.posted.find((m) => (m as Rpc).id === 2) as Rpc).result).toEqual({ content: [{ type: "text", text: "deleted" }] });
+});
+
+test("the overlay's first-party id is the daemon's reserved Engine connector id", () => {
+  expect(FIRST_PARTY_CONNECTOR_ID).toBe(ENGINE_CONNECTOR_ID);
+  expect(app.app.connector_id).toBe(FIRST_PARTY_CONNECTOR_ID);
 });

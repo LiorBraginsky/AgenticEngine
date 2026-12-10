@@ -20,7 +20,9 @@ import { ConnectionManager } from "./ws/connection-manager.js";
 import type { AppPayload, ColorSwatch } from "@agentic/protocol";
 import { HideScheduler } from "./lifecycle/hide-scheduler.js";
 import { statusForEndReason } from "./lifecycle/session-end-reason.js";
-import type { StatusVariant } from "./widgets/status.js";
+import { OFFLINE_TITLE, type StatusVariant } from "./widgets/status.js";
+/** How long the "Engine isn't running" card (with its Restart button) stays up. */
+const OFFLINE_CARD_MS = 12_000;
 import { createPalette } from "./palette/palette.js";
 import { mountVoice, type MountedVoice } from "./voice/mount.js"; // voice:
 import { mountQuickVoice, type QuickVoice } from "./voice/quick-voice-mount.js";
@@ -628,8 +630,12 @@ function submitText(raw: string, onSent?: (clientSessionId: string) => void): Pr
         (err instanceof Error && err.name === "HandshakeTimeoutError") ||
         (err instanceof Error && /timed out/i.test(err.message));
 
+      // No socket to the Engine: the card says so and offers Restart Engine (WP6 error card).
+      const isOffline = err instanceof Error && err.name === "NoConnectionError";
+
       const inlineMessage = isTimeout
         ? "No response — the model is taking too long. Try again."
+        : isOffline ? `${OFFLINE_TITLE}. I'll reconnect on my own.`
         : err instanceof Error ? err.message : String(err);
       if (viaPalette && !answeredInline && lastRenderKind === undefined) palette.failed(inlineMessage);
       if (outcomeInline(route())) {
@@ -645,9 +651,10 @@ function submitText(raw: string, onSent?: (clientSessionId: string) => void): Pr
       } else {
         const msg = err instanceof Error ? err.message : String(err);
         lastRenderKind = "error";
-        emitTo(WIDGET_LABEL, EV_SHOW_STATUS, { variant: "error" satisfies StatusVariant, message: msg }).catch(() => {/* ignore */});
+        emitTo(WIDGET_LABEL, EV_SHOW_STATUS, { variant: "error" satisfies StatusVariant, message: isOffline ? OFFLINE_TITLE : msg, offline: isOffline }).catch(() => {/* ignore */});
         showWidgetWindow().catch(() => {/* ignore */});
-        hideScheduler.scheduleHide(2000, () => { hideWidgetWindow().catch(() => {/* ignore */}); });
+        // The offline card has a button: give the user time to reach it.
+        hideScheduler.scheduleHide(isOffline ? OFFLINE_CARD_MS : 2000, () => { hideWidgetWindow().catch(() => {/* ignore */}); });
       }
       inFlight = false;
       activeCtx = undefined;

@@ -80,6 +80,16 @@ mod tests {
     }
 }
 
+/// "Restart Engine" on the widget's error card: start the bundled daemon again if it is down
+/// and nothing watches it. Takes no input; returns starting | running | unavailable | failed.
+/// Blocking work (a TCP probe, a spawn) runs off the main thread.
+#[tauri::command]
+async fn restart_daemon(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || sidecar::restart(&app).as_str().to_string())
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn hide_panel(window: tauri::Window) {
     let _ = window.hide();
@@ -376,6 +386,7 @@ pub fn run() {
             hide_panel,
             open_window,
             read_auth_token,
+            restart_daemon,
             set_pill_mode,
             set_tray_status,
             voice_muted

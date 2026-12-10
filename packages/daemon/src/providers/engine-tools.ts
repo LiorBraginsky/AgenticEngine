@@ -1,0 +1,36 @@
+/**
+ * Engine's own tools: a fourth tool plane beside memory, connectors and show_app
+ * (spec engine-claude-code-tool). The provider declares them and routes their calls here.
+ */
+import type { ModelClient, ModelToolDef } from "../models/types.js";
+
+/** Extra tool rounds a turn may spend on engine tools (status, then one start). */
+export const ENGINE_CALLS_MAX_PER_TURN = 2;
+
+/** Per-turn state shared by the engine tools of one brain turn. */
+export interface EngineToolTurn {
+  /** The brain model of this turn (tools that need a follow-up model call reuse it). */
+  model: ModelClient;
+  /**
+   * Untrusted text (a connector result, a memory search, a tool report) already reached the model
+   * this turn. Tools that start an agent refuse then: the request may not be the user's.
+   */
+  untrustedSeen: boolean;
+  /** Names of engine tools that already acted this turn (one start per turn). */
+  used: Set<string>;
+}
+
+export interface EngineToolResult {
+  /** The tool_result text for the model. */
+  content: string;
+  /** The content carries untrusted text: later tools of the turn must treat the turn as tainted. */
+  untrusted?: boolean;
+}
+
+export interface EngineToolPort {
+  /** The tools to declare this turn (may change between turns, e.g. once a binary is found). */
+  tools(): ModelToolDef[];
+  handles(name: string): boolean;
+  /** Never throws: a failure is a result the model reads. */
+  call(name: string, input: unknown, turn: EngineToolTurn): Promise<EngineToolResult>;
+}

@@ -4,7 +4,7 @@ import { matchScore, visibleCommands } from "./commands.js";
 const ctx = { query: "", hasConversation: false };
 
 test("empty query: Ask first, then every command; Continue only with a conversation", () => {
-  expect(visibleCommands(ctx).map((c) => c.id)).toEqual(["ask", "new", "claude", "settings", "memory", "hide"]);
+  expect(visibleCommands(ctx).map((c) => c.id)).toEqual(["ask", "new", "settings", "memory", "hide"]);
   // Live test 2026-12-10: the look changes only in Settings, never from the palette.
   expect(visibleCommands({ ...ctx, query: "look" }).map((c) => c.id)).not.toContain("look");
   expect(visibleCommands({ ...ctx, hasConversation: true }).map((c) => c.id)[1]).toBe("continue");
@@ -32,9 +32,9 @@ test("matchScore: subsequence, prefers word starts and runs", () => {
   expect(matchScore("Settings", "set")).toBeGreaterThan(matchScore("Settings", "stn"));
 });
 
-test("Claude Code command flips with the voice target and matches 'claude'", () => {
-  const off = visibleCommands({ ...ctx, query: "claude" });
-  expect(off[1]).toMatchObject({ id: "claude", title: "Talk to Claude Code" });
+test("no command switches the voice to Claude Code; a switched voice can go back to Engine", () => {
+  expect(visibleCommands({ ...ctx, query: "" }).some((c) => c.id === "claude")).toBe(false);
+  expect(visibleCommands({ ...ctx, query: "claude" }).some((c) => c.id === "claude")).toBe(false);
   const on = visibleCommands({ ...ctx, talkingToClaudeCode: true });
   expect(on.find((c) => c.id === "claude")?.title).toBe("Talk to Engine again");
 });

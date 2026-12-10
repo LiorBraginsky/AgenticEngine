@@ -50,11 +50,13 @@ function baseCommands(ctx: CommandContext): Command[] {
   if (ctx.hasConversation) {
     list.push({ id: "continue", title: "Continue conversation", subtitle: "Back to the current chat", keywords: ["chat", "resume"] });
   }
+  // Claude Code is a tool of Engine now ("ask Claude to …" by voice); there is no command to switch
+  // the voice to it. Only a voice still switched by an earlier build or a dev channel gets a way back.
+  if (ctx.talkingToClaudeCode) {
+    list.push({ id: "claude", title: "Talk to Engine again", subtitle: "Voice goes back to Engine", keywords: ["claude", "code", "voice", "engine"] });
+  }
   list.push(
     { id: "new", title: "New conversation", subtitle: "Start fresh", shortcut: "⌘N", keywords: ["chat", "reset", "clear"] },
-    ctx.talkingToClaudeCode
-      ? { id: "claude", title: "Talk to Engine again", subtitle: "Voice goes back to Engine", keywords: ["claude", "code", "voice", "engine"] }
-      : { id: "claude", title: "Talk to Claude Code", subtitle: "Voice goes to your Claude Code session", keywords: ["claude", "code", "voice", "agent", "terminal"] },
     { id: "settings", title: "Settings", subtitle: "Models, voice, connectors", shortcut: "⌘,", keywords: ["preferences", "keys", "provider", "connectors", "mcp"] },
     { id: "memory", title: "Memory", subtitle: "See, edit or forget what I remember", keywords: ["remember", "forget", "facts"] },
     { id: "hide", title: "Hide Engine", shortcut: "esc", keywords: ["close", "dismiss"] },

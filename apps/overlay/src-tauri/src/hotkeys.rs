@@ -6,12 +6,12 @@
 //! hand the shell an arbitrary shortcut. The file is still untrusted input here: anything
 //! missing, oversized or unparsable falls back to the default.
 //!
-//! `usage` (onboarding ONB-04) says whether the user wants the voice hotkey: "keyboard" binds no
-//! voice hotkey, "voice" and "both" (the default, and anything unknown) bind it, but only while
-//! voice is on (`voice.enabled`): the default voice hotkey is a bare PageUp, which must not be
-//! taken from every other app for a feature that is off.
+//! The voice hotkey is bound whenever voice is on (`voice.enabled`): the default voice hotkey is a
+//! bare PageUp, which must not be taken from every other app for a feature that is off.
+//! settings.json `usage` (the user's main way, onboarding ONB-04) is a preference only and is
+//! not read here: picking a main way never takes the other hotkey away (Lior, 2026-12-10).
 //!
-//! The palette hotkey is ALWAYS bound, whatever `usage` says: the user is never left without a
+//! The palette hotkey is ALWAYS bound: the user is never left without a
 //! way in. (Live test 2026-12-10: voice-only released it, the voice hotkey registered but never
 //! fired on Lior's Mac, and no hotkey opened anything.) It keeps the previous one
 //! (then the default) if a new one cannot be registered. A voice hotkey that cannot be registered
@@ -30,32 +30,10 @@ pub const DEFAULT_PALETTE: &str = "CommandOrControl+Shift+Space";
 pub const DEFAULT_VOICE: &str = "PageUp";
 const MAX_LEN: usize = 64;
 
-/// Which hotkeys the user wants (settings.json `usage`, daemon schema USAGE_MODES).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Usage {
-    Keyboard,
-    Voice,
-    Both,
-}
-
-impl Usage {
-    fn parse(s: Option<&str>) -> Usage {
-        match s {
-            Some("keyboard") => Usage::Keyboard,
-            Some("voice") => Usage::Voice,
-            _ => Usage::Both,
-        }
-    }
-    pub fn voice(self) -> bool {
-        self != Usage::Keyboard
-    }
-}
-
 #[derive(Debug, PartialEq, Eq)]
 pub struct Wanted {
     pub palette: String,
     pub voice: String,
-    pub usage: Usage,
     /// settings.json `voice.enabled` (default off). The voice hotkey is bound only while it is on.
     pub voice_enabled: bool,
 }
@@ -76,7 +54,6 @@ pub fn wanted_from_json(text: Option<&str>) -> Wanted {
     Wanted {
         palette: pick("palette", DEFAULT_PALETTE),
         voice: pick("voice", DEFAULT_VOICE),
-        usage: Usage::parse(v.get("usage").and_then(|u| u.as_str())),
         voice_enabled: v.get("voice").and_then(|x| x.get("enabled")).and_then(|b| b.as_bool()).unwrap_or(false),
     }
 }
@@ -146,9 +123,9 @@ fn problem(accelerator: &str, p: &'static str) -> Option<Problem> {
 }
 
 /// Which hotkeys to bind: `(palette, voice)`. The palette hotkey always, so the user is never
-/// left without a way in; the voice hotkey when the mode wants it and voice is on.
-fn plan(usage: Usage, voice_enabled: bool) -> (bool, bool) {
-    (true, usage.voice() && voice_enabled)
+/// left without a way in; the voice hotkey whenever voice is on.
+fn plan(voice_enabled: bool) -> (bool, bool) {
+    (true, voice_enabled)
 }
 
 /// Read settings.json and bind what it asks for. Safe to call again at any time.
@@ -169,7 +146,7 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
     let mut status = Status::default();
 
     let palette_want = wanted.palette.parse::<Shortcut>().ok().filter(|s| Some(*s) != reserved);
-    let (palette_on, voice_on) = plan(wanted.usage, wanted.voice_enabled);
+    let (palette_on, voice_on) = plan(wanted.voice_enabled);
     let mut voice_want = None;
     if voice_on {
         voice_want = wanted.voice.parse::<Shortcut>().ok().filter(|s| Some(*s) != reserved);
@@ -258,7 +235,7 @@ mod tests {
 
     #[test]
     fn defaults_without_a_file_or_a_hotkeys_section() {
-        let d = Wanted { palette: DEFAULT_PALETTE.into(), voice: DEFAULT_VOICE.into(), usage: Usage::Both, voice_enabled: false };
+        let d = Wanted { palette: DEFAULT_PALETTE.into(), voice: DEFAULT_VOICE.into(), voice_enabled: false };
         assert_eq!(wanted_from_json(None), d);
         assert_eq!(wanted_from_json(Some("{\"voice\":{}}")), d);
         assert_eq!(wanted_from_json(Some("not json")), d);
@@ -267,7 +244,7 @@ mod tests {
     #[test]
     fn takes_the_saved_hotkeys() {
         let w = wanted_from_json(Some(r#"{"hotkeys":{"palette":"Alt+K","voice":"Control+Alt+J"}}"#));
-        assert_eq!(w, Wanted { palette: "Alt+K".into(), voice: "Control+Alt+J".into(), usage: Usage::Both, voice_enabled: false });
+        assert_eq!(w, Wanted { palette: "Alt+K".into(), voice: "Control+Alt+J".into(), voice_enabled: false });
     }
 
     /// Producer → consumer: the daemon writes this file (store.test.ts checks its own output
@@ -275,26 +252,28 @@ mod tests {
     #[test]
     fn reads_a_settings_file_the_daemon_wrote() {
         let w = wanted_from_json(Some(include_str!("../fixtures/settings-daemon-written.json")));
-        assert_eq!(w, Wanted { palette: "Alt+K".into(), voice: "PageUp".into(), usage: Usage::Voice, voice_enabled: true });
+        assert_eq!(w, Wanted { palette: "Alt+K".into(), voice: "PageUp".into(), voice_enabled: true });
         // A bare key the daemon accepted is one the shell can register.
         assert!(w.voice.parse::<Shortcut>().is_ok());
-        assert_eq!(plan(w.usage, w.voice_enabled), (true, true));
+        assert_eq!(plan(w.voice_enabled), (true, true));
     }
 
-    /// Regression (live test 2026-12-10): voice only must never release the palette hotkey.
+    /// Regression (live test 2026-12-10): the palette hotkey is never released. Lior 2026-12-10:
+    /// the main way is a preference only, so both hotkeys are bound while voice is on.
     #[test]
-    fn palette_hotkey_is_bound_in_every_mode_voice_only_while_voice_is_on() {
-        for usage in [Usage::Keyboard, Usage::Voice, Usage::Both] {
-            for enabled in [true, false] {
-                assert!(plan(usage, enabled).0, "{usage:?} {enabled}");
-            }
-        }
-        assert_eq!(plan(Usage::Voice, true), (true, true));
-        assert_eq!(plan(Usage::Both, true), (true, true));
-        assert_eq!(plan(Usage::Keyboard, true), (true, false));
+    fn palette_hotkey_always_bound_voice_hotkey_while_voice_is_on() {
+        assert_eq!(plan(true), (true, true));
         // Voice off: PageUp stays free for every other app.
-        assert_eq!(plan(Usage::Both, false), (true, false));
-        assert_eq!(plan(Usage::Voice, false), (true, false));
+        assert_eq!(plan(false), (true, false));
+    }
+
+    /// Any main way (and an older "both") binds the same hotkeys: `usage` is not read.
+    #[test]
+    fn main_way_never_changes_which_hotkeys_are_bound() {
+        for usage in ["keyboard", "voice", "both"] {
+            let w = wanted_from_json(Some(&format!(r#"{{"usage":"{usage}","voice":{{"enabled":true}}}}"#)));
+            assert_eq!(plan(w.voice_enabled), (true, true), "{usage}");
+        }
     }
 
     #[test]
@@ -305,27 +284,12 @@ mod tests {
     }
 
     #[test]
-    fn usage_picks_which_hotkeys_are_bound() {
-        let usage = |json: &str| wanted_from_json(Some(json)).usage;
-        assert_eq!(usage(r#"{"usage":"keyboard"}"#), Usage::Keyboard);
-        assert_eq!(usage(r#"{"usage":"voice"}"#), Usage::Voice);
-        assert_eq!(usage(r#"{"usage":"both"}"#), Usage::Both);
-        // An older file, or anything unknown, keeps both hotkeys (the behaviour before `usage`).
-        for other in [r#"{}"#, r#"{"usage":"Voice"}"#, r#"{"usage":1}"#, r#"{"usage":null}"#] {
-            assert_eq!(usage(other), Usage::Both, "{other}");
-        }
-        assert!(!Usage::Keyboard.voice());
-        assert!(Usage::Voice.voice());
-        assert!(Usage::Both.voice());
-    }
-
-    #[test]
     fn malformed_values_fall_back_per_key() {
         let long = "A".repeat(65);
         let text = format!(r#"{{"hotkeys":{{"palette":1,"voice":"{long}"}}}}"#);
         assert_eq!(
             wanted_from_json(Some(&text)),
-            Wanted { palette: DEFAULT_PALETTE.into(), voice: DEFAULT_VOICE.into(), usage: Usage::Both, voice_enabled: false }
+            Wanted { palette: DEFAULT_PALETTE.into(), voice: DEFAULT_VOICE.into(), voice_enabled: false }
         );
     }
 

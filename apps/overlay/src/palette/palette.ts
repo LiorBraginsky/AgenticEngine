@@ -5,7 +5,7 @@
  *   footer:    status on the left, primary action ↵ and Actions ⌘K on the right
  *   ⌘K:        an action panel for the current view
  * Keyboard: ↑↓ select · ↵ run · ⇥ ask · ⌘K actions · Esc back / clear / hide ·
- *           ⌘N new conversation · ⌘. change look · ⌘, settings · ⌘⇧C copy answer.
+ *           ⌘N new conversation · ⌘, settings · ⌘⇧C copy answer.
  * DOM-only (no Tauri): main.ts wires it to the Engine. textContent only, never innerHTML.
  */
 import { visibleCommands, type Command, type CommandId } from "./commands.js";

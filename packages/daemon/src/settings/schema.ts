@@ -73,9 +73,9 @@ const PaletteHotkey = hotkey(false).refine((v) => v !== RESERVED_HOTKEY, MUTE_MS
 const VoiceHotkey = hotkey(true).refine((v) => v !== RESERVED_HOTKEY, MUTE_MSG);
 
 /**
- * How the user calls the Engine (onboarding ONB-04): the command window, voice only, or both.
- * The shell binds only the hotkeys the mode uses (hotkeys.rs); "both" is the behaviour before
- * this setting existed, so an older file keeps both hotkeys.
+ * The user's main way (onboarding ONB-04): "keyboard" (command window) or "voice". The overlay
+ * writes only those two; "both" is the old third choice and the default, read as keyboard. The
+ * shell no longer reads it: the palette hotkey is always bound, the voice hotkey while voice is on.
  */
 export const USAGE_MODES = ["keyboard", "voice", "both"] as const;
 export type UsageMode = (typeof USAGE_MODES)[number];

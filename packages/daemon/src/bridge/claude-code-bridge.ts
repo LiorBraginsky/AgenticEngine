@@ -37,6 +37,7 @@ export class ClaudeCodeBridge {
   private socket: BridgeSocket | undefined;
   private fallback: BridgeFallback | undefined;
   private answerTaker: ((text: string, startedAt: number) => boolean) | undefined;
+  private waitingFn: (() => boolean) | undefined;
   private readonly listeners = new Set<(connected: boolean) => void>();
   private nextUtterance = 1;
   private sink: SpeechSink = () => ({ spoken: false, reason: "voice is not ready" });
@@ -47,8 +48,14 @@ export class ClaudeCodeBridge {
   }
 
   /** Voice approvals for headless Claude Code (spec claude-code-voice-approvals). */
-  setAnswerTaker(take: (text: string, startedAt: number) => boolean): void {
+  setAnswerTaker(take: (text: string, startedAt: number) => boolean, waiting?: () => boolean): void {
     this.answerTaker = take;
+    this.waitingFn = waiting;
+  }
+
+  /** A permission question waits for the user's answer (Engine stays quiet until it is answered). */
+  questionWaiting(): boolean {
+    return this.waitingFn?.() ?? false;
   }
 
   /** A spoken turn that answers a waiting permission question; false: it goes to Claude Code. */

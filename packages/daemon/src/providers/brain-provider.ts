@@ -10,6 +10,7 @@ import type { ResolveOpts } from "../secrets/cloud-secrets.js";
 import type { MemoryActionPort } from "../memory/memory-action-port.js";
 import type { ModelClient } from "../models/types.js";
 import type { ConnectorToolPort } from "../connectors/connector-plane.js";
+import type { EngineToolPort } from "./engine-tools.js";
 import { withCostRecording } from "../models/cost.js";
 import { createRoleModelClient } from "../models/role-client.js";
 import { createLlmAgentProvider } from "./llm-agent-provider.js";
@@ -31,6 +32,8 @@ export interface BrainProviderOptions {
   memoryActionPort?: MemoryActionPort;
   /** Phase 3a D3 DI seam: connector tools (third plane). */
   connectorToolPort?: ConnectorToolPort;
+  /** Engine's own tools (spec engine-claude-code-tool). */
+  engineToolPort?: EngineToolPort;
   /** Env the brain role is read from. Default Bun.env. */
   env?: Record<string, string | undefined>;
 }
@@ -40,12 +43,13 @@ export const LLM_PROVIDER_ID = "llm";
 export const LLM_PROVIDER_ALIAS = "anthropic-api";
 
 export function createBrainProvider(opts: BrainProviderOptions = {}): AgentProvider {
-  const { modelClient, memoryActionPort, connectorToolPort, ...transport } = opts;
+  const { modelClient, memoryActionPort, connectorToolPort, engineToolPort, ...transport } = opts;
   return createLlmAgentProvider({
     id: LLM_PROVIDER_ID,
     model: modelClient ? withCostRecording(modelClient, "brain") : createRoleModelClient("brain", transport),
     ...(memoryActionPort ? { memoryActionPort } : {}),
     ...(connectorToolPort ? { connectorToolPort } : {}),
+    ...(engineToolPort ? { engineToolPort } : {}),
   });
 }
 

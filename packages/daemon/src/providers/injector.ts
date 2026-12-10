@@ -3,6 +3,7 @@ import { LLM_PROVIDER_ALIAS, brainProvider, createBrainProvider } from "./brain-
 import type { AgentProvider } from "./provider.js";
 import type { MemoryActionPort } from "../memory/memory-action-port.js";
 import type { ConnectorToolPort } from "../connectors/connector-plane.js";
+import type { EngineToolPort } from "./engine-tools.js";
 
 /**
  * Builds and returns the active AgentProvider selected by the LLM_PROVIDER
@@ -21,13 +22,14 @@ import type { ConnectorToolPort } from "../connectors/connector-plane.js";
  */
 export function buildInjector(
   env?: Record<string, string | undefined>,
-  deps?: { memoryActionPort?: MemoryActionPort; connectorToolPort?: ConnectorToolPort },
+  deps?: { memoryActionPort?: MemoryActionPort; connectorToolPort?: ConnectorToolPort; engineToolPort?: EngineToolPort },
 ): AgentProvider {
   const anthropic =
-    deps?.memoryActionPort || deps?.connectorToolPort
+    deps?.memoryActionPort || deps?.connectorToolPort || deps?.engineToolPort
       ? createBrainProvider({
           ...(deps.memoryActionPort ? { memoryActionPort: deps.memoryActionPort } : {}),
           ...(deps.connectorToolPort ? { connectorToolPort: deps.connectorToolPort } : {}),
+          ...(deps.engineToolPort ? { engineToolPort: deps.engineToolPort } : {}),
           ...(env ? { env } : {}),
         })
       : brainProvider; // byte-identical singleton when no port

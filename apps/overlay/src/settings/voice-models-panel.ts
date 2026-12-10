@@ -150,7 +150,7 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
 
   function render(): void {
     const children: (Node | null)[] = [h("h2", { text: "Voice models" })];
-    children.push(h("p", { className: "hint", text: "Voice runs on this Mac. Engine needs one speech model and one voice: the ones marked In use. The others only take disk space; remove them here." }));
+    children.push(h("p", { className: "hint", text: "Voice runs on this Mac. Engine needs the models marked In use; the others only take disk space. Remove deletes a model from the Hugging Face cache on this Mac, which other apps can share." }));
     if (view && !view.canDownload) children.push(h("p", { className: "hint", text: "Downloads are available on macOS only." }));
     if (note) children.push(h("p", { className: "error", attrs: { role: "status" }, text: note }));
     if (view) {

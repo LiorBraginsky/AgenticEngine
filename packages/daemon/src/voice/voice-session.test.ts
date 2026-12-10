@@ -689,3 +689,136 @@ test("announce: the queue behind the sentence being spoken is capped", async () 
   expect(accepted).toBe(MAX_QUEUED_ANNOUNCE_SENTENCES);
   expect(refused).toEqual({ spoken: false, reason: "Engine is still speaking; too much queued" });
 });
+
+describe("VoiceSession: Claude Code as Engine's tool (spec engine-claude-code-tool)", () => {
+  const tick = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+
+  test("polite announce: refused while a reply is on its way or being said; said into silence", async () => {
+    const tap = new ReplyTap();
+    const t = setup(undefined, DEFAULT_VOICE_SETTINGS, tap);
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    expect(t.session.announce("Report.", { polite: true })).toEqual({ spoken: true }); // silence
+    await t.flush();
+    t.worker.finishTts();
+    await t.flush();
+    t.mic(9000, 16);
+    t.mic(0, 10);
+    await t.flush();
+    const turn = t.out.find((m) => m.type === "user_turn") as { turn_id: string };
+    // The user's turn waits for its reply ("thinking"): not now.
+    expect(t.session.announce("Report.", { polite: true })).toEqual({ spoken: false, reason: "busy" });
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: "c" }));
+    tap.publish("c", { type: "delta", text: "Sure thing." });
+    await tick();
+    expect(t.session.announce("Report.", { polite: true })).toEqual({ spoken: false, reason: "busy" });
+    expect(t.worker.ttsCancelled).toBe(0); // the reply was never cut
+  });
+
+  test("a brain reply never cuts a permission question; the question is heard", async () => {
+    const tap = new ReplyTap();
+    const t = setup(undefined, DEFAULT_VOICE_SETTINGS, tap);
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    t.mic(9000, 16);
+    t.mic(0, 10);
+    await t.flush();
+    const turn = t.out.find((m) => m.type === "user_turn") as { turn_id: string };
+    let heard: number | undefined | "pending" = "pending";
+    t.session.announce("Claude Code wants to run the command ls. Say yes or no.", { exclusive: true, onHeard: (at) => (heard = at) });
+    await t.flush();
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: "c" }));
+    tap.publish("c", { type: "delta", text: "Here is the answer. " });
+    tap.publish("c", { type: "round_end", toolUse: false });
+    tap.publish("c", { type: "done" });
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: turn.turn_id, text: "Here is the answer." }));
+    await tick();
+    expect(t.worker.ttsCancelled).toBe(0);
+    for (let i = 0; i < 4; i++) {
+      t.worker.finishTts();
+      await t.flush();
+    }
+    expect(t.worker.ttsTexts).toEqual(["Claude Code wants to run the command ls.", "Say yes or no."]);
+    expect(heard).toBeNumber();
+  });
+
+  test("while a heard question waits for its answer, Engine's reply stays quiet (its text still shows)", async () => {
+    const tap = new ReplyTap();
+    let waiting = true;
+    const worker = new FakeWorker();
+    const out: ServerMessage[] = [];
+    const session = new VoiceSession({
+      send: (m) => out.push(m),
+      sendAudio: () => undefined,
+      acquireWorker: () => worker,
+      settings: () => DEFAULT_VOICE_SETTINGS,
+      replies: tap,
+      bridge: { connected: false, forward: () => false, consumeAnswer: () => false, questionWaiting: () => waiting },
+    });
+    sessions.push(session);
+    const flush = async () => {
+      for (let i = 0; i < 5; i++) {
+        await session.turnTaker?.settled();
+        await Promise.resolve();
+      }
+    };
+    const mic = (amp: number, frames: number) => session.handleBinary(new Uint8Array(new Int16Array(frames * VAD_FRAME).fill(amp).buffer));
+    session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await flush();
+    mic(9000, 20);
+    mic(0, 30);
+    await flush();
+    const turn = out.find((m) => m.type === "user_turn") as { turn_id: string };
+    session.handleText(JSON.stringify({ type: "speak", turn_id: turn.turn_id, text: "Yes, do it." }));
+    await flush();
+    expect(worker.ttsTexts).toEqual([]);
+    expect(session.turnTaker?.state).toBe("listening");
+    waiting = false;
+    mic(9000, 20);
+    mic(0, 30);
+    await flush();
+    const second = out.filter((m) => m.type === "user_turn")[1] as { turn_id: string };
+    session.handleText(JSON.stringify({ type: "speak", turn_id: second.turn_id, text: "Hello." }));
+    await flush();
+    expect(worker.ttsTexts).toEqual(["Hello."]);
+  });
+
+  test("engine mode: a waiting question takes the spoken answer first; it is never sent as a user turn and the turn ends", async () => {
+    const consumed: string[] = [];
+    let waiting = true;
+    const worker = new FakeWorker();
+    const out: ServerMessage[] = [];
+    const session = new VoiceSession({
+      send: (m) => out.push(m),
+      sendAudio: () => undefined,
+      acquireWorker: () => worker,
+      settings: () => DEFAULT_VOICE_SETTINGS,
+      bridge: { connected: false, forward: () => false, consumeAnswer: (text) => (waiting ? (consumed.push(text), true) : false) },
+    });
+    sessions.push(session);
+    const flush = async () => {
+      for (let i = 0; i < 5; i++) {
+        await session.turnTaker?.settled();
+        await Promise.resolve();
+      }
+    };
+    const mic = (amp: number, frames: number) => session.handleBinary(new Uint8Array(new Int16Array(frames * VAD_FRAME).fill(amp).buffer));
+    session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await flush();
+    mic(9000, 20);
+    mic(0, 30);
+    await flush();
+    expect(consumed).toEqual(["hello"]);
+    expect(out.some((m) => m.type === "user_turn")).toBe(false);
+    // The swallowed turn is finished: Engine listens again, not "thinking".
+    expect(session.turnTaker?.state).toBe("listening");
+    waiting = false;
+    mic(9000, 20);
+    mic(0, 30);
+    await flush();
+    expect(out.filter((m) => m.type === "user_turn")).toHaveLength(1);
+    expect(out.some((m) => m.type === "turn_retracted")).toBe(false);
+  });
+});

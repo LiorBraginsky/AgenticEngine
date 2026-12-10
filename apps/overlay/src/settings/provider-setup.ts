@@ -36,6 +36,8 @@ export interface ProviderSetupDeps {
 export interface ProviderSetup {
   /** Back to the first screen (e.g. when opened from onboarding). */
   reset(): void;
+  /** The settings were saved elsewhere (the form): re-check the row in use. */
+  sync(settings: EngineSettings): void;
   destroy(): void;
 }
 
@@ -49,11 +51,17 @@ type LocalModels = { reachable: true; models: string[]; skipped: number } | { re
 /** Same rule as MODEL_ID in packages/daemon/src/models/config.ts (the overlay never imports daemon code). */
 const USABLE_MODEL_ID = /^[A-Za-z0-9._/:-]+$/;
 
-/** Which way of thinking a brain ref means (null: the engine default, none of these). */
-export function currentChoice(brain: string | null): SetupChoice | null {
-  if (brain === null) return null;
+/**
+ * Which quick-setup choice the settings amount to, so its row can be checked; null when none
+ * does (the offline test agent, the environment's choice, a custom server or another vendor).
+ * Mirrors rolesFor: Claude is written as brain null (the engine's default) with agent "llm".
+ */
+export function currentChoice(s: Pick<EngineSettings, "agent" | "models">): SetupChoice | null {
+  if (s.agent !== "llm") return null;
+  const brain = s.models.brain;
+  if (brain === null) return "anthropic";
   const vendor = brain.slice(0, brain.indexOf(":"));
-  if (vendor === "openai-compat") return "local";
+  if (vendor === "openai-compat") return brain.endsWith(`@${LOCAL_ENDPOINT}`) ? "local" : null;
   if (vendor === "anthropic" || vendor === "openai" || vendor === "chatgpt") return vendor;
   return null;
 }
@@ -160,13 +168,14 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       const models = rolesFor(choice, latest.view.catalog.providers, localModel);
       // Every vendor but Claude must name a model: all-null would silently mean Claude.
       if (choice !== "anthropic" && models.brain === null) {
-        return go({ kind: "error", text: "The engine offers no model for this choice. Pick one under Models per role below." });
+        return go({ kind: "error", text: "The engine offers no model for this choice. Pick one in Advanced → Model per role." });
       }
       const next: EngineSettings = structuredClone(latest.view.settings);
       next.agent = "llm";
       next.models = models;
       const saved = await saveSettings(deps.api, next);
       if (mine !== run) return;
+      if (saved.kind === "ok") view = saved.view;
       if (saved.kind === "invalid") return go({ kind: "error", text: saved.issues.join("; ") });
       if (saved.kind !== "ok") return go({ kind: "error", text: "Engine unreachable — is it running?" });
       const result: SetupResult = { choice, brain: next.models.brain, restartRequired: saved.view.status.restartRequired };
@@ -205,7 +214,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
 
   function chooseScreen(): Node[] {
     const signIn = view?.catalog.providers.find((p) => p.connection === "sign-in");
-    const current = currentChoice(view?.settings.models.brain ?? null);
+    const current = view ? currentChoice(view.settings) : null;
     // One row per way to think (board R-SET Model): the one in use carries a check mark.
     const opt = (key: string, title: string, blurb: string, onClick: () => void, disabled = false): HTMLElement => {
       const on = choiceKey(current) === key;
@@ -254,7 +263,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     }
     if (result.models.length === 0 && result.skipped > 0) {
       return [
-        h("p", { className: "warn", attrs: { "data-note": "local" }, text: "Ollama's models have names Engine can't use. Pick a model under Models per role below." }),
+        h("p", { className: "warn", attrs: { "data-note": "local" }, text: "Ollama's models have names Engine can't use. Pick a model in Advanced → Model per role." }),
         h("div", { className: "row" }, [again, back]),
       ];
     }
@@ -365,6 +374,11 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       if (busy) return;
       run++;
       go({ kind: "choose" });
+    },
+    sync(settings) {
+      if (!view) return;
+      view = { ...view, settings };
+      if (screen.kind === "choose") draw();
     },
     destroy() {
       destroyed = true;

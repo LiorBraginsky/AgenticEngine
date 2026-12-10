@@ -43,7 +43,8 @@ main {
 }
 #settings-root { display: flex; flex-direction: column; gap: var(--ds-space-5); }
 #settings-root:empty { display: none; }
-main > [hidden] { display: none !important; }
+/* Our control rules set display; never let them unhide a [hidden] element. */
+main [hidden] { display: none !important; }
 
 /* One section at a time: cards of other sections are hidden; untagged ones (problems) show
    everywhere. Keep this list in step with TABS in tabs.ts (a test checks the ids). */

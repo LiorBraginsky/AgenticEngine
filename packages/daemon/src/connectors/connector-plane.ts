@@ -57,6 +57,12 @@ export interface ApprovalGatePort {
   pending: PendingApprovals;
   /** Runs an approved call, re-checking connector, tool and policy (never `off`). Never throws. */
   run(approval: PendingApproval, deadlineMs: number): Promise<ApprovedCallOutcome>;
+  /**
+   * "Always allow" on the card, after the call ran: set this tool of this connector to `auto`.
+   * False (nothing saved) when the connector is gone or re-created, the user set the tool to
+   * `off` meanwhile, or the file write failed. Absent ⇒ the card's Always allow is refused.
+   */
+  allowAlways?(approval: PendingApproval): boolean;
 }
 
 /** The DI seam the provider depends on. Tests inject fakes; production wraps ConnectorManager. */

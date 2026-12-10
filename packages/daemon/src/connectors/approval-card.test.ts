@@ -135,3 +135,16 @@ test("the card paints its own text colour for both themes on a transparent page"
   expect(css.match(/--text: #/g)?.length).toBe(2);
   expect(css).toContain(':root[data-theme="dark"]');
 });
+
+test("Always allow → one tools/call approve_always with the approval id; every button locks", async () => {
+  const c = loadCard();
+  await initialized(c);
+  expect(c.$("always").disabled).toBe(false);
+  c.$("always").click();
+  c.$("allow").click();
+  const calls = c.posted.filter((m) => m.method === "tools/call");
+  expect(calls).toHaveLength(1);
+  expect(calls[0]!.params).toEqual({ name: "approve_always", arguments: { approval_id: pending.id } });
+  expect(c.$("always").disabled).toBe(true);
+  expect(c.$("deny").disabled).toBe(true);
+});

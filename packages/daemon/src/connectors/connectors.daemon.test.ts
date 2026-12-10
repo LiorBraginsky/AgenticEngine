@@ -19,6 +19,7 @@ import { TokenStore } from "../memory/token-store.js";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
 import { ConnectorManager } from "./manager.js";
 import { SPOKEN_BLOCK_END, SPOKEN_BLOCK_START } from "./connector-plane.js";
+import { ALWAYS_SAVED_NOTE } from "./http-routes.js";
 import { ConnectorStore } from "./store.js";
 import { createMemoryConnectorSecrets } from "./secrets.js";
 import { FIXTURE_APP_HTML, FIXTURE_SERVER_PATH } from "./fixtures/stdio-fixture-server.js";
@@ -515,6 +516,63 @@ test("approval card: Deny drops it (nothing runs); a policy turned off after the
 
   const out = await stderrSync(d, err, "sync-deny");
   expect(out).not.toContain("DELETE_FILE_RAN");
+});
+
+/** The fixture's tools and their effective policies, as Settings → Connectors lists them. */
+async function toolPolicies(d: D): Promise<Record<string, string>> {
+  const r = (await (await d.api("/connectors")).json()) as { connectors: { id: string; tools: { name: string; policy: string }[] }[] };
+  return Object.fromEntries(r.connectors.find((c) => c.id === "fixture")!.tools.map((t) => [t.name, t.policy]));
+}
+
+// "Always allow" (spec approval-always-allow.md): card → route → the call runs once → the tool is
+// saved as auto (the Settings override) → the next same call runs without a card; Settings can
+// set it back to ask and the card returns.
+test("approval card: Always allow runs the call, saves auto for that tool only, and is revocable in Settings", async () => {
+  const err = captureStderr();
+  const autoDelete: ModelEvent[][] = [
+    [{ type: "tool_call", call: { id: "a1", name: "fixture__delete_file", input: { path: "/tmp/auto-b" } } }, DONE("tool_use")],
+    [{ type: "text", delta: "Deleted." }, DONE("end")],
+  ];
+  const d = await boot({ rounds: [...askDelete("/tmp/always-a"), ...autoDelete, ...askDelete("/tmp/again-c")] });
+  await d.api("/connectors", { method: "POST", json: FIXTURE_BODY });
+  const threadId = crypto.randomUUID();
+
+  const card = appOf(await runTurn(d.port, d.token, "delete it", threadId))!;
+  const before = await toolPolicies(d);
+  expect(before["delete_file"]).toBe("ask");
+  const r = await d.api("/connectors/apps/call", { method: "POST", json: { connector_id: "engine", tool_name: "approve_always", arguments: { approval_id: card.tool_input["approval_id"] } } });
+  expect(r.status).toBe(200);
+  expect(await r.json()).toEqual({ result: { content: [{ type: "text", text: ALWAYS_SAVED_NOTE }, { type: "text", text: "deleted" }] } });
+  // Single use, like approve.
+  expect((await d.api("/connectors/apps/call", { method: "POST", json: { connector_id: "engine", tool_name: "approve_always", arguments: { approval_id: card.tool_input["approval_id"] } } })).status).toBe(404);
+
+  // Saved as the Settings override, for that tool only.
+  expect(await toolPolicies(d)).toEqual({ ...before, delete_file: "auto" });
+
+  // The next same call runs without a card.
+  const second = await runTurn(d.port, d.token, "delete the next one", threadId);
+  expect(appOf(second)).toBeUndefined();
+
+  // Revoke in Settings: back to ask, the card returns.
+  expect((await d.api("/connectors/fixture", { method: "PATCH", json: { tools: { delete_file: "ask" } } })).status).toBe(200);
+  expect(appOf(await runTurn(d.port, d.token, "delete once more", threadId))).toMatchObject({ connector_id: "engine", tool_name: "approval" });
+
+  const out = await stderrSync(d, err, "sync-always");
+  expect(out.match(/DELETE_FILE_RAN \/tmp\/always-a/g)).toHaveLength(1);
+  expect(out.match(/DELETE_FILE_RAN \/tmp\/auto-b/g)).toHaveLength(1);
+  expect(out).not.toContain("DELETE_FILE_RAN /tmp/again-c");
+});
+
+test("approval card: Always allow after the tool was set to off runs nothing and saves nothing", async () => {
+  const err = captureStderr();
+  const d = await boot({ rounds: askDelete("/tmp/off-always") });
+  await d.api("/connectors", { method: "POST", json: FIXTURE_BODY });
+  const card = appOf(await runTurn(d.port, d.token, "delete it", crypto.randomUUID()))!;
+  expect((await d.api("/connectors/fixture", { method: "PATCH", json: { tools: { delete_file: "off" } } })).status).toBe(200);
+  const r = await d.api("/connectors/apps/call", { method: "POST", json: { connector_id: "engine", tool_name: "approve_always", arguments: { approval_id: card.tool_input["approval_id"] } } });
+  expect(r.status).toBe(403);
+  expect((await toolPolicies(d))["delete_file"]).toBe("off");
+  expect(await stderrSync(d, err, "sync-off-always")).not.toContain("DELETE_FILE_RAN");
 });
 
 test("spoken approval: the next turn's \"так\" in the same thread runs the pending call before the model; another thread's \"так\" does not", async () => {

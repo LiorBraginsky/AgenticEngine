@@ -259,3 +259,34 @@ test("the Engine's own connector id is reserved: never derived, and a hand-edite
     err.mockRestore();
   }
 });
+
+// "Always allow" (spec approval-always-allow.md): one own key, persisted; a failed write is undone.
+test("setToolPolicy: sets one tool as an own key (even __proto__), persists, keeps the others", async () => {
+  const store = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets() });
+  const r = await store.add({ name: "Fixture", transport: { type: "stdio", command: "node" } });
+  if (!r.ok) throw new Error("add failed");
+  store.update(r.record.id, { tools: { other: "off" } });
+  expect(store.setToolPolicy(r.record.id, "__proto__", "auto")).toBe(true);
+  expect(store.setToolPolicy(r.record.id, "delete_file", "auto")).toBe(true);
+  expect(Object.hasOwn(store.get(r.record.id)!.tools, "__proto__")).toBe(true);
+  const again = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets() }).get(r.record.id)!;
+  // The loader's schema drops a "__proto__" key: after a restart that tool asks again (fail-safe).
+  expect(Object.hasOwn(again.tools, "__proto__")).toBe(false);
+  expect(again.tools["delete_file"]).toBe("auto");
+  expect(again.tools["other"]).toBe("off");
+  expect(store.setToolPolicy("missing", "x", "auto")).toBe(false);
+});
+
+test("setToolPolicy: a failed file write leaves memory as it was and returns false", async () => {
+  const store = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets() });
+  const r = await store.add({ name: "Fixture", transport: { type: "stdio", command: "node" } });
+  if (!r.ok) throw new Error("add failed");
+  rmSync(dir, { recursive: true, force: true }); // the next write cannot create its temp file
+  const errSpy = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    expect(store.setToolPolicy(r.record.id, "delete_file", "auto")).toBe(false);
+  } finally {
+    errSpy.mockRestore();
+  }
+  expect(Object.hasOwn(store.get(r.record.id)!.tools, "delete_file")).toBe(false);
+});

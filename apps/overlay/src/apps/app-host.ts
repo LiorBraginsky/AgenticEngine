@@ -71,10 +71,18 @@ export function mountApp(host: HTMLElement, app: AppPayload, deps: AppHostDeps):
   closeBtn.addEventListener("click", () => deps.onDismiss());
   card.appendChild(closeBtn);
 
+  // Header: what it is + which connector it comes from (third-party content, ADR-0021).
+  const header = document.createElement("div");
+  header.className = "app-header";
   const title = document.createElement("div");
   title.className = "app-title";
   title.textContent = app.title.length > 0 ? app.title : app.tool_name;
-  card.appendChild(title);
+  const source = document.createElement("span");
+  source.className = "app-source";
+  source.textContent = `via ${app.connector_id}`;
+  source.title = `Shown by the "${app.connector_id}" connector`;
+  header.append(title, source);
+  card.appendChild(header);
 
   const textEl = document.createElement("div");
   textEl.className = "app-text";

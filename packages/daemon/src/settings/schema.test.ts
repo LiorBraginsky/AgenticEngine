@@ -90,3 +90,8 @@ test("hotkeys: the palette and voice keys must differ", () => {
   const r = parseSettings({ hotkeys: { palette: "Alt+Shift+Space", voice: "Alt+Shift+Space" } });
   expect(r).toEqual({ ok: false, issues: ["hotkeys.voice: the voice hotkey must differ from the palette hotkey"] });
 });
+
+test("hotkeys: ⌃⌥M stays the mute hotkey", () => {
+  const r = parseSettings({ hotkeys: { voice: "Control+Alt+M" } });
+  expect(r).toEqual({ ok: false, issues: ["hotkeys.voice: ⌃⌥M is the mute-microphone hotkey"] });
+});

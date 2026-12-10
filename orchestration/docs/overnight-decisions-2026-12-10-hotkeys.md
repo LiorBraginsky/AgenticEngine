@@ -20,3 +20,12 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
   owns (e.g. ⌘Space) for "Open Engine": Settings should say it is taken and ⌘⇧Space keeps working.
   Known limit: you cannot record a combo that is currently one of Engine's own hotkeys (the shell
   takes it first); it is already in use anyway.
+
+## After the separate review (0 blockers)
+
+- Fixed: ⌃⌥M is reserved for mute (schema refuses it, the shell registers mute first and never
+  hands it out); swapping the two keys works in one save (both are released before either is
+  registered); a Rust test parses every key the schema allows with every modifier order.
+- Accepted: if even the default ⌘⇧Space is taken, the palette has no hotkey (logged; the tray
+  menu still opens Settings). `apply()` itself has no automated test (it needs the real
+  global-shortcut plugin): Lior's demo above covers it.

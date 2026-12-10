@@ -99,39 +99,18 @@ fn read_settings(data_dir: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
-/// One hotkey: keep it, or swap it for the wanted one. Returns what is bound now and why the
-/// wanted one is not, if it is not.
-fn rebind(
-    app: &tauri::AppHandle,
-    current: Option<Shortcut>,
-    wanted: &str,
-    keep_old_on_failure: bool,
-) -> (Option<Shortcut>, Option<Problem>) {
-    let problem = |p: &'static str| Some(Problem { accelerator: wanted.to_string(), problem: p });
-    let Ok(next) = wanted.parse::<Shortcut>() else {
-        return (current, problem("invalid"));
-    };
-    if current.as_ref() == Some(&next) {
-        return (current, None);
-    }
-    let gs = app.global_shortcut();
-    if let Some(old) = &current {
-        let _ = gs.unregister(*old);
-    }
-    match gs.register(next) {
-        Ok(()) => (Some(next), None),
-        Err(e) => {
-            eprintln!("[hotkeys] {wanted} not registered: {e}");
-            let kept = match current {
-                Some(old) if keep_old_on_failure && gs.register(old).is_ok() => Some(old),
-                _ => None,
-            };
-            (kept, problem("taken"))
-        }
-    }
+/// The mute hotkey (lib.rs MUTE_SHORTCUT) is registered first and never given away.
+pub const RESERVED: &str = "Control+Alt+M";
+
+fn problem(accelerator: &str, p: &'static str) -> Option<Problem> {
+    Some(Problem { accelerator: accelerator.to_string(), problem: p })
 }
 
 /// Read settings.json and bind what it asks for. Safe to call again at any time.
+///
+/// Both changing hotkeys are released before either is registered, so swapping the two keys
+/// works in one go. The palette hotkey is never left unbound: if the wanted one is refused, the
+/// old one (then the default) is taken back.
 pub fn apply(app: &tauri::AppHandle) -> Status {
     let state = app.state::<Hotkeys>();
     let _serial = state.applying.lock().unwrap_or_else(|p| p.into_inner());
@@ -140,22 +119,73 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
         Ok(b) => (b.palette, b.voice),
         Err(_) => (None, None),
     };
-    // The palette must always open: if neither the wanted nor the old one can be bound (first
-    // start with a taken custom key), fall back to the default.
-    let (mut palette, palette_problem) = rebind(app, palette_now, &wanted.palette, true);
-    if palette.is_none() {
-        palette = rebind(app, None, DEFAULT_PALETTE, false).0;
+    let reserved: Option<Shortcut> = RESERVED.parse().ok();
+    let gs = app.global_shortcut();
+    let mut status = Status::default();
+
+    let palette_want = wanted.palette.parse::<Shortcut>().ok().filter(|s| Some(*s) != reserved);
+    if palette_want.is_none() {
+        status.palette = problem(&wanted.palette, "invalid");
     }
-    let (voice, voice_problem) = if palette.is_some() && wanted.voice.parse::<Shortcut>().ok() == palette {
-        // Two hotkeys on one key: the palette wins (the daemon refuses this, so only a hand-edited file).
-        if let Some(old) = voice_now {
-            let _ = app.global_shortcut().unregister(old);
+    let mut voice_want = wanted.voice.parse::<Shortcut>().ok().filter(|s| Some(*s) != reserved);
+    if voice_want.is_none() {
+        status.voice = problem(&wanted.voice, "invalid");
+    }
+    if voice_want.is_some() && voice_want == palette_want {
+        // Two hotkeys on one key (only a hand-edited file: the daemon refuses it): the palette wins.
+        voice_want = None;
+        status.voice = problem(&wanted.voice, "taken");
+    }
+
+    // Release what changes. An invalid wanted palette keeps the current one bound.
+    let palette_target = palette_want.or(palette_now);
+    if let Some(p) = palette_now.filter(|p| Some(*p) != palette_target) {
+        let _ = gs.unregister(p);
+    }
+    if let Some(v) = voice_now.filter(|v| Some(*v) != voice_want) {
+        let _ = gs.unregister(v);
+    }
+
+    let mut palette = palette_now.filter(|p| Some(*p) == palette_target);
+    if palette.is_none() {
+        for (i, candidate) in [palette_target, palette_now, DEFAULT_PALETTE.parse().ok()].into_iter().enumerate() {
+            let Some(c) = candidate else { continue };
+            match gs.register(c) {
+                Ok(()) => {
+                    palette = Some(c);
+                    break;
+                }
+                Err(e) => {
+                    eprintln!("[hotkeys] palette hotkey not registered: {e}");
+                    if i == 0 {
+                        status.palette = problem(&wanted.palette, "taken");
+                    }
+                }
+            }
         }
-        (None, Some(Problem { accelerator: wanted.voice.clone(), problem: "taken" }))
-    } else {
-        rebind(app, voice_now, &wanted.voice, false)
-    };
-    let status = Status { palette: palette_problem, voice: voice_problem };
+    }
+    if palette.is_none() {
+        eprintln!("[hotkeys] no palette hotkey could be registered; the tray menu still works");
+    }
+
+    let mut voice = voice_now.filter(|v| Some(*v) == voice_want);
+    if voice.is_none() {
+        if let Some(v) = voice_want {
+            if Some(v) == palette {
+                // The palette fell back onto the voice key.
+                status.voice = problem(&wanted.voice, "taken");
+            } else {
+                match gs.register(v) {
+                    Ok(()) => voice = Some(v),
+                    Err(e) => {
+                        eprintln!("[hotkeys] voice hotkey not registered: {e}");
+                        status.voice = problem(&wanted.voice, "taken");
+                    }
+                }
+            }
+        }
+    }
+
     if let Ok(mut b) = state.bound.lock() {
         *b = Bound { palette, voice };
     }
@@ -198,6 +228,28 @@ mod tests {
             wanted_from_json(Some(&text)),
             Wanted { palette: DEFAULT_PALETTE.into(), voice: DEFAULT_VOICE.into() }
         );
+    }
+
+    /// Every key the daemon schema allows (schema.ts HOTKEY_KEYS) with every modifier, in the
+    /// canonical order, parses here: the three grammars stay in step.
+    #[test]
+    fn every_schema_key_parses_with_all_modifiers() {
+        let mut keys: Vec<String> = ('A'..='Z').chain('0'..='9').map(|c| c.to_string()).collect();
+        keys.extend((1..=20).map(|n| format!("F{n}")));
+        keys.extend(
+            [
+                "Space", "Enter", "Tab", "Backspace", "Delete", "Home", "End", "PageUp", "PageDown", "Up", "Down",
+                "Left", "Right", "Comma", "Period", "Slash", "Semicolon", "Quote", "BracketLeft", "BracketRight",
+                "Backslash", "Minus", "Equal", "Backquote",
+            ]
+            .map(String::from),
+        );
+        for k in keys {
+            for mods in ["Alt+", "CommandOrControl+Control+Alt+Shift+", "Control+Shift+"] {
+                let acc = format!("{mods}{k}");
+                assert!(acc.parse::<Shortcut>().is_ok(), "{acc} does not parse");
+            }
+        }
     }
 
     #[test]

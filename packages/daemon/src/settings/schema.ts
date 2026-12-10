@@ -50,6 +50,9 @@ const Hotkey = z
     const m = HOTKEY_RE.exec(v);
     return m !== null && (m[1] !== undefined || m[2] !== undefined || m[3] !== undefined);
   }, "expected a hotkey like CommandOrControl+Shift+Space (with ⌘, ⌃ or ⌥)");
+/** The shell's fixed mute hotkey (lib.rs MUTE_SHORTCUT, hotkeys.rs RESERVED). */
+export const RESERVED_HOTKEY = "Control+Alt+M";
+const FreeHotkey = Hotkey.refine((v) => v !== RESERVED_HOTKEY, "⌃⌥M is the mute-microphone hotkey");
 
 const HHMM = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "expected HH:MM");
 
@@ -140,8 +143,8 @@ export const EngineSettingsSchema = z
     /** Global hotkeys, read by the app shell (lib.rs), not by the engine. */
     hotkeys: z
       .object({
-        palette: Hotkey.default(DEFAULT_HOTKEYS.palette),
-        voice: Hotkey.default(DEFAULT_HOTKEYS.voice),
+        palette: FreeHotkey.default(DEFAULT_HOTKEYS.palette),
+        voice: FreeHotkey.default(DEFAULT_HOTKEYS.voice),
       })
       .default({}),
     /** ADR-0022 §1 defaults: remember on, prepare on armed triggers, speak first off. */

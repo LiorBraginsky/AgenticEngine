@@ -23,7 +23,7 @@ struct MuteItem(std::sync::Mutex<Option<CheckMenuItem<tauri::Wry>>>);
 
 /// voice: global push-to-mute. Control+Option+M on macOS (Ctrl+Alt+M elsewhere): rarely taken
 /// by other apps, "M" for mute. It does exactly what the tray item does.
-const MUTE_SHORTCUT: &str = "Control+Alt+M";
+const MUTE_SHORTCUT: &str = hotkeys::RESERVED;
 
 /// One place that sets the mute state: the tray click passes the item's new check state, the
 /// hotkey passes None (toggle). The webview gets "voice-mute" (bool) and closes or reopens the mic.
@@ -266,13 +266,14 @@ pub fn run() {
                         })
                         .build(),
                 )?;
-                let status = hotkeys::apply(app.handle());
-                if status.palette.is_some() || status.voice.is_some() {
-                    eprintln!("[hotkeys] not all hotkeys are in use: {status:?}");
-                }
+                // Mute first: hotkeys.rs never gives its combo away (hotkeys::RESERVED).
                 // Another app may own the mute combo: the tray item still works, so do not fail.
                 if let Err(e) = app.global_shortcut().register(mute_shortcut) {
                     eprintln!("[voice] mute shortcut {MUTE_SHORTCUT} not registered: {e}");
+                }
+                let status = hotkeys::apply(app.handle());
+                if status.palette.is_some() || status.voice.is_some() {
+                    eprintln!("[hotkeys] not all hotkeys are in use: {status:?}");
                 }
             }
 

@@ -19,7 +19,7 @@ import type { ModelRole } from "../models/types.js";
 import type { TokenStore } from "../memory/token-store.js";
 import { compatSecretName, type ApiKeyName } from "../secrets/cloud-secrets.js";
 import { secretNameForProvider, type SetResult } from "../secrets/secret-store.js";
-import { PROVIDERS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
+import { resolveTts, PROVIDERS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
 import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
 import { settingsToEnv, type LayerResult } from "./env-layer.js";
 import type { SettingsStore } from "./store.js";
@@ -221,7 +221,7 @@ function voiceModelsView(lib: VoiceModelLibrary, s: EngineSettings) {
   return {
     canDownload: lib.canDownload,
     /** Ids the current settings use: the screen marks them "in use". */
-    inUse: [s.voice.stt, ...Object.values(s.voice.tts)],
+    inUse: [s.voice.stt, ...new Set(Object.values(resolveTts(s.voice.tts)))],
     models: VOICE_MODELS,
     helpers: VOICE_HELPERS,
     states: lib.states(),

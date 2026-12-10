@@ -30,7 +30,7 @@ export interface VoiceSettings {
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   stt: "parakeet-tdt-0.6b-v3-uk",
-  tts: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" },
+  tts: { uk: "zonos3-mini", en: "zonos3-mini", ru: "zonos3-mini" }, // settings catalog defaultTts()
   replyLang: "auto",
 };
 

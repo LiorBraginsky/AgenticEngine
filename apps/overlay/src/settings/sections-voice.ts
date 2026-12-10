@@ -38,16 +38,11 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
   const sttSelect = select("stt", stt.map((m) => ({ value: m.id, label: modelLabel(m) })), draft.voice.stt, (v) =>
     cb.edit((d) => { d.voice.stt = v; }),
   );
-  const tts = VOICE_LANGUAGES.map((lang: VoiceLanguage) => {
-    const options = models.filter((m) => m.stage === "tts" && m.languages.includes(lang));
-    const s = select(`tts-${lang}`, options.map((m) => ({ value: m.id, label: modelLabel(m) })), draft.voice.tts[lang], (v) =>
-      cb.edit((d) => { d.voice.tts[lang] = v; }),
-    );
-    return h("div", { className: "tts" }, [
-      field(`Voice for ${LANGUAGE_LABELS[lang]}`, s),
-      modelDetails(models.find((m) => m.id === draft.voice.tts[lang])),
-    ]);
-  });
+  // One voice for every language (Lior, 2026-12-10: the language can change mid-conversation).
+  const everyLanguage = models.filter((m) => m.stage === "tts" && VOICE_LANGUAGES.every((l) => m.languages.includes(l)));
+  const voice = select("tts-default", everyLanguage.map((m) => ({ value: m.id, label: modelLabel(m) })), draft.voice.tts.default, (v) =>
+    cb.edit((d) => { d.voice.tts.default = v; }),
+  );
   const reply = select(
     "replyLanguage",
     view.catalog.replyLanguages.map((l) => ({ value: l, label: LANGUAGE_LABELS[l] })),
@@ -67,7 +62,46 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
     h("p", { className: "hint", attrs: { "data-note": "downloads" }, text: DOWNLOADS_NOTE }),
     field("Speech recognition", sttSelect),
     modelDetails(models.find((m) => m.id === draft.voice.stt)),
-    ...tts,
+    field("Voice", voice, VOICE_NOTE),
+    modelDetails(models.find((m) => m.id === draft.voice.tts.default)),
+  ]);
+}
+
+export const VOICE_NOTE = "Speaks every language, even when you switch in the middle of a conversation.";
+export const ADD_LANGUAGE = "+ Add language";
+
+/** "Voice per language": optional overrides of the one voice, each with a Remove, and "+ Add language". */
+export function voiceLanguagesSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
+  const models = view.catalog.voiceModels;
+  const overrides = draft.voice.tts.languages;
+  const rows = VOICE_LANGUAGES.filter((l) => overrides[l] !== undefined).map((lang: VoiceLanguage) => {
+    const options = models.filter((m) => m.stage === "tts" && m.languages.includes(lang));
+    const s = select(`tts-${lang}`, options.map((m) => ({ value: m.id, label: modelLabel(m) })), overrides[lang] ?? "", (v) =>
+      cb.edit((d) => { d.voice.tts.languages[lang] = v; }),
+    );
+    const remove = h("button", { className: "plain", text: "Remove", attrs: { type: "button", "data-remove-voice": lang } });
+    remove.addEventListener("click", () => cb.edit((d) => { delete d.voice.tts.languages[lang]; }));
+    return field(LANGUAGE_LABELS[lang], h("div", { className: "row-controls" }, [s, remove]));
+  });
+  const missing = VOICE_LANGUAGES.filter((l) => overrides[l] === undefined);
+  let add: HTMLElement | null = null;
+  if (missing.length > 0) {
+    add = select(
+      "tts-add",
+      [{ value: "", label: ADD_LANGUAGE }, ...missing.map((l) => ({ value: l, label: LANGUAGE_LABELS[l] }))],
+      "",
+      (v) => {
+        if (v === "") return;
+        const lang = v as VoiceLanguage;
+        // Start from a voice made for that language, if there is one; the user can change it.
+        const made = models.find((m) => m.stage === "tts" && m.languages.length === 1 && m.languages[0] === lang);
+        cb.edit((d) => { d.voice.tts.languages[lang] = made?.id ?? d.voice.tts.default; });
+      },
+    );
+  }
+  return section("voice-languages", "Voice per language", [
+    ...rows,
+    add ? field(rows.length === 0 ? "Another voice for one language" : "", add, rows.length === 0 ? "Optional. Without it, the voice above speaks every language." : undefined) : null,
   ]);
 }
 

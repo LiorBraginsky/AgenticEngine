@@ -93,6 +93,8 @@ const WorkerReplyLine = z.object({
   pcm: z.string().optional(),
   done: z.boolean().optional(),
   error: z.string().optional(),
+  /** load only: some voice fell back to macOS say for now (e.g. not downloaded yet). */
+  degraded: z.boolean().optional(),
 });
 type WorkerReply = z.infer<typeof WorkerReplyLine>;
 
@@ -149,6 +151,9 @@ function spawnWorker(cmd: string[]) {
   return Bun.spawn(cmd, { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
 }
 
+/** A degraded load (some voice on macOS say) is asked again after this long, or at once if the voices change. */
+export const DEGRADED_RETRY_MS = 120_000;
+
 /**
  * The real worker: a child process. `command` defaults to `uv run --script voice_worker.py`;
  * tests pass e.g. `["python3", <path>, "--fake"]`.
@@ -160,11 +165,21 @@ export class ProcessVoiceWorker implements VoiceWorker {
   private nextId = 1;
   private loadedKey: string | undefined;
   private loading: { key: string; promise: Promise<void> } | undefined;
+  /** Last load that left a voice on macOS say: not retried for a while, so a voice that can't
+   * load (offline, broken weights) does not cost every mic click a failed attempt. */
+  private degraded: { key: string; at: number } | undefined;
+  private readonly degradedRetryMs: number;
+  private readonly now: () => number;
   private dead = false;
   private readonly exitPromise: Promise<void>;
 
   /** `opts.path` overrides the PATH searched for the executable (tests). */
-  constructor(command: readonly string[] = DEFAULT_WORKER_COMMAND, opts: { path?: string } = {}) {
+  constructor(
+    command: readonly string[] = DEFAULT_WORKER_COMMAND,
+    opts: { path?: string; degradedRetryMs?: number; now?: () => number } = {},
+  ) {
+    this.degradedRetryMs = opts.degradedRetryMs ?? DEGRADED_RETRY_MS;
+    this.now = opts.now ?? Date.now;
     const exe = command[0];
     if (!exe) throw new VoiceWorkerError("worker_unavailable", "empty voice worker command");
     if (!(opts.path === undefined ? Bun.which(exe) : Bun.which(exe, { PATH: opts.path }))) {
@@ -200,10 +215,21 @@ export class ProcessVoiceWorker implements VoiceWorker {
   ensureLoaded(cfg: LoadConfig): Promise<void> {
     const key = JSON.stringify({ stt: cfg.stt, tts: { uk: cfg.tts.uk, en: cfg.tts.en, ru: cfg.tts.ru } });
     if (this.loadedKey === key) return Promise.resolve();
+    const d = this.degraded;
+    if (d?.key === key && this.now() - d.at < this.degradedRetryMs) return Promise.resolve();
     if (this.loading?.key === key) return this.loading.promise;
+    // From here the worker no longer holds the old set (full or degraded): going back to it must
+    // load again.
+    this.loadedKey = undefined;
+    this.degraded = undefined;
     const promise = this.simple("load", { stt: cfg.stt, tts: cfg.tts }).then(
-      () => {
-        this.loadedKey = key;
+      (r) => {
+        // A degraded load is not remembered as loaded: it is asked again after the cooldown, or at
+        // once when the voices change, and picks up a voice downloaded meanwhile.
+        if (r.degraded !== true) {
+          this.loadedKey = key;
+          this.degraded = undefined;
+        } else this.degraded = { key, at: this.now() };
         if (this.loading?.key === key) this.loading = undefined;
       },
       (err: unknown) => {

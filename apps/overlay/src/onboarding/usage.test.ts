@@ -7,7 +7,7 @@ const base = {
   agent: "default",
   models: { brain: null, fast: null, memory: null },
   endpoints: {},
-  voice: { enabled: false, stt: "s", tts: { uk: "a", en: "b", ru: "c" }, replyLanguage: "auto" },
+  voice: { enabled: false, stt: "s", tts: { default: "a", languages: {} }, replyLanguage: "auto" },
   presence: { mode: "orb", character: "ember" },
   hotkeys: { ...DEFAULT_HOTKEYS },
   proactivity: { remember: "armed", prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" } },

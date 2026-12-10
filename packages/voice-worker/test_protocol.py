@@ -8,6 +8,7 @@ a test passes only if --fake truly never touches the real-model stack.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import os
@@ -281,6 +282,63 @@ class DetectLangTest(unittest.TestCase):
         self.assertEqual(d("Hello there"), "en")
         self.assertEqual(d("Привет как дела"), "uk")  # no telling letter: plain default, no tuning
         self.assertEqual(d("Привет", hint="en"), "en")
+
+
+class TtsFallbackRetryTest(unittest.TestCase):
+    """A voice that fails to load speaks with `say` for now, but is tried again on the next load
+    (e.g. once the user downloaded it), and is tried only once per load for all languages."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker
+
+        cls.vw = voice_worker
+
+    def test_failed_voice_is_retried_next_load(self) -> None:
+        vw = self.vw
+        tries: list[str] = []
+        ok = {"zonos": False}
+
+        def zonos() -> Any:
+            tries.append("zonos")
+            if not ok["zonos"]:
+                raise OSError("not downloaded")
+            return "zonos-engine"
+
+        class Events:
+            def __init__(self) -> None:
+                self.seen: list[dict[str, Any]] = []
+
+            def event(self, name: str, **kw: Any) -> None:
+                self.seen.append({"ev": name, **kw})
+
+        saved = dict(vw.TTS_MODELS)
+        vw.TTS_MODELS["zonos3-mini"] = zonos
+        m = vw.RealModels()
+        m.vad_model, m.turn_model, m.stt_id, m.stt_model = object(), object(), "s", object()
+        say = vw.Locked("say-engine")
+        m.tts_by_model["macos-say"] = say  # macOS say is not on this machine
+        cfg = vw.LoadConfig(stt="s", tts={"uk": "zonos3-mini", "en": "zonos3-mini", "ru": "zonos3-mini"})
+        try:
+            out = Events()
+            self.assertTrue(asyncio.run(m.load(cfg, out)))
+            self.assertEqual(tries, ["zonos"])  # once, not once per language
+            self.assertIs(m.tts_by_lang["uk"], say)
+            self.assertNotIn("zonos3-mini", m.tts_by_model)
+            ok["zonos"] = True
+            self.assertFalse(asyncio.run(m.load(cfg, Events())))
+            self.assertEqual(tries, ["zonos", "zonos"])
+            self.assertEqual(m.tts_by_lang["ru"].model, "zonos-engine")
+            # A failed override, then back to the voice the language had: it is used again.
+            vw.TTS_MODELS["kokoro-en"] = lambda: (_ for _ in ()).throw(OSError("not downloaded"))
+            self.assertTrue(asyncio.run(m.load(vw.LoadConfig(stt="s", tts={**cfg.tts, "en": "kokoro-en"}), Events())))
+            self.assertIs(m.tts_by_lang["en"], say)
+            self.assertFalse(asyncio.run(m.load(cfg, Events())))
+            self.assertEqual(m.tts_by_lang["en"].model, "zonos-engine")
+        finally:
+            vw.TTS_MODELS.clear()
+            vw.TTS_MODELS.update(saved)
 
 
 class SmokeScriptTest(unittest.TestCase):

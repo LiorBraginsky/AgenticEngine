@@ -5,7 +5,8 @@ test("defaults follow ADR-0022 and ADR-0020: speak first off, default voices, re
   const s = defaultSettings();
   expect(s.proactivity).toEqual({ remember: "armed", prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" } });
   expect(s.voice.stt).toBe("parakeet-tdt-0.6b-v3-uk");
-  expect(s.voice.tts).toEqual({ uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" });
+  // One universal voice by default (Lior, 2026-12-10); per-language voices are overrides only.
+  expect(s.voice.tts).toEqual({ default: "zonos3-mini", languages: {} });
   expect(s.voice.replyLanguage).toBe("auto");
   expect(s.voice.enabled).toBe(false); // voice stays off until turned on
   expect(s.models).toEqual({ brain: null, fast: null, memory: null });
@@ -56,6 +57,8 @@ test("voice ids must exist in the catalogue, at the right stage and language", (
   expect(parseSettings({ voice: { stt: "kokoro-en" } }).ok).toBe(false);
   expect(parseSettings({ voice: { tts: { uk: "kokoro-en" } } }).ok).toBe(false);
   expect(parseSettings({ voice: { tts: { ru: "macos-say" } } }).ok).toBe(true);
+  expect(parseSettings({ voice: { tts: { languages: { uk: "kokoro-en" } } } }).ok).toBe(false);
+  expect(parseSettings({ voice: { tts: { languages: { ru: "qwen3-tts-ru" } } } }).ok).toBe(true);
 });
 
 test("permissions and quiet hours are validated", () => {
@@ -125,4 +128,27 @@ test("usage (onboarding ONB-04) defaults to both hotkeys; an older file gets it"
   expect(r.ok && r.value.usage).toBe("both");
   for (const ok of ["keyboard", "voice", "both"]) expect(parseSettings({ usage: ok }).ok).toBe(true);
   for (const bad of ["Voice", "none", "", 1, null]) expect(parseSettings({ usage: bad }).ok).toBe(false);
+});
+
+test("voice.tts: an old file with the old default voices moves to the one universal voice", () => {
+  const r = parseSettings({ voice: { tts: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } } });
+  expect(r.ok).toBe(true);
+  if (r.ok) expect(r.value.voice.tts).toEqual({ default: "zonos3-mini", languages: {} });
+});
+
+test("voice.tts: an old file keeps a voice the user changed, as that language's override", () => {
+  const r = parseSettings({ voice: { tts: { uk: "holos-uk", en: "macos-say", ru: "qwen3-tts-ru" } } });
+  expect(r.ok).toBe(true);
+  if (r.ok) expect(r.value.voice.tts).toEqual({ default: "zonos3-mini", languages: { en: "macos-say" } });
+});
+
+test("voice.tts: the default must speak every language; overrides round-trip; a half-old object is refused", () => {
+  expect(parseSettings({ voice: { tts: { default: "holos-uk" } } }).ok).toBe(false);
+  expect(parseSettings({ voice: { tts: { default: "macos-say", languages: { uk: "holos-uk" } } } })).toEqual({
+    ok: true,
+    value: expect.objectContaining({ voice: expect.objectContaining({ tts: { default: "macos-say", languages: { uk: "holos-uk" } } }) }),
+  });
+  // An older Settings window writing tts.uk next to the new keys must get a 400, not a silent drop.
+  expect(parseSettings({ voice: { tts: { default: "zonos3-mini", languages: {}, uk: "holos-uk" } } }).ok).toBe(false);
+  expect(parseSettings({ voice: { tts: { default: "zonos3-mini", languages: { de: "kokoro-en" } } } }).ok).toBe(false);
 });

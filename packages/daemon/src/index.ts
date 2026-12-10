@@ -1,4 +1,5 @@
 import { parseEnvelope, type Envelope } from "@agentic/protocol";
+import { resolveTts } from "./settings/catalog.js";
 import { isOriginAllowed } from "./origin.js";
 import { buildInjector } from "./providers/injector.js";
 import type { AgentProvider, ProviderSessionState, ProviderInput, MemoryTurnSlice } from "./providers/provider.js";
@@ -248,7 +249,7 @@ export function startDaemon(
     replies: replyTap,
     settings: () => {
       const v = settingsStore.get().voice;
-      return { stt: v.stt, tts: { uk: v.tts.uk, en: v.tts.en, ru: v.tts.ru }, replyLang: v.replyLanguage };
+      return { stt: v.stt, tts: resolveTts(v.tts), replyLang: v.replyLanguage };
     },
   });
   // voice latency: load the voice models at start instead of on the first mic click.

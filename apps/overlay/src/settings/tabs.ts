@@ -27,6 +27,7 @@ export const SECTION_TAB: Readonly<Record<string, TabId>> = {
   keys: "model",
   models: "advanced",
   voice: "voice",
+  "voice-languages": "voice",
   presence: "appearance",
   pill: "appearance",
   look: "appearance",

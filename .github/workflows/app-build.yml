@@ -21,6 +21,8 @@ on:
       - "apps/overlay/src-tauri/**"
       - "packages/daemon/scripts/build-sidecar*.ts"
       - "packages/daemon/src/lifecycle.ts"
+      - "apps/overlay/package.json"
+      - "package.json"
       - ".github/workflows/app-build.yml"
 
 permissions:
@@ -66,6 +68,9 @@ jobs:
           APP=apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
           export AGENTIC_DATA_DIR="$RUNNER_TEMP/agentic-data"
           export EMBEDDING_PROVIDER=none
+          # No Keychain on a CI runner: skip the cloud memory key lookup; mock LLM, no API key.
+          export MEMORY_PROVIDER=dumb-tail
+          export LLM_PROVIDER=mock
           mkdir -p "$AGENTIC_DATA_DIR"
           "$APP/Contents/MacOS/agentic-daemon" > "$RUNNER_TEMP/daemon.log" 2>&1 &
           PID=$!
@@ -73,7 +78,7 @@ jobs:
             grep -q "listening on" "$RUNNER_TEMP/daemon.log" && break
             sleep 0.2
           done
-          grep "listening on" "$RUNNER_TEMP/daemon.log"
+          grep "listening on" "$RUNNER_TEMP/daemon.log" || { cat "$RUNNER_TEMP/daemon.log"; exit 1; }
           test -s "$AGENTIC_DATA_DIR/auth-token"
           kill -TERM "$PID"
           wait "$PID"

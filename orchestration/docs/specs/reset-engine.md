@@ -20,18 +20,23 @@ the `settings` window only. The shell:
 
 1. Refuses (`foreign-daemon`) if a daemon it did not start listens on 127.0.0.1:7777 (`bun run
    dev`): that daemon would keep the files open and write them back. It refuses (`no-data-dir`) if
-   the data dir is unknown, relative, `/` or `$HOME`.
+   the data dir is unknown, relative, `/` or `$HOME`, or is neither named `.agentic-engine` nor
+   holds the daemon's `auth-token` (an `AGENTIC_DATA_DIR` override could point anywhere).
 2. Stops its own daemon with `sidecar::stop` (SIGTERM, 10 s grace; the supervisor stops too), so
-   nothing writes during the wipe.
+   nothing writes during the wipe, then waits (up to 5 s) until nothing listens on the port: a
+   supervisor caught between its check and a spawn may start a daemon that `adopt` then kills.
 3. Deletes the connectors' Keychain items: service `agentic-engine`, accounts `connector.*`, as
    listed by `security dump-keychain` (attributes only, no `-d`). API keys
    (`ANTHROPIC_API_KEY` …) and the ChatGPT sign-in (`chatgpt.*`) are **kept** (Lior, 2026-12-10:
    "everything except API keys").
 4. Deletes every entry of the data dir except `models/`. Links are removed, never followed.
 5. Removes the "Open at Login" LaunchAgent plist.
-6. Clears every webview's browsing data (WKWebsiteDataStore: localStorage holds onboarding done,
+6. The Settings page clears localStorage itself, synchronously, before calling the shell
+   (localStorage is shared by all windows of the app). The shell also clears every webview's
+   browsing data (WKWebsiteDataStore: localStorage holds onboarding done,
    presence, appearance and the Settings tab).
-7. Restarts the app (`request_restart`). The new process starts a fresh daemon (new auth token,
+7. Waits 500 ms (the WebKit clear completes asynchronously), then restarts the app
+   (`request_restart`). The new process starts a fresh daemon (new auth token,
    default settings) and shows onboarding.
 
 Anything that could not be removed is returned by name and logged. The reset still restarts the
@@ -55,8 +60,11 @@ like `apply_hotkeys`.
 
 The data dir is shared by the daemon (writer), the shell (token reader, hotkeys reader) and the
 Claude Code channel (reads `auth-token`). The daemon is stopped before the wipe and the app is
-restarted after it. A Claude Code channel still running holds a stale token and has to reconnect
-after a restart; that is acceptable.
+restarted after it. A Claude Code `engine-voice` channel reads `auth-token` once at start
+(bridge/channel.ts), so after a reset it is rejected until Claude Code restarts. That is acceptable.
+Child processes of the daemon (voice worker, stdio MCP servers) are expected to end with it. If one
+outlives it, it could write into the data dir after the wipe. That is unproven, and is part of Lior's
+demo (`ps` after a reset).
 
 ## Proof
 

@@ -9,6 +9,8 @@ import { button, group, row } from "../ui/ds.js";
 export interface ResetDeps {
   /** invoke("reset_engine"): resolves when the shell restarts (or reports what failed). */
   reset: () => Promise<unknown>;
+  /** localStorage.clear(). */
+  clearLocal: () => void;
 }
 
 export const GOES = "Settings, memory, conversations, connectors and their sign-ins, onboarding, logs.";
@@ -55,6 +57,10 @@ export function mountReset(host: HTMLElement, deps: ResetDeps): void {
     cancel.disabled = true;
     note.textContent = "Erasing…";
     try {
+      // localStorage is shared by every window of the app. Clear it here, synchronously, so the
+      // onboarding flag is gone even if the shell's browsing-data clear has not finished when
+      // the app restarts.
+      deps.clearLocal();
       const r = await deps.reset();
       // On success the app restarts; if we are still here, say what could not be removed.
       const failed = typeof r === "object" && r !== null && Array.isArray((r as { failed?: unknown }).failed)
@@ -62,6 +68,8 @@ export function mountReset(host: HTMLElement, deps: ResetDeps): void {
         : [];
       note.textContent = failed.length > 0 ? `Restarting. Could not remove: ${failed.join(", ")}.` : "Restarting…";
     } catch (e: unknown) {
+      // A refusal deleted nothing in the shell; the local copies (theme, tab) are rebuilt from
+      // the Engine's settings on the next load.
       idle();
       note.className = "hint error";
       note.textContent = refusalText(e);

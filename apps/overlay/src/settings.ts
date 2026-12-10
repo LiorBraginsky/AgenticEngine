@@ -48,7 +48,7 @@ async function main(): Promise<void> {
   if (aboutRoot) void mountAbout(aboutRoot, { version: getVersion });
   // Works without the daemon's token too: the shell does the reset, not the daemon.
   const resetRoot = document.getElementById("reset-root");
-  if (resetRoot) mountReset(resetRoot, { reset: () => invoke<unknown>("reset_engine") });
+  if (resetRoot) mountReset(resetRoot, { reset: () => invoke<unknown>("reset_engine"), clearLocal: () => localStorage.clear() });
   const noToken = (): void => {
     showConn("no-token");
     render(root, null, null, { conn: "no-token", saving: false, dirty: false, issues: [], toast: null, keyNotes: {}, hotkeyNotes: {} }, {

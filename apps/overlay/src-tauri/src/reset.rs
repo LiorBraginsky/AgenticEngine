@@ -1,4 +1,4 @@
-//! "Reset Engine" (Settings → Advanced): wipe everything Engine stores on this Mac and start the
+//! "Reset Engine" (Settings → About): wipe everything Engine stores on this Mac and start the
 //! app again as if it had never run. Spec: orchestration/docs/specs/reset-engine.md.
 //!
 //! Deleted: every entry of the data dir except `models/` (settings, memory, conversations,
@@ -66,9 +66,16 @@ pub fn entries_to_remove(names: &[String]) -> Vec<String> {
     names.iter().filter(|n| !KEEP.contains(&n.as_str())).cloned().collect()
 }
 
-/// Refuse a data dir that is clearly not Engine's: `/`, the home folder, or a relative path.
-pub fn safe_data_dir(dir: &Path, home: Option<&Path>) -> bool {
-    dir.is_absolute() && dir.parent().is_some() && home.map_or(true, |h| dir != h)
+/// Only a folder that is clearly Engine's is emptied: absolute, not `/` or the home folder, and
+/// either named `.agentic-engine` or holding the daemon's `auth-token` (an `AGENTIC_DATA_DIR`
+/// from the environment could point anywhere, e.g. ~/Documents).
+pub fn safe_data_dir(dir: &Path, home: Option<&Path>, has_marker: bool) -> bool {
+    let is_home = match home {
+        Some(h) => dir == h,
+        None => false,
+    };
+    let named = dir.file_name().is_some_and(|n| n == ".agentic-engine");
+    dir.is_absolute() && dir.parent().is_some() && !is_home && (named || has_marker)
 }
 
 #[derive(Debug, Default, serde::Serialize)]
@@ -139,15 +146,21 @@ fn refusal_text(r: Refusal) -> String {
 fn run(app: &tauri::AppHandle) -> Result<Report, Refusal> {
     let dir: PathBuf = sidecar::data_dir().map_err(|_| Refusal::NoDataDir)?;
     let home = std::env::var("HOME").ok().map(PathBuf::from);
-    if !safe_data_dir(&dir, home.as_deref()) {
+    if !safe_data_dir(&dir, home.as_deref(), dir.join("auth-token").is_file()) {
         return Err(Refusal::NoDataDir);
     }
     // A dev daemon would keep its files open and write them back: refuse instead of half a reset.
     if !app.state::<sidecar::Sidecar>().is_running() && sidecar::daemon_listening(Duration::from_millis(300)) {
         return Err(Refusal::ForeignDaemon);
     }
-    // Stops the supervisor too, so the daemon is not restarted while its files go.
+    // Stops the supervisor too, so the daemon is not restarted while its files go. A supervisor
+    // caught between its check and a spawn may still start one (adopt() kills it): wait until
+    // nothing listens on the port before deleting anything.
     sidecar::stop(app);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while sidecar::daemon_listening(Duration::from_millis(200)) && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
 
     let mut report = Report::default();
     wipe_connector_keychain(&mut report);
@@ -182,6 +195,10 @@ pub async fn reset_engine(app: tauri::AppHandle, window: tauri::Window) -> Resul
             if !report.failed.is_empty() {
                 eprintln!("[reset] not everything was removed: {:?}", report.failed);
             }
+            // Clearing browsing data is queued on the main thread and finishes asynchronously
+            // (WKWebsiteDataStore); the Settings page has already cleared localStorage itself.
+            // Give the store a moment before the process goes.
+            std::thread::sleep(Duration::from_millis(500));
             // Start fresh: the new process starts the daemon and shows onboarding.
             app.request_restart();
             Ok(report)
@@ -253,12 +270,14 @@ attributes:
     }
 
     #[test]
-    fn refuses_home_root_and_relative_dirs() {
+    fn refuses_home_root_relative_and_unmarked_dirs() {
         let home = Path::new("/Users/u");
-        assert!(safe_data_dir(Path::new("/Users/u/.agentic-engine"), Some(home)));
-        assert!(!safe_data_dir(Path::new("/Users/u"), Some(home)));
-        assert!(!safe_data_dir(Path::new("/"), Some(home)));
-        assert!(!safe_data_dir(Path::new("rel/dir"), Some(home)));
+        assert!(safe_data_dir(Path::new("/Users/u/.agentic-engine"), Some(home), false));
+        assert!(safe_data_dir(Path::new("/tmp/engine-test"), Some(home), true), "an override with the daemon's token");
+        assert!(!safe_data_dir(Path::new("/Users/u/Documents"), Some(home), false), "an override without a marker");
+        assert!(!safe_data_dir(Path::new("/Users/u"), Some(home), true));
+        assert!(!safe_data_dir(Path::new("/"), Some(home), true));
+        assert!(!safe_data_dir(Path::new("rel/.agentic-engine"), Some(home), true));
     }
 
     #[test]

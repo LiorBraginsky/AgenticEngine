@@ -12,9 +12,10 @@ function mount(reset: () => Promise<unknown>) {
   host = document.createElement("section");
   document.body.appendChild(host);
   let calls = 0;
-  mountReset(host, { reset: () => { calls++; return reset(); } });
+  let cleared = 0;
+  mountReset(host, { reset: () => { calls++; return reset(); }, clearLocal: () => { cleared++; } });
   const click = (action: string) => host!.querySelector<HTMLButtonElement>(`[data-action=${action}]`)!.click();
-  return { click, calls: () => calls, host: host };
+  return { click, calls: () => calls, cleared: () => cleared, host: host };
 }
 
 test("nothing is erased by the first click: it only shows what goes and what stays", () => {
@@ -22,6 +23,7 @@ test("nothing is erased by the first click: it only shows what goes and what sta
   expect(m.host.textContent).toContain("API keys in the Keychain and downloaded models stay.");
   m.click("reset-start");
   expect(m.calls()).toBe(0);
+  expect(m.cleared()).toBe(0);
   expect(m.host.querySelector("[data-action=reset-confirm]")).not.toBeNull();
   m.click("reset-cancel");
   expect(m.calls()).toBe(0);
@@ -34,6 +36,7 @@ test("Erase and restart asks the shell once and disables the buttons", async () 
   m.click("reset-confirm");
   await flush();
   expect(m.calls()).toBe(1);
+  expect(m.cleared()).toBe(1);
   expect(m.host.querySelector<HTMLButtonElement>("[data-action=reset-confirm]")!.disabled).toBe(true);
   expect(m.host.querySelector("[data-reset-note]")?.textContent).toBe("Erasing…");
 });

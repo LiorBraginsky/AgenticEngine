@@ -109,9 +109,11 @@ backup is in `~/agentic-engine-backup-2026-12-10`).
   the data dir except `models/`, the connector Keychain items (`connector.*`), the window data and
   the login item, then restarts the app. API keys and the ChatGPT sign-in stay (Lior: "everything
   except API keys"). Spec `orchestration/docs/specs/reset-engine.md` is `accepted-by-agent` after a
-  fresh pre-mortem. Its 3 blockers are fixed: async WebKit clear (the page clears localStorage
-  first, plus a 500 ms wait), a weak data-dir guard (now needs the `.agentic-engine` name or an
-  `auth-token` marker), and a daemon respawn race (wait until the port is free).
+  fresh pre-mortem. Its 3 blockers are fixed, plus two review passes:
+  - the page clears localStorage only after the shell has wiped, then calls `finish_reset`;
+  - only a folder named `.agentic-engine` (not home or a parent of it, not a symlink) is emptied;
+  - the shell waits for the supervisor thread to end and the port to be free, deletes nothing
+    otherwise, and restarts the app on any failure after the stop.
 - **Why in the shell, not the daemon:** the daemon cannot delete its own open SQLite files or
   restart the app. No new network endpoint either.
 - **New kind of destructive action:** `/security-review` run on the PR.

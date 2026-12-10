@@ -22,13 +22,14 @@ alone. The shell:
 
 1. Refuses (`foreign-daemon`) if a daemon it did not start listens on 127.0.0.1:7777 (`bun run
    dev`): that daemon would keep the files open and write them back. It refuses (`no-data-dir`) if
-   the data dir is unknown, relative, `/` or `$HOME`, or is neither named `.agentic-engine` nor
-   holds the daemon's `auth-token` (an `AGENTIC_DATA_DIR` override could point anywhere). A data dir
-   that is a symlink is refused, and its canonical path must pass the same checks.
+   the data dir is not an absolute folder named `.agentic-engine`, or is the home folder or one of
+   its parents. An `AGENTIC_DATA_DIR` override under another name is refused: the daemon writes
+   `auth-token` into any folder it is given, so a marker proves nothing. A data dir that is a
+   symlink is refused, and its canonical path must pass the same checks.
 2. Stops its own daemon with `sidecar::stop` (SIGTERM, 10 s grace; the supervisor stops too), so
-   nothing writes during the wipe, then waits (up to 5 s) until nothing listens on the port: a
-   supervisor caught between its check and a spawn may start a daemon that `adopt` then kills.
-   If something still listens after 5 s, nothing is deleted (`still-running`) and the app restarts,
+   nothing writes during the wipe. Then it waits, up to 40 s, until the supervisor thread has ended
+   (its longest back-off is 30 s) and nothing listens on the port: a supervisor caught between its
+   check and a spawn may start a daemon that `adopt` then kills. If that does not happen, nothing is deleted (`still-running`) and the app restarts,
    so it is never left without a daemon. If the wipe itself fails unexpectedly, the app restarts too.
 3. Deletes the connectors' Keychain items: service `agentic-engine`, accounts `connector.*`, as
    listed by `security dump-keychain` (attributes only, no `-d`). API keys
@@ -39,7 +40,9 @@ alone. The shell:
 6. The shell clears every webview's browsing data (WKWebsiteDataStore: localStorage holds onboarding done,
    presence, appearance and the Settings tab).
 7. Returns. The page clears localStorage and calls `finish_reset`, which restarts the app
-   (`request_restart`). The new process starts a fresh daemon (new auth token,
+   (`request_restart`). If the page never calls it (window closed), the shell restarts by itself
+   after 5 s. A Keychain that cannot be listed, or a data folder that cannot be read, is reported
+   as a failure, never as success. The new process starts a fresh daemon (new auth token,
    default settings) and shows onboarding.
 
 Anything that could not be removed is returned by name and logged. The reset still restarts the

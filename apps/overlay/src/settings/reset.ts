@@ -24,8 +24,9 @@ export const STAYS = "API keys in the Keychain and downloaded models stay.";
 export function refusalText(err: unknown): string {
   const code = typeof err === "string" ? err : "";
   if (code === "foreign-daemon") return "A developer Engine (bun run dev) is running. Stop it, then try again.";
-  if (code === "no-data-dir") return "Engine's data folder could not be found safely; nothing was deleted.";
+  if (code === "no-data-dir") return "Engine's data folder is not the usual ~/.agentic-engine, so nothing was deleted.";
   if (code === "not allowed") return "Only the Settings window can reset Engine.";
+  if (code === "failed") return "The reset stopped partway. Engine restarts; open Settings and try again.";
   if (code === "still-running") return "Engine did not stop in time, so nothing was deleted. Engine restarts; try again.";
   return "The reset did not run. Nothing was deleted.";
 }

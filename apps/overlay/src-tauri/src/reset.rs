@@ -66,16 +66,14 @@ pub fn entries_to_remove(names: &[String]) -> Vec<String> {
     names.iter().filter(|n| !KEEP.contains(&n.as_str())).cloned().collect()
 }
 
-/// Only a folder that is clearly Engine's is emptied: absolute, not `/` or the home folder, and
-/// either named `.agentic-engine` or holding the daemon's `auth-token` (an `AGENTIC_DATA_DIR`
-/// from the environment could point anywhere, e.g. ~/Documents).
-pub fn safe_data_dir(dir: &Path, home: Option<&Path>, has_marker: bool) -> bool {
-    let is_home = match home {
-        Some(h) => dir == h,
-        None => false,
-    };
+/// Only a folder that is clearly Engine's is emptied: absolute, named `.agentic-engine`, and not
+/// the home folder or one of its parents. An `AGENTIC_DATA_DIR` override under any other name is
+/// refused: the daemon writes its `auth-token` into whatever folder it is given, so a marker file
+/// proves nothing (e.g. an override set to ~/Documents).
+pub fn safe_data_dir(dir: &Path, home: Option<&Path>) -> bool {
+    let holds_home = home.is_some_and(|h| h.starts_with(dir));
     let named = dir.file_name().is_some_and(|n| n == ".agentic-engine");
-    dir.is_absolute() && dir.parent().is_some() && !is_home && (named || has_marker)
+    dir.is_absolute() && named && !holds_home
 }
 
 #[derive(Debug, Default, serde::Serialize)]
@@ -85,7 +83,15 @@ pub struct Report {
 }
 
 fn wipe_data_dir(dir: &Path, report: &mut Report) {
-    let Ok(rd) = fs::read_dir(dir) else { return };
+    let rd = match fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return, // nothing stored yet
+        Err(e) => {
+            eprintln!("[reset] cannot list the data dir: {e}");
+            report.failed.push("data folder".into());
+            return;
+        }
+    };
     let names: Vec<String> = rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     for name in entries_to_remove(&names) {
         let p = dir.join(&name);
@@ -104,7 +110,12 @@ fn wipe_data_dir(dir: &Path, report: &mut Report) {
 
 fn wipe_connector_keychain(report: &mut Report) {
     let dump = match Command::new("/usr/bin/security").arg("dump-keychain").stderr(Stdio::null()).output() {
-        Ok(o) => String::from_utf8_lossy(&o.stdout).into_owned(),
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).into_owned(),
+        Ok(_) => {
+            eprintln!("[reset] the Keychain could not be listed (locked?)");
+            report.failed.push("keychain".into());
+            return;
+        }
         Err(e) => {
             eprintln!("[reset] cannot list the Keychain: {e}");
             report.failed.push("keychain".into());
@@ -168,8 +179,7 @@ fn checked_data_dir() -> Result<PathBuf, Refusal> {
     }
     let canon = fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
     let home_canon = home.as_deref().map(|h| fs::canonicalize(h).unwrap_or_else(|_| h.to_path_buf()));
-    let marker = dir.join("auth-token").is_file();
-    if !safe_data_dir(&dir, home.as_deref(), marker) || !safe_data_dir(&canon, home_canon.as_deref(), marker) {
+    if !safe_data_dir(&dir, home.as_deref()) || !safe_data_dir(&canon, home_canon.as_deref()) {
         return Err(Refusal::NoDataDir);
     }
     Ok(dir)
@@ -184,11 +194,13 @@ fn run(app: &tauri::AppHandle) -> Result<Report, Refusal> {
         return Err(Refusal::ForeignDaemon);
     }
     // Stops the supervisor too, so the daemon is not restarted while its files go. A supervisor
-    // caught between its check and a spawn may still start one (adopt() kills it): wait until
-    // nothing listens on the port, and delete nothing if something still does.
+    // caught between its check and a spawn may still start one (adopt() kills it): wait until the
+    // supervisor thread has ended (its longest back-off is 30 s) and nothing listens on the port,
+    // and delete nothing if that does not happen.
     sidecar::stop(app);
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while sidecar::daemon_listening(Duration::from_millis(200)) {
+    let state = app.state::<sidecar::Sidecar>();
+    let deadline = std::time::Instant::now() + Duration::from_secs(40);
+    while state.is_supervising() || sidecar::daemon_listening(Duration::from_millis(200)) {
         if std::time::Instant::now() >= deadline {
             return Err(Refusal::StillRunning);
         }
@@ -227,6 +239,13 @@ pub async fn reset_engine(app: tauri::AppHandle, window: tauri::Window) -> Resul
             if !report.failed.is_empty() {
                 eprintln!("[reset] not everything was removed: {:?}", report.failed);
             }
+            // The page clears localStorage and calls finish_reset right away. If it never does
+            // (window closed or reloaded), restart anyway: the daemon is stopped for good.
+            let later = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(5));
+                later.request_restart();
+            });
             Ok(report)
         }
         Ok(Err(r)) => {
@@ -319,14 +338,16 @@ attributes:
     }
 
     #[test]
-    fn refuses_home_root_relative_and_unmarked_dirs() {
+    fn only_a_folder_named_agentic_engine_outside_home_s_parents() {
         let home = Path::new("/Users/u");
-        assert!(safe_data_dir(Path::new("/Users/u/.agentic-engine"), Some(home), false));
-        assert!(safe_data_dir(Path::new("/tmp/engine-test"), Some(home), true), "an override with the daemon's token");
-        assert!(!safe_data_dir(Path::new("/Users/u/Documents"), Some(home), false), "an override without a marker");
-        assert!(!safe_data_dir(Path::new("/Users/u"), Some(home), true));
-        assert!(!safe_data_dir(Path::new("/"), Some(home), true));
-        assert!(!safe_data_dir(Path::new("rel/.agentic-engine"), Some(home), true));
+        assert!(safe_data_dir(Path::new("/Users/u/.agentic-engine"), Some(home)));
+        assert!(safe_data_dir(Path::new("/tmp/x/.agentic-engine"), Some(home)), "an override with Engine's name");
+        assert!(!safe_data_dir(Path::new("/Users/u/Documents"), Some(home)), "an override under another name");
+        assert!(!safe_data_dir(Path::new("/Users/u"), Some(home)));
+        assert!(!safe_data_dir(Path::new("/Users"), Some(home)));
+        assert!(!safe_data_dir(Path::new("/"), Some(home)));
+        assert!(!safe_data_dir(Path::new("rel/.agentic-engine"), Some(home)));
+        assert!(!safe_data_dir(Path::new("/.agentic-engine/.."), Some(home)));
     }
 
     /// Removes the temp dir even when an assertion fails.

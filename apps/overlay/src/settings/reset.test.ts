@@ -66,6 +66,7 @@ test("a refusal is explained and nothing else happens", async () => {
   m.click("reset-start");
   expect(m.host.querySelector("[data-reset-note]")?.className).toBe("hint");
   expect(refusalText(new Error("x"))).toBe("The reset did not run. Nothing was deleted.");
+  expect(refusalText("failed")).toContain("stopped partway");
 });
 
 test("items the shell could not remove are named", async () => {

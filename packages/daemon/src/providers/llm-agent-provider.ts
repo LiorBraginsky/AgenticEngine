@@ -113,7 +113,7 @@ export function formatErrorEnd(
  * when the loop's `replyText` is empty after the network call(s) complete
  * (e.g. a `stop_reason:"max_tokens"` truncation before any text was emitted).
  */
-const EMPTY_REPLY_FALLBACK_TEXT =
+export const EMPTY_REPLY_FALLBACK_TEXT =
   "I didn't get a reply together for that — could you try again?";
 
 /**

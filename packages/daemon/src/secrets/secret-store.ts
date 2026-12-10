@@ -42,6 +42,19 @@ export function isAcceptableKeyValue(value: string): boolean {
 }
 
 /**
+ * `security -i` reads each command with a fixed-size line buffer (4096 bytes in Apple's
+ * security tool); a longer line would be cut and could store a truncated value. Refuse it.
+ */
+export const SECURITY_LINE_MAX = 4_000;
+const SECURITY_TIMEOUT_MS = 10_000;
+
+/** The `security -i` command line, or null when it is too long to send safely. */
+export function securityAddLine(service: string, account: string, value: string): string | null {
+  const line = `add-generic-password -U -s ${service} -a ${account} -w ${value}\n`;
+  return Buffer.byteLength(line) > SECURITY_LINE_MAX ? null : line;
+}
+
+/**
  * Writes via `security -i`, which reads its COMMAND from stdin. `add-generic-password -w`
  * without a value is not usable: when a terminal is attached, security ignores stdin and
  * prompts on /dev/tty (seen on macOS in the PR #141 demo). With -i the value stays off
@@ -50,7 +63,9 @@ export function isAcceptableKeyValue(value: string): boolean {
  */
 export async function keychainSetMacOS(service: string, account: string, value: string): Promise<SetResult> {
   if (!isAcceptableKeyValue(value)) return { ok: false, detail: "value has characters an API key never has" };
-  const payload = new TextEncoder().encode(`add-generic-password -U -s ${service} -a ${account} -w ${value}\n`);
+  const line = securityAddLine(service, account, value);
+  if (line === null) return { ok: false, detail: "value too long for one security -i command line" };
+  const payload = new TextEncoder().encode(line);
   try {
     const proc = Bun.spawn(["/usr/bin/security", "-i"], {
       stdin: new ReadableStream({
@@ -62,6 +77,8 @@ export async function keychainSetMacOS(service: string, account: string, value: 
       stdout: "ignore",
       // Not echoed: an error line from security -i could quote the command, value included.
       stderr: "ignore",
+      // A Keychain write must not hold the ChatGPT refresh lock indefinitely.
+      timeout: SECURITY_TIMEOUT_MS,
     });
     const code = await proc.exited;
     return code === 0 ? { ok: true } : { ok: false, detail: `security exited ${code}` };

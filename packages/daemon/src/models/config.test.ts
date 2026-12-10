@@ -193,3 +193,16 @@ describe("OpenAI (first-party key)", () => {
     expect(roleSecretName("memory", { AGENTIC_MODEL_MEMORY: "openai:gpt-6-luna" })).toBe("OPENAI_API_KEY");
   });
 });
+
+describe("ChatGPT (sign-in, plan usage)", () => {
+  test("chatgpt:<model> parses, takes no @endpoint, needs the sign-in (no Keychain key), tools on", () => {
+    expect(parseModelRef("chatgpt:gpt-6.2-sol")).toEqual({ ok: true, value: { provider: "chatgpt", model: "gpt-6.2-sol" } });
+    expect(parseModelRef("chatgpt:gpt-6.2-sol@ollama").ok).toBe(false);
+    expect(roleTarget("brain", { AGENTIC_MODEL_BRAIN: "chatgpt:gpt-6.2-sol" })).toEqual({
+      ref: { provider: "chatgpt", model: "gpt-6.2-sol" },
+      secret: null,
+      signIn: "chatgpt",
+      tools: true,
+    });
+  });
+});

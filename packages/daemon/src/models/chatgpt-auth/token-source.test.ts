@@ -323,9 +323,11 @@ describe("token source", () => {
   test("record replaced by something undecodable during the refresh → not written over", async () => {
     const m = memItem(rec());
     let reads = 0;
+    let refreshes = 0;
     const item: KeychainItem = { read: () => (++reads >= 3 ? { ok: true, value: "not-a-record" } : m.item.read()), write: m.item.write };
-    const src = createChatGPTTokenSource({ item, lockPath: lockPath(), now: () => NOW, refresh: () => Promise.resolve(okTokens(1)) });
+    const src = createChatGPTTokenSource({ item, lockPath: lockPath(), now: () => NOW, refresh: () => (refreshes++, Promise.resolve(okTokens(1))) });
     expect(await src()).toEqual({ ok: false, detail: expect.stringContaining("not signed in") });
+    expect(refreshes).toBe(1); // the swap landed after the refresh, not before
     expect(m.writes).toHaveLength(0);
   });
 
@@ -333,6 +335,8 @@ describe("token source", () => {
     const m = memItem(rec());
     const item: KeychainItem = { read: m.item.read, write: () => Promise.resolve({ ok: false, detail: KEYCHAIN_NOT_READABLE }) };
     const src = createChatGPTTokenSource({ item, lockPath: lockPath(), now: () => NOW, refresh: () => Promise.resolve(okTokens(1)) });
-    expect(await src()).toEqual({ ok: false, detail: expect.stringContaining("could not be read from the Keychain") });
+    const r = await src();
+    expect(r).toEqual({ ok: false, detail: expect.stringContaining("Keychain item is not readable") });
+    expect(r).toEqual({ ok: false, detail: expect.stringContaining("chatgpt-sign-in") });
   });
 });

@@ -26,6 +26,7 @@ const NOT_SIGNED_IN = "not signed in to ChatGPT; run chatgpt-sign-in";
 const UNREADABLE = "ChatGPT sign-in could not be read from the Keychain";
 const BUSY = "ChatGPT sign-in is being renewed by another process; try again";
 const NOT_SAVED = "renewed ChatGPT sign-in could not be saved; run chatgpt-sign-in again";
+const NOT_SAVED_LOCKED = "renewed ChatGPT sign-in could not be saved: the Keychain item is not readable; allow access in Keychain Access, then run chatgpt-sign-in again";
 const CANCELLED = "request cancelled while the ChatGPT sign-in was renewed";
 
 /**
@@ -113,7 +114,7 @@ export function createChatGPTTokenSource(deps: TokenSourceDeps): ChatGPTAccessTo
       return before.ok && accessIsFresh(before.record, now()) ? use(before.record) : { ok: false, detail: BUSY };
     }
     const w = await deps.item.write(encodeRecord(next));
-    if (!w.ok) return { ok: false, detail: w.detail === KEYCHAIN_NOT_READABLE ? UNREADABLE : NOT_SAVED };
+    if (!w.ok) return { ok: false, detail: w.detail === KEYCHAIN_NOT_READABLE ? NOT_SAVED_LOCKED : NOT_SAVED };
     return use(next);
   }
 

@@ -17,3 +17,11 @@ section R-PAL). Plan: project file `ui-board/redesign-plan.md`. Lane: light (fro
 - **Unproven on a Mac** (gate 1). Playwright gallery shots, light and dark, in project files
   `ui-redesign/wp4-palette-*.png`. Lior should try: palette hotkey → palette looks like R-PAL-01b (dark),
   type, ↑↓, ⌘K menu, ask a question (answer as text with an orb), voice mic button on/off.
+
+## Follow-up: dark pin removed (after WP5, PR #188)
+
+- The voice pill is on `--ds-*` now, so `applyTheme("dark")` is gone from main.ts and the main
+  window's native vibrancy changed from `hudWindow` (always dark) to `popover`, a material that
+  follows macOS appearance. A test guards both. **Unproven on a Mac:** switch System Settings →
+  Appearance between Light and Dark, open the palette and the voice pill in each; both should
+  match the board (R-PAL-01a/b) with no muddy grey glass.

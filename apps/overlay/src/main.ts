@@ -36,7 +36,7 @@ import { createLevelDriver, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 import { EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding.js";
-import { applyTheme, icon } from "./ui/ds.js";
+import { icon } from "./ui/ds.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
 // health poll (lib.rs, single source) — independent of this webview and the
@@ -91,11 +91,6 @@ function presenceDisplayName(p: PresencePref): string {
   return p.mode === "character" ? CHARACTERS[p.character].name : MODE_LABELS[p.mode].name;
 }
 
-// The main window's native vibrancy is hudWindow (dark), and the quick-voice pill in this same
-// window still uses the dark-only legacy tokens. Until the pill moves to --ds-* (WP5) and the
-// window effect follows macOS appearance, pin this window dark so palette and pill match.
-// The palette itself is ready for light (gallery ?view=panel&theme=light).
-applyTheme("dark");
 const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   onAsk: (text) => void submitText(text),
   onCommand: (id) => {

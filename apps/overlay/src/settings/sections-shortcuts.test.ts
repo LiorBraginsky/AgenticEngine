@@ -95,3 +95,12 @@ test("an older engine without usage shows Both", () => {
   expect(m.host.querySelector<HTMLSelectElement>("select[name=usage]")!.value).toBe("both");
   expect(m.host.querySelector("[data-hotkey-off]")).toBeNull();
 });
+
+test("voice only with voice off: the palette shortcut stays in use (the shell keeps a way in)", () => {
+  const draft = { ...sampleView().settings, usage: "voice" as const };
+  draft.voice = { ...draft.voice, enabled: false };
+  const m = mount(draft);
+  expect(m.host.querySelector("[data-hotkey-off=palette]")).toBeNull();
+  const on = mount({ ...draft, voice: { ...draft.voice, enabled: true } });
+  expect(on.host.querySelector("[data-hotkey-off=palette]")).not.toBeNull();
+});

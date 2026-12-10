@@ -230,7 +230,12 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       kind: "primary",
       onClick: () => {
         if (last) cb.onDone(result());
-        else { step += 1; draw(); }
+        else {
+          // Continue on the mode step accepts the mode shown, preselected or not.
+          if (step === 1) usagePicked = true;
+          step += 1;
+          draw();
+        }
       },
     });
     next.classList.add("ob-next");

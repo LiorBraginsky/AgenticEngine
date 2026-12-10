@@ -38,8 +38,19 @@ test("four steps: hello, mode, look, think; Continue walks them and Start finish
   expect(step(host)).toBe("3");
   expect(host.querySelector(".ob-next")!.textContent).toBe("Start");
   click(host, ".ob-next");
-  // No mode was picked, so none is reported: finishing must not turn voice on by itself.
-  expect(done).toEqual({ pref: DEFAULT_PRESENCE });
+  // Continue on the mode step accepts the preselected mode, so it is reported.
+  expect(done).toEqual({ pref: DEFAULT_PRESENCE, usage: "both" });
+});
+
+test("Skip before or on the mode step reports no mode", () => {
+  for (const steps of [0, 1]) {
+    const host = makeHost();
+    let done: OnboardingResult | undefined;
+    renderOnboarding(host, init, { onDone: (r) => { done = r; } });
+    for (let i = 0; i < steps; i++) click(host, ".ob-next");
+    click(host, ".ob-skip");
+    expect(done).toEqual({ pref: DEFAULT_PRESENCE });
+  }
 });
 
 test("mode step (ONB-04): one radio per mode, and the shortcuts shown follow the pick", () => {
@@ -92,7 +103,7 @@ test("look step: pick a presence, preview follows, Start saves it", () => {
   expect(host.querySelector('.ob-choice[data-choice="bit"]')!.getAttribute("aria-checked")).toBe("true");
   click(host, ".ob-next");
   click(host, ".ob-next");
-  expect(done).toEqual({ pref: { mode: "character", character: "bit" } });
+  expect(done).toEqual({ pref: { mode: "character", character: "bit" }, usage: "both" });
 });
 
 test("voice-only presence keeps the earlier character choice for later", () => {

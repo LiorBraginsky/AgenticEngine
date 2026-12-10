@@ -199,14 +199,20 @@ const presenceSync = new PresenceSync({
 });
 
 // Onboarding's mode step (ONB-04, widget window): store the mode, then let the shell bind only
-// the hotkeys it uses. First run may end before the daemon is up, so persistUsage retries.
+// the hotkeys it uses. First run may end before the daemon is up, so persistUsage retries. A
+// newer choice (another pick, or any Settings save) retires an older retry loop.
+let usageGeneration = 0;
 void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
   const p = event.payload;
   const usage = parseUsage(typeof p === "object" && p !== null ? (p as { usage?: unknown }).usage : undefined);
   if (usage === undefined) return;
+  const generation = ++usageGeneration;
   void persistUsage(
     {
-      write: (u) => settingsWrite(() => writeEngineUsage(settingsApi, u)),
+      write: (u) =>
+        generation === usageGeneration
+          ? settingsWrite(() => writeEngineUsage(settingsApi, u))
+          : Promise.resolve("refused" as const),
       apply: () => { invoke("apply_hotkeys").catch(() => {/* an older shell: hotkeys apply at next start */}); },
       wait: (ms) => new Promise((r) => setTimeout(r, ms)),
     },
@@ -220,6 +226,7 @@ void listen<unknown>(EV_PRESENCE_PREF, (event) => {
   const p = parsePresencePref(event.payload);
   const fromEngine = (event.payload as { source?: unknown } | null)?.source === "engine";
   if (fromEngine) {
+    usageGeneration += 1; // Settings saved: its Use value is now the newest
     presenceSync.engineSaved(p);
   } else {
     applyPanelPresence(p);

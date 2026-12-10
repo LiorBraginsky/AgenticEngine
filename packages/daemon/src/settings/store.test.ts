@@ -92,7 +92,7 @@ test("the file the store writes is the fixture the Tauri shell's hotkeys test re
   const dir = mkdtempSync(join(tmpdir(), "settings-usage-"));
   try {
     const store = new SettingsStore(dir);
-    expect(store.save({ hotkeys: { palette: "Alt+K", voice: "Control+Alt+J" }, usage: "voice" }).ok).toBe(true);
+    expect(store.save({ hotkeys: { palette: "Alt+K", voice: "Control+Alt+J" }, usage: "voice", voice: { enabled: true } }).ok).toBe(true);
     const written = readFileSync(join(dir, SETTINGS_FILENAME), "utf8");
     const fixture = readFileSync(join(import.meta.dir, "../../../../apps/overlay/src-tauri/fixtures/settings-daemon-written.json"), "utf8");
     // If this fails, regenerate the fixture from the store's output and re-run `cargo test --lib hotkeys`.

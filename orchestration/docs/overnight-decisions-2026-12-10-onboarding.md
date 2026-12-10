@@ -17,9 +17,9 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
   Voice only: only ⌥⇧Space. The user is never left without a hotkey: in voice-only mode, if the
   voice hotkey cannot be registered, the palette hotkey is bound after all. Runtime state shared
   (gate 2): settings.json (daemon writes, shell reads), and `voice.enabled`.
-- **Picking "Voice only" or "Both" turns voice on (`voice.enabled = true`).** Only an explicit pick
-  on the mode step counts: Skip, Start without touching the step, or a request that ends
-  onboarding early write nothing (the review caught the first version doing this). A voice hotkey
+- **Picking "Voice only" or "Both" turns voice on (`voice.enabled = true`).** Only a pick counts:
+  clicking a mode, or Continue on the mode step (accepting the preselected one). Skip before or on
+  that step, or a request that ends onboarding before it, writes nothing. A voice hotkey
   with voice off would do nothing. "Keyboard" leaves voice as it was.
   Same rule in Settings → Keyboard shortcuts → Use.
 - **Who writes it.** The widget (onboarding) only reads settings (to show the user's real
@@ -31,9 +31,13 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
 - **Producer → consumer test (gate 2).** `store.test.ts` checks that the file SettingsStore writes
   equals `apps/overlay/src-tauri/fixtures/settings-daemon-written.json`, and the Rust test
   `reads_a_settings_file_the_daemon_wrote` parses that same fixture into Voice + the saved keys.
-- **Accepted for now:** `usage` and `voice.enabled` can disagree if the user later turns voice off
-  in Settings → Voice while Use is "Voice only" (the hotkey then shows the existing "voice is off"
-  error). One owner for that fact belongs to the Settings content redesign (WP3). And when the
+- **Voice only with voice turned off later binds ⌘⇧Space too** (the shell reads `voice.enabled`),
+  so the user is never left with only a dead voice hotkey; Settings shows the palette row as in
+  use. One owner for "voice on" vs Use belongs to the Settings content redesign (WP3).
+- **A newer choice retires an older retry loop** (main's usage generation, bumped by every
+  Settings save), so a slow first-run retry cannot overwrite a Use the user set in Settings.
+- **Log file name** follows the existing per-topic pattern (`overnight-decisions-2026-12-10-*.md`,
+  as hotkeys, quick-voice, connectors do). And when the
   voice-only fallback binds ⌘⇧Space, Settings still shows that row as "Not in use" next to the
   "taken" note on the voice row.
 - **Onboarding is now 4 steps (board R-ONB):** hello, mode + shortcuts (ONB-04), look, memory +

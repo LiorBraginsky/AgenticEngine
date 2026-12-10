@@ -54,6 +54,9 @@ pub struct Wanted {
     pub palette: String,
     pub voice: String,
     pub usage: Usage,
+    /// settings.json `voice.enabled` (default off). Voice only with voice off cannot be used, so
+    /// the palette hotkey is bound instead.
+    pub voice_enabled: bool,
 }
 
 /// The hotkeys settings.json asks for; `None` (no file) or anything malformed gives defaults.
@@ -73,6 +76,7 @@ pub fn wanted_from_json(text: Option<&str>) -> Wanted {
         palette: pick("palette", DEFAULT_PALETTE),
         voice: pick("voice", DEFAULT_VOICE),
         usage: Usage::parse(v.get("usage").and_then(|u| u.as_str())),
+        voice_enabled: v.get("voice").and_then(|x| x.get("enabled")).and_then(|b| b.as_bool()).unwrap_or(false),
     }
 }
 
@@ -166,8 +170,9 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
             status.voice = problem(&wanted.voice, "invalid");
         }
     }
-    // Voice only with an unusable voice hotkey: want the palette hotkey from the start.
-    let palette_on = wanted.usage.palette() || voice_want.is_none();
+    // Voice only with an unusable voice hotkey (invalid, or voice is off): want the palette
+    // hotkey from the start.
+    let palette_on = wanted.usage.palette() || voice_want.is_none() || !wanted.voice_enabled;
     // Report an invalid palette hotkey only when it is meant to be in use.
     if palette_on && palette_want.is_none() {
         status.palette = problem(&wanted.palette, "invalid");
@@ -256,7 +261,7 @@ mod tests {
 
     #[test]
     fn defaults_without_a_file_or_a_hotkeys_section() {
-        let d = Wanted { palette: DEFAULT_PALETTE.into(), voice: DEFAULT_VOICE.into(), usage: Usage::Both };
+        let d = Wanted { palette: DEFAULT_PALETTE.into(), voice: DEFAULT_VOICE.into(), usage: Usage::Both, voice_enabled: false };
         assert_eq!(wanted_from_json(None), d);
         assert_eq!(wanted_from_json(Some("{\"voice\":{}}")), d);
         assert_eq!(wanted_from_json(Some("not json")), d);
@@ -265,7 +270,7 @@ mod tests {
     #[test]
     fn takes_the_saved_hotkeys() {
         let w = wanted_from_json(Some(r#"{"hotkeys":{"palette":"Alt+K","voice":"Control+Alt+J"}}"#));
-        assert_eq!(w, Wanted { palette: "Alt+K".into(), voice: "Control+Alt+J".into(), usage: Usage::Both });
+        assert_eq!(w, Wanted { palette: "Alt+K".into(), voice: "Control+Alt+J".into(), usage: Usage::Both, voice_enabled: false });
     }
 
     /// Producer → consumer: the daemon writes this file (schema.test.ts checks its own output
@@ -273,7 +278,17 @@ mod tests {
     #[test]
     fn reads_a_settings_file_the_daemon_wrote() {
         let w = wanted_from_json(Some(include_str!("../fixtures/settings-daemon-written.json")));
-        assert_eq!(w, Wanted { palette: "Alt+K".into(), voice: "Control+Alt+J".into(), usage: Usage::Voice });
+        assert_eq!(
+            w,
+            Wanted { palette: "Alt+K".into(), voice: "Control+Alt+J".into(), usage: Usage::Voice, voice_enabled: true }
+        );
+    }
+
+    #[test]
+    fn reads_voice_enabled_default_off() {
+        assert!(!wanted_from_json(Some("{}")).voice_enabled);
+        assert!(!wanted_from_json(Some(r#"{"voice":{"enabled":"yes"}}"#)).voice_enabled);
+        assert!(wanted_from_json(Some(r#"{"voice":{"enabled":true}}"#)).voice_enabled);
     }
 
     #[test]
@@ -297,7 +312,7 @@ mod tests {
         let text = format!(r#"{{"hotkeys":{{"palette":1,"voice":"{long}"}}}}"#);
         assert_eq!(
             wanted_from_json(Some(&text)),
-            Wanted { palette: DEFAULT_PALETTE.into(), voice: DEFAULT_VOICE.into(), usage: Usage::Both }
+            Wanted { palette: DEFAULT_PALETTE.into(), voice: DEFAULT_VOICE.into(), usage: Usage::Both, voice_enabled: false }
         );
     }
 

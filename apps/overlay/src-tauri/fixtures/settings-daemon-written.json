@@ -13,7 +13,7 @@
     }
   },
   "voice": {
-    "enabled": false,
+    "enabled": true,
     "stt": "parakeet-tdt-0.6b-v3-uk",
     "tts": {
       "uk": "holos-uk",

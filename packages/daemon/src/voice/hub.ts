@@ -80,20 +80,31 @@ export const liveVoiceHubs = new Set<VoiceHub>();
 
 export class VoiceHub {
   private readonly sessions = new Map<object, VoiceSession>();
-  private readonly opts: VoiceHubOptions;
+  private readonly opts: VoiceHubOptions; // `enabled` changes with Settings (setEnabled)
   private worker: VoiceWorker | undefined;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
   private vadOwner: VoiceSession | undefined;
 
   constructor(opts: VoiceHubOptions = {}) {
-    this.opts = opts;
+    this.opts = { ...opts };
     liveVoiceHubs.add(this);
   }
 
-  /** False when the daemon runs without AGENTIC_VOICE=1 (Settings → Voice sets it at start). */
+  /** False when voice is off (AGENTIC_VOICE unset; Settings → Voice turns it on live). */
   get enabled(): boolean {
     return this.opts.enabled !== false;
+  }
+
+  /**
+   * Settings → Voice changed while the daemon runs. On: the next voice_start works (and the
+   * models load now when prewarm is on). Off: new voice_starts are refused; a session already
+   * talking finishes, and the worker idles out as usual.
+   */
+  setEnabled(on: boolean): void {
+    if (this.stopped || this.enabled === on) return;
+    this.opts.enabled = on;
+    if (on && this.opts.prewarm) void this.prewarm();
   }
 
   /** A frame from a voice socket. Never throws. */

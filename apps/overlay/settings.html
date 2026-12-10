@@ -10,13 +10,17 @@
   </head>
   <body>
     <main>
-      <h1>Settings</h1>
+      <header class="top">
+        <h1>Settings</h1>
+        <!-- Tabs (settings/tabs.ts): every card has a data-tab; main[data-tab] shows one tab. -->
+        <nav id="settings-tabs"></nav>
+      </header>
       <!-- Mounted once by settings.ts, like the panels below. -->
-      <section id="quick-setup-root" class="card" aria-label="Quick setup" hidden></section>
+      <section id="quick-setup-root" class="card" data-tab="general" aria-label="Quick setup" hidden></section>
       <div id="settings-root"></div>
       <!-- Mounted once by settings.ts; kept outside settings-root, which re-renders on every edit. -->
-      <section id="voice-models-root" class="card" aria-label="Voice models" hidden></section>
-      <section id="connectors-root" class="card" aria-label="Connectors" hidden></section>
+      <section id="voice-models-root" class="card" data-tab="voice" aria-label="Voice models" hidden></section>
+      <section id="connectors-root" class="card" data-tab="connectors" aria-label="Connectors" hidden></section>
     </main>
     <script type="module" src="/src/settings.ts"></script>
   </body>

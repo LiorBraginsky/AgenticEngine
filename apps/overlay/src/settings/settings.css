@@ -40,19 +40,36 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 main { max-width: 680px; margin: 0 auto; }
-/* Title bar, like the palette's search bar. */
-h1 {
+/* Title bar + tabs, like the palette's search bar. */
+.top {
   position: sticky;
   top: 0;
   z-index: 2;
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  padding: 16px 0 12px;
-  margin-bottom: 8px;
+  padding: 16px 0 10px;
+  margin-bottom: 10px;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
+h1 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; margin-bottom: 10px; }
+#settings-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+#settings-tabs .tab {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 4px 12px;
+  min-height: 28px;
+}
+#settings-tabs .tab:hover { background: var(--raised); color: var(--text); filter: none; }
+#settings-tabs .tab[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+/* One tab at a time: cards of other tabs are hidden; untagged ones (status, Save) always show. */
+main[data-tab="general"] [data-tab]:not([data-tab="general"]),
+main[data-tab="models"] [data-tab]:not([data-tab="models"]),
+main[data-tab="voice"] [data-tab]:not([data-tab="voice"]),
+main[data-tab="appearance"] [data-tab]:not([data-tab="appearance"]),
+main[data-tab="connectors"] [data-tab]:not([data-tab="connectors"]) { display: none; }
+/* Connectors save themselves; the form's Save/Revert would only confuse there. */
+main[data-tab="connectors"] .actions { display: none; }
 h2 { font-size: 14px; font-weight: 600; margin-bottom: 10px; }
 h3 { font-size: 13px; font-weight: 600; margin-top: 8px; }
 .card {

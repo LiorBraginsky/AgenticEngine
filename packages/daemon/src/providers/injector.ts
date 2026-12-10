@@ -28,6 +28,7 @@ export function buildInjector(
       ? createBrainProvider({
           ...(deps.memoryActionPort ? { memoryActionPort: deps.memoryActionPort } : {}),
           ...(deps.connectorToolPort ? { connectorToolPort: deps.connectorToolPort } : {}),
+          ...(env ? { env } : {}),
         })
       : brainProvider; // byte-identical singleton when no port
 

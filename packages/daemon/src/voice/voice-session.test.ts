@@ -218,6 +218,41 @@ describe("VoiceHub — default-off flag", () => {
   });
 });
 
+describe("VoiceHub — Settings turns voice on and off live", () => {
+  test("setEnabled(true) lets the next voice_start build the worker; setEnabled(false) refuses again", () => {
+    let built = 0;
+    const hub = new VoiceHub({ enabled: false, createWorker: () => (built++, new FakeWorker()), idleMs: 0 });
+    try {
+      const sent: ServerMessage[] = [];
+      const sock = () => ({
+        data: {},
+        send: (d: string | Uint8Array) => {
+          if (typeof d === "string") sent.push(JSON.parse(d) as ServerMessage);
+          return 1;
+        },
+      });
+      const start = JSON.stringify({ type: "voice_start", reply_lang: "en" });
+      hub.setEnabled(true);
+      expect(hub.enabled).toBe(true);
+      const a = sock();
+      hub.message(a, start);
+      expect(built).toBe(1);
+      expect(sent.some((m) => m.type === "voice_error")).toBe(false);
+      hub.close(a);
+
+      hub.setEnabled(false);
+      sent.length = 0;
+      const b = sock();
+      hub.message(b, start);
+      expect(built).toBe(1);
+      expect(sent.some((m) => m.type === "voice_error" && m.code === "voice_disabled")).toBe(true);
+      hub.close(b);
+    } finally {
+      hub.stop();
+    }
+  });
+});
+
 describe("VoiceHub — one VAD stream per worker", () => {
   test("a second session replaces the first: the first ends with an error, and its close does not reset the new session's VAD", async () => {
     const worker = new FakeWorker();

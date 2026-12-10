@@ -175,7 +175,7 @@ export function keysSection(view: SettingsView, ui: UiState, cb: Callbacks): HTM
     h("p", {
       className: "hint",
       text: view.keyEntry
-        ? "Keys go straight to the macOS Keychain, never to a file. Restart the engine after adding a key for a model that is already running."
+        ? "Keys go straight to the macOS Keychain, never to a file, and are used at once."
         : "Keys are stored in the macOS Keychain, never in files. Run the command in Terminal to add one, then restart the engine.",
     }),
     ...rows,

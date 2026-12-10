@@ -36,6 +36,7 @@ import { createLevelDriver, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 import { EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding.js";
+import { EV_USAGE_CHOSEN, parseUsage, persistUsage, writeEngineUsage } from "./onboarding/usage.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
 // health poll (lib.rs, single source) — independent of this webview and the
@@ -192,6 +193,22 @@ const presenceSync = new PresenceSync({
     applyPanelPresence(setPresencePref(localStorage, p));
     emitTo(WIDGET_LABEL, EV_PRESENCE_PREF, p).catch(() => {/* ignore */});
   },
+});
+
+// Onboarding's mode step (ONB-04, widget window): store the mode, then let the shell bind only
+// the hotkeys it uses. First run may end before the daemon is up, so persistUsage retries.
+void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
+  const p = event.payload;
+  const usage = parseUsage(typeof p === "object" && p !== null ? (p as { usage?: unknown }).usage : undefined);
+  if (usage === undefined) return;
+  void persistUsage(
+    {
+      write: (u) => writeEngineUsage(settingsApi, u),
+      apply: () => { invoke("apply_hotkeys").catch(() => {/* an older shell: hotkeys apply at next start */}); },
+      wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+    },
+    usage,
+  );
 });
 
 // The widget (onboarding) or the settings window changed the choice. The settings window

@@ -70,3 +70,28 @@ test("an older engine without hotkeys shows the defaults; the app's note is show
   expect(m.button("voice").textContent).toBe("⌥⇧Space");
   expect(m.host.querySelector("[data-hotkey-problem=voice]")?.textContent).toBe("Another app uses ⌥⇧Space.");
 });
+
+test("'Use' picks the mode (ONB-04); a mode with voice turns voice on; unused shortcuts say so", () => {
+  const draft = { ...sampleView().settings, usage: "both" as const };
+  draft.voice = { ...draft.voice, enabled: false };
+  const m = mount(draft);
+  const use = m.host.querySelector<HTMLSelectElement>("select[name=usage]")!;
+  expect(use.value).toBe("both");
+  expect([...use.options].map((o) => o.value)).toEqual(["keyboard", "voice", "both"]);
+  use.value = "voice";
+  use.dispatchEvent(new window.Event("change", { bubbles: true }));
+  expect(m.edits.at(-1)?.usage).toBe("voice");
+  expect(m.edits.at(-1)?.voice.enabled).toBe(true);
+
+  const kb = mount({ ...draft, usage: "keyboard" });
+  expect(kb.host.querySelector("[data-hotkey-off=voice]")?.textContent).toContain("Not in use");
+  expect(kb.host.querySelector("[data-hotkey-off=palette]")).toBeNull();
+});
+
+test("an older engine without usage shows Both", () => {
+  const draft = { ...sampleView().settings };
+  delete draft.usage;
+  const m = mount(draft);
+  expect(m.host.querySelector<HTMLSelectElement>("select[name=usage]")!.value).toBe("both");
+  expect(m.host.querySelector("[data-hotkey-off]")).toBeNull();
+});

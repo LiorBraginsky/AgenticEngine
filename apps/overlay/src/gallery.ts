@@ -4,7 +4,8 @@
  *   ?view=panel&look=orb|ember|bit|voice-only&text=…&ask=1&answer=0&keys=ArrowDown,cmdk
  *   ?view=pill&look=…&state=listening|speaking|loading|muted|error&detail=…
  *   ?view=ds&theme=light|dark|system   (redesign v1 tokens + base components)
- *   ?view=widget&state=thinking|working|listening|speaking|attention|answer|conversation|app|error|onboarding-0..2
+ *   ?view=widget&state=thinking|working|listening|speaking|attention|answer|conversation|app|error|onboarding-0..3
+ *     onboarding also takes &usage=keyboard|voice|both and &theme=light|dark
  */
 import { mountPresence } from "./presence/render.js";
 import { BUSY_AFTER_MS, initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
@@ -12,11 +13,14 @@ import type { PresencePref } from "./presence/prefs.js";
 import { renderConversation, type Turn } from "./widgets/conversation.js";
 import { renderStatus } from "./widgets/status.js";
 import { renderOnboarding } from "./onboarding/onboarding.js";
+import { parseUsage } from "./onboarding/usage.js";
+import { DEFAULT_HOTKEYS, DEFAULT_USAGE } from "./settings/types.js";
 import { mountApp } from "./apps/app-host.js";
 import { createPalette } from "./palette/palette.js";
 import { createPillView } from "./voice/pill-view.js";
 import type { VoiceIndicatorState } from "./voice/voice-controller.js";
 import { mountDsGallery } from "./ui/ds-gallery.js";
+import { applyTheme } from "./ui/ds.js";
 
 const params = new URLSearchParams(location.search);
 const root = document.getElementById("gallery-root");
@@ -94,6 +98,8 @@ if (params.get("view") === "ds") {
   }
   pal.focus();
 } else {
+  const theme = params.get("theme");
+  if (theme === "light" || theme === "dark") applyTheme(theme);
   const frame = el("div", { class: "g-widget-frame" });
   const host = el("div", { id: "widget-host" });
   const strip = el("div", { id: "presence-strip" });
@@ -161,7 +167,8 @@ if (params.get("view") === "ds") {
     default: {
       const m = /^onboarding-(\d)$/.exec(state);
       show(undefined);
-      renderOnboarding(content, pref, { onDone: () => {}, onSetupThinking: () => {} });
+      const usage = parseUsage(params.get("usage")) ?? DEFAULT_USAGE;
+      renderOnboarding(content, { presence: pref, usage, hotkeys: DEFAULT_HOTKEYS }, { onDone: () => {}, onSetupThinking: () => {} });
       const steps = m === null ? 0 : Number(m[1]);
       for (let i = 0; i < steps; i++) content.querySelector<HTMLElement>(".ob-next")?.click();
     }

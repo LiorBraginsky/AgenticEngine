@@ -4,8 +4,9 @@
  * (lib.rs apply_hotkeys), so they work at once, without a restart.
  */
 import { acceleratorFromKey, formatAccelerator } from "../hotkeys/accelerator.js";
-import { field, h, section } from "./dom.js";
-import { DEFAULT_HOTKEYS, type EngineSettings, type HotkeyId } from "./types.js";
+import { hotkeysFor, parseUsage, withUsage } from "../onboarding/usage.js";
+import { field, h, section, select } from "./dom.js";
+import { DEFAULT_HOTKEYS, DEFAULT_USAGE, type EngineSettings, type HotkeyId } from "./types.js";
 import type { Callbacks, UiState } from "./ui-types.js";
 
 const ROWS: { id: HotkeyId; label: string; hint: string }[] = [
@@ -51,8 +52,22 @@ function recorder(id: HotkeyId, value: string, cb: Callbacks, problem: HTMLEleme
   return b;
 }
 
+const USAGE_OPTIONS = [
+  { value: "keyboard", label: "Keyboard (command window)" },
+  { value: "voice", label: "Voice only" },
+  { value: "both", label: "Both" },
+];
+
 export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbacks): HTMLElement {
   const current = { ...DEFAULT_HOTKEYS, ...draft.hotkeys };
+  const usage = draft.usage ?? DEFAULT_USAGE;
+  const inUse = hotkeysFor(usage);
+  // Same rule as onboarding (ONB-04): a mode with voice turns voice on.
+  const use = select("usage", USAGE_OPTIONS, usage, (v) => {
+    const u = parseUsage(v);
+    if (u !== undefined) cb.edit((d) => { Object.assign(d, withUsage(d, u)); });
+  });
+  const useField = field("Use", use, "Which shortcuts are on: the command window, voice, or both.");
   const rows = ROWS.map((row) => {
     const problem = h("span", { className: "hint error", attrs: { "data-hotkey-problem": row.id } });
     const note = ui.hotkeyNotes[row.id];
@@ -62,10 +77,14 @@ export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbac
         ? null
         : h("button", { className: "secondary", text: `Reset to ${formatAccelerator(DEFAULT_HOTKEYS[row.id])}`, attrs: { type: "button", "data-hotkey-reset": row.id } });
     reset?.addEventListener("click", () => cb.edit((d) => { d.hotkeys = { ...DEFAULT_HOTKEYS, ...d.hotkeys, [row.id]: DEFAULT_HOTKEYS[row.id] }; }));
+    const off = inUse.includes(row.id)
+      ? null
+      : h("span", { className: "hint", text: "Not in use with this choice of Use.", attrs: { "data-hotkey-off": row.id } });
     return h("div", { className: "hotkey-row" }, [
       field(row.label, h("span", { className: "row" }, [recorder(row.id, current[row.id], cb, problem), reset]), row.hint),
+      off,
       problem,
     ]);
   });
-  return section("shortcuts", "Keyboard shortcuts", rows);
+  return section("shortcuts", "Keyboard shortcuts", [useField, ...rows]);
 }

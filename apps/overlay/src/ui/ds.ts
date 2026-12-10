@@ -47,6 +47,7 @@ const ICONS = {
   sliders: [p("M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"), ["circle", { cx: "16", cy: "6", r: "2" }], ["circle", { cx: "10", cy: "12", r: "2" }], ["circle", { cx: "18", cy: "18", r: "2" }]],
   info: [["circle", { cx: "12", cy: "12", r: "9" }], p("M12 11v6M12 7.5v.5")],
   keyboard: [["rect", { x: "2", y: "6", width: "20", height: "12", rx: "2" }], p("M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10")],
+  typeTalk: [p("M4 7h10M4 12h7"), ["rect", { x: "15", y: "9", width: "5", height: "9", rx: "2.5" }]],
   plus: [p("M12 5v14M5 12h14")],
   check: [p("M5 12l5 5 9-10")],
   x: [p("M6 6l12 12M18 6L6 18")],

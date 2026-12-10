@@ -1,0 +1,31 @@
+# Agent decisions, 2026-12-10: onboarding redesign + mode step (WP7, R-ONB / ONB-04)
+
+Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior should check.
+
+- **Lane: light (agent-chosen, per Lior's standing "decide yourself").** Same kind of change as the
+  hotkeys PR (#183): one more additive preference in settings.json, read by the shell. No new
+  capability, endpoint or kind of user data.
+- **New setting `usage`: "keyboard" | "voice" | "both", default "both".** Top-level in
+  settings.json (daemon schema `USAGE_MODES`). "both" is how the app behaved before, so an older
+  file, or a user who skips onboarding, keeps both hotkeys. Additive: the old schema parses the new
+  file (unknown keys are stripped) and the new schema parses old files (test in schema.test.ts).
+- **The shell binds only the hotkeys the mode uses (hotkeys.rs).** Keyboard: only ⌘⇧Space.
+  Voice only: only ⌥⇧Space. The user is never left without a hotkey: in voice-only mode, if the
+  voice hotkey cannot be registered, the palette hotkey is bound after all. Runtime state shared
+  (gate 2): settings.json (daemon writes, shell reads), and `voice.enabled`.
+- **Picking "Voice only" or "Both" turns voice on (`voice.enabled = true`).** It is the user's
+  explicit choice; a voice hotkey with voice off would do nothing. "Keyboard" leaves voice as it was.
+  Same rule in Settings → Keyboard shortcuts → Use.
+- **Who writes it.** The widget (onboarding) has no settings client, so it hands a *changed* mode to
+  main (`usage-chosen` event); main writes it (read-modify-write) and then calls `apply_hotkeys`.
+  First run can end before the daemon is up, so main retries with backoff for ~1 minute.
+- **Onboarding is now 4 steps (board R-ONB):** hello, mode + shortcuts (ONB-04), look, memory +
+  "choose how I think". Built from the WP1 ds primitives, light and dark follow macOS.
+  Deviation from the board: the look step keeps all four presences (Orb, Ember, Bit, Voice only);
+  the board drew three. Dropping Bit from first run would hide a feature nobody asked to remove.
+  The board's per-shortcut "Change" button is left out (R-ONB drew none); shortcuts change in Settings.
+- **Unproven on macOS (gate 1).** Lior should check from a clean first run (delete the
+  `onboarded` flag in the widget's localStorage or a fresh data dir): pick "Keyboard", finish,
+  then ⌥⇧Space does nothing and ⌘⇧Space opens Engine. Settings → Keyboard shortcuts → Use shows
+  "Keyboard"; switch to "Voice only", Save: ⌘⇧Space stops, ⌥⇧Space starts voice. Also look at
+  the card in light and dark mode. Screenshots: project files ui-redesign/wp7-onboarding/.

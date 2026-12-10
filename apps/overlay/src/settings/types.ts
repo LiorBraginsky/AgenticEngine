@@ -16,6 +16,11 @@ export const DEFAULT_HOTKEYS: Readonly<Record<HotkeyId, string>> = {
   voice: "Alt+Shift+Space",
 };
 
+/** How the user calls the Engine (onboarding ONB-04); picks which hotkeys the shell binds. */
+export const USAGE_MODES = ["keyboard", "voice", "both"] as const;
+export type UsageMode = (typeof USAGE_MODES)[number];
+export const DEFAULT_USAGE: UsageMode = "both";
+
 export interface EndpointSettings {
   baseUrl: string;
   profile: EndpointProfile;
@@ -30,6 +35,8 @@ export interface EngineSettings {
   presence: { mode: PresenceMode; character: Character };
   /** Global hotkeys (accelerators, hotkeys/accelerator.ts). Absent from an older engine. */
   hotkeys?: Record<HotkeyId, string>;
+  /** Absent from an older engine (then both hotkeys are bound). */
+  usage?: UsageMode;
   proactivity: {
     remember: Permission;
     prepare: Permission;

@@ -1,0 +1,64 @@
+/**
+ * Usage mode (onboarding ONB-04): how the user calls the Engine. Stored in the Engine's
+ * settings (`usage`); the app shell binds only the hotkeys the mode uses (hotkeys.rs).
+ *
+ * Runtime state shared (gate 2): settings.usage and settings.voice.enabled in the daemon, the
+ * shell's bound hotkeys. The widget (onboarding) has no settings client, so it hands the pick to
+ * main (EV_USAGE_CHOSEN); main stores it, then asks the shell to re-read the hotkeys.
+ */
+import { loadSettings, saveSettings, type SettingsApiDeps } from "../settings/api.js";
+import { USAGE_MODES, type EngineSettings, type HotkeyId, type UsageMode } from "../settings/types.js";
+
+/** Widget → main: the user picked a usage mode in onboarding. Payload `{ usage }`. */
+export const EV_USAGE_CHOSEN = "usage-chosen";
+
+export function parseUsage(x: unknown): UsageMode | undefined {
+  return USAGE_MODES.find((m) => m === x);
+}
+
+/** The hotkeys a mode binds, in display order. */
+export function hotkeysFor(usage: UsageMode): HotkeyId[] {
+  if (usage === "keyboard") return ["palette"];
+  if (usage === "voice") return ["voice"];
+  return ["palette", "voice"];
+}
+
+/** The settings with `usage` set. A mode with voice turns voice on (it was the user's pick). */
+export function withUsage(s: EngineSettings, usage: UsageMode): EngineSettings {
+  const voiceOn = s.voice.enabled || usage !== "keyboard";
+  return { ...s, usage, voice: { ...s.voice, enabled: voiceOn } };
+}
+
+/** Read, change only usage (and voice on), write back. Returns whether the Engine has it. */
+export async function writeEngineUsage(api: SettingsApiDeps, usage: UsageMode): Promise<boolean> {
+  const r = await loadSettings(api);
+  if (r.kind !== "ok") return false;
+  const next = withUsage(r.view.settings, usage);
+  if (next.usage === r.view.settings.usage && next.voice.enabled === r.view.settings.voice.enabled) return true;
+  const saved = await saveSettings(api, next);
+  return saved.kind === "ok";
+}
+
+export interface PersistUsageDeps {
+  write(usage: UsageMode): Promise<boolean>;
+  /** Ask the shell to re-read the hotkeys (invoke apply_hotkeys). */
+  apply(): void;
+  wait(ms: number): Promise<void>;
+}
+
+const ATTEMPTS = 8;
+
+/**
+ * Store the pick, retrying with backoff while the Engine is still starting (first run: the
+ * daemon may not be up when onboarding ends). Then apply the hotkeys once.
+ */
+export async function persistUsage(deps: PersistUsageDeps, usage: UsageMode): Promise<boolean> {
+  for (let i = 0; i < ATTEMPTS; i++) {
+    if (i > 0) await deps.wait(500 * 2 ** (i - 1));
+    if (await deps.write(usage)) {
+      deps.apply();
+      return true;
+    }
+  }
+  return false;
+}

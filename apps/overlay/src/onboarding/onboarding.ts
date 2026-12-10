@@ -11,7 +11,7 @@ import { mountPresence } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
 import { CHARACTERS, MODE_LABELS } from "../presence/presets.js";
 import { acceleratorKeys } from "../hotkeys/accelerator.js";
-import { DEFAULT_HOTKEYS, DEFAULT_USAGE, type HotkeyId, type UsageMode } from "../settings/types.js";
+import { DEFAULT_HOTKEYS, type HotkeyId, type UsageMode } from "../settings/types.js";
 import { button, dsRoot, group, icon, keycaps, row, type IconName } from "../ui/ds.js";
 import { hotkeysFor, USAGE_LABELS } from "./usage.js";
 
@@ -23,7 +23,11 @@ export interface OnboardingResult {
 
 export interface OnboardingInit {
   presence: PresencePref;
-  /** Defaults: DEFAULT_USAGE and DEFAULT_HOTKEYS, until setSettings brings the Engine's. */
+  /**
+   * The mode shown first (default "keyboard", as on the board) until setSettings brings the
+   * Engine's. Voice is never turned on by a default: only a click, or Continue on a mode the
+   * Engine already has, counts as a pick.
+   */
   usage?: UsageMode;
   hotkeys?: Readonly<Record<HotkeyId, string>>;
 }
@@ -115,6 +119,7 @@ export interface OnboardingHandle {
   /** The presence changed elsewhere (panel ⌘., Settings): show it as the current pick. */
   setPref(pref: PresencePref): void;
   /** The Engine's settings arrived: its hotkeys, and its mode unless the user already picked one. */
+  /** `usage` is the mode the Engine is in now (the caller maps "voice is off" to "keyboard"). */
   setSettings(s: { usage?: UsageMode; hotkeys?: Readonly<Record<HotkeyId, string>> }): void;
   /** The picks as they stand now (e.g. when a request ends onboarding early). */
   result(): OnboardingResult;
@@ -123,8 +128,10 @@ export interface OnboardingHandle {
 export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: OnboardingCallbacks): OnboardingHandle {
   let step = 0;
   let pref = init.presence;
-  let usage = init.usage ?? DEFAULT_USAGE;
+  let usage = init.usage ?? "keyboard";
   let usagePicked = false;
+  /** Whether the shown mode is the Engine's real one (then Continue may accept it). */
+  let usageKnown = false;
   let hotkeys = init.hotkeys ?? DEFAULT_HOTKEYS;
   /** After a radio pick by keyboard, put focus back on the picked radio once redrawn. */
   let refocus: string | undefined;
@@ -231,8 +238,9 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       onClick: () => {
         if (last) cb.onDone(result());
         else {
-          // Continue on the mode step accepts the mode shown, preselected or not.
-          if (step === 1) usagePicked = true;
+          // Continue on the mode step accepts the shown mode, but only the Engine's real one:
+          // a default the Engine never had must not be written (it could turn voice on).
+          if (step === 1 && usageKnown) usagePicked = true;
           step += 1;
           draw();
         }
@@ -258,7 +266,10 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     },
     setSettings(s): void {
       if (s.hotkeys !== undefined) hotkeys = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
-      if (s.usage !== undefined && !usagePicked) usage = s.usage;
+      if (s.usage !== undefined && !usagePicked) {
+        usage = s.usage;
+        usageKnown = true;
+      }
       // Only the mode step shows these: other steps pick them up when it is drawn. Keep
       // keyboard focus on the radio that had it.
       if (step !== 1) return;

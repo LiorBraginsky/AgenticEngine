@@ -38,7 +38,19 @@ test("four steps: hello, mode, look, think; Continue walks them and Start finish
   expect(step(host)).toBe("3");
   expect(host.querySelector(".ob-next")!.textContent).toBe("Start");
   click(host, ".ob-next");
-  // Continue on the mode step accepts the preselected mode, so it is reported.
+  // The Engine's mode never arrived, so the shown one is only a default: nothing is written.
+  expect(done).toEqual({ pref: DEFAULT_PRESENCE });
+});
+
+test("Continue accepts the shown mode only once it is the Engine's real one", () => {
+  const host = makeHost();
+  let done: OnboardingResult | undefined;
+  const h = renderOnboarding(host, { presence: DEFAULT_PRESENCE }, { onDone: (r) => { done = r; } });
+  click(host, ".ob-next");
+  // The board's default before the Engine answers.
+  expect(host.querySelector('.ob-mode[data-usage="keyboard"]')!.getAttribute("aria-checked")).toBe("true");
+  h.setSettings({ usage: "both" });
+  for (let i = 1; i < ONBOARDING_STEPS; i++) click(host, ".ob-next");
   expect(done).toEqual({ pref: DEFAULT_PRESENCE, usage: "both" });
 });
 
@@ -103,7 +115,7 @@ test("look step: pick a presence, preview follows, Start saves it", () => {
   expect(host.querySelector('.ob-choice[data-choice="bit"]')!.getAttribute("aria-checked")).toBe("true");
   click(host, ".ob-next");
   click(host, ".ob-next");
-  expect(done).toEqual({ pref: { mode: "character", character: "bit" }, usage: "both" });
+  expect(done).toEqual({ pref: { mode: "character", character: "bit" } });
 });
 
 test("voice-only presence keeps the earlier character choice for later", () => {

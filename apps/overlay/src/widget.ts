@@ -387,8 +387,11 @@ function finishOnboardingIfOpen(): void {
 async function loadOnboardingSettings(): Promise<void> {
   const r = await loadSettings(await connectorsDeps());
   if (r.kind !== "ok" || currentMode !== "onboarding") return;
-  const { usage, hotkeys } = r.view.settings;
-  onboarding?.setSettings({ usage: parseUsage(usage) ?? DEFAULT_USAGE, ...(hotkeys ? { hotkeys } : {}) });
+  const { usage, hotkeys, voice } = r.view.settings;
+  // With voice off the Engine is keyboard-only in practice: show that, so Continue never turns
+  // voice on; picking Voice only or Both does.
+  const current = voice.enabled ? (parseUsage(usage) ?? DEFAULT_USAGE) : "keyboard";
+  onboarding?.setSettings({ usage: current, ...(hotkeys ? { hotkeys } : {}) });
 }
 
 async function showOnboarding(): Promise<void> {

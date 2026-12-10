@@ -273,7 +273,7 @@ mod tests {
         assert_eq!(w, Wanted { palette: "Alt+K".into(), voice: "Control+Alt+J".into(), usage: Usage::Both, voice_enabled: false });
     }
 
-    /// Producer → consumer: the daemon writes this file (schema.test.ts checks its own output
+    /// Producer → consumer: the daemon writes this file (store.test.ts checks its own output
     /// equals it), and the shell must read the same mode and keys from it.
     #[test]
     fn reads_a_settings_file_the_daemon_wrote() {

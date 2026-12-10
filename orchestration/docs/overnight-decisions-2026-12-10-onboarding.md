@@ -17,9 +17,12 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
   Voice only: only ⌥⇧Space. The user is never left without a hotkey: in voice-only mode, if the
   voice hotkey cannot be registered, the palette hotkey is bound after all. Runtime state shared
   (gate 2): settings.json (daemon writes, shell reads), and `voice.enabled`.
-- **Picking "Voice only" or "Both" turns voice on (`voice.enabled = true`).** Only a pick counts:
-  clicking a mode, or Continue on the mode step (accepting the preselected one). Skip before or on
-  that step, or a request that ends onboarding before it, writes nothing. A voice hotkey
+- **Picking "Voice only" or "Both" turns voice on (`voice.enabled = true`); a default never does.**
+  The mode step first shows the Engine's real mode, with voice off counted as "Keyboard" (the
+  board also preselects Keyboard). Continue accepts that shown mode only once the Engine's
+  settings have arrived; Skip, or Continue before they arrive, writes nothing. So clicking through
+  never switches the microphone feature on; clicking Voice only or Both does. (Two review rounds
+  pulled in opposite directions here; this is the rule that satisfies both.) A voice hotkey
   with voice off would do nothing. "Keyboard" leaves voice as it was.
   Same rule in Settings → Keyboard shortcuts → Use.
 - **Who writes it.** The widget (onboarding) only reads settings (to show the user's real
@@ -36,6 +39,10 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
   use. One owner for "voice on" vs Use belongs to the Settings content redesign (WP3).
 - **A newer choice retires an older retry loop** (main's usage generation, bumped by every
   Settings save), so a slow first-run retry cannot overwrite a Use the user set in Settings.
+- **Accepted:** the Settings window still saves on its own, outside main's write queue; its Save
+  merges onto the latest server copy (merge.ts), so it keeps main's change unless the user edited
+  the same field. If the daemon is unreachable for over ~1 minute after onboarding, the pick is
+  dropped (logged here, not shown); the user can set Use in Settings.
 - **Log file name** follows the existing per-topic pattern (`overnight-decisions-2026-12-10-*.md`,
   as hotkeys, quick-voice, connectors do). And when the
   voice-only fallback binds ⌘⇧Space, Settings still shows that row as "Not in use" next to the

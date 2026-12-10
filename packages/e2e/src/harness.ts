@@ -14,7 +14,7 @@
  */
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, extname, resolve, normalize } from "node:path";
+import { join, extname, resolve, normalize, sep } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page, type WebSocketRoute } from "playwright-core";
 import { tauriShim } from "./tauri-shim.js";
 
@@ -37,11 +37,13 @@ const MIME: Record<string, string> = {
 
 // ── Overlay build (once per test process) ──────────────────────────────────────────────────────
 let built: Promise<string> | undefined;
+let builtDir: string | undefined;
 
 /** `vite build` of the overlay into a temp dir; resolves with that dir. */
 export function buildOverlay(): Promise<string> {
   built ??= (async () => {
     const out = mkdtempSync(join(tmpdir(), "e2e-overlay-"));
+    builtDir = out;
     const proc = Bun.spawn(["bun", "x", "vite", "build", "--outDir", out, "--emptyOutDir", "--logLevel", "error"], {
       cwd: OVERLAY_DIR, stdout: "pipe", stderr: "pipe",
     });
@@ -71,12 +73,23 @@ function chromiumLaunchOptions(): { executablePath?: string; channel?: string } 
 
 let browser: Promise<Browser> | undefined;
 export function getBrowser(): Promise<Browser> {
-  browser ??= chromium.launch({ ...chromiumLaunchOptions(), headless: true });
+  const opts = chromiumLaunchOptions();
+  browser ??= chromium.launch({ ...opts, headless: true }).catch((e: unknown) => {
+    browser = undefined;
+    throw new Error(`could not start Chromium (${opts.executablePath ?? `channel ${opts.channel}`}). Install Google Chrome or set E2E_CHROMIUM_PATH. ${String(e)}`);
+  });
   return browser;
 }
+/** Close the shared browser and remove the overlay build (call once, in afterAll). */
 export async function closeBrowser(): Promise<void> {
-  if (browser) await (await browser).close();
-  browser = undefined;
+  try {
+    if (browser) await (await browser).close().catch(() => {});
+  } finally {
+    browser = undefined;
+    if (builtDir !== undefined) rmSync(builtDir, { recursive: true, force: true });
+    built = undefined;
+    builtDir = undefined;
+  }
 }
 
 // ── Polling (no fixed sleeps; CLAUDE.md) ────────────────────────────────────────────────────────
@@ -129,7 +142,7 @@ export class Engine {
     const home = mkdtempSync(join(tmpdir(), "e2e-home-"));
     const dataDir = join(home, ".agentic-engine");
     mkdirSync(dataDir, { recursive: true });
-    const port = freePort();
+    const port = await freePort();
     const env: Record<string, string> = {
       PATH: process.env.PATH ?? "",
       // A throwaway HOME too: nothing the daemon does may touch the developer's real files.
@@ -148,22 +161,26 @@ export class Engine {
     void drain(proc.stdout, (s) => { log.text += s; });
     void drain(proc.stderr, (s) => { log.text += s; });
     const tokenFile = join(dataDir, "auth-token");
+    let context: BrowserContext | undefined;
     try {
       await waitFor("the daemon to listen", async () => {
         if (proc.exitCode !== null) throw new Error(`daemon exited (${proc.exitCode}):\n${log.text}`);
         if (!existsSync(tokenFile)) return undefined;
         try { await fetch(`http://127.0.0.1:${port}/`); return true; } catch { return undefined; }
       }, 20_000);
+      const token = readFileSync(tokenFile, "utf8").trim();
+      context = await (await getBrowser()).newContext({ viewport: { width: 900, height: 640 } });
+      context.setDefaultTimeout(10_000);
+      const engine = new Engine(proc, home, dataDir, port, token, dist, context, log);
+      await engine.wire();
+      return engine;
     } catch (e) {
-      proc.kill();
+      // Nothing may outlive a failed start: no daemon, no context, no temp HOME.
+      await context?.close().catch(() => {});
+      await killAndWait(proc);
+      rmSync(home, { recursive: true, force: true });
       throw e;
     }
-    const token = readFileSync(tokenFile, "utf8").trim();
-    const context = await (await getBrowser()).newContext({ viewport: { width: 900, height: 640 } });
-    context.setDefaultTimeout(10_000);
-    const engine = new Engine(proc, home, dataDir, port, token, dist, context, log);
-    await engine.wire();
-    return engine;
   }
 
   /** The daemon's output so far (for a failure message). */
@@ -191,7 +208,7 @@ export class Engine {
     await ctx.route((u) => u.origin === PAGE_ORIGIN, async (route) => {
       const path = normalize(decodeURIComponent(new URL(route.request().url()).pathname)).replace(/^\/+/, "");
       const file = join(this.dist, path === "" ? "index.html" : path);
-      if (!file.startsWith(this.dist) || !existsSync(file)) return route.fulfill({ status: 404, body: "not found" });
+      if (!file.startsWith(this.dist + sep) || !existsSync(file)) return route.fulfill({ status: 404, body: "not found" });
       return route.fulfill({ status: 200, body: readFileSync(file), contentType: MIME[extname(file)] ?? "application/octet-stream" });
     });
     // HTTP to the daemon: forwarded as is (Origin and Authorization included).
@@ -206,12 +223,15 @@ export class Engine {
 
   private proxySocket(ws: WebSocketRoute): void {
     const target = ws.url().replace(OVERLAY_DAEMON, `127.0.0.1:${this.port}`);
-    // Bun's WebSocket takes headers (a browser's cannot); Origin is what WKWebView sends in dev.
+    // Bun's WebSocket takes an options object with headers (a browser's cannot); lib.dom's
+    // constructor type does not know it, hence the cast. Origin is what WKWebView sends in dev.
+    // The route API does not expose the page's requested subprotocol, so the token is the one
+    // read from the data dir; the overlay's own token handling is covered by its unit tests.
     const up = new WebSocket(target, { protocols: [this.token], headers: { Origin: PAGE_ORIGIN } } as unknown as string[]);
     const queued: (string | Buffer)[] = [];
     const dbg = process.env.E2E_DEBUG ? (...a: unknown[]) => console.log("[e2e ws]", ...a) : () => {};
     dbg("open", target);
-    up.onerror = () => dbg("upstream error");
+    up.onerror = () => { dbg("upstream error"); void ws.close({ code: 4000, reason: "e2e proxy: daemon unreachable" }).catch(() => {}); };
     up.onopen = () => { dbg("upstream open"); for (const m of queued.splice(0)) up.send(m); };
     ws.onMessage((m) => { dbg(">", String(m).slice(0, 160)); if (up.readyState === WebSocket.OPEN) up.send(m); else queued.push(m); });
     up.onmessage = (e: MessageEvent) => { dbg("<", String(e.data).slice(0, 160)); ws.send(typeof e.data === "string" ? e.data : Buffer.from(e.data as ArrayBuffer)); };
@@ -251,9 +271,7 @@ export class Engine {
 
   async stop(): Promise<void> {
     await this.context.close().catch(() => {});
-    this.proc.kill("SIGTERM");
-    const exited = await Promise.race([this.proc.exited.then(() => true), Bun.sleep(5_000).then(() => false)]);
-    if (!exited) { this.proc.kill("SIGKILL"); await this.proc.exited; }
+    await killAndWait(this.proc);
     rmSync(this.home, { recursive: true, force: true });
   }
 }
@@ -263,10 +281,24 @@ function closable(code: number): boolean {
   return code === 1000 || (code >= 3000 && code <= 4999);
 }
 
-function freePort(): number {
+/** SIGTERM, then SIGKILL after 5 s; resolves once the process is gone. No timer outlives it. */
+async function killAndWait(proc: Bun.Subprocess): Promise<void> {
+  if (proc.exitCode !== null || proc.signalCode !== null) return;
+  proc.kill("SIGTERM");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const gone = await Promise.race([
+    proc.exited.then(() => true),
+    new Promise<boolean>((r) => { timer = setTimeout(() => r(false), 5_000); }),
+  ]);
+  clearTimeout(timer);
+  if (!gone) { proc.kill("SIGKILL"); await proc.exited; }
+}
+
+/** An ephemeral port, released before it is returned (the daemon binds it right after). */
+async function freePort(): Promise<number> {
   const s = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
   const p = s.port;
-  void s.stop(true);
+  await s.stop(true);
   if (p === undefined) throw new Error("no free port");
   return p;
 }

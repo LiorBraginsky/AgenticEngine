@@ -95,6 +95,7 @@ describe("settings: keyboard shortcuts", () => {
       const hk = settingsJson(e).hotkeys as { palette?: string } | undefined;
       return hk?.palette?.includes("K") === true ? hk.palette : undefined;
     });
+    // The shell is asked to re-apply hotkeys after this save (the first call is the page load).
     await waitFor("the shell asked to re-apply hotkeys", () => e.callsOf("apply_hotkeys").length >= 2 || undefined);
     await e.shot(s, "settings-shortcut-recorded");
   }, T);
@@ -106,8 +107,10 @@ describe("settings: keyboard shortcuts", () => {
     await s.locator('select[name="usage"]').selectOption("voice");
     await waitFor("usage saved", () => settingsJson(e).usage === "voice" || undefined);
     // Live bug (PR 199): the palette shortcut was released in this mode, so nothing opened Engine.
-    const row = s.locator('[data-hotkey="palette"]');
-    await expect(row.isEnabled()).resolves.toBe(true);
+    // The section re-renders after the save: wait until it shows voice-only, then check.
+    await waitFor("the voice-only view", async () => (await s.locator('select[name="usage"]').inputValue()) === "voice" || undefined);
+    await s.locator('[data-hotkey="palette"]').waitFor();
+    expect(await s.locator('[data-hotkey="palette"]').isEnabled()).toBe(true);
     expect(await s.locator('[data-hotkey-off="palette"]').count()).toBe(0);
     await e.shot(s, "settings-voice-only");
   }, T);

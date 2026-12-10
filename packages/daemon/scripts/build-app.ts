@@ -6,7 +6,7 @@
  */
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { LOCAL_SIGNING_NAME, chooseSigningIdentity } from "./build-app-signing.js";
+import { LOCAL_SIGNING_NAME, chooseSigningIdentity, signingEnv } from "./build-app-signing.js";
 
 const overlayDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../../apps/overlay");
 
@@ -17,9 +17,8 @@ function listIdentities(): string | null {
 }
 
 const choice = chooseSigningIdentity(process.env, listIdentities());
-const env: Record<string, string | undefined> = { ...process.env };
+const env = signingEnv(choice, process.env);
 if (choice.source === "ad-hoc") {
-  delete env["APPLE_SIGNING_IDENTITY"];
   if (process.platform === "darwin") {
     console.log(
       `[build-app] signing ad hoc: macOS will ask for Microphone/Accessibility again after this build.\n` +
@@ -27,10 +26,9 @@ if (choice.source === "ad-hoc") {
     );
   }
 } else {
-  env["APPLE_SIGNING_IDENTITY"] = choice.identity;
   const what = choice.source === "local-cert" ? `"${LOCAL_SIGNING_NAME}"` : "APPLE_SIGNING_IDENTITY";
   console.log(`[build-app] signing with ${what} (${choice.identity})`);
 }
 
-const p = Bun.spawnSync(["bun", "run", "build:app"], { cwd: overlayDir, env, stdout: "inherit", stderr: "inherit" });
+const p = Bun.spawnSync([process.execPath, "run", "build:app"], { cwd: overlayDir, env, stdout: "inherit", stderr: "inherit" });
 process.exit(p.exitCode ?? 1);

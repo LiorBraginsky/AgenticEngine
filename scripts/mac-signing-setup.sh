@@ -27,23 +27,52 @@ if [ "$(uname -s)" != "Darwin" ]; then
   exit 2
 fi
 
-usable() { security find-identity -v -p codesigning "$KEYCHAIN" 2>/dev/null | grep -qF "\"$NAME\""; }
-present() { security find-certificate -c "$NAME" "$KEYCHAIN" >/dev/null 2>&1; }
+usable() {
+  local ids
+  ids="$(security find-identity -v -p codesigning "$KEYCHAIN" 2>/dev/null || true)"
+  grep -qF "\"$NAME\"" <<<"$ids"
+}
+
+# `security -c` matches a substring, so keep only certificates whose subject CN is exactly ours.
+# Writes them as <sha1>.pem into the directory $1 and prints their SHA-1s.
+our_certs() {
+  local dir="$1" all f cn sha
+  all="$(security find-certificate -a -c "$NAME" -p "$KEYCHAIN" 2>/dev/null || true)"
+  [ -n "$all" ] || return 0
+  awk -v d="$dir" '/BEGIN CERTIFICATE/{n++} n{print > (d "/raw" n ".pem")}' <<<"$all"
+  for f in "$dir"/raw*.pem; do
+    [ -e "$f" ] || continue
+    cn="$("$OPENSSL" x509 -in "$f" -noout -subject -nameopt multiline 2>/dev/null | sed -n 's/^ *commonName *= *//p')"
+    if [ "$cn" = "$NAME" ]; then
+      sha="$("$OPENSSL" x509 -in "$f" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')"
+      mv "$f" "$dir/$sha.pem"
+      echo "$sha"
+    else
+      rm -f "$f"
+    fi
+  done
+}
+
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/ae-signing.XXXXXX")"
+chmod 700 "$WORK"
+trap 'rm -rf "$WORK"' EXIT
+mkdir "$WORK/found"
+FOUND="$(our_certs "$WORK/found")"
 
 case "${1:-}" in
   --check)
     if usable; then echo "OK: \"$NAME\" is a valid code-signing identity."; exit 0; fi
-    if present; then echo "Found \"$NAME\" but it is not trusted for code signing. Re-run without --check."; exit 1; fi
+    if [ -n "$FOUND" ]; then echo "Found \"$NAME\" but it is not usable for code signing. Re-run without --check."; exit 1; fi
     echo "Not set up. Run: scripts/mac-signing-setup.sh"; exit 1 ;;
   --remove)
     # Removes the certificate, its private key and its trust setting. Builds go back to ad hoc.
-    if ! present; then echo "Nothing to remove."; exit 0; fi
-    TMP_PEM="$(mktemp "${TMPDIR:-/tmp}/ae-signing.XXXXXX")"
-    security find-certificate -c "$NAME" -p "$KEYCHAIN" > "$TMP_PEM"
-    security remove-trusted-cert "$TMP_PEM" 2>/dev/null || true
-    rm -f "$TMP_PEM"
-    security delete-identity -c "$NAME" "$KEYCHAIN" >/dev/null 2>&1 \
-      || security delete-certificate -c "$NAME" "$KEYCHAIN" >/dev/null
+    if [ -z "$FOUND" ]; then echo "Nothing to remove."; exit 0; fi
+    for sha in $FOUND; do
+      security remove-trusted-cert "$WORK/found/$sha.pem" 2>/dev/null \
+        || echo "Note: could not remove the trust setting of $sha (prompt cancelled?)."
+      security delete-identity -Z "$sha" "$KEYCHAIN" >/dev/null 2>&1 \
+        || security delete-certificate -Z "$sha" "$KEYCHAIN" >/dev/null
+    done
     echo "Removed \"$NAME\". Builds sign ad hoc again."; exit 0 ;;
   "") ;;
   -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
@@ -55,13 +84,9 @@ if usable; then
   exit 0
 fi
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/ae-signing.XXXXXX")"
-chmod 700 "$WORK"
-trap 'rm -rf "$WORK"' EXIT
-
-if present; then
+if [ -n "$FOUND" ]; then
   echo "Found \"$NAME\" without code-signing trust; adding the trust setting."
-  security find-certificate -c "$NAME" -p "$KEYCHAIN" > "$WORK/cert.pem"
+  cp "$WORK/found/$(head -n1 <<<"$FOUND").pem" "$WORK/cert.pem"
 else
   cat > "$WORK/cert.cnf" <<CNF
 [ req ]
@@ -77,7 +102,7 @@ extendedKeyUsage = critical, codeSigning
 subjectKeyIdentifier = hash
 CNF
   "$OPENSSL" req -x509 -newkey rsa:2048 -nodes -days 3650 -sha256 \
-    -config "$WORK/cert.cnf" -keyout "$WORK/key.pem" -out "$WORK/cert.pem" 2>/dev/null
+    -config "$WORK/cert.cnf" -keyout "$WORK/key.pem" -out "$WORK/cert.pem"
   # Throwaway passphrase for the transfer file only; the .p12 is deleted on exit.
   PASS="$("$OPENSSL" rand -hex 16)"
   "$OPENSSL" pkcs12 -export -inkey "$WORK/key.pem" -in "$WORK/cert.pem" -name "$NAME" \
@@ -93,6 +118,6 @@ if usable; then
   echo "Done: \"$NAME\" is ready. Next: bun run build:app (first build: click \"Always Allow\")."
 else
   echo "Created \"$NAME\" but macOS does not list it as a valid code-signing identity." >&2
-  echo "Check Keychain Access > login > My Certificates, then re-run this script." >&2
+  echo "If its private key is missing, start over: scripts/mac-signing-setup.sh --remove, then re-run." >&2
   exit 1
 fi

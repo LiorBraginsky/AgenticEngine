@@ -36,3 +36,28 @@ export function chooseSigningIdentity(
   const hash = findIdentityOutput === null ? null : findIdentityHash(findIdentityOutput);
   return hash === null ? { identity: null, source: "ad-hoc" } : { identity: hash, source: "local-cert" };
 }
+
+/**
+ * Tauri reads these too: a certificate in APPLE_CERTIFICATE replaces our identity, and Apple ID or
+ * API-key credentials make it try to notarize. A self-signed local build must do neither.
+ */
+export const TAURI_APPLE_VARS = [
+  "APPLE_CERTIFICATE", "APPLE_CERTIFICATE_PASSWORD",
+  "APPLE_ID", "APPLE_PASSWORD", "APPLE_TEAM_ID",
+  "APPLE_API_KEY", "APPLE_API_ISSUER", "APPLE_API_KEY_PATH",
+] as const;
+
+/** The environment for `tauri build` under this choice. */
+export function signingEnv(
+  choice: SigningChoice,
+  env: Readonly<Record<string, string | undefined>>,
+): Record<string, string | undefined> {
+  const out: Record<string, string | undefined> = { ...env };
+  if (choice.source === "env") return out;
+  delete out["APPLE_SIGNING_IDENTITY"];
+  if (choice.source === "local-cert") {
+    for (const k of TAURI_APPLE_VARS) delete out[k];
+    out["APPLE_SIGNING_IDENTITY"] = choice.identity;
+  }
+  return out;
+}

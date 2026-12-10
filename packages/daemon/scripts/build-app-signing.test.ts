@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { LOCAL_SIGNING_NAME, chooseSigningIdentity, findIdentityHash } from "./build-app-signing.js";
+import { LOCAL_SIGNING_NAME, TAURI_APPLE_VARS, chooseSigningIdentity, findIdentityHash, signingEnv } from "./build-app-signing.js";
 
 const HASH = "0123456789ABCDEF0123456789ABCDEF01234567";
 const OTHER = "FEDCBA9876543210FEDCBA9876543210FEDCBA98";
@@ -50,4 +50,19 @@ test("the bundle config turns the hardened runtime off for identity-signed local
     readFileSync(resolve(import.meta.dir, "../../../apps/overlay/src-tauri/tauri.bundle.conf.json"), "utf8"),
   ) as { bundle?: { macOS?: { hardenedRuntime?: unknown } } };
   expect(conf.bundle?.macOS?.hardenedRuntime).toBe(false);
+});
+
+test("signingEnv: the local certificate drops Tauri's notarization and certificate-import variables", () => {
+  const env = { PATH: "/bin", APPLE_ID: "a@example.com", APPLE_TEAM_ID: "T", APPLE_CERTIFICATE: "x", APPLE_CERTIFICATE_PASSWORD: "y" };
+  const out = signingEnv({ identity: HASH, source: "local-cert" }, env);
+  expect(out["APPLE_SIGNING_IDENTITY"]).toBe(HASH);
+  expect(out["PATH"]).toBe("/bin");
+  for (const k of TAURI_APPLE_VARS) expect(out[k]).toBeUndefined();
+});
+
+test("signingEnv: a caller-set identity keeps the caller's whole environment; ad hoc sets no identity", () => {
+  const env = { APPLE_SIGNING_IDENTITY: "Developer ID Application: X", APPLE_ID: "a@example.com" };
+  expect(signingEnv({ identity: env.APPLE_SIGNING_IDENTITY, source: "env" }, env)).toEqual(env);
+  const adhoc = signingEnv({ identity: null, source: "ad-hoc" }, { AGENTIC_SIGNING: "adhoc", APPLE_SIGNING_IDENTITY: "Z" });
+  expect(adhoc["APPLE_SIGNING_IDENTITY"]).toBeUndefined();
 });

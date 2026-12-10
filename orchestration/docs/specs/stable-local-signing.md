@@ -34,19 +34,32 @@ any CI change (the macOS CI build stays ad hoc).
    would otherwise add the hardened runtime, which kills the Bun-compiled daemon (JIT) and blocks
    the microphone without entitlements. The hardened runtime only matters for notarization.
 
-The designated requirement becomes `identifier "com.agentic.overlay" and certificate leaf =
-H"<cert sha1>"`, which is the same for every build signed with this certificate.
+The designated requirement becomes `identifier "com.agentic.overlay"` plus a pin on this
+certificate's hash (codesign may print it as `certificate leaf` or `certificate root`; for a
+self-signed certificate both are the same certificate), so it is the same for every build.
+
+Today's "ad hoc" means: with no identity Tauri signs nothing; the main binary carries only the
+linker's ad-hoc signature and the sidecar build-sidecar's. Either way TCC sees a per-build hash.
 
 ## Demo (Lior, on the Mac)
 
 `scripts/mac-signing-setup.sh` → `bun run build:app` → open the app, grant the Microphone →
-`bun run build:app` again → open: no Microphone prompt. `codesign -dr - <app>` shows the
-certificate leaf requirement.
+`bun run build:app` again → open: no Microphone prompt. `codesign -dr - <app>` shows a
+`certificate leaf` (or `root`) `= H"…"` requirement, not a `cdhash`.
 
 ## Risks
 
-- A user-trusted self-signed code-signing root in the login keychain. Scope: code signing only,
-  this user only, our own key. Anyone who can already run code as this user could use it, but
-  could equally run code directly. `--remove` undoes it.
+- **Trade-off, accepted knowingly (security review).** With ad-hoc signing a TCC grant is pinned
+  to one binary hash, which other code cannot reproduce. With this change the grant follows the
+  certificate, and `/usr/bin/codesign` may use its key without a prompt ("Always Allow"). So
+  any process already running as this user could re-sign a modified `overlay.app` (or another
+  bundle with id `com.agentic.overlay`) and inherit the Microphone and **Accessibility**
+  grants. This is the same posture as any Mac developer with an Apple Development certificate in
+  the login keychain; acceptable for Lior's dev Mac, not something to ship to users. Stricter
+  option: do not click "Always Allow" and approve the key use on every build.
+- Trust scope: user domain, code-signing policy only, no sudo. It does not make anything pass
+  Gatekeeper. `--remove` undoes it.
+- `hardenedRuntime: false` applies to any identity, so a future Developer ID + notarization
+  build must turn it back on and add JIT (`allow-jit`) and `device.audio-input` entitlements.
 - If Tauri or macOS changes how a self-signed identity is accepted, the build fails loudly at
   signing; `AGENTIC_SIGNING=adhoc` is the fallback.

@@ -22,7 +22,7 @@ import { TokenStore } from "../memory/token-store.js";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
 import { CATALOG } from "./catalog.js";
 import { APP_MIME, appFromResource } from "./connector-plane.js";
-import { CHECKLIST_URI, ENGINE_EXAMPLES_SERVER_PATH, FOCUS_TIMER_URI } from "./examples/engine-examples-server.js";
+import { CHECKLIST_URI, ENGINE_EXAMPLES_SERVER_PATH, FOCUS_TIMER_URI, NOTES_URI, WEATHER_URI } from "./examples/engine-examples-server.js";
 import { ConnectorManager, type ConnectorManagerOpts } from "./manager.js";
 import { createMemoryConnectorSecrets } from "./secrets.js";
 import { ConnectorStore } from "./store.js";
@@ -272,7 +272,7 @@ test("Engine examples: added from the catalog, its apps reach the overlay, and t
   ]);
 
   // The ui:// resources are readable, with the MCP App MIME and the shipped HTML.
-  for (const [uri, file] of [[FOCUS_TIMER_URI, "focus-timer.html"], [CHECKLIST_URI, "checklist.html"]] as const) {
+  for (const [uri, file] of [[FOCUS_TIMER_URI, "focus-timer.html"], [CHECKLIST_URI, "checklist.html"], [NOTES_URI, "notes.html"], [WEATHER_URI, "weather.html"]] as const) {
     const read = (await d.manager.readResource("engine-examples", uri)) as { contents: Array<{ mimeType: string }> };
     expect(read.contents[0]!.mimeType).toBe(APP_MIME);
     const app = appFromResource(uri, read);

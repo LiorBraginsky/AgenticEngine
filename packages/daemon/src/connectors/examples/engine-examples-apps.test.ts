@@ -8,7 +8,7 @@
  */
 import { afterEach, expect, test } from "bun:test";
 import { Window, type Document, type HTMLButtonElement, type HTMLInputElement } from "happy-dom";
-import { CHECKLIST_URI, FOCUS_TIMER_URI, NOTES_URI, exampleAppHtml } from "./engine-examples-server.js";
+import { CHECKLIST_URI, FOCUS_TIMER_URI, NOTES_URI, WEATHER_URI, exampleAppHtml } from "./engine-examples-server.js";
 
 type Rpc = { jsonrpc: "2.0"; id?: number; method?: string; params?: Record<string, unknown>; result?: unknown };
 
@@ -228,4 +228,59 @@ test("notes: an error tool result is shown; an empty list says so", async () => 
   app.send({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { content: [], structuredContent: { notes: [], total: 0, query: "milk" } } });
   await waitFor(() => app.doc.querySelector("#notes")!.textContent === "No notes match.");
   expect(app.doc.querySelector("#title")!.textContent).toBe("Notes: \u201cmilk\u201d");
+});
+
+test("weather: handshake, place from the tool input, then the tool result: now, one row per day, attribution", async () => {
+  const app = await mountApp(WEATHER_URI);
+  await handshake(app, "engine-examples-weather");
+  expect(app.doc.querySelector("#now")!.hasAttribute("hidden")).toBe(true);
+  expect(app.doc.body.textContent).toContain("Data: Open-Meteo");
+
+  app.send({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: { place: "Paris" } } });
+  await waitFor(() => app.doc.querySelector("#place")!.textContent === "Paris");
+
+  app.send({
+    jsonrpc: "2.0",
+    method: "ui/notifications/tool-result",
+    params: {
+      content: [{ type: "text", text: "ok" }],
+      structuredContent: {
+        place: "Paris, <b>France</b>",
+        latitude: 48.85,
+        longitude: 2.35,
+        timezone: "Europe/Paris",
+        units: { temperature: "°C", wind: "km/h" },
+        current: { time: "2026-12-10T10:00", temperature: 6.2, apparent_temperature: 3.1, weather_code: 3, wind_speed: 14.5, humidity: 81 },
+        daily: [
+          { date: "2026-12-10", weather_code: 3, max: 8.1, min: 2.4, precipitation_probability: 10 },
+          { date: "2026-12-11", weather_code: 61, max: 9, min: null, precipitation_probability: 80 },
+          { date: "2026-12-12", weather_code: 0, max: 7, min: 1, precipitation_probability: null },
+        ],
+      },
+    },
+  });
+  await waitFor(() => !app.doc.querySelector("#now")!.hasAttribute("hidden"));
+  expect(app.doc.querySelector("#place")!.textContent).toBe("Paris, <b>France</b>");
+  expect(app.doc.querySelector("#place b")).toBeNull();
+  expect(app.doc.querySelector("#temp")!.textContent).toBe("6°C");
+  expect(app.doc.querySelector("#cond")!.textContent).toBe("Overcast");
+  expect(app.doc.querySelector("#feels")!.textContent).toBe("Feels like 3°C");
+  expect(app.doc.querySelector("#wind")!.textContent).toBe("Wind 15 km/h · Humidity 81%");
+  const rows = Array.from(app.doc.querySelectorAll("#days li"));
+  expect(rows).toHaveLength(3);
+  expect(rows.map((r) => r.querySelector(".dname")!.textContent)).toEqual(["Today", "Fri 11", "Sat 12"]);
+  expect(rows[1]!.querySelector(".dicon")!.getAttribute("title")).toBe("Rain");
+  expect(rows[1]!.querySelector(".drain")!.textContent).toBe("80%");
+  expect(rows[1]!.querySelector(".drange")!.textContent).toBe("9° / –");
+  expect(rows[2]!.querySelector(".drain")!.textContent).toBe("");
+  expect(app.doc.querySelector("#msg")!.textContent).toBe("");
+});
+
+test("weather: an error tool result is shown", async () => {
+  const app = await mountApp(WEATHER_URI);
+  await handshake(app, "engine-examples-weather");
+  app.send({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { content: [{ type: "text", text: 'No place called "Atlantis" was found.' }], isError: true } });
+  await waitFor(() => app.doc.querySelector("#msg")!.getAttribute("data-kind") === "error");
+  expect(app.doc.querySelector("#msg")!.textContent).toBe('No place called "Atlantis" was found.');
+  expect(app.doc.querySelector("#now")!.hasAttribute("hidden")).toBe(true);
 });

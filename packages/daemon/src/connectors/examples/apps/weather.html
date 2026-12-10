@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Weather</title>
+<!--
+  Engine examples: weather MCP App (text/html;profile=mcp-app).
+  Self-contained: inline CSS + JS, no network. Runs in <iframe sandbox="allow-scripts"> under
+  CSP default-src 'none' with inline script/style allowed. DOM via createElement/textContent.
+  The server fetches Open-Meteo; this card only renders the tool result.
+  The host <-> app channel is the MCP Apps postMessage JSON-RPC, written by hand:
+    app -> host  ui/initialize (request), ui/notifications/initialized, ui/notifications/size-changed
+    host -> app  ui/notifications/tool-input, ui/notifications/tool-result,
+                 ui/notifications/host-context-changed, ping / ui/resource-teardown (requests)
+-->
+<style>
+  :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --line: #e5e5ea; --accent: #0a84ff; --err: #ff3b30; --rain: #0a84ff; }
+  :root[data-theme="dark"] { --fg: #f5f5f7; --muted: #a1a1a6; --line: #3a3a3c; --rain: #64d2ff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: transparent; }
+  body { font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--fg); }
+  .card { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px 10px; }
+  .place { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+  .now { display: flex; align-items: center; gap: 12px; }
+  .icon { font-size: 36px; line-height: 1; }
+  .temp { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .cond { font-weight: 600; }
+  .meta { color: var(--muted); font-size: 12px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; gap: 10px; padding: 5px 2px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .dname { overflow-wrap: anywhere; }
+  .dicon { font-size: 16px; }
+  .drain { color: var(--rain); font-size: 12px; min-width: 3em; text-align: right; }
+  .drange { min-width: 6em; text-align: right; }
+  .dmin { color: var(--muted); }
+  .msg { font-size: 12px; color: var(--muted); min-height: 1em; overflow-wrap: anywhere; }
+  .msg[data-kind="error"] { color: var(--err); }
+  .attr { color: var(--muted); font-size: 11px; text-align: right; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="place" id="place">Weather</div>
+  <div class="now" id="now" hidden>
+    <div class="icon" id="icon" aria-hidden="true"></div>
+    <div class="temp" id="temp"></div>
+    <div>
+      <div class="cond" id="cond"></div>
+      <div class="meta" id="feels"></div>
+      <div class="meta" id="wind"></div>
+    </div>
+  </div>
+  <ul id="days"></ul>
+  <div class="msg" id="msg" role="status">Looking up the weather…</div>
+  <div class="attr">Data: Open-Meteo</div>
+</div>
+<script>
+(function () {
+  "use strict";
+  var PROTOCOL_VERSION = "2026-01-26";
+  var MAX_DAYS = 7;
+
+  // ── MCP Apps bridge (hand-written JSON-RPC over postMessage) ──────────
+  var nextId = 1;
+  var pending = {};
+  function post(msg) { window.parent.postMessage(msg, "*"); }
+  function request(method, params) {
+    return new Promise(function (resolve, reject) {
+      var id = nextId++;
+      pending[id] = { resolve: resolve, reject: reject };
+      post({ jsonrpc: "2.0", id: id, method: method, params: params });
+    });
+  }
+  function notify(method, params) { post({ jsonrpc: "2.0", method: method, params: params || {} }); }
+  var handlers = {};
+  window.addEventListener("message", function (e) {
+    if (e.source !== window.parent) return;          // only the host may talk to us
+    var m = e.data;
+    if (!m || typeof m !== "object" || m.jsonrpc !== "2.0") return;
+    if (m.method === undefined && m.id !== undefined) {   // a response to one of our requests
+      var p = pending[m.id];
+      if (!p) return;
+      delete pending[m.id];
+      if (m.error) p.reject(new Error(String(m.error.message || "error"))); else p.resolve(m.result);
+      return;
+    }
+    if (typeof m.method !== "string") return;
+    if (m.id !== undefined) {                             // a request from the host
+      if (m.method === "ping" || m.method === "ui/resource-teardown") post({ jsonrpc: "2.0", id: m.id, result: {} });
+      else post({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "Method not found" } });
+      return;
+    }
+    var h = handlers[m.method];
+    if (h) h(m.params || {});
+  });
+  var lastHeight = 0;
+  function reportSize() {
+    var height = Math.ceil(document.documentElement.getBoundingClientRect().height);
+    if (height === lastHeight || height === 0) return;
+    lastHeight = height;
+    notify("ui/notifications/size-changed", { width: Math.ceil(document.documentElement.getBoundingClientRect().width), height: height });
+  }
+  function applyContext(ctx) {
+    if (ctx && (ctx.theme === "dark" || ctx.theme === "light")) document.documentElement.setAttribute("data-theme", ctx.theme);
+  }
+
+  // ── Weather ───────────────────────────────────────────────────────────
+  var el = {
+    place: document.getElementById("place"), now: document.getElementById("now"),
+    icon: document.getElementById("icon"), temp: document.getElementById("temp"),
+    cond: document.getElementById("cond"), feels: document.getElementById("feels"),
+    wind: document.getElementById("wind"), days: document.getElementById("days"),
+    msg: document.getElementById("msg")
+  };
+
+  function say(text, kind) { el.msg.textContent = text; el.msg.setAttribute("data-kind", kind || "info"); reportSize(); }
+  // WMO weather interpretation codes (mirrors weatherLabel in weather.ts).
+  function condition(code) {
+    if (typeof code !== "number") return { label: "Unknown", icon: "\u2754" };
+    if (code === 0) return { label: "Clear sky", icon: "\u2600\ufe0f" };
+    if (code <= 2) return { label: "Partly cloudy", icon: "\u26c5" };
+    if (code === 3) return { label: "Overcast", icon: "\u2601\ufe0f" };
+    if (code === 45 || code === 48) return { label: "Fog", icon: "\ud83c\udf2b\ufe0f" };
+    if (code >= 51 && code <= 57) return { label: "Drizzle", icon: "\ud83c\udf26\ufe0f" };
+    if (code >= 61 && code <= 67) return { label: "Rain", icon: "\ud83c\udf27\ufe0f" };
+    if (code >= 71 && code <= 77) return { label: "Snow", icon: "\ud83c\udf28\ufe0f" };
+    if (code >= 80 && code <= 82) return { label: "Rain showers", icon: "\ud83c\udf26\ufe0f" };
+    if (code === 85 || code === 86) return { label: "Snow showers", icon: "\ud83c\udf28\ufe0f" };
+    if (code >= 95) return { label: "Thunderstorm", icon: "\u26c8\ufe0f" };
+    return { label: "Unknown", icon: "\u2754" };
+  }
+  function isNum(x) { return typeof x === "number" && isFinite(x); }
+  function str(x, max) { return typeof x === "string" ? x.slice(0, max) : ""; }
+  function deg(x, unit) { return isNum(x) ? Math.round(x) + unit : "\u2013"; }
+  var WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  function dayName(date, i) {
+    if (i === 0) return "Today";
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+    if (!m) return date;
+    var d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    return WEEKDAYS[d.getUTCDay()] + " " + Number(m[3]);
+  }
+
+  function load(data) {
+    if (!data || typeof data !== "object" || !data.current || typeof data.current !== "object") return;
+    var units = data.units && typeof data.units === "object" ? data.units : {};
+    var tUnit = str(units.temperature, 10) || "\u00b0C";
+    var wUnit = str(units.wind, 10) || "km/h";
+    var c = data.current;
+    var cond = condition(c.weather_code);
+    el.place.textContent = str(data.place, 200) || "Weather";
+    el.icon.textContent = cond.icon;
+    el.temp.textContent = deg(c.temperature, tUnit);
+    el.cond.textContent = cond.label;
+    el.feels.textContent = "Feels like " + deg(c.apparent_temperature, tUnit);
+    el.wind.textContent = "Wind " + (isNum(c.wind_speed) ? Math.round(c.wind_speed) + " " + wUnit : "\u2013") +
+      " \u00b7 Humidity " + (isNum(c.humidity) ? Math.round(c.humidity) + "%" : "\u2013");
+    el.now.hidden = false;
+    el.days.replaceChildren();
+    var daily = Array.isArray(data.daily) ? data.daily.slice(0, MAX_DAYS) : [];
+    daily.forEach(function (d, i) {
+      if (!d || typeof d !== "object") return;
+      var dc = condition(d.weather_code);
+      var li = document.createElement("li");
+      var name = document.createElement("span");
+      name.className = "dname";
+      name.textContent = dayName(str(d.date, 20), i);
+      var icon = document.createElement("span");
+      icon.className = "dicon";
+      icon.textContent = dc.icon;
+      icon.title = dc.label;
+      var rain = document.createElement("span");
+      rain.className = "drain";
+      rain.textContent = isNum(d.precipitation_probability) ? Math.round(d.precipitation_probability) + "%" : "";
+      var range = document.createElement("span");
+      range.className = "drange";
+      var max = document.createElement("span");
+      max.textContent = deg(d.max, "\u00b0");
+      var min = document.createElement("span");
+      min.className = "dmin";
+      min.textContent = " / " + deg(d.min, "\u00b0");
+      range.appendChild(max);
+      range.appendChild(min);
+      li.appendChild(name);
+      li.appendChild(icon);
+      li.appendChild(rain);
+      li.appendChild(range);
+      el.days.appendChild(li);
+    });
+    say("");
+  }
+  function resultText(result) {
+    var parts = [];
+    var content = result && Array.isArray(result.content) ? result.content : [];
+    for (var i = 0; i < content.length; i++) if (content[i] && content[i].type === "text") parts.push(String(content[i].text));
+    return parts.join(" ").slice(0, 300);
+  }
+
+  handlers["ui/notifications/tool-input"] = function (params) {
+    var a = params.arguments;
+    if (a && typeof a === "object" && typeof a.place === "string" && el.now.hidden) el.place.textContent = a.place.slice(0, 100);
+  };
+  handlers["ui/notifications/tool-result"] = function (result) {
+    if (result && result.isError) { say(resultText(result) || "The weather could not be shown.", "error"); return; }
+    load(result && result.structuredContent);
+  };
+  handlers["ui/notifications/host-context-changed"] = applyContext;
+
+  request("ui/initialize", {
+    appInfo: { name: "engine-examples-weather", version: "1.0.0" },
+    appCapabilities: {},
+    protocolVersion: PROTOCOL_VERSION
+  }).then(function (result) {
+    applyContext(result && result.hostContext);
+    notify("ui/notifications/initialized", {});
+    reportSize();
+    if (typeof ResizeObserver === "function") new ResizeObserver(reportSize).observe(document.documentElement);
+  }, function () { say("Could not connect to the host.", "error"); });
+})();
+</script>
+</body>
+</html>

@@ -118,6 +118,8 @@ test("TABS ids are unique and every card's section exists", () => {
 test("settings.css hides other sections' cards for every section id", () => {
   const css = readFileSync(new URL("./settings.css", import.meta.url), "utf8");
   for (const t of TABS) expect(css).toContain(`main[data-tab="${t.id}"] [data-tab]:not([data-tab="${t.id}"])`);
+  // Control rules set display on buttons; a [hidden] control (e.g. Browse catalog) must stay hidden.
+  expect(css).toContain("main [hidden] { display: none !important; }");
 });
 
 test("a connection problem shows in every section", async () => {

@@ -14,6 +14,7 @@
  */
 import { loadSettings, saveSettings, storeKey, type SettingsApiDeps } from "./api.js";
 import { h } from "./dom.js";
+import { icon } from "../ui/ds.js";
 import type { EngineSettings, ProviderEntry, SettingsView } from "./types.js";
 
 export type SetupChoice = "local" | "anthropic" | "openai" | "chatgpt";
@@ -35,6 +36,8 @@ export interface ProviderSetupDeps {
 export interface ProviderSetup {
   /** Back to the first screen (e.g. when opened from onboarding). */
   reset(): void;
+  /** The settings were saved elsewhere (the form): re-check the row in use. */
+  sync(settings: EngineSettings): void;
   destroy(): void;
 }
 
@@ -47,6 +50,33 @@ type LocalModels = { reachable: true; models: string[]; skipped: number } | { re
 
 /** Same rule as MODEL_ID in packages/daemon/src/models/config.ts (the overlay never imports daemon code). */
 const USABLE_MODEL_ID = /^[A-Za-z0-9._/:-]+$/;
+
+/**
+ * Which quick-setup choice the settings amount to, so its row can be checked; null when none
+ * does (the offline test agent, the environment's choice, a custom server or another vendor).
+ * Mirrors rolesFor: Claude is written as brain null (the engine's default) with agent "llm".
+ */
+export function currentChoice(s: Pick<EngineSettings, "agent" | "models">): SetupChoice | null {
+  if (s.agent !== "llm") return null;
+  const brain = s.models.brain;
+  if (brain === null) return "anthropic";
+  const vendor = brain.slice(0, brain.indexOf(":"));
+  if (vendor === "openai-compat") return brain.endsWith(`@${LOCAL_ENDPOINT}`) ? "local" : null;
+  if (vendor === "anthropic" || vendor === "openai" || vendor === "chatgpt") return vendor;
+  return null;
+}
+
+/** A check on the row in use, a "go on" chevron on the others. */
+function chevron(on: boolean): SVGSVGElement {
+  const i = icon(on ? "check" : "back", 15);
+  i.classList.add(on ? "qs-check" : "qs-chev");
+  return i;
+}
+
+/** The row key (`data-choice`) for a choice. */
+function choiceKey(c: SetupChoice | null): string | null {
+  return c === "chatgpt" ? "sign-in" : c;
+}
 
 type Screen =
   | { kind: "choose" }
@@ -138,13 +168,14 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       const models = rolesFor(choice, latest.view.catalog.providers, localModel);
       // Every vendor but Claude must name a model: all-null would silently mean Claude.
       if (choice !== "anthropic" && models.brain === null) {
-        return go({ kind: "error", text: "The engine offers no model for this choice. Pick one under Models per role below." });
+        return go({ kind: "error", text: "The engine offers no model for this choice. Pick one in Advanced → Model per role." });
       }
       const next: EngineSettings = structuredClone(latest.view.settings);
       next.agent = "llm";
       next.models = models;
       const saved = await saveSettings(deps.api, next);
       if (mine !== run) return;
+      if (saved.kind === "ok") view = saved.view;
       if (saved.kind === "invalid") return go({ kind: "error", text: saved.issues.join("; ") });
       if (saved.kind !== "ok") return go({ kind: "error", text: "Engine unreachable — is it running?" });
       const result: SetupResult = { choice, brain: next.models.brain, restartRequired: saved.view.status.restartRequired };
@@ -183,17 +214,24 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
 
   function chooseScreen(): Node[] {
     const signIn = view?.catalog.providers.find((p) => p.connection === "sign-in");
+    const current = view ? currentChoice(view.settings) : null;
+    // One row per way to think (board R-SET Model): the one in use carries a check mark.
     const opt = (key: string, title: string, blurb: string, onClick: () => void, disabled = false): HTMLElement => {
+      const on = choiceKey(current) === key;
       const b = h("button", { className: "qs-choice", attrs: { type: "button", "data-choice": key } }, [
-        h("span", { className: "qs-choice-title", text: title }),
-        h("span", { className: "hint", text: blurb }),
+        h("span", { className: "qs-choice-text" }, [
+          h("span", { className: "qs-choice-title", text: title }),
+          h("span", { className: "hint", text: blurb }),
+        ]),
+        on ? h("span", { className: "qs-choice-now", text: "In use" }) : null,
+        chevron(on),
       ]);
+      if (on) b.setAttribute("aria-current", "true");
       b.disabled = disabled;
       b.addEventListener("click", onClick);
       return b;
     };
     return [
-      h("p", { className: "hint", text: "Pick where Engine's thinking runs. You can change it anytime here." }),
       h("div", { className: "qs-choices" }, [
         opt("local", "On this Mac (Ollama)", "Free and private. Needs Ollama and a model pulled.", () => void checkLocal()),
         opt("anthropic", "Claude (API key)", "Best answers. Pay per use with your Anthropic key.", () => go({ kind: "key", vendor: "anthropic" })),
@@ -225,7 +263,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     }
     if (result.models.length === 0 && result.skipped > 0) {
       return [
-        h("p", { className: "warn", attrs: { "data-note": "local" }, text: "Ollama's models have names Engine can't use. Pick a model under Models per role below." }),
+        h("p", { className: "warn", attrs: { "data-note": "local" }, text: "Ollama's models have names Engine can't use. Pick a model in Advanced → Model per role." }),
         h("div", { className: "row" }, [again, back]),
       ];
     }
@@ -315,7 +353,9 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         body = [h("p", { className: "error", text: screen.text }), button("Back", () => go({ kind: "choose" }), "secondary")];
         break;
     }
-    el.replaceChildren(h("h2", { text: "How should Engine think?" }), ...body);
+    const foot = h("p", { className: "hint qs-foot", text: "Everything runs through one model. Roles and custom servers are in Advanced." });
+    el.replaceChildren(h("h2", { className: "card-title", text: "How Engine thinks" }), h("div", { className: "card-body" }, body));
+    if (screen.kind === "choose") el.appendChild(foot);
     el.dataset["screen"] = screen.kind;
     deps.onRender?.();
   }
@@ -334,6 +374,11 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       if (busy) return;
       run++;
       go({ kind: "choose" });
+    },
+    sync(settings) {
+      if (!view) return;
+      view = { ...view, settings };
+      if (screen.kind === "choose") draw();
     },
     destroy() {
       destroyed = true;

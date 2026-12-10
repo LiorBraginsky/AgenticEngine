@@ -87,6 +87,21 @@ test("renders the connector list with status, transport, enable state and tool p
   expect(w.querySelector(".cx-signin")).toBeNull();
 });
 
+test("one + Add connector folds catalog, import, URL and local server behind it (audit A-19)", async () => {
+  const el = mount(fakeDaemon());
+  await waitFor(() => el.querySelectorAll(".cx-connector").length === 2);
+  const add = q<HTMLElement>(el, ".cx-add");
+  const toggle = q<HTMLButtonElement>(el, ".cx-add-toggle");
+  expect(add.hidden).toBe(true);
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  for (const sel of [".cx-catalog", ".cx-import", ".cx-add-url", ".cx-add-local"]) expect(add.querySelector(sel)).not.toBeNull();
+  toggle.click();
+  expect(add.hidden).toBe(false);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  toggle.click();
+  expect(add.hidden).toBe(true);
+});
+
 test("daemon text is rendered as text, never markup", async () => {
   const d = fakeDaemon();
   d.state.connectors = [{ ...weather, name: "<img src=x onerror=alert(1)>", error: "<b>boom</b>", status: "error" }];

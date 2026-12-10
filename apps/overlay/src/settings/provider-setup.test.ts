@@ -2,7 +2,7 @@
 import { afterEach, expect, test } from "bun:test";
 import type { SettingsApiDeps } from "./api.js";
 import { sampleView } from "./fixtures.test-util.js";
-import { CHATGPT_SIGN_IN, LOCAL_SUGGESTED_PULL, mountProviderSetup, rolesFor, type ProviderSetup, type SetupResult } from "./provider-setup.js";
+import { CHATGPT_SIGN_IN, LOCAL_SUGGESTED_PULL, currentChoice, mountProviderSetup, rolesFor, type ProviderSetup, type SetupResult } from "./provider-setup.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 
 interface Req { method: string; path: string; body: unknown; auth: string | null }
@@ -236,4 +236,48 @@ test("reset while saving is ignored, so a second write cannot start", async () =
   await flush();
   expect(host.dataset["screen"]).toBe("done");
   expect(done.length).toBe(1);
+});
+
+test("currentChoice maps the settings to the way of thinking in use (mirrors rolesFor)", () => {
+  const llm = (brain: string | null) => ({ agent: "llm" as const, models: { brain, fast: brain, memory: brain } });
+  expect(currentChoice(llm(null))).toBe("anthropic"); // rolesFor("anthropic") writes brain null
+  expect(currentChoice({ ...llm(null), models: rolesFor("anthropic", []) })).toBe("anthropic");
+  expect(currentChoice(llm("openai-compat:qwen3:8b@ollama"))).toBe("local");
+  expect(currentChoice(llm("openai-compat:llama@groq"))).toBeNull(); // a custom server is not "on this Mac"
+  expect(currentChoice(llm("anthropic:claude-sonnet-4-6"))).toBe("anthropic");
+  expect(currentChoice(llm("openai:gpt-5"))).toBe("openai");
+  expect(currentChoice(llm("chatgpt:gpt-5"))).toBe("chatgpt");
+  expect(currentChoice(llm("google:gemini"))).toBeNull();
+  expect(currentChoice({ agent: "mock", models: { brain: null, fast: null, memory: null } })).toBeNull();
+  expect(currentChoice({ agent: "default", models: { brain: "openai:gpt-5", fast: null, memory: null } })).toBeNull();
+});
+
+test("after a choice is applied, Change shows the new one in use; sync() follows edits from the form", async () => {
+  const e = fakeEngine();
+  mount(e.api);
+  await flush();
+  expect(host.querySelector('[aria-current="true"]')).toBeNull(); // sample: agent default
+  await click('[data-choice="local"]');
+  await click('[data-action="use-local"]');
+  setup!.reset();
+  await flush();
+  expect(host.querySelector<HTMLElement>('[aria-current="true"]')?.dataset["choice"]).toBe("local");
+  setup!.sync({ ...e.current().settings, agent: "llm", models: { brain: null, fast: null, memory: null } });
+  expect(host.querySelector<HTMLElement>('[aria-current="true"]')?.dataset["choice"]).toBe("anthropic");
+});
+
+test("the row in use carries a check and 'In use'; the others do not (board R-SET Model)", async () => {
+  const e = fakeEngine();
+  await e.api.fetchFn("http://127.0.0.1:7777/settings", {
+    method: "PUT",
+    headers: { Authorization: "Bearer TOK" },
+    body: JSON.stringify({ ...sampleView().settings, agent: "llm", models: { brain: "anthropic:claude-sonnet-4-6", fast: null, memory: null } }),
+  });
+  mount(e.api);
+  await flush();
+  const on = host.querySelectorAll('[data-choice][aria-current="true"]');
+  expect(on.length).toBe(1);
+  expect((on[0] as HTMLElement).dataset["choice"]).toBe("anthropic");
+  expect(on[0]!.textContent).toContain("In use");
+  expect(host.querySelector('[data-choice="local"]')!.textContent).not.toContain("In use");
 });

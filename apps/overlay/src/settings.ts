@@ -77,6 +77,7 @@ async function main(): Promise<void> {
       const pref = setPresencePref(localStorage, parsePresencePref(settings.presence));
       // source:"engine": the Engine already has it, so the panel must not push it back.
       void emit(EV_PRESENCE_PREF, { ...pref, source: "engine" });
+      quick?.sync(settings);
       applyHotkeys();
     },
   });

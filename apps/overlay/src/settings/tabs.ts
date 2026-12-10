@@ -24,8 +24,8 @@ export type TabId = (typeof TABS)[number]["id"];
 /** Which section each form card (sections-*.ts `section(id, …)`) belongs to. */
 export const SECTION_TAB: Readonly<Record<string, TabId>> = {
   shortcuts: "general",
-  models: "model",
   keys: "model",
+  models: "advanced",
   voice: "voice",
   presence: "appearance",
   proactivity: "privacy",

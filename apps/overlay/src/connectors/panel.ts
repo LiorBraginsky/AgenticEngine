@@ -166,7 +166,22 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     labelled("Arguments (one per line)", localArgs), localSubmit,
   );
 
-  root.append(heading, status, summary, list, catalogSection, importSection, urlForm, localForm);
+  // One "+ Add connector" (redesign v1, audit A-19): catalog, import, URL and local server stay
+  // folded behind it, so the list of connectors is what the section shows first.
+  const addArea = h("div", "cx-add");
+  addArea.hidden = true;
+  addArea.append(catalogSection, importSection, urlForm, localForm);
+  const addBtn = h("button", "cx-btn cx-add-toggle", "+ Add connector");
+  addBtn.type = "button";
+  addBtn.setAttribute("aria-expanded", "false");
+  addBtn.addEventListener("click", () => {
+    addArea.hidden = !addArea.hidden;
+    addBtn.setAttribute("aria-expanded", String(!addArea.hidden));
+    addBtn.textContent = addArea.hidden ? "+ Add connector" : "Done adding";
+  });
+  const head = h("div", "cx-head");
+  head.append(heading, addBtn);
+  root.append(head, status, summary, list, addArea);
   el.appendChild(root);
 
   const say = (text: string, kind: "info" | "error" = "info") => {

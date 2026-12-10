@@ -107,7 +107,18 @@ export const WORKER_TIMEOUTS_MS = {
   tts: 60_000,
 } as const;
 
-export const DEFAULT_WORKER_SCRIPT = resolve(import.meta.dir, "../../../voice-worker/voice_worker.py");
+/**
+ * The worker script. AGENTIC_VOICE_WORKER_SCRIPT (a path to voice_worker.py) wins: the packaged
+ * app sets it to the copy bundled in Contents/Resources, because a `bun build --compile` daemon
+ * has no source tree (import.meta.dir is inside the binary). Not to be confused with
+ * AGENTIC_VOICE_WORKER_CMD (hub.ts), a JSON argv that replaces the whole command.
+ */
+export function resolveWorkerScript(env: Record<string, string | undefined>, moduleDir: string): string {
+  const override = env["AGENTIC_VOICE_WORKER_SCRIPT"];
+  return override ? override : resolve(moduleDir, "../../../voice-worker/voice_worker.py");
+}
+
+export const DEFAULT_WORKER_SCRIPT = resolveWorkerScript(Bun.env, import.meta.dir);
 export const DEFAULT_WORKER_COMMAND: readonly string[] = ["uv", "run", "--script", DEFAULT_WORKER_SCRIPT];
 
 export function pcmToBase64(pcm: Int16Array): string {

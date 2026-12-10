@@ -34,3 +34,7 @@ Accepted risks (Lior to review):
   the token-gated PUT /settings, i.e. by the overlay).
 - `AGENTIC_CLAUDE_BIN` and the installer dirs (incl. `/usr/local/bin`) are trusted; same user.
 - A channel connecting while a headless run is busy: its pending answer is still spoken.
+
+### Settings: Claude Code project folder (light lane, agent-chosen)
+- Settings → General → "Claude Code · Project folder" edits `claudeCode.folder` (empty = Engine's own workspace). Text field, not a native folder picker: a picker needs the Tauri dialog plugin and a wider capability, left for later. The daemon already validates the path and refuses /, home and above home at session start; read per start, so no restart.
+- Unproven on Mac: the field in the real Settings window, and that a new folder is used on the next "Talk to Claude Code".

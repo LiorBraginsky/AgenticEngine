@@ -47,6 +47,11 @@ export class SpeechPlayer implements SpeechPlayerLike {
     };
   }
 
+  pendingMs(): number {
+    if (this.ctx.state === "closed") return 0;
+    return Math.max(0, (this.nextTime - this.ctx.currentTime) * 1000);
+  }
+
   flush(): void {
     this.epoch += 1; // onended of the sources stopped below must not report a drain
     for (const src of this.sources) {

@@ -13,6 +13,7 @@
  * - one brain turn at a time: while one is in flight, only the newest arriving turn is queued.
  */
 import type { ReplyLang, ServerMessage, VoiceState } from "@agentic/voice-wire";
+import type { CaptionEvent } from "./captions.js";
 import { VoiceClient, type VoiceSocketFactory } from "./voice-client.js";
 
 /** What the indicator shows: the daemon's state, plus our own "muted". */
@@ -30,7 +31,20 @@ export interface SpeechPlayerLike {
   /** Stops all playback now and drops anything queued. */
   flush(): void;
   close(): void;
+  /** How long until audio enqueued now would start playing (ms); 0 when nothing is queued. */
+  pendingMs?(): number;
 }
+
+/** Timer seam (tests inject a manual clock). */
+export interface CaptionTimers {
+  set(fn: () => void, ms: number): unknown;
+  clear(handle: unknown): void;
+}
+
+const realTimers: CaptionTimers = {
+  set: (fn, ms) => setTimeout(fn, ms),
+  clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+};
 
 export interface VoiceControllerDeps {
   socketFactory: VoiceSocketFactory;
@@ -44,6 +58,9 @@ export interface VoiceControllerDeps {
    */
   askBrain(text: string, onSent?: (clientSessionId: string) => void): Promise<string | undefined>;
   onState(state: VoiceIndicatorState, detail?: string): void;
+  /** Captions for the voice pill (captions.ts). A spoken sentence arrives when its audio starts. */
+  onCaption?(ev: CaptionEvent): void;
+  timers?: CaptionTimers;
   /** Override for tests; defaults to VOICE_WS_URL. */
   url?: string;
 }
@@ -74,6 +91,8 @@ interface Session {
   dropAudio: boolean;
   /** The daemon's last state, shown again on unmute (states are not shown while muted). */
   lastState: { state: VoiceState; detail?: string };
+  /** Spoken-sentence captions waiting for their audio to start. */
+  captionTimers: Set<unknown>;
 }
 
 export class VoiceController {
@@ -116,8 +135,10 @@ export class VoiceController {
       brainBusy: false,
       dropAudio: false,
       lastState: { state: "loading", detail: "connecting" },
+      captionTimers: new Set(),
     };
     this.session = s;
+    this.deps.onCaption?.({ type: "reset" });
     this.deps.onState("loading", "connecting");
     client.connect();
     client.send({ type: "voice_start", reply_lang: replyLang });
@@ -181,6 +202,7 @@ export class VoiceController {
     const s = this.session;
     if (s === undefined) return;
     this.session = undefined;
+    this.clearCaptionTimers(s);
     s.capture?.stop();
     s.capture = undefined;
     s.player.flush();
@@ -222,15 +244,18 @@ export class VoiceController {
         this.deps.onState("error", msg.message);
         return;
       case "user_turn":
+        this.deps.onCaption?.({ type: "user", text: msg.text });
         if (s.brainBusy) s.pending = { turn_id: msg.turn_id, text: msg.text };
         else void this.runTurn(s, msg.turn_id, msg.text);
         return;
       case "turn_retracted":
+        this.deps.onCaption?.({ type: "retract" });
         s.retracted.add(msg.turn_id);
         if (s.pending?.turn_id === msg.turn_id) s.pending = undefined;
         return;
       case "barge_in":
         s.dropAudio = true;
+        this.clearCaptionTimers(s); // sentences that will not play now are not shown
         s.player.flush();
         s.client.send({ type: "playback_stopped" });
         return;
@@ -239,7 +264,35 @@ export class VoiceController {
         return;
       case "speak_done":
         return;
+      case "user_partial":
+        this.deps.onCaption?.({ type: "partial", text: msg.text });
+        return;
+      case "activity":
+        this.deps.onCaption?.({ type: "activity", text: msg.label });
+        return;
+      case "speak_text":
+        this.captionAtPlayback(s, msg.text);
+        return;
     }
+  }
+
+  /** Shows a spoken sentence when its audio starts: after what is already queued in the player. */
+  private captionAtPlayback(s: Session, text: string): void {
+    const onCaption = this.deps.onCaption;
+    if (onCaption === undefined || s.dropAudio) return;
+    const timers = this.deps.timers ?? realTimers;
+    const wait = Math.max(0, s.player.pendingMs?.() ?? 0);
+    const handle = timers.set(() => {
+      s.captionTimers.delete(handle);
+      if (this.isLive(s)) onCaption({ type: "engine", text });
+    }, wait);
+    s.captionTimers.add(handle);
+  }
+
+  private clearCaptionTimers(s: Session): void {
+    const timers = this.deps.timers ?? realTimers;
+    for (const h of s.captionTimers) timers.clear(h);
+    s.captionTimers.clear();
   }
 
   private async runTurn(s: Session, turnId: string, text: string): Promise<void> {

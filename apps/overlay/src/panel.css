@@ -34,42 +34,105 @@ body {
 #voice-state { opacity: 0.7; }
 #voice-state[data-state="error"] { color: #ffb4b4; opacity: 1; }
 
-/* voice: the quick-voice pill (src/voice/quick-voice-mount.ts). The second hotkey shrinks this
-   window to a small pill in the top-right corner: presence + one line of state + end button. */
+/* voice: the quick-voice pill (src/voice/pill-view.ts; redesign v1, PRS-NEW variant B). The
+   second hotkey turns this window into a 380×106 pill: orb + sound wave or thinking dots + end
+   button on top, two lines of captions under them (newest full colour, older faded out the top).
+   Light and dark from the --ds-* tokens; the window's own vibrancy shows through the glass. */
 :root[data-layout="pill"] #palette-host { display: none; }
 #voice-pill {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  gap: var(--ds-space-2);
   height: 100%;
   box-sizing: border-box;
-  padding: 0 8px 0 14px;
-  color: var(--ui-fg);
-  font-size: 13px;
+  padding: var(--ds-space-3) 14px 14px;
+  border-radius: var(--ds-radius-window);
+  background: var(--ds-glass);
+  color: var(--ds-text);
+  font-family: var(--ds-font);
   user-select: none;
   -webkit-user-select: none;
 }
 #voice-pill[hidden] { display: none; }
-#voice-pill .vp-presence { display: flex; align-items: center; justify-content: center; width: 26px; flex: none; }
-#voice-pill .vp-presence .presence { --p-size: 24px; }
+#voice-pill .vp-top { display: flex; align-items: center; gap: var(--ds-space-3); height: 32px; flex: none; }
+#voice-pill .vp-presence { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex: none; }
+#voice-pill .vp-presence .presence { --p-size: 32px; }
 #voice-pill .vp-presence .presence-label { display: none; }
-/* Voice-only presence draws nothing: a mic glyph stands in so the pill still says "mic on". */
-#voice-pill .vp-mic { display: none; flex: none; font-size: 14px; }
+#voice-pill .vp-mic { display: none; width: 18px; height: 18px; flex: none; color: var(--ds-text-2); }
 #voice-pill:has(.presence[data-mode="voice-only"]) .vp-presence { display: none; }
-#voice-pill:has(.presence[data-mode="voice-only"]) .vp-mic { display: inline; }
-#voice-pill .vp-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#voice-pill[data-state="error"] .vp-label { color: #ffb4b4; }
+#voice-pill:has(.presence[data-mode="voice-only"]) .vp-mic { display: block; }
+
+/* Sound wave: listening, hearing, speaking. Bar heights come from pill-view.ts (live level). */
+#voice-pill .vp-wave { display: none; gap: 2px; align-items: center; height: 16px; flex: none; }
+#voice-pill .vp-wave > span {
+  width: 2px;
+  height: 3px;
+  border-radius: 1px;
+  background: var(--ds-text);
+  transition: height 90ms linear;
+}
+#voice-pill:is([data-state="listening"], [data-state="hearing"], [data-state="speaking"]) .vp-wave { display: flex; }
+
+/* Thinking (and loading): three dots in a slow wave. */
+#voice-pill .vp-dots { display: none; gap: 4px; align-items: center; flex: none; }
+#voice-pill .vp-dots > span {
+  width: 5px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--ds-text-2);
+  animation: vp-dot 1.2s var(--ds-ease) infinite;
+}
+#voice-pill .vp-dots > span:nth-child(2) { animation-delay: 0.15s; }
+#voice-pill .vp-dots > span:nth-child(3) { animation-delay: 0.3s; }
+#voice-pill:is([data-state="thinking"], [data-state="loading"]) .vp-dots { display: flex; }
+@keyframes vp-dot {
+  0%, 60%, 100% { opacity: 0.3; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-2px); }
+}
+
+#voice-pill .vp-spacer { flex: 1; }
 #voice-pill .vp-stop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
   width: 24px;
   height: 24px;
   padding: 0;
   border: none;
   border-radius: 12px;
-  background: var(--ui-glass-strong);
-  color: var(--ui-fg-muted);
+  background: var(--ds-sel);
+  color: var(--ds-text-2);
   cursor: pointer;
-  font-size: 15px;
-  line-height: 24px;
 }
-#voice-pill .vp-stop:hover { color: var(--ui-fg); }
+#voice-pill .vp-stop:hover { color: var(--ds-text); }
+#voice-pill .vp-stop:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 1px; }
+#voice-pill .vp-x { width: 11px; height: 11px; }
+
+/* Captions: two 20 px lines, bottom-aligned; older text scrolls up under a fade. */
+#voice-pill .vp-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 40px;
+  overflow: hidden;
+  flex: none;
+  font-size: 13.5px;
+  line-height: 20px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
+}
+#voice-pill .vp-line,
+#voice-pill .vp-status { display: block; flex: none; overflow-wrap: anywhere; transition: color var(--ds-med) var(--ds-ease); }
+#voice-pill .vp-line[data-age="0"] { color: var(--ds-text); }
+#voice-pill .vp-line:not([data-age="0"]) { color: var(--ds-text-3); }
+#voice-pill .vp-line[data-kind="activity"] { color: var(--ds-text-2); }
+#voice-pill .vp-status { color: var(--ds-text-2); }
+#voice-pill .vp-status[hidden] { display: none; }
+#voice-pill[data-state="error"] .vp-status { color: var(--ds-bad); }
+
+@media (prefers-reduced-motion: reduce) {
+  #voice-pill .vp-dots > span { animation: none; opacity: 0.6; }
+  #voice-pill .vp-wave > span,
+  #voice-pill .vp-line { transition: none; }
+}

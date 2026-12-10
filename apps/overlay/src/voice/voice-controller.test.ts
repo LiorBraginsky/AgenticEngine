@@ -1,6 +1,7 @@
 import { test, expect } from "bun:test";
 import type { ClientMessage } from "@agentic/voice-wire";
 import { makeFakeSocket } from "./fake-voice-socket.js";
+import type { CaptionEvent } from "./captions.js";
 import { encodePcm16LE } from "./pcm.js";
 import {
   VoiceController,
@@ -38,6 +39,10 @@ class FakePlayer implements SpeechPlayerLike {
   chunks: number[][] = [];
   flushes = 0;
   closed = false;
+  pending = 0;
+  pendingMs(): number {
+    return this.pending;
+  }
   enqueue(pcm: Int16Array): void {
     this.chunks.push(Array.from(pcm));
   }
@@ -56,7 +61,29 @@ function setup(opts: { brain?: (text: string, onSent?: (clientSessionId: string)
   const states: { state: VoiceIndicatorState; detail?: string }[] = [];
   const brainCalls: string[] = [];
   const brainReplies: ReturnType<typeof deferred<string | undefined>>[] = [];
+  const captions: CaptionEvent[] = [];
+  /** Manual caption clock: `fire(ms)` runs every timer due within ms from now. */
+  let now = 0;
+  let timers: { at: number; fn: () => void; h: number }[] = [];
+  let nextH = 0;
+  const fire = (ms: number) => {
+    now += ms;
+    const due = timers.filter((t) => t.at <= now);
+    timers = timers.filter((t) => t.at > now);
+    for (const t of due) t.fn();
+  };
   const ctl = new VoiceController({
+    onCaption: (ev) => captions.push(ev),
+    timers: {
+      set: (fn, ms) => {
+        const h = ++nextH;
+        timers.push({ at: now + ms, fn, h });
+        return h;
+      },
+      clear: (h) => {
+        timers = timers.filter((t) => t.h !== h);
+      },
+    },
     socketFactory: () => fake.ws,
     token: "test-token",
     createCapture: () => {
@@ -81,7 +108,7 @@ function setup(opts: { brain?: (text: string, onSent?: (clientSessionId: string)
   });
   const server = (msg: object) => fake.fire("message", { data: JSON.stringify(msg) });
   const speaks = () => fake.json().filter((m): m is Extract<ClientMessage, { type: "speak" }> => m?.type === "speak");
-  return { fake, ctl, captures, players, states, brainCalls, brainReplies, server, speaks };
+  return { fake, ctl, captures, players, states, brainCalls, brainReplies, server, speaks, captions, fire, pendingTimers: () => timers.length };
 }
 
 const turn = (id: string, text = `said ${id}`) => ({ type: "user_turn", turn_id: id, text, lang: "uk" });
@@ -323,4 +350,56 @@ test("unmute restores the daemon's last state instead of claiming 'listening'", 
   expect(t.states.at(-1)).toEqual({ state: "muted" });
   t.ctl.setMuted(false);
   expect(t.states.at(-1)).toEqual({ state: "loading", detail: "holos-uk" });
+});
+
+test("captions: partial, final turn and activity pass through; start resets", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  expect(t.captions).toEqual([{ type: "reset" }]);
+  t.server({ type: "user_partial", text: "what's on" });
+  t.server(turn("t1", "what's on my plate"));
+  t.server({ type: "activity", turn_id: "t1", label: "Searching memory…" });
+  t.server({ type: "turn_retracted", turn_id: "t1" });
+  expect(t.captions.slice(1)).toEqual([
+    { type: "partial", text: "what's on" },
+    { type: "user", text: "what's on my plate" },
+    { type: "activity", text: "Searching memory…" },
+    { type: "retract" },
+  ]);
+});
+
+test("captions: a spoken sentence shows when its audio starts, after what is already queued", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.server({ type: "speak_started", turn_id: "t1", lang: "en" });
+  t.players[0]!.pending = 0;
+  t.server({ type: "speak_text", turn_id: "t1", text: "Two things." });
+  t.fire(0);
+  expect(t.captions.at(-1)).toEqual({ type: "engine", text: "Two things." });
+  // sentence 2 arrives while 1.5 s of sentence 1 is still queued
+  t.players[0]!.pending = 1500;
+  t.server({ type: "speak_text", turn_id: "t1", text: "And a PR." });
+  t.fire(1000);
+  expect(t.captions.at(-1)).toEqual({ type: "engine", text: "Two things." });
+  t.fire(500);
+  expect(t.captions.at(-1)).toEqual({ type: "engine", text: "And a PR." });
+});
+
+test("captions: barge-in and stop drop sentences that will not play", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.server({ type: "speak_started", turn_id: "t1", lang: "en" });
+  t.players[0]!.pending = 2000;
+  t.server({ type: "speak_text", turn_id: "t1", text: "never shown" });
+  t.server({ type: "barge_in" });
+  expect(t.pendingTimers()).toBe(0);
+  // after barge-in, a late caption still in transit is dropped too (until the next speak_started)
+  t.server({ type: "speak_text", turn_id: "t1", text: "late" });
+  t.fire(5000);
+  expect(t.captions.some((c) => c.type === "engine")).toBe(false);
+
+  t.server({ type: "speak_started", turn_id: "t2", lang: "en" });
+  t.server({ type: "speak_text", turn_id: "t2", text: "cut by stop" });
+  t.ctl.stop();
+  expect(t.pendingTimers()).toBe(0);
 });

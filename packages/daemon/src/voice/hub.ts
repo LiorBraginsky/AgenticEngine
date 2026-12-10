@@ -154,6 +154,15 @@ export class VoiceHub {
     return !this.stopped && this.speaker() !== undefined;
   }
 
+  /**
+   * The brain's end_conversation tool (spec voice-end-conversation): the speaking session ends
+   * after the reply on its way. false when no spoken turn is waiting for a reply.
+   */
+  endAfterReply(): boolean {
+    if (this.stopped) return false;
+    return this.speaker()?.endAfterReply() ?? false;
+  }
+
   /** The language Engine speaks in on that session, if known. */
   spokenLang(): SpokenLang | undefined {
     return this.speaker()?.spokenLang;

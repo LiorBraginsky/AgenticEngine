@@ -43,6 +43,7 @@ import { BRIDGE_WS_PATH } from "./bridge/wire.js";
 import { HeadlessClaudeCode } from "./bridge/headless.js";
 import { ClaudeCodeTool } from "./bridge/claude-code-tool.js";
 import type { EngineToolPort } from "./providers/engine-tools.js";
+import { EndConversationTool } from "./voice/end-conversation-tool.js";
 import { createBrainProvider } from "./providers/brain-provider.js";
 import type { ModelClient } from "./models/types.js";
 import { ApprovalHost, quietWhileAsking, VoiceApprovals, writeApproveMcpConfig, type Decision } from "./bridge/approvals.js";
@@ -209,12 +210,16 @@ export function startDaemon(
   const connectorsDeps = { tokenStore, store: connectorStore, manager: connectorManager, openLink: opts.openLink ?? openLinkMacOS };
   const env = opts.env ?? Bun.env;
   // engine-claude-code-tool: Engine's own tools, filled in once the Claude Code runner exists below.
-  const engineTools: { claudeCode?: ClaudeCodeTool } = {};
+  // voice-end-conversation: end_conversation joins them once the VoiceHub exists.
+  const engineTools: { claudeCode?: ClaudeCodeTool; endConversation?: EndConversationTool } = {};
+  const enginePorts = (): EngineToolPort[] => [engineTools.claudeCode, engineTools.endConversation].filter((p) => p !== undefined);
   const engineToolPort: EngineToolPort = {
-    tools: () => engineTools.claudeCode?.tools() ?? [],
-    handles: (name) => engineTools.claudeCode?.handles(name) ?? false,
+    tools: () => enginePorts().flatMap((p) => p.tools()),
+    handles: (name) => enginePorts().some((p) => p.handles(name)),
     call: (name, input, turn) =>
-      engineTools.claudeCode?.call(name, input, turn) ?? Promise.resolve({ content: JSON.stringify({ ok: false, error: "not ready" }) }),
+      enginePorts()
+        .find((p) => p.handles(name))
+        ?.call(name, input, turn) ?? Promise.resolve({ content: JSON.stringify({ ok: false, error: "not ready" }) }),
   };
   // Rebuilt when saved settings change the agent or a model (see the settings subscription).
   const buildProvider = (): AgentProvider =>
@@ -306,6 +311,7 @@ export function startDaemon(
   );
   claudeCodeBridge.setFallback(headless);
   // engine-claude-code-tool: the brain hands tasks to the same runner; reports are said when quiet.
+  engineTools.endConversation = new EndConversationTool(voiceHub);
   engineTools.claudeCode = new ClaudeCodeTool({ runner: headless, voice: voiceHub, questionWaiting: () => voiceApprovals.waiting });
   // voice latency: load the voice models at start instead of on the first mic click.
   if (voiceHub.enabled && voiceOpts.prewarm) void voiceHub.prewarm();

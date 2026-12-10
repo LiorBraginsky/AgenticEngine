@@ -67,6 +67,11 @@ export interface VoiceControllerDeps {
   url?: string;
 }
 
+/** voice_end: the goodbye already queued plays out first, but never holds the session longer than this. */
+export const END_DRAIN_MAX_MS = 15_000;
+/** Slack after the queued audio, so its last frame is not cut. */
+const END_DRAIN_SLACK_MS = 150;
+
 /** Max `speak.text` length allowed by the wire schema. */
 const MAX_SPEAK_CHARS = 20_000;
 
@@ -290,6 +295,9 @@ export class VoiceController {
         return;
       case "speak_done":
         return;
+      case "voice_end":
+        this.endAfterPlayback(s);
+        return;
       case "user_partial":
         this.deps.onCaption?.({ type: "partial", text: msg.text });
         return;
@@ -301,6 +309,21 @@ export class VoiceController {
         if (!s.retracted.has(msg.turn_id)) this.captionAtPlayback(s, msg.text);
         return;
     }
+  }
+
+  /**
+   * The user asked Engine to end the conversation (spec voice-end-conversation): the mic closes
+   * now (the OS indicator goes off), the goodbye already queued plays out, then voice ends as if
+   * the hotkey was pressed: stop() → "idle", and the quick-voice pill hides on that.
+   */
+  private endAfterPlayback(s: Session): void {
+    s.capture?.stop();
+    s.capture = undefined;
+    const timers = this.deps.timers ?? realTimers;
+    const wait = Math.min(END_DRAIN_MAX_MS, Math.max(0, s.player.pendingMs?.() ?? 0) + END_DRAIN_SLACK_MS);
+    timers.set(() => {
+      if (this.isLive(s)) this.stop();
+    }, wait);
   }
 
   /** Shows a spoken sentence when its audio starts: after what is already queued in the player. */

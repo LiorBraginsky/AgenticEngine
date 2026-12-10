@@ -139,6 +139,12 @@ export class VoiceSession {
   /** Who answers finished turns on this socket (voice_target). */
   private target: VoiceTargetName = "engine";
   private announceSeq = 0;
+  /**
+   * The brain called end_conversation during the reply now on its way (spec
+   * voice-end-conversation): when that reply has been said, send voice_end and stop listening.
+   * Cleared when the user talks over it or the turn is retracted: they are not done after all.
+   */
+  private endPending = false;
 
   constructor(deps: VoiceSessionDeps) {
     this.deps = deps;
@@ -206,6 +212,31 @@ export class VoiceSession {
   }
 
   private wasReplaced = false;
+
+  /**
+   * The brain's end_conversation tool (spec voice-end-conversation): end this session once the
+   * reply being prepared has been said. false when there is no reply to wait for (no live session,
+   * or the turn went to Claude Code), so the tool can say it did nothing.
+   */
+  endAfterReply(): boolean {
+    if (!this.canSpeak || this.target !== "engine") return false;
+    // Only while a spoken turn's reply is on its way: a typed turn must not end the next voice turn.
+    const replying =
+      this.link !== undefined ||
+      this.taker?.state === "thinking" ||
+      (this.speech !== undefined && !this.speech.turnId.startsWith(BRIDGE_SPEECH_PREFIX));
+    if (!replying) return false;
+    this.endPending = true;
+    return true;
+  }
+
+  /** Says goodbye on the wire and stops listening; the overlay ends voice when the audio has played. */
+  private endNow(): void {
+    this.endPending = false;
+    if (this.closed || this.phase !== "active") return;
+    this.deps.send({ type: "voice_end", reason: "user_asked" });
+    this.stop();
+  }
 
   /** The Claude Code bridge connected or went away: tell the overlay. */
   bridgeChanged(): void {
@@ -352,6 +383,7 @@ export class VoiceSession {
           else this.deps.send({ type: "user_turn", turn_id: t.turnId, text: t.text, lang: t.lang });
         },
         onRetract: (id) => {
+          this.endPending = false; // the user kept talking: the merged turn decides again
           // A retracted turn is never spoken: stop following its reply (no activity, no speech).
           if (this.link?.turnId === id) this.unlink();
           this.deps.send({ type: "turn_retracted", turn_id: id });
@@ -360,6 +392,7 @@ export class VoiceSession {
           if (!this.muted) this.deps.send({ type: "user_partial", text: captionText(text) });
         },
         onBargeIn: () => {
+          this.endPending = false; // talked over the goodbye: keep the conversation
           this.cancelSpeech();
           this.unlink();
           this.deps.send({ type: "barge_in" });
@@ -379,6 +412,7 @@ export class VoiceSession {
   /** voice_stop / close / error: cancel speech, drop the turn-taker, reset worker VAD state. */
   private stop(): void {
     this.gen++;
+    this.endPending = false;
     this.cancelSpeech();
     this.unlink();
     if (this.playbackTimer) clearTimeout(this.playbackTimer);
@@ -468,7 +502,11 @@ export class VoiceSession {
     let job: SpeechJob | undefined = this.speech?.turnId === turnId ? this.speech : undefined;
     if (!job) {
       job = this.startJob(turnId);
-      if (!job) return;
+      if (!job) {
+        // Not spoken (a permission question waits): the user still asked to end.
+        if (this.endPending && this.taker?.state !== "hearing") this.endNow();
+        return;
+      }
     }
     const room = MAX_SPOKEN_SENTENCES - job.said.length;
     // Compare letters and digits only: the stream and the final text can differ in markup.
@@ -550,6 +588,8 @@ export class VoiceSession {
         taker.endReply(job.turnId);
         this.deps.send({ type: "speak_done", turn_id: job.turnId });
         this.schedulePlaybackTick();
+        // The goodbye's last frame is sent (a barge-in cleared endPending before this ran).
+        if (this.endPending && !job.turnId.startsWith(BRIDGE_SPEECH_PREFIX) && this.speech === undefined) this.endNow();
       }
     }
   }

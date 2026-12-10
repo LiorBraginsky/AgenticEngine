@@ -437,3 +437,40 @@ test("Claude Code target: sent on start and on change; bridge_turn is a caption 
   expect(t.fake.json().at(-1)).toEqual({ type: "voice_target", target: "engine" });
   expect(t.ctl.voiceTarget).toBe("engine");
 });
+
+test("voice_end: the mic closes at once, the queued goodbye plays out, then voice ends (idle, voice_stop)", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server({ type: "voice_state", state: "speaking" });
+  t.players[0]!.pending = 800; // the goodbye still has 0.8 s to play
+  t.server({ type: "voice_end", reason: "user_asked" });
+  expect(t.captures[0]!.stopped).toBe(true);
+  expect(t.ctl.active).toBe(true);
+  expect(t.players[0]!.flushes).toBe(0);
+  t.fire(800);
+  expect(t.ctl.active).toBe(true); // the last frame is not cut
+  t.fire(200);
+  expect(t.ctl.active).toBe(false);
+  expect(t.states.at(-1)).toEqual({ state: "idle" });
+  expect(t.fake.json().at(-1)).toEqual({ type: "voice_stop" });
+});
+
+test("voice_end never holds the session past END_DRAIN_MAX_MS; a stop before it fires is not undone", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.players[0]!.pending = 60_000; // a suspended AudioContext reports its whole queue forever
+  t.server({ type: "voice_end", reason: "user_asked" });
+  t.fire(15_000);
+  expect(t.ctl.active).toBe(false);
+
+  const u = setup();
+  u.ctl.start("auto");
+  u.fake.fire("open");
+  u.server({ type: "voice_end", reason: "user_asked" });
+  u.ctl.stop();
+  u.ctl.start("auto"); // a new session right away must survive the old timer
+  u.fire(1_000);
+  expect(u.ctl.active).toBe(true);
+});

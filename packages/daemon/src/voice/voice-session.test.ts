@@ -822,3 +822,74 @@ describe("VoiceSession: Claude Code as Engine's tool (spec engine-claude-code-to
     expect(out.some((m) => m.type === "turn_retracted")).toBe(false);
   });
 });
+
+describe("VoiceSession: ending by voice (spec voice-end-conversation)", () => {
+  const userTurn = async (t: ReturnType<typeof setup>): Promise<string> => {
+    t.mic(9000, 16);
+    t.mic(0, 10);
+    await t.flush();
+    return (t.out.filter((m) => m.type === "user_turn").at(-1) as { turn_id: string }).turn_id;
+  };
+  const started = async () => {
+    const t = setup();
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    return t;
+  };
+
+  test("nothing to end while no spoken turn waits for its reply", async () => {
+    const t = await started();
+    expect(t.session.endAfterReply()).toBe(false); // listening
+    t.session.close();
+    expect(t.session.endAfterReply()).toBe(false);
+  });
+
+  test("the goodbye is said, then voice_end goes out after its last frame and the mic is ignored", async () => {
+    const t = await started();
+    const id = await userTurn(t);
+    expect(t.session.endAfterReply()).toBe(true);
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "Bye!" }));
+    await t.flush();
+    t.worker.chunk(2400);
+    expect(t.out.some((m) => m.type === "voice_end")).toBe(false); // still saying it
+    t.worker.finishTts();
+    await t.flush();
+    const types = t.log.filter((x) => x !== "audio");
+    expect(types.slice(-2)).toEqual(["speak_done", "voice_end"]);
+    expect(t.out.at(-1)).toEqual({ type: "voice_end", reason: "user_asked" });
+    expect(t.session.canSpeak).toBe(false);
+    const before = t.out.length;
+    await userTurn(t);
+    expect(t.out.length).toBe(before); // stopped listening: no new turn
+  });
+
+  test("an empty reply still ends it", async () => {
+    const t = await started();
+    const id = await userTurn(t);
+    expect(t.session.endAfterReply()).toBe(true);
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "" }));
+    await t.flush();
+    expect(t.out.at(-1)).toEqual({ type: "voice_end", reason: "user_asked" });
+  });
+
+  test("talking over the goodbye keeps the conversation going", async () => {
+    const t = await started();
+    const id = await userTurn(t);
+    expect(t.session.endAfterReply()).toBe(true);
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "Bye then. See you soon." }));
+    await t.flush();
+    t.worker.chunk(24000 * 3);
+    t.mic(9000, 16); // barge-in
+    await t.flush();
+    expect(t.out).toContainEqual({ type: "barge_in" });
+    expect(t.out.some((m) => m.type === "voice_end")).toBe(false);
+    expect(t.session.canSpeak).toBe(true);
+    // The next reply is an ordinary one: it does not end the session either.
+    t.mic(0, 10);
+    await t.flush();
+    const next = (t.out.filter((m) => m.type === "user_turn").at(-1) as { turn_id: string }).turn_id;
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: next, text: "" }));
+    await t.flush();
+    expect(t.out.some((m) => m.type === "voice_end")).toBe(false);
+  });
+});

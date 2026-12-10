@@ -77,6 +77,8 @@ describe("SentenceStream (speak while the reply streams)", () => {
     "Use a<b. Then b>c holds. Ok.",
     "Press <Enter. Then> continue. Ok.",
     "Array<string. Hmm> odd. Fine.",
+    'See [docs](https://x.com "Read. Now"). Done.',
+    'Look ![cat](c.png "A cat. Cute") here. Ok.',
     "Run `npm i. Then go.",
     "See [the docs. Ok.",
     "Here:\n1. **Buy** milk.\n2. Eggs <b>now</b>. See [docs](https://x.com/a). Done!",
@@ -124,9 +126,13 @@ describe("SentenceStream property: what streams equals the final text", () => {
     "a -> b. ", "<b>Tag</b> ok. ", "List<T> type. ", "Wait... ", "Так. ", "Привіт, як справи? ",
     "Это тест. ", "```ts\nconst x = 1;\n```\n", "# Title\n", "> quote. ", "- item one.\n", "| a | b |\n",
     "Cost $5. ", "www.site.com now. ", "Done! ", "10. ten. ", "\n---\n", "See `a. ", "b` now. ",
+    'See [docs](https://x.com "Read. Now"). ', 'Look ![cat](c.png "A cat. Cute") here. ',
   ];
   let seed = 42;
-  const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), seed % n);
+  const rnd = (n: number) => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; // 32-bit LCG: no float precision loss
+    return (seed >>> 16) % n;
+  };
   test("2000 random replies, streamed 1 and 3 characters at a time", () => {
     for (let k = 0; k < 2000; k++) {
       let full = "";

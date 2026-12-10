@@ -45,8 +45,8 @@ export function speakableText(raw: string): string {
   t = t.replace(/`([^`\n]*)`/g, "$1"); // inline code: keep the words
   // Link and image targets have no spaces (an optional "title" aside), so a stray `](` can't
   // swallow a sentence the stream already spoke.
-  t = t.replace(/!\[([^\]]*)\]\([^()\s]*(?:\s+"[^"\n]*")?\)/g, "$1"); // images → alt text
-  t = t.replace(/\[([^\]]*)\]\([^()\s]*(?:\s+"[^"\n]*")?\)/g, "$1"); // links → link text
+  t = t.replace(/!\[([^\][]*)\]\([^()\s]*(?:\s+"(?:[^"\n.!?…]|[.!?…](?!\s))*")?\)/g, "$1"); // images → alt text
+  t = t.replace(/\[([^\][]*)\]\([^()\s]*(?:\s+"(?:[^"\n.!?…]|[.!?…](?!\s))*")?\)/g, "$1"); // links → link text
   t = t.replace(/\b(?:https?:\/\/|www\.)\S+/gi, " "); // bare URLs
   // html tags: a tag name, then attributes with no sentence end inside, so `i<n. … i>n` or arrows
   // never swallow a sentence the stream already spoke.
@@ -105,6 +105,7 @@ export class SentenceStream {
   /** New text; returns the sentences it finished. */
   push(delta: string): string[] {
     this.round += delta;
+    if (this.full) return []; // budget used up: no need to re-scan the round
     const sents = splitSentences(speakableText(this.round));
     const finished = sents.length - 1; // a sentence is finished once the next one has text (list markers and inline code settle by then)
     return this.take(sents, finished);

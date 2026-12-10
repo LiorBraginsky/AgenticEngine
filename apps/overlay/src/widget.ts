@@ -34,7 +34,7 @@ import { createLevelDriver, rafClock } from "./presence/level.js";
 import { EV_OPEN_QUICK_SETUP, renderOnboarding, type OnboardingHandle } from "./onboarding/onboarding.js";
 import { EV_USAGE_CHOSEN, parseUsage } from "./onboarding/usage.js";
 import { loadSettings } from "./settings/api.js";
-import { DEFAULT_HOTKEYS, DEFAULT_USAGE, type UsageMode } from "./settings/types.js";
+import { DEFAULT_USAGE } from "./settings/types.js";
 
 // Event channel names — shared contract between main.ts and widget.ts.
 // (Intra-app only; NOT part of the frozen wire protocol.)
@@ -367,20 +367,15 @@ document.addEventListener("keydown", (e: KeyboardEvent) => {
 
 // ── First run ──────────────────────────────────────────────────────────────
 // Shown once, centred, in this window (it already has show/position/size rights).
-/** The usage mode the Engine has (undefined until its settings were read), and the card's pick. */
-let engineUsage: UsageMode | undefined;
-let pickedUsage: UsageMode = DEFAULT_USAGE;
-
 /** Save the current choice and never show onboarding again. */
 function completeOnboarding(): void {
   presencePref = setPresencePref(localStorage, presencePref);
   markOnboarded(localStorage);
   presence.setPref(presencePref);
   void emit(EV_PRESENCE_PREF, presencePref);
-  // Only main has a settings client and may re-bind hotkeys: hand it a changed mode.
-  if (pickedUsage !== (engineUsage ?? DEFAULT_USAGE)) {
-    emitTo("main", EV_USAGE_CHOSEN, { usage: pickedUsage }).catch(() => {/* ignore */});
-  }
+  // Main owns settings writes and may re-bind hotkeys; an unchanged mode is a no-op there.
+  const usage = onboarding?.result().usage;
+  if (usage !== undefined) emitTo("main", EV_USAGE_CHOSEN, { usage }).catch(() => {/* ignore */});
 }
 
 /** A request arrived while onboarding was open: keep the picks, let the answer take over. */
@@ -390,26 +385,22 @@ function finishOnboardingIfOpen(): void {
 
 /** The Engine's hotkeys and mode, so the mode step shows the user's real shortcuts. */
 async function loadOnboardingSettings(): Promise<void> {
-  let token = "";
-  try { token = await readAuthToken(); } catch { return; }
-  const r = await loadSettings({ fetchFn: (u, i) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token });
+  const r = await loadSettings(await connectorsDeps());
   if (r.kind !== "ok" || currentMode !== "onboarding") return;
-  engineUsage = parseUsage(r.view.settings.usage) ?? DEFAULT_USAGE;
-  onboarding?.setSettings({ usage: engineUsage, ...(r.view.settings.hotkeys ? { hotkeys: r.view.settings.hotkeys } : {}) });
+  const { usage, hotkeys } = r.view.settings;
+  onboarding?.setSettings({ usage: parseUsage(usage) ?? DEFAULT_USAGE, ...(hotkeys ? { hotkeys } : {}) });
 }
 
 async function showOnboarding(): Promise<void> {
   currentMode = "onboarding";
-  onboarding = renderOnboarding(content, { presence: presencePref, usage: DEFAULT_USAGE, hotkeys: DEFAULT_HOTKEYS }, {
-    onUsageChange: (u) => { pickedUsage = u; },
+  onboarding = renderOnboarding(content, { presence: presencePref }, {
     onPrefChange: (p) => {
       presencePref = p;
       presence.setPref(p);
     },
     // presencePref, not the card's copy: ⌘. in the panel may have changed it meanwhile.
-    onDone: (r) => {
+    onDone: () => {
       if (currentMode !== "onboarding") return;
-      pickedUsage = r.usage;
       completeOnboarding();
       currentMode = undefined;
       content.replaceChildren();
@@ -417,9 +408,8 @@ async function showOnboarding(): Promise<void> {
     },
     onRender: resizeToContent,
     // Finish like Start, then main opens Settings on its quick-setup card.
-    onSetupThinking: (r) => {
+    onSetupThinking: () => {
       if (currentMode !== "onboarding") return;
-      pickedUsage = r.usage;
       completeOnboarding();
       currentMode = undefined;
       content.replaceChildren();

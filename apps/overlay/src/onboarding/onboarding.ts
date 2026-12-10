@@ -10,10 +10,10 @@
 import { mountPresence } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
 import { CHARACTERS, MODE_LABELS } from "../presence/presets.js";
-import { formatAccelerator } from "../hotkeys/accelerator.js";
-import { DEFAULT_HOTKEYS, type HotkeyId, type UsageMode } from "../settings/types.js";
+import { acceleratorKeys } from "../hotkeys/accelerator.js";
+import { DEFAULT_HOTKEYS, DEFAULT_USAGE, type HotkeyId, type UsageMode } from "../settings/types.js";
 import { button, dsRoot, group, icon, keycaps, row, type IconName } from "../ui/ds.js";
-import { hotkeysFor } from "./usage.js";
+import { hotkeysFor, USAGE_LABELS } from "./usage.js";
 
 export interface OnboardingResult {
   pref: PresencePref;
@@ -22,15 +22,14 @@ export interface OnboardingResult {
 
 export interface OnboardingInit {
   presence: PresencePref;
-  usage: UsageMode;
-  hotkeys: Readonly<Record<HotkeyId, string>>;
+  /** Defaults: DEFAULT_USAGE and DEFAULT_HOTKEYS, until setSettings brings the Engine's. */
+  usage?: UsageMode;
+  hotkeys?: Readonly<Record<HotkeyId, string>>;
 }
 
 export interface OnboardingCallbacks {
   /** Live preview: called on every presence pick. */
   onPrefChange?: (pref: PresencePref) => void;
-  /** The shown mode changed (a pick, or the Engine's value arriving via setSettings). */
-  onUsageChange?: (usage: UsageMode) => void;
   /** Finished or skipped, with the picks as they stand. */
   onDone: (result: OnboardingResult) => void;
   /** After every (re)draw: steps differ in height, so the window must be resized. */
@@ -44,10 +43,10 @@ export const EV_OPEN_QUICK_SETUP = "open-quick-setup";
 
 export const ONBOARDING_STEPS = 4;
 
-const MODES: readonly { usage: UsageMode; icon: IconName; name: string; blurb: string }[] = [
-  { usage: "keyboard", icon: "keyboard", name: "Keyboard", blurb: "Command window: type, pick, read" },
-  { usage: "voice", icon: "mic", name: "Voice only", blurb: "Small pill top-right, just talk" },
-  { usage: "both", icon: "typeTalk", name: "Both", blurb: "Two shortcuts: window and voice" },
+const MODES: readonly { usage: UsageMode; icon: IconName; blurb: string }[] = [
+  { usage: "keyboard", icon: "keyboard", blurb: "Command window: type, pick, read" },
+  { usage: "voice", icon: "mic", blurb: "Small pill top-right, just talk" },
+  { usage: "both", icon: "typeTalk", blurb: "Two shortcuts: window and voice" },
 ];
 
 const SHORTCUT_LABELS: Readonly<Record<HotkeyId, string>> = { palette: "Open Engine", voice: "Talk to Engine" };
@@ -78,37 +77,33 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
   return e;
 }
 
-/** "CommandOrControl+Shift+Space" → ["⌘", "⇧", "Space"]. */
-function keysOf(accelerator: string): string[] {
-  return accelerator.split("+").map(formatAccelerator);
-}
-
 /**
  * A radio group of buttons: one tab stop, arrow keys move and select, wrapping (WAI-ARIA radio
  * group pattern). `onPick` redraws, so focus is restored onto the new pick afterwards.
  */
-function radioGroup<T extends string>(
+function radioGroup<T extends string, I extends { value: T; node: HTMLButtonElement }>(
   cls: string,
   label: string,
-  items: readonly { value: T; node: HTMLButtonElement }[],
+  items: readonly I[],
   current: T,
-  onPick: (value: T) => void,
+  onPick: (item: I) => void,
 ): HTMLElement {
   const g = el("div", cls);
   g.setAttribute("role", "radiogroup");
   g.setAttribute("aria-label", label);
-  items.forEach(({ value, node }, i) => {
-    const on = value === current;
+  items.forEach((item, i) => {
+    const { node } = item;
+    const on = item.value === current;
     node.setAttribute("role", "radio");
     node.setAttribute("aria-checked", String(on));
     node.tabIndex = on ? 0 : -1;
-    node.addEventListener("click", () => onPick(value));
+    node.addEventListener("click", () => onPick(item));
     node.addEventListener("keydown", (e) => {
       const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
       if (d === 0) return;
       e.preventDefault();
       const next = items[(i + d + items.length) % items.length];
-      if (next !== undefined) onPick(next.value);
+      if (next !== undefined) onPick(next);
     });
     g.appendChild(node);
   });
@@ -120,14 +115,16 @@ export interface OnboardingHandle {
   setPref(pref: PresencePref): void;
   /** The Engine's settings arrived: its hotkeys, and its mode unless the user already picked one. */
   setSettings(s: { usage?: UsageMode; hotkeys?: Readonly<Record<HotkeyId, string>> }): void;
+  /** The picks as they stand now (e.g. when a request ends onboarding early). */
+  result(): OnboardingResult;
 }
 
 export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: OnboardingCallbacks): OnboardingHandle {
   let step = 0;
   let pref = init.presence;
-  let usage = init.usage;
+  let usage = init.usage ?? DEFAULT_USAGE;
   let usagePicked = false;
-  let hotkeys = { ...DEFAULT_HOTKEYS, ...init.hotkeys };
+  let hotkeys = init.hotkeys ?? DEFAULT_HOTKEYS;
   /** After a radio pick by keyboard, put focus back on the picked radio once redrawn. */
   let refocus: string | undefined;
   const result = (): OnboardingResult => ({ pref, usage });
@@ -148,21 +145,20 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       b.type = "button";
       b.dataset["usage"] = m.usage;
       const text = el("span", "ob-mode-text");
-      text.append(el("span", "ob-mode-name", m.name), el("span", "ob-mode-blurb", m.blurb));
+      text.append(el("span", "ob-mode-name", USAGE_LABELS[m.usage]), el("span", "ob-mode-blurb", m.blurb));
       b.append(icon(m.icon, 18), text);
       if (m.usage === usage) b.appendChild(icon("check", 16));
       return { value: m.usage, node: b };
     });
     body.appendChild(
-      radioGroup("ob-modes", "How do you want to use me?", items, usage, (u) => {
-        usage = u;
+      radioGroup("ob-modes", "How do you want to use me?", items, usage, ({ value }) => {
+        usage = value;
         usagePicked = true;
-        cb.onUsageChange?.(u);
-        refocus = `.ob-mode[data-usage="${u}"]`;
+        refocus = `.ob-mode[data-usage="${value}"]`;
         draw();
       }),
     );
-    const rows = hotkeysFor(usage).map((id) => row({ label: SHORTCUT_LABELS[id], control: keycaps(keysOf(hotkeys[id])) }));
+    const rows = hotkeysFor(usage).map((id) => row({ label: SHORTCUT_LABELS[id], control: keycaps(acceleratorKeys(hotkeys[id])) }));
     const shortcuts = group({}, rows);
     shortcuts.classList.add("ob-shortcuts");
     body.appendChild(shortcuts);
@@ -183,12 +179,10 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       return { value: c.key, node: b, pref: c.pref };
     });
     body.appendChild(
-      radioGroup("ob-choices", "How should I look?", items, keyOf(pref), (key) => {
-        const picked = items.find((i) => i.value === key);
-        if (picked === undefined) return;
+      radioGroup("ob-choices", "How should I look?", items, keyOf(pref), (picked) => {
         pref = picked.pref;
         cb.onPrefChange?.(pref);
-        refocus = `.ob-choice[data-choice="${key}"]`;
+        refocus = `.ob-choice[data-choice="${picked.value}"]`;
         draw();
       }),
     );
@@ -258,11 +252,10 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     },
     setSettings(s): void {
       if (s.hotkeys !== undefined) hotkeys = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
-      if (s.usage !== undefined && !usagePicked && s.usage !== usage) {
-        usage = s.usage;
-        cb.onUsageChange?.(usage);
-      }
-      draw();
+      if (s.usage !== undefined && !usagePicked) usage = s.usage;
+      // Only the mode step shows these: other steps pick them up when it is drawn.
+      if (step === 1) draw();
     },
+    result,
   };
 }

@@ -37,6 +37,7 @@ import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presenc
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 import { EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding.js";
 import { EV_USAGE_CHOSEN, parseUsage, persistUsage, writeEngineUsage } from "./onboarding/usage.js";
+import { createSerial } from "./settings/api.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
 // health poll (lib.rs, single source) — independent of this webview and the
@@ -184,9 +185,11 @@ const POP_TO_ROOT_MS = 90_000;
 // The Engine's settings hold the presence (GET/PUT /settings); localStorage is the fast
 // copy we paint from at boot. PresenceSync owns the ordering rules (engine-sync.ts).
 const settingsApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: "http://127.0.0.1:7777", token: authToken.trim() };
+// Presence and usage both read-modify-write the whole settings object: one at a time.
+const settingsWrite = createSerial();
 const presenceSync = new PresenceSync({
   read: () => readEnginePresence(settingsApi),
-  write: (p) => writeEnginePresence(settingsApi, p),
+  write: (p) => settingsWrite(() => writeEnginePresence(settingsApi, p)),
   local: () => presencePref,
   hadLocalChoice: hasLocalPresence(localStorage),
   applyFromEngine: (p) => {
@@ -203,7 +206,7 @@ void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
   if (usage === undefined) return;
   void persistUsage(
     {
-      write: (u) => writeEngineUsage(settingsApi, u),
+      write: (u) => settingsWrite(() => writeEngineUsage(settingsApi, u)),
       apply: () => { invoke("apply_hotkeys").catch(() => {/* an older shell: hotkeys apply at next start */}); },
       wait: (ms) => new Promise((r) => setTimeout(r, ms)),
     },

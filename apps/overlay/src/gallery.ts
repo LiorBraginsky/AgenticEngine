@@ -14,7 +14,7 @@ import { renderConversation, type Turn } from "./widgets/conversation.js";
 import { renderStatus } from "./widgets/status.js";
 import { renderOnboarding } from "./onboarding/onboarding.js";
 import { parseUsage } from "./onboarding/usage.js";
-import { DEFAULT_HOTKEYS, DEFAULT_USAGE } from "./settings/types.js";
+import { DEFAULT_USAGE } from "./settings/types.js";
 import { mountApp } from "./apps/app-host.js";
 import { createPalette } from "./palette/palette.js";
 import { createPillView } from "./voice/pill-view.js";
@@ -168,7 +168,7 @@ if (params.get("view") === "ds") {
       const m = /^onboarding-(\d)$/.exec(state);
       show(undefined);
       const usage = parseUsage(params.get("usage")) ?? DEFAULT_USAGE;
-      renderOnboarding(content, { presence: pref, usage, hotkeys: DEFAULT_HOTKEYS }, { onDone: () => {}, onSetupThinking: () => {} });
+      renderOnboarding(content, { presence: pref, usage }, { onDone: () => {}, onSetupThinking: () => {} });
       const steps = m === null ? 0 : Number(m[1]);
       for (let i = 0; i < steps; i++) content.querySelector<HTMLElement>(".ob-next")?.click();
     }

@@ -16,9 +16,16 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
 - **Picking "Voice only" or "Both" turns voice on (`voice.enabled = true`).** It is the user's
   explicit choice; a voice hotkey with voice off would do nothing. "Keyboard" leaves voice as it was.
   Same rule in Settings → Keyboard shortcuts → Use.
-- **Who writes it.** The widget (onboarding) has no settings client, so it hands a *changed* mode to
-  main (`usage-chosen` event); main writes it (read-modify-write) and then calls `apply_hotkeys`.
-  First run can end before the daemon is up, so main retries with backoff for ~1 minute.
+- **Who writes it.** The widget (onboarding) only reads settings (to show the user's real
+  shortcuts); it hands the mode to main (`usage-chosen` event), which owns settings writes and may
+  call `apply_hotkeys`. Main runs the presence write and the usage write one at a time
+  (`createSerial`), so neither whole-object PUT undoes the other. First run can end before the
+  daemon is up, so main retries with backoff for ~1 minute, then gives up (the default "both" stays).
+- **Accepted for now:** `usage` and `voice.enabled` can disagree if the user later turns voice off
+  in Settings → Voice while Use is "Voice only" (the hotkey then shows the existing "voice is off"
+  error). One owner for that fact belongs to the Settings content redesign (WP3). And when the
+  voice-only fallback binds ⌘⇧Space, Settings still shows that row as "Not in use" next to the
+  "taken" note on the voice row.
 - **Onboarding is now 4 steps (board R-ONB):** hello, mode + shortcuts (ONB-04), look, memory +
   "choose how I think". Built from the WP1 ds primitives, light and dark follow macOS.
   Deviation from the board: the look step keeps all four presences (Orb, Ember, Bit, Voice only);

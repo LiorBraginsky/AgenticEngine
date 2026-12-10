@@ -143,8 +143,9 @@ fn problem(accelerator: &str, p: &'static str) -> Option<Problem> {
 /// Read settings.json and bind what it asks for. Safe to call again at any time.
 ///
 /// Both changing hotkeys are released before either is registered, so swapping the two keys
-/// works in one go. The palette hotkey is never left unbound: if the wanted one is refused, the
-/// old one (then the default) is taken back.
+/// works in one go. When the palette hotkey is wanted it is never left unbound: if the wanted one
+/// is refused, the old one (then the default) is taken back. Voice only binds the palette hotkey
+/// after all when the voice hotkey is invalid or refused, so the user always has a way in.
 pub fn apply(app: &tauri::AppHandle) -> Status {
     let state = app.state::<Hotkeys>();
     let _serial = state.applying.lock().unwrap_or_else(|p| p.into_inner());
@@ -168,7 +169,9 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
             status.voice = problem(&wanted.voice, "invalid");
         }
     }
-    if wanted.usage.palette() && voice_want.is_some() && voice_want == palette_want {
+    // Voice only with an unusable voice hotkey: want the palette hotkey from the start.
+    let palette_on = wanted.usage.palette() || voice_want.is_none();
+    if palette_on && voice_want.is_some() && voice_want == palette_want {
         // Two hotkeys on one key (only a hand-edited file: the daemon refuses it): the palette wins.
         voice_want = None;
         status.voice = problem(&wanted.voice, "taken");
@@ -176,7 +179,7 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
 
     // Release what changes. An invalid wanted palette keeps the current one bound; a palette
     // hotkey the usage does not want is released.
-    let palette_target = if wanted.usage.palette() { palette_want.or(palette_now) } else { None };
+    let palette_target = if palette_on { palette_want.or(palette_now) } else { None };
     if let Some(p) = palette_now.filter(|p| Some(*p) != palette_target) {
         let _ = gs.unregister(p);
     }
@@ -185,9 +188,9 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
     }
 
     // The first candidate that registers; a refused first candidate is reported as "taken".
-    let bind_palette = |candidates: [Option<Shortcut>; 3], status: &mut Status| -> Option<Shortcut> {
-        for (i, candidate) in candidates.into_iter().enumerate() {
-            let Some(c) = candidate else { continue };
+    let bind_palette = |candidates: &[Option<Shortcut>], status: &mut Status| -> Option<Shortcut> {
+        for (i, candidate) in candidates.iter().enumerate() {
+            let Some(c) = *candidate else { continue };
             match gs.register(c) {
                 Ok(()) => return Some(c),
                 Err(e) => {
@@ -203,8 +206,8 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
     };
 
     let mut palette = palette_now.filter(|p| Some(*p) == palette_target);
-    if palette.is_none() && wanted.usage.palette() {
-        palette = bind_palette([palette_target, palette_now, DEFAULT_PALETTE.parse().ok()], &mut status);
+    if palette.is_none() && palette_on {
+        palette = bind_palette(&[palette_target, palette_now, DEFAULT_PALETTE.parse().ok()], &mut status);
     }
 
     let mut voice = voice_now.filter(|v| Some(*v) == voice_want);
@@ -225,10 +228,9 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
         }
     }
 
-    // Voice only, but the voice hotkey is not in use: bind the palette hotkey after all, so the
-    // user still has a way in.
-    if palette.is_none() && voice.is_none() && !wanted.usage.palette() {
-        palette = bind_palette([palette_want, DEFAULT_PALETTE.parse().ok(), None], &mut status);
+    // Voice only, but another app owns the voice hotkey: bind the palette hotkey after all.
+    if palette.is_none() && voice.is_none() && !palette_on {
+        palette = bind_palette(&[palette_want, DEFAULT_PALETTE.parse().ok()], &mut status);
     }
 
     if let Ok(mut b) = state.bound.lock() {

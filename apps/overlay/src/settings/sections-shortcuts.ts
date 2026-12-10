@@ -4,9 +4,9 @@
  * (lib.rs apply_hotkeys), so they work at once, without a restart.
  */
 import { acceleratorFromKey, formatAccelerator } from "../hotkeys/accelerator.js";
-import { hotkeysFor, parseUsage, withUsage } from "../onboarding/usage.js";
+import { hotkeysFor, parseUsage, USAGE_LABELS, withUsage } from "../onboarding/usage.js";
 import { field, h, section, select } from "./dom.js";
-import { DEFAULT_HOTKEYS, DEFAULT_USAGE, type EngineSettings, type HotkeyId } from "./types.js";
+import { DEFAULT_HOTKEYS, DEFAULT_USAGE, USAGE_MODES, type EngineSettings, type HotkeyId } from "./types.js";
 import type { Callbacks, UiState } from "./ui-types.js";
 
 const ROWS: { id: HotkeyId; label: string; hint: string }[] = [
@@ -52,11 +52,7 @@ function recorder(id: HotkeyId, value: string, cb: Callbacks, problem: HTMLEleme
   return b;
 }
 
-const USAGE_OPTIONS = [
-  { value: "keyboard", label: "Keyboard (command window)" },
-  { value: "voice", label: "Voice only" },
-  { value: "both", label: "Both" },
-];
+const USAGE_OPTIONS = USAGE_MODES.map((m) => ({ value: m, label: USAGE_LABELS[m] }));
 
 export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbacks): HTMLElement {
   const current = { ...DEFAULT_HOTKEYS, ...draft.hotkeys };

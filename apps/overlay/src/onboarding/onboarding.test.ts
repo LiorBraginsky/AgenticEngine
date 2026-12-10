@@ -180,13 +180,13 @@ test("the card is a redesign surface: ds root, no legacy card chrome", () => {
   expect(card.classList.contains("color-picker-widget")).toBe(false);
 });
 
-test("onUsageChange reports every change of the shown mode, from a pick or from the Engine", () => {
+test("result() gives the picks as they stand, from the Engine until the user picks", () => {
   const host = makeHost();
-  const seen: string[] = [];
-  const h = renderOnboarding(host, init, { onDone: () => {}, onUsageChange: (u) => seen.push(u) });
-  h.setSettings({ usage: "both" }); // unchanged: no report
+  const h = renderOnboarding(host, { presence: DEFAULT_PRESENCE }, { onDone: () => {} });
+  expect(h.result()).toEqual({ pref: DEFAULT_PRESENCE, usage: "both" });
   h.setSettings({ usage: "keyboard" });
+  expect(h.result().usage).toBe("keyboard");
   click(host, ".ob-next");
   click(host, '.ob-mode[data-usage="voice"]');
-  expect(seen).toEqual(["keyboard", "voice"]);
+  expect(h.result().usage).toBe("voice");
 });

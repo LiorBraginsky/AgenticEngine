@@ -43,3 +43,4 @@ AGENTS.md
 # Python bytecode (voice worker)
 __pycache__/
 *.pyc
+packages/e2e/artifacts/

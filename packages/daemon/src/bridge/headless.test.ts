@@ -185,6 +185,18 @@ describe("HeadlessClaudeCode with the fake claude", () => {
     expect(missing.spoken).toEqual([]);
   });
 
+  test("a spoken Claude Code turn and a brain task never share the process at once", async () => {
+    const { runner, spoken } = setup();
+    const got: string[] = [];
+    expect(runner.run("task one", (o) => got.push(o.text))).toBeUndefined();
+    expect(runner.forward("spoken turn")).toBe(false);
+    expect(spoken).toEqual(["Claude Code is busy with another task. Try again when it is done."]);
+    await until(() => got[0], "task result");
+    expect(runner.forward("spoken turn")).toBe(true);
+    expect(runner.run("task two", () => undefined)).toContain("busy with another task");
+    await until(() => spoken[1], "spoken result");
+  });
+
   test("a configured folder is used as is (never created); a missing one is reported", async () => {
     const folder = tempDir("cc-folder-");
     const ok = setup(folder);

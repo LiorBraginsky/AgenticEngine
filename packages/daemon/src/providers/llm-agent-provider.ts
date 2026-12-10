@@ -342,7 +342,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         (connectorTools.length > 0 ? CONNECTOR_CALLS_MAX_PER_TURN : 0) +
         (engineTools.length > 0 ? ENGINE_CALLS_MAX_PER_TURN : 0);
       // Shared by the engine tools of this turn: untrusted text seen, tools already used.
-      const engineTurn: EngineToolTurn = { model, untrustedSeen: false, used: new Set() };
+      // A spoken answer to a connector card puts that connector's result into this turn's message.
+      const engineTurn: EngineToolTurn = { model, untrustedSeen: spoken !== undefined, used: new Set() };
       const slice = state?.memoryActionSlice;
       // Constructed ONCE per turn (spec §7 CLOSED): the SAME object is handed
       // to every port call this turn, so the shared cap counter (actionsUsed)

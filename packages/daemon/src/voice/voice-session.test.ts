@@ -744,6 +744,47 @@ describe("VoiceSession: Claude Code as Engine's tool (spec engine-claude-code-to
     expect(heard).toBeNumber();
   });
 
+  test("while a heard question waits for its answer, Engine's reply stays quiet (its text still shows)", async () => {
+    const tap = new ReplyTap();
+    let waiting = true;
+    const worker = new FakeWorker();
+    const out: ServerMessage[] = [];
+    const session = new VoiceSession({
+      send: (m) => out.push(m),
+      sendAudio: () => undefined,
+      acquireWorker: () => worker,
+      settings: () => DEFAULT_VOICE_SETTINGS,
+      replies: tap,
+      bridge: { connected: false, forward: () => false, consumeAnswer: () => false, questionWaiting: () => waiting },
+    });
+    sessions.push(session);
+    const flush = async () => {
+      for (let i = 0; i < 5; i++) {
+        await session.turnTaker?.settled();
+        await Promise.resolve();
+      }
+    };
+    const mic = (amp: number, frames: number) => session.handleBinary(new Uint8Array(new Int16Array(frames * VAD_FRAME).fill(amp).buffer));
+    session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await flush();
+    mic(9000, 20);
+    mic(0, 30);
+    await flush();
+    const turn = out.find((m) => m.type === "user_turn") as { turn_id: string };
+    session.handleText(JSON.stringify({ type: "speak", turn_id: turn.turn_id, text: "Yes, do it." }));
+    await flush();
+    expect(worker.ttsTexts).toEqual([]);
+    expect(session.turnTaker?.state).toBe("listening");
+    waiting = false;
+    mic(9000, 20);
+    mic(0, 30);
+    await flush();
+    const second = out.filter((m) => m.type === "user_turn")[1] as { turn_id: string };
+    session.handleText(JSON.stringify({ type: "speak", turn_id: second.turn_id, text: "Hello." }));
+    await flush();
+    expect(worker.ttsTexts).toEqual(["Hello."]);
+  });
+
   test("engine mode: a waiting question takes the spoken answer first; it is never sent as a user turn and the turn ends", async () => {
     const consumed: string[] = [];
     let waiting = true;

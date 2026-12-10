@@ -90,6 +90,7 @@ export class ClaudeCodeTool implements EngineToolPort {
   private lastTask: string | undefined;
   private lastReport: Report | undefined;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly calls = new Set<AbortController>();
   private stopped = false;
   private readonly log: (line: string) => void;
 
@@ -116,6 +117,8 @@ export class ClaudeCodeTool implements EngineToolPort {
     this.stopped = true;
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
+    for (const ac of this.calls) ac.abort();
+    this.calls.clear();
   }
 
   private start(input: unknown, turn: EngineToolTurn): EngineToolResult {
@@ -129,7 +132,7 @@ export class ClaudeCodeTool implements EngineToolPort {
     if (!parsed.success) return fail(`Give one task of 1 to ${MAX_TASK_CHARS} characters.`);
     const runner = this.opts.runner;
     if (!runner.available) return fail(runner.unavailableReason ?? "Claude Code is not installed.");
-    if (runner.state === "working") return fail(`Claude Code is still working on an earlier task: ${this.lastTask ?? "unknown"}. It reports when done.`);
+    if (runner.state === "working") return fail("Claude Code is still working on an earlier task. It reports when done.");
     const task = parsed.data.task;
     // The user's language now, not when the report comes (they may have ended voice by then).
     const lang = this.opts.voice.spokenLang() ?? detectLang(task);
@@ -186,6 +189,7 @@ export class ClaudeCodeTool implements EngineToolPort {
   /** The report in Engine's words; undefined when the model fails or is too slow. */
   private async summarize(r: Report, model: ModelClient, lang: SpokenLang): Promise<string | undefined> {
     const ac = new AbortController();
+    this.calls.add(ac);
     const timer = setTimeout(() => ac.abort(), this.opts.summaryTimeoutMs ?? SUMMARY_TIMEOUT_MS);
     this.timers.add(timer);
     try {
@@ -205,6 +209,7 @@ export class ClaudeCodeTool implements EngineToolPort {
     } finally {
       clearTimeout(timer);
       this.timers.delete(timer);
+      this.calls.delete(ac);
     }
   }
 
@@ -253,7 +258,8 @@ function summaryInput(r: Report): string {
     `Task: ${r.task}`,
     r.ok ? "Claude Code finished." : "Claude Code did not finish.",
     "<claude_code_report>",
-    r.text.slice(0, MAX_REPORT_CHARS),
+    // The report can't close its own block early.
+    r.text.slice(0, MAX_REPORT_CHARS).replace(/<\/?claude_code_report\b/gi, "&lt;claude_code_report"),
     "</claude_code_report>",
   ].join("\n");
 }

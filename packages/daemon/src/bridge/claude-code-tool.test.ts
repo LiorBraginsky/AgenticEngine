@@ -159,7 +159,7 @@ test("refusals: untrusted turn, second start in a turn, bad input, busy runner, 
   const t = turn(m);
   expect(parse((await a.tool.call("claude_code", { task: "one" }, t)).content).ok).toBe(true);
   expect(parse((await a.tool.call("claude_code", { task: "two" }, t)).content).error).toContain("one Claude Code task per turn");
-  expect(parse((await a.tool.call("claude_code", { task: "three" }, turn(m))).content).error).toContain("still working on an earlier task: one");
+  expect(parse((await a.tool.call("claude_code", { task: "three" }, turn(m))).content).error).toContain("still working on an earlier task");
   expect(parse((await a.tool.call("claude_code", { task: "" }, turn(m))).content).ok).toBe(false);
   expect(parse((await a.tool.call("claude_code", { task: "x", rm: 1 }, turn(m))).content).ok).toBe(false);
   expect(a.tasks.length).toBe(1);

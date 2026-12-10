@@ -68,6 +68,8 @@ export interface BridgeLink {
    * when the turn was taken as that answer and must not go to Claude Code.
    */
   consumeAnswer?(text: string, startedAt: number): boolean;
+  /** A permission question waits for the user's yes/no: Engine's own replies stay quiet. */
+  questionWaiting?(): boolean;
   /** Sends what the user said to Claude Code. false: no session is connected. */
   forward(text: string): boolean;
 }
@@ -482,8 +484,9 @@ export class VoiceSession {
     const taker = this.taker;
     const worker = this.worker;
     if (this.phase !== "active" || !taker || !worker) return undefined;
-    if (this.speech?.exclusive && !this.speech.cancelled) {
-      // A permission question is being asked: the reply never cuts it (its text is still shown).
+    if ((this.speech?.exclusive && !this.speech.cancelled) || this.deps.bridge?.questionWaiting?.()) {
+      // A permission question is being asked or waits for its answer: the reply neither cuts it
+      // nor talks right before the user's yes/no (its text is still shown).
       taker.endReply(turnId);
       return undefined;
     }

@@ -240,6 +240,11 @@ export class HeadlessClaudeCode {
   /** true: sent. A string: why not, to tell the user. undefined: not sent (stopped). */
   private send(text: string, waiter: Waiter): true | string | undefined {
     if (this.stopped) return undefined;
+    // Claude Code may answer two queued messages with one result: a turn spoken in Claude Code
+    // mode and a task from Engine's brain never share the process at the same time.
+    if (this.waiters.length > 0 && (this.waiters[0] === undefined) !== (waiter === undefined)) {
+      return "Claude Code is busy with another task. Try again when it is done.";
+    }
     this.startError = undefined;
     const proc = this.proc ?? this.start();
     if (!proc) return this.startError;

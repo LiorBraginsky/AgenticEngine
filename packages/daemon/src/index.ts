@@ -299,7 +299,10 @@ export function startDaemon(
     approvalConfig: (): string | undefined => writeApproveMcpConfig(approvalHost),
   });
   const approvalHost: ApprovalHost = new ApprovalHost({ dataDir, ask: (tool, input, signal): Promise<Decision> => voiceApprovals.ask(tool, input, signal) });
-  claudeCodeBridge.setAnswerTaker((text, startedAt) => voiceApprovals.answer(text, startedAt));
+  claudeCodeBridge.setAnswerTaker(
+    (text, startedAt) => voiceApprovals.answer(text, startedAt),
+    () => voiceApprovals.waiting,
+  );
   claudeCodeBridge.setFallback(headless);
   // engine-claude-code-tool: the brain hands tasks to the same runner; reports are said when quiet.
   engineTools.claudeCode = new ClaudeCodeTool({ runner: headless, voice: voiceHub, questionWaiting: () => voiceApprovals.waiting });
@@ -646,8 +649,8 @@ export function startDaemon(
   server.stop = async (closeActiveConnections?: boolean): Promise<void> => {
     embeddingDrain.stop();
     unsubscribeSettings();
+    engineTools.claudeCode?.stop(); // engine-claude-code-tool: first, so a stopping runner starts no summary
     claudeCodeBridge.stop(); // claude-code-voice-bridge: close the channel socket
-    engineTools.claudeCode?.stop(); // engine-claude-code-tool: no report is said after stop
     voiceApprovals.cancel(); // claude-code-voice-approvals: a waiting question is denied
     approvalHost.stop();
     voiceHub.stop(); // voice-in-app-v1: close voice sessions, kill the worker

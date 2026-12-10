@@ -307,12 +307,17 @@ async function widgetPlace(): Promise<{ x: number; y: number }> {
 // user's drag (widget.ts). Cleared when main hides it. While the quick-voice pill is up the card
 // always follows it (the pill may have appeared mid-turn).
 let widgetPlaced = false;
+// Bumped on every hide: a show still awaiting its placement when the card is hidden must not mark
+// the next showing as placed (or show the card again).
+let widgetGen = 0;
 
 async function showWidgetWindow(): Promise<void> {
   const w = await WebviewWindow.getByLabel(WIDGET_LABEL);
   if (w === null) return;
+  const gen = widgetGen;
   if (!widgetPlaced || quickRef.current?.isPill === true) {
     const at = await widgetPlace();
+    if (gen !== widgetGen) return; // hidden meanwhile
     await w.setPosition(new LogicalPosition(at.x, at.y));
     widgetPlaced = true;
   }
@@ -322,6 +327,7 @@ async function showWidgetWindow(): Promise<void> {
 
 async function hideWidgetWindow(): Promise<void> {
   widgetPlaced = false;
+  widgetGen += 1;
   const w = await WebviewWindow.getByLabel(WIDGET_LABEL);
   if (w === null) return;
   await w.hide();

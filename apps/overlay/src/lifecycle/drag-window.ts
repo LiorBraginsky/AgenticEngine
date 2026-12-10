@@ -54,9 +54,10 @@ export function makeWindowDraggable(root: HTMLElement, mover: WindowMover): () =
     e.preventDefault(); // a drag, not a text selection
     d.origin ??= mover.position().catch(() => null);
     void d.origin.then((p) => {
-      if (p === null || drag !== d) return;
+      if (p === null) return;
+      // Recorded even after release: a quick flick can end before the origin is known.
       d.at = { x: Math.round(p.x + dx), y: Math.round(p.y + dy) };
-      if (frame !== 0) return;
+      if (drag !== d || frame !== 0) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
         if (drag === d && d.at !== undefined) mover.moveTo(d.at.x, d.at.y);

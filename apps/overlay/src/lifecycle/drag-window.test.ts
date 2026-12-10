@@ -3,10 +3,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeWindowDraggable, type WindowMover } from "./drag-window.js";
 
-// The test DOM's window has animation frames; the module reads them as globals, as in a webview.
+// Animation frames never fire here: the per-frame moves are a smoothing detail, and what a test
+// checks is where the drag leaves the window (end of drag). Keeps the tests free of timers.
 const g = globalThis as unknown as { requestAnimationFrame?: unknown; cancelAnimationFrame?: unknown };
-g.requestAnimationFrame ??= (cb: () => void) => setTimeout(cb, 0) as unknown as number;
-g.cancelAnimationFrame ??= (id: number) => clearTimeout(id);
+g.requestAnimationFrame ??= () => 1;
+g.cancelAnimationFrame ??= () => {};
 
 let detach: (() => void) | undefined;
 afterEach(() => {
@@ -38,7 +39,10 @@ function pointer(el: Element, type: string, screenX: number, screenY: number): v
   Object.defineProperty(e, "pointerId", { value: 1 });
   el.dispatchEvent(e);
 }
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+/** Run the queued promise callbacks (the drag's origin chain is a few microtasks deep). No timers. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+}
 
 // Live test 2026-12-10: the onboarding card and the answer cards could not be moved.
 test("dragging the background moves the window by the pointer's travel and reports where it was left", async () => {
@@ -50,6 +54,23 @@ test("dragging the background moves the window by the pointer's travel and repor
   await settle();
   expect(moves.at(-1)).toEqual([130, 70]);
   expect(done).toEqual([[130, 70]]);
+});
+
+test("a quick flick released before the window position arrives still moves the window", async () => {
+  const root = document.createElement("div");
+  document.body.appendChild(root);
+  let resolve!: (p: { x: number; y: number }) => void;
+  const moves: [number, number][] = [];
+  detach = makeWindowDraggable(root, {
+    position: () => new Promise((r) => { resolve = r; }),
+    moveTo: (x, y) => { moves.push([x, y]); },
+  });
+  pointer(root, "pointerdown", 10, 10);
+  pointer(root, "pointermove", 30, 10);
+  pointer(root, "pointerup", 30, 10);
+  resolve({ x: 100, y: 50 });
+  await settle();
+  expect(moves).toEqual([[120, 50]]);
 });
 
 test("a press that barely moves stays a click: the window does not move", async () => {

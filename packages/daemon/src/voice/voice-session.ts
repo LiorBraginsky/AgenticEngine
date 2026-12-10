@@ -409,6 +409,9 @@ export class VoiceSession {
   private stop(): void {
     this.gen++;
     this.endTurnId = undefined;
+    // Off before speech is cancelled: a listener told "cut" (voice approvals re-asking) must not
+    // start new speech on this stopping session.
+    this.phase = "off";
     this.cancelSpeech();
     this.unlink();
     if (this.playbackTimer) clearTimeout(this.playbackTimer);

@@ -931,4 +931,19 @@ describe("VoiceSession: ending by voice (spec voice-end-conversation)", () => {
     expect(t.out).toContainEqual({ type: "voice_end", reason: "user_asked" });
     expect(t.session.canSpeak).toBe(false);
   });
+
+  test("a listener re-asking when the goodbye is cut by the end cannot speak after voice_end", async () => {
+    const t = await started();
+    const id = await userTurn(t);
+    link(t, id, "s1");
+    expect(t.session.endAfterReply("s1")).toBe(true);
+    let reasked: { spoken: boolean } | undefined;
+    // A question cuts the goodbye; when the question itself is cut, its owner asks again.
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "Bye now." }));
+    await t.flush();
+    t.session.announce("Allow this?", { exclusive: true, onHeard: (at) => { if (at === undefined) reasked = t.session.announce("Allow this?", { exclusive: true }); } });
+    await t.flush();
+    expect(t.out).toContainEqual({ type: "voice_end", reason: "user_asked" });
+    expect(reasked).toEqual({ spoken: false, reason: "Engine voice is not on (no open voice session)" } as never);
+  });
 });

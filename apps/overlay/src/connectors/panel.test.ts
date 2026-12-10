@@ -3,7 +3,7 @@
  */
 import { test, expect, afterEach } from "bun:test";
 import { mountConnectorsPanel, parseArgLines, type ConnectorsPanel } from "./panel.js";
-import type { ConnectorView, ImportCandidate } from "./connectors-api.js";
+import type { CatalogEntryView, ConnectorView, ImportCandidate } from "./connectors-api.js";
 
 interface Req { method: string; path: string; body: unknown }
 
@@ -236,4 +236,138 @@ test("an unreachable daemon is reported honestly", async () => {
 
 test("parseArgLines trims and drops blank lines", () => {
   expect(parseArgLines(" a \r\n\nb c\n")).toEqual(["a", "b c"]);
+});
+
+// ── Catalog ───────────────────────────────────────────────────────────────
+
+const catGithub: CatalogEntryView = {
+  id: "github", name: "GitHub", description: "Repos and issues.", category: "developer",
+  transport: { type: "http", url: "https://api.githubcopilot.com/mcp/" }, params: [], auth: { type: "oauth" },
+  docs_url: "https://docs.github.com/mcp", added_id: null,
+};
+const catFiles: CatalogEntryView = {
+  id: "filesystem", name: "Files (one folder)", description: "One folder.", category: "files",
+  transport: { type: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "{{FOLDER}}"] },
+  params: [{ name: "FOLDER", label: "Folder", kind: "directory", help: "/Users/you/notes" }], auth: { type: "none" },
+  docs_url: "https://example.com/fs", added_id: null,
+};
+const catBrave: CatalogEntryView = {
+  id: "brave-search", name: "Brave Search", description: "Search the web.", category: "search",
+  transport: { type: "stdio", command: "npx", args: ["-y", "@brave/brave-search-mcp-server"] }, params: [],
+  auth: { type: "api-key", secrets: [{ name: "BRAVE_API_KEY", label: "Brave Search API key", optional: false, help_url: "https://brave.com/search/api/" }] },
+  docs_url: "https://example.com/brave", added_id: null,
+};
+const catTime: CatalogEntryView = {
+  id: "time", name: "Time", description: "<b>Clock</b> tools.", category: "utilities",
+  transport: { type: "stdio", command: "uvx", args: ["mcp-server-time"] }, params: [], auth: { type: "none" },
+  docs_url: "javascript:alert(1)", added_id: null,
+};
+
+/** A fake daemon that also serves the catalog; `added` marks entries as added (by connector id). */
+function catalogDaemon(routes: Record<string, (r: Req) => Response> = {}) {
+  const added: Record<string, string> = {};
+  const d = fakeDaemon({
+    "GET /connectors/catalog": () => json(200, { catalog: [catGithub, catFiles, catBrave, catTime].map((e) => ({ ...e, added_id: added[e.id] ?? null })) }),
+    ...routes,
+  });
+  return { ...d, added };
+}
+
+async function openCatalog(el: HTMLElement): Promise<void> {
+  await waitFor(() => el.querySelectorAll(".cx-connector").length > 0);
+  q<HTMLButtonElement>(el, ".cx-catalog-open").click();
+  await waitFor(() => el.querySelectorAll(".cx-catalog-entry").length === 4);
+}
+const card = (el: HTMLElement, id: string) => q<HTMLElement>(el, `.cx-catalog-entry[data-id="${id}"]`);
+
+test("catalog: not fetched until opened; then cards with name, description, auth badge, as text", async () => {
+  const d = catalogDaemon();
+  const el = mount(d);
+  await waitFor(() => el.querySelectorAll(".cx-connector").length === 2);
+  expect(d.reqs.some((r) => r.path === "/connectors/catalog")).toBe(false);
+  await openCatalog(el);
+  expect(q(card(el, "github"), ".cx-name").textContent).toBe("GitHub");
+  expect(q(card(el, "github"), ".cx-catalog-auth").textContent).toBe("Sign in");
+  expect(q(card(el, "filesystem"), ".cx-catalog-auth").textContent).toBe("No account needed");
+  expect(q(card(el, "brave-search"), ".cx-catalog-auth").textContent).toBe("API key");
+  expect(q(card(el, "time"), ".cx-catalog-desc").textContent).toBe("<b>Clock</b> tools.");
+  expect(card(el, "time").querySelector("b")).toBeNull();
+  // A docs link that is not https gets no button at all.
+  expect(card(el, "time").querySelector(".cx-catalog-docs")).toBeNull();
+  expect(card(el, "github").querySelector(".cx-catalog-docs")).not.toBeNull();
+});
+
+test("catalog: one-click Add for an oauth entry, then the card offers Sign in (oauth/start → open-link)", async () => {
+  const d = catalogDaemon({
+    "POST /connectors/catalog/github/add": () => { d.added["github"] = "github"; return json(201, { connector: { ...weather, id: "github", name: "GitHub" } }); },
+    "POST /connectors/github/oauth/start": () => json(200, { authorization_url: "https://github.com/login/oauth/authorize?x=1" }),
+    "POST /connectors/open-link": () => new Response(null, { status: 204 }),
+  });
+  const el = mount(d);
+  await openCatalog(el);
+  expect(card(el, "github").querySelector(".cx-catalog-signin")).toBeNull();
+  q<HTMLButtonElement>(card(el, "github"), ".cx-catalog-add").click();
+  await waitFor(() => status(el) === "Added GitHub. Click Sign in to connect your account.");
+  expect(d.reqs.find((r) => r.path === "/connectors/catalog/github/add")!.body).toEqual({});
+  await waitFor(() => card(el, "github").querySelector(".cx-catalog-signin") !== null);
+  expect(q(card(el, "github"), ".cx-catalog-added").textContent).toBe("Added");
+  expect(card(el, "github").querySelector(".cx-catalog-add")).toBeNull();
+  q<HTMLButtonElement>(card(el, "github"), ".cx-catalog-signin").click();
+  await waitFor(() => d.reqs.some((r) => r.path === "/connectors/open-link"));
+  expect(d.reqs.find((r) => r.path === "/connectors/open-link")!.body).toEqual({ url: "https://github.com/login/oauth/authorize?x=1" });
+  await waitFor(() => status(el).includes("Finish signing in to GitHub"));
+});
+
+test("catalog: a folder entry asks for the folder inline; a relative path is refused locally; the absolute one is sent", async () => {
+  const d = catalogDaemon({
+    "POST /connectors/catalog/filesystem/add": () => json(201, { connector: { ...files, name: "Files (one folder)" } }),
+  });
+  const el = mount(d);
+  await openCatalog(el);
+  const c = card(el, "filesystem");
+  expect(q<HTMLFormElement>(c, ".cx-catalog-form").hidden).toBe(true);
+  q<HTMLButtonElement>(c, ".cx-catalog-add").click();
+  expect(q<HTMLFormElement>(c, ".cx-catalog-form").hidden).toBe(false);
+  const input = q<HTMLInputElement>(c, '.cx-catalog-param[data-name="FOLDER"]');
+  expect(input.placeholder).toBe("/Users/you/notes");
+  input.value = "notes";
+  submit(q<HTMLFormElement>(c, ".cx-catalog-form"));
+  expect(status(el)).toContain("starting with /");
+  expect(d.reqs.some((r) => r.path === "/connectors/catalog/filesystem/add")).toBe(false);
+  input.value = " /Users/me/notes ";
+  submit(q<HTMLFormElement>(c, ".cx-catalog-form"));
+  await waitFor(() => status(el) === "Added Files (one folder).");
+  expect(d.reqs.find((r) => r.path === "/connectors/catalog/filesystem/add")!.body).toEqual({ params: { FOLDER: "/Users/me/notes" } });
+});
+
+test("catalog: an API-key entry asks for the key (password field); the daemon's refusal is shown and the form stays", async () => {
+  let reply = json(400, { error: "bad_request", message: "Brave Search API key contains control characters" });
+  const d = catalogDaemon({ "POST /connectors/catalog/brave-search/add": () => reply });
+  const el = mount(d);
+  await openCatalog(el);
+  const c = card(el, "brave-search");
+  q<HTMLButtonElement>(c, ".cx-catalog-add").click();
+  const key = q<HTMLInputElement>(c, '.cx-catalog-secret[data-name="BRAVE_API_KEY"]');
+  expect(key.type).toBe("password");
+  submit(q<HTMLFormElement>(c, ".cx-catalog-form"));
+  expect(status(el)).toBe("Brave Search API key is required.");
+  key.value = "sk-ant-test-brave";
+  submit(q<HTMLFormElement>(c, ".cx-catalog-form"));
+  await waitFor(() => status(el) === "Brave Search API key contains control characters");
+  expect(d.reqs.find((r) => r.path === "/connectors/catalog/brave-search/add")!.body).toEqual({ secrets: { BRAVE_API_KEY: "sk-ant-test-brave" } });
+  expect(q<HTMLButtonElement>(c, ".cx-catalog-submit").disabled).toBe(false);
+  reply = json(201, { connector: { ...files, id: "brave-search", name: "Brave Search" } });
+  submit(q<HTMLFormElement>(c, ".cx-catalog-form"));
+  await waitFor(() => status(el) === "Added Brave Search.");
+  // The key never shows up as text anywhere in the panel.
+  expect(el.textContent).not.toContain("sk-ant-test-brave");
+});
+
+test("catalog: an engine without the catalog route says so", async () => {
+  const d = fakeDaemon();
+  const el = mount(d);
+  await waitFor(() => el.querySelectorAll(".cx-connector").length === 2);
+  q<HTMLButtonElement>(el, ".cx-catalog-open").click();
+  await waitFor(() => el.querySelector(".cx-catalog-list .cx-empty") !== null);
+  expect(q(el, ".cx-catalog-list .cx-empty").textContent).toBe("The catalog is not available from this engine.");
 });

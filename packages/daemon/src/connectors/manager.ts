@@ -28,7 +28,8 @@ import { z } from "zod";
 import { parseBaseUrl } from "../models/config.js";
 import { ConnectorOAuthProvider, OAUTH_CALLBACK_PATH, PendingOAuthFlows, backgroundAuthProvider } from "./oauth.js";
 import { oauthAccount } from "./secrets.js";
-import type { ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
+import { PendingApprovals, type PendingApproval } from "./approvals.js";
+import type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
 import type { ConnectorStore } from "./store.js";
 import type { ConnectorRecord, ConnectorStatus, ConnectorToolView, ConnectorView, Policy } from "./types.js";
 
@@ -138,6 +139,11 @@ export interface ConnectorCallOpts {
   timeoutMs?: number;
 }
 
+/** Outcome of callChecked: the raw CallToolResult, or why nothing ran / the call failed. */
+export type CheckedCall =
+  | { ok: true; result: unknown }
+  | { ok: false; error: "not_found" | "not_allowed" | "call_failed" | "expired"; message: string };
+
 interface Runtime {
   status: Exclude<ConnectorStatus, "disabled">;
   error?: string;
@@ -196,6 +202,8 @@ export class ConnectorManager implements ConnectorToolPort {
   private readonly fetchFn: typeof globalThis.fetch | undefined;
   private readonly port: () => number;
   readonly pendingOAuth: PendingOAuthFlows;
+  /** ADR-0022 §5: pending `ask` calls and how an approved one runs (re-checked at run time). */
+  readonly approvals: ApprovalGatePort;
   private closed = false;
 
   constructor(opts: ConnectorManagerOpts) {
@@ -207,6 +215,11 @@ export class ConnectorManager implements ConnectorToolPort {
     this.now = opts.now ?? Date.now;
     this.fetchFn = opts.fetch;
     this.pendingOAuth = new PendingOAuthFlows(this.now);
+    this.approvals = {
+      pending: new PendingApprovals(this.now),
+      run: (a: PendingApproval, deadlineMs: number) =>
+        this.callChecked(a.connectorId, a.toolName, a.arguments, { allowAsk: true, deadlineMs, instance: a.connectorInstance ?? null }),
+    };
   }
 
   get redirectUrl(): string {
@@ -472,6 +485,7 @@ export class ConnectorManager implements ConnectorToolPort {
     return sets.map(({ record, tools }) => ({
       connectorId: record.id,
       connectorName: record.name,
+      connectorInstance: this.store.instanceOf(record.id),
       tools: tools.map((t) => ({ ...t, policy: effectivePolicy(record, t) })),
     }));
   }
@@ -492,6 +506,54 @@ export class ConnectorManager implements ConnectorToolPort {
       ]);
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Calls a tool after re-checking, NOW, that the connector exists and is enabled, the tool is
+   * one of its tools, and its policy allows the call: `auto`, or also `ask` when `allowAsk`
+   * (an explicit user approval); `off` never runs. Connecting and the call share `deadlineMs`.
+   * Never throws.
+   */
+  async callChecked(
+    connectorId: string,
+    toolName: string,
+    args: Record<string, unknown>,
+    /**
+     * `instance`: the record instance an approval was bound to; a different (re-created) or
+     * missing one ⇒ "expired" and nothing runs. `null` = an approval with no instance: expired too.
+     */
+    opts: { allowAsk: boolean; deadlineMs: number; instance?: string | null },
+  ): Promise<CheckedCall> {
+    const rec = this.store.get(connectorId);
+    if (!rec) return { ok: false, error: "not_found", message: "the connector was removed" };
+    if (opts.instance !== undefined && (opts.instance === null || this.store.instanceOf(rec.id) !== opts.instance)) {
+      return { ok: false, error: "expired", message: "the connector was removed and added again since this was asked; ask again" };
+    }
+    if (!rec.enabled) return { ok: false, error: "not_allowed", message: "this connector is turned off in Settings → Connectors" };
+    const start = this.now();
+    if (!(await this.readyWithin(rec.id, opts.deadlineMs))) {
+      return { ok: false, error: "call_failed", message: this.status(rec.id).error ?? "the connector did not connect in time" };
+    }
+    const tool = this.cachedTools(rec.id)?.find((t) => t.name === toolName);
+    if (!tool) return { ok: false, error: "not_found", message: "the connector no longer has this tool" };
+    const policy = effectivePolicy(rec, tool);
+    if (policy === "off" || (policy === "ask" && !opts.allowAsk)) {
+      return {
+        ok: false,
+        error: "not_allowed",
+        message: policy === "off"
+            ? "this tool is turned off in Settings → Connectors"
+            : `the user has not allowed ${tool.name} yet; ask them to allow it in Settings → Connectors`,
+      };
+    }
+    try {
+      const result = await this.callTool(rec.id, tool.name, args, { timeoutMs: opts.deadlineMs - (this.now() - start) });
+      return { ok: true, result };
+    } catch (e: unknown) {
+      const reason = shortReason(e);
+      console.error(`[connectors] ${rec.id}/${tool.name} checked call failed:`, reason);
+      return { ok: false, error: "call_failed", message: reason };
     }
   }
 

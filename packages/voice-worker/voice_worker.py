@@ -2,7 +2,7 @@
 # requires-python = ">=3.11,<3.13"
 # dependencies = [
 #   "numpy>=2", "mlx-whisper>=0.4", "parakeet-mlx>=0.8",
-#   "holos-tts-mlx>=0.1", "mlx-audio>=0.2", "misaki[en]", "transformers>=5", "torch",
+#   "holos-tts-mlx>=0.1", "mlx-audio>=0.6.6", "misaki[en]", "transformers>=5", "torch",
 #   "ukrainian-word-stress @ git+https://github.com/patriotyk/ukrainian-word-stress.git",
 #   "ipa-uk @ git+https://github.com/patriotyk/ipa-uk.git",
 # ]
@@ -93,6 +93,13 @@ CATALOG: dict[str, ModelSpec] = {
         "ihnatov-yuri/parakeet-tdt-0.6b-v3-uk",
         allow_patterns=("*config.json", "tokenizer*", "special_tokens_map.json", "model*.safetensors*", "vocab*"),
     ),
+    # NVIDIA's multilingual base (25 languages, FLEURS WER ru 5.5 %, uk 6.8 %, en 4.9 %). The repo
+    # also has .nemo and .gguf copies (~3 GB); fetch only the transformers files.
+    "parakeet-tdt-0.6b-v3": ModelSpec(
+        "stt",
+        "nvidia/parakeet-tdt-0.6b-v3",
+        allow_patterns=("config.json", "generation_config.json", "processor_config.json", "tokenizer*", "model.safetensors"),
+    ),
     "whisper-large-v3-turbo": ModelSpec("stt", "mlx-community/whisper-large-v3-turbo"),
     # holos_mlx loads "patriotyk/HolosTTS/mlx" and fetches exactly these three files.
     "holos-uk": ModelSpec(
@@ -103,6 +110,9 @@ CATALOG: dict[str, ModelSpec] = {
     ),
     "kokoro-en": ModelSpec("tts", "mlx-community/Kokoro-82M-bf16", lang="en"),
     "qwen3-tts-ru": ModelSpec("tts", "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16", lang="ru"),
+    # Experimental: one multilingual voice for uk/en/ru (Apache-2.0 weights, mlx-audio >= 0.6.6).
+    # Being A/B-tested against the per-language voices; not a default.
+    "zonos3-mini": ModelSpec("tts", "mlx-community/ZONOS3-Mini"),
     "macos-say": ModelSpec("tts", None),
     "silero-vad": ModelSpec("helper", "mlx-community/silero-vad"),
     "smart-turn-v3": ModelSpec("helper", "mlx-community/smart-turn-v3"),
@@ -158,7 +168,9 @@ def decode_pcm(value: Any, rate: int = IN_RATE) -> bytes:
 
 
 def detect_lang(text: str, hint: str = "") -> str:
-    """Parakeet gives no language id, so guess from the letters: і/ї/є/ґ -> uk, ы/э/ъ/ё -> ru."""
+    """Parakeet gives no language id, so a plain letter guess picks the reply voice in auto mode:
+    і/ї/є/ґ -> uk, ы/э/ъ/ё -> ru, other Cyrillic -> uk, else en. No per-language tuning: a user
+    whose language this guesses badly sets the reply language or picks another model."""
     if hint in LANGS:
         return hint
     low = text.lower()
@@ -323,21 +335,21 @@ class SmartTurn:
         return finite(float(self.model.predict_endpoint(audio, sample_rate=IN_RATE).probability))
 
 
-class ParakeetUK:
-    """Parakeet TDT v3 fine-tuned for Ukrainian, keeps English words in Ukrainian speech
-    (ihnatov-yuri/parakeet-tdt-0.6b-v3-uk, CC-BY-4.0). transformers on the Mac GPU (MPS): ~0.06-0.15 s
-    for uk, ru and en alike. No language id: see detect_lang."""
+class Parakeet:
+    """Parakeet TDT v3 through transformers on the Mac GPU (MPS): ~0.06-0.15 s per utterance.
+    Two checkpoints, same architecture: the Ukrainian fine-tune (ihnatov-yuri/parakeet-tdt-0.6b-v3-uk,
+    keeps English words in Ukrainian speech, no Russian in its training data) and NVIDIA's
+    multilingual base (nvidia/parakeet-tdt-0.6b-v3). Both CC-BY-4.0. No language id: see detect_lang."""
 
-    REPO = "ihnatov-yuri/parakeet-tdt-0.6b-v3-uk"
-
-    def __init__(self) -> None:
+    def __init__(self, repo: str) -> None:
+        self.repo = repo
         import numpy as np
         import torch
         from transformers import AutoProcessor, ParakeetForTDT
 
         self.torch = torch
-        self.proc = AutoProcessor.from_pretrained(self.REPO)
-        self.model = ParakeetForTDT.from_pretrained(self.REPO, dtype=torch.float16).to("mps").eval()
+        self.proc = AutoProcessor.from_pretrained(self.repo)
+        self.model = ParakeetForTDT.from_pretrained(self.repo, dtype=torch.float16).to("mps").eval()
         self.transcribe(np.zeros(IN_RATE, dtype=np.float32))  # warm up: the first MPS call is slow
 
     def transcribe(self, audio: np.ndarray, prior: str = "") -> tuple[str, str]:
@@ -385,7 +397,8 @@ class WhisperMLX:
 
 
 STT_MODELS: dict[str, Callable[[], Any]] = {
-    "parakeet-tdt-0.6b-v3-uk": ParakeetUK,
+    "parakeet-tdt-0.6b-v3-uk": lambda: Parakeet("ihnatov-yuri/parakeet-tdt-0.6b-v3-uk"),
+    "parakeet-tdt-0.6b-v3": lambda: Parakeet("nvidia/parakeet-tdt-0.6b-v3"),
     "whisper-large-v3-turbo": lambda: WhisperMLX("mlx-community/whisper-large-v3-turbo"),
 }
 
@@ -492,7 +505,45 @@ class Qwen3Russian:
             yield r.audio
 
 
+class Zonos3:
+    """ZONOS3-Mini (Zyphra, Apache-2.0 weights) on MLX via mlx-audio: one voice for uk, en and ru.
+
+    The voice is a clone of AGENTIC_ZONOS_REF_AUDIO (a few seconds of a consenting speaker; no
+    transcript needed) or else the preset AGENTIC_ZONOS_VOICE (default "jett", an English preset:
+    test use only, the shipped voice must be one we have the rights to). The language comes from
+    the text; mlx-audio's text normalizer is English-only, so it is off for uk/ru."""
+
+    def __init__(self) -> None:
+        from mlx_audio.tts.utils import load
+
+        self.model = load("mlx-community/ZONOS3-Mini")
+        self.rate = int(getattr(self.model, "sample_rate", 44100))
+        ref = os.environ.get("AGENTIC_ZONOS_REF_AUDIO")
+        if ref and not os.path.isfile(ref):
+            log.warning("AGENTIC_ZONOS_REF_AUDIO is not a file; using a preset voice")
+            ref = None
+        # The speaker embedding of a reference clip is computed once, not on every phrase.
+        self.embedding = self.model.extract_speaker_embedding(ref) if ref else None
+        self.voice = None if ref else (os.environ.get("AGENTIC_ZONOS_VOICE") or "jett")
+        for _ in self.stream("Привіт.", "uk"):  # warm up
+            pass
+
+    def stream(self, text: str, lang: str) -> Iterator[Any]:
+        for r in self.model.generate(
+            text=text,
+            voice=self.voice,
+            speaker_embedding=self.embedding,
+            lang_code="en",
+            text_normalization=lang == "en",
+            stream=True,
+            streaming_interval=0.3,
+        ):
+            self.rate = int(getattr(r, "sample_rate", self.rate))
+            yield r.audio
+
+
 TTS_MODELS: dict[str, Callable[[], Any]] = {
+    "zonos3-mini": Zonos3,
     "holos-uk": Holos,
     "kokoro-en": Kokoro,
     "qwen3-tts-ru": Qwen3Russian,

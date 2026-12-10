@@ -100,8 +100,9 @@ Requests carry `id`; audio is base64 PCM16 LE.
 
 ## Model ids (shared with the settings thread's catalogue)
 
-STT `parakeet-tdt-0.6b-v3-uk` (default), `whisper-large-v3-turbo`. TTS `holos-uk`, `kokoro-en`,
-`qwen3-tts-ru`, `macos-say` (fallback, zero download). Fixed helpers `silero-vad`, `smart-turn-v3`.
+STT `parakeet-tdt-0.6b-v3-uk` (default), `parakeet-tdt-0.6b-v3` (multilingual base),
+`whisper-large-v3-turbo`. TTS `holos-uk`, `kokoro-en`, `qwen3-tts-ru`, `zonos3-mini` (experimental,
+one voice for all three languages), `macos-say` (fallback, zero download). Fixed helpers `silero-vad`, `smart-turn-v3`.
 
 ## Acceptance
 

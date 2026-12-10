@@ -118,6 +118,10 @@ Then: open the panel (Cmd+Shift+Space), click the mic (or Alt+V). macOS asks for
 - Talk over the answer: it should stop within ~0.5 s (while the Engine speaks, 0.45 s of steady
   speech is needed, so its own voice leaking into the mic does not cut it off). If it still hears
   itself, restart the daemon with `AGENTIC_VOICE_BARGE_IN=0`.
+- Before the app: `python3 packages/voice-worker/smoke.py` checks the models alone (load,
+  voice speed, recognition) and saves the 8 test phrases as WAVs in `~/agentic-voice-smoke`.
+  Compare STT models with `--stt parakeet-tdt-0.6b-v3-uk,parakeet-tdt-0.6b-v3` and try the one-voice
+  candidate with `--tts-all zonos3-mini` (details in `packages/voice-worker/README.md`).
 - Mixed phrase test: say "Окей, open the settings, і ще одне…" with a short pause in the middle.
   The turn should not be cut at the pause (mixed uk+en phrases wait 0.8 s of silence).
 - Tray → "Mute microphone": the macOS mic indicator must go off at once.

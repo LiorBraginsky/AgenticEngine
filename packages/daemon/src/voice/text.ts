@@ -5,7 +5,11 @@
  */
 import type { SpokenLang } from "@agentic/voice-wire";
 
-/** Same rule as the spike's detect_lang: і/ї/є/ґ → uk, ы/э/ъ/ё → ru, other Cyrillic → uk, else en. */
+/**
+ * Parakeet gives no language id, so a plain letter guess picks the reply voice in auto mode (same
+ * rule as the worker's detect_lang): і/ї/є/ґ → uk, ы/э/ъ/ё → ru, other Cyrillic → uk, else en.
+ * No per-language tuning: a user it guesses badly for sets the reply language or picks another model.
+ */
 export function detectLang(text: string): SpokenLang {
   const low = text.toLowerCase();
   if (/[іїєґ]/u.test(low)) return "uk";

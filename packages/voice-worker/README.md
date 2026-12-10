@@ -72,10 +72,12 @@ while a reply is being spoken (barge-in depends on that).
 | Id | Source | Rough size |
 | --- | --- | --- |
 | `parakeet-tdt-0.6b-v3-uk` (default STT) | `ihnatov-yuri/parakeet-tdt-0.6b-v3-uk` (transformers on MPS) | ~2.5 GB |
+| `parakeet-tdt-0.6b-v3` (multilingual base) | `nvidia/parakeet-tdt-0.6b-v3` (transformers files only) | ~2.5 GB |
 | `whisper-large-v3-turbo` | `mlx-community/whisper-large-v3-turbo` | ~1.6 GB |
 | `holos-uk` | `patriotyk/HolosTTS` (`mlx/` folder) + Ukrainian stress model | ~0.5 GB |
 | `kokoro-en` | `mlx-community/Kokoro-82M-bf16` | ~0.3 GB |
 | `qwen3-tts-ru` | `mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16` | ~1.8 GB |
+| `zonos3-mini` (experimental, one voice for uk/en/ru) | `mlx-community/ZONOS3-Mini` | ~1.4 GB |
 | `macos-say` | built into macOS | 0 |
 | `silero-vad`, `smart-turn-v3` | `mlx-community/…` | < 50 MB |
 
@@ -85,7 +87,27 @@ the first `load` on a clean Mac takes several minutes. `download` fetches a mode
 without loading it.
 
 Voices can be chosen with `AGENTIC_HOLOS_VOICE`, `AGENTIC_KOKORO_VOICE` (default `af_heart`) and
-`AGENTIC_QWEN_SPEAKER` (default `serena`).
+`AGENTIC_QWEN_SPEAKER` (default `serena`). `zonos3-mini` clones `AGENTIC_ZONOS_REF_AUDIO` (a few
+seconds of a speaker who agreed, no transcript needed) or else uses the English preset
+`AGENTIC_ZONOS_VOICE` (default `jett`; for tests only, its rights for shipping are unclear).
+
+## Smoke test (real models, on the Mac)
+
+`smoke.py` drives the worker like the daemon does and prints one table: TTS time to first audio
+per phrase (target ≤ 1.2 s), an STT round trip (character error rate and detected language) and
+Silero's speech probability, over 8 fixed phrases (uk, one mixed uk+en, ru, en). Each phrase's
+audio is saved as a WAV in `~/agentic-voice-smoke` for listening.
+
+```
+python3 packages/voice-worker/smoke.py                                    # default models
+python3 packages/voice-worker/smoke.py --stt parakeet-tdt-0.6b-v3-uk,parakeet-tdt-0.6b-v3
+python3 packages/voice-worker/smoke.py --tts-all zonos3-mini --out ~/agentic-voice-smoke-zonos
+python3 packages/voice-worker/smoke.py --wav ~/me-ru.wav=ru="Привет, как дела"   # a real recording
+```
+
+Synthetic speech is easier than a real voice: the round trip ranks STT models, but only `--wav`
+with your own voice shows the real error rate. Record a 16-bit WAV with QuickTime or
+`sox -d -r 16000 -c 1 -b 16 me-ru.wav`.
 
 ## Tests
 
@@ -93,4 +115,5 @@ Voices can be chosen with `AGENTIC_HOLOS_VOICE`, `AGENTIC_KOKORO_VOICE` (default
 cd packages/voice-worker && python3 -m unittest test_protocol -v
 ```
 
-The tests run the worker with `--fake` and fail if it imports numpy, MLX, torch or transformers.
+The tests run the worker with `--fake` and fail if it imports numpy, MLX, torch or transformers. `bun test` runs them too (`packages/daemon/src/voice/worker-python.test.ts`), so CI
+covers them.

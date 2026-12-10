@@ -138,10 +138,11 @@ let onboarding: OnboardingHandle | undefined;
 
 function renderPresence(): void {
   const view = presenceView(presenceModel, Date.now());
-  presence.update(view);
   const loaderMode = currentMode === "loader";
   strip.classList.toggle("as-card", loaderMode);
+  // Show or hide the strip before the update, so a waiting GPU orb sees it on screen.
   strip.hidden = !presenceStripVisible(view, presencePref.mode === "voice-only", loaderMode);
+  presence.update(view);
 }
 
 function presenceEvent(event: PresenceEvent): void {

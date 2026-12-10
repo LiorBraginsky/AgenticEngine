@@ -50,7 +50,9 @@ function setup(opts: { initial?: "thinking"; compileOk?: boolean } = {}) {
   let t = 1000;
   let queued: ((t: number) => void) | undefined;
   let stopped = 0;
+  let firstDraws = 0;
   const orb = mountGlOrb(canvas, {
+    onFirstDraw: () => firstDraws++,
     ...(opts.initial !== undefined ? { initial: opts.initial } : {}),
     now: () => t,
     raf: (cb) => { queued = cb; return 1; },
@@ -65,7 +67,7 @@ function setup(opts: { initial?: "thinking"; compileOk?: boolean } = {}) {
     const c = (gl as unknown as FakeGl).calls.filter((x) => x.name === "uniform3f");
     return c[c.length - 3]!.args.slice(1) as number[];
   };
-  return { canvas, orb, tick, draws, colourA, stopped: () => stopped, gl: gl as unknown as FakeGl };
+  return { firstDraws: () => firstDraws, canvas, orb, tick, draws, colourA, stopped: () => stopped, gl: gl as unknown as FakeGl };
 }
 
 afterEach(() => {
@@ -182,4 +184,23 @@ test("an orb shown again comes back in the current state's colours, not the old 
   Object.defineProperty(t.canvas, "clientWidth", { configurable: true, get: () => 51 });
   t.tick(CALM_FRAME_MS);
   expect(t.colourA()[0]!).toBeCloseTo(ORB_LOOKS.listening.a[0], 5);
+});
+
+test("the caller learns when the first frame is on the canvas (only then hide the CSS orb)", () => {
+  const t = setup();
+  expect(t.firstDraws()).toBe(0);
+  t.tick(16);
+  expect(t.firstDraws()).toBe(1);
+  t.tick(CALM_FRAME_MS);
+  expect(t.firstDraws()).toBe(1);
+});
+
+test("a hidden orb shown again draws on wake, without waiting for the next poll", () => {
+  const t = setup();
+  Object.defineProperty(t.canvas, "clientWidth", { configurable: true, get: () => 0 });
+  t.tick(16); // hidden: now polling
+  const before = t.draws();
+  Object.defineProperty(t.canvas, "clientWidth", { configurable: true, get: () => 51 });
+  t.orb!.wake();
+  expect(t.draws()).toBe(before + 1);
 });

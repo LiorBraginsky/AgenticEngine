@@ -201,10 +201,11 @@ https://claude.ai/artifact/NXwiKQ91ib3ALaNT1ahX9b (Lior picks the character styl
      long work: violet with a small spark circling; speaking: coral, pulsing with the voice.
   3. Colours flow between states (about a third of a second), no jumps.
   4. Leave it idle a minute: Activity Monitor shows only light CPU/GPU load from Engine
-     (not measured; a visible orb draws ~30 fps when calm, every frame only with a voice level,
-     a check twice a second while hidden).
+     (not measured; a visible orb draws ~30 fps on a timer when calm, every frame only with a
+     voice level, and checks twice a second while hidden; the CSS orb shows until the first
+     GPU frame).
   5. Close and reopen the lid (sleep): after you summon Engine again the swirling orb comes back
-     (after a lost GPU context it retries on a later update while on screen, waiting 1 s, then
-     2, 4 … up to 60 s after each failure).
+     (after a lost GPU context it retries on a later update while on screen, 1 s later; failed
+     retries wait 2, 4 … up to 60 s; a success starts over).
   6. Look = Voice only: the pill has no mic icon; the wave leads.
   7. System Settings → Accessibility → Reduce motion: the orb falls back to the calm CSS orb.

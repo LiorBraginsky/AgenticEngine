@@ -37,7 +37,8 @@ const mount = () => {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const h = mountPresence(host, ORB);
-  const gpu = () => host.querySelector(".presence-orb.has-gl canvas.presence-orb-gl");
+  // The GPU canvas is in place; has-gl (CSS orb steps aside) follows its first frame.
+  const gpu = () => host.querySelector(".presence-orb canvas.presence-orb-gl");
   return { host, h, gpu };
 };
 
@@ -76,24 +77,26 @@ test("after the GPU drops the context the CSS orb shows, then the GPU orb return
   }
 });
 
-test("repeated losses back off: each retry waits twice as long", () => {
+test("failed GPU retries back off (1 s, 2 s, 4 s ...); a success starts over", () => {
   let now = 50_000;
   const clock = spyOn(Date, "now").mockImplementation(() => now);
   try {
     const t = mount();
     const lose = () => t.gpu()!.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
+    const poke = () => t.h.update({ state: "listening", label: "", elapsedMs: 0 });
+    let attempts = 0;
     lose(); // wait 1 s
-    now += 1_100;
-    t.h.update({ state: "listening", label: "", elapsedMs: 0 });
-    lose(); // wait 2 s
-    now += 2_100;
-    t.h.update({ state: "idle", label: "", elapsedMs: 0 });
-    lose(); // wait 4 s
-    now += 2_100;
-    t.h.update({ state: "listening", label: "", elapsedMs: 0 });
-    expect(t.gpu()).toBeNull(); // not yet
-    now += 2_000;
-    t.h.update({ state: "idle", label: "", elapsedMs: 0 });
+    proto.getContext = () => { attempts++; return null; };
+    now += 1_100; poke(); // attempt 1 fails: wait 2 s
+    now += 1_100; poke(); // too soon
+    now += 1_000; poke(); // attempt 2 fails: wait 4 s
+    now += 3_000; poke(); // too soon
+    expect(attempts).toBe(2);
+    proto.getContext = () => fake; // the GPU is back
+    now += 1_100; poke(); // attempt 3 succeeds
+    expect(t.gpu()).not.toBeNull();
+    lose(); // a fresh loss after a success waits only 1 s again
+    now += 1_100; poke();
     expect(t.gpu()).not.toBeNull();
     t.h.destroy();
   } finally {

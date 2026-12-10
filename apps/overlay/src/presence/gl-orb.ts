@@ -69,6 +69,8 @@ export interface GlOrbHandle {
   setState(state: PresenceState): void;
   /** Live voice level 0..1 (already smoothed by the caller). */
   setLevel(level: number): void;
+  /** The orb may be visible again (its view was shown): draw now rather than at the next poll. */
+  wake(): void;
   destroy(): void;
 }
 
@@ -81,6 +83,8 @@ export interface GlOrbDeps {
    * The caller shows its fallback again.
    */
   readonly onStop?: () => void;
+  /** After the first frame is on the canvas: the caller hides its fallback only then. */
+  readonly onFirstDraw?: () => void;
   readonly now?: () => number;
   readonly raf?: (cb: (t: number) => void) => number;
   readonly cancelRaf?: (id: number) => void;
@@ -160,16 +164,25 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
   let detachedSince: number | undefined;
   let lastDraw = -Infinity;
   let wait: ReturnType<typeof setTimeout> | undefined;
+  let polling = false;
+  let drawn = false;
 
-  // Visible: next animation frame. Hidden, detached or zero-size: a cheap check twice a second
-  // (rAF may be paused in a hidden window, and a detached canvas must still free its context).
-  const schedule = (visible: boolean): void => {
-    if (visible) frame = raf(draw);
-    else wait = sleep(draw, HIDDEN_POLL_MS);
+  /**
+   * Visible and moving: the next animation frame, with a timer as a backstop because WebKit
+   * pauses rAF in a hidden window (whichever fires first runs). Calm: a timer at ~30 fps.
+   * Hidden, zero-size or detached: a cheap check every HIDDEN_POLL_MS.
+   */
+  const schedule = (mode: "frame" | "calm" | "poll", ms: number = HIDDEN_POLL_MS): void => {
+    polling = mode === "poll";
+    if (mode === "frame") frame = raf(draw);
+    wait = sleep(draw, mode === "calm" ? ms : HIDDEN_POLL_MS);
   };
 
   const draw = (): void => {
     if (!alive) return;
+    cancelRaf(frame);
+    if (wait !== undefined) cancelSleep(wait);
+    wait = undefined;
     if (!canvas.isConnected) {
       const t = now();
       detachedSince ??= t;
@@ -179,26 +192,32 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
         deps.onStop?.();
         return;
       }
-      schedule(false);
+      schedule("poll");
       return;
     }
     detachedSince = undefined;
-    // Calm and drawn recently: wait for the next frame before touching layout or the GPU.
-    if (level < 0.01 && now() - lastDraw < CALM_FRAME_MS - 1) {
-      schedule(true);
+    if (document.hidden) {
+      look = target; // reappear in the current state's colours
+      last = now();
+      schedule("poll");
+      return;
+    }
+    // Calm and drawn recently: wait out the rest of the frame before touching layout or the GPU.
+    const since = now() - lastDraw;
+    if (level < 0.01 && since < CALM_FRAME_MS - 1) {
+      schedule("calm", CALM_FRAME_MS - since);
       return;
     }
     const cssW = canvas.clientWidth;
     const cssH = canvas.clientHeight;
-    // Hidden page, or a hidden ancestor (display:none strip or pill): nothing to draw, and the
-    // colours jump to the current state so the orb reappears in the right one.
-    if (document.hidden || cssW === 0) {
+    // A hidden ancestor (display:none strip or pill): nothing to draw.
+    if (cssW === 0) {
       look = target;
       last = now();
-      schedule(false);
+      schedule("poll");
       return;
     }
-    schedule(true);
+    schedule(level < 0.01 ? "calm" : "frame", CALM_FRAME_MS);
     const t = now();
     lastDraw = t;
     look = approachLook(look, target, Math.min(0.05, (t - last) / 1000));
@@ -224,7 +243,18 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
     gl.uniform1f(uEnergy, look.energy);
     gl.uniform1f(uLevel, level);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (!drawn) {
+      drawn = true;
+      deps.onFirstDraw?.(); // only now may the CSS orb step aside
+    }
   };
+
+  /** Shown again (or a new state while waiting): draw now instead of at the next poll. */
+  const wake = (): void => {
+    if (alive && polling) draw();
+  };
+  const onVisibility = (): void => wake();
+  document.addEventListener("visibilitychange", onVisibility);
   const onLost = (e: Event): void => {
     e.preventDefault();
     if (!alive) return;
@@ -236,19 +266,23 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
   const handle: GlOrbHandle = {
     setState(state) {
       target = ORB_LOOKS[state];
+      wake();
     },
     setLevel(v) {
       level = Math.min(1, Math.max(0, v));
+      if (level > 0) wake();
     },
+    wake,
     destroy() {
       if (!alive) return;
       alive = false;
       cancelRaf(frame);
       if (wait !== undefined) cancelSleep(wait);
       canvas.removeEventListener("webglcontextlost", onLost);
+      document.removeEventListener("visibilitychange", onVisibility);
       gl.getExtension("WEBGL_lose_context")?.loseContext();
     },
   };
-  frame = raf(draw);
+  schedule("frame");
   return handle;
 }

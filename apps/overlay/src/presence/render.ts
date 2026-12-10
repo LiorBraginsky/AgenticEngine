@@ -106,6 +106,8 @@ function upgradeOrb(orb: HTMLElement, initial: PresenceView["state"], onStop: ()
   // If the view drops this orb, its GL context is freed; should it come back, the CSS orb shows.
   const gl = mountGlOrb(canvas, {
     initial,
+    // Until the canvas has a frame, the CSS orb stays fully visible (no empty slot).
+    onFirstDraw: () => orb.classList.add("has-gl"),
     onStop: () => {
       orb.classList.remove("has-gl");
       canvas.remove();
@@ -116,7 +118,6 @@ function upgradeOrb(orb: HTMLElement, initial: PresenceView["state"], onStop: ()
     canvas.remove();
     return null;
   }
-  orb.classList.add("has-gl");
   return gl;
 }
 
@@ -180,8 +181,13 @@ export function mountPresence(
       orbGl = null; // stopped on its own: the CSS orb shows; retryGl() tries again later
       backOff();
     });
-    if (orbGl === null) backOff();
-    else orbGl.setLevel(lastLevel);
+    if (orbGl === null) {
+      backOff();
+      return;
+    }
+    retryAt = 0; // got the GPU: the next loss starts the back-off from the shortest wait
+    retryWait = GL_RETRY_MIN_MS;
+    orbGl.setLevel(lastLevel);
   };
 
   const mountOrb = (): void => {
@@ -195,7 +201,7 @@ export function mountPresence(
   const retryGl = (): void => {
     if (destroyed || orbGl !== null || clock() < retryAt || el.dataset.mode !== "orb") return;
     // On screen: connected and not inside a hidden strip or pill.
-    if (!el.isConnected || el.closest("[hidden]") !== null || prefersReducedMotion()) return;
+    if (!el.isConnected || document.hidden || el.closest("[hidden]") !== null || prefersReducedMotion()) return;
     const orb = visual.querySelector<HTMLElement>(".presence-orb");
     if (orb !== null) tryGl(orb);
   };

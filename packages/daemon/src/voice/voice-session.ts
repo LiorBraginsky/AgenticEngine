@@ -94,6 +94,8 @@ type SpeechJob = {
   wake: (() => void) | undefined;
   /** Called once when the job ends: when its audio stops playing, or undefined if it was cut. */
   onHeard?: ((heardAt: number | undefined) => void) | undefined;
+  /** Said alone (a question): nothing may be queued into it or start over it. */
+  exclusive?: boolean;
 };
 
 /** Options for announce (spec claude-code-voice-approvals). */
@@ -218,6 +220,10 @@ export class VoiceSession {
     const sentences = speakableSentences(text).slice(0, MAX_SPOKEN_SENTENCES);
     if (sentences.length === 0) return { spoken: false, reason: "nothing speakable in the text" };
     const current = this.speech;
+    if (!opts.exclusive && current?.exclusive && !current.cancelled) {
+      // A question is being asked (voice approvals): nothing else is spoken over or into it.
+      return { spoken: false, reason: "Engine is asking the user a question" };
+    }
     if (!opts.exclusive && current && current.turnId.startsWith(BRIDGE_SPEECH_PREFIX) && !current.cancelled) {
       // Still speaking an earlier announcement: queue after it (its pump drains the queue).
       if (current.queue.length >= MAX_QUEUED_ANNOUNCE_SENTENCES) return { spoken: false, reason: "Engine is still speaking; too much queued" };
@@ -228,7 +234,17 @@ export class VoiceSession {
     }
     this.cancelSpeech();
     const turnId = `${BRIDGE_SPEECH_PREFIX}${++this.announceSeq}`;
-    const job: SpeechJob = { turnId, cancelled: false, stream: undefined, queue: [], said: [], ended: false, wake: undefined, onHeard: opts.onHeard };
+    const job: SpeechJob = {
+      turnId,
+      cancelled: false,
+      stream: undefined,
+      queue: [],
+      said: [],
+      ended: false,
+      wake: undefined,
+      onHeard: opts.onHeard,
+      exclusive: opts.exclusive === true,
+    };
     this.speech = job;
     this.enqueue(job, sentences);
     job.ended = true;

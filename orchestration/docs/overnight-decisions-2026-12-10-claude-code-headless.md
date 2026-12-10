@@ -60,6 +60,15 @@ question started from the cut callback lost ownership of the speech → `cancelS
 current job before reporting (regression test in voice-session.test.ts). TTS failure is now "not
 heard"; a 300 ms margin after the audio ends; an already-withdrawn request is denied at once.
 
+Third re-review (2 blockers, fixed): `..` in a path read as "in the project" → `.`/`..` segments
+denied; punctuation-only tokens were not heard ("rm -rf / tmp") → the command and path are now
+spelled out ("rm dash rf slash tmp"), so what is heard is what runs. Also denied: writes to files
+that change the agent's rights or the shell (.claude/, .git/, .mcp.json, .vscode/, .husky/, *rc,
+shell profiles). Nothing is spoken over or into a question; an answer begun before the question was
+heard makes Engine ask again (bounded). Open (logged): a retracted "yes" ("yes… wait, no") still
+approves; `startedAt` is VAD time (slightly late; 300 ms margin); the English question is read by
+the reply-language voice (unproven on Lior's voice).
+
 More accepted risks: file tools say the path, not the new content (a write outside the project
 is named as such). Underscores and quotes make a request not voice-approvable (denied). the agent (same user) can read the MCP config secret and make Engine speak a
 fake question or hold the single question slot; it cannot answer. Speaker echo of "Say yes or no"

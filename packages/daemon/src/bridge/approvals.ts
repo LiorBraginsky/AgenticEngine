@@ -49,6 +49,27 @@ const VOICE_TOOLS: Record<string, { spoken: "command" | "file_path" | "notebook_
   NotebookEdit: { spoken: "notebook_path", quiet: ["new_source", "cell_id", "cell_type", "edit_mode"], verb: "edit the notebook" },
 };
 
+/** Punctuation the voice would not say, as words: what is heard is exactly what runs. */
+const SPOKEN_PUNCTUATION: Record<string, string> = {
+  "-": "dash",
+  "/": "slash",
+  ".": "dot",
+  "=": "equals",
+  ":": "colon",
+  ",": "comma",
+  "@": "at",
+  "+": "plus",
+  "%": "percent",
+};
+
+/** "rm -rf /tmp" → "rm dash rf slash tmp": letters, digits and words only. */
+export function spellOut(plain: string): string {
+  return plain
+    .replace(/[-/.=:,@+%]/g, (c) => ` ${SPOKEN_PUNCTUATION[c]!} `)
+    .replace(/ +/g, " ")
+    .trim();
+}
+
 export type Question = { ok: true; text: string } | { ok: false; reason: string };
 
 const NOT_SPEAKABLE =
@@ -77,10 +98,18 @@ export function describeRequest(toolName: string, inputJson: string, folder?: st
   const raw = fields[spec.spoken];
   if (typeof raw !== "string" || raw.length === 0 || raw.length > MAX_SPOKEN_DETAIL || !PLAIN.test(raw) || / {2}/.test(raw)) return deny;
   let detail: string;
-  if (spec.spoken === "command") detail = raw;
+  if (spec.spoken === "command") detail = spellOut(raw);
   else {
+    // No "." or ".." segments (a/../../.zshrc must not read as "in the project").
+    if (raw.split("/").some((seg) => seg === "." || seg === "..")) return deny;
     const base = folder === undefined ? undefined : folder.endsWith("/") ? folder : `${folder}/`;
-    detail = base !== undefined && raw.startsWith(base) && raw.length > base.length ? `${raw.slice(base.length)} in the project` : `${raw}, outside the project folder`;
+    const inside = base !== undefined && raw.startsWith(base) && raw.length > base.length;
+    const rel = inside ? raw.slice(base.length) : raw;
+    // Files that change what the agent may do or run: never approved without hearing the content.
+    if (/(^|\/)(\.claude|\.git|\.mcp\.json|\.vscode|\.husky)(\/|$)/.test(rel) || /(^|\/)\.[a-z]*rc$/i.test(rel) || /(^|\/)\.(zprofile|profile|bash_profile|zshenv)$/.test(rel)) {
+      return deny;
+    }
+    detail = inside ? `${spellOut(rel)} in the project` : `${spellOut(raw)}, outside the project folder`;
   }
   const sentence = `Claude Code wants to ${spec.verb} ${detail}.`;
   // The voice path must say it exactly, as one sentence.
@@ -177,7 +206,13 @@ export class VoiceApprovals {
   answer(text: string, startedAt: number): boolean {
     const p = this.pending;
     if (!p) return false;
-    if (p.armedAt === undefined || startedAt < p.armedAt) return true;
+    if (p.armedAt === undefined) return true; // talking over the question: barge-in cuts it, it is said again
+    if (startedAt < p.armedAt) {
+      // Began before the question had been heard: not an answer. Ask again (bounded like cuts).
+      if (++p.cuts > MAX_CUTS) this.finish(p, { allow: false, message: "No answer after the question was heard; not approved." });
+      else this.say(p, p.question);
+      return true;
+    }
     const yn = parseYesNo(text);
     if (yn === "yes") this.finish(p, { allow: true });
     else if (yn === "no") this.finish(p, { allow: false, message: "The user said no." });

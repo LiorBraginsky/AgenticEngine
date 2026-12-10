@@ -610,11 +610,17 @@ describe("VoiceSession: Claude Code bridge (spec claude-code-voice-bridge)", () 
     await t.flush();
     expect(events).toEqual(["1:cut", "2:cut"]);
 
+    // Nothing else is spoken over or into a question.
+    t.session.announce("A question.", { exclusive: true });
+    expect(t.session.announce("Narration.")).toEqual({ spoken: false, reason: "Engine is asking the user a question" });
+    t.session.handleText(JSON.stringify({ type: "playback_stopped" }));
+    await t.flush();
+
     // A question that plays to the end is heard, at or after its playback end.
     let heardAt: number | undefined;
     t.session.announce("Last question.", { exclusive: true, onHeard: (at) => (heardAt = at) });
     await t.flush();
-    for (let i = 0; i < 4; i++) t.worker.finishTts(); // the cut streams are still listed first
+    for (let i = 0; i < 8; i++) t.worker.finishTts(); // the cut streams are still listed first
     await t.flush();
     expect(t.worker.ttsTexts.at(-1)).toBe("Last question.");
     expect(heardAt).toBeNumber();

@@ -31,7 +31,10 @@ say "yes" or "no" instead.
   project folder." The said part must be at most 160 characters of plain text (letters, digits,
   single spaces, `- / . = : , @ + %`: no newline, tab, quote, pipe, chain, redirect, `$`, backtick,
   underscore), the input must parse in full (a cut input is denied), and the voice path's sentence
-  splitter and markdown stripping must leave the sentence unchanged and whole. Otherwise the
+  splitter and markdown stripping must leave the sentence unchanged and whole. Punctuation is
+  spelled out ("rm dash rf slash tmp", "src slash main dot ts"), so every character that runs is
+  heard. Paths with `.`/`..` segments and writes to .claude/, .git/, .mcp.json, .vscode/, .husky/,
+  `*rc` files or shell profiles are denied. Otherwise the
   request is **denied** with a message telling Claude to split it into plain steps. Any other tool
   (MCP tools, WebFetch, …) is denied.
 - **Only an answer to a question that was heard counts** (review B2). The question is spoken

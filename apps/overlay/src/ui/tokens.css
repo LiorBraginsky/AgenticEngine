@@ -1,8 +1,149 @@
 /* ─────────────────────────────────────────────────────────────────────────
    Engine design tokens — one source for every overlay window
    (panel, widget, settings, memory). @import this file; don't copy values.
-   Dark glass language: near-black glass, soft white text, one accent per state.
+   Two layers live here:
+   • --ds-*  redesign v1 (board DS-01/02, G-01..12): warm neutrals, macOS system
+             accent, SF Pro, light AND dark. New and restyled UI uses only these,
+             through the primitives in ds.css / ds.ts.
+   • --ui-*  the legacy dark-glass tokens, kept until each window moves to --ds-*
+             (WP2 settings, WP4 palette, WP6 cards, WP7 onboarding). Then delete.
    ───────────────────────────────────────────────────────────────────────── */
+
+/* ── Redesign v1 tokens ──────────────────────────────────────────────────
+   Theme: follows macOS appearance (prefers-color-scheme). A window can pin a
+   theme with <html data-theme="light|dark"> (Appearance setting, gallery).
+   Rules: one container level (grouped lists, no card in card); glass only on
+   the floating layer (palette, pill, widget cards); radii 12/10/6; 4 px grid. */
+:root {
+  /* Type: system stack only (SF Pro on macOS), never a web font */
+  --ds-font:          -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --ds-font-display:  -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+  --ds-font-mono:     ui-monospace, "SF Mono", Menlo, monospace;
+  --ds-text-caption:  11.5px;   /* row subtitles, group footers */
+  --ds-text-small:    12px;     /* status, secondary labels */
+  --ds-text-body:     13px;     /* rows, controls (macOS body) */
+  --ds-text-group:    13px;     /* group title, weight 600 */
+  --ds-text-title:    20px;     /* window/page title, weight 700 */
+  --ds-text-input:    17px;     /* palette search field */
+
+  /* Shape: three radii only */
+  --ds-radius-window: 12px;     /* windows and floating surfaces */
+  --ds-radius-group:  10px;     /* grouped list */
+  --ds-radius-ctl:    6px;      /* buttons, popups, sidebar items */
+  --ds-radius-key:    5px;      /* keycaps */
+
+  /* Spacing: 4 px grid */
+  --ds-space-1: 4px;  --ds-space-2: 8px;  --ds-space-3: 12px;
+  --ds-space-4: 16px; --ds-space-5: 20px; --ds-space-6: 24px; --ds-space-7: 28px;
+
+  /* Sizes */
+  --ds-row-min:       40px;
+  --ds-ctl-h:         24px;
+  --ds-side-item-h:   28px;
+  --ds-sidebar-w:     190px;
+
+  /* Motion */
+  --ds-ease:          cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ds-fast:          140ms;
+  --ds-med:           240ms;
+
+  /* Presence state hues stay character colours, not UI accents */
+  --ds-state-listening: #7fb6ff;
+  --ds-state-thinking:  #b9a7ff;
+  --ds-state-speaking:  #5fd3a6;
+  --ds-state-idle:      #d9d7d3;
+
+  /* Accent: the theme's blue unless WebKit gives us the macOS accent (below) */
+  --ds-accent: var(--ds-accent-base);
+}
+
+/* Light (default) */
+:root, :root[data-theme="light"] {
+  --ds-win:        #f5f5f4;
+  --ds-side:       #ecebe9;
+  --ds-group:      #ffffff;
+  --ds-line:       rgba(28, 27, 26, 0.09);
+  --ds-text:       #1c1b1a;
+  --ds-text-2:     #6b6966;
+  --ds-text-3:     #8f8c88;
+  --ds-sel:        rgba(28, 27, 26, 0.07);
+  --ds-accent-base: #007aff;
+  --ds-accent-fg:  #ffffff;
+  --ds-ctl:        #ffffff;
+  --ds-ctl-line:   rgba(28, 27, 26, 0.14);
+  --ds-key:        #ffffff;
+  --ds-track:      #e3e2df;
+  --ds-glass:      rgba(246, 246, 245, 0.86);
+  --ds-glass-line: rgba(28, 27, 26, 0.10);
+  --ds-shadow:     0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 18px 48px rgba(0, 0, 0, 0.18);
+  --ds-ok:         #1f8f3a;
+  --ds-warn:       #b25e00;
+  --ds-bad:        #c4271c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ds-win:        #1f1f1e;
+    --ds-side:       #191918;
+    --ds-group:      #2a2a29;
+    --ds-line:       rgba(255, 255, 255, 0.08);
+    --ds-text:       #edece9;
+    --ds-text-2:     #a29f9a;
+    --ds-text-3:     #7d7a76;
+    --ds-sel:        rgba(255, 255, 255, 0.08);
+    --ds-accent-base: #0a84ff;
+    --ds-accent-fg:  #ffffff;
+    --ds-ctl:        #3a3a38;
+    --ds-ctl-line:   rgba(255, 255, 255, 0.10);
+    --ds-key:        #3a3a38;
+    --ds-track:      #3a3a38;
+    --ds-glass:      rgba(32, 32, 31, 0.84);
+    --ds-glass-line: rgba(255, 255, 255, 0.10);
+    --ds-shadow:     0 0 0 0.5px rgba(0, 0, 0, 0.6), 0 18px 48px rgba(0, 0, 0, 0.45);
+    --ds-ok:         #32c759;
+    --ds-warn:       #ff9f0a;
+    --ds-bad:        #ff453a;
+  }
+}
+
+/* A pinned theme also sets the native colour scheme (scrollbars, form controls)
+   for the whole window, overriding the legacy dark-only scheme below. */
+:root[data-theme="light"] { color-scheme: light; }
+
+/* Pinned dark: same values as the media block above (keep them in step; the
+   tokens test checks both blocks match). */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ds-win:        #1f1f1e;
+  --ds-side:       #191918;
+  --ds-group:      #2a2a29;
+  --ds-line:       rgba(255, 255, 255, 0.08);
+  --ds-text:       #edece9;
+  --ds-text-2:     #a29f9a;
+  --ds-text-3:     #7d7a76;
+  --ds-sel:        rgba(255, 255, 255, 0.08);
+  --ds-accent-base: #0a84ff;
+  --ds-accent-fg:  #ffffff;
+  --ds-ctl:        #3a3a38;
+  --ds-ctl-line:   rgba(255, 255, 255, 0.10);
+  --ds-key:        #3a3a38;
+  --ds-track:      #3a3a38;
+  --ds-glass:      rgba(32, 32, 31, 0.84);
+  --ds-glass-line: rgba(255, 255, 255, 0.10);
+  --ds-shadow:     0 0 0 0.5px rgba(0, 0, 0, 0.6), 0 18px 48px rgba(0, 0, 0, 0.45);
+  --ds-ok:         #32c759;
+  --ds-warn:       #ff9f0a;
+  --ds-bad:        #ff453a;
+}
+
+/* macOS system accent: WebKit exposes the user's accent colour as a system
+   colour keyword. Where it exists it wins over the blue fallback above.
+   (Unproven in Tauri's WKWebView until Lior's demo; blue is the fallback.) */
+@supports (color: -apple-system-control-accent) {
+  :root { --ds-accent: -apple-system-control-accent; }
+}
+
+/* ── Legacy dark-glass tokens ─────────────────────────────────────────── */
 :root {
   color-scheme: dark;
 
@@ -21,8 +162,8 @@
   --ui-fg-faint:         rgba(245, 245, 247, 0.36);
 
   /* Type */
-  --ui-font:             -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
-  --ui-font-display:     -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", sans-serif;
+  --ui-font:             -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", sans-serif;
+  --ui-font-display:     -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, "Segoe UI", sans-serif;
   --ui-text-xs:          11px;
   --ui-text-sm:          12.5px;
   --ui-text-md:          14px;
@@ -65,7 +206,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root { --ui-fast: 0ms; --ui-med: 0ms; }
+  :root { --ui-fast: 0ms; --ui-med: 0ms; --ds-fast: 0ms; --ds-med: 0ms; }
 }
 
 /* Keyboard hint chip, shared */

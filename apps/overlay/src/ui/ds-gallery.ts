@@ -1,0 +1,71 @@
+/**
+ * Dev-only showcase of the redesign v1 primitives (ui-gallery.html?view=ds&theme=light|dark).
+ * One settings-shaped window (opaque, sidebar + grouped lists) and one floating glass
+ * surface, so both container kinds can be screenshotted in both themes.
+ */
+import { applyTheme, button, dsRoot, group, keycaps, popup, row, sidebar, status, textField, toggle, type Theme } from "./ds.js";
+
+const SECTIONS = [
+  { id: "general", label: "General", icon: "gear" },
+  { id: "model", label: "Model", icon: "brain" },
+  { id: "voice", label: "Voice", icon: "mic" },
+  { id: "appearance", label: "Appearance", icon: "eye" },
+  { id: "connectors", label: "Connectors", icon: "plug" },
+  { id: "privacy", label: "Privacy", icon: "lock" },
+  { id: "advanced", label: "Advanced", icon: "sliders" },
+  { id: "about", label: "About", icon: "info" },
+] as const;
+
+function h(tag: string, className: string, style: Partial<CSSStyleDeclaration> = {}): HTMLElement {
+  const e = document.createElement(tag);
+  e.className = className;
+  Object.assign(e.style, style);
+  return e;
+}
+
+export function mountDsGallery(root: HTMLElement, theme: Theme): void {
+  applyTheme(theme);
+  const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.body.style.background = dark ? "linear-gradient(160deg, #2b3440, #3d3530)" : "linear-gradient(160deg, #c9d3dc, #e6dfd6)";
+
+  const stage = h("div", "", { display: "flex", gap: "24px", alignItems: "flex-start", padding: "28px" });
+  root.appendChild(stage);
+
+  // Opaque window: sidebar + one level of grouped lists
+  const win = dsRoot("window");
+  Object.assign(win.style, { width: "820px", height: "600px", display: "flex", borderRadius: "var(--ds-radius-window)", overflow: "hidden", boxShadow: "var(--ds-shadow)" });
+  const nav = sidebar({ label: "Settings", items: SECTIONS, selected: "general", footer: status("Engine running", "ok") });
+  const main = h("div", "", { flex: "1", minWidth: "0", padding: "20px 28px", display: "flex", flexDirection: "column", gap: "20px", overflow: "auto" });
+  const title = h("h2", "ds-title");
+  title.textContent = "General";
+  main.append(
+    title,
+    group({ title: "Startup" }, [
+      row({ label: "Launch at login", sub: "Engine starts quietly with macOS", control: toggle({ checked: true }) }),
+      row({ label: "Show in menu bar", control: toggle({ checked: false }) }),
+    ]),
+    group({ title: "Keyboard shortcuts", foot: "Click a shortcut to record a new one." }, [
+      row({ label: "Open palette", lead: "search", control: keycaps(["⌘", "⇧", "Space"]) }),
+      row({ label: "Talk (voice only)", lead: "mic", control: keycaps(["⌥", "⇧", "Space"]) }),
+    ]),
+    group({ title: "Model", action: button("Add model", { kind: "plain", icon: "plus" }) }, [
+      row({ label: "Model", sub: "Used for every conversation", control: popup({ options: [{ value: "haiku", label: "Claude Haiku 5.5" }, { value: "local", label: "Local (Ollama)" }], value: "haiku" }) }),
+      row({ label: "API key", control: textField({ value: "", type: "password", placeholder: "sk-ant-…" }) }),
+      row({ label: "Status", control: status("Connected", "ok") }),
+    ]),
+    h("div", "", { display: "flex", gap: "8px", justifyContent: "flex-end" }),
+  );
+  main.lastElementChild?.append(button("Test connection"), button("Get a key", { kind: "primary" }));
+  win.append(nav.el, main);
+
+  // Floating glass surface (palette / pill / widget layer)
+  const glass = dsRoot("glass");
+  Object.assign(glass.style, { width: "380px", padding: "12px", display: "flex", flexDirection: "column", gap: "10px" });
+  glass.append(
+    row({ label: "Listening…", sub: "“what's on my calendar this afternoon”", control: keycaps(["esc"], true) }),
+    h("div", "", { display: "flex", gap: "8px", flexWrap: "wrap" }),
+  );
+  glass.lastElementChild?.append(status("Listening", "ok"), status("Slow network", "warn"), status("Mic blocked", "bad"), status("Muted", "off"));
+
+  stage.append(win, glass);
+}

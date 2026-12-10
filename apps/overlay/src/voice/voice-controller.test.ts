@@ -49,7 +49,7 @@ class FakePlayer implements SpeechPlayerLike {
   }
 }
 
-function setup(opts: { brain?: (text: string) => Promise<string | undefined> } = {}) {
+function setup(opts: { brain?: (text: string, onSent?: (clientSessionId: string) => void) => Promise<string | undefined> } = {}) {
   const fake = makeFakeSocket();
   const captures: FakeCapture[] = [];
   const players: FakePlayer[] = [];
@@ -121,6 +121,41 @@ test("user_turn → askBrain(text) → speak{turn_id, text}", async () => {
   t.brainReplies[0]!.resolve("Сонячно.");
   await settle();
   expect(t.speaks()).toEqual([{ type: "speak", turn_id: "t1", text: "Сонячно." }]);
+});
+
+test("as soon as the turn is sent to the brain, turn_link tells the daemon which reply to follow", async () => {
+  const t = setup({
+    brain: (_text, onSent) => {
+      onSent?.("cid-1");
+      return Promise.resolve("Done.");
+    },
+  });
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server(turn("t1"));
+  await settle();
+  const msgs = t.fake.json().filter((m) => m?.type === "turn_link" || m?.type === "speak");
+  expect(msgs).toEqual([
+    { type: "turn_link", turn_id: "t1", client_session_id: "cid-1" },
+    { type: "speak", turn_id: "t1", text: "Done." },
+  ]);
+});
+
+test("a turn retracted before it reached the brain sends no turn_link", async () => {
+  let sent: ((cid: string) => void) | undefined;
+  const t = setup({
+    brain: (_text, onSent) => {
+      sent = onSent;
+      return new Promise(() => undefined);
+    },
+  });
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server(turn("t1"));
+  t.server({ type: "turn_retracted", turn_id: "t1" });
+  sent?.("cid-1");
+  await settle();
+  expect(t.fake.json().filter((m) => m?.type === "turn_link")).toEqual([]);
 });
 
 test("a brain turn with no text reply still closes the daemon turn with an empty speak", async () => {

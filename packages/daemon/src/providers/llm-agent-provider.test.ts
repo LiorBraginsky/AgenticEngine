@@ -142,3 +142,39 @@ test("without an early channel the ack stays first in the result (mock-compatibl
   const r = await createLlmAgentProvider({ id: "llm", model: client }).advance(undefined, START);
   expect(r.outbound.map((e) => e.type)).toEqual(["session_ack", "tool_call", "session_end"]);
 });
+
+test("onReplyText streams each round's text with round ends, then done (voice speaks early)", async () => {
+  const { port: p } = port();
+  const { client } = scriptedModel(
+    [
+      [{ type: "text", delta: "Let me " }, { type: "text", delta: "check." }, { type: "tool_call", call: { id: "t1", name: "memory_remember", input: { fact: "likes tea" } } }, DONE("tool_use")],
+      [{ type: "text", delta: "Got " }, { type: "text", delta: "it." }, DONE("end")],
+    ],
+    true,
+  );
+  const events: unknown[] = [];
+  const provider = createLlmAgentProvider({ id: "llm", model: client, memoryActionPort: p });
+  const r = await provider.advance(
+    { phase: "done", session_id: "", messages: [], memoryActionSlice: { threadId: "t", ordinalMap: new Map() } },
+    START,
+    { onReplyText: (ev) => events.push(ev) },
+  );
+  expect(r.ok).toBe(true);
+  expect(events).toEqual([
+    { type: "delta", text: "Let me " },
+    { type: "delta", text: "check." },
+    { type: "round_end", toolUse: true },
+    { type: "delta", text: "Got " },
+    { type: "delta", text: "it." },
+    { type: "round_end", toolUse: false },
+    { type: "done" },
+  ]);
+});
+
+test("onReplyText ends with done when the model fails", async () => {
+  const { client } = scriptedModel([[{ type: "text", delta: "Hal" }, { type: "error", kind: "unavailable", detail: "x" }]], false);
+  const events: unknown[] = [];
+  const r = await createLlmAgentProvider({ id: "llm", model: client }).advance(undefined, START, { onReplyText: (ev) => events.push(ev) });
+  expect(r.ok).toBe(false);
+  expect(events).toEqual([{ type: "delta", text: "Hal" }, { type: "done" }]);
+});

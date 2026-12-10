@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { closeSync, fstatSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AnnounceOptions } from "../voice/voice-session.js";
@@ -331,8 +331,11 @@ describe("ApprovalHost over its Unix socket", () => {
   test("the MCP config starts engine_approve with the socket and secret, file 0600", () => {
     const { h } = host({ allow: false });
     const file = writeApproveMcpConfig(h, "/usr/local/bin/bun")!;
-    expect(statSync(file).mode & 0o777).toBe(0o600);
-    const cfg = JSON.parse(readFileSync(file, "utf8")) as { mcpServers: Record<string, { command: string; args: string[]; env: Record<string, string> }> };
+    // One open file: its mode and its text come from the same inode (no check-then-read race).
+    const fd = openSync(file, "r");
+    cleanups.push(() => closeSync(fd));
+    expect(fstatSync(fd).mode & 0o777).toBe(0o600);
+    const cfg = JSON.parse(readFileSync(fd, "utf8")) as { mcpServers: Record<string, { command: string; args: string[]; env: Record<string, string> }> };
     const s = cfg.mcpServers.engine_approve!;
     expect(s.command).toBe("/usr/local/bin/bun");
     expect(s.args[0]!.endsWith("approve-server.ts")).toBe(true);

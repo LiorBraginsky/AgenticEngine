@@ -58,6 +58,9 @@ export function keychainItem(account: string, opts: KeychainItemOpts = {}): Keyc
   };
 }
 
+/** Write refused because the current header could not be read (it may point at either bank). */
+export const KEYCHAIN_NOT_READABLE = "Keychain record not readable; not overwriting it";
+
 const HEADER = /^v1\.([0-9a-f]{16})\.([ab])\.(\d{1,2})$/;
 
 /** A value of any length over a header item plus chunk items (see the file comment). */
@@ -100,7 +103,7 @@ export function chunkedKeychainItem(account: string, opts: KeychainItemOpts = {}
       // One read decides the bank: a second read could be refused and pass for damaged contents.
       const raw = header.read();
       if (!raw.ok && raw.reason === "unreadable") {
-        return { ok: false, detail: "Keychain record not readable; not overwriting it" };
+        return { ok: false, detail: KEYCHAIN_NOT_READABLE };
       }
       const current: Header = raw.ok ? parseHeader(raw.value) : raw;
       const bank = current.ok && current.bank === "a" ? "b" : "a";

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createChatGPTTokenSource } from "./token-source.js";
 import { encodeRecord, decodeRecord, type ChatGPTRecord } from "./record.js";
-import type { KeychainItem } from "./oauth-item-store.js";
+import { KEYCHAIN_NOT_READABLE, type KeychainItem } from "./oauth-item-store.js";
 import type { TokenResult } from "./token-endpoint.js";
 import { chatgptLockPath } from "./file-lock.js";
 
@@ -318,5 +318,21 @@ describe("token source", () => {
     expect(await src()).toEqual({ ok: true, token: "access-a" });
     t = NOW + 61_000;
     expect(await src()).toEqual({ ok: true, token: "access-b" });
+  });
+
+  test("record replaced by something undecodable during the refresh → not written over", async () => {
+    const m = memItem(rec());
+    let reads = 0;
+    const item: KeychainItem = { read: () => (++reads >= 3 ? { ok: true, value: "not-a-record" } : m.item.read()), write: m.item.write };
+    const src = createChatGPTTokenSource({ item, lockPath: lockPath(), now: () => NOW, refresh: () => Promise.resolve(okTokens(1)) });
+    expect(await src()).toEqual({ ok: false, detail: expect.stringContaining("not signed in") });
+    expect(m.writes).toHaveLength(0);
+  });
+
+  test("a write the store refuses because the Keychain is unreadable reports the Keychain, not a lost sign-in", async () => {
+    const m = memItem(rec());
+    const item: KeychainItem = { read: m.item.read, write: () => Promise.resolve({ ok: false, detail: KEYCHAIN_NOT_READABLE }) };
+    const src = createChatGPTTokenSource({ item, lockPath: lockPath(), now: () => NOW, refresh: () => Promise.resolve(okTokens(1)) });
+    expect(await src()).toEqual({ ok: false, detail: expect.stringContaining("could not be read from the Keychain") });
   });
 });

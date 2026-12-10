@@ -87,3 +87,18 @@ test("damaged header contents are repaired by the next write", async () => {
   expect(await item.write("v")).toEqual({ ok: true });
   expect(item.read()).toEqual({ ok: true, value: "v" });
 });
+
+test("the bank comes from ONE header read: a refusal on a second read cannot redirect the write into the live bank", async () => {
+  const k = fakeKeychain();
+  await chunkedKeychainItem("REC", k.opts).write("old-value");
+  const liveBank = k.items.get("REC")!.split(".")[2];
+  let headerReads = 0;
+  const flaky: KeychainGetFn = (s, account) => {
+    if (account === "REC" && ++headerReads === 2) return { ok: false, reason: "acl_denied" };
+    return k.opts.keychainGet(s, account);
+  };
+  const before = k.state.writes.length;
+  await chunkedKeychainItem("REC", { ...k.opts, keychainGet: flaky }).write("new-value");
+  const touched = k.state.writes.slice(before);
+  expect(touched.some((a) => a.startsWith(`REC_${liveBank}`))).toBe(false);
+});

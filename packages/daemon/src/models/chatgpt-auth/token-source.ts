@@ -18,7 +18,7 @@
  */
 import type { ChatGPTAccessToken } from "../adapters/chatgpt.js";
 import { acquireLock, type Lock } from "./file-lock.js";
-import type { KeychainItem } from "./oauth-item-store.js";
+import { KEYCHAIN_NOT_READABLE, type KeychainItem } from "./oauth-item-store.js";
 import { accessIsFresh, decodeRecord, encodeRecord, type ChatGPTRecord } from "./record.js";
 import { postTokenGrant, refreshGrant, type TokenResult } from "./token-endpoint.js";
 
@@ -113,7 +113,7 @@ export function createChatGPTTokenSource(deps: TokenSourceDeps): ChatGPTAccessTo
       return before.ok && accessIsFresh(before.record, now()) ? use(before.record) : { ok: false, detail: BUSY };
     }
     const w = await deps.item.write(encodeRecord(next));
-    if (!w.ok) return { ok: false, detail: NOT_SAVED };
+    if (!w.ok) return { ok: false, detail: w.detail === KEYCHAIN_NOT_READABLE ? UNREADABLE : NOT_SAVED };
     return use(next);
   }
 

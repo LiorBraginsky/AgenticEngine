@@ -14,11 +14,13 @@ import { loadTurns } from "../../../apps/overlay/src/settings/api.js";
 let dataDir: string;
 let daemon: ReturnType<typeof import("../../daemon/src/index.js").startDaemon>;
 let token: string;
+let prevDataDir: string | undefined;
 
 beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "who-answers-"));
+  prevDataDir = process.env.AGENTIC_DATA_DIR;
   process.env.AGENTIC_DATA_DIR = dataDir;
-  const env: Record<string, string | undefined> = { ...process.env, LLM_PROVIDER: "mock", EMBEDDING_PROVIDER: "none" };
+  const env: Record<string, string | undefined> = { ...process.env, LLM_PROVIDER: "mock", EMBEDDING_PROVIDER: "none", AGENTIC_VOICE: "1", AGENTIC_VOICE_PREWARM: "0" };
   const { startDaemon } = await import("../../daemon/src/index.js");
   daemon = startDaemon(0, undefined, undefined, null, { env, keyStatus: () => "missing" });
   token = new TokenStore(dataDir).token();
@@ -26,6 +28,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await daemon.stop(true);
+  if (prevDataDir === undefined) delete process.env.AGENTIC_DATA_DIR;
+  else process.env.AGENTIC_DATA_DIR = prevDataDir;
   rmSync(dataDir, { recursive: true, force: true });
 });
 
@@ -50,4 +54,6 @@ test("the overlay's client reads who answered a real turn", async () => {
   expect(r.view.whoAnswers).toEqual({ agent: "mock", brain: null });
   expect(r.view.recentTurns[0]).toMatchObject({ kind: "answered", agent: "mock", model: null });
   expect(Object.keys(r.view.voice.tts).sort()).toEqual(["en", "ru", "uk"]);
+  // Voice as running: the environment turned it on over the saved setting (off by default).
+  expect(r.view.voice.enabled).toBe(true);
 });

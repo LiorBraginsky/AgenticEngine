@@ -132,6 +132,7 @@ test("switching back to the offline agent stops the model calls at once", async 
 
 test("a session started on one agent finishes on it after Settings switch the agent", async () => {
   await settingsCall("PUT", { agent: "mock" });
+  const answeredBefore = (await settingsCall("GET")).status.recentTurns.filter((t) => t.kind === "answered").length;
   const ws = new WebSocket(`ws://127.0.0.1:${daemon.port}`, { headers: { Origin: ORIGIN }, protocols: [token] });
   const frames: { type: string; session_id?: string; call_id?: string; payload?: { tool?: string; args?: { picker?: { palette?: { label: string; hex: string }[] } } } }[] = [];
   ws.addEventListener("message", (e) => frames.push(JSON.parse(String(e.data)) as (typeof frames)[number]));
@@ -162,6 +163,10 @@ test("a session started on one agent finishes on it after Settings switch the ag
     await waitFor(() => frames.some((f) => f.type === "session_end" && f.session_id === call.session_id));
     // The offline agent finished its own turn: no error frame for the pick.
     expect(frames.some((f) => f.type === "error")).toBe(false);
+    // One turn (session_start + tool_result) is one "answered" entry, by the agent it started on.
+    const answered = (await settingsCall("GET")).status.recentTurns.filter((t) => t.kind === "answered");
+    expect(answered.length).toBe(answeredBefore + 1);
+    expect(answered[0]).toMatchObject({ agent: "mock", ok: true });
   } finally {
     ws.close();
   }

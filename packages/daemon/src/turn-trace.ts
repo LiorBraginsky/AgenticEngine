@@ -33,7 +33,7 @@ export interface TraceSink {
 export type TimedEntry = TraceEntry & { at: string };
 
 const RING = 30;
-/** turns.log is rotated at start once past this (the previous one kept as turns.log.1). */
+/** turns.log is rotated (at start and every 100 entries) once past this (the previous one kept as turns.log.1). */
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
 
 export class TurnTrace implements TraceSink {
@@ -41,16 +41,13 @@ export class TurnTrace implements TraceSink {
   private readonly file: string | undefined;
   private fileFailed = false;
 
-  constructor(opts: { dataDir?: string; now?: () => Date; log?: (line: string) => void } = {}) {
+  private readonly maxBytes: number;
+  private appended = 0;
+
+  constructor(opts: { dataDir?: string; now?: () => Date; log?: (line: string) => void; maxLogBytes?: number } = {}) {
     this.file = opts.dataDir ? join(opts.dataDir, "logs", "turns.log") : undefined;
-    if (this.file) {
-      try {
-        mkdirSync(join(this.file, ".."), { recursive: true, mode: 0o700 });
-        if ((statSync(this.file, { throwIfNoEntry: false })?.size ?? 0) > MAX_LOG_BYTES) renameSync(this.file, `${this.file}.1`);
-      } catch {
-        // append() reports a file problem once
-      }
-    }
+    this.maxBytes = opts.maxLogBytes ?? MAX_LOG_BYTES;
+    this.rotateIfLarge();
     this.now = opts.now ?? (() => new Date());
     this.log = opts.log ?? ((l) => console.log(l));
   }
@@ -71,9 +68,22 @@ export class TurnTrace implements TraceSink {
     return this.ring.slice(-n).reverse();
   }
 
+  /** Past the cap, turns.log becomes turns.log.1 (replacing an older one). */
+  private rotateIfLarge(): void {
+    if (!this.file) return;
+    try {
+      if ((statSync(this.file, { throwIfNoEntry: false })?.size ?? 0) > this.maxBytes) renameSync(this.file, `${this.file}.1`);
+    } catch {
+      // append() reports a file problem once
+    }
+  }
+
   private append(entry: TimedEntry): void {
     if (!this.file || this.fileFailed) return;
+    // Size check at start and every 100 entries: a daemon up for weeks still rotates.
+    if (++this.appended % 100 === 0) this.rotateIfLarge();
     try {
+      mkdirSync(join(this.file, ".."), { recursive: true, mode: 0o700 });
       appendFileSync(this.file, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
     } catch (err) {
       // The trace must never break a turn: report once and keep the stdout line.

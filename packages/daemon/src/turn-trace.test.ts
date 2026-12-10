@@ -1,0 +1,45 @@
+import { afterEach, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe as describeEntry, TurnTrace } from "./turn-trace.js";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+const tmp = (): string => {
+  const d = mkdtempSync(join(tmpdir(), "turn-trace-"));
+  dirs.push(d);
+  return d;
+};
+
+test("each entry: a [turn] line, one owner-only JSON line in turns.log, newest first in recent()", () => {
+  const d = tmp();
+  const lines: string[] = [];
+  const t = new TurnTrace({ dataDir: d, log: (l) => lines.push(l), now: () => new Date("2026-12-10T22:00:00Z") });
+  t.record({ kind: "heard", stt: "parakeet-tdt-0.6b-v3-uk", lang: "uk" });
+  t.record({ kind: "answered", agent: "mock", model: null, ok: true, ms: 1 });
+  expect(lines[1]).toContain("OFFLINE TEST AGENT");
+  const file = join(d, "logs", "turns.log");
+  expect(statSync(file).mode & 0o777).toBe(0o600);
+  expect(readFileSync(file, "utf8").trim().split("\n")).toHaveLength(2);
+  expect(t.recent()[0]?.kind).toBe("answered");
+});
+
+test("turns.log past its cap moves to turns.log.1, at start and while running", () => {
+  const d = tmp();
+  mkdirSync(join(d, "logs"), { recursive: true });
+  writeFileSync(join(d, "logs", "turns.log"), "x".repeat(2000));
+  const t = new TurnTrace({ dataDir: d, log: () => undefined, maxLogBytes: 1000 });
+  expect(existsSync(join(d, "logs", "turns.log.1"))).toBe(true);
+  for (let i = 0; i < 100; i++) t.record({ kind: "routed", to: "claude-code" });
+  // 99 lines written (> 1000 bytes) before the 100th entry's size check rotated them.
+  expect(readFileSync(join(d, "logs", "turns.log.1"), "utf8").trim().split("\n")).toHaveLength(99);
+  expect(readFileSync(join(d, "logs", "turns.log"), "utf8").trim().split("\n")).toHaveLength(1);
+});
+
+test("a stand-in voice and a failed answer read as such", () => {
+  expect(describeEntry({ kind: "spoke", tts: "zonos3-mini", lang: "en", fallback: "macos-say" })).toBe("spoken by macos-say INSTEAD OF zonos3-mini (lang en)");
+  expect(describeEntry({ kind: "answered", agent: "llm", model: "anthropic:x", ok: false, ms: 5, error: "provider_failure" })).toContain("FAILED provider_failure");
+});

@@ -627,8 +627,9 @@ export function startDaemon(
           ...(tapId ? { clientSessionId: tapId } : {}),
         });
 
-        // One entry per user turn: a tool_result/tool_cancel continues the same turn.
-        if (inbound.type === "session_start") trace.record({
+        // One entry per user turn (its first answer); a later step of the same turn (tool_result,
+        // tool_cancel) is recorded only when it fails, so a failure is never hidden behind it.
+        if (inbound.type === "session_start" || !result.ok) trace.record({
           kind: "answered",
           agent: turnProvider.id,
           model: providerModel.get(turnProvider) ?? null,

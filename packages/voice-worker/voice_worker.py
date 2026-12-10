@@ -630,6 +630,7 @@ class RealModels:
                         fallback="macos-say",
                     )
                 else:
+                    self.tts_by_lang.pop(lang, None)  # silent, as the warning says: not the previous voice
                     out.event("warning", message=f"{model_id} failed to load ({why}); no voice for {lang}", model=model_id, lang=lang)
                 continue
             self.tts_by_lang[lang], self.tts_ids[lang] = engine, model_id

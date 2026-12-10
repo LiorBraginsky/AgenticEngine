@@ -25,8 +25,17 @@ export type SpeechSink = (text: string) => AnnounceResult;
 /** Close code for a channel replaced by a newer one (4000-4999: application codes). */
 export const BRIDGE_REPLACED_CODE = 4000;
 
+/** Headless Claude Code (spec claude-code-headless-voice): used when no channel is connected. */
+export interface BridgeFallback {
+  readonly available: boolean;
+  readonly unavailableReason: string | undefined;
+  forward(text: string): boolean;
+  stop(): void;
+}
+
 export class ClaudeCodeBridge {
   private socket: BridgeSocket | undefined;
+  private fallback: BridgeFallback | undefined;
   private readonly listeners = new Set<(connected: boolean) => void>();
   private nextUtterance = 1;
   private sink: SpeechSink = () => ({ spoken: false, reason: "voice is not ready" });
@@ -36,8 +45,20 @@ export class ClaudeCodeBridge {
     this.sink = sink;
   }
 
+  /** Set once at daemon start; a connected channel still wins over it. */
+  setFallback(fallback: BridgeFallback): void {
+    this.fallback = fallback;
+  }
+
+  /** A turn can be forwarded: a channel is connected, or headless Claude Code can start. */
   get connected(): boolean {
-    return this.socket !== undefined;
+    return this.socket !== undefined || (this.fallback?.available ?? false);
+  }
+
+  /** Why a turn cannot be forwarded, for the user. undefined: it can. */
+  get unavailableReason(): string | undefined {
+    if (this.connected) return undefined;
+    return this.fallback?.unavailableReason ?? "No Claude Code session is connected. Start one with the engine-voice channel.";
   }
 
   /** Called with the new state whenever a channel connects or goes away. Returns unsubscribe. */
@@ -57,7 +78,7 @@ export class ClaudeCodeBridge {
   close(ws: BridgeSocket): void {
     if (this.socket !== ws) return; // an already replaced socket
     this.socket = undefined;
-    this.emit(false);
+    this.emit(this.connected);
   }
 
   /** A text frame from a channel socket. Never throws. */
@@ -75,10 +96,10 @@ export class ClaudeCodeBridge {
     this.send(ws, result.spoken ? { type: "speak_result", id: msg.id, spoken: true } : { type: "speak_result", id: msg.id, spoken: false, reason: result.reason });
   }
 
-  /** Sends what the user said to Claude Code. false: no channel is connected. */
+  /** Sends what the user said to Claude Code: the channel if connected, else headless. */
   forward(text: string): boolean {
     const ws = this.socket;
-    if (!ws) return false;
+    if (!ws) return this.fallback?.forward(text) ?? false;
     // The wire caps text; a longer turn is cut rather than dropped by the channel's parser.
     return this.send(ws, { type: "utterance", utterance_id: String(this.nextUtterance++), text: text.slice(0, MAX_BRIDGE_TEXT) });
   }
@@ -88,6 +109,7 @@ export class ClaudeCodeBridge {
     const ws = this.socket;
     this.socket = undefined;
     ws?.close(1001, "daemon stopping");
+    this.fallback?.stop();
     this.listeners.clear();
   }
 

@@ -152,3 +152,12 @@ test("voice.tts: the default must speak every language; overrides round-trip; a 
   expect(parseSettings({ voice: { tts: { default: "zonos3-mini", languages: {}, uk: "holos-uk" } } }).ok).toBe(false);
   expect(parseSettings({ voice: { tts: { default: "zonos3-mini", languages: { de: "kokoro-en" } } } }).ok).toBe(false);
 });
+
+test("claudeCode.folder: absent in an older file → null; absolute path ok; relative or .. refused", () => {
+  const old = parseSettings({ version: 1, usage: "both" });
+  expect(old.ok && old.value.claudeCode.folder).toBeNull();
+  const ok = parseSettings({ claudeCode: { folder: "/Users/u/Projects/app" } });
+  expect(ok.ok && ok.value.claudeCode.folder).toBe("/Users/u/Projects/app");
+  expect(parseSettings({ claudeCode: { folder: "Projects/app" } }).ok).toBe(false);
+  expect(parseSettings({ claudeCode: { folder: "/Users/u/../../etc" } }).ok).toBe(false);
+});

@@ -169,3 +169,45 @@ test("bridge: a turn longer than the wire allows is cut, not dropped", () => {
   expect(bridge.forward("x".repeat(MAX_BRIDGE_TEXT + 10))).toBe(true);
   expect((a.sent[0] as { text: string }).text.length).toBe(MAX_BRIDGE_TEXT);
 });
+
+test("bridge: with no channel, turns go to the headless fallback; a connected channel wins", () => {
+  const bridge = new ClaudeCodeBridge();
+  expect(bridge.connected).toBe(false);
+  expect(bridge.unavailableReason).toContain("engine-voice channel");
+
+  const sent: string[] = [];
+  let available = true;
+  let stopped = false;
+  bridge.setFallback({
+    get available() {
+      return available;
+    },
+    get unavailableReason() {
+      return available ? undefined : "Claude Code is not installed.";
+    },
+    forward: (t) => {
+      sent.push(t);
+      return true;
+    },
+    stop: () => {
+      stopped = true;
+    },
+  });
+  expect(bridge.connected).toBe(true);
+  expect(bridge.unavailableReason).toBeUndefined();
+  expect(bridge.forward("to headless")).toBe(true);
+  expect(sent).toEqual(["to headless"]);
+
+  const ws = new FakeServerSocket();
+  bridge.open(ws);
+  expect(bridge.forward("to channel")).toBe(true);
+  expect(sent).toEqual(["to headless"]);
+  expect(ws.sent.length).toBe(1);
+  bridge.close(ws);
+
+  available = false;
+  expect(bridge.connected).toBe(false);
+  expect(bridge.unavailableReason).toBe("Claude Code is not installed.");
+  bridge.stop();
+  expect(stopped).toBe(true);
+});

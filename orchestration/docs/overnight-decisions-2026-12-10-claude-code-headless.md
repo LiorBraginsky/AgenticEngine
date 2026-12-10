@@ -1,0 +1,36 @@
+# Agent decisions 2026-12-10: talk to Claude Code with no terminal (phase 1b)
+
+Spec: `orchestration/docs/specs/claude-code-headless-voice.md` (accepted-by-agent).
+
+| Decision | Why | What Lior should check |
+|---|---|---|
+| Lane heavy, chosen by the agent | The daemon now starts a local agent process with file access, and a new setting (`claudeCode.folder`) is stored | — |
+| Headless `claude -p` (stream-json) instead of auto-starting an interactive session with the channel | Channels need a TTY and always show 3 safety dialogs (folder trust, server consent, dev-channels warning); answering them from code would bypass Claude Code's own safety prompts | Say a turn in "Talk to Claude Code" with no terminal open; it should answer in Engine's voice |
+| Uses the user's own unmodified `claude` and its own sign-in; Engine never reads tokens; no Agent SDK with OAuth | Anthropic's Legal and compliance page (read 2026-12-10) allows an end user signing in to the unmodified binary with their own subscription, and forbids third-party login or credential routing | Residual risk: the same page says product developers should use API keys. Re-check before a public release; README must say it uses your own Claude Code |
+| `--permission-mode auto --permission-prompts none` | No person can answer a terminal prompt; risky actions are denied instead of hanging. Voice approvals come later | Ask for something that needs approval (e.g. a push) and confirm it is refused, not done |
+| Default folder `<dataDir>/claude-workspace` (0700), `claudeCode.folder` in settings.json overrides | Zero setup; never runs in the home folder by default | To work on a repo, set `"claudeCode": {"folder": "/Users/lior/…"}` in settings.json (Settings UI field is a follow-up) |
+| Child env is minimal (HOME, USER, LOGNAME, SHELL, LANG, LC_*, TMPDIR, TERM, PATH with installer dirs) | No daemon token/ports or provider keys leak into the agent | — |
+| Session id logged at info (not content), resumed after a crash with `--resume` | Lets Lior open the same session in a terminal | `claude --resume <id>` from the log |
+
+Unproven (needs Lior's Mac): stream-json input on his CLI version, `--permission-prompts none` support, sign-in picked up by the GUI-started daemon, latency, the auto-mode classifier in the workspace.
+
+## After review (code review + security review, both 0 blockers)
+
+Fixed: session id must not read as a flag (`--resume`); EPIPE on flush can't crash the daemon;
+relative PATH entries dropped; resolved binary path logged; stdout drained before exit handling
+(an error result followed by an immediate exit is still spoken); `/` and the home folder refused as
+the workspace; temp dirs cleaned in tests. `bridge_status.connected` now means "a turn can reach
+Claude Code" (voice-wire doc updated). Reviewer spike: the real CLI (2.1.341) accepts the exact
+argv and stdin line, stays alive across turns; `--permission-prompts` needs CLI ≥ 2.1.259.
+
+Accepted risks (Lior to review):
+- **Voice prompt injection**: anyone audible to the mic can instruct an auto-mode agent with file
+  and shell access in the folder. Gates: the explicit "Talk to Claude Code" switch, auto mode's
+  classifier, `--permission-prompts none`. Follow-up: push-to-talk / confirmation in this mode.
+- **Spoken results are not redacted** (a secret Claude read may be said aloud).
+- **No `--bare`** (it would drop subscription sign-in), so a configured folder's own hooks and
+  `.mcp.json` servers run without Claude Code's trust prompt, as in any `claude -p` run. The
+  default workspace has none. The folder is set by the user in settings.json (also writable via
+  the token-gated PUT /settings, i.e. by the overlay).
+- `AGENTIC_CLAUDE_BIN` and the installer dirs (incl. `/usr/local/bin`) are trusted; same user.
+- A channel connecting while a headless run is busy: its pending answer is still spoken.

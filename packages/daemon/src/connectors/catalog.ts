@@ -132,7 +132,10 @@ const UVX = "uvx";
  */
 export const RAW_CATALOG: unknown[] = [
   // Source: https://docs.github.com/en/copilot/how-tos/provide-context/use-mcp-in-your-ide/set-up-the-github-mcp-server
-  // ("https://api.githubcopilot.com/mcp/", one-click OAuth by default).
+  // ("https://api.githubcopilot.com/mcp/"; a personal access token as "Authorization: Bearer").
+  // Not OAuth: GitHub's authorization server (https://github.com/.well-known/oauth-authorization-server/login/oauth,
+  // checked 2026-12-10) has no registration_endpoint, so an app cannot register itself; one-click
+  // sign-in works only for apps GitHub pre-registered (VS Code, Claude). A token works everywhere.
   {
     id: "github",
     name: "GitHub",
@@ -140,7 +143,18 @@ export const RAW_CATALOG: unknown[] = [
     category: "developer",
     transport: { type: "http", url: "https://api.githubcopilot.com/mcp/" },
     params: [],
-    auth: { type: "oauth" },
+    auth: {
+      type: "api-key",
+      secrets: [
+        {
+          name: "GITHUB_TOKEN",
+          label: "GitHub personal access token",
+          optional: false,
+          target: { type: "header", header: "Authorization", prefix: "Bearer " },
+          help_url: "https://github.com/settings/personal-access-tokens/new",
+        },
+      ],
+    },
     docs_url: "https://docs.github.com/en/copilot/how-tos/provide-context/use-mcp-in-your-ide/set-up-the-github-mcp-server",
   },
   // Source: https://developers.notion.com/guides/mcp/get-started-with-mcp
@@ -334,7 +348,7 @@ export const RAW_CATALOG: unknown[] = [
   {
     id: "engine-examples",
     name: "Engine examples",
-    description: "Two example widgets that run in the overlay: a focus timer and a checklist.",
+    description: "Example widgets that run in the overlay: a focus timer, a checklist, notes that are kept across restarts, and the weather (from Open-Meteo).",
     category: "examples",
     transport: {
       type: "stdio",

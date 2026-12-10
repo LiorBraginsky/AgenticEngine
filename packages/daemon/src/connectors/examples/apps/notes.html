@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notes</title>
+<!--
+  Engine examples: notes MCP App (text/html;profile=mcp-app).
+  Self-contained: inline CSS + JS, no network. Runs in <iframe sandbox="allow-scripts"> under
+  CSP default-src 'none' with inline script/style allowed. DOM via createElement/textContent.
+  The notes live on the server (tools notes / add_note); this card only renders tool results.
+  The host <-> app channel is the MCP Apps postMessage JSON-RPC, written by hand:
+    app -> host  ui/initialize (request), ui/notifications/initialized,
+                 tools/call delete_note (request), ui/notifications/size-changed
+    host -> app  ui/notifications/tool-input, ui/notifications/tool-result,
+                 ui/notifications/host-context-changed, ping / ui/resource-teardown (requests)
+-->
+<style>
+  :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --line: #e5e5ea; --accent: #0a84ff; --ok: #34c759; --err: #ff3b30; --btn: #f2f2f7; --hl: rgba(10, 132, 255, 0.08); }
+  :root[data-theme="dark"] { --fg: #f5f5f7; --muted: #a1a1a6; --line: #3a3a3c; --btn: #2c2c2e; --hl: rgba(10, 132, 255, 0.16); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: transparent; }
+  body { font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--fg); }
+  .card { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px 10px; }
+  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .title { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+  .count { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  ul { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow-y: auto; }
+  li { display: flex; align-items: flex-start; gap: 8px; padding: 6px 2px; border-bottom: 1px solid var(--line); }
+  li:last-child { border-bottom: 0; }
+  li.added { background: var(--hl); border-radius: 6px; }
+  .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .ntitle { font-weight: 600; overflow-wrap: anywhere; }
+  .ntext { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ndate { color: var(--muted); font-size: 11px; }
+  .msg { font-size: 12px; color: var(--muted); min-height: 1em; overflow-wrap: anywhere; }
+  .msg[data-kind="ok"] { color: var(--ok); }
+  .msg[data-kind="error"] { color: var(--err); }
+  button { font: inherit; border: 0; border-radius: 8px; padding: 3px 10px; background: var(--btn); color: var(--fg); cursor: pointer; flex: none; font-size: 12px; }
+  button:hover { color: var(--err); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .empty { color: var(--muted); padding: 6px 2px; border-bottom: 0; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="head"><div class="title" id="title">Notes</div><div class="count" id="count"></div></div>
+  <ul id="notes"><li class="empty">Loading notes…</li></ul>
+  <div class="msg" id="msg" role="status"></div>
+</div>
+<script>
+(function () {
+  "use strict";
+  var PROTOCOL_VERSION = "2026-01-26";
+  var MAX_NOTES = 500;
+  var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  // ── MCP Apps bridge (hand-written JSON-RPC over postMessage) ──────────
+  var nextId = 1;
+  var pending = {};
+  function post(msg) { window.parent.postMessage(msg, "*"); }
+  function request(method, params) {
+    return new Promise(function (resolve, reject) {
+      var id = nextId++;
+      pending[id] = { resolve: resolve, reject: reject };
+      post({ jsonrpc: "2.0", id: id, method: method, params: params });
+    });
+  }
+  function notify(method, params) { post({ jsonrpc: "2.0", method: method, params: params || {} }); }
+  var handlers = {};
+  window.addEventListener("message", function (e) {
+    if (e.source !== window.parent) return;          // only the host may talk to us
+    var m = e.data;
+    if (!m || typeof m !== "object" || m.jsonrpc !== "2.0") return;
+    if (m.method === undefined && m.id !== undefined) {   // a response to one of our requests
+      var p = pending[m.id];
+      if (!p) return;
+      delete pending[m.id];
+      if (m.error) p.reject(new Error(String(m.error.message || "error"))); else p.resolve(m.result);
+      return;
+    }
+    if (typeof m.method !== "string") return;
+    if (m.id !== undefined) {                             // a request from the host
+      if (m.method === "ping" || m.method === "ui/resource-teardown") post({ jsonrpc: "2.0", id: m.id, result: {} });
+      else post({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "Method not found" } });
+      return;
+    }
+    var h = handlers[m.method];
+    if (h) h(m.params || {});
+  });
+  var lastHeight = 0;
+  function reportSize() {
+    var height = Math.ceil(document.documentElement.getBoundingClientRect().height);
+    if (height === lastHeight || height === 0) return;
+    lastHeight = height;
+    notify("ui/notifications/size-changed", { width: Math.ceil(document.documentElement.getBoundingClientRect().width), height: height });
+  }
+  function applyContext(ctx) {
+    if (ctx && (ctx.theme === "dark" || ctx.theme === "light")) document.documentElement.setAttribute("data-theme", ctx.theme);
+  }
+
+  // ── Notes ─────────────────────────────────────────────────────────────
+  var el = {
+    title: document.getElementById("title"), count: document.getElementById("count"),
+    notes: document.getElementById("notes"), msg: document.getElementById("msg")
+  };
+  var state = { notes: [], total: 0, query: null, addedId: null };
+
+  function say(text, kind) { el.msg.textContent = text; el.msg.setAttribute("data-kind", kind || "info"); reportSize(); }
+  function render() {
+    el.title.textContent = state.query ? "Notes: \u201c" + state.query + "\u201d" : "Notes";
+    el.count.textContent = state.query ? state.notes.length + " of " + state.total : state.total === 1 ? "1 note" : state.total + " notes";
+    el.notes.replaceChildren();
+    if (state.notes.length === 0) {
+      var empty = document.createElement("li");
+      empty.className = "empty";
+      empty.textContent = state.query ? "No notes match." : "No notes yet.";
+      el.notes.appendChild(empty);
+    }
+    state.notes.forEach(function (note) {
+      var li = document.createElement("li");
+      if (note.id === state.addedId) li.className = "added";
+      var body = document.createElement("div");
+      body.className = "body";
+      if (note.title) {
+        var t = document.createElement("div");
+        t.className = "ntitle";
+        t.textContent = note.title;
+        body.appendChild(t);
+      }
+      var text = document.createElement("div");
+      text.className = "ntext";
+      text.textContent = note.text;
+      body.appendChild(text);
+      var date = document.createElement("div");
+      date.className = "ndate";
+      date.textContent = note.created_at.slice(0, 16).replace("T", " ");
+      body.appendChild(date);
+      var del = document.createElement("button");
+      del.type = "button";
+      del.className = "delete";
+      del.textContent = "Delete";
+      del.setAttribute("data-id", note.id);
+      del.setAttribute("aria-label", "Delete note" + (note.title ? " " + note.title : ""));
+      del.addEventListener("click", function () { remove(note.id, del); });
+      li.appendChild(body);
+      li.appendChild(del);
+      el.notes.appendChild(li);
+    });
+    reportSize();
+  }
+  function cleanNotes(raw) {
+    if (!Array.isArray(raw)) return null;
+    var out = [];
+    for (var i = 0; i < raw.length && out.length < MAX_NOTES; i++) {
+      var x = raw[i];
+      if (!x || typeof x !== "object" || typeof x.id !== "string" || !UUID_RE.test(x.id)) continue;
+      if (typeof x.text !== "string" || x.text.length === 0) continue;
+      out.push({
+        id: x.id,
+        title: typeof x.title === "string" ? x.title.slice(0, 120) : "",
+        text: x.text.slice(0, 2000),
+        created_at: typeof x.created_at === "string" ? x.created_at.slice(0, 40) : ""
+      });
+    }
+    return out;
+  }
+  function load(data) {
+    if (!data || typeof data !== "object") return false;
+    var notes = cleanNotes(data.notes);
+    if (!notes) return false;
+    state.notes = notes;
+    state.total = typeof data.total === "number" && data.total >= notes.length ? Math.floor(data.total) : notes.length;
+    state.query = typeof data.query === "string" && data.query.length > 0 ? data.query.slice(0, 200) : null;
+    state.addedId = typeof data.added_id === "string" ? data.added_id : null;
+    render();
+    return true;
+  }
+  function resultText(result) {
+    var parts = [];
+    var content = result && Array.isArray(result.content) ? result.content : [];
+    for (var i = 0; i < content.length; i++) if (content[i] && content[i].type === "text") parts.push(String(content[i].text));
+    return parts.join(" ").slice(0, 300);
+  }
+
+  function remove(id, button) {
+    button.disabled = true;
+    say("Deleting…");
+    request("tools/call", { name: "delete_note", arguments: { id: id } }).then(function (result) {
+      if (result && result.isError) { say(resultText(result) || "Could not delete.", "error"); button.disabled = false; return; }
+      var query = state.query;
+      if (!load(result && result.structuredContent)) {
+        state.notes = state.notes.filter(function (n) { return n.id !== id; });
+        state.total = Math.max(0, state.total - 1);
+        render();
+      } else if (query) {
+        // The delete result lists every note: keep the card's filter.
+        state.query = query;
+        var q = query.toLowerCase();
+        state.notes = state.notes.filter(function (n) { return n.text.toLowerCase().indexOf(q) >= 0 || n.title.toLowerCase().indexOf(q) >= 0; });
+        render();
+      }
+      say("Deleted.", "ok");
+    }, function (err) {
+      say("Could not delete: " + String(err && err.message ? err.message : err).slice(0, 200), "error");
+      button.disabled = false;
+    });
+  }
+
+  handlers["ui/notifications/tool-result"] = function (result) {
+    if (result && result.isError) { say(resultText(result) || "The notes could not be shown.", "error"); return; }
+    load(result && result.structuredContent);
+  };
+  handlers["ui/notifications/host-context-changed"] = applyContext;
+
+  request("ui/initialize", {
+    appInfo: { name: "engine-examples-notes", version: "1.0.0" },
+    appCapabilities: {},
+    protocolVersion: PROTOCOL_VERSION
+  }).then(function (result) {
+    applyContext(result && result.hostContext);
+    notify("ui/notifications/initialized", {});
+    reportSize();
+    if (typeof ResizeObserver === "function") new ResizeObserver(reportSize).observe(document.documentElement);
+  }, function () { say("Could not connect to the host.", "error"); });
+})();
+</script>
+</body>
+</html>

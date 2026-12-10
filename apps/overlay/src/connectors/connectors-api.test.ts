@@ -6,7 +6,7 @@ import { test, expect, spyOn } from "bun:test";
 import {
   listConnectors, addConnector, updateConnector, deleteConnector, previewClaudeDesktopImport,
   confirmClaudeDesktopImport, startOAuth, callAppTool, openLink, listCatalog, addFromCatalog, type ConnectorsApiDeps,
-  APP_CALL_TIMEOUT_MS, OAUTH_START_TIMEOUT_MS, CATALOG_ADD_TIMEOUT_MS,
+  APP_CALL_TIMEOUT_MS, OAUTH_START_TIMEOUT_MS, CATALOG_ADD_TIMEOUT_MS, CHECK_TIMEOUT_MS, checkConnector,
   type CatalogEntryView, type ConnectorView, type ImportCandidate,
 } from "./connectors-api.js";
 
@@ -223,4 +223,30 @@ test("addFromCatalog: POSTs params and secrets to /connectors/catalog/:id/add; 2
   const dup = deps(() => json(409, { error: "already_added" }));
   expect(await addFromCatalog(dup.d, "github")).toMatchObject({ kind: "rejected", status: 409, error: "already_added" });
   expect(JSON.parse(String(dup.calls[0]!.init!.body))).toEqual({});
+});
+
+test("checkConnector: POST /connectors/:id/check with a timeout above the daemon's 20 s check deadline; parses error_kind and checked_at", async () => {
+  expect(CHECK_TIMEOUT_MS).toBeGreaterThan(20_000);
+  const view: ConnectorView = {
+    id: "files", name: "Files", enabled: true, source: "manual", status: "error", error: "spawn npx ENOENT",
+    error_kind: "not_installed", checked_at: 1_800_000_000_000, transport: { type: "stdio", command: "npx", args: [] }, tools: [],
+  };
+  const delays: number[] = [];
+  const realSetTimeout = globalThis.setTimeout;
+  const spy = spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+    delays.push(ms ?? 0);
+    return realSetTimeout(fn, ms);
+  }) as typeof setTimeout);
+  let r;
+  const { d, calls } = deps(() => json(200, { connector: view }));
+  try {
+    d.timeoutMs = 8000;
+    r = await checkConnector(d, "files");
+  } finally {
+    spy.mockRestore();
+  }
+  expect(delays).toEqual([CHECK_TIMEOUT_MS]);
+  expect(calls[0]!.url).toBe("http://127.0.0.1:7777/connectors/files/check");
+  expect(calls[0]!.init!.method).toBe("POST");
+  expect(r).toEqual({ kind: "ok", data: view });
 });

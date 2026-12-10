@@ -38,6 +38,12 @@ import { VoiceHub, voiceHubOptionsFromEnv } from "./voice/hub.js";
 import { ReplyTap, type ReplyTextEvent } from "./voice/reply-tap.js";
 import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
+/**
+ * Bun.serve idleTimeout (seconds). Must exceed every HTTP route's own worst case, the longest
+ * being POST /connectors/apps/call (APP_CALL_DEADLINE_MS = 45 s). Bun caps it at 255.
+ */
+export const DAEMON_HTTP_IDLE_TIMEOUT_S = 60;
+
 export const DAEMON_HOST = "127.0.0.1"; // loopback only (ADR-0003 p.3)
 export const DAEMON_PORT = 7777;
 
@@ -231,6 +237,9 @@ export function startDaemon(
   const server = Bun.serve<SocketData>({
     hostname: DAEMON_HOST,
     port,
+    // Bun drops an HTTP request idle for longer than its default 10 s; the slow /connectors routes
+    // (apps/call up to 45 s, check 20 s, oauth/start 15 s) must outlive their own deadlines.
+    idleTimeout: DAEMON_HTTP_IDLE_TIMEOUT_S,
     fetch(req, server) {
       const url = new URL(req.url);
       // DNS-rebinding guard: only 127.0.0.1 and localhost with the bound port are

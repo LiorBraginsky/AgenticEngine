@@ -108,6 +108,9 @@ code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: va
 #connectors-root .cx-transport,
 #connectors-root .cx-field-label,
 #connectors-root .cx-note,
+#connectors-root .cx-hint,
+#connectors-root .cx-checked,
+#connectors-root .cx-summary,
 #connectors-root .cx-empty { color: var(--muted); }
 #connectors-root .cx-catalog-entry { border-color: var(--border); }
 #connectors-root .cx-error,

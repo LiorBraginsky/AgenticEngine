@@ -2,7 +2,7 @@
  * Connectors panel — DOM tests (happy-dom) against a scripted fake daemon (fetchFn).
  */
 import { test, expect, afterEach } from "bun:test";
-import { mountConnectorsPanel, parseArgLines, type ConnectorsPanel } from "./panel.js";
+import { ERROR_HINTS, describeChecked, mountConnectorsPanel, parseArgLines, summarize, type ConnectorsPanel } from "./panel.js";
 import type { CatalogEntryView, ConnectorView, ImportCandidate } from "./connectors-api.js";
 
 interface Req { method: string; path: string; body: unknown }
@@ -45,10 +45,10 @@ function fakeDaemon(routes: Record<string, (r: Req) => Response> = {}) {
 let panel: ConnectorsPanel | undefined;
 afterEach(() => { panel?.destroy(); panel = undefined; document.body.replaceChildren(); });
 
-function mount(daemon: ReturnType<typeof fakeDaemon>): HTMLElement {
+function mount(daemon: ReturnType<typeof fakeDaemon>, extra: { now?: () => number; scheduleSettle?: (fn: () => void) => () => void } = {}): HTMLElement {
   const el = document.createElement("div");
   document.body.appendChild(el);
-  panel = mountConnectorsPanel(el, { api: daemon.api });
+  panel = mountConnectorsPanel(el, { api: daemon.api, ...extra });
   return el;
 }
 
@@ -370,4 +370,145 @@ test("catalog: an engine without the catalog route says so", async () => {
   q<HTMLButtonElement>(el, ".cx-catalog-open").click();
   await waitFor(() => el.querySelector(".cx-catalog-list .cx-empty") !== null);
   expect(q(el, ".cx-catalog-list .cx-empty").textContent).toBe("The catalog is not available from this engine.");
+});
+
+// ── Health: why it fails, when it was checked, Check again ──────────────
+
+test("describeChecked and summarize", () => {
+  const t = 1_800_000_000_000;
+  expect(describeChecked(t, t + 20_000)).toBe("checked just now");
+  expect(describeChecked(t, t + 5 * 60_000)).toBe("checked 5 min ago");
+  expect(describeChecked(t, t + 3 * 3_600_000)).toBe("checked 3 h ago");
+  expect(describeChecked(t, t + 4 * 86_400_000)).toBe("checked 4 d ago");
+  expect(describeChecked(t + 5000, t)).toBe("checked just now"); // clock skew never goes negative
+  const off = { ...weather, enabled: false, status: "disabled" as const };
+  expect(summarize([weather, { ...weather, status: "error" }, { ...weather, status: "needs_auth" }, off])).toBe("1 ready · 1 needs sign-in · 1 not working");
+  expect(summarize([off])).toBe("");
+});
+
+test("an error row shows the daemon's reason, what to do about it (by error_kind), and when it was checked", async () => {
+  const t = 1_800_000_000_000;
+  const d = fakeDaemon();
+  d.state.connectors = [{ ...weather, status: "error", error: "spawn npx ENOENT", error_kind: "not_installed", checked_at: t - 120_000, tools: [] }];
+  const el = mount(d, { now: () => t });
+  await waitFor(() => el.querySelector(".cx-connector") !== null);
+  const row = q<HTMLElement>(el, ".cx-connector");
+  expect(q(row, ".cx-error").textContent).toBe("spawn npx ENOENT");
+  expect(q(row, ".cx-hint").textContent).toBe(ERROR_HINTS["not_installed"]!);
+  expect(q(row, ".cx-checked").textContent).toBe("checked 2 min ago");
+  expect(q(row, ".cx-check").textContent).toBe("Check again");
+  expect(q(el, ".cx-summary").textContent).toBe("1 not working");
+});
+
+test("an unknown error_kind (a newer daemon) falls back to the generic hint; needs_auth shows the sign-in hint, not the raw error", async () => {
+  const d = fakeDaemon();
+  d.state.connectors = [
+    { ...weather, status: "error", error: "x", error_kind: "some_future_kind" },
+    { ...weather, id: "notion", name: "Notion", status: "needs_auth", error: "sign-in required", error_kind: "auth" },
+  ];
+  const el = mount(d);
+  await waitFor(() => el.querySelectorAll(".cx-connector").length === 2);
+  expect(q(el, '.cx-connector[data-id="weather"] .cx-hint').textContent).toBe(ERROR_HINTS["server"]!);
+  const n = q<HTMLElement>(el, '.cx-connector[data-id="notion"]');
+  expect(n.querySelector(".cx-error")).toBeNull();
+  expect(q(n, ".cx-hint").textContent).toBe(ERROR_HINTS["auth"]!);
+});
+
+test("Check again posts /check, shows Checking… meanwhile, then re-renders the row from the reply and says the result", async () => {
+  let release: (r: Response) => void = () => {};
+  const d = fakeDaemon({ "POST /connectors/weather/check": () => new Promise<Response>((r) => { release = r; }) as unknown as Response });
+  d.state.connectors = [{ ...weather, status: "error", error: "connection closed", error_kind: "closed" }];
+  const el = mount(d);
+  await waitFor(() => el.querySelector(".cx-check") !== null);
+  const btn = q<HTMLButtonElement>(el, ".cx-check");
+  btn.click();
+  await waitFor(() => d.reqs.some((r) => r.method === "POST"));
+  expect(btn.disabled).toBe(true);
+  expect(btn.textContent).toBe("Checking…");
+  release(json(200, { connector: weather }));
+  await waitFor(() => q(el, ".cx-state").textContent === "Ready");
+  expect(el.querySelector(".cx-hint")).toBeNull();
+  expect(status(el)).toBe("Weather is working: 2 tools.");
+  expect(q(el, ".cx-check").textContent).toBe("Check");
+});
+
+test("Check again that is still failing says so; a failed request restores the row", async () => {
+  const d = fakeDaemon({
+    "POST /connectors/weather/check": () => json(200, { connector: { ...weather, status: "error", error: "fetch failed", error_kind: "network" } }),
+  });
+  d.state.connectors = [{ ...weather, status: "error", error: "x", error_kind: "server" }];
+  const el = mount(d);
+  await waitFor(() => el.querySelector(".cx-check") !== null);
+  q<HTMLButtonElement>(el, ".cx-check").click();
+  await waitFor(() => status(el) === "Weather is not working.");
+  expect(q(el, ".cx-hint").textContent).toBe(ERROR_HINTS["network"]!);
+
+  const d2 = fakeDaemon({ "POST /connectors/weather/check": () => json(404, { error: "not_found" }) });
+  d2.state.connectors = [{ ...weather, status: "error", error: "x" }];
+  panel?.destroy();
+  document.body.replaceChildren();
+  const el2 = mount(d2);
+  await waitFor(() => el2.querySelector(".cx-check") !== null);
+  q<HTMLButtonElement>(el2, ".cx-check").click();
+  await waitFor(() => q<HTMLButtonElement>(el2, ".cx-check").textContent === "Check again" && !q<HTMLButtonElement>(el2, ".cx-check").disabled && d2.reqs.some((r) => r.method === "POST"));
+  expect(q<HTMLElement>(el2, ".cx-status").dataset.kind).toBe("error");
+});
+
+test("no Check button for a disabled or connecting connector", async () => {
+  const d = fakeDaemon();
+  d.state.connectors = [{ ...weather, status: "connecting" }, { ...files }];
+  const el = mount(d, { scheduleSettle: () => () => {} });
+  await waitFor(() => el.querySelectorAll(".cx-connector").length === 2);
+  expect(el.querySelector(".cx-check")).toBeNull();
+});
+
+/** A manual settle scheduler: the test decides when a scheduled re-list runs. */
+function manualSettle() {
+  const queue: Array<() => void> = [];
+  return {
+    queue,
+    schedule: (fn: () => void) => {
+      queue.push(fn);
+      return () => { const i = queue.indexOf(fn); if (i >= 0) queue.splice(i, 1); };
+    },
+    runNext: () => queue.shift()?.(),
+  };
+}
+
+test("while a connector is connecting the panel re-lists until it settles, then schedules nothing more", async () => {
+  const d = fakeDaemon();
+  const settle = manualSettle();
+  d.state.connectors = [{ ...weather, status: "connecting" }];
+  const el = mount(d, { scheduleSettle: settle.schedule });
+  await waitFor(() => settle.queue.length === 1);
+  settle.runNext();
+  await waitFor(() => d.reqs.filter((r) => r.method === "GET").length === 2 && settle.queue.length === 1);
+  d.state.connectors = [weather];
+  settle.runNext();
+  await waitFor(() => q(el, ".cx-state").textContent === "Ready");
+  expect(settle.queue).toHaveLength(0);
+});
+
+test("the settle re-list is bounded: a connector stuck connecting is re-listed at most 10 times", async () => {
+  const d = fakeDaemon();
+  const settle = manualSettle();
+  d.state.connectors = [{ ...weather, status: "connecting" }];
+  mount(d, { scheduleSettle: settle.schedule });
+  for (let i = 1; i <= 10; i++) {
+    await waitFor(() => settle.queue.length === 1 && d.reqs.filter((r) => r.method === "GET").length === i);
+    settle.runNext();
+  }
+  await waitFor(() => d.reqs.filter((r) => r.method === "GET").length === 11);
+  expect(settle.queue).toHaveLength(0);
+});
+
+test("destroy cancels a scheduled re-list", async () => {
+  const d = fakeDaemon();
+  const settle = manualSettle();
+  d.state.connectors = [{ ...weather, status: "connecting" }];
+  mount(d, { scheduleSettle: settle.schedule });
+  await waitFor(() => settle.queue.length === 1);
+  panel?.destroy();
+  panel = undefined;
+  expect(settle.queue).toHaveLength(0);
 });

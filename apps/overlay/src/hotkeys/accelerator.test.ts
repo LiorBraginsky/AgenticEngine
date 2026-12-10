@@ -39,6 +39,14 @@ describe("recording a hotkey from a key press", () => {
     expect(acceleratorFromKey(key("IntlBackslash", { altKey: true }))).toEqual({ kind: "invalid", reason: "That key can't be a shortcut." });
   });
 
+  test("PageUp, PageDown and F-keys may stand alone (they type no text)", () => {
+    expect(acceleratorFromKey(key("PageUp"))).toEqual({ kind: "ok", accelerator: "PageUp" });
+    expect(acceleratorFromKey(key("PageDown", { shiftKey: true }))).toEqual({ kind: "ok", accelerator: "Shift+PageDown" });
+    expect(acceleratorFromKey(key("F13"))).toEqual({ kind: "ok", accelerator: "F13" });
+    expect(acceleratorFromKey(key("Home"))).toEqual({ kind: "invalid", reason: "Hold ⌘, ⌃ or ⌥ with the key." });
+    expect(formatAccelerator("PageUp")).toBe("PgUp");
+  });
+
   test("Escape alone cancels recording", () => {
     expect(acceleratorFromKey(key("Escape"))).toEqual({ kind: "cancel" });
   });

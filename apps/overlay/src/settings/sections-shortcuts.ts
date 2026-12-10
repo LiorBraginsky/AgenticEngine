@@ -23,20 +23,12 @@ function recorder(id: HotkeyId, value: string, cb: Callbacks, problem: HTMLEleme
     attrs: { type: "button", name: `hotkey-${id}`, "data-hotkey": id, "aria-label": `Change shortcut, now ${formatAccelerator(value)}` },
   });
   let recording = false;
-  const stop = (): void => {
-    recording = false;
-    b.classList.remove("recording");
-    b.textContent = formatAccelerator(value);
-  };
-  b.addEventListener("click", () => {
-    recording = true;
-    problem.textContent = "";
-    b.classList.add("recording");
-    b.textContent = RECORDING_TEXT;
-  });
-  b.addEventListener("blur", () => { if (recording) stop(); });
-  b.addEventListener("keydown", (e: KeyboardEvent) => {
+  // WebKit (the macOS webview) does not focus a button on click, so its own keydown never fires
+  // (live test 2026-12-10: "record new hotkey" did nothing). While recording, keys are read on the
+  // whole document, in the capture phase, before the window's own shortcuts (⌘1…⌘8) see them.
+  const onKey = (e: KeyboardEvent): void => {
     if (!recording) return;
+    if (!b.isConnected) return stop(); // the section was re-rendered under us
     e.preventDefault();
     e.stopPropagation();
     const r = acceleratorFromKey(e);
@@ -46,9 +38,25 @@ function recorder(id: HotkeyId, value: string, cb: Callbacks, problem: HTMLEleme
       problem.textContent = r.reason;
       return;
     }
-    recording = false;
+    stop();
     cb.edit((d) => { d.hotkeys = { ...DEFAULT_HOTKEYS, ...d.hotkeys, [id]: r.accelerator }; });
+  };
+  const stop = (): void => {
+    recording = false;
+    b.ownerDocument.removeEventListener("keydown", onKey, true);
+    b.classList.remove("recording");
+    b.textContent = formatAccelerator(value);
+  };
+  b.addEventListener("click", () => {
+    if (recording) return;
+    recording = true;
+    problem.textContent = "";
+    b.classList.add("recording");
+    b.textContent = RECORDING_TEXT;
+    b.focus();
+    b.ownerDocument.addEventListener("keydown", onKey, true);
   });
+  b.addEventListener("blur", () => { if (recording) stop(); });
   return b;
 }
 
@@ -57,17 +65,15 @@ const USAGE_OPTIONS = USAGE_MODES.map((m) => ({ value: m, label: USAGE_LABELS[m]
 export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbacks): HTMLElement {
   const current = { ...DEFAULT_HOTKEYS, ...draft.hotkeys };
   const usage = draft.usage ?? DEFAULT_USAGE;
-  // Voice only, but voice is off or its hotkey is not in use (the shell said why): the shell
-  // binds the palette hotkey too (hotkeys.rs palette_wanted + fallback).
-  const voiceUnusable = !draft.voice.enabled || ui.hotkeyNotes.voice !== undefined;
-  const inUse = usage === "voice" && voiceUnusable ? ["palette", "voice"] : hotkeysFor(usage);
+  // The shell binds the palette hotkey whatever the mode (hotkeys.rs): only voice can be off.
+  const inUse: HotkeyId[] = ["palette", ...hotkeysFor(usage).filter((id) => id !== "palette")];
   // Only the mode: voice on/off stays its own switch here (Voice tab), so trying modes and
   // switching back never leaves voice on. With voice off, the shell keeps ⌘⇧Space bound.
   const use = select("usage", USAGE_OPTIONS, usage, (v) => {
     const u = parseUsage(v);
     if (u !== undefined) cb.edit((d) => { d.usage = u; });
   });
-  const useField = field("Use", use, "Which shortcuts are on: the command window, voice, or both.");
+  const useField = field("Use", use, "Whether the voice shortcut is on. The command window shortcut always works.");
   const rows = ROWS.map((row) => {
     const problem = h("span", { className: "hint error", attrs: { "data-hotkey-problem": row.id } });
     const note = ui.hotkeyNotes[row.id];

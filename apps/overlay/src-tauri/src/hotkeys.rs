@@ -6,13 +6,14 @@
 //! hand the shell an arbitrary shortcut. The file is still untrusted input here: anything
 //! missing, oversized or unparsable falls back to the default.
 //!
-//! `usage` (onboarding ONB-04) says which of the two the user wants: "keyboard" binds only the
-//! palette hotkey, "voice" only the voice hotkey, "both" (the default, and anything unknown) both.
+//! `usage` (onboarding ONB-04) says whether the user wants the voice hotkey: "keyboard" binds no
+//! voice hotkey, "voice" and "both" (the default, and anything unknown) bind it.
 //!
-//! The user is never left without a hotkey: the palette hotkey, when wanted, keeps the previous one
-//! (then the default) if a new one cannot be registered (another app owns it); in voice-only mode
-//! the palette hotkey is bound after all if the voice hotkey cannot be. A voice hotkey that cannot
-//! be registered is simply off.
+//! The palette hotkey is ALWAYS bound, whatever `usage` says: the user is never left without a
+//! way in. (Live test 2026-12-10: voice-only released it, the voice hotkey registered but never
+//! fired on Lior's Mac, and no hotkey opened anything.) It keeps the previous one
+//! (then the default) if a new one cannot be registered. A voice hotkey that cannot be registered
+//! is simply off.
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -22,7 +23,9 @@ use tauri::Manager;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 pub const DEFAULT_PALETTE: &str = "CommandOrControl+Shift+Space";
-pub const DEFAULT_VOICE: &str = "Alt+Shift+Space";
+/// PageUp alone (Lior, 2026-12-10). On a MacBook keyboard that is fn+↑. Keep in step with the
+/// daemon schema DEFAULT_HOTKEYS and the overlay settings/types.ts.
+pub const DEFAULT_VOICE: &str = "PageUp";
 const MAX_LEN: usize = 64;
 
 /// Which hotkeys the user wants (settings.json `usage`, daemon schema USAGE_MODES).
@@ -41,9 +44,6 @@ impl Usage {
             _ => Usage::Both,
         }
     }
-    pub fn palette(self) -> bool {
-        self != Usage::Voice
-    }
     pub fn voice(self) -> bool {
         self != Usage::Keyboard
     }
@@ -54,8 +54,8 @@ pub struct Wanted {
     pub palette: String,
     pub voice: String,
     pub usage: Usage,
-    /// settings.json `voice.enabled` (default off). Voice only with voice off cannot be used, so
-    /// the palette hotkey is bound instead.
+    /// settings.json `voice.enabled` (default off). Read for completeness; the palette hotkey is
+    /// bound either way.
     pub voice_enabled: bool,
 }
 
@@ -144,19 +144,11 @@ fn problem(accelerator: &str, p: &'static str) -> Option<Problem> {
     Some(Problem { accelerator: accelerator.to_string(), problem: p })
 }
 
-/// Whether the palette hotkey should be bound: whenever the usage has it, and in voice-only mode
-/// when the voice hotkey cannot be used (it does not parse, or voice is off), so the user always
-/// has a way in. (A voice hotkey refused by another app is handled after registering.)
-fn palette_wanted(usage: Usage, voice_hotkey_valid: bool, voice_enabled: bool) -> bool {
-    usage.palette() || !voice_hotkey_valid || !voice_enabled
-}
-
 /// Read settings.json and bind what it asks for. Safe to call again at any time.
 ///
 /// Both changing hotkeys are released before either is registered, so swapping the two keys
-/// works in one go. When the palette hotkey is wanted it is never left unbound: if the wanted one
-/// is refused, the old one (then the default) is taken back. Voice only binds the palette hotkey
-/// after all when the voice hotkey is invalid or refused, so the user always has a way in.
+/// works in one go. The palette hotkey is never left unbound: if the wanted one is refused, the
+/// old one (then the default) is taken back.
 pub fn apply(app: &tauri::AppHandle) -> Status {
     let state = app.state::<Hotkeys>();
     let _serial = state.applying.lock().unwrap_or_else(|p| p.into_inner());
@@ -177,20 +169,17 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
             status.voice = problem(&wanted.voice, "invalid");
         }
     }
-    let palette_on = palette_wanted(wanted.usage, voice_want.is_some(), wanted.voice_enabled);
-    // Report an invalid palette hotkey only when it is meant to be in use.
-    if palette_on && palette_want.is_none() {
+    if palette_want.is_none() {
         status.palette = problem(&wanted.palette, "invalid");
     }
-    if palette_on && voice_want.is_some() && voice_want == palette_want {
+    if voice_want.is_some() && voice_want == palette_want {
         // Two hotkeys on one key (only a hand-edited file: the daemon refuses it): the palette wins.
         voice_want = None;
         status.voice = problem(&wanted.voice, "taken");
     }
 
-    // Release what changes. An invalid wanted palette keeps the current one bound; a palette
-    // hotkey the usage does not want is released.
-    let palette_target = if palette_on { palette_want.or(palette_now) } else { None };
+    // Release what changes. An invalid wanted palette keeps the current one bound.
+    let palette_target = palette_want.or(palette_now);
     if let Some(p) = palette_now.filter(|p| Some(*p) != palette_target) {
         let _ = gs.unregister(p);
     }
@@ -217,7 +206,7 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
     };
 
     let mut palette = palette_now.filter(|p| Some(*p) == palette_target);
-    if palette.is_none() && palette_on {
+    if palette.is_none() {
         palette = bind_palette(&[palette_target, palette_now, DEFAULT_PALETTE.parse().ok()], &mut status);
     }
 
@@ -237,11 +226,6 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
                 }
             }
         }
-    }
-
-    // Voice only, but another app owns the voice hotkey: bind the palette hotkey after all.
-    if palette.is_none() && voice.is_none() && !palette_on {
-        palette = bind_palette(&[palette_want, DEFAULT_PALETTE.parse().ok()], &mut status);
     }
 
     if let Ok(mut b) = state.bound.lock() {
@@ -297,19 +281,6 @@ mod tests {
     }
 
     #[test]
-    fn palette_hotkey_is_wanted_unless_voice_only_works() {
-        // Keyboard and Both always want it.
-        for (valid, enabled) in [(true, true), (true, false), (false, true), (false, false)] {
-            assert!(palette_wanted(Usage::Keyboard, valid, enabled));
-            assert!(palette_wanted(Usage::Both, valid, enabled));
-        }
-        // Voice only: released only when the voice hotkey is usable.
-        assert!(!palette_wanted(Usage::Voice, true, true));
-        assert!(palette_wanted(Usage::Voice, false, true), "invalid voice hotkey");
-        assert!(palette_wanted(Usage::Voice, true, false), "voice is off");
-    }
-
-    #[test]
     fn usage_picks_which_hotkeys_are_bound() {
         let usage = |json: &str| wanted_from_json(Some(json)).usage;
         assert_eq!(usage(r#"{"usage":"keyboard"}"#), Usage::Keyboard);
@@ -319,9 +290,9 @@ mod tests {
         for other in [r#"{}"#, r#"{"usage":"Voice"}"#, r#"{"usage":1}"#, r#"{"usage":null}"#] {
             assert_eq!(usage(other), Usage::Both, "{other}");
         }
-        assert!(Usage::Keyboard.palette() && !Usage::Keyboard.voice());
-        assert!(!Usage::Voice.palette() && Usage::Voice.voice());
-        assert!(Usage::Both.palette() && Usage::Both.voice());
+        assert!(!Usage::Keyboard.voice());
+        assert!(Usage::Voice.voice());
+        assert!(Usage::Both.voice());
     }
 
     #[test]
@@ -362,5 +333,9 @@ mod tests {
         assert!(DEFAULT_VOICE.parse::<Shortcut>().is_ok());
         assert!("CommandOrControl+Shift+Period".parse::<Shortcut>().is_ok());
         assert!("Alt+Up".parse::<Shortcut>().is_ok());
+        // Keys the schema allows without a modifier (HOTKEY_BARE_KEYS).
+        for k in ["PageUp", "PageDown", "F1", "F13", "F20"] {
+            assert!(k.parse::<Shortcut>().is_ok(), "{k} does not parse");
+        }
     }
 }

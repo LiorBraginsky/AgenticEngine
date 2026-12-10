@@ -130,7 +130,7 @@ const PERMISSION_LABELS: Record<Permission, string> = { never: "Never", once: "A
 const PERMISSIONS: { key: "remember" | "prepare" | "speakFirst"; label: string; hint: string }[] = [
   { key: "remember", label: "Remember things from our chats", hint: "You can see and delete them in Memory." },
   { key: "prepare", label: "Prepare things in the background", hint: "Only when you set a trigger." },
-  { key: "speakFirst", label: "Speak first", hint: "Never during calls, Focus or screen sharing." },
+  { key: "speakFirst", label: "Speak first", hint: "Only for your rituals and reminders. Otherwise Engine shows a silent card." },
 ];
 
 export function proactivitySection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
@@ -147,8 +147,64 @@ export function proactivitySection(view: SettingsView, draft: EngineSettings, cb
     cb.edit((d) => { d.proactivity.quietHours.start = v; }, false), "time");
   const end = textInput("quiet-end", draft.proactivity.quietHours.end, (v) =>
     cb.edit((d) => { d.proactivity.quietHours.end = v; }, false), "time");
+  const place = select(
+    "private-place",
+    [{ value: "no", label: "No" }, { value: "yes", label: "Yes, I can be heard here" }],
+    draft.proactivity.privatePlace ? "yes" : "no",
+    (v) => cb.edit((d) => { d.proactivity.privatePlace = v === "yes"; }),
+  );
   return section("proactivity", "What Engine does on its own", [
     ...rows,
     field("Quiet hours", h("span", { className: "row quiet" }, [start, h("span", { className: "hint", text: "to" }), end]), "Engine never speaks first in these hours. No setting overrides that."),
+    field("This place is private", place, "Without headphones, Engine speaks first only where you marked the place private."),
+    speakFirstStatus(cb),
   ]);
+}
+
+const CHECK_MARK: Record<"clear" | "blocked" | "unknown", string> = { clear: "✓", blocked: "✕", unknown: "?" };
+const CHECK_NOTE: Record<"clear" | "blocked" | "unknown", string> = { clear: "OK now", blocked: "Not now", unknown: "Can't check on this Mac yet" };
+
+/**
+ * Speak-first readiness (spec proactivity-speak-first D3/D5): every check right now, "mute today"
+ * with Unmute, and the silenced triggers with Restore. Filled in after an async GET; Unmute and
+ * Restore go to the daemon (not through Save), so a stale form can't undo them.
+ */
+function speakFirstStatus(cb: Callbacks): HTMLElement | null {
+  const api = cb.proactive;
+  if (!api) return null;
+  const box = h("div", { className: "speak-first-status", attrs: { "data-proactive-status": "" } }, [h("span", { className: "hint", text: "Checking…" })]);
+  void api.status().then((s) => {
+    if (s === null) {
+      box.replaceChildren(h("span", { className: "hint", text: "Can't reach Engine to check." }));
+      return;
+    }
+    const kids: (Node | null)[] = [h("div", { className: "field-label", text: "Can Engine speak first right now?" })];
+    if (s.mutedUntil !== null) {
+      const unmute = h("button", { className: "ds-btn", text: "Unmute", attrs: { type: "button", "data-action": "unmute" } });
+      unmute.addEventListener("click", () => void api.unmute().then(() => api.reload()));
+      kids.push(h("div", { className: "row" }, [h("span", { className: "hint", text: "Muted for today." }), unmute]));
+    }
+    kids.push(
+      h("ul", { className: "checks" }, s.checks.map((c) =>
+        h("li", { attrs: { "data-check": c.id, "data-state": c.state } }, [
+          h("span", { className: `check-mark check-${c.state}`, text: CHECK_MARK[c.state] }),
+          h("span", { text: ` ${c.label}` }),
+          h("span", { className: "hint", text: ` · ${CHECK_NOTE[c.state]}` }),
+        ]))),
+    );
+    if (s.silenced.length > 0) {
+      kids.push(h("div", { className: "field-label", text: "Never speaks first for" }));
+      for (const t of s.silenced) {
+        const restore = h("button", { className: "ds-btn", text: "Restore", attrs: { type: "button", "data-action": "restore" } });
+        restore.addEventListener("click", () => void api.restore(t.key).then(() => api.reload()));
+        kids.push(h("div", { className: "row", attrs: { "data-silenced": t.key } }, [
+          h("span", { text: t.label || t.key }),
+          h("span", { className: "hint", text: t.why === "ignored" ? " (ignored twice)" : "" }),
+          restore,
+        ]));
+      }
+    }
+    box.replaceChildren(...kids.filter((k): k is Node => k !== null));
+  });
+  return box;
 }

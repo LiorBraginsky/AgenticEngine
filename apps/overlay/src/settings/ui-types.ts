@@ -1,3 +1,4 @@
+import type { ProactiveStatus } from "../proactive/api.js";
 import type { EngineSettings, HotkeyId } from "./types.js";
 
 export type ConnState = "connecting" | "connected" | "unreachable" | "unauthorized" | "no-token";
@@ -29,4 +30,16 @@ export interface Callbacks {
   copy(text: string): void;
   /** Store a key in the Keychain; the input is cleared whatever the outcome. */
   storeKey(name: string, provider: string, value: string): void;
+  /** Speak-first status and its daemon-side actions; absent in tests and without a token. */
+  proactive?: ProactiveSettingsCallbacks;
+}
+
+export interface ProactiveSettingsApi {
+  status(): Promise<ProactiveStatus | null>;
+  unmute(): Promise<boolean>;
+  restore(key: string): Promise<boolean>;
+}
+export interface ProactiveSettingsCallbacks extends ProactiveSettingsApi {
+  /** Load the settings again (after the daemon changed them). */
+  reload(): void;
 }

@@ -53,7 +53,6 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
   const actions = el("div", "proactive-actions");
   if (item.canSay && item.state !== "spoken") {
     const sayBtn = button("Say it", {
-      icon: "mic",
       onClick: () => {
         sayBtn.disabled = true;
         void h.event("say").then((r) => {

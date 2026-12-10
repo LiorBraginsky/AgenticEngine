@@ -348,3 +348,34 @@ function findXY(v: unknown): { x: number; y: number } | undefined {
   }
   return undefined;
 }
+
+describe("speak first, with permission (ADR-0022)", () => {
+  test("a trigger's card reaches the widget from the real daemon; Never for this is saved", async () => {
+    const e = await start({ settings: { proactivity: { speakFirst: "once" } } });
+    // A trigger source offers before the windows open: the main window's first poll picks it up.
+    const res = await fetch(`http://127.0.0.1:${e.port}/proactive/offer`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${e.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ trigger: { kind: "reminder", id: "c-1", label: "Call the bank" }, text: "You asked me to remind you to call the bank. It closes at six." }),
+    });
+    expect(res.status).toBe(202);
+    const widget = await e.open("widget", "widget.html");
+    await e.open("main", "index.html");
+    const card = widget.locator(".proactive-card");
+    await card.waitFor();
+    expect(await card.locator(".proactive-text").innerText()).toBe("You asked me to remind you to call the bank.");
+    expect(await card.locator(".proactive-kind").innerText()).toBe("Reminder · Call the bank");
+    // "Ask each time": a Say it button; nothing was spoken on its own (no voice session anyway).
+    await card.getByRole("button", { name: "Say it" }).waitFor();
+    await card.getByRole("button", { name: "Why?" }).click();
+    expect(await card.locator(".proactive-why").innerText()).toContain("ask each time");
+    await e.shot(widget, "speak-first-card");
+    await card.getByRole("button", { name: "Never for this" }).click();
+    await waitFor("the card to close", async () => ((await widget.locator(".proactive-card").count()) === 0 ? true : undefined));
+    await waitFor("Never for this saved", () => {
+      const p = settingsJson(e)["proactivity"] as { silenced?: unknown[] } | undefined;
+      return p?.silenced?.length === 1 ? true : undefined;
+    });
+    expect((settingsJson(e)["proactivity"] as { silenced: unknown[] }).silenced).toEqual([{ key: "reminder:c-1", label: "Call the bank", why: "never" }]);
+  }, T);
+});

@@ -1,0 +1,78 @@
+import { afterEach, expect, test } from "bun:test";
+import { proactivitySection } from "./sections-voice.js";
+import { sampleView } from "./fixtures.test-util.js";
+import type { ProactiveStatus } from "../proactive/api.js";
+import type { EngineSettings } from "./types.js";
+import type { Callbacks, ProactiveSettingsCallbacks } from "./ui-types.js";
+
+let host: HTMLElement | null = null;
+afterEach(() => { host?.remove(); host = null; });
+const tick = () => new Promise<void>((r) => setTimeout(r, 0));
+
+const status = (over: Partial<ProactiveStatus> = {}): ProactiveStatus => ({
+  level: "armed",
+  mutedUntil: null,
+  silenced: [],
+  checks: [
+    { id: "locked", state: "clear", label: "Mac is unlocked" },
+    { id: "focus", state: "unknown", label: "Focus / Do Not Disturb is off" },
+  ],
+  ...over,
+});
+
+function mount(s: ProactiveStatus | null, proactive = true) {
+  const view = sampleView();
+  const draft = view.settings;
+  const edits: EngineSettings[] = [];
+  const calls: string[] = [];
+  const api: ProactiveSettingsCallbacks = {
+    status: async () => s,
+    unmute: async () => { calls.push("unmute"); return true; },
+    restore: async (k) => { calls.push(`restore:${k}`); return true; },
+    reload: () => { calls.push("reload"); },
+  };
+  const cb: Callbacks = {
+    edit: (m) => { const d = structuredClone(draft); m(d); edits.push(d); },
+    undo: () => undefined, discard: () => undefined, copy: () => undefined, storeKey: () => undefined,
+    ...(proactive ? { proactive: api } : {}),
+  };
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  host.append(proactivitySection(view, draft, cb));
+  return { edits, calls };
+}
+
+test("'This place is private' saves privatePlace", () => {
+  const m = mount(status());
+  const sel = host!.querySelector<HTMLSelectElement>("select[name=private-place]")!;
+  sel.value = "yes";
+  sel.dispatchEvent(new window.Event("change", { bubbles: true }));
+  expect(m.edits.at(-1)?.proactivity.privatePlace).toBe(true);
+});
+
+test("readiness lists every check with its state; unknown says it can't be checked yet", async () => {
+  mount(status());
+  await tick();
+  expect(host!.querySelector("[data-check=locked]")?.getAttribute("data-state")).toBe("clear");
+  expect(host!.querySelector("[data-check=focus]")?.textContent).toContain("Can't check on this Mac yet");
+});
+
+test("Unmute and Restore go to the daemon, then the form reloads", async () => {
+  const m = mount(status({ mutedUntil: "2026-12-11T00:00:00.000Z", silenced: [{ key: "ritual:r1", label: "Evening close", why: "ignored" }] }));
+  await tick();
+  host!.querySelector<HTMLButtonElement>("[data-action=unmute]")!.click();
+  await tick();
+  host!.querySelector<HTMLButtonElement>("[data-silenced='ritual:r1'] [data-action=restore]")!.click();
+  await tick();
+  expect(m.calls).toEqual(["unmute", "reload", "restore:ritual:r1", "reload"]);
+  expect(host!.querySelector("[data-silenced='ritual:r1']")?.textContent).toContain("ignored twice");
+});
+
+test("no daemon: says so; no proactive api: no status block at all", async () => {
+  mount(null);
+  await tick();
+  expect(host!.querySelector("[data-proactive-status]")?.textContent).toBe("Can't reach Engine to check.");
+  host?.remove();
+  mount(status(), false);
+  expect(host!.querySelector("[data-proactive-status]")).toBeNull();
+});

@@ -103,7 +103,10 @@ Tests: `bun test` (~850), `bun run lint:strict`, `bun run typecheck`. See [[dev-
 - Decides whether the Engine may speak, show a card, or stay silent, from user permissions plus
   host signals (call in progress, Focus, screen sharing, quiet hours, headphones).
 - Also the **approval gate** for side effects: sending, posting, paying, deleting.
-- **Today:** nothing.
+- **Today:** speak first ([[specs/proactivity-speak-first]]): `packages/daemon/src/proactivity/`
+  decides spoken sentence vs silent card from the level, quiet hours, mute/silenced triggers and
+  host signals (fail closed; only screen lock is read on macOS so far). The approval gate for
+  connector tools lives in `connectors/` (ADR-0022 §5).
 
 ### 3.8 Presence — [[adr/0023-presence-layer]]
 - Character (3-4 presets), orb, or voice-only. Rendered by the host from engine state

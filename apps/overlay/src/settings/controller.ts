@@ -10,7 +10,7 @@
 import { loadSettings, saveSettings, storeKey, type SettingsApiDeps } from "./api.js";
 import { render, updateToast } from "./render.js";
 import type { EngineSettings, SettingsView } from "./types.js";
-import type { ConnState, UiState } from "./ui-types.js";
+import type { ConnState, ProactiveSettingsApi, UiState } from "./ui-types.js";
 import { mergeEdits } from "./merge.js";
 
 /** A choice (popup, switch, shortcut) is saved at once; typing waits for a pause. */
@@ -40,6 +40,8 @@ export interface SettingsControllerDeps {
   onConn?: (state: ConnState) => void;
   /** Injected in tests; real timers otherwise. */
   timers?: Timers;
+  /** Speak-first status, Unmute and Restore (proactive/api.ts). */
+  proactive?: ProactiveSettingsApi;
 }
 
 export interface SettingsController {
@@ -136,6 +138,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     storeKey(name: string, provider: string, value: string): void {
       void doStoreKey(name, provider, value);
     },
+    ...(deps.proactive ? { proactive: { ...deps.proactive, reload: () => void load() } } : {}),
     copy(text: string): void {
       const fn = deps.copy ?? ((t: string) => (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.resolve()));
       fn(text).catch(() => undefined);

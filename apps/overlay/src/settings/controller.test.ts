@@ -1,15 +1,37 @@
 /**
  * Settings controller + renderer (happy-dom). Fake fetch: GET returns the sample view,
- * PUT echoes the body back as the saved settings (or a scripted 400).
+ * PUT stores the body and echoes it back (or a scripted 400); GET returns what is stored. Fake timers: the
+ * autosave delay and the toast never run on the wall clock; `c.flush()` saves now.
  */
 import { test, expect, afterEach } from "bun:test";
-import { createSettingsController } from "./controller.js";
+import { createSettingsController, SAVE_DELAY_TYPING_MS, TOAST_MS, type Timers } from "./controller.js";
 import { sampleView } from "./fixtures.test-util.js";
 import { DOWNLOADS_NOTE, REPLY_LANGUAGE_NOTE } from "./sections-voice.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 
 type Put = { body: EngineSettings };
 let root: HTMLElement | null = null;
+
+/** Timers driven by the test: `run(ms)` fires every timer due within ms. */
+function fakeTimers() {
+  let now = 0;
+  let seq = 0;
+  const pending = new Map<number, { at: number; fn: () => void }>();
+  const t: Timers & { run(ms: number): void; count(): number } = {
+    set: (fn, ms) => { pending.set(++seq, { at: now + ms, fn }); return seq; },
+    clear: (h) => { pending.delete(h as number); },
+    run(ms) {
+      now += ms;
+      for (const [id, p] of [...pending].sort((a, b) => a[1].at - b[1].at)) {
+        if (p.at > now || !pending.has(id)) continue;
+        pending.delete(id);
+        p.fn();
+      }
+    },
+    count: () => pending.size,
+  };
+  return t;
+}
 afterEach(() => {
   root?.remove();
   root = null;
@@ -18,6 +40,7 @@ afterEach(() => {
 function setup(opts: { putStatus?: number; putIssues?: string[]; view?: SettingsView; onSaved?: (s: EngineSettings) => void } = {}) {
   const puts: Put[] = [];
   const view = opts.view ?? sampleView();
+  let stored = view; // GET returns what the last PUT stored, like the engine
   const fetchFn = (_url: string, init?: RequestInit): Promise<Response> => {
     if (init?.method === "PUT") {
       const body = JSON.parse(String(init.body)) as EngineSettings;
@@ -25,20 +48,23 @@ function setup(opts: { putStatus?: number; putIssues?: string[]; view?: Settings
       if (opts.putStatus === 400) {
         return Promise.resolve(new Response(JSON.stringify({ error: "invalid", issues: opts.putIssues ?? [] }), { status: 400 }));
       }
-      return Promise.resolve(new Response(JSON.stringify({ ...view, settings: body }), { status: 200 }));
+      stored = { ...view, settings: body };
+      return Promise.resolve(new Response(JSON.stringify(stored), { status: 200 }));
     }
-    return Promise.resolve(new Response(JSON.stringify(view), { status: 200 }));
+    return Promise.resolve(new Response(JSON.stringify(stored), { status: 200 }));
   };
   root = document.createElement("div");
   document.body.appendChild(root);
   const copied: string[] = [];
+  const timers = fakeTimers();
   const c = createSettingsController({
     api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 },
     root,
     copy: (t) => { copied.push(t); return Promise.resolve(); },
     onSaved: opts.onSaved,
+    timers,
   });
-  return { c, puts, copied, root };
+  return { c, puts, copied, root, timers };
 }
 
 function q<T extends Element>(r: HTMLElement, sel: string): T {
@@ -56,7 +82,6 @@ function type(r: HTMLElement, name: string, value: string): void {
   s.value = value;
   s.dispatchEvent(new window.Event("input") as unknown as Event);
 }
-const saveBtn = (r: HTMLElement) => q<HTMLButtonElement>(r, "[data-action=save]");
 
 async function loaded(): Promise<ReturnType<typeof setup>> {
   const s = setup();
@@ -64,18 +89,101 @@ async function loaded(): Promise<ReturnType<typeof setup>> {
   return s;
 }
 
-/** Click Save and wait (bounded) until the controller leaves the saving state. */
-async function clickSave(r: HTMLElement): Promise<void> {
-  saveBtn(r).click();
-  for (let i = 0; i < 50 && saveBtn(r).textContent === "Saving…"; i++) await new Promise((res) => setTimeout(res, 0));
-  expect(saveBtn(r).textContent).toBe("Save");
+/** Let the fake fetch promises settle (bounded, no wall-clock sleep). */
+async function settle(c: { flush(): Promise<void> }): Promise<void> {
+  await c.flush();
 }
 
-test("Save is disabled until something changes", async () => {
-  const { root: r } = await loaded();
-  expect(saveBtn(r).disabled).toBe(true);
-  change(r, "replyLanguage", "uk");
-  expect(saveBtn(r).disabled).toBe(false);
+const toastText = (r: HTMLElement) => r.querySelector<HTMLElement>("[data-toast]")?.textContent ?? "";
+
+test("there is no Save or Revert: a choice is saved on its own, with Saved · Undo", async () => {
+  const s = await loaded();
+  expect(s.root.querySelector("[data-action=save], [data-action=revert]")).toBeNull();
+  change(s.root, "replyLanguage", "uk");
+  s.timers.run(0);
+  await settle(s.c);
+  expect(s.puts).toHaveLength(1);
+  expect(s.puts[0]!.body.voice.replyLanguage).toBe("uk");
+  expect(toastText(s.root)).toContain("Saved");
+  expect(s.root.querySelector("[data-toast] [data-action=undo]")).not.toBeNull();
+  // The confirmation fades on its own.
+  s.timers.run(TOAST_MS);
+  expect(s.root.querySelector<HTMLElement>("[data-toast]")!.hidden).toBe(true);
+});
+
+test("typing is saved once, after a pause, and keeps focus in the field", async () => {
+  const s = await loaded();
+  change(s.root, "provider-brain", "anthropic");
+  s.timers.run(0);
+  await settle(s.c);
+  expect(s.puts).toHaveLength(1);
+  const input = q<HTMLInputElement>(s.root, '[name="model-brain"]');
+  input.focus();
+  type(s.root, "model-brain", "claude-opus");
+  type(s.root, "model-brain", "claude-opus-5-5");
+  s.timers.run(SAVE_DELAY_TYPING_MS - 1);
+  expect(s.puts).toHaveLength(1);
+  s.timers.run(1);
+  await settle(s.c);
+  expect(s.puts).toHaveLength(2);
+  expect(s.puts[1]!.body.models.brain).toBe("anthropic:claude-opus-5-5");
+  expect(document.activeElement?.getAttribute("name")).toBe("model-brain");
+});
+
+test("an edit made while a save is in flight is kept and saved right after", async () => {
+  const s = await loaded();
+  change(s.root, "replyLanguage", "uk");
+  s.timers.run(0); // the save starts (GET in flight)
+  change(s.root, "speakFirst", "once");
+  expect(s.c.draft()!.proactivity.speakFirst).toBe("once");
+  s.timers.run(0);
+  await settle(s.c);
+  const last = s.puts[s.puts.length - 1]!.body;
+  expect(last.voice.replyLanguage).toBe("uk");
+  expect(last.proactivity.speakFirst).toBe("once");
+  expect(s.c.draft()!.proactivity.speakFirst).toBe("once");
+});
+
+test("Undo puts back the last saved change and says Undone", async () => {
+  const s = await loaded();
+  change(s.root, "agent", "llm");
+  await settle(s.c);
+  expect(s.puts[0]!.body.agent).toBe("llm");
+  q<HTMLButtonElement>(s.root, "[data-toast] [data-action=undo]").click();
+  await settle(s.c);
+  expect(s.puts).toHaveLength(2);
+  expect(s.puts[1]!.body.agent).toBe("default");
+  expect(s.c.draft()!.agent).toBe("default");
+  expect(toastText(s.root)).toContain("Undone");
+  // Undo of an undo is not offered; the stack is empty now.
+  expect(s.c.undo()).toBe(false);
+});
+
+test("Undo restores only the fields that save changed, keeping a change made elsewhere", async () => {
+  let server = sampleView();
+  const puts: EngineSettings[] = [];
+  const fetchFn = (_url: string, init?: RequestInit): Promise<Response> => {
+    if (init?.method === "PUT") {
+      const body = JSON.parse(String(init.body)) as EngineSettings;
+      puts.push(body);
+      server = { ...server, settings: body };
+    }
+    return Promise.resolve(new Response(JSON.stringify(server), { status: 200 }));
+  };
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root, timers: fakeTimers() });
+  await c.load();
+  change(root, "replyLanguage", "uk");
+  await c.flush();
+  // Meanwhile the panel switches presence through the engine.
+  server = { ...server, settings: { ...server.settings, presence: { ...server.settings.presence, mode: "voice-only" } } };
+  await c.load();
+  expect(c.undo()).toBe(true);
+  await c.flush();
+  const last = puts[puts.length - 1]!;
+  expect(last.voice.replyLanguage).toBe("auto");
+  expect(last.presence.mode).toBe("voice-only");
 });
 
 test("choosing a provider builds vendor:model; Engine default is null", async () => {
@@ -106,16 +214,6 @@ test("a typed model survives a later endpoint change (review: stale render closu
   type(s.root, "model-brain", "llama3.2:3b");
   change(s.root, "endpoint-brain", "lmstudio");
   expect(s.c.draft()!.models.brain).toBe("openai-compat:llama3.2:3b@lmstudio");
-});
-
-test("edits are refused while a save is in flight", async () => {
-  const { c, root: r } = await loaded();
-  change(r, "replyLanguage", "uk");
-  saveBtn(r).click();
-  change(r, "replyLanguage", "ru");
-  expect(c.draft()!.voice.replyLanguage).toBe("uk");
-  for (let i = 0; i < 50 && saveBtn(r).textContent === "Saving…"; i++) await new Promise((res) => setTimeout(res, 0));
-  expect(c.draft()!.voice.replyLanguage).toBe("uk");
 });
 
 test("coming-soon providers are shown but not selectable", async () => {
@@ -158,30 +256,24 @@ test("the form only chooses models; downloads live in the Voice models panel", a
   expect(q<HTMLElement>(r, '[data-note="downloads"]').textContent).toBe(DOWNLOADS_NOTE);
 });
 
-test("save sends the draft and shows Saved; the engine's 400 issues are listed", async () => {
-  const ok = await loaded();
-  change(ok.root, "speakFirst", "once");
-  await clickSave(ok.root);
-  expect(ok.puts[0]!.body.proactivity.speakFirst).toBe("once");
-  expect(ok.root.querySelector(".saved")?.textContent).toBe("Saved");
-  expect(saveBtn(ok.root).disabled).toBe(true);
-  ok.root.remove();
-
+test("a save the engine rejects lists its issues, keeps the edit, and is not retried until the next edit", async () => {
   const bad = setup({ putStatus: 400, putIssues: ["models.brain: endpoint \"x\" is not defined"] });
   root = bad.root;
   await bad.c.load();
   change(bad.root, "agent", "llm");
-  await clickSave(bad.root);
+  await settle(bad.c);
   expect(q<HTMLElement>(bad.root, "[data-issues]").textContent).toContain("is not defined");
-  expect(saveBtn(bad.root).disabled).toBe(false);
-});
-
-test("revert restores the saved settings", async () => {
-  const { c, root: r } = await loaded();
-  change(r, "agent", "llm");
-  q<HTMLButtonElement>(r, "[data-action=revert]").click();
-  expect(c.draft()!.agent).toBe("default");
-  expect(saveBtn(r).disabled).toBe(true);
+  expect(toastText(bad.root)).toContain("Not saved");
+  expect(bad.c.draft()!.agent).toBe("llm");
+  expect(bad.puts).toHaveLength(1);
+  bad.timers.run(TOAST_MS); // a problem does not fade
+  expect(toastText(bad.root)).toContain("Not saved");
+  await bad.c.load(); // a focus reload neither retries nor drops the edit
+  expect(bad.puts).toHaveLength(1);
+  expect(bad.c.draft()!.agent).toBe("llm");
+  change(bad.root, "agent", "mock");
+  await settle(bad.c);
+  expect(bad.puts).toHaveLength(2);
 });
 
 test("restart note appears when the engine says a restart is required", async () => {
@@ -207,7 +299,7 @@ test("key entry: the value goes only in the POST body, the input is cleared, the
   };
   root = document.createElement("div");
   document.body.appendChild(root);
-  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root });
+  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root, timers: fakeTimers() });
   await c.load();
   change(root, "replyLanguage", "uk"); // an unsaved edit must survive storing a key
   const input = q<HTMLInputElement>(root, '[name="key-GOOGLE_API_KEY"]');
@@ -249,12 +341,13 @@ test("Save keeps a presence change made elsewhere while another field was being 
     api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 },
     root,
     onSaved: (s) => saved.push(s),
+    timers: fakeTimers(),
   });
   await c.load();
   change(root, "replyLanguage", "uk");
-  // Meanwhile the panel switches presence through the engine.
+  // Meanwhile the panel switches presence through the engine (before the debounced save runs).
   server = { ...server, settings: { ...server.settings, presence: { ...server.settings.presence, mode: "voice-only" } } };
-  await clickSave(root);
+  await c.flush();
   expect(puts).toHaveLength(1);
   expect(puts[0]!.voice.replyLanguage).toBe("uk");
   expect(puts[0]!.presence.mode).toBe("voice-only");
@@ -275,13 +368,19 @@ test("Save does not PUT when the fresh GET fails (no blind overwrite)", async ()
   };
   root = document.createElement("div");
   document.body.appendChild(root);
-  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root });
+  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root, timers: fakeTimers() });
   await c.load();
-  change(root, "replyLanguage", "uk");
   failGet = true;
-  await clickSave(root);
+  change(root, "replyLanguage", "uk");
+  await c.flush();
   expect(puts).toHaveLength(0);
   expect(c.draft()!.voice.replyLanguage).toBe("uk");
+  expect(root.querySelector("[data-toast]")?.textContent).toContain("not reachable");
+  // When the engine is back, the next focus reload sends the edit instead of dropping it.
+  failGet = false;
+  await c.load();
+  expect(puts).toHaveLength(1);
+  expect(JSON.parse(puts[0]!).voice.replyLanguage).toBe("uk");
 });
 
 test("a rejected merged save shows the merged settings, including the field changed elsewhere", async () => {
@@ -294,11 +393,11 @@ test("a rejected merged save shows the merged settings, including the field chan
   };
   root = document.createElement("div");
   document.body.appendChild(root);
-  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root });
+  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root, timers: fakeTimers() });
   await c.load();
-  q<HTMLButtonElement>(root, '[data-endpoint="ollama"] button.secondary').click();
   server = { ...server, settings: { ...server.settings, models: { ...server.settings.models, fast: "openai-compat:qwen3:8b@ollama" } } };
-  await clickSave(root);
+  q<HTMLButtonElement>(root, '[data-endpoint="ollama"] button.secondary').click();
+  await c.flush();
   expect(c.draft()!.models.fast).toBe("openai-compat:qwen3:8b@ollama");
   expect(c.draft()!.endpoints).toEqual({});
   expect(root.textContent).toContain('endpoint "ollama" is not defined');
@@ -309,14 +408,14 @@ test("onSaved reports what the Engine stored (presence repaints live), and not o
   const ok = setup({ onSaved: (st) => saved.push(st) });
   await ok.c.load();
   change(ok.root, "presence-mode", "voice-only");
-  await clickSave(ok.root);
+  await ok.c.flush();
   expect(saved.map((x) => x.presence.mode)).toEqual(["voice-only"]);
   ok.root.remove();
 
   const bad = setup({ putStatus: 400, putIssues: ["nope"], onSaved: (st) => saved.push(st) });
   await bad.c.load();
   change(bad.root, "presence-mode", "character");
-  await clickSave(bad.root);
+  await bad.c.flush();
   expect(saved.length).toBe(1);
 });
 

@@ -8,8 +8,8 @@ export interface UiState {
   dirty: boolean;
   /** Problems the engine reported for the last save. */
   issues: string[];
-  /** The last save succeeded and nothing changed since. */
-  saved: boolean;
+  /** The autosave toast: "Saved · Undo", "Undone", or why a change was not saved. */
+  toast: { kind: "saved" | "undone" | "error"; text: string } | null;
   /** Per key name: the result of the last "Save key". */
   keyNotes: Record<string, string>;
   /** Per hotkey: why the app could not take it (another app owns it, …). Absent = in use. */
@@ -17,10 +17,13 @@ export interface UiState {
 }
 
 export interface Callbacks {
-  /** Change the draft. `rerender: false` for keystrokes, so the input keeps focus. */
+  /**
+   * Change the draft; it is saved on its own (no Save button). `rerender: false` for
+   * keystrokes, so the input keeps focus and the save waits for a pause in typing.
+   */
   edit(mutate: (draft: EngineSettings) => void, rerender?: boolean): void;
-  save(): void;
-  revert(): void;
+  /** Undo the last saved change (the toast's Undo, ⌘Z). */
+  undo(): void;
   copy(text: string): void;
   /** Store a key in the Keychain; the input is cleared whatever the outcome. */
   storeKey(name: string, provider: string, value: string): void;

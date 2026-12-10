@@ -1,5 +1,6 @@
-/** Settings tabs (happy-dom): one tab's cards at a time, keyboard, remembered choice. */
+/** Settings sidebar (happy-dom): one section's cards at a time, keyboard, remembered choice. */
 import { test, expect, afterEach } from "bun:test";
+import { readFileSync } from "node:fs";
 import { mountTabs, SECTION_TAB, TABS } from "./tabs.js";
 import { createSettingsController } from "./controller.js";
 import { sampleView } from "./fixtures.test-util.js";
@@ -14,12 +15,12 @@ function page() {
   host = document.createElement("div");
   document.body.appendChild(host);
   const main = document.createElement("main");
-  const nav = document.createElement("nav");
+  const side = document.createElement("div");
   const root = document.createElement("div");
-  main.append(nav, root);
-  host.appendChild(main);
+  main.append(root);
+  host.append(side, main);
   const keys = document.createElement("div");
-  return { main, nav, root, keys };
+  return { main, side, root, keys };
 }
 
 function store(initial: Record<string, string> = {}) {
@@ -28,65 +29,100 @@ function store(initial: Record<string, string> = {}) {
 }
 
 function key(target: EventTarget, init: Record<string, unknown>): void {
-  target.dispatchEvent(Object.assign(new window.Event("keydown") as unknown as Event, init));
+  target.dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: true }) as unknown as Event, init));
 }
 
-test("every form card is tagged with a tab, and the tab bar lists them all", async () => {
-  const { main, nav, root } = page();
-  mountTabs(nav, main, { keyTarget: document.createElement("div") as unknown as Window });
+const item = (side: HTMLElement, id: string) => side.querySelector<HTMLButtonElement>(`.ds-side-item[data-id="${id}"]`)!;
+
+test("the sidebar lists the eight sections of the audit (SET-09) as a vertical nav", () => {
+  const { main, side, keys } = page();
+  mountTabs(side, main, { keyTarget: keys as unknown as Window });
+  const nav = side.querySelector("nav.ds-sidebar");
+  expect(nav).not.toBeNull();
+  expect([...side.querySelectorAll(".ds-side-item")].map((b) => b.textContent)).toEqual([
+    "General", "Model", "Voice", "Appearance", "Connectors", "Privacy", "Advanced", "About",
+  ]);
+  expect(side.querySelector(".st-side-status")).not.toBeNull();
+});
+
+test("every form card is tagged with a section; nothing in the form is a Save/Revert bar", async () => {
+  const { main, side, root, keys } = page();
+  mountTabs(side, main, { keyTarget: keys as unknown as Window });
   const fetchFn = () => Promise.resolve(new Response(JSON.stringify(sampleView()), { status: 200 }));
   const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "T", timeoutMs: 1000 }, root });
   await c.load();
-  const cards = [...root.querySelectorAll<HTMLElement>("section[data-section]")].filter((s) => s.dataset["section"] !== "status");
-  expect(cards.length).toBe(Object.keys(SECTION_TAB).length);
+  const cards = [...root.querySelectorAll<HTMLElement>("section[data-section]")];
+  // The env card only shows when the environment overrides something.
+  expect(cards.length).toBe(Object.keys(SECTION_TAB).length - 1);
   for (const card of cards) expect(card.dataset["tab"]).toBe(SECTION_TAB[card.dataset["section"] ?? ""]!);
-  // A healthy connection shows on General only; Save/Revert is on every tab (no data-tab).
-  expect(root.querySelector<HTMLElement>('[data-section="status"]')?.dataset["tab"]).toBe("general");
-  expect(root.querySelector<HTMLElement>(".actions")?.dataset["tab"]).toBeUndefined();
-  expect([...nav.querySelectorAll("[role=tab]")].map((b) => b.textContent)).toEqual(TABS.map((t) => t.label));
+  expect(root.querySelector("[data-action=save], [data-action=revert]")).toBeNull();
 });
 
-test("clicking a tab selects it; arrows, Home/End and ⌘digits move; the choice is remembered", () => {
-  const { main, nav, keys } = page();
+test("clicking selects; ↑/↓ and Home/End move; ⌘digits jump; the choice is remembered", () => {
+  const { main, side, keys } = page();
   const s = store();
-  const tabs = mountTabs(nav, main, { storage: s, keyTarget: keys as unknown as Window });
+  const changes: string[] = [];
+  const tabs = mountTabs(side, main, { storage: s, keyTarget: keys as unknown as Window, onChange: (id) => changes.push(id) });
   expect(tabs.current()).toBe("general");
   expect(main.dataset["tab"]).toBe("general");
 
-  nav.querySelector<HTMLButtonElement>('[data-tab-id="voice"]')!.click();
+  item(side, "voice").click();
   expect(main.dataset["tab"]).toBe("voice");
-  expect(nav.querySelector('[data-tab-id="voice"]')?.getAttribute("aria-selected")).toBe("true");
-  expect(nav.querySelector('[data-tab-id="general"]')?.getAttribute("aria-selected")).toBe("false");
+  expect(item(side, "voice").getAttribute("aria-current")).toBe("page");
+  expect(item(side, "general").hasAttribute("aria-current")).toBe(false);
   expect(s.m.get("settings.tab")).toBe("voice");
 
-  key(nav, { key: "ArrowRight" });
+  key(item(side, "voice"), { key: "ArrowDown" });
   expect(tabs.current()).toBe("appearance");
-  key(nav, { key: "End" });
-  expect(tabs.current()).toBe("connectors");
-  key(nav, { key: "ArrowRight" }); // wraps
-  expect(tabs.current()).toBe("general");
-  key(nav, { key: "ArrowLeft" });
-  expect(tabs.current()).toBe("connectors");
-  key(nav, { key: "Home" });
+  expect(main.dataset["tab"]).toBe("appearance");
+  key(item(side, "appearance"), { key: "End" });
+  expect(tabs.current()).toBe("about");
+  key(item(side, "about"), { key: "Home" });
   expect(tabs.current()).toBe("general");
 
   key(keys, { key: "2", metaKey: true });
-  expect(tabs.current()).toBe("models");
-  key(keys, { key: "3" }); // no modifier: typing a digit in a field never switches tabs
-  expect(tabs.current()).toBe("models");
+  expect(tabs.current()).toBe("model");
+  expect(main.dataset["tab"]).toBe("model");
+  key(keys, { key: "8", metaKey: true });
+  expect(tabs.current()).toBe("about");
+  key(keys, { key: "3" }); // no modifier: typing a digit in a field never switches sections
+  expect(tabs.current()).toBe("about");
+  expect(changes[changes.length - 1]).toBe("about");
 });
 
-test("a remembered tab opens first; an unknown stored value falls back to General", () => {
-  const a = page();
-  expect(mountTabs(a.nav, a.main, { storage: store({ "settings.tab": "models" }), keyTarget: a.keys as unknown as Window }).current()).toBe("models");
-  host?.remove();
-  const b = page();
-  expect(mountTabs(b.nav, b.main, { storage: store({ "settings.tab": "bogus" }), keyTarget: b.keys as unknown as Window }).current()).toBe("general");
+test("select() from code (e.g. onboarding opens Model) moves the sidebar too", () => {
+  const { main, side, keys } = page();
+  const tabs = mountTabs(side, main, { keyTarget: keys as unknown as Window });
+  tabs.select("model");
+  expect(main.dataset["tab"]).toBe("model");
+  expect(item(side, "model").getAttribute("aria-current")).toBe("page");
 });
 
-test("a connection problem shows on every tab", async () => {
-  const { main, nav, root } = page();
-  mountTabs(nav, main, { keyTarget: document.createElement("div") as unknown as Window });
+test("a remembered section opens first; the old 'models' id maps to Model; unknown falls back to General", () => {
+  const open = (saved: string) => {
+    host?.remove();
+    const p = page();
+    return mountTabs(p.side, p.main, { storage: store({ "settings.tab": saved }), keyTarget: p.keys as unknown as Window }).current();
+  };
+  expect(open("privacy")).toBe("privacy");
+  expect(open("models")).toBe("model");
+  expect(open("bogus")).toBe("general");
+});
+
+test("TABS ids are unique and every card's section exists", () => {
+  const ids = TABS.map((t) => t.id);
+  expect(new Set(ids).size).toBe(ids.length);
+  for (const tab of Object.values(SECTION_TAB)) expect(ids).toContain(tab);
+});
+
+test("settings.css hides other sections' cards for every section id", () => {
+  const css = readFileSync(new URL("./settings.css", import.meta.url), "utf8");
+  for (const t of TABS) expect(css).toContain(`main[data-tab="${t.id}"] [data-tab]:not([data-tab="${t.id}"])`);
+});
+
+test("a connection problem shows in every section", async () => {
+  const { main, side, root, keys } = page();
+  mountTabs(side, main, { keyTarget: keys as unknown as Window });
   const fetchFn = () => Promise.reject(new Error("down"));
   const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "T", timeoutMs: 1000 }, root });
   await c.load();

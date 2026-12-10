@@ -1,11 +1,34 @@
 /**
  * Settings controller: owns the one draft object, talks to the API, re-renders.
+ *
+ * Autosave (redesign v1, G-11 / audit A-20): there is no Save or Revert button. Every edit is
+ * saved on its own, a choice at once and typing after a short pause, and the toast offers
+ * Undo. A save still sends only the user's edits on top of the latest server copy
+ * (merge.ts), so a change made elsewhere meanwhile (presence from the panel) is kept.
+ * Edits made while a save is in flight stay in the draft and go out in the next save.
  */
 import { loadSettings, saveSettings, storeKey, type SettingsApiDeps } from "./api.js";
-import { render, updateActions } from "./render.js";
+import { render, updateToast } from "./render.js";
 import type { EngineSettings, SettingsView } from "./types.js";
-import type { UiState } from "./ui-types.js";
+import type { ConnState, UiState } from "./ui-types.js";
 import { mergeEdits } from "./merge.js";
+
+/** A choice (popup, switch, shortcut) is saved at once; typing waits for a pause. */
+export const SAVE_DELAY_CHOICE_MS = 0;
+export const SAVE_DELAY_TYPING_MS = 600;
+/** How long "Saved · Undo" stays up. */
+export const TOAST_MS = 6000;
+const UNDO_DEPTH = 20;
+
+export interface Timers {
+  set(fn: () => void, ms: number): unknown;
+  clear(handle: unknown): void;
+}
+
+const realTimers: Timers = {
+  set: (fn, ms) => setTimeout(fn, ms),
+  clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+};
 
 export interface SettingsControllerDeps {
   api: SettingsApiDeps;
@@ -13,6 +36,10 @@ export interface SettingsControllerDeps {
   copy?: (text: string) => Promise<void>;
   /** Called with the saved settings after every successful save. */
   onSaved?: (settings: EngineSettings) => void;
+  /** Told the connection state on every change (the sidebar footer shows it). */
+  onConn?: (state: ConnState) => void;
+  /** Injected in tests; real timers otherwise. */
+  timers?: Timers;
 }
 
 export interface SettingsController {
@@ -21,34 +48,71 @@ export interface SettingsController {
   draft(): EngineSettings | null;
   /** What the app shell said when it applied the saved hotkeys. */
   setHotkeyNotes(notes: UiState["hotkeyNotes"]): void;
+  /** Save a pending edit now (window blur) and resolve when nothing is left to save. */
+  flush(): Promise<void>;
+  /** Undo the last saved change. False when there is nothing to undo right now. */
+  undo(): boolean;
+}
+
+interface UndoEntry {
+  before: EngineSettings;
+  after: EngineSettings;
 }
 
 export function createSettingsController(deps: SettingsControllerDeps): SettingsController {
+  const timers = deps.timers ?? realTimers;
   let view: SettingsView | null = null;
   let draft: EngineSettings | null = null;
-  const ui: UiState = { conn: "connecting", saving: false, dirty: false, issues: [], saved: false, keyNotes: {}, hotkeyNotes: {} };
+  const ui: UiState = { conn: "connecting", saving: false, dirty: false, issues: [], toast: null, keyNotes: {}, hotkeyNotes: {} };
+  const undoStack: UndoEntry[] = [];
+  let saveTimer: unknown = null;
+  let toastTimer: unknown = null;
+  /** Resolves when the running save chain ends. */
+  let chain: Promise<void> | null = null;
+  /** The next save was asked for by Undo: it shows "Undone" and adds no undo entry. */
+  let nextIsUndo = false;
 
-  const isDirty = (): boolean => view !== null && draft !== null && JSON.stringify(view.settings) !== JSON.stringify(draft);
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+  const isDirty = (): boolean => view !== null && draft !== null && !same(view.settings, draft);
+
+  function setConn(c: ConnState): void {
+    if (ui.conn === c) return;
+    ui.conn = c;
+    deps.onConn?.(c);
+  }
+
+  function showToast(t: UiState["toast"]): void {
+    if (toastTimer !== null) timers.clear(toastTimer);
+    toastTimer = null;
+    ui.toast = t;
+    // A problem stays until the next save; a confirmation fades.
+    if (t && t.kind !== "error") {
+      toastTimer = timers.set(() => {
+        toastTimer = null;
+        ui.toast = null;
+        updateToast(deps.root, ui, cb);
+      }, TOAST_MS);
+    }
+  }
+
+  function schedule(ms: number): void {
+    if (saveTimer !== null) timers.clear(saveTimer);
+    saveTimer = timers.set(() => {
+      saveTimer = null;
+      void startSave();
+    }, ms);
+  }
 
   const cb = {
     edit(mutate: (d: EngineSettings) => void, rerender = true): void {
-      // A save in flight replaces the draft with the server copy: refuse edits until it lands.
-      if (!draft || ui.saving) return;
+      if (!draft) return;
       mutate(draft);
       ui.dirty = isDirty();
-      if (ui.dirty) ui.saved = false;
       if (rerender) paint();
-      else updateActions(deps.root, ui);
+      if (ui.dirty) schedule(rerender ? SAVE_DELAY_CHOICE_MS : SAVE_DELAY_TYPING_MS);
     },
-    save(): void {
-      void doSave();
-    },
-    revert(): void {
-      if (!view) return;
-      draft = structuredClone(view.settings);
-      ui.dirty = false;
-      ui.issues = [];
-      paint();
+    undo(): void {
+      undo();
     },
     storeKey(name: string, provider: string, value: string): void {
       void doStoreKey(name, provider, value);
@@ -59,47 +123,118 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     },
   };
 
+  /** Re-render, keeping keyboard focus (and the caret) in the field the user was in. */
   function paint(): void {
+    // Duck-typed (no instanceof): the test DOM does not expose every element class globally.
+    const active = document.activeElement as (HTMLElement & Partial<HTMLInputElement>) | null;
+    const name = active && deps.root.contains(active) ? active.getAttribute("name") : null;
+    const caret = typeof active?.selectionStart === "number" ? active.selectionStart : null;
     render(deps.root, view, draft, ui, cb);
+    if (name === null) return;
+    const again = [...deps.root.querySelectorAll<HTMLElement & Partial<HTMLInputElement>>("[name]")].find((n) => n.getAttribute("name") === name);
+    if (!again) return;
+    again.focus();
+    if (caret !== null && typeof again.setSelectionRange === "function") {
+      try {
+        again.setSelectionRange(caret, caret);
+      } catch {
+        /* an input type without a caret */
+      }
+    }
   }
 
-  async function doSave(): Promise<void> {
-    if (!draft || ui.saving) return;
+  function startSave(): Promise<void> {
+    if (!chain) {
+      chain = (async () => {
+        try {
+          // Stop when a typing pause is still pending: its timer starts the next save.
+          while (isDirty() && saveTimer === null) {
+            if (!(await saveOnce())) break;
+          }
+        } finally {
+          chain = null;
+        }
+      })();
+    }
+    return chain;
+  }
+
+  /** One GET + merge + PUT. False when the chain should stop (rejected or unreachable). */
+  async function saveOnce(): Promise<boolean> {
+    if (!draft || !view) return false;
+    const undoing = nextIsUndo;
+    nextIsUndo = false;
     ui.saving = true;
-    ui.issues = [];
-    paint();
+    const base = view.settings;
+    const sent = structuredClone(draft);
     // Send only the user's edits on top of the latest server copy (see merge.ts), so a change
     // made elsewhere since this screen loaded (e.g. presence from the panel) is kept.
     // A write landing between this GET and the PUT can still be lost (no version check yet).
     const latest = await loadSettings(deps.api);
     if (latest.kind !== "ok" || !view) {
-      // Never fall back to a blind overwrite of the whole draft.
+      // Never fall back to a blind overwrite of the whole draft. The edit stays in the draft
+      // and goes out with the next edit or when the window regains focus.
       ui.saving = false;
-      if (latest.kind !== "ok") ui.conn = latest.kind;
-      paint();
-      return;
+      if (latest.kind !== "ok") setConn(latest.kind);
+      showToast({ kind: "error", text: "Not saved: the engine is not reachable." });
+      updateToast(deps.root, ui, cb);
+      return false;
     }
-    const toSave = mergeEdits(view.settings, draft, latest.view.settings);
+    const toSave = mergeEdits(base, sent, latest.view.settings);
     const r = await saveSettings(deps.api, toSave);
     ui.saving = false;
     if (r.kind === "ok") {
+      const before = draft;
+      // Edits typed while this save was in flight are kept on top of what was stored.
+      const next = mergeEdits(sent, before ?? sent, r.view.settings);
+      const statusChanged = !same(view.status, r.view.status) || !same(view.catalog, r.view.catalog);
       view = r.view;
-      draft = structuredClone(r.view.settings);
-      ui.dirty = false;
-      ui.saved = true;
-      ui.conn = "connected";
+      draft = next;
+      ui.dirty = isDirty();
+      ui.issues = [];
+      setConn("connected");
+      if (!undoing && !same(latest.view.settings, r.view.settings)) {
+        undoStack.push({ before: structuredClone(latest.view.settings), after: structuredClone(r.view.settings) });
+        if (undoStack.length > UNDO_DEPTH) undoStack.shift();
+      }
+      showToast({ kind: undoing ? "undone" : "saved", text: undoing ? "Undone" : "Saved" });
       deps.onSaved?.(structuredClone(r.view.settings));
-    } else if (r.kind === "invalid") {
+      // Repaint the whole form only when it would show something new; otherwise keep the
+      // DOM (and the field being typed in) and refresh just the toast.
+      if (statusChanged || !same(before, draft)) paint();
+      else updateToast(deps.root, ui, cb);
+      return true;
+    }
+    if (r.kind === "invalid") {
       // Show what was actually sent (the user's edits on the latest copy), so an issue in a
-      // field changed elsewhere is visible and fixable here.
+      // field changed elsewhere is visible and fixable here. Not retried until the next edit.
       view = latest.view;
-      draft = toSave;
+      const typedMeanwhile = !same(draft, sent);
+      draft = typedMeanwhile && draft ? mergeEdits(sent, draft, toSave) : toSave;
       ui.dirty = isDirty();
       ui.issues = r.issues;
-    } else {
-      ui.conn = r.kind;
+      showToast({ kind: "error", text: "Not saved. Fix the problem below." });
+      paint();
+      return false;
     }
+    setConn(r.kind);
+    showToast({ kind: "error", text: "Not saved: the engine is not reachable." });
     paint();
+    return false;
+  }
+
+  function undo(): boolean {
+    if (!view || !draft || ui.saving || saveTimer !== null || isDirty()) return false;
+    const entry = undoStack.pop();
+    if (!entry) return false;
+    // Put back only the fields that save changed, on top of whatever is stored now.
+    draft = mergeEdits(entry.after, entry.before, view.settings);
+    ui.dirty = isDirty();
+    if (!ui.dirty) return true;
+    nextIsUndo = true;
+    paint();
+    void startSave();
+    return true;
   }
 
   async function doStoreKey(name: string, provider: string, value: string): Promise<void> {
@@ -107,32 +242,44 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     paint();
     const r = await storeKey(deps.api, provider, value);
     if (r.kind === "ok") {
-      // Only the key list changes: keep unsaved edits in the draft.
+      // Only the key list changes: keep the draft.
       if (view) view = { ...view, status: { ...view.status, keys: r.view.status.keys } };
       ui.keyNotes[name] = "Saved to the Keychain.";
     } else if (r.kind === "not-stored") {
       ui.keyNotes[name] = `Not saved: ${r.detail}`;
     } else {
       ui.keyNotes[name] = "Not saved: the engine is not reachable.";
-      ui.conn = r.kind;
+      setConn(r.kind);
     }
     paint();
   }
 
   async function load(): Promise<void> {
-    // Never drop unsaved edits on a focus reload.
-    if (ui.dirty || ui.saving) return;
+    // Never drop edits that are not saved yet on a focus reload: send them instead.
+    if (ui.dirty || ui.saving || saveTimer !== null) {
+      if (ui.dirty && !ui.saving && saveTimer === null && ui.issues.length === 0) await startSave();
+      return;
+    }
     const r = await loadSettings(deps.api);
     // An edit or save may have started while the GET was in flight.
-    if (ui.dirty || ui.saving) return;
+    if (ui.dirty || ui.saving || saveTimer !== null) return;
     if (r.kind === "ok") {
       view = r.view;
       draft = structuredClone(r.view.settings);
-      ui.conn = "connected";
+      setConn("connected");
     } else {
-      ui.conn = r.kind;
+      setConn(r.kind);
     }
     paint();
+  }
+
+  async function flush(): Promise<void> {
+    if (saveTimer !== null) {
+      timers.clear(saveTimer);
+      saveTimer = null;
+      await startSave();
+    }
+    while (chain) await chain;
   }
 
   return {
@@ -142,5 +289,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       ui.hotkeyNotes = notes;
       paint();
     },
+    flush,
+    undo,
   };
 }

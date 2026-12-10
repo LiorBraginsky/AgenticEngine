@@ -22,6 +22,7 @@ import {
   VOICE_LANGUAGES,
   defaultStt,
   defaultTts,
+  defaultTtsLanguages,
   voiceModel,
   type VoiceLanguage,
 } from "./catalog.js";
@@ -131,8 +132,9 @@ export function migrateTts(v: unknown): unknown {
   const o = v as Record<string, unknown>;
   if ("default" in o || "languages" in o || !VOICE_LANGUAGES.some((l) => l in o)) return v;
   // Other keys were stripped by the old schema, so they are dropped here too (no new failure).
+  // Since 2026-12-10 the per-language defaults are these old voices again, so every value is kept.
   const languages: Record<string, unknown> = {};
-  for (const l of VOICE_LANGUAGES) if (l in o && o[l] !== OLD_DEFAULT_TTS[l]) languages[l] = o[l];
+  for (const l of VOICE_LANGUAGES) languages[l] = l in o ? o[l] : OLD_DEFAULT_TTS[l];
   return { languages };
 }
 
@@ -160,7 +162,8 @@ const TtsVoices = z.preprocess(
           }
         })
         .default(defaultTts()),
-      languages: TtsLanguages.default({}),
+      // A new install: each language its own voice (see defaultTtsLanguages).
+      languages: TtsLanguages.default(defaultTtsLanguages()),
     })
     // Strict: a half-old object such as { default, uk } is refused, not silently stripped.
     .strict()

@@ -91,7 +91,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     sizeMb: 540,
     license: "to be confirmed",
     note: "The shipped Ukrainian voice must be one we have the rights to (ADR-0020).",
-    isDefault: false,
+    isDefault: true,
     source: { repo: "patriotyk/HolosTTS", include: ["mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz"] },
   },
   {
@@ -101,7 +101,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     languages: ["en"],
     sizeMb: 345,
     license: "Apache-2.0",
-    isDefault: false,
+    isDefault: true,
     source: { repo: "mlx-community/Kokoro-82M-bf16" },
   },
   {
@@ -111,7 +111,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     languages: ["ru"],
     sizeMb: 1900,
     license: "Apache-2.0",
-    isDefault: false,
+    isDefault: true,
     source: { repo: "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16" },
   },
   {
@@ -121,8 +121,8 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     languages: ["uk", "en", "ru"],
     sizeMb: 1410,
     license: "Apache-2.0",
-    isDefault: true,
-    note: "One voice for every language, even when you switch mid-conversation. Experimental until checked on a Mac; clones AGENTIC_ZONOS_REF_AUDIO if set.",
+    isDefault: false,
+    note: "Experimental. One voice for every language, but its preset voice is English: Lior's Mac test (2026-12-10) found it poor. Clones AGENTIC_ZONOS_REF_AUDIO if set.",
     source: { repo: "mlx-community/ZONOS3-Mini" },
   },
   {
@@ -132,8 +132,8 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     languages: ["uk", "en", "ru"],
     sizeMb: 0,
     license: "system",
-    isDefault: false,
-    note: "No download; fallback when a model is missing.",
+    isDefault: true,
+    note: "No download. Speaks a language that has no voice of its own, and stands in while a voice is missing.",
   },
 ];
 
@@ -164,11 +164,26 @@ export function defaultStt(): string {
   return m.id;
 }
 
-/** The default voice: one model that speaks every voice language (Lior, 2026-12-10). */
+/**
+ * The voice for a language with no voice of its own: a default that speaks every language.
+ * Since 2026-12-10 (Lior's live test) that is the macOS voice: the only open model speaking all
+ * three (ZONOS3-Mini, English preset) sounded poor, so each language has its own default voice
+ * (defaultTtsLanguages) and this one only fills gaps.
+ */
 export function defaultTts(): string {
-  const m = VOICE_MODELS.find((v) => v.stage === "tts" && v.isDefault);
-  if (!m || !VOICE_LANGUAGES.every((l) => m.languages.includes(l))) throw new Error("catalog has no default multilingual TTS voice");
+  const m = VOICE_MODELS.find((v) => v.stage === "tts" && v.isDefault && VOICE_LANGUAGES.every((l) => v.languages.includes(l)));
+  if (!m) throw new Error("catalog has no default multilingual TTS voice");
   return m.id;
+}
+
+/** The best voice made for each language (the single-language defaults). */
+export function defaultTtsLanguages(): Partial<Record<VoiceLanguage, string>> {
+  const out: Partial<Record<VoiceLanguage, string>> = {};
+  for (const l of VOICE_LANGUAGES) {
+    const m = VOICE_MODELS.find((v) => v.stage === "tts" && v.isDefault && v.languages.length === 1 && v.languages[0] === l);
+    if (m) out[l] = m.id;
+  }
+  return out;
 }
 
 /** settings.json `voice.tts`: one voice for every language, plus optional per-language overrides. */
@@ -203,7 +218,7 @@ export const PROVIDERS: readonly ProviderEntry[] = [
     label: "Anthropic (Claude)",
     connection: "api-key",
     keyProvider: "anthropic",
-    suggestedModels: ["claude-sonnet-4-6", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"],
+    suggestedModels: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-sonnet-4-6"],
   },
   {
     vendor: "openai",

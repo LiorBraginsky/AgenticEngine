@@ -307,3 +307,18 @@ test("the row in use carries a check and 'In use'; the others do not (board R-SE
   expect(on[0]!.textContent).toContain("In use");
   expect(host.querySelector('[data-choice="local"]')!.textContent).not.toContain("In use");
 });
+
+// Lior, 2026-12-10: "Use Claude with the saved key", "Or paste a new key" and "Save the new key"
+// all at once read as a duplicate key entry. A saved key now shows one way, the field only on ask.
+test("a saved key shows no paste field until 'Use a different key'; then one field and one save button", async () => {
+  const e = fakeEngine();
+  mount(e.api);
+  await flush();
+  await click('[data-choice="anthropic"]');
+  expect(host.querySelector('[name="setup-key"]')).toBeNull();
+  expect(host.querySelectorAll("button").length).toBe(3); // use, use a different key, back
+  await click('[data-action="replace-key"]');
+  expect(host.querySelector('[name="setup-key"]')).not.toBeNull();
+  expect(host.querySelector('[data-action="use-saved-key"]')).toBeNull();
+  expect(host.querySelectorAll('[data-action="save-key"]').length).toBe(1);
+});

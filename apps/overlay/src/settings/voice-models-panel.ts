@@ -9,7 +9,7 @@
  * next focus refresh starts again). Replies are numbered, so a slow, older reply never
  * overwrites a newer one. DOM via createElement + textContent only.
  */
-import { loadVoiceModels, requestVoiceDownload, type SettingsApiDeps, type VoiceModelsResult } from "./api.js";
+import { loadVoiceModels, removeVoiceModel, requestVoiceDownload, type SettingsApiDeps, type VoiceModelsResult } from "./api.js";
 import { h } from "./dom.js";
 import type { ModelState, VoiceModelsView } from "./types.js";
 
@@ -33,6 +33,8 @@ interface Row {
   sizeMb: number;
   isDefault: boolean;
   note?: string;
+  /** Needed by every conversation: never removable. */
+  helper?: boolean;
 }
 
 const MB = 1_000_000;
@@ -63,11 +65,13 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
   let seq = 0;
   let applied = 0;
   let failures = 0;
+  /** The model whose Remove was clicked once (the next click deletes it). */
+  let confirming: string | null = null;
 
   const root = h("div", { className: "vm-panel" });
   el.replaceChildren(root);
 
-  function stateCell(id: string, row: Row, s: ModelState | undefined, canDownload: boolean): HTMLElement {
+  function stateCell(id: string, row: Row, s: ModelState | undefined, canDownload: boolean, removable: boolean): HTMLElement {
     const cell = h("div", { className: "vm-state", attrs: { "data-state": s?.state ?? "unknown" } });
     const download = (label: string): HTMLButtonElement => {
       const b = h("button", { className: "secondary", text: label, attrs: { type: "button", "data-download": id } });
@@ -80,9 +84,24 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
       case "builtin":
         cell.append(h("span", { className: "vm-ok", text: "Built in" }));
         break;
-      case "installed":
-        cell.append(h("span", { className: "vm-ok", text: "✓ Installed" }));
+      case "installed": {
+        cell.append(h("span", { className: "vm-ok", text: `✓ On this Mac · ${mb(s.bytes)}` }));
+        // Not in use: it only takes disk space (Lior's Mac had ~9 GB of these). Two clicks: the
+        // first asks, the second deletes.
+        if (removable) {
+          const asking = confirming === id;
+          const b = h("button", { className: asking ? "danger" : "secondary", text: asking ? `Remove ${mb(s.bytes)}?` : "Remove", attrs: { type: "button", "data-remove": id } });
+          b.disabled = pending.has(id);
+          b.addEventListener("click", () => {
+            if (confirming !== id) {
+              confirming = id;
+              render();
+            } else void startRemove(id);
+          });
+          cell.append(b);
+        }
         break;
+      }
       case "queued":
         cell.append(h("span", { className: "hint", text: "Queued" }));
         break;
@@ -100,6 +119,7 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
         cell.append(h("span", { className: "error", text: s.detail }), download("Retry"));
         break;
       case "missing":
+        // "In use" but not on this Mac: say so, the badge alone read as "working" (2026-12-10).
         cell.append(download("Download"));
         break;
       default:
@@ -110,7 +130,9 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
 
   function rowEl(row: Row, v: VoiceModelsView): HTMLElement {
     const badges: HTMLElement[] = [];
-    if (v.inUse.includes(row.id)) badges.push(h("span", { className: "badge", text: "In use" }));
+    const state = v.states[row.id]?.state;
+    const onMac = state === "installed" || state === "builtin";
+    if (v.inUse.includes(row.id)) badges.push(h("span", { className: onMac ? "badge" : "badge vm-warn-badge", text: onMac ? "In use" : "Chosen, not downloaded" }));
     else if (row.isDefault) badges.push(h("span", { className: "badge vm-muted-badge", text: "Default" }));
     return h("li", { className: "vm-row", attrs: { "data-model": row.id } }, [
       h("div", { className: "vm-main" }, [
@@ -118,7 +140,7 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
         h("span", { className: "hint", text: row.meta }),
         row.note ? h("span", { className: "hint", text: row.note }) : null,
       ]),
-      stateCell(row.id, row, v.states[row.id], v.canDownload),
+      stateCell(row.id, row, v.states[row.id], v.canDownload, !row.helper && !v.inUse.includes(row.id)),
     ]);
   }
 
@@ -128,7 +150,7 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
 
   function render(): void {
     const children: (Node | null)[] = [h("h2", { text: "Voice models" })];
-    children.push(h("p", { className: "hint", text: "Voice runs on this Mac. Download the models you want; choose which one is used in Voice above." }));
+    children.push(h("p", { className: "hint", text: "Voice runs on this Mac. Engine needs one speech model and one voice: the ones marked In use. The others only take disk space; remove them here." }));
     if (view && !view.canDownload) children.push(h("p", { className: "hint", text: "Downloads are available on macOS only." }));
     if (note) children.push(h("p", { className: "error", attrs: { role: "status" }, text: note }));
     if (view) {
@@ -146,7 +168,7 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
         group("Voices", v.models.filter((m) => m.stage === "tts").map(asRow), v),
         group(
           "Always needed",
-          v.helpers.map((x) => ({ id: x.id, label: x.label, meta: `${sizeText(x.sizeMb)} · licence ${x.license}`, sizeMb: x.sizeMb, isDefault: false })),
+          v.helpers.map((x) => ({ id: x.id, label: x.label, meta: `${sizeText(x.sizeMb)} · licence ${x.license}`, sizeMb: x.sizeMb, isDefault: false, helper: true })),
           v,
         ),
       );
@@ -199,6 +221,18 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
     apply(n, r);
     render();
     schedule();
+  }
+
+  async function startRemove(id: string): Promise<void> {
+    confirming = null;
+    pending.add(id);
+    render();
+    const n = ++seq;
+    const r = await removeVoiceModel(deps.api, id);
+    pending.delete(id);
+    if (destroyed) return;
+    apply(n, r);
+    render();
   }
 
   render();

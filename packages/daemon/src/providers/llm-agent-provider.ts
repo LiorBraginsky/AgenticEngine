@@ -310,7 +310,13 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       );
       const memorySection = renderMemorySection(facts);
       const basePrompt = composeSystemPrompt(useMemory, includeSearch);
-      const systemPromptText = [basePrompt, memorySection].filter((x) => x.length > 0).join("\n\n");
+      let engineSection = "";
+      try {
+        engineSection = opts.engineToolPort?.promptSection?.(hooks?.threadId, enginePort !== undefined) ?? "";
+      } catch (err) {
+        console.error("[brain] engine prompt section failed:", err instanceof Error ? err.name : "non-Error thrown");
+      }
+      const systemPromptText = [basePrompt, engineSection, memorySection].filter((x) => x.length > 0).join("\n\n");
       // One connector time budget for the whole turn: the spoken run below, listing, calls, show_app.
       const connectorBudget = connectorPort ? new ConnectorTurnBudget() : undefined;
       // ADR-0022 §5: a short yes/no answering the card this thread was just shown is resolved by
@@ -343,7 +349,12 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         (engineTools.length > 0 ? ENGINE_CALLS_MAX_PER_TURN : 0);
       // Shared by the engine tools of this turn: untrusted text seen, tools already used.
       // A spoken answer to a connector card puts that connector's result into this turn's message.
-      const engineTurn: EngineToolTurn = { model, untrustedSeen: spoken !== undefined, used: new Set() };
+      const engineTurn: EngineToolTurn = {
+        model,
+        untrustedSeen: spoken !== undefined,
+        used: new Set(),
+        ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
+      };
       const slice = state?.memoryActionSlice;
       // Constructed ONCE per turn (spec §7 CLOSED): the SAME object is handed
       // to every port call this turn, so the shared cap counter (actionsUsed)

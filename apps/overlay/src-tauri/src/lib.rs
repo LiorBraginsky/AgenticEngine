@@ -176,6 +176,28 @@ fn show_window(app: &tauri::AppHandle, label: &str, section: Option<&str>) {
     }
 }
 
+/// Centre a window on the monitor under the mouse pointer: the one the user works on (live
+/// test 2026-12-10: the palette only ever opened on the main monitor). Falls back to `center()`,
+/// which uses the window's current monitor.
+fn center_on_pointer_monitor(win: &tauri::WebviewWindow) {
+    let monitor = win
+        .cursor_position()
+        .ok()
+        .and_then(|p| win.monitor_from_point(p.x, p.y).ok().flatten());
+    let (Some(m), Ok(size), Ok(own_scale)) = (monitor, win.outer_size(), win.scale_factor()) else {
+        let _ = win.center();
+        return;
+    };
+    // The window keeps its logical size; in the target monitor's pixels it may differ.
+    let ratio = m.scale_factor() / own_scale;
+    let (w, h) = ((size.width as f64 * ratio) as i32, (size.height as f64 * ratio) as i32);
+    let area = m.work_area();
+    let (aw, ah) = (area.size.width as i32, area.size.height as i32);
+    let x = area.position.x + (aw - w) / 2;
+    let y = area.position.y + (ah - h) / 2;
+    let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
 /// Open Settings or Memory from the palette. Only these two labels are accepted, so the
 /// webview cannot reach any other window through this command.
 #[tauri::command]
@@ -260,7 +282,7 @@ pub fn run() {
                                         // Re-centre only when it was hidden, so a visible
                                         // palette does not jump when it takes focus again.
                                         if !win.is_visible().unwrap_or(false) {
-                                            let _ = win.center();
+                                            center_on_pointer_monitor(&win);
                                         }
                                         let _ = win.show();
                                         let _ = win.set_focus();

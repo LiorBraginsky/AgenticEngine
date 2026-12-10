@@ -6,7 +6,7 @@
  *   - the overlay's local copy (localStorage via prefs.ts), painted at boot,
  *   - the settings window, which saves the whole settings object.
  * Rules:
- *   - a pick made here (⌘., onboarding) wins until the Engine has taken it: a pull never
+ *   - a pick made here (onboarding) wins until the Engine has taken it: a pull never
  *     reverts an unsynced local pick, and writes are serialized, latest wins;
  *   - first pull after upgrade: if the Engine still has the default and the user had a
  *     local choice, the local choice is pushed (migration), not overwritten;

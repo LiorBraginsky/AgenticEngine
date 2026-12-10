@@ -44,7 +44,8 @@
         "skipTaskbar": true,
         "resizable": true,
         "focus": false,
-        "visible": false
+        "visible": false,
+        "shadow": false
       },
       {
         "label": "memory",

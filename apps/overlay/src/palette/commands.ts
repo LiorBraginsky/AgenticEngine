@@ -4,7 +4,7 @@
  * so Enter on any text asks the Engine.
  */
 
-export type CommandId = "ask" | "continue" | "new" | "claude" | "look" | "settings" | "memory" | "hide";
+export type CommandId = "ask" | "continue" | "new" | "claude" | "settings" | "memory" | "hide";
 
 export interface Command {
   readonly id: CommandId;
@@ -19,7 +19,6 @@ export interface Command {
 export interface CommandContext {
   readonly query: string;
   readonly hasConversation: boolean;
-  readonly lookName: string;
   /** Spoken turns go to Claude Code (spec claude-code-voice-bridge). Absent: treated as false. */
   readonly talkingToClaudeCode?: boolean;
 }
@@ -56,7 +55,6 @@ function baseCommands(ctx: CommandContext): Command[] {
     ctx.talkingToClaudeCode
       ? { id: "claude", title: "Talk to Engine again", subtitle: "Voice goes back to Engine", keywords: ["claude", "code", "voice", "engine"] }
       : { id: "claude", title: "Talk to Claude Code", subtitle: "Voice goes to your Claude Code session", keywords: ["claude", "code", "voice", "agent", "terminal"] },
-    { id: "look", title: "Change look", subtitle: ctx.lookName, shortcut: "⌘.", keywords: ["presence", "character", "orb", "voice", "avatar"] },
     { id: "settings", title: "Settings", subtitle: "Models, voice, connectors", shortcut: "⌘,", keywords: ["preferences", "keys", "provider", "connectors", "mcp"] },
     { id: "memory", title: "Memory", subtitle: "See, edit or forget what I remember", keywords: ["remember", "forget", "facts"] },
     { id: "hide", title: "Hide Engine", shortcut: "esc", keywords: ["close", "dismiss"] },

@@ -53,11 +53,12 @@ const USABLE_MODEL_ID = /^[A-Za-z0-9._/:-]+$/;
 
 /**
  * Which quick-setup choice the settings amount to, so its row can be checked; null when none
- * does (the offline test agent, the environment's choice, a custom server or another vendor).
+ * does (the offline test agent, a custom server or another vendor).
  * Mirrors rolesFor: Claude is written as brain null (the engine's default) with agent "llm".
+ * Agent "default" is the real model too (env-layer.ts), so it reads the same.
  */
 export function currentChoice(s: Pick<EngineSettings, "agent" | "models">): SetupChoice | null {
-  if (s.agent !== "llm") return null;
+  if (s.agent === "mock") return null;
   const brain = s.models.brain;
   if (brain === null) return "anthropic";
   const vendor = brain.slice(0, brain.indexOf(":"));

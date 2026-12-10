@@ -1,10 +1,12 @@
 import { test, expect } from "bun:test";
 import { matchScore, visibleCommands } from "./commands.js";
 
-const ctx = { query: "", hasConversation: false, lookName: "Orb" };
+const ctx = { query: "", hasConversation: false };
 
 test("empty query: Ask first, then every command; Continue only with a conversation", () => {
-  expect(visibleCommands(ctx).map((c) => c.id)).toEqual(["ask", "new", "claude", "look", "settings", "memory", "hide"]);
+  expect(visibleCommands(ctx).map((c) => c.id)).toEqual(["ask", "new", "claude", "settings", "memory", "hide"]);
+  // Live test 2026-12-10: the look changes only in Settings, never from the palette.
+  expect(visibleCommands({ ...ctx, query: "look" }).map((c) => c.id)).not.toContain("look");
   expect(visibleCommands({ ...ctx, hasConversation: true }).map((c) => c.id)[1]).toBe("continue");
 });
 

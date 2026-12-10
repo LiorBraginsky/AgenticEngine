@@ -6,7 +6,7 @@ import { ROLES } from "./types.js";
 import type { Callbacks, UiState } from "./ui-types.js";
 
 const AGENT_LABELS: Record<AgentChoice, string> = {
-  default: "Engine default (offline test agent unless the environment says otherwise)",
+  default: "Engine default (the real model)",
   llm: "Real model (the brain role below)",
   mock: "Offline test agent (no model calls)",
 };

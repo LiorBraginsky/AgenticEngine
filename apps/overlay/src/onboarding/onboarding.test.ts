@@ -34,6 +34,9 @@ test("four steps: hello, mode, look, think; Continue walks them and Start finish
   click(host, ".ob-next");
   expect(step(host)).toBe("2");
   expect(host.querySelector(".ob-title")!.textContent).toBe("How should I look?");
+  // Live test 2026-12-10: no look-switch hotkey is offered; the look changes in Settings.
+  expect(host.textContent).not.toContain("⌘");
+  expect(host.textContent).toContain("You can change this later in Settings.");
   click(host, ".ob-next");
   expect(step(host)).toBe("3");
   expect(host.querySelector(".ob-next")!.textContent).toBe("Start");

@@ -8,6 +8,7 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import type { Page } from "playwright-core";
 import { Engine, closeBrowser, waitFor } from "./harness.js";
+import { fakeOpenAIFetch } from "../../daemon/src/models/testing/fake-openai-fetch.js";
 
 const T = 60_000;
 let engine: Engine | undefined;
@@ -151,3 +152,162 @@ describe("settings: reset", () => {
     expect(marker).toBeNull();
   }, T);
 });
+
+// ── Live test 2026-12-10 (evening) ─────────────────────────────────────────────────────────────
+
+/** A local OpenAI-compatible model server (the shape Ollama serves) that always says `reply`. */
+function fakeModelServer(reply: string): { url: string; requests: () => number; stop(): Promise<void> } {
+  const fake = fakeOpenAIFetch([{ text: reply }]);
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: async (req) => fake.fetch(req.url, { method: req.method, headers: req.headers, body: await req.text() }),
+  });
+  return { url: `http://127.0.0.1:${server.port}/v1`, requests: () => fake.requests.length, stop: () => server.stop(true) };
+}
+
+/** A daemon set up as Lior's Mac was: no LLM_PROVIDER, settings with agent "default". */
+function asPackaged(model: { url: string }): Parameters<typeof Engine.start>[0] {
+  return {
+    llmProvider: null,
+    settings: {
+      version: 1,
+      agent: "default",
+      models: { brain: "openai-compat:fake-model@fake", fast: null, memory: null },
+      endpoints: { fake: { baseUrl: model.url, profile: "generic" } },
+    },
+  };
+}
+
+describe("live test 2026-12-10: the default agent is the real model", () => {
+  test("a turn with agent 'default' is answered by the model, never the mock's colour picker", async () => {
+    const model = fakeModelServer("Привіт! Я тут і чую тебе.");
+    try {
+      const e = await start(asPackaged(model));
+      const widget = await e.open("widget", "widget.html");
+      const main = await e.open("main", "index.html");
+      // Lior's Mac (settings.json agent "default", no LLM_PROVIDER): the mock answered with
+      // "Which color do you want?" and the turn then waited for a pick that never came. The voice
+      // path asks the brain through this same turn (main.ts submitText).
+      const input = main.getByPlaceholder("Ask Engine anything…");
+      await input.fill("Привіт");
+      await input.press("Enter");
+      // The answer is shown (palette inline or the widget card, as the palette's visibility decides).
+      await waitFor("the model's answer on screen", async () =>
+        (await main.locator("body").innerText()).includes("Я тут і чую тебе") ||
+        (await widget.locator("body").innerText()).includes("Я тут і чую тебе") || undefined);
+      expect(model.requests()).toBeGreaterThan(0);
+      expect(await widget.getByRole("button", { name: "Azure" }).count()).toBe(0);
+      expect(await main.locator("body").innerText()).not.toContain("Which color do you want?");
+      // The turn ends: the palette is not left thinking.
+      await waitFor("the turn to end", async () => (await main.locator("body").innerText()).includes("Thinking…") ? undefined : true);
+      await e.shot(widget, "live-1210-default-agent-answers");
+    } finally {
+      await model.stop();
+    }
+  }, T);
+});
+
+describe("live test 2026-12-10: the look changes only in Settings", () => {
+  test("⌘. does nothing in the palette, and there is no Change look command", async () => {
+    const e = await start();
+    const main = await e.open("main", "index.html");
+    const input = main.getByPlaceholder("Ask Engine anything…");
+    await input.waitFor();
+    const before = (settingsJson(e).presence as unknown) ?? null;
+    await input.press("Meta+Period");
+    await input.press("Control+Period");
+    await input.fill("look");
+    expect(await main.getByText("Change look", { exact: true }).count()).toBe(0);
+    // No presence save went out (the toggle used to PUT the next look).
+    expect((settingsJson(e).presence as unknown) ?? null).toEqual(before);
+    expect(await main.locator("body").innerText()).not.toContain("⌘.");
+  }, T);
+
+  test("onboarding's look step points to Settings, not to a hotkey", async () => {
+    const e = await start();
+    const widget = await e.open("widget", "widget.html");
+    await widget.getByText("Continue", { exact: true }).click();
+    await widget.getByText("Continue", { exact: true }).click();
+    await widget.getByText("How should I look?").waitFor();
+    expect(await widget.locator("body").innerText()).toContain("You can change this later in Settings.");
+    expect(await widget.locator("body").innerText()).not.toContain("⌘");
+    await e.shot(widget, "live-1210-onboarding-look");
+  }, T);
+});
+
+describe("live test 2026-12-10: windows open on the monitor in use, and cards can be dragged", () => {
+  // Two monitors side by side (2x Retina): main at x 0, the second at x 1728 (logical).
+  const MAIN = { name: "main", scaleFactor: 2, position: { x: 0, y: 0 }, size: { width: 3456, height: 2234 }, workArea: { position: { x: 0, y: 74 }, size: { width: 3456, height: 2160 } } };
+  const SECOND = { name: "second", scaleFactor: 2, position: { x: 3456, y: 0 }, size: { width: 3840, height: 2160 }, workArea: { position: { x: 3456, y: 50 }, size: { width: 3840, height: 2110 } } };
+
+  function twoMonitors(e: Engine): void {
+    // The pointer is on the second monitor; every (hidden) window still sits on the main one.
+    e.handlers.set("plugin:window|cursor_position", () => ({ x: 4500, y: 600 }));
+    e.handlers.set("plugin:window|monitor_from_point", (c) => (Number(c.args.x) >= 3456 ? SECOND : MAIN));
+    e.handlers.set("plugin:window|current_monitor", () => MAIN);
+    e.handlers.set("plugin:window|outer_position", () => ({ x: 4000, y: 200 }));
+    e.handlers.set("plugin:window|scale_factor", () => 2);
+    e.handlers.set("plugin:window|get_all_windows", () => ["main", "widget", "settings", "memory"]);
+  }
+  /** Logical x of every set_position the `from` window asked for (for window `label`). */
+  function positions(e: Engine, from: string, label: string): number[] {
+    return e.callsOf("plugin:window|set_position")
+      .filter((c) => c.from === from && c.args.label === label)
+      .map((c) => findXY(c.args.value)?.x)
+      .filter((x): x is number => x !== undefined);
+  }
+
+  test("onboarding opens on the monitor under the pointer", async () => {
+    const e = await start();
+    twoMonitors(e);
+    const widget = await e.open("widget", "widget.html");
+    await widget.getByText("How do you want to use me?").or(widget.getByText("Continue", { exact: true })).first().waitFor();
+    const xs = await waitFor("onboarding placed", () => { const p = positions(e, "widget", "widget"); return p.length > 0 ? p : undefined; });
+    // Logical x of the second monitor's work area: 1728 … 3648.
+    expect(xs[0]!).toBeGreaterThanOrEqual(1728);
+    expect(xs[0]!).toBeLessThan(3648);
+  }, T);
+
+  test("an answer card goes to the monitor in use, and dragging it moves the window", async () => {
+    const e = await start();
+    twoMonitors(e);
+    // Onboarded already: this test is about the answer card.
+    await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+    const widget = await e.open("widget", "widget.html");
+    const main = await e.open("main", "index.html");
+    await main.keyboard.press("Escape"); // the palette hides; the answer goes to the widget card
+    const input = main.getByPlaceholder("Ask Engine anything…");
+    await input.fill("hello engine");
+    await input.press("Enter");
+    const card = widget.getByRole("button", { name: "Azure" });
+    await card.waitFor();
+    const xs = await waitFor("card placed", () => { const p = positions(e, "main", "widget"); return p.length > 0 ? p : undefined; });
+    // Right-anchored on the second monitor: its work area right edge (3648) minus the card.
+    expect(xs[0]!).toBeGreaterThanOrEqual(1728);
+    expect(xs[0]!).toBeLessThan(3648);
+
+    // Drag the card by its background (not a swatch): the widget moves its own window.
+    const before = positions(e, "widget", "widget").length;
+    const box = await widget.locator("#widget-host").boundingBox();
+    if (box === null) throw new Error("no widget host");
+    await widget.mouse.move(box.x + 8, box.y + 8);
+    await widget.mouse.down();
+    await widget.mouse.move(box.x + 60, box.y + 48, { steps: 4 });
+    await widget.mouse.up();
+    await waitFor("the card window moved by the drag", () => positions(e, "widget", "widget").length > before || undefined);
+    await waitFor("main told the card was moved", () => e.calls.some((c) => c.cmd === "plugin:event|emit_to" && c.args.event === "widget-moved") || undefined);
+  }, T);
+});
+
+/** The {x, y} inside a serialized tauri Position ({ Logical: { x, y } } or similar). */
+function findXY(v: unknown): { x: number; y: number } | undefined {
+  if (v === null || typeof v !== "object") return undefined;
+  const o = v as Record<string, unknown>;
+  if (typeof o.x === "number" && typeof o.y === "number") return { x: o.x, y: o.y };
+  for (const k of Object.keys(o)) {
+    const r = findXY(o[k]);
+    if (r !== undefined) return r;
+  }
+  return undefined;
+}

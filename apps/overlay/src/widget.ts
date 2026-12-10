@@ -1,6 +1,8 @@
 // apps/overlay/src/widget.ts
 import { listen, emit, emitTo } from "@tauri-apps/api/event";
-import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { activeMonitor } from "./lifecycle/active-monitor.js";
+import { EV_WIDGET_MOVED, makeWindowDraggable } from "./lifecycle/drag-window.js";
 import { LogicalPosition, LogicalSize } from "@tauri-apps/api/dpi";
 import { ShowAppArgs } from "@agentic/protocol";
 import type { ColorPickerPrimitive, ColorSwatch } from "@agentic/protocol";
@@ -110,6 +112,22 @@ function requireEl(id: string): HTMLElement {
 const host: HTMLElement = requireEl("widget-host");
 const content: HTMLElement = requireEl("widget-content");
 const strip: HTMLElement = requireEl("presence-strip");
+
+// Drag the card (or onboarding) by its background. A dragged answer card stays put until it is
+// hidden; onboarding is placed fresh each time, so its moves are not reported.
+makeWindowDraggable(host, {
+  async position() {
+    const w = getCurrentWindow();
+    const [p, sf] = await Promise.all([w.outerPosition(), w.scaleFactor()]);
+    return { x: p.x / sf, y: p.y / sf };
+  },
+  moveTo(x, y) {
+    void getCurrentWindow().setPosition(new LogicalPosition(x, y)).catch(() => {/* best effort */});
+  },
+  moved() {
+    if (currentMode !== "onboarding") void emitTo("main", EV_WIDGET_MOVED, {}).catch(() => {/* ignore */});
+  },
+});
 
 // ── Presence ────────────────────────────────────────────────────────────────
 // The widget derives presence from the events it already gets (loader → thinking,
@@ -304,11 +322,11 @@ void listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
   if (v !== undefined) pushLevel(v);
 });
 
-// Presence choice changed elsewhere (panel ⌘. toggle, settings window).
+// Presence choice changed elsewhere (the settings window).
 void listen<unknown>(EV_PRESENCE_PREF, (event) => {
   presencePref = parsePresencePref(event.payload);
   presence.setPref(presencePref);
-  // Keep an open onboarding card in step with ⌘. / Settings, so Start saves what is shown.
+  // Keep an open onboarding card in step with Settings, so Start saves what is shown.
   if (currentMode === "onboarding") onboarding?.setPref(presencePref);
   renderPresence();
   resizeToContent();
@@ -415,7 +433,7 @@ async function showOnboarding(): Promise<void> {
       presencePref = p;
       presence.setPref(p);
     },
-    // presencePref, not the card's copy: ⌘. in the panel may have changed it meanwhile.
+    // presencePref, not the card's copy: Settings may have changed it meanwhile.
     onDone: () => {
       if (currentMode !== "onboarding") return;
       completeOnboarding();
@@ -437,7 +455,8 @@ async function showOnboarding(): Promise<void> {
   void loadOnboardingSettings();
   const win = getCurrentWindow();
   try {
-    const monitor = await currentMonitor();
+    // The monitor the user works on (the pointer's), not the one the hidden window is on.
+    const monitor = await activeMonitor();
     // A request may have taken the window over while we waited: don't move or reshow it.
     if (currentMode !== "onboarding") return;
     if (monitor !== null) {

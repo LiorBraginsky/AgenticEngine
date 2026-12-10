@@ -6,7 +6,6 @@ import {
   getPresencePref,
   isOnboarded,
   markOnboarded,
-  nextPresencePref,
   parsePresencePref,
   setPresencePref,
   type KeyValueStore,
@@ -41,16 +40,6 @@ test("garbage in storage never escapes the allowlist", () => {
     mode: "voice-only",
     character: "ember",
   });
-});
-
-test("quick toggle cycles orb → ember → bit → voice-only → orb", () => {
-  let p = DEFAULT_PRESENCE;
-  const seen: string[] = [];
-  for (let i = 0; i < 4; i++) {
-    p = nextPresencePref(p);
-    seen.push(p.mode === "character" ? p.character : p.mode);
-  }
-  expect(seen).toEqual(["ember", "bit", "voice-only", "orb"]);
 });
 
 test("first-run flag", () => {

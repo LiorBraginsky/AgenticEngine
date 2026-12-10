@@ -72,14 +72,14 @@ export interface MonitorLike {
   workArea: { position: { x: number; y: number }; size: { width: number; height: number } };
 }
 
-interface LogicalArea {
+export interface LogicalArea {
   left: number;
   top: number;
   width: number;
   height: number;
 }
 
-function logicalWorkArea(m: MonitorLike): LogicalArea {
+export function logicalWorkArea(m: MonitorLike): LogicalArea {
   const sf = m.scaleFactor > 0 ? m.scaleFactor : 1;
   return {
     left: m.workArea.position.x / sf,

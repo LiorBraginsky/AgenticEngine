@@ -68,23 +68,6 @@ export function setPresencePref(store: KeyValueStore, pref: PresencePref): Prese
   return clean;
 }
 
-/** The order the quick toggle (⌘. in the panel) walks through. */
-const CYCLE: readonly PresencePref[] = [
-  { mode: "orb", character: "ember" },
-  { mode: "character", character: "ember" },
-  { mode: "character", character: "bit" },
-  { mode: "voice-only", character: "ember" },
-];
-
-export function nextPresencePref(current: PresencePref): PresencePref {
-  const i = CYCLE.findIndex(
-    (p) => p.mode === current.mode && (p.mode !== "character" || p.character === current.character),
-  );
-  const next = CYCLE[(i + 1) % CYCLE.length] ?? DEFAULT_PRESENCE;
-  // Keep the user's character choice when toggling through orb / voice-only.
-  return next.mode === "character" ? next : { mode: next.mode, character: current.character };
-}
-
 export function isOnboarded(store: KeyValueStore): boolean {
   return store.getItem(FIRST_RUN_KEY) === "1";
 }

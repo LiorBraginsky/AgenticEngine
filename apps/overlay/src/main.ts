@@ -13,6 +13,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { LogicalPosition } from "@tauri-apps/api/dpi";
 import { currentMonitor } from "@tauri-apps/api/window";
+import { activeMonitor } from "./lifecycle/active-monitor.js";
+import { logicalWorkArea } from "./voice/quick-voice.js";
+import { EV_WIDGET_MOVED } from "./lifecycle/drag-window.js";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import type { WebSocketFactory } from "./ws/types.js";
 import type { ToolCallContext } from "./ws/session-client.js";
@@ -31,8 +34,7 @@ import { isContent, type RenderMode } from "./widgets/dismiss-policy.js";
 import { answerInline, outcomeInline } from "./palette/routing.js";
 import { readAuthToken } from "./daemon-auth.js";
 import { mountPresence } from "./presence/render.js";
-import { getPresencePref, hasLocalPresence, nextPresencePref, parsePresencePref, setPresencePref, type PresencePref } from "./presence/prefs.js";
-import { CHARACTERS, MODE_LABELS } from "./presence/presets.js";
+import { getPresencePref, hasLocalPresence, parsePresencePref, setPresencePref, type PresencePref } from "./presence/prefs.js";
 import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, parsePresenceLevel } from "./presence/events.js";
 import { createLevelDriver, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
@@ -93,10 +95,6 @@ let presencePref = getPresencePref(localStorage);
 // because the presence code below reaches it (a later `let` would be in its dead zone).
 const quickRef: { current?: QuickVoice } = {};
 
-function presenceDisplayName(p: PresencePref): string {
-  return p.mode === "character" ? CHARACTERS[p.character].name : MODE_LABELS[p.mode].name;
-}
-
 // The main window's native vibrancy is hudWindow (dark), and the quick-voice pill in this same
 // window still uses the dark-only legacy tokens. Until the pill moves to --ds-* (WP5) and the
 // window effect follows macOS appearance, pin this window dark so palette and pill match.
@@ -116,14 +114,12 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
         v?.setTarget(v.target === "claude_code" ? "engine" : "claude_code");
         break;
       }
-      case "look": cycleLook(); break;
       case "settings": invoke("open_window", { label: "settings" }).catch(() => {/* ignore */}); break;
       case "memory": invoke("open_window", { label: "memory" }).catch(() => {/* ignore */}); break;
       case "hide": hidePanel().catch(() => {/* ignore */}); break;
     }
   },
   onCopy: (text) => { navigator.clipboard.writeText(text).catch(() => {/* ignore */}); },
-  lookName: () => presenceDisplayName(presencePref),
   talkingToClaudeCode: () => voiceRef.current?.target === "claude_code",
   busy: () => inFlight,
 });
@@ -137,14 +133,6 @@ function applyPanelPresence(p: PresencePref): void {
   palette.refresh();
 }
 applyPanelPresence(presencePref);
-
-/** ⌘. cycles the presence: orb → Ember → Bit → voice only (ADR-0023: switchable in one step). */
-function cycleLook(): void {
-  const next = setPresencePref(localStorage, nextPresencePref(presencePref));
-  applyPanelPresence(next);
-  emitTo(WIDGET_LABEL, EV_PRESENCE_PREF, next).catch(() => {/* ignore */});
-  void presenceSync.choose(next);
-}
 
 // Palette presence + status line: the same state machine as the widget (presence/state.ts).
 let palettePresence = initialPresence(Date.now());
@@ -294,39 +282,44 @@ const WIDGET_MARGIN_RIGHT = 12; // gap from the right edge of the work area
 const WIDGET_X_FALLBACK = 24;
 
 /**
- * C2 — runtime right-anchor: compute x so the widget is never off-screen.
- * Uses currentMonitor() to read the work area (excludes macOS menu-bar and
- * Dock) and the scale factor to convert physical→logical pixels.
- * Includes the work-area origin so the anchor is correct on secondary
- * monitors whose virtual x-origin is non-zero.
- * Falls back to WIDGET_X_FALLBACK if the monitor call fails (safety net).
+ * C2 — runtime right-anchor: where the widget goes, never off-screen. The work area excludes the
+ * macOS menu bar and Dock; its origin is used, so secondary monitors (non-zero virtual origin)
+ * place correctly. The monitor is the one the user works on (the pointer's, live test
+ * 2026-12-10), or the pill's while the quick-voice pill is up, so the card sits under it.
+ * Falls back to a top-left inset if no monitor can be read (safety net).
  */
-async function computeWidgetX(): Promise<number> {
-  try {
-    const monitor = await currentMonitor();
-    if (monitor === null) return WIDGET_X_FALLBACK;
-    const sf = monitor.scaleFactor;
-    const workLeft = monitor.workArea.position.x / sf;
-    const workWidth = monitor.workArea.size.width / sf;
-    return Math.round(workLeft + workWidth - WIDGET_WIDTH_LOGICAL - WIDGET_MARGIN_RIGHT);
-  } catch {
-    // Defensive: keep the window visible at a best-effort position.
-    return WIDGET_X_FALLBACK;
-  }
+async function widgetPlace(): Promise<{ x: number; y: number }> {
+  // While the quick-voice pill is in the top-right corner, the card goes under it.
+  const [underPill, monitor] = await Promise.all([
+    quickRef.current?.widgetTop(),
+    (quickRef.current?.isPill === true ? currentMonitor() : activeMonitor()).catch(() => null),
+  ]);
+  // Defensive: keep the window visible at a best-effort position.
+  if (monitor === null) return { x: WIDGET_X_FALLBACK, y: underPill ?? WIDGET_Y_LOGICAL };
+  const a = logicalWorkArea(monitor);
+  return {
+    x: Math.round(a.left + a.width - WIDGET_WIDTH_LOGICAL - WIDGET_MARGIN_RIGHT),
+    y: Math.round(underPill ?? a.top + WIDGET_Y_LOGICAL),
+  };
 }
+
+// The user dragged the card (widget.ts): it stays where they left it until it is hidden.
+let widgetMovedByUser = false;
+void listen(EV_WIDGET_MOVED, () => { widgetMovedByUser = true; });
 
 async function showWidgetWindow(): Promise<void> {
   const w = await WebviewWindow.getByLabel(WIDGET_LABEL);
   if (w === null) return;
-  const x = await computeWidgetX();
-  // While the quick-voice pill is in the top-right corner, the card goes under it.
-  const y = (await quickRef.current?.widgetTop()) ?? WIDGET_Y_LOGICAL;
-  await w.setPosition(new LogicalPosition(x, y));
+  if (!widgetMovedByUser) {
+    const at = await widgetPlace();
+    await w.setPosition(new LogicalPosition(at.x, at.y));
+  }
   await w.setAlwaysOnTop(true);
   await w.show();
 }
 
 async function hideWidgetWindow(): Promise<void> {
+  widgetMovedByUser = false;
   const w = await WebviewWindow.getByLabel(WIDGET_LABEL);
   if (w === null) return;
   await w.hide();
@@ -449,7 +442,7 @@ const hideScheduler = new HideScheduler();
 let sessionToken = 0; // monotonic; incremented per submit
 
 // ---------------------------------------------------------------------------
-// Keyboard: the palette owns the keys (↑↓ ↵ ⇥ ⌘K Esc ⌘N ⌘. ⌘,); Enter/Tab on a
+// Keyboard: the palette owns the keys (↑↓ ↵ ⇥ ⌘K Esc ⌘N ⌘,); Enter/Tab on a
 // question calls submitText via palette.onAsk.
 // ---------------------------------------------------------------------------
 input.addEventListener("keydown", (e: KeyboardEvent) => {

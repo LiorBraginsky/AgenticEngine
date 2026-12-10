@@ -212,12 +212,14 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     queue(async () => {
       const m = await currentMonitor();
       if (m === null || pill.hidden) return; // no monitor: the place is not remembered
-      const style = opts.pill().style;
+      // The style the pill on screen has (set at show), not one changed in Settings meanwhile.
+      const style = pill.dataset["style"] === "compact" ? "compact" : "captions";
       const custom = customFromPoint(m, style, at.x, at.y);
       // Snap back inside the screen now (the stored place is clamped), not only on the next show.
       const r = pillRect(m, { position: "custom", custom, style });
       placed = { x: r.x, y: r.y };
-      if (r.x !== at.x || r.y !== at.y) await win.setPosition(new LogicalPosition(r.x, r.y));
+      // Always move: the last drag frame was cancelled, and this also orders it through the queue.
+      await win.setPosition(new LogicalPosition(r.x, r.y));
       opts.onDragged?.(custom);
     });
   };

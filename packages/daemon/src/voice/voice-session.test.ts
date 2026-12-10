@@ -3,7 +3,7 @@ import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
 import { VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
 import { ReplyTap } from "./reply-tap.js";
-import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, VoiceSession, type VoiceSettings } from "./voice-session.js";
+import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, MAX_QUEUED_ANNOUNCE_SENTENCES, VoiceSession, type VoiceSettings } from "./voice-session.js";
 import { VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker, type WorkerEvent } from "./worker-host.js";
 
 /** In-memory worker: VAD prob = first sample / 10000 per frame; Smart Turn 0.95; tts held open. */
@@ -558,4 +558,98 @@ describe("VoiceSession — captions for the voice pill", () => {
     await tick();
     expect(t.out.some((m) => m.type === "activity")).toBe(false);
   });
+});
+
+describe("VoiceSession: Claude Code bridge (spec claude-code-voice-bridge)", () => {
+  test("announce: refused when voice is off; queued after an earlier announcement; barge-in cuts it", async () => {
+    const t = setup();
+    expect(t.session.announce("Hello.")).toEqual({ spoken: false, reason: "Engine voice is not on (no open voice session)" });
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    expect(t.session.announce("**")).toEqual({ spoken: false, reason: "nothing speakable in the text" });
+
+    expect(t.session.announce("First one. Second one.")).toEqual({ spoken: true });
+    expect(t.session.announce("Third one.")).toEqual({ spoken: true }); // queued after, same job
+    await t.flush();
+    t.worker.finishTts();
+    await t.flush();
+    t.worker.finishTts();
+    await t.flush();
+    t.worker.finishTts();
+    await t.flush();
+    expect(t.worker.ttsTexts).toEqual(["First one.", "Second one.", "Third one."]);
+    const started = t.out.filter((m) => m.type === "speak_started");
+    expect(started).toEqual([{ type: "speak_started", turn_id: "cc-1", lang: "en" }]);
+    expect(t.out.some((m) => m.type === "speak_done" && m.turn_id === "cc-1")).toBe(true);
+
+    // A later announcement is a new job; playback_stopped (barge-in) cancels it.
+    t.session.announce("Fourth.");
+    await t.flush();
+    t.session.handleText(JSON.stringify({ type: "playback_stopped" }));
+    await t.flush();
+    expect(t.worker.ttsCancelled).toBe(1);
+  });
+
+  test("voice_target claude_code: the turn goes to the bridge as bridge_turn, never user_turn", async () => {
+    const forwarded: string[] = [];
+    let connected = true;
+    const worker = new FakeWorker();
+    const out: ServerMessage[] = [];
+    const session = new VoiceSession({
+      send: (m) => out.push(m),
+      sendAudio: () => undefined,
+      acquireWorker: () => worker,
+      settings: () => DEFAULT_VOICE_SETTINGS,
+      bridge: {
+        get connected() {
+          return connected;
+        },
+        forward: (text) => (connected ? (forwarded.push(text), true) : false),
+      },
+    });
+    sessions.push(session);
+    const flush = async () => {
+      for (let i = 0; i < 5; i++) {
+        await session.turnTaker?.settled();
+        await Promise.resolve();
+      }
+    };
+    const mic = (amp: number, frames: number) => session.handleBinary(new Uint8Array(new Int16Array(frames * VAD_FRAME).fill(amp).buffer));
+
+    session.handleText(JSON.stringify({ type: "voice_target", target: "claude_code" }));
+    expect(out.at(-1)).toEqual({ type: "bridge_status", target: "claude_code", connected: true });
+    session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await flush();
+    mic(9000, 20);
+    mic(0, 30);
+    await flush();
+    expect(forwarded).toEqual(["hello"]);
+    expect(out.some((m) => m.type === "bridge_turn" && m.text === "hello")).toBe(true);
+    expect(out.some((m) => m.type === "user_turn")).toBe(false);
+
+    connected = false;
+    session.bridgeChanged();
+    expect(out.at(-1)).toEqual({ type: "bridge_status", target: "claude_code", connected: false });
+    mic(9000, 20);
+    mic(0, 30);
+    await flush();
+    expect(out.some((m) => m.type === "voice_error" && m.code === "bridge_not_connected")).toBe(true);
+  });
+});
+
+test("announce: the queue behind the sentence being spoken is capped", async () => {
+  const t = setup();
+  t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+  await t.flush();
+  expect(t.session.announce("Speaking now.")).toEqual({ spoken: true });
+  await t.flush(); // the pump took the first sentence; the queue is empty
+  let accepted = 0;
+  let refused: unknown;
+  for (let i = 0; i < MAX_QUEUED_ANNOUNCE_SENTENCES + 2 && refused === undefined; i++) {
+    const r = t.session.announce(`Line ${i}.`);
+    if (r.spoken) accepted++;
+    else refused = r;
+  }
+  expect(accepted).toBe(MAX_QUEUED_ANNOUNCE_SENTENCES);
+  expect(refused).toEqual({ spoken: false, reason: "Engine is still speaking; too much queued" });
 });

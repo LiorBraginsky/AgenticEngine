@@ -20,6 +20,8 @@ export interface PaletteDeps {
   onCommand(id: PaletteCommand): void;
   onCopy(text: string): void;
   lookName(): string;
+  /** Spoken turns go to Claude Code right now (the command's title flips). */
+  talkingToClaudeCode?(): boolean;
   /** A request is running: Enter in chat is refused until it ends. */
   busy(): boolean;
 }
@@ -45,6 +47,7 @@ const ICONS: Record<CommandId | ActionId, IconName> = {
   ask: "chat",
   continue: "back",
   new: "plus",
+  claude: "mic",
   look: "eye",
   settings: "gear",
   memory: "book",
@@ -184,7 +187,12 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   host.appendChild(root);
 
   const commands = (): Command[] =>
-    visibleCommands({ query: input.value, hasConversation: log.turns.length > 0, lookName: deps.lookName() });
+    visibleCommands({
+      query: input.value,
+      hasConversation: log.turns.length > 0,
+      lookName: deps.lookName(),
+      talkingToClaudeCode: deps.talkingToClaudeCode?.() ?? false,
+    });
 
   function runCommand(c: Command): void {
     if (c.id === "ask") ask();

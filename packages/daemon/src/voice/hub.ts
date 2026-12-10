@@ -11,7 +11,8 @@
 import { z } from "zod";
 import type { ServerMessage } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
-import { DEFAULT_VOICE_SETTINGS, VoiceSession, type VoiceSettings } from "./voice-session.js";
+import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
+import { DEFAULT_VOICE_SETTINGS, VoiceSession, type BridgeLink, type VoiceSettings } from "./voice-session.js";
 import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type VoiceWorker } from "./worker-host.js";
 
 export const DEFAULT_VOICE_IDLE_MS = 10 * 60_000;
@@ -39,6 +40,8 @@ export interface VoiceHubOptions {
   replies?: ReplyTap;
   /** Model choice; the settings thread will pass its store's getter here. */
   settings?: () => VoiceSettings;
+  /** Claude Code bridge: where finished turns go when a socket chose voice_target claude_code. */
+  bridge?: BridgeLink;
   /** Test seam: build the worker. */
   createWorker?: (command: readonly string[]) => VoiceWorker;
 }
@@ -135,6 +138,22 @@ export class VoiceHub {
     if (this.sessions.size === 0) this.armIdle();
   }
 
+  /**
+   * Speak Claude Code's words on the voice session that owns the mic (the newest one), or, failing
+   * that, on any session that can speak. Never throws.
+   */
+  announce(text: string): AnnounceResult {
+    if (this.stopped) return { spoken: false, reason: "daemon stopping" };
+    const owner = this.vadOwner?.canSpeak ? this.vadOwner : [...this.sessions.values()].find((s) => s.canSpeak);
+    if (!owner) return { spoken: false, reason: "Engine voice is not on (no open voice session)" };
+    return owner.announce(text);
+  }
+
+  /** The bridge connected or went away: every open voice socket hears about it. */
+  bridgeChanged(): void {
+    for (const s of this.sessions.values()) s.bridgeChanged();
+  }
+
   /** Daemon stop: close every session and kill the worker. */
   stop(): void {
     this.stopped = true;
@@ -164,6 +183,7 @@ export class VoiceHub {
       bargeIn: this.opts.bargeIn ?? true,
       interim: this.opts.interim ?? false,
       ...(this.opts.replies ? { replies: this.opts.replies } : {}),
+      ...(this.opts.bridge ? { bridge: this.opts.bridge } : {}),
     });
     this.sessions.set(ws.data, session);
     this.clearIdle();

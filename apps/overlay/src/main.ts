@@ -102,11 +102,20 @@ function presenceDisplayName(p: PresencePref): string {
 // window effect follows macOS appearance, pin this window dark so palette and pill match.
 // The palette itself is ready for light (gallery ?view=panel&theme=light).
 applyTheme("dark");
+// voice: set at the end of this module. While a voice session is on, the panel never hides
+// (WKWebView may pause mic capture in a hidden window); Escape ends voice first. Declared before
+// the palette, whose command list reads the voice target.
+const voiceRef: { current?: MountedVoice } = {};
 const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   onAsk: (text) => void submitText(text),
   onCommand: (id) => {
     switch (id) {
       case "new": if (!inFlight) resetConversation(); break;
+      case "claude": {
+        const v = voiceRef.current;
+        v?.setTarget(v.target === "claude_code" ? "engine" : "claude_code");
+        break;
+      }
       case "look": cycleLook(); break;
       case "settings": invoke("open_window", { label: "settings" }).catch(() => {/* ignore */}); break;
       case "memory": invoke("open_window", { label: "memory" }).catch(() => {/* ignore */}); break;
@@ -115,6 +124,7 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   },
   onCopy: (text) => { navigator.clipboard.writeText(text).catch(() => {/* ignore */}); },
   lookName: () => presenceDisplayName(presencePref),
+  talkingToClaudeCode: () => voiceRef.current?.target === "claude_code",
   busy: () => inFlight,
 });
 const input = palette.input;
@@ -242,10 +252,6 @@ void listen<unknown>(EV_PRESENCE_PREF, (event) => {
   }
 });
 void presenceSync.pull();
-
-// voice: set at the end of this module. While a voice session is on, the panel never hides
-// (WKWebView may pause mic capture in a hidden window); Escape ends voice first.
-const voiceRef: { current?: MountedVoice } = {};
 
 async function hidePanel(): Promise<void> {
   if (voiceRef.current?.active === true) return; // voice:

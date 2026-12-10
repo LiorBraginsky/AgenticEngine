@@ -4,7 +4,7 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
-import type { ReplyLang } from "@agentic/voice-wire";
+import type { ReplyLang, VoiceTargetName } from "@agentic/voice-wire";
 import { MicCapture } from "./mic-capture.js";
 import { EV_PRESENCE, presenceFor } from "./presence.js";
 import { EV_VOICE_MIC, micStateFor, type MicState } from "./mic-state.js";
@@ -54,12 +54,18 @@ export interface MountedVoice {
   /** Starts a session if none is on (the quick-voice hotkey). */
   start(): void;
   stop(): void;
+  /** Who answers spoken turns: Engine's brain or the connected Claude Code session. */
+  readonly target: VoiceTargetName;
+  /** Switch target; switching to Claude Code also turns voice on. */
+  setTarget(target: VoiceTargetName): void;
 }
 
 export function mountVoice(opts: MountVoiceOptions): MountedVoice {
   const { button, label } = opts;
   let prevState: VoiceIndicatorState = "idle";
   let prevMic: MicState | undefined;
+  let bridgeConnected = false;
+  let last: { state: VoiceIndicatorState; detail: string | undefined } = { state: "idle", detail: undefined };
   const render = (state: VoiceIndicatorState, detail?: string): void => {
     for (const type of presenceFor(prevState, state)) {
       emitTo("widget", EV_PRESENCE, { type }).catch(() => {/* widget may not be up yet */});
@@ -75,14 +81,17 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     }
     label.dataset["state"] = state;
     // textContent only: `detail` comes from the daemon / an error message.
-    label.textContent =
+    const text =
       state === "error" && detail === "voice_disabled"
         ? "off: turn voice on in Settings"
         : state === "error" && detail
           ? `error: ${detail}`
           : VOICE_STATE_LABELS[state];
+    // Claude Code mode (spec claude-code-voice-bridge): say where the voice goes.
+    label.textContent = controller.voiceTarget === "claude_code" ? `Claude Code${bridgeConnected ? "" : " (not connected)"} · ${text}` : text;
     label.title = detail ?? "";
     button.setAttribute("aria-pressed", String(controller.active));
+    last = { state, detail };
     opts.onStateChange?.(state, detail, controller.active);
   };
   const controller = new VoiceController({
@@ -93,6 +102,10 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     askBrain: opts.askBrain,
     onState: render,
     onCaption: (ev) => opts.onCaption?.(ev),
+    onBridgeStatus: (st) => {
+      bridgeConnected = st.connected;
+      render(last.state, last.detail);
+    },
   });
 
   // Privacy: read the tray's mute state before the mic can ever open (a webview reload must not
@@ -132,5 +145,13 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     toggle,
     start,
     stop: () => controller.stop(),
+    get target() {
+      return controller.voiceTarget;
+    },
+    setTarget: (target) => {
+      controller.setTarget(target);
+      if (target === "claude_code") start();
+      render(last.state, last.detail);
+    },
   };
 }

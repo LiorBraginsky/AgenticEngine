@@ -420,3 +420,20 @@ test("captions: a retracted turn's activity and sentences are dropped, so the me
     { type: "partial", text: "Okay and one more thing" },
   ]);
 });
+
+test("Claude Code target: sent on start and on change; bridge_turn is a caption and never reaches the brain", () => {
+  const t = setup();
+  t.ctl.setTarget("claude_code"); // before start: remembered
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  expect(t.fake.json()).toEqual([
+    { type: "voice_start", reply_lang: "auto" },
+    { type: "voice_target", target: "claude_code" },
+  ]);
+  t.server({ type: "bridge_turn", turn_id: "t1", text: "що з білдом?" });
+  expect(t.brainCalls).toEqual([]);
+  expect(t.captions).toContainEqual({ type: "user", text: "що з білдом?" });
+  t.ctl.setTarget("engine");
+  expect(t.fake.json().at(-1)).toEqual({ type: "voice_target", target: "engine" });
+  expect(t.ctl.voiceTarget).toBe("engine");
+});

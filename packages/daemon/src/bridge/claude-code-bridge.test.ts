@@ -1,0 +1,171 @@
+/** ClaudeCodeBridge and EngineVoiceChannel, unit level (no daemon, no child process). */
+import { afterEach, expect, test } from "bun:test";
+import { ClaudeCodeBridge, BRIDGE_REPLACED_CODE, type BridgeSocket } from "./claude-code-bridge.js";
+import { EngineVoiceChannel, type ChannelSocket } from "./channel.js";
+import { MAX_BRIDGE_TEXT } from "./wire.js";
+
+class FakeServerSocket implements BridgeSocket {
+  readonly data = {};
+  sent: unknown[] = [];
+  closed: number | undefined;
+  send(data: string): number {
+    this.sent.push(JSON.parse(data));
+    return data.length;
+  }
+  close(code?: number): void {
+    this.closed = code ?? 1000;
+  }
+}
+
+test("bridge: one channel at a time, a newer one replaces the older; forward and speak_result", () => {
+  const bridge = new ClaudeCodeBridge();
+  const states: boolean[] = [];
+  bridge.onChange((c) => states.push(c));
+  const spoken: string[] = [];
+  bridge.setSink((t) => (t.includes("fail") ? { spoken: false, reason: "voice off" } : (spoken.push(t), { spoken: true })));
+
+  expect(bridge.forward("hi")).toBe(false); // nobody connected
+  const a = new FakeServerSocket();
+  bridge.open(a);
+  expect(bridge.connected).toBe(true);
+  expect(bridge.forward("привіт")).toBe(true);
+  expect(a.sent[0]).toEqual({ type: "utterance", utterance_id: "1", text: "привіт" });
+
+  bridge.message(a, JSON.stringify({ type: "speak", id: "7", text: "Done." }));
+  bridge.message(a, JSON.stringify({ type: "speak", id: "8", text: "fail" }));
+  bridge.message(a, "not json");
+  bridge.message(a, JSON.stringify({ type: "speak", id: "9" })); // invalid: ignored
+  expect(spoken).toEqual(["Done."]);
+  expect(a.sent.slice(1)).toEqual([
+    { type: "speak_result", id: "7", spoken: true },
+    { type: "speak_result", id: "8", spoken: false, reason: "voice off" },
+  ]);
+
+  const b = new FakeServerSocket();
+  bridge.open(b);
+  expect(a.closed).toBe(BRIDGE_REPLACED_CODE);
+  bridge.close(a); // the replaced socket's close does not disconnect the new one
+  expect(bridge.connected).toBe(true);
+  bridge.message(a, JSON.stringify({ type: "speak", id: "10", text: "old socket" }));
+  expect(spoken).toEqual(["Done."]);
+  bridge.close(b);
+  expect(bridge.connected).toBe(false);
+  expect(states).toEqual([true, false]);
+});
+
+// ── channel ─────────────────────────────────────────────────────────────
+
+class FakeClientSocket implements ChannelSocket {
+  readyState = 0;
+  sent: Record<string, unknown>[] = [];
+  private handlers: Record<string, ((e: { data: unknown; code?: number }) => void)[]> = {};
+  addEventListener(type: string, fn: (e: { data: unknown; code?: number }) => void): void {
+    (this.handlers[type] ??= []).push(fn);
+  }
+  emit(type: string, data?: unknown, code?: number): void {
+    for (const fn of this.handlers[type] ?? []) fn(code === undefined ? { data } : { data, code });
+  }
+  send(data: string): void {
+    this.sent.push(JSON.parse(data) as Record<string, unknown>);
+  }
+  close(): void {
+    this.emit("close");
+  }
+}
+
+const channels: EngineVoiceChannel[] = [];
+afterEach(() => {
+  for (const c of channels.splice(0)) c.stop();
+});
+
+function makeChannel(speakTimeoutMs = 10_000) {
+  const lines: Record<string, unknown>[] = [];
+  const sockets: FakeClientSocket[] = [];
+  const ch = new EngineVoiceChannel({
+    write: (l) => lines.push(JSON.parse(l) as Record<string, unknown>),
+    url: "ws://127.0.0.1:1/bridge",
+    token: "t",
+    openSocket: () => {
+      const s = new FakeClientSocket();
+      sockets.push(s);
+      return s;
+    },
+    speakTimeoutMs,
+  });
+  channels.push(ch);
+  ch.start();
+  let id = 1;
+  const speak = (text: unknown) => {
+    const rpcId = id++;
+    ch.handleLine(JSON.stringify({ jsonrpc: "2.0", id: rpcId, method: "tools/call", params: { name: "speak", arguments: { text } } }));
+    return rpcId;
+  };
+  const result = (rpcId: number) => lines.find((l) => l.id === rpcId)?.result as { isError?: boolean; content: { text: string }[] } | undefined;
+  return { ch, lines, sockets, speak, result };
+}
+
+test("channel: speak before Engine is reachable is reported as not heard; invalid args are an error", () => {
+  const { speak, result } = makeChannel();
+  const r1 = speak("Hello.");
+  expect(result(r1)?.isError).toBe(true);
+  expect(result(r1)?.content[0]!.text).toContain("not running");
+  const r2 = speak("");
+  expect(result(r2)?.content[0]!.text).toContain("speak needs {text}");
+});
+
+test("channel: utterance → channel notification; speak waits for the daemon's answer; close fails pending calls", () => {
+  const { ch, lines, sockets, speak, result } = makeChannel();
+  const s = sockets[0]!;
+  s.emit("open");
+  expect(ch.connected).toBe(true);
+
+  s.emit("message", JSON.stringify({ type: "utterance", utterance_id: "3", text: "статус?" }));
+  s.emit("message", JSON.stringify({ type: "bogus" }));
+  expect(lines.filter((l) => l.method === "notifications/claude/channel")).toEqual([
+    { jsonrpc: "2.0", method: "notifications/claude/channel", params: { content: "статус?", meta: { utterance_id: "3", via: "voice" } } },
+  ]);
+
+  const r1 = speak("All green.");
+  expect(result(r1)).toBeUndefined(); // waiting for the daemon
+  expect(s.sent).toEqual([{ type: "speak", id: "1", text: "All green." }]);
+  s.emit("message", JSON.stringify({ type: "speak_result", id: "1", spoken: true }));
+  expect(result(r1)?.content[0]!.text).toBe("spoken");
+
+  const r2 = speak("Second.");
+  s.emit("close");
+  expect(ch.connected).toBe(false);
+  expect(result(r2)?.isError).toBe(true);
+  expect(result(r2)?.content[0]!.text).toContain("connection closed");
+});
+
+test("channel: a speak the daemon never answers times out as not heard", async () => {
+  const { sockets, speak, result } = makeChannel(20);
+  sockets[0]!.emit("open");
+  const r = speak("Anyone?");
+  const deadline = Date.now() + 2000;
+  while (!result(r) && Date.now() < deadline) await new Promise<void>((res) => setImmediate(res));
+  expect(result(r)?.content[0]!.text).toContain("did not answer");
+});
+
+test("channel: replaced by another session's channel → does not reconnect (no flapping); unknown tool → -32602", async () => {
+  const { lines, sockets } = makeChannel();
+  sockets[0]!.emit("open");
+  sockets[0]!.emit("close", undefined, BRIDGE_REPLACED_CODE);
+  const ch2 = makeChannel();
+  ch2.sockets[0]!.emit("open");
+  ch2.sockets[0]!.emit("close", undefined, 1006); // a plain drop does reconnect (after backoff)
+  const deadline = Date.now() + 3000;
+  while (ch2.sockets.length < 2 && Date.now() < deadline) await new Promise<void>((r) => setTimeout(r, 20));
+  expect(ch2.sockets.length).toBe(2);
+  expect(sockets.length).toBe(1);
+  channels[0]!.handleLine(JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "rm", arguments: {} } }));
+  expect(lines.find((l) => l.id === 9)?.error).toEqual({ code: -32602, message: "unknown tool" });
+});
+
+test("bridge: a turn longer than the wire allows is cut, not dropped", () => {
+  const bridge = new ClaudeCodeBridge();
+  const a = new FakeServerSocket();
+  bridge.open(a);
+  expect(bridge.forward("x".repeat(MAX_BRIDGE_TEXT + 10))).toBe(true);
+  expect((a.sent[0] as { text: string }).text.length).toBe(MAX_BRIDGE_TEXT);
+});

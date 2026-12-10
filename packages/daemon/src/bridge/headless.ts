@@ -52,6 +52,15 @@ export interface HeadlessOptions {
    * engine_approve, written at each start. undefined (or no option): prompts are denied instead.
    */
   approvalConfig?: () => string | undefined;
+  /**
+   * The Claude Code session to continue on first start (spec engine-master-agent). `fork`: start
+   * a copy under a new id (`--fork-session`) so a session the user may still have open in their
+   * own terminal is never written to by two processes.
+   */
+  resume?: { sessionId: string; fork: boolean };
+  /** Called with each new session id Claude Code reports. */
+  onSession?: (sessionId: string) => void;
+  now?: () => number;
 }
 
 // ── stream-json output (untrusted: parsed, unknown lines ignored) ─────────
@@ -190,6 +199,10 @@ export class HeadlessClaudeCode {
   /** Why the last start failed, for a caller to say in its own words. */
   private startError: string | undefined;
   private stopped = false;
+  /** The asked-for session could not be continued: later starts begin a new one. */
+  private resumeFailed = false;
+  /** When a turn was last sent or answered (for idle clean-up). */
+  private activityAt: number;
   private readonly spawnFn: SpawnClaude;
   private readonly find: (env: Record<string, string | undefined>) => string | undefined;
   private readonly log: (line: string) => void;
@@ -198,6 +211,17 @@ export class HeadlessClaudeCode {
     this.spawnFn = opts.spawn ?? defaultSpawn;
     this.find = opts.findBinary ?? findClaudeBinary;
     this.log = opts.log ?? ((l) => console.log(l));
+    this.activityAt = (opts.now ?? Date.now)();
+  }
+
+  /** When a turn was last sent or answered. */
+  get lastActivity(): number {
+    return this.activityAt;
+  }
+
+  /** The Claude Code session this runner continues (undefined until Claude Code reports one). */
+  get session(): string | undefined {
+    return this.sessionId;
   }
 
   /** A turn can be forwarded: the binary exists. */
@@ -256,6 +280,7 @@ export class HeadlessClaudeCode {
       return undefined;
     }
     this.waiters.push(waiter);
+    this.activityAt = (this.opts.now ?? Date.now)();
     return true;
   }
 
@@ -313,7 +338,7 @@ export class HeadlessClaudeCode {
       ...this.permissionArgs(),
       "--append-system-prompt",
       VOICE_SYSTEM_PROMPT,
-      ...(this.sessionId ? ["--resume", this.sessionId] : []),
+      ...this.resumeArgs(),
     ];
     let proc: ClaudeProcess;
     try {
@@ -335,6 +360,14 @@ export class HeadlessClaudeCode {
     return proc;
   }
 
+  /** Continue our own session after a restart; else the one we were asked to continue. */
+  private resumeArgs(): string[] {
+    if (this.sessionId) return ["--resume", this.sessionId];
+    const r = this.resumeFailed ? undefined : this.opts.resume;
+    if (!r || !SessionId.safeParse(r.sessionId).success) return [];
+    return ["--resume", r.sessionId, ...(r.fork ? ["--fork-session"] : [])];
+  }
+
   /** Who answers a permission prompt: Engine by voice, else nobody (the call is denied). */
   private permissionArgs(): string[] {
     const config = this.opts.approvalConfig?.();
@@ -348,6 +381,8 @@ export class HeadlessClaudeCode {
     const lost = this.waiters;
     this.waiters = [];
     this.log(`[claude-code] exited with code ${code}`);
+    // Exited before it reported any session: the session to continue is gone or broken.
+    if (this.sessionId === undefined && this.opts.resume) this.resumeFailed = true;
     let spoken = false;
     for (const w of lost) {
       if (w) w({ ok: false, text: STOPPED_EARLY });
@@ -383,13 +418,20 @@ export class HeadlessClaudeCode {
     if (!parsed) return;
     if (parsed.kind === "init") {
       if (parsed.sessionId !== this.sessionId) this.log(`[claude-code] session ${parsed.sessionId} (resume with: claude --resume ${parsed.sessionId})`);
-      this.sessionId = parsed.sessionId;
+      this.setSession(parsed.sessionId);
       return;
     }
-    if (parsed.sessionId) this.sessionId = parsed.sessionId;
+    if (parsed.sessionId) this.setSession(parsed.sessionId);
+    this.activityAt = (this.opts.now ?? Date.now)();
     const waiter = this.waiters.shift();
     const text = parsed.error ? `Claude Code reported an error. ${parsed.text}`.trim() : parsed.text;
     if (waiter) waiter({ ok: !parsed.error, text });
     else if (text.trim()) this.opts.speak(text);
+  }
+
+  private setSession(id: string): void {
+    const changed = id !== this.sessionId;
+    this.sessionId = id;
+    if (changed) this.opts.onSession?.(id);
   }
 }

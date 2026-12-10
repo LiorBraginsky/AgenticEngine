@@ -237,8 +237,9 @@ export const EngineSettingsSchema = z
       .default({}),
     usage: z.enum(USAGE_MODES).default("both"),
     /**
-     * Talking to Claude Code by voice (spec claude-code-headless-voice): the folder the headless
-     * session works in. null: <dataDir>/claude-workspace, created on first use.
+     * Legacy (spec claude-code-headless-voice): one folder for Claude Code. Since spec
+     * engine-master-agent projects come from the project registry and Settings has no field for
+     * it; a value still set is one more project, and the default one while set.
      */
     claudeCode: z
       .object({

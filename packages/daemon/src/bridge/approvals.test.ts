@@ -3,7 +3,7 @@ import { closeSync, fstatSync, mkdtempSync, openSync, readFileSync, rmSync, stat
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AnnounceOptions } from "../voice/voice-session.js";
-import { ANSWER_MARGIN_MS, ApprovalHost, approveServerArgs, describeRequest, quietWhileAsking, speakCommand, parseYesNo, VoiceApprovals, writeApproveMcpConfig, type Decision } from "./approvals.js";
+import { ANSWER_MARGIN_MS, ApprovalHost, approveServerArgs, describeRequest, quietWhileAsking, speakCommand, spokenProjectName, parseYesNo, VoiceApprovals, writeApproveMcpConfig, type Decision } from "./approvals.js";
 import { APPROVE_SECRET_ENV, APPROVE_SERVER_FLAG, APPROVE_SOCKET_ENV, ApproveServer, socketAsk } from "./approve-server.js";
 
 const cleanups: (() => void)[] = [];
@@ -166,6 +166,16 @@ describe("VoiceApprovals", () => {
     expect(approvals.answer("yes", 200)).toBe(false); // nothing waits: the turn goes to Claude
   });
 
+  test("with several projects the question names the project, and paths are said relative to its folder", async () => {
+    const { approvals, said, heard } = setup();
+    const d = approvals.ask("Write", JSON.stringify({ file_path: "/Users/me/site/src/index.ts", content: "x" }), undefined, { folder: "/Users/me/site", name: "my-site <v2>" });
+    expect(said[0]!.text).toBe("Project my site v2. Claude Code wants to write the file src slash index dot ts in the project. Say yes or no.");
+    heard(100);
+    approvals.answer("no", 100 + ANSWER_MARGIN_MS);
+    expect((await d).allow).toBe(false);
+    expect(spokenProjectName("a".repeat(60)).length).toBe(40);
+  });
+
   test("a question cut by the user is said again, and denied after being cut too often", async () => {
     const { approvals, said, heard } = setup();
     const d = approvals.ask("Bash", push);
@@ -300,6 +310,30 @@ describe("ApprovalHost over its Unix socket", () => {
     expect(asked).toEqual([]);
     h.stop();
     expect((await socketAsk(h.socketPath, h.secret)("Bash", "{}")).allow).toBe(false);
+  });
+
+  test("each session key gets its own secret: the request says which session asks; unknown keys are refused", async () => {
+    const dataDir = tempDir();
+    const asked: (string | undefined)[] = [];
+    const h = new ApprovalHost({ dataDir, ask: (_t, _i, _s, session) => (asked.push(session), Promise.resolve({ allow: true })) });
+    cleanups.push(() => h.stop());
+    h.start();
+    const a = h.secretFor("aaaaaaaaaaaa");
+    const b = h.secretFor("bbbbbbbbbbbb");
+    expect(a).not.toBe(b);
+    expect(h.secretFor("aaaaaaaaaaaa")).toBe(a);
+    expect(() => h.secretFor("../x")).toThrow();
+    await socketAsk(h.socketPath, b)("Bash", "{}");
+    await socketAsk(h.socketPath, h.secret)("Bash", "{}");
+    expect((await socketAsk(h.socketPath, "e".repeat(48))("Bash", "{}")).allow).toBe(false);
+    expect(asked).toEqual(["bbbbbbbbbbbb", undefined]);
+    // The per-session MCP config carries that session's secret, in its own 0600 file.
+    const file = writeApproveMcpConfig(h, "/usr/local/bin/bun", "aaaaaaaaaaaa")!;
+    expect(file.endsWith("cc-approve-mcp-aaaaaaaaaaaa.json")).toBe(true);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    const cfg = JSON.parse(readFileSync(file, "utf8")) as { mcpServers: Record<string, { env: Record<string, string> }> };
+    expect(cfg.mcpServers.engine_approve!.env[APPROVE_SECRET_ENV]).toBe(a);
+    expect(writeApproveMcpConfig(h, "/usr/local/bin/bun", "BAD KEY")).toBeUndefined();
   });
 
   test("the asker going away mid-question aborts it (Claude Code died: the question is dropped)", async () => {

@@ -4,8 +4,11 @@
  */
 import type { ModelClient, ModelToolDef } from "../models/types.js";
 
-/** Extra tool rounds a turn may spend on engine tools (status, then one start). */
-export const ENGINE_CALLS_MAX_PER_TURN = 2;
+/**
+ * Extra tool rounds a turn may spend on engine tools: e.g. list the projects, open one in the IDE,
+ * hand it a task (spec engine-master-agent), plus one status call.
+ */
+export const ENGINE_CALLS_MAX_PER_TURN = 4;
 
 /** Per-turn state shared by the engine tools of one brain turn. */
 export interface EngineToolTurn {
@@ -33,4 +36,16 @@ export interface EngineToolPort {
   handles(name: string): boolean;
   /** Never throws: a failure is a result the model reads. */
   call(name: string, input: unknown, turn: EngineToolTurn): Promise<EngineToolResult>;
+}
+
+/** Several engine tool planes as one port: the first that handles a name gets its calls. */
+export function combineEngineTools(ports: () => EngineToolPort[]): EngineToolPort {
+  return {
+    tools: () => ports().flatMap((p) => p.tools()),
+    handles: (name) => ports().some((p) => p.handles(name)),
+    call: (name, input, turn) => {
+      const port = ports().find((p) => p.handles(name));
+      return port ? port.call(name, input, turn) : Promise.resolve({ content: JSON.stringify({ ok: false, error: "not ready" }) });
+    },
+  };
 }

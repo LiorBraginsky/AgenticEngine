@@ -28,12 +28,18 @@ export interface EndpointSettings {
   profile: EndpointProfile;
 }
 
+/** One voice for every language, plus per-language overrides (daemon settings/catalog.ts). */
+export interface TtsChoice {
+  default: string;
+  languages: Partial<Record<VoiceLanguage, string>>;
+}
+
 export interface EngineSettings {
   version: 1;
   agent: AgentChoice;
   models: Record<Role, string | null>;
   endpoints: Record<string, EndpointSettings>;
-  voice: { enabled: boolean; stt: string; tts: Record<VoiceLanguage, string>; replyLanguage: ReplyLanguage };
+  voice: { enabled: boolean; stt: string; tts: TtsChoice; replyLanguage: ReplyLanguage };
   presence: { mode: PresenceMode; character: Character };
   /** Theme and voice pill (appearance/prefs.ts). Absent from an older engine. */
   appearance?: AppearancePref;

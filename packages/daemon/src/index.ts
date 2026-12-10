@@ -13,6 +13,7 @@ import { HybridRanker } from "./memory/embedding/hybrid-ranker.js";
 import { RuleBasedScanner } from "./memory/scanner/memory-scanner.js";
 import { ThreadLifecycle } from "./memory/thread-lifecycle.js";
 import { ConsolidationHook } from "./memory/consolidation-hook.js";
+import { IdleConsolidator, memoryIdleMsFromEnv } from "./memory/idle-consolidation.js";
 import { buildMemoryProvider } from "./memory/memory-provider-selector.js";
 import type { MemoryProvider } from "./memory/memory-provider.js";
 import { registerDistiller } from "./memory/distiller-registration.js";
@@ -329,6 +330,11 @@ export function startDaemon(
   });
   /** Dismiss batches started by socket closes and not yet settled (see server.stop). */
   const pendingDismisses = new Set<Promise<unknown>>();
+  // Memory audit 2026-12-10: distill a thread once it goes quiet, not only on dismiss (the overlay
+  // keeps one thread open until "New conversation"). Tracked like a dismiss so a shutdown waits.
+  const idleConsolidator = new IdleConsolidator(memoryIdleMsFromEnv(env), (threadId) =>
+    trackPending(pendingDismisses, hook.consolidate([threadId])),
+  );
 
   const server = Bun.serve<SocketData>({
     hostname: DAEMON_HOST,
@@ -445,6 +451,7 @@ export function startDaemon(
           const begin = await lifecycle.beginTurn(inbound);
           turnThreadId = begin.threadId;
           ws.data.activeThreadId = turnThreadId;
+          idleConsolidator.cancel(turnThreadId); // talking again: distill once it is quiet
           // CM-03: remember this thread so close(ws) can dismiss every active thread
           // on the connection (not just the last one).
           // thread-forget 2e (chunk-02 review MAJOR-1): `!ws.data.closed` guards against the
@@ -563,7 +570,10 @@ export function startDaemon(
               // ── §7.1 behavioral change: flush the turn to the durable thread,
               //    THEN drop RAM (was a bare sessions.delete(sid) at index.ts:70).
               const threadId = lifecycle.threadForSession(sid) ?? turnThreadId;
-              if (threadId) lifecycle.endTurn(threadId, sid, result.nextState.messages);
+              if (threadId) {
+                lifecycle.endTurn(threadId, sid, result.nextState.messages);
+                if (!ws.data.closed) idleConsolidator.touch(threadId); // a closed socket's dismiss distills it
+              }
               sessions.delete(sid);
               sessionProviders.delete(sid);
             } else {
@@ -624,6 +634,7 @@ export function startDaemon(
           (id) => !ws.data.dismissedThreadIds?.has(id),
         );
         if (toDismiss.length > 0) {
+          for (const id of toDismiss) idleConsolidator.cancel(id); // the dismiss below distills it
           try {
             // Tracked so a shutdown (SIGTERM on app quit) waits for this distill (server.stop below).
             await trackPending(pendingDismisses, hook.dismiss(toDismiss));
@@ -648,6 +659,7 @@ export function startDaemon(
   const rawStop = server.stop.bind(server);
   server.stop = async (closeActiveConnections?: boolean): Promise<void> => {
     embeddingDrain.stop();
+    idleConsolidator.stop(); // a pending idle distill is dropped; the closing sockets' dismiss distills
     unsubscribeSettings();
     engineTools.claudeCode?.stop(); // engine-claude-code-tool: first, so a stopping runner starts no summary
     claudeCodeBridge.stop(); // claude-code-voice-bridge: close the channel socket

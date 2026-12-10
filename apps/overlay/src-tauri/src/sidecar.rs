@@ -382,6 +382,9 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
         .env_remove("AGENTIC_VOICE_WORKER_CMD")
         .env_remove("AGENTIC_VOICE_WORKER_SCRIPT")
         .env_remove("AGENTIC_DAEMON_PORT")
+        // ADR-0017: the app fetches the local embedding model (pinned commit + SHA-256 checked)
+        // on first start, so cross-language memory search works; nothing personal is sent.
+        .env("AGENTIC_EMBED_AUTODOWNLOAD", "1")
         .current_dir(&dir)
         .stdin(Stdio::null());
     if let Ok(res) = app.path().resource_dir() {

@@ -191,8 +191,7 @@ export const PROVIDERS: readonly ProviderEntry[] = [
     vendor: "chatgpt",
     label: "Sign in with ChatGPT (your plan)",
     connection: "sign-in",
-    suggestedModels: [],
-    comingSoon: true,
+    suggestedModels: ["gpt-6.2-sol"],
   },
 ];
 

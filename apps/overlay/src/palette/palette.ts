@@ -12,7 +12,7 @@ import { visibleCommands, type Command, type CommandId } from "./commands.js";
 import { ConversationLog } from "../widgets/conversation.js";
 import { icon, keycaps, type IconName } from "../ui/ds.js";
 
-export type PaletteView = "root" | "chat";
+export type PaletteView = "root" | "chat" | "rituals";
 export type PaletteCommand = Exclude<CommandId, "ask" | "continue">;
 
 export interface PaletteDeps {
@@ -23,6 +23,8 @@ export interface PaletteDeps {
   talkingToClaudeCode?(): boolean;
   /** A request is running: Enter in chat is refused until it ends. */
   busy(): boolean;
+  /** The "Rituals & commitments" view (rituals/panel.ts); without it the command does nothing. */
+  rituals?: { readonly element: HTMLElement; refresh(): Promise<void> | void };
 }
 
 export interface KeyLike {
@@ -49,6 +51,7 @@ const ICONS: Record<CommandId | ActionId, IconName> = {
   claude: "mic",
   settings: "gear",
   memory: "book",
+  rituals: "check",
   hide: "down",
   send: "send",
   copy: "copy",
@@ -104,6 +107,8 @@ export interface Palette {
   handedOff(): void;
   /** Back to the command list (Raycast "pop to root" after time away). */
   popToRoot(): void;
+  /** Open the "Rituals & commitments" view (a commitments card's Open). */
+  openRituals(): void;
   reset(): void;
   hasConversation(): boolean;
   /** Re-render (e.g. the look name changed). */
@@ -164,6 +169,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     announcer.textContent = announceFlip ? text : `${text}\u200b`;
   };
   body.append(list, chat, announcer);
+  if (deps.rituals) body.appendChild(deps.rituals.element);
 
   const footer = el("div", "pl-footer");
   const statusSlot = el("div", "pl-status");
@@ -195,6 +201,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     if (c.id === "ask") ask();
     else if (c.id === "continue") setView("chat");
     else if (c.id === "new") newConversation();
+    else if (c.id === "rituals") openRituals();
     else deps.onCommand(c.id);
   }
 
@@ -211,6 +218,13 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     reset();
     deps.onCommand("new"); // main.ts may call reset() again; the note comes after it
     showNote(NEW_CONVERSATION_NOTE);
+  }
+
+  /** The rituals view: shown in the body, refreshed each time it opens. */
+  function openRituals(): void {
+    if (!deps.rituals) return;
+    setView("rituals");
+    void deps.rituals.refresh();
   }
 
   function showNote(text: string, opts: { keepInput?: boolean } = {}): void {
@@ -351,9 +365,12 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   function render(): void {
     root.dataset.view = view;
     input.placeholder = view === "chat" ? "Ask a follow-up…" : "Ask Engine anything…";
-    backChip.hidden = view !== "chat";
+    backChip.hidden = view === "root";
+    if (deps.rituals) deps.rituals.element.hidden = view !== "rituals";
+    list.hidden = view !== "root";
+    chat.hidden = view !== "chat";
     if (view === "root") renderList();
-    else renderChat();
+    else if (view === "chat") renderChat();
     renderFooter();
     renderActions();
     syncAria();
@@ -414,7 +431,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       return last !== undefined;
     }
     if (e.key === "Escape") {
-      if (view === "chat") setView("root");
+      if (view !== "root") setView("root");
       else if (input.value !== "") { input.value = ""; selected = 0; render(); }
       else deps.onCommand("hide");
       return true;
@@ -441,6 +458,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     statusSlot,
     view: () => view,
     handleKey,
+    openRituals,
     focus(): void {
       input.focus();
       input.select();

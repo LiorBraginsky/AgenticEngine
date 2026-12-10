@@ -12,7 +12,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { LogicalPosition } from "@tauri-apps/api/dpi";
-import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
+import { currentMonitor } from "@tauri-apps/api/window";
 import { activeMonitor } from "./lifecycle/active-monitor.js";
 import { logicalWorkArea } from "./voice/quick-voice.js";
 import { emitTo, listen } from "@tauri-apps/api/event";
@@ -45,8 +45,11 @@ import { applyTheme, icon } from "./ui/ds.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
 import { readEngineAppearance, writeEnginePill } from "./appearance/engine.js";
 import { ProactivePoller } from "./proactive/poller.js";
-import { EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_OPEN, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_PROACTIVE_SUBMIT, EV_SHOW_PROACTIVE } from "./proactive/events.js";
-import type { OutboxItem } from "./proactive/api.js";
+import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./proactive/events.js";
+import { ProactiveAction, type OutboxItem } from "./proactive/api.js";
+import { createRitualsApi } from "./rituals/api.js";
+import { createRitualsPanel } from "./rituals/panel.js";
+import { DAEMON_HTTP_BASE } from "./daemon-auth.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
 // health poll (lib.rs, single source) — independent of this webview and the
@@ -106,7 +109,15 @@ applyTheme("dark");
 // (WKWebView may pause mic capture in a hidden window); Escape ends voice first. Declared before
 // the palette, whose command list reads the voice target.
 const voiceRef: { current?: MountedVoice } = {};
+// Rituals & commitments view (spec rituals-and-commitments §7). startRitual is hoisted below.
+const ritualsApi = createRitualsApi({ fetchFn: (u, i) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: () => authToken.trim() });
+const ritualsPanel = createRitualsPanel({
+  api: ritualsApi,
+  startRitual: (runId) => void startRitual(runId),
+  copy: (text) => { navigator.clipboard.writeText(text).catch(() => {/* ignore */}); },
+});
 const palette = createPalette(getElement<HTMLElement>("palette-host"), {
+  rituals: ritualsPanel,
   onAsk: (text) => void submitText(text),
   onCommand: (id) => {
     switch (id) {
@@ -459,6 +470,32 @@ function resetConversation(): void {
   connection = new ConnectionManager(factory, authToken);
   connection.connect();
 }
+
+/**
+ * Start a due ritual (spec rituals-and-commitments §3): a fresh conversation whose thread id the
+ * daemon binds to the run, so the ritual guide reaches only this conversation; then the opening
+ * is sent as the user's first turn (the user pressed Start). Not while an answer is on its way.
+ */
+async function startRitual(runId: string): Promise<boolean> {
+  if (inFlight) return false;
+  // Bind first, reset after: a failed start leaves the current conversation as it was.
+  const threadId = crypto.randomUUID();
+  const opening = await ritualsApi.start(runId, threadId);
+  if (opening === undefined || inFlight) {
+    void ritualsPanel.refresh();
+    return false;
+  }
+  resetConversation();
+  currentThreadId = threadId;
+  void submitText(opening);
+  return true;
+}
+
+// While the rituals view is on screen it stays fresh (drafts land in the background).
+const RITUALS_POLL_MS = 15_000;
+setInterval(() => {
+  if (paletteVisible && palette.view() === "rituals") void ritualsPanel.refresh();
+}, RITUALS_POLL_MS);
 
 // ---------------------------------------------------------------------------
 // In-flight guard — prevents double-Enter opening a second session (6.5a)
@@ -862,6 +899,27 @@ quickRef.current = mountQuickVoice({
 /** No "shown" from the widget in this time (still loading, an event lost): try the card again later. */
 const PROACTIVE_ACK_MS = 5000;
 let proactiveToken = 0;
+/** Show the card's showing to the widget once the window is really on screen (the cue comes first). */
+async function showProactive(token: number, item: OutboxItem): Promise<void> {
+  try {
+    await showWidgetWindow();
+  } catch {
+    /* handled below: not visible */
+  }
+  if (proactiveShown?.token !== token) return; // taken back meanwhile (a hide dropped and requeued it)
+  if (!widgetVisible) {
+    proactiveShown = undefined;
+    proactivePoller.requeue(item);
+    return;
+  }
+  proactiveShown.ackTimer = setTimeout(() => {
+    if (proactiveShown?.token !== token) return;
+    dropProactive();
+    // The card owns the window (lastRenderKind was cleared when it took it): hide it again.
+    if (lastRenderKind === undefined) hideWidgetWindow().catch(() => {/* ignore */});
+  }, PROACTIVE_ACK_MS);
+  emitTo(WIDGET_LABEL, EV_SHOW_PROACTIVE, { item, token }).catch(() => {/* the ack timer retries it */});
+}
 const proactivePoller = new ProactivePoller({
   api: settingsApi,
   // Free: no turn running, no card already out, and nothing else on screen in the widget (a timed
@@ -869,14 +927,11 @@ const proactivePoller = new ProactivePoller({
   canShow: () => !inFlight && proactiveShown === undefined && (lastRenderKind === undefined || !widgetVisible),
   show: (item) => {
     const token = ++proactiveToken;
-    const ackTimer = setTimeout(() => {
-      if (proactiveShown?.token !== token) return;
-      dropProactive();
-      if (lastRenderKind === undefined) hideWidgetWindow().catch(() => {/* ignore */});
-    }, PROACTIVE_ACK_MS);
-    proactiveShown = { item, token, ackTimer };
-    emitTo(WIDGET_LABEL, EV_SHOW_PROACTIVE, { item, token }).catch(() => {/* ignore */});
-    showWidgetWindow().catch(() => {/* ignore */});
+    // The card takes the window: a stale status kind of a card already gone must not keep it open
+    // after this card closes.
+    lastRenderKind = undefined;
+    proactiveShown = { item, token, ackTimer: undefined };
+    void showProactive(token, item);
   },
 });
 proactiveRef.requeue = (item) => proactivePoller.requeue(item);
@@ -894,29 +949,51 @@ void listen<unknown>(EV_PROACTIVE_REFUSED, (event) => {
   proactiveShown = undefined;
 });
 proactivePoller.start();
-// The card closed (×, Mute, Never, its action) or a turn drew over it. Only the showing main is
-// tracking counts: the close of an older showing changes nothing.
+// The card closed: by the user (×, Mute, Never, its action) or because a turn drew over it
+// (requeue: shown again when the window is free). Only the current showing counts.
 void listen<unknown>(EV_PROACTIVE_CLOSED, (event) => {
   if (proactiveShown === undefined || proactiveShown.token !== proactiveTokenOf(event.payload)) return;
+  const { item } = proactiveShown;
   clearTimeout(proactiveShown.ackTimer);
   proactiveShown = undefined;
+  if ((event.payload as { requeue?: unknown } | null)?.requeue === true) proactivePoller.requeue(item);
   if (lastRenderKind === undefined) hideWidgetWindow().catch(() => {/* ignore */});
   proactivePoller.drain();
 });
-// The card's action (a ritual's opening line): an ordinary typed turn, like voice's askBrain. A
-// turn still running is waited for (bounded), so a started ritual's opening is never lost.
-void listen<unknown>(EV_PROACTIVE_SUBMIT, (event) => {
-  const text = (event.payload as { text?: unknown } | null)?.text;
-  if (typeof text !== "string" || text.length === 0 || text.length > 4000) return;
-  void (async () => {
-    const deadline = Date.now() + 35_000;
-    while (inFlight && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
-    if (inFlight) return;
-    input.value = text;
-    await submitText(text);
-  })();
-});
-// "Open" on a commitments card: bring up the palette (the rituals thread fills in the list).
-void listen(EV_PROACTIVE_OPEN, () => {
-  void getCurrentWindow().show().then(() => getCurrentWindow().setFocus()).catch(() => {/* ignore */});
+
+/** Bring up the palette from a card (Tauri shows and focuses it; this webview may not focus itself). */
+async function openPaletteForCard(): Promise<boolean> {
+  if (quickRef.current?.isPill === true) return false; // the window is the voice pill right now
+  hiddenAt = 0; // opened on purpose: no "pop to root" over the view the card asked for
+  try {
+    await invoke("open_window", { label: "main" });
+  } catch {
+    return false;
+  }
+  paletteVisible = true;
+  return true;
+}
+/**
+ * The card's action (spec rituals-and-commitments §3, proactivity-speak-first D1): a ritual starts
+ * in the palette through startRitual (fresh thread bound to the run); "Open" shows the rituals
+ * view. False when it could not start; the card then says so and stays.
+ */
+async function runCardAction(action: ProactiveAction): Promise<boolean> {
+  if (action.kind === "open_commitments") {
+    if (!(await openPaletteForCard())) return false;
+    palette.openRituals();
+    return true;
+  }
+  if (inFlight) return false;
+  await openPaletteForCard(); // a failed open still starts it: the answer goes to the widget
+  return startRitual(action.runId);
+}
+void listen<unknown>(EV_PROACTIVE_ACTION, (event) => {
+  const p = event.payload as { req?: unknown; action?: unknown } | null;
+  const req = p?.req;
+  if (typeof req !== "number") return;
+  const reply = (ok: boolean): void => void emitTo(WIDGET_LABEL, EV_PROACTIVE_ACTION_DONE, { req, ok }).catch(() => {/* the widget times out */});
+  const parsed = ProactiveAction.safeParse(p?.action);
+  if (!parsed.success) return reply(false);
+  runCardAction(parsed.data).then(reply, () => reply(false));
 });

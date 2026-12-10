@@ -11,7 +11,7 @@
  *
  * Gates, as for /settings (CLAUDE.md): Host is loopback + bound port; an Origin, when present,
  * is on the overlay allowlist; bearer per-install token on every request except the CORS
- * preflight. Bodies are at most 4 KB and parsed with zod.
+ * preflight. Bodies are at most 4 KB (32 KB for /offer) and parsed with zod.
  */
 import { z } from "zod";
 import { isOriginAllowed } from "../origin.js";

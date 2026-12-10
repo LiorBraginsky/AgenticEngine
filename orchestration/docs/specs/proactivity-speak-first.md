@@ -63,10 +63,10 @@ Unmute while muted.
 
 **D6 Overlay transport.** No push channel exists outside an open voice socket, and the frozen
 protocol is not touched. The main window polls `GET /proactive?after=<seq>` every 10 s (loopback,
-trivial cost) and posts `POST /proactive/<id>` `{event: shown|opened|dismissed|why|mute_today|never|say}`. Handled items (dismissed, muted,
+trivial cost) and posts `POST /proactive/<id>` `{event: shown|withdrawn|opened|dismissed|why|mute_today|never|say}`. `withdrawn`: the overlay took the card off screen without the user (a turn drew over it, the window hid); a waiting sentence goes back to wait for the next `shown`, and it is not an interaction. The card's action runs in the palette (main window): `start_ritual` through the rituals start path (fresh thread bound to the run), `open_commitments` opens the rituals view; Tauri shows the palette. Handled items (dismissed, muted,
 silenced, opened) are not listed again, so a reloaded overlay does not replay them.
 `GET /proactive/status` returns the level and each check's state for Settings. All three: Host
-guard, Origin allowlist, bearer token, 4 KB body cap, zod-parsed body. The outbox is in memory
+guard, Origin allowlist, bearer token, 4 KB body cap (32 KB for `/offer`), zod-parsed body. The outbox is in memory
 (last 20 items, items expire after 12 h); nothing about a trigger is stored except silenced keys
 and labels in settings.json.
 

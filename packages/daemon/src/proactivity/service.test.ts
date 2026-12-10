@@ -201,6 +201,47 @@ describe("card events", () => {
     expect(voice.said).toEqual([]);
   });
 
+  test("withdrawn (overlay took the card back): no speech now, not an interaction, spoken after the next shown", async () => {
+    const pending = p.offer(offer());
+    await flush();
+    const id = p.list(p.epoch, 0).items[0]?.id ?? "";
+    p.event(id, "shown");
+    expect(p.event(id, "withdrawn")).toEqual({ ok: true });
+    await time.advance(CUE_DELAY_MS * 4);
+    expect(voice.said).toEqual([]);
+    expect(p.list(null, 0).items.map((i) => i.id)).toEqual([id]); // not handled: a reload still gets it
+    p.event(id, "shown");
+    await time.advance(CUE_DELAY_MS);
+    expect(await pending).toEqual({ delivered: "spoken", reason: "allowed" });
+    expect(voice.said).toHaveLength(1);
+  });
+
+  test("withdrawn and never shown again: the card stays, nothing is said", async () => {
+    const pending = p.offer(offer());
+    await flush();
+    const id = p.list(p.epoch, 0).items[0]?.id ?? "";
+    p.event(id, "shown");
+    p.event(id, "withdrawn");
+    await time.advance(PICKUP_TIMEOUT_MS);
+    expect(await pending).toEqual({ delivered: "card", reason: "no_cue" });
+    expect(voice.said).toEqual([]);
+  });
+
+  test("withdrawn cards still count as ignored", async () => {
+    for (const run of ["run-1", "run-2"]) {
+      const pending = p.offer(offer({ id: run }));
+      await flush();
+      const id = p.list(p.epoch, 0).items.at(-1)?.id ?? "";
+      p.event(id, "shown");
+      p.event(id, "withdrawn");
+      p.event(id, "shown");
+      await time.advance(CUE_DELAY_MS);
+      expect((await pending).delivered).toBe("spoken");
+      await time.advance(IGNORE_AFTER_MS);
+    }
+    expect(settings.value.proactivity.silenced.map((s) => s.why)).toEqual(["ignored"]);
+  });
+
   test("mute today: saved until next local midnight, blocks the next offer, unmute clears it", async () => {
     settings.value.proactivity.speakFirst = "never";
     await p.offer(offer());
@@ -257,6 +298,8 @@ describe("card events", () => {
     await p.offer(offer({ id: "run-3" }));
     const id3 = p.list(null, 0).items[2]?.id ?? "";
     expect(p.event(id3, "say")).toEqual({ ok: false, status: 409, error: "say_off" });
+    // Level turned to Never after the card came: Say it stops too.
+    expect(p.event(id2, "say")).toEqual({ ok: false, status: 409, error: "say_off" });
   });
 
   test("unknown item → 404", () => {

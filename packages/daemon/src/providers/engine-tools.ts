@@ -4,8 +4,8 @@
  */
 import type { ModelClient, ModelToolDef } from "../models/types.js";
 
-/** Extra tool rounds a turn may spend on engine tools (status, then one start). */
-export const ENGINE_CALLS_MAX_PER_TURN = 2;
+/** Extra tool rounds a turn may spend on engine tools (Claude Code status + start, rituals tools). */
+export const ENGINE_CALLS_MAX_PER_TURN = 4;
 
 /** Per-turn state shared by the engine tools of one brain turn. */
 export interface EngineToolTurn {
@@ -18,6 +18,8 @@ export interface EngineToolTurn {
   untrustedSeen: boolean;
   /** Names of engine tools that already acted this turn (one start per turn). */
   used: Set<string>;
+  /** The durable thread of this turn (rituals bind a started run to one thread). */
+  threadId?: string;
 }
 
 export interface EngineToolResult {
@@ -33,4 +35,9 @@ export interface EngineToolPort {
   handles(name: string): boolean;
   /** Never throws: a failure is a result the model reads. */
   call(name: string, input: unknown, turn: EngineToolTurn): Promise<EngineToolResult>;
+  /**
+   * Extra system-prompt text for this turn (e.g. open commitments, a ritual in progress), or "".
+   * `tools` says whether this turn can call engine tools. Never throws.
+   */
+  promptSection?(threadId: string | undefined, tools: boolean): string;
 }

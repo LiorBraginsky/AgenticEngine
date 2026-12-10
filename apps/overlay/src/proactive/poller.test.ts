@@ -96,3 +96,28 @@ test("requeue: a card the window could not take comes back first on the next dra
   t.poller.drain();
   expect(t.shown).toEqual([1, 1, 2]);
 });
+
+test("requeue keeps the first arrival time: a card that keeps failing still expires", async () => {
+  const t = setup([{ epoch: "e1", items: [item(1)] }]);
+  await t.poller.tick();
+  expect(t.shown).toEqual([1]);
+  t.setNow(MAX_WAIT_MS - 1);
+  t.poller.requeue(item(1));
+  t.poller.drain();
+  expect(t.shown).toEqual([1, 1]);
+  t.setNow(MAX_WAIT_MS + 1);
+  t.poller.requeue(item(1));
+  t.poller.drain();
+  expect(t.shown).toEqual([1, 1]); // too old: dropped, not shown again
+});
+
+test("requeue ignores an item of an older epoch (the daemon restarted)", async () => {
+  const t = setup([{ epoch: "e1", items: [item(1)] }, { epoch: "e2", items: [] }]);
+  await t.poller.tick();
+  t.setFree(false);
+  await t.poller.tick(); // new epoch
+  t.poller.requeue(item(1));
+  t.setFree(true);
+  t.poller.drain();
+  expect(t.shown).toEqual([1]);
+});

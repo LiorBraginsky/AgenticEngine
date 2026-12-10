@@ -1,6 +1,5 @@
 import { Proactivity } from "./proactivity/service.js";
 import { defaultSignalSource, type SignalSource } from "./proactivity/signals.js";
-import type { ProactivityPort } from "./proactivity/types.js";
 import { handleProactiveHttp, isProactivePath } from "./proactivity/http.js";
 import { parseEnvelope, type Envelope } from "@agentic/protocol";
 import { resolveTts } from "./settings/catalog.js";
@@ -17,6 +16,15 @@ import { HybridRanker } from "./memory/embedding/hybrid-ranker.js";
 import { RuleBasedScanner } from "./memory/scanner/memory-scanner.js";
 import { ThreadLifecycle } from "./memory/thread-lifecycle.js";
 import { ConsolidationHook } from "./memory/consolidation-hook.js";
+import { IdleConsolidator, memoryIdleMsFromEnv } from "./memory/idle-consolidation.js";
+import { SqliteRitualStore } from "./rituals/store.js";
+import { RitualScheduler } from "./rituals/scheduler.js";
+import { PrepWorker } from "./rituals/prep.js";
+import { RitualTools } from "./rituals/tools.js";
+import { handleRitualsHttp, isRitualsPath } from "./rituals/http-routes.js";
+import { NO_PROACTIVITY } from "./rituals/no-proactivity.js";
+import type { ProactivityPort } from "./proactivity/types.js";
+import { createRoleModelClient } from "./models/role-client.js";
 import { buildMemoryProvider } from "./memory/memory-provider-selector.js";
 import type { MemoryProvider } from "./memory/memory-provider.js";
 import { registerDistiller } from "./memory/distiller-registration.js";
@@ -98,6 +106,12 @@ export interface DaemonOptions {
   signals?: SignalSource;
   /** Test seam: receives the daemon's ProactivityPort (in-process trigger sources use the local instance). */
   onProactivity?: (port: ProactivityPort) => void;
+  /** Test seam: where ritual and reminder offers go. Default: the daemon's own speak-first service. */
+  proactivity?: ProactivityPort;
+  /** Test seam: the clock of the rituals scheduler, tools and routes. */
+  ritualsNow?: () => number;
+  /** Test seam: the rituals scheduler's tick interval (default 30 s). */
+  ritualsTickMs?: number;
 }
 
 const sessions = new Map<string, ProviderSessionState>();
@@ -217,11 +231,43 @@ export function startDaemon(
   const env = opts.env ?? Bun.env;
   // engine-claude-code-tool: Engine's own tools, filled in once the Claude Code runner exists below.
   const engineTools: { claudeCode?: ClaudeCodeTool } = {};
+  // Rituals, commitments and background prep (spec rituals-and-commitments).
+  const ritualStore = new SqliteRitualStore({ dataDir });
+  const ritualsNow = opts.ritualsNow ?? Date.now;
+  // Ritual and reminder offers go to opts.proactivity (tests) or the speak-first service built below.
+  const speakFirstRef: { port?: ProactivityPort } = {};
+  const proactivity = (): ProactivityPort => opts.proactivity ?? speakFirstRef.port ?? NO_PROACTIVITY;
+  const prepWorker = new PrepWorker({
+    store: ritualStore,
+    model: () => {
+      try {
+        return opts.brainModel ?? createRoleModelClient("brain", { env });
+      } catch (err) {
+        console.error("[rituals] no brain model for prep:", err instanceof Error ? err.message : "non-Error thrown");
+        return undefined;
+      }
+    },
+    permission: () => settingsStore.get().proactivity.prepare,
+    proactivity,
+    now: ritualsNow,
+  });
+  const kickPrep = (): void => void prepWorker.kick();
+  const ritualTools = new RitualTools({ store: ritualStore, onPrepQueued: kickPrep, now: ritualsNow });
+  const ritualScheduler = new RitualScheduler({
+    store: ritualStore,
+    proactivity,
+    now: ritualsNow,
+    ...(opts.ritualsTickMs !== undefined ? { tickMs: opts.ritualsTickMs } : {}),
+  });
+  const ritualsDeps = { store: ritualStore, tokenStore, onChange: kickPrep, now: ritualsNow };
+  const enginePlanes = (): EngineToolPort[] => [...(engineTools.claudeCode ? [engineTools.claudeCode] : []), ritualTools];
   const engineToolPort: EngineToolPort = {
-    tools: () => engineTools.claudeCode?.tools() ?? [],
-    handles: (name) => engineTools.claudeCode?.handles(name) ?? false,
+    tools: () => enginePlanes().flatMap((p) => p.tools()),
+    handles: (name) => enginePlanes().some((p) => p.handles(name)),
     call: (name, input, turn) =>
-      engineTools.claudeCode?.call(name, input, turn) ?? Promise.resolve({ content: JSON.stringify({ ok: false, error: "not ready" }) }),
+      enginePlanes().find((p) => p.handles(name))?.call(name, input, turn) ??
+      Promise.resolve({ content: JSON.stringify({ ok: false, error: "not ready" }) }),
+    promptSection: (threadId, tools) => ritualTools.promptSection(threadId, tools),
   };
   // Rebuilt when saved settings change the agent or a model (see the settings subscription).
   const buildProvider = (): AgentProvider =>
@@ -317,13 +363,14 @@ export function startDaemon(
   // proactivity-speak-first (ADR-0022): the one way to reach the user unasked. Trigger sources
   // (the rituals scheduler, reminders, handoffs) call proactivity.offer(); it alone decides
   // between one polite spoken sentence and a silent card.
-  const proactivity = new Proactivity({
+  const speakFirst = new Proactivity({
     settings: settingsStore,
     signals: opts.signals ?? defaultSignalSource(),
     voice: { get canSpeakFirst() { return voiceHub.canSpeakFirst; }, announce: (t, o) => voiceHub.announce(t, o) },
   });
-  const proactiveDeps = { proactivity, tokenStore };
-  opts.onProactivity?.(proactivity);
+  speakFirstRef.port = speakFirst;
+  const proactiveDeps = { proactivity: speakFirst, tokenStore };
+  opts.onProactivity?.(speakFirst);
   // voice latency: load the voice models at start instead of on the first mic click.
   if (voiceHub.enabled && voiceOpts.prewarm) void voiceHub.prewarm();
 
@@ -347,6 +394,11 @@ export function startDaemon(
   });
   /** Dismiss batches started by socket closes and not yet settled (see server.stop). */
   const pendingDismisses = new Set<Promise<unknown>>();
+  // Memory audit 2026-12-10: distill a thread once it goes quiet, not only on dismiss (the overlay
+  // keeps one thread open until "New conversation"). Tracked like a dismiss so a shutdown waits.
+  const idleConsolidator = new IdleConsolidator(memoryIdleMsFromEnv(env), (threadId) =>
+    trackPending(pendingDismisses, hook.consolidate([threadId])),
+  );
 
   const server = Bun.serve<SocketData>({
     hostname: DAEMON_HOST,
@@ -377,6 +429,10 @@ export function startDaemon(
         // only" boundary (Option B intact). Writes stay token-gated; reads protected here.
         if (!hostOk()) return new Response("forbidden host", { status: 403 });
         return handleMemoryHttp(req, url, memoryDeps);
+      }
+      // Rituals HTTP surface: Host guard + Origin allowlist + bearer token (rituals/http-routes.ts).
+      if (isRitualsPath(url.pathname)) {
+        return handleRitualsHttp(req, server.port ?? boundPort, ritualsDeps);
       }
       // Settings HTTP surface: Host guard + Origin allowlist + bearer token (settings/http-routes.ts).
       if (isSettingsPath(url.pathname)) {
@@ -467,6 +523,7 @@ export function startDaemon(
           const begin = await lifecycle.beginTurn(inbound);
           turnThreadId = begin.threadId;
           ws.data.activeThreadId = turnThreadId;
+          idleConsolidator.cancel(turnThreadId); // talking again: distill once it is quiet
           // CM-03: remember this thread so close(ws) can dismiss every active thread
           // on the connection (not just the last one).
           // thread-forget 2e (chunk-02 review MAJOR-1): `!ws.data.closed` guards against the
@@ -585,7 +642,10 @@ export function startDaemon(
               // ── §7.1 behavioral change: flush the turn to the durable thread,
               //    THEN drop RAM (was a bare sessions.delete(sid) at index.ts:70).
               const threadId = lifecycle.threadForSession(sid) ?? turnThreadId;
-              if (threadId) lifecycle.endTurn(threadId, sid, result.nextState.messages);
+              if (threadId) {
+                lifecycle.endTurn(threadId, sid, result.nextState.messages);
+                if (!ws.data.closed) idleConsolidator.touch(threadId); // a closed socket's dismiss distills it
+              }
               sessions.delete(sid);
               sessionProviders.delete(sid);
             } else {
@@ -646,6 +706,7 @@ export function startDaemon(
           (id) => !ws.data.dismissedThreadIds?.has(id),
         );
         if (toDismiss.length > 0) {
+          for (const id of toDismiss) idleConsolidator.cancel(id); // the dismiss below distills it
           try {
             // Tracked so a shutdown (SIGTERM on app quit) waits for this distill (server.stop below).
             await trackPending(pendingDismisses, hook.dismiss(toDismiss));
@@ -663,6 +724,8 @@ export function startDaemon(
   // T2.3a: update boundPort to the actual OS-assigned port (matters when port=0).
   // server.port is number | undefined per Bun types; port=0 always resolves to a real port.
   if (server.port !== undefined) boundPort = server.port;
+  ritualScheduler.start();
+  kickPrep(); // prep jobs queued before a restart
   // hybrid-retrieval chunk-03 (reviewer MINOR fix): wrap server.stop so a debounced
   // embeddingDrain.kick() timer never outlives the daemon. Bun's Server has no separate
   // teardown hook, so wrapping .stop() is the seam — every caller (tests + the real
@@ -670,12 +733,15 @@ export function startDaemon(
   const rawStop = server.stop.bind(server);
   server.stop = async (closeActiveConnections?: boolean): Promise<void> => {
     embeddingDrain.stop();
+    idleConsolidator.stop(); // a pending idle distill is dropped; the closing sockets' dismiss distills
+    ritualScheduler.stop();
+    const prepDone = prepWorker.stop(); // a running prep finishes its model call; nothing new starts
     unsubscribeSettings();
     engineTools.claudeCode?.stop(); // engine-claude-code-tool: first, so a stopping runner starts no summary
     claudeCodeBridge.stop(); // claude-code-voice-bridge: close the channel socket
     voiceApprovals.cancel(); // claude-code-voice-approvals: a waiting question is denied
     approvalHost.stop();
-    proactivity.stop(); // proactivity-speak-first: no speech timer outlives the daemon
+    speakFirst.stop(); // proactivity-speak-first: no speech timer outlives the daemon
     voiceHub.stop(); // voice-in-app-v1: close voice sessions, kill the worker
     replyTap.clear();
     // Phase 3a D2: kill every connector child / close every MCP session with the daemon.
@@ -683,6 +749,8 @@ export function startDaemon(
     // Closing the sockets starts each one's dismiss (persist + distill, ADR-0012); a process
     // exit right after stop() must not cut it off.
     await settlePending(pendingDismisses);
+    await prepDone;
+    ritualStore.close();
   };
   return server;
 }

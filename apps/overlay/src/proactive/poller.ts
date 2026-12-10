@@ -27,6 +27,8 @@ export class ProactivePoller {
   private epoch: string | null = null;
   private after = 0;
   private queue: { item: OutboxItem; at: number }[] = [];
+  /** When each item of this epoch first arrived: a requeued item keeps its age, so it expires. */
+  private readonly firstSeen = new Map<string, number>();
   private timer: unknown = null;
   private running = false;
   private inFlight = false;
@@ -65,11 +67,14 @@ export class ProactivePoller {
           this.epoch = r.epoch;
           this.after = 0;
           this.queue = [];
+          this.firstSeen.clear();
         }
         for (const item of r.items) {
           if (item.seq <= this.after) continue;
           this.after = item.seq;
-          this.queue.push({ item, at: this.now() });
+          const at = this.now();
+          this.firstSeen.set(item.id, at);
+          this.queue.push({ item, at });
         }
         this.queue = this.queue.slice(-MAX_QUEUE);
       }
@@ -80,9 +85,15 @@ export class ProactivePoller {
     }
   }
 
-  /** The window could not take this item (onboarding, a lost event): show it again later. */
+  /**
+   * The window could not take this item (onboarding, a lost event, a turn drew over it): show it
+   * again later. It keeps its first arrival time, so a card that keeps failing still expires; an
+   * item of an older epoch (the daemon restarted) is gone and is not taken back.
+   */
   requeue(item: OutboxItem): void {
-    this.queue.unshift({ item, at: this.now() });
+    const at = this.firstSeen.get(item.id);
+    if (at === undefined || this.queue.some((q) => q.item.id === item.id)) return;
+    this.queue.unshift({ item, at });
     this.queue = this.queue.slice(0, MAX_QUEUE);
   }
 
@@ -90,6 +101,7 @@ export class ProactivePoller {
   drain(): void {
     const now = this.now();
     this.queue = this.queue.filter((q) => now - q.at <= MAX_WAIT_MS);
+    for (const [id, at] of this.firstSeen) if (now - at > MAX_WAIT_MS) this.firstSeen.delete(id);
     if (this.queue.length === 0 || !this.deps.canShow()) return;
     const next = this.queue.shift();
     if (next) this.deps.show(next.item);

@@ -40,10 +40,9 @@ import { EV_USAGE_CHOSEN, parseUsage } from "./onboarding/usage.js";
 import { loadSettings } from "./settings/api.js";
 import { backoffCeilingMs } from "./ws/backoff.js";
 import { DEFAULT_USAGE } from "./settings/types.js";
-import { OutboxItem, postCardEvent } from "./proactive/api.js";
+import { OutboxItem, postCardEvent, type ProactiveAction } from "./proactive/api.js";
 import { renderProactiveCard } from "./proactive/card.js";
-import { startProactiveAction } from "./proactive/actions.js";
-import { EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_OPEN, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_PROACTIVE_SUBMIT, EV_SHOW_PROACTIVE } from "./proactive/events.js";
+import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./proactive/events.js";
 
 // Event channel names — shared contract between main.ts and widget.ts.
 // (Intra-app only; NOT part of the frozen wire protocol.)
@@ -373,13 +372,41 @@ void listen<unknown>(EV_SHOW_APP, (event) => {
 
 // Speak-first card (spec proactivity-speak-first). Shown only when main saw the window free; a
 // turn that starts meanwhile draws over it (the teardown tells main the card is gone).
+/** True while closeProactive tears the card down; any other teardown is a turn drawing over it. */
+let closingByUser = false;
 /** × / Escape / Mute / Never / its action: the card is done. */
 function closeProactive(): void {
   if (currentMode !== "proactive") return;
+  closingByUser = true;
   clearContent();
+  closingByUser = false;
   currentMode = undefined;
   content.replaceChildren();
   presenceEvent({ type: "settled" });
+}
+/** The card's action runs in main (the palette owns conversations); its answer comes back here. */
+let actionReq = 0;
+const actionWaits = new Map<number, (ok: boolean) => void>();
+const ACTION_WAIT_MS = 15_000;
+void listen<unknown>(EV_PROACTIVE_ACTION_DONE, (event) => {
+  const p = event.payload as { req?: unknown; ok?: unknown } | null;
+  if (typeof p?.req !== "number") return;
+  actionWaits.get(p.req)?.(p.ok === true);
+  actionWaits.delete(p.req);
+});
+function runProactiveAction(action: ProactiveAction): Promise<boolean> {
+  const req = ++actionReq;
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => {
+      actionWaits.delete(req);
+      resolve(false);
+    }, ACTION_WAIT_MS);
+    actionWaits.set(req, (ok) => {
+      clearTimeout(timer);
+      resolve(ok);
+    });
+    emitTo("main", EV_PROACTIVE_ACTION, { req, action }).catch(() => actionWaits.get(req)?.(false));
+  });
 }
 /** main's showings it took back before they arrived: a late show for one of them is ignored. */
 const droppedProactive = new Set<number>();
@@ -403,11 +430,7 @@ void listen<unknown>(EV_SHOW_PROACTIVE, (event) => {
   render("proactive", () => {
     renderProactiveCard(content, item, {
       event: async (ev) => postCardEvent(await connectorsDeps(), item.id, ev),
-      action: async (a) =>
-        startProactiveAction(a, await connectorsDeps(), {
-          submitText: (text) => void emitTo("main", EV_PROACTIVE_SUBMIT, { text }),
-          openCommitments: () => void emitTo("main", EV_PROACTIVE_OPEN, {}),
-        }),
+      action: runProactiveAction,
       close: closeProactive,
       onLayoutChange: resizeToContent,
     });
@@ -418,19 +441,24 @@ void listen<unknown>(EV_SHOW_PROACTIVE, (event) => {
     void connectorsDeps().then((d) => postCardEvent(d, item.id, "shown"));
     return () => {
       proactiveOnScreen = undefined;
-      void emitTo("main", EV_PROACTIVE_CLOSED, { token });
+      // Drawn over by a turn (not the user's close): nothing may be said for it now, and main
+      // shows it again when the window is free.
+      const requeue = !closingByUser;
+      if (requeue) void connectorsDeps().then((d) => postCardEvent(d, item.id, "withdrawn"));
+      void emitTo("main", EV_PROACTIVE_CLOSED, { token, requeue });
     };
   });
 });
 // main took the card back (a turn hid the window, or it never heard "shown"). If it is on screen,
-// it goes, and the daemon must not speak it now ("dismissed" cancels a pending sentence); main
-// shows it again later. If it has not arrived yet, it is ignored when it does.
+// it goes, and the daemon must not speak it now ("withdrawn" puts a pending sentence back to wait,
+// without counting as the user's answer); main shows it again later. If it has not arrived yet,
+// it is ignored when it does.
 void listen<unknown>(EV_PROACTIVE_DROP, (event) => {
   const token = (event.payload as { token?: unknown } | null)?.token;
   if (typeof token !== "number") return;
   if (proactiveOnScreen?.token === token && currentMode === "proactive") {
     const id = proactiveOnScreen.id;
-    void connectorsDeps().then((d) => postCardEvent(d, id, "dismissed"));
+    void connectorsDeps().then((d) => postCardEvent(d, id, "withdrawn"));
     closeProactive();
   } else if (proactiveOnScreen?.token !== token) {
     droppedProactive.add(token);

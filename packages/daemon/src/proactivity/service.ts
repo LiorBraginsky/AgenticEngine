@@ -77,7 +77,12 @@ export interface ProactivityDeps {
   clearTimer?: (t: ReturnType<typeof setTimeout>) => void;
 }
 
-export const CARD_EVENTS = ["shown", "opened", "dismissed", "why", "mute_today", "never", "say"] as const;
+/**
+ * "withdrawn": the overlay took the card off screen without the user (a turn drew over it, the
+ * window hid): any sentence waiting on the cue is put back to wait for the next "shown". Not an
+ * interaction, so an ignored card still counts towards the downgrade.
+ */
+export const CARD_EVENTS = ["shown", "withdrawn", "opened", "dismissed", "why", "mute_today", "never", "say"] as const;
 export type CardEvent = (typeof CARD_EVENTS)[number];
 export type EventResult = { ok: true } | { ok: false; status: 404 | 409 | 500; error: string };
 
@@ -186,9 +191,15 @@ export class Proactivity implements ProactivityPort {
     if (decision.action === "card") return { delivered: "card", reason: decision.reason };
     return new Promise<Delivery>((resolve) => {
       item.settle = resolve;
-      // No pickup (overlay closed or asleep): the card stays, nothing is said.
-      item.timer = this.d.setTimer(() => this.finish(item, "card", "no_cue"), PICKUP_TIMEOUT_MS);
+      this.awaitCue(item);
     });
+  }
+
+  /** Wait for the card to be on screen. No pickup (overlay closed or asleep): the card stays, nothing is said. */
+  private awaitCue(item: Item): void {
+    if (item.timer !== undefined) this.d.clearTimer(item.timer);
+    item.state = "waiting_cue";
+    item.timer = this.d.setTimer(() => this.finish(item, "card", "no_cue"), PICKUP_TIMEOUT_MS);
   }
 
   private why(level: EngineSettings["proactivity"]["speakFirst"], label: string, reason: CheckId | "allowed"): string {
@@ -307,6 +318,10 @@ export class Proactivity implements ProactivityPort {
       if (item.state === "waiting_cue") this.cueShown(item);
       return { ok: true };
     }
+    if (ev === "withdrawn") {
+      if (item.state === "speaking_soon") this.awaitCue(item);
+      return { ok: true };
+    }
     this.interacted(item);
     if (ev !== "why" && ev !== "say") item.handled = true;
     switch (ev) {
@@ -326,7 +341,8 @@ export class Proactivity implements ProactivityPort {
         return saved(this.addSilenced(item, "never"));
       case "say": {
         // The user asked to hear it: not speaking first, so only "voice is open" matters.
-        if (!item.canSay) return { ok: false, status: 409, error: "say_off" };
+        // The level now, not only at offer time: "Never" set meanwhile also stops Say it.
+        if (!item.canSay || this.p().speakFirst === "never") return { ok: false, status: 409, error: "say_off" };
         if (item.state === "spoken") return { ok: true };
         // Polite: never cut a reply Engine is saying; the user can press again.
         const r = this.d.voice.announce(item.text, { polite: true });

@@ -38,7 +38,7 @@ export const ProactiveStatus = z.object({
 });
 export type ProactiveStatus = z.infer<typeof ProactiveStatus>;
 
-export type CardEvent = "shown" | "opened" | "dismissed" | "why" | "mute_today" | "never" | "say";
+export type CardEvent = "shown" | "withdrawn" | "opened" | "dismissed" | "why" | "mute_today" | "never" | "say";
 
 function send(deps: ProactiveApiDeps, path: string, init: RequestInit = {}): Promise<Response | null> {
   return call(deps, init.body !== undefined ? { ...init, headers: { "content-type": "application/json" } } : init, `/proactive${path}`);

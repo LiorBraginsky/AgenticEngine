@@ -61,9 +61,15 @@ function safeReaddir(p: string): Dirent[] {
 /** Bytes read from the head of a session file to find its working folder. */
 export const SESSION_HEAD_BYTES = 64 * 1024;
 const MAX_CLAUDE_DIRS = 500;
-const CwdLine = z.object({ cwd: z.string() }).passthrough();
+const CwdLine = z.object({ type: z.enum(["user", "assistant"]), cwd: z.string() }).passthrough();
+/** Session files tried per folder, newest first, to find one that is a real conversation. */
+const MAX_FILES_TRIED = 5;
+const MAX_FILES_PER_DIR = 2000;
 
-/** The `cwd` of a Claude Code transcript, from its first lines only. */
+/**
+ * The `cwd` of a Claude Code transcript, from a user or assistant line in its head. A file with
+ * neither (a stub such as a lone link record) is not a conversation that can be continued.
+ */
 export function sessionCwd(file: string): string | undefined {
   let fd: number | undefined;
   try {
@@ -96,23 +102,24 @@ export function claudeSightings(claudeDir: string): Sighting[] {
   for (const dir of safeReaddir(root).slice(0, MAX_CLAUDE_DIRS)) {
     if (!dir.isDirectory()) continue;
     const full = join(root, dir.name);
-    let newest: { id: string; at: number; file: string } | undefined;
-    for (const f of safeReaddir(full)) {
+    const files: { id: string; at: number; file: string }[] = [];
+    for (const f of safeReaddir(full).slice(0, MAX_FILES_PER_DIR)) {
       if (!f.isFile() || !f.name.endsWith(".jsonl")) continue;
       const id = f.name.slice(0, -".jsonl".length);
       if (!SESSION_ID.test(id)) continue;
-      let at = 0;
       try {
-        at = statSync(join(full, f.name)).mtimeMs;
+        files.push({ id, at: statSync(join(full, f.name)).mtimeMs, file: join(full, f.name) });
       } catch {
-        continue;
+        // gone meanwhile
       }
-      if (!newest || at > newest.at) newest = { id, at, file: join(full, f.name) };
     }
-    if (!newest) continue;
-    const cwd = sessionCwd(newest.file);
-    if (!cwd) continue;
-    out.push({ path: cwd, source: "claude", at: newest.at, session: { id: newest.id, at: newest.at } });
+    files.sort((a, b) => b.at - a.at);
+    for (const f of files.slice(0, MAX_FILES_TRIED)) {
+      const cwd = sessionCwd(f.file);
+      if (!cwd) continue;
+      out.push({ path: cwd, source: "claude", at: f.at, session: { id: f.id, at: f.at } });
+      break;
+    }
   }
   return out;
 }

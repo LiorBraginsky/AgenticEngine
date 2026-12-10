@@ -49,6 +49,7 @@ export interface ActiveSession {
 
 export class ProjectSessions {
   private readonly entries = new Map<string, Entry>();
+  private stopped = false;
   private currentId: string | undefined;
   private readonly timer: ReturnType<typeof setInterval>;
   private readonly max: number;
@@ -83,6 +84,7 @@ export class ProjectSessions {
 
   /** The worker for a project. `fresh`: a new Claude Code session instead of continuing. */
   acquire(project: Project, fresh = false): PooledRunner | string {
+    if (this.stopped) return "Engine is stopping.";
     const existing = this.entries.get(project.id);
     if (existing && fresh) {
       if (existing.runner.state === "working") return `Claude Code is still working in ${project.name}. Start a new session when it is done.`;
@@ -111,6 +113,11 @@ export class ProjectSessions {
       .sort((a, b) => Number(b.state === "working") - Number(a.state === "working"));
   }
 
+  /** The project of an open worker (kept even if the registry trimmed it). */
+  projectOf(projectId: string): Project | undefined {
+    return this.entries.get(projectId)?.project;
+  }
+
   /** The open worker of a project, if any. */
   runnerOf(projectId: string): PooledRunner | undefined {
     return this.entries.get(projectId)?.runner;
@@ -131,7 +138,9 @@ export class ProjectSessions {
   }
 
   stop(): void {
+    this.stopped = true;
     clearInterval(this.timer);
+    this.opts.registry.flush();
     for (const id of [...this.entries.keys()]) this.close(id);
   }
 

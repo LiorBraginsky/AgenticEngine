@@ -209,7 +209,7 @@ describe("with projects (spec engine-master-agent)", () => {
       current: () => current,
       find: (ref) => {
         const p = all.find((x) => x.name.toLowerCase().replace(/\s/g, "") === ref.toLowerCase().replace(/\s/g, ""));
-        return p ? { ok: true, project: p } : { ok: false, error: "No project with that name.", candidates: all.map((x) => x.name) };
+        return p ? { ok: true, project: p } : { ok: false, error: "No project with that name.", candidates: all.map((x) => ({ name: x.name, id: x.id })) };
       },
       acquire: (p, fresh) => {
         current = p;
@@ -250,13 +250,13 @@ describe("with projects (spec engine-master-agent)", () => {
     return { tool, runs, said };
   }
 
-  test("two projects work at once, one task each per turn; reports name their project", async () => {
+  test("two projects work at once (one start per turn); reports name their project", async () => {
     const { tool, runs, said } = projectsSetup();
     const m = model("Done in AgenticEngine.");
     const t = turn(m.client);
     expect(parse((await tool.call("claude_code", { task: "fix css", project: "site" }, t)).content)).toMatchObject({ ok: true, project: "site", session: "continued" });
-    expect(parse((await tool.call("claude_code", { task: "run tests", project: "agentic engine", new_session: true }, t)).content)).toMatchObject({ ok: true, project: "AgenticEngine", session: "new" });
-    expect(parse((await tool.call("claude_code", { task: "again", project: "site" }, t)).content).error).toContain("one Claude Code task per turn");
+    expect(parse((await tool.call("claude_code", { task: "run tests", project: "agentic engine" }, t)).content).error).toContain("one Claude Code task per turn");
+    expect(parse((await tool.call("claude_code", { task: "run tests", project: "agentic engine", new_session: true }, turn(m.client))).content)).toMatchObject({ ok: true, project: "AgenticEngine", session: "new" });
     expect(runs.map((r) => [r.project, r.task, r.fresh])).toEqual([
       ["p1", "fix css", false],
       ["p2", "run tests", true],
@@ -269,10 +269,18 @@ describe("with projects (spec engine-master-agent)", () => {
     expect(input.role === "user" ? input.content : "").toContain("Project: AgenticEngine");
   });
 
-  test("an unknown project returns candidates; no task is started", async () => {
+  test("an unknown project returns candidates (folder names: marked untrusted); no task is started", async () => {
     const { tool, runs } = projectsSetup();
-    const r = parse((await tool.call("claude_code", { task: "x", project: "nope" }, turn(model("x").client))).content);
-    expect(r).toMatchObject({ ok: false, candidates: ["site", "AgenticEngine"] });
+    const res = await tool.call("claude_code", { task: "x", project: "nope" }, turn(model("x").client));
+    expect(parse(res.content)).toMatchObject({ ok: false, candidates: [{ name: "site", id: "p1" }, { name: "AgenticEngine", id: "p2" }] });
+    expect(res.untrusted).toBe(true);
+    expect(runs).toEqual([]);
+  });
+
+  test("after stop() no task starts", async () => {
+    const { tool, runs } = projectsSetup();
+    tool.stop();
+    expect(parse((await tool.call("claude_code", { task: "x", project: "site" }, turn(model("x").client))).content).error).toBe("Engine is stopping.");
     expect(runs).toEqual([]);
   });
 });

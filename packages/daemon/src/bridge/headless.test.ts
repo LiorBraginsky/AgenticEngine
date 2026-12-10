@@ -173,13 +173,23 @@ describe("HeadlessClaudeCode with the fake claude", () => {
     const rec = JSON.parse(readFileSync(join(own.dataDir, "claude-workspace", "fake-claude-record.json"), "utf8")) as { argv: string[] };
     expect(rec.argv.slice(-2)).toEqual(["--resume", "engine-1"]);
 
-    const gone = setup(null, { resume: { sessionId: "missing-1", fork: true } });
+    // Like the real CLI: an error result with a never-saved id, then exit 1. The turn is not lost:
+    // a new session starts and gets the same turn; the broken id is never reported as a session.
+    const sessions: string[] = [];
+    let failed = 0;
+    const gone = setup(null, { resume: { sessionId: "missing-1", fork: true }, onSession: (id) => sessions.push(id), onResumeFailed: () => failed++ });
     gone.runner.forward("first");
-    await until(() => gone.spoken.find((t) => t.includes("stopped before")), "resume failure heard");
-    gone.runner.forward("second");
-    await until(() => gone.spoken.find((t) => t.includes("6 characters")), "a new session answers");
+    await until(() => gone.spoken.find((t) => t.includes("5 characters")), "a new session answers the same turn");
+    expect(gone.spoken.some((t) => t.includes("stopped before") || t.includes("error"))).toBe(false);
+    expect(sessions).toEqual(["fake-session-1"]);
+    expect(failed).toBe(1);
     const rec2 = JSON.parse(readFileSync(join(gone.dataDir, "claude-workspace", "fake-claude-record.json"), "utf8")) as { argv: string[] };
     expect(rec2.argv).not.toContain("--resume");
+    // A brain task gets its result the same way.
+    const task = setup(null, { resume: { sessionId: "missing-2", fork: false } });
+    let outcome: { ok: boolean; text: string } | undefined;
+    expect(task.runner.run("hello", (o) => (outcome = o))).toBeUndefined();
+    expect(await until(() => outcome, "task result after retry")).toEqual({ ok: true, text: "Done. You said 5 characters." });
   });
 
   test("lastActivity moves when a turn is sent and when it is answered", async () => {

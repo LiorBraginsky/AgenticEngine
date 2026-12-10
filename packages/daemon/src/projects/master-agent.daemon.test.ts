@@ -21,7 +21,12 @@ const DONE = (stop: "end" | "tool_use"): ModelEvent => ({ type: "done", stopReas
 
 const requests: ModelRequest[] = [];
 const rounds: ModelEvent[][] = [
+  // Turn 1: "what am I working on?"
   [{ type: "tool_call", call: { id: "t1", name: "projects_list", input: {} } }, DONE("tool_use")],
+  // After a list (folder names from disk) no agent may start in the same turn.
+  [{ type: "tool_call", call: { id: "t1b", name: "claude_code", input: { task: "run the tests", project: "shop" } } }, DONE("tool_use")],
+  [{ type: "text", delta: "You work on shop and blog." }, DONE("end")],
+  // Turn 2: "run the tests in shop"
   [{ type: "tool_call", call: { id: "t2", name: "claude_code", input: { task: "run the tests", project: "shop" } } }, DONE("tool_use")],
   [{ type: "text", delta: "Claude Code is on it in shop." }, DONE("end")],
   [{ type: "text", delta: "Tests ran in shop." }, DONE("end")],
@@ -88,7 +93,7 @@ async function until<T>(get: () => T | undefined, what: string, timeoutMs = 10_0
   }
 }
 
-test("the brain lists the projects, hands a task to one by name; Claude Code runs in that folder, continuing a copy of the user's session", async () => {
+test("the brain lists the projects; on the next turn it hands a task to one by name; Claude Code runs in that folder, continuing a copy of the user's session", async () => {
   const ws = new WebSocket(`ws://127.0.0.1:${PORT}/`, { headers: { Origin: ORIGIN }, protocols: [token] });
   const frames: string[] = [];
   ws.addEventListener("message", (e: MessageEvent) => {
@@ -98,12 +103,16 @@ test("the brain lists the projects, hands a task to one by name; Claude Code run
     ws.addEventListener("open", () => res());
     ws.addEventListener("error", () => rej(new Error("ws error")));
   });
-  ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "what am I working on? run the tests in shop", client_session_id: "c1" }));
-  await until(() => (frames.some((f) => f.includes("Claude Code is on it in shop.")) ? true : undefined), "brain reply");
+  ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "what am I working on?", client_session_id: "c1" }));
+  await until(() => (frames.some((f) => f.includes("You work on shop and blog.")) ? true : undefined), "list reply");
+  ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "run the tests in shop", client_session_id: "c2" }));
+  await until(() => (frames.some((f) => f.includes("Claude Code is on it in shop.")) ? true : undefined), "hand-over reply");
 
   // The brain saw the project tools, and the list it got names both projects.
   expect(requests[0]!.tools?.map((t) => t.name)).toEqual(expect.arrayContaining(["projects_list", "open_project", "claude_code", "claude_code_status"]));
   const listResult = JSON.stringify(requests[1]!.messages);
+  expect(JSON.stringify(requests[2]!.messages)).toContain("outside text");
+  expect(existsSync(join(shop, "fake-claude-record.json"))).toBe(false);
   expect(listResult).toContain('\\"name\\":\\"shop\\"');
   expect(listResult).toContain('\\"name\\":\\"blog\\"');
   expect(listResult).not.toContain(join(root, "home")); // names, not paths

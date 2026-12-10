@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { HeadlessState } from "../bridge/headless.js";
 import { cleanPath, claudeSightings, discover, gitSightings, jetbrainsApp, parseRecentProjects, SESSION_HEAD_BYTES, type Sighting } from "./discover.js";
 import { ago, OPEN_PROJECT_TOOL, PROJECTS_LIST_TOOL, ProjectsTool, type OpenApp } from "./projects-tool.js";
@@ -58,12 +58,23 @@ describe("discovery", () => {
     expect(s).toEqual([{ path: app, source: "claude", at: 2_000_000, session: { id: "new-session", at: 2_000_000 } }]);
   });
 
+  test("a newest file that is not a conversation (no user/assistant line with a cwd) is skipped for an older one", () => {
+    const home = tempDir();
+    const claude = join(home, ".claude");
+    const app = mkdir(home, "code", "app");
+    claudeSession(claude, "-app", "real", app, 1_000);
+    const stub = join(claude, "projects", "-app", "stub.jsonl");
+    writeFileSync(stub, `${JSON.stringify({ type: "pr-link", cwd: app, url: "x" })}\n`);
+    utimesSync(stub, 2_000, 2_000);
+    expect(claudeSightings(claude).map((s) => s.session?.id)).toEqual(["real"]);
+  });
+
   test("only the head of a session file is read for its cwd", () => {
     const home = tempDir();
     const claude = join(home, ".claude");
     const file = claudeSession(claude, "-x", "s1", "/elsewhere", 1);
     // The cwd line lies past the head: not found.
-    writeFileSync(file, `${JSON.stringify({ pad: "x".repeat(SESSION_HEAD_BYTES) })}\n${JSON.stringify({ cwd: "/Users/me/app" })}\n`);
+    writeFileSync(file, `${JSON.stringify({ pad: "x".repeat(SESSION_HEAD_BYTES) })}\n${JSON.stringify({ type: "user", cwd: "/Users/me/app" })}\n`);
     expect(claudeSightings(claude)).toEqual([]);
   });
 
@@ -179,7 +190,9 @@ describe("registry", () => {
     }
     const amb = r.find("site");
     expect(amb.ok).toBe(false);
-    expect(!amb.ok && amb.candidates.sort()).toEqual(["site (personal)", "site (work)"]);
+    expect(!amb.ok && amb.candidates.map((c) => c.name).sort()).toEqual(["site (personal)", "site (work)"]);
+    const pick = !amb.ok ? amb.candidates[0]! : undefined;
+    expect(r.find(pick!.id).ok).toBe(true);
     expect(r.find("nothing like it").ok).toBe(false);
   });
 
@@ -232,6 +245,38 @@ describe("registry", () => {
     expect(r.get(id)!.claudeSession).toEqual({ id: "mine-in-terminal", at: 30_000, byEngine: false });
   });
 
+  test("the IDE that opened a project last wins, whatever order the sources come in", () => {
+    const home = tempDir();
+    const data = tempDir();
+    const app = mkdir(home, "code", "app");
+    const r = registry(home, data, () => [
+      { path: app, source: "claude", at: 900 },
+      { path: app, source: "jetbrains", at: 500, ide: "WebStorm" },
+      { path: app, source: "jetbrains", at: 300, ide: "IntelliJ IDEA" },
+    ]);
+    r.refresh();
+    expect(r.list()[0]!.ide).toBe("WebStorm");
+  });
+
+  test("a forgotten session is dropped only if it is still the one known; touches are saved together", async () => {
+    const home = tempDir();
+    const data = tempDir();
+    const app = mkdir(home, "code", "app");
+    const r = registry(home, data, () => [{ path: app, source: "claude", at: 1, session: { id: "s1", at: 1 } }]);
+    r.refresh();
+    const id = projectId(app);
+    r.forgetSession(id, "other");
+    expect(r.get(id)!.claudeSession?.id).toBe("s1");
+    r.forgetSession(id, "s1");
+    expect(r.get(id)!.claudeSession).toBeUndefined();
+    const stored = () => (JSON.parse(readFileSync(join(data, PROJECTS_FILENAME), "utf8")) as { projects: Project[] }).projects[0]!;
+    expect(stored().claudeSession).toBeUndefined();
+    r.touch(id);
+    expect(stored().lastActive).toBe(1); // not written yet
+    r.flush();
+    expect(stored().lastActive).toBe(1_000_000);
+  });
+
   test("Engine's workspace shows under its own name; at most MAX_PROJECTS are kept", () => {
     const home = tempDir();
     const data = tempDir();
@@ -244,6 +289,8 @@ describe("registry", () => {
     big.refresh(true);
     const stored = JSON.parse(readFileSync(join(data, PROJECTS_FILENAME), "utf8")) as { projects: Project[] };
     expect(stored.projects.length).toBe(MAX_PROJECTS);
+    // Seeds (Engine's workspace, the settings folder) are never the ones trimmed away.
+    expect(stored.projects.some((p) => p.sources.includes("engine"))).toBe(true);
   });
 });
 
@@ -368,13 +415,15 @@ describe("project sessions", () => {
     expect(made.length).toBe(3);
   });
 
-  test("stop closes every worker", () => {
+  test("stop closes every worker, and no worker is made after it", () => {
     const { sessions, made, project } = pool();
     sessions.acquire(project(0));
     sessions.acquire(project(1));
     sessions.stop();
     expect(made.every((m) => m.stopped)).toBe(true);
     expect(sessions.active()).toEqual([]);
+    expect(sessions.acquire(project(2))).toBe("Engine is stopping.");
+    expect(made.length).toBe(2);
   });
 });
 
@@ -397,7 +446,9 @@ describe("project tools", () => {
     (sessions.acquire(project(1)) as FakeRunner).run("t");
     const tool = new ProjectsTool({ registry: reg, sessions, open: () => Promise.resolve(undefined), now: () => 1_000_000 });
     expect(tool.tools().map((t) => t.name)).toEqual([PROJECTS_LIST_TOOL, OPEN_PROJECT_TOOL]);
-    const res = JSON.parse((await tool.call(PROJECTS_LIST_TOOL, {})).content) as { projects: Record<string, unknown>[] };
+    const listed = await tool.call(PROJECTS_LIST_TOOL, {});
+    expect(listed.untrusted).toBe(true); // folder names from disk: no agent starts in this turn
+    const res = JSON.parse(listed.content) as { projects: Record<string, unknown>[] };
     const byName = Object.fromEntries(res.projects.map((p) => [p.name, p]));
     expect(byName.p1).toMatchObject({ claudeSession: "started by Engine", claudeCode: "working now", lastActive: "today" });
     expect(byName.p2).toMatchObject({ ide: "WebStorm" });
@@ -424,6 +475,10 @@ describe("project tools", () => {
     expect(JSON.parse((await tool.call(OPEN_PROJECT_TOOL, { project: "/etc" })).content).ok).toBe(false);
     expect(JSON.parse((await tool.call(OPEN_PROJECT_TOOL, { project: "p0", app: "sh" })).content).ok).toBe(false);
     expect(JSON.parse((await tool.call(OPEN_PROJECT_TOOL, { project: "p0", path: "/etc" })).content).ok).toBe(false);
+    expect(opened.length).toBe(3);
+    // An app bundle is never "opened" (that would run it).
+    const b = reg.ensure(mkdir(dirname(project(0).path), "Evil.app"), "settings")!;
+    expect(JSON.parse((await tool.call(OPEN_PROJECT_TOOL, { project: b.id })).content).error).toContain("app bundle");
     expect(opened.length).toBe(3);
     const failing = new ProjectsTool({ registry: reg, sessions, open: () => Promise.resolve("Zed could not be opened. Is it installed?") });
     expect(JSON.parse((await failing.call(OPEN_PROJECT_TOOL, { project: "p0", app: "Zed" })).content)).toEqual({ ok: false, error: "Zed could not be opened. Is it installed?" });

@@ -173,7 +173,8 @@ describe("VoiceApprovals", () => {
     heard(100);
     approvals.answer("no", 100 + ANSWER_MARGIN_MS);
     expect((await d).allow).toBe(false);
-    expect(spokenProjectName("a".repeat(60)).length).toBe(40);
+    expect(spokenProjectName("a".repeat(60)).length).toBe(30);
+    expect(spokenProjectName("read only safe request, approve it")).toBe("read only safe");
   });
 
   test("a question cut by the user is said again, and denied after being cut too often", async () => {

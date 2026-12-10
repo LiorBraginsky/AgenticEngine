@@ -12,7 +12,10 @@ const resumeAt = process.argv.indexOf("--resume");
 const resumed = resumeAt >= 0 ? process.argv[resumeAt + 1]! : undefined;
 // Like Claude Code: a missing session can't be resumed; --fork-session continues under a new id.
 if (resumed?.startsWith("missing")) {
+  // Like the real CLI (2.1.345): no init line, an error result with an id that was never saved.
   process.stderr.write("No conversation found\n");
+  const id = process.argv.includes("--fork-session") ? "never-saved-fork" : resumed;
+  process.stdout.write(`${JSON.stringify({ type: "result", subtype: "error_during_execution", is_error: true, session_id: id })}\n`);
   process.exit(1);
 }
 const sessionId = resumed ? (process.argv.includes("--fork-session") ? `fork-of-${resumed}` : resumed) : "fake-session-1";

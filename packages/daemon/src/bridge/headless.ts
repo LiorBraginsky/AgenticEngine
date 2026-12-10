@@ -60,6 +60,8 @@ export interface HeadlessOptions {
   resume?: { sessionId: string; fork: boolean };
   /** Called with each new session id Claude Code reports. */
   onSession?: (sessionId: string) => void;
+  /** The `resume` session could not be continued (a new session was started instead). */
+  onResumeFailed?: () => void;
   now?: () => number;
 }
 
@@ -196,6 +198,8 @@ export class HeadlessClaudeCode {
   private sessionId: string | undefined;
   /** One entry per forwarded turn, oldest first: Claude Code answers turns in order. */
   private waiters: Waiter[] = [];
+  /** The text of each forwarded turn, beside `waiters` (resent once if a resume fails). */
+  private texts: string[] = [];
   /** Why the last start failed, for a caller to say in its own words. */
   private startError: string | undefined;
   private stopped = false;
@@ -280,6 +284,7 @@ export class HeadlessClaudeCode {
       return undefined;
     }
     this.waiters.push(waiter);
+    this.texts.push(text);
     this.activityAt = (this.opts.now ?? Date.now)();
     return true;
   }
@@ -290,6 +295,7 @@ export class HeadlessClaudeCode {
     this.proc = undefined;
     const lost = this.waiters;
     this.waiters = [];
+    this.texts = [];
     for (const w of lost) w?.({ ok: false, text: STOPPED_EARLY });
     try {
       proc?.stdin.end?.();
@@ -350,6 +356,7 @@ export class HeadlessClaudeCode {
     this.proc = proc;
     this.cwd = realFolder(cwd);
     this.waiters = [];
+    this.texts = [];
     this.log(`[claude-code] started ${bin}`);
     // Drain stdout before handling the exit, so a last result line (e.g. an error) is still spoken.
     // A grandchild that keeps the pipe open must not hold the exit forever: wait at most 2 s more.
@@ -379,10 +386,24 @@ export class HeadlessClaudeCode {
     if (this.proc !== proc) return;
     this.proc = undefined;
     const lost = this.waiters;
+    const lostTexts = this.texts;
     this.waiters = [];
+    this.texts = [];
     this.log(`[claude-code] exited with code ${code}`);
-    // Exited before it reported any session: the session to continue is gone or broken.
-    if (this.sessionId === undefined && this.opts.resume) this.resumeFailed = true;
+    // Exited before it reported a session: the session to continue is gone or broken. Start a new
+    // one and send the same turns again, once, so the user's task is not lost.
+    if (this.sessionId === undefined && this.opts.resume && !this.resumeFailed) {
+      this.resumeFailed = true;
+      this.log("[claude-code] the session could not be continued; starting a new one");
+      this.opts.onResumeFailed?.();
+      if (!this.stopped) {
+        lost.forEach((w, i) => {
+          const sent = this.send(lostTexts[i] ?? "", w);
+          if (sent !== true) w?.({ ok: false, text: typeof sent === "string" ? sent : STOPPED_EARLY });
+        });
+        return;
+      }
+    }
     let spoken = false;
     for (const w of lost) {
       if (w) w({ ok: false, text: STOPPED_EARLY });
@@ -421,8 +442,13 @@ export class HeadlessClaudeCode {
       this.setSession(parsed.sessionId);
       return;
     }
-    if (parsed.sessionId) this.setSession(parsed.sessionId);
+    // While continuing an old session, an error before any init line means the resume failed
+    // (the real CLI then reports a fresh, never-saved id): keep the turn for the retry in onExit.
+    if (parsed.error && this.sessionId === undefined && this.opts.resume && !this.resumeFailed) return;
+    // Only a working session's id is kept (an error result can carry an id that was never saved).
+    if (parsed.sessionId && !parsed.error) this.setSession(parsed.sessionId);
     this.activityAt = (this.opts.now ?? Date.now)();
+    this.texts.shift();
     const waiter = this.waiters.shift();
     const text = parsed.error ? `Claude Code reported an error. ${parsed.text}`.trim() : parsed.text;
     if (waiter) waiter({ ok: !parsed.error, text });

@@ -67,11 +67,15 @@ voice / palette ─► Engine brain (master) ─ tools ─► projects_list · o
 
 - One `HeadlessClaudeCode` per project (PR 198 runner unchanged in kind): cwd = project folder,
   auto mode, voice approvals, minimal env.
-- Continue by default: the project's last session. A session **Engine started** is resumed as is
+- Continue by default: the project's last session (the newest of the folder's 5 newest session
+  files that has a user or assistant line with a `cwd`). A session **Engine started** is resumed as is
   (`--resume id`). A session the **user** started (maybe still open in their terminal) is resumed
   as a copy (`--resume id --fork-session`), so two processes never write one transcript. The copy's
   new id is recorded as Engine's own. `new_session: true` starts fresh. A session that can't be
-  resumed (the process exits before reporting one) is dropped and the next start is fresh.
+  resumed (the real CLI prints an error result with a never-saved id and exits, no init line) is
+  forgotten in the registry, and the same turn is sent once more to a new session, so the task is
+  not lost. Only ids from `init` or a successful result are kept. Known gap: if the user resumes
+  Engine's copy in their terminal, Engine resumes it without forking (two writers).
 - Pool: at most 5 workers alive; a 6th closes the least recently active idle one; if all 5 are
   working the task is refused ("wait for one to finish"). A worker idle 15 minutes is closed
   (checked every minute); its session stays in the registry, so the next task continues it.
@@ -82,14 +86,19 @@ voice / palette ─► Engine brain (master) ─ tools ─► projects_list · o
 
 - `projects_list(query?)` → up to 20 projects: name (twins told apart by parent folder), id,
   "today / yesterday / N days ago", IDE, whether a session can be continued, whether a worker is
-  open or working. Names only, never paths.
+  open or working. Names only, never paths. The result is marked **untrusted** (folder names come
+  from disk), so no agent starts in the same turn: "what am I working on?" lists, and the user's
+  next turn ("run the tests in shop") hands over by name, which needs no list.
 - `open_project(project, app?)` → `open -a <app> <path>` (argv, no shell) for a registry
   project only; app from a fixed list (JetBrains IDEs, VS Code, Cursor, Zed, Xcode, Finder,
   Terminal); default = the IDE that last opened it, else Finder. Makes it the current project.
-- `claude_code(task, project?, new_session?)` → starts at once; one task per project per turn.
+- `claude_code(task, project?, new_session?)` → starts at once; still **one start per turn** (as
+  before projects), so parallel projects are started over consecutive turns. A lookup that fails
+  with candidate names is marked untrusted too.
 - `claude_code_status()` → the current project's state, last task, last report (UNTRUSTED), and
   `others` for every other open worker.
-- A turn may use up to 4 engine-tool rounds (was 2): list → open → hand over (+ status).
+- A turn may use up to 4 engine-tool rounds (was 2): e.g. open → hand over → status. The guards
+  that matter (untrusted-text refusal, one start per turn) are unchanged.
 - The project tools are declared only when Claude Code is installed (same gate as before).
 
 ## Approvals with several workers
@@ -113,8 +122,12 @@ scripted brain, temp home with a git project and a session store, fake `claude`)
 - The brain names projects; it never passes a path. A project is opened or worked in only if
   discovery or the user's settings put it in the registry.
 - Folder names come from disk (a cloned repo can be named anything): names are reduced to
-  letters, digits, space and `._-`, ≤ 48 chars, before the model or the voice sees them. The list
-  is not marked untrusted (so "list, then hand over" works in one turn); accepted risk, logged.
+  letters, digits, space and `._-`, ≤ 48 chars, and every result that carries them is untrusted.
+  The approval prefix says at most 3 words of the name. Folders ending in `.app` are not opened.
+- Wider trust boundary (security review): `claude -p` can now run in any discovered repo, whose
+  own `.claude` hooks and `.mcp.json` run without Claude Code's trust dialog, as in any `-p` run.
+  Before, only Engine's workspace or a folder the user typed. Logged; follow-up: confirm the first
+  time Engine works in a project it found by discovery.
 - Session ids pass a strict pattern before any command line. Session transcripts are read only
   for `cwd`. Approval secrets are per worker; an unknown secret is refused.
 - New stored user data: `projects.json` (paths and session ids). Decision log entry.

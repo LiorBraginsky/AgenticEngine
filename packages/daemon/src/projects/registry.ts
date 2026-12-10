@@ -32,6 +32,8 @@ const StoredProject = z.object({
   sources: z.array(z.enum(SOURCES)).max(SOURCES.length),
   lastActive: z.number().nonnegative(),
   ide: z.string().max(40).optional(),
+  /** When that IDE last opened it (the newest IDE wins). */
+  ideAt: z.number().nonnegative().optional(),
   claudeSession: Session.optional(),
   engineSessions: z.array(z.string().regex(SESSION_ID)).max(MAX_ENGINE_SESSIONS).optional(),
 });
@@ -74,12 +76,18 @@ export interface RegistryOptions {
   log?: (line: string) => void;
 }
 
-export type FindResult = { ok: true; project: Project } | { ok: false; error: string; candidates: string[] };
+export type FindResult = { ok: true; project: Project } | { ok: false; error: string; candidates: { name: string; id: string }[] };
+
+/** Sources the user or Engine itself added: never trimmed away. */
+const KEPT_SOURCES: ProjectSource[] = ["engine", "settings"];
+/** Touches are saved together at most this often. */
+const SAVE_DELAY_MS = 2000;
 
 export class ProjectRegistry {
   private readonly file: string;
   private readonly projects = new Map<string, Project>();
   private refreshedAt = -Infinity;
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly now: () => number;
   private readonly log: (line: string) => void;
 
@@ -132,7 +140,8 @@ export class ProjectRegistry {
     for (const match of [(p: Project) => p.name.toLowerCase() === ref.trim().toLowerCase(), (p: Project) => squash(p.name) === q, (p: Project) => squash(p.name).includes(q)]) {
       const hits = all.filter(match);
       if (hits.length === 1) return { ok: true, project: hits[0]! };
-      if (hits.length > 1) return { ok: false, error: "More than one project matches. Ask the user which one.", candidates: hits.slice(0, 8).map((p) => label(p, hits)) };
+      if (hits.length > 1)
+        return { ok: false, error: "More than one project matches. Ask the user which one, then use its id.", candidates: hits.slice(0, 8).map((p) => ({ name: label(p, hits), id: p.id })) };
     }
     return { ok: false, error: "No project with that name. List the projects and ask the user.", candidates: [] };
   }
@@ -141,9 +150,12 @@ export class ProjectRegistry {
   ensure(path: string, source: ProjectSource): Project | undefined {
     const clean = cleanPath(path);
     if (!clean) return undefined;
+    const id = projectId(clean);
+    const known = this.projects.get(id);
+    if (known?.sources.includes(source)) return known;
     this.merge({ path: clean, source, at: 0 });
     this.save();
-    return this.projects.get(projectId(clean));
+    return this.projects.get(id);
   }
 
   /** Engine started or resumed a Claude Code session in this project. */
@@ -157,11 +169,32 @@ export class ProjectRegistry {
     this.save();
   }
 
-  /** The user worked on this project through Engine just now. */
+  /** The session Engine was asked to continue can't be: forget it (the next start is fresh). */
+  forgetSession(id: string, sessionId: string): void {
+    const p = this.projects.get(id);
+    if (p?.claudeSession?.id !== sessionId) return;
+    delete p.claudeSession;
+    this.save();
+  }
+
+  /** The user worked on this project through Engine just now (saved shortly, with others). */
   touch(id: string): void {
     const p = this.projects.get(id);
     if (!p) return;
     p.lastActive = Math.max(p.lastActive, this.now());
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = undefined;
+      this.save();
+    }, SAVE_DELAY_MS);
+    (this.saveTimer as { unref?: () => void }).unref?.();
+  }
+
+  /** Writes any pending change now (daemon stop). */
+  flush(): void {
+    if (!this.saveTimer) return;
+    clearTimeout(this.saveTimer);
+    this.saveTimer = undefined;
     this.save();
   }
 
@@ -181,7 +214,10 @@ export class ProjectRegistry {
     const p: Project = old ?? { id, path, name: s.source === "engine" ? WORKSPACE_NAME : displayName(path), sources: [], lastActive: 0 };
     if (!p.sources.includes(s.source)) p.sources.push(s.source);
     p.lastActive = Math.max(p.lastActive, s.at);
-    if (s.ide && (!p.ide || s.at >= p.lastActive)) p.ide = s.ide;
+    if (s.ide && (!p.ide || s.at >= (p.ideAt ?? 0))) {
+      p.ide = s.ide;
+      p.ideAt = s.at;
+    }
     if (s.session) {
       const known = p.claudeSession;
       // A newer session from Claude Code's own store wins unless it is one Engine started.
@@ -207,7 +243,11 @@ export class ProjectRegistry {
   }
 
   private save(): void {
-    const kept = [...this.projects.values()].sort((a, b) => b.lastActive - a.lastActive).slice(0, MAX_PROJECTS);
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = undefined;
+    }
+    const kept = [...this.projects.values()].sort((a, b) => keepRank(b) - keepRank(a) || b.lastActive - a.lastActive).slice(0, MAX_PROJECTS);
     if (kept.length < this.projects.size) {
       this.projects.clear();
       for (const p of kept) this.projects.set(p.id, p);
@@ -228,4 +268,9 @@ export class ProjectRegistry {
 export function label(p: Project, among: Project[]): string {
   const twins = among.filter((o) => o.name === p.name);
   return twins.length > 1 ? `${p.name} (${displayName(dirname(p.path))})` : p.name;
+}
+
+/** Projects the user or Engine added come first when the list is trimmed. */
+function keepRank(p: Project): number {
+  return p.sources.some((s) => KEPT_SOURCES.includes(s)) ? 1 : 0;
 }

@@ -75,6 +75,9 @@ export function createProjectWorkers(o: ProjectWorkersOptions): ProjectWorkers {
         approvalConfig: () => o.approvalConfig(project.id),
         resume,
         onSession: (id) => registry.recordSession(project.id, id),
+        onResumeFailed: () => {
+          if (resume) registry.forgetSession(project.id, resume.sessionId);
+        },
       }));
 
   /** The default project: the legacy settings folder while set, else Engine's workspace. */
@@ -129,7 +132,7 @@ export function createProjectWorkers(o: ProjectWorkersOptions): ProjectWorkers {
   };
 
   const askContext = (session: string | undefined): AskContext => {
-    const p = session ? registry.get(session) : sessions.current();
+    const p = session ? (sessions.projectOf(session) ?? registry.get(session)) : sessions.current();
     if (!p) return {};
     // Name the project only when more than one could be asking.
     return { folder: p.path, ...(sessions.active().length > 1 ? { name: p.name } : {}) };

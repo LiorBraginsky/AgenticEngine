@@ -214,12 +214,19 @@ export interface AskContext {
   name?: string;
 }
 
-/** A project name as one plain phrase: letters, digits and single spaces, at most 40 characters. */
+/**
+ * A project name as a short plain phrase: letters, digits and single spaces, at most 3 words and
+ * 30 characters. It comes from a folder name on disk, so it can't grow into a sentence that is
+ * said right before "Say yes or no".
+ */
 export function spokenProjectName(name: string): string {
   return name
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim()
-    .slice(0, 40)
+    .split(" ")
+    .slice(0, 3)
+    .join(" ")
+    .slice(0, 30)
     .trim();
 }
 

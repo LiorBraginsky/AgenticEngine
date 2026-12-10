@@ -37,6 +37,8 @@ import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presenc
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 import { EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding.js";
 import { applyTheme, icon } from "./ui/ds.js";
+import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
+import { readEngineAppearance, writeEnginePill } from "./appearance/engine.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
 // health poll (lib.rs, single source) — independent of this webview and the
@@ -733,6 +735,15 @@ voiceRef.current = mountVoice({
   onStateChange: (state, detail, active) => quickRef.current?.voiceState(state, detail, active),
   onCaption: (ev) => quickRef.current?.caption(ev),
 });
+// Appearance (pill place and style): the local copy is read each time the pill appears. The
+// Engine's copy wins at boot; the settings window announces every save.
+let appearance: AppearancePref = getAppearance(localStorage);
+void readEngineAppearance(settingsApi).then((a) => {
+  if (a) appearance = setAppearance(localStorage, a);
+});
+void listen<unknown>(EV_APPEARANCE_PREF, (event) => {
+  appearance = setAppearance(localStorage, parseAppearance(event.payload));
+});
 // voice: second global hotkey (lib.rs, ⌥⇧Space): voice conversation in a top-right pill, no palette.
 quickRef.current = mountQuickVoice({
   voice: () => voiceRef.current,
@@ -744,4 +755,14 @@ quickRef.current = mountQuickVoice({
     paletteVisible = true;
     palette.focus();
   },
+  pill: () => appearance.pill,
+  // A dragged pill stays where it was put: remembered locally at once, then in the Engine.
+  onDragged: (custom) => {
+    const pill = { ...appearance.pill, position: "custom" as const, custom };
+    appearance = setAppearance(localStorage, { ...appearance, pill });
+    void writeEnginePill(settingsApi, pill).then((stored) => {
+      if (stored) appearance = setAppearance(localStorage, stored);
+    });
+  },
 });
+

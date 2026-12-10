@@ -14,17 +14,15 @@ import {
   ERROR_LINGER_MS,
   EV_PANEL_SHOWN,
   EV_VOICE_HOTKEY,
-  PILL_HEIGHT,
-  PILL_WIDTH,
   centeredPosition,
-  pillPosition,
   quickVoiceStep,
-  widgetTopBelowPill,
   type QuickVoiceEffect,
   type QuickVoiceInput,
   type QuickVoiceMode,
 } from "./quick-voice.js";
 import type { CaptionEvent } from "./captions.js";
+import type { PillPref } from "../appearance/prefs.js";
+import { customFromPoint, pillRect, pillSize as pillRectSize, widgetTopFor } from "./pill-place.js";
 import type { VoiceIndicatorState } from "./voice-controller.js";
 
 /** Must match the main window in tauri.conf.json. */
@@ -38,7 +36,14 @@ export interface QuickVoiceOptions {
   onCollapsed(): void;
   /** The pill grew back into the palette, which now has focus. */
   onExpanded(): void;
+  /** Where the pill goes and how it looks (Appearance), read each time it appears. */
+  pill(): PillPref;
+  /** The user dragged the pill: its new place, to remember (fractions of the work area). */
+  onDragged?(custom: { x: number; y: number }): void;
 }
+
+/** A press that moves less than this is a click, not a drag (logical px). */
+const DRAG_SLOP = 4;
 
 export interface QuickVoice {
   /** The pill (or its error moment) is on screen. */
@@ -94,12 +99,14 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         queue(async () => {
           const m = await currentMonitor();
+          const pref = opts.pill();
+          pill.dataset["style"] = pref.style;
           setLayout(true);
-          await win.setSize(new LogicalSize(PILL_WIDTH, PILL_HEIGHT));
-          if (m !== null) {
-            const p = pillPosition(m);
-            await win.setPosition(new LogicalPosition(Math.round(p.x), Math.round(p.y)));
-          }
+          const fallback = { x: 0, y: 0, ...pillRectSize(pref.style) };
+          const r = m !== null ? pillRect(m, pref) : fallback;
+          placed = { x: r.x, y: r.y };
+          await win.setSize(new LogicalSize(r.width, r.height));
+          if (m !== null) await win.setPosition(new LogicalPosition(r.x, r.y));
           // show() orders the window front without activating the app: the user's app keeps
           // the keyboard (unproven on macOS, see the PR).
           await win.show();
@@ -163,6 +170,43 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     for (const e of next.effects) run(e);
   }
 
+  // Drag the pill anywhere (Appearance: "+ drag, remembered"). The window is moved with
+  // setPosition (already allowed for this window), so no new Tauri permission is needed.
+  let placed = { x: 0, y: 0 };
+  let drag: { id: number; sx: number; sy: number; wx: number; wy: number; moved: boolean } | null = null;
+  let frame = 0;
+  pill.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || (e.target as Element | null)?.closest(".vp-stop")) return;
+    drag = { id: e.pointerId, sx: e.screenX, sy: e.screenY, wx: placed.x, wy: placed.y, moved: false };
+    try { pill.setPointerCapture(e.pointerId); } catch { /* not capturable: moves still arrive while over the pill */ }
+  });
+  pill.addEventListener("pointermove", (e) => {
+    const d = drag;
+    if (d === null || e.pointerId !== d.id) return;
+    const dx = e.screenX - d.sx;
+    const dy = e.screenY - d.sy;
+    if (!d.moved && Math.hypot(dx, dy) < DRAG_SLOP) return;
+    d.moved = true;
+    placed = { x: Math.round(d.wx + dx), y: Math.round(d.wy + dy) };
+    if (frame !== 0) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      void win.setPosition(new LogicalPosition(placed.x, placed.y)).catch(() => {/* best effort */});
+    });
+  });
+  const endDrag = (e: PointerEvent): void => {
+    const d = drag;
+    if (d === null || e.pointerId !== d.id) return;
+    drag = null;
+    if (!d.moved) return;
+    const at = placed;
+    void currentMonitor().then((m) => {
+      if (m !== null) opts.onDragged?.(customFromPoint(m, opts.pill().style, at.x, at.y));
+    }, () => {/* no monitor: the place is not remembered */});
+  };
+  pill.addEventListener("pointerup", endDrag);
+  pill.addEventListener("pointercancel", endDrag);
+
   // A reloaded webview starts with no pill: make Rust agree (its flag outlives the page).
   setLayout(false);
   void listen(EV_VOICE_HOTKEY, () => step({ type: "hotkey", voiceActive: opts.voice()?.active === true }));
@@ -196,7 +240,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     async widgetTop() {
       if (mode === "off") return undefined;
       const m = await currentMonitor();
-      return m === null ? undefined : widgetTopBelowPill(m);
+      return m === null ? undefined : widgetTopFor(m, opts.pill());
     },
   };
 }

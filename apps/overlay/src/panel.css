@@ -127,6 +127,8 @@ body {
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
   mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
 }
+/* Compact style (Appearance): one line of text, the newest; same orb row. */
+#voice-pill[data-style="compact"] .vp-text { height: 20px; -webkit-mask-image: none; mask-image: none; }
 #voice-pill .vp-line,
 #voice-pill .vp-status { display: block; flex: none; overflow-wrap: anywhere; transition: color var(--ds-med) var(--ds-ease); }
 #voice-pill .vp-line[data-age="0"] { color: var(--ds-text); }

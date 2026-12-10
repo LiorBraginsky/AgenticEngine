@@ -19,7 +19,7 @@ import type { ModelRole } from "../models/types.js";
 import type { TokenStore } from "../memory/token-store.js";
 import { compatSecretName, type ApiKeyName } from "../secrets/cloud-secrets.js";
 import { secretNameForProvider, type SetResult } from "../secrets/secret-store.js";
-import { PROVIDERS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_MODELS, PRESENCE_MODES, CHARACTERS } from "./catalog.js";
+import { PROVIDERS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
 import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
 import { settingsToEnv, type LayerResult } from "./env-layer.js";
 import type { SettingsStore } from "./store.js";
@@ -295,6 +295,9 @@ function view(deps: SettingsHttpDeps) {
       permissionLevels: PERMISSION_LEVELS,
       presenceModes: PRESENCE_MODES,
       characters: CHARACTERS,
+      themes: THEMES,
+      pillPositions: PILL_POSITIONS,
+      pillStyles: PILL_STYLES,
     },
   };
 }

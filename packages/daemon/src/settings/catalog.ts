@@ -224,3 +224,12 @@ export const PROVIDERS: readonly ProviderEntry[] = [
 
 export const PRESENCE_MODES = ["character", "orb", "voice-only"] as const;
 export const CHARACTERS = ["ember", "bit"] as const;
+/** Window theme (redesign v1 Appearance): follow macOS, or pin light or dark. */
+export const THEMES = ["system", "light", "dark"] as const;
+/**
+ * Where the voice pill sits: six points of the screen's work area, or "custom" (where the user
+ * dragged it, stored as fractions of the work area so it survives another display size).
+ */
+export const PILL_POSITIONS = ["top-right", "top-center", "top-left", "bottom-right", "bottom-center", "bottom-left", "custom"] as const;
+/** Voice pill look: "captions" (variant B, orb row + two lines of text) or "compact" (orb row only). */
+export const PILL_STYLES = ["captions", "compact"] as const;

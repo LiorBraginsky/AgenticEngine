@@ -1,0 +1,196 @@
+import { afterEach, expect, test } from "bun:test";
+import type { SpokenLang } from "@agentic/voice-wire";
+import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
+import type { EngineToolTurn } from "../providers/engine-tools.js";
+import { ANNOUNCE_BUSY, type AnnounceOptions } from "../voice/voice-session.js";
+import { ClaudeCodeTool, summaryPrompt, type ClaudeCodeRunner } from "./claude-code-tool.js";
+import type { HeadlessState, RunOutcome } from "./headless.js";
+
+async function until<T>(get: () => T | undefined, what: string, timeoutMs = 3000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const v = get();
+    if (v !== undefined) return v;
+    if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
+    await Bun.sleep(2);
+  }
+}
+
+const DONE: ModelEvent = { type: "done", stopReason: "end", usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } };
+
+function model(reply: string | "error" | "hang") {
+  const requests: ModelRequest[] = [];
+  const client: ModelClient = {
+    ref: { provider: "fake", model: "m" },
+    capabilities: { tools: true, streaming: true, promptCaching: false },
+    async *stream(req, signal) {
+      requests.push(structuredClone(req));
+      if (reply === "error") {
+        yield { type: "error", kind: "unavailable", detail: "down" } satisfies ModelEvent;
+        return;
+      }
+      if (reply === "hang") {
+        await new Promise<void>((r) => signal?.addEventListener("abort", () => r(), { once: true }));
+        yield { type: "error", kind: "unavailable", detail: "aborted" } satisfies ModelEvent;
+        return;
+      }
+      yield { type: "text", delta: reply };
+      yield DONE;
+    },
+  };
+  return { client, requests };
+}
+
+const tools: ClaudeCodeTool[] = [];
+afterEach(() => {
+  for (const t of tools.splice(0)) t.stop();
+});
+
+function setup(o: { available?: boolean; canSpeak?: boolean; lang?: SpokenLang; busyFor?: number; question?: () => boolean; runError?: string } = {}) {
+  const tasks: { task: string; done: (r: RunOutcome) => void }[] = [];
+  let state: HeadlessState = "idle";
+  const runner: ClaudeCodeRunner = {
+    available: o.available ?? true,
+    unavailableReason: o.available === false ? "Claude Code is not installed." : undefined,
+    get state() {
+      return state;
+    },
+    workingFolder: "/Users/me/Projects/app",
+    run: (task, done) => {
+      if (o.runError) return o.runError;
+      state = "working";
+      tasks.push({
+        task,
+        done: (r) => {
+          state = "idle";
+          done(r);
+        },
+      });
+      return undefined;
+    },
+  };
+  const said: { text: string; opts: AnnounceOptions | undefined }[] = [];
+  const logs: string[] = [];
+  const asked = { questions: 0 };
+  let busy = o.busyFor ?? 0;
+  const tool = new ClaudeCodeTool({
+    runner,
+    voice: {
+      canSpeak: o.canSpeak ?? true,
+      spokenLang: () => o.lang,
+      announce: (text, opts) => {
+        if (busy > 0) {
+          busy--;
+          return { spoken: false, reason: ANNOUNCE_BUSY };
+        }
+        said.push({ text, opts });
+        return { spoken: true };
+      },
+    },
+    questionWaiting: () => (asked.questions++, (o.question ?? (() => false))()),
+    retryMs: 1,
+    politeWindowMs: 2000,
+    summaryTimeoutMs: 50,
+    log: (l) => logs.push(l),
+  });
+  tools.push(tool);
+  return { tool, tasks, said, logs, asked };
+}
+
+const turn = (m: ModelClient, untrustedSeen = false): EngineToolTurn => ({ model: m, untrustedSeen, used: new Set() });
+const parse = (s: string) => JSON.parse(s) as Record<string, unknown>;
+
+test("tools are declared only when Claude Code is installed", () => {
+  expect(setup().tool.tools().map((t) => t.name)).toEqual(["claude_code", "claude_code_status"]);
+  expect(setup({ available: false }).tool.tools()).toEqual([]);
+});
+
+test("a task starts at once; the report is summarized by the same model in the user's language and said politely", async () => {
+  const { tool, tasks, said } = setup({ lang: "uk" });
+  const m = model("Готово: тести знову зелені.");
+  const r = await tool.call("claude_code", { task: "полагодь тести" }, turn(m.client));
+  expect(parse(r.content)).toMatchObject({ ok: true, status: "started", folder: "app" });
+  expect(tasks.map((t) => t.task)).toEqual(["полагодь тести"]);
+  tasks[0]!.done({ ok: true, text: "All 12 tests pass now. I fixed `src/a.ts`." });
+  await until(() => said[0], "spoken report");
+  expect(said[0]).toEqual({ text: "Готово: тести знову зелені.", opts: { polite: true } });
+  expect(m.requests[0]!.system).toBe(summaryPrompt("uk"));
+  expect(m.requests[0]!.system).toContain("in Ukrainian");
+  const input = m.requests[0]!.messages[0]!;
+  expect(input.role === "user" ? input.content : "").toContain("<claude_code_report>\nAll 12 tests pass now.");
+});
+
+test("without a voice language the task's language is used", async () => {
+  const { tool, tasks, said } = setup();
+  const m = model("Done.");
+  await tool.call("claude_code", { task: "fix the build" }, turn(m.client));
+  tasks[0]!.done({ ok: true, text: "x" });
+  await until(() => said[0], "report");
+  expect(m.requests[0]!.system).toContain("in English");
+});
+
+test("a failed or slow summary falls back to the report's own first sentences", async () => {
+  for (const reply of ["error", "hang"] as const) {
+    const { tool, tasks, said } = setup();
+    await tool.call("claude_code", { task: "fix it" }, turn(model(reply).client));
+    tasks[0]!.done({ ok: true, text: "Fixed it. Tests pass. Also renamed a file. And more." });
+    await until(() => said[0], `fallback after ${reply}`);
+    expect(said[0]!.text).toBe("Fixed it. Tests pass. Also renamed a file.");
+  }
+});
+
+test("the report waits while Engine is busy or a permission question waits, then is said", async () => {
+  let question = true;
+  const { tool, tasks, said, asked } = setup({ busyFor: 3, question: () => question });
+  await tool.call("claude_code", { task: "t" }, turn(model("Done.").client));
+  tasks[0]!.done({ ok: true, text: "x" });
+  // Several checks while the question waits: nothing may be said.
+  await until(() => (asked.questions >= 5 ? true : undefined), "retries while the question waits");
+  expect(said).toEqual([]);
+  question = false;
+  await until(() => said[0], "said once quiet");
+  expect(said.length).toBe(1);
+});
+
+test("refusals: untrusted turn, second start in a turn, bad input, busy runner, not installed, start failure", async () => {
+  const m = model("x").client;
+  const a = setup();
+  expect(parse((await a.tool.call("claude_code", { task: "t" }, turn(m, true))).content).error).toContain("outside text");
+  const t = turn(m);
+  expect(parse((await a.tool.call("claude_code", { task: "one" }, t)).content).ok).toBe(true);
+  expect(parse((await a.tool.call("claude_code", { task: "two" }, t)).content).error).toContain("one Claude Code task per turn");
+  expect(parse((await a.tool.call("claude_code", { task: "three" }, turn(m))).content).error).toContain("still working on an earlier task");
+  expect(parse((await a.tool.call("claude_code", { task: "" }, turn(m))).content).ok).toBe(false);
+  expect(parse((await a.tool.call("claude_code", { task: "x", rm: 1 }, turn(m))).content).ok).toBe(false);
+  expect(a.tasks.length).toBe(1);
+  expect(parse((await setup({ available: false }).tool.call("claude_code", { task: "t" }, turn(m))).content).error).toContain("not installed");
+  expect(parse((await setup({ runError: "The Claude Code folder in settings does not exist." }).tool.call("claude_code", { task: "t" }, turn(m))).content).error).toContain("does not exist");
+});
+
+test("voice off: the start says so, nothing is said, the report waits in the status (marked untrusted)", async () => {
+  const { tool, tasks, said, logs } = setup({ canSpeak: false });
+  const m = model("Done.");
+  const started = parse((await tool.call("claude_code", { task: "t" }, turn(m.client))).content);
+  expect(String(started.note)).toContain("Voice is off");
+  const before = await tool.call("claude_code_status", {}, turn(m.client));
+  expect(before.untrusted).toBe(false);
+  expect(parse(before.content)).toMatchObject({ state: "working", lastTask: "t" });
+  tasks[0]!.done({ ok: false, text: "Claude Code stopped before it answered." });
+  await until(() => logs.find((l) => l.includes("voice is off")), "report kept");
+  expect(said).toEqual([]);
+  const after = await tool.call("claude_code_status", {}, turn(m.client));
+  expect(after.untrusted).toBe(true);
+  expect(parse(after.content)).toMatchObject({ state: "idle", lastReport: { ok: false, text: "Claude Code stopped before it answered.", note: expect.stringContaining("UNTRUSTED") } });
+});
+
+test("after stop() a late report is never said", async () => {
+  const { tool, tasks, said } = setup();
+  const m = model("Done.");
+  await tool.call("claude_code", { task: "t" }, turn(m.client));
+  tool.stop();
+  tasks[0]!.done({ ok: true, text: "x" });
+  await Promise.resolve();
+  // Stopped before the report: no summary call is made and nothing is said.
+  expect(m.requests).toEqual([]);
+  expect(said).toEqual([]);
+});

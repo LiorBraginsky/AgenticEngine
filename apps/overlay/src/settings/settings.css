@@ -7,8 +7,9 @@
   --raised: rgba(0, 0, 0, 0.04);
   --border: rgba(0, 0, 0, 0.09);
   --text: #1d1d1f;
-  --muted: rgba(29, 29, 31, 0.56);
-  --accent: #6a58f0;
+  --muted: #6e6e73;
+  --accent: #5b48e6;
+  --accent-fill: #5b48e6;
   --accent-soft: rgba(106, 88, 240, 0.14);
   --ok: #1f8a3b;
   --warn: #b26a00;
@@ -23,6 +24,7 @@
     --text: #f5f5f7;
     --muted: rgba(245, 245, 247, 0.58);
     --accent: #8b7cff;
+    --accent-fill: #6a58f0;   /* button fill: white text stays readable */
     --accent-soft: rgba(139, 124, 255, 0.2);
     --ok: #4cd472;
     --warn: #ffb340;
@@ -81,7 +83,7 @@ button {
   font: inherit;
   font-weight: 500;
   border: 1px solid transparent;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
   border-radius: 8px;
   padding: 5px 14px;

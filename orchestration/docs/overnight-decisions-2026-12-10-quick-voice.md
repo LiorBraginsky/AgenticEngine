@@ -24,3 +24,16 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
      goes off.
   4. Start the pill, then press ⌘⇧Space: the palette opens centred, voice still running.
   5. Voice off in Settings: the pill says "Voice is off: turn it on in Settings" for 4 s, then hides.
+
+## After the separate review (1 blocker, fixed)
+
+- **Blocker fixed:** ⌘⇧Space on a focused pill used to hide the window and end the
+  conversation. The webview now tells Rust it is in pill mode (`set_pill_mode`, main window
+  only), and the palette hotkey always grows a pill into the palette. Rust unit test
+  `palette_hotkey_hides` covers the rule; the live path is step 4 above.
+- **Also fixed:** voice starts only after the pill is on screen; keys no longer go to the hidden
+  palette input; Escape on a focused pill ends voice; the palette is re-centred while hidden.
+- **Accepted, logged:** the hotkey is not a DOM click, so WKWebView could keep the AudioContext
+  suspended (silent replies). wry enables autoplay by default, so it should play. Unproven:
+  step 2 above checks it. Any of our own webviews could emit `voice-hotkey`; they run only our
+  code (MCP App iframes are sandboxed with an opaque origin), so no source check was added.

@@ -52,6 +52,45 @@ fn set_voice_mute(app: &tauri::AppHandle, checked: Option<bool>) {
     let _ = app.emit_to("main", "voice-mute", muted);
 }
 
+/// voice: the main window is the quick-voice pill (set by the webview). The palette hotkey must
+/// then grow the pill into the palette, never treat it as "the focused palette" and hide it,
+/// which would end the conversation.
+#[derive(Default)]
+struct PillMode(std::sync::atomic::AtomicBool);
+
+#[tauri::command]
+fn set_pill_mode(window: tauri::Window, state: tauri::State<'_, PillMode>, on: bool) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("not allowed".into());
+    }
+    state.0.store(on, std::sync::atomic::Ordering::SeqCst);
+    Ok(())
+}
+
+/// The palette hotkey toggles: it hides a focused palette, and shows it otherwise. A pill is
+/// never "the palette", focused or not: the hotkey grows it into the palette (voice keeps going).
+fn palette_hotkey_hides(pill: bool, visible: bool, focused: bool) -> bool {
+    !pill && visible && focused
+}
+
+#[cfg(test)]
+mod tests {
+    use super::palette_hotkey_hides;
+
+    #[test]
+    fn a_focused_pill_is_expanded_not_hidden() {
+        assert!(!palette_hotkey_hides(true, true, true));
+        assert!(!palette_hotkey_hides(true, true, false));
+    }
+
+    #[test]
+    fn a_focused_palette_is_hidden_otherwise_shown() {
+        assert!(palette_hotkey_hides(false, true, true));
+        assert!(!palette_hotkey_hides(false, true, false));
+        assert!(!palette_hotkey_hides(false, false, false));
+    }
+}
+
 #[tauri::command]
 fn hide_panel(window: tauri::Window) {
     let _ = window.hide();
@@ -169,6 +208,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(VoiceMute::default()) // voice: tray mute state (see voice_muted)
         .manage(MuteItem::default())
+        .manage(PillMode::default())
         .manage(sidecar::Sidecar::default())
         // Demo-1 fix (cluster 1): the memory window's native x must HIDE, not DESTROY, so
         // "Open Memory…" can re-show the SAME webview every time (a destroyed window makes
@@ -207,9 +247,12 @@ pub fn run() {
                                 // Toggle, like a launcher: the hotkey opens the palette, and
                                 // pressing it again while it has focus hides it.
                                 if let Some(win) = app.get_webview_window("main") {
-                                    let focused = win.is_visible().unwrap_or(false)
-                                        && win.is_focused().unwrap_or(false);
-                                    if focused {
+                                    let pill = app.state::<PillMode>().0.load(std::sync::atomic::Ordering::SeqCst);
+                                    if palette_hotkey_hides(
+                                        pill,
+                                        win.is_visible().unwrap_or(false),
+                                        win.is_focused().unwrap_or(false),
+                                    ) {
                                         let _ = win.hide();
                                         // The palette tracks its own visibility to route answers
                                         // inline or to the widget; tell it it was hidden here.
@@ -344,6 +387,7 @@ pub fn run() {
             hide_panel,
             open_window,
             read_auth_token,
+            set_pill_mode,
             set_tray_status,
             voice_muted
         ])

@@ -2,6 +2,7 @@
  * Runs quick voice (quick-voice.ts) in the main window: the pill DOM, the window size/position,
  * and the two Tauri events. main.ts supplies the voice handle and the palette hooks.
  */
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { LogicalPosition, LogicalSize } from "@tauri-apps/api/dpi";
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
@@ -66,6 +67,8 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   };
 
   const setLayout = (pillOn: boolean): void => {
+    // Rust must know, so the palette hotkey expands a focused pill instead of hiding it (lib.rs).
+    void invoke("set_pill_mode", { on: pillOn }).catch(() => {/* older shell: best effort */});
     pill.hidden = !pillOn;
     if (pillOn) document.documentElement.dataset["layout"] = "pill";
     else delete document.documentElement.dataset["layout"];
@@ -77,6 +80,8 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         if (lingerTimer !== undefined) clearTimeout(lingerTimer);
         lingerTimer = undefined;
         opts.onCollapsed();
+        // Keys must not go on into the hidden palette input.
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         queue(async () => {
           const m = await currentMonitor();
           setLayout(true);
@@ -90,13 +95,16 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
           await win.show();
         });
         return;
-      case "start-voice": {
-        const v = opts.voice();
-        v?.start();
-        // Nothing started (mute state not read yet, voice not mounted): do not leave a dead pill.
-        if (v?.active !== true) step({ type: "voice-ended", error: false });
+      case "start-voice":
+        // After the pill is on screen: the mic opens in a visible window.
+        queue(async () => {
+          if (mode !== "pill") return; // ended while the pill was being shown
+          const v = opts.voice();
+          v?.start();
+          // Nothing started (mute state not read yet, voice not mounted): do not leave a dead pill.
+          if (v?.active !== true) step({ type: "voice-ended", error: false });
+        });
         return;
-      }
       case "stop-voice":
         opts.voice()?.stop();
         return;
@@ -104,8 +112,14 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         queue(async () => {
           await win.hide();
           setLayout(false);
-          // The palette hotkey re-centres a hidden window (lib.rs), so only the size is restored.
+          // Size and centre while hidden. Also centring here (not only in lib.rs) keeps the palette
+          // centred if its hotkey lands between hide() and setSize().
+          const m = await currentMonitor();
           await win.setSize(new LogicalSize(PALETTE_WIDTH, PALETTE_HEIGHT));
+          if (m !== null) {
+            const p = centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT);
+            await win.setPosition(new LogicalPosition(Math.round(p.x), Math.round(p.y)));
+          }
         });
         return;
       case "hide-pill-later":
@@ -139,6 +153,13 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
 
   void listen(EV_VOICE_HOTKEY, () => step({ type: "hotkey", voiceActive: opts.voice()?.active === true }));
   void listen(EV_PANEL_SHOWN, () => step({ type: "palette-summoned" }));
+  // Escape on a focused pill ends voice, like in the palette.
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && mode !== "off") {
+      e.preventDefault();
+      opts.voice()?.stop();
+    }
+  });
 
   return {
     get isPill() {

@@ -7,6 +7,7 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import type { ReplyLang } from "@agentic/voice-wire";
 import { MicCapture } from "./mic-capture.js";
 import { EV_PRESENCE, presenceFor } from "./presence.js";
+import { EV_VOICE_MIC, micStateFor, type MicState } from "./mic-state.js";
 import { SpeechPlayer } from "./player.js";
 import type { VoiceSocketFactory } from "./voice-client.js";
 import { VOICE_STATE_LABELS, VoiceController, type VoiceIndicatorState } from "./voice-controller.js";
@@ -51,11 +52,20 @@ export interface MountedVoice {
 export function mountVoice(opts: MountVoiceOptions): MountedVoice {
   const { button, label } = opts;
   let prevState: VoiceIndicatorState = "idle";
+  let prevMic: MicState | undefined;
   const render = (state: VoiceIndicatorState, detail?: string): void => {
     for (const type of presenceFor(prevState, state)) {
       emitTo("widget", EV_PRESENCE, { type }).catch(() => {/* widget may not be up yet */});
     }
     prevState = state;
+    // The mic-state seam (mic-state.ts): a root data attribute here, an event for the widget.
+    const mic = micStateFor(state, controller.isMuted);
+    if (mic !== prevMic) {
+      prevMic = mic;
+      document.documentElement.dataset["voiceMic"] = mic;
+      button.dataset["mic"] = mic;
+      emitTo("widget", EV_VOICE_MIC, { state: mic }).catch(() => {/* widget may not be up yet */});
+    }
     label.dataset["state"] = state;
     // textContent only: `detail` comes from the daemon / an error message.
     label.textContent =

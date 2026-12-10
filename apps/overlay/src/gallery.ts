@@ -138,7 +138,7 @@ if (params.get("view") === "panel") {
     default: {
       const m = /^onboarding-(\d)$/.exec(state);
       show(undefined);
-      renderOnboarding(content, pref, { onDone: () => {} });
+      renderOnboarding(content, pref, { onDone: () => {}, onSetupThinking: () => {} });
       const steps = m === null ? 0 : Number(m[1]);
       for (let i = 0; i < steps; i++) content.querySelector<HTMLElement>(".ob-next")?.click();
     }

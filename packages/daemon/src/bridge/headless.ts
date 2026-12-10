@@ -397,12 +397,16 @@ export class HeadlessClaudeCode {
       this.log("[claude-code] the session could not be continued; starting a new one");
       this.opts.onResumeFailed?.();
       if (!this.stopped) {
+        let told = false;
         lost.forEach((w, i) => {
           const sent = this.send(lostTexts[i] ?? "", w);
           if (sent === true) return;
           const why = typeof sent === "string" ? sent : STOPPED_EARLY;
           if (w) w({ ok: false, text: why });
-          else this.opts.speak(why);
+          else if (!told) {
+            told = true;
+            this.opts.speak(why);
+          }
         });
         return;
       }

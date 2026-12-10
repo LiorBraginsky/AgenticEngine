@@ -16,7 +16,10 @@ if (resumed?.startsWith("missing")) {
   process.stderr.write("No conversation found\n");
   const id = process.argv.includes("--fork-session") ? "never-saved-fork" : resumed;
   process.stdout.write(`${JSON.stringify({ type: "result", subtype: "error_during_execution", is_error: true, session_id: id })}\n`);
-  process.exit(1);
+  // "missing-alive…": a CLI that reports the error but stays alive (Engine must end it).
+  if (!resumed.startsWith("missing-alive")) process.exit(1);
+  setInterval(() => undefined, 1000);
+  await new Promise<never>(() => undefined);
 }
 const sessionId = resumed ? (process.argv.includes("--fork-session") ? `fork-of-${resumed}` : resumed) : "fake-session-1";
 writeFileSync(join(process.cwd(), "fake-claude-record.json"), JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), envKeys: Object.keys(process.env) }));

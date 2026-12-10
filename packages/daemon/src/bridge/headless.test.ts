@@ -185,6 +185,10 @@ describe("HeadlessClaudeCode with the fake claude", () => {
     expect(failed).toBe(1);
     const rec2 = JSON.parse(readFileSync(join(gone.dataDir, "claude-workspace", "fake-claude-record.json"), "utf8")) as { argv: string[] };
     expect(rec2.argv).not.toContain("--resume");
+    // A CLI that reports the error but stays alive is ended, and the retry still runs.
+    const alive = setup(null, { resume: { sessionId: "missing-alive-1", fork: false } });
+    alive.runner.forward("hello");
+    await until(() => alive.spoken.find((t) => t.includes("5 characters")), "retry after the stuck process is killed");
     // A brain task gets its result the same way.
     const task = setup(null, { resume: { sessionId: "missing-2", fork: false } });
     let outcome: { ok: boolean; text: string } | undefined;

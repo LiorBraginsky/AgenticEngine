@@ -214,3 +214,9 @@ test("bridge: destroy closes the bridge — the old frame's messages get no repl
   await waitFor(() => (posted2 as Rpc[]).some((m) => m.id === 2));
   expect((oldWin.posted as Rpc[]).some((m) => m.id === 1)).toBe(false);
 });
+
+test("mountApp: the card names the connector the app comes from, as text", () => {
+  const { host } = setup();
+  const source = host.querySelector(".app-header .app-source");
+  expect(source?.textContent).toBe("via weather");
+});

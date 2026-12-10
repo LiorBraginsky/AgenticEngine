@@ -33,7 +33,15 @@ import { MEMORY_ACTIONS_MAX_PER_TURN, MEMORY_SEARCH_MAX_PER_TURN } from "../memo
 import { buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
 import { memDebug, previewStr } from "../memory/debug-log.js";
 import { complete } from "../models/complete.js";
-import { CONNECTOR_CALLS_MAX_PER_TURN, ConnectorTurn, refusal, type ConnectorToolPort } from "../connectors/connector-plane.js";
+import {
+  CONNECTOR_CALLS_MAX_PER_TURN,
+  ConnectorTurn,
+  ConnectorTurnBudget,
+  refusal,
+  resolveSpokenApproval,
+  withSpokenOutcome,
+  type ConnectorToolPort,
+} from "../connectors/connector-plane.js";
 import type { ModelClient, ModelMessage } from "../models/types.js";
 
 // ── Pure formatters (functional core) ─────────────────────────────────────
@@ -273,7 +281,11 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const withoutEarlyAck = (envs: Envelope[]): Envelope[] =>
         ackedEarly ? envs.filter((e) => e.type !== "session_ack") : envs;
 
+      // The turn's connector plane; declared before `fail` so a failed turn drops its approval.
+      let connectorTurn: ConnectorTurn | undefined = undefined;
       const fail = (detail: string): ProviderResult => {
+        // A failed turn emitted no approval card: its pending approval must not survive.
+        connectorTurn?.abandon();
         const error: ProviderError = { kind: "provider_failure", detail };
         return {
           ok: false,
@@ -294,9 +306,26 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       );
       const memorySection = renderMemorySection(facts);
       const basePrompt = composeSystemPrompt(useMemory, includeSearch);
-      const systemPromptText = memorySection ? `${basePrompt}\n\n${memorySection}` : basePrompt;
+      const systemPromptText = [basePrompt, memorySection].filter((x) => x.length > 0).join("\n\n");
+      // One connector time budget for the whole turn: the spoken run below, listing, calls, show_app.
+      const connectorBudget = connectorPort ? new ConnectorTurnBudget() : undefined;
+      // ADR-0022 §5: a short yes/no answering the card this thread was just shown is resolved by
+      // the daemon before the model runs (the model can never approve). The outcome reaches the
+      // model as a delimited block in front of THIS turn's user message (never the system
+      // prompt), with any connector or error text wrapped as UNTRUSTED DATA.
+      const gate = connectorPort?.approvals;
+      const spoken =
+        gate && connectorBudget
+          ? await resolveSpokenApproval(gate, hooks?.threadId, inbound.text ?? "", connectorBudget.remaining())
+          : undefined;
+      if (spoken) console.log(`[connectors] approval ${spoken.kind} by the user's reply: ${spoken.approval.connectorId}/${spoken.approval.toolName}`);
       // Phase 3a D3: the connector plane (never throws; no enabled connector ⇒ no tools).
-      const connectorTurn = connectorPort ? await ConnectorTurn.open(connectorPort) : undefined;
+      connectorTurn = connectorPort
+        ? await ConnectorTurn.open(connectorPort, {
+            ...(connectorBudget ? { budget: connectorBudget } : {}),
+            ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
+          })
+        : undefined;
       const connectorTools = connectorTurn?.tools ?? [];
       const useTools = useMemory || connectorTools.length > 0;
       // stable across rounds
@@ -314,6 +343,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         : undefined;
 
       const convo: ModelMessage[] = [...conversation, userMessage].map((m) => ({ role: m.role, content: m.content }));
+      // Only this turn's model input carries the block; the stored history keeps the user's words.
+      if (spoken) convo[convo.length - 1] = { role: "user", content: withSpokenOutcome(userMessage.content, spoken) };
       let replyText = "";
       let rounds = 0;
       let requestTools = useTools;
@@ -442,8 +473,11 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         // Defensive: ShowTextArgs.safeParse rejected the content (never-throw discipline).
         return fail("show_text args validation failed");
       }
-      // Phase 3a D4: at most one show_app (the last app-bearing connector call), before show_text.
-      const outbound = withShowApp(textEnvelopes, session_id, await connectorTurn?.showApp());
+      // Phase 3a D4: at most one show_app (an approval card, else the last app-bearing call), before show_text.
+      const shownApp = await connectorTurn?.showApp();
+      const outbound = withShowApp(textEnvelopes, session_id, shownApp);
+      // The approval becomes answerable by voice only now that its card is actually emitted.
+      connectorTurn?.settleApproval(shownApp);
 
       const nextState: ProviderSessionState = {
         phase: "done",

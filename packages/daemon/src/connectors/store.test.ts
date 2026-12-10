@@ -240,3 +240,22 @@ test("concurrent adds of the same name never share an id (the id is reserved bef
   // A fresh load accepts the file (duplicate ids would quarantine it).
   expect(new ConnectorStore({ dataDir: dir, secrets }).list()).toHaveLength(3);
 });
+
+test("the Engine's own connector id is reserved: never derived, and a hand-edited record with it is ignored", async () => {
+  expect(deriveConnectorId("Engine", new Set())).toBe("engine-2");
+  expect(deriveConnectorId("engine!", new Set(["engine-2"]))).toBe("engine-3");
+  const store = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets() });
+  const r = await store.add({ name: "Engine", transport: { type: "http", url: "https://mcp.example.com/mcp" } });
+  expect(r.ok && r.record.id).toBe("engine-2");
+
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const rec = (id: string) => ({ id, name: id, enabled: true, source: "manual", transport: { type: "http", url: "https://mcp.example.com/mcp", headers: {} }, tools: {} });
+    writeFileSync(join(dir, CONNECTORS_FILENAME), JSON.stringify({ version: 1, connectors: [rec("engine"), rec("linear")] }));
+    const loaded = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets() });
+    expect(loaded.list().map((c) => c.id)).toEqual(["linear"]);
+    expect(loaded.get("engine")).toBeUndefined();
+  } finally {
+    err.mockRestore();
+  }
+});

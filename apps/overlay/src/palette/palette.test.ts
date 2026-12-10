@@ -1,0 +1,222 @@
+import { test, expect, afterEach } from "bun:test";
+import { createPalette, type PaletteCommand, type PaletteDeps } from "./palette.js";
+
+let host: HTMLElement | undefined;
+afterEach(() => { host?.remove(); host = undefined; });
+
+function setup(over: Partial<PaletteDeps> = {}) {
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  const asked: string[] = [];
+  const commands: PaletteCommand[] = [];
+  const copied: string[] = [];
+  let busy = false;
+  const p = createPalette(host, {
+    onAsk: (t) => asked.push(t),
+    onCommand: (c) => commands.push(c),
+    onCopy: (t) => copied.push(t),
+    lookName: () => "Orb",
+    busy: () => busy,
+    ...over,
+  });
+  const type = (text: string): void => {
+    p.input.value = text;
+    p.input.dispatchEvent(new window.Event("input") as unknown as Event);
+  };
+  const ids = (): string[] => [...p.root.querySelectorAll<HTMLElement>(".pl-item")].map((e) => e.dataset.id ?? "");
+  const selectedId = (): string | undefined => p.root.querySelector<HTMLElement>('.pl-item[aria-selected="true"]')?.dataset.id;
+  return { p, asked, commands, copied, type, ids, selectedId, setBusy: (b: boolean) => { busy = b; } };
+}
+
+test("root view lists commands with Ask first and selected", () => {
+  const { p, ids, selectedId } = setup();
+  expect(p.view()).toBe("root");
+  expect(ids()[0]).toBe("ask");
+  expect(selectedId()).toBe("ask");
+  expect(p.input.id).toBe("query-input");
+});
+
+test("typing filters live; Enter asks; Tab asks even when a command is selected", () => {
+  const { p, asked, type, ids, selectedId } = setup();
+  type("memo");
+  expect(ids()).toEqual(["ask", "memory"]);
+  p.handleKey({ key: "ArrowDown" });
+  expect(selectedId()).toBe("memory");
+  p.handleKey({ key: "Tab" });
+  expect(asked).toEqual(["memo"]);
+  type("what's up");
+  p.handleKey({ key: "Enter" });
+  expect(asked).toEqual(["memo", "what's up"]);
+});
+
+test("Enter on a selected command runs it", () => {
+  const { p, commands, type } = setup();
+  type("sett");
+  p.handleKey({ key: "ArrowDown" });
+  p.handleKey({ key: "Enter" });
+  expect(commands).toEqual(["settings"]);
+});
+
+test("arrow keys stay within the list", () => {
+  const { p, ids, selectedId } = setup();
+  for (let i = 0; i < 20; i++) p.handleKey({ key: "ArrowDown" });
+  expect(selectedId()).toBe(ids()[ids().length - 1]);
+  for (let i = 0; i < 20; i++) p.handleKey({ key: "ArrowUp" });
+  expect(selectedId()).toBe("ask");
+});
+
+test("a request switches to chat; the answer shows inline; ⌘⇧C copies it", () => {
+  const { p, copied } = setup();
+  p.requestStarted("plan my day");
+  expect(p.view()).toBe("chat");
+  expect(p.root.querySelector(".pl-thinking")).not.toBeNull();
+  expect([...p.root.querySelectorAll(".pl-chat .turn")].map((t) => t.textContent)).toEqual(["plan my day"]);
+  p.answer("Here is a plan.");
+  expect(p.root.querySelector(".pl-thinking")).toBeNull();
+  expect([...p.root.querySelectorAll(".pl-chat .turn")].map((t) => t.textContent)).toEqual(["plan my day", "Here is a plan."]);
+  expect(p.handleKey({ key: "c", metaKey: true, shiftKey: true })).toBe(true);
+  expect(copied).toEqual(["Here is a plan."]);
+});
+
+test("Esc: chat → root → clear text → hide", () => {
+  const { p, commands, type } = setup();
+  p.requestStarted("q");
+  p.answer("a");
+  p.handleKey({ key: "Escape" });
+  expect(p.view()).toBe("root");
+  type("abc");
+  p.handleKey({ key: "Escape" });
+  expect(p.input.value).toBe("");
+  expect(commands).toEqual([]);
+  p.handleKey({ key: "Escape" });
+  expect(commands).toEqual(["hide"]);
+});
+
+test("Continue conversation appears once there is a chat and returns to it", () => {
+  const { p, ids } = setup();
+  p.requestStarted("q");
+  p.answer("a");
+  p.handleKey({ key: "Escape" });
+  expect(ids()[1]).toBe("continue");
+  p.handleKey({ key: "ArrowDown" });
+  p.handleKey({ key: "Enter" });
+  expect(p.view()).toBe("chat");
+});
+
+test("⌘K opens actions; arrows + Enter run one; Esc closes the panel first", () => {
+  const { p, commands } = setup();
+  p.handleKey({ key: "k", metaKey: true });
+  const panel = p.root.querySelector<HTMLElement>(".pl-actions")!;
+  expect(panel.hidden).toBe(false);
+  p.handleKey({ key: "Escape" });
+  expect(panel.hidden).toBe(true);
+  expect(commands).toEqual([]); // Esc closed the panel, did not hide
+  p.handleKey({ key: "k", metaKey: true });
+  const titles = [...panel.querySelectorAll(".pl-action-title")].map((t) => t.textContent);
+  const i = titles.indexOf("Open Settings");
+  for (let n = 0; n < i; n++) p.handleKey({ key: "ArrowDown" });
+  p.handleKey({ key: "Enter" });
+  expect(commands).toEqual(["settings"]);
+  expect(panel.hidden).toBe(true);
+});
+
+test("shortcuts: ⌘N new (clears the chat), ⌘. look, ⌘, settings", () => {
+  const { p, commands } = setup();
+  p.requestStarted("q");
+  p.answer("a");
+  p.handleKey({ key: "n", metaKey: true });
+  expect(p.hasConversation()).toBe(false);
+  expect(p.view()).toBe("root");
+  p.handleKey({ key: ".", metaKey: true });
+  p.handleKey({ key: ",", metaKey: true });
+  expect(commands).toEqual(["new", "look", "settings"]);
+});
+
+test("no ask while busy; a failure keeps the prompt and shows the error", () => {
+  const { p, asked, type, setBusy } = setup();
+  setBusy(true);
+  type("hello");
+  p.handleKey({ key: "Enter" });
+  expect(asked).toEqual([]);
+  setBusy(false);
+  p.requestStarted("hello");
+  p.failed("Can't reach the Engine.");
+  expect(p.root.querySelector(".pl-error")!.textContent).toBe("Can't reach the Engine.");
+  expect([...p.root.querySelectorAll(".pl-chat .turn")].map((t) => t.textContent)).toEqual(["hello"]);
+});
+
+test("handed off to a widget card: thinking ends with a note", () => {
+  const { p } = setup();
+  p.requestStarted("pick a colour");
+  p.handedOff();
+  expect(p.root.querySelector(".pl-thinking")).toBeNull();
+  expect(p.root.querySelector(".pl-note")).not.toBeNull();
+});
+
+test("text is never parsed as HTML", () => {
+  const { p } = setup();
+  p.requestStarted("<img src=x>");
+  p.answer("<b>bold</b>");
+  expect(p.root.querySelector("img, b")).toBeNull();
+});
+
+test("popToRoot returns to the command list", () => {
+  const { p } = setup();
+  p.requestStarted("q");
+  p.answer("a");
+  p.popToRoot();
+  expect(p.view()).toBe("root");
+});
+
+test("a failure from the root view (no request started) is still shown", () => {
+  const { p } = setup();
+  expect(p.view()).toBe("root");
+  p.failed("Can't reach the Engine.");
+  expect(p.view()).toBe("chat");
+  expect(p.root.querySelector(".pl-error")!.textContent).toBe("Can't reach the Engine.");
+});
+
+test("no new conversation while a request runs", () => {
+  const { p, commands, setBusy } = setup();
+  p.requestStarted("hello");
+  setBusy(true);
+  p.handleKey({ key: "n", metaKey: true });
+  expect(commands).toEqual([]);
+  expect(p.view()).toBe("chat");
+  setBusy(false);
+  p.handleKey({ key: "n", metaKey: true });
+  expect(commands).toEqual(["new"]);
+  expect(p.view()).toBe("root");
+});
+
+test("combobox a11y: the input points at the highlighted row of the open popup", () => {
+  const { p } = setup();
+  expect(p.input.getAttribute("role")).toBe("combobox");
+  expect(p.input.getAttribute("aria-expanded")).toBe("true");
+  expect(p.input.getAttribute("aria-controls")).toBe("pl-list");
+  expect(p.input.getAttribute("aria-activedescendant")).toBe("pl-opt-ask");
+  p.handleKey({ key: "ArrowDown" });
+  const second = p.root.querySelectorAll<HTMLElement>(".pl-item")[1]!;
+  expect(p.input.getAttribute("aria-activedescendant")).toBe(second.id);
+  expect(document.getElementById(second.id)).toBe(second);
+  p.handleKey({ key: "k", metaKey: true });
+  expect(p.input.getAttribute("aria-controls")).toBe("pl-actions");
+  const act = p.root.querySelector<HTMLElement>('.pl-action[aria-selected="true"]')!;
+  expect(p.input.getAttribute("aria-activedescendant")).toBe(act.id);
+  p.handleKey({ key: "Escape" });
+  p.requestStarted("hi");
+  expect(p.input.getAttribute("aria-expanded")).toBe("false");
+  expect(p.input.hasAttribute("aria-activedescendant")).toBe(false);
+});
+
+test("answers and errors are announced once through the live region", () => {
+  const { p } = setup();
+  const live = p.root.querySelector('[aria-live="polite"]')!;
+  expect(p.root.querySelector(".pl-chat")!.hasAttribute("aria-live")).toBe(false);
+  p.requestStarted("hi");
+  p.answer("hello there");
+  expect(live.textContent).toBe("hello there");
+  p.requestStarted("again");
+  p.failed("Can't reach the Engine.");
+  expect(live.textContent).toBe("Can't reach the Engine.");
+});

@@ -51,3 +51,17 @@ test("a failed call still emits one record, with ok:false", async () => {
   expect(records).toHaveLength(1);
   expect(records[0]!.ok).toBe(false);
 });
+
+test("ChatGPT plan usage: no per-token estimate, billed to the plan", () => {
+  expect(estimateUsd({ provider: "chatgpt", model: "gpt-6.2-sol" }, { inputTokens: 1000, outputTokens: 1000, cacheReadTokens: 0, cacheWriteTokens: 0 })).toBeNull();
+});
+
+test("a ChatGPT plan call is recorded with billing \"plan\" and estUsd null; others carry no billing field", async () => {
+  const records: CostRecord[] = [];
+  const done: ModelEvent = { type: "done", stopReason: "end", usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } };
+  const plan: ModelClient = { ...fakeClient([done]), ref: { provider: "chatgpt", model: "gpt-6.2-sol" } };
+  for await (const _ of withCostRecording(plan, "brain", (r) => records.push(r)).stream({ system: "", messages: [], maxTokens: 1 })) void _;
+  for await (const _ of withCostRecording(fakeClient([done]), "brain", (r) => records.push(r)).stream({ system: "", messages: [], maxTokens: 1 })) void _;
+  expect(records[0]).toMatchObject({ provider: "chatgpt", estUsd: null, billing: "plan" });
+  expect(records[1]!.billing).toBeUndefined();
+});

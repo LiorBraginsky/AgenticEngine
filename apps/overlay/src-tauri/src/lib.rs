@@ -6,8 +6,10 @@
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{Emitter, Manager, WebviewWindowBuilder, WindowEvent};
+use tauri::{Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+mod sidecar;
 
 /// voice: the tray "Mute microphone" state, readable by the webview at load so a reload never
 /// shows a checked tray item while the mic is live (the check mark alone is not readable from JS).
@@ -48,22 +50,23 @@ fn hide_panel(window: tauri::Window) {
     let _ = window.hide();
 }
 
-/// Read the per-install auth token minted by the daemon (spec §3.2, ADR-0003 p.5).
-/// Mirrors `packages/daemon/src/index.ts:64`:
-///   dataDir = AGENTIC_DATA_DIR ?? $HOME/.agentic-engine
-/// No new Cargo dep: uses std::fs + std::env (B1 approach).
+/// Read the per-install auth token minted by the daemon (spec §3.2, ADR-0003 p.5) from
+/// `<dataDir>/auth-token` (dataDir as in `packages/daemon/src/index.ts` `resolveDataDir`).
+/// When we just started the bundled daemon, its first run may not have minted the token yet,
+/// so wait for the file (off the main thread) instead of failing the window's boot.
 #[tauri::command]
-fn read_auth_token() -> Result<String, String> {
-    let dir = match std::env::var("AGENTIC_DATA_DIR") {
-        Ok(d) => d,
-        Err(_) => {
-            let home = std::env::var("HOME").map_err(|e| e.to_string())?;
-            format!("{home}/.agentic-engine")
-        }
-    };
-    std::fs::read_to_string(std::path::Path::new(&dir).join("auth-token"))
-        .map(|s| s.trim().to_string())
-        .map_err(|e| e.to_string())
+async fn read_auth_token(app: tauri::AppHandle) -> Result<String, String> {
+    let path = sidecar::data_dir()?.join("auth-token");
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<sidecar::Sidecar>();
+        // Waits only while the daemon we started is alive; a dev daemon's token already exists.
+        // Ordering: `setup` (which runs sidecar::start) runs on the main thread before any IPC
+        // is served, so the child is stored before the first call. Keep `start` there.
+        let wait = if state.is_running() { sidecar::TOKEN_WAIT } else { std::time::Duration::ZERO };
+        sidecar::read_token(&path, wait, || state.is_running())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Shared tray-mutation sink (Demo-1 fix, Step 6): sets the glyph + tooltip on
@@ -117,10 +120,28 @@ fn show_window(app: &tauri::AppHandle, label: &str) {
     }
 }
 
+/// Open Settings or Memory from the palette. Only these two labels are accepted, so the
+/// webview cannot reach any other window through this command.
+#[tauri::command]
+fn open_window(app: tauri::AppHandle, window: tauri::Window, label: String) -> Result<(), String> {
+    // Only the palette (main window) may open other windows.
+    if window.label() != "main" {
+        return Err("not allowed".into());
+    }
+    match label.as_str() {
+        "settings" | "memory" => {
+            show_window(&app, &label);
+            Ok(())
+        }
+        _ => Err("unknown window".into()),
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         .manage(VoiceMute::default()) // voice: tray mute state (see voice_muted)
         .manage(MuteItem::default())
+        .manage(sidecar::Sidecar::default())
         // Demo-1 fix (cluster 1): the memory window's native x must HIDE, not DESTROY, so
         // "Open Memory…" can re-show the SAME webview every time (a destroyed window makes
         // get_webview_window("memory") return None -> dead until restart). Keeping the webview
@@ -135,6 +156,9 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            // Start the bundled daemon first, so it boots while the windows load.
+            sidecar::start(app.handle());
+
             #[cfg(desktop)]
             {
                 let shortcut: Shortcut = "CommandOrControl+Shift+Space"
@@ -150,9 +174,25 @@ pub fn run() {
                                 return;
                             }
                             if sc == &trigger {
+                                // Toggle, like a launcher: the hotkey opens the palette, and
+                                // pressing it again while it has focus hides it.
                                 if let Some(win) = app.get_webview_window("main") {
-                                    let _ = win.show();
-                                    let _ = win.set_focus();
+                                    let focused = win.is_visible().unwrap_or(false)
+                                        && win.is_focused().unwrap_or(false);
+                                    if focused {
+                                        let _ = win.hide();
+                                        // The palette tracks its own visibility to route answers
+                                        // inline or to the widget; tell it it was hidden here.
+                                        let _ = win.emit("panel-hidden", ());
+                                    } else {
+                                        // Re-centre only when it was hidden, so a visible
+                                        // palette does not jump when it takes focus again.
+                                        if !win.is_visible().unwrap_or(false) {
+                                            let _ = win.center();
+                                        }
+                                        let _ = win.show();
+                                        let _ = win.set_focus();
+                                    }
                                 }
                             } else if sc == &mute_trigger {
                                 set_voice_mute(app, None);
@@ -215,7 +255,7 @@ pub fn run() {
                     use std::net::{SocketAddr, TcpStream};
                     use std::time::Duration;
                     let addr: SocketAddr =
-                        "127.0.0.1:7777".parse().expect("valid daemon socket addr");
+                        sidecar::DAEMON_ADDR.parse().expect("valid daemon socket addr");
                     let mut last: Option<&str> = None;
                     loop {
                         let status = if TcpStream::connect_timeout(&addr, Duration::from_millis(1500)).is_ok()
@@ -237,10 +277,16 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             hide_panel,
+            open_window,
             read_auth_token,
             set_tray_status,
             voice_muted
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                sidecar::stop(app);
+            }
+        });
 }

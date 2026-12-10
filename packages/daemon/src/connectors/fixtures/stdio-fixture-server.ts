@@ -7,9 +7,10 @@
  * initialize, notifications/initialized, ping, tools/list, tools/call, resources/read.
  *
  * Tools:
- *   - `get_weather`   readOnlyHint: true  → "auto" by default; echoes the city.
- *   - `delete_file`   no hints            → "ask" by default; MUST never run in tests
- *                     (it writes "DELETE_FILE_RAN" to stderr so a test can prove it).
+ *   - `get_weather`   readOnlyHint: true  → "auto" by default; echoes the city
+ *                     (and writes "WEATHER_RAN <city>" to stderr: a sync point for stderr checks).
+ *   - `delete_file`   no hints            → "ask" by default; runs only after an approval
+ *                     (it writes "DELETE_FILE_RAN <path>" to stderr so a test can prove whether it ran).
  *   - `show_dashboard` readOnlyHint: true, `_meta.ui.resourceUri` = ui://fixture/dashboard
  *                     → an MCP App; resources/read returns text/html;profile=mcp-app.
  *   - `big_output`    readOnlyHint: true; returns > 16 KB of text plus an image block.
@@ -99,9 +100,10 @@ function handle(req: RpcRequest): void {
       const name = p["name"];
       const args = (p["arguments"] ?? {}) as Record<string, unknown>;
       if (name === "get_weather") {
+        process.stderr.write(`WEATHER_RAN ${String(args["city"])}\n`);
         reply(req.id, { content: [{ type: "text", text: `Sunny in ${String(args["city"])}, 21C` }] });
       } else if (name === "delete_file") {
-        process.stderr.write("DELETE_FILE_RAN\n");
+        process.stderr.write(`DELETE_FILE_RAN ${String(args["path"])}\n`);
         reply(req.id, { content: [{ type: "text", text: "deleted" }] });
       } else if (name === "show_dashboard") {
         reply(req.id, {

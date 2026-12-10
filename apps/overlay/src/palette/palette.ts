@@ -1,0 +1,400 @@
+/**
+ * The Engine palette: a Raycast-style command window (inspired by, not a copy).
+ *   root view: search field + live-filtered command list ("Ask Engine" always first)
+ *   chat view: the current conversation, answers inline, follow-ups from the same field
+ *   footer:    status on the left, primary action ↵ and Actions ⌘K on the right
+ *   ⌘K:        an action panel for the current view
+ * Keyboard: ↑↓ select · ↵ run · ⇥ ask · ⌘K actions · Esc back / clear / hide ·
+ *           ⌘N new conversation · ⌘. change look · ⌘, settings · ⌘⇧C copy answer.
+ * DOM-only (no Tauri): main.ts wires it to the Engine. textContent only, never innerHTML.
+ */
+import { visibleCommands, type Command, type CommandId } from "./commands.js";
+import { ConversationLog } from "../widgets/conversation.js";
+
+export type PaletteView = "root" | "chat";
+export type PaletteCommand = Exclude<CommandId, "ask" | "continue">;
+
+export interface PaletteDeps {
+  onAsk(text: string): void;
+  onCommand(id: PaletteCommand): void;
+  onCopy(text: string): void;
+  lookName(): string;
+  /** A request is running: Enter in chat is refused until it ends. */
+  busy(): boolean;
+}
+
+export interface KeyLike {
+  readonly key: string;
+  readonly metaKey?: boolean;
+  readonly ctrlKey?: boolean;
+  readonly shiftKey?: boolean;
+}
+
+interface Action {
+  readonly id: string;
+  readonly title: string;
+  readonly shortcut?: string;
+  run(): void;
+}
+
+const ICONS: Record<CommandId, string> = {
+  ask: "✦",
+  continue: "↩",
+  new: "+",
+  look: "◐",
+  settings: "⚙",
+  memory: "◎",
+  hide: "⌄",
+};
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+export interface Palette {
+  readonly root: HTMLElement;
+  readonly input: HTMLInputElement;
+  /** Where the caller mounts the presence (search bar, left). */
+  readonly presenceSlot: HTMLElement;
+  /** Footer status: presence mini + label. */
+  readonly statusSlot: HTMLElement;
+  view(): PaletteView;
+  /** Key handling for the search field; returns true when the key was used. */
+  handleKey(e: KeyLike): boolean;
+  /** On summon: focus and select the field. */
+  focus(): void;
+  setStatus(label: string): void;
+  requestStarted(prompt: string): void;
+  answer(text: string): void;
+  failed(message: string): void;
+  /** The answer went to a widget card (picker, MCP App): end thinking with a short note. */
+  handedOff(): void;
+  /** Back to the command list (Raycast "pop to root" after time away). */
+  popToRoot(): void;
+  reset(): void;
+  hasConversation(): boolean;
+  /** Re-render (e.g. the look name changed). */
+  refresh(): void;
+}
+
+export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
+  const log = new ConversationLog();
+  let view: PaletteView = "root";
+  let selected = 0;
+  let actionsOpen = false;
+  let actionSel = 0;
+  let thinking = false;
+  let errorText: string | undefined;
+  let noteText: string | undefined;
+
+  const root = el("div", "palette");
+  const search = el("div", "pl-search");
+  const presenceSlot = el("div", "pl-presence");
+  const backChip = el("button", "pl-back", "Chat");
+  backChip.title = "Back to commands (Esc)";
+  backChip.tabIndex = -1;
+  const input = el("input", "pl-input");
+  input.id = "query-input";
+  input.type = "text";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.setAttribute("aria-label", "Ask Engine or search commands");
+  search.append(presenceSlot, backChip, input);
+
+  const body = el("div", "pl-body");
+  const list = el("div", "pl-list");
+  list.setAttribute("role", "listbox");
+  const chat = el("div", "pl-chat");
+  chat.setAttribute("aria-live", "polite");
+  body.append(list, chat);
+
+  const footer = el("div", "pl-footer");
+  const statusSlot = el("div", "pl-status");
+  const statusLabel = el("span", "pl-status-label", "Engine");
+  statusSlot.appendChild(statusLabel);
+  const footRight = el("div", "pl-foot-right");
+  const primary = el("button", "pl-foot-btn pl-primary");
+  const actionsBtn = el("button", "pl-foot-btn pl-actions-btn");
+  actionsBtn.append(document.createTextNode("Actions "), el("span", "kbd", "⌘"), el("span", "kbd", "K"));
+  footRight.append(primary, el("span", "pl-divider"), actionsBtn);
+  footer.append(statusSlot, footRight);
+
+  const actions = el("div", "pl-actions");
+  actions.setAttribute("role", "menu");
+
+  root.append(search, body, footer, actions);
+  host.appendChild(root);
+
+  const commands = (): Command[] =>
+    visibleCommands({ query: input.value, hasConversation: log.turns.length > 0, lookName: deps.lookName() });
+
+  function runCommand(c: Command): void {
+    if (c.id === "ask") ask();
+    else if (c.id === "continue") setView("chat");
+    else if (c.id === "new") newConversation();
+    else deps.onCommand(c.id);
+  }
+
+  /** Not while a request runs: its answer would land in the fresh conversation. */
+  function newConversation(): void {
+    if (deps.busy()) return;
+    reset();
+    deps.onCommand("new");
+  }
+
+  function ask(): void {
+    const text = input.value.trim();
+    if (text === "" || deps.busy()) return;
+    deps.onAsk(text);
+  }
+
+  function setView(v: PaletteView): void {
+    view = v;
+    input.value = "";
+    selected = 0;
+    closeActions();
+    render();
+  }
+
+  function currentActions(): Action[] {
+    const common: Action[] = [
+      { id: "new", title: "New conversation", shortcut: "⌘N", run: newConversation },
+      { id: "look", title: "Change look", shortcut: "⌘.", run: () => deps.onCommand("look") },
+      { id: "settings", title: "Open Settings", shortcut: "⌘,", run: () => deps.onCommand("settings") },
+    ];
+    if (view === "chat") {
+      const last = lastAnswer();
+      return [
+        ...(input.value.trim() !== "" ? [{ id: "send", title: "Send", shortcut: "↵", run: ask }] : []),
+        ...(last !== undefined ? [{ id: "copy", title: "Copy answer", shortcut: "⌘⇧C", run: () => deps.onCopy(last) }] : []),
+        { id: "back", title: "Back to commands", shortcut: "esc", run: () => setView("root") },
+        ...common,
+      ];
+    }
+    const sel = commands()[selected];
+    return [
+      ...(sel !== undefined ? [{ id: "run", title: sel.id === "ask" ? "Ask Engine" : `Open “${sel.title}”`, shortcut: "↵", run: () => runCommand(sel) }] : []),
+      ...(input.value.trim() !== "" && sel?.id !== "ask" ? [{ id: "ask", title: "Ask Engine", shortcut: "⇥", run: ask }] : []),
+      ...common,
+    ];
+  }
+
+  function lastAnswer(): string | undefined {
+    for (let i = log.turns.length - 1; i >= 0; i--) {
+      const t = log.turns[i];
+      if (t !== undefined && t.role === "engine") return t.text;
+    }
+    return undefined;
+  }
+
+  function openActions(): void {
+    actionsOpen = true;
+    actionSel = 0;
+    render();
+  }
+  function closeActions(): void {
+    actionsOpen = false;
+  }
+
+  function renderList(): void {
+    const cmds = commands();
+    if (selected >= cmds.length) selected = Math.max(0, cmds.length - 1);
+    list.replaceChildren();
+    const title = el("div", "pl-section", input.value.trim() === "" ? "Commands" : "Results");
+    list.appendChild(title);
+    cmds.forEach((c, i) => {
+      const item = el("div", "pl-item");
+      item.dataset.id = c.id;
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", String(i === selected));
+      const icon = el("span", `pl-icon pl-icon-${c.id}`, ICONS[c.id]);
+      const text = el("span", "pl-item-text");
+      text.appendChild(el("span", "pl-item-title", c.title));
+      if (c.subtitle !== undefined) text.appendChild(el("span", "pl-item-sub", c.subtitle));
+      item.append(icon, text);
+      if (c.shortcut !== undefined) item.appendChild(el("span", "pl-item-key", c.shortcut));
+      item.addEventListener("mousemove", () => {
+        if (selected !== i) { selected = i; renderList(); renderFooter(); }
+      });
+      item.addEventListener("click", () => { selected = i; runCommand(c); });
+      list.appendChild(item);
+    });
+    list.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" });
+  }
+
+  function renderChat(): void {
+    chat.replaceChildren();
+    for (const t of log.turns) {
+      chat.appendChild(el("div", `turn turn-${t.role}`, t.text));
+    }
+    const pending = log.pendingPrompt;
+    if (pending !== undefined && pending.trim() !== "") chat.appendChild(el("div", "turn turn-user", pending.trim()));
+    if (thinking) {
+      const row = el("div", "pl-thinking");
+      const dots = el("span", "pl-dots");
+      dots.append(el("i", ""), el("i", ""), el("i", ""));
+      row.append(dots, el("span", "pl-thinking-label", statusLabel.textContent ?? ""));
+      chat.appendChild(row);
+    }
+    if (noteText !== undefined) chat.appendChild(el("div", "pl-note", noteText));
+    if (errorText !== undefined) chat.appendChild(el("div", "pl-error", errorText));
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  function renderFooter(): void {
+    primary.replaceChildren();
+    let label: string;
+    if (view === "chat") label = thinking ? "Working…" : "Send";
+    else {
+      const sel = commands()[selected];
+      label = sel === undefined || sel.id === "ask" ? "Ask Engine" : "Open Command";
+    }
+    primary.append(document.createTextNode(`${label} `), el("span", "kbd", "↵"));
+  }
+
+  function renderActions(): void {
+    actions.hidden = !actionsOpen;
+    actions.replaceChildren();
+    if (!actionsOpen) return;
+    const acts = currentActions();
+    if (actionSel >= acts.length) actionSel = acts.length - 1;
+    actions.appendChild(el("div", "pl-section", "Actions"));
+    acts.forEach((a, i) => {
+      const row = el("div", "pl-action");
+      row.dataset.id = a.id;
+      row.setAttribute("role", "menuitem");
+      row.setAttribute("aria-selected", String(i === actionSel));
+      row.appendChild(el("span", "pl-action-title", a.title));
+      if (a.shortcut !== undefined) row.appendChild(el("span", "pl-item-key", a.shortcut));
+      row.addEventListener("click", () => { closeActions(); a.run(); render(); });
+      actions.appendChild(row);
+    });
+  }
+
+  function render(): void {
+    root.dataset.view = view;
+    input.placeholder = view === "chat" ? "Ask a follow-up…" : "Ask Engine or search commands…";
+    backChip.hidden = view !== "chat";
+    if (view === "root") renderList();
+    else renderChat();
+    renderFooter();
+    renderActions();
+  }
+
+  function reset(): void {
+    log.reset();
+    thinking = false;
+    errorText = undefined;
+    noteText = undefined;
+    setView("root");
+  }
+
+  input.addEventListener("input", () => {
+    selected = 0;
+    if (view === "root") renderList();
+    renderFooter();
+    if (actionsOpen) renderActions();
+  });
+  backChip.addEventListener("click", () => { setView("root"); input.focus(); });
+  primary.addEventListener("click", () => { handleKey({ key: "Enter" }); input.focus(); });
+  actionsBtn.addEventListener("click", () => { if (actionsOpen) { closeActions(); render(); } else openActions(); input.focus(); });
+
+  function handleKey(e: KeyLike): boolean {
+    const mod = e.metaKey === true || e.ctrlKey === true;
+    if (mod && e.key.toLowerCase() === "k") {
+      if (actionsOpen) { closeActions(); render(); } else openActions();
+      return true;
+    }
+    if (actionsOpen) {
+      const acts = currentActions();
+      if (e.key === "ArrowDown") { actionSel = Math.min(acts.length - 1, actionSel + 1); renderActions(); return true; }
+      if (e.key === "ArrowUp") { actionSel = Math.max(0, actionSel - 1); renderActions(); return true; }
+      if (e.key === "Enter") { const a = acts[actionSel]; closeActions(); a?.run(); render(); return true; }
+      if (e.key === "Escape") { closeActions(); render(); return true; }
+    }
+    if (mod && e.key.toLowerCase() === "n") { newConversation(); return true; }
+    if (mod && e.key === ".") { deps.onCommand("look"); return true; }
+    if (mod && e.key === ",") { deps.onCommand("settings"); return true; }
+    if (mod && e.shiftKey === true && e.key.toLowerCase() === "c") {
+      const last = lastAnswer();
+      if (last !== undefined) deps.onCopy(last);
+      return last !== undefined;
+    }
+    if (e.key === "Escape") {
+      if (view === "chat") setView("root");
+      else if (input.value !== "") { input.value = ""; selected = 0; render(); }
+      else deps.onCommand("hide");
+      return true;
+    }
+    if (view === "root") {
+      const cmds = commands();
+      if (e.key === "ArrowDown") { selected = Math.min(cmds.length - 1, selected + 1); renderList(); renderFooter(); return true; }
+      if (e.key === "ArrowUp") { selected = Math.max(0, selected - 1); renderList(); renderFooter(); return true; }
+      if (e.key === "Tab") { ask(); return true; }
+      if (e.key === "Enter") { const c = cmds[selected]; if (c !== undefined) runCommand(c); return true; }
+      return false;
+    }
+    if (e.key === "Enter") { ask(); return true; }
+    return false;
+  }
+
+  render();
+
+  return {
+    root,
+    input,
+    presenceSlot,
+    statusSlot,
+    view: () => view,
+    handleKey,
+    focus(): void {
+      input.focus();
+      input.select();
+    },
+    setStatus(label: string): void {
+      statusLabel.textContent = label === "" ? "Engine" : label;
+      const t = chat.querySelector(".pl-thinking-label");
+      if (t !== null) t.textContent = statusLabel.textContent;
+    },
+    requestStarted(prompt: string): void {
+      log.requestSent(prompt);
+      thinking = true;
+      errorText = undefined;
+      noteText = undefined;
+      // The prompt shows right away (pending); it becomes a turn when the answer lands.
+      view = "chat";
+      input.value = "";
+      closeActions();
+      render();
+    },
+    answer(text: string): void {
+      log.textShown(text);
+      thinking = false;
+      render();
+    },
+    failed(message: string): void {
+      thinking = false;
+      errorText = message;
+      log.keepPrompt();
+      // The error must be seen even if the request never started (the chat holds it).
+      view = "chat";
+      closeActions();
+      render();
+    },
+    handedOff(): void {
+      log.keepPrompt();
+      thinking = false;
+      noteText = "Opened in a card at the top right →";
+      render();
+    },
+    popToRoot(): void {
+      if (view !== "root") setView("root");
+    },
+    reset,
+    hasConversation: () => log.turns.length > 0,
+    refresh: render,
+  };
+}

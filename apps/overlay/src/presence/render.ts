@@ -88,6 +88,8 @@ export interface PresenceHandle {
   readonly el: HTMLElement;
   update(view: PresenceView): void;
   setPref(pref: PresencePref): void;
+  /** Live audio level 0..1 (smoothed by the caller); 0 hands motion back to the CSS loops. */
+  setLevel(level: number): void;
 }
 
 /**
@@ -123,7 +125,13 @@ export function mountPresence(host: HTMLElement, pref: PresencePref, size: "sm" 
     el.classList.toggle("has-label", view.label !== "");
   };
 
+  const setLevel = (level: number): void => {
+    const v = Math.min(1, Math.max(0, level));
+    el.style.setProperty("--p-level", v.toFixed(3));
+    el.classList.toggle("has-level", v > 0);
+  };
+
   setPref(pref);
   update({ state: "idle", label: "", elapsedMs: 0 });
-  return { el, update, setPref };
+  return { el, update, setPref, setLevel };
 }

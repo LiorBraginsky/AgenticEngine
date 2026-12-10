@@ -1,7 +1,8 @@
 @import "./ui/tokens.css";
 @import "./ui/presence.css";
+@import "./palette/palette.css";
 
-/* Transparent body — the Tauri window transparency shows through. */
+/* Transparent body: the window's vibrancy and rounded palette show through. */
 html,
 body {
   margin: 0;
@@ -11,69 +12,7 @@ body {
   height: 100%;
   width: 100%;
   font-family: var(--ui-font);
+  -webkit-font-smoothing: antialiased;
 }
 
-/* Centered panel — Spotlight-style bar + a quiet hint row (window is 600×120). */
-#panel {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: center;
-  gap: 6px;
-  height: 100%;
-  padding: 0 24px;
-  box-sizing: border-box;
-}
-
-#bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 60px;
-  padding: 0 18px 0 14px;
-  border-radius: var(--ui-radius-lg);
-  background: var(--ui-glass);
-  background-image: var(--ui-highlight);
-  border: 1px solid var(--ui-border);
-  box-shadow: var(--ui-shadow);
-  box-sizing: border-box;
-  transition: border-color var(--ui-med) var(--ui-ease), box-shadow var(--ui-med) var(--ui-ease);
-}
-#bar:focus-within {
-  border-color: rgba(var(--ui-accent), 0.45);
-  box-shadow: var(--ui-shadow), 0 0 0 3px rgba(var(--ui-accent), 0.14);
-}
-
-#panel-presence { display: flex; align-items: center; }
-#panel-presence .presence[data-mode="voice-only"] { display: none; }
-
-#query-input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  font-size: var(--ui-text-xl);
-  font-family: var(--ui-font);
-  font-weight: 400;
-  border: none;
-  background: transparent;
-  color: var(--ui-fg);
-  caret-color: rgb(var(--ui-accent));
-  outline: none;
-}
-
-#query-input::placeholder {
-  color: var(--ui-fg-faint);
-}
-
-#hints {
-  display: flex;
-  gap: 16px;
-  justify-content: flex-end;
-  padding: 0 6px;
-  font-size: var(--ui-text-xs);
-  color: var(--ui-fg-muted);
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
-  user-select: none;
-}
-#hints .kbd { background: var(--ui-glass-strong); }
+#palette-host { height: 100%; }

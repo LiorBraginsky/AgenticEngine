@@ -173,3 +173,15 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
 - **PR #157 (MCP App card names its connector; onboarding follows ⌘.).** Light lane. The
   "via <connector>" chip is provenance for third-party content (ADR-0021). **Unproven live:**
   open any MCP App and check the header.
+- **Palette PR (Raycast-style main window) — agent chose the heavy lane, no spec or pre-mortem.**
+  Lior asked (2026-12-09 23:23) for an overlay that looks and behaves like Raycast. Heavy because
+  it changes what the overlay does with daemon replies (answers now render inline in the palette
+  while it is on screen, and go to the widget card only when it is hidden or for pickers and MCP
+  Apps) and touches Tauri (`open_window` command limited to the main window and to
+  settings/memory; hotkey toggles; macOS `hudWindow` vibrancy). No new capability, no protocol
+  change. The routing rule is a pure function (`palette/routing.ts`) with a table test. A separate
+  review found 0 blockers and 4 should-fixes; all are fixed with tests. **Unproven live:** ⌘⇧Space
+  opens the palette centred and closes it again; type to filter, ↑↓ Enter,
+  Tab asks, ⌘K opens actions, Esc steps back; the answer appears inline; press the hotkey (or click
+  another app) while it thinks, then the answer arrives as a card at the top right; the panel has a blurred glass
+  background; after 90 s away it reopens on the list. Undo: revert the PR.

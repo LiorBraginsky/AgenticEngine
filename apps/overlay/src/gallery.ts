@@ -1,7 +1,7 @@
 /**
  * Dev-only UI gallery (ui-gallery.html): renders one overlay state with fake data so the
  * look can be checked in a browser and screenshotted without Tauri or the daemon.
- *   ?view=panel&look=orb|ember|bit|voice-only
+ *   ?view=panel&look=orb|ember|bit|voice-only&text=…&ask=1&answer=0&keys=ArrowDown,cmdk
  *   ?view=widget&state=thinking|working|listening|speaking|attention|answer|conversation|app|error|onboarding-0..2
  */
 import { mountPresence } from "./presence/render.js";
@@ -11,6 +11,7 @@ import { renderConversation, type Turn } from "./widgets/conversation.js";
 import { renderStatus } from "./widgets/status.js";
 import { renderOnboarding } from "./onboarding/onboarding.js";
 import { mountApp } from "./apps/app-host.js";
+import { createPalette } from "./palette/palette.js";
 
 const params = new URLSearchParams(location.search);
 const root = document.getElementById("gallery-root");
@@ -34,26 +35,41 @@ function el(tag: string, attrs: Record<string, string> = {}): HTMLElement {
 const pref = lookPref(params.get("look"));
 
 if (params.get("view") === "panel") {
+  // The palette as main.ts builds it, with fake Engine replies.
   const frame = el("div", { class: "g-panel-frame" });
-  const panel = el("div", { id: "panel" });
-  const bar = el("div", { id: "bar" });
-  const slot = el("div", { id: "panel-presence" });
-  const input = el("input", { id: "query-input", placeholder: "Ask Engine anything…" }) as HTMLInputElement;
-  input.value = params.get("text") ?? "";
-  bar.append(slot, input);
-  const hints = el("div", { id: "hints" });
-  for (const [k, t] of [["⏎", " send"], ["esc", " hide"]] as const) {
-    const s = el("span");
-    const kb = el("span", { class: "kbd" });
-    kb.textContent = k;
-    s.append(kb, document.createTextNode(t));
-    hints.appendChild(s);
-  }
-  panel.append(bar, hints);
-  frame.appendChild(panel);
   root.appendChild(frame);
-  mountPresence(slot, pref);
-  if (params.get("focus") === "1") input.focus();
+  let busy = false;
+  const pal = createPalette(frame, {
+    onAsk: (text) => {
+      busy = true;
+      pal.requestStarted(text);
+      pal.setStatus("Thinking…");
+      if (params.get("answer") !== "0") {
+        pal.answer("Here's a plan for this afternoon:\n\n1. 14:00 — finish the overlay review (45 min)\n2. 15:00 — design sync\n3. 16:00 — Ana's PR, then a short walk.\n\nWant me to block these in your calendar?");
+        pal.setStatus("");
+        busy = false;
+      }
+    },
+    onCommand: () => {},
+    onCopy: () => {},
+    lookName: () => (pref.mode === "character" ? pref.character : pref.mode),
+    busy: () => busy,
+  });
+  const pp = mountPresence(pal.presenceSlot, pref);
+  const text = params.get("text") ?? "";
+  pal.input.value = text;
+  pal.input.dispatchEvent(new Event("input"));
+  if (params.get("ask") === "1") {
+    pal.handleKey({ key: "Enter" });
+    if (params.get("answer") === "0") {
+      pp.update({ state: "working", label: "Still working · 0:42", elapsedMs: 42_000 });
+      pal.setStatus("Still working · 0:42");
+    }
+  }
+  for (const k of (params.get("keys") ?? "").split(",").filter(Boolean)) {
+    pal.handleKey(k === "cmdk" ? { key: "k", metaKey: true } : { key: k });
+  }
+  pal.focus();
 } else {
   const frame = el("div", { class: "g-widget-frame" });
   const host = el("div", { id: "widget-host" });

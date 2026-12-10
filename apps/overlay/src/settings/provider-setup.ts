@@ -40,7 +40,7 @@ export interface ProviderSetup {
 
 /** The local endpoint first-run setup uses; it exists in the default settings. */
 export const LOCAL_ENDPOINT = "ollama";
-export const LOCAL_SUGGESTED_PULL = "ollama pull qwen3:8b";
+export const LOCAL_SUGGESTED_PULL = "ollama pull gemma4:e4b";
 export const CHATGPT_SIGN_IN = "bun run --cwd packages/daemon chatgpt-sign-in";
 
 type LocalModels = { reachable: true; models: string[]; skipped: number } | { reachable: false; reason: string };

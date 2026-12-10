@@ -1,7 +1,8 @@
 /**
  * First-run onboarding (redesign v1, board R-ONB), shown once in the widget window:
  *   1. hello,
- *   2. how do you want to use me (ONB-04): keyboard / voice only / both → which hotkeys,
+ *   2. main way (ONB-04): Talk or Type, each with its shortcut, editable right there; both
+ *      always work, and the main shortcut follows the main way (usage.ts swapHotkeys),
  *   3. how should I look (orb / Ember / Bit / voice only, ADR-0023),
  *   4. how I think (opens Settings) and where memory lives.
  * DOM-only, built from the ds primitives: the caller persists the result and hides the window.
@@ -10,23 +11,26 @@
 import { mountPresence } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
 import { CHARACTERS, MODE_LABELS } from "../presence/presets.js";
-import { acceleratorKeys } from "../hotkeys/accelerator.js";
-import { DEFAULT_HOTKEYS, DEFAULT_USAGE, type HotkeyId, type UsageMode } from "../settings/types.js";
-import { button, dsRoot, group, icon, keycaps, row, type IconName } from "../ui/ds.js";
-import { hotkeysFor, USAGE_LABELS } from "./usage.js";
+import { acceleratorKeys, formatAccelerator } from "../hotkeys/accelerator.js";
+import { attachRecorder } from "../hotkeys/recorder.js";
+import { DEFAULT_HOTKEYS, type HotkeyId, type MainWay, type UsageMode } from "../settings/types.js";
+import { button, dsRoot, icon, keycaps, type IconName } from "../ui/ds.js";
+import { MAIN_WAY_LABELS, mainWayOf, paletteNotBare, swapHotkeys, type UsageChoice } from "./usage.js";
 
-export interface OnboardingResult {
+export interface OnboardingResult extends UsageChoice {
   pref: PresencePref;
-  /** Only when the user picked a mode: skipping or never touching the step changes nothing. */
-  usage?: UsageMode;
+  /** Only when the user picked a main way: skipping or never touching the step changes nothing. */
+  usage?: MainWay;
+  /** Only the shortcuts the user changed here. */
+  hotkeys?: Partial<Record<HotkeyId, string>>;
 }
 
 export interface OnboardingInit {
   presence: PresencePref;
   /**
-   * The mode shown first (default "both", the daemon's default and what the shell binds then)
-   * until setSettings brings the Engine's. Only choosing a radio (click, or arrow keys as in any
-   * radio group) is a pick: Continue and Skip write nothing, so a default never turns voice on.
+   * The stored mode, shown as a main way (usage.ts mainWayOf) until setSettings brings the
+   * Engine's. Only choosing a radio (click, or arrow keys as in any radio group) is a pick:
+   * Continue and Skip write nothing, so a default never turns voice on.
    */
   usage?: UsageMode;
   hotkeys?: Readonly<Record<HotkeyId, string>>;
@@ -48,13 +52,12 @@ export const EV_OPEN_QUICK_SETUP = "open-quick-setup";
 
 export const ONBOARDING_STEPS = 4;
 
-const MODES: readonly { usage: UsageMode; icon: IconName; blurb: string }[] = [
-  { usage: "keyboard", icon: "keyboard", blurb: "Command window: type, pick, read" },
-  { usage: "voice", icon: "mic", blurb: "Small pill top-right, just talk" },
-  { usage: "both", icon: "typeTalk", blurb: "Two shortcuts: window and voice" },
+const WAYS: readonly { way: MainWay; hotkey: HotkeyId; icon: IconName; blurb: string }[] = [
+  { way: "voice", hotkey: "voice", icon: "mic", blurb: "Small pill, just talk" },
+  { way: "keyboard", hotkey: "palette", icon: "keyboard", blurb: "Command window" },
 ];
 
-const SHORTCUT_LABELS: Readonly<Record<HotkeyId, string>> = { palette: "Open Engine", voice: "Talk to Engine" };
+const SHORTCUT_NAMES: Readonly<Record<HotkeyId, string>> = { palette: "Open Engine", voice: "Talk to Engine" };
 
 interface Choice {
   readonly key: string;
@@ -86,7 +89,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
  * A radio group of buttons: one tab stop, arrow keys move and select, wrapping (WAI-ARIA radio
  * group pattern). `onPick` redraws, so focus is restored onto the new pick afterwards.
  */
-function radioGroup<T extends string, I extends { value: T; node: HTMLButtonElement }>(
+function radioGroup<T extends string, I extends { value: T; node: HTMLButtonElement; container?: HTMLElement }>(
   cls: string,
   label: string,
   items: readonly I[],
@@ -110,7 +113,7 @@ function radioGroup<T extends string, I extends { value: T; node: HTMLButtonElem
       const next = items[(i + d + items.length) % items.length];
       if (next !== undefined) onPick(next);
     });
-    g.appendChild(node);
+    g.appendChild(item.container ?? node);
   });
   return g;
 }
@@ -130,14 +133,36 @@ export interface OnboardingHandle {
 export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: OnboardingCallbacks): OnboardingHandle {
   let step = 0;
   let pref = init.presence;
-  let usage = init.usage ?? DEFAULT_USAGE;
-  let usagePicked = false;
+  /** The stored mode until the Engine's arrives; read as a main way with voiceOn. */
+  let stored = init.usage;
+  let way: MainWay | undefined; // the user's pick
   /** Undefined until the Engine says. */
   let voiceOn: boolean | undefined;
-  let hotkeys = init.hotkeys ?? DEFAULT_HOTKEYS;
+  /** The Engine's shortcuts (defaults until they arrive), for the stored main way. */
+  let engineKeys: Record<HotkeyId, string> = { ...DEFAULT_HOTKEYS, ...init.hotkeys };
+  /** Shortcuts recorded here, for the stored main way: they win over the Engine's. */
+  const edits: Partial<Record<HotkeyId, string>> = {};
+  const problems: Partial<Record<HotkeyId, string>> = {};
   /** After a radio pick by keyboard, put focus back on the picked radio once redrawn. */
   let refocus: string | undefined;
-  const result = (): OnboardingResult => (usagePicked ? { pref, usage } : { pref });
+  const storedWay = (): MainWay => mainWayOf(stored, voiceOn ?? false);
+  const shownWay = (): MainWay => way ?? storedWay();
+  /** Another main way than the stored one: the shortcuts are shown swapped (Lior 2026-12-10). */
+  const swapped = (): boolean => shownWay() !== storedWay();
+  const hotkeys = (): Record<HotkeyId, string> => {
+    const base = { ...engineKeys, ...edits };
+    return swapped() ? swapHotkeys(base) : paletteNotBare(base);
+  };
+  const result = (): OnboardingResult => {
+    const shown = hotkeys();
+    const diff: Partial<Record<HotkeyId, string>> = {};
+    for (const id of ["palette", "voice"] as const) if (shown[id] !== engineKeys[id]) diff[id] = shown[id];
+    return {
+      pref,
+      ...(way !== undefined ? { usage: way } : {}),
+      ...(Object.keys(diff).length > 0 ? { hotkeys: diff } : {}),
+    };
+  };
 
   const hello = (body: HTMLElement): void => {
     const hero = el("div", "ob-hero");
@@ -148,32 +173,59 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     body.appendChild(text);
   };
 
+  const record = (id: HotkeyId, acc: string): void => {
+    const other: HotkeyId = id === "voice" ? "palette" : "voice";
+    if (acc === hotkeys()[other]) {
+      problems[id] = `${formatAccelerator(acc)} is already ${SHORTCUT_NAMES[other]}.`;
+    } else {
+      delete problems[id];
+      // Kept for the stored main way, so switching the way back and forth swaps it along.
+      edits[swapped() ? other : id] = acc;
+    }
+    refocus = `.ob-key[data-hotkey="${id}"]`;
+    draw();
+  };
+
   const mode = (body: HTMLElement): void => {
-    body.append(el("h1", "ob-title", "How do you want to use me?"), el("p", "ob-text", "You can change this later in Settings."));
-    const items = MODES.map((m) => {
+    body.append(el("h1", "ob-title", "How will you mostly use me?"), el("p", "ob-text", "Both always work. This picks the main one."));
+    const current = shownWay();
+    const keys = hotkeys();
+    const items = WAYS.map((w) => {
+      const container = el("div", "ob-way");
+      container.dataset["usage"] = w.way;
       const b = el("button", "ob-mode");
       b.type = "button";
-      b.dataset["usage"] = m.usage;
+      b.dataset["usage"] = w.way;
+      const name = el("span", "ob-mode-name", MAIN_WAY_LABELS[w.way]);
+      if (w.way === current) name.appendChild(el("span", "ob-main", "Main"));
+      const problem = problems[w.hotkey];
+      const voiceOffNote = w.way === "voice" && voiceOn === false && current !== "voice" ? "Voice is off now. Pick Talk to turn it on." : undefined;
+      const blurb = el("span", problem !== undefined ? "ob-mode-blurb ob-problem" : "ob-mode-blurb", problem ?? voiceOffNote ?? w.blurb);
       const text = el("span", "ob-mode-text");
-      text.append(el("span", "ob-mode-name", USAGE_LABELS[m.usage]), el("span", "ob-mode-blurb", m.blurb));
-      b.append(icon(m.icon, 18), text);
-      if (m.usage === usage) b.appendChild(icon("check", 16));
-      return { value: m.usage, node: b };
+      text.append(name, blurb);
+      b.append(icon(w.icon, 18), text);
+      const key = el("button", "ob-key");
+      key.type = "button";
+      key.dataset["hotkey"] = w.hotkey;
+      key.setAttribute("aria-label", `${SHORTCUT_NAMES[w.hotkey]} shortcut, now ${formatAccelerator(keys[w.hotkey])}. Click to change.`);
+      key.appendChild(keycaps(acceleratorKeys(keys[w.hotkey])));
+      attachRecorder(key, {
+        allowBare: w.hotkey === "voice",
+        recordingText: "Press keys… (Esc)",
+        onRecorded: (acc) => record(w.hotkey, acc),
+        onInvalid: (reason) => { blurb.textContent = reason; blurb.classList.add("ob-problem"); cb.onRender?.(); },
+      });
+      container.append(b, key);
+      return { value: w.way, node: b, container };
     });
     body.appendChild(
-      radioGroup("ob-modes", "How do you want to use me?", items, usage, ({ value }) => {
-        usage = value;
-        usagePicked = true;
+      radioGroup("ob-modes", "How will you mostly use me?", items, current, ({ value }) => {
+        way = value;
         refocus = `.ob-mode[data-usage="${value}"]`;
         draw();
       }),
     );
-    const rows = hotkeysFor(usage).map((id) => row({ label: SHORTCUT_LABELS[id], control: keycaps(acceleratorKeys(hotkeys[id])) }));
-    // The Engine's mode uses voice but voice is off: say so, and how a click turns it on.
-    const voiceOff = !usagePicked && voiceOn === false && usage !== "keyboard";
-    const shortcuts = group(voiceOff ? { foot: "Voice is off now. Click Voice only or Both to turn it on." } : {}, rows);
-    shortcuts.classList.add("ob-shortcuts");
-    body.appendChild(shortcuts);
+    body.appendChild(el("p", "ob-hint", "Your main shortcut opens the main way. Click a shortcut to change it."));
   };
 
   const look = (body: HTMLElement): void => {
@@ -263,14 +315,14 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       draw();
     },
     setSettings(s): void {
-      if (s.hotkeys !== undefined) hotkeys = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
+      if (s.hotkeys !== undefined) engineKeys = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
       if (s.voiceOn !== undefined) voiceOn = s.voiceOn;
-      if (s.usage !== undefined && !usagePicked) usage = s.usage;
+      if (s.usage !== undefined) stored = s.usage;
       // Only the mode step shows these: other steps pick them up when it is drawn. Keep
       // keyboard focus on the radio that had it.
       if (step !== 1) return;
       const focused = host.querySelector<HTMLElement>(".ob-mode:focus");
-      if (focused !== null) refocus = `.ob-mode[data-usage="${usage}"]`;
+      if (focused !== null) refocus = `.ob-mode[data-usage="${shownWay()}"]`;
       draw();
     },
     result,

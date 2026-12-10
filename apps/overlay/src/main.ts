@@ -38,7 +38,7 @@ import { createLevelDriver, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 import { EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding.js";
-import { EV_USAGE_CHOSEN, persistUsage, usageFromPayload, writeEngineUsage } from "./onboarding/usage.js";
+import { choiceFromPayload, EV_USAGE_CHOSEN, persistUsage, writeEngineUsage } from "./onboarding/usage.js";
 import { createSerial } from "./settings/api.js";
 import { applyTheme, icon } from "./ui/ds.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
@@ -218,24 +218,24 @@ const presenceSync = new PresenceSync({
   },
 });
 
-// Onboarding's mode step (ONB-04, widget window): store the mode, then let the shell bind only
-// the hotkeys it uses. First run may end before the daemon is up, so persistUsage retries. A
-// newer pick retires an older retry loop. Retries are short (persistUsage caps the wait at 4 s),
+// Onboarding's main-way step (ONB-04, widget window): store the main way and any hotkey the user
+// changed there, then let the shell re-read the hotkeys. First run may end before the daemon is
+// up, so persistUsage retries. A newer pick retires an older retry loop. Retries are short (persistUsage caps the wait at 4 s),
 // so a Settings save cannot realistically land between the daemon coming up and the write.
 let usageGeneration = 0;
 void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
-  const usage = usageFromPayload(event.payload);
-  if (usage === undefined) return;
+  const choice = choiceFromPayload(event.payload);
+  if (choice === undefined) return;
   const generation = ++usageGeneration;
   void persistUsage(
     {
       // Checked when the queued write runs, not when it is queued.
-      write: (u) =>
-        settingsWrite(() => (generation === usageGeneration ? writeEngineUsage(settingsApi, u) : Promise.resolve("refused" as const))),
+      write: (c) =>
+        settingsWrite(() => (generation === usageGeneration ? writeEngineUsage(settingsApi, c) : Promise.resolve("refused" as const))),
       apply: () => { invoke("apply_hotkeys").catch(() => {/* an older shell: hotkeys apply at next start */}); },
       wait: (ms) => new Promise((r) => setTimeout(r, ms)),
     },
-    usage,
+    choice,
   );
 });
 

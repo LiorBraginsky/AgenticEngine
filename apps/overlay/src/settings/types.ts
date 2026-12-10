@@ -18,10 +18,17 @@ export const DEFAULT_HOTKEYS: Readonly<Record<HotkeyId, string>> = {
   voice: "PageUp",
 };
 
-/** How the user calls the Engine (onboarding ONB-04); picks which hotkeys the shell binds. */
+/**
+ * `usage` as the Engine stores it (daemon schema USAGE_MODES). The overlay writes only a main
+ * way ("voice" | "keyboard"); "both" is the Engine's default and an older pick (onboarding/usage.ts
+ * mainWayOf). It no longer decides which hotkeys are bound.
+ */
 export const USAGE_MODES = ["keyboard", "voice", "both"] as const;
 export type UsageMode = (typeof USAGE_MODES)[number];
 export const DEFAULT_USAGE: UsageMode = "both";
+/** The main way to use the Engine (onboarding ONB-04), in display order. */
+export const MAIN_WAYS = ["voice", "keyboard"] as const;
+export type MainWay = (typeof MAIN_WAYS)[number];
 
 export interface EndpointSettings {
   baseUrl: string;
@@ -45,7 +52,7 @@ export interface EngineSettings {
   appearance?: AppearancePref;
   /** Global hotkeys (accelerators, hotkeys/accelerator.ts). Absent from an older engine. */
   hotkeys?: Record<HotkeyId, string>;
-  /** Absent from an older engine (then both hotkeys are bound). */
+  /** The main way (onboarding/usage.ts). Absent from an older engine. */
   usage?: UsageMode;
   /** Talking to Claude Code by voice. Absent from an older engine. */
   claudeCode?: { folder: string | null };

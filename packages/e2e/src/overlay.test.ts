@@ -100,7 +100,7 @@ describe("settings: keyboard shortcuts", () => {
     await e.shot(s, "settings-shortcut-recorded");
   }, T);
 
-  test("Voice only mode keeps the command-window shortcut (no lock-out)", async () => {
+  test("Talk as the main way keeps the command-window shortcut (no lock-out)", async () => {
     const e = await start();
     const s = await e.open("settings", "settings.html");
     await s.getByText("Engine connected").waitFor();
@@ -113,6 +113,39 @@ describe("settings: keyboard shortcuts", () => {
     expect(await s.locator('[data-hotkey="palette"]').isEnabled()).toBe(true);
     expect(await s.locator('[data-hotkey-off="palette"]').count()).toBe(0);
     await e.shot(s, "settings-voice-only");
+  }, T);
+});
+
+describe("onboarding: main way (ONB-04)", () => {
+  // Producer → consumer across windows: the widget's onboarding hands the picks to main, main
+  // writes them through the real daemon, then asks the shell to re-read the hotkeys.
+  test("Talk + a shortcut changed on the card are saved, voice turns on, the shell re-applies hotkeys", async () => {
+    const e = await start();
+    const main = await e.open("main", "index.html");
+    const widget = await e.open("widget", "widget.html");
+    await widget.locator(".ob-next").click();
+    await widget.getByText("How will you mostly use me?").waitFor();
+    // No "Both" any more: two ways, each with its own shortcut.
+    expect(await widget.locator(".ob-way").count()).toBe(2);
+    await widget.locator('.ob-mode[data-usage="voice"]').click();
+    await widget.locator('.ob-key[data-hotkey="voice"]').click();
+    await widget.evaluate(() => {
+      const g = globalThis as unknown as { document: { body: { dispatchEvent(e: unknown): boolean } }; KeyboardEvent: new (t: string, i: object) => unknown };
+      g.document.body.dispatchEvent(new g.KeyboardEvent("keydown", { key: "j", code: "KeyJ", altKey: true, bubbles: true, cancelable: true }));
+    });
+    await widget.locator('.ob-way[data-usage="voice"] .ds-key', { hasText: "J" }).waitFor();
+    await e.shot(widget, "onboarding-main-way");
+    const applied = e.callsOf("apply_hotkeys").length;
+    await widget.locator(".ob-skip").click();
+    const saved = await waitFor("the picks saved by main", () => {
+      const s = settingsJson(e) as { usage?: string; hotkeys?: { voice?: string; palette?: string }; voice?: { enabled?: boolean } };
+      return s.usage === "voice" && s.hotkeys?.voice === "Alt+J" ? s : undefined;
+    });
+    expect(saved.voice?.enabled).toBe(true);
+    // Talk took the main shortcut from the window, which got ⌥⇧Space (PageUp can't open it).
+    expect(saved.hotkeys?.palette).toBe("Alt+Shift+Space");
+    await waitFor("the shell asked to re-apply hotkeys", () => e.callsOf("apply_hotkeys").length > applied || undefined);
+    expect(main.isClosed()).toBe(false);
   }, T);
 });
 

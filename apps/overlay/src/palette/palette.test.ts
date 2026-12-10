@@ -218,5 +218,10 @@ test("answers and errors are announced once through the live region", () => {
   expect(live.textContent).toBe("hello there");
   p.requestStarted("again");
   p.failed("Can't reach the Engine.");
-  expect(live.textContent).toBe("Can't reach the Engine.");
+  expect(live.textContent?.replace("\u200b", "")).toBe("Can't reach the Engine.");
+  const before = live.textContent;
+  p.failed("Can't reach the Engine."); // the same error again is still a change, so it is read
+  expect(live.textContent).not.toBe(before);
+  p.reset();
+  expect(live.textContent).toBe("");
 });

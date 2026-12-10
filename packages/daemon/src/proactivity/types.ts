@@ -19,14 +19,19 @@ export const ProactiveActionSchema = z.union([
 ]);
 export type ProactiveAction = z.infer<typeof ProactiveActionSchema>;
 
+const LABEL_MAX = 120;
+
 /** What a trigger source offers. Parsed with this schema inside offer() (callers may be untrusted: POST /proactive/offer). */
 export const ProactiveOfferSchema = z.object({
   trigger: z.object({
     kind: z.enum(TRIGGER_KINDS),
     /** This occurrence (a ritual run, a commitment). */
     id: z.string().min(1).max(180),
-    /** Shown on the card and in "why did you speak?" (the ritual's or reminder's name). */
-    label: z.string().max(120),
+    /**
+     * Shown on the card and in "why did you speak?" (the ritual's or reminder's name; a
+     * reminder's whole text). Cut to 120 characters, the length settings keep for "Never".
+     */
+    label: z.string().max(1000).transform((s) => (s.length > LABEL_MAX ? `${s.slice(0, LABEL_MAX - 1)}…` : s)),
     /**
      * What "never for this" and the two-ignored-cues downgrade remember. Default: `id`. A
      * repeating ritual passes the ritual's id here, so muting it sticks across runs.
@@ -42,8 +47,12 @@ export type ProactiveOffer = z.infer<typeof ProactiveOfferSchema>;
 export type ArmedTrigger = ProactiveOffer["trigger"];
 
 export interface Delivery {
-  /** spoken: said aloud (and shown); card: shown silently; dropped: nothing shown (bad offer, stopping). */
-  delivered: "spoken" | "card" | "dropped";
+  /**
+   * spoken: said aloud (and shown); card: shown silently; dropped: nothing shown (bad offer,
+   * stopping); queued: the card is out and the sentence may follow once it is on screen (the
+   * daemon's own port answers at once, so a trigger source never waits on the overlay).
+   */
+  delivered: "spoken" | "card" | "dropped" | "queued";
   /** Short machine-readable reason: "allowed" or the first block (e.g. "focus_unknown", "quiet_hours"). */
   reason: string;
 }

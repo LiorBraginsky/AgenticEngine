@@ -368,7 +368,7 @@ export function startDaemon(
     signals: opts.signals ?? defaultSignalSource(),
     voice: { get canSpeakFirst() { return voiceHub.canSpeakFirst; }, announce: (t, o) => voiceHub.announce(t, o) },
   });
-  speakFirstRef.port = speakFirst;
+  speakFirstRef.port = speakFirst.port; // answers once the card is queued: a ritual tick never waits on the overlay
   const proactiveDeps = { proactivity: speakFirst, tokenStore };
   opts.onProactivity?.(speakFirst);
   // voice latency: load the voice models at start instead of on the first mic click.

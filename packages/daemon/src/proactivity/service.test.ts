@@ -302,8 +302,10 @@ describe("card events", () => {
     expect(p.event(id2, "say")).toEqual({ ok: false, status: 409, error: "say_off" });
   });
 
-  test("unknown item → 404", () => {
+  test("unknown item → 404, except Mute today, which needs no item (daemon restarted under the card)", () => {
     expect(p.event("00000000-0000-0000-0000-000000000000", "opened")).toEqual({ ok: false, status: 404, error: "unknown_item" });
+    expect(p.event("00000000-0000-0000-0000-000000000000", "mute_today")).toEqual({ ok: true });
+    expect(settings.value.proactivity.mutedUntil).toBe(new Date(2026, 11, 11, 0, 0, 0).toISOString());
   });
 });
 
@@ -351,4 +353,30 @@ test("oneSentence: first sentence, no control characters, at most 200 characters
   expect(oneSentence("a\u0007b\nc")).toBe("a b c");
   expect(oneSentence("x".repeat(500)).length).toBe(200);
   expect(oneSentence("Version 2.5 is out")).toBe("Version 2.5 is out");
+});
+
+describe("the daemon's port for trigger sources", () => {
+  test("answers as soon as the card is queued; the speech still follows the cue", async () => {
+    const d = await p.port.offer(offer());
+    expect(d).toEqual({ delivered: "queued", reason: "speak_after_cue" });
+    const id = p.list(p.epoch, 0).items[0]?.id ?? "";
+    p.event(id, "shown");
+    await time.advance(CUE_DELAY_MS);
+    expect(voice.said).toHaveLength(1);
+  });
+
+  test("a card or a dropped offer answers with its final delivery", async () => {
+    settings.value.proactivity.speakFirst = "never";
+    expect(await p.port.offer(offer())).toEqual({ delivered: "card", reason: "level" });
+    expect(await p.port.offer(offer({}, "  "))).toEqual({ delivered: "dropped", reason: "empty_text" });
+  });
+
+  test("a long reminder text is a valid label (cut to 120 characters)", async () => {
+    settings.value.proactivity.speakFirst = "never";
+    const long = "x".repeat(300);
+    expect((await p.port.offer({ trigger: { kind: "reminder", id: "c-1", label: long }, text: "Call the bank." })).delivered).toBe("card");
+    const label = p.list(null, 0).items[0]?.trigger.label ?? "";
+    expect(label).toHaveLength(120);
+    expect(label.endsWith("…")).toBe(true);
+  });
 });

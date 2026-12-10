@@ -40,7 +40,7 @@ import { EV_USAGE_CHOSEN, parseUsage } from "./onboarding/usage.js";
 import { loadSettings } from "./settings/api.js";
 import { backoffCeilingMs } from "./ws/backoff.js";
 import { DEFAULT_USAGE } from "./settings/types.js";
-import { OutboxItem, postCardEvent, type ProactiveAction } from "./proactive/api.js";
+import { OutboxItem, postCardEvent, type CardEvent, type CardEventResult, type ProactiveAction } from "./proactive/api.js";
 import { renderProactiveCard } from "./proactive/card.js";
 import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./proactive/events.js";
 
@@ -372,8 +372,20 @@ void listen<unknown>(EV_SHOW_APP, (event) => {
 
 // Speak-first card (spec proactivity-speak-first). Shown only when main saw the window free; a
 // turn that starts meanwhile draws over it (the teardown tells main the card is gone).
+/**
+ * Card events go to the daemon one after another, in the order they happened: a "withdrawn" that
+ * overtook its "shown" would leave the sentence armed for a card no longer on screen.
+ */
+let cardEvents: Promise<unknown> = Promise.resolve();
+function cardEvent(id: string, ev: CardEvent): Promise<CardEventResult> {
+  const next = cardEvents.then(async () => postCardEvent(await connectorsDeps(), id, ev));
+  cardEvents = next.catch(() => undefined);
+  return next;
+}
 /** True while closeProactive tears the card down; any other teardown is a turn drawing over it. */
 let closingByUser = false;
+/** The card's action is running (its turn may draw over the card). */
+let actionRunning = false;
 /** × / Escape / Mute / Never / its action: the card is done. */
 function closeProactive(): void {
   if (currentMode !== "proactive") return;
@@ -429,8 +441,17 @@ void listen<unknown>(EV_SHOW_PROACTIVE, (event) => {
   }
   render("proactive", () => {
     renderProactiveCard(content, item, {
-      event: async (ev) => postCardEvent(await connectorsDeps(), item.id, ev),
-      action: runProactiveAction,
+      event: (ev) => cardEvent(item.id, ev),
+      action: async (a) => {
+        // A started ritual's turn may draw over the card before the answer comes back: that is
+        // not "taken away", so the card must not come back.
+        actionRunning = true;
+        try {
+          return await runProactiveAction(a);
+        } finally {
+          actionRunning = false;
+        }
+      },
       close: closeProactive,
       onLayoutChange: resizeToContent,
     });
@@ -438,13 +459,13 @@ void listen<unknown>(EV_SHOW_PROACTIVE, (event) => {
     presenceEvent({ type: "attention" });
     // On screen: main stops waiting, and the daemon may now say the sentence (cue first).
     void emitTo("main", EV_PROACTIVE_SHOWN, { token });
-    void connectorsDeps().then((d) => postCardEvent(d, item.id, "shown"));
+    void cardEvent(item.id, "shown");
     return () => {
       proactiveOnScreen = undefined;
       // Drawn over by a turn (not the user's close): nothing may be said for it now, and main
       // shows it again when the window is free.
-      const requeue = !closingByUser;
-      if (requeue) void connectorsDeps().then((d) => postCardEvent(d, item.id, "withdrawn"));
+      const requeue = !closingByUser && !actionRunning;
+      if (requeue) void cardEvent(item.id, "withdrawn");
       void emitTo("main", EV_PROACTIVE_CLOSED, { token, requeue });
     };
   });
@@ -458,7 +479,7 @@ void listen<unknown>(EV_PROACTIVE_DROP, (event) => {
   if (typeof token !== "number") return;
   if (proactiveOnScreen?.token === token && currentMode === "proactive") {
     const id = proactiveOnScreen.id;
-    void connectorsDeps().then((d) => postCardEvent(d, id, "withdrawn"));
+    void cardEvent(id, "withdrawn");
     closeProactive();
   } else if (proactiveOnScreen?.token !== token) {
     droppedProactive.add(token);
@@ -482,7 +503,7 @@ document.addEventListener("keydown", (e: KeyboardEvent) => {
       void emit(EV_CANCEL);
     } else if (currentMode === "proactive") {
       const id = content.querySelector<HTMLElement>("[data-proactive-id]")?.dataset["proactiveId"];
-      if (id !== undefined) void connectorsDeps().then((d) => postCardEvent(d, id, "dismissed"));
+      if (id !== undefined) void cardEvent(id, "dismissed");
       closeProactive();
     }
     // Status modes are timed auto-dismiss — Escape does nothing (the card goes away on its own).

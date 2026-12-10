@@ -158,7 +158,24 @@ export class Proactivity implements ProactivityPort {
     return { level: p.speakFirst, mutedUntil: this.mutedToday(p) ? p.mutedUntil : null, silenced: p.silenced, checks };
   }
 
-  async offer(raw: ProactiveOffer): Promise<Delivery> {
+  /**
+   * The port in-process trigger sources get (the rituals scheduler, the prep worker): answers as
+   * soon as the card is queued. A speak attempt waits on the overlay (pickup, cue, up to 30 s)
+   * and must not hold a scheduler tick or the prep queue. A dropped offer is logged (reason only).
+   */
+  readonly port: ProactivityPort = {
+    offer: (raw) =>
+      new Promise<Delivery>((resolve) => {
+        const queued = (): void => resolve({ delivered: "queued", reason: "speak_after_cue" });
+        this.offer(raw, queued).then((d) => {
+          if (d.delivered === "dropped") console.warn(`[proactivity] offer dropped: ${d.reason}`);
+          resolve(d);
+        }, () => resolve({ delivered: "dropped", reason: "error" }));
+      }),
+  };
+
+  /** Decide and deliver. Resolves with the final delivery; `onQueued` fires when a speak attempt starts waiting on the cue. */
+  async offer(raw: ProactiveOffer, onQueued?: () => void): Promise<Delivery> {
     if (this.stopped) return { delivered: "dropped", reason: "stopping" };
     const parsed = ProactiveOfferSchema.safeParse(raw);
     if (!parsed.success) return { delivered: "dropped", reason: "bad_offer" };
@@ -192,6 +209,7 @@ export class Proactivity implements ProactivityPort {
     return new Promise<Delivery>((resolve) => {
       item.settle = resolve;
       this.awaitCue(item);
+      onQueued?.();
     });
   }
 
@@ -311,6 +329,9 @@ export class Proactivity implements ProactivityPort {
   /** POST /proactive/<id> {event}. */
   event(id: string, ev: CardEvent): EventResult {
     const item = this.items.find((i) => i.id === id);
+    // "Mute today" needs no item: it still works for a card the daemon no longer has (restarted,
+    // expired, pushed out of the outbox).
+    if (!item && ev === "mute_today") return this.muteToday();
     if (!item) return { ok: false, status: 404, error: "unknown_item" };
     // The card is on screen (the visual cue, ADR-0022 §4): only now may the sentence follow.
     // Not an interaction: a card nobody touches still counts as ignored.
@@ -331,11 +352,8 @@ export class Proactivity implements ProactivityPort {
       case "dismissed":
         this.cancelSpeech((i) => i === item, "dismissed");
         return { ok: true };
-      case "mute_today": {
-        this.cancelSpeech(() => true, "muted_today");
-        const until = nextLocalMidnight(this.d.now());
-        return saved(this.writeProactivity((p) => { p.mutedUntil = until; }));
-      }
+      case "mute_today":
+        return this.muteToday();
       case "never":
         this.cancelSpeech((i) => i.muteKey === item.muteKey, "silenced");
         return saved(this.addSilenced(item, "never"));
@@ -352,6 +370,12 @@ export class Proactivity implements ProactivityPort {
         return { ok: true };
       }
     }
+  }
+
+  private muteToday(): EventResult {
+    this.cancelSpeech(() => true, "muted_today");
+    const until = nextLocalMidnight(this.d.now());
+    return saved(this.writeProactivity((p) => { p.mutedUntil = until; }));
   }
 
   /** Settings → Privacy: Unmute (daemon-side, so a stale settings window cannot undo a mute). */

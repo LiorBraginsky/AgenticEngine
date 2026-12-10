@@ -52,6 +52,7 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
         void h.event("say").then((r) => {
           if (r === "voice_off") say("Turn voice on to hear it.");
           else if (r === "busy") say("Engine is talking. Try again in a moment.");
+          else if (r === "say_off") say("Speak first is off in Settings → Privacy.");
           else if (r === "failed") say("Couldn't say it.");
           sayBtn.disabled = r === "ok";
         });

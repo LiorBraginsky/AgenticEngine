@@ -646,3 +646,35 @@ test("ConnectionManager.runSession with no socket rejects with NoConnectionError
   expect(err).toBeInstanceOf(NoConnectionError);
   expect((err as Error).name).toBe("NoConnectionError");
 });
+
+// A turn started on a fresh socket (new conversation, a ritual's Start) waits for "open".
+test("ConnectionManager: a turn started while the socket connects is sent on open, not failed", async () => {
+  const fake = makeFake();
+  const mgr = new ConnectionManager(() => fake.ws, "tok");
+  mgr.connect();
+  let started = 0;
+  const p = mgr.runSession("hi", { onSessionStart: () => { started++; } });
+  expect(fake.sent).toHaveLength(0);
+  expect(started).toBe(0);
+  fake.fire("open");
+  expect(fake.sent).toHaveLength(1);
+  expect(started).toBe(1);
+  const cid = (JSON.parse(fake.sent[0]!) as { client_session_id: string }).client_session_id;
+  fake.fire("message", { data: JSON.stringify({ type: "session_ack", session_id: "s1", client_session_id: cid }) });
+  fake.fire("message", { data: JSON.stringify({ type: "session_end", session_id: "s1", reason: "completed" }) });
+  expect((await p).reason).toBe("completed");
+  mgr.dismiss();
+});
+
+test("ConnectionManager: the socket closes before it opened → the waiting turn fails as offline", async () => {
+  const fake = makeFake();
+  const mgr = new ConnectionManager(() => fake.ws, "tok", { setTimeoutFn: () => 0 as unknown as ReturnType<typeof setTimeout>, clearTimeoutFn: () => {} });
+  mgr.connect();
+  const p = mgr.runSession("hi");
+  fake.fire("close");
+  let caught: unknown;
+  try { await p; } catch (e) { caught = e; }
+  expect(caught).toBeInstanceOf(NoConnectionError);
+  expect(fake.sent).toHaveLength(0);
+  mgr.dismiss();
+});

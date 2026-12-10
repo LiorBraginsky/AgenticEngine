@@ -178,6 +178,8 @@ function speakFirstStatus(cb: Callbacks): HTMLElement | null {
   const act = (run: () => Promise<boolean>) => () =>
     void run().then((ok) => {
       if (!ok) {
+        // One note, however many presses failed.
+        box.querySelector("[data-proactive-error]")?.remove();
         box.append(h("p", { className: "hint", attrs: { "data-proactive-error": "" }, text: "Not saved: Engine is not reachable." }));
         return;
       }

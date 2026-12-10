@@ -14,7 +14,7 @@ const item = (over: Partial<OutboxItem> = {}): OutboxItem => ({
   ...over,
 });
 
-function harness(reply: "ok" | "voice_off" | "failed" = "ok", actionOk = true) {
+function harness(reply: "ok" | "voice_off" | "say_off" | "failed" = "ok", actionOk = true) {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const events: CardEvent[] = [];
@@ -88,6 +88,14 @@ test("Say it: shown only when allowed and not yet spoken; voice off says how to 
   await until(() => t.host.querySelector<HTMLElement>(".proactive-note")?.hidden === false, "the voice note");
   expect(t.events).toEqual(["say"]);
   expect(t.host.querySelector(".proactive-note")?.textContent).toBe("Turn voice on to hear it.");
+});
+
+test("Say it after speak first was set to Never: says so (not 'turn voice on')", async () => {
+  const t = harness("say_off");
+  renderProactiveCard(t.host, item(), t.h);
+  btn(t.host, "say")?.click();
+  await until(() => t.host.querySelector<HTMLElement>(".proactive-note")?.hidden === false, "the note");
+  expect(t.host.querySelector(".proactive-note")?.textContent).toBe("Speak first is off in Settings → Privacy.");
 });
 
 test("the trigger's action: Start runs it and closes; a failure keeps the card", async () => {

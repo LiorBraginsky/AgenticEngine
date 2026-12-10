@@ -74,6 +74,15 @@ test("offer → overlay poll → Never for this → settings.json on disk", asyn
   const onDisk = JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8")) as { proactivity: { silenced: unknown[] } };
   expect(onDisk.proactivity.silenced).toEqual([{ key: "reminder:c-7", label: "Call the bank", why: "never" }]);
 
+  // The overlay's whole-settings writers (pill, presence, usage) send what they read earlier: a
+  // stale copy without the "never" must not undo it (the daemon owns silenced and mutedUntil).
+  const settingsUrl = `http://127.0.0.1:${PORT}/settings`;
+  const stale = { ...onDisk, proactivity: { ...onDisk.proactivity, silenced: [], mutedUntil: null } };
+  const put = await fetch(settingsUrl, { method: "PUT", headers: headers(), body: JSON.stringify(stale) });
+  expect(put.status).toBe(200);
+  const kept = JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8")) as { proactivity: { silenced: unknown[] } };
+  expect(kept.proactivity.silenced).toEqual([{ key: "reminder:c-7", label: "Call the bank", why: "never" }]);
+
   const status = (await (await fetch(url("/status"), { headers: headers() })).json()) as { level: string; checks: { id: string; state: string }[]; silenced: unknown[] };
   expect(status.level).toBe("never");
   expect(status.checks.find((c) => c.id === "focus")?.state).toBe("unknown");

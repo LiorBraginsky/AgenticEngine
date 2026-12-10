@@ -43,6 +43,9 @@ export class ConnectionManager {
   private pendingByCid?: SessionContext;                         // the one turn awaiting its session_ack
   private reconnectAttempt = 0;
   private active = false;                                        // connect() called, not torn down
+  private opened = false;                                        // this.ws fired "open"
+  /** A turn started while the socket was still connecting: sent on "open", failed on "close". */
+  private waitingOpen?: { send: () => void; fail: () => void };
   private readonly setTimeoutFn: (cb: () => void, ms: number) => ReturnType<typeof setTimeout>;
   private readonly clearTimeoutFn: (h: ReturnType<typeof setTimeout>) => void;
   private readonly random: () => number;
@@ -67,13 +70,26 @@ export class ConnectionManager {
   private openSocket(): void {
     const ws = this.factory(WS_URL, [this.token]);
     this.ws = ws;
-    ws.addEventListener("open", () => { this.reconnectAttempt = 0; this.onConnectionState?.("connected"); });
+    this.opened = false;
+    ws.addEventListener("open", () => {
+      this.reconnectAttempt = 0;
+      this.opened = true;
+      this.onConnectionState?.("connected");
+      const w = this.waitingOpen;
+      this.waitingOpen = undefined;
+      w?.send();
+    });
     ws.addEventListener("message", (ev) => this.dispatch(ev.data));
     ws.addEventListener("error", () => {/* close event drives recovery */});
     ws.addEventListener("close", () => this.onSocketClose());
   }
 
   private onSocketClose(): void {
+    // A turn waiting for this socket to open never went out: the daemon is not there (offline).
+    const w = this.waitingOpen;
+    this.waitingOpen = undefined;
+    this.opened = false;
+    w?.fail();
     // Mid-flight drop: settle the active turn LOCALLY as cancelled (nothing on wire). D6.
     // The pending Map holds ≤1 entry by the single-flight invariant (gotcha #45), so [0] is the
     // one active confirmed turn — not a pick-first-of-many.
@@ -177,15 +193,25 @@ export class ConnectionManager {
         ctx.failTurn(err instanceof Error ? err : new Error(String(err)));
         return;
       }
-      try {
-        this.ws.send(frame);
-      } catch {
-        // Only the send: the socket is not open (CONNECTING to a daemon that may be down),
-        // which is the same as no socket for the user (offline card, Restart Engine).
-        ctx.failTurn(new NoConnectionError());
+      const send = (): void => {
+        if (ctx.settled) return;
+        try {
+          this.ws?.send(frame);
+        } catch {
+          // Only the send: the socket is not open (CONNECTING to a daemon that may be down),
+          // which is the same as no socket for the user (offline card, Restart Engine).
+          ctx.failTurn(new NoConnectionError());
+          return;
+        }
+        options.onSessionStart?.(clientSessionId);
+      };
+      // A fresh socket (new conversation, a ritual's start) is still connecting: send on "open"
+      // instead of failing the turn; the handshake timer above still bounds the wait.
+      if (!this.opened) {
+        this.waitingOpen = { send, fail: () => ctx.failTurn(new NoConnectionError()) };
         return;
       }
-      options.onSessionStart?.(clientSessionId);
+      send();
     });
   }
 

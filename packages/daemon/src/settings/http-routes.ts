@@ -238,11 +238,25 @@ async function route(req: Request, deps: SettingsHttpDeps): Promise<Response> {
   if (req.method === "PUT") {
     const read = await readJson(req);
     if (!read.ok) return read.res;
-    const r = deps.settings.save(read.body);
+    const r = deps.settings.save(keepDaemonOwned(read.body, deps.settings.get()));
     if (!r.ok) return Response.json({ error: "invalid", issues: r.issues }, { status: 400 });
     return Response.json(view(deps));
   }
   return Response.json({ error: "method_not_allowed" }, { status: 405 });
+}
+
+/**
+ * Fields only the daemon writes (speak first: "Mute today", "Never for this", the ignored-cue
+ * downgrade; changed through /proactive routes). A PUT of the whole settings object (the
+ * overlay's presence, usage and pill writers read, change one thing, write it all back) keeps
+ * the stored values, so a write that raced a daemon write cannot undo a mute.
+ */
+function keepDaemonOwned(body: unknown, current: EngineSettings): unknown {
+  if (body === null || typeof body !== "object" || Array.isArray(body)) return body;
+  const own = { silenced: current.proactivity.silenced, mutedUntil: current.proactivity.mutedUntil };
+  const p = (body as Record<string, unknown>)["proactivity"];
+  if (p !== undefined && (p === null || typeof p !== "object" || Array.isArray(p))) return body; // invalid: the schema says so
+  return { ...body, proactivity: { ...(p ?? {}), ...own } };
 }
 
 /** Keys worth showing: the first-party vendors plus every non-loopback endpoint. */

@@ -61,16 +61,17 @@ export async function fetchOutbox(deps: ProactiveApiDeps, cursor: { epoch: strin
   return json(await send(deps, `?${q.toString()}`), Outbox);
 }
 
-export type CardEventResult = "ok" | "voice_off" | "busy" | "failed";
+export type CardEventResult = "ok" | "voice_off" | "busy" | "say_off" | "failed";
 
-/** A card event. "say" answers 409 when voice is off ("voice_off") or Engine is talking ("busy"). */
+/** A card event. "say" answers 409 when voice is off ("voice_off"), Engine is talking ("busy") or speak first is set to Never ("say_off"). */
 export async function postCardEvent(deps: ProactiveApiDeps, id: string, event: CardEvent): Promise<CardEventResult> {
   const res = await send(deps, `/items/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ event }) });
   if (res === null) return "failed";
   if (res.ok) return "ok";
   if (res.status !== 409) return "failed";
   try {
-    return ((await res.json()) as { error?: unknown }).error === "busy" ? "busy" : "voice_off";
+    const error = ((await res.json()) as { error?: unknown }).error;
+    return error === "busy" || error === "say_off" ? error : "voice_off";
   } catch {
     return "voice_off";
   }

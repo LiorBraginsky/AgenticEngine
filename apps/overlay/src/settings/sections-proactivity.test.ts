@@ -85,8 +85,13 @@ test("no daemon: says so; no proactive api: no status block at all", async () =>
 });
 
 test("a failed Unmute says so instead of looking done", async () => {
-  mount(status({ mutedUntil: "2026-12-11T00:00:00.000Z" }), true, false);
+  const m = mount(status({ mutedUntil: "2026-12-11T00:00:00.000Z" }), true, false);
   await until(() => host!.querySelector("[data-action=unmute]") !== null, "Unmute");
   host!.querySelector<HTMLButtonElement>("[data-action=unmute]")!.click();
   await until(() => host!.querySelector("[data-proactive-error]") !== null, "the error note");
+  // Pressed again: still one note, not a stack of them.
+  const unmuteCalls = (): number => m.calls.filter((c) => c === "unmute").length;
+  host!.querySelector<HTMLButtonElement>("[data-action=unmute]")!.click();
+  await until(() => unmuteCalls() === 2, "the second unmute");
+  await until(() => host!.querySelectorAll("[data-proactive-error]").length === 1, "one note");
 });

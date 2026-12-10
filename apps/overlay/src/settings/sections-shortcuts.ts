@@ -40,7 +40,7 @@ export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbac
   // voice is on. Changing the main way swaps the two shortcuts (the main one follows it) and
   // Talk turns voice on (usage.ts withMainWay).
   const inUse = boundHotkeys(draft.voice.enabled);
-  const way = mainWayOf(draft.usage, draft.hotkeys);
+  const way = mainWayOf(draft.usage);
   const main = select("usage", MAIN_WAY_OPTIONS, way, (v) => {
     const u = parseMainWay(v);
     if (u !== undefined) cb.edit((d) => { Object.assign(d, withMainWay(d, u)); });

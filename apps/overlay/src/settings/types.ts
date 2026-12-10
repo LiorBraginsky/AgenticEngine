@@ -20,8 +20,8 @@ export const DEFAULT_HOTKEYS: Readonly<Record<HotkeyId, string>> = {
 
 /**
  * `usage` as the Engine stores it (daemon schema USAGE_MODES). The overlay writes only a main
- * way ("voice" | "keyboard"); "both" is the Engine's default and an older pick (onboarding/usage.ts
- * mainWayOf). It no longer decides which hotkeys are bound.
+ * way ("voice" | "keyboard"); "both" is the Engine's default and an older pick, read as Type
+ * (onboarding/usage.ts mainWayOf). It no longer decides which hotkeys are bound.
  */
 export const USAGE_MODES = ["keyboard", "voice", "both"] as const;
 export type UsageMode = (typeof USAGE_MODES)[number];

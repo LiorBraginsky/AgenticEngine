@@ -150,13 +150,15 @@ follows the main way** (main = Talk → ⌘⇧Space opens voice, the window gets
 
 - **Lane: light** (agent-chosen). Daemon schema unchanged (`usage` still parses
   keyboard | voice | both, comment updated); the overlay writes only keyboard | voice.
-- **Main way is read from `usage` AND the keys** (`mainWayOf`): Talk only when usage is "voice"
-  and the voice key is not bare. A Talk layout made here always has a non-bare voice key; an older
-  "Voice only" pick (PageUp voice) and "both" keep the Type layout, so they read as Type and
-  picking Type changes no key (review fix).
+- **Main way = stored `usage`, never inferred from the keys** (`mainWayOf`: "voice" is Talk;
+  "keyboard", "both" and missing are Type). Inferring from keys was tried and kept producing edge
+  cases in review. Known limit, accepted: an install that picked the old "Voice only" kept the
+  Type keys (⌘⇧Space window), so it reads as Talk with keys that don't follow until the main way
+  is picked again. Only Lior's test installs can be in that state; re-picking fixes it.
 - **Changing the main way swaps the two shortcuts** (`swapHotkeys`), in onboarding and Settings.
-  The palette may not be bare or equal to voice (`fixPalette` → ⌥⇧Space, or ⌘⇧Space). A round trip
-  with the defaults restores PageUp. Shortcuts recorded on an onboarding card stay on that card.
+  The window can't take a key without ⌘/⌃/⌥ (PageUp, F5, Shift+F5) or the voice key
+  (`fixPalette` → ⌥⇧Space, or ⌘⇧Space). A round trip with the defaults restores PageUp; a custom
+  bare voice key (F5) comes back as PageUp. Shortcuts recorded on an onboarding card stay on it.
 - **Onboarding sends only the pick and the recorded keys**; main applies the same computation to
   the Engine's current settings (`withChoice`), so a late or missing copy in the widget can't
   write stale keys. A refused or failed save is logged (console.warn, no values).

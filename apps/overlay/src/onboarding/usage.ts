@@ -32,21 +32,22 @@ export function parseMainWay(x: unknown): MainWay | undefined {
 /** The command window's shortcut when the main one goes to voice (the palette may not be a bare key). */
 export const SECONDARY_PALETTE = "Alt+Shift+Space";
 
-/** One key, no modifier (PageUp, F5): only the voice hotkey may be that (daemon schema). */
-function isBare(acc: string): boolean {
-  return !acc.includes("+");
+/**
+ * A key the command window can't take: without ⌘, ⌃ or ⌥ (PageUp, F5, Shift+F5). Only the voice
+ * hotkey may be one (daemon schema PaletteHotkey needs one of those modifiers).
+ */
+function paletteCannotTake(acc: string): boolean {
+  return !/(^|\+)(CommandOrControl|Control|Alt)\+/.test(acc);
 }
 
 /**
- * The main way, read from the stored mode AND the keys. Rule (Lior 2026-12-10): the main shortcut
- * opens the main way. Talk is main only when `usage` is "voice" and the voice key can be a main
- * key (not bare): a Talk layout made here always is (swapHotkeys gives voice the old palette key,
- * never bare). An older "Voice only" pick still has the Type layout (⌘⇧Space window, PageUp
- * voice), so it reads as Type, as do "both" and a missing value.
+ * The main way as stored: "voice" is Talk; "keyboard", the old "both" and a missing value are
+ * Type (their keys are the Type layout). Never inferred from the keys.
+ * Known limit: an install that picked the old "Voice only" kept the Type keys; it reads as Talk
+ * until the main way is picked again (only Lior's test installs; decision log 2026-12-10).
  */
-export function mainWayOf(usage: UsageMode | undefined, hotkeys?: Readonly<Partial<Record<HotkeyId, string>>>): MainWay {
-  const voiceKey = hotkeys?.voice ?? DEFAULT_HOTKEYS.voice;
-  return usage === "voice" && !isBare(voiceKey) ? "voice" : "keyboard";
+export function mainWayOf(usage: UsageMode | undefined): MainWay {
+  return usage === "voice" ? "voice" : "keyboard";
 }
 
 /**
@@ -59,9 +60,10 @@ export function boundHotkeys(voiceOn: boolean): HotkeyId[] {
 
 /**
  * Changing the main way swaps the two shortcuts, so the key that opened the old main way opens
- * the new one. PageUp-like keys can't open the window: going to Talk, a bare voice key leaves the
- * window SECONDARY_PALETTE; going back, SECONDARY_PALETTE gives voice its default again, so a
- * round trip with the defaults ends where it began.
+ * the new one (Lior 2026-12-10). A voice key the window can't take (PageUp, F5) leaves the window
+ * SECONDARY_PALETTE; going back, SECONDARY_PALETTE gives voice its default (PageUp) again, so a
+ * round trip with the defaults ends where it began. A custom bare voice key (F5) comes back as
+ * PageUp: the swap stores nothing else.
  */
 export function swapHotkeys(h: Readonly<Record<HotkeyId, string>>): Record<HotkeyId, string> {
   const voice = h.palette === SECONDARY_PALETTE && h.voice === DEFAULT_HOTKEYS.palette ? DEFAULT_HOTKEYS.voice : h.palette;
@@ -73,7 +75,7 @@ export function swapHotkeys(h: Readonly<Record<HotkeyId, string>>): Record<Hotke
  * SECONDARY_PALETTE, or the default if voice holds that.
  */
 export function fixPalette(h: Readonly<Record<HotkeyId, string>>): Record<HotkeyId, string> {
-  if (!isBare(h.palette) && h.palette !== h.voice) return { ...h };
+  if (!paletteCannotTake(h.palette) && h.palette !== h.voice) return { ...h };
   return { ...h, palette: h.voice === SECONDARY_PALETTE ? DEFAULT_HOTKEYS.palette : SECONDARY_PALETTE };
 }
 
@@ -96,7 +98,7 @@ export function shortcutsFor(
  */
 export function withMainWay(s: EngineSettings, way: MainWay): EngineSettings {
   const stored = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
-  return { ...s, usage: way, hotkeys: shortcutsFor(stored, mainWayOf(s.usage, stored), way) };
+  return { ...s, usage: way, hotkeys: shortcutsFor(stored, mainWayOf(s.usage), way) };
 }
 
 /** What onboarding hands to main: only what the user actually touched. */
@@ -132,7 +134,7 @@ export function choiceFromPayload(p: unknown): UsageChoice | undefined {
  */
 export function withChoice(s: EngineSettings, c: UsageChoice): EngineSettings {
   const stored = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
-  const from = mainWayOf(s.usage, stored);
+  const from = mainWayOf(s.usage);
   const to = c.usage ?? from;
   const changesKeys = to !== from || c.hotkeys !== undefined;
   return {

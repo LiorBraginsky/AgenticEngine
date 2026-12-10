@@ -87,8 +87,10 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
 }
 
 /**
- * A radio group of buttons: one tab stop, arrow keys move and select, wrapping (WAI-ARIA radio
- * group pattern). `onPick` redraws, so focus is restored onto the new pick afterwards.
+ * A radio group of buttons: one tab stop for the radios, arrow keys move and select, wrapping
+ * (WAI-ARIA radio group pattern). `onPick` redraws, so focus is restored onto the new pick
+ * afterwards. An item's `container` may hold one more control (the main-way step's shortcut
+ * button): that is its own tab stop, outside the arrow-key cycle.
  */
 function radioGroup<T extends string, I extends { value: T; node: HTMLButtonElement; container?: HTMLElement }>(
   cls: string,
@@ -146,7 +148,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   const problems: Partial<Record<HotkeyId, string>> = {};
   /** After a radio pick by keyboard, put focus back on the picked radio once redrawn. */
   let refocus: string | undefined;
-  const storedWay = (): MainWay => mainWayOf(stored, engineKeys);
+  const storedWay = (): MainWay => mainWayOf(stored);
   const shownWay = (): MainWay => way ?? storedWay();
   /**
    * What the shell will bind: the main shortcut follows the main way (Lior 2026-12-10), then the
@@ -194,8 +196,11 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       const name = el("span", "ob-mode-name", MAIN_WAY_LABELS[w.way]);
       if (w.way === current) name.appendChild(el("span", "ob-main", "Main"));
       const problem = problems[w.hotkey];
-      const voiceOffNote = w.way === "voice" && voiceOn === false && current !== "voice" ? "Voice is off now. Pick Talk to turn it on." : undefined;
-      const blurb = el("span", problem !== undefined ? "ob-mode-blurb ob-problem" : "ob-mode-blurb", problem ?? voiceOffNote ?? w.blurb);
+      // Voice off: Talk's shortcut does nothing until it is picked (a pick turns voice on), even
+      // when Talk is already the stored main way.
+      const voiceOffNote = w.way === "voice" && voiceOn === false && way !== "voice" ? "Voice is off now. Click Talk to turn it on." : undefined;
+      const blurbText = problem ?? voiceOffNote ?? w.blurb;
+      const blurb = el("span", problem !== undefined ? "ob-mode-blurb ob-problem" : "ob-mode-blurb", blurbText);
       const text = el("span", "ob-mode-text");
       text.append(name, blurb);
       b.append(icon(w.icon, 18), text);
@@ -208,9 +213,10 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
         allowBare: w.hotkey === "voice",
         recordingText: "Press keys… (Esc)",
         onRecorded: (acc) => record(w.hotkey, acc),
-        // Shown while recording only; the card's own text comes back when it ends.
+        // Shown while recording only; the card's own text comes back when it ends. No redraw on
+        // cancel: a click elsewhere (Continue, Skip) cancels by blur and must still land.
         onInvalid: (reason) => { blurb.textContent = reason; blurb.classList.add("ob-problem"); cb.onRender?.(); },
-        onCancel: () => { draw(); },
+        onCancel: () => { blurb.textContent = blurbText; blurb.classList.toggle("ob-problem", problem !== undefined); },
       });
       container.append(b, key);
       return { value: w.way, node: b, container };

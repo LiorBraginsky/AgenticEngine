@@ -18,11 +18,8 @@ test("both hotkeys are bound whenever voice is on, whatever the main way (hotkey
   expect(boundHotkeys(false)).toEqual(["palette"]); // PageUp stays free for other apps while voice is off
 });
 
-test("mainWayOf: Talk needs \"voice\" AND a Talk layout; the rest is Type", () => {
-  expect(mainWayOf("voice", { voice: "CommandOrControl+Shift+Space" })).toBe("voice");
-  // Review: an older "Voice only" pick never swapped keys (PageUp voice): it is the Type layout.
-  expect(mainWayOf("voice")).toBe("keyboard");
-  expect(mainWayOf("voice", { voice: "PageUp" })).toBe("keyboard");
+test("mainWayOf: \"voice\" is Talk; the rest is Type; never inferred from the keys", () => {
+  expect(mainWayOf("voice")).toBe("voice");
   expect(mainWayOf("keyboard")).toBe("keyboard");
   expect(mainWayOf("both")).toBe("keyboard");
   expect(mainWayOf(undefined)).toBe("keyboard");
@@ -82,9 +79,12 @@ test("withMainWay (Settings) swaps only on a real change, leaves voice alone, an
   expect(withMainWay(kb, "keyboard").hotkeys).toEqual(kb.hotkeys);
   // Review: Talk then Type gives back exactly what was there (PageUp included).
   expect(withMainWay(talk, "keyboard")).toEqual({ ...kb, hotkeys: DEFAULT_HOTKEYS });
-  // Review: an older "Voice only" (PageUp voice) is the Type layout: picking Type changes no key.
-  const oldVoice = { ...base, usage: "voice" as const };
-  expect(withMainWay(oldVoice, "keyboard").hotkeys).toEqual(DEFAULT_HOTKEYS);
+  // Review: a key the window can't take (no ⌘/⌃/⌥, e.g. Shift+F5) never moves onto it.
+  const shiftF5 = { ...base, usage: "keyboard" as const, hotkeys: { palette: "CommandOrControl+Shift+Space", voice: "Shift+F5" } };
+  expect(withMainWay(shiftF5, "voice").hotkeys).toEqual({ palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" });
+  // Review: with Talk main, a bare voice key recorded later keeps Talk the main way.
+  const talkPgUp = { ...talk, hotkeys: { palette: "Alt+Shift+Space", voice: "PageUp" } };
+  expect(withMainWay(talkPgUp, "voice").hotkeys).toEqual(talkPgUp.hotkeys);
 });
 
 test("persistUsage retries while the engine is not up, then applies the hotkeys once", async () => {

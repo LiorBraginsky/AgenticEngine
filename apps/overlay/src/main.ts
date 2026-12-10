@@ -240,7 +240,7 @@ void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
     choice,
   ).then(
     (saved) => { if (!saved && generation === usageGeneration) warnNotSaved(); },
-    () => { warnNotSaved(); },
+    () => { if (generation === usageGeneration) warnNotSaved(); },
   );
 });
 

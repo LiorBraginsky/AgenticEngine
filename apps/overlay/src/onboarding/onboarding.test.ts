@@ -380,9 +380,35 @@ test("voice off: the Talk card says so until Talk is picked; picking it is a pic
   h.setSettings({ usage: "both", voiceOn: false });
   // "both" with voice off reads as Type.
   expect(checked(host, "keyboard")).toBe("true");
-  expect(host.querySelector('.ob-way[data-usage="voice"] .ob-mode-blurb')?.textContent).toBe("Voice is off now. Pick Talk to turn it on.");
+  expect(host.querySelector('.ob-way[data-usage="voice"] .ob-mode-blurb')?.textContent).toBe("Voice is off now. Click Talk to turn it on.");
   click(host, '.ob-mode[data-usage="voice"]');
   expect(host.querySelector('.ob-way[data-usage="voice"] .ob-mode-blurb')?.textContent).toBe("Small pill, just talk");
   click(host, ".ob-skip");
   expect(done?.usage).toBe("voice");
+
+  // Review: Talk already the stored main way, voice off: still said, and clicking Talk is a pick.
+  const t = makeHost();
+  let tDone: OnboardingResult | undefined;
+  const th = renderOnboarding(t, { presence: DEFAULT_PRESENCE }, { onDone: (r) => { tDone = r; } });
+  click(t, ".ob-next");
+  th.setSettings({ usage: "voice", voiceOn: false });
+  expect(checked(t, "voice")).toBe("true");
+  expect(t.querySelector('.ob-way[data-usage="voice"] .ob-mode-blurb')?.textContent).toBe("Voice is off now. Click Talk to turn it on.");
+  click(t, '.ob-mode[data-usage="voice"]');
+  click(t, ".ob-skip");
+  expect(tDone?.usage).toBe("voice");
+});
+
+test("review: leaving a recording by clicking Continue still moves on (cancel does not redraw the card)", () => {
+  const host = makeHost();
+  renderOnboarding(host, init, { onDone: () => {} });
+  click(host, ".ob-next");
+  const key = host.querySelector<HTMLButtonElement>('.ob-key[data-hotkey="voice"]')!;
+  key.click();
+  const next = host.querySelector<HTMLElement>(".ob-next")!;
+  key.dispatchEvent(new window.Event("blur"));
+  expect(next.isConnected).toBe(true);
+  expect(key.classList.contains("recording")).toBe(false);
+  next.click();
+  expect(step(host)).toBe("2");
 });

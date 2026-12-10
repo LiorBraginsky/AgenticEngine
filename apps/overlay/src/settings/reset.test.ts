@@ -69,6 +69,16 @@ test("a refusal is explained and nothing else happens", async () => {
   expect(refusalText("failed")).toContain("stopped partway");
 });
 
+test("a partway failure: no retry button (the app restarts), and this page's data goes too", async () => {
+  const m = mount(() => Promise.reject("failed"));
+  m.click("reset-start");
+  m.click("reset-confirm");
+  await flush();
+  expect(m.host.querySelector("[data-action=reset-start]")).toBeNull();
+  expect(m.cleared()).toBe(1);
+  expect(m.host.querySelector("[data-reset-note]")?.textContent).toBe(refusalText("failed"));
+});
+
 test("items the shell could not remove are named", async () => {
   const m = mount(async () => ({ failed: ["keychain connector.notion.oauth"] }));
   m.click("reset-start");

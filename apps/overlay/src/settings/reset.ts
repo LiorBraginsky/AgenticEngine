@@ -26,8 +26,9 @@ export function refusalText(err: unknown): string {
   if (code === "foreign-daemon") return "A developer Engine (bun run dev) is running. Stop it, then try again.";
   if (code === "no-data-dir") return "Engine's data folder is not the usual ~/.agentic-engine, so nothing was deleted.";
   if (code === "not allowed") return "Only the Settings window can reset Engine.";
-  if (code === "failed") return "The reset stopped partway. Engine restarts; open Settings and try again.";
-  if (code === "still-running") return "Engine did not stop in time, so nothing was deleted. Engine restarts; try again.";
+  if (code === "failed") return "The reset stopped partway. Engine restarts now; if anything is left, reset again.";
+  if (code === "keychain-locked") return "The Keychain is locked, so nothing was deleted. Unlock it and try again.";
+  if (code === "still-running") return "Engine did not stop in time, so nothing was deleted. Engine restarts now.";
   return "The reset did not run. Nothing was deleted.";
 }
 
@@ -68,10 +69,17 @@ export function mountReset(host: HTMLElement, deps: ResetDeps): void {
     try {
       r = await deps.reset();
     } catch (e: unknown) {
-      // The shell refused or failed before wiping: this page's own data stays too.
-      idle();
       note.className = "hint error";
       note.textContent = refusalText(e);
+      // "failed" / "still-running": the shell restarts the app itself; no retry from here.
+      // A partway wipe also drops this page's data, so onboarding runs again.
+      if (e === "failed") deps.clearLocal();
+      if (e === "failed" || e === "still-running") return;
+      // A refusal before anything was stopped: this page's own data stays too; try again later.
+      const text = note.textContent;
+      idle();
+      note.className = "hint error";
+      note.textContent = text;
       return;
     }
     // The shell wiped. Clear the windows' shared localStorage now, then restart.

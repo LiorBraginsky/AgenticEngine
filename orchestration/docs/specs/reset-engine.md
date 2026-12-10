@@ -32,7 +32,9 @@ alone. The shell:
    check and a spawn may start a daemon that `adopt` then kills. If that does not happen, nothing is deleted (`still-running`) and the app restarts,
    so it is never left without a daemon. If the wipe itself fails unexpectedly, the app restarts too.
 3. Deletes the connectors' Keychain items: service `agentic-engine`, accounts `connector.*`, as
-   listed by `security dump-keychain` (attributes only, no `-d`). API keys
+   listed by `security dump-keychain` (attributes only, no `-d`). The list is taken before step 2;
+   if the Keychain cannot be listed (locked), the reset refuses (`keychain-locked`) and nothing is
+   stopped or deleted. API keys
    (`ANTHROPIC_API_KEY` …) and the ChatGPT sign-in (`chatgpt.*`) are **kept** (Lior, 2026-12-10:
    "everything except API keys").
 4. Deletes every entry of the data dir except `models/`. Links are removed, never followed.
@@ -47,6 +49,10 @@ alone. The shell:
 
 Anything that could not be removed is returned by name and logged. The reset still restarts the
 app.
+
+Known gaps: a dev daemon on another port (`AGENTIC_DAEMON_PORT`) that shares the data dir is not
+detected (only 127.0.0.1:7777 is probed). WebKit writes the cleared storage asynchronously, so
+`finish_reset` waits 2 s before it restarts; whether that is enough is part of Lior's demo.
 
 ## Non-goals
 

@@ -52,8 +52,9 @@ pub fn connector_accounts(dump: &str, service: &str) -> Vec<String> {
     out
 }
 
-/// Same shape as the daemon's connectors/secrets.ts ACCOUNT_RE (prefix and charset), so only
-/// connector items match.
+/// The `connector.` prefix the daemon's connectors/secrets.ts uses, with a safe charset. Broader
+/// than the daemon's ACCOUNT_RE on purpose (an older account shape is removed too), but never an
+/// API key (`*_API_KEY`) or a sign-in (`chatgpt.*`).
 fn is_connector_account(a: &str) -> bool {
     let Some(rest) = a.strip_prefix("connector.") else { return false };
     !rest.is_empty()
@@ -108,27 +109,28 @@ fn wipe_data_dir(dir: &Path, report: &mut Report) {
     }
 }
 
-fn wipe_connector_keychain(report: &mut Report) {
-    let dump = match Command::new("/usr/bin/security").arg("dump-keychain").stderr(Stdio::null()).output() {
-        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).into_owned(),
-        Ok(_) => {
-            eprintln!("[reset] the Keychain could not be listed (locked?)");
-            report.failed.push("keychain".into());
-            return;
-        }
+/// The connector accounts to delete, listed before anything is stopped or deleted. None when the
+/// Keychain cannot be listed (locked): then the reset refuses, rather than wiping the connectors'
+/// settings and leaving their tokens behind with no UI to remove them.
+fn list_connector_keychain() -> Option<Vec<String>> {
+    match Command::new("/usr/bin/security").arg("dump-keychain").stderr(Stdio::null()).output() {
+        Ok(o) if o.status.success() => Some(connector_accounts(&String::from_utf8_lossy(&o.stdout), SERVICE)),
+        Ok(_) => None,
         Err(e) => {
             eprintln!("[reset] cannot list the Keychain: {e}");
-            report.failed.push("keychain".into());
-            return;
+            None
         }
-    };
-    for acct in connector_accounts(&dump, SERVICE) {
+    }
+}
+
+fn wipe_connector_keychain(accounts: &[String], report: &mut Report) {
+    for acct in accounts {
         // Argument array, no shell; the account name comes from the Keychain's own listing.
         // `delete-generic-password` removes the first match only: repeat until none is left
         // (a copy in another keychain), at most a few times.
         let delete = || {
             Command::new("/usr/bin/security")
-                .args(["delete-generic-password", "-s", SERVICE, "-a", &acct])
+                .args(["delete-generic-password", "-s", SERVICE, "-a", acct.as_str()])
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status()
@@ -142,8 +144,7 @@ fn wipe_connector_keychain(report: &mut Report) {
                     break;
                 }
             }
-        }
-        if !ok {
+        } else {
             report.failed.push(format!("keychain {acct}"));
         }
     }
@@ -159,6 +160,8 @@ pub enum Refusal {
     NoDataDir,
     /// Something still listened on the port after our daemon was stopped: nothing was deleted.
     StillRunning,
+    /// The Keychain could not be listed (locked): nothing was stopped or deleted.
+    KeychainLocked,
 }
 
 fn refusal_text(r: &Refusal) -> String {
@@ -166,6 +169,7 @@ fn refusal_text(r: &Refusal) -> String {
         Refusal::ForeignDaemon => "foreign-daemon".into(),
         Refusal::NoDataDir => "no-data-dir".into(),
         Refusal::StillRunning => "still-running".into(),
+        Refusal::KeychainLocked => "keychain-locked".into(),
     }
 }
 
@@ -193,6 +197,7 @@ fn run(app: &tauri::AppHandle) -> Result<Report, Refusal> {
     if !app.state::<sidecar::Sidecar>().is_running() && sidecar::daemon_listening(Duration::from_millis(300)) {
         return Err(Refusal::ForeignDaemon);
     }
+    let accounts = list_connector_keychain().ok_or(Refusal::KeychainLocked)?;
     // Stops the supervisor too, so the daemon is not restarted while its files go. A supervisor
     // caught between its check and a spawn may still start one (adopt() kills it): wait until the
     // supervisor thread has ended (its longest back-off is 30 s) and nothing listens on the port,
@@ -208,7 +213,7 @@ fn run(app: &tauri::AppHandle) -> Result<Report, Refusal> {
     }
 
     let mut report = Report::default();
-    wipe_connector_keychain(&mut report);
+    wipe_connector_keychain(&accounts, &mut report);
     wipe_data_dir(&dir, &mut report);
     if let Some(h) = home.as_deref() {
         let plist = login_item::plist_path(h);
@@ -241,36 +246,44 @@ pub async fn reset_engine(app: tauri::AppHandle, window: tauri::Window) -> Resul
             }
             // The page clears localStorage and calls finish_reset right away. If it never does
             // (window closed or reloaded), restart anyway: the daemon is stopped for good.
-            let later = app.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs(5));
-                later.request_restart();
-            });
+            restart_soon(&app, 5);
             Ok(report)
         }
         Ok(Err(r)) => {
             if r == Refusal::StillRunning {
-                app.request_restart();
+                restart_soon(&app, 3);
             }
             Err(refusal_text(&r))
         }
         Err(e) => {
-            // run() panicked, perhaps after stopping the daemon: start over in a fresh process.
+            // run() panicked, perhaps after stopping the daemon: start over in a fresh process,
+            // after the page has had time to say so.
             eprintln!("[reset] failed: {e}");
-            app.request_restart();
+            restart_soon(&app, 3);
             Err("failed".into())
         }
     }
 }
 
+/// Restart the app after `secs`, off the calling thread (the IPC reply goes out first).
+fn restart_soon(app: &tauri::AppHandle, secs: u64) {
+    let later = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(secs));
+        later.request_restart();
+    });
+}
+
 /// Step 2, after the page cleared its localStorage: restart into a fresh app (new daemon,
-/// onboarding). Settings window only; does nothing else.
+/// onboarding). Settings window only; does nothing else. The restart waits a moment: WebKit
+/// writes the cleared storage to disk asynchronously and has no completion signal through Tauri
+/// (unproven on macOS how long it needs; part of Lior's demo).
 #[tauri::command]
 pub fn finish_reset(app: tauri::AppHandle, window: tauri::Window) -> Result<(), String> {
     if window.label() != "settings" {
         return Err("not allowed".into());
     }
-    app.request_restart();
+    restart_soon(&app, 2);
     Ok(())
 }
 

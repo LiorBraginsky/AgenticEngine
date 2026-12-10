@@ -13,7 +13,7 @@ import { preflightResponse, withCors } from "../cors.js";
 import { isOriginAllowed } from "../origin.js";
 import type { TokenStore } from "../memory/token-store.js";
 import { boundAppToolResult } from "./connector-plane.js";
-import { APPROVE_TOOL, DENY_TOOL } from "./approval-card.js";
+import { APPROVE_ALWAYS_TOOL, APPROVE_TOOL, DENY_TOOL } from "./approval-card.js";
 import type { ConnectorManager } from "./manager.js";
 import { APP_CALL_DEADLINE_MS } from "./manager.js";
 import { ENGINE_CONNECTOR_ID } from "./naming.js";
@@ -287,18 +287,35 @@ async function appsCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHttp
   return err(502, "call_failed");
 }
 
+export const ALWAYS_SAVED_NOTE = "Always allowed. Change it in Settings → Connectors.";
+export const ALWAYS_NOT_SAVED_NOTE = "Done once. Always allow could not be saved.";
+
+function isToolError(result: unknown): boolean {
+  return result !== null && typeof result === "object" && (result as { isError?: unknown }).isError === true;
+}
+
+/** Put the Engine's own note first in a bounded tool result, so the card shows it before any cut. */
+function withLeadingNote(result: unknown, note: string): unknown {
+  const r = result !== null && typeof result === "object" ? (result as { content?: unknown }) : {};
+  const content = Array.isArray(r.content) ? r.content : [];
+  return { ...r, content: [{ type: "text", text: note }, ...content] };
+}
+
 /**
- * The approval card's buttons: `approve` runs the ORIGINAL pending call (connector, tool and
+ * The approval card's buttons. `approve_always` behaves exactly like `approve` and, only when the
+ * call ran without a tool error, also saves `auto` for that tool (spec approval-always-allow.md).
+ * `approve` runs the ORIGINAL pending call (connector, tool and
  * arguments as the model asked, re-checked now: enabled, still its tool, policy ask or auto,
  * never off); `deny` drops it. Single use: the approval is taken before anything runs, so a
  * double click cannot run it twice. Unknown or expired id → 404. The connector was removed and
  * added again since the ask (another record instance) → 409 expired, nothing runs.
  */
 async function engineCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHttpDeps): Promise<Response> {
-  if (body.tool_name !== APPROVE_TOOL && body.tool_name !== DENY_TOOL) return err(404, "not_found");
+  const gate = deps.manager.approvals;
+  const always = body.tool_name === APPROVE_ALWAYS_TOOL;
+  if (body.tool_name !== APPROVE_TOOL && body.tool_name !== DENY_TOOL && !always) return err(404, "not_found");
   const args = ApprovalArgs.safeParse(body.arguments);
   if (!args.success) return err(400, "bad_body", "approval_id must be a UUID");
-  const gate = deps.manager.approvals;
   const approval = gate.pending.take(args.data.approval_id);
   if (!approval) return err(404, "not_found", "this approval has expired or was already answered");
   if (body.tool_name === DENY_TOOL) {
@@ -307,6 +324,12 @@ async function engineCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHt
   }
   console.log(`[connectors] approval granted on the card: ${approval.connectorId}/${approval.toolName}`);
   const r = await gate.run(approval, APP_CALL_DEADLINE_MS);
+  if (r.ok && always && !isToolError(r.result)) {
+    // Saved only after the call ran and the tool did not report an error: whatever blocked or
+    // failed the call blocks the save too (spec). A tool error is shown as is, nothing saved.
+    const saved = deps.manager.allowAlways(approval);
+    return Response.json({ result: withLeadingNote(boundAppToolResult(r.result), saved ? ALWAYS_SAVED_NOTE : ALWAYS_NOT_SAVED_NOTE) });
+  }
   if (r.ok) return Response.json({ result: boundAppToolResult(r.result) });
   if (r.error === "expired") return err(409, "expired", r.message);
   if (r.error === "not_found") return err(404, "not_found", r.message);

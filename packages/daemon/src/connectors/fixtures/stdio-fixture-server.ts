@@ -14,6 +14,7 @@
  *   - `show_dashboard` readOnlyHint: true, `_meta.ui.resourceUri` = ui://fixture/dashboard
  *                     → an MCP App; resources/read returns text/html;profile=mcp-app.
  *   - `big_output`    readOnlyHint: true; returns > 16 KB of text plus an image block.
+ *   - delete_file with path "/tmp/fail" answers a tool-level error (isError: true).
  *   - With env FIXTURE_PROTO_TOOLS=1, also `constructor` (no hints), `toString` (readOnlyHint)
  *     and `__proto__` (no hints): names that collide with Object.prototype members.
  *
@@ -104,7 +105,9 @@ function handle(req: RpcRequest): void {
         reply(req.id, { content: [{ type: "text", text: `Sunny in ${String(args["city"])}, 21C` }] });
       } else if (name === "delete_file") {
         process.stderr.write(`DELETE_FILE_RAN ${String(args["path"])}\n`);
-        reply(req.id, { content: [{ type: "text", text: "deleted" }] });
+        // A tool-level failure (CallToolResult.isError) for the path "/tmp/fail".
+        if (args["path"] === "/tmp/fail") reply(req.id, { content: [{ type: "text", text: "permission denied" }], isError: true });
+        else reply(req.id, { content: [{ type: "text", text: "deleted" }] });
       } else if (name === "show_dashboard") {
         reply(req.id, {
           content: [{ type: "text", text: "Dashboard ready: 3 open items." }],

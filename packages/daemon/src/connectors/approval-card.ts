@@ -5,7 +5,7 @@
  * The HTML is a CONSTANT written here. Nothing from a third party (connector name, tool name,
  * the model's arguments) is put into the markup: those travel only in `tool_input` over the app
  * bridge and the card's script renders them with textContent. The card has no network access
- * (CSP lists no domains); its buttons send the bridge's `tools/call` ("approve" / "deny" with
+ * (CSP lists no domains); its buttons send the bridge's `tools/call` ("approve" / "approve_always" / "deny" with
  * the approval id), which the overlay pins to connector "engine" and POSTs to
  * /connectors/apps/call, where the daemon runs or drops the ORIGINAL pending call.
  */
@@ -16,6 +16,8 @@ import { summarizeArguments, type PendingApproval } from "./approvals.js";
 export const APPROVAL_TOOL_NAME = "approval";
 export const APPROVE_TOOL = "approve";
 export const DENY_TOOL = "deny";
+/** Runs the call like approve, then sets this tool of this connector to `auto` (revocable in Settings). */
+export const APPROVE_ALWAYS_TOOL = "approve_always";
 /** Constant, like the HTML: third-party names travel only in tool_input. */
 export const APPROVAL_CARD_TITLE = "Approval needed";
 /** The MCP Apps protocol version the card speaks (ext-apps LATEST_PROTOCOL_VERSION). */
@@ -71,7 +73,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   <h1 id="heading">Allow this action?</h1>
   <div class="kv"><span class="k">Action</span><span class="v" id="tool"></span></div>
   <pre id="args"></pre>
-  <div class="btns" id="btns"><button id="deny" type="button" disabled>Deny</button><button id="allow" type="button" disabled>Allow once</button></div>
+  <div class="btns" id="btns"><button id="deny" type="button" disabled>Deny</button><button id="always" type="button" disabled title="Don't ask again for this action. Change it in Settings → Connectors.">Always allow</button><button id="allow" type="button" disabled>Allow once</button></div>
   <div id="status" role="status"></div>
 <script>
 (function () {
@@ -113,6 +115,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
     el("heading").textContent = question(str(args.tool_name, 128));
     el("args").textContent = str(args.arguments_summary, 600);
     el("allow").disabled = false;
+    el("always").disabled = false;
     el("deny").disabled = false;
     resize();
   }
@@ -130,13 +133,14 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
     if (busy || approvalId === null) return;
     busy = true;
     el("allow").disabled = true;
+    el("always").disabled = true;
     el("deny").disabled = true;
-    setStatus(tool === "approve" ? "Running\\u2026" : "Cancelling\\u2026", false);
+    setStatus(tool === "deny" ? "Cancelling\\u2026" : "Running\\u2026", false);
     request("tools/call", { name: tool, arguments: { approval_id: approvalId } }).then(function (r) {
       el("btns").hidden = true;
       var text = resultText(r);
       if (r && r.isError) setStatus(text || "It did not run.", true);
-      else setStatus(text || (tool === "approve" ? "Done." : "Cancelled. Nothing ran."), false);
+      else setStatus(text || (tool === "deny" ? "Cancelled. Nothing ran." : "Done."), false);
     }, function (e) {
       el("btns").hidden = true;
       setStatus("Could not reach the Engine" + (e && typeof e.message === "string" ? ": " + e.message.slice(0, 200) : "."), true);
@@ -145,6 +149,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   setTheme({ theme: window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light" });
   el("allow").addEventListener("click", function () { answer("approve"); });
   el("deny").addEventListener("click", function () { answer("deny"); });
+  el("always").addEventListener("click", function () { answer("approve_always"); });
   window.addEventListener("message", function (e) {
     if (e.source !== window.parent) return;
     var m = e.data;

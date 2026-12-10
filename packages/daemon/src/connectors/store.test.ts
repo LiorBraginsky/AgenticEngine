@@ -259,3 +259,30 @@ test("the Engine's own connector id is reserved: never derived, and a hand-edite
     err.mockRestore();
   }
 });
+
+// "Always allow" (spec approval-always-allow.md) writes through update(): own keys; a failed write is undone.
+test("update: a tool key is an own property (even __proto__) and the others stay", async () => {
+  const store = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets() });
+  const r = await store.add({ name: "Fixture", transport: { type: "stdio", command: "node" } });
+  if (!r.ok) throw new Error("add failed");
+  store.update(r.record.id, { tools: { other: "off" } });
+  store.update(r.record.id, { tools: { ["__proto__"]: "auto" } });
+  store.update(r.record.id, { tools: { delete_file: "auto" } });
+  expect(Object.hasOwn(store.get(r.record.id)!.tools, "__proto__")).toBe(true);
+  const again = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets() }).get(r.record.id)!;
+  // The loader's schema drops a "__proto__" key: after a restart that tool asks again (fail-safe).
+  expect(Object.hasOwn(again.tools, "__proto__")).toBe(false);
+  expect(again.tools["delete_file"]).toBe("auto");
+  expect(again.tools["other"]).toBe("off");
+});
+
+test("update: a failed file write leaves memory as it was and throws", async () => {
+  const store = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets() });
+  const r = await store.add({ name: "Fixture", transport: { type: "stdio", command: "node" } });
+  if (!r.ok) throw new Error("add failed");
+  rmSync(dir, { recursive: true, force: true }); // the next write cannot create its temp file
+  expect(() => store.update(r.record.id, { enabled: false, tools: { delete_file: "auto" } })).toThrow();
+  const rec = store.get(r.record.id)!;
+  expect(Object.hasOwn(rec.tools, "delete_file")).toBe(false);
+  expect(rec.enabled).toBe(r.record.enabled);
+});

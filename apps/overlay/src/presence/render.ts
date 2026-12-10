@@ -121,14 +121,13 @@ function upgradeOrb(orb: HTMLElement, initial: PresenceView["state"], onStop: ()
 }
 
 /**
- * After the GPU orb stops on its own (the GPU dropped the context on sleep or a GPU switch, or
- * the canvas sat detached), the presence tries it again on its next update while on screen,
- * at least GL_RETRY_MS after the stop. Once MAX_GL_LOSSES stops fall within GL_LOSS_WINDOW_MS
- * it stays on the CSS orb until they age out of the window or the look changes.
+ * When an orb is on the CSS fallback but could be on the GPU (the GPU dropped the context on
+ * sleep or a GPU switch, the canvas sat detached, or Reduce motion was turned off), the
+ * presence tries the GPU orb again on a later update while on screen. Each failure doubles the
+ * wait, from GL_RETRY_MIN_MS up to GL_RETRY_MAX_MS; a new look starts over.
  */
-const GL_RETRY_MS = 1_000;
-const MAX_GL_LOSSES = 3;
-const GL_LOSS_WINDOW_MS = 60_000;
+const GL_RETRY_MIN_MS = 1_000;
+const GL_RETRY_MAX_MS = 60_000;
 
 export interface PresenceHandle {
   readonly el: HTMLElement;
@@ -166,34 +165,39 @@ export function mountPresence(
   let orbGl: GlOrbHandle | null = null;
   let lastState: PresenceView["state"] = initialState;
   let lastLevel = 0;
-  let losses: number[] = []; // times the GPU orb stopped on its own (context lost, detached)
   let destroyed = false;
   const clock = (): number => Date.now();
+  let retryAt = 0; // no GPU attempt before this time
+  let retryWait = GL_RETRY_MIN_MS;
+  const backOff = (): void => {
+    retryAt = clock() + retryWait;
+    retryWait = Math.min(GL_RETRY_MAX_MS, retryWait * 2);
+  };
+
+  /** Puts the GPU orb on the current CSS orb (kept as is, so its animation doesn't restart). */
+  const tryGl = (orb: HTMLElement): void => {
+    orbGl = upgradeOrb(orb, lastState, () => {
+      orbGl = null; // stopped on its own: the CSS orb shows; retryGl() tries again later
+      backOff();
+    });
+    if (orbGl === null) backOff();
+    else orbGl.setLevel(lastLevel);
+  };
 
   const mountOrb = (): void => {
     if (destroyed) return;
     const orb = buildOrb();
     visual.replaceChildren(orb);
-    orbGl = upgradeOrb(orb, lastState, () => {
-      // The CSS orb shows now; retryGl() brings the GPU orb back on a later update.
-      orbGl = null;
-      losses.push(clock());
-    });
-    // A retry that could not get the GPU counts as a loss too, so retries stay bounded.
-    if (orbGl === null && losses.length > 0) losses.push(clock());
-    orbGl?.setLevel(lastLevel);
+    tryGl(orb);
   };
 
-  /** Back to the GPU orb after a loss, once this presence is on screen and updating again. */
+  /** Back to the GPU orb when it could be there, once due and this presence is on screen. */
   const retryGl = (): void => {
-    if (destroyed || orbGl !== null || losses.length === 0 || !el.isConnected || el.dataset.mode !== "orb") return;
-    // On screen means connected and not inside a hidden strip or pill.
-    if (el.closest("[hidden]") !== null || prefersReducedMotion()) return;
-    const t = clock();
-    if (t - losses[losses.length - 1]! < GL_RETRY_MS) return;
-    losses = losses.filter((x) => t - x < GL_LOSS_WINDOW_MS);
-    if (losses.length >= MAX_GL_LOSSES) return;
-    mountOrb();
+    if (destroyed || orbGl !== null || clock() < retryAt || el.dataset.mode !== "orb") return;
+    // On screen: connected and not inside a hidden strip or pill.
+    if (!el.isConnected || el.closest("[hidden]") !== null || prefersReducedMotion()) return;
+    const orb = visual.querySelector<HTMLElement>(".presence-orb");
+    if (orb !== null) tryGl(orb);
   };
 
   const setPref = (p: PresencePref): void => {
@@ -210,7 +214,8 @@ export function mountPresence(
     }
     orbGl?.destroy();
     orbGl = null;
-    losses = [];
+    retryAt = 0;
+    retryWait = GL_RETRY_MIN_MS;
     if (p.mode === "orb") mountOrb();
     else if (p.mode === "character") visual.replaceChildren(CHARACTER_BUILDERS[p.character]());
     else visual.replaceChildren(); // voice-only: nothing on screen (ADR-0023 §1)

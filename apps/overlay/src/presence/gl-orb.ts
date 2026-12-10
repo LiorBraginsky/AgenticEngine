@@ -183,6 +183,11 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
       return;
     }
     detachedSince = undefined;
+    // Calm and drawn recently: wait for the next frame before touching layout or the GPU.
+    if (level < 0.01 && now() - lastDraw < CALM_FRAME_MS - 1) {
+      schedule(true);
+      return;
+    }
     const cssW = canvas.clientWidth;
     const cssH = canvas.clientHeight;
     // Hidden page, or a hidden ancestor (display:none strip or pill): nothing to draw, and the
@@ -195,7 +200,6 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
     }
     schedule(true);
     const t = now();
-    if (level < 0.01 && t - lastDraw < CALM_FRAME_MS - 1) return;
     lastDraw = t;
     look = approachLook(look, target, Math.min(0.05, (t - last) / 1000));
     last = t;

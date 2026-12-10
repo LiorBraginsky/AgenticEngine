@@ -76,35 +76,42 @@ test("after the GPU drops the context the CSS orb shows, then the GPU orb return
   }
 });
 
-test("repeated losses within a minute leave it on the CSS orb", () => {
+test("repeated losses back off: each retry waits twice as long", () => {
   let now = 50_000;
   const clock = spyOn(Date, "now").mockImplementation(() => now);
   try {
     const t = mount();
-    for (let i = 0; i < 3; i++) {
-      t.gpu()?.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
-      now += 1_100;
-      t.h.update({ state: i % 2 === 0 ? "listening" : "idle", label: "", elapsedMs: 0 });
-    }
-    expect(t.gpu()).toBeNull();
+    const lose = () => t.gpu()!.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
+    lose(); // wait 1 s
+    now += 1_100;
+    t.h.update({ state: "listening", label: "", elapsedMs: 0 });
+    lose(); // wait 2 s
+    now += 2_100;
+    t.h.update({ state: "idle", label: "", elapsedMs: 0 });
+    lose(); // wait 4 s
+    now += 2_100;
+    t.h.update({ state: "listening", label: "", elapsedMs: 0 });
+    expect(t.gpu()).toBeNull(); // not yet
+    now += 2_000;
+    t.h.update({ state: "idle", label: "", elapsedMs: 0 });
+    expect(t.gpu()).not.toBeNull();
     t.h.destroy();
   } finally {
     clock.mockRestore();
   }
 });
 
-test("a settings echo of the same orb after GPU losses does not reset the loss budget", () => {
+test("a settings echo of the same orb keeps the back-off (no fresh context per echo)", () => {
   let now = 90_000;
   const clock = spyOn(Date, "now").mockImplementation(() => now);
   try {
     const t = mount();
-    for (let i = 0; i < 3; i++) {
-      t.gpu()?.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
-      now += 1_100;
-      t.h.setPref(ORB); // echo
-      t.h.update({ state: i % 2 === 0 ? "listening" : "idle", label: "", elapsedMs: 0 });
-    }
-    expect(t.gpu()).toBeNull();
+    t.gpu()!.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
+    t.h.setPref(ORB); // echo right after the loss
+    expect(t.gpu()).toBeNull(); // still waiting out the back-off
+    now += 1_100;
+    t.h.update({ state: "listening", label: "", elapsedMs: 0 });
+    expect(t.gpu()).not.toBeNull();
     t.h.destroy();
   } finally {
     clock.mockRestore();
@@ -153,6 +160,23 @@ test("a lost GPU orb inside a hidden strip waits until the strip is shown to ret
     t.host.hidden = false;
     t.h.update({ state: "listening", label: "", elapsedMs: 0 });
     expect(t.gpu()).not.toBeNull();
+    t.h.destroy();
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test("a retry keeps the CSS orb element, so its animation doesn't restart", () => {
+  let now = 400_000;
+  const clock = spyOn(Date, "now").mockImplementation(() => now);
+  try {
+    const t = mount();
+    const orb = t.host.querySelector(".presence-orb");
+    t.gpu()!.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
+    now += 1_100;
+    t.h.update({ state: "listening", label: "", elapsedMs: 0 });
+    expect(t.gpu()).not.toBeNull();
+    expect(t.host.querySelector(".presence-orb")).toBe(orb);
     t.h.destroy();
   } finally {
     clock.mockRestore();

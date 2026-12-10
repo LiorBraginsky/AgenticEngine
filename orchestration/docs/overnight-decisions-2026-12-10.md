@@ -204,6 +204,7 @@ https://claude.ai/artifact/NXwiKQ91ib3ALaNT1ahX9b (Lior picks the character styl
      (not measured; a visible orb draws ~30 fps when calm, every frame only with a voice level,
      a check twice a second while hidden).
   5. Close and reopen the lid (sleep): after you summon Engine again the swirling orb comes back
-     (after a lost GPU context it retries on the next update while on screen).
+     (after a lost GPU context it retries on a later update while on screen, waiting 1 s, then
+     2, 4 … up to 60 s after each failure).
   6. Look = Voice only: the pill has no mic icon; the wave leads.
   7. System Settings → Accessibility → Reduce motion: the orb falls back to the calm CSS orb.

@@ -30,6 +30,12 @@ struct MuteItem(std::sync::Mutex<Option<CheckMenuItem<tauri::Wry>>>);
 /// by other apps, "M" for mute. It does exactly what the tray item does.
 const MUTE_SHORTCUT: &str = "Control+Alt+M";
 
+/// voice: quick voice. Option+Shift+Space on macOS (Alt+Shift+Space elsewhere): next to the
+/// palette's Cmd+Shift+Space, and not Control+Option+Space, which macOS uses to switch the
+/// keyboard input source. The main window becomes a small top-right pill and a voice
+/// conversation starts; pressing it again ends it (src/voice/quick-voice.ts owns the logic).
+const VOICE_SHORTCUT: &str = "Alt+Shift+Space";
+
 /// One place that sets the mute state: the tray click passes the item's new check state, the
 /// hotkey passes None (toggle). The webview gets "voice-mute" (bool) and closes or reopens the mic.
 fn set_voice_mute(app: &tauri::AppHandle, checked: Option<bool>) {
@@ -189,6 +195,8 @@ pub fn run() {
                 let trigger = shortcut.clone();
                 let mute_shortcut: Shortcut = MUTE_SHORTCUT.parse().expect("valid accelerator string");
                 let mute_trigger = mute_shortcut.clone();
+                let voice_shortcut: Shortcut = VOICE_SHORTCUT.parse().expect("valid accelerator string");
+                let voice_trigger = voice_shortcut.clone();
                 app.handle().plugin(
                     tauri_plugin_global_shortcut::Builder::new()
                         .with_handler(move |app, sc, event| {
@@ -214,10 +222,15 @@ pub fn run() {
                                         }
                                         let _ = win.show();
                                         let _ = win.set_focus();
+                                        // The quick-voice pill grows back into the palette.
+                                        let _ = win.emit("panel-shown", ());
                                     }
                                 }
                             } else if sc == &mute_trigger {
                                 set_voice_mute(app, None);
+                            } else if sc == &voice_trigger {
+                                // No show/focus here: the webview sizes and shows the pill itself.
+                                let _ = app.emit_to("main", "voice-hotkey", ());
                             }
                         })
                         .build(),
@@ -226,6 +239,10 @@ pub fn run() {
                 // Another app may own the mute combo: the tray item still works, so do not fail.
                 if let Err(e) = app.global_shortcut().register(mute_shortcut) {
                     eprintln!("[voice] mute shortcut {MUTE_SHORTCUT} not registered: {e}");
+                }
+                // Same for quick voice: the palette's mic button still starts voice.
+                if let Err(e) = app.global_shortcut().register(voice_shortcut) {
+                    eprintln!("[voice] quick voice shortcut {VOICE_SHORTCUT} not registered: {e}");
                 }
             }
 

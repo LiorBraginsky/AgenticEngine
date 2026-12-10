@@ -2,6 +2,7 @@
  * Dev-only UI gallery (ui-gallery.html): renders one overlay state with fake data so the
  * look can be checked in a browser and screenshotted without Tauri or the daemon.
  *   ?view=panel&look=orb|ember|bit|voice-only&text=…&ask=1&answer=0&keys=ArrowDown,cmdk
+ *   ?view=pill&look=…&state=listening|speaking|loading|muted|error&detail=…
  *   ?view=widget&state=thinking|working|listening|speaking|attention|answer|conversation|app|error|onboarding-0..2
  */
 import { mountPresence } from "./presence/render.js";
@@ -12,6 +13,8 @@ import { renderStatus } from "./widgets/status.js";
 import { renderOnboarding } from "./onboarding/onboarding.js";
 import { mountApp } from "./apps/app-host.js";
 import { createPalette } from "./palette/palette.js";
+import { createPillView } from "./voice/pill-view.js";
+import type { VoiceIndicatorState } from "./voice/voice-controller.js";
 
 const params = new URLSearchParams(location.search);
 const root = document.getElementById("gallery-root");
@@ -34,7 +37,22 @@ function el(tag: string, attrs: Record<string, string> = {}): HTMLElement {
 
 const pref = lookPref(params.get("look"));
 
-if (params.get("view") === "panel") {
+const PILL_STATES: readonly VoiceIndicatorState[] = ["loading", "listening", "hearing", "thinking", "speaking", "muted", "error"];
+
+if (params.get("view") === "pill") {
+  // The quick-voice pill as the main window shows it (232×48, quick-voice.ts PILL_*).
+  const frame = el("div", { class: "g-pill-frame" });
+  root.appendChild(frame);
+  const pill = createPillView(frame, pref, () => {});
+  const raw = params.get("state") ?? "listening";
+  const state = PILL_STATES.find((s) => s === raw) ?? "listening";
+  pill.setState(state, params.get("detail") ?? undefined);
+  const presence = state === "speaking" ? "speak-start" : state === "muted" || state === "error" ? undefined : "listen-start";
+  if (presence !== undefined) {
+    const now = Date.now();
+    pill.presence.update(presenceView(reducePresence(initialPresence(now), { type: presence }, now), now));
+  }
+} else if (params.get("view") === "panel") {
   // The palette as main.ts builds it, with fake Engine replies.
   const frame = el("div", { class: "g-panel-frame" });
   root.appendChild(frame);

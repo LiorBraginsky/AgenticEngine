@@ -33,3 +33,43 @@ body {
 #voice-toggle[aria-pressed="true"] { background: rgb(var(--ui-accent)); }
 #voice-state { opacity: 0.7; }
 #voice-state[data-state="error"] { color: #ffb4b4; opacity: 1; }
+
+/* voice: the quick-voice pill (src/voice/quick-voice-mount.ts). The second hotkey shrinks this
+   window to a small pill in the top-right corner: presence + one line of state + end button. */
+:root[data-layout="pill"] #palette-host { display: none; }
+#voice-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 0 8px 0 14px;
+  color: var(--ui-fg);
+  font-size: 13px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#voice-pill[hidden] { display: none; }
+#voice-pill .vp-presence { display: flex; align-items: center; justify-content: center; width: 26px; flex: none; }
+#voice-pill .vp-presence .presence { --p-size: 24px; }
+#voice-pill .vp-presence .presence-label { display: none; }
+/* Voice-only presence draws nothing: a mic glyph stands in so the pill still says "mic on". */
+#voice-pill .vp-mic { display: none; flex: none; font-size: 14px; }
+#voice-pill:has(.presence[data-mode="voice-only"]) .vp-presence { display: none; }
+#voice-pill:has(.presence[data-mode="voice-only"]) .vp-mic { display: inline; }
+#voice-pill .vp-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#voice-pill[data-state="error"] .vp-label { color: #ffb4b4; }
+#voice-pill .vp-stop {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  background: var(--ui-glass-strong);
+  color: var(--ui-fg-muted);
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 24px;
+}
+#voice-pill .vp-stop:hover { color: var(--ui-fg); }

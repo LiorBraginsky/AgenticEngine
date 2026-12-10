@@ -40,7 +40,7 @@ import { EV_USAGE_CHOSEN, parseUsage } from "./onboarding/usage.js";
 import { languageFromLocale } from "./onboarding/language.js";
 import { loadSettings } from "./settings/api.js";
 import { backoffCeilingMs } from "./ws/backoff.js";
-import { DEFAULT_USAGE } from "./settings/types.js";
+import { DEFAULT_USAGE, type VoiceLanguage } from "./settings/types.js";
 
 // Event channel names — shared contract between main.ts and widget.ts.
 // (Intra-app only; NOT part of the frozen wire protocol.)
@@ -390,6 +390,9 @@ document.addEventListener("keydown", (e: KeyboardEvent) => {
 
 // ── First run ──────────────────────────────────────────────────────────────
 // Shown once, centred, in this window (it already has show/position/size rights).
+/** The language the onboarding step already handed to main (written at once). */
+let languageSent: VoiceLanguage | undefined;
+
 /** Save the current choice and never show onboarding again. */
 function completeOnboarding(): void {
   presencePref = setPresencePref(localStorage, presencePref);
@@ -398,8 +401,11 @@ function completeOnboarding(): void {
   void emit(EV_PRESENCE_PREF, presencePref);
   // Only what the user picked or changed: main owns settings writes and re-binds hotkeys.
   const r = onboarding?.result();
-  if (r !== undefined && (r.usage !== undefined || r.hotkeys !== undefined || r.language !== undefined)) {
-    emitTo("main", EV_USAGE_CHOSEN, { usage: r.usage, hotkeys: r.hotkeys, language: r.language }).catch(() => {/* ignore */});
+  // A language already handed over on its step is not sent again: re-applying it at Start would
+  // undo a voice model changed in Settings meanwhile.
+  const language = r?.language !== languageSent ? r?.language : undefined;
+  if (r !== undefined && (r.usage !== undefined || r.hotkeys !== undefined || language !== undefined)) {
+    emitTo("main", EV_USAGE_CHOSEN, { usage: r.usage, hotkeys: r.hotkeys, language }).catch(() => {/* ignore */});
   }
 }
 
@@ -452,6 +458,8 @@ async function showOnboarding(): Promise<void> {
     // Store the language now, not at Start: the Engine downloads its voice models on save, so
     // they arrive while the user is still on the next steps. Start sends it again (no change).
     onLanguage: (language) => {
+      if (language === languageSent) return;
+      languageSent = language;
       emitTo("main", EV_USAGE_CHOSEN, { language }).catch(() => {/* ignore */});
     },
     // Finish like Start, then main opens Settings on its quick-setup card.

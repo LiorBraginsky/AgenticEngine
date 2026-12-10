@@ -5,8 +5,9 @@
  * (`.bad-<ts>`) and the store starts empty. Bounded: at most MAX_NOTES notes of MAX_NOTE_CHARS.
  *
  * The example server is a stdio child that gets only PATH, HOME, TMPDIR and LANG (manager.ts),
- * so the path is injected: tests pass a temp file, production resolves it from the env with
- * `defaultNotesPath` (AGENTIC_DATA_DIR if set, else ~/.agentic-engine, as the daemon does).
+ * so the path is injected: tests pass a temp file, production resolves it with `defaultNotesPath`.
+ * The child does NOT receive AGENTIC_DATA_DIR, so in practice that is $HOME/.agentic-engine even
+ * when the daemon runs on a custom data dir (logged in overnight-decisions-2026-12-10-connectors.md).
  * Everything is synchronous, so the one server process never interleaves two writes.
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -41,11 +42,14 @@ export class NotesStore {
   /** All notes, oldest first. Reads the file each time (it is small and bounded). */
   list(): Note[] {
     if (!existsSync(this.path)) return [];
+    // An I/O error (permissions, too many open files) throws to the caller as a tool error and
+    // leaves the file alone; only content that does not parse is moved aside.
+    const raw = readFileSync(this.path, "utf8");
     try {
-      const parsed = NotesFile.safeParse(JSON.parse(readFileSync(this.path, "utf8")));
+      const parsed = NotesFile.safeParse(JSON.parse(raw));
       if (parsed.success) return parsed.data.notes;
     } catch {
-      // fall through to quarantine
+      // not JSON: fall through to quarantine
     }
     const bad = `${this.path}.bad-${Date.now()}`;
     try {

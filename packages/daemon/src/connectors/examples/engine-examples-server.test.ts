@@ -5,7 +5,7 @@
  * error, malformed JSON, timeout).
  */
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EXAMPLE_TOOLS, ExampleState } from "./engine-examples-server.js";
@@ -106,6 +106,15 @@ test("notes: a corrupt file is moved aside and the store starts empty", async ()
     // and it keeps working afterwards
     expect(notesOf(await call(state, "add_note", { text: "fresh" })).map((n) => n.text)).toEqual(["fresh"]);
   }
+});
+
+test("notes: an I/O error while reading throws and leaves the file where it is (only unparsable content is moved aside)", () => {
+  const path = tempNotesPath();
+  mkdirSync(path, { recursive: true }); // notes.json is a directory: readFileSync fails with EISDIR
+  const store = new NotesStore(path);
+  expect(() => store.list()).toThrow();
+  expect(statSync(path).isDirectory()).toBe(true);
+  expect(readdirSync(join(path, "..")).filter((f) => f.includes(".bad-"))).toEqual([]);
 });
 
 test("notes: argument limits and the note cap are clear error results", async () => {

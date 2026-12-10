@@ -370,3 +370,30 @@ test("the user clicks Deny on the consent page: the callback says cancelled, the
   expect(mock.seen.grants).toEqual([]);
   expect(await check(api, id)).toMatchObject({ status: "needs_auth" });
 });
+
+test("Check again while the user is on the consent page does not break the sign-in", async () => {
+  const mock = mockProvider("dcr-public");
+  const { api } = await boot();
+  const id = await addRemote(api, mock.url);
+  await check(api, id);
+  const start = await api(`/connectors/${id}/oauth/start`, { method: "POST" });
+  const { authorization_url } = (await start.json()) as { authorization_url: string };
+  expect(await check(api, id)).toMatchObject({ status: "needs_auth" }); // clicked while signing in
+  const signIn = await browserSignIn(authorization_url);
+  expect(signIn.status).toBe(200);
+  expect(await check(api, id)).toMatchObject({ status: "ready" });
+});
+
+test("a refused access token (Authorization header, e.g. a GitHub PAT) is error key_rejected, not needs_auth / Sign in", async () => {
+  const mock = mockProvider("no-dcr");
+  const { api } = await boot();
+  const res = await api("/connectors", {
+    method: "POST",
+    json: { name: "Remote", transport: { type: "http", url: mock.url, headers: { Authorization: "Bearer test-revoked-token" } } },
+  });
+  const id = ((await res.json()) as { connector: View }).connector.id;
+  const v = await check(api, id);
+  expect(v).toMatchObject({ status: "error", error_kind: "key_rejected" });
+  const list = (await (await api("/connectors")).json()) as { connectors: Array<View & { transport: { oauth?: boolean } }> };
+  expect(list.connectors[0]!.status).not.toBe("needs_auth");
+});

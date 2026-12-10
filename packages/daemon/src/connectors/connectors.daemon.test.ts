@@ -203,6 +203,14 @@ test("add → list (tools appear) → policy → apps/call auto 200 / ask 403 / 
   expect(await (await d.api("/connectors")).json()).toEqual({ connectors: [] });
 });
 
+test("the daemon's HTTP idle timeout outlives the slowest route's own deadline (Bun's default 10 s would cut them)", async () => {
+  const { DAEMON_HTTP_IDLE_TIMEOUT_S } = await import("../index.js");
+  const { APP_CALL_DEADLINE_MS, OAUTH_START_DEADLINE_MS } = await import("./manager.js");
+  const { CHECK_DEADLINE_MS } = await import("./http-routes.js");
+  for (const ms of [APP_CALL_DEADLINE_MS, OAUTH_START_DEADLINE_MS, CHECK_DEADLINE_MS]) expect(DAEMON_HTTP_IDLE_TIMEOUT_S * 1000).toBeGreaterThan(ms);
+  expect(DAEMON_HTTP_IDLE_TIMEOUT_S).toBeLessThanOrEqual(255); // Bun's maximum
+});
+
 test("POST /connectors/:id/check reconnects now and returns the view with checked_at; unknown id is 404", async () => {
   const d = await boot();
   const added = await d.api("/connectors", { method: "POST", json: FIXTURE_BODY });

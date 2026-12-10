@@ -90,12 +90,13 @@ export type ConnectorStatus = "disabled" | "idle" | "connecting" | "ready" | "er
  *   not_installed  the command could not be started (npx / uvx / the binary is not on PATH)
  *   missing_secret a key or token the connector needs is not in the Keychain
  *   auth           the server wants a sign-in (or the saved one was rejected)
+ *   key_rejected   the server refused the access token the user gave (an Authorization header)
  *   timeout        no answer within the connect timeout
  *   network        the server could not be reached (DNS, refused, offline)
  *   closed         the server stopped (crashed or exited) after connecting
  *   server         anything else the server or protocol reported
  */
-export type ConnectorErrorKind = "not_installed" | "missing_secret" | "auth" | "timeout" | "network" | "closed" | "server";
+export type ConnectorErrorKind = "not_installed" | "missing_secret" | "auth" | "key_rejected" | "timeout" | "network" | "closed" | "server";
 
 export interface ConnectorToolView {
   name: string;

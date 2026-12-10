@@ -336,7 +336,18 @@ export class ConnectorManager implements ConnectorToolPort {
   async check(id: string): Promise<boolean> {
     const rec = this.store.get(id);
     if (!rec || !rec.enabled || this.closed) return false;
-    await this.disconnect(id);
+    const rt = this.runtimes.get(id);
+    if (rt?.status === "ready" && rt.client) {
+      // Ready: ping it instead of reconnecting, so calls in flight (and a server's own state) live on.
+      const client = rt.client;
+      const alive = await client.ping({ timeout: this.connectTimeout }).then(() => true, () => false);
+      if (alive && this.runtimes.get(id) === rt && rt.client === client) {
+        rt.checkedAt = this.now();
+        return true;
+      }
+    }
+    // A sign-in the user is finishing in the browser stays valid across the reconnect.
+    await this.disconnect(id, { keepOAuthFlows: true });
     return this.ensureConnected(id);
   }
 
@@ -369,7 +380,7 @@ export class ConnectorManager implements ConnectorToolPort {
       rt.error = error;
       rt.errorKind = kind;
       rt.failedAt = this.now();
-      rt.checkedAt = Date.now();
+      rt.checkedAt = this.now();
       delete rt.client;
       delete rt.transport;
       return false;
@@ -399,7 +410,7 @@ export class ConnectorManager implements ConnectorToolPort {
       delete rt.error;
       delete rt.errorKind;
       delete rt.failedAt;
-      rt.checkedAt = Date.now();
+      rt.checkedAt = this.now();
       client.onclose = () => {
         if (this.runtimes.get(rec.id) === rt && rt.client === client) {
           // Backoff like a failed connect, so a crash-looping server is not respawned every turn.
@@ -415,6 +426,10 @@ export class ConnectorManager implements ConnectorToolPort {
         fail("error", "connection closed", "closed");
         dropIfMine();
         return false;
+      }
+      if (isAuthError(err) && rec.transport.type === "http" && Object.keys(rec.transport.headers).some((h) => h.toLowerCase() === "authorization")) {
+        // The user gave a token (e.g. a GitHub PAT): the server refused it. Sign-in cannot fix that.
+        return fail("error", "the server refused the access token", "key_rejected");
       }
       if (isAuthError(err)) {
         this.store.setOAuth(rec.id, true);
@@ -507,8 +522,8 @@ export class ConnectorManager implements ConnectorToolPort {
    * Close the connector's client (kills a stdio child) and drop its pending OAuth flows (a later
    * callback for them fails). Safe to call when not connected.
    */
-  async disconnect(id: string): Promise<void> {
-    this.pendingOAuth.dropFor(id);
+  async disconnect(id: string, opts: { keepOAuthFlows?: boolean } = {}): Promise<void> {
+    if (!opts.keepOAuthFlows) this.pendingOAuth.dropFor(id);
     const rt = this.runtimes.get(id);
     this.runtimes.delete(id);
     if (!rt) return;

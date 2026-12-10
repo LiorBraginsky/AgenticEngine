@@ -31,6 +31,7 @@ export const ERROR_HINTS: Record<string, string> = {
   not_installed: "The command could not be started. Install it (for npx: Node.js, for uvx: uv) and check again.",
   missing_secret: "A key or token for this connector is missing. Remove it and add it again with the key.",
   auth: "Sign in to connect your account.",
+  key_rejected: "The server refused the access token. Remove this connector and add it again with a new token.",
   timeout: "The server did not answer in time. Check again; if it keeps happening, the server may be down.",
   network: "The server could not be reached. Check your internet connection and the server address.",
   closed: "The server stopped after connecting. Check again to restart it.",
@@ -112,6 +113,9 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   });
   let cancelSettle: (() => void) | undefined;
   let settleCount = 0;
+  let destroyed = false;
+  /** The connectors as last shown (the list, or a row re-rendered from a reply). */
+  let shown: ConnectorView[] = [];
 
   // ── Catalog ────────────────────────────────────────────────────────────
   const catalogSection = h("section", "cx-section cx-catalog");
@@ -187,12 +191,14 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   }
 
   async function refresh(): Promise<void> {
+    settleCount = 0;
     if (await reload()) say(list.childElementCount === 0 ? "No connectors yet." : "");
   }
 
   /** Run a mutation, re-list, then report the mutation's outcome. */
   async function mutate<T>(op: () => Promise<ApiResult<T>>, okMessage?: (data: T) => string): Promise<ApiResult<T>> {
     const r = await op();
+    settleCount = 0;
     const listed = await reload();
     if (r.kind !== "ok") say(describeFailure(r), "error");
     else if (listed) say(okMessage !== undefined ? okMessage(r.data) : "");
@@ -204,8 +210,17 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     const r = await updateConnector(api, c.id, patch);
     if (r.kind === "ok") say("");
     else say(describeFailure(r), "error");
-    const row = [...list.children].find((li) => li instanceof HTMLElement && li.dataset.id === c.id);
-    row?.replaceWith(renderConnector(r.kind === "ok" ? r.data : c));
+    replaceRow(r.kind === "ok" ? r.data : c);
+  }
+
+  /** Re-render one connector's row from `v` and keep the summary and the settle loop in step. */
+  function replaceRow(v: ConnectorView): void {
+    if (destroyed) return;
+    const row = [...list.children].find((li) => li instanceof HTMLElement && li.dataset.id === v.id);
+    row?.replaceWith(renderConnector(v));
+    shown = shown.map((x) => (x.id === v.id ? v : x));
+    settleCount = 0; // a user action: the settle budget starts again
+    afterRender();
   }
 
   /** Sign in to an OAuth connector: the daemon returns the URL, the system browser opens it. */
@@ -220,7 +235,14 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   }
 
   function renderList(connectors: ConnectorView[]): void {
+    if (destroyed) return;
+    shown = connectors;
     list.replaceChildren(...connectors.map(renderConnector));
+    afterRender();
+  }
+
+  function afterRender(): void {
+    const connectors = shown;
     summary.textContent = summarize(connectors);
     // Something still connecting (just added, enabled or signed in): look again shortly, a bounded
     // number of times, so the row settles on ready / error without the user re-opening Settings.
@@ -240,13 +262,13 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     btn.disabled = true;
     btn.textContent = "Checking…";
     const r = await checkConnector(api, c.id);
-    const row = [...list.children].find((li) => li instanceof HTMLElement && li.dataset.id === c.id);
+    if (destroyed) return;
     if (r.kind !== "ok") {
       say(describeFailure(r), "error");
-      row?.replaceWith(renderConnector(c));
+      replaceRow(c);
       return;
     }
-    row?.replaceWith(renderConnector(r.data));
+    replaceRow(r.data);
     const v = r.data;
     if (v.status === "ready") say(`${v.name} is working: ${v.tools.length} tool${v.tools.length === 1 ? "" : "s"}.`);
     else if (v.status === "needs_auth") say(`${v.name} needs you to sign in.`, "error");
@@ -561,7 +583,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
 
   return {
     refresh,
-    destroy: () => { cancelSettle?.(); cancelSettle = undefined; root.remove(); },
+    destroy: () => { destroyed = true; cancelSettle?.(); cancelSettle = undefined; root.remove(); },
   };
 }
 

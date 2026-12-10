@@ -291,3 +291,13 @@ test("oauthStartFailure: no dynamic registration ⇒ unsupported with a token hi
   expect(oauthStartFailure(new TypeError("fetch failed"))).toMatchObject({ error: "failed", message: expect.stringContaining("Could not reach") });
   expect(oauthStartFailure(new Error("boom"))).toMatchObject({ error: "failed" });
 });
+
+test("check() on a ready connector pings it and keeps the same server process (calls in flight live on)", async () => {
+  const { m } = await setup();
+  expect(await m.ensureConnected("fixture")).toBe(true);
+  const pid = m.childPid("fixture");
+  expect(pid).not.toBeNull();
+  expect(await m.check("fixture")).toBe(true);
+  expect(m.childPid("fixture")).toBe(pid);
+  expect(isAlive(pid!)).toBe(true);
+});

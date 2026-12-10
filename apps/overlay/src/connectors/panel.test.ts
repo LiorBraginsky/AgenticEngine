@@ -512,3 +512,54 @@ test("destroy cancels a scheduled re-list", async () => {
   panel = undefined;
   expect(settle.queue).toHaveLength(0);
 });
+
+test("Check again that replies \"connecting\" starts the settle loop and updates the summary", async () => {
+  const d = fakeDaemon({ "POST /connectors/weather/check": () => json(200, { connector: { ...weather, status: "connecting" } }) });
+  const settle = manualSettle();
+  d.state.connectors = [{ ...weather, status: "error", error: "x" }];
+  const el = mount(d, { scheduleSettle: settle.schedule });
+  await waitFor(() => el.querySelector(".cx-check") !== null);
+  expect(q(el, ".cx-summary").textContent).toBe("1 not working");
+  q<HTMLButtonElement>(el, ".cx-check").click();
+  await waitFor(() => settle.queue.length === 1);
+  expect(q(el, ".cx-summary").textContent).toBe("1 connecting");
+  d.state.connectors = [weather];
+  settle.runNext();
+  await waitFor(() => q(el, ".cx-state").textContent === "Ready");
+});
+
+test("the settle budget starts again after a user action (a stuck connector does not starve a new one)", async () => {
+  const d = fakeDaemon({ "PATCH /connectors/files": () => json(200, { connector: { ...files, enabled: true, status: "connecting" } }) });
+  const settle = manualSettle();
+  d.state.connectors = [{ ...weather, status: "connecting" }, files];
+  const el = mount(d, { scheduleSettle: settle.schedule });
+  for (let i = 1; i <= 10; i++) {
+    await waitFor(() => settle.queue.length === 1 && d.reqs.filter((r) => r.method === "GET").length === i);
+    settle.runNext();
+  }
+  await waitFor(() => d.reqs.filter((r) => r.method === "GET").length === 11);
+  expect(settle.queue).toHaveLength(0); // budget spent
+  const box = q<HTMLInputElement>(el, '.cx-connector[data-id="files"] .cx-enable');
+  box.checked = true;
+  change(box);
+  await waitFor(() => settle.queue.length === 1); // the user's action restarted it
+});
+
+test("a re-list that resolves after destroy schedules nothing", async () => {
+  let release: (r: Response) => void = () => {};
+  let gets = 0;
+  const d = fakeDaemon({
+    "GET /connectors": () => (++gets === 1 ? json(200, { connectors: [{ ...weather, status: "connecting" }] }) : (new Promise<Response>((r) => { release = r; }) as unknown as Response)),
+  });
+  const settle = manualSettle();
+  mount(d, { scheduleSettle: settle.schedule });
+  await waitFor(() => settle.queue.length === 1);
+  settle.runNext(); // second GET hangs
+  await waitFor(() => gets === 2);
+  panel?.destroy();
+  panel = undefined;
+  release(json(200, { connectors: [{ ...weather, status: "connecting" }] }));
+  await Promise.resolve();
+  await new Promise((r) => setTimeout(r, 0));
+  expect(settle.queue).toHaveLength(0);
+});

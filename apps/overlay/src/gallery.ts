@@ -4,8 +4,8 @@
  *   ?view=panel&look=orb|ember|bit|voice-only&text=…&ask=1&answer=0&keys=ArrowDown,cmdk&theme=light|dark
  *   ?view=pill&look=…&state=listening|hearing|thinking|speaking|loading|muted|error&detail=…&theme=light|dark
  *   ?view=ds&theme=light|dark|system   (redesign v1 tokens + base components)
- *   ?view=widget&theme=light|dark|system&state=thinking|working|listening|speaking|attention|answer|conversation|app|approval|error|cards|onboarding-0..2
- *     (cards = answer, approval, app and error stacked, as board R-WGT)
+ *   ?view=widget&theme=light|dark|system&state=thinking|working|listening|speaking|attention|answer|conversation|app|approval|error|cards|onboarding-0..3
+ *     (cards = answer, approval, app and error stacked, as board R-WGT; onboarding also takes &usage=keyboard|voice|both)
  */
 import { mountPresence } from "./presence/render.js";
 import { BUSY_AFTER_MS, initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
@@ -13,6 +13,7 @@ import type { PresencePref } from "./presence/prefs.js";
 import { renderConversation, type Turn } from "./widgets/conversation.js";
 import { OFFLINE_TITLE, renderStatus } from "./widgets/status.js";
 import { renderOnboarding } from "./onboarding/onboarding.js";
+import { parseUsage } from "./onboarding/usage.js";
 import { mountApp } from "./apps/app-host.js";
 import { createPalette } from "./palette/palette.js";
 import type { CaptionEvent } from "./voice/captions.js";
@@ -211,7 +212,9 @@ if (params.get("view") === "ds") {
     default: {
       const m = /^onboarding-(\d)$/.exec(state);
       show(undefined);
-      renderOnboarding(content, pref, { onDone: () => {}, onSetupThinking: () => {} });
+      // Like the widget: the default until the Engine answers, unless &usage= asks for another.
+      const usage = parseUsage(params.get("usage"));
+      renderOnboarding(content, { presence: pref, ...(usage ? { usage } : {}) }, { onDone: () => {}, onSetupThinking: () => {} });
       const steps = m === null ? 0 : Number(m[1]);
       for (let i = 0; i < steps; i++) content.querySelector<HTMLElement>(".ob-next")?.click();
     }

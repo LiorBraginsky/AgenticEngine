@@ -34,6 +34,10 @@ import {
 import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, parsePresenceLevel } from "./presence/events.js";
 import { createLevelDriver, rafClock } from "./presence/level.js";
 import { EV_OPEN_QUICK_SETUP, renderOnboarding, type OnboardingHandle } from "./onboarding/onboarding.js";
+import { EV_USAGE_CHOSEN, parseUsage } from "./onboarding/usage.js";
+import { loadSettings } from "./settings/api.js";
+import { backoffCeilingMs } from "./ws/backoff.js";
+import { DEFAULT_USAGE } from "./settings/types.js";
 
 // Event channel names — shared contract between main.ts and widget.ts.
 // (Intra-app only; NOT part of the frozen wire protocol.)
@@ -376,16 +380,37 @@ function completeOnboarding(): void {
   markOnboarded(localStorage);
   presence.setPref(presencePref);
   void emit(EV_PRESENCE_PREF, presencePref);
+  // Only a mode the user picked: main owns settings writes and may re-bind hotkeys.
+  const usage = onboarding?.result().usage;
+  if (usage !== undefined) emitTo("main", EV_USAGE_CHOSEN, { usage }).catch(() => {/* ignore */});
 }
 
-/** A request arrived while onboarding was open: keep the pick, let the answer take over. */
+/** A request arrived while onboarding was open: keep the picks, let the answer take over. */
 function finishOnboardingIfOpen(): void {
   if (currentMode === "onboarding") completeOnboarding();
 }
 
+/**
+ * The Engine's hotkeys and mode, so the mode step shows the user's real shortcuts. First run may
+ * show onboarding before the daemon listens: retry with backoff while onboarding is open.
+ */
+async function loadOnboardingSettings(): Promise<void> {
+  for (let attempt = 0; attempt < 8 && currentMode === "onboarding"; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, backoffCeilingMs(attempt - 1, 500, 30_000)));
+    const r = await loadSettings(await connectorsDeps());
+    if (currentMode !== "onboarding") return;
+    if (r.kind === "unreachable") continue;
+    if (r.kind !== "ok") return;
+    const { usage, hotkeys, voice } = r.view.settings;
+    // Show what the shell binds now (the stored mode); the card notes when voice is off.
+    onboarding?.setSettings({ usage: parseUsage(usage) ?? DEFAULT_USAGE, voiceOn: voice.enabled, ...(hotkeys ? { hotkeys } : {}) });
+    return;
+  }
+}
+
 async function showOnboarding(): Promise<void> {
   currentMode = "onboarding";
-  onboarding = renderOnboarding(content, presencePref, {
+  onboarding = renderOnboarding(content, { presence: presencePref }, {
     onPrefChange: (p) => {
       presencePref = p;
       presence.setPref(p);
@@ -409,6 +434,7 @@ async function showOnboarding(): Promise<void> {
       emitTo("main", EV_OPEN_QUICK_SETUP, {}).catch(() => {/* ignore */});
     },
   });
+  void loadOnboardingSettings();
   const win = getCurrentWindow();
   try {
     const monitor = await currentMonitor();

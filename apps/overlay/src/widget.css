@@ -358,98 +358,61 @@ html, body {
 .turn-engine { font-size: 14px; line-height: 1.5; color: var(--ds-text); }
 .turn-past { opacity: 0.55; }
 
-/* ── Onboarding ── */
+/* ── Onboarding (redesign v1, board R-ONB; ds primitives from ui/ds.css) ── */
 .onboarding-card {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 16px 18px 18px;
+  gap: 18px;
+  padding: 18px;
 }
-.onboarding-top { display: flex; align-items: center; justify-content: space-between; }
-.onboarding-dots { display: flex; gap: 6px; }
-.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ui-border-strong); transition: background var(--ui-fast), width var(--ui-fast); }
-.dot-on { width: 18px; border-radius: 3px; background: rgb(var(--ui-accent)); }
-.onboarding-hero { display: flex; justify-content: center; padding: 6px 0 2px; }
-.ob-title {
-  margin: 0 0 6px;
-  font-family: var(--ui-font-display);
-  font-size: var(--ui-text-xl);
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  text-align: center;
+.ob-top { display: flex; justify-content: flex-end; margin: -4px -4px 0 0; }
+.ob-top .ob-skip { color: var(--ds-text-2); font-weight: 400; }
+.ob-body { display: flex; flex-direction: column; gap: 12px; }
+.ob-hero { display: flex; justify-content: center; padding: 18px 0 2px; }
+.ob-title { margin: 0; font: 700 var(--ds-text-title)/1.2 var(--ds-font-display); color: var(--ds-text); }
+.ob-text { margin: 0; font: 400 var(--ds-text-body)/1.45 var(--ds-font); color: var(--ds-text-2); }
+.ob-center { text-align: center; }
+.onboarding-card[data-step="0"] .ob-title { font-size: 22px; }
+.onboarding-card[data-step="0"] .ob-text { font-size: 14px; padding-bottom: 6px; }
+.ob-text .ds-keys { vertical-align: -4px; margin-left: 2px; }
+
+/* Mode (ONB-04) and look pickers: selectable rows/tiles, ring on the pick (one container level) */
+.ob-modes { display: flex; flex-direction: column; gap: var(--ds-space-2); }
+.ob-mode, .ob-choice {
+  margin: 0; border: 0; cursor: default;
+  border-radius: var(--ds-radius-group);
+  background: var(--ds-group);
+  box-shadow: 0 0 0 0.5px var(--ds-line);
+  color: var(--ds-text-2);
+  font-family: var(--ds-font);
+  transition: box-shadow var(--ds-fast) var(--ds-ease);
 }
-.ob-text {
-  margin: 0 0 8px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--ui-fg-muted);
-  text-align: center;
-}
-.ob-how { color: var(--ui-fg); margin-top: 12px; }
-.ob-tip { font-size: var(--ui-text-xs); margin-top: 10px; }
-.ob-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.ob-mode { display: flex; align-items: center; gap: 10px; padding: 10px 12px; text-align: left; }
+.ob-mode[aria-checked="true"], .ob-choice[aria-checked="true"] { box-shadow: 0 0 0 1.5px var(--ds-accent); color: var(--ds-accent); }
+.ob-mode-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ob-mode-name { font: 500 13.5px/1.2 var(--ds-font); color: var(--ds-text); }
+.ob-mode-blurb { font: 400 var(--ds-text-small)/1.3 var(--ds-font); color: var(--ds-text-2); }
+.ob-choices { display: flex; gap: var(--ds-space-2); }
 .ob-choice {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 10px 8px;
-  border-radius: var(--ui-radius-md);
-  border: 1.5px solid var(--ui-border);
-  background: var(--ui-glass-raised);
-  color: var(--ui-fg);
-  font-family: var(--ui-font);
-  cursor: pointer;
-  transition: border-color var(--ui-fast), background var(--ui-fast);
+  flex: 1; min-width: 0;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 14px 2px;
 }
-.ob-choice:hover { background: var(--ui-glass-hover); }
-.ob-choice.selected { border-color: rgba(var(--ui-accent), 0.9); background: rgba(var(--ui-accent), 0.14); }
-.ob-choice-preview { height: 30px; display: flex; align-items: center; }
-.ob-choice[data-choice="voice-only"] .ob-choice-preview::before {
-  content: "";
-  width: 22px;
-  height: 14px;
-  /* three little bars = sound, no face */
-  background:
-    linear-gradient(rgb(var(--state-speaking)), rgb(var(--state-speaking))) 0 50% / 4px 8px no-repeat,
-    linear-gradient(rgb(var(--state-speaking)), rgb(var(--state-speaking))) 9px 50% / 4px 14px no-repeat,
-    linear-gradient(rgb(var(--state-speaking)), rgb(var(--state-speaking))) 18px 50% / 4px 6px no-repeat;
+.ob-choice-preview { height: 40px; display: flex; align-items: center; justify-content: center; }
+.ob-choice-name { font: 500 var(--ds-text-body)/1 var(--ds-font); color: var(--ds-text); white-space: nowrap; }
+
+.ob-body .ob-setup { align-self: flex-start; padding: 0; height: auto; font-weight: 500; }
+
+/* Footer: step dots, then Back / Continue */
+.ob-nav { display: flex; align-items: center; gap: var(--ds-space-2); }
+.ob-dots { display: flex; gap: 4px; }
+.ob-dot { width: 6px; height: 6px; border-radius: 3px; background: var(--ds-line); transition: width var(--ds-fast) var(--ds-ease); }
+.ob-dot-on { width: 16px; background: var(--ds-text); }
+.ob-spacer { flex: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ob-mode, .ob-choice, .ob-dot { transition: none; }
 }
-.ob-choice-name { font-size: 13px; font-weight: 600; }
-.ob-choice-blurb { font-size: 10.5px; line-height: 1.35; color: var(--ui-fg-muted); text-align: center; }
-.onboarding-nav { display: flex; gap: 8px; justify-content: flex-end; }
-.ob-btn, .ob-skip {
-  height: 32px;
-  padding: 0 16px;
-  border-radius: var(--ui-radius-sm);
-  border: 1px solid var(--ui-border-strong);
-  background: var(--ui-glass-raised);
-  color: var(--ui-fg);
-  font-family: var(--ui-font);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.ob-next { background: rgb(var(--ui-accent)); border-color: transparent; color: #fff; }
-.ob-next:hover { filter: brightness(1.1); }
-.ob-skip { height: 24px; padding: 0 8px; border: none; background: transparent; color: var(--ui-fg-faint); font-weight: 500; }
-.ob-skip:hover { color: var(--ui-fg); }
 
 /* No label (e.g. speaking): a round chip, not an empty pill. */
 #presence-strip:has(.presence:not(.has-label)) { padding: 0 6px; }
-/* Last onboarding step: open Settings on "how Engine thinks". A quiet link, not a third button. */
-.ob-setup {
-  display: block;
-  margin: 10px auto 0;
-  padding: 0;
-  border: none;
-  background: none;
-  color: rgb(var(--ui-accent));
-  font-family: var(--ui-font);
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-  text-align: center;
-}
-.ob-setup:hover { text-decoration: underline; }
-.ob-setup:focus-visible { outline: 2px solid rgb(var(--ui-accent)); outline-offset: 2px; border-radius: 4px; }

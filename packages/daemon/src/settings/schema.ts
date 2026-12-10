@@ -54,6 +54,14 @@ const Hotkey = z
 export const RESERVED_HOTKEY = "Control+Alt+M";
 const FreeHotkey = Hotkey.refine((v) => v !== RESERVED_HOTKEY, "⌃⌥M is the mute-microphone hotkey");
 
+/**
+ * How the user calls the Engine (onboarding ONB-04): the command window, voice only, or both.
+ * The shell binds only the hotkeys the mode uses (hotkeys.rs); "both" is the behaviour before
+ * this setting existed, so an older file keeps both hotkeys.
+ */
+export const USAGE_MODES = ["keyboard", "voice", "both"] as const;
+export type UsageMode = (typeof USAGE_MODES)[number];
+
 const HHMM = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "expected HH:MM");
 
 /** `vendor:model[@endpoint]`, checked with the model layer's own parser. `null` = engine default. */
@@ -147,6 +155,7 @@ export const EngineSettingsSchema = z
         voice: FreeHotkey.default(DEFAULT_HOTKEYS.voice),
       })
       .default({}),
+    usage: z.enum(USAGE_MODES).default("both"),
     /** ADR-0022 §1 defaults: remember on, prepare on armed triggers, speak first off. */
     proactivity: z
       .object({

@@ -38,6 +38,8 @@ import { createLevelDriver, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 import { EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding.js";
+import { EV_USAGE_CHOSEN, persistUsage, usageFromPayload, writeEngineUsage } from "./onboarding/usage.js";
+import { createSerial } from "./settings/api.js";
 import { applyTheme, icon } from "./ui/ds.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
@@ -191,15 +193,38 @@ const POP_TO_ROOT_MS = 90_000;
 // The Engine's settings hold the presence (GET/PUT /settings); localStorage is the fast
 // copy we paint from at boot. PresenceSync owns the ordering rules (engine-sync.ts).
 const settingsApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: "http://127.0.0.1:7777", token: authToken.trim() };
+// Presence and usage both read-modify-write the whole settings object: one at a time.
+const settingsWrite = createSerial();
 const presenceSync = new PresenceSync({
   read: () => readEnginePresence(settingsApi),
-  write: (p) => writeEnginePresence(settingsApi, p),
+  write: (p) => settingsWrite(() => writeEnginePresence(settingsApi, p)),
   local: () => presencePref,
   hadLocalChoice: hasLocalPresence(localStorage),
   applyFromEngine: (p) => {
     applyPanelPresence(setPresencePref(localStorage, p));
     emitTo(WIDGET_LABEL, EV_PRESENCE_PREF, p).catch(() => {/* ignore */});
   },
+});
+
+// Onboarding's mode step (ONB-04, widget window): store the mode, then let the shell bind only
+// the hotkeys it uses. First run may end before the daemon is up, so persistUsage retries. A
+// newer pick retires an older retry loop. Retries are short (persistUsage caps the wait at 4 s),
+// so a Settings save cannot realistically land between the daemon coming up and the write.
+let usageGeneration = 0;
+void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
+  const usage = usageFromPayload(event.payload);
+  if (usage === undefined) return;
+  const generation = ++usageGeneration;
+  void persistUsage(
+    {
+      // Checked when the queued write runs, not when it is queued.
+      write: (u) =>
+        settingsWrite(() => (generation === usageGeneration ? writeEngineUsage(settingsApi, u) : Promise.resolve("refused" as const))),
+      apply: () => { invoke("apply_hotkeys").catch(() => {/* an older shell: hotkeys apply at next start */}); },
+      wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+    },
+    usage,
+  );
 });
 
 // The widget (onboarding) or the settings window changed the choice. The settings window

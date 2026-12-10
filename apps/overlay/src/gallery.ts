@@ -1,7 +1,7 @@
 /**
  * Dev-only UI gallery (ui-gallery.html): renders one overlay state with fake data so the
  * look can be checked in a browser and screenshotted without Tauri or the daemon.
- *   ?view=panel&look=orb|ember|bit|voice-only&text=…&ask=1&answer=0&keys=ArrowDown,cmdk
+ *   ?view=panel&look=orb|ember|bit|voice-only&text=…&ask=1&answer=0&keys=ArrowDown,cmdk&theme=light|dark
  *   ?view=pill&look=…&state=listening|hearing|thinking|speaking|loading|muted|error&detail=…&theme=light|dark
  *   ?view=ds&theme=light|dark|system   (redesign v1 tokens + base components)
  *   ?view=widget&state=thinking|working|listening|speaking|attention|answer|conversation|app|error|onboarding-0..2
@@ -40,12 +40,13 @@ function el(tag: string, attrs: Record<string, string> = {}): HTMLElement {
 }
 
 const pref = lookPref(params.get("look"));
+const themeParam = params.get("theme");
+const theme = themeParam === "light" || themeParam === "dark" ? themeParam : "system";
 
 const PILL_STATES: readonly VoiceIndicatorState[] = ["loading", "listening", "hearing", "thinking", "speaking", "muted", "error"];
 
 if (params.get("view") === "ds") {
-  const t = params.get("theme");
-  mountDsGallery(root, t === "light" || t === "dark" ? t : "system");
+  mountDsGallery(root, theme);
 } else if (params.get("view") === "pill") {
   // The quick-voice pill as the main window shows it (380×106, quick-voice.ts PILL_*), with the
   // captions a real conversation would give in that state. &theme=light|dark, &frames=0..1 level.
@@ -79,6 +80,7 @@ if (params.get("view") === "ds") {
   }
 } else if (params.get("view") === "panel") {
   // The palette as main.ts builds it, with fake Engine replies.
+  applyTheme(theme);
   const frame = el("div", { class: "g-panel-frame" });
   root.appendChild(frame);
   let busy = false;

@@ -1,4 +1,6 @@
 import { test, expect, afterEach } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createPalette, NEW_CONVERSATION_BUSY_NOTE, NEW_CONVERSATION_NOTE, type PaletteCommand, type PaletteDeps } from "./palette.js";
 
 let host: HTMLElement | undefined;
@@ -264,4 +266,46 @@ test("answers and errors are announced once through the live region", () => {
   expect(live.textContent).not.toBe(before);
   p.reset();
   expect(live.textContent).toBe("");
+});
+
+// ── Redesign v1 (board R-PAL): monochrome line icons, keycaps, no legacy tokens ──
+const keysIn = (e: Element | null): string[] => [...(e?.querySelectorAll("kbd.ds-key") ?? [])].map((k) => k.textContent ?? "");
+
+test("R-PAL: every command row has a monochrome line icon and keycaps per key", () => {
+  const { p } = setup();
+  const rows = [...p.root.querySelectorAll<HTMLElement>(".pl-item")];
+  expect(rows.length).toBeGreaterThan(0);
+  for (const r of rows) {
+    const ic = r.querySelector(".pl-icon");
+    expect(ic?.querySelector("svg.ds-icon")).not.toBeNull();
+    expect(ic?.textContent).toBe(""); // no emoji or glyph text
+  }
+  const row = (id: string): HTMLElement | null => p.root.querySelector(`.pl-item[data-id="${id}"]`);
+  expect(keysIn(row("settings"))).toEqual(["⌘", ","]);
+  expect(keysIn(row("new"))).toEqual(["⌘", "N"]);
+  expect(keysIn(row("hide"))).toEqual(["esc"]);
+  expect(keysIn(row("ask"))).toEqual(["↵"]);
+  expect(p.input.placeholder).toBe("Ask Engine anything…");
+});
+
+test("R-PAL: footer and ⌘K actions show keycaps; actions carry icons", () => {
+  const { p } = setup();
+  expect(keysIn(p.root.querySelector(".pl-actions-btn"))).toEqual(["⌘", "K"]);
+  expect(keysIn(p.root.querySelector(".pl-primary"))).toEqual(["↵"]);
+  p.requestStarted("Plan my afternoon");
+  p.answer("Here is a plan.");
+  p.handleKey({ key: "k", metaKey: true });
+  const acts = [...p.root.querySelectorAll<HTMLElement>(".pl-action")];
+  expect(acts.length).toBeGreaterThan(0);
+  for (const a of acts) expect(a.querySelector("svg.ds-icon")).not.toBeNull();
+  expect(keysIn(p.root.querySelector('.pl-action[data-id="copy"]'))).toEqual(["⌘", "⇧", "C"]);
+});
+
+test("R-PAL: palette.css colours are redesign tokens (no legacy --ui-*/--state-*, no hex except the orb's #fff)", () => {
+  const css = readFileSync(join(import.meta.dir, "palette.css"), "utf8");
+  expect(css).not.toMatch(/var\(--ui-/);
+  expect(css).not.toMatch(/var\(--state-/);
+  expect(css.replaceAll("#fff ", "")).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+  expect(css).not.toMatch(/205, 198, 255/);
+  expect(css).toMatch(/var\(--ds-glass\)/);
 });

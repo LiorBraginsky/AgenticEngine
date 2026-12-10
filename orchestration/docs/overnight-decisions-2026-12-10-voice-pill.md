@@ -30,3 +30,16 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
   5. Talk over it: speech stops and no more sentences appear.
   6. Switch macOS appearance light ↔ dark: the pill follows.
   7. Does the reply feel slower than before? If yes, try `AGENTIC_VOICE_INTERIM=0`.
+
+## After the pre-mortem and the separate review (1 blocker, same in both; fixed)
+
+- **Blocker fixed:** a retracted turn could still send `activity` (its brain reply kept running),
+  which split the merged turn's words into two caption lines. The daemon now drops a retracted
+  turn's reply link, and the overlay ignores `activity` / `speak_text` for retracted turns.
+  Regression tests on both sides (each fails without its fix).
+- **Also fixed:** a blip while the Engine speaks (state back to `speaking`, no `user_turn`) no
+  longer leaves a stuck live line; older activity lines fade like other lines; comments.
+- **Accepted, logged:** interim STT latency on the Mac is unmeasured (step 7 above). Spike if it
+  feels slow: time last word → `user_turn` for 3, 8, 14 s phrases with AGENTIC_VOICE_INTERIM 0
+  and 1. A sentence longer than two lines shows its end only. Caption timing assumes the
+  AudioContext clock runs (a suspended context shows the caption early).

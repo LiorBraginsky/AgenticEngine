@@ -268,10 +268,11 @@ export class VoiceController {
         this.deps.onCaption?.({ type: "partial", text: msg.text });
         return;
       case "activity":
-        this.deps.onCaption?.({ type: "activity", text: msg.label });
+        // A retracted turn's reply is never spoken: its activity would split the merged turn's line.
+        if (!s.retracted.has(msg.turn_id)) this.deps.onCaption?.({ type: "activity", text: msg.label });
         return;
       case "speak_text":
-        this.captionAtPlayback(s, msg.text);
+        if (!s.retracted.has(msg.turn_id)) this.captionAtPlayback(s, msg.text);
         return;
     }
   }
@@ -281,6 +282,7 @@ export class VoiceController {
     const onCaption = this.deps.onCaption;
     if (onCaption === undefined || s.dropAudio) return;
     const timers = this.deps.timers ?? realTimers;
+    // A suspended AudioContext freezes its clock: the caption may then show before the audio.
     const wait = Math.max(0, s.player.pendingMs?.() ?? 0);
     const handle = timers.set(() => {
       s.captionTimers.delete(handle);

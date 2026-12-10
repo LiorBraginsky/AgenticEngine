@@ -30,7 +30,10 @@ export interface VoiceHubOptions {
   prewarm?: boolean;
   /** false: ignore mic input while the Engine speaks (AGENTIC_VOICE_BARGE_IN=0). */
   bargeIn?: boolean;
-  /** Interim transcripts for the voice pill's captions (AGENTIC_VOICE_INTERIM=0 turns them off). */
+  /**
+   * Interim transcripts for the voice pill's captions. Off when not given (tests); the daemon
+   * passes voiceHubOptionsFromEnv(), which turns them on unless AGENTIC_VOICE_INTERIM=0.
+   */
   interim?: boolean;
   /** The brain's streaming reply text (turn_link); without it speech waits for the whole reply. */
   replies?: ReplyTap;

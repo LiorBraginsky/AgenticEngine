@@ -403,3 +403,20 @@ test("captions: barge-in and stop drop sentences that will not play", () => {
   t.ctl.stop();
   expect(t.pendingTimers()).toBe(0);
 });
+
+test("captions: a retracted turn's activity and sentences are dropped, so the merged words stay one line", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.server(turn("t1", "Okay and"));
+  t.server({ type: "turn_retracted", turn_id: "t1" });
+  t.server({ type: "activity", turn_id: "t1", label: "Searching memory…" });
+  t.server({ type: "speak_started", turn_id: "t1", lang: "en" });
+  t.server({ type: "speak_text", turn_id: "t1", text: "stale" });
+  t.fire(10_000);
+  t.server({ type: "user_partial", text: "Okay and one more thing" });
+  expect(t.captions.slice(1)).toEqual([
+    { type: "user", text: "Okay and" },
+    { type: "retract" },
+    { type: "partial", text: "Okay and one more thing" },
+  ]);
+});

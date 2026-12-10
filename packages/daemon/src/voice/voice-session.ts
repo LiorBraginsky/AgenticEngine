@@ -210,7 +210,11 @@ export class VoiceSession {
           this.sessionLang ??= t.lang;
           this.deps.send({ type: "user_turn", turn_id: t.turnId, text: t.text, lang: t.lang });
         },
-        onRetract: (id) => this.deps.send({ type: "turn_retracted", turn_id: id }),
+        onRetract: (id) => {
+          // A retracted turn is never spoken: stop following its reply (no activity, no speech).
+          if (this.link?.turnId === id) this.unlink();
+          this.deps.send({ type: "turn_retracted", turn_id: id });
+        },
         onPartial: (text) => {
           if (!this.muted) this.deps.send({ type: "user_partial", text: captionText(text) });
         },

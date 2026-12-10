@@ -60,3 +60,13 @@ describe("voice pill captions", () => {
     expect(b.lines[0]!.id).toBe(a.lines[0]!.id);
   });
 });
+
+test("a blip while the Engine speaks (back to speaking, no user_turn) removes its live line", () => {
+  const c = run([
+    { type: "engine", text: "Two things." },
+    { type: "state", state: "hearing" },
+    { type: "partial", text: "uh" },
+    { type: "state", state: "speaking" },
+  ]);
+  expect(view(c)).toEqual(["engine:Two things."]);
+});

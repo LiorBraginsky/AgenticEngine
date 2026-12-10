@@ -72,8 +72,11 @@ export function reduceCaptions(c: Captions, ev: Input): Captions {
       if (last?.kind === "activity") return replaceLast(c, { ...last, kind: "engine", text: ev.text });
       return push(c, "engine", ev.text, false);
     case "state":
-      // Back to listening with a live line: the daemon dropped that utterance.
-      if (ev.state === "listening" && last?.kind === "user" && last.live) return { ...c, lines: c.lines.slice(0, -1) };
+      // Any state but hearing / thinking with a live line (back to listening, or to speaking after
+      // a blip over the Engine): the daemon dropped that utterance without a user_turn.
+      if (ev.state !== "hearing" && ev.state !== "thinking" && last?.kind === "user" && last.live) {
+        return { ...c, lines: c.lines.slice(0, -1) };
+      }
       if (ev.state === "idle") return EMPTY_CAPTIONS;
       return c;
   }

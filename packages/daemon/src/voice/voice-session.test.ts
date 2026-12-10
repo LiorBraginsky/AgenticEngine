@@ -542,4 +542,20 @@ describe("VoiceSession — captions for the voice pill", () => {
     await tick();
     expect(t.out).toContainEqual({ type: "activity", turn_id: id, label: "Searching memory…" });
   });
+
+  test("a retracted turn's reply link is dropped: a later tool round sends no activity", async () => {
+    const tap = new ReplyTap();
+    const t = await started({ replies: tap });
+    t.mic(9000, 16);
+    t.mic(0, 10);
+    await t.flush();
+    const id = (t.out.find((m) => m.type === "user_turn") as { turn_id: string }).turn_id;
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: id, client_session_id: "cap2" }));
+    t.mic(9000, 16); // they keep talking right away: the turn is retracted
+    await t.flush();
+    expect(t.out).toContainEqual({ type: "turn_retracted", turn_id: id });
+    tap.publish("cap2", { type: "round_end", toolUse: true, tools: ["memory_search"] });
+    await tick();
+    expect(t.out.some((m) => m.type === "activity")).toBe(false);
+  });
 });

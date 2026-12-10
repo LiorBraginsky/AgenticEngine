@@ -165,8 +165,8 @@ export class TurnTaker {
   private carry: Int16Array | undefined;
   /** Bumped whenever an utterance starts or ends: a late interim answer from before is dropped. */
   private utterance = 0;
-  /** Speech end (sample) the last interim STT covered; -1 = none yet in this utterance. */
-  private interimAt = -1;
+  /** Speech end (sample) the last interim STT covered; the utterance start until the first one. */
+  private interimAt = 0;
   private interimBusy = false;
 
   private current: TurnRecord | undefined;

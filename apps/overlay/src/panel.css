@@ -126,7 +126,7 @@ body {
 #voice-pill .vp-status { display: block; flex: none; overflow-wrap: anywhere; transition: color var(--ds-med) var(--ds-ease); }
 #voice-pill .vp-line[data-age="0"] { color: var(--ds-text); }
 #voice-pill .vp-line:not([data-age="0"]) { color: var(--ds-text-3); }
-#voice-pill .vp-line[data-kind="activity"] { color: var(--ds-text-2); }
+#voice-pill .vp-line[data-kind="activity"][data-age="0"] { color: var(--ds-text-2); }
 #voice-pill .vp-status { color: var(--ds-text-2); }
 #voice-pill .vp-status[hidden] { display: none; }
 #voice-pill[data-state="error"] .vp-status { color: var(--ds-bad); }

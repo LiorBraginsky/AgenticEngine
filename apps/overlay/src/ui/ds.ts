@@ -9,8 +9,9 @@
 
 export type Theme = "system" | "light" | "dark";
 
-/** Pin a window's theme, or follow macOS appearance with "system". */
-export function applyTheme(theme: Theme, root: HTMLElement = document.documentElement): void {
+/** Pin a window's theme on <html>, or follow macOS appearance with "system". */
+export function applyTheme(theme: Theme): void {
+  const root = document.documentElement;
   if (theme === "system") root.removeAttribute("data-theme");
   else root.setAttribute("data-theme", theme);
 }
@@ -282,6 +283,9 @@ export function sidebar(opts: SidebarOptions): Sidebar {
   }
 
   nav.addEventListener("keydown", (e) => {
+    // Only keys on the items themselves; a control in the footer keeps its own keys.
+    if (!(e.target instanceof HTMLElement) || !e.target.classList.contains("ds-side-item")) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
     const idx = opts.items.findIndex((i) => i.id === current);
     let next = -1;
     if (e.key === "ArrowDown") next = Math.min(idx + 1, opts.items.length - 1);

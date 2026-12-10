@@ -106,9 +106,14 @@
   }
 }
 
+/* A pinned theme also sets the native colour scheme (scrollbars, form controls)
+   for the whole window, overriding the legacy dark-only scheme below. */
+:root[data-theme="light"] { color-scheme: light; }
+
 /* Pinned dark: same values as the media block above (keep them in step; the
    tokens test checks both blocks match). */
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --ds-win:        #1f1f1e;
   --ds-side:       #191918;
   --ds-group:      #2a2a29;

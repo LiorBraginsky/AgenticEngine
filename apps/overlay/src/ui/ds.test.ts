@@ -77,12 +77,12 @@ describe("ds.css uses tokens, not literals", () => {
 
 describe("applyTheme", () => {
   test("pins light/dark with data-theme and clears it for system", () => {
-    const root = document.createElement("div");
-    applyTheme("dark", root);
+    const root = document.documentElement;
+    applyTheme("dark");
     expect(root.getAttribute("data-theme")).toBe("dark");
-    applyTheme("light", root);
+    applyTheme("light");
     expect(root.getAttribute("data-theme")).toBe("light");
-    applyTheme("system", root);
+    applyTheme("system");
     expect(root.hasAttribute("data-theme")).toBe(false);
   });
 });
@@ -224,7 +224,7 @@ describe("sidebar", () => {
     const seen: string[] = [];
     const sb = sidebar({ label: "Settings", items, selected: "general", onSelect: (id) => seen.push(id) });
     const key = (k: string): void => {
-      fire(sb.el, "keydown", { key: k });
+      fire(sb.el.querySelector('[aria-current="page"]') ?? sb.el, "keydown", { key: k });
     };
     key("ArrowDown");
     key("ArrowDown");
@@ -243,6 +243,18 @@ describe("sidebar", () => {
     expect(sb.selected()).toBe("general");
     sb.select("missing");
     expect(sb.selected()).toBe("general");
+  });
+
+  test("keys from the footer and modified keys are left alone", () => {
+    const field = textField({ value: "" });
+    const sb = sidebar({ label: "Settings", items, selected: "general", footer: field });
+    fire(field, "keydown", { key: "ArrowDown" });
+    expect(sb.selected()).toBe("general");
+    const first = sb.el.querySelector('[data-id="general"]') as HTMLElement;
+    fire(first, "keydown", { key: "ArrowDown", metaKey: true });
+    expect(sb.selected()).toBe("general");
+    fire(first, "keydown", { key: "ArrowDown" });
+    expect(sb.selected()).toBe("model");
   });
 
   test("footer goes at the bottom", () => {

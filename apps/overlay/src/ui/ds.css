@@ -1,7 +1,8 @@
 /* ─────────────────────────────────────────────────────────────────────────
    Redesign v1 base components (board DS-01/02, G-01..12). Build them with
    ds.ts so markup and classes stay in step. Values come only from --ds-*
-   tokens in tokens.css; no colour literals here.
+   tokens in tokens.css; no hex colours here (only the white switch knob
+   and neutral black-alpha shadows, the same in both themes).
    ───────────────────────────────────────────────────────────────────────── */
 @import "./tokens.css";
 

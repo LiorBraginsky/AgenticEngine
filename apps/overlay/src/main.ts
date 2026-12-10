@@ -30,7 +30,7 @@ import { mountVoice, type MountedVoice } from "./voice/mount.js"; // voice:
 import { mountQuickVoice, type QuickVoice } from "./voice/quick-voice-mount.js";
 import { initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
 import { isContent, type RenderMode } from "./widgets/dismiss-policy.js";
-import { answerInline, outcomeInline } from "./palette/routing.js";
+import { answerInline, outcomeInline, shownInPill } from "./palette/routing.js";
 import { readAuthToken } from "./daemon-auth.js";
 import { mountPresence } from "./presence/render.js";
 import { getPresencePref, hasLocalPresence, parsePresencePref, setPresencePref, type PresencePref } from "./presence/prefs.js";
@@ -518,7 +518,11 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
  * settled, with that turn's show_text content (undefined for a picker, error, timeout, or a
  * guarded re-submit), so voice can speak it.
  */
-function submitText(raw: string, onSent?: (clientSessionId: string) => void): Promise<string | undefined> {
+function submitText(
+  raw: string,
+  onSent?: (clientSessionId: string) => void,
+  spoken = false,
+): Promise<string | undefined> {
   // Guard: ignore re-submit while a round-trip is in progress (6.5a).
   if (inFlight) return Promise.resolve(undefined);
   const text = raw.trim();
@@ -540,6 +544,9 @@ function submitText(raw: string, onSent?: (clientSessionId: string) => void): Pr
   const viaPalette = paletteVisible;
   let answeredInline = false;
   const route = () => ({ viaPalette, paletteVisible, widgetKind: lastRenderKind, answeredInline });
+  // A spoken turn while the quick-voice pill is up: the pill's captions are the only surface.
+  const inPill = () =>
+    shownInPill({ spoken, pillVisible: quickRef.current?.isPill === true, widgetKind: lastRenderKind });
   // Asked from the palette: the prompt and thinking state show inline there right away, so a
   // failure before the session starts (daemon down) still has a place to show.
   if (viaPalette) palette.requestStarted(text);
@@ -570,6 +577,7 @@ function submitText(raw: string, onSent?: (clientSessionId: string) => void): Pr
           return;
         }
       }
+      if (inPill()) return; // the pill speaks it and shows it as captions
       onShowText(content);
     },
     onShowApp: (app) => {
@@ -581,6 +589,8 @@ function submitText(raw: string, onSent?: (clientSessionId: string) => void): Pr
       palettePresenceEvent({ type: "request-sent" });
       // Asked from the palette: the thinking state and the answer show inline there.
       if (viaPalette) return;
+      // A spoken turn in the pill: its captions say what Engine does, no thinking card under it.
+      if (inPill()) return;
       // Chunk 3: show the thinking loader in the widget zone immediately after
       // session_start is sent — before any content arrives.
       // Loader is "until-replaced" (not timed) — it is replaced by the first
@@ -817,7 +827,7 @@ voiceRef.current = mountVoice({
     while (inFlight && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
     if (inFlight) return undefined;
     input.value = text;
-    return submitText(text, onSent);
+    return submitText(text, onSent, true);
   },
   onStateChange: (state, detail, active) => quickRef.current?.voiceState(state, detail, active),
   onCaption: (ev) => quickRef.current?.caption(ev),

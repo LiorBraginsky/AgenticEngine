@@ -189,7 +189,8 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.uniform2f(uRes, w, h);
-    gl.uniform1f(uTime, (t - start) / 1000);
+    // Wrapped hourly: a float32 clock past ~10^5 s steps visibly (the overlay runs for days).
+    gl.uniform1f(uTime, ((t - start) / 1000) % 3600);
     gl.uniform3f(uA, look.a[0], look.a[1], look.a[2]);
     gl.uniform3f(uB, look.b[0], look.b[1], look.b[2]);
     gl.uniform3f(uC, look.c[0], look.c[1], look.c[2]);

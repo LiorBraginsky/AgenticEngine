@@ -273,7 +273,9 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     }
   };
 
+  let ended = false;
   const draw = (): void => {
+    if (ended) return; // late settings/pref after the card was closed: draw nothing
     // Free the previous draw's presences (their GPU orbs) before building new ones.
     for (const p of live.splice(0)) p.destroy();
     const card = dsRoot("glass");
@@ -321,6 +323,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   draw();
   return {
     destroy(): void {
+      ended = true;
       for (const p of live.splice(0)) p.destroy();
     },
     setPref(p: PresencePref): void {

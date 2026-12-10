@@ -121,9 +121,10 @@ function upgradeOrb(orb: HTMLElement, initial: PresenceView["state"], onStop: ()
 }
 
 /**
- * After the GPU drops an orb's context (sleep, GPU switch), the presence tries the GPU orb again
- * on its next update while on screen, waiting GL_RETRY_MS after a loss. More than
- * MAX_GL_LOSSES losses within GL_LOSS_WINDOW_MS leave it on the CSS orb until its look changes.
+ * After the GPU orb stops on its own (the GPU dropped the context on sleep or a GPU switch, or
+ * the canvas sat detached), the presence tries it again on its next update while on screen,
+ * at least GL_RETRY_MS after the stop. Once MAX_GL_LOSSES stops fall within GL_LOSS_WINDOW_MS
+ * it stays on the CSS orb until they age out of the window or the look changes.
  */
 const GL_RETRY_MS = 1_000;
 const MAX_GL_LOSSES = 3;
@@ -170,6 +171,7 @@ export function mountPresence(
   const clock = (): number => Date.now();
 
   const mountOrb = (): void => {
+    if (destroyed) return;
     const orb = buildOrb();
     visual.replaceChildren(orb);
     orbGl = upgradeOrb(orb, lastState, () => {

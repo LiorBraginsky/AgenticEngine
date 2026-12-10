@@ -14,9 +14,9 @@ https://claude.ai/artifact/NXwiKQ91ib3ALaNT1ahX9b (Lior picks the character styl
   (idle, listening, thinking, working, speaking, attention); the CSS gradient can't do that.
   No dependency, no asset. One GL context per orb; a canvas dropped by its view frees its
   context after 2 s (onboarding re-renders steps), and drawing pauses while the page is hidden.
-- **Voice only: the mic glyph is gone.** The pill shows no avatar and no stand-in; the sound wave
-  leads (flat when quiet) while a voice session is live; three dots while thinking; muted, error
-  and idle show only the status line. Onboarding's "Voice only" preview shows a
+- **Voice only: the mic glyph is gone.** The pill shows no avatar and no stand-in: the sound wave
+  leads while listening, hearing and speaking; three dots while thinking; other states show only
+  the status line. Onboarding's "Voice only" preview shows a
   sound-wave icon instead of a mic. The option itself stays (removing it changes the daemon
   settings catalog, and Lior said "remove the icon or the option": the cheaper reversible one).
 - **Unproven on macOS (gate 1).** From a cold start of the built app:
@@ -27,7 +27,7 @@ https://claude.ai/artifact/NXwiKQ91ib3ALaNT1ahX9b (Lior picks the character styl
   4. Leave it idle a minute: Activity Monitor shows only light CPU/GPU load from Engine
      (not measured; a visible orb draws ~30 fps when calm, every frame only with a voice level,
      nothing while hidden).
-  7. Close and reopen the lid (sleep): after you summon Engine again the swirling orb comes back
+  5. Close and reopen the lid (sleep): after you summon Engine again the swirling orb comes back
      (after a lost GPU context it retries on the next update while on screen).
-  5. Look = Voice only: the pill has no mic icon; the wave leads.
-  6. System Settings → Accessibility → Reduce motion: the orb falls back to the calm CSS orb.
+  6. Look = Voice only: the pill has no mic icon; the wave leads.
+  7. System Settings → Accessibility → Reduce motion: the orb falls back to the calm CSS orb.

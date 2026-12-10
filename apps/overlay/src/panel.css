@@ -75,9 +75,6 @@ body {
   transition: height 90ms linear;
 }
 #voice-pill:is([data-state="listening"], [data-state="hearing"], [data-state="speaking"]) .vp-wave { display: flex; }
-/* Voice only: no avatar, so the (flat when quiet) wave leads the pill in every state but thinking,
-   muted and error (a flat wave there would read as "mic open"; the status line says it). */
-#voice-pill:has(.presence[data-mode="voice-only"]):not([data-state="idle"], [data-state="thinking"], [data-state="loading"], [data-state="muted"], [data-state="error"]) .vp-wave { display: flex; }
 
 /* Thinking (and loading): three dots in a slow wave. */
 #voice-pill .vp-dots { display: none; gap: 4px; align-items: center; flex: none; }

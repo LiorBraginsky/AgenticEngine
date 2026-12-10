@@ -85,3 +85,11 @@ test("a presence can start in a given state (onboarding hero starts in attention
   h.update({ state: "idle", label: "", elapsedMs: 0 }); // still safe after destroy
   expect(h.el.dataset.state).toBe("idle");
 });
+
+test("a destroyed presence stays inert: a late setPref mounts nothing new", () => {
+  const host = makeHost();
+  const h = mountPresence(host, { mode: "character", character: "bit" });
+  h.destroy();
+  h.setPref({ mode: "orb", character: "ember" });
+  expect(host.querySelector(".presence-orb")).toBeNull();
+});

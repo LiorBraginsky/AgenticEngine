@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { applySettingsUnderEnv, settingsToEnv } from "./env-layer.js";
+import { applySettingsUnderEnv, envBeforeSettings, relayerSettings, settingsToEnv } from "./env-layer.js";
 import { parseSettings, defaultSettings } from "./schema.js";
 import { roleTarget } from "../models/config.js";
 
@@ -67,4 +67,49 @@ test("voice is off by default; Settings → Voice on sets AGENTIC_VOICE=1, an en
   const offByEnv: Record<string, string | undefined> = { AGENTIC_VOICE: "0" };
   expect(applySettingsUnderEnv(on, offByEnv).overriddenByEnv).toContain("AGENTIC_VOICE");
   expect(offByEnv["AGENTIC_VOICE"]).toBe("0");
+});
+
+test("relayer: a saved model change reaches the env at once; env-set names keep winning", () => {
+  const boot = settings({ agent: "mock", models: { brain: "anthropic:claude-haiku-5-5" } });
+  const env: Record<string, string | undefined> = { AGENTIC_MODEL_MEMORY: "google:gemini-3.8-flash", PATH: "/bin" };
+  const layer = applySettingsUnderEnv(boot, env);
+  const base = envBeforeSettings(env, layer);
+  expect(base["AGENTIC_MODEL_BRAIN"]).toBeUndefined();
+  expect(base["AGENTIC_MODEL_MEMORY"]).toBe("google:gemini-3.8-flash");
+
+  const next = settings({
+    agent: "llm",
+    models: { brain: "openai-compat:qwen3:8b@ollama", memory: "anthropic:claude-haiku-5-5" },
+  });
+  const changed = relayerSettings(next, boot, base, env);
+  expect(env["LLM_PROVIDER"]).toBe("llm");
+  expect(env["AGENTIC_MODEL_BRAIN"]).toBe("openai-compat:qwen3:8b@ollama");
+  expect(env["AGENTIC_MODEL_MEMORY"]).toBe("google:gemini-3.8-flash"); // the environment's own value
+  expect(env["PATH"]).toBe("/bin");
+  expect(changed.sort()).toEqual(["AGENTIC_MODEL_BRAIN", "LLM_PROVIDER"]);
+  expect(roleTarget("brain", env).ref.model).toBe("qwen3:8b");
+});
+
+test("relayer: a name the new settings no longer set is removed (back to the engine default)", () => {
+  const prev = settings({ agent: "llm", models: { brain: "anthropic:claude-haiku-5-5" }, voice: { enabled: true } });
+  const env: Record<string, string | undefined> = {};
+  const base = envBeforeSettings(env, applySettingsUnderEnv(prev, env));
+  expect(env["AGENTIC_VOICE"]).toBe("1");
+  const changed = relayerSettings(defaultSettings(), prev, base, env);
+  expect(env["LLM_PROVIDER"]).toBeUndefined();
+  expect(env["AGENTIC_MODEL_BRAIN"]).toBeUndefined();
+  expect(env["AGENTIC_VOICE"]).toBeUndefined();
+  expect(changed.sort()).toEqual(["AGENTIC_MODEL_BRAIN", "AGENTIC_VOICE", "LLM_PROVIDER"]);
+  // Nothing changed → nothing reported.
+  expect(relayerSettings(defaultSettings(), defaultSettings(), base, env)).toEqual([]);
+});
+
+test("a name the environment sets to the settings' own value is still env-owned", () => {
+  const s = settings({ agent: "llm" });
+  const env: Record<string, string | undefined> = { LLM_PROVIDER: "llm" };
+  const layer = applySettingsUnderEnv(s, env);
+  expect(layer.overriddenByEnv).toContain("LLM_PROVIDER");
+  const base = envBeforeSettings(env, layer);
+  relayerSettings(settings({ agent: "mock" }), s, base, env);
+  expect(env["LLM_PROVIDER"]).toBe("llm"); // the environment keeps winning
 });

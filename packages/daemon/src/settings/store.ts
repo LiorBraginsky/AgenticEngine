@@ -5,9 +5,9 @@
  *   plus `loadError` so the screen can say so; the file is left untouched until the
  *   user saves (so a hand edit with a typo is not wiped on start).
  * - Writes are atomic (temp file + rename) with mode 0600.
- * - Subscribers hear every saved change, so live parts (reply language, presence) can
- *   follow without a restart. Model and endpoint changes still need a restart: the model
- *   layer reads its config once at boot (spec S2, "Role config").
+ * - Subscribers hear every saved change, so everything follows without a restart: the
+ *   daemon re-layers the model env names and rebuilds the brain and memory role
+ *   (index.ts); voice and presence read the store directly.
  */
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

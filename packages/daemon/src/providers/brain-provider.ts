@@ -31,6 +31,8 @@ export interface BrainProviderOptions {
   memoryActionPort?: MemoryActionPort;
   /** Phase 3a D3 DI seam: connector tools (third plane). */
   connectorToolPort?: ConnectorToolPort;
+  /** Env the brain role is read from. Default Bun.env. */
+  env?: Record<string, string | undefined>;
 }
 
 export const LLM_PROVIDER_ID = "llm";

@@ -30,7 +30,7 @@ function setup(writer?: (n: ApiKeyName, v: string) => Promise<SetResult>) {
     tokenStore,
     keyStatus: (n) => (stored.has(n) ? "present" : "missing"),
     bootLayer: { applied: [], overriddenByEnv: [] },
-    bootSettings: settings.get(),
+    appliedSettings: () => settings.get(),
     env: {},
     setKey:
       writer ??

@@ -1,5 +1,5 @@
 import { test, expect, afterEach } from "bun:test";
-import { createPalette, type PaletteCommand, type PaletteDeps } from "./palette.js";
+import { createPalette, NEW_CONVERSATION_BUSY_NOTE, NEW_CONVERSATION_NOTE, type PaletteCommand, type PaletteDeps } from "./palette.js";
 
 let host: HTMLElement | undefined;
 afterEach(() => { host?.remove(); host = undefined; });
@@ -120,13 +120,15 @@ test("⌘K opens actions; arrows + Enter run one; Esc closes the panel first", (
   expect(panel.hidden).toBe(true);
 });
 
-test("shortcuts: ⌘N new (clears the chat), ⌘. look, ⌘, settings", () => {
+test("shortcuts: ⌘N new (clears the chat, shows the empty one), ⌘. look, ⌘, settings", () => {
   const { p, commands } = setup();
   p.requestStarted("q");
   p.answer("a");
   p.handleKey({ key: "n", metaKey: true });
   expect(p.hasConversation()).toBe(false);
-  expect(p.view()).toBe("root");
+  expect(p.view()).toBe("chat");
+  expect(p.root.querySelectorAll(".pl-chat .turn").length).toBe(0);
+  expect(p.root.querySelector(".pl-note")?.textContent).toBe(NEW_CONVERSATION_NOTE);
   p.handleKey({ key: ".", metaKey: true });
   p.handleKey({ key: ",", metaKey: true });
   expect(commands).toEqual(["new", "look", "settings"]);
@@ -176,17 +178,55 @@ test("a failure from the root view (no request started) is still shown", () => {
   expect(p.root.querySelector(".pl-error")!.textContent).toBe("Can't reach the Engine.");
 });
 
-test("no new conversation while a request runs", () => {
+test("no new conversation while a request runs, and the palette says why", () => {
   const { p, commands, setBusy } = setup();
   p.requestStarted("hello");
   setBusy(true);
   p.handleKey({ key: "n", metaKey: true });
   expect(commands).toEqual([]);
   expect(p.view()).toBe("chat");
+  expect(p.root.querySelector(".pl-note")?.textContent).toBe(NEW_CONVERSATION_BUSY_NOTE);
+  // The busy note leaves a half-typed follow-up alone and goes once the answer is in.
+  p.input.value = "and then?";
+  p.handleKey({ key: "n", metaKey: true });
+  expect(p.input.value).toBe("and then?");
+  p.answer("hi");
+  expect(p.root.querySelector(".pl-note")).toBeNull();
   setBusy(false);
   p.handleKey({ key: "n", metaKey: true });
   expect(commands).toEqual(["new"]);
+  expect(p.view()).toBe("chat");
+  expect(p.hasConversation()).toBe(false);
+  expect(p.root.querySelector(".pl-note")?.textContent).toBe(NEW_CONVERSATION_NOTE);
+});
+
+test("New conversation from the command list (nothing asked yet) visibly opens a fresh chat", () => {
+  // Lior, live test 2026-12-10: clicking it on the command list changed nothing on screen.
+  const { p, commands, type, ids } = setup();
   expect(p.view()).toBe("root");
+  type("new");
+  expect(ids()).toContain("new");
+  p.root.querySelector<HTMLElement>('.pl-item[data-id="new"]')!.click();
+  expect(commands).toEqual(["new"]);
+  expect(p.view()).toBe("chat");
+  expect(p.input.value).toBe("");
+  expect(p.root.querySelector(".pl-note")?.textContent).toBe(NEW_CONVERSATION_NOTE);
+  // Asking from here starts the conversation and the note goes.
+  p.requestStarted("hi");
+  expect(p.root.querySelector(".pl-note")).toBeNull();
+  // Esc goes back to the command list as usual.
+  p.answer("hello");
+  p.handleKey({ key: "Escape" });
+  expect(p.view()).toBe("root");
+});
+
+test("main.ts resetting the palette inside onCommand('new') does not hide the fresh chat", () => {
+  const ref: { p?: ReturnType<typeof createPalette> } = {};
+  const { p } = setup({ onCommand: (c) => { if (c === "new") ref.p?.reset(); } });
+  ref.p = p;
+  p.handleKey({ key: "n", metaKey: true });
+  expect(p.view()).toBe("chat");
+  expect(p.root.querySelector(".pl-note")?.textContent).toBe(NEW_CONVERSATION_NOTE);
 });
 
 test("combobox a11y: the input points at the highlighted row of the open popup", () => {

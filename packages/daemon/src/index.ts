@@ -40,6 +40,8 @@ import { VoiceHub, voiceHubOptionsFromEnv } from "./voice/hub.js";
 import { ClaudeCodeBridge } from "./bridge/claude-code-bridge.js";
 import { BRIDGE_WS_PATH } from "./bridge/wire.js";
 import { HeadlessClaudeCode } from "./bridge/headless.js";
+import { ApprovalHost, VoiceApprovals, writeApproveMcpConfig } from "./bridge/approvals.js";
+import { APPROVE_SERVER_FLAG, runApproveServer } from "./bridge/approve-server.js";
 import { ReplyTap, type ReplyTextEvent } from "./voice/reply-tap.js";
 import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
@@ -262,12 +264,17 @@ export function startDaemon(
   });
   claudeCodeBridge.setSink((text) => voiceHub.announce(text));
   // claude-code-headless-voice: with no channel connected, turns go to a headless `claude -p`.
+  // claude-code-voice-approvals: its permission prompts are asked aloud; the next spoken turn answers.
+  const voiceApprovals = new VoiceApprovals({ speak: (text) => voiceHub.announce(text) });
+  const approvalHost = new ApprovalHost({ dataDir, ask: (tool, input) => voiceApprovals.ask(tool, input) });
+  claudeCodeBridge.setAnswerTaker((text) => voiceApprovals.answer(text));
   claudeCodeBridge.setFallback(
     new HeadlessClaudeCode({
       folder: () => settingsStore.get().claudeCode.folder,
       dataDir,
       env,
       speak: (text) => void voiceHub.announce(text),
+      approvalConfig: () => writeApproveMcpConfig(approvalHost),
     }),
   );
   claudeCodeBridge.onChange(() => voiceHub.bridgeChanged());
@@ -615,6 +622,8 @@ export function startDaemon(
     embeddingDrain.stop();
     unsubscribeSettings();
     claudeCodeBridge.stop(); // claude-code-voice-bridge: close the channel socket
+    voiceApprovals.cancel(); // claude-code-voice-approvals: a waiting question is denied
+    approvalHost.stop();
     voiceHub.stop(); // voice-in-app-v1: close voice sessions, kill the worker
     replyTap.clear();
     // Phase 3a D2: kill every connector child / close every MCP session with the daemon.
@@ -626,7 +635,10 @@ export function startDaemon(
   return server;
 }
 
-if (import.meta.main && Bun.argv.includes(ENGINE_EXAMPLES_FLAG)) {
+if (import.meta.main && Bun.argv.includes(APPROVE_SERVER_FLAG)) {
+  // The compiled daemon is also engine_approve's executable (approvals.ts approveServerArgs).
+  runApproveServer();
+} else if (import.meta.main && Bun.argv.includes(ENGINE_EXAMPLES_FLAG)) {
   // The compiled daemon (packaged app) is also the "Engine examples" MCP server's executable:
   // the catalog starts it with this flag (engine-examples-server.ts engineExamplesArgs).
   runEngineExamplesServer();

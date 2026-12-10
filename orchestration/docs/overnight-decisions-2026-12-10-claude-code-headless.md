@@ -34,3 +34,14 @@ Accepted risks (Lior to review):
   the token-gated PUT /settings, i.e. by the overlay).
 - `AGENTIC_CLAUDE_BIN` and the installer dirs (incl. `/usr/local/bin`) are trusted; same user.
 - A channel connecting while a headless run is busy: its pending answer is still spoken.
+
+## Voice approvals (spec claude-code-voice-approvals, accepted-by-agent)
+
+| Decision | Why | What Lior should check |
+|---|---|---|
+| `--permission-prompt-tool` via an Engine MCP server instead of `--permission-prompts none` | Lior asked for voice yes/no; documented CLI contract | Ask Claude Code to `git push` in the workspace; Engine should ask "Say yes or no" |
+| Daemon IPC over a Unix socket in `<dataDir>/run` (0700/0600 + per-run secret), not a TCP endpoint | No new network listener; the token/Origin model is untouched | — |
+| Next spoken turn = answer; strict yes (whole short utterance), lenient no; unclear twice = deny; 2 min timeout = deny | A misheard yes must not run a risky command | Say "yes, but first…" → it should ask again |
+| Yes/no word list in en/uk/ru | The product's current languages; not model tuning. Other languages fall to "unclear" → deny | — |
+
+Accepted risk: someone audible to the mic can answer "yes". Gates: the explicit Claude Code mode, the question is said aloud first, strict yes. Follow-up: Allow/Deny card on screen.

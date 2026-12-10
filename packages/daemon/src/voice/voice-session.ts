@@ -63,6 +63,11 @@ export interface BridgeLink {
   readonly connected: boolean;
   /** Why a turn cannot be forwarded, said to the user. */
   readonly unavailableReason?: string | undefined;
+  /**
+   * A spoken turn while Claude Code waits for a yes/no (spec claude-code-voice-approvals): true
+   * when the turn was taken as that answer and must not go to Claude Code.
+   */
+  consumeAnswer?(text: string): boolean;
   /** Sends what the user said to Claude Code. false: no session is connected. */
   forward(text: string): boolean;
 }
@@ -233,6 +238,7 @@ export class VoiceSession {
     // is spoken through announce(); a pause mid-sentence makes two messages, which Claude reads
     // together when it is busy.
     this.taker?.endReply(turnId);
+    if (this.deps.bridge?.consumeAnswer?.(text)) return;
     if (!this.deps.bridge?.forward(text)) {
       this.deps.send({
         type: "voice_error",

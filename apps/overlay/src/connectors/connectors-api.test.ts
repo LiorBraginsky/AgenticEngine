@@ -227,7 +227,7 @@ test("addFromCatalog: POSTs params and secrets to /connectors/catalog/:id/add; 2
 
 test("checkConnector: POST /connectors/:id/check with a timeout above the daemon's 20 s check deadline; parses error_kind and checked_at", async () => {
   expect(CHECK_TIMEOUT_MS).toBeGreaterThan(20_000);
-  const view = {
+  const view: ConnectorView = {
     id: "files", name: "Files", enabled: true, source: "manual", status: "error", error: "spawn npx ENOENT",
     error_kind: "not_installed", checked_at: 1_800_000_000_000, transport: { type: "stdio", command: "npx", args: [] }, tools: [],
   };

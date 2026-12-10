@@ -47,6 +47,13 @@ test("close fires onDismiss; content is text, not HTML", () => {
   expect(dismissed).toBe(true);
 });
 
+test("the card has a header row naming the Engine, and a labelled close button", () => {
+  const host = makeHost();
+  renderConversation(host, thread, () => {});
+  expect(host.querySelector(".card-head .card-name")!.textContent).toBe("Engine");
+  expect(host.querySelector(".cp-close")!.getAttribute("aria-label")).toBe("Close");
+});
+
 test("re-render replaces the card", () => {
   const host = makeHost();
   renderConversation(host, thread);

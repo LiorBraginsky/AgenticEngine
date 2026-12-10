@@ -95,3 +95,11 @@ test("hotkeys: ⌃⌥M stays the mute hotkey", () => {
   const r = parseSettings({ hotkeys: { voice: "Control+Alt+M" } });
   expect(r).toEqual({ ok: false, issues: ["hotkeys.voice: ⌃⌥M is the mute-microphone hotkey"] });
 });
+
+test("usage (onboarding ONB-04) defaults to both hotkeys; an older file gets it", () => {
+  expect(defaultSettings().usage).toBe("both");
+  const r = parseSettings({ hotkeys: { palette: "Alt+K" } });
+  expect(r.ok && r.value.usage).toBe("both");
+  for (const ok of ["keyboard", "voice", "both"]) expect(parseSettings({ usage: ok }).ok).toBe(true);
+  for (const bad of ["Voice", "none", "", 1, null]) expect(parseSettings({ usage: bad }).ok).toBe(false);
+});

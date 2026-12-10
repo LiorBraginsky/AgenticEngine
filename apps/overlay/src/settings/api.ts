@@ -159,3 +159,17 @@ export async function requestVoiceDownload(deps: SettingsApiDeps, model: string)
     ),
   );
 }
+
+/**
+ * Run whole-settings read-modify-writes one at a time. Two writers (presence, usage) that each
+ * GET then PUT the whole object would otherwise both start from the same copy, and the second
+ * PUT would undo the first one's field.
+ */
+export function createSerial(): <T>(task: () => Promise<T>) => Promise<T> {
+  let tail: Promise<unknown> = Promise.resolve();
+  return <T>(task: () => Promise<T>): Promise<T> => {
+    const run = tail.then(task, task);
+    tail = run.catch(() => undefined);
+    return run;
+  };
+}

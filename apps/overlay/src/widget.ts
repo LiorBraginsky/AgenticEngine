@@ -11,7 +11,9 @@ import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import type { RenderMode } from "./widgets/dismiss-policy.js";
 import { renderColorPicker, renderConfirmation } from "./widgets/color-picker.js";
 import { ConversationLog, EV_CONVERSATION_RESET, renderConversation } from "./widgets/conversation.js";
-import { renderStatus } from "./widgets/status.js";
+import { invoke } from "@tauri-apps/api/core";
+import { parseRestartOutcome, renderStatus } from "./widgets/status.js";
+import { isDarkTheme } from "./widgets/card-chrome.js";
 import type { StatusVariant } from "./widgets/status.js";
 import { clampWidgetHeight } from "./lifecycle/measure-height.js";
 import {
@@ -32,6 +34,10 @@ import {
 import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, parsePresenceLevel } from "./presence/events.js";
 import { createLevelDriver, rafClock } from "./presence/level.js";
 import { EV_OPEN_QUICK_SETUP, renderOnboarding, type OnboardingHandle } from "./onboarding/onboarding.js";
+import { EV_USAGE_CHOSEN, parseUsage } from "./onboarding/usage.js";
+import { loadSettings } from "./settings/api.js";
+import { backoffCeilingMs } from "./ws/backoff.js";
+import { DEFAULT_USAGE } from "./settings/types.js";
 
 // Event channel names — shared contract between main.ts and widget.ts.
 // (Intra-app only; NOT part of the frozen wire protocol.)
@@ -180,9 +186,9 @@ const WIDGET_WIDTH_LOGICAL = 360;
 function resizeToContent(): void {
   requestAnimationFrame(() => {
     // Card chrome constants (must match widget.css):
-    //   .text-reply-card: padding-top:40px + padding-bottom:18px (var(--widget-pad-v)) = 58px
+    //   .text-reply-card: padding-top:44px (header row) + padding-bottom:14px = 58px
     //   #widget-host:     padding 12px top + 12px bottom = 24px
-    const TEXT_CARD_CHROME_PX = 58; // .text-reply-card inner padding (top 40 + bottom 18)
+    const TEXT_CARD_CHROME_PX = 58; // .text-reply-card inner padding (top 44 + bottom 14)
     const HOST_SHELL_PX = 24;       // #widget-host padding (12 × 2)
 
     const contentEl = content.querySelector<HTMLElement>(".text-reply-content");
@@ -310,11 +316,15 @@ void listen<unknown>(EV_PRESENCE_PREF, (event) => {
 
 // Timed status card — error, timeout, or cancelled.
 // main.ts drives the dismiss timer via HideScheduler (not here).
-void listen<{ variant: StatusVariant; message: string }>(EV_SHOW_STATUS, (event) => {
+// offline: no socket to the Engine; the card offers Restart Engine (Rust restart_daemon).
+void listen<{ variant: StatusVariant; message: string; offline?: boolean }>(EV_SHOW_STATUS, (event) => {
   const { variant, message } = event.payload;
+  const offline = event.payload.offline === true
+    ? { restart: async () => parseRestartOutcome(await invoke<unknown>("restart_daemon")), onLayoutChange: resizeToContent }
+    : undefined;
   finishOnboardingIfOpen();
   render(variant, () => {
-    renderStatus(content, variant, message);
+    renderStatus(content, variant, message, offline);
     presenceEvent({ type: "settled" });
   });
 });
@@ -331,7 +341,7 @@ void listen<unknown>(EV_SHOW_APP, (event) => {
       onDismiss: dismissApp,
       onLayoutChange: resizeToContent,
       screenHeight: () => window.screen.availHeight || window.innerHeight || 800,
-      prefersDark: () => window.matchMedia("(prefers-color-scheme: dark)").matches,
+      prefersDark: () => isDarkTheme(),
     });
     activeApp = app;
     presenceEvent({ type: "content-shown" });
@@ -370,16 +380,37 @@ function completeOnboarding(): void {
   markOnboarded(localStorage);
   presence.setPref(presencePref);
   void emit(EV_PRESENCE_PREF, presencePref);
+  // Only a mode the user picked: main owns settings writes and may re-bind hotkeys.
+  const usage = onboarding?.result().usage;
+  if (usage !== undefined) emitTo("main", EV_USAGE_CHOSEN, { usage }).catch(() => {/* ignore */});
 }
 
-/** A request arrived while onboarding was open: keep the pick, let the answer take over. */
+/** A request arrived while onboarding was open: keep the picks, let the answer take over. */
 function finishOnboardingIfOpen(): void {
   if (currentMode === "onboarding") completeOnboarding();
 }
 
+/**
+ * The Engine's hotkeys and mode, so the mode step shows the user's real shortcuts. First run may
+ * show onboarding before the daemon listens: retry with backoff while onboarding is open.
+ */
+async function loadOnboardingSettings(): Promise<void> {
+  for (let attempt = 0; attempt < 8 && currentMode === "onboarding"; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, backoffCeilingMs(attempt - 1, 500, 30_000)));
+    const r = await loadSettings(await connectorsDeps());
+    if (currentMode !== "onboarding") return;
+    if (r.kind === "unreachable") continue;
+    if (r.kind !== "ok") return;
+    const { usage, hotkeys, voice } = r.view.settings;
+    // Show what the shell binds now (the stored mode); the card notes when voice is off.
+    onboarding?.setSettings({ usage: parseUsage(usage) ?? DEFAULT_USAGE, voiceOn: voice.enabled, ...(hotkeys ? { hotkeys } : {}) });
+    return;
+  }
+}
+
 async function showOnboarding(): Promise<void> {
   currentMode = "onboarding";
-  onboarding = renderOnboarding(content, presencePref, {
+  onboarding = renderOnboarding(content, { presence: presencePref }, {
     onPrefChange: (p) => {
       presencePref = p;
       presence.setPref(p);
@@ -403,6 +434,7 @@ async function showOnboarding(): Promise<void> {
       emitTo("main", EV_OPEN_QUICK_SETUP, {}).catch(() => {/* ignore */});
     },
   });
+  void loadOnboardingSettings();
   const win = getCurrentWindow();
   try {
     const monitor = await currentMonitor();

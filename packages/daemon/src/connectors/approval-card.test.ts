@@ -49,11 +49,11 @@ const pending = new PendingApprovals().create({
 });
 const app = approvalCardApp(pending)!;
 
-async function initialized(c: ReturnType<typeof loadCard>) {
+async function initialized(c: ReturnType<typeof loadCard>, hostContext: Record<string, unknown> = {}) {
   await waitFor(() => c.posted.some((m) => m.method === "ui/initialize"));
   const init = c.posted.find((m) => m.method === "ui/initialize")!;
   expect(init.params).toMatchObject({ protocolVersion: "2026-01-26", appInfo: { name: "agentic-engine-approval" } });
-  c.fromHost({ jsonrpc: "2.0", id: init.id, result: { protocolVersion: "2026-01-26", hostInfo: { name: "h", version: "1" }, hostCapabilities: {}, hostContext: {} } });
+  c.fromHost({ jsonrpc: "2.0", id: init.id, result: { protocolVersion: "2026-01-26", hostInfo: { name: "h", version: "1" }, hostCapabilities: {}, hostContext } });
   await waitFor(() => c.posted.some((m) => m.method === "ui/notifications/initialized"));
   c.fromHost({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: app.app.tool_input } });
 }
@@ -103,4 +103,35 @@ test("messages from any window other than the parent are ignored", async () => {
   c.fromHost({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: app.app.tool_input } }, { other: true });
   expect(c.$("allow").disabled).toBe(true);
   expect(c.$("tool").textContent).toBe("");
+});
+
+test("the tool name becomes a readable question; the exact name stays under Action", async () => {
+  const c = loadCard();
+  await initialized(c);
+  expect(c.$("heading").textContent).toBe("Delete file?");
+  expect(c.$("tool").textContent).toBe("delete_file");
+});
+
+// The WGT-04 bug: the card's text took the OS colour scheme while the frame behind it did not,
+// so title and action vanished. The card now paints its own colours on a transparent page and
+// takes the host's theme (the frame gets the same colour scheme, app-host.ts).
+test("the card takes the host theme from ui/initialize; nothing else can set it", async () => {
+  const c = loadCard();
+  const root = c.win.document.documentElement;
+  // Before the host answers: macOS appearance (happy-dom reports light).
+  expect(root.getAttribute("data-theme")).toBe("light");
+  await initialized(c, { theme: "dark" });
+  expect(root.getAttribute("data-theme")).toBe("dark");
+  const c2 = loadCard();
+  await initialized(c2, { theme: "<script>" });
+  expect(c2.win.document.documentElement.getAttribute("data-theme")).toBe("light");
+});
+
+test("the card paints its own text colour for both themes on a transparent page", () => {
+  const css = APPROVAL_CARD_HTML.slice(APPROVAL_CARD_HTML.indexOf("<style>"), APPROVAL_CARD_HTML.indexOf("</style>"));
+  expect(css).toMatch(/html, body \{ background: transparent; \}/);
+  expect(css).toMatch(/body \{[^}]*color: var\(--text\)/);
+  // Both theme blocks set the text colour, so no theme falls back to the UA default.
+  expect(css.match(/--text: #/g)?.length).toBe(2);
+  expect(css).toContain(':root[data-theme="dark"]');
 });

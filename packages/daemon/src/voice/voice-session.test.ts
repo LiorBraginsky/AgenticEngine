@@ -78,13 +78,27 @@ afterEach(() => {
   for (const s of sessions.splice(0)) s.close();
 });
 
-function setup(acquire?: () => VoiceWorker, settings: VoiceSettings = DEFAULT_VOICE_SETTINGS, replies?: ReplyTap) {
+function setup(
+  acquire?: () => VoiceWorker,
+  settings: VoiceSettings = DEFAULT_VOICE_SETTINGS,
+  replies?: ReplyTap,
+  extra: { interim?: boolean } = {},
+) {
   const worker = new FakeWorker();
   const out: ServerMessage[] = [];
+  /** Every frame in send order: a message's type, or "audio". */
+  const log: string[] = [];
   let audio = 0;
   const session = new VoiceSession({
-    send: (m) => out.push(m),
-    sendAudio: (b) => (audio += b.byteLength),
+    send: (m) => {
+      out.push(m);
+      log.push(m.type);
+    },
+    sendAudio: (b) => {
+      audio += b.byteLength;
+      log.push("audio");
+    },
+    ...(extra.interim !== undefined ? { interim: extra.interim } : {}),
     acquireWorker: acquire ?? (() => worker),
     settings: () => settings,
     ...(replies ? { replies } : {}),
@@ -98,7 +112,7 @@ function setup(acquire?: () => VoiceWorker, settings: VoiceSettings = DEFAULT_VO
   };
   const mic = (amp: number, frames: number) =>
     session.handleBinary(new Uint8Array(new Int16Array(frames * VAD_FRAME).fill(amp).buffer));
-  return { worker, out, session, flush, mic, audio: () => audio };
+  return { worker, out, log, session, flush, mic, audio: () => audio };
 }
 
 describe("VoiceSession", () => {
@@ -445,5 +459,103 @@ describe("VoiceHub — prewarm", () => {
   test("prewarm is on by default and off with AGENTIC_VOICE_PREWARM=0", () => {
     expect(voiceHubOptionsFromEnv({ AGENTIC_VOICE: "1" }).prewarm).toBe(true);
     expect(voiceHubOptionsFromEnv({ AGENTIC_VOICE: "1", AGENTIC_VOICE_PREWARM: "0" }).prewarm).toBe(false);
+  });
+});
+
+describe("VoiceSession — captions for the voice pill", () => {
+  const tick = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+  async function started(opts: { interim?: boolean; replies?: ReplyTap } = {}) {
+    const t = setup(undefined, DEFAULT_VOICE_SETTINGS, opts.replies, opts.interim !== undefined ? { interim: opts.interim } : {});
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    return t;
+  }
+
+  test("interim on: the user's words so far arrive as user_partial while they talk, before user_turn", async () => {
+    const t = await started({ interim: true });
+    t.mic(9000, 40); // ~1.3 s of speech
+    await t.flush();
+    expect(t.out).toContainEqual({ type: "user_partial", text: "hello" });
+    expect(t.out.some((m) => m.type === "user_turn")).toBe(false);
+    t.mic(0, 10);
+    await t.flush();
+    expect(t.log.indexOf("user_partial")).toBeLessThan(t.log.indexOf("user_turn"));
+  });
+
+  test("interim off (the session default): only the pause gives a partial", async () => {
+    const t = await started();
+    t.mic(9000, 40);
+    await t.flush();
+    expect(t.out.some((m) => m.type === "user_partial")).toBe(false);
+  });
+
+  test("muted: no partials go out", async () => {
+    const t = await started({ interim: true });
+    t.mic(9000, 20);
+    t.session.handleText(JSON.stringify({ type: "mute", muted: true }));
+    await t.flush();
+    expect(t.out.some((m) => m.type === "user_partial")).toBe(false);
+  });
+
+  test("each sentence's speak_text goes out right before its first audio frame", async () => {
+    const t = await started();
+    t.mic(9000, 16);
+    t.mic(0, 10);
+    await t.flush();
+    const id = (t.out.find((m) => m.type === "user_turn") as { turn_id: string }).turn_id;
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "First one. Second one." }));
+    await tick();
+    t.worker.chunk(24_000);
+    t.worker.finishTts();
+    await tick();
+    t.worker.chunk(12_000);
+    t.worker.finishTts();
+    await tick();
+    const texts = t.out.filter((m) => m.type === "speak_text");
+    expect(texts).toEqual([
+      { type: "speak_text", turn_id: id, text: "First one." },
+      { type: "speak_text", turn_id: id, text: "Second one." },
+    ]);
+    const reply = t.log.slice(t.log.indexOf("speak_started"));
+    // speak_started, then per sentence: its text, then its audio
+    expect(reply.slice(0, 2)).toEqual(["speak_started", "speak_text"]);
+    expect(reply[2]).toBe("audio");
+    const second = reply.lastIndexOf("speak_text");
+    expect(reply[second + 1]).toBe("audio");
+    expect(reply.slice(1, second).every((x) => x === "speak_text" || x === "audio")).toBe(true);
+  });
+
+  test("a tool round while thinking sends activity with a short label; names only", async () => {
+    const tap = new ReplyTap();
+    const t = await started({ replies: tap });
+    t.mic(9000, 16);
+    t.mic(0, 10);
+    await t.flush();
+    const id = (t.out.find((m) => m.type === "user_turn") as { turn_id: string }).turn_id;
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: id, client_session_id: "cap1" }));
+    tap.publish("cap1", { type: "round_end", toolUse: true, tools: ["notion__search_pages"] });
+    await tick();
+    expect(t.out).toContainEqual({ type: "activity", turn_id: id, label: "Using Notion…" });
+    tap.publish("cap1", { type: "round_end", toolUse: true, tools: ["memory_search"] });
+    await tick();
+    expect(t.out).toContainEqual({ type: "activity", turn_id: id, label: "Searching memory…" });
+  });
+
+  test("a retracted turn's reply link is dropped: a later tool round sends no activity", async () => {
+    const tap = new ReplyTap();
+    const t = await started({ replies: tap });
+    t.mic(9000, 16);
+    t.mic(0, 10);
+    await t.flush();
+    const id = (t.out.find((m) => m.type === "user_turn") as { turn_id: string }).turn_id;
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: id, client_session_id: "cap2" }));
+    t.mic(9000, 16); // they keep talking right away: the turn is retracted
+    await t.flush();
+    expect(t.out).toContainEqual({ type: "turn_retracted", turn_id: id });
+    tap.publish("cap2", { type: "round_end", toolUse: true, tools: ["memory_search"] });
+    await tick();
+    expect(t.out.some((m) => m.type === "activity")).toBe(false);
   });
 });

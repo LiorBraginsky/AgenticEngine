@@ -1,8 +1,8 @@
 /**
  * Quick voice: a second global hotkey that starts a voice conversation with no palette.
  *
- * The main window shrinks to a small pill in the top-right corner (like SuperWhisper) that shows
- * listening / speaking, and the conversation just runs. The same hotkey ends it. The palette
+ * The main window becomes a pill in the top-right corner (redesign v1, PRS-NEW variant B): the orb
+ * and a sound / thinking animation on top, captions of the conversation under them. The same hotkey ends it. The palette
  * hotkey while the pill is up expands it back into the palette and voice keeps going.
  *
  * Why the main window becomes the pill (instead of a separate window): the voice session, the mic
@@ -60,8 +60,9 @@ export function quickVoiceStep(mode: QuickVoiceMode, input: QuickVoiceInput): Qu
 
 // ── Geometry (logical px) ───────────────────────────────────────────────────
 
-export const PILL_WIDTH = 232;
-export const PILL_HEIGHT = 48;
+/** Variant B (PRS-NEW): always this size: orb row (32) + two caption lines (2 × 20) + padding. */
+export const PILL_WIDTH = 380;
+export const PILL_HEIGHT = 106;
 /** Gap from the right and top edges of the work area (the menu bar is outside it). */
 export const PILL_MARGIN = 12;
 

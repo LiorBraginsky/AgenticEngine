@@ -386,7 +386,11 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           }
 
           const lastRound = !requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0;
-          tapText?.({ type: "round_end", toolUse: !lastRound });
+          tapText?.(
+            lastRound
+              ? { type: "round_end", toolUse: false }
+              : { type: "round_end", toolUse: true, tools: res.toolCalls.map((tu) => tu.name) },
+          );
           if (lastRound) {
             // review FIX 4 (residual): a `max_tokens` truncation mid-tool-generation can land
             // here with empty text; the empty-guard below is the minimal hardening.

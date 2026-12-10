@@ -163,7 +163,7 @@ test("onReplyText streams each round's text with round ends, then done (voice sp
   expect(events).toEqual([
     { type: "delta", text: "Let me " },
     { type: "delta", text: "check." },
-    { type: "round_end", toolUse: true },
+    { type: "round_end", toolUse: true, tools: ["memory_remember"] },
     { type: "delta", text: "Got " },
     { type: "delta", text: "it." },
     { type: "round_end", toolUse: false },

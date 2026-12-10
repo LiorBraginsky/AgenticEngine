@@ -2,7 +2,7 @@
  * Dev-only UI gallery (ui-gallery.html): renders one overlay state with fake data so the
  * look can be checked in a browser and screenshotted without Tauri or the daemon.
  *   ?view=panel&look=orb|ember|bit|voice-only&text=…&ask=1&answer=0&keys=ArrowDown,cmdk&theme=light|dark
- *   ?view=pill&look=…&state=listening|speaking|loading|muted|error&detail=…
+ *   ?view=pill&look=…&state=listening|hearing|thinking|speaking|loading|muted|error&detail=…&theme=light|dark
  *   ?view=ds&theme=light|dark|system   (redesign v1 tokens + base components)
  *   ?view=widget&theme=light|dark|system&state=thinking|working|listening|speaking|attention|answer|conversation|app|approval|error|cards|onboarding-0..2
  *     (cards = answer, approval, app and error stacked, as board R-WGT)
@@ -15,7 +15,8 @@ import { OFFLINE_TITLE, renderStatus } from "./widgets/status.js";
 import { renderOnboarding } from "./onboarding/onboarding.js";
 import { mountApp } from "./apps/app-host.js";
 import { createPalette } from "./palette/palette.js";
-import { createPillView } from "./voice/pill-view.js";
+import type { CaptionEvent } from "./voice/captions.js";
+import { createPillView, WAVE_BARS } from "./voice/pill-view.js";
 import type { VoiceIndicatorState } from "./voice/voice-controller.js";
 import { mountDsGallery } from "./ui/ds-gallery.js";
 import { applyTheme } from "./ui/ds.js";
@@ -71,14 +72,32 @@ const PILL_STATES: readonly VoiceIndicatorState[] = ["loading", "listening", "he
 if (params.get("view") === "ds") {
   mountDsGallery(root, theme);
 } else if (params.get("view") === "pill") {
-  // The quick-voice pill as the main window shows it (232×48, quick-voice.ts PILL_*).
+  // The quick-voice pill as the main window shows it (380×106, quick-voice.ts PILL_*), with the
+  // captions a real conversation would give in that state. &theme=light|dark, &frames=0..1 level.
+  const t = params.get("theme");
+  applyTheme(t === "light" || t === "dark" ? t : "system");
   const frame = el("div", { class: "g-pill-frame" });
   root.appendChild(frame);
   const pill = createPillView(frame, pref, () => {});
   const raw = params.get("state") ?? "listening";
   const state = PILL_STATES.find((s) => s === raw) ?? "listening";
   pill.setState(state, params.get("detail") ?? undefined);
-  const presence = state === "speaking" ? "speak-start" : state === "muted" || state === "error" ? undefined : "listen-start";
+  const script: Record<string, CaptionEvent[]> = {
+    hearing: [{ type: "partial", text: "what's on my plate this after…" }],
+    thinking: [{ type: "user", text: "What's on my plate this afternoon?" }, { type: "activity", text: "Using Calendar…" }],
+    speaking: [
+      { type: "user", text: "What's on my plate this afternoon?" },
+      { type: "engine", text: "Two things: the design review at 15:00" },
+      { type: "engine", text: "and Ana's PR, which has been waiting since yesterday." },
+    ],
+    muted: [{ type: "user", text: "What's on my plate this afternoon?" }],
+  };
+  for (const ev of script[state] ?? []) pill.caption(ev);
+  if (state === "hearing" || state === "speaking") {
+    // A recorded-looking level so the wave is not flat in a still screenshot.
+    for (let i = 0; i < WAVE_BARS; i++) pill.setLevel(0.5 + 0.45 * Math.sin(i * 1.7) * Math.cos(i * 0.6), i * 1000);
+  }
+  const presence = state === "speaking" ? "speak-start" : state === "thinking" ? "request-sent" : state === "muted" || state === "error" ? undefined : "listen-start";
   if (presence !== undefined) {
     const now = Date.now();
     pill.presence.update(presenceView(reducePresence(initialPresence(now), { type: presence }, now), now));

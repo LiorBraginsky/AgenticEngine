@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { detectLang, SentenceStream, speakableSentences, speakableText, MAX_SPOKEN_CHARS } from "./text.js";
+import {
+  activityLabel,
+  captionText,
+  detectLang,
+  MAX_CAPTION_CHARS,
+  SentenceStream,
+  speakableSentences,
+  speakableText,
+  MAX_SPOKEN_CHARS,
+} from "./text.js";
 
 describe("detectLang", () => {
   test("uk / ru by letters, Latin → en", () => {
@@ -132,5 +141,25 @@ describe("SentenceStream property: what streams equals the final text", () => {
         expect({ full, said }).toEqual({ full, said: want });
       }
     }
+  });
+});
+
+describe("captions", () => {
+  test("activityLabel names what the Engine is doing from tool names only", () => {
+    expect(activityLabel(["memory_search"])).toBe("Searching memory…");
+    expect(activityLabel(["memory_remember", "memory_search"])).toBe("Remembering…");
+    expect(activityLabel(["memory_forget"])).toBe("Forgetting…");
+    expect(activityLabel(["google-calendar__list_events"])).toBe("Using Google calendar…");
+    expect(activityLabel(["something"])).toBe("Working…");
+    expect(activityLabel([])).toBe("Working…");
+  });
+
+  test("captionText keeps the end of a very long text", () => {
+    expect(captionText("short")).toBe("short");
+    const long = "a".repeat(MAX_CAPTION_CHARS) + "END";
+    const c = captionText(long);
+    expect(c.length).toBe(MAX_CAPTION_CHARS);
+    expect(c.startsWith("…")).toBe(true);
+    expect(c.endsWith("END")).toBe(true);
   });
 });

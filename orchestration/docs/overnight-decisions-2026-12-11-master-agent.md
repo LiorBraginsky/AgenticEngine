@@ -17,6 +17,8 @@ Spec: `orchestration/docs/specs/engine-master-agent.md` (accepted-by-agent; Lior
 | Failed resume: the same turn is resent once to a new session; the dead id is forgotten | Pre-mortem ran the real CLI 2.1.345: a missing session gives an error result with a fresh never-saved id and exit 1, no init | "continue my last session in X" for a session he deleted |
 | Engine-tool rounds per turn 2 → 4 | list → open → hand over (+ status) in one spoken request | — |
 | Settings "Claude Code → Project folder" field removed; `claudeCode.folder` stays in the schema as a legacy seed (default project while set) | No path field (Lior); old settings.json keeps working | Settings → General has no Claude Code card |
+| Any exit before the first init while continuing a session counts as a failed resume (also a crash): the session link is forgotten and not offered again; an error held this way kills the process so the retry always runs | Keeps a worker from hanging or retrying a dead id forever; cost: a crash at start loses the link to that session | — |
+| Engine-tool rounds per turn 2 → 4 (a limit, not a guard: the untrusted-text refusal and one start per turn still hold) | Open → hand over → status in one request | — |
 | Pre-mortem ran after the code (not before) | Same-night slice; its 2 blockers (failed resume saved as a session; stub session files) and the code review's (no worker after stop) were fixed before merge | — |
 
 Unproven (needs Lior's Mac): discovery on his real disk (JetBrains config path and xml shape,

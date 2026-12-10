@@ -269,6 +269,9 @@ describe("registry", () => {
     expect(r.get(id)!.claudeSession?.id).toBe("s1");
     r.forgetSession(id, "s1");
     expect(r.get(id)!.claudeSession).toBeUndefined();
+    // Discovery sees the same dead session file again: it is not offered again.
+    r.refresh(true);
+    expect(r.get(id)!.claudeSession).toBeUndefined();
     const stored = () => (JSON.parse(readFileSync(join(data, PROJECTS_FILENAME), "utf8")) as { projects: Project[] }).projects[0]!;
     expect(stored().claudeSession).toBeUndefined();
     r.touch(id);

@@ -399,7 +399,10 @@ export class HeadlessClaudeCode {
       if (!this.stopped) {
         lost.forEach((w, i) => {
           const sent = this.send(lostTexts[i] ?? "", w);
-          if (sent !== true) w?.({ ok: false, text: typeof sent === "string" ? sent : STOPPED_EARLY });
+          if (sent === true) return;
+          const why = typeof sent === "string" ? sent : STOPPED_EARLY;
+          if (w) w({ ok: false, text: why });
+          else this.opts.speak(why);
         });
         return;
       }
@@ -444,7 +447,11 @@ export class HeadlessClaudeCode {
     }
     // While continuing an old session, an error before any init line means the resume failed
     // (the real CLI then reports a fresh, never-saved id): keep the turn for the retry in onExit.
-    if (parsed.error && this.sessionId === undefined && this.opts.resume && !this.resumeFailed) return;
+    if (parsed.error && this.sessionId === undefined && this.opts.resume && !this.resumeFailed) {
+      // Make sure it exits (a CLI that stayed alive would hold the turn forever): onExit retries.
+      this.proc?.kill();
+      return;
+    }
     // Only a working session's id is kept (an error result can carry an id that was never saved).
     if (parsed.sessionId && !parsed.error) this.setSession(parsed.sessionId);
     this.activityAt = (this.opts.now ?? Date.now)();

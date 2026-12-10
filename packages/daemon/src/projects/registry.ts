@@ -36,6 +36,8 @@ const StoredProject = z.object({
   ideAt: z.number().nonnegative().optional(),
   claudeSession: Session.optional(),
   engineSessions: z.array(z.string().regex(SESSION_ID)).max(MAX_ENGINE_SESSIONS).optional(),
+  /** Sessions that could not be continued: discovery never offers them again. */
+  deadSessions: z.array(z.string().regex(SESSION_ID)).max(MAX_ENGINE_SESSIONS).optional(),
 });
 export type Project = z.infer<typeof StoredProject>;
 const StoredFile = z.object({ version: z.literal(1), projects: z.array(z.unknown()).max(MAX_PROJECTS * 2) });
@@ -172,8 +174,9 @@ export class ProjectRegistry {
   /** The session Engine was asked to continue can't be: forget it (the next start is fresh). */
   forgetSession(id: string, sessionId: string): void {
     const p = this.projects.get(id);
-    if (p?.claudeSession?.id !== sessionId) return;
-    delete p.claudeSession;
+    if (!p || !SESSION_ID.test(sessionId)) return;
+    p.deadSessions = [sessionId, ...(p.deadSessions ?? []).filter((s) => s !== sessionId)].slice(0, MAX_ENGINE_SESSIONS);
+    if (p.claudeSession?.id === sessionId) delete p.claudeSession;
     this.save();
   }
 
@@ -218,7 +221,7 @@ export class ProjectRegistry {
       p.ide = s.ide;
       p.ideAt = s.at;
     }
-    if (s.session) {
+    if (s.session && !(p.deadSessions ?? []).includes(s.session.id)) {
       const known = p.claudeSession;
       // A newer session from Claude Code's own store wins unless it is one Engine started.
       if (!known || s.session.at > known.at) {

@@ -316,10 +316,16 @@ async function showWidgetWindow(): Promise<void> {
   if (w === null) return;
   const gen = widgetGen;
   if (!widgetPlaced || quickRef.current?.isPill === true) {
-    const at = await widgetPlace();
-    if (gen !== widgetGen) return; // hidden meanwhile
-    await w.setPosition(new LogicalPosition(at.x, at.y));
+    // Claimed before the awaits, so the turn's next show (often right behind) does not place again.
     widgetPlaced = true;
+    try {
+      const at = await widgetPlace();
+      if (gen !== widgetGen) return; // hidden meanwhile
+      await w.setPosition(new LogicalPosition(at.x, at.y));
+    } catch (err) {
+      if (gen === widgetGen) widgetPlaced = false; // the next show tries again
+      throw err;
+    }
   }
   await w.setAlwaysOnTop(true);
   await w.show();

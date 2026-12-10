@@ -139,6 +139,7 @@ backup is in `~/agentic-engine-backup-2026-12-10`).
   download: it drives the runner's Google Chrome (`E2E_CHROMIUM_PATH` overrides).
 - **Still unproven (needs the Mac shell, L2/L3):** global hotkey registration (hotkeys.rs), the
   wipe in reset.rs, WKWebView-only behaviour, voice.
+<<<<<<< HEAD
 
 ## L2 macOS e2e job (light lane, agent-chosen; edits `.github/` → Lior merges)
 
@@ -151,3 +152,5 @@ backup is in `~/agentic-engine-backup-2026-12-10`).
   cargo feature `e2e` with a release guard. The WebKit run covers the webview quirks for now; the
   shell itself (global hotkeys, reset wipe, tray) still needs that spike or Lior's live run.
 - **Why not merged by the agent:** CLAUDE.md keeps PRs that edit `.github/` with Lior.
+=======
+>>>>>>> origin/main

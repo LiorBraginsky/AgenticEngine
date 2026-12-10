@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  voice: merged by Tauri v2 into the bundle's Info.plist (and embedded into the binary for
+  `tauri dev` by tauri-codegen). Without NSMicrophoneUsageDescription macOS kills/denies the
+  first getUserMedia call. wry (0.55) already grants WebKit's per-origin media-capture prompt
+  (WKUIDelegate requestMediaCapturePermissionForOrigin → Grant), so the OS TCC prompt is the
+  only one the user sees.
+-->
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>AgenticEngine listens only while voice is on, to hear what you say to it. Audio stays on this Mac.</string>
+</dict>
+</plist>

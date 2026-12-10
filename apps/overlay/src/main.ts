@@ -22,6 +22,7 @@ import { HideScheduler } from "./lifecycle/hide-scheduler.js";
 import { statusForEndReason } from "./lifecycle/session-end-reason.js";
 import type { StatusVariant } from "./widgets/status.js";
 import { createPalette } from "./palette/palette.js";
+import { mountVoice, type MountedVoice } from "./voice/mount.js"; // voice:
 import { initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
 import { isContent, type RenderMode } from "./widgets/dismiss-policy.js";
 import { answerInline, outcomeInline } from "./palette/routing.js";
@@ -85,7 +86,7 @@ function presenceDisplayName(p: PresencePref): string {
 }
 
 const palette = createPalette(getElement<HTMLElement>("palette-host"), {
-  onAsk: (text) => submitText(text),
+  onAsk: (text) => void submitText(text),
   onCommand: (id) => {
     switch (id) {
       case "new": if (!inFlight) resetConversation(); break;
@@ -155,7 +156,12 @@ function markPaletteHidden(): void {
   hiddenAt = Date.now();
 }
 // The global hotkey hides the window from Rust (a toggle); it tells us so routing stays right.
-void listen("panel-hidden", markPaletteHidden);
+void listen("panel-hidden", () => {
+  // voice: the global hotkey hides the window from Rust; a hidden webview may pause capture, so
+  // a voice session ends with it.
+  voiceRef.current?.stop();
+  markPaletteHidden();
+});
 /** Like Raycast's "pop to root": after this long hidden, the palette reopens on the command list. */
 const POP_TO_ROOT_MS = 90_000;
 
@@ -187,7 +193,12 @@ void listen<unknown>(EV_PRESENCE_PREF, (event) => {
 });
 void presenceSync.pull();
 
+// voice: set at the end of this module. While a voice session is on, the panel never hides
+// (WKWebView may pause mic capture in a hidden window); Escape ends voice first.
+const voiceRef: { current?: MountedVoice } = {};
+
 async function hidePanel(): Promise<void> {
+  if (voiceRef.current?.active === true) return; // voice:
   markPaletteHidden();
   await invoke("hide_panel");
 }
@@ -386,15 +397,25 @@ let sessionToken = 0; // monotonic; incremented per submit
 input.addEventListener("keydown", (e: KeyboardEvent) => {
   // Enter that confirms an IME composition (e.g. accents, CJK) is not a submit.
   if (e.isComposing) return;
+  // voice: Escape ends a voice session first; the next Escape steps back as usual.
+  if (e.key === "Escape" && voiceRef.current?.active === true) {
+    voiceRef.current.stop();
+    e.preventDefault();
+    return;
+  }
   if (palette.handleKey(e)) e.preventDefault();
 });
 
-/** Send one question to the Engine (the palette, and later voice, call this). */
-function submitText(raw: string): void {
+/**
+ * Send one question to the Engine (the palette and voice call this). Resolves once the turn has
+ * settled, with that turn's show_text content (undefined for a picker, error, timeout, or a
+ * guarded re-submit), so voice can speak it.
+ */
+function submitText(raw: string): Promise<string | undefined> {
   // Guard: ignore re-submit while a round-trip is in progress (6.5a).
-  if (inFlight) return;
+  if (inFlight) return Promise.resolve(undefined);
   const text = raw.trim();
-  if (!text) return;
+  if (!text) return Promise.resolve(undefined);
 
   // A new request replaces any persistent answer (content dismiss-on-new-request).
   if (lastRenderKind !== undefined) {
@@ -421,13 +442,17 @@ function submitText(raw: string): void {
     currentThreadId = crypto.randomUUID();
   }
 
-  connection.runSession(text, {
+  // voice: remember this turn's show_text so the voice path can speak it.
+  let shown: string | undefined;
+
+  return connection.runSession(text, {
     threadId: currentThreadId,
     onToolCall: (ctx) => {
       if (viaPalette) palette.handedOff();
       onToolCall(ctx);
     },
     onShowText: (content) => {
+      shown = content;
       // Inline in the palette when it is up; otherwise the widget card (and the palette
       // still records it, so the chat is complete when it is summoned again).
       if (viaPalette) {
@@ -603,7 +628,8 @@ function submitText(raw: string): void {
       inFlight = false;
       activeCtx = undefined;
       pickerSettled = false;
-    });
+    })
+    .then(() => shown);
 }
 
 // ---------------------------------------------------------------------------
@@ -639,8 +665,43 @@ window.addEventListener("focus", () => {
 // usage will not trigger blur; the guard is defense-in-depth).
 // ---------------------------------------------------------------------------
 window.addEventListener("blur", () => {
+  if (voiceRef.current?.active === true) return; // voice: keep the panel (and the mic) alive
   // Like a launcher, clicking away hides the palette even mid-turn; the answer then goes to the
   // widget card (routing.ts). Only a turn not shown in the palette keeps the old guard.
   if (inFlight && !paletteVisible) return;
   hidePanel().catch(() => {/* ignore */});
+});
+
+// ---------------------------------------------------------------------------
+// voice: in-app voice (spec voice-in-app-v1). Logic lives in src/voice/; main.ts only supplies
+// a mic button in the palette's #voice-slot, a state word in its footer, and the brain path (the
+// same submitText as typed text, so answers, memory and widgets behave identically).
+// ---------------------------------------------------------------------------
+const voiceButton = document.createElement("button");
+voiceButton.id = "voice-toggle";
+voiceButton.type = "button";
+voiceButton.title = "Voice (Alt+V)";
+voiceButton.setAttribute("aria-label", "Voice");
+voiceButton.setAttribute("aria-pressed", "false");
+voiceButton.tabIndex = -1;
+voiceButton.textContent = "🎙";
+palette.micSlot.appendChild(voiceButton); // #voice-slot at the right end of the search bar
+const voiceLabel = document.createElement("span");
+voiceLabel.id = "voice-state";
+voiceLabel.setAttribute("aria-live", "polite");
+voiceLabel.textContent = "off";
+palette.statusSlot.appendChild(voiceLabel);
+voiceRef.current = mountVoice({
+  button: voiceButton,
+  label: voiceLabel,
+  token: authToken,
+  askBrain: async (text) => {
+    // A typed turn or a picker's 1200 ms linger may still hold the in-flight latch: wait for it
+    // (bounded by the handshake timeout) instead of dropping the spoken turn.
+    const deadline = Date.now() + 35_000;
+    while (inFlight && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+    if (inFlight) return undefined;
+    input.value = text;
+    return submitText(text);
+  },
 });

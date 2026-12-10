@@ -244,11 +244,11 @@ export class Engine {
     const up = new WebSocket(target, { protocols: [this.token], headers: { Origin: PAGE_ORIGIN } } as unknown as string[]);
     const queued: (string | Buffer)[] = [];
     const dbg = process.env.E2E_DEBUG ? (...a: unknown[]) => console.log("[e2e ws]", ...a) : () => {};
-    dbg("open", target);
+    dbg("open");
     up.onerror = () => { dbg("upstream error"); void ws.close({ code: 4000, reason: "e2e proxy: daemon unreachable" }).catch(() => {}); };
     up.onopen = () => { dbg("upstream open"); for (const m of queued.splice(0)) up.send(m); };
-    ws.onMessage((m) => { dbg(">", String(m).slice(0, 160)); if (up.readyState === WebSocket.OPEN) up.send(m); else queued.push(m); });
-    up.onmessage = (e: MessageEvent) => { dbg("<", String(e.data).slice(0, 160)); ws.send(typeof e.data === "string" ? e.data : Buffer.from(e.data as ArrayBuffer)); };
+    ws.onMessage((m) => { dbg(">", frameType(m)); if (up.readyState === WebSocket.OPEN) up.send(m); else queued.push(m); });
+    up.onmessage = (e: MessageEvent) => { dbg("<", frameType(e.data)); ws.send(typeof e.data === "string" ? e.data : Buffer.from(e.data as ArrayBuffer)); };
     up.onclose = (e: CloseEvent) => { dbg("upstream close", e.code); void ws.close(closable(e.code) ? { code: e.code, reason: e.reason } : {}).catch(() => {}); };
     ws.onClose((code) => { up.close(code !== undefined && closable(code) ? code : 1000); });
   }
@@ -288,6 +288,16 @@ export class Engine {
     await killAndWait(this.proc);
     rmSync(this.home, { recursive: true, force: true });
   }
+}
+
+/**
+ * What E2E_DEBUG prints for a frame: its envelope `type` only, never its content (frames carry
+ * the user's prompt; CLAUDE.md: no prompts in logs).
+ */
+function frameType(data: unknown): string {
+  if (typeof data !== "string") return "binary";
+  const m = /^\{"type":"([a-z_]{1,40})"/.exec(data);
+  return m?.[1] ?? "frame";
 }
 
 /** Codes a WebSocket close frame may carry (1005/1006/1015 are reserved for "none"/abnormal). */

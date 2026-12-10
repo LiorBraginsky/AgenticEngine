@@ -613,6 +613,8 @@ class RealModels:
                     failed[model_id] = await self._say_fallback(model_id, lang, type(e).__name__, out)
             if engine is None:
                 degraded = True
+                # Forget what this language had: going back to it later must load it again.
+                self.tts_ids.pop(lang, None)
                 fallback = failed.get(model_id)
                 if fallback is not None:
                     self.tts_by_lang[lang] = fallback  # tts_ids stays unset: the next load retries

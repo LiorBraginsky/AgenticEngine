@@ -75,13 +75,18 @@ describe("ProcessVoiceWorker", () => {
       "        print(json.dumps({'ev': 'loading', 'model': 'try-%d' % n}), flush=True)",
       "        print(json.dumps({'id': m['id'], 'ok': True, **({'degraded': True} if n <= 2 else {})}), flush=True)",
     ].join("\n");
-    const w = spawn(["python3", "-c", script]);
+    let t = 0;
+    const w = new ProcessVoiceWorker(["python3", "-c", script], { degradedRetryMs: 1000, now: () => t });
+    workers.push(w);
     const tries: string[] = [];
     w.onEvent((e) => { if (e.ev === "loading") tries.push(e.model); });
-    await w.ensureLoaded(CFG);
-    await w.ensureLoaded(CFG);
-    await w.ensureLoaded(CFG); // third load was full
-    await w.ensureLoaded(CFG); // remembered: not sent
+    await w.ensureLoaded(CFG); // degraded
+    await w.ensureLoaded(CFG); // within the cooldown: not sent
+    expect(tries).toEqual(["try-1"]);
+    t = 1000;
+    await w.ensureLoaded(CFG); // degraded again
+    await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "macos-say" } }); // other voices: at once, full
+    await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "macos-say" } }); // remembered: not sent
     expect(tries).toEqual(["try-1", "try-2", "try-3"]);
   });
 

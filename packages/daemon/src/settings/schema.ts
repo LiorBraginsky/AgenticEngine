@@ -115,13 +115,10 @@ export function migrateTts(v: unknown): unknown {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return v;
   const o = v as Record<string, unknown>;
   if ("default" in o || "languages" in o || !VOICE_LANGUAGES.some((l) => l in o)) return v;
+  // Other keys were stripped by the old schema, so they are dropped here too (no new failure).
   const languages: Record<string, unknown> = {};
-  const rest: Record<string, unknown> = {};
-  for (const [k, val] of Object.entries(o)) {
-    if (!(VOICE_LANGUAGES as readonly string[]).includes(k)) rest[k] = val;
-    else if (val !== OLD_DEFAULT_TTS[k as VoiceLanguage]) languages[k] = val;
-  }
-  return { ...rest, languages };
+  for (const l of VOICE_LANGUAGES) if (l in o && o[l] !== OLD_DEFAULT_TTS[l]) languages[l] = o[l];
+  return { languages };
 }
 
 const TtsLanguages = z

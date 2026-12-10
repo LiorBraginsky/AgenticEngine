@@ -13,8 +13,8 @@
 - **Download:** like every default voice before it, zonos3-mini (1.4 GB) downloads when voice
   first loads. Users who had the old defaults get that download on their next voice start.
 - **Fallback retry:** a voice that fails to load speaks with macOS `say` for now, and is no longer
-  remembered as loaded: the worker reports `degraded`, the daemon asks again on the next voice
-  start, so a voice downloaded meanwhile is picked up without a restart.
+  remembered as loaded: the worker reports `degraded`, the daemon asks again after 2 minutes (or at
+  once when the voices change), so a voice downloaded meanwhile is picked up without a restart.
 - **merge.ts:** per-language overrides merge per language (no ATOMIC entry); tested.
 
 Unproven on a Mac (gate 1), please try: Settings → Voice shows one "Voice"; speak Ukrainian,

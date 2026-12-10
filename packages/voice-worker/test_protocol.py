@@ -330,6 +330,12 @@ class TtsFallbackRetryTest(unittest.TestCase):
             self.assertFalse(asyncio.run(m.load(cfg, Events())))
             self.assertEqual(tries, ["zonos", "zonos"])
             self.assertEqual(m.tts_by_lang["ru"].model, "zonos-engine")
+            # A failed override, then back to the voice the language had: it is used again.
+            vw.TTS_MODELS["kokoro-en"] = lambda: (_ for _ in ()).throw(OSError("not downloaded"))
+            self.assertTrue(asyncio.run(m.load(vw.LoadConfig(stt="s", tts={**cfg.tts, "en": "kokoro-en"}), Events())))
+            self.assertIs(m.tts_by_lang["en"], say)
+            self.assertFalse(asyncio.run(m.load(cfg, Events())))
+            self.assertEqual(m.tts_by_lang["en"].model, "zonos-engine")
         finally:
             vw.TTS_MODELS.clear()
             vw.TTS_MODELS.update(saved)

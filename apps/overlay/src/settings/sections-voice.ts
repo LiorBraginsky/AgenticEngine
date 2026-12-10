@@ -91,6 +91,7 @@ export function voiceLanguagesSection(view: SettingsView, draft: EngineSettings,
       [{ value: "", label: ADD_LANGUAGE }, ...missing.map((l) => ({ value: l, label: LANGUAGE_LABELS[l] }))],
       "",
       (v) => {
+        if (v === "") return;
         const lang = v as VoiceLanguage;
         // Start from a voice made for that language, if there is one; the user can change it.
         const made = models.find((m) => m.stage === "tts" && m.languages.length === 1 && m.languages[0] === lang);

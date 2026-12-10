@@ -49,9 +49,10 @@ three. The Voice section shows three popups. Lior asked for one STT and one voic
 
 ## Failure modes
 
-- zonos3-mini not downloaded (1.4 GB): the worker falls back to macOS `say` with a warning (as for
-  any voice that fails to load) and the Voice models panel offers the download. Users who had the
-  old defaults hear `say` until they download it.
+- zonos3-mini not downloaded (1.4 GB): like every default voice before it, the first voice load
+  downloads it (mlx-audio `load`), so users who had the old defaults wait for that download on
+  their next voice start. Only if the load fails (offline, no memory) does the worker fall back to
+  macOS `say`; it then reports `degraded` and the daemon tries again at most every 2 minutes.
 - Language per sentence: ZONOS3 reads the language from the text itself. mlx-audio's `lang_code`
   only picks its English number normalizer, which the worker already turns off for uk/ru
   (checked in mlx-audio 0.6.6 `tts/models/zonos3/model.py`). Quality across uk/en/ru and mixed

@@ -8,9 +8,9 @@
  * Engine never touches Claude credentials: the binary signs in through Anthropic's own flow.
  * Privacy: no turn text, result text or stderr is logged; only exit codes and the session id.
  */
-import { existsSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { delimiter, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { z } from "zod";
 import { MAX_BRIDGE_TEXT } from "./wire.js";
 
@@ -57,7 +57,8 @@ const ResultLine = z.object({
   type: z.literal("result"),
   is_error: z.boolean().optional(),
   result: z.string().optional(),
-  session_id: SessionId.optional(),
+  // A bad id is dropped, not the answer: the result is still spoken.
+  session_id: SessionId.optional().catch(undefined),
 });
 
 export type ParsedLine = { kind: "init"; sessionId: string } | { kind: "result"; text: string; error: boolean; sessionId?: string } | undefined;
@@ -129,6 +130,26 @@ export function childEnv(env: Record<string, string | undefined>): Record<string
 
 const defaultSpawn: SpawnClaude = (cmd, opts) =>
   Bun.spawn(cmd, { cwd: opts.cwd, env: opts.env, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+
+/**
+ * The workspace is the disk root, the home folder, or a folder above home (symlinks resolved):
+ * too broad for an auto-mode agent driven by voice.
+ */
+export function tooBroad(folder: string, home: string): boolean {
+  const real = (p: string) => {
+    try {
+      return realpathSync(resolve(p));
+    } catch {
+      return resolve(p);
+    }
+  };
+  const dir = real(folder);
+  const h = real(home);
+  return dir === parse(dir).root || h === dir || h.startsWith(dir.endsWith(sep) ? dir : dir + sep);
+}
+
+/** After the process exits, how long stdout may still drain. */
+export const EXIT_DRAIN_MS = 2000;
 
 // ── the runner ───────────────────────────────────────────────────────
 
@@ -209,12 +230,11 @@ export class HeadlessClaudeCode {
       this.log(`[claude-code] workspace folder unavailable: ${(err as Error).message}`);
       return undefined;
     }
-    if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
+    if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
       this.opts.speak("The Claude Code folder in settings does not exist.");
       return undefined;
     }
-    const home = this.opts.env.HOME ?? homedir();
-    if (cwd === "/" || resolve(cwd) === resolve(home)) {
+    if (tooBroad(cwd, this.opts.env.HOME || homedir())) {
       // An auto-mode agent over the whole disk or home folder is too broad for a spoken command.
       this.opts.speak("The Claude Code folder can't be the whole disk or your home folder. Choose a project folder in settings.");
       return undefined;
@@ -246,7 +266,11 @@ export class HeadlessClaudeCode {
     this.pending = 0;
     this.log(`[claude-code] started ${bin}`);
     // Drain stdout before handling the exit, so a last result line (e.g. an error) is still spoken.
-    void Promise.all([this.read(proc), proc.exited]).then(([, code]) => this.onExit(proc, code));
+    // A grandchild that keeps the pipe open must not hold the exit forever: wait at most 2 s more.
+    const reading = this.read(proc);
+    void proc.exited
+      .then((code) => Promise.race([reading, Bun.sleep(EXIT_DRAIN_MS)]).then(() => code))
+      .then((code) => this.onExit(proc, code));
     return proc;
   }
 

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeClaudeBinary } from "./fixtures/fake-claude-bin.js";
-import { childEnv, findClaudeBinary, HeadlessClaudeCode, parseClaudeLine, userLine, VOICE_SYSTEM_PROMPT } from "./headless.js";
+import { childEnv, findClaudeBinary, HeadlessClaudeCode, parseClaudeLine, tooBroad, userLine, VOICE_SYSTEM_PROMPT } from "./headless.js";
 import { MAX_BRIDGE_TEXT } from "./wire.js";
 
 
@@ -195,7 +195,22 @@ describe("HeadlessClaudeCode with the fake claude", () => {
 
 test("a session id that could read as a flag is ignored; relative PATH entries never reach the child", () => {
   expect(parseClaudeLine(JSON.stringify({ type: "system", subtype: "init", session_id: "--dangerously-skip-permissions" }))).toBeUndefined();
-  expect(parseClaudeLine(JSON.stringify({ type: "result", result: "x", session_id: "-x" }))).toBeUndefined();
+  // A bad id on a result drops the id, never the answer.
+  expect(parseClaudeLine(JSON.stringify({ type: "result", result: "x", session_id: "-x" }))).toEqual({ kind: "result", text: "x", error: false });
   expect(childEnv({ HOME: "/h", PATH: ".:bin:/usr/bin" }).PATH!.split(":")).not.toContain(".");
   expect(childEnv({ HOME: "/h", PATH: ".:bin:/usr/bin" }).PATH!.split(":")).not.toContain("bin");
+});
+
+test("tooBroad: root, home, folders above home and symlinks to them; a project folder is fine", () => {
+  const base = tempDir("broad-");
+  const home = join(base, "Users", "u");
+  mkdirSync(join(home, "proj"), { recursive: true });
+  symlinkSync(home, join(base, "link-to-home"));
+  expect(tooBroad("/", home)).toBe(true);
+  expect(tooBroad("/tmp/..", home)).toBe(true);
+  expect(tooBroad(home, home)).toBe(true);
+  expect(tooBroad(join(base, "Users"), home)).toBe(true);
+  expect(tooBroad(join(base, "link-to-home"), home)).toBe(true);
+  expect(tooBroad(join(home, "proj"), home)).toBe(false);
+  expect(tooBroad(join(home, "proj"), join(home, "pro"))).toBe(false); // a sibling prefix is not "above"
 });

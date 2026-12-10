@@ -46,11 +46,11 @@ export function speakableText(raw: string): string {
   t = t.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1"); // images → alt text
   t = t.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1"); // links → link text
   t = t.replace(/\b(?:https?:\/\/|www\.)\S+/gi, " "); // bare URLs
-  t = t.replace(/<[^>]+>/g, " "); // html tags
+  t = t.replace(/<\/?[A-Za-z][^<>\n]*>/g, " "); // html tags (not `x < 5 … y > 2` or arrows)
   t = t.replace(/^\s{0,3}(?:#{1,6}|>+|[-*+•]|\d+[.)])\s+/gm, ""); // headings, quotes, list markers
   t = t.replace(/^\s*(?:[-*_]\s*){3,}$/gm, " "); // horizontal rules
   t = t.replace(/\|/g, " "); // table pipes
-  t = t.replace(/[*_~#]+/g, ""); // emphasis and stray markers
+  t = t.replace(/[*_~#`[\]]+/g, ""); // emphasis and stray markers (also an unclosed ` or [)
   t = t.replace(/\s+/g, " ");
   return t.trim();
 }

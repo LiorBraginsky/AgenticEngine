@@ -70,6 +70,18 @@ describe("SentenceStream (speak while the reply streams)", () => {
     expect(said).toEqual(speakableSentences(deltas.join("")));
   });
 
+  for (const full of ["If x < 5. Else y > 2. Fine.", "Use a <- b. Then c -> d.", "Run `npm i. Then go.", "See [the docs. Ok."]) {
+    test(`comparison signs, arrows and unclosed marks never rewrite a spoken sentence: ${full}`, () => {
+      for (const step of [1, 3]) {
+        const s = new SentenceStream();
+        const said: string[] = [];
+        for (let i = 0; i < full.length; i += step) said.push(...s.push(full.slice(i, i + step)));
+        said.push(...s.endRound());
+        expect(said).toEqual(speakableSentences(full));
+      }
+    });
+  }
+
   test("inline code split across deltas is spoken without backticks", () => {
     const deltas = ["See `a. ", "b` now. Ok."];
     const s = new SentenceStream();

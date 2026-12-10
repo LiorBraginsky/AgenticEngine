@@ -6,6 +6,7 @@ describe("detectLang", () => {
     expect(detectLang("Привіт, як справи?")).toBe("uk");
     expect(detectLang("Это всё")).toBe("ru");
     expect(detectLang("Hello there")).toBe("en");
+    expect(detectLang("Привет как дела")).toBe("uk"); // no telling letter: plain default, no tuning
   });
 });
 

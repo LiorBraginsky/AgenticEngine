@@ -265,7 +265,7 @@ class FakeWorkerProtocol(unittest.TestCase):
 
 
 class DetectLangTest(unittest.TestCase):
-    """detect_lang must agree with the daemon's detectLang (packages/daemon/src/voice/text.ts)."""
+    """Same cases as the daemon's detectLang tests (packages/daemon/src/voice/text.test.ts)."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -279,6 +279,7 @@ class DetectLangTest(unittest.TestCase):
         self.assertEqual(d("Привіт, як справи?"), "uk")
         self.assertEqual(d("Это всё"), "ru")
         self.assertEqual(d("Hello there"), "en")
+        self.assertEqual(d("Привет как дела"), "uk")  # no telling letter: plain default, no tuning
         self.assertEqual(d("Привет", hint="en"), "en")
 
 

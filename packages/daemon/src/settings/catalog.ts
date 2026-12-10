@@ -65,7 +65,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     sizeMb: 2510,
     license: "CC-BY-4.0",
     isDefault: false,
-    note: "NVIDIA's base model: stronger Russian, slightly weaker Ukrainian. Same speed as the default.",
+    note: "NVIDIA's multilingual base model (25 languages). Same speed as the default.",
     // The repo also holds .nemo and .gguf copies (~3 GB); only the transformers files are needed.
     source: {
       repo: "nvidia/parakeet-tdt-0.6b-v3",

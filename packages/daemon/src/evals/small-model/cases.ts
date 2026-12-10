@@ -160,7 +160,7 @@ export const CASES: readonly EvalCase[] = [
   },
   {
     id: "recall-long-memory",
-    measures: "finds the right fact among 20 similar ones (current employer, not the past one)",
+    measures: "finds the current employer among 20 similar facts",
     remembered: LONG_FACTS,
     userText: "Where do I work now?",
     grade: (o) => [

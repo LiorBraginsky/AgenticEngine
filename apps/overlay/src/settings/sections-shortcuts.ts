@@ -65,8 +65,9 @@ const USAGE_OPTIONS = USAGE_MODES.map((m) => ({ value: m, label: USAGE_LABELS[m]
 export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbacks): HTMLElement {
   const current = { ...DEFAULT_HOTKEYS, ...draft.hotkeys };
   const usage = draft.usage ?? DEFAULT_USAGE;
-  // The shell binds the palette hotkey whatever the mode (hotkeys.rs): only voice can be off.
-  const inUse: HotkeyId[] = ["palette", ...hotkeysFor(usage).filter((id) => id !== "palette")];
+  // Same rule as the shell (hotkeys.rs plan): the palette hotkey always; the voice hotkey when the
+  // mode has it and voice is on.
+  const inUse = hotkeysFor(usage).filter((id) => id !== "voice" || draft.voice.enabled);
   // Only the mode: voice on/off stays its own switch here (Voice tab), so trying modes and
   // switching back never leaves voice on. With voice off, the shell keeps ⌘⇧Space bound.
   const use = select("usage", USAGE_OPTIONS, usage, (v) => {
@@ -83,9 +84,12 @@ export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbac
         ? null
         : h("button", { className: "secondary", text: `Reset to ${formatAccelerator(DEFAULT_HOTKEYS[row.id])}`, attrs: { type: "button", "data-hotkey-reset": row.id } });
     reset?.addEventListener("click", () => cb.edit((d) => { d.hotkeys = { ...DEFAULT_HOTKEYS, ...d.hotkeys, [row.id]: DEFAULT_HOTKEYS[row.id] }; }));
-    const off = inUse.includes(row.id)
-      ? null
-      : h("span", { className: "hint", text: "Not in use with this choice of Use.", attrs: { "data-hotkey-off": row.id } });
+    const offText = !inUse.includes(row.id)
+      ? row.id === "voice" && !draft.voice.enabled && usage !== "keyboard"
+        ? "Off while voice is off (Voice tab)."
+        : "Not in use with this choice of Use."
+      : null;
+    const off = offText === null ? null : h("span", { className: "hint", text: offText, attrs: { "data-hotkey-off": row.id } });
     return h("div", { className: "hotkey-row" }, [
       field(row.label, h("span", { className: "row" }, [recorder(row.id, current[row.id], cb, problem), reset]), row.hint),
       off,

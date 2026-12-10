@@ -103,9 +103,18 @@ test("'Use' picks only the mode (voice stays its own switch); unused shortcuts s
 test("an older engine without usage shows Both", () => {
   const draft = { ...sampleView().settings };
   delete draft.usage;
+  draft.voice = { ...draft.voice, enabled: true };
   const m = mount(draft);
   expect(m.host.querySelector<HTMLSelectElement>("select[name=usage]")!.value).toBe("both");
   expect(m.host.querySelector("[data-hotkey-off]")).toBeNull();
+});
+
+test("with voice off, the voice shortcut says it is off (the shell does not take PageUp from other apps)", () => {
+  const draft = { ...sampleView().settings, usage: "both" as const };
+  draft.voice = { ...draft.voice, enabled: false };
+  const m = mount(draft);
+  expect(m.host.querySelector("[data-hotkey-off=voice]")?.textContent).toBe("Off while voice is off (Voice tab).");
+  expect(m.host.querySelector("[data-hotkey-off=palette]")).toBeNull();
 });
 
 test("the palette shortcut is always in use, voice only included (the shell always binds it)", () => {

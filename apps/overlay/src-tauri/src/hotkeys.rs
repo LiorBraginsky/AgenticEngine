@@ -7,7 +7,9 @@
 //! missing, oversized or unparsable falls back to the default.
 //!
 //! `usage` (onboarding ONB-04) says whether the user wants the voice hotkey: "keyboard" binds no
-//! voice hotkey, "voice" and "both" (the default, and anything unknown) bind it.
+//! voice hotkey, "voice" and "both" (the default, and anything unknown) bind it, but only while
+//! voice is on (`voice.enabled`): the default voice hotkey is a bare PageUp, which must not be
+//! taken from every other app for a feature that is off.
 //!
 //! The palette hotkey is ALWAYS bound, whatever `usage` says: the user is never left without a
 //! way in. (Live test 2026-12-10: voice-only released it, the voice hotkey registered but never
@@ -54,8 +56,7 @@ pub struct Wanted {
     pub palette: String,
     pub voice: String,
     pub usage: Usage,
-    /// settings.json `voice.enabled` (default off). Read for completeness; the palette hotkey is
-    /// bound either way.
+    /// settings.json `voice.enabled` (default off). The voice hotkey is bound only while it is on.
     pub voice_enabled: bool,
 }
 
@@ -144,6 +145,12 @@ fn problem(accelerator: &str, p: &'static str) -> Option<Problem> {
     Some(Problem { accelerator: accelerator.to_string(), problem: p })
 }
 
+/// Which hotkeys to bind: `(palette, voice)`. The palette hotkey always, so the user is never
+/// left without a way in; the voice hotkey when the mode wants it and voice is on.
+fn plan(usage: Usage, voice_enabled: bool) -> (bool, bool) {
+    (true, usage.voice() && voice_enabled)
+}
+
 /// Read settings.json and bind what it asks for. Safe to call again at any time.
 ///
 /// Both changing hotkeys are released before either is registered, so swapping the two keys
@@ -162,8 +169,9 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
     let mut status = Status::default();
 
     let palette_want = wanted.palette.parse::<Shortcut>().ok().filter(|s| Some(*s) != reserved);
+    let (_, voice_on) = plan(wanted.usage, wanted.voice_enabled);
     let mut voice_want = None;
-    if wanted.usage.voice() {
+    if voice_on {
         voice_want = wanted.voice.parse::<Shortcut>().ok().filter(|s| Some(*s) != reserved);
         if voice_want.is_none() {
             status.voice = problem(&wanted.voice, "invalid");
@@ -267,10 +275,26 @@ mod tests {
     #[test]
     fn reads_a_settings_file_the_daemon_wrote() {
         let w = wanted_from_json(Some(include_str!("../fixtures/settings-daemon-written.json")));
-        assert_eq!(
-            w,
-            Wanted { palette: "Alt+K".into(), voice: "Control+Alt+J".into(), usage: Usage::Voice, voice_enabled: true }
-        );
+        assert_eq!(w, Wanted { palette: "Alt+K".into(), voice: "PageUp".into(), usage: Usage::Voice, voice_enabled: true });
+        // A bare key the daemon accepted is one the shell can register.
+        assert!(w.voice.parse::<Shortcut>().is_ok());
+        assert_eq!(plan(w.usage, w.voice_enabled), (true, true));
+    }
+
+    /// Regression (live test 2026-12-10): voice only must never release the palette hotkey.
+    #[test]
+    fn palette_hotkey_is_bound_in_every_mode_voice_only_while_voice_is_on() {
+        for usage in [Usage::Keyboard, Usage::Voice, Usage::Both] {
+            for enabled in [true, false] {
+                assert!(plan(usage, enabled).0, "{usage:?} {enabled}");
+            }
+        }
+        assert_eq!(plan(Usage::Voice, true), (true, true));
+        assert_eq!(plan(Usage::Both, true), (true, true));
+        assert_eq!(plan(Usage::Keyboard, true), (true, false));
+        // Voice off: PageUp stays free for every other app.
+        assert_eq!(plan(Usage::Both, false), (true, false));
+        assert_eq!(plan(Usage::Voice, false), (true, false));
     }
 
     #[test]

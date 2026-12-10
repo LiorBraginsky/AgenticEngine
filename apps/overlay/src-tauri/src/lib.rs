@@ -230,8 +230,8 @@ pub fn run() {
             #[cfg(desktop)]
             {
                 // Palette and quick-voice hotkeys come from settings.json (hotkeys.rs): defaults
-                // Cmd+Shift+Space and Option+Shift+Space (not Control+Option+Space, which macOS
-                // uses to switch the keyboard input source).
+                // Cmd+Shift+Space and PageUp (not Control+Option+Space, which macOS uses to
+                // switch the keyboard input source).
                 let mute_shortcut: Shortcut = MUTE_SHORTCUT.parse().expect("valid accelerator string");
                 let mute_trigger = mute_shortcut;
                 app.handle().plugin(

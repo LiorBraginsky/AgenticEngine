@@ -27,7 +27,11 @@ for a in "$@"; do
   esac
 done
 
-run() { if [ "$DRY" = 1 ]; then echo "would: $*"; else "$@"; fi; }
+# Runs a deletion (or, with --dry-run, only says it would) and reports it.
+del() {
+  local what="$1"; shift
+  if [ "$DRY" = 1 ]; then echo "would remove: $what"; else "$@" >/dev/null 2>&1 || true; echo "removed: $what"; fi
+}
 
 echo "Engine reset. Data folder: $DATA_DIR"
 [ "$WITH_KEYS" = 1 ] && echo "API keys in the Keychain WILL be deleted too." || echo "API keys in the Keychain are kept."
@@ -48,24 +52,25 @@ fi
 
 # 2. Keychain: connector tokens always; API keys only with --with-keys. Account names come from
 #    the keychain's attribute dump (no secret values are printed: no -d).
-accounts=$(security dump-keychain 2>/dev/null | awk -v svc="\"$SERVICE\"" '
+accounts=$( { security dump-keychain 2>/dev/null || true; } | awk -v svc="\"$SERVICE\"" '
   /^keychain:/ { acct=""; s="" }
   /"acct"<blob>=/ { sub(/.*"acct"<blob>=/, ""); acct=$0 }
   /"svce"<blob>=/ { sub(/.*"svce"<blob>=/, ""); s=$0; if (s==svc && acct!="") print acct }
 ' | tr -d '"' | sort -u)
-for acct in $accounts; do
+while IFS= read -r acct; do
+  [ -n "$acct" ] || continue
   case "$acct" in
-    connector.*) run security delete-generic-password -s "$SERVICE" -a "$acct" >/dev/null 2>&1 || true; echo "keychain: removed $acct" ;;
-    *) if [ "$WITH_KEYS" = 1 ]; then run security delete-generic-password -s "$SERVICE" -a "$acct" >/dev/null 2>&1 || true; echo "keychain: removed $acct"; else echo "keychain: kept $acct"; fi ;;
+    connector.*) del "keychain $acct" security delete-generic-password -s "$SERVICE" -a "$acct" ;;
+    *) if [ "$WITH_KEYS" = 1 ]; then del "keychain $acct" security delete-generic-password -s "$SERVICE" -a "$acct"; else echo "kept: keychain $acct"; fi ;;
   esac
-done
+done <<< "$accounts"
 
 # 3. Engine data, except downloaded models.
 if [ -d "$DATA_DIR" ]; then
   for entry in "$DATA_DIR"/* "$DATA_DIR"/.[!.]*; do
     [ -e "$entry" ] || continue
     [ "$(basename "$entry")" = "models" ] && { echo "kept: $entry"; continue; }
-    run rm -rf "$entry"; echo "removed: $entry"
+    del "$entry" rm -rf "$entry"
   done
 fi
 
@@ -75,7 +80,7 @@ for p in "$HOME/Library/WebKit/$BUNDLE_ID" "$HOME/Library/Caches/$BUNDLE_ID" \
          "$HOME/Library/HTTPStorages/$BUNDLE_ID" "$HOME/Library/Preferences/$BUNDLE_ID.plist" \
          "$HOME/Library/LaunchAgents/$BUNDLE_ID.login.plist"; do
   [ -e "$p" ] || continue
-  run rm -rf "$p"; echo "removed: $p"
+  del "$p" rm -rf "$p"
 done
 
 echo "Done. Open Engine: it starts fresh with onboarding."

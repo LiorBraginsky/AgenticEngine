@@ -2,8 +2,9 @@
  * Connectors panel (Phase 3a spec D6) — `mountConnectorsPanel(el, deps)`.
  *
  * Lists connectors (status, enable toggle, per-tool policy, delete, sign-in for needs_auth),
- * imports from Claude Desktop (preview → pick → confirm), and adds connectors by https URL or as a
- * local command. The Settings window hosts it (settings.ts, below the settings form).
+ * offers the curated catalog (cards with an Add button, an inline form for folders / API keys,
+ * Sign in for OAuth entries), imports from Claude Desktop (preview → pick → confirm), and adds
+ * connectors by https URL or as a local command. The Settings window hosts it (settings.ts, below the settings form).
  *
  * All daemon data is untrusted text: DOM via createElement + textContent only, never innerHTML.
  * Add/delete/import are followed by a re-list; a PATCH (enable, policy) re-renders that one
@@ -11,9 +12,9 @@
  */
 import {
   listConnectors, addConnector, updateConnector, deleteConnector, previewClaudeDesktopImport,
-  confirmClaudeDesktopImport, startOAuth, openLink, describeFailure, isHttpUrl,
-  type ApiResult, type ConnectorPatch, type ConnectorsApiDeps, type ConnectorView, type ImportCandidate, type Policy,
-  type TransportView,
+  confirmClaudeDesktopImport, startOAuth, openLink, describeFailure, isHttpUrl, listCatalog, addFromCatalog,
+  type ApiResult, type CatalogAddRequest, type CatalogEntryView, type ConnectorPatch, type ConnectorsApiDeps,
+  type ConnectorView, type ImportCandidate, type Policy, type TransportView,
 } from "./connectors-api.js";
 
 export interface ConnectorsPanelDeps {
@@ -59,6 +60,15 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   status.setAttribute("role", "status");
   const list = h("ul", "cx-list");
 
+  // ── Catalog ────────────────────────────────────────────────────────────
+  const catalogSection = h("section", "cx-section cx-catalog");
+  catalogSection.appendChild(h("h2", undefined, "Catalog"));
+  catalogSection.appendChild(h("p", "cx-note", "Popular MCP servers, checked by the Engine team. Adding one turns it on."));
+  const catalogBtn = h("button", "cx-btn cx-catalog-open", "Browse catalog…");
+  catalogBtn.type = "button";
+  const catalogList = h("ul", "cx-catalog-list");
+  catalogSection.append(catalogBtn, catalogList);
+
   // ── Import from Claude Desktop ─────────────────────────────────────────
   const importSection = h("section", "cx-section cx-import");
   importSection.appendChild(h("h2", undefined, "Import from Claude Desktop"));
@@ -99,7 +109,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     labelled("Arguments (one per line)", localArgs), localSubmit,
   );
 
-  root.append(heading, status, list, importSection, urlForm, localForm);
+  root.append(heading, status, list, catalogSection, importSection, urlForm, localForm);
   el.appendChild(root);
 
   const say = (text: string, kind: "info" | "error" = "info") => {
@@ -119,6 +129,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
       return false;
     }
     renderList(r.data);
+    if (catalogOpen) await reloadCatalog();
     return true;
   }
 
@@ -142,6 +153,17 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     else say(describeFailure(r), "error");
     const row = [...list.children].find((li) => li instanceof HTMLElement && li.dataset.id === c.id);
     row?.replaceWith(renderConnector(r.kind === "ok" ? r.data : c));
+  }
+
+  /** Sign in to an OAuth connector: the daemon returns the URL, the system browser opens it. */
+  async function startSignIn(id: string, name: string, btn: HTMLButtonElement): Promise<void> {
+    btn.disabled = true;
+    const r = await startOAuth(api, id);
+    if (r.kind === "rejected" && r.error === "already_authorized") { say(`Already signed in to ${name}.`); btn.disabled = false; return; }
+    if (r.kind !== "ok") { say(describeFailure(r), "error"); btn.disabled = false; return; }
+    const opened = await openLink(api, r.data);
+    if (opened.kind !== "ok") { say(describeFailure(opened), "error"); btn.disabled = false; return; }
+    say(`Finish signing in to ${name} in your browser, then come back here.`);
   }
 
   function renderList(connectors: ConnectorView[]): void {
@@ -178,16 +200,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (c.status === "needs_auth") {
       const signIn = h("button", "cx-btn cx-signin", "Sign in");
       signIn.type = "button";
-      signIn.addEventListener("click", () => {
-        signIn.disabled = true;
-        void (async () => {
-          const r = await startOAuth(api, c.id);
-          if (r.kind !== "ok") { say(describeFailure(r), "error"); signIn.disabled = false; return; }
-          const opened = await openLink(api, r.data);
-          if (opened.kind !== "ok") { say(describeFailure(opened), "error"); signIn.disabled = false; return; }
-          say(`Finish signing in to ${c.name} in your browser, then come back here.`);
-        })();
-      });
+      signIn.addEventListener("click", () => { void startSignIn(c.id, c.name, signIn); });
       controls.appendChild(signIn);
     }
 
@@ -236,6 +249,130 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
       }
       li.appendChild(tools);
     }
+    return li;
+  }
+
+  // ── Catalog flow ───────────────────────────────────────────────────────
+  let catalogOpen = false;
+  let catalogSeq = 0;
+
+  async function reloadCatalog(): Promise<void> {
+    const seq = ++catalogSeq;
+    const r = await listCatalog(api);
+    if (seq !== catalogSeq) return;
+    if (r.kind !== "ok") {
+      catalogList.replaceChildren(h("li", "cx-empty", describeFailure(r, { not_found: "The catalog is not available from this engine." })));
+      return;
+    }
+    catalogList.replaceChildren(...r.data.map(renderCatalogEntry));
+  }
+
+  catalogBtn.addEventListener("click", () => {
+    catalogBtn.disabled = true;
+    catalogOpen = true;
+    void reloadCatalog().then(() => { catalogBtn.hidden = true; });
+  });
+
+  function authLabel(e: CatalogEntryView): string {
+    if (e.auth.type === "oauth") return "Sign in";
+    if (e.auth.type === "none") return "No account needed";
+    return e.auth.secrets.every((s) => s.optional) ? "API key (optional)" : "API key";
+  }
+
+  function renderCatalogEntry(e: CatalogEntryView): HTMLLIElement {
+    const li = h("li", "cx-catalog-entry");
+    li.dataset.id = e.id;
+    const head = h("div", "cx-connector-head");
+    head.appendChild(h("strong", "cx-name", e.name));
+    const auth = h("span", "cx-badge cx-catalog-auth", authLabel(e));
+    auth.dataset.auth = e.auth.type;
+    head.appendChild(auth);
+    if (e.added_id !== null) head.appendChild(h("span", "cx-badge cx-catalog-added", "Added"));
+    li.appendChild(head);
+    li.appendChild(h("div", "cx-catalog-desc", e.description));
+    li.appendChild(h("div", "cx-transport", transportSummary(e.transport)));
+
+    const controls = h("div", "cx-controls");
+    const form = h("form", "cx-catalog-form");
+    form.hidden = true;
+    if (e.added_id === null) {
+      const add = h("button", "cx-btn cx-catalog-add", "Add");
+      add.type = "button";
+      const secrets = e.auth.type === "api-key" ? e.auth.secrets : [];
+      const needsForm = e.params.length > 0 || secrets.length > 0;
+      const submitAdd = (values: CatalogAddRequest, busy: HTMLButtonElement) => {
+        busy.disabled = true;
+        void mutate(() => addFromCatalog(api, e.id, values),
+          (c) => e.auth.type === "oauth" ? `Added ${c.name}. Click Sign in to connect your account.` : `Added ${c.name}.`)
+          .then((r) => { if (r.kind !== "ok") busy.disabled = false; });
+      };
+      if (needsForm) {
+        const paramInputs = e.params.map((p) => {
+          const input = h("input", "cx-input cx-catalog-param");
+          input.type = "text";
+          input.dataset.name = p.name;
+          input.placeholder = p.help ?? "/Users/you/folder";
+          input.autocomplete = "off";
+          form.appendChild(labelled(p.label, input));
+          return { p, input };
+        });
+        const secretInputs = secrets.map((s) => {
+          const input = h("input", "cx-input cx-catalog-secret");
+          input.type = "password";
+          input.dataset.name = s.name;
+          input.autocomplete = "off";
+          form.appendChild(labelled(s.label, input));
+          if (s.help_url !== undefined && isHttpUrl(s.help_url, { httpsOnly: true })) {
+            const help = h("button", "cx-btn cx-catalog-help", "Get a key");
+            help.type = "button";
+            const url = s.help_url;
+            help.addEventListener("click", () => { void openLink(api, url); });
+            form.appendChild(help);
+          }
+          return { s, input };
+        });
+        if (secretInputs.length > 0) form.appendChild(h("p", "cx-note", "Keys are stored in the macOS Keychain, not in a file."));
+        const submit = h("button", "cx-btn cx-catalog-submit", "Add");
+        submit.type = "submit";
+        const cancel = h("button", "cx-btn cx-catalog-cancel", "Cancel");
+        cancel.type = "button";
+        cancel.addEventListener("click", () => { form.hidden = true; add.hidden = false; });
+        form.append(submit, cancel);
+        form.addEventListener("submit", (ev) => {
+          ev.preventDefault();
+          const params: Record<string, string> = {};
+          for (const { p, input } of paramInputs) {
+            const v = input.value.trim();
+            if (!v.startsWith("/")) { say(`${p.label}: enter the full path of a folder, starting with /`, "error"); return; }
+            params[p.name] = v;
+          }
+          const values: Record<string, string> = {};
+          for (const { s, input } of secretInputs) {
+            const v = input.value.trim();
+            if (v.length === 0 && !s.optional) { say(`${s.label} is required.`, "error"); return; }
+            if (v.length > 0) values[s.name] = v;
+          }
+          submitAdd({ ...(paramInputs.length > 0 ? { params } : {}), ...(secretInputs.length > 0 ? { secrets: values } : {}) }, submit);
+        });
+        add.addEventListener("click", () => { form.hidden = false; add.hidden = true; });
+      } else {
+        add.addEventListener("click", () => submitAdd({}, add));
+      }
+      controls.appendChild(add);
+    } else if (e.auth.type === "oauth") {
+      const addedId = e.added_id;
+      const signInBtn = h("button", "cx-btn cx-signin cx-catalog-signin", "Sign in");
+      signInBtn.type = "button";
+      signInBtn.addEventListener("click", () => { void startSignIn(addedId, e.name, signInBtn); });
+      controls.appendChild(signInBtn);
+    }
+    if (isHttpUrl(e.docs_url, { httpsOnly: true })) {
+      const docs = h("button", "cx-btn cx-catalog-docs", "Docs");
+      docs.type = "button";
+      docs.addEventListener("click", () => { void openLink(api, e.docs_url); });
+      controls.appendChild(docs);
+    }
+    li.append(controls, form);
     return li;
   }
 

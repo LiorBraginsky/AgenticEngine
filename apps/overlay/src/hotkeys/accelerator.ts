@@ -3,7 +3,8 @@
  *
  * The grammar matches the engine's settings schema (packages/daemon/src/settings/schema.ts
  * HOTKEY_KEYS) and what the shell's global-hotkey crate parses (lib.rs): modifiers in the order
- * CommandOrControl, Control, Alt, Shift, then one key; at least one of ⌘ / ⌃ / ⌥. Keep in step.
+ * CommandOrControl, Control, Alt, Shift, then one key; at least one of ⌘ / ⌃ / ⌥, except keys that
+ * type no text (F1–F20, PageUp, PageDown: schema HOTKEY_BARE_KEYS), which may stand alone for the voice hotkey only. Keep in step.
  * Keys are read by physical position (`code`), not `key`: Option+V types "√".
  */
 
@@ -30,6 +31,9 @@ const NAMED: Readonly<Record<string, string>> = {
   Minus: "Minus", Equal: "Equal", Backquote: "Backquote",
 };
 
+/** Keys that may be a shortcut on their own (daemon schema HOTKEY_BARE_KEYS). */
+const BARE_KEYS: ReadonlySet<string> = new Set([...Array.from({ length: 20 }, (_, i) => `F${i + 1}`), "PageUp", "PageDown"]);
+
 const MODIFIER_CODES = /^(Meta|OS|Control|Alt|Shift)(Left|Right)?$/;
 
 function keyName(code: string): string | undefined {
@@ -42,12 +46,14 @@ function keyName(code: string): string | undefined {
   return NAMED[code];
 }
 
-export function acceleratorFromKey(e: KeyPress): Recorded {
+/** `allowBare`: PageUp / PageDown / F-keys alone are fine (the voice hotkey; never the palette). */
+export function acceleratorFromKey(e: KeyPress, allowBare = false): Recorded {
   if (MODIFIER_CODES.test(e.code)) return { kind: "pending" };
   const anyMod = e.metaKey || e.ctrlKey || e.altKey || e.shiftKey;
   if (e.code === "Escape" && !anyMod) return { kind: "cancel" };
-  if (!(e.metaKey || e.ctrlKey || e.altKey)) return { kind: "invalid", reason: "Hold ⌘, ⌃ or ⌥ with the key." };
   const name = keyName(e.code);
+  const bare = allowBare && name !== undefined && BARE_KEYS.has(name);
+  if (!(e.metaKey || e.ctrlKey || e.altKey) && !bare) return { kind: "invalid", reason: "Hold ⌘, ⌃ or ⌥ with the key." };
   if (name === undefined) return { kind: "invalid", reason: "That key can't be a shortcut." };
   const parts = [
     e.metaKey ? "CommandOrControl" : null,
@@ -61,6 +67,7 @@ export function acceleratorFromKey(e: KeyPress): Recorded {
 
 const SYMBOLS: Readonly<Record<string, string>> = {
   CommandOrControl: "⌘", Control: "⌃", Alt: "⌥", Shift: "⇧",
+  PageUp: "PgUp", PageDown: "PgDn",
   Up: "↑", Down: "↓", Left: "←", Right: "→", Enter: "↩", Tab: "⇥", Backspace: "⌫", Delete: "⌦",
   Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]",
   Backslash: "\\", Minus: "-", Equal: "=", Backquote: "`",

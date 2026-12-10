@@ -1,6 +1,7 @@
 /**
  * Usage mode (onboarding ONB-04): how the user calls the Engine. Stored in the Engine's
- * settings (`usage`); the app shell binds only the hotkeys the mode uses (hotkeys.rs).
+ * settings (`usage`). The app shell always binds the palette hotkey; the mode says whether the
+ * voice hotkey is bound too (hotkeys.rs plan).
  *
  * Runtime state shared (gate 2): settings.usage and settings.voice.enabled in the daemon, the
  * shell's bound hotkeys. The widget (onboarding) only reads settings; it hands the pick to main
@@ -27,10 +28,9 @@ export function parseUsage(x: unknown): UsageMode | undefined {
   return USAGE_MODES.find((m) => m === x);
 }
 
-/** The hotkeys a mode binds, in display order. */
+/** The hotkeys a mode binds, in display order. The palette hotkey is in every mode (hotkeys.rs). */
 export function hotkeysFor(usage: UsageMode): HotkeyId[] {
   if (usage === "keyboard") return ["palette"];
-  if (usage === "voice") return ["voice"];
   return [...HOTKEY_IDS];
 }
 

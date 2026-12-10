@@ -38,6 +38,36 @@ test("click, then press keys: the new shortcut goes into the draft", () => {
   expect(m.edits.at(-1)?.hotkeys).toEqual({ palette: "CommandOrControl+Shift+Space", voice: "Alt+Shift+J" });
 });
 
+test("keys are read even when the click did not focus the button (WebKit on macOS)", () => {
+  const m = mount(sampleView().settings);
+  m.button("voice").click();
+  m.button("voice").blur(); // WebKit never focused it: no blur-driven stop either
+  m.button("voice").click();
+  document.body.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, code: "PageDown" }));
+  expect(m.edits.at(-1)?.hotkeys?.voice).toBe("PageDown");
+  // Recording ended: further keys go nowhere.
+  document.body.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, code: "F5" }));
+  expect(m.edits).toHaveLength(1);
+});
+
+test("clicking a second recorder stops the first: one key changes one shortcut", () => {
+  const m = mount(sampleView().settings);
+  m.button("palette").click();
+  m.button("voice").click();
+  expect(m.button("palette").textContent).toBe("⌘⇧Space");
+  document.body.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, code: "KeyJ", altKey: true }));
+  expect(m.edits).toHaveLength(1);
+  expect(m.edits[0]?.hotkeys).toEqual({ palette: "CommandOrControl+Shift+Space", voice: "Alt+J" });
+});
+
+test("a bare PageUp is refused for the palette shortcut (it is bound in every mode)", () => {
+  const m = mount(sampleView().settings);
+  m.button("palette").click();
+  m.press("palette", { code: "PageUp" });
+  expect(m.edits).toHaveLength(0);
+  expect(m.host.querySelector("[data-hotkey-problem=palette]")?.textContent).toBe("Hold ⌘, ⌃ or ⌥ with the key.");
+});
+
 test("a key without ⌘/⌃/⌥ is refused with a reason; Escape cancels", () => {
   const m = mount(sampleView().settings);
   m.button("palette").click();
@@ -60,14 +90,14 @@ test("a changed shortcut offers a reset to its default", () => {
   const m = mount(s);
   expect(m.host.querySelector("[data-hotkey-reset=palette]")).toBeNull();
   m.host.querySelector<HTMLButtonElement>("[data-hotkey-reset=voice]")!.click();
-  expect(m.edits.at(-1)?.hotkeys?.voice).toBe("Alt+Shift+Space");
+  expect(m.edits.at(-1)?.hotkeys?.voice).toBe("PageUp");
 });
 
 test("an older engine without hotkeys shows the defaults; the app's note is shown", () => {
   const s = sampleView().settings;
   delete s.hotkeys;
   const m = mount(s, { voice: "Another app uses ⌥⇧Space." });
-  expect(m.button("voice").textContent).toBe("⌥⇧Space");
+  expect(m.button("voice").textContent).toBe("PgUp");
   expect(m.host.querySelector("[data-hotkey-problem=voice]")?.textContent).toBe("Another app uses ⌥⇧Space.");
 });
 
@@ -91,18 +121,27 @@ test("'Use' picks only the mode (voice stays its own switch); unused shortcuts s
 test("an older engine without usage shows Both", () => {
   const draft = { ...sampleView().settings };
   delete draft.usage;
+  draft.voice = { ...draft.voice, enabled: true };
   const m = mount(draft);
   expect(m.host.querySelector<HTMLSelectElement>("select[name=usage]")!.value).toBe("both");
   expect(m.host.querySelector("[data-hotkey-off]")).toBeNull();
 });
 
-test("voice only with voice off: the palette shortcut stays in use (the shell keeps a way in)", () => {
+test("with voice off, the voice shortcut says it is off (the shell does not take PageUp from other apps)", () => {
+  const draft = { ...sampleView().settings, usage: "both" as const };
+  draft.voice = { ...draft.voice, enabled: false };
+  const m = mount(draft);
+  expect(m.host.querySelector("[data-hotkey-off=voice]")?.textContent).toBe("Off while voice is off (Voice tab).");
+  expect(m.host.querySelector("[data-hotkey-off=palette]")).toBeNull();
+});
+
+test("the palette shortcut is always in use, voice only included (the shell always binds it)", () => {
   const draft = { ...sampleView().settings, usage: "voice" as const };
   draft.voice = { ...draft.voice, enabled: false };
   const m = mount(draft);
   expect(m.host.querySelector("[data-hotkey-off=palette]")).toBeNull();
   const on = mount({ ...draft, voice: { ...draft.voice, enabled: true } });
-  expect(on.host.querySelector("[data-hotkey-off=palette]")).not.toBeNull();
+  expect(on.host.querySelector("[data-hotkey-off=palette]")).toBeNull();
 });
 
 test("voice only with the voice hotkey taken: the palette shortcut stays in use", () => {

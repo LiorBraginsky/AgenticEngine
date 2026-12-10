@@ -288,19 +288,34 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   }
 
   function keyScreen(vendor: "anthropic" | "openai", error?: string): Node[] {
-    const input = h("input", { attrs: { type: "password", name: "setup-key", autocomplete: "off", placeholder: "Paste your API key" } });
+    const input = h("input", { attrs: { type: "password", name: "setup-key", autocomplete: "off", placeholder: saved(vendor) ? "Or paste a new key" : "Paste your API key" } });
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") void saveKey(vendor, input);
     });
+    // A key already in the Keychain (the engine's key status says so): use it, no paste needed.
+    // Live test 2026-12-10: the Models tab showed the Anthropic key saved, but this card still
+    // asked for it again.
+    const useSaved = saved(vendor)
+      ? [
+          h("p", { className: "vm-ok", attrs: { "data-note": "key-saved" }, text: "✓ Your key is already saved in the Keychain." }),
+          h("div", { className: "row" }, [button(`Use ${VENDOR_LABEL[vendor]} with the saved key`, () => void apply(vendor), "", { "data-action": "use-saved-key" })]),
+        ]
+      : [];
     return [
+      ...useSaved,
       h("p", { className: "hint", text: KEY_HINT[vendor] }),
       input,
       error ? h("p", { className: "error", attrs: { "data-note": "key" }, text: error }) : null,
       h("div", { className: "row" }, [
-        button(`Save and use ${VENDOR_LABEL[vendor]}`, () => void saveKey(vendor, input), "", { "data-action": "save-key" }),
+        button(saved(vendor) ? `Save the new key and use ${VENDOR_LABEL[vendor]}` : `Save and use ${VENDOR_LABEL[vendor]}`, () => void saveKey(vendor, input), saved(vendor) ? "secondary" : "", { "data-action": "save-key" }),
         button("Back", () => go({ kind: "choose" }), "secondary"),
       ]),
     ].filter((n): n is NonNullable<typeof n> => n !== null);
+  }
+
+  /** The engine reports this vendor's key as present in the Keychain. */
+  function saved(vendor: "anthropic" | "openai"): boolean {
+    return view?.status.keys.some((k) => k.provider === vendor && k.state === "present") === true;
   }
 
   function signInScreen(): Node[] {

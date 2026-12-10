@@ -83,7 +83,8 @@ test("mode step (ONB-04): one radio per mode, and the shortcuts shown follow the
   expect(shortcutRows(host)).toEqual([["Open Engine", "⌥K"]]);
 
   click(host, '.ob-mode[data-usage="voice"]');
-  expect(shortcutRows(host)).toEqual([["Talk to Engine", "⌃⌥J"]]);
+  // The palette hotkey stays on in every mode, so it is shown too.
+  expect(shortcutRows(host)).toEqual([["Open Engine", "⌥K"], ["Talk to Engine", "⌃⌥J"]]);
 
   click(host, ".ob-skip");
   expect(done).toEqual({ pref: DEFAULT_PRESENCE, usage: "voice" });

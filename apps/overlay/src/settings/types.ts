@@ -15,7 +15,7 @@ export type EndpointProfile = "ollama" | "generic";
 export type HotkeyId = "palette" | "voice";
 export const DEFAULT_HOTKEYS: Readonly<Record<HotkeyId, string>> = {
   palette: "CommandOrControl+Shift+Space",
-  voice: "Alt+Shift+Space",
+  voice: "PageUp",
 };
 
 /** How the user calls the Engine (onboarding ONB-04); picks which hotkeys the shell binds. */

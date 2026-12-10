@@ -15,7 +15,7 @@ const base = {
 
 test("each usage mode names the hotkeys it binds", () => {
   expect(hotkeysFor("keyboard")).toEqual(["palette"]);
-  expect(hotkeysFor("voice")).toEqual(["voice"]);
+  expect(hotkeysFor("voice")).toEqual(["palette", "voice"]); // the shell always binds the palette hotkey
   expect(hotkeysFor("both")).toEqual(["palette", "voice"]);
 });
 

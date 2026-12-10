@@ -152,6 +152,29 @@ test("Claude key: stored through the Keychain route, input cleared, roles back t
   expect(host.textContent).not.toContain("sk-ant-test");
 });
 
+test("a key already in the Keychain: one click uses it, nothing is pasted or sent to the key route", async () => {
+  const e = fakeEngine(); // the sample view reports the Anthropic key as present
+  const done = mount(e.api);
+  await flush();
+  await click('[data-choice="anthropic"]');
+  expect(host.querySelector('[data-note="key-saved"]')).not.toBeNull();
+  await click('[data-action="use-saved-key"]');
+  expect(e.reqs.some((r) => r.path === "/settings/key")).toBe(false);
+  const put = e.reqs.find((r) => r.method === "PUT")!.body as EngineSettings;
+  expect(put.agent).toBe("llm");
+  expect(put.models).toEqual({ brain: null, fast: null, memory: null });
+  expect(done[0]?.choice).toBe("anthropic");
+});
+
+test("no saved key: no 'use saved key' button, only the paste field", async () => {
+  const e = fakeEngine();
+  mount(e.api);
+  await flush();
+  await click('[data-choice="openai"]');
+  expect(host.querySelector('[data-action="use-saved-key"]')).toBeNull();
+  expect(host.querySelector('[name="setup-key"]')).not.toBeNull();
+});
+
 test("a key the Keychain refuses is reported and nothing is saved; an empty key is not sent", async () => {
   const e = fakeEngine({ key: () => json(422, { error: "not_stored", detail: "the Keychain did not accept the key" }) });
   mount(e.api);

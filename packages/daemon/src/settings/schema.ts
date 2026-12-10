@@ -35,7 +35,8 @@ const Permission = z.enum(PERMISSION_LEVELS);
 /**
  * A global hotkey as the Tauri shell parses it (global-hotkey crate): modifiers in a fixed order,
  * then one key. At least one of CommandOrControl / Control / Alt, so a hotkey never takes plain
- * typing. The shell reads these from settings.json (lib.rs hotkeys), so keep this grammar strict.
+ * typing, except the keys in HOTKEY_BARE_KEYS (no text is typed with them), which may stand alone.
+ * The shell reads these from settings.json (lib.rs hotkeys), so keep this grammar strict.
  */
 export const HOTKEY_KEYS = [
   ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".split(""),
@@ -44,18 +45,32 @@ export const HOTKEY_KEYS = [
   "Up", "Down", "Left", "Right",
   "Comma", "Period", "Slash", "Semicolon", "Quote", "BracketLeft", "BracketRight", "Backslash", "Minus", "Equal", "Backquote",
 ] as const;
+/** Keys allowed with no modifier at all: function keys and PageUp/PageDown type no text. */
+export const HOTKEY_BARE_KEYS: readonly string[] = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`), "PageUp", "PageDown"];
 const HOTKEY_RE = new RegExp(`^(CommandOrControl\\+)?(Control\\+)?(Alt\\+)?(Shift\\+)?(${HOTKEY_KEYS.join("|")})$`);
-export const DEFAULT_HOTKEYS = { palette: "CommandOrControl+Shift+Space", voice: "Alt+Shift+Space" } as const;
-const Hotkey = z
-  .string()
-  .max(64)
-  .refine((v) => {
-    const m = HOTKEY_RE.exec(v);
-    return m !== null && (m[1] !== undefined || m[2] !== undefined || m[3] !== undefined);
-  }, "expected a hotkey like CommandOrControl+Shift+Space (with ⌘, ⌃ or ⌥)");
+export const DEFAULT_HOTKEYS = { palette: "CommandOrControl+Shift+Space", voice: "PageUp" } as const;
+/** A hotkey; `bare` also allows HOTKEY_BARE_KEYS with no modifier (voice only, see below). */
+const hotkey = (bare: boolean) =>
+  z
+    .string()
+    .max(64)
+    .refine((v) => {
+      const m = HOTKEY_RE.exec(v);
+      if (m === null) return false;
+      if (m[1] !== undefined || m[2] !== undefined || m[3] !== undefined) return true;
+      // Shift alone or no modifier: only a key that types no text, and only where allowed.
+      return bare && HOTKEY_BARE_KEYS.includes(m[5] ?? "");
+    }, bare
+      ? "expected a hotkey like CommandOrControl+Shift+Space (with ⌘, ⌃ or ⌥), or PageUp / F1–F20 alone"
+      : "expected a hotkey like CommandOrControl+Shift+Space (with ⌘, ⌃ or ⌥)");
 /** The shell's fixed mute hotkey (lib.rs MUTE_SHORTCUT, hotkeys.rs RESERVED). */
 export const RESERVED_HOTKEY = "Control+Alt+M";
-const FreeHotkey = Hotkey.refine((v) => v !== RESERVED_HOTKEY, "⌃⌥M is the mute-microphone hotkey");
+const MUTE_MSG = "⌃⌥M is the mute-microphone hotkey";
+// The palette hotkey is bound in every mode (hotkeys.rs), so it always needs a modifier: a bare
+// key there would be taken from every app with no way to free it. The voice hotkey is bound only
+// while voice is on, so it may be a bare PageUp / F-key.
+const PaletteHotkey = hotkey(false).refine((v) => v !== RESERVED_HOTKEY, MUTE_MSG);
+const VoiceHotkey = hotkey(true).refine((v) => v !== RESERVED_HOTKEY, MUTE_MSG);
 
 /**
  * How the user calls the Engine (onboarding ONB-04): the command window, voice only, or both.
@@ -215,8 +230,8 @@ export const EngineSettingsSchema = z
     /** Global hotkeys, read by the app shell (lib.rs), not by the engine. */
     hotkeys: z
       .object({
-        palette: FreeHotkey.default(DEFAULT_HOTKEYS.palette),
-        voice: FreeHotkey.default(DEFAULT_HOTKEYS.voice),
+        palette: PaletteHotkey.default(DEFAULT_HOTKEYS.palette),
+        voice: VoiceHotkey.default(DEFAULT_HOTKEYS.voice),
       })
       .default({}),
     usage: z.enum(USAGE_MODES).default("both"),

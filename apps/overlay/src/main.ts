@@ -791,7 +791,7 @@ const applyAppearance = (a: AppearancePref): void => {
 void listen<unknown>(EV_APPEARANCE_PREF, (event) => applyAppearance(parseAppearance(event.payload)));
 // Pill writes go to the Engine one after another, so an older drag can't land after a newer one.
 let pillWrites: Promise<void> = Promise.resolve();
-// voice: second global hotkey (lib.rs, ⌥⇧Space): voice conversation in a top-right pill, no palette.
+// voice: second global hotkey (lib.rs, default PageUp): voice conversation in a top-right pill, no palette.
 quickRef.current = mountQuickVoice({
   voice: () => voiceRef.current,
   pref: presencePref,

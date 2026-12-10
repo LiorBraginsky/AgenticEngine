@@ -76,3 +76,28 @@ pre-mortem raised 2 blockers, both folded into the spec (save only after the cal
   its policy snapshot.
 - **Lior should check live:** Notion tool asks → Always allow → it runs; ask again → no card;
   Settings → Connectors shows that tool as Auto; set Ask first → the card returns.
+
+## PR 199: hotkey fixes after Lior's live test (afternoon)
+
+Lane: **light**, agent-chosen. Heavy-lane criterion considered: the hotkey grammar is shared by the
+daemon schema (validates and writes settings.json), the overlay recorder (produces accelerators) and
+the shell (reads the file and registers). Judged light because the change only widens that grammar:
+anything valid before stays valid. Gate 2 note: the shared runtime state is settings.json `hotkeys`,
+`usage` and `voice.enabled`, written by the daemon and read by hotkeys.rs on start and on every
+Settings save (`apply_hotkeys`). Producer → consumer: store.test.ts writes a bare `PageUp` into the fixture
+that hotkeys.rs reads and parses. The Rust half runs only under `cargo test`, and CI runs only
+`cargo check`/`clippy`, so it is **unproven in CI**. Adding `cargo test` to CI is a `.github/`
+change and Lior's call. Bare keys are allowed for the voice hotkey only (the palette hotkey is
+bound in every mode and always needs ⌘/⌃/⌥).
+
+| Decision | Why | What Lior should check |
+| --- | --- | --- |
+| The palette hotkey (⌘⇧Space) is bound in every `usage` mode. | His settings.json had `usage: "voice"`, so the shell released ⌘⇧Space. ⌥⇧Space registered but never fired, so nothing opened. A registration that succeeds but never fires can't be detected, so the way in is never released. | Settings → General → Use = Voice only: ⌘⇧Space still opens the palette. |
+| The voice hotkey is bound only while voice is on. | The default is now a bare PageUp, which must not be taken from every app for a feature that is off. | With voice off, PageUp scrolls normally. |
+| The shortcut recorder listens on the document (capture phase). | WebKit on macOS does not focus a clicked `<button>`, so its own keydown never fired. | Click a shortcut, press keys: it changes. |
+| The voice default is **PageUp**. PageUp, PageDown and F1–F20 may be used with no modifier. | Lior asked for PageUp. | PageUp (fn+↑ on a MacBook) starts voice. **Unproven on macOS**: that a bare PageUp registers globally and that fn+↑ fires it. |
+| The quick setup card offers "use the saved key" when the Keychain already has it. | The card asked for the Anthropic key again although it was saved. | Settings → Model → Claude: one click, no paste. |
+
+A settings.json that already names its hotkeys keeps them. One without `hotkeys` gets PageUp.
+`scripts/reset-engine.sh` was run on Lior's Mac with his approval (everything except API keys; a
+backup is in `~/agentic-engine-backup-2026-12-10`).

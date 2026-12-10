@@ -73,18 +73,24 @@ test("parseSettings never throws on junk", () => {
   }
 });
 
-test("hotkeys default to ⌘⇧Space (palette) and ⌥⇧Space (voice); an older file gets them", () => {
-  expect(defaultSettings().hotkeys).toEqual({ palette: "CommandOrControl+Shift+Space", voice: "Alt+Shift+Space" });
+test("hotkeys default to ⌘⇧Space (palette) and PageUp (voice); an older file gets them", () => {
+  expect(defaultSettings().hotkeys).toEqual({ palette: "CommandOrControl+Shift+Space", voice: "PageUp" });
   const r = parseSettings({ voice: { replyLanguage: "uk" } });
-  expect(r.ok && r.value.hotkeys.voice).toBe("Alt+Shift+Space");
+  expect(r.ok && r.value.hotkeys.voice).toBe("PageUp");
 });
 
 test("hotkeys: canonical accelerators with a real modifier only", () => {
   for (const ok of ["CommandOrControl+K", "Control+Alt+Shift+F5", "Alt+Space", "CommandOrControl+Shift+Period", "Alt+Up"]) {
     expect(parseSettings({ hotkeys: { voice: ok } }).ok).toBe(true);
   }
+  // Keys that type no text may stand alone (or with Shift).
+  for (const ok of ["PageUp", "PageDown", "F1", "F20", "Shift+F5"]) {
+    expect(parseSettings({ hotkeys: { voice: ok } }).ok).toBe(true);
+    // The palette hotkey is always bound, so it always needs ⌘, ⌃ or ⌥.
+    expect(parseSettings({ hotkeys: { palette: ok } }).ok).toBe(false);
+  }
   // Shift alone or no modifier would take ordinary typing; wrong order or unknown keys are not canonical.
-  for (const bad of ["Space", "Shift+A", "Shift+Alt+Space", "Alt+Ä", "Alt+", "Alt+Space+K", "alt+space", "Alt+Space; rm"]) {
+  for (const bad of ["Space", "Shift+A", "A", "Home", "Enter", "Shift+Space", "F21", "Shift+Alt+Space", "Alt+Ä", "Alt+", "Alt+Space+K", "alt+space", "Alt+Space; rm"]) {
     expect(parseSettings({ hotkeys: { voice: bad } }).ok).toBe(false);
   }
 });

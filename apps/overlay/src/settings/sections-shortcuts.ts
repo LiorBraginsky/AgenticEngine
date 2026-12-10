@@ -16,6 +16,9 @@ const ROWS: { id: HotkeyId; label: string; hint: string }[] = [
 
 export const RECORDING_TEXT = "Press the new shortcut… (Esc to cancel)";
 
+/** The one recorder that is listening, if any: starting another stops it (WebKit never blurs it). */
+let activeStop: (() => void) | null = null;
+
 function recorder(id: HotkeyId, value: string, cb: Callbacks, problem: HTMLElement): HTMLButtonElement {
   const b = h("button", {
     className: "secondary hotkey",
@@ -23,32 +26,43 @@ function recorder(id: HotkeyId, value: string, cb: Callbacks, problem: HTMLEleme
     attrs: { type: "button", name: `hotkey-${id}`, "data-hotkey": id, "aria-label": `Change shortcut, now ${formatAccelerator(value)}` },
   });
   let recording = false;
-  const stop = (): void => {
-    recording = false;
-    b.classList.remove("recording");
-    b.textContent = formatAccelerator(value);
-  };
-  b.addEventListener("click", () => {
-    recording = true;
-    problem.textContent = "";
-    b.classList.add("recording");
-    b.textContent = RECORDING_TEXT;
-  });
-  b.addEventListener("blur", () => { if (recording) stop(); });
-  b.addEventListener("keydown", (e: KeyboardEvent) => {
+  // WebKit (the macOS webview) does not focus a button on click, so its own keydown never fires
+  // (live test 2026-12-10: "record new hotkey" did nothing). While recording, keys are read on the
+  // whole document, in the capture phase, before the window's own shortcuts (⌘1…⌘8) see them.
+  const onKey = (e: KeyboardEvent): void => {
     if (!recording) return;
+    if (!b.isConnected) return stop(); // the section was re-rendered under us
     e.preventDefault();
-    e.stopPropagation();
-    const r = acceleratorFromKey(e);
+    e.stopImmediatePropagation();
+    const r = acceleratorFromKey(e, id === "voice");
     if (r.kind === "pending") return;
     if (r.kind === "cancel") return stop();
     if (r.kind === "invalid") {
       problem.textContent = r.reason;
       return;
     }
-    recording = false;
+    stop();
     cb.edit((d) => { d.hotkeys = { ...DEFAULT_HOTKEYS, ...d.hotkeys, [id]: r.accelerator }; });
+  };
+  const stop = (): void => {
+    recording = false;
+    if (activeStop === stop) activeStop = null;
+    b.ownerDocument.removeEventListener("keydown", onKey, true);
+    b.classList.remove("recording");
+    b.textContent = formatAccelerator(value);
+  };
+  b.addEventListener("click", () => {
+    if (recording) return;
+    activeStop?.();
+    activeStop = stop;
+    recording = true;
+    problem.textContent = "";
+    b.classList.add("recording");
+    b.textContent = RECORDING_TEXT;
+    b.focus();
+    b.ownerDocument.addEventListener("keydown", onKey, true);
   });
+  b.addEventListener("blur", () => { if (recording) stop(); });
   return b;
 }
 
@@ -57,17 +71,16 @@ const USAGE_OPTIONS = USAGE_MODES.map((m) => ({ value: m, label: USAGE_LABELS[m]
 export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbacks): HTMLElement {
   const current = { ...DEFAULT_HOTKEYS, ...draft.hotkeys };
   const usage = draft.usage ?? DEFAULT_USAGE;
-  // Voice only, but voice is off or its hotkey is not in use (the shell said why): the shell
-  // binds the palette hotkey too (hotkeys.rs palette_wanted + fallback).
-  const voiceUnusable = !draft.voice.enabled || ui.hotkeyNotes.voice !== undefined;
-  const inUse = usage === "voice" && voiceUnusable ? ["palette", "voice"] : hotkeysFor(usage);
+  // Same rule as the shell (hotkeys.rs plan): the palette hotkey always; the voice hotkey when the
+  // mode has it and voice is on.
+  const inUse = hotkeysFor(usage).filter((id) => id !== "voice" || draft.voice.enabled);
   // Only the mode: voice on/off stays its own switch here (Voice tab), so trying modes and
   // switching back never leaves voice on. With voice off, the shell keeps ⌘⇧Space bound.
   const use = select("usage", USAGE_OPTIONS, usage, (v) => {
     const u = parseUsage(v);
     if (u !== undefined) cb.edit((d) => { d.usage = u; });
   });
-  const useField = field("Use", use, "Which shortcuts are on: the command window, voice, or both.");
+  const useField = field("Use", use, "Whether the voice shortcut is on. The command window shortcut always works.");
   const rows = ROWS.map((row) => {
     const problem = h("span", { className: "hint error", attrs: { "data-hotkey-problem": row.id } });
     const note = ui.hotkeyNotes[row.id];
@@ -77,9 +90,12 @@ export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbac
         ? null
         : h("button", { className: "secondary", text: `Reset to ${formatAccelerator(DEFAULT_HOTKEYS[row.id])}`, attrs: { type: "button", "data-hotkey-reset": row.id } });
     reset?.addEventListener("click", () => cb.edit((d) => { d.hotkeys = { ...DEFAULT_HOTKEYS, ...d.hotkeys, [row.id]: DEFAULT_HOTKEYS[row.id] }; }));
-    const off = inUse.includes(row.id)
-      ? null
-      : h("span", { className: "hint", text: "Not in use with this choice of Use.", attrs: { "data-hotkey-off": row.id } });
+    const offText = !inUse.includes(row.id)
+      ? row.id === "voice" && !draft.voice.enabled && usage !== "keyboard"
+        ? "Off while voice is off (Voice tab)."
+        : "Not in use with this choice of Use."
+      : null;
+    const off = offText === null ? null : h("span", { className: "hint", text: offText, attrs: { "data-hotkey-off": row.id } });
     return h("div", { className: "hotkey-row" }, [
       field(row.label, h("span", { className: "row" }, [recorder(row.id, current[row.id], cb, problem), reset]), row.hint),
       off,

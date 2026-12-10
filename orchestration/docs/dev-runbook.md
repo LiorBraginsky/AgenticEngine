@@ -183,6 +183,13 @@ open apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
 - Settings (model, provider) come from the Settings window (`~/.agentic-engine/settings.json`);
   a Finder-launched app does not see your shell's env vars.
 
+**Automated smoke first:** `scripts/morning-smoke.sh` checks the prerequisites, runs the gate
+commands, builds the `.app`, then drives the bundled `agentic-daemon` as a separate process on a
+temp data dir and a random port (`scripts/smoke/daemon-smoke.ts`: settings, a chat turn, memory
+remember → recall, connectors, the approval card, SIGTERM). A fake OpenAI-compatible model
+answers; with Ollama running it also does one real turn. `--quick` skips lint and tests,
+`--no-app` smokes the daemon from source. It never touches `~/.agentic-engine`.
+
 **Morning check (what "works" means):**
 1. No daemon running: `lsof -nP -iTCP:7777 -sTCP:LISTEN` prints nothing.
 2. Open the app. Within a few seconds the tray shows ● and `lsof` shows `agentic-daemon`.

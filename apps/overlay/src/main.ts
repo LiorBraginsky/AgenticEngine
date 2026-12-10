@@ -23,6 +23,7 @@ import { statusForEndReason } from "./lifecycle/session-end-reason.js";
 import type { StatusVariant } from "./widgets/status.js";
 import { createPalette } from "./palette/palette.js";
 import { mountVoice, type MountedVoice } from "./voice/mount.js"; // voice:
+import { mountQuickVoice, type QuickVoice } from "./voice/quick-voice-mount.js";
 import { initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
 import { isContent, type RenderMode } from "./widgets/dismiss-policy.js";
 import { answerInline, outcomeInline } from "./palette/routing.js";
@@ -81,6 +82,9 @@ function getElement<T extends HTMLElement>(id: string): T {
 // Search field + live-filtered commands; answers to questions asked here show inline
 // (chat view). Picker and MCP App cards still go to the widget window (top right).
 let presencePref = getPresencePref(localStorage);
+// voice: the quick-voice pill (second hotkey). Set at the end of this module; declared here
+// because the presence code below reaches it (a later `let` would be in its dead zone).
+const quickRef: { current?: QuickVoice } = {};
 
 function presenceDisplayName(p: PresencePref): string {
   return p.mode === "character" ? CHARACTERS[p.character].name : MODE_LABELS[p.mode].name;
@@ -107,6 +111,7 @@ const panelPresence = mountPresence(palette.presenceSlot, presencePref);
 function applyPanelPresence(p: PresencePref): void {
   presencePref = p;
   panelPresence.setPref(p);
+  quickRef.current?.setPref(p);
   palette.refresh();
 }
 applyPanelPresence(presencePref);
@@ -125,6 +130,7 @@ let paletteTick: ReturnType<typeof setInterval> | undefined;
 function paintPalettePresence(): void {
   const view = presenceView(palettePresence, Date.now());
   panelPresence.update(view);
+  quickRef.current?.presence(view);
   palette.setStatus(view.label);
 }
 function palettePresenceEvent(event: PresenceEvent): void {
@@ -142,7 +148,10 @@ void listen<unknown>(EV_PRESENCE, (event) => {
   const e = parsePresenceEvent(event.payload);
   if (e !== undefined && VOICE_EVENTS.has(e.type)) palettePresenceEvent(e);
 });
-const pushPaletteLevel = createLevelDriver((v) => panelPresence.setLevel(v), rafClock);
+const pushPaletteLevel = createLevelDriver((v) => {
+  panelPresence.setLevel(v);
+  quickRef.current?.setLevel(v);
+}, rafClock);
 void listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
   const v = parsePresenceLevel(event.payload);
   if (v !== undefined) pushPaletteLevel(v);
@@ -269,7 +278,9 @@ async function showWidgetWindow(): Promise<void> {
   const w = await WebviewWindow.getByLabel(WIDGET_LABEL);
   if (w === null) return;
   const x = await computeWidgetX();
-  await w.setPosition(new LogicalPosition(x, WIDGET_Y_LOGICAL));
+  // While the quick-voice pill is in the top-right corner, the card goes under it.
+  const y = (await quickRef.current?.widgetTop()) ?? WIDGET_Y_LOGICAL;
+  await w.setPosition(new LogicalPosition(x, y));
   await w.setAlwaysOnTop(true);
   await w.show();
 }
@@ -653,6 +664,8 @@ function submitText(raw: string, onSent?: (clientSessionId: string) => void): Pr
 //   NOTE: No idle-timer clear — clearing on open is the only trigger (OUT per spec).
 // ---------------------------------------------------------------------------
 window.addEventListener("focus", () => {
+  // voice: a click on the quick-voice pill focuses this window, but the palette is not on screen.
+  if (quickRef.current?.isPill === true) return;
   paletteVisible = true;
   void presenceSync.pull();
   // Raycast-style "pop to root": after a while away, open on the command list.
@@ -710,5 +723,18 @@ voiceRef.current = mountVoice({
     if (inFlight) return undefined;
     input.value = text;
     return submitText(text, onSent);
+  },
+  onStateChange: (state, detail, active) => quickRef.current?.voiceState(state, detail, active),
+});
+// voice: second global hotkey (lib.rs, ⌥⇧Space): voice conversation in a top-right pill, no palette.
+quickRef.current = mountQuickVoice({
+  voice: () => voiceRef.current,
+  pref: presencePref,
+  onCollapsed: () => {
+    if (paletteVisible) markPaletteHidden();
+  },
+  onExpanded: () => {
+    paletteVisible = true;
+    palette.focus();
   },
 });

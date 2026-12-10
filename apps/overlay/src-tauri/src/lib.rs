@@ -30,6 +30,12 @@ struct MuteItem(std::sync::Mutex<Option<CheckMenuItem<tauri::Wry>>>);
 /// by other apps, "M" for mute. It does exactly what the tray item does.
 const MUTE_SHORTCUT: &str = "Control+Alt+M";
 
+/// voice: quick voice. Option+Shift+Space on macOS (Alt+Shift+Space elsewhere): next to the
+/// palette's Cmd+Shift+Space, and not Control+Option+Space, which macOS uses to switch the
+/// keyboard input source. The main window becomes a small top-right pill and a voice
+/// conversation starts; pressing it again ends it (src/voice/quick-voice.ts owns the logic).
+const VOICE_SHORTCUT: &str = "Alt+Shift+Space";
+
 /// One place that sets the mute state: the tray click passes the item's new check state, the
 /// hotkey passes None (toggle). The webview gets "voice-mute" (bool) and closes or reopens the mic.
 fn set_voice_mute(app: &tauri::AppHandle, checked: Option<bool>) {
@@ -44,6 +50,45 @@ fn set_voice_mute(app: &tauri::AppHandle, checked: Option<bool>) {
         }
     }
     let _ = app.emit_to("main", "voice-mute", muted);
+}
+
+/// voice: the main window is the quick-voice pill (set by the webview). The palette hotkey must
+/// then grow the pill into the palette, never treat it as "the focused palette" and hide it,
+/// which would end the conversation.
+#[derive(Default)]
+struct PillMode(std::sync::atomic::AtomicBool);
+
+#[tauri::command]
+fn set_pill_mode(window: tauri::Window, state: tauri::State<'_, PillMode>, on: bool) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("not allowed".into());
+    }
+    state.0.store(on, std::sync::atomic::Ordering::SeqCst);
+    Ok(())
+}
+
+/// The palette hotkey toggles: it hides a focused palette, and shows it otherwise. A pill is
+/// never "the palette", focused or not: the hotkey grows it into the palette (voice keeps going).
+fn palette_hotkey_hides(pill: bool, visible: bool, focused: bool) -> bool {
+    !pill && visible && focused
+}
+
+#[cfg(test)]
+mod tests {
+    use super::palette_hotkey_hides;
+
+    #[test]
+    fn a_focused_pill_is_expanded_not_hidden() {
+        assert!(!palette_hotkey_hides(true, true, true));
+        assert!(!palette_hotkey_hides(true, true, false));
+    }
+
+    #[test]
+    fn a_focused_palette_is_hidden_otherwise_shown() {
+        assert!(palette_hotkey_hides(false, true, true));
+        assert!(!palette_hotkey_hides(false, true, false));
+        assert!(!palette_hotkey_hides(false, false, false));
+    }
 }
 
 #[tauri::command]
@@ -163,6 +208,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(VoiceMute::default()) // voice: tray mute state (see voice_muted)
         .manage(MuteItem::default())
+        .manage(PillMode::default())
         .manage(sidecar::Sidecar::default())
         // Demo-1 fix (cluster 1): the memory window's native x must HIDE, not DESTROY, so
         // "Open Memory…" can re-show the SAME webview every time (a destroyed window makes
@@ -189,6 +235,8 @@ pub fn run() {
                 let trigger = shortcut.clone();
                 let mute_shortcut: Shortcut = MUTE_SHORTCUT.parse().expect("valid accelerator string");
                 let mute_trigger = mute_shortcut.clone();
+                let voice_shortcut: Shortcut = VOICE_SHORTCUT.parse().expect("valid accelerator string");
+                let voice_trigger = voice_shortcut.clone();
                 app.handle().plugin(
                     tauri_plugin_global_shortcut::Builder::new()
                         .with_handler(move |app, sc, event| {
@@ -199,9 +247,12 @@ pub fn run() {
                                 // Toggle, like a launcher: the hotkey opens the palette, and
                                 // pressing it again while it has focus hides it.
                                 if let Some(win) = app.get_webview_window("main") {
-                                    let focused = win.is_visible().unwrap_or(false)
-                                        && win.is_focused().unwrap_or(false);
-                                    if focused {
+                                    let pill = app.state::<PillMode>().0.load(std::sync::atomic::Ordering::SeqCst);
+                                    if palette_hotkey_hides(
+                                        pill,
+                                        win.is_visible().unwrap_or(false),
+                                        win.is_focused().unwrap_or(false),
+                                    ) {
                                         let _ = win.hide();
                                         // The palette tracks its own visibility to route answers
                                         // inline or to the widget; tell it it was hidden here.
@@ -214,10 +265,15 @@ pub fn run() {
                                         }
                                         let _ = win.show();
                                         let _ = win.set_focus();
+                                        // The quick-voice pill grows back into the palette.
+                                        let _ = win.emit("panel-shown", ());
                                     }
                                 }
                             } else if sc == &mute_trigger {
                                 set_voice_mute(app, None);
+                            } else if sc == &voice_trigger {
+                                // No show/focus here: the webview sizes and shows the pill itself.
+                                let _ = app.emit_to("main", "voice-hotkey", ());
                             }
                         })
                         .build(),
@@ -226,6 +282,10 @@ pub fn run() {
                 // Another app may own the mute combo: the tray item still works, so do not fail.
                 if let Err(e) = app.global_shortcut().register(mute_shortcut) {
                     eprintln!("[voice] mute shortcut {MUTE_SHORTCUT} not registered: {e}");
+                }
+                // Same for quick voice: the palette's mic button still starts voice.
+                if let Err(e) = app.global_shortcut().register(voice_shortcut) {
+                    eprintln!("[voice] quick voice shortcut {VOICE_SHORTCUT} not registered: {e}");
                 }
             }
 
@@ -327,6 +387,7 @@ pub fn run() {
             hide_panel,
             open_window,
             read_auth_token,
+            set_pill_mode,
             set_tray_status,
             voice_muted
         ])

@@ -1,0 +1,195 @@
+/**
+ * Runs quick voice (quick-voice.ts) in the main window: the pill DOM, the window size/position,
+ * and the two Tauri events. main.ts supplies the voice handle and the palette hooks.
+ */
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { LogicalPosition, LogicalSize } from "@tauri-apps/api/dpi";
+import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
+import type { PresencePref } from "../presence/prefs.js";
+import type { PresenceView } from "../presence/state.js";
+import type { MountedVoice } from "./mount.js";
+import { createPillView } from "./pill-view.js";
+import {
+  ERROR_LINGER_MS,
+  EV_PANEL_SHOWN,
+  EV_VOICE_HOTKEY,
+  PILL_HEIGHT,
+  PILL_WIDTH,
+  centeredPosition,
+  pillPosition,
+  quickVoiceStep,
+  widgetTopBelowPill,
+  type QuickVoiceEffect,
+  type QuickVoiceInput,
+  type QuickVoiceMode,
+} from "./quick-voice.js";
+import type { VoiceIndicatorState } from "./voice-controller.js";
+
+/** Must match the main window in tauri.conf.json. */
+const PALETTE_WIDTH = 750;
+const PALETTE_HEIGHT = 474;
+
+export interface QuickVoiceOptions {
+  voice(): MountedVoice | undefined;
+  pref: PresencePref;
+  /** The palette left the screen (it collapsed into the pill). */
+  onCollapsed(): void;
+  /** The pill grew back into the palette, which now has focus. */
+  onExpanded(): void;
+}
+
+export interface QuickVoice {
+  /** The pill (or its error moment) is on screen. */
+  readonly isPill: boolean;
+  /** Feed every voice state change here (mountVoice's onStateChange). */
+  voiceState(state: VoiceIndicatorState, detail: string | undefined, active: boolean): void;
+  presence(view: PresenceView): void;
+  setPref(pref: PresencePref): void;
+  setLevel(level: number): void;
+  /** Top of the widget card while the pill is up (logical px), else undefined. */
+  widgetTop(): Promise<number | undefined>;
+}
+
+export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
+  // × (and Escape) end voice; during the error moment they close the pill at once.
+  const endFromPill = (): void => {
+    if (mode === "closing") step({ type: "closing-elapsed" });
+    else opts.voice()?.stop();
+  };
+  const view = createPillView(document.body, opts.pref, endFromPill);
+  const pill = view.el;
+  pill.hidden = true;
+  const presence = view.presence;
+
+  const win = getCurrentWindow();
+  let mode: QuickVoiceMode = "off";
+  // Bumped when the palette hotkey shows the window: a queued hide from before must not hide it.
+  let summonGen = 0;
+  let lingerTimer: ReturnType<typeof setTimeout> | undefined;
+  // Window moves run one after another, so a fast double press cannot interleave them.
+  let chain: Promise<void> = Promise.resolve();
+  const queue = (job: () => Promise<void>): void => {
+    chain = chain.then(job).catch(() => {/* best effort: a failed move must not block the next */});
+  };
+
+  const setLayout = (pillOn: boolean): void => {
+    // Rust must know, so the palette hotkey expands a focused pill instead of hiding it (lib.rs).
+    void invoke("set_pill_mode", { on: pillOn }).catch(() => {/* older shell: best effort */});
+    pill.hidden = !pillOn;
+    if (pillOn) document.documentElement.dataset["layout"] = "pill";
+    else delete document.documentElement.dataset["layout"];
+  };
+
+  const run = (effect: QuickVoiceEffect): void => {
+    switch (effect) {
+      case "show-pill":
+        if (lingerTimer !== undefined) clearTimeout(lingerTimer);
+        lingerTimer = undefined;
+        opts.onCollapsed();
+        // Keys must not go on into the hidden palette input.
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        queue(async () => {
+          const m = await currentMonitor();
+          setLayout(true);
+          await win.setSize(new LogicalSize(PILL_WIDTH, PILL_HEIGHT));
+          if (m !== null) {
+            const p = pillPosition(m);
+            await win.setPosition(new LogicalPosition(Math.round(p.x), Math.round(p.y)));
+          }
+          // show() orders the window front without activating the app: the user's app keeps
+          // the keyboard (unproven on macOS, see the PR).
+          await win.show();
+        });
+        return;
+      case "start-voice":
+        // After the pill is on screen: the mic opens in a visible window.
+        queue(async () => {
+          if (mode !== "pill") return; // ended while the pill was being shown
+          const v = opts.voice();
+          v?.start();
+          // Nothing started (mute state not read yet, voice not mounted): do not leave a dead pill.
+          if (v?.active !== true) step({ type: "voice-ended", error: false });
+        });
+        return;
+      case "stop-voice":
+        opts.voice()?.stop();
+        return;
+      case "hide-pill": {
+        const gen = summonGen;
+        queue(async () => {
+          if (gen === summonGen) await win.hide();
+          setLayout(false);
+          // Size and centre while hidden. Also centring here (not only in lib.rs) keeps the palette
+          // centred if its hotkey lands between hide() and setSize().
+          const m = await currentMonitor();
+          await win.setSize(new LogicalSize(PALETTE_WIDTH, PALETTE_HEIGHT));
+          if (m !== null) {
+            const p = centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT);
+            await win.setPosition(new LogicalPosition(Math.round(p.x), Math.round(p.y)));
+          }
+        });
+        return;
+      }
+      case "hide-pill-later":
+        lingerTimer = setTimeout(() => {
+          lingerTimer = undefined;
+          step({ type: "closing-elapsed" });
+        }, ERROR_LINGER_MS);
+        return;
+      case "expand-palette":
+        if (lingerTimer !== undefined) clearTimeout(lingerTimer);
+        lingerTimer = undefined;
+        queue(async () => {
+          const m = await currentMonitor();
+          setLayout(false);
+          await win.setSize(new LogicalSize(PALETTE_WIDTH, PALETTE_HEIGHT));
+          if (m !== null) {
+            const p = centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT);
+            await win.setPosition(new LogicalPosition(Math.round(p.x), Math.round(p.y)));
+          }
+          opts.onExpanded();
+        });
+        return;
+    }
+  };
+
+  function step(input: QuickVoiceInput): void {
+    const next = quickVoiceStep(mode, input);
+    mode = next.mode;
+    for (const e of next.effects) run(e);
+  }
+
+  // A reloaded webview starts with no pill: make Rust agree (its flag outlives the page).
+  setLayout(false);
+  void listen(EV_VOICE_HOTKEY, () => step({ type: "hotkey", voiceActive: opts.voice()?.active === true }));
+  void listen(EV_PANEL_SHOWN, () => {
+    summonGen += 1;
+    step({ type: "palette-summoned" });
+  });
+  // Escape on a focused pill ends voice, like in the palette.
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && mode !== "off") {
+      e.preventDefault();
+      endFromPill();
+    }
+  });
+
+  return {
+    get isPill() {
+      return mode !== "off";
+    },
+    voiceState(state, detail, active) {
+      view.setState(state, detail);
+      if (!active) step({ type: "voice-ended", error: state === "error" });
+    },
+    presence: (view) => presence.update(view),
+    setPref: (p) => presence.setPref(p),
+    setLevel: (v) => presence.setLevel(v),
+    async widgetTop() {
+      if (mode === "off") return undefined;
+      const m = await currentMonitor();
+      return m === null ? undefined : widgetTopBelowPill(m);
+    },
+  };
+}

@@ -41,11 +41,15 @@ export interface MountVoiceOptions {
   label: HTMLElement;
   token: string;
   askBrain(text: string, onSent?: (clientSessionId: string) => void): Promise<string | undefined>;
+  /** Every voice state change, after the panel's own label is updated (the quick-voice pill). */
+  onStateChange?(state: VoiceIndicatorState, detail: string | undefined, active: boolean): void;
 }
 
 export interface MountedVoice {
   readonly active: boolean;
   toggle(): void;
+  /** Starts a session if none is on (the quick-voice hotkey). */
+  start(): void;
   stop(): void;
 }
 
@@ -76,6 +80,7 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
           : VOICE_STATE_LABELS[state];
     label.title = detail ?? "";
     button.setAttribute("aria-pressed", String(controller.active));
+    opts.onStateChange?.(state, detail, controller.active);
   };
   const controller = new VoiceController({
     socketFactory: browserVoiceSocketFactory,
@@ -96,9 +101,12 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     },
     () => render("error", "could not read the tray mute state"),
   );
+  const start = (): void => {
+    if (!controller.active && muteKnown) controller.start(getReplyLang());
+  };
   const toggle = (): void => {
     if (controller.active) controller.stop();
-    else if (muteKnown) controller.start(getReplyLang());
+    else start();
   };
   button.addEventListener("click", toggle);
   // Alt+V in the panel. `code`, not `key`: on macOS Option+V types "√".
@@ -118,6 +126,7 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
       return controller.active;
     },
     toggle,
+    start,
     stop: () => controller.stop(),
   };
 }

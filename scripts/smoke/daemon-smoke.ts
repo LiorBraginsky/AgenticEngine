@@ -14,7 +14,7 @@
  *
  * Exit code 0 = every check passed. Each check prints one PASS/FAIL line.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { Subprocess } from "bun";
@@ -94,7 +94,9 @@ writeFileSync(
   JSON.stringify({
     version: 1,
     agent: "llm",
-    models: { brain: "openai-compat:smoke-model@ollama" },
+    // Every role on the fake model: a role left on its default would read the real Keychain key
+    // and send the smoke conversation to a paid API.
+    models: { brain: "openai-compat:smoke-model@ollama", fast: "openai-compat:smoke-model@ollama", memory: "openai-compat:smoke-model@ollama" },
     endpoints: { ollama: { baseUrl: `http://127.0.0.1:${model.port}/v1`, profile: "ollama" } },
   }),
 );
@@ -102,21 +104,23 @@ writeFileSync(
 const env: Record<string, string> = {};
 for (const [k, v] of Object.entries(process.env)) {
   // A developer's shell must not steer the smoke (LLM_PROVIDER, AGENTIC_MODEL_*, AGENTIC_PROVIDER_*).
-  if (v !== undefined && !/^(LLM_PROVIDER|AGENTIC_|EMBEDDING_PROVIDER)/.test(k)) env[k] = v;
+  if (v !== undefined && !/^(LLM_PROVIDER|AGENTIC_|EMBEDDING_PROVIDER|MEMORY_PROVIDER)/.test(k)) env[k] = v;
 }
 env["AGENTIC_DATA_DIR"] = dataDir;
 env["AGENTIC_DAEMON_PORT"] = String(port);
 // Unknown OpenAI-compatible models run without tools; opt in so the memory and connector
 // tool paths run too.
 env["AGENTIC_MODEL_TOOLS"] = "1";
+// Echo connector stderr into the log, so the fixture's DELETE_FILE_RAN marker proves the tool ran.
+env["AGENTIC_CONNECTOR_DEBUG"] = "1";
 if (daemonBin) {
   const wasm = join(dirname(daemonBin), "ort-wasm");
   if (existsSync(wasm)) env["AGENTIC_ORT_WASM_DIR"] = wasm;
 }
 const cmd = daemonBin ? [daemonBin] : [process.execPath, join(REPO, "packages/daemon/src/index.ts")];
 const logPath = join(dataDir, "daemon-smoke.log");
-const daemon: Subprocess = Bun.spawn(cmd, { env, stdout: Bun.file(logPath), stderr: Bun.file(logPath) });
-// Bun.file as both stdout and stderr: open twice, last writer wins per write — good enough for a log tail.
+const logFd = openSync(logPath, "a");
+const daemon: Subprocess = Bun.spawn(cmd, { env, stdout: logFd, stderr: logFd });
 
 const base = `http://127.0.0.1:${port}`;
 let token = "";
@@ -258,7 +262,8 @@ async function main(): Promise<void> {
     );
     if (approvalId) {
       const ok = await api("/connectors/apps/call", { method: "POST", json: { connector_id: "engine", tool_name: "approve", arguments: { approval_id: approvalId } } });
-      check("Allow runs the tool once", ok.status === 200, `status ${ok.status}`);
+      const ran = await waitFor(async () => (readFileSync(logPath, "utf8").match(/DELETE_FILE_RAN \/tmp\/agentic-smoke/g) ?? []).length || undefined, 5000);
+      check("Allow runs the tool once", ok.status === 200 && ran === 1, `status ${ok.status}, ran ${ran ?? 0}x`);
     }
   } catch (e) {
     check("approval card turn", false, String(e));
@@ -271,7 +276,8 @@ async function main(): Promise<void> {
 async function realOllamaTurn(modelName: string): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "agentic-smoke-ollama-"));
   const p2 = port + 1;
-  writeFileSync(join(dir, "settings.json"), JSON.stringify({ version: 1, agent: "llm", models: { brain: `openai-compat:${modelName}@ollama` } }));
+  const ref = `openai-compat:${modelName}@ollama`;
+  writeFileSync(join(dir, "settings.json"), JSON.stringify({ version: 1, agent: "llm", models: { brain: ref, fast: ref, memory: ref } }));
   const proc = Bun.spawn(cmd, { env: { ...env, AGENTIC_DATA_DIR: dir, AGENTIC_DAEMON_PORT: String(p2), AGENTIC_MODEL_TOOLS: "" }, stdout: "ignore", stderr: "ignore" });
   try {
     const up = await waitFor(async () => ((await fetch(`http://127.0.0.1:${p2}/settings`, { headers: { Origin: ORIGIN } })).status === 401 ? true : undefined), 30000);
@@ -295,7 +301,8 @@ async function realOllamaTurn(modelName: string): Promise<void> {
     check(`real Ollama turn (${modelName})`, false, String(e));
   } finally {
     proc.kill("SIGTERM");
-    await Promise.race([proc.exited, Bun.sleep(12000)]);
+    const done = await Promise.race([proc.exited.then(() => true), Bun.sleep(12000).then(() => false)]);
+    if (!done) proc.kill("SIGKILL");
     rmSync(dir, { recursive: true, force: true });
   }
 }
@@ -309,6 +316,7 @@ try {
   const exited = await Promise.race([daemon.exited.then(() => true), Bun.sleep(12000).then(() => false)]);
   check("daemon stops on SIGTERM within 12 s", exited);
   if (!exited) daemon.kill("SIGKILL");
+  closeSync(logFd);
   model.stop(true);
   if (failures > 0) {
     console.log("\n── daemon log (last 40 lines) ──");

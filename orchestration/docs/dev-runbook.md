@@ -187,8 +187,9 @@ open apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
 commands, builds the `.app`, then drives the bundled `agentic-daemon` as a separate process on a
 temp data dir and a random port (`scripts/smoke/daemon-smoke.ts`: settings, a chat turn, memory
 remember → recall, connectors, the approval card, SIGTERM). A fake OpenAI-compatible model
-answers; with Ollama running it also does one real turn. `--quick` skips lint and tests,
-`--no-app` smokes the daemon from source. It never touches `~/.agentic-engine`.
+answers every role (brain, fast, memory), so no paid API is called; GET /settings still asks the
+Keychain which keys exist. With Ollama running it also does one real turn. `--quick` skips lint
+and tests, `--no-app` smokes the daemon from source. It never touches `~/.agentic-engine`.
 
 **Morning check (what "works" means):**
 1. No daemon running: `lsof -nP -iTCP:7777 -sTCP:LISTEN` prints nothing.

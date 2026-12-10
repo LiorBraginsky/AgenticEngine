@@ -128,7 +128,7 @@ echo "${B}Summary${N}"
 for r in "${RESULTS[@]}"; do echo "  $r"; done
 echo
 if [ "$FAILED" = 0 ]; then
-  echo "${G}${B}MORNING SMOKE PASS${N}  — now open the app: open ${APP_PATH:-apps/overlay/src-tauri/target/release/bundle/macos/overlay.app}"
+  if [ -n "${APP_PATH:-}" ]; then echo "${G}${B}MORNING SMOKE PASS${N}  — now open the app: open \"$APP_PATH\""; else echo "${G}${B}MORNING SMOKE PASS${N}"; fi
   exit 0
 fi
 echo "${R}${B}MORNING SMOKE FAIL${N} ($FAILED step(s)). Logs: $LOGDIR"

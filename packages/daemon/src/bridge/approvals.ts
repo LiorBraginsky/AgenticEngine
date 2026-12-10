@@ -21,6 +21,8 @@ import { APPROVE_SECRET_ENV, APPROVE_SERVER_FLAG, APPROVE_SERVER_NAME, APPROVE_S
 
 /** How long a spoken question waits for the user's answer. */
 export const APPROVAL_TIMEOUT_MS = 120_000;
+/** Extra time, on top of the answer window, for saying (and re-saying) the question. */
+const APPROVAL_SPEAK_BUDGET_MS = 45_000;
 
 export type Decision = { allow: boolean; message?: string };
 
@@ -189,6 +191,8 @@ interface Pending {
   /** When the question finished playing; undefined while it is still being said. */
   armedAt: number | undefined;
   timer: ReturnType<typeof setTimeout> | undefined;
+  /** Runs from ask(): the question is denied by then whatever happens to its audio. */
+  deadline: ReturnType<typeof setTimeout> | undefined;
   /** Times the question (or "please say yes or no") was cut before it was heard. */
   cuts: number;
   reasked: boolean;
@@ -200,6 +204,8 @@ export interface VoiceApprovalsOptions {
   /** The headless run's folder, to say paths relative to it. */
   folder?: () => string | undefined;
   timeoutMs?: number;
+  /** Hard cap from ask() itself, even if the question is never heard (a stalled TTS stream). */
+  deadlineMs?: number;
 }
 
 /** The answer window opens this long after the question's audio ends. */
@@ -210,9 +216,11 @@ const MAX_CUTS = 2;
 export class VoiceApprovals {
   private pending: Pending | undefined;
   private readonly timeoutMs: number;
+  private readonly deadlineMs: number;
 
   constructor(private readonly opts: VoiceApprovalsOptions) {
     this.timeoutMs = opts.timeoutMs ?? APPROVAL_TIMEOUT_MS;
+    this.deadlineMs = opts.deadlineMs ?? this.timeoutMs + APPROVAL_SPEAK_BUDGET_MS;
   }
 
   get waiting(): boolean {
@@ -226,8 +234,9 @@ export class VoiceApprovals {
     if (!q.ok) return Promise.resolve({ allow: false, message: q.reason });
     if (signal?.aborted) return Promise.resolve({ allow: false, message: "The request was withdrawn." });
     return new Promise((resolve) => {
-      const p: Pending = { resolve, question: `${q.text} Say yes or no.`, armedAt: undefined, timer: undefined, cuts: 0, reasked: false };
+      const p: Pending = { resolve, question: `${q.text} Say yes or no.`, armedAt: undefined, timer: undefined, deadline: undefined, cuts: 0, reasked: false };
       this.pending = p;
+      p.deadline = setTimeout(() => this.finish(p, { allow: false, message: "No answer in time; not approved." }), this.deadlineMs);
       signal?.addEventListener("abort", () => this.finish(p, { allow: false, message: "The request was withdrawn." }), { once: true });
       this.say(p, p.question);
     });
@@ -291,6 +300,7 @@ export class VoiceApprovals {
     if (this.pending !== p) return;
     this.pending = undefined;
     if (p.timer) clearTimeout(p.timer);
+    if (p.deadline) clearTimeout(p.deadline);
     p.resolve(d);
   }
 }

@@ -65,7 +65,8 @@ test("speakCommand is one-to-one: decoding the spoken words gives back the comma
         return words.map((w) => ({ slash: "/", dot: "." })[w] ?? w).join("");
       })
       .join(" ");
-  const alphabet = ["a", "b", "rf", "2", "src", "x1", "-", "--", "/", ".", " "];
+  // The reserved words are in the alphabet on purpose: refusing them is what keeps speech one-to-one.
+  const alphabet = ["a", "b", "rf", "2", "src", "x1", "-", "--", "/", ".", " ", "space", "flag", "dot", "double", "slash", "dash"];
   let seed = 7;
   const rand = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % n);
   let checked = 0;
@@ -135,6 +136,14 @@ describe("VoiceApprovals", () => {
     return { approvals, said, heard };
   }
   const push = JSON.stringify({ command: "git push" });
+
+  test("a question whose audio never finishes (stalled TTS) is still denied by the deadline from ask()", async () => {
+    const approvals = new VoiceApprovals({ speak: () => ({ spoken: true }), timeoutMs: 60_000, deadlineMs: 20 });
+    cleanups.push(() => approvals.cancel());
+    const d = approvals.ask("Bash", push); // onHeard is never called
+    expect(await d).toEqual({ allow: false, message: "No answer in time; not approved." });
+    expect(approvals.waiting).toBe(false);
+  });
 
   test("the question is said alone; only a turn begun after it was heard answers; yes allows", async () => {
     const { approvals, said, heard } = setup();

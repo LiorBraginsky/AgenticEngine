@@ -93,3 +93,7 @@ is named as such). Underscores and quotes make a request not voice-approvable (d
 fake question or hold the single question slot; it cannot answer. Speaker echo of "Say yes or no"
 parses as unclear. **Lior should confirm in the thread that a spoken yes may approve Claude Code
 actions** (before: every prompt was denied); merge waits for that.
+
+### PR 201, round 7 should-fixes (head after 6786705)
+- A deadline timer now runs from `ask()` itself (answer window + 45 s for speaking), so a stalled TTS stream can't leave a question pending and block every later prompt.
+- The property test's alphabet now includes the reserved words (space, flag, dot, double, slash, dash), so it checks that refusing them is what keeps speech one-to-one.

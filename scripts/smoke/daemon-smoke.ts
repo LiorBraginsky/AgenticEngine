@@ -14,7 +14,7 @@
  *
  * Exit code 0 = every check passed. Each check prints one PASS/FAIL line.
  */
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdtempSync, openSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { Subprocess } from "bun";
@@ -87,6 +87,18 @@ const model = Bun.serve({
 
 // ── Daemon process ───────────────────────────────────────────────────────
 
+/**
+ * Write the per-install token ourselves before the daemon starts (TokenStore reads an existing
+ * file instead of minting one), so the smoke knows it without reading it back from disk.
+ */
+function seedToken(dir: string): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  writeFileSync(join(dir, "auth-token"), hex, { mode: 0o600 });
+  return hex;
+}
+
 const dataDir = mkdtempSync(join(tmpdir(), "agentic-smoke-"));
 const port = 20000 + Math.floor(Math.random() * 20000);
 writeFileSync(
@@ -119,7 +131,15 @@ if (daemonBin) {
 }
 const cmd = daemonBin ? [daemonBin] : [process.execPath, join(REPO, "packages/daemon/src/index.ts")];
 const logPath = join(dataDir, "daemon-smoke.log");
-const logFd = openSync(logPath, "a");
+const seededToken = seedToken(dataDir);
+const logFd = openSync(logPath, "a+", 0o600);
+/** The daemon log so far, read through the fd the daemon writes to. */
+function daemonLog(): string {
+  const size = fstatSync(logFd).size;
+  const buf = Buffer.alloc(size);
+  readSync(logFd, buf, 0, size, 0);
+  return buf.toString("utf8");
+}
 const daemon: Subprocess = Bun.spawn(cmd, { env, stdout: logFd, stderr: logFd });
 
 const base = `http://127.0.0.1:${port}`;
@@ -184,7 +204,7 @@ async function main(): Promise<void> {
   const up = await waitFor(async () => ((await fetch(`${base}/settings`, { headers: { Origin: ORIGIN } })).status === 401 ? true : undefined), 30000);
   check("daemon starts and listens on 127.0.0.1", up === true);
   if (!up) return;
-  token = readFileSync(join(dataDir, "auth-token"), "utf8").trim();
+  token = seededToken;
 
   // Auth gates
   check("HTTP without token is 401", (await api("/settings", { auth: false })).status === 401);
@@ -262,7 +282,7 @@ async function main(): Promise<void> {
     );
     if (approvalId) {
       const ok = await api("/connectors/apps/call", { method: "POST", json: { connector_id: "engine", tool_name: "approve", arguments: { approval_id: approvalId } } });
-      const ran = await waitFor(async () => (readFileSync(logPath, "utf8").match(/DELETE_FILE_RAN \/tmp\/agentic-smoke/g) ?? []).length || undefined, 5000);
+      const ran = await waitFor(async () => (daemonLog().match(/DELETE_FILE_RAN \/tmp\/agentic-smoke/g) ?? []).length || undefined, 5000);
       check("Allow runs the tool once", ok.status === 200 && ran === 1, `status ${ok.status}, ran ${ran ?? 0}x`);
     }
   } catch (e) {
@@ -276,13 +296,14 @@ async function main(): Promise<void> {
 async function realOllamaTurn(modelName: string): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "agentic-smoke-ollama-"));
   const p2 = port + 1;
+  const token2 = seedToken(dir);
   const ref = `openai-compat:${modelName}@ollama`;
   writeFileSync(join(dir, "settings.json"), JSON.stringify({ version: 1, agent: "llm", models: { brain: ref, fast: ref, memory: ref } }));
   const proc = Bun.spawn(cmd, { env: { ...env, AGENTIC_DATA_DIR: dir, AGENTIC_DAEMON_PORT: String(p2), AGENTIC_MODEL_TOOLS: "" }, stdout: "ignore", stderr: "ignore" });
   try {
     const up = await waitFor(async () => ((await fetch(`http://127.0.0.1:${p2}/settings`, { headers: { Origin: ORIGIN } })).status === 401 ? true : undefined), 30000);
     if (!up) return check(`real Ollama turn (${modelName})`, false, "second daemon did not start");
-    const t = readFileSync(join(dir, "auth-token"), "utf8").trim();
+    const t = token2;
     const frames = await new Promise<Frame[]>((res, rej) => {
       const got: Frame[] = [];
       const ws = new WebSocket(`ws://127.0.0.1:${p2}`, { headers: { Origin: ORIGIN }, protocols: [t] });
@@ -316,16 +337,16 @@ try {
   const exited = await Promise.race([daemon.exited.then(() => true), Bun.sleep(12000).then(() => false)]);
   check("daemon stops on SIGTERM within 12 s", exited);
   if (!exited) daemon.kill("SIGKILL");
-  closeSync(logFd);
   model.stop(true);
   if (failures > 0) {
     console.log("\n── daemon log (last 40 lines) ──");
     try {
-      console.log(readFileSync(logPath, "utf8").split("\n").slice(-40).join("\n"));
+      console.log(daemonLog().split("\n").slice(-40).join("\n"));
     } catch {
       /* no log */
     }
   }
+  closeSync(logFd);
   if (keep || failures > 0) writeFileSync(join(dataDir, "model-requests.jsonl"), modelRequests.join("\n"));
   if (keep || failures > 0) console.log(`[smoke] kept ${dataDir}`);
   else rmSync(dataDir, { recursive: true, force: true });

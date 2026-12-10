@@ -3,7 +3,7 @@ import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
 import { VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
 import { ReplyTap } from "./reply-tap.js";
-import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, VoiceSession, type VoiceSettings } from "./voice-session.js";
+import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, MAX_QUEUED_ANNOUNCE_SENTENCES, VoiceSession, type VoiceSettings } from "./voice-session.js";
 import { VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker, type WorkerEvent } from "./worker-host.js";
 
 /** In-memory worker: VAD prob = first sample / 10000 per frame; Smart Turn 0.95; tts held open. */
@@ -635,4 +635,21 @@ describe("VoiceSession: Claude Code bridge (spec claude-code-voice-bridge)", () 
     await flush();
     expect(out.some((m) => m.type === "voice_error" && m.code === "bridge_not_connected")).toBe(true);
   });
+});
+
+test("announce: the queue behind the sentence being spoken is capped", async () => {
+  const t = setup();
+  t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+  await t.flush();
+  expect(t.session.announce("Speaking now.")).toEqual({ spoken: true });
+  await t.flush(); // the pump took the first sentence; the queue is empty
+  let accepted = 0;
+  let refused: unknown;
+  for (let i = 0; i < MAX_QUEUED_ANNOUNCE_SENTENCES + 2 && refused === undefined; i++) {
+    const r = t.session.announce(`Line ${i}.`);
+    if (r.spoken) accepted++;
+    else refused = r;
+  }
+  expect(accepted).toBe(MAX_QUEUED_ANNOUNCE_SENTENCES);
+  expect(refused).toEqual({ spoken: false, reason: "Engine is still speaking; too much queued" });
 });

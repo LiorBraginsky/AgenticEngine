@@ -2,6 +2,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { ClaudeCodeBridge, BRIDGE_REPLACED_CODE, type BridgeSocket } from "./claude-code-bridge.js";
 import { EngineVoiceChannel, type ChannelSocket } from "./channel.js";
+import { MAX_BRIDGE_TEXT } from "./wire.js";
 
 class FakeServerSocket implements BridgeSocket {
   readonly data = {};
@@ -159,4 +160,12 @@ test("channel: replaced by another session's channel → does not reconnect (no 
   expect(sockets.length).toBe(1);
   channels[0]!.handleLine(JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "rm", arguments: {} } }));
   expect(lines.find((l) => l.id === 9)?.error).toEqual({ code: -32602, message: "unknown tool" });
+});
+
+test("bridge: a turn longer than the wire allows is cut, not dropped", () => {
+  const bridge = new ClaudeCodeBridge();
+  const a = new FakeServerSocket();
+  bridge.open(a);
+  expect(bridge.forward("x".repeat(MAX_BRIDGE_TEXT + 10))).toBe(true);
+  expect((a.sent[0] as { text: string }).text.length).toBe(MAX_BRIDGE_TEXT);
 });

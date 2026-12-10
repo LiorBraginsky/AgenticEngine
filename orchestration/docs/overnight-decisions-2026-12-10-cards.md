@@ -11,6 +11,11 @@ agent-confirmed: no frozen surface, no capability file, no settings schema chang
   host gives the Engine's own card (`connector_id: "engine"`, reserved in the daemon) a transparent
   frame with the same `color-scheme`. **Third-party apps keep the opaque white frame**: an
   unstyled third-party document on a transparent frame would draw black text on dark glass.
+  Follow-ups (not built): (a) a WKWebView spike on whether WebKit paints an opaque canvas behind
+  an iframe whose colour scheme differs (CSS Color Adjust); if so, every frame could drop the
+  fixed white and the `engine` special case could go; (b) the theme is read when a card mounts,
+  so a card open while macOS switches appearance keeps its theme until the next card (the host
+  sends no `host-context-changed` yet).
 - **Buttons are "Deny" and "Allow once".** The board also shows "Always allow"; that is a
   persistent change to the approval gate (ADR-0022 policy), so it is NOT built here. Follow-up
   for Lior: decide whether "Always allow" per connector tool is wanted (heavy lane: policy store).

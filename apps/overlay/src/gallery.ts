@@ -11,7 +11,7 @@ import { mountPresence } from "./presence/render.js";
 import { BUSY_AFTER_MS, initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
 import type { PresencePref } from "./presence/prefs.js";
 import { renderConversation, type Turn } from "./widgets/conversation.js";
-import { renderStatus } from "./widgets/status.js";
+import { OFFLINE_TITLE, renderStatus } from "./widgets/status.js";
 import { renderOnboarding } from "./onboarding/onboarding.js";
 import { mountApp } from "./apps/app-host.js";
 import { createPalette } from "./palette/palette.js";
@@ -209,5 +209,5 @@ function showApp(host: HTMLElement, app: AppPayload): void {
 }
 
 function showOffline(host: HTMLElement): void {
-  renderStatus(host, "error", "no connection", { restart: async () => "starting" });
+  renderStatus(host, "error", OFFLINE_TITLE, { restart: async () => "starting" });
 }

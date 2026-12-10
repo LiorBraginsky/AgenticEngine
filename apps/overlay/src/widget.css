@@ -50,7 +50,7 @@ html, body {
 /* ── Close / cancel control ──────────────────────────────────────────────
    .cp-close: the picker's labelled "× Cancel" (an action, so it keeps its word).
    .card-close: the cards' round 22 px × (accessible name "Close", Esc does the same). */
-.cp-close {
+.cp-close:not(.card-close) {
   position: absolute;
   top: 10px;
   right: 12px;
@@ -65,22 +65,24 @@ html, body {
   cursor: default;
   white-space: nowrap;
 }
-.cp-close.card-close {
+.card-close {
+  position: absolute;
   top: var(--ds-space-3);
   right: var(--ds-space-3);
   width: 22px;
   height: 22px;
   padding: 0;
+  border: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: 11px;
   background: transparent;
-  box-shadow: none;
   color: var(--ds-text-2);
+  cursor: default;
   transition: background var(--ds-fast) var(--ds-ease), color var(--ds-fast) var(--ds-ease);
 }
-.cp-close.card-close:hover { background: var(--ds-sel); color: var(--ds-text); }
+.card-close:hover { background: var(--ds-sel); color: var(--ds-text); }
 .cp-close:focus { outline: none; }
 .cp-close:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 1px; }
 .card-close .ds-icon { stroke-width: 2; }

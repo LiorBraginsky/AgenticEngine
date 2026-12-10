@@ -26,7 +26,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
 <style>
   /* Redesign v1 (board R-WGT, G-01..12). The card paints its OWN text colours for both themes
      on a transparent page, so it reads on the host's glass whatever the frame behind it is.
-     Theme: the host's (hostContext.theme → data-theme), else macOS appearance. */
+     Theme: data-theme, set from macOS appearance at load, then from the host (hostContext.theme). */
   :root {
     color-scheme: light;
     --text: #1c1b1a; --text-2: #6b6966; --text-3: #8f8c88;
@@ -34,13 +34,6 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
     --ctl: #ffffff; --ctl-line: rgba(28,27,26,.14);
     --accent: #007aff; --accent-fg: #ffffff; --bad: #c4271c;
   }
-  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --text: #edece9; --text-2: #a29f9a; --text-3: #7d7a76;
-    --sel: rgba(255,255,255,.07); --line: rgba(255,255,255,.08);
-    --ctl: #3a3a38; --ctl-line: rgba(255,255,255,.10);
-    --accent: #0a84ff; --bad: #ff453a;
-  } }
   :root[data-theme="dark"] {
     color-scheme: dark;
     --text: #edece9; --text-2: #a29f9a; --text-3: #7d7a76;
@@ -149,6 +142,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
       setStatus("Could not reach the Engine" + (e && typeof e.message === "string" ? ": " + e.message.slice(0, 200) : "."), true);
     });
   }
+  setTheme({ theme: window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light" });
   el("allow").addEventListener("click", function () { answer("approve"); });
   el("deny").addEventListener("click", function () { answer("deny"); });
   window.addEventListener("message", function (e) {
@@ -163,7 +157,6 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
       return;
     }
     if (m.method === "ui/notifications/tool-input") render(m.params && m.params.arguments);
-    else if (m.method === "ui/notifications/host-context-changed") setTheme(m.params);
     else if (m.id !== undefined) post({ jsonrpc: "2.0", id: m.id, result: {} });
   });
   request("ui/initialize", {

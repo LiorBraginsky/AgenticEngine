@@ -645,7 +645,7 @@ function submitText(raw: string, onSent?: (clientSessionId: string) => void): Pr
       } else {
         const msg = err instanceof Error ? err.message : String(err);
         lastRenderKind = "error";
-        emitTo(WIDGET_LABEL, EV_SHOW_STATUS, { variant: "error" satisfies StatusVariant, message: msg, offline: isOffline }).catch(() => {/* ignore */});
+        emitTo(WIDGET_LABEL, EV_SHOW_STATUS, { variant: "error" satisfies StatusVariant, message: isOffline ? OFFLINE_TITLE : msg, offline: isOffline }).catch(() => {/* ignore */});
         showWidgetWindow().catch(() => {/* ignore */});
         // The offline card has a button: give the user time to reach it.
         hideScheduler.scheduleHide(isOffline ? OFFLINE_CARD_MS : 2000, () => { hideWidgetWindow().catch(() => {/* ignore */}); });

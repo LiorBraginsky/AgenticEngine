@@ -76,7 +76,8 @@ export function mountApp(host: HTMLElement, app: AppPayload, deps: AppHostDeps):
   const theme = deps.prefersDark() ? "dark" : "light";
 
   const card = document.createElement("div");
-  card.className = firstParty ? "color-picker-widget app-card app-card-first-party" : "color-picker-widget app-card";
+  card.className = "color-picker-widget app-card";
+  card.classList.toggle("app-card-first-party", firstParty);
 
   card.appendChild(closeButton(() => deps.onDismiss()));
 
@@ -86,13 +87,15 @@ export function mountApp(host: HTMLElement, app: AppPayload, deps: AppHostDeps):
   const title = document.createElement("div");
   title.className = "app-title";
   title.textContent = app.title.length > 0 ? app.title : app.tool_name;
-  const source = document.createElement("span");
-  source.className = "app-source";
-  source.textContent = `via ${app.connector_id}`;
-  source.title = `Shown by the "${app.connector_id}" connector`;
+  header.appendChild(title);
   // The Engine's own card needs no "via" badge; every third-party card keeps it.
-  if (firstParty) header.append(title);
-  else header.append(title, source);
+  if (!firstParty) {
+    const source = document.createElement("span");
+    source.className = "app-source";
+    source.textContent = `via ${app.connector_id}`;
+    source.title = `Shown by the "${app.connector_id}" connector`;
+    header.appendChild(source);
+  }
   card.appendChild(header);
 
   const textEl = document.createElement("div");

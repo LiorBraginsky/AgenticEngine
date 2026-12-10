@@ -114,24 +114,24 @@ test("the tool name becomes a readable question; the exact name stays under Acti
 
 // The WGT-04 bug: the card's text took the OS colour scheme while the frame behind it did not,
 // so title and action vanished. The card now paints its own colours on a transparent page and
-// takes the host's theme, so text and background always come from the same theme.
-test("the card follows the host theme from ui/initialize and host-context-changed", async () => {
+// takes the host's theme (the frame gets the same colour scheme, app-host.ts).
+test("the card takes the host theme from ui/initialize; nothing else can set it", async () => {
   const c = loadCard();
-  await initialized(c, { theme: "dark" });
   const root = c.win.document.documentElement;
+  // Before the host answers: macOS appearance (happy-dom reports light).
+  expect(root.getAttribute("data-theme")).toBe("light");
+  await initialized(c, { theme: "dark" });
   expect(root.getAttribute("data-theme")).toBe("dark");
-  c.fromHost({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: { theme: "light" } });
-  expect(root.getAttribute("data-theme")).toBe("light");
-  c.fromHost({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: { theme: "<script>" } });
-  expect(root.getAttribute("data-theme")).toBe("light");
+  const c2 = loadCard();
+  await initialized(c2, { theme: "<script>" });
+  expect(c2.win.document.documentElement.getAttribute("data-theme")).toBe("light");
 });
 
 test("the card paints its own text colour for both themes on a transparent page", () => {
   const css = APPROVAL_CARD_HTML.slice(APPROVAL_CARD_HTML.indexOf("<style>"), APPROVAL_CARD_HTML.indexOf("</style>"));
   expect(css).toMatch(/html, body \{ background: transparent; \}/);
   expect(css).toMatch(/body \{[^}]*color: var\(--text\)/);
-  // Every theme block sets the text colour, so no theme falls back to the UA default.
-  expect(css.match(/--text: #/g)?.length).toBe(3);
+  // Both theme blocks set the text colour, so no theme falls back to the UA default.
+  expect(css.match(/--text: #/g)?.length).toBe(2);
   expect(css).toContain(':root[data-theme="dark"]');
-  expect(css).toContain(':root:not([data-theme="light"])');
 });

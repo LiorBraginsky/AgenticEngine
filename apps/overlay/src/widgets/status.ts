@@ -39,6 +39,8 @@ export function renderLoader(host: HTMLElement): void {
 /** What the Rust `restart_daemon` command did (apps/overlay/src-tauri/src/sidecar.rs). */
 export type RestartOutcome = "starting" | "running" | "unavailable" | "failed";
 
+import { button } from "../ui/ds.js";
+
 /** The Engine could not be reached: the card offers Restart Engine (board R-WGT error card). */
 export interface OfflineAction {
   restart: () => Promise<RestartOutcome>;
@@ -46,7 +48,6 @@ export interface OfflineAction {
 
 export const OFFLINE_TITLE = "Engine isn't running";
 export const OFFLINE_HINT = "I'll reconnect on my own. You can also restart it.";
-export const RESTART_LABEL = "Restart Engine";
 
 /** The Rust reply, checked: anything unexpected reads as "unavailable". */
 export function parseRestartOutcome(v: unknown): RestartOutcome {
@@ -64,7 +65,7 @@ export function restartMessage(outcome: RestartOutcome): string {
 
 /**
  * Renders a timed status card into `host` for the given variant and message: a status dot, the
- * message, and for an unreachable Engine a hint plus a Restart Engine button.
+ * message as the title, and for an unreachable Engine (`offline`) a hint plus Restart Engine.
  * Replaces any previous content (host.replaceChildren).
  *
  * The dismiss timer is NOT managed here — main.ts drives it via HideScheduler.
@@ -89,30 +90,29 @@ export function renderStatus(host: HTMLElement, variant: StatusVariant, message:
   const title = document.createElement("span");
   title.className = "status-title";
   // textContent only — never innerHTML (message is an unconstrained string).
-  title.textContent = offline === undefined ? message : OFFLINE_TITLE;
+  title.textContent = message;
   body.appendChild(title);
 
   if (offline !== undefined) {
     const hint = document.createElement("span");
     hint.className = "status-sub";
     hint.textContent = OFFLINE_HINT;
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "ds-btn status-restart";
-    btn.textContent = RESTART_LABEL;
-    btn.addEventListener("click", () => {
-      if (btn.disabled) return;
-      btn.disabled = true;
-      hint.textContent = "Starting Engine…";
-      offline.restart()
-        .catch((): RestartOutcome => "unavailable")
-        .then((outcome) => {
-          hint.textContent = restartMessage(outcome);
-          // Another try makes sense only when nothing started.
-          btn.disabled = outcome === "starting" || outcome === "running";
-        })
-        .catch(() => {/* card already gone */});
+    const btn = button("Restart Engine", {
+      onClick: () => {
+        if (btn.disabled) return;
+        btn.disabled = true;
+        hint.textContent = "Starting Engine…";
+        offline.restart()
+          .catch((): RestartOutcome => "unavailable")
+          .then((outcome) => {
+            hint.textContent = restartMessage(outcome);
+            // Another try makes sense only when nothing started.
+            btn.disabled = outcome === "starting" || outcome === "running";
+          })
+          .catch(() => {/* card already gone */});
+      },
     });
+    btn.classList.add("status-restart");
     const actions = document.createElement("span");
     actions.className = "status-actions";
     actions.appendChild(btn);

@@ -1,5 +1,6 @@
 /**
  * Presence renderer (ADR-0023): orb, a preset character, or nothing (voice-only).
+ * The orb is drawn on the GPU (gl-orb.ts) when it can be, over a CSS orb kept as the fallback.
  *
  * Mount once, then update(): only data attributes and the label change, so CSS
  * animations keep running smoothly between ticks. Built with createElement /
@@ -10,6 +11,7 @@ import type { PresenceView } from "./state.js";
 import type { PresencePref } from "./prefs.js";
 import type { CharacterId } from "./presets.js";
 import { CHARACTERS } from "./presets.js";
+import { mountGlOrb, type GlOrbHandle } from "./gl-orb.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -84,6 +86,38 @@ function buildOrb(): HTMLElement {
   return orb;
 }
 
+function prefersReducedMotion(): boolean {
+  try {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Upgrades a CSS orb to the GPU orb (gl-orb.ts) when the WebView can draw it and the user
+ * has not asked for less motion. The CSS orb stays underneath as the fallback.
+ */
+function upgradeOrb(orb: HTMLElement): GlOrbHandle | null {
+  if (prefersReducedMotion()) return null;
+  const canvas = document.createElement("canvas");
+  canvas.className = "presence-orb-gl";
+  orb.appendChild(canvas);
+  // If the view drops this orb, its GL context is freed; should it come back, the CSS orb shows.
+  const gl = mountGlOrb(canvas, {
+    onStop: () => {
+      orb.classList.remove("has-gl");
+      canvas.remove();
+    },
+  });
+  if (gl === null) {
+    canvas.remove();
+    return null;
+  }
+  orb.classList.add("has-gl");
+  return gl;
+}
+
 export interface PresenceHandle {
   readonly el: HTMLElement;
   update(view: PresenceView): void;
@@ -109,11 +143,23 @@ export function mountPresence(host: HTMLElement, pref: PresencePref, size: "sm" 
   el.appendChild(label);
   host.appendChild(el);
 
+  let orbGl: GlOrbHandle | null = null;
+  let lastState: PresenceView["state"] = "idle";
+  let lastLevel = 0;
+
   const setPref = (p: PresencePref): void => {
     el.dataset.mode = p.mode;
     if (p.mode === "character") el.dataset.character = p.character;
     else delete el.dataset.character;
-    if (p.mode === "orb") visual.replaceChildren(buildOrb());
+    orbGl?.destroy();
+    orbGl = null;
+    if (p.mode === "orb") {
+      const orb = buildOrb();
+      visual.replaceChildren(orb);
+      orbGl = upgradeOrb(orb);
+      orbGl?.setState(lastState);
+      orbGl?.setLevel(lastLevel);
+    }
     else if (p.mode === "character") visual.replaceChildren(CHARACTER_BUILDERS[p.character]());
     else visual.replaceChildren(); // voice-only: nothing on screen (ADR-0023 §1)
     visual.title = p.mode === "character" ? CHARACTERS[p.character].name : "";
@@ -121,6 +167,8 @@ export function mountPresence(host: HTMLElement, pref: PresencePref, size: "sm" 
 
   const update = (view: PresenceView): void => {
     el.dataset.state = view.state;
+    lastState = view.state;
+    orbGl?.setState(view.state);
     label.textContent = view.label;
     el.classList.toggle("has-label", view.label !== "");
   };
@@ -128,6 +176,8 @@ export function mountPresence(host: HTMLElement, pref: PresencePref, size: "sm" 
   const setLevel = (level: number): void => {
     const v = Math.min(1, Math.max(0, level));
     el.style.setProperty("--p-level", v.toFixed(3));
+    lastLevel = v;
+    orbGl?.setLevel(v);
     el.classList.toggle("has-level", v > 0);
   };
 

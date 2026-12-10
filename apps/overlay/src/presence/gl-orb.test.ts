@@ -1,0 +1,124 @@
+/**
+ * gl-orb lifecycle with a fake WebGL context (happy-dom has none): the frame loop, the colour
+ * flow per state, and freeing the context when the view drops the canvas.
+ */
+import { afterEach, expect, test } from "bun:test";
+import { DETACHED_GIVE_UP_MS, mountGlOrb } from "./gl-orb.js";
+import { ORB_LOOKS } from "./orb-look.js";
+
+class FakeGl {
+  calls: { name: string; args: unknown[] }[] = [];
+  lost = false;
+  VERTEX_SHADER = 1;
+  FRAGMENT_SHADER = 2;
+  COMPILE_STATUS = 3;
+  LINK_STATUS = 4;
+  ARRAY_BUFFER = 5;
+  STATIC_DRAW = 6;
+  FLOAT = 7;
+  COLOR_BUFFER_BIT = 8;
+  TRIANGLES = 9;
+  getShaderParameter(): boolean { return true; }
+  getProgramParameter(): boolean { return true; }
+  getExtension(name: string): { loseContext(): void } | null {
+    return name === "WEBGL_lose_context" ? { loseContext: () => { this.lost = true; } } : null;
+  }
+}
+// Every other GL call is recorded and returns an opaque object.
+const gl = new Proxy(new FakeGl(), {
+  get(target, prop, recv) {
+    if (prop in target) return Reflect.get(target, prop, recv);
+    return (...args: unknown[]) => { target.calls.push({ name: String(prop), args }); return {}; };
+  },
+});
+const g = globalThis as unknown as { WebGLRenderingContext?: unknown };
+const hadGl = "WebGLRenderingContext" in g;
+
+function setup(connected = true) {
+  g.WebGLRenderingContext = FakeGl;
+  (gl as unknown as FakeGl).calls = [];
+  (gl as unknown as FakeGl).lost = false;
+  const canvas = document.createElement("canvas");
+  (canvas as unknown as { getContext: () => unknown }).getContext = () => gl;
+  if (connected) document.body.appendChild(canvas);
+  let t = 1000;
+  let queued: ((t: number) => void) | undefined;
+  let stopped = 0;
+  const orb = mountGlOrb(canvas, {
+    now: () => t,
+    raf: (cb) => { queued = cb; return 1; },
+    cancelRaf: () => { queued = undefined; },
+    onStop: () => stopped++,
+  });
+  const tick = (ms: number) => { t += ms; const cb = queued; queued = undefined; cb?.(t); };
+  const draws = () => (gl as unknown as FakeGl).calls.filter((c) => c.name === "drawArrays").length;
+  const colourA = () => {
+    const c = (gl as unknown as FakeGl).calls.filter((x) => x.name === "uniform3fv");
+    return [...(c[c.length - 3]!.args[1] as Float32Array)];
+  };
+  return { canvas, orb: orb!, tick, draws, colourA, stopped: () => stopped, gl: gl as unknown as FakeGl };
+}
+
+afterEach(() => {
+  if (!hadGl) delete g.WebGLRenderingContext;
+  document.body.replaceChildren();
+});
+
+test("no WebGL in the WebView: mountGlOrb returns null so the CSS orb stays", () => {
+  delete g.WebGLRenderingContext;
+  expect(mountGlOrb(document.createElement("canvas"))).toBeNull();
+});
+
+test("draws one frame per animation frame while the canvas is in the document", () => {
+  const t = setup();
+  t.tick(16);
+  t.tick(16);
+  expect(t.draws()).toBe(2);
+});
+
+test("a state change flows the colours toward that state's look, not a jump", () => {
+  const t = setup();
+  t.tick(16);
+  const idle = t.colourA();
+  t.orb.setState("thinking");
+  t.tick(16);
+  const mid = t.colourA();
+  expect(mid[0]!).toBeGreaterThan(idle[0]!);
+  expect(mid[0]!).toBeLessThan(ORB_LOOKS.thinking.a[0] - 0.05);
+  for (let i = 0; i < 200; i++) t.tick(16);
+  expect(t.colourA()[0]!).toBeCloseTo(ORB_LOOKS.thinking.a[0], 3);
+});
+
+test("a canvas dropped by its view frees the GL context after the give-up delay", () => {
+  const t = setup();
+  t.tick(16);
+  t.canvas.remove();
+  t.tick(16);
+  t.tick(DETACHED_GIVE_UP_MS / 2);
+  expect(t.gl.lost).toBe(false);
+  t.tick(DETACHED_GIVE_UP_MS);
+  expect(t.gl.lost).toBe(true);
+  expect(t.stopped()).toBe(1);
+  const before = t.draws();
+  t.tick(16);
+  expect(t.draws()).toBe(before);
+});
+
+test("a canvas moved back in time keeps drawing (a re-render that re-attaches it)", () => {
+  const t = setup();
+  t.canvas.remove();
+  t.tick(500);
+  document.body.appendChild(t.canvas);
+  t.tick(DETACHED_GIVE_UP_MS);
+  expect(t.gl.lost).toBe(false);
+  expect(t.draws()).toBeGreaterThan(0);
+});
+
+test("destroy stops the loop and releases the context once", () => {
+  const t = setup();
+  t.orb.destroy();
+  t.orb.destroy();
+  expect(t.gl.lost).toBe(true);
+  t.tick(16);
+  expect(t.draws()).toBe(0);
+});

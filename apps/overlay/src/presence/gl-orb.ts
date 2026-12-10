@@ -1,0 +1,198 @@
+/**
+ * The GPU orb: one fragment shader draws a glassy sphere with a living, swirling inside, a
+ * rim and a glow in the colours of the current presence state (orb-look.ts). The edge wobbles
+ * and the orb swells with the live voice level. No assets, no dependencies.
+ *
+ * mountGlOrb() returns null when WebGL is missing (or throws), so the caller keeps the CSS
+ * orb. The frame loop draws only while the canvas is in the document and the page is visible,
+ * and destroy() releases the GL context.
+ */
+import { approachLook, ORB_LOOKS, type OrbLook } from "./orb-look.js";
+import type { PresenceState } from "./state.js";
+
+const VERT = "attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }";
+
+const FRAG = `
+precision highp float;
+uniform vec2 uRes; uniform float uTime;
+uniform vec3 uColA; uniform vec3 uColB; uniform vec3 uColC;
+uniform float uSpin; uniform float uEnergy; uniform float uLevel; uniform float uPhase;
+mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,-s,s,c); }
+float hash(vec3 p){ p=fract(p*0.3183099+0.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+float noise(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.0-2.0*f);
+  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x), mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
+             mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x), mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z); }
+float fbm(vec3 p){ float a=0.5, s=0.0; for(int i=0;i<4;i++){ s+=a*noise(p); p=p*2.03+vec3(1.7,9.2,3.1); a*=0.5; } return s; }
+void main(){
+  vec2 uv = (gl_FragCoord.xy*2.0 - uRes) / min(uRes.x, uRes.y);
+  float t = uTime;
+  float R = 0.60 * (1.0 + 0.10*uLevel + 0.018*sin(t*1.6)*(1.0-uLevel));
+  vec2 dir = normalize(uv + 1e-5);
+  float wob = (noise(vec3(dir*1.6, t*0.9*(0.5+uSpin))) - 0.5) * (0.035 + 0.10*uLevel) * (0.4+uEnergy);
+  float Rw = R*(1.0+wob);
+  float d = length(uv);
+  float r = d / Rw;
+  float halo = exp(-max(d-Rw,0.0)*(5.5-2.0*uLevel)) * smoothstep(1.0, 0.8, d) * (0.22 + 0.35*uEnergy + 0.35*uLevel);
+  vec3 haloCol = mix(uColA, uColB, 0.5+0.5*sin(t*0.7 + atan(uv.y,uv.x)));
+  vec3 col = haloCol*halo; float alpha = halo;
+  if (r < 1.0) {
+    vec3 n = vec3(uv/Rw, sqrt(max(1.0 - r*r, 0.0)));
+    vec3 q = n;
+    q.xz *= rot(t*0.25*uSpin + uPhase);
+    q.xy *= rot(t*0.11);
+    vec3 w = vec3(fbm(q*1.3 + vec3(0.0,0.0,t*0.20*uSpin)), fbm(q*1.3 + vec3(5.2,1.3,-t*0.17*uSpin)), 0.0);
+    float f = fbm(q*1.6 + w*1.6 + vec3(0.0, t*0.12*uSpin, 0.0));
+    float g = fbm(q*2.4 - w*1.2 + vec3(t*0.10*uSpin, 0.0, 0.0));
+    vec3 c = mix(uColA, uColB, smoothstep(0.28, 0.70, f));
+    c = mix(c, uColC, smoothstep(0.48, 0.80, g) * 0.75);
+    c += uColC * pow(smoothstep(0.50, 0.78, f), 2.0) * (0.35 + 0.5*uEnergy);
+    float fres = pow(1.0 - n.z, 2.2);
+    c *= 0.50 + 0.65*n.z;
+    c += mix(uColB, vec3(1.0), 0.35) * fres * 0.85;
+    vec3 L = normalize(vec3(-0.45, 0.65, 0.75));
+    c += vec3(1.0) * pow(max(dot(reflect(-L, n), vec3(0,0,1)), 0.0), 36.0) * 0.55;
+    c += uColC * exp(-d*d*9.0/(R*R)) * (0.25 + 0.35*uLevel);
+    float a = smoothstep(1.0, 0.975, r);
+    col = c*a + col*(1.0-a);
+    alpha = a + alpha*(1.0-a);
+  }
+  if (uSpin > 1.0) {
+    float ang = t*2.4;
+    float spark = exp(-length(uv - vec2(cos(ang), sin(ang))*R*1.22)*28.0) * (uSpin-1.0) * 1.4;
+    col += uColC * spark; alpha = max(alpha, spark);
+  }
+  gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+}`;
+
+export interface GlOrbHandle {
+  setState(state: PresenceState): void;
+  /** Live voice level 0..1 (already smoothed by the caller). */
+  setLevel(level: number): void;
+  destroy(): void;
+}
+
+export interface GlOrbDeps {
+  /** Called once if the orb gives up (canvas left the document for DETACHED_GIVE_UP_MS). */
+  readonly onStop?: () => void;
+  readonly now?: () => number;
+  readonly raf?: (cb: (t: number) => void) => number;
+  readonly cancelRaf?: (id: number) => void;
+}
+
+/** A canvas out of the document this long frees its GL context (views that re-render drop old ones). */
+export const DETACHED_GIVE_UP_MS = 2_000;
+
+function compile(gl: WebGLRenderingContext, type: number, src: string): WebGLShader | null {
+  const s = gl.createShader(type);
+  if (s === null) return null;
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  return gl.getShaderParameter(s, gl.COMPILE_STATUS) === true ? s : null;
+}
+
+function getGl(canvas: HTMLCanvasElement): WebGLRenderingContext | null {
+  try {
+    const ctx = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: true });
+    return ctx instanceof WebGLRenderingContext ? ctx : null;
+  } catch {
+    return null; // a DOM without WebGL (tests, locked-down WebView) may throw instead of returning null
+  }
+}
+
+/** Starts the orb on `canvas`, or returns null when this WebView cannot draw it. */
+export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlOrbHandle | null {
+  if (typeof WebGLRenderingContext === "undefined") return null;
+  const gl = getGl(canvas);
+  if (gl === null) return null;
+  const vs = compile(gl, gl.VERTEX_SHADER, VERT);
+  const fs = compile(gl, gl.FRAGMENT_SHADER, FRAG);
+  const prog = gl.createProgram();
+  if (vs === null || fs === null || prog === null) return null;
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  if (gl.getProgramParameter(prog, gl.LINK_STATUS) !== true) return null;
+  gl.useProgram(prog);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, "p");
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const u = (name: string) => gl.getUniformLocation(prog, name);
+  const uRes = u("uRes"), uTime = u("uTime"), uA = u("uColA"), uB = u("uColB"), uC = u("uColC");
+  const uSpin = u("uSpin"), uEnergy = u("uEnergy"), uLevel = u("uLevel");
+  gl.uniform1f(u("uPhase"), Math.random() * Math.PI * 2);
+
+  const now = deps.now ?? (() => performance.now());
+  const raf = deps.raf ?? ((cb) => requestAnimationFrame(cb));
+  const cancelRaf = deps.cancelRaf ?? ((id) => cancelAnimationFrame(id));
+
+  let target: OrbLook = ORB_LOOKS.idle;
+  let look: OrbLook = target;
+  let level = 0;
+  const start = now();
+  let last = start;
+  let frame = 0;
+  let alive = true;
+  let detachedSince: number | undefined;
+
+  const draw = (): void => {
+    if (!alive) return;
+    frame = raf(draw);
+    // Hidden window or detached canvas: skip the GPU work, keep the loop cheap.
+    if (!canvas.isConnected) {
+      const t = now();
+      detachedSince ??= t;
+      if (t - detachedSince >= DETACHED_GIVE_UP_MS) {
+        handle.destroy();
+        deps.onStop?.();
+      }
+      last = t;
+      return;
+    }
+    detachedSince = undefined;
+    if (document.hidden) {
+      last = now();
+      return;
+    }
+    const t = now();
+    look = approachLook(look, target, Math.min(0.05, (t - last) / 1000));
+    last = t;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
+    const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.uniform2f(uRes, w, h);
+    gl.uniform1f(uTime, (t - start) / 1000);
+    gl.uniform3fv(uA, new Float32Array(look.a));
+    gl.uniform3fv(uB, new Float32Array(look.b));
+    gl.uniform3fv(uC, new Float32Array(look.c));
+    gl.uniform1f(uSpin, look.spin);
+    gl.uniform1f(uEnergy, look.energy);
+    gl.uniform1f(uLevel, level);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+  const handle: GlOrbHandle = {
+    setState(state) {
+      target = ORB_LOOKS[state];
+    },
+    setLevel(v) {
+      level = Math.min(1, Math.max(0, v));
+    },
+    destroy() {
+      if (!alive) return;
+      alive = false;
+      cancelRaf(frame);
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    },
+  };
+  frame = raf(draw);
+  return handle;
+}

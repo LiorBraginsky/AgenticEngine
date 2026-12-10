@@ -63,9 +63,7 @@ body {
 #voice-pill .vp-presence { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex: none; }
 #voice-pill .vp-presence .presence { --p-size: 32px; }
 #voice-pill .vp-presence .presence-label { display: none; }
-#voice-pill .vp-mic { display: none; width: 18px; height: 18px; flex: none; color: var(--ds-text-2); }
 #voice-pill:has(.presence[data-mode="voice-only"]) .vp-presence { display: none; }
-#voice-pill:has(.presence[data-mode="voice-only"]) .vp-mic { display: block; }
 
 /* Sound wave: listening, hearing, speaking. Bar heights come from pill-view.ts (live level). */
 #voice-pill .vp-wave { display: none; gap: 2px; align-items: center; height: 16px; flex: none; }
@@ -77,6 +75,8 @@ body {
   transition: height 90ms linear;
 }
 #voice-pill:is([data-state="listening"], [data-state="hearing"], [data-state="speaking"]) .vp-wave { display: flex; }
+/* Voice only: no avatar, so the (flat when quiet) wave leads the pill in every state but thinking. */
+#voice-pill:has(.presence[data-mode="voice-only"]):not([data-state="thinking"], [data-state="loading"]) .vp-wave { display: flex; }
 
 /* Thinking (and loading): three dots in a slow wave. */
 #voice-pill .vp-dots { display: none; gap: 4px; align-items: center; flex: none; }

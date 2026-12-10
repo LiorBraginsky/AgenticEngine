@@ -56,8 +56,8 @@ export function createPillView(host: HTMLElement, pref: PresencePref, onStop: ()
   const presenceHost = document.createElement("div");
   presenceHost.className = "vp-presence";
   const presence = mountPresence(presenceHost, pref);
-  // Voice-only presence draws nothing: a mic glyph stands in so the pill still says "mic on".
-  const mic = svgIcon("M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3", "vp-mic");
+  // Voice-only presence draws nothing, and nothing stands in for it (no mic glyph, Lior
+  // 2026-12-10): the sound wave alone leads the pill (panel.css).
 
   const wave = document.createElement("span");
   wave.className = "vp-wave";
@@ -83,7 +83,7 @@ export function createPillView(host: HTMLElement, pref: PresencePref, onStop: ()
   stop.title = "End voice";
   stop.appendChild(svgIcon("M6 6l12 12M18 6L6 18", "vp-x"));
   stop.addEventListener("click", onStop);
-  top.append(presenceHost, mic, wave, dots, spacer, stop);
+  top.append(presenceHost, wave, dots, spacer, stop);
 
   const text = document.createElement("div");
   text.className = "vp-text";

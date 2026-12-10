@@ -240,7 +240,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       b.type = "button";
       b.dataset["choice"] = c.key;
       const preview = el("span", "ob-choice-preview");
-      if (c.pref.mode === "voice-only") preview.appendChild(icon("mic", 26));
+      if (c.pref.mode === "voice-only") preview.appendChild(icon("wave", 26)); // a sound wave, not a mic (Lior 2026-12-10)
       else mountPresence(preview, c.pref, "sm");
       b.append(preview, el("span", "ob-choice-name", c.name));
       return { value: c.key, node: b, pref: c.pref };

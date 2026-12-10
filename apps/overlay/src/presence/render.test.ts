@@ -63,3 +63,15 @@ test("setLevel exposes a clamped --p-level and a has-level flag for CSS", () => 
   h.setLevel(0);
   expect(h.el.classList.contains("has-level")).toBe(false);
 });
+
+test("orb mode without WebGL keeps the CSS orb as the fallback (no canvas left behind)", () => {
+  const host = makeHost();
+  const h = mountPresence(host, { mode: "orb", character: "ember" });
+  const orb = host.querySelector(".presence-orb")!;
+  expect(orb.classList.contains("has-gl")).toBe(false);
+  expect(host.querySelector("canvas")).toBeNull();
+  // state and level still flow without a GPU orb
+  h.update({ state: "listening", label: "Listening…", elapsedMs: 0 });
+  h.setLevel(0.5);
+  expect(h.el.dataset.state).toBe("listening");
+});

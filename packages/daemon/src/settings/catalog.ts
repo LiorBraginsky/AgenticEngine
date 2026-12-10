@@ -54,7 +54,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     // The fine-tune repo also carries CoreML exports; fetch only what the worker loads.
     source: {
       repo: "ihnatov-yuri/parakeet-tdt-0.6b-v3-uk",
-      include: ["*config.json", "tokenizer*", "special_tokens_map.json", "model*.safetensors*", "vocab*"],
+      include: ["config.json", "generation_config.json", "processor_config.json", "tokenizer*", "model.safetensors"],
     },
   },
   {

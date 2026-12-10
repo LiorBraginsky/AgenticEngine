@@ -91,7 +91,7 @@ CATALOG: dict[str, ModelSpec] = {
     "parakeet-tdt-0.6b-v3-uk": ModelSpec(
         "stt",
         "ihnatov-yuri/parakeet-tdt-0.6b-v3-uk",
-        allow_patterns=("*config.json", "tokenizer*", "special_tokens_map.json", "model*.safetensors*", "vocab*"),
+        allow_patterns=("config.json", "generation_config.json", "processor_config.json", "tokenizer*", "model.safetensors"),
     ),
     # NVIDIA's multilingual base (25 languages, FLEURS WER ru 5.5 %, uk 6.8 %, en 4.9 %). The repo
     # also has .nemo and .gguf copies (~3 GB); fetch only the transformers files.

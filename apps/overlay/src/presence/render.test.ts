@@ -51,3 +51,15 @@ test("label is set as text, never parsed as HTML", () => {
   h.update({ state: "thinking", label: "<b>x</b>", elapsedMs: 0 });
   expect(host.querySelector(".presence-label b")).toBeNull();
 });
+
+test("setLevel exposes a clamped --p-level and a has-level flag for CSS", () => {
+  const host = makeHost();
+  const h = mountPresence(host, { mode: "orb", character: "ember" });
+  h.setLevel(0.5);
+  expect(h.el.style.getPropertyValue("--p-level")).toBe("0.500");
+  expect(h.el.classList.contains("has-level")).toBe(true);
+  h.setLevel(3);
+  expect(h.el.style.getPropertyValue("--p-level")).toBe("1.000");
+  h.setLevel(0);
+  expect(h.el.classList.contains("has-level")).toBe(false);
+});

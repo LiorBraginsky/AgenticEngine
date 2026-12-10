@@ -37,6 +37,19 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
   Voice models, press Download on Whisper and watch the bar fill, then reopen Settings and see
   "Installed".
 
+- **First-run "How should Engine think?" card in Settings (Quick setup).** Light lane, but it
+  adds one loopback-only probe: `GET /settings/local-models?endpoint=<name>` asks an endpoint
+  from settings (names only, never a URL; loopback only; no key sent; reply schema-parsed and
+  capped at 256 KB) which models it has. Choosing writes through the normal PUT /settings and
+  POST /settings/key paths: local → every role `openai-compat:<model>@ollama`; Claude → the
+  default roles; OpenAI → its first suggested model; `agent` becomes `llm`. Placement agreed
+  with the UI thread: onboarding's last step opens Settings and emits `settings://focus`
+  `{section:"quick-setup"}` (or `#quick-setup`), so the widget window never holds the token.
+  Accepted limit: with the token, a caller can point an endpoint at any loopback port and tell
+  open from closed ports by the reply; the token gate makes that acceptable. If the form has
+  unsaved edits it does not reload after Quick setup (Save still merges onto the new copy).
+  **Unproven live:** Lior should try all three paths with Ollama on and off.
+
 ## Model layer
 
 - **PR #152 (early `session_ack`) merged without a live demo.** Behaviour shared by the daemon
@@ -55,6 +68,7 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
   should run `keychain-set openai`, set `AGENTIC_MODEL_BRAIN=openai:gpt-6-luna` and do one turn.
   The prices in `cost.ts` come from a third-party list and are not yet checked against OpenAI's
   page. Undo: revert #156.
+
 - **Anthropic base URL pinned (follow-up to #156).** `anthropic.ts` now passes
   `baseURL: https://api.anthropic.com/v1`, so an `ANTHROPIC_BASE_URL` env var no longer
   redirects the Keychain key (nothing in the repo used it). Proven by a unit test on the wire URL.
@@ -126,3 +140,68 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
   session (model load is slow); `AGENTIC_VOICE_IDLE_MS` changes it.
 - **Echo fallback.** If WKWebView echo cancellation fails and the Engine interrupts itself, run the
   daemon with `AGENTIC_VOICE_BARGE_IN=0`.
+
+- **S2c part 2: ChatGPT sign-in, token storage and refresh, `chatgpt:<model>` vendor.**
+  New network-facing capability: a one-shot loopback listener in the `chatgpt-sign-in` CLI
+  only, never in the daemon, plus egress to auth.openai.com. It also stores a new kind of user
+  data: the OAuth record in the Keychain. Gates: a fresh pre-mortem (3 blockers, all designed
+  in), a separate review and `/security-review`. Agent decisions:
+  - The record is base64url JSON. It is never read through the memoized API-key resolver, and
+    it never becomes an `apiKey`. The ID token is verified (exp and iat required) and not kept.
+  - The record is split over chunk items (`CHATGPT_OAUTH` header + `CHATGPT_OAUTH_<a|b><i>`,
+    ≤3,000 chars each), because `security -i` reads one command line of at most 4 KB (Apple's
+    line buffer, per review; not checked on a Mac). A write fills the other bank and switches
+    the header last, so a failed write keeps the old record. Any `security -i` line over 4,000
+    bytes is now refused instead of sent truncated, and the write is killed after 10 s.
+  - Refresh runs single-flight in the process, behind one cross-process lock per Keychain
+    service at `~/.agentic-engine/locks/<service>.chatgpt-oauth.lock` (not per data dir: two
+    daemons on different `AGENTIC_DATA_DIR` share the record, so they share the lock). The
+    holder heartbeats the file; before the refresh request and before the write it checks it
+    still holds the lock (fencing), and it writes only if the stored refresh token is still the
+    one it spent (compare-and-swap). Lock wait 5 s, so lock + request stay under the 20 s
+    first-byte stall limit.
+  - Known limit: if the refresh request succeeds but the Keychain write fails, the rotated
+    refresh token is lost and the user signs in again (the error says so). Follow-up: keep
+    the unsaved record in memory and retry the write.
+  - Plan usage costs `estUsd: null` and `billing: "plan"`, as the spec terms say.
+  - New dependency `jose` 6.3.1 (MIT, no dependencies) to verify the ID token against
+    OpenAI's JWKS.
+  - Scopes follow the current docs (`resource.invoke` added).
+  **Unproven live**: this needs a ChatGPT Go/Plus/Pro plan. Lior should check three things:
+  1. `bun run --cwd packages/daemon chatgpt-sign-in` completes in the browser.
+  2. One turn on `AGENTIC_MODEL_BRAIN=chatgpt:<model>` works.
+  3. The chunked record survives a daemon restart (the sign-in is still there), and
+     `security find-generic-password -s agentic-engine -a CHATGPT_OAUTH -w` shows a short
+     `v1.…` header, not a token.
+
+  Undo: revert the PR. The Keychain items stay until `security delete-generic-password -s
+  agentic-engine -a CHATGPT_OAUTH` (and the `CHATGPT_OAUTH_a0…`/`_b0…` chunk items).
+
+## Overlay UI/UX
+
+- **PR #149 (presence, characters, conversation view, onboarding) merged without a live demo.**
+  Light lane, overlay only. Proof: unit/DOM tests for the presence state machine, renderer,
+  onboarding and conversation view; screenshots from the dev gallery (`ui-gallery.html`).
+  **Unproven live:** first-run onboarding centred on screen, "Still working · m:ss" on a long
+  turn, ⌘. cycling the look. Undo: revert #149.
+- **PR #154 (presence follows Engine settings) merged as heavy lane without spec, pre-mortem or
+  demo** (overlay paints what `/settings` replies). Agent chose the lane while Lior was away.
+  Rules: a local pick wins until the Engine confirms it; writes serialized, latest wins; the
+  first pull pushes a pre-existing local choice if the Engine still has the default; unknown
+  Engine values are ignored. Proof: `PresenceSync` tests through the real `settings/api.ts`.
+  **Unproven live:** change the look in Settings and via ⌘., restart, the look is kept.
+- **PR #157 (MCP App card names its connector; onboarding follows ⌘.).** Light lane. The
+  "via <connector>" chip is provenance for third-party content (ADR-0021). **Unproven live:**
+  open any MCP App and check the header.
+- **Palette PR (Raycast-style main window) — agent chose the heavy lane, no spec or pre-mortem.**
+  Lior asked (2026-12-09 23:23) for an overlay that looks and behaves like Raycast. Heavy because
+  it changes what the overlay does with daemon replies (answers now render inline in the palette
+  while it is on screen, and go to the widget card only when it is hidden or for pickers and MCP
+  Apps) and touches Tauri (`open_window` command limited to the main window and to
+  settings/memory; hotkey toggles; macOS `hudWindow` vibrancy). No new capability, no protocol
+  change. The routing rule is a pure function (`palette/routing.ts`) with a table test. A separate
+  review found 0 blockers and 4 should-fixes; all are fixed with tests. **Unproven live:** ⌘⇧Space
+  opens the palette centred and closes it again; type to filter, ↑↓ Enter,
+  Tab asks, ⌘K opens actions, Esc steps back; the answer appears inline; press the hotkey (or click
+  another app) while it thinks, then the answer arrives as a card at the top right; the panel has a blurred glass
+  background; after 90 s away it reopens on the list. Undo: revert the PR.

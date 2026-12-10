@@ -29,8 +29,9 @@ import {
   parsePresencePref,
   setPresencePref,
 } from "./presence/prefs.js";
-import { EV_PRESENCE, EV_PRESENCE_PREF, parsePresenceEvent } from "./presence/events.js";
-import { renderOnboarding } from "./onboarding/onboarding.js";
+import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, parsePresenceLevel } from "./presence/events.js";
+import { createLevelDriver, rafClock } from "./presence/level.js";
+import { renderOnboarding, type OnboardingHandle } from "./onboarding/onboarding.js";
 
 // Event channel names — shared contract between main.ts and widget.ts.
 // (Intra-app only; NOT part of the frozen wire protocol.)
@@ -112,6 +113,7 @@ let presencePref = getPresencePref(localStorage);
 const presence = mountPresence(strip, presencePref);
 let presenceModel = initialPresence(Date.now());
 let presenceTick: ReturnType<typeof setInterval> | undefined;
+let onboarding: OnboardingHandle | undefined;
 
 function renderPresence(): void {
   const view = presenceView(presenceModel, Date.now());
@@ -288,10 +290,20 @@ void listen<unknown>(EV_PRESENCE, (event) => {
   if (parsed !== undefined) presenceEvent(parsed);
 });
 
+// Live audio level (voice: mic while listening, playback while speaking). Smoothed per
+// animation frame; the loop runs only while there is a level to show.
+const pushLevel = createLevelDriver((v) => presence.setLevel(v), rafClock);
+void listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
+  const v = parsePresenceLevel(event.payload);
+  if (v !== undefined) pushLevel(v);
+});
+
 // Presence choice changed elsewhere (panel ⌘. toggle, settings window).
 void listen<unknown>(EV_PRESENCE_PREF, (event) => {
   presencePref = parsePresencePref(event.payload);
   presence.setPref(presencePref);
+  // Keep an open onboarding card in step with ⌘. / Settings, so Start saves what is shown.
+  if (currentMode === "onboarding") onboarding?.setPref(presencePref);
   renderPresence();
   resizeToContent();
 });
@@ -367,7 +379,7 @@ function finishOnboardingIfOpen(): void {
 
 async function showOnboarding(): Promise<void> {
   currentMode = "onboarding";
-  renderOnboarding(content, presencePref, {
+  onboarding = renderOnboarding(content, presencePref, {
     onPrefChange: (p) => {
       presencePref = p;
       presence.setPref(p);

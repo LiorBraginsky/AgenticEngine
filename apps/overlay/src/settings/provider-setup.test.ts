@@ -1,0 +1,227 @@
+/** Quick setup card: DOM tests (happy-dom) against a scripted fake engine. */
+import { afterEach, expect, test } from "bun:test";
+import type { SettingsApiDeps } from "./api.js";
+import { sampleView } from "./fixtures.test-util.js";
+import { CHATGPT_SIGN_IN, LOCAL_SUGGESTED_PULL, mountProviderSetup, rolesFor, type ProviderSetup, type SetupResult } from "./provider-setup.js";
+import type { EngineSettings, SettingsView } from "./types.js";
+
+interface Req { method: string; path: string; body: unknown; auth: string | null }
+
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+
+function fakeEngine(opts: { local?: () => Response; key?: () => Response; putStatus?: number } = {}) {
+  const reqs: Req[] = [];
+  let view: SettingsView = sampleView();
+  const fetchFn: SettingsApiDeps["fetchFn"] = async (url, init) => {
+    const u = new URL(url);
+    const method = init?.method ?? "GET";
+    const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
+    reqs.push({ method, path: u.pathname + u.search, body, auth: (init?.headers as Record<string, string>)["Authorization"] ?? null });
+    if (u.pathname === "/settings/local-models") return (opts.local ?? (() => json(200, { reachable: true, models: ["llama3.2:3b", "qwen3:8b"] })))();
+    if (u.pathname === "/settings/key") return (opts.key ?? (() => json(200, view)))();
+    if (method === "PUT") {
+      if (opts.putStatus === 400) return json(400, { error: "invalid", issues: ["models.brain: bad"] });
+      view = { ...view, settings: body as EngineSettings, status: { ...view.status, restartRequired: true } };
+      return json(200, view);
+    }
+    return json(200, view);
+  };
+  return { reqs, api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, current: () => view };
+}
+
+async function flush(): Promise<void> {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+}
+
+let setup: ProviderSetup | null = null;
+let host: HTMLElement;
+afterEach(() => {
+  setup?.destroy();
+  setup = null;
+  host?.remove();
+});
+
+function mount(api: SettingsApiDeps, done: SetupResult[] = []) {
+  host = document.createElement("section");
+  document.body.appendChild(host);
+  setup = mountProviderSetup(host, { api, onDone: (r) => done.push(r) });
+  return done;
+}
+
+const click = async (sel: string) => {
+  const b = host.querySelector<HTMLButtonElement>(sel);
+  if (!b) throw new Error(`no ${sel}`);
+  b.click();
+  await flush();
+};
+
+test("first screen offers local, Claude, OpenAI; ChatGPT sign-in is disabled while the engine marks it coming soon", async () => {
+  const e = fakeEngine();
+  mount(e.api);
+  await flush();
+  const choices = [...host.querySelectorAll<HTMLButtonElement>("[data-choice]")];
+  expect(choices.map((c) => c.dataset["choice"])).toEqual(["local", "anthropic", "openai", "sign-in"]);
+  expect(choices.map((c) => c.disabled)).toEqual([false, false, false, true]);
+});
+
+test("ChatGPT sign-in, when the engine offers it: shows the Terminal command, then points the roles at chatgpt", async () => {
+  const e = fakeEngine();
+  const base = e.api.fetchFn;
+  const api = {
+    ...e.api,
+    fetchFn: async (u: string, i?: RequestInit) => {
+      const res = await base(u, i);
+      if (new URL(u).pathname !== "/settings" || (i?.method ?? "GET") !== "GET") return res;
+      const v = (await res.json()) as SettingsView;
+      v.catalog.providers = v.catalog.providers.map((p) =>
+        p.vendor === "chatgpt" ? { vendor: "chatgpt", label: "Sign in with ChatGPT (your plan)", connection: "sign-in" as const, suggestedModels: ["gpt-x"] } : p,
+      );
+      return json(200, v);
+    },
+  };
+  const done = mount(api);
+  await flush();
+  const b = host.querySelector<HTMLButtonElement>('[data-choice="sign-in"]')!;
+  expect(b.disabled).toBe(false);
+  await click('[data-choice="sign-in"]');
+  expect(host.querySelector("code")?.textContent).toBe(CHATGPT_SIGN_IN);
+  await click('[data-action="use-chatgpt"]');
+  const put = e.reqs.find((r) => r.method === "PUT")!.body as EngineSettings;
+  expect(put.models).toEqual({ brain: "chatgpt:gpt-x", fast: "chatgpt:gpt-x", memory: "chatgpt:gpt-x" });
+  expect(done[0]?.choice).toBe("chatgpt");
+  expect(host.querySelector('[data-note="done"]')?.textContent).toBe("✓ Engine thinks with ChatGPT (your plan).");
+});
+
+test("local: lists pulled models; using one points every role at it and turns the real agent on", async () => {
+  const e = fakeEngine();
+  const done = mount(e.api);
+  await click('[data-choice="local"]');
+  expect(e.reqs.some((r) => r.path === "/settings/local-models?endpoint=ollama" && r.auth === "Bearer TOK")).toBe(true);
+  const pick = host.querySelector<HTMLSelectElement>('[name="local-model"]')!;
+  expect([...pick.options].map((o) => o.value)).toEqual(["llama3.2:3b", "qwen3:8b"]);
+  pick.value = "qwen3:8b";
+  await click('[data-action="use-local"]');
+  const put = e.reqs.find((r) => r.method === "PUT")!.body as EngineSettings;
+  expect(put.agent).toBe("llm");
+  expect(put.models).toEqual({ brain: "openai-compat:qwen3:8b@ollama", fast: "openai-compat:qwen3:8b@ollama", memory: "openai-compat:qwen3:8b@ollama" });
+  expect(put.voice).toEqual(sampleView().settings.voice); // nothing else changed
+  expect(host.querySelector('[data-note="done"]')?.textContent).toBe("✓ Engine thinks with On this Mac: qwen3:8b.");
+  expect(host.textContent).toContain("Restart the engine");
+  expect(done).toEqual([{ choice: "local", brain: "openai-compat:qwen3:8b@ollama", restartRequired: true }]);
+});
+
+test("local: Ollama not running → install hint and Check again; no models → the pull command", async () => {
+  let reply = json(200, { reachable: false, reason: "unreachable" });
+  const e = fakeEngine({ local: () => reply });
+  mount(e.api);
+  await click('[data-choice="local"]');
+  expect(host.querySelector('[data-note="local"]')?.textContent).toContain("Ollama is not running");
+  reply = json(200, { reachable: true, models: [] });
+  await click('[data-action="recheck"]');
+  expect(host.querySelector("code")?.textContent).toBe(LOCAL_SUGGESTED_PULL);
+  expect(e.reqs.some((r) => r.method === "PUT")).toBe(false);
+});
+
+test("Claude key: stored through the Keychain route, input cleared, roles back to the Claude defaults", async () => {
+  const e = fakeEngine();
+  const done = mount(e.api);
+  await click('[data-choice="anthropic"]');
+  const input = host.querySelector<HTMLInputElement>('[name="setup-key"]')!;
+  expect(input.type).toBe("password");
+  input.value = "  sk-ant-test-not-a-key  ";
+  await click('[data-action="save-key"]');
+  const key = e.reqs.find((r) => r.path === "/settings/key")!;
+  expect(key.body).toEqual({ provider: "anthropic", value: "sk-ant-test-not-a-key" });
+  expect(input.value).toBe("");
+  const put = e.reqs.find((r) => r.method === "PUT")!.body as EngineSettings;
+  expect(put.agent).toBe("llm");
+  expect(put.models).toEqual({ brain: null, fast: null, memory: null });
+  expect(done[0]?.choice).toBe("anthropic");
+  expect(host.textContent).not.toContain("sk-ant-test");
+});
+
+test("a key the Keychain refuses is reported and nothing is saved; an empty key is not sent", async () => {
+  const e = fakeEngine({ key: () => json(422, { error: "not_stored", detail: "the Keychain did not accept the key" }) });
+  mount(e.api);
+  await click('[data-choice="openai"]');
+  await click('[data-action="save-key"]');
+  expect(host.querySelector('[data-note="key"]')?.textContent).toBe("Paste a key first.");
+  expect(e.reqs.some((r) => r.path === "/settings/key")).toBe(false);
+  host.querySelector<HTMLInputElement>('[name="setup-key"]')!.value = "sk-test-not-a-key";
+  await click('[data-action="save-key"]');
+  expect(host.querySelector('[data-note="key"]')?.textContent).toBe("the Keychain did not accept the key");
+  expect(e.reqs.some((r) => r.method === "PUT")).toBe(false);
+});
+
+test("the engine's validation error is shown", async () => {
+  const e = fakeEngine({ putStatus: 400 });
+  mount(e.api);
+  await click('[data-choice="local"]');
+  await click('[data-action="use-local"]');
+  expect(host.textContent).toContain("models.brain: bad");
+});
+
+test("rolesFor: OpenAI uses its first suggested model; unknown vendor list gives null", () => {
+  const providers = [{ vendor: "openai", label: "OpenAI", connection: "api-key" as const, suggestedModels: ["gpt-a", "gpt-b"] }];
+  expect(rolesFor("openai", providers)).toEqual({ brain: "openai:gpt-a", fast: "openai:gpt-a", memory: "openai:gpt-a" });
+  expect(rolesFor("openai", [])).toEqual({ brain: null, fast: null, memory: null });
+});
+
+test("OpenAI with no suggested model is an error, never a silent switch to Claude", async () => {
+  const e = fakeEngine();
+  const base = e.api.fetchFn;
+  const api = {
+    ...e.api,
+    fetchFn: async (u: string, i?: RequestInit) => {
+      const res = await base(u, i);
+      if (new URL(u).pathname !== "/settings" || (i?.method ?? "GET") !== "GET") return res;
+      const v = (await res.json()) as SettingsView;
+      v.catalog.providers = v.catalog.providers.filter((p) => p.vendor !== "openai");
+      return json(200, v);
+    },
+  };
+  mount(api);
+  await click('[data-choice="openai"]');
+  host.querySelector<HTMLInputElement>('[name="setup-key"]')!.value = "sk-test-not-a-key";
+  await click('[data-action="save-key"]');
+  expect(host.textContent).toContain("offers no model for this choice");
+  expect(e.reqs.some((r) => r.method === "PUT")).toBe(false);
+});
+
+test("model ids that cannot form a ref are not offered", async () => {
+  const e = fakeEngine({ local: () => json(200, { reachable: true, models: ["ok:1b", "bad@x", "has space"] }) });
+  mount(e.api);
+  await click('[data-choice="local"]');
+  expect([...host.querySelectorAll<HTMLOptionElement>('[name="local-model"] option')].map((o) => o.value)).toEqual(["ok:1b"]);
+});
+
+test("when every local model name is unusable, the card says so instead of suggesting a pull", async () => {
+  const e = fakeEngine({ local: () => json(200, { reachable: true, models: ["bad@x", "é"] }) });
+  mount(e.api);
+  await click('[data-choice="local"]');
+  expect(host.querySelector('[data-note="local"]')?.textContent).toContain("names Engine can't use");
+  expect(host.querySelector("code")).toBeNull();
+});
+
+test("reset while saving is ignored, so a second write cannot start", async () => {
+  let releasePut: (() => void) | null = null;
+  const e = fakeEngine();
+  const base = e.api.fetchFn;
+  const api = {
+    ...e.api,
+    fetchFn: async (u: string, i?: RequestInit) => {
+      if ((i?.method ?? "GET") === "PUT") await new Promise<void>((r) => (releasePut = r));
+      return base(u, i);
+    },
+  };
+  const done = mount(api);
+  await click('[data-choice="local"]');
+  await click('[data-action="use-local"]');
+  expect(host.dataset["screen"]).toBe("working");
+  setup!.reset();
+  expect(host.dataset["screen"]).toBe("working");
+  releasePut!();
+  await flush();
+  expect(host.dataset["screen"]).toBe("done");
+  expect(done.length).toBe(1);
+});

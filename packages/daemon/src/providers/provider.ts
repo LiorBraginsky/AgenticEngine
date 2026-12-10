@@ -71,6 +71,9 @@ export type ProviderResult =
  */
 export interface AdvanceHooks {
   emitEarly?: (envelope: Envelope) => void;
+  /** The durable thread of this turn (session_start), when the daemon resolved one. Scopes the
+   *  connector approval gate (ADR-0022 §5): a pending approval belongs to one thread. */
+  threadId?: string;
 }
 
 export interface AgentProvider {

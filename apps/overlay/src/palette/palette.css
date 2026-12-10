@@ -1,0 +1,240 @@
+/* ─────────────────────────────────────────────────────────────────────────
+   Engine palette — a compact command window in the spirit of Raycast
+   (layout and keyboard patterns; own visual language, no borrowed assets).
+   Fills the main window (750×474); the window adds vibrancy + native shadow.
+   ───────────────────────────────────────────────────────────────────────── */
+.palette {
+  --pl-row: 40px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: rgba(30, 30, 34, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  color: var(--ui-fg);
+  font-family: var(--ui-font);
+  overflow: hidden;
+}
+
+/* ── Search bar ── */
+.pl-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 56px;
+  padding: 0 16px;
+  flex-shrink: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.pl-presence { display: flex; align-items: center; width: 24px; justify-content: center; }
+.pl-presence .presence { --p-size: 22px; }
+.pl-presence .presence[data-mode="voice-only"] { display: none; }
+.pl-presence .presence-label { display: none; } /* the status line lives in the footer */
+.pl-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ui-fg);
+  caret-color: rgb(var(--ui-accent));
+  font: 400 17px/1 var(--ui-font);
+  letter-spacing: 0.005em;
+}
+.pl-input::placeholder { color: var(--ui-fg-faint); }
+.pl-back {
+  flex-shrink: 0;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: none;
+  background: rgba(var(--ui-accent), 0.22);
+  color: rgb(205, 198, 255);
+  font: 600 12px/24px var(--ui-font);
+  cursor: pointer;
+}
+.pl-back::before { content: "‹ "; }
+.pl-back[hidden] { display: none; }
+
+/* ── Body ── */
+.pl-body { flex: 1; min-height: 0; position: relative; }
+.pl-list, .pl-chat {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding: 6px 8px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+.palette[data-view="root"] .pl-chat,
+.palette[data-view="chat"] .pl-list { display: none; }
+
+.pl-section {
+  padding: 8px 10px 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ui-fg-muted);
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+.pl-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--pl-row);
+  padding: 0 10px;
+  border-radius: 8px;
+  cursor: default;
+  user-select: none;
+}
+.pl-item[aria-selected="true"] { background: rgba(255, 255, 255, 0.09); }
+.pl-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  flex-shrink: 0;
+  font-size: 13px;
+  color: #fff;
+  background: linear-gradient(180deg, #5d5d66, #3d3d44);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.18);
+}
+.pl-icon-ask { background: linear-gradient(180deg, #9a8cff, #6a58f0); }
+.pl-icon-continue { background: linear-gradient(180deg, #57c0ff, #2f8fe0); }
+.pl-icon-new { background: linear-gradient(180deg, #4ad991, #1fa866); font-weight: 700; }
+.pl-icon-look { background: linear-gradient(180deg, #ffb35a, #f2862b); }
+.pl-icon-memory { background: linear-gradient(180deg, #ff7aa8, #e0457c); }
+.pl-item-text { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex: 1; }
+.pl-item-title { font-size: 14px; color: var(--ui-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-item-sub { font-size: 13px; color: var(--ui-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-item-key { margin-left: auto; font-size: 12px; color: var(--ui-fg-muted); flex-shrink: 0; }
+
+/* ── Chat view ── */
+.pl-chat { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; }
+.pl-chat .turn { white-space: pre-wrap; word-wrap: break-word; }
+.pl-chat .turn-user {
+  align-self: flex-end;
+  max-width: 80%;
+  padding: 7px 12px;
+  border-radius: 12px 12px 4px 12px;
+  background: rgba(var(--ui-accent), 0.24);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.pl-chat .turn-engine { font-size: 14px; line-height: 1.6; color: var(--ui-fg); }
+.pl-thinking { display: flex; align-items: center; gap: 10px; color: var(--ui-fg-muted); font-size: 13px; }
+.pl-dots { display: inline-flex; gap: 4px; }
+.pl-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgb(var(--state-thinking));
+  animation: pl-dot 1s ease-in-out infinite;
+}
+.pl-dots i:nth-child(2) { animation-delay: 0.15s; }
+.pl-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes pl-dot { 0%, 100% { opacity: 0.3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
+.pl-note { font-size: 12.5px; color: var(--ui-fg-muted); }
+.pl-error {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: rgba(var(--tint-error), 0.14);
+  border: 1px solid rgba(var(--tint-error), 0.30);
+  font-size: 13px;
+}
+
+/* ── Footer (action bar) ── */
+.pl-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 40px;
+  padding: 0 8px 0 14px;
+  flex-shrink: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.025);
+}
+.pl-status { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pl-status .presence { --p-size: 14px; }
+.pl-status-label { font-size: 12.5px; color: var(--ui-fg-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pl-foot-right { display: flex; align-items: center; gap: 2px; }
+.pl-foot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-fg);
+  font: 500 12.5px/1 var(--ui-font);
+  cursor: pointer;
+}
+.pl-foot-btn:hover { background: rgba(255, 255, 255, 0.08); }
+.pl-primary { font-weight: 600; }
+.pl-divider { width: 1px; height: 14px; background: rgba(255, 255, 255, 0.14); margin: 0 4px; }
+.pl-footer .kbd, .pl-item-key .kbd {
+  min-width: 18px;
+  margin: 0 1px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.10);
+  color: var(--ui-fg-muted);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+/* ── Action panel (⌘K) ── */
+.pl-actions {
+  position: absolute;
+  right: 10px;
+  bottom: 46px;
+  width: 300px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 4px 6px 6px;
+  border-radius: 10px;
+  background: rgba(40, 40, 46, 0.98);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  animation: pl-pop var(--ui-fast) var(--ui-ease);
+}
+.pl-actions[hidden] { display: none; }
+.pl-action {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 13.5px;
+  cursor: default;
+}
+.pl-action[aria-selected="true"] { background: rgba(var(--ui-accent), 0.35); }
+@keyframes pl-pop { from { opacity: 0; transform: translateY(4px) scale(0.98); } }
+
+/* Keyboard focus is always visible */
+.palette :focus-visible { outline: 2px solid rgb(var(--ui-accent)); outline-offset: 1px; }
+.pl-input:focus-visible { outline: none; }
+
+/* Screen-reader-only live region (announces answers and errors). */
+.pl-sr {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pl-dots i, .pl-actions { animation: none !important; }
+  .palette * { transition: none !important; }
+}
+
+/* Voice controls slot (right end of the search bar); empty until voice mounts into it. */
+.pl-mic { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.pl-mic:empty { display: none; }

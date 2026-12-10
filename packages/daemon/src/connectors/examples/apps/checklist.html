@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Checklist</title>
+<!--
+  Engine examples: checklist MCP App (text/html;profile=mcp-app).
+  Self-contained: inline CSS + JS, no network. Runs in <iframe sandbox="allow-scripts"> under
+  CSP default-src 'none' with inline script/style allowed. DOM via createElement/textContent.
+  The host <-> app channel is the MCP Apps postMessage JSON-RPC, written by hand:
+    app -> host  ui/initialize (request), ui/notifications/initialized,
+                 tools/call save_checklist (request), ui/notifications/size-changed
+    host -> app  ui/notifications/tool-input, ui/notifications/tool-result,
+                 ui/notifications/host-context-changed, ping / ui/resource-teardown (requests)
+-->
+<style>
+  :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --line: #e5e5ea; --accent: #0a84ff; --ok: #34c759; --err: #ff3b30; --btn: #f2f2f7; }
+  :root[data-theme="dark"] { --fg: #f5f5f7; --muted: #a1a1a6; --line: #3a3a3c; --btn: #2c2c2e; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: transparent; }
+  body { font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--fg); }
+  .card { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px 10px; }
+  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .title { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+  .count { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .meter { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+  .meter > div { height: 100%; width: 0; background: var(--ok); transition: width 0.2s ease; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { border-bottom: 1px solid var(--line); }
+  li:last-child { border-bottom: 0; }
+  label { display: flex; align-items: flex-start; gap: 8px; padding: 6px 2px; cursor: pointer; }
+  input[type="checkbox"] { margin: 2px 0 0; accent-color: var(--ok); width: 15px; height: 15px; flex: none; }
+  li.done span { color: var(--muted); text-decoration: line-through; }
+  span { overflow-wrap: anywhere; }
+  .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .msg { font-size: 12px; color: var(--muted); min-height: 1em; overflow-wrap: anywhere; }
+  .msg[data-kind="ok"] { color: var(--ok); }
+  .msg[data-kind="error"] { color: var(--err); }
+  button { font: inherit; border: 0; border-radius: 8px; padding: 6px 14px; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; flex: none; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .empty { color: var(--muted); padding: 6px 2px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="head"><div class="title" id="title">Checklist</div><div class="count" id="count"></div></div>
+  <div class="meter"><div id="meter"></div></div>
+  <ul id="items"><li class="empty">Waiting for items…</li></ul>
+  <div class="foot">
+    <div class="msg" id="msg" role="status"></div>
+    <button type="button" id="save" disabled>Save</button>
+  </div>
+</div>
+<script>
+(function () {
+  "use strict";
+  var PROTOCOL_VERSION = "2026-01-26";
+  var MAX_ITEMS = 50;
+
+  // ── MCP Apps bridge (hand-written JSON-RPC over postMessage) ──────────
+  var nextId = 1;
+  var pending = {};
+  function post(msg) { window.parent.postMessage(msg, "*"); }
+  function request(method, params) {
+    return new Promise(function (resolve, reject) {
+      var id = nextId++;
+      pending[id] = { resolve: resolve, reject: reject };
+      post({ jsonrpc: "2.0", id: id, method: method, params: params });
+    });
+  }
+  function notify(method, params) { post({ jsonrpc: "2.0", method: method, params: params || {} }); }
+  var handlers = {};
+  window.addEventListener("message", function (e) {
+    if (e.source !== window.parent) return;          // only the host may talk to us
+    var m = e.data;
+    if (!m || typeof m !== "object" || m.jsonrpc !== "2.0") return;
+    if (m.method === undefined && m.id !== undefined) {   // a response to one of our requests
+      var p = pending[m.id];
+      if (!p) return;
+      delete pending[m.id];
+      if (m.error) p.reject(new Error(String(m.error.message || "error"))); else p.resolve(m.result);
+      return;
+    }
+    if (typeof m.method !== "string") return;
+    if (m.id !== undefined) {                             // a request from the host
+      if (m.method === "ping" || m.method === "ui/resource-teardown") post({ jsonrpc: "2.0", id: m.id, result: {} });
+      else post({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "Method not found" } });
+      return;
+    }
+    var h = handlers[m.method];
+    if (h) h(m.params || {});
+  });
+  var lastHeight = 0;
+  function reportSize() {
+    var height = Math.ceil(document.documentElement.getBoundingClientRect().height);
+    if (height === lastHeight || height === 0) return;
+    lastHeight = height;
+    notify("ui/notifications/size-changed", { width: Math.ceil(document.documentElement.getBoundingClientRect().width), height: height });
+  }
+  function applyContext(ctx) {
+    if (ctx && (ctx.theme === "dark" || ctx.theme === "light")) document.documentElement.setAttribute("data-theme", ctx.theme);
+  }
+
+  // ── Checklist ─────────────────────────────────────────────────────────
+  var el = {
+    title: document.getElementById("title"), count: document.getElementById("count"),
+    meter: document.getElementById("meter"), items: document.getElementById("items"),
+    msg: document.getElementById("msg"), save: document.getElementById("save")
+  };
+  var state = { listId: null, title: "Checklist", items: [] };
+  var dirty = false;
+
+  function say(text, kind) { el.msg.textContent = text; el.msg.setAttribute("data-kind", kind || "info"); reportSize(); }
+  function render() {
+    el.title.textContent = state.title;
+    el.items.replaceChildren();
+    if (state.items.length === 0) {
+      var empty = document.createElement("li");
+      empty.className = "empty";
+      empty.textContent = "No items.";
+      el.items.appendChild(empty);
+    }
+    state.items.forEach(function (item, i) {
+      var li = document.createElement("li");
+      if (item.done) li.className = "done";
+      var label = document.createElement("label");
+      var box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = item.done;
+      box.setAttribute("data-index", String(i));
+      box.addEventListener("change", function () {
+        item.done = box.checked;
+        li.className = item.done ? "done" : "";
+        dirty = true;
+        updateCount();
+        say("");
+      });
+      var text = document.createElement("span");
+      text.textContent = item.text;
+      label.appendChild(box);
+      label.appendChild(text);
+      li.appendChild(label);
+      el.items.appendChild(li);
+    });
+    updateCount();
+    reportSize();
+  }
+  function updateCount() {
+    var done = state.items.filter(function (x) { return x.done; }).length;
+    var total = state.items.length;
+    el.count.textContent = total === 0 ? "" : done + " of " + total + " done";
+    el.meter.style.width = total === 0 ? "0%" : Math.round((done / total) * 100) + "%";
+    el.save.disabled = state.listId === null || !dirty;
+  }
+  function cleanItems(raw) {
+    if (!Array.isArray(raw)) return null;
+    var out = [];
+    for (var i = 0; i < raw.length && out.length < MAX_ITEMS; i++) {
+      var x = raw[i];
+      if (typeof x === "string" && x.trim().length > 0) out.push({ text: x.trim().slice(0, 200), done: false });
+      else if (x && typeof x === "object" && typeof x.text === "string" && x.text.trim().length > 0) out.push({ text: x.text.trim().slice(0, 200), done: x.done === true });
+    }
+    return out;
+  }
+  function load(data) {
+    if (!data || typeof data !== "object") return;
+    var items = cleanItems(data.items);
+    if (items) state.items = items;
+    if (typeof data.title === "string" && data.title.trim().length > 0) state.title = data.title.trim().slice(0, 120);
+    if (typeof data.list_id === "string" && /^[a-z0-9-]{1,64}$/.test(data.list_id)) state.listId = data.list_id;
+    dirty = false;
+    render();
+  }
+  function resultText(result) {
+    var parts = [];
+    var content = result && Array.isArray(result.content) ? result.content : [];
+    for (var i = 0; i < content.length; i++) if (content[i] && content[i].type === "text") parts.push(String(content[i].text));
+    return parts.join(" ").slice(0, 300);
+  }
+
+  el.save.addEventListener("click", function () {
+    if (state.listId === null) return;
+    el.save.disabled = true;
+    say("Saving…");
+    request("tools/call", {
+      name: "save_checklist",
+      arguments: { list_id: state.listId, title: state.title, items: state.items.map(function (x) { return { text: x.text, done: x.done }; }) }
+    }).then(function (result) {
+      if (result && result.isError) { say(resultText(result) || "Could not save.", "error"); el.save.disabled = false; return; }
+      dirty = false;
+      updateCount();
+      say(resultText(result) || "Saved.", "ok");
+    }, function (err) {
+      say("Could not save: " + String(err && err.message ? err.message : err).slice(0, 200), "error");
+      el.save.disabled = false;
+    });
+  });
+
+  handlers["ui/notifications/tool-input"] = function (params) { if (state.listId === null) load(params.arguments); };
+  handlers["ui/notifications/tool-result"] = function (result) {
+    if (result && result.isError) { say(resultText(result) || "The checklist could not be made.", "error"); return; }
+    load(result && result.structuredContent);
+  };
+  handlers["ui/notifications/host-context-changed"] = applyContext;
+
+  request("ui/initialize", {
+    appInfo: { name: "engine-examples-checklist", version: "1.0.0" },
+    appCapabilities: {},
+    protocolVersion: PROTOCOL_VERSION
+  }).then(function (result) {
+    applyContext(result && result.hostContext);
+    notify("ui/notifications/initialized", {});
+    reportSize();
+    if (typeof ResizeObserver === "function") new ResizeObserver(reportSize).observe(document.documentElement);
+  }, function () { say("Could not connect to the host.", "error"); });
+})();
+</script>
+</body>
+</html>

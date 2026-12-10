@@ -18,8 +18,8 @@ export const DEFAULT_ROLE_MODELS: Readonly<Record<ModelRole, ModelRef>> = {
   memory: { provider: "anthropic", model: "claude-haiku-5-5" },
 };
 
-/** Vendors that can be built today. S2c adds chatgpt. */
-export const SUPPORTED_PROVIDERS = ["anthropic", "openai", "openai-compat", "google"] as const;
+/** Vendors that can be built today. `chatgpt` = the user's ChatGPT plan through sign-in (S2c). */
+export const SUPPORTED_PROVIDERS = ["anthropic", "openai", "openai-compat", "google", "chatgpt"] as const;
 export type SupportedProvider = (typeof SUPPORTED_PROVIDERS)[number];
 
 function isSupportedProvider(p: string): p is SupportedProvider {
@@ -30,11 +30,18 @@ function isSupportedProvider(p: string): p is SupportedProvider {
  * Per-vendor config rules: the one table a new vendor adds a row to. A vendor without an
  * endpoint has one fixed Keychain account; an endpoint vendor's key depends on the endpoint.
  */
-const VENDOR_RULES: Readonly<Record<SupportedProvider, { endpoint: "none"; secret: ApiKeyName } | { endpoint: "required" }>> = {
+type VendorRule =
+  | { endpoint: "none"; secret: ApiKeyName }
+  /** Signed in, no API key: the credential is the ChatGPT sign-in record, never passed as a key. */
+  | { endpoint: "none"; credential: "chatgpt-sign-in" }
+  | { endpoint: "required" };
+
+const VENDOR_RULES: Readonly<Record<SupportedProvider, VendorRule>> = {
   anthropic: { endpoint: "none", secret: "ANTHROPIC_API_KEY" },
   openai: { endpoint: "none", secret: "OPENAI_API_KEY" },
   "openai-compat": { endpoint: "required" },
   google: { endpoint: "none", secret: "GOOGLE_API_KEY" },
+  chatgpt: { endpoint: "none", credential: "chatgpt-sign-in" },
 };
 
 /**
@@ -65,8 +72,10 @@ export interface EndpointConfig {
 export interface RoleTarget {
   ref: ModelRef;
   endpoint?: EndpointConfig;
-  /** Keychain account to read, or null when no key is needed (a loopback endpoint). */
+  /** Keychain account to read, or null when no key is needed (a loopback endpoint, a sign-in). */
   secret: ApiKeyName | null;
+  /** The vendor authenticates with the ChatGPT sign-in record instead of a key. */
+  signIn?: "chatgpt";
   /** Declare tools (memory actions) to this model. */
   tools: boolean;
   /**
@@ -199,8 +208,10 @@ export function roleTarget(role: ModelRole, env: Record<string, string | undefin
   if (!parsed.ok) return fail(parsed.detail);
   const ref = parsed.value;
   const rule = VENDOR_RULES[ref.provider as SupportedProvider]; // parseModelRef accepts only supported vendors
-  // A first-party vendor: its own Keychain account, tools on.
-  if (rule.endpoint === "none") return { ref, secret: rule.secret, tools: true };
+  // A first-party vendor: its own Keychain account (or a sign-in), tools on.
+  if (rule.endpoint === "none") {
+    return "secret" in rule ? { ref, secret: rule.secret, tools: true } : { ref, secret: null, signIn: "chatgpt", tools: true };
+  }
   if (ref.endpoint === undefined) return fail("missing @endpoint"); // parseModelRef already rejects this
 
   const ep = endpointConfig(ref.endpoint, env);

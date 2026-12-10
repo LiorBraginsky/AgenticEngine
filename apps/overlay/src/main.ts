@@ -21,15 +21,19 @@ import type { AppPayload, ColorSwatch } from "@agentic/protocol";
 import { HideScheduler } from "./lifecycle/hide-scheduler.js";
 import { statusForEndReason } from "./lifecycle/session-end-reason.js";
 import type { StatusVariant } from "./widgets/status.js";
+import { createPalette } from "./palette/palette.js";
+import { mountVoice, type MountedVoice } from "./voice/mount.js"; // voice:
+import { initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
 import { isContent, type RenderMode } from "./widgets/dismiss-policy.js";
+import { answerInline, outcomeInline } from "./palette/routing.js";
 import { readAuthToken } from "./daemon-auth.js";
 import { mountPresence } from "./presence/render.js";
 import { getPresencePref, hasLocalPresence, nextPresencePref, parsePresencePref, setPresencePref, type PresencePref } from "./presence/prefs.js";
 import { CHARACTERS, MODE_LABELS } from "./presence/presets.js";
-import { EV_PRESENCE, EV_PRESENCE_PREF } from "./presence/events.js";
+import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, parsePresenceLevel } from "./presence/events.js";
+import { createLevelDriver, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
-import { mountVoice, type MountedVoice } from "./voice/mount.js"; // voice:
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
 // health poll (lib.rs, single source) — independent of this webview and the
@@ -72,23 +76,94 @@ function getElement<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
-const input = getElement<HTMLInputElement>("query-input");
-
-// ── Presence in the input bar (ADR-0023) + ⌘. quick switch ─────────────────
-const presenceName = getElement<HTMLElement>("presence-name");
+// ── The palette (Raycast-style command window) ─────────────────────────────
+// Search field + live-filtered commands; answers to questions asked here show inline
+// (chat view). Picker and MCP App cards still go to the widget window (top right).
 let presencePref = getPresencePref(localStorage);
-const panelPresence = mountPresence(getElement<HTMLElement>("panel-presence"), presencePref);
 
 function presenceDisplayName(p: PresencePref): string {
   return p.mode === "character" ? CHARACTERS[p.character].name : MODE_LABELS[p.mode].name;
 }
 
+const palette = createPalette(getElement<HTMLElement>("palette-host"), {
+  onAsk: (text) => void submitText(text),
+  onCommand: (id) => {
+    switch (id) {
+      case "new": if (!inFlight) resetConversation(); break;
+      case "look": cycleLook(); break;
+      case "settings": invoke("open_window", { label: "settings" }).catch(() => {/* ignore */}); break;
+      case "memory": invoke("open_window", { label: "memory" }).catch(() => {/* ignore */}); break;
+      case "hide": hidePanel().catch(() => {/* ignore */}); break;
+    }
+  },
+  onCopy: (text) => { navigator.clipboard.writeText(text).catch(() => {/* ignore */}); },
+  lookName: () => presenceDisplayName(presencePref),
+  busy: () => inFlight,
+});
+const input = palette.input;
+const panelPresence = mountPresence(palette.presenceSlot, presencePref);
+
 function applyPanelPresence(p: PresencePref): void {
   presencePref = p;
   panelPresence.setPref(p);
-  presenceName.textContent = presenceDisplayName(p);
+  palette.refresh();
 }
 applyPanelPresence(presencePref);
+
+/** ⌘. cycles the presence: orb → Ember → Bit → voice only (ADR-0023: switchable in one step). */
+function cycleLook(): void {
+  const next = setPresencePref(localStorage, nextPresencePref(presencePref));
+  applyPanelPresence(next);
+  emitTo(WIDGET_LABEL, EV_PRESENCE_PREF, next).catch(() => {/* ignore */});
+  void presenceSync.choose(next);
+}
+
+// Palette presence + status line: the same state machine as the widget (presence/state.ts).
+let palettePresence = initialPresence(Date.now());
+let paletteTick: ReturnType<typeof setInterval> | undefined;
+function paintPalettePresence(): void {
+  const view = presenceView(palettePresence, Date.now());
+  panelPresence.update(view);
+  palette.setStatus(view.label);
+}
+function palettePresenceEvent(event: PresenceEvent): void {
+  palettePresence = reducePresence(palettePresence, event, Date.now());
+  paintPalettePresence();
+  if (palettePresence.state === "thinking") paletteTick ??= setInterval(paintPalettePresence, 1000);
+  else if (paletteTick !== undefined) { clearInterval(paletteTick); paletteTick = undefined; }
+}
+
+// Voice drives the palette's presence too: listening/speaking states and the live level.
+// Turn events (request-sent, content-shown, ...) are this window's own; it already applies
+// them, so only the voice ones are taken from the shared presence events.
+const VOICE_EVENTS = new Set(["listen-start", "listen-stop", "speak-start", "speak-end"]);
+void listen<unknown>(EV_PRESENCE, (event) => {
+  const e = parsePresenceEvent(event.payload);
+  if (e !== undefined && VOICE_EVENTS.has(e.type)) palettePresenceEvent(e);
+});
+const pushPaletteLevel = createLevelDriver((v) => panelPresence.setLevel(v), rafClock);
+void listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
+  const v = parsePresenceLevel(event.payload);
+  if (v !== undefined) pushPaletteLevel(v);
+});
+
+// Shown/hidden state of this window. Answers go inline when the palette is up, else to the widget.
+// The window starts hidden; the first focus (hotkey) marks it visible.
+let paletteVisible = false;
+let hiddenAt = 0;
+function markPaletteHidden(): void {
+  paletteVisible = false;
+  hiddenAt = Date.now();
+}
+// The global hotkey hides the window from Rust (a toggle); it tells us so routing stays right.
+void listen("panel-hidden", () => {
+  // voice: the global hotkey hides the window from Rust; a hidden webview may pause capture, so
+  // a voice session ends with it.
+  voiceRef.current?.stop();
+  markPaletteHidden();
+});
+/** Like Raycast's "pop to root": after this long hidden, the palette reopens on the command list. */
+const POP_TO_ROOT_MS = 90_000;
 
 // The Engine's settings hold the presence (GET/PUT /settings); localStorage is the fast
 // copy we paint from at boot. PresenceSync owns the ordering rules (engine-sync.ts).
@@ -103,9 +178,6 @@ const presenceSync = new PresenceSync({
     emitTo(WIDGET_LABEL, EV_PRESENCE_PREF, p).catch(() => {/* ignore */});
   },
 });
-// voice: set at the end of this module. While a voice session is on, the panel never hides
-// (WKWebView may pause mic capture in a hidden window); Escape ends voice first.
-const voiceRef: { current?: MountedVoice } = {};
 
 // The widget (onboarding) or the settings window changed the choice. The settings window
 // tags its event source:"engine" (already stored there), so it is not pushed back.
@@ -121,8 +193,13 @@ void listen<unknown>(EV_PRESENCE_PREF, (event) => {
 });
 void presenceSync.pull();
 
+// voice: set at the end of this module. While a voice session is on, the panel never hides
+// (WKWebView may pause mic capture in a hidden window); Escape ends voice first.
+const voiceRef: { current?: MountedVoice } = {};
+
 async function hidePanel(): Promise<void> {
   if (voiceRef.current?.active === true) return; // voice:
+  markPaletteHidden();
   await invoke("hide_panel");
 }
 
@@ -263,10 +340,18 @@ void listen(EV_CANCEL, () => {
 // A fresh manager is created+connected so the next submit has a live socket.
 void listen(EV_TEXT_DISMISS, () => {
   if (!isContent(lastRenderKind)) return;
-  hideWidgetWindow().catch(() => {/* ignore */});
+  resetConversation();
+});
+
+/**
+ * New conversation (× on the widget card, ⌘N / "New conversation" in the palette).
+ * CM-03 dismiss = close + reset (the voluntary side of the drop/dismiss asymmetry).
+ */
+function resetConversation(): void {
+  if (lastRenderKind !== undefined) hideWidgetWindow().catch(() => {/* ignore */});
   lastRenderKind = undefined;
   input.value = "";
-  // CM-03 dismiss = close + reset (the voluntary side of the drop/dismiss asymmetry).
+  palette.reset();
   try { connection.dismiss(); } catch { /* never throw out of the listener */ }
   currentThreadId = undefined;
   emitTo(WIDGET_LABEL, EV_CONVERSATION_RESET, {}).catch(() => {/* ignore */});
@@ -276,7 +361,7 @@ void listen(EV_TEXT_DISMISS, () => {
   // event neither reconnects nor reopens; GC reclaims it once the socket closes.
   connection = new ConnectionManager(factory, authToken);
   connection.connect();
-});
+}
 
 // ---------------------------------------------------------------------------
 // In-flight guard — prevents double-Enter opening a second session (6.5a)
@@ -306,15 +391,30 @@ const hideScheduler = new HideScheduler();
 let sessionToken = 0; // monotonic; incremented per submit
 
 // ---------------------------------------------------------------------------
-// Submit handler — Enter key
+// Keyboard: the palette owns the keys (↑↓ ↵ ⇥ ⌘K Esc ⌘N ⌘. ⌘,); Enter/Tab on a
+// question calls submitText via palette.onAsk.
 // ---------------------------------------------------------------------------
-// Submit — shared by the Enter key and voice. Resolves once the turn has settled, with that
-// turn's show_text content (undefined for a picker, error, timeout, or a guarded re-submit).
-function submitText(rawText: string): Promise<string | undefined> {
+input.addEventListener("keydown", (e: KeyboardEvent) => {
+  // Enter that confirms an IME composition (e.g. accents, CJK) is not a submit.
+  if (e.isComposing) return;
+  // voice: Escape ends a voice session first; the next Escape steps back as usual.
+  if (e.key === "Escape" && voiceRef.current?.active === true) {
+    voiceRef.current.stop();
+    e.preventDefault();
+    return;
+  }
+  if (palette.handleKey(e)) e.preventDefault();
+});
+
+/**
+ * Send one question to the Engine (the palette and voice call this). Resolves once the turn has
+ * settled, with that turn's show_text content (undefined for a picker, error, timeout, or a
+ * guarded re-submit), so voice can speak it.
+ */
+function submitText(raw: string): Promise<string | undefined> {
   // Guard: ignore re-submit while a round-trip is in progress (6.5a).
   if (inFlight) return Promise.resolve(undefined);
-
-  const text = rawText.trim();
+  const text = raw.trim();
   if (!text) return Promise.resolve(undefined);
 
   // A new request replaces any persistent answer (content dismiss-on-new-request).
@@ -330,9 +430,14 @@ function submitText(rawText: string): Promise<string | undefined> {
 
   // Lock against re-submit (6.5a). Loader is shown via onSessionStart below.
   inFlight = true;
+  const viaPalette = paletteVisible;
+  let answeredInline = false;
+  const route = () => ({ viaPalette, paletteVisible, widgetKind: lastRenderKind, answeredInline });
+  // Asked from the palette: the prompt and thinking state show inline there right away, so a
+  // failure before the session starts (daemon down) still has a place to show.
+  if (viaPalette) palette.requestStarted(text);
 
-  // CM-01: mint the thread id once, on the first submit of the app run; reuse
-  // it on every continuation turn. (No reset until chunk 03's dismiss.)
+  // CM-01: mint the thread id once per conversation; reuse it on every continuation turn.
   if (currentThreadId === undefined) {
     currentThreadId = crypto.randomUUID();
   }
@@ -342,13 +447,32 @@ function submitText(rawText: string): Promise<string | undefined> {
 
   return connection.runSession(text, {
     threadId: currentThreadId,
-    onToolCall,
+    onToolCall: (ctx) => {
+      if (viaPalette) palette.handedOff();
+      onToolCall(ctx);
+    },
     onShowText: (content) => {
       shown = content;
+      // Inline in the palette when it is up; otherwise the widget card (and the palette
+      // still records it, so the chat is complete when it is summoned again).
+      if (viaPalette) {
+        palette.answer(content);
+        palettePresenceEvent({ type: "content-shown" });
+        if (answerInline(route())) {
+          answeredInline = true;
+          return;
+        }
+      }
       onShowText(content);
     },
-    onShowApp,
+    onShowApp: (app) => {
+      if (viaPalette) palette.handedOff();
+      onShowApp(app);
+    },
     onSessionStart: () => {
+      palettePresenceEvent({ type: "request-sent" });
+      // Asked from the palette: the thinking state and the answer show inline there.
+      if (viaPalette) return;
       // Chunk 3: show the thinking loader in the widget zone immediately after
       // session_start is sent — before any content arrives.
       // Loader is "until-replaced" (not timed) — it is replaced by the first
@@ -373,6 +497,18 @@ function submitText(rawText: string): Promise<string | undefined> {
       // (if text/picker is already rendered, a race-condition session_end
       // must not override real content).
       const endStatus = statusForEndReason(result.reason);
+      palettePresenceEvent({ type: "content-shown" });
+      // Palette turn whose answer (or error) is shown inline: only release the latches.
+      // A palette turn with no answer: record the outcome in the chat (shown now or on next summon).
+      if (viaPalette && !answeredInline && lastRenderKind === undefined) {
+        palette.failed(endStatus?.message ?? "No answer this time. Try again.");
+      }
+      if (outcomeInline(route())) {
+        inFlight = false;
+        activeCtx = undefined;
+        pickerSettled = false;
+        return;
+      }
       if (
         endStatus !== undefined &&
         (lastRenderKind === "loader" || lastRenderKind === undefined)
@@ -454,6 +590,7 @@ function submitText(rawText: string): Promise<string | undefined> {
       }
     })
     .catch((err: unknown) => {
+      palettePresenceEvent({ type: "settled" });
       // 6.5c FAILURE: classify the rejection and show a timed status card in
       // the widget zone (chunk 3 — moves status out of the hidden main window).
       //
@@ -462,23 +599,30 @@ function submitText(rawText: string): Promise<string | undefined> {
       // Timeout renders a friendly "taking too long" card (~2500ms) — never the raw message.
       // Any other error renders the "error" card with the message (~2000ms).
       //
-      // The widget window is already visible (shown on onSessionStart), so we
-      // only need to schedule the auto-dismiss — no showWidgetWindow() needed.
+      // A palette turn never showed the widget, so the card paths show it explicitly.
       const isTimeout =
         (err instanceof Error && err.name === "HandshakeTimeoutError") ||
         (err instanceof Error && /timed out/i.test(err.message));
 
-      if (isTimeout) {
+      const inlineMessage = isTimeout
+        ? "No response — the model is taking too long. Try again."
+        : err instanceof Error ? err.message : String(err);
+      if (viaPalette && !answeredInline && lastRenderKind === undefined) palette.failed(inlineMessage);
+      if (outcomeInline(route())) {
+        // Shown inline in the palette; no widget card.
+      } else if (isTimeout) {
         lastRenderKind = "timeout";
         emitTo(WIDGET_LABEL, EV_SHOW_STATUS, {
           variant: "timeout" satisfies StatusVariant,
           message: "No response — the model is taking too long. Try again.",
         }).catch(() => {/* ignore */});
+        showWidgetWindow().catch(() => {/* ignore */});
         hideScheduler.scheduleHide(2500, () => { hideWidgetWindow().catch(() => {/* ignore */}); });
       } else {
         const msg = err instanceof Error ? err.message : String(err);
         lastRenderKind = "error";
         emitTo(WIDGET_LABEL, EV_SHOW_STATUS, { variant: "error" satisfies StatusVariant, message: msg }).catch(() => {/* ignore */});
+        showWidgetWindow().catch(() => {/* ignore */});
         hideScheduler.scheduleHide(2000, () => { hideWidgetWindow().catch(() => {/* ignore */}); });
       }
       inFlight = false;
@@ -487,26 +631,6 @@ function submitText(rawText: string): Promise<string | undefined> {
     })
     .then(() => shown);
 }
-
-input.addEventListener("keydown", (e: KeyboardEvent) => {
-  // ⌘. cycles the presence: orb → Ember → Bit → voice only (ADR-0023: switchable in one step).
-  if (e.key === "." && (e.metaKey || e.ctrlKey)) {
-    e.preventDefault();
-    const next = setPresencePref(localStorage, nextPresencePref(presencePref));
-    applyPanelPresence(next);
-    emitTo(WIDGET_LABEL, EV_PRESENCE_PREF, next).catch(() => {/* ignore */});
-    void presenceSync.choose(next);
-    return;
-  }
-  if (e.key === "Enter") {
-    void submitText(input.value);
-  }
-
-  if (e.key === "Escape") {
-    voiceRef.current?.stop(); // voice: Escape ends a voice session, then hides as before
-    hidePanel().catch(() => {/* ignore hide errors */});
-  }
-});
 
 // ---------------------------------------------------------------------------
 // On window focus (hotkey reveals the window): clear input + re-focus.
@@ -522,10 +646,11 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
 //   NOTE: No idle-timer clear — clearing on open is the only trigger (OUT per spec).
 // ---------------------------------------------------------------------------
 window.addEventListener("focus", () => {
+  paletteVisible = true;
   void presenceSync.pull();
-  if (inFlight) return;        // NIT-2: don't disturb an in-flight round-trip
-  input.value = "";
-  input.focus();
+  // Raycast-style "pop to root": after a while away, open on the command list.
+  if (!inFlight && hiddenAt !== 0 && Date.now() - hiddenAt > POP_TO_ROOT_MS) palette.popToRoot();
+  palette.focus();
 });
 
 // ---------------------------------------------------------------------------
@@ -540,19 +665,35 @@ window.addEventListener("focus", () => {
 // usage will not trigger blur; the guard is defense-in-depth).
 // ---------------------------------------------------------------------------
 window.addEventListener("blur", () => {
-  if (inFlight) return;
   if (voiceRef.current?.active === true) return; // voice: keep the panel (and the mic) alive
+  // Like a launcher, clicking away hides the palette even mid-turn; the answer then goes to the
+  // widget card (routing.ts). Only a turn not shown in the palette keeps the old guard.
+  if (inFlight && !paletteVisible) return;
   hidePanel().catch(() => {/* ignore */});
 });
 
 // ---------------------------------------------------------------------------
 // voice: in-app voice (spec voice-in-app-v1). Logic lives in src/voice/; main.ts only supplies
-// the two panel elements and the brain path (the same submitText as typed text, so the answer
-// card, memory and widgets behave identically). The transcript is shown in the input.
+// a mic button in the palette's #voice-slot, a state word in its footer, and the brain path (the
+// same submitText as typed text, so answers, memory and widgets behave identically).
 // ---------------------------------------------------------------------------
+const voiceButton = document.createElement("button");
+voiceButton.id = "voice-toggle";
+voiceButton.type = "button";
+voiceButton.title = "Voice (Alt+V)";
+voiceButton.setAttribute("aria-label", "Voice");
+voiceButton.setAttribute("aria-pressed", "false");
+voiceButton.tabIndex = -1;
+voiceButton.textContent = "🎙";
+palette.micSlot.appendChild(voiceButton); // #voice-slot at the right end of the search bar
+const voiceLabel = document.createElement("span");
+voiceLabel.id = "voice-state";
+voiceLabel.setAttribute("aria-live", "polite");
+voiceLabel.textContent = "off";
+palette.statusSlot.appendChild(voiceLabel);
 voiceRef.current = mountVoice({
-  button: getElement<HTMLButtonElement>("voice-toggle"),
-  label: getElement<HTMLElement>("voice-state"),
+  button: voiceButton,
+  label: voiceLabel,
   token: authToken,
   askBrain: async (text) => {
     // A typed turn or a picker's 1200 ms linger may still hold the in-flight latch: wait for it

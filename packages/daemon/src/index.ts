@@ -1,6 +1,4 @@
 import { parseEnvelope, type Envelope } from "@agentic/protocol";
-import { join } from "node:path";
-import { homedir } from "node:os";
 import { isOriginAllowed } from "./origin.js";
 import { buildInjector } from "./providers/injector.js";
 import type { AgentProvider, ProviderSessionState, ProviderInput, MemoryTurnSlice } from "./providers/provider.js";
@@ -36,14 +34,13 @@ import { resolveSecret, type ApiKeyName } from "./secrets/cloud-secrets.js";
 import { createSecretStore, type SetResult } from "./secrets/secret-store.js";
 import { VOICE_WS_PATH } from "@agentic/voice-wire";
 import { VoiceHub, voiceHubOptionsFromEnv } from "./voice/hub.js";
+import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
 export const DAEMON_HOST = "127.0.0.1"; // loopback only (ADR-0003 p.3)
 export const DAEMON_PORT = 7777;
 
-/** <dataDir>: AGENTIC_DATA_DIR, else ~/.agentic-engine (mirrored by lib.rs read_auth_token). */
-export function resolveDataDir(): string {
-  return Bun.env.AGENTIC_DATA_DIR ?? join(homedir(), ".agentic-engine");
-}
+export { resolveDataDir } from "./data-dir.js";
+import { resolveDataDir } from "./data-dir.js";
 
 /** Keychain status for the settings screen; the value itself never leaves resolveSecret. */
 function keychainStatus(name: ApiKeyName): KeyState {
@@ -221,6 +218,8 @@ export function startDaemon(
       return { stt: v.stt, tts: { uk: v.tts.uk, en: v.tts.en, ru: v.tts.ru }, replyLang: v.replyLanguage };
     },
   });
+  /** Dismiss batches started by socket closes and not yet settled (see server.stop). */
+  const pendingDismisses = new Set<Promise<unknown>>();
 
   const server = Bun.serve<SocketData>({
     hostname: DAEMON_HOST,
@@ -405,12 +404,15 @@ export function startDaemon(
         // The provider acks a session_start before its model call (overlay turn timer).
         const result = await activeProvider.advance(priorState, inbound, {
           emitEarly: (env) => send(ws, env, false),
+          ...(turnThreadId !== undefined && inbound.type === "session_start" ? { threadId: turnThreadId } : {}),
         });
 
         if (!result.ok) {
           console.error("[daemon] provider typed error:", result.error);
         } else if (result.finalText) {
-          console.log("[daemon] agent final text:", result.finalText);
+          // Length only: the reply can carry memory contents, and the packaged app keeps this
+          // output in <dataDir>/logs/daemon.log (guardrail: no prompts/memory at info level).
+          console.log(`[daemon] agent final text (${result.finalText.length} chars)`);
         }
 
         // The overlay may already hold an early ack, so the turn's envelopes (session_end)
@@ -487,7 +489,8 @@ export function startDaemon(
         );
         if (toDismiss.length > 0) {
           try {
-            await hook.dismiss(toDismiss);
+            // Tracked so a shutdown (SIGTERM on app quit) waits for this distill (server.stop below).
+            await trackPending(pendingDismisses, hook.dismiss(toDismiss));
           } catch (err) {
             console.error("[daemon] batch dismiss error on close (non-fatal, threads:", toDismiss, "):", err);
           } finally {
@@ -507,11 +510,14 @@ export function startDaemon(
   // teardown hook, so wrapping .stop() is the seam — every caller (tests + the real
   // process) already goes through it. Idempotent: drain.stop() clears at most one timer.
   const rawStop = server.stop.bind(server);
-  server.stop = (closeActiveConnections?: boolean): Promise<void> => {
+  server.stop = async (closeActiveConnections?: boolean): Promise<void> => {
     embeddingDrain.stop();
     voiceHub.stop(); // voice-in-app-v1: close voice sessions, kill the worker
     // Phase 3a D2: kill every connector child / close every MCP session with the daemon.
-    return Promise.all([connectorManager.closeAll(), rawStop(closeActiveConnections)]).then(() => undefined);
+    await Promise.all([connectorManager.closeAll(), rawStop(closeActiveConnections)]);
+    // Closing the sockets starts each one's dismiss (persist + distill, ADR-0012); a process
+    // exit right after stop() must not cut it off.
+    await settlePending(pendingDismisses);
   };
   return server;
 }
@@ -524,6 +530,14 @@ if (import.meta.main) {
   if (bootLayer.overriddenByEnv.length > 0) {
     console.log(`[settings] environment overrides settings for: ${bootLayer.overriddenByEnv.join(", ")}`);
   }
-  const server = startDaemon(DAEMON_PORT, undefined, undefined, undefined, { settings, bootLayer });
+  const port = parseDaemonPort(Bun.env.AGENTIC_DAEMON_PORT) ?? DAEMON_PORT;
+  const server = startDaemon(port, undefined, undefined, undefined, { settings, bootLayer });
   console.log(`[daemon] listening on ws://${server.hostname}:${server.port}`);
+
+  // Bundled in the Mac app as a sidecar: end with the app (see lifecycle.ts).
+  const shutdown = makeShutdown({ stop: () => server.stop(true), exit: (code) => process.exit(code) });
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  const parentPid = parseParentPid(Bun.env.AGENTIC_PARENT_PID);
+  if (parentPid !== null) watchParent({ parentPid, onGone: () => void shutdown("the app is gone") });
 }

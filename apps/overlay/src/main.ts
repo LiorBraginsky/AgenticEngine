@@ -216,13 +216,14 @@ const presenceSync = new PresenceSync({
   },
 });
 
-// Onboarding's main-way step (ONB-04, widget window): store the main way and any hotkey the user
-// changed there, then let the shell re-read the hotkeys. First run may end before the daemon is
+// Onboarding's main-way and language steps (ONB-04, widget window): store the main way, any
+// hotkey the user changed there and the preferred language's voice models (the Engine downloads
+// chosen models on save), then let the shell re-read the hotkeys. First run may end before the daemon is
 // up, so persistUsage retries. A newer pick retires an older retry loop. Retries are short (persistUsage caps the wait at 4 s),
 // so a Settings save cannot realistically land between the daemon coming up and the write.
 let usageGeneration = 0;
 /** Not silent: the picks are lost (Engine refused them, or never came up). No values logged. */
-const warnNotSaved = (): void => { console.warn("onboarding: main way and shortcuts were not saved"); };
+const warnNotSaved = (): void => { console.warn("onboarding: main way, shortcuts and language were not saved"); };
 void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
   const choice = choiceFromPayload(event.payload);
   if (choice === undefined) return;

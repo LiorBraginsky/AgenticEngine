@@ -117,6 +117,31 @@ describe("settings: keyboard shortcuts", () => {
   }, T);
 });
 
+describe("onboarding: preferred language (Lior 2026-12-11)", () => {
+  // Producer → consumer: the widget's language step hands the pick to main, which writes it
+  // through the real daemon (its schema must accept the pack) while onboarding is still open, so
+  // the Engine can start downloading those voice models before the user finishes.
+  test("moving on from the language step saves its voice models at once; replies stay unlocked", async () => {
+    const e = await start();
+    await e.open("main", "index.html");
+    const widget = await e.open("widget", "widget.html");
+    await widget.locator(".ob-next").click();
+    await widget.locator(".ob-next").click();
+    await widget.getByText("Which language do we speak?").waitFor();
+    await widget.locator('.ob-lang[data-language="uk"]').click();
+    await e.shot(widget, "onboarding-language");
+    await widget.locator(".ob-next").click();
+    await widget.getByText("How should I look?").waitFor();
+    // Still in onboarding: the write did not wait for Start.
+    const voice = await waitFor("the language's models saved by main", () => {
+      const v = (settingsJson(e) as { voice?: { stt?: string; tts?: { languages?: Record<string, string> }; replyLanguage?: string } }).voice;
+      return v?.stt === "parakeet-tdt-0.6b-v3-uk" ? v : undefined;
+    });
+    expect(voice.tts?.languages?.["uk"]).toBe("holos-uk");
+    expect(voice.replyLanguage ?? "auto").toBe("auto");
+  }, T);
+});
+
 describe("onboarding: main way (ONB-04)", () => {
   // Producer → consumer across windows: the widget's onboarding hands the picks to main, main
   // writes them through the real daemon, then asks the shell to re-read the hotkeys.
@@ -262,6 +287,7 @@ describe("live test 2026-12-10: the look changes only in Settings", () => {
     const widget = await e.open("widget", "widget.html");
     await widget.getByText("Continue", { exact: true }).click();
     await widget.getByText("Continue", { exact: true }).click();
+    await widget.getByText("Continue", { exact: true }).click(); // language step, nothing picked
     await widget.getByText("How should I look?").waitFor();
     expect(await widget.locator("body").innerText()).toContain("You can change this later in Settings.");
     expect(await widget.locator("body").innerText()).not.toContain("⌘");

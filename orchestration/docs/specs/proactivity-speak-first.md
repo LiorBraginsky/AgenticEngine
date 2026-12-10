@@ -50,8 +50,10 @@ follow-ups (CoreAudio mic in use, CoreMediaIO camera, output device for headphon
 user-installed Shortcuts automation, calendar via a connector). Tests drive the speech path with an
 injected signal source.
 
-**D5 Delivery (ADR §4).** The item enters the outbox (cue: card + presence `attention`), then after
-1.5 s the daemon re-checks and speaks it (one sentence, polite). Barge-in stops it (voice session,
+**D5 Delivery (ADR §4).** The item enters the outbox. The cue is the card on screen + presence
+`attention`: the widget posts `shown` when it drew the card (never during first-run onboarding,
+which the card waits for), and only then, after 1.5 s, the daemon re-checks and speaks it. No
+`shown` within 30 s: card only. Listing an item (the poll) is not showing it (one sentence, polite). Barge-in stops it (voice session,
 unchanged). One attempt per offer. Card buttons: **Why?** (permission + trigger + first block, as
 text), **Mute today** (`proactivity.mutedUntil` = next local midnight), **Never for this**
 (adds `{key, label}` to `proactivity.silenced`). A spoken item with no interaction for 10 min is
@@ -61,7 +63,8 @@ Unmute while muted.
 
 **D6 Overlay transport.** No push channel exists outside an open voice socket, and the frozen
 protocol is not touched. The main window polls `GET /proactive?after=<seq>` every 10 s (loopback,
-trivial cost) and posts `POST /proactive/<id>` `{event: opened|dismissed|why|mute_today|never|say}`.
+trivial cost) and posts `POST /proactive/<id>` `{event: shown|opened|dismissed|why|mute_today|never|say}`. Handled items (dismissed, muted,
+silenced, opened) are not listed again, so a reloaded overlay does not replay them.
 `GET /proactive/status` returns the level and each check's state for Settings. All three: Host
 guard, Origin allowlist, bearer token, 4 KB body cap, zod-parsed body. The outbox is in memory
 (last 20 items, items expire after 12 h); nothing about a trigger is stored except silenced keys

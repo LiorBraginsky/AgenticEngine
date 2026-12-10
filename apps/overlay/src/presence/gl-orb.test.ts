@@ -170,3 +170,14 @@ test("a lost GPU context (GPU switch, sleep) stops the orb and hands back to the
   t.tick(16);
   expect(t.draws()).toBe(before);
 });
+
+test("an orb shown again comes back in the current state's colours, not the old ones", () => {
+  const t = setup();
+  t.tick(CALM_FRAME_MS);
+  Object.defineProperty(t.canvas, "clientWidth", { configurable: true, get: () => 0 }); // hidden
+  t.orb!.setState("listening");
+  t.tick(CALM_FRAME_MS);
+  Object.defineProperty(t.canvas, "clientWidth", { configurable: true, get: () => 51 });
+  t.tick(CALM_FRAME_MS);
+  expect(t.colourA()[0]!).toBeCloseTo(ORB_LOOKS.listening.a[0], 5);
+});

@@ -429,6 +429,7 @@ async function loadOnboardingSettings(): Promise<void> {
 
 async function showOnboarding(): Promise<void> {
   currentMode = "onboarding";
+  onboarding?.destroy();
   onboarding = renderOnboarding(content, { presence: presencePref }, {
     onPrefChange: (p) => {
       presencePref = p;

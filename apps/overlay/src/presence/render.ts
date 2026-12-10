@@ -193,11 +193,14 @@ export function mountPresence(
   };
 
   const setPref = (p: PresencePref): void => {
+    if (destroyed) return;
+    // Same orb again (settings echo, onboarding done): keep it, GPU or CSS, so there is no flash,
+    // no new GL context, and a lost GPU orb keeps its retry budget (retryGl decides).
+    const sameOrb = p.mode === "orb" && el.dataset.mode === "orb" && visual.querySelector(".presence-orb") !== null;
     el.dataset.mode = p.mode;
     if (p.mode === "character") el.dataset.character = p.character;
     else delete el.dataset.character;
-    // Same orb again (settings echo, onboarding done): keep it, no flash, no new GL context.
-    if (p.mode === "orb" && orbGl !== null && visual.querySelector(".presence-orb.has-gl") !== null) {
+    if (sameOrb) {
       visual.title = "";
       return;
     }
@@ -211,6 +214,7 @@ export function mountPresence(
   };
 
   const update = (view: PresenceView): void => {
+    if (destroyed) return;
     el.dataset.state = view.state;
     lastState = view.state;
     retryGl();
@@ -220,6 +224,7 @@ export function mountPresence(
   };
 
   const setLevel = (level: number): void => {
+    if (destroyed) return;
     const v = Math.min(1, Math.max(0, level));
     el.style.setProperty("--p-level", v.toFixed(3));
     lastLevel = v;
@@ -232,11 +237,8 @@ export function mountPresence(
   update({ state: initialState, label: "", elapsedMs: 0 });
   // Reduce motion switched while Engine runs: rebuild the orb so it follows the setting.
   const onMotionPref = (): void => {
-    if (!el.isConnected) {
-      destroy(); // a view dropped this presence: stop listening
-      return;
-    }
-    if (destroyed || el.dataset.mode !== "orb") return;
+    // Off screen (a view may be re-rendering): leave it; its owner destroys it if it is gone.
+    if (destroyed || !el.isConnected || el.dataset.mode !== "orb") return;
     orbGl?.destroy();
     orbGl = null;
     mountOrb();
@@ -254,6 +256,9 @@ export function mountPresence(
     motionQuery?.removeEventListener("change", onMotionPref);
     orbGl?.destroy();
     orbGl = null;
+    // If the element stays on screen, show the CSS orb rather than a dead canvas.
+    visual.querySelector(".presence-orb-gl")?.remove();
+    visual.querySelector(".presence-orb.has-gl")?.classList.remove("has-gl");
   }
   return { el, update, setPref, setLevel, destroy };
 }

@@ -82,8 +82,8 @@ test("a presence can start in a given state (onboarding hero starts in attention
   expect(h.el.dataset.state).toBe("attention");
   h.destroy();
   h.destroy(); // idempotent
-  h.update({ state: "idle", label: "", elapsedMs: 0 }); // still safe after destroy
-  expect(h.el.dataset.state).toBe("idle");
+  h.update({ state: "idle", label: "", elapsedMs: 0 }); // safe, and ignored, after destroy
+  expect(h.el.dataset.state).toBe("attention");
 });
 
 test("a destroyed presence stays inert: a late setPref mounts nothing new", () => {
@@ -92,4 +92,5 @@ test("a destroyed presence stays inert: a late setPref mounts nothing new", () =
   h.destroy();
   h.setPref({ mode: "orb", character: "ember" });
   expect(host.querySelector(".presence-orb")).toBeNull();
+  expect(h.el.dataset.mode).toBe("character"); // fully inert, not half-updated
 });

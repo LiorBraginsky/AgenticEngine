@@ -152,6 +152,16 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
   let alive = true;
   let detachedSince: number | undefined;
   let lastDraw = -Infinity;
+  // Canvas size in CSS px from a ResizeObserver, so frames don't force layout. Until it reports
+  // (or where there is none) the size is read directly.
+  let observed: { w: number; h: number } | undefined;
+  const ro = typeof ResizeObserver === "function"
+    ? new ResizeObserver((entries) => {
+        const r = entries[entries.length - 1]?.contentRect;
+        if (r !== undefined) observed = { w: r.width, h: r.height };
+      })
+    : undefined;
+  ro?.observe(canvas);
 
   const draw = (): void => {
     if (!alive) return;
@@ -168,8 +178,12 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
       return;
     }
     detachedSince = undefined;
-    // Hidden page, or a hidden ancestor (display:none strip or pill): nothing to draw.
-    if (document.hidden || canvas.clientWidth === 0) {
+    const cssW = observed?.w ?? canvas.clientWidth;
+    const cssH = observed?.h ?? canvas.clientHeight;
+    // Hidden page, or a hidden ancestor (display:none strip or pill): nothing to draw, and the
+    // colours jump to the current state so the orb reappears in the right one.
+    if (document.hidden || cssW === 0) {
+      look = target;
       last = now();
       return;
     }
@@ -179,8 +193,8 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
     look = approachLook(look, target, Math.min(0.05, (t - last) / 1000));
     last = t;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
-    const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
+    const w = Math.max(1, Math.round(cssW * dpr));
+    const h = Math.max(1, Math.round(cssH * dpr));
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
@@ -189,8 +203,9 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.uniform2f(uRes, w, h);
-    // Wrapped hourly: a float32 clock past ~10^5 s steps visibly (the overlay runs for days).
-    gl.uniform1f(uTime, ((t - start) / 1000) % 3600);
+    // Wrapped every 3 h: a float32 clock past ~10^5 s steps visibly (the overlay runs for days);
+    // the wrap itself is one small jump in the swirl every 3 hours.
+    gl.uniform1f(uTime, ((t - start) / 1000) % 10_800);
     gl.uniform3f(uA, look.a[0], look.a[1], look.a[2]);
     gl.uniform3f(uB, look.b[0], look.b[1], look.b[2]);
     gl.uniform3f(uC, look.c[0], look.c[1], look.c[2]);
@@ -218,6 +233,7 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
       if (!alive) return;
       alive = false;
       cancelRaf(frame);
+      ro?.disconnect();
       canvas.removeEventListener("webglcontextlost", onLost);
       gl.getExtension("WEBGL_lose_context")?.loseContext();
     },

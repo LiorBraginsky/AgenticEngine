@@ -92,3 +92,29 @@ test("repeated losses within a minute leave it on the CSS orb", () => {
     clock.mockRestore();
   }
 });
+
+test("a settings echo of the same orb after GPU losses does not reset the loss budget", () => {
+  let now = 90_000;
+  const clock = spyOn(Date, "now").mockImplementation(() => now);
+  try {
+    const t = mount();
+    for (let i = 0; i < 3; i++) {
+      t.gpu()?.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
+      now += 1_100;
+      t.h.setPref(ORB); // echo
+      t.h.update({ state: i % 2 === 0 ? "listening" : "idle", label: "", elapsedMs: 0 });
+    }
+    expect(t.gpu()).toBeNull();
+    t.h.destroy();
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test("destroy on a presence that stays on screen shows the CSS orb, not a dead canvas", () => {
+  const t = mount();
+  t.h.destroy();
+  expect(t.host.querySelector("canvas")).toBeNull();
+  expect(t.host.querySelector(".presence-orb.has-gl")).toBeNull();
+  expect(t.host.querySelector(".presence-orb")).not.toBeNull();
+});

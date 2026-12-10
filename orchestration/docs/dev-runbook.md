@@ -126,7 +126,9 @@ Then: open the panel (Cmd+Shift+Space), click the mic (or Alt+V). macOS asks for
   The turn should not be cut at the pause (mixed uk+en phrases wait 0.8 s of silence).
 - Tray → "Mute microphone": the macOS mic indicator must go off at once.
 - Escape ends voice. The panel stays visible while voice is on (a hidden WKWebView may pause the mic).
-- Daemon env: `AGENTIC_VOICE_IDLE_MS` (worker kept warm, default 10 min),
+- Mute: tray item or `Control+Alt+M` anywhere. The mic state is on `<html data-voice-mic>`.
+- Daemon env: `AGENTIC_VOICE_PREWARM=0` skips loading voice models at daemon start;
+  `AGENTIC_VOICE_IDLE_MS` (worker kept warm, default 10 min),
   `AGENTIC_VOICE_WORKER_CMD` (JSON array, e.g. the `--fake` worker without models).
 - Audio is never written to disk or logged; transcripts are not logged at info level.
 

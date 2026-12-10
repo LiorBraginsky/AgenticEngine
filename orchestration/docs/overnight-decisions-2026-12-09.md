@@ -129,6 +129,6 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
   change. The routing rule is a pure function (`palette/routing.ts`) with a table test. A separate
   review found 0 blockers and 4 should-fixes; all are fixed with tests. **Unproven live:** ⌘⇧Space
   opens the palette centred and closes it again; type to filter, ↑↓ Enter,
-  Tab asks, ⌘K opens actions, Esc steps back; the answer appears inline; press the hotkey while
-  it thinks, then the answer arrives as a card at the top right; the panel has a blurred glass
+  Tab asks, ⌘K opens actions, Esc steps back; the answer appears inline; press the hotkey (or click
+  another app) while it thinks, then the answer arrives as a card at the top right; the panel has a blurred glass
   background; after 90 s away it reopens on the list. Undo: revert the PR.

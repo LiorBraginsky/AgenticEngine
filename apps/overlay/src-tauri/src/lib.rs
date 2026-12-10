@@ -144,7 +144,11 @@ pub fn run() {
                                         // inline or to the widget; tell it it was hidden here.
                                         let _ = win.emit("panel-hidden", ());
                                     } else {
-                                        let _ = win.center();
+                                        // Re-centre only when it was hidden, so a visible
+                                        // palette does not jump when it takes focus again.
+                                        if !win.is_visible().unwrap_or(false) {
+                                            let _ = win.center();
+                                        }
                                         let _ = win.show();
                                         let _ = win.set_focus();
                                     }

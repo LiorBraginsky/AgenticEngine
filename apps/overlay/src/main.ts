@@ -624,6 +624,8 @@ window.addEventListener("focus", () => {
 // usage will not trigger blur; the guard is defense-in-depth).
 // ---------------------------------------------------------------------------
 window.addEventListener("blur", () => {
-  if (inFlight) return;
+  // Like a launcher, clicking away hides the palette even mid-turn; the answer then goes to the
+  // widget card (routing.ts). Only a turn not shown in the palette keeps the old guard.
+  if (inFlight && !paletteVisible) return;
   hidePanel().catch(() => {/* ignore */});
 });

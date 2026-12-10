@@ -1,0 +1,341 @@
+/**
+ * Quick setup: "How should Engine think?" in three clicks. One of:
+ *   - On this Mac (Ollama): asks the daemon which models the local server has pulled
+ *     (GET /settings/local-models) and uses the picked one for every role.
+ *   - Claude or OpenAI with an API key: the key goes to the Keychain (POST /settings/key),
+ *     then the roles point at that vendor.
+ *   - Sign in with ChatGPT (your plan): sign-in runs in Terminal (S2c `chatgpt-sign-in` opens
+ *     the browser); the card shows the command, then points the roles at `chatgpt:<model>`.
+ * Every write is the daemon's own validation path (PUT /settings on the latest copy), so the
+ * card cannot store anything the full form could not. Model changes apply after a restart.
+ *
+ * Self-contained: Settings mounts it at the top ("Quick setup"); the widget's onboarding ends
+ * by opening Settings focused on it. DOM via createElement + textContent only.
+ */
+import { loadSettings, saveSettings, storeKey, type SettingsApiDeps } from "./api.js";
+import { h } from "./dom.js";
+import type { EngineSettings, ProviderEntry, SettingsView } from "./types.js";
+
+export type SetupChoice = "local" | "anthropic" | "openai" | "chatgpt";
+
+export interface SetupResult {
+  choice: SetupChoice;
+  /** The model the brain role uses now (null: the vendor's default). */
+  brain: string | null;
+  restartRequired: boolean;
+}
+
+export interface ProviderSetupDeps {
+  api: SettingsApiDeps;
+  /** Called after settings were saved (e.g. to reload the full form). */
+  onDone?: (r: SetupResult) => void;
+  onRender?: () => void;
+}
+
+export interface ProviderSetup {
+  /** Back to the first screen (e.g. when opened from onboarding). */
+  reset(): void;
+  destroy(): void;
+}
+
+/** The local endpoint first-run setup uses; it exists in the default settings. */
+export const LOCAL_ENDPOINT = "ollama";
+export const LOCAL_SUGGESTED_PULL = "ollama pull qwen3:8b";
+export const CHATGPT_SIGN_IN = "bun run --cwd packages/daemon chatgpt-sign-in";
+
+type LocalModels = { reachable: true; models: string[]; skipped: number } | { reachable: false; reason: string };
+
+/** Same rule as MODEL_ID in packages/daemon/src/models/config.ts (the overlay never imports daemon code). */
+const USABLE_MODEL_ID = /^[A-Za-z0-9._/:-]+$/;
+
+type Screen =
+  | { kind: "choose" }
+  | { kind: "local-checking" }
+  | { kind: "local"; result: LocalModels }
+  | { kind: "key"; vendor: "anthropic" | "openai"; error?: string }
+  | { kind: "sign-in" }
+  | { kind: "working"; text: string }
+  | { kind: "done"; result: SetupResult }
+  | { kind: "error"; text: string };
+
+async function fetchLocalModels(api: SettingsApiDeps): Promise<LocalModels> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), api.timeoutMs ?? 5000);
+  try {
+    const res = await api.fetchFn(`${api.baseUrl}/settings/local-models?endpoint=${encodeURIComponent(LOCAL_ENDPOINT)}`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${api.token}` },
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return { reachable: false, reason: res.status === 401 ? "unauthorized" : "engine" };
+    const body = (await res.json()) as unknown;
+    if (typeof body === "object" && body !== null) {
+      const o = body as Record<string, unknown>;
+      if (o["reachable"] === true && Array.isArray(o["models"])) {
+        const all = o["models"].filter((m): m is string => typeof m === "string");
+        // Only ids the engine accepts in a model ref (MODEL_ID in the daemon's models/config.ts).
+        const models = all.filter((m) => USABLE_MODEL_ID.test(m));
+        return { reachable: true, models, skipped: all.length - models.length };
+      }
+      if (o["reachable"] === false) return { reachable: false, reason: typeof o["reason"] === "string" ? o["reason"] : "unreachable" };
+    }
+    return { reachable: false, reason: "engine" };
+  } catch {
+    return { reachable: false, reason: "engine" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The roles a choice sets. Local: one model for all roles. Vendors: their first suggestion. */
+export function rolesFor(choice: SetupChoice, providers: readonly ProviderEntry[], localModel?: string): EngineSettings["models"] {
+  if (choice === "local") {
+    const ref = `openai-compat:${localModel ?? ""}@${LOCAL_ENDPOINT}`;
+    return { brain: ref, fast: ref, memory: ref };
+  }
+  if (choice === "anthropic") return { brain: null, fast: null, memory: null }; // the engine's defaults are Claude
+  const first = providers.find((p) => p.vendor === choice)?.suggestedModels[0];
+  const ref = first ? `${choice}:${first}` : null;
+  return { brain: ref, fast: ref, memory: ref };
+}
+
+const VENDOR_LABEL: Record<"anthropic" | "openai" | "chatgpt", string> = { anthropic: "Claude (Anthropic)", openai: "OpenAI", chatgpt: "ChatGPT (your plan)" };
+const KEY_HINT: Record<"anthropic" | "openai", string> = {
+  anthropic: "Create a key at console.anthropic.com → API keys. It is stored in your macOS Keychain, never in a file.",
+  openai: "Create a key at platform.openai.com → API keys. It is stored in your macOS Keychain, never in a file.",
+};
+
+export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): ProviderSetup {
+  let screen: Screen = { kind: "choose" };
+  let destroyed = false;
+  let view: SettingsView | null = null;
+  /** Bumped by every new flow and by reset(): a reply from an older flow is dropped. */
+  let run = 0;
+  let busy = false;
+
+  const go = (s: Screen): void => {
+    if (destroyed) return;
+    screen = s;
+    draw();
+  };
+
+  function button(text: string, onClick: () => void, cls = "", attrs: Record<string, string> = {}): HTMLButtonElement {
+    const b = h("button", { className: cls, text, attrs: { type: "button", ...attrs } });
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  /** Latest settings → change the roles → PUT. Never writes a stale copy over the form's edits. */
+  async function apply(choice: SetupChoice, localModel?: string): Promise<void> {
+    const mine = ++run;
+    busy = true;
+    try {
+      go({ kind: "working", text: "Saving…" });
+      const latest = await loadSettings(deps.api);
+      if (mine !== run) return;
+      if (latest.kind !== "ok") return go({ kind: "error", text: "Engine unreachable — is it running?" });
+      view = latest.view;
+      const models = rolesFor(choice, latest.view.catalog.providers, localModel);
+      // Every vendor but Claude must name a model: all-null would silently mean Claude.
+      if (choice !== "anthropic" && models.brain === null) {
+        return go({ kind: "error", text: "The engine offers no model for this choice. Pick one in Models below." });
+      }
+      const next: EngineSettings = structuredClone(latest.view.settings);
+      next.agent = "llm";
+      next.models = models;
+      const saved = await saveSettings(deps.api, next);
+      if (mine !== run) return;
+      if (saved.kind === "invalid") return go({ kind: "error", text: saved.issues.join("; ") });
+      if (saved.kind !== "ok") return go({ kind: "error", text: "Engine unreachable — is it running?" });
+      const result: SetupResult = { choice, brain: next.models.brain, restartRequired: saved.view.status.restartRequired };
+      go({ kind: "done", result });
+      deps.onDone?.(result);
+    } finally {
+      if (mine === run) busy = false;
+    }
+  }
+
+  async function checkLocal(): Promise<void> {
+    const mine = ++run;
+    go({ kind: "local-checking" });
+    const result = await fetchLocalModels(deps.api);
+    if (mine === run) go({ kind: "local", result });
+  }
+
+  async function saveKey(vendor: "anthropic" | "openai", input: HTMLInputElement): Promise<void> {
+    const value = input.value.trim();
+    input.value = ""; // the key never stays in the DOM
+    if (!value) return go({ kind: "key", vendor, error: "Paste a key first." });
+    const mine = ++run;
+    busy = true;
+    go({ kind: "working", text: "Storing the key in the Keychain…" });
+    let r: Awaited<ReturnType<typeof storeKey>>;
+    try {
+      r = await storeKey(deps.api, vendor, value);
+    } finally {
+      if (mine === run) busy = false;
+    }
+    if (mine !== run) return;
+    if (r.kind === "not-stored") return go({ kind: "key", vendor, error: r.detail });
+    if (r.kind !== "ok") return go({ kind: "key", vendor, error: r.kind === "unauthorized" ? "The engine did not accept this app's token." : "Engine unreachable — is it running?" });
+    await apply(vendor);
+  }
+
+  function chooseScreen(): Node[] {
+    const signIn = view?.catalog.providers.find((p) => p.connection === "sign-in");
+    const opt = (key: string, title: string, blurb: string, onClick: () => void, disabled = false): HTMLElement => {
+      const b = h("button", { className: "qs-choice", attrs: { type: "button", "data-choice": key } }, [
+        h("span", { className: "qs-choice-title", text: title }),
+        h("span", { className: "hint", text: blurb }),
+      ]);
+      b.disabled = disabled;
+      b.addEventListener("click", onClick);
+      return b;
+    };
+    return [
+      h("p", { className: "hint", text: "Pick where Engine's thinking runs. You can change it anytime in Models below." }),
+      h("div", { className: "qs-choices" }, [
+        opt("local", "On this Mac (Ollama)", "Free and private. Needs Ollama and a model pulled.", () => void checkLocal()),
+        opt("anthropic", "Claude (API key)", "Best answers. Pay per use with your Anthropic key.", () => go({ kind: "key", vendor: "anthropic" })),
+        opt("openai", "OpenAI (API key)", "Pay per use with your OpenAI key.", () => go({ kind: "key", vendor: "openai" })),
+        opt(
+          "sign-in",
+          signIn?.label ?? "Sign in with ChatGPT (your plan)",
+          signIn && !signIn.comingSoon ? "Uses your ChatGPT subscription; no API key." : "Coming soon.",
+          () => go({ kind: "sign-in" }),
+          !signIn || signIn.comingSoon === true,
+        ),
+      ]),
+    ];
+  }
+
+  function localScreen(result: LocalModels): Node[] {
+    const back = button("Back", () => go({ kind: "choose" }), "secondary");
+    const again = button("Check again", () => void checkLocal(), "secondary", { "data-action": "recheck" });
+    if (!result.reachable) {
+      const text =
+        result.reason === "unreachable"
+          ? "Ollama is not running. Install it from ollama.com, open it, then check again."
+          : result.reason === "not_loopback" || result.reason === "unknown_endpoint"
+            ? `The "${LOCAL_ENDPOINT}" endpoint in Endpoints below is missing or not on this Mac.`
+            : result.reason === "bad_reply"
+              ? "Something answered on Ollama's port, but not like Ollama."
+              : "Engine unreachable — is it running?";
+      return [h("p", { className: "warn", attrs: { "data-note": "local" }, text }), h("div", { className: "row" }, [again, back])];
+    }
+    if (result.models.length === 0 && result.skipped > 0) {
+      return [
+        h("p", { className: "warn", attrs: { "data-note": "local" }, text: "Ollama's models have names Engine can't use. Pick a model in Models below." }),
+        h("div", { className: "row" }, [again, back]),
+      ];
+    }
+    if (result.models.length === 0) {
+      return [
+        h("p", { className: "warn", attrs: { "data-note": "local" }, text: "Ollama is running but has no models yet. In Terminal, run:" }),
+        h("code", { text: LOCAL_SUGGESTED_PULL }),
+        h("div", { className: "row" }, [again, back]),
+      ];
+    }
+    const pick = h("select", { attrs: { name: "local-model" } });
+    for (const m of result.models) {
+      const o = h("option", { text: m });
+      o.value = m;
+      pick.appendChild(o);
+    }
+    return [
+      h("p", { className: "hint", text: "Ollama is running. Pick a model; Engine uses it for everything." }),
+      pick,
+      h("div", { className: "row" }, [button("Use this model", () => void apply("local", pick.value), "", { "data-action": "use-local" }), back]),
+    ];
+  }
+
+  function keyScreen(vendor: "anthropic" | "openai", error?: string): Node[] {
+    const input = h("input", { attrs: { type: "password", name: "setup-key", autocomplete: "off", placeholder: "Paste your API key" } });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") void saveKey(vendor, input);
+    });
+    return [
+      h("p", { className: "hint", text: KEY_HINT[vendor] }),
+      input,
+      error ? h("p", { className: "error", attrs: { "data-note": "key" }, text: error }) : null,
+      h("div", { className: "row" }, [
+        button(`Save and use ${VENDOR_LABEL[vendor]}`, () => void saveKey(vendor, input), "", { "data-action": "save-key" }),
+        button("Back", () => go({ kind: "choose" }), "secondary"),
+      ]),
+    ].filter((n): n is NonNullable<typeof n> => n !== null);
+  }
+
+  function signInScreen(): Node[] {
+    return [
+      h("p", { className: "hint", text: "Sign in once in Terminal. It opens your browser; your login stays in the macOS Keychain. Run:" }),
+      h("code", { text: CHATGPT_SIGN_IN }),
+      h("div", { className: "row" }, [
+        button("I signed in, use ChatGPT", () => void apply("chatgpt"), "", { "data-action": "use-chatgpt" }),
+        button("Back", () => go({ kind: "choose" }), "secondary"),
+      ]),
+    ];
+  }
+
+  function doneScreen(r: SetupResult): Node[] {
+    const what = r.choice === "local" ? `On this Mac: ${r.brain?.replace(/^openai-compat:/, "").replace(/@.*$/, "") ?? ""}` : VENDOR_LABEL[r.choice];
+    return [
+      h("p", { className: "vm-ok", attrs: { "data-note": "done" }, text: `✓ Engine thinks with ${what}.` }),
+      r.restartRequired ? h("p", { className: "warn", text: "Restart the engine to apply it (menu bar icon → Quit, then open it again)." }) : null,
+      button("Change", () => go({ kind: "choose" }), "secondary"),
+    ].filter((n): n is NonNullable<typeof n> => n !== null);
+  }
+
+  function draw(): void {
+    let body: Node[];
+    switch (screen.kind) {
+      case "choose":
+        body = chooseScreen();
+        break;
+      case "local-checking":
+        body = [h("p", { className: "hint", text: "Looking for Ollama on this Mac…" })];
+        break;
+      case "local":
+        body = localScreen(screen.result);
+        break;
+      case "key":
+        body = keyScreen(screen.vendor, screen.error);
+        break;
+      case "sign-in":
+        body = signInScreen();
+        break;
+      case "working":
+        body = [h("p", { className: "hint", text: screen.text })];
+        break;
+      case "done":
+        body = doneScreen(screen.result);
+        break;
+      case "error":
+        body = [h("p", { className: "error", text: screen.text }), button("Back", () => go({ kind: "choose" }), "secondary")];
+        break;
+    }
+    el.replaceChildren(h("h2", { text: "How should Engine think?" }), ...body);
+    el.dataset["screen"] = screen.kind;
+    deps.onRender?.();
+  }
+
+  draw();
+  // The catalogue labels (e.g. the sign-in option) come from the engine; refresh them once.
+  void loadSettings(deps.api).then((r) => {
+    if (r.kind === "ok" && !destroyed) {
+      view = r.view;
+      if (screen.kind === "choose") draw();
+    }
+  });
+  return {
+    // While a key or settings write runs, keep showing it: a reset would let a second one start.
+    reset: () => {
+      if (busy) return;
+      run++;
+      go({ kind: "choose" });
+    },
+    destroy() {
+      destroyed = true;
+      el.replaceChildren();
+    },
+  };
+}

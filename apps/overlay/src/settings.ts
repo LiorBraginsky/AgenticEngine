@@ -7,11 +7,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { createSettingsController } from "./settings/controller.js";
 import { render } from "./settings/render.js";
-import { emit } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { parsePresencePref, setPresencePref } from "./presence/prefs.js";
 import { EV_PRESENCE_PREF } from "./presence/events.js";
 import { mountConnectorsPanel } from "./connectors/panel.js";
 import { mountVoiceModelsPanel } from "./settings/voice-models-panel.js";
+import { mountProviderSetup } from "./settings/provider-setup.js";
+
+/** Emitted (e.g. by onboarding's last step) to bring a section of Settings into view. */
+export const EV_SETTINGS_FOCUS = "settings://focus";
 
 const BASE_URL = "http://127.0.0.1:7777";
 
@@ -50,6 +54,23 @@ async function main(): Promise<void> {
   const connectors = connectorsRoot
     ? mountConnectorsPanel(connectorsRoot, { api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token } })
     : null;
+  // Quick setup ("How should Engine think?"): its own DOM; a finished setup reloads the form.
+  const quickRoot = document.getElementById("quick-setup-root");
+  quickRoot?.removeAttribute("hidden");
+  const quick = quickRoot
+    ? mountProviderSetup(quickRoot, {
+        api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token },
+        onDone: () => void controller.load(),
+      })
+    : null;
+  const focusQuickSetup = (): void => {
+    quick?.reset();
+    quickRoot?.scrollIntoView({ block: "start" });
+  };
+  if (location.hash === "#quick-setup") focusQuickSetup();
+  void listen<{ section?: unknown }>(EV_SETTINGS_FOCUS, (e) => {
+    if (e.payload.section === "quick-setup") focusQuickSetup();
+  });
   // Voice model downloads: its own DOM, polls only while a download runs.
   const voiceModelsRoot = document.getElementById("voice-models-root");
   voiceModelsRoot?.removeAttribute("hidden");

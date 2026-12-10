@@ -24,6 +24,7 @@ import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
 import { settingsToEnv, type LayerResult } from "./env-layer.js";
 import type { SettingsStore } from "./store.js";
 import type { VoiceModelLibrary } from "./voice-models.js";
+import { listLocalModels, type FetchFn } from "./local-models.js";
 
 export type KeyState = "present" | "missing" | "denied" | "unavailable";
 
@@ -45,6 +46,8 @@ export interface SettingsHttpDeps {
   setKey?: (name: ApiKeyName, value: string) => Promise<SetResult>;
   /** Voice model library (installed state, downloads). Absent: the routes answer 404. */
   voiceModels?: VoiceModelLibrary;
+  /** fetch for GET /settings/local-models (loopback endpoints only); tests inject one. */
+  localFetch?: FetchFn;
 }
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -57,9 +60,10 @@ function corsHeaders(origin: string | null): Record<string, string> {
 const KEY_PATH = "/settings/key";
 const MODELS_PATH = "/settings/voice-models";
 const DOWNLOAD_PATH = "/settings/voice-models/download";
+const LOCAL_MODELS_PATH = "/settings/local-models";
 
 export function isSettingsPath(pathname: string): boolean {
-  return pathname === "/settings" || pathname === KEY_PATH || pathname === MODELS_PATH || pathname === DOWNLOAD_PATH;
+  return pathname === "/settings" || pathname === KEY_PATH || pathname === MODELS_PATH || pathname === DOWNLOAD_PATH || pathname === LOCAL_MODELS_PATH;
 }
 
 export async function handleSettingsHttp(req: Request, port: number, deps: SettingsHttpDeps): Promise<Response> {
@@ -83,9 +87,11 @@ export async function handleSettingsHttp(req: Request, port: number, deps: Setti
     });
   }
 
-  const path = new URL(req.url).pathname;
+  const url = new URL(req.url);
+  const path = url.pathname;
   const res =
     path === KEY_PATH ? await keyRoute(req, deps)
+    : path === LOCAL_MODELS_PATH ? await localModelsRoute(req, url, deps)
     : path === MODELS_PATH || path === DOWNLOAD_PATH ? await voiceModelsRoute(req, path, deps)
     : await route(req, deps);
   for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
@@ -189,6 +195,19 @@ async function voiceModelsRoute(req: Request, path: string, deps: SettingsHttpDe
   }
   lib.request(model);
   return Response.json(voiceModelsView(lib, deps.settings.get()), { status: 202 });
+}
+
+/**
+ * GET /settings/local-models?endpoint=<name>: the models a loopback endpoint from settings
+ * serves. Only endpoint NAMES from settings are accepted, never a URL.
+ */
+async function localModelsRoute(req: Request, url: URL, deps: SettingsHttpDeps): Promise<Response> {
+  if (!deps.tokenStore.verify(req.headers.get("authorization"))) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (req.method !== "GET") return Response.json({ error: "method_not_allowed" }, { status: 405 });
+  const endpoint = url.searchParams.get("endpoint") ?? "";
+  return Response.json(await listLocalModels(deps.settings.get(), endpoint, deps.localFetch));
 }
 
 function voiceModelsView(lib: VoiceModelLibrary, s: EngineSettings) {

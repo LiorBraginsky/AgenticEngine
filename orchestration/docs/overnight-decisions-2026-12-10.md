@@ -54,3 +54,25 @@ agent-confirmed: no frozen surface, no capability file, no settings schema chang
   2. Quit the daemon (`kill` it 6 times so the supervisor gives up, or run without it), ask
      something with the palette hidden: "Engine isn't running" appears; Restart Engine starts it.
   3. An MCP app card (weather example) still shows on its white frame with "via weather".
+
+## "Always allow" on the approval card (heavy lane, agent-chosen), PR 196
+
+Lior approved adding the button (2026-12-10 13:34, "додавати"). Spec
+`orchestration/docs/specs/approval-always-allow.md`, `status: accepted-by-agent`; a fresh-agent
+pre-mortem raised 2 blockers, both folded into the spec (save only after the call ran; ADR-0022
+§5 reconciliation).
+
+- **What it does:** runs the call exactly like Allow once, and only if it ran saves `auto` for
+  that ONE tool of that connector, in the existing per-tool override that Settings → Connectors
+  writes. A tool that answers with an error (isError) saves nothing. No new kind of stored data. Never turns `off` into `auto`; a re-created connector or a
+  failed write saves nothing. A spoken "yes" stays allow-once.
+- **ADR-0022 §5:** a user-set `auto` is a standing approval for that tool with any arguments,
+  until revoked (D5 already allowed it from Settings); §5's per-item approval holds for every
+  other tool.
+- **Deviation from the board:** Allow once stays the primary (rightmost) button; the board showed
+  Always allow as primary. The permanent choice should not be the default.
+- **Known limits:** a tool literally named `__proto__` loses its override on restart (the
+  connectors.json loader drops that key; fail-safe, it asks again). A turn already running keeps
+  its policy snapshot.
+- **Lior should check live:** Notion tool asks → Always allow → it runs; ask again → no card;
+  Settings → Connectors shows that tool as Auto; set Ask first → the card returns.

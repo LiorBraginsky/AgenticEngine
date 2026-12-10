@@ -224,12 +224,24 @@ export class ConnectorStore {
     return { ok: true, record: structuredClone(record) };
   }
 
+  /**
+   * Apply a PATCH (Settings) or an "Always allow" (one tool → auto). Tool keys are spread as OWN
+   * properties. If the file write fails, the in-memory record is put back and the error is
+   * rethrown, so memory and connectors.json never disagree.
+   */
   update(id: string, patch: PatchConnectorBody): ConnectorRecord | undefined {
     const c = this.connectors.find((x) => x.id === id);
     if (!c) return undefined;
+    const before = { enabled: c.enabled, tools: c.tools };
     if (patch.enabled !== undefined) c.enabled = patch.enabled;
     if (patch.tools) c.tools = { ...c.tools, ...patch.tools };
-    this.save();
+    try {
+      this.save();
+    } catch (err: unknown) {
+      c.enabled = before.enabled;
+      c.tools = before.tools;
+      throw err;
+    }
     return structuredClone(c);
   }
 

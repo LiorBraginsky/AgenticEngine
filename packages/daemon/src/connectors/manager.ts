@@ -606,6 +606,26 @@ export class ConnectorManager implements ConnectorToolPort {
   }
 
   /**
+   * "Always allow" (spec approval-always-allow.md): after the approved call ran, save `auto` for
+   * that ONE tool of that connector, the same override Settings → Connectors writes and revokes.
+   * Synchronous re-check right before the write: same record instance as the approval, and the
+   * user has not set the tool to `off` since (never `off` → `auto`). False ⇒ nothing saved.
+   */
+  allowAlways(a: PendingApproval): boolean {
+    const rec = this.store.get(a.connectorId);
+    if (!rec || a.connectorInstance === undefined || this.store.instanceOf(rec.id) !== a.connectorInstance) return false;
+    if (Object.hasOwn(rec.tools, a.toolName) && rec.tools[a.toolName] === "off") return false;
+    try {
+      this.store.update(rec.id, { tools: { [a.toolName]: "auto" } });
+    } catch (err: unknown) {
+      console.error("[connectors] could not save Always allow:", err instanceof Error ? err.message : String(err));
+      return false;
+    }
+    console.log(`[connectors] always allowed on the card: ${rec.id}/${a.toolName}`);
+    return true;
+  }
+
+  /**
    * Calls a tool after re-checking, NOW, that the connector exists and is enabled, the tool is
    * one of its tools, and its policy allows the call: `auto`, or also `ask` when `allowAsk`
    * (an explicit user approval); `off` never runs. Connecting and the call share `deadlineMs`.

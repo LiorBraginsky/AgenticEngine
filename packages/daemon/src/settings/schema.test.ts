@@ -7,6 +7,7 @@ test("defaults follow ADR-0022 and ADR-0020: speak first off, default voices, re
   expect(s.voice.stt).toBe("parakeet-tdt-0.6b-v3-uk");
   expect(s.voice.tts).toEqual({ uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" });
   expect(s.voice.replyLanguage).toBe("auto");
+  expect(s.voice.enabled).toBe(false); // voice stays off until turned on
   expect(s.models).toEqual({ brain: null, fast: null, memory: null });
   expect(s.agent).toBe("default");
 });

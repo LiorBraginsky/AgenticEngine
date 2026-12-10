@@ -113,7 +113,7 @@ export function formatErrorEnd(
  * when the loop's `replyText` is empty after the network call(s) complete
  * (e.g. a `stop_reason:"max_tokens"` truncation before any text was emitted).
  */
-const EMPTY_REPLY_FALLBACK_TEXT =
+export const EMPTY_REPLY_FALLBACK_TEXT =
   "I didn't get a reply together for that — could you try again?";
 
 /**
@@ -357,28 +357,37 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       //
       // review FIX 4: tool-capable turns get a larger budget (1024 vs 512) because
       // tool-call JSON shares it with the reply text.
+      const tapText = hooks?.onReplyText;
       try {
         for (;;) {
-          const res = await complete(model, {
-            system: systemPromptText,
-            // Prompt caching on the system prompt (R2). The tiny prompt is below the
-            // provider's cache minimum, so this is a documented no-op today.
-            cacheSystem: true,
-            messages: convo,
-            // review FIX 1 (BLOCKER): `tools` must stay declared for the ENTIRE turn once
-            // useTools is true (providers such as Anthropic 400 a convo holding tool calls with no `tools`).
-            // The forced-final round uses toolChoice "none" instead of dropping `tools`.
-            ...(useTools ? { tools: toolsParam } : {}),
-            ...(useTools && !requestTools ? { toolChoice: "none" as const } : {}),
-            maxTokens: useTools ? 1024 : 512,
-          });
+          const res = await complete(
+            model,
+            {
+              system: systemPromptText,
+              // Prompt caching on the system prompt (R2). The tiny prompt is below the
+              // provider's cache minimum, so this is a documented no-op today.
+              cacheSystem: true,
+              messages: convo,
+              // review FIX 1 (BLOCKER): `tools` must stay declared for the ENTIRE turn once
+              // useTools is true (providers such as Anthropic 400 a convo holding tool calls with no `tools`).
+              // The forced-final round uses toolChoice "none" instead of dropping `tools`.
+              ...(useTools ? { tools: toolsParam } : {}),
+              ...(useTools && !requestTools ? { toolChoice: "none" as const } : {}),
+              maxTokens: useTools ? 1024 : 512,
+            },
+            undefined,
+            tapText ? (delta) => tapText({ type: "delta", text: delta }) : undefined,
+          );
 
           if (!res.ok) {
             console.error(`[${opts.id}] model error:`, res.kind, res.detail);
+            tapText?.({ type: "done" });
             return fail(res.detail);
           }
 
-          if (!requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0) {
+          const lastRound = !requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0;
+          tapText?.({ type: "round_end", toolUse: !lastRound });
+          if (lastRound) {
             // review FIX 4 (residual): a `max_tokens` truncation mid-tool-generation can land
             // here with empty text; the empty-guard below is the minimal hardening.
             replyText = res.text;
@@ -451,8 +460,10 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       } catch (err: unknown) {
         // Never-throw port (gotcha #9): ModelClient streams never throw, so this is a backstop.
         console.error(`[${opts.id}] unexpected error:`, err instanceof Error ? `${err.name}: ${err.message}` : err);
+        tapText?.({ type: "done" });
         return fail("provider unavailable");
       }
+      tapText?.({ type: "done" });
 
       // review FIX 4: never ship an empty show_text bubble.
       if (!replyText) replyText = EMPTY_REPLY_FALLBACK_TEXT;

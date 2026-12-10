@@ -1,0 +1,131 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { resolve } from "node:path";
+import { ProcessVoiceWorker, VoiceWorkerError, resolveWorkerScript, type WorkerEvent } from "./worker-host.js";
+
+const FAKE_WORKER = resolve(import.meta.dir, "../../../voice-worker/voice_worker.py");
+const CFG = { stt: "parakeet-tdt-0.6b-v3-uk", tts: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } };
+
+const workers: ProcessVoiceWorker[] = [];
+afterEach(async () => {
+  await Promise.all(workers.splice(0).map((w) => w.dispose()));
+});
+
+function spawn(cmd: string[]): ProcessVoiceWorker {
+  const w = new ProcessVoiceWorker(cmd);
+  workers.push(w);
+  return w;
+}
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+describe("ProcessVoiceWorker", () => {
+  test("a missing executable is a typed worker_unavailable error, with the uv install hint for uv", () => {
+    expect(() => new ProcessVoiceWorker(["definitely-not-a-real-binary-7f3a"])).toThrow(VoiceWorkerError);
+    let err: unknown;
+    try {
+      workers.push(new ProcessVoiceWorker(["uv", "run", "--script", FAKE_WORKER], { path: "/nonexistent-dir" }));
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(VoiceWorkerError);
+    expect((err as VoiceWorkerError).code).toBe("worker_unavailable");
+    expect((err as VoiceWorkerError).message).toContain("brew install uv");
+  });
+
+  test("talks to the real worker in --fake mode: load once, vad, turn, stt, streamed tts", async () => {
+    const w = spawn(["python3", FAKE_WORKER, "--fake"]);
+    const events: WorkerEvent[] = [];
+    w.onEvent((e) => events.push(e));
+    await Promise.all([w.ensureLoaded(CFG), w.ensureLoaded(CFG)]);
+    await w.ensureLoaded(CFG); // already loaded: no second load request
+    const loading = events.filter((e) => e.ev === "loading").map((e) => (e as { model: string }).model);
+    expect(loading).toContain("parakeet-tdt-0.6b-v3-uk");
+    expect(new Set(loading).size).toBe(loading.length);
+
+    const loud = new Int16Array(1024 + 100).fill(5000);
+    expect(await w.vad(loud)).toEqual([0.9, 0.9]); // 100 samples kept by the worker
+    await w.vadReset();
+    expect(await w.vad(new Int16Array(512))).toEqual([0.05]);
+    expect(await w.turn(loud)).toBeGreaterThanOrEqual(0.9);
+    const stt = await w.stt(loud, "uk");
+    expect(stt.text.length).toBeGreaterThan(0);
+
+    let samples = 0;
+    const s = w.tts("Hello there.", "en", (pcm) => (samples += pcm.length));
+    await s.done;
+    expect(samples).toBeGreaterThan(0);
+  });
+
+  test("cancel resolves a running tts at once and later chunks are dropped", async () => {
+    const w = spawn(["python3", FAKE_WORKER, "--fake"]);
+    await w.ensureLoaded(CFG);
+    let chunks = 0;
+    const s = w.tts("x".repeat(4000), "en", () => {
+      chunks++;
+      if (chunks === 1) s.cancel();
+    });
+    await s.done;
+    const after = chunks;
+    await w.vad(new Int16Array(512)); // a later round trip: any stray chunk would have arrived
+    expect(chunks).toBe(after);
+  });
+
+  test("junk stdout lines are ignored; process exit rejects pending requests with worker_crashed", async () => {
+    const script = [
+      "import sys",
+      "print('not json', flush=True)",
+      "print('{\"no\":\"id\"}', flush=True)",
+      "sys.stdin.readline()",
+      "sys.exit(3)",
+    ].join("\n");
+    const w = spawn(["python3", "-c", script]);
+    const events: WorkerEvent[] = [];
+    w.onEvent((e) => events.push(e));
+    const err = await w.vad(new Int16Array(512)).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(VoiceWorkerError);
+    expect((err as VoiceWorkerError).code).toBe("worker_crashed");
+    expect(w.exited).toBe(true);
+    expect(events).toContainEqual({ ev: "exited" });
+    // a dead worker refuses new work right away
+    const again = await w.turn(new Int16Array(512)).catch((e: unknown) => e);
+    expect((again as VoiceWorkerError).code).toBe("worker_crashed");
+  });
+
+  test("dispose kills the process", async () => {
+    const w = spawn(["python3", FAKE_WORKER, "--fake"]);
+    const pid = w.pid!;
+    expect(pidAlive(pid)).toBe(true);
+    const pending = w.stt(new Int16Array(512), "").catch((e: unknown) => e);
+    await w.dispose();
+    expect(pidAlive(pid)).toBe(false);
+    expect(w.pid).toBeUndefined();
+    const err = await pending;
+    expect(["worker_stopped", "worker_crashed"]).toContain((err as VoiceWorkerError).code);
+  });
+});
+
+// Packaged app: the compiled daemon has no source tree, so the shell points it at the bundled
+// voice_worker.py with AGENTIC_VOICE_WORKER_SCRIPT.
+describe("resolveWorkerScript", () => {
+  test("AGENTIC_VOICE_WORKER_SCRIPT wins", () => {
+    expect(resolveWorkerScript({ AGENTIC_VOICE_WORKER_SCRIPT: "/App/Contents/Resources/voice-worker/voice_worker.py" }, "/x")).toBe(
+      "/App/Contents/Resources/voice-worker/voice_worker.py",
+    );
+  });
+  test("falls back to the repo's packages/voice-worker next to the daemon source", () => {
+    expect(resolveWorkerScript({}, "/repo/packages/daemon/src/voice")).toBe("/repo/packages/voice-worker/voice_worker.py");
+    expect(resolveWorkerScript({ AGENTIC_VOICE_WORKER_SCRIPT: "" }, "/repo/packages/daemon/src/voice")).toBe(
+      "/repo/packages/voice-worker/voice_worker.py",
+    );
+  });
+});

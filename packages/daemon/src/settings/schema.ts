@@ -94,6 +94,11 @@ export const EngineSettingsSchema = z
       .default({ ollama: { baseUrl: "http://127.0.0.1:11434/v1", profile: "ollama" } }),
     voice: z
       .object({
+        /**
+         * Voice conversation on or off (off until Lior's live Mac test signs it off). Read at daemon
+         * start as AGENTIC_VOICE=1; an AGENTIC_VOICE in the environment still wins.
+         */
+        enabled: z.boolean().default(false),
         stt: voiceId("stt").default(defaultStt()),
         /** One voice per reply language (ADR-0020 decision 3). */
         tts: TtsVoices.default({}),

@@ -1,0 +1,432 @@
+/**
+ * One voice session per `/voice` socket (spec voice-in-app-v1).
+ *
+ * Text frames are voice-wire JSON (invalid ones ignored); binary frames are mic PCM16 at 16 kHz.
+ * The session wires the socket to a TurnTaker (ears) and to the worker's tts (mouth). It never
+ * calls the brain: the overlay sends `user_turn.text` as an ordinary session_start on the main
+ * socket and sends the reply back here as `speak`.
+ *
+ * Privacy: no audio, transcript or reply text is logged.
+ */
+import {
+  parseClientMessage,
+  SPEECH_SAMPLE_RATE,
+  type ReplyLang,
+  type ServerMessage,
+  type SpokenLang,
+  type VoiceState,
+} from "@agentic/voice-wire";
+import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
+import { detectLang, MAX_SPOKEN_SENTENCES, SentenceStream, speakableSentences } from "./text.js";
+import { TurnTaker, type TakerState } from "./turn-taker.js";
+import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
+
+/** Voice model choice. A settings store will supply it later; until then DEFAULT_VOICE_SETTINGS. */
+export interface VoiceSettings {
+  stt: string;
+  tts: { uk: string; en: string; ru: string };
+  replyLang: ReplyLang;
+}
+
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
+  stt: "parakeet-tdt-0.6b-v3-uk",
+  tts: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" },
+  replyLang: "auto",
+};
+
+/** Largest mic frame accepted (≈ 2 s of 16 kHz PCM16). Bigger frames are dropped. */
+export const MAX_MIC_FRAME_BYTES = 64 * 1024;
+/** Speech is sent to the overlay in frames of at most 0.5 s. */
+const SPEECH_FRAME_SAMPLES = SPEECH_SAMPLE_RATE / 2;
+
+export interface VoiceSessionDeps {
+  send(msg: ServerMessage): void;
+  sendAudio(pcm: Uint8Array): void;
+  /** The shared worker (spawned on first need). Throws VoiceWorkerError when it cannot start. */
+  acquireWorker(): VoiceWorker;
+  settings(): VoiceSettings;
+  now?: () => number;
+  bargeIn?: boolean;
+  newId?: () => string;
+  /** The brain's reply text while it streams (turn_link): speech starts at the first sentence. */
+  replies?: ReplyTap;
+}
+
+type Phase = "off" | "loading" | "active" | "error";
+
+/**
+ * One spoken reply. Sentences are queued as they become known (streamed reply text, then the
+ * final `speak`); a single pump speaks them in order. `ended`: no more sentences will come.
+ */
+type SpeechJob = {
+  turnId: string;
+  cancelled: boolean;
+  stream: TtsStream | undefined;
+  queue: string[];
+  /** Every sentence queued so far (spoken or waiting), to skip repeats from the final text. */
+  said: string[];
+  ended: boolean;
+  wake: (() => void) | undefined;
+};
+
+/** A turn's streamed reply text, before (and while) it is spoken. */
+type ReplyLink = { turnId: string; splitter: SentenceStream; unsubscribe: () => void; dead: boolean };
+
+export class VoiceSession {
+  private readonly deps: VoiceSessionDeps;
+  private readonly now: () => number;
+  private phase: Phase = "off";
+  /** Bumped by stop/close: async work from an older start is dropped. */
+  private gen = 0;
+  private muted = false;
+  private replyLang: ReplyLang = "auto";
+  /** Language of the first user turn: the voice when reply_lang is auto. */
+  private sessionLang: SpokenLang | undefined;
+  private worker: VoiceWorker | undefined;
+  private offWorkerEvents: (() => void) | undefined;
+  private taker: TurnTaker | undefined;
+  private speech: SpeechJob | undefined;
+  private link: ReplyLink | undefined;
+  private playbackTimer: ReturnType<typeof setTimeout> | undefined;
+  private closed = false;
+
+  constructor(deps: VoiceSessionDeps) {
+    this.deps = deps;
+    this.now = deps.now ?? Date.now;
+  }
+
+  handleText(raw: string): void {
+    if (this.closed) return;
+    const msg = parseClientMessage(raw);
+    if (!msg) return; // unknown / malformed: ignored, like the main protocol
+    switch (msg.type) {
+      case "voice_start":
+        void this.start(msg.reply_lang);
+        return;
+      case "voice_stop":
+        this.stop();
+        this.sendState("idle");
+        return;
+      case "mute":
+        this.setMuted(msg.muted);
+        return;
+      case "turn_link":
+        this.linkReply(msg.turn_id, msg.client_session_id);
+        return;
+      case "speak":
+        this.speakFinal(msg.turn_id, msg.text);
+        return;
+      case "playback_stopped":
+        this.cancelSpeech();
+        this.taker?.stopPlayback();
+        this.schedulePlaybackTick();
+        return;
+    }
+  }
+
+  handleBinary(bytes: Uint8Array): void {
+    if (this.closed) return;
+    if (bytes.byteLength > MAX_MIC_FRAME_BYTES) {
+      console.error("[voice] mic frame too large, dropped:", bytes.byteLength, "bytes");
+      return;
+    }
+    if (this.phase !== "active" || this.muted || !this.taker) return;
+    this.taker.feed(bytesToPcm(bytes));
+  }
+
+  /** Socket closed: cancel everything. Safe to call twice. */
+  close(): void {
+    if (this.closed) return;
+    this.stop();
+    this.closed = true;
+  }
+
+  /**
+   * A newer voice session took the worker (one VAD stream per worker: e.g. the webview reloaded
+   * before the old socket's close arrived). This session ends; the overlay tears down on the error.
+   */
+  replaced(): void {
+    if (this.closed || this.phase === "off" || this.phase === "error") return;
+    this.wasReplaced = true;
+    this.fail(new Error("another voice session started"), "replaced");
+  }
+
+  private wasReplaced = false;
+
+  /** The TurnTaker, for tests that wait on it. */
+  get turnTaker(): TurnTaker | undefined {
+    return this.taker;
+  }
+
+  // ── lifecycle ────────────────────────────────────────────────────────
+
+  private async start(replyLang: ReplyLang): Promise<void> {
+    // The overlay's choice wins; "auto" from the overlay defers to the settings screen's choice.
+    this.replyLang = replyLang !== "auto" ? replyLang : this.deps.settings().replyLang;
+    if (this.phase === "loading" || this.phase === "active") return; // already on: reply_lang updated
+    const gen = ++this.gen;
+    this.phase = "loading";
+    const settings = this.deps.settings();
+    let worker: VoiceWorker;
+    try {
+      worker = this.deps.acquireWorker();
+    } catch (err) {
+      this.fail(err, "worker_unavailable");
+      return;
+    }
+    this.worker = worker;
+    this.offWorkerEvents?.();
+    this.offWorkerEvents = worker.onEvent((ev) => {
+      if (gen !== this.gen) return;
+      if (ev.ev === "loading" && this.phase === "loading") this.sendState("loading", ev.model);
+      if (ev.ev === "exited" && (this.phase === "active" || this.phase === "loading")) {
+        this.fail(new VoiceWorkerError("worker_crashed", "voice worker exited"), "worker_crashed");
+      }
+    });
+    this.sendState("loading", settings.stt);
+    const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts };
+    try {
+      await worker.ensureLoaded(cfg);
+    } catch (err) {
+      if (gen === this.gen) this.fail(err, "model_load_failed");
+      return;
+    }
+    if (gen !== this.gen || this.closed) return;
+    // Start from a clean Silero state: a previous owner may have left frames or state behind.
+    await worker.vadReset().catch(() => undefined);
+    if (gen !== this.gen || this.closed) return;
+    this.taker = new TurnTaker({
+      worker,
+      now: this.now,
+      bargeIn: this.deps.bargeIn ?? true,
+      ...(this.deps.newId ? { newId: this.deps.newId } : {}),
+      prior: () => this.sessionLang ?? (this.replyLang === "auto" ? "" : this.replyLang),
+      events: {
+        onState: (s) => this.onTakerState(s),
+        onUserTurn: (t) => {
+          this.sessionLang ??= t.lang;
+          this.deps.send({ type: "user_turn", turn_id: t.turnId, text: t.text, lang: t.lang });
+        },
+        onRetract: (id) => this.deps.send({ type: "turn_retracted", turn_id: id }),
+        onBargeIn: () => {
+          this.cancelSpeech();
+          this.unlink();
+          this.deps.send({ type: "barge_in" });
+        },
+        onError: (code, message) => this.fail(new Error(message), code),
+        onTurnError: (code, message) => {
+          console.error("[voice] turn dropped:", code);
+          this.deps.send({ type: "voice_error", code, message });
+        },
+      },
+    });
+    this.phase = "active";
+    if (this.muted) this.sendState("idle", "muted");
+    else this.sendState("listening");
+  }
+
+  /** voice_stop / close / error: cancel speech, drop the turn-taker, reset worker VAD state. */
+  private stop(): void {
+    this.gen++;
+    this.cancelSpeech();
+    this.unlink();
+    if (this.playbackTimer) clearTimeout(this.playbackTimer);
+    this.playbackTimer = undefined;
+    this.offWorkerEvents?.();
+    this.offWorkerEvents = undefined;
+    if (this.taker) {
+      this.taker.dispose();
+      this.taker = undefined;
+      // Clear the shared worker's Silero state for the next session (best effort), unless a newer
+      // session already owns that state: resetting it would cut that session's turn in half.
+      if (!this.wasReplaced && this.worker && !this.worker.exited) this.worker.vadReset().catch(() => undefined);
+    }
+    this.worker = undefined;
+    this.phase = "off";
+  }
+
+  private setMuted(muted: boolean): void {
+    if (this.muted === muted) return;
+    this.muted = muted;
+    if (this.phase !== "active") return;
+    if (muted) {
+      this.taker?.reset();
+      this.sendState("idle", "muted");
+    } else {
+      this.sendState(this.taker?.state ?? "listening");
+    }
+  }
+
+  private fail(err: unknown, fallback: string): void {
+    const code = err instanceof VoiceWorkerError && err.code !== "worker_error" && err.code !== "worker_timeout" ? err.code : fallback;
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("[voice] session error:", code, message);
+    this.deps.send({ type: "voice_error", code, message });
+    this.stop();
+    this.phase = "error";
+    this.sendState("error", code);
+  }
+
+  // ── speech ───────────────────────────────────────────────────────────
+
+  /**
+   * The overlay sent this turn's brain session to the daemon: follow its reply text and start
+   * speaking at the first finished sentence. A newer link replaces an older one.
+   */
+  private linkReply(turnId: string, clientSessionId: string): void {
+    const replies = this.deps.replies;
+    if (!replies || this.phase !== "active") return;
+    this.unlink();
+    const link: ReplyLink = { turnId, splitter: new SentenceStream(), unsubscribe: () => undefined, dead: false };
+    this.link = link;
+    link.unsubscribe = replies.subscribe(clientSessionId, (ev) => this.onReplyText(link, ev));
+  }
+
+  private onReplyText(link: ReplyLink, ev: ReplyTextEvent): void {
+    if (link.dead || this.link !== link) return;
+    const sentences =
+      ev.type === "delta" ? link.splitter.push(ev.text) : ev.type === "round_end" ? link.splitter.endRound() : [];
+    if (ev.type === "done") {
+      this.unlink(); // the final `speak` ends the job
+      return;
+    }
+    if (sentences.length === 0) return;
+    const job = this.speech?.turnId === link.turnId ? this.speech : this.startJob(link.turnId);
+    if (!job) {
+      this.unlink(); // retracted or superseded: this reply is never spoken
+      return;
+    }
+    this.enqueue(job, sentences);
+  }
+
+  private unlink(): void {
+    const link = this.link;
+    if (!link) return;
+    link.dead = true;
+    link.unsubscribe();
+    this.link = undefined;
+  }
+
+  /** The whole reply (overlay `speak`): speak what the stream has not said yet, then finish. */
+  private speakFinal(turnId: string, text: string): void {
+    if (this.link?.turnId === turnId) this.unlink();
+    let job: SpeechJob | undefined = this.speech?.turnId === turnId ? this.speech : undefined;
+    if (!job) {
+      job = this.startJob(turnId);
+      if (!job) return;
+    }
+    const room = MAX_SPOKEN_SENTENCES - job.said.length;
+    // Compare letters and digits only: the stream and the final text can differ in markup.
+    const said = new Set(job.said.map(speechKey));
+    const rest = speakableSentences(text).filter((s) => !said.has(speechKey(s)));
+    this.enqueue(job, rest.slice(0, Math.max(0, room)));
+    job.ended = true;
+    job.wake?.();
+  }
+
+  /** Starts speaking a turn's reply, or undefined if that turn may not speak (unknown, retracted, interrupted). */
+  private startJob(turnId: string): SpeechJob | undefined {
+    const taker = this.taker;
+    const worker = this.worker;
+    if (this.phase !== "active" || !taker || !worker) return undefined;
+    if (!taker.beginReply(turnId)) return undefined;
+    this.cancelSpeech();
+    const job: SpeechJob = { turnId, cancelled: false, stream: undefined, queue: [], said: [], ended: false, wake: undefined };
+    this.speech = job;
+    void this.pump(job, taker, worker);
+    return job;
+  }
+
+  private enqueue(job: SpeechJob, sentences: string[]): void {
+    if (job.cancelled || job.ended || sentences.length === 0) return;
+    job.queue.push(...sentences);
+    job.said.push(...sentences);
+    job.wake?.();
+  }
+
+  private async pump(job: SpeechJob, taker: TurnTaker, worker: VoiceWorker): Promise<void> {
+    let lang: SpokenLang | undefined;
+    try {
+      for (;;) {
+        while (job.queue.length === 0 && !job.ended && !job.cancelled) {
+          await new Promise<void>((r) => (job.wake = r));
+          job.wake = undefined;
+        }
+        if (job.cancelled) break;
+        const sentence = job.queue.shift();
+        if (sentence === undefined) break; // ended and drained
+        if (!lang) {
+          lang = this.replyLang !== "auto" ? this.replyLang : (this.sessionLang ?? detectLang(sentence));
+          this.deps.send({ type: "speak_started", turn_id: job.turnId, lang });
+        }
+        job.stream = worker.tts(sentence, lang, (pcm) => {
+          if (job.cancelled || this.closed) return;
+          for (let i = 0; i < pcm.length; i += SPEECH_FRAME_SAMPLES) {
+            const part = pcm.subarray(i, i + SPEECH_FRAME_SAMPLES);
+            this.deps.sendAudio(new Uint8Array(part.buffer, part.byteOffset, part.byteLength));
+          }
+          taker.addPlayback(pcm.length);
+          this.schedulePlaybackTick();
+        });
+        await job.stream.done;
+      }
+    } catch (err) {
+      if (!job.cancelled && !this.closed) {
+        const message = err instanceof Error ? err.message : String(err);
+        console.error("[voice] tts failed:", message);
+        this.deps.send({ type: "voice_error", code: "tts_failed", message });
+      }
+    } finally {
+      job.cancelled = true; // a late sentence for a failed job is dropped
+      if (this.speech === job) this.speech = undefined;
+      if (!this.closed) {
+        taker.endReply(job.turnId);
+        this.deps.send({ type: "speak_done", turn_id: job.turnId });
+        this.schedulePlaybackTick();
+      }
+    }
+  }
+
+  private cancelSpeech(): void {
+    const job = this.speech;
+    if (!job) return;
+    // A cancelled reply must not restart from later streamed text.
+    if (this.link?.turnId === job.turnId) this.unlink();
+    job.cancelled = true;
+    job.stream?.cancel();
+    job.wake?.();
+    this.speech = undefined;
+  }
+
+  /** One timer: wake when playback should be over so the state goes speaking → listening. */
+  private schedulePlaybackTick(): void {
+    if (this.playbackTimer) clearTimeout(this.playbackTimer);
+    this.playbackTimer = undefined;
+    const taker = this.taker;
+    if (!taker || this.closed) return;
+    const wait = taker.playbackEndsAt - this.now();
+    if (wait <= 0) {
+      taker.tick();
+      return;
+    }
+    this.playbackTimer = setTimeout(() => {
+      this.playbackTimer = undefined;
+      taker.tick();
+    }, wait + 1);
+  }
+
+  private onTakerState(s: TakerState): void {
+    if (this.phase !== "active" || this.muted) return;
+    this.sendState(s);
+  }
+
+  private sendState(state: VoiceState, detail?: string): void {
+    if (this.closed) return;
+    this.deps.send(detail === undefined ? { type: "voice_state", state } : { type: "voice_state", state, detail });
+  }
+}
+
+/** A sentence's identity for dedupe: lower-case letters and digits, nothing else. */
+function speechKey(s: string): string {
+  return s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}

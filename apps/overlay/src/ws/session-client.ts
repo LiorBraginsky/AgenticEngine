@@ -90,9 +90,10 @@ export interface RunSessionOptions {
    * Fired right after session_start is sent — frontend-only in-flight signal
    * for the thinking loader. NOT a wire event; NOT a protocol change.
    * The loader should be shown from this callback and replaced when the first
-   * onToolCall or onShowText arrives.
+   * onToolCall or onShowText arrives. `clientSessionId` is the turn's correlation id (voice uses
+   * it to follow the reply's text in the daemon while it streams).
    */
-  onSessionStart?: () => void;
+  onSessionStart?: (clientSessionId: string) => void;
   /**
    * How long (ms) to wait for the daemon to send the first tool_call after
    * session_start is sent.  Defaults to DEFAULT_HANDSHAKE_TIMEOUT_MS (30s).

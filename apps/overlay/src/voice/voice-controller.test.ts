@@ -1,0 +1,326 @@
+import { test, expect } from "bun:test";
+import type { ClientMessage } from "@agentic/voice-wire";
+import { makeFakeSocket } from "./fake-voice-socket.js";
+import { encodePcm16LE } from "./pcm.js";
+import {
+  VoiceController,
+  type MicCaptureLike,
+  type SpeechPlayerLike,
+  type VoiceIndicatorState,
+} from "./voice-controller.js";
+
+/** Drains pending promise callbacks (no timers involved). */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+}
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+class FakeCapture implements MicCaptureLike {
+  stopped = false;
+  onFrame: ((f: Int16Array) => void) | undefined;
+  readonly ready = deferred<void>();
+  start(onFrame: (f: Int16Array) => void): Promise<void> {
+    this.onFrame = onFrame;
+    return this.ready.promise;
+  }
+  stop(): void {
+    this.stopped = true;
+  }
+}
+
+class FakePlayer implements SpeechPlayerLike {
+  chunks: number[][] = [];
+  flushes = 0;
+  closed = false;
+  enqueue(pcm: Int16Array): void {
+    this.chunks.push(Array.from(pcm));
+  }
+  flush(): void {
+    this.flushes += 1;
+  }
+  close(): void {
+    this.closed = true;
+  }
+}
+
+function setup(opts: { brain?: (text: string, onSent?: (clientSessionId: string) => void) => Promise<string | undefined> } = {}) {
+  const fake = makeFakeSocket();
+  const captures: FakeCapture[] = [];
+  const players: FakePlayer[] = [];
+  const states: { state: VoiceIndicatorState; detail?: string }[] = [];
+  const brainCalls: string[] = [];
+  const brainReplies: ReturnType<typeof deferred<string | undefined>>[] = [];
+  const ctl = new VoiceController({
+    socketFactory: () => fake.ws,
+    token: "test-token",
+    createCapture: () => {
+      const c = new FakeCapture();
+      captures.push(c);
+      return c;
+    },
+    createPlayer: () => {
+      const p = new FakePlayer();
+      players.push(p);
+      return p;
+    },
+    askBrain:
+      opts.brain ??
+      ((text) => {
+        brainCalls.push(text);
+        const d = deferred<string | undefined>();
+        brainReplies.push(d);
+        return d.promise;
+      }),
+    onState: (state, detail) => states.push(detail === undefined ? { state } : { state, detail }),
+  });
+  const server = (msg: object) => fake.fire("message", { data: JSON.stringify(msg) });
+  const speaks = () => fake.json().filter((m): m is Extract<ClientMessage, { type: "speak" }> => m?.type === "speak");
+  return { fake, ctl, captures, players, states, brainCalls, brainReplies, server, speaks };
+}
+
+const turn = (id: string, text = `said ${id}`) => ({ type: "user_turn", turn_id: id, text, lang: "uk" });
+
+test("start: opens the socket, sends voice_start with the reply language, opens the mic and streams frames", () => {
+  const t = setup();
+  t.ctl.start("en");
+  expect(t.ctl.active).toBe(true);
+  expect(t.states[0]?.state).toBe("loading");
+  t.fake.fire("open");
+  expect(t.fake.json()).toEqual([{ type: "voice_start", reply_lang: "en" }]);
+  expect(t.captures).toHaveLength(1);
+  t.captures[0]!.onFrame!(Int16Array.from([3, 4]));
+  expect(t.fake.binary().map((b) => Array.from(new Int16Array(b)))).toEqual([[3, 4]]);
+});
+
+test("voice_state drives the indicator; voice_error shows the error text", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server({ type: "voice_state", state: "listening" });
+  t.server({ type: "voice_state", state: "loading", detail: "parakeet" });
+  t.server({ type: "voice_error", code: "worker_crashed", message: "worker died" });
+  expect(t.states.slice(1)).toEqual([
+    { state: "listening" },
+    { state: "loading", detail: "parakeet" },
+    { state: "error", detail: "worker died" },
+  ]);
+});
+
+test("user_turn → askBrain(text) → speak{turn_id, text}", async () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server(turn("t1", "яка погода"));
+  expect(t.brainCalls).toEqual(["яка погода"]);
+  t.brainReplies[0]!.resolve("Сонячно.");
+  await settle();
+  expect(t.speaks()).toEqual([{ type: "speak", turn_id: "t1", text: "Сонячно." }]);
+});
+
+test("as soon as the turn is sent to the brain, turn_link tells the daemon which reply to follow", async () => {
+  const t = setup({
+    brain: (_text, onSent) => {
+      onSent?.("cid-1");
+      return Promise.resolve("Done.");
+    },
+  });
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server(turn("t1"));
+  await settle();
+  const msgs = t.fake.json().filter((m) => m?.type === "turn_link" || m?.type === "speak");
+  expect(msgs).toEqual([
+    { type: "turn_link", turn_id: "t1", client_session_id: "cid-1" },
+    { type: "speak", turn_id: "t1", text: "Done." },
+  ]);
+});
+
+test("a turn retracted before it reached the brain sends no turn_link", async () => {
+  let sent: ((cid: string) => void) | undefined;
+  const t = setup({
+    brain: (_text, onSent) => {
+      sent = onSent;
+      return new Promise(() => undefined);
+    },
+  });
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server(turn("t1"));
+  t.server({ type: "turn_retracted", turn_id: "t1" });
+  sent?.("cid-1");
+  await settle();
+  expect(t.fake.json().filter((m) => m?.type === "turn_link")).toEqual([]);
+});
+
+test("a brain turn with no text reply still closes the daemon turn with an empty speak", async () => {
+  const t = setup({ brain: async () => undefined });
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server(turn("t1"));
+  await settle();
+  expect(t.speaks()).toEqual([{ type: "speak", turn_id: "t1", text: "" }]);
+});
+
+test("a turn retracted while the brain is thinking is never spoken", async () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server(turn("t1"));
+  t.server({ type: "turn_retracted", turn_id: "t1" });
+  t.brainReplies[0]!.resolve("late answer");
+  await settle();
+  expect(t.speaks()).toEqual([]);
+});
+
+test("stop() while the brain is thinking: nothing is spoken; mic, player and socket are closed", async () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server(turn("t1"));
+  t.ctl.stop();
+  expect(t.ctl.active).toBe(false);
+  expect(t.captures[0]!.stopped).toBe(true);
+  expect(t.players[0]!.closed).toBe(true);
+  expect(t.fake.closed).toBe(true);
+  expect(t.fake.json().at(-1)).toEqual({ type: "voice_stop" });
+  expect(t.states.at(-1)).toEqual({ state: "idle" });
+  t.brainReplies[0]!.resolve("too late");
+  await settle();
+  expect(t.speaks()).toEqual([]);
+});
+
+test("one brain turn at a time: turns arriving meanwhile queue the newest only", async () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server(turn("t1"));
+  t.server(turn("t2"));
+  t.server(turn("t3"));
+  expect(t.brainCalls).toEqual(["said t1"]);
+  t.brainReplies[0]!.resolve("a1");
+  await settle();
+  expect(t.brainCalls).toEqual(["said t1", "said t3"]);
+  t.brainReplies[1]!.resolve("a3");
+  await settle();
+  expect(t.speaks().map((s) => [s.turn_id, s.text])).toEqual([["t1", "a1"], ["t3", "a3"]]);
+});
+
+test("retracting the queued turn drops it before it reaches the brain", async () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server(turn("t1"));
+  t.server(turn("t2"));
+  t.server({ type: "turn_retracted", turn_id: "t2" });
+  t.brainReplies[0]!.resolve("a1");
+  await settle();
+  expect(t.brainCalls).toEqual(["said t1"]);
+});
+
+test("speech audio is played; barge_in flushes, reports playback_stopped, drops in-transit audio until speak_started", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  const audio = (s: number[]) => t.fake.fire("message", { data: encodePcm16LE(Int16Array.from(s)) });
+  audio([1, 2]);
+  expect(t.players[0]!.chunks).toEqual([[1, 2]]);
+  t.server({ type: "barge_in" });
+  expect(t.players[0]!.flushes).toBe(1);
+  expect(t.fake.json().at(-1)).toEqual({ type: "playback_stopped" });
+  audio([9, 9]); // still in transit from the interrupted reply
+  expect(t.players[0]!.chunks).toEqual([[1, 2]]);
+  t.server({ type: "speak_started", turn_id: "t2", lang: "uk" });
+  audio([5]);
+  expect(t.players[0]!.chunks).toEqual([[1, 2], [5]]);
+});
+
+test("setMuted(true) stops the mic at once and tells the daemon; unmute reopens it", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.ctl.setMuted(true);
+  expect(t.captures[0]!.stopped).toBe(true);
+  expect(t.fake.json().at(-1)).toEqual({ type: "mute", muted: true });
+  expect(t.states.at(-1)).toEqual({ state: "muted" });
+  // Frames from the stopped capture are not sent; daemon state does not override "muted".
+  t.captures[0]!.onFrame!(Int16Array.from([1]));
+  t.server({ type: "voice_state", state: "listening" });
+  expect(t.fake.binary()).toEqual([]);
+  expect(t.states.at(-1)).toEqual({ state: "muted" });
+
+  t.ctl.setMuted(false);
+  expect(t.fake.json().at(-1)).toEqual({ type: "mute", muted: false });
+  expect(t.captures).toHaveLength(2);
+  expect(t.captures[1]!.stopped).toBe(false);
+});
+
+test("starting while muted never opens the mic", () => {
+  const t = setup();
+  t.ctl.setMuted(true);
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  expect(t.captures).toHaveLength(0);
+  expect(t.fake.json()).toEqual([{ type: "voice_start", reply_lang: "auto" }, { type: "mute", muted: true }]);
+  expect(t.states.at(-1)).toEqual({ state: "muted" });
+});
+
+test("a capture that finishes opening after stop() is closed immediately", async () => {
+  const t = setup();
+  t.ctl.start("auto");
+  const cap = t.captures[0]!;
+  t.ctl.stop();
+  cap.stopped = false; // observe the late close separately from teardown's
+  cap.ready.resolve();
+  await settle();
+  expect(cap.stopped).toBe(true);
+});
+
+test("mic permission denied → error state and the session ends", async () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.captures[0]!.ready.reject(new Error("NotAllowedError"));
+  await settle();
+  expect(t.ctl.active).toBe(false);
+  expect(t.fake.closed).toBe(true);
+  expect(t.states.at(-1)).toEqual({ state: "error", detail: "Microphone unavailable: NotAllowedError" });
+});
+
+test("the daemon closing the socket ends the session with an error", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.fake.fire("close");
+  expect(t.ctl.active).toBe(false);
+  expect(t.captures[0]!.stopped).toBe(true);
+  expect(t.states.at(-1)).toEqual({ state: "error", detail: "Voice connection lost" });
+});
+
+test("a fatal daemon error (voice_state error) closes the mic and ends the session", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server({ type: "voice_error", code: "worker_crashed", message: "voice worker exited" });
+  expect(t.ctl.active).toBe(true); // voice_error alone is not fatal (e.g. tts_failed)
+  t.server({ type: "voice_state", state: "error", detail: "worker_crashed" });
+  expect(t.ctl.active).toBe(false);
+  expect(t.captures[0]!.stopped).toBe(true);
+  expect(t.states.at(-1)).toEqual({ state: "error", detail: "worker_crashed" });
+});
+
+test("unmute restores the daemon's last state instead of claiming 'listening'", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.ctl.setMuted(true);
+  t.server({ type: "voice_state", state: "loading", detail: "holos-uk" });
+  expect(t.states.at(-1)).toEqual({ state: "muted" });
+  t.ctl.setMuted(false);
+  expect(t.states.at(-1)).toEqual({ state: "loading", detail: "holos-uk" });
+});

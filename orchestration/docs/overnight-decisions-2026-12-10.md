@@ -121,3 +121,21 @@ backup is in `~/agentic-engine-backup-2026-12-10`).
   `models/`; Notion has to be connected again; Claude still works with the saved key; `ps aux |
   grep -i agentic` shows no leftover voice worker or MCP server. The Rust unit tests do not run in
   CI (cargo check only).
+
+## L1 behavioural e2e in `bun test` (light lane, agent-chosen)
+
+- **Decision:** a new workspace package `packages/e2e` runs the real daemon (own process, throwaway
+  HOME and data dir, `LLM_PROVIDER=mock`) and the real overlay build in headless Chromium, with only
+  the Tauri shell stood in for (an init script that records every `invoke` and routes events between
+  windows). It lives in plain `*.test.ts`, so the required check `CI / Lint · typecheck · test ·
+  build` runs it on every PR with no workflow change. 5 scenarios replay today's live bugs (turn end
+  to end, New conversation never silent, shortcut recorder with keys on the document, Voice only keeps
+  ⌘⇧Space, saved key offered, Reset Engine two-step). Reverting the recorder fix or the busy note
+  makes them fail (checked by hand).
+- **No fixed ports:** the browser context serves `http://localhost:1420` from the build and proxies
+  `127.0.0.1:7777` (HTTP and WebSocket) to the daemon's ephemeral port, sending the daemon's token and
+  the dev Origin. So it runs next to a live Engine. The daemon's token/Origin gates are unchanged.
+- **New dependency:** `playwright-core` 1.63.0 (Apache-2.0, Microsoft), dev only, no browser
+  download: it drives the runner's Google Chrome (`E2E_CHROMIUM_PATH` overrides).
+- **Still unproven (needs the Mac shell, L2/L3):** global hotkey registration (hotkeys.rs), the
+  wipe in reset.rs, WKWebView-only behaviour, voice.

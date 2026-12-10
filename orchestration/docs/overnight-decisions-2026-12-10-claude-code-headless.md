@@ -97,3 +97,7 @@ actions** (before: every prompt was denied); merge waits for that.
 ### PR 201, round 7 should-fixes (head after 6786705)
 - A deadline timer now runs from `ask()` itself (answer window + 45 s for speaking), so a stalled TTS stream can't leave a question pending and block every later prompt.
 - The property test's alphabet now includes the reserved words (space, flag, dot, double, slash, dash), so it checks that refusing them is what keeps speech one-to-one.
+
+### Settings: Claude Code project folder (light lane, agent-chosen)
+- Settings → General → "Claude Code · Project folder" edits `claudeCode.folder` (empty = Engine's own workspace). Text field, not a native folder picker: a picker needs the Tauri dialog plugin and a wider capability, left for later. The daemon already validates the path and refuses /, home and above home at session start; read per start, so no restart.
+- Unproven on Mac: the field in the real Settings window, and that a new folder is used on the next "Talk to Claude Code".

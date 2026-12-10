@@ -47,6 +47,8 @@ export interface EngineSettings {
   hotkeys?: Record<HotkeyId, string>;
   /** Absent from an older engine (then both hotkeys are bound). */
   usage?: UsageMode;
+  /** Talking to Claude Code by voice. Absent from an older engine. */
+  claudeCode?: { folder: string | null };
   proactivity: {
     remember: Permission;
     prepare: Permission;

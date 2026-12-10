@@ -188,3 +188,13 @@ code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: va
 .qs-choice-title { font-weight: 600; }
 #quick-setup-root .row { display: flex; gap: 8px; margin-top: 8px; }
 #quick-setup-root input[type="password"], #quick-setup-root select { width: 100%; margin-top: 6px; }
+
+/* Keyboard shortcuts (sections-shortcuts.ts): a key-cap button that records the next key press. */
+.hotkey {
+  min-width: 96px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+.hotkey.recording { outline: 2px solid var(--accent); outline-offset: 1px; letter-spacing: normal; }
+.hotkey-row .hint.error:empty { display: none; }
+.hotkey-row .hint.error { color: #d9534f; }

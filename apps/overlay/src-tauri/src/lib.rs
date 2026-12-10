@@ -1,14 +1,9 @@
-// FLAG: .parse::<Shortcut>() relies on FromStr for "CommandOrControl+Shift+Space".
-// Verified per Tauri v2 docs (v2.tauri.app/plugin/global-shortcut/) — the
-// cross-platform accelerator string is the canonical form. If cargo build fails
-// with "the trait `FromStr` is not implemented for `Shortcut`", fall back to the
-// Modifiers variant (see plan Step 3c FLAG-IF-UNSURE note) and report to Lior.
-
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
+mod hotkeys;
 mod login_item;
 mod sidecar;
 
@@ -28,13 +23,7 @@ struct MuteItem(std::sync::Mutex<Option<CheckMenuItem<tauri::Wry>>>);
 
 /// voice: global push-to-mute. Control+Option+M on macOS (Ctrl+Alt+M elsewhere): rarely taken
 /// by other apps, "M" for mute. It does exactly what the tray item does.
-const MUTE_SHORTCUT: &str = "Control+Alt+M";
-
-/// voice: quick voice. Option+Shift+Space on macOS (Alt+Shift+Space elsewhere): next to the
-/// palette's Cmd+Shift+Space, and not Control+Option+Space, which macOS uses to switch the
-/// keyboard input source. The main window becomes a small top-right pill and a voice
-/// conversation starts; pressing it again ends it (src/voice/quick-voice.ts owns the logic).
-const VOICE_SHORTCUT: &str = "Alt+Shift+Space";
+const MUTE_SHORTCUT: &str = hotkeys::RESERVED;
 
 /// One place that sets the mute state: the tray click passes the item's new check state, the
 /// hotkey passes None (toggle). The webview gets "voice-mute" (bool) and closes or reopens the mic.
@@ -209,6 +198,7 @@ pub fn run() {
         .manage(VoiceMute::default()) // voice: tray mute state (see voice_muted)
         .manage(MuteItem::default())
         .manage(PillMode::default())
+        .manage(hotkeys::Hotkeys::default())
         .manage(sidecar::Sidecar::default())
         // Demo-1 fix (cluster 1): the memory window's native x must HIDE, not DESTROY, so
         // "Open Memory…" can re-show the SAME webview every time (a destroyed window makes
@@ -229,21 +219,19 @@ pub fn run() {
 
             #[cfg(desktop)]
             {
-                let shortcut: Shortcut = "CommandOrControl+Shift+Space"
-                    .parse()
-                    .expect("valid accelerator string");
-                let trigger = shortcut.clone();
+                // Palette and quick-voice hotkeys come from settings.json (hotkeys.rs): defaults
+                // Cmd+Shift+Space and Option+Shift+Space (not Control+Option+Space, which macOS
+                // uses to switch the keyboard input source).
                 let mute_shortcut: Shortcut = MUTE_SHORTCUT.parse().expect("valid accelerator string");
-                let mute_trigger = mute_shortcut.clone();
-                let voice_shortcut: Shortcut = VOICE_SHORTCUT.parse().expect("valid accelerator string");
-                let voice_trigger = voice_shortcut.clone();
+                let mute_trigger = mute_shortcut;
                 app.handle().plugin(
                     tauri_plugin_global_shortcut::Builder::new()
                         .with_handler(move |app, sc, event| {
                             if event.state() != ShortcutState::Pressed {
                                 return;
                             }
-                            if sc == &trigger {
+                            let which = hotkeys::which(app, sc);
+                            if which == Some(hotkeys::Which::Palette) {
                                 // Toggle, like a launcher: the hotkey opens the palette, and
                                 // pressing it again while it has focus hides it.
                                 if let Some(win) = app.get_webview_window("main") {
@@ -271,21 +259,21 @@ pub fn run() {
                                 }
                             } else if sc == &mute_trigger {
                                 set_voice_mute(app, None);
-                            } else if sc == &voice_trigger {
+                            } else if which == Some(hotkeys::Which::Voice) {
                                 // No show/focus here: the webview sizes and shows the pill itself.
                                 let _ = app.emit_to("main", "voice-hotkey", ());
                             }
                         })
                         .build(),
                 )?;
-                app.global_shortcut().register(shortcut)?;
+                // Mute first: hotkeys.rs never gives its combo away (hotkeys::RESERVED).
                 // Another app may own the mute combo: the tray item still works, so do not fail.
                 if let Err(e) = app.global_shortcut().register(mute_shortcut) {
                     eprintln!("[voice] mute shortcut {MUTE_SHORTCUT} not registered: {e}");
                 }
-                // Same for quick voice: the palette's mic button still starts voice.
-                if let Err(e) = app.global_shortcut().register(voice_shortcut) {
-                    eprintln!("[voice] quick voice shortcut {VOICE_SHORTCUT} not registered: {e}");
+                let status = hotkeys::apply(app.handle());
+                if status.palette.is_some() || status.voice.is_some() {
+                    eprintln!("[hotkeys] not all hotkeys are in use: {status:?}");
                 }
             }
 
@@ -384,6 +372,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            hotkeys::apply_hotkeys,
             hide_panel,
             open_window,
             read_auth_token,

@@ -32,7 +32,7 @@ export function createPillView(host: HTMLElement, pref: PresencePref, onStop: ()
   stop.type = "button";
   stop.className = "vp-stop";
   stop.setAttribute("aria-label", "End voice");
-  stop.title = "End voice (⌥⇧Space)";
+  stop.title = "End voice";
   stop.textContent = "×";
   stop.addEventListener("click", onStop);
   el.append(presenceHost, mic, label, stop);

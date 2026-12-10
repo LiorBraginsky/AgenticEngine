@@ -10,6 +10,7 @@ export function sampleView(): SettingsView {
       endpoints: { ollama: { baseUrl: "http://127.0.0.1:11434/v1", profile: "ollama" } },
       voice: { enabled: false, stt: "parakeet-tdt-0.6b-v3-uk", tts: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" }, replyLanguage: "auto" },
       presence: { mode: "orb", character: "ember" },
+      hotkeys: { palette: "CommandOrControl+Shift+Space", voice: "Alt+Shift+Space" },
       proactivity: { remember: "armed", prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" } },
     },
     status: {

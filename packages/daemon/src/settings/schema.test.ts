@@ -69,3 +69,29 @@ test("parseSettings never throws on junk", () => {
     expect(parseSettings(junk).ok).toBe(false);
   }
 });
+
+test("hotkeys default to ⌘⇧Space (palette) and ⌥⇧Space (voice); an older file gets them", () => {
+  expect(defaultSettings().hotkeys).toEqual({ palette: "CommandOrControl+Shift+Space", voice: "Alt+Shift+Space" });
+  const r = parseSettings({ voice: { replyLanguage: "uk" } });
+  expect(r.ok && r.value.hotkeys.voice).toBe("Alt+Shift+Space");
+});
+
+test("hotkeys: canonical accelerators with a real modifier only", () => {
+  for (const ok of ["CommandOrControl+K", "Control+Alt+Shift+F5", "Alt+Space", "CommandOrControl+Shift+Period", "Alt+Up"]) {
+    expect(parseSettings({ hotkeys: { voice: ok } }).ok).toBe(true);
+  }
+  // Shift alone or no modifier would take ordinary typing; wrong order or unknown keys are not canonical.
+  for (const bad of ["Space", "Shift+A", "Shift+Alt+Space", "Alt+Ä", "Alt+", "Alt+Space+K", "alt+space", "Alt+Space; rm"]) {
+    expect(parseSettings({ hotkeys: { voice: bad } }).ok).toBe(false);
+  }
+});
+
+test("hotkeys: the palette and voice keys must differ", () => {
+  const r = parseSettings({ hotkeys: { palette: "Alt+Shift+Space", voice: "Alt+Shift+Space" } });
+  expect(r).toEqual({ ok: false, issues: ["hotkeys.voice: the voice hotkey must differ from the palette hotkey"] });
+});
+
+test("hotkeys: ⌃⌥M stays the mute hotkey", () => {
+  const r = parseSettings({ hotkeys: { voice: "Control+Alt+M" } });
+  expect(r).toEqual({ ok: false, issues: ["hotkeys.voice: ⌃⌥M is the mute-microphone hotkey"] });
+});

@@ -1,0 +1,72 @@
+import { afterEach, expect, test } from "bun:test";
+import { shortcutsSection, RECORDING_TEXT } from "./sections-shortcuts.js";
+import { sampleView } from "./fixtures.test-util.js";
+import type { EngineSettings } from "./types.js";
+import type { Callbacks, UiState } from "./ui-types.js";
+
+let host: HTMLElement | null = null;
+afterEach(() => { host?.remove(); host = null; });
+
+function mount(draft: EngineSettings, notes: UiState["hotkeyNotes"] = {}) {
+  const ui: UiState = { conn: "connected", saving: false, dirty: false, issues: [], saved: false, keyNotes: {}, hotkeyNotes: notes };
+  const edits: EngineSettings[] = [];
+  const cb: Callbacks = {
+    edit: (m) => { const d = structuredClone(draft); m(d); edits.push(d); },
+    save: () => undefined, revert: () => undefined, copy: () => undefined, storeKey: () => undefined,
+  };
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  host.appendChild(shortcutsSection(draft, ui, cb));
+  const button = (id: string) => host!.querySelector<HTMLButtonElement>(`[data-hotkey=${id}]`)!;
+  const press = (id: string, init: KeyboardEventInit) => button(id).dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+  return { edits, button, press, host };
+}
+
+test("shows both shortcuts with Mac symbols", () => {
+  const m = mount(sampleView().settings);
+  expect(m.button("palette").textContent).toBe("⌘⇧Space");
+  expect(m.button("voice").textContent).toBe("⌥⇧Space");
+});
+
+test("click, then press keys: the new shortcut goes into the draft", () => {
+  const m = mount(sampleView().settings);
+  m.button("voice").click();
+  expect(m.button("voice").textContent).toBe(RECORDING_TEXT);
+  m.press("voice", { code: "ShiftLeft", shiftKey: true }); // still holding modifiers
+  expect(m.edits).toHaveLength(0);
+  m.press("voice", { code: "KeyJ", altKey: true, shiftKey: true });
+  expect(m.edits.at(-1)?.hotkeys).toEqual({ palette: "CommandOrControl+Shift+Space", voice: "Alt+Shift+J" });
+});
+
+test("a key without ⌘/⌃/⌥ is refused with a reason; Escape cancels", () => {
+  const m = mount(sampleView().settings);
+  m.button("palette").click();
+  m.press("palette", { code: "KeyA", shiftKey: true });
+  expect(m.edits).toHaveLength(0);
+  expect(m.host.querySelector("[data-hotkey-problem=palette]")?.textContent).toBe("Hold ⌘, ⌃ or ⌥ with the key.");
+  m.press("palette", { code: "Escape" });
+  expect(m.button("palette").textContent).toBe("⌘⇧Space");
+});
+
+test("keys are ignored until the shortcut is clicked", () => {
+  const m = mount(sampleView().settings);
+  m.press("voice", { code: "KeyJ", altKey: true });
+  expect(m.edits).toHaveLength(0);
+});
+
+test("a changed shortcut offers a reset to its default", () => {
+  const s = sampleView().settings;
+  s.hotkeys = { palette: "CommandOrControl+Shift+Space", voice: "Alt+J" };
+  const m = mount(s);
+  expect(m.host.querySelector("[data-hotkey-reset=palette]")).toBeNull();
+  m.host.querySelector<HTMLButtonElement>("[data-hotkey-reset=voice]")!.click();
+  expect(m.edits.at(-1)?.hotkeys?.voice).toBe("Alt+Shift+Space");
+});
+
+test("an older engine without hotkeys shows the defaults; the app's note is shown", () => {
+  const s = sampleView().settings;
+  delete s.hotkeys;
+  const m = mount(s, { voice: "Another app uses ⌥⇧Space." });
+  expect(m.button("voice").textContent).toBe("⌥⇧Space");
+  expect(m.host.querySelector("[data-hotkey-problem=voice]")?.textContent).toBe("Another app uses ⌥⇧Space.");
+});

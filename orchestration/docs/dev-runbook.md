@@ -189,6 +189,15 @@ open apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
 3. `⌘⇧Space`, ask something, get an answer.
 4. Tray → Quit. `lsof` is empty again.
 5. Crash case: open the app, `pkill -9 overlay`; within ~2 s `agentic-daemon` is gone too.
+6. Daemon crash: with the app open, `pkill -9 agentic-daemon`; within ~3 s a new one listens
+   (tray ○ then ●). Each restart keeps the crashed run's log as `daemon.log.1`. It gives up
+   after 5 failures in 2 minutes (the last one is in `daemon.log`). A daemon that exits cleanly
+   (exit 0, e.g. `kill` without `-9`) is left stopped.
+7. Tray → Open at Login (off by default): checking it writes
+   `~/Library/LaunchAgents/com.agentic.overlay.login.plist`, unchecking deletes it. Log out and
+   back in to see it start. macOS may show a "Background item added" notice. Not offered when
+   the app runs from a disk image or a translocated copy (move it to /Applications first); if
+   the app moves, the next launch updates the agent's path.
 
 Quit can take a few seconds (up to 10) when the last conversation is still being distilled
 into memory: the app waits for it. After a crash, the old daemon needs ~2 s to notice and stops

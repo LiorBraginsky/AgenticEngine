@@ -18,7 +18,7 @@
  */
 import type { ChatGPTAccessToken } from "../adapters/chatgpt.js";
 import { acquireLock, type Lock } from "./file-lock.js";
-import type { KeychainItem } from "./oauth-item-store.js";
+import { KEYCHAIN_NOT_READABLE, type KeychainItem } from "./oauth-item-store.js";
 import { accessIsFresh, decodeRecord, encodeRecord, type ChatGPTRecord } from "./record.js";
 import { postTokenGrant, refreshGrant, type TokenResult } from "./token-endpoint.js";
 
@@ -26,6 +26,7 @@ const NOT_SIGNED_IN = "not signed in to ChatGPT; run chatgpt-sign-in";
 const UNREADABLE = "ChatGPT sign-in could not be read from the Keychain";
 const BUSY = "ChatGPT sign-in is being renewed by another process; try again";
 const NOT_SAVED = "renewed ChatGPT sign-in could not be saved; run chatgpt-sign-in again";
+const NOT_SAVED_LOCKED = "renewed ChatGPT sign-in could not be saved: the Keychain item is not readable; allow access in Keychain Access, then run chatgpt-sign-in again";
 const CANCELLED = "request cancelled while the ChatGPT sign-in was renewed";
 
 /**
@@ -101,17 +102,19 @@ export function createChatGPTTokenSource(deps: TokenSourceDeps): ChatGPTAccessTo
       ...(t.scope ? { scopes: t.scope.split(" ").filter(Boolean) } : {}),
       savedAt: now(),
     };
-    // Under a held lock nobody else writes, so a failed re-read is a Keychain hiccup, not a
-    // conflict: try once more, then write anyway (the old refresh token is already spent).
+    // Under a held lock nobody else writes, so an UNREADABLE re-read is a Keychain hiccup, not
+    // a conflict: try once more, then write anyway (the old refresh token is already spent).
+    // A record that is now missing or undecodable was removed by hand: that removal stands.
     let before = load();
-    if (!before.ok && lock.stillHeld()) before = load();
+    if (!before.ok && before.detail === UNREADABLE && lock.stillHeld()) before = load();
+    if (!before.ok && before.detail !== UNREADABLE) return before;
     const conflict = !lock.stillHeld() || (before.ok && before.record.refresh !== current.record.refresh);
     if (conflict) {
       // Someone else wrote meanwhile (took the lock over, or signed in anew): theirs stands.
       return before.ok && accessIsFresh(before.record, now()) ? use(before.record) : { ok: false, detail: BUSY };
     }
     const w = await deps.item.write(encodeRecord(next));
-    if (!w.ok) return { ok: false, detail: NOT_SAVED };
+    if (!w.ok) return { ok: false, detail: w.detail === KEYCHAIN_NOT_READABLE ? NOT_SAVED_LOCKED : NOT_SAVED };
     return use(next);
   }
 

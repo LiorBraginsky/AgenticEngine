@@ -11,6 +11,8 @@
   <body>
     <main>
       <h1>Settings</h1>
+      <!-- Mounted once by settings.ts, like the panels below. -->
+      <section id="quick-setup-root" class="card" aria-label="Quick setup" hidden></section>
       <div id="settings-root"></div>
       <!-- Mounted once by settings.ts; kept outside settings-root, which re-renders on every edit. -->
       <section id="voice-models-root" class="card" aria-label="Voice models" hidden></section>

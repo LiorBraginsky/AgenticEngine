@@ -9,7 +9,7 @@ interface Req { method: string; path: string; body: unknown; auth: string | null
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
-function fakeEngine(opts: { local?: () => Response; key?: () => Response; putStatus?: number } = {}) {
+function fakeEngine(opts: { local?: () => Response; key?: () => Response; putStatus?: number; restartRequired?: boolean } = {}) {
   const reqs: Req[] = [];
   let view: SettingsView = sampleView();
   const fetchFn: SettingsApiDeps["fetchFn"] = async (url, init) => {
@@ -21,7 +21,7 @@ function fakeEngine(opts: { local?: () => Response; key?: () => Response; putSta
     if (u.pathname === "/settings/key") return (opts.key ?? (() => json(200, view)))();
     if (method === "PUT") {
       if (opts.putStatus === 400) return json(400, { error: "invalid", issues: ["models.brain: bad"] });
-      view = { ...view, settings: body as EngineSettings, status: { ...view.status, restartRequired: true } };
+      view = { ...view, settings: body as EngineSettings, status: { ...view.status, restartRequired: opts.restartRequired ?? false } };
       return json(200, view);
     }
     return json(200, view);
@@ -106,8 +106,20 @@ test("local: lists pulled models; using one points every role at it and turns th
   expect(put.models).toEqual({ brain: "openai-compat:qwen3:8b@ollama", fast: "openai-compat:qwen3:8b@ollama", memory: "openai-compat:qwen3:8b@ollama" });
   expect(put.voice).toEqual(sampleView().settings.voice); // nothing else changed
   expect(host.querySelector('[data-note="done"]')?.textContent).toBe("✓ Engine thinks with On this Mac: qwen3:8b.");
-  expect(host.textContent).toContain("Restart the engine");
-  expect(done).toEqual([{ choice: "local", brain: "openai-compat:qwen3:8b@ollama", restartRequired: true }]);
+  // The engine switches at once (no restart, Lior 2026-12-10).
+  expect(host.querySelector('[data-note="live"]')?.textContent).toBe("In use now, no restart needed.");
+  expect(host.textContent).not.toContain("quit it");
+  expect(done).toEqual([{ choice: "local", brain: "openai-compat:qwen3:8b@ollama", restartRequired: false }]);
+});
+
+test("local: if the engine reports the change is not in use yet, the card says how to restart", async () => {
+  const e = fakeEngine({ restartRequired: true });
+  mount(e.api);
+  await click('[data-choice="local"]');
+  host.querySelector<HTMLSelectElement>('[name="local-model"]')!.value = "qwen3:8b";
+  await click('[data-action="use-local"]');
+  expect(host.querySelector('[data-note="live"]')).toBeNull();
+  expect(host.textContent).toContain("quit it from the menu bar icon and open it again");
 });
 
 test("local: Ollama not running → install hint and Check again; no models → the pull command", async () => {

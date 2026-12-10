@@ -82,6 +82,11 @@ export interface Palette {
   refresh(): void;
 }
 
+/** Shown in the empty chat after "New conversation". */
+export const NEW_CONVERSATION_NOTE = "New conversation. Type a question and press ↵.";
+/** Shown when "New conversation" is asked for while an answer is still on its way. */
+export const NEW_CONVERSATION_BUSY_NOTE = "Engine is still answering. Start a new conversation when this answer is in.";
+
 export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   const log = new ConversationLog();
   let view: PaletteView = "root";
@@ -160,11 +165,30 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     else deps.onCommand(c.id);
   }
 
-  /** Not while a request runs: its answer would land in the fresh conversation. */
+  /**
+   * Start fresh and SHOW it (Lior's live test: from the command list it used to change
+   * nothing visible): an empty chat with a note, ready to type into. Not while a request
+   * runs (its answer would land in the fresh conversation): then say so instead.
+   */
   function newConversation(): void {
-    if (deps.busy()) return;
+    if (deps.busy()) {
+      showNote(NEW_CONVERSATION_BUSY_NOTE);
+      return;
+    }
     reset();
-    deps.onCommand("new");
+    deps.onCommand("new"); // main.ts may call reset() again; the note comes after it
+    showNote(NEW_CONVERSATION_NOTE);
+  }
+
+  function showNote(text: string): void {
+    noteText = text;
+    errorText = undefined;
+    view = "chat";
+    input.value = "";
+    closeActions();
+    render();
+    announce(text);
+    input.focus();
   }
 
   function ask(): void {

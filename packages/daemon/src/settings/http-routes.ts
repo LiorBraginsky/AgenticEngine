@@ -35,8 +35,8 @@ export interface SettingsHttpDeps {
   keyStatus: (name: ApiKeyName) => KeyState;
   /** What the boot-time settings layer did (env wins over settings). */
   bootLayer: LayerResult;
-  /** The settings the running daemon was started with. */
-  bootSettings: EngineSettings;
+  /** The settings the running engine uses now (saved settings apply live). */
+  appliedSettings: () => EngineSettings;
   /** The env the model layer reads (for "running now"). */
   env: Record<string, string | undefined>;
   /**
@@ -44,6 +44,8 @@ export interface SettingsHttpDeps {
    * Absent: key entry is off and POST /settings/key answers 404.
    */
   setKey?: (name: ApiKeyName, value: string) => Promise<SetResult>;
+  /** Called after a key was stored, so a model that was missing it can use it at once. */
+  onKeyStored?: () => void;
   /** Voice model library (installed state, downloads). Absent: the routes answer 404. */
   voiceModels?: VoiceModelLibrary;
   /** fetch for GET /settings/local-models (loopback endpoints only); tests inject one. */
@@ -167,6 +169,11 @@ async function keyRoute(req: Request, deps: SettingsHttpDeps): Promise<Response>
     return Response.json({ error: "not_stored", detail: "the Keychain did not accept the key" }, { status: 422 });
   }
   console.log(`[settings] stored ${name.name} in the Keychain`);
+  try {
+    deps.onKeyStored?.();
+  } catch (err: unknown) {
+    console.error("[settings] applying the new key failed:", err instanceof Error ? err.message : String(err));
+  }
   return Response.json(view(deps));
 }
 
@@ -260,13 +267,13 @@ function view(deps: SettingsHttpDeps) {
   // Names the environment overrides do not change what runs, so they never need a restart.
   const effective = (x: EngineSettings): string =>
     JSON.stringify(Object.entries(settingsToEnv(x)).filter(([k]) => !deps.bootLayer.overriddenByEnv.includes(k)));
-  const changedSinceBoot = effective(settings) !== effective(deps.bootSettings);
+  const notApplied = effective(settings) !== effective(deps.appliedSettings());
   return {
     settings,
     status: {
       loadError: deps.settings.loadError,
-      /** Model, endpoint and agent changes apply after the engine restarts. */
-      restartRequired: changedSinceBoot,
+      /** Saved settings the running engine does not use yet (they normally apply at once). */
+      restartRequired: notApplied,
       overriddenByEnv: deps.bootLayer.overriddenByEnv,
       /** The agent the running daemon answers with (LLM_PROVIDER; unset means mock). */
       runningAgent: deps.env["LLM_PROVIDER"] || "mock",

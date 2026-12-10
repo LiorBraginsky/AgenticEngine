@@ -24,7 +24,9 @@ beforeAll(async () => {
   process.env.LLM_PROVIDER = "mock";
   process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
   const { startDaemon } = await import("../index.js");
+  // Its own env copy: saved settings update the daemon's env live, never this process's.
   server = startDaemon(0, undefined, undefined, null, {
+    env: { ...process.env },
     keyStatus: (name) => {
       keyCalls.push(name);
       return name === "ANTHROPIC_API_KEY" ? "present" : "missing";
@@ -94,7 +96,7 @@ test("PUT non-JSON → 400 bad_json; PUT without token → 401", async () => {
   expect(noTok.status).toBe(401);
 });
 
-test("PUT valid settings: saved to disk; a model change flags restartRequired; live fields do not", async () => {
+test("PUT valid settings: saved to disk; a model change applies at once (no restart needed)", async () => {
   const live = await fetch(url(), {
     method: "PUT",
     headers: auth(),
@@ -112,7 +114,11 @@ test("PUT valid settings: saved to disk; a model change flags restartRequired; l
   expect(res.status).toBe(200);
   const body = (await res.json()) as { settings: { models: { brain: string } }; status: { restartRequired: boolean } };
   expect(body.settings.models.brain).toBe("openai-compat:qwen3:8b@ollama");
-  expect(body.status.restartRequired).toBe(true);
+  // Lior, 2026-12-10: model changes must not need a restart.
+  expect(body.status.restartRequired).toBe(false);
+  expect((body.status as unknown as { running: Record<string, { ref: string | null }> }).running["brain"]?.ref).toBe(
+    "openai-compat:qwen3:8b@ollama",
+  );
   const onDisk = JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8")) as { voice: { replyLanguage: string } };
   expect(onDisk.voice.replyLanguage).toBe("uk");
 });
@@ -161,7 +167,7 @@ test("Host guard: a rebinding Host header → 403 (handler called directly)", as
       tokenStore,
       keyStatus: () => "missing",
       bootLayer: { applied: [], overriddenByEnv: [] },
-      bootSettings: settings.get(),
+      appliedSettings: () => settings.get(),
       env: {},
     });
     expect(res.status).toBe(403);

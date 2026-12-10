@@ -63,3 +63,36 @@ export function applySettingsUnderEnv(s: EngineSettings, env: Record<string, str
   }
   return { applied, overriddenByEnv };
 }
+
+/** The env as it was before the boot layer: `env` without the names settings filled. */
+export function envBeforeSettings(env: Record<string, string | undefined>, boot: LayerResult): Record<string, string | undefined> {
+  const base = { ...env };
+  for (const k of boot.applied) delete base[k];
+  return base;
+}
+
+/**
+ * Apply saved settings to the running env (no restart). Names the environment set itself
+ * (`base`, the env before the boot layer) keep winning; every other name the old or new
+ * settings stand for follows `next`, and a name `next` no longer sets is removed.
+ * Mutates `env`; returns the names whose value changed.
+ */
+export function relayerSettings(
+  next: EngineSettings,
+  prev: EngineSettings,
+  base: Record<string, string | undefined>,
+  env: Record<string, string | undefined>,
+): string[] {
+  const target = { ...base };
+  applySettingsUnderEnv(next, target);
+  const names = new Set([...Object.keys(settingsToEnv(prev)), ...Object.keys(settingsToEnv(next))]);
+  const changed: string[] = [];
+  for (const k of names) {
+    const v = target[k];
+    if (env[k] === v) continue;
+    if (v === undefined) delete env[k];
+    else env[k] = v;
+    changed.push(k);
+  }
+  return changed;
+}

@@ -7,7 +7,7 @@
  *   - Sign in with ChatGPT (your plan): sign-in runs in Terminal (S2c `chatgpt-sign-in` opens
  *     the browser); the card shows the command, then points the roles at `chatgpt:<model>`.
  * Every write is the daemon's own validation path (PUT /settings on the latest copy), so the
- * card cannot store anything the full form could not. Model changes apply after a restart.
+ * card cannot store anything the full form could not. Model changes apply at once.
  *
  * Self-contained: Settings mounts it at the top ("Quick setup"); the widget's onboarding ends
  * by opening Settings focused on it. DOM via createElement + textContent only.
@@ -138,7 +138,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       const models = rolesFor(choice, latest.view.catalog.providers, localModel);
       // Every vendor but Claude must name a model: all-null would silently mean Claude.
       if (choice !== "anthropic" && models.brain === null) {
-        return go({ kind: "error", text: "The engine offers no model for this choice. Pick one in Models below." });
+        return go({ kind: "error", text: "The engine offers no model for this choice. Pick one in the Models tab." });
       }
       const next: EngineSettings = structuredClone(latest.view.settings);
       next.agent = "llm";
@@ -193,7 +193,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       return b;
     };
     return [
-      h("p", { className: "hint", text: "Pick where Engine's thinking runs. You can change it anytime in Models below." }),
+      h("p", { className: "hint", text: "Pick where Engine's thinking runs. You can change it anytime in the Models tab." }),
       h("div", { className: "qs-choices" }, [
         opt("local", "On this Mac (Ollama)", "Free and private. Needs Ollama and a model pulled.", () => void checkLocal()),
         opt("anthropic", "Claude (API key)", "Best answers. Pay per use with your Anthropic key.", () => go({ kind: "key", vendor: "anthropic" })),
@@ -225,7 +225,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     }
     if (result.models.length === 0 && result.skipped > 0) {
       return [
-        h("p", { className: "warn", attrs: { "data-note": "local" }, text: "Ollama's models have names Engine can't use. Pick a model in Models below." }),
+        h("p", { className: "warn", attrs: { "data-note": "local" }, text: "Ollama's models have names Engine can't use. Pick a model in the Models tab." }),
         h("div", { className: "row" }, [again, back]),
       ];
     }
@@ -280,7 +280,9 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     const what = r.choice === "local" ? `On this Mac: ${r.brain?.replace(/^openai-compat:/, "").replace(/@.*$/, "") ?? ""}` : VENDOR_LABEL[r.choice];
     return [
       h("p", { className: "vm-ok", attrs: { "data-note": "done" }, text: `✓ Engine thinks with ${what}.` }),
-      r.restartRequired ? h("p", { className: "warn", text: "Restart the engine to apply it (menu bar icon → Quit, then open it again)." }) : null,
+      r.restartRequired
+        ? h("p", { className: "warn", text: "Engine could not switch yet: quit it from the menu bar icon and open it again." })
+        : h("p", { className: "hint", attrs: { "data-note": "live" }, text: "In use now, no restart needed." }),
       button("Change", () => go({ kind: "choose" }), "secondary"),
     ].filter((n): n is NonNullable<typeof n> => n !== null);
   }

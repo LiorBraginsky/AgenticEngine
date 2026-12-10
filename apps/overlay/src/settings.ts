@@ -13,6 +13,7 @@ import { EV_PRESENCE_PREF } from "./presence/events.js";
 import { mountConnectorsPanel } from "./connectors/panel.js";
 import { mountVoiceModelsPanel } from "./settings/voice-models-panel.js";
 import { mountProviderSetup } from "./settings/provider-setup.js";
+import { mountTabs } from "./settings/tabs.js";
 
 /** Emitted (e.g. by onboarding's last step) to bring a section of Settings into view. */
 export const EV_SETTINGS_FOCUS = "settings://focus";
@@ -22,6 +23,9 @@ const BASE_URL = "http://127.0.0.1:7777";
 async function main(): Promise<void> {
   const root = document.getElementById("settings-root");
   if (root === null) return;
+  const mainEl = document.querySelector("main");
+  const nav = document.getElementById("settings-tabs");
+  const tabs = mainEl && nav ? mountTabs(nav, mainEl, { storage: localStorage }) : null;
   const noToken = (): void =>
     render(root, null, null, { conn: "no-token", saving: false, dirty: false, issues: [], saved: false, keyNotes: {} }, {
       edit: () => undefined, save: () => undefined, revert: () => undefined, copy: () => undefined, storeKey: () => undefined,
@@ -64,6 +68,7 @@ async function main(): Promise<void> {
       })
     : null;
   const focusQuickSetup = (): void => {
+    tabs?.select("general");
     quick?.reset();
     quickRoot?.scrollIntoView({ block: "start" });
   };

@@ -27,7 +27,8 @@ import { ConnectorManager } from "./connectors/manager.js";
 import { createKeychainConnectorSecrets } from "./connectors/secrets.js";
 import { handleConnectorsHttp, openLinkMacOS, type OpenLinkFn } from "./connectors/http-routes.js";
 import { SettingsStore } from "./settings/store.js";
-import { applySettingsUnderEnv, type LayerResult } from "./settings/env-layer.js";
+import { applySettingsUnderEnv, envBeforeSettings, relayerSettings, type LayerResult } from "./settings/env-layer.js";
+import { SwappableMemoryProvider } from "./memory/swappable-memory-provider.js";
 import { handleSettingsHttp, isSettingsPath, type KeyState } from "./settings/http-routes.js";
 import { uvDownloader, VoiceModelLibrary } from "./settings/voice-models.js";
 import { resolveSecret, type ApiKeyName } from "./secrets/cloud-secrets.js";
@@ -62,6 +63,8 @@ export interface DaemonOptions {
   settings?: SettingsStore;
   /** What applySettingsUnderEnv did at boot. */
   bootLayer?: LayerResult;
+  /** The env the model layer reads and saved settings update live. Default Bun.env. */
+  env?: Record<string, string | undefined>;
   /** Keychain status seam for tests. */
   keyStatus?: (name: ApiKeyName) => KeyState;
   /** Keychain writer seam for tests; production uses SecretStore.set (macOS only). */
@@ -185,11 +188,16 @@ export function startDaemon(
   const connectorManager =
     opts.connectors?.manager ?? new ConnectorManager({ store: connectorStore, port: () => boundPort });
   const connectorsDeps = { tokenStore, store: connectorStore, manager: connectorManager, openLink: opts.openLink ?? openLinkMacOS };
-  const activeProvider = provider ?? buildInjector(undefined, { memoryActionPort, connectorToolPort: connectorManager });
+  const env = opts.env ?? Bun.env;
+  // Rebuilt when saved settings change the agent or a model (see the settings subscription).
+  const buildProvider = (): AgentProvider =>
+    provider ?? buildInjector(env, { memoryActionPort, connectorToolPort: connectorManager });
+  let activeProvider = buildProvider();
   // ADR-0019 §3: a capability, not a provider id.
-  const memoryActionsActive = activeProvider.supportsMemoryActions === true;
+  let memoryActionsActive = activeProvider.supportsMemoryActions === true;
   // memoryProvider? — additive test/harness injection seam (mirrors provider?); production uses buildMemoryProvider().
-  const memProvider = memoryProvider ?? buildMemoryProvider();
+  // Swappable: a memory-role change in Settings replaces the distiller without a restart.
+  const memProvider = new SwappableMemoryProvider(memoryProvider ?? buildMemoryProvider({ env }));
   const hook = new ConsolidationHook(store);
   const { whenIdle } = registerDistiller(hook, store, memProvider, scanner);
   const lifecycle = new ThreadLifecycle(store, gate, memProvider, whenIdle);
@@ -198,13 +206,24 @@ export function startDaemon(
   const memoryDeps = { hatch, store, tokenStore, isThreadLive };
   const settingsStore = opts.settings ?? new SettingsStore(dataDir);
   const secretStore = createSecretStore();
+  const bootLayer = opts.bootLayer ?? { applied: [], overriddenByEnv: [] };
+  /** The settings the running engine uses (updated live on every save). */
+  let appliedSettings = settingsStore.get();
+  /** Rebuild what reads the model config: the brain (agent, tools) and the memory role. */
+  const rebuildModels = (): void => {
+    activeProvider = buildProvider();
+    memoryActionsActive = activeProvider.supportsMemoryActions === true;
+    if (!memoryProvider) memProvider.swap(buildMemoryProvider({ env }));
+  };
   const settingsDeps = {
     settings: settingsStore,
     tokenStore,
     keyStatus: opts.keyStatus ?? keychainStatus,
-    bootLayer: opts.bootLayer ?? { applied: [], overriddenByEnv: [] },
-    bootSettings: settingsStore.get(),
-    env: Bun.env,
+    bootLayer,
+    appliedSettings: () => appliedSettings,
+    env,
+    // A new key may be the one the running model was missing: build the clients again.
+    onKeyStored: rebuildModels,
     // Key entry writes the Keychain, so it exists only where the Keychain does.
     setKey: opts.setKey ?? (process.platform === "darwin" ? (n: ApiKeyName, v: string) => secretStore.set(n, v) : undefined),
     // The voice models run on Apple silicon only, so downloads are offered only on macOS.
@@ -220,7 +239,7 @@ export function startDaemon(
   // voice-in-app-v1: `/voice` sockets (same token + Origin gates) are handled by the VoiceHub.
   // Models and reply language come from the settings store (read on each voice_start).
   const replyTap = new ReplyTap();
-  const voiceOpts = voiceHubOptionsFromEnv();
+  const voiceOpts = voiceHubOptionsFromEnv(env);
   const voiceHub = new VoiceHub({
     ...voiceOpts,
     replies: replyTap,
@@ -231,6 +250,19 @@ export function startDaemon(
   });
   // voice latency: load the voice models at start instead of on the first mic click.
   if (voiceHub.enabled && voiceOpts.prewarm) void voiceHub.prewarm();
+
+  // Saved settings apply at once, no restart: the env names the model layer reads follow the
+  // new settings (names the environment set itself keep winning), then the brain and the
+  // memory role are built again. A turn already running finishes on the model it started with.
+  const baseEnv = envBeforeSettings(env, bootLayer);
+  const unsubscribeSettings = settingsStore.subscribe((next, prev) => {
+    appliedSettings = next;
+    const changed = relayerSettings(next, prev, baseEnv, env);
+    if (changed.length === 0) return;
+    if (changed.some((k) => k !== "AGENTIC_VOICE")) rebuildModels();
+    voiceHub.setEnabled(env["AGENTIC_VOICE"] === "1");
+    console.log(`[settings] applied without a restart: ${changed.join(", ")}`);
+  });
   /** Dismiss batches started by socket closes and not yet settled (see server.stop). */
   const pendingDismisses = new Set<Promise<unknown>>();
 
@@ -316,6 +348,9 @@ export function startDaemon(
         if (!REDUCER_INPUT_TYPES.has(msg.type)) return; // session_ack/tool_call/session_end inbound = no-op
 
         const inbound = msg as ProviderInput;
+        // The provider this turn runs on, even if Settings swap it while the turn awaits.
+        const turnProvider = activeProvider;
+        const turnMemoryActions = memoryActionsActive;
 
         // Resolve the durable thread for THIS turn BEFORE the provider runs.
         // session_start → from inbound.thread_id (or mint). Later turns →
@@ -356,13 +391,13 @@ export function startDaemon(
           // injected this turn (never raw DB rows, never LLM-echoed ids — D3a/D3b).
           let priorMessages = begin.priorMessages;
           let memoryActionSlice: MemoryTurnSlice | undefined;
-          if (memoryActionsActive && begin.injectedFactIds.length > 0) {
+          if (turnMemoryActions && begin.injectedFactIds.length > 0) {
             const n = begin.injectedFactIds.length;
             priorMessages = priorMessages.map((m, idx) =>
               idx < n ? { ...m, content: withRememberedIndex(m.content, idx + 1) } : m,
             );
             memoryActionSlice = { threadId: turnThreadId, ordinalMap: buildOrdinalMap(begin.injectedFactIds) };
-          } else if (memoryActionsActive) {
+          } else if (turnMemoryActions) {
             // remember-with-no-target still needs a threadId for provenance.
             memoryActionSlice = { threadId: turnThreadId, ordinalMap: new Map() };
           }
@@ -420,7 +455,7 @@ export function startDaemon(
         // The provider acks a session_start before its model call (overlay turn timer).
         // voice: the reply text streams to the voice session (speak the first sentence early).
         const tapId = inbound.type === "session_start" ? inbound.client_session_id : undefined;
-        const result = await activeProvider.advance(priorState, inbound, {
+        const result = await turnProvider.advance(priorState, inbound, {
           emitEarly: (env) => send(ws, env, false),
           ...(tapId && voiceHub.enabled ? { onReplyText: (ev: ReplyTextEvent) => replyTap.publish(tapId, ev) } : {}),
           ...(turnThreadId !== undefined && inbound.type === "session_start" ? { threadId: turnThreadId } : {}),
@@ -531,6 +566,7 @@ export function startDaemon(
   const rawStop = server.stop.bind(server);
   server.stop = async (closeActiveConnections?: boolean): Promise<void> => {
     embeddingDrain.stop();
+    unsubscribeSettings();
     voiceHub.stop(); // voice-in-app-v1: close voice sessions, kill the worker
     replyTap.clear();
     // Phase 3a D2: kill every connector child / close every MCP session with the daemon.

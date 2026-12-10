@@ -8,9 +8,9 @@
  * Engine never touches Claude credentials: the binary signs in through Anthropic's own flow.
  * Privacy: no turn text, result text or stderr is logged; only exit codes and the session id.
  */
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, isAbsolute, join } from "node:path";
+import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import { MAX_BRIDGE_TEXT } from "./wire.js";
 
@@ -50,12 +50,14 @@ export interface HeadlessOptions {
 
 // ── stream-json output (untrusted: parsed, unknown lines ignored) ─────────
 
-const InitLine = z.object({ type: z.literal("system"), subtype: z.literal("init"), session_id: z.string().min(1).max(200) });
+/** A session id goes back on the command line (`--resume`): never let it read as a flag. */
+const SessionId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/);
+const InitLine = z.object({ type: z.literal("system"), subtype: z.literal("init"), session_id: SessionId });
 const ResultLine = z.object({
   type: z.literal("result"),
   is_error: z.boolean().optional(),
   result: z.string().optional(),
-  session_id: z.string().min(1).max(200).optional(),
+  session_id: SessionId.optional(),
 });
 
 export type ParsedLine = { kind: "init"; sessionId: string } | { kind: "result"; text: string; error: boolean; sessionId?: string } | undefined;
@@ -119,7 +121,8 @@ export function childEnv(env: Record<string, string | undefined>): Record<string
   }
   const home = env.HOME ?? homedir();
   const path = [...userBinDirs(home), ...(env.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin").split(delimiter)];
-  out.PATH = [...new Set(path.filter((d) => d.length > 0))].join(delimiter);
+  // Relative entries ("." or "bin") would let the working folder shadow real tools.
+  out.PATH = [...new Set(path.filter((d) => isAbsolute(d)))].join(delimiter);
   out.HOME = home;
   return out;
 }
@@ -168,7 +171,8 @@ export class HeadlessClaudeCode {
     if (!proc) return false;
     try {
       proc.stdin.write(userLine(text));
-      void proc.stdin.flush?.();
+      // A child that died between turns rejects the flush (EPIPE); its exit is reported by onExit.
+      void Promise.resolve(proc.stdin.flush?.()).catch(() => undefined);
     } catch {
       return false;
     }
@@ -205,8 +209,14 @@ export class HeadlessClaudeCode {
       this.log(`[claude-code] workspace folder unavailable: ${(err as Error).message}`);
       return undefined;
     }
-    if (!existsSync(cwd)) {
+    if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
       this.opts.speak("The Claude Code folder in settings does not exist.");
+      return undefined;
+    }
+    const home = this.opts.env.HOME ?? homedir();
+    if (cwd === "/" || resolve(cwd) === resolve(home)) {
+      // An auto-mode agent over the whole disk or home folder is too broad for a spoken command.
+      this.opts.speak("The Claude Code folder can't be the whole disk or your home folder. Choose a project folder in settings.");
       return undefined;
     }
     const cmd = [
@@ -234,8 +244,9 @@ export class HeadlessClaudeCode {
     }
     this.proc = proc;
     this.pending = 0;
-    void this.read(proc);
-    void proc.exited.then((code) => this.onExit(proc, code));
+    this.log(`[claude-code] started ${bin}`);
+    // Drain stdout before handling the exit, so a last result line (e.g. an error) is still spoken.
+    void Promise.all([this.read(proc), proc.exited]).then(([, code]) => this.onExit(proc, code));
     return proc;
   }
 

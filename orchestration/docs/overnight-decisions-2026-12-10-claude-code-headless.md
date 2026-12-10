@@ -13,3 +13,24 @@ Spec: `orchestration/docs/specs/claude-code-headless-voice.md` (accepted-by-agen
 | Session id logged at info (not content), resumed after a crash with `--resume` | Lets Lior open the same session in a terminal | `claude --resume <id>` from the log |
 
 Unproven (needs Lior's Mac): stream-json input on his CLI version, `--permission-prompts none` support, sign-in picked up by the GUI-started daemon, latency, the auto-mode classifier in the workspace.
+
+## After review (code review + security review, both 0 blockers)
+
+Fixed: session id must not read as a flag (`--resume`); EPIPE on flush can't crash the daemon;
+relative PATH entries dropped; resolved binary path logged; stdout drained before exit handling
+(an error result followed by an immediate exit is still spoken); `/` and the home folder refused as
+the workspace; temp dirs cleaned in tests. `bridge_status.connected` now means "a turn can reach
+Claude Code" (voice-wire doc updated). Reviewer spike: the real CLI (2.1.341) accepts the exact
+argv and stdin line, stays alive across turns; `--permission-prompts` needs CLI ≥ 2.1.259.
+
+Accepted risks (Lior to review):
+- **Voice prompt injection**: anyone audible to the mic can instruct an auto-mode agent with file
+  and shell access in the folder. Gates: the explicit "Talk to Claude Code" switch, auto mode's
+  classifier, `--permission-prompts none`. Follow-up: push-to-talk / confirmation in this mode.
+- **Spoken results are not redacted** (a secret Claude read may be said aloud).
+- **No `--bare`** (it would drop subscription sign-in), so a configured folder's own hooks and
+  `.mcp.json` servers run without Claude Code's trust prompt, as in any `claude -p` run. The
+  default workspace has none. The folder is set by the user in settings.json (also writable via
+  the token-gated PUT /settings, i.e. by the overlay).
+- `AGENTIC_CLAUDE_BIN` and the installer dirs (incl. `/usr/local/bin`) are trusted; same user.
+- A channel connecting while a headless run is busy: its pending answer is still spoken.

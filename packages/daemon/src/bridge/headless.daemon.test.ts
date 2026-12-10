@@ -5,7 +5,7 @@
  * Every wait is event-driven with a deadline; no fixed sleeps.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
@@ -50,6 +50,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await server.stop(true);
+  rmSync(dataDir, { recursive: true, force: true });
   for (const k of ENV_KEYS) {
     if (savedEnv[k] === undefined) delete process.env[k];
     else process.env[k] = savedEnv[k];

@@ -132,8 +132,9 @@ export const Activity = z.object({
  */
 export const BridgeTurn = z.object({ type: z.literal("bridge_turn"), turn_id: z.string(), text: z.string().max(4_000) });
 /**
- * The current target and whether a Claude Code session is connected. Sent on voice_target, and
- * whenever a session connects or goes away while the socket is open.
+ * The current target and whether a turn can reach Claude Code: an engine-voice channel is
+ * connected, or the daemon can start Claude Code headless (spec claude-code-headless-voice).
+ * Sent on voice_target, and whenever a channel connects or goes away while the socket is open.
  */
 export const BridgeStatus = z.object({
   type: z.literal("bridge_status"),

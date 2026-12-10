@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeClaudeBinary } from "./fixtures/fake-claude-bin.js";
@@ -18,8 +18,15 @@ async function until<T>(get: () => T | undefined, what: string, timeoutMs = 5000
 }
 
 const runners: HeadlessClaudeCode[] = [];
+const dirs: string[] = [];
+function tempDir(prefix: string): string {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  dirs.push(d);
+  return d;
+}
 afterEach(() => {
   for (const r of runners.splice(0)) r.stop();
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
 describe("parseClaudeLine", () => {
@@ -69,7 +76,7 @@ test("childEnv passes no daemon secrets or ports, and adds the installer bin dir
 });
 
 test("findClaudeBinary: an explicit AGENTIC_CLAUDE_BIN wins and is never searched around", () => {
-  const dir = mkdtempSync(join(tmpdir(), "find-claude-"));
+  const dir = tempDir("find-claude-");
   const bin = fakeClaudeBinary(dir);
   expect(findClaudeBinary({ AGENTIC_CLAUDE_BIN: bin })).toBe(bin);
   expect(findClaudeBinary({ AGENTIC_CLAUDE_BIN: join(dir, "missing"), PATH: dir })).toBeUndefined();
@@ -79,7 +86,7 @@ test("findClaudeBinary: an explicit AGENTIC_CLAUDE_BIN wins and is never searche
 
 describe("HeadlessClaudeCode with the fake claude", () => {
   function setup(folder: string | null = null) {
-    const dataDir = mkdtempSync(join(tmpdir(), "headless-"));
+    const dataDir = tempDir("headless-");
     const bin = fakeClaudeBinary(dataDir);
     const spoken: string[] = [];
     const runner = new HeadlessClaudeCode({
@@ -140,8 +147,15 @@ describe("HeadlessClaudeCode with the fake claude", () => {
     expect(rec.argv.slice(-2)).toEqual(["--resume", "fake-session-1"]);
   });
 
+  test("a run that prints its error then exits at once: the error is still spoken", async () => {
+    const { runner, spoken } = setup();
+    runner.forward("please fail");
+    await until(() => (runner.state === "stopped" && spoken.length > 0 ? true : undefined), "exit handled");
+    expect(spoken).toEqual(["Claude Code reported an error. Not logged in."]);
+  });
+
   test("a configured folder is used as is (never created); a missing one is reported", async () => {
-    const folder = mkdtempSync(join(tmpdir(), "cc-folder-"));
+    const folder = tempDir("cc-folder-");
     const ok = setup(folder);
     ok.runner.forward("hi");
     await until(() => ok.spoken[0], "answer");
@@ -151,6 +165,15 @@ describe("HeadlessClaudeCode with the fake claude", () => {
     expect(missing.runner.forward("hi")).toBe(false);
     expect(missing.spoken[0]).toContain("does not exist");
     expect(existsSync(join(folder, "nope"))).toBe(false);
+  });
+
+  test("the home folder or / is refused as a workspace", () => {
+    const { runner, spoken, dataDir } = setup();
+    runners.pop();
+    const home = new HeadlessClaudeCode({ folder: () => dataDir, dataDir, env: { AGENTIC_CLAUDE_BIN: join(dataDir, "claude"), HOME: dataDir }, speak: (t) => spoken.push(t), log: () => undefined });
+    runners.push(runner, home);
+    expect(home.forward("hi")).toBe(false);
+    expect(spoken[0]).toContain("home folder");
   });
 
   test("no binary: not available, with a reason to tell the user", () => {
@@ -168,4 +191,11 @@ describe("HeadlessClaudeCode with the fake claude", () => {
     expect(runner.state).toBe("stopped");
     expect(runner.forward("hi")).toBe(false);
   });
+});
+
+test("a session id that could read as a flag is ignored; relative PATH entries never reach the child", () => {
+  expect(parseClaudeLine(JSON.stringify({ type: "system", subtype: "init", session_id: "--dangerously-skip-permissions" }))).toBeUndefined();
+  expect(parseClaudeLine(JSON.stringify({ type: "result", result: "x", session_id: "-x" }))).toBeUndefined();
+  expect(childEnv({ HOME: "/h", PATH: ".:bin:/usr/bin" }).PATH!.split(":")).not.toContain(".");
+  expect(childEnv({ HOME: "/h", PATH: ".:bin:/usr/bin" }).PATH!.split(":")).not.toContain("bin");
 });

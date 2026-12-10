@@ -42,6 +42,10 @@ dialogs and needs no TTY (docs: headless). A channel, when connected, still wins
   aloud; it is logged at info level (an id, not content) so Lior can `claude --resume` it.
 - **Permissions**: auto mode; `--permission-prompts none` denies anything that would have needed a
   person, instead of hanging. Voice approval (`--permission-prompt-tool`) is a later phase.
+- **No `--bare`**: bare mode never reads the subscription sign-in. So, as in any `claude -p`
+  run, a configured folder's own hooks and `.mcp.json` servers run without a trust prompt; the
+  default workspace has none. `/` and the home folder are refused as the workspace. Needs CLI
+  ≥ 2.1.259 (`--permission-prompts`).
 - **Environment**: the child gets a minimal env (HOME, USER, LOGNAME, SHELL, LANG, LC_*, TMPDIR,
   PATH with the user bin dirs added). No `AGENTIC_*` (daemon token, ports) and no provider keys
   from the daemon's env leak into it.

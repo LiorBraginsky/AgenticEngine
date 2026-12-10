@@ -80,9 +80,12 @@ async function route(req: Request, deps: ProactiveHttpDeps): Promise<Response> {
   if (path === `${PROACTIVE_PATH}/offer`) {
     // offer() parses the body itself (zod) and never throws; a speak attempt may take up to 30 s,
     // so the caller is not kept waiting for it.
-    void p.offer(body as ProactiveOffer).then((d) => {
-      if (d.delivered === "dropped") console.error(`[proactivity] offer over HTTP dropped: ${d.reason}`);
-    });
+    void p
+      .offer(body as ProactiveOffer)
+      .then((d) => {
+        if (d.delivered === "dropped") console.error(`[proactivity] offer over HTTP dropped: ${d.reason}`);
+      })
+      .catch((err: unknown) => console.error("[proactivity] offer over HTTP failed:", err instanceof Error ? err.message : String(err)));
     return Response.json({ accepted: true }, { status: 202 });
   }
   if (path === `${PROACTIVE_PATH}/restore`) {

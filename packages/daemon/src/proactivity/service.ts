@@ -13,6 +13,7 @@ import type { SaveResult } from "../settings/store.js";
 import { CHECK_LABELS, decide, evaluate, inQuietHours, unknownSignals, type Check, type CheckId, type PolicyInput } from "./policy.js";
 import type { SignalSource } from "./signals.js";
 import { splitSentences, speakableText } from "../voice/text.js";
+import { ANNOUNCE_BUSY } from "../voice/voice-session.js";
 import { ProactiveOfferSchema, type Delivery, type ProactiveAction, type ProactiveOffer, type ProactivityPort, type TriggerKind } from "./types.js";
 
 export const CUE_DELAY_MS = 1500;
@@ -50,6 +51,8 @@ interface Item extends OutboxItemView {
   muteKey: string;
   expiresAt: number;
   interacted: boolean;
+  /** Dismissed, muted, silenced or its action opened: a reloaded overlay does not get it again. */
+  handled: boolean;
   timer: ReturnType<typeof setTimeout> | undefined;
   settle: ((d: Delivery) => void) | undefined;
 }
@@ -74,7 +77,7 @@ export interface ProactivityDeps {
   clearTimer?: (t: ReturnType<typeof setTimeout>) => void;
 }
 
-export const CARD_EVENTS = ["opened", "dismissed", "why", "mute_today", "never", "say"] as const;
+export const CARD_EVENTS = ["shown", "opened", "dismissed", "why", "mute_today", "never", "say"] as const;
 export type CardEvent = (typeof CARD_EVENTS)[number];
 export type EventResult = { ok: true } | { ok: false; status: 404 | 409 | 500; error: string };
 
@@ -175,6 +178,7 @@ export class Proactivity implements ProactivityPort {
       muteKey,
       expiresAt: now + ITEM_TTL_MS,
       interacted: false,
+      handled: false,
       timer: undefined,
       settle: undefined,
     };
@@ -223,12 +227,14 @@ export class Proactivity implements ProactivityPort {
     settle?.({ delivered: state, reason });
   }
 
-  /** GET /proactive: items after `after` (all of them when the epoch is not ours). Marks the cue as shown. */
+  /**
+   * GET /proactive: items after `after`. An unknown epoch (a new or reloaded overlay) gets every
+   * item the user has not handled yet. Listing is not showing: the speech waits for "shown".
+   */
   list(epoch: string | null, after: number): { epoch: string; items: OutboxItemView[] } {
     this.prune();
     const from = epoch === this.epoch ? after : 0;
-    const out = this.items.filter((i) => i.seq > from);
-    for (const it of out) if (it.state === "waiting_cue") this.cueShown(it);
+    const out = this.items.filter((i) => i.seq > from && !i.handled);
     return { epoch: this.epoch, items: out.map(view) };
   }
 
@@ -295,7 +301,14 @@ export class Proactivity implements ProactivityPort {
   event(id: string, ev: CardEvent): EventResult {
     const item = this.items.find((i) => i.id === id);
     if (!item) return { ok: false, status: 404, error: "unknown_item" };
+    // The card is on screen (the visual cue, ADR-0022 §4): only now may the sentence follow.
+    // Not an interaction: a card nobody touches still counts as ignored.
+    if (ev === "shown") {
+      if (item.state === "waiting_cue") this.cueShown(item);
+      return { ok: true };
+    }
     this.interacted(item);
+    if (ev !== "why" && ev !== "say") item.handled = true;
     switch (ev) {
       case "opened":
       case "why":
@@ -315,8 +328,9 @@ export class Proactivity implements ProactivityPort {
         // The user asked to hear it: not speaking first, so only "voice is open" matters.
         if (!item.canSay) return { ok: false, status: 409, error: "say_off" };
         if (item.state === "spoken") return { ok: true };
-        const r = this.d.voice.announce(item.text);
-        if (!r.spoken) return { ok: false, status: 409, error: "voice_off" };
+        // Polite: never cut a reply Engine is saying; the user can press again.
+        const r = this.d.voice.announce(item.text, { polite: true });
+        if (!r.spoken) return { ok: false, status: 409, error: r.reason === ANNOUNCE_BUSY ? "busy" : "voice_off" };
         this.finish(item, "spoken", "said_on_request");
         item.state = "spoken";
         return { ok: true };
@@ -349,6 +363,6 @@ const saved = (ok: boolean): EventResult => (ok ? { ok: true } : { ok: false, st
 
 function view(i: Item): OutboxItemView {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- daemon-only fields stay here
-  const { muteKey, expiresAt, interacted, timer, settle, ...v } = i;
+  const { muteKey, expiresAt, interacted, handled, timer, settle, ...v } = i;
   return v;
 }

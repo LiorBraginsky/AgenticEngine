@@ -359,6 +359,8 @@ describe("speak first, with permission (ADR-0022)", () => {
       body: JSON.stringify({ trigger: { kind: "reminder", id: "c-1", label: "Call the bank" }, text: "You asked me to remind you to call the bank. It closes at six." }),
     });
     expect(res.status).toBe(202);
+    // Past first run: a card never ends onboarding (it waits for it), which would hide the card here.
+    await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
     const widget = await e.open("widget", "widget.html");
     await e.open("main", "index.html");
     const card = widget.locator(".proactive-card");

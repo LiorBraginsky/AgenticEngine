@@ -7,7 +7,14 @@ import type { Callbacks, ProactiveSettingsCallbacks } from "./ui-types.js";
 
 let host: HTMLElement | null = null;
 afterEach(() => { host?.remove(); host = null; });
-const tick = () => new Promise<void>((r) => setTimeout(r, 0));
+/** Poll with a deadline (no fixed sleeps, CLAUDE.md). */
+async function until(cond: () => boolean, what: string, ms = 2000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise<void>((r) => setTimeout(r, 1));
+  }
+}
 
 const status = (over: Partial<ProactiveStatus> = {}): ProactiveStatus => ({
   level: "armed",
@@ -52,25 +59,25 @@ test("'This place is private' saves privatePlace", () => {
 
 test("readiness lists every check with its state; unknown says it can't be checked yet", async () => {
   mount(status());
-  await tick();
+  await until(() => host!.querySelector("[data-check]") !== null, "the checks");
   expect(host!.querySelector("[data-check=locked]")?.getAttribute("data-state")).toBe("clear");
   expect(host!.querySelector("[data-check=focus]")?.textContent).toContain("Can't check on this Mac yet");
 });
 
 test("Unmute and Restore go to the daemon, then the form reloads", async () => {
   const m = mount(status({ mutedUntil: "2026-12-11T00:00:00.000Z", silenced: [{ key: "ritual:r1", label: "Evening close", why: "ignored" }] }));
-  await tick();
+  await until(() => host!.querySelector("[data-action=unmute]") !== null, "Unmute");
   host!.querySelector<HTMLButtonElement>("[data-action=unmute]")!.click();
-  await tick();
+  await until(() => m.calls.length === 2, "unmute + reload");
   host!.querySelector<HTMLButtonElement>("[data-silenced='ritual:r1'] [data-action=restore]")!.click();
-  await tick();
+  await until(() => m.calls.length === 4, "restore + reload");
   expect(m.calls).toEqual(["unmute", "reload", "restore:ritual:r1", "reload"]);
   expect(host!.querySelector("[data-silenced='ritual:r1']")?.textContent).toContain("ignored twice");
 });
 
 test("no daemon: says so; no proactive api: no status block at all", async () => {
   mount(null);
-  await tick();
+  await until(() => !host!.querySelector("[data-proactive-status]")?.textContent?.startsWith("Checking"), "the status reply");
   expect(host!.querySelector("[data-proactive-status]")?.textContent).toBe("Can't reach Engine to check.");
   host?.remove();
   mount(status(), false);

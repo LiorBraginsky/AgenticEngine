@@ -38,7 +38,7 @@ export const ProactiveStatus = z.object({
 });
 export type ProactiveStatus = z.infer<typeof ProactiveStatus>;
 
-export type CardEvent = "opened" | "dismissed" | "why" | "mute_today" | "never" | "say";
+export type CardEvent = "shown" | "opened" | "dismissed" | "why" | "mute_today" | "never" | "say";
 
 function send(deps: ProactiveApiDeps, path: string, init: RequestInit = {}): Promise<Response | null> {
   return call(deps, init.body !== undefined ? { ...init, headers: { "content-type": "application/json" } } : init, `/proactive${path}`);
@@ -61,11 +61,19 @@ export async function fetchOutbox(deps: ProactiveApiDeps, cursor: { epoch: strin
   return json(await send(deps, `?${q.toString()}`), Outbox);
 }
 
-/** A card event. "say" answers 409 when voice is off: that comes back as "voice_off". */
-export async function postCardEvent(deps: ProactiveApiDeps, id: string, event: CardEvent): Promise<"ok" | "voice_off" | "failed"> {
+export type CardEventResult = "ok" | "voice_off" | "busy" | "failed";
+
+/** A card event. "say" answers 409 when voice is off ("voice_off") or Engine is talking ("busy"). */
+export async function postCardEvent(deps: ProactiveApiDeps, id: string, event: CardEvent): Promise<CardEventResult> {
   const res = await send(deps, `/items/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ event }) });
-  if (res?.ok) return "ok";
-  return res?.status === 409 ? "voice_off" : "failed";
+  if (res === null) return "failed";
+  if (res.ok) return "ok";
+  if (res.status !== 409) return "failed";
+  try {
+    return ((await res.json()) as { error?: unknown }).error === "busy" ? "busy" : "voice_off";
+  } catch {
+    return "voice_off";
+  }
 }
 
 export async function fetchProactiveStatus(deps: ProactiveApiDeps): Promise<ProactiveStatus | null> {

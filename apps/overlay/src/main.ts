@@ -45,7 +45,8 @@ import { applyTheme, icon } from "./ui/ds.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
 import { readEngineAppearance, writeEnginePill } from "./appearance/engine.js";
 import { ProactivePoller } from "./proactive/poller.js";
-import { EV_PROACTIVE_CLOSED, EV_PROACTIVE_OPEN, EV_PROACTIVE_SUBMIT, EV_SHOW_PROACTIVE } from "./proactive/events.js";
+import { EV_PROACTIVE_CLOSED, EV_PROACTIVE_OPEN, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_PROACTIVE_SUBMIT, EV_SHOW_PROACTIVE } from "./proactive/events.js";
+import type { OutboxItem } from "./proactive/api.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
 // health poll (lib.rs, single source) — independent of this webview and the
@@ -834,20 +835,48 @@ quickRef.current = mountQuickVoice({
 // the widget window when nothing else is there. The daemon speaks only after this poll picked
 // the item up, so the card (the visual cue) always comes first.
 // ---------------------------------------------------------------------------
-let proactiveShown = false;
+/** The card on its way to (or on) the widget; undefined when the widget is free of cards. */
+let proactiveShown: { item: OutboxItem; ackTimer: ReturnType<typeof setTimeout> | undefined } | undefined;
+/** No "shown" from the widget in this time (still loading, an event lost): try the card again later. */
+const PROACTIVE_ACK_MS = 5000;
 const proactivePoller = new ProactivePoller({
   api: settingsApi,
-  canShow: () => lastRenderKind === undefined && !inFlight && !proactiveShown,
+  canShow: () => lastRenderKind === undefined && !inFlight && proactiveShown === undefined,
   show: (item) => {
-    proactiveShown = true;
+    const ackTimer = setTimeout(() => {
+      if (proactiveShown?.item.id !== item.id) return;
+      proactiveShown = undefined;
+      proactivePoller.requeue(item);
+      if (lastRenderKind === undefined) hideWidgetWindow().catch(() => {/* ignore */});
+    }, PROACTIVE_ACK_MS);
+    proactiveShown = { item, ackTimer };
     emitTo(WIDGET_LABEL, EV_SHOW_PROACTIVE, { item }).catch(() => {/* ignore */});
     showWidgetWindow().catch(() => {/* ignore */});
   },
 });
+void listen<unknown>(EV_PROACTIVE_SHOWN, (event) => {
+  const id = (event.payload as { id?: unknown } | null)?.id;
+  if (proactiveShown !== undefined && proactiveShown.item.id === id) {
+    clearTimeout(proactiveShown.ackTimer);
+    proactiveShown.ackTimer = undefined;
+  }
+});
+// The widget is busy with first-run onboarding: keep the card for a later poll.
+void listen<unknown>(EV_PROACTIVE_REFUSED, (event) => {
+  const id = (event.payload as { id?: unknown } | null)?.id;
+  if (proactiveShown === undefined || proactiveShown.item.id !== id) return;
+  clearTimeout(proactiveShown.ackTimer);
+  proactivePoller.requeue(proactiveShown.item);
+  proactiveShown = undefined;
+});
 proactivePoller.start();
 // The card closed (×, Mute, Never, its action) or a turn drew over it.
-void listen(EV_PROACTIVE_CLOSED, () => {
-  proactiveShown = false;
+void listen<unknown>(EV_PROACTIVE_CLOSED, (event) => {
+  const id = (event.payload as { id?: unknown } | null)?.id;
+  // Only the card main is tracking (a late close of an older one changes nothing).
+  if (proactiveShown === undefined || (id !== undefined && id !== proactiveShown.item.id)) return;
+  clearTimeout(proactiveShown.ackTimer);
+  proactiveShown = undefined;
   if (lastRenderKind === undefined) hideWidgetWindow().catch(() => {/* ignore */});
   proactivePoller.drain();
 });

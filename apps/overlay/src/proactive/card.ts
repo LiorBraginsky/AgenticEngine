@@ -5,11 +5,11 @@
  */
 import { button, el } from "../ui/ds.js";
 import { closeButton } from "../widgets/card-chrome.js";
-import type { CardEvent, OutboxItem, ProactiveAction } from "./api.js";
+import type { CardEvent, CardEventResult, OutboxItem, ProactiveAction } from "./api.js";
 
 export interface CardHandlers {
   /** Send a card event; resolves with what the daemon said. */
-  event(ev: CardEvent): Promise<"ok" | "voice_off" | "failed">;
+  event(ev: CardEvent): Promise<CardEventResult>;
   /** Run the trigger's action; false when it could not start. */
   action(a: ProactiveAction): Promise<boolean>;
   /** The card is done (× or after Mute / Never / an action): hide it. */
@@ -51,6 +51,7 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
         sayBtn.disabled = true;
         void h.event("say").then((r) => {
           if (r === "voice_off") say("Turn voice on to hear it.");
+          else if (r === "busy") say("Engine is talking. Try again in a moment.");
           else if (r === "failed") say("Couldn't say it.");
           sayBtn.disabled = r === "ok";
         });

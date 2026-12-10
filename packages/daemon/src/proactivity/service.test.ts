@@ -57,9 +57,11 @@ class MemSettings {
 class FakeVoice implements SpeakerPort {
   canSpeakFirst = true;
   accept = true;
+  busy = false;
   said: { text: string; polite: boolean }[] = [];
   announce(text: string, opts?: { polite?: boolean }): { spoken: boolean; reason?: string } {
-    if (!this.accept) return { spoken: false, reason: "busy" };
+    if (this.busy && opts?.polite) return { spoken: false, reason: "busy" };
+    if (!this.accept) return { spoken: false, reason: "no voice" };
     this.said.push({ text, polite: opts?.polite === true });
     return { spoken: true };
   }
@@ -99,6 +101,7 @@ async function offerAndPickUp(o = offer()): Promise<{ result: Delivery; id: stri
   await flush();
   const { items } = p.list(p.epoch, 0);
   const id = items.at(-1)?.id ?? "";
+  p.event(id, "shown");
   await time.advance(CUE_DELAY_MS);
   return { result: await pending, id };
 }
@@ -110,7 +113,11 @@ describe("offer", () => {
     expect(voice.said).toEqual([]); // nothing said before the cue is on screen
     const first = p.list(p.epoch, 0);
     expect(first.items).toHaveLength(1);
-    expect(first.items[0]?.state).toBe("speaking_soon");
+    expect(first.items[0]?.state).toBe("waiting_cue");
+    // Listed is not shown: a poll whose card waits behind a turn must not make Engine speak.
+    await time.advance(CUE_DELAY_MS * 4);
+    expect(voice.said).toEqual([]);
+    p.event(first.items[0]?.id ?? "", "shown");
     await time.advance(CUE_DELAY_MS);
     expect(await pending).toEqual({ delivered: "spoken", reason: "allowed" });
     expect(voice.said).toEqual([{ text: "Your draft to Dana is ready.", polite: true }]);
@@ -157,7 +164,7 @@ describe("offer", () => {
   test("a Focus that starts during the cue stops the speech (re-check)", async () => {
     const pending = p.offer(offer());
     await flush();
-    p.list(p.epoch, 0);
+    p.event(p.list(p.epoch, 0).items[0]?.id ?? "", "shown");
     signals.focus = "blocked";
     await time.advance(CUE_DELAY_MS);
     expect(await pending).toEqual({ delivered: "card", reason: "focus" });
@@ -187,6 +194,7 @@ describe("card events", () => {
     const pending = p.offer(offer());
     await flush();
     const id = p.list(p.epoch, 0).items[0]?.id ?? "";
+    p.event(id, "shown");
     expect(p.event(id, "dismissed")).toEqual({ ok: true });
     await time.advance(CUE_DELAY_MS);
     expect(await pending).toEqual({ delivered: "card", reason: "dismissed" });
@@ -236,11 +244,15 @@ describe("card events", () => {
     await p.offer(offer());
     const id = p.list(null, 0).items[0]?.id ?? "";
     expect(p.event(id, "say")).toEqual({ ok: true });
-    expect(voice.said).toEqual([{ text: "Your draft to Dana is ready.", polite: false }]);
+    expect(voice.said).toEqual([{ text: "Your draft to Dana is ready.", polite: true }]);
     voice.accept = false;
     await p.offer(offer({ id: "run-2" }));
     const id2 = p.list(null, 0).items[1]?.id ?? "";
     expect(p.event(id2, "say")).toEqual({ ok: false, status: 409, error: "voice_off" });
+    voice.accept = true;
+    voice.busy = true;
+    expect(p.event(id2, "say")).toEqual({ ok: false, status: 409, error: "busy" });
+    voice.busy = false;
     settings.value.proactivity.speakFirst = "never";
     await p.offer(offer({ id: "run-3" }));
     const id3 = p.list(null, 0).items[2]?.id ?? "";
@@ -260,6 +272,15 @@ describe("outbox", () => {
     const all = p.list("old-epoch", 99);
     expect(all.items.map((i) => i.seq)).toEqual([1, 2]);
     expect(p.list(p.epoch, 1).items.map((i) => i.seq)).toEqual([2]);
+  });
+
+  test("a reloaded overlay (unknown epoch) does not get cards the user already handled", async () => {
+    settings.value.proactivity.speakFirst = "never";
+    await p.offer(offer());
+    await p.offer(offer({ id: "run-2" }));
+    const [a] = p.list(null, 0).items;
+    p.event(a?.id ?? "", "dismissed");
+    expect(p.list(null, 0).items.map((i) => i.seq)).toEqual([2]);
   });
 
   test("stop resolves pending offers and leaves no timer", async () => {

@@ -27,7 +27,14 @@ function harness(reply: "ok" | "voice_off" | "failed" = "ok", actionOk = true) {
   };
   return { host, events, actions, h, closed: () => closed };
 }
-const tick = () => new Promise<void>((r) => setTimeout(r, 0));
+/** Poll with a deadline (no fixed sleeps, CLAUDE.md). */
+async function until(cond: () => boolean, what: string, ms = 2000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise<void>((r) => setTimeout(r, 1));
+  }
+}
 const btn = (host: HTMLElement, key: string) => host.querySelector<HTMLButtonElement>(`[data-proactive="${key}"]`);
 
 test("shows the trigger and the text as plain text, never markup", () => {
@@ -46,7 +53,7 @@ test("Why? reveals the reason and tells the daemon; × dismisses and closes", as
   btn(t.host, "why")?.click();
   expect(why?.hidden).toBe(false);
   t.host.querySelector<HTMLButtonElement>(".card-close")?.click();
-  await tick();
+  await until(() => t.events.length === 2, "dismissed");
   expect(t.events).toEqual(["why", "dismissed"]);
   expect(t.closed()).toBe(1);
 });
@@ -56,14 +63,14 @@ test("Mute today and Never for this close the card once the daemon saved them", 
     const t = harness();
     renderProactiveCard(t.host, item(), t.h);
     btn(t.host, key)?.click();
-    await tick();
+    await until(() => t.closed() === 1, `${key} closes`);
     expect(t.events).toEqual([key]);
     expect(t.closed()).toBe(1);
   }
   const failed = harness("failed");
   renderProactiveCard(failed.host, item(), failed.h);
   btn(failed.host, "never")?.click();
-  await tick();
+  await until(() => failed.host.querySelector<HTMLElement>(".proactive-note")?.hidden === false, "the failure note");
   expect(failed.closed()).toBe(0);
   expect(failed.host.querySelector<HTMLElement>(".proactive-note")?.hidden).toBe(false);
 });
@@ -78,7 +85,7 @@ test("Say it: shown only when allowed and not yet spoken; voice off says how to 
   const t = harness("voice_off");
   renderProactiveCard(t.host, item(), t.h);
   btn(t.host, "say")?.click();
-  await tick();
+  await until(() => t.host.querySelector<HTMLElement>(".proactive-note")?.hidden === false, "the voice note");
   expect(t.events).toEqual(["say"]);
   expect(t.host.querySelector(".proactive-note")?.textContent).toBe("Turn voice on to hear it.");
 });
@@ -88,14 +95,14 @@ test("the trigger's action: Start runs it and closes; a failure keeps the card",
   renderProactiveCard(t.host, item({ action: { kind: "start_ritual", runId: "run-1" } }), t.h);
   expect(btn(t.host, "action")?.textContent).toContain("Start");
   btn(t.host, "action")?.click();
-  await tick();
+  await until(() => t.closed() === 1, "the action to close the card");
   expect(t.actions).toEqual([{ kind: "start_ritual", runId: "run-1" }]);
   expect(t.events).toEqual(["opened"]);
   expect(t.closed()).toBe(1);
   const bad = harness("ok", false);
   renderProactiveCard(bad.host, item({ action: { kind: "open_commitments" } }), bad.h);
   btn(bad.host, "action")?.click();
-  await tick();
+  await until(() => bad.host.querySelector<HTMLElement>(".proactive-note")?.hidden === false, "the action failure note");
   expect(bad.closed()).toBe(0);
   expect(btn(bad.host, "action")?.disabled).toBe(false);
 });

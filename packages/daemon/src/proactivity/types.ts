@@ -24,14 +24,15 @@ export const ProactiveOfferSchema = z.object({
   trigger: z.object({
     kind: z.enum(TRIGGER_KINDS),
     /** This occurrence (a ritual run, a commitment). */
-    id: z.string().min(1).max(200),
+    id: z.string().min(1).max(180),
     /** Shown on the card and in "why did you speak?" (the ritual's or reminder's name). */
     label: z.string().max(120),
     /**
      * What "never for this" and the two-ignored-cues downgrade remember. Default: `id`. A
      * repeating ritual passes the ritual's id here, so muting it sticks across runs.
      */
-    muteKey: z.string().min(1).max(200).optional(),
+    // ≤ 180 so "<kind>:<key>" fits settings' silenced key (≤ 200).
+    muteKey: z.string().min(1).max(180).optional(),
   }),
   /** One sentence that delivers a result, never small talk (ADR-0022 §4). Cut to one sentence, ≤ 200 chars. */
   text: z.string().max(4000),

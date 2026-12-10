@@ -4,8 +4,8 @@
  * protocol is not touched, so the main window asks every POLL_MS (loopback, trivial cost).
  *
  * An item waits in a small queue while a turn is on screen; it is dropped if it waited longer
- * than MAX_WAIT_MS (the daemon keeps it as a card it already decided on; nothing is said for it
- * without the cue, because the daemon speaks only after this poll picked the item up).
+ * than MAX_WAIT_MS. Nothing is said for an item before its card is on screen: the widget posts
+ * "shown", and only then may the daemon speak (ADR-0022 §4, cue first).
  */
 import { fetchOutbox, type OutboxItem, type ProactiveApiDeps } from "./api.js";
 
@@ -78,7 +78,13 @@ export class ProactivePoller {
     }
   }
 
-  /** Show the newest waiting item if the window is free; older ones are replaced by it. */
+  /** The window could not take this item (onboarding, a lost event): show it again later. */
+  requeue(item: OutboxItem): void {
+    this.queue.unshift({ item, at: this.now() });
+    this.queue = this.queue.slice(0, MAX_QUEUE);
+  }
+
+  /** Show the oldest waiting item if the window is free; the rest follow as each card closes. */
   drain(): void {
     const now = this.now();
     this.queue = this.queue.filter((q) => now - q.at <= MAX_WAIT_MS);

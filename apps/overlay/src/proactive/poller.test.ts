@@ -2,6 +2,15 @@ import { expect, test } from "bun:test";
 import type { OutboxItem } from "./api.js";
 import { MAX_WAIT_MS, POLL_MS, ProactivePoller } from "./poller.js";
 
+/** Poll with a deadline (no fixed sleeps, CLAUDE.md). */
+async function until(cond: () => boolean, what: string, ms = 2000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise<void>((r) => setTimeout(r, 1));
+  }
+}
+
 const item = (seq: number): OutboxItem => ({
   id: `11111111-1111-4111-8111-${String(seq).padStart(12, "0")}`,
   seq,
@@ -52,7 +61,7 @@ test("follows the cursor, sends the token only as a header, re-arms every POLL_M
   expect(t.urls[1]).toBe("http://127.0.0.1:7777/proactive?after=2&epoch=e1");
   expect(t.shown).toEqual([1, 2, 3]);
   t.poller.start();
-  await new Promise<void>((r) => setTimeout(r, 0));
+  await until(() => t.timers.length > 0, "the next poll to be armed");
   expect(t.timers.at(-1)?.ms).toBe(POLL_MS);
   t.poller.stop();
 });
@@ -75,4 +84,15 @@ test("a restarted daemon (new epoch) resets the cursor; odd replies are ignored"
   expect(t.shown).toEqual([5, 1]);
   await t.poller.tick();
   expect(t.shown).toEqual([5, 1]);
+});
+
+test("requeue: a card the window could not take comes back first on the next drain", async () => {
+  const t = setup([{ epoch: "e1", items: [item(1), item(2)] }]);
+  await t.poller.tick();
+  expect(t.shown).toEqual([1]);
+  t.poller.requeue(item(1));
+  t.poller.drain();
+  expect(t.shown).toEqual([1, 1]);
+  t.poller.drain();
+  expect(t.shown).toEqual([1, 1, 2]);
 });

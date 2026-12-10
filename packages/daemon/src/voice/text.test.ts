@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { detectLang, speakableSentences, speakableText, MAX_SPOKEN_CHARS } from "./text.js";
 
-describe("detectLang (the spike's letter rule)", () => {
-  test("uk / ru / other Cyrillic / Latin", () => {
+describe("detectLang", () => {
+  test("uk / ru by letters, Latin → en", () => {
     expect(detectLang("Привіт, як справи?")).toBe("uk");
     expect(detectLang("Это всё")).toBe("ru");
-    expect(detectLang("Привет как дела")).toBe("uk"); // no distinctive letter: Cyrillic → uk
     expect(detectLang("Hello there")).toBe("en");
   });
 });

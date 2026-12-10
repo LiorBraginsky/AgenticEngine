@@ -301,10 +301,11 @@ test("R-PAL: footer and ⌘K actions show keycaps; actions carry icons", () => {
   expect(keysIn(p.root.querySelector('.pl-action[data-id="copy"]'))).toEqual(["⌘", "⇧", "C"]);
 });
 
-test("R-PAL: palette.css uses only redesign tokens (no legacy --ui-*/--state-*, no hard-coded violet)", () => {
+test("R-PAL: palette.css colours are redesign tokens (no legacy --ui-*/--state-*, no hex except the orb's #fff)", () => {
   const css = readFileSync(join(import.meta.dir, "palette.css"), "utf8");
   expect(css).not.toMatch(/var\(--ui-/);
   expect(css).not.toMatch(/var\(--state-/);
-  expect(css).not.toMatch(/#9a8cff|#6a58f0|205, 198, 255/i);
+  expect(css.replaceAll("#fff ", "")).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+  expect(css).not.toMatch(/205, 198, 255/);
   expect(css).toMatch(/var\(--ds-glass\)/);
 });

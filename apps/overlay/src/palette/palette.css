@@ -5,7 +5,8 @@
    Rules: glass only here (floating layer), one container level, monochrome
    icons with the accent only on the selected row, keycaps for shortcuts,
    20 px borderless field, answers as plain text (no bubble). Light AND dark:
-   every colour is a --ds-* token from ui/tokens.css.
+   every colour is a --ds-* token from ui/tokens.css (only the orb
+   highlight #fff and its neutral black shade are the same in both themes).
    ───────────────────────────────────────────────────────────────────────── */
 .palette {
   position: relative;
@@ -136,7 +137,7 @@
   height: 18px;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #fff 0%, var(--pl-orb, var(--ds-state-idle)) 45%, rgba(0, 0, 0, 0.35) 100%);
-  box-shadow: 0 0 9px color-mix(in srgb, var(--pl-orb, var(--ds-state-idle)) 40%, transparent);
+  box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line), 0 0 9px color-mix(in srgb, var(--pl-orb, var(--ds-state-idle)) 40%, transparent);
 }
 .pl-chat .turn-engine::before { position: absolute; left: 0; top: 1px; }
 .pl-thinking {

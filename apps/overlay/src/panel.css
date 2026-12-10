@@ -35,7 +35,7 @@ body {
   cursor: pointer;
 }
 #voice-toggle:hover { background: var(--ds-sel); }
-#voice-toggle[aria-pressed="true"] { color: var(--ds-accent); background: var(--ds-sel); }
+#voice-toggle[aria-pressed="true"] { color: var(--ds-accent-fg); background: var(--ds-accent); }
 #voice-state { opacity: 0.7; }
 #voice-state[data-state="error"] { color: var(--ds-bad); opacity: 1; }
 

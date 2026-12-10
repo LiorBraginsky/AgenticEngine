@@ -54,6 +54,9 @@ const ICONS = {
   chat: [p("M4 5h16v11H9l-5 4z")],
   copy: [["rect", { x: "8", y: "8", width: "12", height: "12", rx: "2" }], p("M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3")],
   back: [p("M15 6l-6 6 6 6")],
+  book: [p("M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"), p("M5 17a3 3 0 0 1 3-3h11")],
+  down: [p("M6 9l6 6 6-6")],
+  send: [p("M5 12h14M13 6l6 6-6 6")],
 } as const satisfies Record<string, readonly Shape[]>;
 export type IconName = keyof typeof ICONS;
 

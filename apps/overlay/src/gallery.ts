@@ -1,7 +1,7 @@
 /**
  * Dev-only UI gallery (ui-gallery.html): renders one overlay state with fake data so the
  * look can be checked in a browser and screenshotted without Tauri or the daemon.
- *   ?view=panel&look=orb|ember|bit|voice-only&text=…&ask=1&answer=0&keys=ArrowDown,cmdk
+ *   ?view=panel&look=orb|ember|bit|voice-only&text=…&ask=1&answer=0&keys=ArrowDown,cmdk&theme=light|dark
  *   ?view=pill&look=…&state=listening|speaking|loading|muted|error&detail=…
  *   ?view=ds&theme=light|dark|system   (redesign v1 tokens + base components)
  *   ?view=widget&theme=light|dark|system&state=thinking|working|listening|speaking|attention|answer|conversation|app|approval|error|cards|onboarding-0..2
@@ -45,6 +45,8 @@ function el(tag: string, attrs: Record<string, string> = {}): HTMLElement {
 }
 
 const pref = lookPref(params.get("look"));
+const themeParam = params.get("theme");
+const theme = themeParam === "light" || themeParam === "dark" ? themeParam : "system";
 
 const WEATHER_APP: AppPayload = {
   connector_id: "weather",
@@ -67,8 +69,7 @@ const APPROVAL_APP: AppPayload = approvalCardApp(new PendingApprovals().create({
 const PILL_STATES: readonly VoiceIndicatorState[] = ["loading", "listening", "hearing", "thinking", "speaking", "muted", "error"];
 
 if (params.get("view") === "ds") {
-  const t = params.get("theme");
-  mountDsGallery(root, t === "light" || t === "dark" ? t : "system");
+  mountDsGallery(root, theme);
 } else if (params.get("view") === "pill") {
   // The quick-voice pill as the main window shows it (232×48, quick-voice.ts PILL_*).
   const frame = el("div", { class: "g-pill-frame" });
@@ -84,6 +85,7 @@ if (params.get("view") === "ds") {
   }
 } else if (params.get("view") === "panel") {
   // The palette as main.ts builds it, with fake Engine replies.
+  applyTheme(theme);
   const frame = el("div", { class: "g-panel-frame" });
   root.appendChild(frame);
   let busy = false;
@@ -119,8 +121,7 @@ if (params.get("view") === "ds") {
   }
   pal.focus();
 } else {
-  const t = params.get("theme");
-  applyTheme(t === "light" || t === "dark" ? t : "system");
+  applyTheme(theme);
   const frame = el("div", { class: "g-widget-frame" });
   const host = el("div", { id: "widget-host" });
   const strip = el("div", { id: "presence-strip" });

@@ -10,6 +10,7 @@
  */
 import { visibleCommands, type Command, type CommandId } from "./commands.js";
 import { ConversationLog } from "../widgets/conversation.js";
+import { icon, keycaps, type IconName } from "../ui/ds.js";
 
 export type PaletteView = "root" | "chat";
 export type PaletteCommand = Exclude<CommandId, "ask" | "continue">;
@@ -31,21 +32,47 @@ export interface KeyLike {
 }
 
 interface Action {
-  readonly id: string;
+  readonly id: ActionId;
   readonly title: string;
   readonly shortcut?: string;
   run(): void;
 }
 
-const ICONS: Record<CommandId, string> = {
-  ask: "✦",
-  continue: "↩",
-  new: "+",
-  look: "◐",
-  settings: "⚙",
-  memory: "◎",
-  hide: "⌄",
+type ActionId = "send" | "copy" | "back" | "run" | "ask" | "new" | "look" | "settings";
+
+/** Monochrome line icons (board R-PAL): colour comes from the row, accent only when selected. */
+const ICONS: Record<CommandId | ActionId, IconName> = {
+  ask: "chat",
+  continue: "back",
+  new: "plus",
+  look: "eye",
+  settings: "gear",
+  memory: "book",
+  hide: "down",
+  send: "send",
+  copy: "copy",
+  back: "back",
+  run: "send",
 };
+
+/** "⌘⇧C" → ["⌘", "⇧", "C"]; "esc" → ["esc"]: one keycap per modifier, the rest as one key. */
+export function shortcutKeys(shortcut: string): string[] {
+  const mods = /^[⌘⇧⌥⌃]*/.exec(shortcut)?.[0] ?? "";
+  const rest = shortcut.slice(mods.length);
+  return rest === "" ? [...mods] : [...mods, rest];
+}
+
+function lead(id: CommandId | ActionId): HTMLElement {
+  const box = el("span", "pl-icon");
+  box.appendChild(icon(ICONS[id]));
+  return box;
+}
+
+function shortcutEl(shortcut: string, cls = "pl-item-key"): HTMLElement {
+  const k = keycaps(shortcutKeys(shortcut), true);
+  k.classList.add(cls);
+  return k;
+}
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -97,10 +124,11 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   let errorText: string | undefined;
   let noteText: string | undefined;
 
-  const root = el("div", "palette");
+  const root = el("div", "palette ds");
   const search = el("div", "pl-search");
   const presenceSlot = el("div", "pl-presence");
-  const backChip = el("button", "pl-back", "Chat");
+  const backChip = el("button", "pl-back");
+  backChip.append(icon("back", 13), document.createTextNode("Chat"));
   backChip.title = "Back to commands (Esc)";
   backChip.tabIndex = -1;
   const input = el("input", "pl-input");
@@ -143,8 +171,8 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   const footRight = el("div", "pl-foot-right");
   const primary = el("button", "pl-foot-btn pl-primary");
   const actionsBtn = el("button", "pl-foot-btn pl-actions-btn");
-  actionsBtn.append(document.createTextNode("Actions "), el("span", "kbd", "⌘"), el("span", "kbd", "K"));
-  footRight.append(primary, el("span", "pl-divider"), actionsBtn);
+  actionsBtn.append(document.createTextNode("Actions"), shortcutEl("⌘K", "pl-foot-keys"));
+  footRight.append(primary, actionsBtn);
   footer.append(statusSlot, footRight);
 
   const actions = el("div", "pl-actions");
@@ -213,19 +241,17 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     ];
     if (view === "chat") {
       const last = lastAnswer();
-      return [
-        ...(input.value.trim() !== "" ? [{ id: "send", title: "Send", shortcut: "↵", run: ask }] : []),
-        ...(last !== undefined ? [{ id: "copy", title: "Copy answer", shortcut: "⌘⇧C", run: () => deps.onCopy(last) }] : []),
-        { id: "back", title: "Back to commands", shortcut: "esc", run: () => setView("root") },
-        ...common,
-      ];
+      const acts: Action[] = [];
+      if (input.value.trim() !== "") acts.push({ id: "send", title: "Send", shortcut: "↵", run: ask });
+      if (last !== undefined) acts.push({ id: "copy", title: "Copy answer", shortcut: "⌘⇧C", run: () => deps.onCopy(last) });
+      acts.push({ id: "back", title: "Back to commands", shortcut: "esc", run: () => setView("root") });
+      return [...acts, ...common];
     }
     const sel = commands()[selected];
-    return [
-      ...(sel !== undefined ? [{ id: "run", title: sel.id === "ask" ? "Ask Engine" : `Open “${sel.title}”`, shortcut: "↵", run: () => runCommand(sel) }] : []),
-      ...(input.value.trim() !== "" && sel?.id !== "ask" ? [{ id: "ask", title: "Ask Engine", shortcut: "⇥", run: ask }] : []),
-      ...common,
-    ];
+    const acts: Action[] = [];
+    if (sel !== undefined) acts.push({ id: "run", title: sel.id === "ask" ? "Ask Engine" : `Open “${sel.title}”`, shortcut: "↵", run: () => runCommand(sel) });
+    if (input.value.trim() !== "" && sel?.id !== "ask") acts.push({ id: "ask", title: "Ask Engine", shortcut: "⇥", run: ask });
+    return [...acts, ...common];
   }
 
   function lastAnswer(): string | undefined {
@@ -249,20 +275,17 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     const cmds = commands();
     if (selected >= cmds.length) selected = Math.max(0, cmds.length - 1);
     list.replaceChildren();
-    const title = el("div", "pl-section", input.value.trim() === "" ? "Commands" : "Results");
-    list.appendChild(title);
     cmds.forEach((c, i) => {
       const item = el("div", "pl-item");
       item.dataset.id = c.id;
       item.id = `pl-opt-${c.id}`;
       item.setAttribute("role", "option");
       item.setAttribute("aria-selected", String(i === selected));
-      const icon = el("span", `pl-icon pl-icon-${c.id}`, ICONS[c.id]);
       const text = el("span", "pl-item-text");
       text.appendChild(el("span", "pl-item-title", c.title));
       if (c.subtitle !== undefined) text.appendChild(el("span", "pl-item-sub", c.subtitle));
-      item.append(icon, text);
-      if (c.shortcut !== undefined) item.appendChild(el("span", "pl-item-key", c.shortcut));
+      item.append(lead(c.id), text);
+      if (c.shortcut !== undefined) item.appendChild(shortcutEl(c.shortcut));
       item.addEventListener("mousemove", () => {
         if (selected !== i) { selected = i; renderList(); renderFooter(); }
       });
@@ -282,9 +305,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     if (pending !== undefined && pending.trim() !== "") chat.appendChild(el("div", "turn turn-user", pending.trim()));
     if (thinking) {
       const row = el("div", "pl-thinking");
-      const dots = el("span", "pl-dots");
-      dots.append(el("i", ""), el("i", ""), el("i", ""));
-      row.append(dots, el("span", "pl-thinking-label", statusLabel.textContent ?? ""));
+      row.append(el("span", "pl-think-orb"), el("span", "pl-thinking-label", statusLabel.textContent ?? ""));
       chat.appendChild(row);
     }
     if (noteText !== undefined) chat.appendChild(el("div", "pl-note", noteText));
@@ -300,7 +321,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       const sel = commands()[selected];
       label = sel === undefined || sel.id === "ask" ? "Ask Engine" : "Open Command";
     }
-    primary.append(document.createTextNode(`${label} `), el("span", "kbd", "↵"));
+    primary.append(document.createTextNode(label), shortcutEl("↵", "pl-foot-keys"));
   }
 
   function renderActions(): void {
@@ -309,15 +330,14 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     if (!actionsOpen) { syncAria(); return; }
     const acts = currentActions();
     if (actionSel >= acts.length) actionSel = acts.length - 1;
-    actions.appendChild(el("div", "pl-section", "Actions"));
     acts.forEach((a, i) => {
       const row = el("div", "pl-action");
       row.dataset.id = a.id;
       row.id = `pl-act-${a.id}`;
       row.setAttribute("role", "option");
       row.setAttribute("aria-selected", String(i === actionSel));
-      row.appendChild(el("span", "pl-action-title", a.title));
-      if (a.shortcut !== undefined) row.appendChild(el("span", "pl-item-key", a.shortcut));
+      row.append(lead(a.id), el("span", "pl-action-title", a.title));
+      if (a.shortcut !== undefined) row.appendChild(shortcutEl(a.shortcut));
       row.addEventListener("click", () => { closeActions(); a.run(); render(); });
       actions.appendChild(row);
     });
@@ -326,7 +346,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
 
   function render(): void {
     root.dataset.view = view;
-    input.placeholder = view === "chat" ? "Ask a follow-up…" : "Ask Engine or search commands…";
+    input.placeholder = view === "chat" ? "Ask a follow-up…" : "Ask Engine anything…";
     backChip.hidden = view !== "chat";
     if (view === "root") renderList();
     else renderChat();

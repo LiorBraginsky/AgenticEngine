@@ -1,4 +1,5 @@
 @import "./ui/tokens.css";
+@import "./ui/ds.css";
 @import "./ui/presence.css";
 @import "./palette/palette.css";
 
@@ -11,7 +12,7 @@ body {
   overflow: hidden;
   height: 100%;
   width: 100%;
-  font-family: var(--ui-font);
+  font-family: var(--ds-font);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -21,18 +22,22 @@ body {
    (src/voice/mount.ts). The widget's presence owns the listening/speaking look. */
 #voice-toggle {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 28px;
   height: 28px;
   padding: 0;
   border: none;
-  border-radius: 14px;
-  background: var(--ui-glass-strong);
+  border-radius: var(--ds-radius-ctl);
+  background: transparent;
+  color: var(--ds-text-2);
   cursor: pointer;
-  font-size: 14px;
 }
-#voice-toggle[aria-pressed="true"] { background: rgb(var(--ui-accent)); }
+#voice-toggle:hover { background: var(--ds-sel); }
+#voice-toggle[aria-pressed="true"] { color: var(--ds-accent-fg); background: var(--ds-accent); }
 #voice-state { opacity: 0.7; }
-#voice-state[data-state="error"] { color: #ffb4b4; opacity: 1; }
+#voice-state[data-state="error"] { color: var(--ds-bad); opacity: 1; }
 
 /* voice: the quick-voice pill (src/voice/quick-voice-mount.ts). The second hotkey shrinks this
    window to a small pill in the top-right corner: presence + one line of state + end button. */

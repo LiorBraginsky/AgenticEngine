@@ -43,10 +43,14 @@ export function speakableText(raw: string): string {
   let t = raw;
   t = t.replace(/```[\s\S]*?(```|$)/g, " "); // fenced code blocks (also an unclosed one)
   t = t.replace(/`([^`\n]*)`/g, "$1"); // inline code: keep the words
-  t = t.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1"); // images → alt text
-  t = t.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1"); // links → link text
+  // Link and image targets have no spaces (an optional "title" aside), so a stray `](` can't
+  // swallow a sentence the stream already spoke.
+  t = t.replace(/!\[([^\]]*)\]\([^()\s]*(?:\s+"[^"\n]*")?\)/g, "$1"); // images → alt text
+  t = t.replace(/\[([^\]]*)\]\([^()\s]*(?:\s+"[^"\n]*")?\)/g, "$1"); // links → link text
   t = t.replace(/\b(?:https?:\/\/|www\.)\S+/gi, " "); // bare URLs
-  t = t.replace(/<\/?[A-Za-z][^<>\n]*>/g, " "); // html tags (not `x < 5 … y > 2` or arrows)
+  // html tags: a tag name, then attributes with no sentence end inside, so `i<n. … i>n` or arrows
+  // never swallow a sentence the stream already spoke.
+  t = t.replace(/<\/?[A-Za-z][A-Za-z0-9-]*(?:\s(?:[^<>\n.!?…]|[.!?…](?!\s))*)?\/?>/g, " ");
   t = t.replace(/^\s{0,3}(?:#{1,6}|>+|[-*+•]|\d+[.)])\s+/gm, ""); // headings, quotes, list markers
   t = t.replace(/^\s*(?:[-*_]\s*){3,}$/gm, " "); // horizontal rules
   t = t.replace(/\|/g, " "); // table pipes

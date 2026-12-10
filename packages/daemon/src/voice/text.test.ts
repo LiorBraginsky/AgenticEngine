@@ -70,7 +70,18 @@ describe("SentenceStream (speak while the reply streams)", () => {
     expect(said).toEqual(speakableSentences(deltas.join("")));
   });
 
-  for (const full of ["If x < 5. Else y > 2. Fine.", "Use a <- b. Then c -> d.", "Run `npm i. Then go.", "See [the docs. Ok."]) {
+  for (const full of [
+    "If x < 5. Else y > 2. Fine.",
+    "Use a <- b. Then c -> d.",
+    "When i<n, loop. When i>n, stop. Done.",
+    "Use a<b. Then b>c holds. Ok.",
+    "Press <Enter. Then> continue. Ok.",
+    "Array<string. Hmm> odd. Fine.",
+    "Run `npm i. Then go.",
+    "See [the docs. Ok.",
+    "Here:\n1. **Buy** milk.\n2. Eggs <b>now</b>. See [docs](https://x.com/a). Done!",
+    "Так. Ось `код` і <br/> далі. Добре.",
+  ]) {
     test(`comparison signs, arrows and unclosed marks never rewrite a spoken sentence: ${full}`, () => {
       for (const step of [1, 3]) {
         const s = new SentenceStream();
@@ -101,5 +112,33 @@ describe("SentenceStream (speak while the reply streams)", () => {
     expect(s.endRound()).toEqual(["Two."]);
     expect(s.push("Three. Four. ")).toEqual(["Three."]);
     expect(s.full).toBe(true);
+  });
+});
+
+describe("SentenceStream property: what streams equals the final text", () => {
+  // Realistic reply pieces, combined at random (fixed seed). Any rule in speakableText that can
+  // rewrite an already-spoken sentence once later text arrives breaks this.
+  const pieces = [
+    "Hello there. ", "Here are steps:\n1. ", "Buy milk.\n2. ", "Eggs. ", "**bold.** ", "_it._ ",
+    "Run `npm i`. ", "See [docs](https://x.com/a). ", "![img](x.png) ", "x < 5. ", "i<n, ", "b>c. ",
+    "a -> b. ", "<b>Tag</b> ok. ", "List<T> type. ", "Wait... ", "Так. ", "Привіт, як справи? ",
+    "Это тест. ", "```ts\nconst x = 1;\n```\n", "# Title\n", "> quote. ", "- item one.\n", "| a | b |\n",
+    "Cost $5. ", "www.site.com now. ", "Done! ", "10. ten. ", "\n---\n", "See `a. ", "b` now. ",
+  ];
+  let seed = 42;
+  const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), seed % n);
+  test("2000 random replies, streamed 1 and 3 characters at a time", () => {
+    for (let k = 0; k < 2000; k++) {
+      let full = "";
+      for (let j = 1 + rnd(8); j > 0; j--) full += pieces[rnd(pieces.length)];
+      const want = speakableSentences(full);
+      for (const step of [1, 3]) {
+        const s = new SentenceStream();
+        const said: string[] = [];
+        for (let i = 0; i < full.length; i += step) said.push(...s.push(full.slice(i, i + step)));
+        said.push(...s.endRound());
+        expect({ full, said }).toEqual({ full, said: want });
+      }
+    }
   });
 });

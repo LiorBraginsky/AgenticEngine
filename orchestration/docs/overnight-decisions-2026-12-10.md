@@ -101,3 +101,23 @@ bound in every mode and always needs ⌘/⌃/⌥).
 A settings.json that already names its hotkeys keeps them. One without `hotkeys` gets PageUp.
 `scripts/reset-engine.sh` was run on Lior's Mac with his approval (everything except API keys; a
 backup is in `~/agentic-engine-backup-2026-12-10`).
+
+## Reset Engine in Settings (heavy lane, PR after 199)
+
+- **Decision:** Settings → About → "Reset Engine…" (two-step confirm) calls the shell command
+  `reset_engine`, which takes no arguments and is accepted from the settings window only. It deletes
+  the data dir except `models/`, the connector Keychain items (`connector.*`), the window data and
+  the login item, then restarts the app. API keys and the ChatGPT sign-in stay (Lior: "everything
+  except API keys"). Spec `orchestration/docs/specs/reset-engine.md` is `accepted-by-agent` after a
+  fresh pre-mortem. Its 3 blockers are fixed, plus two review passes:
+  - the page clears localStorage only after the shell has wiped, then calls `finish_reset`;
+  - only a folder named `.agentic-engine` (not home or a parent of it, not a symlink) is emptied;
+  - the shell waits for the supervisor thread to end and the port to be free, deletes nothing
+    otherwise, and restarts the app on any failure after the stop.
+- **Why in the shell, not the daemon:** the daemon cannot delete its own open SQLite files or
+  restart the app. No new network endpoint either.
+- **New kind of destructive action:** `/security-review` run on the PR.
+- **Lior should demo:** Reset → the app restarts into onboarding; `ls ~/.agentic-engine` shows only
+  `models/`; Notion has to be connected again; Claude still works with the saved key; `ps aux |
+  grep -i agentic` shows no leftover voice worker or MCP server. The Rust unit tests do not run in
+  CI (cargo check only).

@@ -199,7 +199,7 @@ export function textField(opts: FieldOptions): HTMLInputElement {
   return i;
 }
 
-export type ButtonKind = "normal" | "primary" | "plain";
+export type ButtonKind = "normal" | "primary" | "plain" | "danger";
 
 export interface ButtonOptions {
   kind?: ButtonKind;

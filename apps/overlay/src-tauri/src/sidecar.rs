@@ -61,6 +61,11 @@ impl Sidecar {
         matches!(g.as_mut().map(|c| c.try_wait()), Some(Ok(None)))
     }
 
+    /// A supervisor thread is still alive (it may be about to spawn a daemon).
+    pub fn is_supervising(&self) -> bool {
+        self.supervising.load(Ordering::SeqCst)
+    }
+
     /// Store a freshly spawned child, unless the app started quitting meanwhile (then kill it).
     fn adopt(&self, mut child: Child) {
         let Ok(mut g) = self.child.lock() else { return };

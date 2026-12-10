@@ -8,7 +8,6 @@
    every colour is a --ds-* token from ui/tokens.css.
    ───────────────────────────────────────────────────────────────────────── */
 .palette {
-  --pl-row: var(--ds-row-min);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -85,13 +84,13 @@
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
+  padding: 0 10px;
   cursor: default;
   user-select: none;
   -webkit-user-select: none;
 }
 .pl-item {
-  height: var(--pl-row);
-  padding: 0 10px;
+  height: var(--ds-row-min);
   border-radius: 8px;
 }
 .pl-item[aria-selected="true"], .pl-action[aria-selected="true"] { background: var(--ds-sel); }
@@ -118,7 +117,7 @@
   align-self: flex-end;
   max-width: 60%;
   padding: var(--ds-space-2) var(--ds-space-3);
-  border: none;
+  border: none; /* the dev gallery also loads widget.css, whose .turn-user has a border */
   border-radius: var(--ds-radius-window);
   background: var(--ds-sel);
   font: 400 14px/1.4 var(--ds-font);
@@ -211,7 +210,6 @@
 .pl-actions[hidden] { display: none; }
 .pl-action {
   height: 32px;
-  padding: 0 10px;
   border-radius: var(--ds-radius-ctl);
   font: 400 var(--ds-text-body)/1 var(--ds-font);
 }

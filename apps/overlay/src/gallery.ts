@@ -39,12 +39,13 @@ function el(tag: string, attrs: Record<string, string> = {}): HTMLElement {
 }
 
 const pref = lookPref(params.get("look"));
+const themeParam = params.get("theme");
+const theme = themeParam === "light" || themeParam === "dark" ? themeParam : "system";
 
 const PILL_STATES: readonly VoiceIndicatorState[] = ["loading", "listening", "hearing", "thinking", "speaking", "muted", "error"];
 
 if (params.get("view") === "ds") {
-  const t = params.get("theme");
-  mountDsGallery(root, t === "light" || t === "dark" ? t : "system");
+  mountDsGallery(root, theme);
 } else if (params.get("view") === "pill") {
   // The quick-voice pill as the main window shows it (232×48, quick-voice.ts PILL_*).
   const frame = el("div", { class: "g-pill-frame" });
@@ -60,8 +61,7 @@ if (params.get("view") === "ds") {
   }
 } else if (params.get("view") === "panel") {
   // The palette as main.ts builds it, with fake Engine replies.
-  const theme = params.get("theme");
-  applyTheme(theme === "light" || theme === "dark" ? theme : "system");
+  applyTheme(theme);
   const frame = el("div", { class: "g-panel-frame" });
   root.appendChild(frame);
   let busy = false;

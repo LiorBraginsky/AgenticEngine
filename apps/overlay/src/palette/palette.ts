@@ -55,15 +55,11 @@ const ICONS: Record<CommandId | ActionId, IconName> = {
   run: "send",
 };
 
-const MODIFIERS = "⌘⇧⌥⌃";
-
 /** "⌘⇧C" → ["⌘", "⇧", "C"]; "esc" → ["esc"]: one keycap per modifier, the rest as one key. */
 export function shortcutKeys(shortcut: string): string[] {
-  const keys: string[] = [];
-  let i = 0;
-  while (i < shortcut.length && MODIFIERS.includes(shortcut[i] ?? "")) keys.push(shortcut[i++] ?? "");
-  if (i < shortcut.length) keys.push(shortcut.slice(i));
-  return keys;
+  const mods = /^[⌘⇧⌥⌃]*/.exec(shortcut)?.[0] ?? "";
+  const rest = shortcut.slice(mods.length);
+  return rest === "" ? [...mods] : [...mods, rest];
 }
 
 function lead(id: CommandId | ActionId): HTMLElement {
@@ -72,9 +68,9 @@ function lead(id: CommandId | ActionId): HTMLElement {
   return box;
 }
 
-function shortcutEl(shortcut: string): HTMLElement {
+function shortcutEl(shortcut: string, cls = "pl-item-key"): HTMLElement {
   const k = keycaps(shortcutKeys(shortcut), true);
-  k.classList.add("pl-item-key");
+  k.classList.add(cls);
   return k;
 }
 
@@ -175,7 +171,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   const footRight = el("div", "pl-foot-right");
   const primary = el("button", "pl-foot-btn pl-primary");
   const actionsBtn = el("button", "pl-foot-btn pl-actions-btn");
-  actionsBtn.append(el("span", "pl-foot-label", "Actions"), keycaps(["⌘", "K"], true));
+  actionsBtn.append(document.createTextNode("Actions"), shortcutEl("⌘K", "pl-foot-keys"));
   footRight.append(primary, actionsBtn);
   footer.append(statusSlot, footRight);
 
@@ -325,7 +321,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       const sel = commands()[selected];
       label = sel === undefined || sel.id === "ask" ? "Ask Engine" : "Open Command";
     }
-    primary.append(el("span", "pl-foot-label", label), keycaps(["↵"], true));
+    primary.append(document.createTextNode(label), shortcutEl("↵", "pl-foot-keys"));
   }
 
   function renderActions(): void {

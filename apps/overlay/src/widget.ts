@@ -404,7 +404,9 @@ function completeOnboarding(): void {
 
 /** A request arrived while onboarding was open: keep the picks, let the answer take over. */
 function finishOnboardingIfOpen(): void {
-  if (currentMode === "onboarding") completeOnboarding();
+  if (currentMode !== "onboarding") return;
+  completeOnboarding();
+  onboarding?.destroy(); // the card is about to be replaced: free its presences
 }
 
 /**
@@ -437,6 +439,7 @@ async function showOnboarding(): Promise<void> {
       if (currentMode !== "onboarding") return;
       completeOnboarding();
       currentMode = undefined;
+      onboarding?.destroy();
       content.replaceChildren();
       void getCurrentWindow().hide();
     },
@@ -446,6 +449,7 @@ async function showOnboarding(): Promise<void> {
       if (currentMode !== "onboarding") return;
       completeOnboarding();
       currentMode = undefined;
+      onboarding?.destroy();
       content.replaceChildren();
       void getCurrentWindow().hide();
       emitTo("main", EV_OPEN_QUICK_SETUP, {}).catch(() => {/* ignore */});

@@ -120,6 +120,15 @@ function upgradeOrb(orb: HTMLElement, initial: PresenceView["state"], onStop: ()
   return gl;
 }
 
+/**
+ * After the GPU drops an orb's context (sleep, GPU switch), the presence tries the GPU orb again
+ * on its next update while on screen, waiting GL_RETRY_MS after a loss. More than
+ * MAX_GL_LOSSES losses within GL_LOSS_WINDOW_MS leave it on the CSS orb until its look changes.
+ */
+const GL_RETRY_MS = 1_000;
+const MAX_GL_LOSSES = 3;
+const GL_LOSS_WINDOW_MS = 60_000;
+
 export interface PresenceHandle {
   readonly el: HTMLElement;
   /** Frees the GPU orb and listeners: views that re-render call it on the old presence. */
@@ -133,11 +142,8 @@ export interface PresenceHandle {
 /**
  * Mounts a presence element at the end of `host` and returns a handle.
  * `size` picks the CSS size variant: "sm" (status strip, 28px) or "lg" (onboarding, 72px).
+ * `initialState` is the state it starts in (the GPU orb starts in that state's colours).
  */
-/** Context losses after which an orb stays on the CSS fallback until its look changes. */
-const MAX_GL_RETRIES = 3;
-const GL_RETRY_MS = 1_000;
-
 export function mountPresence(
   host: HTMLElement,
   pref: PresencePref,
@@ -159,24 +165,29 @@ export function mountPresence(
   let orbGl: GlOrbHandle | null = null;
   let lastState: PresenceView["state"] = initialState;
   let lastLevel = 0;
-  let retries = 0;
-  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let losses: number[] = []; // times the GPU orb stopped on its own (context lost, detached)
   let destroyed = false;
+  const clock = (): number => Date.now();
 
   const mountOrb = (): void => {
     const orb = buildOrb();
     visual.replaceChildren(orb);
     orbGl = upgradeOrb(orb, lastState, () => {
-      // The GPU dropped the context (GPU switch, sleep) or the canvas left the page: the CSS
-      // orb shows now; if this presence is still on screen, try the GPU orb again shortly.
+      // The CSS orb shows now; retryGl() brings the GPU orb back on a later update.
       orbGl = null;
-      if (retries >= MAX_GL_RETRIES || destroyed) return;
-      retries += 1;
-      retryTimer = setTimeout(() => {
-        if (!destroyed && el.isConnected && el.dataset.mode === "orb" && orbGl === null) mountOrb();
-      }, GL_RETRY_MS);
+      losses.push(clock());
     });
     orbGl?.setLevel(lastLevel);
+  };
+
+  /** Back to the GPU orb after a loss, once this presence is on screen and updating again. */
+  const retryGl = (): void => {
+    if (destroyed || orbGl !== null || losses.length === 0 || !el.isConnected || el.dataset.mode !== "orb") return;
+    const t = clock();
+    if (t - losses[losses.length - 1]! < GL_RETRY_MS) return;
+    losses = losses.filter((x) => t - x < GL_LOSS_WINDOW_MS);
+    if (losses.length >= MAX_GL_LOSSES) return;
+    mountOrb();
   };
 
   const setPref = (p: PresencePref): void => {
@@ -190,7 +201,7 @@ export function mountPresence(
     }
     orbGl?.destroy();
     orbGl = null;
-    retries = 0;
+    losses = [];
     if (p.mode === "orb") mountOrb();
     else if (p.mode === "character") visual.replaceChildren(CHARACTER_BUILDERS[p.character]());
     else visual.replaceChildren(); // voice-only: nothing on screen (ADR-0023 §1)
@@ -200,6 +211,7 @@ export function mountPresence(
   const update = (view: PresenceView): void => {
     el.dataset.state = view.state;
     lastState = view.state;
+    retryGl();
     orbGl?.setState(view.state);
     label.textContent = view.label;
     el.classList.toggle("has-label", view.label !== "");
@@ -209,6 +221,7 @@ export function mountPresence(
     const v = Math.min(1, Math.max(0, level));
     el.style.setProperty("--p-level", v.toFixed(3));
     lastLevel = v;
+    if (v > 0) retryGl();
     orbGl?.setLevel(v);
     el.classList.toggle("has-level", v > 0);
   };
@@ -217,7 +230,11 @@ export function mountPresence(
   update({ state: initialState, label: "", elapsedMs: 0 });
   // Reduce motion switched while Engine runs: rebuild the orb so it follows the setting.
   const onMotionPref = (): void => {
-    if (destroyed || !el.isConnected || el.dataset.mode !== "orb") return;
+    if (!el.isConnected) {
+      destroy(); // a view dropped this presence: stop listening
+      return;
+    }
+    if (destroyed || el.dataset.mode !== "orb") return;
     orbGl?.destroy();
     orbGl = null;
     mountOrb();
@@ -229,13 +246,12 @@ export function mountPresence(
   } catch {
     motionQuery = undefined; // no matchMedia (tests): nothing to follow
   }
-  const destroy = (): void => {
+  function destroy(): void {
     if (destroyed) return;
     destroyed = true;
-    clearTimeout(retryTimer);
     motionQuery?.removeEventListener("change", onMotionPref);
     orbGl?.destroy();
     orbGl = null;
-  };
+  }
   return { el, update, setPref, setLevel, destroy };
 }

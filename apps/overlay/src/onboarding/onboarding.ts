@@ -131,6 +131,8 @@ export interface OnboardingHandle {
   setSettings(s: { usage?: UsageMode; voiceOn?: boolean; hotkeys?: Readonly<Record<HotkeyId, string>> }): void;
   /** The picks as they stand now (e.g. when a request ends onboarding early). */
   result(): OnboardingResult;
+  /** Frees the card's presences (GPU orbs, listeners): call before clearing the card. */
+  destroy(): void;
 }
 
 export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: OnboardingCallbacks): OnboardingHandle {
@@ -318,6 +320,9 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
 
   draw();
   return {
+    destroy(): void {
+      for (const p of live.splice(0)) p.destroy();
+    },
     setPref(p: PresencePref): void {
       pref = p;
       draw();

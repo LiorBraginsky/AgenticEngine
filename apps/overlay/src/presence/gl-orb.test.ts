@@ -60,8 +60,8 @@ function setup(opts: { initial?: "thinking"; compileOk?: boolean } = {}) {
   const tick = (ms: number) => { t += ms; const cb = queued; queued = undefined; cb?.(t); };
   const draws = () => (gl as unknown as FakeGl).calls.filter((c) => c.name === "drawArrays").length;
   const colourA = () => {
-    const c = (gl as unknown as FakeGl).calls.filter((x) => x.name === "uniform3fv");
-    return [...(c[c.length - 3]!.args[1] as Float32Array)];
+    const c = (gl as unknown as FakeGl).calls.filter((x) => x.name === "uniform3f");
+    return c[c.length - 3]!.args.slice(1) as number[];
   };
   return { canvas, orb, tick, draws, colourA, stopped: () => stopped, gl: gl as unknown as FakeGl };
 }

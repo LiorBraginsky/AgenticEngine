@@ -140,8 +140,8 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
   gl.uniform1f(u("uPhase"), Math.random() * Math.PI * 2);
 
   const now = deps.now ?? (() => performance.now());
-  const raf = deps.raf ?? ((cb) => requestAnimationFrame(cb));
-  const cancelRaf = deps.cancelRaf ?? ((id) => cancelAnimationFrame(id));
+  const raf = deps.raf ?? ((cb) => window.requestAnimationFrame(cb));
+  const cancelRaf = deps.cancelRaf ?? ((id) => window.cancelAnimationFrame(id));
 
   let target: OrbLook = ORB_LOOKS[deps.initial ?? "idle"];
   let look: OrbLook = target;
@@ -190,9 +190,9 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.uniform2f(uRes, w, h);
     gl.uniform1f(uTime, (t - start) / 1000);
-    gl.uniform3fv(uA, new Float32Array(look.a));
-    gl.uniform3fv(uB, new Float32Array(look.b));
-    gl.uniform3fv(uC, new Float32Array(look.c));
+    gl.uniform3f(uA, look.a[0], look.a[1], look.a[2]);
+    gl.uniform3f(uB, look.b[0], look.b[1], look.b[2]);
+    gl.uniform3f(uC, look.c[0], look.c[1], look.c[2]);
     gl.uniform1f(uSpin, look.spin);
     gl.uniform1f(uEnergy, look.energy);
     gl.uniform1f(uLevel, level);

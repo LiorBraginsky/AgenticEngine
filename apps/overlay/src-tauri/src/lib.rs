@@ -138,6 +138,11 @@ pub fn run() {
             let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             // "Open at Login" (off by default): offered only for a bundled .app.
             let login = login_item::context();
+            if let Some((home, bundle)) = &login {
+                if let Err(e) = login_item::refresh(home, bundle) {
+                    eprintln!("[login-item] could not update the login agent to this app's path: {e}");
+                }
+            }
             let login_i = CheckMenuItem::with_id(
                 app,
                 "open_at_login",

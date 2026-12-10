@@ -67,10 +67,41 @@ impl Sidecar {
         }
     }
 
-    /// The child's exit status if it has exited (crashed); None while alive or when there is none.
-    fn exited(&self) -> Option<std::process::ExitStatus> {
-        let mut g = self.child.lock().ok()?;
-        g.as_mut()?.try_wait().ok().flatten()
+    fn health(&self) -> Health {
+        let Ok(mut g) = self.child.lock() else { return Health::Alive };
+        match g.as_mut().map(|c| c.try_wait()) {
+            None => Health::Missing,
+            Some(Ok(Some(status))) => Health::Exited(status),
+            Some(_) => Health::Alive,
+        }
+    }
+}
+
+/// What the supervisor sees on one check.
+#[derive(Debug)]
+enum Health {
+    Alive,
+    Exited(std::process::ExitStatus),
+    /// No child: an earlier restart did not spawn (port taken, spawn failed).
+    Missing,
+}
+
+#[derive(Debug, PartialEq)]
+enum Next {
+    Wait,
+    Restart,
+    /// The daemon ended on its own with exit 0 (it was told to stop): leave it stopped.
+    Done,
+}
+
+fn next_step(health: &Health, other_daemon_listens: impl FnOnce() -> bool) -> Next {
+    match health {
+        Health::Alive => Next::Wait,
+        Health::Exited(status) if status.success() => Next::Done,
+        Health::Exited(_) => Next::Restart,
+        // Someone else (a dev daemon) serves 7777: nothing to do while it does.
+        Health::Missing if other_daemon_listens() => Next::Wait,
+        Health::Missing => Next::Restart,
     }
 }
 
@@ -185,17 +216,26 @@ fn supervise(app: tauri::AppHandle) {
             if state.stopping.load(Ordering::SeqCst) {
                 return;
             }
-            let Some(status) = state.exited() else { continue };
+            let health = state.health();
+            match next_step(&health, || daemon_listening(Duration::from_millis(300))) {
+                Next::Wait => continue,
+                Next::Done => {
+                    eprintln!("[sidecar] the daemon stopped cleanly; not restarting it");
+                    return;
+                }
+                Next::Restart => {}
+            }
+            // A restart that did not spawn counts too, so a daemon that cannot start gives up.
             let Some(delay) = policy.on_crash(Instant::now()) else {
-                eprintln!("[sidecar] the daemon keeps crashing ({status}); not restarting it again. See daemon.log.1");
+                eprintln!("[sidecar] the daemon keeps failing ({health:?}); not restarting it again. See daemon.log");
                 return;
             };
-            eprintln!("[sidecar] the daemon exited ({status}); restarting in {}s", delay.as_secs());
+            eprintln!("[sidecar] the daemon is down ({health:?}); restarting in {}s", delay.as_secs());
             std::thread::sleep(delay);
             if state.stopping.load(Ordering::SeqCst) {
                 return;
             }
-            // Clear the dead child first, so a failed restart is not counted again as a crash.
+            // Clear the dead child; if the spawn below fails, the next check sees Missing.
             if let Ok(mut g) = state.child.lock() {
                 *g = None;
             }
@@ -349,14 +389,29 @@ mod tests {
         assert!(s.child.lock().unwrap().is_none());
     }
 
-    #[test]
-    fn sidecar_reports_an_exited_child() {
+    fn exited_with(cmd: &str) -> Sidecar {
         let s = Sidecar::default();
-        let mut child = Command::new("true").spawn().unwrap();
+        let mut child = Command::new(cmd).spawn().unwrap();
         let _ = child.wait(); // let it exit; try_wait then keeps returning the status
         s.adopt(child);
-        assert!(s.exited().is_some());
-        assert!(!s.is_running());
+        s
+    }
+
+    #[test]
+    fn supervisor_restarts_a_crash_but_not_a_clean_stop() {
+        let crashed = exited_with("false");
+        assert!(!crashed.is_running());
+        assert_eq!(next_step(&crashed.health(), || false), Next::Restart);
+        let clean = exited_with("true");
+        assert_eq!(next_step(&clean.health(), || false), Next::Done);
+    }
+
+    #[test]
+    fn supervisor_retries_a_restart_that_did_not_spawn_unless_another_daemon_serves() {
+        let none = Sidecar::default();
+        assert_eq!(next_step(&none.health(), || false), Next::Restart);
+        assert_eq!(next_step(&none.health(), || true), Next::Wait);
+        assert_eq!(next_step(&Health::Alive, || panic!("not asked while alive")), Next::Wait);
     }
 
     #[test]

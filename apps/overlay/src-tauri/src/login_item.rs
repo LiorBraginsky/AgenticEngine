@@ -9,7 +9,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// launchd label and file name; derived from the bundle identifier in tauri.conf.json.
+/// The bundle identifier (`identifier` in tauri.conf.json; keep the two in sync).
+pub const BUNDLE_ID: &str = "com.agentic.overlay";
+/// launchd label and file name.
 pub const LABEL: &str = "com.agentic.overlay.login";
 
 /// The `.app` that contains `exe`, if `exe` is `<X>.app/Contents/MacOS/<name>`.
@@ -21,6 +23,14 @@ pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
         && contents.file_name()? == "Contents"
         && app.extension()? == "app";
     is_bundle.then(|| app.to_path_buf())
+}
+
+/// A bundle path that will still be there at the next login: not a mounted disk image and not
+/// an App Translocation copy (macOS runs an unsigned app opened from Downloads from a random
+/// read-only path that disappears).
+pub fn is_stable_location(app: &Path) -> bool {
+    let s = app.to_string_lossy();
+    !s.starts_with("/Volumes/") && !s.contains("/AppTranslocation/")
 }
 
 /// `~/Library/LaunchAgents/<LABEL>.plist` under `home`.
@@ -55,6 +65,8 @@ pub fn plist_xml(app: &Path) -> String {
   <true/>
   <key>LimitLoadToSessionType</key>
   <string>Aqua</string>
+  <key>AssociatedBundleIdentifiers</key>
+  <string>{BUNDLE_ID}</string>
 </dict>
 </plist>
 "#
@@ -77,20 +89,44 @@ pub fn set_enabled(home: &Path, app: &Path, on: bool) -> std::io::Result<()> {
     let dir = path.parent().expect("plist path has a parent");
     fs::create_dir_all(dir)?;
     let tmp = dir.join(format!(".{LABEL}.plist.tmp"));
-    fs::write(&tmp, plist_xml(app))?;
+    // Never write through something already at the temp path (e.g. a symlink): remove it and
+    // create the file fresh, failing if anything appears there in between.
+    let _ = fs::remove_file(&tmp);
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o644);
+    }
+    {
+        use std::io::Write;
+        let mut f = opts.open(&tmp)?;
+        f.write_all(plist_xml(app).as_bytes())?;
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o644))?;
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o644))?; // the umask may mask it
     }
     fs::rename(&tmp, &path)
 }
 
-/// `$HOME`, and the bundle we run from; None for a dev build (then the item is not offered).
+/// The app was moved or updated since the agent was written: point the agent at where it runs
+/// now (the user's "on" choice stays). Does nothing when the item is off.
+pub fn refresh(home: &Path, app: &Path) -> std::io::Result<()> {
+    match fs::read_to_string(plist_path(home)) {
+        Ok(current) if current != plist_xml(app) => set_enabled(home, app, true),
+        _ => Ok(()),
+    }
+}
+
+/// `$HOME`, and the bundle we run from; None for a dev build or a bundle that will not be at
+/// the same path at the next login (then the item is not offered).
 pub fn context() -> Option<(PathBuf, PathBuf)> {
     let home = PathBuf::from(std::env::var("HOME").ok()?);
     let app = bundle_of(&std::env::current_exe().ok()?)?;
-    Some((home, app))
+    is_stable_location(&app).then_some((home, app))
 }
 
 #[cfg(test)]
@@ -109,12 +145,53 @@ mod tests {
     }
 
     #[test]
+    fn translocated_and_disk_image_bundles_are_not_stable() {
+        assert!(is_stable_location(Path::new("/Applications/overlay.app")));
+        assert!(is_stable_location(Path::new("/Users/l/code/target/release/bundle/macos/overlay.app")));
+        assert!(!is_stable_location(Path::new("/Volumes/overlay/overlay.app")));
+        assert!(!is_stable_location(Path::new(
+            "/private/var/folders/x/T/AppTranslocation/ABC-123/d/overlay.app"
+        )));
+    }
+
+    #[test]
+    fn refresh_repoints_an_enabled_agent_and_leaves_a_disabled_one_off() {
+        let home = std::env::temp_dir().join(format!("login-item-refresh-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        let old = Path::new("/Users/l/Downloads/overlay.app");
+        let new = Path::new("/Applications/overlay.app");
+        refresh(&home, new).unwrap();
+        assert!(!is_enabled(&home)); // off stays off
+        set_enabled(&home, old, true).unwrap();
+        refresh(&home, new).unwrap();
+        assert_eq!(fs::read_to_string(plist_path(&home)).unwrap(), plist_xml(new));
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn set_enabled_does_not_write_through_a_planted_temp_symlink() {
+        let home = std::env::temp_dir().join(format!("login-item-symlink-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        let dir = home.join("Library/LaunchAgents");
+        fs::create_dir_all(&dir).unwrap();
+        let target = home.join("victim.txt");
+        fs::write(&target, "untouched").unwrap();
+        std::os::unix::fs::symlink(&target, dir.join(format!(".{LABEL}.plist.tmp"))).unwrap();
+        set_enabled(&home, Path::new("/Applications/overlay.app"), true).unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "untouched");
+        assert!(is_enabled(&home));
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn plist_opens_the_bundle_and_escapes_the_path() {
         let xml = plist_xml(Path::new("/Users/a&b/<x>.app"));
         assert!(xml.contains("<string>/usr/bin/open</string>"));
         assert!(xml.contains("<string>/Users/a&amp;b/&lt;x&gt;.app</string>"));
         assert!(xml.contains(&format!("<string>{LABEL}</string>")));
         assert!(xml.contains("<key>RunAtLoad</key>\n  <true/>"));
+        assert!(xml.contains(&format!("<string>{BUNDLE_ID}</string>")));
     }
 
     #[test]

@@ -61,6 +61,8 @@ roadmap: "Phase 7 (first item: Engine bundled in the .app)"
 8. **Open at Login.** Tray checkbox, off by default, offered only for a bundled `.app`. On: a
    per-user LaunchAgent `~/Library/LaunchAgents/com.agentic.overlay.login.plist` (0644,
    `/usr/bin/open <the .app>`, `RunAtLoad`). Off: the file is deleted. No crate, no capability.
+   Not offered from `/Volumes/` or an App Translocation path; each launch re-points an enabled
+   agent at the current bundle.
 
 ## Shared runtime state (gate 2)
 

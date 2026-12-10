@@ -196,6 +196,15 @@ function startHttp(port: number, token: string) {
             listener = (e) => ctrl.enqueue(`data: ${JSON.stringify(e)}\n\n`);
             listeners.add(listener);
             listener({ type: "hello" });
+            // SSE comment every 15 s so neither side treats a quiet stream as dead.
+            const ping = setInterval(() => {
+              try {
+                ctrl.enqueue(": ping\n\n");
+              } catch {
+                clearInterval(ping);
+              }
+            }, 15_000);
+            req.signal.addEventListener("abort", () => clearInterval(ping));
             req.signal.addEventListener("abort", () => {
               if (listener) listeners.delete(listener);
             });

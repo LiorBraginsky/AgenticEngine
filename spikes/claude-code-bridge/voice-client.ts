@@ -43,7 +43,8 @@ function say(text: string): void {
 }
 
 async function listen(): Promise<void> {
-  const res = await fetch(`${base}/events`, { headers: auth });
+  // Bun's fetch times out an idle response by default; an SSE stream is idle between turns.
+  const res = await fetch(`${base}/events`, { headers: auth, timeout: false } as RequestInit);
   if (!res.ok || !res.body) throw new Error(`events: HTTP ${res.status}`);
   const decoder = new TextDecoder();
   let buf = "";
@@ -89,4 +90,12 @@ rl.on("line", (line) => {
   void post("/utterance", { text });
 });
 
-await listen();
+// Reconnect after a drop (Mac sleep, channel restart) instead of crashing.
+for (;;) {
+  try {
+    await listen();
+  } catch (e) {
+    process.stdout.write(`\n(connection lost: ${(e as Error).name}; reconnecting)\n`);
+  }
+  await Bun.sleep(2000);
+}

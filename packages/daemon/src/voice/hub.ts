@@ -91,7 +91,7 @@ export class VoiceHub {
     liveVoiceHubs.add(this);
   }
 
-  /** False when the daemon runs without AGENTIC_VOICE=1. */
+  /** False when the daemon runs without AGENTIC_VOICE=1 (Settings → Voice sets it at start). */
   get enabled(): boolean {
     return this.opts.enabled !== false;
   }
@@ -154,7 +154,7 @@ export class VoiceHub {
   private acquireWorker(session: VoiceSession): VoiceWorker {
     if (this.stopped) throw new Error("voice hub stopped");
     if (this.opts.enabled === false) {
-      throw new VoiceWorkerError("voice_disabled", "voice is off: start the daemon with AGENTIC_VOICE=1");
+      throw new VoiceWorkerError("voice_disabled", "voice is off: turn it on in Settings → Voice (or start the daemon with AGENTIC_VOICE=1)");
     }
     this.clearIdle();
     // The worker keeps ONE Silero VAD stream: the newest voice session owns it, an older one ends.

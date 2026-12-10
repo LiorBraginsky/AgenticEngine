@@ -90,7 +90,7 @@ export type ConnectorStatus = "disabled" | "idle" | "connecting" | "ready" | "er
  *   not_installed  the command could not be started (npx / uvx / the binary is not on PATH)
  *   missing_secret a key or token the connector needs is not in the Keychain
  *   auth           the server wants a sign-in (or the saved one was rejected)
- *   key_rejected   the server refused the access token the user gave (an Authorization header)
+ *   key_rejected   the server refused the key or token the user gave (a header such as Authorization)
  *   timeout        no answer within the connect timeout
  *   network        the server could not be reached (DNS, refused, offline)
  *   closed         the server stopped (crashed or exited) after connecting

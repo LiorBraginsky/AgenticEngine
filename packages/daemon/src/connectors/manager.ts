@@ -330,18 +330,20 @@ export class ConnectorManager implements ConnectorToolPort {
   // ── Lifecycle ────────────────────────────────────────────────────────────
 
   /**
-   * "Check again" from Settings: drop the connection (and any failure backoff) and connect now.
-   * Resolves true when ready. Never throws; the outcome is in health(id).
+   * "Check again" from Settings. A ready connector is asked for its tool list again (that is the
+   * liveness probe, and it picks up tools added since): its connection and any calls in flight
+   * live on. Otherwise (failing, or the probe failed) drop the connection and its failure backoff
+   * and connect now. Resolves true when ready. Never throws; the outcome is in health(id).
    */
   async check(id: string): Promise<boolean> {
     const rec = this.store.get(id);
     if (!rec || !rec.enabled || this.closed) return false;
     const rt = this.runtimes.get(id);
     if (rt?.status === "ready" && rt.client) {
-      // Ready: ping it instead of reconnecting, so calls in flight (and a server's own state) live on.
       const client = rt.client;
-      const alive = await client.ping({ timeout: this.connectTimeout }).then(() => true, () => false);
-      if (alive && this.runtimes.get(id) === rt && rt.client === client) {
+      const list = await client.listTools(undefined, { timeout: this.connectTimeout }).catch(() => undefined);
+      if (list && this.runtimes.get(id) === rt && rt.client === client) {
+        rt.tools = parseTools(list.tools);
         rt.checkedAt = this.now();
         return true;
       }
@@ -427,8 +429,9 @@ export class ConnectorManager implements ConnectorToolPort {
         dropIfMine();
         return false;
       }
-      if (isAuthError(err) && rec.transport.type === "http" && Object.keys(rec.transport.headers).some((h) => h.toLowerCase() === "authorization")) {
-        // The user gave a token (e.g. a GitHub PAT): the server refused it. Sign-in cannot fix that.
+      if (isAuthError(err) && rec.transport.type === "http" && Object.keys(rec.transport.headers).length > 0) {
+        // The user gave a credential header (a GitHub PAT, an X-API-Key): the server refused it.
+        // Sign-in cannot fix that; a new key can.
         return fail("error", "the server refused the access token", "key_rejected");
       }
       if (isAuthError(err)) {

@@ -384,7 +384,7 @@ test("Check again while the user is on the consent page does not break the sign-
   expect(await check(api, id)).toMatchObject({ status: "ready" });
 });
 
-test("a refused access token (Authorization header, e.g. a GitHub PAT) is error key_rejected, not needs_auth / Sign in", async () => {
+test("a refused key or token in a header (a GitHub PAT, an X-API-Key) is error key_rejected, not needs_auth / Sign in", async () => {
   const mock = mockProvider("no-dcr");
   const { api } = await boot();
   const res = await api("/connectors", {
@@ -396,4 +396,12 @@ test("a refused access token (Authorization header, e.g. a GitHub PAT) is error 
   expect(v).toMatchObject({ status: "error", error_kind: "key_rejected" });
   const list = (await (await api("/connectors")).json()) as { connectors: Array<View & { transport: { oauth?: boolean } }> };
   expect(list.connectors[0]!.status).not.toBe("needs_auth");
+});
+
+test("a refused X-API-Key header is key_rejected too", async () => {
+  const mock = mockProvider("dcr-public");
+  const { api } = await boot();
+  const res = await api("/connectors", { method: "POST", json: { name: "Keyed", transport: { type: "http", url: mock.url, headers: { "X-API-Key": "test-revoked-key" } } } });
+  const id = ((await res.json()) as { connector: View }).connector.id;
+  expect(await check(api, id)).toMatchObject({ status: "error", error_kind: "key_rejected" });
 });

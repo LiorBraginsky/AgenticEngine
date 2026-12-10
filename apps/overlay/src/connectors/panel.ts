@@ -31,7 +31,7 @@ export const ERROR_HINTS: Record<string, string> = {
   not_installed: "The command could not be started. Install it (for npx: Node.js, for uvx: uv) and check again.",
   missing_secret: "A key or token for this connector is missing. Remove it and add it again with the key.",
   auth: "Sign in to connect your account.",
-  key_rejected: "The server refused the access token. Remove this connector and add it again with a new token.",
+  key_rejected: "The server refused the key or token. Remove this connector and add it again with a new token.",
   timeout: "The server did not answer in time. Check again; if it keeps happening, the server may be down.",
   network: "The server could not be reached. Check your internet connection and the server address.",
   closed: "The server stopped after connecting. Check again to restart it.",
@@ -182,6 +182,8 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (seq !== listSeq) return true; // a newer reload superseded this one
     if (r.kind !== "ok") {
       list.replaceChildren();
+      shown = [];
+      summary.textContent = "";
       say(describeFailure(r), "error");
       return false;
     }
@@ -210,14 +212,20 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     const r = await updateConnector(api, c.id, patch);
     if (r.kind === "ok") say("");
     else say(describeFailure(r), "error");
-    replaceRow(r.kind === "ok" ? r.data : c);
+    replaceRow(r.kind === "ok" ? r.data : latest(c));
+  }
+
+  /** The newest view of `c` the panel has (a re-list may have come in since its row was drawn). */
+  function latest(c: ConnectorView): ConnectorView {
+    return shown.find((x) => x.id === c.id) ?? c;
   }
 
   /** Re-render one connector's row from `v` and keep the summary and the settle loop in step. */
   function replaceRow(v: ConnectorView): void {
     if (destroyed) return;
     const row = [...list.children].find((li) => li instanceof HTMLElement && li.dataset.id === v.id);
-    row?.replaceWith(renderConnector(v));
+    if (row === undefined) return; // not shown any more (a newer list without it, or a failed list)
+    row.replaceWith(renderConnector(v));
     shown = shown.map((x) => (x.id === v.id ? v : x));
     settleCount = 0; // a user action: the settle budget starts again
     afterRender();
@@ -265,7 +273,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (destroyed) return;
     if (r.kind !== "ok") {
       say(describeFailure(r), "error");
-      replaceRow(c);
+      replaceRow(latest(c));
       return;
     }
     replaceRow(r.data);

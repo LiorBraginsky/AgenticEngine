@@ -42,9 +42,15 @@ export class NotesStore {
   /** All notes, oldest first. Reads the file each time (it is small and bounded). */
   list(): Note[] {
     if (!existsSync(this.path)) return [];
-    // An I/O error (permissions, too many open files) throws to the caller as a tool error and
-    // leaves the file alone; only content that does not parse is moved aside.
-    const raw = readFileSync(this.path, "utf8");
+    // An I/O error (permissions, too many open files) throws, so the tool call fails, and the
+    // file is left alone; only content that does not parse is moved aside. Gone meanwhile: empty.
+    let raw: string;
+    try {
+      raw = readFileSync(this.path, "utf8");
+    } catch (err: unknown) {
+      if (typeof err === "object" && err !== null && (err as { code?: unknown }).code === "ENOENT") return [];
+      throw err;
+    }
     try {
       const parsed = NotesFile.safeParse(JSON.parse(raw));
       if (parsed.success) return parsed.data.notes;

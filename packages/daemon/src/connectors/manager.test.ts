@@ -292,7 +292,7 @@ test("oauthStartFailure: no dynamic registration ⇒ unsupported with a token hi
   expect(oauthStartFailure(new Error("boom"))).toMatchObject({ error: "failed" });
 });
 
-test("check() on a ready connector pings it and keeps the same server process (calls in flight live on)", async () => {
+test("check() on a ready connector re-lists its tools and keeps the same server process (calls in flight live on)", async () => {
   const { m } = await setup();
   expect(await m.ensureConnected("fixture")).toBe(true);
   const pid = m.childPid("fixture");
@@ -300,4 +300,16 @@ test("check() on a ready connector pings it and keeps the same server process (c
   expect(await m.check("fixture")).toBe(true);
   expect(m.childPid("fixture")).toBe(pid);
   expect(isAlive(pid!)).toBe(true);
+});
+
+test("check() on a connector whose server died while it still looked ready reconnects with a new process", async () => {
+  const { m } = await setup();
+  expect(await m.ensureConnected("fixture")).toBe(true);
+  const pid = m.childPid("fixture")!;
+  process.kill(pid, "SIGKILL");
+  expect(await m.check("fixture")).toBe(true);
+  expect(m.health("fixture").status).toBe("ready");
+  const fresh = m.childPid("fixture");
+  expect(fresh).not.toBeNull();
+  expect(fresh).not.toBe(pid);
 });

@@ -117,6 +117,14 @@ test("notes: an I/O error while reading throws and leaves the file where it is (
   expect(readdirSync(join(path, "..")).filter((f) => f.includes(".bad-"))).toEqual([]);
 });
 
+test("notes: a removed notes file reads as an empty store, not an error", () => {
+  const path = tempNotesPath();
+  const store = new NotesStore(path);
+  store.add({ text: "x" });
+  rmSync(path);
+  expect(store.list()).toEqual([]);
+});
+
 test("notes: argument limits and the note cap are clear error results", async () => {
   const path = tempNotesPath();
   const state = new ExampleState({ notesPath: path });

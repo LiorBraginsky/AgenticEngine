@@ -563,3 +563,34 @@ test("a re-list that resolves after destroy schedules nothing", async () => {
   await new Promise((r) => setTimeout(r, 0));
   expect(settle.queue).toHaveLength(0);
 });
+
+test("a failed PATCH after a settle re-list keeps the row and summary as last listed", async () => {
+  const d = fakeDaemon({ "PATCH /connectors/weather": () => json(400, { error: "bad_body" }) });
+  const settle = manualSettle();
+  d.state.connectors = [{ ...weather, status: "connecting" }];
+  const el = mount(d, { scheduleSettle: settle.schedule });
+  await waitFor(() => settle.queue.length === 1);
+  const box = q<HTMLInputElement>(el, ".cx-enable"); // drawn while "connecting"
+  d.state.connectors = [weather];
+  settle.runNext();
+  await waitFor(() => q(el, ".cx-state").textContent === "Ready");
+  const staleBox = box; // the old row's control is detached; use the new one
+  expect(staleBox.isConnected).toBe(false);
+  const fresh = q<HTMLInputElement>(el, ".cx-enable");
+  fresh.checked = false;
+  change(fresh);
+  await waitFor(() => d.reqs.some((r) => r.method === "PATCH") && q<HTMLElement>(el, ".cx-status").dataset.kind === "error");
+  expect(q(el, ".cx-state").textContent).toBe("Ready");
+  expect(q(el, ".cx-summary").textContent).toBe("1 ready");
+});
+
+test("a failed re-list clears the summary with the list", async () => {
+  let fail = false;
+  const d = fakeDaemon({ "GET /connectors": () => (fail ? json(500, { error: "x" }) : json(200, { connectors: [weather] })) });
+  const el = mount(d);
+  await waitFor(() => q(el, ".cx-summary").textContent === "1 ready");
+  fail = true;
+  await panel!.refresh();
+  expect(q(el, ".cx-summary").textContent).toBe("");
+  expect(el.querySelectorAll(".cx-connector").length).toBe(0);
+});

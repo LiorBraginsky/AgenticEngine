@@ -99,16 +99,23 @@ test("no channel: headless claude asks permission → Engine asks aloud → spok
     mic(0, 0.5);
   };
   const saidText = (pred: (t: string) => boolean) => find("speak_text", (m) => m.turn_id.startsWith("cc-") && pred(m.text));
+  /** Waits until Engine finished saying `text` and is listening again (the answer window opens). */
+  const heard = async (pred: (t: string) => boolean) => {
+    const st = await saidText(pred);
+    await find("speak_done", (m) => m.turn_id === st.turn_id);
+    const from = messages.findIndex((m) => m.type === "speak_done" && m.turn_id === st.turn_id);
+    await until(() => (messages.slice(from).some((m) => m.type === "voice_state" && m.state === "listening") ? true : undefined), "listening after speech");
+  };
 
   // Turn 1: Claude Code (fake) needs permission for `git push`; Engine asks aloud.
   speak();
   const bt = await find("bridge_turn");
   expect(bt.text).toMatch(/fake transcript \d+ samples/);
-  await saidText((t) => t === "Claude Code wants to run a command: git push.");
-  await saidText((t) => t === "Say yes or no.");
+  await saidText((t) => t === "Claude Code wants to use Bash, with the command git push.");
+  await heard((t) => t === "Say yes or no.");
   // Turn 2 is the answer, not a message to Claude; "fake transcript…" is not a clear yes.
   speak();
-  await saidText((t) => t.startsWith("Sorry, please say yes or no"));
+  await heard((t) => t.startsWith("Sorry, please say yes or no"));
   // Turn 3: still unclear, so denied; Claude Code reports it did not push.
   speak();
   await saidText((t) => t === "Not pushed.");

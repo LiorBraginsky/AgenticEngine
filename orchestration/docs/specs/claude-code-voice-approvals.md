@@ -23,13 +23,27 @@ say "yes" or "no" instead.
   (same pattern as the Engine examples server). It forwards each prompt to the daemon over a
   **Unix socket** `<dataDir>/run/cc-approve-<pid>.sock` (dir 0700, socket 0600, per-run 48-hex
   secret compared in constant time). No TCP listener, no new HTTP/WS endpoint.
-- The daemon says: "Claude Code wants to <run a command: git push | use Edit on src/main.ts | use
-  github create_issue>. Say yes or no." The user's **next spoken turn in Claude Code mode** is the
-  answer and is never sent to Claude. Yes = the whole short utterance is a yes word (en/uk/ru) plus
-  fillers ("yes please", "так, роби"); no = any no word without a yes. Anything else: asked once
-  more, then denied. No answer in 2 minutes, voice off, a second prompt while one waits, Engine
-  stopping, a socket error or a bad answer: deny. The model cannot answer: only a spoken user turn
-  reaches it (ADR-0022's "model can never approve").
+- **What is said is exactly what is approved** (review B1). The question is "Claude Code wants to
+  use <tool>, with the command <command> | the file <path in the project> | the file <absolute
+  path>, outside the project folder | the address <url>." The untrusted part must be at most 160
+  characters of plain text (letters, digits, space, `- / . = : , @ + % ' "`), and the voice
+  path's own sentence splitter and markdown stripping must leave the sentence unchanged and in
+  one piece. Otherwise the request is **denied** with a message telling Claude to split it into
+  plain steps (so pipes, chains, redirects, `$()`, URLs and long commands are never voice-approved).
+- **Only an answer to a question that was heard counts** (review B2). The question is spoken
+  alone (it cuts Claude's narration, never queues behind it). The answer window opens when its
+  audio has finished playing (`playbackEndsAt`); only a turn the user **began** after that is an
+  answer (TurnTaker now reports each turn's `startedAt`). While a question waits, every other
+  Claude Code turn is swallowed (never sent to Claude). A question cut by barge-in is said
+  again, at most twice, then denied.
+- Yes = the whole short utterance is a yes word (en/uk/ru) plus fillers ("yes please", "так,
+  роби"); no = any no word without a yes. Anything else: asked once more (and heard again), then
+  denied. No answer within 2 minutes of hearing it, voice off, a second prompt while one waits,
+  the engine_approve connection closing (Claude Code exited), Engine stopping, a socket error or a
+  bad answer: deny. The model cannot answer: only a spoken user turn reaches it (ADR-0022's
+  "model can never approve").
+- An allow echoes the original input as `updatedInput` (CLI 2.1.86–2.1.206 reject an allow
+  without it).
 - If the socket or config can't be created, the run falls back to `--permission-prompts none`.
 
 ## Non-goals

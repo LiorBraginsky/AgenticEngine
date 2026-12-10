@@ -14,31 +14,39 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import type { AnnounceOptions } from "../voice/voice-session.js";
+import { speakableSentences } from "../voice/text.js";
 import type { AnnounceResult } from "./claude-code-bridge.js";
 import { isCompiledModulePath } from "../connectors/examples/engine-examples-server.js";
 import { APPROVE_SECRET_ENV, APPROVE_SERVER_FLAG, APPROVE_SERVER_NAME, APPROVE_SERVER_PATH, APPROVE_SOCKET_ENV, ApproveRequest, type ApproveAnswer } from "./approve-server.js";
 
 /** How long a spoken question waits for the user's answer. */
 export const APPROVAL_TIMEOUT_MS = 120_000;
-/** Longest summary said aloud. */
-const MAX_SUMMARY = 160;
 
 export type Decision = { allow: boolean; message?: string };
 
 // ── what to say ──────────────────────────────────────────────────────
 
 const Field = z.string().max(4000);
-const InputShape = z
-  .object({ command: Field.optional(), file_path: Field.optional(), path: Field.optional(), url: Field.optional(), description: Field.optional() })
-  .passthrough();
+const InputShape = z.object({ command: Field.optional(), file_path: Field.optional(), path: Field.optional(), url: Field.optional() }).passthrough();
+/** Longest untrusted part said aloud; anything longer is not voice-approvable. */
+export const MAX_SPOKEN_DETAIL = 160;
+const TOOL_NAME = /^[A-Za-z0-9_-]{1,100}$/;
+/** Characters that speech keeps verbatim. Anything else (| ; & > $ ` URLs…) can't be voice-approved. */
+const PLAIN = /^[\p{L}\p{N} \-/.=:,@+%'"]+$/u;
 
-function clip(s: string): string {
-  const one = s.replace(/\s+/g, " ").trim();
-  return one.length > MAX_SUMMARY ? `${one.slice(0, MAX_SUMMARY - 1)}…` : one;
-}
+export type Question = { ok: true; text: string } | { ok: false; reason: string };
 
-/** A short spoken description of a tool call. The input is untrusted JSON text. */
-export function summarizeRequest(toolName: string, inputJson: string): string {
+const NOT_SPEAKABLE =
+  "This request can't be read aloud exactly, so the user could not approve it by voice. Split it into simple steps (one plain command, no pipes, redirects or chains), or ask the user to do it themselves.";
+
+/**
+ * The question said to the user, or why it can't be asked. Untrusted parts (tool name, command,
+ * path) must be spoken verbatim and in one piece: if speech would drop, change or split any of
+ * it, the request is denied rather than approved unheard (security review B1).
+ */
+export function describeRequest(toolName: string, inputJson: string, folder?: string): Question {
+  if (!TOOL_NAME.test(toolName)) return { ok: false, reason: NOT_SPEAKABLE };
   let input: z.infer<typeof InputShape> = {};
   try {
     const parsed = InputShape.safeParse(JSON.parse(inputJson));
@@ -46,12 +54,21 @@ export function summarizeRequest(toolName: string, inputJson: string): string {
   } catch {
     // unreadable input: the tool name alone
   }
-  const tool = clip(toolName.startsWith("mcp__") ? toolName.split("__").slice(1).join(" ") : toolName);
-  if (input.command) return `run a command: ${clip(input.command)}`;
-  const file = input.file_path ?? input.path;
-  if (file) return `use ${tool} on ${clip(file.split("/").slice(-2).join("/"))}`;
-  if (input.url) return `use ${tool} on ${clip(input.url)}`;
-  return `use ${tool}`;
+  const tool = (toolName.startsWith("mcp__") ? toolName.split("__").slice(1).join(" ") : toolName).replace(/_/g, " ");
+  let detail = "";
+  if (input.command !== undefined) detail = `the command ${input.command}`;
+  else if (input.file_path !== undefined || input.path !== undefined) {
+    const file = (input.file_path ?? input.path)!;
+    const inside = folder !== undefined && file.startsWith(folder.endsWith("/") ? folder : `${folder}/`);
+    detail = inside ? `the file ${file.slice(folder!.length).replace(/^\/+/, "")} in the project` : `the file ${file}, outside the project folder`;
+  } else if (input.url !== undefined) detail = `the address ${input.url}`;
+  const plain = detail.replace(/\s+/g, " ").trim();
+  if (plain.length > MAX_SPOKEN_DETAIL || (plain && !PLAIN.test(plain))) return { ok: false, reason: NOT_SPEAKABLE };
+  const sentence = `Claude Code wants to use ${tool}${plain ? `, with ${plain}` : ""}.`;
+  // The voice path must say it exactly, as one sentence.
+  const spoken = speakableSentences(sentence);
+  if (spoken.length !== 1 || spoken[0] !== sentence) return { ok: false, reason: NOT_SPEAKABLE };
+  return { ok: true, text: sentence };
 }
 
 // ── what the user said ───────────────────────────────────────────────
@@ -85,15 +102,25 @@ export function parseYesNo(text: string): YesNo {
 
 interface Pending {
   resolve: (d: Decision) => void;
-  timer: ReturnType<typeof setTimeout>;
+  question: string;
+  /** When the question finished playing; undefined while it is still being said. */
+  armedAt: number | undefined;
+  timer: ReturnType<typeof setTimeout> | undefined;
+  /** Times the question (or "please say yes or no") was cut before it was heard. */
+  cuts: number;
   reasked: boolean;
 }
 
 export interface VoiceApprovalsOptions {
-  /** Says text aloud (VoiceHub.announce). */
-  speak: (text: string) => AnnounceResult;
+  /** Says text aloud, alone (VoiceHub.announce with exclusive + onHeard). */
+  speak: (text: string, opts: AnnounceOptions) => AnnounceResult;
+  /** The headless run's folder, to say paths relative to it. */
+  folder?: () => string | undefined;
   timeoutMs?: number;
 }
+
+/** How many times a question may be cut (barge-in) before it is denied. */
+const MAX_CUTS = 2;
 
 export class VoiceApprovals {
   private pending: Pending | undefined;
@@ -107,44 +134,70 @@ export class VoiceApprovals {
     return this.pending !== undefined;
   }
 
-  /** Asks the user aloud. Resolves with their answer, or a deny. */
-  ask(toolName: string, inputJson: string): Promise<Decision> {
+  /** Asks the user aloud. Resolves with their answer, or a deny. `signal`: the asker went away. */
+  ask(toolName: string, inputJson: string, signal?: AbortSignal): Promise<Decision> {
     if (this.pending) return Promise.resolve({ allow: false, message: "Another permission question is still waiting for the user." });
-    const said = this.opts.speak(`Claude Code wants to ${summarizeRequest(toolName, inputJson)}. Say yes or no.`);
-    if (!said.spoken) return Promise.resolve({ allow: false, message: "Engine voice is off, so nobody could approve this." });
+    const q = describeRequest(toolName, inputJson, this.opts.folder?.());
+    if (!q.ok) return Promise.resolve({ allow: false, message: q.reason });
     return new Promise((resolve) => {
-      const timer = setTimeout(() => this.finish({ allow: false, message: "The user did not answer in time." }), this.timeoutMs);
-      this.pending = { resolve, timer, reasked: false };
+      const p: Pending = { resolve, question: `${q.text} Say yes or no.`, armedAt: undefined, timer: undefined, cuts: 0, reasked: false };
+      this.pending = p;
+      signal?.addEventListener("abort", () => this.finish(p, { allow: false, message: "The request was withdrawn." }), { once: true });
+      this.say(p, p.question);
     });
   }
 
   /**
-   * A spoken turn while a question waits is its answer, never a message to Claude.
+   * A spoken Claude Code turn while a question waits. Only a turn the user began after the
+   * question finished playing is an answer; any other turn is swallowed (never sent to Claude),
+   * so "yes" said over Claude's narration or over the question can't approve anything.
    * Returns false when no question waits (the turn goes to Claude Code as usual).
    */
-  answer(text: string): boolean {
+  answer(text: string, startedAt: number): boolean {
     const p = this.pending;
     if (!p) return false;
+    if (p.armedAt === undefined || startedAt < p.armedAt) return true;
     const yn = parseYesNo(text);
-    if (yn === "yes") this.finish({ allow: true });
-    else if (yn === "no") this.finish({ allow: false, message: "The user said no." });
+    if (yn === "yes") this.finish(p, { allow: true });
+    else if (yn === "no") this.finish(p, { allow: false, message: "The user said no." });
     else if (!p.reasked) {
       p.reasked = true;
-      this.opts.speak("Sorry, please say yes or no.");
-    } else this.finish({ allow: false, message: "The user's answer was not a clear yes." });
+      this.say(p, "Sorry, please say yes or no.");
+    } else this.finish(p, { allow: false, message: "The user's answer was not a clear yes." });
     return true;
   }
 
   /** Daemon stop or session end: anything waiting is denied. */
   cancel(): void {
-    this.finish({ allow: false, message: "Engine stopped." });
+    if (this.pending) this.finish(this.pending, { allow: false, message: "Engine stopped." });
   }
 
-  private finish(d: Decision): void {
-    const p = this.pending;
-    if (!p) return;
+  /** Says text alone; arms the answer window once it has been heard in full. */
+  private say(p: Pending, text: string): void {
+    p.armedAt = undefined;
+    if (p.timer) clearTimeout(p.timer);
+    p.timer = undefined;
+    const said = this.opts.speak(text, {
+      exclusive: true,
+      onHeard: (at) => {
+        if (this.pending !== p) return;
+        if (at === undefined) {
+          // Cut (the user talked over it): say it again, a couple of times at most.
+          if (++p.cuts > MAX_CUTS) this.finish(p, { allow: false, message: "The question kept being interrupted; not approved." });
+          else this.say(p, p.question);
+          return;
+        }
+        p.armedAt = at;
+        p.timer = setTimeout(() => this.finish(p, { allow: false, message: "The user did not answer in time." }), this.timeoutMs);
+      },
+    });
+    if (!said.spoken) this.finish(p, { allow: false, message: "Engine voice is off, so nobody could approve this." });
+  }
+
+  private finish(p: Pending, d: Decision): void {
+    if (this.pending !== p) return;
     this.pending = undefined;
-    clearTimeout(p.timer);
+    if (p.timer) clearTimeout(p.timer);
     p.resolve(d);
   }
 }
@@ -153,11 +206,13 @@ export class VoiceApprovals {
 
 export interface ApprovalHostOptions {
   dataDir: string;
-  ask: (toolName: string, inputJson: string) => Promise<Decision>;
+  ask: (toolName: string, inputJson: string, signal: AbortSignal) => Promise<Decision>;
 }
 
 interface Conn {
   buf: string;
+  /** Aborted when the engine_approve connection closes (Claude Code went away). */
+  gone: AbortController;
 }
 
 /** The Unix socket the engine_approve server talks to. Started lazily, once. */
@@ -183,7 +238,10 @@ export class ApprovalHost {
         unix: this.socketPath,
         socket: {
           open: (sock) => {
-            sock.data = { buf: "" };
+            sock.data = { buf: "", gone: new AbortController() };
+          },
+          close: (sock) => {
+            sock.data.gone.abort();
           },
           data: (sock, chunk) => {
             sock.data.buf += chunk.toString();
@@ -194,10 +252,12 @@ export class ApprovalHost {
             }
             const line = sock.data.buf.slice(0, nl);
             sock.data.buf = "";
-            void this.handle(line).then((answer) => {
-              if (answer) sock.write(JSON.stringify(answer) + "\n");
-              sock.end();
-            });
+            void this.handle(line, sock.data.gone.signal)
+              .then((answer) => {
+                if (answer) sock.write(JSON.stringify(answer) + "\n");
+              })
+              .catch(() => undefined) // a failed ask is a deny: the client reads a closed socket as one
+              .finally(() => sock.end());
           },
         },
       });
@@ -220,7 +280,7 @@ export class ApprovalHost {
     }
   }
 
-  private async handle(line: string): Promise<ApproveAnswer | undefined> {
+  private async handle(line: string, signal: AbortSignal): Promise<ApproveAnswer | undefined> {
     let req: ApproveRequest;
     try {
       const parsed = ApproveRequest.safeParse(JSON.parse(line));
@@ -232,7 +292,7 @@ export class ApprovalHost {
     const a = Buffer.from(req.secret);
     const b = Buffer.from(this.secret);
     if (a.length !== b.length || !timingSafeEqual(a, b)) return undefined;
-    const d = await this.opts.ask(req.tool_name, req.input);
+    const d = await this.opts.ask(req.tool_name, req.input, signal);
     return { id: req.id, allow: d.allow, ...(d.message ? { message: d.message.slice(0, 500) } : {}) };
   }
 }

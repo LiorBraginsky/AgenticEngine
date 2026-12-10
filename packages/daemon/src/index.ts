@@ -40,7 +40,7 @@ import { VoiceHub, voiceHubOptionsFromEnv } from "./voice/hub.js";
 import { ClaudeCodeBridge } from "./bridge/claude-code-bridge.js";
 import { BRIDGE_WS_PATH } from "./bridge/wire.js";
 import { HeadlessClaudeCode } from "./bridge/headless.js";
-import { ApprovalHost, VoiceApprovals, writeApproveMcpConfig } from "./bridge/approvals.js";
+import { ApprovalHost, VoiceApprovals, writeApproveMcpConfig, type Decision } from "./bridge/approvals.js";
 import { APPROVE_SERVER_FLAG, runApproveServer } from "./bridge/approve-server.js";
 import { ReplyTap, type ReplyTextEvent } from "./voice/reply-tap.js";
 import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
@@ -263,21 +263,23 @@ export function startDaemon(
     },
   });
   claudeCodeBridge.setSink((text) => voiceHub.announce(text));
+  claudeCodeBridge.onChange(() => voiceHub.bridgeChanged());
   // claude-code-headless-voice: with no channel connected, turns go to a headless `claude -p`.
   // claude-code-voice-approvals: its permission prompts are asked aloud; the next spoken turn answers.
-  const voiceApprovals = new VoiceApprovals({ speak: (text) => voiceHub.announce(text) });
-  const approvalHost = new ApprovalHost({ dataDir, ask: (tool, input) => voiceApprovals.ask(tool, input) });
-  claudeCodeBridge.setAnswerTaker((text) => voiceApprovals.answer(text));
-  claudeCodeBridge.setFallback(
-    new HeadlessClaudeCode({
-      folder: () => settingsStore.get().claudeCode.folder,
-      dataDir,
-      env,
-      speak: (text) => void voiceHub.announce(text),
-      approvalConfig: () => writeApproveMcpConfig(approvalHost),
-    }),
-  );
-  claudeCodeBridge.onChange(() => voiceHub.bridgeChanged());
+  const headless: HeadlessClaudeCode = new HeadlessClaudeCode({
+    folder: () => settingsStore.get().claudeCode.folder,
+    dataDir,
+    env,
+    speak: (text) => void voiceHub.announce(text),
+    approvalConfig: (): string | undefined => writeApproveMcpConfig(approvalHost),
+  });
+  const voiceApprovals: VoiceApprovals = new VoiceApprovals({
+    speak: (text, o) => voiceHub.announce(text, o),
+    folder: (): string | undefined => headless.workingFolder,
+  });
+  const approvalHost: ApprovalHost = new ApprovalHost({ dataDir, ask: (tool, input, signal): Promise<Decision> => voiceApprovals.ask(tool, input, signal) });
+  claudeCodeBridge.setAnswerTaker((text, startedAt) => voiceApprovals.answer(text, startedAt));
+  claudeCodeBridge.setFallback(headless);
   // voice latency: load the voice models at start instead of on the first mic click.
   if (voiceHub.enabled && voiceOpts.prewarm) void voiceHub.prewarm();
 

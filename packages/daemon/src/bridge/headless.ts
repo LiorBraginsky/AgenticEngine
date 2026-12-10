@@ -154,6 +154,15 @@ export function tooBroad(folder: string, home: string): boolean {
   return dir === parse(dir).root || h === dir || h.startsWith(dir.endsWith(sep) ? dir : dir + sep);
 }
 
+/** A folder with symlinks resolved (paths Claude Code reports are real paths). */
+function realFolder(dir: string): string {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return resolve(dir);
+  }
+}
+
 /** After the process exits, how long stdout may still drain. */
 export const EXIT_DRAIN_MS = 2000;
 
@@ -163,6 +172,7 @@ export type HeadlessState = "stopped" | "idle" | "working";
 
 export class HeadlessClaudeCode {
   private proc: ClaudeProcess | undefined;
+  private cwd: string | undefined;
   private sessionId: string | undefined;
   private pending = 0;
   private stopped = false;
@@ -179,6 +189,11 @@ export class HeadlessClaudeCode {
   /** A turn can be forwarded: the binary exists. */
   get available(): boolean {
     return this.find(this.opts.env) !== undefined;
+  }
+
+  /** The folder the running (or last) Claude Code works in. */
+  get workingFolder(): string | undefined {
+    return this.cwd;
   }
 
   get state(): HeadlessState {
@@ -268,6 +283,7 @@ export class HeadlessClaudeCode {
       return undefined;
     }
     this.proc = proc;
+    this.cwd = realFolder(cwd);
     this.pending = 0;
     this.log(`[claude-code] started ${bin}`);
     // Drain stdout before handling the exit, so a last result line (e.g. an error) is still spoken.

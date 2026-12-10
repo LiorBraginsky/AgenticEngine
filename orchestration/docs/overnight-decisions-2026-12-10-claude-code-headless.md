@@ -45,3 +45,15 @@ Accepted risks (Lior to review):
 | Yes/no word list in en/uk/ru | The product's current languages; not model tuning. Other languages fall to "unclear" → deny | — |
 
 Accepted risk: someone audible to the mic can answer "yes". Gates: the explicit Claude Code mode, the question is said aloud first, strict yes. Follow-up: Allow/Deny card on screen.
+
+Review of the first cut (code + security, 2 blockers each, fixed): (B1) a command could be cut,
+split or stripped by speech so the user approved what they never heard → now only verbatim,
+one-sentence, plain commands are voice-approvable, everything else is denied with a "split it"
+message; (B2) an answer could predate the question (narration "say yes", talking over it) → the
+question is spoken alone and only a turn begun after it finished playing counts. Also: a dead
+engine_approve connection withdraws its question; allow echoes `updatedInput`.
+
+More accepted risks: the agent (same user) can read the MCP config secret and make Engine speak a
+fake question or hold the single question slot; it cannot answer. Speaker echo of "Say yes or no"
+parses as unclear. **Lior should confirm in the thread that a spoken yes may approve Claude Code
+actions** (before: every prompt was denied); merge waits for that.

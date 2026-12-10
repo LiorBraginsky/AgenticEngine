@@ -121,8 +121,9 @@ export class ApproveServer {
         decision = { allow: false, message: "Engine could not ask the user." };
       }
     }
+    // The original input is echoed: CLI 2.1.86-2.1.206 reject an allow without updatedInput.
     const text = decision.allow
-      ? JSON.stringify({ behavior: "allow" })
+      ? JSON.stringify({ behavior: "allow", updatedInput: args.success ? (args.data.input ?? {}) : {} })
       : JSON.stringify({ behavior: "deny", message: decision.message ?? "The user did not allow this." });
     this.reply(id, { content: [{ type: "text", text }] });
   }

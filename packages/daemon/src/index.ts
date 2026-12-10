@@ -572,7 +572,7 @@ export function startDaemon(
               const threadId = lifecycle.threadForSession(sid) ?? turnThreadId;
               if (threadId) {
                 lifecycle.endTurn(threadId, sid, result.nextState.messages);
-                idleConsolidator.touch(threadId);
+                if (!ws.data.closed) idleConsolidator.touch(threadId); // a closed socket's dismiss distills it
               }
               sessions.delete(sid);
               sessionProviders.delete(sid);

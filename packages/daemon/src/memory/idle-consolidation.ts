@@ -42,7 +42,7 @@ export class IdleConsolidator {
     this.timers.set(threadId, timer);
   }
 
-  /** A turn started on this thread, or it was dismissed or forgotten: no idle distill now. */
+  /** A turn started on this thread, or it is being dismissed: no idle distill now. */
   cancel(threadId: string): void {
     const t = this.timers.get(threadId);
     if (t !== undefined) clearTimeout(t);

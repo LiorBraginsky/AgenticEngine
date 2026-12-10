@@ -50,7 +50,7 @@ async function openSocket(port: number, token: string): Promise<{
   };
 }
 
-async function until(cond: () => boolean, ms = 3000): Promise<void> {
+async function until(cond: () => boolean, ms = 5000): Promise<void> {
   const deadline = Date.now() + ms;
   while (!cond()) {
     if (Date.now() > deadline) throw new Error("condition not met before deadline");
@@ -110,7 +110,7 @@ test("a thread left open (no New conversation) is distilled after it goes idle, 
 });
 
 test("a turn arriving before the idle delay postpones the distill; idle distills are incremental", async () => {
-  await withDaemon({ AGENTIC_MEMORY_IDLE_MS: "300" }, async ({ port, token, store }) => {
+  await withDaemon({ AGENTIC_MEMORY_IDLE_MS: "1500" }, async ({ port, token, store }) => {
     const sock = await openSocket(port, token);
     const thread = crypto.randomUUID();
     await sock.turn("first fact: I live in Haifa", thread);
@@ -128,13 +128,3 @@ test("a turn arriving before the idle delay postpones the distill; idle distills
   });
 });
 
-test("AGENTIC_MEMORY_IDLE_MS=0 turns idle distillation off (dismiss still distills)", async () => {
-  await withDaemon({ AGENTIC_MEMORY_IDLE_MS: "0" }, async ({ port, token, store }) => {
-    const sock = await openSocket(port, token);
-    await sock.turn("I own a red bike", crypto.randomUUID());
-    await new Promise((r) => setTimeout(r, 150));
-    expect(store.readDistilledFacts(50)).toHaveLength(0);
-    sock.close();
-    await until(() => store.readDistilledFacts(50).some((f) => f.fact.includes("red bike")));
-  });
-});

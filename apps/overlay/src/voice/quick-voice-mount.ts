@@ -24,6 +24,7 @@ import {
   type QuickVoiceInput,
   type QuickVoiceMode,
 } from "./quick-voice.js";
+import type { CaptionEvent } from "./captions.js";
 import type { VoiceIndicatorState } from "./voice-controller.js";
 
 /** Must match the main window in tauri.conf.json. */
@@ -45,6 +46,8 @@ export interface QuickVoice {
   /** Feed every voice state change here (mountVoice's onStateChange). */
   voiceState(state: VoiceIndicatorState, detail: string | undefined, active: boolean): void;
   presence(view: PresenceView): void;
+  /** Feed every caption event here (mountVoice's onCaption). */
+  caption(ev: CaptionEvent): void;
   setPref(pref: PresencePref): void;
   setLevel(level: number): void;
   /** Top of the widget card while the pill is up (logical px), else undefined. */
@@ -185,7 +188,11 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     },
     presence: (view) => presence.update(view),
     setPref: (p) => presence.setPref(p),
-    setLevel: (v) => presence.setLevel(v),
+    caption: (ev) => view.caption(ev),
+    setLevel: (v) => {
+      presence.setLevel(v);
+      view.setLevel(v);
+    },
     async widgetTop() {
       if (mode === "off") return undefined;
       const m = await currentMonitor();

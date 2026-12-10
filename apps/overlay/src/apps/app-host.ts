@@ -22,9 +22,18 @@ import {
   type AppRouterApi, type AppCallToolResult,
 } from "./bridge-routing.js";
 import { clampAppFrameHeight } from "../lifecycle/measure-height.js";
+import { closeButton } from "../widgets/card-chrome.js";
 
 export const APP_SANDBOX = "allow-scripts";
 export const APP_FRAME_INITIAL_HEIGHT = 160;
+/**
+ * The Engine's own first-party cards (the approval card, ADR-0022 §5). The id is reserved in the
+ * daemon (packages/daemon/src/connectors/naming.ts), so no connector can claim it. Its constant
+ * HTML paints its own colours for both themes, so it sits on the card's glass with no white frame.
+ * Third-party apps keep the opaque white frame: they are styled for their own theme, and an
+ * unstyled document on a transparent frame would draw black text on dark glass.
+ */
+export const FIRST_PARTY_CONNECTOR_ID = "engine";
 /** Widget host shell padding (12px × 2), must match widget.css #widget-host. */
 const HOST_SHELL_PX = 24;
 /** Inner width available to the app: widget width 360 − host padding 24 − card padding 32. */
@@ -37,6 +46,7 @@ export interface AppHostDeps {
   /** Called after the card's height changed (size-changed, text added) so the window can resize. */
   onLayoutChange: () => void;
   screenHeight: () => number;
+  /** The widget's effective theme: a pinned <html data-theme>, else macOS appearance. */
   prefersDark: () => boolean;
   hostVersion?: string;
 }
@@ -48,10 +58,10 @@ export interface MountedApp {
   destroy(): void;
 }
 
-function hostContext(deps: AppHostDeps): McpUiHostContext {
+function hostContext(deps: AppHostDeps, theme: "light" | "dark"): McpUiHostContext {
   const maxHeight = clampAppFrameHeight(Number.MAX_SAFE_INTEGER, deps.screenHeight(), 0);
   return {
-    theme: deps.prefersDark() ? "dark" : "light",
+    theme,
     displayMode: "inline",
     availableDisplayModes: ["inline"],
     platform: "desktop",
@@ -62,14 +72,14 @@ function hostContext(deps: AppHostDeps): McpUiHostContext {
 export function mountApp(host: HTMLElement, app: AppPayload, deps: AppHostDeps): MountedApp {
   host.replaceChildren();
 
+  const firstParty = app.connector_id === FIRST_PARTY_CONNECTOR_ID;
+  const theme = deps.prefersDark() ? "dark" : "light";
+
   const card = document.createElement("div");
   card.className = "color-picker-widget app-card";
+  card.classList.toggle("app-card-first-party", firstParty);
 
-  const closeBtn = document.createElement("button");
-  closeBtn.className = "cp-close";
-  closeBtn.textContent = "× Close";
-  closeBtn.addEventListener("click", () => deps.onDismiss());
-  card.appendChild(closeBtn);
+  card.appendChild(closeButton(() => deps.onDismiss()));
 
   // Header: what it is + which connector it comes from (third-party content, ADR-0021).
   const header = document.createElement("div");
@@ -77,11 +87,15 @@ export function mountApp(host: HTMLElement, app: AppPayload, deps: AppHostDeps):
   const title = document.createElement("div");
   title.className = "app-title";
   title.textContent = app.title.length > 0 ? app.title : app.tool_name;
-  const source = document.createElement("span");
-  source.className = "app-source";
-  source.textContent = `via ${app.connector_id}`;
-  source.title = `Shown by the "${app.connector_id}" connector`;
-  header.append(title, source);
+  header.appendChild(title);
+  // The Engine's own card needs no "via" badge; every third-party card keeps it.
+  if (!firstParty) {
+    const source = document.createElement("span");
+    source.className = "app-source";
+    source.textContent = `via ${app.connector_id}`;
+    source.title = `Shown by the "${app.connector_id}" connector`;
+    header.appendChild(source);
+  }
   card.appendChild(header);
 
   const textEl = document.createElement("div");
@@ -95,6 +109,10 @@ export function mountApp(host: HTMLElement, app: AppPayload, deps: AppHostDeps):
   iframe.setAttribute("referrerpolicy", "no-referrer");
   iframe.title = title.textContent;
   iframe.style.height = `${APP_FRAME_INITIAL_HEIGHT}px`;
+  // The frame's colour scheme matches what is behind the document. First-party: the widget theme,
+  // the same theme the card paints in. Third-party: "light", like its white frame, so a document
+  // that follows a dark OS scheme gets its own opaque dark canvas instead of light text on white.
+  iframe.style.colorScheme = firstParty ? theme : "light";
   card.appendChild(iframe);
 
   host.appendChild(card);
@@ -132,7 +150,7 @@ export function mountApp(host: HTMLElement, app: AppPayload, deps: AppHostDeps):
     null,
     { name: "AgenticEngine", version: deps.hostVersion ?? "0.1.0" },
     { openLinks: {}, serverTools: {} }, // no `message` / `updateModelContext`: refused in 3a
-    { hostContext: hostContext(deps) },
+    { hostContext: hostContext(deps, theme) },
   );
   bridge = b;
 

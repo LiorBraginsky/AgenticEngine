@@ -8,11 +8,11 @@ let host: HTMLElement | null = null;
 afterEach(() => { host?.remove(); host = null; });
 
 function mount(draft: EngineSettings, notes: UiState["hotkeyNotes"] = {}) {
-  const ui: UiState = { conn: "connected", saving: false, dirty: false, issues: [], saved: false, keyNotes: {}, hotkeyNotes: notes };
+  const ui: UiState = { conn: "connected", saving: false, dirty: false, issues: [], toast: null, keyNotes: {}, hotkeyNotes: notes };
   const edits: EngineSettings[] = [];
   const cb: Callbacks = {
     edit: (m) => { const d = structuredClone(draft); m(d); edits.push(d); },
-    save: () => undefined, revert: () => undefined, copy: () => undefined, storeKey: () => undefined,
+    undo: () => undefined, discard: () => undefined, copy: () => undefined, storeKey: () => undefined,
   };
   host = document.createElement("div");
   document.body.appendChild(host);

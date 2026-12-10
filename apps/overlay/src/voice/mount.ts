@@ -8,6 +8,7 @@ import type { ReplyLang } from "@agentic/voice-wire";
 import { MicCapture } from "./mic-capture.js";
 import { EV_PRESENCE, presenceFor } from "./presence.js";
 import { EV_VOICE_MIC, micStateFor, type MicState } from "./mic-state.js";
+import type { CaptionEvent } from "./captions.js";
 import { SpeechPlayer } from "./player.js";
 import type { VoiceSocketFactory } from "./voice-client.js";
 import { VOICE_STATE_LABELS, VoiceController, type VoiceIndicatorState } from "./voice-controller.js";
@@ -43,6 +44,8 @@ export interface MountVoiceOptions {
   askBrain(text: string, onSent?: (clientSessionId: string) => void): Promise<string | undefined>;
   /** Every voice state change, after the panel's own label is updated (the quick-voice pill). */
   onStateChange?(state: VoiceIndicatorState, detail: string | undefined, active: boolean): void;
+  /** Captions of the conversation (the quick-voice pill). */
+  onCaption?(ev: CaptionEvent): void;
 }
 
 export interface MountedVoice {
@@ -89,6 +92,7 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     createPlayer: () => new SpeechPlayer(),
     askBrain: opts.askBrain,
     onState: render,
+    onCaption: (ev) => opts.onCaption?.(ev),
   });
 
   // Privacy: read the tray's mute state before the mic can ever open (a webview reload must not

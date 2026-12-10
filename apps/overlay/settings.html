@@ -6,22 +6,25 @@
     <title>AgenticEngine — Settings</title>
     <!-- connectors.css first: its page-level rules (body) must not override the settings theme. -->
     <link rel="stylesheet" href="/src/connectors.css" />
+    <link rel="stylesheet" href="/src/ui/ds.css" />
     <link rel="stylesheet" href="/src/settings/settings.css" />
   </head>
-  <body>
-    <main>
-      <header class="top">
-        <h1>Settings</h1>
-        <!-- Tabs (settings/tabs.ts): every card has a data-tab; main[data-tab] shows one tab. -->
-        <nav id="settings-tabs"></nav>
-      </header>
-      <!-- Mounted once by settings.ts, like the panels below. -->
-      <section id="quick-setup-root" class="card" data-tab="general" aria-label="Quick setup" hidden></section>
-      <div id="settings-root"></div>
-      <!-- Mounted once by settings.ts; kept outside settings-root, which re-renders on every edit. -->
-      <section id="voice-models-root" class="card" data-tab="voice" aria-label="Voice models" hidden></section>
-      <section id="connectors-root" class="card" data-tab="connectors" aria-label="Connectors" hidden></section>
-    </main>
+  <body class="ds ds-window">
+    <!-- Redesign v1 (SET-07): a vertical sidebar on the left, one section on the right. -->
+    <div class="st-shell">
+      <div id="settings-sidebar" class="st-sidebar"></div>
+      <!-- Every card has a data-tab (settings/tabs.ts); main[data-tab] shows one section. -->
+      <main id="settings-main" data-tab="general">
+        <h1 id="settings-title" class="ds-title">General</h1>
+        <!-- Mounted once by settings.ts, like the panels below. -->
+        <section id="quick-setup-root" class="card st-panel" data-tab="model" aria-label="How Engine thinks" hidden></section>
+        <div id="settings-root"></div>
+        <!-- Mounted once by settings.ts; kept outside settings-root, which re-renders on every edit. -->
+        <section id="voice-models-root" class="card st-panel" data-tab="voice" aria-label="Voice models" hidden></section>
+        <section id="connectors-root" class="card st-panel" data-tab="connectors" aria-label="Connectors" hidden></section>
+        <section id="about-root" data-tab="about" aria-label="About"></section>
+      </main>
+    </div>
     <script type="module" src="/src/settings.ts"></script>
   </body>
 </html>

@@ -18,7 +18,7 @@ function modelLabel(m: VoiceModel): string {
   return `${m.label}${m.isDefault ? " (default)" : ""}${size}`;
 }
 
-export const VOICE_ENABLED_NOTE = "Applies as soon as you save. Needs the voice models below.";
+export const VOICE_ENABLED_NOTE = "Applies at once. Needs the voice models below.";
 
 export const DOWNLOADS_NOTE = "Download models in Voice models below.";
 

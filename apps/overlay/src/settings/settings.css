@@ -1,84 +1,106 @@
-/* Settings: same language as the palette (src/palette/palette.css) — calm surfaces, 12px
-   radius, Engine violet accent, compact rows, visible keyboard focus. Light and dark. */
+/* Settings window, redesign v1 (board R-SET; SET-07 sidebar, G-11 no Save/Revert).
+   Values come from the --ds-* tokens (ui/tokens.css via ui/ds.css): warm neutrals, the macOS
+   system accent, light and dark. The section content below still uses the earlier classes;
+   WP3 moves each section to ds.ts groups and rows. The short names here are aliases so those
+   rules follow the new tokens meanwhile. */
 :root {
+  /* tokens.css still sets the legacy dark-only scheme on :root; this window follows macOS. */
   color-scheme: light dark;
-  --bg: #f4f4f6;
-  --card: #ffffff;
-  --raised: rgba(0, 0, 0, 0.04);
-  --border: rgba(0, 0, 0, 0.09);
-  --text: #1d1d1f;
-  --muted: #6e6e73;
-  --accent: #5b48e6;
-  --accent-fill: #5b48e6;
-  --accent-soft: rgba(106, 88, 240, 0.14);
-  --ok: #1f8a3b;
-  --warn: #b26a00;
-  --error: #c0392b;
+  --bg: var(--ds-win);
+  --card: var(--ds-group);
+  --raised: var(--ds-sel);
+  --border: var(--ds-line);
+  --text: var(--ds-text);
+  --muted: var(--ds-text-2);
+  --accent: var(--ds-accent);
+  --accent-fill: var(--ds-accent);
+  --accent-soft: color-mix(in srgb, var(--ds-accent) 16%, transparent);
+  --ok: var(--ds-ok);
+  --warn: var(--ds-warn);
+  --error: var(--ds-bad);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1e1e22;
-    --card: rgba(255, 255, 255, 0.04);
-    --raised: rgba(255, 255, 255, 0.06);
-    --border: rgba(255, 255, 255, 0.09);
-    --text: #f5f5f7;
-    --muted: rgba(245, 245, 247, 0.58);
-    --accent: #8b7cff;
-    --accent-fill: #6a58f0;   /* button fill: white text stays readable */
-    --accent-soft: rgba(139, 124, 255, 0.2);
-    --ok: #4cd472;
-    --warn: #ffb340;
-    --error: #ff6b5f;
-  }
-}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-body {
-  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
-  background: var(--bg);
-  color: var(--text);
-  padding: 0 20px 20px;
-  -webkit-font-smoothing: antialiased;
+html, body { height: 100%; }
+/* connectors.css (loaded first) sets a light page body; the shell owns the page here. */
+body { overflow: hidden; background: var(--ds-win); color: var(--ds-text); font: 400 var(--ds-text-body)/1.45 var(--ds-font); }
+
+/* ── Shell: sidebar left, one section right ──────────────────────────── */
+.st-shell { display: flex; height: 100vh; }
+.st-sidebar { display: flex; flex: none; }
+.st-sidebar .ds-sidebar { height: 100%; overflow-y: auto; border-right: 0.5px solid var(--ds-line); }
+.st-side-status { min-height: 16px; }
+.st-side-status .ds-status { white-space: normal; line-height: 1.3; }
+main {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--ds-space-5) var(--ds-space-6) 72px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-5);
 }
-main { max-width: 680px; margin: 0 auto; }
-/* Title bar + tabs, like the palette's search bar. */
-.top {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  padding: 16px 0 10px;
-  margin-bottom: 10px;
-  background: var(--bg);
-  border-bottom: 1px solid var(--border);
-}
-h1 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; margin-bottom: 10px; }
-#settings-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
-#settings-tabs .tab {
-  background: transparent;
-  color: var(--muted);
-  border: 1px solid transparent;
-  border-radius: 8px;
-  padding: 4px 12px;
-  min-height: 28px;
-}
-#settings-tabs .tab:hover { background: var(--raised); color: var(--text); filter: none; }
-#settings-tabs .tab[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
-/* One tab at a time: cards of other tabs are hidden; untagged ones (status, Save) always show. */
+#settings-root { display: flex; flex-direction: column; gap: var(--ds-space-5); }
+#settings-root:empty { display: none; }
+main > [hidden] { display: none !important; }
+
+/* One section at a time: cards of other sections are hidden; untagged ones (problems) show
+   everywhere. Keep this list in step with TABS in tabs.ts (a test checks the ids). */
 main[data-tab="general"] [data-tab]:not([data-tab="general"]),
-main[data-tab="models"] [data-tab]:not([data-tab="models"]),
+main[data-tab="model"] [data-tab]:not([data-tab="model"]),
 main[data-tab="voice"] [data-tab]:not([data-tab="voice"]),
 main[data-tab="appearance"] [data-tab]:not([data-tab="appearance"]),
-main[data-tab="connectors"] [data-tab]:not([data-tab="connectors"]) { display: none; }
-/* Connectors save themselves; the form's Save/Revert would only confuse there. */
-main[data-tab="connectors"] .actions { display: none; }
-h2 { font-size: 14px; font-weight: 600; margin-bottom: 10px; }
-h3 { font-size: 13px; font-weight: 600; margin-top: 8px; }
-.card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 14px 16px;
-  margin-bottom: 12px;
+main[data-tab="connectors"] [data-tab]:not([data-tab="connectors"]),
+main[data-tab="privacy"] [data-tab]:not([data-tab="privacy"]),
+main[data-tab="advanced"] [data-tab]:not([data-tab="advanced"]),
+main[data-tab="about"] [data-tab]:not([data-tab="about"]) { display: none; }
+
+/* ── A card is one grouped list: title above, one body, no card inside a card ── */
+.card { background: none; border: 0; padding: 0; margin: 0; }
+.card-title, .card > h2 {
+  font: 600 var(--ds-text-group)/1.2 var(--ds-font);
+  color: var(--ds-text);
+  margin: 0 2px 6px;
 }
+.card-body, .st-panel {
+  background: var(--ds-group);
+  border-radius: var(--ds-radius-group);
+  box-shadow: 0 0 0 0.5px var(--ds-line);
+  padding: 4px 12px;
+}
+.card[data-section="status"] .card-body { box-shadow: 0 0 0 1px color-mix(in srgb, var(--ds-warn) 45%, transparent); }
+
+/* ── Autosave toast: "Saved · Undo" (G-11) ───────────────────────────── */
+.st-toast {
+  position: fixed;
+  right: var(--ds-space-5);
+  bottom: var(--ds-space-4);
+  max-width: min(420px, calc(100vw - var(--ds-sidebar-w) - 40px));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 7px 8px 7px 12px;
+  border-radius: var(--ds-radius-group);
+  background: var(--ds-glass);
+  box-shadow: var(--ds-shadow);
+  -webkit-backdrop-filter: blur(30px) saturate(1.6);
+  backdrop-filter: blur(30px) saturate(1.6);
+  font: 400 var(--ds-text-small)/1.3 var(--ds-font);
+  color: var(--ds-text-2);
+  z-index: 5;
+}
+.st-toast[hidden] { display: none; }
+.st-toast[data-kind="error"] { color: var(--ds-bad); }
+.st-toast-undo {
+  background: transparent; border: 0; padding: 2px 4px; min-height: 0;
+  color: var(--ds-accent); font: 500 var(--ds-text-small)/1 var(--ds-font);
+}
+.st-toast-undo:hover:not(:disabled) { filter: none; text-decoration: underline; }
+.st-about-version { color: var(--ds-text-2); font-variant-numeric: tabular-nums; }
+
+h3 { font-size: 13px; font-weight: 600; margin-top: 8px; }
 .field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; }
 .field-label { font-weight: 500; }
 .hint { color: var(--muted); font-size: 12px; }
@@ -135,19 +157,7 @@ code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: va
 .conn.unreachable, .conn.unauthorized, .conn.no-token { color: var(--error); }
 .error { color: var(--error); }
 .warn { color: var(--warn); }
-.actions {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  padding: 10px 0;
-  background: var(--bg);
-  border-top: 1px solid var(--border);
-}
-.saved { color: var(--ok); }
-.issues { width: 100%; color: var(--error); padding-left: 18px; }
+.issues { width: 100%; color: var(--error); padding-left: 18px; font-size: var(--ds-text-small); }
 
 /* Connectors panel embedded in Settings: follow the settings theme (light and dark). */
 #connectors-root .cx-connector,
@@ -197,4 +207,4 @@ code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: va
 }
 .hotkey.recording { outline: 2px solid var(--accent); outline-offset: 1px; letter-spacing: normal; }
 .hotkey-row .hint.error:empty { display: none; }
-.hotkey-row .hint.error { color: #d9534f; }
+.hotkey-row .hint.error { color: var(--error); }

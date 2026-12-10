@@ -66,9 +66,12 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
       kind: "primary",
       onClick: () => {
         act.disabled = true;
-        void h.event("opened");
         void h.action(a).then((ok) => {
-          if (ok) h.close();
+          if (ok) {
+            // Only a started action marks the card handled on the daemon.
+            void h.event("opened");
+            h.close();
+          }
           else {
             act.disabled = false;
             say("Couldn't start it.");

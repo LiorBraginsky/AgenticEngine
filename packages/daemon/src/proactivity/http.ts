@@ -22,6 +22,8 @@ import type { ProactiveOffer } from "./types.js";
 
 export const PROACTIVE_PATH = "/proactive";
 const MAX_BODY_BYTES = 4 * 1024;
+/** An offer's text may be up to 4000 characters (cut to one sentence later); UTF-8 and JSON escapes need room. */
+const MAX_OFFER_BYTES = 32 * 1024;
 
 export function isProactivePath(pathname: string): boolean {
   return pathname === PROACTIVE_PATH || pathname.startsWith(`${PROACTIVE_PATH}/`);
@@ -73,7 +75,7 @@ async function route(req: Request, deps: ProactiveHttpDeps): Promise<Response> {
   if (path === `${PROACTIVE_PATH}/unmute`) {
     return p.unmute() ? Response.json({ ok: true }) : Response.json({ error: "not_saved" }, { status: 500 });
   }
-  const read = await readJson(req, MAX_BODY_BYTES);
+  const read = await readJson(req, path === `${PROACTIVE_PATH}/offer` ? MAX_OFFER_BYTES : MAX_BODY_BYTES);
   if (!read.ok) return read.res;
   const body = read.body;
 

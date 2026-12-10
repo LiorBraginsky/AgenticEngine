@@ -27,3 +27,7 @@ test("MacSignalSource runs ioreg as an argument array; a failed run is unknown; 
   const failed = await new MacSignalSource(async () => undefined).read();
   expect(failed.locked).toBe("unknown");
 });
+
+test("ioreg: a console list with no session on the console is unknown (fail closed)", () => {
+  expect(parseIoregLock("<plist><dict><key>IOConsoleUsers</key><array><dict><key>kCGSSessionUserNameKey</key><string>x</string></dict></array></dict></plist>")).toBe("unknown");
+});

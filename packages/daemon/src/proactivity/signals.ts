@@ -17,12 +17,14 @@ export const UNKNOWN_SIGNALS: SignalSource = { read: async () => unknownSignals(
 
 /**
  * `ioreg -n Root -d1 -a` output → lock state. The key is present (true) while locked and usually
- * absent while unlocked, so: locked if the key is true; clear if the console session list is there
- * without it (or with false); unknown when the output does not look like ioreg's at all.
+ * absent while unlocked, so: locked if the key is true anywhere; clear only on a positive sign of
+ * an unlocked session on the console (the key false, or a session with kCGSSessionOnConsoleKey
+ * true and no lock key); unknown otherwise, so a macOS that stops publishing these fails closed.
  */
 export function parseIoregLock(xml: string): "clear" | "blocked" | "unknown" {
   if (/<key>CGSSessionScreenIsLocked<\/key>\s*<true\s*\/>/.test(xml)) return "blocked";
-  if (/<key>IOConsoleUsers<\/key>/.test(xml)) return "clear";
+  if (/<key>CGSSessionScreenIsLocked<\/key>\s*<false\s*\/>/.test(xml)) return "clear";
+  if (/<key>IOConsoleUsers<\/key>/.test(xml) && /<key>kCGSSessionOnConsoleKey<\/key>\s*<true\s*\/>/.test(xml)) return "clear";
   return "unknown";
 }
 

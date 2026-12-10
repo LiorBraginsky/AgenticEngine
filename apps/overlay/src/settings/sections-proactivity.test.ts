@@ -27,14 +27,14 @@ const status = (over: Partial<ProactiveStatus> = {}): ProactiveStatus => ({
   ...over,
 });
 
-function mount(s: ProactiveStatus | null, proactive = true) {
+function mount(s: ProactiveStatus | null, proactive = true, saveOk = true) {
   const view = sampleView();
   const draft = view.settings;
   const edits: EngineSettings[] = [];
   const calls: string[] = [];
   const api: ProactiveSettingsCallbacks = {
     status: async () => s,
-    unmute: async () => { calls.push("unmute"); return true; },
+    unmute: async () => { calls.push("unmute"); return saveOk; },
     restore: async (k) => { calls.push(`restore:${k}`); return true; },
     reload: () => { calls.push("reload"); },
   };
@@ -82,4 +82,11 @@ test("no daemon: says so; no proactive api: no status block at all", async () =>
   host?.remove();
   mount(status(), false);
   expect(host!.querySelector("[data-proactive-status]")).toBeNull();
+});
+
+test("a failed Unmute says so instead of looking done", async () => {
+  mount(status({ mutedUntil: "2026-12-11T00:00:00.000Z" }), true, false);
+  await until(() => host!.querySelector("[data-action=unmute]") !== null, "Unmute");
+  host!.querySelector<HTMLButtonElement>("[data-action=unmute]")!.click();
+  await until(() => host!.querySelector("[data-proactive-error]") !== null, "the error note");
 });

@@ -174,14 +174,25 @@ function speakFirstStatus(cb: Callbacks): HTMLElement | null {
   const api = cb.proactive;
   if (!api) return null;
   const box = h("div", { className: "speak-first-status", attrs: { "data-proactive-status": "" } }, [h("span", { className: "hint", text: "Checking…" })]);
-  void api.status().then((s) => {
+  /** Unmute / Restore: the box re-reads the daemon at once (the form may not reload while an edit is pending). */
+  const act = (run: () => Promise<boolean>) => () =>
+    void run().then((ok) => {
+      if (!ok) {
+        box.append(h("p", { className: "hint", attrs: { "data-proactive-error": "" }, text: "Not saved: Engine is not reachable." }));
+        return;
+      }
+      void fill();
+      api.reload();
+    });
+  const fill = async (): Promise<void> => {
+    const s = await api.status();
     if (s === null) {
       box.replaceChildren(h("span", { className: "hint", text: "Can't reach Engine to check." }));
       return;
     }
     const kids: (Node | null)[] = [h("div", { className: "field-label", text: "Can Engine speak first right now?" })];
     if (s.mutedUntil !== null) {
-      const unmute = button("Unmute", { onClick: () => void api.unmute().then(() => api.reload()) });
+      const unmute = button("Unmute", { onClick: act(() => api.unmute()) });
       unmute.dataset["action"] = "unmute";
       kids.push(h("div", { className: "row" }, [h("span", { className: "hint", text: "Muted for today." }), unmute]));
     }
@@ -196,7 +207,7 @@ function speakFirstStatus(cb: Callbacks): HTMLElement | null {
     if (s.silenced.length > 0) {
       kids.push(h("div", { className: "field-label", text: "Never speaks first for" }));
       for (const t of s.silenced) {
-        const restore = button("Restore", { onClick: () => void api.restore(t.key).then(() => api.reload()) });
+        const restore = button("Restore", { onClick: act(() => api.restore(t.key)) });
         restore.dataset["action"] = "restore";
         kids.push(h("div", { className: "row", attrs: { "data-silenced": t.key } }, [
           h("span", { text: t.label || t.key }),
@@ -206,6 +217,7 @@ function speakFirstStatus(cb: Callbacks): HTMLElement | null {
       }
     }
     box.replaceChildren(...kids.filter((k): k is Node => k !== null));
-  });
+  };
+  void fill();
   return box;
 }

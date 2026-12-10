@@ -60,9 +60,11 @@ export class ProactivePoller {
       const r = await fetchOutbox(this.deps.api, { epoch: this.epoch, after: this.after });
       if (r !== null) {
         // A new epoch is a restarted daemon: its seq starts again, so the cursor does too.
+        // Its old items are gone too (their ids would answer 404), so the queue is dropped.
         if (r.epoch !== this.epoch) {
           this.epoch = r.epoch;
           this.after = 0;
+          this.queue = [];
         }
         for (const item of r.items) {
           if (item.seq <= this.after) continue;

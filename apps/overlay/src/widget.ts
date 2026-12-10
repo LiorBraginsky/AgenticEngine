@@ -43,7 +43,7 @@ import { DEFAULT_USAGE } from "./settings/types.js";
 import { OutboxItem, postCardEvent } from "./proactive/api.js";
 import { renderProactiveCard } from "./proactive/card.js";
 import { startProactiveAction } from "./proactive/actions.js";
-import { EV_PROACTIVE_CLOSED, EV_PROACTIVE_OPEN, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_PROACTIVE_SUBMIT, EV_SHOW_PROACTIVE } from "./proactive/events.js";
+import { EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_OPEN, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_PROACTIVE_SUBMIT, EV_SHOW_PROACTIVE } from "./proactive/events.js";
 
 // Event channel names — shared contract between main.ts and widget.ts.
 // (Intra-app only; NOT part of the frozen wire protocol.)
@@ -381,16 +381,23 @@ function closeProactive(): void {
   content.replaceChildren();
   presenceEvent({ type: "settled" });
 }
+/** main's showings it took back before they arrived: a late show for one of them is ignored. */
+const droppedProactive = new Set<number>();
+/** The showing on screen now (main's token), if any. */
+let proactiveOnScreen: { token: number; id: string } | undefined;
 void listen<unknown>(EV_SHOW_PROACTIVE, (event) => {
-  const parsed = OutboxItem.safeParse((event.payload as { item?: unknown } | null)?.item);
+  const payload = event.payload as { item?: unknown; token?: unknown } | null;
+  const token = typeof payload?.token === "number" ? payload.token : -1;
+  if (droppedProactive.delete(token)) return;
+  const parsed = OutboxItem.safeParse(payload?.item);
   if (!parsed.success) {
-    void emitTo("main", EV_PROACTIVE_CLOSED, {});
+    void emitTo("main", EV_PROACTIVE_CLOSED, { token });
     return;
   }
   const item = parsed.data;
   // Never end first-run onboarding for a card: main shows it later.
   if (currentMode === "onboarding") {
-    void emitTo("main", EV_PROACTIVE_REFUSED, { id: item.id });
+    void emitTo("main", EV_PROACTIVE_REFUSED, { token });
     return;
   }
   render("proactive", () => {
@@ -404,14 +411,30 @@ void listen<unknown>(EV_SHOW_PROACTIVE, (event) => {
       close: closeProactive,
       onLayoutChange: resizeToContent,
     });
+    proactiveOnScreen = { token, id: item.id };
     presenceEvent({ type: "attention" });
     // On screen: main stops waiting, and the daemon may now say the sentence (cue first).
-    void emitTo("main", EV_PROACTIVE_SHOWN, { id: item.id });
+    void emitTo("main", EV_PROACTIVE_SHOWN, { token });
     void connectorsDeps().then((d) => postCardEvent(d, item.id, "shown"));
     return () => {
-      void emitTo("main", EV_PROACTIVE_CLOSED, { id: item.id });
+      proactiveOnScreen = undefined;
+      void emitTo("main", EV_PROACTIVE_CLOSED, { token });
     };
   });
+});
+// main took the card back (a turn hid the window, or it never heard "shown"). If it is on screen,
+// it goes, and the daemon must not speak it now ("dismissed" cancels a pending sentence); main
+// shows it again later. If it has not arrived yet, it is ignored when it does.
+void listen<unknown>(EV_PROACTIVE_DROP, (event) => {
+  const token = (event.payload as { token?: unknown } | null)?.token;
+  if (typeof token !== "number") return;
+  if (proactiveOnScreen?.token === token && currentMode === "proactive") {
+    const id = proactiveOnScreen.id;
+    void connectorsDeps().then((d) => postCardEvent(d, id, "dismissed"));
+    closeProactive();
+  } else if (proactiveOnScreen?.token !== token) {
+    droppedProactive.add(token);
+  }
 });
 
 // C2: Escape-to-cancel — document-level keydown listener.

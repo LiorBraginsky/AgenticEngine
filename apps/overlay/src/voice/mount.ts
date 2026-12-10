@@ -1,0 +1,113 @@
+/**
+ * Wires in-app voice into the panel (DOM + Tauri). Kept out of main.ts so the panel redesign
+ * only has to keep two elements (a toggle button and a state label) and one call.
+ */
+import { invoke } from "@tauri-apps/api/core";
+import { emitTo, listen } from "@tauri-apps/api/event";
+import type { ReplyLang } from "@agentic/voice-wire";
+import { MicCapture } from "./mic-capture.js";
+import { EV_PRESENCE, presenceFor } from "./presence.js";
+import { SpeechPlayer } from "./player.js";
+import type { VoiceSocketFactory } from "./voice-client.js";
+import { VOICE_STATE_LABELS, VoiceController, type VoiceIndicatorState } from "./voice-controller.js";
+
+/** Tauri event from the tray's "Mute microphone" check item (lib.rs); payload: boolean. */
+export const EV_VOICE_MUTE = "voice-mute";
+
+/** The reply language seam. The settings window (another thread) will supply this. */
+export function getReplyLang(): ReplyLang {
+  return "auto";
+}
+
+/** Browser WebSocket → VoiceSocketLike (binary frames as ArrayBuffer, set by VoiceClient). */
+export const browserVoiceSocketFactory: VoiceSocketFactory = (url, protocols) => {
+  const s = new WebSocket(url, protocols);
+  return {
+    get binaryType() {
+      return s.binaryType;
+    },
+    set binaryType(v: string) {
+      s.binaryType = v === "blob" ? "blob" : "arraybuffer";
+    },
+    send: (d) => s.send(d),
+    close: () => s.close(),
+    addEventListener: (t, cb) => s.addEventListener(t, (e) => cb({ data: (e as MessageEvent).data })),
+  };
+};
+
+export interface MountVoiceOptions {
+  button: HTMLButtonElement;
+  label: HTMLElement;
+  token: string;
+  askBrain(text: string): Promise<string | undefined>;
+}
+
+export interface MountedVoice {
+  readonly active: boolean;
+  toggle(): void;
+  stop(): void;
+}
+
+export function mountVoice(opts: MountVoiceOptions): MountedVoice {
+  const { button, label } = opts;
+  let prevState: VoiceIndicatorState = "idle";
+  const render = (state: VoiceIndicatorState, detail?: string): void => {
+    for (const type of presenceFor(prevState, state)) {
+      emitTo("widget", EV_PRESENCE, { type }).catch(() => {/* widget may not be up yet */});
+    }
+    prevState = state;
+    label.dataset["state"] = state;
+    // textContent only: `detail` comes from the daemon / an error message.
+    label.textContent =
+      state === "error" && detail === "voice_disabled"
+        ? "off (daemon needs AGENTIC_VOICE=1)"
+        : state === "error" && detail
+          ? `error: ${detail}`
+          : VOICE_STATE_LABELS[state];
+    label.title = detail ?? "";
+    button.setAttribute("aria-pressed", String(controller.active));
+  };
+  const controller = new VoiceController({
+    socketFactory: browserVoiceSocketFactory,
+    token: opts.token,
+    createCapture: () => new MicCapture(),
+    createPlayer: () => new SpeechPlayer(),
+    askBrain: opts.askBrain,
+    onState: render,
+  });
+
+  // Privacy: read the tray's mute state before the mic can ever open (a webview reload must not
+  // forget a checked "Mute microphone"). If the read fails, start muted-safe: stay closed.
+  let muteKnown = false;
+  void invoke<boolean>("voice_muted").then(
+    (muted) => {
+      if (muted) controller.setMuted(true);
+      muteKnown = true;
+    },
+    () => render("error", "could not read the tray mute state"),
+  );
+  const toggle = (): void => {
+    if (controller.active) controller.stop();
+    else if (muteKnown) controller.start(getReplyLang());
+  };
+  button.addEventListener("click", toggle);
+  // Alt+V in the panel. `code`, not `key`: on macOS Option+V types "√".
+  window.addEventListener("keydown", (e) => {
+    if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === "KeyV") {
+      e.preventDefault();
+      toggle();
+    }
+  });
+  void listen<unknown>(EV_VOICE_MUTE, (ev) => {
+    if (typeof ev.payload === "boolean") controller.setMuted(ev.payload);
+  });
+  render("idle");
+
+  return {
+    get active() {
+      return controller.active;
+    },
+    toggle,
+    stop: () => controller.stop(),
+  };
+}

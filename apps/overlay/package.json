@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@agentic/protocol": "workspace:*",
+    "@agentic/voice-wire": "workspace:*",
     "@modelcontextprotocol/client": "2.5.0",
     "@modelcontextprotocol/core": "2.5.0",
     "@modelcontextprotocol/ext-apps": "2.0.4",

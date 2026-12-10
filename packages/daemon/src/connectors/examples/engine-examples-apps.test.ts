@@ -8,7 +8,7 @@
  */
 import { afterEach, expect, test } from "bun:test";
 import { Window, type Document, type HTMLButtonElement, type HTMLInputElement } from "happy-dom";
-import { CHECKLIST_URI, FOCUS_TIMER_URI, NOTES_URI, WEATHER_URI, exampleAppHtml } from "./engine-examples-server.js";
+import { CHECKLIST_URI, ENGINE_EXAMPLES_FLAG, FOCUS_TIMER_URI, NOTES_URI, WEATHER_URI, engineExamplesArgs, exampleAppHtml } from "./engine-examples-server.js";
 
 type Rpc = { jsonrpc: "2.0"; id?: number; method?: string; params?: Record<string, unknown>; result?: unknown };
 
@@ -283,4 +283,14 @@ test("weather: an error tool result is shown", async () => {
   await waitFor(() => app.doc.querySelector("#msg")!.getAttribute("data-kind") === "error");
   expect(app.doc.querySelector("#msg")!.textContent).toBe('No place called "Atlantis" was found.');
   expect(app.doc.querySelector("#now")!.hasAttribute("hidden")).toBe(true);
+});
+
+// Packaged app: the daemon is a `bun build --compile` binary with no source tree, so the
+// catalog must start this server through the binary itself, not a .ts path.
+test("engineExamplesArgs runs the file from source and the flag inside a compiled binary", () => {
+  expect(engineExamplesArgs("/repo/packages/daemon/src/connectors/examples/engine-examples-server.ts")).toEqual([
+    "/repo/packages/daemon/src/connectors/examples/engine-examples-server.ts",
+  ]);
+  expect(engineExamplesArgs("/$bunfs/root/agentic-daemon")).toEqual([ENGINE_EXAMPLES_FLAG]);
+  expect(engineExamplesArgs("B:/~BUN/root/agentic-daemon.exe")).toEqual([ENGINE_EXAMPLES_FLAG]);
 });

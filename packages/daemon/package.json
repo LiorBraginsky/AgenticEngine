@@ -18,10 +18,12 @@
     "embed-probe": "AGENTIC_EMBED_AUTODOWNLOAD=1 bun run scripts/embed-probe.ts",
     "fts5-check": "bun run scripts/fts5-unicode61-check.ts",
     "retrieval-golden-eval": "EMBEDDING_PROVIDER=local-wasm AGENTIC_EMBED_AUTODOWNLOAD=1 bun run scripts/retrieval-golden-eval.ts",
-    "memory-search-probe": "LLM_PROVIDER=anthropic-api bun run scripts/memory-search-probe.ts"
+    "memory-search-probe": "LLM_PROVIDER=anthropic-api bun run scripts/memory-search-probe.ts",
+    "small-model-eval": "bun run scripts/small-model-eval.ts"
   },
   "dependencies": {
     "@agentic/protocol": "workspace:*",
+    "@agentic/voice-wire": "workspace:*",
     "@ai-sdk/anthropic": "4.0.118",
     "@ai-sdk/google": "4.0.136",
     "@ai-sdk/openai": "4.0.133",

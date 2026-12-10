@@ -97,6 +97,41 @@ open apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
 
 ---
 
+## Voice in the app (local tier, spec voice-in-app-v1)
+
+Needs `uv` (`brew install uv`) and an Apple-silicon Mac. The daemon starts the Python voice worker
+itself on the first mic click; the first run downloads the models (several GB, minutes) and the
+state label shows `loading… <model>` meanwhile. Later runs load from the cache.
+
+```bash
+# optional: download the default models ahead of time, with progress on stderr
+uv run --script packages/voice-worker/voice_worker.py   # then paste the load line from its README
+
+cd packages/daemon && AGENTIC_VOICE=1 bun run dev   # terminal 1 (voice is OFF without AGENTIC_VOICE=1)
+cd apps/overlay && bun run tauri dev       # terminal 2
+```
+
+Then: open the panel (Cmd+Shift+Space), click the mic (or Alt+V). macOS asks for the microphone
+(under `tauri dev` it may name your terminal). Talk; the answer card appears and is spoken.
+
+- Without `AGENTIC_VOICE=1` the label shows `error: voice_disabled` and no worker starts.
+- Talk over the answer: it should stop within ~0.5 s (while the Engine speaks, 0.45 s of steady
+  speech is needed, so its own voice leaking into the mic does not cut it off). If it still hears
+  itself, restart the daemon with `AGENTIC_VOICE_BARGE_IN=0`.
+- Before the app: `python3 packages/voice-worker/smoke.py` checks the models alone (load,
+  voice speed, recognition) and saves the 8 test phrases as WAVs in `~/agentic-voice-smoke`.
+  Compare STT models with `--stt parakeet-tdt-0.6b-v3-uk,parakeet-tdt-0.6b-v3` and try the one-voice
+  candidate with `--tts-all zonos3-mini` (details in `packages/voice-worker/README.md`).
+- Mixed phrase test: say "Окей, open the settings, і ще одне…" with a short pause in the middle.
+  The turn should not be cut at the pause (mixed uk+en phrases wait 0.8 s of silence).
+- Tray → "Mute microphone": the macOS mic indicator must go off at once.
+- Escape ends voice. The panel stays visible while voice is on (a hidden WKWebView may pause the mic).
+- Daemon env: `AGENTIC_VOICE_IDLE_MS` (worker kept warm, default 10 min),
+  `AGENTIC_VOICE_WORKER_CMD` (JSON array, e.g. the `--fake` worker without models).
+- Audio is never written to disk or logged; transcripts are not logged at info level.
+
+---
+
 ## Measure the WS Origin (the "spike" debug technique)
 
 Used to find out what `Origin` header a webview actually sends on the WS handshake (dev vs prod differ; the daemon's allowlist depends on it). Useful any time origin-rejection is suspected.
@@ -152,6 +187,15 @@ open apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
 3. `⌘⇧Space`, ask something, get an answer.
 4. Tray → Quit. `lsof` is empty again.
 5. Crash case: open the app, `pkill -9 overlay`; within ~2 s `agentic-daemon` is gone too.
+6. Daemon crash: with the app open, `pkill -9 agentic-daemon`; within ~3 s a new one listens
+   (tray ○ then ●). Each restart keeps the crashed run's log as `daemon.log.1`. It gives up
+   after 5 failures in 2 minutes (the last one is in `daemon.log`). A daemon that exits cleanly
+   (exit 0, e.g. `kill` without `-9`) is left stopped.
+7. Tray → Open at Login (off by default): checking it writes
+   `~/Library/LaunchAgents/com.agentic.overlay.login.plist`, unchecking deletes it. Log out and
+   back in to see it start. macOS may show a "Background item added" notice. Not offered when
+   the app runs from a disk image or a translocated copy (move it to /Applications first); if
+   the app moves, the next launch updates the agent's path.
 
 Quit can take a few seconds (up to 10) when the last conversation is still being distilled
 into memory: the app waits for it. After a crash, the old daemon needs ~2 s to notice and stops

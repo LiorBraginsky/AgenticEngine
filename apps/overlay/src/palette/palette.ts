@@ -59,6 +59,8 @@ export interface Palette {
   readonly input: HTMLInputElement;
   /** Where the caller mounts the presence (search bar, left). */
   readonly presenceSlot: HTMLElement;
+  /** Right end of the search bar, for voice controls (the voice code mounts its mic here). */
+  readonly micSlot: HTMLElement;
   /** Footer status: presence mini + label. */
   readonly statusSlot: HTMLElement;
   view(): PaletteView;
@@ -102,14 +104,26 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   input.autocomplete = "off";
   input.spellcheck = false;
   input.setAttribute("aria-label", "Ask Engine or search commands");
-  search.append(presenceSlot, backChip, input);
+  // Combobox pattern: focus stays in the input; the highlighted row is aria-activedescendant.
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-autocomplete", "list");
+  const micSlot = el("div", "pl-mic");
+  micSlot.id = "voice-slot";
+  search.append(presenceSlot, backChip, input, micSlot);
 
   const body = el("div", "pl-body");
   const list = el("div", "pl-list");
+  list.id = "pl-list";
   list.setAttribute("role", "listbox");
+  list.setAttribute("aria-label", "Commands");
   const chat = el("div", "pl-chat");
-  chat.setAttribute("aria-live", "polite");
-  body.append(list, chat);
+  // The chat is redrawn whole, so it is not itself live; this hidden region announces only
+  // what changed (the answer, an error), once.
+  const announcer = el("div", "pl-sr");
+  announcer.setAttribute("aria-live", "polite");
+  announcer.setAttribute("role", "status");
+  const announce = (text: string): void => { announcer.textContent = text; };
+  body.append(list, chat, announcer);
 
   const footer = el("div", "pl-footer");
   const statusSlot = el("div", "pl-status");
@@ -123,7 +137,9 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   footer.append(statusSlot, footRight);
 
   const actions = el("div", "pl-actions");
-  actions.setAttribute("role", "menu");
+  actions.id = "pl-actions";
+  actions.setAttribute("role", "listbox");
+  actions.setAttribute("aria-label", "Actions");
 
   root.append(search, body, footer, actions);
   host.appendChild(root);
@@ -208,6 +224,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     cmds.forEach((c, i) => {
       const item = el("div", "pl-item");
       item.dataset.id = c.id;
+      item.id = `pl-opt-${c.id}`;
       item.setAttribute("role", "option");
       item.setAttribute("aria-selected", String(i === selected));
       const icon = el("span", `pl-icon pl-icon-${c.id}`, ICONS[c.id]);
@@ -223,6 +240,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       list.appendChild(item);
     });
     list.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" });
+    syncAria();
   }
 
   function renderChat(): void {
@@ -258,20 +276,22 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   function renderActions(): void {
     actions.hidden = !actionsOpen;
     actions.replaceChildren();
-    if (!actionsOpen) return;
+    if (!actionsOpen) { syncAria(); return; }
     const acts = currentActions();
     if (actionSel >= acts.length) actionSel = acts.length - 1;
     actions.appendChild(el("div", "pl-section", "Actions"));
     acts.forEach((a, i) => {
       const row = el("div", "pl-action");
       row.dataset.id = a.id;
-      row.setAttribute("role", "menuitem");
+      row.id = `pl-act-${a.id}`;
+      row.setAttribute("role", "option");
       row.setAttribute("aria-selected", String(i === actionSel));
       row.appendChild(el("span", "pl-action-title", a.title));
       if (a.shortcut !== undefined) row.appendChild(el("span", "pl-item-key", a.shortcut));
       row.addEventListener("click", () => { closeActions(); a.run(); render(); });
       actions.appendChild(row);
     });
+    syncAria();
   }
 
   function render(): void {
@@ -282,6 +302,22 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     else renderChat();
     renderFooter();
     renderActions();
+    syncAria();
+  }
+
+  /** Tell assistive tech which popup the input drives and which row is highlighted. */
+  function syncAria(): void {
+    const popup = actionsOpen ? actions : view === "root" ? list : undefined;
+    input.setAttribute("aria-expanded", String(popup !== undefined));
+    if (popup === undefined) {
+      input.removeAttribute("aria-controls");
+      input.removeAttribute("aria-activedescendant");
+      return;
+    }
+    input.setAttribute("aria-controls", popup.id);
+    const active = popup.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (active === null) input.removeAttribute("aria-activedescendant");
+    else input.setAttribute("aria-activedescendant", active.id);
   }
 
   function reset(): void {
@@ -347,6 +383,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     root,
     input,
     presenceSlot,
+    micSlot,
     statusSlot,
     view: () => view,
     handleKey,
@@ -372,12 +409,14 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     },
     answer(text: string): void {
       log.textShown(text);
+      announce(text);
       thinking = false;
       render();
     },
     failed(message: string): void {
       thinking = false;
       errorText = message;
+      announce(message);
       log.keepPrompt();
       // The error must be seen even if the request never started (the chat holds it).
       view = "chat";
@@ -388,6 +427,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       log.keepPrompt();
       thinking = false;
       noteText = "Opened in a card at the top right →";
+      announce(noteText);
       render();
     },
     popToRoot(): void {

@@ -1,0 +1,328 @@
+"""Protocol tests for voice_worker.py --fake (stdlib only, no uv, no models).
+
+Run: cd packages/voice-worker && python3 -m unittest test_protocol -v
+
+The worker runs with a PYTHONPATH whose numpy/mlx/torch/transformers modules raise on import, so
+a test passes only if --fake truly never touches the real-model stack.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import queue
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+WORKER = HERE / "voice_worker.py"
+DEADLINE_S = 10.0
+FRAME = 512
+
+
+def pcm(samples: list[int]) -> str:
+    return base64.b64encode(struct.pack(f"<{len(samples)}h", *samples)).decode("ascii")
+
+
+def loud(n: int) -> list[int]:
+    return [3000 if i % 2 else -3000 for i in range(n)]
+
+
+def quiet(n: int) -> list[int]:
+    return [10] * n
+
+
+class Worker:
+    """The worker as a subprocess, with a reader thread so a test can wait with a deadline."""
+
+    def __init__(self, poison_dir: str) -> None:
+        env = {**os.environ, "PYTHONPATH": poison_dir}
+        self.proc = subprocess.Popen(
+            [sys.executable, str(WORKER), "--fake"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+        )
+        self.lines: queue.Queue[Any] = queue.Queue()
+        self.stderr = b""
+        self._out = threading.Thread(target=self._read_out, daemon=True)
+        self._err = threading.Thread(target=self._read_err, daemon=True)
+        self._out.start()
+        self._err.start()
+
+    def _read_out(self) -> None:
+        assert self.proc.stdout is not None
+        for line in self.proc.stdout:
+            self.lines.put(json.loads(line))  # a non-JSON line on stdout fails the test loudly
+        self.lines.put(None)
+
+    def _read_err(self) -> None:
+        assert self.proc.stderr is not None
+        self.stderr = self.proc.stderr.read()
+
+    def send_raw(self, data: bytes) -> None:
+        assert self.proc.stdin is not None
+        self.proc.stdin.write(data)
+        self.proc.stdin.flush()
+
+    def send(self, obj: dict[str, Any]) -> None:
+        self.send_raw(json.dumps(obj).encode() + b"\n")
+
+    def next(self) -> Any:
+        try:
+            return self.lines.get(timeout=DEADLINE_S)
+        except queue.Empty:
+            raise AssertionError("no line from the worker before the deadline") from None
+
+    def until(self, pred: Any) -> list[Any]:
+        """Lines up to and including the first one that matches."""
+        seen: list[Any] = []
+        while True:
+            msg = self.next()
+            if msg is None:
+                raise AssertionError(f"worker closed stdout; saw {seen[-5:]}")
+            seen.append(msg)
+            if pred(msg):
+                return seen
+
+    def reply(self, rid: str) -> Any:
+        return self.until(lambda m: m.get("id") == rid)[-1]
+
+    def close(self) -> int:
+        if self.proc.stdin and not self.proc.stdin.closed:
+            self.proc.stdin.close()
+        try:
+            return self.proc.wait(timeout=DEADLINE_S)
+        finally:
+            if self.proc.poll() is None:
+                self.proc.kill()
+                self.proc.wait()
+            self._out.join(timeout=DEADLINE_S)
+            self._err.join(timeout=DEADLINE_S)
+            for f in (self.proc.stdout, self.proc.stderr):
+                if f:
+                    f.close()
+
+
+class FakeWorkerProtocol(unittest.TestCase):
+    poison: tempfile.TemporaryDirectory[str]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.poison = tempfile.TemporaryDirectory()
+        for name in ("numpy", "mlx", "torch", "transformers", "mlx_audio", "holos_mlx", "huggingface_hub"):
+            pkg = Path(cls.poison.name) / name
+            pkg.mkdir()
+            (pkg / "__init__.py").write_text(f"raise ImportError('--fake must not import {name}')\n")
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.poison.cleanup()
+
+    def setUp(self) -> None:
+        self.w = Worker(self.poison.name)
+        self.ready = self.w.next()
+
+    def tearDown(self) -> None:
+        if self.w.proc.poll() is None:
+            self.w.close()
+
+    def test_ready_and_ping(self) -> None:
+        self.assertEqual(self.ready, {"ev": "ready", "fake": True})
+        self.w.send({"op": "ping", "id": "p1"})
+        self.assertEqual(self.w.next(), {"id": "p1", "ok": True})
+
+    def test_vad_loud_and_silent_frames(self) -> None:
+        self.w.send({"op": "vad", "id": "v1", "pcm": pcm(loud(FRAME) + quiet(FRAME))})
+        self.assertEqual(self.w.next(), {"id": "v1", "probs": [0.9, 0.05]})
+
+    def test_vad_keeps_leftover_between_calls(self) -> None:
+        # 700 loud samples: one frame now, 188 left over; 324 more completes the second frame.
+        self.w.send({"op": "vad", "id": "a", "pcm": pcm(loud(700))})
+        self.assertEqual(self.w.next(), {"id": "a", "probs": [0.9]})
+        self.w.send({"op": "vad", "id": "b", "pcm": pcm(loud(324))})
+        self.assertEqual(self.w.next(), {"id": "b", "probs": [0.9]})
+        self.w.send({"op": "vad", "id": "c", "pcm": pcm(loud(100))})
+        self.assertEqual(self.w.next(), {"id": "c", "probs": []})
+
+    def test_vad_reset_drops_leftover(self) -> None:
+        self.w.send({"op": "vad", "id": "a", "pcm": pcm(loud(500))})
+        self.assertEqual(self.w.next(), {"id": "a", "probs": []})
+        self.w.send({"op": "vad_reset", "id": "r"})
+        self.assertEqual(self.w.next(), {"id": "r", "ok": True})
+        # Without the reset, 500 leftover + 12 would make one frame.
+        self.w.send({"op": "vad", "id": "b", "pcm": pcm(loud(12))})
+        self.assertEqual(self.w.next(), {"id": "b", "probs": []})
+        self.w.send({"op": "vad", "id": "c", "pcm": pcm(quiet(500))})
+        self.assertEqual(self.w.next(), {"id": "c", "probs": [0.05]})
+
+    def test_turn(self) -> None:
+        self.w.send({"op": "turn", "id": "t", "pcm": pcm(quiet(16000))})
+        self.assertEqual(self.w.next(), {"id": "t", "prob": 0.95})
+
+    def test_stt(self) -> None:
+        self.w.send({"op": "stt", "id": "s", "pcm": pcm(quiet(1234)), "prior": "uk"})
+        self.assertEqual(self.w.next(), {"id": "s", "text": "fake transcript 1234 samples", "lang": "en"})
+
+    def test_tts_chunks_then_done(self) -> None:
+        self.w.send({"op": "tts", "id": "x", "text": "a" * 25, "lang": "en"})
+        lines = self.w.until(lambda m: m.get("done"))
+        self.assertEqual(lines[-1], {"id": "x", "done": True})
+        chunks = [base64.b64decode(m["pcm"]) for m in lines[:-1]]
+        self.assertTrue(all(m["id"] == "x" for m in lines))
+        # 25 chars -> 0.5 s at 24 kHz = 12000 samples, in 0.1 s (2400-sample) chunks of silence.
+        self.assertEqual([len(c) // 2 for c in chunks], [2400] * 5)
+        self.assertTrue(all(c == bytes(len(c)) for c in chunks))
+
+    def test_tts_empty_text_is_just_done(self) -> None:
+        self.w.send({"op": "tts", "id": "e", "text": "", "lang": "uk"})
+        self.assertEqual(self.w.next(), {"id": "e", "done": True})
+
+    def test_cancel_stops_tts(self) -> None:
+        text = "a" * 5000  # 100 s of audio: 1000 chunks if nothing stops it
+        self.w.send({"op": "tts", "id": "long", "text": text, "lang": "en"})
+        self.w.send({"op": "cancel", "id": "long"})
+        lines = self.w.until(lambda m: m.get("done"))
+        self.assertEqual(lines[-1], {"id": "long", "done": True, "cancelled": True})
+        self.assertLess(len(lines) - 1, 1000)
+        # Nothing more for that id: the next reply is the ping's.
+        self.w.send({"op": "ping", "id": "after"})
+        self.assertEqual(self.w.next(), {"id": "after", "ok": True})
+
+    def test_vad_answers_while_tts_streams(self) -> None:
+        self.w.send({"op": "tts", "id": "long", "text": "a" * 5000, "lang": "en"})
+        self.w.send({"op": "vad", "id": "v", "pcm": pcm(loud(FRAME))})
+        lines = self.w.until(lambda m: m.get("id") == "v")
+        self.assertEqual(lines[-1], {"id": "v", "probs": [0.9]})
+        self.assertFalse(any(m.get("done") for m in lines), "vad waited for the whole tts")
+        self.w.send({"op": "cancel", "id": "long"})
+        self.w.until(lambda m: m.get("done"))
+
+    def test_bad_json_line(self) -> None:
+        self.w.send_raw(b"{not json\n")
+        self.assertEqual(self.w.next(), {"error": "bad JSON"})
+        self.w.send({"op": "ping", "id": "still"})
+        self.assertEqual(self.w.next(), {"id": "still", "ok": True})
+
+    def test_unknown_op(self) -> None:
+        self.w.send({"op": "fly", "id": "u"})
+        reply = self.w.next()
+        self.assertEqual(reply["id"], "u")
+        self.assertIn("unknown op", reply["error"])
+
+    def test_bad_base64_and_limits(self) -> None:
+        self.w.send({"op": "vad", "id": "b", "pcm": "@@@not base64@@@"})
+        self.assertIn("base64", self.w.next()["error"])
+        self.w.send({"op": "tts", "id": "big", "text": "a" * 5001, "lang": "en"})
+        self.assertEqual(self.w.next()["id"], "big")
+        self.w.send({"op": "stt", "id": "long", "pcm": "A" * (4 * 640_001), "prior": ""})
+        reply = self.w.next()
+        self.assertEqual(reply["id"], "long")
+        self.assertIn("60 s", reply["error"])
+
+    def test_load_emits_events_and_repeat_is_noop(self) -> None:
+        cfg = {
+            "op": "load",
+            "stt": "parakeet-tdt-0.6b-v3-uk",
+            "tts": {"uk": "holos-uk", "en": "kokoro-en", "ru": "qwen3-tts-ru"},
+        }
+        self.w.send({**cfg, "id": "l1"})
+        lines = self.w.until(lambda m: m.get("id") == "l1")
+        self.assertEqual(lines[-1], {"id": "l1", "ok": True})
+        loaded = [m["model"] for m in lines if m.get("ev") == "loaded"]
+        self.assertEqual(
+            sorted(loaded),
+            sorted(["silero-vad", "smart-turn-v3", "parakeet-tdt-0.6b-v3-uk", "holos-uk", "kokoro-en", "qwen3-tts-ru"]),
+        )
+        self.w.send({**cfg, "id": "l2"})
+        self.assertEqual(self.w.next(), {"id": "l2", "ok": True})
+
+    def test_load_rejects_unknown_model(self) -> None:
+        self.w.send({"op": "load", "id": "l", "stt": "nope", "tts": {}})
+        self.assertIn("stt", self.w.next()["error"])
+        self.w.send({"op": "load", "id": "l2", "stt": "whisper-large-v3-turbo", "tts": {"en": "holos-uk"}})
+        self.assertIn("cannot speak", self.w.next()["error"])
+
+    def test_download_in_fake_mode(self) -> None:
+        self.w.send({"op": "download", "id": "d", "model": "kokoro-en"})
+        self.assertEqual(self.w.next(), {"id": "d", "ok": True})
+
+    def test_clean_exit_on_stdin_close(self) -> None:
+        start = time.monotonic()
+        self.assertEqual(self.w.close(), 0)
+        self.assertLess(time.monotonic() - start, DEADLINE_S)
+        self.assertNotIn(b"Traceback", self.w.stderr)
+
+
+
+class DetectLangTest(unittest.TestCase):
+    """detect_lang must agree with the daemon's detectLang (packages/daemon/src/voice/text.ts)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker  # stdlib-only at import time
+
+        cls.vw = voice_worker
+
+    def test_cases(self) -> None:
+        d = self.vw.detect_lang
+        self.assertEqual(d("Привіт, як справи?"), "uk")
+        self.assertEqual(d("Это всё"), "ru")
+        self.assertEqual(d("Hello there"), "en")
+        self.assertEqual(d("Привет", hint="en"), "en")
+
+
+class SmokeScriptTest(unittest.TestCase):
+    """smoke.py (Lior's morning check) end to end against the --fake worker."""
+
+    def test_fake_run_writes_samples_and_a_table(self) -> None:
+        import wave
+
+        with tempfile.TemporaryDirectory() as out:
+            rec = Path(out) / "rec.wav"
+            with wave.open(str(rec), "wb") as w:  # 0.5 s "recording" at 48 kHz stereo
+                w.setnchannels(2)
+                w.setsampwidth(2)
+                w.setframerate(48000)
+                w.writeframes(struct.pack("<48000h", *loud(48000)))
+            r = subprocess.run(
+                [sys.executable, str(HERE / "smoke.py"), "--fake", "--out", out,
+                 "--stt", "parakeet-tdt-0.6b-v3-uk,parakeet-tdt-0.6b-v3", "--wav", f"{rec}=ru=Привет"],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+            wavs = sorted(p.name for p in Path(out).glob("*-*.wav"))
+            self.assertEqual(len(wavs), 8)  # at most 8 phrases per listening test
+            self.assertIn("summary", r.stdout)
+            self.assertIn("parakeet-tdt-0.6b-v3 ", r.stdout)
+            self.assertEqual(r.stdout.count(" wav "), 2)  # the recording, once per STT model
+
+    def test_unknown_model_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as out:
+            r = subprocess.run(
+                [sys.executable, str(HERE / "smoke.py"), "--fake", "--out", out, "--stt", "nope"],
+                capture_output=True, text=True, timeout=60,
+            )
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("unknown stt model", r.stderr)
+
+    def test_cer(self) -> None:
+        sys.path.insert(0, str(HERE))
+        import smoke
+
+        self.assertEqual(smoke.cer("Привіт, світ!", "привіт світ"), 0.0)
+        self.assertAlmostEqual(smoke.cer("abcd", "abed"), 0.25)
+        self.assertEqual(smoke.cer("дев'ятій", "девʼятій"), 0.0)
+
+if __name__ == "__main__":
+    unittest.main()

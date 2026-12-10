@@ -30,7 +30,7 @@ import {
   setPresencePref,
 } from "./presence/prefs.js";
 import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, parsePresenceLevel } from "./presence/events.js";
-import { levelActive, receiveLevel, SILENT, stepLevel, type LevelModel } from "./presence/level.js";
+import { createLevelDriver, rafClock } from "./presence/level.js";
 import { renderOnboarding, type OnboardingHandle } from "./onboarding/onboarding.js";
 
 // Event channel names — shared contract between main.ts and widget.ts.
@@ -292,25 +292,10 @@ void listen<unknown>(EV_PRESENCE, (event) => {
 
 // Live audio level (voice: mic while listening, playback while speaking). Smoothed per
 // animation frame; the loop runs only while there is a level to show.
-let level: LevelModel = SILENT;
-let levelFrame: number | undefined;
-let levelLast = 0;
-function levelLoop(t: number): void {
-  level = stepLevel(level, levelLast === 0 ? 16 : t - levelLast, performance.now());
-  levelLast = t;
-  presence.setLevel(level.value);
-  if (levelActive(level, performance.now())) {
-    levelFrame = requestAnimationFrame(levelLoop);
-  } else {
-    levelFrame = undefined;
-    levelLast = 0;
-  }
-}
+const pushLevel = createLevelDriver((v) => presence.setLevel(v), rafClock);
 void listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
   const v = parsePresenceLevel(event.payload);
-  if (v === undefined) return;
-  level = receiveLevel(level, v, performance.now());
-  levelFrame ??= requestAnimationFrame(levelLoop);
+  if (v !== undefined) pushLevel(v);
 });
 
 // Presence choice changed elsewhere (panel ⌘. toggle, settings window).

@@ -1,0 +1,260 @@
+/**
+ * DOM-free voice session controller (spec voice-in-app-v1).
+ *
+ * Ties the `/voice` client, the mic capture, the speech player and the UI indicator together.
+ * The brain path is NOT here: a finished `user_turn` goes to the injected `askBrain`, which
+ * main.ts implements with the same submit path as typed text (memory, widgets, answer card),
+ * and the reply comes back as `speak{turn_id,text}`.
+ *
+ * Runtime state shared with the daemon (gate 2):
+ * - mute: we stop the mic tracks (privacy: the OS indicator goes off) AND send `mute` so the
+ *   daemon drops anything in flight.
+ * - retracted turns: a reply for a retracted turn is never spoken.
+ * - one brain turn at a time: while one is in flight, only the newest arriving turn is queued.
+ */
+import type { ReplyLang, ServerMessage, VoiceState } from "@agentic/voice-wire";
+import { VoiceClient, type VoiceSocketFactory } from "./voice-client.js";
+
+/** What the indicator shows: the daemon's state, plus our own "muted". */
+export type VoiceIndicatorState = VoiceState | "muted";
+
+export interface MicCaptureLike {
+  /** Opens the mic and starts emitting 16 kHz PCM16 frames. Rejects if the mic is unavailable. */
+  start(onFrame: (frame: Int16Array) => void): Promise<void>;
+  /** Stops every track and closes the audio graph at once. Idempotent. */
+  stop(): void;
+}
+
+export interface SpeechPlayerLike {
+  enqueue(pcm: Int16Array): void;
+  /** Stops all playback now and drops anything queued. */
+  flush(): void;
+  close(): void;
+}
+
+export interface VoiceControllerDeps {
+  socketFactory: VoiceSocketFactory;
+  token: string;
+  createCapture(): MicCaptureLike;
+  createPlayer(): SpeechPlayerLike;
+  /** Runs one brain turn for the transcript; resolves with the reply text, or undefined. */
+  askBrain(text: string): Promise<string | undefined>;
+  onState(state: VoiceIndicatorState, detail?: string): void;
+  /** Override for tests; defaults to VOICE_WS_URL. */
+  url?: string;
+}
+
+/** Max `speak.text` length allowed by the wire schema. */
+const MAX_SPEAK_CHARS = 20_000;
+
+export const VOICE_STATE_LABELS: Record<VoiceIndicatorState, string> = {
+  idle: "off",
+  loading: "loading…",
+  listening: "listening",
+  hearing: "hearing",
+  thinking: "thinking",
+  speaking: "speaking",
+  muted: "muted",
+  error: "error",
+};
+
+interface Session {
+  gen: number;
+  client: VoiceClient;
+  player: SpeechPlayerLike;
+  capture: MicCaptureLike | undefined;
+  retracted: Set<string>;
+  pending: { turn_id: string; text: string } | undefined;
+  brainBusy: boolean;
+  /** After barge-in, speech already in transit is dropped until the next speak_started. */
+  dropAudio: boolean;
+  /** The daemon's last state, shown again on unmute (states are not shown while muted). */
+  lastState: { state: VoiceState; detail?: string };
+}
+
+export class VoiceController {
+  private session: Session | undefined;
+  private muted = false;
+  private gen = 0;
+
+  constructor(private readonly deps: VoiceControllerDeps) {}
+
+  get active(): boolean {
+    return this.session !== undefined;
+  }
+
+  get isMuted(): boolean {
+    return this.muted;
+  }
+
+  /** Starts a voice session. Call from a user gesture (the player's AudioContext needs one). */
+  start(replyLang: ReplyLang): void {
+    if (this.session !== undefined) return;
+    const gen = ++this.gen;
+    const player = this.deps.createPlayer();
+    const client = new VoiceClient(
+      this.deps.socketFactory,
+      this.deps.token,
+      {
+        onMessage: (m) => this.onServerMessage(gen, m),
+        onAudio: (pcm) => this.onAudio(gen, pcm),
+        onClose: () => this.onClientClosed(gen),
+      },
+      this.deps.url,
+    );
+    const s: Session = {
+      gen,
+      client,
+      player,
+      capture: undefined,
+      retracted: new Set(),
+      pending: undefined,
+      brainBusy: false,
+      dropAudio: false,
+      lastState: { state: "loading", detail: "connecting" },
+    };
+    this.session = s;
+    this.deps.onState("loading", "connecting");
+    client.connect();
+    client.send({ type: "voice_start", reply_lang: replyLang });
+    if (this.muted) {
+      client.send({ type: "mute", muted: true });
+      this.deps.onState("muted");
+    } else {
+      this.openMic(s);
+    }
+  }
+
+  /** Ends the session: mic off, playback off, socket closed. Idempotent. */
+  stop(): void {
+    this.teardown();
+    this.deps.onState("idle");
+  }
+
+  /** Tray / UI mute. Muting stops the mic tracks immediately; unmuting reopens them. */
+  setMuted(muted: boolean): void {
+    if (this.muted === muted) return;
+    this.muted = muted;
+    const s = this.session;
+    if (s === undefined) return;
+    if (muted) {
+      s.capture?.stop();
+      s.capture = undefined;
+      s.client.send({ type: "mute", muted: true });
+      this.deps.onState("muted");
+    } else {
+      s.client.send({ type: "mute", muted: false });
+      this.deps.onState(s.lastState.state, s.lastState.detail);
+      this.openMic(s);
+    }
+  }
+
+  private openMic(s: Session): void {
+    const cap = this.deps.createCapture();
+    s.capture = cap;
+    cap.start((frame) => {
+      if (this.isLive(s) && s.capture === cap) s.client.sendAudio(frame);
+    }).then(
+      () => {
+        // Stopped or muted while the permission prompt / graph setup was pending: close it now.
+        if (!this.isLive(s) || s.capture !== cap) cap.stop();
+      },
+      (err: unknown) => {
+        cap.stop();
+        if (!this.isLive(s) || s.capture !== cap) return;
+        const why = err instanceof Error ? err.message : String(err);
+        this.teardown();
+        this.deps.onState("error", `Microphone unavailable: ${why}`);
+      },
+    );
+  }
+
+  private isLive(s: Session): boolean {
+    return this.session === s;
+  }
+
+  private teardown(): void {
+    const s = this.session;
+    if (s === undefined) return;
+    this.session = undefined;
+    s.capture?.stop();
+    s.capture = undefined;
+    s.player.flush();
+    s.player.close();
+    s.client.send({ type: "voice_stop" });
+    s.client.close();
+  }
+
+  private onClientClosed(gen: number): void {
+    const s = this.session;
+    if (s === undefined || s.gen !== gen) return; // our own stop(): already torn down
+    this.teardown();
+    this.deps.onState("error", "Voice connection lost");
+  }
+
+  private onAudio(gen: number, pcm: Int16Array): void {
+    const s = this.session;
+    if (s === undefined || s.gen !== gen || s.dropAudio) return;
+    s.player.enqueue(pcm);
+  }
+
+  private onServerMessage(gen: number, msg: ServerMessage): void {
+    const s = this.session;
+    if (s === undefined || s.gen !== gen) return;
+    switch (msg.type) {
+      case "voice_state":
+        if (msg.state === "error") {
+          // Fatal on the daemon side (it already stopped the session): close the mic too, so the
+          // OS indicator goes off and the panel can hide again. Non-fatal errors (tts_failed)
+          // arrive as voice_error only.
+          this.teardown();
+          this.deps.onState("error", msg.detail);
+          return;
+        }
+        s.lastState = msg.detail === undefined ? { state: msg.state } : { state: msg.state, detail: msg.detail };
+        if (!this.muted) this.deps.onState(msg.state, msg.detail);
+        return;
+      case "voice_error":
+        this.deps.onState("error", msg.message);
+        return;
+      case "user_turn":
+        if (s.brainBusy) s.pending = { turn_id: msg.turn_id, text: msg.text };
+        else void this.runTurn(s, msg.turn_id, msg.text);
+        return;
+      case "turn_retracted":
+        s.retracted.add(msg.turn_id);
+        if (s.pending?.turn_id === msg.turn_id) s.pending = undefined;
+        return;
+      case "barge_in":
+        s.dropAudio = true;
+        s.player.flush();
+        s.client.send({ type: "playback_stopped" });
+        return;
+      case "speak_started":
+        s.dropAudio = false;
+        return;
+      case "speak_done":
+        return;
+    }
+  }
+
+  private async runTurn(s: Session, turnId: string, text: string): Promise<void> {
+    s.brainBusy = true;
+    let reply: string | undefined;
+    try {
+      reply = await this.deps.askBrain(text);
+    } catch {
+      reply = undefined;
+    }
+    s.brainBusy = false;
+    if (!this.isLive(s)) return;
+    if (!s.retracted.has(turnId)) {
+      // An empty speak still closes the daemon's turn (picker / error / no text reply), so it
+      // does not sit in "thinking"; the daemon has nothing to say and returns to listening.
+      s.client.send({ type: "speak", turn_id: turnId, text: (reply ?? "").slice(0, MAX_SPEAK_CHARS) });
+    }
+    const next = s.pending;
+    s.pending = undefined;
+    if (next !== undefined) await this.runTurn(s, next.turn_id, next.text);
+  }
+}

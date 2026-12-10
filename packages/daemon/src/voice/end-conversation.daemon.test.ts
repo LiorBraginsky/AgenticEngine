@@ -115,8 +115,10 @@ test("'ok, that's all, thanks' by voice: the brain calls end_conversation, the g
   mic(5000, 1.0);
   mic(0, 0.5);
   const turn = await find("user_turn");
-  session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: turn.text, client_session_id: "spoken" }));
+  // The scripted model answers at once, so the link goes first (a real model takes far longer
+  // than the overlay's turn_link, which it sends as soon as the turn is sent).
   voice.ws.send(JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: "spoken" }));
+  session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: turn.text, client_session_id: "spoken" }));
   await until(() => (session.frames.some((f) => f.includes(GOODBYE)) ? true : undefined), "goodbye reply");
   voice.ws.send(JSON.stringify({ type: "speak", turn_id: turn.turn_id, text: GOODBYE }));
 

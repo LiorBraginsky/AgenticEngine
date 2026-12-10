@@ -19,21 +19,28 @@ voice hotkey, × or Escape end a voice conversation.
   engine tool plane. Its description says when to call it (goodbye, that's all, close, stop
   listening; in any language) and when not to (stop the current answer, cancel a task, thanks and
   go on), and to reply with a very short goodbye after it.
-- **Declared only while a voice session can speak** (`VoiceHub.canSpeak`). A call does something
-  only while a spoken turn's reply is on its way (the session is thinking, a reply link exists, or
-  the reply is being said); otherwise it answers "nothing was closed" and a typed turn cannot end
-  the next spoken one. Refused after untrusted text in the same turn (connector result, memory
-  search), like `claude_code`: outside text must not close the user's session.
+- **Declared only while a voice session can speak** (`VoiceHub.canSpeak`). A call acts only on
+  the spoken turn that this brain session answers: the daemon passes the turn's
+  `client_session_id` to the tool (`AdvanceHooks.clientSessionId` → `EngineToolTurn`), and the
+  voice session must hold a live `turn_link` with that id. A typed turn, a retracted turn whose
+  brain is still running, or another session's turn gets "nothing was closed". Refused after
+  untrusted text in the same turn (connector result, memory search), like `claude_code`: outside
+  text must not close the user's session.
+  Assumption: the overlay's `turn_link` reaches the daemon before the model's tool call (it is
+  sent as soon as the turn is sent; a model round takes far longer). If it loses that race the
+  tool says nothing was closed and voice simply stays on.
 - **Goodbye first, then close.** The session marks `endPending`. When that turn's speech job ends
   (its last audio frame is sent; an empty reply counts), the daemon sends the new voice-wire
   message `voice_end {reason: "user_asked"}` and stops listening (mic frames ignored). If the
   reply is not spoken (a permission question waits), it ends at the final `speak`.
-- **Barge-in or a retracted turn cancels the end**: the user talking over the goodbye means they
-  are not done.
+- **Barge-in, a retracted turn or a new user turn cancels the end**: the user talking over the
+  goodbye means they are not done. A Claude Code announcement that cuts the goodbye still ends
+  the session (the user asked to finish; the report stays in `claude_code_status`).
 - **Overlay:** on `voice_end` the controller closes the mic at once (OS indicator off), lets the
   queued goodbye play (`player.pendingMs()` + 150 ms, capped at 15 s for a suspended
   AudioContext), then `stop()` exactly like the hotkey: state `idle`, `voice_stop` sent, and the
   quick-voice pill hides through its existing `voice-ended` step. In the palette, voice just ends.
+  Unmuting during that drain does not reopen the mic.
 
 ## Wire (additive)
 

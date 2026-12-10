@@ -474,3 +474,18 @@ test("voice_end never holds the session past END_DRAIN_MAX_MS; a stop before it 
   u.fire(1_000);
   expect(u.ctl.active).toBe(true);
 });
+
+test("voice_end: unmuting during the goodbye does not reopen the mic; a repeated voice_end changes nothing", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.players[0]!.pending = 500;
+  t.server({ type: "voice_end", reason: "user_asked" });
+  t.server({ type: "voice_end", reason: "user_asked" });
+  expect(t.pendingTimers()).toBe(1);
+  t.ctl.setMuted(true);
+  t.ctl.setMuted(false);
+  expect(t.captures).toHaveLength(1); // no second mic
+  t.fire(650);
+  expect(t.ctl.active).toBe(false);
+});

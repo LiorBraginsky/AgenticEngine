@@ -550,6 +550,7 @@ export function startDaemon(
           emitEarly: (env) => send(ws, env, false),
           ...(tapId && voiceHub.enabled ? { onReplyText: (ev: ReplyTextEvent) => replyTap.publish(tapId, ev) } : {}),
           ...(turnThreadId !== undefined && inbound.type === "session_start" ? { threadId: turnThreadId } : {}),
+          ...(tapId ? { clientSessionId: tapId } : {}),
         });
 
         if (!result.ok) {

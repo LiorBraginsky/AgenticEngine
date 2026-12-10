@@ -80,6 +80,9 @@ export interface AdvanceHooks {
   /** The durable thread of this turn (session_start), when the daemon resolved one. Scopes the
    *  connector approval gate (ADR-0022 §5): a pending approval belongs to one thread. */
   threadId?: string;
+  /** The overlay's client_session_id of this turn (session_start): a voice session's turn_link
+   *  names it, so an engine tool can act on the spoken turn it answers (voice-end-conversation). */
+  clientSessionId?: string;
 }
 
 export interface AgentProvider {

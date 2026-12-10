@@ -28,7 +28,8 @@ const NoInput = z.object({}).strict();
 /** The voice surface the tool needs (VoiceHub satisfies it). */
 export interface EndConversationVoice {
   readonly canSpeak: boolean;
-  endAfterReply(): boolean;
+  /** Ends the voice session whose spoken turn this brain session answers, after its reply. */
+  endAfterReply(clientSessionId: string): boolean;
 }
 
 export class EndConversationTool implements EngineToolPort {
@@ -54,7 +55,7 @@ export class EndConversationTool implements EngineToolPort {
     }
     if (!NoInput.safeParse(input ?? {}).success) return result(false, "This tool takes no arguments.");
     if (turn.used.has(END_CONVERSATION_TOOL)) return result(true, "Already ending. Say a very short goodbye.");
-    if (!this.voice.endAfterReply()) {
+    if (turn.clientSessionId === undefined || !this.voice.endAfterReply(turn.clientSessionId)) {
       return result(false, "No voice conversation is waiting for this reply, so nothing was closed. Answer normally.");
     }
     turn.used.add(END_CONVERSATION_TOOL);

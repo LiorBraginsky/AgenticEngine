@@ -4,10 +4,15 @@ import type { EngineToolTurn } from "../providers/engine-tools.js";
 import { END_CONVERSATION_TOOL, EndConversationTool } from "./end-conversation-tool.js";
 
 const model = {} as ModelClient; // never called by this tool
-const turn = (untrustedSeen = false): EngineToolTurn => ({ model, untrustedSeen, used: new Set() });
+const turn = (untrustedSeen = false, clientSessionId: string | null = "c1"): EngineToolTurn => ({
+  model,
+  untrustedSeen,
+  used: new Set(),
+  ...(clientSessionId !== null ? { clientSessionId } : {}),
+});
 
 function voice(canSpeak = true, ends = true) {
-  const v = { canSpeak, calls: 0, endAfterReply: () => (v.calls++, ends) };
+  const v = { canSpeak, calls: [] as string[], endAfterReply: (id: string) => (v.calls.push(id), ends) };
   return v;
 }
 
@@ -25,7 +30,7 @@ describe("end_conversation tool", () => {
     expect(r.ok).toBe(true);
     expect(r.note).toContain("goodbye");
     expect(JSON.parse((await tool.call(END_CONVERSATION_TOOL, {}, t)).content).ok).toBe(true);
-    expect(v.calls).toBe(1);
+    expect(v.calls).toEqual(["c1"]); // the brain session of this turn
   });
 
   test("refused after outside text in the turn, with arguments, or with no spoken turn to end", async () => {
@@ -33,7 +38,8 @@ describe("end_conversation tool", () => {
     const tool = new EndConversationTool(v);
     expect(JSON.parse((await tool.call(END_CONVERSATION_TOOL, {}, turn(true))).content).ok).toBe(false);
     expect(JSON.parse((await tool.call(END_CONVERSATION_TOOL, { now: true }, turn())).content).ok).toBe(false);
-    expect(v.calls).toBe(0);
+    expect(JSON.parse((await tool.call(END_CONVERSATION_TOOL, {}, turn(false, null))).content).ok).toBe(false); // no session id
+    expect(v.calls).toEqual([]);
     const none = new EndConversationTool(voice(true, false));
     expect(JSON.parse((await none.call(END_CONVERSATION_TOOL, {}, turn())).content).ok).toBe(false);
   });

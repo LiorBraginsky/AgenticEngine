@@ -100,6 +100,8 @@ interface Session {
   lastState: { state: VoiceState; detail?: string };
   /** Spoken-sentence captions waiting for their audio to start. */
   captionTimers: Set<unknown>;
+  /** voice_end arrived: the goodbye plays out, then stop(); the mic stays closed meanwhile. */
+  ending: boolean;
 }
 
 export class VoiceController {
@@ -158,6 +160,7 @@ export class VoiceController {
       dropAudio: false,
       lastState: { state: "loading", detail: "connecting" },
       captionTimers: new Set(),
+      ending: false,
     };
     this.session = s;
     this.deps.onCaption?.({ type: "reset" });
@@ -194,7 +197,7 @@ export class VoiceController {
     } else {
       s.client.send({ type: "mute", muted: false });
       this.deps.onState(s.lastState.state, s.lastState.detail);
-      this.openMic(s);
+      if (!s.ending) this.openMic(s); // ending: the daemon stopped listening
     }
   }
 
@@ -317,6 +320,8 @@ export class VoiceController {
    * the hotkey was pressed: stop() → "idle", and the quick-voice pill hides on that.
    */
   private endAfterPlayback(s: Session): void {
+    if (s.ending) return;
+    s.ending = true;
     s.capture?.stop();
     s.capture = undefined;
     const timers = this.deps.timers ?? realTimers;

@@ -155,12 +155,12 @@ export class VoiceHub {
   }
 
   /**
-   * The brain's end_conversation tool (spec voice-end-conversation): the speaking session ends
-   * after the reply on its way. false when no spoken turn is waiting for a reply.
+   * The brain's end_conversation tool (spec voice-end-conversation): the session whose spoken
+   * turn this brain session answers ends after that reply. false when no voice turn is linked to it.
    */
-  endAfterReply(): boolean {
+  endAfterReply(clientSessionId: string): boolean {
     if (this.stopped) return false;
-    return this.speaker()?.endAfterReply() ?? false;
+    return [...this.sessions.values()].some((s) => s.endAfterReply(clientSessionId));
   }
 
   /** The language Engine speaks in on that session, if known. */

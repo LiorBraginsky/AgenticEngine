@@ -1,4 +1,5 @@
 // apps/overlay/src/widgets/text-reply.ts
+import { closeButton } from "./card-chrome.js";
 
 /**
  * Renders a display-only text reply card into `host` (C3-2).
@@ -17,13 +18,7 @@ export function renderTextReply(host: HTMLElement, content: string, onDismiss?: 
 
   // Display-only content is *closed*, not *cancelled* — deliberately distinct
   // from the picker's "× Cancel" (ADR-0006 2026-06-01 labeled-control style).
-  if (onDismiss !== undefined) {
-    const closeBtn = document.createElement("button");
-    closeBtn.className = "cp-close";
-    closeBtn.textContent = "× Close";
-    closeBtn.addEventListener("click", onDismiss);
-    card.appendChild(closeBtn);
-  }
+  if (onDismiss !== undefined) card.appendChild(closeButton(onDismiss));
 
   const contentEl = document.createElement("div");
   contentEl.className = "text-reply-content";

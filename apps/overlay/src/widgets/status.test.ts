@@ -3,7 +3,7 @@
  * Follows the text-reply.test.ts makeHost() pattern.
  */
 import { test, expect } from "bun:test";
-import { renderLoader, renderStatus } from "./status.js";
+import { OFFLINE_HINT, OFFLINE_TITLE, parseRestartOutcome, renderLoader, renderStatus, restartMessage } from "./status.js";
 
 function makeHost(): HTMLElement {
   const host = document.createElement("div");
@@ -96,4 +96,63 @@ test("renderStatus replaces previous content on successive calls", () => {
   renderStatus(host, "cancelled", "second");
   expect(host.querySelectorAll(".color-picker-widget").length).toBe(1);
   expect(host.querySelector(".status-cancelled")).not.toBeNull();
+});
+
+// ---------------------------------------------------------------------------
+// Offline card: "Engine isn't running" + Restart Engine (redesign v1, R-WGT error card)
+// ---------------------------------------------------------------------------
+async function settle(cond: () => boolean, ms = 1000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > deadline) throw new Error("settle: condition not met before deadline");
+    await new Promise((r) => setTimeout(r, 2));
+  }
+}
+
+test("renderStatus without offline has no Restart button", () => {
+  const host = makeHost();
+  renderStatus(host, "error", "boom");
+  expect(host.querySelector(".status-restart")).toBeNull();
+  expect(host.querySelector(".status-title")!.textContent).toBe("boom");
+});
+
+test("offline card: title, hint, and Restart Engine calls restart once and shows the outcome", async () => {
+  const host = makeHost();
+  let calls = 0;
+  renderStatus(host, "error", "no connection", { restart: async () => { calls += 1; return "starting"; } });
+  expect(host.querySelector(".status-title")!.textContent).toBe(OFFLINE_TITLE);
+  const hint = host.querySelector(".status-sub")!;
+  expect(hint.textContent).toBe(OFFLINE_HINT);
+  const btn = host.querySelector<HTMLButtonElement>(".status-restart")!;
+  expect(btn.textContent).toBe("Restart Engine");
+  btn.click();
+  btn.click();
+  await settle(() => hint.textContent === restartMessage("starting"));
+  expect(calls).toBe(1);
+  expect(btn.disabled).toBe(true);
+});
+
+test("offline card: a failed or refused restart can be tried again; a thrown call reads as unavailable", async () => {
+  const host = makeHost();
+  let n = 0;
+  renderStatus(host, "error", "no connection", {
+    restart: async () => { n += 1; if (n === 1) throw new Error("ipc"); return "failed"; },
+  });
+  const hint = host.querySelector(".status-sub")!;
+  const btn = host.querySelector<HTMLButtonElement>(".status-restart")!;
+  btn.click();
+  await settle(() => hint.textContent === restartMessage("unavailable"));
+  expect(btn.disabled).toBe(false);
+  btn.click();
+  await settle(() => hint.textContent === restartMessage("failed"));
+  expect(btn.disabled).toBe(false);
+});
+
+test("parseRestartOutcome accepts the four outcomes and maps anything else to unavailable", () => {
+  expect(parseRestartOutcome("starting")).toBe("starting");
+  expect(parseRestartOutcome("running")).toBe("running");
+  expect(parseRestartOutcome("failed")).toBe("failed");
+  expect(parseRestartOutcome("unavailable")).toBe("unavailable");
+  expect(parseRestartOutcome("rm -rf")).toBe("unavailable");
+  expect(parseRestartOutcome(undefined)).toBe("unavailable");
 });

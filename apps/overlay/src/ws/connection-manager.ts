@@ -19,6 +19,14 @@ import { backoffDelayMs, DEFAULT_BACKOFF } from "./backoff.js";
  */
 export type ConnectionState = "connected" | "disconnected";
 
+/** A turn was asked for while no socket to the Engine is open (the daemon is down or starting). */
+export class NoConnectionError extends Error {
+  constructor() {
+    super("no connection");
+    this.name = "NoConnectionError";
+  }
+}
+
 export interface ConnectionManagerDeps {
   setTimeoutFn?: (cb: () => void, ms: number) => ReturnType<typeof setTimeout>;
   clearTimeoutFn?: (h: ReturnType<typeof setTimeout>) => void;
@@ -154,7 +162,7 @@ export class ConnectionManager {
         // would; but simplest correct behavior: reject so main.ts shows an error card and
         // the user retries once reconnect lands. (Reconnect is automatic; the turn itself
         // is not auto-resent — single-flight, gotcha #45.)
-        ctx.failTurn(new Error("no connection"));
+        ctx.failTurn(new NoConnectionError());
         return;
       }
       // Wrap send in try/catch: the socket may still be CONNECTING when runSession is called

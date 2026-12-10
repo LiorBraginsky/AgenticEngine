@@ -11,7 +11,9 @@ import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import type { RenderMode } from "./widgets/dismiss-policy.js";
 import { renderColorPicker, renderConfirmation } from "./widgets/color-picker.js";
 import { ConversationLog, EV_CONVERSATION_RESET, renderConversation } from "./widgets/conversation.js";
-import { renderStatus } from "./widgets/status.js";
+import { invoke } from "@tauri-apps/api/core";
+import { parseRestartOutcome, renderStatus } from "./widgets/status.js";
+import { isDarkTheme } from "./widgets/card-chrome.js";
 import type { StatusVariant } from "./widgets/status.js";
 import { clampWidgetHeight } from "./lifecycle/measure-height.js";
 import {
@@ -180,9 +182,9 @@ const WIDGET_WIDTH_LOGICAL = 360;
 function resizeToContent(): void {
   requestAnimationFrame(() => {
     // Card chrome constants (must match widget.css):
-    //   .text-reply-card: padding-top:40px + padding-bottom:18px (var(--widget-pad-v)) = 58px
+    //   .text-reply-card: padding-top:44px (header row) + padding-bottom:14px = 58px
     //   #widget-host:     padding 12px top + 12px bottom = 24px
-    const TEXT_CARD_CHROME_PX = 58; // .text-reply-card inner padding (top 40 + bottom 18)
+    const TEXT_CARD_CHROME_PX = 58; // .text-reply-card inner padding (top 44 + bottom 14)
     const HOST_SHELL_PX = 24;       // #widget-host padding (12 × 2)
 
     const contentEl = content.querySelector<HTMLElement>(".text-reply-content");
@@ -310,11 +312,15 @@ void listen<unknown>(EV_PRESENCE_PREF, (event) => {
 
 // Timed status card — error, timeout, or cancelled.
 // main.ts drives the dismiss timer via HideScheduler (not here).
-void listen<{ variant: StatusVariant; message: string }>(EV_SHOW_STATUS, (event) => {
+// offline: no socket to the Engine; the card offers Restart Engine (Rust restart_daemon).
+void listen<{ variant: StatusVariant; message: string; offline?: boolean }>(EV_SHOW_STATUS, (event) => {
   const { variant, message } = event.payload;
+  const offline = event.payload.offline === true
+    ? { restart: async () => parseRestartOutcome(await invoke<unknown>("restart_daemon")) }
+    : undefined;
   finishOnboardingIfOpen();
   render(variant, () => {
-    renderStatus(content, variant, message);
+    renderStatus(content, variant, message, offline);
     presenceEvent({ type: "settled" });
   });
 });
@@ -331,7 +337,7 @@ void listen<unknown>(EV_SHOW_APP, (event) => {
       onDismiss: dismissApp,
       onLayoutChange: resizeToContent,
       screenHeight: () => window.screen.availHeight || window.innerHeight || 800,
-      prefersDark: () => window.matchMedia("(prefers-color-scheme: dark)").matches,
+      prefersDark: () => isDarkTheme(),
     });
     activeApp = app;
     presenceEvent({ type: "content-shown" });

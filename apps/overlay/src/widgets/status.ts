@@ -36,13 +36,40 @@ export function renderLoader(host: HTMLElement): void {
   host.appendChild(card);
 }
 
+/** What the Rust `restart_daemon` command did (apps/overlay/src-tauri/src/sidecar.rs). */
+export type RestartOutcome = "starting" | "running" | "unavailable" | "failed";
+
+/** The Engine could not be reached: the card offers Restart Engine (board R-WGT error card). */
+export interface OfflineAction {
+  restart: () => Promise<RestartOutcome>;
+}
+
+export const OFFLINE_TITLE = "Engine isn't running";
+export const OFFLINE_HINT = "I'll reconnect on my own. You can also restart it.";
+export const RESTART_LABEL = "Restart Engine";
+
+/** The Rust reply, checked: anything unexpected reads as "unavailable". */
+export function parseRestartOutcome(v: unknown): RestartOutcome {
+  return v === "starting" || v === "running" || v === "failed" ? v : "unavailable";
+}
+
+export function restartMessage(outcome: RestartOutcome): string {
+  switch (outcome) {
+    case "starting": return "Starting Engine… Try again in a few seconds.";
+    case "running": return "Engine is running again. Try again.";
+    case "unavailable": return "Can't restart it from here. Quit and reopen Engine.";
+    case "failed": return "Engine didn't start. Quit and reopen Engine.";
+  }
+}
+
 /**
- * Renders a timed status card into `host` for the given variant and message.
+ * Renders a timed status card into `host` for the given variant and message: a status dot, the
+ * message, and for an unreachable Engine a hint plus a Restart Engine button.
  * Replaces any previous content (host.replaceChildren).
  *
  * The dismiss timer is NOT managed here — main.ts drives it via HideScheduler.
  */
-export function renderStatus(host: HTMLElement, variant: StatusVariant, message: string): void {
+export function renderStatus(host: HTMLElement, variant: StatusVariant, message: string, offline?: OfflineAction): void {
   host.replaceChildren();
 
   const card = document.createElement("div");
@@ -51,9 +78,48 @@ export function renderStatus(host: HTMLElement, variant: StatusVariant, message:
   const statusEl = document.createElement("div");
   // .status-card is the base class; .status-<variant> for variant-specific styles.
   statusEl.className = `status-card status-${variant}`;
-  // textContent only — never innerHTML (message is an unconstrained string).
-  statusEl.textContent = message;
+  statusEl.setAttribute("role", variant === "error" ? "alert" : "status");
 
+  const dot = document.createElement("span");
+  dot.className = "status-dot";
+  dot.setAttribute("aria-hidden", "true");
+
+  const body = document.createElement("span");
+  body.className = "status-body";
+  const title = document.createElement("span");
+  title.className = "status-title";
+  // textContent only — never innerHTML (message is an unconstrained string).
+  title.textContent = offline === undefined ? message : OFFLINE_TITLE;
+  body.appendChild(title);
+
+  if (offline !== undefined) {
+    const hint = document.createElement("span");
+    hint.className = "status-sub";
+    hint.textContent = OFFLINE_HINT;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ds-btn status-restart";
+    btn.textContent = RESTART_LABEL;
+    btn.addEventListener("click", () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      hint.textContent = "Starting Engine…";
+      offline.restart()
+        .catch((): RestartOutcome => "unavailable")
+        .then((outcome) => {
+          hint.textContent = restartMessage(outcome);
+          // Another try makes sense only when nothing started.
+          btn.disabled = outcome === "starting" || outcome === "running";
+        })
+        .catch(() => {/* card already gone */});
+    });
+    const actions = document.createElement("span");
+    actions.className = "status-actions";
+    actions.appendChild(btn);
+    body.append(hint, actions);
+  }
+
+  statusEl.append(dot, body);
   card.appendChild(statusEl);
   host.appendChild(card);
 }

@@ -1,6 +1,6 @@
 import { test, expect, jest } from "bun:test";
 import { parseEnvelope } from "@agentic/protocol";
-import { ConnectionManager } from "./connection-manager.js";
+import { ConnectionManager, NoConnectionError } from "./connection-manager.js";
 import type { ToolCallContext } from "./session-client.js";
 import type { WebSocketLike } from "./types.js";
 
@@ -636,4 +636,13 @@ test("ConnectionManager: a turn acked but never ended still fails after the turn
   fake.fire("message", { data: JSON.stringify({ type: "session_ack", session_id: "srv", client_session_id: cid }) });
   clock.fireAll();
   await expect(p).rejects.toMatchObject({ name: "HandshakeTimeoutError" });
+});
+
+// WP6: the widget's "Engine isn't running" card keys off this error's name (main.ts).
+test("ConnectionManager.runSession with no socket rejects with NoConnectionError", async () => {
+  const mgr = new ConnectionManager(() => makeFake().ws, "test-token");
+  // connect() never called: no socket exists.
+  const err = await mgr.runSession("hi", { handshakeTimeoutMs: 10_000 }).catch((e: unknown) => e);
+  expect(err).toBeInstanceOf(NoConnectionError);
+  expect((err as Error).name).toBe("NoConnectionError");
 });

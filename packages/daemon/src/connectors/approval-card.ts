@@ -24,24 +24,59 @@ const APPS_PROTOCOL_VERSION = "2026-01-26";
 export const APPROVAL_CARD_HTML = `<!doctype html>
 <html><head><meta charset="utf-8"><title>Approval</title>
 <style>
-  :root { color-scheme: light dark; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-  body { margin: 0; padding: 4px 2px; }
-  .k { opacity: .65; margin-right: 6px; }
-  .row { margin: 2px 0; overflow-wrap: anywhere; }
-  pre { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: rgba(127,127,127,.15);
-        white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.35 ui-monospace, Menlo, monospace; max-height: 140px; overflow: auto; }
-  .btns { display: flex; gap: 8px; margin-top: 8px; }
-  button { flex: 1; padding: 6px 10px; border-radius: 6px; border: 1px solid rgba(127,127,127,.4); font: inherit; cursor: pointer; }
-  button#allow { background: #2563eb; border-color: #2563eb; color: #fff; }
-  button:disabled { opacity: .5; cursor: default; }
-  #status { margin-top: 8px; overflow-wrap: anywhere; }
-  #status.err { color: #dc2626; }
+  /* Redesign v1 (board R-WGT, G-01..12). The card paints its OWN text colours for both themes
+     on a transparent page, so it reads on the host's glass whatever the frame behind it is.
+     Theme: the host's (hostContext.theme → data-theme), else macOS appearance. */
+  :root {
+    color-scheme: light;
+    --text: #1c1b1a; --text-2: #6b6966; --text-3: #8f8c88;
+    --sel: rgba(28,27,26,.06); --line: rgba(28,27,26,.09);
+    --ctl: #ffffff; --ctl-line: rgba(28,27,26,.14);
+    --accent: #007aff; --accent-fg: #ffffff; --bad: #c4271c;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --text: #edece9; --text-2: #a29f9a; --text-3: #7d7a76;
+    --sel: rgba(255,255,255,.07); --line: rgba(255,255,255,.08);
+    --ctl: #3a3a38; --ctl-line: rgba(255,255,255,.10);
+    --accent: #0a84ff; --bad: #ff453a;
+  } }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --text: #edece9; --text-2: #a29f9a; --text-3: #7d7a76;
+    --sel: rgba(255,255,255,.07); --line: rgba(255,255,255,.08);
+    --ctl: #3a3a38; --ctl-line: rgba(255,255,255,.10);
+    --accent: #0a84ff; --bad: #ff453a;
+  }
+  html, body { background: transparent; }
+  body { margin: 0; padding: 2px 0 4px; color: var(--text);
+         font: 400 13px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+         -webkit-font-smoothing: antialiased; }
+  .src { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-weight: 500; font-size: 12px; overflow-wrap: anywhere; }
+  .src svg { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  h1 { margin: 8px 0; font-size: 15px; font-weight: 600; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
+  .kv { display: flex; gap: 12px; font-size: 12.5px; line-height: 1.4; }
+  .kv .k { flex: none; width: 56px; color: var(--text-2); }
+  .kv .v { min-width: 0; color: var(--text); overflow-wrap: anywhere; font: 12px/1.4 ui-monospace, "SF Mono", Menlo, monospace; }
+  pre { margin: 6px 0 0; padding: 8px 10px; border-radius: 6px; background: var(--sel); color: var(--text);
+        white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.4 ui-monospace, "SF Mono", Menlo, monospace; max-height: 140px; overflow: auto; }
+  .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  button { height: 24px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--ctl); color: var(--text);
+           box-shadow: inset 0 0 0 .5px var(--ctl-line), 0 1px 1px rgba(0,0,0,.06); font-family: inherit; font-size: 13px; font-weight: 500; line-height: 1; cursor: default; }
+  button#allow { background: var(--accent); color: var(--accent-fg); box-shadow: none; }
+  button:focus { outline: none; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button:disabled { opacity: .45; }
+  #status { margin-top: 10px; color: var(--text-2); font-size: 12.5px; overflow-wrap: anywhere; }
+  #status:empty { display: none; }
+  #status.err { color: var(--bad); }
 </style></head>
 <body>
-  <div class="row"><span class="k">Connector</span><span id="connector"></span></div>
-  <div class="row"><span class="k">Action</span><span id="tool"></span></div>
+  <div class="src"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V3M15 7V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"/></svg><span id="connector"></span></div>
+  <h1 id="heading">Allow this action?</h1>
+  <div class="kv"><span class="k">Action</span><span class="v" id="tool"></span></div>
   <pre id="args"></pre>
-  <div class="btns" id="btns"><button id="allow" type="button" disabled>Allow</button><button id="deny" type="button" disabled>Deny</button></div>
+  <div class="btns" id="btns"><button id="deny" type="button" disabled>Deny</button><button id="allow" type="button" disabled>Allow once</button></div>
   <div id="status" role="status"></div>
 <script>
 (function () {
@@ -59,6 +94,15 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
     notify("ui/notifications/size-changed", { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight });
   }
   function str(v, max) { return typeof v === "string" ? v.slice(0, max) : ""; }
+  // "create_page" -> "Create page?": a readable question; the exact name stays under Action.
+  function question(tool) {
+    var words = tool.replace(/[_\\-.]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/\\s+/g, " ").trim().toLowerCase();
+    return words.length === 0 ? "Allow this action?" : words.charAt(0).toUpperCase() + words.slice(1) + "?";
+  }
+  function setTheme(ctx) {
+    var t = ctx && typeof ctx === "object" ? ctx.theme : undefined;
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+  }
   function setStatus(text, isError) {
     var s = el("status");
     s.textContent = text;
@@ -71,6 +115,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
     approvalId = args.approval_id;
     el("connector").textContent = str(args.connector_name, 100);
     el("tool").textContent = str(args.tool_name, 128);
+    el("heading").textContent = question(str(args.tool_name, 128));
     el("args").textContent = str(args.arguments_summary, 600);
     el("allow").disabled = false;
     el("deny").disabled = false;
@@ -116,13 +161,14 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
       return;
     }
     if (m.method === "ui/notifications/tool-input") render(m.params && m.params.arguments);
+    else if (m.method === "ui/notifications/host-context-changed") setTheme(m.params);
     else if (m.id !== undefined) post({ jsonrpc: "2.0", id: m.id, result: {} });
   });
   request("ui/initialize", {
     appInfo: { name: "agentic-engine-approval", version: "1.0.0" },
     appCapabilities: {},
     protocolVersion: "${APPS_PROTOCOL_VERSION}"
-  }).then(function () { notify("ui/notifications/initialized", {}); resize(); }, function () {
+  }).then(function (r) { setTheme(r && r.hostContext); notify("ui/notifications/initialized", {}); resize(); }, function () {
     setStatus("This card could not start.", true);
   });
 })();

@@ -7,6 +7,7 @@
  * .text-reply-content) so the window's height logic in widget.ts keeps working.
  * textContent only, never innerHTML. DOM-only.
  */
+import { closeButton } from "./card-chrome.js";
 
 export type TurnRole = "user" | "engine";
 
@@ -24,13 +25,20 @@ export function renderConversation(host: HTMLElement, turns: readonly Turn[], on
   const card = document.createElement("div");
   card.className = "color-picker-widget text-reply-card conversation-card";
 
+  // Header row (board R-WGT): who is speaking, then the round × on the right.
+  const head = document.createElement("div");
+  head.className = "card-head";
+  const orb = document.createElement("span");
+  orb.className = "card-orb";
+  orb.setAttribute("aria-hidden", "true");
+  const name = document.createElement("span");
+  name.className = "card-name";
+  name.textContent = "Engine";
+  head.append(orb, name);
+  card.appendChild(head);
+
   if (onDismiss !== undefined) {
-    const closeBtn = document.createElement("button");
-    closeBtn.className = "cp-close";
-    closeBtn.textContent = "× Close";
-    closeBtn.title = "Close and start a new conversation (Esc)";
-    closeBtn.addEventListener("click", onDismiss);
-    card.appendChild(closeBtn);
+    card.appendChild(closeButton(onDismiss, "Close and start a new conversation (Esc)"));
   }
 
   const list = document.createElement("div");

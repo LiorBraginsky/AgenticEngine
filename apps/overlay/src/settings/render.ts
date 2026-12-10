@@ -18,48 +18,72 @@ const CONN_TEXT: Record<ConnState, string> = {
   "no-token": "🔒 No auth token found — is the engine installed?",
 };
 
-function statusSection(view: SettingsView | null, ui: UiState): HTMLElement {
-  const children: (Node | null)[] = [h("p", { className: `conn ${ui.conn}`, attrs: { "data-conn": ui.conn }, text: CONN_TEXT[ui.conn] })];
-  if (view) {
-    if (view.status.loadError) children.push(h("p", { className: "error", text: `Settings file problem: ${view.status.loadError}` }));
-    if (view.status.restartRequired) children.push(h("p", { className: "warn", attrs: { "data-note": "restart" }, text: "Some saved changes are not in use yet. Quit Engine from the menu bar icon and open it again." }));
-    if (view.status.overriddenByEnv.length) {
-      children.push(h("p", { className: "hint", text: `Set by environment (wins over these settings): ${view.status.overriddenByEnv.join(", ")}` }));
+/**
+ * Problems only. A healthy connection is a dot in the sidebar footer (audit A-02), so this card
+ * exists only when something needs the user's attention, and then it shows in every section.
+ */
+function statusSection(view: SettingsView | null, ui: UiState): HTMLElement | null {
+  const children: (Node | null)[] = [];
+  if (ui.conn !== "connected" && ui.conn !== "connecting") children.push(h("p", { className: `conn ${ui.conn}`, attrs: { "data-conn": ui.conn }, text: CONN_TEXT[ui.conn] }));
+  if (view?.status.loadError) children.push(h("p", { className: "error", text: `Settings file problem: ${view.status.loadError}` }));
+  if (view?.status.restartRequired) children.push(h("p", { className: "warn", attrs: { "data-note": "restart" }, text: "Some saved changes are not in use yet. Quit Engine from the menu bar icon and open it again." }));
+  return children.length ? section("status", "Needs attention", children) : null;
+}
+
+/** Settings the environment sets win over this screen; that detail lives in Advanced. */
+function envSection(view: SettingsView): HTMLElement | null {
+  if (!view.status.overriddenByEnv.length) return null;
+  return section("env", "Set by the environment", [
+    h("p", { className: "hint", text: `These win over the settings here: ${view.status.overriddenByEnv.join(", ")}` }),
+  ]);
+}
+
+/** The engine's connection state in words, for the sidebar footer. */
+export function connText(conn: ConnState): string {
+  return conn === "connected" ? "Engine connected" : CONN_TEXT[conn];
+}
+
+/** "Saved · Undo", "Undone", or why a change was not saved, plus the engine's issues. */
+function toast(ui: UiState, cb: Callbacks): HTMLElement {
+  const box = h("div", { className: "st-toast", attrs: { "data-toast": "", role: "status", "aria-live": "polite" } });
+  const t = ui.toast;
+  if (t) {
+    box.dataset["kind"] = t.kind;
+    box.appendChild(h("span", { className: "st-toast-text", text: t.text }));
+    if (t.kind === "saved") {
+      const undo = h("button", { className: "st-toast-undo", text: "Undo", attrs: { type: "button", "data-action": "undo" } });
+      undo.addEventListener("click", () => cb.undo());
+      box.appendChild(undo);
+    }
+    if (t.discard) {
+      const discard = h("button", { className: "st-toast-undo", text: "Discard", attrs: { type: "button", "data-action": "discard" } });
+      discard.addEventListener("click", () => cb.discard());
+      box.appendChild(discard);
     }
   }
-  const card = section("status", "Connection status", children);
-  // All fine: shown on General only. A problem or a note: on every tab.
-  if (ui.conn === "connected" && children.length === 1) card.dataset["tab"] = "general";
-  return card;
-}
-
-function actionsBar(ui: UiState, cb: Callbacks): HTMLElement {
-  const save = h("button", { text: ui.saving ? "Saving…" : "Save", attrs: { type: "button", "data-action": "save" } });
-  save.disabled = !ui.dirty || ui.saving;
-  save.addEventListener("click", () => cb.save());
-  const revert = h("button", { className: "secondary", text: "Revert", attrs: { type: "button", "data-action": "revert" } });
-  revert.disabled = !ui.dirty || ui.saving;
-  revert.addEventListener("click", () => cb.revert());
-  const children: (Node | null)[] = [save, revert];
-  if (ui.saved && !ui.dirty) children.push(h("span", { className: "saved", text: "Saved" }));
   if (ui.issues.length) {
-    children.push(h("ul", { className: "issues", attrs: { "data-issues": "" } }, ui.issues.map((i) => h("li", { text: i }))));
+    box.appendChild(h("ul", { className: "issues", attrs: { "data-issues": "" } }, ui.issues.map((i) => h("li", { text: i }))));
   }
-  return h("div", { className: "actions" }, children);
+  box.hidden = !t && !ui.issues.length;
+  return box;
 }
 
-/** Refresh only the Save/Revert state, keeping focus in the field being typed in. */
-export function updateActions(root: HTMLElement, ui: UiState): void {
-  for (const b of root.querySelectorAll<HTMLButtonElement>("[data-action=save], [data-action=revert]")) {
-    b.disabled = !ui.dirty || ui.saving;
-  }
-  if (ui.dirty) root.querySelector(".saved")?.remove();
+/** Refresh only the toast, keeping the form's DOM (and the field being typed in). */
+export function updateToast(root: HTMLElement, ui: UiState, cb: Callbacks): void {
+  const old = root.querySelector("[data-toast]");
+  const next = toast(ui, cb);
+  if (old) old.replaceWith(next);
+  else root.appendChild(next);
 }
 
 export function render(root: HTMLElement, view: SettingsView | null, draft: EngineSettings | null, ui: UiState, cb: Callbacks): void {
   root.replaceChildren();
-  root.appendChild(statusSection(view, ui));
-  if (!view || !draft) return;
+  const status = statusSection(view, ui);
+  if (status) root.appendChild(status);
+  if (!view || !draft) {
+    root.appendChild(toast(ui, cb));
+    return;
+  }
   const cards = [
     assistantSection(view, draft, cb),
     shortcutsSection(draft, ui, cb),
@@ -69,11 +93,12 @@ export function render(root: HTMLElement, view: SettingsView | null, draft: Engi
     voiceSection(view, draft, cb),
     presenceSection(view, draft, cb),
     proactivitySection(view, draft, cb),
-  ];
-  // Each card belongs to one tab (tabs.ts); status and Save/Revert show on every tab.
+    envSection(view),
+  ].filter((c): c is HTMLElement => c !== null);
+  // Each card belongs to one section (tabs.ts); a problem card shows in every section.
   for (const c of cards) {
     const tab = SECTION_TAB[c.dataset["section"] ?? ""];
     if (tab) c.dataset["tab"] = tab;
   }
-  root.append(...cards, actionsBar(ui, cb));
+  root.append(...cards, toast(ui, cb));
 }

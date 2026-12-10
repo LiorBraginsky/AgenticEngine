@@ -56,6 +56,13 @@ export function field(label: string, control: Node, hint?: string): HTMLElement 
   ]);
 }
 
+/**
+ * One settings group (redesign v1: one container level). The title sits above the group's
+ * body like a System Settings group, never inside another card.
+ */
 export function section(id: string, title: string, children: (Node | null)[]): HTMLElement {
-  return h("section", { className: "card", attrs: { "data-section": id } }, [h("h2", { text: title }), ...children]);
+  return h("section", { className: "card", attrs: { "data-section": id } }, [
+    h("h2", { className: "card-title", text: title }),
+    h("div", { className: "card-body" }, children),
+  ]);
 }

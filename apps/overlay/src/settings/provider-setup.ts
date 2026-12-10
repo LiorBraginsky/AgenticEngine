@@ -138,7 +138,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       const models = rolesFor(choice, latest.view.catalog.providers, localModel);
       // Every vendor but Claude must name a model: all-null would silently mean Claude.
       if (choice !== "anthropic" && models.brain === null) {
-        return go({ kind: "error", text: "The engine offers no model for this choice. Pick one in the Models tab." });
+        return go({ kind: "error", text: "The engine offers no model for this choice. Pick one under Models per role below." });
       }
       const next: EngineSettings = structuredClone(latest.view.settings);
       next.agent = "llm";
@@ -193,7 +193,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       return b;
     };
     return [
-      h("p", { className: "hint", text: "Pick where Engine's thinking runs. You can change it anytime in the Models tab." }),
+      h("p", { className: "hint", text: "Pick where Engine's thinking runs. You can change it anytime here." }),
       h("div", { className: "qs-choices" }, [
         opt("local", "On this Mac (Ollama)", "Free and private. Needs Ollama and a model pulled.", () => void checkLocal()),
         opt("anthropic", "Claude (API key)", "Best answers. Pay per use with your Anthropic key.", () => go({ kind: "key", vendor: "anthropic" })),
@@ -225,7 +225,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     }
     if (result.models.length === 0 && result.skipped > 0) {
       return [
-        h("p", { className: "warn", attrs: { "data-note": "local" }, text: "Ollama's models have names Engine can't use. Pick a model in the Models tab." }),
+        h("p", { className: "warn", attrs: { "data-note": "local" }, text: "Ollama's models have names Engine can't use. Pick a model under Models per role below." }),
         h("div", { className: "row" }, [again, back]),
       ];
     }

@@ -1,36 +1,42 @@
 /**
- * Settings tabs (Lior, 2026-12-10: "too complex, split it into tabs"). Every card carries a
- * `data-tab`; the <main> element carries the selected tab and CSS hides the other cards, so
- * the form can re-render freely without knowing which tab is open. Cards without a
- * `data-tab` (connection status, Save/Revert) show on every tab.
+ * Settings sections in a vertical left sidebar (redesign v1, SET-07; IA from the SET-09 audit).
+ * Every form card carries a `data-tab`; <main> carries the selected section and CSS hides the
+ * other cards, so the form can re-render freely without knowing which section is open. Cards
+ * without a `data-tab` (a connection problem, a settings-file problem) show in every section.
  *
- * Keyboard: the tab bar is an ARIA tablist (←/→, Home/End move and select); ⌘1…⌘5 jump.
+ * Keyboard: the sidebar is one tab stop (↑/↓, Home/End, from ui/ds.ts); ⌘1…⌘8 jump.
  */
-import { h } from "./dom.js";
+import { sidebar, type IconName } from "../ui/ds.js";
 
 export const TABS = [
-  { id: "general", label: "General" },
-  { id: "models", label: "Models" },
-  { id: "voice", label: "Voice" },
-  { id: "appearance", label: "Appearance" },
-  { id: "connectors", label: "Connectors" },
-] as const;
+  { id: "general", label: "General", icon: "gear" },
+  { id: "model", label: "Model", icon: "brain" },
+  { id: "voice", label: "Voice", icon: "mic" },
+  { id: "appearance", label: "Appearance", icon: "eye" },
+  { id: "connectors", label: "Connectors", icon: "plug" },
+  { id: "privacy", label: "Privacy", icon: "lock" },
+  { id: "advanced", label: "Advanced", icon: "sliders" },
+  { id: "about", label: "About", icon: "info" },
+] as const satisfies readonly { id: string; label: string; icon: IconName }[];
 
 export type TabId = (typeof TABS)[number]["id"];
 
-/** Which tab each form section (sections-*.ts `section(id, …)`) belongs to. */
+/** Which section each form card (sections-*.ts `section(id, …)`) belongs to. */
 export const SECTION_TAB: Readonly<Record<string, TabId>> = {
-  assistant: "general",
   shortcuts: "general",
-  proactivity: "general",
-  models: "models",
-  endpoints: "models",
-  keys: "models",
+  models: "model",
+  keys: "model",
   voice: "voice",
   presence: "appearance",
+  proactivity: "privacy",
+  assistant: "advanced",
+  endpoints: "advanced",
+  env: "advanced",
 };
 
 const STORAGE_KEY = "settings.tab";
+/** Ids remembered by the earlier tab bar (PR 182). */
+const LEGACY: Readonly<Record<string, TabId>> = { models: "model" };
 
 export function isTabId(v: unknown): v is TabId {
   return TABS.some((t) => t.id === v);
@@ -39,55 +45,51 @@ export function isTabId(v: unknown): v is TabId {
 export interface Tabs {
   current(): TabId;
   select(id: TabId, opts?: { focus?: boolean }): void;
+  /** Sidebar footer: the engine connection status lives here (audit A-02). */
+  footer: HTMLElement;
 }
 
 export interface TabsDeps {
-  /** Remembers the last tab between openings; omitted in tests. */
+  /** Remembers the last section between openings; omitted in tests. */
   storage?: Pick<Storage, "getItem" | "setItem">;
-  /** Where key shortcuts (⌘1…⌘5) are heard; default window. */
+  /** Where key shortcuts (⌘1…⌘8) are heard; default window. */
   keyTarget?: Pick<Window, "addEventListener">;
+  /** Told the new section after every change (e.g. to set the page title). */
+  onChange?: (id: TabId) => void;
 }
 
-/** Build the tab bar into `nav` and drive `main`'s data-tab. */
-export function mountTabs(nav: HTMLElement, main: HTMLElement, deps: TabsDeps = {}): Tabs {
-  nav.setAttribute("role", "tablist");
-  nav.setAttribute("aria-label", "Settings sections");
-  const buttons = TABS.map((t) => {
-    const b = h("button", { className: "tab", text: t.label, attrs: { type: "button", role: "tab", "data-tab-id": t.id, id: `tab-${t.id}` } });
-    b.addEventListener("click", () => select(t.id));
-    nav.appendChild(b);
-    return b;
-  });
+/** Build the sidebar into `host` and drive `main`'s data-tab. */
+export function mountTabs(host: HTMLElement, main: HTMLElement, deps: TabsDeps = {}): Tabs {
+  let saved: string | null = null;
+  try {
+    saved = deps.storage?.getItem(STORAGE_KEY) ?? null;
+  } catch {
+    saved = null;
+  }
+  const first: TabId = isTabId(saved) ? saved : (LEGACY[saved ?? ""] ?? "general");
 
-  let current: TabId = "general";
-  function select(id: TabId, opts: { focus?: boolean } = {}): void {
-    current = id;
+  const footer = document.createElement("div");
+  footer.className = "st-side-status";
+  const bar = sidebar({ label: "Settings sections", items: TABS, selected: first, footer, onSelect: (id) => apply(id as TabId) });
+  host.replaceChildren(bar.el);
+
+  function apply(id: TabId): void {
     main.dataset["tab"] = id;
-    buttons.forEach((b, i) => {
-      const on = TABS[i]?.id === id;
-      b.setAttribute("aria-selected", String(on));
-      b.tabIndex = on ? 0 : -1;
-      if (on && opts.focus) b.focus();
-    });
+    main.scrollTop = 0;
     try {
       deps.storage?.setItem(STORAGE_KEY, id);
     } catch {
-      /* storage full or blocked: the tab just is not remembered */
+      /* storage full or blocked: the section just is not remembered */
     }
+    deps.onChange?.(id);
   }
 
-  nav.addEventListener("keydown", (e: KeyboardEvent) => {
-    const i = TABS.findIndex((t) => t.id === current);
-    let next: number | undefined;
-    if (e.key === "ArrowRight") next = (i + 1) % TABS.length;
-    else if (e.key === "ArrowLeft") next = (i - 1 + TABS.length) % TABS.length;
-    else if (e.key === "Home") next = 0;
-    else if (e.key === "End") next = TABS.length - 1;
-    const t = next === undefined ? undefined : TABS[next];
-    if (t === undefined) return;
-    e.preventDefault();
-    select(t.id, { focus: true });
-  });
+  function select(id: TabId, opts: { focus?: boolean } = {}): void {
+    bar.select(id); // calls apply() through onSelect when the section changes
+    if (main.dataset["tab"] !== id) apply(id);
+    if (opts.focus) bar.el.querySelector<HTMLElement>(`[data-id="${id}"]`)?.focus();
+  }
+
   (deps.keyTarget ?? window).addEventListener("keydown", (ev: Event) => {
     const e = ev as KeyboardEvent;
     if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
@@ -97,12 +99,6 @@ export function mountTabs(nav: HTMLElement, main: HTMLElement, deps: TabsDeps = 
     select(t.id);
   });
 
-  let saved: string | null = null;
-  try {
-    saved = deps.storage?.getItem(STORAGE_KEY) ?? null;
-  } catch {
-    saved = null;
-  }
-  select(isTabId(saved) ? saved : "general");
-  return { current: () => current, select };
+  apply(first);
+  return { current: () => bar.selected() as TabId, select, footer };
 }

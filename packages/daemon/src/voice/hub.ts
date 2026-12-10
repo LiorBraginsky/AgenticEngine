@@ -154,6 +154,15 @@ export class VoiceHub {
     return !this.stopped && this.speaker() !== undefined;
   }
 
+  /**
+   * Speak first (ADR-0022 §4): a session can speak AND the user can stop it by talking, i.e. the
+   * speaking session's mic is not muted.
+   */
+  get canSpeakFirst(): boolean {
+    const s = this.stopped ? undefined : this.speaker();
+    return s !== undefined && !s.isMuted;
+  }
+
   /** The language Engine speaks in on that session, if known. */
   spokenLang(): SpokenLang | undefined {
     return this.speaker()?.spokenLang;

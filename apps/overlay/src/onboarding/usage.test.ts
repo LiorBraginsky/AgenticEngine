@@ -10,7 +10,7 @@ const base = {
   voice: { enabled: false, stt: "s", tts: { default: "a", languages: {} }, replyLanguage: "auto" },
   presence: { mode: "orb", character: "ember" },
   hotkeys: { ...DEFAULT_HOTKEYS },
-  proactivity: { remember: "armed", prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" } },
+  proactivity: { remember: "armed", prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" }, privatePlace: false, mutedUntil: null, silenced: [] },
 } satisfies EngineSettings;
 
 test("both hotkeys are bound whenever voice is on, whatever the main way (hotkeys.rs plan)", () => {

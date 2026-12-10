@@ -1,3 +1,7 @@
+import { Proactivity } from "./proactivity/service.js";
+import { defaultSignalSource, type SignalSource } from "./proactivity/signals.js";
+import type { ProactivityPort } from "./proactivity/types.js";
+import { handleProactiveHttp, isProactivePath } from "./proactivity/http.js";
 import { parseEnvelope, type Envelope } from "@agentic/protocol";
 import { resolveTts } from "./settings/catalog.js";
 import { isOriginAllowed } from "./origin.js";
@@ -90,6 +94,10 @@ export interface DaemonOptions {
   /** Test seam: the brain's model. The daemon builds the brain over it with all its tool planes
    *  (memory, connectors, engine tools), unlike an injected `provider`. */
   brainModel?: ModelClient;
+  /** Speak first (spec proactivity-speak-first): host signals for the hard blocks. Default: ioreg on macOS, all unknown elsewhere. */
+  signals?: SignalSource;
+  /** Test seam: receives the daemon's ProactivityPort (in-process trigger sources use the local instance). */
+  onProactivity?: (port: ProactivityPort) => void;
 }
 
 const sessions = new Map<string, ProviderSessionState>();
@@ -306,6 +314,16 @@ export function startDaemon(
   claudeCodeBridge.setFallback(headless);
   // engine-claude-code-tool: the brain hands tasks to the same runner; reports are said when quiet.
   engineTools.claudeCode = new ClaudeCodeTool({ runner: headless, voice: voiceHub, questionWaiting: () => voiceApprovals.waiting });
+  // proactivity-speak-first (ADR-0022): the one way to reach the user unasked. Trigger sources
+  // (the rituals scheduler, reminders, handoffs) call proactivity.offer(); it alone decides
+  // between one polite spoken sentence and a silent card.
+  const proactivity = new Proactivity({
+    settings: settingsStore,
+    signals: opts.signals ?? defaultSignalSource(),
+    voice: { get canSpeakFirst() { return voiceHub.canSpeakFirst; }, announce: (t, o) => voiceHub.announce(t, o) },
+  });
+  const proactiveDeps = { proactivity, tokenStore };
+  opts.onProactivity?.(proactivity);
   // voice latency: load the voice models at start instead of on the first mic click.
   if (voiceHub.enabled && voiceOpts.prewarm) void voiceHub.prewarm();
 
@@ -363,6 +381,10 @@ export function startDaemon(
       // Settings HTTP surface: Host guard + Origin allowlist + bearer token (settings/http-routes.ts).
       if (isSettingsPath(url.pathname)) {
         return handleSettingsHttp(req, server.port ?? boundPort, settingsDeps);
+      }
+      // Speak-first outbox and card events: Host guard + Origin allowlist + bearer token (proactivity/http.ts).
+      if (isProactivePath(url.pathname)) {
+        return handleProactiveHttp(req, server.port ?? boundPort, proactiveDeps);
       }
       // ── WS upgrade path: token gate (layer 1) + origin gate (layer 2) ──
       // Token gate (spec §3.2, ADR-0003 p.5 un-deferred): verify the per-install
@@ -653,6 +675,7 @@ export function startDaemon(
     claudeCodeBridge.stop(); // claude-code-voice-bridge: close the channel socket
     voiceApprovals.cancel(); // claude-code-voice-approvals: a waiting question is denied
     approvalHost.stop();
+    proactivity.stop(); // proactivity-speak-first: no speech timer outlives the daemon
     voiceHub.stop(); // voice-in-app-v1: close voice sessions, kill the worker
     replyTap.clear();
     // Phase 3a D2: kill every connector child / close every MCP session with the daemon.

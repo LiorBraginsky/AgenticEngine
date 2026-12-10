@@ -217,6 +217,11 @@ export class VoiceSession {
     return this.replyLang !== "auto" ? this.replyLang : this.sessionLang;
   }
 
+  /** The user muted the mic: barge-in cannot stop speech, so Engine must not speak first. */
+  get isMuted(): boolean {
+    return this.muted;
+  }
+
   /** True while this session can speak (models loaded, not stopped). */
   get canSpeak(): boolean {
     return this.phase === "active" && !this.closed;

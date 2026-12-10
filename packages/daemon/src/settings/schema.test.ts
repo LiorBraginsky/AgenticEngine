@@ -3,7 +3,7 @@ import { defaultSettings, parseSettings } from "./schema.js";
 
 test("defaults follow ADR-0022 and ADR-0020: speak first off, default voices, reply language auto", () => {
   const s = defaultSettings();
-  expect(s.proactivity).toEqual({ remember: "armed", prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" } });
+  expect(s.proactivity).toEqual({ remember: "armed", prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" }, privatePlace: false, mutedUntil: null, silenced: [] });
   expect(s.voice.stt).toBe("parakeet-tdt-0.6b-v3-uk");
   // One universal voice by default (Lior, 2026-12-10); per-language voices are overrides only.
   expect(s.voice.tts).toEqual({ default: "zonos3-mini", languages: {} });

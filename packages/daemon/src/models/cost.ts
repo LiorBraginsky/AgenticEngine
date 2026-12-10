@@ -37,8 +37,12 @@ export const PRICE_TABLE: Readonly<Record<string, ModelPrice>> = {
   "openai:gpt-6.2-sol": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
 };
 
+/** Vendors billed to the user's own plan (ChatGPT sign-in): no per-token price applies. */
+const PLAN_BILLED: ReadonlySet<string> = new Set(["chatgpt"]);
+
 export function estimateUsd(ref: ModelRef, usage: ModelUsage): number | null {
   if (ref.local) return 0; // runs on this machine
+  if (PLAN_BILLED.has(ref.provider)) return null; // paid by the plan, not per token (spec S2 terms)
   const price = PRICE_TABLE[`${ref.provider}:${ref.model}`];
   if (!price) return null;
   const usd =
@@ -62,6 +66,8 @@ export interface CostRecord {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   estUsd: number | null;
+  /** "plan": counted against the user's subscription (ChatGPT sign-in), not billed per token. */
+  billing?: "plan";
   latencyMs: number;
   ok: boolean;
 }
@@ -107,6 +113,7 @@ export function withCostRecording(
           ...(client.ref.endpoint ? { endpoint: client.ref.endpoint } : {}),
           ...usage,
           estUsd: estimateUsd(client.ref, usage),
+          ...(PLAN_BILLED.has(client.ref.provider) ? { billing: "plan" as const } : {}),
           latencyMs: now() - started,
           ok,
         });

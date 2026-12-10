@@ -290,7 +290,8 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
 
     li.appendChild(h("div", "cx-transport", transportSummary(c.transport)));
     if (c.error !== undefined && c.error.length > 0 && c.status !== "needs_auth") li.appendChild(h("div", "cx-error", c.error));
-    const hint = c.status === "error" || c.status === "needs_auth" ? ERROR_HINTS[c.error_kind ?? (c.status === "needs_auth" ? "auth" : "server")] ?? ERROR_HINTS["server"] : undefined;
+    const kind = c.error_kind ?? (c.status === "needs_auth" ? "auth" : "server");
+    const hint = c.status === "error" || c.status === "needs_auth" ? (Object.hasOwn(ERROR_HINTS, kind) ? ERROR_HINTS[kind] : ERROR_HINTS["server"]) : undefined;
     if (hint !== undefined) li.appendChild(h("div", "cx-hint", hint));
     if (c.enabled && c.checked_at !== undefined) li.appendChild(h("div", "cx-checked", describeChecked(c.checked_at, now())));
 

@@ -403,7 +403,7 @@ test("an error row shows the daemon's reason, what to do about it (by error_kind
 test("an unknown error_kind (a newer daemon) falls back to the generic hint; needs_auth shows the sign-in hint, not the raw error", async () => {
   const d = fakeDaemon();
   d.state.connectors = [
-    { ...weather, status: "error", error: "x", error_kind: "some_future_kind" },
+    { ...weather, status: "error", error: "x", error_kind: "constructor" }, // an Object.prototype name, too
     { ...weather, id: "notion", name: "Notion", status: "needs_auth", error: "sign-in required", error_kind: "auth" },
   ];
   const el = mount(d);

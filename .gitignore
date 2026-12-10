@@ -39,3 +39,7 @@ apps/overlay/src-tauri/gen/schemas
 AGENTS.md
 .codex/
 .agents/
+
+# Python bytecode (voice worker)
+__pycache__/
+*.pyc

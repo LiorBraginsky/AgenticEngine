@@ -81,6 +81,46 @@ something goes wrong we reflect together". Each entry: the decision, why, how to
   developers.openai.com/siwc/token-sharing-open-source (checked 2026-12-09). Proof: tests against
   a fake Responses server. **Unproven live**: this needs a ChatGPT Go/Plus/Pro plan and part 2.
   Undo: delete `adapters/chatgpt.ts`.
+
+## Voice in the app (PR #151)
+
+- **Heavy lane, merged behind a default-off flag.** The voice work touches the microphone, a new
+  loopback endpoint and daemon↔overlay behaviour (CLAUDE.md heavy-lane triggers). Under the
+  2026-12-09 rules the agent marked `specs/voice-in-app-v1.md` `accepted-by-agent` and merges once
+  CI is green and a separate review has 0 blockers. Voice stays OFF unless the daemon runs with
+  `AGENTIC_VOICE=1` (else `voice_disabled`, no worker spawned), so nothing changes for anyone
+  until Lior's live demo (`dev-runbook.md` → "Voice in the app"). **Unproven on a Mac:** mic
+  permission, WKWebView capture/playback, real models, echo. Undo: revert the merge commit.
+- **Echo guard (unproven).** While the Engine is audibly speaking, barge-in needs 0.45 s of steady
+  speech instead of 0.2 s, so a leak of its own voice into the mic does not cut it off. Costs
+  ~0.25 s of extra reaction when the user really interrupts. Lior should check: talk over a reply
+  with speakers (not headphones); it must stop for real speech and not stop on its own.
+- **Mixed-language cutoff (unproven).** Smart Turn v3 ends code-switched phrases ("Окей, open …")
+  too early. When Smart Turn says ≥ 0.9 but the speculative transcript mixes ≥2 Latin and ≥2
+  Cyrillic letters, the turn waits 0.8 s of silence instead (same as a 0.5-0.9 answer). A high
+  Smart Turn answer now waits for the speculative STT before ending; that STT is needed for the
+  user turn anyway, so the brain gets the text no later. Lior should check the mixed phrase in
+  the runbook.
+  Trade-off: a Ukrainian command with one Latin brand name ("Відкрий Slack") also counts as
+  mixed and waits 0.8 s instead of ending at the pause. Tune with real usage.
+- **Model downloader is not in this PR.** The settings thread builds `GET /voice/models` and
+  `POST /voice/models/download` (HF cache, `hf download` argv) independently; this PR adds no
+  download endpoint, to avoid two parallel ones.
+- **Frozen protocol untouched.** Voice rides a separate `/voice` socket with its own contract
+  (`@agentic/voice-wire`); a spoken turn reaches the brain as an ordinary `session_start`.
+- **gitleaks false positive.** A daemon test had the RFC 6455 sample `Sec-WebSocket-Key` as a
+  literal; gitleaks flagged it and, because CI fetches all branches, every PR went red. The key is
+  now built at runtime, the work was squashed onto a fresh branch (PR #151) and PR #150 was
+  closed. No `.gitleaksignore` was added (coordinator's call). The old branch
+  `claude/project-thread-2wjmna` had to go too; the cloud proxy and the permission mode on
+  Lior's Mac both refuse branch deletes, so Lior deleted it (21:43 UTC) and gitleaks is green
+  again. Its tip 1dff9e0 stays reachable as refs/pull/150/head. Undo: none needed.
+  Lesson: never put key-shaped literals in tests, even public sample values.
+- **Worker lifetime.** The Python voice worker stays warm for 10 minutes after the last voice
+  session (model load is slow); `AGENTIC_VOICE_IDLE_MS` changes it.
+- **Echo fallback.** If WKWebView echo cancellation fails and the Engine interrupts itself, run the
+  daemon with `AGENTIC_VOICE_BARGE_IN=0`.
+
 - **S2c part 2: ChatGPT sign-in, token storage and refresh, `chatgpt:<model>` vendor.**
   New network-facing capability: a one-shot loopback listener in the `chatgpt-sign-in` CLI
   only, never in the daemon, plus egress to auth.openai.com. It also stores a new kind of user

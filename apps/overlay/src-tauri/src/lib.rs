@@ -12,6 +12,16 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 mod login_item;
 mod sidecar;
 
+/// voice: the tray "Mute microphone" state, readable by the webview at load so a reload never
+/// shows a checked tray item while the mic is live (the check mark alone is not readable from JS).
+#[derive(Default)]
+struct VoiceMute(std::sync::atomic::AtomicBool);
+
+#[tauri::command]
+fn voice_muted(state: tauri::State<'_, VoiceMute>) -> bool {
+    state.0.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 #[tauri::command]
 fn hide_panel(window: tauri::Window) {
     let _ = window.hide();
@@ -106,6 +116,7 @@ fn open_window(app: tauri::AppHandle, window: tauri::Window, label: String) -> R
 
 pub fn run() {
     tauri::Builder::default()
+        .manage(VoiceMute::default()) // voice: tray mute state (see voice_muted)
         .manage(sidecar::Sidecar::default())
         // Demo-1 fix (cluster 1): the memory window's native x must HIDE, not DESTROY, so
         // "Open Memory…" can re-show the SAME webview every time (a destroyed window makes
@@ -168,6 +179,10 @@ pub fn run() {
             // `set_title` glyph, not the icon itself.
             let settings_i = MenuItem::with_id(app, "open_settings", "Settings…", true, None::<&str>)?;
             let open_i = MenuItem::with_id(app, "open_memory", "Open Memory…", true, None::<&str>)?;
+            // voice: global mic mute (ADR-0020 privacy rule "global mute in the tray stops the
+            // mic immediately"). The check state is the source of truth; each click emits
+            // "voice-mute" (bool) to the main window, whose voice controller stops/reopens the mic.
+            let mute_i = CheckMenuItem::with_id(app, "voice_mute", "Mute microphone", true, false, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             // "Open at Login" (off by default): offered only for a bundled .app.
             let login = login_item::context();
@@ -184,7 +199,7 @@ pub fn run() {
                 login.as_ref().is_some_and(|(home, _)| login_item::is_enabled(home)),
                 None::<&str>,
             )?;
-            let menu = Menu::with_items(app, &[&settings_i, &open_i, &login_i, &quit_i])?;
+            let menu = Menu::with_items(app, &[&settings_i, &open_i, &login_i, &mute_i, &quit_i])?;
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
                 .tooltip("AgenticEngine — connecting…")
@@ -203,6 +218,12 @@ pub fn run() {
                             eprintln!("[login-item] could not change Open at Login: {applied:?}");
                             let _ = login_i.set_checked(!want);
                         }
+                    }
+                    "voice_mute" => {
+                        // The native item has already toggled its own check mark on click.
+                        let muted = mute_i.is_checked().unwrap_or(false);
+                        app.state::<VoiceMute>().0.store(muted, std::sync::atomic::Ordering::SeqCst);
+                        let _ = app.emit_to("main", "voice-mute", muted);
                     }
                     "quit" => app.exit(0),
                     _ => {}
@@ -248,7 +269,8 @@ pub fn run() {
             hide_panel,
             open_window,
             read_auth_token,
-            set_tray_status
+            set_tray_status,
+            voice_muted
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

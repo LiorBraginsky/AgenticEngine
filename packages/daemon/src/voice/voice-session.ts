@@ -67,6 +67,8 @@ export interface BridgeLink {
 
 /** Speech that Claude Code asked for has turn ids with this prefix (never a TurnTaker id). */
 export const BRIDGE_SPEECH_PREFIX = "cc-";
+/** Announcements queued behind the one being spoken, in sentences. */
+export const MAX_QUEUED_ANNOUNCE_SENTENCES = 9;
 
 type Phase = "off" | "loading" | "active" | "error";
 
@@ -201,6 +203,7 @@ export class VoiceSession {
     const current = this.speech;
     if (current && current.turnId.startsWith(BRIDGE_SPEECH_PREFIX) && !current.cancelled) {
       // Still speaking an earlier announcement: queue after it (its pump drains the queue).
+      if (current.queue.length >= MAX_QUEUED_ANNOUNCE_SENTENCES) return { spoken: false, reason: "Engine is still speaking; too much queued" };
       current.queue.push(...sentences);
       current.said.push(...sentences);
       current.wake?.();

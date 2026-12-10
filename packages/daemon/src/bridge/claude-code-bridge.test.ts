@@ -57,12 +57,12 @@ test("bridge: one channel at a time, a newer one replaces the older; forward and
 class FakeClientSocket implements ChannelSocket {
   readyState = 0;
   sent: Record<string, unknown>[] = [];
-  private handlers: Record<string, ((e: { data: unknown }) => void)[]> = {};
-  addEventListener(type: string, fn: (e: { data: unknown }) => void): void {
+  private handlers: Record<string, ((e: { data: unknown; code?: number }) => void)[]> = {};
+  addEventListener(type: string, fn: (e: { data: unknown; code?: number }) => void): void {
     (this.handlers[type] ??= []).push(fn);
   }
-  emit(type: string, data?: unknown): void {
-    for (const fn of this.handlers[type] ?? []) fn({ data });
+  emit(type: string, data?: unknown, code?: number): void {
+    for (const fn of this.handlers[type] ?? []) fn(code === undefined ? { data } : { data, code });
   }
   send(data: string): void {
     this.sent.push(JSON.parse(data) as Record<string, unknown>);
@@ -144,4 +144,19 @@ test("channel: a speak the daemon never answers times out as not heard", async (
   const deadline = Date.now() + 2000;
   while (!result(r) && Date.now() < deadline) await new Promise<void>((res) => setImmediate(res));
   expect(result(r)?.content[0]!.text).toContain("did not answer");
+});
+
+test("channel: replaced by another session's channel → does not reconnect (no flapping); unknown tool → -32602", async () => {
+  const { lines, sockets } = makeChannel();
+  sockets[0]!.emit("open");
+  sockets[0]!.emit("close", undefined, BRIDGE_REPLACED_CODE);
+  const ch2 = makeChannel();
+  ch2.sockets[0]!.emit("open");
+  ch2.sockets[0]!.emit("close", undefined, 1006); // a plain drop does reconnect (after backoff)
+  const deadline = Date.now() + 3000;
+  while (ch2.sockets.length < 2 && Date.now() < deadline) await new Promise<void>((r) => setTimeout(r, 20));
+  expect(ch2.sockets.length).toBe(2);
+  expect(sockets.length).toBe(1);
+  channels[0]!.handleLine(JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "rm", arguments: {} } }));
+  expect(lines.find((l) => l.id === 9)?.error).toEqual({ code: -32602, message: "unknown tool" });
 });

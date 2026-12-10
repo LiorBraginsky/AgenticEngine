@@ -8,7 +8,7 @@
  *
  * Privacy: no utterance or spoken text is logged.
  */
-import { parseBridgeClientMessage, type BridgeServerMessage } from "./wire.js";
+import { MAX_BRIDGE_TEXT, parseBridgeClientMessage, type BridgeServerMessage } from "./wire.js";
 
 /** The socket surface the bridge needs (Bun's ServerWebSocket satisfies it). */
 export interface BridgeSocket {
@@ -79,7 +79,8 @@ export class ClaudeCodeBridge {
   forward(text: string): boolean {
     const ws = this.socket;
     if (!ws) return false;
-    return this.send(ws, { type: "utterance", utterance_id: String(this.nextUtterance++), text });
+    // The wire caps text; a longer turn is cut rather than dropped by the channel's parser.
+    return this.send(ws, { type: "utterance", utterance_id: String(this.nextUtterance++), text: text.slice(0, MAX_BRIDGE_TEXT) });
   }
 
   /** Daemon stop. */

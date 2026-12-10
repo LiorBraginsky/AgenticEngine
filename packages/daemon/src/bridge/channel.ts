@@ -24,6 +24,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { resolveDataDir } from "../data-dir.js";
 import { parseDaemonPort } from "../lifecycle.js";
+import { BRIDGE_REPLACED_CODE } from "./claude-code-bridge.js";
 import { BRIDGE_WS_PATH, MAX_BRIDGE_TEXT, parseBridgeServerMessage } from "./wire.js";
 
 export const CHANNEL_NAME = "engine-voice";
@@ -67,7 +68,8 @@ export interface ChannelSocket {
   readonly readyState: number;
   send(data: string): void;
   close(): void;
-  addEventListener(type: "open" | "close" | "error", fn: () => void): void;
+  addEventListener(type: "open" | "error", fn: () => void): void;
+  addEventListener(type: "close", fn: (e: { code?: number }) => void): void;
   addEventListener(type: "message", fn: (e: { data: unknown }) => void): void;
 }
 
@@ -150,7 +152,11 @@ export class EngineVoiceChannel {
 
   private callTool(id: RpcId, params: Record<string, unknown> | undefined): void {
     const args = SpeakArgs.safeParse(params?.arguments);
-    if (params?.name !== "speak" || !args.success) {
+    if (params?.name !== "speak") {
+      this.writeRpc({ id, error: { code: -32602, message: "unknown tool" } });
+      return;
+    }
+    if (!args.success) {
       this.toolResult(id, `speak needs {text}, at most ${MAX_BRIDGE_TEXT} characters`, true);
       return;
     }
@@ -195,12 +201,18 @@ export class EngineVoiceChannel {
       if (this.ws !== ws || typeof e.data !== "string") return;
       this.onDaemonFrame(e.data);
     });
-    ws.addEventListener("close", () => {
+    ws.addEventListener("close", (e) => {
       if (this.ws !== ws) return;
       const wasOpen = this.open;
       this.open = false;
       this.ws = undefined;
       for (const [id, p] of this.pending) this.finishSpeak(id, p, false, "Engine connection closed");
+      if (e.code === BRIDGE_REPLACED_CODE) {
+        // Another Claude Code session's channel took over: stay off, or the two would keep
+        // replacing each other. Restart this session to take the voice back.
+        this.log("another Claude Code session took over Engine's voice; not reconnecting");
+        return;
+      }
       if (wasOpen) this.log("Engine connection closed; reconnecting");
       this.scheduleReconnect();
     });
@@ -258,7 +270,8 @@ function defaultSocket(url: string, token: string): ChannelSocket {
 /** Where the daemon listens and its token, from the same env and data dir the daemon uses. */
 export function daemonEndpoint(env: Record<string, string | undefined> = Bun.env): { url: string; token: string } {
   const port = parseDaemonPort(env.AGENTIC_DAEMON_PORT) ?? 7777;
-  const token = readFileSync(join(resolveDataDir(), "auth-token"), "utf8").trim();
+  const dataDir = env.AGENTIC_DATA_DIR ?? resolveDataDir();
+  const token = readFileSync(join(dataDir, "auth-token"), "utf8").trim();
   return { url: `ws://127.0.0.1:${port}${BRIDGE_WS_PATH}`, token };
 }
 

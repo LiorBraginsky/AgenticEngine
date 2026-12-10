@@ -50,6 +50,16 @@ test("keys are read even when the click did not focus the button (WebKit on macO
   expect(m.edits).toHaveLength(1);
 });
 
+test("clicking a second recorder stops the first: one key changes one shortcut", () => {
+  const m = mount(sampleView().settings);
+  m.button("palette").click();
+  m.button("voice").click();
+  expect(m.button("palette").textContent).toBe("⌘⇧Space");
+  document.body.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, code: "KeyJ", altKey: true }));
+  expect(m.edits).toHaveLength(1);
+  expect(m.edits[0]?.hotkeys).toEqual({ palette: "CommandOrControl+Shift+Space", voice: "Alt+J" });
+});
+
 test("a bare PageUp is refused for the palette shortcut (it is bound in every mode)", () => {
   const m = mount(sampleView().settings);
   m.button("palette").click();

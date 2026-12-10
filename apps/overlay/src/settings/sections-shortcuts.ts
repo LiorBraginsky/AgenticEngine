@@ -16,6 +16,9 @@ const ROWS: { id: HotkeyId; label: string; hint: string }[] = [
 
 export const RECORDING_TEXT = "Press the new shortcut… (Esc to cancel)";
 
+/** The one recorder that is listening, if any: starting another stops it (WebKit never blurs it). */
+let activeStop: (() => void) | null = null;
+
 function recorder(id: HotkeyId, value: string, cb: Callbacks, problem: HTMLElement): HTMLButtonElement {
   const b = h("button", {
     className: "secondary hotkey",
@@ -30,7 +33,7 @@ function recorder(id: HotkeyId, value: string, cb: Callbacks, problem: HTMLEleme
     if (!recording) return;
     if (!b.isConnected) return stop(); // the section was re-rendered under us
     e.preventDefault();
-    e.stopPropagation();
+    e.stopImmediatePropagation();
     const r = acceleratorFromKey(e, id === "voice");
     if (r.kind === "pending") return;
     if (r.kind === "cancel") return stop();
@@ -43,12 +46,15 @@ function recorder(id: HotkeyId, value: string, cb: Callbacks, problem: HTMLEleme
   };
   const stop = (): void => {
     recording = false;
+    if (activeStop === stop) activeStop = null;
     b.ownerDocument.removeEventListener("keydown", onKey, true);
     b.classList.remove("recording");
     b.textContent = formatAccelerator(value);
   };
   b.addEventListener("click", () => {
     if (recording) return;
+    activeStop?.();
+    activeStop = stop;
     recording = true;
     problem.textContent = "";
     b.classList.add("recording");

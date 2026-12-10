@@ -13,7 +13,8 @@ export function parseEvalArgs(argv: string[], env: Record<string, string | undef
   const out: EvalArgs = { models: [], repeats: 3, caseIds: CASES.map((c) => c.id) };
   for (const a of argv) {
     const [k, v = ""] = a.split(/=(.*)/s, 2) as [string, string?];
-    if (k === "--models") out.models = v.split(",").map((s) => s.trim()).filter(Boolean);
+    if (!v) throw new Error(`"${k}" needs a value (${k}=…)`);
+    if (k === "--models") out.models = [...new Set(v.split(",").map((s) => s.trim()).filter(Boolean))];
     else if (k === "--repeats") {
       const n = Number(v);
       if (!Number.isInteger(n) || n < 1 || n > 20) throw new Error(`--repeats must be 1..20, got "${v}"`);
@@ -22,7 +23,7 @@ export function parseEvalArgs(argv: string[], env: Record<string, string | undef
       const ids = v.split(",").map((s) => s.trim()).filter(Boolean);
       const unknown = ids.filter((id) => !CASES.some((c) => c.id === id));
       if (unknown.length) throw new Error(`unknown case(s): ${unknown.join(", ")} (known: ${CASES.map((c) => c.id).join(", ")})`);
-      out.caseIds = ids;
+      out.caseIds = [...new Set(ids)];
     } else if (k === "--json") out.json = v;
     else throw new Error(`unknown argument "${a}"`);
   }

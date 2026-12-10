@@ -19,4 +19,7 @@ test("fail closed: unknown flag, unknown case, bad repeats, bad ref, no model", 
   expect(() => parseEvalArgs(["--repeats=0"], { AGENTIC_MODEL_BRAIN: "anthropic:m" })).toThrow("--repeats");
   expect(() => parseEvalArgs(["--models=nocolon"], {})).toThrow("bad model ref");
   expect(() => parseEvalArgs([], {})).toThrow("no model");
+  expect(() => parseEvalArgs(["--models="], { AGENTIC_MODEL_BRAIN: "anthropic:m" })).toThrow("needs a value");
+  expect(() => parseEvalArgs(["--cases="], { AGENTIC_MODEL_BRAIN: "anthropic:m" })).toThrow("needs a value");
+  expect(() => parseEvalArgs(["--json"], { AGENTIC_MODEL_BRAIN: "anthropic:m" })).toThrow("needs a value");
 });

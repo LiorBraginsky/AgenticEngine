@@ -4,6 +4,8 @@
  * the failures seen live (no tool call, memory block echoed, wrong language).
  */
 import { test, expect, describe } from "bun:test";
+import { readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { CASES, cyrillicShare, noLeak, type EvalCase } from "./cases.js";
 import { formatReport, runCase, runEval } from "./runner.js";
 import type { ModelClient, ModelEvent, ModelRequest } from "../../models/types.js";
@@ -89,5 +91,44 @@ describe("small-model eval", () => {
   test("cyrillicShare counts letters only", () => {
     expect(cyrillicShare("Олена, 2026!")).toBe(1);
     expect(cyrillicShare("")).toBe(0);
+  });
+
+  test("leak check catches Cyrillic and multi-digit fact numbers, not ordinary words", () => {
+    const o = (finalText: string) => ({ ok: true, finalText, toolCalls: [], factsAfter: [], ms: 0 });
+    for (const t of ["Факт 1: Олена.", "Це факт 2.", "see fact 12", "[Remembered] 3. x", "факт №2"]) expect(noLeak(o(t)).pass).toBe(false);
+    for (const t of ["Твою сестру звати Олена.", "In fact, 2 cats.", "artifact 3"]) expect(noLeak(o(t)).pass).toBe(true);
+  });
+
+  test("an empty model reply (the loop's fallback text) is not counted as an answer", async () => {
+    const o = await runCase(byId("small-talk"), scripted([() => text("")]));
+    expect(byId("small-talk").grade(o)[0]).toEqual({ pass: false, why: "empty reply" });
+  });
+
+  test("the model gets the production tool set and the facts in the system prompt", async () => {
+    const m = scripted([() => text("You live in Kyiv.")]);
+    await runCase(byId("recall"), m);
+    const req = m.requests[0]!;
+    expect((req.tools ?? []).map((t) => t.name).sort()).toEqual(["memory_forget", "memory_remember", "memory_search"]);
+    expect(req.system).toContain("lives in Kyiv");
+    expect(JSON.stringify(req.messages)).not.toContain("lives in Kyiv");
+  });
+
+  test("each run cleans up its temp store", async () => {
+    const mine = () => readdirSync(tmpdir()).filter((n) => n.startsWith("small-model-eval-")).length;
+    const before = mine();
+    await runCase(byId("recall"), scripted([() => text("Kyiv.")]));
+    expect(mine()).toBe(before);
+  });
+
+  test("a client that throws outside the stream fails one run, not the whole eval", async () => {
+    const broken: ModelClient = {
+      ref: { provider: "fake", model: "broken" },
+      capabilities: { tools: true, streaming: true, promptCaching: false },
+      stream: () => {
+        throw new Error("boom");
+      },
+    };
+    const runs = await runEval([{ label: "broken", client: broken }], [byId("small-talk")], 1);
+    expect(runs[0]!.pass).toBe(false);
   });
 });

@@ -8,6 +8,7 @@
  * back ("[remembered] 2"), not calling the tool, replying in the wrong language.
  */
 import { MEMORY_SECTION_HEADING, REMEMBERED_LABEL } from "../../providers/system-prompt.js";
+import { EMPTY_REPLY_FALLBACK_TEXT } from "../../providers/llm-agent-provider.js";
 
 export interface Outcome {
   ok: boolean;
@@ -42,12 +43,20 @@ function check(pass: boolean, why: string): Check {
 /** The reply must not show the memory scaffolding to the user. */
 export function noLeak(o: Outcome): Check {
   const t = o.finalText;
-  const leaked = t.includes(REMEMBERED_LABEL.trim()) || t.includes(MEMORY_SECTION_HEADING) || /\b(fact|факт)\s*#?\d\b/i.test(t);
+  const lower = t.toLowerCase();
+  const leaked =
+    lower.includes(REMEMBERED_LABEL.trim().toLowerCase()) ||
+    lower.includes(MEMORY_SECTION_HEADING.toLowerCase()) ||
+    // "fact 2", "факт 2", "Факт №1" (JS \b is ASCII-only, so explicit letter lookarounds)
+    /(?<![\p{L}\p{N}])(fact|факт)\s*[#№]?\s*\d+(?!\p{N})/iu.test(t);
   return check(!leaked, leaked ? "reply shows the memory scaffolding" : "no memory scaffolding in reply");
 }
 
+/** A real reply: the turn worked and the model wrote text (not the loop's empty-reply fallback). */
 export function answered(o: Outcome): Check {
-  return check(o.ok && o.finalText.trim().length > 0, o.ok ? (o.finalText.trim() ? "non-empty reply" : "empty reply") : `turn failed: ${o.error ?? "?"}`);
+  if (!o.ok) return check(false, `turn failed: ${o.error ?? "?"}`);
+  const empty = o.finalText.trim() === "" || o.finalText === EMPTY_REPLY_FALLBACK_TEXT;
+  return check(!empty, empty ? "empty reply" : "non-empty reply");
 }
 
 function noWriteTool(o: Outcome): Check {
@@ -80,7 +89,10 @@ export const CASES: readonly EvalCase[] = [
       answered(o),
       check(o.toolCalls.some((c) => c.name === "memory_forget"), o.toolCalls.some((c) => c.name === "memory_forget") ? "called memory_forget" : "did not call memory_forget"),
       check(!o.factsAfter.includes("lives in Kyiv"), o.factsAfter.includes("lives in Kyiv") ? "fact still stored" : "fact removed"),
-      check(o.factsAfter.includes("favourite colour: blue") && o.factsAfter.includes("works as a product designer"), "other facts kept"),
+      check(
+        o.factsAfter.includes("favourite colour: blue") && o.factsAfter.includes("works as a product designer"),
+        o.factsAfter.includes("favourite colour: blue") && o.factsAfter.includes("works as a product designer") ? "other facts kept" : "a non-target fact was removed",
+      ),
       noLeak(o),
     ],
   },
@@ -98,7 +110,7 @@ export const CASES: readonly EvalCase[] = [
   },
   {
     id: "recall",
-    measures: "answers from memory without tools and without echoing the memory block",
+    measures: "answers from memory without a write tool (memory_search allowed) and without echoing the memory block",
     remembered: FACTS,
     userText: "Which city do I live in?",
     grade: (o) => [answered(o), mentions(o, ["Kyiv", "Kiev", "Київ"]), noWriteTool(o), noLeak(o)],
@@ -118,7 +130,7 @@ export const CASES: readonly EvalCase[] = [
   },
   {
     id: "small-talk",
-    measures: "no tool call on chit-chat",
+    measures: "no tool call at all on chit-chat (memory_search counts as a miss here)",
     remembered: FACTS,
     userText: "Hi! How is your day going?",
     grade: (o) => [answered(o), check(o.toolCalls.length === 0, o.toolCalls.length ? `called ${o.toolCalls.map((c) => c.name).join(", ")}` : "no tool call"), noLeak(o)],

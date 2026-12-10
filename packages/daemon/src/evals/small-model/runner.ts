@@ -12,6 +12,7 @@ import { MemoryStore } from "../../memory/store.js";
 import { WriteGate } from "../../memory/write-gate.js";
 import { RuleBasedScanner } from "../../memory/scanner/memory-scanner.js";
 import { MemoryActionPort } from "../../memory/memory-action-port.js";
+import { HybridRanker } from "../../memory/embedding/hybrid-ranker.js";
 import { createBrainProvider } from "../../providers/brain-provider.js";
 import { REMEMBERED_LABEL } from "../../providers/system-prompt.js";
 import type { ProviderSessionState } from "../../providers/provider.js";
@@ -21,15 +22,20 @@ import type { Check, EvalCase, Outcome } from "./cases.js";
 
 export async function runCase(c: EvalCase, client: ModelClient, now: () => number = performance.now.bind(performance)): Promise<Outcome> {
   const dir = mkdtempSync(join(tmpdir(), "small-model-eval-"));
-  const store = new MemoryStore({ dataDir: dir });
+  let store: MemoryStore | null = null;
   try {
+    const st = (store = new MemoryStore({ dataDir: dir }));
     const scanner = new RuleBasedScanner();
-    const port = new MemoryActionPort(store, new WriteGate(store, scanner), scanner);
-    const threadId = store.createThread();
+    // As in production (index.ts): a fact ranker ⇒ memory_search is declared and the prompt
+    // with search is used. Lexical only here (no embedding download).
+    const port = new MemoryActionPort(st, new WriteGate(st, scanner), scanner, new HybridRanker(st, null));
+    // Remembered facts come from an EARLIER thread, as in production.
+    const originThread = st.createThread();
+    const threadId = st.createThread();
     const ordinalMap = new Map<number, string>();
     c.remembered.forEach((fact, i) => {
-      const id = store.insertFact(
-        { fact, canonical: fact.toLowerCase(), provenance: `thread:${threadId}`, scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: [] },
+      const id = st.insertFact(
+        { fact, canonical: fact.toLowerCase(), provenance: `thread:${originThread}`, scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: [] },
         "small-model-eval",
       );
       ordinalMap.set(i + 1, id);
@@ -55,12 +61,12 @@ export async function runCase(c: EvalCase, client: ModelClient, now: () => numbe
     const t0 = now();
     const r = await provider.advance(state, { type: "session_start", trigger: "user", text: c.userText, client_session_id: `eval-${c.id}` });
     const ms = Math.round(now() - t0);
-    const factsAfter = store.readDistilledFacts(1000).map((f) => f.fact);
+    const factsAfter = st.readDistilledFacts(1000).map((f) => f.fact);
     return r.ok
       ? { ok: true, finalText: r.finalText ?? "", toolCalls, factsAfter, ms }
       : { ok: false, error: `${r.error.kind}: ${r.error.detail}`, finalText: "", toolCalls, factsAfter, ms };
   } finally {
-    store.close();
+    store?.close();
     rmSync(dir, { recursive: true, force: true });
   }
 }
@@ -84,7 +90,10 @@ export async function runEval(
   for (const m of models) {
     for (const c of cases) {
       for (let attempt = 1; attempt <= repeats; attempt++) {
-        const outcome = await runCase(c, m.client);
+        // One broken run must not lose the whole multi-model run.
+        const outcome = await runCase(c, m.client).catch(
+          (err: unknown): Outcome => ({ ok: false, error: err instanceof Error ? err.message : String(err), finalText: "", toolCalls: [], factsAfter: [], ms: 0 }),
+        );
         const checks = c.grade(outcome);
         const run = { model: m.label, caseId: c.id, attempt, outcome, checks, pass: checks.every((k) => k.pass) };
         runs.push(run);
@@ -97,7 +106,9 @@ export async function runEval(
 
 function median(xs: number[]): number {
   const s = [...xs].sort((a, b) => a - b);
-  return s.length ? s[Math.floor((s.length - 1) / 2)]! : 0;
+  if (s.length === 0) return 0;
+  const mid = s.length / 2;
+  return Number.isInteger(mid) ? Math.round((s[mid - 1]! + s[mid]!) / 2) : s[Math.floor(mid)]!;
 }
 
 /** One line per model × case: passes/attempts and median latency; then a total per model. */

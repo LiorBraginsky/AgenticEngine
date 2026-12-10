@@ -66,7 +66,12 @@ const SYMBOLS: Readonly<Record<string, string>> = {
   Backslash: "\\", Minus: "-", Equal: "=", Backquote: "`",
 };
 
+/** "CommandOrControl+Shift+Space" → ["⌘", "⇧", "Space"] (one keycap each). */
+export function acceleratorKeys(acc: string): string[] {
+  return acc.split("+").map((p) => SYMBOLS[p] ?? p);
+}
+
 /** "CommandOrControl+Shift+Space" → "⌘⇧Space". */
 export function formatAccelerator(acc: string): string {
-  return acc.split("+").map((p) => SYMBOLS[p] ?? p).join("");
+  return acceleratorKeys(acc).join("");
 }

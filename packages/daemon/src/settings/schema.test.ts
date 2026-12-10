@@ -118,3 +118,11 @@ test("appearance: unknown values, a custom position without x/y, and fractions o
   expect(parseSettings({ appearance: { pill: { position: "custom" } } }).ok).toBe(false);
   expect(parseSettings({ appearance: { pill: { position: "custom", custom: { x: 1.5, y: 0 } } } }).ok).toBe(false);
 });
+
+test("usage (onboarding ONB-04) defaults to both hotkeys; an older file gets it", () => {
+  expect(defaultSettings().usage).toBe("both");
+  const r = parseSettings({ hotkeys: { palette: "Alt+K" } });
+  expect(r.ok && r.value.usage).toBe("both");
+  for (const ok of ["keyboard", "voice", "both"]) expect(parseSettings({ usage: ok }).ok).toBe(true);
+  for (const bad of ["Voice", "none", "", 1, null]) expect(parseSettings({ usage: bad }).ok).toBe(false);
+});

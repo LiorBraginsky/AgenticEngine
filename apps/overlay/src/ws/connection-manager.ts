@@ -19,6 +19,14 @@ import { backoffDelayMs, DEFAULT_BACKOFF } from "./backoff.js";
  */
 export type ConnectionState = "connected" | "disconnected";
 
+/** A turn was asked for while no open socket to the Engine exists (the daemon is down or starting). */
+export class NoConnectionError extends Error {
+  constructor() {
+    super("no connection");
+    this.name = "NoConnectionError";
+  }
+}
+
 export interface ConnectionManagerDeps {
   setTimeoutFn?: (cb: () => void, ms: number) => ReturnType<typeof setTimeout>;
   clearTimeoutFn?: (h: ReturnType<typeof setTimeout>) => void;
@@ -154,7 +162,7 @@ export class ConnectionManager {
         // would; but simplest correct behavior: reject so main.ts shows an error card and
         // the user retries once reconnect lands. (Reconnect is automatic; the turn itself
         // is not auto-resent — single-flight, gotcha #45.)
-        ctx.failTurn(new Error("no connection"));
+        ctx.failTurn(new NoConnectionError());
         return;
       }
       // Wrap send in try/catch: the socket may still be CONNECTING when runSession is called
@@ -162,10 +170,19 @@ export class ConnectionManager {
       // on a CONNECTING socket throws InvalidStateError synchronously inside this executor,
       // AFTER the handshake timer is armed and BEFORE any disarm → timer leak + raw rejection.
       // Funnelling through failTurn ensures the timer is disarmed via the existing path (option b).
+      let frame: string;
       try {
-        this.ws.send(JSON.stringify(msg));
-      } catch (sendErr) {
-        ctx.failTurn(sendErr instanceof Error ? sendErr : new Error(String(sendErr)));
+        frame = JSON.stringify(msg);
+      } catch (err) {
+        ctx.failTurn(err instanceof Error ? err : new Error(String(err)));
+        return;
+      }
+      try {
+        this.ws.send(frame);
+      } catch {
+        // Only the send: the socket is not open (CONNECTING to a daemon that may be down),
+        // which is the same as no socket for the user (offline card, Restart Engine).
+        ctx.failTurn(new NoConnectionError());
         return;
       }
       options.onSessionStart?.(clientSessionId);

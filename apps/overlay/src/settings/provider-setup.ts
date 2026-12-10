@@ -4,7 +4,8 @@
  *     (GET /settings/local-models) and uses the picked one for every role.
  *   - Claude or OpenAI with an API key: the key goes to the Keychain (POST /settings/key),
  *     then the roles point at that vendor.
- *   - Sign in with ChatGPT: shown, not selectable yet (S2c).
+ *   - Sign in with ChatGPT (your plan): sign-in runs in Terminal (S2c `chatgpt-sign-in` opens
+ *     the browser); the card shows the command, then points the roles at `chatgpt:<model>`.
  * Every write is the daemon's own validation path (PUT /settings on the latest copy), so the
  * card cannot store anything the full form could not. Model changes apply after a restart.
  *
@@ -15,7 +16,7 @@ import { loadSettings, saveSettings, storeKey, type SettingsApiDeps } from "./ap
 import { h } from "./dom.js";
 import type { EngineSettings, ProviderEntry, SettingsView } from "./types.js";
 
-export type SetupChoice = "local" | "anthropic" | "openai";
+export type SetupChoice = "local" | "anthropic" | "openai" | "chatgpt";
 
 export interface SetupResult {
   choice: SetupChoice;
@@ -40,6 +41,7 @@ export interface ProviderSetup {
 /** The local endpoint first-run setup uses; it exists in the default settings. */
 export const LOCAL_ENDPOINT = "ollama";
 export const LOCAL_SUGGESTED_PULL = "ollama pull qwen3:8b";
+export const CHATGPT_SIGN_IN = "bun run --cwd packages/daemon chatgpt-sign-in";
 
 type LocalModels = { reachable: true; models: string[]; skipped: number } | { reachable: false; reason: string };
 
@@ -51,6 +53,7 @@ type Screen =
   | { kind: "local-checking" }
   | { kind: "local"; result: LocalModels }
   | { kind: "key"; vendor: "anthropic" | "openai"; error?: string }
+  | { kind: "sign-in" }
   | { kind: "working"; text: string }
   | { kind: "done"; result: SetupResult }
   | { kind: "error"; text: string };
@@ -96,7 +99,7 @@ export function rolesFor(choice: SetupChoice, providers: readonly ProviderEntry[
   return { brain: ref, fast: ref, memory: ref };
 }
 
-const VENDOR_LABEL: Record<"anthropic" | "openai", string> = { anthropic: "Claude (Anthropic)", openai: "OpenAI" };
+const VENDOR_LABEL: Record<"anthropic" | "openai" | "chatgpt", string> = { anthropic: "Claude (Anthropic)", openai: "OpenAI", chatgpt: "ChatGPT (your plan)" };
 const KEY_HINT: Record<"anthropic" | "openai", string> = {
   anthropic: "Create a key at console.anthropic.com → API keys. It is stored in your macOS Keychain, never in a file.",
   openai: "Create a key at platform.openai.com → API keys. It is stored in your macOS Keychain, never in a file.",
@@ -195,7 +198,13 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         opt("local", "On this Mac (Ollama)", "Free and private. Needs Ollama and a model pulled.", () => void checkLocal()),
         opt("anthropic", "Claude (API key)", "Best answers. Pay per use with your Anthropic key.", () => go({ kind: "key", vendor: "anthropic" })),
         opt("openai", "OpenAI (API key)", "Pay per use with your OpenAI key.", () => go({ kind: "key", vendor: "openai" })),
-        opt("sign-in", signIn?.label ?? "Sign in with ChatGPT (your plan)", "Coming soon.", () => undefined, true),
+        opt(
+          "sign-in",
+          signIn?.label ?? "Sign in with ChatGPT (your plan)",
+          signIn && !signIn.comingSoon ? "Uses your ChatGPT subscription; no API key." : "Coming soon.",
+          () => go({ kind: "sign-in" }),
+          !signIn || signIn.comingSoon === true,
+        ),
       ]),
     ];
   }
@@ -256,6 +265,17 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     ].filter((n): n is NonNullable<typeof n> => n !== null);
   }
 
+  function signInScreen(): Node[] {
+    return [
+      h("p", { className: "hint", text: "Sign in once in Terminal. It opens your browser; your login stays in the macOS Keychain. Run:" }),
+      h("code", { text: CHATGPT_SIGN_IN }),
+      h("div", { className: "row" }, [
+        button("I signed in, use ChatGPT", () => void apply("chatgpt"), "", { "data-action": "use-chatgpt" }),
+        button("Back", () => go({ kind: "choose" }), "secondary"),
+      ]),
+    ];
+  }
+
   function doneScreen(r: SetupResult): Node[] {
     const what = r.choice === "local" ? `On this Mac: ${r.brain?.replace(/^openai-compat:/, "").replace(/@.*$/, "") ?? ""}` : VENDOR_LABEL[r.choice];
     return [
@@ -279,6 +299,9 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         break;
       case "key":
         body = keyScreen(screen.vendor, screen.error);
+        break;
+      case "sign-in":
+        body = signInScreen();
         break;
       case "working":
         body = [h("p", { className: "hint", text: screen.text })];

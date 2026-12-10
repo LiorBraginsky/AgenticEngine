@@ -2,7 +2,7 @@
 import { afterEach, expect, test } from "bun:test";
 import type { SettingsApiDeps } from "./api.js";
 import { sampleView } from "./fixtures.test-util.js";
-import { LOCAL_SUGGESTED_PULL, mountProviderSetup, rolesFor, type ProviderSetup, type SetupResult } from "./provider-setup.js";
+import { CHATGPT_SIGN_IN, LOCAL_SUGGESTED_PULL, mountProviderSetup, rolesFor, type ProviderSetup, type SetupResult } from "./provider-setup.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 
 interface Req { method: string; path: string; body: unknown; auth: string | null }
@@ -55,13 +55,41 @@ const click = async (sel: string) => {
   await flush();
 };
 
-test("first screen offers local, Claude, OpenAI; ChatGPT sign-in is shown but disabled", async () => {
+test("first screen offers local, Claude, OpenAI; ChatGPT sign-in is disabled while the engine marks it coming soon", async () => {
   const e = fakeEngine();
   mount(e.api);
   await flush();
   const choices = [...host.querySelectorAll<HTMLButtonElement>("[data-choice]")];
   expect(choices.map((c) => c.dataset["choice"])).toEqual(["local", "anthropic", "openai", "sign-in"]);
   expect(choices.map((c) => c.disabled)).toEqual([false, false, false, true]);
+});
+
+test("ChatGPT sign-in, when the engine offers it: shows the Terminal command, then points the roles at chatgpt", async () => {
+  const e = fakeEngine();
+  const base = e.api.fetchFn;
+  const api = {
+    ...e.api,
+    fetchFn: async (u: string, i?: RequestInit) => {
+      const res = await base(u, i);
+      if (new URL(u).pathname !== "/settings" || (i?.method ?? "GET") !== "GET") return res;
+      const v = (await res.json()) as SettingsView;
+      v.catalog.providers = v.catalog.providers.map((p) =>
+        p.vendor === "chatgpt" ? { vendor: "chatgpt", label: "Sign in with ChatGPT (your plan)", connection: "sign-in" as const, suggestedModels: ["gpt-x"] } : p,
+      );
+      return json(200, v);
+    },
+  };
+  const done = mount(api);
+  await flush();
+  const b = host.querySelector<HTMLButtonElement>('[data-choice="sign-in"]')!;
+  expect(b.disabled).toBe(false);
+  await click('[data-choice="sign-in"]');
+  expect(host.querySelector("code")?.textContent).toBe(CHATGPT_SIGN_IN);
+  await click('[data-action="use-chatgpt"]');
+  const put = e.reqs.find((r) => r.method === "PUT")!.body as EngineSettings;
+  expect(put.models).toEqual({ brain: "chatgpt:gpt-x", fast: "chatgpt:gpt-x", memory: "chatgpt:gpt-x" });
+  expect(done[0]?.choice).toBe("chatgpt");
+  expect(host.querySelector('[data-note="done"]')?.textContent).toBe("✓ Engine thinks with ChatGPT (your plan).");
 });
 
 test("local: lists pulled models; using one points every role at it and turns the real agent on", async () => {

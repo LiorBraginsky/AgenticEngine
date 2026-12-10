@@ -387,6 +387,7 @@ export function startDaemon(
         // The provider acks a session_start before its model call (overlay turn timer).
         const result = await activeProvider.advance(priorState, inbound, {
           emitEarly: (env) => send(ws, env, false),
+          ...(turnThreadId !== undefined && inbound.type === "session_start" ? { threadId: turnThreadId } : {}),
         });
 
         if (!result.ok) {

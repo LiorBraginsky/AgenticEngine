@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { parseBaseUrl } from "../models/config.js";
-import { deriveConnectorId } from "./naming.js";
+import { deriveConnectorId, RESERVED_CONNECTOR_IDS } from "./naming.js";
 import { envAccount, headerAccount, oauthAccount, type ConnectorSecrets } from "./secrets.js";
 import {
   ConnectorsFile,
@@ -78,6 +78,12 @@ export class ConnectorStore {
    * synchronously, before the first await, so concurrent adds and imports never share an id.
    */
   private readonly pendingIds = new Set<string>();
+  /**
+   * In memory only (not in connectors.json): a fresh nonce per record instance, set when a record
+   * is loaded or added and dropped when it is removed. A connector removed and added again under
+   * the same id gets a NEW instance, so anything bound to the old one (a pending approval) is stale.
+   */
+  private readonly instances = new Map<string, string>();
 
   constructor(opts: ConnectorStoreOpts) {
     this.path = join(opts.dataDir, CONNECTORS_FILENAME);
@@ -85,6 +91,12 @@ export class ConnectorStore {
     this.claudeDesktopPath = opts.claudeDesktopConfigPath ?? DEFAULT_CLAUDE_DESKTOP_CONFIG;
     mkdirSync(opts.dataDir, { recursive: true });
     this.connectors = this.load();
+    for (const c of this.connectors) this.instances.set(c.id, crypto.randomUUID());
+  }
+
+  /** The current record instance of `id` (undefined when there is no such connector). */
+  instanceOf(id: string): string | undefined {
+    return this.instances.get(id);
   }
 
   private load(): ConnectorRecord[] {
@@ -93,7 +105,14 @@ export class ConnectorStore {
       const parsed = ConnectorsFile.safeParse(JSON.parse(readFileSync(this.path, "utf8")));
       if (parsed.success) {
         const ids = new Set(parsed.data.connectors.map((c) => c.id));
-        if (ids.size === parsed.data.connectors.length) return parsed.data.connectors;
+        if (ids.size === parsed.data.connectors.length) {
+          // A reserved id (the Engine's own "engine") can only come from a hand edit: drop it.
+          const kept = parsed.data.connectors.filter((c) => !RESERVED_CONNECTOR_IDS.has(c.id));
+          if (kept.length !== parsed.data.connectors.length) {
+            console.error("[connectors] connectors.json holds a reserved connector id; that entry is ignored");
+          }
+          return kept;
+        }
       }
     } catch {
       // fall through to quarantine
@@ -201,6 +220,7 @@ export class ConnectorStore {
       await rollback();
       throw err;
     }
+    this.instances.set(id, crypto.randomUUID());
     return { ok: true, record: structuredClone(record) };
   }
 
@@ -225,6 +245,7 @@ export class ConnectorStore {
     const idx = this.connectors.findIndex((x) => x.id === id);
     if (idx < 0) return false;
     const [c] = this.connectors.splice(idx, 1);
+    this.instances.delete(id);
     this.save();
     const values = c!.transport.type === "stdio" ? Object.values(c!.transport.env) : Object.values(c!.transport.headers);
     for (const v of values) if (typeof v !== "string") await this.secrets.delete(v.$secret);

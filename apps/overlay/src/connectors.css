@@ -39,3 +39,11 @@ body { margin: 0; font-family: system-ui, -apple-system, sans-serif; font-size: 
 .cx-field-label { display: block; font-size: 12px; color: #666; margin-bottom: 2px; }
 .cx-input { width: 100%; font: inherit; padding: 5px 7px; border: 1px solid #c8c8c8; border-radius: 4px; background: #fff; }
 textarea.cx-input { resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.cx-catalog-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.cx-catalog-entry { padding: 8px 0; border-top: 1px solid #eee; }
+.cx-catalog-entry:first-child { border-top: 0; }
+.cx-catalog-desc { font-size: 13px; margin-top: 2px; }
+.cx-catalog-auth[data-auth="oauth"] { background: #e6efff; color: #2060b0; }
+.cx-catalog-added { background: #e3f4e0; color: #2f7a24; }
+.cx-catalog-form { margin-top: 8px; }
+.cx-catalog-form .cx-btn { margin-right: 6px; }

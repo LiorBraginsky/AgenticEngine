@@ -3,7 +3,7 @@
  * flow per state, and freeing the context when the view drops the canvas.
  */
 import { afterEach, expect, test } from "bun:test";
-import { CALM_FRAME_MS, DETACHED_GIVE_UP_MS, mountGlOrb } from "./gl-orb.js";
+import { CALM_FRAME_MS, DETACHED_GIVE_UP_MS, HIDDEN_POLL_MS, mountGlOrb } from "./gl-orb.js";
 import { ORB_LOOKS } from "./orb-look.js";
 
 class FakeGl {
@@ -21,6 +21,7 @@ class FakeGl {
   compileOk = true;
   getShaderParameter(): boolean { return this.compileOk; }
   getProgramParameter(): boolean { return true; }
+  isContextLost(): boolean { return this.lost; }
   getExtension(name: string): { loseContext(): void } | null {
     return name === "WEBGL_lose_context" ? { loseContext: () => { this.lost = true; } } : null;
   }
@@ -47,27 +48,54 @@ function setup(opts: { initial?: "thinking"; compileOk?: boolean } = {}) {
   Object.defineProperty(canvas, "clientWidth", { configurable: true, get: () => 51 });
   Object.defineProperty(canvas, "clientHeight", { configurable: true, get: () => 51 });
   document.body.appendChild(canvas);
+  // A fake clock: timers fire as time advances; animation frames only when frame() runs, as in
+  // WebKit, where a window that is not on screen gets no animation frames.
   let t = 1000;
-  let queued: ((t: number) => void) | undefined;
+  let nextId = 1;
+  const timers = new Map<number, { at: number; cb: () => void }>();
+  const frames = new Map<number, (t: number) => void>();
   let stopped = 0;
   let firstDraws = 0;
   const orb = mountGlOrb(canvas, {
     onFirstDraw: () => firstDraws++,
     ...(opts.initial !== undefined ? { initial: opts.initial } : {}),
     now: () => t,
-    raf: (cb) => { queued = cb; return 1; },
-    cancelRaf: () => { queued = undefined; },
-    sleep: (cb) => { queued = cb; return 0 as unknown as ReturnType<typeof setTimeout>; },
-    cancelSleep: () => { queued = undefined; },
+    raf: (cb) => { frames.set(nextId, cb); return nextId++; },
+    cancelRaf: (id) => { frames.delete(id); },
+    sleep: (cb, ms) => {
+      timers.set(nextId, { at: t + ms, cb });
+      return nextId++ as unknown as ReturnType<typeof setTimeout>;
+    },
+    cancelSleep: (id) => { timers.delete(id as unknown as number); },
     onStop: () => stopped++,
   });
-  const tick = (ms: number) => { t += ms; const cb = queued; queued = undefined; cb?.(t); };
+  /** Time passes with the window off screen: timers fire, no animation frames. */
+  const advance = (ms: number) => {
+    const end = t + ms;
+    for (;;) {
+      let next: [number, { at: number; cb: () => void }] | undefined;
+      for (const e of timers) if (e[1].at <= end && (next === undefined || e[1].at < next[1].at)) next = e;
+      if (next === undefined) break;
+      timers.delete(next[0]);
+      t = next[1].at;
+      next[1].cb();
+    }
+    t = end;
+  };
+  /** The display refreshes: every pending animation frame runs. */
+  const frame = () => {
+    const due = [...frames.values()];
+    frames.clear();
+    for (const cb of due) cb(t);
+  };
+  /** On screen: time passes, then a display refresh. */
+  const tick = (ms: number) => { advance(ms); frame(); };
   const draws = () => (gl as unknown as FakeGl).calls.filter((c) => c.name === "drawArrays").length;
   const colourA = () => {
     const c = (gl as unknown as FakeGl).calls.filter((x) => x.name === "uniform3f");
     return c[c.length - 3]!.args.slice(1) as number[];
   };
-  return { firstDraws: () => firstDraws, canvas, orb, tick, draws, colourA, stopped: () => stopped, gl: gl as unknown as FakeGl };
+  return { firstDraws: () => firstDraws, canvas, orb, tick, advance, draws, colourA, stopped: () => stopped, gl: gl as unknown as FakeGl };
 }
 
 afterEach(() => {
@@ -182,7 +210,7 @@ test("an orb shown again comes back in the current state's colours, not the old 
   t.orb!.setState("listening");
   t.tick(CALM_FRAME_MS);
   Object.defineProperty(t.canvas, "clientWidth", { configurable: true, get: () => 51 });
-  t.tick(CALM_FRAME_MS);
+  t.tick(HIDDEN_POLL_MS);
   expect(t.colourA()[0]!).toBeCloseTo(ORB_LOOKS.listening.a[0], 5);
 });
 
@@ -202,5 +230,20 @@ test("a hidden orb shown again draws on wake, without waiting for the next poll"
   const before = t.draws();
   Object.defineProperty(t.canvas, "clientWidth", { configurable: true, get: () => 51 });
   t.orb!.wake();
+  t.tick(0); // the very next display refresh
   expect(t.draws()).toBe(before + 1);
+});
+
+test("a window off screen (no animation frames) never draws, and reappears in the state's colours", () => {
+  const t = setup();
+  t.tick(16);
+  const before = t.draws();
+  t.orb!.setState("thinking");
+  t.orb!.setLevel(0.8);
+  t.advance(5_000); // hidden window: document.hidden may stay false, but no frames come
+  expect(t.draws()).toBe(before);
+  expect(t.gl.lost).toBe(false);
+  t.tick(0);
+  expect(t.draws()).toBe(before + 1);
+  expect(t.colourA()[0]!).toBeCloseTo(ORB_LOOKS.thinking.a[0], 5);
 });

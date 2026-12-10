@@ -159,65 +159,84 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
   let level = 0;
   const start = now();
   let last = start;
-  let frame = 0;
   let alive = true;
   let detachedSince: number | undefined;
   let lastDraw = -Infinity;
-  let wait: ReturnType<typeof setTimeout> | undefined;
-  let polling = false;
   let drawn = false;
+  let frame: number | undefined; // pending animation frame
+  let backstop: ReturnType<typeof setTimeout> | undefined; // fires if that frame never comes
+  let later: ReturnType<typeof setTimeout> | undefined; // calm or hidden wait before asking again
 
-  /**
-   * Visible and moving: the next animation frame, with a timer as a backstop because WebKit
-   * pauses rAF in a hidden window (whichever fires first runs). Calm: a timer at ~30 fps.
-   * Hidden, zero-size or detached: a cheap check every HIDDEN_POLL_MS.
+  /*
+   * The loop draws only inside an animation frame: an rAF that fires proves the window is on
+   * screen (WebKit pauses rAF in hidden windows, whether or not document.hidden says so).
+   * - moving (voice level): ask for the next frame;
+   * - calm: sleep half of CALM_FRAME_MS, then ask until it has passed (about 30 fps);
+   * - hidden (document.hidden, zero size): wait HIDDEN_POLL_MS, then ask again.
+   * Each ask arms a backstop: if no frame comes within HIDDEN_POLL_MS the window is treated as
+   * hidden (colours jump to the current state) and a detached canvas still frees its context.
    */
-  const schedule = (mode: "frame" | "calm" | "poll", ms: number = HIDDEN_POLL_MS): void => {
-    polling = mode === "poll";
-    if (mode === "frame") frame = raf(draw);
-    wait = sleep(draw, mode === "calm" ? ms : HIDDEN_POLL_MS);
+  const clearPending = (): void => {
+    if (frame !== undefined) cancelRaf(frame);
+    if (backstop !== undefined) cancelSleep(backstop);
+    if (later !== undefined) cancelSleep(later);
+    frame = backstop = later = undefined;
+  };
+  const ask = (): void => {
+    clearPending();
+    frame = raf(onFrame);
+    backstop = sleep(onBackstop, HIDDEN_POLL_MS);
+  };
+  const askAfter = (ms: number): void => {
+    clearPending();
+    later = sleep(ask, ms);
   };
 
-  const draw = (): void => {
-    if (!alive) return;
-    cancelRaf(frame);
-    if (wait !== undefined) cancelSleep(wait);
-    wait = undefined;
+  /** True when the canvas has been out of the document long enough to give up (and does so). */
+  const gaveUpDetached = (): boolean => {
+    if (canvas.isConnected) {
+      detachedSince = undefined;
+      return false;
+    }
+    const t = now();
+    detachedSince ??= t;
+    if (t - detachedSince < DETACHED_GIVE_UP_MS) return false;
+    handle.destroy();
+    deps.onStop?.();
+    return true;
+  };
+
+  const onBackstop = (): void => {
+    backstop = undefined;
+    if (!alive || gaveUpDetached()) return;
+    look = target; // not on screen: reappear in the current state's colours
+    last = now();
+    backstop = sleep(onBackstop, HIDDEN_POLL_MS); // the frame asked for is still pending
+  };
+
+  const onFrame = (): void => {
+    frame = undefined;
+    if (!alive || gaveUpDetached()) return;
     if (!canvas.isConnected) {
-      const t = now();
-      detachedSince ??= t;
-      last = t;
-      if (t - detachedSince >= DETACHED_GIVE_UP_MS) {
-        handle.destroy();
-        deps.onStop?.();
-        return;
-      }
-      schedule("poll");
+      askAfter(HIDDEN_POLL_MS);
       return;
     }
-    detachedSince = undefined;
-    if (document.hidden) {
-      look = target; // reappear in the current state's colours
-      last = now();
-      schedule("poll");
-      return;
-    }
-    // Calm and drawn recently: wait out the rest of the frame before touching layout or the GPU.
-    const since = now() - lastDraw;
-    if (level < 0.01 && since < CALM_FRAME_MS - 1) {
-      schedule("calm", CALM_FRAME_MS - since);
+    if (level < 0.01 && now() - lastDraw < CALM_FRAME_MS - 1) {
+      ask(); // calm and too soon: the next frame lands on the ~33 ms mark
       return;
     }
     const cssW = canvas.clientWidth;
     const cssH = canvas.clientHeight;
-    // A hidden ancestor (display:none strip or pill): nothing to draw.
-    if (cssW === 0) {
+    if (document.hidden || cssW === 0 || cssH === 0) {
       look = target;
       last = now();
-      schedule("poll");
+      askAfter(HIDDEN_POLL_MS);
       return;
     }
-    schedule(level < 0.01 ? "calm" : "frame", CALM_FRAME_MS);
+    // Calm: sleep half a calm frame, then frames until CALM_FRAME_MS has passed (about 30 fps on
+    // a 60 or 120 Hz display, two wakeups per drawn frame). Moving: every frame.
+    if (level < 0.01) askAfter(CALM_FRAME_MS / 2);
+    else ask();
     const t = now();
     lastDraw = t;
     look = approachLook(look, target, Math.min(0.05, (t - last) / 1000));
@@ -249,14 +268,14 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
     }
   };
 
-  /** Shown again (or a new state while waiting): draw now instead of at the next poll. */
+  /** Shown again or something changed: ask for a frame now instead of after a wait. */
   const wake = (): void => {
-    if (alive && polling) draw();
+    if (alive && later !== undefined) ask();
   };
   const onVisibility = (): void => wake();
   document.addEventListener("visibilitychange", onVisibility);
-  const onLost = (e: Event): void => {
-    e.preventDefault();
+  // The orb is thrown away on a lost context (no preventDefault: we never restore it).
+  const onLost = (): void => {
     if (!alive) return;
     handle.destroy();
     deps.onStop?.();
@@ -276,13 +295,12 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
     destroy() {
       if (!alive) return;
       alive = false;
-      cancelRaf(frame);
-      if (wait !== undefined) cancelSleep(wait);
+      clearPending();
       canvas.removeEventListener("webglcontextlost", onLost);
       document.removeEventListener("visibilitychange", onVisibility);
-      gl.getExtension("WEBGL_lose_context")?.loseContext();
+      if (!gl.isContextLost()) gl.getExtension("WEBGL_lose_context")?.loseContext();
     },
   };
-  schedule("frame");
+  ask();
   return handle;
 }

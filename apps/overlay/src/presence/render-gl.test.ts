@@ -185,3 +185,60 @@ test("a retry keeps the CSS orb element, so its animation doesn't restart", () =
     clock.mockRestore();
   }
 });
+
+test("a WebView that can't build the GPU orb at all stays on the CSS orb, without retrying", () => {
+  let now = 200_000;
+  const clock = spyOn(Date, "now").mockImplementation(() => now);
+  let attempts = 0;
+  proto.getContext = () => { attempts++; return null; }; // no WebGL context, ever
+  try {
+    const t = mount();
+    expect(attempts).toBe(1);
+    for (let i = 0; i < 20; i++) {
+      now += 61_000; // past the longest back-off every time
+      t.h.update({ state: "listening", label: "", elapsedMs: 0 });
+      t.h.setLevel(0.5);
+      t.h.wake();
+    }
+    expect(attempts).toBe(1);
+    expect(t.gpu()).toBeNull();
+    expect(t.host.querySelector(".presence-orb")).not.toBeNull();
+    t.h.destroy();
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test("after the GPU orb has worked, failed rebuilds stop after a bounded number in a row", () => {
+  let now = 300_000;
+  const clock = spyOn(Date, "now").mockImplementation(() => now);
+  try {
+    const t = mount();
+    t.gpu()!.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
+    let attempts = 0;
+    proto.getContext = () => { attempts++; return null; };
+    for (let i = 0; i < 30; i++) {
+      now += 61_000;
+      t.h.update({ state: "listening", label: "", elapsedMs: 0 });
+    }
+    expect(attempts).toBe(8);
+    t.h.destroy();
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test("wake retries a due GPU orb at once (the pill was just shown)", () => {
+  let now = 400_000;
+  const clock = spyOn(Date, "now").mockImplementation(() => now);
+  try {
+    const t = mount();
+    t.gpu()!.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
+    now += 1_100;
+    t.h.wake();
+    expect(t.gpu()).not.toBeNull();
+    t.h.destroy();
+  } finally {
+    clock.mockRestore();
+  }
+});

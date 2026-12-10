@@ -95,11 +95,10 @@ function prefersReducedMotion(): boolean {
 }
 
 /**
- * Upgrades a CSS orb to the GPU orb (gl-orb.ts) when the WebView can draw it and the user
- * has not asked for less motion. The CSS orb stays underneath as the fallback.
+ * Upgrades a CSS orb to the GPU orb (gl-orb.ts) when the WebView can draw it, or returns null.
+ * The CSS orb stays underneath as the fallback.
  */
 function upgradeOrb(orb: HTMLElement, initial: PresenceView["state"], onStop: () => void): GlOrbHandle | null {
-  if (prefersReducedMotion()) return null;
   const canvas = document.createElement("canvas");
   canvas.className = "presence-orb-gl";
   orb.appendChild(canvas);
@@ -126,9 +125,13 @@ function upgradeOrb(orb: HTMLElement, initial: PresenceView["state"], onStop: ()
  * sleep or a GPU switch, the canvas sat detached, or Reduce motion was turned off), the
  * presence tries the GPU orb again on a later update while on screen. Each failure doubles the
  * wait, from GL_RETRY_MIN_MS up to GL_RETRY_MAX_MS; a new look starts over.
+ * A WebView that cannot build the orb at all (no WebGL, a shader its driver rejects) fails on
+ * the first attempt: that presence stays on the CSS orb for good. Once the GPU orb has worked,
+ * a failed build is taken as passing (context limits, a GPU switch), up to GL_MAX_FAILS in a row.
  */
 const GL_RETRY_MIN_MS = 1_000;
 const GL_RETRY_MAX_MS = 60_000;
+const GL_MAX_FAILS = 8;
 
 export interface PresenceHandle {
   readonly el: HTMLElement;
@@ -138,6 +141,8 @@ export interface PresenceHandle {
   setPref(pref: PresencePref): void;
   /** Live audio level 0..1 (smoothed by the caller); 0 hands motion back to the CSS loops. */
   setLevel(level: number): void;
+  /** Its window or strip was just shown: draw now instead of after the hidden-poll wait. */
+  wake(): void;
 }
 
 /**
@@ -170,6 +175,9 @@ export function mountPresence(
   const clock = (): number => Date.now();
   let retryAt = 0; // no GPU attempt before this time
   let retryWait = GL_RETRY_MIN_MS;
+  let glWorked = false; // the GPU orb has drawn in this presence at least once
+  let glFails = 0; // failed builds in a row
+  let noGl = false; // this WebView can't build the GPU orb: stay on the CSS orb
   const backOff = (): void => {
     retryAt = clock() + retryWait;
     retryWait = Math.min(GL_RETRY_MAX_MS, retryWait * 2);
@@ -177,14 +185,19 @@ export function mountPresence(
 
   /** Puts the GPU orb on the current CSS orb (kept as is, so its animation doesn't restart). */
   const tryGl = (orb: HTMLElement): void => {
+    if (noGl || prefersReducedMotion()) return;
     orbGl = upgradeOrb(orb, lastState, () => {
       orbGl = null; // stopped on its own: the CSS orb shows; retryGl() tries again later
       backOff();
     });
     if (orbGl === null) {
-      backOff();
+      glFails++;
+      if (!glWorked || glFails >= GL_MAX_FAILS) noGl = true;
+      else backOff();
       return;
     }
+    glWorked = true;
+    glFails = 0;
     retryAt = 0; // got the GPU: the next loss starts the back-off from the shortest wait
     retryWait = GL_RETRY_MIN_MS;
     orbGl.setLevel(lastLevel);
@@ -199,7 +212,7 @@ export function mountPresence(
 
   /** Back to the GPU orb when it could be there, once due and this presence is on screen. */
   const retryGl = (): void => {
-    if (destroyed || orbGl !== null || clock() < retryAt || el.dataset.mode !== "orb") return;
+    if (destroyed || noGl || orbGl !== null || clock() < retryAt || el.dataset.mode !== "orb") return;
     // On screen: connected and not inside a hidden strip or pill.
     if (!el.isConnected || document.hidden || el.closest("[hidden]") !== null || prefersReducedMotion()) return;
     const orb = visual.querySelector<HTMLElement>(".presence-orb");
@@ -280,5 +293,10 @@ export function mountPresence(
     visual.querySelector(".presence-orb-gl")?.remove();
     visual.querySelector(".presence-orb.has-gl")?.classList.remove("has-gl");
   }
-  return { el, update, setPref, setLevel, destroy };
+  const wake = (): void => {
+    if (destroyed) return;
+    retryGl();
+    orbGl?.wake();
+  };
+  return { el, update, setPref, setLevel, wake, destroy };
 }

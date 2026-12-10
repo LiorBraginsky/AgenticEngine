@@ -98,13 +98,14 @@ function prefersReducedMotion(): boolean {
  * Upgrades a CSS orb to the GPU orb (gl-orb.ts) when the WebView can draw it and the user
  * has not asked for less motion. The CSS orb stays underneath as the fallback.
  */
-function upgradeOrb(orb: HTMLElement): GlOrbHandle | null {
+function upgradeOrb(orb: HTMLElement, initial: PresenceView["state"]): GlOrbHandle | null {
   if (prefersReducedMotion()) return null;
   const canvas = document.createElement("canvas");
   canvas.className = "presence-orb-gl";
   orb.appendChild(canvas);
   // If the view drops this orb, its GL context is freed; should it come back, the CSS orb shows.
   const gl = mountGlOrb(canvas, {
+    initial,
     onStop: () => {
       orb.classList.remove("has-gl");
       canvas.remove();
@@ -147,19 +148,25 @@ export function mountPresence(host: HTMLElement, pref: PresencePref, size: "sm" 
   let lastState: PresenceView["state"] = "idle";
   let lastLevel = 0;
 
+  const mountOrb = (): void => {
+    const orb = buildOrb();
+    visual.replaceChildren(orb);
+    orbGl = upgradeOrb(orb, lastState);
+    orbGl?.setLevel(lastLevel);
+  };
+
   const setPref = (p: PresencePref): void => {
     el.dataset.mode = p.mode;
     if (p.mode === "character") el.dataset.character = p.character;
     else delete el.dataset.character;
+    // Same orb again (settings echo, onboarding done): keep it, no flash, no new GL context.
+    if (p.mode === "orb" && orbGl !== null && visual.querySelector(".presence-orb.has-gl") !== null) {
+      visual.title = "";
+      return;
+    }
     orbGl?.destroy();
     orbGl = null;
-    if (p.mode === "orb") {
-      const orb = buildOrb();
-      visual.replaceChildren(orb);
-      orbGl = upgradeOrb(orb);
-      orbGl?.setState(lastState);
-      orbGl?.setLevel(lastLevel);
-    }
+    if (p.mode === "orb") mountOrb();
     else if (p.mode === "character") visual.replaceChildren(CHARACTER_BUILDERS[p.character]());
     else visual.replaceChildren(); // voice-only: nothing on screen (ADR-0023 §1)
     visual.title = p.mode === "character" ? CHARACTERS[p.character].name : "";
@@ -183,5 +190,15 @@ export function mountPresence(host: HTMLElement, pref: PresencePref, size: "sm" 
 
   setPref(pref);
   update({ state: "idle", label: "", elapsedMs: 0 });
+  // Reduce motion switched while Engine runs: rebuild the orb so it follows the setting.
+  try {
+    window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => {
+      if (el.dataset.mode !== "orb") return;
+      orbGl?.destroy();
+      mountOrb();
+    });
+  } catch {
+    // no matchMedia (tests): nothing to follow
+  }
   return { el, update, setPref, setLevel };
 }

@@ -18,7 +18,8 @@ class FakeGl {
   FLOAT = 7;
   COLOR_BUFFER_BIT = 8;
   TRIANGLES = 9;
-  getShaderParameter(): boolean { return true; }
+  compileOk = true;
+  getShaderParameter(): boolean { return this.compileOk; }
   getProgramParameter(): boolean { return true; }
   getExtension(name: string): { loseContext(): void } | null {
     return name === "WEBGL_lose_context" ? { loseContext: () => { this.lost = true; } } : null;
@@ -33,18 +34,24 @@ const gl = new Proxy(new FakeGl(), {
 });
 const g = globalThis as unknown as { WebGLRenderingContext?: unknown };
 const hadGl = "WebGLRenderingContext" in g;
+const originalGl = g.WebGLRenderingContext;
 
-function setup(connected = true) {
+function setup(opts: { initial?: "thinking"; compileOk?: boolean } = {}) {
   g.WebGLRenderingContext = FakeGl;
   (gl as unknown as FakeGl).calls = [];
   (gl as unknown as FakeGl).lost = false;
+  (gl as unknown as FakeGl).compileOk = opts.compileOk ?? true;
   const canvas = document.createElement("canvas");
   (canvas as unknown as { getContext: () => unknown }).getContext = () => gl;
-  if (connected) document.body.appendChild(canvas);
+  // happy-dom has no layout: give the canvas a size, as the real pill/palette slot does.
+  Object.defineProperty(canvas, "clientWidth", { configurable: true, get: () => 51 });
+  Object.defineProperty(canvas, "clientHeight", { configurable: true, get: () => 51 });
+  document.body.appendChild(canvas);
   let t = 1000;
   let queued: ((t: number) => void) | undefined;
   let stopped = 0;
   const orb = mountGlOrb(canvas, {
+    ...(opts.initial !== undefined ? { initial: opts.initial } : {}),
     now: () => t,
     raf: (cb) => { queued = cb; return 1; },
     cancelRaf: () => { queued = undefined; },
@@ -60,7 +67,8 @@ function setup(connected = true) {
 }
 
 afterEach(() => {
-  if (!hadGl) delete g.WebGLRenderingContext;
+  if (hadGl) g.WebGLRenderingContext = originalGl;
+  else delete g.WebGLRenderingContext;
   document.body.replaceChildren();
 });
 
@@ -121,4 +129,34 @@ test("destroy stops the loop and releases the context once", () => {
   expect(t.gl.lost).toBe(true);
   t.tick(16);
   expect(t.draws()).toBe(0);
+});
+
+test("a shader the driver rejects frees the context and returns null (CSS orb stays)", () => {
+  const t = setup({ compileOk: false });
+  expect(t.orb).toBeNull();
+  expect(t.gl.lost).toBe(true);
+});
+
+test("starts from the presence's current look, so a re-mount doesn't flash idle", () => {
+  const t = setup({ initial: "thinking" });
+  t.tick(16);
+  expect(t.colourA()[0]!).toBeCloseTo(ORB_LOOKS.thinking.a[0], 5);
+});
+
+test("a hidden ancestor (zero width) skips drawing", () => {
+  const t = setup();
+  Object.defineProperty(t.canvas, "clientWidth", { configurable: true, get: () => 0 });
+  t.tick(16);
+  t.tick(16);
+  expect(t.draws()).toBe(0);
+});
+
+test("a lost GPU context (GPU switch, sleep) stops the orb and hands back to the fallback", () => {
+  const t = setup();
+  t.tick(16);
+  t.canvas.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
+  expect(t.stopped()).toBe(1);
+  const before = t.draws();
+  t.tick(16);
+  expect(t.draws()).toBe(before);
 });

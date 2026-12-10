@@ -32,7 +32,7 @@ void main(){
   float Rw = R*(1.0+wob);
   float d = length(uv);
   float r = d / Rw;
-  float halo = exp(-max(d-Rw,0.0)*(5.5-2.0*uLevel)) * smoothstep(1.0, 0.8, d) * (0.22 + 0.35*uEnergy + 0.35*uLevel);
+  float halo = exp(-max(d-Rw,0.0)*(5.5-2.0*uLevel)) * (1.0 - smoothstep(0.8, 1.0, d)) * (0.22 + 0.35*uEnergy + 0.35*uLevel);
   vec3 haloCol = mix(uColA, uColB, 0.5+0.5*sin(t*0.7 + atan(uv.y,uv.x)));
   vec3 col = haloCol*halo; float alpha = halo;
   if (r < 1.0) {
@@ -52,7 +52,7 @@ void main(){
     vec3 L = normalize(vec3(-0.45, 0.65, 0.75));
     c += vec3(1.0) * pow(max(dot(reflect(-L, n), vec3(0,0,1)), 0.0), 36.0) * 0.55;
     c += uColC * exp(-d*d*9.0/(R*R)) * (0.25 + 0.35*uLevel);
-    float a = smoothstep(1.0, 0.975, r);
+    float a = 1.0 - smoothstep(0.975, 1.0, r); // edges in order: reversed ones are undefined in GLSL ES
     col = c*a + col*(1.0-a);
     alpha = a + alpha*(1.0-a);
   }
@@ -72,7 +72,13 @@ export interface GlOrbHandle {
 }
 
 export interface GlOrbDeps {
-  /** Called once if the orb gives up (canvas left the document for DETACHED_GIVE_UP_MS). */
+  /** Look to start from (the presence's current state), so a re-mount doesn't flash idle. */
+  readonly initial?: PresenceState;
+  /**
+   * Called once if the orb gives up on its own: the canvas left the document for
+   * DETACHED_GIVE_UP_MS, or the GPU dropped the context (GPU switch, sleep, driver reset).
+   * The caller shows its fallback again.
+   */
   readonly onStop?: () => void;
   readonly now?: () => number;
   readonly raf?: (cb: (t: number) => void) => number;
@@ -104,14 +110,19 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
   if (typeof WebGLRenderingContext === "undefined") return null;
   const gl = getGl(canvas);
   if (gl === null) return null;
+  // A failed build still holds a context: free it now, WebKit caps live contexts per page.
+  const giveUp = (): null => {
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return null;
+  };
   const vs = compile(gl, gl.VERTEX_SHADER, VERT);
   const fs = compile(gl, gl.FRAGMENT_SHADER, FRAG);
   const prog = gl.createProgram();
-  if (vs === null || fs === null || prog === null) return null;
+  if (vs === null || fs === null || prog === null) return giveUp();
   gl.attachShader(prog, vs);
   gl.attachShader(prog, fs);
   gl.linkProgram(prog);
-  if (gl.getProgramParameter(prog, gl.LINK_STATUS) !== true) return null;
+  if (gl.getProgramParameter(prog, gl.LINK_STATUS) !== true) return giveUp();
   gl.useProgram(prog);
   const buf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -128,7 +139,7 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
   const raf = deps.raf ?? ((cb) => requestAnimationFrame(cb));
   const cancelRaf = deps.cancelRaf ?? ((id) => cancelAnimationFrame(id));
 
-  let target: OrbLook = ORB_LOOKS.idle;
+  let target: OrbLook = ORB_LOOKS[deps.initial ?? "idle"];
   let look: OrbLook = target;
   let level = 0;
   const start = now();
@@ -152,7 +163,8 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
       return;
     }
     detachedSince = undefined;
-    if (document.hidden) {
+    // Hidden page, or a hidden ancestor (display:none strip or pill): nothing to draw.
+    if (document.hidden || canvas.clientWidth === 0) {
       last = now();
       return;
     }
@@ -179,6 +191,14 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
     gl.uniform1f(uLevel, level);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
+  const onLost = (e: Event): void => {
+    e.preventDefault();
+    if (!alive) return;
+    handle.destroy();
+    deps.onStop?.();
+  };
+  canvas.addEventListener("webglcontextlost", onLost);
+
   const handle: GlOrbHandle = {
     setState(state) {
       target = ORB_LOOKS[state];
@@ -190,6 +210,7 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
       if (!alive) return;
       alive = false;
       cancelRaf(frame);
+      canvas.removeEventListener("webglcontextlost", onLost);
       gl.getExtension("WEBGL_lose_context")?.loseContext();
     },
   };

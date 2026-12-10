@@ -1,5 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { parseClientMessage, parseServerMessage } from "./index.js";
+import { z } from "zod";
+import {
+  BargeIn,
+  parseClientMessage,
+  parseServerMessage,
+  SpeakDone,
+  SpeakStarted,
+  TurnRetracted,
+  UserTurn,
+  VoiceError,
+  VoiceStateMsg,
+} from "./index.js";
 
 describe("voice wire", () => {
   test("parses known client messages", () => {
@@ -25,5 +36,54 @@ describe("voice wire", () => {
       "voice_error",
     );
     expect(parseServerMessage(JSON.stringify({ type: "voice_state", state: "dancing" }))).toBeUndefined();
+  });
+});
+
+describe("caption messages (additive)", () => {
+  // The server union exactly as it was before the caption messages: an overlay built from it must
+  // ignore the new frames (no throw, no misparse) and still parse every old frame.
+  const OldServerMessage = z.discriminatedUnion("type", [
+    VoiceStateMsg,
+    UserTurn,
+    TurnRetracted,
+    BargeIn,
+    SpeakStarted,
+    SpeakDone,
+    VoiceError,
+  ]);
+  const oldParse = (raw: string) => {
+    const r = OldServerMessage.safeParse(JSON.parse(raw));
+    return r.success ? r.data : undefined;
+  };
+  const newFrames = [
+    { type: "user_partial", text: "what's on my" },
+    { type: "speak_text", turn_id: "t1", text: "Two things." },
+    { type: "activity", turn_id: "t1", label: "Searching memory…" },
+  ];
+
+  test("the new parser reads them", () => {
+    for (const f of newFrames) expect(parseServerMessage(JSON.stringify(f))).toEqual(f as never);
+  });
+
+  test("the previous schema ignores them without throwing", () => {
+    for (const f of newFrames) expect(() => oldParse(JSON.stringify(f))).not.toThrow();
+    for (const f of newFrames) expect(oldParse(JSON.stringify(f))).toBeUndefined();
+  });
+
+  test("every old frame still parses the same with the new schema", () => {
+    const old = [
+      { type: "voice_state", state: "listening" },
+      { type: "user_turn", turn_id: "t", text: "hi", lang: "en" },
+      { type: "turn_retracted", turn_id: "t" },
+      { type: "barge_in" },
+      { type: "speak_started", turn_id: "t", lang: "uk" },
+      { type: "speak_done", turn_id: "t" },
+      { type: "voice_error", code: "tts_failed", message: "m" },
+    ];
+    for (const f of old) expect(parseServerMessage(JSON.stringify(f))).toEqual(oldParse(JSON.stringify(f)));
+  });
+
+  test("oversized caption text is rejected", () => {
+    expect(parseServerMessage(JSON.stringify({ type: "user_partial", text: "x".repeat(4_001) }))).toBeUndefined();
   });
 });

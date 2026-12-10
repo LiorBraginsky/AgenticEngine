@@ -115,7 +115,7 @@ test("no channel: headless claude asks permission → Engine asks aloud → spok
   speak();
   const bt = await find("bridge_turn");
   expect(bt.text).toMatch(/fake transcript \d+ samples/);
-  await saidText((t) => t === "Claude Code wants to run the command git push.");
+  await saidText((t) => t === "Claude Code wants to run the command git space push.");
   await heard((t) => t === "Say yes or no.");
   // Turn 2 is the answer, not a message to Claude; "fake transcript…" is not a clear yes.
   speak();

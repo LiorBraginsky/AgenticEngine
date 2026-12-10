@@ -28,13 +28,13 @@ say "yes" or "no" instead.
   `description`, `timeout` quiet), Edit / MultiEdit / Write / NotebookEdit (the path said; the
   new content quiet: accepted risk). The question is "Claude Code wants to run the command
   <command>." or "… to edit|write the file <path> in the project | <absolute path>, outside the
-  project folder." The said part must be at most 160 characters of plain text (letters, digits,
-  single spaces, `- / . = : , @ + %`: no newline, tab, quote, pipe, chain, redirect, `$`, backtick,
-  underscore), the input must parse in full (a cut input is denied), and the voice path's sentence
+  project folder." The raw value must be at most 160 characters in the grammar below (so no
+  newline, tab, quote, pipe, chain, redirect, `$`, backtick, `= : , @ + %`), the input must parse
+  in full (a cut input is denied), and the voice path's sentence
   splitter and markdown stripping must leave the sentence unchanged and whole. Commands must fit a
   small grammar where every token sounds unique (lowercase words; "/" and "." inside a token;
-  flags "-x" / "--word" said "flag x" / "double flag word"; no uppercase, no dash inside a word, no
-  words like "dash"/"slash"/"dot"/"flag"). Punctuation is
+  flags "-x" / "--word" said "flag x" / "double flag word"; arguments separated by the spoken word
+  "space"; no uppercase, no dash inside a word, no words like "dash"/"slash"/"dot"/"flag"/"space"). Punctuation is
   spelled out ("rm dash rf slash tmp", "src slash main dot ts"), so every character that runs is
   heard. Paths with `.`/`..` segments and writes to .claude/, .git/, .mcp.json, .vscode/, .husky/,
   `*rc` files or shell profiles are denied. Otherwise the

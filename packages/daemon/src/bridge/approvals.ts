@@ -32,16 +32,18 @@ const TOOL_NAME = /^[A-Za-z0-9_-]{1,100}$/;
 /**
  * A shell command is voice-approvable only in a small grammar where every token sounds unique:
  * lowercase words of letters and digits, joined inside a token only by "/" or "." (said "slash",
- * "dot"), and flags "-x" / "--word" said "flag x" / "double flag word". No uppercase (case is not
- * heard: -D vs -d), no dash inside a word (build-delete vs build -delete), no punctuation at a
- * token's edge, no word that sounds like the spelled punctuation, single spaces only.
+ * "dot"), and flags "-x" / "--word" said "flag x" / "double flag word"; arguments are separated by
+ * the word "space". No uppercase (case is not heard: -D vs -d), no dash inside a word
+ * (build-delete vs build -delete), no punctuation at a token's edge, no word that sounds like
+ * the spelled punctuation or the separator, single spaces only. The spoken text is then a
+ * one-to-one encoding of the command (tested by decoding it back).
  */
 const COMMAND_WORD = /^[a-z0-9]+(?:[/.][a-z0-9]+)*$/;
 const COMMAND_FLAG = /^(--?)([a-z0-9]+)$/;
 /** A path: absolute, components of letters/digits joined by . _ - (an optional leading dot). */
 const PATH_COMPONENT = /^\.?[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$/;
 /** Words that would sound like spelled punctuation or a flag. */
-const RESERVED_WORDS = new Set(["dash", "slash", "dot", "underscore", "flag", "double"]);
+const RESERVED_WORDS = new Set(["dash", "slash", "dot", "underscore", "flag", "double", "space"]);
 
 /**
  * Tools that may be approved by voice, and which input keys each may carry. A key's role:
@@ -85,10 +87,11 @@ export function speakCommand(command: string): string | undefined {
     } else if (COMMAND_WORD.test(token) && !pieces(token).some((p) => RESERVED_WORDS.has(p))) out.push(spellOut(token));
     else return undefined;
   }
-  return out.join(" ");
+  // The boundary between arguments is said too: "rm -rf src2" and "rm -rf src 2" must differ.
+  return out.join(" space ");
 }
 
-/** The spoken form of an absolute path, or undefined. */
+/** True when an absolute path can be said unambiguously (spellOut). */
 function speakablePath(path: string): boolean {
   const parts = path.split("/");
   if (parts[0] !== "" || parts.length < 2) return false;

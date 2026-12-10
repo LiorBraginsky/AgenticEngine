@@ -264,6 +264,10 @@ export function startDaemon(
   });
   // While a permission question waits for the user's answer, Claude's words are not spoken: the
   // model must not talk right before the user's "yes" (spec claude-code-voice-approvals).
+  const voiceApprovals: VoiceApprovals = new VoiceApprovals({
+    speak: (text, o) => voiceHub.announce(text, o),
+    folder: (): string | undefined => headless.workingFolder,
+  });
   const claudeSays = (text: string): AnnounceResult => quietWhileAsking(voiceApprovals, (t) => voiceHub.announce(t))(text);
   claudeCodeBridge.setSink(claudeSays);
   claudeCodeBridge.onChange(() => voiceHub.bridgeChanged());
@@ -275,10 +279,6 @@ export function startDaemon(
     env,
     speak: (text) => void claudeSays(text),
     approvalConfig: (): string | undefined => writeApproveMcpConfig(approvalHost),
-  });
-  const voiceApprovals: VoiceApprovals = new VoiceApprovals({
-    speak: (text, o) => voiceHub.announce(text, o),
-    folder: (): string | undefined => headless.workingFolder,
   });
   const approvalHost: ApprovalHost = new ApprovalHost({ dataDir, ask: (tool, input, signal): Promise<Decision> => voiceApprovals.ask(tool, input, signal) });
   claudeCodeBridge.setAnswerTaker((text, startedAt) => voiceApprovals.answer(text, startedAt));

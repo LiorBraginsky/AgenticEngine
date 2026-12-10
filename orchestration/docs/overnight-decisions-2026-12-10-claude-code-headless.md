@@ -83,6 +83,11 @@ telling Claude which commands can be voice-approved. Paths: absolute, components
 joined by . _ - (said as words). Claude's words are not spoken while a question waits
 (quietWhileAsking, unit-tested).
 
+Sixth re-review (1 blocker, fixed): argument boundaries were not heard ("rm -rf src2" vs
+"rm -rf src 2") → arguments are separated by the spoken word "space" (reserved); a property test
+decodes the spoken text back to the command (one-to-one). Paths keep case (APFS is
+case-insensitive by default; logged).
+
 More accepted risks: file tools say the path, not the new content (a write outside the project
 is named as such). Underscores and quotes make a request not voice-approvable (denied). the agent (same user) can read the MCP config secret and make Engine speak a
 fake question or hold the single question slot; it cannot answer. Speaker echo of "Say yes or no"

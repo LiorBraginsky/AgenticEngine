@@ -23,10 +23,14 @@ test("parseYesNo: a yes must be the whole short answer; any no-word without a ye
 });
 
 test("speakCommand: every token sounds unique, or the command is refused", () => {
-  expect(speakCommand("git push origin main")).toBe("git push origin main");
-  expect(speakCommand("rm -rf src/cache")).toBe("rm flag rf src slash cache");
-  expect(speakCommand("git push --force")).toBe("git push double flag force");
-  expect(speakCommand("cat notes.md")).toBe("cat notes dot md");
+  expect(speakCommand("git push origin main")).toBe("git space push space origin space main");
+  expect(speakCommand("rm -rf src/cache")).toBe("rm space flag rf space src slash cache");
+  expect(speakCommand("git push --force")).toBe("git space push space double flag force");
+  expect(speakCommand("cat notes.md")).toBe("cat space notes dot md");
+  // Argument boundaries are heard.
+  expect(speakCommand("rm -rf src2")).not.toBe(speakCommand("rm -rf src 2"));
+  expect(speakCommand("rm -rf testdata")).not.toBe(speakCommand("rm -rf test data"));
+  expect(speakCommand("rm -rf x")).not.toBe(speakCommand("rm -r f x"));
   for (const command of [
     "rm -r src dash old", // a word that sounds like spelled punctuation
     "rm notes dot txt",
@@ -40,6 +44,8 @@ test("speakCommand: every token sounds unique, or the command is refused", () =>
     "curl https://x", // other punctuation
     "git -c core.pager=sh log",
     "rm -flag x",
+    "rm --dash x",
+    "rm space x", // the separator word
     "a  b",
     " ls",
   ]) {
@@ -48,10 +54,37 @@ test("speakCommand: every token sounds unique, or the command is refused", () =>
   }
 });
 
+test("speakCommand is one-to-one: decoding the spoken words gives back the command (property)", () => {
+  const decode = (spoken: string): string =>
+    spoken
+      .split(" space ")
+      .map((tok) => {
+        const words = tok.split(" ");
+        if (words[0] === "double" && words[1] === "flag") return `--${words.slice(2).join("")}`;
+        if (words[0] === "flag") return `-${words.slice(1).join("")}`;
+        return words.map((w) => ({ slash: "/", dot: "." })[w] ?? w).join("");
+      })
+      .join(" ");
+  const alphabet = ["a", "b", "rf", "2", "src", "x1", "-", "--", "/", ".", " "];
+  let seed = 7;
+  const rand = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % n);
+  let checked = 0;
+  for (let i = 0; i < 20000; i++) {
+    let cmd = "";
+    const len = 1 + rand(8);
+    for (let j = 0; j < len; j++) cmd += alphabet[rand(alphabet.length)];
+    const spoken = speakCommand(cmd);
+    if (spoken === undefined) continue;
+    checked++;
+    expect(decode(spoken)).toBe(cmd);
+  }
+  expect(checked).toBeGreaterThan(500);
+});
+
 test("describeRequest: plain commands and paths are said verbatim; anything speech would change is refused", () => {
   expect(describeRequest("Bash", JSON.stringify({ command: "git push origin main", description: "Push", timeout: 60000 }))).toEqual({
     ok: true,
-    text: "Claude Code wants to run the command git push origin main.",
+    text: "Claude Code wants to run the command git space push space origin space main.",
   });
   expect(describeRequest("Edit", JSON.stringify({ file_path: "/Users/u/app/src/main.ts", old_string: "a", new_string: "b" }), "/Users/u/app")).toEqual({
     ok: true,
@@ -81,7 +114,7 @@ test("describeRequest: plain commands and paths are said verbatim; anything spee
   expect(refused("Bash", { command: "ls", run_in_background: true })).toBe(false);
   // Paths: no . or .. segments; files that change the agent's own rights or the shell are never voice-approved.
   expect(refused("Bash", { command: "ｌs" })).toBe(false); // ASCII only (no lookalikes)
-  for (const file_path of ["/Users/u/app/.GIT/hooks/pre-commit", "/Users/u/app/.Claude/settings.json", "/Users/u/app/.MCP.json", "/Users/u/.ssh/authorized_keys", "/Users/u/app/../../.zshrc", "/Users/u/app/./x", "/Users/u/app/.claude/settings.json", "/Users/u/app/.git/hooks/pre-commit", "/Users/u/app/.mcp.json", "/Users/u/.zshrc", "/Users/u/.bash_profile"]) {
+  for (const file_path of ["/p/Dot.md", "/p/my-space.md", "/Users/u/app/.GIT/hooks/pre-commit", "/Users/u/app/.Claude/settings.json", "/Users/u/app/.MCP.json", "/Users/u/.ssh/authorized_keys", "/Users/u/app/../../.zshrc", "/Users/u/app/./x", "/Users/u/app/.claude/settings.json", "/Users/u/app/.git/hooks/pre-commit", "/Users/u/app/.mcp.json", "/Users/u/.zshrc", "/Users/u/.bash_profile"]) {
     expect(refused("Write", { file_path, content: "x" })).toBe(false);
   }
   expect(refused("Bash", '{"command":"ls"')).toBe(false); // cut input does not parse
@@ -106,7 +139,7 @@ describe("VoiceApprovals", () => {
   test("the question is said alone; only a turn begun after it was heard answers; yes allows", async () => {
     const { approvals, said, heard } = setup();
     const d = approvals.ask("Bash", push);
-    expect(said[0]!.text).toBe("Claude Code wants to run the command git push. Say yes or no.");
+    expect(said[0]!.text).toBe("Claude Code wants to run the command git space push. Say yes or no.");
     expect(said[0]!.opts.exclusive).toBe(true);
     // Said before the question finished: swallowed, never an answer, never sent to Claude.
     expect(approvals.answer("yes", 50)).toBe(true);
@@ -191,7 +224,7 @@ test("quietWhileAsking: Claude's words are not spoken while a question waits", a
   approvals.cancel();
   await d;
   expect(claudeSays("After.")).toEqual({ spoken: true });
-  expect(said).toEqual(["Before.", "Claude Code wants to run the command git push. Say yes or no.", "After."]);
+  expect(said).toEqual(["Before.", "Claude Code wants to run the command git space push. Say yes or no.", "After."]);
 });
 
 describe("engine_approve server", () => {

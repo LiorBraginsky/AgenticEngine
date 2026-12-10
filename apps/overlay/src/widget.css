@@ -268,13 +268,33 @@ html, body {
   padding-top: 40px;
 }
 
+.app-header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: -24px 76px 10px 0; /* sits on the close-button row, clear of × Close */
+  min-width: 0;
+}
+
 .app-title {
   font-size: 13px;
   font-weight: 600;
   color: var(--widget-fg);
-  margin: 0 0 8px;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* Provenance: which connector produced this third-party card. */
+.app-source {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-glass-raised);
+  border: 1px solid var(--ui-border);
+  color: var(--ui-fg-muted);
+  font-size: var(--ui-text-xs);
   white-space: nowrap;
 }
 
@@ -293,8 +313,9 @@ html, body {
   display: block;
   width: 100%;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--ui-radius-md);
   background: #fff;
+  box-shadow: 0 0 0 1px var(--ui-border);
 }
 
 .app-error {

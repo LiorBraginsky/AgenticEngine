@@ -2,7 +2,7 @@
  * Dev-only UI gallery (ui-gallery.html): renders one overlay state with fake data so the
  * look can be checked in a browser and screenshotted without Tauri or the daemon.
  *   ?view=panel&look=orb|ember|bit|voice-only
- *   ?view=widget&state=thinking|working|listening|speaking|attention|answer|conversation|error|onboarding-0..2
+ *   ?view=widget&state=thinking|working|listening|speaking|attention|answer|conversation|app|error|onboarding-0..2
  */
 import { mountPresence } from "./presence/render.js";
 import { BUSY_AFTER_MS, initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
@@ -10,6 +10,7 @@ import type { PresencePref } from "./presence/prefs.js";
 import { renderConversation, type Turn } from "./widgets/conversation.js";
 import { renderStatus } from "./widgets/status.js";
 import { renderOnboarding } from "./onboarding/onboarding.js";
+import { mountApp } from "./apps/app-host.js";
 
 const params = new URLSearchParams(location.search);
 const root = document.getElementById("gallery-root");
@@ -95,6 +96,24 @@ if (params.get("view") === "panel") {
     case "conversation":
       show(undefined);
       renderConversation(content, convo, () => {});
+      break;
+    case "app":
+      show(undefined);
+      mountApp(content, {
+        connector_id: "weather",
+        tool_name: "forecast",
+        title: "Oslo · 3-day forecast",
+        html: "<!doctype html><html><body style='font:14px -apple-system,sans-serif;margin:12px'><b>Oslo</b><p>Thu 2° ☁️ · Fri -1° ❄️ · Sat 3° ⛅</p></body></html>",
+        csp: { connect_domains: [], resource_domains: [] },
+        tool_input: {},
+        tool_result: {},
+      }, {
+        api: { callAppTool: async () => ({ ok: false, error: "gallery" }) as never, openLink: async () => ({ ok: false, error: "gallery" }) as never },
+        onDismiss: () => {},
+        onLayoutChange: () => {},
+        screenHeight: () => 900,
+        prefersDark: () => true,
+      });
       break;
     case "error":
       show(undefined);

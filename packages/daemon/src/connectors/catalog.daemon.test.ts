@@ -22,7 +22,7 @@ import { TokenStore } from "../memory/token-store.js";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
 import { CATALOG } from "./catalog.js";
 import { APP_MIME, appFromResource } from "./connector-plane.js";
-import { CHECKLIST_URI, ENGINE_EXAMPLES_SERVER_PATH, FOCUS_TIMER_URI } from "./examples/engine-examples-server.js";
+import { CHECKLIST_URI, ENGINE_EXAMPLES_SERVER_PATH, FOCUS_TIMER_URI, NOTES_URI, WEATHER_URI } from "./examples/engine-examples-server.js";
 import { ConnectorManager, type ConnectorManagerOpts } from "./manager.js";
 import { createMemoryConnectorSecrets } from "./secrets.js";
 import { ConnectorStore } from "./store.js";
@@ -265,10 +265,14 @@ test("Engine examples: added from the catalog, its apps reach the overlay, and t
     ["focus_timer", "auto", true, true],
     ["checklist", "auto", true, true],
     ["save_checklist", "ask", false, true],
+    ["notes", "auto", true, true],
+    ["add_note", "ask", false, true],
+    ["delete_note", "ask", false, true],
+    ["weather", "auto", true, true],
   ]);
 
   // The ui:// resources are readable, with the MCP App MIME and the shipped HTML.
-  for (const [uri, file] of [[FOCUS_TIMER_URI, "focus-timer.html"], [CHECKLIST_URI, "checklist.html"]] as const) {
+  for (const [uri, file] of [[FOCUS_TIMER_URI, "focus-timer.html"], [CHECKLIST_URI, "checklist.html"], [NOTES_URI, "notes.html"], [WEATHER_URI, "weather.html"]] as const) {
     const read = (await d.manager.readResource("engine-examples", uri)) as { contents: Array<{ mimeType: string }> };
     expect(read.contents[0]!.mimeType).toBe(APP_MIME);
     const app = appFromResource(uri, read);
@@ -285,8 +289,14 @@ test("Engine examples: added from the catalog, its apps reach the overlay, and t
   const csp = buildAppCsp(timer.csp);
   expect(csp).toContain("default-src 'none'");
   expect(csp).not.toContain("https://");
-  // The model was offered the two app tools, never the app-only save tool.
-  expect(d.requests[0]!.tools!.map((t) => t.name)).toEqual(["engine-examples__focus_timer", "engine-examples__checklist"]);
+  // The model was offered the model-visible tools, never the app-only save / delete tools.
+  expect(d.requests[0]!.tools!.map((t) => t.name)).toEqual([
+    "engine-examples__focus_timer",
+    "engine-examples__checklist",
+    "engine-examples__notes",
+    "engine-examples__add_note",
+    "engine-examples__weather",
+  ]);
 
   // Turn 2: checklist → show_app carrying the list id the card saves under.
   const list = await appFromTurn(d, "make me a packing list");

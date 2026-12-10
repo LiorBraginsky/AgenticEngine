@@ -1,0 +1,78 @@
+import { expect, test } from "bun:test";
+import type { OutboxItem } from "./api.js";
+import { MAX_WAIT_MS, POLL_MS, ProactivePoller } from "./poller.js";
+
+const item = (seq: number): OutboxItem => ({
+  id: `11111111-1111-4111-8111-${String(seq).padStart(12, "0")}`,
+  seq,
+  createdAt: "2026-12-10T12:00:00.000Z",
+  text: `item ${seq}`,
+  trigger: { kind: "reminder", label: "r" },
+  state: "card",
+  canSay: false,
+  why: "w",
+});
+
+function setup(replies: { epoch: string; items: OutboxItem[] }[]) {
+  const urls: string[] = [];
+  const auths: (string | null)[] = [];
+  let free = true;
+  let now = 0;
+  const shown: number[] = [];
+  const timers: { fn: () => void; ms: number }[] = [];
+  const poller = new ProactivePoller({
+    api: {
+      baseUrl: "http://127.0.0.1:7777",
+      token: "tok",
+      fetchFn: async (u, init) => {
+        urls.push(u);
+        auths.push(new Headers(init?.headers).get("authorization"));
+        return Response.json(replies.shift() ?? { epoch: "e1", items: [] });
+      },
+    },
+    canShow: () => free,
+    show: (i) => shown.push(i.seq),
+    now: () => now,
+    setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
+    clearTimer: () => {},
+  });
+  return { poller, urls, auths, shown, timers, setFree: (v: boolean) => { free = v; }, setNow: (v: number) => { now = v; } };
+}
+
+test("follows the cursor, sends the token only as a header, re-arms every POLL_MS", async () => {
+  const t = setup([{ epoch: "e1", items: [item(1), item(2)] }, { epoch: "e1", items: [item(3)] }]);
+  await t.poller.tick();
+  expect(t.urls[0]).toBe("http://127.0.0.1:7777/proactive?after=0");
+  expect(t.urls[0]).not.toContain("tok");
+  expect(t.auths[0]).toBe("Bearer tok");
+  expect(t.shown).toEqual([1]); // one card at a time; 2 waits
+  t.poller.drain();
+  expect(t.shown).toEqual([1, 2]);
+  await t.poller.tick();
+  expect(t.urls[1]).toBe("http://127.0.0.1:7777/proactive?after=2&epoch=e1");
+  expect(t.shown).toEqual([1, 2, 3]);
+  t.poller.start();
+  await new Promise<void>((r) => setTimeout(r, 0));
+  expect(t.timers.at(-1)?.ms).toBe(POLL_MS);
+  t.poller.stop();
+});
+
+test("waits while a turn is on screen; drops what waited too long", async () => {
+  const t = setup([{ epoch: "e1", items: [item(1)] }]);
+  t.setFree(false);
+  await t.poller.tick();
+  expect(t.shown).toEqual([]);
+  t.setNow(MAX_WAIT_MS + 1);
+  t.setFree(true);
+  t.poller.drain();
+  expect(t.shown).toEqual([]);
+});
+
+test("a restarted daemon (new epoch) resets the cursor; odd replies are ignored", async () => {
+  const t = setup([{ epoch: "e1", items: [item(5)] }, { epoch: "e2", items: [item(1)] }, { epoch: "e2", items: [{ ...item(2), id: "not-a-uuid" }] }]);
+  await t.poller.tick();
+  await t.poller.tick();
+  expect(t.shown).toEqual([5, 1]);
+  await t.poller.tick();
+  expect(t.shown).toEqual([5, 1]);
+});

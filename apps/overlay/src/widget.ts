@@ -40,6 +40,10 @@ import { EV_USAGE_CHOSEN, parseUsage } from "./onboarding/usage.js";
 import { loadSettings } from "./settings/api.js";
 import { backoffCeilingMs } from "./ws/backoff.js";
 import { DEFAULT_USAGE } from "./settings/types.js";
+import { OutboxItem, postCardEvent } from "./proactive/api.js";
+import { renderProactiveCard } from "./proactive/card.js";
+import { startProactiveAction } from "./proactive/actions.js";
+import { EV_PROACTIVE_CLOSED, EV_PROACTIVE_OPEN, EV_PROACTIVE_SUBMIT, EV_SHOW_PROACTIVE } from "./proactive/events.js";
 
 // Event channel names — shared contract between main.ts and widget.ts.
 // (Intra-app only; NOT part of the frozen wire protocol.)
@@ -57,7 +61,7 @@ const EV_SHOW_APP = "show-app";          // main → widget : { app } (display-o
 // Status modes (loader, error, timeout, cancelled) are timed — they are NOT
 // human-dismissed via Escape (that would require the user to hunt for Escape
 // while the card auto-dismisses anyway).
-let currentMode: Exclude<RenderMode, "confirmation"> | "onboarding" | undefined;
+let currentMode: Exclude<RenderMode, "confirmation"> | "onboarding" | "proactive" | undefined;
 
 // The live MCP App (iframe + bridge), if any. Owned by the mounted content's teardown (below),
 // so it is destroyed whenever anything else renders and on dismiss: a hidden widget never keeps
@@ -367,6 +371,42 @@ void listen<unknown>(EV_SHOW_APP, (event) => {
   });
 });
 
+// Speak-first card (spec proactivity-speak-first). Shown only when main saw the window free; a
+// turn that starts meanwhile draws over it (the teardown tells main the card is gone).
+/** × / Escape / Mute / Never / its action: the card is done. */
+function closeProactive(): void {
+  if (currentMode !== "proactive") return;
+  clearContent();
+  currentMode = undefined;
+  content.replaceChildren();
+  presenceEvent({ type: "settled" });
+}
+void listen<unknown>(EV_SHOW_PROACTIVE, (event) => {
+  const parsed = OutboxItem.safeParse((event.payload as { item?: unknown } | null)?.item);
+  if (!parsed.success) {
+    void emitTo("main", EV_PROACTIVE_CLOSED, {});
+    return;
+  }
+  const item = parsed.data;
+  finishOnboardingIfOpen();
+  render("proactive", () => {
+    renderProactiveCard(content, item, {
+      event: async (ev) => postCardEvent(await connectorsDeps(), item.id, ev),
+      action: async (a) =>
+        startProactiveAction(a, await connectorsDeps(), {
+          submitText: (text) => void emitTo("main", EV_PROACTIVE_SUBMIT, { text }),
+          openCommitments: () => void emitTo("main", EV_PROACTIVE_OPEN, {}),
+        }),
+      close: closeProactive,
+      onLayoutChange: resizeToContent,
+    });
+    presenceEvent({ type: "attention" });
+    return () => {
+      void emitTo("main", EV_PROACTIVE_CLOSED, {});
+    };
+  });
+});
+
 // C2: Escape-to-cancel — document-level keydown listener.
 // Fires once per keypress regardless of which element has focus.
 // Routes to the right dismiss event based on currentMode:
@@ -382,6 +422,10 @@ document.addEventListener("keydown", (e: KeyboardEvent) => {
       dismissApp();
     } else if (currentMode === "picker") {
       void emit(EV_CANCEL);
+    } else if (currentMode === "proactive") {
+      const id = content.querySelector<HTMLElement>("[data-proactive-id]")?.dataset["proactiveId"];
+      if (id !== undefined) void connectorsDeps().then((d) => postCardEvent(d, id, "dismissed"));
+      closeProactive();
     }
     // Status modes are timed auto-dismiss — Escape does nothing (the card goes away on its own).
   }

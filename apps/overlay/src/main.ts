@@ -12,7 +12,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { LogicalPosition } from "@tauri-apps/api/dpi";
-import { currentMonitor } from "@tauri-apps/api/window";
+import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
 import { activeMonitor } from "./lifecycle/active-monitor.js";
 import { logicalWorkArea } from "./voice/quick-voice.js";
 import { emitTo, listen } from "@tauri-apps/api/event";
@@ -44,6 +44,8 @@ import { createSerial } from "./settings/api.js";
 import { applyTheme, icon } from "./ui/ds.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
 import { readEngineAppearance, writeEnginePill } from "./appearance/engine.js";
+import { ProactivePoller } from "./proactive/poller.js";
+import { EV_PROACTIVE_CLOSED, EV_PROACTIVE_OPEN, EV_PROACTIVE_SUBMIT, EV_SHOW_PROACTIVE } from "./proactive/events.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
 // health poll (lib.rs, single source) — independent of this webview and the
@@ -824,4 +826,39 @@ quickRef.current = mountQuickVoice({
       if (stored && gen === appearanceGen) applyAppearance(stored);
     }, () => {/* Engine unreachable: the local copy keeps the place */});
   },
+});
+
+// ---------------------------------------------------------------------------
+// Speak first, with permission (ADR-0022, spec proactivity-speak-first). The daemon decides
+// between a spoken sentence and a silent card; this window polls its outbox and shows the card in
+// the widget window when nothing else is there. The daemon speaks only after this poll picked
+// the item up, so the card (the visual cue) always comes first.
+// ---------------------------------------------------------------------------
+let proactiveShown = false;
+const proactivePoller = new ProactivePoller({
+  api: settingsApi,
+  canShow: () => lastRenderKind === undefined && !inFlight && !proactiveShown,
+  show: (item) => {
+    proactiveShown = true;
+    emitTo(WIDGET_LABEL, EV_SHOW_PROACTIVE, { item }).catch(() => {/* ignore */});
+    showWidgetWindow().catch(() => {/* ignore */});
+  },
+});
+proactivePoller.start();
+// The card closed (×, Mute, Never, its action) or a turn drew over it.
+void listen(EV_PROACTIVE_CLOSED, () => {
+  proactiveShown = false;
+  if (lastRenderKind === undefined) hideWidgetWindow().catch(() => {/* ignore */});
+  proactivePoller.drain();
+});
+// The card's action (a ritual's opening line): an ordinary typed turn, like voice's askBrain.
+void listen<unknown>(EV_PROACTIVE_SUBMIT, (event) => {
+  const text = (event.payload as { text?: unknown } | null)?.text;
+  if (typeof text !== "string" || text.length === 0 || text.length > 4000 || inFlight) return;
+  input.value = text;
+  void submitText(text);
+});
+// "Open" on a commitments card: bring up the palette (the rituals thread fills in the list).
+void listen(EV_PROACTIVE_OPEN, () => {
+  void getCurrentWindow().show().then(() => getCurrentWindow().setFocus()).catch(() => {/* ignore */});
 });

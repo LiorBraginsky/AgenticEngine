@@ -1,0 +1,101 @@
+import { expect, test } from "bun:test";
+import type { CardEvent, OutboxItem } from "./api.js";
+import { renderProactiveCard, type CardHandlers } from "./card.js";
+
+const item = (over: Partial<OutboxItem> = {}): OutboxItem => ({
+  id: "11111111-1111-4111-8111-111111111111",
+  seq: 1,
+  createdAt: "2026-12-10T12:00:00.000Z",
+  text: "Your draft to Dana is ready.",
+  trigger: { kind: "ritual", label: "Evening close" },
+  state: "card",
+  canSay: true,
+  why: "Speak first is set to ask each time. Trigger: Evening close.",
+  ...over,
+});
+
+function harness(reply: "ok" | "voice_off" | "failed" = "ok", actionOk = true) {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const events: CardEvent[] = [];
+  let closed = 0;
+  const actions: unknown[] = [];
+  const h: CardHandlers = {
+    event: async (ev) => { events.push(ev); return reply; },
+    action: async (a) => { actions.push(a); return actionOk; },
+    close: () => { closed++; },
+  };
+  return { host, events, actions, h, closed: () => closed };
+}
+const tick = () => new Promise<void>((r) => setTimeout(r, 0));
+const btn = (host: HTMLElement, key: string) => host.querySelector<HTMLButtonElement>(`[data-proactive="${key}"]`);
+
+test("shows the trigger and the text as plain text, never markup", () => {
+  const t = harness();
+  renderProactiveCard(t.host, item({ text: "<img src=x onerror=alert(1)>" }), t.h);
+  expect(t.host.querySelector(".proactive-text")?.textContent).toBe("<img src=x onerror=alert(1)>");
+  expect(t.host.querySelector("img")).toBeNull();
+  expect(t.host.querySelector(".proactive-kind")?.textContent).toBe("Ritual · Evening close");
+});
+
+test("Why? reveals the reason and tells the daemon; × dismisses and closes", async () => {
+  const t = harness();
+  renderProactiveCard(t.host, item(), t.h);
+  const why = t.host.querySelector<HTMLElement>(".proactive-why");
+  expect(why?.hidden).toBe(true);
+  btn(t.host, "why")?.click();
+  expect(why?.hidden).toBe(false);
+  t.host.querySelector<HTMLButtonElement>(".card-close")?.click();
+  await tick();
+  expect(t.events).toEqual(["why", "dismissed"]);
+  expect(t.closed()).toBe(1);
+});
+
+test("Mute today and Never for this close the card once the daemon saved them", async () => {
+  for (const key of ["mute_today", "never"] as const) {
+    const t = harness();
+    renderProactiveCard(t.host, item(), t.h);
+    btn(t.host, key)?.click();
+    await tick();
+    expect(t.events).toEqual([key]);
+    expect(t.closed()).toBe(1);
+  }
+  const failed = harness("failed");
+  renderProactiveCard(failed.host, item(), failed.h);
+  btn(failed.host, "never")?.click();
+  await tick();
+  expect(failed.closed()).toBe(0);
+  expect(failed.host.querySelector<HTMLElement>(".proactive-note")?.hidden).toBe(false);
+});
+
+test("Say it: shown only when allowed and not yet spoken; voice off says how to hear it", async () => {
+  const off = harness();
+  renderProactiveCard(off.host, item({ canSay: false }), off.h);
+  expect(btn(off.host, "say")).toBeNull();
+  const spoken = harness();
+  renderProactiveCard(spoken.host, item({ state: "spoken" }), spoken.h);
+  expect(btn(spoken.host, "say")).toBeNull();
+  const t = harness("voice_off");
+  renderProactiveCard(t.host, item(), t.h);
+  btn(t.host, "say")?.click();
+  await tick();
+  expect(t.events).toEqual(["say"]);
+  expect(t.host.querySelector(".proactive-note")?.textContent).toBe("Turn voice on to hear it.");
+});
+
+test("the trigger's action: Start runs it and closes; a failure keeps the card", async () => {
+  const t = harness();
+  renderProactiveCard(t.host, item({ action: { kind: "start_ritual", runId: "run-1" } }), t.h);
+  expect(btn(t.host, "action")?.textContent).toContain("Start");
+  btn(t.host, "action")?.click();
+  await tick();
+  expect(t.actions).toEqual([{ kind: "start_ritual", runId: "run-1" }]);
+  expect(t.events).toEqual(["opened"]);
+  expect(t.closed()).toBe(1);
+  const bad = harness("ok", false);
+  renderProactiveCard(bad.host, item({ action: { kind: "open_commitments" } }), bad.h);
+  btn(bad.host, "action")?.click();
+  await tick();
+  expect(bad.closed()).toBe(0);
+  expect(btn(bad.host, "action")?.disabled).toBe(false);
+});

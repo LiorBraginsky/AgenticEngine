@@ -5,6 +5,9 @@
  *   POST /proactive/items/<id>        {event: opened|dismissed|why|mute_today|never|say}
  *   POST /proactive/unmute            clear "mute today"
  *   POST /proactive/restore           {key}: un-silence one trigger
+ *   POST /proactive/offer             a trigger source outside the daemon process (a local tool,
+ *                                     the e2e tests) offers {trigger, text, action?}: same
+ *                                     policy as in-process offers; answers 202 at once
  *
  * Gates, as for /settings (CLAUDE.md): Host is loopback + bound port; an Origin, when present,
  * is on the overlay allowlist; bearer per-install token on every request except the CORS
@@ -14,6 +17,7 @@ import { z } from "zod";
 import { isOriginAllowed } from "../origin.js";
 import type { TokenStore } from "../memory/token-store.js";
 import { CARD_EVENTS, type Proactivity } from "./service.js";
+import type { ProactiveOffer } from "./types.js";
 
 export const PROACTIVE_PATH = "/proactive";
 const MAX_BODY_BYTES = 4 * 1024;
@@ -79,6 +83,15 @@ async function route(req: Request, deps: ProactiveHttpDeps): Promise<Response> {
   const body = await readBody(req);
   if (body === TOO_LARGE) return Response.json({ error: "too_large" }, { status: 413 });
 
+  if (path === `${PROACTIVE_PATH}/offer`) {
+    if (body === undefined) return Response.json({ error: "bad_body" }, { status: 400 });
+    // offer() parses the body itself (zod) and never throws; a speak attempt may take up to 30 s,
+    // so the caller is not kept waiting for it.
+    void p.offer(body as ProactiveOffer).then((d) => {
+      if (d.delivered === "dropped") console.error(`[proactivity] offer over HTTP dropped: ${d.reason}`);
+    });
+    return Response.json({ accepted: true }, { status: 202 });
+  }
   if (path === `${PROACTIVE_PATH}/unmute`) {
     return p.unmute() ? Response.json({ ok: true }) : Response.json({ error: "not_saved" }, { status: 500 });
   }

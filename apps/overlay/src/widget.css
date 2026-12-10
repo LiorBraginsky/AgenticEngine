@@ -432,3 +432,17 @@ html, body {
 
 /* No label (e.g. speaking): a round chip, not an empty pill. */
 #presence-strip:has(.presence:not(.has-label)) { padding: 0 6px; }
+
+/* Speak-first card (spec proactivity-speak-first): what Engine has for you + Why / Mute / Never. */
+.proactive-card { display: flex; flex-direction: column; gap: 8px; }
+.proactive-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.proactive-kind { font: 500 var(--ds-text-small)/1.2 var(--ds-font); color: var(--ds-text-2); }
+.proactive-text { margin: 0; font: 500 var(--ds-text-body)/1.4 var(--ds-font); color: var(--ds-text); }
+.proactive-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.proactive-links { display: flex; gap: 12px; }
+.proactive-link {
+  appearance: none; border: 0; background: none; padding: 0; cursor: pointer;
+  font: 500 var(--ds-text-small)/1.2 var(--ds-font); color: var(--ds-text-2);
+}
+.proactive-link:hover { color: var(--ds-text); text-decoration: underline; }
+.proactive-why, .proactive-note { margin: 0; font: 400 var(--ds-text-small)/1.4 var(--ds-font); color: var(--ds-text-2); }

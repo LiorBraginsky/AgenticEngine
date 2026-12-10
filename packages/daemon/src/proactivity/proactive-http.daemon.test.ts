@@ -84,3 +84,26 @@ test("offer → overlay poll → Never for this → settings.json on disk", asyn
   const after = JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8")) as { proactivity: { silenced: unknown[] } };
   expect(after.proactivity.silenced).toEqual([]);
 });
+
+test("POST /proactive/offer: a local trigger source goes through the same policy", async () => {
+  const bad = await fetch(url("/offer"), { method: "POST", headers: headers(), body: "not json" });
+  expect(bad.status).toBe(400);
+  const noToken = await fetch(url("/offer"), { method: "POST", body: "{}" });
+  expect(noToken.status).toBe(401);
+  const before = ((await (await fetch(url("?after=0"), { headers: headers() })).json()) as { items: unknown[] }).items.length;
+  const res = await fetch(url("/offer"), {
+    method: "POST",
+    headers: headers(),
+    body: JSON.stringify({ trigger: { kind: "handoff", id: "r-1", label: "Morning prep" }, text: "Your morning notes are ready." }),
+  });
+  expect(res.status).toBe(202);
+  // A dropped offer (bad trigger kind) is accepted at the door but never shown.
+  await fetch(url("/offer"), { method: "POST", headers: headers(), body: JSON.stringify({ trigger: { kind: "wake", id: "x", label: "" }, text: "hi." }) });
+  let items: { text: string; state: string }[] = [];
+  for (let i = 0; i < 50 && items.length <= before; i++) {
+    items = ((await (await fetch(url("?after=0"), { headers: headers() })).json()) as { items: { text: string; state: string }[] }).items;
+    if (items.length <= before) await Bun.sleep(10);
+  }
+  expect(items.length).toBe(before + 1);
+  expect(items.at(-1)).toMatchObject({ text: "Your morning notes are ready.", state: "card" });
+});

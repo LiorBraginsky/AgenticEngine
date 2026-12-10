@@ -12,7 +12,7 @@ function mount(draft: EngineSettings, notes: UiState["hotkeyNotes"] = {}) {
   const edits: EngineSettings[] = [];
   const cb: Callbacks = {
     edit: (m) => { const d = structuredClone(draft); m(d); edits.push(d); },
-    undo: () => undefined, copy: () => undefined, storeKey: () => undefined,
+    undo: () => undefined, discard: () => undefined, copy: () => undefined, storeKey: () => undefined,
   };
   host = document.createElement("div");
   document.body.appendChild(host);

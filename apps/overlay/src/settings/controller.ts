@@ -71,6 +71,8 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
   let chain: Promise<void> | null = null;
   /** The next save was asked for by Undo: it shows "Undone" and adds no undo entry. */
   let nextIsUndo = false;
+  /** Bumped when a save starts and ends: a focus reload whose GET overlapped one is stale. */
+  let saveGen = 0;
 
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
   const isDirty = (): boolean => view !== null && draft !== null && !same(view.settings, draft);
@@ -108,11 +110,28 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       if (!draft) return;
       mutate(draft);
       ui.dirty = isDirty();
+      // Changed back to what is stored: a rejected save's problem no longer applies.
+      if (!ui.dirty && (ui.issues.length || ui.toast?.kind === "error")) {
+        ui.issues = [];
+        showToast(null);
+        if (!rerender) updateToast(deps.root, ui, cb);
+      }
       if (rerender) paint();
       if (ui.dirty) schedule(rerender ? SAVE_DELAY_CHOICE_MS : SAVE_DELAY_TYPING_MS);
     },
     undo(): void {
       undo();
+    },
+    discard(): void {
+      // Throw away an edit the engine rejected: back to the stored settings.
+      if (!view || ui.saving) return;
+      if (saveTimer !== null) timers.clear(saveTimer);
+      saveTimer = null;
+      draft = structuredClone(view.settings);
+      ui.dirty = false;
+      ui.issues = [];
+      showToast(null);
+      paint();
     },
     storeKey(name: string, provider: string, value: string): void {
       void doStoreKey(name, provider, value);
@@ -165,6 +184,17 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     const undoing = nextIsUndo;
     nextIsUndo = false;
     ui.saving = true;
+    saveGen++;
+    try {
+      return await saveOnceInner(undoing);
+    } finally {
+      ui.saving = false;
+      saveGen++;
+    }
+  }
+
+  async function saveOnceInner(undoing: boolean): Promise<boolean> {
+    if (!draft || !view) return false;
     const base = view.settings;
     const sent = structuredClone(draft);
     // Send only the user's edits on top of the latest server copy (see merge.ts), so a change
@@ -213,7 +243,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       draft = typedMeanwhile && draft ? mergeEdits(sent, draft, toSave) : toSave;
       ui.dirty = isDirty();
       ui.issues = r.issues;
-      showToast({ kind: "error", text: "Not saved. Fix the problem below." });
+      showToast({ kind: "error", text: "Not saved. Fix the problem below, or discard the change.", discard: true });
       paint();
       return false;
     }
@@ -260,12 +290,16 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       if (ui.dirty && !ui.saving && saveTimer === null && ui.issues.length === 0) await startSave();
       return;
     }
+    const gen = saveGen;
     const r = await loadSettings(deps.api);
-    // An edit or save may have started while the GET was in flight.
-    if (ui.dirty || ui.saving || saveTimer !== null) return;
+    // An edit or save may have started (or even finished) while the GET was in flight: then
+    // this reply may predate it, and the form keeps what it has.
+    if (ui.dirty || ui.saving || saveTimer !== null || gen !== saveGen) return;
     if (r.kind === "ok") {
       view = r.view;
       draft = structuredClone(r.view.settings);
+      ui.issues = [];
+      if (ui.toast?.kind === "error") showToast(null);
       setConn("connected");
     } else {
       setConn(r.kind);

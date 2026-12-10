@@ -47,7 +47,7 @@ async function main(): Promise<void> {
   const noToken = (): void => {
     showConn("no-token");
     render(root, null, null, { conn: "no-token", saving: false, dirty: false, issues: [], toast: null, keyNotes: {}, hotkeyNotes: {} }, {
-      edit: () => undefined, undo: () => undefined, copy: () => undefined, storeKey: () => undefined,
+      edit: () => undefined, undo: () => undefined, discard: () => undefined, copy: () => undefined, storeKey: () => undefined,
     });
   };
   let token: string;

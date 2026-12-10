@@ -427,3 +427,54 @@ test("the Voice section turns voice conversation on in the draft (off by default
   change(r, "voice-enabled", "off");
   expect(c.draft()!.voice.enabled).toBe(false);
 });
+
+test("a focus reload whose GET left before a save does not put the old copy back (review)", async () => {
+  let server = sampleView();
+  let releaseSlowGet: (() => void) | null = null;
+  let slowNext = false;
+  const fetchFn = (_url: string, init?: RequestInit): Promise<Response> => {
+    if (init?.method === "PUT") {
+      server = { ...server, settings: JSON.parse(String(init.body)) as EngineSettings };
+      return Promise.resolve(new Response(JSON.stringify(server), { status: 200 }));
+    }
+    const snapshot = JSON.stringify(server);
+    if (slowNext) {
+      slowNext = false;
+      return new Promise((res) => { releaseSlowGet = () => res(new Response(snapshot, { status: 200 })); });
+    }
+    return Promise.resolve(new Response(snapshot, { status: 200 }));
+  };
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root, timers: fakeTimers() });
+  await c.load();
+  slowNext = true;
+  const reload = c.load(); // the window regains focus; its GET is slow
+  change(root, "replyLanguage", "uk");
+  await c.flush(); // the whole save runs while that GET is out
+  releaseSlowGet!();
+  await reload;
+  expect(server.settings.voice.replyLanguage).toBe("uk");
+  expect(c.draft()!.voice.replyLanguage).toBe("uk");
+});
+
+test("a rejected edit: changing the field back clears the problem; Discard throws the edit away (review)", async () => {
+  const bad = setup({ putStatus: 400, putIssues: ["nope"] });
+  root = bad.root;
+  await bad.c.load();
+  change(bad.root, "agent", "llm");
+  await bad.c.flush();
+  expect(bad.root.querySelector("[data-issues]")).not.toBeNull();
+  change(bad.root, "agent", "default");
+  expect(bad.root.querySelector("[data-issues]")).toBeNull();
+  expect(toastText(bad.root)).not.toContain("Not saved");
+
+  change(bad.root, "agent", "mock");
+  await bad.c.flush();
+  expect(toastText(bad.root)).toContain("Not saved");
+  q<HTMLButtonElement>(bad.root, "[data-toast] [data-action=discard]").click();
+  expect(bad.c.draft()!.agent).toBe("default");
+  expect(bad.root.querySelector("[data-issues]")).toBeNull();
+  await bad.c.load(); // clean again: a focus reload loads normally
+  expect(bad.puts).toHaveLength(2);
+});

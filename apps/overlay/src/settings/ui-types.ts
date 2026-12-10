@@ -9,7 +9,7 @@ export interface UiState {
   /** Problems the engine reported for the last save. */
   issues: string[];
   /** The autosave toast: "Saved · Undo", "Undone", or why a change was not saved. */
-  toast: { kind: "saved" | "undone" | "error"; text: string } | null;
+  toast: { kind: "saved" | "undone" | "error"; text: string; discard?: boolean } | null;
   /** Per key name: the result of the last "Save key". */
   keyNotes: Record<string, string>;
   /** Per hotkey: why the app could not take it (another app owns it, …). Absent = in use. */
@@ -24,6 +24,8 @@ export interface Callbacks {
   edit(mutate: (draft: EngineSettings) => void, rerender?: boolean): void;
   /** Undo the last saved change (the toast's Undo, ⌘Z). */
   undo(): void;
+  /** Throw away an edit the engine rejected (the error toast's Discard). */
+  discard(): void;
   copy(text: string): void;
   /** Store a key in the Keychain; the input is cleared whatever the outcome. */
   storeKey(name: string, provider: string, value: string): void;

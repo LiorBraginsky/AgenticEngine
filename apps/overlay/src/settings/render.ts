@@ -55,6 +55,11 @@ function toast(ui: UiState, cb: Callbacks): HTMLElement {
       undo.addEventListener("click", () => cb.undo());
       box.appendChild(undo);
     }
+    if (t.discard) {
+      const discard = h("button", { className: "st-toast-undo", text: "Discard", attrs: { type: "button", "data-action": "discard" } });
+      discard.addEventListener("click", () => cb.discard());
+      box.appendChild(discard);
+    }
   }
   if (ui.issues.length) {
     box.appendChild(h("ul", { className: "issues", attrs: { "data-issues": "" } }, ui.issues.map((i) => h("li", { text: i }))));

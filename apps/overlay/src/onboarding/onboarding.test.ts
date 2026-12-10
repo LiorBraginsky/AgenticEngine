@@ -61,3 +61,15 @@ test("onRender fires after every step change so the window can be resized", () =
   click(host, ".ob-back");
   expect(renders).toBe(4);
 });
+
+test("setPref from outside updates the shown pick and what Start saves", () => {
+  const host = makeHost();
+  let done: PresencePref | undefined;
+  const h = renderOnboarding(host, DEFAULT_PRESENCE, { onDone: (p) => { done = p; } });
+  click(host, ".ob-next");
+  h.setPref({ mode: "character", character: "bit" });
+  expect(host.querySelector('.ob-choice[data-choice="bit"]')!.getAttribute("aria-checked")).toBe("true");
+  expect(host.querySelector(".onboarding-card")!.getAttribute("data-step")).toBe("1");
+  click(host, ".ob-skip");
+  expect(done).toEqual({ mode: "character", character: "bit" });
+});

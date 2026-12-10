@@ -58,6 +58,9 @@ export function keychainItem(account: string, opts: KeychainItemOpts = {}): Keyc
   };
 }
 
+/** Write refused because the current header could not be read (it may point at either bank). */
+export const KEYCHAIN_NOT_READABLE = "Keychain record not readable; not overwriting it";
+
 const HEADER = /^v1\.([0-9a-f]{16})\.([ab])\.(\d{1,2})$/;
 
 /** A value of any length over a header item plus chunk items (see the file comment). */
@@ -65,13 +68,19 @@ export function chunkedKeychainItem(account: string, opts: KeychainItemOpts = {}
   const header = keychainItem(account, opts);
   const part = (bank: string, i: number) => keychainItem(`${account}_${bank}${i}`, opts);
 
-  function readHeader(): { ok: true; gen: string; bank: "a" | "b"; n: number } | { ok: false; reason: "missing" | "unreadable" } {
-    const h = header.read();
-    if (!h.ok) return h;
-    const m = HEADER.exec(h.value);
+  type Header = { ok: true; gen: string; bank: "a" | "b"; n: number } | { ok: false; reason: "missing" | "unreadable" };
+
+  /** Damaged header contents read as "unreadable" too (the record is unusable either way). */
+  function parseHeader(value: string): Header {
+    const m = HEADER.exec(value);
     const n = m ? Number(m[3]) : 0;
     if (!m || n < 1 || n > MAX_CHUNKS) return { ok: false, reason: "unreadable" };
     return { ok: true, gen: m[1]!, bank: m[2] as "a" | "b", n };
+  }
+
+  function readHeader(): Header {
+    const h = header.read();
+    return h.ok ? parseHeader(h.value) : h;
   }
 
   return {
@@ -91,11 +100,12 @@ export function chunkedKeychainItem(account: string, opts: KeychainItemOpts = {}
       if (n > MAX_CHUNKS) return { ok: false, detail: "value too large for the Keychain record" };
       // A header the Keychain refused to read may point at either bank: writing could overwrite
       // the live one in place, so refuse. Missing or damaged contents: start at bank a.
+      // One read decides the bank: a second read could be refused and pass for damaged contents.
       const raw = header.read();
       if (!raw.ok && raw.reason === "unreadable") {
-        return { ok: false, detail: "Keychain record not readable; not overwriting it" };
+        return { ok: false, detail: KEYCHAIN_NOT_READABLE };
       }
-      const current = readHeader();
+      const current: Header = raw.ok ? parseHeader(raw.value) : raw;
       const bank = current.ok && current.bank === "a" ? "b" : "a";
       const gen = randomBytes(8).toString("hex");
       for (let i = 0; i < n; i++) {

@@ -45,4 +45,13 @@ export class ConsolidationHook {
     // Phase 2: fire the handler ONCE (ONE code path runs the projection)
     await this.handler(threadIds, triggerThreadId ?? threadIds[0]!);
   }
+
+  /**
+   * Distill these threads WITHOUT dismissing them (idle consolidation): statuses stay as they
+   * are, so an active thread keeps talking. Same handler as dismiss (incremental, idempotent).
+   */
+  async consolidate(threadIds: string[]): Promise<void> {
+    if (threadIds.length === 0) return;
+    await this.handler(threadIds, threadIds[0]!);
+  }
 }

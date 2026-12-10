@@ -50,3 +50,12 @@ test("resolveOrtWasmDir: an unresolvable package is null, not a throw (compiled 
     err.mockRestore();
   }
 });
+
+// Memory audit 2026-12-10: the packaged app downloads the model on first start; only the pinned
+// bytes may load.
+test("download integrity: wrong bytes or an unknown file are refused", async () => {
+  const { assertPinnedSha256, FILE_SHA256 } = await import("./local-wasm-embedding-provider.js");
+  expect(Object.keys(FILE_SHA256).sort()).toEqual(["onnx/model_quantized.onnx", "tokenizer.json"]);
+  expect(() => assertPinnedSha256("tokenizer.json", new TextEncoder().encode("{}"))).toThrow(/integrity/);
+  expect(() => assertPinnedSha256("other.bin", new Uint8Array())).toThrow(/integrity/);
+});

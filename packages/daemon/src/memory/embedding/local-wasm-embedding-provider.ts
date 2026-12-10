@@ -13,8 +13,23 @@ import { XlmRobertaTokenizer } from "./tokenizer.js";
 const MODEL_ID = "Xenova/multilingual-e5-small";
 const MODEL_DIR_SLUG = "multilingual-e5-small";
 const DIMS = 384;
-const HF_BASE = "https://huggingface.co/Xenova/multilingual-e5-small/resolve/main";
+// Pinned to one commit and checked by SHA-256 (memory audit 2026-12-10): the app now downloads the
+// model on first start, so a moved branch or a tampered file must fail, not load.
+const HF_REVISION = "761b726dd34fb83930e26aab4e9ac3899aa1fa78";
+const HF_BASE = `https://huggingface.co/Xenova/multilingual-e5-small/resolve/${HF_REVISION}`;
 const FILES = { tokenizer: "tokenizer.json", model: "onnx/model_quantized.onnx" };
+/** Exported for tests. SHA-256 of each file at HF_REVISION (the Hub's LFS oids). */
+export const FILE_SHA256: Record<string, string> = {
+  [FILES.tokenizer]: "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+  [FILES.model]: "f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193",
+};
+
+/** Throws when the bytes are not the pinned file (the caller then keeps lexical-only). */
+export function assertPinnedSha256(file: string, bytes: Uint8Array): void {
+  const want = FILE_SHA256[file];
+  const got = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+  if (want === undefined || got !== want) throw new Error(`download integrity check failed for ${file}`);
+}
 const DOC_PREFIX = "passage: "; // e5 corpus-side convention (see the query-prefix note on embed())
 
 /** Configure onnxruntime-web once (module-lifetime, idempotent regardless of how many
@@ -112,11 +127,13 @@ export class LocalWasmEmbeddingProvider implements EmbeddingProvider {
 
   /** Download one file to `.part` then rename — a crash mid-download can never leave a
    *  half-file that a later run misreads as present. */
-  private async downloadOne(url: string, destPath: string): Promise<void> {
+  private async downloadOne(file: string, destPath: string): Promise<void> {
+    const url = `${HF_BASE}/${file}`;
     const partPath = `${destPath}.part`;
     const res = await fetch(url);
     if (!res.ok) throw new Error(`download failed: ${url} (HTTP ${res.status})`);
     const bytes = new Uint8Array(await res.arrayBuffer());
+    assertPinnedSha256(file, bytes);
     writeFileSync(partPath, bytes);
     renameSync(partPath, destPath);
   }
@@ -124,8 +141,8 @@ export class LocalWasmEmbeddingProvider implements EmbeddingProvider {
   private async downloadModelFiles(tokenizerPath: string, modelPath: string): Promise<void> {
     mkdirSync(this.modelDir, { recursive: true });
     mkdirSync(dirname(modelPath), { recursive: true });
-    await this.downloadOne(`${HF_BASE}/${FILES.tokenizer}`, tokenizerPath);
-    await this.downloadOne(`${HF_BASE}/${FILES.model}`, modelPath);
+    await this.downloadOne(FILES.tokenizer, tokenizerPath);
+    await this.downloadOne(FILES.model, modelPath);
   }
 
   /** Lazy load-from-cache-ONLY path used by embed() when warmup() hasn't (yet) run —

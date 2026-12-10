@@ -39,6 +39,20 @@ ADRs 0012, 0013, 0015, 0016, 0017; the code is in `packages/daemon/src/memory/`.
 | Agent tools | `../providers/memory-action-tools.ts`, `memory-action-port.ts` | `memory_remember`, `memory_forget`, `memory_search` for the agent, with hard caps and a visible audit trail ([[adr/0016-agent-memory-action-tools]]). |
 | Memory window | `apps/overlay/src/memory/` | In-app view/edit/forget with provenance, reachable from the tray. |
 
+### When distillation runs
+
+- On **dismiss** (the socket closes: "New conversation", × on the card, app quit).
+- On **idle** (since 2026-12-10): a thread with no new turn for `AGENTIC_MEMORY_IDLE_MS`
+  (default 3 min, `0` = off) is distilled without being dismissed (`idle-consolidation.ts`). The
+  overlay keeps one thread open until "New conversation", so dismiss alone left most talk
+  undistilled. Both paths are incremental and idempotent (watermarks), so they never duplicate.
+
+### Embedding model download
+
+The packaged app sets `AGENTIC_EMBED_AUTODOWNLOAD=1` (sidecar.rs), so the first start downloads
+`multilingual-e5-small` (≈135 MB) from Hugging Face, pinned to one commit and checked by SHA-256.
+Until it is on disk, retrieval is lexical only (BM25). Dev runs still download only on request.
+
 ## 3. Forget semantics ([[adr/0015-intent-based-memory-forget]])
 
 - **Forget a fact:** removes it now and records it so re-distillation does not bring it back

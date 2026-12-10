@@ -1,6 +1,4 @@
 import { parseEnvelope, type Envelope } from "@agentic/protocol";
-import { join } from "node:path";
-import { homedir } from "node:os";
 import { isOriginAllowed } from "./origin.js";
 import { buildInjector } from "./providers/injector.js";
 import type { AgentProvider, ProviderSessionState, ProviderInput, MemoryTurnSlice } from "./providers/provider.js";
@@ -40,10 +38,8 @@ import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPend
 export const DAEMON_HOST = "127.0.0.1"; // loopback only (ADR-0003 p.3)
 export const DAEMON_PORT = 7777;
 
-/** <dataDir>: AGENTIC_DATA_DIR, else ~/.agentic-engine (mirrored by lib.rs read_auth_token). */
-export function resolveDataDir(): string {
-  return Bun.env.AGENTIC_DATA_DIR ?? join(homedir(), ".agentic-engine");
-}
+export { resolveDataDir } from "./data-dir.js";
+import { resolveDataDir } from "./data-dir.js";
 
 /** Keychain status for the settings screen; the value itself never leaves resolveSecret. */
 function keychainStatus(name: ApiKeyName): KeyState {

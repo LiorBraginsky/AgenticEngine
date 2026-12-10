@@ -159,9 +159,6 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
     let mut status = Status::default();
 
     let palette_want = wanted.palette.parse::<Shortcut>().ok().filter(|s| Some(*s) != reserved);
-    if palette_want.is_none() {
-        status.palette = problem(&wanted.palette, "invalid");
-    }
     let mut voice_want = None;
     if wanted.usage.voice() {
         voice_want = wanted.voice.parse::<Shortcut>().ok().filter(|s| Some(*s) != reserved);
@@ -171,6 +168,10 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
     }
     // Voice only with an unusable voice hotkey: want the palette hotkey from the start.
     let palette_on = wanted.usage.palette() || voice_want.is_none();
+    // Report an invalid palette hotkey only when it is meant to be in use.
+    if palette_on && palette_want.is_none() {
+        status.palette = problem(&wanted.palette, "invalid");
+    }
     if palette_on && voice_want.is_some() && voice_want == palette_want {
         // Two hotkeys on one key (only a hand-edited file: the daemon refuses it): the palette wins.
         voice_want = None;
@@ -265,6 +266,14 @@ mod tests {
     fn takes_the_saved_hotkeys() {
         let w = wanted_from_json(Some(r#"{"hotkeys":{"palette":"Alt+K","voice":"Control+Alt+J"}}"#));
         assert_eq!(w, Wanted { palette: "Alt+K".into(), voice: "Control+Alt+J".into(), usage: Usage::Both });
+    }
+
+    /// Producer → consumer: the daemon writes this file (schema.test.ts checks its own output
+    /// equals it), and the shell must read the same mode and keys from it.
+    #[test]
+    fn reads_a_settings_file_the_daemon_wrote() {
+        let w = wanted_from_json(Some(include_str!("../fixtures/settings-daemon-written.json")));
+        assert_eq!(w, Wanted { palette: "Alt+K".into(), voice: "Control+Alt+J".into(), usage: Usage::Voice });
     }
 
     #[test]

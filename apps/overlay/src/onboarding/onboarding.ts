@@ -17,7 +17,8 @@ import { hotkeysFor, USAGE_LABELS } from "./usage.js";
 
 export interface OnboardingResult {
   pref: PresencePref;
-  usage: UsageMode;
+  /** Only when the user picked a mode: skipping or never touching the step changes nothing. */
+  usage?: UsageMode;
 }
 
 export interface OnboardingInit {
@@ -127,7 +128,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   let hotkeys = init.hotkeys ?? DEFAULT_HOTKEYS;
   /** After a radio pick by keyboard, put focus back on the picked radio once redrawn. */
   let refocus: string | undefined;
-  const result = (): OnboardingResult => ({ pref, usage });
+  const result = (): OnboardingResult => (usagePicked ? { pref, usage } : { pref });
 
   const hello = (body: HTMLElement): void => {
     const hero = el("div", "ob-hero");
@@ -253,8 +254,12 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     setSettings(s): void {
       if (s.hotkeys !== undefined) hotkeys = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
       if (s.usage !== undefined && !usagePicked) usage = s.usage;
-      // Only the mode step shows these: other steps pick them up when it is drawn.
-      if (step === 1) draw();
+      // Only the mode step shows these: other steps pick them up when it is drawn. Keep
+      // keyboard focus on the radio that had it.
+      if (step !== 1) return;
+      const focused = host.querySelector<HTMLElement>(".ob-mode:focus");
+      if (focused !== null) refocus = `.ob-mode[data-usage="${usage}"]`;
+      draw();
     },
     result,
   };

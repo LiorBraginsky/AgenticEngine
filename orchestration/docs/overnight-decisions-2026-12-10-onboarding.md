@@ -2,9 +2,13 @@
 
 Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior should check.
 
-- **Lane: light (agent-chosen, per Lior's standing "decide yourself").** Same kind of change as the
-  hotkeys PR (#183): one more additive preference in settings.json, read by the shell. No new
-  capability, endpoint or kind of user data.
+- **Lane: light (agent-chosen, per Lior's standing "decide yourself"); the reviewer flagged it as
+  maybe heavy.** Same kind of change as the hotkeys PR (#183): one more additive preference in
+  settings.json, read by the shell. No new capability, endpoint, Tauri permission or kind of user
+  data. It does flip `voice.enabled`, but only on the user's explicit pick, exactly like the
+  existing Settings → Voice toggle; the macOS microphone prompt is unchanged (first use). The
+  daemon ↔ shell boundary gets the producer → consumer test gate 2 asks for (below). Lior: if
+  you want this re-done on the heavy lane, say so and it gets a spec + pre-mortem.
 - **New setting `usage`: "keyboard" | "voice" | "both", default "both".** Top-level in
   settings.json (daemon schema `USAGE_MODES`). "both" is how the app behaved before, so an older
   file, or a user who skips onboarding, keeps both hotkeys. Additive: the old schema parses the new
@@ -13,14 +17,20 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
   Voice only: only ⌥⇧Space. The user is never left without a hotkey: in voice-only mode, if the
   voice hotkey cannot be registered, the palette hotkey is bound after all. Runtime state shared
   (gate 2): settings.json (daemon writes, shell reads), and `voice.enabled`.
-- **Picking "Voice only" or "Both" turns voice on (`voice.enabled = true`).** It is the user's
-  explicit choice; a voice hotkey with voice off would do nothing. "Keyboard" leaves voice as it was.
+- **Picking "Voice only" or "Both" turns voice on (`voice.enabled = true`).** Only an explicit pick
+  on the mode step counts: Skip, Start without touching the step, or a request that ends
+  onboarding early write nothing (the review caught the first version doing this). A voice hotkey
+  with voice off would do nothing. "Keyboard" leaves voice as it was.
   Same rule in Settings → Keyboard shortcuts → Use.
 - **Who writes it.** The widget (onboarding) only reads settings (to show the user's real
   shortcuts); it hands the mode to main (`usage-chosen` event), which owns settings writes and may
   call `apply_hotkeys`. Main runs the presence write and the usage write one at a time
   (`createSerial`), so neither whole-object PUT undoes the other. First run can end before the
-  daemon is up, so main retries with backoff for ~1 minute, then gives up (the default "both" stays).
+  daemon is up, so main retries with backoff for ~1 minute while the daemon is unreachable, and
+  stops at once if it refuses (bad token, invalid settings).
+- **Producer → consumer test (gate 2).** `store.test.ts` checks that the file SettingsStore writes
+  equals `apps/overlay/src-tauri/fixtures/settings-daemon-written.json`, and the Rust test
+  `reads_a_settings_file_the_daemon_wrote` parses that same fixture into Voice + the saved keys.
 - **Accepted for now:** `usage` and `voice.enabled` can disagree if the user later turns voice off
   in Settings → Voice while Use is "Voice only" (the hotkey then shows the existing "voice is off"
   error). One owner for that fact belongs to the Settings content redesign (WP3). And when the

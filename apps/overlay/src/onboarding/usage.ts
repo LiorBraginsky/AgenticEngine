@@ -35,18 +35,21 @@ export function withUsage(s: EngineSettings, usage: UsageMode): EngineSettings {
   return { ...s, usage, voice: { ...s.voice, enabled: voiceOn } };
 }
 
-/** Read, change only usage (and voice on), write back. Returns whether the Engine has it. */
-export async function writeEngineUsage(api: SettingsApiDeps, usage: UsageMode): Promise<boolean> {
+/** "unreachable" is worth retrying (the daemon may still be starting); "refused" is not. */
+export type WriteOutcome = "ok" | "unreachable" | "refused";
+
+/** Read, change only usage (and voice on), write back. */
+export async function writeEngineUsage(api: SettingsApiDeps, usage: UsageMode): Promise<WriteOutcome> {
   const r = await loadSettings(api);
-  if (r.kind !== "ok") return false;
+  if (r.kind !== "ok") return r.kind === "unreachable" ? "unreachable" : "refused";
   const next = withUsage(r.view.settings, usage);
-  if (next.usage === r.view.settings.usage && next.voice.enabled === r.view.settings.voice.enabled) return true;
+  if (next.usage === r.view.settings.usage && next.voice.enabled === r.view.settings.voice.enabled) return "ok";
   const saved = await saveSettings(api, next);
-  return saved.kind === "ok";
+  return saved.kind === "ok" ? "ok" : saved.kind === "unreachable" ? "unreachable" : "refused";
 }
 
 export interface PersistUsageDeps {
-  write(usage: UsageMode): Promise<boolean>;
+  write(usage: UsageMode): Promise<WriteOutcome>;
   /** Ask the shell to re-read the hotkeys (invoke apply_hotkeys). */
   apply(): void;
   wait(ms: number): Promise<void>;
@@ -61,10 +64,12 @@ const ATTEMPTS = 8;
 export async function persistUsage(deps: PersistUsageDeps, usage: UsageMode): Promise<boolean> {
   for (let i = 0; i < ATTEMPTS; i++) {
     if (i > 0) await deps.wait(backoffCeilingMs(i - 1, 500, 30_000));
-    if (await deps.write(usage)) {
+    const outcome = await deps.write(usage);
+    if (outcome === "ok") {
       deps.apply();
       return true;
     }
+    if (outcome === "refused") return false;
   }
   return false;
 }

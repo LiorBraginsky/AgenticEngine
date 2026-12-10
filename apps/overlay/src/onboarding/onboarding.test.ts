@@ -38,7 +38,8 @@ test("four steps: hello, mode, look, think; Continue walks them and Start finish
   expect(step(host)).toBe("3");
   expect(host.querySelector(".ob-next")!.textContent).toBe("Start");
   click(host, ".ob-next");
-  expect(done).toEqual({ pref: DEFAULT_PRESENCE, usage: "both" });
+  // No mode was picked, so none is reported: finishing must not turn voice on by itself.
+  expect(done).toEqual({ pref: DEFAULT_PRESENCE });
 });
 
 test("mode step (ONB-04): one radio per mode, and the shortcuts shown follow the pick", () => {
@@ -91,7 +92,7 @@ test("look step: pick a presence, preview follows, Start saves it", () => {
   expect(host.querySelector('.ob-choice[data-choice="bit"]')!.getAttribute("aria-checked")).toBe("true");
   click(host, ".ob-next");
   click(host, ".ob-next");
-  expect(done).toEqual({ pref: { mode: "character", character: "bit" }, usage: "both" });
+  expect(done).toEqual({ pref: { mode: "character", character: "bit" } });
 });
 
 test("voice-only presence keeps the earlier character choice for later", () => {
@@ -171,6 +172,24 @@ test("last step offers 'how I think' only when wired, and it hands over the pick
   expect(done).toBe(false);
 });
 
+test("Skip on the first step reports no mode, even with the Engine's mode loaded", () => {
+  const host = makeHost();
+  let done: OnboardingResult | undefined;
+  const h = renderOnboarding(host, init, { onDone: (r) => { done = r; } });
+  h.setSettings({ usage: "keyboard" });
+  click(host, ".ob-skip");
+  expect(done).toEqual({ pref: DEFAULT_PRESENCE });
+});
+
+test("settings arriving on the mode step keep keyboard focus on the radio", () => {
+  const host = makeHost();
+  const h = renderOnboarding(host, init, { onDone: () => {} });
+  click(host, ".ob-next");
+  host.querySelector<HTMLElement>('.ob-mode[data-usage="both"]')!.focus();
+  h.setSettings({ usage: "voice" });
+  expect(document.activeElement).toBe(host.querySelector('.ob-mode[data-usage="voice"]'));
+});
+
 test("the card is a redesign surface: ds root, no legacy card chrome", () => {
   const host = makeHost();
   renderOnboarding(host, init, { onDone: () => {} });
@@ -183,9 +202,10 @@ test("the card is a redesign surface: ds root, no legacy card chrome", () => {
 test("result() gives the picks as they stand, from the Engine until the user picks", () => {
   const host = makeHost();
   const h = renderOnboarding(host, { presence: DEFAULT_PRESENCE }, { onDone: () => {} });
-  expect(h.result()).toEqual({ pref: DEFAULT_PRESENCE, usage: "both" });
+  expect(h.result()).toEqual({ pref: DEFAULT_PRESENCE });
+  // The Engine's value is shown but is not the user's pick: nothing to write back.
   h.setSettings({ usage: "keyboard" });
-  expect(h.result().usage).toBe("keyboard");
+  expect(h.result().usage).toBeUndefined();
   click(host, ".ob-next");
   click(host, '.ob-mode[data-usage="voice"]');
   expect(h.result().usage).toBe("voice");

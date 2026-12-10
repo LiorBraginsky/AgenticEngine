@@ -41,7 +41,7 @@ test("persistUsage retries while the engine is not up, then applies the hotkeys 
   let applied = 0;
   const ok = await persistUsage(
     {
-      write: () => Promise.resolve(++calls >= 3),
+      write: () => Promise.resolve(++calls >= 3 ? "ok" : "unreachable"),
       apply: () => { applied += 1; },
       wait: (ms) => { waits.push(ms); return Promise.resolve(); },
     },
@@ -57,10 +57,20 @@ test("persistUsage gives up after its attempts and does not apply", async () => 
   let calls = 0;
   let applied = 0;
   const ok = await persistUsage(
-    { write: () => { calls += 1; return Promise.resolve(false); }, apply: () => { applied += 1; }, wait: () => Promise.resolve() },
+    { write: () => { calls += 1; return Promise.resolve("unreachable"); }, apply: () => { applied += 1; }, wait: () => Promise.resolve() },
     "keyboard",
   );
   expect(ok).toBe(false);
   expect(calls).toBe(8);
   expect(applied).toBe(0);
+});
+
+test("persistUsage stops at once when the Engine refuses (bad token, invalid settings)", async () => {
+  let calls = 0;
+  const ok = await persistUsage(
+    { write: () => { calls += 1; return Promise.resolve("refused"); }, apply: () => {}, wait: () => Promise.resolve() },
+    "voice",
+  );
+  expect(ok).toBe(false);
+  expect(calls).toBe(1);
 });

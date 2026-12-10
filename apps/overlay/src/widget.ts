@@ -373,7 +373,7 @@ function completeOnboarding(): void {
   markOnboarded(localStorage);
   presence.setPref(presencePref);
   void emit(EV_PRESENCE_PREF, presencePref);
-  // Main owns settings writes and may re-bind hotkeys; an unchanged mode is a no-op there.
+  // Only a mode the user picked: main owns settings writes and may re-bind hotkeys.
   const usage = onboarding?.result().usage;
   if (usage !== undefined) emitTo("main", EV_USAGE_CHOSEN, { usage }).catch(() => {/* ignore */});
 }

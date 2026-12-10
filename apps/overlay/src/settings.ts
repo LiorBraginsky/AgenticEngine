@@ -5,15 +5,19 @@
  * A normal, user-closed window: no auto-hide timers.
  */
 import { invoke } from "@tauri-apps/api/core";
+import { getVersion } from "@tauri-apps/api/app";
 import { createSettingsController } from "./settings/controller.js";
-import { render } from "./settings/render.js";
+import { connText, render } from "./settings/render.js";
 import { emit, listen } from "@tauri-apps/api/event";
 import { parsePresencePref, setPresencePref } from "./presence/prefs.js";
 import { EV_PRESENCE_PREF } from "./presence/events.js";
 import { mountConnectorsPanel } from "./connectors/panel.js";
 import { mountVoiceModelsPanel } from "./settings/voice-models-panel.js";
 import { mountProviderSetup } from "./settings/provider-setup.js";
-import { mountTabs } from "./settings/tabs.js";
+import { mountTabs, TABS } from "./settings/tabs.js";
+import { mountAbout } from "./settings/about.js";
+import { status } from "./ui/ds.js";
+import type { ConnState } from "./settings/ui-types.js";
 import { parseHotkeyNotes } from "./hotkeys/notes.js";
 
 /** Emitted (e.g. by onboarding's last step) to bring a section of Settings into view. */
@@ -24,13 +28,28 @@ const BASE_URL = "http://127.0.0.1:7777";
 async function main(): Promise<void> {
   const root = document.getElementById("settings-root");
   if (root === null) return;
-  const mainEl = document.querySelector("main");
-  const nav = document.getElementById("settings-tabs");
-  const tabs = mainEl && nav ? mountTabs(nav, mainEl, { storage: localStorage }) : null;
-  const noToken = (): void =>
-    render(root, null, null, { conn: "no-token", saving: false, dirty: false, issues: [], saved: false, keyNotes: {}, hotkeyNotes: {} }, {
-      edit: () => undefined, save: () => undefined, revert: () => undefined, copy: () => undefined, storeKey: () => undefined,
+  const mainEl = document.getElementById("settings-main");
+  const side = document.getElementById("settings-sidebar");
+  const title = document.getElementById("settings-title");
+  const tabs = mainEl && side
+    ? mountTabs(side, mainEl, {
+        storage: localStorage,
+        onChange: (id) => { if (title) title.textContent = TABS.find((t) => t.id === id)?.label ?? ""; },
+      })
+    : null;
+  // The connection state is a status dot at the foot of the sidebar (audit A-02).
+  const showConn = (c: ConnState): void => {
+    tabs?.footer.replaceChildren(status(connText(c), c === "connected" ? "ok" : c === "connecting" ? "off" : "bad"));
+  };
+  showConn("connecting");
+  const aboutRoot = document.getElementById("about-root");
+  if (aboutRoot) void mountAbout(aboutRoot, { version: getVersion });
+  const noToken = (): void => {
+    showConn("no-token");
+    render(root, null, null, { conn: "no-token", saving: false, dirty: false, issues: [], toast: null, keyNotes: {}, hotkeyNotes: {} }, {
+      edit: () => undefined, undo: () => undefined, discard: () => undefined, copy: () => undefined, storeKey: () => undefined,
     });
+  };
   let token: string;
   try {
     token = (await invoke<string>("read_auth_token")).trim();
@@ -52,6 +71,7 @@ async function main(): Promise<void> {
   const controller = createSettingsController({
     api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token },
     root,
+    onConn: showConn,
     // Presence repaints live in the panel and widget (and their local copy stays in step).
     onSaved: (settings) => {
       const pref = setPresencePref(localStorage, parsePresencePref(settings.presence));
@@ -77,7 +97,7 @@ async function main(): Promise<void> {
       })
     : null;
   const focusQuickSetup = (): void => {
-    tabs?.select("general");
+    tabs?.select("model");
     quick?.reset();
     quickRoot?.scrollIntoView({ block: "start" });
   };
@@ -93,6 +113,15 @@ async function main(): Promise<void> {
     : null;
   await Promise.all([controller.load(), voiceModels?.refresh()]);
   applyHotkeys();
+  // Leaving the window saves a change still waiting for a pause in typing.
+  window.addEventListener("blur", () => void controller.flush());
+  // ⌘Z undoes the last saved change, except inside a text field (its own undo wins there).
+  window.addEventListener("keydown", (e) => {
+    if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+    if (controller.undo()) e.preventDefault();
+  });
   window.addEventListener("focus", () => {
     void controller.load();
     void connectors?.refresh();

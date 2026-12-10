@@ -31,5 +31,5 @@ body {
   font-size: 14px;
 }
 #voice-toggle[aria-pressed="true"] { background: rgb(var(--ui-accent)); }
-#voice-state { margin-left: 8px; opacity: 0.7; }
+#voice-state { opacity: 0.7; }
 #voice-state[data-state="error"] { color: #ffb4b4; opacity: 1; }

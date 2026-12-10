@@ -156,7 +156,12 @@ function markPaletteHidden(): void {
   hiddenAt = Date.now();
 }
 // The global hotkey hides the window from Rust (a toggle); it tells us so routing stays right.
-void listen("panel-hidden", markPaletteHidden);
+void listen("panel-hidden", () => {
+  // voice: the global hotkey hides the window from Rust; a hidden webview may pause capture, so
+  // a voice session ends with it.
+  voiceRef.current?.stop();
+  markPaletteHidden();
+});
 /** Like Raycast's "pop to root": after this long hidden, the palette reopens on the command list. */
 const POP_TO_ROOT_MS = 90_000;
 
@@ -669,7 +674,7 @@ window.addEventListener("blur", () => {
 
 // ---------------------------------------------------------------------------
 // voice: in-app voice (spec voice-in-app-v1). Logic lives in src/voice/; main.ts only supplies
-// a mic button in the palette's search bar, a state word in its footer, and the brain path (the
+// a mic button in the palette's #voice-slot, a state word in its footer, and the brain path (the
 // same submitText as typed text, so answers, memory and widgets behave identically).
 // ---------------------------------------------------------------------------
 const voiceButton = document.createElement("button");
@@ -680,7 +685,7 @@ voiceButton.setAttribute("aria-label", "Voice");
 voiceButton.setAttribute("aria-pressed", "false");
 voiceButton.tabIndex = -1;
 voiceButton.textContent = "🎙";
-input.after(voiceButton);
+palette.micSlot.appendChild(voiceButton); // #voice-slot at the right end of the search bar
 const voiceLabel = document.createElement("span");
 voiceLabel.id = "voice-state";
 voiceLabel.setAttribute("aria-live", "polite");

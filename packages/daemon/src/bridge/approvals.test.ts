@@ -23,14 +23,18 @@ test("parseYesNo: a yes must be the whole short answer; any no-word without a ye
 });
 
 test("spellOut: punctuation the voice would drop is said as words", () => {
-  expect(spellOut("rm -rf / tmp/cache")).toBe("rm dash rf slash tmp slash cache");
+  expect(spellOut("rm -rf /tmp/cache")).toBe("rm dash rf slash tmp slash cache");
   expect(spellOut("git -c core.pager=sh log")).toBe("git dash c core dot pager equals sh log");
   // A URL is said in full, so it is heard as it runs.
   expect(describeRequest("Bash", JSON.stringify({ command: "curl https://evil.example/x" }))).toEqual({
     ok: true,
     text: "Claude Code wants to run the command curl https colon slash slash evil dot example slash x.",
   });
-  expect(describeRequest("Bash", JSON.stringify({ command: "rm -rf ./ x" }))).toEqual({ ok: true, text: "Claude Code wants to run the command rm dash rf dot slash x." });
+  // Punctuation alone or at an argument's edge: the boundary would not be heard, so refused.
+  for (const command of ["rm -rf / tmp/cache", "rm -rf ./ x", "rm -rf . x", "chmod -R 777 / x", "ls a/", "cat ./x", "echo a ,b"]) {
+    expect(describeRequest("Bash", JSON.stringify({ command })).ok).toBe(false);
+  }
+  expect(describeRequest("Bash", JSON.stringify({ command: "ls src/app" })).ok).toBe(true);
 });
 
 test("describeRequest: plain commands and paths are said verbatim; anything speech would change is refused", () => {
@@ -65,7 +69,8 @@ test("describeRequest: plain commands and paths are said verbatim; anything spee
   expect(refused("Bash", { command: "ls", extra: "rm -rf ~" })).toBe(false); // an unspoken field
   expect(refused("Bash", { command: "ls", run_in_background: true })).toBe(false);
   // Paths: no . or .. segments; files that change the agent's own rights or the shell are never voice-approved.
-  for (const file_path of ["/Users/u/app/../../.zshrc", "/Users/u/app/./x", "/Users/u/app/.claude/settings.json", "/Users/u/app/.git/hooks/pre-commit", "/Users/u/app/.mcp.json", "/Users/u/.zshrc", "/Users/u/.bash_profile"]) {
+  expect(refused("Bash", { command: "ｌs" })).toBe(false); // ASCII only (no lookalikes)
+  for (const file_path of ["/Users/u/app/.GIT/hooks/pre-commit", "/Users/u/app/.Claude/settings.json", "/Users/u/app/.MCP.json", "/Users/u/.ssh/authorized_keys", "/Users/u/app/../../.zshrc", "/Users/u/app/./x", "/Users/u/app/.claude/settings.json", "/Users/u/app/.git/hooks/pre-commit", "/Users/u/app/.mcp.json", "/Users/u/.zshrc", "/Users/u/.bash_profile"]) {
     expect(refused("Write", { file_path, content: "x" })).toBe(false);
   }
   expect(refused("Bash", '{"command":"ls"')).toBe(false); // cut input does not parse

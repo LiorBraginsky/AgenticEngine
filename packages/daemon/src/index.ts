@@ -262,7 +262,10 @@ export function startDaemon(
       return { stt: v.stt, tts: resolveTts(v.tts), replyLang: v.replyLanguage };
     },
   });
-  claudeCodeBridge.setSink((text) => voiceHub.announce(text));
+  // While a permission question waits for the user's answer, Claude's words are not spoken: the
+  // model must not talk right before the user's "yes" (spec claude-code-voice-approvals).
+  const QUESTION_WAITS = { spoken: false as const, reason: "Engine is asking the user a question" };
+  claudeCodeBridge.setSink((text) => (voiceApprovals.waiting ? QUESTION_WAITS : voiceHub.announce(text)));
   claudeCodeBridge.onChange(() => voiceHub.bridgeChanged());
   // claude-code-headless-voice: with no channel connected, turns go to a headless `claude -p`.
   // claude-code-voice-approvals: its permission prompts are asked aloud; the next spoken turn answers.
@@ -270,7 +273,7 @@ export function startDaemon(
     folder: () => settingsStore.get().claudeCode.folder,
     dataDir,
     env,
-    speak: (text) => void voiceHub.announce(text),
+    speak: (text) => void (voiceApprovals.waiting ? QUESTION_WAITS : voiceHub.announce(text)),
     approvalConfig: (): string | undefined => writeApproveMcpConfig(approvalHost),
   });
   const voiceApprovals: VoiceApprovals = new VoiceApprovals({

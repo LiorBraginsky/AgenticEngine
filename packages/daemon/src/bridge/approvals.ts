@@ -33,7 +33,9 @@ const TOOL_NAME = /^[A-Za-z0-9_-]{1,100}$/;
  * Characters speech keeps verbatim and that change nothing unheard: single spaces only (no
  * newline or tab: a second command), no quotes (grouping is not heard), no | ; & > $ ` etc.
  */
-const PLAIN = /^[\p{L}\p{N}\-/.=:,@+% ]+$/u;
+const PLAIN = /^[A-Za-z0-9\-/.=:,@+% ]+$/;
+/** Punctuation at an argument's edge or alone: spoken as a word, the boundary is not heard. */
+const EDGE_PUNCTUATION = /(^|\s)[-/.=:,@+%]+(\s|$)|[-/.=:,@+%](\s|$)|(^|\s)[/.=:,@+%]/;
 
 /**
  * Tools that may be approved by voice, and which input keys each may carry. A key's role:
@@ -98,15 +100,25 @@ export function describeRequest(toolName: string, inputJson: string, folder?: st
   const raw = fields[spec.spoken];
   if (typeof raw !== "string" || raw.length === 0 || raw.length > MAX_SPOKEN_DETAIL || !PLAIN.test(raw) || / {2}/.test(raw)) return deny;
   let detail: string;
-  if (spec.spoken === "command") detail = spellOut(raw);
+  if (spec.spoken === "command") {
+    // "rm -rf ./ x" would be heard as ./x: every argument must start with a letter or digit
+    // (a leading dash for flags is fine) and end with one.
+    if (EDGE_PUNCTUATION.test(raw)) return deny;
+    detail = spellOut(raw);
+  }
   else {
     // No "." or ".." segments (a/../../.zshrc must not read as "in the project").
     if (raw.split("/").some((seg) => seg === "." || seg === "..")) return deny;
     const base = folder === undefined ? undefined : folder.endsWith("/") ? folder : `${folder}/`;
     const inside = base !== undefined && raw.startsWith(base) && raw.length > base.length;
     const rel = inside ? raw.slice(base.length) : raw;
-    // Files that change what the agent may do or run: never approved without hearing the content.
-    if (/(^|\/)(\.claude|\.git|\.mcp\.json|\.vscode|\.husky)(\/|$)/.test(rel) || /(^|\/)\.[a-z]*rc$/i.test(rel) || /(^|\/)\.(zprofile|profile|bash_profile|zshenv)$/.test(rel)) {
+    // Some files that change what the agent may do or what runs next (not a complete list: file
+    // content is never spoken, an accepted risk). macOS file names are case-insensitive.
+    if (
+      /(^|\/)(\.claude|\.git|\.mcp\.json|\.vscode|\.husky|\.ssh|\.config)(\/|$)/i.test(rel) ||
+      /(^|\/)\.[a-z]*rc$/i.test(rel) ||
+      /(^|\/)\.(zprofile|profile|bash_profile|bash_login|zlogin|zshenv|gitattributes)$/i.test(rel)
+    ) {
       return deny;
     }
     detail = inside ? `${spellOut(rel)} in the project` : `${spellOut(raw)}, outside the project folder`;

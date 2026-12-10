@@ -69,6 +69,11 @@ heard makes Engine ask again (bounded). Open (logged): a retracted "yes" ("yesâ€
 approves; `startedAt` is VAD time (slightly late; 300 ms margin); the English question is read by
 the reply-language voice (unproven on Lior's voice).
 
+Fourth re-review (2 blockers, fixed): argument boundaries were not heard ("rm -rf ./ x" sounded
+like ./x) â†’ punctuation alone or at an argument's edge is denied; the deny list is now
+case-insensitive (APFS) and covers .ssh/.config/login files; commands are ASCII only; Claude's
+words are not spoken at all while a question waits for its answer.
+
 More accepted risks: file tools say the path, not the new content (a write outside the project
 is named as such). Underscores and quotes make a request not voice-approvable (denied). the agent (same user) can read the MCP config secret and make Engine speak a
 fake question or hold the single question slot; it cannot answer. Speaker echo of "Say yes or no"

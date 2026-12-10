@@ -15,7 +15,6 @@ import { LogicalPosition } from "@tauri-apps/api/dpi";
 import { currentMonitor } from "@tauri-apps/api/window";
 import { activeMonitor } from "./lifecycle/active-monitor.js";
 import { logicalWorkArea } from "./voice/quick-voice.js";
-import { EV_WIDGET_MOVED } from "./lifecycle/drag-window.js";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import type { WebSocketFactory } from "./ws/types.js";
 import type { ToolCallContext } from "./ws/session-client.js";
@@ -303,14 +302,16 @@ async function widgetPlace(): Promise<{ x: number; y: number }> {
   };
 }
 
-// The user dragged the card (widget.ts): it stays where they left it until it is hidden.
-let widgetMovedByUser = false;
-void listen(EV_WIDGET_MOVED, () => { widgetMovedByUser = true; });
+// The card is placed only when it is shown from hidden: a turn shows it several times (loader,
+// answer, status), and it must neither jump to the monitor the pointer has moved to meanwhile nor
+// undo the user's drag (widget.ts). Cleared when main hides it.
+let widgetPlaced = false;
 
 async function showWidgetWindow(): Promise<void> {
   const w = await WebviewWindow.getByLabel(WIDGET_LABEL);
   if (w === null) return;
-  if (!widgetMovedByUser) {
+  if (!widgetPlaced) {
+    widgetPlaced = true;
     const at = await widgetPlace();
     await w.setPosition(new LogicalPosition(at.x, at.y));
   }
@@ -319,7 +320,7 @@ async function showWidgetWindow(): Promise<void> {
 }
 
 async function hideWidgetWindow(): Promise<void> {
-  widgetMovedByUser = false;
+  widgetPlaced = false;
   const w = await WebviewWindow.getByLabel(WIDGET_LABEL);
   if (w === null) return;
   await w.hide();

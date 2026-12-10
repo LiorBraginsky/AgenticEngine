@@ -296,7 +296,8 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     await widget.mouse.move(box.x + 60, box.y + 48, { steps: 4 });
     await widget.mouse.up();
     await waitFor("the card window moved by the drag", () => positions(e, "widget", "widget").length > before || undefined);
-    await waitFor("main told the card was moved", () => e.calls.some((c) => c.cmd === "plugin:event|emit_to" && c.args.event === "widget-moved") || undefined);
+    // Main placed the card once, when it came up: later shows in the turn do not move it back.
+    expect(positions(e, "main", "widget")).toHaveLength(1);
   }, T);
 });
 

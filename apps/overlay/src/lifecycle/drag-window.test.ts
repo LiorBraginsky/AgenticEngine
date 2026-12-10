@@ -62,11 +62,29 @@ test("a press that barely moves stays a click: the window does not move", async 
   expect(done).toEqual([]);
 });
 
-test("a press on a control (button, link, field, app frame) never drags", async () => {
-  const { button, moves } = setup();
-  pointer(button, "pointerdown", 10, 10);
-  pointer(button, "pointermove", 80, 80);
-  pointer(button, "pointerup", 80, 80);
+test("a press on a control or on answer text never drags (text stays selectable)", async () => {
+  const { root, button, moves } = setup();
+  const text = document.createElement("div");
+  text.className = "text-reply-content";
+  text.textContent = "an answer to copy";
+  root.appendChild(text);
+  for (const el of [button, text]) {
+    pointer(el, "pointerdown", 10, 10);
+    pointer(el, "pointermove", 80, 80);
+    pointer(el, "pointerup", 80, 80);
+  }
+  await settle();
+  expect(moves).toEqual([]);
+});
+
+test("a window position that cannot be read ends the drag quietly", async () => {
+  const root = document.createElement("div");
+  document.body.appendChild(root);
+  const moves: unknown[] = [];
+  detach = makeWindowDraggable(root, { position: () => Promise.reject(new Error("ipc")), moveTo: (x, y) => { moves.push([x, y]); } });
+  pointer(root, "pointerdown", 10, 10);
+  pointer(root, "pointermove", 60, 60);
+  pointer(root, "pointerup", 60, 60);
   await settle();
   expect(moves).toEqual([]);
 });

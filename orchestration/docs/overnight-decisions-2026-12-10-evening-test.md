@@ -5,7 +5,11 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
 - **Lane: light (agent-chosen).** No frozen surface (the mock reducer is untouched; only which agent
   answers by default changed), no token/Origin/loopback change, no new endpoint, no new stored data,
   no Tauri capability widened (dragging uses `set_position`, already allowed; pointer and monitor
-  reads are in `core:window:default`).
+  reads are in `core:window:default`). The heavy trigger "behaviour shared across the daemon and the
+  overlay" was weighed (review asked): no reply or handler changes. Both agents already exist and the
+  overlay already handles both replies; only which one a fresh settings file selects changes, and the
+  overlay's quick-setup reads that choice. The real producer → consumer path (settings file → env
+  layer → brain → WebSocket turn → overlay) has an L1 e2e test.
 - **Agent "default" is the real model (items 4 and 5).** Root cause, from Lior's Mac: his
   `settings.json` had `agent: "default"` (with brain null = Claude), and "default" meant the offline
   mock. So every voice turn got the mock's "Which color do you want?" picker, and the turn then waited
@@ -24,7 +28,8 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
   monitor's top offset (they used an absolute y of 24).
 - **Cards and onboarding drag by their background (item 2).** Same technique as the pill
   (`setPosition` from pointer moves), so no `start_dragging` permission. Presses on buttons, fields,
-  links, app iframes and answer text never drag. A dragged answer card stays put until it is hidden.
+  links, app iframes and answer text never drag. Main places the card only when it shows it from
+  hidden, so during a turn it neither jumps to the monitor the pointer moved to nor undoes a drag.
 - **The "ugly" outline (item 2)** is macOS's native shadow on a transparent window, computed once and
   never refreshed as the card resizes (the ghost frame in the screenshots). The widget window now has
   `shadow: false`; cards draw their own CSS shadow.

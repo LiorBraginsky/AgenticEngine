@@ -2,7 +2,7 @@
 import { listen, emit, emitTo } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { activeMonitor } from "./lifecycle/active-monitor.js";
-import { EV_WIDGET_MOVED, makeWindowDraggable } from "./lifecycle/drag-window.js";
+import { makeWindowDraggable } from "./lifecycle/drag-window.js";
 import { LogicalPosition, LogicalSize } from "@tauri-apps/api/dpi";
 import { ShowAppArgs } from "@agentic/protocol";
 import type { ColorPickerPrimitive, ColorSwatch } from "@agentic/protocol";
@@ -113,8 +113,8 @@ const host: HTMLElement = requireEl("widget-host");
 const content: HTMLElement = requireEl("widget-content");
 const strip: HTMLElement = requireEl("presence-strip");
 
-// Drag the card (or onboarding) by its background. A dragged answer card stays put until it is
-// hidden; onboarding is placed fresh each time, so its moves are not reported.
+// Drag the card (or onboarding) by its background. Main places the card only when it shows it from
+// hidden, so a dragged card stays where it was left until it is hidden.
 makeWindowDraggable(host, {
   async position() {
     const w = getCurrentWindow();
@@ -123,9 +123,6 @@ makeWindowDraggable(host, {
   },
   moveTo(x, y) {
     void getCurrentWindow().setPosition(new LogicalPosition(x, y)).catch(() => {/* best effort */});
-  },
-  moved() {
-    if (currentMode !== "onboarding") void emitTo("main", EV_WIDGET_MOVED, {}).catch(() => {/* ignore */});
   },
 });
 

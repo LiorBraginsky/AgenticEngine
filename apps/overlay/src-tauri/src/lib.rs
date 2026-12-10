@@ -188,14 +188,14 @@ fn center_on_pointer_monitor(win: &tauri::WebviewWindow) {
         let _ = win.center();
         return;
     };
-    // The window keeps its logical size; in the target monitor's pixels it may differ.
-    let ratio = m.scale_factor() / own_scale;
-    let (w, h) = ((size.width as f64 * ratio) as i32, (size.height as f64 * ratio) as i32);
+    // In logical units (macOS points): monitors with different scale factors share that space,
+    // and a PhysicalPosition would be converted with the window's old monitor's scale.
+    let ms = m.scale_factor();
     let area = m.work_area();
-    let (aw, ah) = (area.size.width as i32, area.size.height as i32);
-    let x = area.position.x + (aw - w) / 2;
-    let y = area.position.y + (ah - h) / 2;
-    let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+    let (ax, ay) = (area.position.x as f64 / ms, area.position.y as f64 / ms);
+    let (aw, ah) = (area.size.width as f64 / ms, area.size.height as f64 / ms);
+    let (w, h) = (size.width as f64 / own_scale, size.height as f64 / own_scale);
+    let _ = win.set_position(tauri::LogicalPosition::new(ax + (aw - w) / 2.0, ay + (ah - h) / 2.0));
 }
 
 /// Open Settings or Memory from the palette. Only these two labels are accepted, so the

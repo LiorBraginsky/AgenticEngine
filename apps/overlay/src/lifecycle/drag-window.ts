@@ -3,19 +3,16 @@
  *
  * The window is moved with setPosition, already allowed for the main and widget windows, the same
  * way the voice pill is dragged (quick-voice-mount.ts), so no Tauri permission is widened.
- * A press on a control (buttons, fields, links, an app's iframe) is left alone, and a press that
+ * A press on a control (buttons, fields, links, an app's iframe) or on answer text is left alone, and a press that
  * moves less than DRAG_SLOP stays a click.
  * DOM-only: the window is reached through `WindowMover`, so tests drive it without Tauri.
  */
 
 export const DRAG_SLOP = 4;
 
-/** widget → main: the user dragged the card; main stops re-anchoring it until it is hidden. */
-export const EV_WIDGET_MOVED = "widget-moved";
-
-/** Presses on these never start a drag. */
+/** Presses on these never start a drag (controls, and answer text, which stays selectable). */
 export const NO_DRAG_SELECTOR =
-  "button, a, input, select, textarea, label, iframe, pre, code, [contenteditable], [role='button'], [role='radio'], [role='slider'], [data-no-drag]";
+  "button, a, input, select, textarea, label, iframe, pre, code, .text-reply-content, [contenteditable], [role='button'], [role='radio'], [role='slider'], [data-no-drag]";
 
 export interface WindowMover {
   /** The window's top-left in logical pixels now (null: unknown, so no drag). */
@@ -54,7 +51,7 @@ export function makeWindowDraggable(root: HTMLElement, mover: WindowMover): () =
     const dx = e.screenX - d.sx;
     const dy = e.screenY - d.sy;
     if (d.origin === undefined && Math.hypot(dx, dy) < DRAG_SLOP) return;
-    d.origin ??= mover.position();
+    d.origin ??= mover.position().catch(() => null);
     void d.origin.then((p) => {
       if (p === null || drag !== d) return;
       d.at = { x: Math.round(p.x + dx), y: Math.round(p.y + dy) };

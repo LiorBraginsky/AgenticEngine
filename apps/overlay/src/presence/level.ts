@@ -33,3 +33,35 @@ export function stepLevel(m: LevelModel, dtMs: number, now: number): LevelModel 
 export function levelActive(m: LevelModel, now: number): boolean {
   return m.value > 0 || (now - m.targetAt <= STALE_AFTER_MS && m.target > 0);
 }
+
+/** Frame scheduling, injectable for tests (requestAnimationFrame in the app). */
+export interface FrameClock {
+  now(): number;
+  request(cb: (t: number) => void): void;
+}
+
+/**
+ * Drives one presence visual from raw levels: smooths per frame and runs only while there is
+ * something to show. Used by every window that shows a presence (widget card, palette).
+ */
+export function createLevelDriver(show: (value: number) => void, clock: FrameClock): (level: number) => void {
+  let model: LevelModel = SILENT;
+  let running = false;
+  let last = 0;
+  const frame = (t: number): void => {
+    model = stepLevel(model, last === 0 ? 16 : t - last, clock.now());
+    last = t;
+    show(model.value);
+    if (levelActive(model, clock.now())) clock.request(frame);
+    else { running = false; last = 0; }
+  };
+  return (level: number): void => {
+    model = receiveLevel(model, level, clock.now());
+    if (!running) { running = true; clock.request(frame); }
+  };
+}
+
+export const rafClock: FrameClock = {
+  now: () => performance.now(),
+  request: (cb) => { requestAnimationFrame(cb); },
+};

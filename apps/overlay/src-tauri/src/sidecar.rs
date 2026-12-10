@@ -36,8 +36,8 @@ const STOP_GRACE: Duration = Duration::from_secs(10);
 pub const TOKEN_WAIT: Duration = Duration::from_secs(15);
 /// A Finder-launched app gets launchd's PATH (/usr/bin:/bin:/usr/sbin:/sbin). Stdio MCP
 /// connectors (`npx`, `uvx`, …) and the voice worker's `uv` usually live in Homebrew's bin or,
-/// for uv's own installer, `~/.local/bin`, so the daemon gets these too (appended, so they never
-/// shadow a system binary).
+/// for uv's own installer, `~/.local/bin` (computed from HOME in `daemon_path_env`), so the
+/// daemon gets these too (appended, so they never shadow a system binary).
 const EXTRA_PATH: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
 
 /// How often the supervisor checks whether the daemon is still alive.
@@ -286,6 +286,8 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
         .env_remove("AGENTIC_ENV")
         .env_remove("MEMORY_DEBUG")
         .env_remove("AGENTIC_ORT_WASM_DIR")
+        // An inherited value (e.g. `launchctl setenv`) must not choose what the app runs.
+        .env_remove("AGENTIC_VOICE_WORKER_CMD")
         .env_remove("AGENTIC_VOICE_WORKER_SCRIPT")
         .env_remove("AGENTIC_DAEMON_PORT")
         .current_dir(&dir)

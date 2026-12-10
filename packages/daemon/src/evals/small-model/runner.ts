@@ -53,7 +53,10 @@ export async function runCase(c: EvalCase, client: ModelClient, now: () => numbe
     const state: ProviderSessionState = {
       phase: "done",
       session_id: "",
-      messages: c.remembered.map((fact, i) => ({ role: "user" as const, content: `${REMEMBERED_LABEL}${i + 1}. ${fact}` })),
+      messages: [
+        ...c.remembered.map((fact, i) => ({ role: "user" as const, content: `${REMEMBERED_LABEL}${i + 1}. ${fact}` })),
+        ...(c.history ?? []),
+      ],
       memoryActionSlice: { threadId, ordinalMap },
       rememberedCount: c.remembered.length,
     };

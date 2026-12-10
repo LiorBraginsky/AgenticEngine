@@ -106,6 +106,7 @@ test("every /connectors route but the callback needs the token (401); a foreign 
     ["DELETE", "/connectors/x"],
     ["POST", "/connectors/import/claude-desktop"],
     ["POST", "/connectors/x/oauth/start"],
+    ["POST", "/connectors/x/check"],
     ["POST", "/connectors/apps/call"],
     ["POST", "/connectors/open-link"],
   ];
@@ -200,6 +201,32 @@ test("add → list (tools appear) → policy → apps/call auto 200 / ask 403 / 
   expect((await d.api("/connectors/fixture", { method: "DELETE" })).status).toBe(404);
   expect(d.store.secretStore.get("connector.fixture.env.FIXTURE_KEY")).toBeUndefined();
   expect(await (await d.api("/connectors")).json()).toEqual({ connectors: [] });
+});
+
+test("the daemon's HTTP idle timeout outlives the slowest route's own deadline (Bun's default 10 s would cut them)", async () => {
+  const { DAEMON_HTTP_IDLE_TIMEOUT_S } = await import("../index.js");
+  const { APP_CALL_DEADLINE_MS, OAUTH_START_DEADLINE_MS } = await import("./manager.js");
+  const { CHECK_DEADLINE_MS } = await import("./http-routes.js");
+  for (const ms of [APP_CALL_DEADLINE_MS, OAUTH_START_DEADLINE_MS, CHECK_DEADLINE_MS]) expect(DAEMON_HTTP_IDLE_TIMEOUT_S * 1000).toBeGreaterThan(ms);
+  expect(DAEMON_HTTP_IDLE_TIMEOUT_S).toBeLessThanOrEqual(255); // Bun's maximum
+});
+
+test("POST /connectors/:id/check reconnects now and returns the view with checked_at; unknown id is 404", async () => {
+  const d = await boot();
+  const added = await d.api("/connectors", { method: "POST", json: FIXTURE_BODY });
+  const id = ((await added.json()) as { connector: { id: string } }).connector.id;
+  const res = await d.api(`/connectors/${id}/check`, { method: "POST" });
+  expect(res.status).toBe(200);
+  const view = ((await res.json()) as { connector: { status: string; checked_at?: number; tools: unknown[] } }).connector;
+  expect(view.status).toBe("ready");
+  expect(typeof view.checked_at).toBe("number");
+  expect(view.tools.length).toBeGreaterThan(0);
+  expect((await d.api("/connectors/nope/check", { method: "POST" })).status).toBe(404);
+  expect((await d.api("/connectors/..%2F/check", { method: "POST" })).status).toBe(404);
+  // A sign-in page that comes back with ?error for an unknown state: the constant "cancelled" page.
+  const cancelled = await fetch(`${d.base}/connectors/oauth/callback?state=unknown&error=access_denied`);
+  expect(cancelled.status).toBe(400);
+  expect(await cancelled.text()).toContain("cancelled");
 });
 
 test("tool names like constructor / toString / __proto__ get normal policies in GET /connectors, PATCH and apps/call", async () => {

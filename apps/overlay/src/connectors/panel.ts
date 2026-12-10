@@ -1,7 +1,8 @@
 /**
  * Connectors panel (Phase 3a spec D6) — `mountConnectorsPanel(el, deps)`.
  *
- * Lists connectors (status, enable toggle, per-tool policy, delete, sign-in for needs_auth),
+ * Lists connectors (status with what to do about a failure, when it was last checked, "Check
+ * again", enable toggle, per-tool policy, delete, sign-in for needs_auth),
  * offers the curated catalog (cards with an Add button, an inline form for folders / API keys,
  * Sign in for OAuth entries), imports from Claude Desktop (preview → pick → confirm), and adds
  * connectors by https URL or as a local command. The Settings window hosts it (settings.ts, below the settings form).
@@ -12,14 +13,59 @@
  */
 import {
   listConnectors, addConnector, updateConnector, deleteConnector, previewClaudeDesktopImport,
-  confirmClaudeDesktopImport, startOAuth, openLink, describeFailure, isHttpUrl, listCatalog, addFromCatalog,
+  confirmClaudeDesktopImport, startOAuth, openLink, checkConnector, describeFailure, isHttpUrl, listCatalog, addFromCatalog,
   type ApiResult, type CatalogAddRequest, type CatalogEntryView, type ConnectorPatch, type ConnectorsApiDeps,
   type ConnectorView, type ImportCandidate, type Policy, type TransportView,
 } from "./connectors-api.js";
 
 export interface ConnectorsPanelDeps {
   api: ConnectorsApiDeps;
+  /** Clock for "checked … ago" (tests). */
+  now?: () => number;
+  /** Schedules the re-list while a connector is still connecting (tests); default setTimeout 1.5 s. Returns a cancel. */
+  scheduleSettle?: (fn: () => void) => () => void;
 }
+
+/** What to do about each kind of failure (daemon ConnectorErrorKind). */
+export const ERROR_HINTS: Record<string, string> = {
+  not_installed: "The command could not be started. Install it (for npx: Node.js, for uvx: uv) and check again.",
+  missing_secret: "A key or token for this connector is missing. Remove it and add it again with the key.",
+  auth: "Sign in to connect your account.",
+  key_rejected: "The server refused the key or token. Remove this connector and add it again with a new token.",
+  timeout: "The server did not answer in time. Check again; if it keeps happening, the server may be down.",
+  network: "The server could not be reached. Check your internet connection and the server address.",
+  closed: "The server stopped after connecting. Check again to restart it.",
+  server: "The server reported an error. Check again, or remove and re-add it.",
+};
+
+/** "checked just now" / "checked 5 min ago" / "checked 2 h ago" / "checked 3 d ago". */
+export function describeChecked(checkedAt: number, now: number): string {
+  const s = Math.max(0, Math.round((now - checkedAt) / 1000));
+  if (s < 60) return "checked just now";
+  const m = Math.round(s / 60);
+  if (m < 60) return `checked ${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `checked ${h} h ago`;
+  return `checked ${Math.round(h / 24)} d ago`;
+}
+
+/** One line over the list, e.g. "2 ready · 1 needs sign-in · 1 error". Empty when nothing is enabled. */
+export function summarize(connectors: ConnectorView[]): string {
+  const count = (st: ConnectorView["status"]) => connectors.filter((c) => c.status === st).length;
+  const parts: string[] = [];
+  const ready = count("ready");
+  const connecting = count("connecting") + count("idle");
+  const auth = count("needs_auth");
+  const errors = count("error");
+  if (ready > 0) parts.push(`${ready} ready`);
+  if (connecting > 0) parts.push(`${connecting} connecting`);
+  if (auth > 0) parts.push(`${auth} need${auth === 1 ? "s" : ""} sign-in`);
+  if (errors > 0) parts.push(`${errors} not working`);
+  return parts.join(" · ");
+}
+
+/** Re-list at most this many times in a row while something is still connecting. */
+const MAX_SETTLE_RELISTS = 10;
 
 export interface ConnectorsPanel {
   /** Re-list connectors from the daemon (e.g. on window focus). */
@@ -58,7 +104,18 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   const heading = h("h1", "cx-title", "Connectors");
   const status = h("p", "cx-status");
   status.setAttribute("role", "status");
+  const summary = h("p", "cx-summary");
   const list = h("ul", "cx-list");
+  const now = deps.now ?? Date.now;
+  const scheduleSettle = deps.scheduleSettle ?? ((fn: () => void) => {
+    const t = setTimeout(fn, 1500);
+    return () => clearTimeout(t);
+  });
+  let cancelSettle: (() => void) | undefined;
+  let settleCount = 0;
+  let destroyed = false;
+  /** The connectors as last shown (the list, or a row re-rendered from a reply). */
+  let shown: ConnectorView[] = [];
 
   // ── Catalog ────────────────────────────────────────────────────────────
   const catalogSection = h("section", "cx-section cx-catalog");
@@ -109,7 +166,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     labelled("Arguments (one per line)", localArgs), localSubmit,
   );
 
-  root.append(heading, status, list, catalogSection, importSection, urlForm, localForm);
+  root.append(heading, status, summary, list, catalogSection, importSection, urlForm, localForm);
   el.appendChild(root);
 
   const say = (text: string, kind: "info" | "error" = "info") => {
@@ -125,6 +182,8 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (seq !== listSeq) return true; // a newer reload superseded this one
     if (r.kind !== "ok") {
       list.replaceChildren();
+      shown = [];
+      summary.textContent = "";
       say(describeFailure(r), "error");
       return false;
     }
@@ -134,12 +193,14 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   }
 
   async function refresh(): Promise<void> {
+    settleCount = 0;
     if (await reload()) say(list.childElementCount === 0 ? "No connectors yet." : "");
   }
 
   /** Run a mutation, re-list, then report the mutation's outcome. */
   async function mutate<T>(op: () => Promise<ApiResult<T>>, okMessage?: (data: T) => string): Promise<ApiResult<T>> {
     const r = await op();
+    settleCount = 0;
     const listed = await reload();
     if (r.kind !== "ok") say(describeFailure(r), "error");
     else if (listed) say(okMessage !== undefined ? okMessage(r.data) : "");
@@ -151,8 +212,23 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     const r = await updateConnector(api, c.id, patch);
     if (r.kind === "ok") say("");
     else say(describeFailure(r), "error");
-    const row = [...list.children].find((li) => li instanceof HTMLElement && li.dataset.id === c.id);
-    row?.replaceWith(renderConnector(r.kind === "ok" ? r.data : c));
+    replaceRow(r.kind === "ok" ? r.data : latest(c));
+  }
+
+  /** The newest view of `c` the panel has (a re-list may have come in since its row was drawn). */
+  function latest(c: ConnectorView): ConnectorView {
+    return shown.find((x) => x.id === c.id) ?? c;
+  }
+
+  /** Re-render one connector's row from `v` and keep the summary and the settle loop in step. */
+  function replaceRow(v: ConnectorView): void {
+    if (destroyed) return;
+    const row = [...list.children].find((li) => li instanceof HTMLElement && li.dataset.id === v.id);
+    if (row === undefined) return; // not shown any more (a newer list without it, or a failed list)
+    row.replaceWith(renderConnector(v));
+    shown = shown.map((x) => (x.id === v.id ? v : x));
+    settleCount = 0; // a user action: the settle budget starts again
+    afterRender();
   }
 
   /** Sign in to an OAuth connector: the daemon returns the URL, the system browser opens it. */
@@ -167,7 +243,45 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   }
 
   function renderList(connectors: ConnectorView[]): void {
+    if (destroyed) return;
+    shown = connectors;
     list.replaceChildren(...connectors.map(renderConnector));
+    afterRender();
+  }
+
+  function afterRender(): void {
+    const connectors = shown;
+    summary.textContent = summarize(connectors);
+    // Something still connecting (just added, enabled or signed in): look again shortly, a bounded
+    // number of times, so the row settles on ready / error without the user re-opening Settings.
+    cancelSettle?.();
+    cancelSettle = undefined;
+    const pending = connectors.some((c) => c.enabled && (c.status === "connecting" || c.status === "idle"));
+    if (pending && settleCount < MAX_SETTLE_RELISTS) {
+      settleCount++;
+      cancelSettle = scheduleSettle(() => { cancelSettle = undefined; void reload(); });
+    } else if (!pending) {
+      settleCount = 0;
+    }
+  }
+
+  /** "Check again": reconnect now and show the fresh state of that one row. */
+  async function checkAgain(c: ConnectorView, btn: HTMLButtonElement): Promise<void> {
+    btn.disabled = true;
+    btn.textContent = "Checking…";
+    const r = await checkConnector(api, c.id);
+    if (destroyed) return;
+    if (r.kind !== "ok") {
+      say(describeFailure(r), "error");
+      replaceRow(latest(c));
+      return;
+    }
+    replaceRow(r.data);
+    const v = r.data;
+    if (v.status === "ready") say(`${v.name} is working: ${v.tools.length} tool${v.tools.length === 1 ? "" : "s"}.`);
+    else if (v.status === "needs_auth") say(`${v.name} needs you to sign in.`, "error");
+    else if (v.status === "connecting") say(`${v.name} is still connecting…`);
+    else say(`${v.name} is not working.`, "error");
   }
 
   function renderConnector(c: ConnectorView): HTMLLIElement {
@@ -183,7 +297,11 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     li.appendChild(head);
 
     li.appendChild(h("div", "cx-transport", transportSummary(c.transport)));
-    if (c.error !== undefined && c.error.length > 0) li.appendChild(h("div", "cx-error", c.error));
+    if (c.error !== undefined && c.error.length > 0 && c.status !== "needs_auth") li.appendChild(h("div", "cx-error", c.error));
+    const kind = c.error_kind ?? (c.status === "needs_auth" ? "auth" : "server");
+    const hint = c.status === "error" || c.status === "needs_auth" ? (Object.hasOwn(ERROR_HINTS, kind) ? ERROR_HINTS[kind] : ERROR_HINTS["server"]) : undefined;
+    if (hint !== undefined) li.appendChild(h("div", "cx-hint", hint));
+    if (c.enabled && c.checked_at !== undefined) li.appendChild(h("div", "cx-checked", describeChecked(c.checked_at, now())));
 
     const controls = h("div", "cx-controls");
     const enable = h("input", "cx-enable");
@@ -202,6 +320,13 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
       signIn.type = "button";
       signIn.addEventListener("click", () => { void startSignIn(c.id, c.name, signIn); });
       controls.appendChild(signIn);
+    }
+
+    if (c.enabled && c.status !== "connecting") {
+      const checkBtn = h("button", "cx-btn cx-check", c.status === "ready" ? "Check" : "Check again");
+      checkBtn.type = "button";
+      checkBtn.addEventListener("click", () => { void checkAgain(c, checkBtn); });
+      controls.appendChild(checkBtn);
     }
 
     const del = h("button", "cx-btn cx-delete", "Delete");
@@ -467,7 +592,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
 
   return {
     refresh,
-    destroy: () => { root.remove(); },
+    destroy: () => { destroyed = true; cancelSettle?.(); cancelSettle = undefined; root.remove(); },
   };
 }
 

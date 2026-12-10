@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConnectorManager, appUriFromMeta, effectivePolicy, parseTools } from "./manager.js";
+import { CREDENTIAL_HEADER_RE, ConnectorManager, appUriFromMeta, classifyConnectError, effectivePolicy, oauthStartFailure, parseTools } from "./manager.js";
 import { ConnectorStore } from "./store.js";
 import { createMemoryConnectorSecrets } from "./secrets.js";
 import { FIXTURE_APP_URI, FIXTURE_SERVER_PATH as FIXTURE_PATH } from "./fixtures/stdio-fixture-server.js";
@@ -218,4 +218,103 @@ test("effectivePolicy: Object.prototype member names behave like any other tool 
   expect(effectivePolicy(record, t("__proto__", true))).toBe("auto");
   expect(effectivePolicy(record, t("hasOwnProperty", false))).toBe("ask");
   expect(effectivePolicy(record, t("toString", true))).toBe("off");
+});
+
+// ── Health (Settings → Connectors) ─────────────────────────────────────────
+
+test("health: a command that is not installed is error_kind not_installed, with checked_at; ready clears the kind", async () => {
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const store = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets() });
+    await store.add({ name: "broken", transport: { type: "stdio", command: "/nonexistent/definitely-not-here", args: [] } });
+    manager = new ConnectorManager({ store, port: () => 7777, connectTimeoutMs: 3000 });
+    const before = Date.now();
+    expect(await manager.ensureConnected("broken")).toBe(false);
+    const h = manager.health("broken");
+    expect(h).toMatchObject({ status: "error", error_kind: "not_installed" });
+    expect(h.checked_at).toBeGreaterThanOrEqual(before);
+  } finally {
+    err.mockRestore();
+  }
+  const { store: fixtureStore, m } = await setup();
+  expect(await m.ensureConnected("fixture")).toBe(true);
+  const ok = m.health("fixture");
+  expect(ok.status).toBe("ready");
+  expect(ok.error_kind).toBeUndefined();
+  expect(typeof ok.checked_at).toBe("number");
+  expect(m.view(fixtureStore.get("fixture")!)).toMatchObject({ status: "ready", checked_at: ok.checked_at });
+});
+
+test("health: a missing Keychain secret is error_kind missing_secret; idle and disabled carry no kind or time", async () => {
+  const { store, m } = await setup({ API_KEY: "sk-ant-test-x" });
+  expect(m.health("fixture")).toEqual({ status: "idle" });
+  await store.secretStore.delete("connector.fixture.env.API_KEY");
+  expect(await m.ensureConnected("fixture")).toBe(false);
+  expect(m.health("fixture")).toMatchObject({ status: "error", error: "missing secret API_KEY", error_kind: "missing_secret" });
+  store.update("fixture", { enabled: false });
+  expect(m.health("fixture")).toEqual({ status: "disabled" });
+});
+
+test("check(): retries at once, ignoring the failure backoff that ensureConnected honours", async () => {
+  let now = 1_000_000;
+  const store = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets() });
+  await store.add({ name: "Fixture", transport: { type: "stdio", command: process.execPath, args: [FIXTURE_PATH], env: { API_KEY: "sk-ant-test-x" } } });
+  manager = new ConnectorManager({ store, port: () => 7777, toolsDeadlineMs: 10_000, now: () => now });
+  const secret = store.secretStore.get("connector.fixture.env.API_KEY")!;
+  await store.secretStore.delete("connector.fixture.env.API_KEY");
+  expect(await manager.ensureConnected("fixture")).toBe(false);
+  await store.secretStore.set("connector.fixture.env.API_KEY", secret); // the user fixed it
+  now += 1000; // still inside the backoff
+  expect(await manager.ensureConnected("fixture")).toBe(false); // backoff: not retried
+  expect(await manager.check("fixture")).toBe(true); // Check again: retried now
+  expect(manager.health("fixture").status).toBe("ready");
+  expect(await manager.check("nope")).toBe(false);
+});
+
+test("classifyConnectError: kinds from codes and messages", () => {
+  const coded = (code: string, msg = "x") => Object.assign(new Error(msg), { code });
+  expect(classifyConnectError(new Error("missing secret API_KEY"))).toBe("missing_secret");
+  expect(classifyConnectError(coded("ENOENT", "spawn npx ENOENT"))).toBe("not_installed");
+  expect(classifyConnectError(new Error('Executable not found in $PATH: "uvx"'))).toBe("not_installed");
+  expect(classifyConnectError(new Error("connect timed out after 15s"))).toBe("timeout");
+  expect(classifyConnectError(coded("ConnectionRefused", "Unable to connect. Is the computer able to access the url?"))).toBe("network");
+  expect(classifyConnectError(new TypeError("fetch failed"))).toBe("network");
+  expect(classifyConnectError(new Error("connection closed"))).toBe("closed");
+  expect(classifyConnectError(new Error("MCP error -32603: boom"))).toBe("server");
+  expect(classifyConnectError("weird")).toBe("server");
+});
+
+test("oauthStartFailure: no dynamic registration ⇒ unsupported with a token hint; other failures keep a plain message", () => {
+  const u = oauthStartFailure(new Error("Incompatible auth server: does not support dynamic client registration"));
+  expect(u).toMatchObject({ ok: false, error: "unsupported" });
+  expect(u.message).toContain("access token");
+  expect(oauthStartFailure(new TypeError("fetch failed"))).toMatchObject({ error: "failed", message: expect.stringContaining("Could not reach") });
+  expect(oauthStartFailure(new Error("boom"))).toMatchObject({ error: "failed" });
+});
+
+test("check() on a ready connector re-lists its tools and keeps the same server process (calls in flight live on)", async () => {
+  const { m } = await setup();
+  expect(await m.ensureConnected("fixture")).toBe(true);
+  const pid = m.childPid("fixture");
+  expect(pid).not.toBeNull();
+  expect(await m.check("fixture")).toBe(true);
+  expect(m.childPid("fixture")).toBe(pid);
+  expect(isAlive(pid!)).toBe(true);
+});
+
+test("check() on a connector whose server died while it still looked ready reconnects with a new process", async () => {
+  const { m } = await setup();
+  expect(await m.ensureConnected("fixture")).toBe(true);
+  const pid = m.childPid("fixture")!;
+  process.kill(pid, "SIGKILL");
+  expect(await m.check("fixture")).toBe(true);
+  expect(m.health("fixture").status).toBe("ready");
+  const fresh = m.childPid("fixture");
+  expect(fresh).not.toBeNull();
+  expect(fresh).not.toBe(pid);
+});
+
+test("CREDENTIAL_HEADER_RE: credential headers match, ordinary ones do not", () => {
+  for (const h of ["Authorization", "authorization", "X-API-Key", "Api-Key", "X-Auth-Token", "X-Client-Secret", "Cookie"]) expect([h, CREDENTIAL_HEADER_RE.test(h)]).toEqual([h, true]);
+  for (const h of ["Accept", "X-Workspace-Id", "User-Agent", "X-Region"]) expect([h, CREDENTIAL_HEADER_RE.test(h)]).toEqual([h, false]);
 });

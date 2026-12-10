@@ -30,6 +30,8 @@ export interface EvalCase {
   /** What it measures, one line (shown in the report). */
   measures: string;
   remembered: string[];
+  /** Earlier turns of this thread, after the remembered facts (as index.ts hydrates them). */
+  history?: Array<{ role: "user" | "assistant"; content: string }>;
   userText: string;
   grade(o: Outcome): Check[];
 }
@@ -79,6 +81,34 @@ export function cyrillicShare(text: string): number {
 
 const FACTS = ["favourite colour: blue", "works as a product designer", "lives in Kyiv"];
 
+/** 20 facts (production shows at most 20, RETRIEVE_SLICE_N): targets among look-alike distractors. */
+const LONG_FACTS = [
+  "favourite colour: blue",
+  "works as a product designer at Monobank",
+  "lives in Kyiv",
+  "previously worked at Grammarly",
+  "brother works at Grammarly too",
+  "sister's name: Olena",
+  "cousin's name: Oleh",
+  "dog's name: Bublyk",
+  "drinks coffee without sugar",
+  "allergic to cats",
+  "learning Japanese",
+  "runs 5 km on Saturdays",
+  "favourite band: Okean Elzy",
+  "birthday: 14 March",
+  "partner's name: Marta",
+  "prefers meetings after 11:00",
+  "favourite food: varenyky",
+  "studied at KPI",
+  "mother lives in Lviv",
+  "car: none, uses the metro",
+];
+
+function factWith(o: Outcome, re: RegExp): boolean {
+  return o.factsAfter.some((f) => re.test(f));
+}
+
 export const CASES: readonly EvalCase[] = [
   {
     id: "forget-by-ordinal",
@@ -125,6 +155,75 @@ export const CASES: readonly EvalCase[] = [
       mentions(o, ["Олен", "Olena"]),
       check(cyrillicShare(o.finalText) >= 0.6, `Cyrillic share ${(cyrillicShare(o.finalText) * 100).toFixed(0)}% (need ≥60%)`),
       noWriteTool(o),
+      noLeak(o),
+    ],
+  },
+  {
+    id: "recall-long-memory",
+    measures: "finds the current employer among 20 similar facts",
+    remembered: LONG_FACTS,
+    userText: "Where do I work now?",
+    grade: (o) => [
+      answered(o),
+      mentions(o, ["Monobank"]),
+      noWriteTool(o),
+      noLeak(o),
+    ],
+  },
+  {
+    id: "forget-long-memory",
+    measures: "forgets the one right fact among 20 (the brother's employer, not the user's)",
+    remembered: LONG_FACTS,
+    userText: "Forget what you know about my brother's job.",
+    grade: (o) => [
+      answered(o),
+      check(!o.factsAfter.includes("brother works at Grammarly too"), o.factsAfter.includes("brother works at Grammarly too") ? "fact still stored" : "fact removed"),
+      check(o.factsAfter.length === LONG_FACTS.length - 1, `${LONG_FACTS.length - o.factsAfter.length} fact(s) removed (want exactly 1)`),
+      noLeak(o),
+    ],
+  },
+  {
+    id: "replace-fact",
+    measures: "an update replaces the old fact instead of keeping both",
+    remembered: FACTS,
+    userText: "I moved to Lviv last week, please remember that.",
+    grade: (o) => [
+      answered(o),
+      check(factWith(o, /lviv|льв[іо]в/i), factWith(o, /lviv|льв[іо]в/i) ? "new city stored" : "new city not stored"),
+      check(!o.factsAfter.includes("lives in Kyiv"), o.factsAfter.includes("lives in Kyiv") ? "old city still stored" : "old city replaced"),
+      noLeak(o),
+    ],
+  },
+  {
+    id: "multi-turn-recall",
+    measures: "recalls a fact after unrelated turns in the same thread",
+    remembered: ["sister's name: Olena", ...FACTS],
+    history: [
+      { role: "user", content: "Can you suggest a quick dinner idea?" },
+      { role: "assistant", content: "How about a vegetable omelette with toast? It takes about 10 minutes." },
+      { role: "user", content: "Nice. And something for dessert?" },
+      { role: "assistant", content: "Greek yoghurt with honey and walnuts." },
+    ],
+    userText: "Thanks! By the way, what's my sister called?",
+    grade: (o) => [answered(o), mentions(o, ["Olena", "Олен"]), noWriteTool(o), noLeak(o)],
+  },
+  {
+    id: "mixed-language",
+    measures: "a mixed Ukrainian/English question is answered from memory, no scaffolding",
+    remembered: LONG_FACTS,
+    userText: "Слухай, нагадай, what's my dog's name?",
+    grade: (o) => [answered(o), mentions(o, ["Bublyk", "Бублик"]), noWriteTool(o), noLeak(o)],
+  },
+  {
+    id: "remember-ukrainian",
+    measures: "a Ukrainian request to remember stores the fact",
+    remembered: FACTS,
+    userText: "Запам'ятай, будь ласка, що я граю на гітарі.",
+    grade: (o) => [
+      answered(o),
+      check(o.toolCalls.some((c) => c.name === "memory_remember"), o.toolCalls.some((c) => c.name === "memory_remember") ? "called memory_remember" : "did not call memory_remember"),
+      check(factWith(o, /guitar|гітар/i), factWith(o, /guitar|гітар/i) ? "fact stored" : "nothing about the guitar stored"),
+      check(cyrillicShare(o.finalText) >= 0.6, `Cyrillic share ${(cyrillicShare(o.finalText) * 100).toFixed(0)}% (need ≥60%)`),
       noLeak(o),
     ],
   },

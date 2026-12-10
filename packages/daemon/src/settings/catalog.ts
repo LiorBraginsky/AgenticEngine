@@ -65,7 +65,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     sizeMb: 2510,
     license: "CC-BY-4.0",
     isDefault: false,
-    note: "NVIDIA's base model: stronger Russian, slightly weaker Ukrainian. Same speed as the default.",
+    note: "NVIDIA's multilingual base model (25 languages). Same speed as the default.",
     // The repo also holds .nemo and .gguf copies (~3 GB); only the transformers files are needed.
     source: {
       repo: "nvidia/parakeet-tdt-0.6b-v3",
@@ -211,7 +211,8 @@ export const PROVIDERS: readonly ProviderEntry[] = [
     vendor: "openai-compat",
     label: "Local model or OpenAI-compatible server (Ollama, LM Studio, DeepSeek…)",
     connection: "local",
-    suggestedModels: ["qwen3:8b", "llama3.2:3b"],
+    // gemma4:e4b: 15/15 on the small-model eval on a 32 GB Mac (2026-12-10), smaller and faster than qwen3:8b.
+    suggestedModels: ["gemma4:e4b", "qwen3:8b", "llama3.2:3b"],
   },
   {
     vendor: "chatgpt",

@@ -39,6 +39,10 @@ export const ConnectorView = z.object({
   source: z.enum(["manual", "claude-desktop"]),
   status: ConnectorStatus,
   error: z.string().optional(),
+  /** Why it failed (daemon ConnectorErrorKind). Unknown future kinds are kept as text, shown generically. */
+  error_kind: z.string().max(64).optional(),
+  /** When the daemon last finished a connect attempt (ms since epoch). */
+  checked_at: z.number().optional(),
   transport: TransportView,
   tools: z.array(ConnectorToolView),
 });
@@ -116,6 +120,8 @@ export interface ConnectorsApiDeps {
  *    (packages/daemon/src/connectors/manager.ts; connect 15 s + call 30 s) → 50 s here.
  *  - oauth/start: authorization discovery is bounded by OAUTH_START_DEADLINE_MS = 15 s
  *    (the connect timeout) → 25 s here.
+ *  - :id/check: the daemon replies within CHECK_DEADLINE_MS = 20 s (a slower connect keeps
+ *    going and the reply says "connecting") → 25 s here.
  *  - catalog/:id/add: writes each API key to the macOS Keychain, which may show a system prompt
  *    the user has to answer → 30 s here (not the quick-route default).
  * The route timeout wins over `deps.timeoutMs` (the default for the quick routes).
@@ -123,6 +129,8 @@ export interface ConnectorsApiDeps {
 export const APP_CALL_TIMEOUT_MS = 50_000;
 export const OAUTH_START_TIMEOUT_MS = 25_000;
 export const CATALOG_ADD_TIMEOUT_MS = 30_000;
+/** POST /connectors/:id/check: the daemon answers within CHECK_DEADLINE_MS = 20 s → 25 s here. */
+export const CHECK_TIMEOUT_MS = 25_000;
 
 type Raw = { kind: "response"; status: number; body: unknown } | { kind: "unreachable" };
 
@@ -203,6 +211,12 @@ export async function addConnector(deps: ConnectorsApiDeps, body: NewConnector):
 
 export async function updateConnector(deps: ConnectorsApiDeps, id: string, patch: ConnectorPatch): Promise<ApiResult<ConnectorView>> {
   const r = interpret(await send(deps, "PATCH", `/connectors/${enc(id)}`, patch), [200], ConnectorResponse);
+  return r.kind === "ok" ? { kind: "ok", data: r.data.connector } : r;
+}
+
+/** "Check again": the daemon reconnects now (no failure backoff) and returns the fresh view. */
+export async function checkConnector(deps: ConnectorsApiDeps, id: string): Promise<ApiResult<ConnectorView>> {
+  const r = interpret(await send(deps, "POST", `/connectors/${enc(id)}/check`, undefined, CHECK_TIMEOUT_MS), [200], ConnectorResponse);
   return r.kind === "ok" ? { kind: "ok", data: r.data.connector } : r;
 }
 

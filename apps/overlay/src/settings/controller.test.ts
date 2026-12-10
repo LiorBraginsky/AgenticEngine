@@ -319,3 +319,12 @@ test("onSaved reports what the Engine stored (presence repaints live), and not o
   await clickSave(bad.root);
   expect(saved.length).toBe(1);
 });
+
+test("the Voice section turns voice conversation on in the draft (off by default)", async () => {
+  const { c, root: r } = await loaded();
+  expect(c.draft()!.voice.enabled).toBe(false);
+  change(r, "voice-enabled", "on");
+  expect(c.draft()!.voice.enabled).toBe(true);
+  change(r, "voice-enabled", "off");
+  expect(c.draft()!.voice.enabled).toBe(false);
+});

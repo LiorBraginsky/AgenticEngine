@@ -31,7 +31,7 @@ import { oauthAccount } from "./secrets.js";
 import { PendingApprovals, type PendingApproval } from "./approvals.js";
 import type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
 import type { ConnectorStore } from "./store.js";
-import type { ConnectorRecord, ConnectorStatus, ConnectorToolView, ConnectorView, Policy } from "./types.js";
+import type { ConnectorErrorKind, ConnectorRecord, ConnectorStatus, ConnectorToolView, ConnectorView, Policy } from "./types.js";
 
 export const CONNECT_TIMEOUT_MS = 15_000;
 export const CALL_TIMEOUT_MS = 30_000;
@@ -147,6 +147,9 @@ export type CheckedCall =
 interface Runtime {
   status: Exclude<ConnectorStatus, "disabled">;
   error?: string;
+  errorKind?: ConnectorErrorKind;
+  /** When the last connect attempt finished (success or failure). */
+  checkedAt?: number;
   client?: Client;
   transport?: Transport;
   tools?: ConnectorTool[];
@@ -171,6 +174,55 @@ export interface ConnectorManagerOpts {
 export function shortReason(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   return msg.replace(/\s+/g, " ").slice(0, 200) || "connection failed";
+}
+
+/** Header names that carry a credential the user gave (Authorization, X-API-Key, X-Auth-Token, ...). */
+export const CREDENTIAL_HEADER_RE = /^(proxy-)?authorization$|^cookie$|api-?key|token|secret|auth/i;
+
+/**
+ * Sorts a connect failure into a kind the Settings panel can explain. Reads only the error's
+ * code and message (never logged in full); unknown shapes are "server".
+ */
+export function classifyConnectError(err: unknown): ConnectorErrorKind {
+  if (isAuthError(err)) return "auth";
+  const code = typeof err === "object" && err !== null && "code" in err ? String((err as { code: unknown }).code) : "";
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/^missing secret /.test(msg)) return "missing_secret";
+  if (code === "ENOENT" || /\bENOENT\b|executable not found|command not found|no such file or directory/i.test(msg)) return "not_installed";
+  if (code === "ETIMEDOUT" || /timed? ?out/i.test(msg)) return "timeout";
+  if (
+    ["ECONNREFUSED", "ENOTFOUND", "ECONNRESET", "EAI_AGAIN", "ConnectionRefused", "FailedToOpenSocket"].includes(code) ||
+    /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|fetch failed|unable to connect|failed to open socket|network/i.test(msg)
+  ) {
+    return "network";
+  }
+  if (/connection closed/i.test(msg)) return "closed";
+  return "server";
+}
+
+/**
+ * Why oauth/start failed, in words for the Settings panel. "unsupported": the server's
+ * authorization server cannot register this app by itself (no dynamic client registration, as
+ * on GitHub, or the registration was refused): the user needs a token instead.
+ */
+export function oauthStartFailure(err: unknown): { ok: false; error: "unsupported" | "failed"; message: string } {
+  const msg = err instanceof Error ? err.message : String(err);
+  const name = err instanceof Error ? err.name : "";
+  if (/^Incompatible auth server/.test(msg) || /registration/i.test(name) || /client registration/i.test(msg)) {
+    return {
+      ok: false,
+      error: "unsupported",
+      message: "This server does not let apps sign in by themselves. Add it with an access token (an Authorization header) instead.",
+    };
+  }
+  const kind = classifyConnectError(err);
+  const message =
+    kind === "network"
+      ? "Could not reach the server's sign-in service. Check your connection and try again."
+      : kind === "timeout"
+        ? "The server's sign-in service did not answer in time. Try again."
+        : "This server's sign-in could not be started.";
+  return { ok: false, error: "failed", message };
 }
 
 function isAuthError(err: unknown): boolean {
@@ -236,6 +288,17 @@ export class ConnectorManager implements ConnectorToolPort {
     return rt.error ? { status: rt.status, error: rt.error } : { status: rt.status };
   }
 
+  /** status() plus what the Settings panel shows: why it failed and when it was last checked. */
+  health(id: string): Pick<ConnectorView, "status" | "error" | "error_kind" | "checked_at"> {
+    const s = this.status(id);
+    const rt = s.status === "disabled" || s.status === "idle" ? undefined : this.runtimes.get(id);
+    return {
+      ...s,
+      ...(rt?.error !== undefined && rt.errorKind !== undefined ? { error_kind: rt.errorKind } : {}),
+      ...(rt?.checkedAt !== undefined ? { checked_at: rt.checkedAt } : {}),
+    };
+  }
+
   /** pid of a connected stdio child (diagnostics and tests); null otherwise. */
   childPid(id: string): number | null {
     const t = this.runtimes.get(id)?.transport;
@@ -261,13 +324,37 @@ export class ConnectorManager implements ConnectorToolPort {
       name: rec.name,
       enabled: rec.enabled,
       source: rec.source,
-      ...this.status(rec.id),
+      ...this.health(rec.id),
       transport: t.type === "stdio" ? { type: "stdio", command: t.command, args: t.args } : { type: "http", url: t.url },
       tools,
     };
   }
 
   // ── Lifecycle ────────────────────────────────────────────────────────────
+
+  /**
+   * "Check again" from Settings. A ready connector is asked for its tool list again (that is the
+   * liveness probe, and it picks up tools added since): its connection and any calls in flight
+   * live on. Otherwise (failing, or the probe failed) drop the connection and its failure backoff
+   * and connect now. Resolves true when ready. Never throws; the outcome is in health(id).
+   */
+  async check(id: string): Promise<boolean> {
+    const rec = this.store.get(id);
+    if (!rec || !rec.enabled || this.closed) return false;
+    const rt = this.runtimes.get(id);
+    if (rt?.status === "ready" && rt.client) {
+      const client = rt.client;
+      const list = await client.listTools(undefined, { timeout: this.connectTimeout }).catch(() => undefined);
+      if (list && this.runtimes.get(id) === rt && rt.client === client) {
+        rt.tools = parseTools(list.tools);
+        rt.checkedAt = this.now();
+        return true;
+      }
+    }
+    // A sign-in the user is finishing in the browser stays valid across the reconnect.
+    await this.disconnect(id, { keepOAuthFlows: true });
+    return this.ensureConnected(id);
+  }
 
   /** Background connect (used after enable and on list); never throws. */
   kick(id: string): void {
@@ -293,10 +380,12 @@ export class ConnectorManager implements ConnectorToolPort {
   }
 
   private async connect(rec: ConnectorRecord, rt: Runtime): Promise<boolean> {
-    const fail = (status: "error" | "needs_auth", error: string): false => {
+    const fail = (status: "error" | "needs_auth", error: string, kind: ConnectorErrorKind): false => {
       rt.status = status;
       rt.error = error;
+      rt.errorKind = kind;
       rt.failedAt = this.now();
+      rt.checkedAt = this.now();
       delete rt.client;
       delete rt.transport;
       return false;
@@ -324,11 +413,13 @@ export class ConnectorManager implements ConnectorToolPort {
       rt.tools = parseTools(list.tools);
       rt.status = "ready";
       delete rt.error;
+      delete rt.errorKind;
       delete rt.failedAt;
+      rt.checkedAt = this.now();
       client.onclose = () => {
         if (this.runtimes.get(rec.id) === rt && rt.client === client) {
           // Backoff like a failed connect, so a crash-looping server is not respawned every turn.
-          fail("error", "connection closed");
+          fail("error", "connection closed", "closed");
         }
       };
       return true;
@@ -337,16 +428,21 @@ export class ConnectorManager implements ConnectorToolPort {
       await rt.transport?.close().catch(() => {});
       if (superseded()) {
         // disconnected, stopping or removed: nothing to report
-        fail("error", "connection closed");
+        fail("error", "connection closed", "closed");
         dropIfMine();
         return false;
       }
+      if (isAuthError(err) && rec.transport.type === "http" && Object.keys(rec.transport.headers).some((h) => CREDENTIAL_HEADER_RE.test(h))) {
+        // The user gave a credential header (a GitHub PAT, an X-API-Key): the server refused it.
+        // Sign-in cannot fix that; a new key can.
+        return fail("error", "the server refused the access token", "key_rejected");
+      }
       if (isAuthError(err)) {
         this.store.setOAuth(rec.id, true);
-        return fail("needs_auth", "sign-in required");
+        return fail("needs_auth", "sign-in required", "auth");
       }
       console.error(`[connectors] ${rec.id} connect failed:`, shortReason(err));
-      return fail("error", shortReason(err));
+      return fail("error", shortReason(err), classifyConnectError(err));
     }
   }
 
@@ -432,8 +528,8 @@ export class ConnectorManager implements ConnectorToolPort {
    * Close the connector's client (kills a stdio child) and drop its pending OAuth flows (a later
    * callback for them fails). Safe to call when not connected.
    */
-  async disconnect(id: string): Promise<void> {
-    this.pendingOAuth.dropFor(id);
+  async disconnect(id: string, opts: { keepOAuthFlows?: boolean } = {}): Promise<void> {
+    if (!opts.keepOAuthFlows) this.pendingOAuth.dropFor(id);
     const rt = this.runtimes.get(id);
     this.runtimes.delete(id);
     if (!rt) return;
@@ -595,7 +691,10 @@ export class ConnectorManager implements ConnectorToolPort {
 
   async startOAuth(
     id: string,
-  ): Promise<{ ok: true; authorization_url: string } | { ok: false; error: "not_found" | "not_oauth" | "already_authorized" | "failed" }> {
+  ): Promise<
+    | { ok: true; authorization_url: string }
+    | { ok: false; error: "not_found" | "not_oauth" | "already_authorized" | "unsupported" | "failed"; message?: string }
+  > {
     const rec = this.store.get(id);
     if (!rec) return { ok: false, error: "not_found" };
     if (rec.transport.type !== "http") return { ok: false, error: "not_oauth" };
@@ -619,8 +718,13 @@ export class ConnectorManager implements ConnectorToolPort {
       return { ok: true, authorization_url: url.href };
     } catch (err: unknown) {
       console.error(`[connectors] ${id} oauth start failed:`, shortReason(err));
-      return { ok: false, error: "failed" };
+      return oauthStartFailure(err);
     }
+  }
+
+  /** The sign-in page came back with an error (declined): forget that flow. */
+  cancelOAuth(state: string): void {
+    this.pendingOAuth.take(state);
   }
 
   /** Callback: one-time state → exchange the code; tokens land in the Keychain. */

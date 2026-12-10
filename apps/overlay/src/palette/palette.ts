@@ -122,7 +122,13 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   const announcer = el("div", "pl-sr");
   announcer.setAttribute("aria-live", "polite");
   announcer.setAttribute("role", "status");
-  const announce = (text: string): void => { announcer.textContent = text; };
+  // A repeated message (the same error twice) must still change the text, or it is not read:
+  // alternate a zero-width space at the end.
+  let announceFlip = false;
+  const announce = (text: string): void => {
+    announceFlip = !announceFlip;
+    announcer.textContent = announceFlip ? text : `${text}\u200b`;
+  };
   body.append(list, chat, announcer);
 
   const footer = el("div", "pl-footer");
@@ -325,6 +331,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     thinking = false;
     errorText = undefined;
     noteText = undefined;
+    announcer.textContent = "";
     setView("root");
   }
 

@@ -43,6 +43,9 @@ export interface ConnectorsHttpDeps {
 const MAX_BODY_BYTES = 1024 * 1024;
 const CORS_METHODS = "GET, POST, PATCH, DELETE, OPTIONS";
 const OAUTH_START_RE = /^\/connectors\/([^/]+)\/oauth\/start$/;
+/** Worst case of POST /connectors/:id/check. The overlay's CHECK_TIMEOUT_MS must stay above it. */
+export const CHECK_DEADLINE_MS = 20_000;
+const CHECK_RE = /^\/connectors\/([^/]+)\/check$/;
 const CATALOG_ADD_RE = /^\/connectors\/catalog\/([a-z0-9-]{1,24})\/add$/;
 /** Catalog entries being added right now: a double click cannot add the same entry twice. */
 const catalogAddsInFlight = new Set<string>();
@@ -53,6 +56,10 @@ const CALLBACK_OK_HTML =
 const CALLBACK_FAIL_HTML =
   "<!doctype html><html><head><meta charset=\"utf-8\"><title>Agentic Engine</title></head>" +
   "<body><p>Sign-in did not complete. You can close this tab and try again from the Engine.</p></body></html>";
+
+const CALLBACK_CANCELLED_HTML =
+  "<!doctype html><html><head><meta charset=\"utf-8\"><title>Agentic Engine</title></head>" +
+  "<body><p>Sign-in was cancelled. You can close this tab.</p></body></html>";
 
 const ImportBody = z.object({ confirm: z.boolean(), names: z.array(z.string().min(1).max(100)).max(200).optional() });
 const AppsCallBody = z.object({
@@ -107,6 +114,11 @@ export async function handleConnectorsHttp(req: Request, url: URL, deps: Connect
   if (url.pathname === OAUTH_CALLBACK_PATH) {
     if (req.method !== "GET") return err(405, "method_not_allowed");
     const state = url.searchParams.get("state");
+    if (url.searchParams.has("error") && state && state.length <= 512) {
+      // The user declined (or the server refused) on the sign-in page: end that flow.
+      deps.manager.cancelOAuth(state);
+      return html(CALLBACK_CANCELLED_HTML, 400);
+    }
     const code = url.searchParams.get("code");
     if (!state || !code || state.length > 512 || code.length > 4096) return html(CALLBACK_FAIL_HTML, 400);
     const iss = url.searchParams.get("iss") ?? undefined;
@@ -216,7 +228,20 @@ async function route(req: Request, url: URL, deps: ConnectorsHttpDeps): Promise<
     if (r.ok) return Response.json({ authorization_url: r.authorization_url });
     if (r.error === "not_found") return err(404, "not_found");
     if (r.error === "not_oauth" || r.error === "already_authorized") return err(409, r.error);
-    return err(502, "oauth_failed");
+    if (r.error === "unsupported") return err(409, "oauth_unsupported", r.message);
+    return err(502, "oauth_failed", r.message);
+  }
+
+  const check = p.match(CHECK_RE);
+  if (check && m === "POST") {
+    const id = check[1]!;
+    if (!CONNECTOR_ID_RE.test(id) || !store.get(id)) return err(404, "not_found");
+    // Reply within CHECK_DEADLINE_MS; a slower connect keeps going and the view says "connecting".
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([manager.check(id), new Promise<void>((resolve) => { timer = setTimeout(resolve, CHECK_DEADLINE_MS); })]);
+    clearTimeout(timer);
+    const rec = store.get(id);
+    return rec ? Response.json({ connector: manager.view(rec) }) : err(404, "not_found");
   }
 
   const one = p.match(/^\/connectors\/([^/]+)$/);

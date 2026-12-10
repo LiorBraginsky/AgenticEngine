@@ -1,5 +1,5 @@
 // apps/overlay/src/widget.ts
-import { listen, emit } from "@tauri-apps/api/event";
+import { listen, emit, emitTo } from "@tauri-apps/api/event";
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalPosition, LogicalSize } from "@tauri-apps/api/dpi";
 import { ShowAppArgs } from "@agentic/protocol";
@@ -31,7 +31,7 @@ import {
 } from "./presence/prefs.js";
 import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, parsePresenceLevel } from "./presence/events.js";
 import { createLevelDriver, rafClock } from "./presence/level.js";
-import { renderOnboarding, type OnboardingHandle } from "./onboarding/onboarding.js";
+import { EV_OPEN_QUICK_SETUP, renderOnboarding, type OnboardingHandle } from "./onboarding/onboarding.js";
 
 // Event channel names — shared contract between main.ts and widget.ts.
 // (Intra-app only; NOT part of the frozen wire protocol.)
@@ -393,6 +393,15 @@ async function showOnboarding(): Promise<void> {
       void getCurrentWindow().hide();
     },
     onRender: resizeToContent,
+    // Finish like Start, then main opens Settings on its quick-setup card.
+    onSetupThinking: () => {
+      if (currentMode !== "onboarding") return;
+      completeOnboarding();
+      currentMode = undefined;
+      content.replaceChildren();
+      void getCurrentWindow().hide();
+      emitTo("main", EV_OPEN_QUICK_SETUP, {}).catch(() => {/* ignore */});
+    },
   });
   const win = getCurrentWindow();
   try {

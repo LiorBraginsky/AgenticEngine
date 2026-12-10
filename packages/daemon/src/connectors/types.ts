@@ -85,6 +85,19 @@ export type PatchConnectorBody = z.infer<typeof PatchConnectorBody>;
 
 export type ConnectorStatus = "disabled" | "idle" | "connecting" | "ready" | "error" | "needs_auth";
 
+/**
+ * Why a connector is in `error` / `needs_auth`, so the Settings panel can say what to do:
+ *   not_installed  the command could not be started (npx / uvx / the binary is not on PATH)
+ *   missing_secret a key or token the connector needs is not in the Keychain
+ *   auth           the server wants a sign-in (or the saved one was rejected)
+ *   key_rejected   the server refused the key or token the user gave (a header such as Authorization)
+ *   timeout        no answer within the connect timeout
+ *   network        the server could not be reached (DNS, refused, offline)
+ *   closed         the server stopped (crashed or exited) after connecting
+ *   server         anything else the server or protocol reported
+ */
+export type ConnectorErrorKind = "not_installed" | "missing_secret" | "auth" | "key_rejected" | "timeout" | "network" | "closed" | "server";
+
 export interface ConnectorToolView {
   name: string;
   title?: string;
@@ -101,6 +114,9 @@ export interface ConnectorView {
   source: "manual" | "claude-desktop";
   status: ConnectorStatus;
   error?: string;
+  error_kind?: ConnectorErrorKind;
+  /** When the last connect attempt finished (ms since epoch), success or failure. */
+  checked_at?: number;
   transport: { type: "stdio"; command: string; args: string[] } | { type: "http"; url: string };
   tools: ConnectorToolView[];
 }

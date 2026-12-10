@@ -14,6 +14,9 @@ export const SIDECAR_NAME = "agentic-daemon";
 /** onnxruntime-web files the daemon loads at runtime (numThreads = 1, wasm backend). */
 export const ORT_WASM_FILES = ["ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"] as const;
 
+/** The voice worker script (packages/voice-worker), bundled as a resource. */
+export const VOICE_WORKER_SCRIPT = "voice_worker.py";
+
 const BUN_TARGETS: Record<string, string> = {
   "aarch64-apple-darwin": "bun-darwin-arm64",
   "x86_64-apple-darwin": "bun-darwin-x64",
@@ -33,7 +36,15 @@ export function bunTargetFor(triple: string): string | null {
 }
 
 /** Paths inside apps/overlay/src-tauri that tauri.bundle.conf.json points at. */
-export function sidecarPaths(srcTauriDir: string, triple: string): { dir: string; binary: string; ortDir: string } {
+export function sidecarPaths(
+  srcTauriDir: string,
+  triple: string,
+): { dir: string; binary: string; ortDir: string; voiceDir: string } {
   const dir = join(srcTauriDir, "target", "sidecar");
-  return { dir, binary: join(dir, `${SIDECAR_NAME}-${triple}`), ortDir: join(dir, "ort-wasm") };
+  return {
+    dir,
+    binary: join(dir, `${SIDECAR_NAME}-${triple}`),
+    ortDir: join(dir, "ort-wasm"),
+    voiceDir: join(dir, "voice-worker"),
+  };
 }

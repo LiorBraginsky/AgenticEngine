@@ -5,7 +5,13 @@
 import type { ModelClient, ModelRequest, ModelResult, ModelStopReason, ModelToolCall, ModelUsage } from "./types.js";
 import { ZERO_USAGE } from "./types.js";
 
-export async function complete(client: ModelClient, req: ModelRequest, signal?: AbortSignal): Promise<ModelResult> {
+export async function complete(
+  client: ModelClient,
+  req: ModelRequest,
+  signal?: AbortSignal,
+  /** Each text delta as it arrives (voice speaks the reply while it streams). */
+  onText?: (delta: string) => void,
+): Promise<ModelResult> {
   let text = "";
   const toolCalls: ModelToolCall[] = [];
   let stopReason: ModelStopReason = "other";
@@ -14,6 +20,7 @@ export async function complete(client: ModelClient, req: ModelRequest, signal?: 
     switch (ev.type) {
       case "text":
         text += ev.delta;
+        onText?.(ev.delta);
         break;
       case "tool_call":
         toolCalls.push(ev.call);

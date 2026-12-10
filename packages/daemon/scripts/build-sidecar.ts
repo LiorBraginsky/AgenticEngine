@@ -5,7 +5,8 @@
  *
  * 1. `bun build --compile` src/index.ts for the Rust host triple into
  *    apps/overlay/src-tauri/target/sidecar/agentic-daemon-<triple>;
- * 2. copy the two onnxruntime-web runtime files to apps/overlay/src-tauri/target/sidecar/ort-wasm/
+ * 2. copy packages/voice-worker/voice_worker.py to …/target/sidecar/voice-worker/, and the two
+ *    onnxruntime-web runtime files to apps/overlay/src-tauri/target/sidecar/ort-wasm/
  *    (a compiled binary has no node_modules; the shell passes their bundled path in
  *    AGENTIC_ORT_WASM_DIR).
  * The root `bun run build:app` runs this, then `tauri build` with tauri.bundle.conf.json.
@@ -13,7 +14,7 @@
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ORT_WASM_FILES, bunTargetFor, parseRustHostTriple, sidecarPaths } from "./build-sidecar-lib.js";
+import { ORT_WASM_FILES, VOICE_WORKER_SCRIPT, bunTargetFor, parseRustHostTriple, sidecarPaths } from "./build-sidecar-lib.js";
 
 const daemonDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const srcTauri = resolve(daemonDir, "../../apps/overlay/src-tauri");
@@ -59,5 +60,11 @@ if (triple.endsWith("apple-darwin") && process.platform === "darwin") {
 const ortDist = dirname(fileURLToPath(import.meta.resolve("onnxruntime-web")));
 for (const f of ORT_WASM_FILES) copyFileSync(join(ortDist, f), join(out.ortDir, f));
 
+// The voice worker is a Python script run with `uv run --script`; the shell passes its bundled
+// path in AGENTIC_VOICE_WORKER_SCRIPT (worker-host.ts).
+mkdirSync(out.voiceDir, { recursive: true });
+copyFileSync(resolve(daemonDir, "../voice-worker", VOICE_WORKER_SCRIPT), join(out.voiceDir, VOICE_WORKER_SCRIPT));
+
 console.log(`[build-sidecar] ${out.binary}`);
 console.log(`[build-sidecar] ${out.ortDir}/ (${ORT_WASM_FILES.join(", ")})`);
+console.log(`[build-sidecar] ${out.voiceDir}/${VOICE_WORKER_SCRIPT}`);

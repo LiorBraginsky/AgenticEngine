@@ -22,6 +22,30 @@ fn voice_muted(state: tauri::State<'_, VoiceMute>) -> bool {
     state.0.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// voice: the tray's "Mute microphone" item, kept so the mute hotkey can flip its check mark.
+#[derive(Default)]
+struct MuteItem(std::sync::Mutex<Option<CheckMenuItem<tauri::Wry>>>);
+
+/// voice: global push-to-mute. Control+Option+M on macOS (Ctrl+Alt+M elsewhere): rarely taken
+/// by other apps, "M" for mute. It does exactly what the tray item does.
+const MUTE_SHORTCUT: &str = "Control+Alt+M";
+
+/// One place that sets the mute state: the tray click passes the item's new check state, the
+/// hotkey passes None (toggle). The webview gets "voice-mute" (bool) and closes or reopens the mic.
+fn set_voice_mute(app: &tauri::AppHandle, checked: Option<bool>) {
+    let state = app.state::<VoiceMute>();
+    let muted = checked.unwrap_or_else(|| !state.0.load(std::sync::atomic::Ordering::SeqCst));
+    state.0.store(muted, std::sync::atomic::Ordering::SeqCst);
+    if checked.is_none() {
+        if let Ok(guard) = app.state::<MuteItem>().0.lock() {
+            if let Some(item) = guard.as_ref() {
+                let _ = item.set_checked(muted);
+            }
+        }
+    }
+    let _ = app.emit_to("main", "voice-mute", muted);
+}
+
 #[tauri::command]
 fn hide_panel(window: tauri::Window) {
     let _ = window.hide();
@@ -77,12 +101,18 @@ fn set_tray_status(app: tauri::AppHandle, status: String) {
 /// Show a user-facing window (memory, settings): re-show the hidden webview, or build
 /// it from its tauri.conf.json entry the first time. These windows hide on close (see
 /// `on_window_event`), so the same webview is reused.
-fn show_window(app: &tauri::AppHandle, label: &str) {
+///
+/// `section` (Settings only) asks the page to bring one card into view: an event to a live
+/// page, or a `#section` on the URL of a page being built (it may not listen yet).
+fn show_window(app: &tauri::AppHandle, label: &str, section: Option<&str>) {
     if let Some(win) = app.get_webview_window(label) {
         let _ = win.show();
         let _ = win.unminimize();
         let _ = win.set_focus();
-    } else if let Some(cfg) = app
+        if let Some(sec) = section {
+            let _ = win.emit("settings://focus", serde_json::json!({ "section": sec }));
+        }
+    } else if let Some(mut cfg) = app
         .config()
         .app
         .windows
@@ -90,6 +120,10 @@ fn show_window(app: &tauri::AppHandle, label: &str) {
         .find(|w| w.label == label)
         .cloned()
     {
+        if let (Some(sec), tauri::WebviewUrl::App(path)) = (section, &cfg.url) {
+            let with_hash = format!("{}#{}", path.display(), sec);
+            cfg.url = tauri::WebviewUrl::App(with_hash.into());
+        }
         if let Ok(win) = WebviewWindowBuilder::from_config(app, &cfg).and_then(|b| b.build()) {
             let _ = win.show();
             let _ = win.set_focus();
@@ -100,14 +134,25 @@ fn show_window(app: &tauri::AppHandle, label: &str) {
 /// Open Settings or Memory from the palette. Only these two labels are accepted, so the
 /// webview cannot reach any other window through this command.
 #[tauri::command]
-fn open_window(app: tauri::AppHandle, window: tauri::Window, label: String) -> Result<(), String> {
+fn open_window(
+    app: tauri::AppHandle,
+    window: tauri::Window,
+    label: String,
+    section: Option<String>,
+) -> Result<(), String> {
     // Only the palette (main window) may open other windows.
     if window.label() != "main" {
         return Err("not allowed".into());
     }
+    // Allowlisted: the section ends up in a URL fragment and an event payload.
+    let section = match (label.as_str(), section.as_deref()) {
+        (_, None) => None,
+        ("settings", Some("quick-setup")) => Some("quick-setup"),
+        _ => return Err("unknown section".into()),
+    };
     match label.as_str() {
         "settings" | "memory" => {
-            show_window(&app, &label);
+            show_window(&app, &label, section);
             Ok(())
         }
         _ => Err("unknown window".into()),
@@ -117,6 +162,7 @@ fn open_window(app: tauri::AppHandle, window: tauri::Window, label: String) -> R
 pub fn run() {
     tauri::Builder::default()
         .manage(VoiceMute::default()) // voice: tray mute state (see voice_muted)
+        .manage(MuteItem::default())
         .manage(sidecar::Sidecar::default())
         // Demo-1 fix (cluster 1): the memory window's native x must HIDE, not DESTROY, so
         // "Open Memory…" can re-show the SAME webview every time (a destroyed window makes
@@ -141,10 +187,15 @@ pub fn run() {
                     .parse()
                     .expect("valid accelerator string");
                 let trigger = shortcut.clone();
+                let mute_shortcut: Shortcut = MUTE_SHORTCUT.parse().expect("valid accelerator string");
+                let mute_trigger = mute_shortcut.clone();
                 app.handle().plugin(
                     tauri_plugin_global_shortcut::Builder::new()
                         .with_handler(move |app, sc, event| {
-                            if sc == &trigger && event.state() == ShortcutState::Pressed {
+                            if event.state() != ShortcutState::Pressed {
+                                return;
+                            }
+                            if sc == &trigger {
                                 // Toggle, like a launcher: the hotkey opens the palette, and
                                 // pressing it again while it has focus hides it.
                                 if let Some(win) = app.get_webview_window("main") {
@@ -165,11 +216,17 @@ pub fn run() {
                                         let _ = win.set_focus();
                                     }
                                 }
+                            } else if sc == &mute_trigger {
+                                set_voice_mute(app, None);
                             }
                         })
                         .build(),
                 )?;
                 app.global_shortcut().register(shortcut)?;
+                // Another app may own the mute combo: the tray item still works, so do not fail.
+                if let Err(e) = app.global_shortcut().register(mute_shortcut) {
+                    eprintln!("[voice] mute shortcut {MUTE_SHORTCUT} not registered: {e}");
+                }
             }
 
             // Menu-bar tray: status indicator + "Open Memory…" / "Quit" (ADR-0006 p.4,
@@ -182,7 +239,10 @@ pub fn run() {
             // voice: global mic mute (ADR-0020 privacy rule "global mute in the tray stops the
             // mic immediately"). The check state is the source of truth; each click emits
             // "voice-mute" (bool) to the main window, whose voice controller stops/reopens the mic.
-            let mute_i = CheckMenuItem::with_id(app, "voice_mute", "Mute microphone", true, false, None::<&str>)?;
+            let mute_i = CheckMenuItem::with_id(app, "voice_mute", "Mute microphone", true, false, Some(MUTE_SHORTCUT))?;
+            if let Ok(mut slot) = app.state::<MuteItem>().0.lock() {
+                *slot = Some(mute_i.clone());
+            }
             let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             // "Open at Login" (off by default): offered only for a bundled .app.
             let login = login_item::context();
@@ -206,8 +266,8 @@ pub fn run() {
                 .menu(&menu)
                 .show_menu_on_left_click(true)
                 .on_menu_event(move |app, event| match event.id.as_ref() {
-                    "open_settings" => show_window(app, "settings"),
-                    "open_memory" => show_window(app, "memory"),
+                    "open_settings" => show_window(app, "settings", None),
+                    "open_memory" => show_window(app, "memory", None),
                     "open_at_login" => {
                         // The native item has already toggled its check mark on click.
                         let want = login_i.is_checked().unwrap_or(false);
@@ -221,9 +281,7 @@ pub fn run() {
                     }
                     "voice_mute" => {
                         // The native item has already toggled its own check mark on click.
-                        let muted = mute_i.is_checked().unwrap_or(false);
-                        app.state::<VoiceMute>().0.store(muted, std::sync::atomic::Ordering::SeqCst);
-                        let _ = app.emit_to("main", "voice-mute", muted);
+                        set_voice_mute(app, Some(mute_i.is_checked().unwrap_or(false)));
                     }
                     "quit" => app.exit(0),
                     _ => {}

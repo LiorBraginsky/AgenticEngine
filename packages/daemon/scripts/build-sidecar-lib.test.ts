@@ -17,4 +17,5 @@ test("sidecarPaths names the binary the way Tauri externalBin expects", () => {
   const p = sidecarPaths("/r/apps/overlay/src-tauri", "aarch64-apple-darwin");
   expect(p.binary).toBe("/r/apps/overlay/src-tauri/target/sidecar/agentic-daemon-aarch64-apple-darwin");
   expect(p.ortDir).toBe("/r/apps/overlay/src-tauri/target/sidecar/ort-wasm");
+  expect(p.voiceDir).toBe("/r/apps/overlay/src-tauri/target/sidecar/voice-worker");
 });

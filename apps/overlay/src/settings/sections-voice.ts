@@ -18,6 +18,8 @@ function modelLabel(m: VoiceModel): string {
   return `${m.label}${m.isDefault ? " (default)" : ""}${size}`;
 }
 
+export const VOICE_ENABLED_NOTE = "Takes effect when Engine restarts. Needs the voice models below.";
+
 export const DOWNLOADS_NOTE = "Download models in Voice models below.";
 
 function modelDetails(m: VoiceModel | undefined): HTMLElement | null {
@@ -52,7 +54,14 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
     draft.voice.replyLanguage,
     (v) => cb.edit((d) => { d.voice.replyLanguage = v as ReplyLanguage; }),
   );
+  const enabled = select(
+    "voice-enabled",
+    [{ value: "off", label: "Off" }, { value: "on", label: "On" }],
+    draft.voice.enabled ? "on" : "off",
+    (v) => cb.edit((d) => { d.voice.enabled = v === "on"; }),
+  );
   return section("voice", "Voice", [
+    field("Voice conversation", enabled, VOICE_ENABLED_NOTE),
     field("Reply language", reply),
     h("p", { className: "hint", attrs: { "data-note": "reply-language" }, text: REPLY_LANGUAGE_NOTE }),
     h("p", { className: "hint", attrs: { "data-note": "downloads" }, text: DOWNLOADS_NOTE }),

@@ -34,6 +34,7 @@ import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, p
 import { createLevelDriver, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
+import { EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
 // health poll (lib.rs, single source) — independent of this webview and the
@@ -147,6 +148,11 @@ void listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
   if (v !== undefined) pushPaletteLevel(v);
 });
 
+// Onboarding's "Choose how I think…" (widget window): open Settings on the quick-setup card.
+void listen(EV_OPEN_QUICK_SETUP, () => {
+  invoke("open_window", { label: "settings", section: "quick-setup" }).catch(() => {/* ignore */});
+});
+
 // Shown/hidden state of this window. Answers go inline when the palette is up, else to the widget.
 // The window starts hidden; the first focus (hotkey) marks it visible.
 let paletteVisible = false;
@@ -159,7 +165,7 @@ function markPaletteHidden(): void {
 void listen("panel-hidden", () => {
   // voice: the global hotkey hides the window from Rust; a hidden webview may pause capture, so
   // a voice session ends with it.
-  voiceRef.current?.stop();
+  if (voiceRef.current?.active === true) voiceRef.current.stop(); // keeps a standing error label
   markPaletteHidden();
 });
 /** Like Raycast's "pop to root": after this long hidden, the palette reopens on the command list. */
@@ -411,7 +417,7 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
  * settled, with that turn's show_text content (undefined for a picker, error, timeout, or a
  * guarded re-submit), so voice can speak it.
  */
-function submitText(raw: string): Promise<string | undefined> {
+function submitText(raw: string, onSent?: (clientSessionId: string) => void): Promise<string | undefined> {
   // Guard: ignore re-submit while a round-trip is in progress (6.5a).
   if (inFlight) return Promise.resolve(undefined);
   const text = raw.trim();
@@ -469,7 +475,8 @@ function submitText(raw: string): Promise<string | undefined> {
       if (viaPalette) palette.handedOff();
       onShowApp(app);
     },
-    onSessionStart: () => {
+    onSessionStart: (clientSessionId) => {
+      onSent?.(clientSessionId); // voice: the daemon follows this reply's text while it streams
       palettePresenceEvent({ type: "request-sent" });
       // Asked from the palette: the thinking state and the answer show inline there.
       if (viaPalette) return;
@@ -695,13 +702,13 @@ voiceRef.current = mountVoice({
   button: voiceButton,
   label: voiceLabel,
   token: authToken,
-  askBrain: async (text) => {
+  askBrain: async (text, onSent) => {
     // A typed turn or a picker's 1200 ms linger may still hold the in-flight latch: wait for it
     // (bounded by the handshake timeout) instead of dropping the spoken turn.
     const deadline = Date.now() + 35_000;
     while (inFlight && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
     if (inFlight) return undefined;
     input.value = text;
-    return submitText(text);
+    return submitText(text, onSent);
   },
 });

@@ -23,6 +23,7 @@ export function settingsToEnv(s: EngineSettings): Record<string, string> {
     const ref = s.models[role];
     if (ref !== null) out[name] = ref;
   }
+  if (s.voice.enabled) out["AGENTIC_VOICE"] = "1";
   for (const [name, ep] of Object.entries(s.endpoints)) {
     out[endpointBaseUrlVar(name)] = ep.baseUrl;
     out[endpointProfileVar(name)] = ep.profile;

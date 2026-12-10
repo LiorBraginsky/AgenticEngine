@@ -10,6 +10,7 @@
  */
 import { z } from "zod";
 import type { ServerMessage } from "@agentic/voice-wire";
+import type { ReplyTap } from "./reply-tap.js";
 import { DEFAULT_VOICE_SETTINGS, VoiceSession, type VoiceSettings } from "./voice-session.js";
 import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type VoiceWorker } from "./worker-host.js";
 
@@ -25,8 +26,12 @@ export interface VoiceHubOptions {
   workerCommand?: readonly string[];
   /** Kill the worker this long after the last voice session closed (0 = at once). */
   idleMs?: number;
+  /** Load the models at daemon start (default on with voice; AGENTIC_VOICE_PREWARM=0 turns it off). */
+  prewarm?: boolean;
   /** false: ignore mic input while the Engine speaks (AGENTIC_VOICE_BARGE_IN=0). */
   bargeIn?: boolean;
+  /** The brain's streaming reply text (turn_link); without it speech waits for the whole reply. */
+  replies?: ReplyTap;
   /** Model choice; the settings thread will pass its store's getter here. */
   settings?: () => VoiceSettings;
   /** Test seam: build the worker. */
@@ -47,6 +52,7 @@ const CommandFromEnv = z.array(z.string().min(1)).min(1);
  *   AGENTIC_VOICE_WORKER_CMD  JSON array, e.g. ["python3","/abs/voice_worker.py","--fake"] (tests, dev)
  *   AGENTIC_VOICE_IDLE_MS     worker idle kill delay in ms
  *   AGENTIC_VOICE_BARGE_IN=0  disable barge-in
+ *   AGENTIC_VOICE_PREWARM=0   do not load the models at daemon start
  */
 export function voiceHubOptionsFromEnv(env: Record<string, string | undefined> = Bun.env): VoiceHubOptions {
   const opts: VoiceHubOptions = { enabled: env.AGENTIC_VOICE === "1" };
@@ -65,6 +71,7 @@ export function voiceHubOptionsFromEnv(env: Record<string, string | undefined> =
   const idle = Number(env.AGENTIC_VOICE_IDLE_MS);
   if (env.AGENTIC_VOICE_IDLE_MS !== undefined && Number.isFinite(idle) && idle >= 0) opts.idleMs = idle;
   if (env.AGENTIC_VOICE_BARGE_IN === "0") opts.bargeIn = false;
+  opts.prewarm = env.AGENTIC_VOICE_PREWARM !== "0";
   return opts;
 }
 
@@ -82,6 +89,11 @@ export class VoiceHub {
   constructor(opts: VoiceHubOptions = {}) {
     this.opts = opts;
     liveVoiceHubs.add(this);
+  }
+
+  /** False when the daemon runs without AGENTIC_VOICE=1 (Settings → Voice sets it at start). */
+  get enabled(): boolean {
+    return this.opts.enabled !== false;
   }
 
   /** A frame from a voice socket. Never throws. */
@@ -132,6 +144,7 @@ export class VoiceHub {
       acquireWorker: () => this.acquireWorker(session),
       settings: this.opts.settings ?? (() => DEFAULT_VOICE_SETTINGS),
       bargeIn: this.opts.bargeIn ?? true,
+      ...(this.opts.replies ? { replies: this.opts.replies } : {}),
     });
     this.sessions.set(ws.data, session);
     this.clearIdle();
@@ -141,18 +154,42 @@ export class VoiceHub {
   private acquireWorker(session: VoiceSession): VoiceWorker {
     if (this.stopped) throw new Error("voice hub stopped");
     if (this.opts.enabled === false) {
-      throw new VoiceWorkerError("voice_disabled", "voice is off: start the daemon with AGENTIC_VOICE=1");
+      throw new VoiceWorkerError("voice_disabled", "voice is off: turn it on in Settings → Voice (or start the daemon with AGENTIC_VOICE=1)");
     }
     this.clearIdle();
     // The worker keeps ONE Silero VAD stream: the newest voice session owns it, an older one ends.
     const prev = this.vadOwner;
     this.vadOwner = session;
     if (prev && prev !== session) prev.replaced();
+    return this.spawnWorker();
+  }
+
+  private spawnWorker(): VoiceWorker {
     if (!this.worker || this.worker.exited) {
       const cmd = this.opts.workerCommand ?? DEFAULT_WORKER_COMMAND;
       this.worker = this.opts.createWorker ? this.opts.createWorker(cmd) : new ProcessVoiceWorker(cmd);
     }
     return this.worker;
+  }
+
+  /**
+   * Daemon start: spawn the worker and load the chosen models now, so the first mic click does
+   * not wait for them (cold load is the biggest part of the first reply's delay). The worker then
+   * idles out like after a session. Never throws; a failure is logged and the first session
+   * retries the load.
+   */
+  async prewarm(): Promise<void> {
+    if (this.stopped || !this.enabled) return;
+    const worker = this.spawnWorker();
+    const s = (this.opts.settings ?? (() => DEFAULT_VOICE_SETTINGS))();
+    try {
+      await worker.ensureLoaded({ stt: s.stt, tts: s.tts });
+      console.log("[voice] models loaded ahead of the first voice session");
+    } catch (err) {
+      console.error("[voice] prewarm failed:", err instanceof Error ? err.message : String(err));
+    } finally {
+      if (!this.stopped && this.worker === worker && this.sessions.size === 0) this.armIdle();
+    }
   }
 
   private armIdle(): void {

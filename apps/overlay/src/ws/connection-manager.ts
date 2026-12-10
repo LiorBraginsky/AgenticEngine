@@ -168,7 +168,7 @@ export class ConnectionManager {
         ctx.failTurn(sendErr instanceof Error ? sendErr : new Error(String(sendErr)));
         return;
       }
-      options.onSessionStart?.();
+      options.onSessionStart?.(clientSessionId);
     });
   }
 

@@ -166,7 +166,7 @@ if (params.get("view") === "ds") {
     default: {
       const m = /^onboarding-(\d)$/.exec(state);
       show(undefined);
-      // Like the widget: Keyboard until the Engine answers, unless &usage= asks for another.
+      // Like the widget: the default until the Engine answers, unless &usage= asks for another.
       const usage = parseUsage(params.get("usage"));
       renderOnboarding(content, { presence: pref, ...(usage ? { usage } : {}) }, { onDone: () => {}, onSetupThinking: () => {} });
       const steps = m === null ? 0 : Number(m[1]);

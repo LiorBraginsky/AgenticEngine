@@ -17,10 +17,10 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
   Voice only (with voice on): only ⌥⇧Space. The user is never left without a hotkey: if the
   voice hotkey cannot be registered, the palette hotkey is bound after all. Runtime state shared
   (gate 2): settings.json (daemon writes, shell reads), and `voice.enabled`.
-- **Only a click on a mode is a pick; clicking Voice only or Both turns voice on
-  (`voice.enabled = true`).** Continue and Skip write nothing, so clicking through never switches
-  the microphone feature on or changes the hotkeys. The step shows Keyboard (the board's
-  default) until the Engine answers (the widget retries while the daemon starts), then the
+- **Only choosing a mode is a pick (a click, or arrow keys as in any radio group); choosing
+  Voice only or Both turns voice on (`voice.enabled = true`).** Continue and Skip write nothing,
+  so clicking through never switches the microphone feature on or changes the hotkeys. The step
+  shows Both (the daemon default; the board drew Keyboard) until the Engine answers (the widget retries while the daemon starts), then the
   Engine's stored mode, which is what the shell binds. When that mode uses voice but voice is
   off, the card says "Voice is off now. Click Voice only or Both to turn it on." (Review rounds
   pulled in opposite directions on auto-enabling; this keeps what you see equal to what is bound
@@ -52,6 +52,9 @@ Same rules as the 2026-12-09 log: each entry is the decision, why, and what Lior
 - **Accepted (shell nits):** in voice only with the voice key owned by another app, each apply
   releases and re-binds the fallback ⌘⇧Space; and an invalid hand-edited palette key is not
   reported while the fallback binds the default.
+- **Unproven in CI:** the Rust half of the producer → consumer test (`cargo test --lib hotkeys`,
+  9 tests, passed locally on Linux) does not run in CI, which only runs `cargo check`/`clippy`.
+  Adding `cargo test` to the Tauri job edits `.github/`, which is Lior's call.
 - **Log file name** follows the existing per-topic pattern (`overnight-decisions-2026-12-10-*.md`,
   as hotkeys, quick-voice, connectors do).
 - **Onboarding is now 4 steps (board R-ONB):** hello, mode + shortcuts (ONB-04), look, memory +

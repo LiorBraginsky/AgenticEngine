@@ -47,8 +47,8 @@ test("Continue never writes a mode: only a click is a pick", () => {
   let done: OnboardingResult | undefined;
   const h = renderOnboarding(host, { presence: DEFAULT_PRESENCE }, { onDone: (r) => { done = r; } });
   click(host, ".ob-next");
-  // The board's default before the Engine answers.
-  expect(host.querySelector('.ob-mode[data-usage="keyboard"]')!.getAttribute("aria-checked")).toBe("true");
+  // The daemon's default before the Engine answers.
+  expect(host.querySelector('.ob-mode[data-usage="both"]')!.getAttribute("aria-checked")).toBe("true");
   h.setSettings({ usage: "both", voiceOn: true });
   for (let i = 1; i < ONBOARDING_STEPS; i++) click(host, ".ob-next");
   expect(done).toEqual({ pref: DEFAULT_PRESENCE });

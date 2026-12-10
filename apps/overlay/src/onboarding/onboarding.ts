@@ -11,7 +11,7 @@ import { mountPresence } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
 import { CHARACTERS, MODE_LABELS } from "../presence/presets.js";
 import { acceleratorKeys } from "../hotkeys/accelerator.js";
-import { DEFAULT_HOTKEYS, type HotkeyId, type UsageMode } from "../settings/types.js";
+import { DEFAULT_HOTKEYS, DEFAULT_USAGE, type HotkeyId, type UsageMode } from "../settings/types.js";
 import { button, dsRoot, group, icon, keycaps, row, type IconName } from "../ui/ds.js";
 import { hotkeysFor, USAGE_LABELS } from "./usage.js";
 
@@ -24,9 +24,9 @@ export interface OnboardingResult {
 export interface OnboardingInit {
   presence: PresencePref;
   /**
-   * The mode shown first (default "keyboard", as on the board) until setSettings brings the
-   * Engine's. Only a click on a mode is a pick: Continue and Skip write nothing, so a default
-   * never turns voice on.
+   * The mode shown first (default "both", the daemon's default and what the shell binds then)
+   * until setSettings brings the Engine's. Only choosing a radio (click, or arrow keys as in any
+   * radio group) is a pick: Continue and Skip write nothing, so a default never turns voice on.
    */
   usage?: UsageMode;
   hotkeys?: Readonly<Record<HotkeyId, string>>;
@@ -130,7 +130,7 @@ export interface OnboardingHandle {
 export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: OnboardingCallbacks): OnboardingHandle {
   let step = 0;
   let pref = init.presence;
-  let usage = init.usage ?? "keyboard";
+  let usage = init.usage ?? DEFAULT_USAGE;
   let usagePicked = false;
   /** Undefined until the Engine says. */
   let voiceOn: boolean | undefined;

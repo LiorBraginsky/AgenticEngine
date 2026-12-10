@@ -265,6 +265,10 @@ test("Engine examples: added from the catalog, its apps reach the overlay, and t
     ["focus_timer", "auto", true, true],
     ["checklist", "auto", true, true],
     ["save_checklist", "ask", false, true],
+    ["notes", "auto", true, true],
+    ["add_note", "ask", false, true],
+    ["delete_note", "ask", false, true],
+    ["weather", "auto", true, true],
   ]);
 
   // The ui:// resources are readable, with the MCP App MIME and the shipped HTML.
@@ -285,8 +289,14 @@ test("Engine examples: added from the catalog, its apps reach the overlay, and t
   const csp = buildAppCsp(timer.csp);
   expect(csp).toContain("default-src 'none'");
   expect(csp).not.toContain("https://");
-  // The model was offered the two app tools, never the app-only save tool.
-  expect(d.requests[0]!.tools!.map((t) => t.name)).toEqual(["engine-examples__focus_timer", "engine-examples__checklist"]);
+  // The model was offered the model-visible tools, never the app-only save / delete tools.
+  expect(d.requests[0]!.tools!.map((t) => t.name)).toEqual([
+    "engine-examples__focus_timer",
+    "engine-examples__checklist",
+    "engine-examples__notes",
+    "engine-examples__add_note",
+    "engine-examples__weather",
+  ]);
 
   // Turn 2: checklist → show_app carrying the list id the card saves under.
   const list = await appFromTurn(d, "make me a packing list");

@@ -334,7 +334,7 @@ export const RAW_CATALOG: unknown[] = [
   {
     id: "engine-examples",
     name: "Engine examples",
-    description: "Two example widgets that run in the overlay: a focus timer and a checklist.",
+    description: "Example widgets that run in the overlay: a focus timer, a checklist, notes that are kept across restarts, and the weather (from Open-Meteo).",
     category: "examples",
     transport: {
       type: "stdio",

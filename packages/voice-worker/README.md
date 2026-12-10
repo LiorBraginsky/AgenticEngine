@@ -72,7 +72,7 @@ while a reply is being spoken (barge-in depends on that).
 | Id | Source | Rough size |
 | --- | --- | --- |
 | `parakeet-tdt-0.6b-v3-uk` (default STT) | `ihnatov-yuri/parakeet-tdt-0.6b-v3-uk` (transformers on MPS) | ~2.5 GB |
-| `parakeet-tdt-0.6b-v3` (multilingual, stronger Russian) | `nvidia/parakeet-tdt-0.6b-v3` (transformers files only) | ~2.5 GB |
+| `parakeet-tdt-0.6b-v3` (multilingual base) | `nvidia/parakeet-tdt-0.6b-v3` (transformers files only) | ~2.5 GB |
 | `whisper-large-v3-turbo` | `mlx-community/whisper-large-v3-turbo` | ~1.6 GB |
 | `holos-uk` | `patriotyk/HolosTTS` (`mlx/` folder) + Ukrainian stress model | ~0.5 GB |
 | `kokoro-en` | `mlx-community/Kokoro-82M-bf16` | ~0.3 GB |

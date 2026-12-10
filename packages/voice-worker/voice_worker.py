@@ -167,23 +167,10 @@ def decode_pcm(value: Any, rate: int = IN_RATE) -> bytes:
     return raw
 
 
-# Common words only one of the two languages uses. Short Russian phrases often have none of
-# ы/э/ъ/ё ("Привет, как дела"), so letters alone heard them as Ukrainian. Keep in step with the
-# daemon's packages/daemon/src/voice/text.ts.
-RU_WORDS = frozenset(
-    "и что как это кто ты привет нет да спасибо хорошо пожалуйста сейчас меня мне его она они можно "
-    "нужно только тоже очень сегодня здесь где когда почему если или вот был была было будет надо "
-    "какой какая открой сделай".split()
-)
-UK_WORDS = frozenset(
-    "і й що як це хто ти ні дякую добре мені зараз можна треба тільки теж дуже сьогодні тут де коли "
-    "чому якщо або він вона вони був була було буде ось який яка відкрий увімкни зроби".split()
-)
-
-
 def detect_lang(text: str, hint: str = "") -> str:
-    """Parakeet gives no language id, so guess: і/ї/є/ґ -> uk, ы/э/ъ/ё -> ru, otherwise Cyrillic
-    goes by which language's common words it has more of (ties -> uk); no Cyrillic -> en."""
+    """Parakeet gives no language id, so a plain letter guess picks the reply voice in auto mode:
+    і/ї/є/ґ -> uk, ы/э/ъ/ё -> ru, other Cyrillic -> uk, else en. No per-language tuning: a user
+    whose language this guesses badly sets the reply language or picks another model."""
     if hint in LANGS:
         return hint
     low = text.lower()
@@ -191,12 +178,9 @@ def detect_lang(text: str, hint: str = "") -> str:
         return "uk"
     if re.search("[ыэъё]", low):
         return "ru"
-    if not re.search("[а-я]", low):
-        return "en"
-    words = re.findall("[а-яіїєґʼ']+", low)
-    ru = sum(w in RU_WORDS for w in words)
-    uk = sum(w in UK_WORDS for w in words)
-    return "ru" if ru > uk else "uk"
+    if re.search("[а-я]", low):
+        return "uk"
+    return "en"
 
 
 # ---------------------------------------------------------------- protocol writer

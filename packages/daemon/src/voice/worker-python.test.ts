@@ -1,5 +1,5 @@
 /**
- * Runs the voice worker's own Python tests (protocol in --fake mode, detect_lang parity with
+ * Runs the voice worker's own Python tests (protocol in --fake mode, detect_lang cases like
  * text.ts, the smoke script) from `bun test`, so CI covers them without a separate Python job.
  * Needs only python3 (stdlib); the voice daemon test already depends on it.
  */

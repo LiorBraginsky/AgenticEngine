@@ -7,21 +7,6 @@ describe("detectLang", () => {
     expect(detectLang("Это всё")).toBe("ru");
     expect(detectLang("Hello there")).toBe("en");
   });
-
-  test("Russian without ы/э/ъ/ё goes by common words (was heard as uk)", () => {
-    expect(detectLang("Привет, как дела")).toBe("ru");
-    expect(detectLang("Открой настройки, пожалуйста")).toBe("ru");
-    expect(detectLang("Сколько сейчас времени")).toBe("ru");
-  });
-
-  test("Ukrainian without і/ї/є/ґ stays uk; no marker words → uk", () => {
-    expect(detectLang("Добре, давай зараз")).toBe("uk");
-    expect(detectLang("Зроби це, будь ласка")).toBe("uk");
-    expect(detectLang("Давай")).toBe("uk");
-    expect(detectLang("Давайте почнемо")).toBe("uk");
-    expect(detectLang("Хто там")).toBe("uk");
-    expect(detectLang("Кто там")).toBe("ru");
-  });
 });
 
 describe("speakable text", () => {

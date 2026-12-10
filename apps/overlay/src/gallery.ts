@@ -122,7 +122,6 @@ if (params.get("view") === "ds") {
     },
     onCommand: () => {},
     onCopy: () => {},
-    lookName: () => (pref.mode === "character" ? pref.character : pref.mode),
     busy: () => busy,
   });
   const pp = mountPresence(pal.presenceSlot, pref);

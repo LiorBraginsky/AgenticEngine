@@ -18,7 +18,10 @@ const ROLE_VARS = {
 /** The env names and values these settings stand for. Pure. */
 export function settingsToEnv(s: EngineSettings): Record<string, string> {
   const out: Record<string, string> = {};
-  if (s.agent !== "default") out["LLM_PROVIDER"] = s.agent;
+  // "default" is the real model: the offline test agent (mock) answers only when it is chosen by
+  // name, here or in the environment. Live test 2026-12-10: a default that meant the mock put its
+  // colour picker into real voice turns and left them waiting for a pick that never came.
+  out["LLM_PROVIDER"] = s.agent === "mock" ? "mock" : "llm";
   for (const [role, name] of Object.entries(ROLE_VARS) as [keyof typeof ROLE_VARS, string][]) {
     const ref = s.models[role];
     if (ref !== null) out[name] = ref;

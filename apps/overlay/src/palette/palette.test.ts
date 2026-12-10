@@ -17,7 +17,6 @@ function setup(over: Partial<PaletteDeps> = {}) {
     onAsk: (t) => asked.push(t),
     onCommand: (c) => commands.push(c),
     onCopy: (t) => copied.push(t),
-    lookName: () => "Orb",
     busy: () => busy,
     ...over,
   });
@@ -122,7 +121,7 @@ test("⌘K opens actions; arrows + Enter run one; Esc closes the panel first", (
   expect(panel.hidden).toBe(true);
 });
 
-test("shortcuts: ⌘N new (clears the chat, shows the empty one), ⌘. look, ⌘, settings", () => {
+test("shortcuts: ⌘N new (clears the chat, shows the empty one), ⌘, settings; ⌘. does nothing", () => {
   const { p, commands } = setup();
   p.requestStarted("q");
   p.answer("a");
@@ -131,9 +130,10 @@ test("shortcuts: ⌘N new (clears the chat, shows the empty one), ⌘. look, ⌘
   expect(p.view()).toBe("chat");
   expect(p.root.querySelectorAll(".pl-chat .turn").length).toBe(0);
   expect(p.root.querySelector(".pl-note")?.textContent).toBe(NEW_CONVERSATION_NOTE);
-  p.handleKey({ key: ".", metaKey: true });
+  // Live test 2026-12-10: no look-switch hotkey; the look changes only in Settings.
+  expect(p.handleKey({ key: ".", metaKey: true })).toBe(false);
   p.handleKey({ key: ",", metaKey: true });
-  expect(commands).toEqual(["new", "look", "settings"]);
+  expect(commands).toEqual(["new", "settings"]);
 });
 
 test("no ask while busy; a failure keeps the prompt and shows the error", () => {

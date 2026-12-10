@@ -122,7 +122,7 @@ function radioGroup<T extends string, I extends { value: T; node: HTMLButtonElem
 }
 
 export interface OnboardingHandle {
-  /** The presence changed elsewhere (panel ⌘., Settings): show it as the current pick. */
+  /** The presence changed elsewhere (Settings): show it as the current pick. */
   setPref(pref: PresencePref): void;
   /**
    * The Engine's settings arrived: its hotkeys, whether voice is on, and its mode (shown unless
@@ -233,9 +233,8 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   };
 
   const look = (body: HTMLElement): void => {
-    const tip = el("p", "ob-text", "Switch anytime with ");
-    tip.appendChild(keycaps(["⌘", "."], true));
-    body.append(el("h1", "ob-title", "How should I look?"), tip);
+    // Changed later only in Settings (live test 2026-12-10: no look-switch hotkey).
+    body.append(el("h1", "ob-title", "How should I look?"), el("p", "ob-text", "You can change this later in Settings."));
     const items = choices(pref.character).map((c) => {
       const b = el("button", "ob-choice");
       b.type = "button";

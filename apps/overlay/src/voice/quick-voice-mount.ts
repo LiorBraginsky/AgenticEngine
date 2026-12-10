@@ -10,6 +10,8 @@ import type { PresencePref } from "../presence/prefs.js";
 import type { PresenceView } from "../presence/state.js";
 import type { MountedVoice } from "./mount.js";
 import { createPillView } from "./pill-view.js";
+import { activeMonitor } from "../lifecycle/active-monitor.js";
+import { DRAG_SLOP } from "../lifecycle/drag-window.js";
 import {
   ERROR_LINGER_MS,
   EV_PANEL_SHOWN,
@@ -41,9 +43,6 @@ export interface QuickVoiceOptions {
   /** The user dragged the pill: its new place, to remember (fractions of the work area). */
   onDragged?(custom: { x: number; y: number }): void;
 }
-
-/** A press that moves less than this is a click, not a drag (logical px). */
-const DRAG_SLOP = 4;
 
 export interface QuickVoice {
   /** The pill (or its error moment) is on screen. */
@@ -100,7 +99,8 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         // Keys must not go on into the hidden palette input.
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         queue(async () => {
-          const m = await currentMonitor();
+          // The monitor the user works on (the pointer's), not the one the hidden window is on.
+          const m = await activeMonitor();
           const pref = opts.pill();
           pill.dataset["style"] = pref.style;
           setLayout(true);

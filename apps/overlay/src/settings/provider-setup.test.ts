@@ -272,14 +272,17 @@ test("currentChoice maps the settings to the way of thinking in use (mirrors rol
   expect(currentChoice(llm("chatgpt:gpt-5"))).toBe("chatgpt");
   expect(currentChoice(llm("google:gemini"))).toBeNull();
   expect(currentChoice({ agent: "mock", models: { brain: null, fast: null, memory: null } })).toBeNull();
-  expect(currentChoice({ agent: "default", models: { brain: "openai:gpt-5", fast: null, memory: null } })).toBeNull();
+  // Agent "default" is the real model (live test 2026-12-10), so it reads like "llm".
+  expect(currentChoice({ agent: "default", models: { brain: "openai:gpt-5", fast: null, memory: null } })).toBe("openai");
+  expect(currentChoice({ agent: "default", models: { brain: null, fast: null, memory: null } })).toBe("anthropic");
 });
 
 test("after a choice is applied, Change shows the new one in use; sync() follows edits from the form", async () => {
   const e = fakeEngine();
   mount(e.api);
   await flush();
-  expect(host.querySelector('[aria-current="true"]')).toBeNull(); // sample: agent default
+  // sample: agent default with brain null, which is Claude (the real model is the default)
+  expect(host.querySelector<HTMLElement>('[aria-current="true"]')?.dataset["choice"]).toBe("anthropic");
   await click('[data-choice="local"]');
   await click('[data-action="use-local"]');
   setup!.reset();

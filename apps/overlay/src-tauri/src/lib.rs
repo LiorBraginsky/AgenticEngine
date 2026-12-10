@@ -176,6 +176,39 @@ fn show_window(app: &tauri::AppHandle, label: &str, section: Option<&str>) {
     }
 }
 
+/// Centre a window on the monitor under the mouse pointer: the one the user works on (live
+/// test 2026-12-10: the palette only ever opened on the main monitor). Falls back to `center()`,
+/// which uses the window's current monitor.
+///
+/// Matched in points (tao 0.38 on macOS): the cursor comes in points × the PRIMARY monitor's scale,
+/// each monitor's rect in its points × its OWN scale, and `monitor_from_point` compares raw points,
+/// so it misses on Retina. Same rule as `monitorAtCursor` in lifecycle/active-monitor.ts.
+fn center_on_pointer_monitor(win: &tauri::WebviewWindow) {
+    let monitor = (|| {
+        let cursor = win.cursor_position().ok()?;
+        let ps = win.primary_monitor().ok().flatten().map_or(1.0, |m| m.scale_factor());
+        let (cx, cy) = (cursor.x / ps, cursor.y / ps);
+        win.available_monitors().ok()?.into_iter().find(|m| {
+            let s = m.scale_factor();
+            let (x, y) = (m.position().x as f64 / s, m.position().y as f64 / s);
+            let (w, h) = (m.size().width as f64 / s, m.size().height as f64 / s);
+            cx >= x && cx < x + w && cy >= y && cy < y + h
+        })
+    })();
+    let (Some(m), Ok(size), Ok(own_scale)) = (monitor, win.outer_size(), win.scale_factor()) else {
+        let _ = win.center();
+        return;
+    };
+    // In logical units (macOS points): monitors with different scale factors share that space,
+    // and a PhysicalPosition would be converted with the window's old monitor's scale.
+    let ms = m.scale_factor();
+    let area = m.work_area();
+    let (ax, ay) = (area.position.x as f64 / ms, area.position.y as f64 / ms);
+    let (aw, ah) = (area.size.width as f64 / ms, area.size.height as f64 / ms);
+    let (w, h) = (size.width as f64 / own_scale, size.height as f64 / own_scale);
+    let _ = win.set_position(tauri::LogicalPosition::new(ax + (aw - w) / 2.0, ay + (ah - h) / 2.0));
+}
+
 /// Open Settings or Memory from the palette. Only these two labels are accepted, so the
 /// webview cannot reach any other window through this command.
 #[tauri::command]
@@ -260,7 +293,7 @@ pub fn run() {
                                         // Re-centre only when it was hidden, so a visible
                                         // palette does not jump when it takes focus again.
                                         if !win.is_visible().unwrap_or(false) {
-                                            let _ = win.center();
+                                            center_on_pointer_monitor(&win);
                                         }
                                         let _ = win.show();
                                         let _ = win.set_focus();

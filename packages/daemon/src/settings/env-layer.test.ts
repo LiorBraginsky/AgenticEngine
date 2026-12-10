@@ -9,12 +9,24 @@ function settings(input: unknown) {
   return r.value;
 }
 
-test("defaults set only the endpoint names, never a model or the agent", () => {
+test("defaults set the endpoint names and the real agent, never a model", () => {
   const env = settingsToEnv(defaultSettings());
   expect(env).toEqual({
+    LLM_PROVIDER: "llm",
     AGENTIC_PROVIDER_OLLAMA_BASE_URL: "http://127.0.0.1:11434/v1",
     AGENTIC_PROVIDER_OLLAMA_PROFILE: "ollama",
   });
+});
+
+// Live test 2026-12-10: agent "default" meant the mock, so a real voice turn got the mock's colour
+// picker and then waited for a pick. Default is the real model; the mock answers only by name.
+test("agent default is the real model; the mock only when chosen by name; env still wins", () => {
+  expect(settingsToEnv(settings({ agent: "default" }))["LLM_PROVIDER"]).toBe("llm");
+  expect(settingsToEnv(settings({ agent: "llm" }))["LLM_PROVIDER"]).toBe("llm");
+  expect(settingsToEnv(settings({ agent: "mock" }))["LLM_PROVIDER"]).toBe("mock");
+  const dev: Record<string, string | undefined> = { LLM_PROVIDER: "mock" };
+  expect(applySettingsUnderEnv(settings({}), dev).overriddenByEnv).toContain("LLM_PROVIDER");
+  expect(dev["LLM_PROVIDER"]).toBe("mock");
 });
 
 test("settings fill unset env; env that is already set wins and is reported", () => {
@@ -91,12 +103,12 @@ test("relayer: a saved model change reaches the env at once; env-set names keep 
 });
 
 test("relayer: a name the new settings no longer set is removed (back to the engine default)", () => {
-  const prev = settings({ agent: "llm", models: { brain: "anthropic:claude-haiku-5-5" }, voice: { enabled: true } });
+  const prev = settings({ agent: "mock", models: { brain: "anthropic:claude-haiku-5-5" }, voice: { enabled: true } });
   const env: Record<string, string | undefined> = {};
   const base = envBeforeSettings(env, applySettingsUnderEnv(prev, env));
   expect(env["AGENTIC_VOICE"]).toBe("1");
   const changed = relayerSettings(defaultSettings(), prev, base, env);
-  expect(env["LLM_PROVIDER"]).toBeUndefined();
+  expect(env["LLM_PROVIDER"]).toBe("llm"); // the default agent is the real model
   expect(env["AGENTIC_MODEL_BRAIN"]).toBeUndefined();
   expect(env["AGENTIC_VOICE"]).toBeUndefined();
   expect(changed.sort()).toEqual(["AGENTIC_MODEL_BRAIN", "AGENTIC_VOICE", "LLM_PROVIDER"]);

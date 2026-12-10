@@ -37,3 +37,10 @@ minimal look or nothing at all. An avatar editor is months of work before we kno
 
 ## Related
 [[../vision]] §6 · [[0022-proactivity-permission-ladder]]
+
+## Amendment 2026-12-10 (Lior, live test)
+
+The look changes only in Settings (Appearance → Presence) or in onboarding. There is no
+look-switch hotkey (the palette's ⌘. and its "Change look" command were removed): Lior found a
+global look toggle too easy to hit by accident. "Switchable at any moment" now means "from
+Settings, applied at once, no restart".

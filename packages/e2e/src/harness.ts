@@ -12,7 +12,7 @@
  * The proxy sends the daemon's own auth token and the dev Origin (http://localhost:1420), the same
  * two things the real webview sends; the daemon's token and Origin gates are not changed.
  */
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, existsSync, readdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, extname, resolve, normalize, sep } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page, type WebSocketRoute } from "playwright-core";
@@ -112,6 +112,13 @@ export const reject = (error: unknown): { __e2eError: unknown } => ({ __e2eError
 export interface EngineOptions {
   /** Put a (fake) Anthropic key where the daemon finds it, as if saved earlier. */
   savedAnthropicKey?: boolean;
+  /**
+   * LLM_PROVIDER for the daemon. Default "mock" (the offline test agent). null leaves it unset, as
+   * in the packaged app, so the settings file decides which agent answers.
+   */
+  llmProvider?: string | null;
+  /** A settings.json to put in the data dir before the daemon starts. */
+  settings?: Record<string, unknown>;
 }
 
 /** One Engine: a daemon process, a browser context, the windows opened in it. */
@@ -149,8 +156,10 @@ export class Engine {
       HOME: home,
       AGENTIC_DATA_DIR: dataDir,
       AGENTIC_DAEMON_PORT: String(port),
-      LLM_PROVIDER: "mock",
     };
+    const llm = opts.llmProvider === undefined ? "mock" : opts.llmProvider;
+    if (llm !== null) env.LLM_PROVIDER = llm;
+    if (opts.settings !== undefined) writeFileSync(join(dataDir, "settings.json"), JSON.stringify(opts.settings));
     if (opts.savedAnthropicKey === true) {
       // cloud-secrets.ts reads the env only in dev; the Keychain is never written.
       env.AGENTIC_ENV = "dev";
@@ -214,8 +223,14 @@ export class Engine {
     // HTTP to the daemon: forwarded as is (Origin and Authorization included).
     await ctx.route((u) => u.host === OVERLAY_DAEMON && u.protocol === "http:", async (route) => {
       const url = route.request().url().replace(OVERLAY_DAEMON, `127.0.0.1:${this.port}`);
-      const res = await route.fetch({ url });
-      return route.fulfill({ response: res });
+      try {
+        const res = await route.fetch({ url });
+        await route.fulfill({ response: res });
+      } catch (err) {
+        // Teardown race: the context closed while this request was in flight (seen once as
+        // "Fetch response has been disposed"). Anything else is a real failure.
+        if (!this.stopping) throw err;
+      }
     });
     // WebSockets to the daemon: proxied, with the token and dev Origin the webview would send.
     await ctx.routeWebSocket((u) => u.host === OVERLAY_DAEMON, (ws) => this.proxySocket(ws));
@@ -271,7 +286,10 @@ export class Engine {
     await page.screenshot({ path: join(SCREENSHOT_DIR, `${name}.png`) });
   }
 
+  private stopping = false;
+
   async stop(): Promise<void> {
+    this.stopping = true;
     await this.context.close().catch(() => {});
     await killAndWait(this.proc);
     rmSync(this.home, { recursive: true, force: true });

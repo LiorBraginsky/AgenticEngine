@@ -5,7 +5,7 @@
  *   footer:    status on the left, primary action ↵ and Actions ⌘K on the right
  *   ⌘K:        an action panel for the current view
  * Keyboard: ↑↓ select · ↵ run · ⇥ ask · ⌘K actions · Esc back / clear / hide ·
- *           ⌘N new conversation · ⌘. change look · ⌘, settings · ⌘⇧C copy answer.
+ *           ⌘N new conversation · ⌘, settings · ⌘⇧C copy answer.
  * DOM-only (no Tauri): main.ts wires it to the Engine. textContent only, never innerHTML.
  */
 import { visibleCommands, type Command, type CommandId } from "./commands.js";
@@ -19,7 +19,6 @@ export interface PaletteDeps {
   onAsk(text: string): void;
   onCommand(id: PaletteCommand): void;
   onCopy(text: string): void;
-  lookName(): string;
   /** Spoken turns go to Claude Code right now (the command's title flips). */
   talkingToClaudeCode?(): boolean;
   /** A request is running: Enter in chat is refused until it ends. */
@@ -40,7 +39,7 @@ interface Action {
   run(): void;
 }
 
-type ActionId = "send" | "copy" | "back" | "run" | "ask" | "new" | "look" | "settings";
+type ActionId = "send" | "copy" | "back" | "run" | "ask" | "new" | "settings";
 
 /** Monochrome line icons (board R-PAL): colour comes from the row, accent only when selected. */
 const ICONS: Record<CommandId | ActionId, IconName> = {
@@ -48,7 +47,6 @@ const ICONS: Record<CommandId | ActionId, IconName> = {
   continue: "back",
   new: "plus",
   claude: "mic",
-  look: "eye",
   settings: "gear",
   memory: "book",
   hide: "down",
@@ -190,7 +188,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     visibleCommands({
       query: input.value,
       hasConversation: log.turns.length > 0,
-      lookName: deps.lookName(),
       talkingToClaudeCode: deps.talkingToClaudeCode?.() ?? false,
     });
 
@@ -244,7 +241,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   function currentActions(): Action[] {
     const common: Action[] = [
       { id: "new", title: "New conversation", shortcut: "⌘N", run: newConversation },
-      { id: "look", title: "Change look", shortcut: "⌘.", run: () => deps.onCommand("look") },
       { id: "settings", title: "Open Settings", shortcut: "⌘,", run: () => deps.onCommand("settings") },
     ];
     if (view === "chat") {
@@ -411,7 +407,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       if (e.key === "Escape") { closeActions(); render(); return true; }
     }
     if (mod && e.key.toLowerCase() === "n") { newConversation(); return true; }
-    if (mod && e.key === ".") { deps.onCommand("look"); return true; }
     if (mod && e.key === ",") { deps.onCommand("settings"); return true; }
     if (mod && e.shiftKey === true && e.key.toLowerCase() === "c") {
       const last = lastAnswer();

@@ -172,7 +172,8 @@ export const EngineSettingsSchema = z
     version: z.literal(SETTINGS_VERSION).default(SETTINGS_VERSION),
     /**
      * Which agent answers: the real model on the brain role, or the offline mock.
-     * `default` leaves the choice to the environment (LLM_PROVIDER), which is the mock.
+     * `default` is the real model (as `llm`); an LLM_PROVIDER in the environment still wins.
+     * The mock answers only when chosen by name.
      */
     agent: z.enum(["default", "llm", "mock"]).default("default"),
     models: z

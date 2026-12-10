@@ -546,7 +546,12 @@ function submitText(
   const route = () => ({ viaPalette, paletteVisible, widgetKind: lastRenderKind, answeredInline });
   // A spoken turn while the quick-voice pill is up: the pill's captions are the only surface.
   const inPill = () =>
-    shownInPill({ spoken, pillVisible: quickRef.current?.isPill === true, widgetKind: lastRenderKind });
+    shownInPill({
+      spoken,
+      // Only while voice still runs: in the pill's error linger the answer would not be spoken.
+      pillVisible: quickRef.current?.isPill === true && voiceRef.current?.active === true,
+      widgetKind: lastRenderKind,
+    });
   // Asked from the palette: the prompt and thinking state show inline there right away, so a
   // failure before the session starts (daemon down) still has a place to show.
   if (viaPalette) palette.requestStarted(text);

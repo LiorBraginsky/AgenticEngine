@@ -170,10 +170,18 @@ export class ConnectionManager {
       // on a CONNECTING socket throws InvalidStateError synchronously inside this executor,
       // AFTER the handshake timer is armed and BEFORE any disarm → timer leak + raw rejection.
       // Funnelling through failTurn ensures the timer is disarmed via the existing path (option b).
+      let frame: string;
       try {
-        this.ws.send(JSON.stringify(msg));
+        frame = JSON.stringify(msg);
+      } catch (err) {
+        ctx.failTurn(err instanceof Error ? err : new Error(String(err)));
+        return;
+      }
+      try {
+        this.ws.send(frame);
       } catch {
-        // The socket is not open (CONNECTING to a daemon that may be down): same as no socket.
+        // Only the send: the socket is not open (CONNECTING to a daemon that may be down),
+        // which is the same as no socket for the user (offline card, Restart Engine).
         ctx.failTurn(new NoConnectionError());
         return;
       }

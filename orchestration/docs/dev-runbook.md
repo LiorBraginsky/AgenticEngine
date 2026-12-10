@@ -171,8 +171,16 @@ open apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
 ```
 - `build:app` compiles the daemon into one binary (`packages/daemon/scripts/build-sidecar.ts`),
   then runs `tauri build --bundles app` with `src-tauri/tauri.bundle.conf.json`, which puts it at
-  `overlay.app/Contents/MacOS/agentic-daemon`. Unsigned; built locally, so Gatekeeper does not
-  block it.
+  `overlay.app/Contents/MacOS/agentic-daemon`. Not notarized; built locally, so Gatekeeper does
+  not block it.
+- **Keep Microphone/Accessibility grants across builds (once per Mac):**
+  `scripts/mac-signing-setup.sh`. It makes a self-signed certificate "AgenticEngine Local
+  Signing" in the login keychain (asks your login password once to trust it for code signing).
+  `build:app` then signs every build with it, so macOS sees the same app and keeps the grants.
+  The first build after setup asks "codesign wants to use key": **Always Allow**. You grant the
+  Microphone once more after that first signed build (the old grant belonged to the ad-hoc
+  signature). `--check` reports the state, `--remove` deletes it (builds go back to ad hoc),
+  `AGENTIC_SIGNING=adhoc bun run build:app` forces ad hoc for one build.
 - The app starts the daemon on launch and stops it on Quit. If a daemon already listens on
   `:7777` (a `bun run dev` in a terminal), the app uses that one and starts none, so quit the dev
   daemon first when you want to test the bundled one.

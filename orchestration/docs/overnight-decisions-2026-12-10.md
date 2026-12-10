@@ -139,3 +139,36 @@ backup is in `~/agentic-engine-backup-2026-12-10`).
   download: it drives the runner's Google Chrome (`E2E_CHROMIUM_PATH` overrides).
 - **Still unproven (needs the Mac shell, L2/L3):** global hotkey registration (hotkeys.rs), the
   wipe in reset.rs, WKWebView-only behaviour, voice.
+
+## Onboarding "main way" (ONB-04 rethink), PR 205
+
+Lior's live test (21:04 Kyiv): "Voice only" and "Both" looked the same (they were: the palette
+hotkey is always bound since PR 199). He wanted the hotkeys editable right in that step and the
+pick to be the *main* way that forbids nothing. Council (3 lenses: simplicity, voice-first habit,
+engineer/minimalist) agreed: drop "Both". Lior picked option A and added: **the main hotkey
+follows the main way** (main = Talk → ⌘⇧Space opens voice, the window gets the other shortcut).
+
+- **Lane: light** (agent-chosen). Daemon schema unchanged (`usage` still parses
+  keyboard | voice | both, comment updated); the overlay writes only keyboard | voice.
+- **Main way is read from `usage` AND the keys** (`mainWayOf`): Talk only when usage is "voice"
+  and the voice key is not bare. A Talk layout made here always has a non-bare voice key; an older
+  "Voice only" pick (PageUp voice) and "both" keep the Type layout, so they read as Type and
+  picking Type changes no key (review fix).
+- **Changing the main way swaps the two shortcuts** (`swapHotkeys`), in onboarding and Settings.
+  The palette may not be bare or equal to voice (`fixPalette` → ⌥⇧Space, or ⌘⇧Space). A round trip
+  with the defaults restores PageUp. Shortcuts recorded on an onboarding card stay on that card.
+- **Onboarding sends only the pick and the recorded keys**; main applies the same computation to
+  the Engine's current settings (`withChoice`), so a late or missing copy in the widget can't
+  write stale keys. A refused or failed save is logged (console.warn, no values).
+- **Talk in onboarding turns voice on**; in Settings it does not (voice keeps its own switch), and
+  Settings warns when Talk is main but voice is off (the main shortcut then does nothing).
+- **hotkeys.rs no longer reads `usage`**: palette always, voice whenever voice is on. Behaviour
+  change for an existing "Keyboard" pick with voice on: the voice hotkey (PageUp) is now bound.
+  Intended ("not forbidding the other"); only Lior's own install can be in that state.
+
+**Proven:** unit tests (onboarding, usage, Settings shortcuts) and the L1 e2e "onboarding: main
+way" (real daemon + real widget/main pages: Talk + a shortcut recorded on the card land in
+settings.json, voice on, `apply_hotkeys` called).
+**Unproven (Lior, on the Mac):** the shell re-binding ⌘⇧Space to voice after the swap (Rust tests
+updated; CI only `cargo check`s them); recording a key that is currently bound globally. Try:
+fresh onboarding → pick Talk → ⌘⇧Space starts the pill, ⌥⇧Space opens the window.

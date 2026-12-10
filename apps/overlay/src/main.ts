@@ -223,6 +223,8 @@ const presenceSync = new PresenceSync({
 // up, so persistUsage retries. A newer pick retires an older retry loop. Retries are short (persistUsage caps the wait at 4 s),
 // so a Settings save cannot realistically land between the daemon coming up and the write.
 let usageGeneration = 0;
+/** Not silent: the picks are lost (Engine refused them, or never came up). No values logged. */
+const warnNotSaved = (): void => { console.warn("onboarding: main way and shortcuts were not saved"); };
 void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
   const choice = choiceFromPayload(event.payload);
   if (choice === undefined) return;
@@ -236,10 +238,10 @@ void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
       wait: (ms) => new Promise((r) => setTimeout(r, ms)),
     },
     choice,
-  ).then((saved) => {
-    // Not silent: the picks are lost (Engine refused them, or never came up). No values logged.
-    if (!saved && generation === usageGeneration) console.warn("onboarding: main way and shortcuts were not saved");
-  });
+  ).then(
+    (saved) => { if (!saved && generation === usageGeneration) warnNotSaved(); },
+    () => { warnNotSaved(); },
+  );
 });
 
 // The widget (onboarding) or the settings window changed the choice. The settings window

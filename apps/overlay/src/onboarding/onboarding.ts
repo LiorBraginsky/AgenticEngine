@@ -15,7 +15,7 @@ import { acceleratorKeys, formatAccelerator } from "../hotkeys/accelerator.js";
 import { attachRecorder } from "../hotkeys/recorder.js";
 import { DEFAULT_HOTKEYS, type HotkeyId, type MainWay, type UsageMode } from "../settings/types.js";
 import { button, dsRoot, icon, keycaps, type IconName } from "../ui/ds.js";
-import { MAIN_WAY_LABELS, mainWayOf, paletteNotBare, swapHotkeys, type UsageChoice } from "./usage.js";
+import { MAIN_WAY_LABELS, mainWayOf, shortcutsFor, type UsageChoice } from "./usage.js";
 
 export interface OnboardingResult extends UsageChoice {
   pref: PresencePref;
@@ -141,30 +141,24 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   let voiceOn: boolean | undefined;
   /** The Engine's shortcuts (defaults until they arrive), for the stored main way. */
   let engineKeys: Record<HotkeyId, string> = { ...DEFAULT_HOTKEYS, ...init.hotkeys };
-  /** Shortcuts recorded here, as shown (for shownWay): they win over the Engine's. */
+  /** Shortcuts recorded here, by card: they stay on that card whatever the main way. */
   let edits: Partial<Record<HotkeyId, string>> = {};
   const problems: Partial<Record<HotkeyId, string>> = {};
   /** After a radio pick by keyboard, put focus back on the picked radio once redrawn. */
   let refocus: string | undefined;
-  const storedWay = (): MainWay => mainWayOf(stored);
+  const storedWay = (): MainWay => mainWayOf(stored, engineKeys);
   const shownWay = (): MainWay => way ?? storedWay();
-  /** Another main way than the stored one: the shortcuts are shown swapped (Lior 2026-12-10). */
-  const swapped = (): boolean => shownWay() !== storedWay();
-  const hotkeys = (): Record<HotkeyId, string> =>
-    paletteNotBare({ ...(swapped() ? swapHotkeys(engineKeys) : engineKeys), ...edits });
   /**
-   * The pair as shown, whole, when it differs from the Engine's: main writes both, so a stale
-   * copy of the Engine's keys can never leave the two on one key after the merge.
+   * What the shell will bind: the main shortcut follows the main way (Lior 2026-12-10), then the
+   * cards' own picks. main computes the same from the Engine's current settings (usage.ts
+   * withChoice), so a late or missing copy here can't make it write stale keys.
    */
-  const result = (): OnboardingResult => {
-    const shown = hotkeys();
-    const differs = shown.palette !== engineKeys.palette || shown.voice !== engineKeys.voice;
-    return {
-      pref,
-      ...(way !== undefined ? { usage: way } : {}),
-      ...(differs ? { hotkeys: shown } : {}),
-    };
-  };
+  const hotkeys = (): Record<HotkeyId, string> => shortcutsFor(engineKeys, storedWay(), shownWay(), edits);
+  const result = (): OnboardingResult => ({
+    pref,
+    ...(way !== undefined ? { usage: way } : {}),
+    ...(Object.keys(edits).length > 0 ? { hotkeys: { ...edits } } : {}),
+  });
 
   const hello = (body: HTMLElement): void => {
     const hero = el("div", "ob-hero");
@@ -223,8 +217,6 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     });
     body.appendChild(
       radioGroup("ob-modes", "How will you mostly use me?", items, current, ({ value }) => {
-        // A shortcut recorded here moves with its key, like the rest (swapHotkeys).
-        if (value !== current) edits = { ...(edits.voice !== undefined ? { palette: edits.voice } : {}), ...(edits.palette !== undefined ? { voice: edits.palette } : {}) };
         way = value;
         refocus = `.ob-mode[data-usage="${value}"]`;
         draw();
@@ -323,6 +315,9 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       if (s.hotkeys !== undefined) engineKeys = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
       if (s.voiceOn !== undefined) voiceOn = s.voiceOn;
       if (s.usage !== undefined) stored = s.usage;
+      // Never under an open recorder: redrawing would drop the keys it is waiting for. The next
+      // draw (when it ends) shows the new values.
+      if (host.querySelector(".ob-key.recording") !== null) return;
       // Only the mode step shows these: other steps pick them up when it is drawn. Keep
       // keyboard focus on the radio that had it.
       if (step !== 1) return;

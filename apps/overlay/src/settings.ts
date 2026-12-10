@@ -16,7 +16,8 @@ import { mountVoiceModelsPanel } from "./settings/voice-models-panel.js";
 import { mountProviderSetup } from "./settings/provider-setup.js";
 import { mountTabs, TABS } from "./settings/tabs.js";
 import { mountAbout } from "./settings/about.js";
-import { status } from "./ui/ds.js";
+import { applyTheme, status } from "./ui/ds.js";
+import { EV_APPEARANCE_PREF, parseAppearance, setAppearance } from "./appearance/prefs.js";
 import type { ConnState } from "./settings/ui-types.js";
 import { parseHotkeyNotes } from "./hotkeys/notes.js";
 
@@ -78,6 +79,10 @@ async function main(): Promise<void> {
       // source:"engine": the Engine already has it, so the panel must not push it back.
       void emit(EV_PRESENCE_PREF, { ...pref, source: "engine" });
       quick?.sync(settings);
+      // Appearance: this window takes the theme now; the main window re-places the pill.
+      const look = setAppearance(localStorage, parseAppearance(settings.appearance));
+      applyTheme(look.theme);
+      void emit(EV_APPEARANCE_PREF, look);
       applyHotkeys();
     },
   });
@@ -112,7 +117,15 @@ async function main(): Promise<void> {
   const voiceModels = voiceModelsRoot
     ? mountVoiceModelsPanel(voiceModelsRoot, { api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token } })
     : null;
+  // After every load (first one and focus reloads) the theme and the "In use" check follow it.
+  const afterLoad = (): void => {
+    const d = controller.draft();
+    if (!d) return;
+    applyTheme(parseAppearance(d.appearance).theme);
+    quick?.sync(d);
+  };
   await Promise.all([controller.load(), voiceModels?.refresh()]);
+  afterLoad();
   applyHotkeys();
   // Leaving the window saves a change still waiting for a pause in typing.
   window.addEventListener("blur", () => void controller.flush());
@@ -124,7 +137,7 @@ async function main(): Promise<void> {
     if (controller.undo()) e.preventDefault();
   });
   window.addEventListener("focus", () => {
-    void controller.load();
+    void controller.load().then(afterLoad);
     void connectors?.refresh();
     void voiceModels?.refresh();
   });

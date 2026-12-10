@@ -14,7 +14,10 @@ import { parseBaseUrl, parseModelRef, ENDPOINT_PROFILES } from "../models/config
 import { COMPAT_ENDPOINT_NAME } from "../secrets/cloud-secrets.js";
 import {
   CHARACTERS,
+  PILL_POSITIONS,
+  PILL_STYLES,
   PRESENCE_MODES,
+  THEMES,
   REPLY_LANGUAGES,
   VOICE_LANGUAGES,
   defaultStt,
@@ -148,6 +151,23 @@ export const EngineSettingsSchema = z
         character: z.enum(CHARACTERS).default("ember"),
       })
       .default({}),
+    /**
+     * Look of the app (redesign v1 Appearance), read by the overlay only. The voice pill's place
+     * and style are separate from the palette's (Lior, 2026-12-10).
+     */
+    appearance: z
+      .object({
+        theme: z.enum(THEMES).default("system"),
+        pill: z
+          .object({
+            position: z.enum(PILL_POSITIONS).default("top-right"),
+            /** Where the user dragged the pill: its top-left as fractions (0..1) of the work area. */
+            custom: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).nullable().default(null),
+            style: z.enum(PILL_STYLES).default("captions"),
+          })
+          .default({}),
+      })
+      .default({}),
     /** Global hotkeys, read by the app shell (lib.rs), not by the engine. */
     hotkeys: z
       .object({
@@ -167,6 +187,9 @@ export const EngineSettingsSchema = z
       .default({}),
   })
   .superRefine((s, ctx) => {
+    if (s.appearance.pill.position === "custom" && s.appearance.pill.custom === null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["appearance", "pill", "custom"], message: "a custom pill position needs x and y" });
+    }
     if (s.hotkeys.palette === s.hotkeys.voice) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

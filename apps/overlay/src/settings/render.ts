@@ -6,6 +6,7 @@ import { h, section } from "./dom.js";
 import { assistantSection, endpointsSection, keysSection, modelsSection } from "./sections-models.js";
 import { presenceSection, proactivitySection, voiceSection } from "./sections-voice.js";
 import { shortcutsSection } from "./sections-shortcuts.js";
+import { lookSection, pillSection } from "./sections-appearance.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 import type { Callbacks, ConnState, UiState } from "./ui-types.js";
 import { SECTION_TAB } from "./tabs.js";
@@ -89,6 +90,8 @@ export function render(root: HTMLElement, view: SettingsView | null, draft: Engi
     keysSection(view, ui, cb),
     voiceSection(view, draft, cb),
     presenceSection(view, draft, cb),
+    pillSection(view, draft, cb),
+    lookSection(view, draft, cb),
     proactivitySection(view, draft, cb),
     modelsSection(view, draft, cb),
     endpointsSection(draft, cb),

@@ -96,6 +96,29 @@ test("hotkeys: ⌃⌥M stays the mute hotkey", () => {
   expect(r).toEqual({ ok: false, issues: ["hotkeys.voice: ⌃⌥M is the mute-microphone hotkey"] });
 });
 
+test("appearance: an older file without it gets System theme and the pill top-right with captions", () => {
+  const r = parseSettings({ voice: { replyLanguage: "uk" } });
+  expect(r.ok).toBe(true);
+  if (r.ok) expect(r.value.appearance).toEqual({ theme: "system", pill: { position: "top-right", custom: null, style: "captions" } });
+});
+
+test("appearance: theme, the six pill points, a dragged position and the compact style are kept", () => {
+  for (const position of ["top-right", "top-center", "top-left", "bottom-right", "bottom-center", "bottom-left"]) {
+    expect(parseSettings({ appearance: { pill: { position } } }).ok).toBe(true);
+  }
+  const r = parseSettings({ appearance: { theme: "dark", pill: { position: "custom", custom: { x: 0.25, y: 0.5 }, style: "compact" } } });
+  expect(r.ok).toBe(true);
+  if (r.ok) expect(r.value.appearance).toEqual({ theme: "dark", pill: { position: "custom", custom: { x: 0.25, y: 0.5 }, style: "compact" } });
+});
+
+test("appearance: unknown values, a custom position without x/y, and fractions out of 0..1 are rejected", () => {
+  expect(parseSettings({ appearance: { theme: "purple" } }).ok).toBe(false);
+  expect(parseSettings({ appearance: { pill: { position: "middle" } } }).ok).toBe(false);
+  expect(parseSettings({ appearance: { pill: { style: "huge" } } }).ok).toBe(false);
+  expect(parseSettings({ appearance: { pill: { position: "custom" } } }).ok).toBe(false);
+  expect(parseSettings({ appearance: { pill: { position: "custom", custom: { x: 1.5, y: 0 } } } }).ok).toBe(false);
+});
+
 test("usage (onboarding ONB-04) defaults to both hotkeys; an older file gets it", () => {
   expect(defaultSettings().usage).toBe("both");
   const r = parseSettings({ hotkeys: { palette: "Alt+K" } });

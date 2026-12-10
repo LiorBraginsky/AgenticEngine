@@ -255,7 +255,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         result.reason === "unreachable"
           ? "Ollama is not running. Install it from ollama.com, open it, then check again."
           : result.reason === "not_loopback" || result.reason === "unknown_endpoint"
-            ? `The "${LOCAL_ENDPOINT}" endpoint in Endpoints below is missing or not on this Mac.`
+            ? `The "${LOCAL_ENDPOINT}" server in Advanced → Custom model servers is missing or not on this Mac.`
             : result.reason === "bad_reply"
               ? "Something answered on Ollama's port, but not like Ollama."
               : "Engine unreachable — is it running?";

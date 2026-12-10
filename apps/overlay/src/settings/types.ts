@@ -2,6 +2,8 @@
  * Settings wire types. Redeclared from the daemon (packages/daemon/src/settings/schema.ts
  * and http-routes.ts `view()`): the overlay never imports daemon code. Keep in step.
  */
+import type { AppearancePref, PillPosition, PillStyle, Theme } from "../appearance/prefs.js";
+
 export type Permission = "never" | "once" | "armed";
 export type ReplyLanguage = "auto" | "uk" | "en" | "ru";
 export type VoiceLanguage = Exclude<ReplyLanguage, "auto">;
@@ -33,6 +35,8 @@ export interface EngineSettings {
   endpoints: Record<string, EndpointSettings>;
   voice: { enabled: boolean; stt: string; tts: Record<VoiceLanguage, string>; replyLanguage: ReplyLanguage };
   presence: { mode: PresenceMode; character: Character };
+  /** Theme and voice pill (appearance/prefs.ts). Absent from an older engine. */
+  appearance?: AppearancePref;
   /** Global hotkeys (accelerators, hotkeys/accelerator.ts). Absent from an older engine. */
   hotkeys?: Record<HotkeyId, string>;
   /** Absent from an older engine (then both hotkeys are bound). */
@@ -126,6 +130,10 @@ export interface SettingsView {
     permissionLevels: Permission[];
     presenceModes: PresenceMode[];
     characters: Character[];
+    /** Absent from an older engine. */
+    themes?: Theme[];
+    pillPositions?: PillPosition[];
+    pillStyles?: PillStyle[];
   };
 }
 

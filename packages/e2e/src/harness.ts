@@ -15,7 +15,7 @@
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, extname, resolve, normalize, sep } from "node:path";
-import { chromium, type Browser, type BrowserContext, type Page, type WebSocketRoute } from "playwright-core";
+import { chromium, webkit, type Browser, type BrowserContext, type Page, type WebSocketRoute } from "playwright-core";
 import { tauriShim } from "./tauri-shim.js";
 
 export const REPO_ROOT = resolve(import.meta.dir, "../../..");
@@ -71,8 +71,19 @@ function chromiumLaunchOptions(): { executablePath?: string; channel?: string } 
   return { channel: "chrome" }; // GitHub's ubuntu images and most Macs have Google Chrome
 }
 
+/**
+ * E2E_BROWSER=webkit drives Playwright's WebKit instead (the macOS CI job): the closest thing to
+ * the app's WKWebView a runner has, e.g. it does not focus a <button> on click either. It needs
+ * `bun x playwright-core install webkit` first. Default: Chromium, no download.
+ */
+export const BROWSER = process.env.E2E_BROWSER === "webkit" ? "webkit" : "chromium";
+
 let browser: Promise<Browser> | undefined;
 export function getBrowser(): Promise<Browser> {
+  if (BROWSER === "webkit") {
+    browser ??= webkit.launch({ headless: true });
+    return browser;
+  }
   const opts = chromiumLaunchOptions();
   browser ??= chromium.launch({ ...opts, headless: true }).catch((e: unknown) => {
     browser = undefined;
@@ -150,6 +161,9 @@ export class Engine {
       AGENTIC_DATA_DIR: dataDir,
       AGENTIC_DAEMON_PORT: String(port),
       LLM_PROVIDER: "mock",
+      // As in the app-build smoke test: no Keychain lookup for memory, no embedding model.
+      MEMORY_PROVIDER: "dumb-tail",
+      EMBEDDING_PROVIDER: "none",
     };
     if (opts.savedAnthropicKey === true) {
       // cloud-secrets.ts reads the env only in dev; the Keychain is never written.
@@ -266,7 +280,7 @@ export class Engine {
 
   async shot(page: Page, name: string): Promise<void> {
     mkdirSync(SCREENSHOT_DIR, { recursive: true });
-    await page.screenshot({ path: join(SCREENSHOT_DIR, `${name}.png`) });
+    await page.screenshot({ path: join(SCREENSHOT_DIR, `${BROWSER}-${name}.png`) });
   }
 
   async stop(): Promise<void> {

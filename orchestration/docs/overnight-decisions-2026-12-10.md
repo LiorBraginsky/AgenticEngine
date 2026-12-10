@@ -139,3 +139,15 @@ backup is in `~/agentic-engine-backup-2026-12-10`).
   download: it drives the runner's Google Chrome (`E2E_CHROMIUM_PATH` overrides).
 - **Still unproven (needs the Mac shell, L2/L3):** global hotkey registration (hotkeys.rs), the
   wipe in reset.rs, WKWebView-only behaviour, voice.
+
+## L2 macOS e2e job (light lane, agent-chosen; edits `.github/` → Lior merges)
+
+- **Decision:** `.github/workflows/e2e-macos.yml` runs the L1 suite on a free `macos-latest` runner,
+  in Playwright WebKit (`E2E_BROWSER=webkit`, closest to WKWebView) and in Chrome, uploads every
+  screenshot as the `e2e-screenshots-macos` artifact (14 days) and lists them in the run summary.
+  A second job runs `cargo test` for the Tauri shell (hotkeys.rs, reset.rs unit tests never ran in
+  CI). Not a required check. Read-only token, pinned SHAs, no secrets, no self-hosted or paid runner.
+- **Deferred (spike next):** driving the real Tauri app through a debug-only webdriver behind a
+  cargo feature `e2e` with a release guard. The WebKit run covers the webview quirks for now; the
+  shell itself (global hotkeys, reset wipe, tray) still needs that spike or Lior's live run.
+- **Why not merged by the agent:** CLAUDE.md keeps PRs that edit `.github/` with Lior.

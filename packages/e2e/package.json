@@ -3,6 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "scripts": {
+    "test": "bun test ./src",
+    "install-webkit": "playwright-core install webkit"
+  },
   "devDependencies": {
     "playwright-core": "1.63.0"
   }

@@ -1,0 +1,101 @@
+# Layer 2 of the autonomous-testing plan: the behavioural e2e suite (packages/e2e) on a free
+# GitHub macOS runner, in Playwright's WebKit (the engine closest to the app's WKWebView: e.g.
+# it does not focus a <button> on click). Screenshots of every scenario are attached to the run
+# and listed in its summary, so a PR shows what the UI looked like.
+# Also runs the Tauri shell's Rust unit tests (hotkeys.rs, reset.rs, ...), which the Linux
+# `cargo check` job does not.
+# Not a required check: macOS runners have been slow to be assigned (see ci.yml).
+# Guardrails (CLAUDE.md): actions pinned to full SHAs, read-only token, no secrets, no
+# self-hosted runner (public repo), no paid runners.
+name: E2E (macOS)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "apps/overlay/**"
+      - "packages/daemon/**"
+      - "packages/protocol/**"
+      - "packages/e2e/**"
+      - "bun.lock"
+      - ".github/workflows/e2e-macos.yml"
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUN_VERSION: "1.4.4"
+
+jobs:
+  webkit:
+    name: Behavioural e2e (WebKit) + screenshots
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - name: Install Playwright WebKit
+        run: bun run --cwd packages/e2e install-webkit
+      - name: e2e in WebKit
+        env:
+          E2E_BROWSER: webkit
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/e2e-shots
+        run: bun test packages/e2e
+      - name: e2e in Chrome (same suite, the Linux CI engine, on macOS)
+        env:
+          E2E_SCREENSHOT_DIR: ${{ runner.temp }}/e2e-shots
+        run: bun test packages/e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: shots
+        if: always()
+        with:
+          name: e2e-screenshots-macos
+          path: ${{ runner.temp }}/e2e-shots
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Summary
+        if: always()
+        env:
+          SHOTS: ${{ runner.temp }}/e2e-shots
+          ARTIFACT_URL: ${{ steps.shots.outputs.artifact-url }}
+        run: |
+          {
+            echo "### E2E screenshots (macOS)"
+            echo ""
+            echo "Download: ${ARTIFACT_URL:-no artifact}"
+            echo ""
+            ls "$SHOTS" 2>/dev/null | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  rust-tests:
+    name: Tauri shell unit tests (cargo test)
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # tauri::generate_context! embeds the frontend at compile time, so dist/ must exist.
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd apps/overlay build
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/overlay/src-tauri
+      - name: cargo test
+        working-directory: apps/overlay/src-tauri
+        run: cargo test --locked

@@ -5,7 +5,7 @@
  * file it is itself writing to, and what it writes next lands at the start of the file.
  */
 import { afterEach, expect, test } from "bun:test";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -85,9 +85,9 @@ test("a daemon.log past the cap is moved to daemon.log.1 and the daemon keeps wr
 test("without the append signal the daemon never cuts its log (a non-append handle would leave a hole)", async () => {
   const old = "old line\n".repeat(10_000);
   const d = spawnDaemonLoggingToFile({ AGENTIC_DAEMON_LOG_MAX_BYTES: "65536" }, old);
-  await until(() => readFileSync(d.log, "utf8").includes("[daemon] listening on"), "the listening line");
-  expect(existsSync(`${d.log}.1`)).toBe(false);
-  expect(readFileSync(d.log, "utf8")).toStartWith(old);
+  await until(() => readOr(d.log).includes("[daemon] listening on"), "the listening line");
+  expect(readOr(`${d.log}.1`)).toBe("");
+  expect(readOr(d.log)).toStartWith(old);
 }, 30_000);
 
 test("the per-install token never reaches the log, even when a line quotes it", async () => {
@@ -111,4 +111,74 @@ test("the per-install token never reaches the log, even when a line quotes it", 
   expect(out + err).not.toContain(token);
   expect(out).toContain("?token=[redacted]");
   expect(err).toContain("[redacted]");
+}, 30_000);
+
+const GUARD = JSON.stringify(join(import.meta.dir, "log-guard.ts"));
+
+async function runScript(script: string, stdio: { stdout: "pipe" | number; stderr: "pipe" | number }) {
+  const proc = Bun.spawn(["bun", "-e", script], stdio);
+  procs.push(proc);
+  const out = stdio.stdout === "pipe" ? await new Response(proc.stdout as ReadableStream).text() : "";
+  const err = stdio.stderr === "pipe" ? await new Response(proc.stderr as ReadableStream).text() : "";
+  return { code: await proc.exited, out, err };
+}
+
+test("an uncaught error is printed redacted and the process exits 1", async () => {
+  const key = "sk-ant-test-" + "T".repeat(24);
+  const r = await runScript(`
+    const { installLogGuard, installCrashHandlers } = await import(${GUARD});
+    installLogGuard();
+    installCrashHandlers();
+    setTimeout(() => { throw new Error("401 from vendor, key ${key}"); }, 0);
+    setTimeout(() => {}, 10_000);
+  `, { stdout: "pipe", stderr: "pipe" });
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("[daemon] uncaught error:");
+  expect(r.err).toContain("[redacted]");
+  expect(r.out + r.err).not.toContain(key);
+}, 30_000);
+
+test("an unhandled rejection is printed redacted and the process exits 1", async () => {
+  const r = await runScript(`
+    const { installLogGuard, installCrashHandlers } = await import(${GUARD});
+    installLogGuard();
+    installCrashHandlers();
+    void Promise.reject(new Error("fetch https://user:hunter2pw@mcp.example.test failed"));
+    setTimeout(() => {}, 10_000);
+  `, { stdout: "pipe", stderr: "pipe" });
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("[daemon] unhandled rejection:");
+  expect(r.out + r.err).not.toContain("hunter2pw");
+}, 30_000);
+
+test("a log that cannot be written (full disk) does not take the process down", async () => {
+  let full: number;
+  try {
+    full = openSync("/dev/full", "a");
+  } catch {
+    return; // no /dev/full on this OS (macOS); the sink-throws unit test covers the guard itself
+  }
+  fds.push(full);
+  const r = await runScript(`
+    const { installLogGuard } = await import(${GUARD});
+    installLogGuard();
+    for (let i = 0; i < 2000; i++) { console.log("line", i, "x".repeat(200)); console.error("err", i); }
+    await new Promise((r) => setTimeout(r, 50));
+    process.exit(7);
+  `, { stdout: full, stderr: full });
+  expect(r.code).toBe(7);
+}, 30_000);
+
+test("nothing is lost at exit when stdout is a pipe", async () => {
+  const r = await runScript(`
+    const { installLogGuard } = await import(${GUARD});
+    installLogGuard();
+    for (let i = 0; i < 20000; i++) console.log("line", i);
+    console.log("LAST");
+    process.exit(3);
+  `, { stdout: "pipe", stderr: "pipe" });
+  expect(r.code).toBe(3);
+  const lines = r.out.trimEnd().split("\n");
+  expect(lines).toHaveLength(20001);
+  expect(lines.at(-1)).toBe("LAST");
 }, 30_000);

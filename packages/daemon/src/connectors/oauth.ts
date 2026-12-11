@@ -35,7 +35,7 @@ function registerOAuthSecrets(stored: StoredOAuth): void {
   for (const part of [stored.tokens, stored.client] as Array<Record<string, unknown> | undefined>) {
     for (const name of ["access_token", "refresh_token", "id_token", "client_secret"]) {
       const v = part?.[name];
-      if (typeof v === "string") registerSecret(v);
+      if (typeof v === "string") registerSecret(v, { remote: true }); // the server chose it
     }
   }
 }

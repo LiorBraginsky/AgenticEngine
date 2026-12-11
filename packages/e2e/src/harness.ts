@@ -74,7 +74,9 @@ function chromiumLaunchOptions(): { executablePath?: string; channel?: string } 
 let browser: Promise<Browser> | undefined;
 export function getBrowser(): Promise<Browser> {
   const opts = chromiumLaunchOptions();
-  browser ??= chromium.launch({ ...opts, headless: true }).catch((e: unknown) => {
+  // Autoplay without a gesture: the overlay's mic and speech AudioContexts start from a hotkey
+  // event, not a click (in the app WKWebView allows it).
+  browser ??= chromium.launch({ ...opts, headless: true, args: ["--autoplay-policy=no-user-gesture-required"] }).catch((e: unknown) => {
     browser = undefined;
     throw new Error(`could not start Chromium (${opts.executablePath ?? `channel ${opts.channel}`}). Install Google Chrome or set E2E_CHROMIUM_PATH. ${String(e)}`);
   });
@@ -119,7 +121,22 @@ export interface EngineOptions {
   llmProvider?: string | null;
   /** A settings.json to put in the data dir before the daemon starts. */
   settings?: Record<string, unknown>;
+  /**
+   * Live suite only: run the daemon with the developer's real HOME (Keychain keys, Hugging Face
+   * and uv caches are read from there) and the parent's environment. The data dir stays a
+   * throwaway one, and stop() never removes HOME. Default false: a throwaway HOME.
+   */
+  realHome?: boolean;
+  /** Extra environment for the daemon (e.g. AGENTIC_VOICE=1, AGENTIC_VOICE_WORKER_CMD). */
+  env?: Record<string, string>;
+  /** Sees every WebSocket frame the proxy forwards (`up` = page → daemon). Content stays in memory. */
+  onFrame?: FrameTap;
+  /** Init scripts added to every page before the overlay's own scripts (e.g. the mic stand-in). */
+  initScripts?: string[];
 }
+
+/** A tap on the proxied sockets: `path` is the daemon path ("/" or "/voice"). */
+export type FrameTap = (f: { dir: "up" | "down"; path: string; data: string | Buffer; at: number }) => void;
 
 /** One Engine: a daemon process, a browser context, the windows opened in it. */
 export class Engine {
@@ -129,6 +146,8 @@ export class Engine {
 
   private constructor(
     private readonly proc: Bun.Subprocess<"ignore", "pipe", "pipe">,
+    /** The throwaway dir this Engine owns (removed by stop()); holds the data dir. */
+    private readonly scratch: string,
     readonly home: string,
     readonly dataDir: string,
     readonly port: number,
@@ -136,6 +155,7 @@ export class Engine {
     private readonly dist: string,
     readonly context: BrowserContext,
     private readonly daemonLog: { text: string },
+    private readonly opts: EngineOptions,
   ) {
     this.handlers.set("read_auth_token", () => this.token);
     this.handlers.set("plugin:app|version", () => "0.0.0-e2e");
@@ -146,16 +166,23 @@ export class Engine {
 
   static async start(opts: EngineOptions = {}): Promise<Engine> {
     const dist = await buildOverlay();
-    const home = mkdtempSync(join(tmpdir(), "e2e-home-"));
-    const dataDir = join(home, ".agentic-engine");
+    const realHome = opts.realHome === true ? process.env.HOME : undefined;
+    if (opts.realHome === true && (realHome === undefined || realHome === "")) throw new Error("realHome: HOME is not set");
+    const scratch = mkdtempSync(join(tmpdir(), "e2e-home-"));
+    const home = realHome ?? scratch;
+    const dataDir = join(scratch, ".agentic-engine");
     mkdirSync(dataDir, { recursive: true });
     const port = await freePort();
     const env: Record<string, string> = {
+      // Live runs inherit the parent's environment (uv, caches) minus anything that would change
+      // who answers behind settings.json's back; L1 gets only PATH.
+      ...(realHome !== undefined ? inheritedEnv() : {}),
       PATH: process.env.PATH ?? "",
-      // A throwaway HOME too: nothing the daemon does may touch the developer's real files.
+      // A throwaway HOME unless realHome: nothing the daemon does may touch the developer's files.
       HOME: home,
       AGENTIC_DATA_DIR: dataDir,
       AGENTIC_DAEMON_PORT: String(port),
+      ...opts.env,
     };
     const llm = opts.llmProvider === undefined ? "mock" : opts.llmProvider;
     if (llm !== null) env.LLM_PROVIDER = llm;
@@ -180,14 +207,14 @@ export class Engine {
       const token = readFileSync(tokenFile, "utf8").trim();
       context = await (await getBrowser()).newContext({ viewport: { width: 900, height: 640 } });
       context.setDefaultTimeout(10_000);
-      const engine = new Engine(proc, home, dataDir, port, token, dist, context, log);
+      const engine = new Engine(proc, scratch, home, dataDir, port, token, dist, context, log, opts);
       await engine.wire();
       return engine;
     } catch (e) {
       // Nothing may outlive a failed start: no daemon, no context, no temp HOME.
       await context?.close().catch(() => {});
       await killAndWait(proc);
-      rmSync(home, { recursive: true, force: true });
+      rmSync(scratch, { recursive: true, force: true });
       throw e;
     }
   }
@@ -250,8 +277,15 @@ export class Engine {
     dbg("open");
     up.onerror = () => { dbg("upstream error"); void ws.close({ code: 4000, reason: "e2e proxy: daemon unreachable" }).catch(() => {}); };
     up.onopen = () => { dbg("upstream open"); for (const m of queued.splice(0)) up.send(m); };
-    ws.onMessage((m) => { dbg("frame to daemon"); if (up.readyState === WebSocket.OPEN) up.send(m); else queued.push(m); });
-    up.onmessage = (e: MessageEvent) => { dbg("frame from daemon"); ws.send(typeof e.data === "string" ? e.data : Buffer.from(e.data as ArrayBuffer)); };
+    const path = new URL(target).pathname;
+    const tap = this.opts.onFrame;
+    ws.onMessage((m) => { dbg("frame to daemon"); tap?.({ dir: "up", path, data: m, at: Date.now() }); if (up.readyState === WebSocket.OPEN) up.send(m); else queued.push(m); });
+    up.onmessage = (e: MessageEvent) => {
+      dbg("frame from daemon");
+      const data = typeof e.data === "string" ? e.data : Buffer.from(e.data as ArrayBuffer);
+      tap?.({ dir: "down", path, data, at: Date.now() });
+      ws.send(data);
+    };
     up.onclose = (e: CloseEvent) => { dbg("upstream closed"); void ws.close(closable(e.code) ? { code: e.code, reason: e.reason } : {}).catch(() => {}); };
     ws.onClose((code) => { up.close(code !== undefined && closable(code) ? code : 1000); });
   }
@@ -266,6 +300,7 @@ export class Engine {
     this.pageErrors.set(label, []);
     page.on("pageerror", (err) => this.pageErrors.get(label)?.push(String(err)));
     await page.addInitScript(tauriShim(label));
+    for (const script of this.opts.initScripts ?? []) await page.addInitScript(script);
     await page.goto(`${PAGE_ORIGIN}/${html}`);
     return page;
   }
@@ -282,8 +317,9 @@ export class Engine {
   }
 
   async shot(page: Page, name: string): Promise<void> {
-    mkdirSync(SCREENSHOT_DIR, { recursive: true });
-    await page.screenshot({ path: join(SCREENSHOT_DIR, `${name}.png`) });
+    const dir = process.env.E2E_SCREENSHOT_DIR ?? SCREENSHOT_DIR; // read now: the live runner sets it at start
+    mkdirSync(dir, { recursive: true });
+    await page.screenshot({ path: join(dir, `${name}.png`) });
   }
 
   private stopping = false;
@@ -292,8 +328,19 @@ export class Engine {
     this.stopping = true;
     await this.context.close().catch(() => {});
     await killAndWait(this.proc);
-    rmSync(this.home, { recursive: true, force: true });
+    // Only the scratch dir: with realHome, `home` is the developer's own HOME.
+    rmSync(this.scratch, { recursive: true, force: true });
   }
+}
+
+/** The parent's environment without engine overrides (LLM_PROVIDER, AGENTIC_*, *_API_KEY). */
+function inheritedEnv(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v === undefined || k === "LLM_PROVIDER" || k.startsWith("AGENTIC_") || k.endsWith("_API_KEY")) continue;
+    out[k] = v;
+  }
+  return out;
 }
 
 /** Codes a WebSocket close frame may carry (1005/1006/1015 are reserved for "none"/abnormal). */

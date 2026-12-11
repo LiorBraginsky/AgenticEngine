@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, appendFileSync } from "node:fs";
+import { appendFileSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { _clearRegisteredSecrets, installLogGuard, LogCap, maxLogBytesFromEnv, redact, registerSecret, REDACTED } from "./log-guard.js";
+import { _clearRegisteredSecrets, fdIsFile, installLogGuard, LogCap, MAX_LINE_CHARS, maxLogBytesFromEnv, redact, registerConnectorValue, registerSecret, REDACTED } from "./log-guard.js";
 
 const dirs: string[] = [];
 const restores: Array<() => void> = [];
@@ -40,6 +40,22 @@ describe("redact: secret shapes", () => {
     ["password", ["password", fake("hunter2", 8)].join(": ")],
     ["client secret", ["client_secret", fake("zz12", 12)].join("=")],
     ["url userinfo", "connecting to postgres://admin:s3cretpw99@db.example.test/x"],
+    ["url token only", `clone https://${fake("tok9", 20)}@git.example.test/r.git`],
+    ["url password only", `redis://:${fake("pw7", 12)}@cache.example.test`],
+    ["url password with @", "postgres://admin:p@ss:w0rdw0rdw0rd@db.example.test/x"],
+    ["aws secret env", ["AWS_SECRET_ACCESS_KEY", fake("aB3", 30)].join("=")],
+    ["escaped json in an error", `body: {\\"access_token\\":\\"${fake("at9", 20)}\\"}`],
+    ["authorization with another scheme", ["Authorization", "ApiKey " + fake("ak4", 16)].join(": ")],
+    ["authorization token scheme", ["Authorization", "Token " + fake("tk4", 16)].join(": ")],
+    ["cookie with two pairs", ["Cookie", "a=" + fake("c1", 10) + "; session=" + fake("c2", 14)].join(": ")],
+    ["header printed as an array", ["x-api-key", "[ '" + fake("xk5", 16) + "' ]"].join(": ")],
+    ["lowercase basic", "basic dXNlcjpwYXNzd29yZDEyMw=="],
+    ["oauth code in a redirect", `GET /oauth/callback?code=${fake("cd1", 20)}&state=${fake("st1", 20)}`],
+    ["stripe", ["sk", "live", fake("9z", 24)].join("_")],
+    ["gitlab", "gl" + fake("pat-", 24)],
+    ["npm", "np" + fake("m_", 36)],
+    ["slack app", "xa" + fake("pp-1-", 20)],
+    ["pkce verifier", ["code_verifier", fake("v1", 40)].join("=")],
     ["pem", "-----BEGIN RSA PRIVATE KEY-----\nMIIEow" + "A".repeat(40) + "\n-----END RSA PRIVATE KEY-----"],
   ];
   for (const [name, input] of cases) {
@@ -48,7 +64,7 @@ describe("redact: secret shapes", () => {
       expect(out).toContain(REDACTED);
       // nothing secret-looking survives: no run of 12+ key characters outside the marker and hosts
       const leftovers = out.replaceAll(REDACTED, "").match(/[A-Za-z0-9_+-]{12,}/g) ?? [];
-      expect(leftovers.filter((w) => !/^(Authorization|authorization|client_secret|NOTION_TOKEN)$/.test(w))).toEqual([]);
+      expect(leftovers.filter((w) => !/^(Authorization|authorization|client_secret|NOTION_TOKEN|AWS_SECRET_ACCESS_KEY|access_token|code_verifier)$/.test(w))).toEqual([]);
     });
   }
 
@@ -56,6 +72,21 @@ describe("redact: secret shapes", () => {
     expect(redact("Authorization: Bearer abcdefgh12345678")).toBe(`Authorization: Bearer ${REDACTED}`);
     expect(redact("GET /sse?token=abcdef0123456789&x=1")).toBe(`GET /sse?token=${REDACTED}&x=1`);
     expect(redact("postgres://admin:s3cretpw99@db.example.test/x")).toBe(`postgres://${REDACTED}@db.example.test/x`);
+  });
+
+  test("redacting twice changes nothing (a registered value inside a name=value pair)", () => {
+    registerSecret("registered-value-0123456789");
+    for (const line of [
+      "ws://127.0.0.1:7777/?token=registered-value-0123456789",
+      "Authorization: Bearer registered-value-0123456789",
+      "x-api-key: [ 'registered-value-0123456789' ]",
+      'headers {"authorization":"registered-value-0123456789"}',
+    ]) {
+      const once = redact(line);
+      expect(once).not.toContain("registered-value");
+      expect(once).not.toContain("[[redacted]");
+      expect(redact(once)).toBe(once);
+    }
   });
 
   test("ordinary daemon lines are untouched", () => {
@@ -70,8 +101,55 @@ describe("redact: secret shapes", () => {
       "[voice-models] chosen in Settings, fetching if missing: mlx-community/parakeet-tdt-0.6b-v3",
       "Basic authentication is not supported; use a Bearer token",
       "sha256 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 ok",
+      '[model-cost] {"input_tokens":123456,"output_tokens":2048,"cache_read_input_tokens":1234567}',
+      "[connectors] fs call failed: ENOENT: no such file, open '/Users/x/Documents/notes.md'",
+      "[connectors] notion call failed: { code: 'ECONNREFUSED', errno: -61 }",
+      "see https://docs.example.test/errors/E1234 for details",
     ];
     for (const l of lines) expect(redact(l)).toBe(l);
+  });
+});
+
+describe("redact: long and hostile input", () => {
+  // Work, not wall time: each pattern must stay linear, so 1 MB costs about what 64 KB costs.
+  const cases: Array<[string, string]> = [
+    ["one long run of letters", "a".repeat(1_000_000)],
+    ["a long run with dots", "a.".repeat(500_000)],
+    ["base64-like", "QUJDREVGR0hJSktMTU5PUA+/".repeat(40_000)],
+    ["a scheme with a long tail", "x://u:" + "b".repeat(1_000_000)],
+    ["many scheme starts", "a://".repeat(250_000)],
+    ["an unclosed PEM block", "-----BEGIN PRIVATE KEY-----" + "A".repeat(1_000_000)],
+    ["key names with no value", "token ".repeat(160_000)],
+  ];
+  for (const [name, input] of cases) {
+    test(`${name}: bounded`, () => {
+      const started = performance.now();
+      const out = redact(input);
+      const ms = performance.now() - started;
+      expect(out.length).toBeLessThanOrEqual(MAX_LINE_CHARS + 16);
+      // The quadratic pattern this guards against took 1.3 s for 64 KB; a linear one takes a few ms.
+      expect(ms).toBeLessThan(500);
+    });
+  }
+
+  test("a line past the cap is cut after redaction, with a marker", () => {
+    const out = redact("x".repeat(MAX_LINE_CHARS + 10));
+    expect(out).toEndWith(" …[cut]");
+    expect(out.length).toBe(MAX_LINE_CHARS + " …[cut]".length);
+  });
+
+  test("a secret that straddles the cut does not leak its first part", () => {
+    const key = "sk-ant-test-" + "T".repeat(60);
+    const out = redact("y".repeat(MAX_LINE_CHARS - 30) + " " + key + " tail");
+    expect(out).not.toContain("sk-ant-test-");
+    registerSecret("registered-straddling-value-0123456789");
+    const out2 = redact("y".repeat(MAX_LINE_CHARS - 10) + "registered-straddling-value-0123456789");
+    expect(out2).not.toContain("registered-");
+  });
+
+  test("the caller can read less (connector errors read 4 KB)", () => {
+    const out = redact("z".repeat(10_000), 4096);
+    expect(out.length).toBe(4096 + " …[cut]".length);
   });
 });
 
@@ -85,6 +163,51 @@ describe("redact: registered values", () => {
     registerSecret("Bearer zz/yy+ww==1234");
     expect(redact("x zz/yy+ww==1234 y")).toBe(`x ${REDACTED} y`);
     expect(redact(`q=${encodeURIComponent("zz/yy+ww==1234")}`)).toBe(`q=${REDACTED}`);
+  });
+
+  test("a two-word value that is not scheme + credential registers no single word", () => {
+    registerSecret("My Workspace");
+    expect(redact("opening Workspace settings")).toBe("opening Workspace settings");
+    expect(redact("name: My Workspace")).toBe(`name: ${REDACTED}`);
+  });
+
+  test("a value with quotes or newlines is caught in the forms a log prints it in", () => {
+    const secret = 'pa"ss\'word\nline-two-0123';
+    registerSecret(secret);
+    const lines: string[] = [];
+    restores.push(installLogGuard({ out: (l) => lines.push(l), err: (l) => lines.push(l) }));
+    console.log("obj", { a: secret });
+    console.log(JSON.stringify({ a: secret }));
+    console.log([secret]);
+    expect(lines.join("\n")).not.toContain("line-two-0123");
+    expect(lines.join("\n")).not.toContain("pa");
+  });
+
+  test("a server-issued value must look like a token (a hostile server cannot blank words)", () => {
+    registerSecret("call failed", { remote: true });
+    registerSecret("connector", { remote: true });
+    registerSecret("opaque-refresh-token-0123456789", { remote: true });
+    expect(redact("connector call failed")).toBe("connector call failed");
+    expect(redact("got opaque-refresh-token-0123456789")).toBe(`got ${REDACTED}`);
+  });
+
+  test("the registry is bounded: the oldest values go first", () => {
+    for (let i = 0; i < 4100; i++) registerSecret(`rotating-value-${String(i).padStart(6, "0")}`);
+    expect(redact("rotating-value-000001")).toBe("rotating-value-000001");
+    expect(redact("rotating-value-004099")).toBe(REDACTED);
+  });
+
+  test("connector values: a plain path or plain URL stays readable, anything else is registered", () => {
+    registerConnectorValue("/Users/x/Documents/notes");
+    registerConnectorValue("~/projects/thing");
+    registerConnectorValue("https://mcp.example.test/base/path");
+    registerConnectorValue("workspace-key-0123456789");
+    registerConnectorValue("https://mcp.example.test/sse?k=0123456789abcdef");
+    expect(redact("ENOENT /Users/x/Documents/notes/a.md")).toBe("ENOENT /Users/x/Documents/notes/a.md");
+    expect(redact("cd ~/projects/thing")).toBe("cd ~/projects/thing");
+    expect(redact("GET https://mcp.example.test/base/path 500")).toBe("GET https://mcp.example.test/base/path 500");
+    expect(redact("x workspace-key-0123456789")).toBe(`x ${REDACTED}`);
+    expect(redact("GET https://mcp.example.test/sse?k=0123456789abcdef")).toBe(`GET ${REDACTED}`);
   });
 
   test("a value of several words registers the whole value only, never its words", () => {
@@ -124,8 +247,26 @@ describe("installLogGuard", () => {
     expect(all).not.toContain("install-token-0123456789abcdef");
     expect(all).not.toContain("abcdefgh12345678");
     expect(all).not.toContain("TTTTTTTT");
-    expect(all).toContain("[x] token is [redacted]\n");
+    expect(out[0]).toBe("[x] token is [redacted]");
     expect(all).toContain("failed:");
+  });
+
+  test("a sink that throws (a closed pipe, a full disk) never throws out of console.*", () => {
+    const boom = (): void => {
+      throw new Error("EPIPE");
+    };
+    restores.push(installLogGuard({ out: boom, err: boom }));
+    expect(() => console.log("x")).not.toThrow();
+    expect(() => console.error("x")).not.toThrow();
+  });
+
+  test("a long string inside an object is not cut by the formatter in the middle of a secret", () => {
+    const lines: string[] = [];
+    const secret = "registered-deep-value-" + "9".repeat(40);
+    registerSecret(secret);
+    restores.push(installLogGuard({ out: (l) => lines.push(l), err: () => {} }));
+    console.log({ body: "p".repeat(9_990) + secret });
+    expect(lines[0]).not.toContain("registered-deep");
   });
 
   test("the returned function restores the console", () => {
@@ -150,6 +291,29 @@ describe("installLogGuard", () => {
     expect(statSync(file).size).toBe(0);
     expect(statSync(`${file}.1`).size).toBe(200_000);
   });
+
+  test("onlyIfFd: the cap is on only when that descriptor is the log file itself", () => {
+    const d = tmp();
+    mkdirSync(join(d, "logs"));
+    const file = join(d, "logs", "daemon.log");
+    writeFileSync(file, "x".repeat(200_000));
+    const other = openSync(join(d, "other.txt"), "a");
+    const same = openSync(file, "a");
+    try {
+      expect(fdIsFile(other, file)).toBe(false);
+      expect(fdIsFile(same, file)).toBe(true);
+      restores.push(installLogGuard({ dataDir: d, appendMode: true, onlyIfFd: other, maxLogBytes: 100_000, out: () => {}, err: () => {} }));
+      console.log("not my log");
+      expect(statSync(file).size).toBe(200_000);
+      restores.pop()?.();
+      restores.push(installLogGuard({ dataDir: d, appendMode: true, onlyIfFd: same, maxLogBytes: 100_000, out: () => {}, err: () => {} }));
+      console.log("my log");
+      expect(statSync(file).size).toBe(0);
+    } finally {
+      closeSync(other);
+      closeSync(same);
+    }
+  });
 });
 
 describe("LogCap", () => {
@@ -169,6 +333,42 @@ describe("LogCap", () => {
     const kept = (prev + readFileSync(file, "utf8")).trimEnd().split("\n");
     expect(kept.at(-1)).toStartWith("line 029");
     for (let i = 1; i < kept.length; i++) expect(Number(kept[i]?.slice(5, 8))).toBe(Number(kept[i - 1]?.slice(5, 8)) + 1);
+  });
+
+  test("a link where the kept part goes is replaced, never written through", () => {
+    const d = tmp();
+    const file = join(d, "daemon.log");
+    const victim = join(d, "victim.txt");
+    writeFileSync(victim, "keep me");
+    symlinkSync(victim, `${file}.1`);
+    writeFileSync(file, "x".repeat(2000));
+    new LogCap(file, { maxBytes: 1000, checkEveryBytes: 1 }).wrote(1);
+    expect(readFileSync(victim, "utf8")).toBe("keep me");
+    expect(lstatSync(`${file}.1`).isSymbolicLink()).toBe(false);
+    expect(statSync(file).size).toBe(0);
+  });
+
+  test("a link where the log should be is left alone", () => {
+    const d = tmp();
+    const victim = join(d, "victim.txt");
+    writeFileSync(victim, "x".repeat(2000));
+    symlinkSync(victim, join(d, "daemon.log"));
+    new LogCap(join(d, "daemon.log"), { maxBytes: 1000, checkEveryBytes: 1 }).wrote(1);
+    expect(statSync(victim).size).toBe(2000);
+  });
+
+  test("when the kept part cannot be written the log is still emptied, and a later cut works", () => {
+    const d = tmp();
+    const file = join(d, "daemon.log");
+    mkdirSync(`${file}.1`); // a directory in the way: the copy fails
+    writeFileSync(join(`${file}.1`, "inside"), "x");
+    writeFileSync(file, "x".repeat(2000));
+    const cap = new LogCap(file, { maxBytes: 1000, checkEveryBytes: 1 });
+    expect(() => cap.wrote(1)).not.toThrow();
+    expect(statSync(file).size).toBe(0);
+    writeFileSync(file, "y".repeat(2000));
+    cap.wrote(1);
+    expect(statSync(file).size).toBe(0);
   });
 
   test("a missing file or directory never throws", () => {

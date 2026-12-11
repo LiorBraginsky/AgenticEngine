@@ -337,7 +337,7 @@ fn open_window(
         "main" if section.is_none() => {
             if let Some(win) = app.get_webview_window("main") {
                 if !win.is_visible().unwrap_or(false) {
-                    center_on_pointer_monitor(&win);
+                    center_on_pointer_monitor(&win, false);
                 }
             }
             show_window(&app, "main", None);

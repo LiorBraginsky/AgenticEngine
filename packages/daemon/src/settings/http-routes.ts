@@ -23,7 +23,7 @@ import { resolveTts, PROVIDERS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_MODELS, PR
 import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
 import { settingsToEnv, type LayerResult } from "./env-layer.js";
 import type { SettingsStore } from "./store.js";
-import type { VoiceModelLibrary } from "./voice-models.js";
+import { voiceModelsInUse, type VoiceModelLibrary } from "./voice-models.js";
 import { listLocalModels, type FetchFn } from "./local-models.js";
 import type { TimedEntry } from "../turn-trace.js";
 
@@ -254,11 +254,6 @@ const REMOVE_REFUSED = {
   busy: "this model is downloading",
   not_removable: "this one is built in or needed by every conversation",
 } as const;
-
-/** Ids the current settings use. */
-function voiceModelsInUse(s: EngineSettings): string[] {
-  return [s.voice.stt, ...new Set(Object.values(resolveTts(s.voice.tts)))];
-}
 
 /**
  * GET /settings/turns: who answers now and the last turns (which model heard, answered and spoke

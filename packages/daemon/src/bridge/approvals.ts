@@ -208,6 +208,28 @@ export interface VoiceApprovalsOptions {
   deadlineMs?: number;
 }
 
+/** Which Claude Code session asks: its folder (paths are said relative to it) and project name. */
+export interface AskContext {
+  folder?: string;
+  name?: string;
+}
+
+/**
+ * A project name as a short plain phrase: letters, digits and single spaces, at most 3 words and
+ * 30 characters. It comes from a folder name on disk, so it can't grow into a sentence that is
+ * said right before "Say yes or no".
+ */
+export function spokenProjectName(name: string): string {
+  return name
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .split(" ")
+    .slice(0, 3)
+    .join(" ")
+    .slice(0, 30)
+    .trim();
+}
+
 /** The answer window opens this long after the question's audio ends. */
 export const ANSWER_MARGIN_MS = 300;
 /** How many times a question may be cut (barge-in) before it is denied. */
@@ -228,13 +250,15 @@ export class VoiceApprovals {
   }
 
   /** Asks the user aloud. Resolves with their answer, or a deny. `signal`: the asker went away. */
-  ask(toolName: string, inputJson: string, signal?: AbortSignal): Promise<Decision> {
-    if (this.pending) return Promise.resolve({ allow: false, message: "Another permission question is still waiting for the user." });
-    const q = describeRequest(toolName, inputJson, this.opts.folder?.());
+  ask(toolName: string, inputJson: string, signal?: AbortSignal, from?: AskContext): Promise<Decision> {
+    if (this.pending) return Promise.resolve({ allow: false, message: "Another permission question is still waiting for the user. Try again in a minute." });
+    const q = describeRequest(toolName, inputJson, from?.folder ?? this.opts.folder?.());
     if (!q.ok) return Promise.resolve({ allow: false, message: q.reason });
     if (signal?.aborted) return Promise.resolve({ allow: false, message: "The request was withdrawn." });
+    // With several projects at work, say which one asks (spec engine-master-agent).
+    const project = from?.name ? spokenProjectName(from.name) : "";
     return new Promise((resolve) => {
-      const p: Pending = { resolve, question: `${q.text} Say yes or no.`, armedAt: undefined, timer: undefined, deadline: undefined, cuts: 0, reasked: false };
+      const p: Pending = { resolve, question: `${project ? `Project ${project}. ` : ""}${q.text} Say yes or no.`, armedAt: undefined, timer: undefined, deadline: undefined, cuts: 0, reasked: false };
       this.pending = p;
       p.deadline = setTimeout(() => this.finish(p, { allow: false, message: "No answer in time; not approved." }), this.deadlineMs);
       signal?.addEventListener("abort", () => this.finish(p, { allow: false, message: "The request was withdrawn." }), { once: true });
@@ -317,8 +341,12 @@ export function quietWhileAsking(approvals: { readonly waiting: boolean }, speak
 
 export interface ApprovalHostOptions {
   dataDir: string;
-  ask: (toolName: string, inputJson: string, signal: AbortSignal) => Promise<Decision>;
+  /** `session`: the key the asking Claude Code was started with (writeApproveMcpConfig), if any. */
+  ask: (toolName: string, inputJson: string, signal: AbortSignal, session?: string) => Promise<Decision>;
 }
+
+/** A session key: also part of a file name. */
+const SESSION_KEY = /^[a-z0-9-]{1,40}$/;
 
 interface Conn {
   buf: string;
@@ -330,6 +358,11 @@ interface Conn {
 export class ApprovalHost {
   readonly secret = randomBytes(24).toString("hex");
   readonly socketPath: string;
+  /**
+   * One secret per Claude Code session (spec engine-master-agent): the secret a request carries
+   * says which session asks, so the question names the right project and its folder.
+   */
+  private readonly sessionSecrets = new Map<string, string>();
   private listener: { stop(closeActiveConnections?: boolean): void } | undefined;
 
   constructor(private readonly opts: ApprovalHostOptions) {
@@ -381,6 +414,17 @@ export class ApprovalHost {
     }
   }
 
+  /** The secret for one session key (made once per key and daemon run). */
+  secretFor(session: string): string {
+    if (!SESSION_KEY.test(session)) throw new Error("bad session key");
+    let s = this.sessionSecrets.get(session);
+    if (!s) {
+      s = randomBytes(24).toString("hex");
+      this.sessionSecrets.set(session, s);
+    }
+    return s;
+  }
+
   stop(): void {
     this.listener?.stop(true);
     this.listener = undefined;
@@ -401,9 +445,16 @@ export class ApprovalHost {
       return undefined;
     }
     const a = Buffer.from(req.secret);
-    const b = Buffer.from(this.secret);
-    if (a.length !== b.length || !timingSafeEqual(a, b)) return undefined;
-    const d = await this.opts.ask(req.tool_name, req.input, signal);
+    const same = (secret: string): boolean => {
+      const b = Buffer.from(secret);
+      return a.length === b.length && timingSafeEqual(a, b);
+    };
+    let session: string | undefined;
+    if (!same(this.secret)) {
+      session = [...this.sessionSecrets].find(([, sec]) => same(sec))?.[0];
+      if (session === undefined) return undefined;
+    }
+    const d = await this.opts.ask(req.tool_name, req.input, signal, session);
     return { id: req.id, allow: d.allow, ...(d.message ? { message: d.message.slice(0, 500) } : {}) };
   }
 }
@@ -419,15 +470,24 @@ export function approveServerArgs(selfPath: string = APPROVE_SERVER_PATH): strin
  * engine_approve, and returns its path. undefined: approvals are not available (the caller then
  * runs Claude Code with `--permission-prompts none`, which denies instead of asking).
  */
-export function writeApproveMcpConfig(host: ApprovalHost, execPath: string = process.execPath): string | undefined {
+export function writeApproveMcpConfig(host: ApprovalHost, execPath: string = process.execPath, session?: string): string | undefined {
   if (!host.start()) return undefined;
-  const file = join(host.socketPath, "..", "cc-approve-mcp.json");
+  let secret = host.secret;
+  let file = join(host.socketPath, "..", "cc-approve-mcp.json");
+  if (session !== undefined) {
+    try {
+      secret = host.secretFor(session);
+    } catch {
+      return undefined;
+    }
+    file = join(host.socketPath, "..", `cc-approve-mcp-${session}.json`);
+  }
   const config = {
     mcpServers: {
       [APPROVE_SERVER_NAME]: {
         command: execPath,
         args: approveServerArgs(),
-        env: { [APPROVE_SOCKET_ENV]: host.socketPath, [APPROVE_SECRET_ENV]: host.secret },
+        env: { [APPROVE_SOCKET_ENV]: host.socketPath, [APPROVE_SECRET_ENV]: secret },
       },
     },
   };

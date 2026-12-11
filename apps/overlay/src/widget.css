@@ -407,6 +407,8 @@ html, body {
 .ob-key:hover .ds-key, .ob-key:focus-visible .ds-key { box-shadow: 0 0 0 1px var(--ds-accent); }
 .ob-key.recording { box-shadow: 0 0 0 1.5px var(--ds-accent); color: var(--ds-accent); padding: 5px 8px; }
 .ob-problem { color: var(--ds-bad); }
+.ob-langs .ob-mode { min-height: 48px; }
+.ob-lang-check { flex: none; width: 16px; height: 16px; color: var(--ds-accent); }
 .ob-hint { margin: var(--ds-space-2) 2px 0; font: 400 var(--ds-text-small)/1.3 var(--ds-font); color: var(--ds-text-3); }
 .ob-choices { display: flex; gap: var(--ds-space-2); }
 .ob-choice {

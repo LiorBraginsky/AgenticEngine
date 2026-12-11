@@ -101,6 +101,8 @@ async function main(): Promise<void> {
       applyTheme(look.theme);
       void emit(EV_APPEARANCE_PREF, look);
       applyHotkeys();
+      // A voice model chosen just now starts downloading in the Engine: show it.
+      void voiceModels?.refresh();
     },
   });
   // Connectors (MCP servers, Phase 3a) live in Settings too; the panel owns its own DOM and

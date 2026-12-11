@@ -244,10 +244,10 @@ test("the reply-language note says input is never locked", async () => {
   expect(q<HTMLElement>(r, '[data-note="reply-language"]').textContent).toBe(REPLY_LANGUAGE_NOTE);
 });
 
-test("the one default voice only lists voices that speak every language", async () => {
+test("each language row lists only voices that speak that language", async () => {
   const { root: r } = await loaded();
-  const ids = [...r.querySelectorAll<HTMLOptionElement>('[name="tts-default"] option')].map((o) => o.value);
-  expect(ids).toEqual(["zonos3-mini", "macos-say"]);
+  const ids = [...r.querySelectorAll<HTMLOptionElement>('[name="tts-en"] option')].map((o) => o.value);
+  expect(ids).toEqual(["kokoro-en", "zonos3-mini", "macos-say"]);
 });
 
 test("the form only chooses models; downloads live in the Voice models panel", async () => {

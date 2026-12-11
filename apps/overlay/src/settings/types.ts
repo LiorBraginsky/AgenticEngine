@@ -54,7 +54,7 @@ export interface EngineSettings {
   hotkeys?: Record<HotkeyId, string>;
   /** The main way (onboarding/usage.ts). Absent from an older engine. */
   usage?: UsageMode;
-  /** Talking to Claude Code by voice. Absent from an older engine. */
+  /** Legacy Claude Code folder: no field in the UI since spec engine-master-agent (projects come from the daemon registry). Kept so a save round-trips it. */
   claudeCode?: { folder: string | null };
   proactivity: {
     remember: Permission;

@@ -1,7 +1,7 @@
 /** Sections: Voice, Presence, Proactivity. */
 import { field, h, section, select, textInput } from "./dom.js";
 import { button } from "../ui/ds.js";
-import type { Character, EngineSettings, Permission, PresenceMode, ReplyLanguage, SettingsView, VoiceLanguage, VoiceModel } from "./types.js";
+import type { Character, EngineSettings, Permission, PresenceMode, ReplyLanguage, SettingsView, VoiceModel } from "./types.js";
 import { VOICE_LANGUAGES } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
 
@@ -19,9 +19,12 @@ function modelLabel(m: VoiceModel): string {
   return `${m.label}${m.isDefault ? " (default)" : ""}${size}`;
 }
 
-export const VOICE_ENABLED_NOTE = "Applies at once. Needs the voice models below.";
+export const VOICE_ENABLED_NOTE = "Applies at once.";
 
-export const DOWNLOADS_NOTE = "Download models in Voice models below.";
+export const DOWNLOADS_NOTE = "A model you pick here downloads right away. See or remove them in Voice models below.";
+
+export const AUTO_VOICE_NOTE =
+  "Engine hears which language you speak and answers in that language's voice, even when you switch mid-conversation. Nothing to set up; change a voice only if you dislike it.";
 
 function modelDetails(m: VoiceModel | undefined): HTMLElement | null {
   if (!m) return null;
@@ -33,16 +36,16 @@ function modelDetails(m: VoiceModel | undefined): HTMLElement | null {
   ]);
 }
 
+/**
+ * Voice: on/off, reply language, what listens, and one fixed row per language with the voice
+ * that speaks it (Lior 2026-12-10: automatic per language, no manual per-language setup). A
+ * language with no choice of its own shows the voice that fills in for it (tts.default).
+ */
 export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
   const models = view.catalog.voiceModels;
   const stt = models.filter((m) => m.stage === "stt");
   const sttSelect = select("stt", stt.map((m) => ({ value: m.id, label: modelLabel(m) })), draft.voice.stt, (v) =>
     cb.edit((d) => { d.voice.stt = v; }),
-  );
-  // One voice for every language (Lior, 2026-12-10: the language can change mid-conversation).
-  const everyLanguage = models.filter((m) => m.stage === "tts" && VOICE_LANGUAGES.every((l) => m.languages.includes(l)));
-  const voice = select("tts-default", everyLanguage.map((m) => ({ value: m.id, label: modelLabel(m) })), draft.voice.tts.default, (v) =>
-    cb.edit((d) => { d.voice.tts.default = v; }),
   );
   const reply = select(
     "replyLanguage",
@@ -56,53 +59,26 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
     draft.voice.enabled ? "on" : "off",
     (v) => cb.edit((d) => { d.voice.enabled = v === "on"; }),
   );
+  const voiceRows = VOICE_LANGUAGES.map((lang) => {
+    const options = models.filter((m) => m.stage === "tts" && m.languages.includes(lang));
+    const current = draft.voice.tts.languages[lang] ?? draft.voice.tts.default;
+    return field(
+      LANGUAGE_LABELS[lang],
+      select(`tts-${lang}`, options.map((m) => ({ value: m.id, label: modelLabel(m) })), current, (v) =>
+        cb.edit((d) => { d.voice.tts.languages[lang] = v; }),
+      ),
+    );
+  });
   return section("voice", "Voice", [
     field("Voice conversation", enabled, VOICE_ENABLED_NOTE),
     field("Reply language", reply),
     h("p", { className: "hint", attrs: { "data-note": "reply-language" }, text: REPLY_LANGUAGE_NOTE }),
-    h("p", { className: "hint", attrs: { "data-note": "downloads" }, text: DOWNLOADS_NOTE }),
-    field("Speech recognition", sttSelect),
+    field("Listens with", sttSelect),
     modelDetails(models.find((m) => m.id === draft.voice.stt)),
-    field("Voice", voice, VOICE_NOTE),
-    modelDetails(models.find((m) => m.id === draft.voice.tts.default)),
-  ]);
-}
-
-export const VOICE_NOTE = "Speaks every language, even when you switch in the middle of a conversation.";
-export const ADD_LANGUAGE = "+ Add language";
-
-/** "Voice per language": optional overrides of the one voice, each with a Remove, and "+ Add language". */
-export function voiceLanguagesSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
-  const models = view.catalog.voiceModels;
-  const overrides = draft.voice.tts.languages;
-  const rows = VOICE_LANGUAGES.filter((l) => overrides[l] !== undefined).map((lang: VoiceLanguage) => {
-    const options = models.filter((m) => m.stage === "tts" && m.languages.includes(lang));
-    const s = select(`tts-${lang}`, options.map((m) => ({ value: m.id, label: modelLabel(m) })), overrides[lang] ?? "", (v) =>
-      cb.edit((d) => { d.voice.tts.languages[lang] = v; }),
-    );
-    const remove = h("button", { className: "plain", text: "Remove", attrs: { type: "button", "data-remove-voice": lang } });
-    remove.addEventListener("click", () => cb.edit((d) => { delete d.voice.tts.languages[lang]; }));
-    return field(LANGUAGE_LABELS[lang], h("div", { className: "row-controls" }, [s, remove]));
-  });
-  const missing = VOICE_LANGUAGES.filter((l) => overrides[l] === undefined);
-  let add: HTMLElement | null = null;
-  if (missing.length > 0) {
-    add = select(
-      "tts-add",
-      [{ value: "", label: ADD_LANGUAGE }, ...missing.map((l) => ({ value: l, label: LANGUAGE_LABELS[l] }))],
-      "",
-      (v) => {
-        if (v === "") return;
-        const lang = v as VoiceLanguage;
-        // Start from a voice made for that language, if there is one; the user can change it.
-        const made = models.find((m) => m.stage === "tts" && m.languages.length === 1 && m.languages[0] === lang);
-        cb.edit((d) => { d.voice.tts.languages[lang] = made?.id ?? d.voice.tts.default; });
-      },
-    );
-  }
-  return section("voice-languages", "Voice per language", [
-    ...rows,
-    add ? field(rows.length === 0 ? "Another voice for one language" : "", add, rows.length === 0 ? "Optional. Without it, the voice above speaks every language." : undefined) : null,
+    h("h3", { className: "subhead", text: "Speaks with" }),
+    h("p", { className: "hint", attrs: { "data-note": "auto-voice" }, text: AUTO_VOICE_NOTE }),
+    ...voiceRows,
+    h("p", { className: "hint", attrs: { "data-note": "downloads" }, text: DOWNLOADS_NOTE }),
   ]);
 }
 

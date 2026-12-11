@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { closeSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { HeadlessState } from "../bridge/headless.js";
@@ -147,8 +147,11 @@ describe("registry", () => {
     const p = r.list()[0]!;
     expect(p).toMatchObject({ id: projectId(app), path: app, name: "app", sources: ["git", "jetbrains", "claude"], lastActive: 300, ide: "WebStorm", claudeSession: { id: "s1", at: 200, byEngine: false } });
     const file = join(data, PROJECTS_FILENAME);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
-    expect(readFileSync(file, "utf8")).not.toContain("secret");
+    // One open file: its mode and its text come from the same inode.
+    const fd = openSync(file, "r");
+    cleanups.push(() => closeSync(fd));
+    expect(fstatSync(fd).mode & 0o777).toBe(0o600);
+    expect(readFileSync(fd, "utf8")).not.toContain("secret");
     const again = registry(home, data, () => []);
     expect(again.get(p.id)).toEqual(p);
   });

@@ -11,7 +11,7 @@
  * Everything read from disk is untrusted: paths must be absolute without `..`, ids match a strict
  * pattern, and names are cleaned before any model sees them (projects/registry.ts).
  */
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync, type Dirent } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync, type Dirent } from "node:fs";
 import { join, isAbsolute } from "node:path";
 import { z } from "zod";
 
@@ -172,16 +172,25 @@ export function jetbrainsSightings(jetbrainsDir: string, home: string): Sighting
     const app = jetbrainsApp(d.name);
     if (!app) continue;
     const file = join(jetbrainsDir, d.name, "options", "recentProjects.xml");
-    let xml: string;
-    try {
-      if (statSync(file).size > 2_000_000) continue;
-      xml = readFileSync(file, "utf8");
-    } catch {
-      continue;
-    }
+    const xml = readCapped(file, 2_000_000);
+    if (xml === undefined) continue;
     for (const e of parseRecentProjects(xml, home)) out.push({ path: e.path, source: "jetbrains", at: e.at, ide: app });
   }
   return out;
+}
+
+/** A file's text if it is at most `max` bytes (size and text from one open file, no race). */
+function readCapped(file: string, max: number): string | undefined {
+  let fd: number | undefined;
+  try {
+    fd = openSync(file, "r");
+    if (fstatSync(fd).size > max) return undefined;
+    return readFileSync(fd, "utf8");
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
 }
 
 // ── git repositories ─────────────────────────────────────────────────

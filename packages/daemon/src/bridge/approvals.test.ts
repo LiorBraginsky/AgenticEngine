@@ -331,8 +331,10 @@ describe("ApprovalHost over its Unix socket", () => {
     // The per-session MCP config carries that session's secret, in its own 0600 file.
     const file = writeApproveMcpConfig(h, "/usr/local/bin/bun", "aaaaaaaaaaaa")!;
     expect(file.endsWith("cc-approve-mcp-aaaaaaaaaaaa.json")).toBe(true);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
-    const cfg = JSON.parse(readFileSync(file, "utf8")) as { mcpServers: Record<string, { env: Record<string, string> }> };
+    const fd = openSync(file, "r");
+    cleanups.push(() => closeSync(fd));
+    expect(fstatSync(fd).mode & 0o777).toBe(0o600);
+    const cfg = JSON.parse(readFileSync(fd, "utf8")) as { mcpServers: Record<string, { env: Record<string, string> }> };
     expect(cfg.mcpServers.engine_approve!.env[APPROVE_SECRET_ENV]).toBe(a);
     expect(writeApproveMcpConfig(h, "/usr/local/bin/bun", "BAD KEY")).toBeUndefined();
   });

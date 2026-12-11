@@ -7,7 +7,7 @@
  * (merge.ts), so a change made elsewhere meanwhile (presence from the panel) is kept.
  * Edits made while a save is in flight stay in the draft and go out in the next save.
  */
-import { loadSettings, saveSettings, storeKey, type SettingsApiDeps } from "./api.js";
+import { loadSettings, MAX_WRITES, saveSettings, storeKey, type SettingsApiDeps } from "./api.js";
 import { render, updateToast } from "./render.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 import type { ConnState, ProactiveSettingsApi, UiState } from "./ui-types.js";
@@ -202,19 +202,26 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     const sent = structuredClone(draft);
     // Send only the user's edits on top of the latest server copy (see merge.ts), so a change
     // made elsewhere since this screen loaded (e.g. presence from the panel) is kept.
-    // A write landing between this GET and the PUT can still be lost (no version check yet).
-    const latest = await loadSettings(deps.api);
-    if (latest.kind !== "ok" || !view) {
+    // The PUT carries the revision of that copy: when a write lands between this GET and the
+    // PUT, the Engine refuses ours and sends what it has now, and the merge runs again on that.
+    const loaded = await loadSettings(deps.api);
+    if (loaded.kind !== "ok" || !view) {
       // Never fall back to a blind overwrite of the whole draft. The edit stays in the draft
       // and goes out with the next edit or when the window regains focus.
       ui.saving = false;
-      if (latest.kind !== "ok") setConn(latest.kind);
+      if (loaded.kind !== "ok") setConn(loaded.kind);
       showToast({ kind: "error", text: "Not saved: the engine is not reachable." });
       updateToast(deps.root, ui, cb);
       return false;
     }
-    const toSave = mergeEdits(base, sent, latest.view.settings);
-    const r = await saveSettings(deps.api, toSave);
+    let latest = loaded;
+    let toSave = mergeEdits(base, sent, latest.view.settings);
+    let r = await saveSettings(deps.api, toSave, latest.view.revision);
+    for (let writes = 1; r.kind === "conflict" && writes < MAX_WRITES; writes++) {
+      latest = { kind: "ok", view: r.view };
+      toSave = mergeEdits(base, sent, latest.view.settings);
+      r = await saveSettings(deps.api, toSave, latest.view.revision);
+    }
     ui.saving = false;
     if (r.kind === "ok") {
       const before = draft;
@@ -247,6 +254,13 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       ui.dirty = isDirty();
       ui.issues = r.issues;
       showToast({ kind: "error", text: "Not saved. Fix the problem below, or discard the change.", discard: true });
+      paint();
+      return false;
+    }
+    if (r.kind === "conflict") {
+      // Other writers kept getting in first. The edit stays in the draft and goes out with the
+      // next edit or when the window regains focus; nothing of theirs was overwritten.
+      showToast({ kind: "error", text: "Not saved yet: settings kept changing elsewhere." });
       paint();
       return false;
     }

@@ -1,0 +1,10 @@
+# Agent decisions 2026-12-11: revision check on PUT /settings
+
+| PR | Decision | Why | What Lior should check or demo |
+|---|---|---|---|
+| #228 | Lane heavy, chosen by the agent: the daemon gets a new reply (412) that the overlay must handle. Spec `specs/settings-version-check.md` accepted-by-agent after a pre-mortem from a fresh thread. | Lior away, standing "decide yourself". | — |
+| #228 | Audit claim verified on main: PUT /settings accepted any valid body, and the Settings controller's own comment said a write between its GET and PUT could be lost. | Verify before fixing. | — |
+| #228 | Optional check: a PUT with `If-Match` is refused when stale; a PUT without it works as before. The field is `revision` (a content hash), not `version`. | Old overlay builds and scripts keep working; `settings.version` is already the schema version (pre-mortem). | — |
+| #228 | All five overlay writers (Settings window, quick setup, presence, pill position, onboarding) send the revision and redo their own change on the daemon's current copy, at most 3 PUTs. | The daemon refuses, the writer that knows its own change merges; no server-side merge. | With Settings open, change the reply language and at the same moment drag the pill or switch presence in the panel: both must still be there after reopening Settings. |
+| #228 | Unproven behaviour: the path inside the real WKWebView. The preflight now allows `if-match` and a test asserts that reply, but the automated tests use Bun's fetch, which does not enforce CORS. | Gate 1. If the preflight were wrong, every save in the app would show "engine is not reachable". | After `bun run build:app`: change any setting, it must say "Saved"; drag the pill, quit and reopen, the position must hold; run onboarding's Talk/Type choice once. |
+| #228 | No new network-facing capability and no new stored data: same endpoint, same token and Origin checks first; 412 only after them. | Security surface touched (an authenticated endpoint), so `/security-review` ran. | — |

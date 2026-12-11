@@ -5,7 +5,7 @@
  */
 import { test, expect, afterEach } from "bun:test";
 import { createSettingsController, SAVE_DELAY_TYPING_MS, TOAST_MS, type Timers } from "./controller.js";
-import { sampleView } from "./fixtures.test-util.js";
+import { revisioned, sampleView } from "./fixtures.test-util.js";
 import { DOWNLOADS_NOTE, REPLY_LANGUAGE_NOTE } from "./sections-voice.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 
@@ -477,6 +477,67 @@ test("a rejected edit: changing the field back clears the problem; Discard throw
   expect(bad.root.querySelector("[data-issues]")).toBeNull();
   await bad.c.load(); // clean again: a focus reload loads normally
   expect(bad.puts).toHaveLength(2);
+});
+
+function withEngine(e: ReturnType<typeof revisioned>) {
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  const saved: EngineSettings[] = [];
+  const c = createSettingsController({
+    api: { fetchFn: e.fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 },
+    root,
+    onSaved: (s) => saved.push(s),
+    timers: fakeTimers(),
+  });
+  return { c, root, saved };
+}
+
+test("a write that lands between the save's GET and its PUT is kept: the save is refused once, merged again and stored", async () => {
+  const e = revisioned();
+  const s = withEngine(e);
+  await s.c.load();
+  change(s.root, "replyLanguage", "uk");
+  // The panel switches presence after this window's fresh GET, just before its PUT arrives.
+  let once = true;
+  e.hooks.beforePut = () => {
+    if (!once) return;
+    once = false;
+    e.set({ ...e.get(), presence: { ...e.get().presence, mode: "voice-only" } });
+  };
+  await s.c.flush();
+  expect(e.puts.map((p) => p.status)).toEqual([412, 200]);
+  expect(e.puts.every((p) => p.ifMatch !== undefined)).toBe(true);
+  expect(e.get().voice.replyLanguage).toBe("uk");
+  expect(e.get().presence.mode).toBe("voice-only");
+  expect(s.saved).toHaveLength(1);
+  expect(s.saved[0]!.presence.mode).toBe("voice-only");
+  expect(toastText(s.root)).toContain("Saved");
+
+  // Undo takes back only this window's edit, not the panel's change.
+  q<HTMLButtonElement>(s.root, "[data-toast] [data-action=undo]").click();
+  await s.c.flush();
+  expect(e.get().voice.replyLanguage).toBe("auto");
+  expect(e.get().presence.mode).toBe("voice-only");
+});
+
+test("when every try is refused the edit stays in the form, nothing is overwritten, and the next save sends it", async () => {
+  const e = revisioned();
+  const s = withEngine(e);
+  await s.c.load();
+  change(s.root, "replyLanguage", "uk");
+  let n = 0;
+  e.hooks.beforePut = () => e.set({ ...e.get(), presence: { ...e.get().presence, character: n++ % 2 === 0 ? "bit" : "ember" } });
+  await s.c.flush();
+  expect(e.puts.map((p) => p.status)).toEqual([412, 412, 412]);
+  expect(e.get().voice.replyLanguage).toBe("auto");
+  expect(toastText(s.root)).toContain("Not saved yet");
+  expect(q<HTMLSelectElement>(s.root, '[name="replyLanguage"]').value).toBe("uk");
+  expect(s.saved).toHaveLength(0);
+
+  e.hooks.beforePut = undefined;
+  await s.c.load(); // the window regains focus: the pending edit goes out
+  expect(e.get().voice.replyLanguage).toBe("uk");
+  expect(e.get().presence.character).toBe("bit"); // the other writer's last value, untouched
 });
 
 test("an Engine still on the removed character look shows it, and picking Orb saves the orb", async () => {

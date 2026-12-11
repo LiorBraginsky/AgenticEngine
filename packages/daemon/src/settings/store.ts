@@ -9,6 +9,7 @@
  *   daemon re-layers the model env names and rebuilds the brain and memory role
  *   (index.ts); voice and presence read the store directly.
  */
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultSettings, parseSettings, type EngineSettings } from "./schema.js";
@@ -17,11 +18,26 @@ export const SETTINGS_FILENAME = "settings.json";
 
 export type SettingsListener = (next: EngineSettings, prev: EngineSettings) => void;
 
-export type SaveResult = { ok: true; settings: EngineSettings } | { ok: false; issues: string[] };
+/** `conflict` marks a write refused because the writer's copy was stale (nothing was checked or written). */
+export type SaveResult = { ok: true; settings: EngineSettings } | { ok: false; issues: string[]; conflict?: true };
+
+export interface SaveOptions {
+  /**
+   * The revision the writer read. When given and it is not the current one, nothing is written.
+   * Several values (an If-Match list) match when any of them is current; "*" always matches.
+   */
+  ifRevision?: readonly string[];
+}
+
+/** A short name for one settings content: equal contents have equal revisions, also across restarts. */
+function revisionOf(s: EngineSettings): string {
+  return createHash("sha256").update(JSON.stringify(s)).digest("hex").slice(0, 16);
+}
 
 export class SettingsStore {
   private readonly path: string;
   private current: EngineSettings;
+  private rev: string;
   private readonly listeners = new Set<SettingsListener>();
   /** Set when the file on disk could not be used at load time. */
   readonly loadError: string | null;
@@ -30,6 +46,7 @@ export class SettingsStore {
     this.path = join(dataDir, SETTINGS_FILENAME);
     const loaded = SettingsStore.read(this.path);
     this.current = loaded.settings;
+    this.rev = revisionOf(this.current);
     this.loadError = loaded.error;
     if (loaded.error) console.error(`[settings] ${loaded.error}; using defaults until settings are saved`);
   }
@@ -51,8 +68,23 @@ export class SettingsStore {
     return structuredClone(this.current);
   }
 
-  /** Validate, write atomically, then notify. Never throws on bad input. */
-  save(input: unknown): SaveResult {
+  /**
+   * The revision of the settings in memory (what `get` returns), not of the file: after a
+   * load error the two differ until the first save.
+   */
+  revision(): string {
+    return this.rev;
+  }
+
+  /**
+   * Validate, write atomically, then notify. Never throws on bad input. The revision check and
+   * the write are one synchronous step, so no other request can get between them.
+   */
+  save(input: unknown, opts: SaveOptions = {}): SaveResult {
+    const wanted = opts.ifRevision;
+    if (wanted !== undefined && !wanted.includes("*") && !wanted.includes(this.rev)) {
+      return { ok: false, conflict: true, issues: ["settings changed since they were read"] };
+    }
     const r = parseSettings(input);
     if (!r.ok) return r;
     const tmp = `${this.path}.tmp`;
@@ -65,6 +97,7 @@ export class SettingsStore {
     }
     const prev = this.current;
     this.current = r.value;
+    this.rev = revisionOf(r.value);
     for (const l of this.listeners) {
       try {
         l(this.get(), structuredClone(prev));

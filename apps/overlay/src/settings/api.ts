@@ -16,7 +16,8 @@ export type LoadResult =
   | { kind: "unauthorized" }
   | { kind: "unreachable" };
 
-export type SaveResult = LoadResult | { kind: "invalid"; issues: string[] };
+/** `conflict`: the copy the write started from is stale; `view` is what the Engine has now. */
+export type SaveResult = LoadResult | { kind: "invalid"; issues: string[] } | { kind: "conflict"; view: SettingsView };
 
 /** One daemon call: Bearer token header, a timeout, null when unreachable. Shared by the speak-first client. */
 export async function call(deps: SettingsApiDeps, init: RequestInit, path = "/settings"): Promise<Response | null> {
@@ -44,7 +45,10 @@ function isView(x: unknown): x is SettingsView {
 async function toView(res: Response): Promise<LoadResult> {
   try {
     const body: unknown = await res.json();
-    return isView(body) ? { kind: "ok", view: body } : { kind: "unreachable" };
+    if (!isView(body)) return { kind: "unreachable" };
+    // The revision goes back out in a header: keep it only when it is a plain token.
+    const { revision, ...rest } = body;
+    return { kind: "ok", view: typeof revision === "string" && /^[\w-]{1,128}$/.test(revision) ? body : rest };
   } catch {
     return { kind: "unreachable" };
   }
@@ -58,14 +62,23 @@ export async function loadSettings(deps: SettingsApiDeps): Promise<LoadResult> {
   return toView(res);
 }
 
-export async function saveSettings(deps: SettingsApiDeps, settings: EngineSettings): Promise<SaveResult> {
+/**
+ * PUT the whole settings object. With `ifRevision` (the `revision` of the view the change was
+ * made from) the Engine refuses the write when its settings changed since: `conflict`, with
+ * the current view to redo the change on. Without it the write is unconditional.
+ */
+export async function saveSettings(deps: SettingsApiDeps, settings: EngineSettings, ifRevision?: string): Promise<SaveResult> {
   const res = await call(deps, {
     method: "PUT",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(ifRevision !== undefined ? { "if-match": `"${ifRevision}"` } : {}) },
     body: JSON.stringify(settings),
   });
   if (res === null) return { kind: "unreachable" };
   if (res.status === 401) return { kind: "unauthorized" };
+  if (res.status === 412) {
+    const cur = await toView(res);
+    return cur.kind === "ok" ? { kind: "conflict", view: cur.view } : { kind: "unreachable" };
+  }
   if (res.status === 400) {
     try {
       const body = (await res.json()) as { issues?: unknown };
@@ -77,6 +90,30 @@ export async function saveSettings(deps: SettingsApiDeps, settings: EngineSettin
   }
   if (!res.ok) return { kind: "unreachable" };
   return toView(res);
+}
+
+/** How many PUTs one change may take: the first try plus two more after a conflict. */
+export const MAX_WRITES = 3;
+
+export type UpdateResult = SaveResult | { kind: "unchanged"; view: SettingsView };
+
+/**
+ * Read-modify-write that cannot undo another writer's change: load, apply `change` to the
+ * view, save with the view's revision; when the Engine says the copy was stale, apply `change`
+ * again to the view it sent back. `change` returns null when there is nothing to write (the
+ * result is then `unchanged`). At most MAX_WRITES PUTs; after that the last `conflict` is returned.
+ */
+export async function updateSettings(deps: SettingsApiDeps, change: (view: SettingsView) => EngineSettings | null): Promise<UpdateResult> {
+  const loaded = await loadSettings(deps);
+  if (loaded.kind !== "ok") return loaded;
+  let view = loaded.view;
+  for (let writes = 1; ; writes++) {
+    const next = change(view);
+    if (next === null) return { kind: "unchanged", view };
+    const saved = await saveSettings(deps, next, view.revision);
+    if (saved.kind !== "conflict" || writes >= MAX_WRITES) return saved;
+    view = saved.view;
+  }
 }
 
 export type KeyResult = LoadResult | { kind: "not-stored"; detail: string };

@@ -12,7 +12,7 @@
  * Self-contained: Settings mounts it at the top ("Quick setup"); the widget's onboarding ends
  * by opening Settings focused on it. DOM via createElement + textContent only.
  */
-import { loadSettings, saveSettings, storeKey, type SettingsApiDeps } from "./api.js";
+import { loadSettings, storeKey, updateSettings, type SettingsApiDeps } from "./api.js";
 import { h } from "./dom.js";
 import { icon } from "../ui/ds.js";
 import type { EngineSettings, ProviderEntry, SettingsView } from "./types.js";
@@ -162,24 +162,28 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     busy = true;
     try {
       go({ kind: "working", text: "Saving…" });
-      const latest = await loadSettings(deps.api);
+      // The roles are chosen on each copy the Engine sends (also after a refused stale write),
+      // so another window's change made meanwhile is kept.
+      let models: EngineSettings["models"] | undefined;
+      let noModel = false;
+      const saved = await updateSettings(deps.api, (latest) => {
+        if (mine === run) view = latest;
+        models = rolesFor(choice, latest.catalog.providers, localModel);
+        // Every vendor but Claude must name a model: all-null would silently mean Claude.
+        noModel = choice !== "anthropic" && models.brain === null;
+        if (noModel || mine !== run) return null;
+        const next: EngineSettings = structuredClone(latest.settings);
+        next.agent = "llm";
+        next.models = models;
+        return next;
+      });
       if (mine !== run) return;
-      if (latest.kind !== "ok") return go({ kind: "error", text: "Engine unreachable — is it running?" });
-      view = latest.view;
-      const models = rolesFor(choice, latest.view.catalog.providers, localModel);
-      // Every vendor but Claude must name a model: all-null would silently mean Claude.
-      if (choice !== "anthropic" && models.brain === null) {
-        return go({ kind: "error", text: "The engine offers no model for this choice. Pick one in Advanced → Model per role." });
-      }
-      const next: EngineSettings = structuredClone(latest.view.settings);
-      next.agent = "llm";
-      next.models = models;
-      const saved = await saveSettings(deps.api, next);
-      if (mine !== run) return;
+      if (noModel) return go({ kind: "error", text: "The engine offers no model for this choice. Pick one in Advanced → Model per role." });
       if (saved.kind === "ok") view = saved.view;
       if (saved.kind === "invalid") return go({ kind: "error", text: saved.issues.join("; ") });
-      if (saved.kind !== "ok") return go({ kind: "error", text: "Engine unreachable — is it running?" });
-      const result: SetupResult = { choice, brain: next.models.brain, restartRequired: saved.view.status.restartRequired };
+      if (saved.kind === "conflict") return go({ kind: "error", text: "Settings kept changing elsewhere. Try again." });
+      if (saved.kind !== "ok" || models === undefined) return go({ kind: "error", text: "Engine unreachable — is it running?" });
+      const result: SetupResult = { choice, brain: models.brain, restartRequired: saved.view.status.restartRequired };
       go({ kind: "done", result });
       deps.onDone?.(result);
     } finally {

@@ -93,8 +93,12 @@ export function presenceSection(view: SettingsView, draft: EngineSettings, cb: C
     const label = PRESENCE_LABELS[m];
     return label === undefined ? [] : [{ value: m, label }];
   });
-  // An Engine still on the old look shows it as such, so picking Orb is a real change that saves.
-  if (draft.presence.mode === "character") options.push({ value: "character", label: "Character (removed, shows as Orb)" });
+  // A stored look not offered here (the removed "character", or a newer Engine's) shows as such,
+  // so picking Orb is a real change that saves.
+  const stored = draft.presence.mode;
+  if (!options.some((o) => o.value === stored)) {
+    options.push({ value: stored, label: stored === "character" ? "Character (removed, shows as Orb)" : stored });
+  }
   const mode = select("presence-mode", options, draft.presence.mode, (v) => cb.edit((d) => { d.presence.mode = v as PresenceMode; }));
   return section("presence", "Presence", [field("How Engine appears", mode)]);
 }

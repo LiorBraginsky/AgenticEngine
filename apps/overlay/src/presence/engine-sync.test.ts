@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { PresenceSync, readEnginePresence, samePresence, writeEnginePresence } from "./engine-sync.js";
+import { PresenceSync, readEnginePresence, samePresence, writeEnginePresence, type EnginePresence } from "./engine-sync.js";
 import type { PresencePref } from "./prefs.js";
 import { sampleView } from "../settings/fixtures.test-util.js";
 import type { SettingsApiDeps } from "../settings/api.js";
@@ -32,7 +32,7 @@ test("reads the Engine's presence through the allowlist", async () => {
 });
 
 test("an Engine still set to the removed character mode reads as the orb", async () => {
-  expect(await readEnginePresence(fakeEngine({ mode: "character", character: "bit" }).api)).toEqual({ mode: "orb", character: "bit" });
+  expect(await readEnginePresence(fakeEngine({ mode: "character", character: "bit" }).api)).toEqual({ mode: "orb", character: "bit", legacy: true });
 });
 
 test("unreachable or unauthorized Engine → undefined (keep the local copy)", async () => {
@@ -69,12 +69,12 @@ test("samePresence", () => {
 // ── PresenceSync ──────────────────────────────────────────────────────────
 
 const ORB: PresencePref = { mode: "orb", character: "ember" };
-const EMBER: PresencePref = { mode: "orb", character: "bit" };
-const BIT: PresencePref = { mode: "voice-only", character: "bit" };
+const ORB_BIT: PresencePref = { mode: "orb", character: "bit" };
+const VOICE_BIT: PresencePref = { mode: "voice-only", character: "bit" };
 const VOICE: PresencePref = { mode: "voice-only", character: "ember" };
 
-function harness(opts: { engine: PresencePref | undefined; local: PresencePref; hadLocal?: boolean; writeOk?: () => boolean }) {
-  let engine = opts.engine;
+function harness(opts: { engine: EnginePresence | undefined; local: PresencePref; hadLocal?: boolean; writeOk?: () => boolean }) {
+  let engine: EnginePresence | undefined = opts.engine;
   let local = opts.local;
   const writes: PresencePref[] = [];
   const pendingWrites: Array<() => void> = [];
@@ -109,21 +109,21 @@ function harness(opts: { engine: PresencePref | undefined; local: PresencePref; 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 test("pull applies the Engine's value", async () => {
-  const h = harness({ engine: BIT, local: ORB });
+  const h = harness({ engine: VOICE_BIT, local: ORB });
   await h.sync.pull();
-  expect(h.local).toEqual(BIT);
+  expect(h.local).toEqual(VOICE_BIT);
   expect(h.writes).toEqual([]);
 });
 
 test("first pull migrates a local choice when the Engine still has the default", async () => {
-  const h = harness({ engine: ORB, local: BIT, hadLocal: true });
+  const h = harness({ engine: ORB, local: VOICE_BIT, hadLocal: true });
   await h.sync.pull();
-  expect(h.local).toEqual(BIT);
-  expect(h.engine).toEqual(BIT);
+  expect(h.local).toEqual(VOICE_BIT);
+  expect(h.engine).toEqual(VOICE_BIT);
 });
 
 test("no migration without a stored local choice", async () => {
-  const h = harness({ engine: ORB, local: BIT, hadLocal: false });
+  const h = harness({ engine: ORB, local: VOICE_BIT, hadLocal: false });
   await h.sync.pull();
   expect(h.local).toEqual(ORB);
 });
@@ -145,47 +145,47 @@ test("a pull while a write is in flight never reverts the pick", async () => {
   const h = harness({ engine: ORB, local: ORB });
   await h.sync.pull();
   h.holdWrites();
-  h.setLocal(EMBER);
-  const w = h.sync.choose(EMBER);
+  h.setLocal(ORB_BIT);
+  const w = h.sync.choose(ORB_BIT);
   await h.sync.pull();
-  expect(h.local).toEqual(EMBER);
+  expect(h.local).toEqual(ORB_BIT);
   h.releaseOne();
   await w;
-  expect(h.engine).toEqual(EMBER);
+  expect(h.engine).toEqual(ORB_BIT);
 });
 
 test("rapid picks are serialized and the latest wins", async () => {
   const h = harness({ engine: ORB, local: ORB });
   await h.sync.pull();
   h.holdWrites();
-  const a = h.sync.choose(EMBER);
-  h.sync.choose(BIT);
+  const a = h.sync.choose(ORB_BIT);
+  h.sync.choose(VOICE_BIT);
   h.sync.choose(VOICE);
   h.releaseOne();
   await tick();
   h.releaseOne();
   await a;
-  expect(h.writes).toEqual([EMBER, VOICE]);
+  expect(h.writes).toEqual([ORB_BIT, VOICE]);
   expect(h.engine).toEqual(VOICE);
 });
 
 test("unknown Engine value is ignored, not coerced", async () => {
-  const h = harness({ engine: undefined, local: BIT });
+  const h = harness({ engine: undefined, local: VOICE_BIT });
   await h.sync.pull();
-  expect(h.local).toEqual(BIT);
+  expect(h.local).toEqual(VOICE_BIT);
 });
 
 test("settings-window save repaints without pushing back, unless a local pick is pending", async () => {
   const h = harness({ engine: ORB, local: ORB });
   await h.sync.pull();
-  h.sync.engineSaved(BIT);
-  expect(h.local).toEqual(BIT);
+  h.sync.engineSaved(VOICE_BIT);
+  expect(h.local).toEqual(VOICE_BIT);
   expect(h.writes).toEqual([]);
 
   h.holdWrites();
   h.setLocal(VOICE);
   const w = h.sync.choose(VOICE);
-  h.sync.engineSaved(EMBER);
+  h.sync.engineSaved(ORB_BIT);
   expect(h.local).toEqual(VOICE);
   h.releaseOne();
   await w;
@@ -200,4 +200,27 @@ test("an Engine on the removed character look is written over even when it reads
   expect(await writeEnginePresence(api, { mode: "orb", character: "ember" })).toBe(true);
   expect(calls.map((c) => c.method)).toEqual(["GET", "PUT"]);
   expect((calls[1]!.body as { presence: unknown }).presence).toEqual({ mode: "orb", character: "ember" });
+});
+
+test("first pull: an Engine on the old Ember look is a real choice, not the default to migrate over", async () => {
+  const h = harness({ engine: { mode: "orb", character: "ember", legacy: true }, local: VOICE_BIT });
+  await h.sync.pull();
+  expect(h.writes).toEqual([]);
+  expect(h.local).toEqual({ mode: "orb", character: "ember" }); // the Engine's look, now the orb
+});
+
+test("an Engine still on the old look with the same look here is stored as the orb", async () => {
+  const h = harness({ engine: { mode: "orb", character: "ember", legacy: true }, local: { mode: "orb", character: "ember" } });
+  await h.sync.pull();
+  expect(h.writes).toEqual([{ mode: "orb", character: "ember" }]);
+});
+
+test("a settings reply without presence does not throw when saving a look", async () => {
+  const view = sampleView();
+  delete (view.settings as { presence?: unknown }).presence;
+  const api: SettingsApiDeps = {
+    baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000,
+    fetchFn: async () => new Response(JSON.stringify(view), { status: 200 }),
+  };
+  expect(await writeEnginePresence(api, { mode: "orb", character: "ember" })).toBe(true);
 });

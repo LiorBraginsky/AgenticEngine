@@ -292,3 +292,22 @@ describe("_classifyKeychainStderr", () => {
     expect(_classifyKeychainStderr("unknown error from keychain", 1)).toBe("acl_denied");
   });
 });
+
+// ── Log noise: a missing key polled by the settings screen is logged once ───
+
+describe("failure logging", () => {
+  test("the same failure is logged once until the reason changes", () => {
+    const lines: string[] = [];
+    const orig = console.error;
+    console.error = (...a: unknown[]) => void lines.push(a.join(" "));
+    try {
+      const missing: ResolveOpts = { keychainGet: makeKeychainGet({ ok: false, reason: "missing" }) };
+      for (let i = 0; i < 5; i++) expect(resolveAnthropicKey(missing).ok).toBe(false);
+      expect(lines.filter((l) => l.includes("resolution failed")).length).toBe(1);
+      resolveAnthropicKey({ keychainGet: makeKeychainGet({ ok: false, reason: "acl_denied" }) });
+      expect(lines.filter((l) => l.includes("resolution failed")).length).toBe(2);
+    } finally {
+      console.error = orig;
+    }
+  });
+});

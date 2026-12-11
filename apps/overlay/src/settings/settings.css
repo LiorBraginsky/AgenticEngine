@@ -238,6 +238,19 @@ code { font: 12px var(--ds-font-mono); background: var(--ds-sel); padding: 3px 6
 .vm-state progress { width: 140px; accent-color: var(--accent); }
 .vm-ok { color: var(--ok); font-size: 12px; }
 .badge.vm-muted-badge { background: var(--border); color: var(--text); }
+.badge.vm-warn-badge { background: transparent; color: var(--warn); border: 1px solid var(--warn); }
+.vm-state button.danger { background: var(--ds-bad); color: #fff; box-shadow: none; }
+
+/* Who answers (who-panel.ts): what runs now, and the last turns. */
+.who-now { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.who-now li { display: flex; gap: 8px; align-items: baseline; }
+.who-now .who-k { color: var(--muted); min-width: 64px; font-size: 12px; }
+.who-now .who-v { font-weight: 500; }
+.who-alarm { color: var(--error); font-weight: 600; }
+.who-log { list-style: none; margin: 8px 0 0; padding: 0; font-size: 12px; max-height: 180px; overflow-y: auto; }
+.who-log li { display: flex; gap: 8px; padding: 2px 0; border-top: 1px solid var(--border); }
+.who-log time { color: var(--muted); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.who-log .who-bad { color: var(--warn); }
 
 /* Quick setup (provider-setup.ts): one row per way to think, the one in use checked. */
 .qs-choices { display: flex; flex-direction: column; margin: 0 -12px; }

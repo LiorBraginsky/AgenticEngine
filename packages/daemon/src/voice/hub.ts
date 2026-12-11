@@ -11,6 +11,7 @@
 import { z } from "zod";
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
+import type { TraceSink } from "../turn-trace.js";
 import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
 import { DEFAULT_VOICE_SETTINGS, VoiceSession, type AnnounceOptions, type BridgeLink, type VoiceSettings } from "./voice-session.js";
 import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type VoiceWorker } from "./worker-host.js";
@@ -42,6 +43,8 @@ export interface VoiceHubOptions {
   settings?: () => VoiceSettings;
   /** Claude Code bridge: where finished turns go when a socket chose voice_target claude_code. */
   bridge?: BridgeLink;
+  /** Who-handled-each-turn trace (heard by, spoken by, voice warnings). */
+  trace?: TraceSink;
   /** Test seam: build the worker. */
   createWorker?: (command: readonly string[]) => VoiceWorker;
 }
@@ -92,6 +95,8 @@ export class VoiceHub {
   private readonly sessions = new Map<object, VoiceSession>();
   private readonly opts: VoiceHubOptions; // `enabled` changes with Settings (setEnabled)
   private worker: VoiceWorker | undefined;
+  /** Languages the current worker speaks with a stand-in voice: lang → the model that failed and its stand-in. */
+  private readonly fallbacks = new Map<string, { model: string; fallback: string }>();
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
   private vadOwner: VoiceSession | undefined;
@@ -207,6 +212,8 @@ export class VoiceHub {
       interim: this.opts.interim ?? false,
       ...(this.opts.replies ? { replies: this.opts.replies } : {}),
       ...(this.opts.bridge ? { bridge: this.opts.bridge } : {}),
+      ...(this.opts.trace ? { trace: this.opts.trace } : {}),
+      fallbackFor: (lang, model) => this.fallbackFor(lang, model),
     });
     this.sessions.set(ws.data, session);
     this.clearIdle();
@@ -229,9 +236,30 @@ export class VoiceHub {
   private spawnWorker(): VoiceWorker {
     if (!this.worker || this.worker.exited) {
       const cmd = this.opts.workerCommand ?? DEFAULT_WORKER_COMMAND;
-      this.worker = this.opts.createWorker ? this.opts.createWorker(cmd) : new ProcessVoiceWorker(cmd);
+      const worker = this.opts.createWorker ? this.opts.createWorker(cmd) : new ProcessVoiceWorker(cmd);
+      this.worker = worker;
+      this.fallbacks.clear();
+      worker.onEvent((ev) => {
+        if (this.worker !== worker) return;
+        if (ev.ev === "warning") {
+          console.error("[voice] worker warning:", ev.message);
+          this.opts.trace?.record({ kind: "voice-warning", message: ev.message });
+          if (ev.lang && ev.model) this.fallbacks.set(ev.lang, { model: ev.model, fallback: ev.fallback ?? "nothing (silent)" });
+        } else if (ev.ev === "loaded") {
+          // The voice loaded after all (e.g. downloaded since): its languages no longer fall back.
+          for (const [lang, f] of [...this.fallbacks]) if (f.model === ev.model) this.fallbacks.delete(lang);
+        } else if (ev.ev === "exited") {
+          this.fallbacks.clear();
+        }
+      });
     }
     return this.worker;
+  }
+
+  /** The voice that speaks `lang` in place of `model` because `model` failed to load, if any. */
+  fallbackFor(lang: string, model: string): string | undefined {
+    const f = this.fallbacks.get(lang);
+    return f && f.model === model ? f.fallback : undefined;
   }
 
   /**

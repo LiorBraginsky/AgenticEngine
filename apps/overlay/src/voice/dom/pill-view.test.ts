@@ -99,3 +99,13 @@ test("pushWave keeps the bar count and clamps the level", () => {
   expect(pushWave(FLAT_WAVE, 2).at(-1)).toBe(16);
   expect(pushWave(FLAT_WAVE, -1).at(-1)).toBe(3);
 });
+
+test("voice only: no avatar and no mic glyph stand in; the sound wave leads the pill", () => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  createPillView(host, { mode: "voice-only", character: "ember" }, () => {});
+  expect(host.querySelector(".vp-presence .presence-visual")!.childElementCount).toBe(0);
+  expect(host.querySelector(".vp-mic")).toBeNull();
+  const top = [...host.querySelector(".vp-top")!.children].map((n) => n.className);
+  expect(top).toEqual(["vp-presence", "vp-wave", "vp-dots", "vp-spacer", "vp-stop"]);
+});

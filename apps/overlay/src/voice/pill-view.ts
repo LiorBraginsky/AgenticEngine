@@ -1,7 +1,7 @@
 /**
  * The voice pill's DOM (redesign v1, PRS-NEW variant B; DOM-only, no Tauri).
  *
- * Always one size (PILL_WIDTH × PILL_HEIGHT in quick-voice.ts). Top row: the orb or character,
+ * Always one size (PILL_WIDTH × PILL_HEIGHT in quick-voice.ts). Top row: the orb (or nothing in voice-only),
  * then a sound wave (listening, hearing, speaking) or three thinking dots, then the end button.
  * Under it, two lines of captions (captions.ts): the newest in full colour, older ones faded and
  * scrolling up out of a top fade. When there is nothing to caption yet, or on loading, muted and
@@ -56,8 +56,7 @@ export function createPillView(host: HTMLElement, pref: PresencePref, onStop: ()
   const presenceHost = document.createElement("div");
   presenceHost.className = "vp-presence";
   const presence = mountPresence(presenceHost, pref);
-  // Voice-only presence draws nothing: a mic glyph stands in so the pill still says "mic on".
-  const mic = svgIcon("M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3", "vp-mic");
+  // Voice-only shows no avatar and no stand-in (Lior 2026-12-10): the wave and dots lead.
 
   const wave = document.createElement("span");
   wave.className = "vp-wave";
@@ -83,7 +82,7 @@ export function createPillView(host: HTMLElement, pref: PresencePref, onStop: ()
   stop.title = "End voice";
   stop.appendChild(svgIcon("M6 6l12 12M18 6L6 18", "vp-x"));
   stop.addEventListener("click", onStop);
-  top.append(presenceHost, mic, wave, dots, spacer, stop);
+  top.append(presenceHost, wave, dots, spacer, stop);
 
   const text = document.createElement("div");
   text.className = "vp-text";

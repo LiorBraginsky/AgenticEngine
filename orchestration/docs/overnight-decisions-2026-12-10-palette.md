@@ -17,3 +17,20 @@ section R-PAL). Plan: project file `ui-board/redesign-plan.md`. Lane: light (fro
 - **Unproven on a Mac** (gate 1). Playwright gallery shots, light and dark, in project files
   `ui-redesign/wp4-palette-*.png`. Lior should try: palette hotkey → palette looks like R-PAL-01b (dark),
   type, ↑↓, ⌘K menu, ask a question (answer as text with an orb), voice mic button on/off.
+
+## Follow-up: main window follows macOS light/dark (replaces PR #193, 2026-12-11)
+
+- PR #193 was stuck on a conflict with `main`; redone on current `main`. Lane: light, chosen by
+  the agent (no capability, protocol or daemon change; `windowEffects` is window config).
+- `applyTheme("dark")` is gone from `main.ts`. The main window now takes the Appearance theme
+  (Settings → Appearance → Theme), "Same as macOS" by default, at boot and on every save. That
+  goes one step past #193 (which only removed the pin): the Theme setting existed since WP3 but
+  reached the Settings window only; its hint said "the palette follows later".
+- Native vibrancy `hudWindow` (always dark) → `popover` (follows macOS).
+- Known limit: the vibrancy follows macOS, not the Theme setting. With Theme pinned opposite to
+  macOS the glass (84–86 % opaque) sits on the other material; expected to be a faint tint
+  difference. Making the native window follow the pin needs `core:window:allow-set-theme`, a
+  capability widening, left out on purpose.
+- **Unproven on a Mac** (gate 1). Lior should try: System Settings → Appearance Light, then
+  Dark; open the palette and the voice pill in each. Then Settings → Appearance → Theme → Light
+  while macOS is dark: palette and pill turn light without a restart.

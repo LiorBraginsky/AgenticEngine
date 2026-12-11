@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "lint:strict": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "build:app": "bun run --cwd packages/daemon build:sidecar && bun run packages/daemon/scripts/build-app.ts"
+    "build:app": "bun run --cwd packages/daemon build:sidecar && bun run packages/daemon/scripts/build-app.ts",
+    "test:live": "scripts/live-test.sh"
   },
   "dependencies": {
     "zod": "^3.25.76"

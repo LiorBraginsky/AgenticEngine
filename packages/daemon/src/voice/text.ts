@@ -29,7 +29,9 @@ export function langForText(text: string, conversation: SpokenLang): SpokenLang 
   if (cyr === 0 && lat === 0) return conversation;
   const textCyr = cyr > lat;
   const convCyr = conversation !== "en";
-  if (textCyr === convCyr) return conversation;
+  // Same script: the conversation's voice, unless the text has letters only the other Cyrillic
+  // language uses (the same letters detectLang goes by).
+  if (textCyr === convCyr) return textCyr && /[іїєґыэъё]/iu.test(text) ? detectLang(text) : conversation;
   return textCyr ? detectLang(text) : "en";
 }
 

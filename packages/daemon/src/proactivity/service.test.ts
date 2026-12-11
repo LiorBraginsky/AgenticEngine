@@ -60,8 +60,10 @@ class FakeVoice implements SpeakerPort {
   busy = false;
   said: { text: string; polite: boolean }[] = [];
   langFromText: boolean[] = [];
-  announce(text: string, opts?: { polite?: boolean; langFromText?: boolean }): { spoken: boolean; reason?: string } {
+  onHeard: ((at: number | undefined) => void)[] = [];
+  announce(text: string, opts?: { polite?: boolean; langFromText?: boolean; onHeard?: (at: number | undefined) => void }): { spoken: boolean; reason?: string } {
     this.langFromText.push(opts?.langFromText === true);
+    if (opts?.onHeard) this.onHeard.push(opts.onHeard);
     if (this.busy && opts?.polite) return { spoken: false, reason: "busy" };
     if (!this.accept) return { spoken: false, reason: "no voice" };
     this.said.push({ text, polite: opts?.polite === true });
@@ -370,6 +372,15 @@ test("oneSentence: first sentence, no control characters, at most 200 characters
 });
 
 describe("the daemon's port for trigger sources", () => {
+  test("a sentence cut before its end (talked over, a question took over) never counts as ignored", async () => {
+    for (const run of ["run-1", "run-2"]) {
+      await offerAndPickUp(offer({ id: run }));
+      voice.onHeard.at(-1)?.(undefined); // cut
+      await time.advance(IGNORE_AFTER_MS);
+    }
+    expect(settings.value.proactivity.silenced).toEqual([]);
+  });
+
   test("speak-first speech is voiced in the text's own language (langFromText)", async () => {
     await offerAndPickUp();
     expect(voice.langFromText).toEqual([true]);

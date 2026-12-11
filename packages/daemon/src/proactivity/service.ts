@@ -60,7 +60,7 @@ interface Item extends OutboxItemView {
 export interface SpeakerPort {
   /** A voice session is open, unmuted, so the user can stop speech by talking. */
   readonly canSpeakFirst: boolean;
-  announce(text: string, opts?: { polite?: boolean; requireUnmuted?: boolean; langFromText?: boolean }): { spoken: boolean; reason?: string };
+  announce(text: string, opts?: { polite?: boolean; requireUnmuted?: boolean; langFromText?: boolean; onHeard?: (heardAt: number | undefined) => void }): { spoken: boolean; reason?: string };
 }
 
 export interface SettingsPort {
@@ -280,7 +280,18 @@ export class Proactivity implements ProactivityPort {
     const decision = decide(await this.input(item.muteKey));
     if (item.state !== "speaking_soon") return; // dismissed / muted meanwhile
     if (decision.action !== "speak") return this.finish(item, "card", decision.reason);
-    const r = this.d.voice.announce(item.text, { polite: true, requireUnmuted: true, langFromText: true });
+    const r = this.d.voice.announce(item.text, {
+      polite: true,
+      requireUnmuted: true,
+      langFromText: true,
+      // Cut before the end (the user talked over it, a question took over): not heard, so it
+      // can't count as ignored.
+      onHeard: (heardAt) => {
+        if (heardAt !== undefined || item.state !== "spoken" || item.timer === undefined) return;
+        this.d.clearTimer(item.timer);
+        item.timer = undefined;
+      },
+    });
     if (!r.spoken) return this.finish(item, "card", "voice_open");
     this.finish(item, "spoken", "allowed");
     item.timer = this.d.setTimer(() => this.ignored(item), IGNORE_AFTER_MS);

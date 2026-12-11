@@ -14,6 +14,7 @@ class FakeWorker implements VoiceWorker {
   vadCalls = 0;
   ttsCancelled = 0;
   ttsTexts: string[] = [];
+  ttsLangs: SpokenLang[] = [];
   private listeners = new Set<(ev: WorkerEvent) => void>();
   private leftover = 0;
   private openTts: { onChunk: (pcm: Int16Array) => void; finish: () => void }[] = [];
@@ -40,8 +41,9 @@ class FakeWorker implements VoiceWorker {
   async stt(): Promise<{ text: string; lang: string }> {
     return { text: "hello", lang: "en" };
   }
-  tts(text: string, _lang: SpokenLang, onChunk: (pcm: Int16Array) => void): TtsStream {
+  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void): TtsStream {
     this.ttsTexts.push(text);
+    this.ttsLangs.push(lang);
     let finish: () => void = () => undefined;
     const done = new Promise<void>((r) => (finish = r));
     this.openTts.push({ onChunk, finish });
@@ -583,12 +585,15 @@ describe("VoiceSession: speak-first text is voiced in its own language", () => {
     await t.flush();
     t.session.announce("Call Bob.", { polite: true, langFromText: true });
     await t.flush();
-    expect(t.session.announce("Готово, зміни закомічені.")).toEqual({ spoken: true });
+    expect(t.session.announce("Готово, зміни закомічені.")).toEqual({ spoken: true }); // queued after, not cutting
     await t.flush();
     t.worker.finishTts();
     await t.flush();
-    const langs = t.out.filter((m) => m.type === "speak_started").map((m) => (m as { lang: string }).lang);
-    expect(langs).toEqual(["en", "uk"]);
+    t.worker.finishTts();
+    await t.flush();
+    expect(t.worker.ttsCancelled).toBe(0);
+    expect(t.worker.ttsTexts).toEqual(["Call Bob.", "Готово, зміни закомічені."]);
+    expect(t.worker.ttsLangs).toEqual(["en", "uk"]); // each line in its own voice
   });
 
   test("same script as the conversation: the conversation's voice (a Russian line in a Russian session)", async () => {

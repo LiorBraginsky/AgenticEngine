@@ -85,7 +85,63 @@ jobs:
           curl -sSfL -o gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  gitleaks.tgz" | sha256sum -c -
           tar xzf gitleaks.tgz gitleaks
-      - name: Scan full git history
+      # The required check scans what THIS change brings in, commit by commit (a secret added
+      # in one commit and removed in the next is still caught):
+      #   - pull request: every commit of the PR head that is not already in main. The range
+      #     is anchored on main, not on the PR's base, so a PR stacked on another branch is
+      #     scanned together with that branch's commits and the result cannot go green by
+      #     pointing the PR at a different base;
+      #   - push to main / manual run: the full history of the checked-out branch.
+      # It does not walk unrelated branches: before, one stray branch with a key-shaped test
+      # fixture turned this check red on every PR. Those are still scanned by the
+      # "Secret scan (all branches)" job below (on every push to main), not a required check.
+      - name: Scan this change (PR commits not in main, or full history of main)
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            # Fail closed: an unresolvable range must not pass as "0 commits, no leaks".
+            git rev-parse --verify --quiet "${HEAD_SHA}^{commit}" >/dev/null
+            git rev-parse --verify --quiet "origin/main^{commit}" >/dev/null
+            count="$(git rev-list --count "$HEAD_SHA" --not origin/main)"
+            echo "Scanning $count PR commit(s): $HEAD_SHA --not origin/main"
+            [ "$count" -gt 0 ]
+            range="$HEAD_SHA --not origin/main"
+          else
+            range="HEAD"
+          fi
+          ./gitleaks git --redact --no-banner --verbose --log-opts="--full-history $range" . 2>&1 | tee gitleaks.log
+          # gitleaks exits 0 when the underlying git command fails; treat its ERR lines as failure.
+          if grep -q "ERR" gitleaks.log; then
+            echo "gitleaks reported an error; failing closed."
+            exit 1
+          fi
+
+  secrets-all-branches:
+    name: Secret scan (all branches)
+    # Same scan as before (every branch and tag), kept so nothing is scanned less than it was.
+    # Not a required check: a finding on some other branch shows here and must be cleaned up
+    # (replace and delete that branch), but it no longer blocks unrelated PRs. Runs on every
+    # push to main and on manual runs, not on PRs, so a PR shows only its own result.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks (checksum-verified)
+        run: |
+          curl -sSfL -o gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tgz" | sha256sum -c -
+          tar xzf gitleaks.tgz gitleaks
+      - name: Scan every branch and tag
         run: ./gitleaks git --redact --no-banner --verbose .
 
   rust:

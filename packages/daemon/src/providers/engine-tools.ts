@@ -4,7 +4,7 @@
  */
 import type { ModelClient, ModelToolDef } from "../models/types.js";
 
-/** Extra tool rounds a turn may spend on engine tools (Claude Code status + start, rituals tools). */
+/** Extra tool rounds a turn may spend on engine tools (Claude Code status + start, project tools, rituals tools). */
 export const ENGINE_CALLS_MAX_PER_TURN = 4;
 
 /** Per-turn state shared by the engine tools of one brain turn. */
@@ -43,3 +43,4 @@ export interface EngineToolPort {
    */
   promptSection?(threadId: string | undefined, tools: boolean): string;
 }
+

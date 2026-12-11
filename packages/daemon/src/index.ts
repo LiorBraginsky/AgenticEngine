@@ -48,9 +48,10 @@ import { VOICE_WS_PATH } from "@agentic/voice-wire";
 import { VoiceHub, voiceHubOptionsFromEnv } from "./voice/hub.js";
 import { ClaudeCodeBridge, type AnnounceResult } from "./bridge/claude-code-bridge.js";
 import { BRIDGE_WS_PATH } from "./bridge/wire.js";
-import { HeadlessClaudeCode } from "./bridge/headless.js";
+import { createProjectWorkers } from "./projects/setup.js";
 import { ClaudeCodeTool } from "./bridge/claude-code-tool.js";
 import type { EngineToolPort } from "./providers/engine-tools.js";
+import type { ProjectsTool } from "./projects/projects-tool.js";
 import { EndConversationTool } from "./voice/end-conversation-tool.js";
 import { createBrainProvider } from "./providers/brain-provider.js";
 import { TurnTrace } from "./turn-trace.js";
@@ -229,7 +230,8 @@ export function startDaemon(
   const env = opts.env ?? Bun.env;
   // engine-claude-code-tool: Engine's own tools, filled in once the Claude Code runner exists below.
   // voice-end-conversation: end_conversation joins them once the VoiceHub exists.
-  const engineTools: { claudeCode?: ClaudeCodeTool; endConversation?: EndConversationTool } = {};
+  // engine-master-agent: plus the project tools (list, open in an IDE), shown when Claude Code is installed.
+  const engineTools: { claudeCode?: ClaudeCodeTool; endConversation?: EndConversationTool; projects?: ProjectsTool } = {};
   // Rituals, commitments and background prep (spec rituals-and-commitments).
   const ritualStore = new SqliteRitualStore({ dataDir });
   const ritualsNow = opts.ritualsNow ?? Date.now;
@@ -258,6 +260,7 @@ export function startDaemon(
   });
   const ritualsDeps = { store: ritualStore, tokenStore, onChange: kickPrep, now: ritualsNow };
   const enginePlanes = (): EngineToolPort[] => [
+    ...(engineTools.projects && engineTools.claudeCode?.tools().length ? [engineTools.projects] : []),
     ...(engineTools.claudeCode ? [engineTools.claudeCode] : []),
     ...(engineTools.endConversation ? [engineTools.endConversation] : []),
     ritualTools,
@@ -360,29 +363,34 @@ export function startDaemon(
   // model must not talk right before the user's "yes" (spec claude-code-voice-approvals).
   const voiceApprovals: VoiceApprovals = new VoiceApprovals({
     speak: (text, o) => voiceHub.announce(text, o),
-    folder: (): string | undefined => headless.workingFolder,
+    folder: (): string | undefined => projectWorkers.sessions.current()?.path,
   });
   const claudeSays = (text: string): AnnounceResult => quietWhileAsking(voiceApprovals, (t) => voiceHub.announce(t))(text);
   claudeCodeBridge.setSink(claudeSays);
   claudeCodeBridge.onChange(() => voiceHub.bridgeChanged());
   // claude-code-headless-voice: with no channel connected, turns go to a headless `claude -p`.
+  // engine-master-agent: one headless worker per project, from the project registry.
   // claude-code-voice-approvals: its permission prompts are asked aloud; the next spoken turn answers.
-  const headless: HeadlessClaudeCode = new HeadlessClaudeCode({
-    folder: () => settingsStore.get().claudeCode.folder,
+  const projectWorkers = createProjectWorkers({
     dataDir,
     env,
+    settingsFolder: () => settingsStore.get().claudeCode.folder,
     speak: (text) => void claudeSays(text),
-    approvalConfig: (): string | undefined => writeApproveMcpConfig(approvalHost),
+    approvalConfig: (projectId): string | undefined => writeApproveMcpConfig(approvalHost, undefined, projectId),
   });
-  const approvalHost: ApprovalHost = new ApprovalHost({ dataDir, ask: (tool, input, signal): Promise<Decision> => voiceApprovals.ask(tool, input, signal) });
+  const approvalHost: ApprovalHost = new ApprovalHost({
+    dataDir,
+    ask: (tool, input, signal, session): Promise<Decision> => voiceApprovals.ask(tool, input, signal, projectWorkers.askContext(session)),
+  });
   claudeCodeBridge.setAnswerTaker(
     (text, startedAt) => voiceApprovals.answer(text, startedAt),
     () => voiceApprovals.waiting,
   );
-  claudeCodeBridge.setFallback(headless);
-  // engine-claude-code-tool: the brain hands tasks to the same runner; reports are said when quiet.
+  claudeCodeBridge.setFallback(projectWorkers.voiceFallback);
+  // engine-claude-code-tool: the brain hands tasks to the project workers; reports are said when quiet.
   engineTools.endConversation = new EndConversationTool(voiceHub);
-  engineTools.claudeCode = new ClaudeCodeTool({ runner: headless, voice: voiceHub, questionWaiting: () => voiceApprovals.waiting });
+  engineTools.claudeCode = new ClaudeCodeTool({ projects: projectWorkers.claudeProjects, voice: voiceHub, questionWaiting: () => voiceApprovals.waiting });
+  engineTools.projects = projectWorkers.projectsTool;
   // voice latency: load the voice models at start instead of on the first mic click.
   if (voiceHub.enabled && voiceOpts.prewarm) void voiceHub.prewarm();
 

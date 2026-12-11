@@ -128,16 +128,18 @@ describe("onboarding: preferred language (Lior 2026-12-11)", () => {
     await widget.locator(".ob-next").click();
     await widget.locator(".ob-next").click();
     await widget.getByText("Which language do we speak?").waitFor();
-    await widget.locator('.ob-lang[data-language="uk"]').click();
+    // English: its STT differs from the Engine's default (Ukrainian's pack is the default, so
+    // picking it saves nothing; its download is asked for directly, see usage.test.ts).
+    await widget.locator('.ob-lang[data-language="en"]').click();
     await e.shot(widget, "onboarding-language");
     await widget.locator(".ob-next").click();
     await widget.getByText("How should I look?").waitFor();
     // Still in onboarding: the write did not wait for Start.
     const voice = await waitFor("the language's models saved by main", () => {
       const v = (settingsJson(e) as { voice?: { stt?: string; tts?: { languages?: Record<string, string> }; replyLanguage?: string } }).voice;
-      return v?.stt === "parakeet-tdt-0.6b-v3-uk" ? v : undefined;
+      return v?.stt === "parakeet-tdt-0.6b-v3" ? v : undefined;
     });
-    expect(voice.tts?.languages?.["uk"]).toBe("holos-uk");
+    expect(voice.tts?.languages?.["en"]).toBe("kokoro-en");
     expect(voice.replyLanguage ?? "auto").toBe("auto");
   }, T);
 });

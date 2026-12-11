@@ -40,7 +40,7 @@ import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presenc
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 import { EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding.js";
 import { choiceFromPayload, EV_USAGE_CHOSEN, persistUsage, writeEngineUsage } from "./onboarding/usage.js";
-import { createSerial } from "./settings/api.js";
+import { createSerial, requestVoiceDownload } from "./settings/api.js";
 import { applyTheme, icon } from "./ui/ds.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
 import { readEngineAppearance, writeEnginePill } from "./appearance/engine.js";
@@ -233,6 +233,13 @@ void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
       write: (c) =>
         settingsWrite(() => (generation === usageGeneration ? writeEngineUsage(settingsApi, c) : Promise.resolve("refused" as const))),
       apply: () => { invoke("apply_hotkeys").catch(() => {/* an older shell: hotkeys apply at next start */}); },
+      // The language's voice models: queued now, so voice is ready when the user first talks.
+      // Refused off macOS (no downloader) or for an unknown id: nothing to do then.
+      download: (models) => {
+        void (async () => {
+          for (const m of models) await requestVoiceDownload(settingsApi, m);
+        })();
+      },
       wait: (ms) => new Promise((r) => setTimeout(r, ms)),
     },
     choice,

@@ -15,7 +15,7 @@ import { HOTKEY_IDS } from "../hotkeys/notes.js";
 import { backoffCeilingMs } from "../ws/backoff.js";
 import { loadSettings, saveSettings, type SettingsApiDeps } from "../settings/api.js";
 import { DEFAULT_HOTKEYS, MAIN_WAYS, USAGE_MODES, type EngineSettings, type HotkeyId, type MainWay, type UsageMode, type VoiceLanguage } from "../settings/types.js";
-import { parseVoiceLanguage, withLanguage } from "./language.js";
+import { packDownloads, parseVoiceLanguage, withLanguage } from "./language.js";
 
 /** Widget → main: the user picked a main way and/or changed hotkeys in onboarding. Payload UsageChoice. */
 export const EV_USAGE_CHOSEN = "usage-chosen";
@@ -174,6 +174,11 @@ export interface PersistUsageDeps {
   write(choice: UsageChoice): Promise<WriteOutcome>;
   /** Ask the shell to re-read the hotkeys (invoke apply_hotkeys). */
   apply(): void;
+  /**
+   * Ask the Engine to download these voice models (POST /settings/voice-models/download, one by
+   * one; it skips what it has). Called once the language is stored.
+   */
+  download?(models: readonly string[]): void;
   wait(ms: number): Promise<void>;
 }
 
@@ -190,6 +195,7 @@ export async function persistUsage(deps: PersistUsageDeps, choice: UsageChoice):
     const outcome = await deps.write(choice);
     if (outcome === "ok") {
       deps.apply();
+      if (choice.language !== undefined) deps.download?.(packDownloads(choice.language));
       return true;
     }
     if (outcome === "refused") return false;

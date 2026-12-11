@@ -143,3 +143,20 @@ test("persistUsage stops at once when the Engine refuses (bad token, invalid set
   expect(ok).toBe(false);
   expect(calls).toBe(1);
 });
+
+test("persistUsage asks for the language's voice models once stored, even when the save changed nothing", async () => {
+  const asked: string[][] = [];
+  const deps = (outcome: "ok" | "refused") => ({
+    write: () => Promise.resolve(outcome),
+    apply: () => {},
+    wait: () => Promise.resolve(),
+    download: (m: readonly string[]) => { asked.push([...m]); },
+  });
+  // "ok" also covers a no-op write: Ukrainian's pack is the Engine's default, so nothing is
+  // saved and a download-on-save would never fire.
+  expect(await persistUsage(deps("ok"), { language: "uk" })).toBe(true);
+  expect(asked).toEqual([["parakeet-tdt-0.6b-v3-uk", "holos-uk", "silero-vad", "smart-turn-v3"]]);
+  await persistUsage(deps("ok"), { usage: "voice" });
+  await persistUsage(deps("refused"), { language: "en" });
+  expect(asked.length).toBe(1);
+});

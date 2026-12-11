@@ -4,7 +4,8 @@
  * the first time voice opens. It locks nothing (ADR-0020 decision 4): input is never locked,
  * replies stay "same as I speak" (voice.replyLanguage is not touched), and the other languages
  * keep their own voices. Only voice.stt and that language's voice (voice.tts.languages[lang])
- * change; the Engine downloads chosen models on save.
+ * change. main then asks the Engine to download the pack (packDownloads): a save alone queues
+ * nothing when the pack equals the defaults already stored (the usual Ukrainian first run).
  *
  * One STT per pack, not per-language arrays: the pick swaps the one STT model for the one that
  * hears that language best, and sets one voice for it (catalog ids, daemon settings/catalog.ts).
@@ -66,4 +67,13 @@ export function packSizeMb(lang: VoiceLanguage, catalog: readonly VoiceModel[]):
 /** "about 3.1 GB" / "about 540 MB". */
 export function formatSize(mb: number): string {
   return mb >= 1000 ? `about ${(Math.round(mb / 100) / 10).toFixed(1)} GB` : `about ${Math.round(mb)} MB`;
+}
+
+/** Voice activity + end-of-turn helpers every voice session needs (daemon catalog VOICE_HELPERS). */
+const VOICE_HELPER_IDS = ["silero-vad", "smart-turn-v3"] as const;
+
+/** What to download for a language: its STT, its voice and the helpers. The Engine skips what it has. */
+export function packDownloads(lang: VoiceLanguage): string[] {
+  const { stt, tts } = LANGUAGE_PACKS[lang];
+  return [stt, tts, ...VOICE_HELPER_IDS];
 }

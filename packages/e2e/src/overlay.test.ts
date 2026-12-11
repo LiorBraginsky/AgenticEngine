@@ -414,6 +414,15 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     await tab(settings, "Appearance");
     const position = settings.locator('select[name="pill-position"]');
     await waitFor("Appearance shows the dragged place", async () => (await position.inputValue()) === "custom" || undefined);
+
+    // Picking a corner in Settings moves the pill that is on screen, on the monitor it is on.
+    const n = positions(e, "main", "main").length;
+    await position.selectOption("bottom-left");
+    const back = await waitFor("the pill moved to the picked corner", () => { const p = positions(e, "main", "main"); return p.length > n ? p : undefined; });
+    // Bottom-left of the second monitor's work area: its left edge (1728 pt) plus the margin.
+    expect(back.at(-1)!).toBeGreaterThanOrEqual(1728);
+    expect(back.at(-1)!).toBeLessThan(1728 + 60);
+    await waitFor("the picked corner saved", () => (settingsJson(e).appearance as { pill?: { position?: string } } | undefined)?.pill?.position === "bottom-left" || undefined);
   }, T);
 });
 

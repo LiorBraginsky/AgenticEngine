@@ -56,6 +56,8 @@ export interface QuickVoice {
   setLevel(level: number): void;
   /** Top of the widget card while the pill is up (logical px), else undefined. */
   widgetTop(): Promise<number | undefined>;
+  /** Appearance changed in Settings: a pill on screen takes its new place and style at once. */
+  replace(): void;
 }
 
 export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
@@ -230,6 +232,20 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     setLevel: (v) => {
       presence.setLevel(v);
       view.setLevel(v);
+    },
+    replace() {
+      queue(async () => {
+        if (pill.hidden) return;
+        // On the monitor the pill is on now, not the pointer's (which is over Settings).
+        const m = await currentMonitor();
+        if (m === null || pill.hidden) return;
+        const pref = opts.pill();
+        pill.dataset["style"] = pref.style;
+        const r = pillRect(m, pref);
+        placed = { x: r.x, y: r.y };
+        await win.setSize(new LogicalSize(r.width, r.height));
+        await win.setPosition(new LogicalPosition(r.x, r.y));
+      });
     },
     async widgetTop() {
       if (mode === "off") return undefined;

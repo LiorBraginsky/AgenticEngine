@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
+import { VoiceApprovals } from "../bridge/approvals.js";
+import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
 import { VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
 import { ReplyTap } from "./reply-tap.js";
 import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, MAX_QUEUED_ANNOUNCE_SENTENCES, VoiceSession, type VoiceSettings } from "./voice-session.js";
@@ -821,4 +823,293 @@ describe("VoiceSession: Claude Code as Engine's tool (spec engine-claude-code-to
     expect(out.filter((m) => m.type === "user_turn")).toHaveLength(1);
     expect(out.some((m) => m.type === "turn_retracted")).toBe(false);
   });
+});
+
+// Lior's live test 2026-12-10: nothing said which model heard a turn or which voice spoke it,
+// and a voice that failed to load fell back to macOS say silently (the worker's warning was dropped).
+describe("turn trace — who heard and who spoke", () => {
+  test("records the STT model, the voice asked for, and the stand-in when that voice failed to load", async () => {
+    const worker = new FakeWorker();
+    const tap = new ReplyTap();
+    const trace: import("../turn-trace.js").TraceEntry[] = [];
+    const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, stt: "parakeet-tdt-0.6b-v3-uk", tts: { uk: "zonos3-mini", en: "zonos3-mini", ru: "zonos3-mini" } };
+    const hub = new VoiceHub({ createWorker: () => worker, idleMs: 0, replies: tap, settings: () => settings, trace: { record: (e) => void trace.push(e) } });
+    const sent: ServerMessage[] = [];
+    const ws = { data: {}, send: (d: string | Uint8Array) => (typeof d === "string" && sent.push(JSON.parse(d) as ServerMessage), 1) };
+    const tick = async () => {
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    };
+    try {
+      hub.message(ws, JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+      const deadline = Date.now() + 2000;
+      while (!sent.some((m) => m.type === "voice_state" && m.state === "listening") && Date.now() < deadline) await Promise.resolve();
+      worker.emit({ ev: "warning", message: "zonos3-mini failed to load; using macos-say for en", model: "zonos3-mini", lang: "en", fallback: "macos-say" });
+      expect(trace).toContainEqual({ kind: "voice-warning", message: "zonos3-mini failed to load; using macos-say for en" });
+
+      hub.message(ws, new Uint8Array(new Int16Array(16 * VAD_FRAME).fill(9000).buffer));
+      hub.message(ws, new Uint8Array(new Int16Array(10 * VAD_FRAME).buffer));
+      while (!sent.some((m) => m.type === "user_turn") && Date.now() < deadline) await tick();
+      const turn = sent.find((m) => m.type === "user_turn") as { turn_id: string };
+      expect(trace).toContainEqual({ kind: "heard", stt: "parakeet-tdt-0.6b-v3-uk", lang: "en" });
+
+      hub.message(ws, JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: "c1" }));
+      tap.publish("c1", { type: "delta", text: "Hello there. Sec" });
+      await tick();
+      expect(trace).toContainEqual({ kind: "spoke", tts: "zonos3-mini", lang: "en", fallback: "macos-say" });
+
+      // Once the voice loads after all, it is no longer reported as replaced.
+      worker.emit({ ev: "loaded", model: "zonos3-mini" });
+      expect(hub.fallbackFor("en", "zonos3-mini")).toBeUndefined();
+    } finally {
+      hub.close(ws);
+      hub.stop();
+    }
+  });
+});
+
+describe("VoiceSession: ending by voice (spec voice-end-conversation)", () => {
+  const userTurn = async (t: ReturnType<typeof setup>): Promise<string> => {
+    t.mic(9000, 16);
+    t.mic(0, 10);
+    await t.flush();
+    return (t.out.filter((m) => m.type === "user_turn").at(-1) as { turn_id: string }).turn_id;
+  };
+  const started = async () => {
+    const t = setup(undefined, DEFAULT_VOICE_SETTINGS, new ReplyTap());
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    return t;
+  };
+  /** The overlay sent the spoken turn to the brain as session `sid`. */
+  const link = (t: ReturnType<typeof setup>, id: string, sid: string) =>
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: id, client_session_id: sid }));
+
+  test("only the brain session answering a live spoken turn can end it (typed turns, other sessions cannot)", async () => {
+    const t = await started();
+    expect(t.session.endAfterReply("typed")).toBe(false); // listening, nothing linked
+    const id = await userTurn(t);
+    link(t, id, "spoken");
+    expect(t.session.endAfterReply("typed")).toBe(false);
+    expect(t.session.endAfterReply("spoken")).toBe(true);
+    t.session.close();
+    expect(t.session.endAfterReply("spoken")).toBe(false);
+  });
+
+  test("the goodbye is said, then voice_end goes out after its last frame and the mic is ignored", async () => {
+    const t = await started();
+    const id = await userTurn(t);
+    link(t, id, "s1");
+    expect(t.session.endAfterReply("s1")).toBe(true);
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "Bye!" }));
+    await t.flush();
+    t.worker.chunk(2400);
+    expect(t.out.some((m) => m.type === "voice_end")).toBe(false); // still saying it
+    t.worker.finishTts();
+    await t.flush();
+    const types = t.log.filter((x) => x !== "audio");
+    expect(types.slice(-2)).toEqual(["speak_done", "voice_end"]);
+    expect(t.out.at(-1)).toEqual({ type: "voice_end", reason: "user_asked" });
+    expect(t.session.canSpeak).toBe(false);
+    const before = t.out.length;
+    await userTurn(t);
+    expect(t.out.length).toBe(before); // stopped listening: no new turn
+  });
+
+  test("an empty reply still ends it", async () => {
+    const t = await started();
+    const id = await userTurn(t);
+    link(t, id, "s1");
+    expect(t.session.endAfterReply("s1")).toBe(true);
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "" }));
+    await t.flush();
+    expect(t.out.at(-1)).toEqual({ type: "voice_end", reason: "user_asked" });
+  });
+
+  test("talking over the goodbye keeps the conversation going; the next reply does not end it", async () => {
+    const t = await started();
+    const id = await userTurn(t);
+    link(t, id, "s1");
+    expect(t.session.endAfterReply("s1")).toBe(true);
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "Bye then. See you soon." }));
+    await t.flush();
+    t.worker.chunk(24000 * 3);
+    t.mic(9000, 16); // barge-in
+    await t.flush();
+    expect(t.out).toContainEqual({ type: "barge_in" });
+    t.mic(0, 10);
+    await t.flush();
+    const next = (t.out.filter((m) => m.type === "user_turn").at(-1) as { turn_id: string }).turn_id;
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: next, text: "" }));
+    await t.flush();
+    expect(t.out.some((m) => m.type === "voice_end")).toBe(false);
+    expect(t.session.canSpeak).toBe(true);
+  });
+
+  test("a retracted turn's brain cannot end the merged turn", async () => {
+    const t = await started();
+    const a = await userTurn(t);
+    link(t, a, "sA");
+    t.mic(9000, 16); // the user keeps talking: A is retracted, a merged turn B follows
+    t.mic(0, 10);
+    await t.flush();
+    expect(t.out).toContainEqual({ type: "turn_retracted", turn_id: a });
+    const b = (t.out.filter((m) => m.type === "user_turn").at(-1) as { turn_id: string }).turn_id;
+    expect(b).not.toBe(a);
+    link(t, b, "sB");
+    expect(t.session.endAfterReply("sA")).toBe(false); // A's brain is still running
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: b, text: "" }));
+    await t.flush();
+    expect(t.out.some((m) => m.type === "voice_end")).toBe(false);
+  });
+
+  test("a permission question that cuts the goodbye keeps voice on so it can be answered; no stale end is left", async () => {
+    const t = await started();
+    const id = await userTurn(t);
+    link(t, id, "s1");
+    expect(t.session.endAfterReply("s1")).toBe(true);
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "Bye now. Take care." }));
+    await t.flush();
+    let questionCut = false;
+    // Claude Code asks for a yes/no (voice approvals: exclusive, cuts what is being said).
+    expect(t.session.announce("Allow this?", { exclusive: true, onHeard: (at) => (questionCut = at === undefined) })).toEqual({ spoken: true });
+    await t.flush();
+    expect(t.out.some((m) => m.type === "voice_end")).toBe(false);
+    expect(t.session.canSpeak).toBe(true);
+    expect(questionCut).toBe(false); // the question is still being asked
+    expect(t.worker.ttsTexts.at(-1)).toBe("Allow this?");
+    t.worker.finishTts(); // the question was said
+    await t.flush();
+    expect(t.out.some((m) => m.type === "voice_end")).toBe(false);
+    // The next ordinary reply does not end the session either.
+    const next = await userTurn(t);
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: next, text: "" }));
+    await t.flush();
+    expect(t.out.some((m) => m.type === "voice_end")).toBe(false);
+    expect(t.session.canSpeak).toBe(true);
+  });
+
+  test("any announcement that cuts the goodbye keeps the conversation (the user can say goodbye again)", async () => {
+    const t = await started();
+    const id = await userTurn(t);
+    link(t, id, "s1");
+    expect(t.session.endAfterReply("s1")).toBe(true);
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "Bye now. Take care." }));
+    await t.flush();
+    expect(t.session.announce("Claude Code is done.")).toEqual({ spoken: true }); // cuts the goodbye
+    await t.flush();
+    expect(t.out.some((m) => m.type === "voice_end")).toBe(false);
+    expect(t.session.canSpeak).toBe(true);
+  });
+
+});
+
+test("ending by voice: while a permission question waits for its answer, the goodbye is not said and voice stays on", async () => {
+  const tap = new ReplyTap();
+  let waiting = false;
+  const worker = new FakeWorker();
+  const out: ServerMessage[] = [];
+  const session = new VoiceSession({
+    send: (m) => out.push(m),
+    sendAudio: () => undefined,
+    acquireWorker: () => worker,
+    settings: () => DEFAULT_VOICE_SETTINGS,
+    replies: tap,
+    bridge: { connected: false, forward: () => false, consumeAnswer: () => false, questionWaiting: () => waiting },
+  });
+  sessions.push(session);
+  const flush = async () => {
+    for (let i = 0; i < 5; i++) {
+      await session.turnTaker?.settled();
+      await Promise.resolve();
+    }
+  };
+  const mic = (amp: number, frames: number) => session.handleBinary(new Uint8Array(new Int16Array(frames * VAD_FRAME).fill(amp).buffer));
+  session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+  await flush();
+  mic(9000, 20);
+  mic(0, 30);
+  await flush();
+  const turn = out.find((m) => m.type === "user_turn") as { turn_id: string };
+  session.handleText(JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: "s1" }));
+  expect(session.endAfterReply("s1")).toBe(true);
+  waiting = true; // Claude Code asked a yes/no while the brain was answering
+  session.handleText(JSON.stringify({ type: "speak", turn_id: turn.turn_id, text: "Bye!" }));
+  await flush();
+  expect(worker.ttsTexts).toEqual([]);
+  expect(out.some((m) => m.type === "voice_end")).toBe(false);
+  expect(session.canSpeak).toBe(true); // the yes/no can still be given by voice
+});
+
+test("ending by voice + real VoiceApprovals: a permission question that cuts the goodbye is asked in full and answered by voice", async () => {
+  const tap = new ReplyTap();
+  const worker = new FakeWorker();
+  const out: ServerMessage[] = [];
+  // Wired both ways like index.ts: the closures read `approvals` only after it is set.
+  const session: VoiceSession = new VoiceSession({
+    send: (m) => out.push(m),
+    sendAudio: () => undefined,
+    acquireWorker: () => worker,
+    settings: () => DEFAULT_VOICE_SETTINGS,
+    replies: tap,
+    bridge: { connected: false, forward: () => false, consumeAnswer: () => false, questionWaiting: () => approvals.waiting },
+  });
+  sessions.push(session);
+  const approvals: VoiceApprovals = new VoiceApprovals({ speak: (text, o) => session.announce(text, o), timeoutMs: 5_000, deadlineMs: 10_000 });
+  try {
+    const flush = async () => {
+      for (let i = 0; i < 5; i++) {
+        await session.turnTaker?.settled();
+        await Promise.resolve();
+      }
+    };
+    const mic = (amp: number, frames: number) => session.handleBinary(new Uint8Array(new Int16Array(frames * VAD_FRAME).fill(amp).buffer));
+    session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await flush();
+    mic(9000, 20);
+    mic(0, 30);
+    await flush();
+    const turn = out.find((m) => m.type === "user_turn") as { turn_id: string };
+    session.handleText(JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: "s1" }));
+    expect(session.endAfterReply("s1")).toBe(true);
+    session.handleText(JSON.stringify({ type: "speak", turn_id: turn.turn_id, text: "Bye now. Take care." }));
+    await flush();
+    expect(worker.ttsTexts).toEqual(["Bye now."]);
+
+    // Claude Code asks for permission while the goodbye is being said.
+    const decision = approvals.ask("Bash", JSON.stringify({ command: "git push" }));
+    await flush();
+    expect(out.some((m) => m.type === "voice_end")).toBe(false);
+    expect(session.canSpeak).toBe(true);
+    expect(worker.ttsTexts.at(-1)).toBe("Claude Code wants to run the command git space push.");
+    worker.finishTts(); // the cut goodbye's stream (already cancelled) leaves the fake's queue
+    worker.finishTts(); // the question's first sentence was said
+    await flush();
+    expect(worker.ttsTexts.at(-1)).toBe("Say yes or no.");
+    worker.finishTts(); // the question was heard in full
+    await flush();
+    expect(approvals.waiting).toBe(true);
+    expect(out.some((m) => m.type === "voice_end")).toBe(false);
+    // The user's "yes", begun after the question ended, approves it.
+    expect(approvals.answer("yes", Date.now() + 1_000)).toBe(true);
+    expect(await decision).toEqual({ allow: true });
+  } finally {
+    approvals.cancel(); // clears its answer and deadline timers even when an assertion fails
+  }
+});
+
+test("a stopping session takes no new speech: a listener re-asking on cut is refused", async () => {
+  const t = setup();
+  t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+  await t.flush();
+  let reasked: AnnounceResult | undefined;
+  t.session.announce("Allow this?", {
+    exclusive: true,
+    onHeard: (at) => {
+      if (at === undefined) reasked = t.session.announce("Allow this?", { exclusive: true });
+    },
+  });
+  await t.flush();
+  t.session.handleText(JSON.stringify({ type: "voice_stop" }));
+  await t.flush();
+  expect(reasked).toEqual({ spoken: false, reason: "Engine voice is not on (no open voice session)" });
 });

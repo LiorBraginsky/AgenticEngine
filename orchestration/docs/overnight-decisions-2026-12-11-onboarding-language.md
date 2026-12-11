@@ -1,0 +1,12 @@
+# Overnight decisions 2026-12-11: onboarding "Preferred language" step
+
+Lior (live test, 2026-12-11 01:06 Kyiv): onboarding needs a Preferred language so the
+recommended voice models download right away, not when Voice is first opened.
+
+| Decision | Why | What Lior should check |
+|---|---|---|
+| Light lane, agent-chosen. Overlay only: no daemon or schema change; the pick goes through the existing `PUT /settings`. | Nothing frozen moves; the write path (widget → main `EV_USAGE_CHOSEN` → `writeEngineUsage`) already exists for the main-way step. | — |
+| New step 3 of 5, "Which language do we speak?": Українська / English / Русский. Sets `voice.stt` to the pack's STT and `voice.tts.languages[lang]` to its voice. uk → Parakeet uk fine-tune + HolosTTS; en → Parakeet v3 multilingual + Kokoro; ru → Whisper turbo + Qwen3-TTS. | One STT + one voice per pick (Lior: no per-language arrays). These are the catalog's best per language. | That the three packs sound right. |
+| `voice.replyLanguage` is NOT changed (stays "Same as I speak"). | Lior asked for auto-detect; locking replies to the picked language would answer Ukrainian to English speech. Input is never locked (ADR-0020 decision 4). | If you want "always reply in my language", it is still in Settings → Voice. |
+| The pick is written when the user presses Continue on that step, not at Start. The system language is pre-selected; Continue confirms it, Skip on a pre-selection writes nothing (a language the user clicked is a pick and is kept). Picking a language also swaps the one shared STT (`voice.stt`). Start sends the language again on purpose: on first run the early write may still be retrying while the daemon starts, and a newer write retires it, so leaving it out at Start could lose the pick (known cost: a voice model changed in Settings while onboarding is open goes back to the pack). | Downloads can begin while the user is still on the next steps. A pre-selection that silently costs ~3 GB on Skip would be wrong. | — |
+| After the language is stored, main also asks the Engine to download the pack (`POST /settings/voice-models/download` for STT, voice, VAD and turn helpers; the Engine skips what it has). | After PR 214 the Ukrainian pack equals the Engine's defaults, so picking it saves nothing and a download-on-save never fires. The e2e test caught this on the merge. | **Unproven on macOS**: that the downloads start right after Continue; that the WebView reports the system language (`navigator.languages`) for the pre-selection. |

@@ -17,10 +17,29 @@
  * argv array and a minimal environment: no API key or token from the daemon's env reaches it.
  * Downloads run one at a time; the rest wait in a queue.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { VOICE_HELPERS, VOICE_MODELS, type HfSource } from "./catalog.js";
+import { resolveTts, VOICE_HELPERS, VOICE_MODELS, type HfSource } from "./catalog.js";
+import type { EngineSettings } from "./schema.js";
+
+/** Ids the settings use: the speech-to-text model and each language's voice. */
+export function voiceModelsInUse(s: EngineSettings): string[] {
+  return [s.voice.stt, ...new Set(Object.values(resolveTts(s.voice.tts)))];
+}
+
+/**
+ * What a settings save asks to fetch at once (Lior 2026-12-10: a model downloads when it is
+ * chosen, not when voice is first opened): the models chosen now that were not chosen before,
+ * plus the helpers every conversation needs. Empty when the chosen models did not change, so an
+ * unrelated save never retries a failed download. Voice on or off does not matter: onboarding
+ * picks the models before the user turns voice on.
+ */
+export function newlyChosenModels(next: EngineSettings, prev: EngineSettings): string[] {
+  const before = new Set(voiceModelsInUse(prev));
+  const added = voiceModelsInUse(next).filter((id) => !before.has(id));
+  return added.length > 0 ? [...added, ...VOICE_HELPERS.map((h) => h.id)] : [];
+}
 
 export type ModelState =
   | { state: "builtin" }
@@ -186,6 +205,24 @@ export class VoiceModelLibrary {
     this.queue.push(id);
     if (this.active === null) this.idle = this.drain();
     return true;
+  }
+
+  /**
+   * Delete one downloaded voice model from the Hugging Face cache (the folder of its catalogue
+   * repo, nothing else). Refused for a model the settings use, a helper every conversation needs,
+   * a built-in voice, and one that is downloading or queued.
+   */
+  remove(id: string, inUse: readonly string[]): { ok: true } | { ok: false; error: "unknown_model" | "in_use" | "busy" | "not_removable" } {
+    const source = this.sources.get(id);
+    if (source === undefined) return { ok: false, error: "unknown_model" };
+    if (source === null || VOICE_HELPERS.some((h) => h.id === id)) return { ok: false, error: "not_removable" };
+    if (inUse.includes(id)) return { ok: false, error: "in_use" };
+    if (this.active === id || this.queue.includes(id)) return { ok: false, error: "busy" };
+    // The path comes from the catalogue's repo id only, never from the request.
+    rmSync(repoDir(hfCacheRoot(this.deps.env), source.repo), { recursive: true, force: true });
+    this.failures.delete(id);
+    this.deps.log?.(`[voice-models] ${id} removed`);
+    return { ok: true };
   }
 
   /** Resolves when the queue is empty (tests). */

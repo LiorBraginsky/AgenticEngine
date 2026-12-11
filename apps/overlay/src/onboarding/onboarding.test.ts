@@ -24,12 +24,12 @@ const press = (host: HTMLElement, id: string, init: KeyboardEventInit): void => 
   host.querySelector(`.ob-key[data-hotkey="${id}"]`)!.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
 };
 
-test("four steps: hello, mode, look, think; Continue walks them and Start finishes", () => {
+test("five steps: hello, mode, language, look, think; Continue walks them and Start finishes", () => {
   const host = makeHost();
   let done: OnboardingResult | undefined;
   renderOnboarding(host, init, { onDone: (r) => { done = r; } });
-  expect(ONBOARDING_STEPS).toBe(4);
-  expect(host.querySelectorAll(".ob-dot").length).toBe(4);
+  expect(ONBOARDING_STEPS).toBe(5);
+  expect(host.querySelectorAll(".ob-dot").length).toBe(5);
   expect(step(host)).toBe("0");
   expect(host.querySelector(".ob-back")).toBeNull();
   expect(host.querySelector(".ob-next")!.textContent).toBe("Continue");
@@ -39,12 +39,15 @@ test("four steps: hello, mode, look, think; Continue walks them and Start finish
   expect(host.querySelector(".ob-title")!.textContent).toBe("How will you mostly use me?");
   click(host, ".ob-next");
   expect(step(host)).toBe("2");
+  expect(host.querySelector(".ob-title")!.textContent).toBe("Which language do we speak?");
+  click(host, ".ob-next");
+  expect(step(host)).toBe("3");
   expect(host.querySelector(".ob-title")!.textContent).toBe("How should I look?");
   // Live test 2026-12-10: no look-switch hotkey is offered; the look changes in Settings.
   expect(host.textContent).not.toContain("⌘");
   expect(host.textContent).toContain("You can change this later in Settings.");
   click(host, ".ob-next");
-  expect(step(host)).toBe("3");
+  expect(step(host)).toBe("4");
   expect(host.querySelector(".ob-next")!.textContent).toBe("Start");
   click(host, ".ob-next");
   // The Engine's mode never arrived, so the shown one is only a default: nothing is written.
@@ -248,8 +251,7 @@ test("look step: pick a presence, preview follows, Start saves it", () => {
   let done: OnboardingResult | undefined;
   const previews: PresencePref[] = [];
   renderOnboarding(host, init, { onDone: (r) => { done = r; }, onPrefChange: (p) => previews.push(p) });
-  click(host, ".ob-next");
-  click(host, ".ob-next");
+  for (let i = 0; i < 3; i++) click(host, ".ob-next");
   expect(host.querySelectorAll(".ob-choice").length).toBe(4);
   click(host, '.ob-choice[data-choice="bit"]');
   expect(previews).toEqual([{ mode: "character", character: "bit" }]);
@@ -263,8 +265,7 @@ test("voice-only presence keeps the earlier character choice for later", () => {
   const host = makeHost();
   let done: OnboardingResult | undefined;
   renderOnboarding(host, { ...init, presence: { mode: "character", character: "bit" } }, { onDone: (r) => { done = r; } });
-  click(host, ".ob-next");
-  click(host, ".ob-next");
+  for (let i = 0; i < 3; i++) click(host, ".ob-next");
   click(host, '.ob-choice[data-choice="voice-only"]');
   click(host, ".ob-skip");
   expect(done?.pref).toEqual({ mode: "voice-only", character: "bit" });
@@ -293,11 +294,10 @@ test("setPref from outside updates the shown pick and what Start saves", () => {
   const host = makeHost();
   let done: OnboardingResult | undefined;
   const h = renderOnboarding(host, init, { onDone: (r) => { done = r; } });
-  click(host, ".ob-next");
-  click(host, ".ob-next");
+  for (let i = 0; i < 3; i++) click(host, ".ob-next");
   h.setPref({ mode: "character", character: "bit" });
   expect(host.querySelector('.ob-choice[data-choice="bit"]')!.getAttribute("aria-checked")).toBe("true");
-  expect(step(host)).toBe("2");
+  expect(step(host)).toBe("3");
   click(host, ".ob-skip");
   expect(done?.pref).toEqual({ mode: "character", character: "bit" });
 });
@@ -424,4 +424,73 @@ test("after destroy (onboarding closed early) a late settings or look change dra
   h.setPref({ mode: "character", character: "bit" });
   h.setSettings({ usage: "voice", voiceOn: true });
   expect(host.innerHTML).toBe(before);
+});
+
+// ── Preferred language (Lior 2026-12-11) ──────────────────────────────────
+const toLanguage = (host: HTMLElement): void => { click(host, ".ob-next"); click(host, ".ob-next"); };
+const langChecked = (host: HTMLElement): string[] =>
+  [...host.querySelectorAll<HTMLElement>('.ob-lang[aria-checked="true"]')].map((b) => b.dataset["language"] ?? "");
+
+test("language step: three languages in their own names; a click picks one and Continue hands it over at once", () => {
+  const host = makeHost();
+  let done: OnboardingResult | undefined;
+  const early: string[] = [];
+  renderOnboarding(host, init, { onDone: (r) => { done = r; }, onLanguage: (l) => early.push(l) });
+  toLanguage(host);
+  expect([...host.querySelectorAll(".ob-lang .ob-mode-name")].map((n) => n.textContent)).toEqual(["Українська", "English", "Русский"]);
+  expect(langChecked(host)).toEqual([]);
+  click(host, '.ob-lang[data-language="uk"]');
+  expect(langChecked(host)).toEqual(["uk"]);
+  expect(early).toEqual([]); // a pick alone does not download: moving on does
+  click(host, ".ob-next");
+  expect(early).toEqual(["uk"]);
+  click(host, ".ob-next");
+  click(host, ".ob-next");
+  expect(done).toEqual({ pref: DEFAULT_PRESENCE, language: "uk" });
+});
+
+test("language step: the system's language is shown; Continue confirms it, Skip does not", () => {
+  const host = makeHost();
+  let done: OnboardingResult | undefined;
+  const early: string[] = [];
+  renderOnboarding(host, { ...init, suggestedLanguage: "en" }, { onDone: (r) => { done = r; }, onLanguage: (l) => early.push(l) });
+  toLanguage(host);
+  expect(langChecked(host)).toEqual(["en"]);
+  click(host, ".ob-next");
+  expect(early).toEqual(["en"]);
+  click(host, ".ob-skip");
+  expect(done?.language).toBe("en");
+
+  const skipped = makeHost();
+  let r2: OnboardingResult | undefined;
+  renderOnboarding(skipped, { ...init, suggestedLanguage: "en" }, { onDone: (r) => { r2 = r; }, onLanguage: () => { throw new Error("no download on Skip"); } });
+  toLanguage(skipped);
+  click(skipped, ".ob-skip");
+  expect(r2).toEqual({ pref: DEFAULT_PRESENCE });
+});
+
+test("language step: no language shown, Continue picks nothing; the first radio still takes Tab", () => {
+  const host = makeHost();
+  let done: OnboardingResult | undefined;
+  renderOnboarding(host, init, { onDone: (r) => { done = r; }, onLanguage: () => { throw new Error("nothing to download"); } });
+  toLanguage(host);
+  expect(host.querySelector<HTMLElement>('.ob-lang[data-language="uk"]')!.tabIndex).toBe(0);
+  expect(host.querySelector<HTMLElement>('.ob-lang[data-language="en"]')!.tabIndex).toBe(-1);
+  for (let i = 2; i < ONBOARDING_STEPS; i++) click(host, ".ob-next");
+  expect(done).toEqual({ pref: DEFAULT_PRESENCE });
+});
+
+test("language step: arrow keys move the pick; the download size comes from the Engine's catalogue", () => {
+  const host = makeHost();
+  const h = renderOnboarding(host, { ...init, suggestedLanguage: "uk" }, { onDone: () => {} });
+  toLanguage(host);
+  expect(host.querySelector(".ob-hint")!.textContent).toContain("Downloads voice models once");
+  const m = (id: string, sizeMb: number) => ({ id, stage: "stt" as const, label: id, languages: [], sizeMb, license: "x", isDefault: false });
+  h.setSettings({ voiceModels: [m("parakeet-tdt-0.6b-v3-uk", 2510), m("holos-uk", 540)] });
+  expect(host.querySelector(".ob-hint")!.textContent).toContain("about 3.1 GB of voice models");
+  host.querySelector('.ob-lang[data-language="uk"]')!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  expect(langChecked(host)).toEqual(["en"]);
+  expect(document.activeElement?.getAttribute("data-language")).toBe("en");
+  // English's models are not in this catalogue: no made-up size.
+  expect(host.querySelector(".ob-hint")!.textContent).toContain("Downloads voice models once");
 });

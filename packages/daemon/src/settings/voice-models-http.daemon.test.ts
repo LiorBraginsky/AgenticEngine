@@ -19,6 +19,8 @@ let token: string;
 const downloads: HfSource[] = [];
 let release: (() => void) | null = null;
 let library: VoiceModelLibrary;
+/** Set at teardown: downloads still queued then finish at once. */
+let draining = false;
 
 beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "voice-models-http-"));
@@ -31,6 +33,7 @@ beforeAll(async () => {
     downloader: {
       download(source) {
         downloads.push(source);
+        if (draining) return Promise.resolve();
         return new Promise<void>((resolve) => {
           release = resolve;
         });
@@ -44,6 +47,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  draining = true;
   release?.();
   await library.settled();
   await server.stop(true);
@@ -106,5 +110,71 @@ test("POST download queues it: 202, the state turns downloading, the downloader 
   const v = (await res.json()) as View;
   expect(v.states["parakeet-tdt-0.6b-v3-uk"]?.state).toBe("downloading");
   expect(downloads[0]?.repo).toBe("ihnatov-yuri/parakeet-tdt-0.6b-v3-uk");
-  expect(downloads[0]?.include).toContain("model*.safetensors*");
+  expect(downloads[0]?.include).toContain("model.safetensors");
+});
+
+// Lior's Mac, 2026-12-10: ~9 GB of voice models nobody used, and no way to remove them in the app.
+test("remove: needs the token, refuses a model in use, a helper and an unknown id, deletes only that model's folder", async () => {
+  const remove = (model: unknown, headers: Record<string, string> = { ...auth(), origin: "tauri://localhost" }) =>
+    fetch(`${base()}/remove`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ model }) });
+  expect((await remove("whisper-large-v3-turbo", {})).status).toBe(401);
+  expect((await remove("whisper-large-v3-turbo", { ...auth(), origin: "http://evil.example" })).status).toBe(403);
+
+  const whisper = repoDir(cache, "mlx-community/whisper-large-v3-turbo");
+  const other = repoDir(cache, "someone/else");
+  mkdirSync(join(whisper, "blobs"), { recursive: true });
+  mkdirSync(join(other, "blobs"), { recursive: true });
+  writeFileSync(join(whisper, "blobs", "w"), "weights");
+
+  const view = (await (await fetch(base(), { headers: auth() })).json()) as View;
+  const sttInUse = view.inUse[0]!;
+  const r1 = await remove(sttInUse);
+  expect(r1.status).toBe(409);
+  expect(((await r1.json()) as { error: string }).error).toBe("in_use");
+  expect((await remove("silero-vad")).status).toBe(409);
+  expect((await remove("macos-say")).status).toBe(409);
+  expect((await remove("../../etc")).status).toBe(400);
+
+  const ok = await remove("whisper-large-v3-turbo");
+  expect(ok.status).toBe(200);
+  const { existsSync } = await import("node:fs");
+  expect(existsSync(whisper)).toBe(false);
+  expect(existsSync(other)).toBe(true);
+});
+
+test("GET /settings/turns: token and Origin gated; says who answers now", async () => {
+  const url = `http://127.0.0.1:${PORT}/settings/turns`;
+  expect((await fetch(url)).status).toBe(401);
+  expect((await fetch(url, { headers: { ...auth(), origin: "http://evil.example" } })).status).toBe(403);
+  const res = await fetch(url, { headers: { ...auth(), origin: "tauri://localhost" } });
+  expect(res.status).toBe(200);
+  const body = (await res.json()) as { whoAnswers: { agent: string; brain: string | null }; voice: { stt: string; tts: Record<string, string> }; recentTurns: unknown[] };
+  expect(body.whoAnswers).toEqual({ agent: "mock", brain: null });
+  expect(typeof body.voice.stt).toBe("string");
+  expect(Object.keys(body.voice.tts).sort()).toEqual(["en", "ru", "uk"]);
+  expect(Array.isArray(body.recentTurns)).toBe(true);
+});
+
+// Lior 2026-12-10: "a model must download as soon as it is chosen in Settings, not when voice is
+// first opened". Saving settings that name a model not on this Mac queues it, voice on or off.
+test("saving settings that choose a missing model queues its download, even with voice off", async () => {
+  const settingsUrl = `http://127.0.0.1:${PORT}/settings`;
+  const got = (await (await fetch(settingsUrl, { headers: auth() })).json()) as {
+    settings: { voice: { enabled: boolean; stt: string; tts: { default: string; languages: Record<string, string> } } };
+  };
+  const next = structuredClone(got.settings);
+  next.voice.enabled = false;
+  next.voice.stt = "whisper-large-v3-turbo";
+  next.voice.tts.languages["en"] = "macos-say";
+  const put = await fetch(settingsUrl, {
+    method: "PUT",
+    headers: { ...auth(), "content-type": "application/json" },
+    body: JSON.stringify(next),
+  });
+  expect(put.status).toBe(200);
+  const v = (await (await fetch(base(), { headers: auth() })).json()) as View;
+  // One download runs at a time (the Parakeet one above is still running), so it waits its turn.
+  expect(["queued", "downloading"]).toContain(v.states["whisper-large-v3-turbo"]?.state ?? "none");
+  // A built-in voice needs nothing.
+  expect(v.states["macos-say"]?.state).toBe("builtin");
 });

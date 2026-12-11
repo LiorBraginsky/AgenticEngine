@@ -91,7 +91,7 @@ CATALOG: dict[str, ModelSpec] = {
     "parakeet-tdt-0.6b-v3-uk": ModelSpec(
         "stt",
         "ihnatov-yuri/parakeet-tdt-0.6b-v3-uk",
-        allow_patterns=("*config.json", "tokenizer*", "special_tokens_map.json", "model*.safetensors*", "vocab*"),
+        allow_patterns=("config.json", "generation_config.json", "processor_config.json", "tokenizer*", "model.safetensors"),
     ),
     # NVIDIA's multilingual base (25 languages, FLEURS WER ru 5.5 %, uk 6.8 %, en 4.9 %). The repo
     # also has .nemo and .gguf copies (~3 GB); fetch only the transformers files.
@@ -588,6 +588,7 @@ class RealModels:
         model: the next load tries the model again (e.g. after it was downloaded)."""
         degraded = False
         failed: dict[str, Locked | None] = {}  # one try per model per load, not one per language
+        why_failed: dict[str, str] = {}
         if self.vad_model is None:
             self.vad_model = await self._load_one("silero-vad", SileroVAD, out)
         if self.turn_model is None:
@@ -610,32 +611,40 @@ class RealModels:
                     self.tts_by_model[model_id] = engine
                 except Exception as e:
                     log.error("tts %s failed to load: %s", model_id, type(e).__name__, exc_info=DEBUG)
-                    failed[model_id] = await self._say_fallback(model_id, lang, type(e).__name__, out)
+                    why_failed[model_id] = type(e).__name__
+                    failed[model_id] = await self._say_fallback()
             if engine is None:
                 degraded = True
                 # Forget what this language had: going back to it later must load it again.
                 self.tts_ids.pop(lang, None)
                 fallback = failed.get(model_id)
+                why = why_failed.get(model_id, "error")
                 if fallback is not None:
                     self.tts_by_lang[lang] = fallback  # tts_ids stays unset: the next load retries
+                    # One warning per language, so the daemon knows every language `say` speaks.
+                    out.event(
+                        "warning",
+                        message=f"{model_id} failed to load ({why}); using macos-say for {lang}",
+                        model=model_id,
+                        lang=lang,
+                        fallback="macos-say",
+                    )
+                else:
+                    self.tts_by_lang.pop(lang, None)  # silent, as the warning says: not the previous voice
+                    out.event("warning", message=f"{model_id} failed to load ({why}); no voice for {lang}", model=model_id, lang=lang)
                 continue
             self.tts_by_lang[lang], self.tts_ids[lang] = engine, model_id
         return degraded
 
-    async def _say_fallback(self, model_id: str, lang: str, why: str, out: Out) -> Locked | None:
+    async def _say_fallback(self) -> Locked | None:
         """A voice that failed to load must not take voice down: speak that language with `say`."""
         engine = self.tts_by_model.get("macos-say")
         if engine is None:
             try:
                 engine = Locked(await asyncio.to_thread(MacSay))
             except RuntimeError:  # not on macOS
-                out.event(
-                    "warning",
-                    message=f"{model_id} failed to load ({why}) and macOS say is unavailable; no voice for {lang}",
-                )
-                return None
+                return None  # the caller warns for every language left without a voice
             self.tts_by_model["macos-say"] = engine
-        out.event("warning", message=f"{model_id} failed to load ({why}); using macos-say for {lang}")
         return engine
 
     def _need(self, model: Any, name: str) -> Any:

@@ -4,9 +4,8 @@
  */
 import { h, section } from "./dom.js";
 import { assistantSection, endpointsSection, keysSection, modelsSection } from "./sections-models.js";
-import { presenceSection, proactivitySection, voiceLanguagesSection, voiceSection } from "./sections-voice.js";
+import { presenceSection, proactivitySection, voiceSection } from "./sections-voice.js";
 import { shortcutsSection } from "./sections-shortcuts.js";
-import { claudeCodeSection } from "./sections-claude-code.js";
 import { lookSection, pillSection } from "./sections-appearance.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 import type { Callbacks, ConnState, UiState } from "./ui-types.js";
@@ -88,10 +87,8 @@ export function render(root: HTMLElement, view: SettingsView | null, draft: Engi
   }
   const cards = [
     shortcutsSection(draft, ui, cb),
-    claudeCodeSection(draft, cb),
     keysSection(view, ui, cb),
     voiceSection(view, draft, cb),
-    voiceLanguagesSection(view, draft, cb),
     presenceSection(view, draft, cb),
     pillSection(view, draft, cb),
     lookSection(view, draft, cb),

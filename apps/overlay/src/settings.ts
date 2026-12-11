@@ -14,6 +14,8 @@ import { EV_PRESENCE_PREF } from "./presence/events.js";
 import { mountConnectorsPanel } from "./connectors/panel.js";
 import { mountVoiceModelsPanel } from "./settings/voice-models-panel.js";
 import { mountProviderSetup } from "./settings/provider-setup.js";
+import { mountWhoPanel } from "./settings/who-panel.js";
+import { loadVoiceModels } from "./settings/api.js";
 import { mountTabs, TABS } from "./settings/tabs.js";
 import { mountAbout } from "./settings/about.js";
 import { mountReset } from "./settings/reset.js";
@@ -92,6 +94,8 @@ async function main(): Promise<void> {
       applyTheme(look.theme);
       void emit(EV_APPEARANCE_PREF, look);
       applyHotkeys();
+      // A voice model chosen just now starts downloading in the Engine: show it.
+      void voiceModels?.refresh();
     },
   });
   // Connectors (MCP servers, Phase 3a) live in Settings too; the panel owns its own DOM and
@@ -125,6 +129,18 @@ async function main(): Promise<void> {
   const voiceModels = voiceModelsRoot
     ? mountVoiceModelsPanel(voiceModelsRoot, { api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token } })
     : null;
+  // Who answers (top of Model): what thinks, hears and speaks now, and the last turns.
+  const whoRoot = document.getElementById("who-root");
+  whoRoot?.removeAttribute("hidden");
+  const voiceLabels = new Map<string, string>();
+  const whoApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: BASE_URL, token };
+  const who = whoRoot ? mountWhoPanel(whoRoot, { api: whoApi, labelFor: (id) => voiceLabels.get(id) }) : null;
+  void who?.refresh(); // ids until the labels arrive; never waits on the voice-models call
+  void loadVoiceModels(whoApi).then((r) => {
+    if (r.kind !== "ok") return;
+    for (const m of r.view.models) voiceLabels.set(m.id, m.label);
+    void who?.refresh();
+  });
   // After every load (first one and focus reloads) the theme and the "In use" check follow it.
   const afterLoad = (): void => {
     const d = controller.draft();
@@ -148,6 +164,7 @@ async function main(): Promise<void> {
     void controller.load().then(afterLoad);
     void connectors?.refresh();
     void voiceModels?.refresh();
+    void who?.refresh();
   });
 }
 

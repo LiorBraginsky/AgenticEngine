@@ -3,8 +3,10 @@
  *   1. hello,
  *   2. main way (ONB-04): Talk or Type, each with its shortcut, editable right there; both
  *      always work, and the main shortcut follows the main way (usage.ts swapHotkeys),
- *   3. how should I look (orb / Ember / Bit / voice only, ADR-0023),
- *   4. how I think (opens Settings) and where memory lives.
+ *   3. preferred language (language.ts): its voice models start downloading as soon as the user
+ *      moves on, so voice is ready when they first talk; input and replies stay unlocked,
+ *   4. how should I look (orb / Ember / Bit / voice only, ADR-0023),
+ *   5. how I think (opens Settings) and where memory lives.
  * DOM-only, built from the ds primitives: the caller persists the result and hides the window.
  * textContent only, never innerHTML.
  */
@@ -13,7 +15,8 @@ import type { PresencePref } from "../presence/prefs.js";
 import { CHARACTERS, MODE_LABELS } from "../presence/presets.js";
 import { acceleratorKeys, formatAccelerator } from "../hotkeys/accelerator.js";
 import { attachRecorder } from "../hotkeys/recorder.js";
-import { DEFAULT_HOTKEYS, type HotkeyId, type MainWay, type UsageMode } from "../settings/types.js";
+import { DEFAULT_HOTKEYS, VOICE_LANGUAGES, type HotkeyId, type MainWay, type UsageMode, type VoiceLanguage, type VoiceModel } from "../settings/types.js";
+import { formatSize, LANGUAGE_PACKS, packSizeMb } from "./language.js";
 import { button, dsRoot, icon, keycaps, type IconName } from "../ui/ds.js";
 import { MAIN_WAY_LABELS, mainWayOf, shortcutsFor, type UsageChoice } from "./usage.js";
 
@@ -23,6 +26,8 @@ export interface OnboardingResult extends UsageChoice {
   usage?: MainWay;
   /** Only the shortcuts the user changed here. */
   hotkeys?: Partial<Record<HotkeyId, string>>;
+  /** Only when the user picked a language, or moved on from its step with one shown. */
+  language?: VoiceLanguage;
 }
 
 export interface OnboardingInit {
@@ -35,6 +40,8 @@ export interface OnboardingInit {
    */
   usage?: UsageMode;
   hotkeys?: Readonly<Record<HotkeyId, string>>;
+  /** Shown as the language pick (e.g. the system's language) until the user picks one. */
+  suggestedLanguage?: VoiceLanguage;
 }
 
 export interface OnboardingCallbacks {
@@ -44,6 +51,11 @@ export interface OnboardingCallbacks {
   onDone: (result: OnboardingResult) => void;
   /** After every (re)draw: steps differ in height, so the window must be resized. */
   onRender?: () => void;
+  /**
+   * The user moved on from the language step with a language: its voice models can download
+   * now, before onboarding ends. The same language is in the final result too.
+   */
+  onLanguage?: (language: VoiceLanguage) => void;
   /** Last step's "Choose how I think": finish and open Settings at its quick setup. */
   onSetupThinking?: (result: OnboardingResult) => void;
 }
@@ -51,7 +63,9 @@ export interface OnboardingCallbacks {
 /** Widget → main: open Settings on its quick-setup card (only main may open windows). */
 export const EV_OPEN_QUICK_SETUP = "open-quick-setup";
 
-export const ONBOARDING_STEPS = 4;
+export const ONBOARDING_STEPS = 5;
+/** Index of the language step (its Continue confirms the shown language). */
+const LANGUAGE_STEP = 2;
 
 const WAYS: readonly { way: MainWay; hotkey: HotkeyId; icon: IconName; blurb: string }[] = [
   { way: "voice", hotkey: "voice", icon: "mic", blurb: "Small pill, just talk" },
@@ -96,7 +110,7 @@ function radioGroup<T extends string, I extends { value: T; node: HTMLButtonElem
   cls: string,
   label: string,
   items: readonly I[],
-  current: T,
+  current: T | undefined,
   onPick: (item: I) => void,
 ): HTMLElement {
   const g = el("div", cls);
@@ -107,7 +121,8 @@ function radioGroup<T extends string, I extends { value: T; node: HTMLButtonElem
     const on = item.value === current;
     node.setAttribute("role", "radio");
     node.setAttribute("aria-checked", String(on));
-    node.tabIndex = on ? 0 : -1;
+    // Nothing checked yet: the first radio is the group's tab stop.
+    node.tabIndex = on || (current === undefined && i === 0) ? 0 : -1;
     node.addEventListener("click", () => onPick(item));
     node.addEventListener("keydown", (e) => {
       const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
@@ -128,7 +143,13 @@ export interface OnboardingHandle {
    * The Engine's settings arrived: its hotkeys, whether voice is on, and its mode (shown unless
    * the user already picked one).
    */
-  setSettings(s: { usage?: UsageMode; voiceOn?: boolean; hotkeys?: Readonly<Record<HotkeyId, string>> }): void;
+  setSettings(s: {
+    usage?: UsageMode;
+    voiceOn?: boolean;
+    hotkeys?: Readonly<Record<HotkeyId, string>>;
+    /** The Engine's voice-model catalogue, for the language step's download size. */
+    voiceModels?: readonly VoiceModel[];
+  }): void;
   /** The picks as they stand now (e.g. when a request ends onboarding early). */
   result(): OnboardingResult;
   /** Frees the card's presences (GPU orbs, listeners): call before clearing the card. */
@@ -148,6 +169,8 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   /** Shortcuts recorded here, by card: they stay on that card whatever the main way. */
   let edits: Partial<Record<HotkeyId, string>> = {};
   let problems: Partial<Record<HotkeyId, string>> = {};
+  let language: VoiceLanguage | undefined; // the user's pick (or the shown one, confirmed by Continue)
+  let voiceModels: readonly VoiceModel[] = [];
   /** After a radio pick by keyboard, put focus back on the picked radio once redrawn. */
   let refocus: string | undefined;
   const storedWay = (): MainWay => mainWayOf(stored);
@@ -162,6 +185,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     pref,
     ...(way !== undefined ? { usage: way } : {}),
     ...(Object.keys(edits).length > 0 ? { hotkeys: { ...edits } } : {}),
+    ...(language !== undefined ? { language } : {}),
   });
 
   /** Presences of the step on screen; destroyed on the next draw (each holds a GPU orb). */
@@ -237,6 +261,41 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     body.appendChild(el("p", "ob-hint", "Your main shortcut opens the main way. Click a shortcut to change it."));
   };
 
+  const speak = (body: HTMLElement): void => {
+    body.append(
+      el("h1", "ob-title", "Which language do we speak?"),
+      el("p", "ob-text", "I'll get my voice for it ready now. You can still talk to me in any language, and mix them."),
+    );
+    const current = language ?? init.suggestedLanguage;
+    const items = VOICE_LANGUAGES.map((l) => {
+      const b = el("button", "ob-mode ob-lang");
+      b.type = "button";
+      b.dataset["language"] = l;
+      b.lang = l;
+      const { name, english } = LANGUAGE_PACKS[l];
+      const text = el("span", "ob-mode-text");
+      text.appendChild(el("span", "ob-mode-name", name));
+      if (english !== name) text.appendChild(el("span", "ob-mode-blurb", english));
+      // No language codes or flags: "UK" reads as Britain. The ring and the check mark the pick.
+      const mark = el("span", "ob-lang-check");
+      if (l === current) mark.appendChild(icon("check", 16));
+      b.append(text, mark);
+      return { value: l, node: b };
+    });
+    body.appendChild(
+      radioGroup("ob-modes ob-langs", "Which language do we speak?", items, current, ({ value }) => {
+        language = value;
+        refocus = `.ob-lang[data-language="${value}"]`;
+        draw();
+      }),
+    );
+    const mb = current !== undefined ? packSizeMb(current, voiceModels) : undefined;
+    const hint = current === undefined
+      ? "Pick one and I start downloading its voice models."
+      : `Downloads ${mb !== undefined ? `${formatSize(mb)} of ` : ""}voice models once, in the background. Change them any time in Settings → Voice.`;
+    body.appendChild(el("p", "ob-hint", hint));
+  };
+
   const look = (body: HTMLElement): void => {
     // Changed later only in Settings (live test 2026-12-10: no look-switch hotkey).
     body.append(el("h1", "ob-title", "How should I look?"), el("p", "ob-text", "You can change this later in Settings."));
@@ -288,7 +347,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     top.appendChild(skip);
 
     const body = el("div", "ob-body");
-    [hello, mode, look, think][step]?.(body);
+    [hello, mode, speak, look, think][step]?.(body);
 
     const nav = el("div", "ob-nav");
     const dots = el("span", "ob-dots");
@@ -304,6 +363,11 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     const next = button(last ? "Start" : "Continue", {
       kind: "primary",
       onClick: () => {
+        if (step === LANGUAGE_STEP) {
+          // Moving on with a language shown confirms it: its models can download right away.
+          language ??= init.suggestedLanguage;
+          if (language !== undefined) cb.onLanguage?.(language);
+        }
         if (last) cb.onDone(result());
         else { step += 1; draw(); }
       },
@@ -334,9 +398,16 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       if (s.hotkeys !== undefined) engineKeys = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
       if (s.voiceOn !== undefined) voiceOn = s.voiceOn;
       if (s.usage !== undefined) stored = s.usage;
+      if (s.voiceModels !== undefined) voiceModels = s.voiceModels;
       // Never under an open recorder: redrawing would drop the keys it is waiting for. The next
       // draw (when it ends) shows the new values.
       if (host.querySelector(".ob-key.recording") !== null) return;
+      if (step === LANGUAGE_STEP && s.voiceModels !== undefined) {
+        const focused = host.querySelector<HTMLElement>(".ob-lang:focus");
+        if (focused !== null) refocus = `.ob-lang[data-language="${focused.dataset["language"] ?? ""}"]`;
+        draw();
+        return;
+      }
       // Only the mode step shows these: other steps pick them up when it is drawn. Keep
       // keyboard focus on the radio that had it.
       if (step !== 1) return;

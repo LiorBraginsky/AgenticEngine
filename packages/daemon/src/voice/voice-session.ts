@@ -19,6 +19,7 @@ import {
 } from "@agentic/voice-wire";
 import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
 import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
+import type { TraceSink } from "../turn-trace.js";
 import { activityLabel, captionText, detectLang, MAX_SPOKEN_SENTENCES, SentenceStream, speakableSentences } from "./text.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
@@ -32,7 +33,7 @@ export interface VoiceSettings {
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   stt: "parakeet-tdt-0.6b-v3-uk",
-  tts: { uk: "zonos3-mini", en: "zonos3-mini", ru: "zonos3-mini" }, // settings catalog defaultTts()
+  tts: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" }, // settings catalog defaultTtsLanguages()
   replyLang: "auto",
 };
 
@@ -56,6 +57,10 @@ export interface VoiceSessionDeps {
   interim?: boolean;
   /** Claude Code bridge (spec claude-code-voice-bridge): where turns go in "claude_code" mode. */
   bridge?: BridgeLink;
+  /** Who-handled-each-turn trace: which model heard a turn, which voice spoke the reply. */
+  trace?: TraceSink;
+  /** The voice speaking `lang` in place of `model` (it failed to load), if any. */
+  fallbackFor?: (lang: string, model: string) => string | undefined;
 }
 
 /** What a voice session needs from the Claude Code bridge. */
@@ -117,7 +122,7 @@ export interface AnnounceOptions {
 export const ANNOUNCE_BUSY = "busy";
 
 /** A turn's streamed reply text, before (and while) it is spoken. */
-type ReplyLink = { turnId: string; splitter: SentenceStream; unsubscribe: () => void; dead: boolean };
+type ReplyLink = { turnId: string; clientSessionId: string; splitter: SentenceStream; unsubscribe: () => void; dead: boolean };
 
 export class VoiceSession {
   private readonly deps: VoiceSessionDeps;
@@ -127,6 +132,8 @@ export class VoiceSession {
   private gen = 0;
   private muted = false;
   private replyLang: ReplyLang = "auto";
+  /** The voice asked for per language at the last load (for the turn trace). */
+  private ttsByLang: LoadConfig["tts"] | undefined;
   /** Language of the first user turn: the voice when reply_lang is auto. */
   private sessionLang: SpokenLang | undefined;
   private worker: VoiceWorker | undefined;
@@ -139,6 +146,12 @@ export class VoiceSession {
   /** Who answers finished turns on this socket (voice_target). */
   private target: VoiceTargetName = "engine";
   private announceSeq = 0;
+  /**
+   * The spoken turn whose brain called end_conversation (spec voice-end-conversation): when that
+   * turn's reply has been said, send voice_end and stop listening. Cleared when the user talks
+   * over it, a new turn starts or the turn is retracted: they are not done after all.
+   */
+  private endTurnId: string | undefined;
 
   constructor(deps: VoiceSessionDeps) {
     this.deps = deps;
@@ -206,6 +219,26 @@ export class VoiceSession {
   }
 
   private wasReplaced = false;
+
+  /**
+   * The brain's end_conversation tool (spec voice-end-conversation): end this session once the
+   * reply of the spoken turn linked to that brain session (turn_link) has been said. false when no
+   * live turn of this session is linked to it: a typed turn, a retracted or superseded turn.
+   */
+  endAfterReply(clientSessionId: string): boolean {
+    const link = this.link;
+    if (!this.canSpeak || !link || link.dead || link.clientSessionId !== clientSessionId) return false;
+    this.endTurnId = link.turnId;
+    return true;
+  }
+
+  /** Says goodbye on the wire and stops listening; the overlay ends voice when the audio has played. */
+  private endNow(): void {
+    this.endTurnId = undefined;
+    if (this.closed || this.phase !== "active") return;
+    this.deps.send({ type: "voice_end", reason: "user_asked" });
+    this.stop();
+  }
 
   /** The Claude Code bridge connected or went away: tell the overlay. */
   bridgeChanged(): void {
@@ -321,6 +354,7 @@ export class VoiceSession {
     });
     this.sendState("loading", settings.stt);
     const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts };
+    this.ttsByLang = settings.tts;
     try {
       await worker.ensureLoaded(cfg);
     } catch (err) {
@@ -341,17 +375,23 @@ export class VoiceSession {
       events: {
         onState: (s) => this.onTakerState(s),
         onUserTurn: (t) => {
+          this.endTurnId = undefined; // a new turn: the user is still talking
           this.sessionLang ??= t.lang;
+          this.deps.trace?.record({ kind: "heard", stt: cfg.stt, lang: t.lang });
           // A permission question for Claude Code may be waiting in any mode (Engine's brain
           // starts Claude Code too): its answer is taken first and never sent on.
           if (this.deps.bridge?.consumeAnswer?.(t.text, t.startedAt)) {
             this.taker?.endReply(t.turnId);
             return;
           }
-          if (this.target === "claude_code") this.toBridge(t.turnId, t.text);
+          if (this.target === "claude_code") {
+            this.deps.trace?.record({ kind: "routed", to: "claude-code" });
+            this.toBridge(t.turnId, t.text);
+          }
           else this.deps.send({ type: "user_turn", turn_id: t.turnId, text: t.text, lang: t.lang });
         },
         onRetract: (id) => {
+          this.endTurnId = undefined; // the user kept talking: the merged turn decides again
           // A retracted turn is never spoken: stop following its reply (no activity, no speech).
           if (this.link?.turnId === id) this.unlink();
           this.deps.send({ type: "turn_retracted", turn_id: id });
@@ -360,6 +400,7 @@ export class VoiceSession {
           if (!this.muted) this.deps.send({ type: "user_partial", text: captionText(text) });
         },
         onBargeIn: () => {
+          this.endTurnId = undefined; // talked over the goodbye: keep the conversation
           this.cancelSpeech();
           this.unlink();
           this.deps.send({ type: "barge_in" });
@@ -379,6 +420,10 @@ export class VoiceSession {
   /** voice_stop / close / error: cancel speech, drop the turn-taker, reset worker VAD state. */
   private stop(): void {
     this.gen++;
+    this.endTurnId = undefined;
+    // Off before speech is cancelled: a listener told "cut" (voice approvals re-asking) must not
+    // start new speech on this stopping session.
+    this.phase = "off";
     this.cancelSpeech();
     this.unlink();
     if (this.playbackTimer) clearTimeout(this.playbackTimer);
@@ -428,7 +473,7 @@ export class VoiceSession {
     const replies = this.deps.replies;
     if (!replies || this.phase !== "active") return;
     this.unlink();
-    const link: ReplyLink = { turnId, splitter: new SentenceStream(), unsubscribe: () => undefined, dead: false };
+    const link: ReplyLink = { turnId, clientSessionId, splitter: new SentenceStream(), unsubscribe: () => undefined, dead: false };
     this.link = link;
     link.unsubscribe = replies.subscribe(clientSessionId, (ev) => this.onReplyText(link, ev));
   }
@@ -468,7 +513,12 @@ export class VoiceSession {
     let job: SpeechJob | undefined = this.speech?.turnId === turnId ? this.speech : undefined;
     if (!job) {
       job = this.startJob(turnId);
-      if (!job) return;
+      if (!job) {
+        // Not spoken (a permission question waits for a yes/no): voice must stay on to hear the
+        // answer, so the end is dropped; the user can say goodbye again.
+        if (this.endTurnId === turnId) this.endTurnId = undefined;
+        return;
+      }
     }
     const room = MAX_SPOKEN_SENTENCES - job.said.length;
     // Compare letters and digits only: the stream and the final text can differ in markup.
@@ -520,6 +570,11 @@ export class VoiceSession {
         if (!lang) {
           lang = this.replyLang !== "auto" ? this.replyLang : (this.sessionLang ?? detectLang(sentence));
           this.deps.send({ type: "speak_started", turn_id: job.turnId, lang });
+          const tts = this.ttsByLang?.[lang];
+          if (tts) {
+            const fallback = this.deps.fallbackFor?.(lang, tts);
+            this.deps.trace?.record({ kind: "spoke", tts, lang, ...(fallback ? { fallback } : {}) });
+          }
         }
         // Before this sentence's first audio frame: the overlay shows it when that audio plays.
         this.deps.send({ type: "speak_text", turn_id: job.turnId, text: captionText(sentence) });
@@ -542,7 +597,8 @@ export class VoiceSession {
         this.deps.send({ type: "voice_error", code: "tts_failed", message });
       }
     } finally {
-      const failed = job.cancelled || ttsFailed;
+      const cut = job.cancelled; // stopped before its end by something else (not a TTS error)
+      const failed = cut || ttsFailed;
       job.cancelled = true; // a late sentence for a failed job is dropped
       heard(job, failed ? undefined : Math.max(this.now(), taker.playbackEndsAt));
       if (this.speech === job) this.speech = undefined;
@@ -550,6 +606,13 @@ export class VoiceSession {
         taker.endReply(job.turnId);
         this.deps.send({ type: "speak_done", turn_id: job.turnId });
         this.schedulePlaybackTick();
+        if (this.endTurnId === job.turnId) {
+          // End only when the goodbye was said to the end (its last frame is sent; a TTS error
+          // still ends: the user asked). Cut by something else (a permission question, an
+          // announcement), voice stays on, above all so a question can be answered by voice.
+          if (!cut && !this.deps.bridge?.questionWaiting?.()) this.endNow();
+          else this.endTurnId = undefined;
+        }
       }
     }
   }

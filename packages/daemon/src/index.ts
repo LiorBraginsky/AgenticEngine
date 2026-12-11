@@ -14,6 +14,14 @@ import { RuleBasedScanner } from "./memory/scanner/memory-scanner.js";
 import { ThreadLifecycle } from "./memory/thread-lifecycle.js";
 import { ConsolidationHook } from "./memory/consolidation-hook.js";
 import { IdleConsolidator, memoryIdleMsFromEnv } from "./memory/idle-consolidation.js";
+import { SqliteRitualStore } from "./rituals/store.js";
+import { RitualScheduler } from "./rituals/scheduler.js";
+import { PrepWorker } from "./rituals/prep.js";
+import { RitualTools } from "./rituals/tools.js";
+import { handleRitualsHttp, isRitualsPath } from "./rituals/http-routes.js";
+import { NO_PROACTIVITY } from "./rituals/no-proactivity.js";
+import type { ProactivityPort } from "./proactivity/types.js";
+import { createRoleModelClient } from "./models/role-client.js";
 import { buildMemoryProvider } from "./memory/memory-provider-selector.js";
 import type { MemoryProvider } from "./memory/memory-provider.js";
 import { registerDistiller } from "./memory/distiller-registration.js";
@@ -32,7 +40,7 @@ import { SettingsStore } from "./settings/store.js";
 import { applySettingsUnderEnv, envBeforeSettings, relayerSettings, type LayerResult } from "./settings/env-layer.js";
 import { SwappableMemoryProvider } from "./memory/swappable-memory-provider.js";
 import { handleSettingsHttp, isSettingsPath, type KeyState } from "./settings/http-routes.js";
-import { uvDownloader, VoiceModelLibrary } from "./settings/voice-models.js";
+import { newlyChosenModels, uvDownloader, VoiceModelLibrary } from "./settings/voice-models.js";
 import { resolveSecret, type ApiKeyName } from "./secrets/cloud-secrets.js";
 import { createSecretStore, type SetResult } from "./secrets/secret-store.js";
 import { ENGINE_EXAMPLES_FLAG, runEngineExamplesServer } from "./connectors/examples/engine-examples-server.js";
@@ -40,10 +48,14 @@ import { VOICE_WS_PATH } from "@agentic/voice-wire";
 import { VoiceHub, voiceHubOptionsFromEnv } from "./voice/hub.js";
 import { ClaudeCodeBridge, type AnnounceResult } from "./bridge/claude-code-bridge.js";
 import { BRIDGE_WS_PATH } from "./bridge/wire.js";
-import { HeadlessClaudeCode } from "./bridge/headless.js";
+import { createProjectWorkers } from "./projects/setup.js";
 import { ClaudeCodeTool } from "./bridge/claude-code-tool.js";
 import type { EngineToolPort } from "./providers/engine-tools.js";
+import type { ProjectsTool } from "./projects/projects-tool.js";
+import { EndConversationTool } from "./voice/end-conversation-tool.js";
 import { createBrainProvider } from "./providers/brain-provider.js";
+import { TurnTrace } from "./turn-trace.js";
+import { roleTarget } from "./models/config.js";
 import type { ModelClient } from "./models/types.js";
 import { ApprovalHost, quietWhileAsking, VoiceApprovals, writeApproveMcpConfig, type Decision } from "./bridge/approvals.js";
 import { APPROVE_SERVER_FLAG, runApproveServer } from "./bridge/approve-server.js";
@@ -72,6 +84,8 @@ function keychainStatus(name: ApiKeyName): KeyState {
 export interface DaemonOptions {
   /** The settings store; built from the data dir when omitted (tests). */
   settings?: SettingsStore;
+  /** Who-handled-each-turn trace; built over <dataDir>/logs when omitted. */
+  trace?: TurnTrace;
   /** What applySettingsUnderEnv did at boot. */
   bootLayer?: LayerResult;
   /** The env the model layer reads and saved settings update live. Default Bun.env. */
@@ -91,6 +105,12 @@ export interface DaemonOptions {
   /** Test seam: the brain's model. The daemon builds the brain over it with all its tool planes
    *  (memory, connectors, engine tools), unlike an injected `provider`. */
   brainModel?: ModelClient;
+  /** Where ritual and reminder offers go (speak-first thread). Default: dropped (no proactivity). */
+  proactivity?: ProactivityPort;
+  /** Test seam: the clock of the rituals scheduler, tools and routes. */
+  ritualsNow?: () => number;
+  /** Test seam: the rituals scheduler's tick interval (default 30 s). */
+  ritualsTickMs?: number;
 }
 
 const sessions = new Map<string, ProviderSessionState>();
@@ -209,12 +229,49 @@ export function startDaemon(
   const connectorsDeps = { tokenStore, store: connectorStore, manager: connectorManager, openLink: opts.openLink ?? openLinkMacOS };
   const env = opts.env ?? Bun.env;
   // engine-claude-code-tool: Engine's own tools, filled in once the Claude Code runner exists below.
-  const engineTools: { claudeCode?: ClaudeCodeTool } = {};
+  // voice-end-conversation: end_conversation joins them once the VoiceHub exists.
+  // engine-master-agent: plus the project tools (list, open in an IDE), shown when Claude Code is installed.
+  const engineTools: { claudeCode?: ClaudeCodeTool; endConversation?: EndConversationTool; projects?: ProjectsTool } = {};
+  // Rituals, commitments and background prep (spec rituals-and-commitments).
+  const ritualStore = new SqliteRitualStore({ dataDir });
+  const ritualsNow = opts.ritualsNow ?? Date.now;
+  const proactivity = (): ProactivityPort => opts.proactivity ?? NO_PROACTIVITY;
+  const prepWorker = new PrepWorker({
+    store: ritualStore,
+    model: () => {
+      try {
+        return opts.brainModel ?? createRoleModelClient("brain", { env });
+      } catch (err) {
+        console.error("[rituals] no brain model for prep:", err instanceof Error ? err.message : "non-Error thrown");
+        return undefined;
+      }
+    },
+    permission: () => settingsStore.get().proactivity.prepare,
+    proactivity,
+    now: ritualsNow,
+  });
+  const kickPrep = (): void => void prepWorker.kick();
+  const ritualTools = new RitualTools({ store: ritualStore, onPrepQueued: kickPrep, now: ritualsNow });
+  const ritualScheduler = new RitualScheduler({
+    store: ritualStore,
+    proactivity,
+    now: ritualsNow,
+    ...(opts.ritualsTickMs !== undefined ? { tickMs: opts.ritualsTickMs } : {}),
+  });
+  const ritualsDeps = { store: ritualStore, tokenStore, onChange: kickPrep, now: ritualsNow };
+  const enginePlanes = (): EngineToolPort[] => [
+    ...(engineTools.projects && engineTools.claudeCode?.tools().length ? [engineTools.projects] : []),
+    ...(engineTools.claudeCode ? [engineTools.claudeCode] : []),
+    ...(engineTools.endConversation ? [engineTools.endConversation] : []),
+    ritualTools,
+  ];
   const engineToolPort: EngineToolPort = {
-    tools: () => engineTools.claudeCode?.tools() ?? [],
-    handles: (name) => engineTools.claudeCode?.handles(name) ?? false,
+    tools: () => enginePlanes().flatMap((p) => p.tools()),
+    handles: (name) => enginePlanes().some((p) => p.handles(name)),
     call: (name, input, turn) =>
-      engineTools.claudeCode?.call(name, input, turn) ?? Promise.resolve({ content: JSON.stringify({ ok: false, error: "not ready" }) }),
+      enginePlanes().find((p) => p.handles(name))?.call(name, input, turn) ??
+      Promise.resolve({ content: JSON.stringify({ ok: false, error: "not ready" }) }),
+    promptSection: (threadId, tools) => ritualTools.promptSection(threadId, tools),
   };
   // Rebuilt when saved settings change the agent or a model (see the settings subscription).
   const buildProvider = (): AgentProvider =>
@@ -222,7 +279,22 @@ export function startDaemon(
     (opts.brainModel
       ? createBrainProvider({ modelClient: opts.brainModel, memoryActionPort, connectorToolPort: connectorManager, engineToolPort })
       : buildInjector(env, { memoryActionPort, connectorToolPort: connectorManager, engineToolPort }));
-  let activeProvider = buildProvider();
+  // Who answers: the model each built provider calls, for the turn trace ("mock": none).
+  const trace = opts.trace ?? new TurnTrace({ dataDir });
+  const providerModel = new WeakMap<AgentProvider, string | null>();
+  const describeBrain = (p: AgentProvider): string | null => {
+    if (p.id === "mock") return null;
+    if (opts.brainModel) return `${opts.brainModel.ref.provider}:${opts.brainModel.ref.model}`;
+    const t = roleTarget("brain", env);
+    return t.configError ? `unconfigured (${t.configError})` : `${t.ref.provider}:${t.ref.model}${t.ref.endpoint ? `@${t.ref.endpoint}` : ""}`;
+  };
+  const buildTracedProvider = (): AgentProvider => {
+    const p = buildProvider();
+    providerModel.set(p, describeBrain(p));
+    console.log(`[engine] who answers now: ${p.id === "mock" ? "OFFLINE TEST AGENT (mock)" : `${p.id} ${providerModel.get(p) ?? "?"}`}`);
+    return p;
+  };
+  let activeProvider = buildTracedProvider();
   // ADR-0019 §3: a capability, not a provider id.
   let memoryActionsActive = activeProvider.supportsMemoryActions === true;
   // memoryProvider? — additive test/harness injection seam (mirrors provider?); production uses buildMemoryProvider().
@@ -241,12 +313,24 @@ export function startDaemon(
   let appliedSettings = settingsStore.get();
   /** Rebuild what reads the model config: the brain (agent, tools) and the memory role. */
   const rebuildModels = (): void => {
-    activeProvider = buildProvider();
+    activeProvider = buildTracedProvider();
     memoryActionsActive = activeProvider.supportsMemoryActions === true;
     if (!memoryProvider) memProvider.swap(buildMemoryProvider({ env }));
   };
+  // The voice models run on Apple silicon only, so downloads are offered only on macOS.
+  const voiceModels =
+    opts.voiceModels ??
+    new VoiceModelLibrary({
+      env: Bun.env,
+      ...(process.platform === "darwin" ? { downloader: uvDownloader(Bun.env) } : {}),
+      log: (l) => console.log(l),
+    });
   const settingsDeps = {
     settings: settingsStore,
+    // "Who answers" on the Model screen: what runs now and the last turns (no content).
+    whoAnswers: () => ({ agent: activeProvider.id, brain: providerModel.get(activeProvider) ?? null }),
+    recentTurns: () => trace.recent(),
+    voiceEnabled: () => voiceHub.enabled,
     tokenStore,
     keyStatus: opts.keyStatus ?? keychainStatus,
     bootLayer,
@@ -256,14 +340,7 @@ export function startDaemon(
     onKeyStored: rebuildModels,
     // Key entry writes the Keychain, so it exists only where the Keychain does.
     setKey: opts.setKey ?? (process.platform === "darwin" ? (n: ApiKeyName, v: string) => secretStore.set(n, v) : undefined),
-    // The voice models run on Apple silicon only, so downloads are offered only on macOS.
-    voiceModels:
-      opts.voiceModels ??
-      new VoiceModelLibrary({
-        env: Bun.env,
-        ...(process.platform === "darwin" ? { downloader: uvDownloader(Bun.env) } : {}),
-        log: (l) => console.log(l),
-      }),
+    voiceModels,
   };
 
   // voice-in-app-v1: `/voice` sockets (same token + Origin gates) are handled by the VoiceHub.
@@ -276,6 +353,7 @@ export function startDaemon(
     ...voiceOpts,
     replies: replyTap,
     bridge: claudeCodeBridge,
+    trace,
     settings: () => {
       const v = settingsStore.get().voice;
       return { stt: v.stt, tts: resolveTts(v.tts), replyLang: v.replyLanguage };
@@ -285,28 +363,34 @@ export function startDaemon(
   // model must not talk right before the user's "yes" (spec claude-code-voice-approvals).
   const voiceApprovals: VoiceApprovals = new VoiceApprovals({
     speak: (text, o) => voiceHub.announce(text, o),
-    folder: (): string | undefined => headless.workingFolder,
+    folder: (): string | undefined => projectWorkers.sessions.current()?.path,
   });
   const claudeSays = (text: string): AnnounceResult => quietWhileAsking(voiceApprovals, (t) => voiceHub.announce(t))(text);
   claudeCodeBridge.setSink(claudeSays);
   claudeCodeBridge.onChange(() => voiceHub.bridgeChanged());
   // claude-code-headless-voice: with no channel connected, turns go to a headless `claude -p`.
+  // engine-master-agent: one headless worker per project, from the project registry.
   // claude-code-voice-approvals: its permission prompts are asked aloud; the next spoken turn answers.
-  const headless: HeadlessClaudeCode = new HeadlessClaudeCode({
-    folder: () => settingsStore.get().claudeCode.folder,
+  const projectWorkers = createProjectWorkers({
     dataDir,
     env,
+    settingsFolder: () => settingsStore.get().claudeCode.folder,
     speak: (text) => void claudeSays(text),
-    approvalConfig: (): string | undefined => writeApproveMcpConfig(approvalHost),
+    approvalConfig: (projectId): string | undefined => writeApproveMcpConfig(approvalHost, undefined, projectId),
   });
-  const approvalHost: ApprovalHost = new ApprovalHost({ dataDir, ask: (tool, input, signal): Promise<Decision> => voiceApprovals.ask(tool, input, signal) });
+  const approvalHost: ApprovalHost = new ApprovalHost({
+    dataDir,
+    ask: (tool, input, signal, session): Promise<Decision> => voiceApprovals.ask(tool, input, signal, projectWorkers.askContext(session)),
+  });
   claudeCodeBridge.setAnswerTaker(
     (text, startedAt) => voiceApprovals.answer(text, startedAt),
     () => voiceApprovals.waiting,
   );
-  claudeCodeBridge.setFallback(headless);
-  // engine-claude-code-tool: the brain hands tasks to the same runner; reports are said when quiet.
-  engineTools.claudeCode = new ClaudeCodeTool({ runner: headless, voice: voiceHub, questionWaiting: () => voiceApprovals.waiting });
+  claudeCodeBridge.setFallback(projectWorkers.voiceFallback);
+  // engine-claude-code-tool: the brain hands tasks to the project workers; reports are said when quiet.
+  engineTools.endConversation = new EndConversationTool(voiceHub);
+  engineTools.claudeCode = new ClaudeCodeTool({ projects: projectWorkers.claudeProjects, voice: voiceHub, questionWaiting: () => voiceApprovals.waiting });
+  engineTools.projects = projectWorkers.projectsTool;
   // voice latency: load the voice models at start instead of on the first mic click.
   if (voiceHub.enabled && voiceOpts.prewarm) void voiceHub.prewarm();
 
@@ -316,6 +400,13 @@ export function startDaemon(
   const baseEnv = envBeforeSettings(env, bootLayer);
   let rebuildPending = false; // the last rebuild threw: try again on the next save
   const unsubscribeSettings = settingsStore.subscribe((next, prev) => {
+    // A voice model downloads as soon as it is chosen, before the model rebuild below can throw
+    // (installed, built-in, queued and downloading ones are left alone).
+    const chosen = newlyChosenModels(next, prev);
+    if (chosen.length > 0 && voiceModels.canDownload) {
+      for (const id of chosen) voiceModels.request(id);
+      console.log(`[voice-models] chosen in Settings, fetching if missing: ${chosen.join(", ")}`);
+    }
     const changed = relayerSettings(next, prev, baseEnv, env);
     voiceHub.setEnabled(env["AGENTIC_VOICE"] === "1");
     if (rebuildPending || changed.some((k) => k !== "AGENTIC_VOICE")) {
@@ -365,6 +456,10 @@ export function startDaemon(
         // only" boundary (Option B intact). Writes stay token-gated; reads protected here.
         if (!hostOk()) return new Response("forbidden host", { status: 403 });
         return handleMemoryHttp(req, url, memoryDeps);
+      }
+      // Rituals HTTP surface: Host guard + Origin allowlist + bearer token (rituals/http-routes.ts).
+      if (isRitualsPath(url.pathname)) {
+        return handleRitualsHttp(req, server.port ?? boundPort, ritualsDeps);
       }
       // Settings HTTP surface: Host guard + Origin allowlist + bearer token (settings/http-routes.ts).
       if (isSettingsPath(url.pathname)) {
@@ -540,12 +635,24 @@ export function startDaemon(
         // The provider acks a session_start before its model call (overlay turn timer).
         // voice: the reply text streams to the voice session (speak the first sentence early).
         const tapId = inbound.type === "session_start" ? inbound.client_session_id : undefined;
+        const turnStarted = Date.now();
         const result = await turnProvider.advance(priorState, inbound, {
           emitEarly: (env) => send(ws, env, false),
           ...(tapId && voiceHub.enabled ? { onReplyText: (ev: ReplyTextEvent) => replyTap.publish(tapId, ev) } : {}),
           ...(turnThreadId !== undefined && inbound.type === "session_start" ? { threadId: turnThreadId } : {}),
+          ...(tapId ? { clientSessionId: tapId } : {}),
         });
 
+        // One entry per user turn (its first answer); a later step of the same turn (tool_result,
+        // tool_cancel) is recorded only when it fails, so a failure is never hidden behind it.
+        if (inbound.type === "session_start" || !result.ok) trace.record({
+          kind: "answered",
+          agent: turnProvider.id,
+          model: providerModel.get(turnProvider) ?? null,
+          ok: result.ok,
+          ms: Date.now() - turnStarted,
+          ...(result.ok ? {} : { error: result.error.kind }),
+        });
         if (!result.ok) {
           console.error("[daemon] provider typed error:", result.error);
         } else if (result.finalText) {
@@ -652,6 +759,8 @@ export function startDaemon(
   // T2.3a: update boundPort to the actual OS-assigned port (matters when port=0).
   // server.port is number | undefined per Bun types; port=0 always resolves to a real port.
   if (server.port !== undefined) boundPort = server.port;
+  ritualScheduler.start();
+  kickPrep(); // prep jobs queued before a restart
   // hybrid-retrieval chunk-03 (reviewer MINOR fix): wrap server.stop so a debounced
   // embeddingDrain.kick() timer never outlives the daemon. Bun's Server has no separate
   // teardown hook, so wrapping .stop() is the seam — every caller (tests + the real
@@ -660,6 +769,8 @@ export function startDaemon(
   server.stop = async (closeActiveConnections?: boolean): Promise<void> => {
     embeddingDrain.stop();
     idleConsolidator.stop(); // a pending idle distill is dropped; the closing sockets' dismiss distills
+    ritualScheduler.stop();
+    const prepDone = prepWorker.stop(); // a running prep finishes its model call; nothing new starts
     unsubscribeSettings();
     engineTools.claudeCode?.stop(); // engine-claude-code-tool: first, so a stopping runner starts no summary
     claudeCodeBridge.stop(); // claude-code-voice-bridge: close the channel socket
@@ -672,6 +783,8 @@ export function startDaemon(
     // Closing the sockets starts each one's dismiss (persist + distill, ADR-0012); a process
     // exit right after stop() must not cut it off.
     await settlePending(pendingDismisses);
+    await prepDone;
+    ritualStore.close();
   };
   return server;
 }

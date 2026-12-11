@@ -67,6 +67,11 @@ export interface VoiceControllerDeps {
   url?: string;
 }
 
+/** voice_end: the goodbye already queued plays out first, but never holds the session longer than this. */
+export const END_DRAIN_MAX_MS = 15_000;
+/** Slack after the queued audio, so its last frame is not cut. */
+const END_DRAIN_SLACK_MS = 150;
+
 /** Max `speak.text` length allowed by the wire schema. */
 const MAX_SPEAK_CHARS = 20_000;
 
@@ -95,6 +100,8 @@ interface Session {
   lastState: { state: VoiceState; detail?: string };
   /** Spoken-sentence captions waiting for their audio to start. */
   captionTimers: Set<unknown>;
+  /** voice_end arrived: the goodbye plays out, then stop(); the mic stays closed meanwhile. */
+  ending: boolean;
 }
 
 export class VoiceController {
@@ -153,6 +160,7 @@ export class VoiceController {
       dropAudio: false,
       lastState: { state: "loading", detail: "connecting" },
       captionTimers: new Set(),
+      ending: false,
     };
     this.session = s;
     this.deps.onCaption?.({ type: "reset" });
@@ -189,7 +197,7 @@ export class VoiceController {
     } else {
       s.client.send({ type: "mute", muted: false });
       this.deps.onState(s.lastState.state, s.lastState.detail);
-      this.openMic(s);
+      if (!s.ending) this.openMic(s); // ending: the daemon stopped listening
     }
   }
 
@@ -290,6 +298,9 @@ export class VoiceController {
         return;
       case "speak_done":
         return;
+      case "voice_end":
+        this.endAfterPlayback(s);
+        return;
       case "user_partial":
         this.deps.onCaption?.({ type: "partial", text: msg.text });
         return;
@@ -301,6 +312,23 @@ export class VoiceController {
         if (!s.retracted.has(msg.turn_id)) this.captionAtPlayback(s, msg.text);
         return;
     }
+  }
+
+  /**
+   * The user asked Engine to end the conversation (spec voice-end-conversation): the mic closes
+   * now (the OS indicator goes off), the goodbye already queued plays out, then voice ends as if
+   * the hotkey was pressed: stop() → "idle", and the quick-voice pill hides on that.
+   */
+  private endAfterPlayback(s: Session): void {
+    if (s.ending) return;
+    s.ending = true;
+    s.capture?.stop();
+    s.capture = undefined;
+    const timers = this.deps.timers ?? realTimers;
+    const wait = Math.min(END_DRAIN_MAX_MS, Math.max(0, s.player.pendingMs?.() ?? 0) + END_DRAIN_SLACK_MS);
+    timers.set(() => {
+      if (this.isLive(s)) this.stop();
+    }, wait);
   }
 
   /** Shows a spoken sentence when its audio starts: after what is already queued in the player. */

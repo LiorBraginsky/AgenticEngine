@@ -22,6 +22,7 @@ import {
   VOICE_LANGUAGES,
   defaultStt,
   defaultTts,
+  defaultTtsLanguages,
   voiceModel,
   type VoiceLanguage,
 } from "./catalog.js";
@@ -122,8 +123,9 @@ const OLD_DEFAULT_TTS: Record<VoiceLanguage, string> = { uk: "holos-uk", en: "ko
 
 /**
  * Old shape `{ uk, en, ru }` → new `{ languages }` (the default is filled in by the schema).
- * The store always wrote all three, so a value equal to the old default was not a choice: it is
- * dropped and that language gets the universal voice. Any other value becomes an override.
+ * Every value is kept as that language's voice, and a missing language gets its old default:
+ * since 2026-12-10 those per-language voices are the defaults again (ZONOS3-Mini, the only
+ * universal voice, sounded poor in Lior's live test).
  * Anything else (new shape, mixed shape, not an object) passes through for the schema to judge.
  */
 export function migrateTts(v: unknown): unknown {
@@ -131,8 +133,9 @@ export function migrateTts(v: unknown): unknown {
   const o = v as Record<string, unknown>;
   if ("default" in o || "languages" in o || !VOICE_LANGUAGES.some((l) => l in o)) return v;
   // Other keys were stripped by the old schema, so they are dropped here too (no new failure).
+  // Since 2026-12-10 the per-language defaults are these old voices again, so every value is kept.
   const languages: Record<string, unknown> = {};
-  for (const l of VOICE_LANGUAGES) if (l in o && o[l] !== OLD_DEFAULT_TTS[l]) languages[l] = o[l];
+  for (const l of VOICE_LANGUAGES) languages[l] = l in o ? o[l] : OLD_DEFAULT_TTS[l];
   return { languages };
 }
 
@@ -160,7 +163,8 @@ const TtsVoices = z.preprocess(
           }
         })
         .default(defaultTts()),
-      languages: TtsLanguages.default({}),
+      // A new install: each language its own voice (see defaultTtsLanguages).
+      languages: TtsLanguages.default(defaultTtsLanguages()),
     })
     // Strict: a half-old object such as { default, uk } is refused, not silently stripped.
     .strict()
@@ -237,8 +241,9 @@ export const EngineSettingsSchema = z
       .default({}),
     usage: z.enum(USAGE_MODES).default("both"),
     /**
-     * Talking to Claude Code by voice (spec claude-code-headless-voice): the folder the headless
-     * session works in. null: <dataDir>/claude-workspace, created on first use.
+     * Legacy (spec claude-code-headless-voice): one folder for Claude Code. Since spec
+     * engine-master-agent projects come from the project registry and Settings has no field for
+     * it; a value still set is one more project, and the default one while set.
      */
     claudeCode: z
       .object({

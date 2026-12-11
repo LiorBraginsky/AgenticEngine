@@ -9,12 +9,14 @@ import {
   HF_HUB_REQUIREMENT,
   hfCacheRoot,
   isInstalled,
+  newlyChosenModels,
   snapshotComplete,
   repoDir,
   uvDownloader,
   VoiceModelLibrary,
   type VoiceModelDownloader,
 } from "./voice-models.js";
+import { defaultSettings } from "./schema.js";
 
 let dir: string;
 beforeEach(() => {
@@ -67,9 +69,32 @@ test("an old *.incomplete leftover does not block; a fresh one does", () => {
   expect(isInstalled(dir, { repo: "org/left" }).installed).toBe(true);
 });
 
+/** The real root files of each Hugging Face repo we fetch with include patterns (hf ls, 2026-12-10). */
+const PARAKEET_UK_ROOT_FILES = [".gitattributes", "README.md", "config.json", "generation_config.json", "model.safetensors", "processor_config.json", "tokenizer.json", "tokenizer_config.json"];
+const REAL_REPO_FILES: Record<string, readonly string[]> = {
+  "ihnatov-yuri/parakeet-tdt-0.6b-v3-uk": [...PARAKEET_UK_ROOT_FILES, "coreml/fp16/parakeet-tdt-0.6b-v3/config.json", "coreml/fp16/parakeet-tdt-0.6b-v3/parakeet_vocab.json"],
+  "nvidia/parakeet-tdt-0.6b-v3": [".gitattributes", "README.md", "config.json", "generation_config.json", "model.safetensors", "parakeet-tdt-0.6b-v3.nemo", "parakeet-tdt-0.6b-v3.q8_0.gguf", "processor_config.json", "tokenizer.json", "tokenizer_config.json"],
+  "patriotyk/HolosTTS": ["mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz"],
+};
+
+// Regression (Lior's Mac, 2026-12-10): the Ukrainian Parakeet asked for special_tokens_map.json and
+// vocab*, which that repo does not have, so every finished download reported "some model files are
+// missing". Each pattern must name a file the repo really has.
+test("every include pattern matches a file the real repo has", () => {
+  for (const m of VOICE_MODELS) {
+    if (!m.source?.include) continue;
+    const files = REAL_REPO_FILES[m.source.repo];
+    expect(files).toBeDefined();
+    const fetched = files!.filter((f) => m.source!.include!.some((g) => new RegExp(`^${g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`).test(f)));
+    expect(snapshotComplete(fetched, m.source)).toBe(true);
+    // Only the transformers/MLX files: no CoreML, .nemo or .gguf copies.
+    expect(fetched.some((f) => f.startsWith("coreml/") || f.endsWith(".nemo") || f.endsWith(".gguf"))).toBe(false);
+  }
+});
+
 test("include patterns must each match a file; a whole repo needs a weights file", () => {
   const parakeet = VOICE_MODELS.find((m) => m.id === "parakeet-tdt-0.6b-v3-uk")!.source!;
-  const all = ["config.json", "tokenizer.json", "special_tokens_map.json", "model.safetensors", "vocab.txt"];
+  const all = PARAKEET_UK_ROOT_FILES.filter((f) => !f.startsWith(".") && f !== "README.md");
   expect(snapshotComplete(all, parakeet)).toBe(true);
   expect(snapshotComplete(all.filter((f) => f !== "model.safetensors"), parakeet)).toBe(false); // stopped between files
   const holos = VOICE_MODELS.find((m) => m.id === "holos-uk")!.source!;
@@ -224,4 +249,17 @@ test("uvDownloader: a failing exit or a missing uv rejects with a short reason",
   await expect(uvDownloader({ PATH: "/usr/bin:/bin", HOME: dir }, join(dir, "no-such-uv")).download({ repo: "o/n" })).rejects.toThrow(
     "uv is not installed",
   );
+});
+
+test("newlyChosenModels: a newly chosen model plus the helpers; nothing for an unrelated save", () => {
+  const prev = defaultSettings();
+  const same = structuredClone(prev);
+  same.voice.enabled = !prev.voice.enabled;
+  same.voice.replyLanguage = "en";
+  expect(newlyChosenModels(same, prev)).toEqual([]);
+
+  const next = structuredClone(prev);
+  next.voice.stt = "whisper-large-v3-turbo";
+  next.voice.tts.languages["ru"] = "zonos3-mini";
+  expect(newlyChosenModels(next, prev)).toEqual(["whisper-large-v3-turbo", "zonos3-mini", ...VOICE_HELPERS.map((h) => h.id)]);
 });

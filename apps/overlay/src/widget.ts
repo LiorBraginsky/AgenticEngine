@@ -37,6 +37,7 @@ import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, p
 import { createLevelDriver, rafClock } from "./presence/level.js";
 import { EV_OPEN_QUICK_SETUP, renderOnboarding, type OnboardingHandle } from "./onboarding/onboarding.js";
 import { EV_USAGE_CHOSEN, parseUsage } from "./onboarding/usage.js";
+import { languageFromLocale } from "./onboarding/language.js";
 import { loadSettings } from "./settings/api.js";
 import { backoffCeilingMs } from "./ws/backoff.js";
 import { DEFAULT_USAGE } from "./settings/types.js";
@@ -402,8 +403,8 @@ function completeOnboarding(): void {
   void emit(EV_PRESENCE_PREF, presencePref);
   // Only what the user picked or changed: main owns settings writes and re-binds hotkeys.
   const r = onboarding?.result();
-  if (r !== undefined && (r.usage !== undefined || r.hotkeys !== undefined)) {
-    emitTo("main", EV_USAGE_CHOSEN, { usage: r.usage, hotkeys: r.hotkeys }).catch(() => {/* ignore */});
+  if (r !== undefined && (r.usage !== undefined || r.hotkeys !== undefined || r.language !== undefined)) {
+    emitTo("main", EV_USAGE_CHOSEN, { usage: r.usage, hotkeys: r.hotkeys, language: r.language }).catch(() => {/* ignore */});
   }
 }
 
@@ -426,8 +427,14 @@ async function loadOnboardingSettings(): Promise<void> {
     if (r.kind === "unreachable") continue;
     if (r.kind !== "ok") return;
     const { usage, hotkeys, voice } = r.view.settings;
-    // The stored main way and shortcuts; the Talk card notes when voice is off.
-    onboarding?.setSettings({ usage: parseUsage(usage) ?? DEFAULT_USAGE, voiceOn: voice.enabled, ...(hotkeys ? { hotkeys } : {}) });
+    // The stored main way and shortcuts; the Talk card notes when voice is off. The catalogue
+    // gives the language step its download size.
+    onboarding?.setSettings({
+      usage: parseUsage(usage) ?? DEFAULT_USAGE,
+      voiceOn: voice.enabled,
+      voiceModels: r.view.catalog.voiceModels,
+      ...(hotkeys ? { hotkeys } : {}),
+    });
     return;
   }
 }
@@ -435,7 +442,8 @@ async function loadOnboardingSettings(): Promise<void> {
 async function showOnboarding(): Promise<void> {
   currentMode = "onboarding";
   onboarding?.destroy();
-  onboarding = renderOnboarding(content, { presence: presencePref }, {
+  const suggestedLanguage = languageFromLocale(navigator.languages);
+  onboarding = renderOnboarding(content, { presence: presencePref, ...(suggestedLanguage ? { suggestedLanguage } : {}) }, {
     onPrefChange: (p) => {
       presencePref = p;
       presence.setPref(p);
@@ -450,6 +458,11 @@ async function showOnboarding(): Promise<void> {
       void getCurrentWindow().hide();
     },
     onRender: resizeToContent,
+    // Store the language now, not at Start: the Engine downloads its voice models on save, so
+    // they arrive while the user is still on the next steps. Start sends it again (no change).
+    onLanguage: (language) => {
+      emitTo("main", EV_USAGE_CHOSEN, { language }).catch(() => {/* ignore */});
+    },
     // Finish like Start, then main opens Settings on its quick-setup card.
     onSetupThinking: () => {
       if (currentMode !== "onboarding") return;

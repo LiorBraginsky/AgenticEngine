@@ -30,7 +30,7 @@ import { mountVoice, type MountedVoice } from "./voice/mount.js"; // voice:
 import { mountQuickVoice, type QuickVoice } from "./voice/quick-voice-mount.js";
 import { initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
 import { isContent, type RenderMode } from "./widgets/dismiss-policy.js";
-import { answerInline, outcomeInline } from "./palette/routing.js";
+import { answerInline, outcomeInline, shownInPill } from "./palette/routing.js";
 import { readAuthToken } from "./daemon-auth.js";
 import { mountPresence } from "./presence/render.js";
 import { getPresencePref, hasLocalPresence, parsePresencePref, setPresencePref, type PresencePref } from "./presence/prefs.js";
@@ -40,10 +40,13 @@ import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presenc
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 import { EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding.js";
 import { choiceFromPayload, EV_USAGE_CHOSEN, persistUsage, writeEngineUsage } from "./onboarding/usage.js";
-import { createSerial } from "./settings/api.js";
+import { createSerial, requestVoiceDownload } from "./settings/api.js";
 import { applyTheme, icon } from "./ui/ds.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
 import { readEngineAppearance, writeEnginePill } from "./appearance/engine.js";
+import { createRitualsApi } from "./rituals/api.js";
+import { createRitualsPanel } from "./rituals/panel.js";
+import { DAEMON_HTTP_BASE } from "./daemon-auth.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
 // health poll (lib.rs, single source) — independent of this webview and the
@@ -94,16 +97,23 @@ let presencePref = getPresencePref(localStorage);
 // because the presence code below reaches it (a later `let` would be in its dead zone).
 const quickRef: { current?: QuickVoice } = {};
 
-// The main window's native vibrancy is hudWindow (dark), and the quick-voice pill in this same
-// window still uses the dark-only legacy tokens. Until the pill moves to --ds-* (WP5) and the
-// window effect follows macOS appearance, pin this window dark so palette and pill match.
-// The palette itself is ready for light (gallery ?view=panel&theme=light).
-applyTheme("dark");
+// Theme: palette and pill are on --ds-* tokens, so this window takes the Appearance setting
+// (System by default = follows macOS light/dark). The local copy paints the first frame; the
+// Engine's copy and later saves arrive through applyAppearance below.
+applyTheme(getAppearance(localStorage).theme);
 // voice: set at the end of this module. While a voice session is on, the panel never hides
 // (WKWebView may pause mic capture in a hidden window); Escape ends voice first. Declared before
 // the palette, whose command list reads the voice target.
 const voiceRef: { current?: MountedVoice } = {};
+// Rituals & commitments view (spec rituals-and-commitments §7). startRitual is hoisted below.
+const ritualsApi = createRitualsApi({ fetchFn: (u, i) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: () => authToken.trim() });
+const ritualsPanel = createRitualsPanel({
+  api: ritualsApi,
+  startRitual: (runId) => void startRitual(runId),
+  copy: (text) => { navigator.clipboard.writeText(text).catch(() => {/* ignore */}); },
+});
 const palette = createPalette(getElement<HTMLElement>("palette-host"), {
+  rituals: ritualsPanel,
   onAsk: (text) => void submitText(text),
   onCommand: (id) => {
     switch (id) {
@@ -205,13 +215,14 @@ const presenceSync = new PresenceSync({
   },
 });
 
-// Onboarding's main-way step (ONB-04, widget window): store the main way and any hotkey the user
-// changed there, then let the shell re-read the hotkeys. First run may end before the daemon is
+// Onboarding's main-way and language steps (ONB-04, widget window): store the main way, any
+// hotkey the user changed there and the preferred language's voice models (the Engine downloads
+// chosen models on save), then let the shell re-read the hotkeys. First run may end before the daemon is
 // up, so persistUsage retries. A newer pick retires an older retry loop. Retries are short (persistUsage caps the wait at 4 s),
 // so a Settings save cannot realistically land between the daemon coming up and the write.
 let usageGeneration = 0;
 /** Not silent: the picks are lost (Engine refused them, or never came up). No values logged. */
-const warnNotSaved = (): void => { console.warn("onboarding: main way and shortcuts were not saved"); };
+const warnNotSaved = (): void => { console.warn("onboarding: main way, shortcuts and language were not saved"); };
 void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
   const choice = choiceFromPayload(event.payload);
   if (choice === undefined) return;
@@ -222,6 +233,13 @@ void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
       write: (c) =>
         settingsWrite(() => (generation === usageGeneration ? writeEngineUsage(settingsApi, c) : Promise.resolve("refused" as const))),
       apply: () => { invoke("apply_hotkeys").catch(() => {/* an older shell: hotkeys apply at next start */}); },
+      // The language's voice models: queued now, so voice is ready when the user first talks.
+      // Refused off macOS (no downloader) or for an unknown id: nothing to do then.
+      download: (models) => {
+        void (async () => {
+          for (const m of models) await requestVoiceDownload(settingsApi, m);
+        })();
+      },
       wait: (ms) => new Promise((r) => setTimeout(r, ms)),
     },
     choice,
@@ -433,6 +451,32 @@ function resetConversation(): void {
   connection.connect();
 }
 
+/**
+ * Start a due ritual (spec rituals-and-commitments §3): a fresh conversation whose thread id the
+ * daemon binds to the run, so the ritual guide reaches only this conversation; then the opening
+ * is sent as the user's first turn (the user pressed Start). Not while an answer is on its way.
+ */
+async function startRitual(runId: string): Promise<boolean> {
+  if (inFlight) return false;
+  // Bind first, reset after: a failed start leaves the current conversation as it was.
+  const threadId = crypto.randomUUID();
+  const opening = await ritualsApi.start(runId, threadId);
+  if (opening === undefined || inFlight) {
+    void ritualsPanel.refresh();
+    return false;
+  }
+  resetConversation();
+  currentThreadId = threadId;
+  void submitText(opening);
+  return true;
+}
+
+// While the rituals view is on screen it stays fresh (drafts land in the background).
+const RITUALS_POLL_MS = 15_000;
+setInterval(() => {
+  if (paletteVisible && palette.view() === "rituals") void ritualsPanel.refresh();
+}, RITUALS_POLL_MS);
+
 // ---------------------------------------------------------------------------
 // In-flight guard — prevents double-Enter opening a second session (6.5a)
 // ---------------------------------------------------------------------------
@@ -481,7 +525,11 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
  * settled, with that turn's show_text content (undefined for a picker, error, timeout, or a
  * guarded re-submit), so voice can speak it.
  */
-function submitText(raw: string, onSent?: (clientSessionId: string) => void): Promise<string | undefined> {
+function submitText(
+  raw: string,
+  onSent?: (clientSessionId: string) => void,
+  spoken = false,
+): Promise<string | undefined> {
   // Guard: ignore re-submit while a round-trip is in progress (6.5a).
   if (inFlight) return Promise.resolve(undefined);
   const text = raw.trim();
@@ -503,6 +551,14 @@ function submitText(raw: string, onSent?: (clientSessionId: string) => void): Pr
   const viaPalette = paletteVisible;
   let answeredInline = false;
   const route = () => ({ viaPalette, paletteVisible, widgetKind: lastRenderKind, answeredInline });
+  // A spoken turn while the quick-voice pill is up: the pill's captions are the only surface.
+  const inPill = () =>
+    shownInPill({
+      spoken,
+      // Only while voice still runs: in the pill's error linger the answer would not be spoken.
+      pillVisible: quickRef.current?.isPill === true && voiceRef.current?.active === true,
+      widgetKind: lastRenderKind,
+    });
   // Asked from the palette: the prompt and thinking state show inline there right away, so a
   // failure before the session starts (daemon down) still has a place to show.
   if (viaPalette) palette.requestStarted(text);
@@ -533,6 +589,7 @@ function submitText(raw: string, onSent?: (clientSessionId: string) => void): Pr
           return;
         }
       }
+      if (inPill()) return; // the pill speaks it and shows it as captions
       onShowText(content);
     },
     onShowApp: (app) => {
@@ -544,6 +601,8 @@ function submitText(raw: string, onSent?: (clientSessionId: string) => void): Pr
       palettePresenceEvent({ type: "request-sent" });
       // Asked from the palette: the thinking state and the answer show inline there.
       if (viaPalette) return;
+      // A spoken turn in the pill: its captions say what Engine does, no thinking card under it.
+      if (inPill()) return;
       // Chunk 3: show the thinking loader in the widget zone immediately after
       // session_start is sent — before any content arrives.
       // Loader is "until-replaced" (not timed) — it is replaced by the first
@@ -781,7 +840,7 @@ voiceRef.current = mountVoice({
     while (inFlight && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
     if (inFlight) return undefined;
     input.value = text;
-    return submitText(text, onSent);
+    return submitText(text, onSent, true);
   },
   onStateChange: (state, detail, active) => quickRef.current?.voiceState(state, detail, active),
   onCaption: (ev) => quickRef.current?.caption(ev),
@@ -794,6 +853,7 @@ let appearanceGen = 0;
 const applyAppearance = (a: AppearancePref): void => {
   appearanceGen += 1;
   appearance = setAppearance(localStorage, a);
+  applyTheme(appearance.theme);
 };
 {
   const gen = appearanceGen;

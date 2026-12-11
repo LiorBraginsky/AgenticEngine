@@ -821,6 +821,10 @@ describe("VoiceSession: Claude Code as Engine's tool (spec engine-claude-code-to
     session.handleText(JSON.stringify({ type: "speak", turn_id: turn.turn_id, text: "Yes, do it." }));
     await flush();
     expect(worker.ttsTexts).toEqual([]);
+    // Any announcement (speak first, a report) is refused too while the answer is pending.
+    expect(session.announce("Standup in five minutes.", { polite: true })).toEqual({ spoken: false, reason: "Engine is asking the user a question" });
+    expect(session.announce("Report.")).toEqual({ spoken: false, reason: "Engine is asking the user a question" });
+    expect(worker.ttsTexts).toEqual([]);
     expect(session.turnTaker?.state).toBe("listening");
     waiting = false;
     mic(9000, 20);

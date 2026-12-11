@@ -291,8 +291,9 @@ export class VoiceSession {
     if (opts.requireUnmuted && this.muted) return { spoken: false, reason: "muted" };
     if (opts.polite && (this.speech || this.link || this.taker.state !== "listening")) return { spoken: false, reason: ANNOUNCE_BUSY };
     const current = this.speech;
-    if (!opts.exclusive && current?.exclusive && !current.cancelled) {
-      // A question is being asked (voice approvals): nothing else is spoken over or into it.
+    if (!opts.exclusive && ((current?.exclusive && !current.cancelled) || this.deps.bridge?.questionWaiting?.())) {
+      // A question is being asked or waits for its spoken yes/no (voice approvals): nothing else
+      // is said, or the user's reply to it would be taken as the answer (as startJob does).
       return { spoken: false, reason: "Engine is asking the user a question" };
     }
     if (!opts.exclusive && current && current.turnId.startsWith(BRIDGE_SPEECH_PREFIX) && !current.cancelled && current.langFromText === undefined) {

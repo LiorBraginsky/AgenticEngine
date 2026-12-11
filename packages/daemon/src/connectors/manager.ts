@@ -28,7 +28,7 @@ import { z } from "zod";
 import { parseBaseUrl } from "../models/config.js";
 import { ConnectorOAuthProvider, OAUTH_CALLBACK_PATH, PendingOAuthFlows, backgroundAuthProvider } from "./oauth.js";
 import { oauthAccount } from "./secrets.js";
-import { CUT_MARK, MAX_LINE_CHARS, redact } from "../log-guard.js";
+import { CUT_MARK, MAX_LINE_CHARS, readAhead, redact } from "../log-guard.js";
 import { PendingApprovals, type PendingApproval } from "./approvals.js";
 import type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
 import type { ConnectorStore } from "./store.js";
@@ -209,8 +209,9 @@ export function stderrLines(log: (line: string) => void): { push(chunk: string):
         buf = buf.slice(nl + 1);
       }
       // A server that never ends its line must not grow the buffer without bound: the line is
-      // logged cut (redact cuts where nothing is half-read) and its remainder is not logged.
-      if (buf.length > MAX_LINE_CHARS) {
+      // logged cut (see `redact`) and its remainder is not logged.
+      // Flushed only once the text after the 64 KB cut is here too, so the cut can check itself.
+      if (buf.length > MAX_LINE_CHARS + readAhead()) {
         emit(buf);
         buf = "";
         skipLine = true;

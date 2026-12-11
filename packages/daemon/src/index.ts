@@ -823,12 +823,13 @@ if (import.meta.main && Bun.argv.includes(APPROVE_SERVER_FLAG)) {
   }
   const port = parseDaemonPort(Bun.env.AGENTIC_DAEMON_PORT) ?? DAEMON_PORT;
   const server = startDaemon(port, undefined, undefined, undefined, { settings, bootLayer });
-  console.log(`[daemon] listening on ws://${server.hostname}:${server.port}`);
-
   // Bundled in the Mac app as a sidecar: end with the app (see lifecycle.ts).
   const shutdown = makeShutdown({ stop: () => server.stop(true), exit: (code) => process.exit(code) });
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
   process.on("SIGINT", () => void shutdown("SIGINT"));
+  // Printed only once the signal handlers are in place: whoever waits for this line (the app,
+  // the tests) may send SIGTERM the moment it appears, and that must be a clean shutdown.
+  console.log(`[daemon] listening on ws://${server.hostname}:${server.port}`);
   const parentPid = parseParentPid(Bun.env.AGENTIC_PARENT_PID);
   if (parentPid !== null) watchParent({ parentPid, onGone: () => void shutdown("the app is gone") });
 }

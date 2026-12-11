@@ -402,6 +402,29 @@ test("shortReason: a registered value with spaces is never half-read at the 16 K
   }
 });
 
+test("shortReason: a URL's password at the 16 KB edge behind whitespace is not kept", () => {
+  const url = "https://deploy:Zq7mK2pX9vB4nL8wT3rY@git.example.test/repo.git";
+  for (let at = 0; at <= url.length; at++) {
+    expect(shortReason(new Error("\n".repeat(16_384 - at - 1) + " " + url + " more"))).not.toContain("Zq7mK2pX");
+  }
+});
+
+test("stderrLines: a registered value with spaces split by the endless-line flush is not half-read", () => {
+  const secret = "correct-horse battery-staple and-some-more-words";
+  registerSecret(secret);
+  const pem = "-----BEGIN PRIVATE KEY-----" + "A".repeat(64 * 1024 - 60) + "-----END PRIVATE KEY-----";
+  for (let split = 1; split < secret.length; split += 3) {
+    const got: string[] = [];
+    const l = stderrLines((line) => got.push(line));
+    const line = pem.slice(0, 64 * 1024 - split - 30) + "-----END PRIVATE KEY----- " + secret + " tail ".repeat(3000);
+    l.push(line.slice(0, 64 * 1024 + 5));
+    l.push(line.slice(64 * 1024 + 5) + "\nnext\n");
+    expect(got.join("\n")).not.toContain("correct-horse");
+    expect(got.join("\n")).not.toContain("battery-staple");
+    expect(got.at(-1)).toBe("next");
+  }
+});
+
 test("shortReason: a message that is only an unreadable blob falls back to a plain reason", () => {
   expect(shortReason(new Error(" ".repeat(20_000)))).toBe("connection failed");
   expect(shortReason(new Error(""))).toBe("connection failed");

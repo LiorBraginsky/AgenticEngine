@@ -247,8 +247,43 @@ describe("redact: long and hostile input", () => {
     expect(redact("x eyJ" + "h".repeat(20) + "." + "p".repeat(40))).toBe(`x ${REDACTED}`);
   });
 
+  test("a cut anywhere inside a URL's user:password keeps none of it", () => {
+    for (const url of [
+      "https://deploy:Zq7mK2pX9vB4nL8wT3rY@git.example.test/repo.git",
+      "postgres://app:Zq7mK2pX%40nL8wT3rYpL0@db.example.test/x",
+      "https://Zq7mK2pX9vB4nL8wT3rY:x-oauth-basic@git.example.test/r",
+    ]) {
+      for (let at = 0; at <= url.length; at++) {
+        const cap = 3000;
+        const out = redact("x".repeat(cap - at - 1) + " " + url + " and the rest of a long line ".repeat(200), cap);
+        expect(out).not.toContain("Zq7mK2pX");
+        expect(out).not.toContain("nL8wT3rY");
+      }
+    }
+  });
+
+  test("a cut right after the digits of a value does not turn it into a plain number", () => {
+    for (const line of [["BOT_TOKEN", "7312345678:" + "AAH".repeat(10)].join("="), ["password", "12345678901234567890!abcdef"].join(": ")]) {
+      for (let at = 0; at <= line.length; at++) {
+        const out = redact("x".repeat(3000 - at - 1) + " " + line + " and the rest of a long line ".repeat(200), 3000);
+        expect(out).not.toContain("7312345678");
+        expect(out).not.toContain("1234567890");
+      }
+    }
+  });
+
+  test("many registered values that chain into each other do not slow the cut down", () => {
+    const words = Array.from({ length: 2001 }, (_, i) => `w${String(i).padStart(5, "0")}chainpart`);
+    for (let i = 0; i < 2000; i++) registerSecret(words[i]! + words[i + 1]!, { remote: true });
+    const text = "y ".repeat(20_000) + words.join("") + " tail ".repeat(5000);
+    const started = performance.now();
+    const out = redact(text);
+    expect(performance.now() - started).toBeLessThan(1000); // the looping cut took 200 ms to seconds; this takes about 20
+    expect(out).not.toContain("chainpart");
+  });
+
   test("a token longer than the look-ahead that is still going at the cut is dropped whole", () => {
-    const jwt = "eyJ" + "a".repeat(3000) + "." + "b".repeat(3000) + "." + "c".repeat(3000);
+    const jwt = "eyJ" + "a".repeat(200) + "." + "b".repeat(6000) + "." + "c".repeat(3000);
     const out = redact("y ".repeat((MAX_LINE_CHARS - 100) / 2) + jwt);
     expect(out).not.toContain("eyJ");
     expect(out).toEndWith(" …[cut]");

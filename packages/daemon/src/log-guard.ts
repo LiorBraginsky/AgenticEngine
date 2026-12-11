@@ -17,7 +17,7 @@
  * ends at the first quote, escaped or not.
  * Other limits: a sender that splits, encodes or re-cases a secret to dodge the shapes is not
  * caught (it could send the secret over the network anyway); console.dir/table are not patched
- * (the daemon does not use them). A line longer than 64 KB is cut. A JWT or other shape token longer than 4 KB that the cut lands in keeps its first part (a registered value never does).
+ * (the daemon does not use them). Only the first 64 KB of a line are read and kept (see `redact` for how the cut avoids a half-read secret).
  * `installCrashHandlers` sends an uncaught error through the same redactor before the exit.
  *
  * Size cap: the app shell opens daemon.log in append mode and says so with
@@ -181,7 +181,7 @@ const PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   ],
 ];
 
-/** A longer line is cut (before redaction, see `safeCut`) with this marker. */
+/** A longer line is cut (see `redact`) with this marker. */
 export const MAX_LINE_CHARS = 64 * 1024;
 export const CUT_MARK = " …[cut]";
 
@@ -195,72 +195,36 @@ function redactAll(text: string): string {
   return out;
 }
 
-/** How far back a cut moves to reach the start of a token; a longer unbroken run is a blob. */
-const MAX_WORD_BACK = 4096;
-/** Wider and wider alphabets a token can be made of. */
-const TOKEN_CLASSES = [
-  /[A-Za-z0-9_-]/, // every prefix token (sk-…, ghp_…)
-  /[A-Za-z0-9_.-]/, // plus the dots of a JWT
-  /[A-Za-z0-9_.+/=~-]/, // plus what base64 and bearer tokens use
-] as const;
+/** How far past a cut the text is read to see whether the cut went through a secret. */
+const MIN_READ_AHEAD = 4096;
+const MAX_READ_AHEAD = 256 * 1024;
 
-/**
- * The start of the token that position `cut` falls inside, or `cut` itself when it falls
- * between two tokens. Tried with each alphabet in turn, keeping the earliest start found. A run
- * longer than 4 KB in an alphabet is a blob, not a token: that alphabet moves nothing.
- */
-function tokenStart(text: string, cut: number): number {
-  const widest = TOKEN_CLASSES[2];
-  if (cut <= 0 || cut >= text.length || !widest.test(text.charAt(cut - 1)) || !widest.test(text.charAt(cut))) return cut;
-  const floor = Math.max(0, cut - MAX_WORD_BACK);
-  let start = cut;
-  for (const cls of TOKEN_CLASSES) {
-    let at = start;
-    while (at > floor && cls.test(text.charAt(at - 1))) at--;
-    if (cut - at >= MAX_WORD_BACK) break; // a blob in this alphabet (and in every wider one)
-    start = at;
-  }
-  return start;
-}
-
-/**
- * Where to cut `text` (longer than `max`) so that nothing is half-read: at most `max`, never
- * inside a registered value (whatever it contains, spaces included), and at the start of the
- * token the cut would land in. The cut is chosen in the text as it came, before anything is
- * replaced, so redactions that shrink or grow the text cannot move a secret across it.
- */
-function safeCut(text: string, max: number): number {
-  let cut = max;
-  // Each step only moves the cut back, and a step can expose what another one guards against
-  // (the start of a token can lie inside a registered value), so repeat until nothing moves.
-  for (let moved = true; moved; ) {
-    moved = false;
-    for (const s of knownSorted) {
-      // an occurrence that starts before the cut and ends after it
-      const from = Math.max(0, cut - s.length + 1);
-      const at = text.slice(from, cut + s.length - 1).indexOf(s);
-      if (at >= 0) {
-        cut = from + at;
-        moved = true;
-      }
-    }
-    const start = tokenStart(text, cut);
-    if (start < cut) {
-      cut = start;
-      moved = true;
-    }
-  }
-  return cut;
+/** Read-ahead for a cut: longer than the longest registered value, so none is seen only in part. */
+export function readAhead(): number {
+  return Math.min(MAX_READ_AHEAD, Math.max(MIN_READ_AHEAD, (knownSorted[0]?.length ?? 0) + 1));
 }
 
 /**
  * `text` with every registered secret and every secret-shaped part replaced by "[redacted]".
- * A text longer than `maxChars` is cut first, at a point where nothing is half-read (see
- * `safeCut`), and what is kept is redacted whole; the rest is dropped, never passed through.
+ *
+ * A text longer than `maxChars` is cut, and the cut checks itself instead of guessing where a
+ * secret may start: the first `maxChars` are redacted once alone and once together with the
+ * text that follows them (`readAhead`), and only what both results agree on is kept. Where the
+ * cut went through a secret (a registered value, a token, a URL's user:password before its "@",
+ * a value whose first digits alone look like a plain number), the wider reading replaces it and
+ * the two results part ways right there. The limit is on what is read; "[redacted]" in place of
+ * shorter values can make the result a little longer.
+ * Not covered: a shape token longer than the read-ahead (4 KB) whose end is needed to recognise
+ * it, and a registered value longer than 256 KB.
  */
 export function redact(text: string, maxChars: number = MAX_LINE_CHARS): string {
   if (text.length <= maxChars) return redactAll(text);
-  return redactAll(text.slice(0, safeCut(text, maxChars))) + CUT_MARK;
+  const alone = redactAll(text.slice(0, maxChars));
+  const wider = redactAll(text.slice(0, maxChars + readAhead()));
+  let same = 0;
+  const limit = Math.min(alone.length, wider.length);
+  while (same < limit && alone.charCodeAt(same) === wider.charCodeAt(same)) same++;
+  return alone.slice(0, same) + CUT_MARK;
 }
 
 /** 10 MB of daemon.log, plus the same again as daemon.log.1. */

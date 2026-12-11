@@ -13,7 +13,7 @@
  */
 import { HOTKEY_IDS } from "../hotkeys/notes.js";
 import { backoffCeilingMs } from "../ws/backoff.js";
-import { loadSettings, saveSettings, type SettingsApiDeps } from "../settings/api.js";
+import { updateSettings, type SettingsApiDeps } from "../settings/api.js";
 import { DEFAULT_HOTKEYS, MAIN_WAYS, USAGE_MODES, type EngineSettings, type HotkeyId, type MainWay, type UsageMode, type VoiceLanguage } from "../settings/types.js";
 import { packDownloads, parseVoiceLanguage, withLanguage } from "./language.js";
 
@@ -160,14 +160,14 @@ export type WriteOutcome = "ok" | "unreachable" | "refused";
 
 /** Read, change only the main way, hotkeys, voice on and the language's voice models, write back. */
 export async function writeEngineUsage(api: SettingsApiDeps, choice: UsageChoice): Promise<WriteOutcome> {
-  const r = await loadSettings(api);
-  if (r.kind !== "ok") return r.kind === "unreachable" ? "unreachable" : "refused";
-  const cur = r.view.settings;
-  const next = withChoice(cur, choice);
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-  if (next.usage === cur.usage && same(next.voice, cur.voice) && same(next.hotkeys, cur.hotkeys)) return "ok";
-  const saved = await saveSettings(api, next);
-  return saved.kind === "ok" ? "ok" : saved.kind === "unreachable" ? "unreachable" : "refused";
+  const saved = await updateSettings(api, ({ settings: cur }) => {
+    const next = withChoice(cur, choice);
+    return next.usage === cur.usage && same(next.voice, cur.voice) && same(next.hotkeys, cur.hotkeys) ? null : next;
+  });
+  if (saved.kind === "ok" || saved.kind === "unchanged") return "ok";
+  // A conflict that outlasted the retries means other writers are busy right now: worth another go.
+  return saved.kind === "unreachable" || saved.kind === "conflict" ? "unreachable" : "refused";
 }
 
 export interface PersistUsageDeps {

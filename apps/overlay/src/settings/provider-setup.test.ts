@@ -1,7 +1,7 @@
 /** Quick setup card: DOM tests (happy-dom) against a scripted fake engine. */
 import { afterEach, expect, test } from "bun:test";
 import type { SettingsApiDeps } from "./api.js";
-import { sampleView } from "./fixtures.test-util.js";
+import { revisioned, sampleView } from "./fixtures.test-util.js";
 import { CHATGPT_SIGN_IN, LOCAL_SUGGESTED_PULL, currentChoice, mountProviderSetup, rolesFor, type ProviderSetup, type SetupResult } from "./provider-setup.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 
@@ -321,4 +321,28 @@ test("a saved key shows no paste field until 'Use a different key'; then one fie
   expect(host.querySelector('[name="setup-key"]')).not.toBeNull();
   expect(host.querySelector('[data-action="use-saved-key"]')).toBeNull();
   expect(host.querySelectorAll('[data-action="save-key"]').length).toBe(1);
+});
+
+test("a setting changed elsewhere between the card's read and its write is kept (stale write refused, redone)", async () => {
+  const e = revisioned();
+  const base = e.fetchFn;
+  const fetchFn: SettingsApiDeps["fetchFn"] = (url, init) =>
+    new URL(url).pathname === "/settings/local-models"
+      ? Promise.resolve(json(200, { reachable: true, models: ["qwen3:8b"] }))
+      : base(url, init);
+  const done = mount({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 });
+  await click('[data-choice="local"]');
+  let once = true;
+  e.hooks.beforePut = () => {
+    if (!once) return;
+    once = false;
+    e.set({ ...e.get(), presence: { ...e.get().presence, mode: "voice-only" } });
+  };
+  await click('[data-action="use-local"]');
+  await flush();
+  expect(e.puts.map((p) => p.status)).toEqual([412, 200]);
+  expect(e.get().models.brain).toBe("openai-compat:qwen3:8b@ollama");
+  expect(e.get().agent).toBe("llm");
+  expect(e.get().presence.mode).toBe("voice-only");
+  expect(done).toEqual([{ choice: "local", brain: "openai-compat:qwen3:8b@ollama", restartRequired: false }]);
 });

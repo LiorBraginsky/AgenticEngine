@@ -100,7 +100,7 @@ export async function handleSettingsHttp(req: Request, port: number, deps: Setti
       headers: {
         ...cors,
         "access-control-allow-methods": "GET, PUT, POST, OPTIONS",
-        "access-control-allow-headers": "authorization, content-type",
+        "access-control-allow-headers": "authorization, content-type, if-match",
         "access-control-max-age": "600",
       },
     });
@@ -289,13 +289,18 @@ async function route(req: Request, deps: SettingsHttpDeps): Promise<Response> {
   if (!deps.tokenStore.verify(req.headers.get("authorization"))) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (req.method === "GET") return Response.json(view(deps));
+  if (req.method === "GET") return viewResponse(deps);
   if (req.method === "PUT") {
     const read = await readJson(req);
     if (!read.ok) return read.res;
-    const r = deps.settings.save(read.body);
+    // Optional: a writer that sends the revision it read is refused when its copy is stale
+    // (the check lives inside save(), in one step with the write). Without the header the
+    // write is accepted as before.
+    const ifRevision = parseIfMatch(req.headers.get("if-match"));
+    const r = deps.settings.save(read.body, ifRevision === undefined ? {} : { ifRevision });
+    if (!r.ok && r.conflict) return viewResponse(deps, 412, { error: "conflict" });
     if (!r.ok) return Response.json({ error: "invalid", issues: r.issues }, { status: 400 });
-    return Response.json(view(deps));
+    return viewResponse(deps);
   }
   return Response.json({ error: "method_not_allowed" }, { status: 405 });
 }
@@ -317,6 +322,22 @@ function keysFor(s: EngineSettings): { name: ApiKeyName; label: string; provider
   return keys;
 }
 
+/** `If-Match: "a", W/"b"` → ["a", "b"]; quotes and the weak prefix are optional. Undefined when absent or empty. */
+export function parseIfMatch(header: string | null): string[] | undefined {
+  if (header === null) return undefined;
+  const tags = header
+    .split(",")
+    .map((t) => t.trim().replace(/^W\//, "").replace(/^"(.*)"$/, "$1"))
+    .filter((t) => t !== "");
+  return tags.length === 0 ? undefined : tags;
+}
+
+/** The settings view as a reply; its revision is also the ETag. */
+function viewResponse(deps: SettingsHttpDeps, status = 200, extra: Record<string, unknown> = {}): Response {
+  const v = view(deps);
+  return Response.json({ ...extra, ...v }, { status, headers: { etag: `"${v.revision}"` } });
+}
+
 function view(deps: SettingsHttpDeps) {
   const settings = deps.settings.get();
   // Names the environment overrides do not change what runs, so they never need a restart.
@@ -325,6 +346,8 @@ function view(deps: SettingsHttpDeps) {
   const notApplied = effective(settings) !== effective(deps.appliedSettings());
   return {
     settings,
+    /** Names this settings content; send it back as If-Match on PUT /settings to refuse a stale write. */
+    revision: deps.settings.revision(),
     status: {
       loadError: deps.settings.loadError,
       /** Saved settings the running engine does not use yet (they normally apply at once). */

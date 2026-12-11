@@ -128,6 +128,11 @@ export interface RunningRole {
 
 export interface SettingsView {
   settings: EngineSettings;
+  /**
+   * Names this settings content (not the schema's `settings.version`). Sent back as If-Match
+   * so the Engine refuses a write made from a stale copy. An older Engine sends none.
+   */
+  revision?: string;
   status: {
     loadError: string | null;
     restartRequired: boolean;

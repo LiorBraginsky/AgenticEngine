@@ -12,7 +12,7 @@
  *     local choice, the local choice is pushed (migration), not overwritten;
  *   - an Engine value the overlay doesn't know is ignored, never coerced to the default.
  */
-import { loadSettings, saveSettings, type SettingsApiDeps } from "../settings/api.js";
+import { loadSettings, updateSettings, type SettingsApiDeps } from "../settings/api.js";
 import { DEFAULT_PRESENCE, parsePresencePrefStrict, type PresencePref } from "./prefs.js";
 
 export function samePresence(a: PresencePref, b: PresencePref): boolean {
@@ -30,12 +30,12 @@ export async function readEnginePresence(api: SettingsApiDeps): Promise<Presence
  * settings, replace only `presence`, write back. Returns whether the Engine has it.
  */
 export async function writeEnginePresence(api: SettingsApiDeps, pref: PresencePref): Promise<boolean> {
-  const r = await loadSettings(api);
-  if (r.kind !== "ok") return false;
-  const current = parsePresencePrefStrict(r.view.settings.presence);
-  if (current !== undefined && samePresence(current, pref)) return true;
-  const saved = await saveSettings(api, { ...r.view.settings, presence: { mode: pref.mode, character: pref.character } });
-  return saved.kind === "ok";
+  const saved = await updateSettings(api, ({ settings }) => {
+    const current = parsePresencePrefStrict(settings.presence);
+    if (current !== undefined && samePresence(current, pref)) return null;
+    return { ...settings, presence: { mode: pref.mode, character: pref.character } };
+  });
+  return saved.kind === "ok" || saved.kind === "unchanged";
 }
 
 export interface PresenceSyncDeps {

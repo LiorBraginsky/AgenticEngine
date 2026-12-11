@@ -50,3 +50,30 @@ export function sampleView(): SettingsView {
     },
   };
 }
+
+/** A fake Engine that keeps a revision per content and honours If-Match, like the real one. */
+export function revisioned(start = sampleView()) {
+  let settings = start.settings;
+  const rev = (): string => {
+    let h = 5381;
+    for (const ch of JSON.stringify(settings)) h = (h * 33 + ch.charCodeAt(0)) >>> 0;
+    return `r${h.toString(16)}`;
+  };
+  const puts: { ifMatch: string | undefined; status: number }[] = [];
+  /** Runs just before each PUT is judged: lets a test slip another writer's change in. */
+  const hooks: { beforePut?: () => void } = {};
+  const fetchFn = (_url: string, init?: RequestInit): Promise<Response> => {
+    const view = () => ({ ...start, settings, revision: rev() });
+    if (init?.method !== "PUT" || init.body == null) return Promise.resolve(new Response(JSON.stringify(view()), { status: 200 }));
+    hooks.beforePut?.();
+    const ifMatch = (init.headers as Record<string, string>)["if-match"];
+    if (ifMatch !== undefined && ifMatch !== `"${rev()}"`) {
+      puts.push({ ifMatch, status: 412 });
+      return Promise.resolve(new Response(JSON.stringify({ error: "conflict", ...view() }), { status: 412 }));
+    }
+    settings = JSON.parse(String(init.body)) as typeof settings;
+    puts.push({ ifMatch, status: 200 });
+    return Promise.resolve(new Response(JSON.stringify(view()), { status: 200 }));
+  };
+  return { fetchFn, puts, hooks, get: () => settings, set: (s: typeof settings) => { settings = s; }, rev };
+}

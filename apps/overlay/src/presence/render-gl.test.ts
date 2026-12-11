@@ -3,7 +3,7 @@
  * same-look setPref, and comes back after the GPU drops the context.
  */
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { mountPresence } from "./render.js";
+import { mountPresence, type PresenceHandle } from "./render.js";
 
 class FakeGl {
   VERTEX_SHADER = 1; FRAGMENT_SHADER = 2; COMPILE_STATUS = 3; LINK_STATUS = 4;
@@ -50,14 +50,17 @@ afterEach(() => {
   delete (window.HTMLCanvasElement.prototype as { clientWidth?: number }).clientWidth;
   delete (window.HTMLCanvasElement.prototype as { clientHeight?: number }).clientHeight;
   frames = new Map();
+  for (const h of live.splice(0)) h.destroy();
   document.body.replaceChildren();
 });
 
 const ORB = { mode: "orb", character: "ember" } as const;
+const live: PresenceHandle[] = [];
 const mount = () => {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const h = mountPresence(host, ORB);
+  live.push(h); // destroyed in afterEach even when an expect fails first (real timers)
   // The GPU canvas is in place; has-gl (CSS orb steps aside) follows its first frame.
   const gpu = () => host.querySelector(".presence-orb canvas.presence-orb-gl");
   return { host, h, gpu };
@@ -219,9 +222,11 @@ test("a WebView that can't build the GPU orb at all gives up after GL_MAX_FAILS 
       now += 61_000; // past the longest back-off every time
       t.h.update({ state: "listening", label: "", elapsedMs: 0 });
       t.h.setLevel(0.5);
-      t.h.wake();
     }
     expect(attempts).toBe(8); // not one a minute for as long as Engine runs
+    t.h.wake(); // the user shows the window: one more try, not a fresh run of 8
+    t.h.wake();
+    expect(attempts).toBe(9);
     expect(t.gpu()).toBeNull();
     expect(t.host.querySelector(".presence-orb")).not.toBeNull();
     t.h.destroy();
@@ -265,7 +270,7 @@ test("wake retries a due GPU orb at once (the pill was just shown)", () => {
   }
 });
 
-test("an orb lost before its first frame keeps doubling the wait: no create-and-lose loop", () => {
+test("an orb lost before its first frame backs off and counts toward the limit: no create-and-lose loop", () => {
   let now = 500_000;
   const clock = spyOn(Date, "now").mockImplementation(() => now);
   try {
@@ -277,7 +282,7 @@ test("an orb lost before its first frame keeps doubling the wait: no create-and-
       now += 1_100;
       t.h.update({ state: "listening", label: "", elapsedMs: 0 });
     }
-    // Each never-drawn orb doubles the wait (only a drawn frame resets it), so ~44 s of losses
+    // Each never-drawn orb doubles the wait and counts as a failure, so ~44 s of losses
     // cost a handful of contexts, not one a second.
     expect(builds).toBeLessThanOrEqual(5);
     t.h.destroy();

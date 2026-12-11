@@ -186,8 +186,8 @@ export function mountPresence(
   let retryAt = 0; // no GPU attempt before this time
   let retryWait = GL_RETRY_MIN_MS;
   let glFails = 0; // failed attempts in a row
-  let noGl = false;
-  let nextLevelRetry = 0; // too many failures: stay on the CSS orb
+  let noGl = false; // too many failures: stay on the CSS orb (until shown again or a new look)
+  let nextLevelRetry = 0; // per-frame levels look for a GPU retry at most this often
   const backOff = (): void => {
     retryAt = clock() + retryWait;
     retryWait = Math.min(GL_RETRY_MAX_MS, retryWait * 2);
@@ -197,22 +197,25 @@ export function mountPresence(
   const fail = (): void => {
     glFails++;
     if (glFails >= GL_MAX_FAILS) noGl = true;
-    else backOff();
+    backOff();
   };
   /** Puts the GPU orb on the current CSS orb (kept as is, so its animation doesn't restart). */
   const tryGl = (orb: HTMLElement): void => {
     if (noGl || prefersReducedMotion()) return;
+    let drawn = false;
     orbGl = upgradeOrb(
       orb,
       lastState,
       () => {
+        drawn = true;
         glFails = 0; // a frame on screen: the next loss starts the back-off from the shortest wait
         retryAt = 0;
         retryWait = GL_RETRY_MIN_MS;
       },
       () => {
         orbGl = null; // stopped on its own: the CSS orb shows; retryGl() tries again later
-        backOff(); // the wait doubles unless a frame was drawn (which reset it)
+        if (drawn) backOff();
+        else fail(); // lost before any frame: counts toward the limit
       },
     );
     if (orbGl === null) fail();
@@ -274,7 +277,8 @@ export function mountPresence(
     }
     retryGl();
     orbGl?.setState(view.state);
-    orbGl?.wake(); // a strip shown with this update draws now, not after the hidden poll
+    // A strip shown with this update draws now, not after the hidden poll; a hidden one waits.
+    if (orbGl !== null && el.closest("[hidden]") === null && el.checkVisibility?.() !== false) orbGl.wake();
     label.textContent = view.label;
     el.classList.toggle("has-label", view.label !== "");
   };
@@ -322,6 +326,12 @@ export function mountPresence(
   }
   const wake = (): void => {
     if (destroyed) return;
+    // Shown by the user (palette, pill): a presence that gave up gets one more try once its
+    // back-off is due, so a GPU that recovered (or a window hidden through its tries) comes back.
+    if (noGl) {
+      noGl = false;
+      glFails = GL_MAX_FAILS - 1;
+    }
     retryGl();
     orbGl?.wake();
   };

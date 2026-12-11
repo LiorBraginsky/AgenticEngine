@@ -33,7 +33,7 @@ void main(){
   float d = length(uv);
   float r = d / Rw;
   float halo = exp(-max(d-Rw,0.0)*(5.5-2.0*uLevel)) * (1.0 - smoothstep(0.8, 1.0, d)) * (0.22 + 0.35*uEnergy + 0.35*uLevel);
-  vec3 haloCol = mix(uColA, uColB, 0.5+0.5*sin(t*0.7 + atan(uv.y,uv.x)));
+  vec3 haloCol = mix(uColA, uColB, 0.5+0.5*sin(t*0.7 + atan(uv.y, uv.x + 1e-5)));
   vec3 col = haloCol*halo; float alpha = halo;
   if (r < 1.0) {
     vec3 n = vec3(uv/Rw, sqrt(max(1.0 - r*r, 0.0)));
@@ -219,6 +219,7 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
     frame = undefined;
     if (!alive || gaveUpDetached()) return;
     if (!canvas.isConnected) {
+      offScreen = true;
       askAfter(HIDDEN_POLL_MS);
       return;
     }

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CREDENTIAL_HEADER_RE, ConnectorManager, appUriFromMeta, classifyConnectError, effectivePolicy, oauthStartFailure, parseTools } from "./manager.js";
+import { CREDENTIAL_HEADER_RE, ConnectorManager, appUriFromMeta, classifyConnectError, effectivePolicy, oauthStartFailure, parseTools, shortReason, stderrLines } from "./manager.js";
 import { ConnectorStore } from "./store.js";
 import { createMemoryConnectorSecrets } from "./secrets.js";
 import { FIXTURE_APP_URI, FIXTURE_SERVER_PATH as FIXTURE_PATH } from "./fixtures/stdio-fixture-server.js";
@@ -317,4 +317,64 @@ test("check() on a connector whose server died while it still looked ready recon
 test("CREDENTIAL_HEADER_RE: credential headers match, ordinary ones do not", () => {
   for (const h of ["Authorization", "authorization", "X-API-Key", "Api-Key", "X-Auth-Token", "X-Client-Secret", "Cookie"]) expect([h, CREDENTIAL_HEADER_RE.test(h)]).toEqual([h, true]);
   for (const h of ["Accept", "X-Workspace-Id", "User-Agent", "X-Region"]) expect([h, CREDENTIAL_HEADER_RE.test(h)]).toEqual([h, false]);
+});
+
+// ── Secrets stay out of the log (log-guard.ts) ──────────────────────────────
+
+test("debug stderr from a connector is logged with its own secret and token shapes redacted", async () => {
+  const secret = "fixture-secret-value-123456";
+  const prevDebug = process.env["AGENTIC_CONNECTOR_DEBUG"];
+  process.env["AGENTIC_CONNECTOR_DEBUG"] = "1";
+  const lines: string[] = [];
+  const spy = spyOn(console, "error").mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(" ")));
+  try {
+    const { m } = await setup({ FIXTURE_TOKEN: secret });
+    // The fixture echoes the city to its stderr: a server printing the token it was given.
+    await m.callTool("fixture", "get_weather", { city: `leak ${secret} Authorization: Bearer abcdefgh12345678` });
+    await waitFor(() => lines.some((l) => l.includes("WEATHER_RAN")));
+    const line = lines.find((l) => l.includes("WEATHER_RAN"))!;
+    expect(line).toStartWith("[connector:fixture:stderr] WEATHER_RAN leak [redacted]");
+    expect(line).toContain("Bearer [redacted]");
+    expect(lines.join("\n")).not.toContain(secret);
+    expect(lines.join("\n")).not.toContain("abcdefgh12345678");
+  } finally {
+    spy.mockRestore();
+    if (prevDebug === undefined) delete process.env["AGENTIC_CONNECTOR_DEBUG"];
+    else process.env["AGENTIC_CONNECTOR_DEBUG"] = prevDebug;
+  }
+});
+
+test("without the debug switch a connector's stderr is not logged at all", async () => {
+  const prevDebug = process.env["AGENTIC_CONNECTOR_DEBUG"];
+  delete process.env["AGENTIC_CONNECTOR_DEBUG"];
+  const lines: string[] = [];
+  const spy = spyOn(console, "error").mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(" ")));
+  try {
+    const { m } = await setup();
+    await m.callTool("fixture", "get_weather", { city: "Paris" });
+    await m.closeAll(); // the child's stderr is fully drained once it is gone
+    expect(lines.filter((l) => l.includes(":stderr]"))).toEqual([]);
+  } finally {
+    spy.mockRestore();
+    if (prevDebug !== undefined) process.env["AGENTIC_CONNECTOR_DEBUG"] = prevDebug;
+  }
+});
+
+test("shortReason redacts before it cuts (the text goes to the log, the model and Settings)", () => {
+  const key = "sk-ant-test-" + "T".repeat(300);
+  const out = shortReason(new Error(`401 Unauthorized for key ${key} at https://u:hunter2pw@mcp.example.test/x`));
+  expect(out).toBe("401 Unauthorized for key [redacted] at https://[redacted]@mcp.example.test/x");
+});
+
+test("stderrLines joins a secret split across chunks, redacts it, and caps the line", () => {
+  const got: string[] = [];
+  const l = stderrLines((line) => got.push(line));
+  l.push("starting with token=abcdef");
+  l.push("0123456789\nsecond ");
+  expect(got).toEqual(["starting with token=[redacted]"]);
+  l.push("x".repeat(5000));
+  l.flush();
+  expect(got[1]).toHaveLength(2000);
+  l.flush();
+  expect(got).toHaveLength(2); // nothing buffered twice
 });

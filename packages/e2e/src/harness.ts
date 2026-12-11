@@ -76,9 +76,15 @@ export function getBrowser(): Promise<Browser> {
   const opts = chromiumLaunchOptions();
   // Autoplay without a gesture: the overlay's mic and speech AudioContexts start from a hotkey
   // event, not a click (in the app WKWebView allows it).
-  browser ??= chromium.launch({ ...opts, headless: true, args: ["--autoplay-policy=no-user-gesture-required"] }).catch((e: unknown) => {
+  // E2E_HEADED=1 opens a visible window (headless Chrome hung on a locked Mac, 2026-12-11).
+  const headless = process.env.E2E_HEADED !== "1";
+  browser ??= chromium.launch({ ...opts, headless, timeout: 60_000, args: ["--autoplay-policy=no-user-gesture-required"] }).catch((e: unknown) => {
     browser = undefined;
-    throw new Error(`could not start Chromium (${opts.executablePath ?? `channel ${opts.channel}`}). Install Google Chrome or set E2E_CHROMIUM_PATH. ${String(e)}`);
+    const which = opts.executablePath ?? `channel ${opts.channel}`;
+    const hint = /timeout/i.test(String(e))
+      ? "It was found but did not answer within 60 s (seen on a locked or sleeping Mac): unlock the screen, or retry with E2E_HEADED=1."
+      : "Install Google Chrome or set E2E_CHROMIUM_PATH.";
+    throw new Error(`could not start Chromium (${which}). ${hint} ${String(e)}`);
   });
   return browser;
 }

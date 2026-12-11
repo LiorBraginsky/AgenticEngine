@@ -8,6 +8,7 @@
 #   scripts/live-test.sh --langs=uk           # one language
 #   scripts/live-test.sh --allow-downloads    # let voice fetch a chosen model that is not on disk
 #   scripts/live-test.sh --no-roundtrip       # skip re-hearing the replies (saves ~1 min)
+#   E2E_HEADED=1 scripts/live-test.sh         # Chrome in a visible window (if headless Chrome hangs)
 #
 # Safe to run next to a running Engine: own data dir (temp), own port, ~/.agentic-engine is only
 # read. It makes a few real model calls (cost: a few cents at most). Exit 0 = all PASS.

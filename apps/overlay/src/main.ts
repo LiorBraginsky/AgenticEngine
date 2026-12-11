@@ -813,6 +813,7 @@ quickRef.current = mountQuickVoice({
   },
   onExpanded: () => {
     paletteVisible = true;
+    panelPresence.wake(); // the palette's orb was display:none behind the pill
     palette.focus();
   },
   pill: () => appearance.pill,

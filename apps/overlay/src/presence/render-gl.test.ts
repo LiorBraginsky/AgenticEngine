@@ -344,3 +344,17 @@ test("a presence hidden by CSS (palette behind the voice pill) does not retry th
     clock.mockRestore();
   }
 });
+
+test("an update to a presence whose strip was hidden asks for a frame at once (no stale colours)", () => {
+  const t = mount();
+  frame(); // drawn
+  const canvas = t.gpu()!;
+  Object.defineProperty(canvas, "clientWidth", { configurable: true, get: () => 0 }); // strip hidden
+  t.h.wake(); // skip the calm wait (a real timer here)
+  frame(); // the orb sees it hidden and falls back to its slow poll
+  expect(frames.size).toBe(0);
+  Object.defineProperty(canvas, "clientWidth", { configurable: true, get: () => 28 }); // shown
+  t.h.update({ state: "thinking", label: "", elapsedMs: 0 });
+  expect(frames.size).toBe(1); // the next display refresh draws thinking
+  t.h.destroy();
+});

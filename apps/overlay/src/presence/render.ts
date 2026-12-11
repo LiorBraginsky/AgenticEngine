@@ -141,6 +141,7 @@ function upgradeOrb(
 const GL_RETRY_MIN_MS = 1_000;
 const GL_RETRY_MAX_MS = 60_000;
 const GL_MAX_FAILS = 8;
+const RETRY_CHECK_MS = 500;
 
 export interface PresenceHandle {
   readonly el: HTMLElement;
@@ -185,18 +186,20 @@ export function mountPresence(
   let retryAt = 0; // no GPU attempt before this time
   let retryWait = GL_RETRY_MIN_MS;
   let glFails = 0; // failed attempts in a row
-  let noGl = false; // too many failures: stay on the CSS orb
+  let noGl = false;
+  let nextLevelRetry = 0; // too many failures: stay on the CSS orb
   const backOff = (): void => {
     retryAt = clock() + retryWait;
     retryWait = Math.min(GL_RETRY_MAX_MS, retryWait * 2);
   };
 
-  /** Puts the GPU orb on the current CSS orb (kept as is, so its animation doesn't restart). */
+  /** A GPU attempt that failed to build: wait longer, or give up after GL_MAX_FAILS. */
   const fail = (): void => {
     glFails++;
     if (glFails >= GL_MAX_FAILS) noGl = true;
     else backOff();
   };
+  /** Puts the GPU orb on the current CSS orb (kept as is, so its animation doesn't restart). */
   const tryGl = (orb: HTMLElement): void => {
     if (noGl || prefersReducedMotion()) return;
     orbGl = upgradeOrb(
@@ -271,6 +274,7 @@ export function mountPresence(
     }
     retryGl();
     orbGl?.setState(view.state);
+    orbGl?.wake(); // a strip shown with this update draws now, not after the hidden poll
     label.textContent = view.label;
     el.classList.toggle("has-label", view.label !== "");
   };
@@ -280,7 +284,11 @@ export function mountPresence(
     const v = Math.min(1, Math.max(0, level));
     el.style.setProperty("--p-level", v.toFixed(3));
     lastLevel = v;
-    if (v > 0) retryGl();
+    // Levels come every frame: look for a GPU retry at most every RETRY_CHECK_MS.
+    if (v > 0 && clock() >= nextLevelRetry) {
+      nextLevelRetry = clock() + RETRY_CHECK_MS;
+      retryGl();
+    }
     orbGl?.setLevel(v);
     el.classList.toggle("has-level", v > 0);
   };

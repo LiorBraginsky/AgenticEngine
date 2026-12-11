@@ -222,10 +222,6 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
       askAfter(HIDDEN_POLL_MS);
       return;
     }
-    if (level < 0.01 && now() - lastDraw < CALM_FRAME_MS - 1) {
-      ask(); // calm and too soon: the next frame lands on the ~33 ms mark
-      return;
-    }
     const cssW = canvas.clientWidth;
     const cssH = canvas.clientHeight;
     if (document.hidden || cssW === 0 || cssH === 0) {
@@ -233,6 +229,10 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
       look = target;
       last = now();
       askAfter(HIDDEN_POLL_MS);
+      return;
+    }
+    if (level < 0.01 && now() - lastDraw < CALM_FRAME_MS - 1) {
+      ask(); // calm and too soon: the next frame lands on the ~33 ms mark
       return;
     }
     // Calm: sleep half a calm frame, then frames until CALM_FRAME_MS has passed (about 30 fps on

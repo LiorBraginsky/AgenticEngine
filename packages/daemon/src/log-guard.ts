@@ -25,7 +25,7 @@
  * process holds it open: past the cap the content is copied to daemon.log.1 and the file is
  * truncated; the next line lands at offset 0.
  */
-import { chmodSync, constants, copyFileSync, existsSync, fstatSync, lstatSync, rmSync, truncateSync } from "node:fs";
+import { chmodSync, constants, copyFileSync, existsSync, fstatSync, ftruncateSync, lstatSync, rmSync, truncateSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { formatWithOptions } from "node:util";
@@ -38,6 +38,8 @@ const MIN_SECRET_LENGTH = 8;
 /** Remote-chosen values (OAuth tokens) are bounded: the oldest go first on rotation. */
 const MAX_REMOTE_REGISTERED = 2000;
 
+/** No real token is longer; a server issuing huge "tokens" must not grow the registry without bound. */
+const MAX_REMOTE_VALUE_CHARS = 16 * 1024;
 /** Secrets the user or this install owns: kept for the life of the process. */
 const local = new Set<string>();
 /** Values a remote server chose: bounded, and they can never push a local secret out. */
@@ -57,17 +59,22 @@ let knownSorted: string[] = [];
 export function registerSecret(value: string | undefined | null, opts: { remote?: boolean } = {}): void {
   if (typeof value !== "string") return;
   const v = value.trim();
-  if (opts.remote && (v.length < 16 || /\s/.test(v) || !/[0-9]/.test(v) || !/[A-Za-z]/.test(v))) return;
+  if (opts.remote && (v.length < 16 || v.length > MAX_REMOTE_VALUE_CHARS || /\s/.test(v) || !/[0-9]/.test(v) || !/[A-Za-z]/.test(v))) return;
   const set = opts.remote ? remote : local;
   // "Bearer abc…": the credential alone too. Never a word of a longer value (ordinary words).
   const scheme = /^(?:Bearer|Basic|Token|ApiKey|Api-Key|Key)\s+(\S+)$/i.exec(v);
   const parts = scheme?.[1] ? [v, scheme[1]] : [v];
+  // A value of several lines (a key block, a service-account file) is also printed line by line:
+  // connector stderr is read by lines, and the inspector breaks a long string at each newline.
+  if (/[\r\n]/.test(v)) for (const line of v.split(/[\r\n]+/)) parts.push(line.trim());
   let added = false;
   for (const p of parts) {
     const json = JSON.stringify(p).slice(1, -1);
     // The inspector quotes with ', " or ` (whichever needs no escape) and escapes only that quote.
     const bare = json.replaceAll('\\"', '"');
-    for (const form of [p, encodeURIComponent(p), json, bare, bare.replaceAll("'", "\\'")]) {
+    const url = encodeURIComponent(p);
+    const forms = [p, url, url.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase()), json, json.replaceAll("/", "\\/"), bare, bare.replaceAll("'", "\\'")];
+    for (const form of forms) {
       if (form.length < MIN_SECRET_LENGTH || local.has(form)) continue;
       if (remote.has(form)) {
         if (opts.remote) continue;
@@ -242,7 +249,11 @@ export class LogCap {
   private readonly maxBytes: number;
   private readonly checkEvery: number;
 
-  constructor(private readonly file: string, opts: { maxBytes?: number; checkEveryBytes?: number } = {}) {
+  private readonly fd: number | undefined;
+
+  /** `fd`: this process's open handle on `file`. When given, the cut empties that handle, and only while it still is `file`. */
+  constructor(private readonly file: string, opts: { maxBytes?: number; checkEveryBytes?: number; fd?: number } = {}) {
+    this.fd = opts.fd;
     this.maxBytes = opts.maxBytes ?? DEFAULT_MAX_LOG_BYTES;
     this.checkEvery = opts.checkEveryBytes ?? Math.min(CHECK_EVERY_BYTES, this.maxBytes);
     this.pending = this.checkEvery; // the first write checks: a restart may inherit a large file
@@ -265,7 +276,10 @@ export class LogCap {
       } catch {
         // No room for the copy (a full disk): losing the kept part beats an uncapped log.
       }
-      truncateSync(this.file, 0);
+      // Through the open handle when there is one: a link swapped in at the path after the
+      // check above can then never be the thing that is emptied.
+      if (this.fd === undefined) truncateSync(this.file, 0);
+      else if (fdIsFile(this.fd, this.file)) ftruncateSync(this.fd, 0);
     } catch {
       // The cap must never break logging; the next check tries again.
     }
@@ -313,14 +327,16 @@ export interface LogGuardOpts {
 /**
  * Route console.log/info/debug/warn/error/trace through `redact` (and the size cap). The
  * redacted line is printed by the console method that was there before, so flushing, ordering
- * and a failed write (full disk, closed pipe) behave exactly as without the guard. Returns a
- * function that restores the original console methods.
+ * and a failed write (full disk, closed pipe) behave exactly as without the guard. A line of
+ * plain strings is byte-identical; objects and errors are printed in Node's `util.inspect`
+ * style instead of Bun's (same content, other quoting). Returns a function that restores the
+ * original console methods.
  */
 export function installLogGuard(opts: LogGuardOpts = {}): () => void {
   const file = opts.dataDir ? join(opts.dataDir, "logs", "daemon.log") : undefined;
   const cap =
     opts.appendMode && file && (opts.onlyIfFd === undefined || fdIsFile(opts.onlyIfFd, file))
-      ? new LogCap(file, opts.maxLogBytes !== undefined ? { maxBytes: opts.maxLogBytes } : {})
+      ? new LogCap(file, { ...(opts.maxLogBytes !== undefined ? { maxBytes: opts.maxLogBytes } : {}), ...(opts.onlyIfFd !== undefined ? { fd: opts.onlyIfFd } : {}) })
       : undefined;
   const original: Partial<Record<ConsoleMethod, (...args: unknown[]) => void>> = {};
   const patch = (method: ConsoleMethod, injected: ((line: string) => void) | undefined): void => {

@@ -352,6 +352,24 @@ test("debug stderr from a connector is logged with its own secret and token shap
   }
 });
 
+test("debug stderr: a last line without a line break is logged when the server ends", async () => {
+  const prevDebug = process.env["AGENTIC_CONNECTOR_DEBUG"];
+  process.env["AGENTIC_CONNECTOR_DEBUG"] = "1";
+  const lines: string[] = [];
+  const spy = spyOn(console, "error").mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(" ")));
+  try {
+    const { m } = await setup();
+    await m.callTool("fixture", "get_weather", { city: "last words NOEOL" });
+    expect(lines.some((l) => l.includes("WEATHER_RAN"))).toBe(false); // still an unfinished line
+    await m.closeAll();
+    await waitFor(() => lines.some((l) => l.includes("WEATHER_RAN last words NOEOL")));
+  } finally {
+    spy.mockRestore();
+    if (prevDebug === undefined) delete process.env["AGENTIC_CONNECTOR_DEBUG"];
+    else process.env["AGENTIC_CONNECTOR_DEBUG"] = prevDebug;
+  }
+});
+
 test("without the debug switch a connector's stderr is not logged at all", async () => {
   const prevDebug = process.env["AGENTIC_CONNECTOR_DEBUG"];
   delete process.env["AGENTIC_CONNECTOR_DEBUG"];
@@ -472,4 +490,27 @@ test("stderrLines: an endless line is logged cut, with nothing half-read, and it
     expect(all).not.toContain("rest");
     expect(got.at(-1)).toBe("next line");
   }
+});
+
+test("stderrLines: a non-ASCII secret split inside a character is still read whole", () => {
+  const secret = "pässwörd-with-ümlauts-ZQXJ9";
+  registerSecret(secret);
+  const bytes = new TextEncoder().encode(`env dump: ${secret} done\nlast line without a line break`);
+  for (let at = 1; at < bytes.length; at++) {
+    const got: string[] = [];
+    const l = stderrLines((line) => got.push(line));
+    l.push(bytes.slice(0, at));
+    l.push(bytes.slice(at));
+    l.flush();
+    expect(got).toEqual(["env dump: [redacted] done", "last line without a line break"]);
+  }
+});
+
+test("stderrLines: a registered value of several lines is redacted line by line", () => {
+  const lines = ["first-line-of-secret-AAA111", "second-line-of-secret-BBB222", "third-line-CCC333"];
+  registerSecret(lines.join("\n"));
+  const got: string[] = [];
+  const l = stderrLines((line) => got.push(line));
+  l.push("config:\n  " + lines.join("\r\n  ") + "\nend\n");
+  expect(got.map((line) => line.trimEnd())).toEqual(["config:", "  [redacted]", "  [redacted]", "  [redacted]", "end"]);
 });

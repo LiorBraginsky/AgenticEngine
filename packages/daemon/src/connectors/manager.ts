@@ -187,15 +187,18 @@ const STDERR_LINE_MAX = 2000;
  * Splits a child's stderr into whole lines before they are logged, so a secret cut in two by a
  * chunk boundary is still seen whole by `redact`. Each line is redacted, then cut to 2000 chars.
  */
-export function stderrLines(log: (line: string) => void): { push(chunk: string): void; flush(): void } {
+export function stderrLines(log: (line: string) => void): { push(chunk: string | Uint8Array): void; flush(): void } {
   let buf = "";
+  // One decoder for the stream: a character split across two chunks is still read whole.
+  const utf8 = new TextDecoder();
   /** After an endless line was cut: everything up to the next line break is dropped. */
   let skipLine = false;
   const emit = (line: string): void => {
     if (line.trim()) log(redact(line).slice(0, STDERR_LINE_MAX));
   };
   return {
-    push(chunk) {
+    push(bytesOrText) {
+      let chunk = typeof bytesOrText === "string" ? bytesOrText : utf8.decode(bytesOrText, { stream: true });
       if (skipLine) {
         const nl = chunk.indexOf("\n");
         if (nl < 0) return;
@@ -547,7 +550,7 @@ export class ConnectorManager implements ConnectorToolPort {
     const debug = process.env["AGENTIC_CONNECTOR_DEBUG"] === "1";
     const lines = stderrLines((line) => console.error(`[connector:${rec.id}:stderr]`, line));
     transport.stderr?.on("data", (chunk: Buffer | string) => {
-      if (debug) lines.push(String(chunk));
+      if (debug) lines.push(chunk);
     });
     transport.stderr?.on("end", () => {
       if (debug) lines.flush();

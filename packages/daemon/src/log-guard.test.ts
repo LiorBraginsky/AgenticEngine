@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFileSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _clearRegisteredSecrets, fdIsFile, installLogGuard, LogCap, MAX_LINE_CHARS, maxLogBytesFromEnv, redact, registerConnectorValue, registerSecret, REDACTED } from "./log-guard.js";
@@ -560,6 +560,25 @@ describe("LogCap", () => {
     expect(statSync(file).size).toBe(0);
   });
 
+  test("with its open handle: only that handle is emptied, never another file put at the path", () => {
+    const d = tmp();
+    const file = join(d, "daemon.log");
+    writeFileSync(file, "x".repeat(2000));
+    const fd = openSync(file, "a");
+    try {
+      const cap = new LogCap(file, { maxBytes: 1000, checkEveryBytes: 1, fd });
+      cap.wrote(1);
+      expect(statSync(file).size).toBe(0);
+      // Someone replaces the path with another large file: it is not ours to empty.
+      renameSync(file, join(d, "moved.log"));
+      writeFileSync(file, "y".repeat(2000));
+      cap.wrote(1);
+      expect(statSync(file).size).toBe(2000);
+    } finally {
+      closeSync(fd);
+    }
+  });
+
   test("a missing file or directory never throws", () => {
     const cap = new LogCap(join(tmp(), "nope", "daemon.log"), { maxBytes: 10, checkEveryBytes: 1 });
     expect(() => cap.wrote(100)).not.toThrow();
@@ -598,4 +617,42 @@ test("a route that throws: the error is logged through console (so redacted) and
   } finally {
     await server.stop(true);
   }
+});
+
+describe("a registered value in its other printed forms", () => {
+  const lines = ["first-line-of-secret-AAA111", "second-line-of-secret-BBB222", "third-line-CCC333"];
+
+  test("several lines inside an object, an error property, with CRLF or indented", () => {
+    const multi = lines.join("\n");
+    registerSecret(multi);
+    const out: string[] = [];
+    const restore = installLogGuard({ out: (l) => out.push(l), err: (l) => out.push(l) });
+    try {
+      console.log("cfg", { env: { SERVICE_ACCOUNT: multi } });
+      console.error("failed:", Object.assign(new Error("spawn failed"), { spawnargs: ["--key", multi] }));
+      console.log("crlf " + lines.join("\r\n"));
+      console.log("indented\n    " + lines.join("\n    "));
+    } finally {
+      restore();
+    }
+    const all = out.join("\n");
+    expect(all).toContain("SERVICE_ACCOUNT");
+    for (const line of lines) expect(all).not.toContain(line.slice(0, 12));
+  });
+
+  test("URL-encoded with lower-case hex, and JSON that escapes the slash", () => {
+    const secret = "abc/def+ghi=jkl/mno123";
+    registerSecret(secret);
+    expect(redact("x " + encodeURIComponent(secret).replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase()))).toBe("x " + REDACTED);
+    expect(redact("x " + secret.replaceAll("/", "\\/"))).toBe("x " + REDACTED);
+  });
+
+  test("a remote value too long to be a token is not kept (the registry stays bounded)", () => {
+    const huge = "a1".repeat(20_000);
+    registerSecret(huge, { remote: true });
+    expect(redact("x " + huge.slice(0, 100))).toBe("x " + huge.slice(0, 100));
+    const before = performance.now();
+    redact("y".repeat(50_000));
+    expect(performance.now() - before).toBeLessThan(1000);
+  });
 });

@@ -26,6 +26,7 @@ import { handleRitualsHttp, isRitualsPath } from "./rituals/http-routes.js";
 import { NO_PROACTIVITY } from "./rituals/no-proactivity.js";
 import type { ProactivityPort } from "./proactivity/types.js";
 import { createRoleModelClient } from "./models/role-client.js";
+import { BrainToolDetector } from "./models/tool-support.js";
 import { buildMemoryProvider } from "./memory/memory-provider-selector.js";
 import type { MemoryProvider } from "./memory/memory-provider.js";
 import { registerDistiller } from "./memory/distiller-registration.js";
@@ -327,6 +328,11 @@ export function startDaemon(
     memoryActionsActive = activeProvider.supportsMemoryActions === true;
     if (!memoryProvider) memProvider.swap(buildMemoryProvider({ env }));
   };
+  // A local brain gets tools when its server says the model can call them (models/tool-support.ts).
+  // Not for an injected provider or model (tests, harnesses): those bring their own capability.
+  const toolDetector =
+    provider || opts.brainModel ? undefined : new BrainToolDetector({ env, onSupported: rebuildModels });
+  toolDetector?.kick();
   // The voice models run on Apple silicon only, so downloads are offered only on macOS.
   const voiceModels =
     opts.voiceModels ??
@@ -435,6 +441,7 @@ export function startDaemon(
       rebuildPending = true;
       rebuildModels();
       rebuildPending = false;
+      toolDetector?.kick(); // a newly chosen local model: ask its server about tools
     }
     // Only after it all worked: if a rebuild throws (the store logs it), the view keeps
     // reporting restartRequired instead of claiming the change is in use.
@@ -556,6 +563,8 @@ export function startDaemon(
         const turnProvider =
           (inbound.type === "session_start" ? undefined : sessionProviders.get(inbound.session_id)) ?? activeProvider;
         const turnMemoryActions = memoryActionsActive;
+        // Still unknown (Ollama was not running yet)? Ask again; the answer serves the next turn.
+        if (inbound.type === "session_start") toolDetector?.kick();
 
         // Resolve the durable thread for THIS turn BEFORE the provider runs.
         // session_start → from inbound.thread_id (or mint). Later turns →
@@ -798,6 +807,7 @@ export function startDaemon(
     ritualScheduler.stop();
     const prepDone = prepWorker.stop(); // a running prep finishes its model call; nothing new starts
     unsubscribeSettings();
+    toolDetector?.stop();
     engineTools.claudeCode?.stop(); // engine-claude-code-tool: first, so a stopping runner starts no summary
     claudeCodeBridge.stop(); // claude-code-voice-bridge: close the channel socket
     voiceApprovals.cancel(); // claude-code-voice-approvals: a waiting question is denied

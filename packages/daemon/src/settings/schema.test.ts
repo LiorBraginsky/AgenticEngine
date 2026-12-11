@@ -5,8 +5,9 @@ test("defaults follow ADR-0022 and ADR-0020: speak first off, default voices, re
   const s = defaultSettings();
   expect(s.proactivity).toEqual({ remember: "armed", prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" }, privatePlace: false, mutedUntil: null, silenced: [] });
   expect(s.voice.stt).toBe("parakeet-tdt-0.6b-v3-uk");
-  // One universal voice by default (Lior, 2026-12-10); per-language voices are overrides only.
-  expect(s.voice.tts).toEqual({ default: "zonos3-mini", languages: {} });
+  // Each language its own voice; the macOS voice fills gaps (Lior's live test, 2026-12-10: the
+  // one multilingual model, ZONOS3-Mini, sounded poor).
+  expect(s.voice.tts).toEqual({ default: "macos-say", languages: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } });
   expect(s.voice.replyLanguage).toBe("auto");
   expect(s.voice.enabled).toBe(false); // voice stays off until turned on
   expect(s.models).toEqual({ brain: null, fast: null, memory: null });
@@ -136,16 +137,16 @@ test("usage (onboarding ONB-04) defaults to both hotkeys; an older file gets it"
   for (const bad of ["Voice", "none", "", 1, null]) expect(parseSettings({ usage: bad }).ok).toBe(false);
 });
 
-test("voice.tts: an old file with the old default voices moves to the one universal voice", () => {
+test("voice.tts: an old file keeps its per-language voices (they are the defaults again)", () => {
   const r = parseSettings({ voice: { tts: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } } });
   expect(r.ok).toBe(true);
-  if (r.ok) expect(r.value.voice.tts).toEqual({ default: "zonos3-mini", languages: {} });
+  if (r.ok) expect(r.value.voice.tts).toEqual({ default: "macos-say", languages: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } });
 });
 
 test("voice.tts: an old file keeps a voice the user changed, as that language's override", () => {
   const r = parseSettings({ voice: { tts: { uk: "holos-uk", en: "macos-say", ru: "qwen3-tts-ru" } } });
   expect(r.ok).toBe(true);
-  if (r.ok) expect(r.value.voice.tts).toEqual({ default: "zonos3-mini", languages: { en: "macos-say" } });
+  if (r.ok) expect(r.value.voice.tts).toEqual({ default: "macos-say", languages: { uk: "holos-uk", en: "macos-say", ru: "qwen3-tts-ru" } });
 });
 
 test("voice.tts: the default must speak every language; overrides round-trip; a half-old object is refused", () => {

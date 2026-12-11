@@ -36,7 +36,7 @@ export function lookSection(view: SettingsView, draft: EngineSettings, cb: Callb
   const theme = select("theme", themes.map((t) => ({ value: t, label: THEME_LABELS[t] })), a.theme, (v) =>
     edit(cb, (x) => { x.theme = v as Theme; }),
   );
-  return section("look", "Look", [field("Theme", theme, "For the Settings window for now; the palette follows later.")]);
+  return section("look", "Look", [field("Theme", theme, "For Settings, the palette and the voice pill.")]);
 }
 
 export function pillSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {

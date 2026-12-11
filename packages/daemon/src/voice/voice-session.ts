@@ -19,6 +19,7 @@ import {
 } from "@agentic/voice-wire";
 import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
 import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
+import type { TraceSink } from "../turn-trace.js";
 import { activityLabel, captionText, detectLang, MAX_SPOKEN_SENTENCES, SentenceStream, speakableSentences } from "./text.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
@@ -32,7 +33,7 @@ export interface VoiceSettings {
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   stt: "parakeet-tdt-0.6b-v3-uk",
-  tts: { uk: "zonos3-mini", en: "zonos3-mini", ru: "zonos3-mini" }, // settings catalog defaultTts()
+  tts: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" }, // settings catalog defaultTtsLanguages()
   replyLang: "auto",
 };
 
@@ -56,6 +57,10 @@ export interface VoiceSessionDeps {
   interim?: boolean;
   /** Claude Code bridge (spec claude-code-voice-bridge): where turns go in "claude_code" mode. */
   bridge?: BridgeLink;
+  /** Who-handled-each-turn trace: which model heard a turn, which voice spoke the reply. */
+  trace?: TraceSink;
+  /** The voice speaking `lang` in place of `model` (it failed to load), if any. */
+  fallbackFor?: (lang: string, model: string) => string | undefined;
 }
 
 /** What a voice session needs from the Claude Code bridge. */
@@ -129,6 +134,8 @@ export class VoiceSession {
   private gen = 0;
   private muted = false;
   private replyLang: ReplyLang = "auto";
+  /** The voice asked for per language at the last load (for the turn trace). */
+  private ttsByLang: LoadConfig["tts"] | undefined;
   /** Language of the first user turn: the voice when reply_lang is auto. */
   private sessionLang: SpokenLang | undefined;
   private worker: VoiceWorker | undefined;
@@ -355,6 +362,7 @@ export class VoiceSession {
     });
     this.sendState("loading", settings.stt);
     const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts };
+    this.ttsByLang = settings.tts;
     try {
       await worker.ensureLoaded(cfg);
     } catch (err) {
@@ -377,13 +385,17 @@ export class VoiceSession {
         onUserTurn: (t) => {
           this.endTurnId = undefined; // a new turn: the user is still talking
           this.sessionLang ??= t.lang;
+          this.deps.trace?.record({ kind: "heard", stt: cfg.stt, lang: t.lang });
           // A permission question for Claude Code may be waiting in any mode (Engine's brain
           // starts Claude Code too): its answer is taken first and never sent on.
           if (this.deps.bridge?.consumeAnswer?.(t.text, t.startedAt)) {
             this.taker?.endReply(t.turnId);
             return;
           }
-          if (this.target === "claude_code") this.toBridge(t.turnId, t.text);
+          if (this.target === "claude_code") {
+            this.deps.trace?.record({ kind: "routed", to: "claude-code" });
+            this.toBridge(t.turnId, t.text);
+          }
           else this.deps.send({ type: "user_turn", turn_id: t.turnId, text: t.text, lang: t.lang });
         },
         onRetract: (id) => {
@@ -565,6 +577,11 @@ export class VoiceSession {
         if (!lang) {
           lang = this.replyLang !== "auto" ? this.replyLang : (this.sessionLang ?? detectLang(sentence));
           this.deps.send({ type: "speak_started", turn_id: job.turnId, lang });
+          const tts = this.ttsByLang?.[lang];
+          if (tts) {
+            const fallback = this.deps.fallbackFor?.(lang, tts);
+            this.deps.trace?.record({ kind: "spoke", tts, lang, ...(fallback ? { fallback } : {}) });
+          }
         }
         // Before this sentence's first audio frame: the overlay shows it when that audio plays.
         this.deps.send({ type: "speak_text", turn_id: job.turnId, text: captionText(sentence) });

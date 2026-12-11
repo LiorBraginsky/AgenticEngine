@@ -83,7 +83,7 @@ type Screen =
   | { kind: "choose" }
   | { kind: "local-checking" }
   | { kind: "local"; result: LocalModels }
-  | { kind: "key"; vendor: "anthropic" | "openai"; error?: string }
+  | { kind: "key"; vendor: "anthropic" | "openai"; error?: string; replace?: boolean }
   | { kind: "sign-in" }
   | { kind: "working"; text: string }
   | { kind: "done"; result: SetupResult }
@@ -197,7 +197,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   async function saveKey(vendor: "anthropic" | "openai", input: HTMLInputElement): Promise<void> {
     const value = input.value.trim();
     input.value = ""; // the key never stays in the DOM
-    if (!value) return go({ kind: "key", vendor, error: "Paste a key first." });
+    if (!value) return go({ kind: "key", vendor, error: "Paste a key first.", replace: true });
     const mine = ++run;
     busy = true;
     go({ kind: "working", text: "Storing the key in the Keychain…" });
@@ -208,8 +208,8 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       if (mine === run) busy = false;
     }
     if (mine !== run) return;
-    if (r.kind === "not-stored") return go({ kind: "key", vendor, error: r.detail });
-    if (r.kind !== "ok") return go({ kind: "key", vendor, error: r.kind === "unauthorized" ? "The engine did not accept this app's token." : "Engine unreachable — is it running?" });
+    if (r.kind === "not-stored") return go({ kind: "key", vendor, error: r.detail, replace: true });
+    if (r.kind !== "ok") return go({ kind: "key", vendor, error: r.kind === "unauthorized" ? "The engine did not accept this app's token." : "Engine unreachable — is it running?", replace: true });
     await apply(vendor);
   }
 
@@ -288,28 +288,34 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     ];
   }
 
-  function keyScreen(vendor: "anthropic" | "openai", error?: string): Node[] {
-    const input = h("input", { attrs: { type: "password", name: "setup-key", autocomplete: "off", placeholder: saved(vendor) ? "Or paste a new key" : "Paste your API key" } });
+  /**
+   * One path per state (Lior, 2026-12-10: the old card showed "use the saved key", "or paste a
+   * new key" and a second Keys list at once). Key saved: one button uses it; "Use a different
+   * key" opens the field. No key: the field and one button.
+   */
+  function keyScreen(vendor: "anthropic" | "openai", error?: string, replace = false): Node[] {
+    const back = button("Back", () => go({ kind: "choose" }), "secondary");
+    if (saved(vendor) && !replace) {
+      return [
+        h("p", { className: "vm-ok", attrs: { "data-note": "key-saved" }, text: `✓ Your ${VENDOR_LABEL[vendor]} key is in the Keychain.` }),
+        h("div", { className: "row" }, [
+          button(`Use ${VENDOR_LABEL[vendor]}`, () => void apply(vendor), "", { "data-action": "use-saved-key" }),
+          button("Use a different key", () => go({ kind: "key", vendor, replace: true }), "secondary", { "data-action": "replace-key" }),
+          back,
+        ]),
+      ];
+    }
+    const input = h("input", { attrs: { type: "password", name: "setup-key", autocomplete: "off", placeholder: "Paste your API key" } });
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") void saveKey(vendor, input);
     });
-    // A key already in the Keychain (the engine's key status says so): use it, no paste needed.
-    // Live test 2026-12-10: the Models tab showed the Anthropic key saved, but this card still
-    // asked for it again.
-    const useSaved = saved(vendor)
-      ? [
-          h("p", { className: "vm-ok", attrs: { "data-note": "key-saved" }, text: "✓ Your key is already saved in the Keychain." }),
-          h("div", { className: "row" }, [button(`Use ${VENDOR_LABEL[vendor]} with the saved key`, () => void apply(vendor), "", { "data-action": "use-saved-key" })]),
-        ]
-      : [];
     return [
-      ...useSaved,
       h("p", { className: "hint", text: KEY_HINT[vendor] }),
       input,
       error ? h("p", { className: "error", attrs: { "data-note": "key" }, text: error }) : null,
       h("div", { className: "row" }, [
-        button(saved(vendor) ? `Save the new key and use ${VENDOR_LABEL[vendor]}` : `Save and use ${VENDOR_LABEL[vendor]}`, () => void saveKey(vendor, input), saved(vendor) ? "secondary" : "", { "data-action": "save-key" }),
-        button("Back", () => go({ kind: "choose" }), "secondary"),
+        button(`Save and use ${VENDOR_LABEL[vendor]}`, () => void saveKey(vendor, input), "", { "data-action": "save-key" }),
+        back,
       ]),
     ].filter((n): n is NonNullable<typeof n> => n !== null);
   }
@@ -354,7 +360,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         body = localScreen(screen.result);
         break;
       case "key":
-        body = keyScreen(screen.vendor, screen.error);
+        body = keyScreen(screen.vendor, screen.error, screen.replace === true);
         break;
       case "sign-in":
         body = signInScreen();

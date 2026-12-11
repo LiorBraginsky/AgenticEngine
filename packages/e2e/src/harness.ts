@@ -15,7 +15,7 @@
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, extname, resolve, normalize, sep } from "node:path";
-import { chromium, type Browser, type BrowserContext, type Page, type WebSocketRoute } from "playwright-core";
+import { chromium, errors, type Browser, type BrowserContext, type Page, type WebSocketRoute } from "playwright-core";
 import { tauriShim } from "./tauri-shim.js";
 
 export const REPO_ROOT = resolve(import.meta.dir, "../../..");
@@ -71,14 +71,24 @@ function chromiumLaunchOptions(): { executablePath?: string; channel?: string } 
   return { channel: "chrome" }; // GitHub's ubuntu images and most Macs have Google Chrome
 }
 
+/** What to tell the developer when the browser does not start. */
+export function launchHint(e: unknown): string {
+  return e instanceof errors.TimeoutError
+    ? "It was found but did not answer within 60 s (e.g. on a locked or sleeping Mac): unlock the screen, or retry with E2E_HEADED=1."
+    : "Install Google Chrome or set E2E_CHROMIUM_PATH.";
+}
+
 let browser: Promise<Browser> | undefined;
 export function getBrowser(): Promise<Browser> {
   const opts = chromiumLaunchOptions();
   // Autoplay without a gesture: the overlay's mic and speech AudioContexts start from a hotkey
   // event, not a click (in the app WKWebView allows it).
-  browser ??= chromium.launch({ ...opts, headless: true, args: ["--autoplay-policy=no-user-gesture-required"] }).catch((e: unknown) => {
+  // E2E_HEADED=1 opens a visible window (headless Chrome hung on a locked Mac, 2026-12-11).
+  const headless = process.env.E2E_HEADED !== "1";
+  browser ??= chromium.launch({ ...opts, headless, timeout: 60_000, args: ["--autoplay-policy=no-user-gesture-required"] }).catch((e: unknown) => {
     browser = undefined;
-    throw new Error(`could not start Chromium (${opts.executablePath ?? `channel ${opts.channel}`}). Install Google Chrome or set E2E_CHROMIUM_PATH. ${String(e)}`);
+    const which = opts.executablePath ?? `channel ${opts.channel}`;
+    throw new Error(`could not start Chromium (${which}). ${launchHint(e)} ${String(e)}`);
   });
   return browser;
 }

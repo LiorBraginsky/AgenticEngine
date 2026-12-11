@@ -1,6 +1,6 @@
 /** Sections: Voice, Presence, Proactivity. */
 import { field, h, section, select, textInput } from "./dom.js";
-import type { Character, EngineSettings, Permission, PresenceMode, ReplyLanguage, SettingsView, VoiceModel } from "./types.js";
+import type { EngineSettings, Permission, PresenceMode, ReplyLanguage, SettingsView, VoiceModel } from "./types.js";
 import { VOICE_LANGUAGES } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
 
@@ -81,25 +81,26 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
   ]);
 }
 
-const PRESENCE_LABELS: Record<PresenceMode, string> = {
-  character: "Character",
+// Characters were removed (2026-12-11): the Engine may still list or store "character"; it
+// shows as the orb and is not offered.
+const PRESENCE_LABELS: Partial<Record<PresenceMode, string>> = {
   orb: "Orb",
   "voice-only": "Voice only (nothing on screen)",
 };
-const CHARACTER_LABELS: Record<Character, string> = { ember: "Ember", bit: "Bit" };
 
 export function presenceSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
-  const mode = select("presence-mode", view.catalog.presenceModes.map((m) => ({ value: m, label: PRESENCE_LABELS[m] })), draft.presence.mode, (v) =>
-    cb.edit((d) => { d.presence.mode = v as PresenceMode; }),
-  );
-  const character = select(
-    "presence-character",
-    view.catalog.characters.map((c) => ({ value: c, label: CHARACTER_LABELS[c] })),
-    draft.presence.character,
-    (v) => cb.edit((d) => { d.presence.character = v as Character; }),
-    draft.presence.mode !== "character",
-  );
-  return section("presence", "Presence", [field("How Engine appears", mode), field("Character", character, draft.presence.mode === "character" ? undefined : "Used when Engine appears as a character.")]);
+  const options = view.catalog.presenceModes.flatMap((m) => {
+    const label = PRESENCE_LABELS[m];
+    return label === undefined ? [] : [{ value: m, label }];
+  });
+  // A stored look not offered here (the removed "character", or a newer Engine's) shows as such,
+  // so picking Orb is a real change that saves.
+  const stored = draft.presence.mode;
+  if (!options.some((o) => o.value === stored)) {
+    options.push({ value: stored, label: stored === "character" ? "Character (removed, shows as Orb)" : stored });
+  }
+  const mode = select("presence-mode", options, draft.presence.mode, (v) => cb.edit((d) => { d.presence.mode = v as PresenceMode; }));
+  return section("presence", "Presence", [field("How Engine appears", mode)]);
 }
 
 const PERMISSION_LABELS: Record<Permission, string> = { never: "Never", once: "Ask each time", armed: "On my triggers" };

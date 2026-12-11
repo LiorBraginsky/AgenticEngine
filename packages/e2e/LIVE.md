@@ -41,6 +41,10 @@ scripts/live-test.sh --langs=uk        # one language
 scripts/live-test.sh --allow-downloads # let voice fetch a chosen model that is not on disk
 ```
 
+Run it with the screen unlocked: on 2026-12-11 headless Chrome never started on the locked Mac at
+night (Playwright launch timeout). If it hangs, `E2E_HEADED=1 scripts/live-test.sh` opens a visible
+window instead.
+
 Needs macOS, `bun`, `uv`, Google Chrome (or `E2E_CHROMIUM_PATH`), and macOS system voices for
 the languages (System Settings → Accessibility → Spoken Content → System voice → Manage Voices:
 Lesya for Ukrainian, Milena for Russian; English is built in). Runs next to a live Engine: its

@@ -252,19 +252,19 @@ test("look step: pick a presence, preview follows, Start saves it", () => {
   const previews: PresencePref[] = [];
   renderOnboarding(host, init, { onDone: (r) => { done = r; }, onPrefChange: (p) => previews.push(p) });
   for (let i = 0; i < 3; i++) click(host, ".ob-next");
-  expect(host.querySelectorAll(".ob-choice").length).toBe(4);
-  click(host, '.ob-choice[data-choice="bit"]');
-  expect(previews).toEqual([{ mode: "character", character: "bit" }]);
-  expect(host.querySelector('.ob-choice[data-choice="bit"]')!.getAttribute("aria-checked")).toBe("true");
+  expect([...host.querySelectorAll<HTMLElement>(".ob-choice")].map((c) => c.dataset["choice"])).toEqual(["orb", "voice-only"]);
+  click(host, '.ob-choice[data-choice="voice-only"]');
+  expect(previews).toEqual([{ mode: "voice-only", character: "ember" }]);
+  expect(host.querySelector('.ob-choice[data-choice="voice-only"]')!.getAttribute("aria-checked")).toBe("true");
   click(host, ".ob-next");
   click(host, ".ob-next");
-  expect(done).toEqual({ pref: { mode: "character", character: "bit" } });
+  expect(done).toEqual({ pref: { mode: "voice-only", character: "ember" } });
 });
 
 test("voice-only presence keeps the earlier character choice for later", () => {
   const host = makeHost();
   let done: OnboardingResult | undefined;
-  renderOnboarding(host, { ...init, presence: { mode: "character", character: "bit" } }, { onDone: (r) => { done = r; } });
+  renderOnboarding(host, { ...init, presence: { mode: "orb", character: "bit" } }, { onDone: (r) => { done = r; } });
   for (let i = 0; i < 3; i++) click(host, ".ob-next");
   click(host, '.ob-choice[data-choice="voice-only"]');
   click(host, ".ob-skip");
@@ -295,11 +295,11 @@ test("setPref from outside updates the shown pick and what Start saves", () => {
   let done: OnboardingResult | undefined;
   const h = renderOnboarding(host, init, { onDone: (r) => { done = r; } });
   for (let i = 0; i < 3; i++) click(host, ".ob-next");
-  h.setPref({ mode: "character", character: "bit" });
-  expect(host.querySelector('.ob-choice[data-choice="bit"]')!.getAttribute("aria-checked")).toBe("true");
+  h.setPref({ mode: "voice-only", character: "bit" });
+  expect(host.querySelector('.ob-choice[data-choice="voice-only"]')!.getAttribute("aria-checked")).toBe("true");
   expect(step(host)).toBe("3");
   click(host, ".ob-skip");
-  expect(done?.pref).toEqual({ mode: "character", character: "bit" });
+  expect(done?.pref).toEqual({ mode: "voice-only", character: "bit" });
 });
 
 test("setSettings fills in the Engine's hotkeys and main way, but never overrides the user's pick", () => {
@@ -414,6 +414,16 @@ test("review: leaving a recording by clicking Continue still moves on (cancel do
   expect(key.classList.contains("recording")).toBe(false);
   next.click();
   expect(step(host)).toBe("2");
+});
+
+test("after destroy (onboarding closed early) a late settings or look change draws nothing", () => {
+  const host = makeHost();
+  const h = renderOnboarding(host, init, { onDone: () => {} });
+  const before = host.innerHTML;
+  h.destroy();
+  h.setPref({ mode: "voice-only", character: "bit" });
+  h.setSettings({ usage: "voice", voiceOn: true });
+  expect(host.innerHTML).toBe(before);
 });
 
 // ── Preferred language (Lior 2026-12-11) ──────────────────────────────────

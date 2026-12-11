@@ -26,8 +26,14 @@ test("missing pref → default orb", () => {
 
 test("round-trips a valid pref", () => {
   const s = memStore();
-  setPresencePref(s, { mode: "character", character: "bit" });
-  expect(getPresencePref(s)).toEqual({ mode: "character", character: "bit" });
+  setPresencePref(s, { mode: "voice-only", character: "bit" });
+  expect(getPresencePref(s)).toEqual({ mode: "voice-only", character: "bit" });
+});
+
+test("a stored character look (removed 2026-12-11) reads as the orb", () => {
+  const s = memStore();
+  s.setItem(PRESENCE_KEY, JSON.stringify({ mode: "character", character: "bit" }));
+  expect(getPresencePref(s)).toEqual({ mode: "orb", character: "bit" });
 });
 
 test("garbage in storage never escapes the allowlist", () => {

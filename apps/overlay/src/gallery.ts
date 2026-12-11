@@ -1,7 +1,7 @@
 /**
  * Dev-only UI gallery (ui-gallery.html): renders one overlay state with fake data so the
  * look can be checked in a browser and screenshotted without Tauri or the daemon.
- *   ?view=panel&look=orb|ember|bit|voice-only&text=…&ask=1&answer=0&keys=ArrowDown,cmdk&theme=light|dark
+ *   ?view=panel&look=orb|voice-only&text=…&ask=1&answer=0&keys=ArrowDown,cmdk&theme=light|dark
  *   ?view=pill&look=…&state=listening|hearing|thinking|speaking|loading|muted|error&detail=…&theme=light|dark
  *   ?view=ds&theme=light|dark|system   (redesign v1 tokens + base components)
  *   ?view=widget&theme=light|dark|system&state=thinking|working|listening|speaking|attention|answer|conversation|app|approval|error|cards|onboarding-0..4 (&lang=uk|en|ru: the language step's shown pick)
@@ -34,8 +34,6 @@ if (root === null) throw new Error("#gallery-root missing");
 
 function lookPref(look: string | null): PresencePref {
   switch (look) {
-    case "ember": return { mode: "character", character: "ember" };
-    case "bit": return { mode: "character", character: "bit" };
     case "voice-only": return { mode: "voice-only", character: "ember" };
     default: return { mode: "orb", character: "ember" };
   }

@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────────────────────
-   Presence (ADR-0023): orb / character / voice-only, driven by data-state.
+   Presence (ADR-0023): orb / voice-only, driven by data-state.
    States: idle · listening · thinking · working · speaking · attention
    ───────────────────────────────────────────────────────────────────────── */
 .presence {
@@ -54,6 +54,11 @@
   background: radial-gradient(circle, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 70%);
   opacity: 0.6;
 }
+/* GPU orb (presence/gl-orb.ts): the canvas draws the sphere, its swirl, rim and glow in the
+   state's colours and reacts to the voice level itself. The CSS orb under it is the fallback
+   (no WebGL, reduced motion), so here it only steps aside. The canvas overhangs for the glow. */
+.presence-orb-gl { position: absolute; inset: -30%; width: 160%; height: 160%; pointer-events: none; }
+
 /* Busy ring for thinking/working, ripples for listening/speaking/attention */
 .presence-visual::after {
   content: "";
@@ -86,22 +91,6 @@
 .presence[data-state="speaking"] .presence-orb { animation: orb-speak 0.45s ease-in-out infinite alternate; }
 .presence[data-state="listening"] .presence-orb { animation: orb-listen 1.2s ease-in-out infinite; }
 
-/* ── Characters ── */
-.char { overflow: visible; display: block; }
-.char-body { transform-origin: 50% 90%; animation: char-bob 3.6s ease-in-out infinite; }
-.char-eyes { transform-box: fill-box; transform-origin: center; animation: char-blink 5s infinite; }
-.char-mouth { transform-box: fill-box; transform-origin: center; transition: transform var(--ui-fast) var(--ui-ease); }
-.presence[data-state="listening"] .char-eyes { animation: none; transform: scale(1.15); }
-.presence[data-state="thinking"] .char-eyes,
-.presence[data-state="working"] .char-eyes { animation: char-look 2.2s ease-in-out infinite; }
-.presence[data-state="speaking"] .char-mouth { animation: char-talk 0.32s ease-in-out infinite alternate; }
-.presence[data-state="attention"] .char-body { animation: char-hop 1.2s var(--ui-ease) infinite; }
-.char-antenna { transition: fill var(--ui-med); }
-.presence[data-state="thinking"] .char-antenna,
-.presence[data-state="working"] .char-antenna { fill: rgb(var(--state-thinking)); animation: antenna 0.9s ease-in-out infinite alternate; }
-.presence[data-state="speaking"] .char-antenna { fill: rgb(var(--state-speaking)); }
-.presence[data-state="listening"] .char-antenna { fill: rgb(var(--state-listening)); }
-
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes ripple {
   0%   { transform: scale(0.92); opacity: 0.9; }
@@ -111,12 +100,6 @@
 @keyframes orb-think { 0%, 100% { transform: scale(0.94); filter: hue-rotate(0deg); } 50% { transform: scale(1); filter: hue-rotate(25deg); } }
 @keyframes orb-speak { from { transform: scale(0.95); } to { transform: scale(1.06); } }
 @keyframes orb-listen { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
-@keyframes char-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
-@keyframes char-hop { 0%, 100% { transform: translateY(0); } 30% { transform: translateY(-4px); } }
-@keyframes char-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
-@keyframes char-look { 0%, 100% { transform: translateX(0); } 30% { transform: translateX(-2px) translateY(-1px); } 70% { transform: translateX(2px) translateY(-1px); } }
-@keyframes char-talk { from { transform: scale(1, 0.6); } to { transform: scale(1.1, 2.2); } }
-@keyframes antenna { from { opacity: 0.55; } to { opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) {
   .presence *, .presence *::after, .presence-visual::after { animation: none !important; }
@@ -134,10 +117,8 @@
   animation: none;
   box-shadow: 0 0 calc(var(--p-size) * (0.35 + var(--p-level, 0) * 0.6)) rgba(var(--p-rgb), 0.55);
 }
-.presence.has-level[data-state="speaking"] .char-mouth {
-  animation: none;
-  transform: scale(calc(1 + var(--p-level, 0) * 0.2), calc(0.6 + var(--p-level, 0) * 2.2));
-}
-.presence.has-level[data-state="listening"] .char-eyes {
-  transform: scale(calc(1.05 + var(--p-level, 0) * 0.2));
-}
+/* GPU orb overrides: last in the file so they win over the level rules above at equal weight. */
+.presence[data-mode] .presence-orb.has-gl { background: none; box-shadow: none; animation: none; }
+.presence[data-mode] .presence-orb.has-gl .presence-orb-core { display: none; }
+.presence[data-mode]:has(.presence-orb.has-gl) .presence-visual::after { display: none; }
+.presence[data-mode].has-level:has(.presence-orb.has-gl) .presence-visual { transform: none; }

@@ -183,6 +183,11 @@ fn sidecar_binary() -> Option<PathBuf> {
 
 /// Open `<dataDir>/logs/daemon.log` fresh, keeping the previous run's as `daemon.log.1`.
 /// Owner-only (dir 0700, files 0600), like the settings and token files: the log is user data.
+///
+/// Append mode on purpose: the daemon caps its own log (log-guard.ts) by copying it to
+/// `daemon.log.1` and truncating it in place. Only an append handle writes at the new end of
+/// the file after that; a plain write handle would keep its old offset and leave a hole.
+/// `spawn_daemon` tells the daemon so with AGENTIC_DAEMON_LOG_APPEND=1.
 fn open_log(data_dir: &Path) -> std::io::Result<File> {
     let logs = data_dir.join("logs");
     fs::create_dir_all(&logs)?;
@@ -192,7 +197,7 @@ fn open_log(data_dir: &Path) -> std::io::Result<File> {
         let _ = fs::rename(&log, &prev);
     }
     let mut opts = OpenOptions::new();
-    opts.create(true).write(true).truncate(true);
+    opts.create(true).append(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -204,10 +209,16 @@ fn open_log(data_dir: &Path) -> std::io::Result<File> {
         }
         let f = opts.open(&log)?;
         f.set_permissions(fs::Permissions::from_mode(0o600))?;
+        // Fresh even when the rename above failed (append cannot be combined with truncate).
+        let _ = f.set_len(0);
         return Ok(f);
     }
     #[allow(unreachable_code)] // non-unix: no mode bits
-    opts.open(log)
+    {
+        let f = opts.open(log)?;
+        let _ = f.set_len(0);
+        Ok(f)
+    }
 }
 
 /// Start the bundled daemon unless one is already listening or this build has none; when we
@@ -399,6 +410,8 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
     }
     match open_log(&dir).and_then(|f| Ok((f.try_clone()?, f))) {
         Ok((out, err)) => {
+            // The handle is in append mode, so the daemon may cap the file in place.
+            cmd.env("AGENTIC_DAEMON_LOG_APPEND", "1");
             cmd.stdout(out).stderr(err);
         }
         Err(e) => {
@@ -671,6 +684,20 @@ mod tests {
         let _f = open_log(&d).unwrap();
         assert_eq!(fs::read_to_string(d.join("logs/daemon.log.1")).unwrap(), "run 1");
         assert_eq!(fs::read_to_string(d.join("logs/daemon.log")).unwrap(), "");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// The daemon caps its log by truncating it in place (log-guard.ts): what the open handle
+    /// writes next must land at the start of the file, not at its old offset.
+    #[test]
+    fn open_log_handle_survives_a_truncate_in_place() {
+        use std::io::Write;
+        let d = temp_dir("append");
+        let mut f = open_log(&d).unwrap();
+        f.write_all(b"a long first part of the log\n").unwrap();
+        OpenOptions::new().write(true).open(d.join("logs/daemon.log")).unwrap().set_len(0).unwrap();
+        f.write_all(b"next\n").unwrap();
+        assert_eq!(fs::read(d.join("logs/daemon.log")).unwrap(), b"next\n");
         let _ = fs::remove_dir_all(&d);
     }
 }

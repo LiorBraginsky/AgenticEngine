@@ -177,7 +177,11 @@ export function shortReason(err: unknown): string {
   // The text goes to the log, the model and the Settings panel. A server can answer with
   // megabytes: only the first 16 KB are read. Redacted as it came (a registered value can hold
   // line breaks), then again with whitespace collapsed (a value on the line after its name).
-  const text = redact(redact(msg, 16_384).replace(/\s+/g, " ")).slice(0, 200).trim();
+  // Both steps sit inside one checked cut: a value on the line after its name, half-read at the
+  // 16 KB edge, would otherwise be too short for its rule once the line break is collapsed.
+  const text = redact(msg, 16_384, (r) => redact(r.replace(/\s+/g, " "), Infinity))
+    .slice(0, 200)
+    .trim();
   return text && text !== CUT_MARK.trim() ? text : "connection failed";
 }
 
@@ -530,8 +534,9 @@ export class ConnectorManager implements ConnectorToolPort {
         this.store.setOAuth(rec.id, true);
         return fail("needs_auth", "sign-in required", "auth");
       }
-      console.error(`[connectors] ${rec.id} connect failed:`, shortReason(err));
-      return fail("error", shortReason(err), classifyConnectError(err));
+      const reason = shortReason(err);
+      console.error(`[connectors] ${rec.id} connect failed:`, reason);
+      return fail("error", reason, classifyConnectError(err));
     }
   }
 

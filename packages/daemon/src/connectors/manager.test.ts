@@ -574,3 +574,13 @@ test("stderrLines: lines hidden when the stream ends are counted in a note, not 
   l.push("after\n");
   expect(got.at(-1)).toBe("after");
 });
+
+test("shortReason: a value on the line after its name, half-read at the 16 KB edge, shows none of its start", () => {
+  for (const value of ["1234567890123456Zq7mKpXvBn", "AbcdefghZq7mKpXvBn12"]) {
+    for (let at = 1; at <= 16; at++) {
+      const head = "err password:\n";
+      const out = shortReason(new Error(" ".repeat(16_384 - head.length - at) + head + value + " tail"));
+      expect(out).not.toContain(value.slice(0, 4));
+    }
+  }
+});

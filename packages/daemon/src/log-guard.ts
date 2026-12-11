@@ -328,10 +328,13 @@ export function readAhead(): number {
  * Not covered: a shape token longer than the read-ahead (4 KB or more) whose end is needed to recognise
  * it, and a registered value longer than 256 KB.
  */
-export function redact(text: string, maxChars: number = MAX_LINE_CHARS): string {
-  if (text.length <= maxChars) return redactAll(text);
-  const alone = redactAll(text.slice(0, maxChars));
-  const wider = redactAll(text.slice(0, maxChars + readAhead()));
+export function redact(text: string, maxChars: number = MAX_LINE_CHARS, after?: (redacted: string) => string): string {
+  // `after`: a further step of the caller's (reshaping, a second redaction) that the cut must
+  // check as well: it runs on both readings before they are compared.
+  const read = (part: string): string => (after ? after(redactAll(part)) : redactAll(part));
+  if (text.length <= maxChars) return read(text);
+  const alone = read(text.slice(0, maxChars));
+  const wider = read(text.slice(0, maxChars + readAhead()));
   let same = 0;
   const limit = Math.min(alone.length, wider.length);
   while (same < limit && alone.charCodeAt(same) === wider.charCodeAt(same)) same++;

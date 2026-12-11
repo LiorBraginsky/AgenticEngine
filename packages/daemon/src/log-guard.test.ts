@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFileSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _clearRegisteredSecrets, _setClockForTests, fdIsFile, installLogGuard, LogCap, MAX_LINE_CHARS, maxLogBytesFromEnv, redact, registerConnectorValue, registerSecret, REDACTED } from "./log-guard.js";
@@ -573,9 +573,11 @@ describe("LogCap", () => {
       cap.wrote(1);
       expect(size(file)).toBe(0);
       // Someone replaces the path with another large file: it is not ours to empty.
+      const other = join(d, "other.log");
+      writeFileSync(other, "y".repeat(2000));
       renameSync(file, join(d, "moved.log"));
-      writeFileSync(file, "y".repeat(2000));
-      writeFileSync(join(d, "moved.log"), "z".repeat(3000)); // our handle's file grew past the cap too
+      renameSync(other, file);
+      writeSync(fd, "z".repeat(3000)); // our handle's file (now moved.log) grows past the cap too
       rmSync(`${file}.1`, { force: true });
       cap.wrote(1);
       expect(size(file)).toBe(2000);
@@ -783,10 +785,17 @@ describe("registered values and shape rules do not depend on each other's order"
     registerSecret("ShortSecretZq7");
     const text = "user=ShortSecretZq7 then " + "stepstep-is-the-longer-one ".repeat(60_000);
     expect(redact(text, text.length)).toBe("[redacted]");
-    // ...and when only the wider of the two readings of a cut runs out of steps
-    for (let at = 0; at < 14; at++) {
-      const cutText = "x".repeat(MAX_LINE_CHARS - at) + "ShortSecretZq7 " + "stepstep-is-the-longer-one ".repeat(60_000);
-      expect(redact(cutText)).not.toContain("ShortS");
+  });
+
+  test("a cut whose wider reading alone runs out of steps shows nothing of a secret at the edge", () => {
+    // Every piece of 8+ characters of a 50-character string: about 900 values that all hit, many
+    // times each, inside the 4 KB the wider reading adds. The narrower reading has no hit at all.
+    const base = "Qw3Er5Ty7Ui9Op1As2Df4Gh6Jk8Lz0Xc3Vb5Nm7Qa9Ws1Ed3Rf5";
+    for (let from = 0; from + 8 <= base.length; from++) for (let to = from + 8; to <= base.length; to++) registerSecret(base.slice(from, to));
+    registerSecret("ShortSecretZq7");
+    for (let at = 1; at < 14; at++) {
+      const cutText = "x".repeat(MAX_LINE_CHARS - at) + "ShortSecretZq7 " + (base + " ").repeat(80);
+      expect(redact(cutText)).not.toContain("x" + "ShortSecretZq7".slice(0, at));
     }
   });
 

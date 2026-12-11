@@ -23,6 +23,6 @@
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/cli": "^2.13.0",
     "@tauri-apps/plugin-global-shortcut": "^2.4.1",
-    "vite": "^5.0.0"
+    "vite": "^8.4.1"
   }
 }

@@ -40,7 +40,7 @@ import { SettingsStore } from "./settings/store.js";
 import { applySettingsUnderEnv, envBeforeSettings, relayerSettings, type LayerResult } from "./settings/env-layer.js";
 import { SwappableMemoryProvider } from "./memory/swappable-memory-provider.js";
 import { handleSettingsHttp, isSettingsPath, type KeyState } from "./settings/http-routes.js";
-import { uvDownloader, VoiceModelLibrary } from "./settings/voice-models.js";
+import { newlyChosenModels, uvDownloader, VoiceModelLibrary } from "./settings/voice-models.js";
 import { resolveSecret, type ApiKeyName } from "./secrets/cloud-secrets.js";
 import { createSecretStore, type SetResult } from "./secrets/secret-store.js";
 import { ENGINE_EXAMPLES_FLAG, runEngineExamplesServer } from "./connectors/examples/engine-examples-server.js";
@@ -317,6 +317,14 @@ export function startDaemon(
     memoryActionsActive = activeProvider.supportsMemoryActions === true;
     if (!memoryProvider) memProvider.swap(buildMemoryProvider({ env }));
   };
+  // The voice models run on Apple silicon only, so downloads are offered only on macOS.
+  const voiceModels =
+    opts.voiceModels ??
+    new VoiceModelLibrary({
+      env: Bun.env,
+      ...(process.platform === "darwin" ? { downloader: uvDownloader(Bun.env) } : {}),
+      log: (l) => console.log(l),
+    });
   const settingsDeps = {
     settings: settingsStore,
     // "Who answers" on the Model screen: what runs now and the last turns (no content).
@@ -332,14 +340,7 @@ export function startDaemon(
     onKeyStored: rebuildModels,
     // Key entry writes the Keychain, so it exists only where the Keychain does.
     setKey: opts.setKey ?? (process.platform === "darwin" ? (n: ApiKeyName, v: string) => secretStore.set(n, v) : undefined),
-    // The voice models run on Apple silicon only, so downloads are offered only on macOS.
-    voiceModels:
-      opts.voiceModels ??
-      new VoiceModelLibrary({
-        env: Bun.env,
-        ...(process.platform === "darwin" ? { downloader: uvDownloader(Bun.env) } : {}),
-        log: (l) => console.log(l),
-      }),
+    voiceModels,
   };
 
   // voice-in-app-v1: `/voice` sockets (same token + Origin gates) are handled by the VoiceHub.
@@ -399,6 +400,13 @@ export function startDaemon(
   const baseEnv = envBeforeSettings(env, bootLayer);
   let rebuildPending = false; // the last rebuild threw: try again on the next save
   const unsubscribeSettings = settingsStore.subscribe((next, prev) => {
+    // A voice model downloads as soon as it is chosen, before the model rebuild below can throw
+    // (installed, built-in, queued and downloading ones are left alone).
+    const chosen = newlyChosenModels(next, prev);
+    if (chosen.length > 0 && voiceModels.canDownload) {
+      for (const id of chosen) voiceModels.request(id);
+      console.log(`[voice-models] chosen in Settings, fetching if missing: ${chosen.join(", ")}`);
+    }
     const changed = relayerSettings(next, prev, baseEnv, env);
     voiceHub.setEnabled(env["AGENTIC_VOICE"] === "1");
     if (rebuildPending || changed.some((k) => k !== "AGENTIC_VOICE")) {

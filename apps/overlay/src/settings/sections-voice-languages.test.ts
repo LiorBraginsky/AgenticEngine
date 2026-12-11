@@ -1,9 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
-import { ADD_LANGUAGE, voiceLanguagesSection, voiceSection } from "./sections-voice.js";
+import { AUTO_VOICE_NOTE, voiceSection } from "./sections-voice.js";
 import { sampleView } from "./fixtures.test-util.js";
 import type { EngineSettings } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
 
+// Lior 2026-12-10: no manual per-language setup. Engine hears which language you speak and answers
+// in that language's voice, so the screen shows one fixed row per language with the voice it uses.
 let host: HTMLElement | null = null;
 afterEach(() => { host?.remove(); host = null; });
 
@@ -16,7 +18,7 @@ function mount(draft: EngineSettings) {
   };
   host = document.createElement("div");
   document.body.appendChild(host);
-  host.append(voiceSection(view, draft, cb), voiceLanguagesSection(view, draft, cb));
+  host.append(voiceSection(view, draft, cb));
   const sel = (name: string) => host!.querySelector<HTMLSelectElement>(`select[name=${name}]`);
   const choose = (name: string, value: string) => {
     sel(name)!.value = value;
@@ -27,28 +29,25 @@ function mount(draft: EngineSettings) {
 
 const values = (s: HTMLSelectElement | null) => [...(s?.options ?? [])].map((o) => o.value);
 
-test("by default: one voice for every language, no per-language rows, + Add language offers all three", () => {
-  const m = mount(sampleView().settings);
-  expect(m.sel("tts-default")?.value).toBe("zonos3-mini");
-  expect(m.sel("tts-uk")).toBeNull();
-  expect(m.sel("tts-add")?.options[0]?.textContent).toBe(ADD_LANGUAGE);
-  expect(values(m.sel("tts-add"))).toEqual(["", "uk", "en", "ru"]);
+test("one fixed row per language, each showing the voice that speaks it now; no default picker, no add/remove", () => {
+  const s = sampleView().settings;
+  s.voice.tts = { default: "zonos3-mini", languages: { uk: "holos-uk" } };
+  const m = mount(s);
+  expect(m.sel("tts-uk")?.value).toBe("holos-uk");
+  // A language without its own choice shows the voice that fills in for it.
+  expect(m.sel("tts-en")?.value).toBe("zonos3-mini");
+  expect(m.sel("tts-ru")?.value).toBe("zonos3-mini");
+  expect(m.sel("tts-default")).toBeNull();
+  expect(m.sel("tts-add")).toBeNull();
+  expect(m.host.querySelector("[data-remove-voice]")).toBeNull();
+  expect(m.host.querySelector('[data-note="auto-voice"]')?.textContent).toBe(AUTO_VOICE_NOTE);
 });
 
-test("+ Add language adds an override with a voice made for that language", () => {
-  const m = mount(sampleView().settings);
-  m.choose("tts-add", "uk");
-  expect(m.edits.at(-1)?.voice.tts).toEqual({ default: "zonos3-mini", languages: { uk: "holos-uk" } });
-});
-
-test("an override lists only voices that speak its language, can change, and Remove drops it", () => {
+test("a row lists only voices that speak its language, and picking one sets that language only", () => {
   const s = sampleView().settings;
   s.voice.tts = { default: "zonos3-mini", languages: { uk: "holos-uk" } };
   const m = mount(s);
   expect(values(m.sel("tts-uk"))).toEqual(["holos-uk", "zonos3-mini", "macos-say"]);
-  expect(values(m.sel("tts-add"))).toEqual(["", "en", "ru"]);
-  m.choose("tts-uk", "macos-say");
-  expect(m.edits.at(-1)?.voice.tts.languages).toEqual({ uk: "macos-say" });
-  m.host.querySelector<HTMLButtonElement>("[data-remove-voice=uk]")!.click();
-  expect(m.edits.at(-1)?.voice.tts).toEqual({ default: "zonos3-mini", languages: {} });
+  m.choose("tts-en", "macos-say");
+  expect(m.edits.at(-1)?.voice.tts).toEqual({ default: "zonos3-mini", languages: { uk: "holos-uk", en: "macos-say" } });
 });

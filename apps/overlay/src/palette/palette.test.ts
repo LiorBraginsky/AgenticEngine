@@ -309,3 +309,13 @@ test("R-PAL: palette.css colours are redesign tokens (no legacy --ui-*/--state-*
   expect(css).not.toMatch(/205, 198, 255/);
   expect(css).toMatch(/var\(--ds-glass\)/);
 });
+
+test("openRituals (a commitments card's Open) shows the rituals view and refreshes it", () => {
+  const element = document.createElement("div");
+  let refreshed = 0;
+  const { p } = setup({ rituals: { element, refresh: () => { refreshed++; } } });
+  p.openRituals();
+  expect(p.view()).toBe("rituals");
+  expect(element.hidden).toBe(false);
+  expect(refreshed).toBe(1);
+});

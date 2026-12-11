@@ -443,3 +443,71 @@ function findXY(v: unknown): { x: number; y: number } | undefined {
   }
   return undefined;
 }
+
+describe("speak first, with permission (ADR-0022)", () => {
+  /** One monitor and real windows: main shows a card only once its window is on screen. */
+  function oneMonitor(e: Engine): void {
+    const ONE = { name: "one", scaleFactor: 1, position: { x: 0, y: 0 }, size: { width: 1440, height: 900 }, workArea: { position: { x: 0, y: 25 }, size: { width: 1440, height: 875 } } };
+    e.handlers.set("plugin:window|cursor_position", () => ({ x: 700, y: 400 }));
+    e.handlers.set("plugin:window|primary_monitor", () => ONE);
+    e.handlers.set("plugin:window|available_monitors", () => [ONE]);
+    e.handlers.set("plugin:window|current_monitor", () => ONE);
+    e.handlers.set("plugin:window|scale_factor", () => 1);
+    e.handlers.set("plugin:window|get_all_windows", () => ["main", "widget", "settings", "memory"]);
+  }
+
+  test("a commitments card's Open brings up the palette on the rituals view", async () => {
+    const e = await start({ settings: { proactivity: { speakFirst: "once" } } });
+    oneMonitor(e);
+    const res = await fetch(`http://127.0.0.1:${e.port}/proactive/offer`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${e.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ trigger: { kind: "reminder", id: "c-2", label: "Open loops" }, text: "Two promises are due today.", action: { kind: "open_commitments" } }),
+    });
+    expect(res.status).toBe(202);
+    await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+    const widget = await e.open("widget", "widget.html");
+    const main = await e.open("main", "index.html");
+    const card = widget.locator(".proactive-card");
+    await card.getByRole("button", { name: "Open" }).click();
+    await waitFor("the card to close", async () => ((await card.count()) === 0 ? true : undefined));
+    // Tauri shows and focuses the palette (the webview has no focus right of its own).
+    expect(e.callsOf("open_window").some((c) => c.from === "main" && c.args["label"] === "main")).toBe(true);
+    await main.locator(".rt-panel").waitFor();
+  }, T);
+
+  test("a trigger's card reaches the widget from the real daemon; Never for this is saved", async () => {
+    const e = await start({ settings: { proactivity: { speakFirst: "once" } } });
+    // A trigger source offers before the windows open: the main window's first poll picks it up.
+    const res = await fetch(`http://127.0.0.1:${e.port}/proactive/offer`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${e.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ trigger: { kind: "reminder", id: "c-1", label: "Call the bank" }, text: "You asked me to remind you to call the bank. It closes at six." }),
+    });
+    expect(res.status).toBe(202);
+    // Past first run: a card never ends onboarding (it waits for it), which would hide the card here.
+    await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+    oneMonitor(e);
+    const widget = await e.open("widget", "widget.html");
+    await e.open("main", "index.html");
+    const card = widget.locator(".proactive-card");
+    await card.waitFor();
+    // The cue's window was shown before the card was sent to it (the daemon speaks after "shown").
+    const order = e.calls.map((c) => (c.cmd === "plugin:window|show" && c.args["label"] === "widget" ? "show" : c.args["event"] === "show-proactive" ? "card" : "")).filter((x) => x !== "");
+    expect(order.slice(0, 2)).toEqual(["show", "card"]);
+    expect(await card.locator(".proactive-text").innerText()).toBe("You asked me to remind you to call the bank.");
+    expect(await card.locator(".proactive-kind").innerText()).toBe("Reminder · Call the bank");
+    // "Ask each time": a Say it button; nothing was spoken on its own (no voice session anyway).
+    await card.getByRole("button", { name: "Say it" }).waitFor();
+    await card.getByRole("button", { name: "Why?" }).click();
+    expect(await card.locator(".proactive-why").innerText()).toContain("ask each time");
+    await e.shot(widget, "speak-first-card");
+    await card.getByRole("button", { name: "Never for this" }).click();
+    await waitFor("the card to close", async () => ((await widget.locator(".proactive-card").count()) === 0 ? true : undefined));
+    await waitFor("Never for this saved", () => {
+      const p = settingsJson(e)["proactivity"] as { silenced?: unknown[] } | undefined;
+      return p?.silenced?.length === 1 ? true : undefined;
+    });
+    expect((settingsJson(e)["proactivity"] as { silenced: unknown[] }).silenced).toEqual([{ key: "reminder:c-1", label: "Call the bank", why: "never" }]);
+  }, T);
+});

@@ -16,6 +16,7 @@ class FakeWorker implements VoiceWorker {
   vadCalls = 0;
   ttsCancelled = 0;
   ttsTexts: string[] = [];
+  ttsLangs: SpokenLang[] = [];
   private listeners = new Set<(ev: WorkerEvent) => void>();
   private leftover = 0;
   private openTts: { onChunk: (pcm: Int16Array) => void; finish: () => void }[] = [];
@@ -42,8 +43,9 @@ class FakeWorker implements VoiceWorker {
   async stt(): Promise<{ text: string; lang: string }> {
     return { text: "hello", lang: "en" };
   }
-  tts(text: string, _lang: SpokenLang, onChunk: (pcm: Int16Array) => void): TtsStream {
+  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void): TtsStream {
     this.ttsTexts.push(text);
+    this.ttsLangs.push(lang);
     let finish: () => void = () => undefined;
     const done = new Promise<void>((r) => (finish = r));
     this.openTts.push({ onChunk, finish });
@@ -580,6 +582,49 @@ describe("VoiceSession — captions for the voice pill", () => {
   });
 });
 
+describe("VoiceSession: speak-first text is voiced in its own language", () => {
+  test("langFromText: an English line in a Ukrainian conversation gets the English voice; without it, the reply language", async () => {
+    const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, replyLang: "uk" });
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "uk" }));
+    await t.flush();
+    expect(t.session.announce("1 draft is ready.", { polite: true, langFromText: true })).toEqual({ spoken: true });
+    await t.flush();
+    t.worker.finishTts();
+    await t.flush();
+    expect(t.out.filter((m) => m.type === "speak_started").map((m) => (m as { lang: string }).lang)).toEqual(["en"]);
+    expect(t.session.announce("Claude finished.")).toEqual({ spoken: true });
+    await t.flush();
+    t.worker.finishTts();
+    await t.flush();
+    expect(t.out.filter((m) => m.type === "speak_started").map((m) => (m as { lang: string }).lang)).toEqual(["en", "uk"]);
+  });
+
+  test("a Claude Code line arriving during a speak-first line cuts it and is read in the conversation's voice", async () => {
+    const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, replyLang: "uk" });
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "uk" }));
+    await t.flush();
+    const heard: (number | undefined)[] = [];
+    t.session.announce("Call Bob.", { polite: true, langFromText: true, onHeard: (at) => heard.push(at) });
+    await t.flush();
+    expect(t.session.announce("Готово, зміни закомічені.")).toEqual({ spoken: true });
+    await t.flush();
+    expect(heard).toEqual([undefined]); // the reminder was cut: reported as not heard
+    t.worker.finishTts();
+    await t.flush();
+    expect(t.worker.ttsTexts).toEqual(["Call Bob.", "Готово, зміни закомічені."]);
+    expect(t.worker.ttsLangs).toEqual(["en", "uk"]); // never the reminder's voice for the report
+  });
+
+  test("same script as the conversation: the conversation's voice (a Russian line in a Russian session)", async () => {
+    const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, replyLang: "ru" });
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "ru" }));
+    await t.flush();
+    t.session.announce("Пора спать.", { polite: true, langFromText: true });
+    await t.flush();
+    expect(t.out.filter((m) => m.type === "speak_started").map((m) => (m as { lang: string }).lang)).toEqual(["ru"]);
+  });
+});
+
 describe("VoiceSession: Claude Code bridge (spec claude-code-voice-bridge)", () => {
   test("announce: refused when voice is off; queued after an earlier announcement; barge-in cuts it", async () => {
     const t = setup();
@@ -793,6 +838,10 @@ describe("VoiceSession: Claude Code as Engine's tool (spec engine-claude-code-to
     const turn = out.find((m) => m.type === "user_turn") as { turn_id: string };
     session.handleText(JSON.stringify({ type: "speak", turn_id: turn.turn_id, text: "Yes, do it." }));
     await flush();
+    expect(worker.ttsTexts).toEqual([]);
+    // Any announcement (speak first, a report) is refused too while the answer is pending.
+    expect(session.announce("Standup in five minutes.", { polite: true })).toEqual({ spoken: false, reason: "Engine is asking the user a question" });
+    expect(session.announce("Report.")).toEqual({ spoken: false, reason: "Engine is asking the user a question" });
     expect(worker.ttsTexts).toEqual([]);
     expect(session.turnTaker?.state).toBe("listening");
     waiting = false;

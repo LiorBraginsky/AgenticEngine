@@ -52,6 +52,9 @@
     "quietHours": {
       "start": "21:00",
       "end": "08:00"
-    }
+    },
+    "privatePlace": false,
+    "mutedUntil": null,
+    "silenced": []
   }
 }

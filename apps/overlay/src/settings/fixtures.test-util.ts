@@ -11,7 +11,7 @@ export function sampleView(): SettingsView {
       voice: { enabled: false, stt: "parakeet-tdt-0.6b-v3-uk", tts: { default: "zonos3-mini", languages: {} }, replyLanguage: "auto" },
       presence: { mode: "orb", character: "ember" },
       hotkeys: { palette: "CommandOrControl+Shift+Space", voice: "Alt+Shift+Space" },
-      proactivity: { remember: "armed", prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" } },
+      proactivity: { remember: "armed", prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" }, privatePlace: false, mutedUntil: null, silenced: [] },
     },
     status: {
       loadError: null,

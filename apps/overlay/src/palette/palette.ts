@@ -107,6 +107,8 @@ export interface Palette {
   handedOff(): void;
   /** Back to the command list (Raycast "pop to root" after time away). */
   popToRoot(): void;
+  /** Open the "Rituals & commitments" view (a commitments card's Open). */
+  openRituals(): void;
   reset(): void;
   hasConversation(): boolean;
   /** Re-render (e.g. the look name changed). */
@@ -456,6 +458,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     statusSlot,
     view: () => view,
     handleKey,
+    openRituals,
     focus(): void {
       input.focus();
       input.select();

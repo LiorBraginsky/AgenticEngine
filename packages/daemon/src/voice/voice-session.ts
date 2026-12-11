@@ -20,7 +20,7 @@ import {
 import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
 import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
 import type { TraceSink } from "../turn-trace.js";
-import { activityLabel, captionText, detectLang, MAX_SPOKEN_SENTENCES, SentenceStream, speakableSentences } from "./text.js";
+import { activityLabel, captionText, detectLang, langForText, MAX_SPOKEN_SENTENCES, SentenceStream, speakableSentences } from "./text.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
 
@@ -103,6 +103,13 @@ type SpeechJob = {
   onHeard?: ((heardAt: number | undefined) => void) | undefined;
   /** Said alone (a question): nothing may be queued into it or start over it. */
   exclusive?: boolean;
+  /**
+   * Speak first: the job is voiced by its own text's script when that differs from the
+   * conversation's (langForText). Nothing is queued into such a job: a later announcement (a
+   * Claude Code report) cuts it and starts in its own voice. The card stays on screen, and the
+   * cut sentence is reported as not heard (onHeard undefined).
+   */
+  langFromText?: string;
 };
 
 /** Options for announce (spec claude-code-voice-approvals). */
@@ -116,6 +123,14 @@ export interface AnnounceOptions {
    * way, or the user is talking. The caller tries again later (spec engine-claude-code-tool).
    */
   polite?: boolean;
+  /** Refused (reason "muted") while the mic is muted: the user could not talk over it (speak first). */
+  requireUnmuted?: boolean;
+  /**
+   * Voice the text in the language it is written in, not the conversation's: a speak-first
+   * sentence is a ritual's or reminder's own text (or a fixed English line), and a per-language
+   * voice (one voice per language) cannot read another language.
+   */
+  langFromText?: boolean;
 }
 
 /** announce()'s refusal reason when a polite text has to wait. */
@@ -250,6 +265,11 @@ export class VoiceSession {
     return this.replyLang !== "auto" ? this.replyLang : this.sessionLang;
   }
 
+  /** The user muted the mic: barge-in cannot stop speech, so Engine must not speak first. */
+  get isMuted(): boolean {
+    return this.muted;
+  }
+
   /** True while this session can speak (models loaded, not stopped). */
   get canSpeak(): boolean {
     return this.phase === "active" && !this.closed;
@@ -258,7 +278,8 @@ export class VoiceSession {
   /**
    * Speak text that is not the reply to a turn: Claude Code's `speak` (spec
    * claude-code-voice-bridge). Barge-in and captions work as for a reply. Text that arrives while
-   * an earlier announcement is still being spoken is queued after it; a brain reply in progress is
+   * an earlier announcement is still being spoken is queued after it (a speak-first sentence,
+   * `langFromText`, is cut instead, so the text keeps its own voice); a brain reply in progress is
    * cut (in Claude Code mode the brain gets no turns, so that only happens right after a switch).
    */
   announce(text: string, opts: AnnounceOptions = {}): AnnounceResult {
@@ -267,13 +288,15 @@ export class VoiceSession {
     }
     const sentences = speakableSentences(text).slice(0, MAX_SPOKEN_SENTENCES);
     if (sentences.length === 0) return { spoken: false, reason: "nothing speakable in the text" };
+    if (opts.requireUnmuted && this.muted) return { spoken: false, reason: "muted" };
     if (opts.polite && (this.speech || this.link || this.taker.state !== "listening")) return { spoken: false, reason: ANNOUNCE_BUSY };
     const current = this.speech;
-    if (!opts.exclusive && current?.exclusive && !current.cancelled) {
-      // A question is being asked (voice approvals): nothing else is spoken over or into it.
+    if (!opts.exclusive && ((current?.exclusive && !current.cancelled) || this.deps.bridge?.questionWaiting?.())) {
+      // A question is being asked or waits for its spoken yes/no (voice approvals): nothing else
+      // is said, or the user's reply to it would be taken as the answer (as startJob does).
       return { spoken: false, reason: "Engine is asking the user a question" };
     }
-    if (!opts.exclusive && current && current.turnId.startsWith(BRIDGE_SPEECH_PREFIX) && !current.cancelled) {
+    if (!opts.exclusive && current && current.turnId.startsWith(BRIDGE_SPEECH_PREFIX) && !current.cancelled && current.langFromText === undefined) {
       // Still speaking an earlier announcement: queue after it (its pump drains the queue).
       if (current.queue.length >= MAX_QUEUED_ANNOUNCE_SENTENCES) return { spoken: false, reason: "Engine is still speaking; too much queued" };
       current.queue.push(...sentences);
@@ -294,6 +317,7 @@ export class VoiceSession {
       onHeard: opts.onHeard,
       exclusive: opts.exclusive === true,
     };
+    if (opts.langFromText) job.langFromText = sentences.join(" ");
     this.speech = job;
     this.enqueue(job, sentences);
     job.ended = true;
@@ -568,7 +592,8 @@ export class VoiceSession {
         const sentence = job.queue.shift();
         if (sentence === undefined) break; // ended and drained
         if (!lang) {
-          lang = this.replyLang !== "auto" ? this.replyLang : (this.sessionLang ?? detectLang(sentence));
+          const conversation = this.replyLang !== "auto" ? this.replyLang : (this.sessionLang ?? detectLang(sentence));
+          lang = job.langFromText !== undefined ? langForText(job.langFromText, conversation) : conversation;
           this.deps.send({ type: "speak_started", turn_id: job.turnId, lang });
           const tts = this.ttsByLang?.[lang];
           if (tts) {

@@ -44,6 +44,9 @@ import { createSerial, requestVoiceDownload } from "./settings/api.js";
 import { applyTheme, icon } from "./ui/ds.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
 import { readEngineAppearance, writeEnginePill } from "./appearance/engine.js";
+import { ProactivePoller } from "./proactive/poller.js";
+import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./proactive/events.js";
+import { ProactiveAction, type OutboxItem } from "./proactive/api.js";
 import { createRitualsApi } from "./rituals/api.js";
 import { createRitualsPanel } from "./rituals/panel.js";
 import { DAEMON_HTTP_BASE } from "./daemon-auth.js";
@@ -333,6 +336,26 @@ let widgetPlaced = false;
 // Bumped on every hide: a show still awaiting its placement when the card is hidden must not mark
 // the next showing as placed (or show the card again).
 let widgetGen = 0;
+/** The widget window is on screen (shown by main and not hidden since). */
+let widgetVisible = false;
+
+/**
+ * Speak first (spec proactivity-speak-first): the card main sent to the widget. `token` pairs the
+ * widget's shown / closed replies with this showing (the same item may be shown again later).
+ */
+let proactiveShown: { item: OutboxItem; token: number; ackTimer: ReturnType<typeof setTimeout> | undefined } | undefined;
+/** Set once the poller exists: a card taken off screen without the user is shown again later. */
+const proactiveRef: { requeue?: (item: OutboxItem) => void } = {};
+
+/** Take the card away without the user (a turn's hide, no ack): the widget drops it, main retries it later. */
+function dropProactive(): void {
+  const p = proactiveShown;
+  if (p === undefined) return;
+  proactiveShown = undefined;
+  clearTimeout(p.ackTimer);
+  emitTo(WIDGET_LABEL, EV_PROACTIVE_DROP, { token: p.token }).catch(() => {/* ignore */});
+  proactiveRef.requeue?.(p.item);
+}
 
 async function showWidgetWindow(): Promise<void> {
   const w = await WebviewWindow.getByLabel(WIDGET_LABEL);
@@ -352,11 +375,15 @@ async function showWidgetWindow(): Promise<void> {
   }
   await w.setAlwaysOnTop(true);
   await w.show();
+  widgetVisible = true;
 }
 
 async function hideWidgetWindow(): Promise<void> {
   widgetPlaced = false;
   widgetGen += 1;
+  widgetVisible = false;
+  // Every hide path, a turn's included: a card still on the widget goes with it and comes back later.
+  dropProactive();
   const w = await WebviewWindow.getByLabel(WIDGET_LABEL);
   if (w === null) return;
   await w.hide();
@@ -890,4 +917,112 @@ quickRef.current = mountQuickVoice({
       if (stored && gen === appearanceGen) applyAppearance(stored);
     }, () => {/* Engine unreachable: the local copy keeps the place */});
   },
+});
+
+// ---------------------------------------------------------------------------
+// Speak first, with permission (ADR-0022, spec proactivity-speak-first). The daemon decides
+// between a spoken sentence and a silent card; this window polls its outbox and shows the card in
+// the widget window when nothing else is there. The daemon speaks only after this poll picked
+// the item up, so the card (the visual cue) always comes first.
+// ---------------------------------------------------------------------------
+/** No "shown" from the widget in this time (still loading, an event lost): try the card again later. */
+const PROACTIVE_ACK_MS = 5000;
+let proactiveToken = 0;
+/** Show the card's showing to the widget once the window is really on screen (the cue comes first). */
+async function showProactive(token: number, item: OutboxItem): Promise<void> {
+  try {
+    await showWidgetWindow();
+  } catch {
+    /* handled below: not visible */
+  }
+  if (proactiveShown?.token !== token) return; // taken back meanwhile (a hide dropped and requeued it)
+  if (!widgetVisible) {
+    proactiveShown = undefined;
+    proactivePoller.requeue(item);
+    return;
+  }
+  proactiveShown.ackTimer = setTimeout(() => {
+    if (proactiveShown?.token !== token) return;
+    dropProactive();
+    // The card owns the window (lastRenderKind was cleared when it took it): hide it again.
+    if (lastRenderKind === undefined) hideWidgetWindow().catch(() => {/* ignore */});
+  }, PROACTIVE_ACK_MS);
+  emitTo(WIDGET_LABEL, EV_SHOW_PROACTIVE, { item, token }).catch(() => {/* the ack timer retries it */});
+}
+const proactivePoller = new ProactivePoller({
+  api: settingsApi,
+  // Free: no turn running, no card already out, and nothing else on screen in the widget (a timed
+  // status card that already went away leaves lastRenderKind set, so the window state decides).
+  canShow: () => !inFlight && proactiveShown === undefined && (lastRenderKind === undefined || !widgetVisible),
+  show: (item) => {
+    const token = ++proactiveToken;
+    // The card takes the window: a stale status kind of a card already gone must not keep it open
+    // after this card closes.
+    lastRenderKind = undefined;
+    proactiveShown = { item, token, ackTimer: undefined };
+    void showProactive(token, item);
+  },
+});
+proactiveRef.requeue = (item) => proactivePoller.requeue(item);
+const proactiveTokenOf = (payload: unknown): unknown => (payload as { token?: unknown } | null)?.token;
+void listen<unknown>(EV_PROACTIVE_SHOWN, (event) => {
+  if (proactiveShown === undefined || proactiveShown.token !== proactiveTokenOf(event.payload)) return;
+  clearTimeout(proactiveShown.ackTimer);
+  proactiveShown.ackTimer = undefined;
+});
+// The widget is busy with first-run onboarding: keep the card for a later poll.
+void listen<unknown>(EV_PROACTIVE_REFUSED, (event) => {
+  if (proactiveShown === undefined || proactiveShown.token !== proactiveTokenOf(event.payload)) return;
+  clearTimeout(proactiveShown.ackTimer);
+  proactivePoller.requeue(proactiveShown.item);
+  proactiveShown = undefined;
+});
+proactivePoller.start();
+// The card closed: by the user (×, Mute, Never, its action) or because a turn drew over it
+// (requeue: shown again when the window is free). Only the current showing counts.
+void listen<unknown>(EV_PROACTIVE_CLOSED, (event) => {
+  if (proactiveShown === undefined || proactiveShown.token !== proactiveTokenOf(event.payload)) return;
+  const { item } = proactiveShown;
+  clearTimeout(proactiveShown.ackTimer);
+  proactiveShown = undefined;
+  if ((event.payload as { requeue?: unknown } | null)?.requeue === true) proactivePoller.requeue(item);
+  if (lastRenderKind === undefined) hideWidgetWindow().catch(() => {/* ignore */});
+  proactivePoller.drain();
+});
+
+/** Bring up the palette from a card (Tauri shows and focuses it; this webview may not focus itself). */
+async function openPaletteForCard(): Promise<boolean> {
+  if (quickRef.current?.isPill === true) return false; // the window is the voice pill right now
+  hiddenAt = 0; // opened on purpose: no "pop to root" over the view the card asked for
+  try {
+    await invoke("open_window", { label: "main" });
+  } catch {
+    return false;
+  }
+  paletteVisible = true;
+  return true;
+}
+/**
+ * The card's action (spec rituals-and-commitments §3, proactivity-speak-first D1): a ritual starts
+ * in the palette through startRitual (fresh thread bound to the run); "Open" shows the rituals
+ * view. False when it could not start; the card then says so and stays.
+ */
+async function runCardAction(action: ProactiveAction): Promise<boolean> {
+  if (action.kind === "open_commitments") {
+    if (!(await openPaletteForCard())) return false;
+    palette.openRituals();
+    return true;
+  }
+  if (inFlight) return false;
+  await openPaletteForCard(); // a failed open still starts it: the answer goes to the widget
+  return startRitual(action.runId);
+}
+void listen<unknown>(EV_PROACTIVE_ACTION, (event) => {
+  const p = event.payload as { req?: unknown; action?: unknown } | null;
+  const req = p?.req;
+  if (typeof req !== "number") return;
+  const reply = (ok: boolean): void => void emitTo(WIDGET_LABEL, EV_PROACTIVE_ACTION_DONE, { req, ok }).catch(() => {/* the widget times out */});
+  const parsed = ProactiveAction.safeParse(p?.action);
+  if (!parsed.success) return reply(false);
+  runCardAction(parsed.data).then(reply, () => reply(false));
 });

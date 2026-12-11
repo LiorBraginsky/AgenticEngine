@@ -6,6 +6,7 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
+import { fetchProactiveStatus, restoreTrigger, unmuteToday } from "./proactive/api.js";
 import { createSettingsController } from "./settings/controller.js";
 import { connText, render } from "./settings/render.js";
 import { emit, listen } from "@tauri-apps/api/event";
@@ -79,8 +80,14 @@ async function main(): Promise<void> {
       () => {/* an older shell without the command: nothing to show */},
     );
   };
+  const proactiveApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: BASE_URL, token };
   const controller = createSettingsController({
     api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token },
+    proactive: {
+      status: () => fetchProactiveStatus(proactiveApi),
+      unmute: () => unmuteToday(proactiveApi),
+      restore: (key) => restoreTrigger(proactiveApi, key),
+    },
     root,
     onConn: showConn,
     // Presence repaints live in the panel and widget (and their local copy stays in step).

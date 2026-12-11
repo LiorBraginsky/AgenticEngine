@@ -502,8 +502,9 @@ export class VoiceSession {
     if (!job) {
       job = this.startJob(turnId);
       if (!job) {
-        // Not spoken (a permission question waits): the user still asked to end.
-        if (this.endTurnId === turnId) this.endNow();
+        // Not spoken (a permission question waits for a yes/no): voice must stay on to hear the
+        // answer, so the end is dropped; the user can say goodbye again.
+        if (this.endTurnId === turnId) this.endTurnId = undefined;
         return;
       }
     }
@@ -579,7 +580,8 @@ export class VoiceSession {
         this.deps.send({ type: "voice_error", code: "tts_failed", message });
       }
     } finally {
-      const failed = job.cancelled || ttsFailed;
+      const cut = job.cancelled; // stopped before its end by something else (not a TTS error)
+      const failed = cut || ttsFailed;
       job.cancelled = true; // a late sentence for a failed job is dropped
       heard(job, failed ? undefined : Math.max(this.now(), taker.playbackEndsAt));
       if (this.speech === job) this.speech = undefined;
@@ -587,8 +589,13 @@ export class VoiceSession {
         taker.endReply(job.turnId);
         this.deps.send({ type: "speak_done", turn_id: job.turnId });
         this.schedulePlaybackTick();
-        // The goodbye's last frame is sent (a barge-in cleared endTurnId before this ran).
-        if (this.endTurnId === job.turnId) this.endNow();
+        if (this.endTurnId === job.turnId) {
+          // End only when the goodbye was said to the end (its last frame is sent; a TTS error
+          // still ends: the user asked). Cut by something else (a permission question, an
+          // announcement), voice stays on, above all so a question can be answered by voice.
+          if (!cut && !this.deps.bridge?.questionWaiting?.()) this.endNow();
+          else this.endTurnId = undefined;
+        }
       }
     }
   }

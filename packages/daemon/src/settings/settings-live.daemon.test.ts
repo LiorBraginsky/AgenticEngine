@@ -7,7 +7,7 @@
  */
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { tmpdir } from "node:os";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { TokenStore } from "../memory/token-store.js";
 
@@ -54,7 +54,16 @@ afterAll(async () => {
   rmSync(dataDir, { recursive: true, force: true });
 });
 
-type View = { status: { restartRequired: boolean; runningAgent: string; running: Record<string, { ref: string | null }> } };
+type Turn = { kind: string; agent?: string; model?: string | null; ok?: boolean };
+type View = {
+  status: {
+    restartRequired: boolean;
+    runningAgent: string;
+    running: Record<string, { ref: string | null }>;
+    whoAnswers: { agent: string; brain: string | null } | null;
+    recentTurns: Turn[];
+  };
+};
 
 async function settingsCall(method: "GET" | "PUT", body?: unknown): Promise<View> {
   const res = await fetch(`http://127.0.0.1:${daemon.port}/settings`, {
@@ -123,6 +132,7 @@ test("switching back to the offline agent stops the model calls at once", async 
 
 test("a session started on one agent finishes on it after Settings switch the agent", async () => {
   await settingsCall("PUT", { agent: "mock" });
+  const answeredBefore = (await settingsCall("GET")).status.recentTurns.filter((t) => t.kind === "answered").length;
   const ws = new WebSocket(`ws://127.0.0.1:${daemon.port}`, { headers: { Origin: ORIGIN }, protocols: [token] });
   const frames: { type: string; session_id?: string; call_id?: string; payload?: { tool?: string; args?: { picker?: { palette?: { label: string; hex: string }[] } } } }[] = [];
   ws.addEventListener("message", (e) => frames.push(JSON.parse(String(e.data)) as (typeof frames)[number]));
@@ -153,7 +163,38 @@ test("a session started on one agent finishes on it after Settings switch the ag
     await waitFor(() => frames.some((f) => f.type === "session_end" && f.session_id === call.session_id));
     // The offline agent finished its own turn: no error frame for the pick.
     expect(frames.some((f) => f.type === "error")).toBe(false);
+    // One turn (session_start + tool_result) is one "answered" entry, by the agent it started on.
+    const answered = (await settingsCall("GET")).status.recentTurns.filter((t) => t.kind === "answered");
+    expect(answered.length).toBe(answeredBefore + 1);
+    expect(answered[0]).toMatchObject({ agent: "mock", ok: true });
   } finally {
     ws.close();
   }
+}, 15000);
+
+// Lior's live test 2026-12-10: nothing showed whether Claude or the offline agent answered.
+test("each turn records who answered it: on GET /settings and in logs/turns.log, without content", async () => {
+  await settingsCall("PUT", {
+    agent: "llm",
+    endpoints: { fake: { baseUrl: `http://127.0.0.1:${model.port}/v1`, profile: "generic" } },
+    models: { brain: "openai-compat:live-model@fake" },
+  });
+  let view = await settingsCall("GET");
+  expect(view.status.whoAnswers).toEqual({ agent: "llm", brain: "openai-compat:live-model@fake" });
+  await turn("secret words one");
+  view = await settingsCall("GET");
+  expect(view.status.recentTurns[0]).toMatchObject({ kind: "answered", agent: "llm", model: "openai-compat:live-model@fake", ok: true });
+
+  await settingsCall("PUT", { agent: "mock" });
+  view = await settingsCall("GET");
+  expect(view.status.whoAnswers).toEqual({ agent: "mock", brain: null });
+  await turn("secret words two");
+  view = await settingsCall("GET");
+  expect(view.status.recentTurns[0]).toMatchObject({ kind: "answered", agent: "mock", model: null });
+
+  const log = readFileSync(join(dataDir, "logs", "turns.log"), "utf8");
+  const lines = log.trim().split("\n").map((l) => JSON.parse(l) as Turn);
+  expect(lines.some((l) => l.agent === "mock")).toBe(true);
+  expect(lines.some((l) => l.model === "openai-compat:live-model@fake")).toBe(true);
+  expect(log.includes("secret words")).toBe(false);
 }, 15000);

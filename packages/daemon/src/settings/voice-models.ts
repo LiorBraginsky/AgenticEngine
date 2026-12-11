@@ -17,7 +17,7 @@
  * argv array and a minimal environment: no API key or token from the daemon's env reaches it.
  * Downloads run one at a time; the rest wait in a queue.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { VOICE_HELPERS, VOICE_MODELS, type HfSource } from "./catalog.js";
@@ -186,6 +186,24 @@ export class VoiceModelLibrary {
     this.queue.push(id);
     if (this.active === null) this.idle = this.drain();
     return true;
+  }
+
+  /**
+   * Delete one downloaded voice model from the Hugging Face cache (the folder of its catalogue
+   * repo, nothing else). Refused for a model the settings use, a helper every conversation needs,
+   * a built-in voice, and one that is downloading or queued.
+   */
+  remove(id: string, inUse: readonly string[]): { ok: true } | { ok: false; error: "unknown_model" | "in_use" | "busy" | "not_removable" } {
+    const source = this.sources.get(id);
+    if (source === undefined) return { ok: false, error: "unknown_model" };
+    if (source === null || VOICE_HELPERS.some((h) => h.id === id)) return { ok: false, error: "not_removable" };
+    if (inUse.includes(id)) return { ok: false, error: "in_use" };
+    if (this.active === id || this.queue.includes(id)) return { ok: false, error: "busy" };
+    // The path comes from the catalogue's repo id only, never from the request.
+    rmSync(repoDir(hfCacheRoot(this.deps.env), source.repo), { recursive: true, force: true });
+    this.failures.delete(id);
+    this.deps.log?.(`[voice-models] ${id} removed`);
+    return { ok: true };
   }
 
   /** Resolves when the queue is empty (tests). */

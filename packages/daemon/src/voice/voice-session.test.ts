@@ -959,20 +959,6 @@ describe("VoiceSession: ending by voice (spec voice-end-conversation)", () => {
     expect(t.session.canSpeak).toBe(true);
   });
 
-  test("a stopping session takes no new speech: a listener re-asking on cut is refused", async () => {
-    const t = await started();
-    let reasked: AnnounceResult | undefined;
-    t.session.announce("Allow this?", {
-      exclusive: true,
-      onHeard: (at) => {
-        if (at === undefined) reasked = t.session.announce("Allow this?", { exclusive: true });
-      },
-    });
-    await t.flush();
-    t.session.handleText(JSON.stringify({ type: "voice_stop" }));
-    await t.flush();
-    expect(reasked).toEqual({ spoken: false, reason: "Engine voice is not on (no open voice session)" });
-  });
 });
 
 test("ending by voice: while a permission question waits for its answer, the goodbye is not said and voice stays on", async () => {
@@ -1027,41 +1013,61 @@ test("ending by voice + real VoiceApprovals: a permission question that cuts the
   });
   sessions.push(session);
   const approvals: VoiceApprovals = new VoiceApprovals({ speak: (text, o) => session.announce(text, o), timeoutMs: 5_000, deadlineMs: 10_000 });
-  const flush = async () => {
-    for (let i = 0; i < 5; i++) {
-      await session.turnTaker?.settled();
-      await Promise.resolve();
-    }
-  };
-  const mic = (amp: number, frames: number) => session.handleBinary(new Uint8Array(new Int16Array(frames * VAD_FRAME).fill(amp).buffer));
-  session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
-  await flush();
-  mic(9000, 20);
-  mic(0, 30);
-  await flush();
-  const turn = out.find((m) => m.type === "user_turn") as { turn_id: string };
-  session.handleText(JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: "s1" }));
-  expect(session.endAfterReply("s1")).toBe(true);
-  session.handleText(JSON.stringify({ type: "speak", turn_id: turn.turn_id, text: "Bye now. Take care." }));
-  await flush();
-  expect(worker.ttsTexts).toEqual(["Bye now."]);
+  try {
+    const flush = async () => {
+      for (let i = 0; i < 5; i++) {
+        await session.turnTaker?.settled();
+        await Promise.resolve();
+      }
+    };
+    const mic = (amp: number, frames: number) => session.handleBinary(new Uint8Array(new Int16Array(frames * VAD_FRAME).fill(amp).buffer));
+    session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await flush();
+    mic(9000, 20);
+    mic(0, 30);
+    await flush();
+    const turn = out.find((m) => m.type === "user_turn") as { turn_id: string };
+    session.handleText(JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: "s1" }));
+    expect(session.endAfterReply("s1")).toBe(true);
+    session.handleText(JSON.stringify({ type: "speak", turn_id: turn.turn_id, text: "Bye now. Take care." }));
+    await flush();
+    expect(worker.ttsTexts).toEqual(["Bye now."]);
 
-  // Claude Code asks for permission while the goodbye is being said.
-  const decision = approvals.ask("Bash", JSON.stringify({ command: "git push" }));
-  await flush();
-  expect(out.some((m) => m.type === "voice_end")).toBe(false);
-  expect(session.canSpeak).toBe(true);
-  expect(worker.ttsTexts.at(-1)).toBe("Claude Code wants to run the command git space push.");
-  worker.finishTts(); // the cut goodbye's stream (already cancelled) leaves the fake's queue
-  worker.finishTts(); // the question's first sentence was said
-  await flush();
-  expect(worker.ttsTexts.at(-1)).toBe("Say yes or no.");
-  worker.finishTts(); // the question was heard in full
-  await flush();
-  expect(approvals.waiting).toBe(true);
-  expect(out.some((m) => m.type === "voice_end")).toBe(false);
-  // The user's "yes", begun after the question ended, approves it.
-  expect(approvals.answer("yes", Date.now() + 1_000)).toBe(true);
-  expect(await decision).toEqual({ allow: true });
-  approvals.cancel();
+    // Claude Code asks for permission while the goodbye is being said.
+    const decision = approvals.ask("Bash", JSON.stringify({ command: "git push" }));
+    await flush();
+    expect(out.some((m) => m.type === "voice_end")).toBe(false);
+    expect(session.canSpeak).toBe(true);
+    expect(worker.ttsTexts.at(-1)).toBe("Claude Code wants to run the command git space push.");
+    worker.finishTts(); // the cut goodbye's stream (already cancelled) leaves the fake's queue
+    worker.finishTts(); // the question's first sentence was said
+    await flush();
+    expect(worker.ttsTexts.at(-1)).toBe("Say yes or no.");
+    worker.finishTts(); // the question was heard in full
+    await flush();
+    expect(approvals.waiting).toBe(true);
+    expect(out.some((m) => m.type === "voice_end")).toBe(false);
+    // The user's "yes", begun after the question ended, approves it.
+    expect(approvals.answer("yes", Date.now() + 1_000)).toBe(true);
+    expect(await decision).toEqual({ allow: true });
+  } finally {
+    approvals.cancel(); // clears its answer and deadline timers even when an assertion fails
+  }
+});
+
+test("a stopping session takes no new speech: a listener re-asking on cut is refused", async () => {
+  const t = setup();
+  t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+  await t.flush();
+  let reasked: AnnounceResult | undefined;
+  t.session.announce("Allow this?", {
+    exclusive: true,
+    onHeard: (at) => {
+      if (at === undefined) reasked = t.session.announce("Allow this?", { exclusive: true });
+    },
+  });
+  await t.flush();
+  t.session.handleText(JSON.stringify({ type: "voice_stop" }));
+  await t.flush();
+  expect(reasked).toEqual({ spoken: false, reason: "Engine voice is not on (no open voice session)" });
 });

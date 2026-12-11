@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe as describeEntry, TurnTrace } from "./turn-trace.js";
@@ -22,8 +22,14 @@ test("each entry: a [turn] line, one owner-only JSON line in turns.log, newest f
   t.record({ kind: "answered", agent: "mock", model: null, ok: true, ms: 1 });
   expect(lines[1]).toContain("OFFLINE TEST AGENT");
   const file = join(d, "logs", "turns.log");
-  expect(statSync(file).mode & 0o777).toBe(0o600);
-  expect(readFileSync(file, "utf8").trim().split("\n")).toHaveLength(2);
+  // One open file: its mode and its text come from the same file (no check-then-read race).
+  const fd = openSync(file, "r");
+  try {
+    expect(fstatSync(fd).mode & 0o777).toBe(0o600);
+    expect(readFileSync(fd, "utf8").trim().split("\n")).toHaveLength(2);
+  } finally {
+    closeSync(fd);
+  }
   expect(t.recent()[0]?.kind).toBe("answered");
 });
 

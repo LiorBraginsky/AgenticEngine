@@ -207,7 +207,8 @@ https://claude.ai/artifact/NXwiKQ91ib3ALaNT1ahX9b (Lior picks the character styl
   4. Leave it idle a minute: Activity Monitor shows only light CPU/GPU load from Engine
      (not measured; a visible orb draws ~30 fps when calm, every frame only with a voice
      level; hidden, it only checks twice a second; the CSS orb shows until the first GPU frame).
-     Hide the pill and palette: Engine's GPU use should drop to about zero.
+     Hide the pill and palette: Engine's GPU use should drop to about zero (each hidden orb
+     still wakes a timer twice a second, without drawing).
   5. Close and reopen the lid (sleep): after you summon Engine again the swirling orb comes back
      (after a lost GPU context it retries on a later update while on screen, 1 s later; failed
      retries wait 2, 4 … up to 60 s, at most 8 in a row; a drawn frame starts over).

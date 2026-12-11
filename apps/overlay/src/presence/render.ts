@@ -187,8 +187,8 @@ export function mountPresence(
   let retryWait = GL_RETRY_MIN_MS;
   let glFails = 0; // failed attempts in a row
   let noGl = false; // too many failures: stay on the CSS orb (until shown again or a new look)
-  let nextLevelRetry = 0;
-  let retryTimer: ReturnType<typeof setTimeout> | undefined; // a retry that was asked for too soon // per-frame levels look for a GPU retry at most this often
+  let nextLevelRetry = 0; // per-frame levels look for a GPU retry at most this often
+  let retryTimer: ReturnType<typeof setTimeout> | undefined; // a retry that was asked for too soon
   const backOff = (): void => {
     retryAt = clock() + retryWait;
     retryWait = Math.min(GL_RETRY_MAX_MS, retryWait * 2);

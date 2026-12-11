@@ -415,3 +415,13 @@ test("review: leaving a recording by clicking Continue still moves on (cancel do
   next.click();
   expect(step(host)).toBe("2");
 });
+
+test("after destroy (onboarding closed early) a late settings or look change draws nothing", () => {
+  const host = makeHost();
+  const h = renderOnboarding(host, init, { onDone: () => {} });
+  const before = host.innerHTML;
+  h.destroy();
+  h.setPref({ mode: "character", character: "bit" });
+  h.setSettings({ usage: "voice", voiceOn: true });
+  expect(host.innerHTML).toBe(before);
+});

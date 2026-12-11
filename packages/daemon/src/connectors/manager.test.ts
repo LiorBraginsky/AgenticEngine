@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { CREDENTIAL_HEADER_RE, ConnectorManager, appUriFromMeta, classifyConnectError, effectivePolicy, oauthStartFailure, parseTools, shortReason, stderrLines } from "./manager.js";
 import { ConnectorStore } from "./store.js";
 import { createMemoryConnectorSecrets } from "./secrets.js";
+import { registerSecret } from "../log-guard.js";
 import { FIXTURE_APP_URI, FIXTURE_SERVER_PATH as FIXTURE_PATH } from "./fixtures/stdio-fixture-server.js";
 
 let dir: string;
@@ -373,6 +374,14 @@ test("shortReason stays fast on a huge hostile message and sees a value on the n
   shortReason(new Error("QUJDREVGR0hJSktMTU5PUA+/".repeat(40_000)));
   expect(performance.now() - started).toBeLessThan(1000);
   expect(shortReason(new Error("token=\n  abcdef0123456789"))).toBe("token= [redacted]");
+});
+
+test("shortReason: a registered secret at the edge of what is read does not leak its first part", () => {
+  const secret = "edge-of-read-secret-" + "5".repeat(33);
+  registerSecret(secret);
+  for (let pad = 16_384 - secret.length - 20; pad <= 16_384 - 10; pad++) {
+    expect(shortReason(new Error("connect failed" + " ".repeat(pad) + secret))).not.toContain("edge-of-read");
+  }
 });
 
 test("stderrLines joins a secret split across chunks, redacts it, and caps the line", () => {

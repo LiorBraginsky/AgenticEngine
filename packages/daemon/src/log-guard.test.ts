@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { _clearRegisteredSecrets, fdIsFile, installLogGuard, LogCap, MAX_LINE_CHARS, maxLogBytesFromEnv, redact, registerConnectorValue, registerSecret, REDACTED } from "./log-guard.js";
+import { _clearRegisteredSecrets, cutWhole, fdIsFile, installLogGuard, LogCap, MAX_LINE_CHARS, maxLogBytesFromEnv, redact, registerConnectorValue, registerSecret, REDACTED } from "./log-guard.js";
 
 const dirs: string[] = [];
 const restores: Array<() => void> = [];
@@ -56,6 +56,9 @@ describe("redact: secret shapes", () => {
     ["npm", "np" + fake("m_", 36)],
     ["slack app", "xa" + fake("pp-1-", 20)],
     ["pkce verifier", ["code_verifier", fake("v1", 40)].join("=")],
+    ["value starting with digits and a colon", ["BOT_TOKEN", "123456789:" + fake("AAH", 30)].join("=")],
+    ["value starting with digits and a dot", ["token", "12345." + fake("part", 12)].join("=")],
+    ["password starting with digits", ["password", "12345678!" + fake("Ab", 8)].join("=")],
     ["pem", "-----BEGIN RSA PRIVATE KEY-----\nMIIEow" + "A".repeat(40) + "\n-----END RSA PRIVATE KEY-----"],
   ];
   for (const [name, input] of cases) {
@@ -64,7 +67,7 @@ describe("redact: secret shapes", () => {
       expect(out).toContain(REDACTED);
       // nothing secret-looking survives: no run of 12+ key characters outside the marker and hosts
       const leftovers = out.replaceAll(REDACTED, "").match(/[A-Za-z0-9_+-]{12,}/g) ?? [];
-      expect(leftovers.filter((w) => !/^(Authorization|authorization|client_secret|NOTION_TOKEN|AWS_SECRET_ACCESS_KEY|access_token|code_verifier)$/.test(w))).toEqual([]);
+      expect(leftovers.filter((w) => !/^(Authorization|authorization|client_secret|NOTION_TOKEN|AWS_SECRET_ACCESS_KEY|access_token|code_verifier|BOT_TOKEN)$/.test(w))).toEqual([]);
     });
   }
 
@@ -102,6 +105,8 @@ describe("redact: secret shapes", () => {
       "Basic authentication is not supported; use a Bearer token",
       "sha256 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 ok",
       '[model-cost] {"input_tokens":123456,"output_tokens":2048,"cache_read_input_tokens":1234567}',
+      '[model-cost] {"usage":{"input_tokens":1234567},"cost":0.01}',
+      "usage (total_tokens=1234567) ok; max_tokens: 4096.5, done",
       "[connectors] fs call failed: ENOENT: no such file, open '/Users/x/Documents/notes.md'",
       "[connectors] notion call failed: { code: 'ECONNREFUSED', errno: -61 }",
       "see https://docs.example.test/errors/E1234 for details",
@@ -168,9 +173,11 @@ describe("redact: long and hostile input", () => {
   }
 
   test("a line past the cap is cut after redaction, with a marker", () => {
-    const out = redact("x".repeat(MAX_LINE_CHARS + 10));
+    const out = redact("x ".repeat(MAX_LINE_CHARS / 2 + 5));
     expect(out).toEndWith(" …[cut]");
     expect(out.length).toBe(MAX_LINE_CHARS + " …[cut]".length);
+    // one unbroken run longer than the cap: nothing of it is kept
+    expect(redact("x".repeat(MAX_LINE_CHARS + 10))).toBe(" …[cut]");
   });
 
   test("a secret that straddles the cut does not leak its first part", () => {
@@ -180,6 +187,17 @@ describe("redact: long and hostile input", () => {
     registerSecret("registered-straddling-value-0123456789");
     const out2 = redact("y".repeat(MAX_LINE_CHARS - 10) + "registered-straddling-value-0123456789");
     expect(out2).not.toContain("registered-");
+  });
+
+  test("a secret at the edge of what is read never leaks, however much the text before it shrinks", () => {
+    const secret = "registered-edge-value-" + "7".repeat(31);
+    registerSecret(secret);
+    // Earlier redactions shrink the line by far more than the 4 KB look-ahead.
+    const shrinking = ("Authorization: Bearer " + "h".repeat(3000) + "\n").repeat(3);
+    for (let lead = MAX_LINE_CHARS + 4096 - shrinking.length - secret.length - 5; lead <= MAX_LINE_CHARS + 4096 - shrinking.length + 5; lead++) {
+      const out = redact(shrinking + "y ".repeat(lead / 2) + (lead % 2 ? " " : "") + secret + " tail");
+      expect(out).not.toContain("registered-edge");
+    }
   });
 
   test("a token longer than the look-ahead that is still going at the cut is dropped whole", () => {
@@ -208,6 +226,13 @@ describe("redact: long and hostile input", () => {
     // one unbroken run from the start of the text: nothing of it is kept
     expect(redact("z".repeat(10_000), 4096)).toBe(" …[cut]");
   });
+});
+
+test("cutWhole never leaves the first part of a run", () => {
+  expect(cutWhole("short", 10)).toBe("short");
+  expect(cutWhole("aaa bbb ccc", 7)).toBe("aaa bbb");
+  expect(cutWhole("aaa bbbbbb", 6, "…")).toBe("aaa …");
+  expect(cutWhole("aaaaaaaaaa", 4, "…")).toBe("…");
 });
 
 describe("redact: registered values", () => {
@@ -325,6 +350,12 @@ describe("installLogGuard", () => {
     expect(all).not.toContain("TTTTTTTT");
     expect(out[0]).toBe("[x] token is [redacted]");
     expect(all).toContain("failed:");
+  });
+
+  test("an object that cannot be printed never throws out of console.*", () => {
+    restores.push(installLogGuard({ out: () => {}, err: () => {} }));
+    const hostile = { get [Symbol.toStringTag](): string { throw new Error("no"); } };
+    expect(() => console.log("x", hostile)).not.toThrow();
   });
 
   test("a sink that throws (a closed pipe, a full disk) never throws out of console.*", () => {
@@ -460,4 +491,29 @@ test("maxLogBytesFromEnv accepts whole numbers of at least 64 KB only", () => {
   expect(maxLogBytesFromEnv("-5")).toBeUndefined();
   expect(maxLogBytesFromEnv("65536")).toBe(65536);
   expect(maxLogBytesFromEnv(" 1048576 ")).toBe(1048576);
+});
+
+test("a route that throws: the error is logged through console (so redacted) and the caller gets no detail", async () => {
+  const { requestFailed } = await import("./index.js");
+  const lines: string[] = [];
+  restores.push(installLogGuard({ out: () => {}, err: (l) => lines.push(l) }));
+  const key = "sk-ant-test-" + "T".repeat(24);
+  // The real wiring: a Bun server with this as its error handler and a route that throws.
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    error: requestFailed,
+    fetch: () => {
+      throw new Error(`upstream said 401 for ${key}`);
+    },
+  });
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.port}/`);
+    expect(res.status).toBe(500);
+    expect(await res.text()).toBe("internal error");
+    expect(lines.join("\n")).toContain("[daemon] request failed:");
+    expect(lines.join("\n")).not.toContain(key);
+  } finally {
+    await server.stop(true);
+  }
 });

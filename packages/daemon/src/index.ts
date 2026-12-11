@@ -69,6 +69,12 @@ import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPend
  */
 export const DAEMON_HTTP_IDLE_TIMEOUT_S = 60;
 
+/** Bun.serve `error`: the error goes to the log through console (redacted), the caller gets no detail. */
+export function requestFailed(err: unknown): Response {
+  console.error("[daemon] request failed:", err);
+  return new Response("internal error", { status: 500 });
+}
+
 export const DAEMON_HOST = "127.0.0.1"; // loopback only (ADR-0003 p.3)
 export const DAEMON_PORT = 7777;
 
@@ -434,6 +440,8 @@ export function startDaemon(
     // Bun drops an HTTP request idle for longer than its default 10 s; the slow /connectors routes
     // (apps/call up to 45 s, check 20 s, oauth/start 15 s) must outlive their own deadlines.
     idleTimeout: DAEMON_HTTP_IDLE_TIMEOUT_S,
+    // A route that throws: without this Bun prints the error itself, past the log guard.
+    error: requestFailed,
     fetch(req, server) {
       const url = new URL(req.url);
       // DNS-rebinding guard: only 127.0.0.1 and localhost with the bound port are

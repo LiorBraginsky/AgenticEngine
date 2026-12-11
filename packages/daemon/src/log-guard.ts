@@ -11,7 +11,11 @@
  * `installLogGuard` routes every console.* call through `redact`, so a call site that forgets
  * cannot leak. Over-redaction is accepted; a missed secret is not.
  *
- * Limits, on purpose: a sender that splits, encodes or re-cases a secret to dodge the shapes is not
+ * Limits of the shapes, on purpose (exact values have none of them): a name and its value must be
+ * on one line with at most 4 spaces around the separator; an unquoted value ends at a space or
+ * one of , ; & ) } ]; a value shorter than 6 characters or a plain number is left; a quoted value
+ * ends at the first quote, escaped or not.
+ * Other limits: a sender that splits, encodes or re-cases a secret to dodge the shapes is not
  * caught (it could send the secret over the network anyway); console.dir/table are not patched
  * (the daemon does not use them). A line longer than 64 KB is cut after redaction.
  * `installCrashHandlers` sends an uncaught error through the same redactor before the exit.
@@ -169,7 +173,7 @@ const PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   // token=…, AWS_SECRET_ACCESS_KEY=…, password: … (unquoted: to the next space or separator)
   // Left alone: a value already redacted, and a plain number ("input_tokens": 123456).
   [
-    new RegExp(`${KV_HEAD})${DONE}(?!\\d+(?:\\.\\d+)?(?![A-Za-z0-9_+/=-]))[^\\s"',;&\\\\\\]]{6,}`, "gi"),
+    new RegExp(`${KV_HEAD})${DONE}(?!\\d+(?:\\.\\d+)?(?![^\\s"',;&\\\\\\]})]))[^\\s"',;&\\\\\\]})]{6,}`, "gi"),
     `$1${REDACTED}`,
   ],
 ];
@@ -181,28 +185,33 @@ const OVERLAP_CHARS = 4096;
 const CUT_MARK = " …[cut]";
 
 /**
+ * `text` cut to at most `max` characters without leaving the first part of anything: when the
+ * cut lands inside a run of non-space characters (a token, a key), that whole run goes too.
+ * A cut text ends with `mark`.
+ */
+export function cutWhole(text: string, max: number, mark = ""): string {
+  if (text.length <= max) return text;
+  let end = max;
+  if (/\S/.test(text.charAt(end - 1)) && /\S/.test(text.charAt(end))) {
+    while (end > 0 && /\S/.test(text.charAt(end - 1))) end--;
+  }
+  return text.slice(0, end) + mark;
+}
+
+/**
  * `text` with every registered secret and every secret-shaped part replaced by "[redacted]".
- * At most `maxChars` of the text are kept; the rest is dropped, never passed through unread.
+ * At most `maxChars` are kept. Nothing is passed through half-read: the part that is read ends
+ * between two words (a run still going at the edge is dropped whole), and so does the output.
  */
 export function redact(text: string, maxChars: number = MAX_LINE_CHARS): string {
   const long = text.length > maxChars;
-  let out = long ? text.slice(0, maxChars + OVERLAP_CHARS) : text;
+  // Read a little past the cut, so a secret that straddles it is seen whole and replaced.
+  let out = long ? cutWhole(text, maxChars + OVERLAP_CHARS) : text;
   for (const s of knownSorted) {
     if (out.includes(s)) out = out.split(s).join(REDACTED);
   }
   for (const [re, to] of PATTERNS) out = out.replace(re, to);
-  if (!long) return out;
-  // The cut may land inside the last marker, never inside a secret the window saw whole. A run
-  // without a space that is still going at the cut (a token longer than the overlap) is dropped
-  // whole instead of leaving its first part.
-  let end = Math.min(out.length, maxChars);
-  if (end < out.length && /\S/.test(out.charAt(end - 1)) && /\S/.test(out.charAt(end))) {
-    // Looked for within 16 KB (far longer than any token); a longer run is a blob, cut as it is.
-    let back = end;
-    while (back > 0 && end - back < 16_384 && /\S/.test(out.charAt(back - 1))) back--;
-    if (back === 0 || /\s/.test(out.charAt(back - 1))) end = back;
-  }
-  return out.slice(0, end) + CUT_MARK;
+  return long ? cutWhole(out, maxChars) + CUT_MARK : out;
 }
 
 /** 10 MB of daemon.log, plus the same again as daemon.log.1. */
@@ -310,13 +319,13 @@ export function installLogGuard(opts: LogGuardOpts = {}): () => void {
     console[method] = (...args: unknown[]): void => {
       // maxStringLength: a long string inside an object is not cut by the formatter in the
       // middle of a secret; `redact` bounds the whole line instead.
-      const line = redact(formatWithOptions({ colors: false, depth: 4, maxStringLength: MAX_LINE_CHARS * 2 }, ...args));
       try {
+        const line = redact(formatWithOptions({ colors: false, depth: 4, maxStringLength: MAX_LINE_CHARS * 2 }, ...args));
         sink(line);
+        cap?.wrote(Buffer.byteLength(line) + 1);
       } catch {
-        // a log line must never take the daemon down
+        // a log line must never take the daemon down (a closed pipe, an object that cannot be printed)
       }
-      cap?.wrote(Buffer.byteLength(line) + 1);
     };
   };
   // "error" is patched last so "trace" binds the unguarded console.error.

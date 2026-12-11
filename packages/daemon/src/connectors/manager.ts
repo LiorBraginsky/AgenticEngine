@@ -28,7 +28,7 @@ import { z } from "zod";
 import { parseBaseUrl } from "../models/config.js";
 import { ConnectorOAuthProvider, OAUTH_CALLBACK_PATH, PendingOAuthFlows, backgroundAuthProvider } from "./oauth.js";
 import { oauthAccount } from "./secrets.js";
-import { redact } from "../log-guard.js";
+import { cutWhole, redact } from "../log-guard.js";
 import { PendingApprovals, type PendingApproval } from "./approvals.js";
 import type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
 import type { ConnectorStore } from "./store.js";
@@ -174,9 +174,10 @@ export interface ConnectorManagerOpts {
 /** One-line, ≤ 200-char reason for logs and refusals (never a stack). */
 export function shortReason(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
-  // Redacted before the cut: the text goes to the log, the model and the Settings panel. Only
-  // the first 4 KB are read: a server can answer with megabytes.
-  return redact(msg.slice(0, 16_384).replace(/\s+/g, " "), 4096).slice(0, 200) || "connection failed";
+  // Redacted before the cut: the text goes to the log, the model and the Settings panel. A
+  // server can answer with megabytes: only the first 16 KB are looked at, whitespace collapsed
+  // (so a value on the next line is next to its name), and 4 KB of that is redacted and kept.
+  return redact(cutWhole(msg, 16_384).replace(/\s+/g, " "), 4096).slice(0, 200) || "connection failed";
 }
 
 const STDERR_LINE_MAX = 2000;

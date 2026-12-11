@@ -7,10 +7,13 @@
  */
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import type { Page } from "playwright-core";
-import { Engine, closeBrowser, waitFor } from "./harness.js";
+import { resolve } from "node:path";
+import { Engine, REPO_ROOT, closeBrowser, waitFor } from "./harness.js";
+import { micShim } from "./mic-shim.js";
 import { fakeOpenAIFetch } from "../../daemon/src/models/testing/fake-openai-fetch.js";
 
 const T = 60_000;
+const FAKE_VOICE_WORKER = resolve(REPO_ROOT, "packages/voice-worker/voice_worker.py");
 let engine: Engine | undefined;
 
 afterEach(async () => {
@@ -365,7 +368,10 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
   }, T);
 
   test("the voice pill opens on the monitor in use; a drag is remembered and shown in Settings", async () => {
-    const e = await start({ fakeVoice: true });
+    const e = await start({
+      initScripts: [micShim()],
+      env: { AGENTIC_VOICE: "1", AGENTIC_VOICE_PREWARM: "0", AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", FAKE_VOICE_WORKER, "--fake"]) },
+    });
     twoMonitors(e);
     await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
     const main = await e.open("main", "index.html");
@@ -376,13 +382,13 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     // The voice hotkey (lib.rs emits this event to the main window).
     await waitFor("the pill on screen", async () => {
       if (await pill.isVisible()) return true;
-      await e.deliver("main", "voice-hotkey", null);
+      await main.evaluate(() => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver("voice-hotkey", null));
       return undefined;
     });
     // Top-right of the SECOND monitor's work area (1728 … 4288 pt), not the main one's.
     const shown = await waitFor("the pill placed", () => { const p = positions(e, "main", "main"); return p.length > 0 ? p : undefined; });
     const x0 = shown.at(-1)!;
-    // Voice is really on (fake worker, fake microphone): the pill stays, it is not an error moment.
+    // Voice is really on (fake worker, stand-in microphone): the pill stays, it is not an error moment.
     await waitFor("voice listening", async () => /^(listening|hearing|thinking|speaking)$/.test((await pill.getAttribute("data-state")) ?? "") || undefined);
     expect(x0).toBeGreaterThan(4288 - 420);
     expect(x0).toBeLessThan(4288);

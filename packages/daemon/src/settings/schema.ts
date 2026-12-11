@@ -262,6 +262,21 @@ export const EngineSettingsSchema = z
         prepare: Permission.default("armed"),
         speakFirst: Permission.default("never"),
         quietHours: z.object({ start: HHMM, end: HHMM }).default({ start: "21:00", end: "08:00" }),
+        /** ADR-0022 §3: without headphones Engine speaks first only where the user marked the place private. */
+        privatePlace: z.boolean().default(false),
+        /** "Mute today" on a speak-first card: no speaking first until this time (ISO, next local midnight). */
+        mutedUntil: z.string().datetime({ offset: true }).nullable().default(null),
+        /** Triggers that never speak first again ("Never for this", or two ignored cues in a row). */
+        silenced: z
+          .array(
+            z.object({
+              key: z.string().min(1).max(200),
+              label: z.string().max(120),
+              why: z.enum(["never", "ignored"]),
+            }),
+          )
+          .max(100)
+          .default([]),
       })
       .default({}),
   })

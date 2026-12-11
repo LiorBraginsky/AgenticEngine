@@ -18,6 +18,23 @@ export function detectLang(text: string): SpokenLang {
   return "en";
 }
 
+/**
+ * The voice for a text that is not the conversation's own words (a ritual's name, a reminder):
+ * the conversation's language, unless the text is mostly in the other script (Latin vs Cyrillic),
+ * which that language's voice could not read. Same letter rule as detectLang; no letters → keep.
+ */
+export function langForText(text: string, conversation: SpokenLang): SpokenLang {
+  const cyr = (text.match(/[\p{Script=Cyrillic}]/gu) ?? []).length;
+  const lat = (text.match(/[\p{Script=Latin}]/gu) ?? []).length;
+  if (cyr === 0 && lat === 0) return conversation;
+  const textCyr = cyr > lat;
+  const convCyr = conversation !== "en";
+  // Same script: the conversation's voice, unless the text has letters only the other Cyrillic
+  // language uses (the same letters detectLang goes by).
+  if (textCyr === convCyr) return textCyr && /[іїєґыэъё]/iu.test(text) ? detectLang(text) : conversation;
+  return textCyr ? detectLang(text) : "en";
+}
+
 export const MAX_SPOKEN_SENTENCES = 3;
 export const MAX_SPOKEN_CHARS = 400;
 

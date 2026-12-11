@@ -8,6 +8,7 @@ import {
   speakableSentences,
   speakableText,
   MAX_SPOKEN_CHARS,
+  langForText,
 } from "./text.js";
 
 describe("detectLang", () => {
@@ -162,4 +163,14 @@ describe("captions", () => {
     expect(c.startsWith("…")).toBe(true);
     expect(c.endsWith("END")).toBe(true);
   });
+});
+
+test("langForText: keeps the conversation's language unless the text is mostly the other script", () => {
+  expect(langForText("1 draft is ready.", "uk")).toBe("en"); // Latin text, Cyrillic conversation
+  expect(langForText("Пора спать", "ru")).toBe("ru"); // same script: the conversation's voice
+  expect(langForText("Подзвонити мамі", "en")).toBe("uk"); // Cyrillic text in an English conversation
+  expect(langForText("Standup: обговорити план на день", "uk")).toBe("uk"); // mostly Cyrillic
+  expect(langForText("Zoom 15:00", "uk")).toBe("en");
+  expect(langForText("15:00", "uk")).toBe("uk"); // no letters: keep
+  expect(langForText("Підготувати звіт", "ru")).toBe("uk"); // Ukrainian-only letters in a Russian conversation
 });

@@ -18,7 +18,7 @@ export function applyTheme(theme: Theme): void {
 
 type Children = (Node | string | null | undefined)[];
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, children: Children = []): HTMLElementTagNameMap[K] {
+export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, children: Children = []): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   if (className) node.className = className;
   for (const c of children) {

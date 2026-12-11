@@ -160,6 +160,15 @@ export class VoiceHub {
   }
 
   /**
+   * Speak first (ADR-0022 §4): a session can speak AND the user can stop it by talking, i.e. the
+   * speaking session's mic is not muted.
+   */
+  get canSpeakFirst(): boolean {
+    const s = this.stopped ? undefined : this.speaker();
+    return s !== undefined && !s.isMuted;
+  }
+
+  /**
    * The brain's end_conversation tool (spec voice-end-conversation): the session whose spoken
    * turn this brain session answers ends after that reply. false when no voice turn is linked to it.
    */

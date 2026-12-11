@@ -139,16 +139,11 @@ let onboarding: OnboardingHandle | undefined;
 
 function renderPresence(): void {
   const view = presenceView(presenceModel, Date.now());
+  presence.update(view);
   const loaderMode = currentMode === "loader";
   strip.classList.toggle("as-card", loaderMode);
-  // Show or hide the strip before the update, so a waiting GPU orb sees it on screen.
-  const wasHidden = strip.hidden;
   strip.hidden = !presenceStripVisible(view, presencePref.mode === "voice-only", loaderMode);
-  presence.update(view);
-  // Just shown: like the palette and pill, a GPU orb that gave up gets one more try.
-  if (wasHidden && !strip.hidden) presence.wake();
 }
-window.addEventListener("focus", () => presence.wake());
 
 function presenceEvent(event: PresenceEvent): void {
   const before = presenceModel.state;
@@ -410,9 +405,7 @@ function completeOnboarding(): void {
 
 /** A request arrived while onboarding was open: keep the picks, let the answer take over. */
 function finishOnboardingIfOpen(): void {
-  if (currentMode !== "onboarding") return;
-  completeOnboarding();
-  onboarding?.destroy(); // the card is about to be replaced: free its presences
+  if (currentMode === "onboarding") completeOnboarding();
 }
 
 /**
@@ -441,7 +434,6 @@ async function loadOnboardingSettings(): Promise<void> {
 
 async function showOnboarding(): Promise<void> {
   currentMode = "onboarding";
-  onboarding?.destroy();
   const suggestedLanguage = languageFromLocale(navigator.languages);
   onboarding = renderOnboarding(content, { presence: presencePref, ...(suggestedLanguage ? { suggestedLanguage } : {}) }, {
     onPrefChange: (p) => {
@@ -453,7 +445,6 @@ async function showOnboarding(): Promise<void> {
       if (currentMode !== "onboarding") return;
       completeOnboarding();
       currentMode = undefined;
-      onboarding?.destroy();
       content.replaceChildren();
       void getCurrentWindow().hide();
     },
@@ -468,7 +459,6 @@ async function showOnboarding(): Promise<void> {
       if (currentMode !== "onboarding") return;
       completeOnboarding();
       currentMode = undefined;
-      onboarding?.destroy();
       content.replaceChildren();
       void getCurrentWindow().hide();
       emitTo("main", EV_OPEN_QUICK_SETUP, {}).catch(() => {/* ignore */});

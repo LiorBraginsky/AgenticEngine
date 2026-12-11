@@ -54,11 +54,6 @@
   background: radial-gradient(circle, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 70%);
   opacity: 0.6;
 }
-/* GPU orb (presence/gl-orb.ts): the canvas draws the sphere, its swirl, rim and glow in the
-   state's colours and reacts to the voice level itself. The CSS orb under it is the fallback
-   (no WebGL, reduced motion), so here it only steps aside. The canvas overhangs for the glow. */
-.presence-orb-gl { position: absolute; inset: -30%; width: 160%; height: 160%; pointer-events: none; }
-
 /* Busy ring for thinking/working, ripples for listening/speaking/attention */
 .presence-visual::after {
   content: "";
@@ -146,9 +141,3 @@
 .presence.has-level[data-state="listening"] .char-eyes {
   transform: scale(calc(1.05 + var(--p-level, 0) * 0.2));
 }
-
-/* GPU orb overrides: last in the file so they win over the level rules above at equal weight. */
-.presence[data-mode] .presence-orb.has-gl { background: none; box-shadow: none; animation: none; }
-.presence[data-mode] .presence-orb.has-gl .presence-orb-core { display: none; }
-.presence[data-mode]:has(.presence-orb.has-gl) .presence-visual::after { display: none; }
-.presence[data-mode].has-level:has(.presence-orb.has-gl) .presence-visual { transform: none; }

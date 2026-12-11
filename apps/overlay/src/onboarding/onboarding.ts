@@ -10,7 +10,7 @@
  * DOM-only, built from the ds primitives: the caller persists the result and hides the window.
  * textContent only, never innerHTML.
  */
-import { mountPresence, type PresenceHandle } from "../presence/render.js";
+import { mountPresence } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
 import { CHARACTERS, MODE_LABELS } from "../presence/presets.js";
 import { acceleratorKeys, formatAccelerator } from "../hotkeys/accelerator.js";
@@ -152,8 +152,6 @@ export interface OnboardingHandle {
   }): void;
   /** The picks as they stand now (e.g. when a request ends onboarding early). */
   result(): OnboardingResult;
-  /** Frees the card's presences (GPU orbs, listeners): call before clearing the card. */
-  destroy(): void;
 }
 
 export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: OnboardingCallbacks): OnboardingHandle {
@@ -188,12 +186,9 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     ...(language !== undefined ? { language } : {}),
   });
 
-  /** Presences of the step on screen; destroyed on the next draw (each holds a GPU orb). */
-  const live: PresenceHandle[] = [];
-
   const hello = (body: HTMLElement): void => {
     const hero = el("div", "ob-hero");
-    live.push(mountPresence(hero, pref, "lg", "attention"));
+    mountPresence(hero, pref, "lg").update({ state: "attention", label: "", elapsedMs: 0 });
     body.append(hero, el("h1", "ob-title ob-center", "Hi, I'm Engine"));
     const text = el("p", "ob-text ob-center", "I live on top of everything.");
     text.append(document.createElement("br"), "Ask, and I answer right here.");
@@ -304,8 +299,8 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       b.type = "button";
       b.dataset["choice"] = c.key;
       const preview = el("span", "ob-choice-preview");
-      if (c.pref.mode === "voice-only") preview.appendChild(icon("wave", 26)); // a sound wave, not a mic (Lior 2026-12-10)
-      else live.push(mountPresence(preview, c.pref, "sm"));
+      if (c.pref.mode === "voice-only") preview.appendChild(icon("mic", 26));
+      else mountPresence(preview, c.pref, "sm");
       b.append(preview, el("span", "ob-choice-name", c.name));
       return { value: c.key, node: b, pref: c.pref };
     });
@@ -332,11 +327,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     }
   };
 
-  let ended = false;
   const draw = (): void => {
-    if (ended) return; // late settings/pref after the card was closed: draw nothing
-    // Free the previous draw's presences (their GPU orbs) before building new ones.
-    for (const p of live.splice(0)) p.destroy();
     const card = dsRoot("glass");
     card.classList.add("onboarding-card");
     card.dataset["step"] = String(step);
@@ -386,10 +377,6 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
 
   draw();
   return {
-    destroy(): void {
-      ended = true;
-      for (const p of live.splice(0)) p.destroy();
-    },
     setPref(p: PresencePref): void {
       pref = p;
       draw();

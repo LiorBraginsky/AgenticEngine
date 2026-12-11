@@ -175,14 +175,6 @@ settings.json, voice on, `apply_hotkeys` called).
 updated; CI only `cargo check`s them); recording a key that is currently bound globally. Try:
 fresh onboarding → pick Talk → ⌘⇧Space starts the pill, ⌥⇧Space opens the window.
 
-## GPU orb and voice-only without the mic (PR 211)
-
-- Lane light (agent-chosen): overlay-only rendering, no protocol, settings or capability change.
-- Orb drawn by a WebGL shader over the CSS orb (fallback: no WebGL, Reduce motion). No assets.
-- Voice only: mic glyph removed, the option kept (cheaper to undo).
-- Unproven on macOS. Lior to try: orb swirls and changes colour per state without jumps;
-  low idle CPU/GPU; orb returns after sleep; Voice only has no mic; Reduce motion → CSS orb.
-
 ## Who answers each turn, voice defaults (PR 214, 2026-12-10 ~23:00 UTC)
 
 

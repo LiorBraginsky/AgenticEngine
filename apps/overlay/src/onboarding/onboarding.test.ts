@@ -416,16 +416,6 @@ test("review: leaving a recording by clicking Continue still moves on (cancel do
   expect(step(host)).toBe("2");
 });
 
-test("after destroy (onboarding closed early) a late settings or look change draws nothing", () => {
-  const host = makeHost();
-  const h = renderOnboarding(host, init, { onDone: () => {} });
-  const before = host.innerHTML;
-  h.destroy();
-  h.setPref({ mode: "character", character: "bit" });
-  h.setSettings({ usage: "voice", voiceOn: true });
-  expect(host.innerHTML).toBe(before);
-});
-
 // ── Preferred language (Lior 2026-12-11) ──────────────────────────────────
 const toLanguage = (host: HTMLElement): void => { click(host, ".ob-next"); click(host, ".ob-next"); };
 const langChecked = (host: HTMLElement): string[] =>

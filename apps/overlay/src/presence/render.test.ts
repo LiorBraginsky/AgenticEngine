@@ -63,35 +63,3 @@ test("setLevel exposes a clamped --p-level and a has-level flag for CSS", () => 
   h.setLevel(0);
   expect(h.el.classList.contains("has-level")).toBe(false);
 });
-
-test("orb mode without WebGL keeps the CSS orb as the fallback (no canvas left behind)", () => {
-  const host = makeHost();
-  const h = mountPresence(host, { mode: "orb", character: "ember" });
-  const orb = host.querySelector(".presence-orb")!;
-  expect(orb.classList.contains("has-gl")).toBe(false);
-  expect(host.querySelector("canvas")).toBeNull();
-  // state and level still flow without a GPU orb
-  h.update({ state: "listening", label: "Listening…", elapsedMs: 0 });
-  h.setLevel(0.5);
-  expect(h.el.dataset.state).toBe("listening");
-  h.destroy();
-});
-
-test("a presence can start in a given state (onboarding hero starts in attention, no idle flash)", () => {
-  const host = makeHost();
-  const h = mountPresence(host, { mode: "orb", character: "ember" }, "lg", "attention");
-  expect(h.el.dataset.state).toBe("attention");
-  h.destroy();
-  h.destroy(); // idempotent
-  h.update({ state: "idle", label: "", elapsedMs: 0 }); // safe, and ignored, after destroy
-  expect(h.el.dataset.state).toBe("attention");
-});
-
-test("a destroyed presence stays inert: a late setPref mounts nothing new", () => {
-  const host = makeHost();
-  const h = mountPresence(host, { mode: "character", character: "bit" });
-  h.destroy();
-  h.setPref({ mode: "orb", character: "ember" });
-  expect(host.querySelector(".presence-orb")).toBeNull();
-  expect(h.el.dataset.mode).toBe("character"); // fully inert, not half-updated
-});

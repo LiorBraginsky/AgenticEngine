@@ -1,6 +1,7 @@
 import { Proactivity } from "./proactivity/service.js";
 import { defaultSignalSource, type SignalSource } from "./proactivity/signals.js";
 import { handleProactiveHttp, isProactivePath } from "./proactivity/http.js";
+import { speakFirstVoice } from "./proactivity/voice-port.js";
 import { parseEnvelope, type Envelope } from "@agentic/protocol";
 import { resolveTts } from "./settings/catalog.js";
 import { isOriginAllowed } from "./origin.js";
@@ -406,7 +407,8 @@ export function startDaemon(
   const speakFirst = new Proactivity({
     settings: settingsStore,
     signals: opts.signals ?? defaultSignalSource(),
-    voice: { get canSpeakFirst() { return voiceHub.canSpeakFirst; }, announce: (t, o) => voiceHub.announce(t, o) },
+    // Never while a spoken yes/no for a Claude Code permission is pending (it would take the answer).
+    voice: speakFirstVoice(voiceHub, voiceApprovals),
   });
   speakFirstRef.port = speakFirst.port; // answers once the card is queued: a ritual tick never waits on the overlay
   const proactiveDeps = { proactivity: speakFirst, tokenStore };

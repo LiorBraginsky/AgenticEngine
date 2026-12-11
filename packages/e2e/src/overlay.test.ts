@@ -363,6 +363,58 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     // Main placed the card once, when it came up: later shows in the turn do not move it back.
     expect(positions(e, "main", "widget")).toHaveLength(1);
   }, T);
+
+  test("the voice pill opens on the monitor in use; a drag is remembered and shown in Settings", async () => {
+    const e = await start({ fakeVoice: true });
+    twoMonitors(e);
+    await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+    const main = await e.open("main", "index.html");
+    await main.getByPlaceholder("Ask Engine anything…").waitFor();
+    // The tray's mute state must be read before voice may start (mount.ts).
+    await waitFor("the mute state read", () => e.callsOf("voice_muted").length > 0 || undefined);
+    const pill = main.locator("#voice-pill");
+    // The voice hotkey (lib.rs emits this event to the main window).
+    await waitFor("the pill on screen", async () => {
+      if (await pill.isVisible()) return true;
+      await e.deliver("main", "voice-hotkey", null);
+      return undefined;
+    });
+    // Top-right of the SECOND monitor's work area (1728 … 4288 pt), not the main one's.
+    const shown = await waitFor("the pill placed", () => { const p = positions(e, "main", "main"); return p.length > 0 ? p : undefined; });
+    const x0 = shown.at(-1)!;
+    // Voice is really on (fake worker, fake microphone): the pill stays, it is not an error moment.
+    await waitFor("voice listening", async () => /^(listening|hearing|thinking|speaking)$/.test((await pill.getAttribute("data-state")) ?? "") || undefined);
+    expect(x0).toBeGreaterThan(4288 - 420);
+    expect(x0).toBeLessThan(4288);
+
+    // Once the pill sits there, the shell reports that monitor as the window's own.
+    e.handlers.set("plugin:window|current_monitor", () => SECOND);
+    const before = positions(e, "main", "main").length;
+    const box = await pill.boundingBox();
+    if (box === null) throw new Error("no pill");
+    // By its background, left and down: a press on the pill, not on its × button.
+    await main.mouse.move(box.x + 60, box.y + box.height - 10);
+    await main.mouse.down();
+    await main.mouse.move(box.x - 240, box.y + box.height + 190, { steps: 6 });
+    await main.mouse.up();
+    const moved = await waitFor("the pill window moved by the drag", () => { const p = positions(e, "main", "main"); return p.length > before ? p : undefined; });
+    expect(moved.at(-1)!).toBeLessThan(x0);
+
+    // Remembered in the Engine's settings as the custom place…
+    const saved = await waitFor("the dragged place saved", () => {
+      const a = settingsJson(e).appearance as { pill?: { position?: string; custom?: { x: number; y: number } | null } } | undefined;
+      return a?.pill?.position === "custom" && a.pill.custom ? a.pill : undefined;
+    });
+    expect(saved.custom!.x).toBeGreaterThan(0);
+    expect(saved.custom!.x).toBeLessThan(1);
+    expect(saved.custom!.y).toBeGreaterThan(0);
+
+    // …and Settings → Appearance says so, instead of still showing "Top right".
+    const settings = await e.open("settings", "settings.html");
+    await tab(settings, "Appearance");
+    const position = settings.locator('select[name="pill-position"]');
+    await waitFor("Appearance shows the dragged place", async () => (await position.inputValue()) === "custom" || undefined);
+  }, T);
 });
 
 /** The {x, y} inside a serialized tauri Position ({ Logical: { x, y } } or similar). */

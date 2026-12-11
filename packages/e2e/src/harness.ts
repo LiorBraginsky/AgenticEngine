@@ -21,6 +21,7 @@ import { tauriShim } from "./tauri-shim.js";
 export const REPO_ROOT = resolve(import.meta.dir, "../../..");
 const OVERLAY_DIR = join(REPO_ROOT, "apps/overlay");
 const DAEMON_ENTRY = join(REPO_ROOT, "packages/daemon/src/index.ts");
+const FAKE_VOICE_WORKER = join(REPO_ROOT, "packages/voice-worker/voice_worker.py");
 /** The overlay's dev origin; allowlisted by the daemon (packages/daemon/src/origin.ts). */
 const PAGE_ORIGIN = "http://localhost:1420";
 /** Where the overlay thinks the daemon is (apps/overlay/src/daemon-auth.ts). */
@@ -74,7 +75,9 @@ function chromiumLaunchOptions(): { executablePath?: string; channel?: string } 
 let browser: Promise<Browser> | undefined;
 export function getBrowser(): Promise<Browser> {
   const opts = chromiumLaunchOptions();
-  browser ??= chromium.launch({ ...opts, headless: true }).catch((e: unknown) => {
+  // A fake microphone (silence-free test tone, no prompt): voice can open the mic in a headless run.
+  const args = ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"];
+  browser ??= chromium.launch({ ...opts, headless: true, args }).catch((e: unknown) => {
     browser = undefined;
     throw new Error(`could not start Chromium (${opts.executablePath ?? `channel ${opts.channel}`}). Install Google Chrome or set E2E_CHROMIUM_PATH. ${String(e)}`);
   });
@@ -119,6 +122,8 @@ export interface EngineOptions {
   llmProvider?: string | null;
   /** A settings.json to put in the data dir before the daemon starts. */
   settings?: Record<string, unknown>;
+  /** Voice with the fake worker (no models, no audio hardware): a voice conversation can start. */
+  fakeVoice?: boolean;
 }
 
 /** One Engine: a daemon process, a browser context, the windows opened in it. */
@@ -159,6 +164,11 @@ export class Engine {
     };
     const llm = opts.llmProvider === undefined ? "mock" : opts.llmProvider;
     if (llm !== null) env.LLM_PROVIDER = llm;
+    if (opts.fakeVoice === true) {
+      env.AGENTIC_VOICE = "1";
+      env.AGENTIC_VOICE_PREWARM = "0";
+      env.AGENTIC_VOICE_WORKER_CMD = JSON.stringify(["python3", FAKE_VOICE_WORKER, "--fake"]);
+    }
     if (opts.settings !== undefined) writeFileSync(join(dataDir, "settings.json"), JSON.stringify(opts.settings));
     if (opts.savedAnthropicKey === true) {
       // cloud-secrets.ts reads the env only in dev; the Keychain is never written.
@@ -271,6 +281,15 @@ export class Engine {
   }
 
   readonly pageErrors = new Map<string, string[]>();
+
+  /** Deliver an event to one window, as the shell does (`emit_to`), e.g. a global hotkey. */
+  async deliver(label: string, event: string, payload: unknown): Promise<void> {
+    const page = this.pages.get(label);
+    if (page === undefined) throw new Error(`no ${label} window`);
+    await page.evaluate(([ev, p]) => {
+      (globalThis as unknown as { __e2eDeliver(e: unknown, p: unknown): void }).__e2eDeliver(ev, p);
+    }, [event, payload] as const);
+  }
 
   /** Calls of one shell command so far. */
   callsOf(cmd: string): ShellCall[] { return this.calls.filter((c) => c.cmd === cmd); }

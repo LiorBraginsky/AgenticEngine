@@ -11,7 +11,7 @@ import type { PresenceView } from "../presence/state.js";
 import type { MountedVoice } from "./mount.js";
 import { createPillView } from "./pill-view.js";
 import { activeMonitor } from "../lifecycle/active-monitor.js";
-import { DRAG_SLOP } from "../lifecycle/drag-window.js";
+import { makeWindowDraggable } from "../lifecycle/drag-window.js";
 import {
   ERROR_LINGER_MS,
   EV_PANEL_SHOWN,
@@ -84,8 +84,6 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     // Rust must know, so the palette hotkey expands a focused pill instead of hiding it (lib.rs).
     void invoke("set_pill_mode", { on: pillOn }).catch(() => {/* older shell: best effort */});
     pill.hidden = !pillOn;
-    // A drag in progress ends with the pill: a late frame must not move the palette.
-    if (!pillOn) cancelDrag();
     if (pillOn) document.documentElement.dataset["layout"] = "pill";
     else delete document.documentElement.dataset["layout"];
   };
@@ -172,60 +170,36 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     for (const e of next.effects) run(e);
   }
 
-  // Drag the pill anywhere (Appearance: "+ drag, remembered"). The window is moved with
-  // setPosition (already allowed for this window), so no new Tauri permission is needed.
+  // Drag the pill anywhere by its background (Appearance: "+ drag, remembered"), the same way cards
+  // are dragged (drag-window.ts): setPosition, already allowed for this window, so no new Tauri
+  // permission. The × button never starts a drag.
   let placed = { x: 0, y: 0 };
-  let drag: { id: number; sx: number; sy: number; wx: number; wy: number; moved: boolean } | null = null;
-  let frame = 0;
-  function cancelDrag(): void {
-    drag = null;
-    if (frame !== 0) cancelAnimationFrame(frame);
-    frame = 0;
-  }
-  pill.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || (e.target as Element | null)?.closest(".vp-stop")) return;
-    drag = { id: e.pointerId, sx: e.screenX, sy: e.screenY, wx: placed.x, wy: placed.y, moved: false };
-    try { pill.setPointerCapture(e.pointerId); } catch { /* not capturable: moves still arrive while over the pill */ }
-  });
-  pill.addEventListener("pointermove", (e) => {
-    const d = drag;
-    if (d === null || e.pointerId !== d.id) return;
-    const dx = e.screenX - d.sx;
-    const dy = e.screenY - d.sy;
-    if (!d.moved && Math.hypot(dx, dy) < DRAG_SLOP) return;
-    d.moved = true;
-    placed = { x: Math.round(d.wx + dx), y: Math.round(d.wy + dy) };
-    if (frame !== 0) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
+  makeWindowDraggable(pill, {
+    // Where the pill was put when shown (or last dropped): known here, no round trip.
+    position: () => Promise.resolve(pill.hidden ? null : { ...placed }),
+    moveTo: (x, y) => {
+      // A drag ends with the pill: a late frame must not move the palette.
       if (pill.hidden) return;
-      void win.setPosition(new LogicalPosition(placed.x, placed.y)).catch(() => {/* best effort */});
-    });
+      void win.setPosition(new LogicalPosition(x, y)).catch(() => {/* best effort */});
+    },
+    moved: (x, y) => {
+      if (pill.hidden) return;
+      placed = { x, y };
+      // Queued behind any window move, so the last drag frame has landed before we read the monitor.
+      queue(async () => {
+        const m = await currentMonitor();
+        if (m === null || pill.hidden) return; // no monitor: the place is not remembered
+        // The style the pill on screen has (set at show), not one changed in Settings meanwhile.
+        const style = pill.dataset["style"] === "compact" ? "compact" : "captions";
+        const custom = customFromPoint(m, style, x, y);
+        // Snap back inside the screen now (the stored place is clamped), not only on the next show.
+        const r = pillRect(m, { position: "custom", custom, style });
+        placed = { x: r.x, y: r.y };
+        await win.setPosition(new LogicalPosition(r.x, r.y));
+        opts.onDragged?.(custom);
+      });
+    },
   });
-  const endDrag = (e: PointerEvent): void => {
-    const d = drag;
-    if (d === null || e.pointerId !== d.id) return;
-    cancelDrag();
-    if (!d.moved || pill.hidden) return;
-    const at = placed;
-    // Queued behind any window move, so the last drag frame has landed before we read the monitor.
-    queue(async () => {
-      const m = await currentMonitor();
-      if (m === null || pill.hidden) return; // no monitor: the place is not remembered
-      // The style the pill on screen has (set at show), not one changed in Settings meanwhile.
-      const style = pill.dataset["style"] === "compact" ? "compact" : "captions";
-      const custom = customFromPoint(m, style, at.x, at.y);
-      // Snap back inside the screen now (the stored place is clamped), not only on the next show.
-      const r = pillRect(m, { position: "custom", custom, style });
-      placed = { x: r.x, y: r.y };
-      // Always move: the last drag frame was cancelled, and this also orders it through the queue.
-      await win.setPosition(new LogicalPosition(r.x, r.y));
-      opts.onDragged?.(custom);
-    });
-  };
-  pill.addEventListener("pointerup", endDrag);
-  pill.addEventListener("pointercancel", endDrag);
-  pill.addEventListener("lostpointercapture", endDrag);
 
   // A reloaded webview starts with no pill: make Rust agree (its flag outlives the page).
   setLayout(false);

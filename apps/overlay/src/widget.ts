@@ -42,6 +42,7 @@ import { backoffCeilingMs } from "./ws/backoff.js";
 import { DEFAULT_USAGE } from "./settings/types.js";
 import { OutboxItem, postCardEvent, type CardEvent, type CardEventResult, type ProactiveAction } from "./proactive/api.js";
 import { renderProactiveCard } from "./proactive/card.js";
+import { createEventQueue, teardownEffects } from "./proactive/order.js";
 import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./proactive/events.js";
 
 // Event channel names — shared contract between main.ts and widget.ts.
@@ -373,15 +374,9 @@ void listen<unknown>(EV_SHOW_APP, (event) => {
 // Speak-first card (spec proactivity-speak-first). Shown only when main saw the window free; a
 // turn that starts meanwhile draws over it (the teardown tells main the card is gone).
 /**
- * Card events go to the daemon one after another, in the order they happened: a "withdrawn" that
- * overtook its "shown" would leave the sentence armed for a card no longer on screen.
+ * Card events go to the daemon in order, per item (proactive/order.ts).
  */
-let cardEvents: Promise<unknown> = Promise.resolve();
-function cardEvent(id: string, ev: CardEvent): Promise<CardEventResult> {
-  const next = cardEvents.then(async () => postCardEvent(await connectorsDeps(), id, ev));
-  cardEvents = next.catch(() => undefined);
-  return next;
-}
+const cardEvent = createEventQueue<CardEvent, CardEventResult>(async (id, ev) => postCardEvent(await connectorsDeps(), id, ev), "failed");
 /** True while closeProactive tears the card down; any other teardown is a turn drawing over it. */
 let closingByUser = false;
 /** The card's action is running (its turn may draw over the card). */
@@ -464,8 +459,8 @@ void listen<unknown>(EV_SHOW_PROACTIVE, (event) => {
       proactiveOnScreen = undefined;
       // Drawn over by a turn (not the user's close): nothing may be said for it now, and main
       // shows it again when the window is free.
-      const requeue = !closingByUser && !actionRunning;
-      if (requeue) void cardEvent(item.id, "withdrawn");
+      const { withdraw, requeue } = teardownEffects({ closingByUser, actionRunning });
+      if (withdraw) void cardEvent(item.id, "withdrawn");
       void emitTo("main", EV_PROACTIVE_CLOSED, { token, requeue });
     };
   });

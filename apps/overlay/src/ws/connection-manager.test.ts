@@ -1,6 +1,6 @@
 import { test, expect, jest } from "bun:test";
 import { parseEnvelope } from "@agentic/protocol";
-import { ConnectionManager, NoConnectionError } from "./connection-manager.js";
+import { CONNECT_WAIT_MS, ConnectionManager, NoConnectionError } from "./connection-manager.js";
 import type { ToolCallContext } from "./session-client.js";
 import type { WebSocketLike } from "./types.js";
 
@@ -675,6 +675,26 @@ test("ConnectionManager: the socket closes before it opened → the waiting turn
   let caught: unknown;
   try { await p; } catch (e) { caught = e; }
   expect(caught).toBeInstanceOf(NoConnectionError);
+  expect(fake.sent).toHaveLength(0);
+  mgr.dismiss();
+});
+
+test("ConnectionManager: a socket that never opens fails the waiting turn as offline after CONNECT_WAIT_MS", async () => {
+  const fake = makeFake();
+  const timers: { cb: () => void; ms: number }[] = [];
+  const mgr = new ConnectionManager(() => fake.ws, "tok", {
+    setTimeoutFn: (cb, ms) => { timers.push({ cb, ms }); return timers.length as unknown as ReturnType<typeof setTimeout>; },
+    clearTimeoutFn: () => {},
+  });
+  mgr.connect();
+  const p = mgr.runSession("hi");
+  const wait = timers.find((t) => t.ms === CONNECT_WAIT_MS);
+  expect(wait).toBeDefined();
+  wait!.cb();
+  let caught: unknown;
+  try { await p; } catch (e) { caught = e; }
+  expect(caught).toBeInstanceOf(NoConnectionError);
+  fake.fire("open"); // late open: nothing is sent for the failed turn
   expect(fake.sent).toHaveLength(0);
   mgr.dismiss();
 });

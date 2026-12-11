@@ -20,6 +20,9 @@ import { backoffDelayMs, DEFAULT_BACKOFF } from "./backoff.js";
 export type ConnectionState = "connected" | "disconnected";
 
 /** A turn was asked for while no open socket to the Engine exists (the daemon is down or starting). */
+/** A turn started on a socket still connecting waits this long for "open", then counts as offline. */
+export const CONNECT_WAIT_MS = 3000;
+
 export class NoConnectionError extends Error {
   constructor() {
     super("no connection");
@@ -206,9 +209,20 @@ export class ConnectionManager {
         options.onSessionStart?.(clientSessionId);
       };
       // A fresh socket (new conversation, a ritual's start) is still connecting: send on "open"
-      // instead of failing the turn; the handshake timer above still bounds the wait.
+      // instead of failing the turn at once.
       if (!this.opened) {
-        this.waitingOpen = { send, fail: () => ctx.failTurn(new NoConnectionError()) };
+        // Bounded: a daemon that accepts but never finishes the upgrade is "offline" (Restart
+        // Engine), not "taking too long".
+        const waiting = {
+          send: () => { this.clearTimeoutFn(connectTimer); send(); },
+          fail: () => { this.clearTimeoutFn(connectTimer); ctx.failTurn(new NoConnectionError()); },
+        };
+        const connectTimer = this.setTimeoutFn(() => {
+          if (this.waitingOpen !== waiting) return;
+          this.waitingOpen = undefined;
+          ctx.failTurn(new NoConnectionError());
+        }, CONNECT_WAIT_MS);
+        this.waitingOpen = waiting;
         return;
       }
       send();

@@ -20,6 +20,11 @@ export const ProactiveActionSchema = z.union([
 export type ProactiveAction = z.infer<typeof ProactiveActionSchema>;
 
 const LABEL_MAX = 120;
+/** By code points, so an emoji at the cut is never split in half. */
+function cutLabel(s: string): string {
+  const cps = Array.from(s);
+  return cps.length > LABEL_MAX ? `${cps.slice(0, LABEL_MAX - 1).join("")}…` : s;
+}
 
 /** What a trigger source offers. Parsed with this schema inside offer() (callers may be untrusted: POST /proactive/offer). */
 export const ProactiveOfferSchema = z.object({
@@ -31,7 +36,7 @@ export const ProactiveOfferSchema = z.object({
      * Shown on the card and in "why did you speak?" (the ritual's or reminder's name; a
      * reminder's whole text). Cut to 120 characters, the length settings keep for "Never".
      */
-    label: z.string().max(1000).transform((s) => (s.length > LABEL_MAX ? `${s.slice(0, LABEL_MAX - 1)}…` : s)),
+    label: z.string().max(1000).transform(cutLabel),
     /**
      * What "never for this" and the two-ignored-cues downgrade remember. Default: `id`. A
      * repeating ritual passes the ritual's id here, so muting it sticks across runs.

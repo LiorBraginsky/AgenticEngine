@@ -347,6 +347,9 @@ export class Proactivity implements ProactivityPort {
     if (ev !== "why" && ev !== "say") item.handled = true;
     switch (ev) {
       case "opened":
+        // The user took the card's action (a ritual started): its sentence no longer fits.
+        this.cancelSpeech((i) => i === item, "opened");
+        return { ok: true };
       case "why":
         return { ok: true };
       case "dismissed":

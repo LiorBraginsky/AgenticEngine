@@ -216,6 +216,18 @@ describe("card events", () => {
     expect(voice.said).toHaveLength(1);
   });
 
+  test("opened (the card's action ran) during the cue cancels the sentence", async () => {
+    const pending = p.offer(offer());
+    await flush();
+    const id = p.list(p.epoch, 0).items[0]?.id ?? "";
+    p.event(id, "shown");
+    p.event(id, "withdrawn"); // the started ritual's turn drew over the card
+    expect(p.event(id, "opened")).toEqual({ ok: true });
+    await time.advance(PICKUP_TIMEOUT_MS);
+    expect(await pending).toEqual({ delivered: "card", reason: "opened" });
+    expect(voice.said).toEqual([]);
+  });
+
   test("withdrawn and never shown again: the card stays, nothing is said", async () => {
     const pending = p.offer(offer());
     await flush();
@@ -378,5 +390,9 @@ describe("the daemon's port for trigger sources", () => {
     const label = p.list(null, 0).items[0]?.trigger.label ?? "";
     expect(label).toHaveLength(120);
     expect(label.endsWith("…")).toBe(true);
+    // Cut by code points: an emoji at the cut stays whole.
+    await p.port.offer({ trigger: { kind: "reminder", id: "c-2", label: `${"a".repeat(118)}🎉🎉🎉` }, text: "Party." });
+    const cut = p.list(null, 0).items[1]?.trigger.label ?? "";
+    expect(cut).toBe(`${"a".repeat(118)}🎉…`);
   });
 });

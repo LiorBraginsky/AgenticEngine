@@ -784,6 +784,7 @@ window.addEventListener("focus", () => {
   // voice: a click on the quick-voice pill focuses this window, but the palette is not on screen.
   if (quickRef.current?.isPill === true) return;
   paletteVisible = true;
+  panelPresence.wake(); // back on screen: draw now, and retry a GPU orb lost while hidden
   void presenceSync.pull();
   // Raycast-style "pop to root": after a while away, open on the command list.
   if (!inFlight && hiddenAt !== 0 && Date.now() - hiddenAt > POP_TO_ROOT_MS) palette.popToRoot();
@@ -860,7 +861,11 @@ const applyAppearance = (a: AppearancePref): void => {
     if (a && gen === appearanceGen) applyAppearance(a);
   });
 }
-void listen<unknown>(EV_APPEARANCE_PREF, (event) => applyAppearance(parseAppearance(event.payload)));
+void listen<unknown>(EV_APPEARANCE_PREF, (event) => {
+  applyAppearance(parseAppearance(event.payload));
+  // A pill on screen moves to the place just picked in Settings (not only the next time it opens).
+  quickRef.current?.replace();
+});
 // Pill writes go to the Engine one after another, so an older drag can't land after a newer one.
 let pillWrites: Promise<void> = Promise.resolve();
 // voice: second global hotkey (lib.rs, default PageUp): voice conversation in a top-right pill, no palette.
@@ -872,6 +877,7 @@ quickRef.current = mountQuickVoice({
   },
   onExpanded: () => {
     paletteVisible = true;
+    panelPresence.wake(); // the palette's orb was display:none behind the pill
     palette.focus();
   },
   pill: () => appearance.pill,

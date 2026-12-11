@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { parseBaseUrl } from "../models/config.js";
 import { deriveConnectorId, RESERVED_CONNECTOR_IDS } from "./naming.js";
+import { registerConnectorValue } from "../log-guard.js";
 import { envAccount, headerAccount, oauthAccount, type ConnectorSecrets } from "./secrets.js";
 import {
   ConnectorsFile,
@@ -273,6 +274,7 @@ export class ConnectorStore {
       else {
         const s = this.secrets.get(v.$secret);
         if (s === undefined) return { ok: false, missing: k };
+        registerConnectorValue(s); // never in a log line, whoever quotes it back (the server's stderr, an error)
         out[k] = s;
       }
     }

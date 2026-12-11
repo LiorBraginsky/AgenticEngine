@@ -22,6 +22,7 @@ import { handleRitualsHttp, isRitualsPath } from "./rituals/http-routes.js";
 import { NO_PROACTIVITY } from "./rituals/no-proactivity.js";
 import type { ProactivityPort } from "./proactivity/types.js";
 import { createRoleModelClient } from "./models/role-client.js";
+import { BrainToolDetector } from "./models/tool-support.js";
 import { buildMemoryProvider } from "./memory/memory-provider-selector.js";
 import type { MemoryProvider } from "./memory/memory-provider.js";
 import { registerDistiller } from "./memory/distiller-registration.js";
@@ -55,6 +56,7 @@ import type { ProjectsTool } from "./projects/projects-tool.js";
 import { EndConversationTool } from "./voice/end-conversation-tool.js";
 import { createBrainProvider } from "./providers/brain-provider.js";
 import { TurnTrace } from "./turn-trace.js";
+import { installCrashHandlers, installLogGuard, maxLogBytesFromEnv } from "./log-guard.js";
 import { roleTarget } from "./models/config.js";
 import type { ModelClient } from "./models/types.js";
 import { ApprovalHost, quietWhileAsking, VoiceApprovals, writeApproveMcpConfig, type Decision } from "./bridge/approvals.js";
@@ -67,6 +69,12 @@ import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPend
  * being POST /connectors/apps/call (APP_CALL_DEADLINE_MS = 45 s). Bun caps it at 255.
  */
 export const DAEMON_HTTP_IDLE_TIMEOUT_S = 60;
+
+/** Bun.serve `error`: the error goes to the log through console (redacted), the caller gets no detail. */
+export function requestFailed(err: unknown): Response {
+  console.error("[daemon] request failed:", err);
+  return new Response("internal error", { status: 500 });
+}
 
 export const DAEMON_HOST = "127.0.0.1"; // loopback only (ADR-0003 p.3)
 export const DAEMON_PORT = 7777;
@@ -317,6 +325,11 @@ export function startDaemon(
     memoryActionsActive = activeProvider.supportsMemoryActions === true;
     if (!memoryProvider) memProvider.swap(buildMemoryProvider({ env }));
   };
+  // A local brain gets tools when its server says the model can call them (models/tool-support.ts).
+  // Not for an injected provider or model (tests, harnesses): those bring their own capability.
+  const toolDetector =
+    provider || opts.brainModel ? undefined : new BrainToolDetector({ env, onSupported: rebuildModels });
+  toolDetector?.kick();
   // The voice models run on Apple silicon only, so downloads are offered only on macOS.
   const voiceModels =
     opts.voiceModels ??
@@ -413,6 +426,7 @@ export function startDaemon(
       rebuildPending = true;
       rebuildModels();
       rebuildPending = false;
+      toolDetector?.kick(); // a newly chosen local model: ask its server about tools
     }
     // Only after it all worked: if a rebuild throws (the store logs it), the view keeps
     // reporting restartRequired instead of claiming the change is in use.
@@ -433,6 +447,8 @@ export function startDaemon(
     // Bun drops an HTTP request idle for longer than its default 10 s; the slow /connectors routes
     // (apps/call up to 45 s, check 20 s, oauth/start 15 s) must outlive their own deadlines.
     idleTimeout: DAEMON_HTTP_IDLE_TIMEOUT_S,
+    // A route that throws: without this Bun prints the error itself, past the log guard.
+    error: requestFailed,
     fetch(req, server) {
       const url = new URL(req.url);
       // DNS-rebinding guard: only 127.0.0.1 and localhost with the bound port are
@@ -530,6 +546,8 @@ export function startDaemon(
         const turnProvider =
           (inbound.type === "session_start" ? undefined : sessionProviders.get(inbound.session_id)) ?? activeProvider;
         const turnMemoryActions = memoryActionsActive;
+        // Still unknown (Ollama was not running yet)? Ask again; the answer serves the next turn.
+        if (inbound.type === "session_start") toolDetector?.kick();
 
         // Resolve the durable thread for THIS turn BEFORE the provider runs.
         // session_start → from inbound.thread_id (or mint). Later turns →
@@ -772,6 +790,7 @@ export function startDaemon(
     ritualScheduler.stop();
     const prepDone = prepWorker.stop(); // a running prep finishes its model call; nothing new starts
     unsubscribeSettings();
+    toolDetector?.stop();
     engineTools.claudeCode?.stop(); // engine-claude-code-tool: first, so a stopping runner starts no summary
     claudeCodeBridge.stop(); // claude-code-voice-bridge: close the channel socket
     voiceApprovals.cancel(); // claude-code-voice-approvals: a waiting question is denied
@@ -799,6 +818,14 @@ if (import.meta.main && Bun.argv.includes(APPROVE_SERVER_FLAG)) {
 } else if (import.meta.main) {
   // Settings are a config layer under the environment (architecture §5): fill the env
   // names the model layer reads before anything builds a model client.
+  // First: every console line from here on is redacted, and daemon.log is capped (log-guard.ts).
+  installLogGuard({
+    dataDir: resolveDataDir(),
+    appendMode: Bun.env.AGENTIC_DAEMON_LOG_APPEND === "1",
+    onlyIfFd: 1,
+    maxLogBytes: maxLogBytesFromEnv(Bun.env.AGENTIC_DAEMON_LOG_MAX_BYTES),
+  });
+  installCrashHandlers();
   const settings = new SettingsStore(resolveDataDir());
   const bootLayer = applySettingsUnderEnv(settings.get(), Bun.env);
   if (bootLayer.overriddenByEnv.length > 0) {
@@ -806,12 +833,13 @@ if (import.meta.main && Bun.argv.includes(APPROVE_SERVER_FLAG)) {
   }
   const port = parseDaemonPort(Bun.env.AGENTIC_DAEMON_PORT) ?? DAEMON_PORT;
   const server = startDaemon(port, undefined, undefined, undefined, { settings, bootLayer });
-  console.log(`[daemon] listening on ws://${server.hostname}:${server.port}`);
-
   // Bundled in the Mac app as a sidecar: end with the app (see lifecycle.ts).
   const shutdown = makeShutdown({ stop: () => server.stop(true), exit: (code) => process.exit(code) });
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
   process.on("SIGINT", () => void shutdown("SIGINT"));
+  // Printed only once the signal handlers are in place: whoever waits for this line (the app,
+  // the tests) may send SIGTERM the moment it appears, and that must be a clean shutdown.
+  console.log(`[daemon] listening on ws://${server.hostname}:${server.port}`);
   const parentPid = parseParentPid(Bun.env.AGENTIC_PARENT_PID);
   if (parentPid !== null) watchParent({ parentPid, onGone: () => void shutdown("the app is gone") });
 }

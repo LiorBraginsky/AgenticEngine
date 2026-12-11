@@ -24,21 +24,29 @@ export class VoiceWorker {
 
   private constructor(private readonly proc: Bun.Subprocess<"pipe", "pipe", "pipe">) {}
 
-  static async start(command?: string[]): Promise<VoiceWorker> {
+  /** `env` is added to the parent's environment (e.g. HF_HUB_OFFLINE=1: never download). */
+  static async start(env: Record<string, string> = {}, command?: string[]): Promise<VoiceWorker> {
     const cmd = command ?? ["uv", "run", "--script", SCRIPT];
-    const proc = Bun.spawn(cmd, { stdin: "pipe", stdout: "pipe", stderr: "pipe", cwd: REPO_ROOT });
+    const proc = Bun.spawn(cmd, { stdin: "pipe", stdout: "pipe", stderr: "pipe", cwd: REPO_ROOT, env: { ...process.env, ...env } });
     const w = new VoiceWorker(proc);
     void w.read();
-    void (async () => { for await (const c of proc.stderr) w.stderr += new TextDecoder().decode(c); })();
+    void (async () => { const dec = new TextDecoder(); for await (const c of proc.stderr) w.stderr += dec.decode(c, { stream: true }); })();
     const exited = proc.exited.then((code) => { throw new Error(`voice worker exited (${code}):\n${w.stderr.slice(-2000)}`); });
-    await Promise.race([w.ready, exited, timeout(300_000, "the voice worker to start")]);
+    try {
+      await Promise.race([w.ready, exited, timeout(300_000, "the voice worker to start")]);
+    } catch (err) {
+      // Never leave a multi-GB worker behind.
+      proc.kill("SIGKILL");
+      await proc.exited;
+      throw err;
+    }
     return w;
   }
 
   private async read(): Promise<void> {
     const dec = new TextDecoder();
     for await (const chunk of this.proc.stdout) {
-      this.buf += dec.decode(chunk);
+      this.buf += dec.decode(chunk, { stream: true }); // a Cyrillic char may straddle two chunks
       let nl: number;
       while ((nl = this.buf.indexOf("\n")) >= 0) {
         const line = this.buf.slice(0, nl);
@@ -95,6 +103,8 @@ export class VoiceWorker {
     if (typeof r.error === "string") throw new Error(`worker tts: ${r.error}`);
     const all = Buffer.concat(this.streams.get(id) ?? []);
     this.streams.delete(id);
+    // A voice that did not load answers done with no audio (the error comes after it).
+    if (all.byteLength === 0) throw new Error(`worker tts: no audio for ${lang} (${this.warnings.at(-1) ?? "the voice did not load"})`);
     return new Int16Array(all.buffer.slice(all.byteOffset, all.byteOffset + (all.byteLength & ~1)));
   }
 

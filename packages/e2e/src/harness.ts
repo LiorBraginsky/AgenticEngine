@@ -166,16 +166,17 @@ export class Engine {
 
   static async start(opts: EngineOptions = {}): Promise<Engine> {
     const dist = await buildOverlay();
-    const scratch = mkdtempSync(join(tmpdir(), "e2e-home-"));
     const realHome = opts.realHome === true ? process.env.HOME : undefined;
     if (opts.realHome === true && (realHome === undefined || realHome === "")) throw new Error("realHome: HOME is not set");
+    const scratch = mkdtempSync(join(tmpdir(), "e2e-home-"));
     const home = realHome ?? scratch;
     const dataDir = join(scratch, ".agentic-engine");
     mkdirSync(dataDir, { recursive: true });
     const port = await freePort();
     const env: Record<string, string> = {
-      // Live runs inherit the parent's environment (uv, caches); L1 gets only PATH.
-      ...(realHome !== undefined ? (process.env as Record<string, string>) : {}),
+      // Live runs inherit the parent's environment (uv, caches) minus anything that would change
+      // who answers behind settings.json's back; L1 gets only PATH.
+      ...(realHome !== undefined ? inheritedEnv() : {}),
       PATH: process.env.PATH ?? "",
       // A throwaway HOME unless realHome: nothing the daemon does may touch the developer's files.
       HOME: home,
@@ -330,6 +331,16 @@ export class Engine {
     // Only the scratch dir: with realHome, `home` is the developer's own HOME.
     rmSync(this.scratch, { recursive: true, force: true });
   }
+}
+
+/** The parent's environment without engine overrides (LLM_PROVIDER, AGENTIC_*, *_API_KEY). */
+function inheritedEnv(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v === undefined || k === "LLM_PROVIDER" || k.startsWith("AGENTIC_") || k.endsWith("_API_KEY")) continue;
+    out[k] = v;
+  }
+  return out;
 }
 
 /** Codes a WebSocket close frame may carry (1005/1006/1015 are reserved for "none"/abnormal). */

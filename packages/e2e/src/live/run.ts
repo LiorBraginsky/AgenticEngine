@@ -38,6 +38,7 @@ interface Step { profile: string; group: string; name: string; status: Status; d
 const args = new Map(process.argv.slice(2).map((a) => { const [k, v] = a.replace(/^--/, "").split("="); return [k!, v ?? "true"]; }));
 const PROFILES = (args.get("profile") ?? "mine").split(",").flatMap((p) => (p === "both" ? ["mine", "fresh"] : [p]));
 const LANGS = (args.get("langs") ?? "uk,en,ru").split(",") as Lang[];
+if (!LANGS.every((l) => ["uk", "en", "ru"].includes(l))) { console.error("--langs takes uk, en, ru (comma-separated)"); process.exit(2); }
 const ALLOW_DOWNLOADS = args.get("allow-downloads") === "true";
 const STAMP = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
 const OUT = args.get("out") ?? join(REPO_ROOT, "packages/e2e/artifacts/live", STAMP);
@@ -82,13 +83,17 @@ type ModelStates = Record<string, { state: string; detail?: string }>;
 function turnsLog(e: Engine): Record<string, unknown>[] {
   const raw = e.readData("logs/turns.log");
   if (raw === undefined) return [];
-  return raw.split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+  return raw.split("\n").filter(Boolean).flatMap((l) => {
+    try { return [JSON.parse(l) as Record<string, unknown>]; } catch { return []; } // a line mid-write
+  });
 }
 
 // ── One profile ─────────────────────────────────────────────────────────────────────────────────
 interface Captured { lang: Lang; text: string; pcm24k: Int16Array }
+/** Without --allow-downloads nothing may fetch a model: no prewarm, Hugging Face offline. */
+const NO_DOWNLOADS: Record<string, string> = ALLOW_DOWNLOADS ? {} : { AGENTIC_VOICE_PREWARM: "0", HF_HUB_OFFLINE: "1" };
 
-async function runProfile(name: string): Promise<{ stt: string; tts: Record<Lang, string>; captured: Captured[] } | undefined> {
+async function runProfile(name: string): Promise<{ stt: string; tts: Record<Lang, string>; captured: Captured[]; skipped?: true } | undefined> {
   profile = name;
   console.log(`\n▶ profile "${name}" ${name === "mine" ? "(a copy of your ~/.agentic-engine/settings.json)" : "(a fresh install: no settings)"}`);
   let settings: Record<string, unknown> | undefined;
@@ -102,7 +107,7 @@ async function runProfile(name: string): Promise<{ stt: string; tts: Record<Lang
     realHome: true,
     llmProvider: null, // as in the app: settings.json decides who answers
     ...(settings ? { settings } : {}),
-    env: { AGENTIC_VOICE: "1" },
+    env: { AGENTIC_VOICE: "1", ...NO_DOWNLOADS },
     onFrame: rec.tap,
     initScripts: [micShim()],
   });
@@ -132,7 +137,7 @@ async function runProfile(name: string): Promise<{ stt: string; tts: Record<Lang
     }
     if (missing > 0 && !ALLOW_DOWNLOADS) {
       step("voice", "spoken turns", "SKIP", "a chosen model is not on disk; rerun with --allow-downloads to let voice fetch it");
-      return { stt, tts, captured };
+      return { stt, tts, captured, skipped: true };
     }
 
     // 2. Spoken turns -----------------------------------------------------------------------------
@@ -260,7 +265,7 @@ async function roundTrip(stt: string, tts: Record<Lang, string>, captured: Captu
   console.log(`\n▶ round trip [${profile}]: is what the Engine said understood again?`);
   let w: VoiceWorker | undefined;
   try {
-    w = await VoiceWorker.start();
+    w = await VoiceWorker.start(NO_DOWNLOADS);
     const { degraded } = await w.load(stt, tts);
     check("voices", "every chosen voice loads (no macOS say fallback)", !degraded && w.warnings.length === 0, w.warnings.join("; "));
     for (const c of captured) {
@@ -333,7 +338,7 @@ async function main(): Promise<number> {
   console.log(`AgenticEngine LIVE suite · ${STAMP} · out: ${OUT}`);
   for (const p of PROFILES) {
     const r = await runProfile(p).catch((err: unknown) => { check("run", "profile runs", false, String(err)); return undefined; });
-    if (r && args.get("no-roundtrip") !== "true") await roundTrip(r.stt, r.tts, r.captured);
+    if (r && r.skipped !== true && args.get("no-roundtrip") !== "true") await roundTrip(r.stt, r.tts, r.captured);
   }
   await closeBrowser();
   return writeReport();

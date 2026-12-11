@@ -45,7 +45,9 @@ Needs macOS, `bun`, `uv`, Google Chrome (or `E2E_CHROMIUM_PATH`), and macOS syst
 the languages (System Settings → Accessibility → Spoken Content → System voice → Manage Voices:
 Lesya for Ukrainian, Milena for Russian; English is built in). Runs next to a live Engine: its
 own temp data dir and port; `~/.agentic-engine` is only read (settings.json is copied). It makes a
-few real model calls.
+few real model calls. Without `--allow-downloads` the daemon does not prewarm and Hugging Face runs offline, so
+nothing is fetched. One side effect: if your brain signs in with ChatGPT, the daemon may refresh
+that token in the Keychain, as the app does.
 
 Per language it plays "what is the capital of France?" spoken by a macOS voice into the overlay's
 mic path, records every frame on both sockets, and checks:

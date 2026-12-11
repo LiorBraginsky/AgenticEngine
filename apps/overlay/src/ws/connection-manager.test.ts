@@ -682,9 +682,11 @@ test("ConnectionManager: the socket closes before it opened → the waiting turn
 test("ConnectionManager: a socket that never opens fails the waiting turn as offline after CONNECT_WAIT_MS", async () => {
   const fake = makeFake();
   const timers: { cb: () => void; ms: number }[] = [];
+  const states: string[] = [];
   const mgr = new ConnectionManager(() => fake.ws, "tok", {
     setTimeoutFn: (cb, ms) => { timers.push({ cb, ms }); return timers.length as unknown as ReturnType<typeof setTimeout>; },
     clearTimeoutFn: () => {},
+    onConnectionState: (st) => states.push(st),
   });
   mgr.connect();
   const p = mgr.runSession("hi");
@@ -694,8 +696,10 @@ test("ConnectionManager: a socket that never opens fails the waiting turn as off
   let caught: unknown;
   try { await p; } catch (e) { caught = e; }
   expect(caught).toBeInstanceOf(NoConnectionError);
-  expect(fake.closed).toBe(true); // the stuck socket is dropped, so a reconnect is scheduled
-  fake.fire("open"); // late open of the dropped socket: nothing is sent for the failed turn
+  expect(fake.closed).toBe(true); // the stuck socket is dropped...
+  expect(timers.some((t) => t.ms !== CONNECT_WAIT_MS && t !== wait)).toBe(true); // ...and a reconnect is scheduled
+  fake.fire("open"); // late open of the dropped socket: ignored, not "connected"
   expect(fake.sent).toHaveLength(0);
+  expect(states).toEqual(["disconnected"]);
   mgr.dismiss();
 });

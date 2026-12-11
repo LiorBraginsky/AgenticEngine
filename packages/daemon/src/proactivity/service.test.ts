@@ -390,7 +390,6 @@ describe("the daemon's port for trigger sources", () => {
     const label = p.list(null, 0).items[0]?.trigger.label ?? "";
     expect(label).toHaveLength(120);
     expect(label.endsWith("…")).toBe(true);
-    // Cut by code points: an emoji at the cut stays whole.
     // Cut between code points and within the settings cap (120 UTF-16 units): no half emoji.
     await p.port.offer({ trigger: { kind: "reminder", id: "c-2", label: `${"a".repeat(118)}🎉🎉🎉` }, text: "Party." });
     const cut = p.list(null, 0).items[1]?.trigger.label ?? "";
@@ -399,6 +398,8 @@ describe("the daemon's port for trigger sources", () => {
     const emoji = p.list(null, 0).items[2]?.trigger.label ?? "";
     expect(emoji).toBe(`${"🎉".repeat(59)}…`);
     expect(emoji.length).toBeLessThanOrEqual(120);
+    await p.port.offer({ trigger: { kind: "reminder", id: "c-4", label: "🇺🇦".repeat(40) }, text: "Flags." });
+    expect(p.list(null, 0).items[3]?.trigger.label).toBe(`${"🇺🇦".repeat(29)}…`); // never half a flag
     // "Never for this" on such a card still saves (the label fits settings).
     expect(p.event(p.list(null, 0).items[2]?.id ?? "", "never")).toEqual({ ok: true });
   });

@@ -20,13 +20,14 @@ export const ProactiveActionSchema = z.union([
 export type ProactiveAction = z.infer<typeof ProactiveActionSchema>;
 
 const LABEL_MAX = 120;
-/** At most LABEL_MAX UTF-16 units (the settings cap), cut between code points so an emoji stays whole. */
+/** At most LABEL_MAX UTF-16 units (the settings cap), cut between graphemes so no emoji or flag is split. */
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 function cutLabel(s: string): string {
   if (s.length <= LABEL_MAX) return s;
   let out = "";
-  for (const cp of s) {
-    if (out.length + cp.length > LABEL_MAX - 1) break;
-    out += cp;
+  for (const { segment } of graphemes.segment(s)) {
+    if (out.length + segment.length > LABEL_MAX - 1) break;
+    out += segment;
   }
   return `${out}…`;
 }
@@ -39,7 +40,7 @@ export const ProactiveOfferSchema = z.object({
     id: z.string().min(1).max(180),
     /**
      * Shown on the card and in "why did you speak?" (the ritual's or reminder's name; a
-     * reminder's whole text). Cut to 120 characters, the length settings keep for "Never".
+     * reminder's whole text). Cut to 120 UTF-16 units, the length settings keep for "Never".
      */
     label: z.string().max(1000).transform(cutLabel),
     /**

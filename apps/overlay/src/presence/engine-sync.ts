@@ -19,10 +19,21 @@ export function samePresence(a: PresencePref, b: PresencePref): boolean {
   return a.mode === b.mode && a.character === b.character;
 }
 
+/** A presence read from the Engine; `legacy` when it was the removed "character" look. */
+export type EnginePresence = PresencePref & { readonly legacy?: true };
+
+/** A stored value still on the "character" look (removed 2026-12-11; it reads as the orb). */
+function isLegacyPresence(raw: unknown): boolean {
+  return typeof raw === "object" && raw !== null && (raw as { mode?: unknown }).mode === "character";
+}
+
 /** The presence the Engine has, or undefined when it can't be read or isn't known here. */
-export async function readEnginePresence(api: SettingsApiDeps): Promise<PresencePref | undefined> {
+export async function readEnginePresence(api: SettingsApiDeps): Promise<EnginePresence | undefined> {
   const r = await loadSettings(api);
-  return r.kind === "ok" ? parsePresencePrefStrict(r.view.settings.presence) : undefined;
+  if (r.kind !== "ok") return undefined;
+  const raw: unknown = r.view.settings.presence;
+  const pref = parsePresencePrefStrict(raw);
+  return pref !== undefined && isLegacyPresence(raw) ? { ...pref, legacy: true } : pref;
 }
 
 /**
@@ -32,14 +43,15 @@ export async function readEnginePresence(api: SettingsApiDeps): Promise<Presence
 export async function writeEnginePresence(api: SettingsApiDeps, pref: PresencePref): Promise<boolean> {
   const saved = await updateSettings(api, ({ settings }) => {
     const current = parsePresencePrefStrict(settings.presence);
-    if (current !== undefined && samePresence(current, pref)) return null;
+    // A stored "character" (removed 2026-12-11) reads as the orb but is still written over.
+    if (current !== undefined && !isLegacyPresence(settings.presence) && samePresence(current, pref)) return null;
     return { ...settings, presence: { mode: pref.mode, character: pref.character } };
   });
   return saved.kind === "ok" || saved.kind === "unchanged";
 }
 
 export interface PresenceSyncDeps {
-  read(): Promise<PresencePref | undefined>;
+  read(): Promise<EnginePresence | undefined>;
   write(pref: PresencePref): Promise<boolean>;
   /** What the overlay shows now. */
   local(): PresencePref;
@@ -89,14 +101,19 @@ export class PresenceSync {
     const fromEngine = await this.deps.read();
     if (fromEngine === undefined || this.dirty || this.writing !== undefined) return;
     const local = this.deps.local();
+    // A legacy look was a real choice, not the untouched default: it is not a migration case.
     const migrate =
-      this.firstPull && this.deps.hadLocalChoice && samePresence(fromEngine, DEFAULT_PRESENCE) && !samePresence(local, fromEngine);
+      this.firstPull && this.deps.hadLocalChoice && fromEngine.legacy !== true &&
+      samePresence(fromEngine, DEFAULT_PRESENCE) && !samePresence(local, fromEngine);
     this.firstPull = false;
     if (migrate) {
       await this.choose(local);
       return;
     }
-    if (!samePresence(local, fromEngine)) this.deps.applyFromEngine(fromEngine);
+    const shown: PresencePref = { mode: fromEngine.mode, character: fromEngine.character };
+    if (!samePresence(local, shown)) this.deps.applyFromEngine(shown);
+    // Same look on both sides but the Engine still says "character": store it as the orb.
+    else if (fromEngine.legacy === true) await this.choose(local);
   }
 
   /** The settings window saved: the Engine already has this value, nothing to push. */

@@ -26,6 +26,7 @@ import type { SettingsStore } from "./store.js";
 import { voiceModelsInUse, type VoiceModelLibrary } from "./voice-models.js";
 import { listLocalModels, type FetchFn } from "./local-models.js";
 import type { TimedEntry } from "../turn-trace.js";
+import { registerSecret } from "../log-guard.js";
 
 export type KeyState = "present" | "missing" | "denied" | "unavailable";
 
@@ -186,6 +187,7 @@ async function keyRoute(req: Request, deps: SettingsHttpDeps): Promise<Response>
     console.error(`[settings] storing ${name.name} failed: ${r.detail}`);
     return Response.json({ error: "not_stored", detail: "the Keychain did not accept the key" }, { status: 422 });
   }
+  registerSecret(value);
   console.log(`[settings] stored ${name.name} in the Keychain`);
   try {
     deps.onKeyStored?.();

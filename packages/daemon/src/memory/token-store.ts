@@ -15,6 +15,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { timingSafeEqual } from "node:crypto";
+import { registerSecret } from "../log-guard.js";
 
 const TOKEN_FILENAME = "auth-token";
 
@@ -32,6 +33,7 @@ export class TokenStore {
       writeFileSync(tokenPath, hex, { mode: 0o600 });
       this.secret = hex;
     }
+    registerSecret(this.secret); // the log guard removes it from any log line
   }
 
   /** The minted/read secret token. */

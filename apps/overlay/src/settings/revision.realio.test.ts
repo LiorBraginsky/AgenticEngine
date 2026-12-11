@@ -96,9 +96,9 @@ test("the real daemon's view carries a revision the overlay's client accepts, an
 test("two writers from the same stale copy: the pill position and the presence are both stored", async () => {
   const pill = { position: "bottom-left", custom: null, style: "compact" } as const;
   const w = apiWithWriteInBetween(() => writeEnginePill(api(), pill));
-  expect(await writeEnginePresence(w.api, { mode: "character", character: "ember" })).toBe(true);
+  expect(await writeEnginePresence(w.api, { mode: "voice-only", character: "ember" })).toBe(true);
   expect(w.statuses).toEqual([412, 200]);
-  expect(stored().presence).toEqual({ mode: "character", character: "ember" });
+  expect(stored().presence).toEqual({ mode: "voice-only", character: "ember" });
   expect((stored().appearance as { pill: unknown }).pill).toEqual(pill);
 });
 

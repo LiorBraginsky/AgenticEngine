@@ -223,11 +223,11 @@ test("coming-soon providers are shown but not selectable", async () => {
   expect(opt.textContent).toContain("(soon)");
 });
 
-test("character select is enabled only when presence mode is character", async () => {
+test("presence offers only Orb and Voice only: no character picker (characters removed)", async () => {
   const { root: r } = await loaded();
-  expect(q<HTMLSelectElement>(r, '[name="presence-character"]').disabled).toBe(true);
-  change(r, "presence-mode", "character");
-  expect(q<HTMLSelectElement>(r, '[name="presence-character"]').disabled).toBe(false);
+  expect(r.querySelector('[name="presence-character"]')).toBeNull();
+  const opts = [...q<HTMLSelectElement>(r, '[name="presence-mode"]').options].map((o) => o.value);
+  expect(opts).toEqual(["orb", "voice-only"]);
 });
 
 test("a missing key shows its keychain-set command with Copy; a present key does not", async () => {
@@ -538,4 +538,16 @@ test("when every try is refused the edit stays in the form, nothing is overwritt
   await s.c.load(); // the window regains focus: the pending edit goes out
   expect(e.get().voice.replyLanguage).toBe("uk");
   expect(e.get().presence.character).toBe("bit"); // the other writer's last value, untouched
+});
+
+test("an Engine still on the removed character look shows it, and picking Orb saves the orb", async () => {
+  const view = sampleView();
+  view.settings.presence = { mode: "character", character: "bit" };
+  const s = setup({ view });
+  await s.c.load();
+  const sel = q<HTMLSelectElement>(s.root, '[name="presence-mode"]');
+  expect(sel.value).toBe("character");
+  change(s.root, "presence-mode", "orb");
+  await settle(s.c);
+  expect(s.puts.at(-1)!.body.presence).toEqual({ mode: "orb", character: "bit" });
 });

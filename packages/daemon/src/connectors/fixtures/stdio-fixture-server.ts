@@ -101,7 +101,8 @@ function handle(req: RpcRequest): void {
       const name = p["name"];
       const args = (p["arguments"] ?? {}) as Record<string, unknown>;
       if (name === "get_weather") {
-        process.stderr.write(`WEATHER_RAN ${String(args["city"])}\n`);
+        // A city ending in "NOEOL" leaves the line unfinished (the last words of a dying server).
+        process.stderr.write(`WEATHER_RAN ${String(args["city"])}${String(args["city"]).endsWith("NOEOL") ? "" : "\n"}`);
         reply(req.id, { content: [{ type: "text", text: `Sunny in ${String(args["city"])}, 21C` }] });
       } else if (name === "delete_file") {
         process.stderr.write(`DELETE_FILE_RAN ${String(args["path"])}\n`);

@@ -21,6 +21,7 @@ import { acquireLock, type Lock } from "./file-lock.js";
 import { KEYCHAIN_NOT_READABLE, type KeychainItem } from "./oauth-item-store.js";
 import { accessIsFresh, decodeRecord, encodeRecord, type ChatGPTRecord } from "./record.js";
 import { postTokenGrant, refreshGrant, type TokenResult } from "./token-endpoint.js";
+import { registerSecret } from "../../log-guard.js";
 
 const NOT_SIGNED_IN = "not signed in to ChatGPT; run chatgpt-sign-in";
 const UNREADABLE = "ChatGPT sign-in could not be read from the Keychain";
@@ -83,6 +84,8 @@ export function createChatGPTTokenSource(deps: TokenSourceDeps): ChatGPTAccessTo
 
   function use(record: ChatGPTRecord): Access {
     cached = { record, at: now() };
+    registerSecret(record.access, { remote: true });
+    registerSecret(record.refresh, { remote: true });
     return { ok: true, token: record.access };
   }
 

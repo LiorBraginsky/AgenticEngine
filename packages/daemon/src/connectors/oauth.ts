@@ -18,6 +18,7 @@ import type {
 } from "@modelcontextprotocol/client";
 import { z } from "zod";
 import { oauthAccount, type ConnectorSecrets } from "./secrets.js";
+import { registerSecret } from "../log-guard.js";
 
 export const OAUTH_CALLBACK_PATH = "/connectors/oauth/callback";
 export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
@@ -28,6 +29,16 @@ const StoredOAuth = z.object({
   client: z.object({ client_id: z.string() }).passthrough().optional(),
 });
 type StoredOAuth = z.infer<typeof StoredOAuth>;
+
+/** Access/refresh/id tokens and the client secret must never reach a log line (log-guard.ts). */
+function registerOAuthSecrets(stored: StoredOAuth): void {
+  for (const part of [stored.tokens, stored.client] as Array<Record<string, unknown> | undefined>) {
+    for (const name of ["access_token", "refresh_token", "id_token", "client_secret"]) {
+      const v = part?.[name];
+      if (typeof v === "string") registerSecret(v, { remote: true }); // the server chose it
+    }
+  }
+}
 
 export class ConnectorOAuthProvider implements OAuthClientProvider {
   /** Set by redirectToAuthorization (the SDK calls it during auth()). */
@@ -73,7 +84,9 @@ export class ConnectorOAuthProvider implements OAuthClientProvider {
     if (raw === undefined) return {};
     try {
       const parsed = StoredOAuth.safeParse(JSON.parse(raw));
-      return parsed.success ? parsed.data : {};
+      if (!parsed.success) return {};
+      registerOAuthSecrets(parsed.data);
+      return parsed.data;
     } catch {
       return {};
     }
@@ -81,6 +94,7 @@ export class ConnectorOAuthProvider implements OAuthClientProvider {
 
   private async write(next: StoredOAuth): Promise<void> {
     this.stored = undefined;
+    registerOAuthSecrets(next);
     const ok = await this.secrets.set(oauthAccount(this.connectorId), JSON.stringify(next));
     if (!ok) console.error(`[connectors] could not store OAuth credentials for ${this.connectorId} in the Keychain`);
   }

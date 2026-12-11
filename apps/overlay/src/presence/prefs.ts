@@ -26,6 +26,10 @@ export interface KeyValueStore {
 function isMode(v: unknown): v is PresenceMode {
   return typeof v === "string" && (PRESENCE_MODES as readonly string[]).includes(v);
 }
+/** A mode as stored or sent: the removed "character" mode now shows the orb. */
+function readMode(v: unknown): unknown {
+  return v === "character" ? "orb" : v;
+}
 function isCharacter(v: unknown): v is CharacterId {
   return typeof v === "string" && (CHARACTER_IDS as readonly string[]).includes(v);
 }
@@ -34,8 +38,9 @@ function isCharacter(v: unknown): v is CharacterId {
 export function parsePresencePref(raw: unknown): PresencePref {
   if (raw === null || typeof raw !== "object") return DEFAULT_PRESENCE;
   const r = raw as { mode?: unknown; character?: unknown };
+  const mode = readMode(r.mode);
   return {
-    mode: isMode(r.mode) ? r.mode : DEFAULT_PRESENCE.mode,
+    mode: isMode(mode) ? mode : DEFAULT_PRESENCE.mode,
     character: isCharacter(r.character) ? r.character : DEFAULT_PRESENCE.character,
   };
 }
@@ -44,7 +49,8 @@ export function parsePresencePref(raw: unknown): PresencePref {
 export function parsePresencePrefStrict(raw: unknown): PresencePref | undefined {
   if (raw === null || typeof raw !== "object") return undefined;
   const r = raw as { mode?: unknown; character?: unknown };
-  return isMode(r.mode) && isCharacter(r.character) ? { mode: r.mode, character: r.character } : undefined;
+  const mode = readMode(r.mode);
+  return isMode(mode) && isCharacter(r.character) ? { mode, character: r.character } : undefined;
 }
 
 /** Whether the user ever stored a presence on this Mac (vs. running on the default). */

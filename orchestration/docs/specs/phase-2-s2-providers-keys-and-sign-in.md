@@ -120,6 +120,17 @@ an error; tests spy on every `console` method. The CLI scripts stay as they are.
   off mid-run would leave ordinal prefixes in the prompt that the model can no longer act on.
   Unknown models default to `tools: false`; `AGENTIC_MODEL_TOOLS=1` opts in. A model enters the
   table with `tools: true` only after the probe and eval below pass.
+  - **Amendment 2026-12-11 (`accepted-by-agent`, Lior away; decision log
+    `overnight-decisions-2026-12-11-local-tools.md`).** A model on a loopback endpoint with the
+    `ollama` profile also gets `tools: true` when Ollama itself reports the `tools` capability
+    for it (`POST /api/show`). Why: the built app cannot set `AGENTIC_MODEL_TOOLS`, so every
+    local brain ran with no memory, connector or Engine tools; and a hand-kept model table
+    goes against "no per-model arrays, the user picks the model" (Lior, 2026-12-10). The eval
+    (2026-12-10: gemma4:e4b and qwen3:8b 15/15) showed small local models handle the memory
+    tools. Still static per client: the answer is read when the client is built, and a new
+    answer builds a new client; a running turn keeps the client it started with.
+    `AGENTIC_MODEL_TOOLS=0` keeps tools off. Other servers (LM Studio, remote endpoints) are
+    unchanged: unknown models default to `tools: false`.
 - **Cost.** Prices are added for the chosen models. Local models record `estUsd: 0`. Unknown
   models record `null`, which is what happens today.
 - **Fallback (ADR-0019 §6).** A role whose provider has no key fails like a missing Anthropic key

@@ -176,7 +176,7 @@ export function shortReason(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   // Redacted before the cut: the text goes to the log, the model and the Settings panel. Only
   // the first 4 KB are read: a server can answer with megabytes.
-  return redact(msg, 4096).replace(/\s+/g, " ").slice(0, 200) || "connection failed";
+  return redact(msg.slice(0, 16_384).replace(/\s+/g, " "), 4096).slice(0, 200) || "connection failed";
 }
 
 const STDERR_LINE_MAX = 2000;

@@ -123,31 +123,21 @@ async function runScript(script: string, stdio: { stdout: "pipe" | number; stder
   return { code: await proc.exited, out, err };
 }
 
-test("an uncaught error is printed redacted and the process exits 1", async () => {
+test("an uncaught error and an unhandled rejection are printed redacted, and the process carries on", async () => {
   const key = "sk-ant-test-" + "T".repeat(24);
   const r = await runScript(`
     const { installLogGuard, installCrashHandlers } = await import(${GUARD});
     installLogGuard();
     installCrashHandlers();
     setTimeout(() => { throw new Error("401 from vendor, key ${key}"); }, 0);
-    setTimeout(() => {}, 10_000);
-  `, { stdout: "pipe", stderr: "pipe" });
-  expect(r.code).toBe(1);
-  expect(r.err).toContain("[daemon] uncaught error:");
-  expect(r.err).toContain("[redacted]");
-  expect(r.out + r.err).not.toContain(key);
-}, 30_000);
-
-test("an unhandled rejection is printed redacted and the process exits 1", async () => {
-  const r = await runScript(`
-    const { installLogGuard, installCrashHandlers } = await import(${GUARD});
-    installLogGuard();
-    installCrashHandlers();
     void Promise.reject(new Error("fetch https://user:hunter2pw@mcp.example.test failed"));
-    setTimeout(() => {}, 10_000);
+    setTimeout(() => { console.log("STILL RUNNING"); process.exit(0); }, 200);
   `, { stdout: "pipe", stderr: "pipe" });
-  expect(r.code).toBe(1);
+  expect(r.code).toBe(0);
+  expect(r.out).toContain("STILL RUNNING");
+  expect(r.err).toContain("[daemon] uncaught error:");
   expect(r.err).toContain("[daemon] unhandled rejection:");
+  expect(r.out + r.err).not.toContain(key);
   expect(r.out + r.err).not.toContain("hunter2pw");
 }, 30_000);
 
@@ -163,7 +153,6 @@ test("a log that cannot be written (full disk) does not take the process down", 
     const { installLogGuard } = await import(${GUARD});
     installLogGuard();
     for (let i = 0; i < 2000; i++) { console.log("line", i, "x".repeat(200)); console.error("err", i); }
-    await new Promise((r) => setTimeout(r, 50));
     process.exit(7);
   `, { stdout: full, stderr: full });
   expect(r.code).toBe(7);

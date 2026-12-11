@@ -120,6 +120,16 @@ describe("redact: long and hostile input", () => {
     ["many scheme starts", "a://".repeat(250_000)],
     ["an unclosed PEM block", "-----BEGIN PRIVATE KEY-----" + "A".repeat(1_000_000)],
     ["key names with no value", "token ".repeat(160_000)],
+    // Each of these froze the first fix for seconds: a name, a separator, then only whitespace.
+    ["a name then spaces", "token=" + " ".repeat(60_000)],
+    ["a name then newlines", "token=" + "\n".repeat(60_000)],
+    ["a header then newlines", "authorization:" + "\n".repeat(60_000)],
+    ["a cookie then newlines and a quote", "cookie=" + "\n".repeat(60_000) + '"'],
+    ["a header then tabs", "Set-Cookie:" + "\t".repeat(60_000)],
+    ["a password then spaces", "invalid password:" + " ".repeat(60_000)],
+    ["many names with gaps", "secret = [ ".repeat(6_000)],
+    ["bearer then spaces", "Bearer" + " ".repeat(60_000)],
+    ["a quoted value never closed", 'password: "' + "a ".repeat(30_000)],
   ];
   for (const [name, input] of cases) {
     test(`${name}: bounded`, () => {
@@ -127,8 +137,9 @@ describe("redact: long and hostile input", () => {
       const out = redact(input);
       const ms = performance.now() - started;
       expect(out.length).toBeLessThanOrEqual(MAX_LINE_CHARS + 16);
-      // The quadratic pattern this guards against took 1.3 s for 64 KB; a linear one takes a few ms.
-      expect(ms).toBeLessThan(500);
+      // Not a benchmark: the patterns this guards against took 1 to 60 s on these inputs, a
+      // linear one takes a few ms, so the budget is far from both.
+      expect(ms).toBeLessThan(1000);
     });
   }
 
@@ -147,9 +158,23 @@ describe("redact: long and hostile input", () => {
     expect(out2).not.toContain("registered-");
   });
 
+  test("a token longer than the look-ahead that is still going at the cut is dropped whole", () => {
+    const jwt = "eyJ" + "a".repeat(3000) + "." + "b".repeat(3000) + "." + "c".repeat(3000);
+    const out = redact("y ".repeat((MAX_LINE_CHARS - 100) / 2) + jwt);
+    expect(out).not.toContain("eyJ");
+    expect(out).toEndWith(" …[cut]");
+  });
+
+  test("a quoted value is redacted to its closing quote, spaces included", () => {
+    expect(redact('password: "correct horse battery staple" next')).toBe(`password: "${REDACTED}" next`);
+    expect(redact("token='abc def ghi jkl' ok")).toBe(`token='${REDACTED}' ok`);
+  });
+
   test("the caller can read less (connector errors read 4 KB)", () => {
-    const out = redact("z".repeat(10_000), 4096);
+    const out = redact("z ".repeat(5_000), 4096);
     expect(out.length).toBe(4096 + " …[cut]".length);
+    // one unbroken run from the start of the text: nothing of it is kept
+    expect(redact("z".repeat(10_000), 4096)).toBe(" …[cut]");
   });
 });
 
@@ -191,23 +216,35 @@ describe("redact: registered values", () => {
     expect(redact("got opaque-refresh-token-0123456789")).toBe(`got ${REDACTED}`);
   });
 
-  test("the registry is bounded: the oldest values go first", () => {
-    for (let i = 0; i < 4100; i++) registerSecret(`rotating-value-${String(i).padStart(6, "0")}`);
-    expect(redact("rotating-value-000001")).toBe("rotating-value-000001");
-    expect(redact("rotating-value-004099")).toBe(REDACTED);
+  test("a server-issued value needs letters and digits (identifiers and paths are not tokens)", () => {
+    for (const v of ["ANTHROPIC_API_KEY", "bad-or-missing-token", "/Users/someone/Notes", "0000000000000000"]) {
+      registerSecret(v, { remote: true });
+      expect(redact(`x ${v} y`)).toBe(`x ${v} y`);
+    }
   });
 
-  test("connector values: a plain path or plain URL stays readable, anything else is registered", () => {
-    registerConnectorValue("/Users/x/Documents/notes");
-    registerConnectorValue("~/projects/thing");
-    registerConnectorValue("https://mcp.example.test/base/path");
-    registerConnectorValue("workspace-key-0123456789");
-    registerConnectorValue("https://mcp.example.test/sse?k=0123456789abcdef");
-    expect(redact("ENOENT /Users/x/Documents/notes/a.md")).toBe("ENOENT /Users/x/Documents/notes/a.md");
-    expect(redact("cd ~/projects/thing")).toBe("cd ~/projects/thing");
-    expect(redact("GET https://mcp.example.test/base/path 500")).toBe("GET https://mcp.example.test/base/path 500");
+  test("server-issued values are bounded and can never push out a local secret", () => {
+    registerSecret("the-install-token-0123456789");
+    // Awkward on purpose: quotes and slashes give several printed forms per value.
+    for (let i = 0; i < 3000; i++) registerSecret(`rot"ating'value/${String(i).padStart(6, "0")}+x`, { remote: true });
+    expect(redact("the-install-token-0123456789")).toBe(REDACTED);
+    expect(redact(`rot"ating'value/000001+x`)).toBe(`rot"ating'value/000001+x`); // the oldest went
+    expect(redact(`rot"ating'value/002999+x`)).toBe(REDACTED);
+  });
+
+  test("connector values: a path that exists on disk stays readable, anything else is registered", () => {
+    const d = tmp();
+    const exists = (p: string): boolean => p === d || p === "/home/someone/projects/thing";
+    registerConnectorValue(d, exists);
+    registerConnectorValue("~/does/not/exist/0123", exists);
+    registerConnectorValue("/aB3xY9+base64LookingSecret/zz==", exists); // a secret that starts with "/"
+    registerConnectorValue("https://hooks.example.test/services/T000/B000/abcDEF0123456789", exists); // a webhook URL is a credential
+    registerConnectorValue("workspace-key-0123456789", exists);
+    expect(redact(`ENOENT ${d}/a.md`)).toBe(`ENOENT ${d}/a.md`);
+    expect(redact("x ~/does/not/exist/0123")).toBe(`x ${REDACTED}`);
+    expect(redact("got /aB3xY9+base64LookingSecret/zz==")).toBe(`got ${REDACTED}`);
+    expect(redact("POST https://hooks.example.test/services/T000/B000/abcDEF0123456789 500")).toBe(`POST ${REDACTED} 500`);
     expect(redact("x workspace-key-0123456789")).toBe(`x ${REDACTED}`);
-    expect(redact("GET https://mcp.example.test/sse?k=0123456789abcdef")).toBe(`GET ${REDACTED}`);
   });
 
   test("a value of several words registers the whole value only, never its words", () => {

@@ -366,6 +366,15 @@ test("shortReason redacts before it cuts (the text goes to the log, the model an
   expect(out).toBe("401 Unauthorized for key [redacted] at https://[redacted]@mcp.example.test/x");
 });
 
+test("shortReason stays fast on a huge hostile message and sees a value on the next line", () => {
+  const started = performance.now();
+  shortReason(new Error("invalid password:" + " ".repeat(1_000_000)));
+  shortReason(new Error("Set-Cookie:" + "\n".repeat(1_000_000)));
+  shortReason(new Error("QUJDREVGR0hJSktMTU5PUA+/".repeat(40_000)));
+  expect(performance.now() - started).toBeLessThan(1000);
+  expect(shortReason(new Error("token=\n  abcdef0123456789"))).toBe("token= [redacted]");
+});
+
 test("stderrLines joins a secret split across chunks, redacts it, and caps the line", () => {
   const got: string[] = [];
   const l = stderrLines((line) => got.push(line));

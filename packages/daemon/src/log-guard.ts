@@ -21,7 +21,8 @@
  * process holds it open: past the cap the content is copied to daemon.log.1 and the file is
  * truncated; the next line lands at offset 0.
  */
-import { chmodSync, constants, copyFileSync, fstatSync, lstatSync, rmSync, truncateSync } from "node:fs";
+import { chmodSync, constants, copyFileSync, existsSync, fstatSync, lstatSync, rmSync, truncateSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { formatWithOptions } from "node:util";
 
@@ -30,13 +31,14 @@ export const REDACTED = "[redacted]";
 /** Shorter values are too likely to be ordinary words ("true", "prod") to replace everywhere. */
 const MIN_SECRET_LENGTH = 8;
 
-/** A value issued by a remote server (an OAuth token) must look like a token to be registered. */
-const MIN_REMOTE_SECRET_LENGTH = 16;
-/** Oldest entries are dropped past this (token rotation over a very long run). */
-const MAX_REGISTERED = 4000;
+/** Remote-chosen values (OAuth tokens) are bounded: the oldest go first on rotation. */
+const MAX_REMOTE_REGISTERED = 2000;
 
-const known = new Set<string>();
-/** `known`, longest first, so a secret that contains another is replaced whole. */
+/** Secrets the user or this install owns: kept for the life of the process. */
+const local = new Set<string>();
+/** Values a remote server chose: bounded, and they can never push a local secret out. */
+const remote = new Set<string>();
+/** Both sets, longest first, so a secret that contains another is replaced whole. */
 let knownSorted: string[] = [];
 
 /**
@@ -45,13 +47,14 @@ let knownSorted: string[] = [];
  * takes when printed: URL-encoded, inside JSON, inside a quoted string.
  *
  * `remote: true` for a value a remote server chose (OAuth tokens): only a token-shaped value
- * (16+ characters, no spaces) is taken, so a hostile server cannot blank ordinary words in the
- * log by "issuing" them as tokens.
+ * (16+ characters, no spaces, letters AND digits) is taken, so a hostile server cannot blank
+ * ordinary words or identifiers in the log by "issuing" them as tokens.
  */
 export function registerSecret(value: string | undefined | null, opts: { remote?: boolean } = {}): void {
   if (typeof value !== "string") return;
   const v = value.trim();
-  if (opts.remote && (v.length < MIN_REMOTE_SECRET_LENGTH || /\s/.test(v))) return;
+  if (opts.remote && (v.length < 16 || /\s/.test(v) || !/[0-9]/.test(v) || !/[A-Za-z]/.test(v))) return;
+  const set = opts.remote ? remote : local;
   // "Bearer abc…": the credential alone too. Never a word of a longer value (ordinary words).
   const scheme = /^(?:Bearer|Basic|Token|ApiKey|Api-Key|Key)\s+(\S+)$/i.exec(v);
   const parts = scheme?.[1] ? [v, scheme[1]] : [v];
@@ -61,36 +64,42 @@ export function registerSecret(value: string | undefined | null, opts: { remote?
     // The inspector quotes with ', " or ` (whichever needs no escape) and escapes only that quote.
     const bare = json.replaceAll('\\"', '"');
     for (const form of [p, encodeURIComponent(p), json, bare, bare.replaceAll("'", "\\'")]) {
-      if (form.length < MIN_SECRET_LENGTH || known.has(form)) continue;
-      known.add(form);
+      if (form.length < MIN_SECRET_LENGTH || local.has(form) || remote.has(form)) continue;
+      set.add(form);
       added = true;
     }
   }
   if (!added) return;
-  while (known.size > MAX_REGISTERED) {
-    const oldest = known.values().next().value;
+  while (remote.size > MAX_REMOTE_REGISTERED) {
+    const oldest = remote.values().next().value;
     if (oldest === undefined) break;
-    known.delete(oldest);
+    remote.delete(oldest);
   }
-  knownSorted = [...known].sort((a, b) => b.length - a.length);
+  knownSorted = [...local, ...remote].sort((a, b) => b.length - a.length);
 }
 
 /**
- * A connector's env and header values are all kept in the Keychain, secret or not. A plain
- * folder path or a plain URL is not a credential, and blanking it everywhere would hide the one
- * thing an error message needs (and the model could not correct a wrong path). Everything else
- * is registered.
+ * A connector's env and header values are all kept in the Keychain, secret or not. A folder or
+ * file that exists on this disk is a path, not a credential: blanking it everywhere would hide
+ * the one thing an error message needs (and the model could not correct a wrong path).
+ * Everything else is registered, a URL included (a webhook URL is a credential).
  */
-export function registerConnectorValue(value: string): void {
+export function registerConnectorValue(value: string, pathExists: (path: string) => boolean = existsSync): void {
   const v = value.trim();
-  if (/^(?:[~.]{0,2}\/|[A-Za-z]:\\)[^\s]*$/.test(v)) return; // /Users/x/Notes, ~/x, ./x, C:\x
-  if (/^https?:\/\/[^\s/@?#]+(?:\/[^\s?#@]*)?$/i.test(v)) return; // no userinfo, no query
+  if (/^(?:~?\/|\.{1,2}\/)/.test(v) && !/\s/.test(v)) {
+    try {
+      if (pathExists(v.startsWith("~/") ? join(homedir(), v.slice(2)) : v)) return;
+    } catch {
+      // not a readable path: treat it as a secret
+    }
+  }
   registerSecret(v);
 }
 
 /** Tests only: forget every registered value. */
 export function _clearRegisteredSecrets(): void {
-  known.clear();
+  local.clear();
+  remote.clear();
   knownSorted = [];
 }
 
@@ -98,10 +107,17 @@ export function _clearRegisteredSecrets(): void {
 const KV_NAMES =
   "secret|token|password|passwd|passphrase|pwd|api[-_]?key|apikey|access[-_]?key|private[-_]?key|account[-_]?key|credential|verifier|session[-_]?id|signature";
 
+/** Space between a name, its separator and its value: bounded, and never across a line break. */
+const GAP = "[ \\t]{0,4}";
+/** A value already redacted (with or without a scheme) is left as it is. */
+const DONE = `(?![ \\t]{0,10}(?:(?:Bearer|Basic)[ \\t]{1,4})?\\[?redacted\\])`;
+const KV_HEAD = `((?:${KV_NAMES})[A-Za-z0-9_-]{0,40}\\\\?["']?${GAP}[:=]${GAP}\\[?${GAP}`;
+
 /**
  * Order matters: whole blocks first, then headers and schemes, then token shapes, then
- * name=value pairs. Every pattern is linear on a long line: no unbounded part in front of an
- * anchor (the 64 KB cap in `redact` is the second guard).
+ * name=value pairs. Every pattern is linear on a long line: every repeat that sits in front of
+ * something that can fail is bounded, and no two repeats of the same class sit next to each
+ * other (the 64 KB cap in `redact` is the second guard).
  */
 const PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY-----|$)/g, REDACTED],
@@ -109,12 +125,15 @@ const PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/]{1,1024}@/gi, `$1${REDACTED}@`],
   // Authorization / Cookie headers: the whole value, to the end of the line or the closing quote
   [
-    /\b((?:proxy-)?authorization|(?:set-)?cookie)(\\?["']?\s*[:=]\s*\[?\s*\\?["']?)(?!\s*(?:(?:Bearer|Basic)\s+)?\[?redacted\])((?:Bearer|Basic)\s+)?[^"'\\\n]{4,}/gi,
+    new RegExp(
+      `\\b((?:proxy-)?authorization|(?:set-)?cookie)(\\\\?["']?${GAP}[:=]${GAP}\\[?${GAP}\\\\?["']?)${DONE}((?:Bearer|Basic)[ \\t]{1,4})?[^"'\\\\\\n]{4,4096}`,
+      "gi",
+    ),
     `$1$2$3${REDACTED}`,
   ],
-  [/\b(Bearer)\s+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${REDACTED}`],
+  [/\b(Bearer)[ \t]{1,8}[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${REDACTED}`],
   // Basic credentials are base64: ask for a digit, "+", "/" or "=" so "Basic authentication" stays readable
-  [/\b(Basic)\s+(?=[A-Za-z0-9+/]{0,512}[0-9+/=])[A-Za-z0-9+/=]{8,}/gi, `$1 ${REDACTED}`],
+  [/\b(Basic)[ \t]{1,8}(?=[A-Za-z0-9+/]{0,512}[0-9+/=])[A-Za-z0-9+/=]{8,}/gi, `$1 ${REDACTED}`],
   // Anthropic, OpenAI and look-alikes; Stripe
   [/\bsk-[A-Za-z0-9_-]{16,}/g, REDACTED],
   [/\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}/g, REDACTED],
@@ -137,13 +156,12 @@ const PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, REDACTED],
   // Query-string credentials whose names are too ordinary to match outside a URL
   [/([?&](?:code|sig|key|state)=)[^\s&#"']{6,}/gi, `$1${REDACTED}`],
-  // token=…, "api_key": "…", \"access_token\":\"…\", AWS_SECRET_ACCESS_KEY=…, password: …
+  // password: "a quoted value, spaces included", \"access_token\":\"…\": to the closing quote
+  [new RegExp(`${KV_HEAD}\\\\?["'])${DONE}[^"'\\\\\\n]{6,4096}`, "gi"), `$1${REDACTED}`],
+  // token=…, AWS_SECRET_ACCESS_KEY=…, password: … (unquoted: to the next space or separator)
   // Left alone: a value already redacted, and a plain number ("input_tokens": 123456).
   [
-    new RegExp(
-      `((?:${KV_NAMES})[A-Za-z0-9_-]{0,40}\\\\?["']?\\s*[:=]\\s*\\[?\\s*\\\\?["']?)(?!\\s*\\[?redacted\\]|\\d+(?:\\.\\d+)?(?![A-Za-z0-9_+/=-]))[^\\s"',;&\\\\\\]]{6,}`,
-      "gi",
-    ),
+    new RegExp(`${KV_HEAD})${DONE}(?!\\d+(?:\\.\\d+)?(?![A-Za-z0-9_+/=-]))[^\\s"',;&\\\\\\]]{6,}`, "gi"),
     `$1${REDACTED}`,
   ],
 ];
@@ -166,8 +184,17 @@ export function redact(text: string, maxChars: number = MAX_LINE_CHARS): string 
   }
   for (const [re, to] of PATTERNS) out = out.replace(re, to);
   if (!long) return out;
-  // The cut may land inside the last marker, never inside a secret the window saw whole.
-  return out.slice(0, maxChars) + CUT_MARK;
+  // The cut may land inside the last marker, never inside a secret the window saw whole. A run
+  // without a space that is still going at the cut (a token longer than the overlap) is dropped
+  // whole instead of leaving its first part.
+  let end = Math.min(out.length, maxChars);
+  if (end < out.length && /\S/.test(out.charAt(end - 1)) && /\S/.test(out.charAt(end))) {
+    // Looked for within 16 KB (far longer than any token); a longer run is a blob, cut as it is.
+    let back = end;
+    while (back > 0 && end - back < 16_384 && /\S/.test(out.charAt(back - 1))) back--;
+    if (back === 0 || /\s/.test(out.charAt(back - 1))) end = back;
+  }
+  return out.slice(0, end) + CUT_MARK;
 }
 
 /** 10 MB of daemon.log, plus the same again as daemon.log.1. */
@@ -297,17 +324,11 @@ export function installLogGuard(opts: LogGuardOpts = {}): () => void {
 
 /**
  * An uncaught error or unhandled rejection is printed by the runtime itself, past the guard,
- * and its message can quote a server's text. Print it through console.error (redacted) and
- * exit 1, which is what the runtime does anyway; the app shell restarts the daemon as before.
+ * and its message can quote a server's text. With these handlers it is printed through
+ * console.error (redacted) instead. The process keeps running, as it does without them: Bun
+ * prints such an error and carries on, and one failed turn must not take the daemon down.
  */
-export function installCrashHandlers(exit: (code: number) => void = (code) => process.exit(code)): void {
-  const die = (what: string) => (err: unknown): void => {
-    try {
-      console.error(`[daemon] ${what}:`, err);
-    } finally {
-      exit(1);
-    }
-  };
-  process.on("uncaughtException", die("uncaught error"));
-  process.on("unhandledRejection", die("unhandled rejection"));
+export function installCrashHandlers(): void {
+  process.on("uncaughtException", (err: unknown) => console.error("[daemon] uncaught error:", err));
+  process.on("unhandledRejection", (err: unknown) => console.error("[daemon] unhandled rejection:", err));
 }

@@ -4,7 +4,7 @@
  * whether Claude or the offline test agent had answered, or which voice was speaking.
  *
  * Content-free by design: model ids, languages, timings and error codes only, never what was
- * said or answered. Each entry goes to three places:
+ * said or answered. The two free-text fields (an error, a voice warning) are redacted (log-guard.ts). Each entry goes to three places:
  *   - one `[turn] …` line on stdout (the app writes it to <dataDir>/logs/daemon.log),
  *   - <dataDir>/logs/turns.log, one JSON object per line (owner-only), so
  *     `tail -f ~/.agentic-engine/logs/turns.log` shows only this,
@@ -12,6 +12,7 @@
  */
 import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { redact } from "./log-guard.js";
 
 export type TraceEntry =
   /** A spoken turn was transcribed. */
@@ -56,10 +57,10 @@ export class TurnTrace implements TraceSink {
   private readonly log: (line: string) => void;
 
   record(e: TraceEntry): void {
-    const entry: TimedEntry = { at: this.now().toISOString(), ...e };
+    const entry: TimedEntry = { at: this.now().toISOString(), ...scrub(e) };
     this.ring.push(entry);
     if (this.ring.length > RING) this.ring.shift();
-    this.log(`[turn] ${describe(e)}`);
+    this.log(`[turn] ${describe(entry)}`);
     this.append(entry);
   }
 
@@ -91,6 +92,16 @@ export class TurnTrace implements TraceSink {
       console.error("[turn] cannot write turns.log:", err instanceof Error ? err.message : String(err));
     }
   }
+}
+
+/**
+ * The two free-text fields come from outside (a model vendor's error, the voice worker's
+ * warning) and can quote a key or a token: redacted before the ring, the log line and the file.
+ */
+function scrub(e: TraceEntry): TraceEntry {
+  if (e.kind === "answered" && e.error !== undefined) return { ...e, error: redact(e.error) };
+  if (e.kind === "voice-warning") return { ...e, message: redact(e.message) };
+  return e;
 }
 
 /** One human line per entry (also used by tests). */

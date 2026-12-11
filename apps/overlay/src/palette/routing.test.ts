@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { answerInline, outcomeInline, type WidgetKind } from "./routing.js";
+import { answerInline, outcomeInline, shownInPill, type WidgetKind } from "./routing.js";
 
 describe("answerInline", () => {
   const cases: [boolean, boolean, WidgetKind, boolean][] = [
@@ -32,6 +32,23 @@ describe("outcomeInline", () => {
   for (const [viaPalette, paletteVisible, widgetKind, answeredInline, want] of cases) {
     test(`via=${viaPalette} visible=${paletteVisible} widget=${String(widgetKind)} answered=${answeredInline} → ${want}`, () => {
       expect(outcomeInline({ viaPalette, paletteVisible, widgetKind, answeredInline })).toBe(want);
+    });
+  }
+});
+
+describe("shownInPill", () => {
+  const cases: [boolean, boolean, WidgetKind, boolean][] = [
+    // spoken, pillVisible, widgetKind, pill only (no widget card)?
+    [true, true, undefined, true], // voice turn in the pill: captions show it, no card under it
+    [true, true, "loader", true],
+    [true, false, undefined, false], // pill closed mid-turn → the answer goes to the card
+    [false, true, undefined, false], // typed turn while the pill is up → card as before
+    [true, true, "app", false], // an MCP App needs the widget surface
+    [true, true, "picker", false], // so does a picker
+  ];
+  for (const [spoken, pillVisible, widgetKind, want] of cases) {
+    test(`spoken=${spoken} pill=${pillVisible} widget=${String(widgetKind)} → ${want}`, () => {
+      expect(shownInPill({ spoken, pillVisible, widgetKind })).toBe(want);
     });
   }
 });

@@ -305,9 +305,6 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       setConn(r.kind);
     }
     paint();
-    // Characters were removed (2026-12-11): an Engine still on that look is moved to the orb,
-    // saved like any pick, so the stale value doesn't linger behind an "Orb" that can't be picked.
-    if (draft?.presence.mode === "character") cb.edit((d) => { d.presence.mode = "orb"; });
   }
 
   async function flush(): Promise<void> {

@@ -48,5 +48,5 @@ Settings, applied at once, no restart".
 ## Amendment 2026-12-11 (Lior)
 
 Characters are paused: Ember and Bit are removed. The looks are the orb and voice only (no avatar,
-no mic glyph). A stored "character" look reads as the orb and is saved as the orb on the next
-load. New characters come later, from a better generator.
+no mic glyph). A stored "character" look shows as the orb (the Engine schema still accepts the
+value, so old settings files parse). New characters come later, from a better generator.

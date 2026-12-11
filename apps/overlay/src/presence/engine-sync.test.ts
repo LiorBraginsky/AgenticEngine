@@ -69,8 +69,8 @@ test("samePresence", () => {
 // ── PresenceSync ──────────────────────────────────────────────────────────
 
 const ORB: PresencePref = { mode: "orb", character: "ember" };
-const EMBER: PresencePref = { mode: "character", character: "ember" };
-const BIT: PresencePref = { mode: "character", character: "bit" };
+const EMBER: PresencePref = { mode: "voice-only", character: "ember" };
+const BIT: PresencePref = { mode: "voice-only", character: "bit" };
 const VOICE: PresencePref = { mode: "voice-only", character: "ember" };
 
 function harness(opts: { engine: PresencePref | undefined; local: PresencePref; hadLocal?: boolean; writeOk?: () => boolean }) {

@@ -173,7 +173,7 @@ describe("happy path: session_start", () => {
       messages: Array<{ role: string; content: string }>;
       max_tokens: number;
     };
-    expect(p.model).toBe("claude-sonnet-4-6");
+    expect(p.model).toBe("claude-sonnet-5-5");
     // system is an array of blocks with cache_control (prompt caching convention)
     const sysBlocks = p.system as Array<{
       type: string;

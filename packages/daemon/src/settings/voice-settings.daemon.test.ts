@@ -32,7 +32,7 @@ const WORKER = [
   "    print(json.dumps({'id': m['id'], 'ok': True}), flush=True)",
 ].join("\n");
 
-test("an old settings file: untouched voices become the universal one, a changed voice stays for its language", async () => {
+test("an old settings file keeps each language's voice, a changed one included", async () => {
   // What the store wrote before 2026-12-10: all three per-language voices, English changed by the user.
   writeFileSync(
     join(dataDir, SETTINGS_FILENAME),
@@ -59,5 +59,5 @@ test("an old settings file: untouched voices become the universal one, a changed
     await Bun.sleep(20); // polling with a deadline, not waiting a fixed time
   }
   const first = JSON.parse(readFileSync(loadsFile, "utf8").trim().split("\n")[0]!) as { tts: unknown };
-  expect(first.tts).toEqual({ uk: "zonos3-mini", en: "macos-say", ru: "zonos3-mini" });
+  expect(first.tts).toEqual({ uk: "holos-uk", en: "macos-say", ru: "qwen3-tts-ru" });
 });

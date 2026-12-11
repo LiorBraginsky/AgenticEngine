@@ -85,7 +85,7 @@ test("findClaudeBinary: an explicit AGENTIC_CLAUDE_BIN wins and is never searche
 });
 
 describe("HeadlessClaudeCode with the fake claude", () => {
-  function setup(folder: string | null = null) {
+  function setup(folder: string | null = null, extra: Partial<ConstructorParameters<typeof HeadlessClaudeCode>[0]> = {}) {
     const dataDir = tempDir("headless-");
     const bin = fakeClaudeBinary(dataDir);
     const spoken: string[] = [];
@@ -95,6 +95,7 @@ describe("HeadlessClaudeCode with the fake claude", () => {
       env: { AGENTIC_CLAUDE_BIN: bin, HOME: dataDir, PATH: "/usr/bin:/bin", AGENTIC_DAEMON_PORT: "7777" },
       speak: (t) => spoken.push(t),
       log: () => undefined,
+      ...extra,
     });
     runners.push(runner);
     return { runner, spoken, dataDir };
@@ -145,6 +146,66 @@ describe("HeadlessClaudeCode with the fake claude", () => {
     await until(() => spoken.find((s) => s.includes("17 characters")), "answer after restart");
     const rec = JSON.parse(readFileSync(join(dataDir, "claude-workspace", "fake-claude-record.json"), "utf8")) as { argv: string[] };
     expect(rec.argv.slice(-2)).toEqual(["--resume", "fake-session-1"]);
+  });
+
+  test("resume: the user's session is continued as a copy (--fork-session), the new id is reported and kept", async () => {
+    const sessions: string[] = [];
+    const { runner, spoken, dataDir } = setup(null, { resume: { sessionId: "users-session", fork: true }, onSession: (id) => sessions.push(id) });
+    runner.forward("hi");
+    await until(() => spoken[0], "answer");
+    const record = () => JSON.parse(readFileSync(join(dataDir, "claude-workspace", "fake-claude-record.json"), "utf8")) as { argv: string[] };
+    expect(record().argv.slice(-3)).toEqual(["--resume", "users-session", "--fork-session"]);
+    expect(sessions).toEqual(["fork-of-users-session"]);
+    expect(runner.session).toBe("fork-of-users-session");
+    // After a restart the copy itself is continued, without forking again.
+    runner.forward("please crash");
+    await until(() => spoken.find((t) => t.includes("stopped before")), "crash");
+    runner.forward("again");
+    await until(() => spoken.find((t) => t.includes("5 characters")), "after restart");
+    expect(record().argv.slice(-2)).toEqual(["--resume", "fork-of-users-session"]);
+    expect(sessions).toEqual(["fork-of-users-session"]);
+  });
+
+  test("resume: Engine's own session is continued as it is; a session that can't be resumed is dropped", async () => {
+    const own = setup(null, { resume: { sessionId: "engine-1", fork: false } });
+    own.runner.forward("hi");
+    await until(() => own.spoken[0], "answer");
+    const rec = JSON.parse(readFileSync(join(own.dataDir, "claude-workspace", "fake-claude-record.json"), "utf8")) as { argv: string[] };
+    expect(rec.argv.slice(-2)).toEqual(["--resume", "engine-1"]);
+
+    // Like the real CLI: an error result with a never-saved id, then exit 1. The turn is not lost:
+    // a new session starts and gets the same turn; the broken id is never reported as a session.
+    const sessions: string[] = [];
+    let failed = 0;
+    const gone = setup(null, { resume: { sessionId: "missing-1", fork: true }, onSession: (id) => sessions.push(id), onResumeFailed: () => failed++ });
+    gone.runner.forward("first");
+    await until(() => gone.spoken.find((t) => t.includes("5 characters")), "a new session answers the same turn");
+    expect(gone.spoken.some((t) => t.includes("stopped before") || t.includes("error"))).toBe(false);
+    expect(sessions).toEqual(["fake-session-1"]);
+    expect(failed).toBe(1);
+    const rec2 = JSON.parse(readFileSync(join(gone.dataDir, "claude-workspace", "fake-claude-record.json"), "utf8")) as { argv: string[] };
+    expect(rec2.argv).not.toContain("--resume");
+    // A CLI that reports the error but stays alive is ended, and the retry still runs.
+    const alive = setup(null, { resume: { sessionId: "missing-alive-1", fork: false } });
+    alive.runner.forward("hello");
+    await until(() => alive.spoken.find((t) => t.includes("5 characters")), "retry after the stuck process is killed");
+    // A brain task gets its result the same way.
+    const task = setup(null, { resume: { sessionId: "missing-2", fork: false } });
+    let outcome: { ok: boolean; text: string } | undefined;
+    expect(task.runner.run("hello", (o) => (outcome = o))).toBeUndefined();
+    expect(await until(() => outcome, "task result after retry")).toEqual({ ok: true, text: "Done. You said 5 characters." });
+  });
+
+  test("lastActivity moves when a turn is sent and when it is answered", async () => {
+    let now = 1000;
+    const { runner, spoken } = setup(null, { now: () => now });
+    expect(runner.lastActivity).toBe(1000);
+    now = 2000;
+    runner.forward("x");
+    expect(runner.lastActivity).toBe(2000);
+    now = 3000;
+    await until(() => spoken[0], "answer");
+    expect(runner.lastActivity).toBe(3000);
   });
 
   test("a run that prints its error then exits at once: the error is still spoken", async () => {

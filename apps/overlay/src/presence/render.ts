@@ -67,7 +67,7 @@ function upgradeOrb(
  * sleep or a GPU switch, the canvas sat detached, or Reduce motion was turned off), the
  * presence tries the GPU orb again while on screen: on an update, a level, a wake, or a timer
  * set when one of those came too soon. Each failure doubles the wait, from GL_RETRY_MIN_MS up
- * to GL_RETRY_MAX_MS; a drawn frame or a new look starts over.
+ * to GL_RETRY_MAX_MS; an orb that ran GL_STABLE_MS or a new look starts over.
  * An attempt fails when the orb can't be built (no WebGL, a shader the driver rejects, context
  * limits) or is lost before its first frame. After GL_MAX_FAILS failures in a row the presence
  * stays on the CSS orb; showing it again (wake) gives one more try, a new look starts over.
@@ -75,6 +75,8 @@ function upgradeOrb(
 const GL_RETRY_MIN_MS = 1_000;
 const GL_RETRY_MAX_MS = 60_000;
 const GL_MAX_FAILS = 8;
+/** An orb that drew and then ran this long before a loss is treated as having worked. */
+const GL_STABLE_MS = 10_000;
 const RETRY_CHECK_MS = 500;
 
 export interface PresenceHandle {
@@ -137,20 +139,21 @@ export function mountPresence(
   /** Puts the GPU orb on the current CSS orb (kept as is, so its animation doesn't restart). */
   const tryGl = (orb: HTMLElement): void => {
     if (noGl || prefersReducedMotion()) return;
-    let drawn = false;
+    let drawnAt: number | undefined;
     orbGl = upgradeOrb(
       orb,
       lastState,
-      () => {
-        drawn = true;
-        glFails = 0; // a frame on screen: the next loss starts the back-off from the shortest wait
-        retryAt = 0;
-        retryWait = GL_RETRY_MIN_MS;
-      },
+      () => { drawnAt = clock(); },
       () => {
         orbGl = null; // stopped on its own: the CSS orb shows; retryGl() tries again later
-        if (drawn) backOff();
-        else fail(); // lost before any frame: counts toward the limit
+        if (drawnAt !== undefined && clock() - drawnAt >= GL_STABLE_MS) {
+          // It ran a good while: a fresh loss (sleep, GPU switch) starts from the shortest wait.
+          glFails = 0;
+          retryWait = GL_RETRY_MIN_MS;
+          backOff();
+        } else {
+          fail(); // lost before or soon after its first frame: counts toward the limit
+        }
       },
     );
     if (orbGl === null) fail();

@@ -120,6 +120,7 @@ test("failed GPU retries back off (1 s, 2 s, 4 s ...); a success starts over", (
     now += 1_100; poke(); // attempt 3 succeeds
     expect(t.gpu()).not.toBeNull();
     frame(); // and draws
+    now += 10_000; // and runs a while
     lose(); // a fresh loss after a success waits only 1 s again
     now += 1_100; poke();
     expect(t.gpu()).not.toBeNull();
@@ -241,6 +242,7 @@ test("after the GPU orb has worked, failed rebuilds stop after a bounded number 
   try {
     const t = mount();
     frame();
+    now += 10_000; // it ran a while
     t.gpu()!.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
     let attempts = 0;
     proto.getContext = () => { attempts++; return null; };
@@ -376,6 +378,25 @@ test("a retry asked for too soon comes back by itself when due (an idle palette 
     const deadline = performance.now() + 3_000;
     while (t.gpu() === null && performance.now() < deadline) await new Promise((r) => setTimeout(r, 20));
     expect(t.gpu()).not.toBeNull();
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test("an orb that keeps losing its context right after its first frame gives up, not every second", () => {
+  let now = 900_000;
+  const clock = spyOn(Date, "now").mockImplementation(() => now);
+  try {
+    const t = mount();
+    let builds = 0;
+    proto.getContext = () => { builds++; return fake; };
+    for (let i = 0; i < 60; i++) {
+      frame(); // draws once...
+      t.gpu()?.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event); // ...then is lost
+      now += 1_100;
+      t.h.update({ state: "listening", label: "", elapsedMs: 0 });
+    }
+    expect(builds).toBeLessThanOrEqual(6); // the wait doubles and the give-up applies
   } finally {
     clock.mockRestore();
   }

@@ -3,7 +3,7 @@
  * flow per state, and freeing the context when the view drops the canvas.
  */
 import { afterEach, expect, test } from "bun:test";
-import { CALM_FRAME_MS, DETACHED_GIVE_UP_MS, HIDDEN_POLL_MS, mountGlOrb } from "./gl-orb.js";
+import { CALM_FRAME_MS, DETACHED_GIVE_UP_MS, HIDDEN_POLL_MS, mountGlOrb, type GlOrbHandle } from "./gl-orb.js";
 import { ORB_LOOKS } from "./orb-look.js";
 
 class FakeGl {
@@ -36,6 +36,7 @@ const gl = new Proxy(new FakeGl(), {
 const g = globalThis as unknown as { WebGLRenderingContext?: unknown };
 const hadGl = "WebGLRenderingContext" in g;
 const originalGl = g.WebGLRenderingContext;
+const live: GlOrbHandle[] = [];
 
 function setup(opts: { initial?: "thinking"; compileOk?: boolean } = {}) {
   g.WebGLRenderingContext = FakeGl;
@@ -70,6 +71,7 @@ function setup(opts: { initial?: "thinking"; compileOk?: boolean } = {}) {
     cancelSleep: (id) => { timers.delete(id as unknown as number); },
     onStop: () => stopped++,
   });
+  if (orb !== null) live.push(orb); // destroyed in afterEach (listeners on the shared document)
   /** Time passes with the window off screen: timers fire, no animation frames. */
   const advance = (ms: number) => {
     const end = t + ms;
@@ -100,6 +102,7 @@ function setup(opts: { initial?: "thinking"; compileOk?: boolean } = {}) {
 }
 
 afterEach(() => {
+  for (const o of live.splice(0)) o.destroy();
   if (hadGl) g.WebGLRenderingContext = originalGl;
   else delete g.WebGLRenderingContext;
   document.body.replaceChildren();

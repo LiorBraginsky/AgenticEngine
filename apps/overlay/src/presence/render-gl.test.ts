@@ -363,3 +363,20 @@ test("an update to a presence whose strip was hidden asks for a frame at once (n
   expect(frames.size).toBe(1); // the next display refresh draws thinking
   t.h.destroy();
 });
+
+test("a retry asked for too soon comes back by itself when due (an idle palette still recovers)", async () => {
+  let now = 800_000;
+  const clock = spyOn(Date, "now").mockImplementation(() => now);
+  try {
+    const t = mount();
+    t.gpu()!.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
+    t.h.wake(); // the user opens the palette 0 s after the loss: too soon, a timer is set
+    expect(t.gpu()).toBeNull();
+    now += 1_100; // no more updates, levels or wakes from here on
+    const deadline = performance.now() + 3_000;
+    while (t.gpu() === null && performance.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+    expect(t.gpu()).not.toBeNull();
+  } finally {
+    clock.mockRestore();
+  }
+});

@@ -131,12 +131,12 @@ function upgradeOrb(
 /**
  * When an orb is on the CSS fallback but could be on the GPU (the GPU dropped the context on
  * sleep or a GPU switch, the canvas sat detached, or Reduce motion was turned off), the
- * presence tries the GPU orb again on a later update while on screen. Each failure doubles the
- * wait, from GL_RETRY_MIN_MS up to GL_RETRY_MAX_MS; a new look starts over.
+ * presence tries the GPU orb again while on screen: on an update, a level, a wake, or a timer
+ * set when one of those came too soon. Each failure doubles the wait, from GL_RETRY_MIN_MS up
+ * to GL_RETRY_MAX_MS; a drawn frame or a new look starts over.
  * An attempt fails when the orb can't be built (no WebGL, a shader the driver rejects, context
- * limits). After GL_MAX_FAILS failures in a row the presence stays on the CSS orb until the
- * look changes. Only a drawn frame starts the back-off over, so an orb lost before its first
- * frame (perhaps in a hidden window) keeps doubling the wait without counting as a failure.
+ * limits) or is lost before its first frame. After GL_MAX_FAILS failures in a row the presence
+ * stays on the CSS orb; showing it again (wake) gives one more try, a new look starts over.
  */
 const GL_RETRY_MIN_MS = 1_000;
 const GL_RETRY_MAX_MS = 60_000;
@@ -187,7 +187,8 @@ export function mountPresence(
   let retryWait = GL_RETRY_MIN_MS;
   let glFails = 0; // failed attempts in a row
   let noGl = false; // too many failures: stay on the CSS orb (until shown again or a new look)
-  let nextLevelRetry = 0; // per-frame levels look for a GPU retry at most this often
+  let nextLevelRetry = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined; // a retry that was asked for too soon // per-frame levels look for a GPU retry at most this often
   const backOff = (): void => {
     retryAt = clock() + retryWait;
     retryWait = Math.min(GL_RETRY_MAX_MS, retryWait * 2);
@@ -231,12 +232,23 @@ export function mountPresence(
 
   /** Back to the GPU orb when it could be there, once due and this presence is on screen. */
   const retryGl = (): void => {
-    if (destroyed || noGl || orbGl !== null || clock() < retryAt || el.dataset.mode !== "orb") return;
+    if (destroyed || noGl || orbGl !== null || el.dataset.mode !== "orb") return;
     // On screen: connected, not inside a hidden strip or pill, and not hidden by CSS (the
     // palette is display:none while the voice pill shows).
     if (!el.isConnected || document.hidden || el.closest("[hidden]") !== null) return;
     if (typeof el.checkVisibility === "function" && !el.checkVisibility()) return;
     if (prefersReducedMotion()) return;
+    const wait = retryAt - clock();
+    if (wait > 0) {
+      // Too soon: come back when due, so an idle palette (no more updates) still recovers.
+      if (retryTimer === undefined) {
+        retryTimer = setTimeout(() => {
+          retryTimer = undefined;
+          retryGl();
+        }, wait);
+      }
+      return;
+    }
     const orb = visual.querySelector<HTMLElement>(".presence-orb");
     if (orb !== null) tryGl(orb);
   };
@@ -317,6 +329,7 @@ export function mountPresence(
   function destroy(): void {
     if (destroyed) return;
     destroyed = true;
+    if (retryTimer !== undefined) clearTimeout(retryTimer);
     motionQuery?.removeEventListener("change", onMotionPref);
     orbGl?.destroy();
     orbGl = null;

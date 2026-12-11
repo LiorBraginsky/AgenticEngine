@@ -390,7 +390,7 @@ describe("the daemon's port for trigger sources", () => {
     const label = p.list(null, 0).items[0]?.trigger.label ?? "";
     expect(label).toHaveLength(120);
     expect(label.endsWith("…")).toBe(true);
-    // Cut between code points and within the settings cap (120 UTF-16 units): no half emoji.
+    // Cut between graphemes and within the settings cap (120 UTF-16 units): no half emoji or flag.
     await p.port.offer({ trigger: { kind: "reminder", id: "c-2", label: `${"a".repeat(118)}🎉🎉🎉` }, text: "Party." });
     const cut = p.list(null, 0).items[1]?.trigger.label ?? "";
     expect(cut).toBe(`${"a".repeat(118)}…`);
@@ -400,6 +400,8 @@ describe("the daemon's port for trigger sources", () => {
     expect(emoji.length).toBeLessThanOrEqual(120);
     await p.port.offer({ trigger: { kind: "reminder", id: "c-4", label: "🇺🇦".repeat(40) }, text: "Flags." });
     expect(p.list(null, 0).items[3]?.trigger.label).toBe(`${"🇺🇦".repeat(29)}…`); // never half a flag
+    await p.port.offer({ trigger: { kind: "reminder", id: "c-5", label: `a${"\u0301".repeat(300)}` }, text: "Marks." });
+    expect(p.list(null, 0).items[4]?.trigger.label).toBe(`a${"\u0301".repeat(118)}…`); // one huge cluster keeps text
     // "Never for this" on such a card still saves (the label fits settings).
     expect(p.event(p.list(null, 0).items[2]?.id ?? "", "never")).toEqual({ ok: true });
   });

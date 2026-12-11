@@ -29,6 +29,11 @@ function cutLabel(s: string): string {
     if (out.length + segment.length > LABEL_MAX - 1) break;
     out += segment;
   }
+  // One huge cluster (a letter with hundreds of combining marks): keep its code points instead.
+  if (out === "") for (const cp of s) {
+    if (out.length + cp.length > LABEL_MAX - 1) break;
+    out += cp;
+  }
   return `${out}…`;
 }
 

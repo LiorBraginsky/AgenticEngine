@@ -4,10 +4,7 @@
  */
 import type { ModelClient, ModelToolDef } from "../models/types.js";
 
-/**
- * Extra tool rounds a turn may spend on engine tools: e.g. list the projects, open one in the IDE,
- * hand it a task (spec engine-master-agent), plus one status call.
- */
+/** Extra tool rounds a turn may spend on engine tools (Claude Code status + start, project tools, rituals tools). */
 export const ENGINE_CALLS_MAX_PER_TURN = 4;
 
 /** Per-turn state shared by the engine tools of one brain turn. */
@@ -21,6 +18,10 @@ export interface EngineToolTurn {
   untrustedSeen: boolean;
   /** Names of engine tools that already acted this turn (one start per turn). */
   used: Set<string>;
+  /** The overlay's client_session_id of this turn, when it has one (ties a tool to its voice turn). */
+  clientSessionId?: string;
+  /** The durable thread of this turn (rituals bind a started run to one thread). */
+  threadId?: string;
 }
 
 export interface EngineToolResult {
@@ -36,16 +37,10 @@ export interface EngineToolPort {
   handles(name: string): boolean;
   /** Never throws: a failure is a result the model reads. */
   call(name: string, input: unknown, turn: EngineToolTurn): Promise<EngineToolResult>;
+  /**
+   * Extra system-prompt text for this turn (e.g. open commitments, a ritual in progress), or "".
+   * `tools` says whether this turn can call engine tools. Never throws.
+   */
+  promptSection?(threadId: string | undefined, tools: boolean): string;
 }
 
-/** Several engine tool planes as one port: the first that handles a name gets its calls. */
-export function combineEngineTools(ports: () => EngineToolPort[]): EngineToolPort {
-  return {
-    tools: () => ports().flatMap((p) => p.tools()),
-    handles: (name) => ports().some((p) => p.handles(name)),
-    call: (name, input, turn) => {
-      const port = ports().find((p) => p.handles(name));
-      return port ? port.call(name, input, turn) : Promise.resolve({ content: JSON.stringify({ ok: false, error: "not ready" }) });
-    },
-  };
-}

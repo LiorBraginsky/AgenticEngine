@@ -234,3 +234,17 @@
 /* Voice controls slot (right end of the search bar, the mic lives in the field). */
 .pl-mic { display: flex; align-items: center; gap: 6px; flex-shrink: 0; color: var(--ds-text-2); }
 .pl-mic:empty { display: none; }
+
+/* Rituals & commitments view (rituals/panel.ts): ds groups inside the palette body. */
+.rt-panel { display: flex; flex-direction: column; gap: var(--ds-space-4); padding: 14px 18px; overflow-y: auto; }
+.rt-panel[hidden] { display: none; }
+.rt-actions { display: inline-flex; align-items: center; gap: 6px; }
+.rt-draft-row { display: flex; flex-direction: column; }
+.rt-draft {
+  margin: 0 12px 10px; padding: 10px 12px; border-radius: 8px;
+  background: var(--ds-ctl);
+  font-family: var(--ds-font); font-size: var(--ds-text-small); line-height: 1.45; color: var(--ds-text);
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; user-select: text;
+}
+.rt-empty { margin: 8px 4px; color: var(--ds-text-2); line-height: 1.5; }
+.pl-list[hidden], .pl-chat[hidden] { display: none; }

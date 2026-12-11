@@ -822,3 +822,128 @@ describe("VoiceSession: Claude Code as Engine's tool (spec engine-claude-code-to
     expect(out.some((m) => m.type === "turn_retracted")).toBe(false);
   });
 });
+
+describe("VoiceSession: ending by voice (spec voice-end-conversation)", () => {
+  const userTurn = async (t: ReturnType<typeof setup>): Promise<string> => {
+    t.mic(9000, 16);
+    t.mic(0, 10);
+    await t.flush();
+    return (t.out.filter((m) => m.type === "user_turn").at(-1) as { turn_id: string }).turn_id;
+  };
+  const started = async () => {
+    const t = setup(undefined, DEFAULT_VOICE_SETTINGS, new ReplyTap());
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    return t;
+  };
+  /** The overlay sent the spoken turn to the brain as session `sid`. */
+  const link = (t: ReturnType<typeof setup>, id: string, sid: string) =>
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: id, client_session_id: sid }));
+
+  test("only the brain session answering a live spoken turn can end it (typed turns, other sessions cannot)", async () => {
+    const t = await started();
+    expect(t.session.endAfterReply("typed")).toBe(false); // listening, nothing linked
+    const id = await userTurn(t);
+    link(t, id, "spoken");
+    expect(t.session.endAfterReply("typed")).toBe(false);
+    expect(t.session.endAfterReply("spoken")).toBe(true);
+    t.session.close();
+    expect(t.session.endAfterReply("spoken")).toBe(false);
+  });
+
+  test("the goodbye is said, then voice_end goes out after its last frame and the mic is ignored", async () => {
+    const t = await started();
+    const id = await userTurn(t);
+    link(t, id, "s1");
+    expect(t.session.endAfterReply("s1")).toBe(true);
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "Bye!" }));
+    await t.flush();
+    t.worker.chunk(2400);
+    expect(t.out.some((m) => m.type === "voice_end")).toBe(false); // still saying it
+    t.worker.finishTts();
+    await t.flush();
+    const types = t.log.filter((x) => x !== "audio");
+    expect(types.slice(-2)).toEqual(["speak_done", "voice_end"]);
+    expect(t.out.at(-1)).toEqual({ type: "voice_end", reason: "user_asked" });
+    expect(t.session.canSpeak).toBe(false);
+    const before = t.out.length;
+    await userTurn(t);
+    expect(t.out.length).toBe(before); // stopped listening: no new turn
+  });
+
+  test("an empty reply still ends it", async () => {
+    const t = await started();
+    const id = await userTurn(t);
+    link(t, id, "s1");
+    expect(t.session.endAfterReply("s1")).toBe(true);
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "" }));
+    await t.flush();
+    expect(t.out.at(-1)).toEqual({ type: "voice_end", reason: "user_asked" });
+  });
+
+  test("talking over the goodbye keeps the conversation going; the next reply does not end it", async () => {
+    const t = await started();
+    const id = await userTurn(t);
+    link(t, id, "s1");
+    expect(t.session.endAfterReply("s1")).toBe(true);
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "Bye then. See you soon." }));
+    await t.flush();
+    t.worker.chunk(24000 * 3);
+    t.mic(9000, 16); // barge-in
+    await t.flush();
+    expect(t.out).toContainEqual({ type: "barge_in" });
+    t.mic(0, 10);
+    await t.flush();
+    const next = (t.out.filter((m) => m.type === "user_turn").at(-1) as { turn_id: string }).turn_id;
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: next, text: "" }));
+    await t.flush();
+    expect(t.out.some((m) => m.type === "voice_end")).toBe(false);
+    expect(t.session.canSpeak).toBe(true);
+  });
+
+  test("a retracted turn's brain cannot end the merged turn", async () => {
+    const t = await started();
+    const a = await userTurn(t);
+    link(t, a, "sA");
+    t.mic(9000, 16); // the user keeps talking: A is retracted, a merged turn B follows
+    t.mic(0, 10);
+    await t.flush();
+    expect(t.out).toContainEqual({ type: "turn_retracted", turn_id: a });
+    const b = (t.out.filter((m) => m.type === "user_turn").at(-1) as { turn_id: string }).turn_id;
+    expect(b).not.toBe(a);
+    link(t, b, "sB");
+    expect(t.session.endAfterReply("sA")).toBe(false); // A's brain is still running
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: b, text: "" }));
+    await t.flush();
+    expect(t.out.some((m) => m.type === "voice_end")).toBe(false);
+  });
+
+  test("an announcement that cuts the goodbye still ends it, and never leaves a stale end behind", async () => {
+    const t = await started();
+    const id = await userTurn(t);
+    link(t, id, "s1");
+    expect(t.session.endAfterReply("s1")).toBe(true);
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "Bye now. Take care." }));
+    await t.flush();
+    expect(t.session.announce("Claude Code is done.")).toEqual({ spoken: true }); // cuts the goodbye
+    await t.flush();
+    // The user asked to finish: the session ends (the report stays in claude_code_status).
+    expect(t.out).toContainEqual({ type: "voice_end", reason: "user_asked" });
+    expect(t.session.canSpeak).toBe(false);
+  });
+
+  test("a listener re-asking when the goodbye is cut by the end cannot speak after voice_end", async () => {
+    const t = await started();
+    const id = await userTurn(t);
+    link(t, id, "s1");
+    expect(t.session.endAfterReply("s1")).toBe(true);
+    let reasked: { spoken: boolean } | undefined;
+    // A question cuts the goodbye; when the question itself is cut, its owner asks again.
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "Bye now." }));
+    await t.flush();
+    t.session.announce("Allow this?", { exclusive: true, onHeard: (at) => { if (at === undefined) reasked = t.session.announce("Allow this?", { exclusive: true }); } });
+    await t.flush();
+    expect(t.out).toContainEqual({ type: "voice_end", reason: "user_asked" });
+    expect(reasked).toEqual({ spoken: false, reason: "Engine voice is not on (no open voice session)" } as never);
+  });
+});

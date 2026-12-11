@@ -145,6 +145,7 @@ export function activityLabel(tools: readonly string[]): string {
   if (first === "memory_forget") return "Forgetting…";
   if (first === "claude_code") return "Handing it to Claude Code…";
   if (first === "claude_code_status") return "Checking on Claude Code…";
+  if (first === "end_conversation") return "Wrapping up…";
   const sep = first.indexOf("__");
   if (sep > 0) {
     const app = first.slice(0, sep).replace(/[_-]+/g, " ").trim().slice(0, 40);

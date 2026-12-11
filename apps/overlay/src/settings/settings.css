@@ -288,3 +288,6 @@ code { font: 12px var(--ds-font-mono); background: var(--ds-sel); padding: 3px 6
 
 /* Voice per language: the voice popup and its Remove on one line. */
 main .row-controls { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.subhead { margin: 14px 0 2px; }
+.vm-other { margin-top: 12px; }
+.vm-other > summary { cursor: pointer; color: var(--muted); font-weight: 600; font-size: 13px; }

@@ -28,7 +28,6 @@ export const SECTION_TAB: Readonly<Record<string, TabId>> = {
   keys: "advanced", // Model is one flow (quick setup); every key stays editable here (2026-12-10)
   models: "advanced",
   voice: "voice",
-  "voice-languages": "voice",
   presence: "appearance",
   pill: "appearance",
   look: "appearance",

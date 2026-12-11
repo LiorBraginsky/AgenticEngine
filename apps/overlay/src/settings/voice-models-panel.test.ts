@@ -88,8 +88,18 @@ test("lists models by group with state, In use badge and a Download button for m
   const d = fakeDaemon({ get: () => json(200, viewWith({})) });
   mount(d.api);
   await panel!.refresh();
+  // Lior 2026-12-10, "still confusing": what Engine uses comes first; every other model waits,
+  // folded, under "Other models", with what they take on this Mac.
   const groups = [...host.querySelectorAll("h3")].map((x) => x.textContent);
-  expect(groups).toEqual(["Speech recognition", "Voices", "Always needed"]);
+  expect(groups).toEqual(["Used now", "Speech recognition", "Voices"]);
+  const used = host.querySelector(".vm-used");
+  expect([...used!.querySelectorAll("[data-model]")].map((e) => (e as HTMLElement).dataset["model"])).toEqual([
+    "parakeet-tdt-0.6b-v3-uk", "holos-uk", "kokoro-en", "qwen3-tts-ru", "silero-vad",
+  ]);
+  const other = host.querySelector<HTMLDetailsElement>("details.vm-other");
+  expect(other?.open).toBe(false);
+  expect(other?.querySelector("summary")?.textContent).toBe("Other models (3) · none on this Mac");
+  expect(other?.querySelector('[data-model="parakeet-tdt-0.6b-v3-uk"]')).toBeNull();
   expect(stateOf("parakeet-tdt-0.6b-v3-uk")).toBe("installed");
   expect(row("parakeet-tdt-0.6b-v3-uk")?.querySelector(".badge")?.textContent).toBe("In use");
   expect(stateOf("macos-say")).toBe("builtin");

@@ -65,6 +65,7 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
   let seq = 0;
   let applied = 0;
   let failures = 0;
+  let otherOpen = false;
   /** The model whose Remove was clicked once (the next click deletes it). */
   let confirming: string | null = null;
 
@@ -150,7 +151,7 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
 
   function render(): void {
     const children: (Node | null)[] = [h("h2", { text: "Voice models" })];
-    children.push(h("p", { className: "hint", text: "Voice runs on this Mac. Engine needs the models marked In use; the others only take disk space. Remove deletes a model from the Hugging Face cache on this Mac, which other apps can share." }));
+    children.push(h("p", { className: "hint", text: "Voice runs on this Mac. Engine uses the models under Used now, and fetches a model as soon as you pick it in Voice. Other models only take disk space: Remove deletes one from the Hugging Face cache on this Mac, which other apps can share." }));
     if (view && !view.canDownload) children.push(h("p", { className: "hint", text: "Downloads are available on macOS only." }));
     if (note) children.push(h("p", { className: "error", attrs: { role: "status" }, text: note }));
     if (view) {
@@ -163,15 +164,30 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
         isDefault: m.isDefault,
         ...(m.note ? { note: m.note } : {}),
       });
-      children.push(
-        group("Speech recognition", v.models.filter((m) => m.stage === "stt").map(asRow), v),
-        group("Voices", v.models.filter((m) => m.stage === "tts").map(asRow), v),
-        group(
-          "Always needed",
-          v.helpers.map((x) => ({ id: x.id, label: x.label, meta: `${sizeText(x.sizeMb)} · licence ${x.license}`, sizeMb: x.sizeMb, isDefault: false, helper: true })),
-          v,
-        ),
-      );
+      // Lior 2026-12-10 ("still confusing"): what Engine uses comes first; every other model is
+      // folded under "Other models", with what they take on this Mac (Remove frees it).
+      const used = [...v.models.filter((m) => m.stage === "stt"), ...v.models.filter((m) => m.stage === "tts")].filter((m) => v.inUse.includes(m.id));
+      const helpers: Row[] = v.helpers.map((x) => ({ id: x.id, label: x.label, meta: `${sizeText(x.sizeMb)} · licence ${x.license}`, sizeMb: x.sizeMb, isDefault: false, helper: true }));
+      const others = v.models.filter((m) => !v.inUse.includes(m.id));
+      const onMacBytes = others.reduce((sum, m) => {
+        const st = v.states[m.id];
+        return st?.state === "installed" ? sum + st.bytes : sum;
+      }, 0);
+      const otherGroups = [
+        others.filter((m) => m.stage === "stt").length > 0 ? group("Speech recognition", others.filter((m) => m.stage === "stt").map(asRow), v) : null,
+        others.filter((m) => m.stage === "tts").length > 0 ? group("Voices", others.filter((m) => m.stage === "tts").map(asRow), v) : null,
+      ].filter((g): g is HTMLElement => g !== null);
+      const usedGroup = group("Used now", [...used.map(asRow), ...helpers], v);
+      usedGroup.classList.add("vm-used");
+      children.push(usedGroup);
+      if (others.length > 0) {
+        const summary = `Other models (${others.length}) · ${onMacBytes > 0 ? `${mb(onMacBytes)} on this Mac` : "none on this Mac"}`;
+        const details = h("details", { className: "vm-other" }, [h("summary", { text: summary }), ...otherGroups]);
+        // Re-renders (polls, clicks) keep it open once the user opened it.
+        if (otherOpen) details.setAttribute("open", "");
+        details.addEventListener("toggle", () => { otherOpen = (details as HTMLDetailsElement).open; });
+        children.push(details);
+      }
     }
     root.replaceChildren(...children.filter((c): c is Node => c !== null));
   }

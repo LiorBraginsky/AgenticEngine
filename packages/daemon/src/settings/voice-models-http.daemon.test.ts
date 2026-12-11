@@ -174,7 +174,7 @@ test("saving settings that choose a missing model queues its download, even with
   expect(put.status).toBe(200);
   const v = (await (await fetch(base(), { headers: auth() })).json()) as View;
   // One download runs at a time (the Parakeet one above is still running), so it waits its turn.
-  expect(["queued", "downloading"]).toContain(v.states["whisper-large-v3-turbo"]?.state);
+  expect(["queued", "downloading"]).toContain(v.states["whisper-large-v3-turbo"]?.state ?? "none");
   // A built-in voice needs nothing.
   expect(v.states["macos-say"]?.state).toBe("builtin");
 });

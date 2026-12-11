@@ -725,6 +725,7 @@ window.addEventListener("focus", () => {
   // voice: a click on the quick-voice pill focuses this window, but the palette is not on screen.
   if (quickRef.current?.isPill === true) return;
   paletteVisible = true;
+  panelPresence.wake(); // back on screen: draw now, and retry a GPU orb lost while hidden
   void presenceSync.pull();
   // Raycast-style "pop to root": after a while away, open on the command list.
   if (!inFlight && hiddenAt !== 0 && Date.now() - hiddenAt > POP_TO_ROOT_MS) palette.popToRoot();

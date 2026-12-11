@@ -265,7 +265,7 @@ test("wake retries a due GPU orb at once (the pill was just shown)", () => {
   }
 });
 
-test("an orb lost before its first frame counts as a failure: no fast create-and-lose loop", () => {
+test("an orb lost before its first frame keeps doubling the wait: no create-and-lose loop", () => {
   let now = 500_000;
   const clock = spyOn(Date, "now").mockImplementation(() => now);
   try {
@@ -277,7 +277,7 @@ test("an orb lost before its first frame counts as a failure: no fast create-and
       now += 1_100;
       t.h.update({ state: "listening", label: "", elapsedMs: 0 });
     }
-    // Each never-drawn orb doubles the wait and counts toward the limit, so ~44 s of losses
+    // Each never-drawn orb doubles the wait (only a drawn frame resets it), so ~44 s of losses
     // cost a handful of contexts, not one a second.
     expect(builds).toBeLessThanOrEqual(5);
     t.h.destroy();
@@ -300,5 +300,27 @@ test("Reduce motion turned on off screen: one rebuild to the CSS orb, not one pe
     t.h.destroy();
   } finally {
     mm.mockRestore();
+  }
+});
+
+test("after giving up on the GPU, picking another look and Orb again tries once more", () => {
+  let now = 600_000;
+  const clock = spyOn(Date, "now").mockImplementation(() => now);
+  let attempts = 0;
+  proto.getContext = () => { attempts++; return null; };
+  try {
+    const t = mount();
+    for (let i = 0; i < 20; i++) {
+      now += 61_000;
+      t.h.update({ state: "idle", label: "", elapsedMs: 0 });
+    }
+    expect(attempts).toBe(8);
+    proto.getContext = () => fake; // the GPU is back
+    t.h.setPref({ mode: "character", character: "bit" });
+    t.h.setPref(ORB);
+    expect(t.gpu()).not.toBeNull();
+    t.h.destroy();
+  } finally {
+    clock.mockRestore();
   }
 });

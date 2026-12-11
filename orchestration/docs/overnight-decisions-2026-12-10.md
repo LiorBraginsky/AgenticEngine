@@ -191,8 +191,8 @@ https://claude.ai/artifact/NXwiKQ91ib3ALaNT1ahX9b (Lior picks the character styl
   No dependency, no asset. One GL context per orb; a canvas dropped by its view frees its
   context after 2 s (onboarding re-renders steps). It draws only inside an animation frame, so
   a hidden window (which WebKit gives no frames, even when `document.hidden` stays false)
-  draws nothing. After 8 failed GPU attempts in a row (no WebGL, a rejected shader, a context
-  lost before its first frame) the presence stays on the CSS orb.
+  draws nothing. After 8 failed GPU builds in a row (no WebGL, a rejected shader) the
+  presence stays on the CSS orb until the look changes; the palette wakes its orb on focus.
 - **Voice only: the mic glyph is gone.** The pill shows no avatar and no stand-in: the sound wave
   leads while listening, hearing and speaking; three dots while thinking; other states show only
   the status line. Onboarding's "Voice only" preview shows a

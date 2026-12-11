@@ -134,8 +134,9 @@ function upgradeOrb(
  * presence tries the GPU orb again on a later update while on screen. Each failure doubles the
  * wait, from GL_RETRY_MIN_MS up to GL_RETRY_MAX_MS; a new look starts over.
  * An attempt fails when the orb can't be built (no WebGL, a shader the driver rejects, context
- * limits) or is lost before its first frame. After GL_MAX_FAILS failures in a row the presence
- * stays on the CSS orb for good; a drawn frame starts the count and the back-off over.
+ * limits). After GL_MAX_FAILS failures in a row the presence stays on the CSS orb until the
+ * look changes. Only a drawn frame starts the back-off over, so an orb lost before its first
+ * frame (perhaps in a hidden window) keeps doubling the wait without counting as a failure.
  */
 const GL_RETRY_MIN_MS = 1_000;
 const GL_RETRY_MAX_MS = 60_000;
@@ -198,20 +199,17 @@ export function mountPresence(
   };
   const tryGl = (orb: HTMLElement): void => {
     if (noGl || prefersReducedMotion()) return;
-    let drawn = false;
     orbGl = upgradeOrb(
       orb,
       lastState,
       () => {
-        drawn = true; // a frame on screen: the next loss starts the back-off from the shortest wait
-        glFails = 0;
+        glFails = 0; // a frame on screen: the next loss starts the back-off from the shortest wait
         retryAt = 0;
         retryWait = GL_RETRY_MIN_MS;
       },
       () => {
         orbGl = null; // stopped on its own: the CSS orb shows; retryGl() tries again later
-        if (drawn) backOff();
-        else fail();
+        backOff(); // the wait doubles unless a frame was drawn (which reset it)
       },
     );
     if (orbGl === null) fail();
@@ -250,6 +248,8 @@ export function mountPresence(
     orbGl = null;
     retryAt = 0;
     retryWait = GL_RETRY_MIN_MS;
+    glFails = 0;
+    noGl = false;
     if (p.mode === "orb") mountOrb();
     else if (p.mode === "character") visual.replaceChildren(CHARACTER_BUILDERS[p.character]());
     else visual.replaceChildren(); // voice-only: nothing on screen (ADR-0023 §1)

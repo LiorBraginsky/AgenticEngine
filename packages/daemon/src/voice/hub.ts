@@ -270,15 +270,19 @@ export class VoiceHub {
    */
   async prewarm(): Promise<void> {
     if (this.stopped || !this.enabled) return;
-    const worker = this.spawnWorker();
-    const s = (this.opts.settings ?? (() => DEFAULT_VOICE_SETTINGS))();
+    // Spawning is inside the try too: it throws when the worker cannot start (uv not installed),
+    // and callers do not await this (boot, Settings → Voice on), so a throw would be an
+    // unhandled rejection in the daemon.
+    let worker: VoiceWorker | undefined;
     try {
+      worker = this.spawnWorker();
+      const s = (this.opts.settings ?? (() => DEFAULT_VOICE_SETTINGS))();
       await worker.ensureLoaded({ stt: s.stt, tts: s.tts });
       console.log("[voice] models loaded ahead of the first voice session");
     } catch (err) {
       console.error("[voice] prewarm failed:", err instanceof Error ? err.message : String(err));
     } finally {
-      if (!this.stopped && this.worker === worker && this.sessions.size === 0) this.armIdle();
+      if (worker && !this.stopped && this.worker === worker && this.sessions.size === 0) this.armIdle();
     }
   }
 

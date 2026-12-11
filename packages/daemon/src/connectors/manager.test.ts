@@ -564,3 +564,13 @@ test("stderrLines: an END line that opens the next key block keeps hiding", () =
   expect(got.join("\n")).not.toContain("Bb2Bb2");
   expect(got.at(-1)).toBe("after");
 });
+
+test("stderrLines: lines hidden when the stream ends are counted in a note, not lost without a trace", () => {
+  const got: string[] = [];
+  const l = stderrLines((line) => got.push(line));
+  l.push("see " + pemLine("BEGIN") + " docs\nuseful1\nuseful2\nuseful3\n");
+  l.flush();
+  expect(got).toEqual(["see [redacted]", "[3 lines after a key block marker not logged]"]);
+  l.push("after\n");
+  expect(got.at(-1)).toBe("after");
+});

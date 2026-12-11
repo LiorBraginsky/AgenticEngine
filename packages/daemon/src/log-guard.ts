@@ -39,7 +39,7 @@ const MIN_SECRET_LENGTH = 8;
 const MAX_REMOTE_REGISTERED = 2000;
 
 /** No real token is longer; a server issuing huge "tokens" must not grow the registry without bound. */
-const MAX_REMOTE_VALUE_CHARS = 16 * 1024;
+const MAX_REMOTE_VALUE_CHARS = 4096;
 /** Lines of one multi-line value registered on their own (a 4096-bit key block has about 50). */
 const MAX_LINES_PER_VALUE = 200;
 /** Secrets the user or this install owns: kept for the life of the process. */
@@ -154,7 +154,7 @@ const PATTERNS: readonly RegExp[] = [
   /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/]{1,1024}(?=@)/gi,
   // Authorization / Cookie headers: the whole value, to the end of the line or the closing quote
   new RegExp(
-    `\\b((?:proxy-)?authorization|(?:set-)?cookie)(\\\\?["']?${GAP}[:=]${GAP}\\[?${GAP}\\\\?["']?)${DONE}((?:Bearer|Basic)[ \\t]{1,4})?[^"'\\\\\\n]{4,}`,
+    `${B}((?:proxy-)?authorization|(?:set-)?cookie)(\\\\?["']?${GAP}[:=]${GAP}\\[?${GAP}\\\\?["']?)${DONE}((?:Bearer|Basic)[ \\t]{1,4})?[^"'\\\\\\n]{4,}`,
     "gi",
   ),
   new RegExp(`${B}(Bearer[ \\t]{1,8})[A-Za-z0-9._~+/=-]{8,}`, "gi"),
@@ -195,6 +195,78 @@ const PATTERNS: readonly RegExp[] = [
 export const MAX_LINE_CHARS = 64 * 1024;
 export const CUT_MARK = " …[cut]";
 
+const FILLER = "\u0001";
+/** Time one text may spend in the registered-value search. Ordinary cases take a few ms. */
+const KNOWN_BUDGET_MS = 150;
+let clock: () => number = () => performance.now();
+/** Tests only: replace the clock the search budget reads; no argument restores the real one. */
+export function _setClockForTests(fn?: () => number): void {
+  clock = fn ?? (() => performance.now());
+}
+/** Steps of the registered-value search in one text before the rest of the text is given up. */
+const MAX_KNOWN_STEPS = 50_000;
+
+/**
+ * Where registered values sit in `text`: merged runs, in order, not overlapping. One run per
+ * stretch of overlapping occurrences (a value like "abab…" in a text of "ab"s), found without
+ * visiting every occurrence: from one occurrence the search jumps to the last one that still
+ * overlaps it. A text that needs more steps than the budget is removed from its first
+ * registered value to its end (hiding too much is fine, a stalled daemon is not).
+ */
+function knownSpans(text: string): Array<[number, number]> {
+  const found: Array<[number, number]> = [];
+  let steps = 0;
+  const started = clock();
+  for (const s of knownSorted) {
+    // The search itself is the platform's, and slow on a text built to nearly match many long
+    // values (only a server that issued those values as its tokens can build one). Past the
+    // time budget the whole text is removed: the daemon must not stall on a log line.
+    if (clock() - started > KNOWN_BUDGET_MS) return [[0, text.length]];
+    let at = text.indexOf(s);
+    while (at >= 0) {
+      let last = at;
+      for (;;) {
+        if (++steps > MAX_KNOWN_STEPS) {
+          let first = at;
+          for (const [start] of found) if (start < first) first = start;
+          found.push([first, text.length]);
+          return mergeSpans(found);
+        }
+        const next = text.lastIndexOf(s, last + s.length - 1);
+        if (next <= last) break;
+        last = next;
+      }
+      found.push([at, last + s.length]);
+      at = text.indexOf(s, last + s.length);
+    }
+  }
+  return mergeSpans(found);
+}
+
+/** Sorted, with overlapping and touching spans made one. */
+function mergeSpans(spans: Array<[number, number]>): Array<[number, number]> {
+  spans.sort((a, b) => a[0] - b[0]);
+  const out: Array<[number, number]> = [];
+  for (const [start, end] of spans) {
+    const prev = out[out.length - 1];
+    if (prev && start <= prev[1]) {
+      if (end > prev[1]) prev[1] = end;
+    } else out.push([start, end]);
+  }
+  return out;
+}
+
+/** What the shape rules remove from `text`, added to `spans`. */
+function shapeSpans(text: string, spans: Array<[number, number]>): void {
+  for (const re of PATTERNS) {
+    for (const m of text.matchAll(re)) {
+      let kept = 0;
+      for (let g = 1; g < m.length; g++) kept += m[g]?.length ?? 0;
+      if (kept < m[0].length) spans.push([m.index + kept, m.index + m[0].length]);
+    }
+  }
+}
+
 /**
  * Every registered value and every secret-shaped part of `text` replaced; no size limit.
  *
@@ -207,36 +279,30 @@ export const CUT_MARK = " …[cut]";
 function redactAll(text: string): string {
   /** [start, end) of everything to remove. */
   const spans: Array<[number, number]> = [];
-  for (const s of knownSorted) {
-    for (let at = text.indexOf(s); at >= 0; at = text.indexOf(s, at + 1)) spans.push([at, at + s.length]);
-  }
-  for (const re of PATTERNS) {
-    for (const m of text.matchAll(re)) {
-      let kept = 0;
-      for (let g = 1; g < m.length; g++) kept += m[g]?.length ?? 0;
-      if (kept < m[0].length) spans.push([m.index + kept, m.index + m[0].length]);
+  const known = knownSpans(text);
+  for (const span of known) spans.push(span);
+  shapeSpans(text, spans);
+  if (known.length > 0) {
+    // A second look with every registered value blanked out by a neutral filler (not a word
+    // character, a quote, a backslash or white space): a rule's match then runs on through a
+    // registered value that holds a quote, and a token glued to a registered value gets the
+    // word boundary it starts at. Same length, so the marks fit the original text.
+    let masked = "";
+    let pos = 0;
+    for (const [start, end] of known) {
+      masked += text.slice(pos, start) + FILLER.repeat(end - start);
+      pos = end;
     }
+    shapeSpans(masked + text.slice(pos), spans);
   }
   if (spans.length === 0) return text;
-  spans.sort((a, b) => a[0] - b[0]);
-  // Overlapping and touching marks become one removal.
   let out = "";
-  let pos = 0; // everything before `pos` is written
-  let from = -1; // the removal being collected: [from, to)
-  let to = -1;
-  for (const [start, end] of spans) {
-    if (from >= 0 && start <= to) {
-      if (end > to) to = end;
-      continue;
-    }
-    if (from >= 0) {
-      out += text.slice(pos, from) + REDACTED;
-      pos = to;
-    }
-    from = start;
-    to = end;
+  let pos = 0;
+  for (const [start, end] of mergeSpans(spans)) {
+    out += text.slice(pos, start) + REDACTED;
+    pos = end;
   }
-  return out + text.slice(pos, from) + REDACTED + text.slice(to);
+  return out + text.slice(pos);
 }
 
 /** How far past a cut the text is read to see whether the cut went through a secret. */

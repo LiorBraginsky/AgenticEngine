@@ -253,8 +253,14 @@ export function stderrLines(log: (line: string) => void): { push(chunk: string |
       }
     },
     flush() {
-      emit(buf);
+      if (buf) emit(buf);
       buf = "";
+      if (hidden > 0) {
+        // The stream ended inside a hidden run: say so, the lines must not vanish without a trace.
+        log(`[${hidden} lines after a key block marker not logged]`);
+        hidden = 0;
+        keyBlockLines = 0;
+      }
     },
   };
 }

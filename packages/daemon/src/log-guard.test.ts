@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { _clearRegisteredSecrets, fdIsFile, installLogGuard, LogCap, MAX_LINE_CHARS, maxLogBytesFromEnv, redact, registerConnectorValue, registerSecret, REDACTED } from "./log-guard.js";
+import { _clearRegisteredSecrets, _setClockForTests, fdIsFile, installLogGuard, LogCap, MAX_LINE_CHARS, maxLogBytesFromEnv, redact, registerConnectorValue, registerSecret, REDACTED } from "./log-guard.js";
 
 /** Key-block markers are built at run time, so no key-shaped literal sits in the repository. */
 function pemLine(edge: "BEGIN" | "END", kind = ""): string {
@@ -656,7 +656,7 @@ describe("a registered value in its other printed forms", () => {
     const huge = "a1".repeat(20_000);
     registerSecret(huge, { remote: true });
     expect(redact("x " + huge)).toBe("x " + huge);
-    const fits = "b2".repeat(8192); // exactly 16 KB: still a token
+    const fits = "b2".repeat(2048); // exactly 4 KB: still a token
     registerSecret(fits, { remote: true });
     expect(redact("x " + fits)).toBe("x " + REDACTED);
   });
@@ -749,6 +749,77 @@ describe("registered values and shape rules do not depend on each other's order"
     expect(redact("x overlap-one-AAAA-two-overlap y")).toBe("x [redacted] y");
     expect(redact("overlap-one-AAAA")).toBe("[redacted]");
     expect(redact("a overlap-one-AAAA b AAAA-two-overlap c")).toBe("a [redacted] b [redacted] c");
+  });
+
+  test("marks that only touch become one [redacted]", () => {
+    registerSecret("touching-left-AA1");
+    registerSecret("touching-right-BB2");
+    expect(redact("x touching-left-AA1touching-right-BB2 y")).toBe("x [redacted] y");
+    expect(redact("x touching-left-AA1touching-left-AA1 y")).toBe("x [redacted] y");
+  });
+
+  test("a value that overlaps itself is removed to the end of its last occurrence", () => {
+    registerSecret("abababab");
+    expect(redact("x " + "ab".repeat(7) + "a y")).toBe("x [redacted]a y"); // 15 chars: occurrences at 0..6 overlap
+    expect(redact("x " + "ab".repeat(4) + "ab".slice(0, 1) + " y")).toBe("x [redacted]a y");
+    registerSecret("xyzxyzxyzxyz");
+    expect(redact("xyz".repeat(5))).toBe("[redacted]");
+    expect(redact("xyz".repeat(5) + "xy")).toBe("[redacted]xy");
+  });
+
+  test("many self-overlapping values on a long text of the same stuff: the work does not grow with the hits", () => {
+    for (let i = 0; i < 300; i++) registerSecret("a1".repeat(8 + i), { remote: true });
+    const one = (n: number): number => {
+      const started = performance.now();
+      // "[redacted]a", or all of it once the step budget is spent: never a piece of a value
+      expect(redact("a1".repeat(n) + "a")).toMatch(/^\[redacted\]a?$/);
+      return performance.now() - started;
+    };
+    one(2_000); // warm up
+    const small = one(4_000);
+    const large = one(32_000);
+    // 8 times the text: linear work is about 8 times the time; one span per hit was 64 times.
+    if (large >= 40) expect(large / Math.max(small, 1)).toBeLessThan(24);
+  });
+
+  test("past its step budget the search removes everything from the first registered value on", () => {
+    registerSecret("stepstep");
+    const text = "keep this " + "stepstep ".repeat(60_000);
+    expect(redact(text, text.length)).toBe("keep this [redacted]");
+  });
+
+  test("past its time budget the search gives the whole text up instead of stalling", () => {
+    for (let i = 0; i < 5; i++) registerSecret(`budget-value-${i}-Zq7mKpXv`);
+    let now = 0;
+    _setClockForTests(() => (now += 100)); // every look at the clock is 100 ms later
+    try {
+      expect(redact("an ordinary line with nothing in it")).toBe("[redacted]");
+    } finally {
+      _setClockForTests();
+    }
+    expect(redact("an ordinary line with nothing in it")).toBe("an ordinary line with nothing in it");
+  });
+
+  test("a rule runs on through a registered value that holds a quote, a backslash or a line break", () => {
+    const csrf = "Hh3Jj5Kk7Mm9Nn1P";
+    for (const v of ['pa"ssZq7Xw9Lm2Kp4Rt6Y', "pa\\ssZq7Xw9Lm2Kp4Rt6Y", "pa'ssZq7Xw9Lm2Kp4Rt6Y"]) {
+      registerSecret(v);
+      expect(redact(`Cookie: sid=${v}; csrf=${csrf}`)).toBe("Cookie: [redacted]");
+    }
+  });
+
+  test("a token glued to the end of a registered value is still a token", () => {
+    const sk = "sk-" + "Wq5Lm2".repeat(5);
+    registerSecret("production");
+    registerSecret("prefix12");
+    expect(redact("production" + sk)).toBe("[redacted]");
+    expect(redact("prefix12Bearer " + "Tt4Uu5Vv6Ww7Xx8")).not.toContain("Tt4Uu5");
+  });
+
+  test("a header name right after an escaped line break (a string printed inside JSON)", () => {
+    const sid = "Zq7Xw9Lm2Kp4Rt6YbV3nC8xD";
+    expect(redact(JSON.stringify({ msg: `x\nCookie: sid=${sid}` }))).not.toContain(sid);
+    expect(redact(JSON.stringify({ msg: `error\nAuthorization: ${sid}` }))).not.toContain(sid);
   });
 
   test("a text made of one registered value repeated stays fast", () => {

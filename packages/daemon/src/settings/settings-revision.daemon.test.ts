@@ -5,7 +5,7 @@
  */
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { tmpdir } from "node:os";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseIfMatch } from "./http-routes.js";
 import { SettingsStore } from "./store.js";
@@ -13,19 +13,19 @@ import { SettingsStore } from "./store.js";
 let dataDir: string;
 let prevDataDir: string | undefined;
 let server: ReturnType<typeof import("../index.js").startDaemon>;
-let token: string;
+/** This install's token, chosen here and put in place before the daemon starts. */
+const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
 
 beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "settings-rev-"));
+  writeFileSync(join(dataDir, "auth-token"), token, { mode: 0o600 });
   prevDataDir = process.env.AGENTIC_DATA_DIR;
   process.env.AGENTIC_DATA_DIR = dataDir;
   const { startDaemon } = await import("../index.js");
-  const { TokenStore } = await import("../memory/token-store.js");
   server = startDaemon(0, undefined, undefined, null, {
-    env: { ...process.env, LLM_PROVIDER: "mock", EMBEDDING_PROVIDER: "none" },
+    env: { ...process.env, LLM_PROVIDER: "mock", EMBEDDING_PROVIDER: "none", AGENTIC_VOICE_PREWARM: "0" },
     keyStatus: () => "missing",
   });
-  token = new TokenStore(dataDir).token();
 });
 
 afterAll(async () => {

@@ -50,7 +50,7 @@ history A → B → A ends with A's revision again.
   in one synchronous step with the write, so no other request can get between them.
 - A PUT **without** `If-Match` is accepted as today. An older overlay build (and any script)
   keeps working; it just has no protection.
-- Settings replies carry `cache-control: no-store`, so a webview never starts from a cached copy.
+- GET and PUT /settings replies carry `cache-control: no-store`, so a webview never starts from a cached copy.
 - CORS preflight allows the `if-match` request header (without it a webview refuses the PUT).
 - The revision check comes before validation: a stale and invalid body gets 412, not 400.
 
@@ -72,6 +72,8 @@ history A → B → A ends with A's revision again.
   user's edit and the other writer's change both survive, and Undo takes back only the user's
   edit. If it still conflicts, the edit stays in the draft, the toast says it is not saved yet,
   and it goes out with the next edit or when the window regains focus.
+- A `revision` that is not a plain token is dropped on arrival (it goes back out in a header);
+  the write is then unconditional, as with an older engine. The daemon always sends 16 hex.
 - An engine without revisions (older build): the view has no `revision`, the overlay sends no
   `If-Match`, behaviour is as today.
 

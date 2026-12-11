@@ -32,10 +32,13 @@ voice hotkey, × or Escape end a voice conversation.
 - **Goodbye first, then close.** The session marks `endPending`. When that turn's speech job ends
   (its last audio frame is sent; an empty reply counts), the daemon sends the new voice-wire
   message `voice_end {reason: "user_asked"}` and stops listening (mic frames ignored). If the
-  reply is not spoken (a permission question waits), it ends at the final `speak`.
+  reply is not spoken (a permission question waits), the end is dropped (see below).
 - **Barge-in, a retracted turn or a new user turn cancels the end**: the user talking over the
-  goodbye means they are not done. A Claude Code announcement that cuts the goodbye still ends
-  the session (the user asked to finish; the report stays in `claude_code_status`).
+  goodbye means they are not done.
+- **The end happens only when the goodbye was said to the end** (a TTS error still ends). If
+  anything cuts it (a Claude Code permission question, an announcement) or a permission question
+  waits for its yes/no, the end is dropped and voice stays on, so the question can be answered by
+  voice; the user can say goodbye again (fix after PR 213, reported by the speak-first review).
 - **Overlay:** on `voice_end` the controller closes the mic at once (OS indicator off), lets the
   queued goodbye play (`player.pendingMs()` + 150 ms, capped at 15 s for a suspended
   AudioContext), then `stop()` exactly like the hotkey: state `idle`, `voice_stop` sent, and the

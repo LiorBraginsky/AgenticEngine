@@ -207,3 +207,37 @@ test("polling stops after repeated failures and resumes on the next refresh", as
   await panel!.refresh();
   expect(timers.pending.length).toBe(1);
 });
+
+// Lior's Mac, 2026-12-10: ~9 GB of unused voice models, no way to remove them.
+test("Remove: only on installed models not in use and not helpers; the first click asks, the second deletes", async () => {
+  let removed: unknown = null;
+  const d = fakeDaemon({
+    get: () => json(200, viewWith({ "whisper-large-v3-turbo": { state: "installed", bytes: 1_600_000_000 } })),
+    post: (body) => {
+      removed = body;
+      return json(200, viewWith({ "whisper-large-v3-turbo": { state: "missing", bytes: 0 } }));
+    },
+  });
+  mount(d.api);
+  await panel!.refresh();
+  expect(row("parakeet-tdt-0.6b-v3-uk")?.querySelector("[data-remove]")).toBeNull(); // in use
+  expect(row("silero-vad")?.querySelector("[data-remove]")).toBeNull(); // helper
+  const btn = () => row("whisper-large-v3-turbo")?.querySelector<HTMLButtonElement>("[data-remove]");
+  btn()!.click();
+  await flush();
+  expect(removed).toBeNull();
+  expect(btn()!.textContent).toBe("Remove 1600 MB?");
+  btn()!.click();
+  await flush();
+  expect(removed).toEqual({ model: "whisper-large-v3-turbo" });
+  expect(d.reqs.at(-1)?.path).toBe("/settings/voice-models/remove");
+  expect(stateOf("whisper-large-v3-turbo")).toBe("missing");
+});
+
+test("a model the settings use but that is not on this Mac says so instead of a plain In use", async () => {
+  const d = fakeDaemon({ get: () => json(200, viewWith({})) });
+  mount(d.api);
+  await panel!.refresh();
+  expect(row("kokoro-en")?.querySelector(".badge")?.textContent).toBe("Chosen, not downloaded");
+  expect(row("holos-uk")?.querySelector(".badge")?.textContent).toBe("In use");
+});

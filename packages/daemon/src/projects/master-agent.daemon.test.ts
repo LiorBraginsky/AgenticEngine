@@ -105,14 +105,15 @@ test("the brain lists the projects; on the next turn it hands a task to one by n
   });
   ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "what am I working on?", client_session_id: "c1" }));
   await until(() => (frames.some((f) => f.includes("You work on shop and blog.")) ? true : undefined), "list reply");
+  // The hand-over tried after the list in that same turn was refused: nothing started yet.
+  expect(JSON.stringify(requests[2]!.messages)).toContain("outside text");
+  expect(existsSync(join(shop, "fake-claude-record.json"))).toBe(false);
   ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "run the tests in shop", client_session_id: "c2" }));
   await until(() => (frames.some((f) => f.includes("Claude Code is on it in shop.")) ? true : undefined), "hand-over reply");
 
   // The brain saw the project tools, and the list it got names both projects.
   expect(requests[0]!.tools?.map((t) => t.name)).toEqual(expect.arrayContaining(["projects_list", "open_project", "claude_code", "claude_code_status"]));
   const listResult = JSON.stringify(requests[1]!.messages);
-  expect(JSON.stringify(requests[2]!.messages)).toContain("outside text");
-  expect(existsSync(join(shop, "fake-claude-record.json"))).toBe(false);
   expect(listResult).toContain('\\"name\\":\\"shop\\"');
   expect(listResult).toContain('\\"name\\":\\"blog\\"');
   expect(listResult).not.toContain(join(root, "home")); // names, not paths

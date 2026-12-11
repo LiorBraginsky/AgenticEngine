@@ -187,11 +187,19 @@ const STDERR_LINE_MAX = 2000;
  */
 export function stderrLines(log: (line: string) => void): { push(chunk: string): void; flush(): void } {
   let buf = "";
+  /** After a forced flush: the rest of that unbroken run is dropped (it may be a secret's tail). */
+  let skipRun = false;
   const emit = (line: string): void => {
     if (line.trim()) log(redact(line).slice(0, STDERR_LINE_MAX));
   };
   return {
     push(chunk) {
+      if (skipRun) {
+        const ws = chunk.search(/\s/);
+        if (ws < 0) return;
+        chunk = chunk.slice(ws);
+        skipRun = false;
+      }
       buf += chunk;
       let nl: number;
       while ((nl = buf.indexOf("\n")) >= 0) {
@@ -201,6 +209,7 @@ export function stderrLines(log: (line: string) => void): { push(chunk: string):
       // A server that never ends its line must not grow the buffer without bound.
       if (buf.length > 64 * 1024) {
         emit(buf);
+        skipRun = !/\s$/.test(buf);
         buf = "";
       }
     },

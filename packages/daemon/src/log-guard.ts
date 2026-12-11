@@ -64,7 +64,11 @@ export function registerSecret(value: string | undefined | null, opts: { remote?
     // The inspector quotes with ', " or ` (whichever needs no escape) and escapes only that quote.
     const bare = json.replaceAll('\\"', '"');
     for (const form of [p, encodeURIComponent(p), json, bare, bare.replaceAll("'", "\\'")]) {
-      if (form.length < MIN_SECRET_LENGTH || local.has(form) || remote.has(form)) continue;
+      if (form.length < MIN_SECRET_LENGTH || local.has(form)) continue;
+      if (remote.has(form)) {
+        if (opts.remote) continue;
+        remote.delete(form); // now known as a local secret: pinned
+      }
       set.add(form);
       added = true;
     }
@@ -111,7 +115,9 @@ const KV_NAMES =
 const GAP = "[ \\t]{0,4}";
 /** A value already redacted (with or without a scheme) is left as it is. */
 const DONE = `(?![ \\t]{0,10}(?:(?:Bearer|Basic)[ \\t]{1,4})?\\[?redacted\\])`;
-const KV_HEAD = `((?:${KV_NAMES})[A-Za-z0-9_-]{0,40}\\\\?["']?${GAP}[:=]${GAP}\\[?${GAP}`;
+/** A quote as it appears in JSON, in JSON inside JSON, and so on: up to 6 backslashes. */
+const Q = `\\\\{0,6}["']`;
+const KV_HEAD = `((?:${KV_NAMES})[A-Za-z0-9_-]{0,40}(?:${Q})?${GAP}[:=]${GAP}\\[?${GAP}`;
 
 /**
  * Order matters: whole blocks first, then headers and schemes, then token shapes, then
@@ -153,11 +159,13 @@ const PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   // AWS access key id
   [/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, REDACTED],
   // JWT
-  [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, REDACTED],
+  // (the first part is bounded: "-" is both in the class and a word boundary, so an unbounded
+  // one made every "eyJ" in a long run a start that scans to the end of the run)
+  [/\beyJ[A-Za-z0-9_-]{8,1024}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, REDACTED],
   // Query-string credentials whose names are too ordinary to match outside a URL
   [/([?&](?:code|sig|key|state)=)[^\s&#"']{6,}/gi, `$1${REDACTED}`],
   // password: "a quoted value, spaces included", \"access_token\":\"…\": to the closing quote
-  [new RegExp(`${KV_HEAD}\\\\?["'])${DONE}[^"'\\\\\\n]{6,4096}`, "gi"), `$1${REDACTED}`],
+  [new RegExp(`${KV_HEAD}${Q})${DONE}[^"'\\\\\\n]{6,4096}`, "gi"), `$1${REDACTED}`],
   // token=…, AWS_SECRET_ACCESS_KEY=…, password: … (unquoted: to the next space or separator)
   // Left alone: a value already redacted, and a plain number ("input_tokens": 123456).
   [
@@ -325,10 +333,19 @@ export function installLogGuard(opts: LogGuardOpts = {}): () => void {
 /**
  * An uncaught error or unhandled rejection is printed by the runtime itself, past the guard,
  * and its message can quote a server's text. With these handlers it is printed through
- * console.error (redacted) instead. The process keeps running, as it does without them: Bun
- * prints such an error and carries on, and one failed turn must not take the daemon down.
+ * console.error (redacted), then the process exits 1: exactly what Bun does without them
+ * (checked on Bun 1.4.4: a throw in a timer, a rejected promise, a throw in a websocket handler
+ * all end the process with code 1). The exit code matters to the app shell: sidecar.rs restarts
+ * the daemon only after a non-zero exit and treats 0 as "told to stop".
  */
-export function installCrashHandlers(): void {
-  process.on("uncaughtException", (err: unknown) => console.error("[daemon] uncaught error:", err));
-  process.on("unhandledRejection", (err: unknown) => console.error("[daemon] unhandled rejection:", err));
+export function installCrashHandlers(exit: (code: number) => void = (code) => process.exit(code)): void {
+  const die = (what: string) => (err: unknown): void => {
+    try {
+      console.error(`[daemon] ${what}:`, err);
+    } finally {
+      exit(1);
+    }
+  };
+  process.on("uncaughtException", die("uncaught error"));
+  process.on("unhandledRejection", die("unhandled rejection"));
 }

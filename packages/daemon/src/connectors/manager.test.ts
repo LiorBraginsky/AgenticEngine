@@ -387,3 +387,13 @@ test("stderrLines joins a secret split across chunks, redacts it, and caps the l
   l.flush();
   expect(got).toHaveLength(2); // nothing buffered twice
 });
+
+test("stderrLines: after a forced flush of an endless line, the rest of that run is dropped", () => {
+  const got: string[] = [];
+  const l = stderrLines((line) => got.push(line));
+  const key = "sk-ant-test-" + "T".repeat(60);
+  l.push("x".repeat(64 * 1024 - 20) + " " + key.slice(0, 40)); // forces the flush mid-key
+  l.push(key.slice(40) + " after\n");
+  expect(got.join("\n")).not.toContain("TTTT");
+  expect(got.at(-1)).toBe(" after");
+});

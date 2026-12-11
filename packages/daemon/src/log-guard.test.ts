@@ -130,6 +130,8 @@ describe("redact: long and hostile input", () => {
     ["many names with gaps", "secret = [ ".repeat(6_000)],
     ["bearer then spaces", "Bearer" + " ".repeat(60_000)],
     ["a quoted value never closed", 'password: "' + "a ".repeat(30_000)],
+    ["JWT starts glued by dashes", "-eyJ".repeat(17_500)],
+    ["JWT starts inside a key block", "secret_" + "-eyJ".repeat(17_500) + "-----END PRIVATE KEY----"],
   ];
   for (const [name, input] of cases) {
     test(`${name}: bounded`, () => {
@@ -140,6 +142,28 @@ describe("redact: long and hostile input", () => {
       // Not a benchmark: the patterns this guards against took 1 to 60 s on these inputs, a
       // linear one takes a few ms, so the budget is far from both.
       expect(ms).toBeLessThan(1000);
+    });
+  }
+
+  // Growth, not a budget: four times the input may cost about four times the work (linear),
+  // never sixteen times (quadratic). The cap is lifted so the patterns see the whole input.
+  for (const [name, unit] of [["dash-glued JWT starts", "-eyJ"], ["letters", "a"], ["names and gaps", "token = [ "], ["backslashes", "\\"], ["scheme starts", "a://"], ["dotted", "a."]] as const) {
+    test(`${name}: work grows in line with the input`, () => {
+      const time = (chars: number): number => {
+        const input = unit.repeat(Math.ceil(chars / unit.length));
+        let best = Infinity;
+        for (let i = 0; i < 3; i++) {
+          const t = performance.now();
+          redact(input, 10_000_000);
+          best = Math.min(best, performance.now() - t);
+        }
+        return best;
+      };
+      const small = time(50_000);
+      const large = time(200_000);
+      // Too fast to compare (a linear pattern takes a few ms here; the quadratic one took seconds).
+      if (large < 40) return;
+      expect(large / small).toBeLessThan(9);
     });
   }
 
@@ -163,6 +187,14 @@ describe("redact: long and hostile input", () => {
     const out = redact("y ".repeat((MAX_LINE_CHARS - 100) / 2) + jwt);
     expect(out).not.toContain("eyJ");
     expect(out).toEndWith(" …[cut]");
+  });
+
+  test("JSON inside JSON (doubly escaped quotes) is redacted", () => {
+    const v = "at9" + "T".repeat(20);
+    const once = JSON.stringify({ access_token: v });
+    const twice = JSON.stringify({ body: once });
+    const thrice = JSON.stringify({ err: twice });
+    for (const text of [once, twice, thrice]) expect(redact(text)).not.toContain(v);
   });
 
   test("a quoted value is redacted to its closing quote, spaces included", () => {
@@ -230,6 +262,13 @@ describe("redact: registered values", () => {
     expect(redact("the-install-token-0123456789")).toBe(REDACTED);
     expect(redact(`rot"ating'value/000001+x`)).toBe(`rot"ating'value/000001+x`); // the oldest went
     expect(redact(`rot"ating'value/002999+x`)).toBe(REDACTED);
+  });
+
+  test("a value first seen from a server, then as a local secret, becomes pinned", () => {
+    registerSecret("first-remote-then-local-0123456789", { remote: true });
+    registerSecret("first-remote-then-local-0123456789");
+    for (let i = 0; i < 2100; i++) registerSecret(`filler-value-${String(i).padStart(6, "0")}-x`, { remote: true });
+    expect(redact("first-remote-then-local-0123456789")).toBe(REDACTED);
   });
 
   test("connector values: a path that exists on disk stays readable, anything else is registered", () => {

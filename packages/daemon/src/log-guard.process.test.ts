@@ -123,22 +123,57 @@ async function runScript(script: string, stdio: { stdout: "pipe" | number; stder
   return { code: await proc.exited, out, err };
 }
 
-test("an uncaught error and an unhandled rejection are printed redacted, and the process carries on", async () => {
+// Exit 1 is what Bun does by itself, and what the app shell needs: sidecar.rs restarts the daemon
+// only after a non-zero exit (0 means "told to stop").
+test("an uncaught error is printed redacted and the process exits 1, like without the handlers", async () => {
   const key = "sk-ant-test-" + "T".repeat(24);
+  const body = `setTimeout(() => { throw new Error("401 from vendor, key ${key}"); }, 0); setTimeout(() => console.log("STILL RUNNING"), 2000);`;
+  const bare = await runScript(body, { stdout: "pipe", stderr: "pipe" });
+  const guarded = await runScript(`
+    const { installLogGuard, installCrashHandlers } = await import(${GUARD});
+    installLogGuard();
+    installCrashHandlers();
+    ${body}
+  `, { stdout: "pipe", stderr: "pipe" });
+  expect(bare.code).toBe(1); // the runtime's own behaviour
+  expect(bare.err).toContain(key); // and its own, unredacted, output
+  expect(guarded.code).toBe(1);
+  expect(guarded.out).not.toContain("STILL RUNNING");
+  expect(guarded.err).toContain("[daemon] uncaught error:");
+  expect(guarded.out + guarded.err).not.toContain(key);
+}, 30_000);
+
+test("an unhandled rejection is printed redacted and the process exits 1", async () => {
   const r = await runScript(`
     const { installLogGuard, installCrashHandlers } = await import(${GUARD});
     installLogGuard();
     installCrashHandlers();
-    setTimeout(() => { throw new Error("401 from vendor, key ${key}"); }, 0);
     void Promise.reject(new Error("fetch https://user:hunter2pw@mcp.example.test failed"));
-    setTimeout(() => { console.log("STILL RUNNING"); process.exit(0); }, 200);
+    setTimeout(() => console.log("STILL RUNNING"), 2000);
   `, { stdout: "pipe", stderr: "pipe" });
-  expect(r.code).toBe(0);
-  expect(r.out).toContain("STILL RUNNING");
-  expect(r.err).toContain("[daemon] uncaught error:");
+  expect(r.code).toBe(1);
+  expect(r.out).not.toContain("STILL RUNNING");
   expect(r.err).toContain("[daemon] unhandled rejection:");
-  expect(r.out + r.err).not.toContain(key);
   expect(r.out + r.err).not.toContain("hunter2pw");
+}, 30_000);
+
+test("the real daemon still exits non-zero when it cannot start (port taken), so the shell restarts it", async () => {
+  const taken = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("taken") });
+  try {
+    const dataDir = mkdtempSync(join(tmpdir(), "daemon-log-guard-port-"));
+    dirs.push(dataDir);
+    const proc = Bun.spawn(["bun", ENTRY], {
+      env: { ...process.env, AGENTIC_DATA_DIR: dataDir, AGENTIC_DAEMON_PORT: String(taken.port), EMBEDDING_PROVIDER: "none", LLM_PROVIDER: undefined, AGENTIC_ENV: undefined, AGENTIC_PARENT_PID: undefined },
+      stdout: "ignore",
+      stderr: "pipe",
+    });
+    procs.push(proc);
+    const err = await new Response(proc.stderr).text();
+    expect(await proc.exited).not.toBe(0);
+    expect(err).toContain("[daemon] uncaught error:");
+  } finally {
+    await taken.stop(true);
+  }
 }, 30_000);
 
 test("a log that cannot be written (full disk) does not take the process down", async () => {

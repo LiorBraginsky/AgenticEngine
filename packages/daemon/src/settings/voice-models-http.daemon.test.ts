@@ -19,6 +19,8 @@ let token: string;
 const downloads: HfSource[] = [];
 let release: (() => void) | null = null;
 let library: VoiceModelLibrary;
+/** Set at teardown: downloads still queued then finish at once. */
+let draining = false;
 
 beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "voice-models-http-"));
@@ -31,6 +33,7 @@ beforeAll(async () => {
     downloader: {
       download(source) {
         downloads.push(source);
+        if (draining) return Promise.resolve();
         return new Promise<void>((resolve) => {
           release = resolve;
         });
@@ -44,6 +47,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  draining = true;
   release?.();
   await library.settled();
   await server.stop(true);
@@ -149,4 +153,28 @@ test("GET /settings/turns: token and Origin gated; says who answers now", async 
   expect(typeof body.voice.stt).toBe("string");
   expect(Object.keys(body.voice.tts).sort()).toEqual(["en", "ru", "uk"]);
   expect(Array.isArray(body.recentTurns)).toBe(true);
+});
+
+// Lior 2026-12-10: "a model must download as soon as it is chosen in Settings, not when voice is
+// first opened". Saving settings that name a model not on this Mac queues it, voice on or off.
+test("saving settings that choose a missing model queues its download, even with voice off", async () => {
+  const settingsUrl = `http://127.0.0.1:${PORT}/settings`;
+  const got = (await (await fetch(settingsUrl, { headers: auth() })).json()) as {
+    settings: { voice: { enabled: boolean; stt: string; tts: { default: string; languages: Record<string, string> } } };
+  };
+  const next = structuredClone(got.settings);
+  next.voice.enabled = false;
+  next.voice.stt = "whisper-large-v3-turbo";
+  next.voice.tts.languages["en"] = "macos-say";
+  const put = await fetch(settingsUrl, {
+    method: "PUT",
+    headers: { ...auth(), "content-type": "application/json" },
+    body: JSON.stringify(next),
+  });
+  expect(put.status).toBe(200);
+  const v = (await (await fetch(base(), { headers: auth() })).json()) as View;
+  // One download runs at a time (the Parakeet one above is still running), so it waits its turn.
+  expect(["queued", "downloading"]).toContain(v.states["whisper-large-v3-turbo"]?.state);
+  // A built-in voice needs nothing.
+  expect(v.states["macos-say"]?.state).toBe("builtin");
 });

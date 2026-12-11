@@ -1,9 +1,9 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import type { SpokenLang } from "@agentic/voice-wire";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
 import type { EngineToolTurn } from "../providers/engine-tools.js";
 import { ANNOUNCE_BUSY, type AnnounceOptions } from "../voice/voice-session.js";
-import { ClaudeCodeTool, summaryPrompt, type ClaudeCodeRunner } from "./claude-code-tool.js";
+import { ClaudeCodeTool, summaryPrompt, type ClaudeCodeProjects, type ClaudeCodeRunner, type ProjectRef } from "./claude-code-tool.js";
 import type { HeadlessState, RunOutcome } from "./headless.js";
 
 async function until<T>(get: () => T | undefined, what: string, timeoutMs = 3000): Promise<T> {
@@ -193,4 +193,94 @@ test("after stop() a late report is never said", async () => {
   // Stopped before the report: no summary call is made and nothing is said.
   expect(m.requests).toEqual([]);
   expect(said).toEqual([]);
+});
+
+describe("with projects (spec engine-master-agent)", () => {
+  function projectsSetup() {
+    const runs: { project: string; task: string; fresh: boolean; done: (r: RunOutcome) => void }[] = [];
+    const states = new Map<string, HeadlessState>();
+    const all: ProjectRef[] = [
+      { id: "p1", name: "site", path: "/Users/me/site" },
+      { id: "p2", name: "AgenticEngine", path: "/Users/me/AgenticEngine" },
+    ];
+    let current: ProjectRef | undefined = all[0];
+    const projects: ClaudeCodeProjects = {
+      installed: { ok: true },
+      current: () => current,
+      find: (ref) => {
+        const p = all.find((x) => x.name.toLowerCase().replace(/\s/g, "") === ref.toLowerCase().replace(/\s/g, ""));
+        return p ? { ok: true, project: p } : { ok: false, error: "No project with that name.", candidates: all.map((x) => ({ name: x.name, id: x.id })) };
+      },
+      acquire: (p, fresh) => {
+        current = p;
+        return {
+          available: true,
+          unavailableReason: undefined,
+          get state() {
+            return states.get(p.id) ?? "idle";
+          },
+          workingFolder: p.path,
+          run: (task, done) => {
+            states.set(p.id, "working");
+            runs.push({
+              project: p.id,
+              task,
+              fresh,
+              done: (r) => {
+                states.set(p.id, "idle");
+                done(r);
+              },
+            });
+            return undefined;
+          },
+        };
+      },
+      active: () => all.filter((p) => states.has(p.id)).map((p) => ({ project: p, state: states.get(p.id)! })),
+    };
+    const said: string[] = [];
+    const tool = new ClaudeCodeTool({
+      projects,
+      voice: { canSpeak: true, spokenLang: () => "en", announce: (t) => (said.push(t), { spoken: true }) },
+      questionWaiting: () => false,
+      retryMs: 1,
+      summaryTimeoutMs: 50,
+      log: () => undefined,
+    });
+    tools.push(tool);
+    return { tool, runs, said };
+  }
+
+  test("two projects work at once (one start per turn); reports name their project", async () => {
+    const { tool, runs, said } = projectsSetup();
+    const m = model("Done in AgenticEngine.");
+    const t = turn(m.client);
+    expect(parse((await tool.call("claude_code", { task: "fix css", project: "site" }, t)).content)).toMatchObject({ ok: true, project: "site", session: "continued" });
+    expect(parse((await tool.call("claude_code", { task: "run tests", project: "agentic engine" }, t)).content).error).toContain("one Claude Code task per turn");
+    expect(parse((await tool.call("claude_code", { task: "run tests", project: "agentic engine", new_session: true }, turn(m.client))).content)).toMatchObject({ ok: true, project: "AgenticEngine", session: "new" });
+    expect(runs.map((r) => [r.project, r.task, r.fresh])).toEqual([
+      ["p1", "fix css", false],
+      ["p2", "run tests", true],
+    ]);
+    const status = parse((await tool.call("claude_code_status", {}, turn(m.client))).content);
+    expect(status).toMatchObject({ project: "AgenticEngine", state: "working", lastTask: "run tests", others: [{ project: "site", state: "working", lastTask: "fix css" }] });
+    runs[1]!.done({ ok: true, text: "All green." });
+    await until(() => said[0], "report");
+    const input = m.requests[0]!.messages[0]!;
+    expect(input.role === "user" ? input.content : "").toContain("Project: AgenticEngine");
+  });
+
+  test("an unknown project returns candidates (folder names: marked untrusted); no task is started", async () => {
+    const { tool, runs } = projectsSetup();
+    const res = await tool.call("claude_code", { task: "x", project: "nope" }, turn(model("x").client));
+    expect(parse(res.content)).toMatchObject({ ok: false, candidates: [{ name: "site", id: "p1" }, { name: "AgenticEngine", id: "p2" }] });
+    expect(res.untrusted).toBe(true);
+    expect(runs).toEqual([]);
+  });
+
+  test("after stop() no task starts", async () => {
+    const { tool, runs } = projectsSetup();
+    tool.stop();
+    expect(parse((await tool.call("claude_code", { task: "x", project: "site" }, turn(model("x").client))).content).error).toBe("Engine is stopping.");
+    expect(runs).toEqual([]);
+  });
 });

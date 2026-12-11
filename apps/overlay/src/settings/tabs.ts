@@ -25,7 +25,7 @@ export type TabId = (typeof TABS)[number]["id"];
 export const SECTION_TAB: Readonly<Record<string, TabId>> = {
   shortcuts: "general",
   "claude-code": "general",
-  keys: "model",
+  keys: "advanced", // Model is one flow (quick setup); every key stays editable here (2026-12-10)
   models: "advanced",
   voice: "voice",
   "voice-languages": "voice",

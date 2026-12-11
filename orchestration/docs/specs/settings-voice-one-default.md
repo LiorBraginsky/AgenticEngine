@@ -6,6 +6,15 @@ conversation and a per-language voice fetched later would not be ready then. Thi
 decision 3 (one voice per reply language): per-language voices stay possible, as overrides only.
 Board SET-08 (approved 2026-12-10). Lane: heavy (settings.json shape change with a migration).
 
+> **Amended 2026-12-10 ~23:00 UTC (PR 214, accepted-by-agent).** Lior's live test: ZONOS3-Mini,
+> the only universal voice (English preset), sounded awful, and he asked for the voice to follow
+> the detected language automatically. New defaults: `languages` = `{ uk: holos-uk, en: kokoro-en,
+> ru: qwen3-tts-ru }` (a voice made for each language), `default` = `macos-say` (fills a language
+> with no voice of its own). The migration now keeps every old per-language value instead of
+> dropping the old defaults. The concern behind the universal voice (a voice fetched only when
+> the language switches would not be ready) is answered by downloading chosen voices when they
+> are saved, not when voice starts (follow-up PR). The shape `{ default, languages }` is unchanged.
+
 ## Problem
 
 `voice.tts` in settings.json is `{ uk, en, ru }`: three voices, one per reply language, always all

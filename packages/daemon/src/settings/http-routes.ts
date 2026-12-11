@@ -25,6 +25,7 @@ import { settingsToEnv, type LayerResult } from "./env-layer.js";
 import type { SettingsStore } from "./store.js";
 import type { VoiceModelLibrary } from "./voice-models.js";
 import { listLocalModels, type FetchFn } from "./local-models.js";
+import type { TimedEntry } from "../turn-trace.js";
 
 export type KeyState = "present" | "missing" | "denied" | "unavailable";
 
@@ -48,6 +49,12 @@ export interface SettingsHttpDeps {
   onKeyStored?: () => void;
   /** Voice model library (installed state, downloads). Absent: the routes answer 404. */
   voiceModels?: VoiceModelLibrary;
+  /** The agent and brain model answering now ("mock": the offline test agent, brain null). */
+  whoAnswers?: () => { agent: string; brain: string | null };
+  /** The last turns: which model heard, answered and spoke each (no content). */
+  recentTurns?: () => readonly TimedEntry[];
+  /** Voice as running (the environment can turn it on over the saved setting). */
+  voiceEnabled?: () => boolean;
   /** fetch for GET /settings/local-models (loopback endpoints only); tests inject one. */
   localFetch?: FetchFn;
 }
@@ -63,9 +70,19 @@ const KEY_PATH = "/settings/key";
 const MODELS_PATH = "/settings/voice-models";
 const DOWNLOAD_PATH = "/settings/voice-models/download";
 const LOCAL_MODELS_PATH = "/settings/local-models";
+const REMOVE_PATH = "/settings/voice-models/remove";
+const TURNS_PATH = "/settings/turns";
 
 export function isSettingsPath(pathname: string): boolean {
-  return pathname === "/settings" || pathname === KEY_PATH || pathname === MODELS_PATH || pathname === DOWNLOAD_PATH || pathname === LOCAL_MODELS_PATH;
+  return (
+    pathname === "/settings" ||
+    pathname === KEY_PATH ||
+    pathname === MODELS_PATH ||
+    pathname === DOWNLOAD_PATH ||
+    pathname === REMOVE_PATH ||
+    pathname === LOCAL_MODELS_PATH ||
+    pathname === TURNS_PATH
+  );
 }
 
 export async function handleSettingsHttp(req: Request, port: number, deps: SettingsHttpDeps): Promise<Response> {
@@ -94,7 +111,8 @@ export async function handleSettingsHttp(req: Request, port: number, deps: Setti
   const res =
     path === KEY_PATH ? await keyRoute(req, deps)
     : path === LOCAL_MODELS_PATH ? await localModelsRoute(req, url, deps)
-    : path === MODELS_PATH || path === DOWNLOAD_PATH ? await voiceModelsRoute(req, path, deps)
+    : path === MODELS_PATH || path === DOWNLOAD_PATH || path === REMOVE_PATH ? await voiceModelsRoute(req, path, deps)
+    : path === TURNS_PATH ? turnsRoute(req, deps)
     : await route(req, deps);
   for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
   return res;
@@ -192,6 +210,19 @@ async function voiceModelsRoute(req: Request, path: string, deps: SettingsHttpDe
     return Response.json(voiceModelsView(lib, deps.settings.get()));
   }
   if (req.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405 });
+  if (path === REMOVE_PATH) {
+    const read = await readJson(req);
+    if (!read.ok) return read.res;
+    const b = read.body;
+    const model = typeof b === "object" && b !== null ? (b as Record<string, unknown>)["model"] : undefined;
+    if (typeof model !== "string") return Response.json({ error: "unknown_model", detail: "unknown voice model" }, { status: 400 });
+    const r = lib.remove(model, voiceModelsInUse(deps.settings.get()));
+    if (!r.ok) {
+      const status = r.error === "unknown_model" ? 400 : 409;
+      return Response.json({ error: r.error, detail: REMOVE_REFUSED[r.error] }, { status });
+    }
+    return Response.json(voiceModelsView(lib, deps.settings.get()));
+  }
   if (!lib.canDownload) return Response.json({ error: "downloads_off", detail: "downloads are not available on this platform" }, { status: 409 });
   const read = await readJson(req);
   if (!read.ok) return read.res;
@@ -217,11 +248,40 @@ async function localModelsRoute(req: Request, url: URL, deps: SettingsHttpDeps):
   return Response.json(await listLocalModels(deps.settings.get(), endpoint, deps.localFetch));
 }
 
+const REMOVE_REFUSED = {
+  unknown_model: "unknown voice model",
+  in_use: "this model is in use: pick another one in Voice first",
+  busy: "this model is downloading",
+  not_removable: "this one is built in or needed by every conversation",
+} as const;
+
+/** Ids the current settings use. */
+function voiceModelsInUse(s: EngineSettings): string[] {
+  return [s.voice.stt, ...new Set(Object.values(resolveTts(s.voice.tts)))];
+}
+
+/**
+ * GET /settings/turns: who answers now and the last turns (which model heard, answered and spoke
+ * each). Cheap (no Keychain reads), so the Model screen can poll it while it is open.
+ */
+function turnsRoute(req: Request, deps: SettingsHttpDeps): Response {
+  if (!deps.tokenStore.verify(req.headers.get("authorization"))) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (req.method !== "GET") return Response.json({ error: "method_not_allowed" }, { status: 405 });
+  const v = deps.appliedSettings().voice;
+  return Response.json({
+    whoAnswers: deps.whoAnswers?.() ?? null,
+    voice: { enabled: deps.voiceEnabled?.() ?? v.enabled, stt: v.stt, tts: resolveTts(v.tts) },
+    recentTurns: deps.recentTurns?.() ?? [],
+  });
+}
+
 function voiceModelsView(lib: VoiceModelLibrary, s: EngineSettings) {
   return {
     canDownload: lib.canDownload,
     /** Ids the current settings use: the screen marks them "in use". */
-    inUse: [s.voice.stt, ...new Set(Object.values(resolveTts(s.voice.tts)))],
+    inUse: voiceModelsInUse(s),
     models: VOICE_MODELS,
     helpers: VOICE_HELPERS,
     states: lib.states(),
@@ -285,6 +345,9 @@ function view(deps: SettingsHttpDeps) {
         }),
       ),
       keys: keysFor(settings).map((k) => ({ ...k, state: deps.keyStatus(k.name) })),
+      /** Who answers right now (the brain as built) and the last turns' trace. */
+      whoAnswers: deps.whoAnswers?.() ?? null,
+      recentTurns: deps.recentTurns?.() ?? [],
     },
     /** Keys can be entered on the screen (POST /settings/key). */
     keyEntry: deps.setKey !== undefined,

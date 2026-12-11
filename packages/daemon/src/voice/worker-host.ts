@@ -43,6 +43,8 @@ export type WorkerEvent =
   | { ev: "loading"; model: string }
   | { ev: "loaded"; model: string }
   | { ev: "fatal"; message: string }
+  /** A voice failed to load and `fallback` speaks `lang` instead (or nothing, when absent). */
+  | { ev: "warning"; message: string; model?: string | undefined; lang?: string | undefined; fallback?: string | undefined }
   /** Synthetic: the process exited (crash, kill or dispose). */
   | { ev: "exited" };
 
@@ -81,6 +83,13 @@ const WorkerEventLine = z.discriminatedUnion("ev", [
   z.object({ ev: z.literal("loading"), model: z.string() }),
   z.object({ ev: z.literal("loaded"), model: z.string() }),
   z.object({ ev: z.literal("fatal"), message: z.string() }),
+  z.object({
+    ev: z.literal("warning"),
+    message: z.string().max(500),
+    model: z.string().max(100).optional(),
+    lang: z.string().max(10).optional(),
+    fallback: z.string().max(100).optional(),
+  }),
 ]);
 
 const WorkerReplyLine = z.object({

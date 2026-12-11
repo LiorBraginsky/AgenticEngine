@@ -40,6 +40,8 @@ const MAX_REMOTE_REGISTERED = 2000;
 
 /** No real token is longer; a server issuing huge "tokens" must not grow the registry without bound. */
 const MAX_REMOTE_VALUE_CHARS = 16 * 1024;
+/** Lines of one multi-line value registered on their own (a 4096-bit key block has about 50). */
+const MAX_LINES_PER_VALUE = 200;
 /** Secrets the user or this install owns: kept for the life of the process. */
 const local = new Set<string>();
 /** Values a remote server chose: bounded, and they can never push a local secret out. */
@@ -66,7 +68,9 @@ export function registerSecret(value: string | undefined | null, opts: { remote?
   const parts = scheme?.[1] ? [v, scheme[1]] : [v];
   // A value of several lines (a key block, a service-account file) is also printed line by line:
   // connector stderr is read by lines, and the inspector breaks a long string at each newline.
-  if (/[\r\n]/.test(v)) for (const line of v.split(/[\r\n]+/)) parts.push(line.trim());
+  // A bounded number of lines. (A key block's BEGIN/END lines get registered too: `redactAll`
+  // therefore removes whole key blocks before it looks for registered values.)
+  if (/[\r\n]/.test(v)) for (const raw of v.split(/[\r\n]+/, MAX_LINES_PER_VALUE)) parts.push(raw.trim());
   let added = false;
   for (const p of parts) {
     const json = JSON.stringify(p).slice(1, -1);
@@ -139,8 +143,14 @@ const KV_HEAD = `((?:${KV_NAMES})[A-Za-z0-9_-]{0,40}(?:${Q})?${GAP}[:=]${GAP}\\[
 /** A word boundary, or the spot right after an escaped \\n, \\r or \\t (a string printed inside an object or JSON). */
 const B = "(?:\\b|(?<=\\\\[nrt]))";
 
+/** A private-key block, to its END line or the end of the text. */
+const KEY_BLOCK = /-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY-----|$)/g;
+/** Where a private-key block starts and where it ends (connector stderr is read line by line). */
+export const KEY_BLOCK_BEGIN = /-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----/;
+export const KEY_BLOCK_END = /-----END [A-Z ]{0,40}PRIVATE KEY-----/;
+
 const PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY-----|$)/g, REDACTED],
+  [KEY_BLOCK, REDACTED],
   // https://user:password@host, https://token@host, redis://:password@host
   [/(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/]{1,1024}@/gi, `$1${REDACTED}@`],
   // Authorization / Cookie headers: the whole value, to the end of the line or the closing quote
@@ -194,7 +204,9 @@ export const CUT_MARK = " …[cut]";
 
 /** Every registered value and every secret-shaped part of `text` replaced; no size limit. */
 function redactAll(text: string): string {
-  let out = text;
+  // Key blocks first: the BEGIN/END lines of a registered key are registered values too, and
+  // blanking them first would hide the markers another, unregistered key block is recognised by.
+  let out = text.replace(KEY_BLOCK, REDACTED);
   for (const s of knownSorted) {
     if (out.includes(s)) out = out.split(s).join(REDACTED);
   }

@@ -514,3 +514,15 @@ test("stderrLines: a registered value of several lines is redacted line by line"
   l.push("config:\n  " + lines.join("\r\n  ") + "\nend\n");
   expect(got.map((line) => line.trimEnd())).toEqual(["config:", "  [redacted]", "  [redacted]", "  [redacted]", "end"]);
 });
+
+test("stderrLines: the body of a private-key block printed over several lines is not logged", () => {
+  const body = ["Zx9".repeat(21), "Yw8".repeat(21), "Vu7".repeat(10)];
+  const got: string[] = [];
+  const l = stderrLines((line) => got.push(line));
+  l.push(["loading key", pemLine("BEGIN"), ...body, pemLine("END"), "key loaded", ""].join("\n"));
+  expect(got).toEqual(["loading key", "[redacted]", "key loaded"]);
+  // a block that never ends stops hiding lines after a bounded number of them
+  const endless = stderrLines((line) => got.push(line));
+  endless.push(pemLine("BEGIN") + "\n" + "filler line\n".repeat(400) + "visible again\n");
+  expect(got.at(-1)).toBe("visible again");
+});

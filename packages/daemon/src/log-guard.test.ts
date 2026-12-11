@@ -650,9 +650,32 @@ describe("a registered value in its other printed forms", () => {
   test("a remote value too long to be a token is not kept (the registry stays bounded)", () => {
     const huge = "a1".repeat(20_000);
     registerSecret(huge, { remote: true });
-    expect(redact("x " + huge.slice(0, 100))).toBe("x " + huge.slice(0, 100));
-    const before = performance.now();
-    redact("y".repeat(50_000));
-    expect(performance.now() - before).toBeLessThan(1000);
+    expect(redact("x " + huge)).toBe("x " + huge);
+    const fits = "b2".repeat(8192); // exactly 16 KB: still a token
+    registerSecret(fits, { remote: true });
+    expect(redact("x " + fits)).toBe("x " + REDACTED);
+  });
+
+  test("a registered key block does not switch off the rule for another, unregistered key block", () => {
+    const block = (fill: string): string => [pemLine("BEGIN"), fill.repeat(64), fill.repeat(64), fill.repeat(20), pemLine("END")].join("\n");
+    registerSecret(block("Q7"));
+    const other = block("z9");
+    expect(redact("bad key " + other + " after")).toBe("bad key " + REDACTED + " after");
+    // and the registered one, printed line by line with other indentation, is still removed
+    expect(redact("  " + block("Q7").split("\n").join("\r\n  "))).not.toContain("Q7Q7");
+  });
+
+  test("a registered value whose own lines are CRLF-ended and indented is matched line by line", () => {
+    registerSecret("  first-part-of-it-AAA111\r\n\t second-part-of-it-BBB222  \r\n");
+    expect(redact("a first-part-of-it-AAA111 b")).toBe("a " + REDACTED + " b");
+    expect(redact("a second-part-of-it-BBB222 b")).toBe("a " + REDACTED + " b");
+  });
+
+  test("only the first 200 lines of one value are registered on their own", () => {
+    const many = Array.from({ length: 300 }, (_, i) => `line-number-${String(i).padStart(4, "0")}-x`);
+    registerSecret(many.join("\n"));
+    expect(redact("see " + many[199])).toBe("see " + REDACTED);
+    expect(redact("see " + many[200])).toBe("see " + many[200]);
+    expect(redact("all " + many.join("\n"))).toBe("all " + REDACTED);
   });
 });

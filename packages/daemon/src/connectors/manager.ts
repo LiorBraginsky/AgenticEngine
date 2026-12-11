@@ -28,7 +28,7 @@ import { z } from "zod";
 import { parseBaseUrl } from "../models/config.js";
 import { ConnectorOAuthProvider, OAUTH_CALLBACK_PATH, PendingOAuthFlows, backgroundAuthProvider } from "./oauth.js";
 import { oauthAccount } from "./secrets.js";
-import { CUT_MARK, MAX_LINE_CHARS, readAhead, redact } from "../log-guard.js";
+import { CUT_MARK, KEY_BLOCK_BEGIN, KEY_BLOCK_END, MAX_LINE_CHARS, readAhead, redact } from "../log-guard.js";
 import { PendingApprovals, type PendingApproval } from "./approvals.js";
 import type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
 import type { ConnectorStore } from "./store.js";
@@ -182,6 +182,8 @@ export function shortReason(err: unknown): string {
 }
 
 const STDERR_LINE_MAX = 2000;
+/** A 16384-bit key block has about 200 lines; past this the block is taken as never ending. */
+const KEY_BLOCK_MAX_LINES = 400;
 
 /**
  * Splits a child's stderr into whole lines before they are logged, so a secret cut in two by a
@@ -193,7 +195,15 @@ export function stderrLines(log: (line: string) => void): { push(chunk: string |
   const utf8 = new TextDecoder();
   /** After an endless line was cut: everything up to the next line break is dropped. */
   let skipLine = false;
+  /** Lines left to drop inside a private-key block whose BEGIN line was seen (bounded: a block that never ends). */
+  let keyBlockLines = 0;
   const emit = (line: string): void => {
+    if (keyBlockLines > 0) {
+      // The body of a key block arrives as lines of its own: none of them is logged.
+      keyBlockLines = KEY_BLOCK_END.test(line) ? 0 : keyBlockLines - 1;
+      return;
+    }
+    if (KEY_BLOCK_BEGIN.test(line) && !KEY_BLOCK_END.test(line)) keyBlockLines = KEY_BLOCK_MAX_LINES;
     if (line.trim()) log(redact(line).slice(0, STDERR_LINE_MAX));
   };
   return {

@@ -185,7 +185,7 @@ test("preflight from the overlay origin → 204 with PUT allowed", async () => {
   expect(res.headers.get("access-control-allow-origin")).toBe("tauri://localhost");
 });
 
-test("a route that throws: the caller gets a fixed 500, the error goes to the log redacted", async () => {
+test("a route that throws: the caller gets a fixed 500 and the error is logged through console", async () => {
   const lines: string[] = [];
   const spy = spyOn(console, "error").mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(" ")));
   failKeyStatus = true;

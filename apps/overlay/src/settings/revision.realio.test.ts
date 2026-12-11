@@ -7,7 +7,6 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TokenStore } from "../../../../packages/daemon/src/memory/token-store.js";
 import { writeEnginePill } from "../appearance/engine.js";
 import { writeEngineUsage } from "../onboarding/usage.js";
 import { writeEnginePresence } from "../presence/engine-sync.js";
@@ -17,7 +16,17 @@ import type { EngineSettings } from "./types.js";
 
 let dataDir: string;
 let prevDataDir: string | undefined;
-let daemon: ReturnType<typeof import("../../../../packages/daemon/src/index.js").startDaemon>;
+/**
+ * The daemon is loaded by a computed path, so the overlay's DOM-typed typecheck (which covers
+ * this folder's tests) does not follow the import into the daemon's Bun-typed sources.
+ */
+interface RunningDaemon { port: number; stop(force: boolean): Promise<void> }
+interface DaemonModule {
+  startDaemon(port: number, a: undefined, b: undefined, c: null, opts: { env: Record<string, string | undefined>; keyStatus: () => "missing" }): RunningDaemon;
+}
+interface TokenModule { TokenStore: new (dataDir: string) => { token(): string } }
+const DAEMON_SRC = ["..", "..", "..", "..", "packages", "daemon", "src"].join("/");
+let daemon: RunningDaemon;
 let token: string;
 let root: HTMLElement | null = null;
 
@@ -25,7 +34,8 @@ beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "settings-rev-overlay-"));
   prevDataDir = process.env.AGENTIC_DATA_DIR;
   process.env.AGENTIC_DATA_DIR = dataDir;
-  const { startDaemon } = await import("../../../../packages/daemon/src/index.js");
+  const { startDaemon } = (await import(`${DAEMON_SRC}/index.js`)) as DaemonModule;
+  const { TokenStore } = (await import(`${DAEMON_SRC}/memory/token-store.js`)) as TokenModule;
   daemon = startDaemon(0, undefined, undefined, null, {
     env: { ...process.env, LLM_PROVIDER: "mock", EMBEDDING_PROVIDER: "none" },
     keyStatus: () => "missing",

@@ -526,7 +526,7 @@ test("when every try is refused the edit stays in the form, nothing is overwritt
   await s.c.load();
   change(s.root, "replyLanguage", "uk");
   let n = 0;
-  e.hooks.beforePut = () => e.set({ ...e.get(), presence: { ...e.get().presence, character: n++ % 2 === 0 ? "sage" : "ember" } });
+  e.hooks.beforePut = () => e.set({ ...e.get(), presence: { ...e.get().presence, character: n++ % 2 === 0 ? "bit" : "ember" } });
   await s.c.flush();
   expect(e.puts.map((p) => p.status)).toEqual([412, 412, 412]);
   expect(e.get().voice.replyLanguage).toBe("auto");
@@ -537,5 +537,5 @@ test("when every try is refused the edit stays in the form, nothing is overwritt
   e.hooks.beforePut = undefined;
   await s.c.load(); // the window regains focus: the pending edit goes out
   expect(e.get().voice.replyLanguage).toBe("uk");
-  expect(e.get().presence.character).toBe("sage"); // the other writer's last value, untouched
+  expect(e.get().presence.character).toBe("bit"); // the other writer's last value, untouched
 });

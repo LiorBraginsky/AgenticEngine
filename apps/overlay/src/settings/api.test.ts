@@ -113,7 +113,7 @@ test("updateSettings: null from change writes nothing; also when the conflict al
 test("updateSettings gives up after MAX_WRITES refused writes and reports the conflict", async () => {
   const e = revisioned();
   let n = 0;
-  e.hooks.beforePut = () => e.set({ ...e.get(), presence: { mode: "orb", character: n++ % 2 === 0 ? "sage" : "ember" } });
+  e.hooks.beforePut = () => e.set({ ...e.get(), presence: { mode: "orb", character: n++ % 2 === 0 ? "bit" : "ember" } });
   const r = await updateSettings(deps(e.fetchFn), (v) => ({ ...v.settings, voice: { ...v.settings.voice, replyLanguage: "uk" } }));
   expect(r.kind).toBe("conflict");
   expect(e.puts).toHaveLength(MAX_WRITES);

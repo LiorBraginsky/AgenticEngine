@@ -151,7 +151,7 @@ async function runProfile(name: string): Promise<{ stt: string; tts: Record<Lang
     } catch (err) {
       check("voice", "voice starts and listens", false, `${String(err)}\n${rec.timeline()}`);
       await e.shot(main, `${name}-voice-start-failed`);
-      return { stt, tts, captured };
+      return { stt, tts, captured, skipped: true };
     }
     check("voice", "voice starts and listens", true, `${((Date.now() - t0) / 1000).toFixed(1)} s from hotkey (states: ${rec.states().join(" → ")})`);
     check("voice", "the pill is shown", (await main.evaluate(() => (globalThis as unknown as { document: { documentElement: { dataset: Record<string, string | undefined> } } }).document.documentElement.dataset["layout"])) === "pill");
@@ -266,7 +266,9 @@ async function roundTrip(stt: string, tts: Record<Lang, string>, captured: Captu
   let w: VoiceWorker | undefined;
   try {
     w = await VoiceWorker.start(NO_DOWNLOADS);
-    const { degraded } = await w.load(stt, tts);
+    // Only the languages under test: a voice for another language may not be on disk (offline).
+    const only = Object.fromEntries((["uk", "en", "ru"] as Lang[]).map((l) => [l, LANGS.includes(l) ? tts[l] : "macos-say"])) as Record<Lang, string>;
+    const { degraded } = await w.load(stt, only);
     check("voices", "every chosen voice loads (no macOS say fallback)", !degraded && w.warnings.length === 0, w.warnings.join("; "));
     for (const c of captured) {
       if (c.pcm24k.length === 0) { check(`turn ${c.lang}`, "reply audio understood again", false, "no audio was received"); continue; }
@@ -315,7 +317,7 @@ function writeReport(): number {
     "",
     "| | Profile | Area | Check | Detail |",
     "| --- | --- | --- | --- | --- |",
-    ...steps.map((s) => `| ${s.status} | ${s.profile} | ${s.group} | ${s.name} | ${s.detail.split("\n")[0]!.replace(/\|/g, "\\|").slice(0, 200)} |`),
+    ...steps.map((s) => `| ${s.status} | ${s.profile} | ${s.group} | ${s.name} | ${mdCell(s.detail.split("\n")[0]!).slice(0, 200)} |`),
     "",
     "Files here: `*-reply.wav` (what the Engine said), `*-voice-sample.wav` (each voice on a fixed sentence), screenshots, `*-timeline.txt` (frame order, no content), `*-daemon.log`.",
     "This folder stays on your Mac (git-ignored). It holds transcripts and replies of test phrases only.",
@@ -324,6 +326,10 @@ function writeReport(): number {
   writeFileSync(join(OUT, "report.json"), JSON.stringify({ stamp: STAMP, commit: gitHead(), steps }, null, 2));
   console.log(`\n${fails.length === 0 ? "\x1b[32mALL PASS\x1b[0m" : `\x1b[31m${fails.length} FAIL\x1b[0m`}  report: ${join(OUT, "report.md")}`);
   return fails.length === 0 ? 0 : 1;
+}
+/** Text safe inside a Markdown table cell: backslashes first, then pipes and HTML brackets. */
+function mdCell(s: string): string {
+  return s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 function gitHead(): string {
   const r = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], { cwd: REPO_ROOT, stdout: "pipe" });

@@ -85,7 +85,55 @@ jobs:
           curl -sSfL -o gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  gitleaks.tgz" | sha256sum -c -
           tar xzf gitleaks.tgz gitleaks
-      - name: Scan full git history
+      # The required check scans what THIS change brings in, commit by commit (a secret added
+      # in one commit and removed in the next is still caught):
+      #   - pull request: every commit of the PR (base..head);
+      #   - push to main / manual run: the full history of the checked-out branch.
+      # It does not walk other branches: before, one stray branch with a key-shaped test
+      # fixture turned this check red on every PR. Other branches are still scanned by the
+      # "Secret scan (all branches)" job below (on every push to main), not a required check.
+      - name: Scan this change (PR commits, or full history of main)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            range="${BASE_SHA}..${HEAD_SHA}"
+            # Fail closed: an unresolvable range must not pass as "0 commits, no leaks".
+            git rev-parse --verify --quiet "${BASE_SHA}^{commit}" >/dev/null
+            git rev-parse --verify --quiet "${HEAD_SHA}^{commit}" >/dev/null
+            count="$(git rev-list --count "$range")"
+            echo "Scanning $count PR commit(s): $range"
+            [ "$count" -gt 0 ]
+          else
+            range="HEAD"
+          fi
+          ./gitleaks git --redact --no-banner --verbose --log-opts="--full-history $range" .
+
+  secrets-all-branches:
+    name: Secret scan (all branches)
+    # Same scan as before (every branch and tag), kept so nothing is scanned less than it was.
+    # Not a required check: a finding on some other branch shows here and must be cleaned up
+    # (replace and delete that branch), but it no longer blocks unrelated PRs. Runs on every
+    # push to main and on manual runs, not on PRs, so a PR shows only its own result.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks (checksum-verified)
+        run: |
+          curl -sSfL -o gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tgz" | sha256sum -c -
+          tar xzf gitleaks.tgz gitleaks
+      - name: Scan every branch and tag
         run: ./gitleaks git --redact --no-banner --verbose .
 
   rust:

@@ -520,7 +520,7 @@ test("stderrLines: the body of a private-key block printed over several lines is
   const got: string[] = [];
   const l = stderrLines((line) => got.push(line));
   l.push(["loading key", pemLine("BEGIN"), ...body, pemLine("END"), "key loaded", ""].join("\n"));
-  expect(got).toEqual(["loading key", "[redacted]", "key loaded"]);
+  expect(got).toEqual(["loading key", "[redacted]", "[4 lines after a key block marker not logged]", "key loaded"]);
   // a block that never ends stops hiding lines after a bounded number of them
   const endless = stderrLines((line) => got.push(line));
   endless.push(pemLine("BEGIN") + "\n" + "filler line\n".repeat(400) + "visible again\n");
@@ -555,4 +555,12 @@ test("stderrLines: after an endless line was flushed, the rest of that line is n
   expect(got).toHaveLength(2);
   expect(got[1]).toBe("next line");
   expect(got.join("\n")).not.toContain("R".repeat(20));
+});
+
+test("stderrLines: an END line that opens the next key block keeps hiding", () => {
+  const got: string[] = [];
+  const l = stderrLines((line) => got.push(line));
+  l.push([pemLine("BEGIN"), "Aa1".repeat(21), pemLine("END") + " " + pemLine("BEGIN"), "Bb2".repeat(21), pemLine("END"), "after", ""].join("\n"));
+  expect(got.join("\n")).not.toContain("Bb2Bb2");
+  expect(got.at(-1)).toBe("after");
 });

@@ -69,14 +69,8 @@ export function registerSecret(value: string | undefined | null, opts: { remote?
   const parts = scheme?.[1] ? [v, scheme[1]] : [v];
   // A value of several lines (a key block, a service-account file) is also printed line by line:
   // connector stderr is read by lines, and the inspector breaks a long string at each newline.
-  // A bounded number of lines, and never a key block's BEGIN/END line alone: every key block
-  // has the same ones, and blanking them would hide another, unregistered block from its rule.
-  if (/[\r\n]/.test(v)) {
-    for (const raw of v.split(/[\r\n]+/, MAX_LINES_PER_VALUE)) {
-      const line = raw.trim();
-      if (!KEY_BLOCK_MARKER_LINE.test(line)) parts.push(line);
-    }
-  }
+  // A bounded number of lines.
+  if (/[\r\n]/.test(v)) for (const raw of v.split(/[\r\n]+/, MAX_LINES_PER_VALUE)) parts.push(raw.trim());
   let added = false;
   for (const p of parts) {
     const json = JSON.stringify(p).slice(1, -1);
@@ -141,82 +135,108 @@ const Q = `\\\\{0,6}["']`;
 const KV_HEAD = `((?:${KV_NAMES})[A-Za-z0-9_-]{0,40}(?:${Q})?${GAP}[:=]${GAP}\\[?${GAP}`;
 
 /**
- * Order matters: whole blocks first, then headers and schemes, then token shapes, then
- * name=value pairs. Every pattern is linear on a long line: every repeat that sits in front of
+ * Each pattern is matched against the original text, on its own (see `redactAll`): what a
+ * pattern's capture groups hold is kept (they all sit at the start of the match: a name, a
+ * scheme, a separator), the rest of the match is removed. Every pattern is linear on a long line: every repeat that sits in front of
  * something that can fail is bounded, and no two repeats of the same class sit next to each
  * other (the 64 KB cap in `redact` is the second guard).
  */
 /** A word boundary, or the spot right after an escaped \\n, \\r or \\t (a string printed inside an object or JSON). */
 const B = "(?:\\b|(?<=\\\\[nrt]))";
 
-/** A line that is only a key block's BEGIN or END marker. */
-const KEY_BLOCK_MARKER_LINE = /^-----(?:BEGIN|END) [A-Z ]{0,40}PRIVATE KEY-----$/;
 /** Where a private-key block starts and where it ends (connector stderr is read line by line). */
 export const KEY_BLOCK_BEGIN = /-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----/;
 export const KEY_BLOCK_END = /-----END [A-Z ]{0,40}PRIVATE KEY-----/;
 
-const PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY-----|$)/g, REDACTED],
+const PATTERNS: readonly RegExp[] = [
+  /-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY-----|$)/g,
   // https://user:password@host, https://token@host, redis://:password@host
-  [/(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/]{1,1024}@/gi, `$1${REDACTED}@`],
+  /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/]{1,1024}(?=@)/gi,
   // Authorization / Cookie headers: the whole value, to the end of the line or the closing quote
-  [
-    new RegExp(
-      `\\b((?:proxy-)?authorization|(?:set-)?cookie)(\\\\?["']?${GAP}[:=]${GAP}\\[?${GAP}\\\\?["']?)${DONE}((?:Bearer|Basic)[ \\t]{1,4})?[^"'\\\\\\n]{4,}`,
-      "gi",
-    ),
-    `$1$2$3${REDACTED}`,
-  ],
-  [new RegExp(`${B}(Bearer)[ \\t]{1,8}[A-Za-z0-9._~+/=-]{8,}`, "gi"), `$1 ${REDACTED}`],
+  new RegExp(
+    `\\b((?:proxy-)?authorization|(?:set-)?cookie)(\\\\?["']?${GAP}[:=]${GAP}\\[?${GAP}\\\\?["']?)${DONE}((?:Bearer|Basic)[ \\t]{1,4})?[^"'\\\\\\n]{4,}`,
+    "gi",
+  ),
+  new RegExp(`${B}(Bearer[ \\t]{1,8})[A-Za-z0-9._~+/=-]{8,}`, "gi"),
   // Basic credentials are base64: ask for a digit, "+", "/" or "=" so "Basic authentication" stays readable
-  [new RegExp(`${B}(Basic)[ \\t]{1,8}(?=[A-Za-z0-9+/]{0,512}[0-9+/=])[A-Za-z0-9+/=]{8,}`, "gi"), `$1 ${REDACTED}`],
+  new RegExp(`${B}(Basic[ \\t]{1,8})(?=[A-Za-z0-9+/]{0,512}[0-9+/=])[A-Za-z0-9+/=]{8,}`, "gi"),
   // Anthropic, OpenAI and look-alikes; Stripe
-  [new RegExp(`${B}sk-[A-Za-z0-9_-]{16,}`, "g"), REDACTED],
-  [new RegExp(`${B}[sr]k_(?:live|test)_[A-Za-z0-9]{16,}`, "g"), REDACTED],
-  [new RegExp(`${B}whsec_[A-Za-z0-9+/=]{20,}`, "g"), REDACTED],
+  new RegExp(`${B}sk-[A-Za-z0-9_-]{16,}`, "g"),
+  new RegExp(`${B}[sr]k_(?:live|test)_[A-Za-z0-9]{16,}`, "g"),
+  new RegExp(`${B}whsec_[A-Za-z0-9+/=]{20,}`, "g"),
   // GitHub, GitLab, npm
-  [new RegExp(`${B}(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`, "g"), REDACTED],
-  [new RegExp(`${B}glpat-[A-Za-z0-9_-]{20,}`, "g"), REDACTED],
-  [new RegExp(`${B}npm_[A-Za-z0-9]{30,}`, "g"), REDACTED],
+  new RegExp(`${B}(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`, "g"),
+  new RegExp(`${B}glpat-[A-Za-z0-9_-]{20,}`, "g"),
+  new RegExp(`${B}npm_[A-Za-z0-9]{30,}`, "g"),
   // Slack
-  [new RegExp(`${B}x(?:ox[abeprs]|app)-[A-Za-z0-9-]{10,}`, "g"), REDACTED],
+  new RegExp(`${B}x(?:ox[abeprs]|app)-[A-Za-z0-9-]{10,}`, "g"),
   // Google API key and OAuth access token
-  [new RegExp(`${B}AIza[0-9A-Za-z_-]{30,}`, "g"), REDACTED],
-  [new RegExp(`${B}ya29\\.[A-Za-z0-9._-]{20,}`, "g"), REDACTED],
+  new RegExp(`${B}AIza[0-9A-Za-z_-]{30,}`, "g"),
+  new RegExp(`${B}ya29\\.[A-Za-z0-9._-]{20,}`, "g"),
   // Hugging Face, Notion
-  [new RegExp(`${B}hf_[A-Za-z0-9]{20,}`, "g"), REDACTED],
-  [new RegExp(`${B}(?:ntn_[A-Za-z0-9]{20,}|secret_[A-Za-z0-9]{32,})`, "g"), REDACTED],
+  new RegExp(`${B}hf_[A-Za-z0-9]{20,}`, "g"),
+  new RegExp(`${B}(?:ntn_[A-Za-z0-9]{20,}|secret_[A-Za-z0-9]{32,})`, "g"),
   // AWS access key id
-  [new RegExp(`${B}(?:AKIA|ASIA)[A-Z0-9]{16}\\b`, "g"), REDACTED],
+  new RegExp(`${B}(?:AKIA|ASIA)[A-Z0-9]{16}\\b`, "g"),
   // JWT
   // (the first part is bounded: "-" is both in the class and a word boundary, so an unbounded
   // one made every "eyJ" in a long run a start that scans to the end of the run)
-  [new RegExp(`${B}eyJ[A-Za-z0-9_-]{8,1024}\\.[A-Za-z0-9_-]{8,}(?:\\.[A-Za-z0-9_-]*)?`, "g"), REDACTED],
+  new RegExp(`${B}eyJ[A-Za-z0-9_-]{8,1024}\\.[A-Za-z0-9_-]{8,}(?:\\.[A-Za-z0-9_-]*)?`, "g"),
   // Query-string credentials whose names are too ordinary to match outside a URL
-  [/([?&](?:code|sig|key|state)=)[^\s&#"']{6,}/gi, `$1${REDACTED}`],
+  /([?&](?:code|sig|key|state)=)[^\s&#"']{6,}/gi,
   // password: "a quoted value, spaces included", \"access_token\":\"…\": to the closing quote
-  [new RegExp(`${KV_HEAD}${Q})${DONE}[^"'\\\\\\n]{6,}`, "gi"), `$1${REDACTED}`],
+  new RegExp(`${KV_HEAD}${Q})${DONE}[^"'\\\\\\n]{6,}`, "gi"),
   // token=…, AWS_SECRET_ACCESS_KEY=…, password: … (unquoted: to the next space or separator)
   // Left alone: a value already redacted, and a plain number ("input_tokens": 123456).
-  [
-    new RegExp(`${KV_HEAD})${DONE}(?!\\d+(?:\\.\\d+)?(?![^\\s"',;&\\\\\\]})]))[^\\s"',;&\\\\\\]})]{6,}`, "gi"),
-    `$1${REDACTED}`,
-  ],
+  new RegExp(`${KV_HEAD})${DONE}(?!\\d+(?:\\.\\d+)?(?![^\\s"',;&\\\\\\]})]))[^\\s"',;&\\\\\\]})]{6,}`, "gi"),
 ];
 
 /** A longer line is cut (see `redact`) with this marker. */
 export const MAX_LINE_CHARS = 64 * 1024;
 export const CUT_MARK = " …[cut]";
 
-/** Every registered value and every secret-shaped part of `text` replaced; no size limit. */
+/**
+ * Every registered value and every secret-shaped part of `text` replaced; no size limit.
+ *
+ * Both layers read the ORIGINAL text and only mark what to remove; the marks are merged at the
+ * end. So neither layer can hide from the other what it needs to see: a registered value that
+ * happens to be a rule's anchor (a connector env value "password", a key block's BEGIN line)
+ * does not switch that rule off, and a rule that fires inside a registered value does not keep
+ * the rest of the value from matching whole.
+ */
 function redactAll(text: string): string {
-  // Registered values first: a value that contains a key block must still match whole.
-  let out = text;
+  /** [start, end) of everything to remove. */
+  const spans: Array<[number, number]> = [];
   for (const s of knownSorted) {
-    if (out.includes(s)) out = out.split(s).join(REDACTED);
+    for (let at = text.indexOf(s); at >= 0; at = text.indexOf(s, at + 1)) spans.push([at, at + s.length]);
   }
-  for (const [re, to] of PATTERNS) out = out.replace(re, to);
-  return out;
+  for (const re of PATTERNS) {
+    for (const m of text.matchAll(re)) {
+      let kept = 0;
+      for (let g = 1; g < m.length; g++) kept += m[g]?.length ?? 0;
+      if (kept < m[0].length) spans.push([m.index + kept, m.index + m[0].length]);
+    }
+  }
+  if (spans.length === 0) return text;
+  spans.sort((a, b) => a[0] - b[0]);
+  // Overlapping and touching marks become one removal.
+  let out = "";
+  let pos = 0; // everything before `pos` is written
+  let from = -1; // the removal being collected: [from, to)
+  let to = -1;
+  for (const [start, end] of spans) {
+    if (from >= 0 && start <= to) {
+      if (end > to) to = end;
+      continue;
+    }
+    if (from >= 0) {
+      out += text.slice(pos, from) + REDACTED;
+      pos = to;
+    }
+    from = start;
+    to = end;
+  }
+  return out + text.slice(pos, from) + REDACTED + text.slice(to);
 }
 
 /** How far past a cut the text is read to see whether the cut went through a secret. */
@@ -238,7 +258,7 @@ export function readAhead(): number {
  * a value whose first digits alone look like a plain number), the wider reading replaces it and
  * the two results part ways right there. The limit is on what is read; "[redacted]" in place of
  * shorter values can make the result a little longer.
- * Not covered: a shape token longer than the read-ahead (4 KB) whose end is needed to recognise
+ * Not covered: a shape token longer than the read-ahead (4 KB or more) whose end is needed to recognise
  * it, and a registered value longer than 256 KB.
  */
 export function redact(text: string, maxChars: number = MAX_LINE_CHARS): string {
@@ -285,6 +305,8 @@ export class LogCap {
       // lstat: a link put where the log should be is left alone, never followed.
       const st = lstatSync(this.file, { throwIfNoEntry: false });
       if (!st?.isFile() || st.size <= this.maxBytes) return;
+      // With our open handle: nothing is copied or emptied unless the path still is that handle.
+      if (this.fd !== undefined && !fdIsFile(this.fd, this.file)) return;
       try {
         // Remove first and create exclusively: a link at <file>.1 is replaced, not written through.
         rmSync(`${this.file}.1`, { force: true });
@@ -296,7 +318,7 @@ export class LogCap {
       // Through the open handle when there is one: a link swapped in at the path after the
       // check above can then never be the thing that is emptied.
       if (this.fd === undefined) truncateSync(this.file, 0);
-      else if (fdIsFile(this.fd, this.file)) ftruncateSync(this.fd, 0);
+      else ftruncateSync(this.fd, 0);
     } catch {
       // The cap must never break logging; the next check tries again.
     }

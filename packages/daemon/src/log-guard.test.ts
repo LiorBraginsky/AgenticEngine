@@ -572,8 +572,13 @@ describe("LogCap", () => {
       // Someone replaces the path with another large file: it is not ours to empty.
       renameSync(file, join(d, "moved.log"));
       writeFileSync(file, "y".repeat(2000));
+      writeFileSync(join(d, "moved.log"), "z".repeat(3000)); // our handle's file grew past the cap too
+      rmSync(`${file}.1`, { force: true });
       cap.wrote(1);
       expect(statSync(file).size).toBe(2000);
+      // ...and while the path is not our handle, nothing is cut or copied at all.
+      expect(statSync(join(d, "moved.log")).size).toBe(3000);
+      expect(lstatSync(`${file}.1`, { throwIfNoEntry: false })).toBeUndefined();
     } finally {
       closeSync(fd);
     }
@@ -694,5 +699,62 @@ describe("a registered value in its other printed forms", () => {
     expect(redact("see " + many[199])).toBe("see " + REDACTED);
     expect(redact("see " + many[200])).toBe("see " + many[200]);
     expect(redact("all " + many.join("\n"))).toBe("all " + REDACTED);
+  });
+});
+
+describe("registered values and shape rules do not depend on each other's order", () => {
+  const pw = "hunter2pwQq7Qq7";
+
+  test("an ordinary connector value that is a rule's anchor does not switch the rule off", () => {
+    for (const v of ["postgres", "password", "client_secret", "X-API-Key", "Authorization", "access_token", "mongodb+srv"]) registerSecret(v);
+    for (const text of [
+      `connect ECONNREFUSED postgres://postgres:${pw}@db.internal:5432/app (password=${pw})`,
+      `client_secret=${pw}`,
+      `X-API-Key: ${pw}`,
+      `Authorization: Custom ${pw}`,
+      `{"access_token":"${pw}"}`,
+      `mongodb+srv://admin:${pw}@host.example.test/db`,
+    ]) {
+      expect(redact(text)).not.toContain(pw);
+    }
+    expect(redact(`see postgres://postgres:${pw}@db.internal:5432/app`)).toBe("see [redacted]://[redacted]@db.internal:5432/app");
+  });
+
+  test("a registered part of a token, a cookie or a header value does not leave the rest of it", () => {
+    const token = "sk-ant-test-" + "Wq5".repeat(12);
+    registerSecret(token.slice(14, 26));
+    expect(redact("key " + token + " end")).toBe("key [redacted] end");
+    registerSecret("sid=abcd1234efgh");
+    expect(redact(`Cookie: sid=abcd1234efgh; csrf=${pw}`)).not.toContain(pw);
+    registerSecret("registered-header-value-1");
+    expect(redact(`Authorization: registered-header-value-1, extra ${pw}`)).not.toContain(pw);
+    registerSecret("api_key:\nsome: yaml-value-here");
+    expect(redact(`api_key: ${pw}`)).not.toContain(pw);
+  });
+
+  test("a registered key block pasted with a quote or a name in front leaves other key blocks to their rule", () => {
+    const block = (fill: string): string => [pemLine("BEGIN"), fill.repeat(64), fill.repeat(30), pemLine("END")].join("\n");
+    registerSecret('"' + block("Q7") + '"');
+    registerSecret("KEY=" + block("R8"));
+    registerSecret("PRIVATE KEY");
+    const other = block("z9");
+    expect(redact("bad key file " + JSON.stringify({ private_key: other }))).not.toContain("z9z9");
+    expect(redact("PRIVATE_KEY=" + other)).not.toContain("z9z9");
+    expect(redact("plain\n" + other + "\nafter")).not.toContain("z9z9");
+  });
+
+  test("marks that overlap or touch become one [redacted]; text between separate marks is kept", () => {
+    registerSecret("overlap-one-AAAA");
+    registerSecret("AAAA-two-overlap");
+    expect(redact("x overlap-one-AAAA-two-overlap y")).toBe("x [redacted] y");
+    expect(redact("overlap-one-AAAA")).toBe("[redacted]");
+    expect(redact("a overlap-one-AAAA b AAAA-two-overlap c")).toBe("a [redacted] b [redacted] c");
+  });
+
+  test("a text made of one registered value repeated stays fast", () => {
+    registerSecret("abababab");
+    const started = performance.now();
+    expect(redact("ab".repeat(30_000))).toBe("[redacted]");
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

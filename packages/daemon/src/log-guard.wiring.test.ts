@@ -139,3 +139,17 @@ test("a connector's OAuth values are registered as remote ones: a value that is 
   await new ConnectorOAuthProvider("fixture", secrets, "http://127.0.0.1:7777/cb").saveTokens({ access_token: "connection-refused", token_type: "Bearer" });
   shown("connection-refused");
 });
+
+test("ChatGPT tokens are registered as remote ones: a value that is no token shape is not taken", async () => {
+  const now = 1_800_000_000_000;
+  const value = encodeRecord({ issuedClientId: "oaiapp_test", sub: "user-1", scopes: ["openid"], access: "connection-refused", accessExpiresAt: now + 3_600_000, refresh: "internal-error", savedAt: now });
+  const src = createChatGPTTokenSource({
+    item: { read: () => ({ ok: true, value }), write: () => Promise.resolve({ ok: true }) },
+    lockPath: chatgptLockPath("test", tmp()),
+    now: () => now,
+    refresh: () => Promise.reject(new Error("not expected")),
+  });
+  expect(await src()).toEqual({ ok: true, token: "connection-refused" });
+  shown("connection-refused");
+  shown("internal-error");
+});

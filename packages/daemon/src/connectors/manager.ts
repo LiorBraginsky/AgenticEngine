@@ -209,11 +209,18 @@ export function stderrLines(log: (line: string) => void): { push(chunk: string |
     const begin = lastMatch(text, KEY_BLOCK_BEGIN);
     return begin >= 0 && begin > lastMatch(text, KEY_BLOCK_END);
   };
+  /** Lines dropped since the block opened: said in the log once it ends, so nothing vanishes silently. */
+  let hidden = 0;
   const emit = (line: string): void => {
     if (keyBlockLines > 0) {
       // The body of a key block arrives as lines of its own: none of them is logged.
+      hidden++;
       if (!KEY_BLOCK_END.test(line)) keyBlockLines--;
       else keyBlockLines = opensKeyBlock(line) ? KEY_BLOCK_MAX_LINES : 0;
+      if (keyBlockLines === 0) {
+        log(`[${hidden} lines after a key block marker not logged]`);
+        hidden = 0;
+      }
       return;
     }
     if (opensKeyBlock(line)) keyBlockLines = KEY_BLOCK_MAX_LINES;

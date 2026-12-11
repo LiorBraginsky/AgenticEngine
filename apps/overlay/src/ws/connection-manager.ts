@@ -19,10 +19,10 @@ import { backoffDelayMs, DEFAULT_BACKOFF } from "./backoff.js";
  */
 export type ConnectionState = "connected" | "disconnected";
 
-/** A turn was asked for while no open socket to the Engine exists (the daemon is down or starting). */
 /** A turn started on a socket still connecting waits this long for "open", then counts as offline. */
 export const CONNECT_WAIT_MS = 3000;
 
+/** A turn was asked for while no open socket to the Engine exists (the daemon is down or starting). */
 export class NoConnectionError extends Error {
   constructor() {
     super("no connection");
@@ -75,6 +75,7 @@ export class ConnectionManager {
     this.ws = ws;
     this.opened = false;
     ws.addEventListener("open", () => {
+      if (this.ws !== ws) return; // a socket already given up on (connect wait, replaced)
       this.reconnectAttempt = 0;
       this.opened = true;
       this.onConnectionState?.("connected");
@@ -221,6 +222,8 @@ export class ConnectionManager {
           if (this.waitingOpen !== waiting) return;
           this.waitingOpen = undefined;
           ctx.failTurn(new NoConnectionError());
+          // The stuck socket goes: its close event schedules a fresh connect (backoff).
+          this.ws?.close();
         }, CONNECT_WAIT_MS);
         this.waitingOpen = waiting;
         return;

@@ -20,10 +20,15 @@ export const ProactiveActionSchema = z.union([
 export type ProactiveAction = z.infer<typeof ProactiveActionSchema>;
 
 const LABEL_MAX = 120;
-/** By code points, so an emoji at the cut is never split in half. */
+/** At most LABEL_MAX UTF-16 units (the settings cap), cut between code points so an emoji stays whole. */
 function cutLabel(s: string): string {
-  const cps = Array.from(s);
-  return cps.length > LABEL_MAX ? `${cps.slice(0, LABEL_MAX - 1).join("")}…` : s;
+  if (s.length <= LABEL_MAX) return s;
+  let out = "";
+  for (const cp of s) {
+    if (out.length + cp.length > LABEL_MAX - 1) break;
+    out += cp;
+  }
+  return `${out}…`;
 }
 
 /** What a trigger source offers. Parsed with this schema inside offer() (callers may be untrusted: POST /proactive/offer). */

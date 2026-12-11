@@ -694,7 +694,8 @@ test("ConnectionManager: a socket that never opens fails the waiting turn as off
   let caught: unknown;
   try { await p; } catch (e) { caught = e; }
   expect(caught).toBeInstanceOf(NoConnectionError);
-  fake.fire("open"); // late open: nothing is sent for the failed turn
+  expect(fake.closed).toBe(true); // the stuck socket is dropped, so a reconnect is scheduled
+  fake.fire("open"); // late open of the dropped socket: nothing is sent for the failed turn
   expect(fake.sent).toHaveLength(0);
   mgr.dismiss();
 });

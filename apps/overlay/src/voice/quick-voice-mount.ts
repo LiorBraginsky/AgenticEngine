@@ -88,6 +88,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     pill.hidden = !pillOn;
     if (pillOn) document.documentElement.dataset["layout"] = "pill";
     else delete document.documentElement.dataset["layout"];
+    if (pillOn) presence.wake(); // a hidden orb would otherwise wait out its poll before drawing
   };
 
   const run = (effect: QuickVoiceEffect): void => {

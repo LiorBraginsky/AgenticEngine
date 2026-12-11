@@ -189,11 +189,11 @@ https://claude.ai/artifact/NXwiKQ91ib3ALaNT1ahX9b (Lior picks the character styl
   asks for reduced motion). Why: Lior wants rich animation and colour changes per state
   (idle, listening, thinking, working, speaking, attention); the CSS gradient can't do that.
   No dependency, no asset. One GL context per orb; a canvas dropped by its view frees its
-  context after 2 s (onboarding re-renders steps). It draws only inside an animation frame, so
+  context after 2 s; views that re-render (onboarding steps) destroy their old presences at once. It draws only inside an animation frame, so
   a hidden window (which WebKit gives no frames, even when `document.hidden` stays false)
   draws nothing. After 8 failed GPU tries in a row (no WebGL, a rejected shader, a context
-  lost before its first frame) the presence stays on the CSS orb; showing the palette or pill
-  gives it one more try, and a new look starts over.
+  lost before its first frame) the presence stays on the CSS orb; showing the palette, the pill
+  or the widget strip gives it one more try, and a new look starts over.
 - **Voice only: the mic glyph is gone.** The pill shows no avatar and no stand-in: the sound wave
   leads while listening, hearing and speaking; three dots while thinking; other states show only
   the status line. Onboarding's "Voice only" preview shows a

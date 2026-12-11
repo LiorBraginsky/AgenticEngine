@@ -141,9 +141,13 @@ function renderPresence(): void {
   const loaderMode = currentMode === "loader";
   strip.classList.toggle("as-card", loaderMode);
   // Show or hide the strip before the update, so a waiting GPU orb sees it on screen.
+  const wasHidden = strip.hidden;
   strip.hidden = !presenceStripVisible(view, presencePref.mode === "voice-only", loaderMode);
   presence.update(view);
+  // Just shown: like the palette and pill, a GPU orb that gave up gets one more try.
+  if (wasHidden && !strip.hidden) presence.wake();
 }
+window.addEventListener("focus", () => presence.wake());
 
 function presenceEvent(event: PresenceEvent): void {
   const before = presenceModel.state;

@@ -125,8 +125,9 @@ test("a tool-capable local model: the turn's model request carries memory and En
   expect(frames.join("\n")).toContain("LOCAL_PONG");
   const sent = chats.filter((c) => c.model === TOOL_MODEL);
   expect(sent).toHaveLength(1);
-  // A tool from each plane this daemon has with no connector added: memory, Claude Code, rituals.
-  expect(sent[0]!.tools).toEqual(expect.arrayContaining(["memory_search", "memory_remember", "claude_code", "rituals_set"]));
+  // A tool from each plane every machine has with no connector added: memory and Engine tools
+  // (rituals). claude_code joins them only where the `claude` CLI is installed, so not asserted.
+  expect(sent[0]!.tools).toEqual(expect.arrayContaining(["memory_search", "memory_remember", "rituals_set"]));
   expect(shows).toEqual([TOOL_MODEL]); // asked once, not per turn
 });
 

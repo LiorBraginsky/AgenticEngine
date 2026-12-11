@@ -88,8 +88,18 @@ test("lists models by group with state, In use badge and a Download button for m
   const d = fakeDaemon({ get: () => json(200, viewWith({})) });
   mount(d.api);
   await panel!.refresh();
+  // Lior 2026-12-10, "still confusing": what Engine uses comes first; every other model waits,
+  // folded, under "Other models", with what they take on this Mac.
   const groups = [...host.querySelectorAll("h3")].map((x) => x.textContent);
-  expect(groups).toEqual(["Speech recognition", "Voices", "Always needed"]);
+  expect(groups).toEqual(["Used now", "Speech recognition", "Voices"]);
+  const used = host.querySelector(".vm-used");
+  expect([...used!.querySelectorAll("[data-model]")].map((e) => (e as HTMLElement).dataset["model"])).toEqual([
+    "parakeet-tdt-0.6b-v3-uk", "holos-uk", "kokoro-en", "qwen3-tts-ru", "silero-vad",
+  ]);
+  const other = host.querySelector<HTMLDetailsElement>("details.vm-other");
+  expect(other?.open).toBe(false);
+  expect(other?.querySelector("summary")?.textContent).toBe("Other models (3) · none on this Mac");
+  expect(other?.querySelector('[data-model="parakeet-tdt-0.6b-v3-uk"]')).toBeNull();
   expect(stateOf("parakeet-tdt-0.6b-v3-uk")).toBe("installed");
   expect(row("parakeet-tdt-0.6b-v3-uk")?.querySelector(".badge")?.textContent).toBe("In use");
   expect(stateOf("macos-say")).toBe("builtin");
@@ -240,4 +250,20 @@ test("a model the settings use but that is not on this Mac says so instead of a 
   await panel!.refresh();
   expect(row("kokoro-en")?.querySelector(".badge")?.textContent).toBe("Chosen, not downloaded");
   expect(row("holos-uk")?.querySelector(".badge")?.textContent).toBe("In use");
+});
+
+test("Other models: opens while a download in it runs, and stays open across re-renders once opened", async () => {
+  let states: Record<string, ModelState> = { "whisper-large-v3-turbo": { state: "downloading", bytes: 1 } };
+  const d = fakeDaemon({ get: () => json(200, viewWith(states)) });
+  mount(d.api);
+  await panel!.refresh();
+  const other = () => host.querySelector<HTMLDetailsElement>("details.vm-other")!;
+  expect(other().open).toBe(true);
+  states = {};
+  await panel!.refresh();
+  expect(other().open).toBe(false);
+  other().open = true;
+  other().dispatchEvent(new window.Event("toggle"));
+  await panel!.refresh();
+  expect(other().open).toBe(true);
 });

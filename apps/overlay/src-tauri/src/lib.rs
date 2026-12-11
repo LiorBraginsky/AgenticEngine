@@ -65,7 +65,7 @@ fn palette_hotkey_hides(pill: bool, visible: bool, focused: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::palette_hotkey_hides;
+    use super::{centered_in, monitor_at_cursor, palette_hotkey_hides, rect_in_points, Rect};
 
     #[test]
     fn a_focused_pill_is_expanded_not_hidden() {
@@ -78,6 +78,52 @@ mod tests {
         assert!(palette_hotkey_hides(false, true, true));
         assert!(!palette_hotkey_hides(false, true, false));
         assert!(!palette_hotkey_hides(false, false, false));
+    }
+
+    // In tao's macOS units: a 2x MacBook at 0,0 (1728×1117 pt) and a 1x monitor to its right at
+    // 1728 pt (2560×1440 pt). The same pair as the overlay's e2e and active-monitor tests.
+    fn two_monitors() -> Vec<Rect> {
+        vec![
+            rect_in_points(0.0, 0.0, 3456.0, 2234.0, 2.0),
+            rect_in_points(1728.0, 0.0, 2560.0, 1440.0, 1.0),
+        ]
+    }
+
+    #[test]
+    fn the_pointer_on_the_second_monitor_picks_it_on_a_retina_primary() {
+        // The pointer at (2500 pt, 600 pt) arrives × the primary's scale (2).
+        assert_eq!(monitor_at_cursor((5000.0, 1200.0), 2.0, &two_monitors()), Some(1));
+        // (1000 pt, 600 pt) is on the MacBook. Compared raw (2000, 1200) it would be the second.
+        assert_eq!(monitor_at_cursor((2000.0, 1200.0), 2.0, &two_monitors()), Some(0));
+        // The shared edge belongs to the monitor that starts there.
+        assert_eq!(monitor_at_cursor((3456.0, 0.0), 2.0, &two_monitors()), Some(1));
+    }
+
+    #[test]
+    fn a_pointer_on_no_monitor_or_a_zero_scale_does_not_panic() {
+        assert_eq!(monitor_at_cursor((-10.0, -10.0), 2.0, &two_monitors()), None);
+        assert_eq!(monitor_at_cursor((100.0, 100.0), 0.0, &two_monitors()), Some(0));
+        assert_eq!(rect_in_points(10.0, 20.0, 30.0, 40.0, 0.0), Rect { x: 10.0, y: 20.0, w: 30.0, h: 40.0 });
+    }
+
+    #[test]
+    fn settings_is_centred_in_the_second_monitors_work_area() {
+        // Work area of the second monitor: below its 25 pt menu bar.
+        let area = rect_in_points(1728.0, 25.0, 2560.0, 1415.0, 1.0);
+        assert_eq!(centered_in(area, 820.0, 640.0), (1728.0 + 870.0, 25.0 + 387.5));
+    }
+
+    #[test]
+    fn a_monitor_left_of_or_above_the_primary_has_a_negative_origin() {
+        let left = rect_in_points(-1920.0, -200.0, 1920.0, 1080.0, 1.0);
+        assert_eq!(monitor_at_cursor((-200.0, 100.0), 2.0, &[two_monitors()[0], left]), Some(1));
+        assert_eq!(centered_in(left, 820.0, 640.0), (-1920.0 + 550.0, -200.0 + 220.0));
+    }
+
+    #[test]
+    fn a_window_larger_than_the_area_keeps_its_top_left_on_screen() {
+        let small = Rect { x: 100.0, y: 50.0, w: 600.0, h: 400.0 };
+        assert_eq!(centered_in(small, 820.0, 640.0), (100.0, 50.0));
     }
 }
 
@@ -151,6 +197,11 @@ fn set_tray_status(app: tauri::AppHandle, status: String) {
 /// page, or a `#section` on the URL of a page being built (it may not listen yet).
 fn show_window(app: &tauri::AppHandle, label: &str, section: Option<&str>) {
     if let Some(win) = app.get_webview_window(label) {
+        // Opened from hidden: on the monitor the user works on (the pointer's). A window that is
+        // already on screen (or minimized) stays where the user left it and only comes forward.
+        if !win.is_visible().unwrap_or(true) && !win.is_minimized().unwrap_or(false) {
+            center_on_pointer_monitor(&win, true);
+        }
         let _ = win.show();
         let _ = win.unminimize();
         let _ = win.set_focus();
@@ -170,43 +221,91 @@ fn show_window(app: &tauri::AppHandle, label: &str, section: Option<&str>) {
             cfg.url = tauri::WebviewUrl::App(with_hash.into());
         }
         if let Ok(win) = WebviewWindowBuilder::from_config(app, &cfg).and_then(|b| b.build()) {
+            center_on_pointer_monitor(&win, true);
             let _ = win.show();
             let _ = win.set_focus();
         }
     }
 }
 
+/// A rectangle in points (macOS logical units): a monitor, or its work area.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Rect {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+/// A tao rectangle (points × the monitor's OWN scale) back in points.
+fn rect_in_points(x: f64, y: f64, w: f64, h: f64, scale: f64) -> Rect {
+    let s = if scale > 0.0 { scale } else { 1.0 };
+    Rect { x: x / s, y: y / s, w: w / s, h: h / s }
+}
+
+/// Which monitor holds the pointer. `cursor` is as tao reports it on macOS: points × the PRIMARY
+/// monitor's scale. `monitors` are in points. Same rule as `monitorAtCursor` in
+/// lifecycle/active-monitor.ts.
+fn monitor_at_cursor(cursor: (f64, f64), primary_scale: f64, monitors: &[Rect]) -> Option<usize> {
+    let ps = if primary_scale > 0.0 { primary_scale } else { 1.0 };
+    let (cx, cy) = (cursor.0 / ps, cursor.1 / ps);
+    monitors.iter().position(|m| cx >= m.x && cx < m.x + m.w && cy >= m.y && cy < m.y + m.h)
+}
+
+/// Top-left that centres a `w` × `h` window in `area` (all in points). A window larger than the
+/// area keeps its top-left inside it, so the title bar stays reachable.
+fn centered_in(area: Rect, w: f64, h: f64) -> (f64, f64) {
+    (area.x + ((area.w - w) / 2.0).max(0.0), area.y + ((area.h - h) / 2.0).max(0.0))
+}
+
 /// Centre a window on the monitor under the mouse pointer: the one the user works on (live
-/// test 2026-12-10: the palette only ever opened on the main monitor). Falls back to `center()`,
+/// test 2026-12-10: windows only ever opened on the main monitor). Falls back to `center()`,
 /// which uses the window's current monitor.
 ///
 /// Matched in points (tao 0.38 on macOS): the cursor comes in points × the PRIMARY monitor's scale,
 /// each monitor's rect in its points × its OWN scale, and `monitor_from_point` compares raw points,
-/// so it misses on Retina. Same rule as `monitorAtCursor` in lifecycle/active-monitor.ts.
-fn center_on_pointer_monitor(win: &tauri::WebviewWindow) {
+/// so it misses on Retina.
+///
+/// `keep_on_same_monitor`: a window that already sits on that monitor is left where it is, so
+/// Settings and Memory reopen where the user dragged them unless the pointer is on another monitor.
+fn center_on_pointer_monitor(win: &tauri::WebviewWindow, keep_on_same_monitor: bool) {
     let monitor = (|| {
         let cursor = win.cursor_position().ok()?;
         let ps = win.primary_monitor().ok().flatten().map_or(1.0, |m| m.scale_factor());
-        let (cx, cy) = (cursor.x / ps, cursor.y / ps);
-        win.available_monitors().ok()?.into_iter().find(|m| {
-            let s = m.scale_factor();
-            let (x, y) = (m.position().x as f64 / s, m.position().y as f64 / s);
-            let (w, h) = (m.size().width as f64 / s, m.size().height as f64 / s);
-            cx >= x && cx < x + w && cy >= y && cy < y + h
-        })
+        let all = win.available_monitors().ok()?;
+        let rects: Vec<Rect> = all
+            .iter()
+            .map(|m| {
+                let (p, s) = (m.position(), m.size());
+                rect_in_points(p.x as f64, p.y as f64, s.width as f64, s.height as f64, m.scale_factor())
+            })
+            .collect();
+        let i = monitor_at_cursor((cursor.x, cursor.y), ps, &rects)?;
+        all.into_iter().nth(i)
     })();
     let (Some(m), Ok(size), Ok(own_scale)) = (monitor, win.outer_size(), win.scale_factor()) else {
         let _ = win.center();
         return;
     };
+    if keep_on_same_monitor {
+        let here = win.current_monitor().ok().flatten();
+        if here.is_some_and(|c| c.position() == m.position() && c.size() == m.size()) {
+            return;
+        }
+    }
     // In logical units (macOS points): monitors with different scale factors share that space,
     // and a PhysicalPosition would be converted with the window's old monitor's scale.
-    let ms = m.scale_factor();
-    let area = m.work_area();
-    let (ax, ay) = (area.position.x as f64 / ms, area.position.y as f64 / ms);
-    let (aw, ah) = (area.size.width as f64 / ms, area.size.height as f64 / ms);
-    let (w, h) = (size.width as f64 / own_scale, size.height as f64 / own_scale);
-    let _ = win.set_position(tauri::LogicalPosition::new(ax + (aw - w) / 2.0, ay + (ah - h) / 2.0));
+    let a = m.work_area();
+    let area = rect_in_points(
+        a.position.x as f64,
+        a.position.y as f64,
+        a.size.width as f64,
+        a.size.height as f64,
+        m.scale_factor(),
+    );
+    let own = if own_scale > 0.0 { own_scale } else { 1.0 };
+    let (x, y) = centered_in(area, size.width as f64 / own, size.height as f64 / own);
+    let _ = win.set_position(tauri::LogicalPosition::new(x, y));
 }
 
 /// Open Settings or Memory from the palette. Only these two labels are accepted, so the
@@ -293,7 +392,7 @@ pub fn run() {
                                         // Re-centre only when it was hidden, so a visible
                                         // palette does not jump when it takes focus again.
                                         if !win.is_visible().unwrap_or(false) {
-                                            center_on_pointer_monitor(&win);
+                                            center_on_pointer_monitor(&win, false);
                                         }
                                         let _ = win.show();
                                         let _ = win.set_focus();

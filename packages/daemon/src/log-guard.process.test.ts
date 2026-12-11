@@ -76,7 +76,7 @@ test("a daemon.log past the cap is moved to daemon.log.1 and the daemon keeps wr
   // In place, not sparse: no hole of NUL bytes in front of the new lines, and far below the cap.
   expect(live).not.toContain("\0");
   expect(live).not.toContain("old line");
-  expect(statSync(d.log).size).toBeLessThan(65536);
+  expect(Buffer.byteLength(live)).toBeLessThan(65536);
   d.proc.kill("SIGTERM");
   expect(await d.proc.exited).toBe(0);
   expect(readFileSync(d.log, "utf8")).toContain("shutting down (SIGTERM)");

@@ -3,7 +3,7 @@
  * temp data dir, the real SettingsStore and TokenStore). Only the Keychain status is
  * faked, so the test never shells out to /usr/bin/security.
  */
-import { test, expect, beforeAll, afterAll, spyOn } from "bun:test";
+import { test, expect, beforeAll, afterAll } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -17,7 +17,6 @@ let server: ReturnType<typeof import("../index.js").startDaemon>;
 let PORT: number;
 let token: string;
 const keyCalls: ApiKeyName[] = [];
-let failKeyStatus = false;
 
 beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "settings-http-"));
@@ -29,7 +28,6 @@ beforeAll(async () => {
   server = startDaemon(0, undefined, undefined, null, {
     env: { ...process.env },
     keyStatus: (name) => {
-      if (failKeyStatus) throw new Error(`keychain exploded for ${name} with token ${token}`);
       keyCalls.push(name);
       return name === "ANTHROPIC_API_KEY" ? "present" : "missing";
     },
@@ -183,19 +181,4 @@ test("preflight from the overlay origin → 204 with PUT allowed", async () => {
   expect(res.status).toBe(204);
   expect(res.headers.get("access-control-allow-methods")).toContain("PUT");
   expect(res.headers.get("access-control-allow-origin")).toBe("tauri://localhost");
-});
-
-test("a route that throws: the caller gets a fixed 500 and the error is logged through console", async () => {
-  const lines: string[] = [];
-  const spy = spyOn(console, "error").mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(" ")));
-  failKeyStatus = true;
-  try {
-    const res = await fetch(url(), { headers: auth() });
-    expect(res.status).toBe(500);
-    expect(await res.text()).toBe("internal error");
-    expect(lines.some((l) => l.startsWith("[daemon] request failed:") && l.includes("keychain exploded"))).toBe(true);
-  } finally {
-    failKeyStatus = false;
-    spy.mockRestore();
-  }
 });

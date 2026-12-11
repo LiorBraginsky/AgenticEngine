@@ -505,6 +505,9 @@ describe("installLogGuard", () => {
   });
 });
 
+/** Size by reading, not by stat: these tests write the same path right after. */
+const size = (path: string): number => readFileSync(path).length;
+
 describe("LogCap", () => {
   test("past the cap the content moves to .1 (owner-only) and the file is emptied in place", () => {
     const file = join(tmp(), "daemon.log");
@@ -554,10 +557,10 @@ describe("LogCap", () => {
     writeFileSync(file, "x".repeat(2000));
     const cap = new LogCap(file, { maxBytes: 1000, checkEveryBytes: 1 });
     expect(() => cap.wrote(1)).not.toThrow();
-    expect(statSync(file).size).toBe(0);
+    expect(size(file)).toBe(0);
     writeFileSync(file, "y".repeat(2000));
     cap.wrote(1);
-    expect(statSync(file).size).toBe(0);
+    expect(size(file)).toBe(0);
   });
 
   test("with its open handle: only that handle is emptied, never another file put at the path", () => {
@@ -568,16 +571,16 @@ describe("LogCap", () => {
     try {
       const cap = new LogCap(file, { maxBytes: 1000, checkEveryBytes: 1, fd });
       cap.wrote(1);
-      expect(statSync(file).size).toBe(0);
+      expect(size(file)).toBe(0);
       // Someone replaces the path with another large file: it is not ours to empty.
       renameSync(file, join(d, "moved.log"));
       writeFileSync(file, "y".repeat(2000));
       writeFileSync(join(d, "moved.log"), "z".repeat(3000)); // our handle's file grew past the cap too
       rmSync(`${file}.1`, { force: true });
       cap.wrote(1);
-      expect(statSync(file).size).toBe(2000);
+      expect(size(file)).toBe(2000);
       // ...and while the path is not our handle, nothing is cut or copied at all.
-      expect(statSync(join(d, "moved.log")).size).toBe(3000);
+      expect(size(join(d, "moved.log"))).toBe(3000);
       expect(lstatSync(`${file}.1`, { throwIfNoEntry: false })).toBeUndefined();
     } finally {
       closeSync(fd);

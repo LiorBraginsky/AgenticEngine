@@ -9,12 +9,14 @@ import {
   HF_HUB_REQUIREMENT,
   hfCacheRoot,
   isInstalled,
+  newlyChosenModels,
   snapshotComplete,
   repoDir,
   uvDownloader,
   VoiceModelLibrary,
   type VoiceModelDownloader,
 } from "./voice-models.js";
+import { defaultSettings } from "./schema.js";
 
 let dir: string;
 beforeEach(() => {
@@ -247,4 +249,17 @@ test("uvDownloader: a failing exit or a missing uv rejects with a short reason",
   await expect(uvDownloader({ PATH: "/usr/bin:/bin", HOME: dir }, join(dir, "no-such-uv")).download({ repo: "o/n" })).rejects.toThrow(
     "uv is not installed",
   );
+});
+
+test("newlyChosenModels: a newly chosen model plus the helpers; nothing for an unrelated save", () => {
+  const prev = defaultSettings();
+  const same = structuredClone(prev);
+  same.voice.enabled = !prev.voice.enabled;
+  same.voice.replyLanguage = "en";
+  expect(newlyChosenModels(same, prev)).toEqual([]);
+
+  const next = structuredClone(prev);
+  next.voice.stt = "whisper-large-v3-turbo";
+  next.voice.tts.languages["ru"] = "zonos3-mini";
+  expect(newlyChosenModels(next, prev)).toEqual(["whisper-large-v3-turbo", "zonos3-mini", ...VOICE_HELPERS.map((h) => h.id)]);
 });

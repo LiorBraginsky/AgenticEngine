@@ -4,7 +4,7 @@
  *   ?view=panel&look=orb|ember|bit|voice-only&text=…&ask=1&answer=0&keys=ArrowDown,cmdk&theme=light|dark
  *   ?view=pill&look=…&state=listening|hearing|thinking|speaking|loading|muted|error&detail=…&theme=light|dark
  *   ?view=ds&theme=light|dark|system   (redesign v1 tokens + base components)
- *   ?view=widget&theme=light|dark|system&state=thinking|working|listening|speaking|attention|answer|conversation|app|approval|error|cards|onboarding-0..3
+ *   ?view=widget&theme=light|dark|system&state=thinking|working|listening|speaking|attention|answer|conversation|app|approval|error|cards|onboarding-0..4 (&lang=uk|en|ru: the language step's shown pick)
  *     (cards = answer, approval, app and error stacked, as board R-WGT; onboarding also takes &usage=keyboard|voice|both)
  */
 import { mountPresence } from "./presence/render.js";
@@ -12,6 +12,7 @@ import { BUSY_AFTER_MS, initialPresence, presenceView, reducePresence, type Pres
 import type { PresencePref } from "./presence/prefs.js";
 import { renderConversation, type Turn } from "./widgets/conversation.js";
 import { OFFLINE_TITLE, renderStatus } from "./widgets/status.js";
+import { parseVoiceLanguage } from "./onboarding/language.js";
 import { renderOnboarding } from "./onboarding/onboarding.js";
 import { parseUsage } from "./onboarding/usage.js";
 import { mountApp } from "./apps/app-host.js";
@@ -213,7 +214,13 @@ if (params.get("view") === "ds") {
       show(undefined);
       // Like the widget: the default until the Engine answers, unless &usage= asks for another.
       const usage = parseUsage(params.get("usage"));
-      renderOnboarding(content, { presence: pref, ...(usage ? { usage } : {}) }, { onDone: () => {}, onSetupThinking: () => {} });
+      // &lang= stands in for the system's language on the language step.
+      const suggestedLanguage = parseVoiceLanguage(params.get("lang"));
+      renderOnboarding(
+        content,
+        { presence: pref, ...(usage ? { usage } : {}), ...(suggestedLanguage ? { suggestedLanguage } : {}) },
+        { onDone: () => {}, onSetupThinking: () => {} },
+      );
       const steps = m === null ? 0 : Number(m[1]);
       for (let i = 0; i < steps; i++) content.querySelector<HTMLElement>(".ob-next")?.click();
     }

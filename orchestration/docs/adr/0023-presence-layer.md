@@ -44,3 +44,9 @@ The look changes only in Settings (Appearance → Presence) or in onboarding. Th
 look-switch hotkey (the palette's ⌘. and its "Change look" command were removed): Lior found a
 global look toggle too easy to hit by accident. "Switchable at any moment" now means "from
 Settings, applied at once, no restart".
+
+## Amendment 2026-12-11 (Lior)
+
+Characters are paused: Ember and Bit are removed. The looks are the orb and voice only (no avatar,
+no mic glyph). A stored "character" look reads as the orb and is saved as the orb on the next
+load. New characters come later, from a better generator.

@@ -194,3 +194,10 @@ test("settings-window save repaints without pushing back, unless a local pick is
 test("readEnginePresence ignores an unknown mode", async () => {
   expect(await readEnginePresence(fakeEngine({ mode: "hologram", character: "bit" }).api)).toBeUndefined();
 });
+
+test("an Engine on the removed character look is written over even when it reads as the same orb", async () => {
+  const { api, calls } = fakeEngine({ mode: "character", character: "ember" });
+  expect(await writeEnginePresence(api, { mode: "orb", character: "ember" })).toBe(true);
+  expect(calls.map((c) => c.method)).toEqual(["GET", "PUT"]);
+  expect((calls[1]!.body as { presence: unknown }).presence).toEqual({ mode: "orb", character: "ember" });
+});

@@ -33,7 +33,9 @@ export async function writeEnginePresence(api: SettingsApiDeps, pref: PresencePr
   const r = await loadSettings(api);
   if (r.kind !== "ok") return false;
   const current = parsePresencePrefStrict(r.view.settings.presence);
-  if (current !== undefined && samePresence(current, pref)) return true;
+  // A stored "character" (removed 2026-12-11) reads as the orb but is still written over.
+  const legacy = (r.view.settings.presence.mode as string) === "character";
+  if (current !== undefined && !legacy && samePresence(current, pref)) return true;
   const saved = await saveSettings(api, { ...r.view.settings, presence: { mode: pref.mode, character: pref.character } });
   return saved.kind === "ok";
 }

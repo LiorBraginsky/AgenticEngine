@@ -478,3 +478,13 @@ test("a rejected edit: changing the field back clears the problem; Discard throw
   await bad.c.load(); // clean again: a focus reload loads normally
   expect(bad.puts).toHaveLength(2);
 });
+
+test("an Engine still on the removed character look is moved to the orb and saved", async () => {
+  const view = sampleView();
+  view.settings.presence = { mode: "character", character: "bit" };
+  const s = setup({ view });
+  await s.c.load();
+  await settle(s.c);
+  expect(s.puts.length).toBe(1);
+  expect(s.puts[0]!.body.presence).toEqual({ mode: "orb", character: "bit" });
+});

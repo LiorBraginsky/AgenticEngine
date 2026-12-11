@@ -69,7 +69,7 @@ test("samePresence", () => {
 // ── PresenceSync ──────────────────────────────────────────────────────────
 
 const ORB: PresencePref = { mode: "orb", character: "ember" };
-const EMBER: PresencePref = { mode: "voice-only", character: "ember" };
+const EMBER: PresencePref = { mode: "orb", character: "bit" };
 const BIT: PresencePref = { mode: "voice-only", character: "bit" };
 const VOICE: PresencePref = { mode: "voice-only", character: "ember" };
 

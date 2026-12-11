@@ -93,8 +93,9 @@ export function presenceSection(view: SettingsView, draft: EngineSettings, cb: C
     const label = PRESENCE_LABELS[m];
     return label === undefined ? [] : [{ value: m, label }];
   });
-  const current = draft.presence.mode === "character" ? "orb" : draft.presence.mode;
-  const mode = select("presence-mode", options, current, (v) => cb.edit((d) => { d.presence.mode = v as PresenceMode; }));
+  // An Engine still on the old look shows it as such, so picking Orb is a real change that saves.
+  if (draft.presence.mode === "character") options.push({ value: "character", label: "Character (removed, shows as Orb)" });
+  const mode = select("presence-mode", options, draft.presence.mode, (v) => cb.edit((d) => { d.presence.mode = v as PresenceMode; }));
   return section("presence", "Presence", [field("How Engine appears", mode)]);
 }
 

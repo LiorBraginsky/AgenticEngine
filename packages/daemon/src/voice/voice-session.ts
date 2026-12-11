@@ -103,6 +103,8 @@ type SpeechJob = {
   onHeard?: ((heardAt: number | undefined) => void) | undefined;
   /** Said alone (a question): nothing may be queued into it or start over it. */
   exclusive?: boolean;
+  /** The voice's language, fixed by the caller (else the reply / session language). */
+  lang?: SpokenLang;
 };
 
 /** Options for announce (spec claude-code-voice-approvals). */
@@ -118,6 +120,12 @@ export interface AnnounceOptions {
   polite?: boolean;
   /** Refused (reason "muted") while the mic is muted: the user could not talk over it (speak first). */
   requireUnmuted?: boolean;
+  /**
+   * Voice the text in the language it is written in, not the conversation's: a speak-first
+   * sentence is a ritual's or reminder's own text (or a fixed English line), and a per-language
+   * voice (one voice per language) cannot read another language.
+   */
+  langFromText?: boolean;
 }
 
 /** announce()'s refusal reason when a polite text has to wait. */
@@ -301,6 +309,7 @@ export class VoiceSession {
       wake: undefined,
       onHeard: opts.onHeard,
       exclusive: opts.exclusive === true,
+      ...(opts.langFromText ? { lang: detectLang(sentences.join(" ")) } : {}),
     };
     this.speech = job;
     this.enqueue(job, sentences);
@@ -575,7 +584,7 @@ export class VoiceSession {
         const sentence = job.queue.shift();
         if (sentence === undefined) break; // ended and drained
         if (!lang) {
-          lang = this.replyLang !== "auto" ? this.replyLang : (this.sessionLang ?? detectLang(sentence));
+          lang = job.lang ?? (this.replyLang !== "auto" ? this.replyLang : (this.sessionLang ?? detectLang(sentence)));
           this.deps.send({ type: "speak_started", turn_id: job.turnId, lang });
           const tts = this.ttsByLang?.[lang];
           if (tts) {

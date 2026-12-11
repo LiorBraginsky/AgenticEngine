@@ -59,7 +59,9 @@ class FakeVoice implements SpeakerPort {
   accept = true;
   busy = false;
   said: { text: string; polite: boolean }[] = [];
-  announce(text: string, opts?: { polite?: boolean }): { spoken: boolean; reason?: string } {
+  langFromText: boolean[] = [];
+  announce(text: string, opts?: { polite?: boolean; langFromText?: boolean }): { spoken: boolean; reason?: string } {
+    this.langFromText.push(opts?.langFromText === true);
     if (this.busy && opts?.polite) return { spoken: false, reason: "busy" };
     if (!this.accept) return { spoken: false, reason: "no voice" };
     this.said.push({ text, polite: opts?.polite === true });
@@ -368,6 +370,11 @@ test("oneSentence: first sentence, no control characters, at most 200 characters
 });
 
 describe("the daemon's port for trigger sources", () => {
+  test("speak-first speech is voiced in the text's own language (langFromText)", async () => {
+    await offerAndPickUp();
+    expect(voice.langFromText).toEqual([true]);
+  });
+
   test("answers as soon as the card is queued; the speech still follows the cue", async () => {
     const d = await p.port.offer(offer());
     expect(d).toEqual({ delivered: "queued", reason: "speak_after_cue" });

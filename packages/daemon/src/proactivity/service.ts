@@ -60,7 +60,7 @@ interface Item extends OutboxItemView {
 export interface SpeakerPort {
   /** A voice session is open, unmuted, so the user can stop speech by talking. */
   readonly canSpeakFirst: boolean;
-  announce(text: string, opts?: { polite?: boolean; requireUnmuted?: boolean }): { spoken: boolean; reason?: string };
+  announce(text: string, opts?: { polite?: boolean; requireUnmuted?: boolean; langFromText?: boolean }): { spoken: boolean; reason?: string };
 }
 
 export interface SettingsPort {
@@ -280,7 +280,7 @@ export class Proactivity implements ProactivityPort {
     const decision = decide(await this.input(item.muteKey));
     if (item.state !== "speaking_soon") return; // dismissed / muted meanwhile
     if (decision.action !== "speak") return this.finish(item, "card", decision.reason);
-    const r = this.d.voice.announce(item.text, { polite: true, requireUnmuted: true });
+    const r = this.d.voice.announce(item.text, { polite: true, requireUnmuted: true, langFromText: true });
     if (!r.spoken) return this.finish(item, "card", "voice_open");
     this.finish(item, "spoken", "allowed");
     item.timer = this.d.setTimer(() => this.ignored(item), IGNORE_AFTER_MS);
@@ -366,7 +366,7 @@ export class Proactivity implements ProactivityPort {
         if (!item.canSay || this.p().speakFirst === "never") return { ok: false, status: 409, error: "say_off" };
         if (item.state === "spoken") return { ok: true };
         // Polite: never cut a reply Engine is saying; the user can press again.
-        const r = this.d.voice.announce(item.text, { polite: true });
+        const r = this.d.voice.announce(item.text, { polite: true, langFromText: true });
         if (!r.spoken) return { ok: false, status: 409, error: r.reason === ANNOUNCE_BUSY ? "busy" : "voice_off" };
         this.finish(item, "spoken", "said_on_request");
         item.state = "spoken";

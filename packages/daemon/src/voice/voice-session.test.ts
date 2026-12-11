@@ -560,6 +560,24 @@ describe("VoiceSession — captions for the voice pill", () => {
   });
 });
 
+describe("VoiceSession: speak-first text is voiced in its own language", () => {
+  test("langFromText: an English line in a Ukrainian conversation gets the English voice; without it, the reply language", async () => {
+    const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, replyLang: "uk" });
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "uk" }));
+    await t.flush();
+    expect(t.session.announce("1 draft is ready.", { polite: true, langFromText: true })).toEqual({ spoken: true });
+    await t.flush();
+    t.worker.finishTts();
+    await t.flush();
+    expect(t.out.filter((m) => m.type === "speak_started").map((m) => (m as { lang: string }).lang)).toEqual(["en"]);
+    expect(t.session.announce("Claude finished.")).toEqual({ spoken: true });
+    await t.flush();
+    t.worker.finishTts();
+    await t.flush();
+    expect(t.out.filter((m) => m.type === "speak_started").map((m) => (m as { lang: string }).lang)).toEqual(["en", "uk"]);
+  });
+});
+
 describe("VoiceSession: Claude Code bridge (spec claude-code-voice-bridge)", () => {
   test("announce: refused when voice is off; queued after an earlier announcement; barge-in cuts it", async () => {
     const t = setup();

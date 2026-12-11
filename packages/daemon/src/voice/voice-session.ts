@@ -20,7 +20,7 @@ import {
 import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
 import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
 import type { TraceSink } from "../turn-trace.js";
-import { activityLabel, captionText, detectLang, MAX_SPOKEN_SENTENCES, SentenceStream, speakableSentences } from "./text.js";
+import { activityLabel, captionText, detectLang, langForText, MAX_SPOKEN_SENTENCES, SentenceStream, speakableSentences } from "./text.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
 
@@ -103,8 +103,8 @@ type SpeechJob = {
   onHeard?: ((heardAt: number | undefined) => void) | undefined;
   /** Said alone (a question): nothing may be queued into it or start over it. */
   exclusive?: boolean;
-  /** The voice's language, fixed by the caller (else the reply / session language). */
-  lang?: SpokenLang;
+  /** Voice by the text's script when it differs from the conversation's (langForText). */
+  langFromText?: string;
 };
 
 /** Options for announce (spec claude-code-voice-approvals). */
@@ -289,7 +289,9 @@ export class VoiceSession {
       // A question is being asked (voice approvals): nothing else is spoken over or into it.
       return { spoken: false, reason: "Engine is asking the user a question" };
     }
-    if (!opts.exclusive && current && current.turnId.startsWith(BRIDGE_SPEECH_PREFIX) && !current.cancelled) {
+    // Queued after an earlier announcement, unless that one is voiced by its own text's language
+    // (speak first): then this text starts its own job, in its own voice.
+    if (!opts.exclusive && current && current.turnId.startsWith(BRIDGE_SPEECH_PREFIX) && !current.cancelled && current.langFromText === undefined && !opts.langFromText) {
       // Still speaking an earlier announcement: queue after it (its pump drains the queue).
       if (current.queue.length >= MAX_QUEUED_ANNOUNCE_SENTENCES) return { spoken: false, reason: "Engine is still speaking; too much queued" };
       current.queue.push(...sentences);
@@ -309,7 +311,7 @@ export class VoiceSession {
       wake: undefined,
       onHeard: opts.onHeard,
       exclusive: opts.exclusive === true,
-      ...(opts.langFromText ? { lang: detectLang(sentences.join(" ")) } : {}),
+      ...(opts.langFromText ? { langFromText: sentences.join(" ") } : {}),
     };
     this.speech = job;
     this.enqueue(job, sentences);
@@ -584,7 +586,8 @@ export class VoiceSession {
         const sentence = job.queue.shift();
         if (sentence === undefined) break; // ended and drained
         if (!lang) {
-          lang = job.lang ?? (this.replyLang !== "auto" ? this.replyLang : (this.sessionLang ?? detectLang(sentence)));
+          const conversation = this.replyLang !== "auto" ? this.replyLang : (this.sessionLang ?? detectLang(sentence));
+          lang = job.langFromText !== undefined ? langForText(job.langFromText, conversation) : conversation;
           this.deps.send({ type: "speak_started", turn_id: job.turnId, lang });
           const tts = this.ttsByLang?.[lang];
           if (tts) {

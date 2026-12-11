@@ -576,6 +576,29 @@ describe("VoiceSession: speak-first text is voiced in its own language", () => {
     await t.flush();
     expect(t.out.filter((m) => m.type === "speak_started").map((m) => (m as { lang: string }).lang)).toEqual(["en", "uk"]);
   });
+
+  test("a Claude Code line arriving during a speak-first line is not read in that line's voice", async () => {
+    const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, replyLang: "uk" });
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "uk" }));
+    await t.flush();
+    t.session.announce("Call Bob.", { polite: true, langFromText: true });
+    await t.flush();
+    expect(t.session.announce("Готово, зміни закомічені.")).toEqual({ spoken: true });
+    await t.flush();
+    t.worker.finishTts();
+    await t.flush();
+    const langs = t.out.filter((m) => m.type === "speak_started").map((m) => (m as { lang: string }).lang);
+    expect(langs).toEqual(["en", "uk"]);
+  });
+
+  test("same script as the conversation: the conversation's voice (a Russian line in a Russian session)", async () => {
+    const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, replyLang: "ru" });
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "ru" }));
+    await t.flush();
+    t.session.announce("Пора спать.", { polite: true, langFromText: true });
+    await t.flush();
+    expect(t.out.filter((m) => m.type === "speak_started").map((m) => (m as { lang: string }).lang)).toEqual(["ru"]);
+  });
 });
 
 describe("VoiceSession: Claude Code bridge (spec claude-code-voice-bridge)", () => {

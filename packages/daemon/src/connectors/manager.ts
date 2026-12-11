@@ -28,6 +28,7 @@ import { z } from "zod";
 import { parseBaseUrl } from "../models/config.js";
 import { ConnectorOAuthProvider, OAUTH_CALLBACK_PATH, PendingOAuthFlows, backgroundAuthProvider } from "./oauth.js";
 import { oauthAccount } from "./secrets.js";
+import { CUT_MARK, KEY_BLOCK_BEGIN, KEY_BLOCK_END, MAX_LINE_CHARS, readAhead, redact } from "../log-guard.js";
 import { PendingApprovals, type PendingApproval } from "./approvals.js";
 import type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
 import type { ConnectorStore } from "./store.js";
@@ -173,7 +174,99 @@ export interface ConnectorManagerOpts {
 /** One-line, ≤ 200-char reason for logs and refusals (never a stack). */
 export function shortReason(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
-  return msg.replace(/\s+/g, " ").slice(0, 200) || "connection failed";
+  // The text goes to the log, the model and the Settings panel. A server can answer with
+  // megabytes: only the first 16 KB are read. Redacted as it came (a registered value can hold
+  // line breaks), then again with whitespace collapsed (a value on the line after its name).
+  // Both steps sit inside one checked cut: a value on the line after its name, half-read at the
+  // 16 KB edge, would otherwise be too short for its rule once the line break is collapsed.
+  const text = redact(msg, 16_384, (r) => redact(r.replace(/\s+/g, " "), Infinity))
+    .slice(0, 200)
+    .trim();
+  return text && text !== CUT_MARK.trim() ? text : "connection failed";
+}
+
+const STDERR_LINE_MAX = 2000;
+/** A 16384-bit key block has about 200 lines; past this the block is taken as never ending. */
+const KEY_BLOCK_MAX_LINES = 400;
+
+/**
+ * Splits a child's stderr into whole lines before they are logged, so a secret cut in two by a
+ * chunk boundary is still seen whole by `redact`. Each line is redacted, then cut to 2000 chars.
+ */
+/** Index of the last match of `re` in `text`, or -1. */
+function lastMatch(text: string, re: RegExp): number {
+  let last = -1;
+  for (const m of text.matchAll(new RegExp(re.source, "g"))) last = m.index;
+  return last;
+}
+
+export function stderrLines(log: (line: string) => void): { push(chunk: string | Uint8Array): void; flush(): void } {
+  let buf = "";
+  // One decoder for the stream: a character split across two chunks is still read whole.
+  const utf8 = new TextDecoder();
+  /** After an endless line was cut: everything up to the next line break is dropped. */
+  let skipLine = false;
+  /** Lines left to drop inside a private-key block whose BEGIN line was seen (bounded: a block that never ends). */
+  let keyBlockLines = 0;
+  /** True when `text` leaves a key block open: its last BEGIN marker comes after its last END marker. */
+  const opensKeyBlock = (text: string): boolean => {
+    const begin = lastMatch(text, KEY_BLOCK_BEGIN);
+    return begin >= 0 && begin > lastMatch(text, KEY_BLOCK_END);
+  };
+  /** Lines dropped since the block opened: said in the log once it ends, so nothing vanishes silently. */
+  let hidden = 0;
+  const emit = (line: string): void => {
+    if (keyBlockLines > 0) {
+      // The body of a key block arrives as lines of its own: none of them is logged.
+      hidden++;
+      if (!KEY_BLOCK_END.test(line)) keyBlockLines--;
+      else keyBlockLines = opensKeyBlock(line) ? KEY_BLOCK_MAX_LINES : 0;
+      if (keyBlockLines === 0) {
+        log(`[${hidden} lines after a key block marker not logged]`);
+        hidden = 0;
+      }
+      return;
+    }
+    if (opensKeyBlock(line)) keyBlockLines = KEY_BLOCK_MAX_LINES;
+    if (line.trim()) log(redact(line).slice(0, STDERR_LINE_MAX));
+  };
+  return {
+    push(bytesOrText) {
+      let chunk = typeof bytesOrText === "string" ? bytesOrText : utf8.decode(bytesOrText, { stream: true });
+      if (skipLine) {
+        const nl = chunk.indexOf("\n");
+        // A key block may open in the part that is dropped: its body lines follow.
+        if (opensKeyBlock(nl < 0 ? chunk : chunk.slice(0, nl))) keyBlockLines = KEY_BLOCK_MAX_LINES;
+        if (nl < 0) return;
+        chunk = chunk.slice(nl + 1);
+        skipLine = false;
+      }
+      buf += chunk;
+      let nl: number;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        emit(buf.slice(0, nl));
+        buf = buf.slice(nl + 1);
+      }
+      // A server that never ends its line must not grow the buffer without bound: the line is
+      // logged cut (see `redact`) and its remainder is not logged.
+      // Flushed only once the text after the 64 KB cut is here too, so the cut can check itself.
+      if (buf.length > MAX_LINE_CHARS + readAhead()) {
+        emit(buf);
+        buf = "";
+        skipLine = true;
+      }
+    },
+    flush() {
+      if (buf) emit(buf);
+      buf = "";
+      if (hidden > 0) {
+        // The stream ended inside a hidden run: say so, the lines must not vanish without a trace.
+        log(`[${hidden} lines after a key block marker not logged]`);
+        hidden = 0;
+        keyBlockLines = 0;
+      }
+    },
+  };
 }
 
 /** Header names that carry a credential the user gave (Authorization, X-API-Key, X-Auth-Token, ...). */
@@ -441,8 +534,9 @@ export class ConnectorManager implements ConnectorToolPort {
         this.store.setOAuth(rec.id, true);
         return fail("needs_auth", "sign-in required", "auth");
       }
-      console.error(`[connectors] ${rec.id} connect failed:`, shortReason(err));
-      return fail("error", shortReason(err), classifyConnectError(err));
+      const reason = shortReason(err);
+      console.error(`[connectors] ${rec.id} connect failed:`, reason);
+      return fail("error", reason, classifyConnectError(err));
     }
   }
 
@@ -494,10 +588,15 @@ export class ConnectorManager implements ConnectorToolPort {
       ...(rec.transport.cwd ? { cwd: rec.transport.cwd } : {}),
       stderr: "pipe",
     });
+    // Off by default. With AGENTIC_CONNECTOR_DEBUG=1 the server's stderr goes to the log, whole
+    // lines at a time and redacted (a server may print its own token or the env it was given).
+    const debug = process.env["AGENTIC_CONNECTOR_DEBUG"] === "1";
+    const lines = stderrLines((line) => console.error(`[connector:${rec.id}:stderr]`, line));
     transport.stderr?.on("data", (chunk: Buffer | string) => {
-      if (process.env["AGENTIC_CONNECTOR_DEBUG"] === "1") {
-        console.error(`[connector:${rec.id}:stderr]`, String(chunk).slice(0, 2000));
-      }
+      if (debug) lines.push(chunk);
+    });
+    transport.stderr?.on("end", () => {
+      if (debug) lines.flush();
     });
     return this.connectClient(rt, transport);
   }

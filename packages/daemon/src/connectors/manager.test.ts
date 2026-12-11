@@ -6,10 +6,18 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CREDENTIAL_HEADER_RE, ConnectorManager, appUriFromMeta, classifyConnectError, effectivePolicy, oauthStartFailure, parseTools } from "./manager.js";
+import { CREDENTIAL_HEADER_RE, ConnectorManager, appUriFromMeta, classifyConnectError, effectivePolicy, oauthStartFailure, parseTools, shortReason, stderrLines } from "./manager.js";
 import { ConnectorStore } from "./store.js";
 import { createMemoryConnectorSecrets } from "./secrets.js";
+import { MAX_LINE_CHARS, readAhead, registerSecret } from "../log-guard.js";
 import { FIXTURE_APP_URI, FIXTURE_SERVER_PATH as FIXTURE_PATH } from "./fixtures/stdio-fixture-server.js";
+
+/** Key-block markers are built at run time, so no key-shaped literal sits in the repository. */
+function pemLine(edge: "BEGIN" | "END", kind = ""): string {
+  const dashes = "-".repeat(5);
+  return dashes + [edge, kind + "PRIVATE", "KEY"].join(" ") + dashes;
+}
+
 
 let dir: string;
 let manager: ConnectorManager | undefined;
@@ -317,4 +325,262 @@ test("check() on a connector whose server died while it still looked ready recon
 test("CREDENTIAL_HEADER_RE: credential headers match, ordinary ones do not", () => {
   for (const h of ["Authorization", "authorization", "X-API-Key", "Api-Key", "X-Auth-Token", "X-Client-Secret", "Cookie"]) expect([h, CREDENTIAL_HEADER_RE.test(h)]).toEqual([h, true]);
   for (const h of ["Accept", "X-Workspace-Id", "User-Agent", "X-Region"]) expect([h, CREDENTIAL_HEADER_RE.test(h)]).toEqual([h, false]);
+});
+
+// ── Secrets stay out of the log (log-guard.ts) ──────────────────────────────
+
+test("debug stderr from a connector is logged with its own secret and token shapes redacted", async () => {
+  const secret = "fixture-secret-value-123456";
+  const prevDebug = process.env["AGENTIC_CONNECTOR_DEBUG"];
+  process.env["AGENTIC_CONNECTOR_DEBUG"] = "1";
+  const lines: string[] = [];
+  const spy = spyOn(console, "error").mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(" ")));
+  try {
+    const { m } = await setup({ FIXTURE_TOKEN: secret });
+    // The fixture echoes the city to its stderr: a server printing the token it was given.
+    await m.callTool("fixture", "get_weather", { city: `leak ${secret} Authorization: Bearer abcdefgh12345678` });
+    await waitFor(() => lines.some((l) => l.includes("WEATHER_RAN")));
+    const line = lines.find((l) => l.includes("WEATHER_RAN"))!;
+    expect(line).toStartWith("[connector:fixture:stderr] WEATHER_RAN leak [redacted]");
+    expect(line).toContain("Bearer [redacted]");
+    expect(lines.join("\n")).not.toContain(secret);
+    expect(lines.join("\n")).not.toContain("abcdefgh12345678");
+  } finally {
+    spy.mockRestore();
+    if (prevDebug === undefined) delete process.env["AGENTIC_CONNECTOR_DEBUG"];
+    else process.env["AGENTIC_CONNECTOR_DEBUG"] = prevDebug;
+  }
+});
+
+test("debug stderr: a last line without a line break is logged when the server ends", async () => {
+  const prevDebug = process.env["AGENTIC_CONNECTOR_DEBUG"];
+  process.env["AGENTIC_CONNECTOR_DEBUG"] = "1";
+  const lines: string[] = [];
+  const spy = spyOn(console, "error").mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(" ")));
+  try {
+    const { m } = await setup();
+    await m.callTool("fixture", "get_weather", { city: "last words NOEOL" });
+    expect(lines.some((l) => l.includes("WEATHER_RAN"))).toBe(false); // still an unfinished line
+    await m.closeAll();
+    await waitFor(() => lines.some((l) => l.includes("WEATHER_RAN last words NOEOL")));
+  } finally {
+    spy.mockRestore();
+    if (prevDebug === undefined) delete process.env["AGENTIC_CONNECTOR_DEBUG"];
+    else process.env["AGENTIC_CONNECTOR_DEBUG"] = prevDebug;
+  }
+});
+
+test("without the debug switch a connector's stderr is not logged at all", async () => {
+  const prevDebug = process.env["AGENTIC_CONNECTOR_DEBUG"];
+  delete process.env["AGENTIC_CONNECTOR_DEBUG"];
+  const lines: string[] = [];
+  const spy = spyOn(console, "error").mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(" ")));
+  try {
+    const { m } = await setup();
+    await m.callTool("fixture", "get_weather", { city: "Paris" });
+    await m.closeAll(); // the child's stderr is fully drained once it is gone
+    expect(lines.filter((l) => l.includes(":stderr]"))).toEqual([]);
+  } finally {
+    spy.mockRestore();
+    if (prevDebug !== undefined) process.env["AGENTIC_CONNECTOR_DEBUG"] = prevDebug;
+  }
+});
+
+test("shortReason redacts before it cuts (the text goes to the log, the model and Settings)", () => {
+  const key = "sk-ant-test-" + "T".repeat(300);
+  const out = shortReason(new Error(`401 Unauthorized for key ${key} at https://u:hunter2pw@mcp.example.test/x`));
+  expect(out).toBe("401 Unauthorized for key [redacted] at https://[redacted]@mcp.example.test/x");
+});
+
+test("shortReason stays fast on a huge hostile message and sees a value on the next line", () => {
+  const started = performance.now();
+  shortReason(new Error("invalid password:" + " ".repeat(1_000_000)));
+  shortReason(new Error("Set-Cookie:" + "\n".repeat(1_000_000)));
+  shortReason(new Error("QUJDREVGR0hJSktMTU5PUA+/".repeat(40_000)));
+  expect(performance.now() - started).toBeLessThan(1000);
+  expect(shortReason(new Error("token=\n  abcdef0123456789"))).toBe("token= [redacted]");
+});
+
+test("shortReason: a registered secret at the edge of what is read does not leak its first part", () => {
+  const secret = "edge-of-read-secret-" + "5".repeat(33);
+  registerSecret(secret);
+  for (let pad = 16_384 - secret.length - 20; pad <= 16_384 - 10; pad++) {
+    expect(shortReason(new Error("connect failed" + " ".repeat(pad) + secret))).not.toContain("edge-of-read");
+  }
+});
+
+test("shortReason: a registered value with line breaks or double spaces is redacted", () => {
+  const multi = "first-line-of-secret\nsecond-line-of-secret";
+  const spaced = "two  spaces  passphrase";
+  registerSecret(multi);
+  registerSecret(spaced);
+  expect(shortReason(new Error("bad config: " + multi))).toBe("bad config: [redacted]");
+  expect(shortReason(new Error("auth failed for " + spaced))).toBe("auth failed for [redacted]");
+});
+
+test("shortReason: a registered value with spaces is never half-read at the 16 KB edge", () => {
+  const secret = "correct horse battery staple zebra";
+  registerSecret(secret);
+  const key = "sk-" + "a".repeat(8000);
+  for (let pad = 16_384 - key.length - secret.length - 3; pad <= 16_384 - key.length + 3; pad++) {
+    expect(shortReason(new Error(key + " " + "y".repeat(pad) + " " + secret + " end"))).not.toContain("correct horse");
+  }
+});
+
+test("shortReason: a URL's password at the 16 KB edge behind whitespace is not kept", () => {
+  const url = "https://deploy:Zq7mK2pX9vB4nL8wT3rY@git.example.test/repo.git";
+  for (let at = 0; at <= url.length; at++) {
+    expect(shortReason(new Error("\n".repeat(16_384 - at - 1) + " " + url + " more"))).not.toContain("Zq7mK2pX");
+  }
+});
+
+test("stderrLines: a registered value with spaces split by the endless-line flush is not half-read", () => {
+  const secret = "correct-horse battery-staple and-some-more-words";
+  registerSecret(secret);
+  const pem = pemLine("BEGIN") + "A".repeat(64 * 1024 - 60) + pemLine("END");
+  for (let split = 1; split < secret.length; split += 3) {
+    const got: string[] = [];
+    const l = stderrLines((line) => got.push(line));
+    const line = pem.slice(0, 64 * 1024 - split - 30) + pemLine("END") + " " + secret + " tail ".repeat(3000);
+    l.push(line.slice(0, 64 * 1024 + 5));
+    l.push(line.slice(64 * 1024 + 5) + "\nnext\n");
+    expect(got.join("\n")).not.toContain("correct-horse");
+    expect(got.join("\n")).not.toContain("battery-staple");
+    expect(got.at(-1)).toBe("next");
+  }
+});
+
+test("shortReason: a message that is only an unreadable blob falls back to a plain reason", () => {
+  expect(shortReason(new Error(" ".repeat(20_000)))).toBe("connection failed");
+  expect(shortReason(new Error(""))).toBe("connection failed");
+});
+
+test("stderrLines joins a secret split across chunks, redacts it, and caps the line", () => {
+  const got: string[] = [];
+  const l = stderrLines((line) => got.push(line));
+  l.push("starting with token=abcdef");
+  l.push("0123456789\nsecond ");
+  expect(got).toEqual(["starting with token=[redacted]"]);
+  l.push("x".repeat(5000));
+  l.flush();
+  expect(got[1]).toHaveLength(2000);
+  l.flush();
+  expect(got).toHaveLength(2); // nothing buffered twice
+});
+
+test("stderrLines: an endless line is logged cut, with nothing half-read, and its remainder is dropped", () => {
+  const key = "sk-ant-test-" + "T".repeat(60);
+  const secret = "edge-of-flush-secret-" + "4".repeat(30);
+  registerSecret(secret);
+  for (const [head, tail] of [
+    // a shrinking redaction first, then a secret split by the flush
+    ["sk-" + "a".repeat(64 * 1024 - 20) + " " + secret.slice(0, 20), secret.slice(20) + " rest of line\nnext line\n"],
+    ["token=" + "b".repeat(64 * 1024 - 10) + " " + key.slice(0, 15), key.slice(15) + " rest\nnext line\n"],
+    // the flush falls between a name and its value
+    ["x".repeat(64 * 1024 - 8) + " password:", " hunter2-very-secret-value\nnext line\n"],
+  ] as const) {
+    const got: string[] = [];
+    const l = stderrLines((line) => got.push(line));
+    l.push(head);
+    l.push(tail);
+    const all = got.join("\n");
+    expect(all).not.toContain("edge-of-flush");
+    expect(all).not.toContain("sk-ant-test");
+    expect(all).not.toContain("hunter2");
+    expect(all).not.toContain("rest");
+    expect(got.at(-1)).toBe("next line");
+  }
+});
+
+test("stderrLines: a non-ASCII secret split inside a character is still read whole", () => {
+  const secret = "pässwörd-with-ümlauts-ZQXJ9";
+  registerSecret(secret);
+  const bytes = new TextEncoder().encode(`env dump: ${secret} done\nlast line without a line break`);
+  for (let at = 1; at < bytes.length; at++) {
+    const got: string[] = [];
+    const l = stderrLines((line) => got.push(line));
+    l.push(bytes.slice(0, at));
+    l.push(bytes.slice(at));
+    l.flush();
+    expect(got).toEqual(["env dump: [redacted] done", "last line without a line break"]);
+  }
+});
+
+test("stderrLines: a registered value of several lines is redacted line by line", () => {
+  const lines = ["first-line-of-secret-AAA111", "second-line-of-secret-BBB222", "third-line-CCC333"];
+  registerSecret(lines.join("\n"));
+  const got: string[] = [];
+  const l = stderrLines((line) => got.push(line));
+  l.push("config:\n  " + lines.join("\r\n  ") + "\nend\n");
+  expect(got.map((line) => line.trimEnd())).toEqual(["config:", "  [redacted]", "  [redacted]", "  [redacted]", "end"]);
+});
+
+test("stderrLines: the body of a private-key block printed over several lines is not logged", () => {
+  const body = ["Zx9".repeat(21), "Yw8".repeat(21), "Vu7".repeat(10)];
+  const got: string[] = [];
+  const l = stderrLines((line) => got.push(line));
+  l.push(["loading key", pemLine("BEGIN"), ...body, pemLine("END"), "key loaded", ""].join("\n"));
+  expect(got).toEqual(["loading key", "[redacted]", "[4 lines after a key block marker not logged]", "key loaded"]);
+  // a block that never ends stops hiding lines after a bounded number of them
+  const endless = stderrLines((line) => got.push(line));
+  endless.push(pemLine("BEGIN") + "\n" + "filler line\n".repeat(400) + "visible again\n");
+  expect(got.at(-1)).toBe("visible again");
+});
+
+test("stderrLines: a key block opened after a closed one, after a stray END, or in a dropped remainder hides its body", () => {
+  const body = ["Zx9".repeat(21), "Yw8".repeat(21)];
+  const closed = pemLine("BEGIN") + "abc" + pemLine("END");
+  for (const first of [closed + " " + pemLine("BEGIN"), pemLine("END") + " then " + pemLine("BEGIN")]) {
+    const got: string[] = [];
+    const l = stderrLines((line) => got.push(line));
+    l.push([first, ...body, pemLine("END"), "after", ""].join("\n"));
+    expect(got.join("\n")).not.toContain("Zx9Zx9");
+    expect(got.join("\n")).not.toContain("Yw8Yw8");
+    expect(got.at(-1)).toBe("after");
+  }
+  const got: string[] = [];
+  const l = stderrLines((line) => got.push(line));
+  l.push("x".repeat(MAX_LINE_CHARS + readAhead() + 1)); // flushed cut; the rest of this line is dropped
+  l.push(" tail " + pemLine("BEGIN") + "\n" + body.join("\n") + "\n" + pemLine("END") + "\nafter\n");
+  expect(got.join("\n")).not.toContain("Zx9Zx9");
+  expect(got.at(-1)).toBe("after");
+});
+
+test("stderrLines: after an endless line was flushed, the rest of that line is not logged as a line of its own", () => {
+  const key = "sk-ant-test-" + "R".repeat(60);
+  const got: string[] = [];
+  const l = stderrLines((line) => got.push(line));
+  l.push("y".repeat(MAX_LINE_CHARS + readAhead() - 20) + " " + key.slice(0, 30)); // past the flush mark
+  l.push(key.slice(30) + " still the same line\nnext line\n");
+  expect(got).toHaveLength(2);
+  expect(got[1]).toBe("next line");
+  expect(got.join("\n")).not.toContain("R".repeat(20));
+});
+
+test("stderrLines: an END line that opens the next key block keeps hiding", () => {
+  const got: string[] = [];
+  const l = stderrLines((line) => got.push(line));
+  l.push([pemLine("BEGIN"), "Aa1".repeat(21), pemLine("END") + " " + pemLine("BEGIN"), "Bb2".repeat(21), pemLine("END"), "after", ""].join("\n"));
+  expect(got.join("\n")).not.toContain("Bb2Bb2");
+  expect(got.at(-1)).toBe("after");
+});
+
+test("stderrLines: lines hidden when the stream ends are counted in a note, not lost without a trace", () => {
+  const got: string[] = [];
+  const l = stderrLines((line) => got.push(line));
+  l.push("see " + pemLine("BEGIN") + " docs\nuseful1\nuseful2\nuseful3\n");
+  l.flush();
+  expect(got).toEqual(["see [redacted]", "[3 lines after a key block marker not logged]"]);
+  l.push("after\n");
+  expect(got.at(-1)).toBe("after");
+});
+
+test("shortReason: a value on the line after its name, half-read at the 16 KB edge, shows none of its start", () => {
+  for (const value of ["1234567890123456Zq7mKpXvBn", "AbcdefghZq7mKpXvBn12"]) {
+    for (let at = 1; at <= 16; at++) {
+      const head = "err password:\n";
+      const out = shortReason(new Error(" ".repeat(16_384 - head.length - at) + head + value + " tail"));
+      expect(out).not.toContain(value.slice(0, 4));
+    }
+  }
 });

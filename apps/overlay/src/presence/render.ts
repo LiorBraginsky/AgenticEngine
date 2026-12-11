@@ -98,7 +98,12 @@ function prefersReducedMotion(): boolean {
  * Upgrades a CSS orb to the GPU orb (gl-orb.ts) when the WebView can draw it, or returns null.
  * The CSS orb stays underneath as the fallback.
  */
-function upgradeOrb(orb: HTMLElement, initial: PresenceView["state"], onStop: () => void): GlOrbHandle | null {
+function upgradeOrb(
+  orb: HTMLElement,
+  initial: PresenceView["state"],
+  onDrawn: () => void,
+  onStop: () => void,
+): GlOrbHandle | null {
   const canvas = document.createElement("canvas");
   canvas.className = "presence-orb-gl";
   orb.appendChild(canvas);
@@ -106,7 +111,10 @@ function upgradeOrb(orb: HTMLElement, initial: PresenceView["state"], onStop: ()
   const gl = mountGlOrb(canvas, {
     initial,
     // Until the canvas has a frame, the CSS orb stays fully visible (no empty slot).
-    onFirstDraw: () => orb.classList.add("has-gl"),
+    onFirstDraw: () => {
+      orb.classList.add("has-gl");
+      onDrawn();
+    },
     onStop: () => {
       orb.classList.remove("has-gl");
       canvas.remove();
@@ -125,9 +133,9 @@ function upgradeOrb(orb: HTMLElement, initial: PresenceView["state"], onStop: ()
  * sleep or a GPU switch, the canvas sat detached, or Reduce motion was turned off), the
  * presence tries the GPU orb again on a later update while on screen. Each failure doubles the
  * wait, from GL_RETRY_MIN_MS up to GL_RETRY_MAX_MS; a new look starts over.
- * A WebView that cannot build the orb at all (no WebGL, a shader its driver rejects) fails on
- * the first attempt: that presence stays on the CSS orb for good. Once the GPU orb has worked,
- * a failed build is taken as passing (context limits, a GPU switch), up to GL_MAX_FAILS in a row.
+ * An attempt fails when the orb can't be built (no WebGL, a shader the driver rejects, context
+ * limits) or is lost before its first frame. After GL_MAX_FAILS failures in a row the presence
+ * stays on the CSS orb for good; a drawn frame starts the count and the back-off over.
  */
 const GL_RETRY_MIN_MS = 1_000;
 const GL_RETRY_MAX_MS = 60_000;
@@ -175,32 +183,39 @@ export function mountPresence(
   const clock = (): number => Date.now();
   let retryAt = 0; // no GPU attempt before this time
   let retryWait = GL_RETRY_MIN_MS;
-  let glWorked = false; // the GPU orb has drawn in this presence at least once
-  let glFails = 0; // failed builds in a row
-  let noGl = false; // this WebView can't build the GPU orb: stay on the CSS orb
+  let glFails = 0; // failed attempts in a row
+  let noGl = false; // too many failures: stay on the CSS orb
   const backOff = (): void => {
     retryAt = clock() + retryWait;
     retryWait = Math.min(GL_RETRY_MAX_MS, retryWait * 2);
   };
 
   /** Puts the GPU orb on the current CSS orb (kept as is, so its animation doesn't restart). */
+  const fail = (): void => {
+    glFails++;
+    if (glFails >= GL_MAX_FAILS) noGl = true;
+    else backOff();
+  };
   const tryGl = (orb: HTMLElement): void => {
     if (noGl || prefersReducedMotion()) return;
-    orbGl = upgradeOrb(orb, lastState, () => {
-      orbGl = null; // stopped on its own: the CSS orb shows; retryGl() tries again later
-      backOff();
-    });
-    if (orbGl === null) {
-      glFails++;
-      if (!glWorked || glFails >= GL_MAX_FAILS) noGl = true;
-      else backOff();
-      return;
-    }
-    glWorked = true;
-    glFails = 0;
-    retryAt = 0; // got the GPU: the next loss starts the back-off from the shortest wait
-    retryWait = GL_RETRY_MIN_MS;
-    orbGl.setLevel(lastLevel);
+    let drawn = false;
+    orbGl = upgradeOrb(
+      orb,
+      lastState,
+      () => {
+        drawn = true; // a frame on screen: the next loss starts the back-off from the shortest wait
+        glFails = 0;
+        retryAt = 0;
+        retryWait = GL_RETRY_MIN_MS;
+      },
+      () => {
+        orbGl = null; // stopped on its own: the CSS orb shows; retryGl() tries again later
+        if (drawn) backOff();
+        else fail();
+      },
+    );
+    if (orbGl === null) fail();
+    else orbGl.setLevel(lastLevel);
   };
 
   const mountOrb = (): void => {
@@ -248,6 +263,7 @@ export function mountPresence(
     // Reduce motion turned on while this presence was off screen: drop the GPU orb now.
     if (orbGl !== null && prefersReducedMotion()) {
       orbGl.destroy();
+      orbGl = null;
       mountOrb();
     }
     retryGl();

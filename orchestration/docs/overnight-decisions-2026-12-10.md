@@ -191,7 +191,8 @@ https://claude.ai/artifact/NXwiKQ91ib3ALaNT1ahX9b (Lior picks the character styl
   No dependency, no asset. One GL context per orb; a canvas dropped by its view frees its
   context after 2 s (onboarding re-renders steps). It draws only inside an animation frame, so
   a hidden window (which WebKit gives no frames, even when `document.hidden` stays false)
-  draws nothing. A WebView that can't build the shader at all stays on the CSS orb for good.
+  draws nothing. After 8 failed GPU attempts in a row (no WebGL, a rejected shader, a context
+  lost before its first frame) the presence stays on the CSS orb.
 - **Voice only: the mic glyph is gone.** The pill shows no avatar and no stand-in: the sound wave
   leads while listening, hearing and speaking; three dots while thinking; other states show only
   the status line. Onboarding's "Voice only" preview shows a
@@ -208,6 +209,6 @@ https://claude.ai/artifact/NXwiKQ91ib3ALaNT1ahX9b (Lior picks the character styl
      Hide the pill and palette: Engine's GPU use should drop to about zero.
   5. Close and reopen the lid (sleep): after you summon Engine again the swirling orb comes back
      (after a lost GPU context it retries on a later update while on screen, 1 s later; failed
-     retries wait 2, 4 … up to 60 s, at most 8 in a row; a success starts over).
+     retries wait 2, 4 … up to 60 s, at most 8 in a row; a drawn frame starts over).
   6. Look = Voice only: the pill has no mic icon; the wave leads.
   7. System Settings → Accessibility → Reduce motion: the orb falls back to the calm CSS orb.

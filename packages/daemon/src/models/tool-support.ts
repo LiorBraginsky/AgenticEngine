@@ -8,8 +8,9 @@
  *
  * How: Ollama reports each model's capabilities on its own API, POST <origin>/api/show
  * {"model": …} → {"capabilities": ["completion", "tools", …]}. Only for an endpoint that is
- * loopback AND has the `ollama` profile: no request ever leaves the machine and no key is
- * sent. The reply is untrusted: capped, parsed with a schema, and only the one flag is kept.
+ * loopback AND has the `ollama` profile: the request goes to 127.0.0.1 / [::1] only and no
+ * key is sent (with HTTP_PROXY set and no NO_PROXY, Bun routes loopback requests through the
+ * proxy, the same as the model calls themselves; an app started from Finder has no proxy env). The reply is untrusted: capped, parsed with a schema, and only the one flag is kept.
  * Other servers (LM Studio, remote endpoints) have no such report; they stay on the table and
  * the AGENTIC_MODEL_TOOLS switch.
  *
@@ -113,6 +114,7 @@ export class BrainToolDetector {
       return;
     }
     const { env } = this.deps;
+    if ((env["LLM_PROVIDER"] ?? "mock") === "mock") return; // the offline agent calls no model
     if (toolsOverride(env) !== undefined) return; // the user decided
     const target = roleTarget("brain", env);
     const ep = target.endpoint;
@@ -134,6 +136,9 @@ export class BrainToolDetector {
       })
       .finally(() => {
         this.running = undefined;
+        // The model may have changed while this request ran (a Settings save): look again.
+        // No loop: an answered model is skipped and an unknown one waits out the retry gap.
+        this.kick();
       });
   }
 
@@ -149,8 +154,8 @@ export class BrainToolDetector {
   }
 
   /** The request in flight, if any (tests, shutdown). */
-  settled(): Promise<void> {
-    return this.running ?? Promise.resolve();
+  async settled(): Promise<void> {
+    while (this.running) await this.running; // a finished request may have started the next one
   }
 
   stop(): void {

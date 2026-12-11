@@ -5,6 +5,7 @@ import type { FetchFn } from "../settings/local-models.js";
 
 const OLLAMA: EndpointConfig = { name: "ollama", baseUrl: "http://127.0.0.1:11434/v1", loopback: true, profile: "ollama" };
 const ENV = {
+  LLM_PROVIDER: "llm",
   AGENTIC_MODEL_BRAIN: "openai-compat:gemma4:e4b@ollama",
   AGENTIC_PROVIDER_OLLAMA_BASE_URL: "http://127.0.0.1:11434/v1",
 };
@@ -151,13 +152,38 @@ describe("BrainToolDetector", () => {
     expect(f.calls.map((c) => JSON.parse(String(c.init?.body)) as unknown)).toEqual([{ model: "gemma4:e4b" }, { model: "qwen3:8b" }]);
   });
 
-  test("asks nothing when the user set AGENTIC_MODEL_TOOLS, for a cloud brain, or a non-Ollama server", async () => {
+  test("the model changed while a request was in flight: the new model is asked as soon as it ends", async () => {
+    const env: Record<string, string | undefined> = { ...ENV };
+    const asked: string[] = [];
+    let release: (r: Response) => void = () => {};
+    const fetchFn: FetchFn = (_url, init) => {
+      const { model } = JSON.parse(String(init?.body)) as { model: string };
+      asked.push(model);
+      if (asked.length === 1) return new Promise<Response>((resolve) => (release = resolve));
+      return Promise.resolve(caps(["tools"]));
+    };
+    let rebuilt = 0;
+    const d = new BrainToolDetector({ env, fetchFn, onSupported: () => rebuilt++, log: quiet });
+    d.kick();
+    env["AGENTIC_MODEL_BRAIN"] = "openai-compat:qwen3:8b@ollama";
+    d.kick(); // dropped: one request at a time
+    release(caps(["completion"]));
+    await d.settled();
+    expect(asked).toEqual(["gemma4:e4b", "qwen3:8b"]);
+    expect(detectedToolSupport(OLLAMA, "gemma4:e4b")).toBe(false);
+    expect(roleTarget("brain", env).tools).toBe(true);
+    expect(rebuilt).toBe(1);
+  });
+
+  test("asks nothing when the user set AGENTIC_MODEL_TOOLS, for the offline agent, a cloud brain, or a non-Ollama server", async () => {
     const f = fakeShow(() => caps(["tools"]));
     const envs: Record<string, string | undefined>[] = [
       { ...ENV, AGENTIC_MODEL_TOOLS: "1" },
       { ...ENV, AGENTIC_MODEL_TOOLS: "0" },
-      {},
-      { AGENTIC_MODEL_BRAIN: "openai-compat:m@lmstudio", AGENTIC_PROVIDER_LMSTUDIO_BASE_URL: "http://127.0.0.1:1234/v1" },
+      { ...ENV, LLM_PROVIDER: "mock" },
+      { ...ENV, LLM_PROVIDER: undefined },
+      { LLM_PROVIDER: "llm" },
+      { LLM_PROVIDER: "llm", AGENTIC_MODEL_BRAIN: "openai-compat:m@lmstudio", AGENTIC_PROVIDER_LMSTUDIO_BASE_URL: "http://127.0.0.1:1234/v1" },
       { ...ENV, AGENTIC_PROVIDER_OLLAMA_BASE_URL: "https://ollama.example.com/v1" },
     ];
     for (const env of envs) {

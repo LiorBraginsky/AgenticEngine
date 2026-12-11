@@ -86,6 +86,8 @@ describe("base URLs (S2b)", () => {
 });
 
 describe("roleTarget (S2b)", () => {
+  // Module state other test files may have left (a daemon test that reached a real Ollama).
+  beforeEach(() => _resetDetectedToolSupport());
   const OLLAMA_ENV = {
     AGENTIC_MODEL_BRAIN: "openai-compat:qwen3:8b@ollama",
     AGENTIC_PROVIDER_OLLAMA_BASE_URL: "http://127.0.0.1:11434/v1",

@@ -299,6 +299,7 @@ async function realOllamaTurn(modelName: string): Promise<void> {
   const token2 = seedToken(dir);
   const ref = `openai-compat:${modelName}@ollama`;
   writeFileSync(join(dir, "settings.json"), JSON.stringify({ version: 1, agent: "llm", models: { brain: ref, fast: ref, memory: ref } }));
+  // No tools switch, as in the app: the daemon asks Ollama whether the model can call tools.
   const proc = Bun.spawn(cmd, { env: { ...env, AGENTIC_DATA_DIR: dir, AGENTIC_DAEMON_PORT: String(p2), AGENTIC_MODEL_TOOLS: "" }, stdout: "ignore", stderr: "ignore" });
   try {
     const up = await waitFor(async () => ((await fetch(`http://127.0.0.1:${p2}/settings`, { headers: { Origin: ORIGIN } })).status === 401 ? true : undefined), 30000);

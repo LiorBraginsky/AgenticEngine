@@ -105,11 +105,11 @@ type SpeechJob = {
   exclusive?: boolean;
   /**
    * Speak first: the job is voiced by its own text's script when that differs from the
-   * conversation's (langForText). Nothing is queued into such a job; later announcements wait in
-   * `after` and start as their own jobs, in their own voice, once it played to the end.
+   * conversation's (langForText). Nothing is queued into such a job: a later announcement (a
+   * Claude Code report) cuts it and starts in its own voice. The card stays on screen, and the
+   * cut sentence is reported as not heard (onHeard undefined).
    */
   langFromText?: string;
-  after?: (() => void)[];
 };
 
 /** Options for announce (spec claude-code-voice-approvals). */
@@ -294,13 +294,7 @@ export class VoiceSession {
       // A question is being asked (voice approvals): nothing else is spoken over or into it.
       return { spoken: false, reason: "Engine is asking the user a question" };
     }
-    if (!opts.exclusive && current && current.turnId.startsWith(BRIDGE_SPEECH_PREFIX) && !current.cancelled && current.langFromText !== undefined) {
-      // A speak-first sentence (its own voice) is playing: this follows as its own job.
-      if ((current.after?.length ?? 0) >= MAX_QUEUED_ANNOUNCE_SENTENCES) return { spoken: false, reason: "Engine is still speaking; too much queued" };
-      (current.after ??= []).push(() => void this.announce(text, opts));
-      return { spoken: true };
-    }
-    if (!opts.exclusive && current && current.turnId.startsWith(BRIDGE_SPEECH_PREFIX) && !current.cancelled) {
+    if (!opts.exclusive && current && current.turnId.startsWith(BRIDGE_SPEECH_PREFIX) && !current.cancelled && current.langFromText === undefined) {
       // Still speaking an earlier announcement: queue after it (its pump drains the queue).
       if (current.queue.length >= MAX_QUEUED_ANNOUNCE_SENTENCES) return { spoken: false, reason: "Engine is still speaking; too much queued" };
       current.queue.push(...sentences);
@@ -635,9 +629,6 @@ export class VoiceSession {
         this.schedulePlaybackTick();
         // The goodbye's last frame is sent (a barge-in cleared endTurnId before this ran).
         if (this.endTurnId === job.turnId) this.endNow();
-        // Announcements that waited behind a speak-first sentence (dropped with it when it was
-        // cut, like sentences queued into any cut announcement).
-        else if (!failed) for (const next of job.after?.splice(0) ?? []) next();
       }
     }
   }

@@ -280,21 +280,25 @@ export class Proactivity implements ProactivityPort {
     const decision = decide(await this.input(item.muteKey));
     if (item.state !== "speaking_soon") return; // dismissed / muted meanwhile
     if (decision.action !== "speak") return this.finish(item, "card", decision.reason);
+    let cut = false;
     const r = this.d.voice.announce(item.text, {
       polite: true,
       requireUnmuted: true,
       langFromText: true,
-      // Cut before the end (the user talked over it, a question took over): not heard, so it
-      // can't count as ignored.
+      // Cut before it was said (talked over, a question or a report took over, the voice failed):
+      // not heard, so it can't count as ignored. May run before announce returns.
       onHeard: (heardAt) => {
-        if (heardAt !== undefined || item.state !== "spoken" || item.timer === undefined) return;
-        this.d.clearTimer(item.timer);
-        item.timer = undefined;
+        if (heardAt !== undefined) return;
+        cut = true;
+        if (item.state === "spoken" && item.timer !== undefined) {
+          this.d.clearTimer(item.timer);
+          item.timer = undefined;
+        }
       },
     });
     if (!r.spoken) return this.finish(item, "card", "voice_open");
     this.finish(item, "spoken", "allowed");
-    item.timer = this.d.setTimer(() => this.ignored(item), IGNORE_AFTER_MS);
+    if (!cut) item.timer = this.d.setTimer(() => this.ignored(item), IGNORE_AFTER_MS);
   }
 
   private ignored(item: Item): void {

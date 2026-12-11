@@ -61,9 +61,11 @@ class FakeVoice implements SpeakerPort {
   said: { text: string; polite: boolean }[] = [];
   langFromText: boolean[] = [];
   onHeard: ((at: number | undefined) => void)[] = [];
+  cutAtOnce = false;
   announce(text: string, opts?: { polite?: boolean; langFromText?: boolean; onHeard?: (at: number | undefined) => void }): { spoken: boolean; reason?: string } {
     this.langFromText.push(opts?.langFromText === true);
     if (opts?.onHeard) this.onHeard.push(opts.onHeard);
+    if (this.cutAtOnce) opts?.onHeard?.(undefined);
     if (this.busy && opts?.polite) return { spoken: false, reason: "busy" };
     if (!this.accept) return { spoken: false, reason: "no voice" };
     this.said.push({ text, polite: opts?.polite === true });
@@ -376,6 +378,15 @@ describe("the daemon's port for trigger sources", () => {
     for (const run of ["run-1", "run-2"]) {
       await offerAndPickUp(offer({ id: run }));
       voice.onHeard.at(-1)?.(undefined); // cut
+      await time.advance(IGNORE_AFTER_MS);
+    }
+    expect(settings.value.proactivity.silenced).toEqual([]);
+  });
+
+  test("a sentence the voice dropped at once (onHeard before announce returns) never counts as ignored", async () => {
+    voice.cutAtOnce = true;
+    for (const run of ["run-1", "run-2"]) {
+      await offerAndPickUp(offer({ id: run }));
       await time.advance(IGNORE_AFTER_MS);
     }
     expect(settings.value.proactivity.silenced).toEqual([]);

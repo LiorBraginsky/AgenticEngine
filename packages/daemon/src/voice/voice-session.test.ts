@@ -579,22 +579,20 @@ describe("VoiceSession: speak-first text is voiced in its own language", () => {
     expect(t.out.filter((m) => m.type === "speak_started").map((m) => (m as { lang: string }).lang)).toEqual(["en", "uk"]);
   });
 
-  test("a Claude Code line arriving during a speak-first line is not read in that line's voice", async () => {
+  test("a Claude Code line arriving during a speak-first line cuts it and is read in the conversation's voice", async () => {
     const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, replyLang: "uk" });
     t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "uk" }));
     await t.flush();
-    t.session.announce("Call Bob.", { polite: true, langFromText: true });
+    const heard: (number | undefined)[] = [];
+    t.session.announce("Call Bob.", { polite: true, langFromText: true, onHeard: (at) => heard.push(at) });
     await t.flush();
-    expect(t.session.announce("Готово, зміни закомічені.")).toEqual({ spoken: true }); // queued after, not cutting
+    expect(t.session.announce("Готово, зміни закомічені.")).toEqual({ spoken: true });
     await t.flush();
+    expect(heard).toEqual([undefined]); // the reminder was cut: reported as not heard
     t.worker.finishTts();
     await t.flush();
-    t.worker.finishTts();
-    await t.flush();
-    expect(t.worker.ttsCancelled).toBe(0);
     expect(t.worker.ttsTexts).toEqual(["Call Bob.", "Готово, зміни закомічені."]);
-    expect(t.worker.ttsLangs).toEqual(["en", "uk"]); // each line in its own voice
-    expect(t.out.filter((m) => m.type === "speak_started").map((m) => (m as { lang: string }).lang)).toEqual(["en", "uk"]); // two jobs
+    expect(t.worker.ttsLangs).toEqual(["en", "uk"]); // never the reminder's voice for the report
   });
 
   test("same script as the conversation: the conversation's voice (a Russian line in a Russian session)", async () => {

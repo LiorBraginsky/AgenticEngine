@@ -104,11 +104,12 @@ type SpeechJob = {
   /** Said alone (a question): nothing may be queued into it or start over it. */
   exclusive?: boolean;
   /**
-   * Sentences voiced by their own text's script when it differs from the conversation's
-   * (langForText; speak first), mapped to the whole text they came from. Other sentences of the
-   * job (a Claude Code line queued after) keep the conversation's voice.
+   * Speak first: the job is voiced by its own text's script when that differs from the
+   * conversation's (langForText). Nothing is queued into such a job; later announcements wait in
+   * `after` and start as their own jobs, in their own voice, once it played to the end.
    */
-  textLang?: Map<string, string>;
+  langFromText?: string;
+  after?: (() => void)[];
 };
 
 /** Options for announce (spec claude-code-voice-approvals). */
@@ -293,10 +294,15 @@ export class VoiceSession {
       // A question is being asked (voice approvals): nothing else is spoken over or into it.
       return { spoken: false, reason: "Engine is asking the user a question" };
     }
+    if (!opts.exclusive && current && current.turnId.startsWith(BRIDGE_SPEECH_PREFIX) && !current.cancelled && current.langFromText !== undefined) {
+      // A speak-first sentence (its own voice) is playing: this follows as its own job.
+      if ((current.after?.length ?? 0) >= MAX_QUEUED_ANNOUNCE_SENTENCES) return { spoken: false, reason: "Engine is still speaking; too much queued" };
+      (current.after ??= []).push(() => void this.announce(text, opts));
+      return { spoken: true };
+    }
     if (!opts.exclusive && current && current.turnId.startsWith(BRIDGE_SPEECH_PREFIX) && !current.cancelled) {
       // Still speaking an earlier announcement: queue after it (its pump drains the queue).
       if (current.queue.length >= MAX_QUEUED_ANNOUNCE_SENTENCES) return { spoken: false, reason: "Engine is still speaking; too much queued" };
-      if (opts.langFromText) markTextLang(current, sentences);
       current.queue.push(...sentences);
       current.said.push(...sentences);
       current.wake?.();
@@ -315,7 +321,7 @@ export class VoiceSession {
       onHeard: opts.onHeard,
       exclusive: opts.exclusive === true,
     };
-    if (opts.langFromText) markTextLang(job, sentences);
+    if (opts.langFromText) job.langFromText = sentences.join(" ");
     this.speech = job;
     this.enqueue(job, sentences);
     job.ended = true;
@@ -578,7 +584,6 @@ export class VoiceSession {
 
   private async pump(job: SpeechJob, taker: TurnTaker, worker: VoiceWorker): Promise<void> {
     let lang: SpokenLang | undefined;
-    let conversation: SpokenLang | undefined;
     let ttsFailed = false;
     try {
       for (;;) {
@@ -589,11 +594,9 @@ export class VoiceSession {
         if (job.cancelled) break;
         const sentence = job.queue.shift();
         if (sentence === undefined) break; // ended and drained
-        conversation ??= this.replyLang !== "auto" ? this.replyLang : (this.sessionLang ?? detectLang(sentence));
-        const fromText = job.textLang?.get(sentence);
-        const voice = fromText !== undefined ? langForText(fromText, conversation) : conversation;
         if (!lang) {
-          lang = voice;
+          const conversation = this.replyLang !== "auto" ? this.replyLang : (this.sessionLang ?? detectLang(sentence));
+          lang = job.langFromText !== undefined ? langForText(job.langFromText, conversation) : conversation;
           this.deps.send({ type: "speak_started", turn_id: job.turnId, lang });
           const tts = this.ttsByLang?.[lang];
           if (tts) {
@@ -603,7 +606,7 @@ export class VoiceSession {
         }
         // Before this sentence's first audio frame: the overlay shows it when that audio plays.
         this.deps.send({ type: "speak_text", turn_id: job.turnId, text: captionText(sentence) });
-        job.stream = worker.tts(sentence, voice, (pcm) => {
+        job.stream = worker.tts(sentence, lang, (pcm) => {
           if (job.cancelled || this.closed) return;
           for (let i = 0; i < pcm.length; i += SPEECH_FRAME_SAMPLES) {
             const part = pcm.subarray(i, i + SPEECH_FRAME_SAMPLES);
@@ -632,6 +635,9 @@ export class VoiceSession {
         this.schedulePlaybackTick();
         // The goodbye's last frame is sent (a barge-in cleared endTurnId before this ran).
         if (this.endTurnId === job.turnId) this.endNow();
+        // Announcements that waited behind a speak-first sentence (dropped with it when it was
+        // cut, like sentences queued into any cut announcement).
+        else if (!failed) for (const next of job.after?.splice(0) ?? []) next();
       }
     }
   }
@@ -678,12 +684,6 @@ export class VoiceSession {
 }
 
 /** Reports a job's end once. */
-function markTextLang(job: SpeechJob, sentences: string[]): void {
-  job.textLang ??= new Map();
-  const whole = sentences.join(" ");
-  for (const s of sentences) job.textLang.set(s, whole);
-}
-
 function heard(job: SpeechJob, at: number | undefined): void {
   const fn = job.onHeard;
   job.onHeard = undefined;

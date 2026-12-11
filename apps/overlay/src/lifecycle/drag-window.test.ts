@@ -33,9 +33,10 @@ function setup(): { root: HTMLElement; button: HTMLButtonElement; moves: [number
 }
 
 // The test DOM has no PointerEvent: a MouseEvent with a pointerId carries what the code reads.
-function pointer(el: Element, type: string, screenX: number, screenY: number): void {
+// `buttons`: the primary button is held during a move unless a test says otherwise.
+function pointer(el: Element, type: string, screenX: number, screenY: number, buttons = type === "pointermove" ? 1 : 0): void {
   const w = (globalThis as unknown as { window: { MouseEvent: typeof MouseEvent } }).window;
-  const e = new w.MouseEvent(type, { bubbles: true, button: 0, screenX, screenY });
+  const e = new w.MouseEvent(type, { bubbles: true, button: 0, buttons, screenX, screenY });
   Object.defineProperty(e, "pointerId", { value: 1 });
   el.dispatchEvent(e);
 }
@@ -118,4 +119,21 @@ test("the widget window has no native shadow", () => {
     app: { windows: { label: string; shadow?: boolean }[] };
   };
   expect(conf.app.windows.find((w) => w.label === "widget")?.shadow).toBe(false);
+});
+
+// The pill can hide mid-drag (voice ends): its window may never see the release.
+test("a move with no button held ends the drag: a later hover does not move the window", async () => {
+  const { root, moves, done } = setup();
+  pointer(root, "pointerdown", 10, 10);
+  pointer(root, "pointermove", 40, 30);
+  await settle();
+  // No pointerup arrived. The pointer comes back with the button up.
+  pointer(root, "pointermove", 200, 200, 0);
+  await settle();
+  expect(done).toEqual([[130, 70]]);
+  const count = moves.length;
+  pointer(root, "pointermove", 300, 300, 0);
+  await settle();
+  expect(moves).toHaveLength(count);
+  expect(done).toHaveLength(1);
 });

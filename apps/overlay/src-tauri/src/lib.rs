@@ -199,7 +199,7 @@ fn show_window(app: &tauri::AppHandle, label: &str, section: Option<&str>) {
     if let Some(win) = app.get_webview_window(label) {
         // Opened from hidden: on the monitor the user works on (the pointer's). A window that is
         // already on screen (or minimized) stays where the user left it and only comes forward.
-        if !win.is_visible().unwrap_or(true) {
+        if !win.is_visible().unwrap_or(true) && !win.is_minimized().unwrap_or(false) {
             center_on_pointer_monitor(&win, true);
         }
         let _ = win.show();

@@ -17,6 +17,9 @@ precision highp float;
 uniform vec2 uRes; uniform float uTime;
 uniform vec3 uColA; uniform vec3 uColB; uniform vec3 uColC;
 uniform float uSpin; uniform float uEnergy; uniform float uLevel; uniform float uPhase;
+// Spin integrated over time on the CPU (sum of spin*dt): t*uSpin would jump by t*(change in
+// spin) when the state changes, a wild lurch once the overlay has run for a while.
+uniform float uSpinT;
 mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,-s,s,c); }
 float hash(vec3 p){ p=fract(p*0.3183099+0.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
 float noise(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.0-2.0*f);
@@ -28,7 +31,7 @@ void main(){
   float t = uTime;
   float R = 0.60 * (1.0 + 0.10*uLevel + 0.018*sin(t*1.6)*(1.0-uLevel));
   vec2 dir = normalize(uv + 1e-5);
-  float wob = (noise(vec3(dir*1.6, t*0.9*(0.5+uSpin))) - 0.5) * (0.035 + 0.10*uLevel) * (0.4+uEnergy);
+  float wob = (noise(vec3(dir*1.6, 0.9*(0.5*t + uSpinT))) - 0.5) * (0.035 + 0.10*uLevel) * (0.4+uEnergy);
   float Rw = R*(1.0+wob);
   float d = length(uv);
   float r = d / Rw;
@@ -38,11 +41,11 @@ void main(){
   if (r < 1.0) {
     vec3 n = vec3(uv/Rw, sqrt(max(1.0 - r*r, 0.0)));
     vec3 q = n;
-    q.xz *= rot(t*0.25*uSpin + uPhase);
+    q.xz *= rot(uSpinT*0.25 + uPhase);
     q.xy *= rot(t*0.11);
-    vec3 w = vec3(fbm(q*1.3 + vec3(0.0,0.0,t*0.20*uSpin)), fbm(q*1.3 + vec3(5.2,1.3,-t*0.17*uSpin)), 0.0);
-    float f = fbm(q*1.6 + w*1.6 + vec3(0.0, t*0.12*uSpin, 0.0));
-    float g = fbm(q*2.4 - w*1.2 + vec3(t*0.10*uSpin, 0.0, 0.0));
+    vec3 w = vec3(fbm(q*1.3 + vec3(0.0,0.0,uSpinT*0.20)), fbm(q*1.3 + vec3(5.2,1.3,-uSpinT*0.17)), 0.0);
+    float f = fbm(q*1.6 + w*1.6 + vec3(0.0, uSpinT*0.12, 0.0));
+    float g = fbm(q*2.4 - w*1.2 + vec3(uSpinT*0.10, 0.0, 0.0));
     vec3 c = mix(uColA, uColB, smoothstep(0.28, 0.70, f));
     c = mix(c, uColC, smoothstep(0.48, 0.80, g) * 0.75);
     c += uColC * pow(smoothstep(0.50, 0.78, f), 2.0) * (0.35 + 0.5*uEnergy);
@@ -145,7 +148,7 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const u = (name: string) => gl.getUniformLocation(prog, name);
   const uRes = u("uRes"), uTime = u("uTime"), uA = u("uColA"), uB = u("uColB"), uC = u("uColC");
-  const uSpin = u("uSpin"), uEnergy = u("uEnergy"), uLevel = u("uLevel");
+  const uSpin = u("uSpin"), uSpinT = u("uSpinT"), uEnergy = u("uEnergy"), uLevel = u("uLevel");
   gl.uniform1f(u("uPhase"), Math.random() * Math.PI * 2);
 
   const now = deps.now ?? (() => performance.now());
@@ -157,6 +160,7 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
   let target: OrbLook = ORB_LOOKS[deps.initial ?? "idle"];
   let look: OrbLook = target;
   let level = 0;
+  let spinT = 0;
   const start = now();
   let last = start;
   let alive = true;
@@ -243,7 +247,9 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
     else ask();
     const t = now();
     lastDraw = t;
-    look = approachLook(look, target, Math.min(0.05, (t - last) / 1000));
+    const dt = Math.min(0.05, (t - last) / 1000);
+    look = approachLook(look, target, dt);
+    spinT = (spinT + dt * look.spin) % 10_800; // same 3 h wrap as uTime
     last = t;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(1, Math.round(cssW * dpr));
@@ -263,6 +269,7 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
     gl.uniform3f(uB, look.b[0], look.b[1], look.b[2]);
     gl.uniform3f(uC, look.c[0], look.c[1], look.c[2]);
     gl.uniform1f(uSpin, look.spin);
+    gl.uniform1f(uSpinT, spinT);
     gl.uniform1f(uEnergy, look.energy);
     gl.uniform1f(uLevel, level);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

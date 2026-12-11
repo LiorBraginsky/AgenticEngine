@@ -22,6 +22,7 @@ class FakeGl {
   getShaderParameter(): boolean { return this.compileOk; }
   getProgramParameter(): boolean { return true; }
   isContextLost(): boolean { return this.lost; }
+  getUniformLocation(_prog: unknown, name: string): { name: string } { return { name }; }
   getExtension(name: string): { loseContext(): void } | null {
     return name === "WEBGL_lose_context" ? { loseContext: () => { this.lost = true; } } : null;
   }
@@ -264,4 +265,23 @@ test("a hidden orb fed a voice level every frame stays on its slow poll (palette
   }
   expect(t.rafCalls() - asked).toBeLessThanOrEqual(3); // twice a second, not 60 times
   expect(t.draws()).toBe(0);
+});
+
+test("after a long run a state change moves the swirl by spin x frame time, not t x (change in spin)", () => {
+  const t = setup();
+  t.tick(16);
+  t.tick(3_600_000); // an hour on screen
+  const spinT = () => {
+    const c = t.gl.calls.filter((x) => x.name === "uniform1f" && (x.args[0] as { name?: string }).name === "uSpinT");
+    return c[c.length - 1]!.args[1] as number;
+  };
+  let prev = spinT();
+  t.orb!.setState("working"); // spin 0.35 -> 1.6
+  for (let i = 0; i < 20; i++) {
+    t.tick(CALM_FRAME_MS);
+    const now = spinT();
+    expect(now - prev).toBeGreaterThan(0);
+    expect(now - prev).toBeLessThanOrEqual(0.05 * ORB_LOOKS.working.spin + 1e-6);
+    prev = now;
+  }
 });

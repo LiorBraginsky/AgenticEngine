@@ -322,20 +322,24 @@ function keysFor(s: EngineSettings): { name: ApiKeyName; label: string; provider
   return keys;
 }
 
-/** `If-Match: "a", W/"b"` → ["a", "b"]; quotes and the weak prefix are optional. Undefined when absent or empty. */
+/**
+ * `If-Match: "a", W/"b"` → ["a", "b"]; quotes and the weak prefix are optional. Undefined only
+ * when the header is absent. A header with no usable tag gives [], which matches nothing: a
+ * writer that asked for the check is refused, never silently written unconditionally.
+ */
 export function parseIfMatch(header: string | null): string[] | undefined {
   if (header === null) return undefined;
-  const tags = header
+  return header
     .split(",")
     .map((t) => t.trim().replace(/^W\//, "").replace(/^"(.*)"$/, "$1"))
     .filter((t) => t !== "");
-  return tags.length === 0 ? undefined : tags;
 }
 
 /** The settings view as a reply; its revision is also the ETag. */
 function viewResponse(deps: SettingsHttpDeps, status = 200, extra: Record<string, unknown> = {}): Response {
   const v = view(deps);
-  return Response.json({ ...extra, ...v }, { status, headers: { etag: `"${v.revision}"` } });
+  // no-store: a webview must never answer a GET from its cache, or a writer would start from an old copy.
+  return Response.json({ ...extra, ...v }, { status, headers: { etag: `"${v.revision}"`, "cache-control": "no-store" } });
 }
 
 function view(deps: SettingsHttpDeps) {

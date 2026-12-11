@@ -127,3 +127,13 @@ test("updateSettings against an Engine without revisions writes unconditionally,
   expect(calls).toHaveLength(2);
   expect("if-match" in (calls[1]!.init?.headers as Record<string, string>)).toBe(false);
 });
+
+test("a revision that is not a plain token is dropped, so the next write is unconditional rather than always refused", async () => {
+  for (const bad of [42, "", 'a"b', "x\r\ny", { a: 1 }]) {
+    const r = await loadSettings(deps(fakeFetch(200, { ...sampleView(), revision: bad }, [])));
+    expect(r.kind).toBe("ok");
+    if (r.kind === "ok") expect("revision" in r.view).toBe(false);
+  }
+  const ok = await loadSettings(deps(fakeFetch(200, { ...sampleView(), revision: "0a1b2c3d4e5f6071" }, [])));
+  expect(ok.kind === "ok" && ok.view.revision).toBe("0a1b2c3d4e5f6071");
+});

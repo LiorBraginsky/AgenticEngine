@@ -45,11 +45,12 @@ history A → B → A ends with A's revision again.
   (the webview cannot read that header; the body field is what the overlay uses).
 - `PUT /settings` reads an optional `If-Match` header: one revision or a comma list, quoted or
   not, with or without `W/`; `*` matches anything. If it is present and none matches the current
-  revision, nothing is written, no subscriber is notified, and the reply is `412` with body
+  revision (also when it holds no usable tag at all), nothing is written, no subscriber is notified, and the reply is `412` with body
   `{ "error": "conflict", ...the current view }`. The check lives inside `SettingsStore.save`,
   in one synchronous step with the write, so no other request can get between them.
 - A PUT **without** `If-Match` is accepted as today. An older overlay build (and any script)
   keeps working; it just has no protection.
+- Settings replies carry `cache-control: no-store`, so a webview never starts from a cached copy.
 - CORS preflight allows the `if-match` request header (without it a webview refuses the PUT).
 - The revision check comes before validation: a stale and invalid body gets 412, not 400.
 

@@ -44,7 +44,10 @@ function isView(x: unknown): x is SettingsView {
 async function toView(res: Response): Promise<LoadResult> {
   try {
     const body: unknown = await res.json();
-    return isView(body) ? { kind: "ok", view: body } : { kind: "unreachable" };
+    if (!isView(body)) return { kind: "unreachable" };
+    // The revision goes back out in a header: keep it only when it is a plain token.
+    const { revision, ...rest } = body;
+    return { kind: "ok", view: typeof revision === "string" && /^[\w-]{1,128}$/.test(revision) ? body : rest };
   } catch {
     return { kind: "unreachable" };
   }

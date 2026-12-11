@@ -99,8 +99,23 @@ test("If-Match forms: unquoted, weak, a list, and * all match the current revisi
     expect(res.status).toBe(200);
   }
   expect(parseIfMatch(null)).toBeUndefined();
-  expect(parseIfMatch("  ")).toBeUndefined();
+  expect(parseIfMatch("  ")).toEqual([]);
   expect(parseIfMatch('"a", W/"b",c')).toEqual(["a", "b", "c"]);
+});
+
+test("an If-Match with no usable tag is refused, not treated as no header", async () => {
+  const before = await get();
+  for (const empty of ['""', ",", 'W/""']) {
+    const res = await put({ ...before.settings, voice: { ...before.settings.voice, replyLanguage: "en" } }, empty);
+    expect(res.status).toBe(412);
+  }
+  expect((await get()).revision).toBe(before.revision);
+});
+
+test("settings replies are never cached", async () => {
+  const res = await fetch(url(), { headers: auth() });
+  expect(res.headers.get("cache-control")).toBe("no-store");
+  expect((await put({}, '"0000000000000000"')).headers.get("cache-control")).toBe("no-store");
 });
 
 test("token and Origin still come first: a stale write without a token is 401, from a foreign origin 403", async () => {

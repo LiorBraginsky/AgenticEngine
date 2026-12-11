@@ -45,9 +45,10 @@ const VENDOR_RULES: Readonly<Record<SupportedProvider, VendorRule>> = {
 };
 
 /**
- * Models known to handle our memory tools (tool calling + forced final answer). A model
- * enters only after the tool probe and eval pass on it (spec S2b); none has yet.
- * Unknown models run without tools unless AGENTIC_MODEL_TOOLS=1 opts in.
+ * Models declared tool-capable by hand (spec S2b); none today. Three things can turn tools on
+ * for an OpenAI-compatible model: this table, AGENTIC_MODEL_TOOLS=1, or the local server saying
+ * the model can call tools (see models/tool-support.ts, spec S2 amendment 2026-12-11).
+ * AGENTIC_MODEL_TOOLS=0 keeps them off whatever the server says.
  */
 export const OPENAI_COMPAT_TOOL_MODELS: ReadonlySet<string> = new Set<string>();
 
@@ -172,6 +173,34 @@ function endpointConfig(name: string, env: Record<string, string | undefined>): 
   return { ok: true, value: { name, baseUrl: parsed.value.url, loopback: parsed.value.loopback, profile: rawProfile } };
 }
 
+/**
+ * What a local server said about a model's tool calling, by endpoint URL and model id. Filled
+ * by the daemon's detector (models/tool-support.ts) and read when a client is built, so a
+ * client's capability stays fixed for its lifetime (spec S2: no runtime degradation). In
+ * memory only: a restart asks again.
+ */
+const detectedTools = new Map<string, boolean>();
+const detectedKey = (ep: Pick<EndpointConfig, "baseUrl">, model: string): string => `${ep.baseUrl}\u0000${model}`;
+
+export function setDetectedToolSupport(ep: Pick<EndpointConfig, "baseUrl">, model: string, supported: boolean): void {
+  detectedTools.set(detectedKey(ep, model), supported);
+}
+
+export function detectedToolSupport(ep: Pick<EndpointConfig, "baseUrl">, model: string): boolean | undefined {
+  return detectedTools.get(detectedKey(ep, model));
+}
+
+/** Tests only: forget every detection. */
+export function _resetDetectedToolSupport(): void {
+  detectedTools.clear();
+}
+
+/** The user's explicit switch: "1" on, "0" off, anything else leaves it to the table and the server. */
+export function toolsOverride(env: Record<string, string | undefined>): boolean | undefined {
+  const v = env["AGENTIC_MODEL_TOOLS"];
+  return v === "1" ? true : v === "0" ? false : undefined;
+}
+
 const loggedConfigErrors = new Set<string>();
 
 /** Tests only: let the same config error log again. */
@@ -220,7 +249,9 @@ export function roleTarget(role: ModelRole, env: Record<string, string | undefin
     ref: { ...ref, ...(ep.value.loopback ? { local: true } : {}) },
     endpoint: ep.value,
     secret: ep.value.loopback ? null : compatSecretName(ref.endpoint),
-    tools: OPENAI_COMPAT_TOOL_MODELS.has(ref.model) || env["AGENTIC_MODEL_TOOLS"] === "1",
+    tools:
+      toolsOverride(env) ??
+      (OPENAI_COMPAT_TOOL_MODELS.has(ref.model) || detectedToolSupport(ep.value, ref.model) === true),
   };
 }
 

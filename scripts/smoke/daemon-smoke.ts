@@ -120,8 +120,8 @@ for (const [k, v] of Object.entries(process.env)) {
 }
 env["AGENTIC_DATA_DIR"] = dataDir;
 env["AGENTIC_DAEMON_PORT"] = String(port);
-// Unknown OpenAI-compatible models run without tools; opt in so the memory and connector
-// tool paths run too.
+// The fake model server is not Ollama (it reports no capabilities), so it would run without
+// tools; opt in so the memory and connector tool paths run too.
 env["AGENTIC_MODEL_TOOLS"] = "1";
 // Echo connector stderr into the log, so the fixture's DELETE_FILE_RAN marker proves the tool ran.
 env["AGENTIC_CONNECTOR_DEBUG"] = "1";

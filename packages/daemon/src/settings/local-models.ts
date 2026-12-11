@@ -24,7 +24,7 @@ const TIMEOUT_MS = 2000;
 export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 
 /** The body as text, counting bytes as they arrive; null once it passes the cap (chunked too). */
-async function readCapped(res: Response): Promise<string | null> {
+export async function readCapped(res: Response, maxBytes: number = MAX_REPLY_BYTES): Promise<string | null> {
   if (!res.body) return "";
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -33,7 +33,7 @@ async function readCapped(res: Response): Promise<string | null> {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > MAX_REPLY_BYTES) {
+    if (total > maxBytes) {
       await reader.cancel();
       return null;
     }

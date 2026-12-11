@@ -28,6 +28,7 @@ import { z } from "zod";
 import { parseBaseUrl } from "../models/config.js";
 import { ConnectorOAuthProvider, OAUTH_CALLBACK_PATH, PendingOAuthFlows, backgroundAuthProvider } from "./oauth.js";
 import { oauthAccount } from "./secrets.js";
+import { CUT_MARK, MAX_LINE_CHARS, readAhead, redact } from "../log-guard.js";
 import { PendingApprovals, type PendingApproval } from "./approvals.js";
 import type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
 import type { ConnectorStore } from "./store.js";
@@ -173,7 +174,54 @@ export interface ConnectorManagerOpts {
 /** One-line, ≤ 200-char reason for logs and refusals (never a stack). */
 export function shortReason(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
-  return msg.replace(/\s+/g, " ").slice(0, 200) || "connection failed";
+  // The text goes to the log, the model and the Settings panel. A server can answer with
+  // megabytes: only the first 16 KB are read. Redacted as it came (a registered value can hold
+  // line breaks), then again with whitespace collapsed (a value on the line after its name).
+  const text = redact(redact(msg, 16_384).replace(/\s+/g, " ")).slice(0, 200).trim();
+  return text && text !== CUT_MARK.trim() ? text : "connection failed";
+}
+
+const STDERR_LINE_MAX = 2000;
+
+/**
+ * Splits a child's stderr into whole lines before they are logged, so a secret cut in two by a
+ * chunk boundary is still seen whole by `redact`. Each line is redacted, then cut to 2000 chars.
+ */
+export function stderrLines(log: (line: string) => void): { push(chunk: string): void; flush(): void } {
+  let buf = "";
+  /** After an endless line was cut: everything up to the next line break is dropped. */
+  let skipLine = false;
+  const emit = (line: string): void => {
+    if (line.trim()) log(redact(line).slice(0, STDERR_LINE_MAX));
+  };
+  return {
+    push(chunk) {
+      if (skipLine) {
+        const nl = chunk.indexOf("\n");
+        if (nl < 0) return;
+        chunk = chunk.slice(nl + 1);
+        skipLine = false;
+      }
+      buf += chunk;
+      let nl: number;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        emit(buf.slice(0, nl));
+        buf = buf.slice(nl + 1);
+      }
+      // A server that never ends its line must not grow the buffer without bound: the line is
+      // logged cut (see `redact`) and its remainder is not logged.
+      // Flushed only once the text after the 64 KB cut is here too, so the cut can check itself.
+      if (buf.length > MAX_LINE_CHARS + readAhead()) {
+        emit(buf);
+        buf = "";
+        skipLine = true;
+      }
+    },
+    flush() {
+      emit(buf);
+      buf = "";
+    },
+  };
 }
 
 /** Header names that carry a credential the user gave (Authorization, X-API-Key, X-Auth-Token, ...). */
@@ -494,10 +542,15 @@ export class ConnectorManager implements ConnectorToolPort {
       ...(rec.transport.cwd ? { cwd: rec.transport.cwd } : {}),
       stderr: "pipe",
     });
+    // Off by default. With AGENTIC_CONNECTOR_DEBUG=1 the server's stderr goes to the log, whole
+    // lines at a time and redacted (a server may print its own token or the env it was given).
+    const debug = process.env["AGENTIC_CONNECTOR_DEBUG"] === "1";
+    const lines = stderrLines((line) => console.error(`[connector:${rec.id}:stderr]`, line));
     transport.stderr?.on("data", (chunk: Buffer | string) => {
-      if (process.env["AGENTIC_CONNECTOR_DEBUG"] === "1") {
-        console.error(`[connector:${rec.id}:stderr]`, String(chunk).slice(0, 2000));
-      }
+      if (debug) lines.push(String(chunk));
+    });
+    transport.stderr?.on("end", () => {
+      if (debug) lines.flush();
     });
     return this.connectClient(rt, transport);
   }

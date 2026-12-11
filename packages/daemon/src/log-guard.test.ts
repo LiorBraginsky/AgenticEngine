@@ -1,0 +1,601 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { appendFileSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { _clearRegisteredSecrets, fdIsFile, installLogGuard, LogCap, MAX_LINE_CHARS, maxLogBytesFromEnv, redact, registerConnectorValue, registerSecret, REDACTED } from "./log-guard.js";
+
+/** Key-block markers are built at run time, so no key-shaped literal sits in the repository. */
+function pemLine(edge: "BEGIN" | "END", kind = ""): string {
+  const dashes = "-".repeat(5);
+  return dashes + [edge, kind + "PRIVATE", "KEY"].join(" ") + dashes;
+}
+
+
+const dirs: string[] = [];
+const restores: Array<() => void> = [];
+afterEach(() => {
+  for (const r of restores.splice(0)) r();
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  _clearRegisteredSecrets();
+});
+
+function tmp(): string {
+  const d = mkdtempSync(join(tmpdir(), "log-guard-"));
+  dirs.push(d);
+  return d;
+}
+
+describe("redact: secret shapes", () => {
+  // Obvious fakes (CLAUDE.md): built from parts so no scanner reads them as real keys.
+  const fake = (prefix: string, n: number) => prefix + "T".repeat(n);
+  const cases: Array<[string, string]> = [
+    ["anthropic key", `key was ${fake("sk-ant-test-", 24)} here`],
+    ["openai key", `401 for ${fake("sk-proj-", 30)}`],
+    ["github token", `remote: ${fake("ghp_", 36)}`],
+    ["github fine-grained", fake("github_pat_", 40)],
+    ["slack token", `${fake("xoxb-", 4)}-123456789012-abcdefghij`],
+    ["google api key", fake("AIza", 35)],
+    ["hugging face", fake("hf_", 30)],
+    ["notion", fake("ntn_", 40)],
+    ["aws key id", "AKIA" + "ABCDEFGHIJKLMNOP"],
+    ["jwt", `${fake("eyJ", 20)}.${fake("eyJ", 20)}.${fake("s", 20)}`],
+    ["bearer header", `Authorization: Bearer ${fake("abc123", 20)}`],
+    ["basic header", "authorization: Basic dXNlcjpwYXNzd29yZDEyMw=="],
+    ["query token", "GET https://mcp.example.test/sse?token=abcdef0123456789&x=1"],
+    ["json api key", `{"api_key": "${fake("k9", 20)}"}`],
+    ["env dump", ["NOTION_TOKEN", fake("abc123", 12)].join("=")],
+    ["password", ["password", fake("hunter2", 8)].join(": ")],
+    ["client secret", ["client_secret", fake("zz12", 12)].join("=")],
+    ["url userinfo", "connecting to postgres://admin:s3cretpw99@db.example.test/x"],
+    ["url token only", `clone https://${fake("tok9", 20)}@git.example.test/r.git`],
+    ["url password only", `redis://:${fake("pw7", 12)}@cache.example.test`],
+    ["url password with @", "postgres://admin:p@ss:w0rdw0rdw0rd@db.example.test/x"],
+    ["aws secret env", ["AWS_SECRET_ACCESS_KEY", fake("aB3", 30)].join("=")],
+    ["escaped json in an error", `body: {\\"access_token\\":\\"${fake("at9", 20)}\\"}`],
+    ["authorization with another scheme", ["Authorization", "ApiKey " + fake("ak4", 16)].join(": ")],
+    ["authorization token scheme", ["Authorization", "Token " + fake("tk4", 16)].join(": ")],
+    ["cookie with two pairs", ["Cookie", "a=" + fake("c1", 10) + "; session=" + fake("c2", 14)].join(": ")],
+    ["header printed as an array", ["x-api-key", "[ '" + fake("xk5", 16) + "' ]"].join(": ")],
+    ["lowercase basic", "basic dXNlcjpwYXNzd29yZDEyMw=="],
+    ["oauth code in a redirect", `GET /oauth/callback?code=${fake("cd1", 20)}&state=${fake("st1", 20)}`],
+    ["stripe", ["sk", "live", fake("9z", 24)].join("_")],
+    ["gitlab", "gl" + fake("pat-", 24)],
+    ["npm", "np" + fake("m_", 36)],
+    ["slack app", "xa" + fake("pp-1-", 20)],
+    ["pkce verifier", ["code_verifier", fake("v1", 40)].join("=")],
+    ["value starting with digits and a colon", ["BOT_TOKEN", "123456789:" + fake("AAH", 30)].join("=")],
+    ["value starting with digits and a dot", ["token", "12345." + fake("part", 12)].join("=")],
+    ["password starting with digits", ["password", "12345678!" + fake("Ab", 8)].join("=")],
+    ["pem", pemLine("BEGIN", "RSA ") + "\nMIIEow" + "A".repeat(40) + "\n" + pemLine("END", "RSA ")],
+  ];
+  for (const [name, input] of cases) {
+    test(name, () => {
+      const out = redact(input);
+      expect(out).toContain(REDACTED);
+      // nothing secret-looking survives: no run of 12+ key characters outside the marker and hosts
+      const leftovers = out.replaceAll(REDACTED, "").match(/[A-Za-z0-9_+-]{12,}/g) ?? [];
+      expect(leftovers.filter((w) => !/^(Authorization|authorization|client_secret|NOTION_TOKEN|AWS_SECRET_ACCESS_KEY|access_token|code_verifier|BOT_TOKEN)$/.test(w))).toEqual([]);
+    });
+  }
+
+  test("keeps what makes the line useful", () => {
+    expect(redact("Authorization: Bearer abcdefgh12345678")).toBe(`Authorization: Bearer ${REDACTED}`);
+    expect(redact("GET /sse?token=abcdef0123456789&x=1")).toBe(`GET /sse?token=${REDACTED}&x=1`);
+    expect(redact("postgres://admin:s3cretpw99@db.example.test/x")).toBe(`postgres://${REDACTED}@db.example.test/x`);
+  });
+
+  test("redacting twice changes nothing (a registered value inside a name=value pair)", () => {
+    registerSecret("registered-value-0123456789");
+    for (const line of [
+      "ws://127.0.0.1:7777/?token=registered-value-0123456789",
+      "Authorization: Bearer registered-value-0123456789",
+      "x-api-key: [ 'registered-value-0123456789' ]",
+      'headers {"authorization":"registered-value-0123456789"}',
+    ]) {
+      const once = redact(line);
+      expect(once).not.toContain("registered-value");
+      expect(once).not.toContain("[[redacted]");
+      expect(redact(once)).toBe(once);
+    }
+  });
+
+  test("ordinary daemon lines are untouched", () => {
+    const lines = [
+      "[daemon] listening on ws://127.0.0.1:7777",
+      "[cloud-secrets] resolved ANTHROPIC_API_KEY source=keychain",
+      "[cloud-secrets] OPENAI_API_KEY resolution failed reason=missing (logged once until it changes)",
+      "[connectors-http] rejected: { path: '/connectors', reason: 'bad-or-missing-token' }",
+      "[turn] answered by anthropic claude-haiku-5-5 in 812 ms",
+      "[connectors] notion connect failed: missing secret NOTION_TOKEN",
+      "[model-http] anthropic HTTP 529 retry-after=3s after 120ms",
+      "[voice-models] chosen in Settings, fetching if missing: mlx-community/parakeet-tdt-0.6b-v3",
+      "Basic authentication is not supported; use a Bearer token",
+      "sha256 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 ok",
+      '[model-cost] {"input_tokens":123456,"output_tokens":2048,"cache_read_input_tokens":1234567}',
+      '[model-cost] {"usage":{"input_tokens":1234567},"cost":0.01}',
+      "usage (total_tokens=1234567) ok; max_tokens: 4096.5, done",
+      "[connectors] fs call failed: ENOENT: no such file, open '/Users/x/Documents/notes.md'",
+      "[connectors] notion call failed: { code: 'ECONNREFUSED', errno: -61 }",
+      "see https://docs.example.test/errors/E1234 for details",
+    ];
+    for (const l of lines) expect(redact(l)).toBe(l);
+  });
+});
+
+describe("redact: long and hostile input", () => {
+  // Work, not wall time: each pattern must stay linear, so 1 MB costs about what 64 KB costs.
+  const cases: Array<[string, string]> = [
+    ["one long run of letters", "a".repeat(1_000_000)],
+    ["a long run with dots", "a.".repeat(500_000)],
+    ["base64-like", "QUJDREVGR0hJSktMTU5PUA+/".repeat(40_000)],
+    ["a scheme with a long tail", "x://u:" + "b".repeat(1_000_000)],
+    ["many scheme starts", "a://".repeat(250_000)],
+    ["an unclosed PEM block", pemLine("BEGIN") + "A".repeat(1_000_000)],
+    ["key names with no value", "token ".repeat(160_000)],
+    // Each of these froze the first fix for seconds: a name, a separator, then only whitespace.
+    ["a name then spaces", "token=" + " ".repeat(60_000)],
+    ["a name then newlines", "token=" + "\n".repeat(60_000)],
+    ["a header then newlines", "authorization:" + "\n".repeat(60_000)],
+    ["a cookie then newlines and a quote", "cookie=" + "\n".repeat(60_000) + '"'],
+    ["a header then tabs", "Set-Cookie:" + "\t".repeat(60_000)],
+    ["a password then spaces", "invalid password:" + " ".repeat(60_000)],
+    ["many names with gaps", "secret = [ ".repeat(6_000)],
+    ["bearer then spaces", "Bearer" + " ".repeat(60_000)],
+    ["a quoted value never closed", 'password: "' + "a ".repeat(30_000)],
+    ["JWT starts glued by dashes", "-eyJ".repeat(17_500)],
+    ["JWT starts inside a key block", "secret_" + "-eyJ".repeat(17_500) + pemLine("END").slice(0, -1)],
+  ];
+  for (const [name, input] of cases) {
+    test(`${name}: bounded`, () => {
+      const started = performance.now();
+      const out = redact(input);
+      const ms = performance.now() - started;
+      // what is kept is at most the cap as it came; "[redacted]" can be longer than a short value
+      expect(out.length).toBeLessThanOrEqual(MAX_LINE_CHARS * 2);
+      // Not a benchmark: the patterns this guards against took 1 to 60 s on these inputs, a
+      // linear one takes a few ms, so the budget is far from both.
+      expect(ms).toBeLessThan(1000);
+    });
+  }
+
+  // Growth, not a budget: four times the input may cost about four times the work (linear),
+  // never sixteen times (quadratic). The cap is lifted so the patterns see the whole input.
+  for (const [name, unit] of [["dash-glued JWT starts", "-eyJ"], ["letters", "a"], ["names and gaps", "token = [ "], ["backslashes", "\\"], ["scheme starts", "a://"], ["dotted", "a."]] as const) {
+    test(`${name}: work grows in line with the input`, () => {
+      const time = (chars: number): number => {
+        const input = unit.repeat(Math.ceil(chars / unit.length));
+        let best = Infinity;
+        for (let i = 0; i < 3; i++) {
+          const t = performance.now();
+          redact(input, 10_000_000);
+          best = Math.min(best, performance.now() - t);
+        }
+        return best;
+      };
+      const small = time(50_000);
+      const large = time(200_000);
+      // Too fast to compare (a linear pattern takes a few ms here; the quadratic one took seconds).
+      if (large < 40) return;
+      expect(large / small).toBeLessThan(9);
+    });
+  }
+
+  test("a line past the cap is cut after redaction, with a marker", () => {
+    const out = redact("x ".repeat(MAX_LINE_CHARS / 2 + 5));
+    expect(out).toEndWith(" …[cut]");
+    expect(out.length).toBe(MAX_LINE_CHARS + " …[cut]".length);
+    // one unbroken run far longer than any token is a blob: cut where the cap is
+    expect(redact("x".repeat(MAX_LINE_CHARS + 10))).toBe("x".repeat(MAX_LINE_CHARS) + " …[cut]");
+  });
+
+  test("a secret that straddles the cut does not leak its first part", () => {
+    const key = "sk-ant-test-" + "T".repeat(60);
+    const out = redact("y".repeat(MAX_LINE_CHARS - 30) + " " + key + " tail");
+    expect(out).not.toContain("sk-ant-test-");
+    registerSecret("registered-straddling-value-0123456789");
+    const out2 = redact("y".repeat(MAX_LINE_CHARS - 10) + "registered-straddling-value-0123456789");
+    expect(out2).not.toContain("registered-");
+  });
+
+  test("a secret at the edge of what is read never leaks, however much the text before it shrinks", () => {
+    const secret = "registered-edge-value-" + "7".repeat(31);
+    registerSecret(secret);
+    // Earlier redactions shrink the line by far more than the 4 KB look-ahead.
+    const shrinking = ("Authorization: Bearer " + "h".repeat(3000) + "\n").repeat(3);
+    for (let lead = MAX_LINE_CHARS + 4096 - shrinking.length - secret.length - 5; lead <= MAX_LINE_CHARS + 4096 - shrinking.length + 5; lead++) {
+      const out = redact(shrinking + "y ".repeat(lead / 2) + (lead % 2 ? " " : "") + secret + " tail");
+      expect(out).not.toContain("registered-edge");
+    }
+  });
+
+  test("a registered value with spaces is never half-read at the cut, whatever shrinks before it", () => {
+    const secret = "correct horse battery staple zebra";
+    registerSecret(secret);
+    const key = "sk-" + "a".repeat(69_000);
+    for (let lead = MAX_LINE_CHARS - key.length - secret.length - 3; lead <= MAX_LINE_CHARS - key.length + 3; lead++) {
+      const out = redact(key + " " + "y".repeat(Math.max(0, lead)) + " " + secret + " end");
+      expect(out).not.toContain("correct horse");
+    }
+    for (let lead = MAX_LINE_CHARS - secret.length - 3; lead <= MAX_LINE_CHARS + 3; lead++) {
+      const out = redact("y".repeat(lead) + " " + secret + " end, and more text to pass the cap");
+      expect(out).not.toContain("correct horse");
+      expect(out).not.toContain("battery staple");
+    }
+  });
+
+  test("header and quoted values longer than 4 KB are redacted to their end", () => {
+    const sid = "sid=" + "Zx81kQp0".repeat(3);
+    const cookie = "Cookie: " + Array.from({ length: 70 }, (_, i) => `c${i}=${"v".repeat(56)}`).join("; ") + "; " + sid + "; theme=dark";
+    expect(cookie.length).toBeGreaterThan(4200);
+    expect(redact(cookie)).toBe(`Cookie: ${REDACTED}`);
+    const jwt = "eyJ" + "h".repeat(40) + "." + "Cd2_".repeat(1400) + "." + "sig9".repeat(20);
+    expect(redact(`Authorization: Bearer ${jwt}`)).toBe(`Authorization: Bearer ${REDACTED}`);
+    const long = "at9" + "T".repeat(5000);
+    expect(redact(JSON.stringify({ access_token: long }))).not.toContain("TTTT");
+  });
+
+  test("a token right after an escaped line break or tab (a string inside an object or JSON) is matched", () => {
+    const key = "sk-proj-" + "T".repeat(30);
+    const gh = "gh" + "p_" + "T".repeat(36);
+    expect(redact(JSON.stringify({ error: `Incorrect API key provided:\n${key}` }))).not.toContain("TTTT");
+    expect(redact(JSON.stringify({ error: `bad credentials\n${gh}` }))).not.toContain("TTTT");
+    expect(redact(JSON.stringify({ hdr: `x\tBearer abcdefgh12345678` }))).not.toContain("abcdefgh12345678");
+    const lines: string[] = [];
+    const restore = installLogGuard({ out: () => {}, err: (l) => lines.push(l) });
+    try {
+      console.error("[models] vendor error", { body: `Incorrect API key provided:\n${key}` });
+    } finally {
+      restore();
+    }
+    expect(lines.join("")).not.toContain("TTTT");
+  });
+
+  test("a JWT cut before its signature is still matched", () => {
+    expect(redact("x eyJ" + "h".repeat(20) + "." + "p".repeat(40))).toBe(`x ${REDACTED}`);
+  });
+
+  test("a cut anywhere inside a URL's user:password keeps none of it", () => {
+    for (const url of [
+      "https://deploy:Zq7mK2pX9vB4nL8wT3rY@git.example.test/repo.git",
+      "postgres://app:Zq7mK2pX%40nL8wT3rYpL0@db.example.test/x",
+      "https://Zq7mK2pX9vB4nL8wT3rY:x-oauth-basic@git.example.test/r",
+    ]) {
+      for (let at = 0; at <= url.length; at++) {
+        const cap = 3000;
+        const out = redact("x".repeat(cap - at - 1) + " " + url + " and the rest of a long line ".repeat(200), cap);
+        expect(out).not.toContain("Zq7mK2pX");
+        expect(out).not.toContain("nL8wT3rY");
+      }
+    }
+  });
+
+  test("a cut right after the digits of a value does not turn it into a plain number", () => {
+    for (const line of [["BOT_TOKEN", "7312345678:" + "AAH".repeat(10)].join("="), ["password", "12345678901234567890!abcdef"].join(": ")]) {
+      for (let at = 0; at <= line.length; at++) {
+        const out = redact("x".repeat(3000 - at - 1) + " " + line + " and the rest of a long line ".repeat(200), 3000);
+        expect(out).not.toContain("7312345678");
+        expect(out).not.toContain("1234567890");
+      }
+    }
+  });
+
+  test("many registered values that chain into each other do not slow the cut down", () => {
+    const words = Array.from({ length: 2001 }, (_, i) => `w${String(i).padStart(5, "0")}chainpart`);
+    for (let i = 0; i < 2000; i++) registerSecret(words[i]! + words[i + 1]!, { remote: true });
+    const text = "y ".repeat(20_000) + words.join("") + " tail ".repeat(5000);
+    const started = performance.now();
+    const out = redact(text);
+    expect(performance.now() - started).toBeLessThan(1000); // the looping cut took 200 ms to seconds; this takes about 20
+    expect(out).not.toContain("chainpart");
+  });
+
+  test("a token longer than the look-ahead that is still going at the cut is dropped whole", () => {
+    const jwt = "eyJ" + "a".repeat(200) + "." + "b".repeat(6000) + "." + "c".repeat(3000);
+    const out = redact("y ".repeat((MAX_LINE_CHARS - 100) / 2) + jwt);
+    expect(out).not.toContain("eyJ");
+    expect(out).toEndWith(" …[cut]");
+  });
+
+  test("JSON inside JSON (doubly escaped quotes) is redacted", () => {
+    const v = "at9" + "T".repeat(20);
+    const once = JSON.stringify({ access_token: v });
+    const twice = JSON.stringify({ body: once });
+    const thrice = JSON.stringify({ err: twice });
+    for (const text of [once, twice, thrice]) expect(redact(text)).not.toContain(v);
+  });
+
+  test("a quoted value is redacted to its closing quote, spaces included", () => {
+    expect(redact('password: "correct horse battery staple" next')).toBe(`password: "${REDACTED}" next`);
+    expect(redact("token='abc def ghi jkl' ok")).toBe(`token='${REDACTED}' ok`);
+  });
+
+  test("the caller can read less (connector errors read 4 KB)", () => {
+    const out = redact("z ".repeat(5_000), 4096);
+    expect(out.length).toBe(4096 + " …[cut]".length);
+    expect(redact("z".repeat(10_000), 4096)).toBe("z".repeat(4096) + " …[cut]");
+    expect(redact('[trace] {"a":"' + "x".repeat(70_000) + '"}')).toStartWith('[trace] {"a":"xxx');
+  });
+});
+
+describe("redact: registered values", () => {
+  test("a registered value is removed wherever it appears, in any shape", () => {
+    registerSecret("plain-looking-value-42");
+    expect(redact("server said: got plain-looking-value-42!")).toBe(`server said: got ${REDACTED}!`);
+  });
+
+  test("the part after an auth scheme and the URL-encoded form are covered", () => {
+    registerSecret("Bearer zz/yy+ww==1234");
+    expect(redact("x zz/yy+ww==1234 y")).toBe(`x ${REDACTED} y`);
+    expect(redact(`q=${encodeURIComponent("zz/yy+ww==1234")}`)).toBe(`q=${REDACTED}`);
+  });
+
+  test("a two-word value that is not scheme + credential registers no single word", () => {
+    registerSecret("My Workspace");
+    expect(redact("opening Workspace settings")).toBe("opening Workspace settings");
+    expect(redact("name: My Workspace")).toBe(`name: ${REDACTED}`);
+  });
+
+  test("a value with quotes or newlines is caught in the forms a log prints it in", () => {
+    const secret = 'pa"ss\'word\nline-two-0123';
+    registerSecret(secret);
+    const lines: string[] = [];
+    restores.push(installLogGuard({ out: (l) => lines.push(l), err: (l) => lines.push(l) }));
+    console.log("obj", { a: secret });
+    console.log(JSON.stringify({ a: secret }));
+    console.log([secret]);
+    expect(lines.join("\n")).not.toContain("line-two-0123");
+    expect(lines.join("\n")).not.toContain("pa");
+  });
+
+  test("a server-issued value must look like a token (a hostile server cannot blank words)", () => {
+    registerSecret("call failed", { remote: true });
+    registerSecret("connector", { remote: true });
+    registerSecret("opaque-refresh-token-0123456789", { remote: true });
+    expect(redact("connector call failed")).toBe("connector call failed");
+    expect(redact("got opaque-refresh-token-0123456789")).toBe(`got ${REDACTED}`);
+  });
+
+  test("a server-issued value needs letters and digits (identifiers and paths are not tokens)", () => {
+    for (const v of ["ANTHROPIC_API_KEY", "bad-or-missing-token", "/Users/someone/Notes", "0000000000000000"]) {
+      registerSecret(v, { remote: true });
+      expect(redact(`x ${v} y`)).toBe(`x ${v} y`);
+    }
+  });
+
+  test("server-issued values are bounded and can never push out a local secret", () => {
+    registerSecret("the-install-token-0123456789");
+    // Awkward on purpose: quotes and slashes give several printed forms per value.
+    for (let i = 0; i < 3000; i++) registerSecret(`rot"ating'value/${String(i).padStart(6, "0")}+x`, { remote: true });
+    expect(redact("the-install-token-0123456789")).toBe(REDACTED);
+    expect(redact(`rot"ating'value/000001+x`)).toBe(`rot"ating'value/000001+x`); // the oldest went
+    expect(redact(`rot"ating'value/002999+x`)).toBe(REDACTED);
+  });
+
+  test("a value first seen from a server, then as a local secret, becomes pinned", () => {
+    registerSecret("first-remote-then-local-0123456789", { remote: true });
+    registerSecret("first-remote-then-local-0123456789");
+    for (let i = 0; i < 2100; i++) registerSecret(`filler-value-${String(i).padStart(6, "0")}-x`, { remote: true });
+    expect(redact("first-remote-then-local-0123456789")).toBe(REDACTED);
+  });
+
+  test("connector values: a path that exists on disk stays readable, anything else is registered", () => {
+    const d = tmp();
+    const exists = (p: string): boolean => p === d || p === "/home/someone/projects/thing";
+    registerConnectorValue(d, exists);
+    registerConnectorValue("~/does/not/exist/0123", exists);
+    registerConnectorValue("/aB3xY9+base64LookingSecret/zz==", exists); // a secret that starts with "/"
+    registerConnectorValue("https://hooks.example.test/services/T000/B000/abcDEF0123456789", exists); // a webhook URL is a credential
+    registerConnectorValue("workspace-key-0123456789", exists);
+    expect(redact(`ENOENT ${d}/a.md`)).toBe(`ENOENT ${d}/a.md`);
+    expect(redact("x ~/does/not/exist/0123")).toBe(`x ${REDACTED}`);
+    expect(redact("got /aB3xY9+base64LookingSecret/zz==")).toBe(`got ${REDACTED}`);
+    expect(redact("POST https://hooks.example.test/services/T000/B000/abcDEF0123456789 500")).toBe(`POST ${REDACTED} 500`);
+    expect(redact("x workspace-key-0123456789")).toBe(`x ${REDACTED}`);
+  });
+
+  test("a value of several words registers the whole value only, never its words", () => {
+    registerSecret("several ordinary sentence words");
+    expect(redact("a sentence with ordinary words")).toBe("a sentence with ordinary words");
+    expect(redact("got: several ordinary sentence words")).toBe(`got: ${REDACTED}`);
+  });
+
+  test("short values and non-strings are ignored (they would blank ordinary words)", () => {
+    registerSecret("true");
+    registerSecret(undefined);
+    registerSecret(null);
+    expect(redact("enabled: true")).toBe("enabled: true");
+  });
+
+  test("a secret that contains another registered secret is replaced whole", () => {
+    registerSecret("abcdefgh");
+    registerSecret("abcdefgh-longer-one");
+    expect(redact("v=abcdefgh-longer-one")).toBe(`v=${REDACTED}`);
+  });
+});
+
+describe("installLogGuard", () => {
+  test("every console method is redacted, objects and errors included", () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    registerSecret("install-token-0123456789abcdef");
+    restores.push(installLogGuard({ out: (l) => out.push(l), err: (l) => err.push(l) }));
+    console.log("[x] token is", "install-token-0123456789abcdef");
+    console.info("%s", "Bearer abcdefgh12345678");
+    console.debug({ headers: { authorization: "Bearer abcdefgh12345678" } });
+    console.warn("warn sk-ant-test-" + "T".repeat(24));
+    console.error("failed:", new Error("401 with key sk-ant-test-" + "T".repeat(24)));
+    const all = [...out, ...err].join("");
+    expect(out).toHaveLength(3);
+    expect(err).toHaveLength(2);
+    expect(all).not.toContain("install-token-0123456789abcdef");
+    expect(all).not.toContain("abcdefgh12345678");
+    expect(all).not.toContain("TTTTTTTT");
+    expect(out[0]).toBe("[x] token is [redacted]");
+    expect(all).toContain("failed:");
+  });
+
+  test("an object that cannot be printed never throws out of console.*", () => {
+    restores.push(installLogGuard({ out: () => {}, err: () => {} }));
+    const hostile = { get [Symbol.toStringTag](): string { throw new Error("no"); } };
+    expect(() => console.log("x", hostile)).not.toThrow();
+  });
+
+  test("a sink that throws (a closed pipe, a full disk) never throws out of console.*", () => {
+    const boom = (): void => {
+      throw new Error("EPIPE");
+    };
+    restores.push(installLogGuard({ out: boom, err: boom }));
+    expect(() => console.log("x")).not.toThrow();
+    expect(() => console.error("x")).not.toThrow();
+  });
+
+  test("a long string inside an object is not cut by the formatter in the middle of a secret", () => {
+    const lines: string[] = [];
+    const secret = "registered-deep-value-" + "9".repeat(40);
+    registerSecret(secret);
+    restores.push(installLogGuard({ out: (l) => lines.push(l), err: () => {} }));
+    console.log({ body: "p".repeat(9_990) + secret });
+    expect(lines[0]).not.toContain("registered-deep");
+  });
+
+  test("the returned function restores the console", () => {
+    const before = console.log;
+    const restore = installLogGuard({ out: () => {}, err: () => {} });
+    expect(console.log).not.toBe(before);
+    restore();
+    expect(console.log).toBe(before);
+  });
+
+  test("caps <dataDir>/logs/daemon.log only in append mode", () => {
+    const d = tmp();
+    mkdirSync(join(d, "logs"));
+    const file = join(d, "logs", "daemon.log");
+    writeFileSync(file, "x".repeat(200_000));
+    restores.push(installLogGuard({ dataDir: d, appendMode: false, maxLogBytes: 100_000, out: () => {}, err: () => {} }));
+    console.log("one");
+    expect(statSync(file).size).toBe(200_000);
+    restores.pop()?.();
+    restores.push(installLogGuard({ dataDir: d, appendMode: true, maxLogBytes: 100_000, out: () => {}, err: () => {} }));
+    console.log("two");
+    expect(statSync(file).size).toBe(0);
+    expect(statSync(`${file}.1`).size).toBe(200_000);
+  });
+
+  test("onlyIfFd: the cap is on only when that descriptor is the log file itself", () => {
+    const d = tmp();
+    mkdirSync(join(d, "logs"));
+    const file = join(d, "logs", "daemon.log");
+    writeFileSync(file, "x".repeat(200_000));
+    const other = openSync(join(d, "other.txt"), "a");
+    const same = openSync(file, "a");
+    try {
+      expect(fdIsFile(other, file)).toBe(false);
+      expect(fdIsFile(same, file)).toBe(true);
+      restores.push(installLogGuard({ dataDir: d, appendMode: true, onlyIfFd: other, maxLogBytes: 100_000, out: () => {}, err: () => {} }));
+      console.log("not my log");
+      expect(statSync(file).size).toBe(200_000);
+      restores.pop()?.();
+      restores.push(installLogGuard({ dataDir: d, appendMode: true, onlyIfFd: same, maxLogBytes: 100_000, out: () => {}, err: () => {} }));
+      console.log("my log");
+      expect(statSync(file).size).toBe(0);
+    } finally {
+      closeSync(other);
+      closeSync(same);
+    }
+  });
+});
+
+describe("LogCap", () => {
+  test("past the cap the content moves to .1 (owner-only) and the file is emptied in place", () => {
+    const file = join(tmp(), "daemon.log");
+    const cap = new LogCap(file, { maxBytes: 1000, checkEveryBytes: 100 });
+    for (let i = 0; i < 30; i++) {
+      const line = `line ${String(i).padStart(3, "0")} ${"x".repeat(40)}\n`;
+      appendFileSync(file, line);
+      cap.wrote(Buffer.byteLength(line));
+      expect(statSync(file).size).toBeLessThanOrEqual(1000 + 100 + line.length);
+    }
+    const prev = readFileSync(`${file}.1`, "utf8");
+    expect(prev.length).toBeGreaterThan(1000);
+    expect(statSync(`${file}.1`).mode & 0o777).toBe(0o600);
+    // nothing lost: the kept half and the live file are consecutive lines up to the last one
+    const kept = (prev + readFileSync(file, "utf8")).trimEnd().split("\n");
+    expect(kept.at(-1)).toStartWith("line 029");
+    for (let i = 1; i < kept.length; i++) expect(Number(kept[i]?.slice(5, 8))).toBe(Number(kept[i - 1]?.slice(5, 8)) + 1);
+  });
+
+  test("a link where the kept part goes is replaced, never written through", () => {
+    const d = tmp();
+    const file = join(d, "daemon.log");
+    const victim = join(d, "victim.txt");
+    writeFileSync(victim, "keep me");
+    symlinkSync(victim, `${file}.1`);
+    writeFileSync(file, "x".repeat(2000));
+    new LogCap(file, { maxBytes: 1000, checkEveryBytes: 1 }).wrote(1);
+    expect(readFileSync(victim, "utf8")).toBe("keep me");
+    expect(lstatSync(`${file}.1`).isSymbolicLink()).toBe(false);
+    expect(statSync(file).size).toBe(0);
+  });
+
+  test("a link where the log should be is left alone", () => {
+    const d = tmp();
+    const victim = join(d, "victim.txt");
+    writeFileSync(victim, "x".repeat(2000));
+    symlinkSync(victim, join(d, "daemon.log"));
+    new LogCap(join(d, "daemon.log"), { maxBytes: 1000, checkEveryBytes: 1 }).wrote(1);
+    expect(statSync(victim).size).toBe(2000);
+  });
+
+  test("when the kept part cannot be written the log is still emptied, and a later cut works", () => {
+    const d = tmp();
+    const file = join(d, "daemon.log");
+    mkdirSync(`${file}.1`); // a directory in the way: the copy fails
+    writeFileSync(join(`${file}.1`, "inside"), "x");
+    writeFileSync(file, "x".repeat(2000));
+    const cap = new LogCap(file, { maxBytes: 1000, checkEveryBytes: 1 });
+    expect(() => cap.wrote(1)).not.toThrow();
+    expect(statSync(file).size).toBe(0);
+    writeFileSync(file, "y".repeat(2000));
+    cap.wrote(1);
+    expect(statSync(file).size).toBe(0);
+  });
+
+  test("a missing file or directory never throws", () => {
+    const cap = new LogCap(join(tmp(), "nope", "daemon.log"), { maxBytes: 10, checkEveryBytes: 1 });
+    expect(() => cap.wrote(100)).not.toThrow();
+  });
+});
+
+test("maxLogBytesFromEnv accepts whole numbers of at least 64 KB only", () => {
+  expect(maxLogBytesFromEnv(undefined)).toBeUndefined();
+  expect(maxLogBytesFromEnv("abc")).toBeUndefined();
+  expect(maxLogBytesFromEnv("100")).toBeUndefined();
+  expect(maxLogBytesFromEnv("-5")).toBeUndefined();
+  expect(maxLogBytesFromEnv("65536")).toBe(65536);
+  expect(maxLogBytesFromEnv(" 1048576 ")).toBe(1048576);
+});
+
+test("a route that throws: the error is logged through console (so redacted) and the caller gets no detail", async () => {
+  const { requestFailed } = await import("./index.js");
+  const lines: string[] = [];
+  restores.push(installLogGuard({ out: () => {}, err: (l) => lines.push(l) }));
+  const key = "sk-ant-test-" + "T".repeat(24);
+  // The real wiring: a Bun server with this as its error handler and a route that throws.
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    error: requestFailed,
+    fetch: () => {
+      throw new Error(`upstream said 401 for ${key}`);
+    },
+  });
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.port}/`);
+    expect(res.status).toBe(500);
+    expect(await res.text()).toBe("internal error");
+    expect(lines.join("\n")).toContain("[daemon] request failed:");
+    expect(lines.join("\n")).not.toContain(key);
+  } finally {
+    await server.stop(true);
+  }
+});

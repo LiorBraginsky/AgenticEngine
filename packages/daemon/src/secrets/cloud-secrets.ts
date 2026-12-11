@@ -29,6 +29,8 @@
  * conditions can recover. SecretStore.set() clears that name's memo.
  */
 
+import { registerSecret } from "../log-guard.js";
+
 // ── Constants ─────────────────────────────────────────────────────────────
 
 export const KEYCHAIN_SERVICE = "agentic-engine";
@@ -283,6 +285,7 @@ export function resolveSecret(name: ApiKeyName, opts: ResolveOpts = {}): Resolve
 
   if (keychainResult.ok) {
     const success: ResolveSuccess = { ok: true, key: keychainResult.value, source: "keychain" };
+    registerSecret(success.key);
     _memo.set(key, success);
     _loggedFailure.delete(key);
     console.log(`[cloud-secrets] resolved ${name} source=keychain`);
@@ -294,6 +297,7 @@ export function resolveSecret(name: ApiKeyName, opts: ResolveOpts = {}): Resolve
     const envKey = Bun.env[name];
     if (envKey && envKey.trim().length > 0) {
       const success: ResolveSuccess = { ok: true, key: envKey, source: "dotenv" };
+      registerSecret(success.key);
       _memo.set(key, success);
       console.log(`[cloud-secrets] resolved ${name} source=dotenv (dev)`);
       return success;

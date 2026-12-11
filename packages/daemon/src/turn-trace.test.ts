@@ -49,3 +49,17 @@ test("a stand-in voice and a failed answer read as such", () => {
   expect(describeEntry({ kind: "spoke", tts: "zonos3-mini", lang: "en", fallback: "macos-say" })).toBe("spoken by macos-say INSTEAD OF zonos3-mini (lang en)");
   expect(describeEntry({ kind: "answered", agent: "llm", model: "anthropic:x", ok: false, ms: 5, error: "provider_failure" })).toContain("FAILED provider_failure");
 });
+
+test("free-text fields (a vendor's error, a voice warning) are redacted in the line, the file and recent()", () => {
+  const d = tmp();
+  const lines: string[] = [];
+  const t = new TurnTrace({ dataDir: d, log: (l) => lines.push(l) });
+  const key = "sk-ant-test-" + "T".repeat(24);
+  t.record({ kind: "answered", agent: "openai", model: "gpt-test", ok: false, ms: 5, error: `401 invalid key ${key}` });
+  t.record({ kind: "voice-warning", message: "download failed: Authorization: Bearer abcdefgh12345678" });
+  const everywhere = [lines.join("\n"), readFileSync(join(d, "logs", "turns.log"), "utf8"), JSON.stringify(t.recent())].join("\n");
+  expect(everywhere).not.toContain(key);
+  expect(everywhere).not.toContain("abcdefgh12345678");
+  expect(lines[0]).toBe("[turn] answered by openai gpt-test in 5 ms FAILED 401 invalid key [redacted]");
+  expect(t.recent()[0]).toMatchObject({ kind: "voice-warning", message: "download failed: Authorization: Bearer [redacted]" });
+});

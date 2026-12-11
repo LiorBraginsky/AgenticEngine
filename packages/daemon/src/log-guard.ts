@@ -76,7 +76,12 @@ export function registerSecret(value: string | undefined | null, opts: { remote?
     const json = JSON.stringify(p).slice(1, -1);
     // The inspector quotes with ', " or ` (whichever needs no escape) and escapes only that quote.
     const bare = json.replaceAll('\\"', '"');
-    const url = encodeURIComponent(p);
+    let url = p;
+    try {
+      url = encodeURIComponent(p);
+    } catch {
+      // a lone surrogate has no URL-encoded form: the other forms are still registered
+    }
     const forms = [p, url, url.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase()), json, json.replaceAll("/", "\\/"), bare, bare.replaceAll("'", "\\'")];
     for (const form of forms) {
       if (form.length < MIN_SECRET_LENGTH || local.has(form)) continue;
@@ -197,7 +202,7 @@ export const CUT_MARK = " …[cut]";
 
 const FILLER = "\u0001";
 /** Time one text may spend in the registered-value search. Ordinary cases take a few ms. */
-const KNOWN_BUDGET_MS = 150;
+const KNOWN_BUDGET_MS = 300;
 let clock: () => number = () => performance.now();
 /** Tests only: replace the clock the search budget reads; no argument restores the real one. */
 export function _setClockForTests(fn?: () => number): void {
@@ -210,8 +215,8 @@ const MAX_KNOWN_STEPS = 50_000;
  * Where registered values sit in `text`: merged runs, in order, not overlapping. One run per
  * stretch of overlapping occurrences (a value like "abab…" in a text of "ab"s), found without
  * visiting every occurrence: from one occurrence the search jumps to the last one that still
- * overlaps it. A text that needs more steps than the budget is removed from its first
- * registered value to its end (hiding too much is fine, a stalled daemon is not).
+ * overlaps it. A text that needs more steps or more time than the budget is removed whole
+ * (hiding too much is fine, a stalled daemon is not).
  */
 function knownSpans(text: string): Array<[number, number]> {
   const found: Array<[number, number]> = [];
@@ -226,12 +231,8 @@ function knownSpans(text: string): Array<[number, number]> {
     while (at >= 0) {
       let last = at;
       for (;;) {
-        if (++steps > MAX_KNOWN_STEPS) {
-          let first = at;
-          for (const [start] of found) if (start < first) first = start;
-          found.push([first, text.length]);
-          return mergeSpans(found);
-        }
+        // Values not searched yet may sit anywhere, so nothing of the text can be kept.
+        if (++steps > MAX_KNOWN_STEPS) return [[0, text.length]];
         const next = text.lastIndexOf(s, last + s.length - 1);
         if (next <= last) break;
         last = next;

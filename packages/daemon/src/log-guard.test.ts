@@ -770,31 +770,36 @@ describe("registered values and shape rules do not depend on each other's order"
     expect(redact("xyz".repeat(5) + "xy")).toBe("[redacted]xy");
   });
 
-  test("many self-overlapping values on a long text of the same stuff: the work does not grow with the hits", () => {
-    for (let i = 0; i < 300; i++) registerSecret("a1".repeat(8 + i), { remote: true });
-    const one = (n: number): number => {
-      const started = performance.now();
-      // "[redacted]a", or all of it once the step budget is spent: never a piece of a value
-      expect(redact("a1".repeat(n) + "a")).toMatch(/^\[redacted\]a?$/);
-      return performance.now() - started;
-    };
-    one(2_000); // warm up
-    const small = one(4_000);
-    const large = one(32_000);
-    // 8 times the text: linear work is about 8 times the time; one span per hit was 64 times.
-    if (large >= 40) expect(large / Math.max(small, 1)).toBeLessThan(24);
+  test("a long self-overlapping value in a long text of the same stuff costs a few steps, not one per hit", () => {
+    registerSecret("a1".repeat(2000));
+    // About 58,000 overlapping hits: one step each would spend the step budget (and remove the
+    // trailing "a" with everything else); jumping from run to run takes about thirty.
+    const text = "a1".repeat(60_000) + "a";
+    expect(redact(text, text.length)).toBe("[redacted]a");
   });
 
-  test("past its step budget the search removes everything from the first registered value on", () => {
-    registerSecret("stepstep");
-    const text = "keep this " + "stepstep ".repeat(60_000);
-    expect(redact(text, text.length)).toBe("keep this [redacted]");
+  test("past its step budget the search removes the whole text, also a secret in front of the first hit", () => {
+    registerSecret("stepstep-is-the-longer-one");
+    registerSecret("ShortSecretZq7");
+    const text = "user=ShortSecretZq7 then " + "stepstep-is-the-longer-one ".repeat(60_000);
+    expect(redact(text, text.length)).toBe("[redacted]");
+    // ...and when only the wider of the two readings of a cut runs out of steps
+    for (let at = 0; at < 14; at++) {
+      const cutText = "x".repeat(MAX_LINE_CHARS - at) + "ShortSecretZq7 " + "stepstep-is-the-longer-one ".repeat(60_000);
+      expect(redact(cutText)).not.toContain("ShortS");
+    }
+  });
+
+  test("a value with a lone surrogate is registered all the same", () => {
+    const odd = "odd-value-\ud83d-Zq7mKpXv";
+    expect(() => registerSecret(odd)).not.toThrow();
+    expect(redact("x " + odd + " y")).toBe("x [redacted] y");
   });
 
   test("past its time budget the search gives the whole text up instead of stalling", () => {
     for (let i = 0; i < 5; i++) registerSecret(`budget-value-${i}-Zq7mKpXv`);
     let now = 0;
-    _setClockForTests(() => (now += 100)); // every look at the clock is 100 ms later
+    _setClockForTests(() => (now += 200)); // every look at the clock is 200 ms later
     try {
       expect(redact("an ordinary line with nothing in it")).toBe("[redacted]");
     } finally {

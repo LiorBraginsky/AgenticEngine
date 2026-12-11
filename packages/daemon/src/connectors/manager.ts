@@ -28,7 +28,7 @@ import { z } from "zod";
 import { parseBaseUrl } from "../models/config.js";
 import { ConnectorOAuthProvider, OAUTH_CALLBACK_PATH, PendingOAuthFlows, backgroundAuthProvider } from "./oauth.js";
 import { oauthAccount } from "./secrets.js";
-import { cutWhole, redact } from "../log-guard.js";
+import { CUT_MARK, MAX_LINE_CHARS, redact } from "../log-guard.js";
 import { PendingApprovals, type PendingApproval } from "./approvals.js";
 import type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
 import type { ConnectorStore } from "./store.js";
@@ -174,10 +174,11 @@ export interface ConnectorManagerOpts {
 /** One-line, ≤ 200-char reason for logs and refusals (never a stack). */
 export function shortReason(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
-  // Redacted before the cut: the text goes to the log, the model and the Settings panel. A
-  // server can answer with megabytes: only the first 16 KB are looked at, whitespace collapsed
-  // (so a value on the next line is next to its name), and 4 KB of that is redacted and kept.
-  return redact(cutWhole(msg, 16_384).replace(/\s+/g, " "), 4096).slice(0, 200) || "connection failed";
+  // The text goes to the log, the model and the Settings panel. A server can answer with
+  // megabytes: only the first 16 KB are read. Redacted as it came (a registered value can hold
+  // line breaks), then again with whitespace collapsed (a value on the line after its name).
+  const text = redact(redact(msg, 16_384).replace(/\s+/g, " ")).slice(0, 200).trim();
+  return text && text !== CUT_MARK.trim() ? text : "connection failed";
 }
 
 const STDERR_LINE_MAX = 2000;
@@ -188,18 +189,18 @@ const STDERR_LINE_MAX = 2000;
  */
 export function stderrLines(log: (line: string) => void): { push(chunk: string): void; flush(): void } {
   let buf = "";
-  /** After a forced flush: the rest of that unbroken run is dropped (it may be a secret's tail). */
-  let skipRun = false;
+  /** After an endless line was cut: everything up to the next line break is dropped. */
+  let skipLine = false;
   const emit = (line: string): void => {
     if (line.trim()) log(redact(line).slice(0, STDERR_LINE_MAX));
   };
   return {
     push(chunk) {
-      if (skipRun) {
-        const ws = chunk.search(/\s/);
-        if (ws < 0) return;
-        chunk = chunk.slice(ws);
-        skipRun = false;
+      if (skipLine) {
+        const nl = chunk.indexOf("\n");
+        if (nl < 0) return;
+        chunk = chunk.slice(nl + 1);
+        skipLine = false;
       }
       buf += chunk;
       let nl: number;
@@ -207,11 +208,12 @@ export function stderrLines(log: (line: string) => void): { push(chunk: string):
         emit(buf.slice(0, nl));
         buf = buf.slice(nl + 1);
       }
-      // A server that never ends its line must not grow the buffer without bound.
-      if (buf.length > 64 * 1024) {
+      // A server that never ends its line must not grow the buffer without bound: the line is
+      // logged cut (redact cuts where nothing is half-read) and its remainder is not logged.
+      if (buf.length > MAX_LINE_CHARS) {
         emit(buf);
-        skipRun = !/\s$/.test(buf);
         buf = "";
+        skipLine = true;
       }
     },
     flush() {

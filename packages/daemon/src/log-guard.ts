@@ -17,7 +17,7 @@
  * ends at the first quote, escaped or not.
  * Other limits: a sender that splits, encodes or re-cases a secret to dodge the shapes is not
  * caught (it could send the secret over the network anyway); console.dir/table are not patched
- * (the daemon does not use them). A line longer than 64 KB is cut after redaction.
+ * (the daemon does not use them). A line longer than 64 KB is cut. A JWT or other shape token longer than 4 KB that the cut lands in keeps its first part (a registered value never does).
  * `installCrashHandlers` sends an uncaught error through the same redactor before the exit.
  *
  * Size cap: the app shell opens daemon.log in append mode and says so with
@@ -129,6 +129,9 @@ const KV_HEAD = `((?:${KV_NAMES})[A-Za-z0-9_-]{0,40}(?:${Q})?${GAP}[:=]${GAP}\\[
  * something that can fail is bounded, and no two repeats of the same class sit next to each
  * other (the 64 KB cap in `redact` is the second guard).
  */
+/** A word boundary, or the spot right after an escaped \\n, \\r or \\t (a string printed inside an object or JSON). */
+const B = "(?:\\b|(?<=\\\\[nrt]))";
+
 const PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY-----|$)/g, REDACTED],
   // https://user:password@host, https://token@host, redis://:password@host
@@ -136,40 +139,40 @@ const PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   // Authorization / Cookie headers: the whole value, to the end of the line or the closing quote
   [
     new RegExp(
-      `\\b((?:proxy-)?authorization|(?:set-)?cookie)(\\\\?["']?${GAP}[:=]${GAP}\\[?${GAP}\\\\?["']?)${DONE}((?:Bearer|Basic)[ \\t]{1,4})?[^"'\\\\\\n]{4,4096}`,
+      `\\b((?:proxy-)?authorization|(?:set-)?cookie)(\\\\?["']?${GAP}[:=]${GAP}\\[?${GAP}\\\\?["']?)${DONE}((?:Bearer|Basic)[ \\t]{1,4})?[^"'\\\\\\n]{4,}`,
       "gi",
     ),
     `$1$2$3${REDACTED}`,
   ],
-  [/\b(Bearer)[ \t]{1,8}[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${REDACTED}`],
+  [new RegExp(`${B}(Bearer)[ \\t]{1,8}[A-Za-z0-9._~+/=-]{8,}`, "gi"), `$1 ${REDACTED}`],
   // Basic credentials are base64: ask for a digit, "+", "/" or "=" so "Basic authentication" stays readable
-  [/\b(Basic)[ \t]{1,8}(?=[A-Za-z0-9+/]{0,512}[0-9+/=])[A-Za-z0-9+/=]{8,}/gi, `$1 ${REDACTED}`],
+  [new RegExp(`${B}(Basic)[ \\t]{1,8}(?=[A-Za-z0-9+/]{0,512}[0-9+/=])[A-Za-z0-9+/=]{8,}`, "gi"), `$1 ${REDACTED}`],
   // Anthropic, OpenAI and look-alikes; Stripe
-  [/\bsk-[A-Za-z0-9_-]{16,}/g, REDACTED],
-  [/\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}/g, REDACTED],
-  [/\bwhsec_[A-Za-z0-9+/=]{20,}/g, REDACTED],
+  [new RegExp(`${B}sk-[A-Za-z0-9_-]{16,}`, "g"), REDACTED],
+  [new RegExp(`${B}[sr]k_(?:live|test)_[A-Za-z0-9]{16,}`, "g"), REDACTED],
+  [new RegExp(`${B}whsec_[A-Za-z0-9+/=]{20,}`, "g"), REDACTED],
   // GitHub, GitLab, npm
-  [/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, REDACTED],
-  [/\bglpat-[A-Za-z0-9_-]{20,}/g, REDACTED],
-  [/\bnpm_[A-Za-z0-9]{30,}/g, REDACTED],
+  [new RegExp(`${B}(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`, "g"), REDACTED],
+  [new RegExp(`${B}glpat-[A-Za-z0-9_-]{20,}`, "g"), REDACTED],
+  [new RegExp(`${B}npm_[A-Za-z0-9]{30,}`, "g"), REDACTED],
   // Slack
-  [/\bx(?:ox[abeprs]|app)-[A-Za-z0-9-]{10,}/g, REDACTED],
+  [new RegExp(`${B}x(?:ox[abeprs]|app)-[A-Za-z0-9-]{10,}`, "g"), REDACTED],
   // Google API key and OAuth access token
-  [/\bAIza[0-9A-Za-z_-]{30,}/g, REDACTED],
-  [/\bya29\.[A-Za-z0-9._-]{20,}/g, REDACTED],
+  [new RegExp(`${B}AIza[0-9A-Za-z_-]{30,}`, "g"), REDACTED],
+  [new RegExp(`${B}ya29\\.[A-Za-z0-9._-]{20,}`, "g"), REDACTED],
   // Hugging Face, Notion
-  [/\bhf_[A-Za-z0-9]{20,}/g, REDACTED],
-  [/\b(?:ntn_[A-Za-z0-9]{20,}|secret_[A-Za-z0-9]{32,})/g, REDACTED],
+  [new RegExp(`${B}hf_[A-Za-z0-9]{20,}`, "g"), REDACTED],
+  [new RegExp(`${B}(?:ntn_[A-Za-z0-9]{20,}|secret_[A-Za-z0-9]{32,})`, "g"), REDACTED],
   // AWS access key id
-  [/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, REDACTED],
+  [new RegExp(`${B}(?:AKIA|ASIA)[A-Z0-9]{16}\\b`, "g"), REDACTED],
   // JWT
   // (the first part is bounded: "-" is both in the class and a word boundary, so an unbounded
   // one made every "eyJ" in a long run a start that scans to the end of the run)
-  [/\beyJ[A-Za-z0-9_-]{8,1024}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, REDACTED],
+  [new RegExp(`${B}eyJ[A-Za-z0-9_-]{8,1024}\\.[A-Za-z0-9_-]{8,}(?:\\.[A-Za-z0-9_-]*)?`, "g"), REDACTED],
   // Query-string credentials whose names are too ordinary to match outside a URL
   [/([?&](?:code|sig|key|state)=)[^\s&#"']{6,}/gi, `$1${REDACTED}`],
   // password: "a quoted value, spaces included", \"access_token\":\"…\": to the closing quote
-  [new RegExp(`${KV_HEAD}${Q})${DONE}[^"'\\\\\\n]{6,4096}`, "gi"), `$1${REDACTED}`],
+  [new RegExp(`${KV_HEAD}${Q})${DONE}[^"'\\\\\\n]{6,}`, "gi"), `$1${REDACTED}`],
   // token=…, AWS_SECRET_ACCESS_KEY=…, password: … (unquoted: to the next space or separator)
   // Left alone: a value already redacted, and a plain number ("input_tokens": 123456).
   [
@@ -178,40 +181,86 @@ const PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   ],
 ];
 
-/** A longer line is cut (after redaction) with this marker. */
+/** A longer line is cut (before redaction, see `safeCut`) with this marker. */
 export const MAX_LINE_CHARS = 64 * 1024;
-/** Read this much past the cut, so a secret that straddles it is still seen whole. */
-const OVERLAP_CHARS = 4096;
-const CUT_MARK = " …[cut]";
+export const CUT_MARK = " …[cut]";
 
-/**
- * `text` cut to at most `max` characters without leaving the first part of anything: when the
- * cut lands inside a run of non-space characters (a token, a key), that whole run goes too.
- * A cut text ends with `mark`.
- */
-export function cutWhole(text: string, max: number, mark = ""): string {
-  if (text.length <= max) return text;
-  let end = max;
-  if (/\S/.test(text.charAt(end - 1)) && /\S/.test(text.charAt(end))) {
-    while (end > 0 && /\S/.test(text.charAt(end - 1))) end--;
-  }
-  return text.slice(0, end) + mark;
-}
-
-/**
- * `text` with every registered secret and every secret-shaped part replaced by "[redacted]".
- * At most `maxChars` are kept. Nothing is passed through half-read: the part that is read ends
- * between two words (a run still going at the edge is dropped whole), and so does the output.
- */
-export function redact(text: string, maxChars: number = MAX_LINE_CHARS): string {
-  const long = text.length > maxChars;
-  // Read a little past the cut, so a secret that straddles it is seen whole and replaced.
-  let out = long ? cutWhole(text, maxChars + OVERLAP_CHARS) : text;
+/** Every registered value and every secret-shaped part of `text` replaced; no size limit. */
+function redactAll(text: string): string {
+  let out = text;
   for (const s of knownSorted) {
     if (out.includes(s)) out = out.split(s).join(REDACTED);
   }
   for (const [re, to] of PATTERNS) out = out.replace(re, to);
-  return long ? cutWhole(out, maxChars) + CUT_MARK : out;
+  return out;
+}
+
+/** How far back a cut moves to reach the start of a token; a longer unbroken run is a blob. */
+const MAX_WORD_BACK = 4096;
+/** Wider and wider alphabets a token can be made of. */
+const TOKEN_CLASSES = [
+  /[A-Za-z0-9_-]/, // every prefix token (sk-…, ghp_…)
+  /[A-Za-z0-9_.-]/, // plus the dots of a JWT
+  /[A-Za-z0-9_.+/=~-]/, // plus what base64 and bearer tokens use
+] as const;
+
+/**
+ * The start of the token that position `cut` falls inside, or `cut` itself when it falls
+ * between two tokens. Tried with each alphabet in turn, keeping the earliest start found. A run
+ * longer than 4 KB in an alphabet is a blob, not a token: that alphabet moves nothing.
+ */
+function tokenStart(text: string, cut: number): number {
+  const widest = TOKEN_CLASSES[2];
+  if (cut <= 0 || cut >= text.length || !widest.test(text.charAt(cut - 1)) || !widest.test(text.charAt(cut))) return cut;
+  const floor = Math.max(0, cut - MAX_WORD_BACK);
+  let start = cut;
+  for (const cls of TOKEN_CLASSES) {
+    let at = start;
+    while (at > floor && cls.test(text.charAt(at - 1))) at--;
+    if (cut - at >= MAX_WORD_BACK) break; // a blob in this alphabet (and in every wider one)
+    start = at;
+  }
+  return start;
+}
+
+/**
+ * Where to cut `text` (longer than `max`) so that nothing is half-read: at most `max`, never
+ * inside a registered value (whatever it contains, spaces included), and at the start of the
+ * token the cut would land in. The cut is chosen in the text as it came, before anything is
+ * replaced, so redactions that shrink or grow the text cannot move a secret across it.
+ */
+function safeCut(text: string, max: number): number {
+  let cut = max;
+  // Each step only moves the cut back, and a step can expose what another one guards against
+  // (the start of a token can lie inside a registered value), so repeat until nothing moves.
+  for (let moved = true; moved; ) {
+    moved = false;
+    for (const s of knownSorted) {
+      // an occurrence that starts before the cut and ends after it
+      const from = Math.max(0, cut - s.length + 1);
+      const at = text.slice(from, cut + s.length - 1).indexOf(s);
+      if (at >= 0) {
+        cut = from + at;
+        moved = true;
+      }
+    }
+    const start = tokenStart(text, cut);
+    if (start < cut) {
+      cut = start;
+      moved = true;
+    }
+  }
+  return cut;
+}
+
+/**
+ * `text` with every registered secret and every secret-shaped part replaced by "[redacted]".
+ * A text longer than `maxChars` is cut first, at a point where nothing is half-read (see
+ * `safeCut`), and what is kept is redacted whole; the rest is dropped, never passed through.
+ */
+export function redact(text: string, maxChars: number = MAX_LINE_CHARS): string {
+  if (text.length <= maxChars) return redactAll(text);
+  return redactAll(text.slice(0, safeCut(text, maxChars))) + CUT_MARK;
 }
 
 /** 10 MB of daemon.log, plus the same again as daemon.log.1. */

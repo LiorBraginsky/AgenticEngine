@@ -384,6 +384,29 @@ test("shortReason: a registered secret at the edge of what is read does not leak
   }
 });
 
+test("shortReason: a registered value with line breaks or double spaces is redacted", () => {
+  const multi = "first-line-of-secret\nsecond-line-of-secret";
+  const spaced = "two  spaces  passphrase";
+  registerSecret(multi);
+  registerSecret(spaced);
+  expect(shortReason(new Error("bad config: " + multi))).toBe("bad config: [redacted]");
+  expect(shortReason(new Error("auth failed for " + spaced))).toBe("auth failed for [redacted]");
+});
+
+test("shortReason: a registered value with spaces is never half-read at the 16 KB edge", () => {
+  const secret = "correct horse battery staple zebra";
+  registerSecret(secret);
+  const key = "sk-" + "a".repeat(8000);
+  for (let pad = 16_384 - key.length - secret.length - 3; pad <= 16_384 - key.length + 3; pad++) {
+    expect(shortReason(new Error(key + " " + "y".repeat(pad) + " " + secret + " end"))).not.toContain("correct horse");
+  }
+});
+
+test("shortReason: a message that is only an unreadable blob falls back to a plain reason", () => {
+  expect(shortReason(new Error(" ".repeat(20_000)))).toBe("connection failed");
+  expect(shortReason(new Error(""))).toBe("connection failed");
+});
+
 test("stderrLines joins a secret split across chunks, redacts it, and caps the line", () => {
   const got: string[] = [];
   const l = stderrLines((line) => got.push(line));
@@ -397,12 +420,26 @@ test("stderrLines joins a secret split across chunks, redacts it, and caps the l
   expect(got).toHaveLength(2); // nothing buffered twice
 });
 
-test("stderrLines: after a forced flush of an endless line, the rest of that run is dropped", () => {
-  const got: string[] = [];
-  const l = stderrLines((line) => got.push(line));
+test("stderrLines: an endless line is logged cut, with nothing half-read, and its remainder is dropped", () => {
   const key = "sk-ant-test-" + "T".repeat(60);
-  l.push("x".repeat(64 * 1024 - 20) + " " + key.slice(0, 40)); // forces the flush mid-key
-  l.push(key.slice(40) + " after\n");
-  expect(got.join("\n")).not.toContain("TTTT");
-  expect(got.at(-1)).toBe(" after");
+  const secret = "edge-of-flush-secret-" + "4".repeat(30);
+  registerSecret(secret);
+  for (const [head, tail] of [
+    // a shrinking redaction first, then a secret split by the flush
+    ["sk-" + "a".repeat(64 * 1024 - 20) + " " + secret.slice(0, 20), secret.slice(20) + " rest of line\nnext line\n"],
+    ["token=" + "b".repeat(64 * 1024 - 10) + " " + key.slice(0, 15), key.slice(15) + " rest\nnext line\n"],
+    // the flush falls between a name and its value
+    ["x".repeat(64 * 1024 - 8) + " password:", " hunter2-very-secret-value\nnext line\n"],
+  ] as const) {
+    const got: string[] = [];
+    const l = stderrLines((line) => got.push(line));
+    l.push(head);
+    l.push(tail);
+    const all = got.join("\n");
+    expect(all).not.toContain("edge-of-flush");
+    expect(all).not.toContain("sk-ant-test");
+    expect(all).not.toContain("hunter2");
+    expect(all).not.toContain("rest");
+    expect(got.at(-1)).toBe("next line");
+  }
 });

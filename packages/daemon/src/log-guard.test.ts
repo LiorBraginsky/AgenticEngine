@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { _clearRegisteredSecrets, cutWhole, fdIsFile, installLogGuard, LogCap, MAX_LINE_CHARS, maxLogBytesFromEnv, redact, registerConnectorValue, registerSecret, REDACTED } from "./log-guard.js";
+import { _clearRegisteredSecrets, fdIsFile, installLogGuard, LogCap, MAX_LINE_CHARS, maxLogBytesFromEnv, redact, registerConnectorValue, registerSecret, REDACTED } from "./log-guard.js";
 
 const dirs: string[] = [];
 const restores: Array<() => void> = [];
@@ -143,7 +143,8 @@ describe("redact: long and hostile input", () => {
       const started = performance.now();
       const out = redact(input);
       const ms = performance.now() - started;
-      expect(out.length).toBeLessThanOrEqual(MAX_LINE_CHARS + 16);
+      // what is kept is at most the cap as it came; "[redacted]" can be longer than a short value
+      expect(out.length).toBeLessThanOrEqual(MAX_LINE_CHARS * 2);
       // Not a benchmark: the patterns this guards against took 1 to 60 s on these inputs, a
       // linear one takes a few ms, so the budget is far from both.
       expect(ms).toBeLessThan(1000);
@@ -176,8 +177,8 @@ describe("redact: long and hostile input", () => {
     const out = redact("x ".repeat(MAX_LINE_CHARS / 2 + 5));
     expect(out).toEndWith(" …[cut]");
     expect(out.length).toBe(MAX_LINE_CHARS + " …[cut]".length);
-    // one unbroken run longer than the cap: nothing of it is kept
-    expect(redact("x".repeat(MAX_LINE_CHARS + 10))).toBe(" …[cut]");
+    // one unbroken run far longer than any token is a blob: cut where the cap is
+    expect(redact("x".repeat(MAX_LINE_CHARS + 10))).toBe("x".repeat(MAX_LINE_CHARS) + " …[cut]");
   });
 
   test("a secret that straddles the cut does not leak its first part", () => {
@@ -198,6 +199,52 @@ describe("redact: long and hostile input", () => {
       const out = redact(shrinking + "y ".repeat(lead / 2) + (lead % 2 ? " " : "") + secret + " tail");
       expect(out).not.toContain("registered-edge");
     }
+  });
+
+  test("a registered value with spaces is never half-read at the cut, whatever shrinks before it", () => {
+    const secret = "correct horse battery staple zebra";
+    registerSecret(secret);
+    const key = "sk-" + "a".repeat(69_000);
+    for (let lead = MAX_LINE_CHARS - key.length - secret.length - 3; lead <= MAX_LINE_CHARS - key.length + 3; lead++) {
+      const out = redact(key + " " + "y".repeat(Math.max(0, lead)) + " " + secret + " end");
+      expect(out).not.toContain("correct horse");
+    }
+    for (let lead = MAX_LINE_CHARS - secret.length - 3; lead <= MAX_LINE_CHARS + 3; lead++) {
+      const out = redact("y".repeat(lead) + " " + secret + " end, and more text to pass the cap");
+      expect(out).not.toContain("correct horse");
+      expect(out).not.toContain("battery staple");
+    }
+  });
+
+  test("header and quoted values longer than 4 KB are redacted to their end", () => {
+    const sid = "sid=" + "Zx81kQp0".repeat(3);
+    const cookie = "Cookie: " + Array.from({ length: 70 }, (_, i) => `c${i}=${"v".repeat(56)}`).join("; ") + "; " + sid + "; theme=dark";
+    expect(cookie.length).toBeGreaterThan(4200);
+    expect(redact(cookie)).toBe(`Cookie: ${REDACTED}`);
+    const jwt = "eyJ" + "h".repeat(40) + "." + "Cd2_".repeat(1400) + "." + "sig9".repeat(20);
+    expect(redact(`Authorization: Bearer ${jwt}`)).toBe(`Authorization: Bearer ${REDACTED}`);
+    const long = "at9" + "T".repeat(5000);
+    expect(redact(JSON.stringify({ access_token: long }))).not.toContain("TTTT");
+  });
+
+  test("a token right after an escaped line break or tab (a string inside an object or JSON) is matched", () => {
+    const key = "sk-proj-" + "T".repeat(30);
+    const gh = "gh" + "p_" + "T".repeat(36);
+    expect(redact(JSON.stringify({ error: `Incorrect API key provided:\n${key}` }))).not.toContain("TTTT");
+    expect(redact(JSON.stringify({ error: `bad credentials\n${gh}` }))).not.toContain("TTTT");
+    expect(redact(JSON.stringify({ hdr: `x\tBearer abcdefgh12345678` }))).not.toContain("abcdefgh12345678");
+    const lines: string[] = [];
+    const restore = installLogGuard({ out: () => {}, err: (l) => lines.push(l) });
+    try {
+      console.error("[models] vendor error", { body: `Incorrect API key provided:\n${key}` });
+    } finally {
+      restore();
+    }
+    expect(lines.join("")).not.toContain("TTTT");
+  });
+
+  test("a JWT cut before its signature is still matched", () => {
+    expect(redact("x eyJ" + "h".repeat(20) + "." + "p".repeat(40))).toBe(`x ${REDACTED}`);
   });
 
   test("a token longer than the look-ahead that is still going at the cut is dropped whole", () => {
@@ -223,16 +270,9 @@ describe("redact: long and hostile input", () => {
   test("the caller can read less (connector errors read 4 KB)", () => {
     const out = redact("z ".repeat(5_000), 4096);
     expect(out.length).toBe(4096 + " …[cut]".length);
-    // one unbroken run from the start of the text: nothing of it is kept
-    expect(redact("z".repeat(10_000), 4096)).toBe(" …[cut]");
+    expect(redact("z".repeat(10_000), 4096)).toBe("z".repeat(4096) + " …[cut]");
+    expect(redact('[trace] {"a":"' + "x".repeat(70_000) + '"}')).toStartWith('[trace] {"a":"xxx');
   });
-});
-
-test("cutWhole never leaves the first part of a run", () => {
-  expect(cutWhole("short", 10)).toBe("short");
-  expect(cutWhole("aaa bbb ccc", 7)).toBe("aaa bbb");
-  expect(cutWhole("aaa bbbbbb", 6, "…")).toBe("aaa …");
-  expect(cutWhole("aaaaaaaaaa", 4, "…")).toBe("…");
 });
 
 describe("redact: registered values", () => {

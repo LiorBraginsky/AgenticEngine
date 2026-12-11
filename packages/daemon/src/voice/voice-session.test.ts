@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
 import { VoiceApprovals } from "../bridge/approvals.js";
@@ -456,6 +456,24 @@ describe("VoiceHub — prewarm", () => {
       await hub.prewarm();
       expect(built).toBe(0);
     } finally {
+      hub.stop();
+    }
+  });
+
+  test("a worker that cannot start (uv not installed) is logged, never thrown: turning voice on must not crash the daemon", async () => {
+    const lines: string[] = [];
+    const spy = spyOn(console, "error").mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(" ")));
+    const hub = new VoiceHub({
+      createWorker: () => {
+        throw new VoiceWorkerError("worker_unavailable", "voice worker cannot start: install uv: brew install uv");
+      },
+    });
+    try {
+      await hub.prewarm(); // setEnabled and the boot path call this without awaiting or catching
+      expect(lines).toEqual(["[voice] prewarm failed: voice worker cannot start: install uv: brew install uv"]);
+      expect(hub.stats().workerPid).toBeUndefined();
+    } finally {
+      spy.mockRestore();
       hub.stop();
     }
   });

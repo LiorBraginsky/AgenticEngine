@@ -297,8 +297,9 @@ export class Proactivity implements ProactivityPort {
       },
     });
     if (!r.spoken) return this.finish(item, "card", "voice_open");
+    if (cut) return this.finish(item, "card", "voice_cut");
     this.finish(item, "spoken", "allowed");
-    if (!cut) item.timer = this.d.setTimer(() => this.ignored(item), IGNORE_AFTER_MS);
+    item.timer = this.d.setTimer(() => this.ignored(item), IGNORE_AFTER_MS);
   }
 
   private ignored(item: Item): void {

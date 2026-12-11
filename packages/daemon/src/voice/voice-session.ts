@@ -278,7 +278,8 @@ export class VoiceSession {
   /**
    * Speak text that is not the reply to a turn: Claude Code's `speak` (spec
    * claude-code-voice-bridge). Barge-in and captions work as for a reply. Text that arrives while
-   * an earlier announcement is still being spoken is queued after it; a brain reply in progress is
+   * an earlier announcement is still being spoken is queued after it (a speak-first sentence,
+   * `langFromText`, is cut instead, so the text keeps its own voice); a brain reply in progress is
    * cut (in Claude Code mode the brain gets no turns, so that only happens right after a switch).
    */
   announce(text: string, opts: AnnounceOptions = {}): AnnounceResult {

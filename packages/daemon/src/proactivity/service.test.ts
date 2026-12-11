@@ -386,7 +386,8 @@ describe("the daemon's port for trigger sources", () => {
   test("a sentence the voice dropped at once (onHeard before announce returns) never counts as ignored", async () => {
     voice.cutAtOnce = true;
     for (const run of ["run-1", "run-2"]) {
-      await offerAndPickUp(offer({ id: run }));
+      const { result } = await offerAndPickUp(offer({ id: run }));
+      expect(result).toEqual({ delivered: "card", reason: "voice_cut" }); // nothing was heard
       await time.advance(IGNORE_AFTER_MS);
     }
     expect(settings.value.proactivity.silenced).toEqual([]);

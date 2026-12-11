@@ -86,4 +86,13 @@ describe("caption messages (additive)", () => {
   test("oversized caption text is rejected", () => {
     expect(parseServerMessage(JSON.stringify({ type: "user_partial", text: "x".repeat(4_001) }))).toBeUndefined();
   });
+
+  test("voice_end parses; an old parser without it ignores the frame (additive)", () => {
+    const frame = JSON.stringify({ type: "voice_end", reason: "user_asked" });
+    expect(parseServerMessage(frame)).toEqual({ type: "voice_end", reason: "user_asked" });
+    expect(parseServerMessage(JSON.stringify({ type: "voice_end", reason: "other" }))).toBeUndefined();
+    // The union before this change: the frame is not one of its members, so it is ignored.
+    const Old = z.discriminatedUnion("type", [VoiceStateMsg, UserTurn, TurnRetracted, BargeIn, SpeakStarted, SpeakDone, VoiceError]);
+    expect(Old.safeParse(JSON.parse(frame)).success).toBe(false);
+  });
 });

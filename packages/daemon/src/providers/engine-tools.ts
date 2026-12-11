@@ -18,6 +18,8 @@ export interface EngineToolTurn {
   untrustedSeen: boolean;
   /** Names of engine tools that already acted this turn (one start per turn). */
   used: Set<string>;
+  /** The overlay's client_session_id of this turn, when it has one (ties a tool to its voice turn). */
+  clientSessionId?: string;
   /** The durable thread of this turn (rituals bind a started run to one thread). */
   threadId?: string;
 }

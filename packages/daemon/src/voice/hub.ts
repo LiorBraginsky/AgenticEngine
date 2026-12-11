@@ -163,6 +163,15 @@ export class VoiceHub {
     return s !== undefined && !s.isMuted;
   }
 
+  /**
+   * The brain's end_conversation tool (spec voice-end-conversation): the session whose spoken
+   * turn this brain session answers ends after that reply. false when no voice turn is linked to it.
+   */
+  endAfterReply(clientSessionId: string): boolean {
+    if (this.stopped) return false;
+    return [...this.sessions.values()].some((s) => s.endAfterReply(clientSessionId));
+  }
+
   /** The language Engine speaks in on that session, if known. */
   spokenLang(): SpokenLang | undefined {
     return this.speaker()?.spokenLang;

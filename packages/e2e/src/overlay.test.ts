@@ -7,10 +7,13 @@
  */
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import type { Page } from "playwright-core";
-import { Engine, closeBrowser, waitFor } from "./harness.js";
+import { resolve } from "node:path";
+import { Engine, REPO_ROOT, closeBrowser, waitFor } from "./harness.js";
+import { micShim } from "./mic-shim.js";
 import { fakeOpenAIFetch } from "../../daemon/src/models/testing/fake-openai-fetch.js";
 
 const T = 60_000;
+const FAKE_VOICE_WORKER = resolve(REPO_ROOT, "packages/voice-worker/voice_worker.py");
 let engine: Engine | undefined;
 
 afterEach(async () => {
@@ -362,6 +365,70 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     await waitFor("the card window moved by the drag", () => positions(e, "widget", "widget").length > before || undefined);
     // Main placed the card once, when it came up: later shows in the turn do not move it back.
     expect(positions(e, "main", "widget")).toHaveLength(1);
+  }, T);
+
+  test("the voice pill opens on the monitor in use; a drag is remembered and shown in Settings", async () => {
+    const e = await start({
+      initScripts: [micShim()],
+      env: { AGENTIC_VOICE: "1", AGENTIC_VOICE_PREWARM: "0", AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", FAKE_VOICE_WORKER, "--fake"]) },
+    });
+    twoMonitors(e);
+    await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+    const main = await e.open("main", "index.html");
+    await main.getByPlaceholder("Ask Engine anything…").waitFor();
+    // The tray's mute state must be read before voice may start (mount.ts).
+    await waitFor("the mute state read", () => e.callsOf("voice_muted").length > 0 || undefined);
+    const pill = main.locator("#voice-pill");
+    // The voice hotkey (lib.rs emits this event to the main window).
+    await waitFor("the pill on screen", async () => {
+      if (await pill.isVisible()) return true;
+      await main.evaluate(() => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver("voice-hotkey", null));
+      return undefined;
+    });
+    // Top-right of the SECOND monitor's work area (1728 … 4288 pt), not the main one's.
+    const shown = await waitFor("the pill placed", () => { const p = positions(e, "main", "main"); return p.length > 0 ? p : undefined; });
+    const x0 = shown.at(-1)!;
+    // Voice is really on (fake worker, stand-in microphone): the pill stays, it is not an error moment.
+    await waitFor("voice listening", async () => /^(listening|hearing|thinking|speaking)$/.test((await pill.getAttribute("data-state")) ?? "") || undefined);
+    expect(x0).toBeGreaterThan(4288 - 420);
+    expect(x0).toBeLessThan(4288);
+
+    // Once the pill sits there, the shell reports that monitor as the window's own.
+    e.handlers.set("plugin:window|current_monitor", () => SECOND);
+    const before = positions(e, "main", "main").length;
+    const box = await pill.boundingBox();
+    if (box === null) throw new Error("no pill");
+    // By its background, left and down: a press on the pill, not on its × button.
+    await main.mouse.move(box.x + 60, box.y + box.height - 10);
+    await main.mouse.down();
+    await main.mouse.move(box.x - 240, box.y + box.height + 190, { steps: 6 });
+    await main.mouse.up();
+    const moved = await waitFor("the pill window moved by the drag", () => { const p = positions(e, "main", "main"); return p.length > before ? p : undefined; });
+    expect(moved.at(-1)!).toBeLessThan(x0);
+
+    // Remembered in the Engine's settings as the custom place…
+    const saved = await waitFor("the dragged place saved", () => {
+      const a = settingsJson(e).appearance as { pill?: { position?: string; custom?: { x: number; y: number } | null } } | undefined;
+      return a?.pill?.position === "custom" && a.pill.custom ? a.pill : undefined;
+    });
+    expect(saved.custom!.x).toBeGreaterThan(0);
+    expect(saved.custom!.x).toBeLessThan(1);
+    expect(saved.custom!.y).toBeGreaterThan(0);
+
+    // …and Settings → Appearance says so, instead of still showing "Top right".
+    const settings = await e.open("settings", "settings.html");
+    await tab(settings, "Appearance");
+    const position = settings.locator('select[name="pill-position"]');
+    await waitFor("Appearance shows the dragged place", async () => (await position.inputValue()) === "custom" || undefined);
+
+    // Picking a corner in Settings moves the pill that is on screen, on the monitor it is on.
+    const n = positions(e, "main", "main").length;
+    await position.selectOption("bottom-left");
+    const back = await waitFor("the pill moved to the picked corner", () => { const p = positions(e, "main", "main"); return p.length > n ? p : undefined; });
+    // Bottom-left of the second monitor's work area: its left edge (1728 pt) plus the margin.
+    expect(back.at(-1)!).toBeGreaterThanOrEqual(1728);
+    expect(back.at(-1)!).toBeLessThan(1728 + 60);
+    await waitFor("the picked corner saved", () => (settingsJson(e).appearance as { pill?: { position?: string } } | undefined)?.pill?.position === "bottom-left" || undefined);
   }, T);
 });
 

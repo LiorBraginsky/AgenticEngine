@@ -228,14 +228,21 @@ test("real-I/O (Fix 2): daemon killed+restarted → manager AUTO-reconnects → 
   let resolveFirstOpen!: () => void;
   const firstOpened = new Promise<void>((r) => { resolveFirstOpen = r; });
   let firstOpenFired = false;
+  // ...and when the manager has handled the FIRST socket's close (the daemon was killed).
+  let resolveFirstClosed!: () => void;
+  const firstClosed = new Promise<void>((r) => { resolveFirstClosed = r; });
+  let sockets = 0;
   const mgr = new ConnectionManager(
     () => {
       const ws = realFactory(url, testToken);
+      const isFirst = sockets++ === 0;
       const origAddEL = ws.addEventListener.bind(ws);
       ws.addEventListener = (t, cb) => {
         origAddEL(t, (ev) => {
           if (t === "open" && !firstOpenFired) { firstOpenFired = true; resolveFirstOpen(); }
           cb(ev);
+          // After the manager's own close handler: the dead socket can no longer take a turn.
+          if (t === "close" && isFirst) resolveFirstClosed();
         });
       };
       return ws;
@@ -261,8 +268,17 @@ test("real-I/O (Fix 2): daemon killed+restarted → manager AUTO-reconnects → 
   // schedules backoff retries. No in-flight turn here — we're between turns.
   testDaemon.stop(true);
 
-  // Let the close event propagate through the WebSocket event loop.
-  await new Promise((r) => setTimeout(r, 60));
+  // Wait until the manager has seen the first socket close. A fixed sleep here was a race: on a
+  // slow CI runner turn 2 started on the dying socket and was settled as "cancelled" (PR 224 run).
+  let closeTimer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      firstClosed,
+      new Promise<never>((_, rej) => { closeTimer = setTimeout(() => rej(new Error("the first socket never closed after the daemon stopped")), 5000); }),
+    ]);
+  } finally {
+    clearTimeout(closeTimer);
+  }
 
   // --- Step 5: Restart daemon on SAME port + SAME dataDir (env still set) ---
   testDaemon = startDaemon(PORT);

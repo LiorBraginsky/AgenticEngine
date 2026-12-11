@@ -48,6 +48,12 @@ export function makeWindowDraggable(root: HTMLElement, mover: WindowMover): () =
   root.addEventListener("pointermove", (e) => {
     const d = drag;
     if (d === null || e.pointerId !== d.id) return;
+    // The button came up where this window could not see it (it was hidden mid-drag, or the
+    // release went elsewhere): the drag is over, and a bare hover must not move the window.
+    if ((e.buttons & 1) === 0) {
+      end(e);
+      return;
+    }
     const dx = e.screenX - d.sx;
     const dy = e.screenY - d.sy;
     if (d.origin === undefined && Math.hypot(dx, dy) < DRAG_SLOP) return;

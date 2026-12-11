@@ -888,7 +888,11 @@ const applyAppearance = (a: AppearancePref): void => {
     if (a && gen === appearanceGen) applyAppearance(a);
   });
 }
-void listen<unknown>(EV_APPEARANCE_PREF, (event) => applyAppearance(parseAppearance(event.payload)));
+void listen<unknown>(EV_APPEARANCE_PREF, (event) => {
+  applyAppearance(parseAppearance(event.payload));
+  // A pill on screen moves to the place just picked in Settings (not only the next time it opens).
+  quickRef.current?.replace();
+});
 // Pill writes go to the Engine one after another, so an older drag can't land after a newer one.
 let pillWrites: Promise<void> = Promise.resolve();
 // voice: second global hotkey (lib.rs, default PageUp): voice conversation in a top-right pill, no palette.

@@ -1,7 +1,7 @@
 import { test, expect, spyOn, describe, beforeEach } from "bun:test";
 
 const roleSecretName = (role: "brain" | "memory", env: Record<string, string>) => roleTarget(role, env).secret;
-import { roleModelRef, roleTarget, parseModelRef, parseBaseUrl, DEFAULT_ROLE_MODELS, UNCONFIGURED_REF, _resetConfigErrorLog } from "./config.js";
+import { roleModelRef, roleTarget, parseModelRef, parseBaseUrl, DEFAULT_ROLE_MODELS, UNCONFIGURED_REF, _resetConfigErrorLog, _resetDetectedToolSupport, setDetectedToolSupport } from "./config.js";
 
 // Config errors log once per process; each test starts with a clean slate.
 beforeEach(() => _resetConfigErrorLog());
@@ -86,6 +86,8 @@ describe("base URLs (S2b)", () => {
 });
 
 describe("roleTarget (S2b)", () => {
+  // Module state other test files may have left (a daemon test that reached a real Ollama).
+  beforeEach(() => _resetDetectedToolSupport());
   const OLLAMA_ENV = {
     AGENTIC_MODEL_BRAIN: "openai-compat:qwen3:8b@ollama",
     AGENTIC_PROVIDER_OLLAMA_BASE_URL: "http://127.0.0.1:11434/v1",
@@ -104,6 +106,23 @@ describe("roleTarget (S2b)", () => {
   test("AGENTIC_MODEL_TOOLS=1 opts an unknown model into tools", () => {
     const t = roleTarget("brain", { ...OLLAMA_ENV, AGENTIC_MODEL_TOOLS: "1" });
     expect(t.tools).toBe(true);
+  });
+
+  test("a model the local server reported as tool-capable gets tools; another model or endpoint does not", () => {
+    const ep = { baseUrl: "http://127.0.0.1:11434/v1" };
+    try {
+      setDetectedToolSupport(ep, "qwen3:8b", true);
+      expect(roleTarget("brain", OLLAMA_ENV).tools).toBe(true);
+      expect(roleTarget("brain", { ...OLLAMA_ENV, AGENTIC_MODEL_BRAIN: "openai-compat:llama3.2:3b@ollama" }).tools).toBe(false);
+      expect(roleTarget("brain", { ...OLLAMA_ENV, AGENTIC_PROVIDER_OLLAMA_BASE_URL: "http://127.0.0.1:11435/v1" }).tools).toBe(false);
+      // The user's switch beats the server's report, both ways.
+      expect(roleTarget("brain", { ...OLLAMA_ENV, AGENTIC_MODEL_TOOLS: "0" }).tools).toBe(false);
+      setDetectedToolSupport(ep, "qwen3:8b", false);
+      expect(roleTarget("brain", OLLAMA_ENV).tools).toBe(false);
+      expect(roleTarget("brain", { ...OLLAMA_ENV, AGENTIC_MODEL_TOOLS: "1" }).tools).toBe(true);
+    } finally {
+      _resetDetectedToolSupport();
+    }
   });
 
   test("a remote endpoint needs COMPAT_<NAME>_API_KEY", () => {

@@ -13,7 +13,8 @@ import type { ModelRef, ModelRole } from "./types.js";
 import { COMPAT_ENDPOINT_NAME, compatSecretName, type ApiKeyName } from "../secrets/cloud-secrets.js";
 
 export const DEFAULT_ROLE_MODELS: Readonly<Record<ModelRole, ModelRef>> = {
-  brain: { provider: "anthropic", model: "claude-sonnet-4-6" },
+  // Newest Sonnet (cheaper and newer than 4.6 in cost.ts); default since 2026-12-10, see the decision log.
+  brain: { provider: "anthropic", model: "claude-sonnet-5-5" },
   fast: { provider: "anthropic", model: "claude-haiku-5-5" },
   memory: { provider: "anthropic", model: "claude-haiku-5-5" },
 };

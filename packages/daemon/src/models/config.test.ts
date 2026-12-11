@@ -6,8 +6,8 @@ import { roleModelRef, roleTarget, parseModelRef, parseBaseUrl, DEFAULT_ROLE_MOD
 // Config errors log once per process; each test starts with a clean slate.
 beforeEach(() => _resetConfigErrorLog());
 
-test("unset role env gives the pre-S1 defaults (no behavior change)", () => {
-  expect(roleModelRef("brain", {})).toEqual({ provider: "anthropic", model: "claude-sonnet-4-6" });
+test("unset role env gives the defaults", () => {
+  expect(roleModelRef("brain", {})).toEqual({ provider: "anthropic", model: "claude-sonnet-5-5" });
   expect(roleModelRef("memory", {})).toEqual({ provider: "anthropic", model: "claude-haiku-5-5" });
 });
 

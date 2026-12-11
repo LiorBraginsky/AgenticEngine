@@ -54,6 +54,8 @@ import { ClaudeCodeTool } from "./bridge/claude-code-tool.js";
 import type { EngineToolPort } from "./providers/engine-tools.js";
 import { EndConversationTool } from "./voice/end-conversation-tool.js";
 import { createBrainProvider } from "./providers/brain-provider.js";
+import { TurnTrace } from "./turn-trace.js";
+import { roleTarget } from "./models/config.js";
 import type { ModelClient } from "./models/types.js";
 import { ApprovalHost, quietWhileAsking, VoiceApprovals, writeApproveMcpConfig, type Decision } from "./bridge/approvals.js";
 import { APPROVE_SERVER_FLAG, runApproveServer } from "./bridge/approve-server.js";
@@ -82,6 +84,8 @@ function keychainStatus(name: ApiKeyName): KeyState {
 export interface DaemonOptions {
   /** The settings store; built from the data dir when omitted (tests). */
   settings?: SettingsStore;
+  /** Who-handled-each-turn trace; built over <dataDir>/logs when omitted. */
+  trace?: TurnTrace;
   /** What applySettingsUnderEnv did at boot. */
   bootLayer?: LayerResult;
   /** The env the model layer reads and saved settings update live. Default Bun.env. */
@@ -273,7 +277,22 @@ export function startDaemon(
     (opts.brainModel
       ? createBrainProvider({ modelClient: opts.brainModel, memoryActionPort, connectorToolPort: connectorManager, engineToolPort })
       : buildInjector(env, { memoryActionPort, connectorToolPort: connectorManager, engineToolPort }));
-  let activeProvider = buildProvider();
+  // Who answers: the model each built provider calls, for the turn trace ("mock": none).
+  const trace = opts.trace ?? new TurnTrace({ dataDir });
+  const providerModel = new WeakMap<AgentProvider, string | null>();
+  const describeBrain = (p: AgentProvider): string | null => {
+    if (p.id === "mock") return null;
+    if (opts.brainModel) return `${opts.brainModel.ref.provider}:${opts.brainModel.ref.model}`;
+    const t = roleTarget("brain", env);
+    return t.configError ? `unconfigured (${t.configError})` : `${t.ref.provider}:${t.ref.model}${t.ref.endpoint ? `@${t.ref.endpoint}` : ""}`;
+  };
+  const buildTracedProvider = (): AgentProvider => {
+    const p = buildProvider();
+    providerModel.set(p, describeBrain(p));
+    console.log(`[engine] who answers now: ${p.id === "mock" ? "OFFLINE TEST AGENT (mock)" : `${p.id} ${providerModel.get(p) ?? "?"}`}`);
+    return p;
+  };
+  let activeProvider = buildTracedProvider();
   // ADR-0019 §3: a capability, not a provider id.
   let memoryActionsActive = activeProvider.supportsMemoryActions === true;
   // memoryProvider? — additive test/harness injection seam (mirrors provider?); production uses buildMemoryProvider().
@@ -292,7 +311,7 @@ export function startDaemon(
   let appliedSettings = settingsStore.get();
   /** Rebuild what reads the model config: the brain (agent, tools) and the memory role. */
   const rebuildModels = (): void => {
-    activeProvider = buildProvider();
+    activeProvider = buildTracedProvider();
     memoryActionsActive = activeProvider.supportsMemoryActions === true;
     if (!memoryProvider) memProvider.swap(buildMemoryProvider({ env }));
   };
@@ -303,6 +322,10 @@ export function startDaemon(
   toolDetector?.kick();
   const settingsDeps = {
     settings: settingsStore,
+    // "Who answers" on the Model screen: what runs now and the last turns (no content).
+    whoAnswers: () => ({ agent: activeProvider.id, brain: providerModel.get(activeProvider) ?? null }),
+    recentTurns: () => trace.recent(),
+    voiceEnabled: () => voiceHub.enabled,
     tokenStore,
     keyStatus: opts.keyStatus ?? keychainStatus,
     bootLayer,
@@ -332,6 +355,7 @@ export function startDaemon(
     ...voiceOpts,
     replies: replyTap,
     bridge: claudeCodeBridge,
+    trace,
     settings: () => {
       const v = settingsStore.get().voice;
       return { stt: v.stt, tts: resolveTts(v.tts), replyLang: v.replyLanguage };
@@ -604,6 +628,7 @@ export function startDaemon(
         // The provider acks a session_start before its model call (overlay turn timer).
         // voice: the reply text streams to the voice session (speak the first sentence early).
         const tapId = inbound.type === "session_start" ? inbound.client_session_id : undefined;
+        const turnStarted = Date.now();
         const result = await turnProvider.advance(priorState, inbound, {
           emitEarly: (env) => send(ws, env, false),
           ...(tapId && voiceHub.enabled ? { onReplyText: (ev: ReplyTextEvent) => replyTap.publish(tapId, ev) } : {}),
@@ -611,6 +636,16 @@ export function startDaemon(
           ...(tapId ? { clientSessionId: tapId } : {}),
         });
 
+        // One entry per user turn (its first answer); a later step of the same turn (tool_result,
+        // tool_cancel) is recorded only when it fails, so a failure is never hidden behind it.
+        if (inbound.type === "session_start" || !result.ok) trace.record({
+          kind: "answered",
+          agent: turnProvider.id,
+          model: providerModel.get(turnProvider) ?? null,
+          ok: result.ok,
+          ms: Date.now() - turnStarted,
+          ...(result.ok ? {} : { error: result.error.kind }),
+        });
         if (!result.ok) {
           console.error("[daemon] provider typed error:", result.error);
         } else if (result.finalText) {

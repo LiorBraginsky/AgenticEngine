@@ -28,7 +28,11 @@ function fakeEngine(presence: unknown, opts: { getStatus?: number; putStatus?: n
 }
 
 test("reads the Engine's presence through the allowlist", async () => {
-  expect(await readEnginePresence(fakeEngine({ mode: "character", character: "bit" }).api)).toEqual({ mode: "character", character: "bit" });
+  expect(await readEnginePresence(fakeEngine({ mode: "voice-only", character: "bit" }).api)).toEqual({ mode: "voice-only", character: "bit" });
+});
+
+test("an Engine still set to the removed character mode reads as the orb", async () => {
+  expect(await readEnginePresence(fakeEngine({ mode: "character", character: "bit" }).api)).toEqual({ mode: "orb", character: "bit" });
 });
 
 test("unreachable or unauthorized Engine → undefined (keep the local copy)", async () => {
@@ -47,8 +51,8 @@ test("write replaces only presence and keeps every other setting", async () => {
 });
 
 test("no PUT when the Engine already has that presence", async () => {
-  const { api, calls } = fakeEngine({ mode: "character", character: "ember" });
-  expect(await writeEnginePresence(api, { mode: "character", character: "ember" })).toBe(true);
+  const { api, calls } = fakeEngine({ mode: "voice-only", character: "ember" });
+  expect(await writeEnginePresence(api, { mode: "voice-only", character: "ember" })).toBe(true);
   expect(calls.map((c) => c.method)).toEqual(["GET"]);
 });
 

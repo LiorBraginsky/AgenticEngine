@@ -252,13 +252,13 @@ test("look step: pick a presence, preview follows, Start saves it", () => {
   const previews: PresencePref[] = [];
   renderOnboarding(host, init, { onDone: (r) => { done = r; }, onPrefChange: (p) => previews.push(p) });
   for (let i = 0; i < 3; i++) click(host, ".ob-next");
-  expect(host.querySelectorAll(".ob-choice").length).toBe(4);
-  click(host, '.ob-choice[data-choice="bit"]');
-  expect(previews).toEqual([{ mode: "character", character: "bit" }]);
-  expect(host.querySelector('.ob-choice[data-choice="bit"]')!.getAttribute("aria-checked")).toBe("true");
+  expect([...host.querySelectorAll<HTMLElement>(".ob-choice")].map((c) => c.dataset["choice"])).toEqual(["orb", "voice-only"]);
+  click(host, '.ob-choice[data-choice="voice-only"]');
+  expect(previews).toEqual([{ mode: "voice-only", character: "ember" }]);
+  expect(host.querySelector('.ob-choice[data-choice="voice-only"]')!.getAttribute("aria-checked")).toBe("true");
   click(host, ".ob-next");
   click(host, ".ob-next");
-  expect(done).toEqual({ pref: { mode: "character", character: "bit" } });
+  expect(done).toEqual({ pref: { mode: "voice-only", character: "ember" } });
 });
 
 test("voice-only presence keeps the earlier character choice for later", () => {
@@ -295,11 +295,11 @@ test("setPref from outside updates the shown pick and what Start saves", () => {
   let done: OnboardingResult | undefined;
   const h = renderOnboarding(host, init, { onDone: (r) => { done = r; } });
   for (let i = 0; i < 3; i++) click(host, ".ob-next");
-  h.setPref({ mode: "character", character: "bit" });
-  expect(host.querySelector('.ob-choice[data-choice="bit"]')!.getAttribute("aria-checked")).toBe("true");
+  h.setPref({ mode: "voice-only", character: "bit" });
+  expect(host.querySelector('.ob-choice[data-choice="voice-only"]')!.getAttribute("aria-checked")).toBe("true");
   expect(step(host)).toBe("3");
   click(host, ".ob-skip");
-  expect(done?.pref).toEqual({ mode: "character", character: "bit" });
+  expect(done?.pref).toEqual({ mode: "voice-only", character: "bit" });
 });
 
 test("setSettings fills in the Engine's hotkeys and main way, but never overrides the user's pick", () => {

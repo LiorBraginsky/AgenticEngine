@@ -18,14 +18,12 @@ test("orb mode renders an orb and exposes state as a data attribute", () => {
   expect(h.el.classList.contains("has-label")).toBe(true);
 });
 
-test("character mode renders the chosen preset as SVG", () => {
+test("no character is drawn any more: only the orb or nothing (characters removed 2026-12-11)", () => {
   const host = makeHost();
-  const h = mountPresence(host, { mode: "character", character: "bit" });
-  expect(host.querySelector("svg.char-bit")).not.toBeNull();
-  expect(h.el.dataset.character).toBe("bit");
-  h.setPref({ mode: "character", character: "ember" });
-  expect(host.querySelector("svg.char-bit")).toBeNull();
-  expect(host.querySelector("svg.char-ember")).not.toBeNull();
+  const h = mountPresence(host, { mode: "orb", character: "bit" });
+  expect(host.querySelector("svg")).toBeNull();
+  expect(host.querySelector(".presence-orb")).not.toBeNull();
+  expect(h.el.dataset.character).toBeUndefined();
 });
 
 test("voice-only shows no visual, but the status label still speaks", () => {

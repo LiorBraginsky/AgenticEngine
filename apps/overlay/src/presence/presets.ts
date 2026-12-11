@@ -6,38 +6,18 @@
  * this is only the preset's suggestion once voices exist.
  */
 
-export type PresenceMode = "character" | "orb" | "voice-only";
-export const PRESENCE_MODES: readonly PresenceMode[] = ["orb", "character", "voice-only"];
+/**
+ * Characters (Ember, Bit) were removed on 2026-12-11 (Lior: not good enough; avatars wait for
+ * a better generator). A stored or Engine-sent "character" mode is read as the orb (prefs.ts).
+ */
+export type PresenceMode = "orb" | "voice-only";
+export const PRESENCE_MODES: readonly PresenceMode[] = ["orb", "voice-only"];
 
+/** Still on the wire (the Engine's settings keep a character field); never drawn. */
 export type CharacterId = "ember" | "bit";
 export const CHARACTER_IDS: readonly CharacterId[] = ["ember", "bit"];
 
-export interface CharacterPreset {
-  readonly id: CharacterId;
-  readonly name: string;
-  /** One line shown in onboarding/settings. */
-  readonly blurb: string;
-  /** Tone-only style note for the brain (ADR-0023 §3). Not wired to the prompt yet. */
-  readonly personaNote: string;
-}
-
-export const CHARACTERS: Readonly<Record<CharacterId, CharacterPreset>> = {
-  ember: {
-    id: "ember",
-    name: "Ember",
-    blurb: "A warm little spark. Calm, encouraging.",
-    personaNote: "Warm, calm and encouraging. Short sentences.",
-  },
-  bit: {
-    id: "bit",
-    name: "Bit",
-    blurb: "A tiny desk robot. Precise, a bit dry.",
-    personaNote: "Precise and to the point, with a dry sense of humour.",
-  },
-};
-
 export const MODE_LABELS: Readonly<Record<PresenceMode, { name: string; blurb: string }>> = {
   orb: { name: "Orb", blurb: "A minimal glowing orb." },
-  character: { name: "Character", blurb: "A small character that reacts." },
   "voice-only": { name: "Voice only", blurb: "Nothing on screen, just the voice and answers." },
 };

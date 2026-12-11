@@ -5,14 +5,14 @@
  *      always work, and the main shortcut follows the main way (usage.ts swapHotkeys),
  *   3. preferred language (language.ts): its voice models start downloading as soon as the user
  *      moves on, so voice is ready when they first talk; input and replies stay unlocked,
- *   4. how should I look (orb / Ember / Bit / voice only, ADR-0023),
+ *   4. how should I look (orb / voice only, ADR-0023),
  *   5. how I think (opens Settings) and where memory lives.
  * DOM-only, built from the ds primitives: the caller persists the result and hides the window.
  * textContent only, never innerHTML.
  */
 import { mountPresence } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
-import { CHARACTERS, MODE_LABELS } from "../presence/presets.js";
+import { MODE_LABELS } from "../presence/presets.js";
 import { acceleratorKeys, formatAccelerator } from "../hotkeys/accelerator.js";
 import { attachRecorder } from "../hotkeys/recorder.js";
 import { DEFAULT_HOTKEYS, VOICE_LANGUAGES, type HotkeyId, type MainWay, type UsageMode, type VoiceLanguage, type VoiceModel } from "../settings/types.js";
@@ -83,14 +83,12 @@ interface Choice {
 function choices(character: PresencePref["character"]): Choice[] {
   return [
     { key: "orb", pref: { mode: "orb", character }, name: MODE_LABELS.orb.name },
-    { key: "ember", pref: { mode: "character", character: "ember" }, name: CHARACTERS.ember.name },
-    { key: "bit", pref: { mode: "character", character: "bit" }, name: CHARACTERS.bit.name },
     { key: "voice-only", pref: { mode: "voice-only", character }, name: MODE_LABELS["voice-only"].name },
   ];
 }
 
 function keyOf(p: PresencePref): string {
-  return p.mode === "character" ? p.character : p.mode;
+  return p.mode;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
@@ -299,7 +297,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       b.type = "button";
       b.dataset["choice"] = c.key;
       const preview = el("span", "ob-choice-preview");
-      if (c.pref.mode === "voice-only") preview.appendChild(icon("mic", 26));
+      if (c.pref.mode === "voice-only") preview.appendChild(icon("wave", 26)); // no avatar, just the voice
       else mountPresence(preview, c.pref, "sm");
       b.append(preview, el("span", "ob-choice-name", c.name));
       return { value: c.key, node: b, pref: c.pref };

@@ -223,11 +223,11 @@ test("coming-soon providers are shown but not selectable", async () => {
   expect(opt.textContent).toContain("(soon)");
 });
 
-test("character select is enabled only when presence mode is character", async () => {
+test("presence offers only Orb and Voice only: no character picker (characters removed)", async () => {
   const { root: r } = await loaded();
-  expect(q<HTMLSelectElement>(r, '[name="presence-character"]').disabled).toBe(true);
-  change(r, "presence-mode", "character");
-  expect(q<HTMLSelectElement>(r, '[name="presence-character"]').disabled).toBe(false);
+  expect(r.querySelector('[name="presence-character"]')).toBeNull();
+  const opts = [...q<HTMLSelectElement>(r, '[name="presence-mode"]').options].map((o) => o.value);
+  expect(opts).toEqual(["orb", "voice-only"]);
 });
 
 test("a missing key shows its keychain-set command with Copy; a present key does not", async () => {

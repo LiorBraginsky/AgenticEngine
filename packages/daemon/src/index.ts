@@ -55,6 +55,7 @@ import type { ProjectsTool } from "./projects/projects-tool.js";
 import { EndConversationTool } from "./voice/end-conversation-tool.js";
 import { createBrainProvider } from "./providers/brain-provider.js";
 import { TurnTrace } from "./turn-trace.js";
+import { installLogGuard, maxLogBytesFromEnv } from "./log-guard.js";
 import { roleTarget } from "./models/config.js";
 import type { ModelClient } from "./models/types.js";
 import { ApprovalHost, quietWhileAsking, VoiceApprovals, writeApproveMcpConfig, type Decision } from "./bridge/approvals.js";
@@ -799,6 +800,12 @@ if (import.meta.main && Bun.argv.includes(APPROVE_SERVER_FLAG)) {
 } else if (import.meta.main) {
   // Settings are a config layer under the environment (architecture §5): fill the env
   // names the model layer reads before anything builds a model client.
+  // First: every console line from here on is redacted, and daemon.log is capped (log-guard.ts).
+  installLogGuard({
+    dataDir: resolveDataDir(),
+    appendMode: Bun.env.AGENTIC_DAEMON_LOG_APPEND === "1",
+    maxLogBytes: maxLogBytesFromEnv(Bun.env.AGENTIC_DAEMON_LOG_MAX_BYTES),
+  });
   const settings = new SettingsStore(resolveDataDir());
   const bootLayer = applySettingsUnderEnv(settings.get(), Bun.env);
   if (bootLayer.overriddenByEnv.length > 0) {

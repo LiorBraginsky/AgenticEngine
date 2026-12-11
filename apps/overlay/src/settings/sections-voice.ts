@@ -1,6 +1,6 @@
 /** Sections: Voice, Presence, Proactivity. */
 import { field, h, section, select, textInput } from "./dom.js";
-import type { Character, EngineSettings, Permission, PresenceMode, ReplyLanguage, SettingsView, VoiceLanguage, VoiceModel } from "./types.js";
+import type { Character, EngineSettings, Permission, PresenceMode, ReplyLanguage, SettingsView, VoiceModel } from "./types.js";
 import { VOICE_LANGUAGES } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
 
@@ -24,8 +24,6 @@ export const DOWNLOADS_NOTE = "A model you pick here downloads right away. See o
 
 export const AUTO_VOICE_NOTE =
   "Engine hears which language you speak and answers in that language's voice, even when you switch mid-conversation. Nothing to set up; change a voice only if you dislike it.";
-
-const LANGUAGE_NAMES: Record<VoiceLanguage, string> = { uk: "Українська", en: "English", ru: "Русский" };
 
 function modelDetails(m: VoiceModel | undefined): HTMLElement | null {
   if (!m) return null;
@@ -64,7 +62,7 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
     const options = models.filter((m) => m.stage === "tts" && m.languages.includes(lang));
     const current = draft.voice.tts.languages[lang] ?? draft.voice.tts.default;
     return field(
-      LANGUAGE_NAMES[lang],
+      LANGUAGE_LABELS[lang],
       select(`tts-${lang}`, options.map((m) => ({ value: m.id, label: modelLabel(m) })), current, (v) =>
         cb.edit((d) => { d.voice.tts.languages[lang] = v; }),
       ),

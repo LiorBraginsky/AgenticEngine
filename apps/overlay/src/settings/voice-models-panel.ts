@@ -184,7 +184,12 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
         const summary = `Other models (${others.length}) · ${onMacBytes > 0 ? `${mb(onMacBytes)} on this Mac` : "none on this Mac"}`;
         const details = h("details", { className: "vm-other" }, [h("summary", { text: summary }), ...otherGroups]);
         // Re-renders (polls, clicks) keep it open once the user opened it.
-        if (otherOpen) details.setAttribute("open", "");
+        // A download running in there opens it, so its progress is never folded out of sight.
+        const busyInside = others.some((m) => {
+          const st = v.states[m.id]?.state;
+          return st === "downloading" || st === "queued" || pending.has(m.id);
+        });
+        if (otherOpen || busyInside) details.setAttribute("open", "");
         details.addEventListener("toggle", () => { otherOpen = (details as HTMLDetailsElement).open; });
         children.push(details);
       }

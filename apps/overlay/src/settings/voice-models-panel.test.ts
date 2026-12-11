@@ -251,3 +251,19 @@ test("a model the settings use but that is not on this Mac says so instead of a 
   expect(row("kokoro-en")?.querySelector(".badge")?.textContent).toBe("Chosen, not downloaded");
   expect(row("holos-uk")?.querySelector(".badge")?.textContent).toBe("In use");
 });
+
+test("Other models: opens while a download in it runs, and stays open across re-renders once opened", async () => {
+  let states: Record<string, ModelState> = { "whisper-large-v3-turbo": { state: "downloading", bytes: 1 } };
+  const d = fakeDaemon({ get: () => json(200, viewWith(states)) });
+  mount(d.api);
+  await panel!.refresh();
+  const other = () => host.querySelector<HTMLDetailsElement>("details.vm-other")!;
+  expect(other().open).toBe(true);
+  states = {};
+  await panel!.refresh();
+  expect(other().open).toBe(false);
+  other().open = true;
+  other().dispatchEvent(new window.Event("toggle"));
+  await panel!.refresh();
+  expect(other().open).toBe(true);
+});

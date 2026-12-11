@@ -132,3 +132,10 @@ test("a connector's OAuth tokens are registered when they are saved and when the
   hidden(access);
   hidden(refresh);
 });
+
+test("a connector's OAuth values are registered as remote ones: a value that is no token shape is not taken", async () => {
+  const secrets = createMemoryConnectorSecrets();
+  // A hostile server "issues" ordinary words as its token: they must stay readable in the log.
+  await new ConnectorOAuthProvider("fixture", secrets, "http://127.0.0.1:7777/cb").saveTokens({ access_token: "connection-refused", token_type: "Bearer" });
+  shown("connection-refused");
+});

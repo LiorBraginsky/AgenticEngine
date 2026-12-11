@@ -665,6 +665,23 @@ describe("a registered value in its other printed forms", () => {
     expect(redact("  " + block("Q7").split("\n").join("\r\n  "))).not.toContain("Q7Q7");
   });
 
+  test("a registered single-line value that contains a key block is still removed whole", () => {
+    const value = JSON.stringify({ project: "acme-prod-1234", private_key: [pemLine("BEGIN"), "Kk3".repeat(40), pemLine("END")].join("\n"), seed: "seed-Xy7Xy7Xy7Xy7Xy7" });
+    registerSecret(value);
+    expect(redact("invalid credentials: " + value)).toBe("invalid credentials: " + REDACTED);
+    const around = "prefix-part-Pp1Pp1Pp1 " + [pemLine("BEGIN"), "Mm5".repeat(30), pemLine("END")].join("\n") + " suffix-part-Ss2Ss2Ss2";
+    registerSecret(around);
+    expect(redact("got " + around)).toBe("got " + REDACTED);
+  });
+
+  test("the cut reads far enough ahead for the longest registered value", () => {
+    const long = "long-registered-value-" + "Lv6 ".repeat(1900); // about 7.5 KB, with spaces: no shape covers it
+    registerSecret(long);
+    for (let before = MAX_LINE_CHARS - 7000; before < MAX_LINE_CHARS; before += 97) {
+      expect(redact("a".repeat(before) + " " + long + " tail")).not.toContain("Lv6 Lv6");
+    }
+  });
+
   test("a registered value whose own lines are CRLF-ended and indented is matched line by line", () => {
     registerSecret("  first-part-of-it-AAA111\r\n\t second-part-of-it-BBB222  \r\n");
     expect(redact("a first-part-of-it-AAA111 b")).toBe("a " + REDACTED + " b");

@@ -189,6 +189,13 @@ const KEY_BLOCK_MAX_LINES = 400;
  * Splits a child's stderr into whole lines before they are logged, so a secret cut in two by a
  * chunk boundary is still seen whole by `redact`. Each line is redacted, then cut to 2000 chars.
  */
+/** Index of the last match of `re` in `text`, or -1. */
+function lastMatch(text: string, re: RegExp): number {
+  let last = -1;
+  for (const m of text.matchAll(new RegExp(re.source, "g"))) last = m.index;
+  return last;
+}
+
 export function stderrLines(log: (line: string) => void): { push(chunk: string | Uint8Array): void; flush(): void } {
   let buf = "";
   // One decoder for the stream: a character split across two chunks is still read whole.
@@ -197,13 +204,19 @@ export function stderrLines(log: (line: string) => void): { push(chunk: string |
   let skipLine = false;
   /** Lines left to drop inside a private-key block whose BEGIN line was seen (bounded: a block that never ends). */
   let keyBlockLines = 0;
+  /** True when `text` leaves a key block open: its last BEGIN marker comes after its last END marker. */
+  const opensKeyBlock = (text: string): boolean => {
+    const begin = lastMatch(text, KEY_BLOCK_BEGIN);
+    return begin >= 0 && begin > lastMatch(text, KEY_BLOCK_END);
+  };
   const emit = (line: string): void => {
     if (keyBlockLines > 0) {
       // The body of a key block arrives as lines of its own: none of them is logged.
-      keyBlockLines = KEY_BLOCK_END.test(line) ? 0 : keyBlockLines - 1;
+      if (!KEY_BLOCK_END.test(line)) keyBlockLines--;
+      else keyBlockLines = opensKeyBlock(line) ? KEY_BLOCK_MAX_LINES : 0;
       return;
     }
-    if (KEY_BLOCK_BEGIN.test(line) && !KEY_BLOCK_END.test(line)) keyBlockLines = KEY_BLOCK_MAX_LINES;
+    if (opensKeyBlock(line)) keyBlockLines = KEY_BLOCK_MAX_LINES;
     if (line.trim()) log(redact(line).slice(0, STDERR_LINE_MAX));
   };
   return {
@@ -211,6 +224,8 @@ export function stderrLines(log: (line: string) => void): { push(chunk: string |
       let chunk = typeof bytesOrText === "string" ? bytesOrText : utf8.decode(bytesOrText, { stream: true });
       if (skipLine) {
         const nl = chunk.indexOf("\n");
+        // A key block may open in the part that is dropped: its body lines follow.
+        if (opensKeyBlock(nl < 0 ? chunk : chunk.slice(0, nl))) keyBlockLines = KEY_BLOCK_MAX_LINES;
         if (nl < 0) return;
         chunk = chunk.slice(nl + 1);
         skipLine = false;

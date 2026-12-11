@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { CREDENTIAL_HEADER_RE, ConnectorManager, appUriFromMeta, classifyConnectError, effectivePolicy, oauthStartFailure, parseTools, shortReason, stderrLines } from "./manager.js";
 import { ConnectorStore } from "./store.js";
 import { createMemoryConnectorSecrets } from "./secrets.js";
-import { registerSecret } from "../log-guard.js";
+import { MAX_LINE_CHARS, readAhead, registerSecret } from "../log-guard.js";
 import { FIXTURE_APP_URI, FIXTURE_SERVER_PATH as FIXTURE_PATH } from "./fixtures/stdio-fixture-server.js";
 
 /** Key-block markers are built at run time, so no key-shaped literal sits in the repository. */
@@ -525,4 +525,34 @@ test("stderrLines: the body of a private-key block printed over several lines is
   const endless = stderrLines((line) => got.push(line));
   endless.push(pemLine("BEGIN") + "\n" + "filler line\n".repeat(400) + "visible again\n");
   expect(got.at(-1)).toBe("visible again");
+});
+
+test("stderrLines: a key block opened after a closed one, after a stray END, or in a dropped remainder hides its body", () => {
+  const body = ["Zx9".repeat(21), "Yw8".repeat(21)];
+  const closed = pemLine("BEGIN") + "abc" + pemLine("END");
+  for (const first of [closed + " " + pemLine("BEGIN"), pemLine("END") + " then " + pemLine("BEGIN")]) {
+    const got: string[] = [];
+    const l = stderrLines((line) => got.push(line));
+    l.push([first, ...body, pemLine("END"), "after", ""].join("\n"));
+    expect(got.join("\n")).not.toContain("Zx9Zx9");
+    expect(got.join("\n")).not.toContain("Yw8Yw8");
+    expect(got.at(-1)).toBe("after");
+  }
+  const got: string[] = [];
+  const l = stderrLines((line) => got.push(line));
+  l.push("x".repeat(MAX_LINE_CHARS + readAhead() + 1)); // flushed cut; the rest of this line is dropped
+  l.push(" tail " + pemLine("BEGIN") + "\n" + body.join("\n") + "\n" + pemLine("END") + "\nafter\n");
+  expect(got.join("\n")).not.toContain("Zx9Zx9");
+  expect(got.at(-1)).toBe("after");
+});
+
+test("stderrLines: after an endless line was flushed, the rest of that line is not logged as a line of its own", () => {
+  const key = "sk-ant-test-" + "R".repeat(60);
+  const got: string[] = [];
+  const l = stderrLines((line) => got.push(line));
+  l.push("y".repeat(MAX_LINE_CHARS + readAhead() - 20) + " " + key.slice(0, 30)); // past the flush mark
+  l.push(key.slice(30) + " still the same line\nnext line\n");
+  expect(got).toHaveLength(2);
+  expect(got[1]).toBe("next line");
+  expect(got.join("\n")).not.toContain("R".repeat(20));
 });

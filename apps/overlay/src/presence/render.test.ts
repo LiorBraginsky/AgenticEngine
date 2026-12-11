@@ -74,6 +74,7 @@ test("orb mode without WebGL keeps the CSS orb as the fallback (no canvas left b
   h.update({ state: "listening", label: "Listening…", elapsedMs: 0 });
   h.setLevel(0.5);
   expect(h.el.dataset.state).toBe("listening");
+  h.destroy();
 });
 
 test("a presence can start in a given state (onboarding hero starts in attention, no idle flash)", () => {

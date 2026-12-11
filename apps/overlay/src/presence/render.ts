@@ -226,8 +226,11 @@ export function mountPresence(
   /** Back to the GPU orb when it could be there, once due and this presence is on screen. */
   const retryGl = (): void => {
     if (destroyed || noGl || orbGl !== null || clock() < retryAt || el.dataset.mode !== "orb") return;
-    // On screen: connected and not inside a hidden strip or pill.
-    if (!el.isConnected || document.hidden || el.closest("[hidden]") !== null || prefersReducedMotion()) return;
+    // On screen: connected, not inside a hidden strip or pill, and not hidden by CSS (the
+    // palette is display:none while the voice pill shows).
+    if (!el.isConnected || document.hidden || el.closest("[hidden]") !== null) return;
+    if (typeof el.checkVisibility === "function" && !el.checkVisibility()) return;
+    if (prefersReducedMotion()) return;
     const orb = visual.querySelector<HTMLElement>(".presence-orb");
     if (orb !== null) tryGl(orb);
   };

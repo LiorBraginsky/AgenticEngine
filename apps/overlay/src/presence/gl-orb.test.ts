@@ -56,11 +56,12 @@ function setup(opts: { initial?: "thinking"; compileOk?: boolean } = {}) {
   const frames = new Map<number, (t: number) => void>();
   let stopped = 0;
   let firstDraws = 0;
+  let rafCalls = 0;
   const orb = mountGlOrb(canvas, {
     onFirstDraw: () => firstDraws++,
     ...(opts.initial !== undefined ? { initial: opts.initial } : {}),
     now: () => t,
-    raf: (cb) => { frames.set(nextId, cb); return nextId++; },
+    raf: (cb) => { rafCalls++; frames.set(nextId, cb); return nextId++; },
     cancelRaf: (id) => { frames.delete(id); },
     sleep: (cb, ms) => {
       timers.set(nextId, { at: t + ms, cb });
@@ -95,7 +96,7 @@ function setup(opts: { initial?: "thinking"; compileOk?: boolean } = {}) {
     const c = (gl as unknown as FakeGl).calls.filter((x) => x.name === "uniform3f");
     return c[c.length - 3]!.args.slice(1) as number[];
   };
-  return { firstDraws: () => firstDraws, canvas, orb, tick, advance, draws, colourA, stopped: () => stopped, gl: gl as unknown as FakeGl };
+  return { firstDraws: () => firstDraws, rafCalls: () => rafCalls, canvas, orb, tick, advance, draws, colourA, stopped: () => stopped, gl: gl as unknown as FakeGl };
 }
 
 afterEach(() => {
@@ -246,4 +247,18 @@ test("a window off screen (no animation frames) never draws, and reappears in th
   t.tick(0);
   expect(t.draws()).toBe(before + 1);
   expect(t.colourA()[0]!).toBeCloseTo(ORB_LOOKS.thinking.a[0], 5);
+});
+
+test("a hidden orb fed a voice level every frame stays on its slow poll (palette behind the pill)", () => {
+  const t = setup();
+  Object.defineProperty(t.canvas, "clientWidth", { configurable: true, get: () => 0 });
+  t.tick(16); // hidden: polling
+  const asked = t.rafCalls();
+  for (let i = 0; i < 60; i++) {
+    t.orb!.setLevel(0.5);
+    t.orb!.setState(i % 2 === 0 ? "speaking" : "listening");
+    t.tick(16); // ~1 s of voice frames
+  }
+  expect(t.rafCalls() - asked).toBeLessThanOrEqual(3); // twice a second, not 60 times
+  expect(t.draws()).toBe(0);
 });

@@ -324,3 +324,23 @@ test("after giving up on the GPU, picking another look and Orb again tries once 
     clock.mockRestore();
   }
 });
+
+test("a presence hidden by CSS (palette behind the voice pill) does not retry the GPU orb", () => {
+  let now = 700_000;
+  const clock = spyOn(Date, "now").mockImplementation(() => now);
+  try {
+    const t = mount();
+    t.gpu()!.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
+    t.host.style.display = "none";
+    now += 5_000;
+    t.h.setLevel(0.5);
+    t.h.update({ state: "speaking", label: "", elapsedMs: 0 });
+    expect(t.gpu()).toBeNull();
+    t.host.style.display = "";
+    t.h.wake();
+    expect(t.gpu()).not.toBeNull();
+    t.h.destroy();
+  } finally {
+    clock.mockRestore();
+  }
+});

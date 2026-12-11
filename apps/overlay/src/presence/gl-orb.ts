@@ -163,6 +163,7 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
   let detachedSince: number | undefined;
   let lastDraw = -Infinity;
   let drawn = false;
+  let offScreen = false; // the last frame found it hidden: state and level changes don't wake it
   let frame: number | undefined; // pending animation frame
   let backstop: ReturnType<typeof setTimeout> | undefined; // fires if that frame never comes
   let later: ReturnType<typeof setTimeout> | undefined; // calm or hidden wait before asking again
@@ -228,6 +229,7 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
     const cssW = canvas.clientWidth;
     const cssH = canvas.clientHeight;
     if (document.hidden || cssW === 0 || cssH === 0) {
+      offScreen = true;
       look = target;
       last = now();
       askAfter(HIDDEN_POLL_MS);
@@ -235,6 +237,7 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
     }
     // Calm: sleep half a calm frame, then frames until CALM_FRAME_MS has passed (about 30 fps on
     // a 60 or 120 Hz display, two wakeups per drawn frame). Moving: every frame.
+    offScreen = false;
     if (level < 0.01) askAfter(CALM_FRAME_MS / 2);
     else ask();
     const t = now();
@@ -283,13 +286,15 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
   canvas.addEventListener("webglcontextlost", onLost);
 
   const handle: GlOrbHandle = {
+    // A hidden orb (palette behind the voice pill gets levels every frame) stays on its slow
+    // poll; showing it calls wake() or fires visibilitychange.
     setState(state) {
       target = ORB_LOOKS[state];
-      wake();
+      if (!offScreen) wake();
     },
     setLevel(v) {
       level = Math.min(1, Math.max(0, v));
-      if (level > 0) wake();
+      if (level >= 0.01 && !offScreen) wake();
     },
     wake,
     destroy() {

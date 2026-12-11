@@ -100,12 +100,12 @@ test("pushWave keeps the bar count and clamps the level", () => {
   expect(pushWave(FLAT_WAVE, -1).at(-1)).toBe(3);
 });
 
-test("voice only: no avatar and no mic glyph in the pill (Lior 2026-12-10/11)", () => {
+test("voice only: no avatar and no mic glyph stand in; the sound wave leads the pill", () => {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const v = createPillView(host, { mode: "voice-only", character: "ember" }, () => {});
-  expect(v.el.querySelector(".vp-mic")).toBeNull();
-  expect(v.el.querySelector(".presence-orb")).toBeNull();
-  expect(v.el.querySelector(".vp-wave")).not.toBeNull();
-  host.remove();
+  createPillView(host, { mode: "voice-only", character: "ember" }, () => {});
+  expect(host.querySelector(".vp-presence .presence-visual")!.childElementCount).toBe(0);
+  expect(host.querySelector(".vp-mic")).toBeNull();
+  const top = [...host.querySelector(".vp-top")!.children].map((n) => n.className);
+  expect(top).toEqual(["vp-presence", "vp-wave", "vp-dots", "vp-spacer", "vp-stop"]);
 });

@@ -264,7 +264,7 @@ test("look step: pick a presence, preview follows, Start saves it", () => {
 test("voice-only presence keeps the earlier character choice for later", () => {
   const host = makeHost();
   let done: OnboardingResult | undefined;
-  renderOnboarding(host, { ...init, presence: { mode: "character", character: "bit" } }, { onDone: (r) => { done = r; } });
+  renderOnboarding(host, { ...init, presence: { mode: "orb", character: "bit" } }, { onDone: (r) => { done = r; } });
   for (let i = 0; i < 3; i++) click(host, ".ob-next");
   click(host, '.ob-choice[data-choice="voice-only"]');
   click(host, ".ob-skip");
@@ -414,6 +414,16 @@ test("review: leaving a recording by clicking Continue still moves on (cancel do
   expect(key.classList.contains("recording")).toBe(false);
   next.click();
   expect(step(host)).toBe("2");
+});
+
+test("after destroy (onboarding closed early) a late settings or look change draws nothing", () => {
+  const host = makeHost();
+  const h = renderOnboarding(host, init, { onDone: () => {} });
+  const before = host.innerHTML;
+  h.destroy();
+  h.setPref({ mode: "voice-only", character: "bit" });
+  h.setSettings({ usage: "voice", voiceOn: true });
+  expect(host.innerHTML).toBe(before);
 });
 
 // ── Preferred language (Lior 2026-12-11) ──────────────────────────────────

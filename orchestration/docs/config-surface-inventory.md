@@ -40,7 +40,7 @@ may be missing. Update this file when you add a knob.
 | `AGENTIC_MODEL_MEMORY` | env, `packages/daemon/src/models/config.ts` | same format, for the smart distiller; default `anthropic:claude-haiku-5-5` |
 | `AGENTIC_PROVIDER_<ENDPOINT>_BASE_URL` | env, `packages/daemon/src/models/config.ts` | base URL of a named OpenAI-compatible endpoint: `https://…`, or `http://` on `127.0.0.1` / `[::1]` only (no key needed there, cost 0). Other endpoints read Keychain `COMPAT_<ENDPOINT>_API_KEY` (Phase 2 S2b) |
 | `AGENTIC_PROVIDER_<ENDPOINT>_PROFILE` | env, `packages/daemon/src/models/config.ts` | server quirks: `ollama` (forced final without tools, thinking off) or `generic`; default is the endpoint's name if it is a profile, else `generic` (Phase 2 S2b) |
-| `AGENTIC_MODEL_TOOLS` | env, `packages/daemon/src/models/config.ts` | `1` declares memory tools to an openai-compat model not yet in `OPENAI_COMPAT_TOOL_MODELS` (Phase 2 S2b) |
+| `AGENTIC_MODEL_TOOLS` | env, `packages/daemon/src/models/config.ts` | `1` declares tools to any openai-compat model; `0` keeps them off. Unset: a loopback Ollama model gets tools when Ollama reports the `tools` capability (`models/tool-support.ts`), other servers get none (Phase 2 S2b, amended 2026-12-11) |
 | model request timeout | `packages/daemon/src/models/adapters/ai-sdk-client.ts` (`DEFAULT_REQUEST_TIMEOUT_MS`) | `120000` ms per call, retries included |
 | `max_tokens` | `packages/daemon/src/providers/llm-agent-provider.ts` | `1024` with tools / `512` without, hardcoded |
 | model prices | `packages/daemon/src/models/cost.ts` (`PRICE_TABLE`) | per-call `[model-cost]` log line: role, model, tokens, est. USD; no content |

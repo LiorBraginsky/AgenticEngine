@@ -308,8 +308,9 @@ fn center_on_pointer_monitor(win: &tauri::WebviewWindow, keep_on_same_monitor: b
     let _ = win.set_position(tauri::LogicalPosition::new(x, y));
 }
 
-/// Open Settings or Memory from the palette. Only these two labels are accepted, so the
-/// webview cannot reach any other window through this command.
+/// Open Settings or Memory from the palette, or bring the palette itself up (a speak-first card's
+/// action: the webview has no focus permission, and the hotkey path is Rust's too). Only these
+/// three labels are accepted, so the webview cannot reach any other window through this command.
 #[tauri::command]
 fn open_window(
     app: tauri::AppHandle,
@@ -330,6 +331,16 @@ fn open_window(
     match label.as_str() {
         "settings" | "memory" => {
             show_window(&app, &label, section);
+            Ok(())
+        }
+        // Same placement as the palette hotkey: centred on the pointer's monitor when it was hidden.
+        "main" if section.is_none() => {
+            if let Some(win) = app.get_webview_window("main") {
+                if !win.is_visible().unwrap_or(false) {
+                    center_on_pointer_monitor(&win, false);
+                }
+            }
+            show_window(&app, "main", None);
             Ok(())
         }
         _ => Err("unknown window".into()),

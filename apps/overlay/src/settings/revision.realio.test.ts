@@ -103,12 +103,13 @@ test("two writers from the same stale copy: the pill position and the presence a
 });
 
 test("onboarding's write keeps a presence change that lands in between", async () => {
-  const w = apiWithWriteInBetween(() => writeEnginePresence(api(), { mode: "orb", character: "ember" }));
+  // Not the default presence and not what the test above left: the in-between write must change something in any order.
+  const w = apiWithWriteInBetween(() => writeEnginePresence(api(), { mode: "voice-only", character: "bit" }));
   expect(await writeEngineUsage(w.api, { usage: "voice" })).toBe("ok");
   expect(w.statuses).toEqual([412, 200]);
   expect(stored().usage).toBe("voice");
   expect(stored().voice.enabled).toBe(true);
-  expect(stored().presence.mode).toBe("orb");
+  expect(stored().presence).toEqual({ mode: "voice-only", character: "bit" });
 });
 
 test("the Settings window's autosave keeps its edit and a write that lands between its GET and PUT", async () => {

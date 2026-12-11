@@ -120,10 +120,10 @@ export async function handleSettingsHttp(req: Request, port: number, deps: Setti
 }
 
 /** Read a JSON body of at most MAX_BODY_BYTES; null when it is too large or not JSON. */
-async function readJson(req: Request): Promise<{ ok: true; body: unknown } | { ok: false; res: Response }> {
+export async function readJson(req: Request, maxBytes = MAX_BODY_BYTES): Promise<{ ok: true; body: unknown } | { ok: false; res: Response }> {
   const tooLarge = { ok: false as const, res: Response.json({ error: "too_large" }, { status: 413 }) };
   const declared = Number(req.headers.get("content-length") ?? "0");
-  if (declared > MAX_BODY_BYTES) return tooLarge;
+  if (declared > maxBytes) return tooLarge;
   // Count bytes as they arrive, so a chunked body without Content-Length is cut off too.
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -133,7 +133,7 @@ async function readJson(req: Request): Promise<{ ok: true; body: unknown } | { o
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > MAX_BODY_BYTES) {
+      if (total > maxBytes) {
         await reader.cancel();
         return tooLarge;
       }
@@ -299,12 +299,27 @@ async function route(req: Request, deps: SettingsHttpDeps): Promise<Response> {
     // (the check lives inside save(), in one step with the write). Without the header the
     // write is accepted as before.
     const ifRevision = parseIfMatch(req.headers.get("if-match"));
-    const r = deps.settings.save(read.body, ifRevision === undefined ? {} : { ifRevision });
+    const body = keepDaemonOwned(read.body, deps.settings.get());
+    const r = deps.settings.save(body, ifRevision === undefined ? {} : { ifRevision });
     if (!r.ok && r.conflict) return viewResponse(deps, 412, { error: "conflict" });
     if (!r.ok) return Response.json({ error: "invalid", issues: r.issues }, { status: 400 });
     return viewResponse(deps);
   }
   return Response.json({ error: "method_not_allowed" }, { status: 405 });
+}
+
+/**
+ * Fields only the daemon writes (speak first: "Mute today", "Never for this", the ignored-cue
+ * downgrade; changed through /proactive routes). A PUT of the whole settings object (the
+ * overlay's presence, usage and pill writers read, change one thing, write it all back) keeps
+ * the stored values, so a write that raced a daemon write cannot undo a mute.
+ */
+function keepDaemonOwned(body: unknown, current: EngineSettings): unknown {
+  if (body === null || typeof body !== "object" || Array.isArray(body)) return body;
+  const own = { silenced: current.proactivity.silenced, mutedUntil: current.proactivity.mutedUntil };
+  const p = (body as Record<string, unknown>)["proactivity"];
+  if (p !== undefined && (p === null || typeof p !== "object" || Array.isArray(p))) return body; // invalid: the schema says so
+  return { ...body, proactivity: { ...(p ?? {}), ...own } };
 }
 
 /** Keys worth showing: the first-party vendors plus every non-loopback endpoint. */

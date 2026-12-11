@@ -1,3 +1,7 @@
+import { Proactivity } from "./proactivity/service.js";
+import { defaultSignalSource, type SignalSource } from "./proactivity/signals.js";
+import { handleProactiveHttp, isProactivePath } from "./proactivity/http.js";
+import { speakFirstVoice } from "./proactivity/voice-port.js";
 import { parseEnvelope, type Envelope } from "@agentic/protocol";
 import { resolveTts } from "./settings/catalog.js";
 import { isOriginAllowed } from "./origin.js";
@@ -113,7 +117,11 @@ export interface DaemonOptions {
   /** Test seam: the brain's model. The daemon builds the brain over it with all its tool planes
    *  (memory, connectors, engine tools), unlike an injected `provider`. */
   brainModel?: ModelClient;
-  /** Where ritual and reminder offers go (speak-first thread). Default: dropped (no proactivity). */
+  /** Speak first (spec proactivity-speak-first): host signals for the hard blocks. Default: ioreg on macOS, all unknown elsewhere. */
+  signals?: SignalSource;
+  /** Test seam: receives the daemon's ProactivityPort (in-process trigger sources use the local instance). */
+  onProactivity?: (port: ProactivityPort) => void;
+  /** Test seam: where ritual and reminder offers go. Default: the daemon's own speak-first service. */
   proactivity?: ProactivityPort;
   /** Test seam: the clock of the rituals scheduler, tools and routes. */
   ritualsNow?: () => number;
@@ -243,7 +251,9 @@ export function startDaemon(
   // Rituals, commitments and background prep (spec rituals-and-commitments).
   const ritualStore = new SqliteRitualStore({ dataDir });
   const ritualsNow = opts.ritualsNow ?? Date.now;
-  const proactivity = (): ProactivityPort => opts.proactivity ?? NO_PROACTIVITY;
+  // Ritual and reminder offers go to opts.proactivity (tests) or the speak-first service built below.
+  const speakFirstRef: { port?: ProactivityPort } = {};
+  const proactivity = (): ProactivityPort => opts.proactivity ?? speakFirstRef.port ?? NO_PROACTIVITY;
   const prepWorker = new PrepWorker({
     store: ritualStore,
     model: () => {
@@ -404,6 +414,18 @@ export function startDaemon(
   engineTools.endConversation = new EndConversationTool(voiceHub);
   engineTools.claudeCode = new ClaudeCodeTool({ projects: projectWorkers.claudeProjects, voice: voiceHub, questionWaiting: () => voiceApprovals.waiting });
   engineTools.projects = projectWorkers.projectsTool;
+  // proactivity-speak-first (ADR-0022): the one way to reach the user unasked. Trigger sources
+  // (the rituals scheduler, reminders, handoffs) call proactivity.offer(); it alone decides
+  // between one polite spoken sentence and a silent card.
+  const speakFirst = new Proactivity({
+    settings: settingsStore,
+    signals: opts.signals ?? defaultSignalSource(),
+    // Never while a spoken yes/no for a Claude Code permission is pending (it would take the answer).
+    voice: speakFirstVoice(voiceHub, voiceApprovals),
+  });
+  speakFirstRef.port = speakFirst.port; // answers once the card is queued: a ritual tick never waits on the overlay
+  const proactiveDeps = { proactivity: speakFirst, tokenStore };
+  opts.onProactivity?.(speakFirst);
   // voice latency: load the voice models at start instead of on the first mic click.
   if (voiceHub.enabled && voiceOpts.prewarm) void voiceHub.prewarm();
 
@@ -480,6 +502,10 @@ export function startDaemon(
       // Settings HTTP surface: Host guard + Origin allowlist + bearer token (settings/http-routes.ts).
       if (isSettingsPath(url.pathname)) {
         return handleSettingsHttp(req, server.port ?? boundPort, settingsDeps);
+      }
+      // Speak-first outbox and card events: Host guard + Origin allowlist + bearer token (proactivity/http.ts).
+      if (isProactivePath(url.pathname)) {
+        return handleProactiveHttp(req, server.port ?? boundPort, proactiveDeps);
       }
       // ── WS upgrade path: token gate (layer 1) + origin gate (layer 2) ──
       // Token gate (spec §3.2, ADR-0003 p.5 un-deferred): verify the per-install
@@ -795,6 +821,7 @@ export function startDaemon(
     claudeCodeBridge.stop(); // claude-code-voice-bridge: close the channel socket
     voiceApprovals.cancel(); // claude-code-voice-approvals: a waiting question is denied
     approvalHost.stop();
+    speakFirst.stop(); // proactivity-speak-first: no speech timer outlives the daemon
     voiceHub.stop(); // voice-in-app-v1: close voice sessions, kill the worker
     replyTap.clear();
     // Phase 3a D2: kill every connector child / close every MCP session with the daemon.

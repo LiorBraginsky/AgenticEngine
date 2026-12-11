@@ -41,6 +41,10 @@ import { languageFromLocale } from "./onboarding/language.js";
 import { loadSettings } from "./settings/api.js";
 import { backoffCeilingMs } from "./ws/backoff.js";
 import { DEFAULT_USAGE } from "./settings/types.js";
+import { OutboxItem, postCardEvent, type CardEvent, type CardEventResult, type ProactiveAction } from "./proactive/api.js";
+import { renderProactiveCard } from "./proactive/card.js";
+import { createEventQueue, teardownEffects } from "./proactive/order.js";
+import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./proactive/events.js";
 
 // Event channel names — shared contract between main.ts and widget.ts.
 // (Intra-app only; NOT part of the frozen wire protocol.)
@@ -58,7 +62,7 @@ const EV_SHOW_APP = "show-app";          // main → widget : { app } (display-o
 // Status modes (loader, error, timeout, cancelled) are timed — they are NOT
 // human-dismissed via Escape (that would require the user to hunt for Escape
 // while the card auto-dismisses anyway).
-let currentMode: Exclude<RenderMode, "confirmation"> | "onboarding" | undefined;
+let currentMode: Exclude<RenderMode, "confirmation"> | "onboarding" | "proactive" | undefined;
 
 // The live MCP App (iframe + bridge), if any. Owned by the mounted content's teardown (below),
 // so it is destroyed whenever anything else renders and on dismiss: a hidden widget never keeps
@@ -373,6 +377,116 @@ void listen<unknown>(EV_SHOW_APP, (event) => {
   });
 });
 
+// Speak-first card (spec proactivity-speak-first). Shown only when main saw the window free; a
+// turn that starts meanwhile draws over it (the teardown tells main the card is gone).
+/**
+ * Card events go to the daemon in order, per item (proactive/order.ts).
+ */
+const cardEvent = createEventQueue<CardEvent, CardEventResult>(async (id, ev) => postCardEvent(await connectorsDeps(), id, ev), "failed");
+/** True while closeProactive tears the card down; any other teardown is a turn drawing over it. */
+let closingByUser = false;
+/** The card's action is running (its turn may draw over the card). */
+let actionRunning = false;
+/** × / Escape / Mute / Never / its action: the card is done. */
+function closeProactive(): void {
+  if (currentMode !== "proactive") return;
+  closingByUser = true;
+  clearContent();
+  closingByUser = false;
+  currentMode = undefined;
+  content.replaceChildren();
+  presenceEvent({ type: "settled" });
+}
+/** The card's action runs in main (the palette owns conversations); its answer comes back here. */
+let actionReq = 0;
+const actionWaits = new Map<number, (ok: boolean) => void>();
+const ACTION_WAIT_MS = 15_000;
+void listen<unknown>(EV_PROACTIVE_ACTION_DONE, (event) => {
+  const p = event.payload as { req?: unknown; ok?: unknown } | null;
+  if (typeof p?.req !== "number") return;
+  actionWaits.get(p.req)?.(p.ok === true);
+  actionWaits.delete(p.req);
+});
+function runProactiveAction(action: ProactiveAction): Promise<boolean> {
+  const req = ++actionReq;
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => {
+      actionWaits.delete(req);
+      resolve(false);
+    }, ACTION_WAIT_MS);
+    actionWaits.set(req, (ok) => {
+      clearTimeout(timer);
+      resolve(ok);
+    });
+    emitTo("main", EV_PROACTIVE_ACTION, { req, action }).catch(() => actionWaits.get(req)?.(false));
+  });
+}
+/** main's showings it took back before they arrived: a late show for one of them is ignored. */
+const droppedProactive = new Set<number>();
+/** The showing on screen now (main's token), if any. */
+let proactiveOnScreen: { token: number; id: string } | undefined;
+void listen<unknown>(EV_SHOW_PROACTIVE, (event) => {
+  const payload = event.payload as { item?: unknown; token?: unknown } | null;
+  const token = typeof payload?.token === "number" ? payload.token : -1;
+  if (droppedProactive.delete(token)) return;
+  const parsed = OutboxItem.safeParse(payload?.item);
+  if (!parsed.success) {
+    void emitTo("main", EV_PROACTIVE_CLOSED, { token });
+    return;
+  }
+  const item = parsed.data;
+  // Never end first-run onboarding for a card: main shows it later.
+  if (currentMode === "onboarding") {
+    void emitTo("main", EV_PROACTIVE_REFUSED, { token });
+    return;
+  }
+  render("proactive", () => {
+    renderProactiveCard(content, item, {
+      event: (ev) => cardEvent(item.id, ev),
+      action: async (a) => {
+        // A started ritual's turn may draw over the card before the answer comes back: that is
+        // not "taken away", so the card must not come back.
+        actionRunning = true;
+        try {
+          return await runProactiveAction(a);
+        } finally {
+          actionRunning = false;
+        }
+      },
+      close: closeProactive,
+      onLayoutChange: resizeToContent,
+    });
+    proactiveOnScreen = { token, id: item.id };
+    presenceEvent({ type: "attention" });
+    // On screen: main stops waiting, and the daemon may now say the sentence (cue first).
+    void emitTo("main", EV_PROACTIVE_SHOWN, { token });
+    void cardEvent(item.id, "shown");
+    return () => {
+      proactiveOnScreen = undefined;
+      // Drawn over by a turn (not the user's close): nothing may be said for it now, and main
+      // shows it again when the window is free.
+      const { withdraw, requeue } = teardownEffects({ closingByUser, actionRunning });
+      if (withdraw) void cardEvent(item.id, "withdrawn");
+      void emitTo("main", EV_PROACTIVE_CLOSED, { token, requeue });
+    };
+  });
+});
+// main took the card back (a turn hid the window, or it never heard "shown"). If it is on screen,
+// it goes, and the daemon must not speak it now ("withdrawn" puts a pending sentence back to wait,
+// without counting as the user's answer); main shows it again later. If it has not arrived yet,
+// it is ignored when it does.
+void listen<unknown>(EV_PROACTIVE_DROP, (event) => {
+  const token = (event.payload as { token?: unknown } | null)?.token;
+  if (typeof token !== "number") return;
+  if (proactiveOnScreen?.token === token && currentMode === "proactive") {
+    const id = proactiveOnScreen.id;
+    void cardEvent(id, "withdrawn");
+    closeProactive();
+  } else if (proactiveOnScreen?.token !== token) {
+    droppedProactive.add(token);
+  }
+});
+
 // C2: Escape-to-cancel — document-level keydown listener.
 // Fires once per keypress regardless of which element has focus.
 // Routes to the right dismiss event based on currentMode:
@@ -388,6 +502,10 @@ document.addEventListener("keydown", (e: KeyboardEvent) => {
       dismissApp();
     } else if (currentMode === "picker") {
       void emit(EV_CANCEL);
+    } else if (currentMode === "proactive") {
+      const id = content.querySelector<HTMLElement>("[data-proactive-id]")?.dataset["proactiveId"];
+      if (id !== undefined) void cardEvent(id, "dismissed");
+      closeProactive();
     }
     // Status modes are timed auto-dismiss — Escape does nothing (the card goes away on its own).
   }

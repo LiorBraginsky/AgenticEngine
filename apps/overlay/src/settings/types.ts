@@ -61,6 +61,9 @@ export interface EngineSettings {
     prepare: Permission;
     speakFirst: Permission;
     quietHours: { start: string; end: string };
+    privatePlace: boolean;
+    mutedUntil: string | null;
+    silenced: { key: string; label: string; why: "never" | "ignored" }[];
   };
 }
 

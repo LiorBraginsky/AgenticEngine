@@ -107,6 +107,18 @@ test("real-I/O: picker round-trip over the ConnectionManager against the real mo
   expect(typeof result.sessionId).toBe("string");
 }, 8000);
 
+test("real-I/O: a turn started right after connect() (socket still CONNECTING) completes against the real daemon", async () => {
+  // A new conversation or a ritual's Start builds a fresh manager and submits at once.
+  const mgr = new ConnectionManager(() => realFactory(`ws://127.0.0.1:${DAEMON_PORT}`, daemonToken), daemonToken);
+  mgr.connect();
+  const result = await mgr.runSession("hi", {
+    handshakeTimeoutMs: 4000,
+    onToolCall: (ctx) => ctx.sendResult(ctx.picker.palette[0]!),
+  });
+  expect(result.reason).toBe("completed");
+  mgr.dismiss();
+}, 8000);
+
 // ── Part B: show_text flow over a scripted REAL loopback server ──────────────
 // (mock provider never emits show_text — Reality check D5; this proves the dispatcher
 //  routes the show_text flow shape over a real socket without touching frozen surfaces.)

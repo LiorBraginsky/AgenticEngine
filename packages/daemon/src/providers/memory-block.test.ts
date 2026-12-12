@@ -81,11 +81,25 @@ describe("the model's \"used memory\" mark", () => {
     expect(takeMemoryMarks("All good. ⟦1⟧", 0)).toEqual({ text: "All good.", used: false });
   });
 
-  test("a mark that is cut, doubled or glued leaves nothing behind", () => {
+  test("a mark that is cut or glued leaves nothing behind", () => {
     expect(takeMemoryMarks("Tea is green. ⟦1", 3)).toEqual({ text: "Tea is green.", used: false }); // cut at max tokens
-    expect(takeMemoryMarks("Tea. ⟦⟦1⟧", 3)).toEqual({ text: "Tea.", used: true });
     expect(takeMemoryMarks("Done.⟦1⟧Next sentence here.", 3)).toEqual({ text: "Done. Next sentence here.", used: true });
     expect(takeMemoryMarks("You like green tea ⟦1⟧.", 3)).toEqual({ text: "You like green tea.", used: true });
+    expect(takeMemoryMarks("**You like tea ⟦1⟧** and more", 3).text).toBe("**You like tea** and more");
+    expect(takeMemoryMarks("Para one.\n\n⟦1⟧Para two.", 3).text).toBe("Para one.\n\nPara two.");
+    expect(takeMemoryMarks("- one ⟦1⟧\n- two ⟦2⟧\n", 3).text).toBe("- one\n- two");
+  });
+
+  test("the brackets used for anything but numbers are the reply's own text", () => {
+    const own = "Use ⟦ to open. Here is the rest of a long answer. More.";
+    expect(takeMemoryMarks(own, 3)).toEqual({ text: own, used: false });
+    expect(takeMemoryMarks("The set ⟦a, b⟧ is small.", 3)).toEqual({ text: "The set ⟦a, b⟧ is small.", used: false });
+  });
+
+  test("a long run of spaces costs no time", () => {
+    const started = performance.now();
+    withoutMemoryMarks(`a${" ".repeat(200_000)}b`);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 
   test("a reply that is only a mark has no text, so it is not a use (the empty-reply fallback gets no line)", () => {

@@ -20,17 +20,19 @@ const MEMORY_SECTION_NOTE =
   "If your reply uses any of these notes, end it with their numbers in the brackets ⟦ ⟧, for example ⟦2⟧ or ⟦1,4⟧; " +
   "add no mark when you used none. The mark is removed before the user sees or hears your reply.)";
 
-const CLOSED_MARK = /⟦([^⟦⟧]*)⟧/g;
+/** A mark holds only numbers: ⟦2⟧, ⟦1, 4⟧. Any other use of the brackets is the reply's own text. */
+const CLOSED_MARK = /⟦([\d,\s]*)⟧/g;
+/** A mark with the spaces before it on its line; at the very end it may still be open (streaming, or cut). */
+const MARK_WITH_LEAD = /(?<![^\S\n])[^\S\n]*⟦[\d,\s]*(?:⟧|$)/g;
 
-/**
- * Text without the model's ⟦n⟧ marks, also one that is not closed (the reply is still streaming,
- * or was cut inside it) and a stray bracket. A mark glued between two words leaves one space.
- */
+/** Text without the model's ⟦n⟧ marks. A mark glued between two sentences or words leaves one space. */
 export function withoutMemoryMarks(text: string): string {
-  return text
-    .replace(/\s*⟦[^⟦⟧]*(?:⟧|$)(?=[\s.,!?;:…]|$)/g, "")
-    .replace(/\s*⟦[^⟦⟧]*⟧/g, " ")
-    .replace(/[⟦⟧]/g, "");
+  return text.replace(MARK_WITH_LEAD, (mark: string, at: number) => {
+    const before = text[at - 1];
+    const after = text[at + mark.length];
+    const glued = before !== undefined && after !== undefined && /[\p{L}\p{N}.!?…]/u.test(before) && /[\p{L}\p{N}]/u.test(after);
+    return glued ? " " : "";
+  });
 }
 
 /**

@@ -9,6 +9,7 @@ import {
   speakableText,
   MAX_SPOKEN_CHARS,
   langForText,
+  sentenceLang,
 } from "./text.js";
 
 describe("detectLang", () => {
@@ -173,4 +174,16 @@ test("langForText: keeps the conversation's language unless the text is mostly t
   expect(langForText("Zoom 15:00", "uk")).toBe("en");
   expect(langForText("15:00", "uk")).toBe("uk"); // no letters: keep
   expect(langForText("Підготувати звіт", "ru")).toBe("uk"); // Ukrainian-only letters in a Russian conversation
+});
+
+test("sentenceLang: a sentence is judged by its letters outside Latin, if it has any", () => {
+  expect(sentenceLang("Відкрив pull request у GitHub.", "uk")).toBe("uk"); // mostly Latin letters, still a Ukrainian sentence
+  expect(sentenceLang("Открыл pull request в GitHub.", "ru")).toBe("ru");
+  expect(sentenceLang("Зробив commit.", "en")).toBe("uk"); // also when the conversation was in English
+  expect(sentenceLang("Готово, смотри GitHub.", "en")).toBe("uk"); // no telling letter, no Cyrillic conversation: detectLang's default
+  expect(sentenceLang("Done.", "ru")).toBe("en"); // Latin only
+  expect(sentenceLang("Ось переклад.", "en")).toBe("uk");
+  expect(sentenceLang("Это всё в GitHub.", "uk")).toBe("ru"); // telling letters still decide within a script
+  expect(sentenceLang("Sure, here it is.", "en")).toBe("en");
+  expect(sentenceLang("15:00", "uk")).toBe("uk");
 });

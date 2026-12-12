@@ -20,7 +20,7 @@ import {
 import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
 import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
 import type { TraceSink } from "../turn-trace.js";
-import { activityLabel, captionText, detectLang, langForText, MAX_SPOKEN_SENTENCES, SentenceStream, speakableSentences } from "./text.js";
+import { activityLabel, captionText, detectLang, langForText, MAX_SPOKEN_SENTENCES, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
 
@@ -149,7 +149,12 @@ export class VoiceSession {
   private replyLang: ReplyLang = "auto";
   /** The voice asked for per language at the last load (for the turn trace). */
   private ttsByLang: LoadConfig["tts"] | undefined;
-  /** Language of the first user turn: the voice when reply_lang is auto. */
+  /**
+   * The language the user speaks right now: the last turn heard. Never fixed for the session (the
+   * user may switch at any turn). The reply to a turn, in the same script, corrects it (an STT
+   * without language id only guesses); a sentence in another script never does. It breaks ties
+   * for a text whose letters do not tell (langForText) and nudges STT.
+   */
   private sessionLang: SpokenLang | undefined;
   private worker: VoiceWorker | undefined;
   private offWorkerEvents: (() => void) | undefined;
@@ -260,7 +265,7 @@ export class VoiceSession {
     this.sendBridgeStatus();
   }
 
-  /** The language this session speaks in: the reply language, else the user's first turn's. */
+  /** The language this session speaks in: the reply language, else the user's current one. */
   get spokenLang(): SpokenLang | undefined {
     return this.replyLang !== "auto" ? this.replyLang : this.sessionLang;
   }
@@ -400,7 +405,7 @@ export class VoiceSession {
         onState: (s) => this.onTakerState(s),
         onUserTurn: (t) => {
           this.endTurnId = undefined; // a new turn: the user is still talking
-          this.sessionLang ??= t.lang;
+          this.sessionLang = t.lang; // the user may have switched language: follow them
           this.deps.trace?.record({ kind: "heard", stt: cfg.stt, lang: t.lang });
           // A permission question for Claude Code may be waiting in any mode (Engine's brain
           // starts Claude Code too): its answer is taken first and never sent on.
@@ -585,6 +590,7 @@ export class VoiceSession {
 
   private async pump(job: SpeechJob, taker: TurnTaker, worker: VoiceWorker): Promise<void> {
     let lang: SpokenLang | undefined;
+    let traced: SpokenLang | undefined;
     let ttsFailed = false;
     try {
       for (;;) {
@@ -595,10 +601,11 @@ export class VoiceSession {
         if (job.cancelled) break;
         const sentence = job.queue.shift();
         if (sentence === undefined) break; // ended and drained
-        if (!lang) {
-          const conversation = this.replyLang !== "auto" ? this.replyLang : (this.sessionLang ?? detectLang(sentence));
-          lang = job.langFromText !== undefined ? langForText(job.langFromText, conversation) : conversation;
-          this.deps.send({ type: "speak_started", turn_id: job.turnId, lang });
+        const first = lang === undefined;
+        lang = this.voiceLang(job, sentence, lang);
+        if (first) this.deps.send({ type: "speak_started", turn_id: job.turnId, lang });
+        if (traced !== lang) {
+          traced = lang; // one line per voice that speaks in this reply
           const tts = this.ttsByLang?.[lang];
           if (tts) {
             const fallback = this.deps.fallbackFor?.(lang, tts);
@@ -644,6 +651,30 @@ export class VoiceSession {
         }
       }
     }
+  }
+
+  /**
+   * The voice for one sentence. A fixed reply language is always that voice. On auto the voice
+   * follows the text being spoken, sentence by sentence: each voice reads one language, so the
+   * text decides (ownScriptText: Latin words inside a sentence of another script do not count).
+   * Where its letters do not tell, the user's language settles it if it is in that script, else
+   * the previous sentence's. A speak-first line (langFromText) is one text with one voice.
+   */
+  private voiceLang(job: SpeechJob, sentence: string, previous: SpokenLang | undefined): SpokenLang {
+    const fixed = this.replyLang !== "auto" ? this.replyLang : undefined;
+    if (job.langFromText !== undefined) {
+      return previous ?? langForText(job.langFromText, fixed ?? this.sessionLang ?? detectLang(job.langFromText));
+    }
+    if (fixed) return fixed;
+    const user = this.sessionLang;
+    const own = ownScriptText(sentence);
+    const current = [user, previous].find((l) => l !== undefined && readableBy(own, l)) ?? user ?? previous ?? detectLang(own);
+    const lang = langForText(own, current);
+    // The reply to a turn, in the script of the user's language, tells that language better than
+    // a guess from the transcript. Another script (an English sentence in a Ukrainian
+    // conversation) and announcements (not an answer to the user) change nothing.
+    if (user !== undefined && readableBy(own, user) && !job.turnId.startsWith(BRIDGE_SPEECH_PREFIX)) this.sessionLang = lang;
+    return lang;
   }
 
   private cancelSpeech(): void {

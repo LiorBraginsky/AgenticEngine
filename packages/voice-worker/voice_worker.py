@@ -48,6 +48,7 @@ import time
 import wave
 from array import array
 from collections.abc import Callable, Generator, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, BinaryIO
 
@@ -183,6 +184,24 @@ def detect_lang(text: str, hint: str = "") -> str:
     return "en"
 
 
+_CYR = "[\\u0400-\\u052f]"
+_LAT = "[a-zA-Z\\u00c0-\\u00d6\\u00d8-\\u00f6\\u00f8-\\u024f]"
+
+
+def lang_for_text(text: str, prior: str) -> str:
+    """detect_lang with the conversation's language as the tie-break (the daemon's sentenceLang).
+    Latin words are embedded in phrases of every other script, almost never the other way round,
+    so a text with any Cyrillic letters is judged by those alone: the conversation's language if
+    it is in that script and the text has no letter only the other language uses, else the plain
+    guess. Latin only -> en; no letters -> the conversation's language."""
+    own = re.sub(_LAT, "", text)
+    if not re.search(_CYR, own):
+        return "en" if re.search(_LAT, text) or prior not in LANGS else prior
+    if prior in LANGS and prior != "en" and not re.search("[іїєґыэъё]", own.lower()):
+        return prior
+    return detect_lang(own)
+
+
 # ---------------------------------------------------------------- protocol writer
 
 
@@ -261,7 +280,7 @@ class FakeModels:
     def stt(self, raw: bytes, prior: str) -> tuple[str, str]:
         return f"fake transcript {len(raw) // 2} samples", "en"
 
-    def tts(self, text: str, lang: str) -> Generator[bytes, None, None]:
+    def tts(self, text: str, lang: str, out: Out) -> Generator[bytes, None, None]:
         silence = bytes(2 * FAKE_TTS_CHUNK)
         left = len(text) * FAKE_TTS_SAMPLES_PER_CHAR
         while left > 0:
@@ -340,7 +359,7 @@ class Parakeet:
     """Parakeet TDT v3 through transformers on the Mac GPU (MPS): ~0.06-0.15 s per utterance.
     Two checkpoints, same architecture: the Ukrainian fine-tune (ihnatov-yuri/parakeet-tdt-0.6b-v3-uk,
     keeps English words in Ukrainian speech, no Russian in its training data) and NVIDIA's
-    multilingual base (nvidia/parakeet-tdt-0.6b-v3). Both CC-BY-4.0. No language id: see detect_lang."""
+    multilingual base (nvidia/parakeet-tdt-0.6b-v3). Both CC-BY-4.0. No language id: see lang_for_text."""
 
     def __init__(self, repo: str) -> None:
         self.repo = repo
@@ -361,7 +380,7 @@ class Parakeet:
             out = self.model.generate(**inputs)
         seq = getattr(out, "sequences", out)
         text = self.proc.batch_decode(seq, skip_special_tokens=True)[0].strip()
-        return text, detect_lang(text)
+        return text, lang_for_text(text, prior)
 
 
 class WhisperMLX:
@@ -553,12 +572,31 @@ TTS_MODELS: dict[str, Callable[[], Any]] = {
 
 
 class Locked:
-    """A model plus a lock: MLX and MPS are not safe to drive from two threads at once, and a
-    cancelled speculative STT can still be running when the next one starts."""
+    """A model and the one thread that loads and drives it.
 
-    def __init__(self, model: Any) -> None:
+    MLX and MPS are not safe to drive from two threads at once (a cancelled speculative STT can
+    still be running when the next one starts), and MLX ties an array that is not evaluated yet to
+    the thread that made it: evaluating it on another thread raises "RuntimeError: There is no
+    Stream(gpu, 0) in current thread". A streaming voice keeps such state between two chunks, so
+    its stream must never move between threads (asyncio.to_thread gives no such promise)."""
+
+    def __init__(self, model: Any, pool: ThreadPoolExecutor | None = None) -> None:
         self.model = model
-        self.lock = threading.Lock()
+        self.pool = pool or ThreadPoolExecutor(max_workers=1, thread_name_prefix="model")
+
+    @classmethod
+    def build(cls, ctor: Callable[[], Any]) -> Locked:
+        """Runs `ctor` (the load and its warm-up) on the model's own thread. Blocks."""
+        pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="model")
+        try:
+            return cls(pool.submit(ctor).result(), pool)
+        except BaseException:
+            pool.shutdown(wait=False)
+            raise
+
+    def call(self, fn: Callable[..., Any], *args: Any) -> Any:
+        """Runs fn(*args) on the model's thread and waits for it."""
+        return self.pool.submit(fn, *args).result()
 
 
 class RealModels:
@@ -574,6 +612,7 @@ class RealModels:
         self.tts_by_model: dict[str, Locked] = {}
         self.tts_by_lang: dict[str, Locked] = {}
         self.tts_ids: dict[str, str] = {}  # lang -> model id asked for (to make a repeat load a no-op)
+        self._say_lock = threading.Lock()
 
     async def _load_one(self, model: str, ctor: Callable[[], Any], out: Out) -> Any:
         out.event("loading", model=model)
@@ -595,19 +634,20 @@ class RealModels:
             self.turn_model = await self._load_one("smart-turn-v3", SmartTurn, out)
         if self.stt_id != cfg.stt:
             try:
-                model = await self._load_one(cfg.stt, STT_MODELS[cfg.stt], out)
+                model = await self._load_one(cfg.stt, lambda: Locked.build(STT_MODELS[cfg.stt]), out)
             except Exception as e:
                 log.error("stt %s failed to load: %s", cfg.stt, type(e).__name__, exc_info=DEBUG)
                 raise BadRequest(f"stt model {cfg.stt} failed to load ({type(e).__name__})") from None
             # Replace, not keep both: two STT models at once would cost GBs of unified memory.
-            self.stt_id, self.stt_model = cfg.stt, Locked(model)
+            self.stt_id, self.stt_model = cfg.stt, model
         for lang, model_id in cfg.tts.items():
             if self.tts_ids.get(lang) == model_id:
                 continue
             engine = self.tts_by_model.get(model_id)
             if engine is None and model_id not in failed:
                 try:
-                    engine = Locked(await self._load_one(model_id, TTS_MODELS[model_id], out))
+                    ctor = TTS_MODELS[model_id]
+                    engine = await self._load_one(model_id, lambda: Locked.build(ctor), out)
                     self.tts_by_model[model_id] = engine
                 except Exception as e:
                     log.error("tts %s failed to load: %s", model_id, type(e).__name__, exc_info=DEBUG)
@@ -638,14 +678,18 @@ class RealModels:
 
     async def _say_fallback(self) -> Locked | None:
         """A voice that failed to load must not take voice down: speak that language with `say`."""
-        engine = self.tts_by_model.get("macos-say")
-        if engine is None:
-            try:
-                engine = Locked(await asyncio.to_thread(MacSay))
-            except RuntimeError:  # not on macOS
-                return None  # the caller warns for every language left without a voice
-            self.tts_by_model["macos-say"] = engine
-        return engine
+        return await asyncio.to_thread(self._say_engine)
+
+    def _say_engine(self) -> Locked | None:
+        with self._say_lock:
+            engine = self.tts_by_model.get("macos-say")
+            if engine is None:
+                try:
+                    engine = Locked.build(TTS_MODELS["macos-say"])
+                except RuntimeError:  # not on macOS
+                    return None  # the caller warns for every language left without a voice
+                self.tts_by_model["macos-say"] = engine
+            return engine
 
     def _need(self, model: Any, name: str) -> Any:
         if model is None:
@@ -666,27 +710,59 @@ class RealModels:
 
     def stt(self, raw: bytes, prior: str) -> tuple[str, str]:
         engine: Locked = self._need(self.stt_model, "stt")
-        with engine.lock:
-            text, lang = engine.model.transcribe(to_float(raw), prior)
+        text, lang = engine.call(engine.model.transcribe, to_float(raw), prior)
         if not text:
             return "", prior if prior in LANGS else "en"
         return text, lang if lang in LANGS else detect_lang(text)
 
-    def tts(self, text: str, lang: str) -> Generator[bytes, None, None]:
+    def tts(self, text: str, lang: str, out: Out) -> Generator[bytes, None, None]:
         engine = self.tts_by_lang.get(lang)
         if engine is None:
             raise BadRequest(f"no voice loaded for {lang}")
+        try:
+            yield from self._stream(engine, text, lang)
+        except Exception as e:
+            # A voice that breaks while speaking must not leave the reply silent: `say` reads the
+            # sentence (from its start) and speaks this language until the worker restarts or
+            # another voice is chosen. The type only: library messages can quote the text.
+            model_id = next((m for m, x in self.tts_by_model.items() if x is engine), "voice")
+            log.error("tts %s failed: %s", model_id, type(e).__name__, exc_info=DEBUG)
+            fallback = self._say_engine()
+            if fallback is None or fallback is engine:
+                raise
+            for code, current in list(self.tts_by_lang.items()):
+                if current is engine:
+                    self.tts_by_lang[code] = fallback
+                    out.event(
+                        "warning",
+                        message=f"{model_id} failed while speaking ({type(e).__name__}); using macos-say for {code}",
+                        model=model_id,
+                        lang=code,
+                        fallback="macos-say",
+                    )
+            yield from self._stream(fallback, text, lang)
+
+    def _stream(self, engine: Locked, text: str, lang: str) -> Generator[bytes, None, None]:
         gen = engine.model.stream(text, lang)
-        while True:
-            # Hold the lock per step, not per stream: another stream may interleave between chunks.
-            with engine.lock:
-                audio = next(gen, None)
-                rate = int(getattr(engine.model, "rate", OUT_RATE))
-            if audio is None:
-                return
-            pcm = to_pcm24k(audio, rate)
-            for i in range(0, len(pcm), 2 * TTS_CHUNK):
-                yield pcm[i : i + 2 * TTS_CHUNK]
+
+        def step() -> bytes | None:
+            audio = next(gen, None)
+            return None if audio is None else to_pcm24k(audio, int(getattr(engine.model, "rate", OUT_RATE)))
+
+        try:
+            while True:
+                # One step per hop onto the model's thread, not the whole stream: another stream
+                # may interleave between chunks.
+                pcm = engine.call(step)
+                if pcm is None:
+                    return
+                for i in range(0, len(pcm), 2 * TTS_CHUNK):
+                    yield pcm[i : i + 2 * TTS_CHUNK]
+        finally:
+            try:
+                engine.call(gen.close)  # the engine's cleanup (say's temp file), on its own thread
+            except RuntimeError:
+                pass  # the interpreter is shutting down: no new work is taken
 
     def download(self, model: str) -> bool:
         spec = CATALOG[model]
@@ -819,7 +895,7 @@ class Worker:
 
     async def run_tts(self, rid: str | int, text: str, lang: str) -> None:
         flag = self.tts_cancel[rid]
-        gen = self.models.tts(text, lang)
+        gen = self.models.tts(text, lang, self.out)
         t0 = time.monotonic()
         chunks = 0
         try:

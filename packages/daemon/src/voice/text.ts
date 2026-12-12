@@ -19,8 +19,8 @@ export function detectLang(text: string): SpokenLang {
 }
 
 /**
- * The voice for a text that is not the conversation's own words (a ritual's name, a reminder):
- * the conversation's language, unless the text is mostly in the other script (Latin vs Cyrillic),
+ * The voice for a text (a sentence of a reply, a ritual's name, a reminder): the conversation's
+ * language, unless the text is mostly in the other script (Latin vs Cyrillic),
  * which that language's voice could not read. Same letter rule as detectLang; no letters → keep.
  */
 export function langForText(text: string, conversation: SpokenLang): SpokenLang {
@@ -33,6 +33,26 @@ export function langForText(text: string, conversation: SpokenLang): SpokenLang 
   // language uses (the same letters detectLang goes by).
   if (textCyr === convCyr) return textCyr && /[іїєґыэъё]/iu.test(text) ? detectLang(text) : conversation;
   return textCyr ? detectLang(text) : "en";
+}
+
+/** True when `text` has letters in the script `lang` is written in (its voice can read some of it). */
+export function readableBy(text: string, lang: SpokenLang): boolean {
+  return (lang === "en" ? /\p{Script=Latin}/u : /\p{Script=Cyrillic}/u).test(text);
+}
+
+/**
+ * The part of a sentence that tells its language. Latin words are embedded in sentences of every
+ * other script ("відкрив pull request у GitHub"), almost never the other way round, so a sentence
+ * with any letters outside Latin is judged by those alone, however many Latin letters it has.
+ */
+export function ownScriptText(sentence: string): string {
+  const rest = sentence.replace(/\p{Script=Latin}/gu, "");
+  return /\p{L}/u.test(rest) ? rest : sentence;
+}
+
+/** The voice for one sentence of a reply: langForText over the part that tells its language. */
+export function sentenceLang(sentence: string, current: SpokenLang): SpokenLang {
+  return langForText(ownScriptText(sentence), current);
 }
 
 export const MAX_SPOKEN_SENTENCES = 3;

@@ -3,11 +3,11 @@
  * A writer that sends the revision it read is refused when another write landed in between;
  * a writer that sends none is accepted as before.
  */
-import { test, expect, beforeAll, afterAll } from "bun:test";
+import { test, expect, beforeAll, afterAll, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseIfMatch } from "./http-routes.js";
+import { changedSettingKeys, parseIfMatch } from "./http-routes.js";
 import { SettingsStore } from "./store.js";
 
 let dataDir: string;
@@ -69,7 +69,23 @@ test("PUT with the current revision saves; with a stale one → 412, nothing wri
   const fileBefore = onDisk();
 
   // A second writer still holds `first`: its write must not undo the reply language.
-  const stale = await put({ ...first.settings, presence: { ...first.settings.presence, mode: "voice" } }, `"${first.revision}"`);
+  // Both outcomes leave one line in the log, with key names only (live test 2026-12-12).
+  const lines: string[] = [];
+  const spy = spyOn(console, "log").mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(" ")));
+  let stale: Response;
+  try {
+    stale = await put({ ...first.settings, presence: { ...first.settings.presence, mode: "voice" } }, `"${first.revision}"`);
+    const again = await put({ ...current.settings, usage: "voice", voice: { ...current.settings.voice, enabled: true } }, `"${current.revision}"`);
+    expect(again.status).toBe(200);
+    await put(current.settings); // back, so the rest of the test sees `current`
+  } finally {
+    spy.mockRestore();
+  }
+  expect(lines.filter((l) => l.startsWith("[settings] save"))).toEqual([
+    "[settings] save refused: the writer's copy was stale (412)",
+    "[settings] saved: usage, voice.enabled",
+    "[settings] saved: usage, voice.enabled",
+  ]);
   expect(stale.status).toBe(412);
   const body = (await stale.json()) as View;
   expect(body.error).toBe("conflict");
@@ -160,4 +176,17 @@ test("store: a refused write notifies no subscriber; an accepted one notifies on
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("changedSettingKeys names what changed and never a value or a name the user chose", async () => {
+  const { settings } = await get();
+  expect(changedSettingKeys(settings, settings)).toEqual([]);
+  const next = {
+    ...settings,
+    hotkeys: { ...settings.hotkeys, voice: "Alt+J" },
+    endpoints: { "my-private-box": { baseUrl: "http://10.0.0.7:1234/v1" } },
+  } as typeof settings;
+  const names = changedSettingKeys(settings, next);
+  expect(names).toEqual(["endpoints", "hotkeys.voice"]);
+  expect(names.join(" ")).not.toContain("my-private-box");
 });

@@ -4,7 +4,7 @@
  * samples", TTS 0.2 s of silence per 10 characters). No test sleeps: every wait is event-driven
  * with a deadline.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -240,6 +240,19 @@ describe("/voice session over a real socket with the --fake worker", () => {
   }, 20000);
 
   test("a second voice_start after close spawns a fresh worker", async () => {
+    // Live test 2026-12-12: the log said nothing about voice sessions. One line per start and end.
+    const lines: string[] = [];
+    const spy = spyOn(console, "log").mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(" ")));
+    try {
+      await startStopOnce();
+    } finally {
+      spy.mockRestore();
+    }
+    const voice = lines.filter((l) => l.startsWith("[voice] session"));
+    expect(voice).toEqual(["[voice] session started (stt parakeet-tdt-0.6b-v3-uk)", "[voice] session ended (stopped by the app)"]);
+  }, 20000);
+
+  async function startStopOnce(): Promise<void> {
     const c = await VoiceClient.open();
     c.send({ type: "voice_start", reply_lang: "uk" });
     await c.next("voice_state", (m) => m.state === "listening");
@@ -254,5 +267,5 @@ describe("/voice session over a real socket with the --fake worker", () => {
     c.send({ type: "voice_stop" });
     await c.next("voice_state", (m) => m.state === "idle", mark);
     await c.close();
-  }, 20000);
+  }
 });

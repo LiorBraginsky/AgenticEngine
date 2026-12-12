@@ -36,7 +36,7 @@ import { handleMemoryHttp } from "./memory/http-routes.js";
 import { TokenStore } from "./memory/token-store.js";
 import { stampIfMemoryUsed, type MemoryUse } from "./memory/provenance-stamp.js";
 import { memDebug, previewStr } from "./memory/debug-log.js";
-import { REMEMBERED_LABEL } from "./providers/system-prompt.js";
+import { splitRemembered } from "./providers/memory-block.js";
 import { ConnectorStore } from "./connectors/store.js";
 import { ConnectorManager } from "./connectors/manager.js";
 import { createKeychainConnectorSecrets } from "./connectors/secrets.js";
@@ -163,8 +163,7 @@ function send(
   msg: Envelope,
   memoryUse?: MemoryUse,
 ): void {
-  // A show_text reply that drew on a remembered fact gets the provenance line (not every reply
-  // of a turn that had facts injected: they are injected on almost every turn).
+  // A show_text reply that drew on a remembered fact gets the provenance line.
   const out = stampIfMemoryUsed(msg, memoryUse);
   // Outbound is validated against the frozen contract too (defence in depth).
   const check = parseEnvelope(out);
@@ -626,16 +625,11 @@ export function startDaemon(
           }
 
           hydratedCount = priorMessages.length;
-          // The thread's own hydrated tail is NOT a [remembered] fact; withRememberedIndex keeps
-          // the REMEMBERED_LABEL prefix, so the ordinal indexing does not change this split.
-          const isRemembered = (m: { role: string; content: string }): boolean =>
-            m.role === "user" && m.content.startsWith(REMEMBERED_LABEL);
-          const facts = priorMessages.filter(isRemembered).map((m) => m.content);
-          if (facts.length > 0) {
-            memoryUse = {
-              facts,
-              conversation: [inbound.text ?? "", ...priorMessages.filter((m) => !isRemembered(m)).map((m) => m.content)],
-            };
+          // The injected facts apart from the thread's own hydrated tail (same split the
+          // provider makes for the system prompt).
+          const split = splitRemembered(priorMessages, begin.injectedFactIds.length, memoryActionSlice !== undefined);
+          if (split.facts.length > 0) {
+            memoryUse = { facts: split.facts, conversation: [inbound.text ?? "", ...split.conversation.map((m) => m.content)] };
           }
           // Hydrate the thread tail into the messages[] seam (provider.ts:5).
           // phase:"done"/session_id:"" are don't-cares on start — every provider

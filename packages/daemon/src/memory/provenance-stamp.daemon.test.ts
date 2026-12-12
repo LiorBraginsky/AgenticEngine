@@ -20,23 +20,16 @@
  * the tray path (menu bar → "Open Memory…"), so these tests key on the marker, not
  * the (now-gone) URL.
  *
- * Scenarios:
- *   A. NEW-thread session (no thread_id) when retrieve returns ≥1 prior message:
- *      → show_text content MUST contain the provenance stamp
- *   B. SAME-thread turn (thread_id of an existing thread sent):
- *      → show_text content must NOT contain the provenance stamp
- *   C. PERSISTENT SOCKET — two sequential turns on ONE socket:
- *      turn 1: no thread_id → new-thread → memoryUse=true → show_text is stamped
- *      turn 2: same socket + minted thread_id → same-thread hydration → memoryUse=false (local
- *              variable reset) → show_text is NOT stamped.
- *      This proves memoryUse cannot leak across turns multiplexed on one persistent socket.
- *   D. CM-01 ADOPTED-ID FLOW (real overlay flow) — two sequential turns on separate sockets:
- *      turn 1: session_start WITH a client-minted unknown UUID thread_id → CM-01 adoption →
- *              retrieve() injects seeded fact → show_text MUST be stamped.
- *      turn 2: session_start WITH the SAME thread_id (now known) → same-thread hydration →
- *              show_text is NOT stamped.
- *      This is the flow the real overlay ALWAYS uses (it always sends a client-minted UUID
- *      on the first turn). T2.3a-C missed it because turn 1 sent NO thread_id.
+ * The rule (live test 2026-12-12): the line goes on a reply that says something from a remembered
+ * fact that THIS conversation did not say. A fact being injected is not enough.
+ *
+ * Scenarios (the seeded fact is injected in A to D):
+ *   0. the reply says nothing from the fact → NOT stamped
+ *   A. new thread, the reply draws on the fact → stamped
+ *   B. the user said the fact in this thread → NOT stamped
+ *   C. one socket, two turns: turn 1 stamped; turn 2 repeats what turn 1 said → NOT stamped
+ *   D. the overlay's flow (client-minted thread id, two sockets): same as C
+ *   E. no facts at all → NOT stamped
  */
 
 import { test, expect, beforeAll, afterAll } from "bun:test";
@@ -173,10 +166,7 @@ function findShowTextContent(
   return env?.payload.args.text.content;
 }
 
-// ─── A. NEW-thread session (no thread_id) + seeded distilled fact ─────────
-//
-// The DumbTailProvider.retrieve() reads distilled_facts — the seeded fact is
-// present, so begin.priorMessages.length > 0 → memoryUse = true → stamp.
+// ─── 0 / A. NEW-thread session (no thread_id), the seeded fact is injected ───
 
 test("a reply that says nothing from memory is NOT stamped, although a fact was injected (live test 2026-12-12)", async () => {
   mainReply = IGNORES_FACT;
@@ -196,13 +186,7 @@ test("T2.3a-A: new-thread session, the reply draws on the seeded fact → show_t
   expect(content).toContain("used remembered context");
 });
 
-// ─── B. SAME-thread turn (within-thread hydration, now ALSO retrieved memory) ───
-//
-// Sending the sourceThreadId (which exists in the store) → known-thread branch.
-// v2-08 fix A: the known-thread branch now ALSO re-injects the cross-thread
-// distilled slice (the [remembered] facts) BEFORE the thread's own tail.
-// The seeded fact IS present in the store, so retrieve() returns it → memoryUse=true
-// → show_text is stamped.
+// ─── B. SAME-thread turn: the fact is injected AND in the thread's own tail ───
 
 test("T2.3a-B: same-thread turn — the fact is injected, but the user said it in THIS conversation → NOT stamped", async () => {
   // sourceThreadId's own tail holds the user's "Paris is the capital of France.": repeating what
@@ -214,14 +198,7 @@ test("T2.3a-B: same-thread turn — the fact is injected, but the user said it i
 
 // ─── C. PERSISTENT SOCKET — two sequential turns on ONE socket ─────────────
 //
-// Verifies the memoryUse-per-message local invariant: the variable is
-// declared INSIDE the message handler so it resets to false on EVERY invocation.
-// Turn 1 (new-thread) sets memoryUse=true → show_text stamped.
-// Turn 2 (same-thread continuation on the SAME socket): v2-08 fix A — the
-// known-thread branch now re-injects the seeded cross-thread fact → memoryUse=true
-// → show_text IS stamped on turn 2 as well.
-// The per-message reset invariant is proven by NEW Scenario E (a known-thread turn
-// with NO retrievable facts is NOT stamped).
+// What a turn was given from memory is local to one message, so it cannot leak across turns.
 //
 // "drive one Anthropic turn on an already-open socket"
 // The Anthropic fake provider emits: session_ack → tool_call{show_text} → session_end
@@ -305,18 +282,8 @@ test("T2.3a-C: persistent socket — turn 1 (new-thread) stamped; turn 2 repeats
 
 // ─── D. CM-01 ADOPTED-ID FLOW (real overlay flow) ─────────────────────────
 //
-// The real overlay ALWAYS sends a client-minted UUID thread_id on the first turn.
-// Before the fix, beginTurn's CM-01 adoption would CREATE the thread with that UUID,
-// making store.threadExists(inbound.thread_id) return true AFTER beginTurn ran —
-// so isNewThread was always false, and stampProvenance was always skipped.
-// After the fix, wasKnownThread is captured BEFORE beginTurn, so adoption does not
-// confuse the new-thread detection.
-//
-// Turn 1: session_start WITH a client-minted unknown UUID → CM-01 adoption →
-//   retrieve() injects seeded fact → memoryUse = true → show_text stamped.
-// Turn 2: session_start WITH the SAME thread_id (now a known thread) →
-//   v2-08 fix A: known-thread branch now also retrieves the cross-thread slice →
-//   seeded fact present → memoryUse = true → stamped.
+// The real overlay ALWAYS sends a client-minted UUID thread_id on the first turn; the daemon
+// adopts it and still retrieves the cross-thread facts for it.
 
 test("T2.3a-D: CM-01 adopted-id flow — turn 1 (client-minted UUID) stamped; turn 2 (same known thread_id) repeats it → not stamped again", async () => {
   // Client-minted UUID — unknown to the daemon at this point.
@@ -337,13 +304,8 @@ test("T2.3a-D: CM-01 adopted-id flow — turn 1 (client-minted UUID) stamped; tu
 
 // ─── E. KNOWN-THREAD TURN WITH EMPTY MEMORY → NOT stamped ─────────────────
 //
-// Proves the converse: tail-only hydration (no cross-thread [remembered] facts
-// in the store) is NOT stamped. This is the case that B/C/D used to (incorrectly)
-// cover — now they all have a seeded fact, so they ARE stamped. Scenario E needs
-// its own isolated daemon on a fresh dataDir with NO distilled facts.
-//
-// Steps: boot a fresh daemon → send turn 1 (new thread, no facts → not stamped) →
-// send turn 2 with the same thread_id (known-thread, still no facts → not stamped).
+// Tail-only hydration (no cross-thread facts in the store) is never stamped. Needs its own
+// daemon on a fresh dataDir with NO distilled facts.
 
 /** Drive one full Anthropic turn on a specific port/token, optionally with a thread_id. */
 function runTurnOn(
@@ -431,7 +393,7 @@ test("T2.3a-E: known-thread turn with EMPTY memory → NOT stamped (tail-only hy
 
     // Turn 2 (known thread, still no facts → tail-only → NOT stamped).
     // retrieve() returns [] because noopMemoryProvider never produces facts,
-    // so memoryUse stays false regardless of distillation timing.
+    // so nothing is stamped regardless of distillation timing.
     const turn2Envs = await runTurnOn(p, tok2, "second", knownTid);
     const turn2Content = findShowTextContent(turn2Envs);
     expect(turn2Content).toBeDefined();

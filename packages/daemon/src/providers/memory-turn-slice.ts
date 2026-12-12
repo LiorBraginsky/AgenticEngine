@@ -10,7 +10,7 @@ import { REMEMBERED_LABEL } from "./system-prompt.js";
 /**
  * Insert the 1-based ordinal AFTER the label: "[remembered] <fact>" →
  * "[remembered] 3. <fact>". Preserves `startsWith(REMEMBERED_LABEL)`
- * (index.ts's `injectedMemory` provenance-stamp flag is unaffected).
+ * (splitRemembered still finds the fact).
  * Defensive no-op on a non-remembered string (only indexes remembered facts).
  */
 export function withRememberedIndex(content: string, ordinal: number): string {

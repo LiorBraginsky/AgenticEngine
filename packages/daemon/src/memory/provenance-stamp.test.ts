@@ -114,15 +114,19 @@ test("stampProvenance: show_color_picker tool_call returned as same reference (u
 
 // ─── C. The line shows only when the reply draws on a remembered fact ──────
 
-const FACTS = ["[remembered] 1. Користувач любить зелений чай", "[remembered] 2. Користувач працює в Києві"];
+const FACTS = ["Користувач любить зелений чай", "Користувач працює в Києві"];
 
-test("replyUsesMemory: a reply that says something from a fact the conversation did not say", () => {
+test("replyUsesMemory: a reply that says words of a fact the conversation did not say", () => {
+  // two words of one fact
   expect(replyUsesMemory("Ти любиш зелений чай.", { facts: FACTS, conversation: ["який чай я люблю?"] })).toBe(true);
-  expect(replyUsesMemory("Your favourite colour is green.", { facts: ["[remembered] favourite colour: green"], conversation: ["what is my favourite colour?"] })).toBe(true);
+  // one long word
+  expect(replyUsesMemory("Your dog is Barnaby.", { facts: ["The user's dog is called Barnaby"], conversation: ["what is my dog's name?"] })).toBe(true);
 });
 
 test("replyUsesMemory: small talk with facts injected is not memory use", () => {
   expect(replyUsesMemory("У мене все добре, дякую. А в тебе як справи?", { facts: FACTS, conversation: ["як твої справи?"] })).toBe(false);
+  // one short word that a fact happens to share
+  expect(replyUsesMemory("It works fine.", { facts: ["The user works in Kyiv"], conversation: ["is the build ok?"] })).toBe(false);
 });
 
 test("replyUsesMemory: repeating what was said in this conversation is not memory use", () => {
@@ -130,14 +134,14 @@ test("replyUsesMemory: repeating what was said in this conversation is not memor
   expect(replyUsesMemory("Ти п'єш зелений чай.", { facts: FACTS, conversation })).toBe(false);
 });
 
-test("replyUsesMemory: a word most facts share, the label and the ordinal do not count", () => {
-  const facts = ["[remembered] 1. User likes tea", "[remembered] 2. User lives in Kyiv", "[remembered] 3. User has a dog"];
-  expect(replyUsesMemory("I am a user interface, I remembered nothing here.", { facts, conversation: ["who are you?"] })).toBe(false);
+test("replyUsesMemory: words most facts share do not count; no facts, no use", () => {
+  const facts = ["Customer likes tea", "Customer lives in Kyiv", "Customer has a dog"];
+  expect(replyUsesMemory("I am a customer support assistant.", { facts, conversation: ["who are you?"] })).toBe(false);
   expect(replyUsesMemory("Anything.", { facts: [], conversation: [] })).toBe(false);
 });
 
 test("stampIfMemoryUsed: stamps a show_text that used memory, leaves the rest alone", () => {
-  const use = { facts: ["[remembered] Paris is the capital of France."], conversation: ["hi"] };
+  const use = { facts: ["Paris is the capital of France."], conversation: ["hi"] };
   const env = (content: string): Envelope => ({ ...showTextEnv, payload: { tool: "show_text", args: { text: { primitive: "text", content } } } });
   const used = stampIfMemoryUsed(env("The capital is Paris."), use);
   expect(used.type === "tool_call" && used.payload.tool === "show_text" && used.payload.args.text.content).toBe(`The capital is Paris.${provenanceLine()}`);

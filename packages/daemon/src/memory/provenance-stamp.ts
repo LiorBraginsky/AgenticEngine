@@ -1,5 +1,4 @@
 import type { Envelope } from "@agentic/protocol";
-import { REMEMBERED_LABEL } from "../providers/system-prompt.js";
 
 /**
  * Line appended to show_text content when a reply used injected cross-thread memory.
@@ -52,7 +51,7 @@ export function stripProvenance(text: string): string {
 
 /** What a turn was given: the remembered facts and everything already said in this conversation. */
 export interface MemoryUse {
-  /** The remembered facts injected this turn (with or without their `[remembered] N.` prefix). */
+  /** The text of the remembered facts injected this turn (no label, no ordinal). */
   facts: string[];
   /** This conversation so far: the user's message of this turn and the thread's own earlier messages. */
   conversation: string[];
@@ -62,40 +61,45 @@ const WORD = /[\p{L}\p{N}]{4,}/gu;
 const STEM_CHARS = 4;
 /** A word that many facts share ("user", "likes") says nothing about which fact a reply used. */
 const MAX_FACTS_SHARING_A_WORD = 2;
+/** One shared word is enough only when it is this long: short words ("work", "good") meet by chance. */
+const LONG_WORD_CHARS = 6;
+const WORDS_TO_COUNT = 2;
 
-/** Word starts, so inflected forms of a word match in any language (no word lists, no per-language rules). */
-function stems(text: string): Set<string> {
-  const out = new Set<string>();
-  for (const w of text.normalize("NFKC").toLowerCase().match(WORD) ?? []) out.add(w.slice(0, STEM_CHARS));
+/** Word starts → the longest word with that start, so inflected forms match in any language (no word lists, no per-language rules). */
+function stems(text: string): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const w of text.normalize("NFKC").toLowerCase().match(WORD) ?? []) {
+    const stem = w.slice(0, STEM_CHARS);
+    out.set(stem, Math.max(out.get(stem) ?? 0, w.length));
+  }
   return out;
 }
 
-const ORDINAL = /^\d+\.\s/;
-function factText(fact: string): string {
-  const body = fact.startsWith(REMEMBERED_LABEL) ? fact.slice(REMEMBERED_LABEL.length) : fact;
-  return body.replace(ORDINAL, "");
-}
-
 /**
- * Did the reply draw on a remembered fact? True when it says a word that comes from a fact and
- * was not said in this conversation. Facts are injected on every turn whether or not they bear
- * on the question, so "a fact was injected" is not a reason to tell the user about memory
- * (Lior, live test 2026-12-12: the line was on almost every reply).
+ * Did the reply draw on a remembered fact? True when it says words of one fact that were not
+ * said in this conversation: two of them, or one long one. Facts are injected on every turn
+ * whether or not they bear on the question, so "a fact was injected" is not a reason to tell the
+ * user about memory (Lior, live test 2026-12-12: the line was on almost every reply).
  *
- * A text guess, on purpose quiet when unsure: a reply that rephrases a fact in other words, or
- * in another language, gets no line. The Memory window always shows everything.
+ * A text guess, on purpose quiet when unsure: a reply that rephrases a fact in other words or in
+ * another language, or uses one short word of it, gets no line. The Memory window always shows
+ * everything. The exact answer needs the model to say which facts it used (not built).
  */
 export function replyUsesMemory(reply: string, use: MemoryUse): boolean {
   if (use.facts.length === 0) return false;
-  const factStems = use.facts.map((f) => stems(factText(f)));
+  const factStems = use.facts.map((f) => stems(f));
   const sharedBy = new Map<string, number>();
-  for (const fs of factStems) for (const st of fs) sharedBy.set(st, (sharedBy.get(st) ?? 0) + 1);
+  for (const fs of factStems) for (const st of fs.keys()) sharedBy.set(st, (sharedBy.get(st) ?? 0) + 1);
   const said = stems(use.conversation.join("\n"));
-  for (const st of stems(stripProvenance(reply))) {
-    const n = sharedBy.get(st);
-    if (n !== undefined && n <= MAX_FACTS_SHARING_A_WORD && !said.has(st)) return true;
-  }
-  return false;
+  const replyStems = stems(stripProvenance(reply));
+  return factStems.some((fs) => {
+    let words = 0;
+    for (const [st, len] of fs) {
+      if (!replyStems.has(st) || said.has(st) || (sharedBy.get(st) ?? 0) > MAX_FACTS_SHARING_A_WORD) continue;
+      if (len >= LONG_WORD_CHARS || ++words >= WORDS_TO_COUNT) return true;
+    }
+    return false;
+  });
 }
 
 /** The provenance line goes on a show_text reply that drew on memory; every other envelope is returned as is. */

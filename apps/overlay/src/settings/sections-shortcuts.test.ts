@@ -113,7 +113,9 @@ test("'Main way' is Talk or Type; the main shortcut follows it; voice stays its 
   expect(m.edits.at(-1)?.usage).toBe("voice");
   // Lior 2026-12-10: the main shortcut opens the main way; the window gets ⌥⇧Space (not PageUp).
   expect(m.edits.at(-1)?.hotkeys).toEqual({ palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" });
-  expect(m.edits.at(-1)?.voice.enabled).toBe(false);
+  // Live test 2026-12-12: Talk turns voice on, so the main shortcut is never left dead.
+  expect(draft.voice.enabled).toBe(false);
+  expect(m.edits.at(-1)?.voice.enabled).toBe(true);
 
   // Type as the main way never takes the voice shortcut away (Lior 2026-12-10).
   const kb = mount({ ...draft, voice: { ...draft.voice, enabled: true } });
@@ -153,8 +155,31 @@ test("with voice off, the voice shortcut says it is off (the shell does not take
   const draft = { ...sampleView().settings, usage: "both" as const };
   draft.voice = { ...draft.voice, enabled: false };
   const m = mount(draft);
-  expect(m.host.querySelector("[data-hotkey-off=voice]")?.textContent).toBe("Off while voice is off (Voice tab).");
+  expect(m.host.querySelector("[data-hotkey-off=voice] .hint")?.textContent).toBe("Off while voice is off.");
   expect(m.host.querySelector("[data-hotkey-off=palette]")).toBeNull();
+});
+
+test("with voice off, the Talk row turns voice on itself: by its button, or by recording a shortcut for it", () => {
+  // Live test 2026-12-12: a new Talk shortcut stayed dead until voice was found in another tab.
+  const draft = { ...sampleView().settings, usage: "both" as const };
+  draft.voice = { ...draft.voice, enabled: false };
+  const m = mount(draft);
+  m.host.querySelector<HTMLButtonElement>("[data-voice-on=voice]")!.click();
+  expect(m.edits.at(-1)?.voice.enabled).toBe(true);
+  expect(m.edits.at(-1)?.hotkeys).toEqual(draft.hotkeys);
+
+  const r = mount(draft);
+  r.button("voice").click();
+  r.press("voice", { code: "KeyP", metaKey: true });
+  expect(r.edits.at(-1)?.hotkeys?.voice).toBe("CommandOrControl+P");
+  expect(r.edits.at(-1)?.voice.enabled).toBe(true);
+  // A shortcut for the window says nothing about voice.
+  const w = mount(draft);
+  w.button("palette").click();
+  w.press("palette", { code: "KeyK", altKey: true });
+  expect(w.edits.at(-1)?.voice.enabled).toBe(false);
+  // Voice on: no offer.
+  expect(mount({ ...draft, voice: { ...draft.voice, enabled: true } }).host.querySelector("[data-voice-on]")).toBeNull();
 });
 
 test("the palette shortcut is always in use, voice only included (the shell always binds it)", () => {

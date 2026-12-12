@@ -61,7 +61,7 @@ test("Continue never writes a main way: only a click is a pick", () => {
   click(host, ".ob-next");
   // The Engine's default ("both") reads as Type, whether voice is on or not.
   expect(checked(host, "keyboard")).toBe("true");
-  h.setSettings({ usage: "both", voiceOn: true });
+  h.setSettings({ usage: "both" });
   expect(checked(host, "keyboard")).toBe("true");
   for (let i = 1; i < ONBOARDING_STEPS; i++) click(host, ".ob-next");
   expect(done).toEqual({ pref: DEFAULT_PRESENCE });
@@ -219,7 +219,7 @@ test("review: a shortcut recorded before the Engine's settings arrive stays on t
   click(host, '.ob-key[data-hotkey="voice"]');
   press(host, "voice", { code: "KeyJ", altKey: true });
   // Late: the Engine says the stored way is already Talk.
-  h.setSettings({ usage: "voice", voiceOn: true, hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" } });
+  h.setSettings({ usage: "voice", hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" } });
   expect(ways(host)).toEqual([["voice", "⌥J", true], ["keyboard", "⌥⇧Space", false]]);
   expect(h.result().hotkeys).toEqual({ voice: "Alt+J" });
 });
@@ -375,31 +375,62 @@ test("result() gives the picks as they stand, from the Engine until the user pic
   expect(h.result().usage).toBe("voice");
 });
 
-test("voice off: the Talk card says so until Talk is picked; picking it is a pick", () => {
+test("the cards keep their text whatever is picked (no note that comes and goes); clicking the stored way is a pick", () => {
   const host = makeHost();
   let done: OnboardingResult | undefined;
   const h = renderOnboarding(host, { presence: DEFAULT_PRESENCE }, { onDone: (r) => { done = r; } });
   click(host, ".ob-next");
-  h.setSettings({ usage: "both", voiceOn: false });
-  // "both" with voice off reads as Type.
+  h.setSettings({ usage: "both" });
+  // "both" reads as Type.
   expect(checked(host, "keyboard")).toBe("true");
-  expect(host.querySelector('.ob-way[data-usage="voice"] .ob-mode-blurb')?.textContent).toBe("Voice is off now. Click Talk to turn it on.");
+  const blurbs = (): (string | null)[] => [...host.querySelectorAll(".ob-way .ob-mode-blurb")].map((b) => b.textContent);
+  // Live test 2026-12-12: a "voice is off" note on the Talk card made the cards jump on a pick.
+  expect(blurbs()).toEqual(["Small pill, just talk", "Command window"]);
   click(host, '.ob-mode[data-usage="voice"]');
-  expect(host.querySelector('.ob-way[data-usage="voice"] .ob-mode-blurb')?.textContent).toBe("Small pill, just talk");
+  expect(blurbs()).toEqual(["Small pill, just talk", "Command window"]);
   click(host, ".ob-skip");
   expect(done?.usage).toBe("voice");
 
-  // Review: Talk already the stored main way, voice off: still said, and clicking Talk is a pick.
+  // Review: Talk already the stored main way: clicking Talk is still a pick (it turns voice on).
   const t = makeHost();
   let tDone: OnboardingResult | undefined;
   const th = renderOnboarding(t, { presence: DEFAULT_PRESENCE }, { onDone: (r) => { tDone = r; } });
   click(t, ".ob-next");
-  th.setSettings({ usage: "voice", voiceOn: false });
+  th.setSettings({ usage: "voice" });
   expect(checked(t, "voice")).toBe("true");
-  expect(t.querySelector('.ob-way[data-usage="voice"] .ob-mode-blurb')?.textContent).toBe("Voice is off now. Click Talk to turn it on.");
   click(t, '.ob-mode[data-usage="voice"]');
   click(t, ".ob-skip");
   expect(tDone?.usage).toBe("voice");
+});
+
+test("the last step says what Start opens and which shortcut brings the main way back", () => {
+  const last = (host: HTMLElement): void => { for (let i = 0; i < 4; i++) click(host, ".ob-next"); };
+  const hint = (host: HTMLElement): [string, string] => {
+    const p = host.querySelector<HTMLElement>(".ob-open")!;
+    return [p.dataset["usage"] ?? "", [...p.querySelectorAll(".ds-key")].map((k) => k.textContent).join("")];
+  };
+  const typeHost = makeHost();
+  const h = renderOnboarding(typeHost, init, { onDone: () => {} });
+  expect(h.mainWay()).toBe("keyboard");
+  last(typeHost);
+  expect(hint(typeHost)).toEqual(["keyboard", "⌘⇧Space"]);
+  expect(typeHost.querySelector(".ob-open")!.textContent).toContain("opens my window any time. Start opens it now.");
+
+  // Talk picked: the main shortcut moved to voice, and the hint follows it.
+  const talkHost = makeHost();
+  const th = renderOnboarding(talkHost, init, { onDone: () => {} });
+  click(talkHost, ".ob-next");
+  click(talkHost, '.ob-mode[data-usage="voice"]');
+  expect(th.mainWay()).toBe("voice");
+  for (let i = 0; i < 3; i++) click(talkHost, ".ob-next");
+  expect(hint(talkHost)).toEqual(["voice", "⌘⇧Space"]);
+  expect(talkHost.querySelector(".ob-open")!.textContent).toContain("starts a talk any time. Start begins the first one now.");
+
+  // A shortcut recorded on the Type card is the one shown.
+  const custom = makeHost();
+  renderOnboarding(custom, { ...init, hotkeys: { ...DEFAULT_HOTKEYS, palette: "Alt+K" } }, { onDone: () => {} });
+  last(custom);
+  expect(hint(custom)).toEqual(["keyboard", "⌥K"]);
 });
 
 test("review: leaving a recording by clicking Continue still moves on (cancel does not redraw the card)", () => {
@@ -422,7 +453,7 @@ test("after destroy (onboarding closed early) a late settings or look change dra
   const before = host.innerHTML;
   h.destroy();
   h.setPref({ mode: "voice-only", character: "bit" });
-  h.setSettings({ usage: "voice", voiceOn: true });
+  h.setSettings({ usage: "voice" });
   expect(host.innerHTML).toBe(before);
 });
 

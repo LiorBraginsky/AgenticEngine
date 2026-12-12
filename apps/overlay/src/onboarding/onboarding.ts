@@ -60,6 +60,12 @@ export interface OnboardingCallbacks {
   onSetupThinking?: (result: OnboardingResult) => void;
 }
 
+/**
+ * Widget → main: onboarding ended with Start or Skip; main opens the main way (the command window,
+ * or the voice pill). Payload `{ way: MainWay }`. Live test 2026-12-12: it used to just close.
+ */
+export const EV_ONBOARDING_DONE = "onboarding-done";
+
 /** Widget → main: open Settings on its quick-setup card (only main may open windows). */
 export const EV_OPEN_QUICK_SETUP = "open-quick-setup";
 
@@ -138,18 +144,19 @@ export interface OnboardingHandle {
   /** The presence changed elsewhere (Settings): show it as the current pick. */
   setPref(pref: PresencePref): void;
   /**
-   * The Engine's settings arrived: its hotkeys, whether voice is on, and its mode (shown unless
-   * the user already picked one).
+   * The Engine's settings arrived: its hotkeys and its mode (shown unless the user already
+   * picked one).
    */
   setSettings(s: {
     usage?: UsageMode;
-    voiceOn?: boolean;
     hotkeys?: Readonly<Record<HotkeyId, string>>;
     /** The Engine's voice-model catalogue, for the language step's download size. */
     voiceModels?: readonly VoiceModel[];
   }): void;
   /** The picks as they stand now (e.g. when a request ends onboarding early). */
   result(): OnboardingResult;
+  /** The main way as it stands: the user's pick, else the stored one. */
+  mainWay(): MainWay;
   /** Frees the card's presences (GPU orbs, listeners): call before clearing the card. */
   destroy(): void;
 }
@@ -157,11 +164,9 @@ export interface OnboardingHandle {
 export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: OnboardingCallbacks): OnboardingHandle {
   let step = 0;
   let pref = init.presence;
-  /** The stored mode until the Engine's arrives; read as a main way with voiceOn. */
+  /** The stored mode until the Engine's arrives; read as a main way (usage.ts mainWayOf). */
   let stored = init.usage;
   let way: MainWay | undefined; // the user's pick
-  /** Undefined until the Engine says. */
-  let voiceOn: boolean | undefined;
   /** The Engine's shortcuts (defaults until they arrive), for the stored main way. */
   let engineKeys: Record<HotkeyId, string> = { ...DEFAULT_HOTKEYS, ...init.hotkeys };
   /** Shortcuts recorded here, by card: they stay on that card whatever the main way. */
@@ -223,10 +228,9 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       const name = el("span", "ob-mode-name", MAIN_WAY_LABELS[w.way]);
       if (w.way === current) name.appendChild(el("span", "ob-main", "Main"));
       const problem = problems[w.hotkey];
-      // Voice off: Talk's shortcut does nothing until it is picked (a pick turns voice on), even
-      // when Talk is already the stored main way.
-      const voiceOffNote = w.way === "voice" && voiceOn === false && way !== "voice" ? "Voice is off now. Click Talk to turn it on." : undefined;
-      const blurbText = problem ?? voiceOffNote ?? w.blurb;
+      // No "voice is off" note here: voice turns itself on when it is first used
+      // (voice/auto-enable.ts), and a note that came and went made the cards jump.
+      const blurbText = problem ?? w.blurb;
       const blurb = el("span", problem !== undefined ? "ob-mode-blurb ob-problem" : "ob-mode-blurb", blurbText);
       const text = el("span", "ob-mode-text");
       text.append(name, blurb);
@@ -328,6 +332,16 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       setup.classList.add("ob-setup");
       body.appendChild(setup);
     }
+    // What happens next and how to come back: Start opens the main way, this shortcut reopens it.
+    const talk = shownWay() === "voice";
+    const open = el("p", "ob-hint ob-open");
+    open.dataset["usage"] = shownWay();
+    // Keycaps first, so the sentence wraps as text and never strands them on a line of their own.
+    open.append(
+      keycaps(acceleratorKeys(hotkeys()[talk ? "voice" : "palette"])),
+      talk ? " starts a talk any time. Start begins the first one now." : " opens my window any time. Start opens it now.",
+    );
+    body.appendChild(open);
   };
 
   let ended = false;
@@ -394,7 +408,6 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     },
     setSettings(s): void {
       if (s.hotkeys !== undefined) engineKeys = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
-      if (s.voiceOn !== undefined) voiceOn = s.voiceOn;
       if (s.usage !== undefined) stored = s.usage;
       if (s.voiceModels !== undefined) voiceModels = s.voiceModels;
       // Never under an open recorder: redrawing would drop the keys it is waiting for. The next
@@ -414,5 +427,6 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       draw();
     },
     result,
+    mainWay: shownWay,
   };
 }

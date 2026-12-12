@@ -77,17 +77,21 @@ myself". Closing works only by voice.
   `client_session_id`). When no voice turn is linked, the tool marks the brain turn
   (`EngineToolTurn.closeWindow`) and the provider ends that turn with
   `session_end {reason: "closed_by_request"}` instead of `"completed"`. Still refused after
-  untrusted text in the turn, and once per turn.
+  untrusted text in the turn, and once per turn. The reason stays `"completed"` when the turn
+  also left something to answer or watch: an app or approval card, another engine tool that
+  acted (a started agent), or outside text read after the call (pre-mortem B1).
 - **Overlay.** A turn it sent as typed text that ends with `closed_by_request` shows its reply
-  (the goodbye) as usual, then hides the palette and the answer card after 1.5 s, like Escape:
-  the conversation is kept, nothing is dismissed. A new request before that cancels the hide.
-  A turn the overlay sent as spoken ignores the reason: its end belongs to `voice_end` alone, so
-  a retracted spoken turn whose brain still ran cannot close anything (as before).
+  (the goodbye) as usual, then hides the palette and the answer card after 1.5 s. "Hide" is the
+  palette's Escape: the thread is kept, nothing is dismissed or distilled. The hide has its own
+  timer; a new request, a key press in the palette or summoning it again cancels it. Nothing is
+  hidden while a voice session is on (typed text during voice does not end voice; voice ends by
+  voice or its hotkey). A turn the overlay sent as spoken ignores the reason: its end belongs to
+  `voice_end` alone, so a retracted spoken turn whose brain still ran closes nothing (as before).
 - **Wire.** No change to `@agentic/protocol`: `SessionEndReason` is an open string by contract
   (D1, "any other string degrades gracefully"). An overlay that does not know the reason treats
   it as `completed` (no status card) and stays open. Test: the frozen parser accepts the frame.
 - **Runtime state shared (gate 2).** The daemon's reason on `session_end` ↔ the overlay's
-  per-turn `spoken` flag and its hide timer (`hideScheduler`, `sessionToken`). Test of the real
+  per-turn `spoken` flag, `voiceRef.active` and its close timer (`closeScheduler`, `sessionToken`). Test of the real
   path: real daemon, scripted brain calling the tool on a typed turn, real `ConnectionManager`
   on the overlay side reading the reason (`typed-close.realio.test.ts`).
 - **Unproven (needs Lior live):** real models call the tool on typed "закрийся" and not on

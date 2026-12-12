@@ -43,7 +43,7 @@ import {
   type ConnectorToolPort,
 } from "../connectors/connector-plane.js";
 import type { ModelClient, ModelMessage } from "../models/types.js";
-import { ENGINE_CALLS_MAX_PER_TURN, type EngineToolPort, type EngineToolTurn } from "./engine-tools.js";
+import { ENGINE_CALLS_MAX_PER_TURN, SESSION_END_CLOSED_BY_REQUEST, type EngineToolPort, type EngineToolTurn } from "./engine-tools.js";
 
 // ── Pure formatters (functional core) ─────────────────────────────────────
 
@@ -231,6 +231,11 @@ export function withShowApp(envelopes: Envelope[], session_id: string, app: Show
     payload: { tool: "show_app", args: app },
   };
   return [envelopes[0]!, appCall, ...envelopes.slice(1)];
+}
+
+/** The turn's session_end says the user asked to close (spec voice-end-conversation, "Typed turns"). */
+function withCloseReason(envelopes: Envelope[]): Envelope[] {
+  return envelopes.map((e) => (e.type === "session_end" ? { ...e, reason: SESSION_END_CLOSED_BY_REQUEST } : e));
 }
 
 export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProvider {
@@ -515,7 +520,12 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       }
       // Phase 3a D4: at most one show_app (an approval card, else the last app-bearing call), before show_text.
       const shownApp = await connectorTurn?.showApp();
-      const outbound = withShowApp(textEnvelopes, session_id, shownApp);
+      // A typed "close": the turn ends with the reason the overlay closes its window on. Not when
+      // the turn leaves something for the user to answer or watch (an app or approval card, a
+      // started agent, outside text): the window must stay for it.
+      const close =
+        engineTurn.closeWindow === true && shownApp === undefined && !engineTurn.untrustedSeen && engineTurn.used.size === 1;
+      const outbound = withShowApp(close ? withCloseReason(textEnvelopes) : textEnvelopes, session_id, shownApp);
       // The approval becomes answerable by voice only now that its card is actually emitted.
       connectorTurn?.settleApproval(shownApp);
 

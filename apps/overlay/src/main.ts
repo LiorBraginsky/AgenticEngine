@@ -21,6 +21,7 @@ import type { ToolCallContext } from "./ws/session-client.js";
 import { ConnectionManager } from "./ws/connection-manager.js";
 import type { AppPayload, ColorSwatch } from "@agentic/protocol";
 import { HideScheduler } from "./lifecycle/hide-scheduler.js";
+import { CLOSE_AFTER_REPLY_MS, closesWindow } from "./lifecycle/close-on-request.js";
 import { statusForEndReason } from "./lifecycle/session-end-reason.js";
 import { OFFLINE_TITLE, type StatusVariant } from "./widgets/status.js";
 /** How long the "Engine isn't running" card (with its Restart button) stays up. */
@@ -533,6 +534,19 @@ let currentThreadId: string | undefined;
 // cancels any pending handle on scheduleHide/cancelPending for belt-and-suspenders.
 // ---------------------------------------------------------------------------
 const hideScheduler = new HideScheduler();
+// A typed "close" (session_end closed_by_request): its own timer, so no other hide replaces it.
+const closeScheduler = new HideScheduler();
+/** Hides the palette and the answer card once the goodbye was readable. The conversation is kept, as with the palette's Escape. */
+function closeAfterReply(): void {
+  const myToken = sessionToken;
+  closeScheduler.scheduleHide(CLOSE_AFTER_REPLY_MS, () => {
+    // A newer turn, or a voice session started meanwhile: leave the window alone.
+    if (myToken !== sessionToken || voiceRef.current?.active === true) return;
+    hidePanel().catch(() => {/* ignore */});
+    hideWidgetWindow().catch(() => {/* ignore */});
+    lastRenderKind = undefined;
+  });
+}
 let sessionToken = 0; // monotonic; incremented per submit
 
 // ---------------------------------------------------------------------------
@@ -548,6 +562,7 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
     e.preventDefault();
     return;
   }
+  closeScheduler.cancelPending(); // the user is typing again: do not hide the window under them
   if (palette.handleKey(e)) e.preventDefault();
 });
 
@@ -575,6 +590,7 @@ function submitText(
   // #33: cancel any pending prior-session hide timer and bump the session
   // token so stale in-flight callbacks know they are superseded.
   hideScheduler.cancelPending();
+  closeScheduler.cancelPending();
   sessionToken += 1;
 
   // Lock against re-submit (6.5a). Loader is shown via onSessionStart below.
@@ -659,6 +675,11 @@ function submitText(
       // must not override real content).
       const endStatus = statusForEndReason(result.reason);
       palettePresenceEvent({ type: "content-shown" });
+      // The user asked Engine to close, in typed text: the goodbye shows through the branches
+      // below as any reply does, then the window hides (the one timer that hides an answer).
+      if (closesWindow({ reason: result.reason, spoken, voiceActive: voiceRef.current?.active === true })) {
+        closeAfterReply();
+      }
       // Palette turn whose answer (or error) is shown inline: only release the latches.
       // A palette turn with no answer: record the outcome in the chat (shown now or on next summon).
       if (viaPalette && !answeredInline && lastRenderKind === undefined) {
@@ -702,7 +723,7 @@ function submitText(
       //   undefined   — defensive fallback; behave like loader.
       //
       // INVARIANT (content-persist): No timer in this .then() ever auto-hides
-      // a text answer or an app card. "text" and "app" are the ONLY content render
+      // a text answer or an app card, except closeAfterReply above (the user asked to close). "text" and "app" are the ONLY content render
       // kinds; no other path may set lastRenderKind to either before this branch.
 
       if (isContent(lastRenderKind)) {
@@ -812,6 +833,7 @@ function submitText(
 //   NOTE: No idle-timer clear — clearing on open is the only trigger (OUT per spec).
 // ---------------------------------------------------------------------------
 window.addEventListener("focus", () => {
+  closeScheduler.cancelPending(); // summoned again: a pending close-after-goodbye must not hide it
   // voice: a click on the quick-voice pill focuses this window, but the palette is not on screen.
   if (quickRef.current?.isPill === true) return;
   paletteVisible = true;

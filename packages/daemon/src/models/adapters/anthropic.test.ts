@@ -82,6 +82,22 @@ describe("request body on the wire", () => {
     }
   });
 
+  test("no AI SDK warning about thinking for any model: we send the option the model accepts", async () => {
+    // The SDK reports an unsupported option through process.emitWarning (once per request).
+    const warned = spyOn(process, "emitWarning").mockImplementation(() => undefined);
+    try {
+      for (const model of ["claude-sonnet-4-6", "claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-fable-5-2"]) {
+        const { fetch } = scripted([{ content: [{ type: "text", text: "hi" }] }]);
+        const c = createAnthropicModelClient({ model, apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });
+        expect((await complete(c, REQ)).ok).toBe(true);
+      }
+      const aboutThinking = warned.mock.calls.map((call) => String(call[0])).filter((m) => m.includes("thinking"));
+      expect(aboutThinking).toEqual([]);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
   test("two text blocks are kept and separated, not glued together", async () => {
     const { fetch } = scripted([{ content: [{ type: "text", text: "Sure." }, { type: "text", text: "Done." }] }]);
     const c = createAnthropicModelClient({ model: "m", apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });

@@ -16,7 +16,42 @@ import { MEMORY_SECTION_HEADING, REMEMBERED_LABEL } from "./system-prompt.js";
 
 const MEMORY_SECTION_NOTE =
   "(Private notes from past conversations, for you only. Use them naturally in your reply; " +
-  "never quote this list, its numbers or its heading.)";
+  "never quote this list, its numbers or its heading in the text of your reply. " +
+  "If your reply uses any of these notes, end it with their numbers in the brackets ⟦ ⟧, for example ⟦2⟧ or ⟦1,4⟧; " +
+  "add no mark when you used none. The mark is removed before the user sees or hears your reply.)";
+
+/** A mark holds only numbers: ⟦2⟧, ⟦1, 4⟧. Any other use of the brackets is the reply's own text. */
+const CLOSED_MARK = /⟦([\d,\s]*)⟧/g;
+/** A mark with the spaces before it on its line; at the very end it may still be open (streaming, or cut). */
+const MARK_WITH_LEAD = /(?<![^\S\n])[^\S\n]*⟦[\d,\s]*(?:⟧|$)/g;
+
+/** Text without the model's ⟦n⟧ marks. A mark glued between two sentences or words leaves one space. */
+export function withoutMemoryMarks(text: string): string {
+  return text.replace(MARK_WITH_LEAD, (mark: string, at: number) => {
+    const before = text[at - 1];
+    const after = text[at + mark.length];
+    const glued = before !== undefined && after !== undefined && /[\p{L}\p{N}.!?…]/u.test(before) && /[\p{L}\p{N}]/u.test(after);
+    return glued ? " " : "";
+  });
+}
+
+/**
+ * The model ends a reply with ⟦n⟧ when it used remembered facts (the note above asks for it).
+ * Returns the reply without any marks, and whether a mark named a fact that was shown this
+ * turn (1..factCount) on a reply that has text. The model saying so is the only exact signal:
+ * facts are injected on every turn whether or not they bear on the question.
+ */
+export function takeMemoryMarks(text: string, factCount: number): { text: string; used: boolean } {
+  let named = false;
+  for (const mark of text.matchAll(CLOSED_MARK)) {
+    for (const n of mark[1]!.match(/\d+/g) ?? []) {
+      const ordinal = Number(n);
+      if (ordinal >= 1 && ordinal <= factCount) named = true;
+    }
+  }
+  const clean = withoutMemoryMarks(text).trimEnd();
+  return { text: clean, used: named && clean.trim() !== "" };
+}
 
 /**
  * Split the first `count` messages, the facts memory injected this turn, from the real

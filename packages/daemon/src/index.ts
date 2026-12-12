@@ -36,7 +36,6 @@ import { handleMemoryHttp } from "./memory/http-routes.js";
 import { TokenStore } from "./memory/token-store.js";
 import { stampProvenance } from "./memory/provenance-stamp.js";
 import { memDebug, previewStr } from "./memory/debug-log.js";
-import { REMEMBERED_LABEL } from "./providers/system-prompt.js";
 import { ConnectorStore } from "./connectors/store.js";
 import { ConnectorManager } from "./connectors/manager.js";
 import { createKeychainConnectorSecrets } from "./connectors/secrets.js";
@@ -161,11 +160,10 @@ type SocketData = {
 function send(
   ws: { send(data: string): number },
   msg: Envelope,
-  injectedMemory: boolean,
+  usedMemory = false,
 ): void {
-  // T2.3a: stamp the provenance line on show_text envelopes when this turn drew
-  // on cross-thread injected memory (new OR known thread; iff ≥1 [remembered] fact injected this turn).
-  const out = injectedMemory ? stampProvenance(msg) : msg;
+  // A show_text reply that the model marked as drawing on a remembered fact gets the provenance line.
+  const out = usedMemory ? stampProvenance(msg) : msg;
   // Outbound is validated against the frozen contract too (defence in depth).
   const check = parseEnvelope(out);
   if (check.kind !== "ok") {
@@ -581,11 +579,6 @@ export function startDaemon(
         let turnThreadId: string | undefined;
         let priorState: ProviderSessionState | undefined;
         let hydratedCount = 0;
-        // v2-08: true iff this turn's priorMessages contains ≥1 cross-thread [remembered]
-        // fact (new-thread OR known-thread branch). A known-thread turn with only its own
-        // tail (no [remembered] messages) stays false. Reset to false on every message
-        // invocation so it cannot leak across turns on a persistent socket.
-        let injectedMemory = false;
         if (inbound.type === "session_start") {
           const begin = await lifecycle.beginTurn(inbound);
           turnThreadId = begin.threadId;
@@ -627,15 +620,6 @@ export function startDaemon(
           }
 
           hydratedCount = priorMessages.length;
-          // v2-08 seam: injectedMemory fires iff THIS turn injected ≥1 cross-thread
-          // [remembered] fact — for BOTH the new-thread branch (retrieve) AND the
-          // known-thread branch (which, post-v2-08, prepends facts before the tail).
-          // The thread's own hydrated tail is NOT a [remembered] fact, so a known-thread
-          // turn with empty memory stays false. withRememberedIndex preserves the
-          // REMEMBERED_LABEL prefix, so this check is unaffected by the ordinal indexing.
-          injectedMemory = priorMessages.some(
-            (m) => m.role === "user" && m.content.startsWith(REMEMBERED_LABEL),
-          );
           // Hydrate the thread tail into the messages[] seam (provider.ts:5).
           // phase:"done"/session_id:"" are don't-cares on start — every provider
           // reads only `.messages`; the mock adapter maps a session_start to a
@@ -681,7 +665,7 @@ export function startDaemon(
         const tapId = inbound.type === "session_start" ? inbound.client_session_id : undefined;
         const turnStarted = Date.now();
         const result = await turnProvider.advance(priorState, inbound, {
-          emitEarly: (env) => send(ws, env, false),
+          emitEarly: (env) => send(ws, env),
           ...(tapId && voiceHub.enabled ? { onReplyText: (ev: ReplyTextEvent) => replyTap.publish(tapId, ev) } : {}),
           ...(turnThreadId !== undefined && inbound.type === "session_start" ? { threadId: turnThreadId } : {}),
           ...(tapId ? { clientSessionId: tapId } : {}),
@@ -736,7 +720,7 @@ export function startDaemon(
         } catch (err) {
           console.error("[daemon] post-turn bookkeeping failed:", err instanceof Error ? `${err.name}: ${err.message}` : "non-Error thrown");
         }
-        for (const out of result.outbound) send(ws, out, injectedMemory);
+        for (const out of result.outbound) send(ws, out, result.ok && result.usedMemory === true);
       },
       async close(ws) {
         // thread-forget 2e (chunk-02 review MAJOR-1): FIRST statement, always. A message

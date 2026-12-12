@@ -43,3 +43,8 @@ export function stampProvenance(env: Envelope): Envelope {
     },
   };
 }
+
+/** The reply text without the provenance line: speech and captions never carry it. */
+export function stripProvenance(text: string): string {
+  return text.split(provenanceLine()).join("");
+}

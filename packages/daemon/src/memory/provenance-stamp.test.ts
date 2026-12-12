@@ -14,7 +14,7 @@
 
 import { test, expect } from "bun:test";
 import { parseEnvelope, type Envelope } from "@agentic/protocol";
-import { stampProvenance } from "./provenance-stamp.js";
+import { provenanceLine, stampProvenance, stripProvenance } from "./provenance-stamp.js";
 
 // ─── A. show_text tool_call ────────────────────────────────────────────────
 
@@ -110,4 +110,11 @@ const showColorPickerEnv: Envelope = {
 test("stampProvenance: show_color_picker tool_call returned as same reference (unchanged)", () => {
   const result = stampProvenance(showColorPickerEnv);
   expect(result).toBe(showColorPickerEnv);
+});
+
+// ─── C. The line is for the eye only ────────────────────────────────────────
+
+test("stripProvenance: removes the line, keeps the reply", () => {
+  expect(stripProvenance(`Reply.${provenanceLine()}`)).toBe("Reply.");
+  expect(stripProvenance("Reply.")).toBe("Reply.");
 });

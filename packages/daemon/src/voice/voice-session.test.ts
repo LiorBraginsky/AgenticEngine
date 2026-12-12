@@ -1,3 +1,4 @@
+import { provenanceLine } from "../memory/provenance-stamp.js";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
@@ -465,6 +466,19 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
     expect(t.worker.ttsTexts).toEqual(["Hello there.", "Second one"]);
     expect(t.out.at(-1)).toEqual({ type: "speak_done", turn_id: t.id });
     expect(tap.size).toBe(0);
+  });
+
+  test("the memory provenance line of the shown reply is never spoken", async () => {
+    const tap = new ReplyTap();
+    const t = await turnReady(tap);
+    // The overlay's final speak carries the reply as shown, provenance line included.
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: t.id, text: `Your tea is green.${provenanceLine()}` }));
+    await tick();
+    t.worker.finishTts();
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["Your tea is green."]);
+    expect(t.out.filter((m) => m.type === "speak_text").map((m) => (m as { text: string }).text)).toEqual(["Your tea is green."]);
+    expect(t.out.at(-1)).toEqual({ type: "speak_done", turn_id: t.id });
   });
 
   test("text from before the link is replayed; a tool round's preamble is said once, then the answer", async () => {

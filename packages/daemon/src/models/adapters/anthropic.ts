@@ -5,7 +5,7 @@
  * wins (resolver not called); otherwise `resolveAnthropicKey` (Keychain, or
  * `.env` in dev). Error details keep the pre-S1 strings the overlay and tests rely on.
  */
-import { createAnthropic } from "@ai-sdk/anthropic";
+import { anthropicModelCapabilities, createAnthropic } from "@ai-sdk/anthropic";
 import { resolveAnthropicKey, type ResolveOpts } from "../../secrets/cloud-secrets.js";
 import type { ModelClient, ModelErrorKind } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, kindForStatus } from "./ai-sdk-client.js";
@@ -46,6 +46,17 @@ function statusOf(err: unknown): number | undefined {
 /** Pinned so an ANTHROPIC_BASE_URL in the environment can't send the Keychain key to another host. */
 export const ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1";
 
+/**
+ * The least thinking the model accepts: short overlay replies need none. The AI SDK's own model
+ * table says which form that is, so we never send an option it has to rewrite (it warned on every
+ * request). An unlisted model gets `disabled`, as before; the SDK resolves it by family.
+ */
+export function leastThinking(model: string): { type: "disabled" } | { type: "between_tools" } | undefined {
+  const reasoning = anthropicModelCapabilities(model)?.endpoints.messages.capabilities.reasoning;
+  if (!reasoning || reasoning.canDisable) return { type: "disabled" };
+  return reasoning.betweenTools ? { type: "between_tools" } : undefined; // undefined: always adaptive
+}
+
 export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelClient {
   let cached: { key: string; provider: ReturnType<typeof createAnthropic> } | null = null;
 
@@ -57,10 +68,11 @@ export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelC
     return resolved.key.trim() ? { ok: true, key: resolved.key } : { ok: false, detail: EMPTY_KEY_DETAIL };
   }
 
+  const thinking = leastThinking(opts.model);
   return createAiSdkClient({
     ref: { provider: "anthropic", model: opts.model },
     capabilities: { tools: true, streaming: true, promptCaching: true },
-    providerOptions: { anthropic: { thinking: { type: "disabled" } } },
+    ...(thinking ? { providerOptions: { anthropic: { thinking } } } : {}),
     systemCacheOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
     classifyError: classifyAnthropicError,
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),

@@ -91,7 +91,7 @@ export const MEMORY_SELF_CONCEPT_WITH_ACTIONS =
   'You are one persistent agent with memory across conversations with this user — not a stateless model. ' +
   `The numbered facts in the "${MEMORY_SECTION_HEADING}" section at the end of these instructions are your own recollections distilled from PAST conversations with this user; ` +
   'the messages in the conversation are THIS current conversation. ' +
-  'Each remembered fact is numbered (e.g. "3. …"); that number is how you refer to a fact when you act on a memory tool, never in your reply to the user. ' +
+  'Each remembered fact is numbered (e.g. "3. …"); that number is how you refer to a fact when you act on a memory tool or mark the facts your reply used, never in the text of your reply to the user. ' +
   'Attribute a fact to past conversations only when it is in that remembered section — ' +
   'never describe same-conversation context as something you "remembered." ' +
   'If there is no remembered section, then nothing relevant has been remembered for this turn — ' +

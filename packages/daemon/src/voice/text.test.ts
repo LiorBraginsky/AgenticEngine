@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { takeMemoryMarks } from "../providers/memory-block.js";
 import {
   activityLabel,
   captionText,
@@ -111,6 +112,25 @@ describe("SentenceStream (speak while the reply streams)", () => {
     expect(s.endRound()).toEqual(["Two."]);
     expect(s.push("Three. Four. ")).toEqual(["Three."]);
     expect(s.full).toBe(true);
+  });
+});
+
+describe("the brain's \"used memory\" mark is never spoken", () => {
+  test("speakableSentences drops it", () => {
+    expect(speakableSentences("You like green tea. ⟦1⟧")).toEqual(["You like green tea."]);
+  });
+
+  test("the stream and the final text cut the same sentences around a glued mark (no sentence said twice)", () => {
+    const raw = "Done.⟦1⟧Next sentence here.";
+    const s = new SentenceStream();
+    expect([...s.push(raw), ...s.endRound()]).toEqual(speakableSentences(takeMemoryMarks(raw, 1).text));
+    expect(speakableSentences("You like green tea ⟦1⟧.")).toEqual(["You like green tea."]);
+  });
+
+  test("SentenceStream: the mark arriving in pieces adds nothing to speech", () => {
+    const s = new SentenceStream();
+    const out = [...s.push("You like green tea."), ...s.push(" ⟦"), ...s.push("1"), ...s.push("⟧"), ...s.endRound()];
+    expect(out).toEqual(["You like green tea."]);
   });
 });
 

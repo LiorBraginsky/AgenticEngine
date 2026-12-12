@@ -54,7 +54,14 @@ export type ProviderError =
  * Typed result — NEVER throw (gotcha #9 carried forward). Mirrors MockAgentResult.
  */
 export type ProviderResult =
-  | { ok: true; nextState: ProviderSessionState; outbound: Envelope[]; finalText?: string }
+  | {
+      ok: true;
+      nextState: ProviderSessionState;
+      outbound: Envelope[];
+      finalText?: string;
+      /** The model marked its reply as drawing on a remembered fact shown this turn (memory-block.ts). */
+      usedMemory?: boolean;
+    }
   | { ok: false; error: ProviderError; nextState: ProviderSessionState; outbound: Envelope[] };
 
 /**

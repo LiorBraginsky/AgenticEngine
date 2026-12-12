@@ -522,6 +522,66 @@ describe("TurnTaker — captions (interim transcripts)", () => {
     expect(n).toBeLessThanOrEqual(15);
   });
 
+  const SEC = 16000;
+
+  test("a caption transcribes only its open window: the work per caption stays flat however long the user talks", async () => {
+    const t = setup({ interim: true });
+    await t.say(0.9, 14);
+    const interim = [...t.worker.sttAudio];
+    expect(interim.length).toBeGreaterThanOrEqual(12); // still about one caption per second
+    // No caption re-reads the whole utterance: at most the window plus the second that filled it.
+    expect(Math.max(...interim)).toBeLessThanOrEqual(4.5 * SEC);
+    // 14 s of speech used to cost 1 + 2 + … + 14 = 105 s of audio to transcribe.
+    expect(interim.reduce((a, b) => a + b, 0)).toBeLessThan(40 * SEC);
+    await t.silence(1.5);
+    // The turn itself is still transcribed whole, once.
+    expect(t.worker.sttAudio.length).toBe(interim.length + 1);
+    expect(t.worker.sttAudio.at(-1)!).toBeGreaterThan(13.5 * SEC);
+    expect(t.turns).toHaveLength(1);
+  });
+
+  test("the caption keeps the text of closed windows and adds the open one", async () => {
+    const t = setup({ interim: true });
+    await t.say(0.9, 6.2);
+    // Windows of 1 s and 2 s, then the 3 s window is closed (3) and a new one opens (4, 5), closed again (6).
+    expect(t.partials).toEqual([
+      "utterance 1",
+      "utterance 2",
+      "utterance 3",
+      "utterance 3 utterance 4",
+      "utterance 3 utterance 5",
+      "utterance 3 utterance 6",
+    ]);
+  });
+
+  test("a full window is closed at the quietest recent frame, and the next one starts there", async () => {
+    const t = setup({ interim: true });
+    await t.say(0.9, 2.5);
+    await t.say(0.6, 0.128); // a dip between words, still speech
+    await t.say(0.9, 2.5);
+    const calls = t.worker.sttAudio;
+    // The third caption closes its window at the end of the dip, not at the newest audio (the
+    // utterance opens the stream, so there is no audio before it to keep).
+    expect(calls[2]).toBe(Math.round((2.5 * SEC) / VAD_FRAME) * VAD_FRAME + 4 * VAD_FRAME);
+    // The fourth starts at the dip: it covers the speech after it only.
+    expect(calls[3]!).toBeLessThan(1.6 * SEC);
+  });
+
+  test("a continued turn: the caption starts with what was already heard, and only new audio is transcribed", async () => {
+    const t = setup({ interim: true });
+    t.worker.turnProb = 0.95;
+    t.worker.sttText = "first part";
+    await t.say(0.9, 1.5);
+    await t.silence(0.6);
+    expect(t.turns.map((x) => x.text)).toEqual(["first part"]);
+    t.worker.sttText = "and more";
+    const before = t.worker.sttAudio.length;
+    await t.say(0.9, 1.3); // they kept talking: the turn is taken back and merged
+    expect(t.retracted).toEqual(["t1"]);
+    expect(t.partials.at(-1)).toBe("first part and more");
+    expect(t.worker.sttAudio.slice(before).every((n) => n < 1.6 * SEC)).toBe(true);
+  });
+
   test("a blip gives no caption", async () => {
     const t = setup({ interim: true });
     await t.say(0.9, 0.2);

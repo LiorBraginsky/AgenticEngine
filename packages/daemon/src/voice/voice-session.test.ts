@@ -17,6 +17,8 @@ class FakeWorker implements VoiceWorker {
   ttsCancelled = 0;
   ttsTexts: string[] = [];
   ttsLangs: SpokenLang[] = [];
+  /** Every tts stream fails before any audio. */
+  ttsBroken = false;
   private listeners = new Set<(ev: WorkerEvent) => void>();
   private leftover = 0;
   private openTts: { onChunk: (pcm: Int16Array) => void; finish: () => void }[] = [];
@@ -50,6 +52,11 @@ class FakeWorker implements VoiceWorker {
   tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void): TtsStream {
     this.ttsTexts.push(text);
     this.ttsLangs.push(lang);
+    if (this.ttsBroken) {
+      const done = Promise.reject(new VoiceWorkerError("worker_error", "voice worker tts failed: tts failed (RuntimeError)"));
+      done.catch(() => undefined);
+      return { done, cancel: () => undefined };
+    }
     let finish: () => void = () => undefined;
     const done = new Promise<void>((r) => (finish = r));
     this.openTts.push({ onChunk, finish });
@@ -1004,6 +1011,43 @@ describe("VoiceSession: Claude Code as Engine's tool (spec engine-claude-code-to
 // Lior's live test 2026-12-10: nothing said which model heard a turn or which voice spoke it,
 // and a voice that failed to load fell back to macOS say silently (the worker's warning was dropped).
 describe("turn trace — who heard and who spoke", () => {
+  test("a reply whose voice fails is not traced as spoken: a warning says so", async () => {
+    const worker = new FakeWorker();
+    worker.ttsBroken = true;
+    const trace: import("../turn-trace.js").TraceEntry[] = [];
+    const out: ServerMessage[] = [];
+    const session = new VoiceSession({
+      send: (m) => void out.push(m),
+      sendAudio: () => undefined,
+      acquireWorker: () => worker,
+      settings: () => DEFAULT_VOICE_SETTINGS,
+      trace: { record: (e) => void trace.push(e) },
+    });
+    sessions.push(session);
+    const flush = async () => {
+      for (let i = 0; i < 5; i++) {
+        await session.turnTaker?.settled();
+        await Promise.resolve();
+      }
+    };
+    session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await flush();
+    session.handleBinary(new Uint8Array(new Int16Array(16 * VAD_FRAME).fill(9000).buffer));
+    session.handleBinary(new Uint8Array(new Int16Array(10 * VAD_FRAME).buffer));
+    await flush();
+    const turn = out.find((m) => m.type === "user_turn") as { turn_id: string };
+    const spy = spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      session.handleText(JSON.stringify({ type: "speak", turn_id: turn.turn_id, text: "Hello there." }));
+      await flush();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(out).toContainEqual(expect.objectContaining({ type: "voice_error", code: "tts_failed" }));
+    expect(trace.some((e) => e.kind === "spoke")).toBe(false);
+    expect(trace).toContainEqual({ kind: "voice-warning", message: "reply not spoken: speech with kokoro-en failed (lang en)" });
+  });
+
   test("records the STT model, the voice asked for, and the stand-in when that voice failed to load", async () => {
     const worker = new FakeWorker();
     const tap = new ReplyTap();
@@ -1031,7 +1075,12 @@ describe("turn trace — who heard and who spoke", () => {
       hub.message(ws, JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: "c1" }));
       tap.publish("c1", { type: "delta", text: "Hello there. Sec" });
       await tick();
+      // Written when the voice is first heard, not when it is about to be tried.
+      expect(trace.some((e) => e.kind === "spoke")).toBe(false);
+      worker.chunk(2400);
       expect(trace).toContainEqual({ kind: "spoke", tts: "zonos3-mini", lang: "en", fallback: "macos-say" });
+      worker.chunk(2400);
+      expect(trace.filter((e) => e.kind === "spoke").length).toBe(1);
 
       // Once the voice loads after all, it is no longer reported as replaced.
       worker.emit({ ev: "loaded", model: "zonos3-mini" });

@@ -197,7 +197,7 @@ export class VoiceHub {
     for (const s of this.sessions.values()) s.close();
     this.sessions.clear();
     this.clearIdle();
-    this.killWorker();
+    this.killWorker("the daemon is stopping");
     liveVoiceHubs.delete(this);
   }
 
@@ -300,12 +300,12 @@ export class VoiceHub {
     if (!this.worker) return;
     const idleMs = this.opts.idleMs ?? DEFAULT_VOICE_IDLE_MS;
     if (idleMs <= 0) {
-      this.killWorker();
+      this.killWorker("no voice session is open");
       return;
     }
     this.idleTimer = setTimeout(() => {
       this.idleTimer = undefined;
-      if (this.sessions.size === 0) this.killWorker();
+      if (this.sessions.size === 0) this.killWorker(`no voice session for ${Math.round(idleMs / 1000)} s`);
     }, idleMs);
   }
 
@@ -314,9 +314,9 @@ export class VoiceHub {
     this.idleTimer = undefined;
   }
 
-  private killWorker(): void {
+  private killWorker(reason: string): void {
     const w = this.worker;
     this.worker = undefined;
-    if (w) void w.dispose();
+    if (w) void w.dispose(reason);
   }
 }

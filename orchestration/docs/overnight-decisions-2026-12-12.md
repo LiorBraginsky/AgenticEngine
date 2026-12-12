@@ -16,8 +16,8 @@
 - The microphone now also opens at the end of onboarding, only when Talk was picked there and
   Start or Skip pressed. No permission, capability or auth code is touched, so the lane stayed
   light and no security review was run; Lior may want one.
-- Onboarding's Start and Skip now open the main way (command window, or the pill with voice
-  for Talk). "Ask Engine" with nothing typed opens the chat. The "Voice is off now" note on the
+- Onboarding's Start and Skip now open the command window, or the pill with voice when Talk
+  was picked in that onboarding. "Ask Engine" with nothing typed opens the chat. The "Voice is off now" note on the
   Talk card is gone (it made the cards jump).
 - Proven by tests: the real daemon refuses a session with voice off, the overlay's
   controller + auto-enable turn it on and the second session listens
@@ -30,5 +30,27 @@
      the main way or recording a Talk shortcut makes that shortcut open the pill at once.
   4. Onboarding with Talk, Start: the pill appears and listens (models may still be loading).
   5. "Ask Engine" with an empty field opens the chat.
-  6. The first session that turned voice on by itself is heard (it starts after a settings
+  6. While voice turns itself on, the pill and the command window show "starting", never a
+     flash of "voice is off".
+  7. The first session that turned voice on by itself is heard (it starts after a settings
      write, not directly from the click).
+
+## First-run steps leave a line in the log
+
+- Lane: light, chosen by the agent, with a security review because the shell gets a new
+  command that appends to a file.
+- Why: Lior's logs of 2026-12-12 could not explain the first-run problems. Now one info line
+  per event, names only (no keys, values, text or audio), all in `logs/daemon.log`:
+  - daemon: `[voice] session started (stt <model id>)`, `[voice] session ended (<why>)`,
+    `[settings] saved: <changed setting names>`, `[settings] save refused: ...`;
+  - shell: `[shell] hotkeys: palette ..., voice ...` on every (re)registration,
+    `[shell] hotkey fired: palette|voice|mute`, and what the webview alone sees through the new
+    `note_event` command (six fixed names: microphone opened or unavailable, voice turned on by
+    itself, onboarding done, onboarding picks not saved).
+- Decision: the shell writes its lines into the daemon's log with its own append handle
+  instead of a new HTTP endpoint on the daemon (no new network surface). `note_event` takes
+  only names from a fixed list, only from the main and widget windows.
+- Unproven on macOS: the Rust part is compiled by CI only (`cargo check`; its unit tests are not
+  run there). Lior to check: after a first run, `grep -E "shell|voice. session|settings. sav"
+  ~/.agentic-engine/logs/daemon.log` shows the hotkey registration, each hotkey press, the
+  microphone line, the voice session start and end and the settings saves.

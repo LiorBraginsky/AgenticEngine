@@ -221,6 +221,55 @@ fn open_log(data_dir: &Path) -> std::io::Result<File> {
     }
 }
 
+/// What the webview may ask the shell to note in the log (`note_event`): fixed names, no text.
+pub const EVENT_NAMES: [&str; 6] = [
+    "mic-opened",
+    "mic-unavailable",
+    "voice-turned-on",
+    "onboarding-done-talk",
+    "onboarding-done-type",
+    "onboarding-picks-not-saved",
+];
+
+/// `[shell] <line>` for the log; `None` for a line that is empty, too long or not plain
+/// printable ASCII (the shell writes only its own fixed words, never content).
+pub fn shell_line(line: &str) -> Option<String> {
+    let plain = !line.is_empty() && line.len() <= 200 && line.bytes().all(|b| (0x20..0x7f).contains(&b));
+    plain.then(|| format!("[shell] {line}\n"))
+}
+
+/// One shell line in `<dataDir>/logs/daemon.log`, next to the daemon's own (live test
+/// 2026-12-12: hotkeys and first-run steps left no trace). Appended with its own handle, like
+/// the daemon's (see `open_log`); best effort, and nothing when the logs folder is not there yet.
+pub fn log_line(line: &str) {
+    let (Some(text), Ok(dir)) = (shell_line(line), data_dir()) else { return };
+    let mut opts = OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    if let Ok(mut f) = opts.open(dir.join("logs").join("daemon.log")) {
+        use std::io::Write;
+        let _ = f.write_all(text.as_bytes());
+    }
+}
+
+/// The webview reports a first-run step it alone sees (microphone, onboarding). Only the names
+/// in `EVENT_NAMES`, only from the main and widget windows.
+#[tauri::command]
+pub fn note_event(window: tauri::Window, name: String) -> Result<(), String> {
+    if window.label() != "main" && window.label() != "widget" {
+        return Err("not allowed".into());
+    }
+    let Some(known) = EVENT_NAMES.iter().find(|n| **n == name) else {
+        return Err("unknown event".into());
+    };
+    log_line(&format!("{} window: {known}", window.label()));
+    Ok(())
+}
+
 /// Start the bundled daemon unless one is already listening or this build has none; when we
 /// started it, also watch it and restart it if it crashes.
 pub fn start(app: &tauri::AppHandle) {
@@ -480,6 +529,18 @@ pub fn read_token(path: &Path, wait: Duration, keep_waiting: impl Fn() -> bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shell_lines_are_short_plain_and_tagged() {
+        assert_eq!(shell_line("hotkey fired: voice").as_deref(), Some("[shell] hotkey fired: voice\n"));
+        assert_eq!(shell_line(""), None);
+        assert_eq!(shell_line("two\nlines"), None);
+        assert_eq!(shell_line(&"a".repeat(201)), None);
+        // Every event name the webview may send is itself a valid line.
+        for n in EVENT_NAMES {
+            assert!(shell_line(n).is_some(), "{n}");
+        }
+    }
 
     #[test]
     fn restart_engine_decision() {

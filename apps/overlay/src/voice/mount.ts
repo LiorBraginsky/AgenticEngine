@@ -13,6 +13,7 @@ import { SpeechPlayer } from "./player.js";
 import type { VoiceSocketFactory } from "./voice-client.js";
 import { VOICE_STATE_LABELS, VoiceController, type VoiceIndicatorState } from "./voice-controller.js";
 import { createVoiceAutoEnable, VOICE_DISABLED } from "./auto-enable.js";
+import { noteEvent, notingCapture } from "../lifecycle/note-event.js";
 
 /** Tauri event from the tray's "Mute microphone" check item (lib.rs); payload: boolean. */
 export const EV_VOICE_MUTE = "voice-mute";
@@ -117,7 +118,8 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
   const controller = new VoiceController({
     socketFactory: browserVoiceSocketFactory,
     token: opts.token,
-    createCapture: () => new MicCapture(),
+    // Whether the microphone opened is noted in the Engine's log (first-run diagnosis).
+    createCapture: () => notingCapture(new MicCapture(), (name) => noteEvent(invoke, name)),
     createPlayer: () => new SpeechPlayer(),
     askBrain: opts.askBrain,
     onState: render,

@@ -36,10 +36,16 @@ export const TURN = {
   MERGE_GAP_S: 0.2, // silence inserted between a retracted turn and its continuation
   REPLY_WAIT_MS: 60_000, // a turn whose reply never came stops counting as busy
   MAX_REQUEST_S: 58, // the worker's per-request audio cap is 60 s
-  // Interim transcripts (captions only): one STT of the utterance so far after every this much
-  // new speech, never two at once, and not past INTERIM_MAX_S (the pause speculation still runs).
+  // Interim transcripts (captions only): one STT after every this much new speech, never two at
+  // once, and not past INTERIM_MAX_S (the pause speculation still runs). Each one transcribes only
+  // the open caption window, not the utterance so far: once the window is CAPTION_WINDOW_S long it
+  // is closed at the quietest frame of its last CAPTION_CUT_S (most likely a gap between words),
+  // its text is kept, and the next window starts there. So a caption costs a few seconds of audio
+  // however long the user talks. The turn itself is still transcribed whole, once, at its end.
   INTERIM_S: 1.0,
   INTERIM_MAX_S: 15,
+  CAPTION_WINDOW_S: 3,
+  CAPTION_CUT_S: 1,
 } as const;
 
 export type TakerState = "listening" | "hearing" | "thinking" | "speaking";
@@ -94,6 +100,8 @@ type TurnRecord = {
   done: boolean;
   /** Ended by the 30 s cap while the user was still talking: never retracted or barged. */
   forced: boolean;
+  /** What it was heard as, once STT answered. */
+  text?: string;
 };
 
 type Speculation = { audio: Int16Array; stt: Promise<{ text: string; lang: string }> };
@@ -168,11 +176,18 @@ export class TurnTaker {
   private carry: Int16Array | undefined;
   /** When the carried (retracted) turn began: a merged turn keeps its start. */
   private carryStartedAt = 0;
+  /** What the carried turn was heard as, if its STT had answered: the start of the caption. */
+  private carryText = "";
   /** Bumped whenever an utterance starts or ends: a late interim answer from before is dropped. */
   private utterance = 0;
   /** Speech end (sample) the last interim STT covered; the utterance start until the first one. */
   private interimAt = 0;
   private interimBusy = false;
+  /** Where the open caption window starts (sample) and the text of the windows closed before it. */
+  private captionFrom = 0;
+  private captionDone = "";
+  /** VAD probabilities of the last CAPTION_CUT_S, to close a caption window at a quiet frame. */
+  private recentFrames: { end: number; p: number }[] = [];
 
   private current: TurnRecord | undefined;
   private readonly turns = new Map<string, TurnRecord>();
@@ -200,7 +215,7 @@ export class TurnTaker {
       // Barge-in off: the mic is deaf while the Engine talks, so its own echo cannot start a turn.
       if (this.inSpeech) {
         this.clearSpeech();
-        this.carry = undefined;
+        this.dropCarry();
         this.emitState();
       }
       return;
@@ -236,7 +251,7 @@ export class TurnTaker {
     this.frames = 0;
     this.lastFrameEnd = this.base;
     this.clearSpeech();
-    this.carry = undefined;
+    this.dropCarry();
     this.track(this.worker.vadReset().catch((err: unknown) => this.fail(err, "vad_failed")));
     this.emitState();
   }
@@ -306,7 +321,7 @@ export class TurnTaker {
     this.gen++;
     this.audio.clear();
     this.spec = undefined;
-    this.carry = undefined;
+    this.dropCarry();
     this.current = undefined;
     this.turns.clear();
   }
@@ -319,6 +334,8 @@ export class TurnTaker {
     const end = start + VAD_FRAME;
     this.lastFrameEnd = end;
     const voiced = p > (this.inSpeech ? TURN.STAY_PROB : TURN.START_PROB);
+    this.recentFrames.push({ end, p });
+    while (this.recentFrames[0]!.end <= end - TURN.CAPTION_CUT_S * MIC_SAMPLE_RATE) this.recentFrames.shift();
 
     if (voiced) {
       this.lastVoiceEnd = end;
@@ -328,6 +345,8 @@ export class TurnTaker {
         this.speechStartWall = this.now();
         this.utterance++;
         this.interimAt = start;
+        this.captionFrom = start - this.prerollSamples();
+        this.captionDone = "";
         this.paused = false;
         this.barged = false;
         this.endSilence = TURN.DOUBT_SILENCE_S;
@@ -435,6 +454,7 @@ export class TurnTaker {
       cur.retracted = true;
       this.carry = cur.audio;
       this.carryStartedAt = cur.startedAt;
+      this.carryText = cur.text ?? "";
       this.current = undefined;
       if (cur.emitted) this.events.onRetract(cur.id);
       return;
@@ -478,13 +498,14 @@ export class TurnTaker {
       if (oldest !== undefined) this.turns.delete(oldest);
     }
     this.current = rec;
-    this.carry = undefined;
+    this.dropCarry();
     this.clearSpeech();
     this.track(
       stt.then(
         (r) => {
           if (this.disposed || rec.retracted) return;
           const text = r.text.trim();
+          rec.text = text;
           if (!text) {
             if (this.current === rec) this.current = undefined;
             this.emitState();
@@ -508,7 +529,7 @@ export class TurnTaker {
 
   // ── helpers ──────────────────────────────────────────────────────────
 
-  /** One interim STT of the utterance so far, when enough new speech came and none is running. */
+  /** One interim STT of the open caption window, when enough new speech came and none is running. */
   private maybeInterim(end: number): void {
     if (!this.interim || !this.events.onPartial || this.interimBusy || this.paused) return;
     if (sec(end - this.interimAt) < TURN.INTERIM_S) return;
@@ -517,19 +538,41 @@ export class TurnTaker {
     this.interimBusy = true;
     const gen = this.gen;
     const utterance = this.utterance;
-    const audio = this.withCarry(this.audio.slice(this.speechStart - this.prerollSamples(), end));
+    const from = this.captionFrom;
+    // A full window is closed: transcribed up to a quiet frame, for the last time.
+    const close = sec(end - from) >= TURN.CAPTION_WINDOW_S;
+    const to = close ? this.quietFrameEnd(from, end) : end;
     this.track(
-      this.worker.stt(audio, this.prior()).then(
+      this.worker.stt(this.audio.slice(from, to), this.prior()).then(
         (r) => {
           this.interimBusy = false;
           if (gen !== this.gen || this.disposed || this.utterance !== utterance || !this.inSpeech) return;
-          this.emitPartial(r.text);
+          const text = r.text.trim();
+          if (close) {
+            this.captionDone = joinText(this.captionDone, text);
+            this.captionFrom = to;
+          }
+          this.emitPartial(joinText(this.carryText, this.captionDone, close ? "" : text));
         },
         () => {
           this.interimBusy = false; // a caption is best effort: the final STT reports real failures
         },
       ),
     );
+  }
+
+  /** The end of the quietest of the last frames (the latest of equals), inside the open window. */
+  private quietFrameEnd(from: number, end: number): number {
+    let best = end;
+    let lowest = Infinity;
+    for (const f of this.recentFrames) {
+      if (f.end <= from || f.end > end) continue;
+      if (f.p <= lowest) {
+        lowest = f.p;
+        best = f.end;
+      }
+    }
+    return best;
   }
 
   private emitPartial(text: string): void {
@@ -544,6 +587,11 @@ export class TurnTaker {
     this.barged = false;
     this.spec = undefined;
     this.endSilence = TURN.DOUBT_SILENCE_S;
+  }
+
+  private dropCarry(): void {
+    this.carry = undefined;
+    this.carryText = "";
   }
 
   private withCarry(audio: Int16Array): Int16Array {
@@ -598,6 +646,11 @@ export class TurnTaker {
     const t = p.finally(() => this.inflight.delete(t));
     this.inflight.add(t);
   }
+}
+
+/** The non-empty parts, one space between them. */
+function joinText(...parts: string[]): string {
+  return parts.filter((p) => p !== "").join(" ");
 }
 
 /** The worker itself is gone: the session cannot go on. */

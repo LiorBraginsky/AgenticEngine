@@ -20,6 +20,7 @@ import {
 import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
 import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
 import type { TraceSink } from "../turn-trace.js";
+import { stripProvenance } from "../memory/provenance-stamp.js";
 import { activityLabel, captionText, detectLang, langForText, MAX_SPOKEN_SENTENCES, SentenceStream, speakableSentences } from "./text.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
@@ -192,7 +193,8 @@ export class VoiceSession {
         this.linkReply(msg.turn_id, msg.client_session_id);
         return;
       case "speak":
-        this.speakFinal(msg.turn_id, msg.text);
+        // The overlay sends the reply as shown; its memory provenance line is for the eye only.
+        this.speakFinal(msg.turn_id, stripProvenance(msg.text));
         return;
       case "voice_target":
         this.target = msg.target;

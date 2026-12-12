@@ -14,7 +14,7 @@
 
 import { test, expect } from "bun:test";
 import { parseEnvelope, type Envelope } from "@agentic/protocol";
-import { stampProvenance } from "./provenance-stamp.js";
+import { provenanceLine, replyUsesMemory, stampIfMemoryUsed, stampProvenance, stripProvenance } from "./provenance-stamp.js";
 
 // ─── A. show_text tool_call ────────────────────────────────────────────────
 
@@ -110,4 +110,44 @@ const showColorPickerEnv: Envelope = {
 test("stampProvenance: show_color_picker tool_call returned as same reference (unchanged)", () => {
   const result = stampProvenance(showColorPickerEnv);
   expect(result).toBe(showColorPickerEnv);
+});
+
+// ─── C. The line shows only when the reply draws on a remembered fact ──────
+
+const FACTS = ["[remembered] 1. Користувач любить зелений чай", "[remembered] 2. Користувач працює в Києві"];
+
+test("replyUsesMemory: a reply that says something from a fact the conversation did not say", () => {
+  expect(replyUsesMemory("Ти любиш зелений чай.", { facts: FACTS, conversation: ["який чай я люблю?"] })).toBe(true);
+  expect(replyUsesMemory("Your favourite colour is green.", { facts: ["[remembered] favourite colour: green"], conversation: ["what is my favourite colour?"] })).toBe(true);
+});
+
+test("replyUsesMemory: small talk with facts injected is not memory use", () => {
+  expect(replyUsesMemory("У мене все добре, дякую. А в тебе як справи?", { facts: FACTS, conversation: ["як твої справи?"] })).toBe(false);
+});
+
+test("replyUsesMemory: repeating what was said in this conversation is not memory use", () => {
+  const conversation = ["я зараз п'ю зелений чай", "Смачного!", "що я п'ю?"];
+  expect(replyUsesMemory("Ти п'єш зелений чай.", { facts: FACTS, conversation })).toBe(false);
+});
+
+test("replyUsesMemory: a word most facts share, the label and the ordinal do not count", () => {
+  const facts = ["[remembered] 1. User likes tea", "[remembered] 2. User lives in Kyiv", "[remembered] 3. User has a dog"];
+  expect(replyUsesMemory("I am a user interface, I remembered nothing here.", { facts, conversation: ["who are you?"] })).toBe(false);
+  expect(replyUsesMemory("Anything.", { facts: [], conversation: [] })).toBe(false);
+});
+
+test("stampIfMemoryUsed: stamps a show_text that used memory, leaves the rest alone", () => {
+  const use = { facts: ["[remembered] Paris is the capital of France."], conversation: ["hi"] };
+  const env = (content: string): Envelope => ({ ...showTextEnv, payload: { tool: "show_text", args: { text: { primitive: "text", content } } } });
+  const used = stampIfMemoryUsed(env("The capital is Paris."), use);
+  expect(used.type === "tool_call" && used.payload.tool === "show_text" && used.payload.args.text.content).toBe(`The capital is Paris.${provenanceLine()}`);
+  const small = env("Hello!");
+  expect(stampIfMemoryUsed(small, use)).toBe(small);
+  expect(stampIfMemoryUsed(small, undefined)).toBe(small);
+  expect(stampIfMemoryUsed(sessionAckEnv, use)).toBe(sessionAckEnv);
+});
+
+test("stripProvenance: removes the line, keeps the reply", () => {
+  expect(stripProvenance(`Reply.${provenanceLine()}`)).toBe("Reply.");
+  expect(stripProvenance("Reply.")).toBe("Reply.");
 });

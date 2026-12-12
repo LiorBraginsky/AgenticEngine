@@ -26,10 +26,10 @@
  *   B. SAME-thread turn (thread_id of an existing thread sent):
  *      → show_text content must NOT contain the provenance stamp
  *   C. PERSISTENT SOCKET — two sequential turns on ONE socket:
- *      turn 1: no thread_id → new-thread → injectedMemory=true → show_text is stamped
- *      turn 2: same socket + minted thread_id → same-thread hydration → injectedMemory=false (local
+ *      turn 1: no thread_id → new-thread → memoryUse=true → show_text is stamped
+ *      turn 2: same socket + minted thread_id → same-thread hydration → memoryUse=false (local
  *              variable reset) → show_text is NOT stamped.
- *      This proves injectedMemory cannot leak across turns multiplexed on one persistent socket.
+ *      This proves memoryUse cannot leak across turns multiplexed on one persistent socket.
  *   D. CM-01 ADOPTED-ID FLOW (real overlay flow) — two sequential turns on separate sockets:
  *      turn 1: session_start WITH a client-minted unknown UUID thread_id → CM-01 adoption →
  *              retrieve() injects seeded fact → show_text MUST be stamped.
@@ -60,13 +60,18 @@ let token: string;
 interface FakeClient {
   messages: { create: () => Promise<{ content: [{ type: "text"; text: string }] }> };
 }
-function makeFakeClient(replyText: string): FakeClient {
+function makeFakeClient(replyText: () => string): FakeClient {
   return {
     messages: {
-      create: async () => ({ content: [{ type: "text" as const, text: replyText }] }),
+      create: async () => ({ content: [{ type: "text" as const, text: replyText() }] }),
     },
   };
 }
+
+/** A reply that draws on the seeded fact, and one that does not (a fact is injected either way). */
+const USES_FACT = "The capital of France is Paris.";
+const IGNORES_FACT = "All good here, thanks.";
+let mainReply = USES_FACT;
 
 /** Thread seeded BEFORE the daemon so retrieve() can inject its fact. */
 let sourceThreadId: string;
@@ -108,7 +113,7 @@ beforeAll(async () => {
   const { createBrainProvider } = await import("../providers/brain-provider.js");
   const fakeProvider: AgentProvider = createBrainProvider({
     apiKey: "sk-ant-fake",
-    fetch: fakeAnthropicFetch(makeFakeClient("The LLM reply.")), maxRetries: 0,
+    fetch: fakeAnthropicFetch(makeFakeClient(() => mainReply)), maxRetries: 0,
   });
 
   const { startDaemon } = await import("../index.js");
@@ -171,9 +176,19 @@ function findShowTextContent(
 // ─── A. NEW-thread session (no thread_id) + seeded distilled fact ─────────
 //
 // The DumbTailProvider.retrieve() reads distilled_facts — the seeded fact is
-// present, so begin.priorMessages.length > 0 → injectedMemory = true → stamp.
+// present, so begin.priorMessages.length > 0 → memoryUse = true → stamp.
 
-test("T2.3a-A: new-thread session with seeded prior fact → show_text is stamped (provenance marker present)", async () => {
+test("a reply that says nothing from memory is NOT stamped, although a fact was injected (live test 2026-12-12)", async () => {
+  mainReply = IGNORES_FACT;
+  try {
+    const content = findShowTextContent(await runTurn("How are you?"));
+    expect(content).toBe(IGNORES_FACT);
+  } finally {
+    mainReply = USES_FACT;
+  }
+});
+
+test("T2.3a-A: new-thread session, the reply draws on the seeded fact → show_text is stamped (provenance marker present)", async () => {
   // No thread_id → new thread → retrieve() injects the seeded fact.
   const envelopes = await runTurn("What do you know?");
   const content = findShowTextContent(envelopes);
@@ -186,24 +201,24 @@ test("T2.3a-A: new-thread session with seeded prior fact → show_text is stampe
 // Sending the sourceThreadId (which exists in the store) → known-thread branch.
 // v2-08 fix A: the known-thread branch now ALSO re-injects the cross-thread
 // distilled slice (the [remembered] facts) BEFORE the thread's own tail.
-// The seeded fact IS present in the store, so retrieve() returns it → injectedMemory=true
+// The seeded fact IS present in the store, so retrieve() returns it → memoryUse=true
 // → show_text is stamped.
 
-test("T2.3a-B: same-thread turn with seeded fact → known-thread branch now retrieves it → show_text IS stamped (provenance marker present)", async () => {
-  // Use the sourceThreadId (already in the store) → known-thread branch now also retrieves.
+test("T2.3a-B: same-thread turn — the fact is injected, but the user said it in THIS conversation → NOT stamped", async () => {
+  // sourceThreadId's own tail holds the user's "Paris is the capital of France.": repeating what
+  // was said in this conversation is not remembering.
   const envelopes = await runTurn("Tell me more.", sourceThreadId);
   const content = findShowTextContent(envelopes);
-  expect(content).toBeDefined();
-  expect(content).toContain("used remembered context");
+  expect(content).toBe(USES_FACT);
 });
 
 // ─── C. PERSISTENT SOCKET — two sequential turns on ONE socket ─────────────
 //
-// Verifies the injectedMemory-per-message local invariant: the variable is
+// Verifies the memoryUse-per-message local invariant: the variable is
 // declared INSIDE the message handler so it resets to false on EVERY invocation.
-// Turn 1 (new-thread) sets injectedMemory=true → show_text stamped.
+// Turn 1 (new-thread) sets memoryUse=true → show_text stamped.
 // Turn 2 (same-thread continuation on the SAME socket): v2-08 fix A — the
-// known-thread branch now re-injects the seeded cross-thread fact → injectedMemory=true
+// known-thread branch now re-injects the seeded cross-thread fact → memoryUse=true
 // → show_text IS stamped on turn 2 as well.
 // The per-message reset invariant is proven by NEW Scenario E (a known-thread turn
 // with NO retrievable facts is NOT stamped).
@@ -257,7 +272,7 @@ function newestThreadId(): string {
   return row.thread_id;
 }
 
-test("T2.3a-C: persistent socket — turn 1 (new-thread) stamped; turn 2 (same-thread, seeded fact present) also stamped (v2-08); injectedMemory resets per turn", async () => {
+test("T2.3a-C: persistent socket — turn 1 (new-thread) stamped; turn 2 repeats what turn 1 already said → not stamped again", async () => {
   // Open ONE socket and keep it open for both turns.
   const ws = await new Promise<WebSocket>((resolve, reject) => {
     // chunk-02 step-3: present token as Sec-WebSocket-Protocol subprotocol (layer-1 gate).
@@ -278,13 +293,11 @@ test("T2.3a-C: persistent socket — turn 1 (new-thread) stamped; turn 2 (same-t
     const mintedThreadId = newestThreadId();
 
     // Turn 2: same socket, passing the minted thread_id → known-thread branch (v2-08 fix A).
-    // The seeded fact is present → retrieve() injects it → injectedMemory=true → stamped.
-    // injectedMemory is a local variable in the message handler — it resets to false at the
-    // start of each invocation, then is set true here because retrieve() finds the seeded fact.
+    // The seeded fact is injected again, but turn 1's reply already said it in this conversation:
+    // the line shows once, when the memory first comes up, not on every reply after it.
     const turn2Envelopes = await turnOnSocket(ws, "Tell me more.", mintedThreadId);
     const turn2Content = findShowTextContent(turn2Envelopes);
-    expect(turn2Content).toBeDefined();
-    expect(turn2Content).toContain("used remembered context");
+    expect(turn2Content).toBe(USES_FACT);
   } finally {
     ws.close();
   }
@@ -300,12 +313,12 @@ test("T2.3a-C: persistent socket — turn 1 (new-thread) stamped; turn 2 (same-t
 // confuse the new-thread detection.
 //
 // Turn 1: session_start WITH a client-minted unknown UUID → CM-01 adoption →
-//   retrieve() injects seeded fact → injectedMemory = true → show_text stamped.
+//   retrieve() injects seeded fact → memoryUse = true → show_text stamped.
 // Turn 2: session_start WITH the SAME thread_id (now a known thread) →
 //   v2-08 fix A: known-thread branch now also retrieves the cross-thread slice →
-//   seeded fact present → injectedMemory = true → stamped.
+//   seeded fact present → memoryUse = true → stamped.
 
-test("T2.3a-D: CM-01 adopted-id flow — turn 1 (client-minted UUID) stamped; turn 2 (same known thread_id, seeded fact present) also stamped (v2-08)", async () => {
+test("T2.3a-D: CM-01 adopted-id flow — turn 1 (client-minted UUID) stamped; turn 2 (same known thread_id) repeats it → not stamped again", async () => {
   // Client-minted UUID — unknown to the daemon at this point.
   const clientMintedThreadId = crypto.randomUUID();
 
@@ -316,12 +329,10 @@ test("T2.3a-D: CM-01 adopted-id flow — turn 1 (client-minted UUID) stamped; tu
   expect(turn1Content).toContain("used remembered context");
 
   // Turn 2: send the SAME UUID — the thread now exists in the store.
-  // v2-08 fix A: known-thread branch now retrieves the cross-thread slice too.
-  // The seeded fact is present → injectedMemory=true → stamped.
+  // The fact is injected again (v2-08), but this conversation already holds it (turn 1's reply).
   const turn2Envelopes = await runTurn("Tell me more.", clientMintedThreadId);
   const turn2Content = findShowTextContent(turn2Envelopes);
-  expect(turn2Content).toBeDefined();
-  expect(turn2Content).toContain("used remembered context");
+  expect(turn2Content).toBe(USES_FACT);
 });
 
 // ─── E. KNOWN-THREAD TURN WITH EMPTY MEMORY → NOT stamped ─────────────────
@@ -399,7 +410,7 @@ test("T2.3a-E: known-thread turn with EMPTY memory → NOT stamped (tail-only hy
   // never constructs a real LocalWasmEmbeddingProvider (ENOENT noise; CI never has the model).
   process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
   const { createBrainProvider } = await import("../providers/brain-provider.js");
-  const fake = createBrainProvider({ apiKey: "sk-ant-fake", fetch: fakeAnthropicFetch(makeFakeClient("Reply E.")), maxRetries: 0 });
+  const fake = createBrainProvider({ apiKey: "sk-ant-fake", fetch: fakeAnthropicFetch(makeFakeClient(() => "Reply E.")), maxRetries: 0 });
   const { startDaemon } = await import("../index.js");
   const srv = startDaemon(0, fake, noopMemoryProvider);
   const p = srv.port!;
@@ -420,7 +431,7 @@ test("T2.3a-E: known-thread turn with EMPTY memory → NOT stamped (tail-only hy
 
     // Turn 2 (known thread, still no facts → tail-only → NOT stamped).
     // retrieve() returns [] because noopMemoryProvider never produces facts,
-    // so injectedMemory stays false regardless of distillation timing.
+    // so memoryUse stays false regardless of distillation timing.
     const turn2Envs = await runTurnOn(p, tok2, "second", knownTid);
     const turn2Content = findShowTextContent(turn2Envs);
     expect(turn2Content).toBeDefined();

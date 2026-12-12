@@ -72,8 +72,8 @@ export interface VoiceWorker {
   readonly exited: boolean;
   /** OS pid while running (diagnostics and tests). */
   readonly pid: number | undefined;
-  /** Kill the process and reject everything pending. Resolves after the process exited. */
-  dispose(): Promise<void>;
+  /** Kill the process and reject everything pending. Resolves after the process exited. `reason` goes to the log. */
+  dispose(reason?: string): Promise<void>;
 }
 
 // ── stdout line schemas (trust boundary: the worker's output is parsed before use) ──────────
@@ -180,6 +180,8 @@ export class ProcessVoiceWorker implements VoiceWorker {
   private readonly degradedRetryMs: number;
   private readonly now: () => number;
   private dead = false;
+  /** Why the daemon stopped the worker; unset when the worker went away on its own. */
+  private stopReason: string | undefined;
   private readonly exitPromise: Promise<void>;
 
   /** `opts.path` overrides the PATH searched for the executable (tests). */
@@ -297,8 +299,11 @@ export class ProcessVoiceWorker implements VoiceWorker {
     };
   }
 
-  async dispose(): Promise<void> {
+  async dispose(reason = "stopped"): Promise<void> {
     if (!this.dead) {
+      // Only a worker that is still running is "stopped by the daemon": one that already died
+      // on its own (its exit not handled yet) keeps its own exit line.
+      if (this.proc.exitCode === null && this.proc.signalCode === null) this.stopReason ??= reason;
       this.failAll(new VoiceWorkerError("worker_stopped", "voice worker stopped"));
       try {
         this.proc.kill();
@@ -479,6 +484,10 @@ export class ProcessVoiceWorker implements VoiceWorker {
     this.dead = true;
     this.loadedKey = undefined;
     this.loading = undefined;
+    // A worker that is gone reloads every model on the next voice session (many seconds): the log
+    // must say whether the daemon stopped it, or it died (exit code, or the signal that killed it).
+    if (this.stopReason !== undefined) console.error(`[voice] worker stopped by the daemon: ${this.stopReason}`);
+    else console.error(`[voice] worker exited on its own (code ${code ?? "?"}, signal ${this.proc.signalCode ?? "none"})`);
     this.failAll(new VoiceWorkerError("worker_crashed", `voice worker exited (code ${code ?? "?"})`));
     this.emit({ ev: "exited" });
   }

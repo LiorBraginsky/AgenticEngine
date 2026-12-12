@@ -78,7 +78,7 @@ class Worker:
             argv,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=None,  # worker logs (and download progress) go straight to this terminal
+            stderr=None,  # worker logs go straight to this terminal (download progress with AGENTIC_VOICE_DEBUG=1)
             text=True,
             encoding="utf-8",
             bufsize=1,

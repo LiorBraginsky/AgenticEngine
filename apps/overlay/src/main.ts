@@ -42,6 +42,7 @@ import { EV_ONBOARDING_DONE, EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding
 import { choiceFromPayload, enableEngineVoice, parseMainWay, EV_USAGE_CHOSEN, persistUsage, writeEngineUsage } from "./onboarding/usage.js";
 import { createSerial, requestVoiceDownload } from "./settings/api.js";
 import { applyTheme, icon } from "./ui/ds.js";
+import { noteEvent } from "./lifecycle/note-event.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
 import { readEngineAppearance, writeEnginePill } from "./appearance/engine.js";
 import { ProactivePoller } from "./proactive/poller.js";
@@ -225,7 +226,10 @@ const presenceSync = new PresenceSync({
 // so a Settings save cannot realistically land between the daemon coming up and the write.
 let usageGeneration = 0;
 /** Not silent: the picks are lost (Engine refused them, or never came up). No values logged. */
-const warnNotSaved = (): void => { console.warn("onboarding: main way, shortcuts and language were not saved"); };
+const warnNotSaved = (): void => {
+  console.warn("onboarding: main way, shortcuts and language were not saved");
+  noteEvent(invoke, "onboarding-picks-not-saved");
+};
 void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
   const choice = choiceFromPayload(event.payload);
   if (choice === undefined) return;
@@ -875,7 +879,10 @@ voiceRef.current = mountVoice({
   // Talk shortcut. Serialized with the other whole-settings writes of this window.
   enableVoice: async () => {
     const on = await settingsWrite(() => enableEngineVoice(settingsApi));
-    if (on) invoke("apply_hotkeys").catch(() => {/* an older shell: hotkeys apply at next start */});
+    if (on) {
+      noteEvent(invoke, "voice-turned-on");
+      invoke("apply_hotkeys").catch(() => {/* an older shell: hotkeys apply at next start */});
+    }
     return on;
   },
 });
@@ -1029,8 +1036,10 @@ async function runCardAction(action: ProactiveAction): Promise<boolean> {
 // stored, or was never made), the session turns it on itself (voice/auto-enable.ts).
 void listen<unknown>(EV_ONBOARDING_DONE, (event) => {
   const way = parseMainWay((event.payload as { way?: unknown } | null)?.way);
+  if (way === undefined) return;
+  noteEvent(invoke, way === "voice" ? "onboarding-done-talk" : "onboarding-done-type");
   if (way === "voice") quickRef.current?.open();
-  else if (way === "keyboard") void openPaletteForCard();
+  else void openPaletteForCard();
 });
 void listen<unknown>(EV_PROACTIVE_ACTION, (event) => {
   const p = event.payload as { req?: unknown; action?: unknown } | null;

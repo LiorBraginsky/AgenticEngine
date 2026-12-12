@@ -213,10 +213,33 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
         }
     }
 
+    crate::sidecar::log_line(&summary(palette.is_some(), voice.is_some(), wanted.voice_enabled, &status));
     if let Ok(mut b) = state.bound.lock() {
         *b = Bound { palette, voice };
     }
     status
+}
+
+/// One log line per (re)registration: what is bound and why not, never the keys themselves.
+fn summary(palette_bound: bool, voice_bound: bool, voice_enabled: bool, status: &Status) -> String {
+    let why = |p: &Option<Problem>| p.as_ref().map(|p| p.problem).unwrap_or("not registered");
+    let palette = if palette_bound {
+        match &status.palette {
+            // Bound, but not on the key asked for (the previous one or the default took its place).
+            Some(p) => format!("bound to a fallback (wanted one {})", p.problem),
+            None => "bound".to_string(),
+        }
+    } else {
+        format!("NOT bound ({})", why(&status.palette))
+    };
+    let voice = if voice_bound {
+        "bound".to_string()
+    } else if !voice_enabled {
+        "off (voice is off)".to_string()
+    } else {
+        format!("NOT bound ({})", why(&status.voice))
+    };
+    format!("hotkeys: palette {palette}, voice {voice}")
 }
 
 /// Settings asks the shell to pick up saved hotkeys (or just reports their state). No arguments:
@@ -232,6 +255,20 @@ pub async fn apply_hotkeys(app: tauri::AppHandle, window: tauri::Window) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn summary_says_what_is_bound_and_why_not_without_the_keys() {
+        let ok = Status::default();
+        assert_eq!(summary(true, true, true, &ok), "hotkeys: palette bound, voice bound");
+        assert_eq!(summary(true, false, false, &ok), "hotkeys: palette bound, voice off (voice is off)");
+        let taken = Status { palette: None, voice: problem("Alt+Shift+J", "taken") };
+        let line = summary(true, false, true, &taken);
+        assert_eq!(line, "hotkeys: palette bound, voice NOT bound (taken)");
+        assert!(!line.contains("Alt"));
+        let fallback = Status { palette: problem("Alt+K", "taken"), voice: None };
+        assert_eq!(summary(true, true, true, &fallback), "hotkeys: palette bound to a fallback (wanted one taken), voice bound");
+        assert_eq!(summary(false, false, false, &fallback), "hotkeys: palette NOT bound (taken), voice off (voice is off)");
+    }
 
     #[test]
     fn defaults_without_a_file_or_a_hotkeys_section() {

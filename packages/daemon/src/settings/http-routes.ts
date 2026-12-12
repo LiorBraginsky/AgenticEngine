@@ -287,6 +287,33 @@ function voiceModelsView(lib: VoiceModelLibrary, s: EngineSettings) {
 
 export type VoiceModelsView = ReturnType<typeof voiceModelsView>;
 
+/** Sections whose own keys are fixed names of the schema (not names the user chose, like an endpoint's). */
+const LOGGED_SECTIONS = new Set(["voice", "hotkeys", "presence", "models"]);
+
+/**
+ * The names of the settings that differ ("usage", "voice.enabled", "hotkeys.voice"; other
+ * sections by their own name only). Names only: values (endpoints, model ids, hotkeys) and
+ * user-chosen names stay out of the log.
+ */
+export function changedSettingKeys(prev: EngineSettings, next: EngineSettings): string[] {
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+  const isSection = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+  const a = prev as unknown as Record<string, unknown>;
+  const b = next as unknown as Record<string, unknown>;
+  const out: string[] = [];
+  for (const key of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
+    const x = a[key];
+    const y = b[key];
+    if (same(x, y)) continue;
+    if (LOGGED_SECTIONS.has(key) && isSection(x) && isSection(y)) {
+      for (const sub of [...new Set([...Object.keys(x), ...Object.keys(y)])].sort()) {
+        if (!same(x[sub], y[sub])) out.push(`${key}.${sub}`);
+      }
+    } else out.push(key);
+  }
+  return out;
+}
+
 async function route(req: Request, deps: SettingsHttpDeps): Promise<Response> {
   if (!deps.tokenStore.verify(req.headers.get("authorization"))) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -299,10 +326,21 @@ async function route(req: Request, deps: SettingsHttpDeps): Promise<Response> {
     // (the check lives inside save(), in one step with the write). Without the header the
     // write is accepted as before.
     const ifRevision = parseIfMatch(req.headers.get("if-match"));
-    const body = keepDaemonOwned(read.body, deps.settings.get());
+    const prev = deps.settings.get();
+    const body = keepDaemonOwned(read.body, prev);
     const r = deps.settings.save(body, ifRevision === undefined ? {} : { ifRevision });
-    if (!r.ok && r.conflict) return viewResponse(deps, 412, { error: "conflict" });
-    if (!r.ok) return Response.json({ error: "invalid", issues: r.issues }, { status: 400 });
+    // One line per save or refusal, key names only (never values): which writer changed what,
+    // and whether two of them collided, is read from the log.
+    if (!r.ok && r.conflict) {
+      console.log("[settings] save refused: the writer's copy was stale (412)");
+      return viewResponse(deps, 412, { error: "conflict" });
+    }
+    if (!r.ok) {
+      console.log(`[settings] save refused: invalid (${r.issues.length} issue(s))`);
+      return Response.json({ error: "invalid", issues: r.issues }, { status: 400 });
+    }
+    const changed = changedSettingKeys(prev, r.settings);
+    console.log(`[settings] saved: ${changed.length > 0 ? changed.join(", ") : "no change"}`);
     return viewResponse(deps);
   }
   return Response.json({ error: "method_not_allowed" }, { status: 405 });

@@ -187,7 +187,7 @@ export class VoiceSession {
         void this.start(msg.reply_lang);
         return;
       case "voice_stop":
-        this.stop();
+        this.stop("stopped by the app");
         this.sendState("idle");
         return;
       case "mute":
@@ -224,7 +224,7 @@ export class VoiceSession {
   /** Socket closed: cancel everything. Safe to call twice. */
   close(): void {
     if (this.closed) return;
-    this.stop();
+    this.stop("socket closed");
     this.closed = true;
   }
 
@@ -257,7 +257,7 @@ export class VoiceSession {
     this.endTurnId = undefined;
     if (this.closed || this.phase !== "active") return;
     this.deps.send({ type: "voice_end", reason: "user_asked" });
-    this.stop();
+    this.stop("voice_end: the user asked to end");
   }
 
   /** The Claude Code bridge connected or went away: tell the overlay. */
@@ -442,12 +442,16 @@ export class VoiceSession {
       },
     });
     this.phase = "active";
+    // One line per session start and end (no content): first-run problems are diagnosed from the log.
+    console.log(`[voice] session started (stt ${settings.stt}${this.muted ? ", muted" : ""})`);
     if (this.muted) this.sendState("idle", "muted");
     else this.sendState("listening");
   }
 
   /** voice_stop / close / error: cancel speech, drop the turn-taker, reset worker VAD state. */
-  private stop(): void {
+  private stop(why: string): void {
+    // Only a session that was starting or on: a stop on an idle socket says nothing.
+    if (this.phase === "loading" || this.phase === "active") console.log(`[voice] session ended (${why})`);
     this.gen++;
     this.endTurnId = undefined;
     // Off before speech is cancelled: a listener told "cut" (voice approvals re-asking) must not
@@ -487,7 +491,7 @@ export class VoiceSession {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[voice] session error:", code, message);
     this.deps.send({ type: "voice_error", code, message });
-    this.stop();
+    this.stop(`error ${code}`);
     this.phase = "error";
     this.sendState("error", code);
   }

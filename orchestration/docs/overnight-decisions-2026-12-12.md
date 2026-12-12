@@ -9,9 +9,13 @@
   button on that row, and when a session is refused with `voice_disabled` (mic button, pill):
   the overlay stores `voice.enabled: true` and starts the session again, once. This replaces
   the 2026-12-10 rule "Settings Talk does not turn voice on".
-- Not changed: the shell still binds the Talk shortcut only while voice is on (a bare PageUp is
-  not taken from other apps for a feature that is off). So with Type as the main way and voice
-  never used, the Talk shortcut does nothing until voice is turned on by one of the ways above.
+- Not changed: the shell still binds the Talk shortcut only while voice is on. So with Type as
+  the main way and voice never used, the Talk shortcut does nothing until voice is turned on by
+  one of the ways above. Consequence to know: from the first mic click on, voice is on and the
+  Talk shortcut (a bare PageUp with Type as the main way) is taken system-wide, with no notice.
+- The microphone now also opens at the end of onboarding, only when Talk was picked there and
+  Start or Skip pressed. No permission, capability or auth code is touched, so the lane stayed
+  light and no security review was run; Lior may want one.
 - Onboarding's Start and Skip now open the main way (command window, or the pill with voice
   for Talk). "Ask Engine" with nothing typed opens the chat. The "Voice is off now" note on the
   Talk card is gone (it made the cards jump).
@@ -26,3 +30,5 @@
      the main way or recording a Talk shortcut makes that shortcut open the pill at once.
   4. Onboarding with Talk, Start: the pill appears and listens (models may still be loading).
   5. "Ask Engine" with an empty field opens the chat.
+  6. The first session that turned voice on by itself is heard (it starts after a settings
+     write, not directly from the click).

@@ -101,7 +101,7 @@ test("an older engine without hotkeys shows the defaults; the app's note is show
   expect(m.host.querySelector("[data-hotkey-problem=voice]")?.textContent).toBe("Another app uses ⌥⇧Space.");
 });
 
-test("'Main way' is Talk or Type; the main shortcut follows it; voice stays its own switch", () => {
+test("'Main way' is Talk or Type; the main shortcut follows it; Talk turns voice on", () => {
   const draft = { ...sampleView().settings, usage: "keyboard" as const };
   draft.voice = { ...draft.voice, enabled: false };
   const m = mount(draft);

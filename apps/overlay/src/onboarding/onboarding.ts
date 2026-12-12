@@ -155,8 +155,6 @@ export interface OnboardingHandle {
   }): void;
   /** The picks as they stand now (e.g. when a request ends onboarding early). */
   result(): OnboardingResult;
-  /** The main way as it stands: the user's pick, else the stored one. */
-  mainWay(): MainWay;
   /** Frees the card's presences (GPU orbs, listeners): call before clearing the card. */
   destroy(): void;
 }
@@ -339,7 +337,8 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     // Keycaps first, so the sentence wraps as text and never strands them on a line of their own.
     open.append(
       keycaps(acceleratorKeys(hotkeys()[talk ? "voice" : "palette"])),
-      talk ? " starts a talk any time. Start begins the first one now." : " opens my window any time. Start opens it now.",
+      // Start begins a talk only when Talk was picked here (widget.ts); else it opens the window.
+      `${talk ? " starts a talk any time." : " opens my window any time."} ${way === "voice" ? "Start begins the first one now." : talk ? "Start opens my window now." : "Start opens it now."}`,
     );
     body.appendChild(open);
   };
@@ -427,6 +426,5 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       draw();
     },
     result,
-    mainWay: shownWay,
   };
 }

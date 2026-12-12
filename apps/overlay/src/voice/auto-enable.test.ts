@@ -15,8 +15,11 @@ const settle = async (): Promise<void> => { await Promise.resolve(); await Promi
 
 test("voice off when the user starts it: turned on, then the session starts again", async () => {
   const { auto, calls } = setup(() => Promise.resolve(true));
+  expect(auto.armed).toBe(false);
   auto.userStarted();
+  expect(auto.armed).toBe(true);
   expect(auto.sessionFailed(VOICE_DISABLED)).toBe(true);
+  expect(auto.armed).toBe(false);
   expect(auto.pending).toBe(true);
   await settle();
   expect(calls).toEqual(["enable", "restart"]);

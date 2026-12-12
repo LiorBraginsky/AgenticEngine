@@ -410,21 +410,26 @@ test("the last step says what Start opens and which shortcut brings the main way
     return [p.dataset["usage"] ?? "", [...p.querySelectorAll(".ds-key")].map((k) => k.textContent).join("")];
   };
   const typeHost = makeHost();
-  const h = renderOnboarding(typeHost, init, { onDone: () => {} });
-  expect(h.mainWay()).toBe("keyboard");
+  renderOnboarding(typeHost, init, { onDone: () => {} });
   last(typeHost);
   expect(hint(typeHost)).toEqual(["keyboard", "⌘⇧Space"]);
   expect(typeHost.querySelector(".ob-open")!.textContent).toContain("opens my window any time. Start opens it now.");
 
   // Talk picked: the main shortcut moved to voice, and the hint follows it.
   const talkHost = makeHost();
-  const th = renderOnboarding(talkHost, init, { onDone: () => {} });
+  renderOnboarding(talkHost, init, { onDone: () => {} });
   click(talkHost, ".ob-next");
   click(talkHost, '.ob-mode[data-usage="voice"]');
-  expect(th.mainWay()).toBe("voice");
   for (let i = 0; i < 3; i++) click(talkHost, ".ob-next");
   expect(hint(talkHost)).toEqual(["voice", "⌘⇧Space"]);
   expect(talkHost.querySelector(".ob-open")!.textContent).toContain("starts a talk any time. Start begins the first one now.");
+
+  // Talk stored but not picked here (onboarding shown again): Start opens the window, not the mic.
+  const again = makeHost();
+  renderOnboarding(again, { ...init, usage: "voice", hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" } }, { onDone: () => {} });
+  last(again);
+  expect(hint(again)).toEqual(["voice", "⌘⇧Space"]);
+  expect(again.querySelector(".ob-open")!.textContent).toContain("starts a talk any time. Start opens my window now.");
 
   // A shortcut recorded on the Type card is the one shown.
   const custom = makeHost();

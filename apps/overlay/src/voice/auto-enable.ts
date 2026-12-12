@@ -28,6 +28,8 @@ export interface VoiceAutoEnableDeps {
 export interface VoiceAutoEnable {
   /** Voice is being turned on: the session counts as on (the pill stays, the same key cancels). */
   readonly pending: boolean;
+  /** A "voice is off" refusal of the session now starting would be fixed here, not shown. */
+  readonly armed: boolean;
   /** The user asked for voice (button, shortcut): the next "voice is off" may be fixed once. */
   userStarted(): void;
   /**
@@ -47,6 +49,9 @@ export function createVoiceAutoEnable(deps: VoiceAutoEnableDeps): VoiceAutoEnabl
   return {
     get pending() {
       return pending;
+    },
+    get armed() {
+      return mayTry;
     },
     userStarted() {
       run += 1;

@@ -82,6 +82,10 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     if (state === "error" && !controller.active && auto.sessionFailed(detail)) {
       state = "loading";
       detail = "connecting";
+    } else if (state === "error" && controller.active && auto.armed && last.state === "loading") {
+      // The daemon's message for a refusal comes just before the fatal state with its code
+      // (voice_error, then voice_state error): not shown (or read out) for the moment in between.
+      return;
     }
     for (const type of presenceFor(prevState, state)) {
       emitTo("widget", EV_PRESENCE, { type }).catch(() => {/* widget may not be up yet */});

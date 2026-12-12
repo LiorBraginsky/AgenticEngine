@@ -134,3 +134,37 @@ test("a spoken answer to a connector card (its result is in this turn's message)
   await provider.advance(undefined, { ...START, text: "yes" }, { threadId: "th" });
   expect(seen.map((s) => s.untrustedSeen)).toEqual([true]);
 });
+
+// ── A typed "close" ends the turn with the close reason (spec voice-end-conversation, "Typed turns") ──
+
+/** Engine tools as two planes would act: `close` marks the turn, `agent` starts something, `web` brings outside text. */
+function closingPort(): EngineToolPort {
+  return {
+    tools: () => ["close", "agent", "web"].map((name) => ({ name, description: "d", inputSchema: { type: "object" } })),
+    handles: (n) => n === "close" || n === "agent" || n === "web",
+    call: async (name, _input, turn: EngineToolTurn) => {
+      if (name === "web") return { content: "outside text", untrusted: true };
+      turn.used.add(name);
+      if (name === "close") turn.closeWindow = true;
+      return { content: '{"ok":true}' };
+    },
+  };
+}
+
+async function endReasonAfter(...firstRound: ModelEvent[]): Promise<string | undefined> {
+  const { client } = scriptedModel([[...firstRound, DONE("tool_use")], [TEXT("Bye!"), DONE("end")]]);
+  const r = await createLlmAgentProvider({ id: "llm", model: client, engineToolPort: closingPort() }).advance(undefined, START);
+  const end = r.outbound.find((e) => e.type === "session_end");
+  return end?.type === "session_end" ? end.reason : undefined;
+}
+
+test("a turn that asked to close ends with closed_by_request; the goodbye is still shown", async () => {
+  expect(await endReasonAfter(CALL("c1", "close", {}))).toBe("closed_by_request");
+  expect(await endReasonAfter(CALL("a1", "agent", {}))).toBe("completed");
+});
+
+test("the window stays when the turn also started something or read outside text, in either order", async () => {
+  expect(await endReasonAfter(CALL("c1", "close", {}), CALL("a1", "agent", {}))).toBe("completed");
+  expect(await endReasonAfter(CALL("a1", "agent", {}), CALL("c1", "close", {}))).toBe("completed");
+  expect(await endReasonAfter(CALL("c1", "close", {}), CALL("w1", "web", {}))).toBe("completed");
+});

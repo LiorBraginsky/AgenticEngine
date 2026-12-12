@@ -26,6 +26,9 @@ const rounds: ModelEvent[][] = [
   // The spoken "ok, that's all, thanks": the brain ends the conversation and says goodbye.
   [{ type: "tool_call", call: { id: "e1", name: "end_conversation", input: {} } }, DONE("tool_use")],
   [{ type: "text", delta: GOODBYE }, DONE("end")],
+  // Typed "you can close now": the same tool; the turn ends with the close reason.
+  [{ type: "tool_call", call: { id: "e2", name: "end_conversation", input: {} } }, DONE("tool_use")],
+  [{ type: "text", delta: "Closing. Bye!" }, DONE("end")],
 ];
 const brainModel: ModelClient = {
   ref: { provider: "fake", model: "m" },
@@ -139,6 +142,17 @@ test("'ok, that's all, thanks' by voice: the brain calls end_conversation, the g
   voice.ws.send(JSON.stringify({ type: "voice_stop" })); // the overlay's stop after playback
   await find("voice_state", (m) => m.state === "idle");
   expect(messages().filter((m) => m.type === "user_turn").length).toBe(turnsBefore);
+
+  // The spoken turn ended through voice_end: its session_end stays "completed".
+  const ends = (): Array<{ type: string; reason?: string }> =>
+    session.frames.map((f) => JSON.parse(f) as { type: string; reason?: string }).filter((m) => m.type === "session_end");
+  expect(ends().map((m) => m.reason)).toEqual(["completed", "completed"]);
+
+  // Typed "you can close now" (voice is off by now): the turn ends with the close reason.
+  session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "you can close now", client_session_id: "typed-close" }));
+  await until(() => (ends().length === 3 ? true : undefined), "typed close turn end");
+  expect(session.frames.some((f) => f.includes("Closing. Bye!"))).toBe(true); // the goodbye is still shown
+  expect(ends()[2]!.reason).toBe("closed_by_request");
 
   voice.ws.close();
   session.ws.close();

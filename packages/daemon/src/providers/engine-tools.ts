@@ -7,6 +7,13 @@ import type { ModelClient, ModelToolDef } from "../models/types.js";
 /** Extra tool rounds a turn may spend on engine tools (Claude Code status + start, project tools, rituals tools). */
 export const ENGINE_CALLS_MAX_PER_TURN = 4;
 
+/**
+ * `session_end.reason` of a turn the user asked to close Engine's window on (spec
+ * voice-end-conversation, "Typed turns"). An open string of the frozen envelope: an overlay that
+ * does not know it treats the turn as completed.
+ */
+export const SESSION_END_CLOSED_BY_REQUEST = "closed_by_request";
+
 /** Per-turn state shared by the engine tools of one brain turn. */
 export interface EngineToolTurn {
   /** The brain model of this turn (tools that need a follow-up model call reuse it). */
@@ -22,6 +29,8 @@ export interface EngineToolTurn {
   clientSessionId?: string;
   /** The durable thread of this turn (rituals bind a started run to one thread). */
   threadId?: string;
+  /** end_conversation on a turn with no voice turn to end: the overlay closes its window after the reply. */
+  closeWindow?: boolean;
 }
 
 export interface EngineToolResult {

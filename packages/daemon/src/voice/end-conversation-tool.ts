@@ -1,11 +1,11 @@
 /**
- * `end_conversation`: the brain ends a voice conversation when the user asks to (spec
+ * `end_conversation`: the brain ends the conversation when the user asks to (spec
  * voice-end-conversation). "Ok, that's all, thanks", "close", "bye" mean it in any language and
  * in mixed speech, so the model decides, not a list of words per language (Lior: no per-language
- * rules). The tool only marks the session; the reply the model writes after it (a short goodbye)
- * is still said, then the daemon sends `voice_end` and the overlay hides the pill.
- *
- * Declared only while a voice session can speak, so typed turns never see it.
+ * rules). The tool only marks the turn; the reply the model writes after it (a short goodbye) is
+ * still said or shown. A spoken turn: the daemon then sends `voice_end` and the overlay hides the
+ * pill. Any other turn: it ends with `session_end {reason: "closed_by_request"}` and the overlay
+ * hides its window if it sent that turn as typed text.
  */
 import { z } from "zod";
 import type { ModelToolDef } from "../models/types.js";
@@ -16,9 +16,9 @@ export const END_CONVERSATION_TOOL = "end_conversation";
 const TOOL: ModelToolDef = {
   name: END_CONVERSATION_TOOL,
   description:
-    "End the voice conversation: after your reply is spoken, Engine stops listening and its voice window closes. " +
-    "Call it when the user clearly wants to finish talking now, in any language: they say goodbye, that is all, thanks that's it, close, stop listening, go to sleep. " +
-    "Do NOT call it when the user only wants you to stop or shorten the current answer, to cancel a task, or says thanks and goes on. " +
+    "End the conversation and close Engine's window: after your reply, Engine's window closes, and in a voice conversation it stops listening. " +
+    "Call it when the user clearly wants to finish now or asks you to close, typed or spoken, in any language: they say goodbye, that is all, thanks that's it, close, you can close, stop listening, go to sleep. " +
+    "Do NOT call it when the user only wants you to stop or shorten the current answer, to cancel a task, to close something else (a file, an app, a tab), or says thanks and goes on. " +
     "After calling it, reply with a very short goodbye in the user's language (a few words), nothing else.",
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
 };
@@ -36,7 +36,7 @@ export class EndConversationTool implements EngineToolPort {
   constructor(private readonly voice: EndConversationVoice) {}
 
   tools(): ModelToolDef[] {
-    return this.voice.canSpeak ? [TOOL] : [];
+    return [TOOL];
   }
 
   handles(name: string): boolean {
@@ -55,11 +55,19 @@ export class EndConversationTool implements EngineToolPort {
     }
     if (!NoInput.safeParse(input ?? {}).success) return result(false, "This tool takes no arguments.");
     if (turn.used.has(END_CONVERSATION_TOOL)) return result(true, "Already ending. Say a very short goodbye.");
-    if (turn.clientSessionId === undefined || !this.voice.endAfterReply(turn.clientSessionId)) {
-      return result(false, "No voice conversation is waiting for this reply, so nothing was closed. Answer normally.");
+    if (this.voice.canSpeak) {
+      if (turn.clientSessionId !== undefined && this.voice.endAfterReply(turn.clientSessionId)) {
+        turn.used.add(END_CONVERSATION_TOOL);
+        return result(true, "The voice conversation ends after your reply. Say a very short goodbye in the user's language, nothing else.");
+      }
+      // A voice conversation is on and this turn is not its spoken turn (typed, or retracted):
+      // the overlay hides nothing during voice, so a promise to close would be a lie.
+      return result(false, "A voice conversation is on and this message was not spoken in it, so nothing was closed. Tell the user to say it aloud or press the voice hotkey to end it.");
     }
+    // No voice conversation: a typed turn. The window closes after the reply.
     turn.used.add(END_CONVERSATION_TOOL);
-    return result(true, "The voice conversation ends after your reply. Say a very short goodbye in the user's language, nothing else.");
+    turn.closeWindow = true;
+    return result(true, "Engine's window closes after your reply. Say a very short goodbye in the user's language, nothing else.");
   }
 }
 

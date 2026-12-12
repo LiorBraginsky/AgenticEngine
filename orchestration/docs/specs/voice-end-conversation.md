@@ -64,3 +64,39 @@ ends it. The overlay and daemon ship in one .app, so this mix only happens in de
 
 Whether the real models call the tool reliably on "ок, все, дякую" / "закрийся" / mixed speech
 and not on "stop" mid-answer; that the goodbye is heard fully before the pill hides on macOS.
+
+## Typed turns close the window too (2026-12-12, accepted-by-agent)
+
+Problem (Lior, live test 2026-12-12): typed "можеш зачинитися" gets "I can't close the window
+myself". Closing works only by voice.
+
+- **Same tool, same decision by the model.** `end_conversation` is declared on every turn that has
+  engine tools, not only while a voice session can speak. Its description says it ends the
+  conversation and closes Engine's window.
+- **Daemon.** A call first tries the voice path above (a live `turn_link` for this
+  `client_session_id`). When no voice turn is linked, the tool marks the brain turn
+  (`EngineToolTurn.closeWindow`) and the provider ends that turn with
+  `session_end {reason: "closed_by_request"}` instead of `"completed"`. Still refused after
+  untrusted text in the turn, and once per turn. The reason stays `"completed"` when the turn
+  also left something to answer or watch: an app or approval card, another engine tool that
+  marked the turn (a started agent or ritual; opening a project does not), or outside text
+  read after the call (pre-mortem B1). While a voice conversation is on, a turn that is not
+  its spoken turn (typed, or retracted) gets a refusal instead: the overlay hides nothing
+  during voice, so the model must not promise a close; it tells the user to say it aloud or
+  use the voice hotkey.
+- **Overlay.** A turn it sent as typed text that ends with `closed_by_request` shows its reply
+  (the goodbye) as usual, then hides the palette and the answer card after 1.5 s. "Hide" is the
+  palette's Escape: the thread is kept, nothing is dismissed or distilled. The hide has its own
+  timer; a new request, a key press or click in the palette, a new conversation or summoning it again cancels it. Nothing is
+  hidden while a voice session is on (typed text during voice does not end voice; voice ends by
+  voice or its hotkey). A turn the overlay sent as spoken ignores the reason: its end belongs to
+  `voice_end` alone, so a retracted spoken turn whose brain still ran closes nothing (as before).
+- **Wire.** No change to `@agentic/protocol`: `SessionEndReason` is an open string by contract
+  (D1, "any other string degrades gracefully"). An overlay that does not know the reason treats
+  it as `completed` (no status card) and stays open. Test: the frozen parser accepts the frame.
+- **Runtime state shared (gate 2).** The daemon's reason on `session_end` ↔ the overlay's
+  per-turn `spoken` flag, `voiceRef.active` and its close timer (`closeScheduler`, `sessionToken`). Test of the real
+  path: real daemon, scripted brain calling the tool on a typed turn, real `ConnectionManager`
+  on the overlay side reading the reason (`typed-close.realio.test.ts`).
+- **Unproven (needs Lior live):** real models call the tool on typed "закрийся" and not on
+  "close the file"; the 1.5 s feels right.

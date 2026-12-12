@@ -184,7 +184,7 @@ open apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
 - The app starts the daemon on launch and stops it on Quit. If a daemon already listens on
   `:7777` (a `bun run dev` in a terminal), the app uses that one and starts none, so quit the dev
   daemon first when you want to test the bundled one.
-- Daemon output: `~/.agentic-engine/logs/daemon.log` (earlier runs: `daemon.log.1` is the previous one, up to `.5`). Every line starts with its UTC time.
+- Daemon output: `~/.agentic-engine/logs/daemon.log` (earlier runs: `daemon.log.1` is the previous one, up to `.5`). Every entry starts with its UTC time.
   `tail -f ~/.agentic-engine/logs/daemon.log` while testing.
 - The bundled daemon reads API keys from the Keychain only (no `.env`): `bun run --cwd
   packages/daemon keychain-set` once. The first read may show a Keychain prompt: "Always Allow".

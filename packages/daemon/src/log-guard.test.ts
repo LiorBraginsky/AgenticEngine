@@ -584,6 +584,36 @@ describe("LogCap", () => {
     expect(readFileSync(file, "utf8")).toBe("new run\n");
   });
 
+  test("a folder at a kept name does not cost the kept copy", () => {
+    const file = join(tmp(), "daemon.log");
+    mkdirSync(`${file}.4`);
+    writeFileSync(`${file}.1`, "prev");
+    writeFileSync(file, "y".repeat(50));
+    new LogCap(file, { maxBytes: 40, checkEveryBytes: 1 }).wrote(1);
+    expect(readFileSync(`${file}.1`, "utf8")).toBe("y".repeat(50));
+    expect(readFileSync(`${file}.2`, "utf8")).toBe("prev");
+    expect(existsSync(`${file}.4`)).toBe(false);
+  });
+
+  test("the newest part there is stays even over the budget, whatever its number", () => {
+    const file = join(tmp(), "daemon.log");
+    writeFileSync(file, "new run\n");
+    writeFileSync(`${file}.2`, "o".repeat(2000));
+    writeFileSync(`${file}.3`, "o".repeat(10));
+    new LogCap(file, { maxBytes: 10_000, checkEveryBytes: 1, maxKeptBytes: 1000 }).wrote(1);
+    expect(size(`${file}.2`)).toBe(2000);
+    expect(existsSync(`${file}.3`)).toBe(false);
+  });
+
+  test("by default a part cut at the cap leaves the earlier runs in place (budget: twice the cap)", () => {
+    const file = join(tmp(), "daemon.log");
+    for (let n = 1; n <= 4; n++) writeFileSync(`${file}.${n}`, `run ${n}`);
+    writeFileSync(file, "y".repeat(101));
+    new LogCap(file, { maxBytes: 100, checkEveryBytes: 1 }).wrote(1);
+    expect(size(`${file}.1`)).toBe(101);
+    for (let n = 2; n <= 5; n++) expect(readFileSync(`${file}.${n}`, "utf8")).toBe(`run ${n - 1}`);
+  });
+
   test("a link among the kept parts is removed, never followed or kept", () => {
     const d = tmp();
     const file = join(d, "daemon.log");

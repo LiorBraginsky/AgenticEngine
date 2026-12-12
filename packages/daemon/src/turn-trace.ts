@@ -19,8 +19,9 @@ export type TraceEntry =
   | { kind: "heard"; stt: string; lang: string }
   /**
    * The brain (or Claude Code) answered a turn. `model` is null for the offline test agent.
-   * `calls`: model calls the turn made (each tool round is one), so the entries add up to the
-   * `[model-cost]` lines of the brain in daemon.log; absent when the agent does not count.
+   * `calls`: model calls the brain loop made for this turn (each tool round is one); absent
+   * when the agent does not count. Not in it: calls outside the turn (memory, ritual prep, a
+   * Claude Code report's summary). Every call of every role has its own `[model-cost]` line.
    */
   | { kind: "answered"; agent: string; model: string | null; ok: boolean; ms: number; calls?: number; error?: string }
   /** A spoken turn went to Claude Code (its answer is spoken by Claude Code's own channel). */

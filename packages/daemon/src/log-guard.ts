@@ -346,7 +346,7 @@ export function redact(text: string, maxChars: number = MAX_LINE_CHARS, after?: 
   return alone.slice(0, same) + CUT_MARK;
 }
 
-/** 10 MB of daemon.log, plus at most the same again in kept parts (daemon.log.1 … .5). */
+/** 10 MB of daemon.log, plus at most twice that in kept parts (daemon.log.1 … .5). */
 export const DEFAULT_MAX_LOG_BYTES = 10 * 1024 * 1024;
 const CHECK_EVERY_BYTES = 64 * 1024;
 /**
@@ -361,10 +361,11 @@ export const KEPT_LOGS = 5;
  * `<file>.1` (owner-only), the parts kept before move up one number, and the file is emptied
  * in place. Safe only when the open handle is in append mode (the caller guarantees it).
  *
- * The kept parts share one size budget (`maxKeptBytes`, default `maxBytes`): from the newest
- * on, a part that no longer fits is removed with everything older. The newest part always
- * stays, so the disk use is the same as with a single kept part: about twice the cap. The
- * budget is also applied at the first write of a run (the shell has just added a part).
+ * The kept parts share one size budget (`maxKeptBytes`, default twice `maxBytes`): from the
+ * newest on, a part that no longer fits is removed with everything older; the newest part
+ * there is always stays. So a part cut at the cap leaves room for the runs before it, and the
+ * disk use is at most about three times the cap (30 MB by default). The budget is also applied
+ * at the first write of a run (the shell has just added a part).
  */
 export class LogCap {
   private pending: number;
@@ -379,7 +380,7 @@ export class LogCap {
   constructor(private readonly file: string, opts: { maxBytes?: number; maxKeptBytes?: number; checkEveryBytes?: number; fd?: number } = {}) {
     this.fd = opts.fd;
     this.maxBytes = opts.maxBytes ?? DEFAULT_MAX_LOG_BYTES;
-    this.maxKeptBytes = opts.maxKeptBytes ?? this.maxBytes;
+    this.maxKeptBytes = opts.maxKeptBytes ?? 2 * this.maxBytes;
     this.checkEvery = opts.checkEveryBytes ?? Math.min(CHECK_EVERY_BYTES, this.maxBytes);
     this.pending = this.checkEvery; // the first write checks: a restart may inherit a large file
   }
@@ -404,6 +405,7 @@ export class LogCap {
       try {
         this.moveKeptPartsUp();
         // Exclusive create: <file>.1 was just moved away or removed, so a link there is never written through.
+        rmSync(`${this.file}.1`, { force: true, recursive: true }); // still there only when the move failed
         copyFileSync(this.file, `${this.file}.1`, constants.COPYFILE_EXCL);
         chmodSync(`${this.file}.1`, 0o600);
       } catch {
@@ -419,21 +421,25 @@ export class LogCap {
     }
   }
 
-  /** <file>.1 → .2 … .4 → .5; the oldest is removed. Only plain files move: anything else at a numbered name is removed. */
+  /** <file>.1 → .2 … .4 → .5; the oldest is removed. Only plain files move: anything else at a numbered name (a link, a folder) is removed, never followed. */
   private moveKeptPartsUp(): void {
-    rmSync(`${this.file}.${KEPT_LOGS}`, { force: true });
-    for (let n = KEPT_LOGS - 1; n >= 1; n--) {
+    for (let n = KEPT_LOGS; n >= 1; n--) {
       const from = `${this.file}.${n}`;
-      const st = lstatSync(from, { throwIfNoEntry: false });
-      if (!st) continue;
-      if (st.isFile()) renameSync(from, `${this.file}.${n + 1}`);
-      else rmSync(from, { force: true }); // a link is removed itself, never followed
+      try {
+        const st = lstatSync(from, { throwIfNoEntry: false });
+        if (!st) continue;
+        if (n < KEPT_LOGS && st.isFile()) renameSync(from, `${this.file}.${n + 1}`);
+        else rmSync(from, { force: true, recursive: true });
+      } catch {
+        // one name that cannot be moved or removed does not stop the others
+      }
     }
   }
 
-  /** From the newest part on: the first part that no longer fits the budget goes, with everything older. The newest always stays. */
+  /** From the newest part on: the first part that no longer fits the budget goes, with everything older. The newest part there is always stays. */
   private dropPartsOverBudget(): void {
     let total = 0;
+    let seen = 0;
     let over = false;
     for (let n = 1; n <= KEPT_LOGS; n++) {
       const part = `${this.file}.${n}`;
@@ -442,10 +448,10 @@ export class LogCap {
         if (!st) continue;
         if (st.isFile() && !over) {
           total += st.size;
-          if (n === 1 || total <= this.maxKeptBytes) continue;
+          if (seen++ === 0 || total <= this.maxKeptBytes) continue;
+          over = true;
         }
-        if (st.isFile()) over = true;
-        rmSync(part, { force: true });
+        rmSync(part, { force: true, recursive: true });
       } catch {
         // one part that cannot be read or removed does not stop the others
       }

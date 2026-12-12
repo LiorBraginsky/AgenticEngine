@@ -183,7 +183,7 @@ fn sidecar_binary() -> Option<PathBuf> {
 
 /// Earlier logs kept next to the live one: `daemon.log.1` (the previous run) … `daemon.log.5`.
 /// The daemon keeps the same number when it cuts its own log (log-guard.ts KEPT_LOGS) and holds
-/// them all to one size budget, so five runs can be read back without more disk than before.
+/// them all to one size budget (20 MB), so five runs can be read back at a bounded disk cost.
 const KEPT_LOGS: u32 = 5;
 
 /// Open `<dataDir>/logs/daemon.log` fresh. The previous run's log becomes `daemon.log.1` and the

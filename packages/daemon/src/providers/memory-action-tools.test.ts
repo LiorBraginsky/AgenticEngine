@@ -105,3 +105,9 @@ test("hybrid-05: serializeToolResult leaves non-search results byte-unchanged", 
   const forget: MemoryActionResult = { ok: true, action: "forget", factId: "f1", message: "Forgotten." };
   expect(serializeToolResult(forget)).toBe(JSON.stringify(forget));
 });
+
+test("memory_remember description: unclear or misheard speech is not saved, the model asks first (live test 2026-12-12)", () => {
+  const d = MEMORY_ACTION_TOOLS.memory_remember.description.toLowerCase();
+  expect(d).toContain("misheard");
+  expect(d).toContain("do not save it");
+});

@@ -356,6 +356,12 @@ describe("delta distill contract (v2-03 incremental)", () => {
   });
 
   // ── T-D10: SMART_DELTA_SYSTEM_PROMPT exported and contains required instructions ─
+  test("SMART_DELTA_SYSTEM_PROMPT: a misheard or not-understood user line is not a fact source (live test 2026-12-12)", () => {
+    expect(SMART_DELTA_SYSTEM_PROMPT).toContain("speech recognition mishears");
+    expect(SMART_DELTA_SYSTEM_PROMPT).toContain("the ASSISTANT's reply shows it did not understand");
+    expect(SMART_DELTA_SYSTEM_PROMPT).toContain("When in doubt, record nothing");
+  });
+
   test("SMART_DELTA_SYSTEM_PROMPT is exported and contains the key delta instructions", () => {
     expect(typeof SMART_DELTA_SYSTEM_PROMPT).toBe("string");
     expect(SMART_DELTA_SYSTEM_PROMPT.length).toBeGreaterThan(0);

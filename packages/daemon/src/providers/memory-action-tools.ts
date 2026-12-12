@@ -59,7 +59,9 @@ export const MEMORY_ACTION_TOOLS = {
       "`fact` is the note text, written in the same language the user used in this turn. To CHANGE a fact already " +
       "shown this turn (the user stated a different value for it), set `replaces_ordinal` " +
       "to its number and `expected_text` to its current text (without the leading number) " +
-      "— do NOT emit a near-duplicate. Omit both to add a brand-new fact.",
+      "— do NOT emit a near-duplicate. Omit both to add a brand-new fact. " +
+      "The user's message may be a speech transcript with misheard words: save only what is clear and makes sense. " +
+      "If a word or the whole phrase is unclear or may be misrecognized, do NOT save it; ask the user to say it again first.",
     input_schema: {
       type: "object",
       properties: {

@@ -121,7 +121,7 @@ Rules:
 - op:"replace" ONLY when the USER has stated something in THIS new tail that genuinely contradicts a candidate — copy its ordinal into "targetOrdinal" AND its exact text into "expectedTargetText". If the USER has stated something in THIS new tail that genuinely contradicts a candidate, use "replace". Otherwise, do NOT touch the candidate.
 - op:"append" to add a same-kind item to an existing candidate — copy its ordinal into "targetOrdinal".
 - op:"new" for all other facts not contradicting any shown candidate.
-- When uncertain, prefer "new" or "append". NEVER use "replace" speculatively — it is destructive.
+- When unsure WHICH op fits a clear statement, prefer "new" or "append". NEVER use "replace" speculatively — it is destructive.
 - Never emit a "global" scope. Never produce prose.
 - Return [] if nothing new is worth recording.`;
 

@@ -115,29 +115,31 @@ test("stampProvenance: show_color_picker tool_call returned as same reference (u
 // ─── C. The line shows only when the reply draws on a remembered fact ──────
 
 const FACTS = ["Користувач любить зелений чай", "Користувач працює в Києві"];
+const uses = (reply: string, facts: string[], ...conversation: string[]): boolean => replyUsesMemory(reply, { facts, conversation });
 
-test("replyUsesMemory: a reply that says words of a fact the conversation did not say", () => {
-  // two words of one fact
-  expect(replyUsesMemory("Ти любиш зелений чай.", { facts: FACTS, conversation: ["який чай я люблю?"] })).toBe(true);
-  // one long word
-  expect(replyUsesMemory("Your dog is Barnaby.", { facts: ["The user's dog is called Barnaby"], conversation: ["what is my dog's name?"] })).toBe(true);
+test("replyUsesMemory: the reply shares two words with a fact, one of them new to the conversation", () => {
+  expect(uses("Ти любиш зелений чай.", FACTS, "який чай я люблю?")).toBe(true);
+  expect(uses("You like green tea.", ["User likes green tea"], "what tea do I like?")).toBe(true);
+  expect(uses("Your name is Lior.", ["User's name is Lior"], "what is my name?")).toBe(true);
+  expect(uses("You live in Kyiv.", ["User lives in Kyiv"], "where do I live?")).toBe(true);
+  expect(uses("Тебе звати Ліор.", ["Користувача звати Ліор"], "як мене звати?")).toBe(true);
 });
 
-test("replyUsesMemory: small talk with facts injected is not memory use", () => {
-  expect(replyUsesMemory("У мене все добре, дякую. А в тебе як справи?", { facts: FACTS, conversation: ["як твої справи?"] })).toBe(false);
-  // one short word that a fact happens to share
-  expect(replyUsesMemory("It works fine.", { facts: ["The user works in Kyiv"], conversation: ["is the build ok?"] })).toBe(false);
+test("replyUsesMemory: small talk and one chance word are not memory use", () => {
+  expect(uses("У мене все добре, дякую. А в тебе як справи?", FACTS, "як твої справи?")).toBe(false);
+  expect(uses("It works fine.", ["The user works in Kyiv"], "is the build ok?")).toBe(false);
+  expect(uses("The answer is 42.", ["User prefers concise answers"], "what is six times seven?")).toBe(false);
+  expect(uses("The computer is restarting.", ["User works at a company called Acme"], "what is happening?")).toBe(false);
+  expect(uses("Користувачі можуть натиснути кнопку.", FACTS, "як це працює для людей?")).toBe(false);
 });
 
 test("replyUsesMemory: repeating what was said in this conversation is not memory use", () => {
-  const conversation = ["я зараз п'ю зелений чай", "Смачного!", "що я п'ю?"];
-  expect(replyUsesMemory("Ти п'єш зелений чай.", { facts: FACTS, conversation })).toBe(false);
+  expect(uses("Ти п'єш зелений чай.", FACTS, "я зараз п'ю зелений чай", "Смачного!", "що я п'ю?")).toBe(false);
 });
 
-test("replyUsesMemory: words most facts share do not count; no facts, no use", () => {
-  const facts = ["Customer likes tea", "Customer lives in Kyiv", "Customer has a dog"];
-  expect(replyUsesMemory("I am a customer support assistant.", { facts, conversation: ["who are you?"] })).toBe(false);
-  expect(replyUsesMemory("Anything.", { facts: [], conversation: [] })).toBe(false);
+test("replyUsesMemory: quiet when unsure — a one-word answer or a short name gets no line (known limit)", () => {
+  expect(uses("Your dog is Rex.", ["User has a dog named Rex"], "what is my dog's name?")).toBe(false);
+  expect(uses("Anything.", [])).toBe(false);
 });
 
 test("stampIfMemoryUsed: stamps a show_text that used memory, leaves the rest alone", () => {

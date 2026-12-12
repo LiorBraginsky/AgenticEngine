@@ -41,6 +41,7 @@ import { Database } from "bun:sqlite";
 import { MemoryStore } from "./store.js";
 import type { AgentProvider } from "../providers/provider.js";
 import { TokenStore } from "./token-store.js";
+import { REMEMBERED_LABEL } from "../providers/system-prompt.js";
 
 const ORIGIN = "tauri://localhost";
 
@@ -62,11 +63,12 @@ function makeFakeClient(replyText: () => string): FakeClient {
 }
 
 /** A reply that draws on the seeded fact, and one that does not (a fact is injected either way). */
+const SEEDED_FACT = "Paris is the capital of France.";
 const USES_FACT = "The capital of France is Paris.";
 const IGNORES_FACT = "All good here, thanks.";
 let mainReply = USES_FACT;
 
-/** Thread seeded BEFORE the daemon so retrieve() can inject its fact. */
+/** Thread seeded BEFORE the daemon: the user said the fact in it. */
 let sourceThreadId: string;
 
 beforeAll(async () => {
@@ -76,29 +78,13 @@ beforeAll(async () => {
   // never constructs a real LocalWasmEmbeddingProvider (ENOENT noise; CI never has the model).
   process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
 
-  // Seed: create a source thread and insert a cross-thread distilled fact into it
-  // so the DumbTailProvider's retrieve() returns ≥1 prior message on every new-thread
-  // session started against this daemon. No distillation cycle required.
+  // A thread whose own tail already holds the fact's words (scenario B).
   const seedStore = new MemoryStore({ dataDir });
   sourceThreadId = seedStore.createThread("source thread");
-  const [msgId] = seedStore.appendMessages(
+  seedStore.appendMessages(
     sourceThreadId,
-    [{ role: "user", content: "Paris is the capital of France." }],
+    [{ role: "user", content: SEEDED_FACT }],
     "seed-session",
-  );
-  // Insert the distilled fact directly — mirrors what distill() would produce.
-  seedStore.insertDistilledFacts(
-    [
-      {
-        fact: "Paris is the capital of France.",
-        provenance: msgId!,
-        scope: "cross-thread",
-        expiry: null,
-        confidence: 1.0,
-        authored_by: "machine",
-      },
-    ],
-    "dumb-tail@test",
   );
   seedStore.close();
 
@@ -111,7 +97,14 @@ beforeAll(async () => {
 
   const { startDaemon } = await import("../index.js");
   // Inject the fake Anthropic provider so the daemon emits show_text envelopes.
-  server = startDaemon(0, fakeProvider);
+  // Memory is pinned: every turn gets exactly the seeded fact and nothing is distilled between
+  // tests, so what is injected does not depend on test order or distill timing.
+  const pinnedMemory: import("./memory-provider.js").MemoryProvider = {
+    id: "pinned-for-provenance",
+    retrieve: async () => ({ messages: [{ role: "user", content: `${REMEMBERED_LABEL}${SEEDED_FACT}` }], injectedFactIds: ["seeded-fact"] }),
+    distill: async (_store, threadId) => ({ threadId, ops: [], candidateIds: [], distilledThroughMarker: 0, distilledThroughTurn: -1 }),
+  };
+  server = startDaemon(0, fakeProvider, pinnedMemory);
   PORT = server.port!;
   // chunk-02 step-3: read the per-install token minted by the daemon at boot.
   token = new TokenStore(dataDir).token();

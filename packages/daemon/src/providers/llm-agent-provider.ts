@@ -23,7 +23,7 @@ import type {
   SessionMessage,
 } from "./provider.js";
 import { composeSystemPrompt } from "./system-prompt.js";
-import { renderMemorySection, splitRemembered } from "./memory-block.js";
+import { renderMemorySection, splitRemembered, takeMemoryMarks } from "./memory-block.js";
 import type {
   MemoryActionPort,
   MemoryActionTurnContext,
@@ -502,6 +502,9 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       }
       tapText?.({ type: "done" });
 
+      // The "used memory" mark is for the daemon: it never reaches the user or the stored thread.
+      const marked = takeMemoryMarks(replyText, facts.length);
+      replyText = marked.text;
       // review FIX 4: never ship an empty show_text bubble.
       if (!replyText) replyText = EMPTY_REPLY_FALLBACK_TEXT;
 
@@ -521,7 +524,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         session_id,
         messages: [...messages, { role: "assistant", content: replyText }],
       };
-      return { ok: true, nextState, outbound: withoutEarlyAck(outbound), finalText: replyText };
+      return { ok: true, nextState, outbound: withoutEarlyAck(outbound), finalText: replyText, ...(marked.used ? { usedMemory: true } : {}) };
     },
   };
 }

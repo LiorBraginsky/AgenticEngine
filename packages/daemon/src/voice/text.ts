@@ -4,6 +4,7 @@
  * answer stays in the card).
  */
 import type { SpokenLang } from "@agentic/voice-wire";
+import { withoutMemoryMarks } from "../providers/memory-block.js";
 
 /**
  * Parakeet gives no language id, so a plain letter guess picks the reply voice in auto mode (same
@@ -40,7 +41,7 @@ export const MAX_SPOKEN_CHARS = 400;
 
 /** Strips markdown, code and URLs so TTS does not read symbols aloud. */
 export function speakableText(raw: string): string {
-  let t = raw;
+  let t = withoutMemoryMarks(raw); // the brain's "used memory" mark is never read aloud
   t = t.replace(/```[\s\S]*?(```|$)/g, " "); // fenced code blocks (also an unclosed one)
   t = t.replace(/`([^`\n]*)`/g, "$1"); // inline code: keep the words
   // Link and image targets have no spaces (an optional "title" aside), so a stray `](` can't

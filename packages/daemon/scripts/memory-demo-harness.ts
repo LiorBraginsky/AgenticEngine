@@ -897,11 +897,11 @@ try {
     // The A′ recall-usage report (above) is the real-mode evidence for STEP 2.
     console.log(`[demo-harness] STEP 2b (real mode informational): t1HadMemory=${t1HadMemory} t2HadMemory=${t2HadMemory} (LLM-fuzzy — hard assert is stub-only).`);
     // DoD-2 real-mode provenance evidence: the known-thread fix (v2-08 Part 1)
-    // stamps the provenance line when the reply draws on an injected fact (replyUsesMemory).
+    // stamps the provenance line in the reply when facts were injected on that turn.
     // The line is identified by the stable marker "used remembered context" (the
     // history.html URL was dropped in the provenance-affordance retarget — the line
-    // now teaches the tray path). A turn that repeats what the conversation already said
-    // carries no stamp. Informational only — real-mode is non-fatal.
+    // now teaches the tray path). Turn 1 (new thread) and turn 2 (known thread with
+    // injected facts) should both carry the stamp. Informational only — real-mode is non-fatal.
     const PROVENANCE_MARKER = "used remembered context";
     const t1HasProvenance = t1.reply.includes(PROVENANCE_MARKER);
     const t2HasProvenance = t2.reply.includes(PROVENANCE_MARKER);

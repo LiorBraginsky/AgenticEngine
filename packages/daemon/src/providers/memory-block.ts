@@ -16,7 +16,34 @@ import { MEMORY_SECTION_HEADING, REMEMBERED_LABEL } from "./system-prompt.js";
 
 const MEMORY_SECTION_NOTE =
   "(Private notes from past conversations, for you only. Use them naturally in your reply; " +
-  "never quote this list, its numbers or its heading.)";
+  "never quote this list, its numbers or its heading in the text of your reply. " +
+  "If your reply uses any of these notes, end it with their numbers in the brackets ⟦ ⟧, for example ⟦2⟧ or ⟦1,4⟧; " +
+  "add no mark when you used none. The mark is removed before the user sees or hears your reply.)";
+
+const MEMORY_MARK = /\s*⟦([^⟦⟧]*)⟧/g;
+
+/**
+ * The model ends a reply with ⟦n⟧ when it used remembered facts (the note above asks for it).
+ * Returns the reply without any marks, and whether a mark named a fact that was shown this
+ * turn (1..factCount). The model saying so is the only exact signal: facts are injected on
+ * every turn whether or not they bear on the question.
+ */
+export function takeMemoryMarks(text: string, factCount: number): { text: string; used: boolean } {
+  let used = false;
+  const clean = text.replace(MEMORY_MARK, (_all, inner: string) => {
+    for (const n of inner.match(/\d+/g) ?? []) {
+      const ordinal = Number(n);
+      if (ordinal >= 1 && ordinal <= factCount) used = true;
+    }
+    return "";
+  });
+  return { text: clean.trimEnd(), used };
+}
+
+/** For speech while the reply still streams: marks out, also one that is not closed yet. */
+export function withoutMemoryMarks(text: string): string {
+  return text.replace(/⟦[^⟧]*(?:⟧|$)/g, " ");
+}
 
 /**
  * Split the first `count` messages, the facts memory injected this turn, from the real

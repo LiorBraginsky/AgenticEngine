@@ -6,7 +6,7 @@ test("withRememberedIndex inserts the 1-based ordinal AFTER the label", () => {
   expect(withRememberedIndex(`${REMEMBERED_LABEL}blue`, 3)).toBe(`${REMEMBERED_LABEL}3. blue`);
 });
 
-test("withRememberedIndex output still starts with REMEMBERED_LABEL (splitRemembered still finds the fact)", () => {
+test("withRememberedIndex output still starts with REMEMBERED_LABEL (index.ts injectedMemory flag preserved)", () => {
   const out = withRememberedIndex(`${REMEMBERED_LABEL}blue`, 1);
   expect(out.startsWith(REMEMBERED_LABEL)).toBe(true);
 });

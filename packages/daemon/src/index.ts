@@ -34,9 +34,8 @@ import { Hatch } from "./memory/hatch.js";
 import { MemoryActionPort } from "./memory/memory-action-port.js";
 import { handleMemoryHttp } from "./memory/http-routes.js";
 import { TokenStore } from "./memory/token-store.js";
-import { stampIfMemoryUsed, type MemoryUse } from "./memory/provenance-stamp.js";
+import { stampProvenance } from "./memory/provenance-stamp.js";
 import { memDebug, previewStr } from "./memory/debug-log.js";
-import { splitRemembered } from "./providers/memory-block.js";
 import { ConnectorStore } from "./connectors/store.js";
 import { ConnectorManager } from "./connectors/manager.js";
 import { createKeychainConnectorSecrets } from "./connectors/secrets.js";
@@ -161,10 +160,10 @@ type SocketData = {
 function send(
   ws: { send(data: string): number },
   msg: Envelope,
-  memoryUse?: MemoryUse,
+  usedMemory = false,
 ): void {
-  // A show_text reply that drew on a remembered fact gets the provenance line.
-  const out = stampIfMemoryUsed(msg, memoryUse);
+  // A show_text reply that the model marked as drawing on a remembered fact gets the provenance line.
+  const out = usedMemory ? stampProvenance(msg) : msg;
   // Outbound is validated against the frozen contract too (defence in depth).
   const check = parseEnvelope(out);
   if (check.kind !== "ok") {
@@ -580,10 +579,6 @@ export function startDaemon(
         let turnThreadId: string | undefined;
         let priorState: ProviderSessionState | undefined;
         let hydratedCount = 0;
-        // What this turn was given from memory, when ≥1 cross-thread [remembered] fact was
-        // injected (new-thread OR known-thread branch): decides the provenance line on the reply.
-        // Set per message invocation, so it cannot leak across turns on a persistent socket.
-        let memoryUse: MemoryUse | undefined;
         if (inbound.type === "session_start") {
           const begin = await lifecycle.beginTurn(inbound);
           turnThreadId = begin.threadId;
@@ -625,12 +620,6 @@ export function startDaemon(
           }
 
           hydratedCount = priorMessages.length;
-          // The injected facts apart from the thread's own hydrated tail (same split the
-          // provider makes for the system prompt).
-          const split = splitRemembered(priorMessages, begin.injectedFactIds.length, memoryActionSlice !== undefined);
-          if (split.facts.length > 0) {
-            memoryUse = { facts: split.facts, conversation: [inbound.text ?? "", ...split.conversation.map((m) => m.content)] };
-          }
           // Hydrate the thread tail into the messages[] seam (provider.ts:5).
           // phase:"done"/session_id:"" are don't-cares on start — every provider
           // reads only `.messages`; the mock adapter maps a session_start to a
@@ -731,7 +720,7 @@ export function startDaemon(
         } catch (err) {
           console.error("[daemon] post-turn bookkeeping failed:", err instanceof Error ? `${err.name}: ${err.message}` : "non-Error thrown");
         }
-        for (const out of result.outbound) send(ws, out, memoryUse);
+        for (const out of result.outbound) send(ws, out, result.ok && result.usedMemory === true);
       },
       async close(ws) {
         // thread-forget 2e (chunk-02 review MAJOR-1): FIRST statement, always. A message

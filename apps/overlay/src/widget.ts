@@ -35,12 +35,12 @@ import {
 } from "./presence/prefs.js";
 import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, parsePresenceLevel } from "./presence/events.js";
 import { createLevelDriver, rafClock } from "./presence/level.js";
-import { EV_OPEN_QUICK_SETUP, renderOnboarding, type OnboardingHandle } from "./onboarding/onboarding.js";
+import { EV_ONBOARDING_DONE, EV_OPEN_QUICK_SETUP, renderOnboarding, type OnboardingHandle } from "./onboarding/onboarding.js";
 import { EV_USAGE_CHOSEN, parseUsage } from "./onboarding/usage.js";
 import { languageFromLocale } from "./onboarding/language.js";
 import { loadSettings } from "./settings/api.js";
 import { backoffCeilingMs } from "./ws/backoff.js";
-import { DEFAULT_USAGE } from "./settings/types.js";
+import { DEFAULT_USAGE, type MainWay } from "./settings/types.js";
 import { OutboxItem, postCardEvent, type CardEvent, type CardEventResult, type ProactiveAction } from "./proactive/api.js";
 import { renderProactiveCard } from "./proactive/card.js";
 import { createEventQueue, teardownEffects } from "./proactive/order.js";
@@ -544,12 +544,10 @@ async function loadOnboardingSettings(): Promise<void> {
     if (currentMode !== "onboarding") return;
     if (r.kind === "unreachable") continue;
     if (r.kind !== "ok") return;
-    const { usage, hotkeys, voice } = r.view.settings;
-    // The stored main way and shortcuts; the Talk card notes when voice is off. The catalogue
-    // gives the language step its download size.
+    const { usage, hotkeys } = r.view.settings;
+    // The stored main way and shortcuts. The catalogue gives the language step its download size.
     onboarding?.setSettings({
       usage: parseUsage(usage) ?? DEFAULT_USAGE,
-      voiceOn: voice.enabled,
       voiceModels: r.view.catalog.voiceModels,
       ...(hotkeys ? { hotkeys } : {}),
     });
@@ -569,11 +567,17 @@ async function showOnboarding(): Promise<void> {
     // presencePref, not the card's copy: Settings may have changed it meanwhile.
     onDone: () => {
       if (currentMode !== "onboarding") return;
+      // Talk only when it was picked here: a stored Talk nobody touched (onboarding shown again)
+      // must not open the microphone on Skip; the command window opens instead.
+      const way: MainWay = onboarding?.result().usage === "voice" ? "voice" : "keyboard";
       completeOnboarding();
       currentMode = undefined;
       onboarding?.destroy();
       content.replaceChildren();
       void getCurrentWindow().hide();
+      // After the picks (same order in main): main opens the main way, so the first run does not
+      // end on an empty screen.
+      emitTo("main", EV_ONBOARDING_DONE, { way }).catch(() => {/* ignore */});
     },
     onRender: resizeToContent,
     // Store the language now, not at Start: the Engine downloads its voice models on save, so

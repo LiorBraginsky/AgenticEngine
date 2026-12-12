@@ -3,7 +3,8 @@
  * window). Stored in the Engine's settings as `usage` ("voice" | "keyboard"; the old "both" is
  * still read, see mainWayOf). The main way locks nothing: the shell binds the palette hotkey
  * always and the voice hotkey whenever voice is on (hotkeys.rs plan). The main shortcut opens the
- * main way, so changing it swaps the two shortcuts (swapHotkeys). Picking Talk turns voice on.
+ * main way, so changing it swaps the two shortcuts (swapHotkeys). Picking Talk turns voice on;
+ * so does using voice while it is off (voice/auto-enable.ts).
  *
  * Runtime state shared (gate 2): settings.usage, settings.hotkeys, settings.voice.enabled and
  * (preferred language, language.ts) settings.voice.stt / voice.tts.languages in the daemon, the
@@ -96,13 +97,28 @@ export function shortcutsFor(
   return fixPalette({ ...(from === to ? stored : swapHotkeys(stored)), ...edits });
 }
 
+/** Voice turned on, everything else as it was (the same object when it already is). */
+export function withVoiceOn(s: EngineSettings): EngineSettings {
+  return s.voice.enabled ? s : { ...s, voice: { ...s.voice, enabled: true } };
+}
+
 /**
- * Settings → Main way: the shortcuts follow the main way. Voice is left as it is (it has its own
- * switch there; Settings warns when Talk is main but voice is off).
+ * Settings → Main way: the shortcuts follow the main way, and Talk turns voice on (live test
+ * 2026-12-12: Talk with voice off left the main shortcut dead). Type leaves voice as it is.
  */
 export function withMainWay(s: EngineSettings, way: MainWay): EngineSettings {
   const stored = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
-  return { ...s, usage: way, hotkeys: shortcutsFor(stored, mainWayOf(s.usage), way) };
+  const next = { ...s, usage: way, hotkeys: shortcutsFor(stored, mainWayOf(s.usage), way) };
+  return way === "voice" ? withVoiceOn(next) : next;
+}
+
+/**
+ * Turn voice on in the Engine (the mic button or the Talk shortcut was used while it was off).
+ * True once the Engine has it on; the caller then lets the shell bind the Talk shortcut.
+ */
+export async function enableEngineVoice(api: SettingsApiDeps): Promise<boolean> {
+  const saved = await updateSettings(api, ({ settings }) => (settings.voice.enabled ? null : withVoiceOn(settings)));
+  return saved.kind === "ok" || saved.kind === "unchanged";
 }
 
 /** What onboarding hands to main: only what the user actually touched. */

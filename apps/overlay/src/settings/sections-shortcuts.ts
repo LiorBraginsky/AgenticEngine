@@ -5,7 +5,7 @@
  */
 import { formatAccelerator } from "../hotkeys/accelerator.js";
 import { attachRecorder, RECORDING_TEXT } from "../hotkeys/recorder.js";
-import { boundHotkeys, MAIN_WAY_LABELS, mainWayOf, parseMainWay, withMainWay } from "../onboarding/usage.js";
+import { boundHotkeys, MAIN_WAY_LABELS, mainWayOf, parseMainWay, withMainWay, withVoiceOn } from "../onboarding/usage.js";
 import { field, h, section, select } from "./dom.js";
 import { DEFAULT_HOTKEYS, MAIN_WAYS, type EngineSettings, type HotkeyId } from "./types.js";
 import type { Callbacks, UiState } from "./ui-types.js";
@@ -27,7 +27,11 @@ function recorder(id: HotkeyId, value: string, cb: Callbacks, problem: HTMLEleme
     allowBare: id === "voice",
     onStart: () => { problem.textContent = ""; },
     onInvalid: (reason) => { problem.textContent = reason; },
-    onRecorded: (acc) => cb.edit((d) => { d.hotkeys = { ...DEFAULT_HOTKEYS, ...d.hotkeys, [id]: acc }; }),
+    onRecorded: (acc) => cb.edit((d) => {
+      d.hotkeys = { ...DEFAULT_HOTKEYS, ...d.hotkeys, [id]: acc };
+      // A shortcut picked for Talk is meant to work: voice goes on with it.
+      if (id === "voice") Object.assign(d, withVoiceOn(d));
+    }),
   });
   return b;
 }
@@ -45,12 +49,13 @@ export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbac
     const u = parseMainWay(v);
     if (u !== undefined) cb.edit((d) => { Object.assign(d, withMainWay(d, u)); });
   });
-  // Talk with voice turned off later: the main shortcut is the voice one, so nothing answers it.
+  // Talk with voice turned off later (Voice tab): the main shortcut is the voice one, so nothing
+  // answers it. The Talk row below offers to turn voice back on.
   const dead = way === "voice" && !draft.voice.enabled;
   const useField = field(
     "Main way",
     main,
-    dead ? "Voice is off, so your main shortcut does nothing. Turn voice on (Voice tab) or pick Type." : "Your main shortcut opens it. Both ways always work.",
+    dead ? "Voice is off, so your main shortcut does nothing. Turn voice on below or pick Type." : "Your main shortcut opens it. Both ways always work.",
   );
   if (dead) useField.dataset["mainOff"] = "true";
   const rows = ROWS.map((row) => {
@@ -64,8 +69,13 @@ export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbac
         ? null
         : h("button", { className: "secondary", text: `Reset to ${formatAccelerator(DEFAULT_HOTKEYS[row.id])}`, attrs: { type: "button", "data-hotkey-reset": row.id } });
     reset?.addEventListener("click", () => cb.edit((d) => { d.hotkeys = { ...DEFAULT_HOTKEYS, ...d.hotkeys, [row.id]: DEFAULT_HOTKEYS[row.id] }; }));
-    const offText = inUse.includes(row.id) ? null : "Off while voice is off (Voice tab).";
-    const off = offText === null ? null : h("span", { className: "hint", text: offText, attrs: { "data-hotkey-off": row.id } });
+    // The Talk shortcut while voice is off: say so and offer the switch right here.
+    let off: HTMLElement | null = null;
+    if (!inUse.includes(row.id)) {
+      const on = h("button", { className: "secondary", text: "Turn voice on", attrs: { type: "button", "data-voice-on": row.id } });
+      on.addEventListener("click", () => cb.edit((d) => { Object.assign(d, withVoiceOn(d)); }));
+      off = h("span", { className: "row", attrs: { "data-hotkey-off": row.id } }, [h("span", { className: "hint", text: "Off while voice is off." }), on]);
+    }
     return h("div", { className: "hotkey-row" }, [
       field(row.label, h("span", { className: "row" }, [recorder(row.id, current[row.id], cb, problem), reset]), row.hint),
       off,

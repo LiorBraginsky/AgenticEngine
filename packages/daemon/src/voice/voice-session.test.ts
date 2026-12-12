@@ -263,6 +263,18 @@ describe("VoiceSession — reply language", () => {
     expect(t.out.filter((m) => m.type === "speak_started").length).toBe(1); // still one reply
   });
 
+  test("auto: words in another script do not switch the voice or the user's language", async () => {
+    const t = setup();
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await t.flush();
+    const reply = "Готово. Открыл pull request в GitHub. Что дальше?";
+    expect(await exchange(t, { text: "Сделай это", lang: "ru" }, reply)).toEqual(["ru", "ru", "ru"]);
+    // A whole sentence in English is read by the English voice; the conversation stays Russian.
+    expect(await exchange(t, { text: "Давай дальше", lang: "ru" }, "Done. Что дальше?")).toEqual(["en", "ru"]);
+    expect(t.session.spokenLang).toBe("ru");
+    expect(t.worker.sttPriors.at(-1)).toBe("ru");
+  });
+
   test("a fixed reply language keeps its voice whatever is heard or written", async () => {
     const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, replyLang: "uk" });
     t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));

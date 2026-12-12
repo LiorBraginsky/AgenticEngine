@@ -285,23 +285,25 @@ class DetectLangTest(unittest.TestCase):
 
 
 class LangForTextTest(unittest.TestCase):
-    """Same cases as the daemon's langForText tests (packages/daemon/src/voice/text.test.ts)."""
+    """Same cases as the daemon's sentenceLang tests (packages/daemon/src/voice/text.test.ts)."""
 
     def test_cases(self) -> None:
         sys.path.insert(0, str(HERE))
         import voice_worker
 
         f = voice_worker.lang_for_text
-        self.assertEqual(f("1 draft is ready.", "uk"), "en")
-        self.assertEqual(f("Пора спать", "ru"), "ru")
-        self.assertEqual(f("Подзвонити мамі", "en"), "uk")
-        self.assertEqual(f("Standup: обговорити план на день", "uk"), "uk")
-        self.assertEqual(f("Zoom 15:00", "uk"), "en")
+        self.assertEqual(f("Відкрив pull request у GitHub.", "uk"), "uk")  # mostly Latin letters, still Ukrainian
+        self.assertEqual(f("Открыл pull request в GitHub.", "ru"), "ru")
+        self.assertEqual(f("Done.", "ru"), "en")
+        self.assertEqual(f("Ось переклад.", "en"), "uk")
+        self.assertEqual(f("Это всё в GitHub.", "uk"), "ru")  # never locked to the conversation's language
+        self.assertEqual(f("The word «привіт» means hello.", "en"), "en")
         self.assertEqual(f("15:00", "uk"), "uk")
+        self.assertEqual(f("2×2", "uk"), "uk")  # a sign is not a letter
+        self.assertEqual(f("Пора спать", "ru"), "ru")
         self.assertEqual(f("Підготувати звіт", "ru"), "uk")
         self.assertEqual(f("Привет как дела", "ru"), "ru")  # no telling letter: the conversation's language
         self.assertEqual(f("Привет как дела", ""), "uk")  # no conversation yet: detect_lang
-        self.assertEqual(f("Это всё", "uk"), "ru")  # never locked to the conversation's language
 
 
 class _Events:

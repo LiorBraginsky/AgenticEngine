@@ -3,10 +3,13 @@
 Lane light, chosen by the agent (daemon voice session + voice worker; no overlay or wire change).
 
 - Reply language "auto": the voice follows the text of the reply, sentence by sentence
-  (`langForText`), with the conversation's current language (last turn heard or reply spoken) as
-  the tie-break. The first language heard no longer fixes the voice for the session. A fixed reply
+  (`sentenceLang`). The voice speaking so far stays while it can read some of the sentence, so
+  English words in a Ukrainian or Russian sentence do not switch it; a sentence wholly in another
+  script does. The first language heard no longer fixes the voice for the session. A fixed reply
   language is unchanged. The old test "both auto → the user's language" asserted the reported bug
   (English voice for a Ukrainian reply) and now asserts the reply's language.
+- The user's language (STT nudge, `spokenLang`) is the last turn heard; a reply in the same
+  script corrects it, a sentence in another script does not.
 - STT without language id (Parakeet) guesses with the same rule and tie-break (`lang_for_text`).
 - Each STT/TTS model is loaded and driven on one thread of its own. Cause of the qwen3-tts-ru
   `RuntimeError`, by reasoning and a reproduction of the MLX mechanism on Linux, not on the Mac:

@@ -184,20 +184,23 @@ def detect_lang(text: str, hint: str = "") -> str:
     return "en"
 
 
+_CYR = "[\\u0400-\\u052f]"
+_LAT = "[a-zA-Z\\u00c0-\\u00d6\\u00d8-\\u00f6\\u00f8-\\u024f]"
+
+
 def lang_for_text(text: str, prior: str) -> str:
-    """detect_lang with the conversation's language as the tie-break (the daemon's langForText):
-    text in the conversation's script keeps its language unless it has letters only the other
-    Cyrillic language uses; text mostly in the other script is guessed by its letters."""
+    """detect_lang with the conversation's language as the tie-break (the daemon's sentenceLang):
+    the conversation's language stays while the text has letters of its script (English words in
+    a Ukrainian phrase do not make it English), unless the text has letters only the other
+    Cyrillic language uses; text with nothing in that script is guessed by its letters."""
     if prior not in LANGS:
         return detect_lang(text)
-    cyr = len(re.findall("[\u0400-\u052f]", text))
-    lat = len(re.findall("[a-zA-Z\u00c0-\u024f]", text))
-    if cyr == 0 and lat == 0:
-        return prior
-    text_cyr = cyr > lat
-    if text_cyr == (prior != "en"):
-        return detect_lang(text) if text_cyr and re.search("[іїєґыэъё]", text.lower()) else prior
-    return detect_lang(text) if text_cyr else "en"
+    own, foreign = (_LAT, _CYR) if prior == "en" else (_CYR, _LAT)
+    if not re.search(own, text):
+        return detect_lang(text) if re.search(foreign, text) else prior
+    if prior != "en" and re.search("[іїєґыэъё]", text.lower()):
+        return detect_lang(re.sub(_LAT, "", text))
+    return prior
 
 
 # ---------------------------------------------------------------- protocol writer

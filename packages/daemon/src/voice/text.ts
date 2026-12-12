@@ -35,6 +35,23 @@ export function langForText(text: string, conversation: SpokenLang): SpokenLang 
   return textCyr ? detectLang(text) : "en";
 }
 
+/** True when `text` has letters in the script `lang` is written in (its voice can read some of it). */
+export function readableBy(text: string, lang: SpokenLang): boolean {
+  return (lang === "en" ? /\p{Script=Latin}/u : /\p{Script=Cyrillic}/u).test(text);
+}
+
+/**
+ * The voice for one sentence of a reply, given the voice speaking so far: it stays as long as it
+ * can read some of the sentence (words in the other script, like "pull request" in a Ukrainian
+ * sentence, do not switch the voice, however many), and the letter rule of langForText applies to
+ * the rest. A sentence with nothing in the voice's script goes to langForText as it is.
+ */
+export function sentenceLang(sentence: string, current: SpokenLang): SpokenLang {
+  if (!readableBy(sentence, current)) return langForText(sentence, current);
+  const foreign = current === "en" ? /\p{Script=Cyrillic}/gu : /\p{Script=Latin}/gu;
+  return langForText(sentence.replace(foreign, ""), current);
+}
+
 export const MAX_SPOKEN_SENTENCES = 3;
 export const MAX_SPOKEN_CHARS = 400;
 

@@ -185,7 +185,7 @@ test("changedSettingKeys names what changed and never a value or a name the user
   const next = {
     ...settings,
     hotkeys: { ...settings.hotkeys, voice: "Alt+J" },
-    endpoints: { "my-private-box": { baseUrl: "http://10.0.0.7:1234/v1" } },
+    endpoints: { "my-private-box": { baseUrl: "http://10.0.0.7:1234/v1", profile: "generic" } },
   } as EngineSettings;
   const names = changedSettingKeys(settings, next);
   expect(names).toEqual(["endpoints", "hotkeys.voice"]);

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { changedSettingKeys, parseIfMatch } from "./http-routes.js";
+import type { EngineSettings } from "./schema.js";
 import { SettingsStore } from "./store.js";
 
 let dataDir: string;
@@ -179,13 +180,13 @@ test("store: a refused write notifies no subscriber; an accepted one notifies on
 });
 
 test("changedSettingKeys names what changed and never a value or a name the user chose", async () => {
-  const { settings } = await get();
+  const settings = (await get()).settings as unknown as EngineSettings; // the test's View types only what it reads
   expect(changedSettingKeys(settings, settings)).toEqual([]);
   const next = {
     ...settings,
     hotkeys: { ...settings.hotkeys, voice: "Alt+J" },
     endpoints: { "my-private-box": { baseUrl: "http://10.0.0.7:1234/v1" } },
-  } as typeof settings;
+  } as EngineSettings;
   const names = changedSettingKeys(settings, next);
   expect(names).toEqual(["endpoints", "hotkeys.voice"]);
   expect(names.join(" ")).not.toContain("my-private-box");

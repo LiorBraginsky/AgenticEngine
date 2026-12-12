@@ -10,3 +10,8 @@
 - Unproven, needs Lior's demo: type "можеш зачинитися" in the palette: a short goodbye, then
   the window hides after about 1.5 s; "закрий файл" or "дякую" alone does not close it; by
   voice the pill still closes as before.
+- Also unproven (timer wiring in `main.ts` has no automated test): a click or a key in the
+  palette, or a new conversation, within 1.5 s keeps the window; a proactive card that appears
+  in that time stays; typed "close" while voice is on gets "say it aloud or use the voice
+  hotkey" and nothing closes. Known gap: while voice is still loading its models the model may
+  say the window closes and it stays open.

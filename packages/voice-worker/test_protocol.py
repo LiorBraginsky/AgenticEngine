@@ -284,6 +284,132 @@ class DetectLangTest(unittest.TestCase):
         self.assertEqual(d("Привет", hint="en"), "en")
 
 
+class LangForTextTest(unittest.TestCase):
+    """Same cases as the daemon's langForText tests (packages/daemon/src/voice/text.test.ts)."""
+
+    def test_cases(self) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker
+
+        f = voice_worker.lang_for_text
+        self.assertEqual(f("1 draft is ready.", "uk"), "en")
+        self.assertEqual(f("Пора спать", "ru"), "ru")
+        self.assertEqual(f("Подзвонити мамі", "en"), "uk")
+        self.assertEqual(f("Standup: обговорити план на день", "uk"), "uk")
+        self.assertEqual(f("Zoom 15:00", "uk"), "en")
+        self.assertEqual(f("15:00", "uk"), "uk")
+        self.assertEqual(f("Підготувати звіт", "ru"), "uk")
+        self.assertEqual(f("Привет как дела", "ru"), "ru")  # no telling letter: the conversation's language
+        self.assertEqual(f("Привет как дела", ""), "uk")  # no conversation yet: detect_lang
+        self.assertEqual(f("Это всё", "uk"), "ru")  # never locked to the conversation's language
+
+
+class _Events:
+    def __init__(self) -> None:
+        self.seen: list[dict[str, Any]] = []
+
+    def event(self, name: str, **kw: Any) -> None:
+        self.seen.append({"ev": name, **kw})
+
+
+class _Voice:
+    """A streaming voice like the MLX ones: it remembers which threads built and drove it."""
+
+    rate = 24000
+
+    def __init__(self, fail_after: int | None = None) -> None:
+        self.threads = {threading.get_ident()}
+        self.fail_after = fail_after
+        self.closed_on: int | None = None
+
+    def stream(self, text: str, lang: str) -> Any:
+        try:
+            for i in range(4):
+                self.threads.add(threading.get_ident())
+                if self.fail_after is not None and i >= self.fail_after:
+                    raise RuntimeError(f"There is no Stream(gpu, 0) in current thread. {text}")
+                yield [0.0] * 240
+        finally:
+            self.closed_on = threading.get_ident()
+
+
+class TtsStreamTest(unittest.TestCase):
+    """A voice is loaded and driven on one thread only, whichever threads ask for its chunks
+    (MLX fails with "There is no Stream(gpu, 0) in current thread" otherwise), and a voice that
+    breaks while speaking is replaced by `say` instead of leaving the reply silent."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker
+
+        cls.vw = voice_worker
+
+    def models(self, voice_ctor: Any, say: Any = None) -> Any:
+        vw = self.vw
+        real = vw.to_pcm24k  # needs numpy, which this test must not: silence of the same length
+        vw.to_pcm24k = lambda audio, rate: bytes(2 * len(audio))
+        self.addCleanup(setattr, vw, "to_pcm24k", real)
+        m = vw.RealModels()
+        engine = vw.Locked.build(voice_ctor)
+        m.tts_by_model["some-voice"] = engine
+        m.tts_by_lang = {"ru": engine, "en": engine}
+        m.tts_ids = {"ru": "some-voice", "en": "some-voice"}
+        if say is not None:
+            m.tts_by_model["macos-say"] = vw.Locked.build(say)
+        self.addCleanup(lambda: [e.pool.shutdown() for e in m.tts_by_model.values()])
+        return m
+
+    def test_every_chunk_of_a_stream_runs_on_the_models_thread(self) -> None:
+        m = self.models(_Voice)
+        voice = m.tts_by_lang["ru"].model
+        gen = m.tts("Привет.", "ru", _Events())
+        callers = []
+        # Like run_tts: each chunk is asked for from another thread.
+        for _ in range(3):
+            t = threading.Thread(target=lambda: callers.append((threading.get_ident(), next(gen))))
+            t.start()
+            t.join(DEADLINE_S)
+        closer = threading.Thread(target=gen.close)
+        closer.start()
+        closer.join(DEADLINE_S)
+        self.assertEqual(len(callers), 3)
+        self.assertEqual(len(voice.threads), 1)  # load, warm-up and every step: one thread
+        self.assertNotIn(next(iter(voice.threads)), [c[0] for c in callers] + [threading.get_ident()])
+        self.assertEqual(voice.closed_on, next(iter(voice.threads)))  # cleanup too
+
+    def test_a_voice_that_breaks_mid_stream_is_replaced_by_say(self) -> None:
+        m = self.models(lambda: _Voice(fail_after=1), say=_Voice)
+        out = _Events()
+        with self.assertLogs("voice-worker", level="ERROR") as logs:
+            chunks = list(m.tts("секретный текст", "ru", out))
+        self.assertEqual(len(chunks), 1 + 4)  # the start of the broken voice, then the whole sentence by say
+        say = m.tts_by_model["macos-say"]
+        self.assertIs(m.tts_by_lang["ru"], say)
+        self.assertIs(m.tts_by_lang["en"], say)  # every language that voice spoke
+        self.assertEqual(
+            [(e["ev"], e["model"], e["lang"], e["fallback"]) for e in out.seen],
+            [("warning", "some-voice", "ru", "macos-say"), ("warning", "some-voice", "en", "macos-say")],
+        )
+        # The exception's type only: its message can quote what is being said.
+        self.assertNotIn("секретный", "".join(logs.output) + json.dumps(out.seen, ensure_ascii=False))
+        self.assertEqual(len(list(m.tts("Ещё раз.", "ru", _Events()))), 4)  # say from now on, no new failure
+
+    def test_without_say_the_failure_is_reported(self) -> None:
+        m = self.models(lambda: _Voice(fail_after=0))
+        saved = self.vw.TTS_MODELS["macos-say"]
+
+        def no_say() -> Any:
+            raise RuntimeError("macOS `say` is not available")
+
+        self.vw.TTS_MODELS["macos-say"] = no_say
+        try:
+            with self.assertLogs("voice-worker", level="ERROR"), self.assertRaises(RuntimeError):
+                list(m.tts("Привет.", "ru", _Events()))
+        finally:
+            self.vw.TTS_MODELS["macos-say"] = saved
+
+
 class TtsFallbackRetryTest(unittest.TestCase):
     """A voice that fails to load speaks with `say` for now, but is tried again on the next load
     (e.g. once the user downloaded it), and is tried only once per load for all languages."""

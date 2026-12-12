@@ -19,8 +19,8 @@ export function detectLang(text: string): SpokenLang {
 }
 
 /**
- * The voice for a text that is not the conversation's own words (a ritual's name, a reminder):
- * the conversation's language, unless the text is mostly in the other script (Latin vs Cyrillic),
+ * The voice for a text (a sentence of a reply, a ritual's name, a reminder): the conversation's
+ * language, unless the text is mostly in the other script (Latin vs Cyrillic),
  * which that language's voice could not read. Same letter rule as detectLang; no letters → keep.
  */
 export function langForText(text: string, conversation: SpokenLang): SpokenLang {

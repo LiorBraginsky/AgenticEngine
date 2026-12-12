@@ -61,8 +61,10 @@ export type ProviderResult =
       finalText?: string;
       /** The model marked its reply as drawing on a remembered fact shown this turn (memory-block.ts). */
       usedMemory?: boolean;
+      /** Model calls this step made (a tool round is one call each); absent when the provider does not count. */
+      modelCalls?: number;
     }
-  | { ok: false; error: ProviderError; nextState: ProviderSessionState; outbound: Envelope[] };
+  | { ok: false; error: ProviderError; nextState: ProviderSessionState; outbound: Envelope[]; modelCalls?: number };
 
 /**
  * The swappable seam — THIN (no `kind` field). Auth is INTERNAL to the adapter

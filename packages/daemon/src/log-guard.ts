@@ -23,9 +23,14 @@
  * Size cap: the app shell opens daemon.log in append mode and says so with
  * AGENTIC_DAEMON_LOG_APPEND=1 (sidecar.rs). Only then can the file be cut in place while this
  * process holds it open: past the cap the content is copied to daemon.log.1 and the file is
- * truncated; the next line lands at offset 0.
+ * truncated; the next line lands at offset 0. Up to five earlier parts are kept (daemon.log.1
+ * is the newest), within one size budget (see `LogCap`).
+ *
+ * Time: with `stamp`, every entry starts with the time it was written (the real entry point
+ * passes UTC ISO time, the same clock as turns.log's `at`), so a line can be placed in the day
+ * and matched with a turn. An entry of several lines (a stack, an object) has it on its first line.
  */
-import { chmodSync, constants, copyFileSync, existsSync, fstatSync, ftruncateSync, lstatSync, rmSync, truncateSync } from "node:fs";
+import { chmodSync, constants, copyFileSync, existsSync, fstatSync, ftruncateSync, lstatSync, renameSync, rmSync, truncateSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { formatWithOptions } from "node:util";
@@ -341,27 +346,41 @@ export function redact(text: string, maxChars: number = MAX_LINE_CHARS, after?: 
   return alone.slice(0, same) + CUT_MARK;
 }
 
-/** 10 MB of daemon.log, plus the same again as daemon.log.1. */
+/** 10 MB of daemon.log, plus at most twice that in kept parts (daemon.log.1 … .5). */
 export const DEFAULT_MAX_LOG_BYTES = 10 * 1024 * 1024;
 const CHECK_EVERY_BYTES = 64 * 1024;
+/**
+ * How many earlier parts are kept next to the live log: <file>.1 (newest) … <file>.5. The app
+ * shell keeps the same number when it starts a run (sidecar.rs KEPT_LOGS): each start moves the
+ * previous run's log to .1, so the last five runs can be read, not only the last one.
+ */
+export const KEPT_LOGS = 5;
 
 /**
  * Cuts a log file this process appends to once it passes `maxBytes`: the content moves to
- * `<file>.1` (owner-only, replacing an older one, which early in a run is the previous run's
- * log) and the file is emptied in place. Safe only when the open handle is in append mode (the
- * caller guarantees it).
+ * `<file>.1` (owner-only), the parts kept before move up one number, and the file is emptied
+ * in place. Safe only when the open handle is in append mode (the caller guarantees it).
+ *
+ * The kept parts share one size budget (`maxKeptBytes`, default twice `maxBytes`): from the
+ * newest on, a part that no longer fits is removed with everything older; the newest part
+ * there is always stays. So a part cut at the cap leaves room for the runs before it, and the
+ * disk use is at most about three times the cap (30 MB by default). The budget is also applied
+ * at the first write of a run (the shell has just added a part).
  */
 export class LogCap {
   private pending: number;
   private readonly maxBytes: number;
+  private readonly maxKeptBytes: number;
   private readonly checkEvery: number;
+  private prunedAtStart = false;
 
   private readonly fd: number | undefined;
 
   /** `fd`: this process's open handle on `file`. When given, the cut empties that handle, and only while it still is `file`. */
-  constructor(private readonly file: string, opts: { maxBytes?: number; checkEveryBytes?: number; fd?: number } = {}) {
+  constructor(private readonly file: string, opts: { maxBytes?: number; maxKeptBytes?: number; checkEveryBytes?: number; fd?: number } = {}) {
     this.fd = opts.fd;
     this.maxBytes = opts.maxBytes ?? DEFAULT_MAX_LOG_BYTES;
+    this.maxKeptBytes = opts.maxKeptBytes ?? 2 * this.maxBytes;
     this.checkEvery = opts.checkEveryBytes ?? Math.min(CHECK_EVERY_BYTES, this.maxBytes);
     this.pending = this.checkEvery; // the first write checks: a restart may inherit a large file
   }
@@ -374,23 +393,68 @@ export class LogCap {
     try {
       // lstat: a link put where the log should be is left alone, never followed.
       const st = lstatSync(this.file, { throwIfNoEntry: false });
-      if (!st?.isFile() || st.size <= this.maxBytes) return;
+      if (!st?.isFile()) return;
       // With our open handle: nothing is copied or emptied unless the path still is that handle.
       if (this.fd !== undefined && !fdIsFile(this.fd, this.file)) return;
+      if (st.size <= this.maxBytes) {
+        if (!this.prunedAtStart) this.dropPartsOverBudget();
+        this.prunedAtStart = true;
+        return;
+      }
+      this.prunedAtStart = true;
       try {
-        // Remove first and create exclusively: a link at <file>.1 is replaced, not written through.
-        rmSync(`${this.file}.1`, { force: true });
+        this.moveKeptPartsUp();
+        // Exclusive create: <file>.1 was just moved away or removed, so a link there is never written through.
+        rmSync(`${this.file}.1`, { force: true, recursive: true }); // still there only when the move failed
         copyFileSync(this.file, `${this.file}.1`, constants.COPYFILE_EXCL);
         chmodSync(`${this.file}.1`, 0o600);
       } catch {
         // No room for the copy (a full disk): losing the kept part beats an uncapped log.
       }
+      this.dropPartsOverBudget();
       // Through the open handle when there is one: a link swapped in at the path after the
       // check above can then never be the thing that is emptied.
       if (this.fd === undefined) truncateSync(this.file, 0);
       else ftruncateSync(this.fd, 0);
     } catch {
       // The cap must never break logging; the next check tries again.
+    }
+  }
+
+  /** <file>.1 → .2 … .4 → .5; the oldest is removed. Only plain files move: anything else at a numbered name (a link, a folder) is removed, never followed. */
+  private moveKeptPartsUp(): void {
+    for (let n = KEPT_LOGS; n >= 1; n--) {
+      const from = `${this.file}.${n}`;
+      try {
+        const st = lstatSync(from, { throwIfNoEntry: false });
+        if (!st) continue;
+        if (n < KEPT_LOGS && st.isFile()) renameSync(from, `${this.file}.${n + 1}`);
+        else rmSync(from, { force: true, recursive: true });
+      } catch {
+        // one name that cannot be moved or removed does not stop the others
+      }
+    }
+  }
+
+  /** From the newest part on: the first part that no longer fits the budget goes, with everything older. The newest part there is always stays. */
+  private dropPartsOverBudget(): void {
+    let total = 0;
+    let seen = 0;
+    let over = false;
+    for (let n = 1; n <= KEPT_LOGS; n++) {
+      const part = `${this.file}.${n}`;
+      try {
+        const st = lstatSync(part, { throwIfNoEntry: false });
+        if (!st) continue;
+        if (st.isFile() && !over) {
+          total += st.size;
+          if (seen++ === 0 || total <= this.maxKeptBytes) continue;
+          over = true;
+        }
+        rmSync(part, { force: true, recursive: true });
+      } catch {
+        // one part that cannot be read or removed does not stop the others
+      }
     }
   }
 }
@@ -413,6 +477,15 @@ export function maxLogBytesFromEnv(raw: string | undefined): number | undefined 
   return n >= 64 * 1024 ? n : undefined;
 }
 
+function stamped(stamp: (() => string) | undefined, text: string): string {
+  if (!stamp) return text;
+  try {
+    return `${stamp()} ${text}`;
+  } catch {
+    return text;
+  }
+}
+
 type ConsoleMethod = "log" | "info" | "debug" | "warn" | "error" | "trace";
 const TO_STDOUT: readonly ConsoleMethod[] = ["log", "info", "debug"];
 const TO_STDERR: readonly ConsoleMethod[] = ["warn", "error", "trace"];
@@ -428,6 +501,8 @@ export interface LogGuardOpts {
    */
   onlyIfFd?: number;
   maxLogBytes?: number | undefined;
+  /** The text put in front of every entry (the time). A stamp that throws is left out. */
+  stamp?: () => string;
   /** Tests inject sinks; default: the console methods that were there before. */
   out?: (line: string) => void;
   err?: (line: string) => void;
@@ -437,7 +512,7 @@ export interface LogGuardOpts {
  * Route console.log/info/debug/warn/error/trace through `redact` (and the size cap). The
  * redacted line is printed by the console method that was there before, so flushing, ordering
  * and a failed write (full disk, closed pipe) behave exactly as without the guard. A line of
- * plain strings is byte-identical; objects and errors are printed in Node's `util.inspect`
+ * plain strings is byte-identical (after the time, when `stamp` is given); objects and errors are printed in Node's `util.inspect`
  * style instead of Bun's (same content, other quoting). Returns a function that restores the
  * original console methods.
  */
@@ -458,7 +533,8 @@ export function installLogGuard(opts: LogGuardOpts = {}): () => void {
       // maxStringLength: a long string inside an object is not cut by the formatter in the
       // middle of a secret; `redact` bounds the whole line instead.
       try {
-        const line = redact(formatWithOptions({ colors: false, depth: 4, maxStringLength: MAX_LINE_CHARS * 2 }, ...args));
+        const text = redact(formatWithOptions({ colors: false, depth: 4, maxStringLength: MAX_LINE_CHARS * 2 }, ...args));
+        const line = stamped(opts.stamp, text);
         sink(line);
         cap?.wrote(Buffer.byteLength(line) + 1);
       } catch {

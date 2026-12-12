@@ -184,7 +184,7 @@ open apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
 - The app starts the daemon on launch and stops it on Quit. If a daemon already listens on
   `:7777` (a `bun run dev` in a terminal), the app uses that one and starts none, so quit the dev
   daemon first when you want to test the bundled one.
-- Daemon output: `~/.agentic-engine/logs/daemon.log` (previous run: `daemon.log.1`).
+- Daemon output: `~/.agentic-engine/logs/daemon.log` (earlier runs: `daemon.log.1` is the previous one, up to `.5`). Every entry starts with its UTC time.
   `tail -f ~/.agentic-engine/logs/daemon.log` while testing.
 - The bundled daemon reads API keys from the Keychain only (no `.env`): `bun run --cwd
   packages/daemon keychain-set` once. The first read may show a Keychain prompt: "Always Allow".
@@ -206,7 +206,7 @@ and tests, `--no-app` smokes the daemon from source. It never touches `~/.agenti
 4. Tray → Quit. `lsof` is empty again.
 5. Crash case: open the app, `pkill -9 overlay`; within ~2 s `agentic-daemon` is gone too.
 6. Daemon crash: with the app open, `pkill -9 agentic-daemon`; within ~3 s a new one listens
-   (tray ○ then ●). Each restart keeps the crashed run's log as `daemon.log.1`. It gives up
+   (tray ○ then ●). Each restart keeps the crashed run's log as `daemon.log.1` (older ones move up to `.5`). It gives up
    after 5 failures in 2 minutes (the last one is in `daemon.log`). A daemon that exits cleanly
    (exit 0, e.g. `kill` without `-9`) is left stopped.
 7. Tray → Open at Login (off by default): checking it writes

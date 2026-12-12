@@ -679,6 +679,7 @@ export function startDaemon(
           model: providerModel.get(turnProvider) ?? null,
           ok: result.ok,
           ms: Date.now() - turnStarted,
+          ...(result.modelCalls !== undefined ? { calls: result.modelCalls } : {}),
           ...(result.ok ? {} : { error: result.error.kind }),
         });
         if (!result.ok) {
@@ -835,6 +836,7 @@ if (import.meta.main && Bun.argv.includes(APPROVE_SERVER_FLAG)) {
     appendMode: Bun.env.AGENTIC_DAEMON_LOG_APPEND === "1",
     onlyIfFd: 1,
     maxLogBytes: maxLogBytesFromEnv(Bun.env.AGENTIC_DAEMON_LOG_MAX_BYTES),
+    stamp: () => new Date().toISOString(),
   });
   installCrashHandlers();
   const settings = new SettingsStore(resolveDataDir());

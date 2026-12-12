@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFileSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _clearRegisteredSecrets, _setClockForTests, fdIsFile, installLogGuard, LogCap, MAX_LINE_CHARS, maxLogBytesFromEnv, redact, registerConnectorValue, registerSecret, REDACTED } from "./log-guard.js";
@@ -414,6 +414,23 @@ describe("redact: registered values", () => {
 });
 
 describe("installLogGuard", () => {
+  test("stamp: every entry starts with the time, on stdout and stderr alike", () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    restores.push(installLogGuard({ out: (l) => out.push(l), err: (l) => err.push(l), stamp: () => "2026-12-12T10:00:00.000Z" }));
+    console.log("[daemon] listening");
+    console.error("failed:", "Bearer abcdefgh12345678");
+    expect(out).toEqual(["2026-12-12T10:00:00.000Z [daemon] listening"]);
+    expect(err).toEqual(["2026-12-12T10:00:00.000Z failed: Bearer [redacted]"]);
+  });
+
+  test("stamp: a clock that throws never costs the line", () => {
+    const out: string[] = [];
+    restores.push(installLogGuard({ out: (l) => out.push(l), stamp: () => { throw new Error("no clock"); } }));
+    console.log("still here");
+    expect(out).toEqual(["still here"]);
+  });
+
   test("every console method is redacted, objects and errors included", () => {
     const out: string[] = [];
     const err: string[] = [];
@@ -525,6 +542,90 @@ describe("LogCap", () => {
     const kept = (prev + readFileSync(file, "utf8")).trimEnd().split("\n");
     expect(kept.at(-1)).toStartWith("line 029");
     for (let i = 1; i < kept.length; i++) expect(Number(kept[i]?.slice(5, 8))).toBe(Number(kept[i - 1]?.slice(5, 8)) + 1);
+  });
+
+  test("older kept parts move up one number; at most 5 are kept", () => {
+    const file = join(tmp(), "daemon.log");
+    for (let n = 1; n <= 5; n++) writeFileSync(`${file}.${n}`, `run ${n}`);
+    writeFileSync(file, "y".repeat(50));
+    new LogCap(file, { maxBytes: 40, checkEveryBytes: 1, maxKeptBytes: 10_000 }).wrote(1);
+    expect(readFileSync(`${file}.1`, "utf8")).toBe("y".repeat(50));
+    for (let n = 2; n <= 5; n++) expect(readFileSync(`${file}.${n}`, "utf8")).toBe(`run ${n - 1}`);
+    expect(existsSync(`${file}.6`)).toBe(false);
+    expect(size(file)).toBe(0);
+  });
+
+  test("kept parts stay within the size budget: the oldest go first, the newest always stays", () => {
+    const file = join(tmp(), "daemon.log");
+    writeFileSync(`${file}.1`, "a".repeat(300));
+    writeFileSync(`${file}.2`, "b".repeat(300));
+    writeFileSync(`${file}.3`, "c".repeat(300));
+    writeFileSync(file, "y".repeat(600));
+    // After the cut: .1 = 600 bytes, then 300 + 300 + 300. Budget 1000: .1 and .2 fit, .3 and .4 go.
+    new LogCap(file, { maxBytes: 500, checkEveryBytes: 1, maxKeptBytes: 1000 }).wrote(1);
+    expect(size(`${file}.1`)).toBe(600);
+    expect(readFileSync(`${file}.2`, "utf8")).toBe("a".repeat(300));
+    expect(existsSync(`${file}.3`)).toBe(false);
+    expect(existsSync(`${file}.4`)).toBe(false);
+    // A newest part larger than the whole budget is still kept.
+    writeFileSync(file, "z".repeat(5000));
+    new LogCap(file, { maxBytes: 500, checkEveryBytes: 1, maxKeptBytes: 1000 }).wrote(1);
+    expect(size(`${file}.1`)).toBe(5000);
+    expect(existsSync(`${file}.2`)).toBe(false);
+  });
+
+  test("at start (the first write) kept parts over the budget are dropped even when the live log is small", () => {
+    const file = join(tmp(), "daemon.log");
+    writeFileSync(file, "new run\n");
+    for (let n = 1; n <= 5; n++) writeFileSync(`${file}.${n}`, "o".repeat(400));
+    new LogCap(file, { maxBytes: 10_000, checkEveryBytes: 1000, maxKeptBytes: 1000 }).wrote(1);
+    expect(existsSync(`${file}.2`)).toBe(true);
+    expect(existsSync(`${file}.3`)).toBe(false);
+    expect(readFileSync(file, "utf8")).toBe("new run\n");
+  });
+
+  test("a folder at a kept name does not cost the kept copy", () => {
+    const file = join(tmp(), "daemon.log");
+    mkdirSync(`${file}.4`);
+    writeFileSync(`${file}.1`, "prev");
+    writeFileSync(file, "y".repeat(50));
+    new LogCap(file, { maxBytes: 40, checkEveryBytes: 1 }).wrote(1);
+    expect(readFileSync(`${file}.1`, "utf8")).toBe("y".repeat(50));
+    expect(readFileSync(`${file}.2`, "utf8")).toBe("prev");
+    expect(existsSync(`${file}.4`)).toBe(false);
+  });
+
+  test("the newest part there is stays even over the budget, whatever its number", () => {
+    const file = join(tmp(), "daemon.log");
+    writeFileSync(file, "new run\n");
+    writeFileSync(`${file}.2`, "o".repeat(2000));
+    writeFileSync(`${file}.3`, "o".repeat(10));
+    new LogCap(file, { maxBytes: 10_000, checkEveryBytes: 1, maxKeptBytes: 1000 }).wrote(1);
+    expect(size(`${file}.2`)).toBe(2000);
+    expect(existsSync(`${file}.3`)).toBe(false);
+  });
+
+  test("by default a part cut at the cap leaves the earlier runs in place (budget: twice the cap)", () => {
+    const file = join(tmp(), "daemon.log");
+    for (let n = 1; n <= 4; n++) writeFileSync(`${file}.${n}`, `run ${n}`);
+    writeFileSync(file, "y".repeat(101));
+    new LogCap(file, { maxBytes: 100, checkEveryBytes: 1 }).wrote(1);
+    expect(size(`${file}.1`)).toBe(101);
+    for (let n = 2; n <= 5; n++) expect(readFileSync(`${file}.${n}`, "utf8")).toBe(`run ${n - 1}`);
+  });
+
+  test("a link among the kept parts is removed, never followed or kept", () => {
+    const d = tmp();
+    const file = join(d, "daemon.log");
+    const victim = join(d, "victim.txt");
+    writeFileSync(victim, "untouched");
+    symlinkSync(victim, `${file}.5`);
+    symlinkSync(victim, `${file}.2`);
+    writeFileSync(file, "y".repeat(50));
+    new LogCap(file, { maxBytes: 40, checkEveryBytes: 1 }).wrote(1);
+    expect(readFileSync(victim, "utf8")).toBe("untouched");
+    for (let n = 2; n <= 6; n++) expect(lstatSync(`${file}.${n}`, { throwIfNoEntry: false })).toBeUndefined();
+    expect(readFileSync(`${file}.1`, "utf8")).toBe("y".repeat(50));
   });
 
   test("a link where the kept part goes is replaced, never written through", () => {

@@ -292,6 +292,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
 
       // The turn's connector plane; declared before `fail` so a failed turn drops its approval.
       let connectorTurn: ConnectorTurn | undefined = undefined;
+      // Model calls of this turn, for the turn trace: a turn with tools is several calls.
+      let modelCalls = 0;
       const fail = (detail: string): ProviderResult => {
         // A failed turn emitted no approval card: its pending approval must not survive.
         connectorTurn?.abandon();
@@ -301,6 +303,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           error,
           nextState: doneState,
           outbound: withoutEarlyAck(formatErrorEnd({ client_session_id, session_id }, detail)),
+          modelCalls,
         };
       };
 
@@ -388,6 +391,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const tapText = hooks?.onReplyText;
       try {
         for (;;) {
+          modelCalls++;
           const res = await complete(
             model,
             {
@@ -534,7 +538,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         session_id,
         messages: [...messages, { role: "assistant", content: replyText }],
       };
-      return { ok: true, nextState, outbound: withoutEarlyAck(outbound), finalText: replyText, ...(marked.used ? { usedMemory: true } : {}) };
+      return { ok: true, nextState, outbound: withoutEarlyAck(outbound), finalText: replyText, modelCalls, ...(marked.used ? { usedMemory: true } : {}) };
     },
   };
 }

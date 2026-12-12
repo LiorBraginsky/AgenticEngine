@@ -25,3 +25,19 @@ Lane light, chosen by the agent (daemon voice session + voice worker; no overlay
   is spoken by that language's voice (`turns.log`: holos-uk / kokoro-en / qwen3-tts-ru); the
   Russian reply is heard to the end with no red error; if `daemon.log` still shows
   "tts qwen3-tts-ru failed", the reply is read by the system voice and the log line is wanted.
+
+## Follow-up: worker exit reason, log noise, "spoke" at first audio
+
+- The log says why the voice worker went away: stopped by the daemon (idle, daemon stopping) or
+  exited on its own (exit code, signal). The restart seen at 13:22Z on 2026-12-12 is not
+  explained yet; the next one will be.
+- The worker hides its libraries' chatter (progress bars, HTTP request lines, warnings, among
+  them phonemizer's "words count mismatch"); its own lines and library errors stay;
+  `AGENTIC_VOICE_DEBUG=1` shows everything.
+- `turns.log`: "spoke" is written at a voice's first audio; a reply whose speech fails gets a
+  warning line instead. Entry shapes unchanged.
+- Not changed: interim captions re-transcribe the utterance so far once per second (about 2 s of
+  STT work for 10 s of speech, never two at once, capped at 15 s). Spacing them out makes
+  captions lag; a real fix is streaming STT. Left for Lior to decide.
+- Unproven on macOS. Lior to check: `daemon.log` after a voice conversation has no progress bars,
+  "HTTP Request", max_length or SyntaxWarning lines, and still shows "loaded <model> in N s".

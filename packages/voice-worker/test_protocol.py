@@ -415,6 +415,33 @@ class TtsStreamTest(unittest.TestCase):
             self.vw.TTS_MODELS["macos-say"] = saved
 
 
+class QuietLibrariesTest(unittest.TestCase):
+    """Library chatter stays out of the log; the worker's own lines and library errors stay in."""
+
+    def test_only_own_lines_and_errors_are_logged(self) -> None:
+        script = "\n".join(
+            [
+                "import logging, os, sys, warnings",
+                "import voice_worker as vw",
+                "logging.basicConfig(stream=sys.stderr, level=logging.INFO, format='%(name)s %(levelname)s %(message)s')",
+                "vw.quiet_libraries()",
+                "logging.getLogger('httpx').info('HTTP Request: GET')",
+                "noisy = logging.getLogger('transformers'); noisy.setLevel(logging.INFO); noisy.info('own level')",
+                "logging.getLogger('phonemizer').warning('words count mismatch')",
+                "warnings.warn('Using the model-agnostic default max_length', UserWarning)",
+                "warnings.warn('torch.jit.script is deprecated', FutureWarning)",
+                "logging.getLogger('somelib').error('real library error')",
+                "vw.log.info('loaded a model')",
+                "print(os.environ['HF_HUB_DISABLE_PROGRESS_BARS'], os.environ['TQDM_DISABLE'], os.environ['TRANSFORMERS_VERBOSITY'])",
+            ]
+        )
+        env = {k: v for k, v in os.environ.items() if k not in ("HF_HUB_DISABLE_PROGRESS_BARS", "TQDM_DISABLE", "TRANSFORMERS_VERBOSITY", "PYTHONWARNINGS")}
+        p = subprocess.run([sys.executable, "-c", script], cwd=HERE, env=env, capture_output=True, text=True, timeout=DEADLINE_S)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout.split(), ["1", "1", "error"])
+        self.assertEqual(p.stderr.splitlines(), ["somelib ERROR real library error", "voice-worker INFO loaded a model"])
+
+
 class TtsFallbackRetryTest(unittest.TestCase):
     """A voice that fails to load speaks with `say` for now, but is tried again on the next load
     (e.g. once the user downloaded it), and is tried only once per load for all languages."""

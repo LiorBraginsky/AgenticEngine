@@ -604,18 +604,21 @@ export class VoiceSession {
         const first = lang === undefined;
         lang = this.voiceLang(job, sentence, lang);
         if (first) this.deps.send({ type: "speak_started", turn_id: job.turnId, lang });
-        if (traced !== lang) {
-          traced = lang; // one line per voice that speaks in this reply
-          const tts = this.ttsByLang?.[lang];
-          if (tts) {
-            const fallback = this.deps.fallbackFor?.(lang, tts);
-            this.deps.trace?.record({ kind: "spoke", tts, lang, ...(fallback ? { fallback } : {}) });
-          }
-        }
         // Before this sentence's first audio frame: the overlay shows it when that audio plays.
         this.deps.send({ type: "speak_text", turn_id: job.turnId, text: captionText(sentence) });
-        job.stream = worker.tts(sentence, lang, (pcm) => {
+        const voice = lang;
+        job.stream = worker.tts(sentence, voice, (pcm) => {
           if (job.cancelled || this.closed) return;
+          if (traced !== voice) {
+            // One line per voice that speaks in this reply, written at its first audio: the trace
+            // says what was heard, not what was about to be tried.
+            traced = voice;
+            const tts = this.ttsByLang?.[voice];
+            if (tts) {
+              const fallback = this.deps.fallbackFor?.(voice, tts);
+              this.deps.trace?.record({ kind: "spoke", tts, lang: voice, ...(fallback ? { fallback } : {}) });
+            }
+          }
           for (let i = 0; i < pcm.length; i += SPEECH_FRAME_SAMPLES) {
             const part = pcm.subarray(i, i + SPEECH_FRAME_SAMPLES);
             this.deps.sendAudio(new Uint8Array(part.buffer, part.byteOffset, part.byteLength));
@@ -630,6 +633,9 @@ export class VoiceSession {
       if (!job.cancelled && !this.closed) {
         const message = err instanceof Error ? err.message : String(err);
         console.error("[voice] tts failed:", message);
+        const tts = lang ? this.ttsByLang?.[lang] : undefined;
+        const what = traced === undefined ? "reply not spoken" : "reply cut short";
+        this.deps.trace?.record({ kind: "voice-warning", message: `${what}: speech with ${tts ?? "the voice"} failed (lang ${lang ?? "?"})` });
         this.deps.send({ type: "voice_error", code: "tts_failed", message });
       }
     } finally {

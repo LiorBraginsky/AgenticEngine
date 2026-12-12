@@ -18,7 +18,8 @@ uv reads the dependency block at the top of the script. The `--fake` path needs 
 library, so `python3 packages/voice-worker/voice_worker.py --fake` works too.
 
 They talk JSON lines over stdin/stdout. No port is opened. stdout carries only the protocol; every
-log line and library progress bar goes to stderr.
+log line goes to stderr (the worker's own lines and library errors; the libraries' progress bars,
+request lines and warnings only with `AGENTIC_VOICE_DEBUG=1`).
 
 ## Run it by hand on the Mac
 
@@ -63,7 +64,7 @@ while a reply is being spoken (barge-in depends on that).
 
 - Mic audio and transcripts stay in memory. They are never written to disk and never logged.
 - Logs (stderr) hold model names, timings, sizes and error types only. Set
-  `AGENTIC_VOICE_DEBUG=1` for tracebacks when debugging a model.
+  `AGENTIC_VOICE_DEBUG=1` for tracebacks and the libraries' own output when debugging a model.
 - The `say` fallback writes the assistant's synthesized speech to a temp file and deletes it right
   after reading it. Nothing else is written except the Hugging Face model cache.
 

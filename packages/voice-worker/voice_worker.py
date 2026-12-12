@@ -45,6 +45,7 @@ import sys
 import tempfile
 import threading
 import time
+import warnings
 import wave
 from array import array
 from collections.abc import Callable, Generator, Iterator
@@ -953,6 +954,20 @@ class Worker:
         await asyncio.gather(*self.tasks, return_exceptions=True)
 
 
+def quiet_libraries() -> None:
+    """The model libraries' chatter (download bars, one line per HTTP request, deprecation and
+    max_length warnings on every transcript) was half of daemon.log and hid the real errors.
+    Kept: this worker's own lines and any library line at ERROR. AGENTIC_VOICE_DEBUG=1 keeps all."""
+    for name in ("HF_HUB_DISABLE_PROGRESS_BARS", "TQDM_DISABLE"):
+        os.environ.setdefault(name, "1")
+    os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
+    warnings.simplefilter("ignore")
+    # On the handlers, not the root level: a library that sets its own logger to INFO would pass
+    # a root level.
+    for handler in logging.getLogger().handlers:
+        handler.addFilter(lambda r: r.name == log.name or r.levelno >= logging.ERROR)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="AgenticEngine local voice worker (JSON lines on stdin/stdout)")
     ap.add_argument("--fake", action="store_true", help="deterministic stdlib-only models for tests")
@@ -964,6 +979,8 @@ def main() -> int:
     os.dup2(2, 1)
     out = Out(proto_fd)
     logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="voice-worker %(levelname)s %(message)s")
+    if not DEBUG:
+        quiet_libraries()
 
     try:
         models: Models = FakeModels() if args.fake else RealModels()

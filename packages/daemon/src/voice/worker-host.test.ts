@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { resolve } from "node:path";
 import { ProcessVoiceWorker, VoiceWorkerError, resolveWorkerScript, type WorkerEvent } from "./worker-host.js";
 
@@ -133,13 +133,23 @@ describe("ProcessVoiceWorker", () => {
       "sys.stdin.readline()",
       "sys.exit(3)",
     ].join("\n");
+    const logged = spyOn(console, "error").mockImplementation(() => undefined);
     const w = spawn(["python3", "-c", script]);
     const events: WorkerEvent[] = [];
     w.onEvent((e) => events.push(e));
-    const err = await w.vad(new Int16Array(512)).then(
-      () => undefined,
-      (e: unknown) => e,
-    );
+    let lines: string[];
+    let err: unknown;
+    try {
+      err = await w.vad(new Int16Array(512)).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+    } finally {
+      // The log says the worker died by itself and how (its models reload on the next session).
+      lines = logged.mock.calls.map((c) => c.join(" "));
+      logged.mockRestore();
+    }
+    expect(lines).toContain("[voice] worker exited on its own (code 3, signal none)");
     expect(err).toBeInstanceOf(VoiceWorkerError);
     expect((err as VoiceWorkerError).code).toBe("worker_crashed");
     expect(w.exited).toBe(true);
@@ -154,7 +164,15 @@ describe("ProcessVoiceWorker", () => {
     const pid = w.pid!;
     expect(pidAlive(pid)).toBe(true);
     const pending = w.stt(new Int16Array(512), "").catch((e: unknown) => e);
-    await w.dispose();
+    const logged = spyOn(console, "error").mockImplementation(() => undefined);
+    let lines: string[];
+    try {
+      await w.dispose("no voice session for 600 s");
+    } finally {
+      lines = logged.mock.calls.map((c) => c.join(" "));
+      logged.mockRestore();
+    }
+    expect(lines).toContain("[voice] worker stopped by the daemon: no voice session for 600 s");
     expect(pidAlive(pid)).toBe(false);
     expect(w.pid).toBeUndefined();
     const err = await pending;

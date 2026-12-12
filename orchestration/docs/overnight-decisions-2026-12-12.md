@@ -18,7 +18,7 @@
 - Proven by tests: the real daemon refuses a session with voice off, the overlay's
   controller + auto-enable turn it on and the second session listens
   (`voice/auto-enable.realio.test.ts`).
-- Unproven on macOS, Lior to check from a clean install (`scripts/reset` or a fresh data dir):
+- Unproven on macOS, Lior to check from a clean install (`scripts/reset-engine.sh` or a fresh data dir):
   1. Onboarding with Type, Start: the command window opens by itself.
   2. Click the mic in the command window: after the macOS microphone prompt voice starts (no
      "turn voice on in Settings"); only one microphone prompt appears.

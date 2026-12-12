@@ -468,6 +468,7 @@ void listen(EV_TEXT_DISMISS, () => {
  * CM-03 dismiss = close + reset (the voluntary side of the drop/dismiss asymmetry).
  */
 function resetConversation(): void {
+  closeScheduler.cancelPending(); // a new conversation was asked for: no pending close-after-goodbye
   if (lastRenderKind !== undefined) hideWidgetWindow().catch(() => {/* ignore */});
   lastRenderKind = undefined;
   input.value = "";
@@ -543,7 +544,8 @@ function closeAfterReply(): void {
     // A newer turn, or a voice session started meanwhile: leave the window alone.
     if (myToken !== sessionToken || voiceRef.current?.active === true) return;
     hidePanel().catch(() => {/* ignore */});
-    hideWidgetWindow().catch(() => {/* ignore */});
+    // A proactive card that took the widget meanwhile is not this turn's answer: it stays.
+    if (proactiveShown === undefined) hideWidgetWindow().catch(() => {/* ignore */});
     lastRenderKind = undefined;
   });
 }
@@ -565,6 +567,8 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
   closeScheduler.cancelPending(); // the user is typing again: do not hide the window under them
   if (palette.handleKey(e)) e.preventDefault();
 });
+// A click anywhere in the palette counts like a key: the user is still here.
+document.addEventListener("pointerdown", () => closeScheduler.cancelPending());
 
 /**
  * Send one question to the Engine (the palette and voice call this). Resolves once the turn has

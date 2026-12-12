@@ -28,17 +28,26 @@ describe("end_conversation tool", () => {
     expect(t.closeWindow).toBeUndefined();
   });
 
-  test("no spoken turn to end (typed text, voice off, or a retracted turn): the turn asks to close the window", async () => {
-    for (const [v, t] of [
-      [voice(false), turn()], // voice is off
-      [voice(true, false), turn()], // voice is on, but this turn is not a linked spoken turn
-      [voice(true), turn(false, null)], // no client session id
-    ] as const) {
-      const r = JSON.parse((await new EndConversationTool(v).call(END_CONVERSATION_TOOL, {}, t)).content) as { ok: boolean; note: string };
+  test("voice is off (a typed turn): the turn asks to close the window", async () => {
+    for (const t of [turn(), turn(false, null)]) {
+      const r = JSON.parse((await new EndConversationTool(voice(false)).call(END_CONVERSATION_TOOL, {}, t)).content) as { ok: boolean; note: string };
       expect(r.ok).toBe(true);
       expect(r.note).toContain("window closes");
       expect(t.closeWindow).toBe(true);
       expect([...t.used]).toEqual([END_CONVERSATION_TOOL]);
+    }
+  });
+
+  test("a voice conversation is on but this turn is not its spoken turn: nothing is promised or closed", async () => {
+    for (const [v, t] of [
+      [voice(true, false), turn()], // typed during voice, or a retracted spoken turn
+      [voice(true), turn(false, null)], // no client session id
+    ] as const) {
+      const r = JSON.parse((await new EndConversationTool(v).call(END_CONVERSATION_TOOL, {}, t)).content) as { ok: boolean; error: string };
+      expect(r.ok).toBe(false);
+      expect(r.error).toContain("nothing was closed");
+      expect(t.closeWindow).toBeUndefined();
+      expect(t.used.size).toBe(0);
     }
   });
 

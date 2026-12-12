@@ -55,12 +55,17 @@ export class EndConversationTool implements EngineToolPort {
     }
     if (!NoInput.safeParse(input ?? {}).success) return result(false, "This tool takes no arguments.");
     if (turn.used.has(END_CONVERSATION_TOOL)) return result(true, "Already ending. Say a very short goodbye.");
-    turn.used.add(END_CONVERSATION_TOOL);
-    if (this.voice.canSpeak && turn.clientSessionId !== undefined && this.voice.endAfterReply(turn.clientSessionId)) {
-      return result(true, "The voice conversation ends after your reply. Say a very short goodbye in the user's language, nothing else.");
+    if (this.voice.canSpeak) {
+      if (turn.clientSessionId !== undefined && this.voice.endAfterReply(turn.clientSessionId)) {
+        turn.used.add(END_CONVERSATION_TOOL);
+        return result(true, "The voice conversation ends after your reply. Say a very short goodbye in the user's language, nothing else.");
+      }
+      // A voice conversation is on and this turn is not its spoken turn (typed, or retracted):
+      // the overlay hides nothing during voice, so a promise to close would be a lie.
+      return result(false, "A voice conversation is on and this message was not spoken in it, so nothing was closed. Tell the user to say it aloud or press the voice hotkey to end it.");
     }
-    // No spoken turn waits for this reply: a typed turn (or a spoken one that was retracted; the
-    // overlay ignores the close for a turn it sent as spoken).
+    // No voice conversation: a typed turn. The window closes after the reply.
+    turn.used.add(END_CONVERSATION_TOOL);
     turn.closeWindow = true;
     return result(true, "Engine's window closes after your reply. Say a very short goodbye in the user's language, nothing else.");
   }

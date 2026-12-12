@@ -395,6 +395,7 @@ pub fn run() {
                                         win.is_visible().unwrap_or(false),
                                         win.is_focused().unwrap_or(false),
                                     ) {
+                                        sidecar::log_line("hotkey fired: palette (hide)");
                                         let _ = win.hide();
                                         // The palette tracks its own visibility to route answers
                                         // inline or to the widget; tell it it was hidden here.
@@ -405,6 +406,7 @@ pub fn run() {
                                         if !win.is_visible().unwrap_or(false) {
                                             center_on_pointer_monitor(&win, false);
                                         }
+                                        sidecar::log_line(if pill { "hotkey fired: palette (pill to window)" } else { "hotkey fired: palette (show)" });
                                         let _ = win.show();
                                         let _ = win.set_focus();
                                         // The quick-voice pill grows back into the palette.
@@ -412,9 +414,11 @@ pub fn run() {
                                     }
                                 }
                             } else if sc == &mute_trigger {
+                                sidecar::log_line("hotkey fired: mute");
                                 set_voice_mute(app, None);
                             } else if which == Some(hotkeys::Which::Voice) {
                                 // No show/focus here: the webview sizes and shows the pill itself.
+                                sidecar::log_line("hotkey fired: voice");
                                 let _ = app.emit_to("main", "voice-hotkey", ());
                             }
                         })
@@ -535,6 +539,7 @@ pub fn run() {
             restart_daemon,
             set_pill_mode,
             set_tray_status,
+            sidecar::note_event,
             voice_muted
         ])
         .build(tauri::generate_context!())

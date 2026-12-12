@@ -58,6 +58,8 @@ export interface QuickVoice {
   widgetTop(): Promise<number | undefined>;
   /** Appearance changed in Settings: a pill on screen takes its new place and style at once. */
   replace(): void;
+  /** Bring the pill up and start voice, like the Talk shortcut; nothing if it is already up. */
+  open(): void;
 }
 
 export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
@@ -233,6 +235,9 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     setLevel: (v) => {
       presence.setLevel(v);
       view.setLevel(v);
+    },
+    open() {
+      if (mode !== "pill") step({ type: "hotkey", voiceActive: opts.voice()?.active === true });
     },
     replace() {
       queue(async () => {

@@ -20,29 +20,35 @@ const MEMORY_SECTION_NOTE =
   "If your reply uses any of these notes, end it with their numbers in the brackets ⟦ ⟧, for example ⟦2⟧ or ⟦1,4⟧; " +
   "add no mark when you used none. The mark is removed before the user sees or hears your reply.)";
 
-const MEMORY_MARK = /\s*⟦([^⟦⟧]*)⟧/g;
+const CLOSED_MARK = /⟦([^⟦⟧]*)⟧/g;
+
+/**
+ * Text without the model's ⟦n⟧ marks, also one that is not closed (the reply is still streaming,
+ * or was cut inside it) and a stray bracket. A mark glued between two words leaves one space.
+ */
+export function withoutMemoryMarks(text: string): string {
+  return text
+    .replace(/\s*⟦[^⟦⟧]*(?:⟧|$)(?=[\s.,!?;:…]|$)/g, "")
+    .replace(/\s*⟦[^⟦⟧]*⟧/g, " ")
+    .replace(/[⟦⟧]/g, "");
+}
 
 /**
  * The model ends a reply with ⟦n⟧ when it used remembered facts (the note above asks for it).
  * Returns the reply without any marks, and whether a mark named a fact that was shown this
- * turn (1..factCount). The model saying so is the only exact signal: facts are injected on
- * every turn whether or not they bear on the question.
+ * turn (1..factCount) on a reply that has text. The model saying so is the only exact signal:
+ * facts are injected on every turn whether or not they bear on the question.
  */
 export function takeMemoryMarks(text: string, factCount: number): { text: string; used: boolean } {
-  let used = false;
-  const clean = text.replace(MEMORY_MARK, (_all, inner: string) => {
-    for (const n of inner.match(/\d+/g) ?? []) {
+  let named = false;
+  for (const mark of text.matchAll(CLOSED_MARK)) {
+    for (const n of mark[1]!.match(/\d+/g) ?? []) {
       const ordinal = Number(n);
-      if (ordinal >= 1 && ordinal <= factCount) used = true;
+      if (ordinal >= 1 && ordinal <= factCount) named = true;
     }
-    return "";
-  });
-  return { text: clean.trimEnd(), used };
-}
-
-/** For speech while the reply still streams: marks out, also one that is not closed yet. */
-export function withoutMemoryMarks(text: string): string {
-  return text.replace(/⟦[^⟧]*(?:⟧|$)/g, " ");
+  }
+  const clean = withoutMemoryMarks(text).trimEnd();
+  return { text: clean, used: named && clean.trim() !== "" };
 }
 
 /**

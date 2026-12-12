@@ -9,7 +9,8 @@
   stored or spoken) and the daemon stamps the line only for a number that was shown this turn.
   Two text-matching rules were tried first and dropped after review: with sentence-like facts
   they either missed plain recall or fired on chance words.
-- A model that ignores the instruction gives no line (quiet failure). Retrieval still injects
+- A model that ignores the instruction gives no line (quiet failure). An answer taken from
+  `memory_search` results, or given after a picker or app round, gets no line either. Retrieval still injects
   the top 20 facts with no relevance filter; that is the deeper cause and is not changed here.
 - The voice session drops the line from the overlay's final `speak`.
 - Misheard speech: the STT gives no confidence score, so the guard is prompt rules for the

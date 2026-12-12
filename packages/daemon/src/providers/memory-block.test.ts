@@ -81,6 +81,17 @@ describe("the model's \"used memory\" mark", () => {
     expect(takeMemoryMarks("All good. ⟦1⟧", 0)).toEqual({ text: "All good.", used: false });
   });
 
+  test("a mark that is cut, doubled or glued leaves nothing behind", () => {
+    expect(takeMemoryMarks("Tea is green. ⟦1", 3)).toEqual({ text: "Tea is green.", used: false }); // cut at max tokens
+    expect(takeMemoryMarks("Tea. ⟦⟦1⟧", 3)).toEqual({ text: "Tea.", used: true });
+    expect(takeMemoryMarks("Done.⟦1⟧Next sentence here.", 3)).toEqual({ text: "Done. Next sentence here.", used: true });
+    expect(takeMemoryMarks("You like green tea ⟦1⟧.", 3)).toEqual({ text: "You like green tea.", used: true });
+  });
+
+  test("a reply that is only a mark has no text, so it is not a use (the empty-reply fallback gets no line)", () => {
+    expect(takeMemoryMarks("⟦1⟧", 3)).toEqual({ text: "", used: false });
+  });
+
   test("ordinary brackets are left alone (code, links)", () => {
     const code = "Use `a[[1, 2]]` or [[1]] here.";
     expect(takeMemoryMarks(code, 3)).toEqual({ text: code, used: false });

@@ -671,14 +671,16 @@ export function startDaemon(
           ...(tapId ? { clientSessionId: tapId } : {}),
         });
 
-        // One entry per user turn (its first answer); a later step of the same turn (tool_result,
-        // tool_cancel) is recorded only when it fails, so a failure is never hidden behind it.
-        if (inbound.type === "session_start" || !result.ok) trace.record({
+        // One entry per user turn (its first answer). A later step of the same turn (tool_result,
+        // tool_cancel) is recorded when it fails, so a failure is never hidden behind it, and
+        // when it called the model, so every model call of the brain is behind some entry.
+        if (inbound.type === "session_start" || !result.ok || (result.modelCalls ?? 0) > 0) trace.record({
           kind: "answered",
           agent: turnProvider.id,
           model: providerModel.get(turnProvider) ?? null,
           ok: result.ok,
           ms: Date.now() - turnStarted,
+          ...(result.modelCalls !== undefined ? { calls: result.modelCalls } : {}),
           ...(result.ok ? {} : { error: result.error.kind }),
         });
         if (!result.ok) {
@@ -835,6 +837,7 @@ if (import.meta.main && Bun.argv.includes(APPROVE_SERVER_FLAG)) {
     appendMode: Bun.env.AGENTIC_DAEMON_LOG_APPEND === "1",
     onlyIfFd: 1,
     maxLogBytes: maxLogBytesFromEnv(Bun.env.AGENTIC_DAEMON_LOG_MAX_BYTES),
+    stamp: () => new Date().toISOString(),
   });
   installCrashHandlers();
   const settings = new SettingsStore(resolveDataDir());

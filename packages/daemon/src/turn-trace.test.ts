@@ -63,3 +63,11 @@ test("free-text fields (a vendor's error, a voice warning) are redacted in the l
   expect(lines[0]).toBe("[turn] answered by openai gpt-test in 5 ms FAILED 401 invalid key [redacted]");
   expect(t.recent()[0]).toMatchObject({ kind: "voice-warning", message: "download failed: Authorization: Bearer [redacted]" });
 });
+
+test("an answer that took several model calls says so; one call (or an agent that does not count) reads as before", () => {
+  const base = { kind: "answered", agent: "llm", model: "anthropic:x", ok: true, ms: 900 } as const;
+  expect(describeEntry({ ...base, calls: 3 })).toBe("answered by llm anthropic:x in 900 ms (3 model calls)");
+  expect(describeEntry({ ...base, calls: 1 })).toBe("answered by llm anthropic:x in 900 ms");
+  expect(describeEntry(base)).toBe("answered by llm anthropic:x in 900 ms");
+  expect(describeEntry({ ...base, ok: false, calls: 0, error: "provider_failure" })).toBe("answered by llm anthropic:x in 900 ms (0 model calls) FAILED provider_failure");
+});

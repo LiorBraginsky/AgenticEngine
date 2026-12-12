@@ -56,6 +56,21 @@ test("the engine tool is declared, gets the turn's model, and its result goes ba
   expect(seen).toEqual([{ name: "claude_code", input: { task: "fix the tests" }, untrustedSeen: false, model: client }]);
   expect(resultOf(requests[1]!)).toContain("started");
   expect(r.ok && r.finalText).toBe("Claude Code is on it.");
+  // Two rounds, two model calls: the turn trace counts them (turn-trace.ts `calls`).
+  expect(r.modelCalls).toBe(2);
+});
+
+test("a turn whose model call fails still reports how many calls it made", async () => {
+  const failing: ModelClient = {
+    ref: { provider: "fake", model: "m" },
+    capabilities: { tools: true, streaming: true, promptCaching: false },
+    async *stream() {
+      yield { type: "error", kind: "unavailable", detail: "down" };
+    },
+  };
+  const r = await createLlmAgentProvider({ id: "llm", model: failing }).advance(undefined, START);
+  expect(r.ok).toBe(false);
+  expect(r.modelCalls).toBe(1);
 });
 
 test("no tools declared when the port has none or the model can't call tools", async () => {

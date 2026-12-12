@@ -17,8 +17,12 @@ import { redact } from "./log-guard.js";
 export type TraceEntry =
   /** A spoken turn was transcribed. */
   | { kind: "heard"; stt: string; lang: string }
-  /** The brain (or Claude Code) answered a turn. `model` is null for the offline test agent. */
-  | { kind: "answered"; agent: string; model: string | null; ok: boolean; ms: number; error?: string }
+  /**
+   * The brain (or Claude Code) answered a turn. `model` is null for the offline test agent.
+   * `calls`: model calls the turn made (each tool round is one), so the entries add up to the
+   * `[model-cost]` lines of the brain in daemon.log; absent when the agent does not count.
+   */
+  | { kind: "answered"; agent: string; model: string | null; ok: boolean; ms: number; calls?: number; error?: string }
   /** A spoken turn went to Claude Code (its answer is spoken by Claude Code's own channel). */
   | { kind: "routed"; to: "claude-code" }
   /** A reply was spoken. `fallback` names the voice that stood in for `tts` (it failed to load). */
@@ -111,7 +115,8 @@ export function describe(e: TraceEntry): string {
       return `heard by ${e.stt} (lang ${e.lang})`;
     case "answered": {
       const who = e.agent === "mock" ? "OFFLINE TEST AGENT (mock, no model call)" : `${e.agent} ${e.model ?? "?"}`;
-      return `answered by ${who} in ${e.ms} ms${e.ok ? "" : ` FAILED ${e.error ?? ""}`.trimEnd()}`;
+      const calls = e.calls !== undefined && e.calls !== 1 ? ` (${e.calls} model calls)` : "";
+      return `answered by ${who} in ${e.ms} ms${calls}${e.ok ? "" : ` FAILED ${e.error ?? ""}`.trimEnd()}`;
     }
     case "routed":
       return "sent to Claude Code (not Engine's brain)";

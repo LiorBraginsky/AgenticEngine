@@ -183,7 +183,7 @@ test("each turn records who answered it: on GET /settings and in logs/turns.log,
   expect(view.status.whoAnswers).toEqual({ agent: "llm", brain: "openai-compat:live-model@fake" });
   await turn("secret words one");
   view = await settingsCall("GET");
-  expect(view.status.recentTurns[0]).toMatchObject({ kind: "answered", agent: "llm", model: "openai-compat:live-model@fake", ok: true });
+  expect(view.status.recentTurns[0]).toMatchObject({ kind: "answered", agent: "llm", model: "openai-compat:live-model@fake", ok: true, calls: 1 });
 
   await settingsCall("PUT", { agent: "mock" });
   view = await settingsCall("GET");

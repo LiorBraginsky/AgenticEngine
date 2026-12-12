@@ -77,6 +77,8 @@ test("a daemon.log past the cap is moved to daemon.log.1 and the daemon keeps wr
   expect(live).not.toContain("\0");
   expect(live).not.toContain("old line");
   expect(Buffer.byteLength(live)).toBeLessThan(65536);
+  // Every entry of the real entry point starts with its time (UTC, ISO).
+  expect(live).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z \[daemon\] listening on/m);
   d.proc.kill("SIGTERM");
   expect(await d.proc.exited).toBe(0);
   expect(readFileSync(d.log, "utf8")).toContain("shutting down (SIGTERM)");

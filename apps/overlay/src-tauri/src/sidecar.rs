@@ -13,8 +13,8 @@
 //! - The daemon gets AGENTIC_PARENT_PID and exits by itself if the app dies without a clean
 //!   quit (packages/daemon/src/lifecycle.ts). On a clean quit we send SIGTERM, then kill after
 //!   a grace period.
-//! - stdout/stderr go to `<dataDir>/logs/daemon.log` (the previous run's log is kept as
-//!   `daemon.log.1`), so a failed start can be diagnosed.
+//! - stdout/stderr go to `<dataDir>/logs/daemon.log` (the last five runs' logs are kept as
+//!   `daemon.log.1` … `.5`), so a failed start can be diagnosed.
 
 use std::fs::{self, File, OpenOptions};
 use std::net::{SocketAddr, TcpStream};
@@ -181,7 +181,14 @@ fn sidecar_binary() -> Option<PathBuf> {
     bin.is_file().then_some(bin)
 }
 
-/// Open `<dataDir>/logs/daemon.log` fresh, keeping the previous run's as `daemon.log.1`.
+/// Earlier logs kept next to the live one: `daemon.log.1` (the previous run) … `daemon.log.5`.
+/// The daemon keeps the same number when it cuts its own log (log-guard.ts KEPT_LOGS) and holds
+/// them all to one size budget, so five runs can be read back without more disk than before.
+const KEPT_LOGS: u32 = 5;
+
+/// Open `<dataDir>/logs/daemon.log` fresh. The previous run's log becomes `daemon.log.1` and the
+/// runs before it move up one number (the oldest of five is dropped): a crash followed by a
+/// restart, or two starts in a row, no longer lose the log that mattered.
 /// Owner-only (dir 0700, files 0600), like the settings and token files: the log is user data.
 ///
 /// Append mode on purpose: the daemon caps its own log (log-guard.ts) by copying it to
@@ -192,9 +199,14 @@ fn open_log(data_dir: &Path) -> std::io::Result<File> {
     let logs = data_dir.join("logs");
     fs::create_dir_all(&logs)?;
     let log = logs.join("daemon.log");
-    let prev = logs.join("daemon.log.1");
-    if log.exists() {
-        let _ = fs::rename(&log, &prev);
+    let kept = |n: u32| logs.join(format!("daemon.log.{n}"));
+    // An empty log (a run that wrote nothing) takes no place among the kept ones.
+    if fs::symlink_metadata(&log).map(|m| m.len() > 0).unwrap_or(false) {
+        let _ = fs::remove_file(kept(KEPT_LOGS));
+        for n in (1..KEPT_LOGS).rev() {
+            let _ = fs::rename(kept(n), kept(n + 1));
+        }
+        let _ = fs::rename(&log, kept(1));
     }
     let mut opts = OpenOptions::new();
     opts.create(true).append(true);
@@ -204,8 +216,11 @@ fn open_log(data_dir: &Path) -> std::io::Result<File> {
         opts.mode(0o600);
         // Files and a dir left by an older build keep their old mode; tighten them.
         fs::set_permissions(&logs, fs::Permissions::from_mode(0o700))?;
-        if prev.exists() {
-            fs::set_permissions(&prev, fs::Permissions::from_mode(0o600))?;
+        for n in 1..=KEPT_LOGS {
+            // A plain file only: a link at a kept name is never followed.
+            if fs::symlink_metadata(kept(n)).map(|m| m.is_file()).unwrap_or(false) {
+                fs::set_permissions(kept(n), fs::Permissions::from_mode(0o600))?;
+            }
         }
         let f = opts.open(&log)?;
         f.set_permissions(fs::Permissions::from_mode(0o600))?;
@@ -238,9 +253,33 @@ pub fn shell_line(line: &str) -> Option<String> {
     plain.then(|| format!("[shell] {line}\n"))
 }
 
+/// `2026-12-12T10:03:04.123Z` for a moment given as milliseconds since 1970 (UTC). The daemon
+/// stamps its own lines the same way (index.ts), so both sorts of line read as one timeline.
+/// Days to a calendar date by the usual civil-calendar arithmetic (no date crate for one line).
+pub fn utc_iso(unix_ms: u64) -> String {
+    let (secs, ms) = (unix_ms / 1000, unix_ms % 1000);
+    let (days, rem) = (secs / 86_400, secs % 86_400);
+    let z = days + 719_468; // days since 0000-03-01
+    let era = z / 146_097;
+    let doe = z % 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{ms:03}Z", rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+fn now_iso() -> String {
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    utc_iso(u64::try_from(ms).unwrap_or(0))
+}
+
 /// One shell line in `<dataDir>/logs/daemon.log`, next to the daemon's own (live test
 /// 2026-12-12: hotkeys and first-run steps left no trace). Appended with its own handle, like
 /// the daemon's (see `open_log`); best effort, and nothing when the logs folder is not there yet.
+/// Starts with the time, like every line of the daemon's.
 pub fn log_line(line: &str) {
     let (Some(text), Ok(dir)) = (shell_line(line), data_dir()) else { return };
     let mut opts = OpenOptions::new();
@@ -252,7 +291,7 @@ pub fn log_line(line: &str) {
     }
     if let Ok(mut f) = opts.open(dir.join("logs").join("daemon.log")) {
         use std::io::Write;
-        let _ = f.write_all(text.as_bytes());
+        let _ = f.write_all(format!("{} {text}", now_iso()).as_bytes());
     }
 }
 
@@ -745,6 +784,46 @@ mod tests {
         let _f = open_log(&d).unwrap();
         assert_eq!(fs::read_to_string(d.join("logs/daemon.log.1")).unwrap(), "run 1");
         assert_eq!(fs::read_to_string(d.join("logs/daemon.log")).unwrap(), "");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn utc_iso_matches_known_moments() {
+        assert_eq!(utc_iso(0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(utc_iso(951_782_400_000), "2000-02-29T00:00:00.000Z");
+        assert_eq!(utc_iso(1_797_069_784_123), "2026-12-12T10:03:04.123Z");
+        assert_eq!(utc_iso(1_798_761_599_999), "2026-12-31T23:59:59.999Z");
+    }
+
+    #[test]
+    fn open_log_keeps_the_last_five_runs() {
+        use std::io::Write;
+        let d = temp_dir("log-five");
+        for run in 1..=7 {
+            let mut f = open_log(&d).unwrap();
+            f.write_all(format!("run {run}").as_bytes()).unwrap();
+        }
+        let _f = open_log(&d).unwrap();
+        // Newest first: run 7 is .1, run 3 is .5; runs 1 and 2 are gone.
+        for n in 1..=5 {
+            assert_eq!(fs::read_to_string(d.join(format!("logs/daemon.log.{n}"))).unwrap(), format!("run {}", 8 - n));
+        }
+        assert!(!d.join("logs/daemon.log.6").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn open_log_does_not_spend_a_kept_place_on_an_empty_log() {
+        use std::io::Write;
+        let d = temp_dir("log-empty");
+        {
+            let mut f = open_log(&d).unwrap();
+            f.write_all(b"run 1").unwrap();
+        }
+        drop(open_log(&d).unwrap()); // a run that wrote nothing
+        let _f = open_log(&d).unwrap();
+        assert_eq!(fs::read_to_string(d.join("logs/daemon.log.1")).unwrap(), "run 1");
+        assert!(!d.join("logs/daemon.log.2").exists());
         let _ = fs::remove_dir_all(&d);
     }
 

@@ -41,15 +41,18 @@ export function readableBy(text: string, lang: SpokenLang): boolean {
 }
 
 /**
- * The voice for one sentence of a reply, given the voice speaking so far: it stays as long as it
- * can read some of the sentence (words in the other script, like "pull request" in a Ukrainian
- * sentence, do not switch the voice, however many), and the letter rule of langForText applies to
- * the rest. A sentence with nothing in the voice's script goes to langForText as it is.
+ * The part of a sentence that tells its language. Latin words are embedded in sentences of every
+ * other script ("відкрив pull request у GitHub"), almost never the other way round, so a sentence
+ * with any letters outside Latin is judged by those alone, however many Latin letters it has.
  */
+export function ownScriptText(sentence: string): string {
+  const rest = sentence.replace(/\p{Script=Latin}/gu, "");
+  return /\p{L}/u.test(rest) ? rest : sentence;
+}
+
+/** The voice for one sentence of a reply: langForText over the part that tells its language. */
 export function sentenceLang(sentence: string, current: SpokenLang): SpokenLang {
-  if (!readableBy(sentence, current)) return langForText(sentence, current);
-  const foreign = current === "en" ? /\p{Script=Cyrillic}/gu : /\p{Script=Latin}/gu;
-  return langForText(sentence.replace(foreign, ""), current);
+  return langForText(ownScriptText(sentence), current);
 }
 
 export const MAX_SPOKEN_SENTENCES = 3;

@@ -297,7 +297,10 @@ class LangForTextTest(unittest.TestCase):
         self.assertEqual(f("Done.", "ru"), "en")
         self.assertEqual(f("Ось переклад.", "en"), "uk")
         self.assertEqual(f("Это всё в GitHub.", "uk"), "ru")  # never locked to the conversation's language
-        self.assertEqual(f("The word «привіт» means hello.", "en"), "en")
+        self.assertEqual(f("Зроби commit і відкрий pull request", "en"), "uk")  # also after an English turn
+        self.assertEqual(f("Готово, смотри GitHub", "en"), "uk")  # no telling letter, no Cyrillic conversation
+        self.assertEqual(f("Sure, here it is.", "en"), "en")
+        self.assertEqual(f("hello", ""), "en")
         self.assertEqual(f("15:00", "uk"), "uk")
         self.assertEqual(f("2×2", "uk"), "uk")  # a sign is not a letter
         self.assertEqual(f("Пора спать", "ru"), "ru")

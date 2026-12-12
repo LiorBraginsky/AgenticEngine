@@ -189,18 +189,17 @@ _LAT = "[a-zA-Z\\u00c0-\\u00d6\\u00d8-\\u00f6\\u00f8-\\u024f]"
 
 
 def lang_for_text(text: str, prior: str) -> str:
-    """detect_lang with the conversation's language as the tie-break (the daemon's sentenceLang):
-    the conversation's language stays while the text has letters of its script (English words in
-    a Ukrainian phrase do not make it English), unless the text has letters only the other
-    Cyrillic language uses; text with nothing in that script is guessed by its letters."""
-    if prior not in LANGS:
-        return detect_lang(text)
-    own, foreign = (_LAT, _CYR) if prior == "en" else (_CYR, _LAT)
-    if not re.search(own, text):
-        return detect_lang(text) if re.search(foreign, text) else prior
-    if prior != "en" and re.search("[іїєґыэъё]", text.lower()):
-        return detect_lang(re.sub(_LAT, "", text))
-    return prior
+    """detect_lang with the conversation's language as the tie-break (the daemon's sentenceLang).
+    Latin words are embedded in phrases of every other script, almost never the other way round,
+    so a text with any Cyrillic letters is judged by those alone: the conversation's language if
+    it is in that script and the text has no letter only the other language uses, else the plain
+    guess. Latin only -> en; no letters -> the conversation's language."""
+    own = re.sub(_LAT, "", text)
+    if not re.search(_CYR, own):
+        return "en" if re.search(_LAT, text) or prior not in LANGS else prior
+    if prior in LANGS and prior != "en" and not re.search("[іїєґыэъё]", own.lower()):
+        return prior
+    return detect_lang(own)
 
 
 # ---------------------------------------------------------------- protocol writer

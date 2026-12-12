@@ -20,7 +20,7 @@ import {
 import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
 import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
 import type { TraceSink } from "../turn-trace.js";
-import { activityLabel, captionText, detectLang, langForText, MAX_SPOKEN_SENTENCES, readableBy, sentenceLang, SentenceStream, speakableSentences } from "./text.js";
+import { activityLabel, captionText, detectLang, langForText, MAX_SPOKEN_SENTENCES, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
 
@@ -151,9 +151,9 @@ export class VoiceSession {
   private ttsByLang: LoadConfig["tts"] | undefined;
   /**
    * The language the user speaks right now: the last turn heard. Never fixed for the session (the
-   * user may switch at any turn). A reply in the same script corrects it (an STT without language
-   * id only guesses); a sentence in another script never does. It breaks ties for a text whose
-   * letters do not tell (langForText) and nudges STT.
+   * user may switch at any turn). The reply to a turn, in the same script, corrects it (an STT
+   * without language id only guesses); a sentence in another script never does. It breaks ties
+   * for a text whose letters do not tell (langForText) and nudges STT.
    */
   private sessionLang: SpokenLang | undefined;
   private worker: VoiceWorker | undefined;
@@ -651,10 +651,10 @@ export class VoiceSession {
 
   /**
    * The voice for one sentence. A fixed reply language is always that voice. On auto the voice
-   * follows the text being spoken, sentence by sentence (sentenceLang): each voice reads one
-   * language, so the text decides. The voice to keep, if it can read the sentence, is the user's
-   * language, else the previous sentence's. A speak-first line (langFromText) is one text with
-   * one voice.
+   * follows the text being spoken, sentence by sentence: each voice reads one language, so the
+   * text decides (ownScriptText: Latin words inside a sentence of another script do not count).
+   * Where its letters do not tell, the user's language settles it if it is in that script, else
+   * the previous sentence's. A speak-first line (langFromText) is one text with one voice.
    */
   private voiceLang(job: SpeechJob, sentence: string, previous: SpokenLang | undefined): SpokenLang {
     const fixed = this.replyLang !== "auto" ? this.replyLang : undefined;
@@ -663,11 +663,13 @@ export class VoiceSession {
     }
     if (fixed) return fixed;
     const user = this.sessionLang;
-    const current = [user, previous].find((l) => l !== undefined && readableBy(sentence, l)) ?? user ?? previous ?? detectLang(sentence);
-    const lang = sentenceLang(sentence, current);
-    // Same script as the user's language: the reply tells it better than a guess from the
-    // transcript. Another script (an English sentence in a Ukrainian conversation) changes nothing.
-    if (user !== undefined && readableBy(sentence, user)) this.sessionLang = lang;
+    const own = ownScriptText(sentence);
+    const current = [user, previous].find((l) => l !== undefined && readableBy(own, l)) ?? user ?? previous ?? detectLang(own);
+    const lang = langForText(own, current);
+    // The reply to a turn, in the script of the user's language, tells that language better than
+    // a guess from the transcript. Another script (an English sentence in a Ukrainian
+    // conversation) and announcements (not an answer to the user) change nothing.
+    if (user !== undefined && readableBy(own, user) && !job.turnId.startsWith(BRIDGE_SPEECH_PREFIX)) this.sessionLang = lang;
     return lang;
   }
 

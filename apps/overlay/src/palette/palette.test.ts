@@ -1,7 +1,7 @@
 import { test, expect, afterEach } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createPalette, NEW_CONVERSATION_BUSY_NOTE, NEW_CONVERSATION_NOTE, type PaletteCommand, type PaletteDeps } from "./palette.js";
+import { ASK_NOTE, createPalette, NEW_CONVERSATION_BUSY_NOTE, NEW_CONVERSATION_NOTE, type PaletteCommand, type PaletteDeps } from "./palette.js";
 
 let host: HTMLElement | undefined;
 afterEach(() => { host?.remove(); host = undefined; });
@@ -220,6 +220,31 @@ test("New conversation from the command list (nothing asked yet) visibly opens a
   p.answer("hello");
   p.handleKey({ key: "Escape" });
   expect(p.view()).toBe("root");
+});
+
+test("Ask Engine with nothing typed opens the chat, ready to type, and keeps the conversation", () => {
+  // Lior, live test 2026-12-12: clicking it (or Enter on it) with an empty field did nothing.
+  const { p, asked, commands } = setup();
+  p.root.querySelector<HTMLElement>('.pl-item[data-id="ask"]')!.click();
+  expect(asked).toEqual([]);
+  expect(commands).toEqual([]); // not a new conversation
+  expect(p.view()).toBe("chat");
+  expect(p.root.querySelector(".pl-note")?.textContent).toBe(ASK_NOTE);
+  expect(document.activeElement).toBe(p.input);
+  // Typing there and Enter asks.
+  p.input.value = "hi";
+  p.handleKey({ key: "Enter" });
+  expect(asked).toEqual(["hi"]);
+  p.requestStarted("hi");
+  p.answer("hello");
+  // With a conversation: Enter on the empty command list shows it, with no note over it.
+  p.handleKey({ key: "Escape" });
+  expect(p.view()).toBe("root");
+  p.handleKey({ key: "Enter" });
+  expect(p.view()).toBe("chat");
+  expect(p.hasConversation()).toBe(true);
+  expect(p.root.querySelector(".pl-note")).toBeNull();
+  expect([...p.root.querySelectorAll(".turn")].map((t) => t.textContent)).toEqual(["hi", "hello"]);
 });
 
 test("main.ts resetting the palette inside onCommand('new') does not hide the fresh chat", () => {

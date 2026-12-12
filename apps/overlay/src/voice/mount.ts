@@ -12,6 +12,7 @@ import type { CaptionEvent } from "./captions.js";
 import { SpeechPlayer } from "./player.js";
 import type { VoiceSocketFactory } from "./voice-client.js";
 import { VOICE_STATE_LABELS, VoiceController, type VoiceIndicatorState } from "./voice-controller.js";
+import { createVoiceAutoEnable, VOICE_DISABLED } from "./auto-enable.js";
 
 /** Tauri event from the tray's "Mute microphone" check item (lib.rs); payload: boolean. */
 export const EV_VOICE_MUTE = "voice-mute";
@@ -46,9 +47,15 @@ export interface MountVoiceOptions {
   onStateChange?(state: VoiceIndicatorState, detail: string | undefined, active: boolean): void;
   /** Captions of the conversation (the quick-voice pill). */
   onCaption?(ev: CaptionEvent): void;
+  /**
+   * Voice was used while it is off in Settings: turn it on in the Engine (auto-enable.ts). True
+   * once it is on. Absent: the "voice is off" error is shown as before.
+   */
+  enableVoice?(): Promise<boolean>;
 }
 
 export interface MountedVoice {
+  /** A session is on, or voice is being turned on for one (auto-enable.ts). */
   readonly active: boolean;
   toggle(): void;
   /** Starts a session if none is on (the quick-voice hotkey). */
@@ -66,7 +73,20 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
   let prevMic: MicState | undefined;
   let bridgeConnected = false;
   let last: { state: VoiceIndicatorState; detail: string | undefined } = { state: "idle", detail: undefined };
-  const render = (state: VoiceIndicatorState, detail?: string): void => {
+  const isActive = (): boolean => controller.active || auto.pending;
+  const render = (state0: VoiceIndicatorState, detail0?: string): void => {
+    let state = state0;
+    let detail = detail0;
+    // Voice is off in Settings and the user just asked for it: turn it on and start again
+    // instead of sending them to Settings. Shown as "starting" meanwhile.
+    if (state === "error" && !controller.active && auto.sessionFailed(detail)) {
+      state = "loading";
+      detail = "connecting";
+    } else if (state === "error" && controller.active && auto.armed && last.state === "loading") {
+      // The daemon's message for a refusal comes just before the fatal state with its code
+      // (voice_error, then voice_state error): not shown (or read out) for the moment in between.
+      return;
+    }
     for (const type of presenceFor(prevState, state)) {
       emitTo("widget", EV_PRESENCE, { type }).catch(() => {/* widget may not be up yet */});
     }
@@ -82,7 +102,7 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     label.dataset["state"] = state;
     // textContent only: `detail` comes from the daemon / an error message.
     const text =
-      state === "error" && detail === "voice_disabled"
+      state === "error" && detail === VOICE_DISABLED
         ? "off: turn voice on in Settings"
         : state === "error" && detail
           ? `error: ${detail}`
@@ -90,9 +110,9 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     // Claude Code mode (spec claude-code-voice-bridge): say where the voice goes.
     label.textContent = controller.voiceTarget === "claude_code" ? `Claude Code${bridgeConnected ? "" : " (not connected)"} · ${text}` : text;
     label.title = detail ?? "";
-    button.setAttribute("aria-pressed", String(controller.active));
+    button.setAttribute("aria-pressed", String(isActive()));
     last = { state, detail };
-    opts.onStateChange?.(state, detail, controller.active);
+    opts.onStateChange?.(state, detail, isActive());
   };
   const controller = new VoiceController({
     socketFactory: browserVoiceSocketFactory,
@@ -118,11 +138,22 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     },
     () => render("error", "could not read the tray mute state"),
   );
+  const auto = createVoiceAutoEnable({
+    enable: () => opts.enableVoice?.() ?? Promise.resolve(false),
+    restart: () => controller.start(getReplyLang()),
+    failed: () => render("error", VOICE_DISABLED),
+  });
   const start = (): void => {
-    if (!controller.active && muteKnown) controller.start(getReplyLang());
+    if (isActive() || !muteKnown) return;
+    if (opts.enableVoice !== undefined) auto.userStarted();
+    controller.start(getReplyLang());
+  };
+  const stop = (): void => {
+    auto.cancel();
+    controller.stop();
   };
   const toggle = (): void => {
-    if (controller.active) controller.stop();
+    if (isActive()) stop();
     else start();
   };
   button.addEventListener("click", toggle);
@@ -140,11 +171,11 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
 
   return {
     get active() {
-      return controller.active;
+      return isActive();
     },
     toggle,
     start,
-    stop: () => controller.stop(),
+    stop,
     get target() {
       return controller.voiceTarget;
     },

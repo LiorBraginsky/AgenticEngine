@@ -115,6 +115,8 @@ export interface Palette {
   refresh(): void;
 }
 
+/** Shown in the empty chat when "Ask Engine" is run with nothing typed. */
+export const ASK_NOTE = "Type a question and press ↵.";
 /** Shown in the empty chat after "New conversation". */
 export const NEW_CONVERSATION_NOTE = "New conversation. Type a question and press ↵.";
 /** Shown when "New conversation" is asked for while an answer is still on its way. */
@@ -198,7 +200,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     });
 
   function runCommand(c: Command): void {
-    if (c.id === "ask") ask();
+    if (c.id === "ask") askOrOpenChat();
     else if (c.id === "continue") setView("chat");
     else if (c.id === "new") newConversation();
     else if (c.id === "rituals") openRituals();
@@ -236,6 +238,16 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     render();
     announce(text);
     input.focus();
+  }
+
+  /**
+   * "Ask Engine" from the command list. With nothing typed there is nothing to send (live test
+   * 2026-12-12: it did nothing at all): open the chat, ready to type, keeping the conversation.
+   */
+  function askOrOpenChat(): void {
+    if (input.value.trim() !== "") ask();
+    else if (log.turns.length > 0 || log.pendingPrompt !== undefined) { setView("chat"); input.focus(); }
+    else showNote(ASK_NOTE);
   }
 
   function ask(): void {

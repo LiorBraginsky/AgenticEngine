@@ -38,8 +38,8 @@ import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, p
 import { createLevelDriver, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
-import { EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding.js";
-import { choiceFromPayload, EV_USAGE_CHOSEN, persistUsage, writeEngineUsage } from "./onboarding/usage.js";
+import { EV_ONBOARDING_DONE, EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding.js";
+import { choiceFromPayload, enableEngineVoice, parseMainWay, EV_USAGE_CHOSEN, persistUsage, writeEngineUsage } from "./onboarding/usage.js";
 import { createSerial, requestVoiceDownload } from "./settings/api.js";
 import { applyTheme, icon } from "./ui/ds.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
@@ -871,6 +871,13 @@ voiceRef.current = mountVoice({
   },
   onStateChange: (state, detail, active) => quickRef.current?.voiceState(state, detail, active),
   onCaption: (ev) => quickRef.current?.caption(ev),
+  // Voice used while off (mic button, Talk shortcut): on in the Engine, then the shell binds the
+  // Talk shortcut. Serialized with the other whole-settings writes of this window.
+  enableVoice: async () => {
+    const on = await settingsWrite(() => enableEngineVoice(settingsApi));
+    if (on) invoke("apply_hotkeys").catch(() => {/* an older shell: hotkeys apply at next start */});
+    return on;
+  },
 });
 // Appearance (pill place and style): the local copy is read each time the pill appears. The
 // Engine's copy wins at boot; the settings window announces every save. Latest wins: a reply
@@ -1017,6 +1024,14 @@ async function runCardAction(action: ProactiveAction): Promise<boolean> {
   await openPaletteForCard(); // a failed open still starts it: the answer goes to the widget
   return startRitual(action.runId);
 }
+// Onboarding ended with Start or Skip (live test 2026-12-12: it just closed): open the main way.
+// Talk brings the pill up and starts voice; if voice is not on yet (the pick is still being
+// stored, or was never made), the session turns it on itself (voice/auto-enable.ts).
+void listen<unknown>(EV_ONBOARDING_DONE, (event) => {
+  const way = parseMainWay((event.payload as { way?: unknown } | null)?.way);
+  if (way === "voice") quickRef.current?.open();
+  else if (way === "keyboard") void openPaletteForCard();
+});
 void listen<unknown>(EV_PROACTIVE_ACTION, (event) => {
   const p = event.payload as { req?: unknown; action?: unknown } | null;
   const req = p?.req;

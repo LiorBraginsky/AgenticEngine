@@ -5,7 +5,7 @@
  * "please fail" prints an error result and exits with code 1 right away. `--resume missing…`
  * exits at once; with --fork-session the session id becomes fork-of-<id>.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const resumeAt = process.argv.indexOf("--resume");
@@ -22,7 +22,10 @@ if (resumed?.startsWith("missing")) {
   await new Promise<never>(() => undefined);
 }
 const sessionId = resumed ? (process.argv.includes("--fork-session") ? `fork-of-${resumed}` : resumed) : "fake-session-1";
-writeFileSync(join(process.cwd(), "fake-claude-record.json"), JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), envKeys: Object.keys(process.env) }));
+// Written whole, then renamed: a test that polls for the file never reads it half-written.
+const recordFile = join(process.cwd(), "fake-claude-record.json");
+writeFileSync(`${recordFile}.tmp`, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), envKeys: Object.keys(process.env) }));
+renameSync(`${recordFile}.tmp`, recordFile);
 const out = (o: unknown) => process.stdout.write(`${JSON.stringify(o)}\n`);
 out({ type: "system", subtype: "init", session_id: sessionId, tools: [] });
 

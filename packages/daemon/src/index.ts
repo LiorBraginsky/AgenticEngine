@@ -34,7 +34,6 @@ import { Hatch } from "./memory/hatch.js";
 import { MemoryActionPort } from "./memory/memory-action-port.js";
 import { handleMemoryHttp } from "./memory/http-routes.js";
 import { TokenStore } from "./memory/token-store.js";
-import { stampProvenance } from "./memory/provenance-stamp.js";
 import { memDebug, previewStr } from "./memory/debug-log.js";
 import { ConnectorStore } from "./connectors/store.js";
 import { ConnectorManager } from "./connectors/manager.js";
@@ -157,13 +156,7 @@ type SocketData = {
   bridge?: true;
 };
 
-function send(
-  ws: { send(data: string): number },
-  msg: Envelope,
-  usedMemory = false,
-): void {
-  // A show_text reply that the model marked as drawing on a remembered fact gets the provenance line.
-  const out = usedMemory ? stampProvenance(msg) : msg;
+function send(ws: { send(data: string): number }, out: Envelope): void {
   // Outbound is validated against the frozen contract too (defence in depth).
   const check = parseEnvelope(out);
   if (check.kind !== "ok") {
@@ -721,7 +714,7 @@ export function startDaemon(
         } catch (err) {
           console.error("[daemon] post-turn bookkeeping failed:", err instanceof Error ? `${err.name}: ${err.message}` : "non-Error thrown");
         }
-        for (const out of result.outbound) send(ws, out, result.ok && result.usedMemory === true);
+        for (const out of result.outbound) send(ws, out);
       },
       async close(ws) {
         // thread-forget 2e (chunk-02 review MAJOR-1): FIRST statement, always. A message

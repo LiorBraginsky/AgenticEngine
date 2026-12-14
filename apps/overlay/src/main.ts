@@ -41,7 +41,8 @@ import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presenc
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 import { EV_ONBOARDING_DONE, EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding.js";
 import { choiceFromPayload, enableEngineVoice, parseMainWay, EV_USAGE_CHOSEN, persistUsage, writeEngineUsage } from "./onboarding/usage.js";
-import { createSerial, requestVoiceDownload } from "./settings/api.js";
+import { createSerial, loadSettings, requestVoiceDownload } from "./settings/api.js";
+import { choiceDownloads } from "./onboarding/language.js";
 import { applyTheme, icon } from "./ui/ds.js";
 import { noteEvent } from "./lifecycle/note-event.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
@@ -220,14 +221,14 @@ const presenceSync = new PresenceSync({
 });
 
 // Onboarding's main-way and language steps (ONB-04, widget window): store the main way, any
-// hotkey the user changed there and the preferred language's voice models (the Engine downloads
+// hotkey the user changed there and the languages step's voice models (the Engine downloads
 // chosen models on save), then let the shell re-read the hotkeys. First run may end before the daemon is
 // up, so persistUsage retries. A newer pick retires an older retry loop. Retries are short (persistUsage caps the wait at 4 s),
 // so a Settings save cannot realistically land between the daemon coming up and the write.
 let usageGeneration = 0;
 /** Not silent: the picks are lost (Engine refused them, or never came up). No values logged. */
 const warnNotSaved = (): void => {
-  console.warn("onboarding: main way, shortcuts and language were not saved");
+  console.warn("onboarding: main way, shortcuts and voice models were not saved");
   noteEvent(invoke, "onboarding-picks-not-saved");
 };
 void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
@@ -240,11 +241,14 @@ void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
       write: (c) =>
         settingsWrite(() => (generation === usageGeneration ? writeEngineUsage(settingsApi, c) : Promise.resolve("refused" as const))),
       apply: () => { invoke("apply_hotkeys").catch(() => {/* an older shell: hotkeys apply at next start */}); },
-      // The language's voice models: queued now, so voice is ready when the user first talks.
+      // The chosen voice models: queued now, so voice is ready when the user first talks.
       // Refused off macOS (no downloader) or for an unknown id: nothing to do then.
-      download: (models) => {
+      download: (voice) => {
         void (async () => {
-          for (const m of models) await requestVoiceDownload(settingsApi, m);
+          // After the write: the models the settings name now for the listed languages.
+          const now = await loadSettings(settingsApi);
+          if (now.kind !== "ok") return;
+          for (const m of choiceDownloads(now.view.settings, voice)) await requestVoiceDownload(settingsApi, m);
         })();
       },
       wait: (ms) => new Promise((r) => setTimeout(r, ms)),

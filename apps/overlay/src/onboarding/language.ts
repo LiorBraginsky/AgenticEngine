@@ -1,16 +1,18 @@
 /**
- * Preferred language (onboarding step, Lior 2026-12-11): the language the user mostly speaks
- * picks the recommended voice models, so they download while onboarding is still open instead of
- * the first time voice opens. It locks nothing (ADR-0020 decision 4): input is never locked,
- * replies stay "same as I speak" (voice.replyLanguage is not touched), and the other languages
- * keep their own voices. Only voice.stt and that language's voice (voice.tts.languages[lang])
- * change. main then asks the Engine to download the pack (packDownloads): a save alone queues
- * nothing when the pack equals the defaults already stored (the usual Ukrainian first run).
+ * Languages and their voice models (onboarding step, Lior 2026-12-11 and 2026-12-14): the user
+ * lists the languages they speak, and for each sees the model that speaks it, plus the one model
+ * that listens. They can change any of them and download them right there, so voice is ready
+ * before the pill first opens. It locks nothing (ADR-0020 decision 4): input is never locked,
+ * replies stay "same as I speak" (voice.replyLanguage is not touched), and languages not listed
+ * keep their own voices. Only voice.stt and the listed languages' voices
+ * (voice.tts.languages[lang]) change.
  *
- * One STT per pack, not per-language arrays: the pick swaps the one STT model for the one that
- * hears that language best, and sets one voice for it (catalog ids, daemon settings/catalog.ts).
+ * One STT for all languages, not one per language. Rows show the models the Engine uses now
+ * (language-step.ts setStored); until the Engine answers they show the recommended ones
+ * (LANGUAGE_PACKS; the first language's STT). Only a model the user picked is written
+ * (VoiceChoice), so moving on unchanged replaces nothing (catalog ids, daemon settings/catalog.ts).
  */
-import { VOICE_LANGUAGES, type EngineSettings, type VoiceLanguage, type VoiceModel } from "../settings/types.js";
+import { VOICE_LANGUAGES, type EngineSettings, type VoiceLanguage } from "../settings/types.js";
 
 export interface LanguagePack {
   /** The language's own name, as its speakers write it. */
@@ -30,50 +32,78 @@ export const LANGUAGE_PACKS: Readonly<Record<VoiceLanguage, LanguagePack>> = {
   ru: { name: "Русский", english: "Russian", stt: "whisper-large-v3-turbo", tts: "qwen3-tts-ru" },
 };
 
+/** The language the step starts with (Lior 2026-12-14); more are added with "Add language". */
+export const DEFAULT_LANGUAGE: VoiceLanguage = "en";
+
 export function parseVoiceLanguage(x: unknown): VoiceLanguage | undefined {
   return VOICE_LANGUAGES.find((l) => l === x);
 }
 
-/** The system's language when it is one Engine speaks ("uk-UA" → "uk"), else undefined. */
-export function languageFromLocale(locales: readonly string[]): VoiceLanguage | undefined {
-  for (const loc of locales) {
-    const l = parseVoiceLanguage(loc.toLowerCase().split(/[-_]/)[0]);
-    if (l !== undefined) return l;
-  }
-  return undefined;
+/**
+ * What the step hands over: the languages listed, and only the models the user picked there
+ * (Change, or Download of the model shown). A row left alone names no model, so the write keeps
+ * whatever the Engine uses for it: the step may be confirmed before the Engine's settings
+ * reached it, and must never replace stored models with its own guess.
+ */
+export interface VoiceChoice {
+  languages: VoiceLanguage[];
+  stt?: string;
+  voices: Partial<Record<VoiceLanguage, string>>;
 }
 
-/** The pick applied to settings: the pack's STT and that language's voice; nothing else. */
-export function withLanguage(s: EngineSettings, lang: VoiceLanguage): EngineSettings {
-  const pack = LANGUAGE_PACKS[lang];
+/** The models a row shows before the Engine's own are known: the first language's STT, each language's voice. */
+export function recommendedVoices(languages: readonly VoiceLanguage[]): { stt: string; voices: Partial<Record<VoiceLanguage, string>> } {
+  const voices: Partial<Record<VoiceLanguage, string>> = {};
+  for (const l of languages) voices[l] = LANGUAGE_PACKS[l].tts;
+  return { stt: LANGUAGE_PACKS[languages[0] ?? DEFAULT_LANGUAGE].stt, voices };
+}
+
+/** Shape only (ids are short strings): the Engine validates the ids and refuses unknown ones. */
+const isModelId = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= 64;
+
+/** A VoiceChoice from an event payload (widget → main), or undefined when it is not one. */
+export function parseVoiceChoice(x: unknown): VoiceChoice | undefined {
+  if (typeof x !== "object" || x === null) return undefined;
+  const raw = x as { languages?: unknown; stt?: unknown; voices?: unknown };
+  if (!Array.isArray(raw.languages)) return undefined;
+  const listed: unknown[] = raw.languages;
+  const languages = VOICE_LANGUAGES.filter((l) => listed.includes(l));
+  const voices: Partial<Record<VoiceLanguage, string>> = {};
+  if (typeof raw.voices === "object" && raw.voices !== null) {
+    for (const l of languages) {
+      const v = (raw.voices as Record<string, unknown>)[l];
+      if (isModelId(v)) voices[l] = v;
+    }
+  }
+  return { languages, ...(isModelId(raw.stt) ? { stt: raw.stt } : {}), voices };
+}
+
+/** The picks applied to settings: a picked STT and picked voices; everything else as it was. */
+export function withVoiceChoice(s: EngineSettings, c: VoiceChoice): EngineSettings {
+  if (c.stt === undefined && Object.keys(c.voices).length === 0) return s;
   return {
     ...s,
-    voice: { ...s.voice, stt: pack.stt, tts: { ...s.voice.tts, languages: { ...s.voice.tts.languages, [lang]: pack.tts } } },
+    voice: { ...s.voice, stt: c.stt ?? s.voice.stt, tts: { ...s.voice.tts, languages: { ...s.voice.tts.languages, ...c.voices } } },
   };
 }
 
-/** Download size of a pack in MB from the Engine's catalog, or undefined if a model is unknown. */
-export function packSizeMb(lang: VoiceLanguage, catalog: readonly VoiceModel[]): number | undefined {
-  const pack = LANGUAGE_PACKS[lang];
-  let mb = 0;
-  for (const id of [pack.stt, pack.tts]) {
-    const m = catalog.find((v) => v.id === id);
-    if (m === undefined) return undefined;
-    mb += m.sizeMb;
-  }
-  return mb;
+/** The voice that speaks `lang` under these settings (its own, else the default one). */
+export function voiceFor(s: EngineSettings, lang: VoiceLanguage): string {
+  return s.voice.tts.languages[lang] ?? s.voice.tts.default;
 }
 
-/** "about 3.1 GB" / "about 540 MB". */
+/** "2.5 GB" / "345 MB". */
 export function formatSize(mb: number): string {
-  return mb >= 1000 ? `about ${(Math.round(mb / 100) / 10).toFixed(1)} GB` : `about ${Math.round(mb)} MB`;
+  return mb >= 1000 ? `${(Math.round(mb / 100) / 10).toFixed(1)} GB` : `${Math.round(mb)} MB`;
 }
 
 /** Voice activity + end-of-turn helpers every voice session needs (daemon catalog VOICE_HELPERS). */
-const VOICE_HELPER_IDS = ["silero-vad", "smart-turn-v3"] as const;
+export const VOICE_HELPER_IDS: readonly string[] = ["silero-vad", "smart-turn-v3"];
 
-/** What to download for a language: its STT, its voice and the helpers. The Engine skips what it has. */
-export function packDownloads(lang: VoiceLanguage): string[] {
-  const { stt, tts } = LANGUAGE_PACKS[lang];
-  return [stt, tts, ...VOICE_HELPER_IDS];
+/**
+ * What to download once a choice is stored: the STT, the voice of each listed language and the
+ * helpers, read from the settings as they are after the write. The Engine skips what it has.
+ */
+export function choiceDownloads(s: EngineSettings, c: VoiceChoice): string[] {
+  return [...new Set([s.voice.stt, ...c.languages.map((l) => voiceFor(s, l)), ...VOICE_HELPER_IDS])];
 }

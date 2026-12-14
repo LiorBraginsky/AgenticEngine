@@ -4,7 +4,7 @@
  *   ?view=panel&look=orb|voice-only&text=…&ask=1&answer=0&keys=ArrowDown,cmdk&theme=light|dark
  *   ?view=pill&look=…&state=listening|hearing|thinking|speaking|loading|muted|error&detail=…&theme=light|dark
  *   ?view=ds&theme=light|dark|system   (redesign v1 tokens + base components)
- *   ?view=widget&theme=light|dark|system&state=thinking|working|listening|speaking|attention|answer|conversation|app|approval|error|cards|onboarding-0..4 (&lang=uk|en|ru: the language step's shown pick)
+ *   ?view=widget&theme=light|dark|system&state=thinking|working|listening|speaking|attention|answer|conversation|app|approval|error|cards|onboarding-0..4 (languages step: &langs=uk,ru adds rows, &dl=none|mixed|done sets the download states, &change=stt|en|… opens a picker)
  *     (cards = answer, approval, app and error stacked, as board R-WGT; onboarding also takes &usage=keyboard|voice|both)
  */
 import { mountPresence } from "./presence/render.js";
@@ -13,6 +13,8 @@ import type { PresencePref } from "./presence/prefs.js";
 import { renderConversation, type Turn } from "./widgets/conversation.js";
 import { OFFLINE_TITLE, renderStatus } from "./widgets/status.js";
 import { parseVoiceLanguage } from "./onboarding/language.js";
+import type { VoiceModelsApi } from "./onboarding/language-step.js";
+import type { ModelState, VoiceModelsView } from "./settings/types.js";
 import { renderOnboarding } from "./onboarding/onboarding.js";
 import { parseUsage } from "./onboarding/usage.js";
 import { mountApp } from "./apps/app-host.js";
@@ -26,6 +28,7 @@ import { isDarkTheme } from "./widgets/card-chrome.js";
 import type { AppPayload } from "@agentic/protocol";
 // Dev page only: the approval card exactly as the daemon builds it (constant HTML + fake input).
 import { approvalCardApp } from "../../../packages/daemon/src/connectors/approval-card.js";
+import { VOICE_HELPERS, VOICE_MODELS } from "../../../packages/daemon/src/settings/catalog.js";
 import { PendingApprovals } from "../../../packages/daemon/src/connectors/approvals.js";
 
 const params = new URLSearchParams(location.search);
@@ -140,7 +143,8 @@ if (params.get("view") === "ds") {
   pal.focus();
 } else {
   applyTheme(theme);
-  const frame = el("div", { class: "g-widget-frame" });
+  const state = params.get("state") ?? "thinking";
+  const frame = el("div", { class: state.startsWith("onboarding") ? "g-widget-frame g-onboarding" : "g-widget-frame" });
   const host = el("div", { id: "widget-host" });
   const strip = el("div", { id: "presence-strip" });
   const content = el("div", { id: "widget-content" });
@@ -149,7 +153,6 @@ if (params.get("view") === "ds") {
   root.appendChild(frame);
 
   const presence = mountPresence(strip, pref);
-  const state = params.get("state") ?? "thinking";
   const t0 = 1_000_000;
   const show = (ev: PresenceEvent["type"] | undefined, now = t0, asCard = false): void => {
     const m = ev === undefined ? initialPresence(t0) : reducePresence(initialPresence(t0), { type: ev }, t0);
@@ -212,17 +215,57 @@ if (params.get("view") === "ds") {
       show(undefined);
       // Like the widget: the default until the Engine answers, unless &usage= asks for another.
       const usage = parseUsage(params.get("usage"));
-      // &lang= stands in for the system's language on the language step.
-      const suggestedLanguage = parseVoiceLanguage(params.get("lang"));
       renderOnboarding(
         content,
-        { presence: pref, ...(usage ? { usage } : {}), ...(suggestedLanguage ? { suggestedLanguage } : {}) },
+        { presence: pref, ...(usage ? { usage } : {}), voiceModels: galleryVoiceModels(params.get("dl") ?? "mixed") },
         { onDone: () => {}, onSetupThinking: () => {} },
       );
       const steps = m === null ? 0 : Number(m[1]);
       for (let i = 0; i < steps; i++) content.querySelector<HTMLElement>(".ob-next")?.click();
+      // The languages step: wait for the stand-in library's first answer, then add rows and open a picker.
+      void Promise.resolve().then(() => {
+        for (const l of (params.get("langs") ?? "").split(",")) {
+          if (parseVoiceLanguage(l) === undefined) continue;
+          content.querySelector<HTMLElement>(".ob-add")?.click();
+          content.querySelector<HTMLElement>(`.ob-addlang[data-language="${l}"]`)?.click();
+        }
+        const change = params.get("change");
+        if (change !== null && /^[a-z]{2,3}$/.test(change)) content.querySelector<HTMLElement>(`.ob-vrow[data-row="${change}"] .ob-change`)?.click();
+      });
     }
   }
+}
+
+/** A stand-in voice-model library for the languages step: the daemon's catalogue with fixed states. */
+function galleryVoiceModels(dl: string): VoiceModelsApi {
+  const MB = 1_000_000;
+  const states: Record<string, ModelState> = {};
+  for (const m of [...VOICE_MODELS, ...VOICE_HELPERS]) {
+    const installed: ModelState = { state: "installed", bytes: m.sizeMb * MB };
+    const builtin = "source" in m && m.source === undefined;
+    states[m.id] = builtin ? { state: "builtin" } : dl === "done" ? installed : { state: "missing", bytes: 0 };
+  }
+  if (dl === "mixed") {
+    states["parakeet-tdt-0.6b-v3"] = { state: "downloading", bytes: 1040 * MB };
+    states["kokoro-en"] = { state: "installed", bytes: 345 * MB };
+  }
+  const view: VoiceModelsView = {
+    canDownload: true,
+    inUse: [],
+    models: VOICE_MODELS.map(({ source, ...m }) => ({ ...m, languages: [...m.languages], ...(source ? { source: { repo: source.repo } } : {}) })),
+    helpers: VOICE_HELPERS.map((h) => ({ id: h.id, label: h.label, sizeMb: h.sizeMb, license: h.license })),
+    states,
+  };
+  return {
+    load: () => Promise.resolve({ kind: "ok", view }),
+    download: (id) => {
+      states[id] = { state: "downloading", bytes: 0 };
+      return Promise.resolve({ kind: "ok", view });
+    },
+    // A still picture: no polling.
+    setTimer: () => null,
+    clearTimer: () => {},
+  };
 }
 
 function showApp(host: HTMLElement, app: AppPayload): void {

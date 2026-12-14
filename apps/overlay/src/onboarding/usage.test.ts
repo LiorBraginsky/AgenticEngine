@@ -47,16 +47,19 @@ test("choiceFromPayload keeps only a main way and string hotkeys; nothing valid 
   }
 });
 
-test("choiceFromPayload keeps a known language; withChoice applies only its voice models", () => {
-  expect(choiceFromPayload({ language: "uk" })).toEqual({ language: "uk" });
-  expect(choiceFromPayload({ language: "de" })).toBeUndefined();
-  expect(choiceFromPayload({ usage: "voice", language: "auto" })).toEqual({ usage: "voice" });
-  const s = withChoice(base, { language: "uk" });
+test("choiceFromPayload keeps a voice choice; withChoice applies only the models picked in it", () => {
+  const voice = { languages: ["uk" as const], stt: "parakeet-tdt-0.6b-v3-uk", voices: { uk: "holos-uk" } };
+  expect(choiceFromPayload({ voice })).toEqual({ voice });
+  expect(choiceFromPayload({ voice: { stt: "x" } })).toBeUndefined();
+  expect(choiceFromPayload({ usage: "voice", voice: "uk" })).toEqual({ usage: "voice" });
+  const s = withChoice(base, { voice });
   expect(s.voice).toEqual({ enabled: false, stt: "parakeet-tdt-0.6b-v3-uk", tts: { default: "a", languages: { uk: "holos-uk" } }, replyLanguage: "auto" });
   expect(s.hotkeys).toEqual(base.hotkeys);
   expect(s.usage).toBeUndefined();
-  // With Talk: voice on, keys swapped, and the language's models.
-  expect(withChoice(base, { usage: "voice", language: "en" })).toMatchObject({ usage: "voice", voice: { enabled: true, stt: "parakeet-tdt-0.6b-v3" } });
+  // Languages with no model picked change nothing: the Engine's own models stay.
+  expect(withChoice(base, { voice: { languages: ["en", "uk"], voices: {} } })).toEqual(base);
+  // With Talk: voice on, keys swapped, and the picked model.
+  expect(withChoice(base, { usage: "voice", voice: { languages: ["en"], stt: "parakeet-tdt-0.6b-v3", voices: {} } })).toMatchObject({ usage: "voice", voice: { enabled: true, stt: "parakeet-tdt-0.6b-v3" } });
 });
 
 test("withChoice: Talk swaps on the Engine's own keys and turns voice on; recorded keys go on their card", () => {
@@ -147,20 +150,21 @@ test("persistUsage stops at once when the Engine refuses (bad token, invalid set
   expect(calls).toBe(1);
 });
 
-test("persistUsage asks for the language's voice models once stored, even when the save changed nothing", async () => {
-  const asked: string[][] = [];
+test("persistUsage asks for the choice's voice models once stored, even when the save changed nothing", async () => {
+  const asked: unknown[] = [];
   const deps = (outcome: "ok" | "refused") => ({
     write: () => Promise.resolve(outcome),
     apply: () => {},
     wait: () => Promise.resolve(),
-    download: (m: readonly string[]) => { asked.push([...m]); },
+    download: (v: unknown) => { asked.push(v); },
   });
-  // "ok" also covers a no-op write: Ukrainian's pack is the Engine's default, so nothing is
-  // saved and a download-on-save would never fire.
-  expect(await persistUsage(deps("ok"), { language: "uk" })).toBe(true);
-  expect(asked).toEqual([["parakeet-tdt-0.6b-v3-uk", "holos-uk", "silero-vad", "smart-turn-v3"]]);
+  // "ok" also covers a no-op write: nothing was picked, so nothing is saved and a
+  // download-on-save would never fire.
+  const voice = { languages: ["en" as const], voices: {} };
+  expect(await persistUsage(deps("ok"), { voice })).toBe(true);
+  expect(asked).toEqual([voice]);
   await persistUsage(deps("ok"), { usage: "voice" });
-  await persistUsage(deps("refused"), { language: "en" });
+  await persistUsage(deps("refused"), { voice });
   expect(asked.length).toBe(1);
 });
 

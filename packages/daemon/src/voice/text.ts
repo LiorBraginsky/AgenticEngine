@@ -4,19 +4,22 @@
  * answer stays in the card).
  */
 import { SpokenLang } from "@agentic/voice-wire";
-import { detectAll } from "tinyld/heavy";
 import { withoutMemoryMarks } from "../providers/memory-block.js";
 
 const LANGS = SpokenLang.options;
 
-/** One test per language for letters of the script it is written in (CLDR's likely script). */
-const SCRIPT_OF = Object.fromEntries(
-  LANGS.map((l) => [l, new RegExp(`\\p{Script=${new Intl.Locale(l).maximize().script ?? "Latn"}}`, "u")]),
-) as Record<SpokenLang, RegExp>;
+/** The letters each language is written with (lower case). */
+const ALPHABET: Record<SpokenLang, string> = {
+  uk: "абвгґдеєжзиіїйклмнопрстуфхцчшщьюяʼ",
+  en: "abcdefghijklmnopqrstuvwxyz",
+  ru: "абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
+};
 
-/** True when `text` has letters in the script `lang` is written in (its voice can read some of it). */
+const letters = (text: string): string[] => text.toLowerCase().match(/\p{L}/gu) ?? [];
+
+/** True when `text` has letters `lang` is written with (its voice can read some of it). */
 export function readableBy(text: string, lang: SpokenLang): boolean {
-  return SCRIPT_OF[lang].test(text);
+  return letters(text).some((c) => ALPHABET[lang].includes(c));
 }
 
 /**
@@ -29,35 +32,47 @@ export function ownScriptText(sentence: string): string {
   return /\p{L}/u.test(rest) ? rest : sentence;
 }
 
-/**
- * How far behind the best guess a language may score and still count as "the text does not tell".
- * Short texts that are a word of two languages ("Готово.", "Давай.") score within a few hundredths
- * of each other; a text that is plainly one language leads by much more.
- */
-const CLOSE_CALL = 0.1;
+type Scores = (text: string, opts: { only: string[] }) => { lang: string; accuracy: number }[];
+let scoresOf: Scores | undefined;
 
-/** Nothing to go by at all: no letters of a language Engine speaks and no conversation yet. */
-const NO_CLUE: SpokenLang = "en";
+/**
+ * Loads the statistical language identifier (tinyld: word and letter n-grams of 60 languages,
+ * about 40 MB in memory), once, when voice is first used. Until then identifyLang goes by
+ * alphabets and the conversation alone.
+ */
+export async function loadLangStats(): Promise<void> {
+  scoresOf ??= (await import("tinyld")).detectAll;
+}
+
+/**
+ * How far the best guess must lead to count as telling the language. Texts without a word only
+ * one language has score within a few hundredths of each other; a word of one language leads by
+ * much more. Below this the text does not tell, and the conversation decides.
+ */
+const CLEAR_LEAD = 0.1;
 
 /**
  * The language a text is written in, among the languages Engine speaks: for a transcript, a
- * sentence of a reply, a ritual's name, a reminder. Only languages written in the text's script
- * are considered; among several, a statistical identifier (tinyld, word and letter n-grams)
- * decides. `prefer` lists the languages the conversation is in, most trusted first: one of them
- * wins only where the text does not tell (no letters, or a close call between languages). The
- * same rule for every language: there are no per-language letter lists here.
+ * sentence of a reply, a ritual's name, a reminder. The same steps for every language:
+ * 1. only a language whose alphabet has every letter of the text can be it (any of its letters,
+ *    when none has them all);
+ * 2. among several, the statistical identifier decides when it is clear;
+ * 3. else the first of `prefer` that it can be: the languages the conversation is in, most
+ *    trusted first; with none, the first it can be in the order Engine lists its languages.
+ * No letters of any language: `prefer`'s first, else English.
  */
 export function identifyLang(text: string, prefer: readonly (SpokenLang | undefined)[] = []): SpokenLang {
-  const own = ownScriptText(text);
-  const pool = LANGS.filter((l) => readableBy(own, l));
+  const part = ownScriptText(text);
+  const own = letters(part);
   const kept = prefer.filter((l): l is SpokenLang => l !== undefined);
-  if (pool.length === 0) return kept[0] ?? NO_CLUE;
-  const [only] = pool;
-  if (pool.length === 1 && only !== undefined) return only;
-  const scores = new Map(detectAll(own, { only: pool }).map((s) => [s.lang, s.accuracy]));
-  const best = pool.reduce((a, b) => ((scores.get(b) ?? 0) > (scores.get(a) ?? 0) ? b : a));
-  const top = scores.get(best) ?? 0;
-  return kept.find((l) => pool.includes(l) && top - (scores.get(l) ?? 0) < CLOSE_CALL) ?? best;
+  const whole = LANGS.filter((l) => own.length > 0 && own.every((c) => ALPHABET[l].includes(c)));
+  const pool = whole.length > 0 ? whole : LANGS.filter((l) => own.some((c) => ALPHABET[l].includes(c)));
+  const settled = kept.find((l) => pool.includes(l)) ?? pool[0] ?? kept[0] ?? "en";
+  if (pool.length < 2 || !scoresOf) return settled;
+  const scores = new Map(scoresOf(part, { only: pool }).map((s) => [s.lang, s.accuracy]));
+  const ranked = pool.map((l) => ({ l, score: scores.get(l) ?? 0 })).sort((a, b) => b.score - a.score);
+  const [best, next] = ranked;
+  return best && next && best.score - next.score >= CLEAR_LEAD ? best.l : settled;
 }
 
 export const MAX_SPOKEN_SENTENCES = 3;

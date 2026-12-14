@@ -21,7 +21,7 @@ import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
 import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
 import type { TraceSink } from "../turn-trace.js";
 import { stripProvenance } from "../memory/provenance-stamp.js";
-import { activityLabel, captionText, identifyLang, MAX_SPOKEN_SENTENCES, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
+import { activityLabel, captionText, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
 
@@ -270,7 +270,6 @@ export class VoiceSession {
     this.sendBridgeStatus();
   }
 
-  /** The language this session speaks in: the reply language, else the user's current one. */
   private get sessionLang(): SpokenLang | undefined {
     return this.langs[0];
   }
@@ -279,6 +278,7 @@ export class VoiceSession {
     this.langs = [lang, ...this.langs.filter((l) => l !== lang)];
   }
 
+  /** The language this session speaks in: the reply language, else the user's current one. */
   get spokenLang(): SpokenLang | undefined {
     return this.replyLang !== "auto" ? this.replyLang : this.sessionLang;
   }
@@ -398,7 +398,7 @@ export class VoiceSession {
     const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts };
     this.ttsByLang = settings.tts;
     try {
-      await worker.ensureLoaded(cfg);
+      await Promise.all([worker.ensureLoaded(cfg), loadLangStats()]);
     } catch (err) {
       if (gen === this.gen) this.fail(err, "model_load_failed");
       return;
@@ -691,7 +691,7 @@ export class VoiceSession {
     // conversation) and announcements (not an answer to the user) change nothing.
     if (user !== undefined && !job.turnId.startsWith(BRIDGE_SPEECH_PREFIX)) {
       if (readableBy(ownScriptText(sentence), user)) this.sessionLang = lang;
-      else this.langs = [user, lang, ...this.langs.filter((l) => l !== user && l !== lang)]; // answered in it: next after the user's
+      else if (lang !== user) this.langs = [user, lang, ...this.langs.filter((l) => l !== user && l !== lang)]; // answered in it: next after the user's
     }
     return lang;
   }

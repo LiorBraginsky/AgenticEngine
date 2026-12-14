@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { loadLangStats } from "./text.js";
 import type { SpokenLang } from "@agentic/voice-wire";
 import { isMixedScript, TurnTaker, VAD_FRAME, type TakerState, type TurnWorker } from "./turn-taker.js";
 
@@ -287,6 +288,7 @@ describe("TurnTaker — ending a turn", () => {
   });
 
   test("the transcript tells the language when STT names none", async () => {
+    await loadLangStats();
     const t = setup();
     t.worker.sttLang = "";
     t.worker.stt = async () => ({ text: "Привет, как дела? Давай поговорим по-русски", lang: "" });

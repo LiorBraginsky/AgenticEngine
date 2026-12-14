@@ -38,7 +38,7 @@ export function renderConversation(host: HTMLElement, turns: readonly Turn[], on
   card.appendChild(head);
 
   if (onDismiss !== undefined) {
-    card.appendChild(closeButton(onDismiss, "Close and start a new conversation (Esc)"));
+    card.appendChild(closeButton(onDismiss, "Close (Esc)"));
   }
 
   const list = document.createElement("div");

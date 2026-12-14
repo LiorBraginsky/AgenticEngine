@@ -1,7 +1,7 @@
 /**
- * Memory audit 2026-12-10: the overlay keeps ONE socket and ONE thread open until the user picks
- * "New conversation" (main.ts resetConversation), and voice turns use the same path. Distillation
- * used to run only on dismiss (socket close), so a user who never starts a new conversation never
+ * Memory audit 2026-12-10: the overlay keeps ONE socket and ONE thread open for as long as
+ * it runs (one ongoing conversation), and voice turns use the same path. Distillation
+ * used to run only on dismiss (socket close), so the conversation never
  * got a remembered fact into the next thread. These tests run the REAL daemon, store, write gate and
  * distiller registration with the keyless DumbTail distiller; only the brain's HTTP endpoint is fake.
  */
@@ -94,7 +94,7 @@ async function withDaemon(
   }
 }
 
-test("a thread left open (no New conversation) is distilled after it goes idle, and the next thread remembers it", async () => {
+test("a thread left open (never dismissed) is distilled after it goes idle, and the next thread remembers it", async () => {
   await withDaemon({ AGENTIC_MEMORY_IDLE_MS: "50" }, async ({ port, token, store, systemPrompts }) => {
     const sock = await openSocket(port, token);
     const threadA = crypto.randomUUID();

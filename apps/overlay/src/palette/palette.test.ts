@@ -1,7 +1,7 @@
 import { test, expect, afterEach } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ASK_NOTE, createPalette, NEW_CONVERSATION_BUSY_NOTE, NEW_CONVERSATION_NOTE, type PaletteCommand, type PaletteDeps } from "./palette.js";
+import { ASK_NOTE, createPalette, type PaletteCommand, type PaletteDeps } from "./palette.js";
 
 let host: HTMLElement | undefined;
 afterEach(() => { host?.remove(); host = undefined; });
@@ -93,15 +93,45 @@ test("Esc: chat → root → clear text → hide", () => {
   expect(commands).toEqual(["hide"]);
 });
 
-test("Continue conversation appears once there is a chat and returns to it", () => {
-  const { p, ids } = setup();
+test("one conversation row, with or without a chat: no Continue, no New conversation, ⌘N does nothing", () => {
+  // Lior, live test 2026-12-14: Ask Engine / Continue conversation / New conversation were three
+  // doors to the same place. Engine is one ongoing conversation.
+  const { p, ids, commands } = setup();
+  const titles = (): (string | null)[] => [...p.root.querySelectorAll(".pl-item-title")].map((t) => t.textContent);
+  expect(ids()).toEqual(["ask", "rituals", "settings", "memory", "hide"]);
+  expect(titles()[0]).toBe("To conversation");
   p.requestStarted("q");
   p.answer("a");
   p.handleKey({ key: "Escape" });
-  expect(ids()[1]).toBe("continue");
-  p.handleKey({ key: "ArrowDown" });
+  expect(ids()).toEqual(["ask", "rituals", "settings", "memory", "hide"]);
+  expect(titles()).not.toContain("New conversation");
+  expect(p.root.querySelector(".pl-primary")?.textContent).toContain("Open Conversation");
+  // ⌘N is not a shortcut any more: nothing is reset, nothing is sent to main.ts.
+  expect(p.handleKey({ key: "n", metaKey: true })).toBe(false);
+  expect(commands).toEqual([]);
+  expect(p.hasConversation()).toBe(true);
+  // The row leads back to what was said.
   p.handleKey({ key: "Enter" });
   expect(p.view()).toBe("chat");
+  expect([...p.root.querySelectorAll(".turn")].map((t) => t.textContent)).toEqual(["q", "a"]);
+  // The action panel offers no way to start over either.
+  p.handleKey({ key: "k", metaKey: true });
+  expect([...p.root.querySelectorAll(".pl-action-title")].map((t) => t.textContent)).not.toContain("New conversation");
+});
+
+test("a turn that ran while the palette was away (voice pill, answer card) is in the conversation", () => {
+  const { p } = setup();
+  const turns = (): (string | null)[] => [...p.root.querySelectorAll(".pl-chat .turn")].map((t) => t.textContent);
+  p.record("what time is it", "Ten past four.");
+  expect(p.view()).toBe("root"); // nothing moves on screen
+  expect(p.hasConversation()).toBe(true);
+  p.record(undefined, "Anything else?"); // a second text of the same turn: no second prompt
+  p.handleKey({ key: "Enter" }); // the conversation row
+  expect(p.view()).toBe("chat");
+  expect(turns()).toEqual(["what time is it", "Ten past four.", "Anything else?"]);
+  // While the chat is open, a recorded turn shows at once.
+  p.record("thanks", "You're welcome.");
+  expect(turns().slice(-2)).toEqual(["thanks", "You're welcome."]);
 });
 
 test("⌘K opens actions; arrows + Enter run one; Esc closes the panel first", () => {
@@ -121,19 +151,12 @@ test("⌘K opens actions; arrows + Enter run one; Esc closes the panel first", (
   expect(panel.hidden).toBe(true);
 });
 
-test("shortcuts: ⌘N new (clears the chat, shows the empty one), ⌘, settings; ⌘. does nothing", () => {
+test("shortcuts: ⌘, settings; ⌘. does nothing; an error opens the chat", () => {
   const { p, commands } = setup();
-  p.requestStarted("q");
-  p.answer("a");
-  p.handleKey({ key: "n", metaKey: true });
-  expect(p.hasConversation()).toBe(false);
-  expect(p.view()).toBe("chat");
-  expect(p.root.querySelectorAll(".pl-chat .turn").length).toBe(0);
-  expect(p.root.querySelector(".pl-note")?.textContent).toBe(NEW_CONVERSATION_NOTE);
   // Live test 2026-12-10: no look-switch hotkey; the look changes only in Settings.
   expect(p.handleKey({ key: ".", metaKey: true })).toBe(false);
   p.handleKey({ key: ",", metaKey: true });
-  expect(commands).toEqual(["new", "settings"]);
+  expect(commands).toEqual(["settings"]);
 });
 
 test("no ask while busy; a failure keeps the prompt and shows the error", () => {
@@ -180,54 +203,12 @@ test("a failure from the root view (no request started) is still shown", () => {
   expect(p.root.querySelector(".pl-error")!.textContent).toBe("Can't reach the Engine.");
 });
 
-test("no new conversation while a request runs, and the palette says why", () => {
-  const { p, commands, setBusy } = setup();
-  p.requestStarted("hello");
-  setBusy(true);
-  p.handleKey({ key: "n", metaKey: true });
-  expect(commands).toEqual([]);
-  expect(p.view()).toBe("chat");
-  expect(p.root.querySelector(".pl-note")?.textContent).toBe(NEW_CONVERSATION_BUSY_NOTE);
-  // The busy note leaves a half-typed follow-up alone and goes once the answer is in.
-  p.input.value = "and then?";
-  p.handleKey({ key: "n", metaKey: true });
-  expect(p.input.value).toBe("and then?");
-  p.answer("hi");
-  expect(p.root.querySelector(".pl-note")).toBeNull();
-  setBusy(false);
-  p.handleKey({ key: "n", metaKey: true });
-  expect(commands).toEqual(["new"]);
-  expect(p.view()).toBe("chat");
-  expect(p.hasConversation()).toBe(false);
-  expect(p.root.querySelector(".pl-note")?.textContent).toBe(NEW_CONVERSATION_NOTE);
-});
-
-test("New conversation from the command list (nothing asked yet) visibly opens a fresh chat", () => {
-  // Lior, live test 2026-12-10: clicking it on the command list changed nothing on screen.
-  const { p, commands, type, ids } = setup();
-  expect(p.view()).toBe("root");
-  type("new");
-  expect(ids()).toContain("new");
-  p.root.querySelector<HTMLElement>('.pl-item[data-id="new"]')!.click();
-  expect(commands).toEqual(["new"]);
-  expect(p.view()).toBe("chat");
-  expect(p.input.value).toBe("");
-  expect(p.root.querySelector(".pl-note")?.textContent).toBe(NEW_CONVERSATION_NOTE);
-  // Asking from here starts the conversation and the note goes.
-  p.requestStarted("hi");
-  expect(p.root.querySelector(".pl-note")).toBeNull();
-  // Esc goes back to the command list as usual.
-  p.answer("hello");
-  p.handleKey({ key: "Escape" });
-  expect(p.view()).toBe("root");
-});
-
-test("Ask Engine with nothing typed opens the chat, ready to type, and keeps the conversation", () => {
+test("the conversation row with nothing typed opens the chat, ready to type, and keeps the conversation", () => {
   // Lior, live test 2026-12-12: clicking it (or Enter on it) with an empty field did nothing.
   const { p, asked, commands } = setup();
   p.root.querySelector<HTMLElement>('.pl-item[data-id="ask"]')!.click();
   expect(asked).toEqual([]);
-  expect(commands).toEqual([]); // not a new conversation
+  expect(commands).toEqual([]);
   expect(p.view()).toBe("chat");
   expect(p.root.querySelector(".pl-note")?.textContent).toBe(ASK_NOTE);
   expect(document.activeElement).toBe(p.input);
@@ -245,15 +226,6 @@ test("Ask Engine with nothing typed opens the chat, ready to type, and keeps the
   expect(p.hasConversation()).toBe(true);
   expect(p.root.querySelector(".pl-note")).toBeNull();
   expect([...p.root.querySelectorAll(".turn")].map((t) => t.textContent)).toEqual(["hi", "hello"]);
-});
-
-test("main.ts resetting the palette inside onCommand('new') does not hide the fresh chat", () => {
-  const ref: { p?: ReturnType<typeof createPalette> } = {};
-  const { p } = setup({ onCommand: (c) => { if (c === "new") ref.p?.reset(); } });
-  ref.p = p;
-  p.handleKey({ key: "n", metaKey: true });
-  expect(p.view()).toBe("chat");
-  expect(p.root.querySelector(".pl-note")?.textContent).toBe(NEW_CONVERSATION_NOTE);
 });
 
 test("combobox a11y: the input points at the highlighted row of the open popup", () => {
@@ -307,7 +279,6 @@ test("R-PAL: every command row has a monochrome line icon and keycaps per key", 
   }
   const row = (id: string): HTMLElement | null => p.root.querySelector(`.pl-item[data-id="${id}"]`);
   expect(keysIn(row("settings"))).toEqual(["⌘", ","]);
-  expect(keysIn(row("new"))).toEqual(["⌘", "N"]);
   expect(keysIn(row("hide"))).toEqual(["esc"]);
   expect(keysIn(row("ask"))).toEqual(["↵"]);
   expect(p.input.placeholder).toBe("Ask Engine anything…");

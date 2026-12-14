@@ -1,11 +1,11 @@
 /**
  * The Engine palette: a Raycast-style command window (inspired by, not a copy).
- *   root view: search field + live-filtered command list ("Ask Engine" always first)
- *   chat view: the current conversation, answers inline, follow-ups from the same field
+ *   root view: search field + live-filtered command list (the conversation row always first)
+ *   chat view: the one ongoing conversation, answers inline, follow-ups from the same field
  *   footer:    status on the left, primary action ↵ and Actions ⌘K on the right
  *   ⌘K:        an action panel for the current view
  * Keyboard: ↑↓ select · ↵ run · ⇥ ask · ⌘K actions · Esc back / clear / hide ·
- *           ⌘N new conversation · ⌘, settings · ⌘⇧C copy answer.
+ *           ⌘, settings · ⌘⇧C copy answer.
  * DOM-only (no Tauri): main.ts wires it to the Engine. textContent only, never innerHTML.
  */
 import { visibleCommands, type Command, type CommandId } from "./commands.js";
@@ -13,7 +13,7 @@ import { ConversationLog } from "../widgets/conversation.js";
 import { icon, keycaps, type IconName } from "../ui/ds.js";
 
 export type PaletteView = "root" | "chat" | "rituals";
-export type PaletteCommand = Exclude<CommandId, "ask" | "continue">;
+export type PaletteCommand = Exclude<CommandId, "ask">;
 
 export interface PaletteDeps {
   onAsk(text: string): void;
@@ -41,13 +41,11 @@ interface Action {
   run(): void;
 }
 
-type ActionId = "send" | "copy" | "back" | "run" | "ask" | "new" | "settings";
+type ActionId = "send" | "copy" | "back" | "run" | "ask" | "settings";
 
 /** Monochrome line icons (board R-PAL): colour comes from the row, accent only when selected. */
 const ICONS: Record<CommandId | ActionId, IconName> = {
   ask: "chat",
-  continue: "back",
-  new: "plus",
   claude: "mic",
   settings: "gear",
   memory: "book",
@@ -105,6 +103,12 @@ export interface Palette {
   failed(message: string): void;
   /** The answer went to a widget card (picker, MCP App): end thinking with a short note. */
   handedOff(): void;
+  /**
+   * A turn that ran while the palette was not on screen (the voice pill, an answer card): its
+   * text joins the conversation, so the palette shows all that was said. `prompt` only with the
+   * turn's first answer. The view is left as it is.
+   */
+  record(prompt: string | undefined, answer: string): void;
   /** Back to the command list (Raycast "pop to root" after time away). */
   popToRoot(): void;
   /** Open the "Rituals & commitments" view (a commitments card's Open). */
@@ -115,12 +119,8 @@ export interface Palette {
   refresh(): void;
 }
 
-/** Shown in the empty chat when "Ask Engine" is run with nothing typed. */
+/** Shown in the empty chat when the conversation row is run with nothing typed and nothing said yet. */
 export const ASK_NOTE = "Type a question and press ↵.";
-/** Shown in the empty chat after "New conversation". */
-export const NEW_CONVERSATION_NOTE = "New conversation. Type a question and press ↵.";
-/** Shown when "New conversation" is asked for while an answer is still on its way. */
-export const NEW_CONVERSATION_BUSY_NOTE = "Engine is still answering. Start a new conversation when this answer is in.";
 
 export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   const log = new ConversationLog();
@@ -195,31 +195,13 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   const commands = (): Command[] =>
     visibleCommands({
       query: input.value,
-      hasConversation: log.turns.length > 0,
       talkingToClaudeCode: deps.talkingToClaudeCode?.() ?? false,
     });
 
   function runCommand(c: Command): void {
     if (c.id === "ask") askOrOpenChat();
-    else if (c.id === "continue") setView("chat");
-    else if (c.id === "new") newConversation();
     else if (c.id === "rituals") openRituals();
     else deps.onCommand(c.id);
-  }
-
-  /**
-   * Start fresh and SHOW it (Lior's live test: from the command list it used to change
-   * nothing visible): an empty chat with a note, ready to type into. Not while a request
-   * runs (its answer would land in the fresh conversation): then say so instead.
-   */
-  function newConversation(): void {
-    if (deps.busy()) {
-      showNote(NEW_CONVERSATION_BUSY_NOTE, { keepInput: true });
-      return;
-    }
-    reset();
-    deps.onCommand("new"); // main.ts may call reset() again; the note comes after it
-    showNote(NEW_CONVERSATION_NOTE);
   }
 
   /** The rituals view: shown in the body, refreshed each time it opens. */
@@ -241,8 +223,8 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   }
 
   /**
-   * "Ask Engine" from the command list. With nothing typed there is nothing to send (live test
-   * 2026-12-12: it did nothing at all): open the chat, ready to type, keeping the conversation.
+   * The conversation row. Text typed: ask it. Nothing typed: open the conversation, ready to
+   * type, so what was said can be read again.
    */
   function askOrOpenChat(): void {
     if (input.value.trim() !== "") ask();
@@ -266,7 +248,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
 
   function currentActions(): Action[] {
     const common: Action[] = [
-      { id: "new", title: "New conversation", shortcut: "⌘N", run: newConversation },
       { id: "settings", title: "Open Settings", shortcut: "⌘,", run: () => deps.onCommand("settings") },
     ];
     if (view === "chat") {
@@ -279,9 +260,14 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     }
     const sel = commands()[selected];
     const acts: Action[] = [];
-    if (sel !== undefined) acts.push({ id: "run", title: sel.id === "ask" ? "Ask Engine" : `Open “${sel.title}”`, shortcut: "↵", run: () => runCommand(sel) });
+    if (sel !== undefined) acts.push({ id: "run", title: sel.id === "ask" ? askLabel() : `Open “${sel.title}”`, shortcut: "↵", run: () => runCommand(sel) });
     if (input.value.trim() !== "" && sel?.id !== "ask") acts.push({ id: "ask", title: "Ask Engine", shortcut: "⇥", run: ask });
     return [...acts, ...common];
+  }
+
+  /** What ↵ on the conversation row does right now. */
+  function askLabel(): string {
+    return input.value.trim() === "" ? "Open Conversation" : "Ask Engine";
   }
 
   function lastAnswer(): string | undefined {
@@ -349,7 +335,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     if (view === "chat") label = thinking ? "Working…" : "Send";
     else {
       const sel = commands()[selected];
-      label = sel === undefined || sel.id === "ask" ? "Ask Engine" : "Open Command";
+      label = sel === undefined || sel.id === "ask" ? askLabel() : "Open Command";
     }
     primary.append(document.createTextNode(label), shortcutEl("↵", "pl-foot-keys"));
   }
@@ -435,7 +421,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       if (e.key === "Enter") { const a = acts[actionSel]; closeActions(); a?.run(); render(); return true; }
       if (e.key === "Escape") { closeActions(); render(); return true; }
     }
-    if (mod && e.key.toLowerCase() === "n") { newConversation(); return true; }
     if (mod && e.key === ",") { deps.onCommand("settings"); return true; }
     if (mod && e.shiftKey === true && e.key.toLowerCase() === "c") {
       const last = lastAnswer();
@@ -514,6 +499,11 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       noteText = "Opened in a card at the top right →";
       announce(noteText);
       render();
+    },
+    record(prompt: string | undefined, answer: string): void {
+      if (prompt !== undefined) log.requestSent(prompt);
+      log.textShown(answer);
+      if (view === "chat") render();
     },
     popToRoot(): void {
       if (view !== "root") setView("root");

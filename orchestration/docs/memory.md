@@ -41,10 +41,10 @@ ADRs 0012, 0013, 0015, 0016, 0017; the code is in `packages/daemon/src/memory/`.
 
 ### When distillation runs
 
-- On **dismiss** (the socket closes: "New conversation", × on the card, app quit).
+- On **dismiss** (the socket closes: a ritual's Start, app quit).
 - On **idle** (since 2026-12-10): a thread with no new turn for `AGENTIC_MEMORY_IDLE_MS`
   (default 3 min, `0` = off) is distilled without being dismissed (`idle-consolidation.ts`). The
-  overlay keeps one thread open until "New conversation", so dismiss alone left most talk
+  overlay keeps one thread open for as long as it runs, so dismiss alone left most talk
   undistilled. Both paths are incremental and idempotent (watermarks), so they never duplicate.
 
 ### Embedding model download

@@ -44,8 +44,9 @@ overlay (WKWebView)                 daemon (Bun)                         voice w
 
 - **The worker is ears and mouth only.** It never calls a brain, never writes audio to disk,
   never logs audio or transcripts. It is spawned by the daemon on the first `voice_start`, talks
-  JSON lines over stdin/stdout (no port), and is killed 10 minutes after the last voice socket
-  closes (models take long to load; `AGENTIC_VOICE_IDLE_MS` changes it) and on daemon stop. It
+  JSON lines over stdin/stdout (no port), and then stays loaded while the daemon runs and
+  voice is on (models take long to load; since 2026-12-14 there is no idle kill unless
+  `AGENTIC_VOICE_IDLE_MS` sets one). It is killed when voice is turned off and on daemon stop. It
   keeps one VAD stream, so one voice session owns it: a newer session ends the older one
   (`voice_error{code:"replaced"}`), which covers a webview reload.
 - **Turn-taking lives in TypeScript** (`packages/daemon/src/voice/turn-taker.ts`), with an

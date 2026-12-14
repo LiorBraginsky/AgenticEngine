@@ -579,6 +579,42 @@ describe("VoiceHub — prewarm", () => {
     }
   });
 
+  test("with no idle delay set the worker stays loaded: after prewarm, and after the last voice session closes", async () => {
+    const worker = new FakeWorker();
+    let built = 0;
+    const hub = new VoiceHub({ createWorker: () => (built++, worker) });
+    try {
+      await hub.prewarm();
+      expect(hub.stats()).toEqual({ sessions: 0, workerPid: 1, idleTimer: false });
+      const ws = { data: {}, send: () => 1 };
+      hub.message(ws, JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+      hub.close(ws);
+      expect(hub.stats()).toEqual({ sessions: 0, workerPid: 1, idleTimer: false });
+      expect(built).toBe(1);
+    } finally {
+      hub.stop();
+    }
+  });
+
+  test("turning voice off lets the loaded worker go: at once with no session, else when the last one closes", async () => {
+    const hub = new VoiceHub({ createWorker: () => new FakeWorker() });
+    try {
+      await hub.prewarm();
+      hub.setEnabled(false);
+      expect(hub.stats().workerPid).toBeUndefined();
+
+      hub.setEnabled(true);
+      const ws = { data: {}, send: () => 1 };
+      hub.message(ws, JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+      hub.setEnabled(false);
+      expect(hub.stats().workerPid).toBe(1); // the session that is talking finishes
+      hub.close(ws);
+      expect(hub.stats().workerPid).toBeUndefined();
+    } finally {
+      hub.stop();
+    }
+  });
+
   test("a disabled hub does not spawn anything", async () => {
     let built = 0;
     const hub = new VoiceHub({ enabled: false, createWorker: () => (built++, new FakeWorker()) });

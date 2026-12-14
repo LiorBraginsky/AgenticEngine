@@ -2,8 +2,9 @@
  * Voice hub: the daemon side of `/voice` sockets (spec voice-in-app-v1).
  *
  * One VoiceSession per socket, one shared worker process for all of them. The worker is spawned
- * on first need (`voice_start`), and killed after `idleMs` with no voice session (default 10 min,
- * so a quick re-open does not reload models) and on daemon stop.
+ * on first need (`voice_start`) or at daemon start (prewarm) and then stays, models loaded, for
+ * as long as the daemon runs and voice is on: the next Talk never waits for a reload. It is killed
+ * on daemon stop, when voice is turned off, or after `idleMs` when one is set (tests, dev).
  *
  * index.ts only tags voice sockets at upgrade (after the token + Origin gates) and forwards their
  * message/close here; voice frames never reach the frozen-protocol handler.
@@ -16,8 +17,6 @@ import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
 import { DEFAULT_VOICE_SETTINGS, VoiceSession, type AnnounceOptions, type BridgeLink, type VoiceSettings } from "./voice-session.js";
 import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type VoiceWorker } from "./worker-host.js";
 
-export const DEFAULT_VOICE_IDLE_MS = 10 * 60_000;
-
 export interface VoiceHubOptions {
   /**
    * false: every voice_start ends with voice_error "voice_disabled" and no worker is spawned.
@@ -26,7 +25,7 @@ export interface VoiceHubOptions {
   enabled?: boolean;
   /** Worker command as an argument array. Default: `uv run --script voice_worker.py`. */
   workerCommand?: readonly string[];
-  /** Kill the worker this long after the last voice session closed (0 = at once). */
+  /** Kill the worker this long after the last voice session closed (0 = at once). Not set: never, it stays loaded. */
   idleMs?: number;
   /** Load the models at daemon start (default on with voice; AGENTIC_VOICE_PREWARM=0 turns it off). */
   prewarm?: boolean;
@@ -61,7 +60,7 @@ const CommandFromEnv = z.array(z.string().min(1)).min(1);
  * Options from the daemon's environment (same trust level as the daemon process itself):
  *   AGENTIC_VOICE=1           turn voice on (default OFF until Lior's live Mac test signs it off)
  *   AGENTIC_VOICE_WORKER_CMD  JSON array, e.g. ["python3","/abs/voice_worker.py","--fake"] (tests, dev)
- *   AGENTIC_VOICE_IDLE_MS     worker idle kill delay in ms
+ *   AGENTIC_VOICE_IDLE_MS     kill the worker after this many ms with no voice session (default: never)
  *   AGENTIC_VOICE_BARGE_IN=0  disable barge-in
  *   AGENTIC_VOICE_PREWARM=0   do not load the models at daemon start
  *   AGENTIC_VOICE_INTERIM=0   no interim transcripts (captions of what the user says so far)
@@ -114,12 +113,13 @@ export class VoiceHub {
   /**
    * Settings → Voice changed while the daemon runs. On: the next voice_start works (and the
    * models load now when prewarm is on). Off: new voice_starts are refused; a session already
-   * talking finishes, and the worker idles out as usual.
+   * talking finishes, and the worker (with its loaded models) goes when no session is left.
    */
   setEnabled(on: boolean): void {
     if (this.stopped || this.enabled === on) return;
     this.opts.enabled = on;
     if (on && this.opts.prewarm) void this.prewarm();
+    else if (!on && this.sessions.size === 0) this.armIdle();
   }
 
   /** A frame from a voice socket. Never throws. */
@@ -274,7 +274,7 @@ export class VoiceHub {
   /**
    * Daemon start: spawn the worker and load the chosen models now, so the first mic click does
    * not wait for them (cold load is the biggest part of the first reply's delay). The worker then
-   * idles out like after a session. Never throws; a failure is logged and the first session
+   * stays, like after a session. Never throws; a failure is logged and the first session
    * retries the load.
    */
   async prewarm(): Promise<void> {
@@ -298,7 +298,13 @@ export class VoiceHub {
   private armIdle(): void {
     this.clearIdle();
     if (!this.worker) return;
-    const idleMs = this.opts.idleMs ?? DEFAULT_VOICE_IDLE_MS;
+    if (!this.enabled) {
+      this.killWorker("voice was turned off");
+      return;
+    }
+    // No idle delay set: the worker stays, so the models are loaded once per app run.
+    const idleMs = this.opts.idleMs;
+    if (idleMs === undefined) return;
     if (idleMs <= 0) {
       this.killWorker("no voice session is open");
       return;

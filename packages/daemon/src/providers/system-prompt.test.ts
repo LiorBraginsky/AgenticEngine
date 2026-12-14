@@ -8,7 +8,7 @@
  *   (2) remembered section=PAST-conversations vs conversation=THIS-conversation discriminator (unambiguous)
  *   (3) never-claim-stateless / "nothing relevant" framing when there is no remembered section
  *   (4) user can view/edit/delete via the History page
- *   (5) no-fabricated-links rule (link attached automatically post-reply)
+ *   (5) no-fabricated-links rule 
  *   (6) cannot-self-forget (spec §3.6 D-V6d) — capability-ABSENT variant ONLY
  */
 import { test, expect, describe } from "bun:test";
@@ -141,13 +141,10 @@ describe("D1 requirement 5 — never invent or write out a History link", () => 
     expect(hasNeverInvent).toBe(true);
   });
 
-  test('MEMORY_SELF_CONCEPT says the link is attached automatically (after reply)', () => {
-    // The spec/plan says: "the link to its source is attached for you automatically after your reply"
-    // Test both the "attached" + "automatically" keywords appear together
-    const lower = MEMORY_SELF_CONCEPT.toLowerCase();
-    expect(lower.includes("attached") && lower.includes("automatically")).toBe(
-      true,
-    );
+  test("neither self-concept promises a link after the reply (the memory line was removed, live test 2026-12-14)", () => {
+    for (const concept of [MEMORY_SELF_CONCEPT, MEMORY_SELF_CONCEPT_WITH_ACTIONS]) {
+      expect(concept.toLowerCase()).not.toContain("attached");
+    }
   });
 });
 
@@ -232,7 +229,7 @@ test("v2-09: over-correction clause re-tightened — never redirect to History f
   expect(MEMORY_SELF_CONCEPT).toContain("not a stateless model");  // D1-1
   expect(MEMORY_SELF_CONCEPT).toContain("FIRST check");            // D1-7 (A′)
   expect(MEMORY_SELF_CONCEPT).toContain("cannot modify, delete, or forget your own memory"); // D1-6
-  expect(MEMORY_SELF_CONCEPT).toContain("attached for you automatically"); // D1-5
+  expect(MEMORY_SELF_CONCEPT).toContain("Never invent, fabricate, or write out a History link"); // D1-5
 });
 
 // ── capability-conditional composition (2c §3.8) ──────────────────────────
@@ -284,8 +281,14 @@ describe("capability-conditional composition (2c §3.8)", () => {
     expect(MEMORY_SELF_CONCEPT_WITH_ACTIONS.toLowerCase()).toContain("one persistent agent");
     expect(MEMORY_SELF_CONCEPT_WITH_ACTIONS).toContain(MEMORY_SECTION_HEADING);
     expect(MEMORY_SELF_CONCEPT_WITH_ACTIONS).toContain("FIRST check");
-    expect(MEMORY_SELF_CONCEPT_WITH_ACTIONS).toContain("attached");
+    expect(MEMORY_SELF_CONCEPT_WITH_ACTIONS).toContain("write out a link");
     expect(MEMORY_SELF_CONCEPT_WITH_ACTIONS).toContain("automatically");
+  });
+
+  test("a memory write is confirmed once, after the tool, with nothing said before it (live test 2026-12-14)", () => {
+    expect(MEMORY_SELF_CONCEPT_WITH_ACTIONS).toContain("with no text before the call");
+    expect(MEMORY_SELF_CONCEPT_WITH_ACTIONS).toContain("confirm ONCE");
+    expect(MEMORY_SELF_CONCEPT_WITH_ACTIONS).toContain("do not repeat the fact back");
   });
 });
 

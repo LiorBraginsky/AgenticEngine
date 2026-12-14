@@ -407,8 +407,36 @@ html, body {
 .ob-key:hover .ds-key, .ob-key:focus-visible .ds-key { box-shadow: 0 0 0 1px var(--ds-accent); }
 .ob-key.recording { box-shadow: 0 0 0 1.5px var(--ds-accent); color: var(--ds-accent); padding: 5px 8px; }
 .ob-problem { color: var(--ds-bad); }
-.ob-langs .ob-mode { min-height: 48px; }
-.ob-lang-check { flex: none; width: 16px; height: 16px; color: var(--ds-accent); }
+/* Languages step: one row per model (listening, then each language's voice) with its download. */
+.ob-vrows {
+  display: flex; flex-direction: column;
+  border-radius: var(--ds-radius-group);
+  background: var(--ds-group);
+  box-shadow: 0 0 0 0.5px var(--ds-line);
+}
+.ob-vrow {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  column-gap: 12px; row-gap: 6px; padding: 10px 12px;
+}
+.ob-vrow + .ob-vrow { border-top: 0.5px solid var(--ds-line); }
+.ob-vhead { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ob-vkind { font: 400 var(--ds-text-small)/1.3 var(--ds-font); color: var(--ds-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-vmodel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-vselect {
+  min-width: 0; width: 100%; height: 24px; padding: 0 6px;
+  font: 400 var(--ds-text-small)/1.3 var(--ds-font); color: var(--ds-text);
+  background: transparent; border: 0.5px solid var(--ds-line); border-radius: 6px;
+}
+/* One height for every state, so a download that starts or ends never moves the rows. */
+.ob-vstate { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 24px; }
+.ob-vstate .ds-btn { height: 24px; }
+.ob-vbar { width: 80px; height: 6px; accent-color: var(--ds-accent); }
+.ob-vnote { font: 400 var(--ds-text-small)/1.2 var(--ds-font); color: var(--ds-text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ob-vready { font: 500 var(--ds-text-small)/1.2 var(--ds-font); color: var(--ds-accent); white-space: nowrap; }
+.ob-vactions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.ob-vactions .ds-btn { height: auto; padding: 0; font-weight: 500; }
+.ob-vactions .ob-remove { color: var(--ds-text-3); font-weight: 400; }
+.ob-addrow { display: flex; align-items: center; gap: var(--ds-space-2); }
 .ob-hint { margin: var(--ds-space-2) 2px 0; font: 400 var(--ds-text-small)/1.3 var(--ds-font); color: var(--ds-text-3); }
 /* Last step: "press ⌘⇧Space" with the keycaps in the sentence */
 .ob-open .ds-keys { display: inline-flex; vertical-align: middle; margin: 0 2px; }

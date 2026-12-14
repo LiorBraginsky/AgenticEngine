@@ -37,10 +37,9 @@ import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, p
 import { createLevelDriver, rafClock } from "./presence/level.js";
 import { EV_ONBOARDING_DONE, EV_OPEN_QUICK_SETUP, renderOnboarding, type OnboardingHandle } from "./onboarding/onboarding.js";
 import { EV_USAGE_CHOSEN, parseUsage } from "./onboarding/usage.js";
-import { languageFromLocale } from "./onboarding/language.js";
-import { loadSettings } from "./settings/api.js";
+import { loadSettings, loadVoiceModels, requestVoiceDownload } from "./settings/api.js";
 import { backoffCeilingMs } from "./ws/backoff.js";
-import { DEFAULT_USAGE, type MainWay } from "./settings/types.js";
+import { DEFAULT_USAGE, VOICE_LANGUAGES, type MainWay } from "./settings/types.js";
 import { OutboxItem, postCardEvent, type CardEvent, type CardEventResult, type ProactiveAction } from "./proactive/api.js";
 import { renderProactiveCard } from "./proactive/card.js";
 import { createEventQueue, teardownEffects } from "./proactive/order.js";
@@ -177,6 +176,10 @@ const conversation = new ConversationLog();
 // Height-only resize keeps computeWidgetX() (right-anchor) correct without
 // recomputation — the × close button stays on-screen (ADR-0006 2026-05-31).
 const WIDGET_WIDTH_LOGICAL = 360;
+// First-run onboarding is wider (Lior 2026-12-14: the languages step lists models with their
+// downloads). It is centred, not right-anchored, and the width goes back when it ends.
+const ONBOARDING_WIDTH_LOGICAL = 520;
+const widgetWidth = (): number => (currentMode === "onboarding" ? ONBOARDING_WIDTH_LOGICAL : WIDGET_WIDTH_LOGICAL);
 
 /**
  * Resize the widget window to fit its current content (gotcha #44, Task 4.3).
@@ -236,7 +239,7 @@ function resizeToContent(): void {
 
     const screenH = window.screen.availHeight || window.innerHeight || 800;
     const h = clampWidgetHeight(fullContent, screenH);
-    void getCurrentWindow().setSize(new LogicalSize(WIDGET_WIDTH_LOGICAL, h));
+    void getCurrentWindow().setSize(new LogicalSize(widgetWidth(), h));
 
     // If the content is taller than the clamped window, engage scrolling by
     // setting a px max-height on the inner element = available scroll area.
@@ -521,8 +524,8 @@ function completeOnboarding(): void {
   void emit(EV_PRESENCE_PREF, presencePref);
   // Only what the user picked or changed: main owns settings writes and re-binds hotkeys.
   const r = onboarding?.result();
-  if (r !== undefined && (r.usage !== undefined || r.hotkeys !== undefined || r.language !== undefined)) {
-    emitTo("main", EV_USAGE_CHOSEN, { usage: r.usage, hotkeys: r.hotkeys, language: r.language }).catch(() => {/* ignore */});
+  if (r !== undefined && (r.usage !== undefined || r.hotkeys !== undefined || r.voice !== undefined)) {
+    emitTo("main", EV_USAGE_CHOSEN, { usage: r.usage, hotkeys: r.hotkeys, voice: r.voice }).catch(() => {/* ignore */});
   }
 }
 
@@ -544,11 +547,12 @@ async function loadOnboardingSettings(): Promise<void> {
     if (currentMode !== "onboarding") return;
     if (r.kind === "unreachable") continue;
     if (r.kind !== "ok") return;
-    const { usage, hotkeys } = r.view.settings;
-    // The stored main way and shortcuts. The catalogue gives the language step its download size.
+    const { usage, hotkeys, voice } = r.view.settings;
+    // The stored main way, shortcuts and voice models, for display (a language with no voice of
+    // its own speaks with the default one).
     onboarding?.setSettings({
       usage: parseUsage(usage) ?? DEFAULT_USAGE,
-      voiceModels: r.view.catalog.voiceModels,
+      voice: { stt: voice.stt, voices: Object.fromEntries(VOICE_LANGUAGES.map((l) => [l, voice.tts.languages[l] ?? voice.tts.default])) },
       ...(hotkeys ? { hotkeys } : {}),
     });
     return;
@@ -558,8 +562,13 @@ async function loadOnboardingSettings(): Promise<void> {
 async function showOnboarding(): Promise<void> {
   currentMode = "onboarding";
   onboarding?.destroy();
-  const suggestedLanguage = languageFromLocale(navigator.languages);
-  onboarding = renderOnboarding(content, { presence: presencePref, ...(suggestedLanguage ? { suggestedLanguage } : {}) }, {
+  // The languages step reads the Engine's voice-model library and starts downloads itself (the
+  // same routes as Settings); which models are used is still written by main.
+  const voiceModels = {
+    load: async () => loadVoiceModels(await connectorsDeps()),
+    download: async (model: string) => requestVoiceDownload(await connectorsDeps(), model),
+  };
+  onboarding = renderOnboarding(content, { presence: presencePref, voiceModels }, {
     onPrefChange: (p) => {
       presencePref = p;
       presence.setPref(p);
@@ -574,16 +583,18 @@ async function showOnboarding(): Promise<void> {
       currentMode = undefined;
       onboarding?.destroy();
       content.replaceChildren();
+      // Back to the card width now, not at the next card (main places cards for that width).
+      void getCurrentWindow().setSize(new LogicalSize(WIDGET_WIDTH_LOGICAL, 200));
       void getCurrentWindow().hide();
       // After the picks (same order in main): main opens the main way, so the first run does not
       // end on an empty screen.
       emitTo("main", EV_ONBOARDING_DONE, { way }).catch(() => {/* ignore */});
     },
     onRender: resizeToContent,
-    // Store the language now, not at Start: the Engine downloads its voice models on save, so
-    // they arrive while the user is still on the next steps. Start sends it again (no change).
-    onLanguage: (language) => {
-      emitTo("main", EV_USAGE_CHOSEN, { language }).catch(() => {/* ignore */});
+    // Store the voice models now, not at Start: the Engine downloads chosen models on save, so
+    // they arrive while the user is still on the next steps. Start sends them again (no change).
+    onVoice: (voice) => {
+      emitTo("main", EV_USAGE_CHOSEN, { voice }).catch(() => {/* ignore */});
     },
     // Finish like Start, then main opens Settings on its quick-setup card.
     onSetupThinking: () => {
@@ -592,6 +603,8 @@ async function showOnboarding(): Promise<void> {
       currentMode = undefined;
       onboarding?.destroy();
       content.replaceChildren();
+      // Back to the card width now, not at the next card (main places cards for that width).
+      void getCurrentWindow().setSize(new LogicalSize(WIDGET_WIDTH_LOGICAL, 200));
       void getCurrentWindow().hide();
       emitTo("main", EV_OPEN_QUICK_SETUP, {}).catch(() => {/* ignore */});
     },
@@ -605,7 +618,7 @@ async function showOnboarding(): Promise<void> {
     if (currentMode !== "onboarding") return;
     if (monitor !== null) {
       const sf = monitor.scaleFactor;
-      const x = monitor.workArea.position.x / sf + (monitor.workArea.size.width / sf - WIDGET_WIDTH_LOGICAL) / 2;
+      const x = monitor.workArea.position.x / sf + (monitor.workArea.size.width / sf - ONBOARDING_WIDTH_LOGICAL) / 2;
       const y = monitor.workArea.position.y / sf + (monitor.workArea.size.height / sf) * 0.18;
       await win.setPosition(new LogicalPosition(Math.round(x), Math.round(y)));
     }

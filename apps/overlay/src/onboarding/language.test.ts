@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { formatSize, LANGUAGE_PACKS, languageFromLocale, packSizeMb, parseVoiceLanguage, withLanguage } from "./language.js";
+import { choiceDownloads, DEFAULT_LANGUAGE, formatSize, LANGUAGE_PACKS, parseVoiceChoice, parseVoiceLanguage, recommendedVoices, voiceFor, withVoiceChoice } from "./language.js";
 import { DEFAULT_HOTKEYS, VOICE_LANGUAGES, type EngineSettings } from "../settings/types.js";
 
 const base = {
@@ -13,35 +13,32 @@ const base = {
   proactivity: { remember: "armed", prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" } },
 } satisfies EngineSettings;
 
-test("withLanguage sets the pack's STT and that language's voice, and nothing else", () => {
-  const s = withLanguage(base, "uk");
+test("withVoiceChoice sets only the picked models; with no pick the settings are untouched", () => {
+  const s = withVoiceChoice(base, { languages: ["uk", "en"], stt: "parakeet-tdt-0.6b-v3", voices: { uk: "holos-uk" } });
   expect(s.voice).toEqual({
     enabled: false,
-    stt: "parakeet-tdt-0.6b-v3-uk",
-    // Other languages keep their voices; the default stays.
+    stt: "parakeet-tdt-0.6b-v3",
+    // English is listed but not picked: it keeps its voice. The default stays.
     tts: { default: "zonos3-mini", languages: { en: "macos-say", uk: "holos-uk" } },
     // Never locks the reply language (input and replies follow the speaker).
     replyLanguage: "auto",
   });
   expect({ ...s, voice: base.voice }).toEqual(base);
   expect(base.voice.tts.languages).toEqual({ en: "macos-say" }); // not mutated
+  // A voice alone keeps the stored STT; no pick at all is the same object (nothing to write).
+  expect(withVoiceChoice(base, { languages: ["ru"], voices: { ru: "qwen3-tts-ru" } }).voice.stt).toBe("whisper-large-v3-turbo");
+  expect(withVoiceChoice(base, { languages: ["en", "uk"], voices: {} })).toBe(base);
 });
 
-test("every language has a pack of one STT and one voice", () => {
+test("recommendedVoices: the first language's STT, each language's own voice; English when the list is empty", () => {
   for (const l of VOICE_LANGUAGES) {
     expect(LANGUAGE_PACKS[l].stt.length).toBeGreaterThan(0);
     expect(LANGUAGE_PACKS[l].tts.length).toBeGreaterThan(0);
   }
-  expect(withLanguage(base, "ru").voice).toMatchObject({ stt: "whisper-large-v3-turbo", tts: { languages: { ru: "qwen3-tts-ru" } } });
-  expect(withLanguage(base, "en").voice).toMatchObject({ stt: "parakeet-tdt-0.6b-v3", tts: { languages: { en: "kokoro-en" } } });
-});
-
-test("languageFromLocale takes the first locale Engine speaks", () => {
-  expect(languageFromLocale(["uk-UA", "en-US"])).toBe("uk");
-  expect(languageFromLocale(["de-DE", "en_GB"])).toBe("en");
-  expect(languageFromLocale(["RU"])).toBe("ru");
-  expect(languageFromLocale(["de-DE", "fr"])).toBeUndefined();
-  expect(languageFromLocale([])).toBeUndefined();
+  expect(DEFAULT_LANGUAGE).toBe("en");
+  expect(recommendedVoices(["en"])).toEqual({ stt: "parakeet-tdt-0.6b-v3", voices: { en: "kokoro-en" } });
+  expect(recommendedVoices(["ru", "uk"])).toEqual({ stt: "whisper-large-v3-turbo", voices: { ru: "qwen3-tts-ru", uk: "holos-uk" } });
+  expect(recommendedVoices([])).toEqual({ stt: "parakeet-tdt-0.6b-v3", voices: {} });
 });
 
 test("parseVoiceLanguage accepts only voice languages", () => {
@@ -49,10 +46,21 @@ test("parseVoiceLanguage accepts only voice languages", () => {
   for (const bad of ["auto", "UK", "de", 1, null, undefined, {}]) expect(parseVoiceLanguage(bad)).toBeUndefined();
 });
 
-test("packSizeMb sums the pack from the catalogue; an unknown model gives no size", () => {
-  const m = (id: string, sizeMb: number) => ({ id, stage: "tts" as const, label: id, languages: [], sizeMb, license: "x", isDefault: false });
-  expect(packSizeMb("uk", [m("parakeet-tdt-0.6b-v3-uk", 2510), m("holos-uk", 540), m("kokoro-en", 345)])).toBe(3050);
-  expect(packSizeMb("uk", [m("holos-uk", 540)])).toBeUndefined();
-  expect(formatSize(3050)).toBe("about 3.1 GB");
-  expect(formatSize(540)).toBe("about 540 MB");
+test("parseVoiceChoice keeps known languages, a short STT id and the picked voices of listed languages", () => {
+  expect(parseVoiceChoice({ languages: ["en", "de", "uk", 7], stt: "a", voices: { en: "b", de: "c", uk: 5, ru: "r" } })).toEqual({ languages: ["uk", "en"], stt: "a", voices: { en: "b" } });
+  expect(parseVoiceChoice({ languages: ["en"] })).toEqual({ languages: ["en"], voices: {} });
+  // A bad STT id is no pick (the stored one stays), not a reason to drop the languages.
+  for (const stt of ["", "x".repeat(65), 1, null]) expect(parseVoiceChoice({ languages: ["en"], stt, voices: null })).toEqual({ languages: ["en"], voices: {} });
+  for (const bad of [null, "en", {}, { stt: "a" }, { languages: "en" }]) expect(parseVoiceChoice(bad)).toBeUndefined();
+});
+
+test("choiceDownloads: the settings' STT, the voice of each listed language (its own, else the default), the helpers; each once", () => {
+  expect(choiceDownloads(base, { languages: ["en", "uk", "ru"], voices: {} })).toEqual(["whisper-large-v3-turbo", "macos-say", "zonos3-mini", "silero-vad", "smart-turn-v3"]);
+  expect(voiceFor(base, "en")).toBe("macos-say");
+  expect(voiceFor(base, "uk")).toBe("zonos3-mini");
+});
+
+test("formatSize: GB from 1000 MB up", () => {
+  expect(formatSize(2510)).toBe("2.5 GB");
+  expect(formatSize(540)).toBe("540 MB");
 });

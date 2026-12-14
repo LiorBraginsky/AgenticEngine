@@ -7,7 +7,7 @@
  * so does using voice while it is off (voice/auto-enable.ts).
  *
  * Runtime state shared (gate 2): settings.usage, settings.hotkeys, settings.voice.enabled and
- * (preferred language, language.ts) settings.voice.stt / voice.tts.languages in the daemon, the
+ * (languages step, language.ts) settings.voice.stt / voice.tts.languages in the daemon, the
  * shell's bound hotkeys. The widget (onboarding) only reads settings; it hands
  * the picks to main (EV_USAGE_CHOSEN), which owns settings writes (serialized with presence
  * writes, so neither whole-object PUT undoes the other) and asks the shell to re-read the hotkeys.
@@ -15,8 +15,8 @@
 import { HOTKEY_IDS } from "../hotkeys/notes.js";
 import { backoffCeilingMs } from "../ws/backoff.js";
 import { updateSettings, type SettingsApiDeps } from "../settings/api.js";
-import { DEFAULT_HOTKEYS, MAIN_WAYS, USAGE_MODES, type EngineSettings, type HotkeyId, type MainWay, type UsageMode, type VoiceLanguage } from "../settings/types.js";
-import { packDownloads, parseVoiceLanguage, withLanguage } from "./language.js";
+import { DEFAULT_HOTKEYS, MAIN_WAYS, USAGE_MODES, type EngineSettings, type HotkeyId, type MainWay, type UsageMode } from "../settings/types.js";
+import { parseVoiceChoice, withVoiceChoice, type VoiceChoice } from "./language.js";
 
 /** Widget → main: the user picked a main way and/or changed hotkeys in onboarding. Payload UsageChoice. */
 export const EV_USAGE_CHOSEN = "usage-chosen";
@@ -126,19 +126,19 @@ export interface UsageChoice {
   usage?: MainWay;
   /** Shortcuts recorded on a card, by card: main applies them after the main way's swap. */
   hotkeys?: Partial<Record<HotkeyId, string>>;
-  /** Preferred language (onboarding/language.ts): sets that language's voice models. */
-  language?: VoiceLanguage;
+  /** The languages step (onboarding/language.ts): the languages listed and the models picked there. */
+  voice?: VoiceChoice;
 }
 
-/** `{ usage?, hotkeys?, language? }` from an event payload (widget → main), or undefined when it holds nothing valid. */
+/** `{ usage?, hotkeys?, voice? }` from an event payload (widget → main), or undefined when it holds nothing valid. */
 export function choiceFromPayload(p: unknown): UsageChoice | undefined {
   if (typeof p !== "object" || p === null) return undefined;
-  const raw = p as { usage?: unknown; hotkeys?: unknown; language?: unknown };
+  const raw = p as { usage?: unknown; hotkeys?: unknown; voice?: unknown };
   const out: UsageChoice = {};
   const usage = parseMainWay(raw.usage);
   if (usage !== undefined) out.usage = usage;
-  const language = parseVoiceLanguage(raw.language);
-  if (language !== undefined) out.language = language;
+  const voice = parseVoiceChoice(raw.voice);
+  if (voice !== undefined) out.voice = voice;
   if (typeof raw.hotkeys === "object" && raw.hotkeys !== null) {
     const hk: Partial<Record<HotkeyId, string>> = {};
     for (const id of HOTKEY_IDS) {
@@ -155,10 +155,10 @@ export function choiceFromPayload(p: unknown): UsageChoice | undefined {
  * The onboarding choice applied to the Engine's current settings (the same computation the
  * onboarding card shows): the main way's swap, then the recorded shortcuts. Talk turns voice on
  * (the user's first-run pick); Type leaves voice as it was, because the other way stays available.
- * A preferred language sets that language's voice models (withLanguage) and nothing else.
+ * The languages step sets only the models picked there (withVoiceChoice), nothing else.
  */
 export function withChoice(s0: EngineSettings, c: UsageChoice): EngineSettings {
-  const s = c.language !== undefined ? withLanguage(s0, c.language) : s0;
+  const s = c.voice !== undefined ? withVoiceChoice(s0, c.voice) : s0;
   const stored = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
   const from = mainWayOf(s.usage);
   const to = c.usage ?? from;
@@ -174,7 +174,7 @@ export function withChoice(s0: EngineSettings, c: UsageChoice): EngineSettings {
 /** "unreachable" is worth retrying (the daemon may still be starting); "refused" is not. */
 export type WriteOutcome = "ok" | "unreachable" | "refused";
 
-/** Read, change only the main way, hotkeys, voice on and the language's voice models, write back. */
+/** Read, change only the main way, hotkeys, voice on and the chosen voice models, write back. */
 export async function writeEngineUsage(api: SettingsApiDeps, choice: UsageChoice): Promise<WriteOutcome> {
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
   const saved = await updateSettings(api, ({ settings: cur }) => {
@@ -191,10 +191,11 @@ export interface PersistUsageDeps {
   /** Ask the shell to re-read the hotkeys (invoke apply_hotkeys). */
   apply(): void;
   /**
-   * Ask the Engine to download these voice models (POST /settings/voice-models/download, one by
-   * one; it skips what it has). Called once the language is stored.
+   * Ask the Engine to download the voice models of this choice, as its settings now name them
+   * (language.ts choiceDownloads; POST /settings/voice-models/download, one by one; it skips
+   * what it has). Called once the voice choice is stored.
    */
-  download?(models: readonly string[]): void;
+  download?(voice: VoiceChoice): void;
   wait(ms: number): Promise<void>;
 }
 
@@ -211,7 +212,7 @@ export async function persistUsage(deps: PersistUsageDeps, choice: UsageChoice):
     const outcome = await deps.write(choice);
     if (outcome === "ok") {
       deps.apply();
-      if (choice.language !== undefined) deps.download?.(packDownloads(choice.language));
+      if (choice.voice !== undefined) deps.download?.(choice.voice);
       return true;
     }
     if (outcome === "refused") return false;

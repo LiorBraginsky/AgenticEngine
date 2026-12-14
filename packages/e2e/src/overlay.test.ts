@@ -176,29 +176,32 @@ describe("settings: keyboard shortcuts", () => {
   }, T);
 });
 
-describe("onboarding: preferred language (Lior 2026-12-11)", () => {
-  // Producer → consumer: the widget's language step hands the pick to main, which writes it
-  // through the real daemon (its schema must accept the pack) while onboarding is still open, so
-  // the Engine can start downloading those voice models before the user finishes.
-  test("moving on from the language step saves its voice models at once; replies stay unlocked", async () => {
+describe("onboarding: languages and their voice models (Lior 2026-12-14)", () => {
+  // Producer → consumer: the widget's languages step reads the real daemon's model library,
+  // and hands the choice to main, which writes it through the real daemon (its schema must accept
+  // the ids) while onboarding is still open, so the models download before the user finishes.
+  test("English is the first row; an added language and a changed model are saved on Continue; replies stay unlocked", async () => {
     const e = await start();
     await e.open("main", "index.html");
     const widget = await e.open("widget", "widget.html");
     await widget.locator(".ob-next").click();
     await widget.locator(".ob-next").click();
-    await widget.getByText("Which language do we speak?").waitFor();
-    // English: its STT differs from the Engine's default (Ukrainian's pack is the default, so
-    // picking it saves nothing; its download is asked for directly, see usage.test.ts).
-    await widget.locator('.ob-lang[data-language="en"]').click();
-    await e.shot(widget, "onboarding-language");
+    await widget.getByText("Which languages do we speak?").waitFor();
+    // The daemon's catalogue arrived: the row names its model and size.
+    await widget.locator('.ob-vrow[data-row="en"] .ob-vmodel').getByText("Kokoro (English) · 345 MB").waitFor();
+    await widget.locator(".ob-add").click();
+    await widget.locator('.ob-addlang[data-language="uk"]').click();
+    await widget.locator('.ob-vrow[data-row="stt"] .ob-change').click();
+    await widget.locator('.ob-vselect[data-pick="stt"]').selectOption("whisper-large-v3-turbo");
+    await e.shot(widget, "onboarding-languages");
     await widget.locator(".ob-next").click();
     await widget.getByText("How should I look?").waitFor();
     // Still in onboarding: the write did not wait for Start.
-    const voice = await waitFor("the language's models saved by main", () => {
+    const voice = await waitFor("the chosen models saved by main", () => {
       const v = (settingsJson(e) as { voice?: { stt?: string; tts?: { languages?: Record<string, string> }; replyLanguage?: string } }).voice;
-      return v?.stt === "parakeet-tdt-0.6b-v3" ? v : undefined;
+      return v?.stt === "whisper-large-v3-turbo" ? v : undefined;
     });
-    expect(voice.tts?.languages?.["en"]).toBe("kokoro-en");
+    expect(voice.tts?.languages).toMatchObject({ en: "kokoro-en", uk: "holos-uk" });
     expect(voice.replyLanguage ?? "auto").toBe("auto");
   }, T);
 });
@@ -348,7 +351,7 @@ describe("live test 2026-12-10: the look changes only in Settings", () => {
     const widget = await e.open("widget", "widget.html");
     await widget.getByText("Continue", { exact: true }).click();
     await widget.getByText("Continue", { exact: true }).click();
-    await widget.getByText("Continue", { exact: true }).click(); // language step, nothing picked
+    await widget.getByText("Continue", { exact: true }).click(); // languages step, as shown
     await widget.getByText("How should I look?").waitFor();
     expect(await widget.locator("body").innerText()).toContain("You can change this later in Settings.");
     expect(await widget.locator("body").innerText()).not.toContain("⌘");

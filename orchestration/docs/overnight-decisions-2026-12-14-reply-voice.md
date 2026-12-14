@@ -12,7 +12,14 @@
   Russian sentences have none of the four letters the old rule went by.
 - **New dependency:** `tinyld` 1.3.4 (MIT, no dependencies, pure JS, last release 2024-01).
   Loaded when voice is first used: about 0.1 s and 40 MB.
+- **Review:** three separate passes. A sweep of 2610 voiced sentences against `main` (stable
+  and switching conversations, three kinds of STT): wrong 424 → 212, no sentence that `main` got
+  right is wrong now. After a uk → ru switch heard by an STT that names no language: 67 → 19
+  wrong of 116.
+- **Trade-off:** a text that could be either language follows the conversation's languages, no
+  longer a fixed Ukrainian default. After ru → en, an ambiguous Ukrainian sentence gets the
+  Russian voice until a clear one comes; the mirror case (ru → en → ru) is now right.
 - **Unproven, Lior to check live:** uk → en → ru → uk in one conversation, each reply spoken by its
-  own voice from the first sentence. Known limit: about a third of Russian first sentences have
-  no letter or word that tells them from Ukrainian ("Да, конечно.", "Привет!") and are still read
-  by the voice of the language heard; the next clear sentence switches.
+  own voice from the first sentence. Known limit: short Russian sentences with no letter or word
+  that tells them from Ukrainian ("Да, конечно.", "Привет!") are still read by the voice of the
+  language heard; the next clear sentence switches.

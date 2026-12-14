@@ -230,7 +230,7 @@ describe("identifyLang", () => {
     });
 
     test("a text that could be either keeps the conversation's language", () => {
-      for (const text of ["Готово.", "Давай.", "Секунду.", "Так.", "Стоп.", "Окей.", "Не знаю.", "Прекрасно."]) {
+      for (const text of ["Готово.", "Давай.", "Секунду.", "Так.", "Стоп.", "Окей.", "Не знаю.", "Прекрасно.", "Ок.", "Ок", "день", "Файл."]) {
         for (const lang of ["uk", "ru"] as const) expect([text, identifyLang(text, [lang])]).toEqual([text, lang]);
       }
       // The most trusted language it could be: English cannot be it, the one before can.

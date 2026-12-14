@@ -41,15 +41,21 @@ let scoresOf: Scores | undefined;
  * alphabets and the conversation alone.
  */
 export async function loadLangStats(): Promise<void> {
-  scoresOf ??= (await import("tinyld")).detectAll;
+  try {
+    scoresOf ??= (await import("tinyld")).detectAll;
+  } catch (err) {
+    console.warn(`[voice] language statistics did not load, going by alphabets alone: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 /**
  * How far the best guess must lead to count as telling the language. Texts without a word only
  * one language has score within a few hundredths of each other; a word of one language leads by
- * much more. Below this the text does not tell, and the conversation decides.
+ * much more. Below this the text does not tell, and the conversation decides. A single word is
+ * little to go by ("Ок", "файл" are words of several languages), so it must lead by far more.
  */
 const CLEAR_LEAD = 0.1;
+const CLEAR_LEAD_ONE_WORD = 0.5;
 
 /**
  * The language a text is written in, among the languages Engine speaks: for a transcript, a
@@ -72,7 +78,8 @@ export function identifyLang(text: string, prefer: readonly (SpokenLang | undefi
   const scores = new Map(scoresOf(part, { only: pool }).map((s) => [s.lang, s.accuracy]));
   const ranked = pool.map((l) => ({ l, score: scores.get(l) ?? 0 })).sort((a, b) => b.score - a.score);
   const [best, next] = ranked;
-  return best && next && best.score - next.score >= CLEAR_LEAD ? best.l : settled;
+  const lead = (part.match(/\p{L}+/gu) ?? []).length > 1 ? CLEAR_LEAD : CLEAR_LEAD_ONE_WORD;
+  return best && next && best.score - next.score >= lead ? best.l : settled;
 }
 
 export const MAX_SPOKEN_SENTENCES = 3;

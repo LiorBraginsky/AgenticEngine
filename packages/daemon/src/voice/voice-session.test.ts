@@ -1,4 +1,3 @@
-import { provenanceLine } from "../memory/provenance-stamp.js";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
@@ -468,16 +467,22 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
     expect(tap.size).toBe(0);
   });
 
-  test("the memory provenance line of the shown reply is never spoken", async () => {
+  test("a round that only writes memory is not spoken: one confirmation, after the write (live test 2026-12-14)", async () => {
     const tap = new ReplyTap();
     const t = await turnReady(tap);
-    // The overlay's final speak carries the reply as shown, provenance line included.
-    t.session.handleText(JSON.stringify({ type: "speak", turn_id: t.id, text: `Your tea is green.${provenanceLine()}` }));
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: t.id, client_session_id: "m1" }));
+    tap.publish("m1", { type: "delta", text: "I'll remember that." });
+    tap.publish("m1", { type: "round_end", toolUse: true, tools: ["memory_remember"] });
+    await tick();
+    expect(t.worker.ttsTexts).toEqual([]);
+    tap.publish("m1", { type: "delta", text: "Noted." });
+    tap.publish("m1", { type: "round_end", toolUse: false });
+    tap.publish("m1", { type: "done" });
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: t.id, text: "Noted." }));
     await tick();
     t.worker.finishTts();
     await tick();
-    expect(t.worker.ttsTexts).toEqual(["Your tea is green."]);
-    expect(t.out.filter((m) => m.type === "speak_text").map((m) => (m as { text: string }).text)).toEqual(["Your tea is green."]);
+    expect(t.worker.ttsTexts).toEqual(["Noted."]);
     expect(t.out.at(-1)).toEqual({ type: "speak_done", turn_id: t.id });
   });
 

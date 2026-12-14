@@ -141,6 +141,12 @@ export class SentenceStream {
     return out;
   }
 
+  /** The model round ended and its unfinished last sentence is not to be spoken. The next round starts afresh. */
+  dropRound(): void {
+    this.round = "";
+    this.emittedInRound = 0;
+  }
+
   /** True once the spoken budget is used up. */
   get full(): boolean {
     return this.count >= MAX_SPOKEN_SENTENCES || this.chars >= MAX_SPOKEN_CHARS;
@@ -162,6 +168,15 @@ export class SentenceStream {
     }
     return out;
   }
+}
+
+/**
+ * A tool round that only writes memory: its text ("I'll remember that") is not spoken, because
+ * the tool answers at once and the next round says what was done. Speaking both gave two
+ * confirmations in a row (live test 2026-12-14).
+ */
+export function memoryWriteRound(tools: readonly string[]): boolean {
+  return tools.length > 0 && tools.every((t) => t === "memory_remember" || t === "memory_forget");
 }
 
 /** Caption frames carry at most this many characters (voice-wire caps them at 4000). */

@@ -532,3 +532,133 @@ test("thread-forget: Cancel disarms — NO POST fired", async () => {
   expect(posts).toBe(0);
   expect(els.forgetControlEl.querySelector<HTMLButtonElement>(".act-forget")!.textContent).toBe("Forget conversation…");
 });
+
+// Live test 2026-12-14: the window is built hidden at app start and reused, so its list was the
+// one from app start ("No threads yet.") while the banner counted the threads made since.
+test("shown again: the list is re-fetched, so threads made after the window loaded appear", async () => {
+  let threads: Array<{ thread_id: string; title: string; last_active_at: number; status: string }> = [];
+  const els = makeEls();
+  const c = createMemoryController({
+    api: {
+      fetchFn: () => Promise.resolve(new Response(JSON.stringify({ threads }), { status: 200 })),
+      baseUrl: "http://127.0.0.1:7777", token: "TOK",
+    },
+    els,
+  });
+  c.start();
+  await flush();
+  c.onLivenessState("connected", "0 threads");
+  expect(els.threadListEl.textContent).toContain("No threads yet.");
+
+  threads = [{ thread_id: "T1", title: "One", last_active_at: 1, status: "active" }];
+  c.onLivenessState("connected", "0 threads"); // a poll that reports nothing new does not re-fetch
+  await flush();
+  expect(els.threadListEl.querySelector(".thread-list-item")).toBeNull();
+
+  c.onShown();
+  expect(els.threadListEl.textContent).not.toContain("Loading"); // what is on screen stays until the answer
+  await flush();
+  expect(els.threadListEl.querySelectorAll(".thread-list-item").length).toBe(1);
+});
+
+test("shown again: an open thread is re-fetched, but not while the user is editing a fact in it", async () => {
+  const FACT = { id: "11111111-1111-4111-8111-111111111111", fact: "likes tea", provenance: "thread:T1", scope: "global", expiry: null, confidence: 1, authored_by: "machine" };
+  let calls = 0;
+  const els = makeEls();
+  els.detailView.append(els.messagesEl, els.factsEl, els.eventsEl, els.actionsEl, els.forgetControlEl);
+  const c = createMemoryController({
+    api: {
+      fetchFn: (url) => {
+        calls += 1;
+        const body = url.includes("/memory/thread/")
+          ? { messages: [], distilledFacts: [FACT], distillationEvents: [], memoryActionEvents: [], thread: { thread_id: "T1", status: "active", last_active_at: 1 } }
+          : { threads: [{ thread_id: "T1", title: "One", last_active_at: 1, status: "active" }] };
+        return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+      },
+      baseUrl: "http://127.0.0.1:7777", token: "TOK",
+    },
+    els,
+  });
+  c.start();
+  await flush();
+  (els.threadListEl.querySelector(".thread-list-item") as HTMLElement).click();
+  await flush();
+  const before = calls;
+
+  c.onShown();
+  await flush();
+  expect(calls).toBe(before + 1);
+
+  (els.factsEl.querySelector(".act-edit") as HTMLElement).click();
+  expect(els.factsEl.querySelector("textarea")).not.toBeNull();
+  c.onShown();
+  await flush();
+  expect(calls).toBe(before + 1); // the half-typed edit is not thrown away
+  expect(els.factsEl.querySelector("textarea")).not.toBeNull();
+});
+
+test("shown while the daemon is down: no fetch, the banner's state stays", async () => {
+  const f = makeFetch();
+  const { c, els } = make(f);
+  c.start();
+  await flush();
+  f.setMode("down");
+  c.onLivenessState("unreachable");
+  const before = f.calls();
+  c.onShown();
+  await flush();
+  expect(f.calls()).toBe(before);
+  expect(els.threadListEl.textContent).toContain("Daemon unreachable");
+});
+
+test("the banner's thread count changed: the list under it is re-fetched (they never contradict)", async () => {
+  let threads: Array<{ thread_id: string; title: string; last_active_at: number; status: string }> = [];
+  let calls = 0;
+  const els = makeEls();
+  const c = createMemoryController({
+    api: {
+      fetchFn: () => { calls += 1; return Promise.resolve(new Response(JSON.stringify({ threads }), { status: 200 })); },
+      baseUrl: "http://127.0.0.1:7777", token: "TOK",
+    },
+    els,
+  });
+  c.start();
+  await flush();
+  c.onLivenessState("connected", "0 threads");
+  c.onLivenessState("connected", "0 threads");
+  await flush();
+  expect(calls).toBe(1);
+
+  threads = [{ thread_id: "T1", title: "One", last_active_at: 1, status: "active" }];
+  c.onLivenessState("connected", "1 thread");
+  await flush();
+  expect(calls).toBe(2);
+  expect(els.threadListEl.querySelectorAll(".thread-list-item").length).toBe(1);
+});
+
+test("shown again: an editor opened while the re-fetch is out is not wiped when the answer lands", async () => {
+  const body = {
+    messages: [], distillationEvents: [], memoryActionEvents: [],
+    distilledFacts: [{ id: "11111111-1111-4111-8111-111111111111", fact: "likes tea", provenance: "thread:T1", scope: "global", expiry: null, confidence: 1, authored_by: "machine" }],
+    thread: { thread_id: "T1", status: "active", last_active_at: 1 },
+  };
+  const f = makeDeferredThreadFetch();
+  const els = makeEls();
+  els.detailView.append(els.messagesEl, els.factsEl, els.eventsEl, els.actionsEl, els.forgetControlEl);
+  const c = createMemoryController({ api: { fetchFn: f.fn, baseUrl: "http://127.0.0.1:7777", token: "TOK" }, els });
+  c.start();
+  await flush();
+  els.threadListEl.querySelector<HTMLElement>(".thread-list-item")!.click();
+  await flush();
+  f.resolveThread(body);
+  await flush();
+
+  c.onShown(); // the re-fetch is out
+  els.factsEl.querySelector<HTMLElement>(".act-edit")!.click();
+  const typed = els.factsEl.querySelector("textarea")!;
+  typed.value = "likes green tea";
+  f.resolveThread(body);
+  await flush();
+  expect(els.factsEl.querySelector("textarea")).toBe(typed);
+  expect(typed.value).toBe("likes green tea");
+});

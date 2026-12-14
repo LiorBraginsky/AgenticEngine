@@ -449,7 +449,7 @@ export function startDaemon(
   /** Dismiss batches started by socket closes and not yet settled (see server.stop). */
   const pendingDismisses = new Set<Promise<unknown>>();
   // Memory audit 2026-12-10: distill a thread once it goes quiet, not only on dismiss (the overlay
-  // keeps one thread open until "New conversation"). Tracked like a dismiss so a shutdown waits.
+  // keeps one thread open for as long as it runs). Tracked like a dismiss so a shutdown waits.
   const idleConsolidator = new IdleConsolidator(memoryIdleMsFromEnv(env), (threadId) =>
     trackPending(pendingDismisses, hook.consolidate([threadId])),
   );

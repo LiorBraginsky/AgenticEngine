@@ -100,6 +100,41 @@ describe("palette + widget (a whole turn)", () => {
       await model.stop();
     }
   }, T);
+
+  test("× on an answer card closes only the card: the thread and the palette's chat go on", async () => {
+    const model = fakeModelServer("Я тут і чую тебе.");
+    try {
+      const e = await start(asPackaged(model));
+      const widget = await e.open("widget", "widget.html");
+      const main = await e.open("main", "index.html");
+      const input = main.locator("#query-input");
+      await input.fill("Привіт");
+      await input.press("Enter");
+      // The answer card, then its × (it used to start a new thread and clear the palette's chat).
+      await widget.locator(".conversation-card", { hasText: "Я тут і чую тебе" }).waitFor();
+      await waitFor("the turn to end", async () => (await main.locator("body").innerText()).includes("Thinking…") ? undefined : true);
+      const first = model.requests();
+      await widget.getByRole("button", { name: "Close" }).click();
+      await waitFor("the card put away", () => e.calls.some((c) => c.cmd === "plugin:event|emit_to" && c.args.event === "conversation-reset") || undefined);
+      await input.fill("А далі?");
+      await input.press("Enter");
+      await waitFor("the second turn at the model", () => model.requests() > first || undefined);
+      // Same thread: the model is sent the first exchange as history (its own earlier answer).
+      const messages = (model.bodies().at(-1)?.messages ?? []) as { role?: string; content?: unknown }[];
+      expect(messages.some((m) => m.role === "assistant" && JSON.stringify(m.content).includes("Я тут і чую тебе"))).toBe(true);
+      await waitFor("the turn to end", async () => (await main.locator("body").innerText()).includes("Thinking…") ? undefined : true);
+      // The palette's chat still holds everything.
+      const row = main.locator(".pl-item-title", { hasText: "To conversation" });
+      if (!(await row.isVisible())) await input.press("Escape");
+      await row.click();
+      await waitFor("both exchanges in the palette's chat", async () => {
+        const turns = await main.locator(".pl-chat .turn").allInnerTexts();
+        return (turns.includes("Привіт") && turns.includes("А далі?")) || undefined;
+      });
+    } finally {
+      await model.stop();
+    }
+  }, T);
 });
 
 describe("settings: keyboard shortcuts", () => {
@@ -240,14 +275,14 @@ describe("settings: reset", () => {
 // ── Live test 2026-12-10 (evening) ─────────────────────────────────────────────────────────────
 
 /** A local OpenAI-compatible model server (the shape Ollama serves) that always says `reply`. */
-function fakeModelServer(reply: string): { url: string; requests: () => number; stop(): Promise<void> } {
+function fakeModelServer(reply: string): { url: string; requests: () => number; bodies: () => Record<string, unknown>[]; stop(): Promise<void> } {
   const fake = fakeOpenAIFetch([{ text: reply }]);
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
     fetch: async (req) => fake.fetch(req.url, { method: req.method, headers: req.headers, body: await req.text() }),
   });
-  return { url: `http://127.0.0.1:${server.port}/v1`, requests: () => fake.requests.length, stop: () => server.stop(true) };
+  return { url: `http://127.0.0.1:${server.port}/v1`, requests: () => fake.requests.length, bodies: () => fake.requests.map((r) => r.body), stop: () => server.stop(true) };
 }
 
 /** A daemon set up as Lior's Mac was: no LLM_PROVIDER, settings with agent "default". */

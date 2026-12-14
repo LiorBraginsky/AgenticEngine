@@ -49,7 +49,7 @@ describe("end_conversation tool", () => {
       // Live test 2026-12-14: the reply was a long technical refusal. The note asks for one short
       // sentence and names what does close the window.
       expect(r.error).toContain("one short sentence");
-      expect(r.error).toContain("Esc closes this window");
+      expect(r.error).toContain("Esc closes it");
       expect(t.closeWindow).toBeUndefined();
       expect(t.used.size).toBe(0);
     }

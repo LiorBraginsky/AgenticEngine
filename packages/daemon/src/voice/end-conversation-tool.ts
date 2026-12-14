@@ -63,7 +63,7 @@ export class EndConversationTool implements EngineToolPort {
       // A voice conversation is on and this turn is not its spoken turn (typed, or retracted):
       // the overlay hides nothing during voice, so a promise to close would be a lie.
       // The reply must stay short and name what does work (live test 2026-12-14: a long refusal).
-      return result(false, "Voice is on and this message was typed, so nothing was closed. Reply with one short sentence in the user's language, no apology and no explanation: Esc closes this window, and saying it aloud ends voice.");
+      return result(false, "Voice is on and this message was typed, so nothing was closed. Reply with one short sentence in the user's language, no apology and no explanation: Esc closes it (the first press ends voice), or they can say it aloud.");
     }
     // No voice conversation: a typed turn. The window closes after the reply.
     turn.used.add(END_CONVERSATION_TOOL);

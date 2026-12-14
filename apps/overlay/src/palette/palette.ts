@@ -503,6 +503,9 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     record(prompt: string | undefined, answer: string): void {
       if (prompt !== undefined) log.requestSent(prompt);
       log.textShown(answer);
+      // An error or note of an earlier turn would read as this turn's.
+      errorText = undefined;
+      noteText = undefined;
       if (view === "chat") render();
     },
     popToRoot(): void {

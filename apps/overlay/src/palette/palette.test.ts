@@ -129,9 +129,11 @@ test("a turn that ran while the palette was away (voice pill, answer card) is in
   p.handleKey({ key: "Enter" }); // the conversation row
   expect(p.view()).toBe("chat");
   expect(turns()).toEqual(["what time is it", "Ten past four.", "Anything else?"]);
-  // While the chat is open, a recorded turn shows at once.
+  // While the chat is open, a recorded turn shows at once, and an old error does not stay under it.
+  p.failed("Can't reach the Engine.");
   p.record("thanks", "You're welcome.");
   expect(turns().slice(-2)).toEqual(["thanks", "You're welcome."]);
+  expect(p.root.querySelector(".pl-error")).toBeNull();
 });
 
 test("⌘K opens actions; arrows + Enter run one; Esc closes the panel first", () => {

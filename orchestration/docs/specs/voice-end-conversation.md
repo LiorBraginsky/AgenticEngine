@@ -83,11 +83,11 @@ myself". Closing works only by voice.
   read after the call (pre-mortem B1). While a voice conversation is on, a turn that is not
   its spoken turn (typed, or retracted) gets a refusal instead: the overlay hides nothing
   during voice, so the model must not promise a close; it answers in one short sentence: Esc
-  closes the window, saying it aloud ends voice.
+  closes it (the first press ends voice), or say it aloud.
 - **Overlay.** A turn it sent as typed text that ends with `closed_by_request` shows its reply
   (the goodbye) as usual, then hides the palette and the answer card after 1.5 s. "Hide" is the
   palette's Escape: the thread is kept, nothing is dismissed or distilled. The hide has its own
-  timer; a new request, a key press or click in the palette, a new conversation or summoning it again cancels it. Nothing is
+  timer; a new request, a key press or click in the palette, a ritual's Start or summoning it again cancels it. Nothing is
   hidden while a voice session is on (typed text during voice does not end voice; voice ends by
   voice or its hotkey). A turn the overlay sent as spoken ignores the reason: its end belongs to
   `voice_end` alone, so a retracted spoken turn whose brain still ran closes nothing (as before).

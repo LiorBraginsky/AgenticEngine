@@ -489,8 +489,9 @@ export class TurnTaker {
   }
 
   private drop(): void {
-    if (this.carry) {
-      // A blip after a retraction: still answer the retracted turn.
+    if (this.carry || this.parts.length > 0) {
+      // A blip after a retraction: still answer the retracted turn (its audio may already be
+      // in a closed part).
       this.endTurn();
       return;
     }

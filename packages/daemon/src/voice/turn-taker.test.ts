@@ -319,6 +319,52 @@ describe("TurnTaker — ending a turn", () => {
     expect(t.turns.at(-1)!.startedAt).toBe(t.turns[0]!.startedAt!);
   });
 
+  test("a 30 s turn taken back by a blip is still answered", async () => {
+    const t = setup();
+    await t.say(0.9, 29.5);
+    await t.silence(1.3);
+    expect(t.turns).toHaveLength(1);
+    t.advance(500);
+    // 7 voiced frames (224 ms): long enough to take the turn back, too short to be speech.
+    t.taker.feed(new Int16Array(7 * VAD_FRAME).fill(9000));
+    await t.taker.settled();
+    await t.silence(3);
+    expect(t.retracted).toEqual(["t1"]);
+    expect(t.turns).toHaveLength(2); // the turn that was taken back comes again
+    expect(t.turnErrors).toEqual([]);
+  });
+
+  test("a part that fails after its turn was taken back is one turn error, not two", async () => {
+    const t = setup();
+    const ok = t.worker.stt.bind(t.worker);
+    let failPart: (() => void) | undefined;
+    let calls = 0;
+    // The first part's transcription hangs and fails only after the turn was taken back.
+    t.worker.stt = (pcm: Int16Array) =>
+      ++calls === 1 ? new Promise((_, reject) => (failPart = () => reject(new Error("stt failed (RuntimeError)")))) : ok(pcm);
+    await t.say(0.9, 35);
+    for (let i = 0; i < 12; i++) {
+      t.taker.feed(new Int16Array(4 * VAD_FRAME)); // 1.5 s of silence: the turn ends, still waiting for its first part
+      t.advance(128);
+      await t.taker.vadSettled();
+    }
+    t.advance(500);
+    for (let i = 0; i < 8; i++) {
+      t.taker.feed(new Int16Array(4 * VAD_FRAME).fill(9000)); // they go on: the turn is taken back
+      t.advance(128);
+      await t.taker.vadSettled();
+    }
+    for (let i = 0; i < 12; i++) {
+      t.taker.feed(new Int16Array(4 * VAD_FRAME));
+      t.advance(128);
+      await t.taker.vadSettled();
+    }
+    failPart?.();
+    await t.taker.settled();
+    expect(t.turns).toEqual([]);
+    expect(t.turnErrors).toEqual(["stt_failed"]);
+  });
+
   test("a failed part fails the turn (a turn error), and the next turn works", async () => {
     const t = setup();
     const ok = t.worker.stt.bind(t.worker);

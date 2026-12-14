@@ -635,3 +635,30 @@ test("the banner's thread count changed: the list under it is re-fetched (they n
   expect(calls).toBe(2);
   expect(els.threadListEl.querySelectorAll(".thread-list-item").length).toBe(1);
 });
+
+test("shown again: an editor opened while the re-fetch is out is not wiped when the answer lands", async () => {
+  const body = {
+    messages: [], distillationEvents: [], memoryActionEvents: [],
+    distilledFacts: [{ id: "11111111-1111-4111-8111-111111111111", fact: "likes tea", provenance: "thread:T1", scope: "global", expiry: null, confidence: 1, authored_by: "machine" }],
+    thread: { thread_id: "T1", status: "active", last_active_at: 1 },
+  };
+  const f = makeDeferredThreadFetch();
+  const els = makeEls();
+  els.detailView.append(els.messagesEl, els.factsEl, els.eventsEl, els.actionsEl, els.forgetControlEl);
+  const c = createMemoryController({ api: { fetchFn: f.fn, baseUrl: "http://127.0.0.1:7777", token: "TOK" }, els });
+  c.start();
+  await flush();
+  els.threadListEl.querySelector<HTMLElement>(".thread-list-item")!.click();
+  await flush();
+  f.resolveThread(body);
+  await flush();
+
+  c.onShown(); // the re-fetch is out
+  els.factsEl.querySelector<HTMLElement>(".act-edit")!.click();
+  const typed = els.factsEl.querySelector("textarea")!;
+  typed.value = "likes green tea";
+  f.resolveThread(body);
+  await flush();
+  expect(els.factsEl.querySelector("textarea")).toBe(typed);
+  expect(typed.value).toBe("likes green tea");
+});

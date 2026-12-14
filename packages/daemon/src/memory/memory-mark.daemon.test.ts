@@ -171,8 +171,9 @@ test("a fact is injected but the model did not mark the reply as using memory â†
 test("a reply the model marked as using memory reaches the user as the plain reply: no mark, no memory line", async () => {
   for (const threadId of [undefined, sourceThreadId]) { // a new thread, and a known one
     const content = findShowTextContent(await runTurn("What do you know?", threadId));
-    // The model was shown the remembered fact on this turn, so its mark names a real fact.
-    expect(modelRequests.at(-1)).toContain("Paris is the capital of France.");
+    // The remembered fact is in this turn's numbered list (the system prompt), not only in history.
+    const system = JSON.stringify((JSON.parse(modelRequests.at(-1)!) as { system?: unknown }).system);
+    expect(system).toMatch(/\d+\. Paris is the capital of France\./);
     expect(content).toBe(REPLY);
   }
   const db = new Database(join(dataDir, "memory.sqlite"));

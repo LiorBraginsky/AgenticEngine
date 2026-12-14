@@ -8,7 +8,7 @@
  *   (2) remembered section=PAST-conversations vs conversation=THIS-conversation discriminator (unambiguous)
  *   (3) never-claim-stateless / "nothing relevant" framing when there is no remembered section
  *   (4) user can view/edit/delete via the History page
- *   (5) no-fabricated-links rule 
+ *   (5) no-fabricated-links rule
  *   (6) cannot-self-forget (spec §3.6 D-V6d) — capability-ABSENT variant ONLY
  */
 import { test, expect, describe } from "bun:test";

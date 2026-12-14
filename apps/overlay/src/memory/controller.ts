@@ -82,6 +82,11 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     renderThreadList(els.threadListEl, r.data.threads ?? [], openThread);
   }
 
+  /** The user is in the middle of changing the open thread: an open editor or an armed Forget. */
+  function beingChanged(): boolean {
+    return els.detailView.querySelector("textarea, .armed") !== null;
+  }
+
   async function loadThread(threadId: string, quiet = false): Promise<void> {
     const gen = ++loadGen;
     if (!quiet) {
@@ -93,6 +98,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     }
     const r = await fetchThread(deps.api, threadId);
     if (gen !== loadGen) return; // stale load, invalidated by a down transition -> skip
+    if (quiet && beingChanged()) return; // the user opened an editor while this re-fetch was out
     if (r.kind === "unauthorized") {
       renderState(els.messagesEl, LOCKED); renderState(els.factsEl, LOCKED);
       renderState(els.eventsEl, LOCKED); renderState(els.actionsEl, LOCKED);
@@ -270,7 +276,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   function onShown(): void {
     if (lastLiveness !== undefined && lastLiveness !== "connected") return;
     if (currentView.kind === "list") { void loadList(true); return; }
-    if (els.detailView.querySelector("textarea, .armed") !== null) return;
+    if (beingChanged()) return;
     void loadThread(currentView.threadId, true);
   }
 

@@ -27,19 +27,24 @@ let token: string;
 
 /** A fake Anthropic client returning a fixed text reply synchronously. */
 interface FakeClient {
-  messages: { create: () => Promise<{ content: [{ type: "text"; text: string }] }> };
+  messages: { create: (params: unknown) => Promise<{ content: [{ type: "text"; text: string }] }> };
 }
+/** The request bodies the model received, newest last. */
+const modelRequests: string[] = [];
 function makeFakeClient(replyText: () => string): FakeClient {
   return {
     messages: {
-      create: async () => ({ content: [{ type: "text" as const, text: replyText() }] }),
+      create: async (params) => {
+        modelRequests.push(JSON.stringify(params));
+        return { content: [{ type: "text" as const, text: replyText() }] };
+      },
     },
   };
 }
 
 /**
  * What the model says. It ends a reply with ⟦n⟧ when it used remembered fact n (memory-block.ts);
- * the daemon removes the mark and stamps the provenance line only then.
+ * the daemon removes the mark.
  */
 const REPLY = "The LLM reply.";
 const MARKED_REPLY = `${REPLY} ⟦1⟧`;
@@ -118,16 +123,23 @@ function runTurn(
         }),
       ),
     );
+    const timer = setTimeout(() => {
+      ws.close();
+      reject(new Error("timeout"));
+    }, 5000);
     ws.addEventListener("message", (e) => {
       const m = JSON.parse(e.data as string) as { type: string; [key: string]: unknown };
       envelopes.push(m);
       if (m.type === "session_end") {
+        clearTimeout(timer);
         ws.close();
         resolve(envelopes);
       }
     });
-    ws.addEventListener("error", () => reject(new Error("ws error")));
-    setTimeout(() => reject(new Error("timeout")), 5000);
+    ws.addEventListener("error", () => {
+      clearTimeout(timer);
+      reject(new Error("ws error"));
+    });
   });
 }
 
@@ -159,6 +171,8 @@ test("a fact is injected but the model did not mark the reply as using memory �
 test("a reply the model marked as using memory reaches the user as the plain reply: no mark, no memory line", async () => {
   for (const threadId of [undefined, sourceThreadId]) { // a new thread, and a known one
     const content = findShowTextContent(await runTurn("What do you know?", threadId));
+    // The model was shown the remembered fact on this turn, so its mark names a real fact.
+    expect(modelRequests.at(-1)).toContain("Paris is the capital of France.");
     expect(content).toBe(REPLY);
   }
   const db = new Database(join(dataDir, "memory.sqlite"));

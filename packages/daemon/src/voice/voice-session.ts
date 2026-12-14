@@ -197,7 +197,6 @@ export class VoiceSession {
         this.linkReply(msg.turn_id, msg.client_session_id);
         return;
       case "speak":
-        // The overlay sends the reply as shown; its memory provenance line is for the eye only.
         this.speakFinal(msg.turn_id, msg.text);
         return;
       case "voice_target":

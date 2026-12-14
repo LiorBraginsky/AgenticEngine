@@ -20,7 +20,7 @@ import {
 import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
 import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
 import type { TraceSink } from "../turn-trace.js";
-import { activityLabel, captionText, memoryWriteRound, detectLang, langForText, MAX_SPOKEN_SENTENCES, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
+import { activityLabel, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
 
@@ -105,7 +105,7 @@ type SpeechJob = {
   exclusive?: boolean;
   /**
    * Speak first: the job is voiced by its own text's script when that differs from the
-   * conversation's (langForText). Nothing is queued into such a job: a later announcement (a
+   * conversation's (identifyLang). Nothing is queued into such a job: a later announcement (a
    * Claude Code report) cuts it and starts in its own voice. The card stays on screen, and the
    * cut sentence is reported as not heard (onHeard undefined).
    */
@@ -150,12 +150,14 @@ export class VoiceSession {
   /** The voice asked for per language at the last load (for the turn trace). */
   private ttsByLang: LoadConfig["tts"] | undefined;
   /**
-   * The language the user speaks right now: the last turn heard. Never fixed for the session (the
-   * user may switch at any turn). The reply to a turn, in the same script, corrects it (an STT
-   * without language id only guesses); a sentence in another script never does. It breaks ties
-   * for a text whose letters do not tell (langForText) and nudges STT.
+   * The languages this conversation has been in (heard or answered in), the current one first,
+   * then the latest. The current one (sessionLang) is the language the user speaks right now:
+   * the last turn heard. It is never fixed for the session (the user may switch at any turn).
+   * The reply to a turn, in the same script, corrects it (an STT without language id only
+   * guesses); a sentence in another script never does. These settle a text that does not tell
+   * its own language (identifyLang), and the current one nudges STT.
    */
-  private sessionLang: SpokenLang | undefined;
+  private langs: SpokenLang[] = [];
   private worker: VoiceWorker | undefined;
   private offWorkerEvents: (() => void) | undefined;
   private taker: TurnTaker | undefined;
@@ -263,6 +265,14 @@ export class VoiceSession {
   /** The Claude Code bridge connected or went away: tell the overlay. */
   bridgeChanged(): void {
     this.sendBridgeStatus();
+  }
+
+  private get sessionLang(): SpokenLang | undefined {
+    return this.langs[0];
+  }
+
+  private set sessionLang(lang: SpokenLang) {
+    this.langs = [lang, ...this.langs.filter((l) => l !== lang)];
   }
 
   /** The language this session speaks in: the reply language, else the user's current one. */
@@ -385,7 +395,7 @@ export class VoiceSession {
     const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts };
     this.ttsByLang = settings.tts;
     try {
-      await worker.ensureLoaded(cfg);
+      await Promise.all([worker.ensureLoaded(cfg), loadLangStats()]);
     } catch (err) {
       if (gen === this.gen) this.fail(err, "model_load_failed");
       return;
@@ -401,6 +411,7 @@ export class VoiceSession {
       interim: this.deps.interim ?? false,
       ...(this.deps.newId ? { newId: this.deps.newId } : {}),
       prior: () => this.sessionLang ?? (this.replyLang === "auto" ? "" : this.replyLang),
+      langOf: (text) => identifyLang(text, this.langs),
       events: {
         onState: (s) => this.onTakerState(s),
         onUserTurn: (t) => {
@@ -664,24 +675,23 @@ export class VoiceSession {
   /**
    * The voice for one sentence. A fixed reply language is always that voice. On auto the voice
    * follows the text being spoken, sentence by sentence: each voice reads one language, so the
-   * text decides (ownScriptText: Latin words inside a sentence of another script do not count).
-   * Where its letters do not tell, the user's language settles it if it is in that script, else
-   * the previous sentence's. A speak-first line (langFromText) is one text with one voice.
+   * text decides (identifyLang). Where the text does not tell, the user's language settles it,
+   * else the previous sentence's, else one the conversation was in before. A speak-first line
+   * (langFromText) is one text with one voice.
    */
   private voiceLang(job: SpeechJob, sentence: string, previous: SpokenLang | undefined): SpokenLang {
     const fixed = this.replyLang !== "auto" ? this.replyLang : undefined;
-    if (job.langFromText !== undefined) {
-      return previous ?? langForText(job.langFromText, fixed ?? this.sessionLang ?? detectLang(job.langFromText));
-    }
+    if (job.langFromText !== undefined) return previous ?? identifyLang(job.langFromText, fixed ? [fixed] : this.langs);
     if (fixed) return fixed;
     const user = this.sessionLang;
-    const own = ownScriptText(sentence);
-    const current = [user, previous].find((l) => l !== undefined && readableBy(own, l)) ?? user ?? previous ?? detectLang(own);
-    const lang = langForText(own, current);
+    const lang = identifyLang(sentence, [user, previous, ...this.langs]);
     // The reply to a turn, in the script of the user's language, tells that language better than
     // a guess from the transcript. Another script (an English sentence in a Ukrainian
     // conversation) and announcements (not an answer to the user) change nothing.
-    if (user !== undefined && readableBy(own, user) && !job.turnId.startsWith(BRIDGE_SPEECH_PREFIX)) this.sessionLang = lang;
+    if (user !== undefined && !job.turnId.startsWith(BRIDGE_SPEECH_PREFIX)) {
+      if (readableBy(ownScriptText(sentence), user)) this.sessionLang = lang;
+      else if (lang !== user) this.langs = [user, lang, ...this.langs.filter((l) => l !== user && l !== lang)]; // answered in it: next after the user's
+    }
     return lang;
   }
 

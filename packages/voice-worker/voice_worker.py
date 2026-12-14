@@ -38,7 +38,6 @@ import json
 import logging
 import math
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -167,40 +166,6 @@ def decode_pcm(value: Any, rate: int = IN_RATE) -> bytes:
     if len(raw) % 2:
         raise BadRequest("pcm must hold whole 16-bit samples")
     return raw
-
-
-def detect_lang(text: str, hint: str = "") -> str:
-    """Parakeet gives no language id, so a plain letter guess picks the reply voice in auto mode:
-    і/ї/є/ґ -> uk, ы/э/ъ/ё -> ru, other Cyrillic -> uk, else en. No per-language tuning: a user
-    whose language this guesses badly sets the reply language or picks another model."""
-    if hint in LANGS:
-        return hint
-    low = text.lower()
-    if re.search("[іїєґ]", low):
-        return "uk"
-    if re.search("[ыэъё]", low):
-        return "ru"
-    if re.search("[а-я]", low):
-        return "uk"
-    return "en"
-
-
-_CYR = "[\\u0400-\\u052f]"
-_LAT = "[a-zA-Z\\u00c0-\\u00d6\\u00d8-\\u00f6\\u00f8-\\u024f]"
-
-
-def lang_for_text(text: str, prior: str) -> str:
-    """detect_lang with the conversation's language as the tie-break (the daemon's sentenceLang).
-    Latin words are embedded in phrases of every other script, almost never the other way round,
-    so a text with any Cyrillic letters is judged by those alone: the conversation's language if
-    it is in that script and the text has no letter only the other language uses, else the plain
-    guess. Latin only -> en; no letters -> the conversation's language."""
-    own = re.sub(_LAT, "", text)
-    if not re.search(_CYR, own):
-        return "en" if re.search(_LAT, text) or prior not in LANGS else prior
-    if prior in LANGS and prior != "en" and not re.search("[іїєґыэъё]", own.lower()):
-        return prior
-    return detect_lang(own)
 
 
 # ---------------------------------------------------------------- protocol writer
@@ -360,7 +325,7 @@ class Parakeet:
     """Parakeet TDT v3 through transformers on the Mac GPU (MPS): ~0.06-0.15 s per utterance.
     Two checkpoints, same architecture: the Ukrainian fine-tune (ihnatov-yuri/parakeet-tdt-0.6b-v3-uk,
     keeps English words in Ukrainian speech, no Russian in its training data) and NVIDIA's
-    multilingual base (nvidia/parakeet-tdt-0.6b-v3). Both CC-BY-4.0. No language id: see lang_for_text."""
+    multilingual base (nvidia/parakeet-tdt-0.6b-v3). Both CC-BY-4.0. No language id: the daemon tells the language from the transcript."""
 
     def __init__(self, repo: str) -> None:
         self.repo = repo
@@ -381,7 +346,7 @@ class Parakeet:
             out = self.model.generate(**inputs)
         seq = getattr(out, "sequences", out)
         text = self.proc.batch_decode(seq, skip_special_tokens=True)[0].strip()
-        return text, lang_for_text(text, prior)
+        return text, ""
 
 
 class WhisperMLX:
@@ -714,7 +679,7 @@ class RealModels:
         text, lang = engine.call(engine.model.transcribe, to_float(raw), prior)
         if not text:
             return "", prior if prior in LANGS else "en"
-        return text, lang if lang in LANGS else detect_lang(text)
+        return text, lang if lang in LANGS else ""  # "": this model gives no language id
 
     def tts(self, text: str, lang: str, out: Out) -> Generator[bytes, None, None]:
         engine = self.tts_by_lang.get(lang)

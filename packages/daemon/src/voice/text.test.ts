@@ -1,27 +1,18 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
+import type { SpokenLang } from "@agentic/voice-wire";
 import { takeMemoryMarks } from "../providers/memory-block.js";
 import {
   activityLabel,
   captionText,
-  detectLang,
+  identifyLang,
+  loadLangStats,
   MAX_CAPTION_CHARS,
   SentenceStream,
   speakableSentences,
   speakableText,
   MAX_SPOKEN_CHARS,
-  langForText,
   memoryWriteRound,
-  sentenceLang,
 } from "./text.js";
-
-describe("detectLang", () => {
-  test("uk / ru by letters, Latin → en", () => {
-    expect(detectLang("Привіт, як справи?")).toBe("uk");
-    expect(detectLang("Это всё")).toBe("ru");
-    expect(detectLang("Hello there")).toBe("en");
-    expect(detectLang("Привет как дела")).toBe("uk"); // no telling letter: plain default, no tuning
-  });
-});
 
 describe("speakable text", () => {
   test("strips markdown, code blocks and URLs", () => {
@@ -202,24 +193,72 @@ describe("captions", () => {
   });
 });
 
-test("langForText: keeps the conversation's language unless the text is mostly the other script", () => {
-  expect(langForText("1 draft is ready.", "uk")).toBe("en"); // Latin text, Cyrillic conversation
-  expect(langForText("Пора спать", "ru")).toBe("ru"); // same script: the conversation's voice
-  expect(langForText("Подзвонити мамі", "en")).toBe("uk"); // Cyrillic text in an English conversation
-  expect(langForText("Standup: обговорити план на день", "uk")).toBe("uk"); // mostly Cyrillic
-  expect(langForText("Zoom 15:00", "uk")).toBe("en");
-  expect(langForText("15:00", "uk")).toBe("uk"); // no letters: keep
-  expect(langForText("Підготувати звіт", "ru")).toBe("uk"); // Ukrainian-only letters in a Russian conversation
-});
+describe("identifyLang", () => {
+  const withoutStats: [string, SpokenLang | undefined, SpokenLang][] = [
+    // A letter only one alphabet has decides, whatever the conversation is in.
+    ["Підготувати звіт", "ru", "uk"],
+    ["Подзвонити мамі", "ru", "uk"],
+    ["Ні, не треба", "ru", "uk"],
+    ["Я тут і чую тебе.", "ru", "uk"],
+    ["Мені треба подумати.", "ru", "uk"],
+    ["Это всё в GitHub.", "uk", "ru"],
+    ["Музыка выключена.", "uk", "ru"],
+    ["Билеты куплены.", "uk", "ru"],
+    ["Привіт, як справи?", undefined, "uk"],
+    ["Hello there", undefined, "en"],
+    // Latin text is never read by a Cyrillic voice, nor the other way round.
+    ["1 draft is ready.", "uk", "en"],
+    ["Zoom 15:00", "uk", "en"],
+    ["Done.", "ru", "en"],
+    ["Sure, here it is.", "en", "en"],
+    ["Подзвонити мамі", "en", "uk"],
+    // A sentence is judged by its letters outside Latin, if it has any.
+    ["Відкрив pull request у GitHub.", "uk", "uk"],
+    ["Открыл pull request в GitHub.", "ru", "ru"],
+    ["Зробив commit.", "en", "uk"],
+    ["Standup: обговорити план на день", "uk", "uk"],
+    // No letters: the conversation's language, English when there is none.
+    ["15:00", "uk", "uk"],
+    ["2×2", "ru", "ru"], // a sign is not a letter
+    ["15:00", undefined, "en"],
+  ];
 
-test("sentenceLang: a sentence is judged by its letters outside Latin, if it has any", () => {
-  expect(sentenceLang("Відкрив pull request у GitHub.", "uk")).toBe("uk"); // mostly Latin letters, still a Ukrainian sentence
-  expect(sentenceLang("Открыл pull request в GitHub.", "ru")).toBe("ru");
-  expect(sentenceLang("Зробив commit.", "en")).toBe("uk"); // also when the conversation was in English
-  expect(sentenceLang("Готово, смотри GitHub.", "en")).toBe("uk"); // no telling letter, no Cyrillic conversation: detectLang's default
-  expect(sentenceLang("Done.", "ru")).toBe("en"); // Latin only
-  expect(sentenceLang("Ось переклад.", "en")).toBe("uk");
-  expect(sentenceLang("Это всё в GitHub.", "uk")).toBe("ru"); // telling letters still decide within a script
-  expect(sentenceLang("Sure, here it is.", "en")).toBe("en");
-  expect(sentenceLang("15:00", "uk")).toBe("uk");
+  test("alphabets and the conversation decide these, with or without statistics", () => {
+    for (const [text, conversation, lang] of withoutStats) expect([text, identifyLang(text, [conversation])]).toEqual([text, lang]);
+  });
+
+  describe("with statistics", () => {
+    beforeAll(loadLangStats);
+
+    test("the cases above still hold", () => {
+      for (const [text, conversation, lang] of withoutStats) expect([text, identifyLang(text, [conversation])]).toEqual([text, lang]);
+    });
+
+    test("a text that is plainly one language is that language, whatever the conversation is in", () => {
+      // The live case of 2026-12-14: the turn was heard as Ukrainian, the reply is Russian and
+      // has no letter that only Russian has.
+      expect(identifyLang("Конечно, давай поговорим по-русски.", ["uk"])).toBe("ru");
+      expect(identifyLang("Привет! Чем могу помочь?", ["uk"])).toBe("ru");
+      expect(identifyLang("Сегодня у тебя три встречи.", ["uk"])).toBe("ru");
+      expect(identifyLang("Готово, смотри GitHub.", ["en"])).toBe("ru");
+      expect(identifyLang("Так, звичайно.", ["ru"])).toBe("uk");
+      expect(identifyLang("Все зроблено, дивись результат.", ["ru"])).toBe("uk");
+    });
+
+    test("a text that could be either keeps the conversation's language", () => {
+      for (const text of ["Готово.", "Давай.", "Секунду.", "Так.", "Стоп.", "Окей.", "Не знаю.", "Прекрасно.", "Ок.", "Ок", "день", "Файл.", "Так, ок.", "Ок, так.", "Ось файл.", "Ок, де?", "Й так.", "Десь день.", "Привет, как дела?"]) {
+        for (const lang of ["uk", "ru"] as const) expect([text, identifyLang(text, [lang])]).toEqual([text, lang]);
+      }
+      // The most trusted language it could be: English cannot be it, the one before can.
+      expect(identifyLang("Готово.", ["en", "ru", "uk"])).toBe("ru");
+      expect(identifyLang("Готово.", ["en", undefined, "uk"])).toBe("uk");
+    });
+
+    test("a conversation in one language never gets the other's voice", () => {
+      const uk = ["так, я тут", "Збережено.", "Скасовано.", "Видалено.", "Чудово!", "Ось план на день.", "Рахунок сплачено.", "Перевір пошту.", "Все зроблено, дивись результат.", "Оновлення встановлено."];
+      const ru = ["Да, конечно.", "Отлично!", "Все в порядке.", "Спокойной ночи.", "Я добавил напоминание на завтра.", "Добрый вечер.", "Письмо отправлено.", "Обновление установлено."];
+      for (const text of uk) expect([text, identifyLang(text, ["uk"])]).toEqual([text, "uk"]);
+      for (const text of ru) expect([text, identifyLang(text, ["ru"])]).toEqual([text, "ru"]);
+    });
+  });
 });

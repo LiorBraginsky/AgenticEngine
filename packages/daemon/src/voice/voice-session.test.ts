@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
 import { VoiceApprovals } from "../bridge/approvals.js";
@@ -6,6 +6,7 @@ import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
 import { VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
 import { ReplyTap } from "./reply-tap.js";
 import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, MAX_QUEUED_ANNOUNCE_SENTENCES, VoiceSession, type VoiceSettings } from "./voice-session.js";
+import { loadLangStats } from "./text.js";
 import { VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker, type WorkerEvent } from "./worker-host.js";
 
 /** In-memory worker: VAD prob = first sample / 10000 per frame; Smart Turn 0.95; tts held open. */
@@ -129,6 +130,9 @@ function setup(
     session.handleBinary(new Uint8Array(new Int16Array(frames * VAD_FRAME).fill(amp).buffer));
   return { worker, out, log, session, flush, mic, audio: () => audio };
 }
+
+// The session loads it when it opens; loaded here once so no test waits on the import.
+beforeAll(loadLangStats);
 
 describe("VoiceSession", () => {
   test("worker unavailable → voice_error + state error, the session keeps going", async () => {
@@ -260,6 +264,68 @@ describe("VoiceSession — reply language", () => {
     expect(await exchange(t, { text: "Привет как дела", lang: "uk" }, "Всё хорошо, это я.")).toEqual(["ru"]);
     // No telling letter in this reply: the conversation is in Russian now, so the Russian voice.
     expect(await exchange(t, { text: "Привет", lang: "ru" }, "Привет.")).toEqual(["ru"]);
+  });
+
+  test("auto: uk → en → ru in one conversation: the first Russian reply is Russian from its first sentence", async () => {
+    const t = setup();
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await t.flush();
+    expect(await exchange(t, { text: "Привіт, як справи?", lang: "uk" }, "Привіт! Усе добре.")).toEqual(["uk", "uk"]);
+    expect(await exchange(t, { text: "Let's switch to English", lang: "en" }, "Sure, English it is.")).toEqual(["en"]);
+    // Lior's live test of 2026-12-14: an STT trained without Russian hears the Russian turn as
+    // Ukrainian, and the reply's first sentence has no letter that only Russian uses.
+    const reply = "Конечно, давай поговорим по-русски. Чем могу помочь?";
+    expect(await exchange(t, { text: "Давай поговоримо по руськи", lang: "uk" }, reply)).toEqual(["ru", "ru"]);
+    expect(t.session.spokenLang).toBe("ru");
+  });
+
+  test("auto: a sentence that could be either language gets the one the conversation was in before", async () => {
+    const t = setup();
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await t.flush();
+    await exchange(t, { text: "Привіт, як справи?", lang: "uk" }, "Привіт! Усе добре.");
+    // Heard as English, answered with a word that is both Ukrainian and Russian.
+    expect(await exchange(t, { text: "ok", lang: "en" }, "Готово.")).toEqual(["uk"]);
+    await exchange(t, { text: "А теперь по-русски", lang: "ru" }, "Хорошо, говорю по-русски.");
+    expect(await exchange(t, { text: "ok", lang: "en" }, "Готово.")).toEqual(["ru"]);
+  });
+
+  test("auto: an STT that names no language: the transcript tells it, and the conversation where it does not", async () => {
+    const t = setup();
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await t.flush();
+    await exchange(t, { text: "Привет, давай поговорим по-русски", lang: "" }, "Хорошо.");
+    expect(t.session.spokenLang).toBe("ru");
+    expect(t.worker.sttPriors.at(-1)).toBe("");
+    await exchange(t, { text: "Давай", lang: "" }, "Давай."); // could be either: stays Russian
+    expect(t.session.spokenLang).toBe("ru");
+    expect(t.worker.sttPriors.at(-1)).toBe("ru");
+    await exchange(t, { text: "А тепер українською, будь ласка", lang: "" }, "Гаразд.");
+    expect(t.session.spokenLang).toBe("uk");
+  });
+
+  test("auto: a Ukrainian conversation heard by an STT that names no language never gets the Russian voice", async () => {
+    const t = setup();
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await t.flush();
+    // Words and sentences that are (or look) the same in Russian, from the first turn on.
+    expect(await exchange(t, { text: "так, я тут", lang: "" }, "Збережено.")).toEqual(["uk"]);
+    expect(await exchange(t, { text: "стоп", lang: "" }, "Скасовано. Рахунок сплачено.")).toEqual(["uk", "uk"]);
+    expect(await exchange(t, { text: "окей", lang: "" }, "Перевір пошту. Мені треба подумати.")).toEqual(["uk", "uk"]);
+    expect(await exchange(t, { text: "ок", lang: "" }, "Ок. Записав.")).toEqual(["uk", "uk"]);
+    expect(await exchange(t, { text: "що там", lang: "" }, "Файл. Один.")).toEqual(["uk", "uk"]);
+    expect(await exchange(t, { text: "ок, так", lang: "" }, "Так, ок. Записав.")).toEqual(["uk", "uk"]);
+    expect(t.session.spokenLang).toBe("uk");
+  });
+
+  test("auto: ru → uk: a letter Russian does not have switches the voice at once", async () => {
+    const t = setup();
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await t.flush();
+    await exchange(t, { text: "Привет, давай поговорим по-русски", lang: "" }, "Хорошо, говорю по-русски.");
+    expect(t.session.spokenLang).toBe("ru");
+    expect(await exchange(t, { text: "Ні, не треба", lang: "" }, "Я тут і чую тебе. Подзвонити мамі?")).toEqual(["uk", "uk"]);
+    expect(t.session.spokenLang).toBe("uk");
   });
 
   test("auto: a reply that changes language is voiced sentence by sentence", async () => {

@@ -12,7 +12,7 @@ import type { SpokenLang } from "@agentic/voice-wire";
 import { complete } from "../models/complete.js";
 import type { ModelClient, ModelToolDef } from "../models/types.js";
 import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/engine-tools.js";
-import { detectLang, MAX_SPOKEN_SENTENCES, speakableSentences } from "../voice/text.js";
+import { identifyLang, MAX_SPOKEN_SENTENCES, speakableSentences } from "../voice/text.js";
 import type { AnnounceOptions } from "../voice/voice-session.js";
 import { ANNOUNCE_BUSY } from "../voice/voice-session.js";
 import type { AnnounceResult } from "./claude-code-bridge.js";
@@ -210,7 +210,7 @@ export class ClaudeCodeTool implements EngineToolPort {
     if (runner.state === "working") return fail(`Claude Code is still working on an earlier task in ${project.name}. It reports when done.`);
     const task = parsed.data.task;
     // The user's language now, not when the report comes (they may have ended voice by then).
-    const lang = this.opts.voice.spokenLang() ?? detectLang(task);
+    const lang = this.opts.voice.spokenLang() ?? identifyLang(task);
     const model = turn.model;
     const name = project.name;
     const id = project.id;

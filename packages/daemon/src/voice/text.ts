@@ -3,42 +3,23 @@
  * speakable sentences (spec voice-in-app-v1, "Risks": long answers are cut for speech; the full
  * answer stays in the card).
  */
-import type { SpokenLang } from "@agentic/voice-wire";
+import { SpokenLang } from "@agentic/voice-wire";
 import { withoutMemoryMarks } from "../providers/memory-block.js";
 
-/**
- * Parakeet gives no language id, so a plain letter guess picks the reply voice in auto mode (same
- * rule as the worker's detect_lang): і/ї/є/ґ → uk, ы/э/ъ/ё → ru, other Cyrillic → uk, else en.
- * No per-language tuning: a user it guesses badly for sets the reply language or picks another model.
- */
-export function detectLang(text: string): SpokenLang {
-  const low = text.toLowerCase();
-  if (/[іїєґ]/u.test(low)) return "uk";
-  if (/[ыэъё]/u.test(low)) return "ru";
-  if (/[а-я]/u.test(low)) return "uk";
-  return "en";
-}
+const LANGS = SpokenLang.options;
 
-/**
- * The voice for a text (a sentence of a reply, a ritual's name, a reminder): the conversation's
- * language, unless the text is mostly in the other script (Latin vs Cyrillic),
- * which that language's voice could not read. Same letter rule as detectLang; no letters → keep.
- */
-export function langForText(text: string, conversation: SpokenLang): SpokenLang {
-  const cyr = (text.match(/[\p{Script=Cyrillic}]/gu) ?? []).length;
-  const lat = (text.match(/[\p{Script=Latin}]/gu) ?? []).length;
-  if (cyr === 0 && lat === 0) return conversation;
-  const textCyr = cyr > lat;
-  const convCyr = conversation !== "en";
-  // Same script: the conversation's voice, unless the text has letters only the other Cyrillic
-  // language uses (the same letters detectLang goes by).
-  if (textCyr === convCyr) return textCyr && /[іїєґыэъё]/iu.test(text) ? detectLang(text) : conversation;
-  return textCyr ? detectLang(text) : "en";
-}
+/** The letters each language is written with (lower case). */
+const ALPHABET: Record<SpokenLang, string> = {
+  uk: "абвгґдеєжзиіїйклмнопрстуфхцчшщьюяʼ",
+  en: "abcdefghijklmnopqrstuvwxyz",
+  ru: "абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
+};
 
-/** True when `text` has letters in the script `lang` is written in (its voice can read some of it). */
+const letters = (text: string): string[] => text.toLowerCase().match(/\p{L}/gu) ?? [];
+
+/** True when `text` has letters `lang` is written with (its voice can read some of it). */
 export function readableBy(text: string, lang: SpokenLang): boolean {
-  return (lang === "en" ? /\p{Script=Latin}/u : /\p{Script=Cyrillic}/u).test(text);
+  return letters(text).some((c) => ALPHABET[lang].includes(c));
 }
 
 /**
@@ -51,9 +32,52 @@ export function ownScriptText(sentence: string): string {
   return /\p{L}/u.test(rest) ? rest : sentence;
 }
 
-/** The voice for one sentence of a reply: langForText over the part that tells its language. */
-export function sentenceLang(sentence: string, current: SpokenLang): SpokenLang {
-  return langForText(ownScriptText(sentence), current);
+type Scores = (text: string, opts: { only: string[] }) => { lang: string; accuracy: number }[];
+let scoresOf: Scores | undefined;
+
+/**
+ * Loads the statistical language identifier (tinyld: word and letter n-grams of 60 languages,
+ * about 40 MB in memory), once, when voice is first used. Until then identifyLang goes by
+ * alphabets and the conversation alone.
+ */
+export async function loadLangStats(): Promise<void> {
+  try {
+    scoresOf ??= (await import("tinyld")).detectAll;
+  } catch (err) {
+    console.warn(`[voice] language statistics did not load, going by alphabets alone: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/**
+ * How far the best guess must lead to count as telling the language. The scores fall in two
+ * groups: a text with a word only one language has leads by 0.5 or more; any other text, by
+ * letter statistics alone, by less than 0.4, and those guesses are often wrong on a short text
+ * ("Так, ок." leans Russian). Only the first group tells; else the conversation decides.
+ */
+const CLEAR_LEAD = 0.5;
+
+/**
+ * The language a text is written in, among the languages Engine speaks: for a transcript, a
+ * sentence of a reply, a ritual's name, a reminder. The same steps for every language:
+ * 1. only a language whose alphabet has every letter of the text can be it (any of its letters,
+ *    when none has them all);
+ * 2. among several, the statistical identifier decides when it is clear;
+ * 3. else the first of `prefer` that it can be: the languages the conversation is in, most
+ *    trusted first; with none, the first it can be in the order Engine lists its languages.
+ * No letters of any language: `prefer`'s first, else English.
+ */
+export function identifyLang(text: string, prefer: readonly (SpokenLang | undefined)[] = []): SpokenLang {
+  const part = ownScriptText(text);
+  const own = letters(part);
+  const kept = prefer.filter((l): l is SpokenLang => l !== undefined);
+  const whole = LANGS.filter((l) => own.length > 0 && own.every((c) => ALPHABET[l].includes(c)));
+  const pool = whole.length > 0 ? whole : LANGS.filter((l) => own.some((c) => ALPHABET[l].includes(c)));
+  const settled = kept.find((l) => pool.includes(l)) ?? pool[0] ?? kept[0] ?? "en";
+  if (pool.length < 2 || !scoresOf) return settled;
+  const scores = new Map(scoresOf(part, { only: pool }).map((s) => [s.lang, s.accuracy]));
+  const ranked = pool.map((l) => ({ l, score: scores.get(l) ?? 0 })).sort((a, b) => b.score - a.score);
+  const [best, next] = ranked;
+  return best && next && best.score - next.score >= CLEAR_LEAD ? best.l : settled;
 }
 
 export const MAX_SPOKEN_SENTENCES = 3;
@@ -141,6 +165,12 @@ export class SentenceStream {
     return out;
   }
 
+  /** The model round ended and its unfinished last sentence is not to be spoken. The next round starts afresh. */
+  dropRound(): void {
+    this.round = "";
+    this.emittedInRound = 0;
+  }
+
   /** True once the spoken budget is used up. */
   get full(): boolean {
     return this.count >= MAX_SPOKEN_SENTENCES || this.chars >= MAX_SPOKEN_CHARS;
@@ -162,6 +192,15 @@ export class SentenceStream {
     }
     return out;
   }
+}
+
+/**
+ * A tool round that only writes memory: its text ("I'll remember that") is not spoken, because
+ * the tool answers at once and the next round says what was done. Speaking both gave two
+ * confirmations in a row (live test 2026-12-14).
+ */
+export function memoryWriteRound(tools: readonly string[]): boolean {
+  return tools.length > 0 && tools.every((t) => t === "memory_remember" || t === "memory_forget");
 }
 
 /** Caption frames carry at most this many characters (voice-wire caps them at 4000). */

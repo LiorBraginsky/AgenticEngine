@@ -43,7 +43,7 @@ async function tab(page: Page, label: string): Promise<void> {
 }
 
 describe("palette + widget (a whole turn)", () => {
-  test("a turn runs end to end, and New conversation is never a silent no-op", async () => {
+  test("a turn runs end to end, and the one conversation row leads back to it", async () => {
     const e = await start();
     const widget = await e.open("widget", "widget.html");
     const main = await e.open("main", "index.html");
@@ -54,30 +54,86 @@ describe("palette + widget (a whole turn)", () => {
     await widget.getByRole("button", { name: "Azure" }).waitFor();
     await e.shot(widget, "widget-picker");
 
-    // Live bug (PR 182): "New conversation" did nothing. While an answer is on its way it must
-    // say why it waits instead.
-    await main.keyboard.press("Escape");
-    await main.getByText("New conversation", { exact: true }).first().click();
-    await main.locator(".pl-note", { hasText: "Engine is still answering." }).waitFor();
-    await e.shot(main, "palette-new-conversation-busy");
-
     // Answer the picker: the turn completes through the daemon.
     await widget.getByRole("button", { name: "Azure" }).click();
     await waitFor("the turn to end", async () => (await main.locator("body").innerText()).includes("Thinking…") ? undefined : true);
     await e.shot(widget, "widget-after-pick");
-
     await e.shot(main, "palette-after-answer");
-    // Now New conversation (⌘N) really starts over: a fresh, empty chat. The picker's
-    // confirmation holds the turn for ~1.2 s (main.ts), so ask again until it is let go.
-    const field = main.locator("#palette-host input").first();
-    const fresh = main.locator(".pl-note", { hasText: "New conversation. Type a question and press ↵." });
-    await waitFor("New conversation to start over", async () => {
-      await field.press("Control+n");
-      return (await fresh.count()) > 0 || undefined;
-    });
-    expect(await main.locator("body").innerText()).not.toContain("hello engine");
-    await waitFor("the widget told to reset", () => e.calls.some((c) => c.cmd === "plugin:event|emit_to" && c.args.event === "conversation-reset") || undefined);
-    await e.shot(main, "palette-new-conversation");
+
+    // Lior, live test 2026-12-14: Engine is one ongoing conversation. The command list has one
+    // row for it and no way to start over; that row shows what was said.
+    await main.keyboard.press("Escape");
+    const row = main.locator(".pl-item-title", { hasText: "To conversation" });
+    await row.waitFor();
+    const titles = await main.locator(".pl-item-title").allInnerTexts();
+    expect(titles).not.toContain("New conversation");
+    expect(titles).not.toContain("Continue conversation");
+    await e.shot(main, "palette-one-conversation-row");
+    await row.click();
+    await main.locator(".pl-back").waitFor(); // the chat view
+    expect(e.calls.some((c) => c.cmd === "plugin:event|emit_to" && c.args.event === "conversation-reset")).toBe(false);
+  }, T);
+
+  test("what was said shows under the conversation row, wherever the answer was shown", async () => {
+    const model = fakeModelServer("Я тут і чую тебе.");
+    try {
+      const e = await start(asPackaged(model));
+      const widget = await e.open("widget", "widget.html");
+      const main = await e.open("main", "index.html");
+      const input = main.getByPlaceholder("Ask Engine anything…");
+      await input.fill("Привіт");
+      await input.press("Enter");
+      await waitFor("the model's answer on screen", async () =>
+        (await main.locator("body").innerText()).includes("Я тут і чую тебе") ||
+        (await widget.locator("body").innerText()).includes("Я тут і чую тебе") || undefined);
+      await waitFor("the turn to end", async () => (await main.locator("body").innerText()).includes("Thinking…") ? undefined : true);
+      // Back on the command list (the palette may already be there: the answer went to a card).
+      const row = main.locator(".pl-item-title", { hasText: "To conversation" });
+      if (!(await row.isVisible())) await main.locator("#query-input").press("Escape");
+      await row.click();
+      await waitFor("the whole exchange in the palette's chat", async () => {
+        const turns = await main.locator(".pl-chat .turn").allInnerTexts();
+        return (turns.includes("Привіт") && turns.some((t) => t.includes("Я тут і чую тебе"))) || undefined;
+      });
+      await e.shot(main, "palette-conversation-after-card");
+    } finally {
+      await model.stop();
+    }
+  }, T);
+
+  test("× on an answer card closes only the card: the thread and the palette's chat go on", async () => {
+    const model = fakeModelServer("Я тут і чую тебе.");
+    try {
+      const e = await start(asPackaged(model));
+      const widget = await e.open("widget", "widget.html");
+      const main = await e.open("main", "index.html");
+      const input = main.locator("#query-input");
+      await input.fill("Привіт");
+      await input.press("Enter");
+      // The answer card, then its × (it used to start a new thread and clear the palette's chat).
+      await widget.locator(".conversation-card", { hasText: "Я тут і чую тебе" }).waitFor();
+      await waitFor("the turn to end", async () => (await main.locator("body").innerText()).includes("Thinking…") ? undefined : true);
+      const first = model.requests();
+      await widget.getByRole("button", { name: "Close" }).click();
+      await waitFor("the card put away", () => e.calls.some((c) => c.cmd === "plugin:event|emit_to" && c.args.event === "conversation-reset") || undefined);
+      await input.fill("А далі?");
+      await input.press("Enter");
+      await waitFor("the second turn at the model", () => model.requests() > first || undefined);
+      // Same thread: the model is sent the first exchange as history (its own earlier answer).
+      const messages = (model.bodies().at(-1)?.messages ?? []) as { role?: string; content?: unknown }[];
+      expect(messages.some((m) => m.role === "assistant" && JSON.stringify(m.content).includes("Я тут і чую тебе"))).toBe(true);
+      await waitFor("the turn to end", async () => (await main.locator("body").innerText()).includes("Thinking…") ? undefined : true);
+      // The palette's chat still holds everything.
+      const row = main.locator(".pl-item-title", { hasText: "To conversation" });
+      if (!(await row.isVisible())) await input.press("Escape");
+      await row.click();
+      await waitFor("both exchanges in the palette's chat", async () => {
+        const turns = await main.locator(".pl-chat .turn").allInnerTexts();
+        return (turns.includes("Привіт") && turns.includes("А далі?")) || undefined;
+      });
+    } finally {
+      await model.stop();
+    }
   }, T);
 });
 
@@ -219,14 +275,14 @@ describe("settings: reset", () => {
 // ── Live test 2026-12-10 (evening) ─────────────────────────────────────────────────────────────
 
 /** A local OpenAI-compatible model server (the shape Ollama serves) that always says `reply`. */
-function fakeModelServer(reply: string): { url: string; requests: () => number; stop(): Promise<void> } {
+function fakeModelServer(reply: string): { url: string; requests: () => number; bodies: () => Record<string, unknown>[]; stop(): Promise<void> } {
   const fake = fakeOpenAIFetch([{ text: reply }]);
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
     fetch: async (req) => fake.fetch(req.url, { method: req.method, headers: req.headers, body: await req.text() }),
   });
-  return { url: `http://127.0.0.1:${server.port}/v1`, requests: () => fake.requests.length, stop: () => server.stop(true) };
+  return { url: `http://127.0.0.1:${server.port}/v1`, requests: () => fake.requests.length, bodies: () => fake.requests.map((r) => r.body), stop: () => server.stop(true) };
 }
 
 /** A daemon set up as Lior's Mac was: no LLM_PROVIDER, settings with agent "default". */

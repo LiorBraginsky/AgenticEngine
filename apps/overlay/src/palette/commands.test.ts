@@ -1,13 +1,14 @@
 import { test, expect } from "bun:test";
 import { matchScore, visibleCommands } from "./commands.js";
 
-const ctx = { query: "", hasConversation: false };
+const ctx = { query: "" };
 
-test("empty query: Ask first, then every command; Continue only with a conversation", () => {
-  expect(visibleCommands(ctx).map((c) => c.id)).toEqual(["ask", "new", "rituals", "settings", "memory", "hide"]);
+test("empty query: the conversation row first, then every command; nothing starts a new conversation", () => {
+  expect(visibleCommands(ctx).map((c) => c.id)).toEqual(["ask", "rituals", "settings", "memory", "hide"]);
+  expect(visibleCommands(ctx)[0]!.title).toBe("To conversation");
+  expect(visibleCommands({ ...ctx, query: "new conversation" }).map((c) => c.title)).not.toContain("New conversation");
   // Live test 2026-12-10: the look changes only in Settings, never from the palette.
   expect(visibleCommands({ ...ctx, query: "look" }).map((c) => c.id)).not.toContain("look");
-  expect(visibleCommands({ ...ctx, hasConversation: true }).map((c) => c.id)[1]).toBe("continue");
 });
 
 test("typing keeps Ask on top with the text, and filters commands", () => {
@@ -27,8 +28,8 @@ test("a question that matches nothing leaves only Ask", () => {
 });
 
 test("matchScore: subsequence, prefers word starts and runs", () => {
-  expect(matchScore("New conversation", "nc")).toBeGreaterThan(0);
-  expect(matchScore("New conversation", "xz")).toBe(-1);
+  expect(matchScore("Rituals & commitments", "rc")).toBeGreaterThan(0);
+  expect(matchScore("Rituals & commitments", "xz")).toBe(-1);
   expect(matchScore("Settings", "set")).toBeGreaterThan(matchScore("Settings", "stn"));
 });
 

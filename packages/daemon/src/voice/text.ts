@@ -3,42 +3,20 @@
  * speakable sentences (spec voice-in-app-v1, "Risks": long answers are cut for speech; the full
  * answer stays in the card).
  */
-import type { SpokenLang } from "@agentic/voice-wire";
+import { SpokenLang } from "@agentic/voice-wire";
+import { detectAll } from "tinyld/heavy";
 import { withoutMemoryMarks } from "../providers/memory-block.js";
 
-/**
- * Parakeet gives no language id, so a plain letter guess picks the reply voice in auto mode (same
- * rule as the worker's detect_lang): і/ї/є/ґ → uk, ы/э/ъ/ё → ru, other Cyrillic → uk, else en.
- * No per-language tuning: a user it guesses badly for sets the reply language or picks another model.
- */
-export function detectLang(text: string): SpokenLang {
-  const low = text.toLowerCase();
-  if (/[іїєґ]/u.test(low)) return "uk";
-  if (/[ыэъё]/u.test(low)) return "ru";
-  if (/[а-я]/u.test(low)) return "uk";
-  return "en";
-}
+const LANGS = SpokenLang.options;
 
-/**
- * The voice for a text (a sentence of a reply, a ritual's name, a reminder): the conversation's
- * language, unless the text is mostly in the other script (Latin vs Cyrillic),
- * which that language's voice could not read. Same letter rule as detectLang; no letters → keep.
- */
-export function langForText(text: string, conversation: SpokenLang): SpokenLang {
-  const cyr = (text.match(/[\p{Script=Cyrillic}]/gu) ?? []).length;
-  const lat = (text.match(/[\p{Script=Latin}]/gu) ?? []).length;
-  if (cyr === 0 && lat === 0) return conversation;
-  const textCyr = cyr > lat;
-  const convCyr = conversation !== "en";
-  // Same script: the conversation's voice, unless the text has letters only the other Cyrillic
-  // language uses (the same letters detectLang goes by).
-  if (textCyr === convCyr) return textCyr && /[іїєґыэъё]/iu.test(text) ? detectLang(text) : conversation;
-  return textCyr ? detectLang(text) : "en";
-}
+/** One test per language for letters of the script it is written in (CLDR's likely script). */
+const SCRIPT_OF = Object.fromEntries(
+  LANGS.map((l) => [l, new RegExp(`\\p{Script=${new Intl.Locale(l).maximize().script ?? "Latn"}}`, "u")]),
+) as Record<SpokenLang, RegExp>;
 
 /** True when `text` has letters in the script `lang` is written in (its voice can read some of it). */
 export function readableBy(text: string, lang: SpokenLang): boolean {
-  return (lang === "en" ? /\p{Script=Latin}/u : /\p{Script=Cyrillic}/u).test(text);
+  return SCRIPT_OF[lang].test(text);
 }
 
 /**
@@ -51,9 +29,35 @@ export function ownScriptText(sentence: string): string {
   return /\p{L}/u.test(rest) ? rest : sentence;
 }
 
-/** The voice for one sentence of a reply: langForText over the part that tells its language. */
-export function sentenceLang(sentence: string, current: SpokenLang): SpokenLang {
-  return langForText(ownScriptText(sentence), current);
+/**
+ * How far behind the best guess a language may score and still count as "the text does not tell".
+ * Short texts that are a word of two languages ("Готово.", "Давай.") score within a few hundredths
+ * of each other; a text that is plainly one language leads by much more.
+ */
+const CLOSE_CALL = 0.1;
+
+/** Nothing to go by at all: no letters of a language Engine speaks and no conversation yet. */
+const NO_CLUE: SpokenLang = "en";
+
+/**
+ * The language a text is written in, among the languages Engine speaks: for a transcript, a
+ * sentence of a reply, a ritual's name, a reminder. Only languages written in the text's script
+ * are considered; among several, a statistical identifier (tinyld, word and letter n-grams)
+ * decides. `prefer` lists the languages the conversation is in, most trusted first: one of them
+ * wins only where the text does not tell (no letters, or a close call between languages). The
+ * same rule for every language: there are no per-language letter lists here.
+ */
+export function identifyLang(text: string, prefer: readonly (SpokenLang | undefined)[] = []): SpokenLang {
+  const own = ownScriptText(text);
+  const pool = LANGS.filter((l) => readableBy(own, l));
+  const kept = prefer.filter((l): l is SpokenLang => l !== undefined);
+  if (pool.length === 0) return kept[0] ?? NO_CLUE;
+  const [only] = pool;
+  if (pool.length === 1 && only !== undefined) return only;
+  const scores = new Map(detectAll(own, { only: pool }).map((s) => [s.lang, s.accuracy]));
+  const best = pool.reduce((a, b) => ((scores.get(b) ?? 0) > (scores.get(a) ?? 0) ? b : a));
+  const top = scores.get(best) ?? 0;
+  return kept.find((l) => pool.includes(l) && top - (scores.get(l) ?? 0) < CLOSE_CALL) ?? best;
 }
 
 export const MAX_SPOKEN_SENTENCES = 3;

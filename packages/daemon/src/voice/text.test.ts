@@ -3,24 +3,13 @@ import { takeMemoryMarks } from "../providers/memory-block.js";
 import {
   activityLabel,
   captionText,
-  detectLang,
+  identifyLang,
   MAX_CAPTION_CHARS,
   SentenceStream,
   speakableSentences,
   speakableText,
   MAX_SPOKEN_CHARS,
-  langForText,
-  sentenceLang,
 } from "./text.js";
-
-describe("detectLang", () => {
-  test("uk / ru by letters, Latin → en", () => {
-    expect(detectLang("Привіт, як справи?")).toBe("uk");
-    expect(detectLang("Это всё")).toBe("ru");
-    expect(detectLang("Hello there")).toBe("en");
-    expect(detectLang("Привет как дела")).toBe("uk"); // no telling letter: plain default, no tuning
-  });
-});
 
 describe("speakable text", () => {
   test("strips markdown, code blocks and URLs", () => {
@@ -186,24 +175,52 @@ describe("captions", () => {
   });
 });
 
-test("langForText: keeps the conversation's language unless the text is mostly the other script", () => {
-  expect(langForText("1 draft is ready.", "uk")).toBe("en"); // Latin text, Cyrillic conversation
-  expect(langForText("Пора спать", "ru")).toBe("ru"); // same script: the conversation's voice
-  expect(langForText("Подзвонити мамі", "en")).toBe("uk"); // Cyrillic text in an English conversation
-  expect(langForText("Standup: обговорити план на день", "uk")).toBe("uk"); // mostly Cyrillic
-  expect(langForText("Zoom 15:00", "uk")).toBe("en");
-  expect(langForText("15:00", "uk")).toBe("uk"); // no letters: keep
-  expect(langForText("Підготувати звіт", "ru")).toBe("uk"); // Ukrainian-only letters in a Russian conversation
-});
+describe("identifyLang", () => {
+  test("a text that is plainly one language is that language, whatever the conversation is in", () => {
+    // The live case of 2026-12-14: the turn was heard as Ukrainian, the reply is Russian and has
+    // none of the letters only Russian uses.
+    expect(identifyLang("Конечно, давай поговорим по-русски.", ["uk"])).toBe("ru");
+    expect(identifyLang("Привет! Чем могу помочь?", ["uk"])).toBe("ru");
+    expect(identifyLang("Сегодня у тебя три встречи.", ["uk"])).toBe("ru");
+    expect(identifyLang("Звичайно, переходжу на українську.", ["ru"])).toBe("uk");
+    expect(identifyLang("Що саме тебе цікавить?", ["ru"])).toBe("uk");
+    expect(identifyLang("Підготувати звіт", ["ru"])).toBe("uk");
+    expect(identifyLang("Это всё в GitHub.", ["uk"])).toBe("ru");
+    expect(identifyLang("Привіт, як справи?")).toBe("uk");
+    expect(identifyLang("Привет, как дела?")).toBe("ru");
+    expect(identifyLang("Hello there")).toBe("en");
+  });
 
-test("sentenceLang: a sentence is judged by its letters outside Latin, if it has any", () => {
-  expect(sentenceLang("Відкрив pull request у GitHub.", "uk")).toBe("uk"); // mostly Latin letters, still a Ukrainian sentence
-  expect(sentenceLang("Открыл pull request в GitHub.", "ru")).toBe("ru");
-  expect(sentenceLang("Зробив commit.", "en")).toBe("uk"); // also when the conversation was in English
-  expect(sentenceLang("Готово, смотри GitHub.", "en")).toBe("uk"); // no telling letter, no Cyrillic conversation: detectLang's default
-  expect(sentenceLang("Done.", "ru")).toBe("en"); // Latin only
-  expect(sentenceLang("Ось переклад.", "en")).toBe("uk");
-  expect(sentenceLang("Это всё в GitHub.", "uk")).toBe("ru"); // telling letters still decide within a script
-  expect(sentenceLang("Sure, here it is.", "en")).toBe("en");
-  expect(sentenceLang("15:00", "uk")).toBe("uk");
+  test("a text that could be either keeps the conversation's language", () => {
+    for (const lang of ["uk", "ru"] as const) {
+      expect(identifyLang("Готово.", [lang])).toBe(lang);
+      expect(identifyLang("Давай.", [lang])).toBe(lang);
+      expect(identifyLang("Секунду.", [lang])).toBe(lang);
+    }
+    // The most trusted language it could be: English cannot be it, the one before can.
+    expect(identifyLang("Готово.", ["en", "ru", "uk"])).toBe("ru");
+    expect(identifyLang("Готово.", ["en", undefined, "uk"])).toBe("uk");
+  });
+
+  test("only a language written in the text's script is considered", () => {
+    expect(identifyLang("1 draft is ready.", ["uk"])).toBe("en"); // Latin text, Cyrillic conversation
+    expect(identifyLang("Zoom 15:00", ["uk"])).toBe("en");
+    expect(identifyLang("Done.", ["ru"])).toBe("en");
+    expect(identifyLang("Sure, here it is.", ["en"])).toBe("en");
+    expect(identifyLang("Подзвонити мамі", ["en"])).toBe("uk"); // Cyrillic text in an English conversation
+    expect(identifyLang("Готово, смотри GitHub.", ["en"])).toBe("ru");
+  });
+
+  test("a sentence is judged by its letters outside Latin, if it has any", () => {
+    expect(identifyLang("Відкрив pull request у GitHub.", ["uk"])).toBe("uk"); // mostly Latin letters, still a Ukrainian sentence
+    expect(identifyLang("Открыл pull request в GitHub.", ["ru"])).toBe("ru");
+    expect(identifyLang("Зробив commit.", ["en"])).toBe("uk"); // also when the conversation was in English
+    expect(identifyLang("Standup: обговорити план на день", ["uk"])).toBe("uk");
+  });
+
+  test("no letters: the conversation's language, English when there is none", () => {
+    expect(identifyLang("15:00", ["uk"])).toBe("uk");
+    expect(identifyLang("2×2", ["ru"])).toBe("ru"); // a sign is not a letter
+    expect(identifyLang("15:00")).toBe("en");
+  });
 });

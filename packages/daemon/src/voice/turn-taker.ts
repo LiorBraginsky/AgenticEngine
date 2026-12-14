@@ -11,7 +11,7 @@
  * Lior's live runs.
  */
 import { MIC_SAMPLE_RATE, SPEECH_SAMPLE_RATE, SpokenLang } from "@agentic/voice-wire";
-import { detectLang } from "./text.js";
+import { identifyLang } from "./text.js";
 import { VoiceWorkerError, type VoiceWorker } from "./worker-host.js";
 
 export const VAD_FRAME = 512; // Silero's frame: 32 ms at 16 kHz
@@ -80,6 +80,8 @@ export interface TurnTakerOptions {
   newId?: () => string;
   /** Language hint for STT ("" = none). */
   prior?: () => string;
+  /** The language of a transcript whose STT named none (default: identifyLang, no conversation). */
+  langOf?: (text: string) => SpokenLang;
   /**
    * Interim STT while the user talks, for captions (onPartial). Off by default: it adds STT
    * requests, and the worker runs one STT at a time.
@@ -151,6 +153,7 @@ export class TurnTaker {
   private readonly bargeIn: boolean;
   private readonly newId: () => string;
   private readonly prior: () => string;
+  private readonly langOf: (text: string) => SpokenLang;
   private readonly interim: boolean;
 
   private readonly audio = new AudioLog();
@@ -201,6 +204,7 @@ export class TurnTaker {
     this.bargeIn = opts.bargeIn ?? true;
     this.newId = opts.newId ?? (() => crypto.randomUUID());
     this.prior = opts.prior ?? (() => "");
+    this.langOf = opts.langOf ?? ((text) => identifyLang(text));
     this.interim = opts.interim ?? false;
   }
 
@@ -512,8 +516,10 @@ export class TurnTaker {
             return;
           }
           rec.emitted = true;
+          // An STT without language id answers with no language: the transcript tells it.
           const parsed = SpokenLang.safeParse(r.lang);
-          this.events.onUserTurn({ turnId: rec.id, text, lang: parsed.success ? parsed.data : detectLang(text), startedAt: rec.startedAt });
+          const lang = parsed.success ? parsed.data : this.langOf(text);
+          this.events.onUserTurn({ turnId: rec.id, text, lang, startedAt: rec.startedAt });
         },
         (err: unknown) => {
           if (this.disposed) return;

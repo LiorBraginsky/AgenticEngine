@@ -286,10 +286,10 @@ describe("TurnTaker — ending a turn", () => {
     expect(t.turns).toHaveLength(1);
   });
 
-  test("lang falls back to the transcript's letters when STT gives none", async () => {
+  test("the transcript tells the language when STT names none", async () => {
     const t = setup();
     t.worker.sttLang = "";
-    t.worker.stt = async () => ({ text: "Привет, как дела? Всё хорошо, ёлки", lang: "" });
+    t.worker.stt = async () => ({ text: "Привет, как дела? Давай поговорим по-русски", lang: "" });
     await t.say(0.9, 0.5);
     await t.silence(1.5);
     expect(t.turns[0]!.lang).toBe("ru");

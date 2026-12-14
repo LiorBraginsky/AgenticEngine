@@ -315,6 +315,7 @@ describe("VoiceSession — reply language", () => {
     expect(await exchange(t, { text: "окей", lang: "" }, "Перевір пошту. Мені треба подумати.")).toEqual(["uk", "uk"]);
     expect(await exchange(t, { text: "ок", lang: "" }, "Ок. Записав.")).toEqual(["uk", "uk"]);
     expect(await exchange(t, { text: "що там", lang: "" }, "Файл. Один.")).toEqual(["uk", "uk"]);
+    expect(await exchange(t, { text: "ок, так", lang: "" }, "Так, ок. Записав.")).toEqual(["uk", "uk"]);
     expect(t.session.spokenLang).toBe("uk");
   });
 

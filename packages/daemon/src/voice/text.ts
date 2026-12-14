@@ -49,13 +49,12 @@ export async function loadLangStats(): Promise<void> {
 }
 
 /**
- * How far the best guess must lead to count as telling the language. Texts without a word only
- * one language has score within a few hundredths of each other; a word of one language leads by
- * much more. Below this the text does not tell, and the conversation decides. A single word is
- * little to go by ("Ок", "файл" are words of several languages), so it must lead by far more.
+ * How far the best guess must lead to count as telling the language. The scores fall in two
+ * groups: a text with a word only one language has leads by 0.5 or more; any other text, by
+ * letter statistics alone, by 0.2 at most, and those guesses are often wrong on a short text
+ * ("Так, ок." leans Russian). Only the first group tells; else the conversation decides.
  */
-const CLEAR_LEAD = 0.1;
-const CLEAR_LEAD_ONE_WORD = 0.5;
+const CLEAR_LEAD = 0.5;
 
 /**
  * The language a text is written in, among the languages Engine speaks: for a transcript, a
@@ -78,8 +77,7 @@ export function identifyLang(text: string, prefer: readonly (SpokenLang | undefi
   const scores = new Map(scoresOf(part, { only: pool }).map((s) => [s.lang, s.accuracy]));
   const ranked = pool.map((l) => ({ l, score: scores.get(l) ?? 0 })).sort((a, b) => b.score - a.score);
   const [best, next] = ranked;
-  const lead = (part.match(/\p{L}+/gu) ?? []).length > 1 ? CLEAR_LEAD : CLEAR_LEAD_ONE_WORD;
-  return best && next && best.score - next.score >= lead ? best.l : settled;
+  return best && next && best.score - next.score >= CLEAR_LEAD ? best.l : settled;
 }
 
 export const MAX_SPOKEN_SENTENCES = 3;

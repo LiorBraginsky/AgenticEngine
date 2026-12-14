@@ -13,8 +13,9 @@
 - **New dependency:** `tinyld` 1.3.4 (MIT, no dependencies, pure JS, last release 2024-01).
   Loaded when voice is first used: about 0.1 s and 40 MB.
 - **Review:** three separate passes. A sweep of 2610 voiced sentences against `main` (stable
-  and switching conversations, three kinds of STT): wrong 424 → 212, no sentence that `main` got
-  right is wrong now. After a uk → ru switch heard by an STT that names no language: 67 → 19
+  and switching conversations, three kinds of STT): wrong 424 → 212, and in that sweep no sentence `main`
+  got right is wrong now. Known miss outside it: a word the identifier wrongly holds to be of
+  one language only ("отець" is read as Russian). After a uk → ru switch heard by an STT that names no language: 67 → 19
   wrong of 116.
 - **Trade-off:** a text that could be either language follows the conversation's languages, no
   longer a fixed Ukrainian default. After ru → en, an ambiguous Ukrainian sentence gets the

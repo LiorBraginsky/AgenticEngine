@@ -252,23 +252,67 @@ describe("TurnTaker — ending a turn", () => {
     expect(t.states.at(-1)).toBe("listening");
   });
 
-  test("a 30 s monologue is force-ended at 30 s", async () => {
-    const t = setup();
-    await t.say(0.9, 31);
-    expect(t.turns).toHaveLength(1);
-    const samples = t.worker.sttAudio[0]!;
-    expect(samples / 16000).toBeGreaterThanOrEqual(30);
-    expect(samples / 16000).toBeLessThan(30.5); // 30 s + ≤ 0.3 s pre-roll
-  });
-
-  test("a 65 s monologue becomes consecutive 30 s turns: none retracted, no barge-in, no audio lost", async () => {
+  test("a 65 s monologue is one turn: transcribed in parts of 30 s while the user talks, joined in order at the end", async () => {
     const t = setup();
     await t.say(0.9, 65);
+    expect(t.turns).toEqual([]); // nothing is answered while the user is still talking
+    expect(t.worker.sttAudio).toHaveLength(2); // two parts are already transcribed
+    await t.silence(1.5);
     expect(t.retracted).toEqual([]);
     expect(t.barges()).toBe(0);
-    expect(t.turns.map((x) => x.turnId)).toEqual(["t1", "t2"]);
-    // each segment is ~30 s (no carried-over audio from the previous one)
+    expect(t.turns.map((x) => [x.turnId, x.text])).toEqual([["t1", "utterance 1 utterance 2 utterance 3"]]);
+    // No audio is transcribed twice or lost: the parts add up to the speech (plus pre-roll and end silence).
     for (const n of t.worker.sttAudio) expect(n / 16000).toBeLessThan(30.5);
+    const total = t.worker.sttAudio.reduce((a, b) => a + b, 0) / 16000;
+    expect(total).toBeGreaterThanOrEqual(65);
+    expect(total).toBeLessThan(65 + 0.3 + 1.5);
+  });
+
+  test("a long turn keeps the moment the user began it", async () => {
+    const t = setup();
+    await t.silence(1.0);
+    const before = t.now();
+    await t.say(0.9, 40);
+    await t.silence(1.5);
+    expect(t.turns).toHaveLength(1);
+    expect(t.turns[0]!.startedAt!).toBeLessThan(before + 300);
+  });
+
+  test("a long turn ended too early and taken back keeps its first part", async () => {
+    const t = setup();
+    await t.say(0.9, 35);
+    await t.silence(1.3);
+    expect(t.turns.map((x) => x.text)).toEqual(["utterance 1 utterance 2"]);
+    t.advance(500); // they go on within 2.5 s, before any reply
+    await t.say(0.9, 1.0);
+    await t.silence(1.5);
+    expect(t.retracted).toEqual(["t1"]);
+    // the first part's text, then one transcript of the retracted tail merged with the new speech
+    expect(t.turns.at(-1)!.text).toMatch(/^utterance 1 utterance \d+$/);
+    expect(t.turns).toHaveLength(2);
+  });
+
+  test("a failed part fails the turn (a turn error), and the next turn works", async () => {
+    const t = setup();
+    const ok = t.worker.stt.bind(t.worker);
+    let calls = 0;
+    t.worker.stt = (pcm: Int16Array) => (++calls === 1 ? Promise.reject(new Error("stt failed (RuntimeError)")) : ok(pcm));
+    await t.say(0.9, 35);
+    await t.silence(1.5);
+    expect(t.turns).toEqual([]);
+    expect(t.turnErrors).toEqual(["stt_failed"]);
+    await t.say(0.9, 0.5);
+    await t.silence(1.5);
+    expect(t.turns).toHaveLength(1);
+  });
+
+  test("speech that never stops is force-ended after 5 minutes and goes on as a new turn", async () => {
+    const t = setup();
+    await t.say(0.9, 310);
+    expect(t.turns.map((x) => x.turnId)).toEqual(["t1"]);
+    expect(t.turns[0]!.text.split(" utterance").length).toBeGreaterThanOrEqual(10); // parts of 30 s, joined
+    expect(t.retracted).toEqual([]);
+    expect(t.barges()).toBe(0);
   });
 
   test("one failed STT drops that turn only: a turn error, not a session error, and the next turn works", async () => {
@@ -516,12 +560,10 @@ describe("TurnTaker — captions (interim transcripts)", () => {
     expect(t.partials).toEqual([]);
   });
 
-  test("no interim past 15 s of speech", async () => {
+  test("captions go on for as long as the user talks", async () => {
     const t = setup({ interim: true });
-    await t.say(0.9, 20);
-    const n = t.partials.length;
-    expect(n).toBeGreaterThanOrEqual(13);
-    expect(n).toBeLessThanOrEqual(15);
+    await t.say(0.9, 25);
+    expect(t.partials.length).toBeGreaterThanOrEqual(22); // about one per second, also past 15 s
   });
 
   const SEC = 16000;

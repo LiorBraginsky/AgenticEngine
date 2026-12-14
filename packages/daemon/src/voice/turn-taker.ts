@@ -378,7 +378,9 @@ export class TurnTaker {
         this.endTurn(true);
         return;
       }
-      if (this.inSpeech && sec(end - this.partFrom) >= TURN.PART_S) this.closePart(end);
+      // A carried (retracted) turn is transcribed with the first part: it counts towards its length.
+      const carried = this.carry ? this.carry.length + Math.round(TURN.MERGE_GAP_S * MIC_SAMPLE_RATE) : 0;
+      if (this.inSpeech && sec(carried + end - this.partFrom) >= TURN.PART_S) this.closePart(end);
       this.maybeInterim(end);
       return;
     }
@@ -558,12 +560,14 @@ export class TurnTaker {
           }
           rec.emitted = true;
           // An STT without language id answers with no language: the transcript tells it.
-          const parsed = SpokenLang.safeParse(r.lang);
+          // The same when the last part had no words (the user stopped right after a part closed):
+          // the language named for silence says nothing about the turn.
+          const parsed = SpokenLang.safeParse(r.text.trim() === "" ? "" : r.lang);
           const lang = parsed.success ? parsed.data : this.langOf(text);
           this.events.onUserTurn({ turnId: rec.id, text, lang, startedAt: rec.startedAt });
         },
         (err: unknown) => {
-          if (this.disposed) return;
+          if (this.disposed || rec.retracted) return; // a retracted turn's parts fail the merged turn
           if (this.current === rec) this.current = undefined;
           if (isFatal(err)) this.fail(err, "stt_failed");
           // One failed transcription drops that turn only; the session keeps listening.

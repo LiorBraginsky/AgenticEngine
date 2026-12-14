@@ -292,6 +292,33 @@ describe("TurnTaker — ending a turn", () => {
     expect(t.turns).toHaveLength(2);
   });
 
+  test("a long turn whose last part has no words takes its language from the text, not from the silence", async () => {
+    const t = setup();
+    await loadLangStats();
+    // The worker names a language even for an empty transcript (its prior, else "en").
+    t.worker.stt = async (pcm: Int16Array) =>
+      pcm.length > 5 * 16000 ? { text: "Привіт, як справи? Що нового сьогодні?", lang: "uk" } : { text: "", lang: "en" };
+    await t.say(0.9, 29.8); // the first part closes; the user stops right after it
+    await t.silence(1.5);
+    expect(t.turns.map((x) => [x.text, x.lang])).toEqual([["Привіт, як справи? Що нового сьогодні?", "uk"]]);
+  });
+
+  test("a turn taken back and continued for long: the carried audio counts towards the first part, none of it is cut off", async () => {
+    const t = setup();
+    await t.say(0.9, 29);
+    await t.silence(1.3);
+    expect(t.turns).toHaveLength(1);
+    t.advance(500);
+    const before = t.worker.sttAudio.length;
+    await t.say(0.9, 31);
+    await t.silence(1.5);
+    expect(t.retracted).toEqual(["t1"]);
+    // no request reaches the 58 s where its start would be dropped
+    for (const n of t.worker.sttAudio.slice(before)) expect(n / 16000).toBeLessThan(35);
+    expect(t.turns).toHaveLength(2);
+    expect(t.turns.at(-1)!.startedAt).toBe(t.turns[0]!.startedAt!);
+  });
+
   test("a failed part fails the turn (a turn error), and the next turn works", async () => {
     const t = setup();
     const ok = t.worker.stt.bind(t.worker);

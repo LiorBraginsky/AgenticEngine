@@ -152,12 +152,11 @@ export class VoiceSession {
   private ttsByLang: LoadConfig["tts"] | undefined;
   /**
    * The languages this conversation has been in (heard or answered in), the current one first,
-   * then the latest. The current one
-   * (sessionLang) is the language the user speaks right now: the last turn heard. It is never
-   * fixed for the session (the user may switch at any turn). The reply to a turn, in the same
-   * script, corrects it (an STT without language id only guesses); a sentence in another script
-   * never does. These settle a text that does not tell its own language (identifyLang), and the
-   * current one nudges STT.
+   * then the latest. The current one (sessionLang) is the language the user speaks right now:
+   * the last turn heard. It is never fixed for the session (the user may switch at any turn).
+   * The reply to a turn, in the same script, corrects it (an STT without language id only
+   * guesses); a sentence in another script never does. These settle a text that does not tell
+   * its own language (identifyLang), and the current one nudges STT.
    */
   private langs: SpokenLang[] = [];
   private worker: VoiceWorker | undefined;

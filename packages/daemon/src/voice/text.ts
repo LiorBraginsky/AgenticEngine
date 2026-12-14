@@ -51,7 +51,7 @@ export async function loadLangStats(): Promise<void> {
 /**
  * How far the best guess must lead to count as telling the language. The scores fall in two
  * groups: a text with a word only one language has leads by 0.5 or more; any other text, by
- * letter statistics alone, by 0.2 at most, and those guesses are often wrong on a short text
+ * letter statistics alone, by less than 0.4, and those guesses are often wrong on a short text
  * ("Так, ок." leans Russian). Only the first group tells; else the conversation decides.
  */
 const CLEAR_LEAD = 0.5;

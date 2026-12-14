@@ -12,7 +12,7 @@
  * Uses the REAL daemon (startDaemon on an ephemeral port) with a REAL
  * MemoryStore/WriteGate/RuleBasedScanner/MemoryActionPort. The ONLY stub is
  * the LLM network boundary (a scripted client emitting `tool_use` blocks) —
- * mirrors the pattern in brain-provider.test.ts / provenance-stamp.daemon.test.ts.
+ * mirrors the pattern in brain-provider.test.ts / memory-mark.daemon.test.ts.
  */
 import { test, expect } from "bun:test";
 import { fakeAnthropicFetch } from "../models/testing/fake-anthropic-fetch.js";

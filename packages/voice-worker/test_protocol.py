@@ -265,48 +265,32 @@ class FakeWorkerProtocol(unittest.TestCase):
 
 
 
-class DetectLangTest(unittest.TestCase):
-    """Same cases as the daemon's detectLang tests (packages/daemon/src/voice/text.test.ts)."""
+class SttLanguageTest(unittest.TestCase):
+    """The language of a transcript is told once, by the daemon (identifyLang in text.ts): the
+    worker passes on a language only when the model itself names one."""
 
-    @classmethod
-    def setUpClass(cls) -> None:
+    def stt(self, said: tuple[str, str]) -> tuple[str, str]:
         sys.path.insert(0, str(HERE))
-        import voice_worker  # stdlib-only at import time
+        import voice_worker as vw
 
-        cls.vw = voice_worker
+        real = vw.to_float  # needs numpy, which this test must not
+        vw.to_float = lambda raw: raw
+        self.addCleanup(setattr, vw, "to_float", real)
 
-    def test_cases(self) -> None:
-        d = self.vw.detect_lang
-        self.assertEqual(d("Привіт, як справи?"), "uk")
-        self.assertEqual(d("Это всё"), "ru")
-        self.assertEqual(d("Hello there"), "en")
-        self.assertEqual(d("Привет как дела"), "uk")  # no telling letter: plain default, no tuning
-        self.assertEqual(d("Привет", hint="en"), "en")
+        class _Stt:
+            def transcribe(self, audio: Any, prior: str = "") -> tuple[str, str]:
+                return said
 
+        m = vw.RealModels()
+        m.stt_model = vw.Locked.build(_Stt)
+        self.addCleanup(m.stt_model.pool.shutdown)
+        return m.stt(b"\0\0", "uk")
 
-class LangForTextTest(unittest.TestCase):
-    """Same cases as the daemon's sentenceLang tests (packages/daemon/src/voice/text.test.ts)."""
+    def test_a_model_without_language_id_names_none(self) -> None:
+        self.assertEqual(self.stt(("Привет как дела", "")), ("Привет как дела", ""))
 
-    def test_cases(self) -> None:
-        sys.path.insert(0, str(HERE))
-        import voice_worker
-
-        f = voice_worker.lang_for_text
-        self.assertEqual(f("Відкрив pull request у GitHub.", "uk"), "uk")  # mostly Latin letters, still Ukrainian
-        self.assertEqual(f("Открыл pull request в GitHub.", "ru"), "ru")
-        self.assertEqual(f("Done.", "ru"), "en")
-        self.assertEqual(f("Ось переклад.", "en"), "uk")
-        self.assertEqual(f("Это всё в GitHub.", "uk"), "ru")  # never locked to the conversation's language
-        self.assertEqual(f("Зроби commit і відкрий pull request", "en"), "uk")  # also after an English turn
-        self.assertEqual(f("Готово, смотри GitHub", "en"), "uk")  # no telling letter, no Cyrillic conversation
-        self.assertEqual(f("Sure, here it is.", "en"), "en")
-        self.assertEqual(f("hello", ""), "en")
-        self.assertEqual(f("15:00", "uk"), "uk")
-        self.assertEqual(f("2×2", "uk"), "uk")  # a sign is not a letter
-        self.assertEqual(f("Пора спать", "ru"), "ru")
-        self.assertEqual(f("Підготувати звіт", "ru"), "uk")
-        self.assertEqual(f("Привет как дела", "ru"), "ru")  # no telling letter: the conversation's language
-        self.assertEqual(f("Привет как дела", ""), "uk")  # no conversation yet: detect_lang
+    def test_a_models_own_language_id_is_passed_on(self) -> None:
+        self.assertEqual(self.stt(("Привет как дела", "ru")), ("Привет как дела", "ru"))
 
 
 class _Events:

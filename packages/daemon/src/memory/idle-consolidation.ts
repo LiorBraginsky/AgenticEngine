@@ -1,7 +1,7 @@
 /**
  * Distill a thread once it goes quiet, without waiting for a dismiss.
  *
- * The overlay keeps one socket and one thread until the user picks "New conversation", so
+ * The overlay keeps one socket and one thread for as long as it runs (one ongoing conversation), so
  * distillation on dismiss alone left most conversations undistilled (memory audit 2026-12-10).
  * After each finished turn the thread's timer restarts; when it fires, the thread is consolidated
  * WITHOUT being dismissed (it stays active and can keep talking). The distiller is incremental and

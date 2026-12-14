@@ -17,7 +17,7 @@
   },
   "devDependencies": {
     "@types/bun": "latest",
-    "eslint": "^9.39.5",
+    "eslint": "^10.16.0",
     "happy-dom": "^21.0.4",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.75.0"

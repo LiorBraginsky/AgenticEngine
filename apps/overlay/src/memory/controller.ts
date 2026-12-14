@@ -42,7 +42,9 @@ export interface MemoryController {
   start(): void;
   /** Coupling hook — called by memory.ts on EVERY liveness poll result (per-poll, not
    *  per-transition). De-dupes internally -> content re-fetches only on a down->up transition. */
-  onLivenessState(state: ShellState): void;
+  onLivenessState(state: ShellState, detail?: string): void;
+  /** The window came to the front (opened from the palette or the tray, or focused again). */
+  onShown(): void;
 }
 
 type ViewState = { kind: "list" } | { kind: "detail"; threadId: string };
@@ -57,6 +59,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   // observed state so repeated same-state polls are a no-op (never re-fetch every 3s).
   let currentView: ViewState = { kind: "list" };
   let lastLiveness: ShellState | undefined;
+  let lastDetail: string | undefined;
 
   // Generation guard (reviewer minor, Demo-1 fix follow-up): loads are async but
   // applyDownState writes synchronously. Without this, a stale loadThread/loadList that
@@ -68,9 +71,10 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   function showList(): void { els.detailView.style.display = "none"; els.listView.style.display = "block"; }
   function showDetail(): void { els.listView.style.display = "none"; els.detailView.style.display = "block"; }
 
-  async function loadList(): Promise<void> {
+  // `quiet`: a re-fetch of what is already on screen keeps it there until the answer comes.
+  async function loadList(quiet = false): Promise<void> {
     const gen = ++loadGen;
-    renderState(els.threadListEl, "Loading…", "li");
+    if (!quiet) renderState(els.threadListEl, "Loading…", "li");
     const r = await fetchThreads(deps.api);
     if (gen !== loadGen) return; // stale load, invalidated by a down transition -> skip
     if (r.kind === "unauthorized") { renderState(els.threadListEl, LOCKED, "li"); return; }
@@ -78,15 +82,23 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     renderThreadList(els.threadListEl, r.data.threads ?? [], openThread);
   }
 
-  async function loadThread(threadId: string): Promise<void> {
+  /** The user is in the middle of changing the open thread: an open editor or an armed Forget. */
+  function beingChanged(): boolean {
+    return els.detailView.querySelector("textarea, .armed") !== null;
+  }
+
+  async function loadThread(threadId: string, quiet = false): Promise<void> {
     const gen = ++loadGen;
-    renderState(els.messagesEl, "Loading…");
-    renderState(els.factsEl, "Loading…");
-    renderState(els.eventsEl, "Loading…");
-    renderState(els.actionsEl, "Loading…");
-    els.forgetControlEl.replaceChildren(); // no stale control/409 message during a load
+    if (!quiet) {
+      renderState(els.messagesEl, "Loading…");
+      renderState(els.factsEl, "Loading…");
+      renderState(els.eventsEl, "Loading…");
+      renderState(els.actionsEl, "Loading…");
+      els.forgetControlEl.replaceChildren(); // no stale control/409 message during a load
+    }
     const r = await fetchThread(deps.api, threadId);
     if (gen !== loadGen) return; // stale load, invalidated by a down transition -> skip
+    if (quiet && beingChanged()) return; // the user opened an editor while this re-fetch was out
     if (r.kind === "unauthorized") {
       renderState(els.messagesEl, LOCKED); renderState(els.factsEl, LOCKED);
       renderState(els.eventsEl, LOCKED); renderState(els.actionsEl, LOCKED);
@@ -232,10 +244,17 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     handleWriteResult(await editFact(deps.api, factId, newText));
   }
 
-  function onLivenessState(state: ShellState): void {
+  function onLivenessState(state: ShellState, detail?: string): void {
     const prev = lastLiveness;
+    const prevDetail = lastDetail;
     lastLiveness = state;
-    if (prev === state) return; // repeated same-state poll -> no-op (never re-fetch every 3s)
+    lastDetail = detail;
+    if (prev === state) {
+      // Repeated same-state poll -> no re-fetch every 3s. One exception: the banner's thread
+      // count changed while the list is up, so the list under it is old (it must not contradict).
+      if (state === "connected" && detail !== prevDetail && currentView.kind === "list") void loadList(true);
+      return;
+    }
 
     if (state === "connected") {
       // Down->up transition -> recover content without a restart. The initial connect
@@ -247,11 +266,25 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     applyDownState(state);
   }
 
+  /**
+   * The webview is built hidden when the app starts and reused on every open, so what it
+   * fetched then is old by the time the user looks (live test 2026-12-14: "No threads yet."
+   * under a banner counting threads). Re-fetch what is on screen. A thread the user is in the
+   * middle of changing (an open editor, an armed Forget) is left alone. While the daemon is
+   * down the liveness poll owns the view and re-fetches on recovery.
+   */
+  function onShown(): void {
+    if (lastLiveness !== undefined && lastLiveness !== "connected") return;
+    if (currentView.kind === "list") { void loadList(true); return; }
+    if (beingChanged()) return;
+    void loadThread(currentView.threadId, true);
+  }
+
   function start(): void {
     els.backBtn.addEventListener("click", backToList);
     currentView = { kind: "list" };
     showList();
     void loadList();
   }
-  return { start, onLivenessState };
+  return { start, onLivenessState, onShown };
 }

@@ -122,7 +122,6 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   onAsk: (text) => void submitText(text),
   onCommand: (id) => {
     switch (id) {
-      case "new": if (!inFlight) resetConversation(); break;
       case "claude": {
         const v = voiceRef.current;
         v?.setTarget(v.target === "claude_code" ? "engine" : "claude_code");
@@ -453,22 +452,22 @@ void listen(EV_CANCEL, () => {
 });
 
 // Text card dismiss — fired by widget.ts on × click or Escape (when mode=text).
-// CM-03: this is the user-visible "dismiss the conversation" affordance. It hides the
-// widget AND deliberately closes the persistent socket (=> daemon close(ws) consolidates
-// the thread) AND resets currentThreadId so the NEXT summon is a NEW conversation drawing
-// on the distilled slice (spec §3.2/§3.3). Voluntary: dismiss() does NOT reconnect.
-// A fresh manager is created+connected so the next submit has a live socket.
+// Engine is one ongoing conversation: closing the card only puts the card away. The thread, the
+// socket and the palette's chat stay; the next card starts clean (it shows what is new).
 void listen(EV_TEXT_DISMISS, () => {
   if (!isContent(lastRenderKind)) return;
-  resetConversation();
+  hideWidgetWindow().catch(() => {/* ignore */});
+  lastRenderKind = undefined;
+  emitTo(WIDGET_LABEL, EV_CONVERSATION_RESET, {}).catch(() => {/* ignore */});
 });
 
 /**
- * New conversation (× on the widget card, ⌘N / "New conversation" in the palette).
- * CM-03 dismiss = close + reset (the voluntary side of the drop/dismiss asymmetry).
+ * A fresh thread on a fresh socket. Only a ritual's Start uses it (its run is bound to one
+ * thread); the user has no "new conversation". CM-03 dismiss = close + reset: the daemon
+ * consolidates the old thread when its socket closes.
  */
 function resetConversation(): void {
-  closeScheduler.cancelPending(); // a new conversation was asked for: no pending close-after-goodbye
+  closeScheduler.cancelPending(); // a ritual starts: no pending close-after-goodbye
   if (lastRenderKind !== undefined) hideWidgetWindow().catch(() => {/* ignore */});
   lastRenderKind = undefined;
   input.value = "";
@@ -521,10 +520,8 @@ let inFlight = false;
 // posture as client_session_id; session_ack carries no thread_id so the client
 // owns the id and the daemon ADOPTS it). Passed on EVERY subsequent session_start.
 //
-// CM-03 closed the chunk-01 interim wart: a voluntary dismiss (EV_TEXT_DISMISS
-// handler above) resets this to undefined, so the next submit mints a fresh id —
-// "new conversation" drawing on the distilled slice. Hide gestures (Escape/blur)
-// do NOT reset — re-summon continues the same thread.
+// Kept for as long as the app runs: hiding the palette or closing the answer card does
+// NOT reset it. Only a ritual's Start (resetConversation) replaces it.
 // ---------------------------------------------------------------------------
 let currentThreadId: string | undefined;
 
@@ -552,7 +549,7 @@ function closeAfterReply(): void {
 let sessionToken = 0; // monotonic; incremented per submit
 
 // ---------------------------------------------------------------------------
-// Keyboard: the palette owns the keys (↑↓ ↵ ⇥ ⌘K Esc ⌘N ⌘,); Enter/Tab on a
+// Keyboard: the palette owns the keys (↑↓ ↵ ⇥ ⌘K Esc ⌘,); Enter/Tab on a
 // question calls submitText via palette.onAsk.
 // ---------------------------------------------------------------------------
 input.addEventListener("keydown", (e: KeyboardEvent) => {
@@ -621,6 +618,9 @@ function submitText(
 
   // voice: remember this turn's show_text so the voice path can speak it.
   let shown: string | undefined;
+  // A turn not asked from the palette (the voice pill, a card) is still part of the one
+  // conversation: its prompt and answers are recorded in the palette's chat.
+  let recorded = false;
 
   return connection.runSession(text, {
     threadId: currentThreadId,
@@ -639,6 +639,9 @@ function submitText(
           answeredInline = true;
           return;
         }
+      } else {
+        palette.record(recorded ? undefined : text, content);
+        recorded = true;
       }
       if (inPill()) return; // the pill speaks it and shows it as captions
       onShowText(content);

@@ -64,12 +64,15 @@ async function main(): Promise<void> {
   // without a restart. memory-liveness.ts is untouched — the controller de-dupes.
   const liveness = createMemoryLiveness({
     fetchFn: (u, i) => fetch(u, i), url: THREADS_URL, token,
-    onState: (state, detail) => { renderBanner(state, detail); controller.onLivenessState(state); },
+    onState: (state, detail) => { renderBanner(state, detail); controller.onLivenessState(state, detail); },
     intervalMs: 3000, isHidden: () => document.hidden,
   });
   liveness.start();
-  window.addEventListener("focus", () => liveness.checkNow());
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) liveness.checkNow(); });
+  // This webview is built hidden at app start and reused: on every show, check the daemon and
+  // re-fetch what is on screen.
+  const shown = (): void => { liveness.checkNow(); controller.onShown(); };
+  window.addEventListener("focus", shown);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) shown(); });
 }
 
 void main();

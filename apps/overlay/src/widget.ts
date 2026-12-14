@@ -275,7 +275,7 @@ void listen<{ picker: ColorPickerPrimitive }>(EV_SHOW, (event) => {
 });
 
 // Display-only text reply, shown as the conversation so far (user prompt + answers).
-// × and Escape dismiss it (and main.ts starts a new conversation).
+// × and Escape close the card; the conversation itself goes on (main.ts).
 void listen<{ content: string }>(EV_SHOW_TEXT, (event) => {
   finishOnboardingIfOpen();
   const turns = conversation.textShown(String(event.payload.content));
@@ -309,7 +309,7 @@ void listen<{ prompt?: unknown }>(EV_SHOW_LOADER, (event) => {
   });
 });
 
-// main.ts started a new conversation (dismiss): forget the shown turns.
+// The card was closed, or a ritual started a fresh thread: the next card starts clean.
 void listen(EV_CONVERSATION_RESET, () => {
   conversation.reset();
   presenceEvent({ type: "settled" });

@@ -1,7 +1,7 @@
 /**
  * Conversation view: the current thread's turns in one card (user prompt + Engine answer),
  * newest at the bottom, older turns dimmed. Replaces the single-answer text card in the
- * widget window; the thread is cleared on dismiss (same lifecycle as before, CM-03).
+ * widget window; closing the card clears what it shows, not the conversation (main.ts).
  *
  * Reuses the text card's chrome and scroll container (.text-reply-card /
  * .text-reply-content) so the window's height logic in widget.ts keeps working.
@@ -38,7 +38,7 @@ export function renderConversation(host: HTMLElement, turns: readonly Turn[], on
   card.appendChild(head);
 
   if (onDismiss !== undefined) {
-    card.appendChild(closeButton(onDismiss, "Close and start a new conversation (Esc)"));
+    card.appendChild(closeButton(onDismiss, "Close (Esc)"));
   }
 
   const list = document.createElement("div");
@@ -110,5 +110,5 @@ export class ConversationLog {
   }
 }
 
-/** main → widget Tauri event: the conversation was dismissed, a new thread starts (CM-03). Intra-app only. */
+/** main → widget Tauri event: forget the shown turns (the card was closed, or a ritual started a fresh thread). Intra-app only. */
 export const EV_CONVERSATION_RESET = "conversation-reset";

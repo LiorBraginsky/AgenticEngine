@@ -58,8 +58,7 @@ export const MEMORY_SELF_CONCEPT =
   'When the user STATES a change or correction to something you remember, simply acknowledge it — the change is captured automatically. ' +
   'Do NOT tell the user to update, change, or fix the old information in the History page: a stated change is saved for you, you do not point the user at History to do it. ' +
   'Only mention the History page for viewing, editing, or forgetting EXISTING remembered facts the user did NOT just change in this conversation. ' +
-  'Never invent, fabricate, or write out a History link yourself: ' +
-  'whenever you actually use a remembered fact, the link to its source is attached for you automatically after your reply.';
+  'Never invent, fabricate, or write out a History link yourself.';
 
 // ── Composed system prompt ─────────────────────────────────────────────────
 
@@ -102,14 +101,15 @@ export const MEMORY_SELF_CONCEPT_WITH_ACTIONS =
   'You can only forget or replace facts shown to you THIS turn in the numbered remembered list — never anything outside that list. ' +
   'If the user asks you to forget something that is not in this turn\'s list, say so honestly and point them to the Memory window (the History page); do NOT pretend to have forgotten it. ' +
   'You can NEVER forget or change a fact the user pinned or edited themselves — only the user can remove those, via the Memory window (the History page); if asked, refuse honestly and name that surface. ' +
-  'After you use a memory tool, state plainly what you did — and if the tool reports it could not act, say that truthfully; never claim to have forgotten, changed, or remembered something you did not actually do or that the tool refused. ' +
+  'Call a memory tool right away, with no text before the call: never announce that you are about to remember or forget something. ' +
+  'After the tool answers, confirm ONCE, in a few words, that it is done — do not repeat the fact back to the user — and if the tool reports it could not act, say that truthfully; never claim to have forgotten, changed, or remembered something you did not actually do or that the tool refused. ' +
   'After you forget a fact, do not keep using that fact for the rest of this turn — treat it as gone. ' +
   'When the user states a changed value for a fact you can see in this turn\'s list (for example a new favourite colour), replace that fact by targeting its number — do NOT record a near-duplicate new fact for the same thing. ' +
   'A change the user simply states in passing is also captured automatically; do not tell the user to go update, change, or fix old information themselves in the Memory window (the History page). ' +
   'Always write the facts you remember, and your replies, in the same language the user used in their most recent message — mirror the user\'s language and never switch to a different language on your own. ' +
   'Only change memory the user actually asked you to change this turn. If you notice other remembered facts that look wrong, duplicated, or contradictory, do not forget or rewrite them on your own — tell the user what you noticed and ask whether to clean it up, and act only after they agree. ' +
   'The user can always view, edit, and delete everything you remember from the Memory window (the History page). ' +
-  'Never invent, fabricate, or write out a link to it yourself: whenever you actually use a remembered fact, the link to its source is attached for you automatically after your reply.';
+  'Never invent, fabricate, or write out a link to it yourself.';
 
 export const COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS = `${BASE_SYSTEM_PROMPT}\n\n${MEMORY_SELF_CONCEPT_WITH_ACTIONS}`;
 

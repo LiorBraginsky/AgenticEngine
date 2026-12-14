@@ -46,6 +46,10 @@ describe("end_conversation tool", () => {
       const r = JSON.parse((await new EndConversationTool(v).call(END_CONVERSATION_TOOL, {}, t)).content) as { ok: boolean; error: string };
       expect(r.ok).toBe(false);
       expect(r.error).toContain("nothing was closed");
+      // Live test 2026-12-14: the reply was a long technical refusal. The note asks for one short
+      // sentence and names what does close the window.
+      expect(r.error).toContain("one short sentence");
+      expect(r.error).toContain("Esc closes it");
       expect(t.closeWindow).toBeUndefined();
       expect(t.used.size).toBe(0);
     }

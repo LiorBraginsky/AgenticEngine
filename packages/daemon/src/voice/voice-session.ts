@@ -20,8 +20,7 @@ import {
 import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
 import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
 import type { TraceSink } from "../turn-trace.js";
-import { stripProvenance } from "../memory/provenance-stamp.js";
-import { activityLabel, captionText, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
+import { activityLabel, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
 
@@ -200,8 +199,7 @@ export class VoiceSession {
         this.linkReply(msg.turn_id, msg.client_session_id);
         return;
       case "speak":
-        // The overlay sends the reply as shown; its memory provenance line is for the eye only.
-        this.speakFinal(msg.turn_id, stripProvenance(msg.text));
+        this.speakFinal(msg.turn_id, msg.text);
         return;
       case "voice_target":
         this.target = msg.target;
@@ -530,8 +528,10 @@ export class VoiceSession {
       // Thinking, not speaking yet: say what it is doing.
       this.deps.send({ type: "activity", turn_id: link.turnId, label: activityLabel(ev.tools) });
     }
-    const sentences =
-      ev.type === "delta" ? link.splitter.push(ev.text) : ev.type === "round_end" ? link.splitter.endRound() : [];
+    let sentences: string[] = [];
+    if (ev.type === "delta") sentences = link.splitter.push(ev.text);
+    else if (ev.type === "round_end" && ev.toolUse && memoryWriteRound(ev.tools ?? [])) link.splitter.dropRound();
+    else if (ev.type === "round_end") sentences = link.splitter.endRound();
     if (ev.type === "done") {
       this.unlink(); // the final `speak` ends the job
       return;

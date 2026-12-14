@@ -11,6 +11,7 @@ import {
   speakableSentences,
   speakableText,
   MAX_SPOKEN_CHARS,
+  memoryWriteRound,
 } from "./text.js";
 
 describe("speakable text", () => {
@@ -95,6 +96,21 @@ describe("SentenceStream (speak while the reply streams)", () => {
     const s = new SentenceStream();
     expect(s.push("It is **sunny**. ```ts\nconst x = 1;")).toEqual([]);
     expect(s.endRound()).toEqual(["It is sunny."]); // the code is never spoken
+  });
+
+  test("a dropped round leaves its unfinished sentence unsaid and the next round starts afresh", () => {
+    const s = new SentenceStream();
+    expect(s.push("I'll remember that.")).toEqual([]);
+    s.dropRound();
+    expect([...s.push("Noted."), ...s.endRound()]).toEqual(["Noted."]);
+  });
+
+  test("only a round of memory writes alone is a memory-write round", () => {
+    expect(memoryWriteRound(["memory_remember"])).toBe(true);
+    expect(memoryWriteRound(["memory_forget", "memory_remember"])).toBe(true);
+    expect(memoryWriteRound(["memory_search"])).toBe(false);
+    expect(memoryWriteRound(["memory_remember", "notion__search"])).toBe(false);
+    expect(memoryWriteRound([])).toBe(false);
   });
 
   test("the budget (3 sentences) holds across rounds", () => {

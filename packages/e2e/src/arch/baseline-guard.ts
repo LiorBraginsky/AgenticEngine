@@ -7,8 +7,8 @@
  * being raised. List rules are compared by entry count (a folder move re-paths entries without
  * growing them), the line caps of R5 and R6.lines by key count and per-key value, and the R7
  * coverage floors may not go down. Counts let a fixed entry be swapped for a new one in the same
- * rule; the architecture test still names every new violation, so a swap is visible in review. Exit 0 when nothing grew, 1 with one line per problem, 2 when git
- * fails. Raising the baseline is the owner's decision; this check is how it stays one.
+ * rule; such a swap shows only in the baseline.json diff, so review that diff. Exit 0 when nothing
+ * grew, 1 with one line per problem, 2 when git fails. Raising the baseline is the owner's decision; this check is how it stays one.
  */
 import { gitShowAt, readRepoText, runScript } from "../harness.js";
 import { BaselineSchema } from "./rules.js";

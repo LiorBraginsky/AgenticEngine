@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { buildGraph, isDocPath, isScannedSource, isTestPath, type Coverage, type Doc, type SourceText, type WorkspacePackage } from "./graph.js";
-import type { Layout } from "./layout.js";
+import { layout, type Layout } from "./layout.js";
 import {
   compare,
   r1Door,
@@ -27,11 +27,11 @@ const fixtureLayout: Layout = {
   daemonRoot: "d/src",
   domains: ["a", "b"],
   nonDomains: ["fixtures"],
-  overlayRoot: "o/src",
   overlayApp: "o",
   daemonPackage: "d",
   contracts: ["c"],
   sourceRoots: ["d", "o", "c"],
+  scanRootFiles: false,
   generatedDirs: ["node_modules", "dist", "src-tauri/target"],
   allowedDocs: ["README.md", "RULES.md"],
   allowedDocFolders: ["docs/adr"],
@@ -77,9 +77,24 @@ describe("scanned set", () => {
       "scripts/tool.ts",
       "d/src/readme.md",
       "d/src/data.json",
+      "root.ts",
     ];
     expect(scanned.filter((p) => !isScannedSource(p, fixtureLayout))).toEqual([]);
     expect(skipped.filter((p) => isScannedSource(p, fixtureLayout))).toEqual([]);
+  });
+
+  test("the real layout scans packages, apps, scripts, test-setup and source files directly in the repo root", () => {
+    const scanned = [
+      "packages/daemon/src/main.ts",
+      "apps/overlay/src/main.tsx",
+      "scripts/smoke/daemon-smoke.ts",
+      "test-setup/dom-preload.ts",
+      "smoke.test.ts",
+      "eslint.config.js",
+    ];
+    const skipped = ["scripts/live-test.sh", "scripts/dist/a.js", "scripts/node_modules/x/index.ts", "orchestration/tool.ts", "README.md", "package.json"];
+    expect(scanned.filter((p) => !isScannedSource(p, layout))).toEqual([]);
+    expect(skipped.filter((p) => isScannedSource(p, layout))).toEqual([]);
   });
 
   test("a test file is *.test.* with any source extension", () => {
@@ -98,6 +113,8 @@ describe("import resolution", () => {
     "x/t.tsx": `export const t = 1;`,
     "x/dir/index.ts": `export default 1;`,
     "x/real.mjs": `export const r = 1;`,
+    "x/view.tsx": `export const v = 1;`,
+    "x/typeonly.ts": `export type T = 1;`,
     "x/importer.ts": [
       `export * from "./plain";`,
       `export { a } from "./m.mjs";`,
@@ -108,7 +125,11 @@ describe("import resolution", () => {
       `import { s } from "@w/contract/src/sub.js";`,
       `import "./real.mjs";`,
       `import "node:path";`,
-      `export const all = [c, t, d, w, s];`,
+      `import v from "./view.jsx";`,
+      `export type T = import("./typeonly.js").T;`,
+      "const tpl = await import(`./plain.js`);",
+      "const treq = require(`./m.mjs`);",
+      `export const all = [c, t, d, w, s, v, tpl, treq];`,
     ].join("\n"),
   });
 
@@ -123,7 +144,15 @@ describe("import resolution", () => {
       "c/src/sub.ts",
       "x/real.mjs",
       null,
+      "x/view.tsx",
+      "x/typeonly.ts",
+      "x/plain.ts",
+      "x/m.mts",
     ]);
+  });
+
+  test("a no-substitution template literal argument is an edge and also a computed import (R8)", () => {
+    expect(graph.files.get("x/importer.ts")?.computed).toEqual(["import()", "require()"]);
   });
 });
 
@@ -223,6 +252,15 @@ describe("R4 platform access", () => {
     "x/gtprop.ts": `export const v = globalThis.process.env;`,
     "x/gtelem.ts": `export const v = globalThis["Bun"];`,
     "x/gtdestructure.ts": `const { Bun: b } = globalThis; export const v = b;`,
+    "x/globalprop.ts": `export const v = global.process.env;`,
+    "x/castprop.ts": `export const v = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env;`,
+    "x/castbun.ts": `const bun = (globalThis as { Bun?: { env: Record<string, string | undefined> } }).Bun; export const v = bun;`,
+    "x/satisfies.ts": `export const v = (globalThis satisfies object).process.env;`,
+    "x/angle.ts": `export const v = (<{ Bun: unknown }>globalThis!)["Bun"];`,
+    "x/castdestructure.ts": `const { process: p } = (globalThis as { process: unknown }); export const v = p;`,
+    "x/metaenv.ts": `export const v = import.meta.env.HOME;`,
+    "x/metaenvelem.ts": `export const v = (import.meta as { env: unknown })["env"];`,
+    "x/metaenvdestructure.ts": `const { env } = import.meta; export const v = env;`,
     "x/clean.ts": [
       `import { join } from "node:path";`,
       `const o = { process: 1, Bun: 2 };`,
@@ -235,9 +273,11 @@ describe("R4 platform access", () => {
   test("each spelling of platform access in a non-test file is a violation, by kind", () => {
     const vs = r4PlatformAccess(graph);
     expect(keys(vs)).toEqual([
+      "bun x/angle.ts",
       "bun x/belem.ts",
       "bun x/benv.ts",
       "bun x/bunmod.ts",
+      "bun x/castbun.ts",
       "bun x/gtdestructure.ts",
       "bun x/gtelem.ts",
       "bun x/spawn.ts",
@@ -250,12 +290,19 @@ describe("R4 platform access", () => {
       "fs x/reqfs.ts",
       "fs x/typefs.ts",
       "os x/os.ts",
+      "process x/castdestructure.ts",
+      "process x/castprop.ts",
+      "process x/globalprop.ts",
       "process x/gtprop.ts",
+      "process x/metaenv.ts",
+      "process x/metaenvdestructure.ts",
+      "process x/metaenvelem.ts",
       "process x/palias.ts",
       "process x/pdestructure.ts",
       "process x/penv.ts",
       "process x/procmod.ts",
       "process x/pshorthand.ts",
+      "process x/satisfies.ts",
       "sqlite x/db.ts",
     ]);
     expect(vs[0]?.message).toContain("R4 platform access");
@@ -274,6 +321,7 @@ describe("R8 computed import", () => {
     "x/metaresolve.ts": `export const p = import.meta.resolve("a");`,
     "x/metaelem.ts": `export const p = import.meta["resolve"]("a");`,
     "x/metadestructure.ts": `const { resolve } = import.meta; export const p = resolve("a");`,
+    "x/metacast.ts": `export const p = (import.meta as { resolve(s: string): string }).resolve("a");`,
     "x/builtin.ts": `export const fs = process.getBuiltinModule("fs");`,
     "x/ok.ts": [
       `import a from "./a.js";`,
@@ -290,6 +338,7 @@ describe("R8 computed import", () => {
       "x/builtin.ts process.getBuiltinModule",
       "x/creq.ts createRequire",
       "x/dyn.ts import()",
+      "x/metacast.ts import.meta.resolve",
       "x/metadestructure.ts import.meta.resolve",
       "x/metaelem.ts import.meta.resolve",
       "x/metareq.ts import.meta.require",
@@ -318,6 +367,12 @@ describe("R5 size", () => {
     expect(keys(vs)).toEqual(["x/big.ts", "x/grown.mts"]);
     expect(vs[0]?.message).toContain("R5 size");
     expect(vs[0]?.message).toContain("601");
+  });
+
+  test("a baselined file growing by exactly one line is a violation", () => {
+    const grown = r5Growth(graphOf({ "x/plusone.ts": lines(651) }), { "x/plusone.ts": 650 });
+    expect(keys(grown)).toEqual(["grown x/plusone.ts"]);
+    expect(r5Growth(graphOf({ "x/same.ts": lines(650) }), { "x/same.ts": 650 })).toEqual([]);
   });
 
   test("a baselined file may not grow past its recorded line count, whatever the baseline lists", () => {

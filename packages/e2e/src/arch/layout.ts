@@ -10,8 +10,6 @@ export interface Layout {
   domains: readonly string[];
   /** Folders under daemonRoot that are explicitly not domains (R10: every folder is one or the other). */
   nonDomains: readonly string[];
-  /** Root of the overlay app source. */
-  overlayRoot: string;
   /** The overlay app and the daemon package as whole folders: neither imports the other (R3). */
   overlayApp: string;
   daemonPackage: string;
@@ -19,6 +17,8 @@ export interface Layout {
   contracts: readonly string[];
   /** Folders whose tracked source files are scanned, and where no tracked symlink may live (R10). */
   sourceRoots: readonly string[];
+  /** Source files directly in the repo root are scanned too. */
+  scanRootFiles: boolean;
   /** Generated build output, by path segment(s): never scanned. */
   generatedDirs: readonly string[];
   /** Markdown files allowed by R6, by exact path. */
@@ -54,11 +54,11 @@ export const layout: Layout = {
     "voice",
   ],
   nonDomains: [],
-  overlayRoot: "apps/overlay/src",
   overlayApp: "apps/overlay",
   daemonPackage: "packages/daemon",
   contracts: ["packages/protocol", "packages/voice-wire"],
-  sourceRoots: ["packages", "apps"],
+  sourceRoots: ["packages", "apps", "scripts", "test-setup"],
+  scanRootFiles: true,
   generatedDirs: ["node_modules", "dist", "build", "out", "src-tauri/target", "src-tauri/gen"],
   allowedDocs: [
     "README.md",

@@ -132,9 +132,10 @@ export function isDocPath(path: string): boolean {
   return /\.(md|mdx|markdown)$/i.test(path);
 }
 
-/** A tracked source file the graph scans: under a source root, a source extension, not build output. */
+/** A tracked source file the graph scans: under a source root (or directly in the repo root when the layout says so), a source extension, not build output. */
 export function isScannedSource(path: string, layout: Layout): boolean {
-  if (!layout.sourceRoots.some((root) => path.startsWith(`${root}/`))) return false;
+  const inRoot = layout.scanRootFiles && !path.includes("/");
+  if (!inRoot && !layout.sourceRoots.some((root) => path.startsWith(`${root}/`))) return false;
   if (!SOURCE_EXTENSIONS.some((ext) => path.endsWith(ext))) return false;
   return !layout.generatedDirs.some((dir) => `/${path}`.includes(`/${dir}/`));
 }
@@ -203,8 +204,31 @@ function isReference(id: ts.Identifier): boolean {
   return slots.name !== id && slots.propertyName !== id && slots.label !== id;
 }
 
-const isGlobalObject = (node: ts.Expression): boolean => ts.isIdentifier(node) && GLOBAL_OBJECTS.has(node.text);
-const isImportMeta = (node: ts.Expression): boolean => ts.isMetaProperty(node) && node.keywordToken === ts.SyntaxKind.ImportKeyword;
+/**
+ * The expression inside any parentheses, `as`, `satisfies`, `<T>` assertions and `!`. What the
+ * compiler's internal ts.skipOuterExpressions does, written with public API (it is not in the typings).
+ */
+function unwrap(node: ts.Expression): ts.Expression {
+  let inner = node;
+  while (
+    ts.isParenthesizedExpression(inner) ||
+    ts.isAsExpression(inner) ||
+    ts.isSatisfiesExpression(inner) ||
+    ts.isTypeAssertionExpression(inner) ||
+    ts.isNonNullExpression(inner)
+  ) {
+    inner = inner.expression;
+  }
+  return inner;
+}
+const isGlobalObject = (node: ts.Expression): boolean => {
+  const inner = unwrap(node);
+  return ts.isIdentifier(inner) && GLOBAL_OBJECTS.has(inner.text);
+};
+const isImportMeta = (node: ts.Expression): boolean => {
+  const inner = unwrap(node);
+  return ts.isMetaProperty(inner) && inner.keywordToken === ts.SyntaxKind.ImportKeyword;
+};
 const isPlainString = (node: ts.Node | undefined): boolean => node !== undefined && ts.isStringLiteral(node);
 
 interface Scan {
@@ -229,6 +253,7 @@ function scan(source: SourceText): Scan {
     if (name === "getBuiltinModule") computed.add("process.getBuiltinModule");
     if (isImportMeta(owner) && name === "require") computed.add("import.meta.require");
     if (isImportMeta(owner) && name === "resolve") computed.add("import.meta.resolve");
+    if (isImportMeta(owner) && name === "env") platform.add("process");
     if (ts.isIdentifier(owner) && owner.text === "module" && name === "require") computed.add("module.require");
   };
   const visit = (node: ts.Node): void => {

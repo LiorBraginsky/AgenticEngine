@@ -14,7 +14,7 @@
  * never stitched in.
  */
 import { randomBytes } from "node:crypto";
-import { KEYCHAIN_SERVICE, keychainGetMacOS, type KeychainGetFn } from "../../secrets/cloud-secrets.js";
+import { KEYCHAIN_SERVICE, keychainGetMacOS, testKeychain, type KeychainGetFn } from "../../secrets/cloud-secrets.js";
 import { keychainSetMacOS, type KeychainSetFn, type SetResult } from "../../secrets/secret-store.js";
 
 export const CHATGPT_OAUTH_ACCOUNT = "CHATGPT_OAUTH";
@@ -41,8 +41,8 @@ export interface KeychainItemOpts {
 /** One plain Keychain item (short values: the host id). */
 export function keychainItem(account: string, opts: KeychainItemOpts = {}): KeychainItem {
   const service = opts.service ?? KEYCHAIN_SERVICE;
-  const get = opts.keychainGet ?? keychainGetMacOS;
-  const set = opts.keychainSet ?? keychainSetMacOS;
+  const get = opts.keychainGet ?? testKeychain()?.get ?? keychainGetMacOS;
+  const set = opts.keychainSet ?? testKeychain()?.set ?? keychainSetMacOS;
   return {
     read() {
       const r = get(service, account);

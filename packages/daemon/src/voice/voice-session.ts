@@ -223,10 +223,10 @@ export class VoiceSession {
     this.taker.feed(bytesToPcm(bytes));
   }
 
-  /** Socket closed: cancel everything. Safe to call twice. */
-  close(): void {
+  /** Socket closed (or voice switched off): cancel everything. Safe to call twice. */
+  close(why = "socket closed"): void {
     if (this.closed) return;
-    this.stop("socket closed");
+    this.stop(why);
     this.closed = true;
   }
 

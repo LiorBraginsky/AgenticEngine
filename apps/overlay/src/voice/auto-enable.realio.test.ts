@@ -2,7 +2,8 @@
  * Producer → consumer across the daemon/overlay boundary (CLAUDE.md gate 2): the real daemon with
  * voice off has no `/voice` socket; the overlay's own pieces (VoiceController, auto-enable,
  * enableEngineVoice), wired as voice/mount.ts wires them, turn voice on through PUT /settings
- * before they connect, and the one session runs. The worker is the real
+ * before they connect, and the one session runs. A session the daemon ends because voice was
+ * switched off in Settings ends quietly and does not turn voice back on. The worker is the real
  * Python one in --fake mode, as in the daemon's own voice tests. No sleeps: every wait is
  * event-driven with a deadline.
  */
@@ -11,7 +12,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { enableEngineVoice } from "../onboarding/usage.js";
-import { type SettingsApiDeps } from "../settings/api.js";
+import { loadSettings, updateSettings, type SettingsApiDeps } from "../settings/api.js";
 import type { EngineSettings } from "../settings/types.js";
 import { createVoiceAutoEnable, type VoiceAutoEnable } from "./auto-enable.js";
 import type { VoiceSocketFactory } from "./voice-client.js";
@@ -153,4 +154,30 @@ test("voice off in the daemon: a start turns it on first, then ONE socket connec
   expect(storedVoice()).toBe(true);
   expect(w.sockets.length).toBe(1); // voice was on before the socket opened: nothing was refused
   expect(w.shown.some((s) => s.state === "error")).toBe(false);
+}, 20_000);
+
+test("switched off in Settings during a session: the session ends quietly, once, and voice stays off", async () => {
+  const w = wire();
+  try {
+    const listening = w.until("listening", (s) => s.state === "listening");
+    w.auto.userStarted(); // voice is on already (or turned on here): one socket either way
+    await listening;
+    expect(w.sockets.length).toBe(1);
+    const ended = w.until("the session to end", (s) => s.state === "idle" || s.state === "error");
+    // The Settings window's switch: a whole-settings write through the same API.
+    const off = await updateSettings(api(), ({ settings }) => ({ ...settings, voice: { ...settings.voice, enabled: false } }));
+    expect(off.kind).toBe("ok");
+    await ended;
+    expect(w.controller.active).toBe(false);
+    expect(w.auto.pending).toBe(false);
+  } finally {
+    w.close();
+  }
+  expect(w.shown.at(-1)).toEqual({ state: "idle", detail: undefined });
+  expect(w.shown.some((s) => s.state === "error")).toBe(false);
+  expect(w.ensured()).toBe(1); // only the user's start asked for voice
+  expect(w.sockets.length).toBe(1); // no second session
+  expect(storedVoice()).toBe(false);
+  const view = await loadSettings(api());
+  expect(view.kind === "ok" && view.view.settings.voice.enabled).toBe(false);
 }, 20_000);

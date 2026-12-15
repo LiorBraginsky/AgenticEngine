@@ -14,9 +14,8 @@ Please report it privately through GitHub's private vulnerability reporting on t
   token; they accept a request that sends no Origin header and refuse one whose Origin is not on
   the allowlist.
 - The memory routes (`/memory/*`) check the Host header and the token on reads and writes; their
-  CORS headers answer only allowlisted origins. `/history.html` is a static page served behind the
-  Host check alone and shows data only after the token is entered in the page. The connector OAuth
-  callback is checked by its sign-in state instead of the token.
+  CORS headers answer only allowlisted origins. The connector OAuth callback is checked by its
+  sign-in state instead of the token.
 - API keys and sign-in records live in the macOS Keychain (service `agentic-engine`); the
   packaged app reads them from nowhere else. A dev daemon (`AGENTIC_ENV=dev`) also accepts a key
   from the environment or `.env`. Daemon log lines pass through a redactor before they are written.

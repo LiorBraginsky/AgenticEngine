@@ -529,8 +529,7 @@ export function startDaemon(
         return handleConnectorsHttp(req, url, connectorsDeps);
       }
       // Memory HTTP surface — BEFORE origin gate (ADR-0013 Option B: reads open on loopback).
-      // /history.html will 404 via handleMemoryHttp until T2.2a builds it — that's correct.
-      if (url.pathname.startsWith("/memory/") || url.pathname === "/history.html") {
+      if (url.pathname.startsWith("/memory/")) {
         // DNS-rebinding guard: only 127.0.0.1 and localhost with the bound port are
         // allowed as Host headers — this preserves ADR-0013's "local-process read-disclosure
         // only" boundary (Option B intact). Writes stay token-gated; reads protected here.

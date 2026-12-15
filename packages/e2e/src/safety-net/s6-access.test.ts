@@ -44,7 +44,6 @@ const HTTP_ROUTES: [string, string, string, unknown?][] = [
   ["GET", "/memory/thread/:id", `/memory/thread/${ID}`],
   ["POST", "/memory/forget", "/memory/forget", { target_type: "fact", fact_id: ID }],
   ["POST", "/memory/edit", "/memory/edit", { target_type: "fact", fact_id: ID, replacement: "x" }],
-  ["GET", "/history.html", "/history.html"],
   // rituals/http-routes.ts
   ["GET", "/rituals", "/rituals"],
   ["POST", "/rituals", "/rituals", {}],

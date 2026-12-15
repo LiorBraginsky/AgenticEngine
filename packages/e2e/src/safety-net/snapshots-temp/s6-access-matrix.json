@@ -129,14 +129,6 @@
       "noOrigin": "through the gates"
     },
     {
-      "route": "GET /history.html",
-      "noToken": 200,
-      "wrongToken": 200,
-      "foreignOrigin": 200,
-      "allowedOrigin": "through the gates",
-      "noOrigin": "through the gates"
-    },
-    {
       "route": "GET /rituals",
       "noToken": 401,
       "wrongToken": 401,

@@ -275,14 +275,6 @@ test("dns-rebind-1: GET /memory/threads with Host: evil.com:<port> → 403 forbi
   expect(await res.text()).toBe("forbidden host");
 });
 
-test("dns-rebind-2: GET /history.html with Host: evil.com → 403 forbidden host", async () => {
-  const res = await fetch(`http://127.0.0.1:${PORT}/history.html`, {
-    headers: { Host: "evil.com" },
-  });
-  expect(res.status).toBe(403);
-  expect(await res.text()).toBe("forbidden host");
-});
-
 test("dns-rebind-3: GET /memory/threads with Host: localhost:<port> + token → 200 (allowed)", async () => {
   const res = await fetch(`http://127.0.0.1:${PORT}/memory/threads`, {
     headers: { Host: `localhost:${PORT}`, Authorization: `Bearer ${readToken()}` },
@@ -305,34 +297,18 @@ test("dns-rebind-4: POST /memory/forget with valid token but bad Host → 403 (H
   expect(await res.text()).toBe("forbidden host");
 });
 
-// ─── T2.2a: GET /history.html — static History page ─────────────────────────
+// ─── /history.html is removed: the memory window reads /memory/* directly ────
 
-// Test 9: GET /history.html → 200, content-type contains text/html, body contains
-// "History" and "/memory/threads", body does NOT contain "localStorage".
-test("T2.2a-1: GET /history.html → 200 text/html, contains History + /memory/threads, no localStorage", async () => {
-  const res = await fetch(`http://127.0.0.1:${PORT}/history.html`);
-  expect(res.status).toBe(200);
-
-  const contentType = res.headers.get("content-type") ?? "";
-  expect(contentType).toContain("text/html");
-
-  const body = await res.text();
-  expect(body).toContain("History");
-  expect(body).toContain("/memory/threads");
-  // XSS/threat-model discipline: token must NEVER be persisted via web storage
-  expect(body).not.toContain("localStorage");
-});
-
-// Test 10: GET /history.html — page must not use native browser dialogs.
-// Regression: browser dialog-suppression ("don't show again") causes confirm()/prompt()
-// to return false/null immediately, silently no-op'ing forget/edit actions.
-test("T2.2a-2: GET /history.html — no native browser dialogs (confirm/prompt/alert)", async () => {
-  const res = await fetch(`http://127.0.0.1:${PORT}/history.html`);
-  const body = await res.text();
-  // None of the three native dialog calls may appear in the page script
-  expect(body).not.toContain("confirm(");
-  expect(body).not.toContain("prompt(");
-  expect(body).not.toContain("alert(");
+test("history-removed: GET /history.html is not served, with or without the token", async () => {
+  const token = readToken();
+  const asks: Record<string, string>[] = [{}, { Authorization: `Bearer ${token}`, Origin: "tauri://localhost" }, { Authorization: `Bearer ${token}` }];
+  for (const headers of asks) {
+    const res = await fetch(`http://127.0.0.1:${PORT}/history.html`, { headers });
+    const body = await res.text();
+    expect(res.status >= 200 && res.status < 300).toBe(false);
+    expect(res.headers.get("content-type") ?? "").not.toContain("text/html");
+    expect(body).not.toContain("<!DOCTYPE html>");
+  }
 });
 
 // ─── v2-04 Task 2 (RED → GREEN): option B + per-message user path removal ─────

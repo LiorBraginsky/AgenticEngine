@@ -129,8 +129,8 @@ test("S7 control: while on, each feature's path, tools and processes are there",
   expect(run.on.processes).toBeGreaterThanOrEqual(2); // the voice worker and the connector's server
 });
 
-test.failing("S7 A feature that is switched off leaves no timers, routes or tools behind.", () => {
-  // Expected failure today: with voice switched off (live, and after a restart) /voice still accepts a socket.
+test("S7 A feature that is switched off leaves no timers, routes or tools behind.", () => {
+  // Voice switched off (live, and after a restart) refuses /voice.
   expect({ runtimeOff: left(run.runtimeOff), restartOff: left(run.restartOff) }).toEqual({
     // External agents switch at start only: live they are still on, as they should be.
     runtimeOff: { ...NOTHING, bridge: true, externalAgentTools: FEATURE_TOOLS.externalAgents },

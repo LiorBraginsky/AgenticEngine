@@ -33,19 +33,12 @@ const FEATURE_TOOLS = {
   connector: (names: string[]) => names.filter((n) => CONNECTOR_TOOLS.some((t) => n === t || n.endsWith(`__${t}`))),
 };
 
-const model = new ScriptedModel(() => ({ text: "ok" }));
-const inst = new Installation({
-  settings: localModelSettings(model.baseUrl, { voice: { enabled: true } }),
-  connectors: {
-    version: 1,
-    connectors: [{ id: "fixture", name: "Fixture", enabled: true, source: "manual", transport: { type: "stdio", command: process.execPath, args: [STDIO_SERVER], env: {} }, tools: {} }],
-  },
-});
-const claude = inst.writeRoot("claude", "#!/bin/sh\nexit 1\n", 0o755);
+let model: ScriptedModel | undefined;
+let inst: Installation | undefined;
 
 afterAll(async () => {
-  await inst.dispose();
-  await model.stop();
+  await inst?.dispose();
+  await model?.stop();
 });
 
 interface Observed {
@@ -55,25 +48,25 @@ interface Observed {
   processes: number;
 }
 
-async function toolsOffered(d: Daemon): Promise<SeenTool[]> {
-  const from = model.chats().length;
+async function toolsOffered(d: Daemon, scripted: ScriptedModel): Promise<SeenTool[]> {
+  const from = scripted.chats().length;
   const main = await d.openMain();
   try {
     await main.turn("hello");
   } finally {
     await main.close();
   }
-  return model.chats()[from]!.tools;
+  return scripted.chats()[from]!.tools;
 }
 
-async function observe(d: Daemon, settle: boolean): Promise<Observed> {
+async function observe(d: Daemon, scripted: ScriptedModel, settle: boolean): Promise<Observed> {
   // After a switch-off, give the daemon until a deadline to let its processes go.
   if (settle) await waitFor("the daemon's processes to end", () => d.childPids().length === 0, 5_000).catch(() => undefined);
   return {
     // The bridge's own client is a local process: the token, no Origin.
     bridge: await d.upgrade("/bridge", d.token, null),
     voice: await d.upgrade("/voice", d.token, ALLOWED_ORIGIN),
-    tools: (await toolsOffered(d)).map((t) => t.name),
+    tools: (await toolsOffered(d, scripted)).map((t) => t.name),
     processes: d.childPids().length,
   };
 }
@@ -81,6 +74,17 @@ async function observe(d: Daemon, settle: boolean): Promise<Observed> {
 let run: { on: Observed; toolsOn: SeenTool[]; runtimeOff: Observed; restartOff: Observed };
 
 beforeAll(async () => {
+  const m = new ScriptedModel(() => ({ text: "ok" }));
+  model = m;
+  inst = new Installation({
+    settings: localModelSettings(m.baseUrl, { voice: { enabled: true } }),
+    connectors: {
+      version: 1,
+      connectors: [{ id: "fixture", name: "Fixture", enabled: true, source: "manual", transport: { type: "stdio", command: process.execPath, args: [STDIO_SERVER], env: {} }, tools: {} }],
+    },
+  });
+  const claude = inst.writeRoot("claude", "#!/bin/sh\nexit 1\n", 0o755);
+
   // Everything on.
   const d = await inst.start({ AGENTIC_EXTERNAL_AGENTS: "1", AGENTIC_CLAUDE_BIN: claude });
   await waitFor("the connector to be ready", async () => {
@@ -90,8 +94,8 @@ beforeAll(async () => {
   const voice = await d.openVoice();
   voice.send({ type: "voice_start", reply_lang: "auto" });
   await voice.next("voice_state", (m) => m.state === "listening", 0, 15_000);
-  const toolsOn = await toolsOffered(d);
-  const on = await observe(d, false);
+  const toolsOn = await toolsOffered(d, m);
+  const on = await observe(d, m, false);
 
   // Voice and the connector switched off in Settings, while the voice socket is still open.
   const s = await d.api<{ settings: Record<string, unknown> & { voice: Record<string, unknown> } }>("GET", "/settings");
@@ -99,11 +103,11 @@ beforeAll(async () => {
   const patch = await d.api("PATCH", "/connectors/fixture", { enabled: false });
   if (put.status !== 200 || patch.status !== 200) throw new Error(`switching off failed: ${put.status} ${patch.status}`);
   await voice.close();
-  const runtimeOff = await observe(d, true);
+  const runtimeOff = await observe(d, m, true);
 
   // A restart with everything off (external agents: not in the environment).
   const d2 = await inst.restart({ AGENTIC_CLAUDE_BIN: claude });
-  const restartOff = await observe(d2, false);
+  const restartOff = await observe(d2, m, false);
   run = { on, toolsOn, runtimeOff, restartOff };
 }, 45_000);
 

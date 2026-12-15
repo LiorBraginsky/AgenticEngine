@@ -30,9 +30,18 @@ const KEYS = {
 const CONNECTOR_AUTH = `Bearer ${fake("notebook")}`;
 const HEADER_ACCOUNT = "connector.notebook.header.Authorization";
 
-const model = new ScriptedModel(() => ({ text: "ok" }));
-const mcp = new McpServer();
-const inst = new Installation({
+let model: ScriptedModel | undefined;
+let mcp: McpServer | undefined;
+let inst: Installation | undefined;
+
+afterAll(async () => {
+  await inst?.dispose();
+  await model?.stop();
+  await mcp?.stop();
+});
+
+function installation(model: ScriptedModel, mcp: McpServer): Installation {
+  return new Installation({
   settings: localModelSettings(model.baseUrl, {
     endpoints: {
       scripted: { baseUrl: model.baseUrl, profile: "generic" },
@@ -56,17 +65,12 @@ const inst = new Installation({
     ...Object.entries(KEYS).map(([account, value]) => ({ service: KEYCHAIN_SERVICE, account, value })),
     { service: KEYCHAIN_SERVICE, account: HEADER_ACCOUNT, value: Buffer.from(CONNECTOR_AUTH, "utf8").toString("base64") },
   ],
-});
-
-afterAll(async () => {
-  await inst.dispose();
-  await model.stop();
-  await mcp.stop();
-});
+  });
+}
 
 type View = { status: { keys: { name: string; state: string }[] }; keyEntry: boolean };
 
-async function observe(d: Daemon): Promise<{ keys: Record<string, string>; connector: string; sentAuthorization: (string | null)[] }> {
+async function observe(d: Daemon, mcp: McpServer): Promise<{ keys: Record<string, string>; connector: string; sentAuthorization: (string | null)[] }> {
   const from = mcp.authorizations.length;
   const view = await d.api<View>("GET", "/settings");
   const status = await waitFor("the connector to finish connecting", async () => {
@@ -84,8 +88,13 @@ async function observe(d: Daemon): Promise<{ keys: Record<string, string>; conne
 let run: { fresh: Awaited<ReturnType<typeof observe>>; afterRestart: Awaited<ReturnType<typeof observe>> };
 
 beforeAll(async () => {
-  const fresh = await observe(await inst.start());
-  const afterRestart = await observe(await inst.restart());
+  const m = new ScriptedModel(() => ({ text: "ok" }));
+  model = m;
+  const server = new McpServer();
+  mcp = server;
+  inst = installation(m, server);
+  const fresh = await observe(await inst.start(), server);
+  const afterRestart = await observe(await inst.restart(), server);
   run = { fresh, afterRestart };
 }, 30_000);
 

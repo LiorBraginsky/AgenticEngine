@@ -95,17 +95,19 @@ const refusedHttp = (s: number | string): boolean => s === 401 || s === 403;
 const THROUGH = "through the gates";
 const refusedWs = (s: number | string): boolean => s !== "101";
 
-const model = new ScriptedModel(() => ({ text: "ok" }));
-const inst = new Installation({ settings: localModelSettings(model.baseUrl, { voice: { enabled: true } }), env: { AGENTIC_EXTERNAL_AGENTS: "1" } });
+let model: ScriptedModel | undefined;
+let inst: Installation | undefined;
 
 afterAll(async () => {
-  await inst.dispose();
-  await model.stop();
+  await inst?.dispose();
+  await model?.stop();
 });
 
 let matrix: { http: Row[]; ws: Row[] };
 
 beforeAll(async () => {
+  model = new ScriptedModel(() => ({ text: "ok" }));
+  inst = new Installation({ settings: localModelSettings(model.baseUrl, { voice: { enabled: true } }), env: { AGENTIC_EXTERNAL_AGENTS: "1" } });
   const d = await inst.start();
   const http: Row[] = [];
   for (const [method, route, path, body] of HTTP_ROUTES) {

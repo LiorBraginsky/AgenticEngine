@@ -40,18 +40,22 @@ const FILES: Record<string, string> = {
   "realistic file": JSON.stringify(REALISTIC, null, 2),
 };
 
-const inst = new Installation();
-afterAll(() => inst.dispose());
+let inst: Installation | undefined;
+afterAll(async () => {
+  await inst?.dispose();
+});
 
 const parsed: Record<string, { settings: unknown; loadError: string | null }> = {};
 
 beforeAll(async () => {
+  const i = new Installation();
+  inst = i;
   for (const [name, content] of Object.entries(FILES)) {
-    inst.writeData("settings.json", content);
-    const d = await inst.start();
+    i.writeData("settings.json", content);
+    const d = await i.start();
     const view = await d.api<{ settings: unknown; status: { loadError: string | null } }>("GET", "/settings");
     parsed[name] = { settings: view.body.settings, loadError: view.body.status.loadError };
-    await inst.stop();
+    await i.stop();
   }
 }, 30_000);
 

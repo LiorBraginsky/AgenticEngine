@@ -13,12 +13,12 @@ const BEFORE = "scripted-brain-one";
 const AFTER = "scripted-brain-two";
 const ref = (model: string): string => `openai-compat:${model}@${ENDPOINT}`;
 
-const model = new ScriptedModel((req) => ({ text: `This is ${req.model}.` }));
-const inst = new Installation({ settings: localModelSettings(model.baseUrl, {}, BEFORE) });
+let model: ScriptedModel | undefined;
+let inst: Installation | undefined;
 
 afterAll(async () => {
-  await inst.dispose();
-  await model.stop();
+  await inst?.dispose();
+  await model?.stop();
 });
 
 type View = { settings: { models: { brain: string | null } }; status: { restartRequired: boolean } };
@@ -40,6 +40,8 @@ let run: {
 };
 
 beforeAll(async () => {
+  model = new ScriptedModel((req) => ({ text: `This is ${req.model}.` }));
+  inst = new Installation({ settings: localModelSettings(model.baseUrl, {}, BEFORE) });
   const d = await inst.start();
   const before = await answerOf(d);
   const current = await d.api<View & { settings: Record<string, unknown> }>("GET", "/settings");

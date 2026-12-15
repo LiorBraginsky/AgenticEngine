@@ -25,12 +25,12 @@ function brain(req: SeenRequest) {
   return { text: context.includes(SECRET) ? `Your locker code is ${SECRET}.` : "I do not know your locker code." };
 }
 
-const model = new ScriptedModel(brain);
-const inst = new Installation({ settings: localModelSettings(model.baseUrl) });
+let model: ScriptedModel | undefined;
+let inst: Installation | undefined;
 
 afterAll(async () => {
-  await inst.dispose();
-  await model.stop();
+  await inst?.dispose();
+  await model?.stop();
 });
 
 /** One conversation: a new socket and a new thread, closed afterwards (the overlay dismissed). */
@@ -46,6 +46,8 @@ async function conversation(d: Daemon, text: string): Promise<string> {
 let run: { told: string; nextConversation: string; afterRestart: string };
 
 beforeAll(async () => {
+  model = new ScriptedModel(brain);
+  inst = new Installation({ settings: localModelSettings(model.baseUrl) });
   const d = await inst.start();
   const told = await conversation(d, `Please remember: ${FACT}`);
   const nextConversation = await conversation(d, "What is my locker code?");

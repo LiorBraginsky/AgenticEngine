@@ -23,20 +23,14 @@ function brain(req: SeenRequest) {
   return { text: "I have no tool for that." };
 }
 
-const model = new ScriptedModel(brain);
-const mcp = new McpServer();
-const inst = new Installation({
-  settings: localModelSettings(model.baseUrl),
-  connectors: {
-    version: 1,
-    connectors: [{ id: "notebook", name: "Notebook", enabled: true, source: "manual", transport: { type: "http", url: mcp.url, headers: {} }, tools: {} }],
-  },
-});
+let model: ScriptedModel | undefined;
+let mcp: McpServer | undefined;
+let inst: Installation | undefined;
 
 afterAll(async () => {
-  await inst.dispose();
-  await model.stop();
-  await mcp.stop();
+  await inst?.dispose();
+  await model?.stop();
+  await mcp?.stop();
 });
 
 type Card = TurnResult["apps"][number];
@@ -54,10 +48,10 @@ async function turn(d: Daemon, text: string): Promise<TurnResult> {
  * The calls the MCP server received since `before`. Sync point: a later read through the same
  * connector (the server sees calls in order), which is then left out.
  */
-async function callsAfter(d: Daemon, before: number): Promise<ToolCallSeen[]> {
+async function callsAfter(d: Daemon, server: McpServer, before: number): Promise<ToolCallSeen[]> {
   await turn(d, "Look up the spare key, please.");
-  await waitFor("the sync call", () => mcp.calls.length > before && mcp.calls[mcp.calls.length - 1]!.name === "look_up");
-  return mcp.calls.slice(before, -1);
+  await waitFor("the sync call", () => server.calls.length > before && server.calls[server.calls.length - 1]!.name === "look_up");
+  return server.calls.slice(before, -1);
 }
 
 let run: {
@@ -68,6 +62,16 @@ let run: {
 };
 
 beforeAll(async () => {
+  model = new ScriptedModel(brain);
+  const server = new McpServer();
+  mcp = server;
+  inst = new Installation({
+    settings: localModelSettings(model.baseUrl),
+    connectors: {
+      version: 1,
+      connectors: [{ id: "notebook", name: "Notebook", enabled: true, source: "manual", transport: { type: "http", url: server.url, headers: {} }, tools: {} }],
+    },
+  });
   const d = await inst.start();
   await waitFor("the connector to be ready", async () => {
     const r = await d.api<{ connectors: { status: string; tools: unknown[] }[] }>("GET", "/connectors");
@@ -76,20 +80,20 @@ beforeAll(async () => {
 
   // A read: Engine calls the tool and answers with its result.
   const readTurn = await turn(d, "Look up the spare key in my notebook.");
-  const read = { answer: readTurn.text, calls: [...mcp.calls] };
+  const read = { answer: readTurn.text, calls: [...server.calls] };
 
   // An action: asked without a yes, then refused, then asked again and allowed.
-  const mark = mcp.calls.length;
+  const mark = server.calls.length;
   const askTurn = await turn(d, "Send Anna a message that I am running late.");
-  const ask = { cards: askTurn.apps, answer: askTurn.text, callsBeforeYes: await callsAfter(d, mark) };
+  const ask = { cards: askTurn.apps, answer: askTurn.text, callsBeforeYes: await callsAfter(d, server, mark) };
   const card = (t: TurnResult) => String(t.apps.find((a) => a.connector_id === "engine")?.tool_input["approval_id"] ?? crypto.randomUUID());
-  const noMark = mcp.calls.length;
+  const noMark = server.calls.length;
   const no = await d.api("POST", "/connectors/apps/call", { connector_id: "engine", tool_name: "deny", arguments: { approval_id: card(askTurn) } });
-  const deny = { status: no.status, callsAfterNo: await callsAfter(d, noMark) };
+  const deny = { status: no.status, callsAfterNo: await callsAfter(d, server, noMark) };
   const again = await turn(d, "Send Anna a message that I am running late.");
-  const yesMark = mcp.calls.length;
+  const yesMark = server.calls.length;
   const yes = await d.api("POST", "/connectors/apps/call", { connector_id: "engine", tool_name: "approve", arguments: { approval_id: card(again) } });
-  const approve = { status: yes.status, callsAfterYes: await callsAfter(d, yesMark) };
+  const approve = { status: yes.status, callsAfterYes: await callsAfter(d, server, yesMark) };
   run = { read, ask, deny, approve };
 }, 40_000);
 

@@ -19,12 +19,12 @@ const PHRASE: MicPart[] = [
 ];
 const ANSWER = "The answer to that is forty-two.";
 
-const model = new ScriptedModel((req) => ({ text: `About "${lastUserText(req)}": ${ANSWER}` }));
-const inst = new Installation({ settings: localModelSettings(model.baseUrl, { voice: { enabled: true } }) });
+let model: ScriptedModel | undefined;
+let inst: Installation | undefined;
 
 afterAll(async () => {
-  await inst.dispose();
-  await model.stop();
+  await inst?.dispose();
+  await model?.stop();
 });
 
 let run: {
@@ -38,6 +38,8 @@ let run: {
 };
 
 beforeAll(async () => {
+  model = new ScriptedModel((req) => ({ text: `About "${lastUserText(req)}": ${ANSWER}` }));
+  inst = new Installation({ settings: localModelSettings(model.baseUrl, { voice: { enabled: true } }) });
   const d = await inst.start();
   const main = await d.openMain();
   const voice = await d.openVoice();

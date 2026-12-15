@@ -1,0 +1,300 @@
+{
+  "http": [
+    {
+      "route": "GET /connectors/oauth/callback",
+      "noToken": 400,
+      "wrongToken": 400,
+      "foreignOrigin": 400,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "GET /connectors",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /connectors",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /connectors/import/claude-desktop",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /connectors/apps/call",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /connectors/open-link",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "GET /connectors/catalog",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /connectors/catalog/:entry/add",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /connectors/:id/oauth/start",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /connectors/:id/check",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "PATCH /connectors/:id",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "DELETE /connectors/:id",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "GET /memory/threads",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 200,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "GET /memory/thread/:id",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 200,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /memory/forget",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 204,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /memory/edit",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 404,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "GET /history.html",
+      "noToken": 200,
+      "wrongToken": 200,
+      "foreignOrigin": 200,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "GET /rituals",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /rituals",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /rituals/runs/:id/start",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /rituals/runs/:id/skip",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /rituals/:id/delete",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /rituals/:id",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /commitments/:id/delete",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /commitments/:id",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "GET /settings",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "PUT /settings",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /settings/key",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "GET /settings/voice-models",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /settings/voice-models/download",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /settings/voice-models/remove",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "GET /settings/local-models",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "GET /settings/turns",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "GET /proactive",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "GET /proactive/status",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /proactive/items/:id",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /proactive/unmute",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /proactive/restore",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    },
+    {
+      "route": "POST /proactive/offer",
+      "noToken": 401,
+      "wrongToken": 401,
+      "foreignOrigin": 403,
+      "allowedOrigin": "through the gates"
+    }
+  ],
+  "ws": [
+    {
+      "route": "WS /",
+      "noToken": "401",
+      "wrongToken": "401",
+      "foreignOrigin": "403",
+      "allowedOrigin": "101"
+    },
+    {
+      "route": "WS /voice",
+      "noToken": "401",
+      "wrongToken": "401",
+      "foreignOrigin": "403",
+      "allowedOrigin": "101"
+    },
+    {
+      "route": "WS /bridge",
+      "noToken": "401",
+      "wrongToken": "401",
+      "foreignOrigin": "403",
+      "allowedOrigin": "403"
+    }
+  ]
+}

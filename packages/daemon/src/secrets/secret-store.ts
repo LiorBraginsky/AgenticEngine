@@ -15,6 +15,7 @@ import {
   isApiKeyName,
   keychainGetMacOS,
   resolveSecret,
+  testKeychain,
   type ApiKeyName,
   type KeychainGetFn,
   type ResolveResult,
@@ -95,8 +96,8 @@ export interface SecretStoreOpts {
 
 export function createSecretStore(opts: SecretStoreOpts = {}): SecretStore {
   const service = opts.service ?? KEYCHAIN_SERVICE;
-  const writer = opts.keychainSet ?? keychainSetMacOS;
-  const reader = opts.keychainGet ?? keychainGetMacOS;
+  const writer = opts.keychainSet ?? testKeychain()?.set ?? keychainSetMacOS;
+  const reader = opts.keychainGet ?? testKeychain()?.get ?? keychainGetMacOS;
   const resolveOpts = { service, ...(opts.keychainGet ? { keychainGet: opts.keychainGet } : {}) };
   return {
     get: (name) => resolveSecret(name, resolveOpts),

@@ -3,7 +3,7 @@
  * one deliberate violation, so a rule that silently stops matching fails here.
  */
 import { describe, expect, test } from "bun:test";
-import { buildGraph, isScannedSource, isTestPath, type Coverage, type Doc, type SourceText, type WorkspacePackage } from "./graph.js";
+import { buildGraph, isDocPath, isScannedSource, isTestPath, type Coverage, type Doc, type SourceText, type WorkspacePackage } from "./graph.js";
 import type { Layout } from "./layout.js";
 import {
   compare,
@@ -11,7 +11,9 @@ import {
   r2Cycle,
   r3AppBoundary,
   r4PlatformAccess,
+  r5Growth,
   r5Size,
+  r6Caps,
   r6Documents,
   r7Coverage,
   r8ComputedImport,
@@ -306,15 +308,27 @@ describe("R5 size", () => {
   const lines = (n: number): string => "export const a = 1;\n".repeat(n);
   const graph = graphOf({
     "x/big.ts": lines(601),
+    "x/grown.mts": lines(700),
     "x/limit.ts": lines(600),
     "x/big.test.ts": lines(900),
   });
 
-  test("a non-test source file over 600 lines is a violation", () => {
+  test("a non-test source file of any extension over 600 lines is a violation", () => {
     const vs = r5Size(graph);
-    expect(keys(vs)).toEqual(["x/big.ts"]);
+    expect(keys(vs)).toEqual(["x/big.ts", "x/grown.mts"]);
     expect(vs[0]?.message).toContain("R5 size");
     expect(vs[0]?.message).toContain("601");
+  });
+
+  test("a baselined file may not grow past its recorded line count, whatever the baseline lists", () => {
+    const lineBaseline = { "x/big.ts": 601, "x/grown.mts": 650 };
+    const grown = r5Growth(graph, lineBaseline);
+    expect(keys(grown)).toEqual(["grown x/grown.mts"]);
+    expect(grown[0]?.message).toContain("R5 size");
+    expect(grown[0]?.message).toContain("650");
+    const result = compare("R5", r5Size(graph), Object.keys(lineBaseline), grown);
+    expect(result.fresh.map((v) => v.key)).toEqual(["grown x/grown.mts"]);
+    expect(summaryLine(result)).toBe("R5 size: 2 baseline, 1 new");
   });
 });
 
@@ -327,29 +341,49 @@ describe("R6 documents", () => {
     { path: "docs/adr/sub/deep.md", lines: 5 },
     { path: ".tools/a/b/skill.md", lines: 5 },
     { path: "notes/plan.md", lines: 5 },
+    { path: "notes/upper.MD", lines: 5 },
+    { path: "notes/page.mdx", lines: 5 },
+    { path: "notes/long.Markdown", lines: 5 },
   ]);
   const lineBaseline = { "README.md": 40, "docs/adr/0001-x.md": 50, ".tools/a/b/skill.md": 5, "gone.md": 3 };
 
-  test("unlisted docs, caps and stale line entries are violations", () => {
-    const vs = r6Documents(graph, fixtureLayout, lineBaseline);
-    expect(keys(vs)).toEqual([
-      "cap RULES.md",
-      "cap docs/adr/0001-x.md",
-      "cap docs/adr/0002-new.md",
-      "cap gone.md",
-      "docs/adr/sub/deep.md",
-      "notes/plan.md",
-    ]);
+  test("a document is .md, .mdx or .markdown in any letter case", () => {
+    expect(["a.md", "a.MD", "b.mdx", "c.Markdown", "d/e.MARKDOWN"].every(isDocPath)).toBe(true);
+    expect(["a.mdc", "a.md.ts", "readme", "a.txt"].some(isDocPath)).toBe(false);
+  });
+
+  test("an unlisted document is a violation", () => {
+    const vs = r6Documents(graph, fixtureLayout);
+    expect(keys(vs)).toEqual(["docs/adr/sub/deep.md", "notes/long.Markdown", "notes/page.mdx", "notes/plan.md", "notes/upper.MD"]);
     for (const v of vs) expect(v.message).toContain("R6 documents");
+  });
+
+  test("caps, missing and stale line entries are violations that no baseline entry can excuse", () => {
+    const caps = r6Caps(graph, fixtureLayout, lineBaseline);
+    expect(keys(caps)).toEqual(["cap RULES.md", "cap docs/adr/0001-x.md", "cap docs/adr/0002-new.md", "cap gone.md"]);
+    for (const v of caps) expect(v.message).toContain("R6 documents");
+    const excuses = [...keys(caps), ...keys(r6Documents(graph, fixtureLayout))];
+    const result = compare("R6", r6Documents(graph, fixtureLayout), excuses, caps);
+    expect(result.fresh.map((v) => v.key).sort()).toEqual(keys(caps));
   });
 });
 
 describe("R7 coverage counter", () => {
-  test("a count below its baseline is a violation, a higher count is not", () => {
-    const base = { rootTsconfig: 10, overlayTsconfig: 10, tests: 10 };
-    expect(keys(r7Coverage({ rootTsconfig: 9, overlayTsconfig: 11, tests: 10 }, base))).toEqual(["rootTsconfig"]);
-    expect(r7Coverage({ rootTsconfig: 12, overlayTsconfig: 10, tests: 10 }, base)).toEqual([]);
-    expect(r7Coverage({ rootTsconfig: 9, overlayTsconfig: 10, tests: 10 }, base)[0]?.message).toContain("R7 coverage counter");
+  const base = { rootTsconfig: 10, overlayTsconfig: 20, tests: 30 };
+
+  test("each counter below its baseline is a violation on its own", () => {
+    expect(keys(r7Coverage({ rootTsconfig: 9, overlayTsconfig: 20, tests: 30 }, base))).toEqual(["rootTsconfig"]);
+    expect(keys(r7Coverage({ rootTsconfig: 10, overlayTsconfig: 19, tests: 30 }, base))).toEqual(["overlayTsconfig"]);
+    expect(keys(r7Coverage({ rootTsconfig: 10, overlayTsconfig: 20, tests: 29 }, base))).toEqual(["tests"]);
+    expect(r7Coverage({ rootTsconfig: 9, overlayTsconfig: 20, tests: 30 }, base)[0]?.message).toContain("R7 coverage counter");
+  });
+
+  test("each counter more than 25 above its baseline is a violation on its own, up to 25 above is not", () => {
+    expect(r7Coverage({ rootTsconfig: 35, overlayTsconfig: 45, tests: 55 }, base)).toEqual([]);
+    expect(keys(r7Coverage({ rootTsconfig: 36, overlayTsconfig: 20, tests: 30 }, base))).toEqual(["rootTsconfig above"]);
+    expect(keys(r7Coverage({ rootTsconfig: 10, overlayTsconfig: 46, tests: 30 }, base))).toEqual(["overlayTsconfig above"]);
+    expect(keys(r7Coverage({ rootTsconfig: 10, overlayTsconfig: 20, tests: 56 }, base))).toEqual(["tests above"]);
+    expect(r7Coverage({ rootTsconfig: 36, overlayTsconfig: 20, tests: 30 }, base)[0]?.message).toContain("raise the R7 baseline to 36");
   });
 });
 

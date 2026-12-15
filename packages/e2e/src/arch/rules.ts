@@ -37,7 +37,7 @@ export const BaselineSchema = z.object({
   R2: sortedKeys,
   R3: sortedKeys,
   R4: z.object(Object.fromEntries(PLATFORM_KINDS.map((k) => [k, sortedKeys])) as Record<PlatformKind, typeof sortedKeys>).strict(),
-  R5: sortedKeys,
+  R5: z.record(z.string(), z.number().int().nonnegative()),
   R6: z.object({ outside: sortedKeys, lines: z.record(z.string(), z.number().int().nonnegative()) }).strict(),
   R7: z.object({ rootTsconfig: z.number().int(), overlayTsconfig: z.number().int(), tests: z.number().int() }).strict(),
   R8: sortedKeys,
@@ -157,6 +157,21 @@ export function r5Size(graph: Graph): Violation[] {
   return out.sort((x, y) => (x.key < y.key ? -1 : 1));
 }
 
+/** Checked outside the baseline compare: a baselined oversized file may not grow past its count. */
+export function r5Growth(graph: Graph, lineBaseline: Readonly<Record<string, number>>): Violation[] {
+  const out: Violation[] = [];
+  for (const [path, base] of Object.entries(lineBaseline)) {
+    const lines = graph.files.get(path)?.lines;
+    if (lines === undefined || lines <= base) continue;
+    out.push({
+      rule: "R5",
+      key: `grown ${path}`,
+      message: `R5 size: ${path} has ${lines} lines, more than its baseline ${base}; shrink it back to ${base} lines or fewer.`,
+    });
+  }
+  return out.sort((x, y) => (x.key < y.key ? -1 : 1));
+}
+
 export function isAllowedDoc(path: string, layout: Layout): boolean {
   if (layout.allowedDocs.includes(path)) return true;
   const slash = path.lastIndexOf("/");
@@ -165,18 +180,25 @@ export function isAllowedDoc(path: string, layout: Layout): boolean {
   return layout.allowedDocTrees.some((tree) => under(path, tree));
 }
 
-export function r6Documents(graph: Graph, layout: Layout, lineBaseline: Readonly<Record<string, number>>): Violation[] {
+export function r6Documents(graph: Graph, layout: Layout): Violation[] {
+  const out: Violation[] = [];
+  for (const doc of graph.docs) {
+    if (isAllowedDoc(doc.path, layout)) continue;
+    out.push({
+      rule: "R6",
+      key: doc.path,
+      message: `R6 documents: ${doc.path} is not an allowed document; delete it or keep it outside the repo (plans, specs, research and decision logs live outside).`,
+    });
+  }
+  return out.sort((x, y) => (x.key < y.key ? -1 : 1));
+}
+
+/** Checked outside the baseline compare: the rules-doc cap and the per-file line caps. */
+export function r6Caps(graph: Graph, layout: Layout, lineBaseline: Readonly<Record<string, number>>): Violation[] {
   const out: Violation[] = [];
   const allowed = new Set<string>();
   for (const doc of graph.docs) {
-    if (!isAllowedDoc(doc.path, layout)) {
-      out.push({
-        rule: "R6",
-        key: doc.path,
-        message: `R6 documents: ${doc.path} is not an allowed document; delete it or keep it outside the repo (plans, specs, research and decision logs live outside).`,
-      });
-      continue;
-    }
+    if (!isAllowedDoc(doc.path, layout)) continue;
     allowed.add(doc.path);
     if (doc.path === layout.rulesDoc) {
       if (doc.lines > layout.rulesDocMaxLines) {
@@ -212,6 +234,35 @@ export function r6Documents(graph: Graph, layout: Layout, lineBaseline: Readonly
     });
   }
   return out.sort((x, y) => (x.key < y.key ? -1 : 1));
+}
+
+const COVERAGE_LABELS: Record<keyof Coverage, string> = {
+  rootTsconfig: "root tsconfig include",
+  overlayTsconfig: "overlay tsconfig include",
+  tests: "test files under the test roots",
+};
+
+/** How far a coverage count may rise above its baseline before the baseline must be raised. */
+export const COVERAGE_SLACK = 25;
+
+export function r7Coverage(coverage: Coverage, baseline: Coverage): Violation[] {
+  const out: Violation[] = [];
+  for (const key of Object.keys(COVERAGE_LABELS) as (keyof Coverage)[]) {
+    if (coverage[key] < baseline[key]) {
+      out.push({
+        rule: "R7",
+        key,
+        message: `R7 coverage counter: ${COVERAGE_LABELS[key]} matches ${coverage[key]} files, below the baseline ${baseline[key]}; make the check cover the missing files again.`,
+      });
+    } else if (coverage[key] > baseline[key] + COVERAGE_SLACK) {
+      out.push({
+        rule: "R7",
+        key: `${key} above`,
+        message: `R7 coverage counter: ${COVERAGE_LABELS[key]} matches ${coverage[key]} files, more than ${COVERAGE_SLACK} above the baseline ${baseline[key]}; raise the R7 baseline to ${coverage[key]}.`,
+      });
+    }
+  }
+  return out;
 }
 
 export function r8ComputedImport(graph: Graph): Violation[] {
@@ -271,25 +322,6 @@ export function r10Layout(graph: Graph, layout: Layout): Violation[] {
   return out;
 }
 
-const COVERAGE_LABELS: Record<keyof Coverage, string> = {
-  rootTsconfig: "root tsconfig include",
-  overlayTsconfig: "overlay tsconfig include",
-  tests: "*.test.ts files under the test roots",
-};
-
-export function r7Coverage(coverage: Coverage, baseline: Coverage): Violation[] {
-  const out: Violation[] = [];
-  for (const key of Object.keys(COVERAGE_LABELS) as (keyof Coverage)[]) {
-    if (coverage[key] >= baseline[key]) continue;
-    out.push({
-      rule: "R7",
-      key,
-      message: `R7 coverage counter: ${COVERAGE_LABELS[key]} matches ${coverage[key]} files, below the baseline ${baseline[key]}; make the check cover the missing files again.`,
-    });
-  }
-  return out;
-}
-
 export interface RuleResult {
   rule: RuleId;
   baseline: number;
@@ -299,13 +331,14 @@ export interface RuleResult {
   stale: string[];
 }
 
-export function compare(rule: RuleId, violations: readonly Violation[], baselineKeys: readonly string[]): RuleResult {
+/** `hard` violations are always new: no baseline entry can excuse them. */
+export function compare(rule: RuleId, violations: readonly Violation[], baselineKeys: readonly string[], hard: readonly Violation[] = []): RuleResult {
   const base = new Set(baselineKeys);
   const actual = new Set(violations.map((v) => v.key));
   return {
     rule,
     baseline: baselineKeys.length,
-    fresh: violations.filter((v) => !base.has(v.key)),
+    fresh: [...hard, ...violations.filter((v) => !base.has(v.key))],
     stale: baselineKeys.filter((k) => !actual.has(k)),
   };
 }
@@ -334,6 +367,7 @@ function staleLocation(rule: RuleId, key: string): string {
 /** The flat baseline keys of one list rule, matching Violation.key. */
 export function baselineKeys(baseline: Baseline, rule: Exclude<RuleId, "R7">): string[] {
   if (rule === "R4") return PLATFORM_KINDS.flatMap((kind) => baseline.R4[kind].map((file) => `${kind} ${file}`));
+  if (rule === "R5") return Object.keys(baseline.R5);
   if (rule === "R6") return baseline.R6.outside;
   return baseline[rule];
 }

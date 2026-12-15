@@ -12,6 +12,7 @@ import { z } from "zod";
 import {
   buildGraph,
   countLines,
+  isDocPath,
   isScannedSource,
   isTestPath,
   type Coverage,
@@ -22,6 +23,7 @@ import {
 import { layout } from "./layout.js";
 import {
   BaselineSchema,
+  COVERAGE_SLACK,
   baselineKeys,
   compare,
   problems,
@@ -29,7 +31,9 @@ import {
   r2Cycle,
   r3AppBoundary,
   r4PlatformAccess,
+  r5Growth,
   r5Size,
+  r6Caps,
   r6Documents,
   r7Coverage,
   r8ComputedImport,
@@ -105,7 +109,7 @@ function loadGraph(): Graph {
     .filter((p) => isScannedSource(p, layout) && !symlinks.includes(p))
     .map((path) => ({ path, text: readFileSync(posix.join(root, path), "utf8") }));
   const docs = tracked
-    .filter((p) => p.endsWith(".md"))
+    .filter(isDocPath)
     .map((path) => ({ path, lines: countLines(readFileSync(posix.join(root, path), "utf8")) }));
   const coverage: Coverage = {
     rootTsconfig: tsconfigFiles(layout.rootTsconfig, trackedSet),
@@ -124,26 +128,27 @@ function assertClean(result: RuleResult): void {
   if (found.length > 0) throw new Error(`${found.length} architecture problem(s):\n${found.join("\n")}`);
 }
 
-const listRules: [Exclude<RuleId, "R7">, () => Violation[]][] = [
-  ["R1", () => r1Door(graph, layout)],
-  ["R2", () => r2Cycle(graph, layout)],
-  ["R3", () => r3AppBoundary(graph, layout)],
-  ["R4", () => r4PlatformAccess(graph)],
-  ["R5", () => r5Size(graph)],
-  ["R6", () => r6Documents(graph, layout, baseline.R6.lines)],
-  ["R8", () => r8ComputedImport(graph)],
-  ["R9", () => r9TestImport(graph)],
-  ["R10", () => r10Layout(graph, layout)],
+/** Each list rule: its baselined violations, and the hard ones no baseline entry can excuse. */
+const listRules: [Exclude<RuleId, "R7">, () => Violation[], () => Violation[]][] = [
+  ["R1", () => r1Door(graph, layout), () => []],
+  ["R2", () => r2Cycle(graph, layout), () => []],
+  ["R3", () => r3AppBoundary(graph, layout), () => []],
+  ["R4", () => r4PlatformAccess(graph), () => []],
+  ["R5", () => r5Size(graph), () => r5Growth(graph, baseline.R5)],
+  ["R6", () => r6Documents(graph, layout), () => r6Caps(graph, layout, baseline.R6.lines)],
+  ["R8", () => r8ComputedImport(graph), () => []],
+  ["R9", () => r9TestImport(graph), () => []],
+  ["R10", () => r10Layout(graph, layout), () => []],
 ];
 
 describe("architecture", () => {
-  for (const [rule, run] of listRules) {
+  for (const [rule, run, hard] of listRules) {
     test(`${rule} holds against the shrink-only baseline`, () => {
-      assertClean(compare(rule, run(), baselineKeys(baseline, rule)));
+      assertClean(compare(rule, run(), baselineKeys(baseline, rule), hard()));
     });
   }
 
-  test("R7 coverage counts do not drop below the baseline", () => {
+  test(`R7 coverage counts stay between the baseline and ${COVERAGE_SLACK} above it`, () => {
     const c = graph.coverage;
     const b = baseline.R7;
     console.log(
@@ -159,7 +164,7 @@ describe("architecture", () => {
       ["R2", baseline.R2],
       ["R3", baseline.R3],
       ...Object.entries(baseline.R4).map(([kind, files]): [string, string[]] => [`R4["${kind}"]`, files]),
-      ["R5", baseline.R5],
+      ["R5", Object.keys(baseline.R5)],
       ["R6.outside", baseline.R6.outside],
       ["R6.lines", Object.keys(baseline.R6.lines)],
       ["R8", baseline.R8],

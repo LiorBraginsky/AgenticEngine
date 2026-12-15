@@ -127,6 +127,11 @@ export function isTestPath(path: string): boolean {
   return SOURCE_EXTENSIONS.some((ext) => path.endsWith(`.test${ext}`));
 }
 
+/** A document R6 governs: .md, .mdx or .markdown, in any letter case. */
+export function isDocPath(path: string): boolean {
+  return /\.(md|mdx|markdown)$/i.test(path);
+}
+
 /** A tracked source file the graph scans: under a source root, a source extension, not build output. */
 export function isScannedSource(path: string, layout: Layout): boolean {
   if (!layout.sourceRoots.some((root) => path.startsWith(`${root}/`))) return false;

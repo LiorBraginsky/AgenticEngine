@@ -608,19 +608,19 @@
       "packages/e2e/src/live/worker.ts"
     ]
   },
-  "R5": [
-    "apps/overlay/src/connectors/panel.ts",
-    "apps/overlay/src/main.ts",
-    "apps/overlay/src/widget.ts",
-    "packages/daemon/scripts/memory-demo-harness.ts",
-    "packages/daemon/src/connectors/manager.ts",
-    "packages/daemon/src/index.ts",
-    "packages/daemon/src/memory/history-page.ts",
-    "packages/daemon/src/memory/providers/smart-distiller-provider.ts",
-    "packages/daemon/src/memory/store.ts",
-    "packages/daemon/src/voice/turn-taker.ts",
-    "packages/daemon/src/voice/voice-session.ts"
-  ],
+  "R5": {
+    "apps/overlay/src/connectors/panel.ts": 617,
+    "apps/overlay/src/main.ts": 1085,
+    "apps/overlay/src/widget.ts": 634,
+    "packages/daemon/scripts/memory-demo-harness.ts": 1503,
+    "packages/daemon/src/connectors/manager.ts": 885,
+    "packages/daemon/src/index.ts": 900,
+    "packages/daemon/src/memory/history-page.ts": 606,
+    "packages/daemon/src/memory/providers/smart-distiller-provider.ts": 640,
+    "packages/daemon/src/memory/store.ts": 1748,
+    "packages/daemon/src/voice/turn-taker.ts": 721,
+    "packages/daemon/src/voice/voice-session.ts": 749
+  },
   "R6": {
     "outside": [],
     "lines": {

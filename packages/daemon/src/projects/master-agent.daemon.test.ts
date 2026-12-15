@@ -69,7 +69,7 @@ beforeAll(async () => {
   delete process.env.AGENTIC_VOICE;
   process.env.AGENTIC_CLAUDE_BIN = fakeClaudeBinary(dataDir);
   const { startDaemon } = await import("../index.js");
-  server = startDaemon(0, undefined, undefined, null, { brainModel });
+  server = startDaemon(0, undefined, undefined, null, { brainModel, externalAgents: true }); // off by default
   PORT = server.port!;
   token = new TokenStore(dataDir).token();
 });

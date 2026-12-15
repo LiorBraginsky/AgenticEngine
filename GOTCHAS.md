@@ -50,7 +50,7 @@ item takes the next free number, and a removed number is never reused.
 34. The input panel keeps old text across opens. Clear it on a new session (the timer half, #33, is fixed).
 
 ## Resolved (kept because code comments cite them)
-31. The Origin header is spoofable, so a local non-browser client could reach the Engine. Fixed: per-install token on the WebSocket and `/memory/*` writes (ADR-0013).
+31. The Origin header is spoofable, so a local non-browser client could reach the Engine. Fixed: per-install token on the WebSocket and on `/memory/*` reads and writes (ADR-0013).
 33. A stale hide timer closed a freshly reopened input. Fixed: the timer is scoped to its session (`apps/overlay/src/main.ts`).
 44. The text widget did not resize to its content. Fixed: the window auto-resizes to content height.
 46. `onnxruntime-node` crashes under Bun on macOS arm64. Use `onnxruntime-web` WASM directly; `onnxruntime-node` must stay out of the dependency tree.

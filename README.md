@@ -23,7 +23,7 @@ that really forgets). Voice, the daily loop, MCP Apps widgets and installable pa
 | `packages/daemon` | The Engine (Bun, TypeScript): WebSocket + HTTP on `127.0.0.1:7777`, providers, memory, secrets |
 | `packages/protocol` | Zod schemas for the host ↔ Engine protocol |
 | `apps/overlay` | The Mac host (Tauri 2): input panel, widgets, Memory window, tray |
-| `orchestration/` | Product docs, ADRs and the development process |
+| `orchestration/` | Architecture decision records (ADRs) |
 
 ## Quick start (macOS)
 

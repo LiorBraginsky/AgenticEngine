@@ -38,8 +38,7 @@ Close stdin (Ctrl-D) to exit.
 
 ## Protocol
 
-The contract is in `orchestration/docs/specs/voice-in-app-v1.md` ("Wire: daemon ↔ worker").
-In short, every request has an `id`; audio is base64 PCM16 LE mono (16 kHz in, 24 kHz out).
+Every request has an `id`; audio is base64 PCM16 LE mono (16 kHz in, 24 kHz out).
 
 | Request | Reply |
 | --- | --- |

@@ -24,6 +24,11 @@ bun run lint:strict && bun run typecheck && bun run --cwd apps/overlay typecheck
 a fake model (`--quick` skips lint and tests, `--no-app` smokes the daemon from source). It never
 touches `~/.agentic-engine`.
 
+`bun run test:live` (macOS only) runs the live suite: real voice models, the real brain (your
+Keychain key) and the real overlay in Chromium, with phrases a macOS voice speaks in place of the
+microphone. It uses a temp data dir and its own port, only reads `~/.agentic-engine`, makes a few
+real model calls (a few cents at most) and exits 0 when all pass.
+
 ## Run in development
 
 ```bash

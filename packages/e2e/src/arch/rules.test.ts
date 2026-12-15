@@ -85,7 +85,7 @@ describe("scanned set", () => {
 
   test("the real layout scans packages, apps, scripts, test-setup and source files directly in the repo root", () => {
     const scanned = [
-      "packages/daemon/src/main.ts",
+      "packages/voice-wire/src/main.ts",
       "apps/overlay/src/main.tsx",
       "scripts/smoke/daemon-smoke.ts",
       "test-setup/dom-preload.ts",

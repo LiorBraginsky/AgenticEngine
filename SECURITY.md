@@ -11,8 +11,9 @@ Please report it privately through GitHub's private vulnerability reporting on t
 - A per-install token is created at first start (`auth-token` in the data dir, `~/.agentic-engine` by default). The main and
   voice WebSockets need it and an Origin on the allowlist. The settings, connectors, rituals and
   speak-first HTTP routes check the Host header, the token and the Origin allowlist.
-- Exceptions: memory read routes (`/memory/*`) are open to local processes behind a Host check
-  (writes need the token; CORS answers only allowlisted origins), and the connector OAuth
+- The memory routes (`/memory/*`) check the Host header and the token on reads and writes; their
+  CORS headers answer only allowlisted origins. `/history.html` is a static page served behind the
+  Host check alone and shows data only after the token is entered in the page. The connector OAuth
   callback is checked by its sign-in state instead of the token.
 - API keys and sign-in records live in the macOS Keychain (service `agentic-engine`), never in
   files; daemon log lines pass through a redactor before they are written.

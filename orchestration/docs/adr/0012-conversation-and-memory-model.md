@@ -2,7 +2,7 @@
 status: accepted
 date: 2026-06-04
 last-revised: 2026-12-08
-deciders: [lior]
+deciders: [owner]
 tags: [adr, memory, threads, transparency]
 ---
 

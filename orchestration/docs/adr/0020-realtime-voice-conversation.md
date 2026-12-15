@@ -1,7 +1,7 @@
 ---
 status: accepted
 date: 2026-12-08
-deciders: [lior]
+deciders: [owner]
 supersedes: [0006, 0007, 0009]
 tags: [adr, voice, ux, latency, privacy]
 ---
@@ -10,7 +10,7 @@ tags: [adr, voice, ux, latency, privacy]
 
 ## Status
 
-`accepted` for the interaction model and the architecture pattern (Lior, 2026-12-07/08: natural
+`accepted` for the interaction model and the architecture pattern (the owner, 2026-12-07/08: natural
 voice conversation is the core; push-to-talk and turn-by-turn text are no longer interesting).
 The **vendor** of the realtime voice model is **not chosen**: it is decided by the voice spike
 (roadmap Phase 1). The spike's result and proposed choices are under "Phase 1 spike result" below. Replaces ADR-0006 (dual hotkey, hotkey per turn), ADR-0007 (push-to-talk,
@@ -41,7 +41,7 @@ run locally, but are slower and less natural.
    - **Cloud realtime:** a speech-to-speech model for the most natural conversation, metered in
      minutes (paid tier, a daily allowance, or bring-your-own-key).
    The rest of the Engine cannot tell which tier is active. **Which tier the free plan uses is
-   decided after the Phase 1 spike** from measured quality and cost (Lior, 2026-12-08).
+   decided after the Phase 1 spike** from measured quality and cost (the owner, 2026-12-08).
 4. **Text is a fallback, not a mode.** The user can type into the same session (quiet places);
    it is the same turn underneath. Spoken replies are short; detail goes to a card/widget.
    Captions of the conversation are available and are the source for the conversation history.
@@ -57,10 +57,10 @@ run locally, but are slower and less natural.
    state (`listening` / `thinking` / `speaking` / `idle`), partial captions, barge-in/cancel of
    the current reply, and session resume.
 
-## Phase 1 spike result (proposed, awaiting Lior's acceptance)
+## Phase 1 spike result (proposed, awaiting the owner's acceptance)
 
-Measured in the voice spike (branch `spike/voice-stack`, PR #136, never merged) on Lior's Mac
-(M1 Pro), 2026-12-09. Latency is end of speech to first audio. Live numbers come from Lior's own
+Measured in the voice spike (branch `spike/voice-stack`, PR #136, never merged) on the owner's Mac
+(M1 Pro), 2026-12-09. Latency is end of speech to first audio. Live numbers come from the owner's own
 voice in the bench's script mode; the full report holds every run.
 
 | Language | Live latency | Live recognition errors (plain phrases) |
@@ -74,10 +74,10 @@ with echo cancellation on; the Tauri/WKWebView echo test is still open.
 
 Proposed decisions:
 
-1. **The free plan uses the local tier.** Lior chose local first and no paid realtime
+1. **The free plan uses the local tier.** The owner chose local first and no paid realtime
    subscriptions (2026-12-09), so the cloud tier was not measured and stays an optional paid tier
    for later.
-2. **One default model per stage, others downloadable in settings** (Lior, 2026-12-09: "one
+2. **One default model per stage, others downloadable in settings** (the owner, 2026-12-09: "one
    good model", with a model picker like SuperWhisper):
    - voice detection: Silero VAD; end of turn: Smart Turn v3 at 0.9, waiting 0.8-1.2 s of silence
      when it is unsure, and joining a turn the user continues within 2.5 s;
@@ -87,7 +87,7 @@ Proposed decisions:
    - brain: Claude through `ask_engine` (Sonnet 5.5, low effort); Haiku 5.5 was faster but worse in
      Ukrainian.
 3. **Text-to-speech keeps a fast voice per language** (HolosTTS uk, Kokoro en, Qwen3-TTS ru), behind
-   one voice setting. One multilingual voice (OmniVoice) was tested: Lior did not like it and it
+   one voice setting. One multilingual voice (OmniVoice) was tested: the owner did not like it and it
    added about 1 s. The shipped Ukrainian voice must be one we have the rights to.
 4. **One assistant character in every language**: same register, same address form, same
    behaviour; the reply language is fixed per session while the input language is never locked
@@ -113,7 +113,7 @@ Open: Russian quality, Smart Turn cutting mixed-language phrases, the WKWebView 
   "nothing leaves the device" posture of [[0017-embedding-provider-plane-and-egress-posture]].
 
 ## Alternatives considered
-- **Push-to-talk with text answers** (old ADR-0007): cheap, but not a companion. Rejected by Lior.
+- **Push-to-talk with text answers** (old ADR-0007): cheap, but not a companion. Rejected by the owner.
 - **Cloud speech-to-speech only:** best quality, but ~$20+/user/month kills a free tier.
 - **Local cascaded only:** free, but less natural; kept as one of the two tiers.
 

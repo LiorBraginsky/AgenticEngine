@@ -2,7 +2,7 @@
 status: accepted
 date: 2026-06-06
 last-revised: 2026-12-08
-deciders: [lior]
+deciders: [owner]
 tags: [adr, security, transport, memory, http, auth]
 ---
 
@@ -10,7 +10,7 @@ tags: [adr, security, transport, memory, http, auth]
 
 ## Status
 
-`accepted` (Lior, 2026-06-10). The staged plan (writes gated first, reads later) is complete:
+`accepted` (the owner, 2026-06-10). The staged plan (writes gated first, reads later) is complete:
 since the security-hardening pass, **reads and writes both require the per-install token**.
 Revised 2026-12-08 to describe the current state only.
 

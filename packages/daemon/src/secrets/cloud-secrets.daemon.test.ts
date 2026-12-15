@@ -19,18 +19,22 @@
  * Keychain is unavailable in headless CI environments (no login session).
  *
  * ─── Production classifier is under test ─────────────────────────────────
- * resolveAnthropicKey is called WITHOUT a keychainGet override — it runs the
- * PRODUCTION keychainGetMacOS classifier against real /usr/bin/security output.
+ * resolveAnthropicKey is handed the PRODUCTION keychainGetMacOS (under bun test the
+ * default is the in-memory fake) — it runs the production classifier against real
+ * /usr/bin/security output. The file opts in to the bun test Keychain guard for
+ * "agentic-engine-test" only (test-setup/keychain-guard.ts).
  * The service/account override seam (ResolveOpts.service/account) lets us target
  * the test namespace without touching the production pair.
  */
 import { describe, test, expect, afterEach } from "bun:test";
 import { _resetMemo } from "./cloud-secrets.js";
-import { resolveAnthropicKey } from "./cloud-secrets.js";
+import { keychainGetMacOS, resolveAnthropicKey } from "./cloud-secrets.js";
+import { allowTestKeychainService } from "../../../../test-setup/keychain-guard.js";
 
 // ── Test constants ─────────────────────────────────────────────────────────
 
 const TEST_SERVICE = "agentic-engine-test";
+allowTestKeychainService(TEST_SERVICE);
 const TEST_VALUE = "sk-ant-round-trip-test-value";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -133,9 +137,10 @@ describe("Keychain real-I/O round-trip via production classifier (agentic-engine
     }
 
     // ── Write succeeded — resolve via the PRODUCTION classifier ──────────────
-    // NO keychainGet override — production keychainGetMacOS runs against real
-    // /usr/bin/security output. service/account override targets the test namespace.
+    // Production keychainGetMacOS runs against real /usr/bin/security output.
+    // service/account override targets the test namespace.
     const result = resolveAnthropicKey({
+      keychainGet: keychainGetMacOS,
       service: TEST_SERVICE,
       account: testAccount,
     });
@@ -181,6 +186,7 @@ describe("Keychain real-I/O round-trip via production classifier (agentic-engine
     // Resolve should report missing — exercises the production classifier against
     // a real "SecKeychainSearchCopyNext: The specified item could not be found" stderr.
     const result = resolveAnthropicKey({
+      keychainGet: keychainGetMacOS,
       service: TEST_SERVICE,
       account: testAccount,
     });

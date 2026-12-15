@@ -389,6 +389,24 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       // review FIX 4: tool-capable turns get a larger budget (1024 vs 512) because
       // tool-call JSON shares it with the reply text.
       const tapText = hooks?.onReplyText;
+      // voice continuation gate (AdvanceHooks.turnKept): asked once, before the first effect.
+      let keptOnce: Promise<boolean> | undefined;
+      const kept = (): Promise<boolean> =>
+        (keptOnce ??= hooks?.turnKept ? hooks.turnKept().catch(() => true) : Promise.resolve(true));
+      // The user went on talking: this half of the turn ends with no effect and stores nothing
+      // (the merged turn carries the user's words). "cancelled" shows no card.
+      const takenBack = (): ProviderResult => {
+        connectorTurn?.abandon();
+        return {
+          ok: true,
+          nextState: { phase: "done", session_id, messages: priorMessages },
+          outbound: withoutEarlyAck([
+            { type: "session_ack", session_id, client_session_id },
+            { type: "session_end", session_id, reason: "cancelled" },
+          ]),
+          modelCalls,
+        };
+      };
       try {
         for (;;) {
           modelCalls++;
@@ -430,6 +448,11 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             break;
           }
 
+          // A read (memory_search) has no effect; anything else waits until the turn is final.
+          if (res.toolCalls.some((tu) => tu.name !== "memory_search") && !(await kept())) {
+            tapText?.({ type: "done" });
+            return takenBack();
+          }
           convo.push({ role: "assistant", content: res.text, toolCalls: res.toolCalls });
           // Connector calls of this round start together (independent servers; dispatch() counts
           // its cap synchronously, in call order, and never throws). Memory calls stay a
@@ -510,6 +533,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         return fail("provider unavailable");
       }
       tapText?.({ type: "done" });
+      if (!(await kept())) return takenBack();
 
       // The "used memory" mark is for the daemon: it never reaches the user or the stored thread.
       const marked = takeMemoryMarks(replyText, facts.length);

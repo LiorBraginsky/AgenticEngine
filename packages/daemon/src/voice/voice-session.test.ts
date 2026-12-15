@@ -196,6 +196,50 @@ describe("VoiceSession", () => {
   });
 });
 
+describe("VoiceSession — continuation gate (a pause inside a phrase)", () => {
+  test("the user goes on while the half's reply speaks: it stops, the turn is taken back, its brain hears false", async () => {
+    const t = setup();
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    t.mic(9000, 16);
+    t.mic(0, 10);
+    await t.flush();
+    const id = (t.out.find((m) => m.type === "user_turn") as { turn_id: string }).turn_id;
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: id, client_session_id: "half" }));
+    const fate = t.session.gate.kept("half");
+    expect(fate).toBeDefined();
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "What should I remind you about?" }));
+    await t.flush();
+    t.worker.chunk(24000 * 2);
+    expect(t.out).toContainEqual({ type: "voice_state", state: "speaking" });
+    t.mic(9000, 16); // 0.51 s: past the echo guard, well inside the window
+    await t.flush();
+    expect(await fate).toBe(false);
+    expect(t.out).toContainEqual({ type: "turn_retracted", turn_id: id });
+    expect(t.out).toContainEqual({ type: "barge_in" });
+    expect(t.worker.ttsCancelled).toBe(1);
+    t.mic(0, 40);
+    await t.flush();
+    const turns = t.out.filter((m) => m.type === "user_turn");
+    expect(turns).toHaveLength(2); // the whole phrase, answered once
+  });
+
+  test("a brain session no spoken turn is linked to (typed) is not gated; a waiting one may act when voice stops", async () => {
+    const t = setup();
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    expect(t.session.gate.kept("typed")).toBeUndefined();
+    t.mic(9000, 16);
+    t.mic(0, 10);
+    await t.flush();
+    const id = (t.out.find((m) => m.type === "user_turn") as { turn_id: string }).turn_id;
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: id, client_session_id: "c1" }));
+    const fate = t.session.gate.kept("c1");
+    t.session.close();
+    expect(await fate).toBe(true);
+  });
+});
+
 describe("VoiceSession — reply language", () => {
   const spokenLang = async (overlay: string, setting: VoiceSettings["replyLang"]) => {
     const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, replyLang: setting });

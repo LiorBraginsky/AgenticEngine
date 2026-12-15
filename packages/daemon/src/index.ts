@@ -714,7 +714,7 @@ export function startDaemon(
           emitEarly: (env) => send(ws, env),
           ...(tapId && voiceHub.enabled ? { onReplyText: (ev: ReplyTextEvent) => replyTap.publish(tapId, ev) } : {}),
           ...(turnThreadId !== undefined && inbound.type === "session_start" ? { threadId: turnThreadId } : {}),
-          ...(tapId ? { clientSessionId: tapId } : {}),
+          ...(tapId ? { clientSessionId: tapId, ...(voiceHub.enabled ? { turnKept: () => voiceHub.turnKept(tapId) } : {}) } : {}),
         });
 
         // One entry per user turn (its first answer); a later step of the same turn (tool_result,

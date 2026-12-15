@@ -168,7 +168,7 @@ test("as soon as the turn is sent to the brain, turn_link tells the daemon which
   ]);
 });
 
-test("a turn retracted before it reached the brain sends no turn_link", async () => {
+test("a turn retracted before it reached the brain still sends turn_link: the daemon's continuation gate ends that brain turn without effects", async () => {
   let sent: ((cid: string) => void) | undefined;
   const t = setup({
     brain: (_text, onSent) => {
@@ -182,7 +182,10 @@ test("a turn retracted before it reached the brain sends no turn_link", async ()
   t.server({ type: "turn_retracted", turn_id: "t1" });
   sent?.("cid-1");
   await settle();
-  expect(t.fake.json().filter((m) => m?.type === "turn_link")).toEqual([]);
+  expect(t.fake.json().filter((m) => m?.type === "turn_link")).toEqual([
+    { type: "turn_link", turn_id: "t1", client_session_id: "cid-1" },
+  ]);
+  expect(t.speaks()).toEqual([]);
 });
 
 test("a brain turn with no text reply still closes the daemon turn with an empty speak", async () => {

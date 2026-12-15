@@ -490,8 +490,7 @@
       "packages/daemon/src/turn-trace.ts",
       "packages/e2e/src/harness.ts",
       "packages/e2e/src/live/audio.ts",
-      "packages/e2e/src/live/run.ts",
-      "scripts/smoke/daemon-smoke.ts"
+      "packages/e2e/src/live/run.ts"
     ],
     "node:child_process": [],
     "node:os": [
@@ -521,8 +520,7 @@
       "packages/daemon/src/settings/voice-models.ts",
       "packages/e2e/src/harness.ts",
       "packages/e2e/src/live/audio.ts",
-      "packages/e2e/src/live/run.ts",
-      "scripts/smoke/daemon-smoke.ts"
+      "packages/e2e/src/live/run.ts"
     ],
     "bun:sqlite": [
       "packages/daemon/scripts/fts5-unicode61-check.ts",
@@ -548,8 +546,7 @@
       "packages/e2e/src/harness.ts",
       "packages/e2e/src/live/audio.ts",
       "packages/e2e/src/live/run.ts",
-      "packages/e2e/src/live/worker.ts",
-      "scripts/smoke/daemon-smoke.ts"
+      "packages/e2e/src/live/worker.ts"
     ],
     "Bun.env": [
       "packages/daemon/scripts/keychain-prod-probe.ts",
@@ -583,8 +580,7 @@
       "packages/daemon/src/memory/memory-provider-selector.ts",
       "packages/e2e/src/harness.ts",
       "packages/e2e/src/live/run.ts",
-      "packages/e2e/src/live/worker.ts",
-      "scripts/smoke/daemon-smoke.ts"
+      "packages/e2e/src/live/worker.ts"
     ]
   },
   "R5": [
@@ -631,5 +627,7 @@
     "rootTsconfig": 369,
     "overlayTsconfig": 102,
     "tests": 248
-  }
+  },
+  "R9": [],
+  "R10": []
 }

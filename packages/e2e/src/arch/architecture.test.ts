@@ -9,7 +9,16 @@ import { existsSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
 import ts from "typescript";
 import { z } from "zod";
-import { buildGraph, countLines, type Coverage, type Graph, type SourceText, type WorkspacePackage } from "./graph.js";
+import {
+  buildGraph,
+  countLines,
+  isScannedSource,
+  isTestPath,
+  type Coverage,
+  type Graph,
+  type SourceText,
+  type WorkspacePackage,
+} from "./graph.js";
 import { layout } from "./layout.js";
 import {
   BaselineSchema,
@@ -23,6 +32,8 @@ import {
   r5Size,
   r6Documents,
   r7Coverage,
+  r9TestImport,
+  r10Layout,
   summaryLine,
   type RuleId,
   type RuleResult,
@@ -32,14 +43,22 @@ import {
 const root = posix.resolve(import.meta.dir, "../../../..");
 const BASELINE_PATH = posix.join(import.meta.dir, "baseline.json");
 
-function trackedFiles(): string[] {
-  const proc = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+const SYMLINK_MODE = "120000";
+
+/** Tracked paths that exist in the working tree, and tracked symlinks (git mode 120000). */
+function trackedFiles(): { tracked: string[]; symlinks: string[] } {
+  const proc = Bun.spawnSync(["git", "ls-files", "-s", "-z"], { cwd: root, stdout: "pipe", stderr: "pipe" });
   if (proc.exitCode !== 0) throw new Error(`git ls-files failed: ${proc.stderr.toString()}`);
-  return proc.stdout
-    .toString()
-    .split("\0")
-    .filter((p) => p !== "" && existsSync(posix.join(root, p)))
-    .sort();
+  const tracked = new Set<string>();
+  const symlinks = new Set<string>();
+  for (const entry of proc.stdout.toString().split("\0")) {
+    const tab = entry.indexOf("\t");
+    if (tab === -1) continue;
+    const path = entry.slice(tab + 1);
+    if (entry.startsWith(`${SYMLINK_MODE} `)) symlinks.add(path);
+    if (existsSync(posix.join(root, path))) tracked.add(path);
+  }
+  return { tracked: [...tracked].sort(), symlinks: [...symlinks].sort() };
 }
 
 const PackageJsonSchema = z.object({
@@ -79,10 +98,10 @@ function tsconfigFiles(configPath: string, tracked: ReadonlySet<string>): number
 }
 
 function loadGraph(): Graph {
-  const tracked = trackedFiles();
+  const { tracked, symlinks } = trackedFiles();
   const trackedSet = new Set(tracked);
   const sources: SourceText[] = tracked
-    .filter((p) => p.endsWith(".ts"))
+    .filter((p) => isScannedSource(p, layout) && !symlinks.includes(p))
     .map((path) => ({ path, text: readFileSync(posix.join(root, path), "utf8") }));
   const docs = tracked
     .filter((p) => p.endsWith(".md"))
@@ -90,9 +109,9 @@ function loadGraph(): Graph {
   const coverage: Coverage = {
     rootTsconfig: tsconfigFiles(layout.rootTsconfig, trackedSet),
     overlayTsconfig: tsconfigFiles(layout.overlayTsconfig, trackedSet),
-    tests: tracked.filter((p) => p.endsWith(".test.ts") && layout.testRoots.some((r) => p.startsWith(`${r}/`))).length,
+    tests: tracked.filter((p) => isTestPath(p) && layout.testRoots.some((r) => p.startsWith(`${r}/`))).length,
   };
-  return buildGraph(sources, workspacePackages(tracked), docs, coverage);
+  return buildGraph(sources, workspacePackages(tracked), { docs, coverage, tracked, symlinks });
 }
 
 const graph = loadGraph();
@@ -111,6 +130,8 @@ const listRules: [Exclude<RuleId, "R7">, () => Violation[]][] = [
   ["R4", () => r4PlatformAccess(graph)],
   ["R5", () => r5Size(graph)],
   ["R6", () => r6Documents(graph, layout, baseline.R6.lines)],
+  ["R9", () => r9TestImport(graph)],
+  ["R10", () => r10Layout(graph, layout)],
 ];
 
 describe("architecture", () => {
@@ -139,6 +160,8 @@ describe("architecture", () => {
       ["R5", baseline.R5],
       ["R6.outside", baseline.R6.outside],
       ["R6.lines", Object.keys(baseline.R6.lines)],
+      ["R9", baseline.R9],
+      ["R10", baseline.R10],
     ];
     for (const [name, list] of lists) {
       const fixed = [...new Set(list)].sort();

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { PLATFORM_KINDS, type Coverage, type Graph, type PlatformKind } from "./graph.js";
 import type { Layout } from "./layout.js";
 
-export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7";
+export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R9" | "R10";
 
 export const RULE_NAMES: Record<RuleId, string> = {
   R1: "door",
@@ -16,6 +16,8 @@ export const RULE_NAMES: Record<RuleId, string> = {
   R5: "size",
   R6: "documents",
   R7: "coverage counter",
+  R9: "test import",
+  R10: "layout",
 };
 
 export const MAX_SOURCE_LINES = 600;
@@ -37,6 +39,8 @@ export const BaselineSchema = z.object({
   R5: sortedKeys,
   R6: z.object({ outside: sortedKeys, lines: z.record(z.string(), z.number().int().nonnegative()) }).strict(),
   R7: z.object({ rootTsconfig: z.number().int(), overlayTsconfig: z.number().int(), tests: z.number().int() }).strict(),
+  R9: sortedKeys,
+  R10: sortedKeys,
 }).strict();
 export type Baseline = z.infer<typeof BaselineSchema>;
 
@@ -109,23 +113,16 @@ export function r2Cycle(graph: Graph, layout: Layout): Violation[] {
 
 export function r3AppBoundary(graph: Graph, layout: Layout): Violation[] {
   const out: Violation[] = [];
-  const seen = new Set<string>();
-  for (const file of [...graph.files.values()].sort((x, y) => (x.path < y.path ? -1 : 1))) {
-    for (const imp of file.imports) {
-      if (!imp.relative || imp.target === null) continue;
-      const toDaemon = under(file.path, layout.overlayRoot) && under(imp.target, layout.daemonRoot);
-      const toOverlay = under(file.path, layout.daemonRoot) && under(imp.target, layout.overlayRoot);
-      if (!toDaemon && !toOverlay) continue;
-      const key = `${file.path} -> ${imp.target}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const other = toDaemon ? "daemon" : "overlay";
-      out.push({
-        rule: "R3",
-        key,
-        message: `R3 app boundary: ${file.path} imports ${other} source ${imp.target} by relative path; share it through a contracts package (${layout.contracts.join(", ")}) or the running process instead.`,
-      });
-    }
+  for (const [from, to] of edges(graph)) {
+    const toDaemon = under(from, layout.overlayApp) && under(to, layout.daemonPackage);
+    const toOverlay = under(from, layout.daemonPackage) && under(to, layout.overlayApp);
+    if (!toDaemon && !toOverlay) continue;
+    const other = toDaemon ? "daemon" : "overlay";
+    out.push({
+      rule: "R3",
+      key: `${from} -> ${to}`,
+      message: `R3 app boundary: ${from} imports ${other} file ${to}; share it through a contracts package (${layout.contracts.join(", ")}) or the running process instead.`,
+    });
   }
   return out;
 }
@@ -215,6 +212,49 @@ export function r6Documents(graph: Graph, layout: Layout, lineBaseline: Readonly
   return out.sort((x, y) => (x.key < y.key ? -1 : 1));
 }
 
+export function r9TestImport(graph: Graph): Violation[] {
+  const out: Violation[] = [];
+  for (const [from, to] of edges(graph)) {
+    if (graph.files.get(from)?.isTest !== false || graph.files.get(to)?.isTest !== true) continue;
+    out.push({
+      rule: "R9",
+      key: `${from} -> ${to}`,
+      message: `R9 test import: ${from} is not a test but imports the test file ${to}; move what it needs into a non-test file.`,
+    });
+  }
+  return out;
+}
+
+export function r10Layout(graph: Graph, layout: Layout): Violation[] {
+  const out: Violation[] = [];
+  const listed = new Set([...layout.domains, ...layout.nonDomains]);
+  const folders = new Set<string>();
+  for (const path of graph.tracked) {
+    if (!under(path, layout.daemonRoot)) continue;
+    const rest = path.slice(layout.daemonRoot.length + 1);
+    const slash = rest.indexOf("/");
+    if (slash !== -1) folders.add(rest.slice(0, slash));
+  }
+  for (const folder of [...folders].sort()) {
+    if (listed.has(folder)) continue;
+    const path = `${layout.daemonRoot}/${folder}`;
+    out.push({
+      rule: "R10",
+      key: `folder ${path}`,
+      message: `R10 layout: ${path} is not listed in packages/e2e/src/arch/layout.ts; add "${folder}" to domains or to nonDomains there.`,
+    });
+  }
+  for (const path of [...graph.symlinks].sort()) {
+    if (!layout.sourceRoots.some((root) => under(path, root))) continue;
+    out.push({
+      rule: "R10",
+      key: `symlink ${path}`,
+      message: `R10 layout: ${path} is a tracked symlink, which the architecture test cannot follow; replace it with the real file or folder.`,
+    });
+  }
+  return out;
+}
+
 const COVERAGE_LABELS: Record<keyof Coverage, string> = {
   rootTsconfig: "root tsconfig include",
   overlayTsconfig: "overlay tsconfig include",
@@ -276,7 +316,7 @@ function staleLocation(rule: RuleId, key: string): string {
 }
 
 /** The flat baseline keys of one list rule, matching Violation.key. */
-export function baselineKeys(baseline: Baseline, rule: "R1" | "R2" | "R3" | "R4" | "R5" | "R6"): string[] {
+export function baselineKeys(baseline: Baseline, rule: Exclude<RuleId, "R7">): string[] {
   if (rule === "R4") return PLATFORM_KINDS.flatMap((kind) => baseline.R4[kind].map((file) => `${kind} ${file}`));
   if (rule === "R6") return baseline.R6.outside;
   return baseline[rule];

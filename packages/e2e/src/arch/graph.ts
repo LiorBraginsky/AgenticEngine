@@ -1,10 +1,22 @@
 /**
- * Import graph of the repo's tracked .ts files, built with the TypeScript compiler API. Pure: the
- * caller reads the files (the architecture test does), this module only parses text. Relative
+ * Import graph of the repo's tracked source files, built with the TypeScript compiler API. Pure:
+ * the caller reads the files (the architecture test does), this module only parses text. Relative
  * imports and workspace package imports are resolved to repo-relative file paths.
  */
 import { posix } from "node:path";
 import ts from "typescript";
+import type { Layout } from "./layout.js";
+
+/** Source file extensions the graph scans and import resolution tries. TypeScript first. */
+export const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".jsx"] as const;
+
+/** An import written with a JS extension may name the TypeScript file it is compiled from. */
+const COMPILED_FROM: Readonly<Record<string, readonly string[]>> = {
+  ".js": [".ts", ".tsx"],
+  ".jsx": [".tsx"],
+  ".mjs": [".mts"],
+  ".cjs": [".cts"],
+};
 
 export const PLATFORM_KINDS = [
   "node:fs",
@@ -22,9 +34,7 @@ const PLATFORM_MODULES: readonly PlatformKind[] = ["node:fs", "node:child_proces
 
 export interface ImportEdge {
   specifier: string;
-  /** The specifier starts with "./" or "../". */
-  relative: boolean;
-  /** Repo-relative path of the imported tracked .ts file, or null (external or unresolved). */
+  /** Repo-relative path of the imported tracked source file, or null (external or unresolved). */
   target: string | null;
 }
 
@@ -51,6 +61,18 @@ export interface Graph {
   files: Map<string, FileNode>;
   docs: Doc[];
   coverage: Coverage;
+  /** Every tracked path (R10 reads the folders from it). */
+  tracked: string[];
+  /** Tracked symlinks (R10). */
+  symlinks: string[];
+}
+
+/** What the graph holds besides the import graph; each part defaults to empty. */
+export interface GraphExtras {
+  docs?: readonly Doc[];
+  coverage?: Coverage;
+  tracked?: readonly string[];
+  symlinks?: readonly string[];
 }
 
 export interface SourceText {
@@ -71,23 +93,25 @@ export function countLines(text: string): number {
   return text.endsWith("\n") ? parts - 1 : parts;
 }
 
+/** A test file: `*.test.*` with a source extension. */
 export function isTestPath(path: string): boolean {
-  return path.endsWith(".test.ts");
+  return SOURCE_EXTENSIONS.some((ext) => path.endsWith(`.test${ext}`));
 }
 
-export function buildGraph(
-  sources: readonly SourceText[],
-  packages: readonly WorkspacePackage[],
-  docs: readonly Doc[] = [],
-  coverage: Coverage = { rootTsconfig: 0, overlayTsconfig: 0, tests: 0 },
-): Graph {
+/** A tracked source file the graph scans: under a source root, a source extension, not build output. */
+export function isScannedSource(path: string, layout: Layout): boolean {
+  if (!layout.sourceRoots.some((root) => path.startsWith(`${root}/`))) return false;
+  if (!SOURCE_EXTENSIONS.some((ext) => path.endsWith(ext))) return false;
+  return !layout.generatedDirs.some((dir) => `/${path}`.includes(`/${dir}/`));
+}
+
+export function buildGraph(sources: readonly SourceText[], packages: readonly WorkspacePackage[], extras: GraphExtras = {}): Graph {
   const known = new Set(sources.map((s) => s.path));
   const files = new Map<string, FileNode>();
   for (const source of sources) {
     const { specifiers, platform } = scan(source);
     const imports = specifiers.map((specifier): ImportEdge => ({
       specifier,
-      relative: specifier.startsWith("./") || specifier.startsWith("../"),
       target: resolve(source.path, specifier, known, packages),
     }));
     for (const specifier of specifiers) {
@@ -103,11 +127,24 @@ export function buildGraph(
       platform: PLATFORM_KINDS.filter((k) => platform.has(k)),
     });
   }
-  return { files, docs: [...docs], coverage };
+  return {
+    files,
+    docs: [...(extras.docs ?? [])],
+    coverage: extras.coverage ?? { rootTsconfig: 0, overlayTsconfig: 0, tests: 0 },
+    tracked: [...(extras.tracked ?? [])],
+    symlinks: [...(extras.symlinks ?? [])],
+  };
+}
+
+function scriptKind(path: string): ts.ScriptKind {
+  if (path.endsWith(".tsx")) return ts.ScriptKind.TSX;
+  if (path.endsWith(".jsx")) return ts.ScriptKind.JSX;
+  if (path.endsWith(".js") || path.endsWith(".mjs") || path.endsWith(".cjs")) return ts.ScriptKind.JS;
+  return ts.ScriptKind.TS;
 }
 
 function scan(source: SourceText): { specifiers: string[]; platform: Set<PlatformKind> } {
-  const sf = ts.createSourceFile(source.path, source.text, ts.ScriptTarget.ESNext, false, ts.ScriptKind.TS);
+  const sf = ts.createSourceFile(source.path, source.text, ts.ScriptTarget.ESNext, true, scriptKind(source.path));
   const specifiers: string[] = [];
   const platform = new Set<PlatformKind>();
   const visit = (node: ts.Node): void => {
@@ -136,12 +173,14 @@ function scan(source: SourceText): { specifiers: string[]; platform: Set<Platfor
   return { specifiers, platform };
 }
 
+function isRelative(specifier: string): boolean {
+  return specifier === "." || specifier === ".." || specifier.startsWith("./") || specifier.startsWith("../");
+}
+
 function resolve(from: string, specifier: string, known: ReadonlySet<string>, packages: readonly WorkspacePackage[]): string | null {
-  if (specifier.startsWith("./") || specifier.startsWith("../")) {
-    return resolvePath(posix.join(posix.dirname(from), specifier), known);
-  }
+  if (isRelative(specifier)) return resolvePath(posix.join(posix.dirname(from), specifier), known);
   for (const pkg of packages) {
-    if (specifier === pkg.name) return pkg.entry !== null && known.has(pkg.entry) ? pkg.entry : null;
+    if (specifier === pkg.name) return resolvePath(pkg.entry ?? pkg.dir, known);
     if (specifier.startsWith(`${pkg.name}/`)) {
       return resolvePath(posix.join(pkg.dir, specifier.slice(pkg.name.length + 1)), known);
     }
@@ -149,8 +188,15 @@ function resolve(from: string, specifier: string, known: ReadonlySet<string>, pa
   return null;
 }
 
+/** The file itself, its TypeScript source, the path plus an extension, or the folder's index file. */
 function resolvePath(base: string, known: ReadonlySet<string>): string | null {
-  const stem = base.endsWith(".js") ? base.slice(0, -3) : base;
-  const candidates = [base, `${stem}.ts`, `${stem}.tsx`, `${base}.ts`, `${base}/index.ts`];
+  const ext = posix.extname(base);
+  const stem = base.slice(0, base.length - ext.length);
+  const candidates = [
+    base,
+    ...(COMPILED_FROM[ext] ?? []).map((e) => `${stem}${e}`),
+    ...SOURCE_EXTENSIONS.map((e) => `${base}${e}`),
+    ...SOURCE_EXTENSIONS.map((e) => `${base}/index${e}`),
+  ];
   return candidates.find((c) => known.has(c)) ?? null;
 }

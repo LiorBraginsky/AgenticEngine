@@ -1,8 +1,7 @@
 # AgenticEngine Mac host (overlay)
 
 The Mac host for AgenticEngine (Tauri v2). Today: a global hotkey opens a text input panel; the
-Engine's answer renders in a widget window; the tray opens the Memory window. The target shape
-(voice, presence, MCP Apps widgets, settings) is in `orchestration/docs/architecture.md` §3.9.
+Engine's answer renders in a widget window; the tray opens the Memory window.
 
 ## Prerequisites
 
@@ -33,7 +32,7 @@ bun run build:app
 ```
 The `.app` lands in `src-tauri/target/release/bundle/macos/`. It bundles the Engine as a sidecar
 (`Contents/MacOS/agentic-daemon`), starts it on launch and stops it on quit; see
-`src-tauri/src/sidecar.rs` and `orchestration/docs/dev-runbook.md` ("Build the Mac app").
+`src-tauri/src/sidecar.rs` and `RUNNING.md` ("Build the Mac app") at the repo root.
 A plain `bun run tauri build` still works and makes an `.app` without the Engine.
 
 ## macOS Accessibility permission (required for the global hotkey)

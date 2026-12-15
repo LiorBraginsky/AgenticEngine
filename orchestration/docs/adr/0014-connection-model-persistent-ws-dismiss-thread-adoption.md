@@ -2,7 +2,7 @@
 status: accepted
 date: 2026-06-10
 last-revised: 2026-12-08
-deciders: [lior]
+deciders: [owner]
 tags: [adr, connection, websocket, threads]
 ---
 
@@ -10,7 +10,7 @@ tags: [adr, connection, websocket, threads]
 
 ## Status
 
-`accepted` (Lior, 2026-06-12), implemented. Revised 2026-12-08 to the current state. Session
+`accepted` (the owner, 2026-06-12), implemented. Revised 2026-12-08 to the current state. Session
 **resume after a dropped connection** (needed for mobile and for long voice sessions) is added by
 [[0018-portable-engine-core]] and will change decision 2 when it is built.
 

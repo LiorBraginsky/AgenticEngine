@@ -1,7 +1,7 @@
 ---
 status: accepted
 date: 2026-12-08
-deciders: [lior]
+deciders: [owner]
 supersedes: [0005, 0008]
 amends: [0002]
 tags: [adr, widgets, mcp, integrations, protocol]
@@ -11,7 +11,7 @@ tags: [adr, widgets, mcp, integrations, protocol]
 
 ## Status
 
-`accepted` (Lior, 2026-12-08: "migrate the widget protocol to MCP Apps now"; "any SaaS plugs in as
+`accepted` (the owner, 2026-12-08: "migrate the widget protocol to MCP Apps now"; "any SaaS plugs in as
 a widget"). Replaces ADR-0005 (our own closed set of UI primitives) and ADR-0008 (npm plugin
 packages + custom manifest). Keeps the core idea of [[0002-ui-as-tool-calls]]: a widget is a
 tool call.
@@ -64,7 +64,7 @@ nobody's existing integration works with us.
 
 ## Alternatives considered
 - **Keep our closed primitive set** (old ADR-0005): fully native look, but zero ecosystem.
-- **Decide now, migrate later** (council advice): rejected by Lior; waiting only grows the amount
+- **Decide now, migrate later** (council advice): rejected by the owner; waiting only grows the amount
   of code on the old format.
 
 ## Related

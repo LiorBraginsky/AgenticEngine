@@ -1,7 +1,7 @@
 ---
 status: accepted
 date: 2026-12-08
-deciders: [lior]
+deciders: [owner]
 tags: [adr, presence, character, ux]
 ---
 
@@ -9,7 +9,7 @@ tags: [adr, presence, character, ux]
 
 ## Status
 
-`accepted` (Lior, 2026-12-08: 3-4 preset characters + orb, all hideable, voice-only is fine, no
+`accepted` (the owner, 2026-12-08: 3-4 preset characters + orb, all hideable, voice-only is fine, no
 avatar editor at the start).
 
 ## Context
@@ -38,16 +38,16 @@ minimal look or nothing at all. An avatar editor is months of work before we kno
 ## Related
 [[../vision]] §6 · [[0022-proactivity-permission-ladder]]
 
-## Amendment 2026-12-10 (Lior, live test)
+## Amendment 2026-12-10 (the owner, live test)
 
 The look changes only in Settings (Appearance → Presence) or in onboarding. There is no
-look-switch hotkey (the palette's ⌘. and its "Change look" command were removed): Lior found a
+look-switch hotkey (the palette's ⌘. and its "Change look" command were removed): the owner found a
 global look toggle too easy to hit by accident. "Switchable at any moment" now means "from
 Settings, applied at once, no restart".
 
-## Amendment 2026-12-11 (Lior)
+## Amendment 2026-12-11 (the owner)
 
 Characters are paused: Ember and Bit are removed. The looks are the orb and voice only (no avatar,
 no mic glyph). A stored "character" look shows as the orb (the Engine schema still accepts the
 value, so old settings files parse). New characters come later, from a better generator.
-The orb is drawn by a WebGL shader over the CSS orb, which stays as the fallback (Lior, 2026-12-11).
+The orb is drawn by a WebGL shader over the CSS orb, which stays as the fallback (the owner, 2026-12-11).

@@ -1,7 +1,7 @@
 ---
 status: accepted
 date: 2026-12-08
-deciders: [lior]
+deciders: [owner]
 tags: [adr, proactivity, policy, scheduler, privacy, trust]
 ---
 
@@ -9,7 +9,7 @@ tags: [adr, proactivity, policy, scheduler, privacy, trust]
 
 ## Status
 
-`accepted` (Lior, 2026-12-07/08: the agent speaks first only with permission; no camera; never
+`accepted` (the owner, 2026-12-07/08: the agent speaks first only with permission; no camera; never
 during calls or Focus; daily loop = user-defined rituals (close → prep → return) plus anytime
 errands; 2026-12-09: rituals happen whenever the user wants, evening, morning or several times a
 day).

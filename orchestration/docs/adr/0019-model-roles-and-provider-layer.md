@@ -1,7 +1,7 @@
 ---
 status: accepted
 date: 2026-12-08
-deciders: [lior]
+deciders: [owner]
 supersedes: [0010, 0011]
 tags: [adr, llm, providers, cost, auth]
 ---
@@ -10,7 +10,7 @@ tags: [adr, llm, providers, cost, auth]
 
 ## Status
 
-`accepted` (Lior, 2026-12-07: "plug in any model: local, OpenAI, Anthropic, Chinese"; Haiku 4.5 →
+`accepted` (the owner, 2026-12-07: "plug in any model: local, OpenAI, Anthropic, Chinese"; Haiku 4.5 →
 5.5 approved). Replaces ADR-0010 (single `AgentProvider.advance()` port) and ADR-0011 (Anthropic
 API key as the only auth). How the hosted tier is billed is still open (see §5).
 
@@ -43,7 +43,7 @@ vendors as prices and quality move every few months.
    prompt caching?" No code may branch on a provider id (removes `id === "anthropic-api"`).
 4. **Keys per provider** in the host's secure store (Keychain on Mac), entered through the
    settings screen. Never in files, logs, config, or the repo. `.env` stays dev-only.
-5. **Who pays for inference** (open, Lior to decide): bring-your-own-key for the beta is the
+5. **Who pays for inference** (open, the owner to decide): bring-your-own-key for the beta is the
    working assumption; a hosted proxy with Free and Pro tiers comes later. Whatever is chosen, the
    core does not care: a hosted proxy is just another provider endpoint.
 6. **Cost guardrails are part of the design:**
@@ -54,7 +54,7 @@ vendors as prices and quality move every few months.
      user per day is measurable from day one.
    - A per-user budget cap per role can be configured; when it is hit the Engine degrades to a
      cheaper role mapping instead of failing.
-7. **Three ways to connect, the user chooses** (amended 2026-12-09, Lior: "the choice stays with
+7. **Three ways to connect, the user chooses** (amended 2026-12-09, the owner: "the choice stays with
    the user; we test every option"):
    - **API key** of any provider, kept in the host's secure store.
    - **Local model** (Ollama, LM Studio, other OpenAI-compatible local servers), no key.

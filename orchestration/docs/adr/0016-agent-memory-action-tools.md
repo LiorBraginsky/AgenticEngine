@@ -2,7 +2,7 @@
 status: accepted
 date: 2026-07-10
 last-revised: 2026-12-08
-deciders: [lior]
+deciders: [owner]
 tags: [adr, memory, agent-tools, security]
 ---
 
@@ -10,7 +10,7 @@ tags: [adr, memory, agent-tools, security]
 
 ## Status
 
-`accepted` (Lior, 2026-07-10), implemented, including the `memory_search` read tool
+`accepted` (the owner, 2026-07-10), implemented, including the `memory_search` read tool
 (2026-07-13). Revised 2026-12-08 to the current state. The general tool host is now
 [[0021-widgets-are-mcp-apps]]; this ADR keeps the memory-specific guardrails, which apply
 whatever mechanism exposes the tools.

@@ -2,7 +2,7 @@
 status: accepted
 date: 2026-07-13
 last-revised: 2026-12-08
-deciders: [lior]
+deciders: [owner]
 tags: [adr, memory, embeddings, privacy, egress]
 ---
 
@@ -10,7 +10,7 @@ tags: [adr, memory, embeddings, privacy, egress]
 
 ## Status
 
-`accepted` (Lior, 2026-07-14), implemented. Revised 2026-12-08: the embedding plane is now the
+`accepted` (the owner, 2026-07-14), implemented. Revised 2026-12-08: the embedding plane is now the
 `embeddings` role of [[0019-model-roles-and-provider-layer]], and the egress posture below is the
 general rule for any personal data leaving the device (voice audio included, see
 [[0020-realtime-voice-conversation]]).

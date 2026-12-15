@@ -7,21 +7,14 @@
 **Status (December 2026):** working prototype on macOS. Text conversation with real Claude replies
 and a complete, transparent memory system (threads, stable facts, local hybrid retrieval, "forget"
 that really forgets). Voice, the daily loop, MCP Apps widgets and installable packaging are next.
-See the [roadmap](orchestration/docs/roadmap.md).
 
 ## Read first
 
 | Doc | What it answers |
 |---|---|
-| [Vision](orchestration/docs/vision.md) | What we build, for whom, and what we will not build. The product source of truth. |
-| [Architecture](orchestration/docs/architecture.md) | How it is built today and the target shape. |
-| [Roadmap](orchestration/docs/roadmap.md) | The order of work and the MVP definition. |
 | [ADRs](orchestration/docs/adr/README.md) | Current architecture decisions. |
-| [Memory](orchestration/docs/memory.md) | The shipped memory subsystem. |
-| [Open questions](orchestration/docs/open-questions.md) | What is still undecided. |
-| [Glossary](orchestration/docs/glossary.md) | The words we use. |
-| [Known gotchas](orchestration/docs/known-gotchas.md) | Engineering pitfalls. |
-| [Dev runbook](orchestration/docs/dev-runbook.md) | How to run, test and debug. |
+| [Known gotchas](GOTCHAS.md) | Engineering pitfalls. |
+| [Running](RUNNING.md) | How to run, test and debug. |
 
 ## Repository
 
@@ -30,7 +23,7 @@ See the [roadmap](orchestration/docs/roadmap.md).
 | `packages/daemon` | The Engine (Bun, TypeScript): WebSocket + HTTP on `127.0.0.1:7777`, providers, memory, secrets |
 | `packages/protocol` | Zod schemas for the host ↔ Engine protocol |
 | `apps/overlay` | The Mac host (Tauri 2): input panel, widgets, Memory window, tray |
-| `orchestration/` | Product docs, ADRs and the development process |
+| `orchestration/` | Architecture decision records (ADRs) |
 
 ## Quick start (macOS)
 
@@ -52,4 +45,4 @@ for tools and widgets ([ADR-0021](orchestration/docs/adr/0021-widgets-are-mcp-ap
 
 ## License
 
-Not decided yet (see [open questions](orchestration/docs/open-questions.md)).
+Apache 2.0 (see [LICENSE](LICENSE)).

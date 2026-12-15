@@ -1,7 +1,7 @@
 ---
 status: accepted
 date: 2026-05-25
-deciders: [lior]
+deciders: [owner]
 tags: [adr, ui, tools, protocol]
 ---
 

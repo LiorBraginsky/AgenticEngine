@@ -114,8 +114,9 @@ beforeAll(async () => {
 const left = (o: Observed) => ({
   bridge: o.bridge === "101",
   voice: o.voice === "101",
-  externalAgentTools: o.tools.filter((n) => FEATURE_TOOLS.externalAgents.includes(n)),
-  connectorTools: FEATURE_TOOLS.connector(o.tools),
+  // In a fixed order (FEATURE_TOOLS', then by name), not the order the model was offered them.
+  externalAgentTools: FEATURE_TOOLS.externalAgents.filter((n) => o.tools.includes(n)),
+  connectorTools: FEATURE_TOOLS.connector(o.tools).sort(),
   processes: o.processes,
 });
 const NOTHING = { bridge: false, voice: false, externalAgentTools: [], connectorTools: [], processes: 0 };

@@ -6,20 +6,19 @@
  *   bun scripts/move-kit/move.ts --step=rewrite   rewrite imports, path strings,
  *                                                 and the config path lists       -> commit 2
  *
- * Prints every config file it changes with the exact changed lines, and every warning.
+ * Prints every config file it changes with the exact changed lines, and every warning. After the
+ * rewrite (and in --dry-run, on the planned result) it scans every tracked text file outside the kit
+ * for the old package path and exits 1 when one is left in a code or config file.
  */
 import { posix } from "node:path";
-import { git, ensureDir, exists, readText, repoRoot, trackedFiles, writeText } from "./io.js";
+import { git, ensureDir, exists, readBytes, readText, repoRoot, trackedFiles, writeText } from "./io.js";
 import { baselineCounts } from "./config-rewrite.js";
-import { BASELINE_FILE, MAPPING, PACKAGE_MOVE, type MapEntry } from "./mapping.js";
-import { buildPlan, isConfigFile, lineDiff, type Plan } from "./plan.js";
-import { under } from "./paths.js";
+import { asText, formatLeftovers, scanLeftovers } from "./leftovers.js";
+import { BASELINE_FILE, PACKAGE_MOVE } from "./mapping.js";
+import { buildPlan, isConfigFile, lineDiff, planAfterRenames, type Plan } from "./plan.js";
+import { createMapper, mapFile, under } from "./paths.js";
 
-/** The path a file had before the move, from its path after the renames. */
-export function oldPathOf(path: string, mapping: readonly MapEntry[] = MAPPING): string {
-  const e = mapping.find((x) => under(path, x.to));
-  return e === undefined ? path : e.from + path.slice(e.to.length);
-}
+export { oldPathOf } from "./plan.js";
 
 function printPlan(plan: Plan, step: string, verbose: boolean): void {
   console.log(`== renames (${plan.renames.length} git mv)`);
@@ -46,8 +45,18 @@ function printPlan(plan: Plan, step: string, verbose: boolean): void {
   }
   console.log(`== warnings (${plan.warnings.length}): check each by hand`);
   for (const w of plan.warnings) console.log(`  ${w}`);
-  console.log(`== not rewritten, still name ${PACKAGE_MOVE.from} (${plan.untouched.length}): docs and non-TS sources`);
-  for (const u of plan.untouched) console.log(`  ${u}`);
+}
+
+/** Every tracked text file as it is after the rewrite: `textOf` gives its text, or null when binary. */
+function leftoverScan(files: readonly string[], textOf: (path: string) => string | null): number {
+  const texts: { path: string; text: string }[] = [];
+  for (const path of files) {
+    const text = textOf(path);
+    if (text !== null) texts.push({ path, text });
+  }
+  const hits = scanLeftovers(texts);
+  for (const line of formatLeftovers(hits)) console.log(line);
+  return hits.some((h) => h.kind === "block") ? 1 : 0;
 }
 
 function main(argv: readonly string[]): number {
@@ -69,10 +78,8 @@ function main(argv: readonly string[]): number {
     return 1;
   }
   // The plan is always computed on the tree as it was before the move.
-  const newOf = new Map(files.map((f) => [oldPathOf(f), f]));
-  const oldFiles = step === "rewrite" ? [...newOf.keys()].sort() : files;
-  const read = (oldPath: string): string => readText(root, step === "rewrite" ? (newOf.get(oldPath) ?? oldPath) : oldPath);
-  const plan = buildPlan(oldFiles, read);
+  const read = (path: string): string => readText(root, path);
+  const plan = step === "rewrite" ? planAfterRenames(files, read) : buildPlan(files, read);
   printPlan(plan, step, argv.includes("--verbose"));
   if (step === "rename") {
     for (const r of plan.renames) {
@@ -81,12 +88,18 @@ function main(argv: readonly string[]): number {
     }
     console.log(`renamed ${plan.renames.length} entries. Commit this (renames only), then run --step=rewrite.`);
     if (exists(root, PACKAGE_MOVE.from)) console.log(`${PACKAGE_MOVE.from}/ still holds untracked files (its node_modules); delete that folder by hand and run bun install after the move.`);
+    return 0;
   }
   if (step === "rewrite") {
     for (const c of plan.changes) writeText(root, c.newPath, c.after);
-    console.log(`rewrote ${plan.changes.length} files. Run bun install, then commit this (paths only).`);
+    console.log(`rewrote ${plan.changes.length} files. Commit them as they are (paths only); bun install afterwards must leave bun.lock unchanged.`);
+    return leftoverScan(trackedFiles(root), (p) => asText(readBytes(root, p)));
   }
-  return 0;
+  // --dry-run: the scan on the planned result, nothing written.
+  const mapper = createMapper();
+  const planned = new Map(plan.changes.map((c) => [c.newPath, c.after]));
+  const newOf = new Map(files.map((f) => [mapFile(mapper, f), f]));
+  return leftoverScan([...newOf.keys()].sort(), (p) => planned.get(p) ?? asText(readBytes(root, newOf.get(p)!)));
 }
 
 if (import.meta.main) process.exitCode = main(process.argv.slice(2));

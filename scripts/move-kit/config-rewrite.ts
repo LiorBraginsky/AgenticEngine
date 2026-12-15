@@ -56,37 +56,16 @@ export function rewriteEslintConfig(mapper: PathMapper, oldPath: string, text: s
   return rewriteSource(mapper, oldPath, oldPath, first);
 }
 
-export interface LayoutValues {
-  daemonRoot: string;
-  domains: string[];
-  nonDomains: string[];
-}
-
-/** The old domain name -> the new one (its folder relative to the new domain root). */
-export function domainRenames(mapper: PathMapper, oldRoot: string, domains: readonly string[]): Map<string, string> {
-  return new Map(domains.map((d) => [d, posix.relative(NEW_DOMAIN_ROOT, mapFile(mapper, `${oldRoot}/${d}`))]));
-}
-
 /**
- * The layout after the move. Domains keep their identity (one per old domain folder, now possibly a
- * subfolder); every other folder directly under the new root (a parent of domains, or a folder of
- * formerly app-level files) is listed as a non-domain, so the rules see the same graph as before.
+ * Stage 2 keeps every domain name: each domain folder (and each listed non-domain folder) must map to
+ * the folder of the same name directly under the new domain root. Throws for a mapping that groups,
+ * renames or splits one, since layout.ts and the baseline would then name other folders.
  */
-export function newLayoutValues(mapper: PathMapper, old: LayoutValues, newFiles: readonly string[]): LayoutValues {
-  const renames = domainRenames(mapper, old.daemonRoot, old.domains);
-  const domains = old.domains.map((d) => renames.get(d)!).sort();
-  for (const d of domains) {
-    if (d.startsWith("..")) throw new Error(`domain ${d} lands outside ${NEW_DOMAIN_ROOT}`);
+export function assertFlatLayout(mapper: PathMapper, oldRoot: string, names: readonly string[]): void {
+  for (const name of names) {
+    const to = mapFile(mapper, `${oldRoot}/${name}`);
+    if (to !== `${NEW_DOMAIN_ROOT}/${name}`) throw new Error(`layout.ts: ${oldRoot}/${name} maps to ${to}, not ${NEW_DOMAIN_ROOT}/${name}; the kit keeps domain names and adds no grouping`);
   }
-  const top = new Set<string>();
-  for (const f of newFiles) {
-    if (!f.startsWith(`${NEW_DOMAIN_ROOT}/`)) continue;
-    const rest = f.slice(NEW_DOMAIN_ROOT.length + 1);
-    if (rest.includes("/")) top.add(rest.slice(0, rest.indexOf("/")));
-  }
-  const oldNon = old.nonDomains.map((n) => posix.relative(NEW_DOMAIN_ROOT, mapFile(mapper, `${old.daemonRoot}/${n}`)));
-  const nonDomains = [...new Set([...oldNon, ...[...top].filter((t) => !domains.includes(t))])].sort();
-  return { daemonRoot: NEW_DOMAIN_ROOT, domains, nonDomains };
 }
 
 function stringArray(node: ts.Expression): string[] | null {
@@ -94,8 +73,11 @@ function stringArray(node: ts.Expression): string[] | null {
   return node.elements.map((e) => (e as ts.StringLiteral).text);
 }
 
-/** layout.ts: daemonRoot, domains and nonDomains from the mapping; every other path by the text rule. */
-export function rewriteLayout(mapper: PathMapper, text: string, newFiles: readonly string[]): FileResult {
+/**
+ * layout.ts: daemonRoot becomes the new domain root; domains and nonDomains stay exactly as they are
+ * (same names, nothing added); every other path by the text rule.
+ */
+export function rewriteLayout(mapper: PathMapper, text: string): FileResult {
   const sf = parse(LAYOUT_FILE, text);
   const props = new Map<string, ts.PropertyAssignment>();
   const visit = (node: ts.Node): void => {
@@ -112,17 +94,8 @@ export function rewriteLayout(mapper: PathMapper, text: string, newFiles: readon
   const oldDomains = stringArray(domains);
   const oldNon = stringArray(nonDomains);
   if (oldDomains === null || oldNon === null) throw new Error("layout.ts: domains and nonDomains must be string arrays");
-  const next = newLayoutValues(mapper, { daemonRoot: root.text, domains: oldDomains, nonDomains: oldNon }, newFiles);
-  const list = (items: string[], node: ts.Expression): string => {
-    const indent = " ".repeat(sf.getLineAndCharacterOfPosition(node.parent.getStart(sf)).character);
-    if (items.length === 0) return "[]";
-    return `[\n${items.map((i) => `${indent}  ${JSON.stringify(i)},`).join("\n")}\n${indent}]`;
-  };
-  const edits: Edit[] = [
-    { start: root.getStart(sf), end: root.getEnd(), text: JSON.stringify(next.daemonRoot) },
-    { start: domains.getStart(sf), end: domains.getEnd(), text: list(next.domains, domains) },
-    { start: nonDomains.getStart(sf), end: nonDomains.getEnd(), text: list(next.nonDomains, nonDomains) },
-  ];
+  assertFlatLayout(mapper, root.text, [...oldDomains, ...oldNon]);
+  const edits: Edit[] = [{ start: root.getStart(sf), end: root.getEnd(), text: JSON.stringify(NEW_DOMAIN_ROOT) }];
   // Every other string (daemonPackage, allowedDocs, ...) and comment by the repo-path rule.
   const rest = rewriteSource(mapper, LAYOUT_FILE, LAYOUT_FILE, text);
   const restEdits = diffAsEdits(text, rest.text, edits);
@@ -159,17 +132,13 @@ function diffAsEdits(a: string, b: string, skip: readonly Edit[]): Edit[] {
 
 export type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 
-/** baseline.json: every path through the mapping, R2 domain pairs through the domain renames; lists re-sorted. */
-export function rewriteBaselineValue(mapper: PathMapper, baseline: Record<string, Json>, renames: ReadonlyMap<string, string>): Record<string, Json> {
+/** baseline.json: every path through the mapping, lists re-sorted. R2 holds domain names, which the move keeps. */
+export function rewriteBaselineValue(mapper: PathMapper, baseline: Record<string, Json>): Record<string, Json> {
   const file = (p: string): string => mapFile(mapper, p);
   const edge = (k: string): string => k.split(" -> ").map(file).join(" -> ");
   const firstWord = (k: string): string => {
     const space = k.indexOf(" ");
     return space === -1 ? file(k) : `${file(k.slice(0, space))}${k.slice(space)}`;
-  };
-  const pair = (k: string): string => {
-    const [a, b] = k.split(" <-> ").map((d) => renames.get(d) ?? d);
-    return a! < b! ? `${a} <-> ${b}` : `${b} <-> ${a}`;
   };
   const prefixed = (k: string): string => {
     const space = k.indexOf(" ");
@@ -190,7 +159,6 @@ export function rewriteBaselineValue(mapper: PathMapper, baseline: Record<string
   const out: Record<string, Json> = {};
   for (const [rule, value] of Object.entries(baseline)) {
     if (rule === "R1" || rule === "R3" || rule === "R9") out[rule] = list(value, edge);
-    else if (rule === "R2") out[rule] = list(value, pair);
     else if (rule === "R4") out[rule] = Object.fromEntries(Object.entries(object(value)).map(([kind, files]): [string, Json] => [kind, list(files, file)]));
     else if (rule === "R5") out[rule] = record(value, file);
     else if (rule === "R6") out[rule] = { outside: list(object(value).outside, file), lines: record(object(value).lines, file) };
@@ -215,28 +183,10 @@ export function baselineCounts(baseline: Record<string, Json>): Record<string, n
   return out;
 }
 
-/** daemonRoot and domains as layout.ts lists them. */
-export function layoutDomains(layoutText: string): { daemonRoot: string; domains: string[] } {
-  const sf = parse(LAYOUT_FILE, layoutText);
-  let daemonRoot: string | null = null;
-  let domains: string[] | null = null;
-  const visit = (node: ts.Node): void => {
-    if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name)) {
-      if (node.name.text === "daemonRoot" && ts.isStringLiteral(node.initializer)) daemonRoot = node.initializer.text;
-      if (node.name.text === "domains") domains = stringArray(node.initializer);
-    }
-    node.forEachChild(visit);
-  };
-  visit(sf);
-  if (daemonRoot === null || domains === null) throw new Error("layout.ts: daemonRoot or domains not found");
-  return { daemonRoot, domains };
-}
-
-export function rewriteBaseline(mapper: PathMapper, text: string, layoutText: string): FileResult {
+export function rewriteBaseline(mapper: PathMapper, text: string): FileResult {
   const value = JSON.parse(text) as Record<string, Json>;
   if (`${JSON.stringify(value, null, 2)}\n` !== text) throw new Error(`${BASELINE_FILE} is not in JSON.stringify(_, null, 2) form; the kit would reformat it`);
-  const { daemonRoot, domains } = layoutDomains(layoutText);
-  const next = rewriteBaselineValue(mapper, value, domainRenames(mapper, daemonRoot, domains));
+  const next = rewriteBaselineValue(mapper, value);
   const before = baselineCounts(value);
   const after = baselineCounts(next);
   for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
@@ -252,4 +202,30 @@ export function rewriteRootPackageJson(mapper: PathMapper, text: string): FileRe
   const covered = (value.workspaces ?? []).some((w) => globToRegExp(`${norm(w)}/package.json`).test(pkgJson));
   if (!covered) throw new Error(`package.json workspaces do not cover ${PACKAGE_MOVE.to}; the kit does not add workspaces`);
   return rewriteRepoPaths(mapper, text);
+}
+
+const LOCK_WORKSPACES = '  "workspaces": {';
+const LOCK_WORKSPACE_KEY = /^ {4}"([^"]*)": \{$/;
+
+/**
+ * bun.lock: paths by the text rule, then the "workspaces" entries re-sorted by key, the order bun
+ * install writes them in, so that bun install after the move leaves the file as the kit wrote it.
+ */
+export function rewriteBunLock(mapper: PathMapper, text: string): FileResult {
+  const r = rewriteRepoPaths(mapper, text);
+  const lines = r.text.split("\n");
+  const start = lines.indexOf(LOCK_WORKSPACES);
+  const end = lines.indexOf("  },", start);
+  if (start === -1 || end === -1) throw new Error("bun.lock: no workspaces section at two-space indent");
+  const blocks: { key: string; lines: string[] }[] = [];
+  for (const line of lines.slice(start + 1, end)) {
+    const key = LOCK_WORKSPACE_KEY.exec(line)?.[1];
+    if (key !== undefined) blocks.push({ key, lines: [] });
+    const block = blocks[blocks.length - 1];
+    if (block === undefined) throw new Error(`bun.lock: unexpected line before the first workspace: ${line}`);
+    block.lines.push(line);
+  }
+  const sorted = [...blocks].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const body = sorted.flatMap((b) => b.lines);
+  return { text: [...lines.slice(0, start + 1), ...body, ...lines.slice(end)].join("\n"), warnings: r.warnings };
 }

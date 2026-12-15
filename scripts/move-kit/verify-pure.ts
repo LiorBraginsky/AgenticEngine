@@ -4,18 +4,19 @@
  *   bun scripts/move-kit/verify-pure.ts <commit1> <commit2>
  *
  * commit 1: renames only, each an exact rename (same blob, same mode) to its mapping target,
- *           covering every file of the package. commit 2: no file added, deleted or renamed; code
- *           files change only import specifiers, path strings and path comments; the config files
- *           change only their path lists; baseline.json is exactly the mapped baseline with the same
- *           number of entries per rule. Nothing under a frozen root changes. Exit 0 when pure.
+ *           covering every file of the package.
+ * commit 2: exactly what the kit's own rewrite step makes of commit 1. The rewrite is run here, in
+ *           memory, on the tree of commit 1; the tree of commit 2 must equal its result byte for
+ *           byte, file by file, with no extra and no missing file. Config files, bun.lock and
+ *           baseline.json fall under the same comparison. baseline.json's entries per rule are also
+ *           counted before and after. Exit 0 when pure, 1 with the files and first differing lines.
  */
-import { posix } from "node:path";
-import { baselineCounts, domainRenames, layoutDomains, rewriteBaselineValue, type Json } from "./config-rewrite.js";
-import { git, repoRoot, showAt } from "./io.js";
-import { BASELINE_FILE, FROZEN_ROOTS, LAYOUT_FILE, PACKAGE_MOVE } from "./mapping.js";
+import { baselineCounts, type Json } from "./config-rewrite.js";
+import { git, readBlobs, repoRoot, treeAt, type TreeEntry } from "./io.js";
+import { BASELINE_FILE, FROZEN_ROOTS, PACKAGE_MOVE } from "./mapping.js";
 import { createMapper, mapFile, under } from "./paths.js";
-import { isConfigFile, lineDiff } from "./plan.js";
-import { compareConfig, compareLines, compareSource } from "./verify-logic.js";
+import { isConfigFile, planAfterRenames } from "./plan.js";
+import { compareToPlan } from "./verify-logic.js";
 
 interface RawEntry {
   status: string;
@@ -75,39 +76,19 @@ export function checkRenameCommit(entries: readonly RawEntry[], packageFiles: re
   return out;
 }
 
-const SOURCE = /\.(ts|tsx|js|mjs|cjs|jsx)$/;
-
-/** Checks one file of commit 2. `before` is at commit 1, `after` at commit 2. */
-export function checkPathChange(path: string, before: string, after: string, layoutAtCommit1: string): string[] {
-  if (frozen(path)) return [`commit 2: ${path} is under a frozen root`];
-  if (path === BASELINE_FILE) return checkBaseline(before, after, layoutAtCommit1);
-  if (isConfigFile(path)) return compareConfig(path, before, after);
-  if (SOURCE.test(path)) return compareSource(path, before, after);
-  return compareLines(path, before, after);
-}
-
-export function checkBaseline(before: string, after: string, layoutText: string): string[] {
-  const old = JSON.parse(before) as Record<string, Json>;
-  const next = JSON.parse(after) as Record<string, Json>;
+/** Entries per rule of baseline.json at both commits: problems when a count differs. */
+export function checkBaselineCounts(before: string, after: string): string[] {
+  const a = baselineCounts(JSON.parse(before) as Record<string, Json>);
+  const b = baselineCounts(JSON.parse(after) as Record<string, Json>);
   const out: string[] = [];
-  const a = baselineCounts(old);
-  const b = baselineCounts(next);
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
     console.log(`  baseline ${k}: ${a[k] ?? 0} -> ${b[k] ?? 0}`);
     if (a[k] !== b[k]) out.push(`baseline.json: ${k} has ${a[k] ?? 0} entries before and ${b[k] ?? 0} after`);
   }
-  let layout: { daemonRoot: string; domains: string[] };
-  try {
-    layout = layoutDomains(layoutText);
-  } catch (e) {
-    return [...out, `baseline.json: ${(e as Error).message} (layout.ts at commit 1)`];
-  }
-  const mapper = createMapper();
-  const want = rewriteBaselineValue(mapper, old, domainRenames(mapper, layout.daemonRoot, layout.domains));
-  if (JSON.stringify(want) !== JSON.stringify(next)) out.push("baseline.json: differs from the old baseline mapped through the mapping (an entry was added, dropped or changed)");
-  if (JSON.stringify(old.R7) !== JSON.stringify(next.R7)) out.push("baseline.json: R7 coverage counts changed");
   return out;
 }
+
+const REGULAR = new Set(["100644", "100755"]);
 
 function main(argv: readonly string[]): number {
   const [c1, c2] = argv;
@@ -125,30 +106,47 @@ function main(argv: readonly string[]): number {
   problems.push(...checkRenameCommit(renames, packageFiles));
   console.log(`commit 1: ${renames.length} entries, ${packageFiles.length} package files`);
 
-  const changes = parseRaw(git(root, ["diff-tree", "-r", "-z", "--raw", "--no-renames", c1, c2]));
-  const layout = showAt(root, c1, LAYOUT_FILE) ?? "";
-  let config = 0;
-  for (const e of changes) {
-    if (e.status !== "M" || e.oldMode !== e.newMode) {
-      problems.push(`commit 2: ${e.status} ${e.src} (only content changes are allowed)`);
-      continue;
-    }
-    const before = showAt(root, c1, e.src) ?? "";
-    const after = showAt(root, c2, e.src) ?? "";
-    if (isConfigFile(e.src)) {
-      config++;
-      console.log(`-- config ${e.src}`);
-      if (e.src !== BASELINE_FILE) for (const line of lineDiff(before, after)) console.log(`  ${line}`);
-    }
-    problems.push(...checkPathChange(e.src, before, after, layout));
+  // The kit's rewrite step, run in memory on the tree of commit 1.
+  const tree1 = treeAt(root, c1);
+  const tree2 = treeAt(root, c2);
+  const regular = (t: ReadonlyMap<string, TreeEntry>): TreeEntry[] => [...t.values()].filter((e) => REGULAR.has(e.mode));
+  const blobs = readBlobs(root, [...regular(tree1), ...regular(tree2)].map((e) => e.sha));
+  const decoder = new TextDecoder();
+  const text = (sha: string): string => {
+    const b = blobs.get(sha);
+    if (b === undefined) throw new Error(`blob ${sha} is not a regular file`);
+    return decoder.decode(b);
+  };
+  const files = [...tree1].filter(([, e]) => REGULAR.has(e.mode)).map(([p]) => p).sort();
+  let planned: Map<string, string>;
+  try {
+    const plan = planAfterRenames(files, (p) => text(tree1.get(p)!.sha));
+    planned = new Map(plan.changes.map((c) => [c.newPath, c.after]));
+  } catch (e) {
+    console.log(`NOT PURE: the kit's rewrite step fails on commit 1: ${(e as Error).message}`);
+    return 1;
   }
-  console.log(`commit 2: ${changes.length} files changed (${config} config)`);
+  const changed = [...tree2].filter(([p, e]) => tree1.get(p)?.sha !== e.sha).length;
+  console.log(`commit 2: ${changed} files differ from commit 1; the kit rewrites ${planned.size}`);
+  for (const p of [...planned.keys()].filter(isConfigFile)) console.log(`  config ${p}`);
+  problems.push(...compareToPlan(tree1, tree2, planned, text));
+  const b1 = tree1.get(BASELINE_FILE);
+  const b2 = tree2.get(BASELINE_FILE);
+  if (b1 !== undefined && b2 !== undefined) {
+    try {
+      problems.push(...checkBaselineCounts(text(b1.sha), text(b2.sha)));
+    } catch (e) {
+      problems.push(`baseline.json: cannot count its entries: ${(e as Error).message}`);
+    }
+  }
+  for (const p of tree2.keys()) if (frozen(p) && tree1.get(p)?.sha !== tree2.get(p)?.sha) problems.push(`${p} is under a frozen root`);
+
   if (problems.length > 0) {
     console.log(`NOT PURE (${problems.length}):`);
     for (const p of problems) console.log(`  ${p}`);
     return 1;
   }
-  console.log(`PURE: ${posix.basename(c1)} renames only, ${posix.basename(c2)} paths only`);
+  console.log(`PURE: ${c1} renames only, ${c2} exactly the kit's rewrite of it`);
   return 0;
 }
 

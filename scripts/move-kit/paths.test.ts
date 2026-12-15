@@ -6,15 +6,15 @@ const mapper = createMapper();
 describe("mapping a path", () => {
   test("folder entries, file entries, the package itself and its untracked leftovers", () => {
     expect(mapper.map("packages/daemon/src/memory/store.ts")).toEqual({ kind: "mapped", path: "apps/daemon/domains/memory/store.ts" });
-    expect(mapper.map("packages/daemon/src/providers/x/y.ts")).toEqual({ kind: "mapped", path: "apps/daemon/domains/models/providers/x/y.ts" });
-    expect(mapper.map("packages/daemon/src/session.ts")).toEqual({ kind: "mapped", path: "apps/daemon/domains/agent/session.ts" });
+    expect(mapper.map("packages/daemon/src/providers/x/y.ts")).toEqual({ kind: "mapped", path: "apps/daemon/domains/providers/x/y.ts" });
+    expect(mapper.map("packages/daemon/src/session.ts")).toEqual({ kind: "mapped", path: "apps/daemon/src/session.ts" });
     expect(mapper.map("packages/daemon/src/index.ts")).toEqual({ kind: "mapped", path: "apps/daemon/src/index.ts" });
     expect(mapper.map("packages/daemon")).toEqual({ kind: "mapped", path: "apps/daemon" });
     expect(mapper.map("packages/daemon/.env")).toEqual({ kind: "mapped", path: "apps/daemon/.env" });
   });
 
   test("an import of x.js finds the file entry x.ts and keeps its own extension", () => {
-    expect(mapper.map("packages/daemon/src/turn-trace.js")).toEqual({ kind: "mapped", path: "apps/daemon/domains/agent/turn-trace.js" });
+    expect(mapper.map("packages/daemon/src/turn-trace.js")).toEqual({ kind: "mapped", path: "apps/daemon/src/turn-trace.js" });
   });
 
   test("a folder the move splits, other packages and the frozen contracts package", () => {
@@ -29,7 +29,7 @@ describe("relative paths", () => {
   test("a specifier is re-pointed from the file's new folder, an unchanged one is left alone", () => {
     const from = "packages/daemon/src/voice";
     const to = "apps/daemon/domains/voice";
-    expect(rewriteRelative(mapper, "../turn-trace.js", from, to, true).value).toBe("../agent/turn-trace.js");
+    expect(rewriteRelative(mapper, "../turn-trace.js", from, to, true).value).toBe("../../src/turn-trace.js");
     expect(rewriteRelative(mapper, "../index.js", from, to, true).value).toBe("../../src/index.js");
     expect(rewriteRelative(mapper, "./hub.js", from, to, true).value).toBeNull();
     expect(rewriteRelative(mapper, "../../../voice-worker/voice_worker.py", from, to, false).value).toBe("../../../../packages/voice-worker/voice_worker.py");
@@ -100,7 +100,7 @@ describe("glob lists", () => {
 
   test("a glob over the split src folder becomes one glob per new root; a glob inside one folder is mapped", () => {
     expect(rewriteGlobList(mapper, ["packages/daemon/src/**/*.ts"], "", files)).toEqual(["apps/daemon/domains/**/*.ts", "apps/daemon/src/**/*.ts"]);
-    expect(rewriteGlobList(mapper, ["packages/daemon/src/models/adapters/**"], "", files)).toEqual(["apps/daemon/domains/models/models/adapters/**"]);
+    expect(rewriteGlobList(mapper, ["packages/daemon/src/models/adapters/**"], "", files)).toEqual(["apps/daemon/domains/models/adapters/**"]);
   });
 
   test("a package tsconfig keeps its relative globs and gains the domains folder", () => {

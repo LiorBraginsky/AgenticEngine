@@ -25,7 +25,7 @@ const SRC = "packages/daemon/src";
 const APP = "apps/daemon/src";
 const DOM = "apps/daemon/domains";
 
-/** Loose files of packages/daemon/src that stay app level. */
+/** Loose files of packages/daemon/src: all of them stay app level, in apps/daemon/src. */
 const APP_FILES = [
   "cors.ts",
   "daemon.test.ts",
@@ -42,30 +42,36 @@ const APP_FILES = [
   "log-guard.ts",
   "log-guard.wiring.test.ts",
   "mock-agent.daemon.test.ts",
+  "mock-agent.test.ts",
+  "mock-agent.ts",
   "multi-turn-per-socket.daemon.test.ts",
   "origin.test.ts",
   "origin.ts",
   "request-failed.daemon.test.ts",
+  "session.test.ts",
+  "session.ts",
   "stop-waits-for-dismiss.daemon.test.ts",
+  "turn-trace.test.ts",
+  "turn-trace.ts",
 ];
 
-/** Loose agent-loop files of packages/daemon/src. */
-const AGENT_FILES = ["mock-agent.test.ts", "mock-agent.ts", "session.test.ts", "session.ts", "turn-trace.test.ts", "turn-trace.ts"];
-
-/** Domain folders of packages/daemon/src and their folder under the new domain root. */
-const DOMAIN_FOLDERS: readonly [string, string][] = [
-  ["bridge", "external-agents/bridge"],
-  ["connectors", "connectors"],
-  ["evals", "evals"],
-  ["memory", "memory"],
-  ["models", "models/models"],
-  ["proactivity", "routines/proactivity"],
-  ["projects", "external-agents/projects"],
-  ["providers", "models/providers"],
-  ["rituals", "routines/rituals"],
-  ["secrets", "secrets"],
-  ["settings", "settings"],
-  ["voice", "voice"],
+/**
+ * Domain folders of packages/daemon/src. Each keeps its name, flat under the new domain root: no
+ * grouping under parent folders in stage 2 (a parent folder would hide new folders from rule R10).
+ */
+const DOMAIN_FOLDERS: readonly string[] = [
+  "bridge",
+  "connectors",
+  "evals",
+  "memory",
+  "models",
+  "proactivity",
+  "projects",
+  "providers",
+  "rituals",
+  "secrets",
+  "settings",
+  "voice",
 ];
 
 export const MAPPING: readonly MapEntry[] = [
@@ -73,14 +79,10 @@ export const MAPPING: readonly MapEntry[] = [
   { from: `${PKG}/tsconfig.json`, to: "apps/daemon/tsconfig.json" },
   { from: `${PKG}/scripts`, to: "apps/daemon/scripts" },
   ...APP_FILES.map((f) => ({ from: `${SRC}/${f}`, to: `${APP}/${f}` })),
-  ...AGENT_FILES.map((f) => ({ from: `${SRC}/${f}`, to: `${DOM}/agent/${f}` })),
-  ...DOMAIN_FOLDERS.map(([from, to]) => ({ from: `${SRC}/${from}`, to: `${DOM}/${to}` })),
+  ...DOMAIN_FOLDERS.map((d) => ({ from: `${SRC}/${d}`, to: `${DOM}/${d}` })),
 ];
 
-/**
- * Config files whose path lists the kit rewrites, as they are named after the move. verify-pure
- * allows these to change string lists; every other file may change path strings only.
- */
+/** Config files whose path lists the kit rewrites, as they are named after the move. */
 export const CONFIG_FILES: readonly string[] = [
   "tsconfig.json",
   "eslint.config.js",

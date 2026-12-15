@@ -4,7 +4,7 @@
  */
 import { posix } from "node:path";
 import { BASELINE_FILE, CONFIG_FILES, CONFIG_PATTERNS, FROZEN_ROOTS, KIT_ROOT, LAYOUT_FILE, MAPPING, PACKAGE_MOVE, type MapEntry } from "./mapping.js";
-import { rewriteBaseline, rewriteEslintConfig, rewriteLayout, rewriteRootPackageJson, rewriteTsconfig } from "./config-rewrite.js";
+import { rewriteBaseline, rewriteBunLock, rewriteEslintConfig, rewriteLayout, rewriteRootPackageJson, rewriteTsconfig } from "./config-rewrite.js";
 import { createMapper, mapFile, rewriteRepoPaths, under, type PathMapper } from "./paths.js";
 import { rewriteSource, type FileResult } from "./source-rewrite.js";
 
@@ -19,14 +19,10 @@ export interface Plan {
   renames: MapEntry[];
   changes: Change[];
   warnings: string[];
-  /** Files the kit does not rewrite (docs, Rust, ...) that still name the old package path. */
-  untouched: string[];
 }
 
 const SOURCE = /\.(ts|tsx|js|mjs|cjs|jsx)$/;
 const TEXT = /\.(json|jsonc|ya?ml|sh|lock|toml)$/;
-/** Text files reported, never rewritten. */
-const REPORT_ONLY = /\.(md|mdx|rs|py|html|css|txt)$/;
 
 /** Problems that make the mapping unusable for this tree: every package file maps exactly once. */
 export function mappingProblems(oldFiles: readonly string[], mapping: readonly MapEntry[] = MAPPING): string[] {
@@ -63,14 +59,13 @@ function rewriteOne(
   oldPath: string,
   text: string,
   oldFiles: readonly string[],
-  newFiles: readonly string[],
-  read: (p: string) => string,
   known: (p: string) => boolean,
 ): FileResult | null {
   const newPath = mapFile(mapper, oldPath);
   const base = posix.basename(oldPath);
-  if (oldPath === BASELINE_FILE) return rewriteBaseline(mapper, text, read(LAYOUT_FILE));
-  if (oldPath === LAYOUT_FILE) return rewriteLayout(mapper, text, newFiles);
+  if (oldPath === BASELINE_FILE) return rewriteBaseline(mapper, text);
+  if (oldPath === LAYOUT_FILE) return rewriteLayout(mapper, text);
+  if (oldPath === "bun.lock") return rewriteBunLock(mapper, text);
   if (oldPath === "eslint.config.js") return rewriteEslintConfig(mapper, oldPath, text, oldFiles);
   if (/^tsconfig.*\.json$/.test(base)) return rewriteTsconfig(mapper, oldPath, text, oldFiles);
   if (oldPath === "package.json") return rewriteRootPackageJson(mapper, text);
@@ -84,25 +79,36 @@ export function buildPlan(oldFiles: readonly string[], read: (oldPath: string) =
   const problems = mappingProblems(oldFiles, mapping);
   if (problems.length > 0) throw new Error(`the mapping does not fit this tree:\n${problems.join("\n")}`);
   const mapper = createMapper(mapping);
-  const newFiles = oldFiles.map((f) => mapFile(mapper, f));
   const knownPaths = new Set<string>();
   for (const f of oldFiles) for (let d = f; d !== "." && d !== ""; d = posix.dirname(d)) knownPaths.add(d);
   const known = (p: string): boolean => knownPaths.has(p);
-  const plan: Plan = { renames: mapping.filter((e) => oldFiles.some((f) => under(f, e.from))), changes: [], warnings: [], untouched: [] };
+  const plan: Plan = { renames: mapping.filter((e) => oldFiles.some((f) => under(f, e.from))), changes: [], warnings: [] };
   for (const oldPath of oldFiles) {
     if (FROZEN_ROOTS.some((r) => under(oldPath, r)) || under(oldPath, KIT_ROOT)) continue;
-    if (REPORT_ONLY.test(oldPath)) {
-      if (read(oldPath).includes(PACKAGE_MOVE.from)) plan.untouched.push(oldPath);
-      continue;
-    }
     if (!SOURCE.test(oldPath) && !TEXT.test(oldPath)) continue;
     const before = read(oldPath);
-    const result = rewriteOne(mapper, oldPath, before, oldFiles, newFiles, read, known);
+    const result = rewriteOne(mapper, oldPath, before, oldFiles, known);
     if (result === null) continue;
     plan.warnings.push(...result.warnings);
     if (result.text !== before) plan.changes.push({ oldPath, newPath: mapFile(mapper, oldPath), before, after: result.text });
   }
   return plan;
+}
+
+/** The path a file had before the move, from its path after the renames. */
+export function oldPathOf(path: string, mapping: readonly MapEntry[] = MAPPING): string {
+  const e = mapping.find((x) => under(path, x.to));
+  return e === undefined ? path : e.from + path.slice(e.to.length);
+}
+
+/**
+ * The rewrite step's plan for a tree after the rename commit: `files` are its tracked paths, `read`
+ * reads one by its path there. move.ts --step=rewrite writes this plan; verify-pure.ts recomputes
+ * it from commit 1 and requires commit 2 to be exactly its result.
+ */
+export function planAfterRenames(files: readonly string[], read: (path: string) => string, mapping: readonly MapEntry[] = MAPPING): Plan {
+  const newOf = new Map(files.map((f) => [oldPathOf(f, mapping), f]));
+  return buildPlan([...newOf.keys()].sort(), (oldPath) => read(newOf.get(oldPath) ?? oldPath), mapping);
 }
 
 /** A line diff: "-" and "+" lines with their line numbers, from a longest common subsequence. */

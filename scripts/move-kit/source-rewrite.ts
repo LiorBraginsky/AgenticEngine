@@ -192,8 +192,8 @@ export function rewriteSource(mapper: PathMapper, oldPath: string, newPath: stri
     const arr = init.expression.expression;
     const sep = init.arguments[0];
     if (init.expression.name.text !== "join" || sep === undefined || !isStringLike(sep) || sep.text !== "/" || !ts.isArrayLiteralExpression(arr)) return;
-    if (!arr.elements.every(isStringLike)) return;
-    const segs = arr.elements as unknown as readonly (ts.StringLiteral | ts.NoSubstitutionTemplateLiteral)[];
+    const segs = arr.elements.filter(isStringLike);
+    if (segs.length !== arr.elements.length) return;
     const joined = segs.map((x) => x.text).join("/");
     if (!/^\.\.?\//.test(joined)) return;
     const oldTarget = norm(posix.join(oldDir, joined));

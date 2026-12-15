@@ -23,12 +23,12 @@ describe("import specifiers", () => {
       `import { z } from "zod";`,
     ].join("\n");
     const after = [
-      `import { TurnTrace } from "../agent/turn-trace.js";`,
-      `export { x } from "../models/providers/brain-provider.js";`,
+      `import { TurnTrace } from "../../src/turn-trace.js";`,
+      `export { x } from "../providers/brain-provider.js";`,
       `import type { A } from "./voice-session.js";`,
       `const m = await import("../../src/index.js");`,
       `let s: ReturnType<typeof import("../../src/index.js").startDaemon>;`,
-      `const t: import("../agent/turn-trace.js").TraceEntry[] = [];`,
+      `const t: import("../../src/turn-trace.js").TraceEntry[] = [];`,
       `mock.module("../memory/store.js", () => ({}));`,
       `import { z } from "zod";`,
     ].join("\n");
@@ -120,7 +120,7 @@ describe("repo-relative strings and comments", () => {
 
   test("a command string and a comment get the new path; the code around them does not change", () => {
     const before = `/** See packages/daemon/src/origin.ts. */\nconst FIX = "bun run --cwd packages/daemon keychain-set"; // packages/daemon/src/models/config.ts\n`;
-    const after = `/** See apps/daemon/src/origin.ts. */\nconst FIX = "bun run --cwd apps/daemon keychain-set"; // apps/daemon/domains/models/models/config.ts\n`;
+    const after = `/** See apps/daemon/src/origin.ts. */\nconst FIX = "bun run --cwd apps/daemon keychain-set"; // apps/daemon/domains/models/config.ts\n`;
     expect(rewrite(before, "apps/overlay/src/a.ts", "apps/overlay/src/a.ts").text).toBe(after);
   });
 

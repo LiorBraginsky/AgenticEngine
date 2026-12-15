@@ -8,7 +8,7 @@
  * A title that occurs more than once in a file is printed once with its count.
  */
 import { posix } from "node:path";
-import { readText, repoRoot, runCommand } from "./io.js";
+import { readText, removeFile, repoRoot, runCommand } from "./io.js";
 import { createMapper, mapFile, type PathMapper } from "./paths.js";
 
 export interface TestCase {
@@ -53,13 +53,20 @@ export function normalisedNames(cases: readonly TestCase[], mapper: PathMapper =
 function main(argv: readonly string[]): number {
   const root = repoRoot(".");
   const at = argv.indexOf("--junit");
-  let report = at === -1 ? undefined : argv[at + 1];
-  if (report === undefined) {
-    report = posix.join(Bun.env.TMPDIR ?? "/tmp", `move-kit-junit-${crypto.randomUUID()}.xml`);
-    const run = runCommand(root, ["bun", "test", "--reporter=junit", `--reporter-outfile=${report}`]);
-    console.error(`bun test exited ${run.code}`);
+  const given = at === -1 ? undefined : argv[at + 1];
+  let cases: TestCase[];
+  if (given !== undefined) cases = parseJunit(readText(root, given));
+  else {
+    // Our own report: removed again whether the run and the parse succeed or not.
+    const report = posix.join(Bun.env.TMPDIR ?? "/tmp", `move-kit-junit-${crypto.randomUUID()}.xml`);
+    try {
+      const run = runCommand(root, ["bun", "test", "--reporter=junit", `--reporter-outfile=${report}`]);
+      console.error(`bun test exited ${run.code}`);
+      cases = parseJunit(readText(root, report));
+    } finally {
+      removeFile(report);
+    }
   }
-  const cases = parseJunit(readText(root, report));
   const names = normalisedNames(cases);
   for (const n of names) console.log(n);
   console.error(`${cases.length} tests, ${names.length} distinct names`);

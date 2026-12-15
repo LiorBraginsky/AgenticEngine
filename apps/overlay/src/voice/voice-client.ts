@@ -19,7 +19,8 @@ export interface VoiceSocketLike {
   binaryType: string;
   send(data: string | ArrayBuffer): void;
   close(): void;
-  addEventListener(type: "open" | "message" | "close" | "error", cb: (ev: { data?: unknown }) => void): void;
+  /** `data` on "message", the close code on "close" (when the socket reports one). */
+  addEventListener(type: "open" | "message" | "close" | "error", cb: (ev: { data?: unknown; code?: number }) => void): void;
 }
 
 export type VoiceSocketFactory = (url: string, protocols: string[]) => VoiceSocketLike;
@@ -27,8 +28,11 @@ export type VoiceSocketFactory = (url: string, protocols: string[]) => VoiceSock
 export interface VoiceClientHandlers {
   onMessage(msg: ServerMessage): void;
   onAudio(pcm: Int16Array): void;
-  /** Fired once, when the socket closes for any reason (including our own close()). */
-  onClose(): void;
+  /**
+   * Fired once, when the socket closes for any reason (including our own close()). `code`: the
+   * close code when the daemon's side closed it (1000: it ended the session on purpose).
+   */
+  onClose(code?: number): void;
 }
 
 export class VoiceClient {
@@ -66,7 +70,7 @@ export class VoiceClient {
       }
       // Anything else (e.g. a Blob if binaryType was ignored) is not ours to guess at: drop it.
     });
-    s.addEventListener("close", () => this.finish());
+    s.addEventListener("close", (ev) => this.finish(ev.code));
     // An error is always followed by close in browsers; finish() is idempotent either way.
     s.addEventListener("error", () => this.finish());
   }
@@ -98,11 +102,11 @@ export class VoiceClient {
     }
   }
 
-  private finish(): void {
+  private finish(code?: number): void {
     if (this.closed) return;
     this.closed = true;
     this.open = false;
     this.queue = [];
-    this.handlers.onClose();
+    this.handlers.onClose(code);
   }
 }

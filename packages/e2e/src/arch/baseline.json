@@ -381,6 +381,8 @@
     "packages/daemon/src/secrets/provider-precedence.test.ts -> packages/daemon/src/models/testing/fake-anthropic-fetch.ts",
     "packages/daemon/src/secrets/provider-precedence.test.ts -> packages/daemon/src/providers/brain-provider.ts",
     "packages/daemon/src/secrets/provider-precedence.test.ts -> packages/daemon/src/providers/provider.ts",
+    "packages/daemon/src/secrets/test-isolation.test.ts -> packages/daemon/src/connectors/secrets.ts",
+    "packages/daemon/src/secrets/test-isolation.test.ts -> packages/daemon/src/models/chatgpt-auth/oauth-item-store.ts",
     "packages/daemon/src/settings/catalog.test.ts -> packages/daemon/src/models/config.ts",
     "packages/daemon/src/settings/env-layer.test.ts -> packages/daemon/src/models/config.ts",
     "packages/daemon/src/settings/env-layer.ts -> packages/daemon/src/models/config.ts",
@@ -418,11 +420,16 @@
     "packages/daemon/src/voice/voice-stream.daemon.test.ts -> packages/daemon/src/memory/token-store.ts",
     "packages/daemon/src/voice/voice.daemon.test.ts -> packages/daemon/src/memory/token-store.ts",
     "packages/e2e/src/overlay.test.ts -> packages/daemon/src/models/testing/fake-openai-fetch.ts",
-    "packages/e2e/src/who-answers.test.ts -> packages/daemon/src/memory/token-store.ts"
+    "packages/e2e/src/who-answers.test.ts -> packages/daemon/src/memory/token-store.ts",
+    "test-setup/child-isolation.ts -> packages/daemon/src/secrets/cloud-secrets.ts",
+    "test-setup/fake-keychain.ts -> packages/daemon/src/secrets/cloud-secrets.ts",
+    "test-setup/fake-keychain.ts -> packages/daemon/src/secrets/secret-store.ts",
+    "test-setup/fixtures/child-spawns-security.fixture.ts -> packages/daemon/src/secrets/cloud-secrets.ts"
   ],
   "R2": [
     "bridge <-> voice",
     "connectors <-> providers",
+    "connectors <-> secrets",
     "memory <-> models",
     "memory <-> providers",
     "models <-> providers",
@@ -491,7 +498,9 @@
       "packages/e2e/src/harness.ts",
       "packages/e2e/src/live/audio.ts",
       "packages/e2e/src/live/run.ts",
-      "scripts/smoke/daemon-smoke.ts"
+      "scripts/smoke/daemon-smoke.ts",
+      "test-setup/fixtures/temp-home-probe.fixture.ts",
+      "test-setup/test-isolation.ts"
     ],
     "os": [
       "packages/daemon/scripts/backfill-embeddings.ts",
@@ -521,7 +530,9 @@
       "packages/e2e/src/harness.ts",
       "packages/e2e/src/live/audio.ts",
       "packages/e2e/src/live/run.ts",
-      "scripts/smoke/daemon-smoke.ts"
+      "scripts/smoke/daemon-smoke.ts",
+      "test-setup/fixtures/temp-home-probe.fixture.ts",
+      "test-setup/test-isolation.ts"
     ],
     "child_process": [],
     "sqlite": [
@@ -574,7 +585,11 @@
       "packages/e2e/src/harness.ts",
       "packages/e2e/src/live/run.ts",
       "packages/e2e/src/live/worker.ts",
-      "scripts/smoke/daemon-smoke.ts"
+      "scripts/smoke/daemon-smoke.ts",
+      "test-setup/fixtures/child-spawns-security.fixture.ts",
+      "test-setup/fixtures/temp-home-probe.fixture.ts",
+      "test-setup/keychain-guard.ts",
+      "test-setup/test-isolation.ts"
     ],
     "bun": [
       "packages/daemon/scripts/build-app.ts",
@@ -609,7 +624,10 @@
       "packages/e2e/src/live/audio.ts",
       "packages/e2e/src/live/run.ts",
       "packages/e2e/src/live/worker.ts",
-      "scripts/smoke/daemon-smoke.ts"
+      "scripts/smoke/daemon-smoke.ts",
+      "test-setup/fake-keychain.ts",
+      "test-setup/fixtures/child-spawns-security.fixture.ts",
+      "test-setup/keychain-guard.ts"
     ]
   },
   "R5": {

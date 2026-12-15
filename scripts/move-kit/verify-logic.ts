@@ -15,16 +15,25 @@ export function blobId(bytes: Uint8Array): string {
   return createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
 }
 
-const clip = (s: string): string => JSON.stringify(s.length > 120 ? `${s.slice(0, 120)}...` : s);
+/** 120 characters of a line around column `col`, with "..." where it is cut. */
+function around(line: string, col: number): string {
+  const start = Math.max(0, Math.min(col - 40, line.length - 120));
+  const end = start + 120;
+  return JSON.stringify(`${start > 0 ? "..." : ""}${line.slice(start, end)}${line.length > end ? "..." : ""}`);
+}
 
-/** The first line where two texts differ, as "line N: kit X, commit Y". */
+/** The first line where two texts differ, as "line N: kit X, commit Y", both cut around the first differing character. */
 export function firstDifference(want: string, got: string): string {
   const a = want.split("\n");
   const b = got.split("\n");
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    if (a[i] === b[i]) continue;
-    const show = (s: string | undefined): string => (s === undefined ? "(no line)" : clip(s));
-    return `line ${i + 1}: kit ${show(a[i])}, commit ${show(b[i])}`;
+    const x = a[i];
+    const y = b[i];
+    if (x === y) continue;
+    let col = 0;
+    while (x !== undefined && y !== undefined && col < x.length && x[col] === y[col]) col++;
+    const show = (s: string | undefined): string => (s === undefined ? "(no line)" : around(s, col));
+    return `line ${i + 1}: kit ${show(x)}, commit ${show(y)}`;
   }
   return "same text, different bytes (encoding or a byte order mark)";
 }

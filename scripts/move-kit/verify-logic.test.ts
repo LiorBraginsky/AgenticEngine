@@ -60,4 +60,12 @@ describe("verify-pure's comparison with the kit's own rewrite", () => {
     expect(firstDifference("a\n", "a\nb")).toBe(`line 2: kit "", commit "b"`);
     expect(firstDifference("a", "a\nb")).toBe(`line 2: kit (no line), commit "b"`);
   });
+
+  test("a long line is shown around its first differing character", () => {
+    const kit = `${"x".repeat(200)}sha512-AAAA${"y".repeat(200)}`;
+    const got = kit.replace("sha512-AAAA", "sha512-BBBB");
+    const shown = firstDifference(kit, got);
+    expect(shown).toStartWith(`line 1: kit "...${"x".repeat(33)}sha512-AAAA`);
+    expect(shown).toContain(`commit "...${"x".repeat(33)}sha512-BBBB`);
+  });
 });

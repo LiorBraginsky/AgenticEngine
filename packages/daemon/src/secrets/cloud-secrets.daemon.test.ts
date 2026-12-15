@@ -39,6 +39,11 @@ const TEST_VALUE = "sk-ant-round-trip-test-value";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
+/** An error thrown by the bun test Keychain guard (test-setup/keychain-guard.ts). */
+function isGuardRefusal(err: unknown): boolean {
+  return err instanceof Error && err.message.startsWith("[test-guard]");
+}
+
 /**
  * Write a password to the Keychain using /usr/bin/security.
  * Returns the exit code and stderr text so the skip-guard can inspect them.
@@ -58,14 +63,17 @@ function keychainWrite(service: string, account: string, value: string): { exitC
     );
     const stderr = new TextDecoder().decode(proc.stderr).trim();
     return { exitCode: proc.exitCode, stderr };
-  } catch {
+  } catch (err: unknown) {
+    // The bun test Keychain guard refusing this spawn is a broken test, never a skip.
+    if (isGuardRefusal(err)) throw err;
     return { exitCode: null, stderr: "spawn failed — /usr/bin/security not found" };
   }
 }
 
 /**
  * Delete a Keychain item. Called in cleanup — errors are silently swallowed
- * (item may not exist if write was skipped or the test failed before writing).
+ * (item may not exist if write was skipped or the test failed before writing),
+ * except a guard refusal, which fails the test.
  */
 function keychainDelete(service: string, account: string): void {
   try {
@@ -78,8 +86,9 @@ function keychainDelete(service: string, account: string): void {
       ],
       { stderr: "pipe" },
     );
-  } catch {
-    // Silently ignore — cleanup best-effort
+  } catch (err: unknown) {
+    if (isGuardRefusal(err)) throw err;
+    // Otherwise ignore — cleanup best-effort
   }
 }
 

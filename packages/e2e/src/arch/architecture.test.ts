@@ -1,0 +1,179 @@
+/**
+ * Runs every architecture rule on the real tree and compares the result with baseline.json, which
+ * can only shrink: a new violation fails with its fix instruction, and a baseline entry that no
+ * longer violates fails as stale. Reading the repo lives here (a test file) so the checker itself
+ * reaches the file system and git from no source file.
+ */
+import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { posix } from "node:path";
+import ts from "typescript";
+import { z } from "zod";
+import {
+  buildGraph,
+  countLines,
+  isDocPath,
+  isScannedSource,
+  isTestPath,
+  type Coverage,
+  type Graph,
+  type SourceText,
+  type WorkspacePackage,
+} from "./graph.js";
+import { layout } from "./layout.js";
+import {
+  BaselineSchema,
+  COVERAGE_SLACK,
+  baselineKeys,
+  compare,
+  problems,
+  r1Door,
+  r2Cycle,
+  r3AppBoundary,
+  r4PlatformAccess,
+  r5Growth,
+  r5Size,
+  r6Caps,
+  r6Documents,
+  r7Coverage,
+  r8ComputedImport,
+  r9TestImport,
+  r10Layout,
+  summaryLine,
+  type RuleId,
+  type RuleResult,
+  type Violation,
+} from "./rules.js";
+
+const root = posix.resolve(import.meta.dir, "../../../..");
+const BASELINE_PATH = posix.join(import.meta.dir, "baseline.json");
+
+const SYMLINK_MODE = "120000";
+
+/** Tracked paths that exist in the working tree, and tracked symlinks (git mode 120000). */
+function trackedFiles(): { tracked: string[]; symlinks: string[] } {
+  const proc = Bun.spawnSync(["git", "ls-files", "-s", "-z"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  if (proc.exitCode !== 0) throw new Error(`git ls-files failed: ${proc.stderr.toString()}`);
+  const tracked = new Set<string>();
+  const symlinks = new Set<string>();
+  for (const entry of proc.stdout.toString().split("\0")) {
+    const tab = entry.indexOf("\t");
+    if (tab === -1) continue;
+    const path = entry.slice(tab + 1);
+    if (entry.startsWith(`${SYMLINK_MODE} `)) symlinks.add(path);
+    if (existsSync(posix.join(root, path))) tracked.add(path);
+  }
+  return { tracked: [...tracked].sort(), symlinks: [...symlinks].sort() };
+}
+
+const PackageJsonSchema = z.object({
+  name: z.string().optional(),
+  main: z.string().optional(),
+  exports: z.unknown().optional(),
+  workspaces: z.array(z.string()).optional(),
+});
+
+function readJson(path: string): unknown {
+  return JSON.parse(readFileSync(posix.join(root, path), "utf8"));
+}
+
+function workspacePackages(tracked: readonly string[]): WorkspacePackage[] {
+  const patterns = (PackageJsonSchema.parse(readJson("package.json")).workspaces ?? []).map(
+    (glob) => new RegExp(`^${glob.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]+")}/package\\.json$`),
+  );
+  const out: WorkspacePackage[] = [];
+  for (const path of tracked) {
+    if (!patterns.some((re) => re.test(path))) continue;
+    const pkg = PackageJsonSchema.parse(readJson(path));
+    if (pkg.name === undefined) continue;
+    const dir = posix.dirname(path);
+    const dot = typeof pkg.exports === "object" && pkg.exports !== null ? (pkg.exports as Record<string, unknown>)["."] : pkg.exports;
+    const entry = typeof dot === "string" ? dot : pkg.main;
+    out.push({ name: pkg.name, dir, entry: entry === undefined ? null : posix.join(dir, entry) });
+  }
+  return out;
+}
+
+function tsconfigFiles(configPath: string, tracked: ReadonlySet<string>): number {
+  const abs = posix.join(root, configPath);
+  const read = ts.readConfigFile(abs, ts.sys.readFile);
+  if (read.error) throw new Error(`cannot read ${configPath}`);
+  const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, posix.dirname(abs));
+  return parsed.fileNames.map((f) => posix.relative(root, f)).filter((f) => tracked.has(f)).length;
+}
+
+function loadGraph(): Graph {
+  const { tracked, symlinks } = trackedFiles();
+  const trackedSet = new Set(tracked);
+  const sources: SourceText[] = tracked
+    .filter((p) => isScannedSource(p, layout) && !symlinks.includes(p))
+    .map((path) => ({ path, text: readFileSync(posix.join(root, path), "utf8") }));
+  const docs = tracked
+    .filter(isDocPath)
+    .map((path) => ({ path, lines: countLines(readFileSync(posix.join(root, path), "utf8")) }));
+  const coverage: Coverage = {
+    rootTsconfig: tsconfigFiles(layout.rootTsconfig, trackedSet),
+    overlayTsconfig: tsconfigFiles(layout.overlayTsconfig, trackedSet),
+    tests: tracked.filter((p) => isTestPath(p) && layout.testRoots.some((r) => p.startsWith(`${r}/`))).length,
+  };
+  return buildGraph(sources, workspacePackages(tracked), { docs, coverage, tracked, symlinks });
+}
+
+const graph = loadGraph();
+const baseline = BaselineSchema.parse(JSON.parse(readFileSync(BASELINE_PATH, "utf8")));
+
+function assertClean(result: RuleResult): void {
+  console.log(summaryLine(result));
+  const found = problems(result);
+  if (found.length > 0) throw new Error(`${found.length} architecture problem(s):\n${found.join("\n")}`);
+}
+
+/** Each list rule: its baselined violations, and the hard ones no baseline entry can excuse. */
+const listRules: [Exclude<RuleId, "R7">, () => Violation[], () => Violation[]][] = [
+  ["R1", () => r1Door(graph, layout), () => []],
+  ["R2", () => r2Cycle(graph, layout), () => []],
+  ["R3", () => r3AppBoundary(graph, layout), () => []],
+  ["R4", () => r4PlatformAccess(graph), () => []],
+  ["R5", () => r5Size(graph), () => r5Growth(graph, baseline.R5)],
+  ["R6", () => r6Documents(graph, layout), () => r6Caps(graph, layout, baseline.R6.lines)],
+  ["R8", () => r8ComputedImport(graph), () => []],
+  ["R9", () => r9TestImport(graph), () => []],
+  ["R10", () => r10Layout(graph, layout), () => []],
+];
+
+describe("architecture", () => {
+  for (const [rule, run, hard] of listRules) {
+    test(`${rule} holds against the shrink-only baseline`, () => {
+      assertClean(compare(rule, run(), baselineKeys(baseline, rule), hard()));
+    });
+  }
+
+  test(`R7 coverage counts stay between the baseline and ${COVERAGE_SLACK} above it`, () => {
+    const c = graph.coverage;
+    const b = baseline.R7;
+    console.log(
+      `R7 coverage counter: root tsconfig ${c.rootTsconfig} (baseline ${b.rootTsconfig}), overlay tsconfig ${c.overlayTsconfig} (baseline ${b.overlayTsconfig}), tests ${c.tests} (baseline ${b.tests})`,
+    );
+    const found = r7Coverage(c, b).map((v) => v.message);
+    if (found.length > 0) throw new Error(found.join("\n"));
+  });
+
+  test("baseline.json lists are sorted and without duplicates", () => {
+    const lists: [string, string[]][] = [
+      ["R1", baseline.R1],
+      ["R2", baseline.R2],
+      ["R3", baseline.R3],
+      ...Object.entries(baseline.R4).map(([kind, files]): [string, string[]] => [`R4["${kind}"]`, files]),
+      ["R5", Object.keys(baseline.R5)],
+      ["R6.outside", baseline.R6.outside],
+      ["R6.lines", Object.keys(baseline.R6.lines)],
+      ["R8", baseline.R8],
+      ["R9", baseline.R9],
+      ["R10", baseline.R10],
+    ];
+    for (const [name, list] of lists) {
+      const fixed = [...new Set(list)].sort();
+      expect({ name, list }).toEqual({ name, list: fixed });
+    }
+  });
+});

@@ -1,0 +1,492 @@
+/**
+ * Canary for the architecture checker: every rule runs on a small in-memory fixture graph with
+ * one deliberate violation, so a rule that silently stops matching fails here.
+ */
+import { describe, expect, test } from "bun:test";
+import { buildGraph, isDocPath, isScannedSource, isTestPath, type Coverage, type Doc, type SourceText, type WorkspacePackage } from "./graph.js";
+import { layout, type Layout } from "./layout.js";
+import {
+  compare,
+  r1Door,
+  r2Cycle,
+  r3AppBoundary,
+  r4PlatformAccess,
+  r5Growth,
+  r5Size,
+  r6Caps,
+  r6Documents,
+  r7Coverage,
+  r8ComputedImport,
+  r9TestImport,
+  r10Layout,
+  problems,
+  summaryLine,
+} from "./rules.js";
+
+const fixtureLayout: Layout = {
+  daemonRoot: "d/src",
+  domains: ["a", "b"],
+  nonDomains: ["fixtures"],
+  overlayApp: "o",
+  daemonPackage: "d",
+  contracts: ["c"],
+  sourceRoots: ["d", "o", "c"],
+  scanRootFiles: false,
+  generatedDirs: ["node_modules", "dist", "src-tauri/target"],
+  allowedDocs: ["README.md", "RULES.md"],
+  allowedDocFolders: ["docs/adr"],
+  allowedDocTrees: [".tools"],
+  rulesDoc: "RULES.md",
+  rulesDocMaxLines: 80,
+  rootTsconfig: "tsconfig.json",
+  overlayTsconfig: "o/tsconfig.json",
+  testRoots: ["d", "o"],
+};
+
+const packages: WorkspacePackage[] = [
+  { name: "@w/contract", dir: "c", entry: "c/src/index.ts" },
+  { name: "@w/daemon", dir: "d", entry: null },
+];
+
+function graphOf(files: Record<string, string>, docs: Doc[] = [], coverage?: Coverage) {
+  const sources: SourceText[] = Object.entries(files).map(([path, text]) => ({ path, text }));
+  return buildGraph(sources, packages, { docs, coverage });
+}
+
+const keys = (vs: { key: string }[]): string[] => vs.map((v) => v.key).sort();
+const targets = (graph: ReturnType<typeof graphOf>, path: string): (string | null)[] =>
+  graph.files.get(path)?.imports.map((i) => i.target) ?? [];
+
+describe("scanned set", () => {
+  test("every source extension under the source roots is scanned, generated output and other roots are not", () => {
+    const scanned = [
+      "d/src/a.ts",
+      "d/src/b.tsx",
+      "d/src/c.mts",
+      "d/src/d.cts",
+      "o/src/e.js",
+      "o/src/f.mjs",
+      "o/src/g.cjs",
+      "o/src/h.jsx",
+      "c/src/types.d.ts",
+    ];
+    const skipped = [
+      "d/node_modules/x/index.ts",
+      "o/dist/main.js",
+      "o/src-tauri/target/gen.js",
+      "scripts/tool.ts",
+      "d/src/readme.md",
+      "d/src/data.json",
+      "root.ts",
+    ];
+    expect(scanned.filter((p) => !isScannedSource(p, fixtureLayout))).toEqual([]);
+    expect(skipped.filter((p) => isScannedSource(p, fixtureLayout))).toEqual([]);
+  });
+
+  test("the real layout scans packages, apps, scripts, test-setup and source files directly in the repo root", () => {
+    const scanned = [
+      "packages/daemon/src/main.ts",
+      "apps/overlay/src/main.tsx",
+      "scripts/smoke/daemon-smoke.ts",
+      "test-setup/dom-preload.ts",
+      "smoke.test.ts",
+      "eslint.config.js",
+    ];
+    const skipped = ["scripts/live-test.sh", "scripts/dist/a.js", "scripts/node_modules/x/index.ts", "orchestration/tool.ts", "README.md", "package.json"];
+    expect(scanned.filter((p) => !isScannedSource(p, layout))).toEqual([]);
+    expect(skipped.filter((p) => isScannedSource(p, layout))).toEqual([]);
+  });
+
+  test("a test file is *.test.* with any source extension", () => {
+    expect(["a.test.ts", "a.test.tsx", "a.test.mts", "a.realio.test.js", "a.test.cjs"].every(isTestPath)).toBe(true);
+    expect(["a.ts", "a.tests.ts", "test.ts", "a.test-helpers.ts", "a.test.md"].some(isTestPath)).toBe(false);
+  });
+});
+
+describe("import resolution", () => {
+  const graph = graphOf({
+    "c/src/index.ts": `export const c = 1;`,
+    "c/src/sub.ts": `export const s = 1;`,
+    "x/plain.ts": `export const p = 1;`,
+    "x/m.mts": `export const a = 1;`,
+    "x/c.cts": `export = 1;`,
+    "x/t.tsx": `export const t = 1;`,
+    "x/dir/index.ts": `export default 1;`,
+    "x/real.mjs": `export const r = 1;`,
+    "x/view.tsx": `export const v = 1;`,
+    "x/typeonly.ts": `export type T = 1;`,
+    "x/importer.ts": [
+      `export * from "./plain";`,
+      `export { a } from "./m.mjs";`,
+      `import c = require("./c.cjs");`,
+      `const t = require("./t.js");`,
+      `import d from "./dir";`,
+      `import { c as w } from "@w/contract";`,
+      `import { s } from "@w/contract/src/sub.js";`,
+      `import "./real.mjs";`,
+      `import "node:path";`,
+      `import v from "./view.jsx";`,
+      `export type T = import("./typeonly.js").T;`,
+      "const tpl = await import(`./plain.js`);",
+      "const treq = require(`./m.mjs`);",
+      `export const all = [c, t, d, w, s, v, tpl, treq];`,
+    ].join("\n"),
+  });
+
+  test("every import form and specifier spelling resolves to the tracked file", () => {
+    expect(targets(graph, "x/importer.ts")).toEqual([
+      "x/plain.ts",
+      "x/m.mts",
+      "x/c.cts",
+      "x/t.tsx",
+      "x/dir/index.ts",
+      "c/src/index.ts",
+      "c/src/sub.ts",
+      "x/real.mjs",
+      null,
+      "x/view.tsx",
+      "x/typeonly.ts",
+      "x/plain.ts",
+      "x/m.mts",
+    ]);
+  });
+
+  test("a no-substitution template literal argument is an edge and also a computed import (R8)", () => {
+    expect(graph.files.get("x/importer.ts")?.computed).toEqual(["import()", "require()"]);
+  });
+});
+
+describe("R1 door", () => {
+  const graph = graphOf({
+    "d/src/a/index.ts": `export * from "./inner.js";`,
+    "d/src/a/inner.ts": `export const x = 1;`,
+    "d/src/a/sibling.ts": `import { x } from "./inner.js"; export const y = x;`,
+    "d/src/b/door.ts": `import { x } from "../a/index.js"; export const z = x;`,
+    "d/src/b/bad.ts": `import { x } from "../a/inner.js"; export const z = x;`,
+    "d/src/b/bad.test.ts": `import type { x } from "../a/inner.js";`,
+    "d/src/app.ts": `const m = await import("./a/inner.js"); export default m;`,
+  });
+
+  test("an import past a domain's index.ts is a violation, from any file outside the domain", () => {
+    const vs = r1Door(graph, fixtureLayout);
+    expect(keys(vs)).toEqual([
+      "d/src/app.ts -> d/src/a/inner.ts",
+      "d/src/b/bad.test.ts -> d/src/a/inner.ts",
+      "d/src/b/bad.ts -> d/src/a/inner.ts",
+    ]);
+    const msg = vs.find((v) => v.key === "d/src/b/bad.ts -> d/src/a/inner.ts")?.message ?? "";
+    expect(msg).toContain("R1 door");
+    expect(msg).toContain("d/src/b/bad.ts");
+    expect(msg).toContain("d/src/a/index.ts");
+  });
+});
+
+describe("R2 cycle", () => {
+  test("two domains importing each other are reported once, with one edge each way", () => {
+    const graph = graphOf({
+      "d/src/a/index.ts": `import { b } from "../b/index.js"; export const a = b;`,
+      "d/src/a/more.ts": `import { b } from "../b/index.js"; export const a2 = b;`,
+      "d/src/b/index.ts": `import type { a } from "../a/index.js"; export const b = 1 as unknown as typeof a;`,
+    });
+    const vs = r2Cycle(graph, fixtureLayout);
+    expect(keys(vs)).toEqual(["a <-> b"]);
+    expect(vs[0]?.message).toContain("R2 cycle");
+    expect(vs[0]?.message).toContain("d/src/a/index.ts -> d/src/b/index.ts");
+    expect(vs[0]?.message).toContain("d/src/b/index.ts -> d/src/a/index.ts");
+  });
+
+  test("one direction only is not a cycle", () => {
+    const graph = graphOf({
+      "d/src/a/index.ts": `import { b } from "../b/index.js"; export const a = b;`,
+      "d/src/b/index.ts": `export const b = 1;`,
+    });
+    expect(r2Cycle(graph, fixtureLayout)).toEqual([]);
+  });
+});
+
+describe("R3 app boundary", () => {
+  const graph = graphOf({
+    "d/src/app.ts": `import { ui } from "../../o/src/ui.js"; export const app = ui;`,
+    "d/scripts/tool.ts": `export { ui } from "../../o/src/ui.js";`,
+    "o/src/ui.ts": `import { app } from "../../d/src/app.js"; export const ui = app;`,
+    "o/zz.ts": `import { app } from "../d/src/app.js"; export const zz = app;`,
+    "o/src/pkg.ts": `import { app } from "@w/daemon/src/app.js"; export const pkg = app;`,
+    "o/src/ok.ts": `import { c } from "@w/contract"; export const ok = c;`,
+    "c/src/index.ts": `export const c = 1;`,
+  });
+
+  test("any import between the overlay app and the daemon package is a violation, both ways, by any path", () => {
+    const vs = r3AppBoundary(graph, fixtureLayout);
+    expect(keys(vs)).toEqual([
+      "d/scripts/tool.ts -> o/src/ui.ts",
+      "d/src/app.ts -> o/src/ui.ts",
+      "o/src/pkg.ts -> d/src/app.ts",
+      "o/src/ui.ts -> d/src/app.ts",
+      "o/zz.ts -> d/src/app.ts",
+    ]);
+    expect(vs[0]?.message).toContain("R3 app boundary");
+  });
+});
+
+describe("R4 platform access", () => {
+  const graph = graphOf({
+    "x/fs.ts": `import { readFile } from "node:fs/promises"; export { readFile };`,
+    "x/barefs.ts": `import * as fs from "fs"; export { fs };`,
+    "x/fsp.ts": `export { readFile } from "fs/promises";`,
+    "x/reqfs.ts": `const fs = require("node:fs"); export { fs };`,
+    "x/dynfs.ts": `const fs = await import("fs"); export { fs };`,
+    "x/eqfs.ts": `import fs = require("fs"); export { fs };`,
+    "x/typefs.ts": `import type { Stats } from "node:fs"; export type S = Stats;`,
+    "x/cp.ts": `import { spawn } from "child_process"; export { spawn };`,
+    "x/os.ts": `import os from "node:os"; export const h = os.homedir();`,
+    "x/db.ts": `import { Database } from "bun:sqlite"; export { Database };`,
+    "x/bunmod.ts": `import { spawn } from "bun"; export { spawn };`,
+    "x/procmod.ts": `import { env } from "node:process"; export { env };`,
+    "x/spawn.ts": `export const p = Bun.spawn(["true"]);`,
+    "x/benv.ts": `export const v = Bun.env.HOME;`,
+    "x/belem.ts": `export const v = Bun["env"];`,
+    "x/penv.ts": `export const v = process.env["HOME"];`,
+    "x/pdestructure.ts": `const { env } = process; export const v = env;`,
+    "x/palias.ts": `const p = process; export const v = p.argv;`,
+    "x/pshorthand.ts": `export const deps = { process };`,
+    "x/gtprop.ts": `export const v = globalThis.process.env;`,
+    "x/gtelem.ts": `export const v = globalThis["Bun"];`,
+    "x/gtdestructure.ts": `const { Bun: b } = globalThis; export const v = b;`,
+    "x/globalprop.ts": `export const v = global.process.env;`,
+    "x/castprop.ts": `export const v = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env;`,
+    "x/castbun.ts": `const bun = (globalThis as { Bun?: { env: Record<string, string | undefined> } }).Bun; export const v = bun;`,
+    "x/satisfies.ts": `export const v = (globalThis satisfies object).process.env;`,
+    "x/angle.ts": `export const v = (<{ Bun: unknown }>globalThis!)["Bun"];`,
+    "x/castdestructure.ts": `const { process: p } = (globalThis as { process: unknown }); export const v = p;`,
+    "x/metaenv.ts": `export const v = import.meta.env.HOME;`,
+    "x/metaenvelem.ts": `export const v = (import.meta as { env: unknown })["env"];`,
+    "x/metaenvdestructure.ts": `const { env } = import.meta; export const v = env;`,
+    "x/clean.ts": [
+      `import { join } from "node:path";`,
+      `const o = { process: 1, Bun: 2 };`,
+      `interface I { process: string; Bun: number }`,
+      `export const j: I = { process: join("a", "b"), Bun: o.process + o.Bun };`,
+    ].join("\n"),
+    "x/exempt.test.ts": `import { readFileSync } from "node:fs"; export const v = process.env.HOME ?? Bun.env.HOME ?? readFileSync;`,
+  });
+
+  test("each spelling of platform access in a non-test file is a violation, by kind", () => {
+    const vs = r4PlatformAccess(graph);
+    expect(keys(vs)).toEqual([
+      "bun x/angle.ts",
+      "bun x/belem.ts",
+      "bun x/benv.ts",
+      "bun x/bunmod.ts",
+      "bun x/castbun.ts",
+      "bun x/gtdestructure.ts",
+      "bun x/gtelem.ts",
+      "bun x/spawn.ts",
+      "child_process x/cp.ts",
+      "fs x/barefs.ts",
+      "fs x/dynfs.ts",
+      "fs x/eqfs.ts",
+      "fs x/fs.ts",
+      "fs x/fsp.ts",
+      "fs x/reqfs.ts",
+      "fs x/typefs.ts",
+      "os x/os.ts",
+      "process x/castdestructure.ts",
+      "process x/castprop.ts",
+      "process x/globalprop.ts",
+      "process x/gtprop.ts",
+      "process x/metaenv.ts",
+      "process x/metaenvdestructure.ts",
+      "process x/metaenvelem.ts",
+      "process x/palias.ts",
+      "process x/pdestructure.ts",
+      "process x/penv.ts",
+      "process x/procmod.ts",
+      "process x/pshorthand.ts",
+      "process x/satisfies.ts",
+      "sqlite x/db.ts",
+    ]);
+    expect(vs[0]?.message).toContain("R4 platform access");
+  });
+});
+
+describe("R8 computed import", () => {
+  const graph = graphOf({
+    "x/dyn.ts": `const name = "a"; export const m = await import(name);`,
+    "x/template.test.ts": "const D = \"x\"; export const m = await import(`${D}/index.js`);",
+    "x/req.ts": `const n = "a"; export const m = require(n);`,
+    "x/reqalias.ts": `const r = require; export const m = r("a");`,
+    "x/modreq.ts": `export const m = module.require("a");`,
+    "x/creq.ts": `import { createRequire } from "node:module"; export const r = createRequire(import.meta.url);`,
+    "x/metareq.ts": `export const m = import.meta.require("a");`,
+    "x/metaresolve.ts": `export const p = import.meta.resolve("a");`,
+    "x/metaelem.ts": `export const p = import.meta["resolve"]("a");`,
+    "x/metadestructure.ts": `const { resolve } = import.meta; export const p = resolve("a");`,
+    "x/metacast.ts": `export const p = (import.meta as { resolve(s: string): string }).resolve("a");`,
+    "x/builtin.ts": `export const fs = process.getBuiltinModule("fs");`,
+    "x/ok.ts": [
+      `import a from "./a.js";`,
+      `const b = await import("./b.js");`,
+      `const c = require("./c.js");`,
+      `export const u = import.meta.url;`,
+      `export default [a, b, c];`,
+    ].join("\n"),
+  });
+
+  test("an import or require without a plain string literal, and each loader escape hatch, is a violation in any file", () => {
+    const vs = r8ComputedImport(graph);
+    expect(keys(vs)).toEqual([
+      "x/builtin.ts process.getBuiltinModule",
+      "x/creq.ts createRequire",
+      "x/dyn.ts import()",
+      "x/metacast.ts import.meta.resolve",
+      "x/metadestructure.ts import.meta.resolve",
+      "x/metaelem.ts import.meta.resolve",
+      "x/metareq.ts import.meta.require",
+      "x/metaresolve.ts import.meta.resolve",
+      "x/modreq.ts module.require",
+      "x/req.ts require()",
+      "x/reqalias.ts require()",
+      "x/template.test.ts import()",
+    ]);
+    expect(vs[0]?.message).toContain("R8 computed import");
+    expect(vs[0]?.message).toContain("import it with a literal path so the architecture test can see it");
+  });
+});
+
+describe("R5 size", () => {
+  const lines = (n: number): string => "export const a = 1;\n".repeat(n);
+  const graph = graphOf({
+    "x/big.ts": lines(601),
+    "x/grown.mts": lines(700),
+    "x/limit.ts": lines(600),
+    "x/big.test.ts": lines(900),
+  });
+
+  test("a non-test source file of any extension over 600 lines is a violation", () => {
+    const vs = r5Size(graph);
+    expect(keys(vs)).toEqual(["x/big.ts", "x/grown.mts"]);
+    expect(vs[0]?.message).toContain("R5 size");
+    expect(vs[0]?.message).toContain("601");
+  });
+
+  test("a baselined file growing by exactly one line is a violation", () => {
+    const grown = r5Growth(graphOf({ "x/plusone.ts": lines(651) }), { "x/plusone.ts": 650 });
+    expect(keys(grown)).toEqual(["grown x/plusone.ts"]);
+    expect(r5Growth(graphOf({ "x/same.ts": lines(650) }), { "x/same.ts": 650 })).toEqual([]);
+  });
+
+  test("a baselined file may not grow past its recorded line count, whatever the baseline lists", () => {
+    const lineBaseline = { "x/big.ts": 601, "x/grown.mts": 650 };
+    const grown = r5Growth(graph, lineBaseline);
+    expect(keys(grown)).toEqual(["grown x/grown.mts"]);
+    expect(grown[0]?.message).toContain("R5 size");
+    expect(grown[0]?.message).toContain("650");
+    const result = compare("R5", r5Size(graph), Object.keys(lineBaseline), grown);
+    expect(result.fresh.map((v) => v.key)).toEqual(["grown x/grown.mts"]);
+    expect(summaryLine(result)).toBe("R5 size: 2 baseline, 1 new");
+  });
+});
+
+describe("R6 documents", () => {
+  const graph = graphOf({}, [
+    { path: "RULES.md", lines: 81 },
+    { path: "README.md", lines: 50 },
+    { path: "docs/adr/0001-x.md", lines: 61 },
+    { path: "docs/adr/0002-new.md", lines: 5 },
+    { path: "docs/adr/sub/deep.md", lines: 5 },
+    { path: ".tools/a/b/skill.md", lines: 5 },
+    { path: "notes/plan.md", lines: 5 },
+    { path: "notes/upper.MD", lines: 5 },
+    { path: "notes/page.mdx", lines: 5 },
+    { path: "notes/long.Markdown", lines: 5 },
+  ]);
+  const lineBaseline = { "README.md": 40, "docs/adr/0001-x.md": 50, ".tools/a/b/skill.md": 5, "gone.md": 3 };
+
+  test("a document is .md, .mdx or .markdown in any letter case", () => {
+    expect(["a.md", "a.MD", "b.mdx", "c.Markdown", "d/e.MARKDOWN"].every(isDocPath)).toBe(true);
+    expect(["a.mdc", "a.md.ts", "readme", "a.txt"].some(isDocPath)).toBe(false);
+  });
+
+  test("an unlisted document is a violation", () => {
+    const vs = r6Documents(graph, fixtureLayout);
+    expect(keys(vs)).toEqual(["docs/adr/sub/deep.md", "notes/long.Markdown", "notes/page.mdx", "notes/plan.md", "notes/upper.MD"]);
+    for (const v of vs) expect(v.message).toContain("R6 documents");
+  });
+
+  test("caps, missing and stale line entries are violations that no baseline entry can excuse", () => {
+    const caps = r6Caps(graph, fixtureLayout, lineBaseline);
+    expect(keys(caps)).toEqual(["cap RULES.md", "cap docs/adr/0001-x.md", "cap docs/adr/0002-new.md", "cap gone.md"]);
+    for (const v of caps) expect(v.message).toContain("R6 documents");
+    const excuses = [...keys(caps), ...keys(r6Documents(graph, fixtureLayout))];
+    const result = compare("R6", r6Documents(graph, fixtureLayout), excuses, caps);
+    expect(result.fresh.map((v) => v.key).sort()).toEqual(keys(caps));
+  });
+});
+
+describe("R7 coverage counter", () => {
+  const base = { rootTsconfig: 10, overlayTsconfig: 20, tests: 30 };
+
+  test("each counter below its baseline is a violation on its own", () => {
+    expect(keys(r7Coverage({ rootTsconfig: 9, overlayTsconfig: 20, tests: 30 }, base))).toEqual(["rootTsconfig"]);
+    expect(keys(r7Coverage({ rootTsconfig: 10, overlayTsconfig: 19, tests: 30 }, base))).toEqual(["overlayTsconfig"]);
+    expect(keys(r7Coverage({ rootTsconfig: 10, overlayTsconfig: 20, tests: 29 }, base))).toEqual(["tests"]);
+    expect(r7Coverage({ rootTsconfig: 9, overlayTsconfig: 20, tests: 30 }, base)[0]?.message).toContain("R7 coverage counter");
+  });
+
+  test("each counter more than 25 above its baseline is a violation on its own, up to 25 above is not", () => {
+    expect(r7Coverage({ rootTsconfig: 35, overlayTsconfig: 45, tests: 55 }, base)).toEqual([]);
+    expect(keys(r7Coverage({ rootTsconfig: 36, overlayTsconfig: 20, tests: 30 }, base))).toEqual(["rootTsconfig above"]);
+    expect(keys(r7Coverage({ rootTsconfig: 10, overlayTsconfig: 46, tests: 30 }, base))).toEqual(["overlayTsconfig above"]);
+    expect(keys(r7Coverage({ rootTsconfig: 10, overlayTsconfig: 20, tests: 56 }, base))).toEqual(["tests above"]);
+    expect(r7Coverage({ rootTsconfig: 36, overlayTsconfig: 20, tests: 30 }, base)[0]?.message).toContain("raise the R7 baseline to 36");
+  });
+});
+
+describe("R9 test import", () => {
+  const graph = graphOf({
+    "x/helper.test.ts": `export const h = 1;`,
+    "x/other.test.ts": `import { h } from "./helper.test.js"; export const o = h;`,
+    "x/prod.ts": `export { h } from "./helper.test.js";`,
+    "x/prod2.ts": `const m = await import("./helper.test"); export default m;`,
+  });
+
+  test("a non-test file importing a test file is a violation, a test importing a test is not", () => {
+    const vs = r9TestImport(graph);
+    expect(keys(vs)).toEqual(["x/prod.ts -> x/helper.test.ts", "x/prod2.ts -> x/helper.test.ts"]);
+    expect(vs[0]?.message).toContain("R9 test import");
+  });
+});
+
+describe("R10 layout", () => {
+  test("an unlisted folder under the daemon domain root and a tracked symlink are violations", () => {
+    const graph = buildGraph([], packages, {
+      tracked: ["d/src/a/x.ts", "d/src/b/y.ts", "d/src/fixtures/z.json", "d/src/stray/deep/q.ts", "d/src/top.ts", "d/other/w.ts"],
+      symlinks: ["o/src/link.ts", "notes/link"],
+    });
+    const vs = r10Layout(graph, fixtureLayout);
+    expect(keys(vs)).toEqual(["folder d/src/stray", "symlink o/src/link.ts"]);
+    for (const v of vs) expect(v.message).toContain("R10 layout");
+  });
+});
+
+describe("baseline comparison", () => {
+  test("a violation not in the baseline is new, a baseline entry that no longer violates is stale", () => {
+    const vs = [
+      { rule: "R5" as const, key: "x/old.ts", message: "old" },
+      { rule: "R5" as const, key: "x/new.ts", message: "R5 size: x/new.ts is new" },
+    ];
+    const result = compare("R5", vs, ["x/gone.ts", "x/old.ts"]);
+    expect(result.fresh.map((v) => v.key)).toEqual(["x/new.ts"]);
+    expect(result.stale).toEqual(["x/gone.ts"]);
+    expect(summaryLine(result)).toBe("R5 size: 2 baseline, 1 new");
+  });
+});
+
+describe("stale messages", () => {
+  test("a stale R4 entry names the file and its kind", () => {
+    const result = compare("R4", [], ["fs x/gone.ts"]);
+    expect(problems(result)).toEqual([
+      'R4 platform access: stale baseline entry, delete it: "x/gone.ts" in R4["fs"] of baseline.json.',
+    ]);
+  });
+});

@@ -32,6 +32,7 @@ import {
   r5Size,
   r6Documents,
   r7Coverage,
+  r8ComputedImport,
   r9TestImport,
   r10Layout,
   summaryLine,
@@ -130,6 +131,7 @@ const listRules: [Exclude<RuleId, "R7">, () => Violation[]][] = [
   ["R4", () => r4PlatformAccess(graph)],
   ["R5", () => r5Size(graph)],
   ["R6", () => r6Documents(graph, layout, baseline.R6.lines)],
+  ["R8", () => r8ComputedImport(graph)],
   ["R9", () => r9TestImport(graph)],
   ["R10", () => r10Layout(graph, layout)],
 ];
@@ -160,6 +162,7 @@ describe("architecture", () => {
       ["R5", baseline.R5],
       ["R6.outside", baseline.R6.outside],
       ["R6.lines", Object.keys(baseline.R6.lines)],
+      ["R8", baseline.R8],
       ["R9", baseline.R9],
       ["R10", baseline.R10],
     ];

@@ -18,19 +18,46 @@ const COMPILED_FROM: Readonly<Record<string, readonly string[]>> = {
   ".cjs": [".cts"],
 };
 
-export const PLATFORM_KINDS = [
-  "node:fs",
-  "node:child_process",
-  "node:os",
-  "bun:sqlite",
-  "Bun.spawn",
-  "Bun.env",
-  "process.env",
-] as const;
+export const PLATFORM_KINDS = ["fs", "os", "child_process", "sqlite", "process", "bun"] as const;
 export type PlatformKind = (typeof PLATFORM_KINDS)[number];
 
-/** Module specifiers that count as platform access; a subpath (node:fs/promises) counts too. */
-const PLATFORM_MODULES: readonly PlatformKind[] = ["node:fs", "node:child_process", "node:os", "bun:sqlite"];
+/** Modules whose import, in any form, is platform access. The node: prefix is optional. */
+const PLATFORM_MODULES: ReadonlyMap<string, PlatformKind> = new Map([
+  ["fs", "fs"],
+  ["fs/promises", "fs"],
+  ["os", "os"],
+  ["child_process", "child_process"],
+  ["process", "process"],
+  ["bun", "bun"],
+  ["bun:sqlite", "sqlite"],
+]);
+const NODE_MODULES_WITH_PREFIX = new Set(["fs", "fs/promises", "os", "child_process", "process"]);
+
+/** Global identifiers whose every reference is platform access. */
+const PLATFORM_GLOBALS: ReadonlyMap<string, PlatformKind> = new Map([
+  ["process", "process"],
+  ["Bun", "bun"],
+]);
+/** Identifiers naming the global object, through which the globals above can also be read. */
+const GLOBAL_OBJECTS = new Set(["globalThis", "global"]);
+
+/** Ways to load a module the import graph cannot see (R8). */
+export const COMPUTED_FORMS = [
+  "import()",
+  "require()",
+  "import.meta.require",
+  "import.meta.resolve",
+  "createRequire",
+  "module.require",
+  "process.getBuiltinModule",
+] as const;
+export type ComputedForm = (typeof COMPUTED_FORMS)[number];
+
+export function platformKindOf(specifier: string): PlatformKind | null {
+  const bare = specifier.startsWith("node:") ? specifier.slice("node:".length) : specifier;
+  if (bare !== specifier && !NODE_MODULES_WITH_PREFIX.has(bare)) return null;
+  return PLATFORM_MODULES.get(bare) ?? null;
+}
 
 export interface ImportEdge {
   specifier: string;
@@ -44,6 +71,8 @@ export interface FileNode {
   lines: number;
   imports: ImportEdge[];
   platform: PlatformKind[];
+  /** R8: computed or loader-level module loads, in any file. */
+  computed: ComputedForm[];
 }
 
 export interface Doc {
@@ -109,15 +138,14 @@ export function buildGraph(sources: readonly SourceText[], packages: readonly Wo
   const known = new Set(sources.map((s) => s.path));
   const files = new Map<string, FileNode>();
   for (const source of sources) {
-    const { specifiers, platform } = scan(source);
+    const { specifiers, platform, computed } = scan(source);
     const imports = specifiers.map((specifier): ImportEdge => ({
       specifier,
       target: resolve(source.path, specifier, known, packages),
     }));
     for (const specifier of specifiers) {
-      for (const kind of PLATFORM_MODULES) {
-        if (specifier === kind || specifier.startsWith(`${kind}/`)) platform.add(kind);
-      }
+      const kind = platformKindOf(specifier);
+      if (kind !== null) platform.add(kind);
     }
     files.set(source.path, {
       path: source.path,
@@ -125,6 +153,7 @@ export function buildGraph(sources: readonly SourceText[], packages: readonly Wo
       lines: countLines(source.text),
       imports,
       platform: PLATFORM_KINDS.filter((k) => platform.has(k)),
+      computed: COMPUTED_FORMS.filter((f) => computed.has(f)),
     });
   }
   return {
@@ -143,10 +172,60 @@ function scriptKind(path: string): ts.ScriptKind {
   return ts.ScriptKind.TS;
 }
 
-function scan(source: SourceText): { specifiers: string[]; platform: Set<PlatformKind> } {
+/** The static name a member access reads: `a.name` or `a["name"]`, else null. */
+function memberName(node: ts.Node): string | null {
+  if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.name)) return node.name.text;
+  if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) return node.argumentExpression.text;
+  return null;
+}
+
+/** For `const { key } = source` or `const { key: x } = source`: the source and the key read. */
+function destructured(node: ts.BindingElement): { source: ts.Expression; key: string } | null {
+  const declaration = node.parent.parent;
+  if (!ts.isObjectBindingPattern(node.parent) || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return null;
+  const key = node.propertyName ?? node.name;
+  if (!ts.isIdentifier(key)) return null;
+  return { source: declaration.initializer, key: key.text };
+}
+
+/** The identifier reads a binding; false where it only names a property or declares something. */
+function isReference(id: ts.Identifier): boolean {
+  const parent = id.parent;
+  if (ts.isShorthandPropertyAssignment(parent)) return true;
+  if (ts.isQualifiedName(parent)) return parent.left === id;
+  if (ts.isPropertyAccessExpression(parent)) return parent.expression === id;
+  const slots = parent as { name?: ts.Node; propertyName?: ts.Node; label?: ts.Node };
+  return slots.name !== id && slots.propertyName !== id && slots.label !== id;
+}
+
+const isGlobalObject = (node: ts.Expression): boolean => ts.isIdentifier(node) && GLOBAL_OBJECTS.has(node.text);
+const isImportMeta = (node: ts.Expression): boolean => ts.isMetaProperty(node) && node.keywordToken === ts.SyntaxKind.ImportKeyword;
+const isPlainString = (node: ts.Node | undefined): boolean => node !== undefined && ts.isStringLiteral(node);
+
+interface Scan {
+  specifiers: string[];
+  platform: Set<PlatformKind>;
+  computed: Set<ComputedForm>;
+}
+
+function scan(source: SourceText): Scan {
   const sf = ts.createSourceFile(source.path, source.text, ts.ScriptTarget.ESNext, true, scriptKind(source.path));
   const specifiers: string[] = [];
   const platform = new Set<PlatformKind>();
+  const computed = new Set<ComputedForm>();
+  const addGlobal = (name: string): void => {
+    const kind = PLATFORM_GLOBALS.get(name);
+    if (kind !== undefined) platform.add(kind);
+  };
+  /** A read of `name` from an object (member access or destructuring), however it is spelled. */
+  const readFrom = (owner: ts.Expression, name: string): void => {
+    if (isGlobalObject(owner)) addGlobal(name);
+    if (name === "createRequire") computed.add("createRequire");
+    if (name === "getBuiltinModule") computed.add("process.getBuiltinModule");
+    if (isImportMeta(owner) && name === "require") computed.add("import.meta.require");
+    if (isImportMeta(owner) && name === "resolve") computed.add("import.meta.resolve");
+    if (ts.isIdentifier(owner) && owner.text === "module" && name === "require") computed.add("module.require");
+  };
   const visit = (node: ts.Node): void => {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
       specifiers.push(node.moduleSpecifier.text);
@@ -158,19 +237,30 @@ function scan(source: SourceText): { specifiers: string[]; platform: Set<Platfor
       const isImportCall = callee.kind === ts.SyntaxKind.ImportKeyword;
       const isRequire = ts.isIdentifier(callee) && callee.text === "require";
       if ((isImportCall || isRequire) && arg && ts.isStringLiteralLike(arg)) specifiers.push(arg.text);
+      if (isImportCall && !isPlainString(arg)) computed.add("import()");
     } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
       specifiers.push(node.argument.literal.text);
-    } else if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
-      const owner = node.expression.text;
-      const name = node.name.text;
-      if (owner === "Bun" && (name === "spawn" || name === "spawnSync")) platform.add("Bun.spawn");
-      else if (owner === "Bun" && name === "env") platform.add("Bun.env");
-      else if (owner === "process" && name === "env") platform.add("process.env");
+    } else if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+      const name = memberName(node);
+      if (name !== null) readFrom(node.expression, name);
+    } else if (ts.isBindingElement(node)) {
+      const read = destructured(node);
+      if (read !== null) readFrom(read.source, read.key);
+    } else if (ts.isIdentifier(node)) {
+      const name = node.text;
+      if (name === "createRequire") computed.add("createRequire");
+      if (name === "getBuiltinModule") computed.add("process.getBuiltinModule");
+      if (isReference(node)) {
+        addGlobal(name);
+        const call = node.parent;
+        const literalRequire = ts.isCallExpression(call) && call.expression === node && isPlainString(call.arguments[0]);
+        if (name === "require" && !literalRequire) computed.add("require()");
+      }
     }
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  return { specifiers, platform };
+  return { specifiers, platform, computed };
 }
 
 function isRelative(specifier: string): boolean {

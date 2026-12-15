@@ -6,7 +6,7 @@ import { z } from "zod";
 import { PLATFORM_KINDS, type Coverage, type Graph, type PlatformKind } from "./graph.js";
 import type { Layout } from "./layout.js";
 
-export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R9" | "R10";
+export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R8" | "R9" | "R10";
 
 export const RULE_NAMES: Record<RuleId, string> = {
   R1: "door",
@@ -16,6 +16,7 @@ export const RULE_NAMES: Record<RuleId, string> = {
   R5: "size",
   R6: "documents",
   R7: "coverage counter",
+  R8: "computed import",
   R9: "test import",
   R10: "layout",
 };
@@ -39,6 +40,7 @@ export const BaselineSchema = z.object({
   R5: sortedKeys,
   R6: z.object({ outside: sortedKeys, lines: z.record(z.string(), z.number().int().nonnegative()) }).strict(),
   R7: z.object({ rootTsconfig: z.number().int(), overlayTsconfig: z.number().int(), tests: z.number().int() }).strict(),
+  R8: sortedKeys,
   R9: sortedKeys,
   R10: sortedKeys,
 }).strict();
@@ -208,6 +210,20 @@ export function r6Documents(graph: Graph, layout: Layout, lineBaseline: Readonly
       key: `cap ${path}`,
       message: `R6 documents: stale baseline entry, delete it: "${path}" in R6.lines of baseline.json (no such allowed document).`,
     });
+  }
+  return out.sort((x, y) => (x.key < y.key ? -1 : 1));
+}
+
+export function r8ComputedImport(graph: Graph): Violation[] {
+  const out: Violation[] = [];
+  for (const file of graph.files.values()) {
+    for (const form of file.computed) {
+      out.push({
+        rule: "R8",
+        key: `${file.path} ${form}`,
+        message: `R8 computed import: ${file.path} uses ${form}; import it with a literal path so the architecture test can see it.`,
+      });
+    }
   }
   return out.sort((x, y) => (x.key < y.key ? -1 : 1));
 }

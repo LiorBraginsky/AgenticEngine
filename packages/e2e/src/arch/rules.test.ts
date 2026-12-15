@@ -14,6 +14,7 @@ import {
   r5Size,
   r6Documents,
   r7Coverage,
+  r8ComputedImport,
   r9TestImport,
   r10Layout,
   problems,
@@ -199,28 +200,105 @@ describe("R3 app boundary", () => {
 describe("R4 platform access", () => {
   const graph = graphOf({
     "x/fs.ts": `import { readFile } from "node:fs/promises"; export { readFile };`,
-    "x/cp.ts": `import { spawn } from "node:child_process"; export { spawn };`,
+    "x/barefs.ts": `import * as fs from "fs"; export { fs };`,
+    "x/fsp.ts": `export { readFile } from "fs/promises";`,
+    "x/reqfs.ts": `const fs = require("node:fs"); export { fs };`,
+    "x/dynfs.ts": `const fs = await import("fs"); export { fs };`,
+    "x/eqfs.ts": `import fs = require("fs"); export { fs };`,
+    "x/typefs.ts": `import type { Stats } from "node:fs"; export type S = Stats;`,
+    "x/cp.ts": `import { spawn } from "child_process"; export { spawn };`,
     "x/os.ts": `import os from "node:os"; export const h = os.homedir();`,
     "x/db.ts": `import { Database } from "bun:sqlite"; export { Database };`,
-    "x/spawn.ts": `export const p = Bun.spawnSync(["true"]);`,
+    "x/bunmod.ts": `import { spawn } from "bun"; export { spawn };`,
+    "x/procmod.ts": `import { env } from "node:process"; export { env };`,
+    "x/spawn.ts": `export const p = Bun.spawn(["true"]);`,
     "x/benv.ts": `export const v = Bun.env.HOME;`,
+    "x/belem.ts": `export const v = Bun["env"];`,
     "x/penv.ts": `export const v = process.env["HOME"];`,
-    "x/clean.ts": `import { join } from "node:path"; export const j = join("a", "b");`,
-    "x/exempt.test.ts": `import { readFileSync } from "node:fs"; export const v = process.env.HOME ?? readFileSync;`,
+    "x/pdestructure.ts": `const { env } = process; export const v = env;`,
+    "x/palias.ts": `const p = process; export const v = p.argv;`,
+    "x/pshorthand.ts": `export const deps = { process };`,
+    "x/gtprop.ts": `export const v = globalThis.process.env;`,
+    "x/gtelem.ts": `export const v = globalThis["Bun"];`,
+    "x/gtdestructure.ts": `const { Bun: b } = globalThis; export const v = b;`,
+    "x/clean.ts": [
+      `import { join } from "node:path";`,
+      `const o = { process: 1, Bun: 2 };`,
+      `interface I { process: string; Bun: number }`,
+      `export const j: I = { process: join("a", "b"), Bun: o.process + o.Bun };`,
+    ].join("\n"),
+    "x/exempt.test.ts": `import { readFileSync } from "node:fs"; export const v = process.env.HOME ?? Bun.env.HOME ?? readFileSync;`,
   });
 
-  test("each kind of platform access in a non-test file is a violation", () => {
+  test("each spelling of platform access in a non-test file is a violation, by kind", () => {
     const vs = r4PlatformAccess(graph);
     expect(keys(vs)).toEqual([
-      "Bun.env x/benv.ts",
-      "Bun.spawn x/spawn.ts",
-      "bun:sqlite x/db.ts",
-      "node:child_process x/cp.ts",
-      "node:fs x/fs.ts",
-      "node:os x/os.ts",
-      "process.env x/penv.ts",
+      "bun x/belem.ts",
+      "bun x/benv.ts",
+      "bun x/bunmod.ts",
+      "bun x/gtdestructure.ts",
+      "bun x/gtelem.ts",
+      "bun x/spawn.ts",
+      "child_process x/cp.ts",
+      "fs x/barefs.ts",
+      "fs x/dynfs.ts",
+      "fs x/eqfs.ts",
+      "fs x/fs.ts",
+      "fs x/fsp.ts",
+      "fs x/reqfs.ts",
+      "fs x/typefs.ts",
+      "os x/os.ts",
+      "process x/gtprop.ts",
+      "process x/palias.ts",
+      "process x/pdestructure.ts",
+      "process x/penv.ts",
+      "process x/procmod.ts",
+      "process x/pshorthand.ts",
+      "sqlite x/db.ts",
     ]);
     expect(vs[0]?.message).toContain("R4 platform access");
+  });
+});
+
+describe("R8 computed import", () => {
+  const graph = graphOf({
+    "x/dyn.ts": `const name = "a"; export const m = await import(name);`,
+    "x/template.test.ts": "const D = \"x\"; export const m = await import(`${D}/index.js`);",
+    "x/req.ts": `const n = "a"; export const m = require(n);`,
+    "x/reqalias.ts": `const r = require; export const m = r("a");`,
+    "x/modreq.ts": `export const m = module.require("a");`,
+    "x/creq.ts": `import { createRequire } from "node:module"; export const r = createRequire(import.meta.url);`,
+    "x/metareq.ts": `export const m = import.meta.require("a");`,
+    "x/metaresolve.ts": `export const p = import.meta.resolve("a");`,
+    "x/metaelem.ts": `export const p = import.meta["resolve"]("a");`,
+    "x/metadestructure.ts": `const { resolve } = import.meta; export const p = resolve("a");`,
+    "x/builtin.ts": `export const fs = process.getBuiltinModule("fs");`,
+    "x/ok.ts": [
+      `import a from "./a.js";`,
+      `const b = await import("./b.js");`,
+      `const c = require("./c.js");`,
+      `export const u = import.meta.url;`,
+      `export default [a, b, c];`,
+    ].join("\n"),
+  });
+
+  test("an import or require without a plain string literal, and each loader escape hatch, is a violation in any file", () => {
+    const vs = r8ComputedImport(graph);
+    expect(keys(vs)).toEqual([
+      "x/builtin.ts process.getBuiltinModule",
+      "x/creq.ts createRequire",
+      "x/dyn.ts import()",
+      "x/metadestructure.ts import.meta.resolve",
+      "x/metaelem.ts import.meta.resolve",
+      "x/metareq.ts import.meta.require",
+      "x/metaresolve.ts import.meta.resolve",
+      "x/modreq.ts module.require",
+      "x/req.ts require()",
+      "x/reqalias.ts require()",
+      "x/template.test.ts import()",
+    ]);
+    expect(vs[0]?.message).toContain("R8 computed import");
+    expect(vs[0]?.message).toContain("import it with a literal path so the architecture test can see it");
   });
 });
 
@@ -317,9 +395,9 @@ describe("baseline comparison", () => {
 
 describe("stale messages", () => {
   test("a stale R4 entry names the file and its kind", () => {
-    const result = compare("R4", [], ["node:fs x/gone.ts"]);
+    const result = compare("R4", [], ["fs x/gone.ts"]);
     expect(problems(result)).toEqual([
-      'R4 platform access: stale baseline entry, delete it: "x/gone.ts" in R4["node:fs"] of baseline.json.',
+      'R4 platform access: stale baseline entry, delete it: "x/gone.ts" in R4["fs"] of baseline.json.',
     ]);
   });
 });

@@ -34,3 +34,6 @@ mock.module("os", () => ({ ...os, default: os }));
 
 // The guard and the fake Keychain, shared with every child process (test-setup/child-isolation.ts).
 await import("./child-isolation.js");
+// The opted-in Keychain test needs the login Keychain, which macOS finds through HOME.
+// userInfo() reads the account, not HOME.
+(await import("./keychain-guard.js")).setKeychainHome(realOs.userInfo().homedir);

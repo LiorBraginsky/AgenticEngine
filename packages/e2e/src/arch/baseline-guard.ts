@@ -6,7 +6,8 @@
  * The architecture test keeps the tree within the baseline; this keeps the baseline itself from
  * being raised. List rules are compared by entry count (a folder move re-paths entries without
  * growing them), the line caps of R5 and R6.lines by key count and per-key value, and the R7
- * coverage floors may not go down. Exit 0 when nothing grew, 1 with one line per problem, 2 when git
+ * coverage floors may not go down. Counts let a fixed entry be swapped for a new one in the same
+ * rule; the architecture test still names every new violation, so a swap is visible in review. Exit 0 when nothing grew, 1 with one line per problem, 2 when git
  * fails. Raising the baseline is the owner's decision; this check is how it stays one.
  */
 import { gitShowAt, readRepoText, runScript } from "../harness.js";
@@ -44,11 +45,20 @@ function caps(path: string, base: unknown, next: Record<string, number>, out: st
   if (after > before) {
     out.push(`${path} has ${after} entries, ${before} on the base branch; ${NO_RAISE}.`);
   }
+  const reported = out.length;
   for (const [k, v] of Object.entries(next)) {
     const was = old[k];
     if (typeof was === "number" && v > was) {
       out.push(`${path}["${k}"] is ${v}, above ${was} on the base branch; shrink the file back to ${was} lines instead of raising its cap.`);
     }
+  }
+  // A re-pathed key (a folder move) has no base value under its own name, so the caps are also
+  // compared without their keys: the i-th largest cap may not exceed the i-th largest on the base.
+  const wasCaps = Object.values(old).filter((x): x is number => typeof x === "number").sort((a, b) => b - a);
+  const nowCaps = Object.values(next).sort((a, b) => b - a);
+  const raised = nowCaps.findIndex((v, i) => i < wasCaps.length && v > (wasCaps[i] ?? 0));
+  if (raised >= 0 && out.length === reported && after <= before) {
+    out.push(`${path}: a cap was raised (largest-first, cap #${raised + 1} is ${nowCaps[raised]}, ${wasCaps[raised]} on the base branch); shrink the file instead of raising its cap.`);
   }
 }
 

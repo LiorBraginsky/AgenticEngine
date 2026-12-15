@@ -31,6 +31,22 @@ describe("baselineGrowth", () => {
     expect(baselineGrowth(fixture(), next)).toEqual([]);
   });
 
+  test("a re-pathed cap with a raised value fails", () => {
+    const next = fixture();
+    next.R5 = { "moved/big.ts": 701 };
+    const found = baselineGrowth(fixture(), next);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("R5: a cap was raised");
+  });
+
+  test("a re-pathed line cap with a raised value fails", () => {
+    const next = fixture();
+    next.R6.lines = { "docs/README.md": 41 };
+    const found = baselineGrowth(fixture(), next);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("R6.lines: a cap was raised");
+  });
+
   test("a shrinking baseline passes", () => {
     const next = fixture();
     next.R1 = ["a.ts -> b/x.ts"];

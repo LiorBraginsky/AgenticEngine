@@ -3,15 +3,16 @@
  * Keychain and the real home folder. Nothing here runs `security`: each refused spawn throws
  * before any process starts, and the allowed shapes are checked on the guard's decision only.
  */
-import { describe, expect, test } from "bun:test";
-import { execFileSync, spawnSync as childSpawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { execFileSync, execSync, spawnSync as childSpawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import {
   allowTestKeychainService,
   keychainGuardInstalled,
   securitySpawnRefusal,
+  spawnSyncBunWithoutChildIsolation,
   TEST_KEYCHAIN_SERVICE,
 } from "../../../../test-setup/keychain-guard.js";
 import { createKeychainConnectorSecrets } from "../connectors/secrets.js";
@@ -46,9 +47,38 @@ describe("the guard refuses to spawn /usr/bin/security", () => {
     expect(() => Bun.$`/usr/bin/security find-generic-password -s ${KEYCHAIN_SERVICE} -a ${PROBE_ACCOUNT}`).toThrow(GUARD_ERROR);
   });
 
+  test("through a quoted path in a shell string, Bun.$ raw values and new Bun.$.Shell()", () => {
+    expect(() => execSync(`"/usr/bin/security" find-generic-password -s ${KEYCHAIN_SERVICE} -a ${PROBE_ACCOUNT}`)).toThrow(GUARD_ERROR);
+    expect(() => execSync(`'security' find-generic-password -s ${KEYCHAIN_SERVICE} -a ${PROBE_ACCOUNT}`)).toThrow(GUARD_ERROR);
+    expect(() => Bun.$`${{ raw: `/usr/bin/security find-generic-password -s ${KEYCHAIN_SERVICE} -a ${PROBE_ACCOUNT}` }}`).toThrow(GUARD_ERROR);
+    const shell = new Bun.$.Shell();
+    expect(() => shell`/usr/bin/security find-generic-password -s ${KEYCHAIN_SERVICE} -a ${PROBE_ACCOUNT}`).toThrow(GUARD_ERROR);
+  });
+
+  test("as the program after a wrapper or inside a shell -c string", () => {
+    const refused = (argv: string[]) => securitySpawnRefusal(argv) !== null;
+    const read = ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", PROBE_ACCOUNT];
+    expect(refused(["env", "-u", "X", "FOO=1", "/usr/bin/security", ...read])).toBe(true);
+    expect(refused(["nice", "-n", "5", "nohup", "security", ...read])).toBe(true);
+    expect(refused(["timeout", "-s", "KILL", "5", "security", ...read])).toBe(true);
+    expect(refused(["env", "-S", `security ${read.join(" ")}`])).toBe(true);
+    expect(refused(["bash", "-lc", `cd /tmp && FOO=1 security ${read.join(" ")}`])).toBe(true);
+    expect(refused(["sh", "-c", `if true; then sec\\urity ${read.join(" ")}; fi`])).toBe(true);
+    expect(refused(["sh", "-c", `echo $(security ${read.join(" ")})`])).toBe(true);
+    expect(refused(["sh", "-c", `eval "security ${read.join(" ")}"`])).toBe(true);
+  });
+
   test("the production Keychain functions cannot reach the real Keychain", async () => {
-    // keychainGetMacOS turns a failed spawn into cli_not_found; the guard is why it failed.
-    expect(keychainGetMacOS(KEYCHAIN_SERVICE, PROBE_ACCOUNT)).toEqual({ ok: false, reason: "cli_not_found" });
+    // keychainGetMacOS turns any failed spawn into cli_not_found (ENOENT on Linux too); the
+    // message it logs shows the guard refused the spawn, not a missing binary.
+    const logged = spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      expect(keychainGetMacOS(KEYCHAIN_SERVICE, PROBE_ACCOUNT)).toEqual({ ok: false, reason: "cli_not_found" });
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(String(logged.mock.calls[0]?.[1])).toMatch(GUARD_ERROR);
+    } finally {
+      logged.mockRestore();
+    }
     const set = await keychainSetMacOS(KEYCHAIN_SERVICE, PROBE_ACCOUNT, "sk-ant-test-guard");
     expect(set.ok).toBe(false);
     if (!set.ok) expect(set.detail).toMatch(GUARD_ERROR);
@@ -87,6 +117,22 @@ describe("the guard refuses to spawn /usr/bin/security", () => {
     const r = Bun.spawnSync([process.execPath, "-e", "process.stdout.write('ok')"], { stdout: "pipe", stderr: "ignore" });
     expect(new TextDecoder().decode(r.stdout)).toBe("ok");
   });
+
+  test("a program that only takes the word security as an argument still runs", () => {
+    const dir = mkdtempSync(join(tmpdir(), "guard-grep-"));
+    try {
+      const file = join(dir, "words.txt");
+      writeFileSync(file, "security\nsecurity\nother\n");
+      const grep = Bun.spawnSync(["grep", "-c", "security", file], { stdout: "pipe", stderr: "pipe" });
+      expect(new TextDecoder().decode(grep.stdout).trim()).toBe("2");
+      const viaEnv = Bun.spawnSync(["env", "LC_ALL=C", "grep", "-c", "security", file], { stdout: "pipe", stderr: "pipe" });
+      expect(new TextDecoder().decode(viaEnv.stdout).trim()).toBe("2");
+      const viaShell = Bun.spawnSync(["sh", "-c", `grep -c security "${file}"`], { stdout: "pipe", stderr: "pipe" });
+      expect(new TextDecoder().decode(viaShell.stdout).trim()).toBe("2");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("the default secrets store under bun test is the in-memory fake", () => {
@@ -110,7 +156,8 @@ describe("the default secrets store under bun test is the in-memory fake", () =>
   test("outside bun test nothing installs it: production keeps the macOS backend", () => {
     const module = join(import.meta.dir, "cloud-secrets.ts");
     const script = `const m = await import(${JSON.stringify(module)}); process.stdout.write(String(m.testKeychain() === undefined));`;
-    const r = Bun.spawnSync([process.execPath, "-e", script], { cwd: REPO_ROOT, stdout: "pipe", stderr: "pipe" });
+    // Every child a test starts preloads the fake; this one runs as production does, without it.
+    const r = spawnSyncBunWithoutChildIsolation(script, REPO_ROOT);
     expect(new TextDecoder().decode(r.stderr)).toBe("");
     expect(new TextDecoder().decode(r.stdout)).toBe("true");
   });
@@ -146,4 +193,87 @@ describe("HOME and AGENTIC_DATA_DIR point at a temporary folder", () => {
     expect(seen.homedir).toBe(seen.home);
     expect(existsSync(seen.home)).toBe(false);
   });
+});
+
+describe("every child process a test starts gets the guard, the fake and the temporary home", () => {
+  const FIXTURE = join(REPO_ROOT, "test-setup/fixtures/child-spawns-security.fixture.ts");
+  const procs: Bun.Subprocess[] = [];
+  const dirs: string[] = [];
+  afterEach(async () => {
+    for (const p of procs.splice(0)) {
+      p.kill("SIGKILL");
+      await p.exited;
+    }
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  type ChildReport = { guard: boolean; refusal?: string; fake: boolean; home?: string; dataDir?: string };
+  const reportOf = (stdout: string): ChildReport => {
+    const line = stdout.split("\n").find((l) => l.startsWith("CHILD_ISOLATION "));
+    expect(line).toBeDefined();
+    return JSON.parse(line!.slice("CHILD_ISOLATION ".length)) as ChildReport;
+  };
+  const expectIsolated = (seen: ChildReport): void => {
+    expect(seen.guard).toBe(true);
+    expect(seen.refusal).toMatch(GUARD_ERROR);
+    expect(seen.fake).toBe(true);
+    expect(seen.home).toBe(process.env.HOME);
+    expect(seen.dataDir).toBe(process.env.AGENTIC_DATA_DIR);
+  };
+  /** A test's own env: no BUN_OPTIONS, no HOME, nothing from this process. */
+  const ownEnv = () => ({ PATH: process.env.PATH ?? "" });
+
+  test("a plain bun child given its own env, and that child's own child", async () => {
+    const child = Bun.spawnSync([process.execPath, FIXTURE], { env: ownEnv(), stdout: "pipe", stderr: "pipe" });
+    expectIsolated(reportOf(new TextDecoder().decode(child.stdout)));
+    const grandchild = Bun.spawnSync([process.execPath, FIXTURE, "--grandchild"], { env: ownEnv(), stdout: "pipe", stderr: "pipe" });
+    expectIsolated(reportOf(new TextDecoder().decode(grandchild.stdout)));
+    const spawned = Bun.spawn({ cmd: ["bun", FIXTURE], env: ownEnv(), stdout: "pipe", stderr: "pipe" });
+    procs.push(spawned);
+    expectIsolated(reportOf(await new Response(spawned.stdout).text()));
+  });
+
+  test("through node:child_process, Bun.$ and new Bun.$.Shell() with an env of their own", async () => {
+    expectIsolated(reportOf(execFileSync(process.execPath, [FIXTURE], { env: ownEnv() }).toString()));
+    expectIsolated(reportOf(await Bun.$`${process.execPath} ${FIXTURE}`.env(ownEnv()).text()));
+    const shell = new Bun.$.Shell();
+    shell.env(ownEnv());
+    expectIsolated(reportOf(await shell`${process.execPath} ${FIXTURE}`.text()));
+  });
+
+  test("the real daemon entry, started the way the process tests start it, never reaches /usr/bin/security", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "child-isolation-daemon-"));
+    dirs.push(dataDir);
+    const proc = Bun.spawn(["bun", join(REPO_ROOT, "packages/daemon/src/index.ts")], {
+      // The process tests' spawn, with an env of the test's own: no BUN_OPTIONS and no HOME, and
+      // nothing other test files left in process.env (they change which keys the daemon reads).
+      env: { ...ownEnv(), AGENTIC_DATA_DIR: dataDir, AGENTIC_DAEMON_PORT: "0", EMBEDDING_PROVIDER: "none" },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    procs.push(proc);
+    const [out, err] = await Promise.all([
+      (async () => {
+        let text = "";
+        const reader = proc.stdout.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) return text;
+          text += new TextDecoder().decode(value);
+          if (text.includes("[daemon] listening on")) {
+            proc.kill("SIGTERM");
+          }
+        }
+      })(),
+      new Response(proc.stderr).text(),
+    ]);
+    expect(await proc.exited).toBe(0);
+    const log = out + err;
+    expect(log).toContain("[daemon] listening on");
+    // Unisolated, the startup key lookup spawns /usr/bin/security (on Linux: "spawn failed:
+    // ENOENT", reason=cli_not_found). Isolated, the fake answers: no spawn, reason=missing.
+    expect(log).not.toContain("security spawn");
+    expect(log).not.toContain("[test-guard]");
+    expect(log).toContain("ANTHROPIC_API_KEY resolution failed reason=missing");
+  }, 30_000);
 });

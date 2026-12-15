@@ -8,6 +8,9 @@
  *   2. Spawning `security` throws (test-setup/keychain-guard.ts).
  *   3. Every secrets store that is not handed a backend uses the in-memory fake
  *      (test-setup/fake-keychain.ts), one set of items per test file.
+ *   2 and 3 come from test-setup/child-isolation.ts, which every child process a test starts
+ *   preloads too (through BUN_OPTIONS), with this process's temporary HOME unless the test
+ *   gives the child its own.
  *
  * Only `bun test` loads this file; the app and `bun run dev` never do.
  */
@@ -29,9 +32,5 @@ const os = { ...realOs, homedir: (): string => process.env.HOME || tempHome };
 mock.module("node:os", () => ({ ...os, default: os }));
 mock.module("os", () => ({ ...os, default: os }));
 
-const { installKeychainGuard } = await import("./keychain-guard.js");
-installKeychainGuard();
-
-const { _installTestKeychain } = await import("../packages/daemon/src/secrets/cloud-secrets.js");
-const { createFakeKeychain } = await import("./fake-keychain.js");
-_installTestKeychain(createFakeKeychain());
+// The guard and the fake Keychain, shared with every child process (test-setup/child-isolation.ts).
+await import("./child-isolation.js");

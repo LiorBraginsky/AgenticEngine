@@ -490,7 +490,8 @@
       "packages/daemon/src/turn-trace.ts",
       "packages/e2e/src/harness.ts",
       "packages/e2e/src/live/audio.ts",
-      "packages/e2e/src/live/run.ts"
+      "packages/e2e/src/live/run.ts",
+      "scripts/smoke/daemon-smoke.ts"
     ],
     "os": [
       "packages/daemon/scripts/backfill-embeddings.ts",
@@ -519,7 +520,8 @@
       "packages/daemon/src/settings/voice-models.ts",
       "packages/e2e/src/harness.ts",
       "packages/e2e/src/live/audio.ts",
-      "packages/e2e/src/live/run.ts"
+      "packages/e2e/src/live/run.ts",
+      "scripts/smoke/daemon-smoke.ts"
     ],
     "child_process": [],
     "sqlite": [
@@ -571,7 +573,8 @@
       "packages/daemon/src/projects/projects-tool.ts",
       "packages/e2e/src/harness.ts",
       "packages/e2e/src/live/run.ts",
-      "packages/e2e/src/live/worker.ts"
+      "packages/e2e/src/live/worker.ts",
+      "scripts/smoke/daemon-smoke.ts"
     ],
     "bun": [
       "packages/daemon/scripts/build-app.ts",
@@ -605,7 +608,8 @@
       "packages/e2e/src/harness.ts",
       "packages/e2e/src/live/audio.ts",
       "packages/e2e/src/live/run.ts",
-      "packages/e2e/src/live/worker.ts"
+      "packages/e2e/src/live/worker.ts",
+      "scripts/smoke/daemon-smoke.ts"
     ]
   },
   "R5": {

@@ -10,12 +10,13 @@ function setup() {
   const messages: ServerMessage[] = [];
   const audio: Int16Array[] = [];
   let closes = 0;
+  const codes: (number | undefined)[] = [];
   const client = new VoiceClient(
     (url, protocols) => { calls.push({ url, protocols }); return fake.ws; },
     "test-token",
-    { onMessage: (m) => messages.push(m), onAudio: (a) => audio.push(a), onClose: () => { closes += 1; } },
+    { onMessage: (m) => messages.push(m), onAudio: (a) => audio.push(a), onClose: (code) => { closes += 1; codes.push(code); } },
   );
-  return { fake, calls, messages, audio, client, closes: () => closes };
+  return { fake, calls, messages, audio, client, closes: () => closes, codes };
 }
 
 test("VoiceClient opens /voice on loopback with the token as the subprotocol and arraybuffer frames", () => {
@@ -83,4 +84,22 @@ test("VoiceClient reports a server-side close through onClose", () => {
   fake.fire("close");
   expect(closes()).toBe(1);
   expect(client.isOpen).toBe(false);
+});
+
+test("VoiceClient passes the server's close code on; an error and its own close() carry none", () => {
+  const a = setup();
+  a.client.connect();
+  a.fake.fire("open");
+  a.fake.fire("close", { code: 1000 });
+  expect(a.codes).toEqual([1000]);
+  const b = setup();
+  b.client.connect();
+  b.fake.fire("error");
+  b.fake.fire("close", { code: 1006 });
+  expect(b.codes).toEqual([undefined]);
+  const c = setup();
+  c.client.connect();
+  c.fake.fire("open");
+  c.client.close();
+  expect(c.codes).toEqual([undefined]);
 });

@@ -35,7 +35,7 @@ export const browserVoiceSocketFactory: VoiceSocketFactory = (url, protocols) =>
     },
     send: (d) => s.send(d),
     close: () => s.close(),
-    addEventListener: (t, cb) => s.addEventListener(t, (e) => cb({ data: (e as MessageEvent).data })),
+    addEventListener: (t, cb) => s.addEventListener(t, (e) => cb(t === "close" ? { code: (e as CloseEvent).code } : { data: (e as MessageEvent).data })),
   };
 };
 
@@ -49,8 +49,8 @@ export interface MountVoiceOptions {
   /** Captions of the conversation (the quick-voice pill). */
   onCaption?(ev: CaptionEvent): void;
   /**
-   * Voice was used while it is off in Settings: turn it on in the Engine (auto-enable.ts). True
-   * once it is on. Absent: the "voice is off" error is shown as before.
+   * The user started voice: make sure it is on in the Engine, turning it on if it is off
+   * (auto-enable.ts), before the session connects. True once it is on. Absent: it connects at once.
    */
   enableVoice?(): Promise<boolean>;
 }
@@ -75,19 +75,7 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
   let bridgeConnected = false;
   let last: { state: VoiceIndicatorState; detail: string | undefined } = { state: "idle", detail: undefined };
   const isActive = (): boolean => controller.active || auto.pending;
-  const render = (state0: VoiceIndicatorState, detail0?: string): void => {
-    let state = state0;
-    let detail = detail0;
-    // Voice is off in Settings and the user just asked for it: turn it on and start again
-    // instead of sending them to Settings. Shown as "starting" meanwhile.
-    if (state === "error" && !controller.active && auto.sessionFailed(detail)) {
-      state = "loading";
-      detail = "connecting";
-    } else if (state === "error" && controller.active && auto.armed && last.state === "loading") {
-      // The daemon's message for a refusal comes just before the fatal state with its code
-      // (voice_error, then voice_state error): not shown (or read out) for the moment in between.
-      return;
-    }
+  const render = (state: VoiceIndicatorState, detail?: string): void => {
     for (const type of presenceFor(prevState, state)) {
       emitTo("widget", EV_PRESENCE, { type }).catch(() => {/* widget may not be up yet */});
     }
@@ -140,15 +128,20 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     },
     () => render("error", "could not read the tray mute state"),
   );
+  // Voice off in Settings: the daemon has no /voice socket, so a start turns voice on first.
   const auto = createVoiceAutoEnable({
-    enable: () => opts.enableVoice?.() ?? Promise.resolve(false),
-    restart: () => controller.start(getReplyLang()),
+    ensureOn: () => opts.enableVoice?.() ?? Promise.resolve(false),
+    connect: () => controller.start(getReplyLang()),
     failed: () => render("error", VOICE_DISABLED),
   });
   const start = (): void => {
     if (isActive() || !muteKnown) return;
-    if (opts.enableVoice !== undefined) auto.userStarted();
-    controller.start(getReplyLang());
+    if (opts.enableVoice === undefined) {
+      controller.start(getReplyLang());
+      return;
+    }
+    auto.userStarted();
+    render("loading", "connecting");
   };
   const stop = (): void => {
     auto.cancel();

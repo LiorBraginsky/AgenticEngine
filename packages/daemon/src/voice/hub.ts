@@ -6,8 +6,9 @@
  * as long as the daemon runs and voice is on: the next Talk never waits for a reload. It is killed
  * on daemon stop, when voice is turned off, or after `idleMs` when one is set (tests, dev).
  *
- * index.ts only tags voice sockets at upgrade (after the token + Origin gates) and forwards their
- * message/close here; voice frames never reach the frozen-protocol handler.
+ * index.ts refuses the `/voice` upgrade while voice is off, tags voice sockets at upgrade (after
+ * the token + Origin gates) and forwards their open/message/close here; voice frames never reach
+ * the frozen-protocol handler.
  */
 import { z } from "zod";
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
@@ -52,7 +53,16 @@ export interface VoiceHubOptions {
 export interface VoiceSocket {
   readonly data: object;
   send(data: string | Uint8Array): number;
+  /** Close the socket from the daemon's side. Optional: unit-test sockets that are never closed here leave it out. */
+  close?(code?: number, reason?: string): void;
 }
+
+/**
+ * Close code for a voice socket the daemon ends because voice was switched off: RFC 6455 normal
+ * closure. Nothing is sent on the socket first (no voice_disabled: the overlay must not take it
+ * as a reason to switch voice back on). Daemon stop closes with 1001, a lost link with 1006.
+ */
+export const VOICE_OFF_CLOSE_CODE = 1000;
 
 const CommandFromEnv = z.array(z.string().min(1)).min(1);
 
@@ -92,6 +102,10 @@ export const liveVoiceHubs = new Set<VoiceHub>();
 
 export class VoiceHub {
   private readonly sessions = new Map<object, VoiceSession>();
+  /** The socket of each session (same keys as `sessions`): switching voice off closes them. */
+  private readonly sockets = new Map<object, VoiceSocket>();
+  /** Sockets closed because voice was switched off: a frame still in flight on one is dropped. */
+  private readonly ended = new WeakSet<object>();
   private readonly opts: VoiceHubOptions; // `enabled` changes with Settings (setEnabled)
   private worker: VoiceWorker | undefined;
   /** Languages the current worker speaks with a stand-in voice: lang → the model that failed and its stand-in. */
@@ -112,19 +126,46 @@ export class VoiceHub {
 
   /**
    * Settings → Voice changed while the daemon runs. On: the next voice_start works (and the
-   * models load now when prewarm is on). Off: new voice_starts are refused; a session already
-   * talking finishes, and the worker (with its loaded models) goes when no session is left.
+   * models load now when prewarm is on). Off: every open voice session ends now, its socket is
+   * closed (VOICE_OFF_CLOSE_CODE), and the worker with its loaded models goes. The `/voice`
+   * upgrade itself is refused while voice is off (index.ts).
    */
   setEnabled(on: boolean): void {
     if (this.stopped || this.enabled === on) return;
     this.opts.enabled = on;
-    if (on && this.opts.prewarm) void this.prewarm();
-    else if (!on && this.sessions.size === 0) this.armIdle();
+    if (on) {
+      if (this.opts.prewarm) void this.prewarm();
+      return;
+    }
+    for (const [key, session] of [...this.sessions]) this.end(key, session);
+    this.armIdle(); // voice is off: the worker is killed, no timer is left
+  }
+
+  /** A `/voice` socket opened. With voice off (switched off since the upgrade), it is closed at once. */
+  opened(ws: VoiceSocket): void {
+    if (this.stopped) return;
+    if (!this.enabled) {
+      this.ended.add(ws.data);
+      ws.close?.(VOICE_OFF_CLOSE_CODE, "voice is off");
+      return;
+    }
+    if (!this.sessions.has(ws.data)) this.open(ws);
+  }
+
+  /** Voice was switched off: the session stops (nothing is sent on it) and its socket closes. */
+  private end(key: object, session: VoiceSession): void {
+    const ws = this.sockets.get(key);
+    this.sessions.delete(key);
+    this.sockets.delete(key);
+    this.ended.add(key);
+    if (this.vadOwner === session) this.vadOwner = undefined;
+    session.close("voice switched off");
+    ws?.close?.(VOICE_OFF_CLOSE_CODE, "voice is off");
   }
 
   /** A frame from a voice socket. Never throws. */
   message(ws: VoiceSocket, raw: string | Uint8Array): void {
-    if (this.stopped) return;
+    if (this.stopped || this.ended.has(ws.data)) return;
     try {
       const session = this.sessions.get(ws.data) ?? this.open(ws);
       if (typeof raw === "string") session.handleText(raw);
@@ -138,6 +179,7 @@ export class VoiceHub {
     const session = this.sessions.get(ws.data);
     if (!session) return;
     this.sessions.delete(ws.data);
+    this.sockets.delete(ws.data);
     if (this.vadOwner === session) this.vadOwner = undefined;
     session.close();
     if (this.sessions.size === 0) this.armIdle();
@@ -196,6 +238,7 @@ export class VoiceHub {
     this.stopped = true;
     for (const s of this.sessions.values()) s.close();
     this.sessions.clear();
+    this.sockets.clear();
     this.clearIdle();
     this.killWorker("the daemon is stopping");
     liveVoiceHubs.delete(this);
@@ -225,6 +268,7 @@ export class VoiceHub {
       fallbackFor: (lang, model) => this.fallbackFor(lang, model),
     });
     this.sessions.set(ws.data, session);
+    this.sockets.set(ws.data, ws);
     this.clearIdle();
     return session;
   }

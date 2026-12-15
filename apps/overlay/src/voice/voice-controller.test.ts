@@ -329,6 +329,30 @@ test("the daemon closing the socket ends the session with an error", () => {
   expect(t.states.at(-1)).toEqual({ state: "error", detail: "Voice connection lost" });
 });
 
+test("the daemon ending the session on purpose (close 1000: voice switched off) ends it quietly, once", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.fake.fire("close", { code: 1000 });
+  expect(t.ctl.active).toBe(false);
+  expect(t.captures[0]!.stopped).toBe(true);
+  expect(t.states.at(-1)).toEqual({ state: "idle" });
+  expect(t.states.some((s) => s.state === "error")).toBe(false);
+  // A second close event (the socket's own) changes nothing.
+  const n = t.states.length;
+  t.fake.fire("close", { code: 1000 });
+  expect(t.states.length).toBe(n);
+});
+
+test("any other close code (1001: the daemon is stopping) is a lost connection", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.fake.fire("close", { code: 1001 });
+  expect(t.ctl.active).toBe(false);
+  expect(t.states.at(-1)).toEqual({ state: "error", detail: "Voice connection lost" });
+});
+
 test("a fatal daemon error (voice_state error) closes the mic and ends the session", () => {
   const t = setup();
   t.ctl.start("auto");

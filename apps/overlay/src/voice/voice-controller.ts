@@ -74,6 +74,8 @@ const END_DRAIN_SLACK_MS = 150;
 
 /** Max `speak.text` length allowed by the wire schema. */
 const MAX_SPEAK_CHARS = 20_000;
+/** WebSocket close code "normal closure" (RFC 6455 §7.4.1). */
+const NORMAL_CLOSURE = 1000;
 
 export const VOICE_STATE_LABELS: Record<VoiceIndicatorState, string> = {
   idle: "off",
@@ -145,7 +147,7 @@ export class VoiceController {
       {
         onMessage: (m) => this.onServerMessage(gen, m),
         onAudio: (pcm) => this.onAudio(gen, pcm),
-        onClose: () => this.onClientClosed(gen),
+        onClose: (code) => this.onClientClosed(gen, code),
       },
       this.deps.url,
     );
@@ -238,11 +240,14 @@ export class VoiceController {
     s.client.close();
   }
 
-  private onClientClosed(gen: number): void {
+  private onClientClosed(gen: number, code: number | undefined): void {
     const s = this.session;
     if (s === undefined || s.gen !== gen) return; // our own stop(): already torn down
     this.teardown();
-    this.deps.onState("error", "Voice connection lost");
+    // 1000 (normal closure): the daemon ended the session on purpose (voice was switched off in
+    // Settings), so voice simply ends. Anything else is a lost connection.
+    if (code === NORMAL_CLOSURE) this.deps.onState("idle");
+    else this.deps.onState("error", "Voice connection lost");
   }
 
   private onAudio(gen: number, pcm: Int16Array): void {

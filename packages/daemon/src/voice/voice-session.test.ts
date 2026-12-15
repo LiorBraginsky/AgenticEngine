@@ -3,7 +3,7 @@ import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
 import { VoiceApprovals } from "../bridge/approvals.js";
 import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
-import { VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
+import { VOICE_OFF_CLOSE_CODE, VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
 import { ReplyTap } from "./reply-tap.js";
 import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, MAX_QUEUED_ANNOUNCE_SENTENCES, VoiceSession, type VoiceSettings } from "./voice-session.js";
 import { loadLangStats } from "./text.js";
@@ -667,7 +667,7 @@ describe("VoiceHub — prewarm", () => {
     }
   });
 
-  test("turning voice off lets the loaded worker go: at once with no session, else when the last one closes", async () => {
+  test("turning voice off lets the loaded worker go at once, and ends a session that is talking: its socket closes, nothing is sent", async () => {
     const hub = new VoiceHub({ createWorker: () => new FakeWorker() });
     try {
       await hub.prewarm();
@@ -675,12 +675,35 @@ describe("VoiceHub — prewarm", () => {
       expect(hub.stats().workerPid).toBeUndefined();
 
       hub.setEnabled(true);
-      const ws = { data: {}, send: () => 1 };
+      const sent: string[] = [];
+      const closes: (number | undefined)[] = [];
+      const ws = { data: {}, send: (d: string | Uint8Array) => (typeof d === "string" && sent.push(d), 1), close: (code?: number) => void closes.push(code) };
       hub.message(ws, JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+      for (let i = 0; i < 20 && !sent.some((d) => d.includes('"listening"')); i++) await Promise.resolve();
+      expect(sent.some((d) => d.includes('"listening"'))).toBe(true);
+      const before = sent.length;
       hub.setEnabled(false);
-      expect(hub.stats().workerPid).toBe(1); // the session that is talking finishes
+      expect(hub.stats()).toEqual({ sessions: 0, workerPid: undefined, idleTimer: false });
+      expect(closes).toEqual([VOICE_OFF_CLOSE_CODE]);
+      expect(sent.slice(before)).toEqual([]);
+      // A frame still in flight on that socket is dropped (no voice_disabled answer, no new session).
+      hub.message(ws, JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+      expect(sent.slice(before)).toEqual([]);
       hub.close(ws);
-      expect(hub.stats().workerPid).toBeUndefined();
+      expect(hub.stats().sessions).toBe(0);
+    } finally {
+      hub.stop();
+    }
+  });
+
+  test("a socket that opens after voice was switched off is closed at once", () => {
+    const hub = new VoiceHub({ enabled: false, createWorker: () => new FakeWorker() });
+    try {
+      const closes: (number | undefined)[] = [];
+      const ws = { data: {}, send: () => 1, close: (code?: number) => void closes.push(code) };
+      hub.opened(ws);
+      expect(closes).toEqual([VOICE_OFF_CLOSE_CODE]);
+      expect(hub.stats().sessions).toBe(0);
     } finally {
       hub.stop();
     }

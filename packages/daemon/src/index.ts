@@ -578,8 +578,10 @@ export function startDaemon(
       // DO NOT manually repeat it in `headers`; doing so causes a 1002 protocol error
       // (Bun detects the duplicate and closes the connection). Verified by runtime probe.
       // voice-in-app-v1: path check AFTER both gates; a voice socket is tagged and never reaches
-      // the frozen-protocol handler below.
+      // the frozen-protocol handler below. Voice off in Settings (read now, so a switch applies
+      // live): no voice socket at all, like `/bridge` with its feature off.
       const voice = url.pathname === VOICE_WS_PATH;
+      if (voice && !voiceHub.enabled) return new Response("Not found", { status: 404 });
       if (server.upgrade(req, {
         data: voice ? { sessionIds: new Set<string>(), voice: true } : { sessionIds: new Set<string>() },
       })) return undefined; // 101 Switching Protocols
@@ -587,6 +589,7 @@ export function startDaemon(
     },
     websocket: {
       open(ws) {
+        if (ws.data.voice) voiceHub.opened(ws); // voice-in-app-v1
         if (ws.data.bridge) external?.bridge.open(ws); // claude-code-voice-bridge
       },
       async message(ws, raw) {

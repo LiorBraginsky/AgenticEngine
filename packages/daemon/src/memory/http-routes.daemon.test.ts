@@ -275,14 +275,6 @@ test("dns-rebind-1: GET /memory/threads with Host: evil.com:<port> → 403 forbi
   expect(await res.text()).toBe("forbidden host");
 });
 
-test("dns-rebind-2: GET /history.html with Host: evil.com → 403 forbidden host", async () => {
-  const res = await fetch(`http://127.0.0.1:${PORT}/history.html`, {
-    headers: { Host: "evil.com" },
-  });
-  expect(res.status).toBe(403);
-  expect(await res.text()).toBe("forbidden host");
-});
-
 test("dns-rebind-3: GET /memory/threads with Host: localhost:<port> + token → 200 (allowed)", async () => {
   const res = await fetch(`http://127.0.0.1:${PORT}/memory/threads`, {
     headers: { Host: `localhost:${PORT}`, Authorization: `Bearer ${readToken()}` },
@@ -305,34 +297,18 @@ test("dns-rebind-4: POST /memory/forget with valid token but bad Host → 403 (H
   expect(await res.text()).toBe("forbidden host");
 });
 
-// ─── T2.2a: GET /history.html — static History page ─────────────────────────
+// ─── /history.html is removed: the memory window reads /memory/* directly ────
 
-// Test 9: GET /history.html → 200, content-type contains text/html, body contains
-// "History" and "/memory/threads", body does NOT contain "localStorage".
-test("T2.2a-1: GET /history.html → 200 text/html, contains History + /memory/threads, no localStorage", async () => {
-  const res = await fetch(`http://127.0.0.1:${PORT}/history.html`);
-  expect(res.status).toBe(200);
-
-  const contentType = res.headers.get("content-type") ?? "";
-  expect(contentType).toContain("text/html");
-
-  const body = await res.text();
-  expect(body).toContain("History");
-  expect(body).toContain("/memory/threads");
-  // XSS/threat-model discipline: token must NEVER be persisted via web storage
-  expect(body).not.toContain("localStorage");
-});
-
-// Test 10: GET /history.html — page must not use native browser dialogs.
-// Regression: browser dialog-suppression ("don't show again") causes confirm()/prompt()
-// to return false/null immediately, silently no-op'ing forget/edit actions.
-test("T2.2a-2: GET /history.html — no native browser dialogs (confirm/prompt/alert)", async () => {
-  const res = await fetch(`http://127.0.0.1:${PORT}/history.html`);
-  const body = await res.text();
-  // None of the three native dialog calls may appear in the page script
-  expect(body).not.toContain("confirm(");
-  expect(body).not.toContain("prompt(");
-  expect(body).not.toContain("alert(");
+test("history-removed: GET /history.html is not served, with or without the token", async () => {
+  const token = readToken();
+  const asks: Record<string, string>[] = [{}, { Authorization: `Bearer ${token}`, Origin: "tauri://localhost" }, { Authorization: `Bearer ${token}` }];
+  for (const headers of asks) {
+    const res = await fetch(`http://127.0.0.1:${PORT}/history.html`, { headers });
+    const body = await res.text();
+    expect(res.status >= 200 && res.status < 300).toBe(false);
+    expect(res.headers.get("content-type") ?? "").not.toContain("text/html");
+    expect(body).not.toContain("<!DOCTYPE html>");
+  }
 });
 
 // ─── v2-04 Task 2 (RED → GREEN): option B + per-message user path removal ─────
@@ -551,4 +527,64 @@ test("hybrid-retrieval chunk-01: message-edit REMOVED — {target,replacement} (
   const res = await editPost({ target: seededMessageId, replacement: "corrected msg" });
   expect(res.status).toBe(400);
   expect((await res.json() as { error: string }).error).toBe("bad_body");
+});
+
+// ─── Origin gate: the right token from a foreign site is refused ─────────────
+//
+// Same rule as the settings, connectors, rituals and speak-first routes: no Origin (a local
+// program) passes, an allowlisted Origin (the overlay) passes, any other Origin gets 403.
+// Bodies name unknown ids, so a request that gets through changes nothing.
+
+const FOREIGN_ORIGIN = "https://foreign-site.example";
+const OVERLAY_ORIGIN = "tauri://localhost";
+
+/** [route, method, path, body, status once through the gates]. */
+const MEMORY_ROUTES: [string, string, () => string, unknown, number][] = [
+  ["GET /memory/threads", "GET", () => "/memory/threads", undefined, 200],
+  ["GET /memory/thread/:id", "GET", () => `/memory/thread/${encodeURIComponent(seededThreadId)}`, undefined, 200],
+  ["POST /memory/forget", "POST", () => "/memory/forget", { target_type: "fact", fact_id: "00000000-0000-4000-8000-000000000000" }, 204],
+  ["POST /memory/edit", "POST", () => "/memory/edit", { target_type: "fact", fact_id: "00000000-0000-4000-8000-000000000000", replacement: "x" }, 404],
+];
+
+function memoryRequest(method: string, path: string, body: unknown, origin: string | null): Promise<Response> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${readToken()}` };
+  if (origin !== null) headers["Origin"] = origin;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  return fetch(`http://127.0.0.1:${PORT}${path}`, {
+    method,
+    headers,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+}
+
+for (const [route, method, path, body, through] of MEMORY_ROUTES) {
+  test(`origin-gate: ${route} with the right token from a foreign Origin → 403`, async () => {
+    const res = await memoryRequest(method, path(), body, FOREIGN_ORIGIN);
+    expect(res.status).toBe(403);
+    expect(res.headers.get("access-control-allow-origin")).toBeNull();
+    await res.arrayBuffer();
+  });
+
+  test(`origin-gate: ${route} with the right token from the overlay Origin → through, CORS reflected`, async () => {
+    const res = await memoryRequest(method, path(), body, OVERLAY_ORIGIN);
+    expect(res.status).toBe(through);
+    expect(res.headers.get("access-control-allow-origin")).toBe(OVERLAY_ORIGIN);
+    await res.arrayBuffer();
+  });
+
+  test(`origin-gate: ${route} with the right token and no Origin → through`, async () => {
+    const res = await memoryRequest(method, path(), body, null);
+    expect(res.status).toBe(through);
+    await res.arrayBuffer();
+  });
+}
+
+test("origin-gate: CORS preflight from a foreign Origin → 403, no CORS headers", async () => {
+  const res = await fetch(`http://127.0.0.1:${PORT}/memory/threads`, {
+    method: "OPTIONS",
+    headers: { Origin: FOREIGN_ORIGIN, "Access-Control-Request-Headers": "authorization" },
+  });
+  expect(res.status).toBe(403);
+  expect(res.headers.get("access-control-allow-origin")).toBeNull();
+  await res.arrayBuffer();
 });

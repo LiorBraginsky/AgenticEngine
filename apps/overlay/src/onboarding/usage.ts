@@ -4,7 +4,7 @@
  * still read, see mainWayOf). The main way locks nothing: the shell binds the palette hotkey
  * always and the voice hotkey whenever voice is on (hotkeys.rs plan). The main shortcut opens the
  * main way, so changing it swaps the two shortcuts (swapHotkeys). Picking Talk turns voice on;
- * so does starting voice while it is off (voice/auto-enable.ts).
+ * nothing else here does, and starting voice while it is off never does (voice/auto-enable.ts).
  *
  * Runtime state shared (gate 2): settings.usage, settings.hotkeys, settings.voice.enabled and
  * (languages step, language.ts) settings.voice.stt / voice.tts.languages in the daemon, the
@@ -112,16 +112,6 @@ export function withMainWay(s: EngineSettings, way: MainWay): EngineSettings {
   return way === "voice" ? withVoiceOn(next) : next;
 }
 
-/**
- * Make sure voice is on in the Engine before a voice session connects (the mic button, the Talk
- * shortcut or onboarding's Talk was used): "was-on", or "turned-on" when this stored it (the
- * caller then lets the shell bind the Talk shortcut), or "failed".
- */
-export async function enableEngineVoice(api: SettingsApiDeps): Promise<"was-on" | "turned-on" | "failed"> {
-  const saved = await updateSettings(api, ({ settings }) => (settings.voice.enabled ? null : withVoiceOn(settings)));
-  return saved.kind === "ok" ? "turned-on" : saved.kind === "unchanged" ? "was-on" : "failed";
-}
-
 /** What onboarding hands to main: only what the user actually touched. */
 export interface UsageChoice {
   usage?: MainWay;
@@ -185,6 +175,17 @@ export async function writeEngineUsage(api: SettingsApiDeps, choice: UsageChoice
   if (saved.kind === "ok" || saved.kind === "unchanged") return "ok";
   // A conflict that outlasted the retries means other writers are busy right now: worth another go.
   return saved.kind === "unreachable" || saved.kind === "conflict" ? "unreachable" : "refused";
+}
+
+/**
+ * Onboarding ended: open the main way. Talk opens the pill only once the picks' write has
+ * settled (persistUsage): picking Talk stores voice on (withChoice), and a voice start never turns
+ * voice on by itself (voice/auto-enable.ts), so the first talk must find it stored. Stored or
+ * not, it opens: if voice is still off, the pill says so. Type opens at once.
+ */
+export function openMainWay(way: MainWay, picksStored: Promise<unknown>, open: Readonly<Record<MainWay, () => void>>): void {
+  if (way === "voice") void picksStored.then(open.voice, open.voice);
+  else open.keyboard();
 }
 
 export interface PersistUsageDeps {

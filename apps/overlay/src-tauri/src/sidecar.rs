@@ -237,10 +237,9 @@ fn open_log(data_dir: &Path) -> std::io::Result<File> {
 }
 
 /// What the webview may ask the shell to note in the log (`note_event`): fixed names, no text.
-pub const EVENT_NAMES: [&str; 6] = [
+pub const EVENT_NAMES: [&str; 5] = [
     "mic-opened",
     "mic-unavailable",
-    "voice-turned-on",
     "onboarding-done-talk",
     "onboarding-done-type",
     "onboarding-picks-not-saved",

@@ -528,3 +528,63 @@ test("hybrid-retrieval chunk-01: message-edit REMOVED — {target,replacement} (
   expect(res.status).toBe(400);
   expect((await res.json() as { error: string }).error).toBe("bad_body");
 });
+
+// ─── Origin gate: the right token from a foreign site is refused ─────────────
+//
+// Same rule as the settings, connectors, rituals and speak-first routes: no Origin (a local
+// program) passes, an allowlisted Origin (the overlay) passes, any other Origin gets 403.
+// Bodies name unknown ids, so a request that gets through changes nothing.
+
+const FOREIGN_ORIGIN = "https://foreign-site.example";
+const OVERLAY_ORIGIN = "tauri://localhost";
+
+/** [route, method, path, body, status once through the gates]. */
+const MEMORY_ROUTES: [string, string, () => string, unknown, number][] = [
+  ["GET /memory/threads", "GET", () => "/memory/threads", undefined, 200],
+  ["GET /memory/thread/:id", "GET", () => `/memory/thread/${encodeURIComponent(seededThreadId)}`, undefined, 200],
+  ["POST /memory/forget", "POST", () => "/memory/forget", { target_type: "fact", fact_id: "00000000-0000-4000-8000-000000000000" }, 204],
+  ["POST /memory/edit", "POST", () => "/memory/edit", { target_type: "fact", fact_id: "00000000-0000-4000-8000-000000000000", replacement: "x" }, 404],
+];
+
+function memoryRequest(method: string, path: string, body: unknown, origin: string | null): Promise<Response> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${readToken()}` };
+  if (origin !== null) headers["Origin"] = origin;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  return fetch(`http://127.0.0.1:${PORT}${path}`, {
+    method,
+    headers,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+}
+
+for (const [route, method, path, body, through] of MEMORY_ROUTES) {
+  test(`origin-gate: ${route} with the right token from a foreign Origin → 403`, async () => {
+    const res = await memoryRequest(method, path(), body, FOREIGN_ORIGIN);
+    expect(res.status).toBe(403);
+    expect(res.headers.get("access-control-allow-origin")).toBeNull();
+    await res.arrayBuffer();
+  });
+
+  test(`origin-gate: ${route} with the right token from the overlay Origin → through, CORS reflected`, async () => {
+    const res = await memoryRequest(method, path(), body, OVERLAY_ORIGIN);
+    expect(res.status).toBe(through);
+    expect(res.headers.get("access-control-allow-origin")).toBe(OVERLAY_ORIGIN);
+    await res.arrayBuffer();
+  });
+
+  test(`origin-gate: ${route} with the right token and no Origin → through`, async () => {
+    const res = await memoryRequest(method, path(), body, null);
+    expect(res.status).toBe(through);
+    await res.arrayBuffer();
+  });
+}
+
+test("origin-gate: CORS preflight from a foreign Origin → 403, no CORS headers", async () => {
+  const res = await fetch(`http://127.0.0.1:${PORT}/memory/threads`, {
+    method: "OPTIONS",
+    headers: { Origin: FOREIGN_ORIGIN, "Access-Control-Request-Headers": "authorization" },
+  });
+  expect(res.status).toBe(403);
+  expect(res.headers.get("access-control-allow-origin")).toBeNull();
+  await res.arrayBuffer();
+});

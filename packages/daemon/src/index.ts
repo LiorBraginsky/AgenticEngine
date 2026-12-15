@@ -528,11 +528,10 @@ export function startDaemon(
         if (!hostOk()) return new Response("forbidden host", { status: 403 });
         return handleConnectorsHttp(req, url, connectorsDeps);
       }
-      // Memory HTTP surface — BEFORE origin gate (ADR-0013 Option B: reads open on loopback).
+      // Memory HTTP surface (ADR-0013): Host guard here; Origin allowlist, token and CORS inside.
       if (url.pathname.startsWith("/memory/")) {
         // DNS-rebinding guard: only 127.0.0.1 and localhost with the bound port are
-        // allowed as Host headers — this preserves ADR-0013's "local-process read-disclosure
-        // only" boundary (Option B intact). Writes stay token-gated; reads protected here.
+        // allowed as Host headers.
         if (!hostOk()) return new Response("forbidden host", { status: 403 });
         return handleMemoryHttp(req, url, memoryDeps);
       }

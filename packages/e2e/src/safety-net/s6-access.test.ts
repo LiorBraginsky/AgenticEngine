@@ -164,7 +164,6 @@ test("S6 control: the right token gets through every route and path in one of th
   expect([...shut(matrix.http, refusedHttp), ...shut(matrix.ws, () => refusedWs)]).toEqual([]);
 });
 
-test.failing("S6 A request to the daemon without the token or from a foreign site is refused.", () => {
-  // Expected failure today: the memory history routes answer the right token from a foreign Origin, and /history.html answers without a token.
+test("S6 A request to the daemon without the token or from a foreign site is refused.", () => {
   expect(contradicting()).toEqual([]);
 });

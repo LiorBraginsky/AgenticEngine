@@ -2,8 +2,10 @@
  * Memory HTTP route handler — MF-05 T2.1a + T2.1c.
  *
  * Pure function over (req, url, deps): no side effects beyond reading from deps.
- * Wired into index.ts BEFORE the origin gate so loopback browsers can reach it
- * without an allowlisted Origin header (ADR-0013 Option B).
+ * Wired into index.ts behind the Host guard. Like the settings, connectors, rituals and
+ * speak-first routes, it accepts a request with no Origin header (a local program) and
+ * refuses one whose Origin is not on the allowlist (origin.ts) with 403; the token is
+ * still required on every route.
  *
  * T2.1a: read routes — GET /memory/threads + GET /memory/thread/:id, bearer-token gated
  *   (ADR-0013 read-token rider / spec §3.5 Option A end-state; 401 on missing/bad token).
@@ -43,6 +45,7 @@ import type { MemoryStore } from "./store.js";
 import type { TokenStore } from "./token-store.js";
 import type { WriteContext } from "./write-gate.js";
 import { preflightResponse, withCors } from "../cors.js";
+import { isOriginAllowed } from "../origin.js";
 
 /** Hoisted (was duplicated at the fact-forget branch + handleEdit) — one module-scope regex. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -79,6 +82,8 @@ export async function handleMemoryHttp(
   deps: MemoryHttpDeps,
 ): Promise<Response> {
   const origin = req.headers.get("origin");
+  // A browser page from a foreign site is refused even with the right token.
+  if (origin !== null && !isOriginAllowed(origin)) return new Response("Forbidden origin", { status: 403 });
 
   // CORS preflight. The token is NEVER checked here — a preflight carries no credentials
   // (browsers send OPTIONS before any Authorization-bearing cross-origin fetch); auth is

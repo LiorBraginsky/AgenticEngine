@@ -30,6 +30,7 @@
  */
 
 import { registerSecret } from "../log-guard.js";
+import type { KeychainSetFn } from "./secret-store.js";
 
 // ── Constants ─────────────────────────────────────────────────────────────
 
@@ -201,6 +202,34 @@ export function keychainGetMacOS(service: string, account: string): KeychainResu
   return { ok: false, reason };
 }
 
+// ── The one "running under bun test" switch ──────────────────────────────
+
+/** The Keychain operations every store is built from (production: /usr/bin/security). */
+export interface KeychainBackend {
+  get: KeychainGetFn;
+  set: KeychainSetFn;
+  delete(service: string, account: string): Promise<void>;
+  /** Namespace for resolveSecret's memo, so a memoized value never outlives its backend's scope. */
+  scope(): string;
+}
+
+let testBackend: KeychainBackend | undefined;
+
+/**
+ * Called once, by the bun test preload (test-setup/test-isolation.ts) and by nothing else. From then
+ * on every store that is not handed its own backend uses this in-memory one instead of the Keychain.
+ * Outside `bun test` nothing calls it, so the packaged app and `bun run dev` keep the macOS backend.
+ */
+export function _installTestKeychain(backend: KeychainBackend): void {
+  if (testBackend) throw new Error("a test Keychain backend is already installed");
+  testBackend = backend;
+}
+
+/** The backend the test preload installed; undefined outside `bun test`. Defaults read only this. */
+export function testKeychain(): KeychainBackend | undefined {
+  return testBackend;
+}
+
 // ── Failure message builders ───────────────────────────────────────────────
 
 function buildTriedStores(): string[] {
@@ -239,7 +268,8 @@ const _memo = new Map<string, ResolveSuccess>();
 const _loggedFailure = new Map<string, string>();
 
 function memoKey(name: ApiKeyName, opts: Pick<ResolveOpts, "service" | "account">): string {
-  return `${opts.service ?? KEYCHAIN_SERVICE}\u0000${opts.account ?? name}`;
+  const scope = testBackend ? `${testBackend.scope()}\u0000` : "";
+  return `${scope}${opts.service ?? KEYCHAIN_SERVICE}\u0000${opts.account ?? name}`;
 }
 
 /**
@@ -278,7 +308,7 @@ export function resolveSecret(name: ApiKeyName, opts: ResolveOpts = {}): Resolve
   const memo = _memo.get(key);
   if (memo) return memo;
 
-  const get: KeychainGetFn = opts.keychainGet ?? keychainGetMacOS;
+  const get: KeychainGetFn = opts.keychainGet ?? testBackend?.get ?? keychainGetMacOS;
   const service = opts.service ?? KEYCHAIN_SERVICE;
   const account = opts.account ?? name;
   const keychainResult = get(service, account);

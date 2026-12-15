@@ -10,7 +10,7 @@
  * `security -i`, which reads the whole command, value included, from stdin (never argv).
  * Reuses the S2a writer/reader; deletion passes only the service and account on argv.
  */
-import { KEYCHAIN_SERVICE, keychainGetMacOS, type KeychainGetFn } from "../secrets/cloud-secrets.js";
+import { KEYCHAIN_SERVICE, keychainGetMacOS, testKeychain, type KeychainGetFn } from "../secrets/cloud-secrets.js";
 import { keychainSetMacOS, type KeychainSetFn } from "../secrets/secret-store.js";
 
 export interface ConnectorSecrets {
@@ -50,12 +50,13 @@ export interface KeychainConnectorSecretsOpts {
   keychainDelete?: KeychainDeleteFn;
 }
 
-/** Production implementation over /usr/bin/security; the three backends are injectable. */
+/** Production implementation over /usr/bin/security (the in-memory fake under bun test); the three backends are injectable. */
 export function createKeychainConnectorSecrets(opts: KeychainConnectorSecretsOpts = {}): ConnectorSecrets {
   const service = opts.service ?? KEYCHAIN_SERVICE;
-  const get = opts.keychainGet ?? keychainGetMacOS;
-  const set = opts.keychainSet ?? keychainSetMacOS;
-  const del = opts.keychainDelete ?? keychainDeleteMacOS;
+  const fake = testKeychain();
+  const get = opts.keychainGet ?? fake?.get ?? keychainGetMacOS;
+  const set = opts.keychainSet ?? fake?.set ?? keychainSetMacOS;
+  const del = opts.keychainDelete ?? fake?.delete ?? keychainDeleteMacOS;
   // Decoded values for the process lifetime; `null` caches a miss so a missing account does not
   // re-spawn /usr/bin/security (synchronously) on every request. set()/delete() clear the entry.
   const cache = new Map<string, string | null>();

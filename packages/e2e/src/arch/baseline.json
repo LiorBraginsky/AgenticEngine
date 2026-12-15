@@ -418,8 +418,10 @@
     "packages/daemon/src/voice/voice-session.test.ts -> packages/daemon/src/bridge/claude-code-bridge.ts",
     "packages/daemon/src/voice/voice-session.ts -> packages/daemon/src/bridge/claude-code-bridge.ts",
     "packages/daemon/src/voice/voice-stream.daemon.test.ts -> packages/daemon/src/memory/token-store.ts",
+    "packages/daemon/src/voice/voice-switch.daemon.test.ts -> packages/daemon/src/memory/token-store.ts",
     "packages/daemon/src/voice/voice.daemon.test.ts -> packages/daemon/src/memory/token-store.ts",
     "packages/e2e/src/overlay.test.ts -> packages/daemon/src/models/testing/fake-openai-fetch.ts",
+    "packages/e2e/src/safety-net/keychain-seed.ts -> packages/daemon/src/secrets/cloud-secrets.ts",
     "packages/e2e/src/who-answers.test.ts -> packages/daemon/src/memory/token-store.ts",
     "test-setup/child-isolation.ts -> packages/daemon/src/secrets/cloud-secrets.ts",
     "test-setup/fake-keychain.ts -> packages/daemon/src/secrets/cloud-secrets.ts",
@@ -498,6 +500,8 @@
       "packages/e2e/src/harness.ts",
       "packages/e2e/src/live/audio.ts",
       "packages/e2e/src/live/run.ts",
+      "packages/e2e/src/safety-net/harness.ts",
+      "packages/e2e/src/safety-net/keychain-seed.ts",
       "scripts/smoke/daemon-smoke.ts",
       "test-setup/fixtures/temp-home-probe.fixture.ts",
       "test-setup/test-isolation.ts"
@@ -530,6 +534,7 @@
       "packages/e2e/src/harness.ts",
       "packages/e2e/src/live/audio.ts",
       "packages/e2e/src/live/run.ts",
+      "packages/e2e/src/safety-net/harness.ts",
       "scripts/smoke/daemon-smoke.ts",
       "test-setup/fixtures/temp-home-probe.fixture.ts",
       "test-setup/test-isolation.ts"
@@ -585,6 +590,9 @@
       "packages/e2e/src/harness.ts",
       "packages/e2e/src/live/run.ts",
       "packages/e2e/src/live/worker.ts",
+      "packages/e2e/src/safety-net/harness.ts",
+      "packages/e2e/src/safety-net/keychain-seed.ts",
+      "packages/e2e/src/safety-net/stdio-env-server.ts",
       "scripts/smoke/daemon-smoke.ts",
       "test-setup/fixtures/child-spawns-security.fixture.ts",
       "test-setup/fixtures/temp-home-probe.fixture.ts",
@@ -624,6 +632,9 @@
       "packages/e2e/src/live/audio.ts",
       "packages/e2e/src/live/run.ts",
       "packages/e2e/src/live/worker.ts",
+      "packages/e2e/src/safety-net/harness.ts",
+      "packages/e2e/src/safety-net/mcp-server.ts",
+      "packages/e2e/src/safety-net/scripted-model.ts",
       "scripts/smoke/daemon-smoke.ts",
       "test-setup/fake-keychain.ts",
       "test-setup/fixtures/child-spawns-security.fixture.ts",
@@ -632,12 +643,11 @@
   },
   "R5": {
     "apps/overlay/src/connectors/panel.ts": 617,
-    "apps/overlay/src/main.ts": 1085,
+    "apps/overlay/src/main.ts": 1086,
     "apps/overlay/src/widget.ts": 634,
     "packages/daemon/scripts/memory-demo-harness.ts": 1503,
     "packages/daemon/src/connectors/manager.ts": 885,
-    "packages/daemon/src/index.ts": 900,
-    "packages/daemon/src/memory/history-page.ts": 606,
+    "packages/daemon/src/index.ts": 901,
     "packages/daemon/src/memory/providers/smart-distiller-provider.ts": 640,
     "packages/daemon/src/memory/store.ts": 1748,
     "packages/daemon/src/voice/turn-taker.ts": 721,
@@ -671,9 +681,9 @@
     }
   },
   "R7": {
-    "rootTsconfig": 369,
+    "rootTsconfig": 386,
     "overlayTsconfig": 102,
-    "tests": 248
+    "tests": 260
   },
   "R8": [
     "apps/overlay/src/settings/revision.realio.test.ts import()",

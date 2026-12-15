@@ -1,0 +1,204 @@
+{
+  "empty file": {
+    "settings": {
+      "version": 1,
+      "agent": "default",
+      "models": {
+        "brain": null,
+        "fast": null,
+        "memory": null
+      },
+      "endpoints": {
+        "ollama": {
+          "baseUrl": "http://127.0.0.1:11434/v1",
+          "profile": "ollama"
+        }
+      },
+      "voice": {
+        "enabled": false,
+        "stt": "parakeet-tdt-0.6b-v3-uk",
+        "tts": {
+          "default": "macos-say",
+          "languages": {
+            "uk": "holos-uk",
+            "en": "kokoro-en",
+            "ru": "qwen3-tts-ru"
+          }
+        },
+        "replyLanguage": "auto"
+      },
+      "presence": {
+        "mode": "orb",
+        "character": "ember"
+      },
+      "appearance": {
+        "theme": "system",
+        "pill": {
+          "position": "top-right",
+          "custom": null,
+          "style": "captions"
+        }
+      },
+      "hotkeys": {
+        "palette": "CommandOrControl+Shift+Space",
+        "voice": "PageUp"
+      },
+      "usage": "both",
+      "claudeCode": {
+        "folder": null
+      },
+      "proactivity": {
+        "remember": "armed",
+        "prepare": "armed",
+        "speakFirst": "never",
+        "quietHours": {
+          "start": "21:00",
+          "end": "08:00"
+        },
+        "privatePlace": false,
+        "mutedUntil": null,
+        "silenced": []
+      }
+    },
+    "loadError": "settings.json is not valid JSON"
+  },
+  "empty object": {
+    "settings": {
+      "version": 1,
+      "agent": "default",
+      "models": {
+        "brain": null,
+        "fast": null,
+        "memory": null
+      },
+      "endpoints": {
+        "ollama": {
+          "baseUrl": "http://127.0.0.1:11434/v1",
+          "profile": "ollama"
+        }
+      },
+      "voice": {
+        "enabled": false,
+        "stt": "parakeet-tdt-0.6b-v3-uk",
+        "tts": {
+          "default": "macos-say",
+          "languages": {
+            "uk": "holos-uk",
+            "en": "kokoro-en",
+            "ru": "qwen3-tts-ru"
+          }
+        },
+        "replyLanguage": "auto"
+      },
+      "presence": {
+        "mode": "orb",
+        "character": "ember"
+      },
+      "appearance": {
+        "theme": "system",
+        "pill": {
+          "position": "top-right",
+          "custom": null,
+          "style": "captions"
+        }
+      },
+      "hotkeys": {
+        "palette": "CommandOrControl+Shift+Space",
+        "voice": "PageUp"
+      },
+      "usage": "both",
+      "claudeCode": {
+        "folder": null
+      },
+      "proactivity": {
+        "remember": "armed",
+        "prepare": "armed",
+        "speakFirst": "never",
+        "quietHours": {
+          "start": "21:00",
+          "end": "08:00"
+        },
+        "privatePlace": false,
+        "mutedUntil": null,
+        "silenced": []
+      }
+    },
+    "loadError": null
+  },
+  "realistic file": {
+    "settings": {
+      "version": 1,
+      "agent": "default",
+      "models": {
+        "brain": "openai-compat:qwen3:8b@ollama",
+        "fast": null,
+        "memory": "anthropic:claude-haiku-5-5"
+      },
+      "endpoints": {
+        "ollama": {
+          "baseUrl": "http://127.0.0.1:11434/v1",
+          "profile": "ollama"
+        },
+        "deep-seek": {
+          "baseUrl": "https://api.deepseek.com/v1",
+          "profile": "generic"
+        }
+      },
+      "voice": {
+        "enabled": true,
+        "stt": "parakeet-tdt-0.6b-v3-uk",
+        "tts": {
+          "default": "macos-say",
+          "languages": {
+            "uk": "holos-uk",
+            "en": "kokoro-en",
+            "ru": "qwen3-tts-ru"
+          }
+        },
+        "replyLanguage": "uk"
+      },
+      "presence": {
+        "mode": "orb",
+        "character": "ember"
+      },
+      "appearance": {
+        "theme": "dark",
+        "pill": {
+          "position": "custom",
+          "custom": {
+            "x": 0.8,
+            "y": 0.1
+          },
+          "style": "captions"
+        }
+      },
+      "hotkeys": {
+        "palette": "CommandOrControl+Shift+Space",
+        "voice": "PageUp"
+      },
+      "usage": "voice",
+      "claudeCode": {
+        "folder": null
+      },
+      "proactivity": {
+        "remember": "armed",
+        "prepare": "once",
+        "speakFirst": "armed",
+        "quietHours": {
+          "start": "22:00",
+          "end": "07:30"
+        },
+        "privatePlace": true,
+        "mutedUntil": null,
+        "silenced": [
+          {
+            "key": "ritual:evening",
+            "label": "Evening review",
+            "why": "never"
+          }
+        ]
+      }
+    },
+    "loadError": null
+  }
+}

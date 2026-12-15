@@ -2,8 +2,10 @@
  * Memory HTTP route handler — MF-05 T2.1a + T2.1c.
  *
  * Pure function over (req, url, deps): no side effects beyond reading from deps.
- * Wired into index.ts BEFORE the origin gate so loopback browsers can reach it
- * without an allowlisted Origin header (ADR-0013 Option B).
+ * Wired into index.ts behind the Host guard. Like the settings, connectors, rituals and
+ * speak-first routes, it accepts a request with no Origin header (a local program) and
+ * refuses one whose Origin is not on the allowlist (origin.ts) with 403; the token is
+ * still required on every route.
  *
  * T2.1a: read routes — GET /memory/threads + GET /memory/thread/:id, bearer-token gated
  *   (ADR-0013 read-token rider / spec §3.5 Option A end-state; 401 on missing/bad token).
@@ -18,8 +20,6 @@
  *   `mutations` kind `'correction'` / `readThreadArchive` COALESCE machinery is UNCHANGED
  *   (ADR-0015 B1) — only this HTTP entry point + the Hatch.edit façade (retired, dead code)
  *   are gone.
- * GET /history.html is T2.2a: static shell open on loopback (Host-guard only); all data
- *   rendering is gated in-page (token in a JS var, paste-UX).
  *
  * ctx is FIXED server-side for all write routes: { actor: "user", authored_by: "human" }.
  * Every HTTP-originated mutation is treated as a human operator action (the point of the
@@ -44,8 +44,8 @@ import type { Hatch } from "./hatch.js";
 import type { MemoryStore } from "./store.js";
 import type { TokenStore } from "./token-store.js";
 import type { WriteContext } from "./write-gate.js";
-import { HISTORY_HTML } from "./history-page.js";
 import { preflightResponse, withCors } from "../cors.js";
+import { isOriginAllowed } from "../origin.js";
 
 /** Hoisted (was duplicated at the fact-forget branch + handleEdit) — one module-scope regex. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -70,7 +70,7 @@ const HTTP_CTX: WriteContext = { actor: "user", authored_by: "human" };
 const CORS_METHODS = "GET, POST, OPTIONS";
 
 /**
- * Handle a request whose pathname starts with `/memory/` or equals `/history.html`.
+ * Handle a request whose pathname starts with `/memory/`.
  *
  * Returns a Response for every matched route.
  * Returns a 404 for any unrecognised path within this family so the caller
@@ -82,6 +82,8 @@ export async function handleMemoryHttp(
   deps: MemoryHttpDeps,
 ): Promise<Response> {
   const origin = req.headers.get("origin");
+  // A browser page from a foreign site is refused even with the right token.
+  if (origin !== null && !isOriginAllowed(origin)) return new Response("Forbidden origin", { status: 403 });
 
   // CORS preflight. The token is NEVER checked here — a preflight carries no credentials
   // (browsers send OPTIONS before any Authorization-bearing cross-origin fetch); auth is
@@ -119,13 +121,6 @@ async function route(
   // POST /memory/edit — token-gated (ADR-0013 Option B)
   if (pathname === "/memory/edit" && req.method === "POST") {
     return handleEdit(req, deps);
-  }
-
-  // GET /history.html — T2.2a (minimal static History page)
-  if (pathname === "/history.html" && req.method === "GET") {
-    return new Response(HISTORY_HTML, {
-      headers: { "content-type": "text/html; charset=utf-8" },
-    });
   }
 
   // All other /memory/* paths fall through to 404.
@@ -189,7 +184,7 @@ async function handleForget(req: Request, deps: MemoryHttpDeps): Promise<Respons
   // v2-07: target_type:fact REQUIRES a valid uuid-shaped fact_id (the precise
   // durable-delete intent). The text/provenance forgetFact path is NO LONGER
   // HTTP-reachable (it over-deletes all facts sharing a thread provenance —
-  // store.ts deleteMachineFactsByForget). history.html always sends fact_id.
+  // store.ts deleteMachineFactsByForget). The overlay always sends fact_id.
   // The WriteGate.forgetFact primitive survives for its unit tests but has no
   // caller route.
   try {

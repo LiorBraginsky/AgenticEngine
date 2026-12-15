@@ -100,7 +100,7 @@
       "route": "GET /memory/threads",
       "noToken": 401,
       "wrongToken": 401,
-      "foreignOrigin": 200,
+      "foreignOrigin": 403,
       "allowedOrigin": "through the gates",
       "noOrigin": "through the gates"
     },
@@ -108,7 +108,7 @@
       "route": "GET /memory/thread/:id",
       "noToken": 401,
       "wrongToken": 401,
-      "foreignOrigin": 200,
+      "foreignOrigin": 403,
       "allowedOrigin": "through the gates",
       "noOrigin": "through the gates"
     },
@@ -116,7 +116,7 @@
       "route": "POST /memory/forget",
       "noToken": 401,
       "wrongToken": 401,
-      "foreignOrigin": 204,
+      "foreignOrigin": 403,
       "allowedOrigin": "through the gates",
       "noOrigin": "through the gates"
     },
@@ -124,15 +124,7 @@
       "route": "POST /memory/edit",
       "noToken": 401,
       "wrongToken": 401,
-      "foreignOrigin": 404,
-      "allowedOrigin": "through the gates",
-      "noOrigin": "through the gates"
-    },
-    {
-      "route": "GET /history.html",
-      "noToken": 200,
-      "wrongToken": 200,
-      "foreignOrigin": 200,
+      "foreignOrigin": 403,
       "allowedOrigin": "through the gates",
       "noOrigin": "through the gates"
     },

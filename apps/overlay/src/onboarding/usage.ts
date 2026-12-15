@@ -4,7 +4,7 @@
  * still read, see mainWayOf). The main way locks nothing: the shell binds the palette hotkey
  * always and the voice hotkey whenever voice is on (hotkeys.rs plan). The main shortcut opens the
  * main way, so changing it swaps the two shortcuts (swapHotkeys). Picking Talk turns voice on;
- * so does using voice while it is off (voice/auto-enable.ts).
+ * so does starting voice while it is off (voice/auto-enable.ts).
  *
  * Runtime state shared (gate 2): settings.usage, settings.hotkeys, settings.voice.enabled and
  * (languages step, language.ts) settings.voice.stt / voice.tts.languages in the daemon, the
@@ -113,12 +113,13 @@ export function withMainWay(s: EngineSettings, way: MainWay): EngineSettings {
 }
 
 /**
- * Turn voice on in the Engine (the mic button or the Talk shortcut was used while it was off).
- * True once the Engine has it on; the caller then lets the shell bind the Talk shortcut.
+ * Make sure voice is on in the Engine before a voice session connects (the mic button, the Talk
+ * shortcut or onboarding's Talk was used): "was-on", or "turned-on" when this stored it (the
+ * caller then lets the shell bind the Talk shortcut), or "failed".
  */
-export async function enableEngineVoice(api: SettingsApiDeps): Promise<boolean> {
+export async function enableEngineVoice(api: SettingsApiDeps): Promise<"was-on" | "turned-on" | "failed"> {
   const saved = await updateSettings(api, ({ settings }) => (settings.voice.enabled ? null : withVoiceOn(settings)));
-  return saved.kind === "ok" || saved.kind === "unchanged";
+  return saved.kind === "ok" ? "turned-on" : saved.kind === "unchanged" ? "was-on" : "failed";
 }
 
 /** What onboarding hands to main: only what the user actually touched. */

@@ -1,7 +1,7 @@
 ---
 status: accepted
 date: 2026-06-06
-last-revised: 2026-12-08
+last-revised: 2026-12-15
 deciders: [owner]
 tags: [adr, security, transport, memory, http, auth]
 ---
@@ -24,8 +24,7 @@ local process (or a browser page via cross-site WebSocket hijacking) can reach l
 ## Decision
 
 1. Memory routes live on the Engine's HTTP server on `127.0.0.1` (same port as the WebSocket):
-   `GET /memory/threads`, `GET /memory/thread/:id`, `POST /memory/edit`, `POST /memory/forget`,
-   and the static fallback page `GET /history.html`.
+   `GET /memory/threads`, `GET /memory/thread/:id`, `POST /memory/edit`, `POST /memory/forget`.
 2. Every `/memory/*` request must present the **per-install token** as an HTTP bearer header. The
    token is a random per-install secret held by the host; it is never logged.
 3. The WebSocket upgrade requires the same token (as a subprotocol) **and** an allowlisted
@@ -37,8 +36,6 @@ local process (or a browser page via cross-site WebSocket hijacking) can reach l
 
 ## Consequences
 - The poisoning chain (a local client plants a fact that is injected forever) needs the token.
-- The static `history.html` page is reachable without a token but contains no data; it fetches
-  data with the token.
 - For hosted or mobile modes ([[0018-portable-engine-core]]) the token becomes a real user
   session credential; this ADR covers local mode.
 

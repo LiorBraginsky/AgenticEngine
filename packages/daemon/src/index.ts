@@ -528,12 +528,10 @@ export function startDaemon(
         if (!hostOk()) return new Response("forbidden host", { status: 403 });
         return handleConnectorsHttp(req, url, connectorsDeps);
       }
-      // Memory HTTP surface — BEFORE origin gate (ADR-0013 Option B: reads open on loopback).
-      // /history.html will 404 via handleMemoryHttp until T2.2a builds it — that's correct.
-      if (url.pathname.startsWith("/memory/") || url.pathname === "/history.html") {
+      // Memory HTTP surface (ADR-0013): Host guard here; Origin allowlist, token and CORS inside.
+      if (url.pathname.startsWith("/memory/")) {
         // DNS-rebinding guard: only 127.0.0.1 and localhost with the bound port are
-        // allowed as Host headers — this preserves ADR-0013's "local-process read-disclosure
-        // only" boundary (Option B intact). Writes stay token-gated; reads protected here.
+        // allowed as Host headers.
         if (!hostOk()) return new Response("forbidden host", { status: 403 });
         return handleMemoryHttp(req, url, memoryDeps);
       }
@@ -580,8 +578,10 @@ export function startDaemon(
       // DO NOT manually repeat it in `headers`; doing so causes a 1002 protocol error
       // (Bun detects the duplicate and closes the connection). Verified by runtime probe.
       // voice-in-app-v1: path check AFTER both gates; a voice socket is tagged and never reaches
-      // the frozen-protocol handler below.
+      // the frozen-protocol handler below. Voice off in Settings (read now, so a switch applies
+      // live): no voice socket at all, like `/bridge` with its feature off.
       const voice = url.pathname === VOICE_WS_PATH;
+      if (voice && !voiceHub.enabled) return new Response("Not found", { status: 404 });
       if (server.upgrade(req, {
         data: voice ? { sessionIds: new Set<string>(), voice: true } : { sessionIds: new Set<string>() },
       })) return undefined; // 101 Switching Protocols
@@ -589,6 +589,7 @@ export function startDaemon(
     },
     websocket: {
       open(ws) {
+        if (ws.data.voice) voiceHub.opened(ws); // voice-in-app-v1
         if (ws.data.bridge) external?.bridge.open(ws); // claude-code-voice-bridge
       },
       async message(ws, raw) {

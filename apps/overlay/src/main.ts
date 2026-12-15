@@ -908,15 +908,16 @@ voiceRef.current = mountVoice({
   },
   onStateChange: (state, detail, active) => quickRef.current?.voiceState(state, detail, active),
   onCaption: (ev) => quickRef.current?.caption(ev),
-  // Voice used while off (mic button, Talk shortcut): on in the Engine, then the shell binds the
-  // Talk shortcut. Serialized with the other whole-settings writes of this window.
+  // Every voice start (mic button, Talk shortcut): voice on in the Engine before the session
+  // connects; turned on now, the shell binds the Talk shortcut. Serialized with the other
+  // whole-settings writes of this window.
   enableVoice: async () => {
     const on = await settingsWrite(() => enableEngineVoice(settingsApi));
-    if (on) {
+    if (on === "turned-on") {
       noteEvent(invoke, "voice-turned-on");
       invoke("apply_hotkeys").catch(() => {/* an older shell: hotkeys apply at next start */});
     }
-    return on;
+    return on !== "failed";
   },
 });
 // Appearance (pill place and style): the local copy is read each time the pill appears. The
@@ -1066,7 +1067,7 @@ async function runCardAction(action: ProactiveAction): Promise<boolean> {
 }
 // Onboarding ended with Start or Skip (live test 2026-12-12: it just closed): open the main way.
 // Talk brings the pill up and starts voice; if voice is not on yet (the pick is still being
-// stored, or was never made), the session turns it on itself (voice/auto-enable.ts).
+// stored, or was never made), the start turns it on before connecting (voice/auto-enable.ts).
 void listen<unknown>(EV_ONBOARDING_DONE, (event) => {
   const way = parseMainWay((event.payload as { way?: unknown } | null)?.way);
   if (way === undefined) return;

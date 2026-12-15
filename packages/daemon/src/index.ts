@@ -125,6 +125,11 @@ export interface DaemonOptions {
   ritualsNow?: () => number;
   /** Test seam: the rituals scheduler's tick interval (default 30 s). */
   ritualsTickMs?: number;
+  /**
+   * The external-agent feature (Claude Code bridge, headless workers, project discovery). OFF
+   * until it has protection: when off it registers nothing. Default `AGENTIC_EXTERNAL_AGENTS=1`.
+   */
+  externalAgents?: boolean;
 }
 
 const sessions = new Map<string, ProviderSessionState>();
@@ -167,6 +172,76 @@ function send(ws: { send(data: string): number }, out: Envelope): void {
 }
 
 const REDUCER_INPUT_TYPES = new Set(["session_start", "tool_result", "tool_cancel"]);
+
+/** Engine's own tool planes that come and go: filled in by startDaemon (and the external agents). */
+type EngineTools = { claudeCode?: ClaudeCodeTool; endConversation?: EndConversationTool; projects?: ProjectsTool };
+
+/** With the external agents off no permission question can ever wait. */
+const NO_QUESTION_WAITING = { waiting: false } as const;
+
+/** What the external-agent feature adds to a running daemon; it exists only when switched on. */
+interface ExternalAgents {
+  bridge: ClaudeCodeBridge;
+  approvals: VoiceApprovals;
+  stop(): void;
+}
+
+/**
+ * The external-agent feature: the Claude Code bridge's sink and fallback, voice approvals, the
+ * project workers (registry, discovery, headless `claude`), the approval host and the brain's
+ * Claude Code and project tools. startDaemon calls this only when the switch is on.
+ */
+function wireExternalAgents(o: {
+  bridge: ClaudeCodeBridge;
+  voiceHub: VoiceHub;
+  dataDir: string;
+  env: Record<string, string | undefined>;
+  settingsFolder: () => string | null;
+  engineTools: EngineTools;
+}): ExternalAgents {
+  const { bridge: claudeCodeBridge, voiceHub, dataDir, env } = o;
+  // While a permission question waits for the user's answer, Claude's words are not spoken: the
+  // model must not talk right before the user's "yes" (spec claude-code-voice-approvals).
+  const voiceApprovals: VoiceApprovals = new VoiceApprovals({
+    speak: (text, opts) => voiceHub.announce(text, opts),
+    folder: (): string | undefined => projectWorkers.sessions.current()?.path,
+  });
+  const claudeSays = (text: string): AnnounceResult => quietWhileAsking(voiceApprovals, (t) => voiceHub.announce(t))(text);
+  claudeCodeBridge.setSink(claudeSays);
+  claudeCodeBridge.onChange(() => voiceHub.bridgeChanged());
+  // claude-code-headless-voice: with no channel connected, turns go to a headless `claude -p`.
+  // engine-master-agent: one headless worker per project, from the project registry.
+  // claude-code-voice-approvals: its permission prompts are asked aloud; the next spoken turn answers.
+  const projectWorkers = createProjectWorkers({
+    dataDir,
+    env,
+    settingsFolder: o.settingsFolder,
+    speak: (text) => void claudeSays(text),
+    approvalConfig: (projectId): string | undefined => writeApproveMcpConfig(approvalHost, undefined, projectId),
+  });
+  const approvalHost: ApprovalHost = new ApprovalHost({
+    dataDir,
+    ask: (tool, input, signal, session): Promise<Decision> => voiceApprovals.ask(tool, input, signal, projectWorkers.askContext(session)),
+  });
+  claudeCodeBridge.setAnswerTaker(
+    (text, startedAt) => voiceApprovals.answer(text, startedAt),
+    () => voiceApprovals.waiting,
+  );
+  claudeCodeBridge.setFallback(projectWorkers.voiceFallback);
+  // engine-claude-code-tool: the brain hands tasks to the project workers; reports are said when quiet.
+  o.engineTools.claudeCode = new ClaudeCodeTool({ projects: projectWorkers.claudeProjects, voice: voiceHub, questionWaiting: () => voiceApprovals.waiting });
+  o.engineTools.projects = projectWorkers.projectsTool;
+  return {
+    bridge: claudeCodeBridge,
+    approvals: voiceApprovals,
+    stop: () => {
+      o.engineTools.claudeCode?.stop(); // engine-claude-code-tool: first, so a stopping runner starts no summary
+      claudeCodeBridge.stop(); // claude-code-voice-bridge: close the channel socket
+      voiceApprovals.cancel(); // claude-code-voice-approvals: a waiting question is denied
+      approvalHost.stop();
+    },
+  };
+}
 
 /**
  * Start the daemon on the given port.
@@ -235,10 +310,13 @@ export function startDaemon(
     opts.connectors?.manager ?? new ConnectorManager({ store: connectorStore, port: () => boundPort });
   const connectorsDeps = { tokenStore, store: connectorStore, manager: connectorManager, openLink: opts.openLink ?? openLinkMacOS };
   const env = opts.env ?? Bun.env;
-  // engine-claude-code-tool: Engine's own tools, filled in once the Claude Code runner exists below.
+  // The one place the external-agent switch is read (default OFF).
+  const externalAgentsOn = opts.externalAgents ?? env.AGENTIC_EXTERNAL_AGENTS === "1";
+  // engine-claude-code-tool: Engine's own tools, filled in once the Claude Code runner exists below
+  // (external agents on only).
   // voice-end-conversation: end_conversation joins them once the VoiceHub exists.
   // engine-master-agent: plus the project tools (list, open in an IDE), shown when Claude Code is installed.
-  const engineTools: { claudeCode?: ClaudeCodeTool; endConversation?: EndConversationTool; projects?: ProjectsTool } = {};
+  const engineTools: EngineTools = {};
   // Rituals, commitments and background prep (spec rituals-and-commitments).
   const ritualStore = new SqliteRitualStore({ dataDir });
   const ritualsNow = opts.ritualsNow ?? Date.now;
@@ -362,49 +440,22 @@ export function startDaemon(
   const replyTap = new ReplyTap();
   const voiceOpts = voiceHubOptionsFromEnv(env);
   // claude-code-voice-bridge: one engine-voice channel at a time; its speech goes to the hub.
-  const claudeCodeBridge = new ClaudeCodeBridge();
+  // Only with the external-agent feature on: off, the hub has no bridge and nothing below exists.
+  const claudeCodeBridge = externalAgentsOn ? new ClaudeCodeBridge() : undefined;
   const voiceHub = new VoiceHub({
     ...voiceOpts,
     replies: replyTap,
-    bridge: claudeCodeBridge,
+    ...(claudeCodeBridge ? { bridge: claudeCodeBridge } : {}),
     trace,
     settings: () => {
       const v = settingsStore.get().voice;
       return { stt: v.stt, tts: resolveTts(v.tts), replyLang: v.replyLanguage };
     },
   });
-  // While a permission question waits for the user's answer, Claude's words are not spoken: the
-  // model must not talk right before the user's "yes" (spec claude-code-voice-approvals).
-  const voiceApprovals: VoiceApprovals = new VoiceApprovals({
-    speak: (text, o) => voiceHub.announce(text, o),
-    folder: (): string | undefined => projectWorkers.sessions.current()?.path,
-  });
-  const claudeSays = (text: string): AnnounceResult => quietWhileAsking(voiceApprovals, (t) => voiceHub.announce(t))(text);
-  claudeCodeBridge.setSink(claudeSays);
-  claudeCodeBridge.onChange(() => voiceHub.bridgeChanged());
-  // claude-code-headless-voice: with no channel connected, turns go to a headless `claude -p`.
-  // engine-master-agent: one headless worker per project, from the project registry.
-  // claude-code-voice-approvals: its permission prompts are asked aloud; the next spoken turn answers.
-  const projectWorkers = createProjectWorkers({
-    dataDir,
-    env,
-    settingsFolder: () => settingsStore.get().claudeCode.folder,
-    speak: (text) => void claudeSays(text),
-    approvalConfig: (projectId): string | undefined => writeApproveMcpConfig(approvalHost, undefined, projectId),
-  });
-  const approvalHost: ApprovalHost = new ApprovalHost({
-    dataDir,
-    ask: (tool, input, signal, session): Promise<Decision> => voiceApprovals.ask(tool, input, signal, projectWorkers.askContext(session)),
-  });
-  claudeCodeBridge.setAnswerTaker(
-    (text, startedAt) => voiceApprovals.answer(text, startedAt),
-    () => voiceApprovals.waiting,
-  );
-  claudeCodeBridge.setFallback(projectWorkers.voiceFallback);
-  // engine-claude-code-tool: the brain hands tasks to the project workers; reports are said when quiet.
+  const external = claudeCodeBridge
+    ? wireExternalAgents({ bridge: claudeCodeBridge, voiceHub, dataDir, env, settingsFolder: () => settingsStore.get().claudeCode.folder, engineTools })
+    : undefined;
   engineTools.endConversation = new EndConversationTool(voiceHub);
-  engineTools.claudeCode = new ClaudeCodeTool({ projects: projectWorkers.claudeProjects, voice: voiceHub, questionWaiting: () => voiceApprovals.waiting });
-  engineTools.projects = projectWorkers.projectsTool;
   // proactivity-speak-first (ADR-0022): the one way to reach the user unasked. Trigger sources
   // (the rituals scheduler, reminders, handoffs) call proactivity.offer(); it alone decides
   // between one polite spoken sentence and a silent card.
@@ -412,7 +463,7 @@ export function startDaemon(
     settings: settingsStore,
     signals: opts.signals ?? defaultSignalSource(),
     // Never while a spoken yes/no for a Claude Code permission is pending (it would take the answer).
-    voice: speakFirstVoice(voiceHub, voiceApprovals),
+    voice: speakFirstVoice(voiceHub, external?.approvals ?? NO_QUESTION_WAITING),
   });
   speakFirstRef.port = speakFirst.port; // answers once the card is queued: a ritual tick never waits on the overlay
   const proactiveDeps = { proactivity: speakFirst, tokenStore };
@@ -514,6 +565,7 @@ export function startDaemon(
       // Claude Code spawns. It sends NO Origin; any Origin (a browser page, even the overlay's own)
       // is refused here, so the browser-facing allowlist below never applies to this path.
       if (url.pathname === BRIDGE_WS_PATH) {
+        if (!external) return new Response("Not found", { status: 404 }); // external agents off
         if (req.headers.has("origin")) return new Response("Forbidden origin", { status: 403 });
         if (server.upgrade(req, { data: { sessionIds: new Set<string>(), bridge: true } })) return undefined;
         return new Response("Upgrade failed", { status: 400 });
@@ -537,11 +589,11 @@ export function startDaemon(
     },
     websocket: {
       open(ws) {
-        if (ws.data.bridge) claudeCodeBridge.open(ws); // claude-code-voice-bridge
+        if (ws.data.bridge) external?.bridge.open(ws); // claude-code-voice-bridge
       },
       async message(ws, raw) {
         if (ws.data.voice) return voiceHub.message(ws, raw); // voice-in-app-v1
-        if (ws.data.bridge) return claudeCodeBridge.message(ws, raw); // claude-code-voice-bridge
+        if (ws.data.bridge) return external?.bridge.message(ws, raw); // claude-code-voice-bridge
         let json: unknown;
         try {
           json = JSON.parse(typeof raw === "string" ? raw : raw.toString());
@@ -723,7 +775,7 @@ export function startDaemon(
         // handler see it the moment it resumes, so it never strands a liveThreads refcount.
         ws.data.closed = true;
         if (ws.data.voice) return voiceHub.close(ws); // voice-in-app-v1
-        if (ws.data.bridge) return claudeCodeBridge.close(ws); // claude-code-voice-bridge
+        if (ws.data.bridge) return external?.bridge.close(ws); // claude-code-voice-bridge
         // ── S1 partial-turn flush (UNCHANGED): persist any in-flight turn's delta
         //    before dropping RAM, so the distiller (below) sees the final turn.
         for (const sid of ws.data.sessionIds) {
@@ -795,10 +847,7 @@ export function startDaemon(
     const prepDone = prepWorker.stop(); // a running prep finishes its model call; nothing new starts
     unsubscribeSettings();
     toolDetector?.stop();
-    engineTools.claudeCode?.stop(); // engine-claude-code-tool: first, so a stopping runner starts no summary
-    claudeCodeBridge.stop(); // claude-code-voice-bridge: close the channel socket
-    voiceApprovals.cancel(); // claude-code-voice-approvals: a waiting question is denied
-    approvalHost.stop();
+    external?.stop();
     speakFirst.stop(); // proactivity-speak-first: no speech timer outlives the daemon
     voiceHub.stop(); // voice-in-app-v1: close voice sessions, kill the worker
     replyTap.clear();

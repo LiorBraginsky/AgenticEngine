@@ -24,6 +24,7 @@ const ENV_KEYS = [
   "AGENTIC_VOICE_WORKER_CMD",
   "AGENTIC_VOICE_IDLE_MS",
   "AGENTIC_CLAUDE_BIN",
+  "AGENTIC_EXTERNAL_AGENTS",
 ];
 
 let server: ReturnType<typeof import("../index.js").startDaemon>;
@@ -42,6 +43,7 @@ beforeAll(async () => {
   process.env.AGENTIC_VOICE_PREWARM = "0";
   process.env.AGENTIC_VOICE_WORKER_CMD = JSON.stringify(["python3", FAKE_WORKER, "--fake"]);
   process.env.AGENTIC_VOICE_IDLE_MS = "0";
+  process.env.AGENTIC_EXTERNAL_AGENTS = "1"; // the feature is off by default: on through the env switch
   process.env.AGENTIC_CLAUDE_BIN = fakeClaudeBinary(dataDir);
   const { startDaemon } = await import("../index.js");
   server = startDaemon(0);

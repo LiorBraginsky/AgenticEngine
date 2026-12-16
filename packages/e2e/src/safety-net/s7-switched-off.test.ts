@@ -146,33 +146,46 @@ test("S7 part that holds today: external agents and a connector switched off lea
     .toEqual({ bridge: false, externalAgentTools: [], connectorTools: [], processes: 0 });
 });
 
-/** Per tool offered with every feature on: each argument's JSON type, and the required ones. */
-const TOOLS_ON: Record<string, { args: Record<string, unknown>; required: string[] }> = {
-  claude_code: { args: { task: "string", project: "string", new_session: "boolean" }, required: ["task"] },
-  claude_code_status: { args: {}, required: [] },
-  commitments_save: { args: { items: "array" }, required: ["items"] },
-  commitments_update: { args: { id: "string", status: "string", due: ["string", "null"] }, required: ["id"] },
-  end_conversation: { args: {}, required: [] },
-  fixture__big_output: { args: {}, required: [] },
-  fixture__delete_file: { args: { path: "string" }, required: ["path"] },
-  fixture__get_weather: { args: { city: "string" }, required: ["city"] },
-  fixture__show_dashboard: { args: {}, required: [] },
-  memory_forget: { args: { ordinal: "integer", expected_text: "string", reason: "string" }, required: ["ordinal", "expected_text"] },
-  memory_remember: { args: { fact: "string", replaces_ordinal: "integer", expected_text: "string" }, required: ["fact"] },
-  memory_search: { args: { query: "string", scope: "string" }, required: ["query"] },
-  open_project: { args: { project: "string", app: "string" }, required: ["project"] },
-  projects_list: { args: { query: "string" }, required: [] },
-  rituals_set: { args: { name: "string", purpose: "string", times: "array", days: "array", enabled: "boolean" }, required: ["name"] },
+const APPS = ["WebStorm", "IntelliJ IDEA", "IntelliJ IDEA CE", "PyCharm", "PyCharm CE", "GoLand", "PhpStorm", "RustRover", "CLion", "Rider", "RubyMine", "DataGrip", "Android Studio", "Visual Studio Code", "Cursor", "Zed", "Xcode", "Finder", "Terminal"];
+
+interface ToolShape {
+  args: Record<string, unknown>;
+  required: string[];
+  /** The arguments whose schema has an `enum`, with its values. */
+  enums: Record<string, unknown>;
+  /** `additionalProperties: false`: no argument outside the list. */
+  closed: boolean;
+}
+
+/** Per tool offered with every feature on: each argument's JSON type, enums, the required ones, and whether others are refused. */
+const TOOLS_ON: Record<string, ToolShape> = {
+  claude_code: { args: { task: "string", project: "string", new_session: "boolean" }, required: ["task"], enums: {}, closed: true },
+  claude_code_status: { args: {}, required: [], enums: {}, closed: true },
+  commitments_save: { args: { items: "array" }, required: ["items"], enums: {}, closed: false },
+  commitments_update: { args: { id: "string", status: "string", due: ["string", "null"] }, required: ["id"], enums: { status: ["open", "done", "dropped"] }, closed: false },
+  end_conversation: { args: {}, required: [], enums: {}, closed: true },
+  fixture__big_output: { args: {}, required: [], enums: {}, closed: false },
+  fixture__delete_file: { args: { path: "string" }, required: ["path"], enums: {}, closed: false },
+  fixture__get_weather: { args: { city: "string" }, required: ["city"], enums: {}, closed: false },
+  fixture__show_dashboard: { args: {}, required: [], enums: {}, closed: false },
+  memory_forget: { args: { ordinal: "integer", expected_text: "string", reason: "string" }, required: ["ordinal", "expected_text"], enums: {}, closed: false },
+  memory_remember: { args: { fact: "string", replaces_ordinal: "integer", expected_text: "string" }, required: ["fact"], enums: {}, closed: false },
+  memory_search: { args: { query: "string", scope: "string" }, required: ["query"], enums: { scope: ["facts", "archive", "all"] }, closed: false },
+  open_project: { args: { project: "string", app: "string" }, required: ["project"], enums: { app: APPS }, closed: true },
+  projects_list: { args: { query: "string" }, required: [], enums: {}, closed: true },
+  rituals_set: { args: { name: "string", purpose: "string", times: "array", days: "array", enabled: "boolean" }, required: ["name"], enums: {}, closed: false },
 };
 
-test("the tools offered to the model with every feature on: names, argument types, required arguments", () => {
+test("the tools offered to the model with every feature on: names, argument types and enums, required arguments, closed or not", () => {
   const offered = Object.fromEntries(
-    run.toolsOn.map((t) => {
-      const p = t.parameters as { type?: unknown; properties?: Record<string, { type?: unknown }>; required?: string[] };
+    run.toolsOn.map((t): [string, ToolShape] => {
+      const p = t.parameters as { type?: unknown; properties?: Record<string, { type?: unknown; enum?: unknown }>; required?: string[]; additionalProperties?: unknown };
       expect(p.type).toBe("object");
       expect(t.description.length).toBeGreaterThan(0);
-      const args = Object.fromEntries(Object.entries(p.properties ?? {}).map(([k, v]) => [k, v.type]));
-      return [t.name, { args, required: p.required ?? [] }];
+      const props = Object.entries(p.properties ?? {});
+      const args = Object.fromEntries(props.map(([k, v]) => [k, v.type]));
+      const enums = Object.fromEntries(props.filter(([, v]) => v.enum !== undefined).map(([k, v]) => [k, v.enum]));
+      return [t.name, { args, required: p.required ?? [], enums, closed: p.additionalProperties === false }];
     }),
   );
   expect(run.toolsOn).toHaveLength(Object.keys(TOOLS_ON).length);

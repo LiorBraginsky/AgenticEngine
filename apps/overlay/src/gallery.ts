@@ -25,11 +25,9 @@ import type { VoiceIndicatorState } from "./voice/voice-controller.js";
 import { mountDsGallery } from "./ui/ds-gallery.js";
 import { applyTheme } from "./ui/ds.js";
 import { isDarkTheme } from "./widgets/card-chrome.js";
-import type { AppPayload } from "@agentic/protocol";
-// Dev page only: the approval card exactly as the daemon builds it (constant HTML + fake input).
-import { approvalCardApp } from "../../daemon/domains/connectors/approval-card.js";
-import { VOICE_HELPERS, VOICE_MODELS } from "../../daemon/domains/settings/catalog.js";
-import { PendingApprovals } from "../../daemon/domains/connectors/approvals.js";
+import { ShowAppArgs, type AppPayload } from "@agentic/protocol";
+// The approval card exactly as the daemon builds it (shared builder + the same wire check, fake input).
+import { approvalCardArgs, VOICE_HELPERS, VOICE_MODELS } from "@agentic/contracts";
 
 const params = new URLSearchParams(location.search);
 const root = document.getElementById("gallery-root");
@@ -62,13 +60,12 @@ const WEATHER_APP: AppPayload = {
   tool_result: {},
 };
 
-const APPROVAL_APP: AppPayload = approvalCardApp(new PendingApprovals().create({
-  threadId: "gallery",
-  connectorId: "notion",
+const APPROVAL_APP: AppPayload = ShowAppArgs.parse(approvalCardArgs({
+  id: crypto.randomUUID(),
   connectorName: "Notion",
   toolName: "create_page",
   arguments: { title: "Weekly plan", parent: "Work" },
-}))!.app;
+})).app;
 
 const PILL_STATES: readonly VoiceIndicatorState[] = ["loading", "listening", "hearing", "thinking", "speaking", "muted", "error"];
 

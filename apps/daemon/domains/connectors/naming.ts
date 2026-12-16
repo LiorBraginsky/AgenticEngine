@@ -2,14 +2,17 @@
  * Connector ids and qualified tool names (Phase 3a spec, Terms).
  */
 
+import { ENGINE_CONNECTOR_ID } from "@agentic/contracts";
+
 const ID_MAX = 24;
 export const QUALIFIED_NAME_MAX = 64;
 
 /**
- * The Engine's own first-party "connector" (ADR-0022 §5 approval card). No user connector may
- * take this id: the store never derives it and drops a record that carries it.
+ * The Engine's own first-party "connector" (ADR-0022 §5 approval card), defined with the card in
+ * @agentic/contracts. No user connector may take this id: the store never derives it and drops a
+ * record that carries it.
  */
-export const ENGINE_CONNECTOR_ID = "engine";
+export { ENGINE_CONNECTOR_ID } from "@agentic/contracts";
 export const RESERVED_CONNECTOR_IDS: ReadonlySet<string> = new Set([ENGINE_CONNECTOR_ID]);
 
 /** `My GitHub (work)` → `my-github-work`, unique among `taken` and never reserved, ≤ 24 chars, `[a-z0-9-]`. */

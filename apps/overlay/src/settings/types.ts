@@ -25,7 +25,7 @@ export type {
   SettingsView,
   TtsChoice,
   UsageMode,
-  VoiceHelper,
+  VoiceHelperView as VoiceHelper,
   VoiceLanguage,
   VoiceModel,
   VoiceModelsView,

@@ -1,15 +1,15 @@
 /**
  * What the settings routes take and answer (client side). The types mirror the daemon's
- * apps/daemon/domains/settings/schema.ts and http-routes.ts, which keep their own declarations.
+ * apps/daemon/domains/settings/schema.ts and http-routes.ts, which keep their own declarations;
+ * the voice types (languages, models, helpers) are the daemon's own, from ../voice-catalog.ts.
  * The reply schemas accept exactly what the overlay's settings client accepts today: a shallow
  * check of the top-level fields, the types carry the rest.
  */
 import { z } from "zod";
+import type { ReplyLanguage, VoiceHelper, VoiceLanguage, VoiceModel } from "../voice-catalog.js";
 import type { AppearancePref, PillPosition, PillStyle, Theme } from "./appearance.js";
 
 export type Permission = "never" | "once" | "armed";
-export type ReplyLanguage = "auto" | "uk" | "en" | "ru";
-export type VoiceLanguage = Exclude<ReplyLanguage, "auto">;
 export type PresenceMode = "character" | "orb" | "voice-only";
 export type Character = "ember" | "bit";
 export type AgentChoice = "default" | "llm" | "mock";
@@ -58,19 +58,6 @@ export interface EngineSettings {
   };
 }
 
-export interface VoiceModel {
-  id: string;
-  stage: "stt" | "tts";
-  label: string;
-  languages: VoiceLanguage[];
-  sizeMb: number;
-  license: string;
-  isDefault: boolean;
-  note?: string;
-  /** Hugging Face source; absent for a system voice (nothing to download). */
-  source?: { repo: string; include?: string[] };
-}
-
 /** GET /settings/voice-models (daemon settings/http-routes.ts `voiceModelsView`). */
 export type ModelState =
   | { state: "builtin" }
@@ -80,18 +67,17 @@ export type ModelState =
   | { state: "downloading"; bytes: number }
   | { state: "failed"; bytes: number; detail: string };
 
-export interface VoiceHelper {
-  id: string;
-  label: string;
-  sizeMb: number;
-  license: string;
-}
+/**
+ * A voice helper as the overlay reads it: the catalogue's VoiceHelper (../voice-catalog.ts)
+ * without `source`. The daemon sends `source` too; the overlay never reads it.
+ */
+export type VoiceHelperView = Omit<VoiceHelper, "source">;
 
 export interface VoiceModelsView {
   canDownload: boolean;
   inUse: string[];
   models: VoiceModel[];
-  helpers: VoiceHelper[];
+  helpers: VoiceHelperView[];
   states: Record<string, ModelState>;
 }
 

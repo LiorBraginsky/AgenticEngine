@@ -208,7 +208,7 @@ for (const config of CONFIGS) {
     }
 
     test("one route per HTTP surface is listed", () => {
-      expect(surfaceProbes.map((r) => r.surface)).toEqual(Object.keys(TOKEN_REFUSAL).filter((k) => k !== "socket").sort());
+      expect(surfaceProbes.map((r): string => r.surface)).toEqual(Object.keys(TOKEN_REFUSAL).filter((k) => k !== "socket").sort());
     });
 
     for (const route of surfaceProbes) {

@@ -29,7 +29,7 @@ import { ThreadLifecycle } from "./thread-lifecycle.js";
 import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { SmartDistillerProvider } from "./providers/smart-distiller-provider.js";
 import { registerDistiller } from "./distiller-registration.js";
-import { TokenStore } from "./token-store.js";
+import { TokenStore } from "@agentic/kernel";
 import { fakeAnthropicOpts, wireText, type FakeAnthropicClient } from "../models/testing/fake-anthropic-fetch.js";
 
 // ─── Shared daemon (tests 5.1, 5.2, 5.3 drive WS turns) ───────────────────

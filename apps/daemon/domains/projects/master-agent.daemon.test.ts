@@ -10,7 +10,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TokenStore } from "../memory/token-store.js";
+import { TokenStore } from "@agentic/kernel";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
 import { fakeClaudeBinary } from "../bridge/fixtures/fake-claude-bin.js";
 import { PROJECTS_FILENAME, projectId } from "./registry.js";

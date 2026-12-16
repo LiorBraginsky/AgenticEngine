@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
-import { TokenStore } from "../memory/token-store.js";
+import { TokenStore } from "@agentic/kernel";
 import { liveVoiceHubs, type VoiceHub } from "./hub.js";
 
 const ORIGIN = "tauri://localhost";

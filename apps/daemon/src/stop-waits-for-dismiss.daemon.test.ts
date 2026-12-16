@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TokenStore } from "../domains/memory/token-store.js";
+import { TokenStore } from "@agentic/kernel";
 import type { MemoryProvider } from "../domains/memory/memory-provider.js";
 
 let dataDir: string;

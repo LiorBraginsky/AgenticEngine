@@ -25,7 +25,7 @@ import { WriteGate } from "./write-gate.js";
 import { RuleBasedScanner } from "./scanner/memory-scanner.js";
 import { MemoryActionPort } from "./memory-action-port.js";
 import type { AgentProvider } from "../providers/provider.js";
-import { TokenStore } from "./token-store.js";
+import { TokenStore } from "@agentic/kernel";
 import { MEMORY_SECTION_HEADING } from "../providers/system-prompt.js";
 
 const ORIGIN = "tauri://localhost";

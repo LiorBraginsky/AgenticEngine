@@ -15,7 +15,7 @@ import { parseEnvelope } from "@agentic/protocol";
 // Gate 2 (CLAUDE.md): the producer → consumer path runs the overlay's own consumer code.
 import { decideAppRender } from "../../../../apps/overlay/src/ws/tool-call-handler.js";
 import { buildAppCsp } from "../../../../apps/overlay/src/apps/app-csp.js";
-import { TokenStore } from "../memory/token-store.js";
+import { TokenStore } from "@agentic/kernel";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
 import { ConnectorManager } from "./manager.js";
 import { SPOKEN_BLOCK_END, SPOKEN_BLOCK_START } from "./connector-plane.js";

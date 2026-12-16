@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { ConnectionManager } from "./connection-manager.js";
 import type { WebSocketLike } from "./types.js";
-import { TokenStore } from "../../../daemon/domains/memory/token-store.js";
+import { TokenStore } from "../../../../packages/kernel/src/auth/token-store.js";
 import { createLlmAgentProvider } from "../../../daemon/domains/providers/llm-agent-provider.js";
 import type { ModelClient } from "../../../daemon/domains/models/types.js";
 

@@ -11,7 +11,7 @@ import { test, expect, beforeAll, afterAll } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { TokenStore } from "../memory/token-store.js";
+import { TokenStore } from "@agentic/kernel";
 import { _resetDetectedToolSupport, detectedToolSupport } from "./config.js";
 
 const ORIGIN = "tauri://localhost";

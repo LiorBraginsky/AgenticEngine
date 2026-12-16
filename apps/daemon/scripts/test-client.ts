@@ -2,7 +2,7 @@
 // Assertions live in mock-agent.daemon.test.ts; this file is for manual inspection.
 import { parseEnvelope } from "@agentic/protocol";
 import { DAEMON_PORT } from "../src/index.js";
-import { TokenStore } from "../domains/memory/index.js";
+import { TokenStore } from "@agentic/kernel";
 import { join } from "node:path";
 import { homedir } from "node:os";
 

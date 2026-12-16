@@ -12,7 +12,7 @@ import { parseEnvelope } from "@agentic/protocol";
 import { ConnectionManager } from "./connection-manager.js";
 import type { WebSocketLike } from "./types.js";
 import { closesWindow } from "../lifecycle/close-on-request.js";
-import { TokenStore } from "../../../daemon/domains/memory/token-store.js";
+import { TokenStore } from "../../../../packages/kernel/src/auth/token-store.js";
 import type { ModelClient, ModelEvent } from "../../../daemon/domains/models/types.js";
 
 const stops: Array<() => void | Promise<void>> = [];

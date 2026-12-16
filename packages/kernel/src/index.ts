@@ -1,4 +1,5 @@
 /** The kernel: the daemon's shared machinery below the domains. It imports only @agentic/contracts. */
+export { TokenStore } from "./auth/token-store.js";
 export { ALLOWED_ORIGINS, isOriginAllowed } from "./http/origin.js";
 export { MAX_REPLY_BYTES, readCapped, type FetchFn } from "./http/read-capped.js";
 export {

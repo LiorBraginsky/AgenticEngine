@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { MemoryStore } from "./store.js";
 import type { AgentProvider } from "../providers/provider.js";
-import { TokenStore } from "./token-store.js";
+import { TokenStore } from "@agentic/kernel";
 
 const ORIGIN = "tauri://localhost";
 

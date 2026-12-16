@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { TokenStore } from "../domains/memory/token-store.js";
+import { TokenStore } from "@agentic/kernel";
 
 let dataDir: string;
 let server: ReturnType<typeof import("./index.js").startDaemon>;

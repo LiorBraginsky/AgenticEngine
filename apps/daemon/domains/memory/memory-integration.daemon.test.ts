@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { TokenStore } from "./token-store.js";
+import { TokenStore } from "@agentic/kernel";
 import type { MemoryProvider, DistillDelta } from "./memory-provider.js";
 
 let dataDir: string;

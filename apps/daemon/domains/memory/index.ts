@@ -24,5 +24,4 @@ export { MemoryStore } from "./store.js";
 export type { DistilledFactRow, InsertFactInput } from "./store.js";
 export { SwappableMemoryProvider } from "./swappable-memory-provider.js";
 export { ThreadLifecycle } from "./thread-lifecycle.js";
-export { TokenStore } from "./token-store.js";
 export { WriteGate } from "./write-gate.js";

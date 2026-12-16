@@ -10,7 +10,7 @@ import { join } from "node:path";
 import type { ApiKeyName } from "../secrets/cloud-secrets.js";
 import { handleSettingsHttp } from "./http-routes.js";
 import { SettingsStore } from "./store.js";
-import { TokenStore } from "../memory/token-store.js";
+import { TokenStore } from "@agentic/kernel";
 
 let dataDir: string;
 let server: ReturnType<typeof import("../../src/index.js").startDaemon>;

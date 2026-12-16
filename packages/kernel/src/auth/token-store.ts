@@ -15,7 +15,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { timingSafeEqual } from "node:crypto";
-import { registerSecret } from "@agentic/kernel";
+import { registerSecret } from "../log/redact.js";
 
 const TOKEN_FILENAME = "auth-token";
 

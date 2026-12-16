@@ -13,7 +13,7 @@ import { MemoryStore } from "./store.js";
 import { WriteGate } from "./write-gate.js";
 import { RuleBasedScanner } from "./scanner/memory-scanner.js";
 import { Hatch } from "./hatch.js";
-import { TokenStore } from "./token-store.js";
+import { TokenStore } from "@agentic/kernel";
 
 function buildDeps(): { deps: MemoryHttpDeps; token: string } {
   const dataDir = mkdtempSync(join(tmpdir(), "cors-"));

@@ -39,7 +39,7 @@ beforeAll(async () => {
   prevDataDir = process.env.AGENTIC_DATA_DIR;
   process.env.AGENTIC_DATA_DIR = dataDir;
   const { startDaemon } = (await import(`${DAEMON_SRC}/index.js`)) as DaemonModule;
-  const { TokenStore } = (await import(`${DAEMON_SRC}/../domains/memory/token-store.js`)) as TokenModule;
+  const { TokenStore } = (await import(`${DAEMON_SRC}/../../../packages/kernel/src/auth/token-store.js`)) as TokenModule;
   const env: Record<string, string | undefined> = {
     ...process.env,
     LLM_PROVIDER: "mock",

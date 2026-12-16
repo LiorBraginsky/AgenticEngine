@@ -8,6 +8,11 @@
  * Every socket path refuses an upgrade without the token, with a wrong one, or with the token in a
  * list of subprotocols; with the right token it opens while its feature is on. Path parameters get a fresh id on every request.
  *
+ * Per HTTP surface, one route also refuses the token in a form that is not exactly
+ * `Bearer <token>`: a lower-case scheme, two spaces after it, and the Authorization header sent
+ * twice (wrong then right, right then wrong). Those requests go over a raw TCP socket, because
+ * fetch joins two headers of one name into one.
+ *
  * The routes reachable without the token are listed here by hand (PUBLIC_ROUTES): a route the
  * table declares without the token fails this file until it is added to that list on purpose.
  */
@@ -91,6 +96,60 @@ async function upgradeAnswer(d: Daemon, path: string, token: string | null, orig
   return `${res.status} ${await res.text()}`;
 }
 
+/**
+ * Sends one HTTP/1.1 request with its header lines exactly as given (a name may repeat) and
+ * `connection: close`, and reads the answer to the end of the connection: its status and body.
+ * Kept in this file: a shared helper that is not a test file may not open sockets (R4).
+ */
+function rawRequest(port: number, method: string, path: string, headers: readonly (readonly [string, string])[], body?: string): Promise<{ status: number; body: string }> {
+  const lines = [`${method} ${path} HTTP/1.1`, ...headers.map(([k, v]) => `${k}: ${v}`), "connection: close"];
+  if (body !== undefined) lines.push("content-type: application/json", `content-length: ${Buffer.byteLength(body)}`);
+  const request = `${lines.join("\r\n")}\r\n\r\n${body ?? ""}`;
+  return new Promise((resolve, reject) => {
+    let buf = Buffer.alloc(0);
+    let settled = false;
+    let sock: { end(): void } | undefined;
+    const finish = (err?: Error): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      sock?.end();
+      if (err) return reject(err);
+      const end = buf.indexOf("\r\n\r\n");
+      if (end < 0) return reject(new Error(`no answer to ${method} ${path}`));
+      const status = Number(buf.subarray(0, end).toString("latin1").split(" ")[1]);
+      resolve({ status, body: buf.subarray(end + 4).toString("utf8") });
+    };
+    const timer = setTimeout(() => finish(new Error(`no answer to ${method} ${path} in 10 s`)), 10_000);
+    Bun.connect({
+      hostname: "127.0.0.1",
+      port,
+      socket: {
+        open(s) {
+          sock = s;
+          if (settled) s.end();
+          else s.write(request);
+        },
+        data(_s, chunk) {
+          buf = Buffer.concat([buf, chunk]);
+        },
+        close() {
+          finish();
+        },
+        error(_s, e) {
+          finish(e);
+        },
+      },
+    }).catch((e: unknown) => finish(e instanceof Error ? e : new Error(String(e))));
+  });
+}
+
+/** One token route per HTTP surface: its first GET, else its first route. */
+const surfaceProbes: Route[] = [...new Set(tokenRoutes.map((r) => r.surface))].sort().map((surface) => {
+  const routes = tokenRoutes.filter((r) => r.surface === surface);
+  return routes.find((r) => r.method === "GET") ?? routes[0]!;
+});
+
 describe("the route table's auth levels", () => {
   test("the routes without the token are exactly the listed public ones", () => {
     expect(HTTP_ROUTES.filter((r) => r.auth === "oauth-state").map((r): RouteId => r.id)).toEqual([...PUBLIC_ROUTES]);
@@ -144,6 +203,37 @@ for (const config of CONFIGS) {
         const right = await call(d, route, d.token);
         expect(`${none.status} ${none.body}`).toBe(refusal);
         expect(`${wrong.status} ${wrong.body}`).toBe(refusal);
+        expect([401, 403]).not.toContain(right.status);
+      });
+    }
+
+    test("one route per HTTP surface is listed", () => {
+      expect(surfaceProbes.map((r) => r.surface)).toEqual(Object.keys(TOKEN_REFUSAL).filter((k) => k !== "socket").sort());
+    });
+
+    for (const route of surfaceProbes) {
+      test(`${route.surface}: the token in any form but 'Bearer <token>' is refused (${route.method} ${route.path})`, async () => {
+        const wrong = wrongToken(d.token);
+        const forms: Record<string, readonly string[]> = {
+          "lower-case scheme": [`bearer ${d.token}`],
+          "two spaces after the scheme": [`Bearer  ${d.token}`],
+          "twice, wrong then right": [`Bearer ${wrong}`, `Bearer ${d.token}`],
+          "twice, right then wrong": [`Bearer ${d.token}`, `Bearer ${wrong}`],
+        };
+        const send = (values: readonly string[]): Promise<{ status: number; body: string }> =>
+          rawRequest(
+            d.port,
+            route.method,
+            freshPath(route),
+            [["host", `127.0.0.1:${d.port}`], ["origin", ALLOWED_ORIGIN], ...values.map((v): [string, string] => ["authorization", v])],
+            hasBody(route) ? JSON.stringify(BODIES[route.id] ?? {}) : undefined,
+          );
+        const refusal = `401 ${TOKEN_REFUSAL[route.surface]}`;
+        for (const [form, values] of Object.entries(forms)) {
+          const a = await send(values);
+          expect({ form, answer: `${a.status} ${a.body}` }).toEqual({ form, answer: refusal });
+        }
+        const right = await send([`Bearer ${d.token}`]);
         expect([401, 403]).not.toContain(right.status);
       });
     }

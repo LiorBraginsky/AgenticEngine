@@ -16,6 +16,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, existsSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { join, extname, resolve, normalize, sep } from "node:path";
 import { chromium, errors, type Browser, type BrowserContext, type Page, type WebSocketRoute } from "playwright-core";
+import { DAEMON_HOST, DAEMON_PORT } from "@agentic/contracts";
 import { tauriShim } from "./tauri-shim.js";
 
 export const REPO_ROOT = resolve(import.meta.dir, "../../..");
@@ -23,8 +24,8 @@ const OVERLAY_DIR = join(REPO_ROOT, "apps/overlay");
 const DAEMON_ENTRY = join(REPO_ROOT, "apps/daemon/src/index.ts");
 /** The overlay's dev origin; allowlisted by the daemon (apps/daemon/src/origin.ts). */
 const PAGE_ORIGIN = "http://localhost:1420";
-/** Where the overlay thinks the daemon is (apps/overlay/src/daemon-auth.ts). */
-const OVERLAY_DAEMON = "127.0.0.1:7777";
+/** Where the overlay thinks the daemon is (the daemon address contract). */
+const OVERLAY_DAEMON = `${DAEMON_HOST}:${DAEMON_PORT}`;
 /** An obvious fake (CLAUDE.md: fixtures use sk-ant-test-…). Never reaches a network. */
 export const FAKE_ANTHROPIC_KEY = "sk-ant-test-e2e-not-a-real-key";
 

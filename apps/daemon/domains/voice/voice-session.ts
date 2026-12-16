@@ -19,7 +19,7 @@ import {
 } from "@agentic/voice-wire";
 import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
 import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
-import type { TraceSink } from "../../src/turn-trace.js";
+import type { TraceSink } from "@agentic/kernel";
 import { activityLabel, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { TurnGate } from "./continuation.js";

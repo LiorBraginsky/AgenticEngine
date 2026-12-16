@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { parseBaseUrl } from "../models/config.js";
 import { deriveConnectorId, RESERVED_CONNECTOR_IDS } from "./naming.js";
-import { registerConnectorValue } from "../../src/log-guard.js";
+import { registerConnectorValue } from "@agentic/kernel";
 import { envAccount, headerAccount, oauthAccount, type ConnectorSecrets } from "./secrets.js";
 import {
   ConnectorsFile,
@@ -29,6 +29,9 @@ import {
 } from "./types.js";
 
 export const CONNECTORS_FILENAME = "connectors.json";
+
+/** For `registerConnectorValue`: a path-shaped value names a file or folder here (`~/` is the home folder). */
+const onThisDisk = (path: string): boolean => existsSync(path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
 
 export const DEFAULT_CLAUDE_DESKTOP_CONFIG = join(
   homedir(),
@@ -274,7 +277,7 @@ export class ConnectorStore {
       else {
         const s = this.secrets.get(v.$secret);
         if (s === undefined) return { ok: false, missing: k };
-        registerConnectorValue(s); // never in a log line, whoever quotes it back (the server's stderr, an error)
+        registerConnectorValue(s, onThisDisk); // never in a log line, whoever quotes it back (the server's stderr, an error)
         out[k] = s;
       }
     }

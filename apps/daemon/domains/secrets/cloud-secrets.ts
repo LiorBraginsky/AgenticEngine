@@ -29,7 +29,7 @@
  * conditions can recover. SecretStore.set() clears that name's memo.
  */
 
-import { registerSecret } from "../../src/log-guard.js";
+import { registerSecret } from "@agentic/kernel";
 import type { KeychainSetFn } from "./secret-store.js";
 
 // ── Constants ─────────────────────────────────────────────────────────────

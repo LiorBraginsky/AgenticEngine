@@ -1,7 +1,4 @@
-import { Proactivity } from "../domains/proactivity/service.js";
-import { defaultSignalSource, type SignalSource } from "../domains/proactivity/signals.js";
-import { proactiveRoutes } from "../domains/proactivity/http.js";
-import { speakFirstVoice } from "../domains/proactivity/voice-port.js";
+import { defaultSignalSource, proactiveRoutes, Proactivity, type ProactivityPort, type SignalSource, speakFirstVoice } from "../domains/proactivity/index.js";
 import { parseEnvelope, type Envelope } from "@agentic/protocol";
 import { createRouter, Upgrade } from "@agentic/kernel";
 import { type AgentProvider, buildInjector, buildOrdinalMap, createBrainProvider, type EngineToolPort, type MemoryTurnSlice, type ProviderInput, type ProviderSessionState, withRememberedIndex } from "../domains/providers/index.js";
@@ -12,7 +9,6 @@ import { PrepWorker } from "../domains/rituals/prep.js";
 import { RitualTools } from "../domains/rituals/tools.js";
 import { ritualsRoutes } from "../domains/rituals/http-routes.js";
 import { NO_PROACTIVITY } from "../domains/rituals/no-proactivity.js";
-import type { ProactivityPort } from "../domains/proactivity/types.js";
 import { BrainToolDetector, createRoleModelClient, type ModelClient, roleTarget } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer } from "../domains/connectors/index.js";
 import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, relayerSettings, resolveTts, SettingsStore, settingsRoutes, uvDownloader, VoiceModelLibrary } from "../domains/settings/index.js";

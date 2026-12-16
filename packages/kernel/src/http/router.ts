@@ -2,19 +2,22 @@
  * The one place the daemon checks access. Every request goes through here: the route table
  * (@agentic/contracts) says which surface claims its path and which route answers it; the
  * surface's policy says which gates run, in which order, and what each refusal says. Domains
- * bind a handler to each route id and a fallback for paths or methods no route has; the token
- * verifier is injected, so the kernel reaches no domain.
+ * bind a handler to each route id and a fallback for paths or methods no route has; a route that
+ * names a feature may be left unbound when the feature is off. The token verifier is injected, so
+ * the kernel reaches no domain.
  */
 import {
   CLAIM_ORDER,
   HTTP_ROUTES,
   SURFACES,
   type CheckBeforeTokenOf,
+  type FeatureRouteIdOf,
   type HttpSurfaceId,
   type Refusal,
   type Route,
   type RouteId,
   type RouteIdOf,
+  type RouteSpec,
   type SurfaceId,
   type SurfacePolicy,
 } from "@agentic/contracts";
@@ -62,7 +65,10 @@ export interface SocketBinding<D> {
   readonly data: () => D;
 }
 export interface SocketSurfaceBinding<D> {
-  readonly routes: Readonly<Record<RouteIdOf<"socket">, SocketBinding<D>>>;
+  /** Every route is bound but one whose feature is off: unbound, it answers the surface's `off` refusal. */
+  readonly routes: { readonly [I in Exclude<RouteIdOf<"socket">, FeatureRouteIdOf<"socket">>]: SocketBinding<D> } & {
+    readonly [I in FeatureRouteIdOf<"socket">]?: SocketBinding<D>;
+  };
 }
 
 export type Bindings<D> = { readonly [S in HttpSurfaceId]: HttpSurfaceBinding<S> } & { readonly socket: SocketSurfaceBinding<D> };
@@ -230,21 +236,31 @@ function answerSocket<D>(binding: SocketSurfaceBinding<D>, verifier: TokenVerifi
   const route = compiled.find((c) => c.re.test(url.pathname))?.route ?? compiled.find((c) => c.route.id === quirks.unknownPathRoute)?.route;
   const off = policy.refusals.off;
   if (!route) return refuse(off);
-  const bound: SocketBinding<D> = (binding.routes as Readonly<Record<string, SocketBinding<D>>>)[route.id]!;
-  const isOff = (): boolean => bound.enabled !== undefined && !bound.enabled();
+  // Unbound: the route's feature is off (bindings are checked to be total for the other routes).
+  const bound: SocketBinding<D> | undefined = (binding.routes as Readonly<Record<string, SocketBinding<D> | undefined>>)[route.id];
+  const isOff = (): boolean => bound === undefined || (bound.enabled !== undefined && !bound.enabled());
   const featureFirst = quirks.featureBeforeOrigin?.includes(route.id) === true;
   if (featureFirst && isOff()) return refuse(off);
   const origin = req.headers.get("origin");
   const originOk = route.auth === "socket-local" ? origin === null : isOriginAllowed(origin);
   if (!originOk) return refuse(policy.refusals.origin);
   if (!featureFirst && isOff()) return refuse(off);
+  if (bound === undefined) return refuse(off);
   return new Upgrade(route.id, bound.data());
 }
 
 // ── Routers ───────────────────────────────────────────────────────────────────────────────────
 
+/** Throws unless every route of `surface` that names no feature is bound. */
+function assertBound(surface: SurfaceId, routes: Readonly<Record<string, unknown>>): void {
+  const table: readonly RouteSpec[] = HTTP_ROUTES;
+  const missing = table.filter((r) => r.surface === surface && r.feature === undefined && routes[r.id] === undefined).map((r) => r.id);
+  if (missing.length > 0) throw new Error(`[router] routes with no binding: ${missing.join(", ")}`);
+}
+
 /** The daemon's router: every surface of the table, each bound. */
 export function createRouter<D>(bindings: Bindings<D>, verifier: TokenVerifier): Router<D> {
+  for (const s of CLAIM_ORDER) assertBound(s, bindings[s].routes);
   return {
     handle(req, opts) {
       const url = opts.url ?? new URL(req.url);
@@ -257,6 +273,7 @@ export function createRouter<D>(bindings: Bindings<D>, verifier: TokenVerifier):
 
 /** One HTTP surface alone: every request is taken as that surface's (the caller routed it there). */
 export function createSurfaceRouter<S extends HttpSurfaceId>(surface: S, binding: HttpSurfaceBinding<S>, verifier: TokenVerifier): SurfaceRouter {
+  assertBound(surface, binding.routes);
   return {
     handle: (req, opts) => answerHttp(surface, binding, verifier, req, opts.url ?? new URL(req.url), opts.hostPort === CALLER_GUARDED_HOST ? undefined : opts.hostPort),
   };

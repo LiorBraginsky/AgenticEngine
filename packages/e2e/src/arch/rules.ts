@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { PLATFORM_KINDS, type Coverage, type Graph, type PlatformKind } from "./graph.js";
-import type { Layout } from "./layout.js";
+import { layout as realLayout, type Layout } from "./layout.js";
 
 export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R8" | "R9" | "R10";
 
@@ -126,18 +126,45 @@ export function r3AppBoundary(graph: Graph, layout: Layout): Violation[] {
       message: `R3 app boundary: ${from} imports ${other} file ${to}; share it through a contracts package (${layout.contracts.join(", ")}) or the running process instead.`,
     });
   }
+  return [...out, ...packageDirection(graph, layout)];
+}
+
+/** R3, package direction: a contracts package imports no file outside itself; the kernel imports only itself and contracts. */
+function packageDirection(graph: Graph, layout: Layout): Violation[] {
+  const out: Violation[] = [];
+  const contractOf = (path: string): string | undefined => layout.contracts.find((c) => under(path, c));
+  for (const [from, to] of edges(graph)) {
+    const own = contractOf(from);
+    if (own !== undefined && !under(to, own)) {
+      out.push({
+        rule: "R3",
+        key: `${from} -> ${to}`,
+        message: `R3 app boundary: contracts package ${own} imports ${to}; a contracts package imports no workspace file outside itself, so move what it needs into ${own}.`,
+      });
+    }
+    const kernel = layout.kernel;
+    if (kernel !== undefined && under(from, kernel) && !under(to, kernel) && contractOf(to) === undefined) {
+      out.push({
+        rule: "R3",
+        key: `${from} -> ${to}`,
+        message: `R3 app boundary: kernel file ${from} imports ${to}; the kernel imports only contracts packages (${layout.contracts.join(", ")}), so inject what it needs instead.`,
+      });
+    }
+  }
   return out;
 }
 
-export function r4PlatformAccess(graph: Graph): Violation[] {
+/** The kernel (layout.kernel) is where platform access belongs: its files are not counted. */
+export function r4PlatformAccess(graph: Graph, layout: Pick<Layout, "kernel"> = realLayout): Violation[] {
   const out: Violation[] = [];
+  const kernel = layout.kernel;
   for (const file of graph.files.values()) {
-    if (file.isTest) continue;
+    if (file.isTest || (kernel !== undefined && under(file.path, kernel))) continue;
     for (const kind of file.platform) {
       out.push({
         rule: "R4",
         key: `${kind} ${file.path}`,
-        message: `R4 platform access: ${file.path} uses ${kind}; reach it only through the files that already do (kernel in later stages), not from a new file.`,
+        message: `R4 platform access: ${file.path} uses ${kind}; reach it only through the kernel (${kernel ?? "packages/kernel"}) or the files that already do, not from a new file.`,
       });
     }
   }

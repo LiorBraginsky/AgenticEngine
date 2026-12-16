@@ -42,17 +42,28 @@ export const HTTPS_ORIGIN_RE = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
 export const HttpsOrigin = z.string().regex(HTTPS_ORIGIN_RE);
 /** A connector id (daemon connectors.json `id`); shared with the daemon's HTTP routes. */
 export const CONNECTOR_ID_RE = /^[a-z0-9-]{1,24}$/;
+/**
+ * At most `max` UTF-16 units, like `.length`. The contract was frozen on that count; zod 4's own
+ * string `.max()` counts code points, which would let an emoji-heavy string through at up to twice
+ * the limit. Same issue (`too_big`, origin string) as `.max()` raises.
+ */
+const maxUnits = (max: number) => (ctx: z.core.ParsePayload<string>): void => {
+  if (ctx.value.length > max) {
+    ctx.issues.push({ code: "too_big", origin: "string", maximum: max, inclusive: true, input: ctx.value, continue: true });
+  }
+};
 export const AppPayload = z.object({
   connector_id: z.string().regex(CONNECTOR_ID_RE),
-  tool_name: z.string().min(1).max(128),
-  title: z.string().max(200),
-  html: z.string().min(1).max(APP_HTML_MAX_CHARS),
+  tool_name: z.string().min(1).check(maxUnits(128)),
+  title: z.string().check(maxUnits(200)),
+  html: z.string().min(1).check(maxUnits(APP_HTML_MAX_CHARS)),
   csp: z.object({
     connect_domains: z.array(HttpsOrigin).max(32),
     resource_domains: z.array(HttpsOrigin).max(32),
   }),
-  tool_input: z.record(z.unknown()),
-  tool_result: z.unknown(),
+  tool_input: z.record(z.string(), z.unknown()),
+  // Optional, as on zod 3: zod 4 makes an `unknown` key required.
+  tool_result: z.unknown().optional(),
 });
 export type AppPayload = z.infer<typeof AppPayload>;
 

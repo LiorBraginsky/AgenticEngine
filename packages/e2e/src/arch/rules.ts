@@ -294,22 +294,32 @@ export function r9TestImport(graph: Graph): Violation[] {
 
 export function r10Layout(graph: Graph, layout: Layout): Violation[] {
   const out: Violation[] = [];
-  const listed = new Set([...layout.domains, ...layout.nonDomains]);
-  const folders = new Set<string>();
-  for (const path of graph.tracked) {
-    if (!under(path, layout.daemonRoot)) continue;
-    const rest = path.slice(layout.daemonRoot.length + 1);
-    const slash = rest.indexOf("/");
-    if (slash !== -1) folders.add(rest.slice(0, slash));
+  const roots: { root: string; listed: ReadonlySet<string>; fix: string }[] = [
+    { root: layout.daemonRoot, listed: new Set([...layout.domains, ...layout.nonDomains]), fix: "to domains or to nonDomains" },
+  ];
+  if (layout.appRoot !== undefined) {
+    roots.push({ root: layout.appRoot, listed: new Set(layout.appFolders ?? []), fix: "to appFolders, or move it under the domain root" });
   }
-  for (const folder of [...folders].sort()) {
-    if (listed.has(folder)) continue;
-    const path = `${layout.daemonRoot}/${folder}`;
-    out.push({
-      rule: "R10",
-      key: `folder ${path}`,
-      message: `R10 layout: ${path} is not listed in packages/e2e/src/arch/layout.ts; add "${folder}" to domains or to nonDomains there.`,
-    });
+  if (layout.packageFolders !== undefined) {
+    roots.push({ root: layout.daemonPackage, listed: new Set(layout.packageFolders), fix: "to packageFolders, or move it under the domain root" });
+  }
+  for (const { root, listed, fix } of roots) {
+    const folders = new Set<string>();
+    for (const path of graph.tracked) {
+      if (!under(path, root)) continue;
+      const rest = path.slice(root.length + 1);
+      const slash = rest.indexOf("/");
+      if (slash !== -1) folders.add(rest.slice(0, slash));
+    }
+    for (const folder of [...folders].sort()) {
+      if (listed.has(folder)) continue;
+      const path = `${root}/${folder}`;
+      out.push({
+        rule: "R10",
+        key: `folder ${path}`,
+        message: `R10 layout: ${path} is not listed in packages/e2e/src/arch/layout.ts; add "${folder}" ${fix} there.`,
+      });
+    }
   }
   for (const path of [...graph.symlinks].sort()) {
     if (!layout.sourceRoots.some((root) => under(path, root))) continue;

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { PLATFORM_KINDS, type Coverage, type Graph, type PlatformKind } from "./graph.js";
 import type { Layout } from "./layout.js";
 
-export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R8" | "R9" | "R10";
+export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R8" | "R9" | "R10" | "R11";
 
 export const RULE_NAMES: Record<RuleId, string> = {
   R1: "door",
@@ -19,6 +19,7 @@ export const RULE_NAMES: Record<RuleId, string> = {
   R8: "computed import",
   R9: "test import",
   R10: "layout",
+  R11: "domain order",
 };
 
 export const MAX_SOURCE_LINES = 600;
@@ -43,6 +44,7 @@ export const BaselineSchema = z.object({
   R8: sortedKeys,
   R9: sortedKeys,
   R10: sortedKeys,
+  R11: sortedKeys,
 }).strict();
 export type Baseline = z.infer<typeof BaselineSchema>;
 
@@ -154,15 +156,18 @@ function packageDirection(graph: Graph, layout: Layout): Violation[] {
   return out;
 }
 
-export function r4PlatformAccess(graph: Graph): Violation[] {
+/** Test files are never counted; files under the layout's kernel are the one legal home of platform access. */
+export function r4PlatformAccess(graph: Graph, layout?: Pick<Layout, "kernel">): Violation[] {
   const out: Violation[] = [];
+  const kernel = layout?.kernel;
   for (const file of graph.files.values()) {
     if (file.isTest) continue;
+    if (kernel !== undefined && under(file.path, kernel)) continue;
     for (const kind of file.platform) {
       out.push({
         rule: "R4",
         key: `${kind} ${file.path}`,
-        message: `R4 platform access: ${file.path} uses ${kind}; reach it only through the files that already do (kernel in later stages), not from a new file.`,
+        message: `R4 platform access: ${file.path} uses ${kind}; reach the platform through @agentic/kernel (${kernel ?? "the kernel package"}) instead, not from a new file.`,
       });
     }
   }
@@ -355,6 +360,45 @@ export function r10Layout(graph: Graph, layout: Layout): Violation[] {
     });
   }
   return out;
+}
+
+/**
+ * R11: a domain imports no domain above it in layout.domainOrder (lowest first). Every domain,
+ * listed in layout.domains or present as a folder under daemonRoot, must be in the order.
+ */
+export function r11DomainOrder(graph: Graph, layout: Layout): Violation[] {
+  const order = layout.domainOrder ?? [];
+  const rank = new Map(order.map((d, i) => [d, i]));
+  const out: Violation[] = [];
+  const present = new Set(layout.domains);
+  for (const path of graph.tracked) {
+    if (!under(path, layout.daemonRoot)) continue;
+    const rest = path.slice(layout.daemonRoot.length + 1);
+    const slash = rest.indexOf("/");
+    if (slash !== -1) present.add(rest.slice(0, slash));
+  }
+  for (const domain of [...present].sort()) {
+    if (rank.has(domain) || layout.nonDomains.includes(domain)) continue;
+    out.push({
+      rule: "R11",
+      key: `unordered ${domain}`,
+      message: `R11 domain order: domain "${domain}" is not in domainOrder of packages/e2e/src/arch/layout.ts; add it to the order, above every domain it imports.`,
+    });
+  }
+  for (const [from, to] of edges(graph)) {
+    const a = domainOf(from, layout);
+    const b = domainOf(to, layout);
+    if (a === null || b === null || a === b) continue;
+    const ra = rank.get(a);
+    const rb = rank.get(b);
+    if (ra === undefined || rb === undefined || ra > rb) continue;
+    out.push({
+      rule: "R11",
+      key: `${from} -> ${to}`,
+      message: `R11 domain order: ${from} in domain "${a}" imports ${to} from the higher domain "${b}"; depend downward only: move the shared type or code down into "${a}" or a lower domain, or pass it in from the composition root.`,
+    });
+  }
+  return out.sort((x, y) => (x.key < y.key ? -1 : 1));
 }
 
 export interface RuleResult {

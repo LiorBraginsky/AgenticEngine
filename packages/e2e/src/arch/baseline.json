@@ -444,5 +444,34 @@
     "apps/overlay/src/voice/auto-enable.realio.test.ts import()"
   ],
   "R9": [],
-  "R10": []
+  "R10": [],
+  "R11": [
+    "apps/daemon/domains/connectors/catalog.daemon.test.ts -> apps/daemon/domains/providers/brain-provider.ts",
+    "apps/daemon/domains/connectors/connectors.daemon.test.ts -> apps/daemon/domains/providers/brain-provider.ts",
+    "apps/daemon/domains/connectors/oauth.e2e.daemon.test.ts -> apps/daemon/domains/providers/brain-provider.ts",
+    "apps/daemon/domains/memory/memory-action-slice-wiring.daemon.test.ts -> apps/daemon/domains/providers/brain-provider.ts",
+    "apps/daemon/domains/memory/memory-action-slice-wiring.daemon.test.ts -> apps/daemon/domains/providers/llm-agent-provider.ts",
+    "apps/daemon/domains/memory/memory-action-slice-wiring.daemon.test.ts -> apps/daemon/domains/providers/provider.ts",
+    "apps/daemon/domains/memory/memory-action-slice-wiring.daemon.test.ts -> apps/daemon/domains/providers/system-prompt.ts",
+    "apps/daemon/domains/memory/memory-mark.daemon.test.ts -> apps/daemon/domains/providers/brain-provider.ts",
+    "apps/daemon/domains/memory/memory-mark.daemon.test.ts -> apps/daemon/domains/providers/provider.ts",
+    "apps/daemon/domains/memory/thread-forget-race.daemon.test.ts -> apps/daemon/domains/providers/provider.ts",
+    "apps/daemon/domains/memory/thread-forget.daemon.test.ts -> apps/daemon/domains/providers/provider.ts",
+    "apps/daemon/domains/models/local-brain-tools.daemon.test.ts -> apps/daemon/domains/memory/token-store.ts",
+    "apps/daemon/domains/models/local-brain-tools.daemon.test.ts -> apps/daemon/domains/settings/env-layer.ts",
+    "apps/daemon/domains/models/local-brain-tools.daemon.test.ts -> apps/daemon/domains/settings/store.ts",
+    "apps/daemon/domains/models/openai-compat-brain.daemon.test.ts -> apps/daemon/domains/memory/memory-action-port.ts",
+    "apps/daemon/domains/models/openai-compat-brain.daemon.test.ts -> apps/daemon/domains/memory/scanner/memory-scanner.ts",
+    "apps/daemon/domains/models/openai-compat-brain.daemon.test.ts -> apps/daemon/domains/memory/store.ts",
+    "apps/daemon/domains/models/openai-compat-brain.daemon.test.ts -> apps/daemon/domains/memory/token-store.ts",
+    "apps/daemon/domains/models/openai-compat-brain.daemon.test.ts -> apps/daemon/domains/memory/write-gate.ts",
+    "apps/daemon/domains/models/openai-compat-brain.daemon.test.ts -> apps/daemon/domains/providers/brain-provider.ts",
+    "apps/daemon/domains/models/tool-support.test.ts -> apps/daemon/domains/settings/local-models.ts",
+    "apps/daemon/domains/secrets/provider-precedence.test.ts -> apps/daemon/domains/models/testing/fake-anthropic-fetch.ts",
+    "apps/daemon/domains/secrets/provider-precedence.test.ts -> apps/daemon/domains/providers/brain-provider.ts",
+    "apps/daemon/domains/secrets/provider-precedence.test.ts -> apps/daemon/domains/providers/provider.ts",
+    "apps/daemon/domains/secrets/test-isolation.test.ts -> apps/daemon/domains/connectors/secrets.ts",
+    "apps/daemon/domains/secrets/test-isolation.test.ts -> apps/daemon/domains/models/chatgpt-auth/oauth-item-store.ts",
+    "apps/daemon/domains/voice/voice-session.test.ts -> apps/daemon/domains/bridge/approvals.ts"
+  ]
 }

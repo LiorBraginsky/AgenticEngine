@@ -39,6 +39,7 @@ import {
   r8ComputedImport,
   r9TestImport,
   r10Layout,
+  r11DomainOrder,
   summaryLine,
   type RuleId,
   type RuleResult,
@@ -133,12 +134,13 @@ const listRules: [Exclude<RuleId, "R7">, () => Violation[], () => Violation[]][]
   ["R1", () => r1Door(graph, layout), () => []],
   ["R2", () => r2Cycle(graph, layout), () => []],
   ["R3", () => r3AppBoundary(graph, layout), () => []],
-  ["R4", () => r4PlatformAccess(graph), () => []],
+  ["R4", () => r4PlatformAccess(graph, layout), () => []],
   ["R5", () => r5Size(graph), () => r5Growth(graph, baseline.R5)],
   ["R6", () => r6Documents(graph, layout), () => r6Caps(graph, layout, baseline.R6.lines)],
   ["R8", () => r8ComputedImport(graph), () => []],
   ["R9", () => r9TestImport(graph), () => []],
   ["R10", () => r10Layout(graph, layout), () => []],
+  ["R11", () => r11DomainOrder(graph, layout), () => []],
 ];
 
 describe("architecture", () => {
@@ -170,6 +172,7 @@ describe("architecture", () => {
       ["R8", baseline.R8],
       ["R9", baseline.R9],
       ["R10", baseline.R10],
+      ["R11", baseline.R11],
     ];
     for (const [name, list] of lists) {
       const fixed = [...new Set(list)].sort();

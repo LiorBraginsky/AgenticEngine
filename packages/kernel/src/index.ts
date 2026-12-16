@@ -40,5 +40,6 @@ export {
 export type { TimedEntry, TraceEntry, TraceSink } from "./log/trace-types.js";
 export { TurnTrace } from "./log/turn-trace.js";
 export { resolveDataDir } from "./platform/data-dir.js";
+export { acquireLock, type Lock, type LockOpts } from "./platform/file-lock.js";
 export { ensureDir, isDirectory, moveFile, pathExists, readText, writeFileAtomic } from "./platform/files.js";
 export { openDb, type Database, type DbOptions, type Statement } from "./platform/db.js";

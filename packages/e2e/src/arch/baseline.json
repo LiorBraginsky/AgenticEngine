@@ -150,8 +150,6 @@
     "apps/daemon/src/external-agents.daemon.test.ts -> apps/daemon/domains/projects/projects-tool.ts",
     "apps/daemon/src/external-agents.daemon.test.ts -> apps/daemon/domains/projects/registry.ts",
     "apps/daemon/src/external-agents.daemon.test.ts -> apps/daemon/domains/voice/hub.ts",
-    "apps/daemon/src/index.ts -> apps/daemon/domains/projects/projects-tool.ts",
-    "apps/daemon/src/index.ts -> apps/daemon/domains/projects/setup.ts",
     "apps/daemon/src/index.ts -> apps/daemon/domains/rituals/http-routes.ts",
     "apps/daemon/src/index.ts -> apps/daemon/domains/rituals/no-proactivity.ts",
     "apps/daemon/src/index.ts -> apps/daemon/domains/rituals/prep.ts",

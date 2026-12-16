@@ -6,7 +6,7 @@
  * never leaves a copy here. The result is a draft the user copies. Never retried in a loop.
  */
 import { complete, type ModelClient } from "../models/index.js";
-import type { ProactivityPort } from "../proactivity/types.js";
+import type { ProactivityPort } from "../proactivity/index.js";
 import type { Commitment, RitualStore } from "./store.js";
 
 export const PREP_SYSTEM_PROMPT =

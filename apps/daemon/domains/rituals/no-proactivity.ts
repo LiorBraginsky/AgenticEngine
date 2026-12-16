@@ -1,4 +1,4 @@
-import type { ProactivityPort } from "../proactivity/types.js";
+import type { ProactivityPort } from "../proactivity/index.js";
 
 /** Until the speak-first module is wired: offers are dropped; due runs still show in GET /rituals. */
 export const NO_PROACTIVITY: ProactivityPort = {

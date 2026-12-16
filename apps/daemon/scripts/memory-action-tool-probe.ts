@@ -79,11 +79,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryActionPort, MemoryStore, RuleBasedScanner, WriteGate } from "../domains/memory/index.js";
-import { createBrainProvider } from "../domains/providers/brain-provider.js";
-import type { ProviderSessionState } from "../domains/providers/provider.js";
+import { composeSystemPrompt, createBrainProvider, MEMORY_ACTION_TOOLS_PARAM, type ProviderSessionState, serializeToolResult } from "../domains/providers/index.js";
 import { complete, createRoleBaseClient, createRoleModelClient, type ModelMessage } from "../domains/models/index.js";
-import { MEMORY_ACTION_TOOLS_PARAM, serializeToolResult } from "../domains/providers/memory-action-tools.js";
-import { composeSystemPrompt } from "../domains/providers/system-prompt.js";
 import { observeModelClient } from "../domains/models/observe.js";
 
 function assert(condition: boolean, label: string, detail?: string): void {

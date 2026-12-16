@@ -16,8 +16,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildEmbeddingProvider, EmbeddingDrain, HybridRanker, MemoryActionPort, MemoryStore, RuleBasedScanner, WriteGate } from "../domains/memory/index.js";
-import { createBrainProvider } from "../domains/providers/brain-provider.js";
-import type { ProviderSessionState } from "../domains/providers/provider.js";
+import { createBrainProvider, type ProviderSessionState } from "../domains/providers/index.js";
 import { createRoleBaseClient } from "../domains/models/index.js";
 import { observeModelClient } from "../domains/models/observe.js";
 

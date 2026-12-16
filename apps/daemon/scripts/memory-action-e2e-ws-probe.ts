@@ -67,7 +67,7 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DumbTailProvider, MemoryActionPort, MemoryStore, RuleBasedScanner, WriteGate } from "../domains/memory/index.js";
-import { createBrainProvider } from "../domains/providers/brain-provider.js";
+import { createBrainProvider } from "../domains/providers/index.js";
 import { startDaemon } from "../src/index.js";
 import { fakeAnthropicFetch, type FakeAnthropicClient } from "../domains/models/testing/fake-anthropic-fetch.js";
 

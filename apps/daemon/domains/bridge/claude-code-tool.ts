@@ -10,7 +10,7 @@ import { basename } from "node:path";
 import { z } from "zod";
 import type { SpokenLang } from "@agentic/voice-wire";
 import { complete, type ModelClient, type ModelToolDef } from "../models/index.js";
-import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/engine-tools.js";
+import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/index.js";
 import { identifyLang, MAX_SPOKEN_SENTENCES, speakableSentences } from "../voice/text.js";
 import type { AnnounceOptions, AnnounceResult } from "../voice/voice-session.js";
 import { ANNOUNCE_BUSY } from "../voice/voice-session.js";

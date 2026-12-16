@@ -36,7 +36,7 @@
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentProvider, ProviderSessionState, ProviderInput, ProviderResult, SessionMessage } from "../domains/providers/provider.js";
+import type { AgentProvider, ProviderSessionState, ProviderInput, ProviderResult, SessionMessage } from "../domains/providers/index.js";
 import { buildEmbeddingProvider, EmbeddingDrain, type FactOp, HybridRanker, MemoryStore, SmartDistillerProvider } from "../domains/memory/index.js";
 import { fakeAnthropicOpts, wireText, type FakeAnthropicClient } from "../domains/models/testing/fake-anthropic-fetch.js";
 import { ANCHOR } from "../domains/memory/rephrase-matrix.fixture.js";

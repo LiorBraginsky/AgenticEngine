@@ -9,7 +9,7 @@
  */
 import { z } from "zod";
 import type { ModelToolDef } from "../models/index.js";
-import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/engine-tools.js";
+import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/index.js";
 import { LIMITS, type Commitment, type RitualStore } from "./store.js";
 
 export const COMMITMENTS_SAVE = "commitments_save";

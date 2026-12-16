@@ -43,7 +43,7 @@ import {
   resolveSpokenApproval,
   withSpokenOutcome,
   type ConnectorToolPort,
-} from "../connectors/connector-plane.js";
+} from "../connectors/index.js";
 import { ENGINE_CALLS_MAX_PER_TURN, SESSION_END_CLOSED_BY_REQUEST, type EngineToolPort, type EngineToolTurn } from "./engine-tools.js";
 
 // ── Pure formatters (functional core) ─────────────────────────────────────

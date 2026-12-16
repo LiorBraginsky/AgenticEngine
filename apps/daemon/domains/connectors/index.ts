@@ -1,0 +1,21 @@
+/** The connectors domain's door: everything code outside the domain may import from it. */
+export { APPROVAL_CARD_HTML, approvalCardApp } from "./approval-card.js";
+export { PendingApprovals } from "./approvals.js";
+export {
+  CONNECTOR_CALLS_MAX_PER_TURN,
+  CONNECTOR_TURN_BUDGET_MS,
+  ConnectorTurn,
+  ConnectorTurnBudget,
+  refusal,
+  resolveSpokenApproval,
+  withSpokenOutcome,
+} from "./connector-plane.js";
+export type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
+export { ENGINE_EXAMPLES_FLAG, isCompiledModulePath, runEngineExamplesServer } from "./examples/engine-examples-server.js";
+export { connectorsRoutes, openLinkMacOS } from "./http-routes.js";
+export type { OpenLinkFn } from "./http-routes.js";
+export { ConnectorManager } from "./manager.js";
+export { ENGINE_CONNECTOR_ID } from "./naming.js";
+export { ConnectorOAuthProvider } from "./oauth.js";
+export { createKeychainConnectorSecrets, createMemoryConnectorSecrets, oauthAccount } from "./secrets.js";
+export { ConnectorStore } from "./store.js";

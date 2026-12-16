@@ -17,7 +17,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
-import { acquireLock, type Lock } from "./file-lock.js";
+import { acquireLock, type Lock } from "@agentic/kernel";
 import type { KeychainItem } from "./oauth-item-store.js";
 import { PLAN_SCOPE, decodeRecord, encodeRecord, type ChatGPTRecord } from "./record.js";
 import { AUTHORIZE_URL, AUTH_ISSUER, PLAN_RESOURCE, postTokenGrant } from "./token-endpoint.js";

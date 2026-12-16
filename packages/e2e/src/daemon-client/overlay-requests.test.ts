@@ -209,7 +209,7 @@ const CASES: Case[] = [
 /** The GETs that leave `method` out today; every other request names it. */
 const METHOD_LEFT_OUT = ["outbox with epoch", "outbox first poll", "proactive status", "rituals view", "threads", "thread", "liveness"];
 
-const strip = ({ methodGiven: _given, ...rest }: Seen): Omit<Seen, "methodGiven"> => rest;
+const strip = (s: Seen): Omit<Seen, "methodGiven"> => ({ url: s.url, method: s.method, headers: s.headers, body: s.body, signal: s.signal });
 
 describe("the overlay's requests, through send", () => {
   for (const c of CASES) {

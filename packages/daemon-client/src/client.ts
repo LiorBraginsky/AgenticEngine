@@ -70,7 +70,7 @@ export type Sent<T = undefined> =
   | { readonly kind: "unreadable"; readonly status: number; readonly ok: boolean; readonly response: Response }
   | { readonly kind: "response"; readonly status: number; readonly ok: boolean; readonly response: Response; readonly value: T };
 
-type SendArgs<I extends CallableRouteId, T> = {} extends SendInput<I>
+type SendArgs<I extends CallableRouteId, T> = Partial<SendInput<I>> extends SendInput<I>
   ? [input?: SendInput<I>, options?: SendOptions<I, T>]
   : [input: SendInput<I>, options?: SendOptions<I, T>];
 

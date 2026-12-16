@@ -7,6 +7,7 @@
  * nothing else. Names are cleaned folder names (registry.displayName).
  */
 import { z } from "zod";
+import { runProcess } from "@agentic/kernel";
 import type { ModelToolDef } from "../models/index.js";
 import type { EngineToolPort, EngineToolResult } from "../providers/index.js";
 import { label, type Project, type ProjectRegistry } from "./registry.js";
@@ -77,8 +78,7 @@ export type OpenFolder = (app: OpenApp, path: string) => Promise<string | undefi
 export const openFolderMacOS: OpenFolder = async (app, path) => {
   if (process.platform !== "darwin") return "Opening apps works on macOS only.";
   try {
-    const proc = Bun.spawn(["open", "-a", app, path], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
-    const code = await proc.exited;
+    const { code } = await runProcess(["open", "-a", app, path], { stdout: "ignore" });
     return code === 0 ? undefined : `${app} could not be opened. Is it installed?`;
   } catch {
     return `${app} could not be opened.`;

@@ -20,6 +20,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { startProcess, type ChildProcess } from "@agentic/kernel";
 import { resolveTts, VOICE_HELPERS, VOICE_MODELS, type HfSource } from "./catalog.js";
 import type { EngineSettings } from "./schema.js";
 
@@ -286,9 +287,9 @@ const DOWNLOAD_TIMEOUT_MS = 60 * 60 * 1000;
 export function uvDownloader(env: Record<string, string | undefined>, uv = "uv"): VoiceModelDownloader {
   return {
     async download(source) {
-      let proc: ReturnType<typeof Bun.spawn>;
+      let proc: ChildProcess<"ignore", "ignore", "ignore">;
       try {
-        proc = Bun.spawn(downloadArgv(source, uv), { cwd: tmpdir(), env: downloadEnv(env), stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+        proc = startProcess(downloadArgv(source, uv), { cwd: tmpdir(), env: downloadEnv(env), stdin: "ignore", stdout: "ignore", stderr: "ignore" });
       } catch {
         throw new Error("uv is not installed (brew install uv)");
       }

@@ -44,3 +44,4 @@ export { resolveDataDir } from "./platform/data-dir.js";
 export { acquireLock, type Lock, type LockOpts } from "./platform/file-lock.js";
 export { ensureDir, isDirectory, moveFile, pathExists, readText, writeFileAtomic } from "./platform/files.js";
 export { openDb, type Database, type DbOptions, type Statement } from "./platform/db.js";
+export { runProcess, startProcess, which, type ChildProcess, type StartOptions, type Stdio } from "./platform/process.js";

@@ -258,3 +258,35 @@ test("a failed turn drops the approval it asked for; a successful one makes it a
   const [a] = gate.pending.forThread("th");
   expect(a?.cardShownAt).toBeDefined();
 });
+
+// Voice continuation gate (AdvanceHooks.turnKept): a half-turn answer must not run the card.
+test("a spoken 'yes' to a shown approval card, then the user goes on: nothing runs and the card still waits", async () => {
+  let runs = 0;
+  const gate: ApprovalGatePort = {
+    pending: new PendingApprovals(),
+    run: async () => {
+      runs++;
+      return { ok: true, result: { content: [] } };
+    },
+  };
+  const approval = gate.pending.create({ threadId: "th", connectorId: "mail", connectorName: "Mail", toolName: "send", arguments: {} });
+  gate.pending.markShown(approval.id);
+  const connectors: ConnectorToolPort = {
+    hasEnabledConnectors: () => false,
+    listTools: async () => [],
+    callTool: async () => ({ content: [] }),
+    readResource: async (_id, uri) => ({ contents: [{ uri, text: "" }] }),
+    approvals: gate,
+  };
+  const { client } = scriptedModel([[TEXT("Sent."), DONE("end")]]);
+  const provider = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: connectors });
+  const r = await provider.advance(undefined, { ...START, text: "Yes" }, { threadId: "th", turnKept: async () => false });
+  expect(runs).toBe(0);
+  expect(r.ok && r.finalText).toBeUndefined();
+  const left = gate.pending.forThread("th");
+  expect(left.map((a) => a.id)).toEqual([approval.id]);
+  expect(left[0]!.cardShownAt).toBeDefined(); // the merged turn can still answer it by voice
+  // the merged turn, final: the answer is taken
+  await provider.advance(undefined, { ...START, text: "Yes" }, { threadId: "th", turnKept: async () => true });
+  expect(runs).toBe(1);
+});

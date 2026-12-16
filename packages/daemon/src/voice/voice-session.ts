@@ -22,6 +22,7 @@ import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
 import type { TraceSink } from "../turn-trace.js";
 import { activityLabel, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
+import { TurnGate } from "./continuation.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
 
 /** Voice model choice. A settings store will supply it later; until then DEFAULT_VOICE_SETTINGS. */
@@ -104,10 +105,9 @@ type SpeechJob = {
   /** Said alone (a question): nothing may be queued into it or start over it. */
   exclusive?: boolean;
   /**
-   * Speak first: the job is voiced by its own text's script when that differs from the
-   * conversation's (identifyLang). Nothing is queued into such a job: a later announcement (a
-   * Claude Code report) cuts it and starts in its own voice. The card stays on screen, and the
-   * cut sentence is reported as not heard (onHeard undefined).
+   * Speak first: the job is voiced by its own text's script when that differs from the conversation's (identifyLang).
+   * Nothing is queued into such a job: a later announcement (a Claude Code report) cuts it and starts in its own voice.
+   * The card stays on screen, and the cut sentence is reported as not heard (onHeard undefined).
    */
   langFromText?: string;
 };
@@ -150,12 +150,11 @@ export class VoiceSession {
   /** The voice asked for per language at the last load (for the turn trace). */
   private ttsByLang: LoadConfig["tts"] | undefined;
   /**
-   * The languages this conversation has been in (heard or answered in), the current one first,
-   * then the latest. The current one (sessionLang) is the language the user speaks right now:
-   * the last turn heard. It is never fixed for the session (the user may switch at any turn).
-   * The reply to a turn, in the same script, corrects it (an STT without language id only
-   * guesses); a sentence in another script never does. These settle a text that does not tell
-   * its own language (identifyLang), and the current one nudges STT.
+   * The languages this conversation has been in (heard or answered in), the current one first, then the latest. The
+   * current one (sessionLang) is the language the user speaks right now: the last turn heard. It is never fixed for the
+   * session (the user may switch at any turn). The reply to a turn, in the same script, corrects it (an STT without
+   * language id only guesses); a sentence in another script never does. These settle a text that does not tell its own
+   * language (identifyLang), and the current one nudges STT.
    */
   private langs: SpokenLang[] = [];
   private worker: VoiceWorker | undefined;
@@ -174,6 +173,7 @@ export class VoiceSession {
    * over it, a new turn starts or the turn is retracted: they are not done after all.
    */
   private endTurnId: string | undefined;
+  readonly gate = new TurnGate(() => this.taker, () => this.now()); // continuation.ts, hub.turnKept
 
   constructor(deps: VoiceSessionDeps) {
     this.deps = deps;
@@ -196,6 +196,7 @@ export class VoiceSession {
         this.setMuted(msg.muted);
         return;
       case "turn_link":
+        this.gate.link(msg.turn_id, msg.client_session_id);
         this.linkReply(msg.turn_id, msg.client_session_id);
         return;
       case "speak":
@@ -291,11 +292,10 @@ export class VoiceSession {
   }
 
   /**
-   * Speak text that is not the reply to a turn: Claude Code's `speak` (spec
-   * claude-code-voice-bridge). Barge-in and captions work as for a reply. Text that arrives while
-   * an earlier announcement is still being spoken is queued after it (a speak-first sentence,
-   * `langFromText`, is cut instead, so the text keeps its own voice); a brain reply in progress is
-   * cut (in Claude Code mode the brain gets no turns, so that only happens right after a switch).
+   * Speak text that is not the reply to a turn: Claude Code's `speak` (spec claude-code-voice-bridge). Barge-in and
+   * captions work as for a reply. Text that arrives while an earlier announcement is still being spoken is queued after
+   * it (a speak-first sentence, `langFromText`, is cut instead, so the text keeps its own voice); a brain reply in
+   * progress is cut (in Claude Code mode the brain gets no turns, so that only happens right after a switch).
    */
   announce(text: string, opts: AnnounceOptions = {}): AnnounceResult {
     if (this.closed || this.phase !== "active" || !this.taker || !this.worker) {
@@ -348,9 +348,8 @@ export class VoiceSession {
   /** Claude Code mode: the finished turn goes to the bridge, never to the brain. */
   private toBridge(turnId: string, text: string): void {
     this.deps.send({ type: "bridge_turn", turn_id: turnId, text: captionText(text) });
-    // The turn is answered elsewhere and maybe much later: back to listening now. Claude's answer
-    // is spoken through announce(); a pause mid-sentence makes two messages, which Claude reads
-    // together when it is busy.
+    // The turn is answered elsewhere and maybe much later: back to listening now. Claude's answer is spoken through
+    // announce(); a pause mid-sentence makes two messages, which Claude reads together when it is busy.
     this.taker?.endReply(turnId);
     if (!this.deps.bridge?.forward(text)) {
       this.deps.send({
@@ -418,12 +417,11 @@ export class VoiceSession {
           this.endTurnId = undefined; // a new turn: the user is still talking
           this.sessionLang = t.lang; // the user may have switched language: follow them
           this.deps.trace?.record({ kind: "heard", stt: cfg.stt, lang: t.lang });
-          // A permission question for Claude Code may be waiting in any mode (Engine's brain
-          // starts Claude Code too): its answer is taken first and never sent on.
-          if (this.deps.bridge?.consumeAnswer?.(t.text, t.startedAt)) {
-            this.taker?.endReply(t.turnId);
-            return;
-          }
+          // A permission question for Claude Code may be waiting in any mode (Engine's brain starts Claude Code
+          // too): its answer is taken first and never sent on. Acted on at once, it can no longer be continued.
+          const answer = this.deps.bridge?.consumeAnswer?.(t.text, t.startedAt) ?? false;
+          if (answer || this.target === "claude_code") this.taker?.window.keep(t.turnId);
+          if (answer) return this.taker?.endReply(t.turnId);
           if (this.target === "claude_code") {
             this.deps.trace?.record({ kind: "routed", to: "claude-code" });
             this.toBridge(t.turnId, t.text);
@@ -435,6 +433,8 @@ export class VoiceSession {
           // A retracted turn is never spoken: stop following its reply (no activity, no speech).
           if (this.link?.turnId === id) this.unlink();
           this.deps.send({ type: "turn_retracted", turn_id: id });
+          // Its reply had started: stop it, and the overlay drops what it still holds.
+          if (this.speech?.turnId === id) { this.cancelSpeech(); this.deps.send({ type: "barge_in" }); }
         },
         onPartial: (text) => {
           if (!this.muted) this.deps.send({ type: "user_partial", text: captionText(text) });
@@ -483,6 +483,7 @@ export class VoiceSession {
     }
     this.worker = undefined;
     this.phase = "off";
+    this.gate.settleAll(); // nobody can go on with a turn now
   }
 
   private setMuted(muted: boolean): void {
@@ -515,7 +516,7 @@ export class VoiceSession {
    */
   private linkReply(turnId: string, clientSessionId: string): void {
     const replies = this.deps.replies;
-    if (!replies || this.phase !== "active") return;
+    if (!replies || this.phase !== "active" || this.taker?.window.fate(turnId) === "retracted") return;
     this.unlink();
     const link: ReplyLink = { turnId, clientSessionId, splitter: new SentenceStream(), unsubscribe: () => undefined, dead: false };
     this.link = link;
@@ -673,11 +674,10 @@ export class VoiceSession {
   }
 
   /**
-   * The voice for one sentence. A fixed reply language is always that voice. On auto the voice
-   * follows the text being spoken, sentence by sentence: each voice reads one language, so the
-   * text decides (identifyLang). Where the text does not tell, the user's language settles it,
-   * else the previous sentence's, else one the conversation was in before. A speak-first line
-   * (langFromText) is one text with one voice.
+   * The voice for one sentence. A fixed reply language is always that voice. On auto the voice follows the text being
+   * spoken, sentence by sentence: each voice reads one language, so the text decides (identifyLang). Where the text
+   * does not tell, the user's language settles it, else the previous sentence's, else one the conversation was in
+   * before. A speak-first line (langFromText) is one text with one voice.
    */
   private voiceLang(job: SpeechJob, sentence: string, previous: SpokenLang | undefined): SpokenLang {
     const fixed = this.replyLang !== "auto" ? this.replyLang : undefined;

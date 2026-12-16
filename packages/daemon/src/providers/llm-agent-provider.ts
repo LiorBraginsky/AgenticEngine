@@ -307,6 +307,24 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         };
       };
 
+      // voice continuation gate (AdvanceHooks.turnKept): asked once, before the first effect.
+      let keptOnce: Promise<boolean> | undefined;
+      const kept = (): Promise<boolean> =>
+        (keptOnce ??= hooks?.turnKept ? hooks.turnKept().catch(() => true) : Promise.resolve(true));
+      // The user went on talking: this half of the turn ends with no effect and stores nothing
+      // (the merged turn carries the user's words). "cancelled" shows no card.
+      const takenBack = (): ProviderResult => {
+        connectorTurn?.abandon();
+        return {
+          ok: true,
+          nextState: { phase: "done", session_id, messages: priorMessages },
+          outbound: withoutEarlyAck([
+            { type: "session_ack", session_id, client_session_id },
+            { type: "session_end", session_id, reason: "cancelled" },
+          ]),
+          modelCalls,
+        };
+      };
       const useMemory = port !== undefined;
       const includeSearch = useMemory && (port?.canSearch ?? false); // spec §3.6 D6d
       // Remembered facts go to the system prompt as one numbered section, not as fake user
@@ -332,6 +350,9 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       // model as a delimited block in front of THIS turn's user message (never the system
       // prompt), with any connector or error text wrapped as UNTRUSTED DATA.
       const gate = connectorPort?.approvals;
+      // A spoken yes/no would run (or drop) the approval now: a half the user goes on with must not.
+      const answersCard = hooks?.threadId !== undefined && gate?.pending.forThread(hooks.threadId).some((ap) => ap.cardShownAt !== undefined);
+      if (answersCard && !(await kept())) return takenBack();
       const spoken =
         gate && connectorBudget
           ? await resolveSpokenApproval(gate, hooks?.threadId, inbound.text ?? "", connectorBudget.remaining())
@@ -430,6 +451,11 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             break;
           }
 
+          // A read (memory_search) has no effect; anything else waits until the turn is final.
+          if (res.toolCalls.some((tu) => tu.name !== "memory_search") && !(await kept())) {
+            tapText?.({ type: "done" });
+            return takenBack();
+          }
           convo.push({ role: "assistant", content: res.text, toolCalls: res.toolCalls });
           // Connector calls of this round start together (independent servers; dispatch() counts
           // its cap synchronously, in call order, and never throws). Memory calls stay a
@@ -510,6 +536,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         return fail("provider unavailable");
       }
       tapText?.({ type: "done" });
+      if (!(await kept())) return takenBack();
 
       // The "used memory" mark is for the daemon: it never reaches the user or the stored thread.
       const marked = takeMemoryMarks(replyText, facts.length);

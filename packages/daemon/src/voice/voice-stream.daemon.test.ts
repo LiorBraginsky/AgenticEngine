@@ -220,3 +220,44 @@ test("captions on the real path: user_partial while talking, then each spoken se
     main.close();
   }
 });
+
+test("the real path: the user goes on right after a turn, so its brain ends cancelled and shows nothing", async () => {
+  release(); // the model answers straight through
+  const voice = await open("/voice");
+  const main = await open("/");
+  const vmsgs: ServerMessage[] = [];
+  voice.addEventListener("message", (e: MessageEvent) => {
+    if (typeof e.data === "string") {
+      const m = parseServerMessage(e.data);
+      if (m) vmsgs.push(m);
+    }
+  });
+  const mainMsgs: { type: string; reason?: string }[] = [];
+  main.addEventListener("message", (e: MessageEvent) => {
+    if (typeof e.data === "string") mainMsgs.push(JSON.parse(e.data) as { type: string; reason?: string });
+  });
+  try {
+    voice.send(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await until(() => vmsgs.find((m) => m.type === "voice_state" && m.state === "listening"), "listening");
+    for (let i = 0; i < 10; i++) voice.send(new Int16Array(1600).fill(5000));
+    for (let i = 0; i < 5; i++) voice.send(new Int16Array(1600));
+    const half = await until(
+      () => vmsgs.find((m): m is Extract<ServerMessage, { type: "user_turn" }> => m.type === "user_turn"),
+      "user_turn",
+    );
+    const cid = crypto.randomUUID();
+    main.send(JSON.stringify({ type: "session_start", trigger: "user", text: half.text, client_session_id: cid }));
+    voice.send(JSON.stringify({ type: "turn_link", turn_id: half.turn_id, client_session_id: cid }));
+    // …a pause, and the user goes on with the same phrase
+    for (let i = 0; i < 10; i++) voice.send(new Int16Array(1600).fill(5000));
+    for (let i = 0; i < 5; i++) voice.send(new Int16Array(1600));
+    await until(() => vmsgs.find((m) => m.type === "turn_retracted" && m.turn_id === half.turn_id), "turn_retracted");
+    const end = await until(() => mainMsgs.find((m) => m.type === "session_end"), "the half's brain turn ends");
+    expect(end.reason).toBe("cancelled");
+    expect(mainMsgs.some((m) => m.type === "tool_call")).toBe(false); // no show_text for the half
+    await until(() => (vmsgs.filter((m) => m.type === "user_turn").length === 2 ? true : undefined), "the merged turn");
+  } finally {
+    voice.close();
+    main.close();
+  }
+});

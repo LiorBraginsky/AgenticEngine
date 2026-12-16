@@ -361,7 +361,9 @@ export class VoiceController {
     let reply: string | undefined;
     try {
       reply = await this.deps.askBrain(text, (clientSessionId) => {
-        if (this.isLive(s) && !s.retracted.has(turnId)) {
+        // Also for a turn already taken back: the daemon then knows this brain session answers
+        // it and lets it end without acting (the continuation gate); it never speaks it.
+        if (this.isLive(s)) {
           s.client.send({ type: "turn_link", turn_id: turnId, client_session_id: clientSessionId });
         }
       });

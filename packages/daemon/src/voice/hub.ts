@@ -37,6 +37,8 @@ export interface VoiceHubOptions {
    * passes voiceHubOptionsFromEnv(), which turns them on unless AGENTIC_VOICE_INTERIM=0.
    */
   interim?: boolean;
+  /** The continuation window in ms (TURN.CONTINUE_MS when not given). */
+  continueMs?: number;
   /** The brain's streaming reply text (turn_link); without it speech waits for the whole reply. */
   replies?: ReplyTap;
   /** Model choice; the settings thread will pass its store's getter here. */
@@ -63,6 +65,21 @@ export interface VoiceSocket {
  * as a reason to switch voice back on). Daemon stop closes with 1001, a lost link with 1006.
  */
 export const VOICE_OFF_CLOSE_CODE = 1000;
+
+/**
+ * Longest a brain waits on the continuation gate. The window itself is TURN.CONTINUE_MS after the
+ * turn ended; the taker decides on mic frames, which stop if the overlay stops sending them.
+ */
+export const FATE_WAIT_MAX_MS = 10_000;
+
+/** `p`, or `fallback` once `ms` passed; the timer is cleared either way. */
+function withDeadline<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), ms);
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+}
 
 const CommandFromEnv = z.array(z.string().min(1)).min(1);
 
@@ -219,6 +236,23 @@ export class VoiceHub {
     return [...this.sessions.values()].some((s) => s.endAfterReply(clientSessionId));
   }
 
+  /**
+   * The continuation gate (TURN.CONTINUE_MS): resolves true when the brain answering
+   * `clientSessionId` may act on its turn, false when the user went on talking and the turn was
+   * taken back (a merged turn is answered instead). A brain session no voice turn is linked to
+   * (a typed turn) may act at once; one asked while a spoken turn is open and unlinked first waits
+   * for its turn_link (LINK_WAIT_MS), which can arrive just after the brain session starts.
+   * Bounded: never waits past `FATE_WAIT_MAX_MS`.
+   */
+  turnKept(clientSessionId: string): Promise<boolean> {
+    if (this.stopped) return Promise.resolve(true);
+    for (const s of this.sessions.values()) {
+      const fate = s.gate.kept(clientSessionId);
+      if (fate) return withDeadline(fate, FATE_WAIT_MAX_MS, true);
+    }
+    return Promise.resolve(true);
+  }
+
   /** The language Engine speaks in on that session, if known. */
   spokenLang(): SpokenLang | undefined {
     return this.speaker()?.spokenLang;
@@ -262,6 +296,7 @@ export class VoiceHub {
       settings: this.opts.settings ?? (() => DEFAULT_VOICE_SETTINGS),
       bargeIn: this.opts.bargeIn ?? true,
       interim: this.opts.interim ?? false,
+      ...(this.opts.continueMs !== undefined ? { continueMs: this.opts.continueMs } : {}),
       ...(this.opts.replies ? { replies: this.opts.replies } : {}),
       ...(this.opts.bridge ? { bridge: this.opts.bridge } : {}),
       ...(this.opts.trace ? { trace: this.opts.trace } : {}),

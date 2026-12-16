@@ -49,6 +49,7 @@ function setup(opts: { bargeIn?: boolean; interim?: boolean } = {}) {
   let ids = 0;
   const turns: Turn[] = [];
   const retracted: string[] = [];
+  const kept: string[] = [];
   const states: TakerState[] = [];
   const errors: string[] = [];
   const turnErrors: string[] = [];
@@ -64,6 +65,7 @@ function setup(opts: { bargeIn?: boolean; interim?: boolean } = {}) {
       onState: (s) => states.push(s),
       onUserTurn: (t) => turns.push(t),
       onRetract: (id) => retracted.push(id),
+      onTurnKept: (id) => kept.push(id),
       onBargeIn: () => barges++,
       onError: (code) => errors.push(code),
       onTurnError: (code) => turnErrors.push(code),
@@ -86,6 +88,7 @@ function setup(opts: { bargeIn?: boolean; interim?: boolean } = {}) {
     taker,
     turns,
     retracted,
+    kept,
     states,
     errors,
     turnErrors,
@@ -442,6 +445,7 @@ describe("TurnTaker — barge-in and retraction", () => {
   test("barge-in while speaking needs 0.45 s of sustained speech (echo guard), then cancels speech", async () => {
     const t = setup();
     await turnAndSpeak(t);
+    t.advance(3000); // past the continuation window: talking now interrupts, it does not continue
     await t.say(0.9, 0.3); // a short burst, e.g. our own voice leaking into the mic
     expect(t.barges()).toBe(0);
     expect(t.taker.state).toBe("speaking");
@@ -453,7 +457,7 @@ describe("TurnTaker — barge-in and retraction", () => {
     expect(t.barges()).toBe(1); // once per utterance
   });
 
-  test("speech within 2.5 s of a turn end, before its reply speaks → retract and merge the audio", async () => {
+  test("speech within 3 s of a turn end, before its reply speaks → retract and merge the audio", async () => {
     const t = setup();
     t.worker.turnProb = 0.95;
     await t.say(0.9, 0.6);
@@ -513,7 +517,7 @@ describe("TurnTaker — barge-in and retraction", () => {
     expect(t.turns).toHaveLength(1);
   });
 
-  test("speech 2.5 s or more after a turn end while its reply is pending → barge_in, reply superseded", async () => {
+  test("speech 3 s or more after a turn end while its reply is pending → barge_in, reply superseded", async () => {
     const t = setup();
     t.worker.turnProb = 0.95;
     await t.say(0.9, 0.6);
@@ -527,12 +531,20 @@ describe("TurnTaker — barge-in and retraction", () => {
     expect(t.taker.beginReply(first)).toBe(false);
   });
 
-  test("once the reply speaks, speech within 2.5 s is a barge-in, not a retraction", async () => {
+  test("the reply already speaks: speech within 3 s still continues the turn (echo guard 0.45 s), the reply stops", async () => {
     const t = setup();
-    await turnAndSpeak(t);
-    await t.say(0.9, 0.52);
-    expect(t.barges()).toBe(1);
+    const id = await turnAndSpeak(t);
+    await t.say(0.9, 0.3); // a short burst, e.g. our own voice leaking into the mic
     expect(t.retracted).toEqual([]);
+    expect(t.taker.state).toBe("speaking");
+    await t.say(0.9, 0.26);
+    expect(t.retracted).toEqual([id]);
+    expect(t.barges()).toBe(0); // not an interruption: the session stops the reply as part of the retraction
+    expect(t.taker.state).toBe("hearing");
+    expect(t.taker.window.fate(id)).toBe("retracted");
+    await t.silence(1.5);
+    expect(t.turns).toHaveLength(2);
+    expect(t.taker.beginReply(t.turns[1]!.turnId)).toBe(true);
   });
 
   test("barge-in disabled: mic input is ignored while speaking, heard again after playback", async () => {
@@ -704,5 +716,127 @@ describe("TurnTaker — captions (interim transcripts)", () => {
     await t.say(0.9, 0.2);
     await t.silence(1);
     expect(t.partials).toEqual([]);
+  });
+});
+
+describe("TurnTaker — continuation window (a pause inside a phrase)", () => {
+  test("«Remind me tomorrow morning… [2 s] …to call mum»: one turn, the first half taken back and never final", async () => {
+    const t = setup();
+    t.worker.turnProb = 0.95; // Smart Turn hears a finished phrase at the pause
+    await t.say(0.9, 1.2);
+    await t.silence(0.3);
+    expect(t.turns).toHaveLength(1);
+    const half = t.turns[0]!.turnId;
+    expect(t.taker.window.fate(half)).toBe("open");
+    // a fast brain: its reply to the half already speaks
+    expect(t.taker.beginReply(half)).toBe(true);
+    t.taker.addPlayback(24000 * 4);
+    await t.silence(1.7); // the user thinks for ~2 s in all
+    expect(t.taker.window.fate(half)).toBe("open");
+    t.worker.turnProb = 0.2;
+    await t.say(0.9, 1.5);
+    expect(t.retracted).toEqual([half]);
+    expect(t.kept).toEqual([]);
+    expect(t.taker.window.fate(half)).toBe("retracted");
+    await t.silence(1.5);
+    expect(t.turns).toHaveLength(2);
+    const whole = t.turns[1]!.turnId;
+    // the merged turn is transcribed from the first half's audio + the rest
+    expect(t.worker.sttAudio.at(-1)!).toBeGreaterThan(Math.round(2.7 * 16000));
+    expect(t.taker.window.fate(whole)).toBe("open");
+    await t.silence(3.1);
+    expect(t.taker.window.fate(whole)).toBe("kept");
+    expect(t.kept).toEqual([whole]);
+  });
+
+  test("silence through the window keeps the turn, once", async () => {
+    const t = setup();
+    t.worker.turnProb = 0.95;
+    await t.say(0.9, 0.6);
+    await t.silence(0.3);
+    const id = t.turns[0]!.turnId;
+    await t.silence(2.5);
+    expect(t.kept).toEqual([]);
+    await t.silence(0.6);
+    expect(t.kept).toEqual([id]);
+    expect(t.taker.window.fate(id)).toBe("kept");
+    await t.silence(2.0);
+    expect(t.kept).toEqual([id]);
+  });
+
+  test("speech that began inside the window decides it: a blip keeps the turn, it is not continued", async () => {
+    const t = setup();
+    t.worker.turnProb = 0.95;
+    await t.say(0.9, 0.6);
+    await t.silence(0.3);
+    const id = t.turns[0]!.turnId;
+    await t.silence(2.6);
+    await t.say(0.9, 0.13); // a click just before the window ends
+    t.advance(500); // the window is over while the blip is still being heard
+    t.taker.tick();
+    expect(t.taker.window.fate(id)).toBe("open");
+    await t.silence(0.5); // the blip is dropped
+    expect(t.taker.window.fate(id)).toBe("kept");
+    expect(t.retracted).toEqual([]);
+  });
+
+  test("speech after the window does not continue the turn: kept, then a new turn", async () => {
+    const t = setup();
+    t.worker.turnProb = 0.95;
+    await t.say(0.9, 0.6);
+    await t.silence(0.3);
+    const id = t.turns[0]!.turnId;
+    t.taker.endReply(id); // its (short) reply was said already
+    await t.silence(3.1);
+    await t.say(0.9, 0.6);
+    await t.silence(0.3);
+    expect(t.retracted).toEqual([]);
+    expect(t.kept[0]).toBe(id);
+    expect(t.turns).toHaveLength(2);
+  });
+
+  test("muting keeps the open turn: the user cannot go on with it", async () => {
+    const t = setup();
+    t.worker.turnProb = 0.95;
+    await t.say(0.9, 0.6);
+    await t.silence(0.3);
+    const id = t.turns[0]!.turnId;
+    t.taker.reset();
+    expect(t.taker.window.fate(id)).toBe("kept");
+    expect(t.kept).toEqual([id]);
+  });
+
+  test("barge-in off and the reply speaking: the window ends with the turn kept (the mic is deaf)", async () => {
+    const t = setup({ bargeIn: false });
+    t.worker.turnProb = 0.95;
+    await t.say(0.9, 0.6);
+    await t.silence(0.3);
+    const id = t.turns[0]!.turnId;
+    expect(t.taker.beginReply(id)).toBe(true);
+    t.taker.addPlayback(24000 * 10);
+    await t.say(0.9, 3.2);
+    expect(t.taker.window.fate(id)).toBe("kept");
+    expect(t.retracted).toEqual([]);
+  });
+
+  test("a turn heard as nothing closes its window: speech right after it is a new turn", async () => {
+    const t = setup();
+    t.worker.turnProb = 0.95;
+    t.worker.sttText = "";
+    await t.say(0.9, 0.6);
+    await t.silence(0.3);
+    expect(t.turns).toEqual([]);
+    t.worker.sttText = undefined;
+    await t.say(0.9, 0.6);
+    await t.silence(0.3);
+    expect(t.retracted).toEqual([]);
+    expect(t.turns).toHaveLength(1);
+    expect(t.worker.sttAudio.at(-1)!).toBeLessThan(Math.round(1.3 * 16000));
+  });
+
+  test("a turn cut by the 5 minute cap is final at once", async () => {
+    const t = setup();
+    await t.say(0.9, 300.2);
+    expect(t.kept).toHaveLength(1);
   });
 });

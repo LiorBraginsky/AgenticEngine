@@ -92,6 +92,14 @@ export interface AdvanceHooks {
   /** The overlay's client_session_id of this turn (session_start): a voice session's turn_link
    *  names it, so an engine tool can act on the spoken turn it answers (voice-end-conversation). */
   clientSessionId?: string;
+  /**
+   * A spoken turn is final only when the user did not go on talking right after it (the voice
+   * continuation window): true once it is, false when it was taken back and merged into the
+   * next turn. A provider awaits it before anything with an effect (a tool that acts, the stored
+   * reply); a taken-back turn ends with no effect and leaves nothing in the thread. Absent: the
+   * turn is final (typed). Never rejects.
+   */
+  turnKept?: () => Promise<boolean>;
 }
 
 export interface AgentProvider {

@@ -9,7 +9,7 @@
  * briefly (the link can arrive after the first words), then dropped.
  */
 
-import type { ReplyTextEvent } from "../providers/provider.js";
+import type { ReplyTextEvent } from "../providers/index.js";
 export type { ReplyTextEvent };
 
 type Listener = (ev: ReplyTextEvent) => void;

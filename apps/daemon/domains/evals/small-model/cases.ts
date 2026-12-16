@@ -7,8 +7,7 @@
  * The checks target the failures seen live on qwen3:8b (2026-12-09): echoing the memory block
  * back ("[remembered] 2"), not calling the tool, replying in the wrong language.
  */
-import { MEMORY_SECTION_HEADING, REMEMBERED_LABEL } from "../../providers/system-prompt.js";
-import { EMPTY_REPLY_FALLBACK_TEXT } from "../../providers/llm-agent-provider.js";
+import { EMPTY_REPLY_FALLBACK_TEXT, MEMORY_SECTION_HEADING, REMEMBERED_LABEL } from "../../providers/index.js";
 
 export interface Outcome {
   ok: boolean;

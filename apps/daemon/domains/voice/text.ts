@@ -4,7 +4,7 @@
  * answer stays in the card).
  */
 import { SpokenLang } from "@agentic/voice-wire";
-import { withoutMemoryMarks } from "../providers/memory-block.js";
+import { withoutMemoryMarks } from "../providers/index.js";
 
 const LANGS = SpokenLang.options;
 

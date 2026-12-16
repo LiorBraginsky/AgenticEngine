@@ -9,7 +9,7 @@ import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResu
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
 import { EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
-import { type EngineTools, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
+import { type EngineTools, externalAgentSockets, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
 import { TurnTrace } from "./turn-trace.js";
 import { installCrashHandlers, installLogGuard, maxLogBytesFromEnv } from "./log-guard.js";
 import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
@@ -345,7 +345,7 @@ export function startDaemon(
 
   // The sockets: the main one (any path no HTTP route has), `/voice` (voice-in-app-v1; off in
   // Settings: no voice socket at all, read on each upgrade) and `/bridge` (claude-code-voice-bridge:
-  // the engine-voice channel, a local process with no Origin; it exists only with external agents on).
+  // the engine-voice channel, a local process with no Origin; bound only with external agents on).
   const router = createRouter<SocketData>(
     {
       connectors: connectorsRoutes(connectorsDeps),
@@ -357,7 +357,7 @@ export function startDaemon(
         routes: {
           "socket.main": { data: () => ({ sessionIds: new Set<string>() }) },
           "socket.voice": { enabled: () => voiceHub.enabled, data: () => ({ sessionIds: new Set<string>(), voice: true }) },
-          "socket.bridge": { enabled: () => external !== undefined, data: () => ({ sessionIds: new Set<string>(), bridge: true }) },
+          ...externalAgentSockets(external),
         },
       },
     },

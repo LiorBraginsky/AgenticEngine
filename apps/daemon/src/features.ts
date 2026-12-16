@@ -1,6 +1,8 @@
 import { type AnnounceResult, ApprovalHost, ClaudeCodeBridge, ClaudeCodeTool, type Decision, quietWhileAsking, VoiceApprovals, writeApproveMcpConfig } from "../domains/bridge/index.js";
 import type { EndConversationTool, VoiceHub } from "../domains/voice/index.js";
 import { createProjectWorkers, type ProjectsTool } from "../domains/projects/index.js";
+import type { SocketBinding } from "@agentic/kernel";
+import type { SocketData } from "./conversation-socket.js";
 
 /** Engine's own tool planes that come and go: filled in by startDaemon (and the external agents). */
 export type EngineTools = { claudeCode?: ClaudeCodeTool; endConversation?: EndConversationTool; projects?: ProjectsTool };
@@ -70,4 +72,12 @@ export function wireExternalAgents(o: {
       approvalHost.stop();
     },
   };
+}
+
+/**
+ * The external-agent feature's routes: `/bridge` (claude-code-voice-bridge, the engine-voice
+ * channel). Off, it binds nothing and the router answers the socket surface's `off` refusal.
+ */
+export function externalAgentSockets(external: ExternalAgents | undefined): { "socket.bridge"?: SocketBinding<SocketData> } {
+  return external ? { "socket.bridge": { data: () => ({ sessionIds: new Set<string>(), bridge: true }) } } : {};
 }

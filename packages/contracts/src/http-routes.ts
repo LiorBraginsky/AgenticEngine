@@ -22,6 +22,14 @@ export type HttpSurfaceId = Exclude<SurfaceId, "socket">;
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
+/**
+ * The features that gate a route and are decided once, when the daemon starts. A route naming a
+ * feature needs no binding: unbound, the router answers its surface's `off` refusal at the point
+ * of the gate order where the feature switch is read today.
+ */
+export const FEATURE_IDS = ["external-agents"] as const;
+export type FeatureId = (typeof FEATURE_IDS)[number];
+
 interface RouteSpecBase {
   readonly surface: SurfaceId;
   readonly method: HttpMethod;
@@ -34,12 +42,17 @@ interface RouteSpecBase {
 /** The one tokenless route; `oauth-state` on any other id does not compile. */
 export const OAUTH_STATE_ROUTE_ID = "connectors.oauth-callback";
 
-/** A route: `id` is its stable name (handlers are bound to it), `auth` who may call it. */
+/**
+ * A route: `id` is its stable name (handlers are bound to it), `auth` who may call it, `feature`
+ * the start-time feature it belongs to. Only socket routes name one: only the socket surface has
+ * an `off` refusal.
+ */
 export type RouteSpec = RouteSpecBase &
   (
     | { readonly id: typeof OAUTH_STATE_ROUTE_ID; readonly auth: "oauth-state" }
     | { readonly id: string; readonly auth: Exclude<AuthLevel, "oauth-state"> }
-  );
+  ) &
+  ({ readonly surface: HttpSurfaceId; readonly feature?: never } | { readonly surface: "socket"; readonly feature?: FeatureId });
 
 /** In each surface, the first route whose method and path match answers. */
 export const HTTP_ROUTES = [
@@ -88,12 +101,14 @@ export const HTTP_ROUTES = [
 
   { id: "socket.main", surface: "socket", method: "GET", path: "/", auth: "socket" },
   { id: "socket.voice", surface: "socket", method: "GET", path: "/voice", auth: "socket" },
-  { id: "socket.bridge", surface: "socket", method: "GET", path: "/bridge", auth: "socket-local" },
+  { id: "socket.bridge", surface: "socket", method: "GET", path: "/bridge", auth: "socket-local", feature: "external-agents" },
 ] as const satisfies readonly RouteSpec[];
 
 export type Route = (typeof HTTP_ROUTES)[number];
 export type RouteId = Route["id"];
 export type RouteIdOf<S extends SurfaceId> = Extract<Route, { surface: S }>["id"];
+/** The routes of surface `S` that name a feature: their binding may be left out. */
+export type FeatureRouteIdOf<S extends SurfaceId> = Extract<Route, { surface: S; feature: FeatureId }>["id"];
 
 /** A fixed refusal: plain text or a JSON object. */
 export type Refusal =
@@ -216,3 +231,4 @@ function deepFreeze(value: unknown): void {
 deepFreeze(HTTP_ROUTES);
 deepFreeze(SURFACE_POLICIES);
 deepFreeze(CLAIM_ORDER);
+deepFreeze(FEATURE_IDS);

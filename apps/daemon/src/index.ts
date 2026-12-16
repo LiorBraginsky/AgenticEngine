@@ -18,14 +18,11 @@ import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConne
 import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, relayerSettings, resolveTts, SettingsStore, settingsRoutes, uvDownloader, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
 import { EndConversationTool, ReplyTap, type ReplyTextEvent, VoiceHub, voiceHubOptionsFromEnv } from "../domains/voice/index.js";
-import { ClaudeCodeBridge, type AnnounceResult } from "../domains/bridge/claude-code-bridge.js";
+import { type AnnounceResult, ApprovalHost, APPROVE_SERVER_FLAG, ClaudeCodeBridge, ClaudeCodeTool, type Decision, quietWhileAsking, runApproveServer, VoiceApprovals, writeApproveMcpConfig } from "../domains/bridge/index.js";
 import { createProjectWorkers } from "../domains/projects/setup.js";
-import { ClaudeCodeTool } from "../domains/bridge/claude-code-tool.js";
 import type { ProjectsTool } from "../domains/projects/projects-tool.js";
 import { TurnTrace } from "./turn-trace.js";
 import { installCrashHandlers, installLogGuard, maxLogBytesFromEnv } from "./log-guard.js";
-import { ApprovalHost, quietWhileAsking, VoiceApprovals, writeApproveMcpConfig, type Decision } from "../domains/bridge/approvals.js";
-import { APPROVE_SERVER_FLAG, runApproveServer } from "../domains/bridge/approve-server.js";
 import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
 /**

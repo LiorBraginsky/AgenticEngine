@@ -6,10 +6,7 @@
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { AskContext } from "../bridge/approvals.js";
-import type { BridgeFallback } from "../bridge/claude-code-bridge.js";
-import type { ClaudeCodeProjects, ProjectRef } from "../bridge/claude-code-tool.js";
-import { findClaudeBinary, HeadlessClaudeCode } from "../bridge/headless.js";
+import { type AskContext, type BridgeFallback, type ClaudeCodeProjects, findClaudeBinary, HeadlessClaudeCode, type ProjectRef } from "../bridge/index.js";
 import { discover } from "./discover.js";
 import { ProjectsTool, type OpenFolder } from "./projects-tool.js";
 import { ProjectRegistry, type Project } from "./registry.js";

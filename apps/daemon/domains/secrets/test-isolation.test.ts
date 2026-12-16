@@ -120,6 +120,8 @@ describe("the guard refuses to spawn /usr/bin/security", () => {
     expect(childEnvFor(read, { HOME: "/elsewhere" }).HOME).toBe(userInfo().homedir);
     expect(childEnvFor(["grep", "-c", "security", "file"]).HOME).toBe(process.env.HOME);
     expect(childEnvFor([process.execPath, "file.ts"]).HOME).toBe(process.env.HOME);
+    // A security command the guard refuses (the production service) never gets the real HOME.
+    expect(childEnvFor(["/usr/bin/security", "find-generic-password", "-s", "agentic-engine", "-a", "x", "-w"]).HOME).toBe(process.env.HOME);
   });
 
   test("other programs still run", () => {

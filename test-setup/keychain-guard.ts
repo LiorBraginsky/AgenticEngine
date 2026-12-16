@@ -237,7 +237,8 @@ export function setKeychainHome(home: string): void {
  */
 export function childEnvFor(argv: readonly unknown[], env?: Env): Env {
   const isolated = isolatedChildEnv(env);
-  if (keychainHome === undefined || !runsSecurity(argv.map((a) => String(a)))) return isolated;
+  const allowed = runsSecurity(argv.map((a) => String(a))) && securitySpawnRefusal(argv) === null;
+  if (keychainHome === undefined || !allowed) return isolated;
   return { ...isolated, HOME: keychainHome };
 }
 

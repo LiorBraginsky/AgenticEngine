@@ -17,10 +17,9 @@
  * passes UTC ISO time, the same clock as turns.log's `at`), so a line can be placed in the day
  * and matched with a turn. An entry of several lines (a stack, an object) has it on its first line.
  */
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { formatWithOptions } from "node:util";
-import { fdIsFile, LogCap, MAX_LINE_CHARS, pathExists as pathExistsOnDisk, redact, registerConnectorValue as registerConnectorValueWith } from "@agentic/kernel";
+import { fdIsFile, homeDir, LogCap, MAX_LINE_CHARS, pathExists as pathExistsOnDisk, redact, registerConnectorValue as registerConnectorValueWith } from "@agentic/kernel";
 
 export {
   _clearRegisteredSecrets,
@@ -44,7 +43,7 @@ export {
  * (`~/` meaning the home folder) is a path, not a credential, and is not registered.
  */
 export function registerConnectorValue(value: string, pathExists: (path: string) => boolean = pathExistsOnDisk): void {
-  registerConnectorValueWith(value, (v) => pathExists(v.startsWith("~/") ? join(homedir(), v.slice(2)) : v));
+  registerConnectorValueWith(value, (v) => pathExists(v.startsWith("~/") ? join(homeDir(), v.slice(2)) : v));
 }
 
 /** AGENTIC_DAEMON_LOG_MAX_BYTES, when it is a whole number of at least 64 KB. */

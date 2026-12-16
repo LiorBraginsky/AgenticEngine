@@ -1,3 +1,4 @@
+import { hostEnv } from "@agentic/kernel";
 import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { SmartDistillerProvider } from "./providers/smart-distiller-provider.js";
 import type { MemoryProvider } from "./memory-provider.js";
@@ -66,7 +67,7 @@ export function buildMemoryProvider(opts?: BuildMemoryProviderOpts): MemoryProvi
   // the loud log below — daemon stays up; quality degrades, not availability. This
   // keyless leg keeps the full suite green + deterministic with no network, AND is the
   // swap-proof second leg (spec §6).
-  const id = process.env["MEMORY_PROVIDER"] ?? "smart";
+  const id = hostEnv()["MEMORY_PROVIDER"] ?? "smart";
 
   if (id === "smart") {
     const resolveKey = opts?.resolveKey ?? (() => resolveMemoryRoleKey(opts?.env));

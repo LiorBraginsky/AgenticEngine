@@ -29,7 +29,7 @@
  * conditions can recover. SecretStore.set() clears that name's memo.
  */
 
-import { keychainFind, registerSecret, type KeychainFindProcess } from "@agentic/kernel";
+import { hostEnv, keychainFind, registerSecret, type KeychainFindProcess } from "@agentic/kernel";
 import type { KeychainSetFn } from "./secret-store.js";
 import { testKeychain } from "./test-keychain.js";
 
@@ -219,7 +219,7 @@ export { _installTestKeychain, testKeychain } from "./test-keychain.js";
 
 function buildTriedStores(): string[] {
   const stores = [`macOS Keychain service '${KEYCHAIN_SERVICE}'`];
-  if (Bun.env.AGENTIC_ENV !== "dev") {
+  if (hostEnv().AGENTIC_ENV !== "dev") {
     stores.push(".env fallback disabled (AGENTIC_ENV≠dev)");
   }
   return stores;
@@ -309,8 +309,8 @@ export function resolveSecret(name: ApiKeyName, opts: ResolveOpts = {}): Resolve
   }
 
   // Keychain failed — try .env fallback if dev gate permits
-  if (Bun.env.AGENTIC_ENV === "dev") {
-    const envKey = Bun.env[name];
+  if (hostEnv().AGENTIC_ENV === "dev") {
+    const envKey = hostEnv()[name];
     if (envKey && envKey.trim().length > 0) {
       const success: ResolveSuccess = { ok: true, key: envKey, source: "dotenv" };
       registerSecret(success.key);

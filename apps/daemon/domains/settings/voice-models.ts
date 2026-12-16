@@ -18,9 +18,8 @@
  * Downloads run one at a time; the rest wait in a queue.
  */
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { startProcess, type ChildProcess } from "@agentic/kernel";
+import { homeDir, startProcess, tempDir, type ChildProcess } from "@agentic/kernel";
 import { resolveTts, VOICE_HELPERS, VOICE_MODELS, type HfSource } from "./catalog.js";
 import type { EngineSettings } from "./schema.js";
 
@@ -63,7 +62,7 @@ export function librarySources(): Map<string, HfSource | null> {
   return m;
 }
 
-export function hfCacheRoot(env: Record<string, string | undefined>, home = homedir()): string {
+export function hfCacheRoot(env: Record<string, string | undefined>, home = homeDir()): string {
   if (env["HF_HUB_CACHE"]) return env["HF_HUB_CACHE"];
   if (env["HF_HOME"]) return join(env["HF_HOME"], "hub");
   if (env["XDG_CACHE_HOME"]) return join(env["XDG_CACHE_HOME"], "huggingface", "hub");
@@ -289,7 +288,7 @@ export function uvDownloader(env: Record<string, string | undefined>, uv = "uv")
     async download(source) {
       let proc: ChildProcess<"ignore", "ignore", "ignore">;
       try {
-        proc = startProcess(downloadArgv(source, uv), { cwd: tmpdir(), env: downloadEnv(env), stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+        proc = startProcess(downloadArgv(source, uv), { cwd: tempDir(), env: downloadEnv(env), stdin: "ignore", stdout: "ignore", stderr: "ignore" });
       } catch {
         throw new Error("uv is not installed (brew install uv)");
       }

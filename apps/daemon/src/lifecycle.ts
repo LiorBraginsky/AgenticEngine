@@ -10,6 +10,7 @@
  *
  * Run standalone (`bun run dev`), AGENTIC_PARENT_PID is unset and nothing here watches a parent.
  */
+import { parentProcessId } from "@agentic/kernel";
 
 /** A positive integer pid from AGENTIC_PARENT_PID, else null (unset or garbage: no watch). */
 export function parseParentPid(raw: string | undefined): number | null {
@@ -63,7 +64,7 @@ function unrefInterval(fn: () => void, ms: number): () => void {
 
 /** Poll the parent; returns a stop function. */
 export function watchParent(opts: WatchParentOptions): () => void {
-  const current = opts.currentParentPid ?? (() => process.ppid);
+  const current = opts.currentParentPid ?? parentProcessId;
   let fired = false;
   let cancel: () => void = () => {};
   const check = (): void => {

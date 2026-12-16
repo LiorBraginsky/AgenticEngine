@@ -13,9 +13,9 @@
  *   Desktop start disabled because the user did not pick each one). They are stored with
  *   source "manual": adding a "catalog" source would change the on-disk schema.
  */
-import { existsSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
+import { hostExecPath, isDirectory, pathExists } from "@agentic/kernel";
 import { parseBaseUrl } from "../models/index.js";
 import { engineExamplesArgs } from "./examples/engine-examples-server.js";
 import { AddConnectorBody, CONNECTOR_ID_RE, ENV_NAME_RE, HEADER_NAME_RE, NON_SECRET_ENV } from "./types.js";
@@ -353,7 +353,7 @@ export const RAW_CATALOG: unknown[] = [
     category: "examples",
     transport: {
       type: "stdio",
-      command: process.execPath,
+      command: hostExecPath(),
       args: engineExamplesArgs(), // `bun <file>` from source; the compiled daemon runs it via a flag
       display: { command: "bun (built in)", args: ["engine-examples"] },
     },
@@ -435,7 +435,7 @@ export function checkDirectory(raw: string): { ok: true; path: string } | { ok: 
   if (!isAbsolute(v)) return { ok: false, message: "must be an absolute path (starting with /)" };
   const path = resolve(v);
   try {
-    if (!existsSync(path) || !statSync(path).isDirectory()) return { ok: false, message: "is not an existing folder" };
+    if (!pathExists(path) || !isDirectory(path)) return { ok: false, message: "is not an existing folder" };
   } catch {
     return { ok: false, message: "is not an existing folder" };
   }

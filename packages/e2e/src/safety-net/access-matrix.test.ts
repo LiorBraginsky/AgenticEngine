@@ -1,26 +1,29 @@
 /**
  * The full access matrix of today's dispatch: a reference snapshot for the route table.
  *
- * Today each surface does its own gates: index.ts (Host guard for /connectors and /memory, the
- * WebSocket token and Origin gates, the fall-through for any other path), and the route files it
- * calls (connectors/http-routes.ts, memory/http-routes.ts, rituals/http-routes.ts,
- * settings/http-routes.ts, proactivity/http.ts). This scenario asks every route, plus per surface
- * an unknown path, a wrong method and a CORS preflight, plus plain HTTP to the socket paths and
- * WebSocket upgrades, in many combinations of token × Origin × Host, and records what comes back
- * in snapshots-temp/access-matrix-full.json. A router that replaces the dispatch must give the
- * same file.
+ * Today each surface does its own gates and its own dispatch: index.ts (Host guard for
+ * /connectors and /memory, the WebSocket token and Origin gates, the fall-through for any other
+ * path), and the route files it calls (connectors/http-routes.ts, memory/http-routes.ts,
+ * rituals/http-routes.ts, settings/http-routes.ts, proactivity/http.ts). This scenario asks every
+ * route, every route with every other method, per surface an unknown path and a CORS preflight,
+ * path edges (trailing slashes, case, encoded and dot segments), plain HTTP to the socket paths
+ * and WebSocket upgrades, in many combinations of token × Origin × Host, in two daemon
+ * configurations, and records what comes back in snapshots-temp/access-matrix-full.json. A router
+ * that replaces the dispatch must give the same file.
  *
  * It judges nothing: whether an answer is right is not this test's question. The one control is
- * that the good case (right token, the overlay's Origin, the loopback Host) gets through on every
- * real route.
+ * that on every real route the good case (right token, the overlay's Origin, the loopback Host) is
+ * answered by the route itself, not by the surface's fallback (unknown path or wrong method): the
+ * route inputs are chosen so that the handler's answer differs from that fallback.
  *
  * Every request goes over a raw TCP socket (node:net), so the Host header is exactly the one
  * written here. A cell is the status, the body and the headers content-type, vary and every
- * access-control-*. An answer that got past the gates into a route's handler is recorded as
- * "through the gates" with only vary and access-control-* (the handler's own answer may differ by
- * platform: key entry and voice downloads exist on macOS only).
+ * access-control-*. Bodies with volatile data (ids, revisions, ports, paths) are recorded as their
+ * sorted top-level JSON keys. Answers that differ by platform past the gates are recorded as
+ * "through the gates" (see PLATFORM below).
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { createConnection } from "node:net";
 import { expectSnapshot, Installation, localModelSettings, type Daemon } from "./harness.js";
 import { ScriptedModel } from "./scripted-model.js";
@@ -29,10 +32,22 @@ const ID = "00000000-0000-4000-8000-000000000000";
 const WRONG_TOKEN = "0".repeat(64);
 const THROUGH = "through the gates";
 const UPGRADED = "101 upgraded";
+/** Two connectors in connectors.json, both disabled (nothing is spawned or fetched). */
+const SEEDED = "seeded";
+const DOOMED = "doomed";
+/** Replaced at request time by the id of a ritual created before the rows run. */
+const RITUAL = "<ritual>";
 
 // ── Rows ──────────────────────────────────────────────────────────────────────────────────────
 
-type Kind = "route" | "unknown path" | "wrong method" | "preflight" | "outside the surfaces" | "websocket";
+type Kind = "route" | "unknown path" | "wrong method" | "preflight" | "path edge" | "outside the surfaces" | "websocket";
+/**
+ * How a route row records an answer that got past the gates:
+ * body: status and body; shape: status, content-type and the body's sorted top-level JSON keys
+ * (the body holds ids, revisions, ports or paths); platform: "through the gates" only.
+ */
+type Recording = "body" | "shape" | "platform";
+type CaseSet = "http" | "ws" | "http reduced" | "ws reduced";
 interface Row {
   kind: Kind;
   method: string;
@@ -41,59 +56,79 @@ interface Row {
   /** The path requested. */
   path: string;
   body?: unknown;
+  recording?: Recording;
+  cases: CaseSet;
 }
 
-const route = (method: string, r: string, path: string = r, body?: unknown): Row => ({ kind: "route", method, route: r, path, ...(body !== undefined ? { body } : {}) });
-const other = (kind: Kind, method: string, path: string, body?: unknown): Row => ({ kind, method, route: path, path, ...(body !== undefined ? { body } : {}) });
+const opt = (body: unknown, recording: Recording | undefined) => ({ ...(body !== undefined ? { body } : {}), ...(recording ? { recording } : {}) });
+const route = (method: string, r: string, path: string = r, body?: unknown, recording?: Recording): Row => ({ kind: "route", method, route: r, path, cases: "http", ...opt(body, recording) });
+const other = (kind: Kind, method: string, path: string, cases: CaseSet = "http", body?: unknown): Row => ({ kind, method, route: path, path, cases, ...opt(body, undefined) });
 
-/** Read from the code: every HTTP route each surface answers (method, path, harmless body). */
+/**
+ * Read from the code: every HTTP route each surface answers. The inputs are harmless and chosen so
+ * that the handler's answer is not the surface's fallback 404/405 (a 400 for a bad body, a 200 on
+ * a GET, a domain error), so a route missing from a router shows in the snapshot.
+ */
 const ROUTES: Row[] = [
   // connectors/http-routes.ts
   route("GET", "/connectors/oauth/callback", "/connectors/oauth/callback?state=unknown&code=unknown"),
   route("GET", "/connectors"),
   route("POST", "/connectors", "/connectors", {}),
-  route("POST", "/connectors/import/claude-desktop", "/connectors/import/claude-desktop", { confirm: false }),
-  route("POST", "/connectors/apps/call", "/connectors/apps/call", { connector_id: "engine", tool_name: "deny", arguments: { approval_id: ID } }),
+  route("POST", "/connectors/import/claude-desktop", "/connectors/import/claude-desktop", {}),
+  route("POST", "/connectors/apps/call", "/connectors/apps/call", {}),
   route("POST", "/connectors/open-link", "/connectors/open-link", { url: "not a link" }),
   route("GET", "/connectors/catalog"),
-  route("POST", "/connectors/catalog/:entry/add", "/connectors/catalog/no-such-entry/add", {}),
-  route("POST", "/connectors/:id/oauth/start", "/connectors/no-such-id/oauth/start", {}),
-  route("POST", "/connectors/:id/check", "/connectors/no-such-id/check", {}),
-  route("PATCH", "/connectors/:id", "/connectors/no-such-id", {}),
-  route("DELETE", "/connectors/:id", "/connectors/no-such-id"),
+  route("POST", "/connectors/catalog/:entry/add", "/connectors/catalog/notion/add", { unknown: 1 }),
+  route("POST", "/connectors/:id/oauth/start", `/connectors/${SEEDED}/oauth/start`, {}),
+  route("POST", "/connectors/:id/check", `/connectors/${SEEDED}/check`, {}),
+  route("PATCH", "/connectors/:id", `/connectors/${SEEDED}`, { enabled: "not a boolean" }),
+  // Removes DOOMED: the first case through the gates gets 204, every later one 404.
+  route("DELETE", "/connectors/:id", `/connectors/${DOOMED}`),
   // memory/http-routes.ts
   route("GET", "/memory/threads"),
   route("GET", "/memory/thread/:id", `/memory/thread/${ID}`),
   route("POST", "/memory/forget", "/memory/forget", { target_type: "fact", fact_id: ID }),
   route("POST", "/memory/edit", "/memory/edit", { target_type: "fact", fact_id: ID, replacement: "x" }),
   // rituals/http-routes.ts
-  route("GET", "/rituals"),
+  route("GET", "/rituals", "/rituals", undefined, "shape"),
   route("POST", "/rituals", "/rituals", {}),
-  route("POST", "/rituals/runs/:id/start", `/rituals/runs/${ID}/start`, { threadId: ID }),
+  route("POST", "/rituals/runs/:id/start", `/rituals/runs/${ID}/start`, {}),
   route("POST", "/rituals/runs/:id/skip", `/rituals/runs/${ID}/skip`, {}),
-  route("POST", "/rituals/:id/delete", `/rituals/${ID}/delete`, {}),
-  route("POST", "/rituals/:id", `/rituals/${ID}`, {}),
+  // Removes the ritual made before the rows: the first case through the gates gets 200, later ones 404.
+  route("POST", "/rituals/:id/delete", `/rituals/${RITUAL}/delete`, {}),
+  route("POST", "/rituals/:id", `/rituals/${ID}`, { name: 1 }),
   route("POST", "/commitments/:id/delete", `/commitments/${ID}/delete`, {}),
-  route("POST", "/commitments/:id", `/commitments/${ID}`, {}),
+  route("POST", "/commitments/:id", `/commitments/${ID}`, { status: "no-such-status" }),
   // settings/http-routes.ts
-  route("GET", "/settings"),
+  route("GET", "/settings", "/settings", undefined, "shape"),
   route("PUT", "/settings", "/settings", { version: 999 }),
-  route("POST", "/settings/key", "/settings/key", { provider: "no-such-provider", value: "x" }),
-  route("GET", "/settings/voice-models"),
-  route("POST", "/settings/voice-models/download", "/settings/voice-models/download", { model: "no-such-model" }),
+  // Past the token: the key setter exists on macOS only (404 elsewhere), before the method check.
+  route("POST", "/settings/key", "/settings/key", { provider: "no-such-provider", value: "x" }, "platform"),
+  route("GET", "/settings/voice-models", "/settings/voice-models", undefined, "shape"),
+  // Past the token: downloads exist on macOS only (409 downloads_off elsewhere), before the body is read.
+  route("POST", "/settings/voice-models/download", "/settings/voice-models/download", { model: "no-such-model" }, "platform"),
   route("POST", "/settings/voice-models/remove", "/settings/voice-models/remove", { model: "no-such-model" }),
   route("GET", "/settings/local-models", "/settings/local-models?endpoint=no-such-endpoint"),
   route("GET", "/settings/turns"),
   // proactivity/http.ts
-  route("GET", "/proactive"),
-  route("GET", "/proactive/status"),
-  route("POST", "/proactive/items/:id", `/proactive/items/${ID}`, { event: "opened" }),
+  route("GET", "/proactive", "/proactive", undefined, "shape"),
+  route("GET", "/proactive/status", "/proactive/status", undefined, "shape"),
+  route("POST", "/proactive/items/:id", `/proactive/items/${ID}`, {}),
   route("POST", "/proactive/unmute", "/proactive/unmute", {}),
-  route("POST", "/proactive/restore", "/proactive/restore", { key: "no-such-key" }),
+  route("POST", "/proactive/restore", "/proactive/restore", {}),
   route("POST", "/proactive/offer", "/proactive/offer", {}),
 ];
 
-/** Per surface: an unknown path under its prefix, a known path with a wrong method, a preflight. */
+/**
+ * Rows whose good case cannot show here that the route exists: its answer equals the surface's
+ * fallback (404 not_found) unless a record exists, and no route makes one cheaply.
+ */
+const EXISTENCE_NOT_PROVABLE: Record<string, string> = {
+  "POST /rituals/runs/:id/skip": "skip looks the run up before anything else; runs are made only by the scheduler",
+  "POST /commitments/:id/delete": "delete looks the commitment up first; commitments are made only by the model's tools",
+};
+
+/** Per surface: an unknown path under its prefix, a few wrong methods with the full case set, a preflight. */
 const SURFACE_ROWS: Row[] = [
   other("unknown path", "GET", "/connectors/no/such/path"),
   other("wrong method", "PUT", "/connectors"),
@@ -103,28 +138,70 @@ const SURFACE_ROWS: Row[] = [
   other("wrong method", "DELETE", "/memory/threads"),
   other("preflight", "OPTIONS", "/memory/threads"),
   other("unknown path", "GET", "/rituals/no/such/path"),
-  other("unknown path", "POST", "/commitments/no/such/path", {}),
+  other("unknown path", "POST", "/commitments/no/such/path", "http", {}),
   other("wrong method", "DELETE", "/rituals"),
   other("preflight", "OPTIONS", "/rituals"),
+  // Outside the settings surface: isSettingsPath matches exact paths only, so this reaches the
+  // WebSocket fall-through in index.ts.
   other("unknown path", "GET", "/settings/no-such-path"),
   other("wrong method", "DELETE", "/settings"),
   other("preflight", "OPTIONS", "/settings"),
   other("unknown path", "GET", "/proactive/no-such-path"),
-  other("unknown path", "POST", "/proactive/no-such-path", {}),
+  other("unknown path", "POST", "/proactive/no-such-path", "http", {}),
   other("wrong method", "DELETE", "/proactive/status"),
   other("preflight", "OPTIONS", "/proactive"),
 ];
 
-/** Plain HTTP (no upgrade) to paths no HTTP surface takes, including bare prefixes of two surfaces. */
+const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
+
+/** Every route with every method none of its path's routes take (reduced case set). */
+function wrongMethodRows(): Row[] {
+  const byRoute = new Map<string, Row[]>();
+  for (const r of ROUTES) byRoute.set(r.route, [...(byRoute.get(r.route) ?? []), r]);
+  const listed = new Set([...ROUTES, ...SURFACE_ROWS].map((r) => `${r.method} ${r.route}`));
+  const out: Row[] = [];
+  for (const [r, rows] of byRoute) {
+    const path = rows.find((x) => x.method !== "DELETE")?.path ?? rows[0]!.path;
+    for (const m of METHODS) {
+      if (rows.some((x) => x.method === m) || listed.has(`${m} ${r}`)) continue;
+      // /settings/key: past the token the setter is checked before the method (platform).
+      out.push({ kind: "wrong method", method: m, route: r, path, cases: "http reduced", ...(r === "/settings/key" ? { recording: "platform" as const } : {}) });
+    }
+  }
+  return out;
+}
+
+/** Paths each surface's prefix or dispatch code answers in its own way. */
+const EDGE_ROWS: Row[] = [
+  // memory/http-routes.ts decodes the id before it checks the token.
+  other("path edge", "GET", "/memory/thread/%ZZ", "http reduced"),
+  ...["/rituals/", "/connectors/", "/proactive/", "/memory/", "/memory/threads/", "/settings/"].map((p) => other("path edge", "GET", p, "http reduced")),
+  ...["/Settings", "//rituals", "/connectors%2Fcatalog"].map((p) => other("path edge", "GET", p, "http reduced")),
+  // Dot segments are resolved before dispatch: this is GET /settings, whose body holds the model's port.
+  { ...other("path edge", "GET", "/x/../settings", "http reduced"), recording: "shape" },
+  ...["/settings/no-such-path", "/connectors/oauth/callback", "/memory/x"].map((p) => other("preflight", "OPTIONS", p, "http reduced")),
+];
+
+/** Plain HTTP (no upgrade) to paths no HTTP surface takes. */
 const OUTSIDE_ROWS: Row[] = [
   other("outside the surfaces", "GET", "/"),
   other("outside the surfaces", "GET", "/no-such-surface"),
+  // index.ts takes "/memory/" as the memory prefix, not "/memory".
   other("outside the surfaces", "GET", "/memory"),
+  // isRitualsPath takes "/commitments/" as a prefix, never "/commitments" itself.
   other("outside the surfaces", "GET", "/commitments"),
+  other("outside the surfaces", "GET", "/voice"),
+  other("outside the surfaces", "GET", "/bridge"),
 ];
 
-const HTTP_ROWS: Row[] = [...ROUTES, ...SURFACE_ROWS, ...OUTSIDE_ROWS];
-const WS_ROWS: Row[] = ["/", "/voice", "/bridge", "/no-such-path"].map((p) => other("websocket", "GET", p));
+const HTTP_ROWS: Row[] = [...ROUTES, ...SURFACE_ROWS, ...wrongMethodRows(), ...EDGE_ROWS, ...OUTSIDE_ROWS];
+const WS_ROWS: Row[] = [
+  ...["/", "/voice", "/bridge", "/no-such-path"].map((p) => other("websocket", "GET", p, "ws")),
+  ...["/voice?x=1", "/voice/", "/bridge/"].map((p) => other("websocket", "GET", p, "ws reduced")),
+  // The settings surface takes an upgrade request like any GET: with the token in Authorization
+  // it answers the settings view, whose body holds the model's port.
+  { ...other("websocket", "GET", "/settings", "ws reduced"), recording: "shape" },
+];
 
 // ── Cases (columns) ───────────────────────────────────────────────────────────────────────────
 
@@ -133,6 +210,8 @@ type Token =
   | "none"
   | "wrong"
   | "right"
+  | "extended" // the right token with one more character
+  | "empty" // HTTP: "Bearer " with nothing after it; WS: an empty subprotocol
   | "bare" // HTTP: the right token as the whole Authorization value, no scheme
   | "lowercase scheme" // HTTP: "bearer <token>"
   | "double space" // HTTP: "Bearer  <token>"
@@ -141,7 +220,14 @@ type Token =
   | "bearer subprotocol" // WS: subprotocol "Bearer <token>"
   | "subprotocol list"; // WS: subprotocol "<token>, other"
 
-type HostKind = "127.0.0.1:<port>" | "localhost:<port>" | "evil.example:<port>" | "127.0.0.1:<other port>" | "localhost:<other port>";
+type HostKind =
+  | "127.0.0.1:<port>"
+  | "localhost:<port>"
+  | "LOCALHOST:<port>"
+  | "127.0.0.1"
+  | "evil.example:<port>"
+  | "127.0.0.1:<other port>"
+  | "localhost:<other port>";
 
 interface Case {
   token: Token;
@@ -154,17 +240,26 @@ const FOREIGN = "https://evil.example";
 const GOOD_HOST: HostKind = "127.0.0.1:<port>";
 const c = (token: Token, origin: string | null = GOOD_ORIGIN, host: HostKind = GOOD_HOST): Case => ({ token, origin, host });
 
-/** Columns every row gets: the good case, every single-factor deviation of Origin and Host, and the order-revealing combinations. */
-const SHARED_CASES: Record<string, Case> = {
+/** The reduced set: enough to show where the gates sit relative to dispatch. */
+const REDUCED_CASES: Record<string, Case> = {
   good: c("right"),
-  // token
   "token: none": c("none"),
+  "origin: foreign": c("right", FOREIGN),
+  "host: foreign": c("right", GOOD_ORIGIN, "evil.example:<port>"),
+};
+
+/** Columns every full row gets: the good case, every single-factor deviation of Origin and Host, and the order-revealing combinations. */
+const SHARED_CASES: Record<string, Case> = {
+  ...REDUCED_CASES,
+  // token
   "token: wrong": c("wrong"),
+  "token: right + one character": c("extended"),
+  "token: empty": c("empty"),
   // Origin
   "origin: none": c("right", null),
+  "origin: empty": c("right", ""),
   "origin: http://tauri.localhost": c("right", "http://tauri.localhost"),
   "origin: http://localhost:1420": c("right", "http://localhost:1420"),
-  "origin: foreign": c("right", FOREIGN),
   "origin: tauri://localhost.evil.example": c("right", "tauri://localhost.evil.example"),
   "origin: http://localhost:14200": c("right", "http://localhost:14200"),
   "origin: http://tauri.localhost:80": c("right", "http://tauri.localhost:80"),
@@ -173,7 +268,8 @@ const SHARED_CASES: Record<string, Case> = {
   "origin: TAURI://LOCALHOST": c("right", "TAURI://LOCALHOST"),
   // Host
   "host: localhost:<port>": c("right", GOOD_ORIGIN, "localhost:<port>"),
-  "host: foreign": c("right", GOOD_ORIGIN, "evil.example:<port>"),
+  "host: LOCALHOST:<port>": c("right", GOOD_ORIGIN, "LOCALHOST:<port>"),
+  "host: 127.0.0.1 (no port)": c("right", GOOD_ORIGIN, "127.0.0.1"),
   "host: 127.0.0.1, other port": c("right", GOOD_ORIGIN, "127.0.0.1:<other port>"),
   "host: localhost, other port": c("right", GOOD_ORIGIN, "localhost:<other port>"),
   // order of the gates
@@ -186,21 +282,29 @@ const SHARED_CASES: Record<string, Case> = {
   "token: none + origin: none + host: foreign": c("none", null, "evil.example:<port>"),
 };
 
-const HTTP_CASES: Record<string, Case> = {
-  ...SHARED_CASES,
-  "token: bare (no scheme)": c("bare"),
-  "token: lowercase scheme": c("lowercase scheme"),
-  "token: double space after scheme": c("double space"),
-  "token: in Sec-WebSocket-Protocol": c("in subprotocol"),
-  "token: in Sec-WebSocket-Protocol + origin: none": c("in subprotocol", null),
-};
-
-const WS_CASES: Record<string, Case> = {
-  ...SHARED_CASES,
-  "token: in Authorization": c("in authorization"),
-  "token: Bearer <token> as subprotocol": c("bearer subprotocol"),
-  "token: listed with another subprotocol": c("subprotocol list"),
-  "token: in Authorization + origin: none": c("in authorization", null),
+const CASES: Record<CaseSet, Record<string, Case>> = {
+  http: {
+    ...SHARED_CASES,
+    "token: bare (no scheme)": c("bare"),
+    "token: lowercase scheme": c("lowercase scheme"),
+    "token: double space after scheme": c("double space"),
+    "token: in Sec-WebSocket-Protocol": c("in subprotocol"),
+    "token: in Sec-WebSocket-Protocol + origin: none": c("in subprotocol", null),
+  },
+  ws: {
+    ...SHARED_CASES,
+    "token: in Authorization": c("in authorization"),
+    "token: Bearer <token> as subprotocol": c("bearer subprotocol"),
+    "token: listed with another subprotocol": c("subprotocol list"),
+    "token: in Authorization + origin: none": c("in authorization", null),
+  },
+  "http reduced": REDUCED_CASES,
+  "ws reduced": {
+    ...REDUCED_CASES,
+    "origin: none": c("right", null),
+    "token: in Authorization": c("in authorization"),
+    "token: in Authorization + origin: none": c("in authorization", null),
+  },
 };
 
 function tokenHeaders(t: Token, token: string): Record<string, string> {
@@ -208,6 +312,8 @@ function tokenHeaders(t: Token, token: string): Record<string, string> {
     case "none": return {};
     case "wrong": return { authorization: `Bearer ${WRONG_TOKEN}`, "sec-websocket-protocol": WRONG_TOKEN };
     case "right": return { authorization: `Bearer ${token}`, "sec-websocket-protocol": token };
+    case "extended": return { authorization: `Bearer ${token}x`, "sec-websocket-protocol": `${token}x` };
+    case "empty": return { authorization: "Bearer ", "sec-websocket-protocol": "" };
     case "bare": return { authorization: token };
     case "lowercase scheme": return { authorization: `bearer ${token}` };
     case "double space": return { authorization: `Bearer  ${token}` };
@@ -322,7 +428,7 @@ function dechunk(b: Buffer): string | undefined {
 
 // ── Recording ─────────────────────────────────────────────────────────────────────────────────
 
-/** Headers a cell records: those the wrapper stamps (vary, access-control-*) and, for a gate's answer, content-type. */
+/** Headers a cell records: those the wrapper stamps (vary, access-control-*) and, unless the answer is "through the gates", content-type. */
 function recordedHeaders(h: Map<string, string>, withContentType: boolean): string[] {
   return [...h.entries()]
     .filter(([k]) => k === "vary" || k.startsWith("access-control-") || (withContentType && k === "content-type"))
@@ -330,18 +436,37 @@ function recordedHeaders(h: Map<string, string>, withContentType: boolean): stri
     .map(([k, v]) => `${k}: ${v}`);
 }
 
-/** On a real route, a 401 or 403 (or any answer to a preflight) is a gate's; anything else got through to the handler. */
-function isGateAnswer(row: Row, a: Answer): boolean {
-  return row.kind !== "route" || a.status === 401 || a.status === 403;
+/** A JSON object body as its sorted top-level keys; anything else as it is. */
+function shape(body: string): string {
+  try {
+    const v: unknown = JSON.parse(body);
+    if (v !== null && typeof v === "object" && !Array.isArray(v)) return `keys ${JSON.stringify(Object.keys(v).sort())}`;
+  } catch {
+    // not JSON: recorded as it is
+  }
+  return body;
 }
+
+/** Bodies longer than this are recorded as their hash and length (the catalog alone is 2 kB). */
+const MAX_INLINE_BODY = 240;
+const digest = (body: string): string =>
+  body.length <= MAX_INLINE_BODY ? body : `sha256 ${createHash("sha256").update(body).digest("hex").slice(0, 16)}, ${Buffer.byteLength(body)} bytes`;
 
 function cell(row: Row, a: Answer): string {
   if (a.status === 101) return [UPGRADED, ...recordedHeaders(a.headers, false)].join(" | ");
-  if (!isGateAnswer(row, a)) return [THROUGH, ...recordedHeaders(a.headers, false)].join(" | ");
-  return [`${a.status} ${a.body === "" ? "(no body)" : a.body}`, ...recordedHeaders(a.headers, true)].join(" | ");
+  const gate = a.status === 401 || a.status === 403;
+  if (!gate && row.recording === "platform") return [THROUGH, ...recordedHeaders(a.headers, false)].join(" | ");
+  const body = a.body === "" ? "(no body)" : !gate && row.recording === "shape" ? shape(a.body) : digest(a.body);
+  return [`${a.status} ${body}`, ...recordedHeaders(a.headers, true)].join(" | ");
 }
 
-async function ask(d: Daemon, row: Row, cs: Case, ws: boolean): Promise<string> {
+interface Context {
+  d: Daemon;
+  ritualId: string;
+}
+
+async function ask(ctx: Context, row: Row, cs: Case, ws: boolean): Promise<Answer> {
+  const { d } = ctx;
   const headers: Record<string, string> = { host: hostHeader(cs.host, d.port), ...caseHeaders(cs, ws, d) };
   if (ws) {
     Object.assign(headers, {
@@ -355,8 +480,7 @@ async function ask(d: Daemon, row: Row, cs: Case, ws: boolean): Promise<string> 
     headers.connection = "close";
   }
   if (row.kind === "preflight") Object.assign(headers, { "access-control-request-method": "GET", "access-control-request-headers": "authorization" });
-  const a = await rawRequest(d.port, row.method, row.path, headers, row.body === undefined ? undefined : JSON.stringify(row.body));
-  return cell(row, a);
+  return rawRequest(d.port, row.method, row.path.replace(RITUAL, ctx.ritualId), headers, row.body === undefined ? undefined : JSON.stringify(row.body));
 }
 
 interface RecordedRow {
@@ -365,17 +489,38 @@ interface RecordedRow {
   cells: Record<string, string>;
 }
 
-async function record(d: Daemon, rows: Row[], cases: Record<string, Case>, ws: boolean): Promise<RecordedRow[]> {
+const rowName = (r: Row, ws: boolean): string => (ws ? `WS ${r.path}` : `${r.method} ${r.route}`);
+
+/** Kept out of the snapshot: the good case's raw answer per row, for the control. */
+type GoodAnswers = Map<string, Answer>;
+
+async function record(ctx: Context, rows: Row[], ws: boolean, good: GoodAnswers): Promise<RecordedRow[]> {
   const out: RecordedRow[] = [];
   for (const r of rows) {
     const cells: Record<string, string> = {};
-    for (const [name, cs] of Object.entries(cases)) cells[name] = await ask(d, r, cs, ws);
-    out.push({ row: ws ? `WS ${r.path}` : `${r.method} ${r.route}`, kind: r.kind, cells });
+    for (const [name, cs] of Object.entries(CASES[r.cases])) {
+      const a = await ask(ctx, r, cs, ws);
+      if (name === "good") good.set(rowName(r, ws), a);
+      cells[name] = cell(r, a);
+    }
+    out.push({ row: rowName(r, ws), kind: r.kind, cells });
   }
   return out;
 }
 
-const describeCase = (cs: Case): string => `token ${cs.token}; origin ${cs.origin === null ? "(none)" : cs.origin}; host ${cs.host}`;
+async function recordAll(inst: Installation, good: GoodAnswers): Promise<{ http: RecordedRow[]; ws: RecordedRow[] }> {
+  const d = await inst.start();
+  const made = await d.api<{ ritual: { id: string } }>("POST", "/rituals", { name: "Matrix", times: ["03:00"], enabled: false });
+  if (made.status !== 200) throw new Error(`could not make the ritual the delete row removes (${made.status})`);
+  const ctx: Context = { d, ritualId: made.body.ritual.id };
+  const http = await record(ctx, HTTP_ROWS, false, good);
+  const ws = await record(ctx, WS_ROWS, true, good);
+  await inst.stop();
+  return { http, ws };
+}
+
+const describeCase = (cs: Case): string =>
+  `token ${cs.token}; origin ${cs.origin === null ? "(none)" : cs.origin === "" ? "(empty)" : cs.origin}; host ${cs.host}`;
 
 // ── The scenario ──────────────────────────────────────────────────────────────────────────────
 
@@ -387,45 +532,92 @@ afterAll(async () => {
   await model?.stop();
 });
 
+const disabledConnector = (id: string) => ({
+  id,
+  name: id,
+  enabled: false,
+  source: "manual",
+  transport: { type: "stdio", command: "/no/such/program", args: [], env: {} },
+  tools: {},
+});
+const CONNECTORS = { version: 1, connectors: [disabledConnector(SEEDED), disabledConnector(DOOMED)] };
+
+interface Recorded {
+  http: RecordedRow[];
+  ws: RecordedRow[];
+}
+
+/** Per row, only the cells where `off` differs from `on` (rows without a difference are left out). */
+function differences(on: RecordedRow[], off: RecordedRow[]): RecordedRow[] {
+  return off.flatMap((r, i) => {
+    const base = on[i]!;
+    if (base.row !== r.row) throw new Error(`rows out of step: ${base.row} / ${r.row}`);
+    const cells = Object.fromEntries(Object.entries(r.cells).filter(([k, v]) => base.cells[k] !== v));
+    return Object.keys(cells).length > 0 ? [{ ...r, cells }] : [];
+  });
+}
+
+let on: Recorded;
+let off: Recorded;
 let matrix: {
-  cases: { http: Record<string, string>; ws: Record<string, string> };
-  everythingOn: { http: RecordedRow[]; ws: RecordedRow[] };
-  everythingOff: { ws: RecordedRow[] };
+  cases: Record<CaseSet, Record<string, string>>;
+  everythingOn: Recorded;
+  /** The same rows and cases with everything off, recorded as the cells that differ from everything on. */
+  everythingOffWhereItDiffers: Recorded;
 };
+const goodOn: GoodAnswers = new Map();
+const goodOff: GoodAnswers = new Map();
 
 beforeAll(async () => {
   model = new ScriptedModel(() => ({ text: "ok" }));
   // Everything on: voice enabled, external agents (the /bridge path) on.
-  const on = new Installation({ settings: localModelSettings(model.baseUrl, { voice: { enabled: true } }), env: { AGENTIC_EXTERNAL_AGENTS: "1" } });
-  installs.push(on);
-  const dOn = await on.start();
-  const httpOn = await record(dOn, HTTP_ROWS, HTTP_CASES, false);
-  const wsOn = await record(dOn, WS_ROWS, WS_CASES, true);
-  await on.stop();
-  // Everything off: voice disabled, no external agents. Only the socket paths depend on a switch.
-  const off = new Installation({ settings: localModelSettings(model.baseUrl, { voice: { enabled: false } }) });
-  installs.push(off);
-  const dOff = await off.start();
-  const wsOff = await record(dOff, WS_ROWS, WS_CASES, true);
-  await off.stop();
+  const onInst = new Installation({ settings: localModelSettings(model.baseUrl, { voice: { enabled: true } }), connectors: CONNECTORS, env: { AGENTIC_EXTERNAL_AGENTS: "1" } });
+  installs.push(onInst);
+  on = await recordAll(onInst, goodOn);
+  // Everything off: voice disabled, no external agents. A router must not drop routes with them.
+  const offInst = new Installation({ settings: localModelSettings(model.baseUrl, { voice: { enabled: false } }), connectors: CONNECTORS });
+  installs.push(offInst);
+  off = await recordAll(offInst, goodOff);
   matrix = {
-    cases: {
-      http: Object.fromEntries(Object.entries(HTTP_CASES).map(([k, v]) => [k, describeCase(v)])),
-      ws: Object.fromEntries(Object.entries(WS_CASES).map(([k, v]) => [k, describeCase(v)])),
-    },
-    everythingOn: { http: httpOn, ws: wsOn },
-    everythingOff: { ws: wsOff },
+    cases: Object.fromEntries(
+      Object.entries(CASES).map(([set, cases]) => [set, Object.fromEntries(Object.entries(cases).map(([k, v]) => [k, describeCase(v)]))]),
+    ) as Record<CaseSet, Record<string, string>>,
+    everythingOn: on,
+    everythingOffWhereItDiffers: { http: differences(on.http, off.http), ws: differences(on.ws, off.ws) },
   };
-}, 180_000);
+}, 600_000);
 
 test("access matrix: every row, every case, both daemon configurations (snapshot)", () => {
-  expect(matrix.everythingOn.http).toHaveLength(HTTP_ROWS.length);
-  expect(matrix.everythingOn.ws).toHaveLength(WS_ROWS.length);
-  expect(matrix.everythingOff.ws).toHaveLength(WS_ROWS.length);
+  for (const config of [on, off]) {
+    expect(config.http).toHaveLength(HTTP_ROWS.length);
+    expect(config.ws).toHaveLength(WS_ROWS.length);
+  }
   expectSnapshot("access-matrix-full", matrix);
 });
 
-test("access matrix control: the good case gets through on every real route", () => {
-  const shut = matrix.everythingOn.http.filter((r) => r.kind === "route" && !r.cells.good!.startsWith(THROUGH)).map((r) => `${r.row}: ${r.cells.good}`);
-  expect(shut).toEqual([]);
+const SURFACES = ["/connectors", "/memory", "/rituals", "/commitments", "/settings", "/proactive"];
+const surfaceOf = (path: string): string => {
+  const s = SURFACES.find((p) => path === p || path.startsWith(`${p}/`)) ?? "";
+  return s === "/commitments" ? "/rituals" : s;
+};
+const answerText = (a: Answer): string => `${a.status} ${a.body}`;
+
+test("access matrix control: on every real route the good case is the route's answer, not the surface's fallback", () => {
+  const wrong: string[] = [];
+  for (const [config, good] of [["everything on", goodOn], ["everything off", goodOff]] as const) {
+    // A surface's fallback: what its unknown paths answer the good case (any method).
+    const fallback = new Map<string, Set<string>>();
+    for (const r of SURFACE_ROWS.filter((x) => x.kind === "unknown path")) {
+      const s = surfaceOf(r.path);
+      fallback.set(s, new Set([...(fallback.get(s) ?? []), answerText(good.get(rowName(r, false))!)]));
+    }
+    for (const r of ROUTES) {
+      const name = rowName(r, false);
+      if (name in EXISTENCE_NOT_PROVABLE) continue;
+      const a = good.get(name)!;
+      const fb = fallback.get(surfaceOf(r.route)) ?? new Set();
+      if (a.status === 401 || a.status === 403 || a.status === 405 || fb.has(answerText(a))) wrong.push(`${config}: ${name}: ${answerText(a)}`);
+    }
+  }
+  expect(wrong).toEqual([]);
 });

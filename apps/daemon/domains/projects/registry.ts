@@ -7,10 +7,10 @@
  * Stored per project: its folder path, a cleaned display name, which sources saw it, last activity
  * time, an IDE app name and Claude Code session ids. Never file contents or message text.
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";
+import { ensureDir, isDirectory, pathExists, readText, writeFileAtomic } from "@agentic/kernel";
 import { tooBroad } from "../bridge/index.js";
 import { cleanPath, SESSION_ID, type ProjectSource, type Sighting } from "./discover.js";
 
@@ -203,7 +203,7 @@ export class ProjectRegistry {
 
   private usable(path: string): boolean {
     try {
-      return statSync(path).isDirectory() && !tooBroad(path, this.opts.home);
+      return isDirectory(path) && !tooBroad(path, this.opts.home);
     } catch {
       return false;
     }
@@ -232,9 +232,9 @@ export class ProjectRegistry {
   }
 
   private load(): void {
-    if (!existsSync(this.file)) return;
+    if (!pathExists(this.file)) return;
     try {
-      const raw = StoredFile.parse(JSON.parse(readFileSync(this.file, "utf8")));
+      const raw = StoredFile.parse(JSON.parse(readText(this.file)));
       for (const item of raw.projects) {
         const p = StoredProject.safeParse(item);
         // The id is derived from the path: a hand-edited mismatch is dropped, not trusted.
@@ -256,11 +256,8 @@ export class ProjectRegistry {
       for (const p of kept) this.projects.set(p.id, p);
     }
     try {
-      mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
-      const tmp = `${this.file}.tmp`;
-      writeFileSync(tmp, `${JSON.stringify({ version: 1, projects: kept }, null, 2)}\n`, { mode: 0o600 });
-      chmodSync(tmp, 0o600);
-      renameSync(tmp, this.file);
+      ensureDir(dirname(this.file), { mode: 0o700 });
+      writeFileAtomic(this.file, `${JSON.stringify({ version: 1, projects: kept }, null, 2)}\n`, { mode: 0o600, temp: "fixed" });
     } catch (err) {
       this.log(`[projects] could not save: ${(err as Error).message}`);
     }

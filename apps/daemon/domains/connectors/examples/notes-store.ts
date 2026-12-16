@@ -10,8 +10,8 @@
  * when the daemon runs on a custom data dir (logged in overnight-decisions-2026-12-10-connectors.md).
  * Everything is synchronous, so the one server process never interleaves two writes.
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { ensureDir, moveFile, pathExists, readText, writeFileAtomic } from "@agentic/kernel";
 import { z } from "zod";
 
 export const MAX_NOTES = 500;
@@ -41,12 +41,12 @@ export class NotesStore {
 
   /** All notes, oldest first. Reads the file each time (it is small and bounded). */
   list(): Note[] {
-    if (!existsSync(this.path)) return [];
+    if (!pathExists(this.path)) return [];
     // An I/O error (permissions, too many open files) throws, so the tool call fails, and the
     // file is left alone; only content that does not parse is moved aside. Gone meanwhile: empty.
     let raw: string;
     try {
-      raw = readFileSync(this.path, "utf8");
+      raw = readText(this.path);
     } catch (err: unknown) {
       if (typeof err === "object" && err !== null && (err as { code?: unknown }).code === "ENOENT") return [];
       throw err;
@@ -59,7 +59,7 @@ export class NotesStore {
     }
     const bad = `${this.path}.bad-${Date.now()}`;
     try {
-      renameSync(this.path, bad);
+      moveFile(this.path, bad);
     } catch (err: unknown) {
       console.error("[engine-examples] could not move a bad notes.json aside:", err instanceof Error ? err.message : String(err));
     }
@@ -92,11 +92,7 @@ export class NotesStore {
 
   private save(notes: Note[]): void {
     const dir = dirname(this.path);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    chmodSync(dir, 0o700);
-    const tmp = `${this.path}.tmp-${process.pid}-${crypto.randomUUID()}`;
-    writeFileSync(tmp, JSON.stringify({ version: 1, notes }, null, 2), { mode: 0o600 });
-    chmodSync(tmp, 0o600); // the mode option applies only on create; umask cannot widen it
-    renameSync(tmp, this.path);
+    ensureDir(dir, { mode: 0o700, enforceMode: true });
+    writeFileAtomic(this.path, JSON.stringify({ version: 1, notes }, null, 2), { mode: 0o600, temp: "unique" });
   }
 }

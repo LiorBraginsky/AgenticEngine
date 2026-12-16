@@ -9,13 +9,12 @@
  * - Import from Claude Desktop is two-step (preview → confirm); imported connectors start
  *   disabled; names that already exist are skipped. Secret VALUES are never returned.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, chmodSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { parseBaseUrl } from "../models/index.js";
 import { deriveConnectorId, RESERVED_CONNECTOR_IDS } from "./naming.js";
-import { registerConnectorValue } from "@agentic/kernel";
+import { ensureDir, moveFile, pathExists, readText, registerConnectorValue, writeFileAtomic } from "@agentic/kernel";
 import { envAccount, headerAccount, oauthAccount, type ConnectorSecrets } from "./secrets.js";
 import {
   ConnectorsFile,
@@ -31,7 +30,7 @@ import {
 export const CONNECTORS_FILENAME = "connectors.json";
 
 /** For `registerConnectorValue`: a path-shaped value names a file or folder here (`~/` is the home folder). */
-const onThisDisk = (path: string): boolean => existsSync(path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
+const onThisDisk = (path: string): boolean => pathExists(path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
 
 export const DEFAULT_CLAUDE_DESKTOP_CONFIG = join(
   homedir(),
@@ -93,7 +92,7 @@ export class ConnectorStore {
     this.path = join(opts.dataDir, CONNECTORS_FILENAME);
     this.secrets = opts.secrets;
     this.claudeDesktopPath = opts.claudeDesktopConfigPath ?? DEFAULT_CLAUDE_DESKTOP_CONFIG;
-    mkdirSync(opts.dataDir, { recursive: true });
+    ensureDir(opts.dataDir);
     this.connectors = this.load();
     for (const c of this.connectors) this.instances.set(c.id, crypto.randomUUID());
   }
@@ -104,9 +103,9 @@ export class ConnectorStore {
   }
 
   private load(): ConnectorRecord[] {
-    if (!existsSync(this.path)) return [];
+    if (!pathExists(this.path)) return [];
     try {
-      const parsed = ConnectorsFile.safeParse(JSON.parse(readFileSync(this.path, "utf8")));
+      const parsed = ConnectorsFile.safeParse(JSON.parse(readText(this.path)));
       if (parsed.success) {
         const ids = new Set(parsed.data.connectors.map((c) => c.id));
         if (ids.size === parsed.data.connectors.length) {
@@ -123,7 +122,7 @@ export class ConnectorStore {
     }
     const bad = `${this.path}.bad-${Date.now()}`;
     try {
-      renameSync(this.path, bad);
+      moveFile(this.path, bad);
     } catch (err: unknown) {
       console.error("[connectors] could not move a bad connectors.json aside:", err instanceof Error ? err.message : String(err));
     }
@@ -133,10 +132,7 @@ export class ConnectorStore {
 
   private save(): void {
     const file: ConnectorsFile = { version: 1, connectors: this.connectors };
-    const tmp = `${this.path}.tmp-${process.pid}-${crypto.randomUUID()}`;
-    writeFileSync(tmp, JSON.stringify(file, null, 2), { mode: 0o600 });
-    chmodSync(tmp, 0o600); // an existing umask cannot widen it
-    renameSync(tmp, this.path);
+    writeFileAtomic(this.path, JSON.stringify(file, null, 2), { mode: 0o600, temp: "unique" });
   }
 
   list(): ConnectorRecord[] {
@@ -291,10 +287,10 @@ export class ConnectorStore {
   // ── Import from Claude Desktop ──────────────────────────────────────────
 
   private readClaudeDesktop(): { ok: true; entries: Array<{ name: string; body: AddConnectorBody }> } | { ok: false } {
-    if (!existsSync(this.claudeDesktopPath)) return { ok: false };
+    if (!pathExists(this.claudeDesktopPath)) return { ok: false };
     let raw: unknown;
     try {
-      raw = JSON.parse(readFileSync(this.claudeDesktopPath, "utf8"));
+      raw = JSON.parse(readText(this.claudeDesktopPath));
     } catch {
       return { ok: true, entries: [] };
     }

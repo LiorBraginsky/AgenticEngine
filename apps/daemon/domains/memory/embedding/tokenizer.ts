@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readText } from "@agentic/kernel";
 import { TokenizerLoader } from "@lenml/tokenizers";
 
 /**
@@ -52,7 +52,7 @@ export class XlmRobertaTokenizer {
    *  Callers (the local-wasm adapter) are responsible for catching any throw here —
    *  this method itself may throw (missing/corrupt file, unparseable JSON). */
   static async fromFile(tokenizerJsonPath: string): Promise<XlmRobertaTokenizer> {
-    const tokenizerJSON = JSON.parse(readFileSync(tokenizerJsonPath, "utf8"));
+    const tokenizerJSON = JSON.parse(readText(tokenizerJsonPath));
     const tokenizer = TokenizerLoader.fromPreTrained({ tokenizerJSON, tokenizerConfig: {} });
     return new XlmRobertaTokenizer(tokenizer);
   }

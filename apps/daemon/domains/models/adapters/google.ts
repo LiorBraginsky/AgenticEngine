@@ -7,7 +7,7 @@
  * call without its thought signature, so tool-call metadata is carried back (replay).
  */
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
-import { resolveSecret, type ResolveOpts } from "../../secrets/cloud-secrets.js";
+import { resolveSecret, type ResolveOpts } from "../../secrets/index.js";
 import type { ModelClient, ModelErrorKind } from "../types.js";
 import { APICallError } from "ai";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, unwrapRetry } from "./ai-sdk-client.js";

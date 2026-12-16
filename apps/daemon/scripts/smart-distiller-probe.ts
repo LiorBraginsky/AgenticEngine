@@ -66,7 +66,7 @@ console.log("");
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveAnthropicKey } from "../domains/secrets/cloud-secrets.js";
+import { resolveAnthropicKey } from "../domains/secrets/index.js";
 import { MemoryStore } from "../domains/memory/store.js";
 import { SmartDistillerProvider } from "../domains/memory/providers/smart-distiller-provider.js";
 

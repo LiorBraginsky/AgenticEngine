@@ -765,7 +765,7 @@ try {
     server = startDaemon(0, chatStub, memStub);
   } else {
     // real mode — check for key
-    const { resolveAnthropicKey } = await import("../domains/secrets/cloud-secrets.js");
+    const { resolveAnthropicKey } = await import("../domains/secrets/index.js");
     const keyResult = resolveAnthropicKey();
     if (!keyResult.ok) {
       console.log(`[demo-harness] REAL mode: key not resolved: ${keyResult.fixHint}`);

@@ -11,7 +11,7 @@
  */
 import { z } from "zod";
 import { parseBaseUrl, parseModelRef, ENDPOINT_PROFILES } from "../models/config.js";
-import { COMPAT_ENDPOINT_NAME } from "../secrets/cloud-secrets.js";
+import { COMPAT_ENDPOINT_NAME } from "../secrets/index.js";
 import {
   CHARACTERS,
   PILL_POSITIONS,

@@ -14,7 +14,7 @@ import { decodeRecord } from "./chatgpt-auth/record.js";
 import { roleTarget, type RoleTarget, type SupportedProvider } from "./config.js";
 import { withCostRecording } from "./cost.js";
 import type { StallWatchOptions } from "./adapters/stall-watch.js";
-import { resolveSecret, type ResolveOpts } from "../secrets/cloud-secrets.js";
+import { resolveSecret, type ResolveOpts } from "../secrets/index.js";
 
 /** Transport options for the role's adapter (tests, probes). `model` overrides the configured model id. */
 export interface RoleClientOptions {

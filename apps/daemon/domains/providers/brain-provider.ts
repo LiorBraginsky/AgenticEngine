@@ -6,7 +6,7 @@
  * injector keeps "anthropic-api" as an alias so existing scripts and env keep working.
  */
 import type { AgentProvider } from "./provider.js";
-import type { ResolveOpts } from "../secrets/cloud-secrets.js";
+import type { ResolveOpts } from "../secrets/index.js";
 import type { MemoryActionPort } from "../memory/memory-action-port.js";
 import type { ModelClient } from "../models/types.js";
 import type { ConnectorToolPort } from "../connectors/connector-plane.js";

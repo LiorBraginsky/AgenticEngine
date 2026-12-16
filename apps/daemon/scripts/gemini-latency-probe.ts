@@ -8,7 +8,7 @@
  *
  *   bun run apps/daemon/scripts/gemini-latency-probe.ts
  */
-import { resolveSecret } from "../domains/secrets/cloud-secrets.js";
+import { resolveSecret } from "../domains/secrets/index.js";
 import { createGoogleModelClient } from "../domains/models/adapters/google.js";
 
 const BASE = "https://generativelanguage.googleapis.com/v1beta/models";

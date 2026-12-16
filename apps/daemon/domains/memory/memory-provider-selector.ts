@@ -1,7 +1,7 @@
 import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { SmartDistillerProvider } from "./providers/smart-distiller-provider.js";
 import type { MemoryProvider } from "./memory-provider.js";
-import type { ResolveOpts } from "../secrets/cloud-secrets.js";
+import type { ResolveOpts } from "../secrets/index.js";
 import { roleCredential, type RoleCredential } from "../models/role-client.js";
 
 const REGISTRY = new Map<string, MemoryProvider>([

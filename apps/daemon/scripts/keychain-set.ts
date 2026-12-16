@@ -29,8 +29,7 @@
  * existing item rather than failing on a duplicate.
  */
 
-import { KEYCHAIN_SERVICE } from "../domains/secrets/cloud-secrets.js";
-import { createSecretStore, secretNameForProvider } from "../domains/secrets/secret-store.js";
+import { createSecretStore, KEYCHAIN_SERVICE, secretNameForProvider } from "../domains/secrets/index.js";
 
 // Usage: bun run keychain-set [anthropic | openai | google | compat:<name>]   (default: anthropic)
 const target = secretNameForProvider(process.argv[2]);

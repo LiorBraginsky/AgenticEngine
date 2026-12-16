@@ -44,8 +44,7 @@ import { applySettingsUnderEnv, envBeforeSettings, relayerSettings, type LayerRe
 import { SwappableMemoryProvider } from "../domains/memory/swappable-memory-provider.js";
 import { settingsRoutes, type KeyState } from "../domains/settings/http-routes.js";
 import { newlyChosenModels, uvDownloader, VoiceModelLibrary } from "../domains/settings/voice-models.js";
-import { resolveSecret, type ApiKeyName } from "../domains/secrets/cloud-secrets.js";
-import { createSecretStore, type SetResult } from "../domains/secrets/secret-store.js";
+import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
 import { ENGINE_EXAMPLES_FLAG, runEngineExamplesServer } from "../domains/connectors/examples/engine-examples-server.js";
 import { VoiceHub, voiceHubOptionsFromEnv } from "../domains/voice/hub.js";
 import { ClaudeCodeBridge, type AnnounceResult } from "../domains/bridge/claude-code-bridge.js";

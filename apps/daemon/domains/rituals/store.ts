@@ -5,7 +5,7 @@
  * `RitualStore` is the interface the rest of the daemon uses, so a later backend (mobile, hosted;
  * ADR-0018) can replace bun:sqlite. Text fields are user content: never logged here.
  */
-import { Database } from "bun:sqlite";
+import { type Database, openDb } from "@agentic/kernel";
 import { join } from "node:path";
 
 export const LIMITS = {
@@ -169,8 +169,7 @@ export class SqliteRitualStore implements RitualStore {
   private readonly db: Database;
 
   constructor(opts: { dataDir: string } | { path: ":memory:" }) {
-    this.db = new Database("path" in opts ? opts.path : join(opts.dataDir, "rituals.sqlite"));
-    this.db.exec("PRAGMA journal_mode = WAL;");
+    this.db = openDb("path" in opts ? opts.path : join(opts.dataDir, "rituals.sqlite"));
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS rituals (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, purpose TEXT NOT NULL DEFAULT '',

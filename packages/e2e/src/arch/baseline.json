@@ -256,8 +256,6 @@
     ],
     "child_process": [],
     "sqlite": [
-      "apps/daemon/domains/memory/store.ts",
-      "apps/daemon/domains/rituals/store.ts",
       "apps/daemon/scripts/fts5-unicode61-check.ts",
       "apps/daemon/scripts/memory-smoke.ts"
     ],

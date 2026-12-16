@@ -6,8 +6,8 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 
-/** The daemon's loopback HTTP origin (it binds 127.0.0.1 only). */
-export const DAEMON_HTTP_BASE = "http://127.0.0.1:7777";
+/** The daemon's loopback HTTP origin (it binds loopback only), from the daemon address contract. */
+export { DAEMON_HTTP_BASE } from "@agentic/contracts";
 
 /**
  * Memoised, trimmed token reader over `read`. A rejected read clears the memo, so a later

@@ -207,7 +207,7 @@ const POP_TO_ROOT_MS = 90_000;
 
 // The Engine's settings hold the presence (GET/PUT /settings); localStorage is the fast
 // copy we paint from at boot. PresenceSync owns the ordering rules (engine-sync.ts).
-const settingsApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: "http://127.0.0.1:7777", token: authToken.trim() };
+const settingsApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: authToken.trim() };
 // Presence and usage both read-modify-write the whole settings object: one at a time.
 const settingsWrite = createSerial();
 const presenceSync = new PresenceSync({

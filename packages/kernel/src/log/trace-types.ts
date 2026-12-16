@@ -1,4 +1,4 @@
-/** What a turn trace records (apps/daemon/src/turn-trace.ts writes it): types only. */
+/** What a turn trace records (turn-trace.ts writes it): types only. */
 export type TraceEntry =
   /** A spoken turn was transcribed. */
   | { kind: "heard"; stt: string; lang: string }

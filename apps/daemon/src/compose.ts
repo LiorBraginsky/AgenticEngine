@@ -10,7 +10,7 @@ import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } fro
 import { EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
 import { type EngineTools, externalAgentSockets, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
-import { TurnTrace } from "./turn-trace.js";
+import { TurnTrace } from "@agentic/kernel";
 import { installCrashHandlers, installLogGuard, maxLogBytesFromEnv } from "./log-guard.js";
 import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
@@ -29,8 +29,8 @@ export function requestFailed(err: unknown): Response {
 export const DAEMON_HOST = "127.0.0.1"; // loopback only (ADR-0003 p.3)
 export const DAEMON_PORT = 7777;
 
-export { resolveDataDir } from "./data-dir.js";
-import { resolveDataDir } from "./data-dir.js";
+export { resolveDataDir } from "@agentic/kernel";
+import { resolveDataDir } from "@agentic/kernel";
 import { createSocketHandlers, liveThreads, type SocketData } from "./conversation-socket.js";
 
 /** Keychain status for the settings screen; the value itself never leaves resolveSecret. */

@@ -36,3 +36,5 @@ export {
   registerSecret,
 } from "./log/redact.js";
 export type { TimedEntry, TraceEntry, TraceSink } from "./log/trace-types.js";
+export { TurnTrace } from "./log/turn-trace.js";
+export { resolveDataDir } from "./platform/data-dir.js";

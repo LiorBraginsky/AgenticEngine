@@ -18,7 +18,7 @@ import {
 } from "../../../../test-setup/keychain-guard.js";
 import { createKeychainConnectorSecrets } from "../connectors/secrets.js";
 import { keychainItem } from "../models/chatgpt-auth/oauth-item-store.js";
-import { resolveDataDir } from "../../src/data-dir.js";
+import { resolveDataDir } from "@agentic/kernel";
 import { KEYCHAIN_SERVICE, keychainGetMacOS, resolveSecret, testKeychain } from "./cloud-secrets.js";
 import { createSecretStore, keychainSetMacOS } from "./secret-store.js";
 

@@ -20,6 +20,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@agentic/contracts": "workspace:*",
+        "@agentic/daemon-client": "workspace:*",
         "@agentic/kernel": "workspace:*",
         "@agentic/protocol": "workspace:*",
         "@agentic/voice-wire": "workspace:*",
@@ -63,11 +64,19 @@
         "zod": "4.6.7",
       },
     },
+    "packages/daemon-client": {
+      "name": "@agentic/daemon-client",
+      "version": "0.0.0",
+      "dependencies": {
+        "@agentic/contracts": "workspace:*",
+      },
+    },
     "packages/e2e": {
       "name": "@agentic/e2e",
       "version": "0.0.0",
       "dependencies": {
         "@agentic/contracts": "workspace:*",
+        "@agentic/daemon-client": "workspace:*",
         "@agentic/protocol": "workspace:*",
         "@agentic/voice-wire": "workspace:*",
       },
@@ -102,6 +111,8 @@
     "@agentic/contracts": ["@agentic/contracts@workspace:packages/contracts"],
 
     "@agentic/daemon": ["@agentic/daemon@workspace:apps/daemon"],
+
+    "@agentic/daemon-client": ["@agentic/daemon-client@workspace:packages/daemon-client"],
 
     "@agentic/e2e": ["@agentic/e2e@workspace:packages/e2e"],
 

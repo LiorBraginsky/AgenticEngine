@@ -146,11 +146,15 @@ export type ReplyOf<Id extends HttpRouteId> = RouteTypes[Id]["reply"];
 /** A reply the overlay reads without a check today (a bare cast, or only `res.ok`). */
 const unchecked = z.unknown();
 
-const conn = (reply: RouteIo["reply"], request: RouteIo["request"] = "none", timeoutMs = CONNECTORS_TIMEOUT_MS): RouteIo => ({ request, reply, timeoutMs });
-const settings = (reply: RouteIo["reply"], request: RouteIo["request"] = "none"): RouteIo => ({ request, reply, timeoutMs: SETTINGS_TIMEOUT_MS });
-const memory = (reply: RouteIo["reply"], request: RouteIo["request"] = "none"): RouteIo => ({ request, reply, timeoutMs: MEMORY_TIMEOUT_MS });
-const rituals = (reply: RouteIo["reply"], request: RouteIo["request"] = "json"): RouteIo => ({ request, reply, timeoutMs: null });
-const proactive = (reply: RouteIo["reply"], request: RouteIo["request"] = "json"): RouteIo => ({ request, reply, timeoutMs: PROACTIVE_TIMEOUT_MS });
+type Kind = RouteIo["request"];
+/** An entry whose request kind stays a literal type, so a client can type the input of each route. */
+type Io<R extends Kind> = RouteIo & { readonly request: R };
+
+const conn = <R extends Kind = "none">(reply: RouteIo["reply"], request: R = "none" as R, timeoutMs = CONNECTORS_TIMEOUT_MS): Io<NoInfer<R>> => ({ request, reply, timeoutMs });
+const settings = <R extends Kind = "none">(reply: RouteIo["reply"], request: R = "none" as R): Io<NoInfer<R>> => ({ request, reply, timeoutMs: SETTINGS_TIMEOUT_MS });
+const memory = <R extends Kind = "none">(reply: RouteIo["reply"], request: R = "none" as R): Io<NoInfer<R>> => ({ request, reply, timeoutMs: MEMORY_TIMEOUT_MS });
+const rituals = <R extends Kind = "json">(reply: RouteIo["reply"], request: R = "json" as R): Io<NoInfer<R>> => ({ request, reply, timeoutMs: null });
+const proactive = <R extends Kind = "json">(reply: RouteIo["reply"], request: R = "json" as R): Io<NoInfer<R>> => ({ request, reply, timeoutMs: PROACTIVE_TIMEOUT_MS });
 
 /**
  * Per HTTP route: request kind, reply schema per success status, timeout, extra headers. Notes:

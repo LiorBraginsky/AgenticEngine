@@ -3,37 +3,11 @@
  * Every reply is parsed with zod (CLAUDE.md: what crosses a trust boundary is schema-parsed).
  * The token rides the Authorization header only, never a URL, never a log.
  */
-import { z } from "zod";
+import { RitualStartReply as StartReply, RitualsViewSchema, type RitualsView, type RitualView } from "@agentic/contracts";
 
-const Ritual = z.object({
-  id: z.string(),
-  name: z.string(),
-  purpose: z.string(),
-  times: z.array(z.string()),
-  days: z.array(z.number()),
-  enabled: z.boolean(),
-});
-const Run = z.object({ id: z.string(), ritualId: z.string(), scheduledFor: z.number(), ritualName: z.string() });
-const Commitment = z.object({
-  id: z.string(),
-  text: z.string(),
-  dueAt: z.number().nullable(),
-  status: z.enum(["open", "done", "dropped"]),
-  prepStatus: z.enum(["none", "queued", "running", "ready", "failed"]),
-  prepResult: z.string().nullable(),
-  prepSeen: z.boolean(),
-});
-export const RitualsViewSchema = z.object({
-  rituals: z.array(Ritual),
-  due: z.array(Run),
-  commitments: z.array(Commitment),
-  active: Run.nullable(),
-});
-export type RitualsView = z.infer<typeof RitualsViewSchema>;
-export type RitualView = z.infer<typeof Ritual>;
-export type CommitmentView = z.infer<typeof Commitment>;
-
-const StartReply = z.object({ ok: z.literal(true), opening: z.string().min(1).max(200) });
+// The wire schemas live in @agentic/contracts (ROUTE_IO).
+export { RitualsViewSchema } from "@agentic/contracts";
+export type { CommitmentView, RitualsView, RitualView } from "@agentic/contracts";
 
 export interface RitualsApiDeps {
   fetchFn: (url: string, init?: RequestInit) => Promise<Response>;

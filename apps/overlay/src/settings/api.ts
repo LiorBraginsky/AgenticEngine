@@ -2,7 +2,10 @@
  * Settings HTTP client: GET/PUT /settings on the local daemon.
  * Token discipline (ADR-0013): Bearer header ONLY, never logged, never in a URL.
  */
+import type { TurnEntry, TurnsView } from "@agentic/contracts";
 import type { EngineSettings, SettingsView, VoiceModelsView } from "./types.js";
+
+export type { TurnEntry, TurnsView } from "@agentic/contracts";
 
 export interface SettingsApiDeps {
   fetchFn: (url: string, init?: RequestInit) => Promise<Response>;
@@ -207,20 +210,6 @@ export async function removeVoiceModel(deps: SettingsApiDeps, model: string): Pr
       "/settings/voice-models/remove",
     ),
   );
-}
-
-/** One line of the engine's turn trace (model ids, languages, timings; never content). */
-export type TurnEntry =
-  | { at: string; kind: "heard"; stt: string; lang: string }
-  | { at: string; kind: "answered"; agent: string; model: string | null; ok: boolean; ms: number; error?: string }
-  | { at: string; kind: "routed"; to: string }
-  | { at: string; kind: "spoke"; tts: string; lang: string; fallback?: string }
-  | { at: string; kind: "voice-warning"; message: string };
-
-export interface TurnsView {
-  whoAnswers: { agent: string; brain: string | null } | null;
-  voice: { enabled: boolean; stt: string; tts: Record<string, string> };
-  recentTurns: TurnEntry[];
 }
 
 export type TurnsResult = { kind: "ok"; view: TurnsView } | { kind: "unauthorized" } | { kind: "unreachable" };

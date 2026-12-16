@@ -257,6 +257,6 @@ export function roleTarget(role: ModelRole, env: Record<string, string | undefin
 }
 
 /** The model for a role (see roleTarget). */
-export function roleModelRef(role: ModelRole, env: Record<string, string | undefined> = Bun.env): ModelRef {
+export function roleModelRef(role: ModelRole, env: Record<string, string | undefined>): ModelRef {
   return roleTarget(role, env).ref;
 }

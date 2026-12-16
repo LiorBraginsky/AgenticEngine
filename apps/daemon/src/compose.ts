@@ -299,7 +299,7 @@ export function startDaemon(
   // between one polite spoken sentence and a silent card.
   const speakFirst = new Proactivity({
     settings: settingsStore,
-    signals: opts.signals ?? defaultSignalSource(),
+    signals: opts.signals ?? defaultSignalSource(process.platform),
     // Never while a spoken yes/no for a Claude Code permission is pending (it would take the answer).
     voice: speakFirstVoice(voiceHub, external?.approvals ?? NO_QUESTION_WAITING),
   });

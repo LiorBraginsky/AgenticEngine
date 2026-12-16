@@ -22,7 +22,7 @@
  */
 import { HTTPS_ORIGIN_RE, ShowAppArgs } from "@agentic/protocol";
 import { z } from "zod";
-import type { ModelToolDef } from "../models/types.js";
+import type { ModelToolDef } from "../models/index.js";
 import { CALL_TIMEOUT_MS, shortReason, withTimeout, type ConnectorCallOpts, type ConnectorTool } from "./manager.js";
 import { ENGINE_CONNECTOR_ID, qualifyToolName } from "./naming.js";
 import type { Policy } from "./types.js";

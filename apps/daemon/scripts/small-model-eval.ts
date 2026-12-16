@@ -17,8 +17,7 @@
  * Prints no key, prompt or memory content beyond the synthetic cases' own text.
  */
 import { writeFileSync } from "node:fs";
-import { createRoleBaseClient } from "../domains/models/role-client.js";
-import { roleTarget } from "../domains/models/config.js";
+import { createRoleBaseClient, roleTarget } from "../domains/models/index.js";
 import { CASES } from "../domains/evals/small-model/cases.js";
 import { parseEvalArgs } from "../domains/evals/small-model/args.js";
 import { formatReport, runEval } from "../domains/evals/small-model/runner.js";

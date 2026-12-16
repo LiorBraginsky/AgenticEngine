@@ -24,7 +24,7 @@ import { EmbeddingDrain } from "../domains/memory/embedding/embedding-drain.js";
 import { MemoryActionPort } from "../domains/memory/memory-action-port.js";
 import { createBrainProvider } from "../domains/providers/brain-provider.js";
 import type { ProviderSessionState } from "../domains/providers/provider.js";
-import { createRoleBaseClient } from "../domains/models/role-client.js";
+import { createRoleBaseClient } from "../domains/models/index.js";
 import { observeModelClient } from "../domains/models/observe.js";
 
 const tmpDir = mkdtempSync(join(tmpdir(), "memory-search-probe-"));

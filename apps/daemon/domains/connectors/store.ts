@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, chmodSy
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { parseBaseUrl } from "../models/config.js";
+import { parseBaseUrl } from "../models/index.js";
 import { deriveConnectorId, RESERVED_CONNECTOR_IDS } from "./naming.js";
 import { registerConnectorValue } from "@agentic/kernel";
 import { envAccount, headerAccount, oauthAccount, type ConnectorSecrets } from "./secrets.js";

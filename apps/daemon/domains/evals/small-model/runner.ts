@@ -17,7 +17,7 @@ import { createBrainProvider } from "../../providers/brain-provider.js";
 import { REMEMBERED_LABEL } from "../../providers/system-prompt.js";
 import type { ProviderSessionState } from "../../providers/provider.js";
 import { observeModelClient } from "../../models/observe.js";
-import type { ModelClient } from "../../models/types.js";
+import type { ModelClient } from "../../models/index.js";
 import type { Check, EvalCase, Outcome } from "./cases.js";
 
 export async function runCase(c: EvalCase, client: ModelClient, now: () => number = performance.now.bind(performance)): Promise<Outcome> {

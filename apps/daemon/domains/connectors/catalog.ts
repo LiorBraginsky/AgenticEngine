@@ -16,7 +16,7 @@
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
-import { parseBaseUrl } from "../models/config.js";
+import { parseBaseUrl } from "../models/index.js";
 import { engineExamplesArgs } from "./examples/engine-examples-server.js";
 import { AddConnectorBody, CONNECTOR_ID_RE, ENV_NAME_RE, HEADER_NAME_RE, NON_SECRET_ENV } from "./types.js";
 

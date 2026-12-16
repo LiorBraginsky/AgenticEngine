@@ -8,7 +8,7 @@
  * most once per turn. Never throws: a failure is a result the model reads.
  */
 import { z } from "zod";
-import type { ModelToolDef } from "../models/types.js";
+import type { ModelToolDef } from "../models/index.js";
 import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/engine-tools.js";
 import { LIMITS, type Commitment, type RitualStore } from "./store.js";
 

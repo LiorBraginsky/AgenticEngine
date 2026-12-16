@@ -8,7 +8,7 @@
  */
 import { MAX_REPLY_BYTES, readCapped, type FetchFn } from "@agentic/kernel";
 import { z } from "zod";
-import { parseBaseUrl } from "../models/config.js";
+import { parseBaseUrl } from "../models/index.js";
 import type { EngineSettings } from "./schema.js";
 
 export type LocalModelsResult =

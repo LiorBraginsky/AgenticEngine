@@ -29,7 +29,7 @@
  * conditions can recover. SecretStore.set() clears that name's memo.
  */
 
-import { registerSecret } from "@agentic/kernel";
+import { keychainFind, registerSecret, type KeychainFindProcess } from "@agentic/kernel";
 import type { KeychainSetFn } from "./secret-store.js";
 import { testKeychain } from "./test-keychain.js";
 
@@ -172,12 +172,9 @@ export function _classifyKeychainStderr(
  * beside it without touching the resolver's contract.
  */
 export function keychainGetMacOS(service: string, account: string): KeychainResult {
-  let proc: ReturnType<typeof Bun.spawnSync>;
+  let proc: KeychainFindProcess;
   try {
-    proc = Bun.spawnSync(
-      ["/usr/bin/security", "find-generic-password", "-s", service, "-a", account, "-w"],
-      { stderr: "pipe" },
-    );
+    proc = keychainFind(service, account);
   } catch (err: unknown) {
     // Spawn itself failed (e.g. ENOENT — /usr/bin/security not present)
     console.error(

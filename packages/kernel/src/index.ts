@@ -41,5 +41,6 @@ export type { TimedEntry, TraceEntry, TraceSink } from "./log/trace-types.js";
 export { TurnTrace } from "./log/turn-trace.js";
 export { resolveDataDir } from "./platform/data-dir.js";
 export { ensureDir, isDirectory, moveFile, pathExists, readText, writeFileAtomic } from "./platform/files.js";
+export { keychainFind, keychainInteractive, keychainRemove, type KeychainFindProcess } from "./platform/keychain.js";
 export { openDb, type Database, type DbOptions, type Statement } from "./platform/db.js";
 export { runProcess, startProcess, which, type ChildProcess, type StartOptions, type Stdio } from "./platform/process.js";

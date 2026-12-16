@@ -31,6 +31,7 @@
 
 import { registerSecret } from "@agentic/kernel";
 import type { KeychainSetFn } from "./secret-store.js";
+import { testKeychain } from "./test-keychain.js";
 
 // ── Constants ─────────────────────────────────────────────────────────────
 
@@ -213,22 +214,9 @@ export interface KeychainBackend {
   scope(): string;
 }
 
-let testBackend: KeychainBackend | undefined;
-
-/**
- * Called once, by the bun test preload (test-setup/test-isolation.ts) and by nothing else. From then
- * on every store that is not handed its own backend uses this in-memory one instead of the Keychain.
- * Outside `bun test` nothing calls it, so the packaged app and `bun run dev` keep the macOS backend.
- */
-export function _installTestKeychain(backend: KeychainBackend): void {
-  if (testBackend) throw new Error("a test Keychain backend is already installed");
-  testBackend = backend;
-}
-
-/** The backend the test preload installed; undefined outside `bun test`. Defaults read only this. */
-export function testKeychain(): KeychainBackend | undefined {
-  return testBackend;
-}
+// The slot itself lives in test-keychain.ts, which imports no workspace package, so the test
+// preload can load it from disk even inside a compiled daemon. Same names, same single slot.
+export { _installTestKeychain, testKeychain } from "./test-keychain.js";
 
 // ── Failure message builders ───────────────────────────────────────────────
 
@@ -268,6 +256,7 @@ const _memo = new Map<string, ResolveSuccess>();
 const _loggedFailure = new Map<string, string>();
 
 function memoKey(name: ApiKeyName, opts: Pick<ResolveOpts, "service" | "account">): string {
+  const testBackend = testKeychain();
   const scope = testBackend ? `${testBackend.scope()}\u0000` : "";
   return `${scope}${opts.service ?? KEYCHAIN_SERVICE}\u0000${opts.account ?? name}`;
 }
@@ -308,7 +297,7 @@ export function resolveSecret(name: ApiKeyName, opts: ResolveOpts = {}): Resolve
   const memo = _memo.get(key);
   if (memo) return memo;
 
-  const get: KeychainGetFn = opts.keychainGet ?? testBackend?.get ?? keychainGetMacOS;
+  const get: KeychainGetFn = opts.keychainGet ?? testKeychain()?.get ?? keychainGetMacOS;
   const service = opts.service ?? KEYCHAIN_SERVICE;
   const account = opts.account ?? name;
   const keychainResult = get(service, account);

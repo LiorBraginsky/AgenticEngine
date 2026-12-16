@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { PLATFORM_KINDS, type Coverage, type Graph, type PlatformKind } from "./graph.js";
-import { layout as realLayout, type Layout } from "./layout.js";
+import type { Layout } from "./layout.js";
 
 export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R8" | "R9" | "R10";
 
@@ -154,17 +154,15 @@ function packageDirection(graph: Graph, layout: Layout): Violation[] {
   return out;
 }
 
-/** The kernel (layout.kernel) is where platform access belongs: its files are not counted. */
-export function r4PlatformAccess(graph: Graph, layout: Pick<Layout, "kernel"> = realLayout): Violation[] {
+export function r4PlatformAccess(graph: Graph): Violation[] {
   const out: Violation[] = [];
-  const kernel = layout.kernel;
   for (const file of graph.files.values()) {
-    if (file.isTest || (kernel !== undefined && under(file.path, kernel))) continue;
+    if (file.isTest) continue;
     for (const kind of file.platform) {
       out.push({
         rule: "R4",
         key: `${kind} ${file.path}`,
-        message: `R4 platform access: ${file.path} uses ${kind}; reach it only through the kernel (${kernel ?? "packages/kernel"}) or the files that already do, not from a new file.`,
+        message: `R4 platform access: ${file.path} uses ${kind}; reach it only through the files that already do (kernel in later stages), not from a new file.`,
       });
     }
   }

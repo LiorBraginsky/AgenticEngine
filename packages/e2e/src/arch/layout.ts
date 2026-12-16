@@ -21,7 +21,7 @@ export interface Layout {
   daemonPackage: string;
   /** Contracts packages: shared schemas between processes. Each imports no file outside itself (R3). */
   contracts: readonly string[];
-  /** The kernel package: the one place platform access is allowed (R4 does not count it); it imports only contracts packages (R3). */
+  /** The kernel package: it imports only contracts packages (R3). */
   kernel?: string;
   /** Folders whose tracked source files are scanned, and where no tracked symlink may live (R10). */
   sourceRoots: readonly string[];

@@ -1,8 +1,8 @@
-/** R3's package direction and R4's kernel exemption, on fixture graphs. */
+/** R3's package direction, on fixture graphs. */
 import { describe, expect, test } from "bun:test";
 import { buildGraph, type SourceText, type WorkspacePackage } from "./graph.js";
 import { layout, type Layout } from "./layout.js";
-import { r3AppBoundary, r4PlatformAccess } from "./rules.js";
+import { r3AppBoundary } from "./rules.js";
 
 const fixtureLayout: Layout = {
   ...layout,
@@ -53,17 +53,5 @@ describe("R3 package direction", () => {
   test("the real layout names the kernel and the contracts packages", () => {
     expect(layout.kernel).toBe("packages/kernel");
     expect(layout.contracts).toContain("packages/contracts");
-  });
-});
-
-describe("R4 kernel exemption", () => {
-  const graph = graphOf({
-    "k/src/files.ts": `import { readFileSync } from "node:fs"; export const f = readFileSync;`,
-    "d/src/a/files.ts": `import { readFileSync } from "node:fs"; export const f = readFileSync;`,
-  });
-
-  test("platform access in the kernel is not counted; elsewhere it is", () => {
-    expect(keys(r4PlatformAccess(graph, fixtureLayout))).toEqual(["fs d/src/a/files.ts"]);
-    expect(keys(r4PlatformAccess(graph, {}))).toEqual(["fs d/src/a/files.ts", "fs k/src/files.ts"]);
   });
 });

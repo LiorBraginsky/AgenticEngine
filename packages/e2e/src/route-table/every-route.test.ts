@@ -31,7 +31,7 @@ const someId = (): string => crypto.randomUUID();
 
 /**
  * Per route, a request whose answer is the handler's own (a 400 for a bad body, a 200, a domain
- * error), as in the access matrix. The Record makes a route without a sample a compile error.
+ * error). The Record makes a route without a sample a compile error.
  */
 const SAMPLES: Record<HttpRouteId, Sample> = {
   "connectors.oauth-callback": { path: "/connectors/oauth/callback?state=unknown&code=unknown" },
@@ -230,22 +230,32 @@ describe("every socket path of the table, on the real daemon", () => {
   }
 });
 
-// ── Body limits of the fallbacks ──────────────────────────────────────────────────────────────
+// ── Body limits and wrong methods ─────────────────────────────────────────────────────────────
 
-/** A JSON body of about `bytes` bytes. */
-const padded = (bytes: number): { pad: string } => ({ pad: "x".repeat(bytes) });
+/** A JSON body of exactly `bytes` bytes (`{"pad":""}` is 10). */
+const padded = (bytes: number): { pad: string } => ({ pad: "x".repeat(bytes - 10) });
+const MiB = 1024 * 1024;
 
-describe("a POST to an unknown path reads its body under the surface's limit before its 404", () => {
+describe("a POST reads its body under the surface's limit: over it 413 with the token and 401 without", () => {
   const cases = [
-    { surface: "proactive", path: "/proactive/no-such-path", under: 3 * 1024, over: 6 * 1024 },
-    { surface: "rituals", path: "/rituals/no/such/path", under: 15 * 1024, over: 20 * 1024 },
+    // An unknown path: under the limit, its 404.
+    { surface: "proactive", path: "/proactive/no-such-path", under: 3 * 1024, over: 6 * 1024, underAnswer: 404 },
+    { surface: "rituals", path: "/rituals/no/such/path", under: 15 * 1024, over: 20 * 1024, underAnswer: 404 },
+    // A route: exactly at the limit, its own check of the body.
+    { surface: "connectors", path: "/connectors", under: MiB, over: MiB + 1, underAnswer: 400 },
   ] as const;
   for (const c of cases) {
-    test(`${c.surface}: ${c.over} bytes is 413 with the token and 401 without; ${c.under} bytes is 404`, async () => {
+    test(`${c.surface}: POST ${c.path} of ${c.over} bytes is 413 with the token and 401 without; ${c.under} bytes is ${c.underAnswer}`, async () => {
       const over = await call(d, "POST", c.path, { body: padded(c.over) });
       expect(over.status).toBe(413);
       expect(text(await call(d, "POST", c.path, { token: null, body: padded(c.over) }))).toBe(refusalText(SURFACES[c.surface].refusals.token));
-      expect((await call(d, "POST", c.path, { body: padded(c.under) })).status).toBe(404);
+      expect((await call(d, "POST", c.path, { body: padded(c.under) })).status).toBe(c.underAnswer);
     });
   }
+});
+
+describe("a method no rituals route takes", () => {
+  test("DELETE /rituals with the token is 405", async () => {
+    expect(text(await call(d, "DELETE", "/rituals"))).toBe('405 {"error":"method_not_allowed"}');
+  });
 });

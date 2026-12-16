@@ -16,7 +16,7 @@
  */
 import { z } from "zod";
 import type { Handler, HttpSurfaceBinding } from "@agentic/kernel";
-import { readJson } from "../settings/http-routes.js";
+import { readJson } from "../settings/index.js";
 import { CARD_EVENTS, type Proactivity } from "./service.js";
 import type { ProactiveOffer } from "./types.js";
 

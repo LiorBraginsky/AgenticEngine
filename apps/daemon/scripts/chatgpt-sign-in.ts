@@ -11,9 +11,8 @@
  * Plan usage is documented by OpenAI for open-source and locally hosted apps. Nothing here
  * prints a token, code or verifier.
  */
-import { KEYCHAIN_SERVICE } from "../domains/secrets/cloud-secrets.js";
-import { chatgptLockPath } from "../domains/models/chatgpt-auth/file-lock.js";
-import { CHATGPT_HOST_ID_ACCOUNT, CHATGPT_OAUTH_ACCOUNT, chunkedKeychainItem, keychainItem } from "../domains/models/chatgpt-auth/oauth-item-store.js";
+import { KEYCHAIN_SERVICE } from "../domains/secrets/index.js";
+import { CHATGPT_HOST_ID_ACCOUNT, CHATGPT_OAUTH_ACCOUNT, chatgptLockPath, chunkedKeychainItem, keychainItem } from "../domains/models/index.js";
 import { openaiJwks, signIn } from "../domains/models/chatgpt-auth/sign-in.js";
 
 const args = process.argv.slice(2);

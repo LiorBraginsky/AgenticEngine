@@ -39,8 +39,7 @@ console.log("");
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MemoryStore } from "../domains/memory/store.js";
-import { HybridRanker } from "../domains/memory/embedding/hybrid-ranker.js";
+import { HybridRanker, MemoryStore } from "../domains/memory/index.js";
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 

@@ -6,7 +6,7 @@
  * second source, the daemon fills those names from settings at boot, only where the
  * environment leaves them unset: a developer's env still wins.
  */
-import { endpointBaseUrlVar, endpointProfileVar } from "../models/config.js";
+import { endpointBaseUrlVar, endpointProfileVar } from "../models/index.js";
 import type { EngineSettings } from "./schema.js";
 
 const ROLE_VARS = {

@@ -6,7 +6,7 @@
  * `.env` in dev). Error details keep the pre-S1 strings the overlay and tests rely on.
  */
 import { anthropicModelCapabilities, createAnthropic } from "@ai-sdk/anthropic";
-import { resolveAnthropicKey, type ResolveOpts } from "../../secrets/cloud-secrets.js";
+import { resolveAnthropicKey, type ResolveOpts } from "../../secrets/index.js";
 import type { ModelClient, ModelErrorKind } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, kindForStatus } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";

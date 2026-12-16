@@ -10,8 +10,8 @@
  * base URL is an error, never silently replaced by another vendor).
  */
 import { z } from "zod";
-import { parseBaseUrl, parseModelRef, ENDPOINT_PROFILES } from "../models/config.js";
-import { COMPAT_ENDPOINT_NAME } from "../secrets/cloud-secrets.js";
+import { parseBaseUrl, parseModelRef, ENDPOINT_PROFILES } from "../models/index.js";
+import { COMPAT_ENDPOINT_NAME } from "../secrets/index.js";
 import {
   CHARACTERS,
   PILL_POSITIONS,

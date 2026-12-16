@@ -9,13 +9,9 @@
 import { basename } from "node:path";
 import { z } from "zod";
 import type { SpokenLang } from "@agentic/voice-wire";
-import { complete } from "../models/complete.js";
-import type { ModelClient, ModelToolDef } from "../models/types.js";
-import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/engine-tools.js";
-import { identifyLang, MAX_SPOKEN_SENTENCES, speakableSentences } from "../voice/text.js";
-import type { AnnounceOptions } from "../voice/voice-session.js";
-import { ANNOUNCE_BUSY } from "../voice/voice-session.js";
-import type { AnnounceResult } from "./claude-code-bridge.js";
+import { complete, type ModelClient, type ModelToolDef } from "../models/index.js";
+import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/index.js";
+import { ANNOUNCE_BUSY, type AnnounceOptions, type AnnounceResult, identifyLang, MAX_SPOKEN_SENTENCES, speakableSentences } from "../voice/index.js";
 import type { HeadlessState, RunOutcome } from "./headless.js";
 
 export const CLAUDE_CODE_TOOL = "claude_code";

@@ -7,7 +7,7 @@
  * Open commitments whose due time passed are offered as reminders once. The scheduler never
  * decides spoken vs card: ProactivityPort does (ADR-0022).
  */
-import type { ProactivityPort } from "../proactivity/types.js";
+import type { ProactivityPort } from "../proactivity/index.js";
 import type { Ritual, RitualStore } from "./store.js";
 
 export const TICK_MS = 30_000;

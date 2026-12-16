@@ -1,0 +1,75 @@
+/** The connectors domain's door re-exports, by name and unchanged, what code outside the domain uses. */
+import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import { doorMismatches, doorSelfImports, exportNames } from "../../../../packages/e2e/src/arch/door-check.js";
+import * as approvalCard from "./approval-card.js";
+import * as approvals from "./approvals.js";
+import * as connectorPlane from "./connector-plane.js";
+import * as engineExamplesServer from "./examples/engine-examples-server.js";
+import * as httpRoutes from "./http-routes.js";
+import * as door from "./index.js";
+import * as manager from "./manager.js";
+import * as naming from "./naming.js";
+import * as oauth from "./oauth.js";
+import * as secrets from "./secrets.js";
+import * as store from "./store.js";
+
+const ROOT = resolve(import.meta.dir, "../../../..");
+const DOOR = relative(ROOT, join(import.meta.dir, "index.ts"));
+
+describe("connectors door", () => {
+  test("exports exactly these run-time names", () => {
+    expect(exportNames(door)).toEqual([
+      "APPROVAL_CARD_HTML",
+      "CONNECTOR_CALLS_MAX_PER_TURN",
+      "CONNECTOR_TURN_BUDGET_MS",
+      "ConnectorManager",
+      "ConnectorOAuthProvider",
+      "ConnectorStore",
+      "ConnectorTurn",
+      "ConnectorTurnBudget",
+      "ENGINE_CONNECTOR_ID",
+      "ENGINE_EXAMPLES_FLAG",
+      "PendingApprovals",
+      "approvalCardApp",
+      "connectorsRoutes",
+      "createKeychainConnectorSecrets",
+      "createMemoryConnectorSecrets",
+      "isCompiledModulePath",
+      "oauthAccount",
+      "openLinkMacOS",
+      "refusal",
+      "resolveSpokenApproval",
+      "runEngineExamplesServer",
+      "withSpokenOutcome",
+    ]);
+  });
+
+  test("every export is the source module's own value", () => {
+    const sources = [
+      approvalCard,
+      approvals,
+      connectorPlane,
+      engineExamplesServer,
+      httpRoutes,
+      manager,
+      naming,
+      oauth,
+      secrets,
+      store,
+    ];
+    expect(doorMismatches(door, sources)).toEqual([]);
+  });
+
+  test("no file inside the domain imports the door", () => {
+    const files = readdirSync(import.meta.dir, { recursive: true, encoding: "utf8" })
+      .filter((name) => /\.(ts|tsx)$/.test(name))
+      .map((name) => {
+        const path = join(import.meta.dir, name);
+        return { path: relative(ROOT, path).split("\\").join("/"), text: readFileSync(path, "utf8") };
+      });
+    expect(files.map((f) => f.path)).toContain(DOOR);
+    expect(doorSelfImports(files, DOOR)).toEqual([]);
+  });
+});

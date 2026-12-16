@@ -24,15 +24,17 @@ import type {
 } from "./provider.js";
 import { composeSystemPrompt } from "./system-prompt.js";
 import { renderMemorySection, splitRemembered, takeMemoryMarks } from "./memory-block.js";
-import type {
-  MemoryActionPort,
-  MemoryActionTurnContext,
-  MemoryActionResult,
-} from "../memory/memory-action-port.js";
-import { MEMORY_ACTIONS_MAX_PER_TURN, MEMORY_SEARCH_MAX_PER_TURN } from "../memory/memory-action-port.js";
-import { buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
-import { memDebug, previewStr } from "../memory/debug-log.js";
-import { complete } from "../models/complete.js";
+import {
+  memDebug,
+  MEMORY_ACTIONS_MAX_PER_TURN,
+  MEMORY_SEARCH_MAX_PER_TURN,
+  type MemoryActionPort,
+  type MemoryActionResult,
+  type MemoryActionTurnContext,
+  previewStr,
+} from "../memory/index.js";
+import { MEMORY_ACTION_TOOLS, buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
+import { complete, type ModelClient, type ModelMessage } from "../models/index.js";
 import {
   CONNECTOR_CALLS_MAX_PER_TURN,
   ConnectorTurn,
@@ -41,8 +43,7 @@ import {
   resolveSpokenApproval,
   withSpokenOutcome,
   type ConnectorToolPort,
-} from "../connectors/connector-plane.js";
-import type { ModelClient, ModelMessage } from "../models/types.js";
+} from "../connectors/index.js";
 import { ENGINE_CALLS_MAX_PER_TURN, SESSION_END_CLOSED_BY_REQUEST, type EngineToolPort, type EngineToolTurn } from "./engine-tools.js";
 
 // ── Pure formatters (functional core) ─────────────────────────────────────
@@ -361,6 +362,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       // Phase 3a D3: the connector plane (never throws; no enabled connector ⇒ no tools).
       connectorTurn = connectorPort
         ? await ConnectorTurn.open(connectorPort, {
+            reservedToolNames: Object.keys(MEMORY_ACTION_TOOLS),
             ...(connectorBudget ? { budget: connectorBudget } : {}),
             ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
           })

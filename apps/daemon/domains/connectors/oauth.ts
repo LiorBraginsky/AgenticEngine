@@ -18,7 +18,7 @@ import type {
 } from "@modelcontextprotocol/client";
 import { z } from "zod";
 import { oauthAccount, type ConnectorSecrets } from "./secrets.js";
-import { registerSecret } from "../../src/log-guard.js";
+import { registerSecret } from "@agentic/kernel";
 
 export const OAUTH_CALLBACK_PATH = "/connectors/oauth/callback";
 export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;

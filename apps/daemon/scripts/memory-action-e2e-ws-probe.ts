@@ -66,12 +66,8 @@ console.log("");
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MemoryStore } from "../domains/memory/store.js";
-import { WriteGate } from "../domains/memory/write-gate.js";
-import { RuleBasedScanner } from "../domains/memory/scanner/memory-scanner.js";
-import { MemoryActionPort } from "../domains/memory/memory-action-port.js";
-import { DumbTailProvider } from "../domains/memory/providers/dumb-tail-provider.js";
-import { createBrainProvider } from "../domains/providers/brain-provider.js";
+import { DumbTailProvider, MemoryActionPort, MemoryStore, RuleBasedScanner, WriteGate } from "../domains/memory/index.js";
+import { createBrainProvider } from "../domains/providers/index.js";
 import { startDaemon } from "../src/index.js";
 import { fakeAnthropicFetch, type FakeAnthropicClient } from "../domains/models/testing/fake-anthropic-fetch.js";
 

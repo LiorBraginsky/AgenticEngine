@@ -14,10 +14,7 @@
  * Invocation: bun run --cwd apps/daemon retrieval-golden-eval
  *   (the package.json alias sets EMBEDDING_PROVIDER=local-wasm AGENTIC_EMBED_AUTODOWNLOAD=1)
  */
-import { MemoryStore } from "../domains/memory/store.js";
-import { HybridRanker } from "../domains/memory/embedding/hybrid-ranker.js";
-import { buildEmbeddingProvider } from "../domains/memory/embedding/embedding-provider-selector.js";
-import { EmbeddingDrain } from "../domains/memory/embedding/embedding-drain.js";
+import { buildEmbeddingProvider, EmbeddingDrain, HybridRanker, MemoryStore } from "../domains/memory/index.js";
 import { ALL_POSITIVES, NEGATIVES, CROSS_LANGUAGE } from "./retrieval-golden.fixture.js";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";

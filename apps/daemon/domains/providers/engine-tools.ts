@@ -2,7 +2,7 @@
  * Engine's own tools: a fourth tool plane beside memory, connectors and show_app
  * (spec engine-claude-code-tool). The provider declares them and routes their calls here.
  */
-import type { ModelClient, ModelToolDef } from "../models/types.js";
+import type { ModelClient, ModelToolDef } from "../models/index.js";
 
 /** Extra tool rounds a turn may spend on engine tools (Claude Code status + start, project tools, rituals tools). */
 export const ENGINE_CALLS_MAX_PER_TURN = 4;

@@ -11,7 +11,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, w
 import { createHash } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";
-import { tooBroad } from "../bridge/headless.js";
+import { tooBroad } from "../bridge/index.js";
 import { cleanPath, SESSION_ID, type ProjectSource, type Sighting } from "./discover.js";
 
 export const PROJECTS_FILENAME = "projects.json";

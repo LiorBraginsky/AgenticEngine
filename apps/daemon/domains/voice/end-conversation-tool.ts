@@ -8,8 +8,8 @@
  * hides its window if it sent that turn as typed text.
  */
 import { z } from "zod";
-import type { ModelToolDef } from "../models/types.js";
-import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/engine-tools.js";
+import type { ModelToolDef } from "../models/index.js";
+import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/index.js";
 
 export const END_CONVERSATION_TOOL = "end_conversation";
 

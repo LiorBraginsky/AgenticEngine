@@ -78,17 +78,9 @@ console.log("");
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MemoryStore } from "../domains/memory/store.js";
-import { WriteGate } from "../domains/memory/write-gate.js";
-import { RuleBasedScanner } from "../domains/memory/scanner/memory-scanner.js";
-import { MemoryActionPort } from "../domains/memory/memory-action-port.js";
-import { createBrainProvider } from "../domains/providers/brain-provider.js";
-import type { ProviderSessionState } from "../domains/providers/provider.js";
-import { complete } from "../domains/models/complete.js";
-import { createRoleBaseClient, createRoleModelClient } from "../domains/models/role-client.js";
-import type { ModelMessage } from "../domains/models/types.js";
-import { MEMORY_ACTION_TOOLS_PARAM, serializeToolResult } from "../domains/providers/memory-action-tools.js";
-import { composeSystemPrompt } from "../domains/providers/system-prompt.js";
+import { MemoryActionPort, MemoryStore, RuleBasedScanner, WriteGate } from "../domains/memory/index.js";
+import { composeSystemPrompt, createBrainProvider, MEMORY_ACTION_TOOLS_PARAM, type ProviderSessionState, serializeToolResult } from "../domains/providers/index.js";
+import { complete, createRoleBaseClient, createRoleModelClient, type ModelMessage } from "../domains/models/index.js";
 import { observeModelClient } from "../domains/models/observe.js";
 
 function assert(condition: boolean, label: string, detail?: string): void {

@@ -8,7 +8,7 @@
  * profile, so a new server is a new row, not a new branch.
  */
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { resolveSecret, type ApiKeyName, type ResolveOpts } from "../../secrets/cloud-secrets.js";
+import { resolveSecret, type ApiKeyName, type ResolveOpts } from "../../secrets/index.js";
 import type { EndpointConfig, EndpointProfile } from "../config.js";
 import type { ModelClient, ModelErrorKind, ModelRef } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, type AiSdkVendor } from "./ai-sdk-client.js";

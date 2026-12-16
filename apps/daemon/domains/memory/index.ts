@@ -1,0 +1,28 @@
+/** The memory domain's door: everything code outside the domain may import from it. */
+export { ConsolidationHook } from "./consolidation-hook.js";
+export { memDebug, previewStr } from "./debug-log.js";
+export { registerDistiller } from "./distiller-registration.js";
+export { EmbeddingDrain } from "./embedding/embedding-drain.js";
+export type { EmbeddingProvider } from "./embedding/embedding-provider.js";
+export { buildEmbeddingProvider } from "./embedding/embedding-provider-selector.js";
+export { FixtureEmbeddingProvider } from "./embedding/fixture-embedding-provider.js";
+export { HybridRanker } from "./embedding/hybrid-ranker.js";
+export { LocalWasmEmbeddingProvider } from "./embedding/local-wasm-embedding-provider.js";
+export { Hatch } from "./hatch.js";
+export { memoryRoutes } from "./http-routes.js";
+export { IdleConsolidator, memoryIdleMsFromEnv } from "./idle-consolidation.js";
+export { MEMORY_ACTIONS_MAX_PER_TURN, MEMORY_SEARCH_MAX_PER_TURN, MemoryActionPort } from "./memory-action-port.js";
+export type { MemoryActionResult, MemoryActionTurnContext, MemorySearchRanker } from "./memory-action-port.js";
+export { REMEMBERED_LABEL } from "./memory-provider.js";
+export type { FactOp, MemoryProvider, SessionMessage } from "./memory-provider.js";
+export { buildMemoryProvider } from "./memory-provider-selector.js";
+export { normalizeFactText } from "./normalize-fact-text.js";
+export { DumbTailProvider } from "./providers/dumb-tail-provider.js";
+export { SmartDistillerProvider } from "./providers/smart-distiller-provider.js";
+export { RuleBasedScanner } from "./scanner/memory-scanner.js";
+export { MemoryStore } from "./store.js";
+export type { DistilledFactRow, InsertFactInput } from "./store.js";
+export { SwappableMemoryProvider } from "./swappable-memory-provider.js";
+export { ThreadLifecycle } from "./thread-lifecycle.js";
+export { TokenStore } from "./token-store.js";
+export { WriteGate } from "./write-gate.js";

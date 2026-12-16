@@ -1,8 +1,8 @@
 import { mockProvider } from "./mock-provider.js";
 import { LLM_PROVIDER_ALIAS, brainProvider, createBrainProvider } from "./brain-provider.js";
 import type { AgentProvider } from "./provider.js";
-import type { MemoryActionPort } from "../memory/memory-action-port.js";
-import type { ConnectorToolPort } from "../connectors/connector-plane.js";
+import type { MemoryActionPort } from "../memory/index.js";
+import type { ConnectorToolPort } from "../connectors/index.js";
 import type { EngineToolPort } from "./engine-tools.js";
 
 /**

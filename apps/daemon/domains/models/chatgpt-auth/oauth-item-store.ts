@@ -14,8 +14,7 @@
  * never stitched in.
  */
 import { randomBytes } from "node:crypto";
-import { KEYCHAIN_SERVICE, keychainGetMacOS, testKeychain, type KeychainGetFn } from "../../secrets/cloud-secrets.js";
-import { keychainSetMacOS, type KeychainSetFn, type SetResult } from "../../secrets/secret-store.js";
+import { KEYCHAIN_SERVICE, keychainGetMacOS, keychainSetMacOS, testKeychain, type KeychainGetFn, type KeychainSetFn, type SetResult } from "../../secrets/index.js";
 
 export const CHATGPT_OAUTH_ACCOUNT = "CHATGPT_OAUTH";
 /** Stable per Mac; survives sign-out (sent as `ext_agent_host_id`). */

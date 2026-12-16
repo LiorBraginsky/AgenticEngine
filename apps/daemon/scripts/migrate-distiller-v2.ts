@@ -17,8 +17,7 @@
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { MemoryStore } from "../domains/memory/store.js";
-import { normalizeFactText } from "../domains/memory/normalize-fact-text.js";
+import { MemoryStore, normalizeFactText } from "../domains/memory/index.js";
 
 export interface ResurrectionRow {
   normalized_text: string;

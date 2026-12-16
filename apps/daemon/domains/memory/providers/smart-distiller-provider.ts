@@ -22,10 +22,8 @@
 import type { MemoryProvider, DistilledFact, DistillDelta, FactOp, RetrievedSlice } from "../memory-provider.js";
 import type { MemoryStore } from "../store.js";
 import { REDACTION_MARKER } from "../schema.js";
-import { REMEMBERED_LABEL } from "../../providers/system-prompt.js";
-import type { ModelClient, ModelRef } from "../../models/types.js";
-import { complete } from "../../models/complete.js";
-import { createRoleModelClient, type RoleClientOptions } from "../../models/role-client.js";
+import { REMEMBERED_LABEL } from "../memory-provider.js";
+import { complete, createRoleModelClient, type ModelClient, type ModelRef, type RoleClientOptions } from "../../models/index.js";
 // Imported from the shared module to avoid a store→provider import cycle.
 // Also re-exported so external callers can still use "from ./smart-distiller-provider.js".
 import { normalizeFactText } from "../normalize-fact-text.js";

@@ -11,26 +11,21 @@
  * Secret VALUES never pass through here: the response reports only whether each key
  * is present in the Keychain.
  */
-import { createSurfaceRouter, type HttpSurfaceBinding } from "@agentic/kernel";
-import { parseBaseUrl, roleTarget } from "../models/config.js";
-import type { ModelRole } from "../models/types.js";
-import type { TokenStore } from "../memory/token-store.js";
-import { compatSecretName, type ApiKeyName } from "../secrets/cloud-secrets.js";
-import { secretNameForProvider, type SetResult } from "../secrets/secret-store.js";
+import { createSurfaceRouter, registerSecret, type HttpSurfaceBinding, type TimedEntry, type TokenVerifier } from "@agentic/kernel";
+import { type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
+import { compatSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
 import { resolveTts, PROVIDERS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
 import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
 import { settingsToEnv, type LayerResult } from "./env-layer.js";
 import type { SettingsStore } from "./store.js";
 import { voiceModelsInUse, type VoiceModelLibrary } from "./voice-models.js";
 import { listLocalModels, type FetchFn } from "./local-models.js";
-import type { TimedEntry } from "../../src/turn-trace.js";
-import { registerSecret } from "../../src/log-guard.js";
 
 export type KeyState = "present" | "missing" | "denied" | "unavailable";
 
 export interface SettingsHttpDeps {
   settings: SettingsStore;
-  tokenStore: TokenStore;
+  tokenStore: TokenVerifier;
   /** Keychain status of one key; never its value. */
   keyStatus: (name: ApiKeyName) => KeyState;
   /** What the boot-time settings layer did (env wins over settings). */

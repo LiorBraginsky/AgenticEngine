@@ -6,8 +6,9 @@
  * behalf here (no SSRF surface), and sends no key. The reply is parsed with a schema and
  * capped; ids are plain strings shown with textContent.
  */
+import { MAX_REPLY_BYTES, readCapped, type FetchFn } from "@agentic/kernel";
 import { z } from "zod";
-import { parseBaseUrl } from "../models/config.js";
+import { parseBaseUrl } from "../models/index.js";
 import type { EngineSettings } from "./schema.js";
 
 export type LocalModelsResult =
@@ -18,29 +19,9 @@ const ModelsReply = z.object({
   data: z.array(z.object({ id: z.string().min(1).max(200) }).passthrough()).max(500),
 });
 
-const MAX_REPLY_BYTES = 256 * 1024;
 const TIMEOUT_MS = 2000;
 
-export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
-
-/** The body as text, counting bytes as they arrive; null once it passes the cap (chunked too). */
-export async function readCapped(res: Response, maxBytes: number = MAX_REPLY_BYTES): Promise<string | null> {
-  if (!res.body) return "";
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  return new TextDecoder().decode(Buffer.concat(chunks));
-}
+export type { FetchFn };
 
 export async function listLocalModels(
   settings: EngineSettings,

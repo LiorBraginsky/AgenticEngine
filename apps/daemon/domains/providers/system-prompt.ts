@@ -64,11 +64,7 @@ export const MEMORY_SELF_CONCEPT =
 
 export const COMPOSED_SYSTEM_PROMPT = `${BASE_SYSTEM_PROMPT}\n\n${MEMORY_SELF_CONCEPT}`;
 
-// ── Remembered label — the [remembered] prefix (with trailing space) ───────
-// `as const` pins the literal type so a drift (e.g. dropping the space)
-// is a compile-time signal.
-
-export const REMEMBERED_LABEL = "[remembered] " as const;
+export { REMEMBERED_LABEL } from "../memory/index.js";
 
 // ── Capability-conditional self-concept (2c spec §3.8, ADR-0016 decision 3) ─
 //

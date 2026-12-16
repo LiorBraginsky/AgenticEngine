@@ -11,7 +11,7 @@
  * The same Responses adapter is the base for the ChatGPT sign-in vendor (spec S2c).
  */
 import { createOpenAI } from "@ai-sdk/openai";
-import { resolveSecret, type ResolveOpts } from "../../secrets/cloud-secrets.js";
+import { resolveSecret, type ResolveOpts } from "../../secrets/index.js";
 import type { ModelClient, ModelErrorKind } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";

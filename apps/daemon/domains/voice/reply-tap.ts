@@ -9,15 +9,8 @@
  * briefly (the link can arrive after the first words), then dropped.
  */
 
-export type ReplyTextEvent =
-  | { type: "delta"; text: string }
-  /**
-   * One model round finished; `toolUse` means more rounds follow. `tools`: the tool names that
-   * round calls (captions show what the Engine is doing; names only, never arguments).
-   */
-  | { type: "round_end"; toolUse: boolean; tools?: string[] }
-  /** The reply is complete (or failed): no more events for this id. */
-  | { type: "done" };
+import type { ReplyTextEvent } from "../providers/index.js";
+export type { ReplyTextEvent };
 
 type Listener = (ev: ReplyTextEvent) => void;
 

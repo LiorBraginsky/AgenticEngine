@@ -13,10 +13,8 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AnnounceOptions } from "../voice/voice-session.js";
-import { speakableSentences } from "../voice/text.js";
-import type { AnnounceResult } from "./claude-code-bridge.js";
-import { isCompiledModulePath } from "../connectors/examples/engine-examples-server.js";
+import { type AnnounceOptions, type AnnounceResult, speakableSentences } from "../voice/index.js";
+import { isCompiledModulePath } from "../connectors/index.js";
 import { APPROVE_SECRET_ENV, APPROVE_SERVER_FLAG, APPROVE_SERVER_NAME, APPROVE_SERVER_PATH, APPROVE_SOCKET_ENV, ApproveRequest, type ApproveAnswer } from "./approve-server.js";
 
 /** How long a spoken question waits for the user's answer. */

@@ -5,9 +5,8 @@
  * no tools, so nothing can leave the device or act, and no memory facts, so forgetting a memory
  * never leaves a copy here. The result is a draft the user copies. Never retried in a loop.
  */
-import type { ModelClient } from "../models/types.js";
-import { complete } from "../models/complete.js";
-import type { ProactivityPort } from "../proactivity/types.js";
+import { complete, type ModelClient } from "../models/index.js";
+import type { ProactivityPort } from "../proactivity/index.js";
 import type { Commitment, RitualStore } from "./store.js";
 
 export const PREP_SYSTEM_PROMPT =

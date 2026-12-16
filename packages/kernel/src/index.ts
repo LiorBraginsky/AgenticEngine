@@ -1,5 +1,6 @@
 /** The kernel: the daemon's shared machinery below the domains. It imports only @agentic/contracts. */
 export { ALLOWED_ORIGINS, isOriginAllowed } from "./http/origin.js";
+export { MAX_REPLY_BYTES, readCapped, type FetchFn } from "./http/read-capped.js";
 export {
   CALLER_GUARDED_HOST,
   createRouter,
@@ -21,3 +22,17 @@ export {
   type SurfaceRouter,
   type TokenVerifier,
 } from "./http/router.js";
+export {
+  _clearRegisteredSecrets,
+  _setClockForTests,
+  CUT_MARK,
+  KEY_BLOCK_BEGIN,
+  KEY_BLOCK_END,
+  MAX_LINE_CHARS,
+  readAhead,
+  redact,
+  REDACTED,
+  registerConnectorValue,
+  registerSecret,
+} from "./log/redact.js";
+export type { TimedEntry, TraceEntry, TraceSink } from "./log/trace-types.js";

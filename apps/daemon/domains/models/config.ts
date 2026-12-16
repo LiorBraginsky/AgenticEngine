@@ -10,7 +10,7 @@
  * base URL comes from `AGENTIC_PROVIDER_<ENDPOINT>_BASE_URL`.
  */
 import type { ModelRef, ModelRole } from "./types.js";
-import { COMPAT_ENDPOINT_NAME, compatSecretName, type ApiKeyName } from "../secrets/cloud-secrets.js";
+import { COMPAT_ENDPOINT_NAME, compatSecretName, type ApiKeyName } from "../secrets/index.js";
 
 export const DEFAULT_ROLE_MODELS: Readonly<Record<ModelRole, ModelRef>> = {
   // Newest Sonnet (cheaper and newer than 4.6 in cost.ts); default since 2026-12-10, see the decision log.

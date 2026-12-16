@@ -22,6 +22,8 @@
     "small-model-eval": "bun run scripts/small-model-eval.ts"
   },
   "dependencies": {
+    "@agentic/contracts": "workspace:*",
+    "@agentic/kernel": "workspace:*",
     "@agentic/protocol": "workspace:*",
     "@agentic/voice-wire": "workspace:*",
     "@ai-sdk/anthropic": "4.0.119",

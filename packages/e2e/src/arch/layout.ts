@@ -19,8 +19,10 @@ export interface Layout {
   /** The overlay app and the daemon package as whole folders: neither imports the other (R3). */
   overlayApp: string;
   daemonPackage: string;
-  /** Contracts packages: shared schemas between processes. */
+  /** Contracts packages: shared schemas between processes. Each imports no file outside itself (R3). */
   contracts: readonly string[];
+  /** The kernel package: it imports only contracts packages (R3). */
+  kernel?: string;
   /** Folders whose tracked source files are scanned, and where no tracked symlink may live (R10). */
   sourceRoots: readonly string[];
   /** Source files directly in the repo root are scanned too. */
@@ -65,7 +67,8 @@ export const layout: Layout = {
   packageFolders: ["domains", "scripts", "src"],
   overlayApp: "apps/overlay",
   daemonPackage: "apps/daemon",
-  contracts: ["packages/protocol", "packages/voice-wire"],
+  contracts: ["packages/contracts", "packages/protocol", "packages/voice-wire"],
+  kernel: "packages/kernel",
   sourceRoots: ["packages", "apps", "scripts", "test-setup"],
   scanRootFiles: true,
   generatedDirs: ["node_modules", "dist", "build", "out", "src-tauri/target", "src-tauri/gen"],

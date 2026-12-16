@@ -1,10 +1,10 @@
 import { Proactivity } from "../domains/proactivity/service.js";
 import { defaultSignalSource, type SignalSource } from "../domains/proactivity/signals.js";
-import { handleProactiveHttp, isProactivePath } from "../domains/proactivity/http.js";
+import { proactiveRoutes } from "../domains/proactivity/http.js";
 import { speakFirstVoice } from "../domains/proactivity/voice-port.js";
 import { parseEnvelope, type Envelope } from "@agentic/protocol";
 import { resolveTts } from "../domains/settings/catalog.js";
-import { isOriginAllowed } from "./origin.js";
+import { createRouter, Upgrade } from "@agentic/kernel";
 import { buildInjector } from "../domains/providers/injector.js";
 import type { AgentProvider, ProviderSessionState, ProviderInput, MemoryTurnSlice } from "../domains/providers/provider.js";
 import { withRememberedIndex, buildOrdinalMap } from "../domains/providers/memory-turn-slice.js";
@@ -22,7 +22,7 @@ import { SqliteRitualStore } from "../domains/rituals/store.js";
 import { RitualScheduler } from "../domains/rituals/scheduler.js";
 import { PrepWorker } from "../domains/rituals/prep.js";
 import { RitualTools } from "../domains/rituals/tools.js";
-import { handleRitualsHttp, isRitualsPath } from "../domains/rituals/http-routes.js";
+import { ritualsRoutes } from "../domains/rituals/http-routes.js";
 import { NO_PROACTIVITY } from "../domains/rituals/no-proactivity.js";
 import type { ProactivityPort } from "../domains/proactivity/types.js";
 import { createRoleModelClient } from "../domains/models/role-client.js";
@@ -32,25 +32,23 @@ import type { MemoryProvider } from "../domains/memory/memory-provider.js";
 import { registerDistiller } from "../domains/memory/distiller-registration.js";
 import { Hatch } from "../domains/memory/hatch.js";
 import { MemoryActionPort } from "../domains/memory/memory-action-port.js";
-import { handleMemoryHttp } from "../domains/memory/http-routes.js";
+import { memoryRoutes } from "../domains/memory/http-routes.js";
 import { TokenStore } from "../domains/memory/token-store.js";
 import { memDebug, previewStr } from "../domains/memory/debug-log.js";
 import { ConnectorStore } from "../domains/connectors/store.js";
 import { ConnectorManager } from "../domains/connectors/manager.js";
 import { createKeychainConnectorSecrets } from "../domains/connectors/secrets.js";
-import { handleConnectorsHttp, openLinkMacOS, type OpenLinkFn } from "../domains/connectors/http-routes.js";
+import { connectorsRoutes, openLinkMacOS, type OpenLinkFn } from "../domains/connectors/http-routes.js";
 import { SettingsStore } from "../domains/settings/store.js";
 import { applySettingsUnderEnv, envBeforeSettings, relayerSettings, type LayerResult } from "../domains/settings/env-layer.js";
 import { SwappableMemoryProvider } from "../domains/memory/swappable-memory-provider.js";
-import { handleSettingsHttp, isSettingsPath, type KeyState } from "../domains/settings/http-routes.js";
+import { settingsRoutes, type KeyState } from "../domains/settings/http-routes.js";
 import { newlyChosenModels, uvDownloader, VoiceModelLibrary } from "../domains/settings/voice-models.js";
 import { resolveSecret, type ApiKeyName } from "../domains/secrets/cloud-secrets.js";
 import { createSecretStore, type SetResult } from "../domains/secrets/secret-store.js";
 import { ENGINE_EXAMPLES_FLAG, runEngineExamplesServer } from "../domains/connectors/examples/engine-examples-server.js";
-import { VOICE_WS_PATH } from "@agentic/voice-wire";
 import { VoiceHub, voiceHubOptionsFromEnv } from "../domains/voice/hub.js";
 import { ClaudeCodeBridge, type AnnounceResult } from "../domains/bridge/claude-code-bridge.js";
-import { BRIDGE_WS_PATH } from "../domains/bridge/wire.js";
 import { createProjectWorkers } from "../domains/projects/setup.js";
 import { ClaudeCodeTool } from "../domains/bridge/claude-code-tool.js";
 import type { EngineToolPort } from "../domains/providers/engine-tools.js";
@@ -505,6 +503,27 @@ export function startDaemon(
     trackPending(pendingDismisses, hook.consolidate([threadId])),
   );
 
+  // The sockets: the main one (any path no HTTP route has), `/voice` (voice-in-app-v1; off in
+  // Settings: no voice socket at all, read on each upgrade) and `/bridge` (claude-code-voice-bridge:
+  // the engine-voice channel, a local process with no Origin; it exists only with external agents on).
+  const router = createRouter<SocketData>(
+    {
+      connectors: connectorsRoutes(connectorsDeps),
+      memory: memoryRoutes(memoryDeps),
+      rituals: ritualsRoutes(ritualsDeps),
+      settings: settingsRoutes(settingsDeps),
+      proactive: proactiveRoutes(proactiveDeps),
+      socket: {
+        routes: {
+          "socket.main": { data: () => ({ sessionIds: new Set<string>() }) },
+          "socket.voice": { enabled: () => voiceHub.enabled, data: () => ({ sessionIds: new Set<string>(), voice: true }) },
+          "socket.bridge": { enabled: () => external !== undefined, data: () => ({ sessionIds: new Set<string>(), bridge: true }) },
+        },
+      },
+    },
+    tokenStore,
+  );
+
   const server = Bun.serve<SocketData>({
     hostname: DAEMON_HOST,
     port,
@@ -513,78 +532,14 @@ export function startDaemon(
     idleTimeout: DAEMON_HTTP_IDLE_TIMEOUT_S,
     // A route that throws: without this Bun prints the error itself, past the log guard.
     error: requestFailed,
+    // Every request goes through the one router (route table in @agentic/contracts): it checks
+    // access and answers, or decides an upgrade, which is performed here.
     fetch(req, server) {
-      const url = new URL(req.url);
-      // DNS-rebinding guard: only 127.0.0.1 and localhost with the bound port are
-      // allowed as Host headers (ADR-0013 Option B boundary).
-      const hostOk = (): boolean => {
-        const host = req.headers.get("host") ?? "";
-        const p = (server.port ?? boundPort).toString();
-        return host === `127.0.0.1:${p}` || host === `localhost:${p}`;
-      };
-      // Connectors HTTP surface (Phase 3a D6): Host guard here; token, Origin allowlist and
-      // CORS inside (only the state-checked OAuth callback is tokenless).
-      if (url.pathname === "/connectors" || url.pathname.startsWith("/connectors/")) {
-        if (!hostOk()) return new Response("forbidden host", { status: 403 });
-        return handleConnectorsHttp(req, url, connectorsDeps);
-      }
-      // Memory HTTP surface (ADR-0013): Host guard here; Origin allowlist, token and CORS inside.
-      if (url.pathname.startsWith("/memory/")) {
-        // DNS-rebinding guard: only 127.0.0.1 and localhost with the bound port are
-        // allowed as Host headers.
-        if (!hostOk()) return new Response("forbidden host", { status: 403 });
-        return handleMemoryHttp(req, url, memoryDeps);
-      }
-      // Rituals HTTP surface: Host guard + Origin allowlist + bearer token (rituals/http-routes.ts).
-      if (isRitualsPath(url.pathname)) {
-        return handleRitualsHttp(req, server.port ?? boundPort, ritualsDeps);
-      }
-      // Settings HTTP surface: Host guard + Origin allowlist + bearer token (settings/http-routes.ts).
-      if (isSettingsPath(url.pathname)) {
-        return handleSettingsHttp(req, server.port ?? boundPort, settingsDeps);
-      }
-      // Speak-first outbox and card events: Host guard + Origin allowlist + bearer token (proactivity/http.ts).
-      if (isProactivePath(url.pathname)) {
-        return handleProactiveHttp(req, server.port ?? boundPort, proactiveDeps);
-      }
-      // ── WS upgrade path: token gate (layer 1) + origin gate (layer 2) ──
-      // Token gate (spec §3.2, ADR-0003 p.5 un-deferred): verify the per-install
-      // token presented as the Sec-WebSocket-Protocol subprotocol BEFORE upgrade.
-      const proto = req.headers.get("sec-websocket-protocol");
-      if (!tokenStore.verifyToken(proto)) {
-        // Log origin + reason for audit; NEVER log the token value (spec §3.8, DoD #7).
-        console.error("[daemon] WS upgrade rejected:", {
-          origin: req.headers.get("origin"),
-          reason: "bad-or-missing-token",
-        });
-        return new Response("Unauthorized", { status: 401 });
-      }
-      // claude-code-voice-bridge: `/bridge` is for the engine-voice channel, a local process that
-      // Claude Code spawns. It sends NO Origin; any Origin (a browser page, even the overlay's own)
-      // is refused here, so the browser-facing allowlist below never applies to this path.
-      if (url.pathname === BRIDGE_WS_PATH) {
-        if (!external) return new Response("Not found", { status: 404 }); // external agents off
-        if (req.headers.has("origin")) return new Response("Forbidden origin", { status: 403 });
-        if (server.upgrade(req, { data: { sessionIds: new Set<string>(), bridge: true } })) return undefined;
-        return new Response("Upgrade failed", { status: 400 });
-      }
-      // Origin-allowlist gate (layer 2, interim CSWSH mitigation — ADR-0003 Amendment).
-      if (!isOriginAllowed(req.headers.get("origin"))) {
-        return new Response("Forbidden origin", { status: 403 });
-      }
-      // Echo the negotiated subprotocol on the 101 (RFC 6455 §4.1; browser drops
-      // the connection if the daemon does not echo it back).
-      // Bun echoes Sec-WebSocket-Protocol automatically when the client offered it —
-      // DO NOT manually repeat it in `headers`; doing so causes a 1002 protocol error
-      // (Bun detects the duplicate and closes the connection). Verified by runtime probe.
-      // voice-in-app-v1: path check AFTER both gates; a voice socket is tagged and never reaches
-      // the frozen-protocol handler below. Voice off in Settings (read now, so a switch applies
-      // live): no voice socket at all, like `/bridge` with its feature off.
-      const voice = url.pathname === VOICE_WS_PATH;
-      if (voice && !voiceHub.enabled) return new Response("Not found", { status: 404 });
-      if (server.upgrade(req, {
-        data: voice ? { sessionIds: new Set<string>(), voice: true } : { sessionIds: new Set<string>() },
-      })) return undefined; // 101 Switching Protocols
+      const answer = router.handle(req, { hostPort: server.port ?? boundPort });
+      if (!(answer instanceof Upgrade)) return answer;
+      // Bun echoes the offered Sec-WebSocket-Protocol on the 101 itself (RFC 6455 §4.1): repeating
+      // it in `headers` makes a duplicate, which Bun answers with a 1002 close.
+      if (server.upgrade(req, { data: answer.data })) return undefined; // 101 Switching Protocols
       return new Response("Upgrade failed", { status: 400 });
     },
     websocket: {

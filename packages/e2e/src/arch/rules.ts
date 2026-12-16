@@ -126,6 +126,31 @@ export function r3AppBoundary(graph: Graph, layout: Layout): Violation[] {
       message: `R3 app boundary: ${from} imports ${other} file ${to}; share it through a contracts package (${layout.contracts.join(", ")}) or the running process instead.`,
     });
   }
+  return [...out, ...packageDirection(graph, layout)];
+}
+
+/** R3, package direction: a contracts package imports no file outside itself; the kernel imports only itself and contracts. */
+function packageDirection(graph: Graph, layout: Layout): Violation[] {
+  const out: Violation[] = [];
+  const contractOf = (path: string): string | undefined => layout.contracts.find((c) => under(path, c));
+  for (const [from, to] of edges(graph)) {
+    const own = contractOf(from);
+    if (own !== undefined && !under(to, own)) {
+      out.push({
+        rule: "R3",
+        key: `${from} -> ${to}`,
+        message: `R3 app boundary: contracts package ${own} imports ${to}; a contracts package imports no workspace file outside itself, so move what it needs into ${own}.`,
+      });
+    }
+    const kernel = layout.kernel;
+    if (kernel !== undefined && under(from, kernel) && !under(to, kernel) && contractOf(to) === undefined) {
+      out.push({
+        rule: "R3",
+        key: `${from} -> ${to}`,
+        message: `R3 app boundary: kernel file ${from} imports ${to}; the kernel imports only contracts packages (${layout.contracts.join(", ")}), so inject what it needs instead.`,
+      });
+    }
+  }
   return out;
 }
 

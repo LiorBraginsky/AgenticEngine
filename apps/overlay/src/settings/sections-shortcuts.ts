@@ -27,11 +27,8 @@ function recorder(id: HotkeyId, value: string, cb: Callbacks, problem: HTMLEleme
     allowBare: id === "voice",
     onStart: () => { problem.textContent = ""; },
     onInvalid: (reason) => { problem.textContent = reason; },
-    onRecorded: (acc) => cb.edit((d) => {
-      d.hotkeys = { ...DEFAULT_HOTKEYS, ...d.hotkeys, [id]: acc };
-      // A shortcut picked for Talk is meant to work: voice goes on with it.
-      if (id === "voice") Object.assign(d, withVoiceOn(d));
-    }),
+    // Only the shortcut changes: voice on/off is its own setting (the Talk row offers the switch).
+    onRecorded: (acc) => cb.edit((d) => { d.hotkeys = { ...DEFAULT_HOTKEYS, ...d.hotkeys, [id]: acc }; }),
   });
   return b;
 }

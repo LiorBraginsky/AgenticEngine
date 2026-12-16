@@ -31,7 +31,7 @@ const someId = (): string => crypto.randomUUID();
 
 /**
  * Per route, a request whose answer is the handler's own (a 400 for a bad body, a 200, a domain
- * error), as in the access matrix. The Record makes a route without a sample a compile error.
+ * error). The Record makes a route without a sample a compile error.
  */
 const SAMPLES: Record<HttpRouteId, Sample> = {
   "connectors.oauth-callback": { path: "/connectors/oauth/callback?state=unknown&code=unknown" },

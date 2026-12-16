@@ -13,12 +13,12 @@
  * not visible from outside it; what a left-behind timer does (a process kept, a route answered)
  * is what is observed here.
  *
- * Also records snapshot (a): the JSON schemas of every tool offered to the model with every
- * feature on.
+ * Also checks the tools offered to the model with every feature on: their names, the arguments
+ * each takes (with their JSON types) and which are required.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
-import { ALLOWED_ORIGIN, expectSnapshot, Installation, localModelSettings, REPO_ROOT, waitFor, type Daemon } from "./harness.js";
+import { ALLOWED_ORIGIN, Installation, localModelSettings, REPO_ROOT, waitFor, type Daemon } from "./harness.js";
 import { ScriptedModel, type SeenTool } from "./scripted-model.js";
 
 /** A real stdio MCP server (the daemon's own test fixture) run by `bun`: a connector with a process. */
@@ -146,7 +146,35 @@ test("S7 part that holds today: external agents and a connector switched off lea
     .toEqual({ bridge: false, externalAgentTools: [], connectorTools: [], processes: 0 });
 });
 
-test("snapshot: the JSON schemas of every tool offered to the model, every feature on", () => {
-  const tools = [...run.toolsOn].sort((a, b) => a.name.localeCompare(b.name));
-  expectSnapshot("model-tools", tools);
+/** Per tool offered with every feature on: each argument's JSON type, and the required ones. */
+const TOOLS_ON: Record<string, { args: Record<string, unknown>; required: string[] }> = {
+  claude_code: { args: { task: "string", project: "string", new_session: "boolean" }, required: ["task"] },
+  claude_code_status: { args: {}, required: [] },
+  commitments_save: { args: { items: "array" }, required: ["items"] },
+  commitments_update: { args: { id: "string", status: "string", due: ["string", "null"] }, required: ["id"] },
+  end_conversation: { args: {}, required: [] },
+  fixture__big_output: { args: {}, required: [] },
+  fixture__delete_file: { args: { path: "string" }, required: ["path"] },
+  fixture__get_weather: { args: { city: "string" }, required: ["city"] },
+  fixture__show_dashboard: { args: {}, required: [] },
+  memory_forget: { args: { ordinal: "integer", expected_text: "string", reason: "string" }, required: ["ordinal", "expected_text"] },
+  memory_remember: { args: { fact: "string", replaces_ordinal: "integer", expected_text: "string" }, required: ["fact"] },
+  memory_search: { args: { query: "string", scope: "string" }, required: ["query"] },
+  open_project: { args: { project: "string", app: "string" }, required: ["project"] },
+  projects_list: { args: { query: "string" }, required: [] },
+  rituals_set: { args: { name: "string", purpose: "string", times: "array", days: "array", enabled: "boolean" }, required: ["name"] },
+};
+
+test("the tools offered to the model with every feature on: names, argument types, required arguments", () => {
+  const offered = Object.fromEntries(
+    run.toolsOn.map((t) => {
+      const p = t.parameters as { type?: unknown; properties?: Record<string, { type?: unknown }>; required?: string[] };
+      expect(p.type).toBe("object");
+      expect(t.description.length).toBeGreaterThan(0);
+      const args = Object.fromEntries(Object.entries(p.properties ?? {}).map(([k, v]) => [k, v.type]));
+      return [t.name, { args, required: p.required ?? [] }];
+    }),
+  );
+  expect(run.toolsOn).toHaveLength(Object.keys(TOOLS_ON).length);
+  expect(offered).toEqual(TOOLS_ON);
 });

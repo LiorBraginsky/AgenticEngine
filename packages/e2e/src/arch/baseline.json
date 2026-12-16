@@ -183,7 +183,6 @@
   "R4": {
     "fs": [
       "apps/daemon/domains/bridge/approvals.ts",
-      "apps/daemon/domains/bridge/channel.ts",
       "apps/daemon/domains/bridge/fixtures/fake-claude-bin.ts",
       "apps/daemon/domains/bridge/fixtures/fake-claude.ts",
       "apps/daemon/domains/bridge/headless.ts",
@@ -245,11 +244,9 @@
     ],
     "process": [
       "apps/daemon/domains/bridge/approvals.ts",
-      "apps/daemon/domains/bridge/approve-server.ts",
       "apps/daemon/domains/bridge/channel.ts",
       "apps/daemon/domains/bridge/fixtures/fake-claude-bin.ts",
       "apps/daemon/domains/bridge/fixtures/fake-claude.ts",
-      "apps/daemon/domains/connectors/examples/engine-examples-server.ts",
       "apps/daemon/domains/connectors/examples/notes-store.ts",
       "apps/daemon/domains/connectors/fixtures/stdio-fixture-server.ts",
       "apps/daemon/scripts/backfill-embeddings.ts",
@@ -287,12 +284,10 @@
       "test-setup/test-isolation.ts"
     ],
     "bun": [
-      "apps/daemon/domains/bridge/approvals.ts",
       "apps/daemon/domains/bridge/approve-server.ts",
       "apps/daemon/domains/bridge/channel.ts",
       "apps/daemon/domains/bridge/fixtures/fake-claude.ts",
       "apps/daemon/domains/bridge/headless.ts",
-      "apps/daemon/domains/models/chatgpt-auth/sign-in.ts",
       "apps/daemon/scripts/build-app.ts",
       "apps/daemon/scripts/build-sidecar.ts",
       "apps/daemon/scripts/chatgpt-sign-in.ts",
@@ -354,9 +349,9 @@
     }
   },
   "R7": {
-    "rootTsconfig": 466,
+    "rootTsconfig": 470,
     "overlayTsconfig": 102,
-    "tests": 276
+    "tests": 303
   },
   "R8": [
     "apps/daemon/domains/memory/embedding/local-wasm-embedding-provider.ts import.meta.resolve",

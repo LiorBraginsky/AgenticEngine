@@ -47,3 +47,12 @@ export { homeDir, hostEnv, hostExecPath, hostPlatform, parentProcessId, tempDir 
 export { keychainFind, keychainInteractive, keychainRemove, type KeychainFindProcess } from "./platform/keychain.js";
 export { openDb, type Database, type DbOptions, type Statement } from "./platform/db.js";
 export { runProcess, startProcess, which, type ChildProcess, type StartOptions, type Stdio } from "./platform/process.js";
+export { lineSplitter, serveStdioLines, writeStdout, type LineSplitOptions } from "./platform/stdio.js";
+export {
+  connectUnix,
+  listenUnix,
+  removeSocketFile,
+  type UnixListener,
+  type UnixSocket,
+  type UnixSocketHandlers,
+} from "./platform/unix-socket.js";

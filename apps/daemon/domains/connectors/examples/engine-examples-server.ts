@@ -29,6 +29,7 @@
  * The app HTML lives next to this file (apps/*.html): self-contained, inline CSS/JS only.
  */
 import { z } from "zod";
+import { serveStdioLines, writeStdout } from "@agentic/kernel";
 import { MAX_NOTE_CHARS, MAX_NOTE_TITLE, NotesFullError, NotesStore, defaultNotesPath, type Note } from "./notes-store.js";
 import { DEFAULT_WEATHER_TIMEOUT_MS, WeatherArgs, lookupWeather, weatherLabel, type FetchLike } from "./weather.js";
 // Embedded as text at build time, so the compiled daemon (the packaged app's sidecar, which has
@@ -408,26 +409,17 @@ if (import.meta.main) runEngineExamplesServer();
 /** Serve newline-delimited JSON-RPC on stdin/stdout until stdin ends. */
 export function runEngineExamplesServer(): void {
   const state = new ExampleState();
-  const send = (msg: unknown) => process.stdout.write(JSON.stringify(msg) + "\n");
-  let buf = "";
-  process.stdin.setEncoding("utf8");
-  process.stdin.on("data", (chunk: string) => {
-    buf += chunk;
-    if (buf.length > 4 * 1024 * 1024) buf = ""; // a runaway line: drop it rather than grow forever
-    let nl = buf.indexOf("\n");
-    while (nl >= 0) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (line) {
-        try {
-          const msg = JSON.parse(line) as unknown;
-          if (msg && typeof msg === "object" && typeof (msg as RpcRequest).method === "string") handle(state, msg as RpcRequest, send);
-        } catch {
-          // malformed line: ignore
-        }
+  const send = (msg: unknown) => writeStdout(JSON.stringify(msg) + "\n");
+  // A runaway line is dropped rather than grown forever (the cap is checked before splitting).
+  serveStdioLines(
+    (line) => {
+      try {
+        const msg = JSON.parse(line) as unknown;
+        if (msg && typeof msg === "object" && typeof (msg as RpcRequest).method === "string") handle(state, msg as RpcRequest, send);
+      } catch {
+        // malformed line: ignore
       }
-      nl = buf.indexOf("\n");
-    }
-  });
-  process.stdin.on("end", () => process.exit(0));
+    },
+    { maxPending: 4 * 1024 * 1024, capCheck: "before-split" },
+  );
 }

@@ -11,6 +11,7 @@
  * Hand-rolled JSON-RPC like channel.ts; no tool or input text is logged.
  */
 import { z } from "zod";
+import { connectUnix, serveStdioLines, writeStdout } from "@agentic/kernel";
 
 export const APPROVE_SERVER_NAME = "engine_approve";
 export const APPROVE_TOOL_NAME = "approve";
@@ -154,34 +155,31 @@ export function socketAsk(socketPath: string, secret: string, timeoutMs = APPROV
       };
       const timer = setTimeout(() => finish({ allow: false, message: "No answer from the user in time." }), timeoutMs);
       const request: ApproveRequest = { secret, id, tool_name: toolName, input };
-      Bun.connect({
-        unix: socketPath,
-        socket: {
-          open(sock) {
-            sock.write(JSON.stringify(request) + "\n");
-          },
-          data(sock, chunk) {
-            buf += chunk.toString();
-            const nl = buf.indexOf("\n");
-            if (nl < 0) {
-              if (buf.length > 10_000) finish({ allow: false, message: "Engine answered badly." }, sock);
-              return;
-            }
-            let answer: ApproveAnswer | undefined;
-            try {
-              const parsed = ApproveAnswer.safeParse(JSON.parse(buf.slice(0, nl)));
-              answer = parsed.success && parsed.data.id === id ? parsed.data : undefined;
-            } catch {
-              answer = undefined;
-            }
-            finish(answer ? { allow: answer.allow, ...(answer.message ? { message: answer.message } : {}) } : { allow: false, message: "Engine answered badly." }, sock);
-          },
-          close() {
-            finish({ allow: false, message: "Engine went away before the user answered." });
-          },
-          error() {
-            finish({ allow: false, message: "Engine could not be reached." });
-          },
+      connectUnix(socketPath, {
+        open(sock) {
+          sock.write(JSON.stringify(request) + "\n");
+        },
+        data(sock, chunk) {
+          buf += chunk.toString();
+          const nl = buf.indexOf("\n");
+          if (nl < 0) {
+            if (buf.length > 10_000) finish({ allow: false, message: "Engine answered badly." }, sock);
+            return;
+          }
+          let answer: ApproveAnswer | undefined;
+          try {
+            const parsed = ApproveAnswer.safeParse(JSON.parse(buf.slice(0, nl)));
+            answer = parsed.success && parsed.data.id === id ? parsed.data : undefined;
+          } catch {
+            answer = undefined;
+          }
+          finish(answer ? { allow: answer.allow, ...(answer.message ? { message: answer.message } : {}) } : { allow: false, message: "Engine answered badly." }, sock);
+        },
+        close() {
+          finish({ allow: false, message: "Engine went away before the user answered." });
+        },
+        error() {
+          finish({ allow: false, message: "Engine could not be reached." });
         },
       }).catch(() => finish({ allow: false, message: "Engine could not be reached." }));
     });
@@ -193,20 +191,8 @@ export function runApproveServer(env: Record<string, string | undefined> = Bun.e
   const secret = env[APPROVE_SECRET_ENV];
   const ask: AskDaemon =
     socketPath && secret ? socketAsk(socketPath, secret) : () => Promise.resolve({ allow: false, message: "Engine approvals are not set up." });
-  const server = new ApproveServer((l) => process.stdout.write(l), ask);
-  let buf = "";
-  process.stdin.setEncoding("utf8");
-  process.stdin.on("data", (chunk: string) => {
-    buf += chunk;
-    let nl: number;
-    while ((nl = buf.indexOf("\n")) >= 0) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (line) server.handleLine(line);
-    }
-    if (buf.length > 1_000_000) buf = "";
-  });
-  process.stdin.on("end", () => process.exit(0));
+  const server = new ApproveServer((l) => writeStdout(l), ask);
+  serveStdioLines((line) => server.handleLine(line), { maxPending: 1_000_000, capCheck: "after-split" });
 }
 
 if (import.meta.main) runApproveServer();

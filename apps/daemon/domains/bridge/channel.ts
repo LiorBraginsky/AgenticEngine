@@ -19,10 +19,9 @@
  * Hand-rolled newline-delimited JSON-RPC (same approach as connectors/examples): no SDK dependency.
  * Privacy: nothing the user said or Claude spoke is logged; stderr gets lifecycle lines only.
  */
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { resolveDataDir } from "@agentic/kernel";
+import { readText, resolveDataDir, serveStdioLines, writeStdout } from "@agentic/kernel";
 import { parseDaemonPort } from "../../src/lifecycle.js";
 import { BRIDGE_REPLACED_CODE } from "./claude-code-bridge.js";
 import { BRIDGE_WS_PATH, MAX_BRIDGE_TEXT, parseBridgeServerMessage } from "./wire.js";
@@ -271,7 +270,7 @@ function defaultSocket(url: string, token: string): ChannelSocket {
 export function daemonEndpoint(env: Record<string, string | undefined> = Bun.env): { url: string; token: string } {
   const port = parseDaemonPort(env.AGENTIC_DAEMON_PORT) ?? 7777;
   const dataDir = env.AGENTIC_DATA_DIR ?? resolveDataDir();
-  const token = readFileSync(join(dataDir, "auth-token"), "utf8").trim();
+  const token = readText(join(dataDir, "auth-token")).trim();
   return { url: `ws://127.0.0.1:${port}${BRIDGE_WS_PATH}`, token };
 }
 
@@ -284,21 +283,7 @@ if (import.meta.main) {
     log(`[${CHANNEL_NAME}] no Engine token found (start Engine once first); exiting`);
     process.exit(1);
   }
-  const channel = new EngineVoiceChannel({ write: (l) => process.stdout.write(l), url: endpoint.url, token: endpoint.token, log });
+  const channel = new EngineVoiceChannel({ write: (l) => writeStdout(l), url: endpoint.url, token: endpoint.token, log });
   channel.start();
-  let buf = "";
-  process.stdin.setEncoding("utf8");
-  process.stdin.on("data", (chunk: string) => {
-    buf += chunk;
-    let nl: number;
-    while ((nl = buf.indexOf("\n")) >= 0) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (line) channel.handleLine(line);
-    }
-  });
-  process.stdin.on("end", () => {
-    channel.stop();
-    process.exit(0);
-  });
+  serveStdioLines((line) => channel.handleLine(line), { beforeExit: () => channel.stop() });
 }

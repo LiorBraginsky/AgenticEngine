@@ -48,3 +48,24 @@ test("a connector tool named like a memory tool keeps its qualified name and nev
   expect(await turn.dispatch("notes__memory_forget", {})).toContain("ran memory_forget");
   expect(calls).toEqual([{ id: "notes", name: "memory_forget" }]);
 });
+
+test("the same turn with the memory tool names reserved by the caller declares the same names", async () => {
+  const turn = await ConnectorTurn.open(fakePort(COLLIDING).port, { reservedToolNames: MEMORY_TOOL_NAMES });
+  expect(turn.tools.map((t) => t.name)).toEqual([
+    "notes__memory_forget",
+    "notes__memory_remember",
+    "notes__memory_search",
+    "memory__forget",
+    "memory__remember",
+    "memory__search",
+  ]);
+});
+
+test("a reserved name a connector tool would take gets the collision suffix; the reserved name is not handled", async () => {
+  const { port, calls } = fakePort([{ connectorId: "gh", connectorName: "GitHub", tools: [tool("search"), tool("list")] }]);
+  const turn = await ConnectorTurn.open(port, { reservedToolNames: new Set(["gh__search"]) });
+  expect(turn.tools.map((t) => t.name)).toEqual(["gh__search_2", "gh__list"]);
+  expect(turn.handles("gh__search")).toBe(false);
+  expect(await turn.dispatch("gh__search_2", {})).toContain("ran search");
+  expect(calls).toEqual([{ id: "gh", name: "search" }]);
+});

@@ -23,7 +23,6 @@
 import { HTTPS_ORIGIN_RE, ShowAppArgs } from "@agentic/protocol";
 import { z } from "zod";
 import type { ModelToolDef } from "../models/types.js";
-import { MEMORY_ACTION_TOOLS } from "../providers/memory-action-tools.js";
 import { CALL_TIMEOUT_MS, shortReason, withTimeout, type ConnectorCallOpts, type ConnectorTool } from "./manager.js";
 import { ENGINE_CONNECTOR_ID, qualifyToolName } from "./naming.js";
 import type { Policy } from "./types.js";
@@ -291,6 +290,11 @@ export interface ConnectorTurnOpts {
   threadId?: string;
   /** Clock seam for tests. */
   now?: () => number;
+  /**
+   * Tool names other planes own (the caller passes the memory tool names). A connector tool never
+   * takes one of them. Absent ⇒ none reserved.
+   */
+  reservedToolNames?: Iterable<string>;
 }
 
 /** The model-facing refusal once the turn's connector time is spent. */
@@ -325,11 +329,12 @@ export class ConnectorTurn {
     sets: ConnectorToolSet[],
     private readonly budget: ConnectorTurnBudget,
     private readonly threadId: string | undefined,
+    reservedToolNames: Iterable<string>,
   ) {
     this.entries = new Map();
     this.tools = [];
-    // Connector tools never take a memory tool's name (the memory plane owns those).
-    const taken = new Set<string>(Object.keys(MEMORY_ACTION_TOOLS));
+    // Connector tools never take a reserved name (e.g. the memory plane's tool names).
+    const taken = new Set<string>(reservedToolNames);
     for (const set of sets) {
       for (const tool of set.tools) {
         if (tool.policy === "off" || !tool.modelVisible) continue;
@@ -347,12 +352,13 @@ export class ConnectorTurn {
    */
   static async open(port: ConnectorToolPort, opts: ConnectorTurnOpts = {}): Promise<ConnectorTurn> {
     const budget = opts.budget ?? new ConnectorTurnBudget(opts.budgetMs ?? CONNECTOR_TURN_BUDGET_MS, opts.now ?? Date.now);
-    if (!port.hasEnabledConnectors()) return new ConnectorTurn(port, [], budget, opts.threadId);
+    const reserved = opts.reservedToolNames ?? [];
+    if (!port.hasEnabledConnectors()) return new ConnectorTurn(port, [], budget, opts.threadId, reserved);
     try {
-      return new ConnectorTurn(port, await port.listTools(), budget, opts.threadId);
+      return new ConnectorTurn(port, await port.listTools(), budget, opts.threadId, reserved);
     } catch (err: unknown) {
       console.error("[connectors] listing tools failed:", err instanceof Error ? err.message : String(err));
-      return new ConnectorTurn(port, [], budget, opts.threadId);
+      return new ConnectorTurn(port, [], budget, opts.threadId, reserved);
     }
   }
 

@@ -76,6 +76,39 @@ describe("pathOf", () => {
     // @ts-expect-error -- a parameter value is a string.
     expect(() => pathOf("memory.thread", { id: 7 })).toThrow();
   });
+
+  test('a parameter that is exactly "." or ".." throws, on every route with parameters', () => {
+    for (const route of HTTP_ROUTES) {
+      const names = paramNames(route.path);
+      if (names.length === 0) continue;
+      for (const dot of [".", ".."]) {
+        const params = Object.fromEntries(names.map((n) => [n, dot]));
+        expect(() => loosePathOf(route.id, params)).toThrow(`[route-path] ${route.id}: parameter "${names[0]}" is a dot segment`);
+      }
+    }
+    // Only the exact values: dots inside a longer value stay in one segment.
+    expect(pathOf("memory.thread", { id: "..." })).toBe("/memory/thread/...");
+    expect(pathOf("memory.thread", { id: "a.." })).toBe("/memory/thread/a..");
+  });
+
+  test("an inherited property is not a parameter", () => {
+    expect(() => loosePathOf("memory.thread", Object.create({ id: "r1" }))).toThrow('[route-path] memory.thread: parameter "id" is missing or empty');
+    expect(() => loosePathOf("connectors.catalog-add", Object.create({ entry: "github" }))).toThrow('parameter "entry" is missing or empty');
+  });
+
+  test("a lone surrogate throws a [route-path] error, not a bare URIError", () => {
+    for (const value of ["\uD800", "a\uDFFFb"]) {
+      let thrown: unknown;
+      try {
+        pathOf("memory.thread", { id: value });
+      } catch (err) {
+        thrown = err;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      expect(thrown).not.toBeInstanceOf(URIError);
+      expect((thrown as Error).message).toBe('[route-path] memory.thread: parameter "id" is not well-formed Unicode');
+    }
+  });
 });
 
 describe("routeOf / methodOf", () => {

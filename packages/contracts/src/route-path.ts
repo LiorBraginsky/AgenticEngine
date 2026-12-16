@@ -38,10 +38,22 @@ export function methodOf<I extends RouteId>(id: I): RouteOf<I>["method"] {
   return method as RouteOf<I>["method"];
 }
 
+/** Encodes one parameter value; a lone surrogate is refused with the same error style as the rest. */
+function encodeParam(routeId: string, name: string, value: string): string {
+  try {
+    return encodeURIComponent(value);
+  } catch (err) {
+    if (err instanceof URIError) throw new Error(`[route-path] ${routeId}: parameter "${name}" is not well-formed Unicode`);
+    throw err;
+  }
+}
+
 /**
  * The path of route `id`, each `:name` segment replaced by `encodeURIComponent(params[name])`.
  * The router does not decode parameters, so a handler sees the encoded value. Throws on an unknown
- * id, or on a parameter that is missing, empty or not a string.
+ * id; on a parameter that is missing (own properties only), empty or not a string; on a value that
+ * is exactly "." or ".." (URL parsing resolves it as a dot segment and the request lands on
+ * another route), whatever the route's pattern; and on a value that is not well-formed Unicode.
  */
 export function pathOf<I extends RouteId>(id: I, ...args: PathArgs<I>): string {
   const route = routeOf(id);
@@ -51,9 +63,10 @@ export function pathOf<I extends RouteId>(id: I, ...args: PathArgs<I>): string {
     .map((seg) => {
       if (!seg.startsWith(":")) return seg;
       const name = seg.slice(1);
-      const value = params[name];
+      const value = Object.hasOwn(params, name) ? params[name] : undefined;
       if (typeof value !== "string" || value === "") throw new Error(`[route-path] ${route.id}: parameter "${name}" is missing or empty`);
-      return encodeURIComponent(value);
+      if (value === "." || value === "..") throw new Error(`[route-path] ${route.id}: parameter "${name}" is a dot segment ("${value}")`);
+      return encodeParam(route.id, name, value);
     })
     .join("/");
 }

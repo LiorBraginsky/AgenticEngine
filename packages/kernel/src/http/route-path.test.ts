@@ -99,6 +99,8 @@ describe("pathOf(id) is routed to id by the real router", () => {
       for (const value of values) {
         const params = value === undefined ? undefined : Object.fromEntries(names.map((n) => [n, value]));
         const path = loosePathOf(route.id, params);
+        // An unknown path also reaches socket.main, so a route with no parameter must build exactly its table path.
+        if (names.length === 0) expect(path).toBe(route.path);
         const answer = await askRoute(route.id, path);
         expect({ id: route.id, value, answer: "route" in answer ? answer.route : "fallback" }).toEqual({ id: route.id, value, answer: route.id });
         // The router does not decode: the handler sees the encoded value, which decodes to the original.
@@ -123,52 +125,24 @@ describe("pathOf(id) is routed to id by the real router", () => {
 });
 
 /**
- * Today's behaviour, pinned, not endorsed: a parameter that is exactly "." or ".." is a dot segment.
- * encodeURIComponent leaves dots alone and URL parsing (as fetch does) resolves the segment, so
- * the request reaches another route, the surface's fallback, or the socket surface. Every other
- * sample above routes to its own id.
+ * A parameter that is exactly "." or ".." is a dot segment: encodeURIComponent leaves dots alone and
+ * URL parsing (as fetch does) resolves the segment, so the request would reach another route. pathOf
+ * refuses to build such a path, for every route with parameters, whatever its pattern.
  */
-describe("dot-segment parameters route elsewhere (found, not fixed)", () => {
-  const CASES: readonly (readonly [RouteId, string, string, string])[] = [
-    // [id, value, resolved pathname, what answers]
-    ["connectors.oauth-start", ".", "/connectors/oauth/start", "fallback"],
-    ["connectors.oauth-start", "..", "/oauth/start", "socket.main"],
-    ["connectors.check", ".", "/connectors/check", "fallback"],
-    ["connectors.check", "..", "/check", "socket.main"],
-    ["connectors.update", ".", "/connectors/", "fallback"],
-    ["connectors.update", "..", "/", "socket.main"],
-    ["connectors.remove", ".", "/connectors/", "fallback"],
-    ["connectors.remove", "..", "/", "socket.main"],
-    ["memory.thread", ".", "/memory/thread/", "fallback"],
-    ["memory.thread", "..", "/memory/", "fallback"],
-    ["rituals.run-start", ".", "/rituals/runs/start", "fallback"],
-    ["rituals.run-start", "..", "/rituals/start", "rituals.update"],
-    ["rituals.run-skip", ".", "/rituals/runs/skip", "fallback"],
-    ["rituals.run-skip", "..", "/rituals/skip", "rituals.update"],
-    ["rituals.delete", ".", "/rituals/delete", "rituals.update"],
-    ["rituals.delete", "..", "/delete", "socket.main"],
-    ["rituals.update", ".", "/rituals/", "rituals.create"],
-    ["rituals.update", "..", "/", "socket.main"],
-    ["commitments.delete", ".", "/commitments/delete", "commitments.update"],
-    ["commitments.delete", "..", "/delete", "socket.main"],
-    ["commitments.update", ".", "/commitments/", "fallback"],
-    ["commitments.update", "..", "/", "socket.main"],
-  ];
-
-  test("every route whose pattern admits a dot segment is listed", () => {
-    const admits = HTTP_ROUTES.filter((r) => {
-      const patterns: Readonly<Record<string, string>> = "params" in r ? r.params : {};
-      return paramNames(r.path).some((n) => new RegExp(`^(?:${patterns[n] ?? "[^/]+"})$`).test(".."));
-    }).map((r) => r.id);
-    expect([...new Set(CASES.map(([id]) => id))].sort()).toEqual([...admits].sort());
+describe("dot-segment parameters", () => {
+  test("why: a raw dot-segment URL is resolved by URL parsing and answered by another route", async () => {
+    const answer = await ask("POST", "/rituals/./delete");
+    expect(answer.pathname).toBe("/rituals/delete");
+    expect("route" in answer ? answer.route : "fallback").toBe("rituals.update");
   });
 
-  for (const [id, value, pathname, answeredBy] of CASES) {
-    test(`${id} with "${value}" → ${pathname} → ${answeredBy}`, async () => {
-      const params = Object.fromEntries(paramNames(routeOf(id).path).map((n) => [n, value]));
-      const answer = await askRoute(id, loosePathOf(id, params));
-      expect(answer.pathname).toBe(pathname);
-      expect("route" in answer ? answer.route : "fallback").toBe(answeredBy);
-    });
+  for (const route of HTTP_ROUTES.filter((r) => paramNames(r.path).length > 0)) {
+    for (const value of [".", ".."]) {
+      test(`pathOf(${route.id}) refuses "${value}"`, () => {
+        const params = Object.fromEntries(paramNames(route.path).map((n) => [n, value]));
+        expect(() => loosePathOf(route.id, params)).toThrow(`[route-path] ${route.id}: parameter`);
+        expect(() => loosePathOf(route.id, params)).toThrow("is a dot segment");
+      });
+    }
   }
 });

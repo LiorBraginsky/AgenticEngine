@@ -152,6 +152,20 @@ describe("baselineGrowth, a rule new in this change", () => {
     expect(baselineGrowth(withoutR11(), next, new Set(["R11"]))).toEqual([expect.stringContaining("R1 has 3 entries, 2 on the base branch")]);
   });
 
+  test("a new rule's first section fails beside a section that lost entries", () => {
+    const next = fixture();
+    const moved = next.R1;
+    next.R1 = [];
+    next.R11 = [...moved, "d/a/x.ts -> d/b/y.ts"];
+    expect(baselineGrowth(withoutR11(), next, new Set(["R11"]))).toEqual([expect.stringContaining("R1 has 0 entries, 2 on the base branch, in a change that also adds R11")]);
+  });
+
+  test("an empty new section does not stop other sections from shrinking", () => {
+    const next = fixture();
+    next.R1 = [];
+    expect(baselineGrowth(withoutR11(), next, new Set(["R11"]))).toEqual([]);
+  });
+
   test("the rule ids are read from the text of rules.ts", () => {
     const text = readFileSync(posix.join(import.meta.dir, "rules.ts"), "utf8");
     expect([...ruleIdsIn(text)].sort()).toEqual(Object.keys(RULE_NAMES).sort());

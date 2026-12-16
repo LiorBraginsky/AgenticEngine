@@ -307,6 +307,24 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         };
       };
 
+      // voice continuation gate (AdvanceHooks.turnKept): asked once, before the first effect.
+      let keptOnce: Promise<boolean> | undefined;
+      const kept = (): Promise<boolean> =>
+        (keptOnce ??= hooks?.turnKept ? hooks.turnKept().catch(() => true) : Promise.resolve(true));
+      // The user went on talking: this half of the turn ends with no effect and stores nothing
+      // (the merged turn carries the user's words). "cancelled" shows no card.
+      const takenBack = (): ProviderResult => {
+        connectorTurn?.abandon();
+        return {
+          ok: true,
+          nextState: { phase: "done", session_id, messages: priorMessages },
+          outbound: withoutEarlyAck([
+            { type: "session_ack", session_id, client_session_id },
+            { type: "session_end", session_id, reason: "cancelled" },
+          ]),
+          modelCalls,
+        };
+      };
       const useMemory = port !== undefined;
       const includeSearch = useMemory && (port?.canSearch ?? false); // spec §3.6 D6d
       // Remembered facts go to the system prompt as one numbered section, not as fake user
@@ -332,6 +350,9 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       // model as a delimited block in front of THIS turn's user message (never the system
       // prompt), with any connector or error text wrapped as UNTRUSTED DATA.
       const gate = connectorPort?.approvals;
+      // A spoken yes/no would run (or drop) the approval now: a half the user goes on with must not.
+      const answersCard = hooks?.threadId !== undefined && gate?.pending.forThread(hooks.threadId).some((ap) => ap.cardShownAt !== undefined);
+      if (answersCard && !(await kept())) return takenBack();
       const spoken =
         gate && connectorBudget
           ? await resolveSpokenApproval(gate, hooks?.threadId, inbound.text ?? "", connectorBudget.remaining())
@@ -389,24 +410,6 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       // review FIX 4: tool-capable turns get a larger budget (1024 vs 512) because
       // tool-call JSON shares it with the reply text.
       const tapText = hooks?.onReplyText;
-      // voice continuation gate (AdvanceHooks.turnKept): asked once, before the first effect.
-      let keptOnce: Promise<boolean> | undefined;
-      const kept = (): Promise<boolean> =>
-        (keptOnce ??= hooks?.turnKept ? hooks.turnKept().catch(() => true) : Promise.resolve(true));
-      // The user went on talking: this half of the turn ends with no effect and stores nothing
-      // (the merged turn carries the user's words). "cancelled" shows no card.
-      const takenBack = (): ProviderResult => {
-        connectorTurn?.abandon();
-        return {
-          ok: true,
-          nextState: { phase: "done", session_id, messages: priorMessages },
-          outbound: withoutEarlyAck([
-            { type: "session_ack", session_id, client_session_id },
-            { type: "session_end", session_id, reason: "cancelled" },
-          ]),
-          modelCalls,
-        };
-      };
       try {
         for (;;) {
           modelCalls++;

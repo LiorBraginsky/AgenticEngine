@@ -12,7 +12,7 @@
  * Self-contained: Settings mounts it at the top ("Quick setup"); the widget's onboarding ends
  * by opening Settings focused on it. DOM via createElement + textContent only.
  */
-import { loadSettings, storeKey, updateSettings, type SettingsApiDeps } from "./api.js";
+import { clientOf, loadSettings, storeKey, timeoutOf, updateSettings, type SettingsApiDeps } from "./api.js";
 import { h } from "./dom.js";
 import { icon } from "../ui/ds.js";
 import type { EngineSettings, ProviderEntry, SettingsView } from "./types.js";
@@ -90,32 +90,27 @@ type Screen =
   | { kind: "error"; text: string };
 
 async function fetchLocalModels(api: SettingsApiDeps): Promise<LocalModels> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), api.timeoutMs ?? 5000);
-  try {
-    const res = await api.fetchFn(`${api.baseUrl}/settings/local-models?endpoint=${encodeURIComponent(LOCAL_ENDPOINT)}`, {
-      method: "GET",
-      headers: { Authorization: `Bearer ${api.token}` },
-      signal: ctrl.signal,
-    });
-    if (!res.ok) return { reachable: false, reason: res.status === 401 ? "unauthorized" : "engine" };
-    const body = (await res.json()) as unknown;
-    if (typeof body === "object" && body !== null) {
-      const o = body as Record<string, unknown>;
-      if (o["reachable"] === true && Array.isArray(o["models"])) {
-        const all = o["models"].filter((m): m is string => typeof m === "string");
-        // Only ids the engine accepts in a model ref (MODEL_ID in the daemon's models/config.ts).
-        const models = all.filter((m) => USABLE_MODEL_ID.test(m));
-        return { reachable: true, models, skipped: all.length - models.length };
-      }
-      if (o["reachable"] === false) return { reachable: false, reason: typeof o["reason"] === "string" ? o["reason"] : "unreachable" };
+  // The timer covers the body read too; a non-2xx reply is not read.
+  const sent = await clientOf(api).send(
+    "settings.local-models",
+    { query: { endpoint: LOCAL_ENDPOINT } },
+    { ...timeoutOf(api), read: (res): Promise<unknown> => (res.ok ? res.json() : Promise.resolve(undefined)) },
+  );
+  if (sent.kind !== "response" && sent.kind !== "unreadable") return { reachable: false, reason: "engine" };
+  if (!sent.ok) return { reachable: false, reason: sent.status === 401 ? "unauthorized" : "engine" };
+  if (sent.kind === "unreadable") return { reachable: false, reason: "engine" };
+  const body = sent.value;
+  if (typeof body === "object" && body !== null) {
+    const o = body as Record<string, unknown>;
+    if (o["reachable"] === true && Array.isArray(o["models"])) {
+      const all = o["models"].filter((m): m is string => typeof m === "string");
+      // Only ids the engine accepts in a model ref (MODEL_ID in the daemon's models/config.ts).
+      const models = all.filter((m) => USABLE_MODEL_ID.test(m));
+      return { reachable: true, models, skipped: all.length - models.length };
     }
-    return { reachable: false, reason: "engine" };
-  } catch {
-    return { reachable: false, reason: "engine" };
-  } finally {
-    clearTimeout(timer);
+    if (o["reachable"] === false) return { reachable: false, reason: typeof o["reason"] === "string" ? o["reason"] : "unreachable" };
   }
+  return { reachable: false, reason: "engine" };
 }
 
 /** The roles a choice sets. Local: one model for all roles. Vendors: their first suggestion. */

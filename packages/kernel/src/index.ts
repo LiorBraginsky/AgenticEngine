@@ -2,6 +2,7 @@
 export { TokenStore } from "./auth/token-store.js";
 export { ALLOWED_ORIGINS, isOriginAllowed } from "./http/origin.js";
 export { MAX_REPLY_BYTES, readCapped, type FetchFn } from "./http/read-capped.js";
+export { LOOPBACK_HOST, serve, type LoopbackServeOptions } from "./http/serve.js";
 export {
   CALLER_GUARDED_HOST,
   createRouter,
@@ -39,3 +40,4 @@ export {
 export type { TimedEntry, TraceEntry, TraceSink } from "./log/trace-types.js";
 export { TurnTrace } from "./log/turn-trace.js";
 export { resolveDataDir } from "./platform/data-dir.js";
+export { openDb, type Database, type DbOptions, type Statement } from "./platform/db.js";

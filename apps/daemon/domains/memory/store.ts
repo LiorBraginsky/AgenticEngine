@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import { type Database, openDb } from "@agentic/kernel";
 import { mkdirSync, appendFileSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { SCHEMA_DDL, REDACTION_MARKER } from "./schema.js";
@@ -208,8 +208,7 @@ export class MemoryStore {
     mkdirSync(opts.dataDir, { recursive: true });
     this.threadsDir = join(opts.dataDir, "threads");
     mkdirSync(this.threadsDir, { recursive: true });
-    this.db = new Database(join(opts.dataDir, "memory.sqlite"));
-    this.db.exec("PRAGMA journal_mode = WAL;");
+    this.db = openDb(join(opts.dataDir, "memory.sqlite"));
     this.db.exec(SCHEMA_DDL);
     this.ensureForgottenFactsCanonicalColumn(); // hybrid-retrieval R2 [grill #5]: always-run guarded add for existing stores
   }

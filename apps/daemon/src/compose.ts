@@ -1,5 +1,5 @@
 import { defaultSignalSource, proactiveRoutes, Proactivity, type ProactivityPort, type SignalSource, speakFirstVoice } from "../domains/proactivity/index.js";
-import { createRouter, TokenStore, Upgrade } from "@agentic/kernel";
+import { createRouter, LOOPBACK_HOST, serve, TokenStore, Upgrade } from "@agentic/kernel";
 import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort } from "../domains/providers/index.js";
 import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
@@ -26,7 +26,7 @@ export function requestFailed(err: unknown): Response {
   return new Response("internal error", { status: 500 });
 }
 
-export const DAEMON_HOST = "127.0.0.1"; // loopback only (ADR-0003 p.3)
+export const DAEMON_HOST = LOOPBACK_HOST; // loopback only (ADR-0003 p.3); the kernel's serve() fixes it
 export const DAEMON_PORT = 7777;
 
 export { resolveDataDir } from "@agentic/kernel";
@@ -364,8 +364,7 @@ export function startDaemon(
     tokenStore,
   );
 
-  const server = Bun.serve<SocketData>({
-    hostname: DAEMON_HOST,
+  const server = serve<SocketData>({
     port,
     // Bun drops an HTTP request idle for longer than its default 10 s; the slow /connectors routes
     // (apps/call up to 45 s, check 20 s, oauth/start 15 s) must outlive their own deadlines.

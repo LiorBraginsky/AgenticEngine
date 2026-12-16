@@ -7,7 +7,7 @@
  *    ask at once), then the cross-process lock, then the record is READ AGAIN under the lock
  *    (another process may have rotated it), refreshed if still stale, WRITTEN to the Keychain,
  *    and only then used. A failed write ends the turn: the old refresh token is already spent.
- *  - Fencing: if another process took the lock over (see file-lock.ts), stop before the
+ *  - Fencing: if another process took the lock over (see the kernel's file-lock.ts), stop before the
  *    refresh request and before the write. Right before the write the record is read once more
  *    and written only if it still holds the refresh token we spent (compare-and-swap), so a
  *    newer sign-in is never overwritten.
@@ -17,11 +17,10 @@
  * it to the user as is).
  */
 import type { ChatGPTAccessToken } from "../adapters/chatgpt.js";
-import { acquireLock, type Lock } from "./file-lock.js";
 import { KEYCHAIN_NOT_READABLE, type KeychainItem } from "./oauth-item-store.js";
 import { accessIsFresh, decodeRecord, encodeRecord, type ChatGPTRecord } from "./record.js";
 import { postTokenGrant, refreshGrant, type TokenResult } from "./token-endpoint.js";
-import { registerSecret } from "@agentic/kernel";
+import { acquireLock, registerSecret, type Lock } from "@agentic/kernel";
 
 const NOT_SIGNED_IN = "not signed in to ChatGPT; run chatgpt-sign-in";
 const UNREADABLE = "ChatGPT sign-in could not be read from the Keychain";

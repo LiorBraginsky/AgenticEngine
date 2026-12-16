@@ -25,7 +25,8 @@
 import type { AppPayload, Envelope, ColorPickerPrimitive, ColorSwatch } from "@agentic/protocol";
 import { decideRender, decideTextRender, decideAppRender, buildToolResult, buildToolCancel } from "./tool-call-handler.js";
 
-export const WS_URL = "ws://127.0.0.1:7777";
+/** The daemon's conversation socket, from the daemon address contract. */
+export { DAEMON_WS_URL as WS_URL } from "@agentic/contracts";
 
 /**
  * Default handshake timeout for real single-turn LLM latency.

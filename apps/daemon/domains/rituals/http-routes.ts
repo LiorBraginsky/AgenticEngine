@@ -8,8 +8,7 @@
  * POST reads its body before anything else.
  */
 import { z } from "zod";
-import { claims, createSurfaceRouter, type Handler, type HttpSurfaceBinding } from "@agentic/kernel";
-import type { TokenStore } from "../memory/token-store.js";
+import type { Handler, HttpSurfaceBinding } from "@agentic/kernel";
 import { LIMITS, RUN_ACTIVE_MS, type Commitment, type Ritual, type RitualRun, type RitualStore } from "./store.js";
 import { parseDue } from "./tools.js";
 
@@ -18,14 +17,9 @@ const CLOSED_WINDOW_MS = 24 * 60 * 60_000;
 
 export interface RitualsHttpDeps {
   store: RitualStore;
-  tokenStore: TokenStore;
   /** A prep job may have been queued or unblocked. */
   onChange?: () => void;
   now?: () => number;
-}
-
-export function isRitualsPath(pathname: string): boolean {
-  return claims("rituals", pathname);
 }
 
 async function readJson(req: Request): Promise<{ ok: true; body: unknown } | { ok: false; res: Response }> {
@@ -98,10 +92,6 @@ export function ritualsView(store: RitualStore, now: number): RitualsView {
       ? { ...started, ritualName: nameOf(started.ritualId) }
       : null;
   return { rituals, due, commitments: store.listCommitments(now - CLOSED_WINDOW_MS), active };
-}
-
-export async function handleRitualsHttp(req: Request, port: number, deps: RitualsHttpDeps): Promise<Response> {
-  return createSurfaceRouter("rituals", ritualsRoutes(deps), deps.tokenStore).handle(req, { hostPort: port });
 }
 
 const notFound = (): Response => Response.json({ error: "not_found" }, { status: 404 });

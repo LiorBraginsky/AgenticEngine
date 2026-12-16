@@ -1,6 +1,6 @@
 /**
  * Safety net S6. Every HTTP route and WebSocket path the daemon has today, read from its code
- * (packages/daemon/src/index.ts and the route files it dispatches to: connectors/http-routes.ts,
+ * (apps/daemon/src/index.ts and the route files it dispatches to: connectors/http-routes.ts,
  * memory/http-routes.ts, rituals/http-routes.ts, settings/http-routes.ts, proactivity/http.ts),
  * each asked five ways: no token, a wrong token, the right token from a foreign site (Origin),
  * the right token from the overlay's Origin, the right token with no Origin (a local program, as

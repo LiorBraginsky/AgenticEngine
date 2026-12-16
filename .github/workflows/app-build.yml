@@ -11,7 +11,7 @@ on:
     branches: [main]
     paths:
       - "apps/overlay/**"
-      - "packages/daemon/**"
+      - "apps/daemon/**"
       - "packages/protocol/**"
       - "package.json"
       - "bun.lock"
@@ -19,8 +19,8 @@ on:
   pull_request:
     paths:
       - "apps/overlay/src-tauri/**"
-      - "packages/daemon/scripts/build-sidecar*.ts"
-      - "packages/daemon/src/lifecycle.ts"
+      - "apps/daemon/scripts/build-sidecar*.ts"
+      - "apps/daemon/src/lifecycle.ts"
       - "apps/overlay/package.json"
       - "package.json"
       - ".github/workflows/app-build.yml"

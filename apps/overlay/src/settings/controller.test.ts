@@ -233,9 +233,9 @@ test("presence offers only Orb and Voice only: no character picker (characters r
 test("a missing key shows its keychain-set command with Copy; a present key does not", async () => {
   const { root: r, copied } = await loaded();
   const google = q<HTMLElement>(r, '[data-key="GOOGLE_API_KEY"]');
-  expect(google.querySelector("code")?.textContent).toBe("bun run --cwd packages/daemon keychain-set google");
+  expect(google.querySelector("code")?.textContent).toBe("bun run --cwd apps/daemon keychain-set google");
   google.querySelector("button")!.click();
-  expect(copied).toEqual(["bun run --cwd packages/daemon keychain-set google"]);
+  expect(copied).toEqual(["bun run --cwd apps/daemon keychain-set google"]);
   expect(q<HTMLElement>(r, '[data-key="ANTHROPIC_API_KEY"]').querySelector("code")).toBeNull();
 });
 

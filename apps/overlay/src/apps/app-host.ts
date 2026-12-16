@@ -28,7 +28,7 @@ export const APP_SANDBOX = "allow-scripts";
 export const APP_FRAME_INITIAL_HEIGHT = 160;
 /**
  * The Engine's own first-party cards (the approval card, ADR-0022 §5). The id is reserved in the
- * daemon (packages/daemon/src/connectors/naming.ts), so no connector can claim it. Its constant
+ * daemon (apps/daemon/domains/connectors/naming.ts), so no connector can claim it. Its constant
  * HTML paints its own colours for both themes, so it sits on the card's glass with no white frame.
  * Third-party apps keep the opaque white frame: they are styled for their own theme, and an
  * unstyled document on a transparent frame would draw black text on dark glass.

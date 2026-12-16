@@ -22,7 +22,7 @@ import { ALLOWED_ORIGIN, expectSnapshot, Installation, localModelSettings, REPO_
 import { ScriptedModel, type SeenTool } from "./scripted-model.js";
 
 /** A real stdio MCP server (the daemon's own test fixture) run by `bun`: a connector with a process. */
-const STDIO_SERVER = join(REPO_ROOT, "packages/daemon/src/connectors/fixtures/stdio-fixture-server.ts");
+const STDIO_SERVER = join(REPO_ROOT, "apps/daemon/domains/connectors/fixtures/stdio-fixture-server.ts");
 const CONNECTOR_TOOLS = ["get_weather", "delete_file", "show_dashboard", "big_output"];
 /**
  * The tools each feature offers the model, by the names the model sees. Voice has none of its

@@ -108,7 +108,7 @@ if [ "$APP" = 1 ]; then
       fail "no .app with Contents/MacOS/agentic-daemon under apps/overlay/src-tauri/target/release/bundle/macos"
     fi
   else
-    step "build:sidecar (compiled daemon)" bun run --cwd packages/daemon build:sidecar
+    step "build:sidecar (compiled daemon)" bun run --cwd apps/daemon build:sidecar
     SIDECAR="$(ls "$REPO"/apps/overlay/src-tauri/target/sidecar/agentic-daemon-* 2>/dev/null | head -1)"
   fi
 fi

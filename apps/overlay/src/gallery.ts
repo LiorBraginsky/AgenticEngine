@@ -27,9 +27,9 @@ import { applyTheme } from "./ui/ds.js";
 import { isDarkTheme } from "./widgets/card-chrome.js";
 import type { AppPayload } from "@agentic/protocol";
 // Dev page only: the approval card exactly as the daemon builds it (constant HTML + fake input).
-import { approvalCardApp } from "../../../packages/daemon/src/connectors/approval-card.js";
-import { VOICE_HELPERS, VOICE_MODELS } from "../../../packages/daemon/src/settings/catalog.js";
-import { PendingApprovals } from "../../../packages/daemon/src/connectors/approvals.js";
+import { approvalCardApp } from "../../daemon/domains/connectors/approval-card.js";
+import { VOICE_HELPERS, VOICE_MODELS } from "../../daemon/domains/settings/catalog.js";
+import { PendingApprovals } from "../../daemon/domains/connectors/approvals.js";
 
 const params = new URLSearchParams(location.search);
 const root = document.getElementById("gallery-root");

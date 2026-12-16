@@ -10,9 +10,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { ConnectionManager } from "./connection-manager.js";
 import type { WebSocketLike } from "./types.js";
-import { TokenStore } from "../../../../packages/daemon/src/memory/token-store.js";
-import { createLlmAgentProvider } from "../../../../packages/daemon/src/providers/llm-agent-provider.js";
-import type { ModelClient } from "../../../../packages/daemon/src/models/types.js";
+import { TokenStore } from "../../../daemon/domains/memory/token-store.js";
+import { createLlmAgentProvider } from "../../../daemon/domains/providers/llm-agent-provider.js";
+import type { ModelClient } from "../../../daemon/domains/models/types.js";
 
 function realFactory(url: string, token: string, onOpen: () => void): WebSocketLike {
   const s = new WebSocket(url, { headers: { Origin: "tauri://localhost" }, protocols: [token] });
@@ -52,7 +52,7 @@ test("real daemon acks before the model answers; the overlay then runs on the tu
       yield { type: "done", stopReason: "end", usage };
     },
   };
-  const { startDaemon } = await import("../../../../packages/daemon/src/index.js");
+  const { startDaemon } = await import("../../../daemon/src/index.js");
   const daemon = startDaemon(0, createLlmAgentProvider({ id: "llm", model }));
   stops.push(() => daemon.stop(true));
   const token = new TokenStore(dataDir).token();

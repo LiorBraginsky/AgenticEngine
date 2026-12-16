@@ -38,7 +38,7 @@ export interface Layout {
 }
 
 export const layout: Layout = {
-  daemonRoot: "packages/daemon/src",
+  daemonRoot: "apps/daemon/domains",
   domains: [
     "bridge",
     "connectors",
@@ -55,7 +55,7 @@ export const layout: Layout = {
   ],
   nonDomains: [],
   overlayApp: "apps/overlay",
-  daemonPackage: "packages/daemon",
+  daemonPackage: "apps/daemon",
   contracts: ["packages/protocol", "packages/voice-wire"],
   sourceRoots: ["packages", "apps", "scripts", "test-setup"],
   scanRootFiles: true,

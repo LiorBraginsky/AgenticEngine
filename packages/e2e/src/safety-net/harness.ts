@@ -3,7 +3,7 @@
  *
  * An Installation is a throwaway HOME with an Engine data dir in it, as a user's Mac has one:
  * settings.json, connectors.json, Keychain items (in the fake store, see keychain-seed.ts). On it
- * runs the REAL daemon as its own process (`bun packages/daemon/src/index.ts`, as the app starts
+ * runs the REAL daemon as its own process (`bun apps/daemon/src/index.ts`, as the app starts
  * it), with the voice worker in its deterministic `--fake` mode and the scripted model
  * (scripted-model.ts) on loopback. "After a restart" is stop() then start() on the same data dir.
  *
@@ -23,7 +23,7 @@ import { parseServerMessage, type ServerMessage } from "../../../voice-wire/src/
 import type { SeedItem } from "./keychain-seed.js";
 
 export const REPO_ROOT = resolve(import.meta.dir, "../../../..");
-const DAEMON_ENTRY = join(REPO_ROOT, "packages/daemon/src/index.ts");
+const DAEMON_ENTRY = join(REPO_ROOT, "apps/daemon/src/index.ts");
 const FAKE_WORKER = join(REPO_ROOT, "packages/voice-worker/voice_worker.py");
 const SEED_PRELOAD = join(import.meta.dir, "keychain-seed.ts");
 const SNAPSHOT_DIR = join(import.meta.dir, "snapshots-temp");

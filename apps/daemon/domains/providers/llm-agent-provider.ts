@@ -30,7 +30,7 @@ import type {
   MemoryActionResult,
 } from "../memory/memory-action-port.js";
 import { MEMORY_ACTIONS_MAX_PER_TURN, MEMORY_SEARCH_MAX_PER_TURN } from "../memory/memory-action-port.js";
-import { buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
+import { MEMORY_ACTION_TOOLS, buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
 import { memDebug, previewStr } from "../memory/debug-log.js";
 import { complete } from "../models/complete.js";
 import {
@@ -361,6 +361,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       // Phase 3a D3: the connector plane (never throws; no enabled connector ⇒ no tools).
       connectorTurn = connectorPort
         ? await ConnectorTurn.open(connectorPort, {
+            reservedToolNames: Object.keys(MEMORY_ACTION_TOOLS),
             ...(connectorBudget ? { budget: connectorBudget } : {}),
             ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
           })

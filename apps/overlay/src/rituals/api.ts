@@ -40,11 +40,12 @@ export function createRitualsApi(deps: RitualsApiDeps): RitualsApi {
     }
   };
   return {
-    // view() stays a hand-written GET: it leaves `method` out, which overlay-requests.test.ts pins.
     async view() {
-      const res = await deps.fetchFn(`${deps.baseUrl}/rituals`, { headers: { authorization: `Bearer ${deps.token()}`, "content-type": "application/json" } });
-      if (!res.ok) throw new Error(`rituals: HTTP ${res.status}`);
-      return RitualsViewSchema.parse(await res.json());
+      // No answer: an Error (the fetch's own error object does not come through the client).
+      const sent = await client.send("rituals.view", undefined, { headers: { "content-type": "application/json" } });
+      if (sent.kind !== "response") throw new Error("rituals: unreachable");
+      if (!sent.ok) throw new Error(`rituals: HTTP ${sent.status}`);
+      return RitualsViewSchema.parse(await sent.response.json());
     },
     async start(runId, threadId) {
       try {

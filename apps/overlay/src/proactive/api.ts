@@ -5,7 +5,7 @@
  */
 import type { CardEvent, Outbox, ProactiveStatus } from "@agentic/contracts";
 import { parseReply } from "@agentic/daemon-client";
-import { call, clientOf, reached, timeoutOf, type SettingsApiDeps } from "../settings/api.js";
+import { clientOf, reached, timeoutOf, type SettingsApiDeps } from "../settings/api.js";
 
 // The wire schemas live in @agentic/contracts (ROUTE_IO).
 export { CHECK_STATES, OutboxItem, ProactiveAction, ProactiveStatus } from "@agentic/contracts";
@@ -24,14 +24,10 @@ async function json<T>(res: Response | null, id: "proactive.list" | "proactive.s
   }
 }
 
-// fetchOutbox and fetchProactiveStatus still use `call`: today they send no `method` (fetch's
-// default GET) and overlay-requests.test.ts pins that; `send` always names the method.
-
 /** New items after the cursor; null when the daemon is unreachable or answers oddly. */
 export async function fetchOutbox(deps: ProactiveApiDeps, cursor: { epoch: string | null; after: number }): Promise<Outbox | null> {
-  const q = new URLSearchParams({ after: String(cursor.after) });
-  if (cursor.epoch !== null) q.set("epoch", cursor.epoch);
-  return json<Outbox>(await call(deps, {}, `/proactive?${q.toString()}`), "proactive.list");
+  const query = { after: String(cursor.after), ...(cursor.epoch !== null ? { epoch: cursor.epoch } : {}) };
+  return json<Outbox>(reached(await clientOf(deps).send("proactive.list", { query }, timeoutOf(deps))), "proactive.list");
 }
 
 export type CardEventResult = "ok" | "voice_off" | "busy" | "say_off" | "failed";
@@ -51,7 +47,7 @@ export async function postCardEvent(deps: ProactiveApiDeps, id: string, event: C
 }
 
 export async function fetchProactiveStatus(deps: ProactiveApiDeps): Promise<ProactiveStatus | null> {
-  return json<ProactiveStatus>(await call(deps, {}, "/proactive/status"), "proactive.status");
+  return json<ProactiveStatus>(reached(await clientOf(deps).send("proactive.status", undefined, timeoutOf(deps))), "proactive.status");
 }
 
 export async function unmuteToday(deps: ProactiveApiDeps): Promise<boolean> {

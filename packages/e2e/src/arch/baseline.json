@@ -337,7 +337,7 @@
       "apps/daemon/scripts/small-model-eval.ts",
       "apps/daemon/scripts/smart-distiller-probe.ts",
       "apps/daemon/scripts/thread-forget-probe.ts",
-      "apps/daemon/src/index.ts",
+      "apps/daemon/src/compose.ts",
       "apps/daemon/src/lifecycle.ts",
       "apps/daemon/src/log-guard.ts",
       "packages/e2e/src/harness.ts",
@@ -379,8 +379,8 @@
       "apps/daemon/scripts/keychain-set.ts",
       "apps/daemon/scripts/small-model-eval.ts",
       "apps/daemon/scripts/test-client.ts",
+      "apps/daemon/src/compose.ts",
       "apps/daemon/src/data-dir.ts",
-      "apps/daemon/src/index.ts",
       "packages/e2e/src/harness.ts",
       "packages/e2e/src/live/audio.ts",
       "packages/e2e/src/live/run.ts",
@@ -401,7 +401,6 @@
     "apps/daemon/domains/voice/turn-taker.ts": 721,
     "apps/daemon/domains/voice/voice-session.ts": 749,
     "apps/daemon/scripts/memory-demo-harness.ts": 1503,
-    "apps/daemon/src/index.ts": 856,
     "apps/overlay/src/connectors/panel.ts": 617,
     "apps/overlay/src/main.ts": 1086,
     "apps/overlay/src/widget.ts": 634
@@ -434,7 +433,7 @@
     }
   },
   "R7": {
-    "rootTsconfig": 412,
+    "rootTsconfig": 440,
     "overlayTsconfig": 102,
     "tests": 276
   },

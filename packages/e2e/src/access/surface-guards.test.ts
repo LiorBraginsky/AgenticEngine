@@ -6,7 +6,7 @@
  * loopback one is refused (also one that only looks like it), and so is one with the right token
  * from a foreign Origin or one that only looks like an allowed Origin; the allowed Origins pass and
  * are reflected. The CORS preflight needs no token and lists the methods the table has for the
- * prefix. Per socket path: an upgrade with the right token and an Origin it must not have is
+ * prefix, and its allowed methods and headers are pinned exactly. Per socket path: an upgrade with the right token and an Origin it must not have is
  * refused, a look-alike Origin too, and the main and voice sockets open from each allowed Origin.
  * An unknown path and a path with dot segments, with the right token, are answered by a gate or
  * a fallback, never by a route's handler.
@@ -30,6 +30,15 @@ const ORIGIN_REFUSAL: Record<string, string> = {
   "/settings": "403 Forbidden origin",
 };
 const SOCKET_ORIGIN_REFUSAL = "403 Forbidden origin";
+/** Per HTTP prefix of the table: the preflight's allowed methods and headers, exactly as answered. */
+const PREFLIGHT: Record<string, { methods: string; headers: string }> = {
+  "/commitments": { methods: "GET, POST, OPTIONS", headers: "authorization, content-type" },
+  "/connectors": { methods: "GET, POST, PATCH, DELETE, OPTIONS", headers: "authorization, content-type" },
+  "/memory": { methods: "GET, POST, OPTIONS", headers: "authorization, content-type" },
+  "/proactive": { methods: "GET, POST, OPTIONS", headers: "authorization, content-type" },
+  "/rituals": { methods: "GET, POST, OPTIONS", headers: "authorization, content-type" },
+  "/settings": { methods: "GET, PUT, POST, OPTIONS", headers: "authorization, content-type, if-match" },
+};
 /** The Origins the overlay is served from: exactly these pass the Origin gate. */
 const ALLOWED_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "http://localhost:1420"];
 /** Origins that look like an allowed one and are not (the empty one is a header with no value). */
@@ -176,6 +185,7 @@ function ask(r: Route, host: string): Promise<string> {
 describe("the Host guard and the Origin gate, per HTTP prefix of the route table", () => {
   test("the table's HTTP prefixes are the ones listed here", () => {
     expect(probes.map((r) => prefixOf(r.path))).toEqual(Object.keys(ORIGIN_REFUSAL).sort());
+    expect(Object.keys(PREFLIGHT).sort()).toEqual(Object.keys(ORIGIN_REFUSAL).sort());
   });
 
   for (const r of probes) {
@@ -209,11 +219,13 @@ describe("the Host guard and the Origin gate, per HTTP prefix of the route table
       }
     });
 
-    test(`${prefix}: a Host that looks like the loopback one is refused; localhost with the bound port is not`, async () => {
+    test(`${prefix}: a Host that looks like the loopback one (or is empty) is refused; localhost with the bound port is not`, async () => {
       const other = d.port === 65535 ? d.port - 1 : d.port + 1;
       for (const host of [`localhost:${other}`, `LOCALHOST:${d.port}`, `localhost.evil.example:${d.port}`, `127.0.0.1.evil.example:${d.port}`, "127.0.0.1", "localhost"]) {
         expect({ host, answer: await ask(r, host) }).toEqual({ host, answer: FORBIDDEN_HOST });
       }
+      // An empty Host never reaches a handler: the request fails before the Host guard answers.
+      expect(await ask(r, "")).toBe("500 internal error");
       const localhost = await ask(r, `localhost:${d.port}`);
       expect([401, 403].map(String)).not.toContain(localhost.split(" ")[0]);
     });
@@ -227,6 +239,7 @@ describe("the Host guard and the Origin gate, per HTTP prefix of the route table
       expect(allowHeaders).toEqual(expect.arrayContaining(prefix === "/settings" ? ["authorization", "if-match"] : ["authorization"]));
       const allowMethods = (ok.headers["access-control-allow-methods"] ?? "").split(",").map((m) => m.trim());
       expect(allowMethods).toEqual(expect.arrayContaining([...methods, "OPTIONS"]));
+      expect({ methods: ok.headers["access-control-allow-methods"], headers: ok.headers["access-control-allow-headers"] }).toEqual(PREFLIGHT[prefix]!);
 
       const foreign = await rawExchange(d.port, "OPTIONS", probePath(r), { host: `127.0.0.1:${d.port}`, origin: FOREIGN_ORIGIN });
       expect(text(foreign)).toBe(ORIGIN_REFUSAL[prefix]!);

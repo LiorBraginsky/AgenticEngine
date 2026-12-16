@@ -19,6 +19,7 @@ import {
   r8ComputedImport,
   r9TestImport,
   r10Layout,
+  r11DomainOrder,
   problems,
   summaryLine,
 } from "./rules.js";
@@ -515,5 +516,111 @@ describe("stale messages", () => {
     expect(problems(result)).toEqual([
       'R4 platform access: stale baseline entry, delete it: "x/gone.ts" in R4["fs"] of baseline.json.',
     ]);
+  });
+});
+
+describe("R4 platform access, kernel", () => {
+  const withKernel: Layout = { ...fixtureLayout, kernel: "k" };
+  const access = `import { readFileSync } from "node:fs"; export const v = process.env.HOME ?? readFileSync;`;
+  const graph = graphOf({
+    "k/src/files.ts": access,
+    "k/src/deep/spawn.ts": `export const p = Bun.spawn(["true"]);`,
+    "k/src/files.test.ts": access,
+    "d/src/a/x.ts": access,
+    "d/src/app.ts": access,
+    "c/src/x.ts": access,
+    "kx/src/near.ts": access,
+  });
+
+  test("a kernel file reaching the platform is not a violation; the same access anywhere else still is", () => {
+    const vs = r4PlatformAccess(graph, withKernel);
+    expect(keys(vs)).toEqual([
+      "fs c/src/x.ts",
+      "fs d/src/a/x.ts",
+      "fs d/src/app.ts",
+      "fs kx/src/near.ts",
+      "process c/src/x.ts",
+      "process d/src/a/x.ts",
+      "process d/src/app.ts",
+      "process kx/src/near.ts",
+    ]);
+    expect(vs[0]?.message).toContain("R4 platform access");
+    expect(vs[0]?.message).toContain("reach the platform through @agentic/kernel (k)");
+  });
+
+  test("a kernel test file is not counted, as no test file is", () => {
+    expect(keys(r4PlatformAccess(graph, withKernel)).some((k) => k.includes("k/src/files.test.ts"))).toBe(false);
+    expect(keys(r4PlatformAccess(graph)).some((k) => k.includes("k/src/files.test.ts"))).toBe(false);
+  });
+
+  test("without a kernel in the layout every non-test file counts", () => {
+    expect(keys(r4PlatformAccess(graph, fixtureLayout))).toContain("fs k/src/files.ts");
+    expect(keys(r4PlatformAccess(graph))).toContain("bun k/src/deep/spawn.ts");
+  });
+
+  test("the real layout exempts packages/kernel", () => {
+    expect(layout.kernel).toBe("packages/kernel");
+  });
+});
+
+describe("R11 domain order", () => {
+  const ordered: Layout = { ...fixtureLayout, domains: ["a", "b", "c"], domainOrder: ["a", "b", "c"] };
+  const graph = graphOf({
+    "d/src/a/index.ts": `export const a = 1;`,
+    "d/src/a/up.ts": `import { b } from "../b/index.js"; export const u = b;`,
+    "d/src/a/uptype.ts": `import type { B } from "../b/types.js"; export type U = B;`,
+    "d/src/a/updyn.ts": `const m = await import("../c/index.js"); export default m;`,
+    "d/src/a/up.test.ts": `import { c } from "../c/index.js"; export const t = c;`,
+    "d/src/a/same.ts": `import { a } from "./index.js"; export const s = a;`,
+    "d/src/b/index.ts": `import { a } from "../a/index.js"; export const b = a;`,
+    "d/src/b/types.ts": `export type B = number;`,
+    "d/src/c/index.ts": `import type { B } from "../b/types.js"; import { a } from "../a/index.js"; export const c: B = a;`,
+    "d/src/app.ts": `import { c } from "./c/index.js"; import { a } from "./a/index.js"; export const app = [a, c];`,
+  });
+
+  test("an import into a higher domain is a violation: value, type-only, dynamic, and from a test", () => {
+    const vs = r11DomainOrder(graph, ordered);
+    expect(keys(vs)).toEqual([
+      "d/src/a/up.test.ts -> d/src/c/index.ts",
+      "d/src/a/up.ts -> d/src/b/index.ts",
+      "d/src/a/updyn.ts -> d/src/c/index.ts",
+      "d/src/a/uptype.ts -> d/src/b/types.ts",
+    ]);
+    const msg = vs.find((v) => v.key === "d/src/a/up.ts -> d/src/b/index.ts")?.message ?? "";
+    expect(msg).toContain("R11 domain order");
+    expect(msg).toContain('higher domain "b"');
+    expect(msg).toContain("depend downward only");
+    expect(msg).toContain("pass it in from the composition root");
+  });
+
+  test("downward, same-domain and app-level imports are not violations", () => {
+    const flagged = keys(r11DomainOrder(graph, ordered));
+    for (const from of ["d/src/b/index.ts", "d/src/c/index.ts", "d/src/a/same.ts", "d/src/app.ts"]) {
+      expect(flagged.filter((k) => k.startsWith(`${from} `))).toEqual([]);
+    }
+  });
+
+  test("a domain missing from the order, listed or only on disk, is a violation that says to add it", () => {
+    const partial: Layout = { ...ordered, domainOrder: ["a", "b"] };
+    const onDisk = buildGraph([], packages, { tracked: ["d/src/a/x.ts", "d/src/c/y.ts", "d/src/fresh/z.ts", "d/src/fixtures/f.json", "d/src/top.ts"] });
+    const vs = r11DomainOrder(onDisk, partial);
+    expect(keys(vs)).toEqual(["unordered c", "unordered fresh"]);
+    for (const v of vs) expect(v.message).toContain("add it to the order");
+    expect(keys(r11DomainOrder(onDisk, { ...ordered, domainOrder: undefined }))).toEqual(["unordered a", "unordered b", "unordered c", "unordered fresh"]);
+  });
+
+  test("baselined violations are suppressed, a new one is not, a fixed one is stale", () => {
+    const vs = r11DomainOrder(graph, ordered);
+    const base = ["d/src/a/up.ts -> d/src/b/index.ts", "d/src/a/uptype.ts -> d/src/b/types.ts", "d/src/a/updyn.ts -> d/src/c/index.ts", "d/src/gone.ts -> d/src/b/index.ts"];
+    const result = compare("R11", vs, base);
+    expect(result.fresh.map((v) => v.key)).toEqual(["d/src/a/up.test.ts -> d/src/c/index.ts"]);
+    expect(result.stale).toEqual(["d/src/gone.ts -> d/src/b/index.ts"]);
+    expect(summaryLine(result)).toBe("R11 domain order: 4 baseline, 1 new");
+    expect(problems(result)).toContain('R11 domain order: stale baseline entry, delete it: "d/src/gone.ts -> d/src/b/index.ts" in R11 of baseline.json.');
+  });
+
+  test("the real layout orders every domain, lowest first", () => {
+    expect(layout.domainOrder).toEqual(["secrets", "models", "memory", "connectors", "settings", "providers", "voice", "bridge", "proactivity", "projects", "rituals", "evals"]);
+    expect([...(layout.domainOrder ?? [])].sort()).toEqual([...layout.domains].sort());
   });
 });

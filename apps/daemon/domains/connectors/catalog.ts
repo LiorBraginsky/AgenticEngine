@@ -19,6 +19,7 @@ import { z } from "zod";
 import { parseBaseUrl } from "../models/index.js";
 import { engineExamplesArgs } from "./examples/engine-examples-server.js";
 import { AddConnectorBody, CONNECTOR_ID_RE, ENV_NAME_RE, HEADER_NAME_RE, NON_SECRET_ENV } from "./types.js";
+import { zod3Issues } from "./zod3-compat.js";
 
 /** Names of user-filled values (placeholders and secrets): also the keys of the add body. */
 export const CATALOG_FIELD_RE = /^[A-Z][A-Z0-9_]{0,31}$/;
@@ -501,6 +502,6 @@ export function buildCatalogConnector(
           },
         };
   // The same schema POST /connectors applies, so a catalog add can never build what a manual add could not.
-  const parsed = AddConnectorBody.safeParse(body);
+  const parsed = zod3Issues(AddConnectorBody).safeParse(body);
   return parsed.success ? { ok: true, body: parsed.data } : { ok: false, message: parsed.error.issues[0]?.message ?? "invalid" };
 }

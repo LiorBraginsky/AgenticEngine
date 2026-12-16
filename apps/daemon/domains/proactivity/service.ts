@@ -11,8 +11,7 @@ import { randomUUID } from "node:crypto";
 import type { EngineSettings, SaveResult } from "../settings/index.js";
 import { CHECK_LABELS, decide, evaluate, inQuietHours, unknownSignals, type Check, type CheckId, type PolicyInput } from "./policy.js";
 import type { SignalSource } from "./signals.js";
-import { splitSentences, speakableText } from "../voice/text.js";
-import { ANNOUNCE_BUSY } from "../voice/voice-session.js";
+import { ANNOUNCE_BUSY, speakableText, splitSentences } from "../voice/index.js";
 import { ProactiveOfferSchema, type Delivery, type ProactiveAction, type ProactiveOffer, type ProactivityPort, type TriggerKind } from "./types.js";
 
 export const CUE_DELAY_MS = 1500;

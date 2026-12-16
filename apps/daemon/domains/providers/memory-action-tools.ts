@@ -15,7 +15,7 @@
  * read tool has NO durable side-effect, so the d1–d7 write guardrails do not widen.
  */
 import type { ModelToolDef } from "../models/index.js";
-import type { MemoryActionResult } from "../memory/memory-action-port.js";
+import type { MemoryActionResult } from "../memory/index.js";
 
 export type MemoryActionToolName = "memory_forget" | "memory_remember" | "memory_search";
 

@@ -21,10 +21,7 @@
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { MemoryStore } from "../domains/memory/store.js";
-import type { EmbeddingProvider } from "../domains/memory/embedding/embedding-provider.js";
-import { buildEmbeddingProvider } from "../domains/memory/embedding/embedding-provider-selector.js";
-import { EmbeddingDrain } from "../domains/memory/embedding/embedding-drain.js";
+import { buildEmbeddingProvider, EmbeddingDrain, type EmbeddingProvider, MemoryStore } from "../domains/memory/index.js";
 
 export interface BackfillReport {
   ftsInserted: number;

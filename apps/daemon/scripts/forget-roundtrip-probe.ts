@@ -38,8 +38,7 @@ console.log("");
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MemoryStore } from "../domains/memory/store.js";
-import type { DistilledFactRow } from "../domains/memory/store.js";
+import { type DistilledFactRow, MemoryStore } from "../domains/memory/index.js";
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 

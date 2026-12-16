@@ -67,8 +67,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveAnthropicKey } from "../domains/secrets/index.js";
-import { MemoryStore } from "../domains/memory/store.js";
-import { SmartDistillerProvider } from "../domains/memory/providers/smart-distiller-provider.js";
+import { MemoryStore, SmartDistillerProvider } from "../domains/memory/index.js";
 
 // ── Helper: read all fact rows (id + fact text) via rawDb ─────────────────
 // DistilledFactRow does not expose id (it's a public display type); use rawDb for id access.
@@ -134,9 +133,7 @@ try {
   const provider = new SmartDistillerProvider();
   // ^ No opts → the memory-role client (AGENTIC_MODEL_MEMORY, default Haiku 5.5) resolves the key internally
 
-  const { ConsolidationHook } = await import("../domains/memory/consolidation-hook.js");
-  const { registerDistiller } = await import("../domains/memory/distiller-registration.js");
-  const { RuleBasedScanner } = await import("../domains/memory/scanner/memory-scanner.js");
+  const { ConsolidationHook, registerDistiller, RuleBasedScanner } = await import("../domains/memory/index.js");
 
   const hook = new ConsolidationHook(store);
   registerDistiller(hook, store, provider, new RuleBasedScanner());

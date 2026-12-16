@@ -37,13 +37,8 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentProvider, ProviderSessionState, ProviderInput, ProviderResult, SessionMessage } from "../domains/providers/provider.js";
-import { SmartDistillerProvider } from "../domains/memory/providers/smart-distiller-provider.js";
+import { buildEmbeddingProvider, EmbeddingDrain, type FactOp, HybridRanker, MemoryStore, SmartDistillerProvider } from "../domains/memory/index.js";
 import { fakeAnthropicOpts, wireText, type FakeAnthropicClient } from "../domains/models/testing/fake-anthropic-fetch.js";
-import { MemoryStore } from "../domains/memory/store.js";
-import type { FactOp } from "../domains/memory/memory-provider.js";
-import { HybridRanker } from "../domains/memory/embedding/hybrid-ranker.js";
-import { EmbeddingDrain } from "../domains/memory/embedding/embedding-drain.js";
-import { buildEmbeddingProvider } from "../domains/memory/embedding/embedding-provider-selector.js";
 import { ANCHOR } from "../domains/memory/rephrase-matrix.fixture.js";
 import { resolveSuite } from "./harness-args.js";
 

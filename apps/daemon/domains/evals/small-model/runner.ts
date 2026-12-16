@@ -8,11 +8,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MemoryStore } from "../../memory/store.js";
-import { WriteGate } from "../../memory/write-gate.js";
-import { RuleBasedScanner } from "../../memory/scanner/memory-scanner.js";
-import { MemoryActionPort } from "../../memory/memory-action-port.js";
-import { HybridRanker } from "../../memory/embedding/hybrid-ranker.js";
+import { HybridRanker, MemoryActionPort, MemoryStore, RuleBasedScanner, WriteGate } from "../../memory/index.js";
 import { createBrainProvider } from "../../providers/brain-provider.js";
 import { REMEMBERED_LABEL } from "../../providers/system-prompt.js";
 import type { ProviderSessionState } from "../../providers/provider.js";

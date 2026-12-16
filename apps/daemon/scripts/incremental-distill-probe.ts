@@ -50,11 +50,7 @@ console.log("");
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MemoryStore } from "../domains/memory/store.js";
-import { DumbTailProvider } from "../domains/memory/providers/dumb-tail-provider.js";
-import { ConsolidationHook } from "../domains/memory/consolidation-hook.js";
-import { registerDistiller } from "../domains/memory/distiller-registration.js";
-import { RuleBasedScanner } from "../domains/memory/scanner/memory-scanner.js";
+import { ConsolidationHook, DumbTailProvider, MemoryStore, registerDistiller, RuleBasedScanner } from "../domains/memory/index.js";
 
 const tmpDir = mkdtempSync(join(tmpdir(), "incr-probe-"));
 

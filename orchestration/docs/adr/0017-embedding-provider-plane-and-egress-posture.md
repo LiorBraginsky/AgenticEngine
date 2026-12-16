@@ -40,7 +40,7 @@ the content they came from, and silently wrong if mixed across models.
 ## Consequences
 - Cross-language retrieval (e.g. Ukrainian fact, English question) works with zero egress.
 - Ukrainian/Russian quality of the local model must be watched with the golden eval
-  (`packages/daemon/scripts/retrieval-golden-eval.ts`); if it fails, a hosted lane may be offered
+  (`apps/daemon/scripts/retrieval-golden-eval.ts`); if it fails, a hosted lane may be offered
   as an explicit opt-in, never as a default.
 - First run downloads the model (~100+ MB); until then retrieval is lexical only.
 

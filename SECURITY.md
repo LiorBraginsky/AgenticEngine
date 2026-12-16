@@ -11,8 +11,9 @@ Please report it privately through GitHub's private vulnerability reporting on t
 - A per-install token is created at first start (`auth-token` in the data dir, `~/.agentic-engine` by default). The main and
   voice WebSockets need it and an Origin on the allowlist (a request with no Origin is refused).
   With voice off in Settings, `/voice` refuses every socket and an open one is closed.
-  The settings, connectors, memory, rituals and speak-first HTTP routes check the Host header and
-  the token; they accept a request that sends no Origin header and refuse one whose Origin is not
+- Every route is in the route table (`packages/contracts/src/http-routes.ts`) with an auth level,
+  applied by the kernel router. The settings, connectors, memory, rituals and proactive HTTP
+  routes check the Host header and the token; they accept a request that sends no Origin header and refuse one whose Origin is not
   on the allowlist. Their CORS headers answer only allowlisted origins. The connector OAuth
   callback is checked by its sign-in state instead of the token.
 - API keys and sign-in records live in the macOS Keychain (service `agentic-engine`); the

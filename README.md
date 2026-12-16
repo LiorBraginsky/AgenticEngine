@@ -4,15 +4,15 @@
 > Talk to it like a person. It remembers what you owe, prepares the next step while you are away,
 > and brings it back when you can act. Widgets are its hands.
 
-**Status (December 2026):** working prototype on macOS. Text conversation with real Claude replies
-and a complete, transparent memory system (threads, stable facts, local hybrid retrieval, "forget"
-that really forgets). Voice, the daily loop, MCP Apps widgets and installable packaging are next.
+**Status (December 2026):** working prototype on macOS. Text conversation with real Claude replies and a
+transparent memory system (threads, stable facts, local hybrid retrieval, "forget" that really forgets).
+Voice, rituals (the daily loop), MCP Apps connectors and `.app` packaging have code; see the ADR table.
 
 ## Read first
 
 | Doc | What it answers |
 |---|---|
-| [ADRs](orchestration/docs/adr/README.md) | Current architecture decisions. |
+| [ADRs](orchestration/docs/adr/README.md), [architecture map](ARCHITECTURE.md) | Current architecture decisions; the structure as built (generated). |
 | [Known gotchas](GOTCHAS.md) | Engineering pitfalls. |
 | [Running](RUNNING.md) | How to run, test and debug. |
 
@@ -20,8 +20,8 @@ that really forgets). Voice, the daily loop, MCP Apps widgets and installable pa
 
 | Path | What |
 |---|---|
-| `apps/daemon` | The Engine (Bun, TypeScript): WebSocket + HTTP on `127.0.0.1:7777`, providers, memory, secrets |
-| `packages/protocol` | Zod schemas for the host ↔ Engine protocol |
+| `apps/daemon` | The Engine (Bun, TypeScript): WebSocket + HTTP on `127.0.0.1:7777`; one folder per domain in `domains/` |
+| `packages/` | `contracts` (route table, schemas), `kernel` (platform door, router), `daemon-client`, `protocol`, `voice-wire`, `voice-worker` |
 | `apps/overlay` | The Mac host (Tauri 2): input panel, widgets, Memory window, tray |
 | `orchestration/` | Architecture decision records (ADRs) |
 
@@ -29,7 +29,7 @@ that really forgets). Voice, the daily loop, MCP Apps widgets and installable pa
 
 ```bash
 bun install
-bun test && bun run lint:strict && bun run typecheck   # the quality gates
+bun run check                                      # the quality gates: lint, typecheck, tests, build
 bun run --cwd apps/daemon keychain-set             # once: store ANTHROPIC_API_KEY in the Keychain
 LLM_PROVIDER=anthropic-api bun run --cwd apps/daemon dev   # terminal A: the Engine
 bun run --cwd apps/overlay tauri dev                    # terminal B: the Mac host (needs Rust)

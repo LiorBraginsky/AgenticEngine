@@ -5,9 +5,11 @@
   "type": "module",
   "dependencies": {
     "@agentic/contracts": "workspace:*",
+    "@agentic/protocol": "workspace:*",
     "@agentic/voice-wire": "workspace:*"
   },
   "devDependencies": {
-    "playwright-core": "1.66.0"
+    "playwright-core": "1.66.0",
+    "zod": "3.25.76"
   }
 }

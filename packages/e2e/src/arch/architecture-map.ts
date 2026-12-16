@@ -25,7 +25,7 @@ export interface MapInput {
   /** Repo-relative path of the route table, and its routes in table order. */
   routeTable: string;
   routes: readonly MapRoute[];
-  /** Scanned sources: a string literal naming `<sourceRoot>/<folder>/` of a non-package folder is a process edge. */
+  /** Scanned sources: a string literal passed to a PATH_CALLS call that names a process folder is a process edge. */
   sources: readonly SourceText[];
 }
 
@@ -54,7 +54,7 @@ function processFolders(input: MapInput): string[] {
   return [...out].sort();
 }
 
-/** Cross-unit import edges of non-test files, and process edges from path or spawn call arguments naming a process folder. */
+/** Cross-unit import edges of non-test files, and process edges: a string literal passed to a PATH_CALLS call in a non-test file that names a process folder. */
 function unitEdges(input: MapInput, processes: readonly string[]): { imports: Map<string, Set<string>>; runs: Map<string, Set<string>> } {
   const { graph, packages, layout } = input;
   const imports = new Map<string, Set<string>>();
@@ -86,23 +86,60 @@ function unitEdges(input: MapInput, processes: readonly string[]): { imports: Ma
   return { imports, runs };
 }
 
-/** Calls whose string arguments name a file to run: path joins and process starts. */
-const PATH_CALLS = new Set(["resolve", "join", "spawn", "spawnSync", "execFile", "runProcess"]);
+/** Path joins: a bare call, or a member call on `path` or on a name imported from node:path. */
+const PATH_JOINS = new Set(["resolve", "join"]);
+/** Process starts: any call of this name; string literals inside an argv array argument count too. */
+const SPAWN_CALLS = new Set(["spawn", "spawnSync", "execFile", "runProcess", "startProcess"]);
+/** Every call name whose string arguments can name a file to run. */
+export const PATH_CALLS: ReadonlySet<string> = new Set([...PATH_JOINS, ...SPAWN_CALLS]);
+
+/** Local names bound by imports from node:path (default, namespace and named imports). */
+function pathModuleNames(file: ts.SourceFile): Set<string> {
+  const names = new Set(["path"]);
+  for (const stmt of file.statements) {
+    if (!ts.isImportDeclaration(stmt) || !ts.isStringLiteral(stmt.moduleSpecifier)) continue;
+    if (stmt.moduleSpecifier.text !== "node:path" && stmt.moduleSpecifier.text !== "path") continue;
+    const clause = stmt.importClause;
+    if (clause?.name !== undefined) names.add(clause.name.text);
+    const bindings = clause?.namedBindings;
+    if (bindings !== undefined && ts.isNamespaceImport(bindings)) names.add(bindings.name.text);
+    if (bindings !== undefined && ts.isNamedImports(bindings)) for (const el of bindings.elements) names.add(el.name.text);
+  }
+  return names;
+}
+
+/** The leftmost identifier of `a.b.c`, or null when the chain starts with something else. */
+function rootIdentifier(node: ts.Expression): string | null {
+  let cur = node;
+  while (ts.isPropertyAccessExpression(cur)) cur = cur.expression;
+  return ts.isIdentifier(cur) ? cur.text : null;
+}
 
 /** String literals passed directly to a PATH_CALLS call in code; comments and plain constants are not counted. */
 export function pathCallLiterals(source: SourceText): string[] {
+  const file = ts.createSourceFile(source.path, source.text, ts.ScriptTarget.Latest, false);
+  const pathNames = pathModuleNames(file);
   const out: string[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node)) {
       const callee = node.expression;
       const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : "";
-      if (PATH_CALLS.has(name)) {
-        for (const arg of node.arguments) if (ts.isStringLiteralLike(arg)) out.push(arg.text);
+      const isJoin =
+        PATH_JOINS.has(name) &&
+        (ts.isIdentifier(callee) || (ts.isPropertyAccessExpression(callee) && pathNames.has(rootIdentifier(callee.expression) ?? "")));
+      const isSpawn = SPAWN_CALLS.has(name);
+      if (isJoin || isSpawn) {
+        for (const arg of node.arguments) {
+          if (ts.isStringLiteralLike(arg)) out.push(arg.text);
+          else if (isSpawn && ts.isArrayLiteralExpression(arg)) {
+            for (const el of arg.elements) if (ts.isStringLiteralLike(el)) out.push(el.text);
+          }
+        }
       }
     }
     ts.forEachChild(node, visit);
   };
-  visit(ts.createSourceFile(source.path, source.text, ts.ScriptTarget.Latest, false));
+  visit(file);
   return out;
 }
 
@@ -177,13 +214,13 @@ export function renderArchitectureMap(input: MapInput): string {
   return [
     `# Architecture map (generated from code by \`${MAP_COMMAND}\`; do not edit by hand)`,
     "",
-    "Arrows are import edges of non-test files, aggregated per app, domain and package. Rule: dependencies",
+    "Arrows are import edges of non-test files, aggregated per app, domain and package; dotted arrows mean \"starts as a process\". Rule: dependencies",
     `point down (apps -> domains -> kernel -> contracts); a domain is imported only through \`${door}\`, the kernel only through \`${layout.kernelDoor ?? layout.kernel ?? "its index"}\`.`,
-    `The exceptions still open are listed in \`${BASELINE_PATH}\`.`,
+    `Exceptions to the checked rules (doors, domain order, kernel door) are listed in \`${BASELINE_PATH}\`; a domain importing the app has no check yet.`,
     "",
     ...mermaid,
     "",
-    "## Domains (a domain may import only domains above it, the kernel and the contracts packages)",
+    "## Domains (a domain may import only lower domains, the kernel and the contracts packages)",
     ...table(["#", "Domain", "May import", "Imports today"], domainRows),
     "",
     `## Routes (\`${input.routeTable}\`, ${input.routes.length} routes; auth level per route)`,

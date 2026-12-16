@@ -93,15 +93,66 @@ describe("architecture map renderer", () => {
       path: "x.ts",
       text: `// spawn("packages/worker/a.py")\nconst a = "packages/worker/b.py";\nBun.spawn(["python3"]); join(root, "packages/worker/c.py"); runProcess("packages/worker/d.py", []);`,
     });
-    expect(literals).toEqual(["packages/worker/c.py", "packages/worker/d.py"]);
+    expect(literals).toEqual(["python3", "packages/worker/c.py", "packages/worker/d.py"]);
+  });
+
+  test("resolve and join count bare or on node:path, not on other objects", () => {
+    const literals = pathCallLiterals({
+      path: "x.ts",
+      text: [
+        `import p, { posix } from "node:path";`,
+        `import * as ns from "path";`,
+        `resolve("a/bare-resolve");`,
+        `path.join("a/path-join");`,
+        `p.resolve("a/default-import");`,
+        `posix.join("a/named-import");`,
+        `ns.posix.resolve("a/namespace-chain");`,
+        `Promise.resolve("a/promise");`,
+        `["x", "y"].join("a/array-join");`,
+        `parts.join("a/other-object");`,
+      ].join("\n"),
+    });
+    expect(literals).toEqual(["a/bare-resolve", "a/path-join", "a/default-import", "a/named-import", "a/namespace-chain"]);
+  });
+
+  test("spawn-style calls count string literals inside an argv array argument", () => {
+    const literals = pathCallLiterals({
+      path: "x.ts",
+      text: [
+        `Bun.spawn(["python3", "a/bun-spawn.py"], { stdout: "pipe" });`,
+        `runProcess(["uv", "run", "a/run-process.py"], { stdout: "ignore" });`,
+        `startProcess(["a/start-process.py"], { stdout: "pipe", stderr: "pipe" });`,
+        `spawnSync("python3", ["a/spawn-sync.py"]);`,
+        `join(["a/not-an-argv"]);`,
+        `Bun.spawn([script]);`,
+      ].join("\n"),
+    });
+    expect(literals).toEqual(["python3", "a/bun-spawn.py", "uv", "run", "a/run-process.py", "a/start-process.py", "python3", "a/spawn-sync.py"]);
+  });
+
+  test("a process edge comes from an argv array, and Promise.resolve naming the folder gives none", () => {
+    const input = fixtureInput();
+    const extra: SourceText[] = [
+      { path: "apps/d/domains/low/start.ts", text: `export const run = () => Bun.spawn(["python3", "packages/worker/run.py"]);` },
+      { path: "packages/client/src/noise.ts", text: `export const n = Promise.resolve("packages/worker/run.py");` },
+    ];
+    const sources = [...input.sources, ...extra];
+    const tracked = [...input.graph.tracked, ...extra.map((s) => s.path)].sort();
+    const rendered = renderArchitectureMap({ ...input, sources, graph: buildGraph(sources, packages, { tracked }) });
+    expect(rendered).toContain("  low -.->|runs| worker");
+    expect(rendered).not.toContain("client -.->");
   });
 
   test("states the layer and door rules as rules and points at the open exceptions", () => {
     expect(lines[2]).toContain("Rule: dependencies");
-    expect(lines[4]).toBe(`The exceptions still open are listed in \`${BASELINE_PATH}\`.`);
+    expect(lines[2]).toContain('dotted arrows mean "starts as a process"');
+    expect(lines[4]).toBe(
+      `Exceptions to the checked rules (doors, domain order, kernel door) are listed in \`${BASELINE_PATH}\`; a domain importing the app has no check yet.`,
+    );
   });
 
   test("lists domains in order with what each may import and imports", () => {
+    expect(text).toContain("## Domains (a domain may import only lower domains, the kernel and the contracts packages)");
     expect(text).toContain("| 1 | low | no domain | none |");
     expect(text).toContain("| 2 | high | low | low |");
   });

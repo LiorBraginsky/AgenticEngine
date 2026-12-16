@@ -1,12 +1,15 @@
 /**
  * POST /rituals/runs/:id/skip exists on the real daemon (its own process, as the app starts it).
  *
- * A run is made only by the ritual scheduler, when a ritual's time passes on the real clock: a
- * ritual is set for the next minute, the daemon is stopped, and when that minute has passed it is
- * started again; its first scheduler pass records the occurrence it missed as a run due now. The
- * route skips that run (200), and a second skip gets the route's own refusal of a run that is no
- * longer due (409 not_skippable), an answer the rituals surface gives nowhere else.
+ * A run is made only by the ritual scheduler, for a ritual time inside the span it looks at: from
+ * its last pass (`scheduler.lastTick` in `<dataDir>/rituals.sqlite`) to now. A ritual is set for
+ * the previous whole minute, the daemon is stopped, its last pass is moved to one second before
+ * that minute, and the daemon is started again; its first pass records the occurrence as a run due
+ * now. The route skips that run (200), and a second skip gets the route's own refusal of a run
+ * that is no longer due (409 not_skippable), an answer the rituals surface gives nowhere else.
  */
+import { Database } from "bun:sqlite";
+import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Installation, localModelSettings, waitFor, type Daemon } from "../safety-net/harness.js";
 import { ScriptedModel } from "../safety-net/scripted-model.js";
@@ -24,20 +27,26 @@ beforeAll(async () => {
   model = new ScriptedModel(() => ({ text: "ok" }));
   inst = new Installation({ settings: localModelSettings(model.baseUrl) });
   const first = await inst.start();
-  // The next whole minute of the local clock (the scheduler reads ritual times as local time).
-  const at = new Date(Date.now() + 60_000);
+  // The previous whole minute of the local clock (the scheduler reads ritual times as local time).
+  const at = new Date(Date.now() - 60_000);
   at.setSeconds(0, 0);
   const made = await first.api<{ ritual: { id: string } }>("POST", "/rituals", { name: "Skip me", times: [`${pad(at.getHours())}:${pad(at.getMinutes())}`], enabled: true });
   if (made.status !== 200) throw new Error(`could not make the ritual (${made.status})`);
   await inst.stop();
-  await waitFor("the ritual's time to pass", () => Date.now() > at.getTime() + 1_000, 75_000);
+  const db = new Database(join(inst.dataDir, "rituals.sqlite"));
+  try {
+    const moved = db.query("UPDATE meta SET value = ? WHERE key = 'scheduler.lastTick'").run(String(at.getTime() - 1_000));
+    if (moved.changes !== 1) throw new Error("the scheduler has no last pass to move");
+  } finally {
+    db.close();
+  }
   d = await inst.start();
-  const view = await waitFor("the missed occurrence to be a due run", async () => {
+  const view = await waitFor("the occurrence to be a due run", async () => {
     const v = await d.api<View>("GET", "/rituals");
     return v.body.due.find((r) => r.ritualId === made.body.ritual.id);
   });
   runId = view.id;
-}, 120_000);
+}, 60_000);
 
 afterAll(async () => {
   await inst?.dispose();

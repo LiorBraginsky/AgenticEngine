@@ -196,21 +196,5 @@ export function classifyAnswer(text: string): "yes" | "no" | "unclear" {
   return kinds.has("yes") ? "yes" : "no";
 }
 
-// ── What the card shows ───────────────────────────────────────────────────
-
-export const ARGS_SUMMARY_MAX_CHARS = 600;
-const ARG_VALUE_MAX_CHARS = 160;
-
-function cut(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
-}
-
-/** A readable, bounded `key: value` summary of the call's arguments (plain text, never markup). */
-export function summarizeArguments(args: Record<string, unknown>): string {
-  const lines: string[] = [];
-  for (const [k, v] of Object.entries(args)) {
-    const value = typeof v === "string" ? v : (JSON.stringify(v) ?? String(v));
-    lines.push(`${cut(k, 60)}: ${cut(value.replace(/\s+/g, " "), ARG_VALUE_MAX_CHARS)}`);
-  }
-  return lines.length === 0 ? "(no arguments)" : cut(lines.join("\n"), ARGS_SUMMARY_MAX_CHARS);
-}
+// What the card shows: the bounded arguments summary lives with the card in @agentic/contracts.
+export { ARGS_SUMMARY_MAX_CHARS, summarizeArguments } from "@agentic/contracts";

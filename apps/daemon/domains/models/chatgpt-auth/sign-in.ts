@@ -17,7 +17,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
-import { acquireLock, type Lock } from "@agentic/kernel";
+import { acquireLock, serve, type Lock } from "@agentic/kernel";
 import type { KeychainItem } from "./oauth-item-store.js";
 import { PLAN_SCOPE, decodeRecord, encodeRecord, type ChatGPTRecord } from "./record.js";
 import { AUTHORIZE_URL, AUTH_ISSUER, PLAN_RESOURCE, postTokenGrant } from "./token-endpoint.js";
@@ -131,8 +131,8 @@ export function listenForCallback(deadlineMs = SIGN_IN_DEADLINE_MS): CallbackLis
   let resolve!: (v: URLSearchParams | null) => void;
   const next = new Promise<URLSearchParams | null>((r) => (resolve = r));
   let served = false;
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
+  // The kernel's serve binds 127.0.0.1, the address the redirect URI below names.
+  const server = serve({
     port: 0,
     fetch(req) {
       const url = new URL(req.url);

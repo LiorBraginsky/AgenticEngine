@@ -11,8 +11,9 @@
  * Privacy: no tool input or spoken text is logged.
  */
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ensureDir, listenUnix, removeSocketFile, type UnixListener } from "@agentic/kernel";
 import { type AnnounceOptions, type AnnounceResult, speakableSentences } from "../voice/index.js";
 import { isCompiledModulePath } from "../connectors/index.js";
 import { APPROVE_SECRET_ENV, APPROVE_SERVER_FLAG, APPROVE_SERVER_NAME, APPROVE_SERVER_PATH, APPROVE_SOCKET_ENV, ApproveRequest, type ApproveAnswer } from "./approve-server.js";
@@ -361,7 +362,7 @@ export class ApprovalHost {
    * says which session asks, so the question names the right project and its folder.
    */
   private readonly sessionSecrets = new Map<string, string>();
-  private listener: { stop(closeActiveConnections?: boolean): void } | undefined;
+  private listener: UnixListener | undefined;
 
   constructor(private readonly opts: ApprovalHostOptions) {
     // Short name: macOS caps a socket path at 104 bytes.
@@ -373,12 +374,10 @@ export class ApprovalHost {
     if (this.listener) return true;
     try {
       const dir = join(this.opts.dataDir, "run");
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      chmodSync(dir, 0o700);
-      if (existsSync(this.socketPath)) unlinkSync(this.socketPath);
-      this.listener = Bun.listen<Conn>({
-        unix: this.socketPath,
-        socket: {
+      ensureDir(dir, { mode: 0o700, enforceMode: true });
+      this.listener = listenUnix<Conn>(
+        this.socketPath,
+        {
           open: (sock) => {
             sock.data = { buf: "", gone: new AbortController() };
           },
@@ -402,8 +401,8 @@ export class ApprovalHost {
               .finally(() => sock.end());
           },
         },
-      });
-      chmodSync(this.socketPath, 0o600);
+        { mode: 0o600 },
+      );
       return true;
     } catch (err) {
       console.error("[claude-code] approval socket failed:", (err as Error).message);
@@ -427,7 +426,7 @@ export class ApprovalHost {
     this.listener?.stop(true);
     this.listener = undefined;
     try {
-      if (existsSync(this.socketPath)) unlinkSync(this.socketPath);
+      removeSocketFile(this.socketPath);
     } catch {
       // already gone
     }

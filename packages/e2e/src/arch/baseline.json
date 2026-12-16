@@ -183,7 +183,6 @@
   "R4": {
     "fs": [
       "apps/daemon/domains/bridge/approvals.ts",
-      "apps/daemon/domains/bridge/channel.ts",
       "apps/daemon/domains/bridge/fixtures/fake-claude-bin.ts",
       "apps/daemon/domains/bridge/fixtures/fake-claude.ts",
       "apps/daemon/domains/bridge/headless.ts",
@@ -254,12 +253,10 @@
     ],
     "process": [
       "apps/daemon/domains/bridge/approvals.ts",
-      "apps/daemon/domains/bridge/approve-server.ts",
       "apps/daemon/domains/bridge/channel.ts",
       "apps/daemon/domains/bridge/fixtures/fake-claude-bin.ts",
       "apps/daemon/domains/bridge/fixtures/fake-claude.ts",
       "apps/daemon/domains/connectors/catalog.ts",
-      "apps/daemon/domains/connectors/examples/engine-examples-server.ts",
       "apps/daemon/domains/connectors/examples/notes-store.ts",
       "apps/daemon/domains/connectors/fixtures/stdio-fixture-server.ts",
       "apps/daemon/domains/connectors/manager.ts",
@@ -304,13 +301,11 @@
       "test-setup/test-isolation.ts"
     ],
     "bun": [
-      "apps/daemon/domains/bridge/approvals.ts",
       "apps/daemon/domains/bridge/approve-server.ts",
       "apps/daemon/domains/bridge/channel.ts",
       "apps/daemon/domains/bridge/fixtures/fake-claude.ts",
       "apps/daemon/domains/bridge/headless.ts",
       "apps/daemon/domains/memory/embedding/local-wasm-embedding-provider.ts",
-      "apps/daemon/domains/models/chatgpt-auth/sign-in.ts",
       "apps/daemon/domains/models/config.ts",
       "apps/daemon/domains/secrets/cloud-secrets.ts",
       "apps/daemon/domains/voice/worker-host.ts",
@@ -375,9 +370,9 @@
     }
   },
   "R7": {
-    "rootTsconfig": 440,
+    "rootTsconfig": 468,
     "overlayTsconfig": 102,
-    "tests": 276
+    "tests": 302
   },
   "R8": [
     "apps/daemon/domains/memory/embedding/local-wasm-embedding-provider.ts import.meta.resolve",

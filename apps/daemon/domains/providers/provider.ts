@@ -1,4 +1,4 @@
-import type { SessionMessage } from "../memory/memory-provider.js";
+import type { SessionMessage } from "../memory/index.js";
 import type { Envelope } from "@agentic/protocol";
 
 export type ReplyTextEvent =

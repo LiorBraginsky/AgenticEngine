@@ -24,14 +24,16 @@ import type {
 } from "./provider.js";
 import { composeSystemPrompt } from "./system-prompt.js";
 import { renderMemorySection, splitRemembered, takeMemoryMarks } from "./memory-block.js";
-import type {
-  MemoryActionPort,
-  MemoryActionTurnContext,
-  MemoryActionResult,
-} from "../memory/memory-action-port.js";
-import { MEMORY_ACTIONS_MAX_PER_TURN, MEMORY_SEARCH_MAX_PER_TURN } from "../memory/memory-action-port.js";
+import {
+  memDebug,
+  MEMORY_ACTIONS_MAX_PER_TURN,
+  MEMORY_SEARCH_MAX_PER_TURN,
+  type MemoryActionPort,
+  type MemoryActionResult,
+  type MemoryActionTurnContext,
+  previewStr,
+} from "../memory/index.js";
 import { MEMORY_ACTION_TOOLS, buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
-import { memDebug, previewStr } from "../memory/debug-log.js";
 import { complete, type ModelClient, type ModelMessage } from "../models/index.js";
 import {
   CONNECTOR_CALLS_MAX_PER_TURN,

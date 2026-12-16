@@ -15,13 +15,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MemoryStore } from "../domains/memory/store.js";
-import { WriteGate } from "../domains/memory/write-gate.js";
-import { RuleBasedScanner } from "../domains/memory/scanner/memory-scanner.js";
-import { HybridRanker } from "../domains/memory/embedding/hybrid-ranker.js";
-import { buildEmbeddingProvider } from "../domains/memory/embedding/embedding-provider-selector.js";
-import { EmbeddingDrain } from "../domains/memory/embedding/embedding-drain.js";
-import { MemoryActionPort } from "../domains/memory/memory-action-port.js";
+import { buildEmbeddingProvider, EmbeddingDrain, HybridRanker, MemoryActionPort, MemoryStore, RuleBasedScanner, WriteGate } from "../domains/memory/index.js";
 import { createBrainProvider } from "../domains/providers/brain-provider.js";
 import type { ProviderSessionState } from "../domains/providers/provider.js";
 import { createRoleBaseClient } from "../domains/models/index.js";

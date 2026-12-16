@@ -13,7 +13,7 @@
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { LocalWasmEmbeddingProvider } from "../domains/memory/embedding/local-wasm-embedding-provider.js";
+import { LocalWasmEmbeddingProvider } from "../domains/memory/index.js";
 
 function l2norm(v: Float32Array): number {
   let s = 0;

@@ -12,8 +12,12 @@ import type { CaptionEvent } from "./captions.js";
 import { SpeechPlayer } from "./player.js";
 import type { VoiceSocketFactory } from "./voice-client.js";
 import { VOICE_STATE_LABELS, VoiceController, type VoiceIndicatorState } from "./voice-controller.js";
-import { createVoiceAutoEnable, VOICE_DISABLED } from "./auto-enable.js";
+import { createVoiceStartCheck, VOICE_DISABLED } from "./auto-enable.js";
+import { EV_PANEL_SHOWN } from "./quick-voice.js";
 import { noteEvent, notingCapture } from "../lifecycle/note-event.js";
+
+/** The mic button's name while voice is off in the Engine (title and accessible name). */
+export const VOICE_OFF_NAME = "Voice is off: turn it on in Settings";
 
 /** Tauri event from the tray's "Mute microphone" check item (lib.rs); payload: boolean. */
 export const EV_VOICE_MUTE = "voice-mute";
@@ -49,14 +53,15 @@ export interface MountVoiceOptions {
   /** Captions of the conversation (the quick-voice pill). */
   onCaption?(ev: CaptionEvent): void;
   /**
-   * The user started voice: make sure it is on in the Engine, turning it on if it is off
-   * (auto-enable.ts), before the session connects. True once it is on. Absent: it connects at once.
+   * The user started voice: whether it is on in the Engine (auto-enable.ts engineVoiceOn), read
+   * before the session connects. Off: "voice is off" is shown and nothing connects. Never turns
+   * voice on. Absent: it connects at once.
    */
-  enableVoice?(): Promise<boolean>;
+  voiceOn?(): Promise<boolean | undefined>;
 }
 
 export interface MountedVoice {
-  /** A session is on, or voice is being turned on for one (auto-enable.ts). */
+  /** A session is on, or a start is being checked (auto-enable.ts). */
   readonly active: boolean;
   toggle(): void;
   /** Starts a session if none is on (the quick-voice hotkey). */
@@ -74,7 +79,7 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
   let prevMic: MicState | undefined;
   let bridgeConnected = false;
   let last: { state: VoiceIndicatorState; detail: string | undefined } = { state: "idle", detail: undefined };
-  const isActive = (): boolean => controller.active || auto.pending;
+  const isActive = (): boolean => controller.active || check.pending;
   const render = (state: VoiceIndicatorState, detail?: string): void => {
     for (const type of presenceFor(prevState, state)) {
       emitTo("widget", EV_PRESENCE, { type }).catch(() => {/* widget may not be up yet */});
@@ -128,23 +133,61 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     },
     () => render("error", "could not read the tray mute state"),
   );
-  // Voice off in Settings: the daemon has no /voice socket, so a start turns voice on first.
-  const auto = createVoiceAutoEnable({
-    ensureOn: () => opts.enableVoice?.() ?? Promise.resolve(false),
-    connect: () => controller.start(getReplyLang()),
-    failed: () => render("error", VOICE_DISABLED),
+  // The mic button shows that voice is off in the Engine (data-voice="off", panel.css), read when
+  // the palette is shown and by every start. Unknown (the Engine could not be asked) is not off.
+  const named = { title: button.getAttribute("title"), label: button.getAttribute("aria-label") };
+  const restore = (attr: string, v: string | null): void => {
+    if (v === null) button.removeAttribute(attr);
+    else button.setAttribute(attr, v);
+  };
+  const markOff = (off: boolean): void => {
+    if (off) {
+      button.dataset["voice"] = "off";
+      button.title = VOICE_OFF_NAME;
+      button.setAttribute("aria-label", VOICE_OFF_NAME);
+    } else if (button.dataset["voice"] !== undefined) {
+      delete button.dataset["voice"];
+      restore("title", named.title);
+      restore("aria-label", named.label);
+    }
+  };
+  // Bumped by every read and start result: an older read must not overwrite a newer answer.
+  let markRun = 0;
+  const refreshMark = (): void => {
+    const ask = opts.voiceOn;
+    if (ask === undefined || isActive()) return;
+    const mine = ++markRun;
+    const done = (on: boolean | undefined): void => {
+      if (mine === markRun) markOff(on === false);
+    };
+    ask().then(done, () => done(undefined));
+  };
+  // Voice off in Settings: the daemon has no /voice socket, so a start asks first and, when voice
+  // is off, says so instead of connecting. It never turns voice on.
+  const check = createVoiceStartCheck({
+    voiceOn: () => opts.voiceOn?.() ?? Promise.resolve(undefined),
+    connect: () => {
+      markRun += 1;
+      markOff(false);
+      controller.start(getReplyLang());
+    },
+    off: () => {
+      markRun += 1;
+      markOff(true);
+      render("error", VOICE_DISABLED);
+    },
   });
   const start = (): void => {
     if (isActive() || !muteKnown) return;
-    if (opts.enableVoice === undefined) {
+    if (opts.voiceOn === undefined) {
       controller.start(getReplyLang());
       return;
     }
-    auto.userStarted();
+    check.userStarted();
     render("loading", "connecting");
   };
   const stop = (): void => {
-    auto.cancel();
+    check.cancel();
     controller.stop();
   };
   const toggle = (): void => {
@@ -159,6 +202,7 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
       toggle();
     }
   });
+  void listen(EV_PANEL_SHOWN, refreshMark);
   void listen<unknown>(EV_VOICE_MUTE, (ev) => {
     if (typeof ev.payload === "boolean") controller.setMuted(ev.payload);
   });

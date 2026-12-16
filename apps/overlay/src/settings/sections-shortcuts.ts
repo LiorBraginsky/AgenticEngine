@@ -27,11 +27,8 @@ function recorder(id: HotkeyId, value: string, cb: Callbacks, problem: HTMLEleme
     allowBare: id === "voice",
     onStart: () => { problem.textContent = ""; },
     onInvalid: (reason) => { problem.textContent = reason; },
-    onRecorded: (acc) => cb.edit((d) => {
-      d.hotkeys = { ...DEFAULT_HOTKEYS, ...d.hotkeys, [id]: acc };
-      // A shortcut picked for Talk is meant to work: voice goes on with it.
-      if (id === "voice") Object.assign(d, withVoiceOn(d));
-    }),
+    // Only the shortcut changes: voice on/off is its own setting (the Talk row offers the switch).
+    onRecorded: (acc) => cb.edit((d) => { d.hotkeys = { ...DEFAULT_HOTKEYS, ...d.hotkeys, [id]: acc }; }),
   });
   return b;
 }
@@ -42,15 +39,15 @@ export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbac
   const current = { ...DEFAULT_HOTKEYS, ...draft.hotkeys };
   // Same rule as the shell (hotkeys.rs plan): the palette hotkey always, the voice hotkey whenever
   // voice is on. Changing the main way swaps the two shortcuts (the main one follows it) and
-  // Talk turns voice on (usage.ts withMainWay).
+  // changes nothing else: voice on/off is its own setting (usage.ts withMainWay).
   const inUse = boundHotkeys(draft.voice.enabled);
   const way = mainWayOf(draft.usage);
   const main = select("usage", MAIN_WAY_OPTIONS, way, (v) => {
     const u = parseMainWay(v);
     if (u !== undefined) cb.edit((d) => { Object.assign(d, withMainWay(d, u)); });
   });
-  // Talk with voice turned off later (Voice tab): the main shortcut is the voice one, so nothing
-  // answers it. The Talk row below offers to turn voice back on.
+  // Talk with voice off (picked here, or voice turned off in the Voice tab): the main shortcut is
+  // the voice one, so nothing answers it. The Talk row below offers to turn voice on.
   const dead = way === "voice" && !draft.voice.enabled;
   const useField = field(
     "Main way",

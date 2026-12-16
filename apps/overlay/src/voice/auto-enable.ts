@@ -1,46 +1,50 @@
 /**
- * Voice turns itself on when the user starts it while it is off (live test 2026-12-12: the mic
- * button asked for the microphone, then said "turn voice on in Settings"; the Talk shortcut did
- * the same in the pill). While settings `voice.enabled` is off the daemon has no `/voice` socket
- * at all, so the order matters: a start the user just made (button, shortcut, onboarding's Talk)
- * first makes sure voice is on in the Engine, storing it if it is off (using voice is the user's
- * yes), and only then connects.
+ * Voice never turns itself on (owner's decision after the live run of 2026-12-15). While settings
+ * `voice.enabled` is off the daemon has no `/voice` socket at all, so a start the user makes (mic
+ * button, Alt+V, the palette's voice command, the Talk shortcut) first reads whether voice is on
+ * (one GET, as a start made before) and only then connects. With voice off it connects nothing,
+ * writes nothing and shows that voice is off, with the way to turn it on.
  *
- * Only that start turns voice on. Nothing the daemon does afterwards (a session it ends because
- * voice was switched off in Settings) can turn it back on: this module never sees it.
+ * Only explicit choices turn voice on: the switch in Settings → Voice, the "Turn voice on" button
+ * in Settings → Shortcuts, and picking Talk as the main way in onboarding (usage.ts withChoice).
+ * Picking Talk in Settings does not (usage.ts withMainWay).
  *
- * Runtime state shared (gate 2): settings.voice.enabled in the daemon (it applies a save at
- * once: hub.setEnabled before PUT /settings answers) and the shell's bound Talk shortcut (the
- * caller's `ensureOn` asks the shell to re-read the hotkeys when it turned voice on).
+ * Runtime state read (gate 2): whether the daemon's /voice gate is open (voiceHub.enabled: the
+ * Settings switch, or AGENTIC_VOICE=1). GET /settings/turns reports exactly that; GET /settings
+ * reports only the stored switch.
  *
  * DOM-free and Tauri-free.
  */
+import { loadTurns, type SettingsApiDeps } from "../settings/api.js";
 
-/** The overlay's "voice is off" detail: shown as "turn voice on in Settings" (voice/mount.ts). */
+/** The overlay's "voice is off" detail: shown as "turn voice on in Settings" (voice/mount.ts, quick-voice.ts). */
 export const VOICE_DISABLED = "voice_disabled";
 
-export interface VoiceAutoEnableDeps {
-  /**
-   * Make sure voice is on in the Engine, turning it on if it is off; true once it is on. Must
-   * not throw (a rejection counts as false).
-   */
-  ensureOn(): Promise<boolean>;
-  /** Voice is on: start the session (it connects now). */
-  connect(): void;
-  /** Voice could not be turned on: show the "voice is off" error. */
-  failed(): void;
+/** Whether voice is on in the Engine (its /voice accepts a socket); undefined when it could not be asked. Reads only. */
+export async function engineVoiceOn(api: SettingsApiDeps): Promise<boolean | undefined> {
+  const r = await loadTurns(api);
+  return r.kind === "ok" ? r.view.voice.enabled : undefined;
 }
 
-export interface VoiceAutoEnable {
-  /** Voice is being checked or turned on for a start: the session counts as on (the pill stays, the same key cancels). */
+export interface VoiceStartCheckDeps {
+  /** Whether voice is on in the Engine (engineVoiceOn). Must not throw (a rejection counts as unknown). */
+  voiceOn(): Promise<boolean | undefined>;
+  /** Voice is on, or the Engine could not say: start the session (it connects now; a refusal shows as its own error). */
+  connect(): void;
+  /** Voice is off: show it. Nothing connects. */
+  off(): void;
+}
+
+export interface VoiceStartCheck {
+  /** A start is being checked: the session counts as on (the pill stays, the same key cancels). */
   readonly pending: boolean;
-  /** The user asked for voice (button, shortcut, Talk): make sure it is on, then connect. */
+  /** The user asked for voice (button, shortcut, Talk): connect if voice is on, else say it is off. */
   userStarted(): void;
   /** The user stopped voice: a pending start no longer connects. */
   cancel(): void;
 }
 
-export function createVoiceAutoEnable(deps: VoiceAutoEnableDeps): VoiceAutoEnable {
+export function createVoiceStartCheck(deps: VoiceStartCheckDeps): VoiceStartCheck {
   // Bumped by every start and cancel: an older check must not act for a newer one.
   let run = 0;
   let pending = false;
@@ -51,13 +55,13 @@ export function createVoiceAutoEnable(deps: VoiceAutoEnableDeps): VoiceAutoEnabl
     userStarted() {
       pending = true;
       const mine = ++run;
-      const done = (ok: boolean): void => {
+      const done = (on: boolean | undefined): void => {
         if (mine !== run) return; // stopped or started again meanwhile
         pending = false;
-        if (ok) deps.connect();
-        else deps.failed();
+        if (on === false) deps.off();
+        else deps.connect();
       };
-      deps.ensureOn().then(done, () => done(false));
+      deps.voiceOn().then(done, () => done(undefined));
     },
     cancel() {
       run += 1;

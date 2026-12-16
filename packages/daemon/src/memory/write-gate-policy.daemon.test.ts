@@ -12,7 +12,7 @@
  */
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { tmpdir } from "node:os";
-import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { join, join as pjoin } from "node:path";
 import { MemoryStore } from "./store.js";
 import { WriteGate } from "./write-gate.js";
@@ -193,8 +193,9 @@ test("DoD#2: a machine distill/edit+forget does NOT overwrite a human entry — 
 // ─── DoD #3 — structural grep: no second write path ──────────────────────────
 
 test("DoD#3: every memory write still flows through the single WRITE-GATE — no second INSERT INTO messages path and no appendMessages caller outside write-gate.ts", () => {
-  // Walk all non-test TypeScript sources under packages/daemon/src.
-  const srcRoot = pjoin(import.meta.dir, "..");  // packages/daemon/src
+  // Walk all non-test TypeScript sources of the daemon package: every folder next to its
+  // package.json except scripts (probes write test data on purpose) and node_modules.
+  const packageRoot = pjoin(import.meta.dir, "..", "..");
   const files: string[] = [];
 
   const walk = (d: string): void => {
@@ -207,7 +208,15 @@ test("DoD#3: every memory write still flows through the single WRITE-GATE — no
       }
     }
   };
-  walk(srcRoot);
+  expect(existsSync(pjoin(packageRoot, "package.json"))).toBe(true);
+  for (const entry of readdirSync(packageRoot, { withFileTypes: true })) {
+    if (entry.isDirectory() && entry.name !== "scripts" && entry.name !== "node_modules" && !entry.name.startsWith(".")) walk(pjoin(packageRoot, entry.name));
+  }
+
+  // The scan must cover the composition root and the two files the rules name.
+  for (const must of [pjoin(packageRoot, "src", "index.ts"), pjoin(import.meta.dir, "store.ts"), pjoin(import.meta.dir, "write-gate.ts")]) {
+    expect(files).toContain(must);
+  }
 
   // Sanity: we must have found some files.
   expect(files.length).toBeGreaterThan(0);

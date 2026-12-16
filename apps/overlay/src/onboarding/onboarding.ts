@@ -227,8 +227,8 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       const name = el("span", "ob-mode-name", MAIN_WAY_LABELS[w.way]);
       if (w.way === current) name.appendChild(el("span", "ob-main", "Main"));
       const problem = problems[w.hotkey];
-      // No "voice is off" note here: voice turns itself on when it is first used
-      // (voice/auto-enable.ts), and a note that came and went made the cards jump.
+      // No "voice is off" note here: picking Talk turns voice on (usage.ts withChoice), and a
+      // note that came and went made the cards jump.
       const blurbText = problem ?? w.blurb;
       const blurb = el("span", problem !== undefined ? "ob-mode-blurb ob-problem" : "ob-mode-blurb", blurbText);
       const text = el("span", "ob-mode-text");

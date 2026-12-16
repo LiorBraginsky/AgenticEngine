@@ -7,7 +7,7 @@
  */
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { statSync } from "node:fs";
 import { TokenStore } from "./token-store.js";
@@ -132,8 +132,42 @@ test("step1-ts-7: verifyToken(undefined) → false (WS subprotocol path)", () =>
 
 test("verifyToken: the token in a subprotocol list is refused (the header must be the token alone)", () => {
   const dir = mkdtempSync(join(tmpdir(), "mf05-ts-"));
-  const ts = new TokenStore(dir);
-  expect(ts.verifyToken(`${ts.token()}, other`)).toBe(false);
-  expect(ts.verifyToken(`other, ${ts.token()}`)).toBe(false);
-  expect(ts.verifyToken(`${ts.token()},other`)).toBe(false);
+  try {
+    const ts = new TokenStore(dir);
+    expect(ts.verifyToken(`${ts.token()}, other`)).toBe(false);
+    expect(ts.verifyToken(`other, ${ts.token()}`)).toBe(false);
+    expect(ts.verifyToken(`${ts.token()},other`)).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("verify: only the exact form 'Bearer <token>' passes (scheme case, spacing, lists, prefixes and extensions are refused)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mf05-ts-"));
+  try {
+    const ts = new TokenStore(dir);
+    const t = ts.token();
+    // A token of the same shape that is not the stored one, made at run time.
+    let wrong = t;
+    while (wrong === t) wrong = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
+    expect({
+      lowercaseScheme: ts.verify(`bearer ${t}`),
+      doubleSpace: ts.verify(`Bearer  ${t}`),
+      wrongThenRight: ts.verify(`Bearer ${wrong}, Bearer ${t}`),
+      rightThenWrong: ts.verify(`Bearer ${t}, Bearer ${wrong}`),
+      extended: ts.verify(`Bearer ${t}x`),
+      shortened: ts.verify(`Bearer ${t.slice(0, -1)}`),
+      prefixAlone: ts.verifyToken(t.slice(0, 8)),
+    }).toEqual({
+      lowercaseScheme: false,
+      doubleSpace: false,
+      wrongThenRight: false,
+      rightThenWrong: false,
+      extended: false,
+      shortened: false,
+      prefixAlone: false,
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

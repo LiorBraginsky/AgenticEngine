@@ -10,6 +10,7 @@
  * `security -i`, which reads the whole command, value included, from stdin (never argv).
  * Reuses the S2a writer/reader; deletion passes only the service and account on argv.
  */
+import { keychainRemove } from "@agentic/kernel";
 import { KEYCHAIN_SERVICE, keychainGetMacOS, keychainSetMacOS, testKeychain, type KeychainGetFn, type KeychainSetFn } from "../secrets/index.js";
 
 export interface ConnectorSecrets {
@@ -22,11 +23,7 @@ export type KeychainDeleteFn = (service: string, account: string) => Promise<voi
 
 export async function keychainDeleteMacOS(service: string, account: string): Promise<void> {
   try {
-    const proc = Bun.spawn(["/usr/bin/security", "delete-generic-password", "-s", service, "-a", account], {
-      stdout: "ignore",
-      stderr: "ignore",
-    });
-    await proc.exited; // non-zero = not found: fine
+    await keychainRemove(service, account); // non-zero = not found: fine
   } catch (err: unknown) {
     console.error("[connectors] keychain delete failed:", err instanceof Error ? err.message : String(err));
   }

@@ -7,6 +7,7 @@
  * A value never appears in argv, logs or error text: it travels inside the command that
  * `security -i` reads from stdin (see keychainSetMacOS).
  */
+import { keychainInteractive } from "@agentic/kernel";
 import {
   KEYCHAIN_SERVICE,
   COMPAT_ENDPOINT_NAME,
@@ -50,20 +51,9 @@ export async function keychainSetMacOS(service: string, account: string, value: 
   if (line === null) return { ok: false, detail: "value too long for one security -i command line" };
   const payload = new TextEncoder().encode(line);
   try {
-    const proc = Bun.spawn(["/usr/bin/security", "-i"], {
-      stdin: new ReadableStream({
-        start(controller) {
-          controller.enqueue(payload);
-          controller.close();
-        },
-      }),
-      stdout: "ignore",
-      // Not echoed: an error line from security -i could quote the command, value included.
-      stderr: "ignore",
-      // A Keychain write must not hold the ChatGPT refresh lock indefinitely.
-      timeout: SECURITY_TIMEOUT_MS,
-    });
-    const code = await proc.exited;
+    // The door ignores security's output (an error line could quote the command, value included).
+    // The timeout: a Keychain write must not hold the ChatGPT refresh lock indefinitely.
+    const code = await keychainInteractive(payload, SECURITY_TIMEOUT_MS);
     return code === 0 ? { ok: true } : { ok: false, detail: `security exited ${code}` };
   } catch (err: unknown) {
     return { ok: false, detail: `/usr/bin/security spawn failed: ${err instanceof Error ? err.message : String(err)}` };

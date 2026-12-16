@@ -26,6 +26,8 @@ use std::time::{Duration, Instant};
 
 use tauri::Manager;
 
+/// The daemon address contract (packages/contracts/src/daemon-address.ts), bound to it through
+/// packages/contracts/fixtures/daemon-address.json by a test on each side.
 pub const DAEMON_ADDR: &str = "127.0.0.1:7777";
 const SIDECAR_NAME: &str = "agentic-daemon";
 /// How long a clean quit waits for the daemon to stop before killing it. Longer than the
@@ -567,6 +569,17 @@ pub fn read_token(path: &Path, wait: Duration, keep_waiting: impl Fn() -> bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The daemon address contract (packages/contracts/src/daemon-address.ts) and this constant
+    /// both equal the shared fixture.
+    #[test]
+    fn daemon_addr_matches_the_contract_fixture() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../packages/contracts/fixtures/daemon-address.json")).unwrap();
+        let host = fixture["host"].as_str().unwrap();
+        let port = fixture["port"].as_u64().unwrap();
+        assert_eq!(DAEMON_ADDR, format!("{host}:{port}"));
+    }
 
     #[test]
     fn shell_lines_are_short_plain_and_tagged() {

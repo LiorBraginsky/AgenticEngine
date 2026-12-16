@@ -18,7 +18,7 @@ const COMPILED_FROM: Readonly<Record<string, readonly string[]>> = {
   ".cjs": [".cts"],
 };
 
-export const PLATFORM_KINDS = ["fs", "os", "child_process", "sqlite", "process", "bun"] as const;
+export const PLATFORM_KINDS = ["fs", "os", "child_process", "sqlite", "process", "bun", "network", "worker"] as const;
 export type PlatformKind = (typeof PLATFORM_KINDS)[number];
 
 /** Modules whose import, in any form, is platform access. The node: prefix is optional. */
@@ -30,13 +30,34 @@ const PLATFORM_MODULES: ReadonlyMap<string, PlatformKind> = new Map([
   ["process", "process"],
   ["bun", "bun"],
   ["bun:sqlite", "sqlite"],
+  ["net", "network"],
+  ["http", "network"],
+  ["https", "network"],
+  ["http2", "network"],
+  ["dgram", "network"],
+  ["tls", "network"],
+  ["worker_threads", "worker"],
 ]);
-const NODE_MODULES_WITH_PREFIX = new Set(["fs", "fs/promises", "os", "child_process", "process"]);
+const NODE_MODULES_WITH_PREFIX = new Set([
+  "fs",
+  "fs/promises",
+  "os",
+  "child_process",
+  "process",
+  "net",
+  "http",
+  "https",
+  "http2",
+  "dgram",
+  "tls",
+  "worker_threads",
+]);
 
-/** Global identifiers whose every reference is platform access. */
+/** Global identifiers whose every reference is platform access (Bun.serve, Bun.listen, Bun.connect, Bun.udpSocket are "bun"). */
 const PLATFORM_GLOBALS: ReadonlyMap<string, PlatformKind> = new Map([
   ["process", "process"],
   ["Bun", "bun"],
+  ["Worker", "worker"],
 ]);
 /** Identifiers naming the global object, through which the globals above can also be read. */
 const GLOBAL_OBJECTS = new Set(["globalThis", "global"]);
@@ -132,12 +153,30 @@ export function isDocPath(path: string): boolean {
   return /\.(md|mdx|markdown)$/i.test(path);
 }
 
+/**
+ * Build output sits where a build writes it: in the repo root, in a source root, or in a package
+ * folder directly under a source root. A folder of the same name deeper in the tree is source.
+ */
+export function isGenerated(path: string, layout: Pick<Layout, "generatedDirs" | "sourceRoots">): boolean {
+  const homes = ["", ...layout.sourceRoots.map((root) => `${root}/`)];
+  return layout.generatedDirs.some((dir) =>
+    homes.some((home) => {
+      if (!path.startsWith(home)) return false;
+      const rest = path.slice(home.length);
+      if (rest.startsWith(`${dir}/`)) return true;
+      if (home === "") return false;
+      const slash = rest.indexOf("/");
+      return slash !== -1 && rest.slice(slash + 1).startsWith(`${dir}/`);
+    }),
+  );
+}
+
 /** A tracked source file the graph scans: under a source root (or directly in the repo root when the layout says so), a source extension, not build output. */
 export function isScannedSource(path: string, layout: Layout): boolean {
   const inRoot = layout.scanRootFiles && !path.includes("/");
   if (!inRoot && !layout.sourceRoots.some((root) => path.startsWith(`${root}/`))) return false;
   if (!SOURCE_EXTENSIONS.some((ext) => path.endsWith(ext))) return false;
-  return !layout.generatedDirs.some((dir) => `/${path}`.includes(`/${dir}/`));
+  return !isGenerated(path, layout);
 }
 
 export function buildGraph(sources: readonly SourceText[], packages: readonly WorkspacePackage[], extras: GraphExtras = {}): Graph {

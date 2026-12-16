@@ -6,7 +6,7 @@ import { z } from "zod";
 import { PLATFORM_KINDS, type Coverage, type Graph, type PlatformKind } from "./graph.js";
 import type { Layout } from "./layout.js";
 
-export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R8" | "R9" | "R10" | "R11";
+export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R8" | "R9" | "R10" | "R11" | "R12";
 
 export const RULE_NAMES: Record<RuleId, string> = {
   R1: "door",
@@ -20,6 +20,7 @@ export const RULE_NAMES: Record<RuleId, string> = {
   R9: "test import",
   R10: "layout",
   R11: "domain order",
+  R12: "kernel door",
 };
 
 export const MAX_SOURCE_LINES = 600;
@@ -45,6 +46,7 @@ export const BaselineSchema = z.object({
   R9: sortedKeys,
   R10: sortedKeys,
   R11: sortedKeys,
+  R12: sortedKeys,
 }).strict();
 export type Baseline = z.infer<typeof BaselineSchema>;
 
@@ -84,6 +86,22 @@ export function r1Door(graph: Graph, layout: Layout): Violation[] {
       rule: "R1",
       key: `${from} -> ${to}`,
       message: `R1 door: ${from} imports ${to} from inside domain "${domain}"; import it through ${door} instead (export it there if it is missing).`,
+    });
+  }
+  return out;
+}
+
+/** R12: the kernel entry is the kernel's one door, like a domain's index.ts; kernel files import each other freely. */
+export function r12KernelDoor(graph: Graph, layout: Pick<Layout, "kernel" | "kernelDoor">): Violation[] {
+  const { kernel, kernelDoor } = layout;
+  if (kernel === undefined || kernelDoor === undefined) return [];
+  const out: Violation[] = [];
+  for (const [from, to] of edges(graph)) {
+    if (!under(to, kernel) || under(from, kernel) || to === kernelDoor) continue;
+    out.push({
+      rule: "R12",
+      key: `${from} -> ${to}`,
+      message: `R12 kernel door: ${from} imports ${to} from inside the kernel; import it through @agentic/kernel (${kernelDoor}) instead (export it there if it is missing).`,
     });
   }
   return out;

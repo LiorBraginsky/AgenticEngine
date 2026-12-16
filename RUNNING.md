@@ -1,6 +1,6 @@
 # Running Engine on a Mac
 
-Layout: `packages/daemon` (the Engine, a Bun server on `127.0.0.1:7777`), `packages/protocol`
+Layout: `apps/daemon` (the Engine, a Bun server on `127.0.0.1:7777`), `packages/protocol`
 (wire contract), `apps/overlay` (Tauri app), `packages/voice-worker` (Python voice models).
 
 ## Install
@@ -32,18 +32,18 @@ real model calls (a few cents at most) and exits 0 when all pass.
 ## Run in development
 
 ```bash
-cd packages/daemon && bun run dev        # terminal 1: prints "listening on ws://127.0.0.1:7777"
+cd apps/daemon && bun run dev        # terminal 1: prints "listening on ws://127.0.0.1:7777"
 cd apps/overlay && bun run tauri dev     # terminal 2
 ```
 
 - The daemon follows `~/.agentic-engine/settings.json` (the Settings window); its default is the
   real model. `LLM_PROVIDER=mock bun run dev` answers with the offline mock instead.
-- API keys live in the Keychain: `bun run --cwd packages/daemon keychain-set [anthropic|openai|google|compat:<name>]`.
+- API keys live in the Keychain: `bun run --cwd apps/daemon keychain-set [anthropic|openai|google|compat:<name>]`.
 - Voice: turn it on in Settings → Voice (or `AGENTIC_VOICE=1 bun run dev`). The first use downloads
   the models (several GB).
 - Hotkeys: ⌘⇧Space opens Engine, PageUp talks (both editable in Settings).
 - Is the daemon up? `lsof -nP -iTCP:7777 -sTCP:LISTEN`. A stuck one: `kill <pid>` from that list.
-- `bun run --cwd packages/daemon test-client` sends one turn to a running daemon.
+- `bun run --cwd apps/daemon test-client` sends one turn to a running daemon.
 
 ## Build the Mac app
 

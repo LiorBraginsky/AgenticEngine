@@ -15,7 +15,9 @@
  * then on, in that file only, `/usr/bin/security` may run a find/add/delete-generic-password
  * command whose only service (`-s`) is `agentic-engine-test`. Never `agentic-engine`, never a
  * command without `-s` (it would match any service), never `security -i` (its command, service
- * included, arrives on stdin, where the guard cannot read it).
+ * included, arrives on stdin, where the guard cannot read it). The allowed commands run with the
+ * user's real HOME: macOS finds the login Keychain through HOME, and under the temporary one
+ * `security` finds none and never returns.
  *
  * Known limit: a program name only known at run time (a shell variable, a command substitution,
  * a renamed or symlinked copy of `security`) is not recognised.
@@ -222,16 +224,35 @@ export function isolatedChildEnv(env: Env = process.env): Env {
   return out;
 }
 
+let keychainHome: string | undefined;
+
+/** The user's real home folder, for opted-in `security` commands only (test-isolation.ts sets it). */
+export function setKeychainHome(home: string): void {
+  keychainHome = home;
+}
+
+/**
+ * The env for one argv the guard let through: isolated, except that an opted-in `security`
+ * command gets the user's real HOME.
+ */
+export function childEnvFor(argv: readonly unknown[], env?: Env): Env {
+  const isolated = isolatedChildEnv(env);
+  const allowed = runsSecurity(argv.map((a) => String(a))) && securitySpawnRefusal(argv) === null;
+  if (keychainHome === undefined || !allowed) return isolated;
+  return { ...isolated, HOME: keychainHome };
+}
+
 /** The spawn arguments with the child's env isolated: spawn(cmd[], opts?) or spawn({ cmd, … }). */
 function withIsolatedEnv(args: readonly unknown[]): unknown[] {
+  const argv = argvOf(args);
   const [first, second] = args;
   if (Array.isArray(first)) {
     const opts = (typeof second === "object" && second !== null ? second : {}) as { env?: Env };
-    return [first, { ...opts, env: isolatedChildEnv(opts.env) }, ...args.slice(2)];
+    return [first, { ...opts, env: childEnvFor(argv, opts.env) }, ...args.slice(2)];
   }
   if (typeof first === "object" && first !== null) {
     const opts = first as { env?: Env };
-    return [{ ...opts, env: isolatedChildEnv(opts.env) }, ...args.slice(1)];
+    return [{ ...opts, env: childEnvFor(argv, opts.env) }, ...args.slice(1)];
   }
   return [...args];
 }

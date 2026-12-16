@@ -25,7 +25,7 @@
  *   env -i HOME="$HOME" /path/to/bun run apps/daemon/scripts/keychain-prod-probe.ts
  *
  * For Option B, find the bun path with: which bun
- * Example:  env -i HOME="$HOME" /Users/lior/.bun/bin/bun run apps/daemon/scripts/keychain-prod-probe.ts
+ * Example:  env -i HOME="$HOME" "$HOME"/.bun/bin/bun run apps/daemon/scripts/keychain-prod-probe.ts
  *
  * ─── Cleaned-env conditions ──────────────────────────────────────────────
  * The cleaned environment must have:

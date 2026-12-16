@@ -115,5 +115,5 @@ with your own voice shows the real error rate. Record a 16-bit WAV with QuickTim
 cd packages/voice-worker && python3 -m unittest test_protocol -v
 ```
 
-The tests run the worker with `--fake` and fail if it imports numpy, MLX, torch or transformers. `bun test` runs them too (`packages/daemon/src/voice/worker-python.test.ts`), so CI
+The tests run the worker with `--fake` and fail if it imports numpy, MLX, torch or transformers. `bun test` runs them too (`apps/daemon/domains/voice/worker-python.test.ts`), so CI
 covers them.

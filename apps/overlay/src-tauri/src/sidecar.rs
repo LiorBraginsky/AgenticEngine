@@ -11,7 +11,7 @@
 //! - No sidecar next to our executable (`tauri dev`, plain `cargo run`): start nothing; the
 //!   developer runs the daemon by hand as before.
 //! - The daemon gets AGENTIC_PARENT_PID and exits by itself if the app dies without a clean
-//!   quit (packages/daemon/src/lifecycle.ts). On a clean quit we send SIGTERM, then kill after
+//!   quit (apps/daemon/src/lifecycle.ts). On a clean quit we send SIGTERM, then kill after
 //!   a grace period.
 //! - stdout/stderr go to `<dataDir>/logs/daemon.log` (the last five runs' logs are kept as
 //!   `daemon.log.1` … `.5`), so a failed start can be diagnosed.
@@ -29,7 +29,7 @@ use tauri::Manager;
 pub const DAEMON_ADDR: &str = "127.0.0.1:7777";
 const SIDECAR_NAME: &str = "agentic-daemon";
 /// How long a clean quit waits for the daemon to stop before killing it. Longer than the
-/// daemon's own shutdown cap (SHUTDOWN_TIMEOUT_MS = 8 s in packages/daemon/src/lifecycle.ts),
+/// daemon's own shutdown cap (SHUTDOWN_TIMEOUT_MS = 8 s in apps/daemon/src/lifecycle.ts),
 /// so its ordered exit (finish a distill, close connector children) wins the race.
 const STOP_GRACE: Duration = Duration::from_secs(10);
 /// How long `read_auth_token` waits for a just-started daemon to mint the token.
@@ -139,7 +139,7 @@ impl RestartPolicy {
 }
 
 /// `<dataDir>`: AGENTIC_DATA_DIR, else `$HOME/.agentic-engine`.
-/// Mirrors `resolveDataDir()` in packages/daemon/src/index.ts.
+/// Mirrors `resolveDataDir()` in apps/daemon/src/index.ts.
 pub fn data_dir() -> Result<PathBuf, String> {
     data_dir_from(std::env::var("AGENTIC_DATA_DIR").ok(), std::env::var("HOME").ok())
 }

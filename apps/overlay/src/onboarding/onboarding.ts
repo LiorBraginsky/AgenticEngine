@@ -178,7 +178,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   const storedWay = (): MainWay => mainWayOf(stored);
   const shownWay = (): MainWay => way ?? storedWay();
   /**
-   * What the shell will bind: the main shortcut follows the main way (Lior 2026-12-10), then the
+   * What the shell will bind: the main shortcut follows the main way (owner 2026-12-10), then the
    * cards' own picks. main computes the same from the Engine's current settings (usage.ts
    * withChoice), so a late or missing copy here can't make it write stale keys.
    */

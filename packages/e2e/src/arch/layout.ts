@@ -95,6 +95,7 @@ export const layout: Layout = {
   scanRootFiles: true,
   generatedDirs: ["node_modules", "dist", "build", "out", "src-tauri/target", "src-tauri/gen"],
   allowedDocs: [
+    "ARCHITECTURE.md",
     "README.md",
     "CLAUDE.md",
     "GOTCHAS.md",

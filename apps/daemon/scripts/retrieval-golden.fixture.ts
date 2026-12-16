@@ -1,6 +1,6 @@
 /**
  * Golden-set fixture — hybrid-retrieval chunk-04 (spec §3.8a), the EXECUTED eval's data.
- * LANGUAGE-AGNOSTIC (Lior ruling 2026-07-14): the product is NOT positioned as Ukrainian.
+ * LANGUAGE-AGNOSTIC (owner ruling 2026-07-14): the product is NOT positioned as Ukrainian.
  * The UA↔EN pairs STAY (the real dogfood defect cases) but are joined by non-UA cross-language
  * pairs so the acceptance protects the GENERAL user-language↔canonical-language property, not
  * one language. NO UA-specific stemming/tokenizers anywhere.
@@ -34,7 +34,7 @@ export const REPHRASE: GoldenPositive[] = SAME_CANONICAL.map((c) => ({
 // their own canonical (xl-es shared "color", xl-de shared "Berlin"), so BM25-only (RED)
 // already found them — the embedding mechanism was never isolated for a non-UA language, so
 // the "≥2 non-UA cross-language pairs" claim was cosmetic (a model that only does UA↔EN would
-// pass this bar identically), violating Lior's 2026-07-14 ruling (protect the GENERAL
+// pass this bar identically), violating the owner's 2026-07-14 ruling (protect the GENERAL
 // user-language↔canonical-language property, not one language).
 //
 // Fixed: each non-UA pair now has its OWN distinct canonical (actually seeds) AND is lexically

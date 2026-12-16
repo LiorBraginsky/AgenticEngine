@@ -7,7 +7,7 @@
  */
 
 /**
- * Characters (Ember, Bit) were removed on 2026-12-11 (Lior: not good enough; avatars wait for
+ * Characters (Ember, Bit) were removed on 2026-12-11 (owner: not good enough; avatars wait for
  * a better generator). A stored or Engine-sent "character" mode is read as the orb (prefs.ts).
  */
 export type PresenceMode = "orb" | "voice-only";

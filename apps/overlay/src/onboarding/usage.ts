@@ -48,7 +48,7 @@ function paletteCannotTake(acc: string): boolean {
  * The main way as stored: "voice" is Talk; "keyboard", the old "both" and a missing value are
  * Type (their keys are the Type layout). Never inferred from the keys.
  * Known limit: an install that picked the old "Voice only" kept the Type keys; it reads as Talk
- * until the main way is picked again (only Lior's test installs; decision log 2026-12-10).
+ * until the main way is picked again (only the owner's test installs; decision log 2026-12-10).
  */
 export function mainWayOf(usage: UsageMode | undefined): MainWay {
   return usage === "voice" ? "voice" : "keyboard";
@@ -64,7 +64,7 @@ export function boundHotkeys(voiceOn: boolean): HotkeyId[] {
 
 /**
  * Changing the main way swaps the two shortcuts, so the key that opened the old main way opens
- * the new one (Lior 2026-12-10). A voice key the window can't take (PageUp, F5) leaves the window
+ * the new one (owner 2026-12-10). A voice key the window can't take (PageUp, F5) leaves the window
  * SECONDARY_PALETTE; going back, SECONDARY_PALETTE gives voice its default (PageUp) again, so a
  * round trip with the defaults ends where it began. A custom bare voice key (F5) comes back as
  * PageUp: the swap stores nothing else.

@@ -63,7 +63,7 @@ export interface AiSdkVendor {
 /**
  * Backstop on one whole request. Silence is caught much earlier by the stall watch
  * (stall-watch.ts: no first byte in 20 s, or no chunk for 60 s); this only stops a request
- * that keeps streaming without end, so a long but active answer is not cut (Lior, 2026-12-09).
+ * that keeps streaming without end, so a long but active answer is not cut (owner, 2026-12-09).
  */
 export const DEFAULT_REQUEST_TIMEOUT_MS = 600_000;
 const TIMEOUT_DETAIL = "provider timed out";

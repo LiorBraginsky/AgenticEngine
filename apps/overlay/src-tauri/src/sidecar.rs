@@ -141,7 +141,7 @@ impl RestartPolicy {
 }
 
 /// `<dataDir>`: AGENTIC_DATA_DIR, else `$HOME/.agentic-engine`.
-/// Mirrors `resolveDataDir()` in apps/daemon/src/index.ts.
+/// Mirrors `resolveDataDir()` in packages/kernel/src/platform/data-dir.ts.
 pub fn data_dir() -> Result<PathBuf, String> {
     data_dir_from(std::env::var("AGENTIC_DATA_DIR").ok(), std::env::var("HOME").ok())
 }

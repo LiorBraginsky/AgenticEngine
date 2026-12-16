@@ -354,7 +354,7 @@ class WhisperMLX:
 
     Nothing is locked: each utterance is heard in whatever language it is in. The prior (the
     session's reply language) nudges a close call x6, because Ukrainian with Russian words was often
-    heard as Russian, and short Russian phrases as English (Lior's runs, 2026-12-09)."""
+    heard as Russian, and short Russian phrases as English (the owner's runs, 2026-12-09)."""
 
     LANGS = ("uk", "ru", "en")
 

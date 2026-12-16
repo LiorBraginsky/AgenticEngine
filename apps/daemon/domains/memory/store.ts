@@ -46,7 +46,7 @@ export interface UpdateFactInput {
   topics: string[];
   /** memory-fix-pass D4: when set, a REPLACE re-stamps provenance to the replacing thread.
    *  Omitted ⇒ provenance is left UNCHANGED (protects existing callers + keeps editFactById's
-   *  provenance-immutability contract separate — see ADR-0012 §4, Lior option A: the
+   *  provenance-immutability contract separate — see ADR-0012 §4, the owner's option A: the
    *  replaced_facts audit trail records prior TEXT only, never a provenance chain). */
   provenance?: string;
 }

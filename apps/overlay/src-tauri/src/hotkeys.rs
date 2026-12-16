@@ -9,11 +9,11 @@
 //! The voice hotkey is bound whenever voice is on (`voice.enabled`): the default voice hotkey is a
 //! bare PageUp, which must not be taken from every other app for a feature that is off.
 //! settings.json `usage` (the user's main way, onboarding ONB-04) is a preference only and is
-//! not read here: picking a main way never takes the other hotkey away (Lior, 2026-12-10).
+//! not read here: picking a main way never takes the other hotkey away (owner, 2026-12-10).
 //!
 //! The palette hotkey is ALWAYS bound: the user is never left without a
 //! way in. (Live test 2026-12-10: voice-only released it, the voice hotkey registered but never
-//! fired on Lior's Mac, and no hotkey opened anything.) It keeps the previous one
+//! fired on the owner's Mac, and no hotkey opened anything.) It keeps the previous one
 //! (then the default) if a new one cannot be registered. A voice hotkey that cannot be registered
 //! is simply off.
 
@@ -25,7 +25,7 @@ use tauri::Manager;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 pub const DEFAULT_PALETTE: &str = "CommandOrControl+Shift+Space";
-/// PageUp alone (Lior, 2026-12-10). On a MacBook keyboard that is fn+↑. Keep in step with the
+/// PageUp alone (owner, 2026-12-10). On a MacBook keyboard that is fn+↑. Keep in step with the
 /// daemon schema DEFAULT_HOTKEYS and the overlay settings/types.ts.
 pub const DEFAULT_VOICE: &str = "PageUp";
 const MAX_LEN: usize = 64;
@@ -295,7 +295,7 @@ mod tests {
         assert_eq!(plan(w.voice_enabled), (true, true));
     }
 
-    /// Regression (live test 2026-12-10): the palette hotkey is never released. Lior 2026-12-10:
+    /// Regression (live test 2026-12-10): the palette hotkey is never released. Owner, 2026-12-10:
     /// the main way is a preference only, so both hotkeys are bound while voice is on.
     #[test]
     fn palette_hotkey_always_bound_voice_hotkey_while_voice_is_on() {

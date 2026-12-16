@@ -1,7 +1,7 @@
 # Running Engine on a Mac
 
-Layout: `apps/daemon` (the Engine, a Bun server on `127.0.0.1:7777`), `packages/protocol`
-(wire contract), `apps/overlay` (Tauri app), `packages/voice-worker` (Python voice models).
+Layout: `apps/daemon` (the Engine, a Bun server on `127.0.0.1:7777`), `apps/overlay` (Tauri app),
+`packages/*` (contracts, kernel, daemon client, wire schemas) and `packages/voice-worker` (Python voice models); see ARCHITECTURE.md.
 
 ## Install
 
@@ -17,7 +17,7 @@ If `cargo` is "command not found" in an open shell after installing Rust: `sourc
 ## Test
 
 ```bash
-bun run lint:strict && bun run typecheck && bun run --cwd apps/overlay typecheck && bun test && bun run --cwd apps/overlay build
+bun run check   # lint, typecheck (root and overlay), tests, overlay build
 ```
 
 `scripts/morning-smoke.sh` builds the `.app` and drives the bundled daemon on a temp data dir with

@@ -249,7 +249,7 @@ function buildFixHint(name: ApiKeyName, reason: "missing" | "acl_denied" | "cli_
 /** Keyed by Keychain service + account, so a test namespace never serves (or poisons) production. */
 const _memo = new Map<string, ResolveSuccess>();
 /** The failure reason last logged per item: the settings screen polls key status, so one missing
- *  key logged on every poll buried the daemon log (60 lines on Lior's Mac, 2026-12-10). */
+ *  key logged on every poll buried the daemon log (60 lines on the owner's Mac, 2026-12-10). */
 const _loggedFailure = new Map<string, string>();
 
 function memoKey(name: ApiKeyName, opts: Pick<ResolveOpts, "service" | "account">): string {

@@ -73,7 +73,7 @@ export type ProviderResult =
  * — the port has no credential surface. advance() is async (imperative shell)
  * so a network adapter (chunk-03) fits the same signature the mock satisfies
  * trivially. agent-harness providers get a SEPARATE future sub-seam, not a
- * branch here (Lior 2026-06-02; ADR-0010 revised).
+ * branch here (owner 2026-06-02; ADR-0010 revised).
  */
 /**
  * Optional per-call hooks from the daemon. `emitEarly` sends an envelope to the overlay right

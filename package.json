@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build:app": "bun run --cwd apps/daemon build:sidecar && bun run apps/daemon/scripts/build-app.ts",
     "test:live": "scripts/live-test.sh",
+    "map": "bun packages/e2e/scripts/architecture-map.ts",
     "check": "bun run lint:strict && bun run typecheck && bun run --cwd apps/overlay typecheck && bun test && bun run --cwd apps/overlay build"
   },
   "dependencies": {

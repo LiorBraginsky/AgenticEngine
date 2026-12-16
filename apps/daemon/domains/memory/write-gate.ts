@@ -221,7 +221,7 @@ export class WriteGate {
    * human-ctx, so a human deleting a human pin is allowed; the machine-ctx refusal is
    * the 2c (5e) seam.
    *
-   * REFINE (Lior): forget-by-id NOW; finer message-level provenance is DEFERRED to the
+   * REFINE (owner): forget-by-id NOW; finer message-level provenance is DEFERRED to the
    * future THREAD-forget.
    *
    * The text/provenance forgetFact primitive above survives for its unit tests but has NO caller

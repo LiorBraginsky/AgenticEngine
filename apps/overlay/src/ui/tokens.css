@@ -138,7 +138,7 @@
 
 /* macOS system accent: WebKit exposes the user's accent colour as a system
    colour keyword. Where it exists it wins over the blue fallback above.
-   (Unproven in Tauri's WKWebView until Lior's demo; blue is the fallback.) */
+   (Unproven in Tauri's WKWebView until the owner's demo; blue is the fallback.) */
 @supports (color: -apple-system-control-accent) {
   :root { --ds-accent: -apple-system-control-accent; }
 }

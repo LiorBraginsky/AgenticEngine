@@ -132,9 +132,9 @@ export function startDaemon(
   // ADR-0016 decision 3 DI seam: the port is constructed once and threaded into
   // buildInjector so the anthropic-api provider (if selected) can declare tools[]
   // and run the bounded memory-action tool loop. memoryActionsActive gates the
-  // index.ts-side ordinal-map/prefix wiring below — on when the provider reports
+  // ordinal-map/prefix wiring in conversation-socket.ts — on when the provider reports
   // it runs the memory-action loop (model supports tools AND the port is wired).
-  // hybrid-retrieval chunk-05 (spec §3.6 D6a): reuse the SAME HybridRanker (constructed :102 for
+  // hybrid-retrieval chunk-05 (spec §3.6 D6a): reuse the SAME HybridRanker (constructed above for
   // the distiller) so memory_search runs over the identical hybrid legs. Ranker present ⇒
   // port.canSearch ⇒ memory_search declared in tools[] (D6d).
   const memoryActionPort = new MemoryActionPort(store, gate, scanner, factRanker);

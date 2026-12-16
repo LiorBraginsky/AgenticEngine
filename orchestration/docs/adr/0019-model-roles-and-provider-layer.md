@@ -74,7 +74,7 @@ vendors as prices and quality move every few months.
 - Cost is visible per role, which the pricing decision needs.
 
 ### Negative
-- A rewrite of `packages/daemon/src/providers` and the secrets module.
+- A rewrite of `apps/daemon/domains/providers` and the secrets module.
 - Tool-calling quality differs across vendors; each role mapping needs a small eval before it is
   offered as a default.
 

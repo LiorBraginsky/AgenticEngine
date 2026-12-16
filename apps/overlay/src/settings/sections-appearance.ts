@@ -1,6 +1,6 @@
 /**
  * Appearance (redesign v1, R-SET Appearance): window theme, and the voice pill's place and style.
- * The pill is configured apart from the palette (Lior, 2026-12-10). Dragging the pill sets a
+ * The pill is configured apart from the palette (owner, 2026-12-10). Dragging the pill sets a
  * custom place; picking one of the six points here moves it back.
  */
 import { field, section, select } from "./dom.js";

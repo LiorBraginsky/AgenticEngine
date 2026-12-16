@@ -84,7 +84,7 @@ export interface RoleTarget {
   /**
    * Set when the role's config is present but unusable. The role then fails with this
    * detail instead of falling back to another vendor: a user who configured a local model
-   * must never have prompts silently sent to the cloud (Lior, 2026-12-09).
+   * must never have prompts silently sent to the cloud (owner, 2026-12-09).
    */
   configError?: string;
 }

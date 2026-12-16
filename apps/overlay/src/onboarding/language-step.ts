@@ -1,5 +1,5 @@
 /**
- * Onboarding's languages step (Lior 2026-12-14): one row for the model that listens (any
+ * Onboarding's languages step (owner 2026-12-14): one row for the model that listens (any
  * language, never locked) and one row per language the user speaks, with the voice that speaks
  * it. Each row has Change (pick another model from the Engine's catalogue) and Download with
  * progress and size, so the models are on this Mac before the pill first opens. English is the

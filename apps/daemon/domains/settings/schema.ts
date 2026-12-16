@@ -125,7 +125,7 @@ const OLD_DEFAULT_TTS: Record<VoiceLanguage, string> = { uk: "holos-uk", en: "ko
  * Old shape `{ uk, en, ru }` → new `{ languages }` (the default is filled in by the schema).
  * Every value is kept as that language's voice, and a missing language gets its old default:
  * since 2026-12-10 those per-language voices are the defaults again (ZONOS3-Mini, the only
- * universal voice, sounded poor in Lior's live test).
+ * universal voice, sounded poor in the owner's live test).
  * Anything else (new shape, mixed shape, not an object) passes through for the schema to judge.
  */
 export function migrateTts(v: unknown): unknown {
@@ -195,7 +195,7 @@ export const EngineSettingsSchema = z
     voice: z
       .object({
         /**
-         * Voice conversation on or off (off until Lior's live Mac test signs it off). Read at daemon
+         * Voice conversation on or off (off until the owner's live Mac test signs it off). Read at daemon
          * start as AGENTIC_VOICE=1; an AGENTIC_VOICE in the environment still wins.
          */
         enabled: z.boolean().default(false),
@@ -217,7 +217,7 @@ export const EngineSettingsSchema = z
       .default({}),
     /**
      * Look of the app (redesign v1 Appearance), read by the overlay only. The voice pill's place
-     * and style are separate from the palette's (Lior, 2026-12-10).
+     * and style are separate from the palette's (owner, 2026-12-10).
      */
     appearance: z
       .object({

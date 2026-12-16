@@ -20,7 +20,8 @@ import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type Voic
 export interface VoiceHubOptions {
   /**
    * false: every voice_start ends with voice_error "voice_disabled" and no worker is spawned.
-   * Default true here; the daemon passes voiceHubOptionsFromEnv(), which is OFF unless AGENTIC_VOICE=1.
+   * Default true here; apps/daemon/src/compose.ts passes voiceHubOptionsFromEnv(), which is OFF
+   * unless AGENTIC_VOICE=1, and Settings → Voice switches it live (setEnabled).
    */
   enabled?: boolean;
   /** Worker command as an argument array. Default: `uv run --script voice_worker.py`. */
@@ -32,7 +33,7 @@ export interface VoiceHubOptions {
   /** false: ignore mic input while the Engine speaks (AGENTIC_VOICE_BARGE_IN=0). */
   bargeIn?: boolean;
   /**
-   * Interim transcripts for the voice pill's captions. Off when not given (tests); the daemon
+   * Interim transcripts for the voice pill's captions. Off when not given (tests); compose.ts
    * passes voiceHubOptionsFromEnv(), which turns them on unless AGENTIC_VOICE_INTERIM=0.
    */
   interim?: boolean;
@@ -84,7 +85,7 @@ const CommandFromEnv = z.array(z.string().min(1)).min(1);
 
 /**
  * Options from the daemon's environment (same trust level as the daemon process itself):
- *   AGENTIC_VOICE=1           turn voice on (default OFF until Lior's live Mac test signs it off)
+ *   AGENTIC_VOICE=1           turn voice on (default OFF until the owner's live Mac test signs it off)
  *   AGENTIC_VOICE_WORKER_CMD  JSON array, e.g. ["python3","/abs/voice_worker.py","--fake"] (tests, dev)
  *   AGENTIC_VOICE_IDLE_MS     kill the worker after this many ms with no voice session (default: never)
  *   AGENTIC_VOICE_BARGE_IN=0  disable barge-in

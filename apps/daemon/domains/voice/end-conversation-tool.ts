@@ -1,7 +1,7 @@
 /**
  * `end_conversation`: the brain ends the conversation when the user asks to (spec
  * voice-end-conversation). "Ok, that's all, thanks", "close", "bye" mean it in any language and
- * in mixed speech, so the model decides, not a list of words per language (Lior: no per-language
+ * in mixed speech, so the model decides, not a list of words per language (owner: no per-language
  * rules). The tool only marks the turn; the reply the model writes after it (a short goodbye) is
  * still said or shown. A spoken turn: the daemon then sends `voice_end` and the overlay hides the
  * pill. Any other turn: it ends with `session_end {reason: "closed_by_request"}` and the overlay

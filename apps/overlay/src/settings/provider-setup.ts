@@ -288,7 +288,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   }
 
   /**
-   * One path per state (Lior, 2026-12-10: the old card showed "use the saved key", "or paste a
+   * One path per state (owner, 2026-12-10: the old card showed "use the saved key", "or paste a
    * new key" and a second Keys list at once). Key saved: one button uses it; "Use a different
    * key" opens the field. No key: the field and one button.
    */

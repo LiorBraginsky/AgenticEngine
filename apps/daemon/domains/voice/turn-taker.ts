@@ -6,7 +6,7 @@
  * is measured in AUDIO time — samples consumed / 16 kHz — so a test that feeds the same frames gets the same
  * turns. Wall-clock questions (is the Engine speaking now, did the last turn end less than 3 s ago) use the
  * injected `now()`. Constants come from the spike (spikes/voice/local/pipeline.py on spike/voice-stack), tuned
- * on Lior's live runs.
+ * on the owner's live runs.
  */
 import { MIC_SAMPLE_RATE, SPEECH_SAMPLE_RATE, SpokenLang } from "@agentic/voice-wire";
 import { identifyLang } from "./text.js";

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Voice smoke test: drive the real voice worker the way the daemon does and print one table.
 
-For Lior's morning check on the Mac (stdlib only; the worker itself runs under uv):
+For the owner's morning check on the Mac (stdlib only; the worker itself runs under uv):
 
     python3 packages/voice-worker/smoke.py                       # default models
     python3 packages/voice-worker/smoke.py --stt parakeet-tdt-0.6b-v3-uk,parakeet-tdt-0.6b-v3
@@ -50,7 +50,7 @@ FRAME = 512
 DEFAULT_STT = "parakeet-tdt-0.6b-v3-uk"
 DEFAULT_TTS = {"uk": "holos-uk", "en": "kokoro-en", "ru": "qwen3-tts-ru"}
 
-# At most 8 phrases per test (Lior's listening budget).
+# At most 8 phrases per test (the owner's listening budget).
 PHRASES: list[tuple[str, str]] = [
     ("uk", "Привіт! Нагадай мені завтра о дев'ятій про зустріч."),
     ("uk", "Яка сьогодні погода в Києві?"),

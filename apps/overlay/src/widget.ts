@@ -176,7 +176,7 @@ const conversation = new ConversationLog();
 // Height-only resize keeps computeWidgetX() (right-anchor) correct without
 // recomputation — the × close button stays on-screen (ADR-0006 2026-05-31).
 const WIDGET_WIDTH_LOGICAL = 360;
-// First-run onboarding is wider (Lior 2026-12-14: the languages step lists models with their
+// First-run onboarding is wider (owner 2026-12-14: the languages step lists models with their
 // downloads). It is centred, not right-anchored, and the width goes back when it ends.
 const ONBOARDING_WIDTH_LOGICAL = 520;
 const widgetWidth = (): number => (currentMode === "onboarding" ? ONBOARDING_WIDTH_LOGICAL : WIDGET_WIDTH_LOGICAL);

@@ -322,7 +322,7 @@ function buildScriptedClient(): FakeAnthropicClient {
 }
 
 // ── run2dSuite ───────────────────────────────────────────────────────────────
-// Self-contained hybrid-retrieval (2d) glass-box scenes for Lior's live demo
+// Self-contained hybrid-retrieval (2d) glass-box scenes for the owner's live demo
 // (spec §5 items 1,3,4,5). Own tmpDir + own daemon booted WITH the embedding
 // env so the below-cap `core` flow stays fast/key-free. Deterministic: the
 // scripted distiller client emits the REPLACE; only the embedding LEG is real
@@ -388,7 +388,7 @@ async function run2dSuite(): Promise<void> {
     // misreport itself as "STOP-THE-LINE — the feature thesis FAILS," which it is not.
     const probeVec = (await provider.embed(["probe"]))?.[0];
     if (!probeVec) {
-      console.error("[2d] SCENE (b): INFRA-FAIL — embedding provider constructed but non-functional (model download/load did not complete). NOT a retrieval defect, NOT the feature thesis failing. Scene (b) rides Lior's machine (needs the local-wasm model on disk).");
+      console.error("[2d] SCENE (b): INFRA-FAIL — embedding provider constructed but non-functional (model download/load did not complete). NOT a retrieval defect, NOT the feature thesis failing. Scene (b) rides the owner's machine (needs the local-wasm model on disk).");
       console.log("\n╔═ 2d GLASS-BOX SUITE SKIPPED (infra: embedding model unavailable) — items 2/3/4/5 also skipped (scene (b) gates the daemon boot) ═╗");
       cleanup2d(srv); return;
     }

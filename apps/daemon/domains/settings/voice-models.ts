@@ -29,7 +29,7 @@ export function voiceModelsInUse(s: EngineSettings): string[] {
 }
 
 /**
- * What a settings save asks to fetch at once (Lior 2026-12-10: a model downloads when it is
+ * What a settings save asks to fetch at once (owner 2026-12-10: a model downloads when it is
  * chosen, not when voice is first opened): the models chosen now that were not chosen before,
  * plus the helpers every conversation needs. Empty when the chosen models did not change, so an
  * unrelated save never retries a failed download. Voice on or off does not matter: onboarding

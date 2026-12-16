@@ -2,7 +2,7 @@
  * keychain-prod-probe — env-isolated behavioral demo driver (DoD #1 + prod half of #3).
  *
  * ─── Purpose ─────────────────────────────────────────────────────────────
- * This script is the DRIVER for Lior's behavioral sign-off (§6.1 demo).
+ * This script is the DRIVER for the owner's behavioral sign-off (§6.1 demo).
  * It proves that the daemon can resolve the Anthropic API key from the macOS
  * Keychain under a CLEANED environment (no AGENTIC_ENV, no ANTHROPIC_API_KEY,
  * no reachable .env) — the prod condition.
@@ -10,7 +10,7 @@
  * ─── BANNER ──────────────────────────────────────────────────────────────
  * REQUIRES: live run with a real Anthropic API key stored in Keychain + network.
  * This script existing and type-checking is necessary-but-not-sufficient evidence.
- * LIOR'S LIVE §6.1 DEMO IS THE ACTUAL SIGN-OFF. Do not record this as "verified"
+ * THE OWNER'S LIVE §6.1 DEMO IS THE ACTUAL SIGN-OFF. Do not record this as "verified"
  * from the script's existence alone.
  *
  * ─── Exact invocation command ────────────────────────────────────────────
@@ -79,7 +79,7 @@ console.log("");
 console.log("╔══════════════════════════════════════════════════════════════════╗");
 console.log("║  keychain-prod-probe — BEHAVIORAL DoD #1 DRIVER                 ║");
 console.log("║  Requires: live run + real Anthropic key in Keychain + network   ║");
-console.log("║  Sign-off: Lior's live §6.1 demo — NOT script existence alone    ║");
+console.log("║  Sign-off: owner's live §6.1 demo — NOT script existence alone   ║");
 console.log("╚══════════════════════════════════════════════════════════════════╝");
 console.log("");
 
@@ -276,7 +276,7 @@ console.log(`[probe] session_end reason=${sessionEnd.reason} — PASS`);
 console.log("");
 console.log("╔══════════════════════════════════════════════════════════════════╗");
 console.log("║  PROBE PASSED — necessary evidence for behavioral DoD #1         ║");
-console.log("║  LIOR: run this live for §6.1 sign-off (not just in CI)          ║");
+console.log("║  OWNER: run this live for §6.1 sign-off (not just in CI)         ║");
 console.log("╚══════════════════════════════════════════════════════════════════╝");
 console.log("");
 

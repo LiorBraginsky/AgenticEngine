@@ -1,5 +1,5 @@
 /**
- * Stall watch on a model HTTP call (Lior, 2026-12-09): measure SILENCE, not total time.
+ * Stall watch on a model HTTP call (owner, 2026-12-09): measure SILENCE, not total time.
  *
  * - First byte: no response headers within `firstByteMs` → the call fails ("no response").
  *   This is the stuck-server case (Gemini free tier: 90 s with nothing).

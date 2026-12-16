@@ -1,10 +1,8 @@
 /**
- * Every request the overlay's hand-written daemon clients send today can be expressed through
- * @agentic/daemon-client `send` with the same method, URL, header set (names as passed to fetch,
- * values), body and signal presence. Each case runs the overlay function as it is today and the
- * equivalent `send` call against the same recording fetch and compares what reached fetch.
- * The one difference, pinned below: some GETs leave `method` out today (fetch's default is GET);
- * `send` always names the method.
+ * Every request the overlay's daemon API functions send matches the equivalent
+ * @agentic/daemon-client `send` call: same method, URL, header set (names as passed to fetch,
+ * values), body and signal presence. Each case runs the overlay function and the `send` call
+ * against the same recording fetch and compares what reached fetch; both always name the method.
  */
 import { describe, expect, test } from "bun:test";
 import { createDaemonClient, type DaemonClient } from "@agentic/daemon-client";
@@ -84,7 +82,7 @@ const CASES: Case[] = [
     viaClient: (c) => c.send("settings.voice-models-remove", { body: { model: "kokoro-en" } }),
   },
   { name: "turns", kind: "settings", today: (f) => settings.loadTurns(sdeps(f)), viaClient: (c) => c.send("settings.turns") },
-  // proactive/api.ts rides settings' `call`; its GETs pass no method.
+  // proactive/api.ts sends through settings' client (`clientOf`).
   {
     name: "outbox with epoch",
     kind: "settings",
@@ -177,7 +175,7 @@ const CASES: Case[] = [
     today: (f) => connectors.openLink(sdeps(f), "https://example.com/a"),
     viaClient: (c) => c.send("connectors.open-link", { body: { url: "https://example.com/a" } }, { headers: JSON_CT_CAPS }),
   },
-  // memory-api.ts / memory-liveness.ts: GET with no method; memory-write.ts: Content-Type capitalised.
+  // memory-write.ts: Content-Type capitalised.
   { name: "threads", kind: "memory", today: (f) => fetchThreads(sdeps(f)), viaClient: (c) => c.send("memory.threads") },
   { name: "thread", kind: "memory", today: (f) => fetchThread(sdeps(f), "t/1"), viaClient: (c) => c.send("memory.thread", { params: { id: "t/1" } }) },
   {

@@ -24,7 +24,7 @@ export function defaultStt(): string {
 
 /**
  * The voice for a language with no voice of its own: a default that speaks every language.
- * Since 2026-12-10 (Lior's live test) that is the macOS voice: the only open model speaking all
+ * Since 2026-12-10 (the owner's live test) that is the macOS voice: the only open model speaking all
  * three (ZONOS3-Mini, English preset) sounded poor, so each language has its own default voice
  * (defaultTtsLanguages) and this one only fills gaps.
  */

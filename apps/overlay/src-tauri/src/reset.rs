@@ -6,7 +6,7 @@
 //! `connector.*` of service `agentic-engine`), the webviews' browsing data (localStorage: onboarding
 //! done, presence, appearance, Settings tab) and the "Open at Login" item.
 //! Kept: API keys and a ChatGPT sign-in in the Keychain, and downloaded models, so nothing has to
-//! be typed or downloaded again (Lior, 2026-12-10).
+//! be typed or downloaded again (owner, 2026-12-10).
 //!
 //! The webview passes nothing: what is deleted is fixed here, so a page cannot point the reset at
 //! another folder or another Keychain item. Only the Settings window may call it.
@@ -277,7 +277,7 @@ fn restart_soon(app: &tauri::AppHandle, secs: u64) {
 /// Step 2, after the page cleared its localStorage: restart into a fresh app (new daemon,
 /// onboarding). Settings window only; does nothing else. The restart waits a moment: WebKit
 /// writes the cleared storage to disk asynchronously and has no completion signal through Tauri
-/// (unproven on macOS how long it needs; part of Lior's demo).
+/// (unproven on macOS how long it needs; part of the owner's demo).
 #[tauri::command]
 pub fn finish_reset(app: tauri::AppHandle, window: tauri::Window) -> Result<(), String> {
     if window.label() != "settings" {

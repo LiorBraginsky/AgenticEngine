@@ -5,10 +5,10 @@
  * overlay frontend (a fresh `vite build`) in headless Chromium. Only the Tauri shell is stood in
  * for (tauri-shim.ts), and every app command the overlay sends it is recorded.
  *
- * No fixed ports are bound: the overlay hard-codes http://localhost:1420 (its origin) and
- * 127.0.0.1:7777 (the daemon), so the browser context routes both. Pages are served from the
- * build output, HTTP to :7777 is forwarded to the daemon's ephemeral port, and WebSockets to
- * :7777 are proxied there. So the suite runs next to a live Engine on the same Mac.
+ * No fixed ports are bound: the overlay's origin is http://localhost:1420 and it calls the daemon
+ * address from @agentic/contracts (DAEMON_HOST:DAEMON_PORT), so the browser context routes both.
+ * Pages are served from the build output, HTTP to the daemon address is forwarded to the daemon's
+ * ephemeral port, and WebSockets to it are proxied there. So the suite runs next to a live Engine.
  * The proxy sends the daemon's own auth token and the dev Origin (http://localhost:1420), the same
  * two things the real webview sends; the daemon's token and Origin gates are not changed.
  */

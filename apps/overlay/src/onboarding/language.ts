@@ -1,5 +1,5 @@
 /**
- * Languages and their voice models (onboarding step, Lior 2026-12-11 and 2026-12-14): the user
+ * Languages and their voice models (onboarding step, owner 2026-12-11 and 2026-12-14): the user
  * lists the languages they speak, and for each sees the model that speaks it, plus the one model
  * that listens. They can change any of them and download them right there, so voice is ready
  * before the pill first opens. It locks nothing (ADR-0020 decision 4): input is never locked,
@@ -32,7 +32,7 @@ export const LANGUAGE_PACKS: Readonly<Record<VoiceLanguage, LanguagePack>> = {
   ru: { name: "Русский", english: "Russian", stt: "whisper-large-v3-turbo", tts: "qwen3-tts-ru" },
 };
 
-/** The language the step starts with (Lior 2026-12-14); more are added with "Add language". */
+/** The language the step starts with (owner 2026-12-14); more are added with "Add language". */
 export const DEFAULT_LANGUAGE: VoiceLanguage = "en";
 
 export function parseVoiceLanguage(x: unknown): VoiceLanguage | undefined {

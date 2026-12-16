@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Voice smoke test: drive the real voice worker the way the daemon does and print one table.
 
-For the owner's morning check on the Mac (stdlib only; the worker itself runs under uv):
+For Lior's morning check on the Mac (stdlib only; the worker itself runs under uv):
 
     python3 packages/voice-worker/smoke.py                       # default models
     python3 packages/voice-worker/smoke.py --stt parakeet-tdt-0.6b-v3-uk,parakeet-tdt-0.6b-v3

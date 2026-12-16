@@ -17,7 +17,8 @@ export interface BridgeSocket {
   close(code?: number, reason?: string): void;
 }
 
-export type AnnounceResult = { spoken: true } | { spoken: false; reason: string };
+import type { AnnounceResult } from "../voice/voice-session.js";
+export type { AnnounceResult };
 
 /** Where Claude's words are spoken (VoiceHub.announce). */
 export type SpeechSink = (text: string) => AnnounceResult;

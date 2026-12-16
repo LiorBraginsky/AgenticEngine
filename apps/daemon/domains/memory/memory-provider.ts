@@ -1,5 +1,20 @@
 import type { MemoryStore } from "./store.js";
-import type { SessionMessage } from "../providers/provider.js";
+
+/**
+ * Memory-ready conversation turn. Single-turn puts exactly one in messages[].
+ * Multi-turn later = append more; NOT a rewrite. No tool/role taxonomy beyond
+ * user|assistant yet (kept minimal per gotchas #29/#30 — deferred).
+ */
+export interface SessionMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+// ── Remembered label — the [remembered] prefix (with trailing space) ───────
+// `as const` pins the literal type so a drift (e.g. dropping the space)
+// is a compile-time signal.
+
+export const REMEMBERED_LABEL = "[remembered] " as const;
 
 /**
  * A row in the STATEFUL, incrementally-accumulated derived fact store

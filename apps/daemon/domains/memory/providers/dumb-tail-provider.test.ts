@@ -13,7 +13,7 @@ import { MemoryStore } from "../store.js";
 import { WriteGate } from "../write-gate.js";
 import { RuleBasedScanner } from "../scanner/memory-scanner.js";
 import { DumbTailProvider } from "./dumb-tail-provider.js";
-import { REMEMBERED_LABEL } from "../../providers/system-prompt.js";
+import { REMEMBERED_LABEL } from "../memory-provider.js";
 import { ConsolidationHook } from "../consolidation-hook.js";
 import { registerDistiller } from "../distiller-registration.js";
 

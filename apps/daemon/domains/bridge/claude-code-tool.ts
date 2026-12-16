@@ -13,9 +13,8 @@ import { complete } from "../models/complete.js";
 import type { ModelClient, ModelToolDef } from "../models/types.js";
 import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/engine-tools.js";
 import { identifyLang, MAX_SPOKEN_SENTENCES, speakableSentences } from "../voice/text.js";
-import type { AnnounceOptions } from "../voice/voice-session.js";
+import type { AnnounceOptions, AnnounceResult } from "../voice/voice-session.js";
 import { ANNOUNCE_BUSY } from "../voice/voice-session.js";
-import type { AnnounceResult } from "./claude-code-bridge.js";
 import type { HeadlessState, RunOutcome } from "./headless.js";
 
 export const CLAUDE_CODE_TOOL = "claude_code";

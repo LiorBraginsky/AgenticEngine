@@ -20,6 +20,7 @@ import { ENGINE_CONNECTOR_ID } from "./naming.js";
 import type { ConnectorStore } from "./store.js";
 import { CATALOG, CatalogAddBody, buildCatalogConnector, catalogView, findCatalogEntry } from "./catalog.js";
 import { AddConnectorBody, CONNECTOR_ID_RE, PatchConnectorBody } from "./types.js";
+import { zod3Issues } from "./zod3-compat.js";
 
 export type OpenLinkFn = (url: string) => void;
 
@@ -81,11 +82,16 @@ async function readJson(req: Request): Promise<{ ok: true; value: unknown } | { 
   }
 }
 
+/** A zod 3 schema, or a zod 4 one wrapped in zod3Issues (the same messages either way). */
+interface BodySchema<T> {
+  safeParse(input: unknown): { success: true; data: T } | { success: false; error: { issues: readonly { message: string }[] } };
+}
+
 /** Read a JSON body and zod-parse it; any failure is a ready-to-return 400/413 response. */
-async function parseBody<S extends z.ZodTypeAny>(
+async function parseBody<T>(
   req: Request,
-  schema: S,
-): Promise<{ ok: true; data: z.infer<S> } | { ok: false; res: Response }> {
+  schema: BodySchema<T>,
+): Promise<{ ok: true; data: T } | { ok: false; res: Response }> {
   const body = await readJson(req);
   if (!body.ok) return body;
   const parsed = schema.safeParse(body.value);
@@ -139,7 +145,7 @@ export function connectorsRoutes(deps: ConnectorsHttpDeps): HttpSurfaceBinding<"
         return Response.json({ connectors: records.map((r) => manager.view(r)) });
       },
       "connectors.add": async (req) => {
-        const parsed = await parseBody(req, AddConnectorBody);
+        const parsed = await parseBody(req, zod3Issues(AddConnectorBody));
         if (!parsed.ok) return parsed.res;
         const added = await store.add(parsed.data);
         if (!added.ok) return err(added.error === "bad_request" ? 400 : 500, added.error, added.message);
@@ -223,7 +229,7 @@ export function connectorsRoutes(deps: ConnectorsHttpDeps): HttpSurfaceBinding<"
       "connectors.update": async (req, { params }) => {
         const id = storedId(deps, params.id);
         if (id === undefined) return notFound();
-        const parsed = await parseBody(req, PatchConnectorBody);
+        const parsed = await parseBody(req, zod3Issues(PatchConnectorBody));
         if (!parsed.ok) return parsed.res;
         const rec = store.update(id, parsed.data);
         if (!rec) return notFound();

@@ -20,7 +20,7 @@ that really forgets). Voice, the daily loop, MCP Apps widgets and installable pa
 
 | Path | What |
 |---|---|
-| `packages/daemon` | The Engine (Bun, TypeScript): WebSocket + HTTP on `127.0.0.1:7777`, providers, memory, secrets |
+| `apps/daemon` | The Engine (Bun, TypeScript): WebSocket + HTTP on `127.0.0.1:7777`, providers, memory, secrets |
 | `packages/protocol` | Zod schemas for the host ↔ Engine protocol |
 | `apps/overlay` | The Mac host (Tauri 2): input panel, widgets, Memory window, tray |
 | `orchestration/` | Architecture decision records (ADRs) |
@@ -30,8 +30,8 @@ that really forgets). Voice, the daily loop, MCP Apps widgets and installable pa
 ```bash
 bun install
 bun test && bun run lint:strict && bun run typecheck   # the quality gates
-bun run --cwd packages/daemon keychain-set             # once: store ANTHROPIC_API_KEY in the Keychain
-LLM_PROVIDER=anthropic-api bun run --cwd packages/daemon dev   # terminal A: the Engine
+bun run --cwd apps/daemon keychain-set             # once: store ANTHROPIC_API_KEY in the Keychain
+LLM_PROVIDER=anthropic-api bun run --cwd apps/daemon dev   # terminal A: the Engine
 bun run --cwd apps/overlay tauri dev                    # terminal B: the Mac host (needs Rust)
 ```
 Press `⌘⇧Space` and type. Details and Accessibility permission: [apps/overlay/README.md](apps/overlay/README.md).

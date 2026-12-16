@@ -13,14 +13,14 @@ Engine's answer renders in a widget window; the tray opens the Memory window.
 
 Terminal A, the Engine:
 ```
-cd packages/daemon && bun run dev        # add LLM_PROVIDER=anthropic-api for real replies
+cd apps/daemon && bun run dev        # add LLM_PROVIDER=anthropic-api for real replies
 ```
 Terminal B, the host:
 ```
 cd apps/overlay && bun run tauri dev
 ```
 The Vite dev server is pinned to port **1420** (`vite.config.ts`, `strictPort: true`) because
-`http://localhost:1420` is in the Engine's Origin allowlist (`packages/daemon/src/origin.ts`);
+`http://localhost:1420` is in the Engine's Origin allowlist (`apps/daemon/src/origin.ts`);
 another port gets a 403 on the WebSocket upgrade. `predev` frees port 1420 if an old Vite process
 is still holding it.
 

@@ -75,6 +75,11 @@ export class ContinuationWindow {
     this.watchers.set(turnId, [...(this.watchers.get(turnId) ?? []), cb]);
   }
 
+  /** The turn whose window is open now, if any. */
+  get openTurn(): string | undefined {
+    return this.open?.id;
+  }
+
   /** When the open turn's window ends (wall ms), if a turn is open. */
   get until(): number | undefined {
     return this.open ? this.open.endedAt + this.ms : undefined;
@@ -96,6 +101,12 @@ export class ContinuationWindow {
 
 /** Brain sessions remembered per voice socket (oldest dropped first). */
 const MAX_LINKS = 32;
+/**
+ * How long a brain session not linked yet waits for its turn_link while a spoken turn is open and
+ * unlinked. turn_link goes out on the voice socket right after session_start on the main one, so
+ * the daemon can see the brain session first; a typed turn waits at most this long.
+ */
+export const LINK_WAIT_MS = 1_000;
 
 /** What the gate needs from the voice session's current TurnTaker. */
 export interface GateTaker {
@@ -109,6 +120,8 @@ export class TurnGate {
   /** Brains still waiting; all may act when the session stops (the taker and its window are gone). */
   private readonly waiting = new Set<(kept: boolean) => void>();
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Waiting for the next turn_link (see LINK_WAIT_MS). */
+  private readonly linkWaiters = new Set<() => void>();
 
   constructor(
     private readonly taker: () => GateTaker | undefined,
@@ -122,6 +135,7 @@ export class TurnGate {
       const oldest = this.links.keys().next().value;
       if (oldest !== undefined) this.links.delete(oldest);
     }
+    for (const wake of [...this.linkWaiters]) wake();
   }
 
   /**
@@ -129,6 +143,26 @@ export class TurnGate {
    * undefined: no spoken turn is linked to it (a typed turn).
    */
   kept(clientSessionId: string): Promise<boolean> | undefined {
+    if (this.links.has(clientSessionId) || !this.awaitsLink()) return this.keptNow(clientSessionId);
+    // A spoken turn is open and its link may still be on its way: this may be its brain session.
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(() => wake(), LINK_WAIT_MS);
+      const wake = () => {
+        clearTimeout(timer);
+        this.linkWaiters.delete(wake);
+        resolve();
+      };
+      this.linkWaiters.add(wake);
+    }).then(() => this.keptNow(clientSessionId) ?? true);
+  }
+
+  /** A spoken turn is open whose brain session has not been linked yet. */
+  private awaitsLink(): boolean {
+    const open = this.taker()?.window.openTurn;
+    return open !== undefined && ![...this.links.values()].includes(open);
+  }
+
+  private keptNow(clientSessionId: string): Promise<boolean> | undefined {
     const turnId = this.links.get(clientSessionId);
     if (turnId === undefined) return undefined;
     const window = this.taker()?.window;
@@ -151,6 +185,7 @@ export class TurnGate {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
     for (const once of [...this.waiting]) once(true);
+    for (const wake of [...this.linkWaiters]) wake();
   }
 
   /** Mic frames may have stopped: wake the taker when the window ends (its next frames decide). */

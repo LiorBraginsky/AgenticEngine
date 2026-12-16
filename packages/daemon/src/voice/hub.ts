@@ -240,9 +240,9 @@ export class VoiceHub {
    * The continuation gate (TURN.CONTINUE_MS): resolves true when the brain answering
    * `clientSessionId` may act on its turn, false when the user went on talking and the turn was
    * taken back (a merged turn is answered instead). A brain session no voice turn is linked to
-   * (a typed turn) may act at once. turn_link is sent as the brain request goes out, so it is
-   * here long before the brain's first tool call or its reply. Bounded: never waits past
-   * `FATE_WAIT_MAX_MS`.
+   * (a typed turn) may act at once; one asked while a spoken turn is open and unlinked first waits
+   * for its turn_link (LINK_WAIT_MS), which can arrive just after the brain session starts.
+   * Bounded: never waits past `FATE_WAIT_MAX_MS`.
    */
   turnKept(clientSessionId: string): Promise<boolean> {
     if (this.stopped) return Promise.resolve(true);

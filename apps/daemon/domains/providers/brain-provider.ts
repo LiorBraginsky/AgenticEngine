@@ -8,7 +8,7 @@
 import type { AgentProvider } from "./provider.js";
 import type { ResolveOpts } from "../secrets/index.js";
 import type { MemoryActionPort } from "../memory/index.js";
-import type { ConnectorToolPort } from "../connectors/connector-plane.js";
+import type { ConnectorToolPort } from "../connectors/index.js";
 import type { EngineToolPort } from "./engine-tools.js";
 import { createRoleModelClient, type ModelClient, withCostRecording } from "../models/index.js";
 import { createLlmAgentProvider } from "./llm-agent-provider.js";

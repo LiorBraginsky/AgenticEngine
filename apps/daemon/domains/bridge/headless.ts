@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { z } from "zod";
+import { startProcess } from "@agentic/kernel";
 import { PERMISSION_PROMPT_TOOL } from "./approve-server.js";
 import { MAX_BRIDGE_TEXT } from "./wire.js";
 
@@ -146,7 +147,7 @@ export function childEnv(env: Record<string, string | undefined>): Record<string
 }
 
 const defaultSpawn: SpawnClaude = (cmd, opts) =>
-  Bun.spawn(cmd, { cwd: opts.cwd, env: opts.env, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+  startProcess(cmd, { cwd: opts.cwd, env: opts.env, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
 
 /**
  * The workspace is the disk root, the home folder, or a folder above home (symlinks resolved):

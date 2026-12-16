@@ -13,6 +13,7 @@
 import { resolve } from "node:path";
 import { z } from "zod";
 import type { SpokenLang } from "@agentic/voice-wire";
+import { startProcess, which } from "@agentic/kernel";
 
 export type VoiceWorkerErrorCode =
   | "voice_disabled"
@@ -157,7 +158,7 @@ type Pending = {
 type Proc = ReturnType<typeof spawnWorker>;
 
 function spawnWorker(cmd: string[]) {
-  return Bun.spawn(cmd, { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  return startProcess(cmd, { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
 }
 
 /** A degraded load (some voice on macOS say) is asked again after this long, or at once if the voices change. */
@@ -193,7 +194,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
     this.now = opts.now ?? Date.now;
     const exe = command[0];
     if (!exe) throw new VoiceWorkerError("worker_unavailable", "empty voice worker command");
-    if (!(opts.path === undefined ? Bun.which(exe) : Bun.which(exe, { PATH: opts.path }))) {
+    if (!which(exe, opts.path)) {
       const hint = exe === "uv" ? "install uv: brew install uv" : `"${exe}" is not on PATH`;
       throw new VoiceWorkerError("worker_unavailable", `voice worker cannot start: ${hint}`);
     }

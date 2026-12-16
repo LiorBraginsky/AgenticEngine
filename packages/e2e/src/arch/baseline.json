@@ -212,7 +212,11 @@
       "test-setup/fake-keychain.ts",
       "test-setup/fixtures/child-spawns-security.fixture.ts",
       "test-setup/keychain-guard.ts"
-    ]
+    ],
+    "network": [
+      "packages/e2e/src/safety-net/refusing-proxy.ts"
+    ],
+    "worker": []
   },
   "R5": {
     "apps/daemon/domains/connectors/manager.ts": 885,
@@ -291,5 +295,11 @@
     "apps/daemon/domains/secrets/test-isolation.test.ts -> apps/daemon/domains/connectors/secrets.ts",
     "apps/daemon/domains/secrets/test-isolation.test.ts -> apps/daemon/domains/models/chatgpt-auth/oauth-item-store.ts",
     "apps/daemon/domains/voice/voice-session.test.ts -> apps/daemon/domains/bridge/approvals.ts"
+  ],
+  "R12": [
+    "apps/overlay/src/ws/connection-manager.realio.test.ts -> packages/kernel/src/auth/token-store.ts",
+    "apps/overlay/src/ws/early-ack.realio.test.ts -> packages/kernel/src/auth/token-store.ts",
+    "apps/overlay/src/ws/typed-close.realio.test.ts -> packages/kernel/src/auth/token-store.ts",
+    "packages/e2e/src/who-answers.test.ts -> packages/kernel/src/auth/token-store.ts"
   ]
 }

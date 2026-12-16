@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
-import { baselineGrowth, ruleIdsIn } from "./baseline-guard.js";
+import { baselineGrowth, platformKindsIn, ruleIdsIn } from "./baseline-guard.js";
+import { PLATFORM_KINDS } from "./graph.js";
 import { RULE_NAMES, type Baseline } from "./rules.js";
 
 function fixture(): Baseline {
@@ -9,7 +10,7 @@ function fixture(): Baseline {
     R1: ["a.ts -> b/x.ts", "c.ts -> b/y.ts"],
     R2: [],
     R3: ["o/p.ts -> d/q.ts"],
-    R4: { fs: ["s/one.ts"], os: [], child_process: [], sqlite: [], process: ["s/one.ts", "s/two.ts"], bun: [] },
+    R4: { fs: ["s/one.ts"], os: [], child_process: [], sqlite: [], process: ["s/one.ts", "s/two.ts"], bun: [], network: [], worker: [] },
     R5: { "big.ts": 700 },
     R6: { outside: ["notes.md"], lines: { "README.md": 40 } },
     R7: { rootTsconfig: 10, overlayTsconfig: 5, tests: 20 },
@@ -17,6 +18,7 @@ function fixture(): Baseline {
     R9: [],
     R10: [],
     R11: [],
+    R12: [],
   };
 }
 
@@ -173,5 +175,74 @@ describe("baselineGrowth, a rule new in this change", () => {
     expect(ruleIdsIn(older).has("R11")).toBe(false);
     expect(ruleIdsIn(older).has("R10")).toBe(true);
     expect(ruleIdsIn("")).toEqual(new Set());
+  });
+});
+
+describe("baselineGrowth, an R4 kind new in this change", () => {
+  const withoutNetwork = (): Record<string, unknown> => {
+    const kinds: Partial<Baseline["R4"]> = { ...fixture().R4 };
+    delete kinds.network;
+    return { ...fixture(), R4: kinds };
+  };
+  const newKind = new Set(["R4.network"]);
+
+  test("a kind the base's code does not name may bring its first entries", () => {
+    const next = fixture();
+    next.R4.network = ["s/proxy.ts", "s/server.ts"];
+    expect(baselineGrowth(withoutNetwork(), next, new Set(), newKind)).toEqual([]);
+  });
+
+  test("the same first entries fail when the base's code already names the kind", () => {
+    const next = fixture();
+    next.R4.network = ["s/proxy.ts"];
+    expect(baselineGrowth(withoutNetwork(), next)).toEqual([expect.stringContaining("R4.network is new, with 1 entries")]);
+  });
+
+  test("once the kind is on the base, growth fails even for a kind marked new", () => {
+    const base = fixture();
+    base.R4.network = ["s/proxy.ts"];
+    const next = fixture();
+    next.R4.network = ["s/proxy.ts", "s/server.ts"];
+    expect(baselineGrowth(base, next, new Set(), newKind)).toEqual([expect.stringContaining("R4.network has 2 entries, 1 on the base branch")]);
+  });
+
+  test("a kind marked new excuses only its own key", () => {
+    const next = fixture();
+    next.R4.network = ["s/proxy.ts"];
+    next.R4.fs = [...next.R4.fs, "s/three.ts"];
+    expect(baselineGrowth(withoutNetwork(), next, new Set(), newKind)).toEqual([expect.stringContaining("R4.fs has 2 entries, 1 on the base branch")]);
+  });
+
+  test("a new kind's first entries fail beside a key of the same section that lost entries", () => {
+    const next = fixture();
+    next.R4.process = ["s/two.ts"];
+    next.R4.network = ["s/one.ts", "s/proxy.ts"];
+    expect(baselineGrowth(withoutNetwork(), next, new Set(), newKind)).toEqual([
+      expect.stringContaining("R4.process has 1 entries, 2 on the base branch, in a change that also adds R4.network"),
+    ]);
+  });
+
+  test("a new kind's first entries fail beside another section that lost entries", () => {
+    const next = fixture();
+    next.R1 = ["a.ts -> b/x.ts"];
+    next.R4.network = ["c.ts"];
+    expect(baselineGrowth(withoutNetwork(), next, new Set(), newKind)).toEqual([
+      expect.stringContaining("R1 has 1 entries, 2 on the base branch, in a change that also adds R4.network"),
+    ]);
+  });
+
+  test("an empty new kind does not stop other keys from shrinking", () => {
+    const next = fixture();
+    next.R4.process = [];
+    expect(baselineGrowth(withoutNetwork(), next, new Set(), newKind)).toEqual([]);
+  });
+
+  test("the kinds are read from the text of graph.ts", () => {
+    const text = readFileSync(posix.join(import.meta.dir, "graph.ts"), "utf8");
+    expect([...platformKindsIn(text)].sort()).toEqual([...PLATFORM_KINDS].sort());
+    const older = text.replace(', "network", "worker"]', "]");
+    expect(platformKindsIn(older).has("network")).toBe(false);
+    expect(platformKindsIn(older).has("bun")).toBe(true);
+    expect(platformKindsIn("")).toEqual(new Set());
   });
 });

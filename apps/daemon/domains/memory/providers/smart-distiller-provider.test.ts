@@ -41,7 +41,7 @@ import {
   parseOps,
   parseFacts,
 } from "./smart-distiller-provider.js";
-import { REMEMBERED_LABEL } from "../../providers/system-prompt.js";
+import { REMEMBERED_LABEL } from "../memory-provider.js";
 import { fakeAnthropicOpts, wireText, type FakeAnthropicClient } from "../../models/testing/fake-anthropic-fetch.js";
 import type { DistillDelta, FactOp } from "../memory-provider.js";
 import { DEFAULT_ROLE_MODELS } from "../../models/config.js";

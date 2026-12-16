@@ -14,8 +14,7 @@ import { z } from "zod";
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
 import type { TraceSink } from "../../src/turn-trace.js";
-import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
-import { DEFAULT_VOICE_SETTINGS, VoiceSession, type AnnounceOptions, type BridgeLink, type VoiceSettings } from "./voice-session.js";
+import { DEFAULT_VOICE_SETTINGS, VoiceSession, type AnnounceOptions, type AnnounceResult, type BridgeLink, type VoiceSettings } from "./voice-session.js";
 import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type VoiceWorker } from "./worker-host.js";
 
 export interface VoiceHubOptions {

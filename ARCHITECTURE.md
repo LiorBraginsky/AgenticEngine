@@ -1,7 +1,8 @@
 # Architecture map (generated from code by `bun run map`; do not edit by hand)
 
-Arrows are import edges of non-test files, aggregated per app, domain and package. Dependencies point
-down: apps -> domains -> kernel -> contracts. A domain is imported only through `apps/daemon/domains/<domain>/index.ts`, the kernel only through `packages/kernel/src/index.ts`.
+Arrows are import edges of non-test files, aggregated per app, domain and package. Rule: dependencies
+point down (apps -> domains -> kernel -> contracts); a domain is imported only through `apps/daemon/domains/<domain>/index.ts`, the kernel only through `packages/kernel/src/index.ts`.
+The exceptions still open are listed in `packages/e2e/src/arch/baseline.json`.
 
 ```mermaid
 flowchart TD

@@ -1,7 +1,7 @@
 /** ARCHITECTURE.md is generated: it must match the code, and the renderer is checked on a tiny graph. */
 import { describe, expect, test } from "bun:test";
 import { mapFromRepo } from "./architecture-map-repo.js";
-import { MAP_COMMAND, MAP_MAX_LINES, MAP_PATH, renderArchitectureMap, unitOf, type MapInput } from "./architecture-map.js";
+import { BASELINE_PATH, MAP_COMMAND, MAP_MAX_LINES, MAP_PATH, pathCallLiterals, renderArchitectureMap, unitOf, type MapInput } from "./architecture-map.js";
 import { buildGraph, countLines, type SourceText, type WorkspacePackage } from "./graph.js";
 import { layout, type Layout } from "./layout.js";
 import { readRepoText } from "./repo-graph.js";
@@ -31,7 +31,8 @@ const files: Record<string, string> = {
   "apps/o/src/main.test.ts": `import { k } from "@w/k"; export const t = k;`,
   "apps/d/src/index.ts": `import { high } from "../domains/high/index.js"; export const d = high;`,
   "apps/d/domains/low/index.ts": `import { k } from "@w/k"; export const low = k;`,
-  "apps/d/domains/high/index.ts": `import { low } from "../low/index.js"; const w = "../../../../packages/worker/run.py"; export const high = low + w;`,
+  "apps/d/domains/high/index.ts": `import { resolve } from "node:path"; import { low } from "../low/index.js"; export const high = low + resolve("x", "../../../../packages/worker/run.py");`,
+  "apps/d/domains/low/note.ts": `// see packages/worker/run.py\nexport const doc = "packages/worker/run.py is the worker";`,
   "packages/k/src/index.ts": `import { c } from "@w/c"; export const k = c;`,
   "packages/c/src/index.ts": `export const c = 1;`,
   "packages/client/src/index.ts": `import { c } from "@w/c"; export const get = c;`,
@@ -84,6 +85,20 @@ describe("architecture map renderer", () => {
     ]);
     expect(text).toContain('worker[/"worker (process)"/]');
     expect(text).toContain('subgraph domains["domains, lowest first: low < high"]');
+  });
+
+  test("a process edge needs a path or spawn call argument; a comment or a plain constant naming the folder is not one", () => {
+    expect(text).not.toContain("low -.->");
+    const literals = pathCallLiterals({
+      path: "x.ts",
+      text: `// spawn("packages/worker/a.py")\nconst a = "packages/worker/b.py";\nBun.spawn(["python3"]); join(root, "packages/worker/c.py"); runProcess("packages/worker/d.py", []);`,
+    });
+    expect(literals).toEqual(["packages/worker/c.py", "packages/worker/d.py"]);
+  });
+
+  test("states the layer and door rules as rules and points at the open exceptions", () => {
+    expect(lines[2]).toContain("Rule: dependencies");
+    expect(lines[4]).toBe(`The exceptions still open are listed in \`${BASELINE_PATH}\`.`);
   });
 
   test("lists domains in order with what each may import and imports", () => {

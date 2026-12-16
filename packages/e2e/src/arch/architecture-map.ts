@@ -3,6 +3,7 @@
  * table. Pure and deterministic: everything is sorted or kept in a source order, no timestamps.
  */
 import { posix } from "node:path";
+import ts from "typescript";
 import type { Graph, SourceText, WorkspacePackage } from "./graph.js";
 import type { Layout } from "./layout.js";
 import { domainOf } from "./rules.js";
@@ -10,6 +11,7 @@ import { domainOf } from "./rules.js";
 export const MAP_PATH = "ARCHITECTURE.md";
 export const MAP_COMMAND = "bun run map";
 export const MAP_MAX_LINES = 58;
+export const BASELINE_PATH = "packages/e2e/src/arch/baseline.json";
 
 export interface MapRoute {
   surface: string;
@@ -52,7 +54,7 @@ function processFolders(input: MapInput): string[] {
   return [...out].sort();
 }
 
-/** Cross-unit import edges of non-test files, and process edges from string literals naming a process folder. */
+/** Cross-unit import edges of non-test files, and process edges from path or spawn call arguments naming a process folder. */
 function unitEdges(input: MapInput, processes: readonly string[]): { imports: Map<string, Set<string>>; runs: Map<string, Set<string>> } {
   const { graph, packages, layout } = input;
   const imports = new Map<string, Set<string>>();
@@ -76,11 +78,32 @@ function unitEdges(input: MapInput, processes: readonly string[]): { imports: Ma
     if (graph.files.get(source.path)?.isTest !== false) continue;
     const from = unitOf(source.path, packages, layout);
     if (from === null) continue;
+    const literals = pathCallLiterals(source);
     for (const dir of processes) {
-      if (new RegExp(`["'\`][^"'\`\\n]*${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`).test(source.text)) add(runs, from, posix.basename(dir));
+      if (literals.some((lit) => lit.includes(`${dir}/`))) add(runs, from, posix.basename(dir));
     }
   }
   return { imports, runs };
+}
+
+/** Calls whose string arguments name a file to run: path joins and process starts. */
+const PATH_CALLS = new Set(["resolve", "join", "spawn", "spawnSync", "execFile", "runProcess"]);
+
+/** String literals passed directly to a PATH_CALLS call in code; comments and plain constants are not counted. */
+export function pathCallLiterals(source: SourceText): string[] {
+  const out: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : "";
+      if (PATH_CALLS.has(name)) {
+        for (const arg of node.arguments) if (ts.isStringLiteralLike(arg)) out.push(arg.text);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile(source.path, source.text, ts.ScriptTarget.Latest, false));
+  return out;
 }
 
 /** Units in map order: apps, domains (lowest first), kernel, contracts, other packages, processes. */
@@ -154,8 +177,9 @@ export function renderArchitectureMap(input: MapInput): string {
   return [
     `# Architecture map (generated from code by \`${MAP_COMMAND}\`; do not edit by hand)`,
     "",
-    "Arrows are import edges of non-test files, aggregated per app, domain and package. Dependencies point",
-    `down: apps -> domains -> kernel -> contracts. A domain is imported only through \`${door}\`, the kernel only through \`${layout.kernelDoor ?? layout.kernel ?? "its index"}\`.`,
+    "Arrows are import edges of non-test files, aggregated per app, domain and package. Rule: dependencies",
+    `point down (apps -> domains -> kernel -> contracts); a domain is imported only through \`${door}\`, the kernel only through \`${layout.kernelDoor ?? layout.kernel ?? "its index"}\`.`,
+    `The exceptions still open are listed in \`${BASELINE_PATH}\`.`,
     "",
     ...mermaid,
     "",

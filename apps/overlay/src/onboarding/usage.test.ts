@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
-import { boundHotkeys, choiceFromPayload, withVoiceOn, fixPalette, mainWayOf, parseUsage, persistUsage, swapHotkeys, withChoice, withMainWay } from "./usage.js";
+import { boundHotkeys, choiceFromPayload, withVoiceOn, fixPalette, mainWayOf, openMainWay, parseUsage, persistUsage, swapHotkeys, withChoice, withMainWay, writeEngineUsage } from "./usage.js";
+import type { SettingsApiDeps } from "../settings/api.js";
 import { DEFAULT_HOTKEYS, type EngineSettings } from "../settings/types.js";
 
 const base = {
@@ -172,4 +173,53 @@ test("withVoiceOn changes only voice.enabled, and nothing when it is already on"
   const on = withVoiceOn(base);
   expect(on).toEqual({ ...base, voice: { ...base.voice, enabled: true } });
   expect(withVoiceOn(on)).toBe(on);
+});
+
+/** An Engine's /settings: GET answers what is stored; a PUT waits for `release` before it stores. */
+function slowEngine(start: EngineSettings) {
+  let stored = start;
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => { release = r; });
+  const methods: string[] = [];
+  const view = () => new Response(JSON.stringify({ settings: stored, status: {}, catalog: {} }), { status: 200 });
+  const api: SettingsApiDeps = {
+    baseUrl: "http://engine",
+    token: "t",
+    fetchFn: async (_u, init) => {
+      const method = init?.method ?? "GET";
+      methods.push(method);
+      if (method !== "PUT") return view();
+      await gate;
+      stored = JSON.parse(String(init?.body)) as EngineSettings;
+      return view();
+    },
+  };
+  return { api, methods, release, voiceOn: () => stored.voice.enabled };
+}
+
+test("onboarding's Talk: the pick stores voice on, and only then does the pill open", async () => {
+  const engine = slowEngine(base); // voice off, as on a fresh install
+  const stored = persistUsage(
+    { write: (c) => writeEngineUsage(engine.api, c), apply: () => {}, wait: () => Promise.resolve() },
+    { usage: "voice" },
+  );
+  const opened: boolean[] = [];
+  const opens = new Promise<void>((r) => {
+    openMainWay("voice", stored, { voice: () => { opened.push(engine.voiceOn()); r(); }, keyboard: () => { throw new Error("not Type"); } });
+  });
+  await Promise.resolve();
+  expect(opened).toEqual([]); // the write has not landed: no pill yet
+  engine.release();
+  await opens;
+  expect(opened).toEqual([true]); // the pill's start finds voice on
+  expect(engine.methods).toEqual(["GET", "PUT"]);
+});
+
+test("onboarding's Talk: a write that failed still opens the pill (it then says voice is off); Type opens at once", async () => {
+  const opened: string[] = [];
+  const open = { voice: () => opened.push("voice"), keyboard: () => opened.push("keyboard") };
+  openMainWay("keyboard", new Promise<never>(() => {}), open);
+  expect(opened).toEqual(["keyboard"]);
+  await new Promise<void>((r) => { openMainWay("voice", Promise.reject(new Error("refused")), { ...open, voice: () => { opened.push("voice"); r(); } }); });
+  expect(opened).toEqual(["keyboard", "voice"]);
 });

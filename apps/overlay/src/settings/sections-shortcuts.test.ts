@@ -159,8 +159,8 @@ test("with voice off, the voice shortcut says it is off (the shell does not take
   expect(m.host.querySelector("[data-hotkey-off=palette]")).toBeNull();
 });
 
-test("with voice off, the Talk row turns voice on itself: by its button, or by recording a shortcut for it", () => {
-  // Live test 2026-12-12: a new Talk shortcut stayed dead until voice was found in another tab.
+test("with voice off, the Talk row's button turns voice on; recording a Talk shortcut changes only the shortcut", () => {
+  // The Talk row offers the switch right where the shortcut is (it is still the user's choice).
   const draft = { ...sampleView().settings, usage: "both" as const };
   draft.voice = { ...draft.voice, enabled: false };
   const m = mount(draft);
@@ -172,7 +172,13 @@ test("with voice off, the Talk row turns voice on itself: by its button, or by r
   r.button("voice").click();
   r.press("voice", { code: "KeyP", metaKey: true });
   expect(r.edits.at(-1)?.hotkeys?.voice).toBe("CommandOrControl+P");
-  expect(r.edits.at(-1)?.voice.enabled).toBe(true);
+  // A new shortcut and voice off are two settings: one does not switch the other.
+  expect(r.edits.at(-1)?.voice.enabled).toBe(false);
+  // Shown again with the new shortcut: the row still says it is off and offers the switch.
+  const after = mount(r.edits.at(-1)!);
+  expect(after.button("voice").textContent).toBe("⌘P");
+  expect(after.host.querySelector("[data-hotkey-off=voice] .hint")?.textContent).toBe("Off while voice is off.");
+  expect(after.host.querySelector("[data-voice-on=voice]")).not.toBeNull();
   // A shortcut for the window says nothing about voice.
   const w = mount(draft);
   w.button("palette").click();

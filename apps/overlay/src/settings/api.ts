@@ -23,6 +23,27 @@ export type LoadResult =
 /** `conflict`: the copy the write started from is stale; `view` is what the Engine has now. */
 export type SaveResult = LoadResult | { kind: "invalid"; issues: string[] } | { kind: "conflict"; view: SettingsView };
 
+/**
+ * One hand-built daemon call: Bearer token header, a timeout, null when unreachable. Left only for
+ * the speak-first GETs that send no `method` today (overlay-requests.test.ts pins that); every
+ * other request goes through the daemon client below.
+ */
+export async function call(deps: SettingsApiDeps, init: RequestInit, path = "/settings"): Promise<Response | null> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), deps.timeoutMs ?? 5000);
+  try {
+    return await deps.fetchFn(`${deps.baseUrl}${path}`, {
+      ...init,
+      headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${deps.token}` },
+      signal: ctrl.signal,
+    });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The one daemon client, built from these deps. */
 export function clientOf(deps: SettingsApiDeps): DaemonClient {
   return createDaemonClient({ fetchFn: deps.fetchFn, baseUrl: deps.baseUrl, token: deps.token });

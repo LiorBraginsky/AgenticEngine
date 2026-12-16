@@ -6,7 +6,7 @@
  * file it is running), so a value one file writes is never visible in another.
  * Writes are refused exactly where the real `security -i` writer refuses them.
  */
-import type { KeychainBackend, KeychainResult } from "../apps/daemon/domains/secrets/cloud-secrets.js";
+import type { KeychainBackend, KeychainResult } from "../apps/daemon/domains/secrets/index.js";
 import { isAcceptableKeyValue, securityAddLine, type SetResult } from "../apps/daemon/domains/secrets/keychain-line.js";
 
 export interface FakeKeychain extends KeychainBackend {

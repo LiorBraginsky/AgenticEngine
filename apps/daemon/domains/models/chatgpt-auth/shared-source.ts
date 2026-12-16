@@ -3,7 +3,7 @@
  * share one in-flight refresh, so every chatgpt client in this process uses this instance.
  */
 import type { ChatGPTAccessToken } from "../adapters/chatgpt.js";
-import { KEYCHAIN_SERVICE } from "../../secrets/cloud-secrets.js";
+import { KEYCHAIN_SERVICE } from "../../secrets/index.js";
 import { chatgptLockPath } from "./file-lock.js";
 import { CHATGPT_OAUTH_ACCOUNT, chunkedKeychainItem } from "./oauth-item-store.js";
 import { createChatGPTTokenSource } from "./token-source.js";

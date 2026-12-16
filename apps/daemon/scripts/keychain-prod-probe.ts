@@ -171,7 +171,7 @@ if (Bun.env.ANTHROPIC_API_KEY) {
 
 // ── Step 1: Resolve from Keychain ─────────────────────────────────────────
 
-import { resolveAnthropicKey } from "../domains/secrets/cloud-secrets.js";
+import { resolveAnthropicKey } from "../domains/secrets/index.js";
 import { createBrainProvider } from "../domains/providers/brain-provider.js";
 import type { ProviderInput } from "../domains/providers/provider.js";
 

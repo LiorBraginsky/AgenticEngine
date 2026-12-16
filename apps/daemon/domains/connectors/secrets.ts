@@ -10,8 +10,7 @@
  * `security -i`, which reads the whole command, value included, from stdin (never argv).
  * Reuses the S2a writer/reader; deletion passes only the service and account on argv.
  */
-import { KEYCHAIN_SERVICE, keychainGetMacOS, testKeychain, type KeychainGetFn } from "../secrets/cloud-secrets.js";
-import { keychainSetMacOS, type KeychainSetFn } from "../secrets/secret-store.js";
+import { KEYCHAIN_SERVICE, keychainGetMacOS, keychainSetMacOS, testKeychain, type KeychainGetFn, type KeychainSetFn } from "../secrets/index.js";
 
 export interface ConnectorSecrets {
   get(account: string): string | undefined;

@@ -34,3 +34,4 @@ export {
   registerConnectorValue,
   registerSecret,
 } from "./log/redact.js";
+export type { TimedEntry, TraceEntry, TraceSink } from "./log/trace-types.js";

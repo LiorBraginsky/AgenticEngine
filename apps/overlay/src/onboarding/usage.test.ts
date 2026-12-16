@@ -89,16 +89,23 @@ test("swapHotkeys: the main shortcut moves to the other way; a bare key never op
   expect(fixPalette({ palette: "Alt+K", voice: "Alt+K" }).palette).toBe("Alt+Shift+Space");
 });
 
-test("withMainWay (Settings) swaps only on a real change, Talk turns voice on, and a round trip restores the keys", () => {
+test("withMainWay (Settings) swaps only on a real change, never switches voice, and a round trip restores the keys", () => {
   const kb = { ...base, usage: "keyboard" as const };
   expect(kb.voice.enabled).toBe(false);
   const talk = withMainWay(kb, "voice");
-  // Live test 2026-12-12: Talk with voice left off made the main shortcut dead.
-  expect(talk).toMatchObject({ usage: "voice", voice: { enabled: true }, hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" } });
+  // Voice on/off is its own setting: picking Talk here changes only the main way and its keys.
+  expect(talk).toEqual({ ...kb, usage: "voice", hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" } });
+  expect(talk.voice.enabled).toBe(false);
+  expect(talk.voice).toBe(kb.voice);
+  // Talk with voice already on: it stays on.
+  const kbOn = { ...kb, voice: { ...kb.voice, enabled: true } };
+  expect(withMainWay(kbOn, "voice").voice.enabled).toBe(true);
+  // Type never changes voice, whichever way it was.
   expect(withMainWay(kb, "keyboard").hotkeys).toEqual(kb.hotkeys);
   expect(withMainWay(kb, "keyboard").voice.enabled).toBe(false);
-  // Review: Talk then Type gives back exactly the keys that were there (PageUp included); voice stays on.
-  expect(withMainWay(talk, "keyboard")).toEqual({ ...kb, hotkeys: DEFAULT_HOTKEYS, voice: { ...kb.voice, enabled: true } });
+  expect(withMainWay(withMainWay(kbOn, "voice"), "keyboard").voice.enabled).toBe(true);
+  // Review: Talk then Type gives back exactly what was there (PageUp included); voice still off.
+  expect(withMainWay(talk, "keyboard")).toEqual({ ...kb, hotkeys: DEFAULT_HOTKEYS });
   // Review: a custom window key with PageUp voice: Talk and back gives PageUp back to voice.
   const custom = { ...base, usage: "keyboard" as const, hotkeys: { palette: "Alt+K", voice: "PageUp" } };
   expect(withMainWay(withMainWay(custom, "voice"), "keyboard").hotkeys).toEqual(custom.hotkeys);
@@ -108,6 +115,14 @@ test("withMainWay (Settings) swaps only on a real change, Talk turns voice on, a
   // Review: with Talk main, a bare voice key recorded later keeps Talk the main way.
   const talkPgUp = { ...talk, hotkeys: { palette: "Alt+Shift+Space", voice: "PageUp" } };
   expect(withMainWay(talkPgUp, "voice").hotkeys).toEqual(talkPgUp.hotkeys);
+});
+
+test("onboarding still turns voice on for Talk, though the Settings pick does not", () => {
+  const kb = { ...base, usage: "keyboard" as const };
+  expect(withChoice(kb, { usage: "voice" }).voice.enabled).toBe(true);
+  expect(withMainWay(kb, "voice").voice.enabled).toBe(false);
+  // Both give the same main way and keys; only onboarding sets voice up.
+  expect(withChoice(kb, { usage: "voice" })).toEqual({ ...withMainWay(kb, "voice"), voice: { ...kb.voice, enabled: true } });
 });
 
 test("persistUsage retries while the engine is not up, then applies the hotkeys once", async () => {

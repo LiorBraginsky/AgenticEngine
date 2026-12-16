@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ANNOUNCE_BUSY } from "../voice/voice-session.js";
+import { ANNOUNCE_BUSY } from "../voice/index.js";
 import { speakFirstVoice } from "./voice-port.js";
 
 test("while a permission question waits for its spoken yes/no, speak first neither speaks nor counts voice as open", () => {

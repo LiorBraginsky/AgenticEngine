@@ -10,8 +10,8 @@ import { join } from "node:path";
 import { handleSettingsHttp, type SettingsHttpDeps } from "./http-routes.js";
 import { SettingsStore } from "./store.js";
 import { TokenStore } from "@agentic/kernel";
-import type { ApiKeyName } from "../secrets/cloud-secrets.js";
-import type { SetResult } from "../secrets/secret-store.js";
+import type { ApiKeyName } from "../secrets/index.js";
+import type { SetResult } from "../secrets/index.js";
 
 const SECRET = "sk-ant-test-0123456789abcdef";
 const dirs: string[] = [];

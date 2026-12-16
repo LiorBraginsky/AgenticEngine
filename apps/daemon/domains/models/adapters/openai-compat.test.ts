@@ -9,7 +9,7 @@ import { LOCAL_STALL } from "./stall-watch.js";
 import { complete } from "../complete.js";
 import { withCostRecording, type CostRecord } from "../cost.js";
 import { fakeOpenAIFetch, type FakeOpenAIReply } from "../testing/fake-openai-fetch.js";
-import { _resetMemo } from "../../secrets/cloud-secrets.js";
+import { _resetMemo } from "../../secrets/index.js";
 import type { ModelRequest } from "../types.js";
 import type { EndpointConfig } from "../config.js";
 

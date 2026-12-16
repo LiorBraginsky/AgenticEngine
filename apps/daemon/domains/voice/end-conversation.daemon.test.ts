@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
 import { TokenStore } from "@agentic/kernel";
-import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
+import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
 
 const ORIGIN = "tauri://localhost";
 const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");

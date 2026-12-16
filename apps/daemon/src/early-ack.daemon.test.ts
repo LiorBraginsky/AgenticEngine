@@ -8,9 +8,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TokenStore } from "@agentic/kernel";
-import { ThreadLifecycle } from "../domains/memory/thread-lifecycle.js";
-import { createLlmAgentProvider } from "../domains/providers/llm-agent-provider.js";
-import type { ModelClient } from "../domains/models/types.js";
+import { ThreadLifecycle } from "../domains/memory/index.js";
+import { createLlmAgentProvider } from "../domains/providers/index.js";
+import type { ModelClient } from "../domains/models/index.js";
 
 const ORIGIN = "tauri://localhost";
 const cleanups: Array<() => void> = [];

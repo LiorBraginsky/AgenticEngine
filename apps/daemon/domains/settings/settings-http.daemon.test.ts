@@ -7,7 +7,7 @@ import { test, expect, beforeAll, afterAll } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { ApiKeyName } from "../secrets/cloud-secrets.js";
+import type { ApiKeyName } from "../secrets/index.js";
 import { handleSettingsHttp } from "./http-routes.js";
 import { SettingsStore } from "./store.js";
 import { TokenStore } from "@agentic/kernel";

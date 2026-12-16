@@ -19,7 +19,7 @@ import { parseEnvelope } from "@agentic/protocol";
 import { decideAppRender } from "../../../../apps/overlay/src/ws/tool-call-handler.js";
 import { buildAppCsp } from "../../../../apps/overlay/src/apps/app-csp.js";
 import { TokenStore } from "@agentic/kernel";
-import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
+import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
 import { CATALOG } from "./catalog.js";
 import { APP_MIME, appFromResource } from "./connector-plane.js";
 import { CHECKLIST_URI, ENGINE_EXAMPLES_SERVER_PATH, FOCUS_TIMER_URI, NOTES_URI, WEATHER_URI } from "./examples/engine-examples-server.js";

@@ -1,7 +1,7 @@
 import { test, expect, describe, afterEach } from "bun:test";
-import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
-import type { ProactiveOffer, ProactivityPort } from "../proactivity/types.js";
-import type { EngineToolTurn } from "../providers/engine-tools.js";
+import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
+import type { ProactiveOffer, ProactivityPort } from "../proactivity/index.js";
+import type { EngineToolTurn } from "../providers/index.js";
 import { LIMITS, RUN_ACTIVE_MS, SqliteRitualStore } from "./store.js";
 import { GRACE_MS, RitualScheduler, occurrencesBetween } from "./scheduler.js";
 import { COMMITMENTS_SAVE, COMMITMENTS_UPDATE, RITUALS_SET, RitualTools, parseDue } from "./tools.js";

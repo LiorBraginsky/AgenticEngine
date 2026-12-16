@@ -279,8 +279,8 @@ test("S1: capability, not provider id — a non-Anthropic brain gets the indexed
   const port = new MemoryActionPort(portStore, new WriteGate(portStore, scanner), scanner);
 
   const { createLlmAgentProvider } = await import("../providers/llm-agent-provider.js");
-  type ModelClient = import("../models/types.js").ModelClient;
-  type ModelRequest = import("../models/types.js").ModelRequest;
+  type ModelClient = import("../models/index.js").ModelClient;
+  type ModelRequest = import("../models/index.js").ModelRequest;
   const requests: ModelRequest[] = [];
   let call = 0;
   const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };

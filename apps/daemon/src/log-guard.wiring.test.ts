@@ -9,14 +9,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _clearRegisteredSecrets, redact, REDACTED } from "./log-guard.js";
 import { TokenStore } from "@agentic/kernel";
-import { _resetMemo, resolveAnthropicKey } from "../domains/secrets/cloud-secrets.js";
-import { handleSettingsHttp } from "../domains/settings/http-routes.js";
-import { SettingsStore } from "../domains/settings/store.js";
-import { createChatGPTTokenSource } from "../domains/models/chatgpt-auth/token-source.js";
-import { encodeRecord } from "../domains/models/chatgpt-auth/record.js";
-import { chatgptLockPath } from "../domains/models/chatgpt-auth/file-lock.js";
-import { ConnectorOAuthProvider } from "../domains/connectors/oauth.js";
-import { createMemoryConnectorSecrets, oauthAccount } from "../domains/connectors/secrets.js";
+import { _resetMemo, resolveAnthropicKey } from "../domains/secrets/index.js";
+import { handleSettingsHttp } from "../domains/settings/index.js";
+import { SettingsStore } from "../domains/settings/index.js";
+import { createChatGPTTokenSource } from "../domains/models/index.js";
+import { encodeRecord } from "../domains/models/index.js";
+import { chatgptLockPath } from "../domains/models/index.js";
+import { ConnectorOAuthProvider } from "../domains/connectors/index.js";
+import { createMemoryConnectorSecrets, oauthAccount } from "../domains/connectors/index.js";
 
 const dirs: string[] = [];
 const tmp = (): string => {

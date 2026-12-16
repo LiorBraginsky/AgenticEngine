@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { closeSync, fstatSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AnnounceOptions } from "../voice/voice-session.js";
+import type { AnnounceOptions } from "../voice/index.js";
 import { ANSWER_MARGIN_MS, ApprovalHost, approveServerArgs, describeRequest, quietWhileAsking, speakCommand, spokenProjectName, parseYesNo, VoiceApprovals, writeApproveMcpConfig, type Decision } from "./approvals.js";
 import { APPROVE_SECRET_ENV, APPROVE_SERVER_FLAG, APPROVE_SOCKET_ENV, ApproveServer, socketAsk } from "./approve-server.js";
 

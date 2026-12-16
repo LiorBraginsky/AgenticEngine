@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { SUPPORTED_PROVIDERS } from "../models/config.js";
+import { SUPPORTED_PROVIDERS } from "../models/index.js";
 import { PROVIDERS } from "./catalog.js";
 
 test("every selectable catalogue vendor is one the model layer can build, and vice versa", () => {

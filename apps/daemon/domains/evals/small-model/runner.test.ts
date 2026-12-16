@@ -8,9 +8,9 @@ import { readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { CASES, cyrillicShare, noLeak, type EvalCase } from "./cases.js";
 import { formatReport, runCase, runEval } from "./runner.js";
-import type { ModelClient, ModelEvent, ModelRequest } from "../../models/types.js";
-import { ZERO_USAGE } from "../../models/types.js";
-import { REMEMBERED_LABEL } from "../../providers/system-prompt.js";
+import type { ModelClient, ModelEvent, ModelRequest } from "../../models/index.js";
+import { ZERO_USAGE } from "../../models/index.js";
+import { REMEMBERED_LABEL } from "../../providers/index.js";
 
 /** Replies per request index: a tool call, then text, etc. */
 function scripted(steps: Array<(req: ModelRequest) => ModelEvent[]>): ModelClient & { requests: ModelRequest[] } {

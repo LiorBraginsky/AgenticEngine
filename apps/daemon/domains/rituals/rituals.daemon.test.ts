@@ -10,8 +10,8 @@ import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { TokenStore } from "@agentic/kernel";
-import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
-import type { ProactiveOffer } from "../proactivity/types.js";
+import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
+import type { ProactiveOffer } from "../proactivity/index.js";
 import { PREP_SYSTEM_PROMPT } from "./prep.js";
 import type { RitualsView } from "./http-routes.js";
 

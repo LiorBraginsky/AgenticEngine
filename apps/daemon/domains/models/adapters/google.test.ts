@@ -8,7 +8,7 @@ import { GEMINI_THINKING_HEADROOM_TOKENS, createGoogleModelClient, type GoogleCl
 import { complete } from "../complete.js";
 import { withCostRecording, type CostRecord } from "../cost.js";
 import { fakeGoogleFetch, type FakeGoogleReply } from "../testing/fake-google-fetch.js";
-import { _resetMemo } from "../../secrets/cloud-secrets.js";
+import { _resetMemo } from "../../secrets/index.js";
 import type { ModelRequest } from "../types.js";
 
 const MODEL = "gemini-3.8-flash";

@@ -11,10 +11,10 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProviderInput, ProviderSessionState } from "./provider.js";
-import { MemoryStore } from "../memory/store.js";
-import { WriteGate } from "../memory/write-gate.js";
-import { RuleBasedScanner } from "../memory/scanner/memory-scanner.js";
-import { MemoryActionPort, type MemorySearchRanker } from "../memory/memory-action-port.js";
+import { MemoryStore } from "../memory/index.js";
+import { WriteGate } from "../memory/index.js";
+import { RuleBasedScanner } from "../memory/index.js";
+import { MemoryActionPort, type MemorySearchRanker } from "../memory/index.js";
 
 // ── Fake Anthropic client types ────────────────────────────────────────────
 
@@ -120,7 +120,7 @@ function stubRanker(factIds: string[], archiveIds: string[]): MemorySearchRanker
 const { createBrainProvider } = await import(
   "./brain-provider.js"
 );
-const { _resetMemo } = await import("../secrets/cloud-secrets.js");
+const { _resetMemo } = await import("../secrets/index.js");
 const { COMPOSED_SYSTEM_PROMPT, COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS } = await import(
   "./system-prompt.js"
 );

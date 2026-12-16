@@ -9,7 +9,7 @@
  * ResolveResult values. Production callers pass nothing (real resolveAnthropicKey).
  */
 import { test, expect, spyOn, beforeEach, afterEach } from "bun:test";
-import type { RoleCredential } from "../models/role-client.js";
+import type { RoleCredential } from "../models/index.js";
 
 const fakeOk: RoleCredential = { ok: true, apiKey: "sk-ant-test-abc" };
 
@@ -84,7 +84,7 @@ test("unknown MEMORY_PROVIDER id => console.error + falls back to dumb-tail (got
 
 test("the default key resolver asks the Keychain for the memory role vendor's account", async () => {
   const { resolveMemoryRoleKey } = await import("./memory-provider-selector.js");
-  const { _resetMemo } = await import("../secrets/cloud-secrets.js");
+  const { _resetMemo } = await import("../secrets/index.js");
   _resetMemo();
   const reads: string[] = [];
   const r = resolveMemoryRoleKey({ AGENTIC_MODEL_MEMORY: "anthropic:claude-haiku-5-5" }, {

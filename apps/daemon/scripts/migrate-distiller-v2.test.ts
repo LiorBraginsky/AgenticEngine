@@ -2,7 +2,7 @@ import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
-import { MemoryStore } from "../domains/memory/store.js";
+import { MemoryStore } from "../domains/memory/index.js";
 import { runMigration } from "./migrate-distiller-v2.js";
 
 test("v2-05 migration: machine wiped, human preserved+reindexed, count-equality, resurrection report", () => {

@@ -7,11 +7,11 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLlmAgentProvider } from "./llm-agent-provider.js";
-import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
-import { MemoryStore } from "../memory/store.js";
-import { WriteGate } from "../memory/write-gate.js";
-import { RuleBasedScanner } from "../memory/scanner/memory-scanner.js";
-import { MemoryActionPort } from "../memory/memory-action-port.js";
+import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
+import { MemoryStore } from "../memory/index.js";
+import { WriteGate } from "../memory/index.js";
+import { RuleBasedScanner } from "../memory/index.js";
+import { MemoryActionPort } from "../memory/index.js";
 import type { ProviderInput } from "./provider.js";
 
 const START: Extract<ProviderInput, { type: "session_start" }> = { type: "session_start", trigger: "user", text: "remember I like tea", client_session_id: "c" };

@@ -481,8 +481,18 @@ describe("R10 layout, app-level root", () => {
     expect(vs[0]?.message).toContain("appFolders");
   });
 
-  test("the real layout guards apps/daemon/src", () => {
+  test("a folder directly under the daemon package is a violation unless listed in packageFolders", () => {
+    const graph = buildGraph([], packages, {
+      tracked: ["d/package.json", "d/src/a/x.ts", "d/lib/z.ts", "d/scripts/s.ts"],
+      symlinks: [],
+    });
+    const withPkg: Layout = { ...fixtureLayout, daemonPackage: "d", packageFolders: ["src", "scripts"] };
+    expect(keys(r10Layout(graph, withPkg))).toEqual(["folder d/lib"]);
+  });
+
+  test("the real layout guards apps/daemon/src and the folders of apps/daemon", () => {
     expect(layout.appRoot).toBe("apps/daemon/src");
+    expect(layout.packageFolders).toEqual(["domains", "scripts", "src"]);
   });
 });
 

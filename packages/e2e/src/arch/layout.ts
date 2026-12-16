@@ -14,6 +14,8 @@ export interface Layout {
   appRoot?: string;
   /** Folders allowed under appRoot (R10). */
   appFolders?: readonly string[];
+  /** Folders allowed directly under daemonPackage (R10), when set. */
+  packageFolders?: readonly string[];
   /** The overlay app and the daemon package as whole folders: neither imports the other (R3). */
   overlayApp: string;
   daemonPackage: string;
@@ -60,6 +62,7 @@ export const layout: Layout = {
   nonDomains: [],
   appRoot: "apps/daemon/src",
   appFolders: [],
+  packageFolders: ["domains", "scripts", "src"],
   overlayApp: "apps/overlay",
   daemonPackage: "apps/daemon",
   contracts: ["packages/protocol", "packages/voice-wire"],

@@ -300,6 +300,9 @@ export function r10Layout(graph: Graph, layout: Layout): Violation[] {
   if (layout.appRoot !== undefined) {
     roots.push({ root: layout.appRoot, listed: new Set(layout.appFolders ?? []), fix: "to appFolders, or move it under the domain root" });
   }
+  if (layout.packageFolders !== undefined) {
+    roots.push({ root: layout.daemonPackage, listed: new Set(layout.packageFolders), fix: "to packageFolders, or move it under the domain root" });
+  }
   for (const { root, listed, fix } of roots) {
     const folders = new Set<string>();
     for (const path of graph.tracked) {

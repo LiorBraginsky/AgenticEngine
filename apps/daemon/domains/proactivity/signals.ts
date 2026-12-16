@@ -6,6 +6,7 @@
  * screen carries `CGSSessionScreenIsLocked = true`. Every other signal is "unknown" until it has a
  * detector, which keeps speech blocked (fail closed).
  */
+import { runProcess } from "@agentic/kernel";
 import { unknownSignals, type HostSignals } from "./policy.js";
 
 export interface SignalSource {
@@ -33,9 +34,8 @@ export type RunCommand = (argv: readonly string[], timeoutMs: number) => Promise
 /** Run argv (no shell) and return stdout, or undefined on any failure or timeout. */
 export const runCommand: RunCommand = async (argv, timeoutMs) => {
   try {
-    const proc = Bun.spawn([...argv], { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: timeoutMs });
-    const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-    return code === 0 ? out : undefined;
+    const { code, stdout } = await runProcess([...argv], { stdout: "pipe", timeoutMs });
+    return code === 0 ? stdout : undefined;
   } catch {
     return undefined;
   }

@@ -10,7 +10,7 @@
  * Every JSON body is zod-parsed; errors are `{ error, message? }`. No secret is ever returned.
  */
 import { z } from "zod";
-import type { HttpSurfaceBinding } from "@agentic/kernel";
+import { startProcess, type HttpSurfaceBinding } from "@agentic/kernel";
 import { boundAppToolResult } from "./connector-plane.js";
 import { APPROVE_ALWAYS_TOOL, APPROVE_TOOL, DENY_TOOL } from "./approval-card.js";
 import type { ConnectorManager } from "./manager.js";
@@ -26,7 +26,7 @@ export type OpenLinkFn = (url: string) => void;
 /** Opens an http(s) URL in the default browser: argument array, no shell. */
 export const openLinkMacOS: OpenLinkFn = (url) => {
   try {
-    Bun.spawn(["/usr/bin/open", url], { stdout: "ignore", stderr: "ignore" });
+    startProcess(["/usr/bin/open", url], { stdout: "ignore", stderr: "ignore" });
   } catch (err: unknown) {
     console.error("[connectors] open failed:", err instanceof Error ? err.message : String(err));
   }

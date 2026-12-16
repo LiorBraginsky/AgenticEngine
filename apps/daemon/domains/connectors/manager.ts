@@ -28,7 +28,7 @@ import { z } from "zod";
 import { parseBaseUrl } from "../models/index.js";
 import { ConnectorOAuthProvider, OAUTH_CALLBACK_PATH, PendingOAuthFlows, backgroundAuthProvider } from "./oauth.js";
 import { oauthAccount } from "./secrets.js";
-import { CUT_MARK, KEY_BLOCK_BEGIN, KEY_BLOCK_END, MAX_LINE_CHARS, readAhead, redact } from "@agentic/kernel";
+import { CUT_MARK, hostEnv, KEY_BLOCK_BEGIN, KEY_BLOCK_END, MAX_LINE_CHARS, readAhead, redact } from "@agentic/kernel";
 import { PendingApprovals, type PendingApproval } from "./approvals.js";
 import type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
 import type { ConnectorStore } from "./store.js";
@@ -577,7 +577,7 @@ export class ConnectorManager implements ConnectorToolPort {
     if (!resolved.ok) throw new Error(`missing secret ${resolved.missing}`);
     const env: Record<string, string> = {};
     for (const k of BASE_ENV_KEYS) {
-      const v = process.env[k];
+      const v = hostEnv()[k];
       if (v !== undefined) env[k] = v;
     }
     Object.assign(env, resolved.values);
@@ -590,7 +590,7 @@ export class ConnectorManager implements ConnectorToolPort {
     });
     // Off by default. With AGENTIC_CONNECTOR_DEBUG=1 the server's stderr goes to the log, whole
     // lines at a time and redacted (a server may print its own token or the env it was given).
-    const debug = process.env["AGENTIC_CONNECTOR_DEBUG"] === "1";
+    const debug = hostEnv()["AGENTIC_CONNECTOR_DEBUG"] === "1";
     const lines = stderrLines((line) => console.error(`[connector:${rec.id}:stderr]`, line));
     transport.stderr?.on("data", (chunk: Buffer | string) => {
       if (debug) lines.push(chunk);

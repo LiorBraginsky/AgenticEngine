@@ -3,9 +3,8 @@
  * registry, one headless Claude Code worker per project, the brain's project tools, the voice
  * fallback (Claude Code mode) and which project a permission question comes from.
  */
-import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { ensureDir, homeDir } from "@agentic/kernel";
 import { type AskContext, type BridgeFallback, type ClaudeCodeProjects, findClaudeBinary, HeadlessClaudeCode, type ProjectRef } from "../bridge/index.js";
 import { discover } from "./discover.js";
 import { ProjectsTool, type OpenFolder } from "./projects-tool.js";
@@ -39,7 +38,7 @@ export interface ProjectWorkers {
 }
 
 export function createProjectWorkers(o: ProjectWorkersOptions): ProjectWorkers {
-  const home = o.env.HOME || homedir();
+  const home = o.env.HOME || homeDir();
   const workspace = join(o.dataDir, "claude-workspace");
   const registry = new ProjectRegistry({
     dataDir: o.dataDir,
@@ -48,7 +47,7 @@ export function createProjectWorkers(o: ProjectWorkersOptions): ProjectWorkers {
     seeds: () => {
       const out: { path: string; source: "engine" | "settings" }[] = [];
       try {
-        mkdirSync(workspace, { recursive: true, mode: 0o700 });
+        ensureDir(workspace, { mode: 0o700 });
         out.push({ path: workspace, source: "engine" });
       } catch {
         // no workspace: Engine works only in found projects
@@ -82,7 +81,7 @@ export function createProjectWorkers(o: ProjectWorkersOptions): ProjectWorkers {
     const legacy = o.settingsFolder();
     if (legacy) return registry.ensure(legacy, "settings");
     try {
-      mkdirSync(workspace, { recursive: true, mode: 0o700 });
+      ensureDir(workspace, { mode: 0o700 });
     } catch {
       return undefined;
     }

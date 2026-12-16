@@ -9,12 +9,11 @@
  * - Import from Claude Desktop is two-step (preview → confirm); imported connectors start
  *   disabled; names that already exist are skipped. Secret VALUES are never returned.
  */
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { parseBaseUrl } from "../models/index.js";
 import { deriveConnectorId, RESERVED_CONNECTOR_IDS } from "./naming.js";
-import { ensureDir, moveFile, pathExists, readText, registerConnectorValue, writeFileAtomic } from "@agentic/kernel";
+import { ensureDir, homeDir, moveFile, pathExists, readText, registerConnectorValue, writeFileAtomic } from "@agentic/kernel";
 import { envAccount, headerAccount, oauthAccount, type ConnectorSecrets } from "./secrets.js";
 import {
   ConnectorsFile,
@@ -30,10 +29,10 @@ import {
 export const CONNECTORS_FILENAME = "connectors.json";
 
 /** For `registerConnectorValue`: a path-shaped value names a file or folder here (`~/` is the home folder). */
-const onThisDisk = (path: string): boolean => pathExists(path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
+const onThisDisk = (path: string): boolean => pathExists(path.startsWith("~/") ? join(homeDir(), path.slice(2)) : path);
 
 export const DEFAULT_CLAUDE_DESKTOP_CONFIG = join(
-  homedir(),
+  homeDir(),
   "Library",
   "Application Support",
   "Claude",

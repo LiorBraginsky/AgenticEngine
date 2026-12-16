@@ -9,10 +9,9 @@
  * Privacy: no turn text, result text or stderr is logged; only exit codes and the session id.
  */
 import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { delimiter, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { z } from "zod";
-import { startProcess } from "@agentic/kernel";
+import { homeDir, startProcess } from "@agentic/kernel";
 import { PERMISSION_PROMPT_TOOL } from "./approve-server.js";
 import { MAX_BRIDGE_TEXT } from "./wire.js";
 
@@ -117,7 +116,7 @@ export function userBinDirs(home: string): string[] {
 export function findClaudeBinary(env: Record<string, string | undefined>): string | undefined {
   const explicit = env.AGENTIC_CLAUDE_BIN;
   if (explicit) return isAbsolute(explicit) && existsSync(explicit) ? explicit : undefined;
-  const home = env.HOME ?? homedir();
+  const home = env.HOME ?? homeDir();
   const dirs = [...(env.PATH ?? "").split(delimiter).filter((d) => isAbsolute(d)), ...userBinDirs(home)];
   for (const dir of dirs) {
     const p = join(dir, "claude");
@@ -138,7 +137,7 @@ export function childEnv(env: Record<string, string | undefined>): Record<string
     if (v === undefined) continue;
     if (PASSED_ENV.includes(k) || k.startsWith("LC_")) out[k] = v;
   }
-  const home = env.HOME ?? homedir();
+  const home = env.HOME ?? homeDir();
   const path = [...userBinDirs(home), ...(env.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin").split(delimiter)];
   // Relative entries ("." or "bin") would let the working folder shadow real tools.
   out.PATH = [...new Set(path.filter((d) => isAbsolute(d)))].join(delimiter);
@@ -327,7 +326,7 @@ export class HeadlessClaudeCode {
       this.startError = "The Claude Code folder in settings does not exist.";
       return undefined;
     }
-    if (tooBroad(cwd, this.opts.env.HOME || homedir())) {
+    if (tooBroad(cwd, this.opts.env.HOME || homeDir())) {
       // An auto-mode agent over the whole disk or home folder is too broad for a spoken command.
       this.startError = "The Claude Code folder can't be the whole disk or your home folder. Choose a project folder in settings.";
       return undefined;

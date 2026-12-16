@@ -419,9 +419,9 @@
     "packages/e2e/src/overlay.test.ts -> apps/daemon/domains/models/testing/fake-openai-fetch.ts",
     "packages/e2e/src/safety-net/keychain-seed.ts -> apps/daemon/domains/secrets/cloud-secrets.ts",
     "packages/e2e/src/who-answers.test.ts -> apps/daemon/domains/memory/token-store.ts",
-    "test-setup/child-isolation.ts -> apps/daemon/domains/secrets/cloud-secrets.ts",
+    "test-setup/child-isolation.ts -> apps/daemon/domains/secrets/test-keychain.ts",
     "test-setup/fake-keychain.ts -> apps/daemon/domains/secrets/cloud-secrets.ts",
-    "test-setup/fake-keychain.ts -> apps/daemon/domains/secrets/secret-store.ts",
+    "test-setup/fake-keychain.ts -> apps/daemon/domains/secrets/keychain-line.ts",
     "test-setup/fixtures/child-spawns-security.fixture.ts -> apps/daemon/domains/secrets/cloud-secrets.ts"
   ],
   "R2": [

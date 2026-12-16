@@ -6,7 +6,7 @@
  * imports: test-setup/child-isolation.ts loads it from disk in every child, including the
  * `bun build --compile` daemon, and a compiled binary cannot resolve a workspace package for a
  * file loaded from disk. Its only import is type-only and is erased. Pinned by
- * test-keychain.imports.test.ts.
+ * test-preload.imports.test.ts.
  */
 import type { KeychainBackend } from "./cloud-secrets.js";
 

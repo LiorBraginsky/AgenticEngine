@@ -5,8 +5,9 @@
  * (one GET, as a start made before) and only then connects. With voice off it connects nothing,
  * writes nothing and shows that voice is off, with the way to turn it on.
  *
- * Only explicit choices turn voice on: the switch in Settings → Voice, and picking Talk as the
- * main way (onboarding, Settings: usage.ts withChoice / withMainWay).
+ * Only explicit choices turn voice on: the switch in Settings → Voice, the "Turn voice on" button
+ * in Settings → Shortcuts, and picking Talk as the main way in onboarding (usage.ts withChoice).
+ * Picking Talk in Settings does not (usage.ts withMainWay).
  *
  * Runtime state read (gate 2): whether the daemon's /voice gate is open (voiceHub.enabled: the
  * Settings switch, or AGENTIC_VOICE=1). GET /settings/turns reports exactly that; GET /settings

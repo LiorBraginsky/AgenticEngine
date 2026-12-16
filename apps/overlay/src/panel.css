@@ -35,6 +35,13 @@ body {
   cursor: pointer;
 }
 #voice-toggle:hover { background: var(--ds-sel); }
+/* Voice is off in the Engine (data-voice, src/voice/mount.ts): a muted burgundy, derived from the
+   error token so it follows the theme, with a faint tint; a press in progress looks as usual. */
+#voice-toggle[data-voice="off"]:not([aria-pressed="true"]) {
+  color: color-mix(in srgb, var(--ds-bad) 80%, black);
+  background: color-mix(in srgb, var(--ds-bad) 12%, transparent);
+}
+#voice-toggle[data-voice="off"]:not([aria-pressed="true"]):hover { background: color-mix(in srgb, var(--ds-bad) 22%, transparent); }
 #voice-toggle[aria-pressed="true"] { color: var(--ds-accent-fg); background: var(--ds-accent); }
 #voice-state { opacity: 0.7; }
 #voice-state[data-state="error"] { color: var(--ds-bad); opacity: 1; }

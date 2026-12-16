@@ -3,7 +3,7 @@
  * one deliberate violation, so a rule that silently stops matching fails here.
  */
 import { describe, expect, test } from "bun:test";
-import { buildGraph, isDocPath, isScannedSource, isTestPath, type Coverage, type Doc, type SourceText, type WorkspacePackage } from "./graph.js";
+import { buildGraph, isDocPath, isGenerated, isScannedSource, isTestPath, type Coverage, type Doc, type SourceText, type WorkspacePackage } from "./graph.js";
 import { layout, type Layout } from "./layout.js";
 import {
   compare,
@@ -20,6 +20,7 @@ import {
   r9TestImport,
   r10Layout,
   r11DomainOrder,
+  r12KernelDoor,
   problems,
   summaryLine,
 } from "./rules.js";
@@ -622,5 +623,139 @@ describe("R11 domain order", () => {
   test("the real layout orders every domain, lowest first", () => {
     expect(layout.domainOrder).toEqual(["secrets", "models", "memory", "connectors", "settings", "providers", "voice", "bridge", "proactivity", "projects", "rituals", "evals"]);
     expect([...(layout.domainOrder ?? [])].sort()).toEqual([...layout.domains].sort());
+  });
+});
+
+describe("scanned set, generated output only where a build writes it", () => {
+  test("a generated folder name directly in the repo root, a source root or a package folder is skipped", () => {
+    const skipped = ["dist/a.js", "out/a.ts", "apps/out/a.ts", "apps/daemon/out/a.ts", "apps/overlay/dist/main.js", "apps/overlay/src-tauri/target/x.js", "packages/e2e/build/a.ts", "packages/kernel/node_modules/x/index.ts"];
+    expect(skipped.filter((p) => !isGenerated(p, layout))).toEqual([]);
+    expect(skipped.filter((p) => isScannedSource(p, layout))).toEqual([]);
+  });
+
+  test("a folder named like build output deeper in the tree is source, and scanned", () => {
+    const scanned = [
+      "apps/daemon/domains/projects/out/escape.ts",
+      "apps/daemon/domains/out/x.ts",
+      "apps/daemon/src/dist/x.ts",
+      "packages/kernel/src/build/x.ts",
+      "packages/e2e/src/node_modules/x.ts",
+      "apps/overlay/src/src-tauri/target/x.ts",
+    ];
+    expect(scanned.filter((p) => isGenerated(p, layout))).toEqual([]);
+    expect(scanned.filter((p) => !isScannedSource(p, layout))).toEqual([]);
+  });
+
+  test("a file in such a deep folder is held to the rules like any other", () => {
+    const graph = graphOf({ "d/src/a/dist/x.ts": `import { readFileSync } from "node:fs"; export { readFileSync };` });
+    expect(isScannedSource("d/src/a/dist/x.ts", fixtureLayout)).toBe(true);
+    expect(keys(r4PlatformAccess(graph))).toEqual(["fs d/src/a/dist/x.ts"]);
+  });
+});
+
+describe("R4 platform access, network and workers", () => {
+  const graph = graphOf({
+    "x/net.ts": `import { createServer } from "node:net"; export { createServer };`,
+    "x/barenet.ts": `import * as net from "net"; export { net };`,
+    "x/http.ts": `import { createServer } from "node:http"; export { createServer };`,
+    "x/barehttp.ts": `export { request } from "http";`,
+    "x/https.ts": `import https from "node:https"; export { https };`,
+    "x/http2.ts": `const h2 = require("node:http2"); export { h2 };`,
+    "x/dgram.ts": `const d = await import("dgram"); export { d };`,
+    "x/tls.ts": `import tls = require("node:tls"); export { tls };`,
+    "x/typetls.ts": `import type { TLSSocket } from "tls"; export type T = TLSSocket;`,
+    "x/worker.ts": `import { Worker } from "node:worker_threads"; export { Worker };`,
+    "x/bareworker.ts": `export { parentPort } from "worker_threads";`,
+    "x/webworker.ts": `export const w = new Worker("./job.ts");`,
+    "x/serve.ts": `export const s = Bun.serve({ port: 0, fetch: () => new Response("") });`,
+    "x/listen.ts": `export const l = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });`,
+    "x/connect.ts": `export const c = await Bun.connect({ hostname: "127.0.0.1", port: 1, socket: { data() {} } });`,
+    "x/udp.ts": `export const u = await Bun.udpSocket({});`,
+    "x/bunserve.ts": `import { serve } from "bun"; export const s = serve;`,
+    "x/notnode.ts": `import x from "node:netx"; import y from "@w/http"; export const v = [x, y];`,
+    "x/clean.ts": `const o = { Worker: 1, net: 2 }; export const v = o.Worker + o.net;`,
+    "x/net.test.ts": `import { createServer } from "node:net"; export const s = [createServer, Bun.serve, new Worker("x")];`,
+  });
+
+  test("each network and worker module, with or without node:, and each Bun socket entry point is a violation", () => {
+    expect(keys(r4PlatformAccess(graph))).toEqual([
+      "bun x/bunserve.ts",
+      "bun x/connect.ts",
+      "bun x/listen.ts",
+      "bun x/serve.ts",
+      "bun x/udp.ts",
+      "network x/barehttp.ts",
+      "network x/barenet.ts",
+      "network x/dgram.ts",
+      "network x/http.ts",
+      "network x/http2.ts",
+      "network x/https.ts",
+      "network x/net.ts",
+      "network x/tls.ts",
+      "network x/typetls.ts",
+      "worker x/bareworker.ts",
+      "worker x/webworker.ts",
+      "worker x/worker.ts",
+    ]);
+  });
+
+  test("the kernel may reach the network and start workers; the same file outside it may not", () => {
+    const withKernel: Layout = { ...fixtureLayout, kernel: "k" };
+    const access = `import { createServer } from "node:net"; import { Worker } from "node:worker_threads"; export const v = [createServer, Worker, Bun.listen];`;
+    const vs = r4PlatformAccess(graphOf({ "k/src/socket.ts": access, "d/src/a/socket.ts": access }), withKernel);
+    expect(keys(vs)).toEqual(["bun d/src/a/socket.ts", "network d/src/a/socket.ts", "worker d/src/a/socket.ts"]);
+    expect(vs.find((v) => v.key === "network d/src/a/socket.ts")?.message).toContain("d/src/a/socket.ts uses network");
+  });
+});
+
+describe("R12 kernel door", () => {
+  const withKernel: Layout = { ...fixtureLayout, kernel: "k", kernelDoor: "k/src/index.ts" };
+  const kernelPackages: WorkspacePackage[] = [...packages, { name: "@w/kernel", dir: "k", entry: "k/src/index.ts" }];
+  const sources: SourceText[] = Object.entries({
+    "k/src/index.ts": `export * from "./platform/files.js";`,
+    "k/src/platform/files.ts": `import { token } from "../auth/token.js"; export const files = token;`,
+    "k/src/auth/token.ts": `export const token = 1;`,
+    "k/src/auth/token.test.ts": `import { files } from "../platform/files.js"; export const t = files;`,
+    "k/test/helper.ts": `import { token } from "../src/auth/token.js"; export const h = token;`,
+    "d/src/a/door.ts": `import { files } from "../../../k/src/index.js"; export const ok = files;`,
+    "d/src/a/pkg.ts": `import { files } from "@w/kernel"; export const ok = files;`,
+    "d/src/a/bad.ts": `import { files } from "../../../k/src/platform/files.js"; export const bad = files;`,
+    "d/src/a/subpath.ts": `import { token } from "@w/kernel/src/auth/token.js"; export const bad = token;`,
+    "d/src/a/bad.test.ts": `import type { token } from "../../../k/src/auth/token.js"; export type T = typeof token;`,
+    "o/src/dyn.ts": `const m = await import("../../k/test/helper.js"); export default m;`,
+    "c/src/x.ts": `import { token } from "../../k/src/auth/token.js"; export const c = token;`,
+  }).map(([path, text]) => ({ path, text }));
+  const graph = buildGraph(sources, kernelPackages);
+
+  test("an import past the kernel entry is a violation, from any file outside the kernel, by any path", () => {
+    const vs = r12KernelDoor(graph, withKernel);
+    expect(keys(vs)).toEqual([
+      "c/src/x.ts -> k/src/auth/token.ts",
+      "d/src/a/bad.test.ts -> k/src/auth/token.ts",
+      "d/src/a/bad.ts -> k/src/platform/files.ts",
+      "d/src/a/subpath.ts -> k/src/auth/token.ts",
+      "o/src/dyn.ts -> k/test/helper.ts",
+    ]);
+    const msg = vs.find((v) => v.key === "d/src/a/bad.ts -> k/src/platform/files.ts")?.message ?? "";
+    expect(msg).toContain("R12 kernel door");
+    expect(msg).toContain("d/src/a/bad.ts");
+    expect(msg).toContain("k/src/index.ts");
+  });
+
+  test("the kernel entry, by path or by package name, and imports inside the kernel are not violations", () => {
+    const flagged = keys(r12KernelDoor(graph, withKernel));
+    for (const from of ["d/src/a/door.ts", "d/src/a/pkg.ts", "k/src/index.ts", "k/src/platform/files.ts", "k/src/auth/token.test.ts", "k/test/helper.ts"]) {
+      expect(flagged.filter((k) => k.startsWith(`${from} `))).toEqual([]);
+    }
+  });
+
+  test("without a kernel door in the layout nothing is reported", () => {
+    expect(r12KernelDoor(graph, fixtureLayout)).toEqual([]);
+    expect(r12KernelDoor(graph, { kernel: "k" })).toEqual([]);
+  });
+
+  test("the real layout names packages/kernel/src/index.ts as the kernel door", () => {
+    expect(layout.kernel).toBe("packages/kernel");
+    expect(layout.kernelDoor).toBe("packages/kernel/src/index.ts");
   });
 });

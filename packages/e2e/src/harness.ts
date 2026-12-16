@@ -386,3 +386,30 @@ async function drain(stream: ReadableStream<Uint8Array>, onText: (s: string) => 
     for await (const chunk of stream) onText(dec.decode(chunk));
   } catch { /* stream already being read or closed */ }
 }
+
+/*
+ * Repo scripts of this package (e.g. arch/baseline-guard.ts) reach git, files and the process only
+ * through the helpers below, so no new file needs platform access. Commands are argument arrays.
+ */
+
+/** Runs a script's main with its command-line arguments and makes its result the exit code. */
+export function runScript(main: (argv: readonly string[]) => number): void {
+  process.exitCode = main(process.argv.slice(2));
+}
+
+/** A repo file's text in the working tree; `path` is repo-relative. */
+export function readRepoText(path: string): string {
+  return readFileSync(join(REPO_ROOT, path), "utf8");
+}
+
+function gitOut(args: readonly string[]): string {
+  const proc = Bun.spawnSync(["git", ...args], { cwd: REPO_ROOT, stdout: "pipe", stderr: "pipe" });
+  if (proc.exitCode !== 0) throw new Error(`git ${args.join(" ")} failed: ${proc.stderr.toString().trim()}`);
+  return proc.stdout.toString();
+}
+
+/** A repo file's text at a git ref, or null when the ref has no such file. Throws on any other git failure. */
+export function gitShowAt(ref: string, path: string): string | null {
+  if (gitOut(["ls-tree", "--name-only", "-z", ref, "--", path]) === "") return null;
+  return gitOut(["show", `${ref}:${path}`]);
+}

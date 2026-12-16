@@ -64,6 +64,9 @@ interface RawAnswer {
   body: string;
 }
 const text = (a: RawAnswer): string => `${a.status} ${a.body}`;
+/** The CORS headers of an answer, whole: an added one is a wider policy. */
+const corsOf = (a: RawAnswer): Record<string, string> =>
+  Object.fromEntries(Object.entries(a.headers).filter(([k]) => k.startsWith("access-control-") || k === "vary"));
 
 /**
  * Sends one HTTP/1.1 request exactly as written and reads the answer: to its Content-Length, to
@@ -216,6 +219,7 @@ describe("the Host guard and the Origin gate, per HTTP prefix of the route table
       for (const origin of ALLOWED_ORIGINS) {
         const a = await withOrigin(origin);
         expect({ origin, refused: [401, 403].includes(a.status), cors: a.headers["access-control-allow-origin"] }).toEqual({ origin, refused: false, cors: origin });
+        expect(corsOf(a)).toEqual({ "access-control-allow-origin": origin, vary: "Origin" });
       }
     });
 
@@ -240,6 +244,13 @@ describe("the Host guard and the Origin gate, per HTTP prefix of the route table
       const allowMethods = (ok.headers["access-control-allow-methods"] ?? "").split(",").map((m) => m.trim());
       expect(allowMethods).toEqual(expect.arrayContaining([...methods, "OPTIONS"]));
       expect({ methods: ok.headers["access-control-allow-methods"], headers: ok.headers["access-control-allow-headers"] }).toEqual(PREFLIGHT[prefix]!);
+      expect(corsOf(ok)).toEqual({
+        "access-control-allow-origin": ALLOWED_ORIGIN,
+        "access-control-allow-methods": PREFLIGHT[prefix]!.methods,
+        "access-control-allow-headers": PREFLIGHT[prefix]!.headers,
+        "access-control-max-age": "600",
+        vary: "Origin",
+      });
 
       const foreign = await rawExchange(d.port, "OPTIONS", probePath(r), { host: `127.0.0.1:${d.port}`, origin: FOREIGN_ORIGIN });
       expect(text(foreign)).toBe(ORIGIN_REFUSAL[prefix]!);

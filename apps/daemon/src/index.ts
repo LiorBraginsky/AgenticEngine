@@ -17,17 +17,15 @@ import { BrainToolDetector, createRoleModelClient, type ModelClient, roleTarget 
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer } from "../domains/connectors/index.js";
 import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, relayerSettings, resolveTts, SettingsStore, settingsRoutes, uvDownloader, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
-import { VoiceHub, voiceHubOptionsFromEnv } from "../domains/voice/hub.js";
+import { EndConversationTool, ReplyTap, type ReplyTextEvent, VoiceHub, voiceHubOptionsFromEnv } from "../domains/voice/index.js";
 import { ClaudeCodeBridge, type AnnounceResult } from "../domains/bridge/claude-code-bridge.js";
 import { createProjectWorkers } from "../domains/projects/setup.js";
 import { ClaudeCodeTool } from "../domains/bridge/claude-code-tool.js";
 import type { ProjectsTool } from "../domains/projects/projects-tool.js";
-import { EndConversationTool } from "../domains/voice/end-conversation-tool.js";
 import { TurnTrace } from "./turn-trace.js";
 import { installCrashHandlers, installLogGuard, maxLogBytesFromEnv } from "./log-guard.js";
 import { ApprovalHost, quietWhileAsking, VoiceApprovals, writeApproveMcpConfig, type Decision } from "../domains/bridge/approvals.js";
 import { APPROVE_SERVER_FLAG, runApproveServer } from "../domains/bridge/approve-server.js";
-import { ReplyTap, type ReplyTextEvent } from "../domains/voice/reply-tap.js";
 import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
 /**

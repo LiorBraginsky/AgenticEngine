@@ -57,6 +57,7 @@
  * This makes spec §5's demo-env line (`MEMORY_DEBUG=action,distill,retrieve,forget`)
  * literally correct without breaking the pre-existing boolean "=1" convention.
  */
+import { hostEnv } from "@agentic/kernel";
 
 /**
  * Returns true if MEMORY_DEBUG=1 in the current process environment.
@@ -65,7 +66,7 @@
  * the comma-channel selector) lives in `stageEnabled` below, consulted by
  * `memDebug` directly.
  */
-export const MEMORY_DEBUG = (): boolean => process.env["MEMORY_DEBUG"] === "1";
+export const MEMORY_DEBUG = (): boolean => hostEnv()["MEMORY_DEBUG"] === "1";
 
 /**
  * Backward-compatible comma-channel gate: is `stage` enabled by the current
@@ -73,7 +74,7 @@ export const MEMORY_DEBUG = (): boolean => process.env["MEMORY_DEBUG"] === "1";
  * otherwise -> true iff the comma-split, trimmed list includes `stage`.
  */
 function stageEnabled(stage: string): boolean {
-  const raw = process.env["MEMORY_DEBUG"];
+  const raw = hostEnv()["MEMORY_DEBUG"];
   if (raw === undefined || raw === "") return false;
   if (raw === "1") return true;
   return raw

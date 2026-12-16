@@ -13,7 +13,7 @@
 import { resolve } from "node:path";
 import { z } from "zod";
 import type { SpokenLang } from "@agentic/voice-wire";
-import { startProcess, which } from "@agentic/kernel";
+import { hostEnv, startProcess, which } from "@agentic/kernel";
 
 export type VoiceWorkerErrorCode =
   | "voice_disabled"
@@ -130,7 +130,7 @@ export function resolveWorkerScript(env: Record<string, string | undefined>, mod
   return override ? override : resolve(moduleDir, "../../../../packages/voice-worker/voice_worker.py");
 }
 
-export const DEFAULT_WORKER_SCRIPT = resolveWorkerScript(Bun.env, import.meta.dir);
+export const DEFAULT_WORKER_SCRIPT = resolveWorkerScript(hostEnv(), import.meta.dir);
 export const DEFAULT_WORKER_COMMAND: readonly string[] = ["uv", "run", "--script", DEFAULT_WORKER_SCRIPT];
 
 export function pcmToBase64(pcm: Int16Array): string {

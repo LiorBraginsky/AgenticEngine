@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as ort from "onnxruntime-web";
+import { hostEnv } from "@agentic/kernel";
 import type { EmbeddingProvider } from "./embedding-provider.js";
 import { XlmRobertaTokenizer } from "./tokenizer.js";
 
@@ -27,7 +29,7 @@ export const FILE_SHA256: Record<string, string> = {
 /** Throws when the bytes are not the pinned file (the caller then keeps lexical-only). */
 export function assertPinnedSha256(file: string, bytes: Uint8Array): void {
   const want = FILE_SHA256[file];
-  const got = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+  const got = createHash("sha256").update(bytes).digest("hex");
   if (want === undefined || got !== want) throw new Error(`download integrity check failed for ${file}`);
 }
 const DOC_PREFIX = "passage: "; // e5 corpus-side convention (see the query-prefix note on embed())
@@ -41,7 +43,7 @@ let ortConfigured = false;
 function configureOrtOnce(): void {
   if (ortConfigured) return;
   ortConfigured = true;
-  const dir = resolveOrtWasmDir(process.env, () => import.meta.resolve("onnxruntime-web"));
+  const dir = resolveOrtWasmDir(hostEnv(), () => import.meta.resolve("onnxruntime-web"));
   if (dir !== null) ort.env.wasm.wasmPaths = dir;
   ort.env.wasm.numThreads = 1;
 }
@@ -107,7 +109,7 @@ export class LocalWasmEmbeddingProvider implements EmbeddingProvider {
       const tokenizerPath = join(this.modelDir, FILES.tokenizer);
       const modelPath = join(this.modelDir, FILES.model);
       const present = existsSync(tokenizerPath) && existsSync(modelPath);
-      if (!present && process.env["AGENTIC_EMBED_AUTODOWNLOAD"] === "1") {
+      if (!present && hostEnv()["AGENTIC_EMBED_AUTODOWNLOAD"] === "1") {
         await this.downloadModelFiles(tokenizerPath, modelPath);
       }
       await this.loadFromDisk(tokenizerPath, modelPath);

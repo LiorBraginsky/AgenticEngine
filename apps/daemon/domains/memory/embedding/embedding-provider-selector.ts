@@ -1,5 +1,5 @@
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { homeDir, hostEnv } from "@agentic/kernel";
 import type { EmbeddingProvider } from "./embedding-provider.js";
 import { FixtureEmbeddingProvider } from "./fixture-embedding-provider.js";
 import { LocalWasmEmbeddingProvider } from "./local-wasm-embedding-provider.js";
@@ -20,8 +20,8 @@ export interface BuildEmbeddingProviderOpts {
  * deliberate opt-OUT, not a failure). An unknown id is a `console.error` + null. NEVER throws.
  */
 export function buildEmbeddingProvider(opts?: BuildEmbeddingProviderOpts): EmbeddingProvider | null {
-  const id = process.env["EMBEDDING_PROVIDER"] ?? "local-wasm";
-  const dataDir = opts?.dataDir ?? join(homedir(), ".agentic-engine");
+  const id = hostEnv()["EMBEDDING_PROVIDER"] ?? "local-wasm";
+  const dataDir = opts?.dataDir ?? join(homeDir(), ".agentic-engine");
 
   switch (id) {
     case "local-wasm":

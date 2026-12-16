@@ -9,6 +9,7 @@
  * (model ids may contain ":", e.g. `qwen3:8b`). `openai-compat` needs an endpoint whose
  * base URL comes from `AGENTIC_PROVIDER_<ENDPOINT>_BASE_URL`.
  */
+import { hostEnv } from "@agentic/kernel";
 import type { ModelRef, ModelRole } from "./types.js";
 import { COMPAT_ENDPOINT_NAME, compatSecretName, type ApiKeyName } from "../secrets/index.js";
 
@@ -220,7 +221,7 @@ function defaultTarget(role: ModelRole): RoleTarget {
  * `configError`: the role fails, it never falls back to another vendor. Never throws:
  * config is untrusted input.
  */
-export function roleTarget(role: ModelRole, env: Record<string, string | undefined> = Bun.env): RoleTarget {
+export function roleTarget(role: ModelRole, env: Record<string, string | undefined> = hostEnv()): RoleTarget {
   const raw = env[ENV_VAR[role]];
   if (raw === undefined || raw === "") return defaultTarget(role);
   const fail = (detail: string): RoleTarget => {

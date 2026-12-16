@@ -7,13 +7,13 @@
  * The path is keyed to the Keychain item, not to the data dir: daemons started with different
  * AGENTIC_DATA_DIR values still share one record, so they must share one lock.
  */
-import { homedir } from "node:os";
+import { homeDir } from "@agentic/kernel";
 import { join } from "node:path";
 
 /** The domain's own lock tests take the lock from here, next to the path they test. */
 export { acquireLock } from "@agentic/kernel";
 
 /** The one lock path the CLI and every daemon share for one Keychain service. */
-export function chatgptLockPath(service: string, home: string = homedir()): string {
+export function chatgptLockPath(service: string, home: string = homeDir()): string {
   return join(home, ".agentic-engine", "locks", `${service}.chatgpt-oauth.lock`);
 }

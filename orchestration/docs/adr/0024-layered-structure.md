@@ -37,4 +37,4 @@ kernel door) are in `packages/e2e/src/arch/baseline.json`; a domain importing th
 
 Checks: rules 1 and 2 the architecture test, rule 3 the route-table tests, the address of rule 5 the
 address test on each side, `ROUTE_IO` the route-io tests (one entry per HTTP route; the real daemon's
-success replies pass its schemas, `connectors.oauth-start` excepted). The single client has none yet.
+success replies on most routes the overlay calls pass its schemas). The single client has none yet.

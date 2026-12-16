@@ -9,7 +9,7 @@
  *   bun run apps/daemon/scripts/gemini-latency-probe.ts
  */
 import { resolveSecret } from "../domains/secrets/index.js";
-import { createGoogleModelClient } from "../domains/models/adapters/google.js";
+import { createGoogleModelClient } from "../domains/models/index.js";
 
 const BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 const PER_CASE_TIMEOUT_MS = 90_000;

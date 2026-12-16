@@ -12,8 +12,7 @@
  * is present in the Keychain.
  */
 import { createSurfaceRouter, registerSecret, type HttpSurfaceBinding, type TimedEntry, type TokenVerifier } from "@agentic/kernel";
-import { parseBaseUrl, roleTarget } from "../models/config.js";
-import type { ModelRole } from "../models/types.js";
+import { type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
 import { compatSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
 import { resolveTts, PROVIDERS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
 import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";

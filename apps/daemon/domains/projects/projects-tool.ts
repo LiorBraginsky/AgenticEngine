@@ -7,7 +7,7 @@
  * nothing else. Names are cleaned folder names (registry.displayName).
  */
 import { z } from "zod";
-import type { ModelToolDef } from "../models/types.js";
+import type { ModelToolDef } from "../models/index.js";
 import type { EngineToolPort, EngineToolResult } from "../providers/engine-tools.js";
 import { label, type Project, type ProjectRegistry } from "./registry.js";
 import type { ProjectSessions } from "./sessions.js";

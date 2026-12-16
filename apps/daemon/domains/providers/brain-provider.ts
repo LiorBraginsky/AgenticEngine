@@ -8,11 +8,9 @@
 import type { AgentProvider } from "./provider.js";
 import type { ResolveOpts } from "../secrets/index.js";
 import type { MemoryActionPort } from "../memory/memory-action-port.js";
-import type { ModelClient } from "../models/types.js";
 import type { ConnectorToolPort } from "../connectors/connector-plane.js";
 import type { EngineToolPort } from "./engine-tools.js";
-import { withCostRecording } from "../models/cost.js";
-import { createRoleModelClient } from "../models/role-client.js";
+import { createRoleModelClient, type ModelClient, withCostRecording } from "../models/index.js";
 import { createLlmAgentProvider } from "./llm-agent-provider.js";
 
 export interface BrainProviderOptions {

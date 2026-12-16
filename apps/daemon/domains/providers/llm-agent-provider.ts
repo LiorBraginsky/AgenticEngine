@@ -32,7 +32,7 @@ import type {
 import { MEMORY_ACTIONS_MAX_PER_TURN, MEMORY_SEARCH_MAX_PER_TURN } from "../memory/memory-action-port.js";
 import { MEMORY_ACTION_TOOLS, buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
 import { memDebug, previewStr } from "../memory/debug-log.js";
-import { complete } from "../models/complete.js";
+import { complete, type ModelClient, type ModelMessage } from "../models/index.js";
 import {
   CONNECTOR_CALLS_MAX_PER_TURN,
   ConnectorTurn,
@@ -42,7 +42,6 @@ import {
   withSpokenOutcome,
   type ConnectorToolPort,
 } from "../connectors/connector-plane.js";
-import type { ModelClient, ModelMessage } from "../models/types.js";
 import { ENGINE_CALLS_MAX_PER_TURN, SESSION_END_CLOSED_BY_REQUEST, type EngineToolPort, type EngineToolTurn } from "./engine-tools.js";
 
 // ── Pure formatters (functional core) ─────────────────────────────────────

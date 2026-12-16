@@ -97,4 +97,14 @@ describe("the Origin allowlist export is read-only", () => {
     expect(isOriginAllowed("tauri://localhost")).toBe(true);
     expect(ALLOWED_ORIGINS.size).toBe(3);
   });
+
+  test("a value forced into the exported view does not reach the gate", () => {
+    const foreign = "https://foreign.example";
+    Set.prototype.add.call(ALLOWED_ORIGINS, foreign);
+    try {
+      expect(isOriginAllowed(foreign)).toBe(false);
+    } finally {
+      Set.prototype.delete.call(ALLOWED_ORIGINS, foreign);
+    }
+  });
 });

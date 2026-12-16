@@ -15,7 +15,7 @@ const allowed: ReadonlySet<string> = new Set([
   "http://localhost:1420",  // `tauri dev` (Vite default) during skeleton work
 ]);
 
-/** A frozen copy whose add, delete and clear throw; the gate reads the private set, never this one. */
+/** A copy whose add, delete and clear throw. Its contents can still be forced; the gate reads the private set, never this one. */
 function readOnlyView(set: ReadonlySet<string>): ReadonlySet<string> {
   const view = new Set(set);
   const refuse = (): never => {

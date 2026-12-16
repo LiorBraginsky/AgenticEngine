@@ -15,6 +15,8 @@ const MAX_FATES = 64;
 
 export class ContinuationWindow {
   private open: { id: string; endedAt: number } | undefined;
+  /** The last turn that ended (open, kept or taken back). */
+  private last: string | undefined;
   private readonly fates = new Map<string, TurnFate>();
   /** Told once whether an open turn was kept (true) or taken back (false). */
   private readonly watchers = new Map<string, ((kept: boolean) => void)[]>();
@@ -28,6 +30,7 @@ export class ContinuationWindow {
   /** A turn ended (wall ms). The one before it stays as it is; a `final` one is kept at once. */
   ended(turnId: string, endedAt: number, final: boolean): void {
     this.keep();
+    this.last = turnId;
     this.fates.set(turnId, "open");
     if (this.fates.size > MAX_FATES) {
       const oldest = this.fates.keys().next().value;
@@ -75,9 +78,9 @@ export class ContinuationWindow {
     this.watchers.set(turnId, [...(this.watchers.get(turnId) ?? []), cb]);
   }
 
-  /** The turn whose window is open now, if any. */
-  get openTurn(): string | undefined {
-    return this.open?.id;
+  /** The last ended turn while it is not final: open, or taken back (its brain must still hear so). */
+  get unsettledTurn(): string | undefined {
+    return this.last !== undefined && this.fate(this.last) !== "kept" ? this.last : undefined;
   }
 
   /** When the open turn's window ends (wall ms), if a turn is open. */
@@ -156,10 +159,10 @@ export class TurnGate {
     }).then(() => this.keptNow(clientSessionId) ?? true);
   }
 
-  /** A spoken turn is open whose brain session has not been linked yet. */
+  /** A spoken turn that is not final (open or already taken back) has no brain session linked yet. */
   private awaitsLink(): boolean {
-    const open = this.taker()?.window.openTurn;
-    return open !== undefined && ![...this.links.values()].includes(open);
+    const turn = this.taker()?.window.unsettledTurn;
+    return turn !== undefined && ![...this.links.values()].includes(turn);
   }
 
   private keptNow(clientSessionId: string): Promise<boolean> | undefined {

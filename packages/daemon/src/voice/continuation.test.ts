@@ -69,7 +69,7 @@ test("a taken-back or kept turn answers at once; an unknown one counts as kept",
   expect(t.window.fate("never-seen")).toBe("kept");
 });
 
-test("the session stops: every brain still waiting (for a link or a window) may act", async () => {
+test("the session stops: a brain waiting for its window may act; an unrelated one woken by a link is not gated", async () => {
   const t = setup();
   t.window.ended("a", t.now(), false);
   const forLink = t.gate.kept("unlinked")!;
@@ -79,4 +79,22 @@ test("the session stops: every brain still waiting (for a link or a window) may 
   expect(await forWindow).toBe(true);
   // the unlinked one woke on the link: it is not that turn's session, so it is not gated
   expect(await forLink).toBe(true);
+});
+
+test("the turn is taken back before its brain asks and before its link arrives: the brain still hears false", async () => {
+  const t = setup();
+  t.window.ended("half", t.now(), false);
+  t.window.continued(t.now() + 50); // the user went on within milliseconds
+  const asked = t.gate.kept("cid");
+  expect(asked).toBeDefined();
+  t.gate.link("half", "cid");
+  expect(await asked!).toBe(false);
+});
+
+test("stopping wakes a brain still waiting for a link: it may act", async () => {
+  const t = setup();
+  t.window.ended("a", t.now(), false);
+  const waiting = t.gate.kept("unlinked")!;
+  t.gate.settleAll();
+  expect(await waiting).toBe(true);
 });

@@ -2,18 +2,16 @@
  * Settings HTTP surface: GET /settings and PUT /settings, POST /settings/key, and the voice
  * model library (GET /settings/voice-models, POST /settings/voice-models/download).
  *
- * Gates, in order (CLAUDE.md: every endpoint checks the token and the Origin allowlist):
- *   1. Host header is the loopback address and bound port (DNS-rebinding guard).
- *   2. An Origin, when present, is on the overlay allowlist (origin.ts). Non-browser
- *      callers (CLI, tests) send none and rely on the token alone.
- *   3. Bearer per-install token on every GET and PUT (settings reveal which providers
- *      and endpoints the user has; that is private).
- * The CORS preflight carries no credentials and is answered for allowlisted origins only.
+ * The kernel router checks access before any handler here runs (route table in
+ * @agentic/contracts): Host is the loopback address and bound port, an Origin, when present, is
+ * on the overlay allowlist, and the bearer per-install token is required on every route (settings
+ * reveal which providers and endpoints the user has; that is private). The CORS preflight
+ * carries no credentials and is answered for allowlisted origins only.
  *
  * Secret VALUES never pass through here: the response reports only whether each key
  * is present in the Keychain.
  */
-import { isOriginAllowed } from "../../src/origin.js";
+import { claims, createSurfaceRouter, type HttpSurfaceBinding } from "@agentic/kernel";
 import { parseBaseUrl, roleTarget } from "../models/config.js";
 import type { ModelRole } from "../models/types.js";
 import type { TokenStore } from "../memory/token-store.js";
@@ -63,60 +61,44 @@ export interface SettingsHttpDeps {
 const MAX_BODY_BYTES = 64 * 1024;
 const ROLES: readonly ModelRole[] = ["brain", "fast", "memory"];
 
-function corsHeaders(origin: string | null): Record<string, string> {
-  return isOriginAllowed(origin) ? { "access-control-allow-origin": origin as string, vary: "Origin" } : {};
-}
-
 const KEY_PATH = "/settings/key";
 const MODELS_PATH = "/settings/voice-models";
 const DOWNLOAD_PATH = "/settings/voice-models/download";
-const LOCAL_MODELS_PATH = "/settings/local-models";
 const REMOVE_PATH = "/settings/voice-models/remove";
-const TURNS_PATH = "/settings/turns";
 
 export function isSettingsPath(pathname: string): boolean {
-  return (
-    pathname === "/settings" ||
-    pathname === KEY_PATH ||
-    pathname === MODELS_PATH ||
-    pathname === DOWNLOAD_PATH ||
-    pathname === REMOVE_PATH ||
-    pathname === LOCAL_MODELS_PATH ||
-    pathname === TURNS_PATH
-  );
+  return claims("settings", pathname);
+}
+
+const methodNotAllowed = (): Response => Response.json({ error: "method_not_allowed" }, { status: 405 });
+const notFound = (): Response => Response.json({ error: "not_found" }, { status: 404 });
+
+/** The settings routes, bound to the route table's ids. */
+export function settingsRoutes(deps: SettingsHttpDeps): HttpSurfaceBinding<"settings"> {
+  return {
+    routes: {
+      "settings.view": () => viewResponse(deps),
+      "settings.save": (req) => saveRoute(req, deps),
+      "settings.key": (req) => keyRoute(req, deps),
+      "settings.voice-models": () => (deps.voiceModels ? Response.json(voiceModelsView(deps.voiceModels, deps.settings.get())) : notFound()),
+      "settings.voice-models-download": (req) => downloadRoute(req, deps),
+      "settings.voice-models-remove": (req) => removeRoute(req, deps),
+      "settings.local-models": async (_req, { url }) => Response.json(await listLocalModels(deps.settings.get(), url.searchParams.get("endpoint") ?? "", deps.localFetch)),
+      "settings.turns": () => turnsRoute(deps),
+    },
+    // Another method on a settings path. Quirk: a switched-off key setter or voice library
+    // answers 404 before the method is looked at.
+    fallback: (_req, { url }) => {
+      const p = url.pathname;
+      if (p === KEY_PATH && !deps.setKey) return notFound();
+      if ((p === MODELS_PATH || p === DOWNLOAD_PATH || p === REMOVE_PATH) && !deps.voiceModels) return notFound();
+      return methodNotAllowed();
+    },
+  };
 }
 
 export async function handleSettingsHttp(req: Request, port: number, deps: SettingsHttpDeps): Promise<Response> {
-  const host = req.headers.get("host") ?? "";
-  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) {
-    return new Response("forbidden host", { status: 403 });
-  }
-  const origin = req.headers.get("origin");
-  if (origin !== null && !isOriginAllowed(origin)) return new Response("Forbidden origin", { status: 403 });
-  const cors = corsHeaders(origin);
-
-  if (req.method === "OPTIONS") {
-    return new Response(null, {
-      status: 204,
-      headers: {
-        ...cors,
-        "access-control-allow-methods": "GET, PUT, POST, OPTIONS",
-        "access-control-allow-headers": "authorization, content-type, if-match",
-        "access-control-max-age": "600",
-      },
-    });
-  }
-
-  const url = new URL(req.url);
-  const path = url.pathname;
-  const res =
-    path === KEY_PATH ? await keyRoute(req, deps)
-    : path === LOCAL_MODELS_PATH ? await localModelsRoute(req, url, deps)
-    : path === MODELS_PATH || path === DOWNLOAD_PATH || path === REMOVE_PATH ? await voiceModelsRoute(req, path, deps)
-    : path === TURNS_PATH ? turnsRoute(req, deps)
-    : await route(req, deps);
-  for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
-  return res;
+  return createSurfaceRouter("settings", settingsRoutes(deps), deps.tokenStore).handle(req, { hostPort: port });
 }
 
 /** Read a JSON body of at most MAX_BODY_BYTES; null when it is too large or not JSON. */
@@ -161,11 +143,7 @@ export async function readJson(req: Request, maxBytes = MAX_BODY_BYTES): Promise
 let keyWrites: Promise<void> = Promise.resolve();
 
 async function keyRoute(req: Request, deps: SettingsHttpDeps): Promise<Response> {
-  if (!deps.tokenStore.verify(req.headers.get("authorization"))) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (!deps.setKey) return Response.json({ error: "not_found" }, { status: 404 });
-  if (req.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405 });
+  if (!deps.setKey) return notFound();
   const read = await readJson(req);
   if (!read.ok) return read.res;
   const b = read.body;
@@ -197,34 +175,27 @@ async function keyRoute(req: Request, deps: SettingsHttpDeps): Promise<Response>
   return Response.json(view(deps));
 }
 
-/**
- * GET /settings/voice-models: the state of every voice model (and the voice helpers).
- * POST /settings/voice-models/download {model}: queue one download; answers 202 with the states.
- */
-async function voiceModelsRoute(req: Request, path: string, deps: SettingsHttpDeps): Promise<Response> {
-  if (!deps.tokenStore.verify(req.headers.get("authorization"))) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
-  }
+/** POST /settings/voice-models/remove {model}: delete one downloaded model; answers the states. */
+async function removeRoute(req: Request, deps: SettingsHttpDeps): Promise<Response> {
   const lib = deps.voiceModels;
-  if (!lib) return Response.json({ error: "not_found" }, { status: 404 });
-  if (path === MODELS_PATH) {
-    if (req.method !== "GET") return Response.json({ error: "method_not_allowed" }, { status: 405 });
-    return Response.json(voiceModelsView(lib, deps.settings.get()));
+  if (!lib) return notFound();
+  const read = await readJson(req);
+  if (!read.ok) return read.res;
+  const b = read.body;
+  const model = typeof b === "object" && b !== null ? (b as Record<string, unknown>)["model"] : undefined;
+  if (typeof model !== "string") return Response.json({ error: "unknown_model", detail: "unknown voice model" }, { status: 400 });
+  const r = lib.remove(model, voiceModelsInUse(deps.settings.get()));
+  if (!r.ok) {
+    const status = r.error === "unknown_model" ? 400 : 409;
+    return Response.json({ error: r.error, detail: REMOVE_REFUSED[r.error] }, { status });
   }
-  if (req.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405 });
-  if (path === REMOVE_PATH) {
-    const read = await readJson(req);
-    if (!read.ok) return read.res;
-    const b = read.body;
-    const model = typeof b === "object" && b !== null ? (b as Record<string, unknown>)["model"] : undefined;
-    if (typeof model !== "string") return Response.json({ error: "unknown_model", detail: "unknown voice model" }, { status: 400 });
-    const r = lib.remove(model, voiceModelsInUse(deps.settings.get()));
-    if (!r.ok) {
-      const status = r.error === "unknown_model" ? 400 : 409;
-      return Response.json({ error: r.error, detail: REMOVE_REFUSED[r.error] }, { status });
-    }
-    return Response.json(voiceModelsView(lib, deps.settings.get()));
-  }
+  return Response.json(voiceModelsView(lib, deps.settings.get()));
+}
+
+/** POST /settings/voice-models/download {model}: queue one download; answers 202 with the states. */
+async function downloadRoute(req: Request, deps: SettingsHttpDeps): Promise<Response> {
+  const lib = deps.voiceModels;
+  if (!lib) return notFound();
   if (!lib.canDownload) return Response.json({ error: "downloads_off", detail: "downloads are not available on this platform" }, { status: 409 });
   const read = await readJson(req);
   if (!read.ok) return read.res;
@@ -237,18 +208,8 @@ async function voiceModelsRoute(req: Request, path: string, deps: SettingsHttpDe
   return Response.json(voiceModelsView(lib, deps.settings.get()), { status: 202 });
 }
 
-/**
- * GET /settings/local-models?endpoint=<name>: the models a loopback endpoint from settings
- * serves. Only endpoint NAMES from settings are accepted, never a URL.
- */
-async function localModelsRoute(req: Request, url: URL, deps: SettingsHttpDeps): Promise<Response> {
-  if (!deps.tokenStore.verify(req.headers.get("authorization"))) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (req.method !== "GET") return Response.json({ error: "method_not_allowed" }, { status: 405 });
-  const endpoint = url.searchParams.get("endpoint") ?? "";
-  return Response.json(await listLocalModels(deps.settings.get(), endpoint, deps.localFetch));
-}
+// GET /settings/local-models?endpoint=<name>: the models a loopback endpoint from settings serves
+// (settingsRoutes). Only endpoint NAMES from settings are accepted, never a URL.
 
 const REMOVE_REFUSED = {
   unknown_model: "unknown voice model",
@@ -261,11 +222,7 @@ const REMOVE_REFUSED = {
  * GET /settings/turns: who answers now and the last turns (which model heard, answered and spoke
  * each). Cheap (no Keychain reads), so the Model screen can poll it while it is open.
  */
-function turnsRoute(req: Request, deps: SettingsHttpDeps): Response {
-  if (!deps.tokenStore.verify(req.headers.get("authorization"))) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (req.method !== "GET") return Response.json({ error: "method_not_allowed" }, { status: 405 });
+function turnsRoute(deps: SettingsHttpDeps): Response {
   const v = deps.appliedSettings().voice;
   return Response.json({
     whoAnswers: deps.whoAnswers?.() ?? null,
@@ -314,36 +271,30 @@ export function changedSettingKeys(prev: EngineSettings, next: EngineSettings): 
   return out;
 }
 
-async function route(req: Request, deps: SettingsHttpDeps): Promise<Response> {
-  if (!deps.tokenStore.verify(req.headers.get("authorization"))) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+/** PUT /settings: save the whole settings object. */
+async function saveRoute(req: Request, deps: SettingsHttpDeps): Promise<Response> {
+  const read = await readJson(req);
+  if (!read.ok) return read.res;
+  // Optional: a writer that sends the revision it read is refused when its copy is stale
+  // (the check lives inside save(), in one step with the write). Without the header the
+  // write is accepted as before.
+  const ifRevision = parseIfMatch(req.headers.get("if-match"));
+  const prev = deps.settings.get();
+  const body = keepDaemonOwned(read.body, prev);
+  const r = deps.settings.save(body, ifRevision === undefined ? {} : { ifRevision });
+  // One line per save or refusal, key names only (never values): which writer changed what,
+  // and whether two of them collided, is read from the log.
+  if (!r.ok && r.conflict) {
+    console.log("[settings] save refused: the writer's copy was stale (412)");
+    return viewResponse(deps, 412, { error: "conflict" });
   }
-  if (req.method === "GET") return viewResponse(deps);
-  if (req.method === "PUT") {
-    const read = await readJson(req);
-    if (!read.ok) return read.res;
-    // Optional: a writer that sends the revision it read is refused when its copy is stale
-    // (the check lives inside save(), in one step with the write). Without the header the
-    // write is accepted as before.
-    const ifRevision = parseIfMatch(req.headers.get("if-match"));
-    const prev = deps.settings.get();
-    const body = keepDaemonOwned(read.body, prev);
-    const r = deps.settings.save(body, ifRevision === undefined ? {} : { ifRevision });
-    // One line per save or refusal, key names only (never values): which writer changed what,
-    // and whether two of them collided, is read from the log.
-    if (!r.ok && r.conflict) {
-      console.log("[settings] save refused: the writer's copy was stale (412)");
-      return viewResponse(deps, 412, { error: "conflict" });
-    }
-    if (!r.ok) {
-      console.log(`[settings] save refused: invalid (${r.issues.length} issue(s))`);
-      return Response.json({ error: "invalid", issues: r.issues }, { status: 400 });
-    }
-    const changed = changedSettingKeys(prev, r.settings);
-    console.log(`[settings] saved: ${changed.length > 0 ? changed.join(", ") : "no change"}`);
-    return viewResponse(deps);
+  if (!r.ok) {
+    console.log(`[settings] save refused: invalid (${r.issues.length} issue(s))`);
+    return Response.json({ error: "invalid", issues: r.issues }, { status: 400 });
   }
-  return Response.json({ error: "method_not_allowed" }, { status: 405 });
+  const changed = changedSettingKeys(prev, r.settings);
+  console.log(`[settings] saved: ${changed.length > 0 ? changed.join(", ") : "no change"}`);
+  return viewResponse(deps);
 }
 
 /**

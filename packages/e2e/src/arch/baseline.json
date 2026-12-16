@@ -336,7 +336,6 @@
     "apps/daemon/src/index.ts -> apps/daemon/domains/bridge/approve-server.ts",
     "apps/daemon/src/index.ts -> apps/daemon/domains/bridge/claude-code-bridge.ts",
     "apps/daemon/src/index.ts -> apps/daemon/domains/bridge/claude-code-tool.ts",
-    "apps/daemon/src/index.ts -> apps/daemon/domains/bridge/wire.ts",
     "apps/daemon/src/index.ts -> apps/daemon/domains/connectors/examples/engine-examples-server.ts",
     "apps/daemon/src/index.ts -> apps/daemon/domains/connectors/http-routes.ts",
     "apps/daemon/src/index.ts -> apps/daemon/domains/connectors/manager.ts",
@@ -648,7 +647,7 @@
     "apps/daemon/domains/voice/turn-taker.ts": 721,
     "apps/daemon/domains/voice/voice-session.ts": 749,
     "apps/daemon/scripts/memory-demo-harness.ts": 1503,
-    "apps/daemon/src/index.ts": 901,
+    "apps/daemon/src/index.ts": 856,
     "apps/overlay/src/connectors/panel.ts": 617,
     "apps/overlay/src/main.ts": 1086,
     "apps/overlay/src/widget.ts": 634

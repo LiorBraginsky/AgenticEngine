@@ -1,23 +1,22 @@
 /**
  * /connectors HTTP surface (Phase 3a spec D6; shared contract with the overlay).
  *
- * index.ts applies the Host guard (127.0.0.1:<port> | localhost:<port>) before calling this.
- * Here: every route except the OAuth callback requires the bearer token (same TokenStore as
- * /memory), an allowlisted Origin when one is sent, and gets the /memory CORS reflection.
- * The callback is tokenless (a browser redirect cannot carry one) and is instead bound to a
- * pending one-time `state` (10 min TTL, single use); it renders a constant page.
+ * The kernel router checks access before any handler here runs (route table in
+ * @agentic/contracts): the Host guard (127.0.0.1:<port> | localhost:<port>); every route except
+ * the OAuth callback requires the bearer token (same TokenStore as /memory), an allowlisted
+ * Origin when one is sent, and gets the /memory CORS reflection. The callback is tokenless (a
+ * browser redirect cannot carry one) and is instead bound to a pending one-time `state` (10 min
+ * TTL, single use); it renders a constant page.
  * Every JSON body is zod-parsed; errors are `{ error, message? }`. No secret is ever returned.
  */
 import { z } from "zod";
-import { preflightResponse, withCors } from "../../src/cors.js";
-import { isOriginAllowed } from "../../src/origin.js";
+import { createSurfaceRouter, type HttpSurfaceBinding } from "@agentic/kernel";
 import type { TokenStore } from "../memory/token-store.js";
 import { boundAppToolResult } from "./connector-plane.js";
 import { APPROVE_ALWAYS_TOOL, APPROVE_TOOL, DENY_TOOL } from "./approval-card.js";
 import type { ConnectorManager } from "./manager.js";
 import { APP_CALL_DEADLINE_MS } from "./manager.js";
 import { ENGINE_CONNECTOR_ID } from "./naming.js";
-import { OAUTH_CALLBACK_PATH } from "./oauth.js";
 import type { ConnectorStore } from "./store.js";
 import { CATALOG, CatalogAddBody, buildCatalogConnector, catalogView, findCatalogEntry } from "./catalog.js";
 import { AddConnectorBody, CONNECTOR_ID_RE, PatchConnectorBody } from "./types.js";
@@ -41,12 +40,8 @@ export interface ConnectorsHttpDeps {
 }
 
 const MAX_BODY_BYTES = 1024 * 1024;
-const CORS_METHODS = "GET, POST, PATCH, DELETE, OPTIONS";
-const OAUTH_START_RE = /^\/connectors\/([^/]+)\/oauth\/start$/;
 /** Worst case of POST /connectors/:id/check. The overlay's CHECK_TIMEOUT_MS must stay above it. */
 export const CHECK_DEADLINE_MS = 20_000;
-const CHECK_RE = /^\/connectors\/([^/]+)\/check$/;
-const CATALOG_ADD_RE = /^\/connectors\/catalog\/([a-z0-9-]{1,24})\/add$/;
 /** Catalog entries being added right now: a double click cannot add the same entry twice. */
 const catalogAddsInFlight = new Set<string>();
 
@@ -110,164 +105,146 @@ function html(body: string, status: number): Response {
 }
 
 export async function handleConnectorsHttp(req: Request, url: URL, deps: ConnectorsHttpDeps): Promise<Response> {
-  // OAuth callback: tokenless, state-checked (D2). Constant pages only.
-  if (url.pathname === OAUTH_CALLBACK_PATH) {
-    if (req.method !== "GET") return err(405, "method_not_allowed");
-    const state = url.searchParams.get("state");
-    if (url.searchParams.has("error") && state && state.length <= 512) {
-      // The user declined (or the server refused) on the sign-in page: end that flow.
-      deps.manager.cancelOAuth(state);
-      return html(CALLBACK_CANCELLED_HTML, 400);
-    }
-    const code = url.searchParams.get("code");
-    if (!state || !code || state.length > 512 || code.length > 4096) return html(CALLBACK_FAIL_HTML, 400);
-    const iss = url.searchParams.get("iss") ?? undefined;
-    const ok = await deps.manager.finishOAuth(state, code, iss);
-    return html(ok ? CALLBACK_OK_HTML : CALLBACK_FAIL_HTML, ok ? 200 : 400);
-  }
-
-  const origin = req.headers.get("origin");
-  if (origin !== null && !isOriginAllowed(origin)) return err(403, "forbidden_origin");
-
-  if (req.method === "OPTIONS") return preflightResponse(origin, CORS_METHODS);
-
-  let res: Response;
-  if (!deps.tokenStore.verify(req.headers.get("authorization"))) {
-    // Never log the credential; path + reason only.
-    console.error("[connectors-http] rejected:", { path: url.pathname, reason: "bad-or-missing-token" });
-    res = err(401, "unauthorized");
-  } else {
-    res = await route(req, url, deps);
-  }
-  return withCors(res, origin);
+  return createSurfaceRouter("connectors", connectorsRoutes(deps), deps.tokenStore).handle(req, { url });
 }
 
-async function route(req: Request, url: URL, deps: ConnectorsHttpDeps): Promise<Response> {
+const notFound = (): Response => err(404, "not_found");
+
+/** A connector id that is well formed and stored, else undefined. */
+const storedId = (deps: ConnectorsHttpDeps, id: string | undefined): string | undefined =>
+  id !== undefined && CONNECTOR_ID_RE.test(id) && deps.store.get(id) ? id : undefined;
+
+/** The connectors routes, bound to the route table's ids. */
+export function connectorsRoutes(deps: ConnectorsHttpDeps): HttpSurfaceBinding<"connectors"> {
   const { store, manager } = deps;
-  const p = url.pathname;
-  const m = req.method;
-
-  if (p === "/connectors" && m === "GET") {
-    const records = store.list();
-    for (const r of records) if (r.enabled && manager.status(r.id).status === "idle") manager.kick(r.id);
-    return Response.json({ connectors: records.map((r) => manager.view(r)) });
-  }
-
-  if (p === "/connectors" && m === "POST") {
-    const parsed = await parseBody(req, AddConnectorBody);
-    if (!parsed.ok) return parsed.res;
-    const added = await store.add(parsed.data);
-    if (!added.ok) return err(added.error === "bad_request" ? 400 : 500, added.error, added.message);
-    manager.kick(added.record.id);
-    return Response.json({ connector: manager.view(added.record) }, { status: 201 });
-  }
-
-  if (p === "/connectors/import/claude-desktop" && m === "POST") {
-    const parsed = await parseBody(req, ImportBody);
-    if (!parsed.ok) return parsed.res;
-    if (!parsed.data.confirm) {
-      const r = store.previewClaudeDesktop();
-      return r.ok ? Response.json({ candidates: r.candidates }) : err(404, "not_found");
-    }
-    const r = await store.importClaudeDesktop(parsed.data.names);
-    return r.ok ? Response.json({ imported: r.imported, skipped: r.skipped }) : err(404, "not_found");
-  }
-
-  if (p === "/connectors/apps/call" && m === "POST") {
-    const parsed = await parseBody(req, AppsCallBody);
-    if (!parsed.ok) return parsed.res;
-    return appsCall(parsed.data, deps);
-  }
-
-  if (p === "/connectors/open-link" && m === "POST") {
-    const parsed = await parseBody(req, OpenLinkBody);
-    if (!parsed.ok) return parsed.res;
-    let u: URL;
-    try {
-      u = new URL(parsed.data.url);
-    } catch {
-      return err(400, "bad_url");
-    }
-    if (u.protocol !== "https:" && u.protocol !== "http:") return err(400, "bad_url", "only http and https links open");
-    deps.openLink(u.href);
-    return new Response(null, { status: 204 });
-  }
-
-  // Curated catalog: list, and add an entry as a normal connector (store.add → Keychain).
-  if (p === "/connectors/catalog" && m === "GET") {
-    const records = store.list();
-    return Response.json({ catalog: CATALOG.map((e) => catalogView(e, records.find((r) => r.name === e.name)?.id ?? null)) });
-  }
-  const catalogAdd = p.match(CATALOG_ADD_RE);
-  if (catalogAdd && m === "POST") {
-    const entry = findCatalogEntry(catalogAdd[1]!);
-    if (!entry) return err(404, "not_found");
-    const parsed = await parseBody(req, CatalogAddBody);
-    if (!parsed.ok) return parsed.res;
-    if (catalogAddsInFlight.has(entry.id) || store.list().some((r) => r.name === entry.name)) {
-      return err(409, "already_added", `${entry.name} is already in your connectors`);
-    }
-    const built = buildCatalogConnector(entry, parsed.data);
-    if (!built.ok) return err(400, "bad_request", built.message);
-    catalogAddsInFlight.add(entry.id);
-    try {
-      // An explicit click on one entry: it starts enabled (unlike a bulk import).
-      const added = await store.add(built.body, "manual", true);
-      if (!added.ok) return err(added.error === "bad_request" ? 400 : 500, added.error, added.message);
-      manager.kick(added.record.id);
-      return Response.json({ connector: manager.view(added.record) }, { status: 201 });
-    } finally {
-      catalogAddsInFlight.delete(entry.id);
-    }
-  }
-
-  const oauthStart = p.match(OAUTH_START_RE);
-  if (oauthStart && m === "POST") {
-    if (!CONNECTOR_ID_RE.test(oauthStart[1]!)) return err(404, "not_found");
-    const r = await manager.startOAuth(oauthStart[1]!);
-    if (r.ok) return Response.json({ authorization_url: r.authorization_url });
-    if (r.error === "not_found") return err(404, "not_found");
-    if (r.error === "not_oauth" || r.error === "already_authorized") return err(409, r.error);
-    if (r.error === "unsupported") return err(409, "oauth_unsupported", r.message);
-    return err(502, "oauth_failed", r.message);
-  }
-
-  const check = p.match(CHECK_RE);
-  if (check && m === "POST") {
-    const id = check[1]!;
-    if (!CONNECTOR_ID_RE.test(id) || !store.get(id)) return err(404, "not_found");
-    // Reply within CHECK_DEADLINE_MS; a slower connect keeps going and the view says "connecting".
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([manager.check(id), new Promise<void>((resolve) => { timer = setTimeout(resolve, CHECK_DEADLINE_MS); })]);
-    clearTimeout(timer);
-    const rec = store.get(id);
-    return rec ? Response.json({ connector: manager.view(rec) }) : err(404, "not_found");
-  }
-
-  const one = p.match(/^\/connectors\/([^/]+)$/);
-  if (one) {
-    const id = one[1]!;
-    if (!CONNECTOR_ID_RE.test(id) || !store.get(id)) return err(404, "not_found");
-    if (m === "PATCH") {
-      const parsed = await parseBody(req, PatchConnectorBody);
-      if (!parsed.ok) return parsed.res;
-      const rec = store.update(id, parsed.data);
-      if (!rec) return err(404, "not_found");
-      if (parsed.data.enabled === false) await manager.disconnect(id);
-      if (parsed.data.enabled === true) manager.kick(id);
-      return Response.json({ connector: manager.view(rec) });
-    }
-    if (m === "DELETE") {
-      // Record first, then the connection: a connect racing this DELETE sees the record gone and
-      // closes what it opened (manager.connect's superseded check), so no child is orphaned.
-      const removed = store.remove(id); // drops the record synchronously; Keychain cleanup follows
-      await manager.disconnect(id);
-      await removed;
-      return new Response(null, { status: 204 });
-    }
-  }
-
-  return err(404, "not_found");
+  return {
+    routes: {
+      // OAuth callback: tokenless, state-checked (D2). Constant pages only.
+      "connectors.oauth-callback": async (_req, { url }) => {
+        const state = url.searchParams.get("state");
+        if (url.searchParams.has("error") && state && state.length <= 512) {
+          // The user declined (or the server refused) on the sign-in page: end that flow.
+          manager.cancelOAuth(state);
+          return html(CALLBACK_CANCELLED_HTML, 400);
+        }
+        const code = url.searchParams.get("code");
+        if (!state || !code || state.length > 512 || code.length > 4096) return html(CALLBACK_FAIL_HTML, 400);
+        const iss = url.searchParams.get("iss") ?? undefined;
+        const ok = await manager.finishOAuth(state, code, iss);
+        return html(ok ? CALLBACK_OK_HTML : CALLBACK_FAIL_HTML, ok ? 200 : 400);
+      },
+      "connectors.list": () => {
+        const records = store.list();
+        for (const r of records) if (r.enabled && manager.status(r.id).status === "idle") manager.kick(r.id);
+        return Response.json({ connectors: records.map((r) => manager.view(r)) });
+      },
+      "connectors.add": async (req) => {
+        const parsed = await parseBody(req, AddConnectorBody);
+        if (!parsed.ok) return parsed.res;
+        const added = await store.add(parsed.data);
+        if (!added.ok) return err(added.error === "bad_request" ? 400 : 500, added.error, added.message);
+        manager.kick(added.record.id);
+        return Response.json({ connector: manager.view(added.record) }, { status: 201 });
+      },
+      "connectors.import": async (req) => {
+        const parsed = await parseBody(req, ImportBody);
+        if (!parsed.ok) return parsed.res;
+        if (!parsed.data.confirm) {
+          const r = store.previewClaudeDesktop();
+          return r.ok ? Response.json({ candidates: r.candidates }) : notFound();
+        }
+        const r = await store.importClaudeDesktop(parsed.data.names);
+        return r.ok ? Response.json({ imported: r.imported, skipped: r.skipped }) : notFound();
+      },
+      "connectors.apps-call": async (req) => {
+        const parsed = await parseBody(req, AppsCallBody);
+        if (!parsed.ok) return parsed.res;
+        return appsCall(parsed.data, deps);
+      },
+      "connectors.open-link": async (req) => {
+        const parsed = await parseBody(req, OpenLinkBody);
+        if (!parsed.ok) return parsed.res;
+        let u: URL;
+        try {
+          u = new URL(parsed.data.url);
+        } catch {
+          return err(400, "bad_url");
+        }
+        if (u.protocol !== "https:" && u.protocol !== "http:") return err(400, "bad_url", "only http and https links open");
+        deps.openLink(u.href);
+        return new Response(null, { status: 204 });
+      },
+      // Curated catalog: list, and add an entry as a normal connector (store.add → Keychain).
+      "connectors.catalog": () => {
+        const records = store.list();
+        return Response.json({ catalog: CATALOG.map((e) => catalogView(e, records.find((r) => r.name === e.name)?.id ?? null)) });
+      },
+      "connectors.catalog-add": async (req, { params }) => {
+        const entry = findCatalogEntry(params.entry ?? "");
+        if (!entry) return notFound();
+        const parsed = await parseBody(req, CatalogAddBody);
+        if (!parsed.ok) return parsed.res;
+        if (catalogAddsInFlight.has(entry.id) || store.list().some((r) => r.name === entry.name)) {
+          return err(409, "already_added", `${entry.name} is already in your connectors`);
+        }
+        const built = buildCatalogConnector(entry, parsed.data);
+        if (!built.ok) return err(400, "bad_request", built.message);
+        catalogAddsInFlight.add(entry.id);
+        try {
+          // An explicit click on one entry: it starts enabled (unlike a bulk import).
+          const added = await store.add(built.body, "manual", true);
+          if (!added.ok) return err(added.error === "bad_request" ? 400 : 500, added.error, added.message);
+          manager.kick(added.record.id);
+          return Response.json({ connector: manager.view(added.record) }, { status: 201 });
+        } finally {
+          catalogAddsInFlight.delete(entry.id);
+        }
+      },
+      "connectors.oauth-start": async (_req, { params }) => {
+        const id = params.id ?? "";
+        if (!CONNECTOR_ID_RE.test(id)) return notFound();
+        const r = await manager.startOAuth(id);
+        if (r.ok) return Response.json({ authorization_url: r.authorization_url });
+        if (r.error === "not_found") return notFound();
+        if (r.error === "not_oauth" || r.error === "already_authorized") return err(409, r.error);
+        if (r.error === "unsupported") return err(409, "oauth_unsupported", r.message);
+        return err(502, "oauth_failed", r.message);
+      },
+      "connectors.check": async (_req, { params }) => {
+        const id = storedId(deps, params.id);
+        if (id === undefined) return notFound();
+        // Reply within CHECK_DEADLINE_MS; a slower connect keeps going and the view says "connecting".
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([manager.check(id), new Promise<void>((resolve) => { timer = setTimeout(resolve, CHECK_DEADLINE_MS); })]);
+        clearTimeout(timer);
+        const rec = store.get(id);
+        return rec ? Response.json({ connector: manager.view(rec) }) : notFound();
+      },
+      "connectors.update": async (req, { params }) => {
+        const id = storedId(deps, params.id);
+        if (id === undefined) return notFound();
+        const parsed = await parseBody(req, PatchConnectorBody);
+        if (!parsed.ok) return parsed.res;
+        const rec = store.update(id, parsed.data);
+        if (!rec) return notFound();
+        if (parsed.data.enabled === false) await manager.disconnect(id);
+        if (parsed.data.enabled === true) manager.kick(id);
+        return Response.json({ connector: manager.view(rec) });
+      },
+      "connectors.remove": async (_req, { params }) => {
+        const id = storedId(deps, params.id);
+        if (id === undefined) return notFound();
+        // Record first, then the connection: a connect racing this DELETE sees the record gone and
+        // closes what it opened (manager.connect's superseded check), so no child is orphaned.
+        const removed = store.remove(id); // drops the record synchronously; Keychain cleanup follows
+        await manager.disconnect(id);
+        await removed;
+        return new Response(null, { status: 204 });
+      },
+    },
+    // Any other path or method under /connectors.
+    fallback: () => notFound(),
+  };
 }
 
 /**

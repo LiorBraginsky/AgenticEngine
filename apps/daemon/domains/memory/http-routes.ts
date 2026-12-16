@@ -2,10 +2,10 @@
  * Memory HTTP route handler — MF-05 T2.1a + T2.1c.
  *
  * Pure function over (req, url, deps): no side effects beyond reading from deps.
- * Wired into index.ts behind the Host guard. Like the settings, connectors, rituals and
- * speak-first routes, it accepts a request with no Origin header (a local program) and
- * refuses one whose Origin is not on the allowlist (origin.ts) with 403; the token is
- * still required on every route.
+ * The kernel router checks access before any handler here runs (route table in
+ * @agentic/contracts): Host guard; like the settings, connectors, rituals and speak-first routes,
+ * it accepts a request with no Origin header (a local program) and refuses one whose Origin is
+ * not on the allowlist with 403; the token is still required on every route.
  *
  * T2.1a: read routes — GET /memory/threads + GET /memory/thread/:id, bearer-token gated
  *   (ADR-0013 read-token rider / spec §3.5 Option A end-state; 401 on missing/bad token).
@@ -32,20 +32,17 @@
  *   (2) a RESERVED future non-human-actor 5e refusal (never reached on today's human-only HTTP
  *       path; HTTP_CTX is fixed human). If introduced, it carries a DIFFERENT `error` code.
  *
- * CORS seam (chunk-01, memory-transparency-ui): the exported `handleMemoryHttp` now wraps
- * `route()` (the original dispatch body, unchanged) with a narrow CORS layer so the overlay
- * webview (a cross-origin caller — ADR-0005 engine-owned native surface) can read the
- * token-gated JSON. The allowed-origin reflection is keyed off the existing `origin.ts`
- * allowlist — never `*` — and is purely additive response headers; the bearer-token gate
- * (ADR-0013 rider) is completely unchanged.
+ * CORS seam (chunk-01, memory-transparency-ui): the router reflects an allowlisted Origin so the
+ * overlay webview (a cross-origin caller — ADR-0005 engine-owned native surface) can read the
+ * token-gated JSON — never `*`, purely additive response headers; the bearer-token gate
+ * (ADR-0013 rider) is unchanged.
  */
 
 import type { Hatch } from "./hatch.js";
 import type { MemoryStore } from "./store.js";
 import type { TokenStore } from "./token-store.js";
 import type { WriteContext } from "./write-gate.js";
-import { preflightResponse, withCors } from "../../src/cors.js";
-import { isOriginAllowed } from "../../src/origin.js";
+import { createSurfaceRouter, type HttpSurfaceBinding } from "@agentic/kernel";
 
 /** Hoisted (was duplicated at the fact-forget branch + handleEdit) — one module-scope regex. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -67,108 +64,54 @@ export interface MemoryHttpDeps {
  */
 const HTTP_CTX: WriteContext = { actor: "user", authored_by: "human" };
 
-const CORS_METHODS = "GET, POST, OPTIONS";
-
 /**
- * Handle a request whose pathname starts with `/memory/`.
+ * Handle a request whose pathname starts with `/memory/` (the caller applied the Host guard).
  *
- * Returns a Response for every matched route.
- * Returns a 404 for any unrecognised path within this family so the caller
- * never falls through to the WS upgrade path.
+ * Returns a Response for every matched route, and a 404 for any unrecognised path within this
+ * family so the caller never falls through to the WS upgrade path.
  */
 export async function handleMemoryHttp(
   req: Request,
   url: URL,
   deps: MemoryHttpDeps,
 ): Promise<Response> {
-  const origin = req.headers.get("origin");
-  // A browser page from a foreign site is refused even with the right token.
-  if (origin !== null && !isOriginAllowed(origin)) return new Response("Forbidden origin", { status: 403 });
-
-  // CORS preflight. The token is NEVER checked here — a preflight carries no credentials
-  // (browsers send OPTIONS before any Authorization-bearing cross-origin fetch); auth is
-  // enforced on the actual GET/POST in route(). We reflect only the allowlisted overlay
-  // origin (origin.ts). ADR-0013 rider: this widens read-*visibility* to the overlay
-  // browser only; the bearer-token gate is unchanged, and non-browser clients ignore CORS.
-  if (req.method === "OPTIONS") return preflightResponse(origin, CORS_METHODS);
-
-  return withCors(await route(req, url, deps), origin);
+  return createSurfaceRouter("memory", memoryRoutes(deps), deps.tokenStore).handle(req, { url });
 }
 
-async function route(
-  req: Request,
-  url: URL,
-  deps: MemoryHttpDeps,
-): Promise<Response> {
-  const { pathname } = url;
-
-  // GET /memory/threads — token-gated read (ADR-0013 Option A end-state; spec §3.5)
-  if (pathname === "/memory/threads" && req.method === "GET") {
-    return handleThreads(req, url, deps);
-  }
-
-  // GET /memory/thread/:id — token-gated read
-  const threadMatch = pathname.match(/^\/memory\/thread\/(.+)$/);
-  if (threadMatch && req.method === "GET") {
-    return handleThread(req, url, threadMatch[1]!, deps);
-  }
-
-  // POST /memory/forget — token-gated (ADR-0013 Option B)
-  if (pathname === "/memory/forget" && req.method === "POST") {
-    return handleForget(req, deps);
-  }
-
-  // POST /memory/edit — token-gated (ADR-0013 Option B)
-  if (pathname === "/memory/edit" && req.method === "POST") {
-    return handleEdit(req, deps);
-  }
-
-  // All other /memory/* paths fall through to 404.
-  return new Response("Not Found", { status: 404 });
-}
-
-// ─── Read route helpers (token-gated; ADR-0013 Option A end-state) ───────────
-
-function rejectRead(url: URL): Response {
-  // spec §3.8: log path + reason, NEVER the credential value (DoD: no token in logs).
-  console.error("[memory-http] read rejected:", { path: url.pathname, reason: "bad-or-missing-token" });
-  return Response.json({ error: "Unauthorized" }, { status: 401 });
-}
-
-function handleThreads(req: Request, url: URL, deps: MemoryHttpDeps): Response {
-  if (!deps.tokenStore.verify(req.headers.get("authorization"))) return rejectRead(url);
-  const threads = deps.store.listThreads();
-  return Response.json({ threads });
-}
-
-async function handleThread(
-  req: Request,
-  url: URL,
-  rawId: string,
-  deps: MemoryHttpDeps,
-): Promise<Response> {
-  // Decode guard FIRST so a malformed target → 400 regardless of auth (preserves the
-  // tokenless %ZZ guard test; the target shape is not a secret).
-  let id: string;
+/** The thread id as sent, decoded; undefined for a malformed percent-sequence (e.g. "%ZZ"). */
+function decodeId(raw: string): string | undefined {
   try {
-    id = decodeURIComponent(rawId);
+    return decodeURIComponent(raw);
   } catch {
-    // Malformed percent-sequence in thread-id (e.g. "%ZZ") → reject before touching store.
-    return Response.json({ error: "bad_target_shape" }, { status: 400 });
+    return undefined;
   }
-  if (!deps.tokenStore.verify(req.headers.get("authorization"))) return rejectRead(url);
-  const result = await deps.hatch.view(id);
-  return Response.json(result);
+}
+
+/** The memory routes, bound to the route table's ids. */
+export function memoryRoutes(deps: MemoryHttpDeps): HttpSurfaceBinding<"memory"> {
+  return {
+    routes: {
+      // GET /memory/threads — token-gated read (ADR-0013 Option A end-state; spec §3.5)
+      "memory.threads": () => Response.json({ threads: deps.store.listThreads() }),
+      // GET /memory/thread/:id — token-gated read. The id is decoded BEFORE the token (a quirk
+      // the router keeps): a malformed target → 400 regardless of auth (the shape is no secret).
+      "memory.thread": {
+        check: (_req, { params }) =>
+          decodeId(params.id ?? "") === undefined ? Response.json({ error: "bad_target_shape" }, { status: 400 }) : undefined,
+        handle: async (_req, { params }) => Response.json(await deps.hatch.view(decodeId(params.id ?? "") ?? "")),
+      },
+      // POST /memory/forget and /memory/edit — token-gated (ADR-0013 Option B)
+      "memory.forget": (req) => handleForget(req, deps),
+      "memory.edit": (req) => handleEdit(req, deps),
+    },
+    // All other /memory/* paths and methods: 404. Quirk: answered before the token.
+    fallback: () => new Response("Not Found", { status: 404 }),
+  };
 }
 
 // ─── Write route helpers ──────────────────────────────────────────────────────
 
 async function handleForget(req: Request, deps: MemoryHttpDeps): Promise<Response> {
-  // Token gate (ADR-0013 Option A end-state — writes require bearer token; harmonized to 401)
-  if (!deps.tokenStore.verify(req.headers.get("authorization"))) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
   // Parse + validate body
   const parsed = await parseBody(req);
   if (!parsed.ok) return Response.json({ error: "bad_body" }, { status: 400 });
@@ -227,11 +170,6 @@ async function handleForget(req: Request, deps: MemoryHttpDeps): Promise<Respons
 }
 
 async function handleEdit(req: Request, deps: MemoryHttpDeps): Promise<Response> {
-  // Token gate (ADR-0013 Option A end-state — writes require bearer token; harmonized to 401)
-  if (!deps.tokenStore.verify(req.headers.get("authorization"))) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
   // Parse + validate body
   const parsed = await parseBody(req);
   if (!parsed.ok) return Response.json({ error: "bad_body" }, { status: 400 });
@@ -241,7 +179,7 @@ async function handleEdit(req: Request, deps: MemoryHttpDeps): Promise<Response>
 
   // chunk-05 FACT-EDIT: target_type:"fact" edits a distilled_facts row's TEXT + stamps
   // authored_by='human' (ADR-0012 5a). Mirrors the forget route's uuid fact_id discriminator.
-  // Security-adjacent: sits INSIDE the token gate above, reuses HTTP_CTX (fixed human).
+  // Security-adjacent: runs only past the router's token gate, reuses HTTP_CTX (fixed human).
   //
   // hybrid-retrieval chunk-01 (spec §3.7 R1, ADR-0012 rider Ruling 1 removal-note): the
   // MESSAGE-edit branch (target_type absent or "message") is REMOVED. Archive is read-only

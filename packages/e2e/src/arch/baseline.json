@@ -87,7 +87,6 @@
     "apps/daemon/domains/models/openai-compat-brain.daemon.test.ts -> apps/daemon/domains/providers/brain-provider.ts",
     "apps/daemon/domains/models/role-client.test.ts -> apps/daemon/domains/secrets/cloud-secrets.ts",
     "apps/daemon/domains/models/tool-support.test.ts -> apps/daemon/domains/settings/local-models.ts",
-    "apps/daemon/domains/models/tool-support.ts -> apps/daemon/domains/settings/local-models.ts",
     "apps/daemon/domains/proactivity/http.ts -> apps/daemon/domains/settings/http-routes.ts",
     "apps/daemon/domains/proactivity/proactive-http.daemon.test.ts -> apps/daemon/domains/memory/token-store.ts",
     "apps/daemon/domains/proactivity/service.test.ts -> apps/daemon/domains/settings/schema.ts",

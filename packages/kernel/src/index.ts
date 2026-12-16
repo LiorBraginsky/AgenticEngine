@@ -1,5 +1,6 @@
 /** The kernel: the daemon's shared machinery below the domains. It imports only @agentic/contracts. */
 export { ALLOWED_ORIGINS, isOriginAllowed } from "./http/origin.js";
+export { MAX_REPLY_BYTES, readCapped, type FetchFn } from "./http/read-capped.js";
 export {
   CALLER_GUARDED_HOST,
   createRouter,

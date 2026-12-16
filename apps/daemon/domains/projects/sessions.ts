@@ -5,7 +5,7 @@
  * keyed by project id. Up to MAX_RUNNING run at once; a worker idle for IDLE_MS is closed (its
  * session id stays in the registry, so the next task continues it). The user never manages them.
  */
-import type { ClaudeCodeRunner } from "../bridge/claude-code-tool.js";
+import type { ClaudeCodeRunner } from "../bridge/index.js";
 import type { Project, ProjectRegistry } from "./registry.js";
 
 /** Most Claude Code processes alive at once. */

@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: proposed
 date: 2026-12-16
 deciders: [owner]
 tags: [adr, architecture, kernel, domains, contracts]
@@ -9,8 +9,8 @@ tags: [adr, architecture, kernel, domains, contracts]
 
 ## Status
 
-`accepted`. The generated map in `ARCHITECTURE.md` shows the structure as built; the architecture
-test in `packages/e2e/src/arch/` enforces it.
+`proposed`. The generated map in `ARCHITECTURE.md` shows the structure as built; the open
+exceptions are listed in `packages/e2e/src/arch/baseline.json`.
 
 ## Decision
 
@@ -29,11 +29,12 @@ test in `packages/e2e/src/arch/` enforces it.
    HTTP route its client-side request kind and reply schemas; `@agentic/protocol` and
    `@agentic/voice-wire` are parsed with zod 4. The daemon still validates request bodies with its
    own schemas.
-5. **One daemon client.** `packages/daemon-client` is the only place that builds a daemon HTTP
-   request URL, sets the token header and runs the request timeout. The daemon address lives once
-   in `packages/contracts` and is bound to the Rust shell's constant by a test on each side.
+5. **One daemon client for the overlay.** The overlay sends daemon HTTP requests through
+   `packages/daemon-client`, which builds the URL, sets the token header and runs the timeout.
+   Dev scripts under `apps/daemon/scripts` and `apps/overlay/src/memory.ts` still build requests by
+   hand. The daemon address lives once in `packages/contracts`, bound to the Rust shell's constant.
 
 ## Consequences
 
-Each rule above is checked by the architecture test or a contract test, so breaking one is a red
-check. Reversing any of them means moving code across packages, which is why they are recorded here.
+Rules 1 and 2 are checked by the architecture test, rule 3 by the route-table tests and the address
+part of rule 5 by the address test on each side. The single-client rule has no check yet.

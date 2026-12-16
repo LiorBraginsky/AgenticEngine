@@ -1,7 +1,8 @@
 /**
  * Reads the real repo into a Graph: tracked files from git, their text, the workspace packages and
- * the tsconfig coverage counts. The architecture test and the architecture map share it. It reaches
- * the file system and git only through @agentic/kernel; graph.ts and rules.ts stay pure.
+ * the tsconfig coverage counts. The architecture map reads the repo through it; architecture.test.ts
+ * keeps its own loader. It reaches the file system and git only through @agentic/kernel; graph.ts and
+ * rules.ts stay pure.
  */
 import { posix } from "node:path";
 import ts from "typescript";

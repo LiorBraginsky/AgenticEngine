@@ -13,6 +13,17 @@
  */
 import { z } from "zod";
 
+/**
+ * At most `max` UTF-16 units, like `.length`. The wire was set on that count; zod 4's own string
+ * `.max()` counts code points, which would let an emoji-heavy string through at up to twice the
+ * limit. Same issue (`too_big`, origin string) as `.max()` raises.
+ */
+const maxUnits = (max: number) => (ctx: z.core.ParsePayload<string>): void => {
+  if (ctx.value.length > max) {
+    ctx.issues.push({ code: "too_big", origin: "string", maximum: max, inclusive: true, input: ctx.value, continue: true });
+  }
+};
+
 export const MIC_SAMPLE_RATE = 16_000;
 export const SPEECH_SAMPLE_RATE = 24_000;
 export const VOICE_WS_PATH = "/voice";
@@ -42,8 +53,8 @@ export const Mute = z.object({ type: z.literal("mute"), muted: z.boolean() });
 /** Speak the brain's reply for a turn. `turn_id` is the one from `user_turn`. */
 export const Speak = z.object({
   type: z.literal("speak"),
-  turn_id: z.string().min(1).max(100),
-  text: z.string().max(20_000),
+  turn_id: z.string().min(1).check(maxUnits(100)),
+  text: z.string().check(maxUnits(20_000)),
 });
 /**
  * The brain session that answers a voice turn: the overlay's `client_session_id` from its
@@ -53,8 +64,8 @@ export const Speak = z.object({
  */
 export const TurnLink = z.object({
   type: z.literal("turn_link"),
-  turn_id: z.string().min(1).max(100),
-  client_session_id: z.string().min(1).max(100),
+  turn_id: z.string().min(1).check(maxUnits(100)),
+  client_session_id: z.string().min(1).check(maxUnits(100)),
 });
 /** The overlay flushed its playback queue (after barge-in or a local stop). */
 export const PlaybackStopped = z.object({ type: z.literal("playback_stopped") });
@@ -104,7 +115,7 @@ export const VoiceError = z.object({ type: z.literal("voice_error"), code: Voice
  * Each one replaces the previous; the finished turn arrives as `user_turn`. If the utterance is
  * dropped (a blip, an empty transcript) the state goes back to `listening` without a `user_turn`.
  */
-export const UserPartial = z.object({ type: z.literal("user_partial"), text: z.string().max(4_000) });
+export const UserPartial = z.object({ type: z.literal("user_partial"), text: z.string().check(maxUnits(4_000)) });
 /**
  * The sentence the Engine is about to speak. Sent right before that sentence's first audio frame,
  * so the overlay can show it when its audio starts playing (audio is queued in order).
@@ -112,13 +123,13 @@ export const UserPartial = z.object({ type: z.literal("user_partial"), text: z.s
 export const SpeakText = z.object({
   type: z.literal("speak_text"),
   turn_id: z.string(),
-  text: z.string().max(4_000),
+  text: z.string().check(maxUnits(4_000)),
 });
 /** While thinking: a short line about what the Engine is doing ("Searching memory…"). */
 export const Activity = z.object({
   type: z.literal("activity"),
   turn_id: z.string(),
-  label: z.string().max(200),
+  label: z.string().check(maxUnits(200)),
 });
 
 // ── Claude Code bridge (spec claude-code-voice-bridge, additive) ─────────────
@@ -130,7 +141,7 @@ export const Activity = z.object({
  * do NOT send it to the brain. Claude's answer arrives later as ordinary speak_started /
  * speak_text / speak_done frames with a `turn_id` that starts with "cc-".
  */
-export const BridgeTurn = z.object({ type: z.literal("bridge_turn"), turn_id: z.string(), text: z.string().max(4_000) });
+export const BridgeTurn = z.object({ type: z.literal("bridge_turn"), turn_id: z.string(), text: z.string().check(maxUnits(4_000)) });
 /**
  * The current target and whether a turn can reach Claude Code: an engine-voice channel is
  * connected, or the daemon can start Claude Code headless (spec claude-code-headless-voice).

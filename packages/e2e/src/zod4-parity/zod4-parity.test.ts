@@ -264,21 +264,20 @@ describe("zod 4 parity: the parse helpers", () => {
     expect(count).toBeGreaterThan(1000);
   });
 
-  test("parseClientMessage and parseServerMessage return the same value for every text frame", () => {
-    function* inputs(): Generator<Case> {
-      yield* corpus("parseClientMessage", oldVoice.ClientMessage as AnySchema);
-      yield* corpus("parseServerMessage", oldVoice.ServerMessage as AnySchema);
-    }
-    const mismatches: string[] = [];
-    for (const t of texts(inputs())) {
-      const pairs: [unknown, unknown][] = [
-        [oldVoice.parseClientMessage(t), nextVoice.parseClientMessage(t)],
-        [oldVoice.parseServerMessage(t), nextVoice.parseServerMessage(t)],
-      ];
-      for (const [a, b] of pairs) if (!sameValue(a, b) && mismatches.length < 20) mismatches.push(t.slice(0, 200));
-    }
-    expect(mismatches).toEqual([]);
-  });
+  // One test per side: together they outgrow the default per-test time on a slow runner.
+  for (const side of ["Client", "Server"] as const) {
+    test(`parseClientMessage and parseServerMessage return the same value for every ${side} text frame`, () => {
+      const mismatches: string[] = [];
+      for (const t of texts(corpus(`parse${side}Message`, oldVoice[`${side}Message`] as AnySchema))) {
+        const pairs: [unknown, unknown][] = [
+          [oldVoice.parseClientMessage(t), nextVoice.parseClientMessage(t)],
+          [oldVoice.parseServerMessage(t), nextVoice.parseServerMessage(t)],
+        ];
+        for (const [a, b] of pairs) if (!sameValue(a, b) && mismatches.length < 20) mismatches.push(t.slice(0, 200));
+      }
+      expect(mismatches).toEqual([]);
+    });
+  }
 
   test("the corpus is large and holds both accepted and rejected cases", () => {
     // Runs last in this file: the per-schema tests above add to these totals.

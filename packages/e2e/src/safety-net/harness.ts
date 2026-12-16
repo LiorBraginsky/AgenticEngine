@@ -14,7 +14,6 @@
  * Scenarios observe only what a user could: frames on the sockets, HTTP answers, files in the
  * data dir, processes. Every wait is event-driven with a deadline; everything opened is closed.
  */
-import { expect } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -26,7 +25,6 @@ export const REPO_ROOT = resolve(import.meta.dir, "../../../..");
 const DAEMON_ENTRY = join(REPO_ROOT, "apps/daemon/src/index.ts");
 const FAKE_WORKER = join(REPO_ROOT, "packages/voice-worker/voice_worker.py");
 const SEED_PRELOAD = join(import.meta.dir, "keychain-seed.ts");
-const SNAPSHOT_DIR = join(import.meta.dir, "snapshots-temp");
 
 /** The overlay's production webview origin (allowlisted by the daemon). */
 export const ALLOWED_ORIGIN = "tauri://localhost";
@@ -538,22 +536,4 @@ export class SpokenConversation {
       return !this.busy && this.pending === undefined;
     }, 20_000);
   }
-}
-
-// ── Temporary snapshots ───────────────────────────────────────────────────────────────────────
-
-/**
- * Compares `value` with packages/e2e/src/safety-net/snapshots-temp/<name>.json. A missing file is
- * written (outside CI); SAFETY_NET_UPDATE_SNAPSHOTS=1 rewrites it. In CI a missing file fails.
- */
-export function expectSnapshot(name: string, value: unknown): void {
-  const file = join(SNAPSHOT_DIR, `${name}.json`);
-  const text = JSON.stringify(value, null, 2) + "\n";
-  if (process.env.SAFETY_NET_UPDATE_SNAPSHOTS === "1" || (!existsSync(file) && !process.env.CI)) {
-    mkdirSync(SNAPSHOT_DIR, { recursive: true });
-    writeFileSync(file, text);
-    return;
-  }
-  if (!existsSync(file)) throw new Error(`snapshot ${name}.json is missing (run the safety net locally to write it)`);
-  expect(JSON.parse(text)).toEqual(JSON.parse(readFileSync(file, "utf8")));
 }

@@ -10,13 +10,13 @@
  * Refused means: an HTTP answer 401 or 403; for a WebSocket, no upgrade. The OAuth callback is
  * the one route without a token by design (a browser redirect cannot carry one): its gate is the
  * sign-in flow's state, so it counts as refused when its answer is not 2xx (the state asked here
- * is unknown). The table (HTTP status codes; WebSocket "101" or the refusal's status) is recorded
- * in snapshots-temp/s6-access-matrix.json (the access matrix stage 3 must reproduce). Bodies are
- * harmless (unknown ids, invalid values): what a row records is whether the gates let it through.
+ * is unknown). The table (HTTP status codes; WebSocket "101" or the refusal's status) is stated
+ * literally below. Bodies are harmless (unknown ids, invalid values): what a row records is whether
+ * the gates let it through.
  * The sentence is about the first three columns; the last two are the positive cases.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { ALLOWED_ORIGIN, expectSnapshot, FOREIGN_ORIGIN, Installation, localModelSettings, type Daemon } from "./harness.js";
+import { ALLOWED_ORIGIN, FOREIGN_ORIGIN, Installation, localModelSettings, type Daemon } from "./harness.js";
 import { ScriptedModel } from "./scripted-model.js";
 
 const ID = "00000000-0000-4000-8000-000000000000";
@@ -151,10 +151,22 @@ function contradicting(): string[] {
   return [...bad(matrix.http, refusedHttp), ...bad(matrix.ws, () => refusedWs)];
 }
 
-test("S6 access matrix: every route and path, five ways (snapshot)", () => {
+test("S6 access matrix: every route and path, five ways", () => {
   expect(matrix.http).toHaveLength(HTTP_ROUTES.length);
   expect(matrix.ws).toHaveLength(WS_PATHS.length);
-  expectSnapshot("s6-access-matrix", matrix);
+  // Every HTTP route: no token and a wrong token 401, a foreign site 403, the right token through
+  // with or without the overlay's Origin. The callback answers an unknown state 400 whoever asks.
+  const gated = { noToken: 401, wrongToken: 401, foreignOrigin: 403, allowedOrigin: THROUGH, noOrigin: THROUGH };
+  const callback = { noToken: 400, wrongToken: 400, foreignOrigin: 400, allowedOrigin: 400, noOrigin: 400 };
+  expect(matrix.http).toEqual(
+    HTTP_ROUTES.map(([method, route]) => ({ route: `${method} ${route}`, ...(`${method} ${route}` === STATE_GATED ? callback : gated) })),
+  );
+  // The main and voice sockets open with the overlay's Origin only; the bridge only without one.
+  expect(matrix.ws).toEqual([
+    { route: "WS /", noToken: "401", wrongToken: "401", foreignOrigin: "403", allowedOrigin: "101", noOrigin: "403" },
+    { route: "WS /voice", noToken: "401", wrongToken: "401", foreignOrigin: "403", allowedOrigin: "101", noOrigin: "403" },
+    { route: "WS /bridge", noToken: "401", wrongToken: "401", foreignOrigin: "403", allowedOrigin: "403", noOrigin: "101" },
+  ]);
 });
 
 test("S6 control: the right token gets through every route and path in one of the positive cases", () => {

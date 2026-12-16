@@ -44,8 +44,8 @@ import type { Hatch } from "./hatch.js";
 import type { MemoryStore } from "./store.js";
 import type { TokenStore } from "./token-store.js";
 import type { WriteContext } from "./write-gate.js";
-import { preflightResponse, withCors } from "../cors.js";
-import { isOriginAllowed } from "../origin.js";
+import { preflightResponse, withCors } from "../../src/cors.js";
+import { isOriginAllowed } from "../../src/origin.js";
 
 /** Hoisted (was duplicated at the fact-forget branch + handleEdit) — one module-scope regex. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { CREDENTIAL_HEADER_RE, ConnectorManager, appUriFromMeta, classifyConnectError, effectivePolicy, oauthStartFailure, parseTools, shortReason, stderrLines } from "./manager.js";
 import { ConnectorStore } from "./store.js";
 import { createMemoryConnectorSecrets } from "./secrets.js";
-import { MAX_LINE_CHARS, readAhead, registerSecret } from "../log-guard.js";
+import { MAX_LINE_CHARS, readAhead, registerSecret } from "../../src/log-guard.js";
 import { FIXTURE_APP_URI, FIXTURE_SERVER_PATH as FIXTURE_PATH } from "./fixtures/stdio-fixture-server.js";
 
 /** Key-block markers are built at run time, so no key-shaped literal sits in the repository. */

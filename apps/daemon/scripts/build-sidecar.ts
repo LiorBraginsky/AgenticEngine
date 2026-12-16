@@ -1,7 +1,7 @@
 /**
  * Build the daemon as a single executable for the Mac app (Tauri sidecar).
  *
- *   bun run --cwd packages/daemon build:sidecar
+ *   bun run --cwd apps/daemon build:sidecar
  *
  * 1. `bun build --compile` src/index.ts for the Rust host triple into
  *    apps/overlay/src-tauri/target/sidecar/agentic-daemon-<triple>;
@@ -63,7 +63,7 @@ for (const f of ORT_WASM_FILES) copyFileSync(join(ortDist, f), join(out.ortDir, 
 // The voice worker is a Python script run with `uv run --script`; the shell passes its bundled
 // path in AGENTIC_VOICE_WORKER_SCRIPT (worker-host.ts).
 mkdirSync(out.voiceDir, { recursive: true });
-copyFileSync(resolve(daemonDir, "../voice-worker", VOICE_WORKER_SCRIPT), join(out.voiceDir, VOICE_WORKER_SCRIPT));
+copyFileSync(resolve(daemonDir, "../../packages/voice-worker", VOICE_WORKER_SCRIPT), join(out.voiceDir, VOICE_WORKER_SCRIPT));
 
 console.log(`[build-sidecar] ${out.binary}`);
 console.log(`[build-sidecar] ${out.ortDir}/ (${ORT_WASM_FILES.join(", ")})`);

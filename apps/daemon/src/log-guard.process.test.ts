@@ -101,7 +101,7 @@ test("the per-install token never reaches the log, even when a line quotes it", 
   writeFileSync(join(dataDir, "auth-token"), token, { mode: 0o600 });
   const proc = Bun.spawn(["bun", "-e", `
     const { installLogGuard } = await import(${JSON.stringify(join(import.meta.dir, "log-guard.ts"))});
-    const { TokenStore } = await import(${JSON.stringify(join(import.meta.dir, "memory", "token-store.ts"))});
+    const { TokenStore } = await import(${JSON.stringify(join(import.meta.dir, "../domains/memory", "token-store.ts"))});
     installLogGuard();
     const t = new TokenStore(${JSON.stringify(dataDir)});
     console.log("upgrade url ws://127.0.0.1:7777/?token=" + t.token());

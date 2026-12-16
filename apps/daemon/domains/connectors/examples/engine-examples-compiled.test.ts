@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { CHECKLIST_URI, engineExamplesArgs } from "./engine-examples-server.js";
 
-const DAEMON_ENTRY = resolve(import.meta.dir, "../../index.ts");
+const DAEMON_ENTRY = resolve(import.meta.dir, "../../../src/index.ts");
 let dir = "";
 let binary = "";
 

@@ -40,7 +40,7 @@ test("an old settings file keeps each language's voice, a changed one included",
   );
   // The daemon finds its data dir in process.env (resolveDataDir), like the other daemon tests.
   process.env.AGENTIC_DATA_DIR = dataDir;
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   server = startDaemon(0, undefined, undefined, null, {
     env: {
       ...process.env,

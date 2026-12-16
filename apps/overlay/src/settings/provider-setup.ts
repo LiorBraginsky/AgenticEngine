@@ -44,11 +44,11 @@ export interface ProviderSetup {
 /** The local endpoint first-run setup uses; it exists in the default settings. */
 export const LOCAL_ENDPOINT = "ollama";
 export const LOCAL_SUGGESTED_PULL = "ollama pull gemma4:e4b";
-export const CHATGPT_SIGN_IN = "bun run --cwd packages/daemon chatgpt-sign-in";
+export const CHATGPT_SIGN_IN = "bun run --cwd apps/daemon chatgpt-sign-in";
 
 type LocalModels = { reachable: true; models: string[]; skipped: number } | { reachable: false; reason: string };
 
-/** Same rule as MODEL_ID in packages/daemon/src/models/config.ts (the overlay never imports daemon code). */
+/** Same rule as MODEL_ID in apps/daemon/domains/models/config.ts (the overlay never imports daemon code). */
 const USABLE_MODEL_ID = /^[A-Za-z0-9._/:-]+$/;
 
 /**

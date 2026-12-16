@@ -18,9 +18,9 @@
  * into the PR body — is the actual DoD evidence.
  *
  * ─── Exact invocation command ────────────────────────────────────────────
- *   bun run packages/daemon/scripts/smart-distiller-probe.ts
+ *   bun run apps/daemon/scripts/smart-distiller-probe.ts
  * or via the package.json alias (from repo root):
- *   bun run --cwd packages/daemon smart-distiller-probe
+ *   bun run --cwd apps/daemon smart-distiller-probe
  *
  * ─── What success looks like ─────────────────────────────────────────────
  *   [smart-probe] key resolved (source=keychain)
@@ -66,9 +66,9 @@ console.log("");
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveAnthropicKey } from "../src/secrets/cloud-secrets.js";
-import { MemoryStore } from "../src/memory/store.js";
-import { SmartDistillerProvider } from "../src/memory/providers/smart-distiller-provider.js";
+import { resolveAnthropicKey } from "../domains/secrets/cloud-secrets.js";
+import { MemoryStore } from "../domains/memory/store.js";
+import { SmartDistillerProvider } from "../domains/memory/providers/smart-distiller-provider.js";
 
 // ── Helper: read all fact rows (id + fact text) via rawDb ─────────────────
 // DistilledFactRow does not expose id (it's a public display type); use rawDb for id access.
@@ -134,9 +134,9 @@ try {
   const provider = new SmartDistillerProvider();
   // ^ No opts → the memory-role client (AGENTIC_MODEL_MEMORY, default Haiku 5.5) resolves the key internally
 
-  const { ConsolidationHook } = await import("../src/memory/consolidation-hook.js");
-  const { registerDistiller } = await import("../src/memory/distiller-registration.js");
-  const { RuleBasedScanner } = await import("../src/memory/scanner/memory-scanner.js");
+  const { ConsolidationHook } = await import("../domains/memory/consolidation-hook.js");
+  const { registerDistiller } = await import("../domains/memory/distiller-registration.js");
+  const { RuleBasedScanner } = await import("../domains/memory/scanner/memory-scanner.js");
 
   const hook = new ConsolidationHook(store);
   registerDistiller(hook, store, provider, new RuleBasedScanner());

@@ -13,7 +13,7 @@ import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
 import { TokenStore } from "../memory/token-store.js";
 
 const ORIGIN = "tauri://localhost";
-const FAKE_WORKER = resolve(import.meta.dir, "../../../voice-worker/voice_worker.py");
+const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");
 const ENV_KEYS = [
   "AGENTIC_DATA_DIR",
   "LLM_PROVIDER",
@@ -55,7 +55,7 @@ const model = Bun.serve({
   },
 });
 
-let server: ReturnType<typeof import("../index.js").startDaemon>;
+let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let PORT: number;
 let token: string;
 const savedEnv: Record<string, string | undefined> = {};
@@ -73,7 +73,7 @@ beforeAll(async () => {
   process.env.AGENTIC_VOICE_PREWARM = "0";
   process.env.AGENTIC_VOICE_WORKER_CMD = JSON.stringify(["python3", FAKE_WORKER, "--fake"]);
   process.env.AGENTIC_VOICE_IDLE_MS = "0";
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   server = startDaemon(0);
   PORT = server.port!;
   token = new TokenStore(dataDir).token();

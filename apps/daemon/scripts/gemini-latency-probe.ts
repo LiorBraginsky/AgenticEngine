@@ -6,10 +6,10 @@
  * reason and total time. Prints NO prompt or reply text and never the key (read from the
  * Keychain account GOOGLE_API_KEY, sent only as a request header).
  *
- *   bun run packages/daemon/scripts/gemini-latency-probe.ts
+ *   bun run apps/daemon/scripts/gemini-latency-probe.ts
  */
-import { resolveSecret } from "../src/secrets/cloud-secrets.js";
-import { createGoogleModelClient } from "../src/models/adapters/google.js";
+import { resolveSecret } from "../domains/secrets/cloud-secrets.js";
+import { createGoogleModelClient } from "../domains/models/adapters/google.js";
 
 const BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 const PER_CASE_TIMEOUT_MS = 90_000;

@@ -7,7 +7,7 @@ import { DEFAULT_PRESENCE } from "../presence/prefs.js";
 import type { VoiceModelsResult } from "../settings/api.js";
 import type { ModelState, VoiceModelsView } from "../settings/types.js";
 // The daemon's real catalogue: the step's recommended ids must exist in it.
-import { VOICE_MODELS } from "../../../../packages/daemon/src/settings/catalog.js";
+import { VOICE_MODELS } from "../../../daemon/domains/settings/catalog.js";
 
 const MB = 1_000_000;
 const init = { presence: DEFAULT_PRESENCE };

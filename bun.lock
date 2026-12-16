@@ -15,25 +15,7 @@
         "typescript-eslint": "^8.75.0",
       },
     },
-    "apps/overlay": {
-      "name": "@agentic/overlay",
-      "version": "0.0.0",
-      "dependencies": {
-        "@agentic/protocol": "workspace:*",
-        "@agentic/voice-wire": "workspace:*",
-        "@modelcontextprotocol/client": "2.5.0",
-        "@modelcontextprotocol/core": "2.5.0",
-        "@modelcontextprotocol/ext-apps": "2.0.4",
-        "zod": "4.6.7",
-      },
-      "devDependencies": {
-        "@tauri-apps/api": "^2.0.0",
-        "@tauri-apps/cli": "^2.13.0",
-        "@tauri-apps/plugin-global-shortcut": "^2.4.1",
-        "vite": "^8.4.2",
-      },
-    },
-    "packages/daemon": {
+    "apps/daemon": {
       "name": "@agentic/daemon",
       "version": "0.0.0",
       "dependencies": {
@@ -50,6 +32,24 @@
         "onnxruntime-web": "1.31.1",
         "tinyld": "1.3.4",
         "zod": "^3.23.0",
+      },
+    },
+    "apps/overlay": {
+      "name": "@agentic/overlay",
+      "version": "0.0.0",
+      "dependencies": {
+        "@agentic/protocol": "workspace:*",
+        "@agentic/voice-wire": "workspace:*",
+        "@modelcontextprotocol/client": "2.5.0",
+        "@modelcontextprotocol/core": "2.5.0",
+        "@modelcontextprotocol/ext-apps": "2.0.4",
+        "zod": "4.6.7",
+      },
+      "devDependencies": {
+        "@tauri-apps/api": "^2.0.0",
+        "@tauri-apps/cli": "^2.13.0",
+        "@tauri-apps/plugin-global-shortcut": "^2.4.1",
+        "vite": "^8.4.2",
       },
     },
     "packages/e2e": {
@@ -75,7 +75,7 @@
     },
   },
   "packages": {
-    "@agentic/daemon": ["@agentic/daemon@workspace:packages/daemon"],
+    "@agentic/daemon": ["@agentic/daemon@workspace:apps/daemon"],
 
     "@agentic/e2e": ["@agentic/e2e@workspace:packages/e2e"],
 

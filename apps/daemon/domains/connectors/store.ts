@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { parseBaseUrl } from "../models/config.js";
 import { deriveConnectorId, RESERVED_CONNECTOR_IDS } from "./naming.js";
-import { registerConnectorValue } from "../log-guard.js";
+import { registerConnectorValue } from "../../src/log-guard.js";
 import { envAccount, headerAccount, oauthAccount, type ConnectorSecrets } from "./secrets.js";
 import {
   ConnectorsFile,

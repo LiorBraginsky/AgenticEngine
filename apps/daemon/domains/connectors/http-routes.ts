@@ -9,8 +9,8 @@
  * Every JSON body is zod-parsed; errors are `{ error, message? }`. No secret is ever returned.
  */
 import { z } from "zod";
-import { preflightResponse, withCors } from "../cors.js";
-import { isOriginAllowed } from "../origin.js";
+import { preflightResponse, withCors } from "../../src/cors.js";
+import { isOriginAllowed } from "../../src/origin.js";
 import type { TokenStore } from "../memory/token-store.js";
 import { boundAppToolResult } from "./connector-plane.js";
 import { APPROVE_ALWAYS_TOOL, APPROVE_TOOL, DENY_TOOL } from "./approval-card.js";

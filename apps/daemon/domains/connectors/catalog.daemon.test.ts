@@ -75,7 +75,7 @@ async function boot(opts: { rounds?: ModelEvent[][]; recording?: boolean } = {})
   const model = scriptedModel(opts.rounds ?? [[{ type: "text", delta: "hi" }, DONE("end")]]);
   const { createBrainProvider } = await import("../providers/brain-provider.js");
   const provider = createBrainProvider({ modelClient: model.client, connectorToolPort: manager });
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   const server: Server = startDaemon(0, provider, undefined, null, { connectors: { store, manager }, openLink: () => {} });
   port = server.port!;
   cleanups.push(async () => {

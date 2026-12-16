@@ -13,7 +13,7 @@ import { TokenStore } from "./token-store.js";
 import type { MemoryProvider, DistillDelta } from "./memory-provider.js";
 
 let dataDir: string;
-let server: ReturnType<typeof import("../index.js").startDaemon>;
+let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let PORT: number;
 let token: string;
 const ORIGIN = "tauri://localhost";
@@ -25,7 +25,7 @@ beforeAll(async () => {
   // hybrid-retrieval chunk-03 (reviewer MINOR fix): pin lexical-only so this daemon boot
   // never constructs a real LocalWasmEmbeddingProvider (ENOENT noise; CI never has the model).
   process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   server = startDaemon(0);
   // server.port is number | undefined per Bun types; port 0 always resolves to a real port.
   PORT = server.port!;

@@ -15,7 +15,7 @@
  * and the item is read back to confirm it (src/secrets/secret-store.ts).
  *
  * ─── Usage ───────────────────────────────────────────────────────────────
- *   bun run --cwd packages/daemon keychain-set [anthropic|openai|google|compat:<name>]
+ *   bun run --cwd apps/daemon keychain-set [anthropic|openai|google|compat:<name>]
  *
  * Or add to daemon package.json scripts:
  *   "keychain-set": "bun run scripts/keychain-set.ts"
@@ -29,8 +29,8 @@
  * existing item rather than failing on a duplicate.
  */
 
-import { KEYCHAIN_SERVICE } from "../src/secrets/cloud-secrets.js";
-import { createSecretStore, secretNameForProvider } from "../src/secrets/secret-store.js";
+import { KEYCHAIN_SERVICE } from "../domains/secrets/cloud-secrets.js";
+import { createSecretStore, secretNameForProvider } from "../domains/secrets/secret-store.js";
 
 // Usage: bun run keychain-set [anthropic | openai | google | compat:<name>]   (default: anthropic)
 const target = secretNameForProvider(process.argv[2]);

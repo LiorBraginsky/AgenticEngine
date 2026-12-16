@@ -73,7 +73,7 @@ async function withDaemon(
     ref: { provider: "openai-compat", model: "qwen3:8b", endpoint: "ollama", local: true },
     endpoint: OLLAMA, secret: null, tools: false, fetch: fake.fetch, maxRetries: 0,
   });
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   const server = startDaemon(0, undefined, new DumbTailProvider(), null, { brainModel, env: { ...process.env } });
   const store = new MemoryStore({ dataDir });
   const systemPrompts = (): string[] =>

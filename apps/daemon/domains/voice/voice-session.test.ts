@@ -1202,7 +1202,7 @@ describe("turn trace — who heard and who spoke", () => {
   test("a reply whose voice fails is not traced as spoken: a warning says so", async () => {
     const worker = new FakeWorker();
     worker.ttsBroken = true;
-    const trace: import("../turn-trace.js").TraceEntry[] = [];
+    const trace: import("../../src/turn-trace.js").TraceEntry[] = [];
     const out: ServerMessage[] = [];
     const session = new VoiceSession({
       send: (m) => void out.push(m),
@@ -1239,7 +1239,7 @@ describe("turn trace — who heard and who spoke", () => {
   test("records the STT model, the voice asked for, and the stand-in when that voice failed to load", async () => {
     const worker = new FakeWorker();
     const tap = new ReplyTap();
-    const trace: import("../turn-trace.js").TraceEntry[] = [];
+    const trace: import("../../src/turn-trace.js").TraceEntry[] = [];
     const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, stt: "parakeet-tdt-0.6b-v3-uk", tts: { uk: "zonos3-mini", en: "zonos3-mini", ru: "zonos3-mini" } };
     const hub = new VoiceHub({ createWorker: () => worker, idleMs: 0, replies: tap, settings: () => settings, trace: { record: (e) => void trace.push(e) } });
     const sent: ServerMessage[] = [];

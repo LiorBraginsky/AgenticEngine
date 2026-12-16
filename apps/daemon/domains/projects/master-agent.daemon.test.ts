@@ -40,7 +40,7 @@ const brainModel: ModelClient = {
   },
 };
 
-let server: ReturnType<typeof import("../index.js").startDaemon>;
+let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let PORT: number;
 let token: string;
 let root: string;
@@ -68,7 +68,7 @@ beforeAll(async () => {
   process.env.EMBEDDING_PROVIDER = "none";
   delete process.env.AGENTIC_VOICE;
   process.env.AGENTIC_CLAUDE_BIN = fakeClaudeBinary(dataDir);
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   server = startDaemon(0, undefined, undefined, null, { brainModel, externalAgents: true }); // off by default
   PORT = server.port!;
   token = new TokenStore(dataDir).token();

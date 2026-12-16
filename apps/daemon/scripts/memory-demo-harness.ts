@@ -22,9 +22,9 @@
  *   A: recall race (fast reopen+ask reads stale PRE-commit facts)
  *
  * ─── Exact invocation ────────────────────────────────────────────────────────
- *   bun run packages/daemon/scripts/memory-demo-harness.ts [--mode=stub|real]
- * or via the alias (from repo root or packages/daemon):
- *   bun run --cwd packages/daemon memory-demo-harness
+ *   bun run apps/daemon/scripts/memory-demo-harness.ts [--mode=stub|real]
+ * or via the alias (from repo root or apps/daemon):
+ *   bun run --cwd apps/daemon memory-demo-harness
  *
  * ─── Expected output on CURRENT (pre-fix) code ───────────────────────────────
  *   [demo-harness] RED: C over-deletes — all 3 facts gone after forget-one
@@ -36,15 +36,15 @@
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentProvider, ProviderSessionState, ProviderInput, ProviderResult, SessionMessage } from "../src/providers/provider.js";
-import { SmartDistillerProvider } from "../src/memory/providers/smart-distiller-provider.js";
-import { fakeAnthropicOpts, wireText, type FakeAnthropicClient } from "../src/models/testing/fake-anthropic-fetch.js";
-import { MemoryStore } from "../src/memory/store.js";
-import type { FactOp } from "../src/memory/memory-provider.js";
-import { HybridRanker } from "../src/memory/embedding/hybrid-ranker.js";
-import { EmbeddingDrain } from "../src/memory/embedding/embedding-drain.js";
-import { buildEmbeddingProvider } from "../src/memory/embedding/embedding-provider-selector.js";
-import { ANCHOR } from "../src/memory/rephrase-matrix.fixture.js";
+import type { AgentProvider, ProviderSessionState, ProviderInput, ProviderResult, SessionMessage } from "../domains/providers/provider.js";
+import { SmartDistillerProvider } from "../domains/memory/providers/smart-distiller-provider.js";
+import { fakeAnthropicOpts, wireText, type FakeAnthropicClient } from "../domains/models/testing/fake-anthropic-fetch.js";
+import { MemoryStore } from "../domains/memory/store.js";
+import type { FactOp } from "../domains/memory/memory-provider.js";
+import { HybridRanker } from "../domains/memory/embedding/hybrid-ranker.js";
+import { EmbeddingDrain } from "../domains/memory/embedding/embedding-drain.js";
+import { buildEmbeddingProvider } from "../domains/memory/embedding/embedding-provider-selector.js";
+import { ANCHOR } from "../domains/memory/rephrase-matrix.fixture.js";
 import { resolveSuite } from "./harness-args.js";
 
 // ── Banner ─────────────────────────────────────────────────────────────────
@@ -765,7 +765,7 @@ try {
     server = startDaemon(0, chatStub, memStub);
   } else {
     // real mode — check for key
-    const { resolveAnthropicKey } = await import("../src/secrets/cloud-secrets.js");
+    const { resolveAnthropicKey } = await import("../domains/secrets/cloud-secrets.js");
     const keyResult = resolveAnthropicKey();
     if (!keyResult.ok) {
       console.log(`[demo-harness] REAL mode: key not resolved: ${keyResult.fixHint}`);
@@ -1268,7 +1268,7 @@ try {
     //
     // The deterministic race is fully proven by:
     //   1. Stub mode above (hard GREEN assertion, artificial 80ms window).
-    //   2. The daemon's FIX-A integration test (packages/daemon/src/memory/…).
+    //   2. The daemon's FIX-A integration test (apps/daemon/domains/memory/…).
     // Real mode exercises whenIdle naturally via real distill latency — no
     // artificial-delay assertion needed or safe here.
     console.log("[demo-harness] A: (real mode) deterministic race asserted in stub mode + the daemon FIX-A integration test; real mode exercises whenIdle naturally via real distill latency — no artificial-delay assertion here.");
@@ -1277,7 +1277,7 @@ try {
 
   // ── MEMORY_DEBUG=1 trace for A (supplementary) ────────────────────────────
   console.log("[demo-harness] A: MEMORY_DEBUG=1 retrieve trace (supplementary — run to confirm injection):");
-  console.log("  MEMORY_DEBUG=1 bun run packages/daemon/scripts/memory-demo-harness.ts --mode=stub 2>&1 | grep '\\[memory-debug\\] retrieve'");
+  console.log("  MEMORY_DEBUG=1 bun run apps/daemon/scripts/memory-demo-harness.ts --mode=stub 2>&1 | grep '\\[memory-debug\\] retrieve'");
   console.log("");
 
   // ── E DETERMINISTIC ASSERTION: question → no duplicate fact ──────────────
@@ -1463,7 +1463,7 @@ try {
     console.log("[demo-harness] 2c not_in_view note: asking to forget a fact NOT shown this turn should get an honest not_in_view deferral to the Memory window; the deterministic proof is the automated companion test (FLAG 3 -- only partially stageable live at single-user scale).");
   }
   console.log("");
-  console.log("[demo-harness] 2c glass-box hint: MEMORY_DEBUG=action bun run packages/daemon/scripts/memory-demo-harness.ts --mode=real 2>&1 | grep '\\[memory-debug\\] action'");
+  console.log("[demo-harness] 2c glass-box hint: MEMORY_DEBUG=action bun run apps/daemon/scripts/memory-demo-harness.ts --mode=real 2>&1 | grep '\\[memory-debug\\] action'");
   console.log("[demo-harness] 2c glass-box hint: MEMORY_DEBUG=action,distill,retrieve,forget also works now (spec §5 demo-env line -- backward-compatible comma gate, chunk 2c-03).");
   console.log("");
 

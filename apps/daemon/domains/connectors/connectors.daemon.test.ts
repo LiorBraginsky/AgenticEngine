@@ -62,7 +62,7 @@ async function boot(opts: { rounds?: ModelEvent[][]; claudeConfig?: string } = {
   const model = scriptedModel(opts.rounds ?? [[{ type: "text", delta: "hi" }, DONE("end")]]);
   const { createBrainProvider } = await import("../providers/brain-provider.js");
   const provider = createBrainProvider({ modelClient: model.client, connectorToolPort: manager });
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   const server: Server = startDaemon(0, provider, undefined, null, { connectors: { store, manager }, openLink: (u) => opened.push(u) });
   port = server.port!;
   cleanups.push(async () => {
@@ -205,7 +205,7 @@ test("add → list (tools appear) → policy → apps/call auto 200 / ask 403 / 
 });
 
 test("the daemon's HTTP idle timeout outlives the slowest route's own deadline (Bun's default 10 s would cut them)", async () => {
-  const { DAEMON_HTTP_IDLE_TIMEOUT_S } = await import("../index.js");
+  const { DAEMON_HTTP_IDLE_TIMEOUT_S } = await import("../../src/index.js");
   const { APP_CALL_DEADLINE_MS, OAUTH_START_DEADLINE_MS } = await import("./manager.js");
   const { CHECK_DEADLINE_MS } = await import("./http-routes.js");
   for (const ms of [APP_CALL_DEADLINE_MS, OAUTH_START_DEADLINE_MS, CHECK_DEADLINE_MS]) expect(DAEMON_HTTP_IDLE_TIMEOUT_S * 1000).toBeGreaterThan(ms);

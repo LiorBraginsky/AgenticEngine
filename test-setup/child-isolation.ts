@@ -13,7 +13,7 @@
  * In a `bun build --compile` binary the daemon's modules are bundled copies, so the fake below
  * does not reach them; the guard (and the temporary HOME from the parent) still does.
  */
-import { _installTestKeychain } from "../packages/daemon/src/secrets/cloud-secrets.js";
+import { _installTestKeychain } from "../apps/daemon/domains/secrets/cloud-secrets.js";
 import { createFakeKeychain } from "./fake-keychain.js";
 import { installKeychainGuard } from "./keychain-guard.js";
 

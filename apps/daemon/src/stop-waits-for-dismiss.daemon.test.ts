@@ -7,8 +7,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TokenStore } from "./memory/token-store.js";
-import type { MemoryProvider } from "./memory/memory-provider.js";
+import { TokenStore } from "../domains/memory/token-store.js";
+import type { MemoryProvider } from "../domains/memory/memory-provider.js";
 
 let dataDir: string;
 
@@ -31,7 +31,7 @@ async function until(cond: () => boolean, what: string, ms = 5000): Promise<void
 
 test("server.stop(true) waits for the dismiss/distill that the socket close started", async () => {
   const { startDaemon } = await import("./index.js");
-  const { buildMemoryProvider } = await import("./memory/memory-provider-selector.js");
+  const { buildMemoryProvider } = await import("../domains/memory/memory-provider-selector.js");
   const real = buildMemoryProvider();
   let distillStarted = false;
   let release!: () => void;

@@ -8,12 +8,12 @@
  * executes this. STRIKE-5: this script existing + typechecking is NOT evidence; the
  * EXECUTED run's stdout (pasted into the PR) is.
  *
- * Invocation: bun run --cwd packages/daemon embed-probe -- --data-dir <tmp>
+ * Invocation: bun run --cwd apps/daemon embed-probe -- --data-dir <tmp>
  *   (the package.json alias sets AGENTIC_EMBED_AUTODOWNLOAD=1)
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { LocalWasmEmbeddingProvider } from "../src/memory/embedding/local-wasm-embedding-provider.js";
+import { LocalWasmEmbeddingProvider } from "../domains/memory/embedding/local-wasm-embedding-provider.js";
 
 function l2norm(v: Float32Array): number {
   let s = 0;

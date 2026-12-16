@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { TokenStore } from "../memory/token-store.js";
 
 let dataDir: string;
-let daemon: ReturnType<typeof import("../index.js").startDaemon>;
+let daemon: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let model: ReturnType<typeof Bun.serve>;
 let token: string;
 const modelBodies: { model?: string }[] = [];
@@ -43,7 +43,7 @@ beforeAll(async () => {
   // into process.env for the other test files).
   const env: Record<string, string | undefined> = { ...process.env };
   for (const k of ["LLM_PROVIDER", "AGENTIC_MODEL_BRAIN", "AGENTIC_MODEL_FAST", "AGENTIC_MODEL_MEMORY", "AGENTIC_VOICE"]) delete env[k];
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   daemon = startDaemon(0, undefined, undefined, null, { env, keyStatus: () => "missing" });
   token = new TokenStore(dataDir).token();
 });

@@ -8,15 +8,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _clearRegisteredSecrets, redact, REDACTED } from "./log-guard.js";
-import { TokenStore } from "./memory/token-store.js";
-import { _resetMemo, resolveAnthropicKey } from "./secrets/cloud-secrets.js";
-import { handleSettingsHttp } from "./settings/http-routes.js";
-import { SettingsStore } from "./settings/store.js";
-import { createChatGPTTokenSource } from "./models/chatgpt-auth/token-source.js";
-import { encodeRecord } from "./models/chatgpt-auth/record.js";
-import { chatgptLockPath } from "./models/chatgpt-auth/file-lock.js";
-import { ConnectorOAuthProvider } from "./connectors/oauth.js";
-import { createMemoryConnectorSecrets, oauthAccount } from "./connectors/secrets.js";
+import { TokenStore } from "../domains/memory/token-store.js";
+import { _resetMemo, resolveAnthropicKey } from "../domains/secrets/cloud-secrets.js";
+import { handleSettingsHttp } from "../domains/settings/http-routes.js";
+import { SettingsStore } from "../domains/settings/store.js";
+import { createChatGPTTokenSource } from "../domains/models/chatgpt-auth/token-source.js";
+import { encodeRecord } from "../domains/models/chatgpt-auth/record.js";
+import { chatgptLockPath } from "../domains/models/chatgpt-auth/file-lock.js";
+import { ConnectorOAuthProvider } from "../domains/connectors/oauth.js";
+import { createMemoryConnectorSecrets, oauthAccount } from "../domains/connectors/secrets.js";
 
 const dirs: string[] = [];
 const tmp = (): string => {

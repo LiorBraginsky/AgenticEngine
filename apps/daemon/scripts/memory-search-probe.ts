@@ -7,7 +7,7 @@
  * The ANTHROPIC key resolves INTERNALLY (ModelClient adapter → resolveAnthropicKey); NEVER logged.
  *
  * Invocation:
- *   LLM_PROVIDER=anthropic-api bun run packages/daemon/scripts/memory-search-probe.ts
+ *   LLM_PROVIDER=anthropic-api bun run apps/daemon/scripts/memory-search-probe.ts
  *
  * Q1 CONTINGENCY: if the model does NOT call memory_search, print the transcript + exit 1
  * (a sequencing finding for the orchestrator — do NOT mask).
@@ -15,17 +15,17 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MemoryStore } from "../src/memory/store.js";
-import { WriteGate } from "../src/memory/write-gate.js";
-import { RuleBasedScanner } from "../src/memory/scanner/memory-scanner.js";
-import { HybridRanker } from "../src/memory/embedding/hybrid-ranker.js";
-import { buildEmbeddingProvider } from "../src/memory/embedding/embedding-provider-selector.js";
-import { EmbeddingDrain } from "../src/memory/embedding/embedding-drain.js";
-import { MemoryActionPort } from "../src/memory/memory-action-port.js";
-import { createBrainProvider } from "../src/providers/brain-provider.js";
-import type { ProviderSessionState } from "../src/providers/provider.js";
-import { createRoleBaseClient } from "../src/models/role-client.js";
-import { observeModelClient } from "../src/models/observe.js";
+import { MemoryStore } from "../domains/memory/store.js";
+import { WriteGate } from "../domains/memory/write-gate.js";
+import { RuleBasedScanner } from "../domains/memory/scanner/memory-scanner.js";
+import { HybridRanker } from "../domains/memory/embedding/hybrid-ranker.js";
+import { buildEmbeddingProvider } from "../domains/memory/embedding/embedding-provider-selector.js";
+import { EmbeddingDrain } from "../domains/memory/embedding/embedding-drain.js";
+import { MemoryActionPort } from "../domains/memory/memory-action-port.js";
+import { createBrainProvider } from "../domains/providers/brain-provider.js";
+import type { ProviderSessionState } from "../domains/providers/provider.js";
+import { createRoleBaseClient } from "../domains/models/role-client.js";
+import { observeModelClient } from "../domains/models/observe.js";
 
 const tmpDir = mkdtempSync(join(tmpdir(), "memory-search-probe-"));
 process.on("exit", () => { try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ } });

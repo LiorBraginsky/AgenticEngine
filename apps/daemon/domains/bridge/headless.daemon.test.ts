@@ -14,7 +14,7 @@ import { ANSWER_MARGIN_MS } from "./approvals.js";
 import { fakeClaudeBinary } from "./fixtures/fake-claude-bin.js";
 
 const ORIGIN = "tauri://localhost";
-const FAKE_WORKER = resolve(import.meta.dir, "../../../voice-worker/voice_worker.py");
+const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");
 const ENV_KEYS = [
   "AGENTIC_DATA_DIR",
   "LLM_PROVIDER",
@@ -27,7 +27,7 @@ const ENV_KEYS = [
   "AGENTIC_EXTERNAL_AGENTS",
 ];
 
-let server: ReturnType<typeof import("../index.js").startDaemon>;
+let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let PORT: number;
 let token: string;
 let dataDir: string;
@@ -45,7 +45,7 @@ beforeAll(async () => {
   process.env.AGENTIC_VOICE_IDLE_MS = "0";
   process.env.AGENTIC_EXTERNAL_AGENTS = "1"; // the feature is off by default: on through the env switch
   process.env.AGENTIC_CLAUDE_BIN = fakeClaudeBinary(dataDir);
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   server = startDaemon(0);
   PORT = server.port!;
   token = new TokenStore(dataDir).token();

@@ -11,7 +11,7 @@ import { defaultSettings } from "./schema.js";
 import { SettingsStore } from "./store.js";
 
 let dataDir: string;
-let server: ReturnType<typeof import("../index.js").startDaemon>;
+let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let ollama: ReturnType<typeof Bun.serve>;
 let token: string;
 
@@ -25,7 +25,7 @@ beforeAll(async () => {
   const s = defaultSettings();
   s.endpoints = { ollama: { baseUrl: `http://127.0.0.1:${ollama.port}/v1`, profile: "ollama" } };
   expect(settings.save(s).ok).toBe(true);
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   server = startDaemon(0, undefined, undefined, null, { settings, keyStatus: () => "missing" });
   token = new TokenStore(dataDir).token();
 });

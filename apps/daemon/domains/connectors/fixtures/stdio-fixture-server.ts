@@ -18,7 +18,7 @@
  *   - With env FIXTURE_PROTO_TOOLS=1, also `constructor` (no hints), `toString` (readOnlyHint)
  *     and `__proto__` (no hints): names that collide with Object.prototype members.
  *
- * Run manually: `bun packages/daemon/src/connectors/fixtures/stdio-fixture-server.ts`
+ * Run manually: `bun apps/daemon/domains/connectors/fixtures/stdio-fixture-server.ts`
  * then type JSON-RPC lines on stdin.
  */
 

@@ -13,7 +13,7 @@
  * Secret VALUES never pass through here: the response reports only whether each key
  * is present in the Keychain.
  */
-import { isOriginAllowed } from "../origin.js";
+import { isOriginAllowed } from "../../src/origin.js";
 import { parseBaseUrl, roleTarget } from "../models/config.js";
 import type { ModelRole } from "../models/types.js";
 import type { TokenStore } from "../memory/token-store.js";
@@ -25,8 +25,8 @@ import { settingsToEnv, type LayerResult } from "./env-layer.js";
 import type { SettingsStore } from "./store.js";
 import { voiceModelsInUse, type VoiceModelLibrary } from "./voice-models.js";
 import { listLocalModels, type FetchFn } from "./local-models.js";
-import type { TimedEntry } from "../turn-trace.js";
-import { registerSecret } from "../log-guard.js";
+import type { TimedEntry } from "../../src/turn-trace.js";
+import { registerSecret } from "../../src/log-guard.js";
 
 export type KeyState = "present" | "missing" | "denied" | "unavailable";
 
@@ -362,7 +362,7 @@ function keepDaemonOwned(body: unknown, current: EngineSettings): unknown {
 
 /** Keys worth showing: the first-party vendors plus every non-loopback endpoint. */
 function keysFor(s: EngineSettings): { name: ApiKeyName; label: string; provider: string; setCommand: string }[] {
-  const cmd = "bun run --cwd packages/daemon keychain-set";
+  const cmd = "bun run --cwd apps/daemon keychain-set";
   const row = (name: ApiKeyName, label: string, provider: string) => ({ name, label, provider, setCommand: `${cmd} ${provider}` });
   const keys = [
     row("ANTHROPIC_API_KEY", "Anthropic", "anthropic"),

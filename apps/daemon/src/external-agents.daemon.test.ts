@@ -11,16 +11,16 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
-import { TokenStore } from "./memory/token-store.js";
-import type { ModelClient, ModelEvent, ModelRequest } from "./models/types.js";
-import { fakeClaudeBinary } from "./bridge/fixtures/fake-claude-bin.js";
-import { CLAUDE_CODE_STATUS_TOOL, CLAUDE_CODE_TOOL } from "./bridge/claude-code-tool.js";
-import { OPEN_PROJECT_TOOL, PROJECTS_LIST_TOOL } from "./projects/projects-tool.js";
-import { PROJECTS_FILENAME } from "./projects/registry.js";
-import { liveVoiceHubs, type VoiceHub } from "./voice/hub.js";
+import { TokenStore } from "../domains/memory/token-store.js";
+import type { ModelClient, ModelEvent, ModelRequest } from "../domains/models/types.js";
+import { fakeClaudeBinary } from "../domains/bridge/fixtures/fake-claude-bin.js";
+import { CLAUDE_CODE_STATUS_TOOL, CLAUDE_CODE_TOOL } from "../domains/bridge/claude-code-tool.js";
+import { OPEN_PROJECT_TOOL, PROJECTS_LIST_TOOL } from "../domains/projects/projects-tool.js";
+import { PROJECTS_FILENAME } from "../domains/projects/registry.js";
+import { liveVoiceHubs, type VoiceHub } from "../domains/voice/hub.js";
 
 const ORIGIN = "tauri://localhost";
-const FAKE_WORKER = resolve(import.meta.dir, "../../voice-worker/voice_worker.py");
+const FAKE_WORKER = resolve(import.meta.dir, "../../../packages/voice-worker/voice_worker.py");
 const ENV_KEYS = [
   "AGENTIC_DATA_DIR",
   "LLM_PROVIDER",

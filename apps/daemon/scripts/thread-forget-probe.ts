@@ -14,7 +14,7 @@
  * byte-identical; ZERO fact-table touches on this path).
  *
  * ─── Exact invocation command ────────────────────────────────────────────────
- *   bun run packages/daemon/scripts/thread-forget-probe.ts
+ *   bun run apps/daemon/scripts/thread-forget-probe.ts
  *
  * ─── What success looks like ──────────────────────────────────────────────────
  *   messages scrubbed: true
@@ -39,8 +39,8 @@ console.log("");
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MemoryStore } from "../src/memory/store.js";
-import { HybridRanker } from "../src/memory/embedding/hybrid-ranker.js";
+import { MemoryStore } from "../domains/memory/store.js";
+import { HybridRanker } from "../domains/memory/embedding/hybrid-ranker.js";
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 

@@ -15,11 +15,11 @@ import { TokenStore } from "../memory/token-store.js";
 import { liveVoiceHubs, type VoiceHub } from "./hub.js";
 
 const ORIGIN = "tauri://localhost";
-const FAKE_WORKER = resolve(import.meta.dir, "../../../voice-worker/voice_worker.py");
+const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");
 
 let dataDir: string;
 let prevDataDir: string | undefined;
-let daemon: ReturnType<typeof import("../index.js").startDaemon>;
+let daemon: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let token: string;
 let hub: VoiceHub;
 
@@ -37,7 +37,7 @@ beforeAll(async () => {
   };
   delete env["AGENTIC_VOICE"];
   const before = new Set(liveVoiceHubs);
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   daemon = startDaemon(0, undefined, undefined, null, { env, keyStatus: () => "missing" });
   token = new TokenStore(dataDir).token();
   const mine = [...liveVoiceHubs].find((h) => !before.has(h));

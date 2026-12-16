@@ -13,7 +13,7 @@ import { SettingsStore } from "./store.js";
 import { TokenStore } from "../memory/token-store.js";
 
 let dataDir: string;
-let server: ReturnType<typeof import("../index.js").startDaemon>;
+let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let PORT: number;
 let token: string;
 const keyCalls: ApiKeyName[] = [];
@@ -23,7 +23,7 @@ beforeAll(async () => {
   process.env.AGENTIC_DATA_DIR = dataDir;
   process.env.LLM_PROVIDER = "mock";
   process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   // Its own env copy: saved settings update the daemon's env live, never this process's.
   server = startDaemon(0, undefined, undefined, null, {
     env: { ...process.env },

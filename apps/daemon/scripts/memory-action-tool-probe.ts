@@ -28,16 +28,16 @@
  * echoes, or logs the key value (not even its length).
  *
  * ─── Exact invocation command ────────────────────────────────────────────────
- *   LLM_PROVIDER=llm bun run packages/daemon/scripts/memory-action-tool-probe.ts
+ *   LLM_PROVIDER=llm bun run apps/daemon/scripts/memory-action-tool-probe.ts
  *
  * Phase 2 S2b: both scenarios run on whatever serves the brain role, e.g. local Ollama:
  *   AGENTIC_MODEL_BRAIN=openai-compat:qwen3:8b@ollama \
  *   AGENTIC_PROVIDER_OLLAMA_BASE_URL=http://127.0.0.1:11434/v1 AGENTIC_MODEL_TOOLS=1 \
- *   LLM_PROVIDER=llm bun run packages/daemon/scripts/memory-action-tool-probe.ts
+ *   LLM_PROVIDER=llm bun run apps/daemon/scripts/memory-action-tool-probe.ts
  * (On openai-compat the forced final round sends no tools; scenario 2 checks that shape.)
  * Phase 2 S2d: Gemini, with the key stored by `bun run keychain-set google`:
  *   AGENTIC_MODEL_BRAIN=google:gemini-3.8-flash LLM_PROVIDER=llm \
- *   bun run packages/daemon/scripts/memory-action-tool-probe.ts
+ *   bun run apps/daemon/scripts/memory-action-tool-probe.ts
  *
  * ─── What success looks like ──────────────────────────────────────────────────
  *   [memory-action-tool-probe] key resolved (source=keychain)
@@ -78,18 +78,18 @@ console.log("");
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MemoryStore } from "../src/memory/store.js";
-import { WriteGate } from "../src/memory/write-gate.js";
-import { RuleBasedScanner } from "../src/memory/scanner/memory-scanner.js";
-import { MemoryActionPort } from "../src/memory/memory-action-port.js";
-import { createBrainProvider } from "../src/providers/brain-provider.js";
-import type { ProviderSessionState } from "../src/providers/provider.js";
-import { complete } from "../src/models/complete.js";
-import { createRoleBaseClient, createRoleModelClient } from "../src/models/role-client.js";
-import type { ModelMessage } from "../src/models/types.js";
-import { MEMORY_ACTION_TOOLS_PARAM, serializeToolResult } from "../src/providers/memory-action-tools.js";
-import { composeSystemPrompt } from "../src/providers/system-prompt.js";
-import { observeModelClient } from "../src/models/observe.js";
+import { MemoryStore } from "../domains/memory/store.js";
+import { WriteGate } from "../domains/memory/write-gate.js";
+import { RuleBasedScanner } from "../domains/memory/scanner/memory-scanner.js";
+import { MemoryActionPort } from "../domains/memory/memory-action-port.js";
+import { createBrainProvider } from "../domains/providers/brain-provider.js";
+import type { ProviderSessionState } from "../domains/providers/provider.js";
+import { complete } from "../domains/models/complete.js";
+import { createRoleBaseClient, createRoleModelClient } from "../domains/models/role-client.js";
+import type { ModelMessage } from "../domains/models/types.js";
+import { MEMORY_ACTION_TOOLS_PARAM, serializeToolResult } from "../domains/providers/memory-action-tools.js";
+import { composeSystemPrompt } from "../domains/providers/system-prompt.js";
+import { observeModelClient } from "../domains/models/observe.js";
 
 function assert(condition: boolean, label: string, detail?: string): void {
   if (!condition) {

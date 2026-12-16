@@ -29,7 +29,7 @@ import { join } from "node:path";
 import { MemoryStore } from "./store.js";
 
 let sharedDataDir: string;
-let server: ReturnType<typeof import("../index.js").startDaemon>;
+let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let PORT: number;
 
 // The seeded thread id — written into the store BEFORE the daemon starts
@@ -64,7 +64,7 @@ beforeAll(async () => {
   }, "seed");
   seedStore.close();
 
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   server = startDaemon(0);
   PORT = server.port!;
 });

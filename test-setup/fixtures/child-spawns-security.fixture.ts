@@ -6,7 +6,7 @@
  *
  * It spawns only after checking the guard is installed here; without it, it reports and stops.
  */
-import { testKeychain } from "../../packages/daemon/src/secrets/cloud-secrets.js";
+import { testKeychain } from "../../apps/daemon/domains/secrets/cloud-secrets.js";
 import { keychainGuardInstalled } from "../keychain-guard.js";
 
 const report = (fields: Record<string, unknown>): void => {

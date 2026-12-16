@@ -19,7 +19,7 @@ const TOOL_MODEL = "gemma4:e4b";
 const PLAIN_MODEL = "plain-model:1b";
 
 let dataDir: string;
-let daemon: ReturnType<typeof import("../index.js").startDaemon>;
+let daemon: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let ollama: ReturnType<typeof Bun.serve>;
 let token: string;
 let baseUrl: string;
@@ -77,7 +77,7 @@ beforeAll(async () => {
   if (!stored.ok) throw new Error("could not save the test settings");
   for (const k of ["LLM_PROVIDER", "AGENTIC_MODEL_BRAIN", "AGENTIC_PROVIDER_OLLAMA_BASE_URL"]) delete env[k];
   const bootLayer = applySettingsUnderEnv(store.get(), env);
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   daemon = startDaemon(0, undefined, undefined, null, { env, settings: store, bootLayer, keyStatus: () => "missing" });
   token = new TokenStore(dataDir).token();
 });

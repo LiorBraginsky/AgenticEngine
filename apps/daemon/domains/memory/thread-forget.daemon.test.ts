@@ -147,7 +147,7 @@ function liveGuardStub(): AgentProvider {
 }
 
 let liveGuardDataDir: string;
-let liveGuardServer: ReturnType<typeof import("../index.js").startDaemon>;
+let liveGuardServer: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let liveGuardPort: number;
 let liveGuardToken: string;
 let seededLiveThreadId: string;
@@ -163,7 +163,7 @@ beforeAll(async () => {
   seededLiveThreadId = seedStore.createThread("live-guard-thread");
   seedStore.close();
 
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   liveGuardServer = startDaemon(0, liveGuardStub());
   liveGuardPort = liveGuardServer.port!;
 

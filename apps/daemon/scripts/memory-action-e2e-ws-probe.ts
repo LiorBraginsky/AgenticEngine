@@ -34,7 +34,7 @@
  * `startDaemon` DI seam (mirrors the `provider?` seam), not a new one.
  *
  * ─── Exact invocation command ────────────────────────────────────────────────
- *   bun run packages/daemon/scripts/memory-action-e2e-ws-probe.ts
+ *   bun run apps/daemon/scripts/memory-action-e2e-ws-probe.ts
  *
  * ─── What success looks like ──────────────────────────────────────────────────
  *   [memory-action-e2e-ws-probe] seed: threadSeed=<id> msgId=<id> factId=<id>
@@ -66,14 +66,14 @@ console.log("");
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MemoryStore } from "../src/memory/store.js";
-import { WriteGate } from "../src/memory/write-gate.js";
-import { RuleBasedScanner } from "../src/memory/scanner/memory-scanner.js";
-import { MemoryActionPort } from "../src/memory/memory-action-port.js";
-import { DumbTailProvider } from "../src/memory/providers/dumb-tail-provider.js";
-import { createBrainProvider } from "../src/providers/brain-provider.js";
+import { MemoryStore } from "../domains/memory/store.js";
+import { WriteGate } from "../domains/memory/write-gate.js";
+import { RuleBasedScanner } from "../domains/memory/scanner/memory-scanner.js";
+import { MemoryActionPort } from "../domains/memory/memory-action-port.js";
+import { DumbTailProvider } from "../domains/memory/providers/dumb-tail-provider.js";
+import { createBrainProvider } from "../domains/providers/brain-provider.js";
 import { startDaemon } from "../src/index.js";
-import { fakeAnthropicFetch, type FakeAnthropicClient } from "../src/models/testing/fake-anthropic-fetch.js";
+import { fakeAnthropicFetch, type FakeAnthropicClient } from "../domains/models/testing/fake-anthropic-fetch.js";
 
 function assert(condition: boolean, label: string, detail?: string): void {
   if (!condition) {

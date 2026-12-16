@@ -3,7 +3,7 @@ import { startDaemon } from "./index.js";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
-import { TokenStore } from "./memory/token-store.js";
+import { TokenStore } from "../domains/memory/token-store.js";
 
 let server: ReturnType<typeof startDaemon>;
 let PORT: number;

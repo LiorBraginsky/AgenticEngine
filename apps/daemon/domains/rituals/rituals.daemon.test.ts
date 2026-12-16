@@ -76,7 +76,7 @@ test("ritual end to end: due → start on a fresh thread → guided turn saves c
   const offers: ProactiveOffer[] = [];
   let now = new Date(2026, 11, 10, 21, 0).getTime();
   const brain = scriptedBrain();
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   const server = startDaemon(0, undefined, undefined, null, {
     brainModel: brain.client,
     env: { ...process.env },

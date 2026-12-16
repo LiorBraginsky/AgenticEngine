@@ -13,7 +13,7 @@ import { repoDir, VoiceModelLibrary } from "./voice-models.js";
 
 let dataDir: string;
 let cache: string;
-let server: ReturnType<typeof import("../index.js").startDaemon>;
+let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let PORT: number;
 let token: string;
 const downloads: HfSource[] = [];
@@ -40,7 +40,7 @@ beforeAll(async () => {
       },
     },
   }));
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   server = startDaemon(0, undefined, undefined, null, { keyStatus: () => "missing", voiceModels });
   PORT = server.port!;
   token = new TokenStore(dataDir).token();

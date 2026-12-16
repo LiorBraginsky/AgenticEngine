@@ -11,7 +11,7 @@
  * path — the exact path a browser using history.html exercises.
  *
  * ─── Exact invocation command ────────────────────────────────────────────────
- *   bun run packages/daemon/scripts/forget-roundtrip-probe.ts
+ *   bun run apps/daemon/scripts/forget-roundtrip-probe.ts
  *
  * ─── What success looks like ──────────────────────────────────────────────────
  *   [forget-probe] pre-seed: thread <id>, message <id>, fact <id>
@@ -38,8 +38,8 @@ console.log("");
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MemoryStore } from "../src/memory/store.js";
-import type { DistilledFactRow } from "../src/memory/store.js";
+import { MemoryStore } from "../domains/memory/store.js";
+import type { DistilledFactRow } from "../domains/memory/store.js";
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 

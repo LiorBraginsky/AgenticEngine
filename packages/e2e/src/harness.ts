@@ -20,8 +20,8 @@ import { tauriShim } from "./tauri-shim.js";
 
 export const REPO_ROOT = resolve(import.meta.dir, "../../..");
 const OVERLAY_DIR = join(REPO_ROOT, "apps/overlay");
-const DAEMON_ENTRY = join(REPO_ROOT, "packages/daemon/src/index.ts");
-/** The overlay's dev origin; allowlisted by the daemon (packages/daemon/src/origin.ts). */
+const DAEMON_ENTRY = join(REPO_ROOT, "apps/daemon/src/index.ts");
+/** The overlay's dev origin; allowlisted by the daemon (apps/daemon/src/origin.ts). */
 const PAGE_ORIGIN = "http://localhost:1420";
 /** Where the overlay thinks the daemon is (apps/overlay/src/daemon-auth.ts). */
 const OVERLAY_DAEMON = "127.0.0.1:7777";

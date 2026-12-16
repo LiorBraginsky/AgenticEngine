@@ -12,19 +12,19 @@
  * (`providerAvailable`).
  *
  * Invocation (real live store; downloads the model on first run if not cached):
- *   bun run --cwd packages/daemon backfill-embeddings
+ *   bun run --cwd apps/daemon backfill-embeddings
  * Throwaway run (executed DoD, fixture provider — no network/model download):
- *   EMBEDDING_PROVIDER=fixture bun run packages/daemon/scripts/backfill-embeddings.ts --data-dir <tmp>
+ *   EMBEDDING_PROVIDER=fixture bun run apps/daemon/scripts/backfill-embeddings.ts --data-dir <tmp>
  *
  * STRIKE-5: this script existing + typechecking is NOT evidence. The EXECUTED run against a
  * real (throwaway) sqlite — stdout pasted into the PR — is the DoD evidence (q#011 rider).
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { MemoryStore } from "../src/memory/store.js";
-import type { EmbeddingProvider } from "../src/memory/embedding/embedding-provider.js";
-import { buildEmbeddingProvider } from "../src/memory/embedding/embedding-provider-selector.js";
-import { EmbeddingDrain } from "../src/memory/embedding/embedding-drain.js";
+import { MemoryStore } from "../domains/memory/store.js";
+import type { EmbeddingProvider } from "../domains/memory/embedding/embedding-provider.js";
+import { buildEmbeddingProvider } from "../domains/memory/embedding/embedding-provider-selector.js";
+import { EmbeddingDrain } from "../domains/memory/embedding/embedding-drain.js";
 
 export interface BackfillReport {
   ftsInserted: number;

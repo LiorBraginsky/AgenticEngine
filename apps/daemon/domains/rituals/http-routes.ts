@@ -8,7 +8,7 @@
  * Bodies are at most 16 KB and parsed with zod.
  */
 import { z } from "zod";
-import { isOriginAllowed } from "../origin.js";
+import { isOriginAllowed } from "../../src/origin.js";
 import type { TokenStore } from "../memory/token-store.js";
 import { LIMITS, RUN_ACTIVE_MS, type Commitment, type Ritual, type RitualRun, type RitualStore } from "./store.js";
 import { parseDue } from "./tools.js";

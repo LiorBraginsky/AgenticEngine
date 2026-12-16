@@ -13,7 +13,7 @@ import { SettingsStore } from "./store.js";
 
 let dataDir: string;
 let prevDataDir: string | undefined;
-let server: ReturnType<typeof import("../index.js").startDaemon>;
+let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
 /** This install's token, chosen here and put in place before the daemon starts. */
 const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
 
@@ -22,7 +22,7 @@ beforeAll(async () => {
   writeFileSync(join(dataDir, "auth-token"), token, { mode: 0o600 });
   prevDataDir = process.env.AGENTIC_DATA_DIR;
   process.env.AGENTIC_DATA_DIR = dataDir;
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   server = startDaemon(0, undefined, undefined, null, {
     env: { ...process.env, LLM_PROVIDER: "mock", EMBEDDING_PROVIDER: "none", AGENTIC_VOICE_PREWARM: "0" },
     keyStatus: () => "missing",

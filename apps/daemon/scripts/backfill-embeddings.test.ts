@@ -2,10 +2,10 @@ import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
-import { MemoryStore, type InsertFactInput } from "../src/memory/store.js";
-import { WriteGate } from "../src/memory/write-gate.js";
-import { RuleBasedScanner } from "../src/memory/scanner/memory-scanner.js";
-import { FixtureEmbeddingProvider } from "../src/memory/embedding/fixture-embedding-provider.js";
+import { MemoryStore, type InsertFactInput } from "../domains/memory/store.js";
+import { WriteGate } from "../domains/memory/write-gate.js";
+import { RuleBasedScanner } from "../domains/memory/scanner/memory-scanner.js";
+import { FixtureEmbeddingProvider } from "../domains/memory/embedding/fixture-embedding-provider.js";
 import { runBackfill } from "./backfill-embeddings.js";
 
 const CTX = { actor: "user", authored_by: "human" as const };

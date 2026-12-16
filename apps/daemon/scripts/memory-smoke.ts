@@ -5,7 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { TokenStore } from "../src/memory/token-store.js";
+import { TokenStore } from "../domains/memory/token-store.js";
 
 const dataDir = mkdtempSync(join(tmpdir(), "mf01-smoke-"));
 process.env.AGENTIC_DATA_DIR = dataDir;

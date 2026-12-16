@@ -9,16 +9,16 @@
  * resurrection-risk report is emitted regardless (forgotten_facts rows with no surviving
  * live match) — informational under wipe-forward (durable-delete already removed them).
  *
- * Invocation (real live store):  bun run --cwd packages/daemon migrate-distiller-v2
- * Throwaway run (executed DoD):  bun run packages/daemon/scripts/migrate-distiller-v2.ts --data-dir <tmp>
+ * Invocation (real live store):  bun run --cwd apps/daemon migrate-distiller-v2
+ * Throwaway run (executed DoD):  bun run apps/daemon/scripts/migrate-distiller-v2.ts --data-dir <tmp>
  *
  * STRIKE-5: this script existing + typechecking is NOT evidence. The EXECUTED run against a
  * real (throwaway) sqlite — stdout pasted into the PR — is the DoD evidence (q#011 rider).
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { MemoryStore } from "../src/memory/store.js";
-import { normalizeFactText } from "../src/memory/normalize-fact-text.js";
+import { MemoryStore } from "../domains/memory/store.js";
+import { normalizeFactText } from "../domains/memory/normalize-fact-text.js";
 
 export interface ResurrectionRow {
   normalized_text: string;

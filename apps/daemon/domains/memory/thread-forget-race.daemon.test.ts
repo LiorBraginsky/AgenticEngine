@@ -84,7 +84,7 @@ test("MAJOR-1: close() while beginTurn is suspended must not strand the liveThre
   const entered = deferred<void>();
   const gate = deferred<void>();
 
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   const server = startDaemon(0, raceStubProvider(), pausableRetrieveMemoryProvider(entered, gate));
   const port = server.port!;
   const token = readFileSync(join(dataDir, "auth-token"), "utf8").trim();

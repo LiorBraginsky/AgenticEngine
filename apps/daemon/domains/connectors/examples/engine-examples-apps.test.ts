@@ -288,8 +288,8 @@ test("weather: an error tool result is shown", async () => {
 // Packaged app: the daemon is a `bun build --compile` binary with no source tree, so the
 // catalog must start this server through the binary itself, not a .ts path.
 test("engineExamplesArgs runs the file from source and the flag inside a compiled binary", () => {
-  expect(engineExamplesArgs("/repo/packages/daemon/src/connectors/examples/engine-examples-server.ts")).toEqual([
-    "/repo/packages/daemon/src/connectors/examples/engine-examples-server.ts",
+  expect(engineExamplesArgs("/repo/apps/daemon/domains/connectors/examples/engine-examples-server.ts")).toEqual([
+    "/repo/apps/daemon/domains/connectors/examples/engine-examples-server.ts",
   ]);
   expect(engineExamplesArgs("/$bunfs/root/agentic-daemon")).toEqual([ENGINE_EXAMPLES_FLAG]);
   expect(engineExamplesArgs("B:/~BUN/root/agentic-daemon.exe")).toEqual([ENGINE_EXAMPLES_FLAG]);

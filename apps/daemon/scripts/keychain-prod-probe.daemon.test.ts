@@ -4,14 +4,14 @@
  * ─── The bug the demo caught ───────────────────────────────────────────────
  * The probe re-execs under a "cleaned env" when it detects ANTHROPIC_API_KEY /
  * AGENTIC_ENV. But Bun auto-loads `.env` FROM THE PROCESS CWD on every startup.
- * The original re-exec inherited cwd=packages/daemon, so the child re-read
- * packages/daemon/.env → ANTHROPIC_API_KEY reappeared → contamination re-detected
+ * The original re-exec inherited cwd=apps/daemon, so the child re-read
+ * apps/daemon/.env → ANTHROPIC_API_KEY reappeared → contamination re-detected
  * → re-exec → ∞ loop. Tests + clean review missed it; the live demo did not.
  *
  * ─── What this file guards (no real Keychain / network / real .env needed) ──
  *   1. MECHANISM: Bun loads `.env` from cwd, so a clean cwd (no reachable .env)
  *      is what actually breaks the loop. Proven hermetically with a self-created
- *      temp `.env` — NOT the real packages/daemon/.env (which is gitignored and
+ *      temp `.env` — NOT the real apps/daemon/.env (which is gitignored and
  *      absent in CI, so depending on it would break the green branch there).
  *   2. SENTINEL: PROBE_REEXECED caps the re-exec at one. A child that is STILL
  *      contaminated after the marker is set fails loudly instead of looping.

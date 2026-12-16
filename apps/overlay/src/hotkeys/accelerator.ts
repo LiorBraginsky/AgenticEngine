@@ -1,7 +1,7 @@
 /**
  * Global hotkeys as text: recorded from a key press in Settings, shown with Mac symbols.
  *
- * The grammar matches the engine's settings schema (packages/daemon/src/settings/schema.ts
+ * The grammar matches the engine's settings schema (apps/daemon/domains/settings/schema.ts
  * HOTKEY_KEYS) and what the shell's global-hotkey crate parses (lib.rs): modifiers in the order
  * CommandOrControl, Control, Alt, Shift, then one key; at least one of ⌘ / ⌃ / ⌥, except keys that
  * type no text (F1–F20, PageUp, PageDown: schema HOTKEY_BARE_KEYS), which may stand alone for the voice hotkey only. Keep in step.

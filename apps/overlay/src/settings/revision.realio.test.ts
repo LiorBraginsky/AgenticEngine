@@ -25,7 +25,7 @@ interface DaemonModule {
   startDaemon(port: number, a: undefined, b: undefined, c: null, opts: { env: Record<string, string | undefined>; keyStatus: () => "missing" }): RunningDaemon;
 }
 interface TokenModule { TokenStore: new (dataDir: string) => { token(): string } }
-const DAEMON_SRC = ["..", "..", "..", "..", "packages", "daemon", "src"].join("/");
+const DAEMON_SRC = ["..", "..", "..", "..", "apps", "daemon", "src"].join("/");
 let daemon: RunningDaemon;
 let token: string;
 let root: HTMLElement | null = null;
@@ -35,7 +35,7 @@ beforeAll(async () => {
   prevDataDir = process.env.AGENTIC_DATA_DIR;
   process.env.AGENTIC_DATA_DIR = dataDir;
   const { startDaemon } = (await import(`${DAEMON_SRC}/index.js`)) as DaemonModule;
-  const { TokenStore } = (await import(`${DAEMON_SRC}/memory/token-store.js`)) as TokenModule;
+  const { TokenStore } = (await import(`${DAEMON_SRC}/../domains/memory/token-store.js`)) as TokenModule;
   daemon = startDaemon(0, undefined, undefined, null, {
     // Prewarm off: the onboarding test turns voice on, and a unit test must not load voice models.
     env: { ...process.env, LLM_PROVIDER: "mock", EMBEDDING_PROVIDER: "none", AGENTIC_VOICE_PREWARM: "0" },

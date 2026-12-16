@@ -34,7 +34,7 @@ import { fakeAnthropicOpts, wireText, type FakeAnthropicClient } from "../models
 
 // ─── Shared daemon (tests 5.1, 5.2, 5.3 drive WS turns) ───────────────────
 let sharedDataDir: string;
-let server: ReturnType<typeof import("../index.js").startDaemon>;
+let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let PORT: number;
 let token: string;
 const ORIGIN = "tauri://localhost";
@@ -46,7 +46,7 @@ beforeAll(async () => {
   // hybrid-retrieval chunk-03 (reviewer MINOR fix): pin lexical-only so this daemon boot
   // never constructs a real LocalWasmEmbeddingProvider (ENOENT noise; CI never has the model).
   process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   server = startDaemon(0);
   PORT = server.port!;
   // chunk-02 step-3: read the per-install token minted by the daemon at boot.

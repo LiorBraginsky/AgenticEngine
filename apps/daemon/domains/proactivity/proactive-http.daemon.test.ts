@@ -12,7 +12,7 @@ import { SIGNAL_IDS, type HostSignals } from "./policy.js";
 import type { ProactivityPort } from "./types.js";
 
 let dataDir: string;
-let server: ReturnType<typeof import("../index.js").startDaemon>;
+let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let port: ProactivityPort | undefined;
 let PORT: number;
 let token: string;
@@ -22,7 +22,7 @@ beforeAll(async () => {
   process.env.AGENTIC_DATA_DIR = dataDir;
   process.env.LLM_PROVIDER = "mock";
   process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   const signals = { ...(Object.fromEntries(SIGNAL_IDS.map((id) => [id, "clear"])) as HostSignals), focus: "unknown" as const };
   server = startDaemon(0, undefined, undefined, null, {
     env: { ...process.env },

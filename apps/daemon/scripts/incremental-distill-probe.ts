@@ -23,7 +23,7 @@
  * is the actual DoD evidence.
  *
  * ─── Exact invocation command ─────────────────────────────────────────────────
- *   bun run packages/daemon/scripts/incremental-distill-probe.ts
+ *   bun run apps/daemon/scripts/incremental-distill-probe.ts
  *
  * ─── What success looks like ──────────────────────────────────────────────────
  *   [incr-probe] === incremental-distill-probe (v2-03) ===
@@ -50,11 +50,11 @@ console.log("");
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MemoryStore } from "../src/memory/store.js";
-import { DumbTailProvider } from "../src/memory/providers/dumb-tail-provider.js";
-import { ConsolidationHook } from "../src/memory/consolidation-hook.js";
-import { registerDistiller } from "../src/memory/distiller-registration.js";
-import { RuleBasedScanner } from "../src/memory/scanner/memory-scanner.js";
+import { MemoryStore } from "../domains/memory/store.js";
+import { DumbTailProvider } from "../domains/memory/providers/dumb-tail-provider.js";
+import { ConsolidationHook } from "../domains/memory/consolidation-hook.js";
+import { registerDistiller } from "../domains/memory/distiller-registration.js";
+import { RuleBasedScanner } from "../domains/memory/scanner/memory-scanner.js";
 
 const tmpDir = mkdtempSync(join(tmpdir(), "incr-probe-"));
 

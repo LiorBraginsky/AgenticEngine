@@ -227,7 +227,7 @@ async function boot(): Promise<{ api: (path: string, init?: RequestInit & { json
     },
   };
   const { createBrainProvider } = await import("../providers/brain-provider.js");
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   const server = startDaemon(0, createBrainProvider({ modelClient: model, connectorToolPort: manager }), undefined, null, {
     connectors: { store, manager },
     openLink: () => {},

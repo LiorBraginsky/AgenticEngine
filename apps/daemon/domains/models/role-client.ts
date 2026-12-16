@@ -94,7 +94,7 @@ export function roleCredential(
   return r.ok ? { ok: true, apiKey: r.key } : { ok: false, fixHint: r.fixHint };
 }
 
-const NOT_SIGNED_IN_HINT = "not signed in to ChatGPT. Fix: bun run --cwd packages/daemon chatgpt-sign-in";
+const NOT_SIGNED_IN_HINT = "not signed in to ChatGPT. Fix: bun run --cwd apps/daemon chatgpt-sign-in";
 const UNREADABLE_HINT =
   "the ChatGPT sign-in in the Keychain could not be read. Fix: if macOS denied access, choose Always Allow for the agentic-engine CHATGPT_OAUTH items in Keychain Access (or delete them); if the record is damaged, run chatgpt-sign-in again";
 

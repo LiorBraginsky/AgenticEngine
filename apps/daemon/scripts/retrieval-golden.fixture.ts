@@ -8,7 +8,7 @@
  * Each case: `query` (the fresh tail statement) must surface `expectCanonical`'s fact/message
  * within the consumer cutoff. Negatives must NOT rank in the top-3.
  */
-import { SAME_CANONICAL, ANCHOR } from "../src/memory/rephrase-matrix.fixture.js";
+import { SAME_CANONICAL, ANCHOR } from "../domains/memory/rephrase-matrix.fixture.js";
 
 export interface GoldenPositive { klass: string; seedDisplay: string; canonical: string; query: string; }
 export interface GoldenNegative { klass: string; seedDisplay: string; canonical: string; query: string; }

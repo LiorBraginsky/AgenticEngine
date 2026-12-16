@@ -6,7 +6,7 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
 
-const WORKER_DIR = resolve(import.meta.dir, "../../../voice-worker");
+const WORKER_DIR = resolve(import.meta.dir, "../../../../packages/voice-worker");
 
 test("voice worker Python tests pass", async () => {
   const proc = Bun.spawn(["python3", "-m", "unittest", "test_protocol"], {

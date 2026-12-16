@@ -6,7 +6,7 @@
  * prints pass counts and median latency per case. Live model calls: local models need their
  * server running (Ollama), cloud ones a key in the Keychain (keychain-set).
  *
- *   bun run --cwd packages/daemon small-model-eval \
+ *   bun run --cwd apps/daemon small-model-eval \
  *     --models=openai-compat:qwen3:8b@ollama,openai-compat:qwen3:30b-a3b@ollama \
  *     [--repeats=3] [--cases=recall,forget-by-ordinal] [--json=/tmp/eval.json]
  *
@@ -17,11 +17,11 @@
  * Prints no key, prompt or memory content beyond the synthetic cases' own text.
  */
 import { writeFileSync } from "node:fs";
-import { createRoleBaseClient } from "../src/models/role-client.js";
-import { roleTarget } from "../src/models/config.js";
-import { CASES } from "../src/evals/small-model/cases.js";
-import { parseEvalArgs } from "../src/evals/small-model/args.js";
-import { formatReport, runEval } from "../src/evals/small-model/runner.js";
+import { createRoleBaseClient } from "../domains/models/role-client.js";
+import { roleTarget } from "../domains/models/config.js";
+import { CASES } from "../domains/evals/small-model/cases.js";
+import { parseEvalArgs } from "../domains/evals/small-model/args.js";
+import { formatReport, runEval } from "../domains/evals/small-model/runner.js";
 
 let args;
 try {

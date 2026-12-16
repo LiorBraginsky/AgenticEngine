@@ -17,7 +17,7 @@ import {
 } from "../../../../test-setup/keychain-guard.js";
 import { createKeychainConnectorSecrets } from "../connectors/secrets.js";
 import { keychainItem } from "../models/chatgpt-auth/oauth-item-store.js";
-import { resolveDataDir } from "../data-dir.js";
+import { resolveDataDir } from "../../src/data-dir.js";
 import { KEYCHAIN_SERVICE, keychainGetMacOS, resolveSecret, testKeychain } from "./cloud-secrets.js";
 import { createSecretStore, keychainSetMacOS } from "./secret-store.js";
 
@@ -244,7 +244,7 @@ describe("every child process a test starts gets the guard, the fake and the tem
   test("the real daemon entry, started the way the process tests start it, never reaches /usr/bin/security", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "child-isolation-daemon-"));
     dirs.push(dataDir);
-    const proc = Bun.spawn(["bun", join(REPO_ROOT, "packages/daemon/src/index.ts")], {
+    const proc = Bun.spawn(["bun", join(REPO_ROOT, "apps/daemon/src/index.ts")], {
       // The process tests' spawn, with an env of the test's own: no BUN_OPTIONS and no HOME, and
       // nothing other test files left in process.env (they change which keys the daemon reads).
       env: { ...ownEnv(), AGENTIC_DATA_DIR: dataDir, AGENTIC_DAEMON_PORT: "0", EMBEDDING_PROVIDER: "none" },

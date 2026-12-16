@@ -14,7 +14,7 @@
  * preflight. Bodies are at most 4 KB (32 KB for /offer) and parsed with zod.
  */
 import { z } from "zod";
-import { isOriginAllowed } from "../origin.js";
+import { isOriginAllowed } from "../../src/origin.js";
 import { readJson } from "../settings/http-routes.js";
 import type { TokenStore } from "../memory/token-store.js";
 import { CARD_EVENTS, type Proactivity } from "./service.js";

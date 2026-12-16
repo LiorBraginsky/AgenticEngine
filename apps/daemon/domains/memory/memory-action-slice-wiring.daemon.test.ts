@@ -131,7 +131,7 @@ test("FIX 2: fresh store, NO injected facts, first 'remember X' turn -> memoryAc
     memoryActionPort: port,
   });
 
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   const server = startDaemon(0, fakeProvider);
   const p = server.port!;
   const token = new TokenStore(dataDir).token();
@@ -217,7 +217,7 @@ test("FIX 2: with-facts case -- fact 1 reaches the model's remembered section an
     memoryActionPort: port,
   });
 
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   const server = startDaemon(0, fakeProvider);
   const p = server.port!;
   const token = new TokenStore(dataDir).token();
@@ -300,7 +300,7 @@ test("S1: capability, not provider id — a non-Anthropic brain gets the indexed
   };
   const provider: AgentProvider = createLlmAgentProvider({ id: "some-other-brain", model, memoryActionPort: port });
 
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   const server = startDaemon(0, provider);
   const token = new TokenStore(dataDir).token();
   try {

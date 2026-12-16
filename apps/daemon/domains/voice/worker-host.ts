@@ -126,7 +126,7 @@ export const WORKER_TIMEOUTS_MS = {
  */
 export function resolveWorkerScript(env: Record<string, string | undefined>, moduleDir: string): string {
   const override = env["AGENTIC_VOICE_WORKER_SCRIPT"];
-  return override ? override : resolve(moduleDir, "../../../voice-worker/voice_worker.py");
+  return override ? override : resolve(moduleDir, "../../../../packages/voice-worker/voice_worker.py");
 }
 
 export const DEFAULT_WORKER_SCRIPT = resolveWorkerScript(Bun.env, import.meta.dir);

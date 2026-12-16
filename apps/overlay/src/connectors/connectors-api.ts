@@ -117,7 +117,7 @@ export interface ConnectorsApiDeps {
  * Client timeouts for the slow routes must EXCEED the daemon's worst case for that route, or the
  * overlay reports "unreachable" for a call that is still running and then succeeds.
  *  - apps/call: the daemon bounds connect + call by APP_CALL_DEADLINE_MS = 45 s
- *    (packages/daemon/src/connectors/manager.ts; connect 15 s + call 30 s) → 50 s here.
+ *    (apps/daemon/domains/connectors/manager.ts; connect 15 s + call 30 s) → 50 s here.
  *  - oauth/start: authorization discovery is bounded by OAUTH_START_DEADLINE_MS = 15 s
  *    (the connect timeout) → 25 s here.
  *  - :id/check: the daemon replies within CHECK_DEADLINE_MS = 20 s (a slower connect keeps

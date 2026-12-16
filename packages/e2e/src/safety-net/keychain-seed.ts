@@ -6,7 +6,7 @@
  * is never reached: without the fake installed this file throws instead of seeding anything.
  */
 import { readFileSync } from "node:fs";
-import { testKeychain } from "../../../daemon/src/secrets/cloud-secrets.js";
+import { testKeychain } from "../../../../apps/daemon/domains/secrets/cloud-secrets.js";
 
 export interface SeedItem {
   service: string;

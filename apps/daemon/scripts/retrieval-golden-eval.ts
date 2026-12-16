@@ -11,13 +11,13 @@
  * AGENTIC_EMBED_AUTODOWNLOAD=1). CI never executes this. STRIKE-5: this script existing +
  * typechecking is NOT evidence; the EXECUTED run's stdout (pasted into the PR) is.
  *
- * Invocation: bun run --cwd packages/daemon retrieval-golden-eval
+ * Invocation: bun run --cwd apps/daemon retrieval-golden-eval
  *   (the package.json alias sets EMBEDDING_PROVIDER=local-wasm AGENTIC_EMBED_AUTODOWNLOAD=1)
  */
-import { MemoryStore } from "../src/memory/store.js";
-import { HybridRanker } from "../src/memory/embedding/hybrid-ranker.js";
-import { buildEmbeddingProvider } from "../src/memory/embedding/embedding-provider-selector.js";
-import { EmbeddingDrain } from "../src/memory/embedding/embedding-drain.js";
+import { MemoryStore } from "../domains/memory/store.js";
+import { HybridRanker } from "../domains/memory/embedding/hybrid-ranker.js";
+import { buildEmbeddingProvider } from "../domains/memory/embedding/embedding-provider-selector.js";
+import { EmbeddingDrain } from "../domains/memory/embedding/embedding-drain.js";
 import { ALL_POSITIVES, NEGATIVES, CROSS_LANGUAGE } from "./retrieval-golden.fixture.js";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";

@@ -15,7 +15,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { timingSafeEqual } from "node:crypto";
-import { registerSecret } from "../log-guard.js";
+import { registerSecret } from "../../src/log-guard.js";
 
 const TOKEN_FILENAME = "auth-token";
 

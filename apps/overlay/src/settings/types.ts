@@ -1,5 +1,5 @@
 /**
- * Settings wire types. Redeclared from the daemon (packages/daemon/src/settings/schema.ts
+ * Settings wire types. Redeclared from the daemon (apps/daemon/domains/settings/schema.ts
  * and http-routes.ts `view()`): the overlay never imports daemon code. Keep in step.
  */
 import type { AppearancePref, PillPosition, PillStyle, Theme } from "../appearance/prefs.js";

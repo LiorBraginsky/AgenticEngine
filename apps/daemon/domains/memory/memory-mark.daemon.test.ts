@@ -21,7 +21,7 @@ import { TokenStore } from "./token-store.js";
 const ORIGIN = "tauri://localhost";
 
 let dataDir: string;
-let server: ReturnType<typeof import("../index.js").startDaemon>;
+let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let PORT: number;
 let token: string;
 
@@ -93,7 +93,7 @@ beforeAll(async () => {
     fetch: fakeAnthropicFetch(makeFakeClient(() => modelReply)), maxRetries: 0,
   });
 
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   // Inject the fake Anthropic provider so the daemon emits show_text envelopes.
   server = startDaemon(0, fakeProvider);
   PORT = server.port!;

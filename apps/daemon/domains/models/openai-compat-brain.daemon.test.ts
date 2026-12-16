@@ -65,7 +65,7 @@ async function withDaemon(
     endpoint: OLLAMA, secret: null, tools, fetch: fake.fetch, maxRetries: 0, ...(stall ? { stall } : {}) });
   const { createBrainProvider } = await import("../providers/brain-provider.js");
   const provider = createBrainProvider({ modelClient, memoryActionPort });
-  const { startDaemon } = await import("../index.js");
+  const { startDaemon } = await import("../../src/index.js");
   const server = startDaemon(0, provider);
   try {
     await body({ port: server.port!, token: new TokenStore(dataDir).token(), store, requests: fake.requests });

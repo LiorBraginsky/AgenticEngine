@@ -3,12 +3,12 @@
  * Keychain (service "agentic-engine") holds every family of item the daemon reads today, each
  * under today's name and in today's shape (read from the code), written by hand here, not by
  * today's writers:
- *   - provider keys (packages/daemon/src/secrets/cloud-secrets.ts): ANTHROPIC_API_KEY,
+ *   - provider keys (apps/daemon/domains/secrets/cloud-secrets.ts): ANTHROPIC_API_KEY,
  *     OPENAI_API_KEY, GOOGLE_API_KEY, COMPAT_<ENDPOINT>_API_KEY; the plain value;
- *   - connector secrets (packages/daemon/src/connectors/secrets.ts), base64 of the value:
+ *   - connector secrets (apps/daemon/domains/connectors/secrets.ts), base64 of the value:
  *     connector.<id>.header.<NAME> (an http header), connector.<id>.env.<NAME> (a stdio
  *     server's env), connector.<id>.oauth (the JSON of OAuth tokens + client information);
- *   - the ChatGPT sign-in (packages/daemon/src/models/chatgpt-auth/oauth-item-store.ts,
+ *   - the ChatGPT sign-in (apps/daemon/domains/models/chatgpt-auth/oauth-item-store.ts,
  *     record.ts): CHATGPT_OAUTH, a chunked item: header `v1.<gen>.<bank>.<n>` plus chunks
  *     CHATGPT_OAUTH_<bank><i> = `<gen>.<part>` of the base64url JSON record.
  * settings.json names the ChatGPT plan as the brain and a remote endpoint; connectors.json refers
@@ -56,7 +56,7 @@ const ENV_VALUE = fake("vault");
 const ENV_ACCOUNT = `connector.vault.env.${ENV_NAME}`;
 const STDIO_SERVER = `${import.meta.dir}/stdio-env-server.ts`;
 const CHATGPT_ACCOUNT = "CHATGPT_OAUTH";
-/** The plan's host: the pinned base URL of the ChatGPT adapter (packages/daemon/src/models/adapters/openai.ts). */
+/** The plan's host: the pinned base URL of the ChatGPT adapter (apps/daemon/domains/models/adapters/openai.ts). */
 const PLAN_HOST = "api.openai.com:443";
 
 const base64 = (s: string): string => Buffer.from(s, "utf8").toString("base64");

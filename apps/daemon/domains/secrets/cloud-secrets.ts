@@ -7,7 +7,7 @@
  *   account  : the secret name, one per provider (Phase 2 S2a):
  *              ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_API_KEY, COMPAT_<NAME>_API_KEY
  *
- * These names MUST match the setup script (packages/daemon/scripts/keychain-set.ts)
+ * These names MUST match the setup script (apps/daemon/scripts/keychain-set.ts)
  * and the behavioral probe (keychain-prod-probe.ts). A mismatch is the #1 cause
  * of false "missing" / "acl_denied" reports.
  *
@@ -29,7 +29,7 @@
  * conditions can recover. SecretStore.set() clears that name's memo.
  */
 
-import { registerSecret } from "../log-guard.js";
+import { registerSecret } from "../../src/log-guard.js";
 import type { KeychainSetFn } from "./secret-store.js";
 
 // ── Constants ─────────────────────────────────────────────────────────────
@@ -37,7 +37,7 @@ import type { KeychainSetFn } from "./secret-store.js";
 export const KEYCHAIN_SERVICE = "agentic-engine";
 export const KEYCHAIN_ACCOUNT = "ANTHROPIC_API_KEY";
 
-const FIX_COMMAND = "bun run --cwd packages/daemon keychain-set";
+const FIX_COMMAND = "bun run --cwd apps/daemon keychain-set";
 
 /** API-key secret names. One Keychain account each, under KEYCHAIN_SERVICE. */
 export type ApiKeyName =

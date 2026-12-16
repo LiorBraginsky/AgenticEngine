@@ -2,7 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { resolve } from "node:path";
 import { ProcessVoiceWorker, VoiceWorkerError, resolveWorkerScript, type WorkerEvent } from "./worker-host.js";
 
-const FAKE_WORKER = resolve(import.meta.dir, "../../../voice-worker/voice_worker.py");
+const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");
 const CFG = { stt: "parakeet-tdt-0.6b-v3-uk", tts: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } };
 
 const workers: ProcessVoiceWorker[] = [];
@@ -189,8 +189,8 @@ describe("resolveWorkerScript", () => {
     );
   });
   test("falls back to the repo's packages/voice-worker next to the daemon source", () => {
-    expect(resolveWorkerScript({}, "/repo/packages/daemon/src/voice")).toBe("/repo/packages/voice-worker/voice_worker.py");
-    expect(resolveWorkerScript({ AGENTIC_VOICE_WORKER_SCRIPT: "" }, "/repo/packages/daemon/src/voice")).toBe(
+    expect(resolveWorkerScript({}, "/repo/apps/daemon/domains/voice")).toBe("/repo/packages/voice-worker/voice_worker.py");
+    expect(resolveWorkerScript({ AGENTIC_VOICE_WORKER_SCRIPT: "" }, "/repo/apps/daemon/domains/voice")).toBe(
       "/repo/packages/voice-worker/voice_worker.py",
     );
   });

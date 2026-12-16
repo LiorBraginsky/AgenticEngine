@@ -15,17 +15,17 @@
  *
  * ─── Exact invocation command ────────────────────────────────────────────
  * Option A (recommended — re-exec under cleaned env automatically):
- *   bun run --cwd packages/daemon keychain-prod-probe
+ *   bun run --cwd apps/daemon keychain-prod-probe
  *   (the script detects AGENTIC_ENV/ANTHROPIC_API_KEY and re-execs itself ONCE
  *    under a cleaned env + a clean cwd (os.tmpdir(), which has no reachable .env)
  *    automatically if they are present. The user-facing command is unchanged —
  *    the clean-cwd + once-only sentinel are internal to the re-exec.)
  *
  * Option B (manual env strip — more explicit):
- *   env -i HOME="$HOME" /path/to/bun run packages/daemon/scripts/keychain-prod-probe.ts
+ *   env -i HOME="$HOME" /path/to/bun run apps/daemon/scripts/keychain-prod-probe.ts
  *
  * For Option B, find the bun path with: which bun
- * Example:  env -i HOME="$HOME" /Users/lior/.bun/bin/bun run packages/daemon/scripts/keychain-prod-probe.ts
+ * Example:  env -i HOME="$HOME" /Users/lior/.bun/bin/bun run apps/daemon/scripts/keychain-prod-probe.ts
  *
  * ─── Cleaned-env conditions ──────────────────────────────────────────────
  * The cleaned environment must have:
@@ -33,7 +33,7 @@
  *   - NO AGENTIC_ENV (disables .env fallback — C1 gate)
  *   - NO ANTHROPIC_API_KEY (no env bypass)
  *   - NO reachable .env — the re-exec runs with cwd=os.tmpdir(). Bun auto-loads
- *     `.env` FROM THE CWD on every startup; packages/daemon/.env sets
+ *     `.env` FROM THE CWD on every startup; apps/daemon/.env sets
  *     ANTHROPIC_API_KEY, so re-execing in that cwd would re-contaminate the child
  *     (→ infinite loop). tmpdir() has no `.env` up its tree, so the child starts
  *     genuinely clean — this is what simulates the launchd "no inherited env, no
@@ -60,7 +60,7 @@
  *
  *   missing:
  *     [probe] FAIL: ANTHROPIC_API_KEY not found in Keychain. Run:
- *       bun run --cwd packages/daemon keychain-set
+ *       bun run --cwd apps/daemon keychain-set
  *     Exit 1.
  *
  *   Anthropic auth error (invalid key):
@@ -86,8 +86,8 @@ console.log("");
 // ── Auto re-exec under cleaned env if contaminated ────────────────────────
 //
 // WHY a clean CWD (not just a clean env object): Bun auto-loads `.env` FROM THE
-// PROCESS CWD on every startup. `packages/daemon/.env` sets ANTHROPIC_API_KEY, so
-// a re-exec that strips the env object but keeps cwd=packages/daemon would have
+// PROCESS CWD on every startup. `apps/daemon/.env` sets ANTHROPIC_API_KEY, so
+// a re-exec that strips the env object but keeps cwd=apps/daemon would have
 // ANTHROPIC_API_KEY *reappear* in the child from `.env` → contamination re-detected
 // → re-exec → ∞ loop (the bug the §6.1 demo caught). The fix: spawn the child with
 // cwd = os.tmpdir(), which has no reachable `.env`. ESM imports resolve from
@@ -171,9 +171,9 @@ if (Bun.env.ANTHROPIC_API_KEY) {
 
 // ── Step 1: Resolve from Keychain ─────────────────────────────────────────
 
-import { resolveAnthropicKey } from "../src/secrets/cloud-secrets.js";
-import { createBrainProvider } from "../src/providers/brain-provider.js";
-import type { ProviderInput } from "../src/providers/provider.js";
+import { resolveAnthropicKey } from "../domains/secrets/cloud-secrets.js";
+import { createBrainProvider } from "../domains/providers/brain-provider.js";
+import type { ProviderInput } from "../domains/providers/provider.js";
 
 const resolved = resolveAnthropicKey();
 
@@ -199,7 +199,7 @@ if (!resolved.ok) {
       console.error(
         "[probe] FAIL: ANTHROPIC_API_KEY not found in Keychain.\n" +
         "  Store the key first:\n" +
-        "    bun run --cwd packages/daemon keychain-set\n" +
+        "    bun run --cwd apps/daemon keychain-set\n" +
         "  fixHint: " + resolved.fixHint,
       );
       break;
@@ -238,7 +238,7 @@ if (!result.ok) {
       "[probe] FAIL: Anthropic API returned auth error — invalid/missing API key.\n" +
       "  The key stored in Keychain may be expired or invalid.\n" +
       "  Re-run keychain-set with a valid key:\n" +
-      "    bun run --cwd packages/daemon keychain-set",
+      "    bun run --cwd apps/daemon keychain-set",
     );
   } else if (detail.includes("rate limited")) {
     console.error(

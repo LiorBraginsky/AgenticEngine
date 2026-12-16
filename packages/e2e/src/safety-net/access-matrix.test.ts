@@ -6,8 +6,10 @@
  * path), and the route files it calls (connectors/http-routes.ts, memory/http-routes.ts,
  * rituals/http-routes.ts, settings/http-routes.ts, proactivity/http.ts). This scenario asks every
  * route, every route with every other method, per surface an unknown path and a CORS preflight,
- * path edges (trailing slashes, case, encoded and dot segments), plain HTTP to the socket paths
- * and WebSocket upgrades, in many combinations of token × Origin × Host, in two daemon
+ * path edges (trailing slashes, case, encoded and dot segments, parameter shapes, query strings),
+ * unknown paths with every kind of method and body, bodies just over each limit and empty ones,
+ * duplicate and upper-case headers, plain HTTP to the socket paths and WebSocket upgrades, in
+ * many combinations of token × Origin × Host, in two daemon
  * configurations, and records what comes back in snapshots-temp/access-matrix-full.json. A router
  * that replaces the dispatch must give the same file.
  *
@@ -40,14 +42,23 @@ const RITUAL = "<ritual>";
 
 // ── Rows ──────────────────────────────────────────────────────────────────────────────────────
 
-type Kind = "route" | "unknown path" | "wrong method" | "preflight" | "path edge" | "outside the surfaces" | "websocket";
+type Kind =
+  | "route"
+  | "unknown path"
+  | "wrong method"
+  | "preflight"
+  | "path edge"
+  | "outside the surfaces"
+  | "websocket"
+  | "body"
+  | "header form";
 /**
  * How a route row records an answer that got past the gates:
  * body: status and body; shape: status, content-type and the body's sorted top-level JSON keys
  * (the body holds ids, revisions, ports or paths); platform: "through the gates" only.
  */
 type Recording = "body" | "shape" | "platform";
-type CaseSet = "http" | "ws" | "http reduced" | "ws reduced";
+type CaseSet = "http" | "ws" | "http reduced" | "ws reduced" | "header forms";
 interface Row {
   kind: Kind;
   method: string;
@@ -56,6 +67,10 @@ interface Row {
   /** The path requested. */
   path: string;
   body?: unknown;
+  /** Sent as it is instead of the JSON of `body` (a body that is not JSON, or one of an exact size). */
+  rawBody?: string;
+  /** Send the body chunked, with no Content-Length (the size is known only while it streams). */
+  chunked?: boolean;
   recording?: Recording;
   cases: CaseSet;
 }
@@ -194,13 +209,116 @@ const OUTSIDE_ROWS: Row[] = [
   other("outside the surfaces", "GET", "/bridge"),
 ];
 
-const HTTP_ROWS: Row[] = [...ROUTES, ...SURFACE_ROWS, ...wrongMethodRows(), ...EDGE_ROWS, ...OUTSIDE_ROWS];
+/** A row whose name is not its path (two rows ask the same path in different ways). */
+const named = (kind: Kind, method: string, name: string, path: string, cases: CaseSet, extra: Partial<Row> = {}): Row => ({ kind, method, route: name, path, cases, ...extra });
+
+/** Percent-encoded paths: dispatch compares the raw pathname, so an encoded letter is another path. */
+const ENCODED_ROWS: Row[] = [
+  // Not the tokenless callback page: it is an unknown path behind the token.
+  other("path edge", "GET", "/connectors/oauth/c%61llback?state=unknown&code=unknown", "http reduced"),
+  // Not the settings surface: the WebSocket fall-through.
+  other("path edge", "GET", "/%73ettings", "http reduced"),
+  // The id is checked as written, so the seeded connector is not found.
+  other("path edge", "POST", `/connectors/see%64ed/check`, "http reduced", {}),
+  // The memory thread route decodes its id itself.
+  other("path edge", "GET", "/memory/thread/%61bc", "http reduced"),
+];
+
+/** Path parameters with more, fewer or empty segments. */
+const PARAMETER_ROWS: Row[] = [
+  // The thread pattern takes everything after /memory/thread/, slashes too.
+  other("path edge", "GET", "/memory/thread/a/b", "http reduced"),
+  other("path edge", "GET", "/memory/thread/", "http reduced"),
+  // Rituals split the path on "/" and drop empty segments: both reach the start handler.
+  other("path edge", "POST", `/rituals/runs/${ID}/start/extra/more`, "http reduced", {}),
+  other("path edge", "POST", `/rituals//runs/${ID}/start/`, "http reduced", {}),
+  other("path edge", "GET", "/connectors/oauth/callback/", "http reduced"),
+  other("path edge", "GET", "/commitments/", "http reduced"),
+];
+
+/** Per surface an unknown path with the methods and bodies its fallback may treat differently. */
+const UNKNOWN_PATHS = ["/connectors/no/such/path", "/memory/no-such-path", "/rituals/no/such/path", "/commitments/no/such/path", "/proactive/no-such-path"];
+const UNKNOWN_ROWS: Row[] = UNKNOWN_PATHS.flatMap((p) => [
+  other("unknown path", "DELETE", p, "http reduced"),
+  other("unknown path", "PUT", p, "http reduced", {}),
+  named("unknown path", "POST", `${p} (body not JSON)`, p, "http reduced", { rawBody: "not json" }),
+  named("preflight", "OPTIONS", `${p} (unknown path)`, p, "http reduced"),
+]);
+
+/** A JSON body of exactly `bytes` bytes. */
+const sized = (bytes: number): string => `{"pad":"${"x".repeat(bytes - '{"pad":""}'.length)}"}`;
+/**
+ * Per surface one body just over its limit, with Content-Length and (where the code also counts
+ * the bytes as they arrive) chunked with no Content-Length. Limits as written in the code:
+ * connectors 1 MiB, rituals 16 KiB, settings 64 KiB, proactive 4 KiB and 32 KiB for /offer.
+ * Memory has none of its own: its row records what a body the size of the settings limit gets.
+ */
+const OVER_LIMIT: Array<[string, string, number, boolean]> = [
+  ["POST", "/connectors", 1024 * 1024 + 1, true],
+  ["POST", "/memory/forget", 64 * 1024 + 1, false],
+  ["POST", "/rituals", 16 * 1024 + 1, true],
+  ["PUT", "/settings", 64 * 1024 + 1, true],
+  ["POST", "/proactive/restore", 4 * 1024 + 1, true],
+  ["POST", "/proactive/offer", 32 * 1024 + 1, true],
+];
+const BODY_ROWS: Row[] = [
+  ...OVER_LIMIT.flatMap(([m, p, n, streamed]) => [
+    named("body", m, `${p} (${n} bytes)`, p, "http reduced", { rawBody: sized(n) }),
+    ...(streamed ? [named("body", m, `${p} (${n} bytes, chunked)`, p, "http reduced", { rawBody: sized(n), chunked: true })] : []),
+  ]),
+  // No body at all (Content-Length: 0) on a real route per surface.
+  ...[
+    ["POST", "/connectors/open-link"],
+    ["POST", "/memory/forget"],
+    ["POST", "/rituals"],
+    ["POST", `/rituals/${ID}/delete`],
+    ["PUT", "/settings"],
+    ["POST", "/proactive/restore"],
+  ].map(([m, p]) => named("body", m!, `${p} (no body)`, p!, "http reduced")),
+];
+
+/** A query string on a real GET route per surface (the proactive one is the overlay's own call). */
+const QUERY_ROWS: Row[] = [
+  other("path edge", "GET", "/connectors/catalog?x=1", "http reduced"),
+  other("path edge", "GET", "/memory/threads?x=1", "http reduced"),
+  { ...other("path edge", "GET", "/rituals?x=1", "http reduced"), recording: "shape" },
+  other("path edge", "GET", "/settings/turns?x=1", "http reduced"),
+  { ...other("path edge", "GET", "/proactive?epoch=&after=", "http reduced"), recording: "shape" },
+];
+
+/** Duplicate Authorization headers and upper-case header names, on one route per surface. */
+const headerRow = (p: string, recording?: Recording): Row => named("header form", "GET", `${p} (header forms)`, p, "header forms", recording ? { recording } : {});
+const HEADER_ROWS: Row[] = [
+  headerRow("/connectors"),
+  headerRow("/memory/threads"),
+  headerRow("/rituals", "shape"),
+  headerRow("/settings/turns"),
+  headerRow("/proactive/status", "shape"),
+];
+
+const HTTP_ROWS: Row[] = [
+  ...ROUTES,
+  ...SURFACE_ROWS,
+  ...wrongMethodRows(),
+  ...EDGE_ROWS,
+  ...OUTSIDE_ROWS,
+  ...ENCODED_ROWS,
+  ...PARAMETER_ROWS,
+  ...UNKNOWN_ROWS,
+  ...BODY_ROWS,
+  ...QUERY_ROWS,
+  ...HEADER_ROWS,
+];
 const WS_ROWS: Row[] = [
   ...["/", "/voice", "/bridge", "/no-such-path"].map((p) => other("websocket", "GET", p, "ws")),
   ...["/voice?x=1", "/voice/", "/bridge/"].map((p) => other("websocket", "GET", p, "ws reduced")),
   // The settings surface takes an upgrade request like any GET: with the token in Authorization
   // it answers the settings view, whose body holds the model's port.
   { ...other("websocket", "GET", "/settings", "ws reduced"), recording: "shape" },
+  // The socket paths are compared exactly, without the query string.
+  ...["/bridge?x=1", "/BRIDGE", "/Voice"].map((p) => other("websocket", "GET", p, "ws reduced")),
+  // Another HTTP surface takes an upgrade request like any GET.
+  other("websocket", "GET", "/connectors", "ws reduced"),
 ];
 
 // ── Cases (columns) ───────────────────────────────────────────────────────────────────────────
@@ -218,7 +336,9 @@ type Token =
   | "in subprotocol" // HTTP: no Authorization; the right token as Sec-WebSocket-Protocol
   | "in authorization" // WS: no subprotocol; "Authorization: Bearer <token>"
   | "bearer subprotocol" // WS: subprotocol "Bearer <token>"
-  | "subprotocol list"; // WS: subprotocol "<token>, other"
+  | "subprotocol list" // WS: subprotocol "<token>, other"
+  | "wrong then right" // HTTP: two Authorization headers, the wrong token first
+  | "right then wrong"; // HTTP: two Authorization headers, the right token first
 
 type HostKind =
   | "127.0.0.1:<port>"
@@ -233,6 +353,8 @@ interface Case {
   token: Token;
   origin: string | null;
   host: HostKind;
+  /** Authorization and Origin sent as AUTHORIZATION and ORIGIN. */
+  upperCaseNames?: boolean;
 }
 
 const GOOD_ORIGIN = "tauri://localhost";
@@ -299,6 +421,14 @@ const CASES: Record<CaseSet, Record<string, Case>> = {
     "token: in Authorization + origin: none": c("in authorization", null),
   },
   "http reduced": REDUCED_CASES,
+  "header forms": {
+    good: c("right"),
+    "token: none": c("none"),
+    "authorization twice: wrong then right": c("wrong then right"),
+    "authorization twice: right then wrong": c("right then wrong"),
+    "names upper case": { ...c("right"), upperCaseNames: true },
+    "names upper case + origin: foreign": { ...c("right", FOREIGN), upperCaseNames: true },
+  },
   "ws reduced": {
     ...REDUCED_CASES,
     "origin: none": c("right", null),
@@ -307,7 +437,10 @@ const CASES: Record<CaseSet, Record<string, Case>> = {
   },
 };
 
-function tokenHeaders(t: Token, token: string): Record<string, string> {
+/** A header written once per value, in order, when it is a list. */
+type Headers = Record<string, string | string[]>;
+
+function tokenHeaders(t: Token, token: string): Headers {
   switch (t) {
     case "none": return {};
     case "wrong": return { authorization: `Bearer ${WRONG_TOKEN}`, "sec-websocket-protocol": WRONG_TOKEN };
@@ -321,18 +454,20 @@ function tokenHeaders(t: Token, token: string): Record<string, string> {
     case "in authorization": return { authorization: `Bearer ${token}` };
     case "bearer subprotocol": return { "sec-websocket-protocol": `Bearer ${token}` };
     case "subprotocol list": return { "sec-websocket-protocol": `${token}, other` };
+    case "wrong then right": return { authorization: [`Bearer ${WRONG_TOKEN}`, `Bearer ${token}`] };
+    case "right then wrong": return { authorization: [`Bearer ${token}`, `Bearer ${WRONG_TOKEN}`] };
   }
 }
 
 /** The token headers a case sends on a row: HTTP rows send no subprotocol, WS rows no Authorization, unless the case is about exactly that. */
-function caseHeaders(cs: Case, ws: boolean, d: Daemon): Record<string, string> {
+function caseHeaders(cs: Case, ws: boolean, d: Daemon): Headers {
   const all = tokenHeaders(cs.token, d.token);
   const keep = ws
     ? (k: string) => k === "sec-websocket-protocol" || cs.token === "in authorization"
     : (k: string) => k === "authorization" || cs.token === "in subprotocol";
-  const h = Object.fromEntries(Object.entries(all).filter(([k]) => keep(k)));
+  const h: Headers = Object.fromEntries(Object.entries(all).filter(([k]) => keep(k)));
   if (cs.origin !== null) h.origin = cs.origin;
-  return h;
+  return cs.upperCaseNames ? Object.fromEntries(Object.entries(h).map(([k, v]) => [k.toUpperCase(), v])) : h;
 }
 
 function hostHeader(h: HostKind, port: number): string {
@@ -350,12 +485,23 @@ interface Answer {
 
 const CRLF = "\r\n";
 
+/** A body in chunks of this size when it is sent chunked. */
+const CHUNK = 1024;
+const chunkedBody = (body: string): string => {
+  const parts: string[] = [];
+  for (let i = 0; i < body.length; i += CHUNK) {
+    const part = body.slice(i, i + CHUNK);
+    parts.push(`${Buffer.byteLength(part).toString(16)}${CRLF}${part}${CRLF}`);
+  }
+  return parts.join("") + `0${CRLF}${CRLF}`;
+};
+
 /** Sends one HTTP/1.1 request exactly as written and reads one answer (a 101 ends at its headers). */
-function rawRequest(port: number, method: string, path: string, headers: Record<string, string>, body?: string): Promise<Answer> {
-  const lines = [`${method} ${path} HTTP/1.1`, ...Object.entries(headers).map(([k, v]) => `${k}: ${v}`)];
-  if (body !== undefined) lines.push("content-type: application/json", `content-length: ${Buffer.byteLength(body)}`);
+function rawRequest(port: number, method: string, path: string, headers: Headers, body?: string, chunked = false): Promise<Answer> {
+  const lines = [`${method} ${path} HTTP/1.1`, ...Object.entries(headers).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => `${k}: ${x}`))];
+  if (body !== undefined) lines.push("content-type: application/json", chunked ? "transfer-encoding: chunked" : `content-length: ${Buffer.byteLength(body)}`);
   else if (method === "POST" || method === "PUT" || method === "PATCH") lines.push("content-length: 0");
-  const request = lines.join(CRLF) + CRLF + CRLF + (body ?? "");
+  const request = lines.join(CRLF) + CRLF + CRLF + (body === undefined ? "" : chunked ? chunkedBody(body) : body);
   return new Promise<Answer>((resolve, reject) => {
     const sock = createConnection({ host: "127.0.0.1", port });
     let buf = Buffer.alloc(0);
@@ -467,7 +613,7 @@ interface Context {
 
 async function ask(ctx: Context, row: Row, cs: Case, ws: boolean): Promise<Answer> {
   const { d } = ctx;
-  const headers: Record<string, string> = { host: hostHeader(cs.host, d.port), ...caseHeaders(cs, ws, d) };
+  const headers: Headers = { host: hostHeader(cs.host, d.port), ...caseHeaders(cs, ws, d) };
   if (ws) {
     Object.assign(headers, {
       connection: "Upgrade",
@@ -480,7 +626,8 @@ async function ask(ctx: Context, row: Row, cs: Case, ws: boolean): Promise<Answe
     headers.connection = "close";
   }
   if (row.kind === "preflight") Object.assign(headers, { "access-control-request-method": "GET", "access-control-request-headers": "authorization" });
-  return rawRequest(d.port, row.method, row.path.replace(RITUAL, ctx.ritualId), headers, row.body === undefined ? undefined : JSON.stringify(row.body));
+  const body = row.rawBody ?? (row.body === undefined ? undefined : JSON.stringify(row.body));
+  return rawRequest(d.port, row.method, row.path.replace(RITUAL, ctx.ritualId), headers, body, row.chunked === true);
 }
 
 interface RecordedRow {
@@ -520,7 +667,7 @@ async function recordAll(inst: Installation, good: GoodAnswers): Promise<{ http:
 }
 
 const describeCase = (cs: Case): string =>
-  `token ${cs.token}; origin ${cs.origin === null ? "(none)" : cs.origin === "" ? "(empty)" : cs.origin}; host ${cs.host}`;
+  `token ${cs.token}; origin ${cs.origin === null ? "(none)" : cs.origin === "" ? "(empty)" : cs.origin}; host ${cs.host}${cs.upperCaseNames ? "; names AUTHORIZATION, ORIGIN" : ""}`;
 
 // ── The scenario ──────────────────────────────────────────────────────────────────────────────
 

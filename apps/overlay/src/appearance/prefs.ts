@@ -7,25 +7,11 @@
  * (saves the whole object, then emits EV_APPEARANCE_PREF), and the main window (reads the local
  * copy when the pill appears, writes a dragged position back to the Engine).
  */
-export const THEMES = ["system", "light", "dark"] as const;
-export const PILL_POSITIONS = ["top-right", "top-center", "top-left", "bottom-right", "bottom-center", "bottom-left", "custom"] as const;
-export const PILL_STYLES = ["captions", "compact"] as const;
+import { PILL_POSITIONS, PILL_STYLES, THEMES, type AppearancePref } from "@agentic/contracts";
 
-export type Theme = (typeof THEMES)[number];
-export type PillPosition = (typeof PILL_POSITIONS)[number];
-export type PillStyle = (typeof PILL_STYLES)[number];
-
-export interface PillPref {
-  position: PillPosition;
-  /** Where the user dragged the pill: its top-left as fractions (0..1) of the work area. */
-  custom: { x: number; y: number } | null;
-  style: PillStyle;
-}
-
-export interface AppearancePref {
-  theme: Theme;
-  pill: PillPref;
-}
+// The wire types and allowed values live in @agentic/contracts (the Engine's settings).
+export { PILL_POSITIONS, PILL_STYLES, THEMES } from "@agentic/contracts";
+export type { AppearancePref, PillPosition, PillPref, PillStyle, Theme } from "@agentic/contracts";
 
 export const DEFAULT_APPEARANCE: AppearancePref = {
   theme: "system",

@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@agentic/contracts": "workspace:*",
+    "@agentic/daemon-client": "workspace:*",
     "@agentic/protocol": "workspace:*",
     "@agentic/voice-wire": "workspace:*",
     "@modelcontextprotocol/client": "2.5.0",

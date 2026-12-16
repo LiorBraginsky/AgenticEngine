@@ -9,6 +9,7 @@
  * match the contract is `bad_response`, never cast through.
  */
 import type { z } from "zod";
+import { createDaemonClient, type DaemonClient, type Sent } from "@agentic/daemon-client";
 import {
   AppCallReply as AppCallResponse,
   CatalogReply as CatalogResponse,
@@ -18,10 +19,6 @@ import {
   ImportPreviewReply as PreviewResponse,
   ImportReply as ImportResponse,
   OAuthStartReply as OAuthStartResponse,
-  APP_CALL_TIMEOUT_MS,
-  CATALOG_ADD_TIMEOUT_MS,
-  CHECK_TIMEOUT_MS,
-  OAUTH_START_TIMEOUT_MS,
   type AppCallRequest,
   type CatalogAddRequest,
   type CatalogEntryView,
@@ -65,27 +62,44 @@ export interface ConnectorsApiDeps {
 
 type Raw = { kind: "response"; status: number; body: unknown } | { kind: "unreachable" };
 
-async function send(deps: ConnectorsApiDeps, method: string, path: string, body?: unknown, timeoutMs?: number): Promise<Raw> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs ?? deps.timeoutMs ?? 8000);
-  try {
-    const headers: Record<string, string> = { Authorization: `Bearer ${deps.token}` }; // ADR-0013 — header only
-    if (body !== undefined) headers["Content-Type"] = "application/json";
-    const res = await deps.fetchFn(`${deps.baseUrl}${path}`, {
-      method,
-      headers,
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-      signal: ctrl.signal,
-    });
-    if (res.status === 204) return { kind: "response", status: 204, body: undefined };
-    let parsed: unknown = undefined;
-    try { parsed = await res.json(); } catch { parsed = undefined; }
-    return { kind: "response", status: res.status, body: parsed };
-  } catch {
-    return { kind: "unreachable" };
-  } finally {
-    clearTimeout(timer);
-  }
+/** The connectors routes this client calls (each a `CallableRouteId`). */
+type ConnectorsRoute =
+  | "connectors.list" | "connectors.add" | "connectors.update" | "connectors.check" | "connectors.remove"
+  | "connectors.import" | "connectors.catalog" | "connectors.catalog-add" | "connectors.oauth-start"
+  | "connectors.apps-call" | "connectors.open-link";
+
+/** The routes with a timeout of their own in ROUTE_IO, which beats `deps.timeoutMs`. */
+const OWN_TIMEOUT: ReadonlySet<ConnectorsRoute> = new Set(["connectors.check", "connectors.catalog-add", "connectors.oauth-start", "connectors.apps-call"]);
+
+/** A 204 has no body to read; any other body that is not JSON reads as `undefined`. */
+const readBody = (res: Response): Promise<unknown> => (res.status === 204 ? Promise.resolve(undefined) : res.json());
+
+/** What `send` takes for any connectors route (none declares a header of its own). */
+interface Options {
+  readonly timeoutMs: number | undefined;
+  readonly headers?: { readonly "Content-Type": string };
+  readonly read: (res: Response) => Promise<unknown>;
+}
+
+/**
+ * One request through the daemon client. `run` sends route `id` with the options `opts(body)`
+ * builds: the timer covers the fetch and the body read; a route with its own timeout ignores
+ * `deps.timeoutMs`, the others take it over the route default; `Content-Type` is sent
+ * (capitalised) only with a body. A refused request (nothing sent) is `unreachable`.
+ */
+async function send(
+  deps: ConnectorsApiDeps, id: ConnectorsRoute, run: (client: DaemonClient, opts: (body?: unknown) => Options) => Promise<Sent<unknown>>,
+): Promise<Raw> {
+  const client = createDaemonClient({ fetchFn: deps.fetchFn, baseUrl: deps.baseUrl, token: deps.token }); // ADR-0013 — header only
+  const opts = (body?: unknown): Options => ({
+    timeoutMs: OWN_TIMEOUT.has(id) ? undefined : deps.timeoutMs,
+    ...(body !== undefined ? { headers: { "Content-Type": "application/json" } } : {}),
+    read: readBody,
+  });
+  const sent = await run(client, opts);
+  if (sent.kind === "response") return { kind: "response", status: sent.status, body: sent.value };
+  if (sent.kind === "unreadable") return { kind: "response", status: sent.status, body: undefined };
+  return { kind: "unreachable" };
 }
 
 /** Map a raw response to an ApiResult; `okStatuses` + `schema` decide what counts as success. */
@@ -128,57 +142,57 @@ export function describeFailure(r: ApiFailure, wording: Partial<Record<ApiFailur
   }
 }
 
-const enc = encodeURIComponent;
-
 export async function listConnectors(deps: ConnectorsApiDeps): Promise<ApiResult<ConnectorView[]>> {
-  const r = interpret(await send(deps, "GET", "/connectors"), [200], ListResponse);
+  const r = interpret(await send(deps, "connectors.list", (c, o) => c.send("connectors.list", {}, o())), [200], ListResponse);
   return r.kind === "ok" ? { kind: "ok", data: r.data.connectors } : r;
 }
 
 export async function addConnector(deps: ConnectorsApiDeps, body: NewConnector): Promise<ApiResult<ConnectorView>> {
-  const r = interpret(await send(deps, "POST", "/connectors", body), [201], ConnectorResponse);
+  const r = interpret(await send(deps, "connectors.add", (c, o) => c.send("connectors.add", { body }, o(body))), [201], ConnectorResponse);
   return r.kind === "ok" ? { kind: "ok", data: r.data.connector } : r;
 }
 
 export async function updateConnector(deps: ConnectorsApiDeps, id: string, patch: ConnectorPatch): Promise<ApiResult<ConnectorView>> {
-  const r = interpret(await send(deps, "PATCH", `/connectors/${enc(id)}`, patch), [200], ConnectorResponse);
+  const r = interpret(await send(deps, "connectors.update", (c, o) => c.send("connectors.update", { params: { id }, body: patch }, o(patch))), [200], ConnectorResponse);
   return r.kind === "ok" ? { kind: "ok", data: r.data.connector } : r;
 }
 
 /** "Check again": the daemon reconnects now (no failure backoff) and returns the fresh view. */
 export async function checkConnector(deps: ConnectorsApiDeps, id: string): Promise<ApiResult<ConnectorView>> {
-  const r = interpret(await send(deps, "POST", `/connectors/${enc(id)}/check`, undefined, CHECK_TIMEOUT_MS), [200], ConnectorResponse);
+  const r = interpret(await send(deps, "connectors.check", (c, o) => c.send("connectors.check", { params: { id } }, o())), [200], ConnectorResponse);
   return r.kind === "ok" ? { kind: "ok", data: r.data.connector } : r;
 }
 
 export async function deleteConnector(deps: ConnectorsApiDeps, id: string): Promise<ApiResult<void>> {
-  return interpret<void>(await send(deps, "DELETE", `/connectors/${enc(id)}`), [204], undefined);
+  return interpret<void>(await send(deps, "connectors.remove", (c, o) => c.send("connectors.remove", { params: { id } }, o())), [204], undefined);
 }
 
 export async function previewClaudeDesktopImport(deps: ConnectorsApiDeps): Promise<ApiResult<ImportCandidate[]>> {
-  const r = interpret(await send(deps, "POST", "/connectors/import/claude-desktop", { confirm: false }), [200], PreviewResponse);
+  const body = { confirm: false } as const;
+  const r = interpret(await send(deps, "connectors.import", (c, o) => c.send("connectors.import", { body }, o(body))), [200], PreviewResponse);
   return r.kind === "ok" ? { kind: "ok", data: r.data.candidates } : r;
 }
 
 export async function confirmClaudeDesktopImport(
   deps: ConnectorsApiDeps, names: string[],
 ): Promise<ApiResult<{ imported: string[]; skipped: string[] }>> {
-  return interpret(await send(deps, "POST", "/connectors/import/claude-desktop", { confirm: true, names }), [200], ImportResponse);
+  const body = { confirm: true, names } as const;
+  return interpret(await send(deps, "connectors.import", (c, o) => c.send("connectors.import", { body }, o(body))), [200], ImportResponse);
 }
 
 export async function listCatalog(deps: ConnectorsApiDeps): Promise<ApiResult<CatalogEntryView[]>> {
-  const r = interpret(await send(deps, "GET", "/connectors/catalog"), [200], CatalogResponse);
+  const r = interpret(await send(deps, "connectors.catalog", (c, o) => c.send("connectors.catalog", {}, o())), [200], CatalogResponse);
   return r.kind === "ok" ? { kind: "ok", data: r.data.catalog } : r;
 }
 
 /** POST /connectors/catalog/:id/add — the daemon builds a normal connector (secrets → Keychain). */
 export async function addFromCatalog(deps: ConnectorsApiDeps, id: string, values: CatalogAddRequest = {}): Promise<ApiResult<ConnectorView>> {
-  const r = interpret(await send(deps, "POST", `/connectors/catalog/${enc(id)}/add`, values, CATALOG_ADD_TIMEOUT_MS), [201], ConnectorResponse);
+  const r = interpret(await send(deps, "connectors.catalog-add", (c, o) => c.send("connectors.catalog-add", { params: { entry: id }, body: values }, o(values))), [201], ConnectorResponse);
   return r.kind === "ok" ? { kind: "ok", data: r.data.connector } : r;
 }
 
 export async function startOAuth(deps: ConnectorsApiDeps, id: string): Promise<ApiResult<string>> {
-  const r = interpret(await send(deps, "POST", `/connectors/${enc(id)}/oauth/start`, undefined, OAUTH_START_TIMEOUT_MS), [200], OAuthStartResponse);
+  const r = interpret(await send(deps, "connectors.oauth-start", (c, o) => c.send("connectors.oauth-start", { params: { id } }, o())), [200], OAuthStartResponse);
   if (r.kind !== "ok") return r;
   return isHttpUrl(r.data.authorization_url) ? { kind: "ok", data: r.data.authorization_url } : { kind: "bad_response" };
 }
@@ -186,14 +200,15 @@ export async function startOAuth(deps: ConnectorsApiDeps, id: string): Promise<A
 /** POST /connectors/apps/call. `result` is returned unparsed (unknown): the caller validates it
  *  as an MCP CallToolResult (see apps/bridge-routing.ts). Longer timeout: connect + a real tool call. */
 export async function callAppTool(deps: ConnectorsApiDeps, req: AppCallRequest): Promise<ApiResult<unknown>> {
-  const r = interpret(await send(deps, "POST", "/connectors/apps/call", req, APP_CALL_TIMEOUT_MS), [200], AppCallResponse);
+  const r = interpret(await send(deps, "connectors.apps-call", (c, o) => c.send("connectors.apps-call", { body: req }, o(req))), [200], AppCallResponse);
   return r.kind === "ok" ? { kind: "ok", data: r.data.result } : r;
 }
 
 /** POST /connectors/open-link — the daemon opens http/https URLs with the system browser. */
 export async function openLink(deps: ConnectorsApiDeps, url: string): Promise<ApiResult<void>> {
   if (!isHttpUrl(url)) return { kind: "rejected", status: 400, error: "bad_url" };
-  return interpret<void>(await send(deps, "POST", "/connectors/open-link", { url }), [204], undefined);
+  const body = { url };
+  return interpret<void>(await send(deps, "connectors.open-link", (c, o) => c.send("connectors.open-link", { body }, o(body))), [204], undefined);
 }
 
 /** True only for an absolute http: or https: URL (https: only with `httpsOnly`). The daemon re-checks. */

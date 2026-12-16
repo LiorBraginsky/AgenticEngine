@@ -15,32 +15,21 @@
  * preflight. Bodies are at most 4 KB (32 KB for /offer) and parsed with zod.
  */
 import { z } from "zod";
-import { claims, createSurfaceRouter, type Handler, type HttpSurfaceBinding } from "@agentic/kernel";
+import type { Handler, HttpSurfaceBinding } from "@agentic/kernel";
 import { readJson } from "../settings/http-routes.js";
-import type { TokenStore } from "../memory/token-store.js";
 import { CARD_EVENTS, type Proactivity } from "./service.js";
 import type { ProactiveOffer } from "./types.js";
 
-export const PROACTIVE_PATH = "/proactive";
 const MAX_BODY_BYTES = 4 * 1024;
 /** An offer's text may be up to 4000 characters (cut to one sentence later); UTF-8 and JSON escapes need room. */
 const MAX_OFFER_BYTES = 32 * 1024;
 
-export function isProactivePath(pathname: string): boolean {
-  return claims("proactive", pathname);
-}
-
 export interface ProactiveHttpDeps {
   proactivity: Proactivity;
-  tokenStore: TokenStore;
 }
 
 const EventBody = z.object({ event: z.enum(CARD_EVENTS) }).strict();
 const RestoreBody = z.object({ key: z.string().min(1).max(200) }).strict();
-
-export async function handleProactiveHttp(req: Request, port: number, deps: ProactiveHttpDeps): Promise<Response> {
-  return createSurfaceRouter("proactive", proactiveRoutes(deps), deps.tokenStore).handle(req, { hostPort: port });
-}
 
 const methodNotAllowed = (): Response => Response.json({ error: "method_not_allowed" }, { status: 405 });
 

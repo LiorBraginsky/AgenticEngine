@@ -11,7 +11,7 @@
  * Secret VALUES never pass through here: the response reports only whether each key
  * is present in the Keychain.
  */
-import { claims, createSurfaceRouter, type HttpSurfaceBinding } from "@agentic/kernel";
+import { createSurfaceRouter, type HttpSurfaceBinding } from "@agentic/kernel";
 import { parseBaseUrl, roleTarget } from "../models/config.js";
 import type { ModelRole } from "../models/types.js";
 import type { TokenStore } from "../memory/token-store.js";
@@ -65,10 +65,6 @@ const KEY_PATH = "/settings/key";
 const MODELS_PATH = "/settings/voice-models";
 const DOWNLOAD_PATH = "/settings/voice-models/download";
 const REMOVE_PATH = "/settings/voice-models/remove";
-
-export function isSettingsPath(pathname: string): boolean {
-  return claims("settings", pathname);
-}
 
 const methodNotAllowed = (): Response => Response.json({ error: "method_not_allowed" }, { status: 405 });
 const notFound = (): Response => Response.json({ error: "not_found" }, { status: 404 });

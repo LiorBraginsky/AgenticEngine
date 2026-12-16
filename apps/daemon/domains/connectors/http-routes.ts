@@ -10,8 +10,7 @@
  * Every JSON body is zod-parsed; errors are `{ error, message? }`. No secret is ever returned.
  */
 import { z } from "zod";
-import { CALLER_GUARDED_HOST, createSurfaceRouter, type HttpSurfaceBinding } from "@agentic/kernel";
-import type { TokenStore } from "../memory/token-store.js";
+import type { HttpSurfaceBinding } from "@agentic/kernel";
 import { boundAppToolResult } from "./connector-plane.js";
 import { APPROVE_ALWAYS_TOOL, APPROVE_TOOL, DENY_TOOL } from "./approval-card.js";
 import type { ConnectorManager } from "./manager.js";
@@ -34,7 +33,6 @@ export const openLinkMacOS: OpenLinkFn = (url) => {
 };
 
 export interface ConnectorsHttpDeps {
-  tokenStore: TokenStore;
   store: ConnectorStore;
   manager: ConnectorManager;
   openLink: OpenLinkFn;
@@ -108,10 +106,6 @@ function html(body: string, status: number): Response {
       "referrer-policy": "no-referrer",
     },
   });
-}
-
-export async function handleConnectorsHttp(req: Request, url: URL, deps: ConnectorsHttpDeps): Promise<Response> {
-  return createSurfaceRouter("connectors", connectorsRoutes(deps), deps.tokenStore).handle(req, { url, hostPort: CALLER_GUARDED_HOST });
 }
 
 const notFound = (): Response => err(404, "not_found");

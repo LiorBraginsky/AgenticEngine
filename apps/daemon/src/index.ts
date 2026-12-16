@@ -306,7 +306,7 @@ export function startDaemon(
     opts.connectors?.store ?? new ConnectorStore({ dataDir, secrets: createKeychainConnectorSecrets() });
   const connectorManager =
     opts.connectors?.manager ?? new ConnectorManager({ store: connectorStore, port: () => boundPort });
-  const connectorsDeps = { tokenStore, store: connectorStore, manager: connectorManager, openLink: opts.openLink ?? openLinkMacOS };
+  const connectorsDeps = { store: connectorStore, manager: connectorManager, openLink: opts.openLink ?? openLinkMacOS };
   const env = opts.env ?? Bun.env;
   // The one place the external-agent switch is read (default OFF).
   const externalAgentsOn = opts.externalAgents ?? env.AGENTIC_EXTERNAL_AGENTS === "1";
@@ -343,7 +343,7 @@ export function startDaemon(
     now: ritualsNow,
     ...(opts.ritualsTickMs !== undefined ? { tickMs: opts.ritualsTickMs } : {}),
   });
-  const ritualsDeps = { store: ritualStore, tokenStore, onChange: kickPrep, now: ritualsNow };
+  const ritualsDeps = { store: ritualStore, onChange: kickPrep, now: ritualsNow };
   const enginePlanes = (): EngineToolPort[] => [
     ...(engineTools.projects && engineTools.claudeCode?.tools().length ? [engineTools.projects] : []),
     ...(engineTools.claudeCode ? [engineTools.claudeCode] : []),
@@ -464,7 +464,7 @@ export function startDaemon(
     voice: speakFirstVoice(voiceHub, external?.approvals ?? NO_QUESTION_WAITING),
   });
   speakFirstRef.port = speakFirst.port; // answers once the card is queued: a ritual tick never waits on the overlay
-  const proactiveDeps = { proactivity: speakFirst, tokenStore };
+  const proactiveDeps = { proactivity: speakFirst };
   opts.onProactivity?.(speakFirst);
   // voice latency: load the voice models at start instead of on the first mic click.
   if (voiceHub.enabled && voiceOpts.prewarm) void voiceHub.prewarm();

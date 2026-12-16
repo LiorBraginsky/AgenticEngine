@@ -35,7 +35,7 @@ beforeAll(async () => {
   prevDataDir = process.env.AGENTIC_DATA_DIR;
   process.env.AGENTIC_DATA_DIR = dataDir;
   const { startDaemon } = (await import(`${DAEMON_SRC}/index.js`)) as DaemonModule;
-  const { TokenStore } = (await import(`${DAEMON_SRC}/../domains/memory/token-store.js`)) as TokenModule;
+  const { TokenStore } = (await import(`${DAEMON_SRC}/../../../packages/kernel/src/auth/token-store.js`)) as TokenModule;
   daemon = startDaemon(0, undefined, undefined, null, {
     // Prewarm off: the onboarding test turns voice on, and a unit test must not load voice models.
     env: { ...process.env, LLM_PROVIDER: "mock", EMBEDDING_PROVIDER: "none", AGENTIC_VOICE_PREWARM: "0" },

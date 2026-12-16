@@ -22,7 +22,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TokenStore } from "../memory/token-store.js";
+import { TokenStore } from "@agentic/kernel";
 import type { ModelClient } from "../models/types.js";
 import { ConnectorManager } from "./manager.js";
 import { createMemoryConnectorSecrets, type ConnectorSecrets } from "./secrets.js";

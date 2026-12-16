@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { parseEnvelope } from "@agentic/protocol";
 import { decideAppRender } from "../../../../apps/overlay/src/ws/tool-call-handler.js";
 import { buildAppCsp } from "../../../../apps/overlay/src/apps/app-csp.js";
-import { TokenStore } from "../memory/token-store.js";
+import { TokenStore } from "@agentic/kernel";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
 import { CATALOG } from "./catalog.js";
 import { APP_MIME, appFromResource } from "./connector-plane.js";

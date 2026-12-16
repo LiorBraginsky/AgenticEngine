@@ -18,7 +18,7 @@ import { MemoryStore } from "./store.js";
 import { WriteGate } from "./write-gate.js";
 import { RuleBasedScanner } from "./scanner/memory-scanner.js";
 import { Hatch } from "./hatch.js";
-import { TokenStore } from "./token-store.js";
+import { TokenStore } from "@agentic/kernel";
 import type { AgentProvider } from "../providers/provider.js";
 
 // ─── Group 1: direct-deps taxonomy ────────────────────────────────────────────

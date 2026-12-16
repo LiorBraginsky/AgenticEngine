@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _clearRegisteredSecrets, redact, REDACTED } from "./log-guard.js";
-import { TokenStore } from "../domains/memory/token-store.js";
+import { TokenStore } from "@agentic/kernel";
 import { _resetMemo, resolveAnthropicKey } from "../domains/secrets/cloud-secrets.js";
 import { handleSettingsHttp } from "../domains/settings/http-routes.js";
 import { SettingsStore } from "../domains/settings/store.js";

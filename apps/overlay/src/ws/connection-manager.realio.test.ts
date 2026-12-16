@@ -27,7 +27,7 @@ import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { ConnectionManager } from "./connection-manager.js";
 import type { WebSocketLike } from "./types.js";
-import { TokenStore } from "../../../daemon/domains/memory/token-store.js";
+import { TokenStore } from "../../../../packages/kernel/src/auth/token-store.js";
 
 // ── Shared helper: adapt a real WebSocket to WebSocketLike ───────────────────
 // Passes the per-install token as Sec-WebSocket-Protocol (layer-1 gate, ADR-0003 p.5

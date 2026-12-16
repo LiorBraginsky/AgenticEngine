@@ -18,7 +18,7 @@ import { MemoryStore } from "./store.js";
 import { WriteGate } from "./write-gate.js";
 import { RuleBasedScanner } from "./scanner/memory-scanner.js";
 import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
-import { TokenStore } from "./token-store.js";
+import { TokenStore } from "@agentic/kernel";
 
 // ─── Shared daemon harness (reused verbatim from MF-02) ──────────────────────
 

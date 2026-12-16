@@ -10,7 +10,7 @@ import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { RuleBasedScanner } from "./scanner/memory-scanner.js";
 import { ConsolidationHook } from "./consolidation-hook.js";
 import { registerDistiller } from "./distiller-registration.js";
-import { TokenStore } from "./token-store.js";
+import { TokenStore } from "@agentic/kernel";
 
 let dataDir: string;
 let server: ReturnType<typeof import("../../src/index.js").startDaemon>;

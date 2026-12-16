@@ -9,7 +9,7 @@ import { test, expect, beforeAll, afterAll } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { TokenStore } from "../memory/token-store.js";
+import { TokenStore } from "@agentic/kernel";
 
 let dataDir: string;
 let daemon: ReturnType<typeof import("../../src/index.js").startDaemon>;

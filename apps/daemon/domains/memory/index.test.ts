@@ -25,7 +25,6 @@ import * as memoryScanner from "./scanner/memory-scanner.js";
 import * as store from "./store.js";
 import * as swappableMemoryProvider from "./swappable-memory-provider.js";
 import * as threadLifecycle from "./thread-lifecycle.js";
-import * as tokenStore from "./token-store.js";
 import * as writeGate from "./write-gate.js";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
@@ -51,7 +50,6 @@ describe("memory door", () => {
       "SmartDistillerProvider",
       "SwappableMemoryProvider",
       "ThreadLifecycle",
-      "TokenStore",
       "WriteGate",
       "buildEmbeddingProvider",
       "buildMemoryProvider",
@@ -87,7 +85,6 @@ describe("memory door", () => {
       store,
       swappableMemoryProvider,
       threadLifecycle,
-      tokenStore,
       writeGate,
     ];
     expect(doorMismatches(door, sources)).toEqual([]);

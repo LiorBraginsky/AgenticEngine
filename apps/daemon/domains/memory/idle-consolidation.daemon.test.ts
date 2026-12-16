@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { MemoryStore } from "./store.js";
-import { TokenStore } from "./token-store.js";
+import { TokenStore } from "@agentic/kernel";
 import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { createOpenAICompatModelClient } from "../models/adapters/openai-compat.js";
 import type { EndpointConfig } from "../models/config.js";

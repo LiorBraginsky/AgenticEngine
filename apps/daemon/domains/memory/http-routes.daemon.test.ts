@@ -233,7 +233,7 @@ test("T2.1c-7: POST /memory/forget with missing target_type → 400 bad_body", a
 test("guard: GET /memory/thread/<malformed-%> → 400 bad_target_shape (not 500 URIError)", async () => {
   const { handleMemoryHttp } = await import("./http-routes.js");
   const { MemoryStore } = await import("./store.js");
-  const { TokenStore } = await import("./token-store.js");
+  const { TokenStore } = await import("@agentic/kernel");
   const { Hatch } = await import("./hatch.js");
   const { WriteGate } = await import("./write-gate.js");
   const { RuleBasedScanner } = await import("./scanner/memory-scanner.js");

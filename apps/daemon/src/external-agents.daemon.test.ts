@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
-import { TokenStore } from "../domains/memory/token-store.js";
+import { TokenStore } from "@agentic/kernel";
 import type { ModelClient, ModelEvent, ModelRequest } from "../domains/models/types.js";
 import { fakeClaudeBinary } from "../domains/bridge/fixtures/fake-claude-bin.js";
 import { CLAUDE_CODE_STATUS_TOOL, CLAUDE_CODE_TOOL } from "../domains/bridge/claude-code-tool.js";

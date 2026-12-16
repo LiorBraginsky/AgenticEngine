@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handleSettingsHttp, type SettingsHttpDeps } from "./http-routes.js";
 import { SettingsStore } from "./store.js";
-import { TokenStore } from "../memory/token-store.js";
+import { TokenStore } from "@agentic/kernel";
 import type { ApiKeyName } from "../secrets/cloud-secrets.js";
 import type { SetResult } from "../secrets/secret-store.js";
 

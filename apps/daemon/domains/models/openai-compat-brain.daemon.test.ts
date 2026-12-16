@@ -13,7 +13,7 @@ import { MemoryStore } from "../memory/store.js";
 import { WriteGate } from "../memory/write-gate.js";
 import { RuleBasedScanner } from "../memory/scanner/memory-scanner.js";
 import { MemoryActionPort } from "../memory/memory-action-port.js";
-import { TokenStore } from "../memory/token-store.js";
+import { TokenStore } from "@agentic/kernel";
 import { createOpenAICompatModelClient } from "./adapters/openai-compat.js";
 import type { EndpointConfig } from "./config.js";
 import { fakeOpenAIFetch, type FakeOpenAIReply } from "./testing/fake-openai-fetch.js";

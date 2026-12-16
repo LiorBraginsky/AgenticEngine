@@ -3,8 +3,7 @@
  * Claude Code permission is pending (spec claude-code-voice-approvals): the user's answer to an
  * unasked sentence would be taken as the answer to that question.
  */
-import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
-import { ANNOUNCE_BUSY, type AnnounceOptions } from "../voice/voice-session.js";
+import { ANNOUNCE_BUSY, type AnnounceOptions, type AnnounceResult } from "../voice/voice-session.js";
 import type { SpeakerPort } from "./service.js";
 
 export function speakFirstVoice(

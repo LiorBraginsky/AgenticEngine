@@ -2,7 +2,7 @@ import type { Envelope } from "@agentic/protocol";
 import type { MemoryStore } from "./store.js";
 import { isUuidShaped } from "./store.js";
 import type { WriteGate } from "./write-gate.js";
-import type { SessionMessage } from "../providers/provider.js";
+import type { SessionMessage } from "./memory-provider.js";
 import type { MemoryProvider } from "./memory-provider.js";
 import { memDebug } from "./debug-log.js";
 

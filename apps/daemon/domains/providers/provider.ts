@@ -1,15 +1,17 @@
-import type { ReplyTextEvent } from "../voice/reply-tap.js";
+import type { SessionMessage } from "../memory/memory-provider.js";
 import type { Envelope } from "@agentic/protocol";
 
-/**
- * Memory-ready conversation turn. Single-turn puts exactly one in messages[].
- * Multi-turn later = append more; NOT a rewrite. No tool/role taxonomy beyond
- * user|assistant yet (kept minimal per gotchas #29/#30 — deferred).
- */
-export interface SessionMessage {
-  role: "user" | "assistant";
-  content: string;
-}
+export type ReplyTextEvent =
+  | { type: "delta"; text: string }
+  /**
+   * One model round finished; `toolUse` means more rounds follow. `tools`: the tool names that
+   * round calls (captions show what the Engine is doing; names only, never arguments).
+   */
+  | { type: "round_end"; toolUse: boolean; tools?: string[] }
+  /** The reply is complete (or failed): no more events for this id. */
+  | { type: "done" };
+
+export type { SessionMessage };
 
 /**
  * The per-turn memory-action-tool slice (2c chunk-02, ADR-0016 decision 3):

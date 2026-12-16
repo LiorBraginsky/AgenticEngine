@@ -1,7 +1,7 @@
 import type { MemoryProvider, DistillDelta, RetrievedSlice } from "../memory-provider.js";
 import type { MemoryStore } from "../store.js";
 import { REDACTION_MARKER } from "../schema.js";
-import { REMEMBERED_LABEL } from "../../providers/system-prompt.js";
+import { REMEMBERED_LABEL } from "../memory-provider.js";
 import { normalizeFactText } from "../normalize-fact-text.js";
 import { memDebug, previewStr } from "../debug-log.js";
 

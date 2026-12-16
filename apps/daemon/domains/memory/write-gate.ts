@@ -1,5 +1,5 @@
 import type { MemoryStore } from "./store.js";
-import type { SessionMessage } from "../providers/provider.js";
+import type { SessionMessage } from "./memory-provider.js";
 import { REDACTION_MARKER } from "./schema.js";
 import type { MemoryScanner } from "./scanner/memory-scanner.js";
 import { normalizeFactText } from "./normalize-fact-text.js";

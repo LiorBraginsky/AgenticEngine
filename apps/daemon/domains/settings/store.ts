@@ -10,8 +10,8 @@
  *   (index.ts); voice and presence read the store directly.
  */
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathExists, readText, writeFileAtomic } from "@agentic/kernel";
 import { defaultSettings, parseSettings, type EngineSettings } from "./schema.js";
 
 export const SETTINGS_FILENAME = "settings.json";
@@ -52,10 +52,10 @@ export class SettingsStore {
   }
 
   private static read(path: string): { settings: EngineSettings; error: string | null } {
-    if (!existsSync(path)) return { settings: defaultSettings(), error: null };
+    if (!pathExists(path)) return { settings: defaultSettings(), error: null };
     let json: unknown;
     try {
-      json = JSON.parse(readFileSync(path, "utf8"));
+      json = JSON.parse(readText(path));
     } catch {
       return { settings: defaultSettings(), error: `${SETTINGS_FILENAME} is not valid JSON` };
     }
@@ -87,11 +87,8 @@ export class SettingsStore {
     }
     const r = parseSettings(input);
     if (!r.ok) return r;
-    const tmp = `${this.path}.tmp`;
     try {
-      writeFileSync(tmp, `${JSON.stringify(r.value, null, 2)}\n`, { mode: 0o600 });
-      chmodSync(tmp, 0o600); // the mode option applies only when the file is created
-      renameSync(tmp, this.path);
+      writeFileAtomic(this.path, `${JSON.stringify(r.value, null, 2)}\n`, { mode: 0o600, temp: "fixed" });
     } catch (err: unknown) {
       return { ok: false, issues: [`could not write ${SETTINGS_FILENAME}: ${err instanceof Error ? err.message : String(err)}`] };
     }

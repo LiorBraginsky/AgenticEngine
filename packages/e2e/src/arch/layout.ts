@@ -25,11 +25,16 @@ export interface Layout {
   contracts: readonly string[];
   /** The kernel package: it imports only contracts packages (R3), and is the one home of platform access (R4). */
   kernel?: string;
+  /** The kernel's entry file: the one kernel file a file outside the kernel may import (R12). */
+  kernelDoor?: string;
   /** Folders whose tracked source files are scanned, and where no tracked symlink may live (R10). */
   sourceRoots: readonly string[];
   /** Source files directly in the repo root are scanned too. */
   scanRootFiles: boolean;
-  /** Generated build output, by path segment(s): never scanned. */
+  /**
+   * Generated build output, by path segment(s), never scanned: only directly in the repo root, in a
+   * source root, or in a package folder directly under a source root (see isGenerated in graph.ts).
+   */
   generatedDirs: readonly string[];
   /** Markdown files allowed by R6, by exact path. */
   allowedDocs: readonly string[];
@@ -85,6 +90,7 @@ export const layout: Layout = {
   daemonPackage: "apps/daemon",
   contracts: ["packages/contracts", "packages/protocol", "packages/voice-wire"],
   kernel: "packages/kernel",
+  kernelDoor: "packages/kernel/src/index.ts",
   sourceRoots: ["packages", "apps", "scripts", "test-setup"],
   scanRootFiles: true,
   generatedDirs: ["node_modules", "dist", "build", "out", "src-tauri/target", "src-tauri/gen"],

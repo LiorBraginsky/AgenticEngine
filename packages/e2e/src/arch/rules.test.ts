@@ -469,6 +469,23 @@ describe("R10 layout", () => {
   });
 });
 
+describe("R10 layout, app-level root", () => {
+  test("a folder under the app root is a violation unless listed in appFolders", () => {
+    const graph = buildGraph([], packages, {
+      tracked: ["d/app/main.ts", "d/app/stray/x.ts", "d/app/ok/y.ts", "d/src/a/x.ts"],
+      symlinks: [],
+    });
+    const withApp: Layout = { ...fixtureLayout, appRoot: "d/app", appFolders: ["ok"] };
+    const vs = r10Layout(graph, withApp);
+    expect(keys(vs)).toEqual(["folder d/app/stray"]);
+    expect(vs[0]?.message).toContain("appFolders");
+  });
+
+  test("the real layout guards apps/daemon/src", () => {
+    expect(layout.appRoot).toBe("apps/daemon/src");
+  });
+});
+
 describe("baseline comparison", () => {
   test("a violation not in the baseline is new, a baseline entry that no longer violates is stale", () => {
     const vs = [

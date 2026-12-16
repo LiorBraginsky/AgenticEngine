@@ -57,6 +57,7 @@ export class MacSignalSource implements SignalSource {
   }
 }
 
-export function defaultSignalSource(): SignalSource {
-  return process.platform === "darwin" ? new MacSignalSource() : UNKNOWN_SIGNALS;
+/** `platform` is the host platform name, as the composition root reads it. */
+export function defaultSignalSource(platform: string): SignalSource {
+  return platform === "darwin" ? new MacSignalSource() : UNKNOWN_SIGNALS;
 }

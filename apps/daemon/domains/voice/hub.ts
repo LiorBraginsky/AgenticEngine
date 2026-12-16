@@ -91,7 +91,7 @@ const CommandFromEnv = z.array(z.string().min(1)).min(1);
  *   AGENTIC_VOICE_PREWARM=0   do not load the models at daemon start
  *   AGENTIC_VOICE_INTERIM=0   no interim transcripts (captions of what the user says so far)
  */
-export function voiceHubOptionsFromEnv(env: Record<string, string | undefined> = Bun.env): VoiceHubOptions {
+export function voiceHubOptionsFromEnv(env: Record<string, string | undefined>): VoiceHubOptions {
   const opts: VoiceHubOptions = { enabled: env.AGENTIC_VOICE === "1" };
   const rawCmd = env.AGENTIC_VOICE_WORKER_CMD;
   if (rawCmd) {

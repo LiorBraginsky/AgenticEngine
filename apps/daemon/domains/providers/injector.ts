@@ -9,8 +9,8 @@ import type { EngineToolPort } from "./engine-tools.js";
  * Builds and returns the active AgentProvider selected by the LLM_PROVIDER
  * environment variable. Defaults to "mock" when unset or unknown.
  *
- * @param env - Injectable env record (defaults to Bun.env). Tests pass an
- *   explicit object so they never depend on process env.
+ * @param env - The env record to read. The composition root passes the live
+ *   process env; tests pass an explicit object so they never depend on it.
  * @param deps - ADR-0016 decision 3 DI seam: a `memoryActionPort`, when present,
  *   is threaded into a freshly-constructed llm provider so its `advance()` runs the bounded memory-action
  *   tool loop. Absent ⇒ the byte-identical singleton (no port, no tools[]).
@@ -21,7 +21,7 @@ import type { EngineToolPort } from "./engine-tools.js";
  * (gotcha #9 spirit: typed-error discipline at the port boundary).
  */
 export function buildInjector(
-  env?: Record<string, string | undefined>,
+  env: Record<string, string | undefined>,
   deps?: { memoryActionPort?: MemoryActionPort; connectorToolPort?: ConnectorToolPort; engineToolPort?: EngineToolPort },
 ): AgentProvider {
   const anthropic =
@@ -30,7 +30,7 @@ export function buildInjector(
           ...(deps.memoryActionPort ? { memoryActionPort: deps.memoryActionPort } : {}),
           ...(deps.connectorToolPort ? { connectorToolPort: deps.connectorToolPort } : {}),
           ...(deps.engineToolPort ? { engineToolPort: deps.engineToolPort } : {}),
-          ...(env ? { env } : {}),
+          env,
         })
       : brainProvider; // byte-identical singleton when no port
 
@@ -40,7 +40,7 @@ export function buildInjector(
     [LLM_PROVIDER_ALIAS, anthropic],
   ]);
 
-  const requested = (env ?? Bun.env)["LLM_PROVIDER"] ?? "mock";
+  const requested = env["LLM_PROVIDER"] ?? "mock";
   const active = registry.get(requested);
 
   if (!active) {

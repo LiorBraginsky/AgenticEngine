@@ -17,9 +17,9 @@
  * The answer is stored in config.ts and read when a model client is built, so a client's
  * capability never changes while it lives (spec S2: no runtime degradation).
  */
+import { readCapped, type FetchFn } from "@agentic/kernel";
 import { z } from "zod";
 import { detectedToolSupport, roleTarget, setDetectedToolSupport, toolsOverride, type EndpointConfig } from "./config.js";
-import { readCapped, type FetchFn } from "../settings/local-models.js";
 
 export type ToolSupport = "yes" | "no" | "unknown";
 

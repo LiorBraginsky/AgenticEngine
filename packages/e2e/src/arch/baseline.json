@@ -232,13 +232,12 @@
   "R6": {
     "outside": [],
     "lines": {
-      ".claude/skills/likec4-sync/SKILL.md": 40,
+      "ARCHITECTURE.md": 58,
       "GOTCHAS.md": 57,
       "README.md": 48,
       "RUNNING.md": 62,
       "SECURITY.md": 25,
       "apps/overlay/README.md": 62,
-      "orchestration/docs/adr/0000-template.md": 58,
       "orchestration/docs/adr/0002-ui-as-tool-calls.md": 87,
       "orchestration/docs/adr/0012-conversation-and-memory-model.md": 72,
       "orchestration/docs/adr/0013-daemon-memory-write-http-surface-caller-auth.md": 51,
@@ -252,6 +251,7 @@
       "orchestration/docs/adr/0021-widgets-are-mcp-apps.md": 71,
       "orchestration/docs/adr/0022-proactivity-permission-ladder.md": 73,
       "orchestration/docs/adr/0023-presence-layer.md": 53,
+      "orchestration/docs/adr/0024-layered-structure.md": 40,
       "orchestration/docs/adr/README.md": 24,
       "packages/voice-worker/README.md": 119
     }

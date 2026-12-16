@@ -1,0 +1,57 @@
+# Architecture map (generated from code by `bun run map`; do not edit by hand)
+
+Arrows are import edges of non-test files, aggregated per app, domain and package. Dependencies point
+down: apps -> domains -> kernel -> contracts. A domain is imported only through `apps/daemon/domains/<domain>/index.ts`, the kernel only through `packages/kernel/src/index.ts`.
+
+```mermaid
+flowchart TD
+  overlay["overlay"]; daemon["daemon"]; kernel["kernel"]; contracts["contracts"]; protocol["protocol"]; voice_wire["voice-wire"]; daemon_client["daemon-client"]; e2e["e2e"]; voice_worker[/"voice-worker (process)"/]
+  subgraph domains["domains, lowest first: secrets < models < memory < connectors < settings < providers < voice < bridge < proactivity < projects < rituals < evals"]
+    secrets["secrets"]; models["models"]; memory["memory"]; connectors["connectors"]; settings["settings"]; providers["providers"]; voice["voice"]; bridge["bridge"]; proactivity["proactivity"]; projects["projects"]; rituals["rituals"]; evals["evals"]
+  end
+  overlay --> contracts & protocol & voice_wire & daemon_client
+  daemon --> secrets & models & memory & connectors & settings & providers & voice & bridge & proactivity & projects & rituals & evals & kernel & contracts & protocol
+  secrets --> kernel
+  models --> secrets & kernel
+  memory --> secrets & models & kernel & protocol
+  connectors --> secrets & models & kernel & contracts & protocol
+  settings --> secrets & models & kernel & contracts
+  providers --> daemon & secrets & models & memory & connectors & protocol
+  voice --> models & providers & kernel & voice_wire
+  voice -.->|runs| voice_worker
+  bridge --> daemon & models & connectors & providers & voice & kernel & contracts & voice_wire
+  proactivity --> settings & voice & kernel
+  projects --> models & providers & bridge & kernel
+  rituals --> models & providers & proactivity & kernel
+  evals --> models & memory & providers
+  kernel --> contracts
+  daemon_client --> contracts
+  e2e --> secrets & kernel & contracts & protocol & voice_wire
+  e2e -.->|runs| voice_worker
+```
+
+## Domains (a domain may import only domains above it, the kernel and the contracts packages)
+| # | Domain | May import | Imports today |
+| --- | --- | --- | --- |
+| 1 | secrets | no domain | none |
+| 2 | models | secrets | secrets |
+| 3 | memory | secrets … models | secrets, models |
+| 4 | connectors | secrets … memory | secrets, models |
+| 5 | settings | secrets … connectors | secrets, models |
+| 6 | providers | secrets … settings | secrets, models, memory, connectors |
+| 7 | voice | secrets … providers | models, providers |
+| 8 | bridge | secrets … voice | models, connectors, providers, voice |
+| 9 | proactivity | secrets … bridge | settings, voice |
+| 10 | projects | secrets … proactivity | models, providers, bridge |
+| 11 | rituals | secrets … projects | models, providers, proactivity |
+| 12 | evals | secrets … rituals | models, memory, providers |
+
+## Routes (`packages/contracts/src/http-routes.ts`, 41 routes; auth level per route)
+| Surface | Routes | Auth |
+| --- | --- | --- |
+| connectors | 12 | oauth-state 1, token 11 |
+| memory | 4 | token 4 |
+| rituals | 8 | token 8 |
+| settings | 8 | token 8 |
+| proactive | 6 | token 6 |
+| socket | 3 | socket 2, socket-local 1 |

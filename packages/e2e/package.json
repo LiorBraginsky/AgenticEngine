@@ -6,6 +6,7 @@
   "dependencies": {
     "@agentic/contracts": "workspace:*",
     "@agentic/daemon-client": "workspace:*",
+    "@agentic/kernel": "workspace:*",
     "@agentic/protocol": "workspace:*",
     "@agentic/voice-wire": "workspace:*"
   },

@@ -27,7 +27,8 @@ export function requestFailed(err: unknown): Response {
 }
 
 export const DAEMON_HOST = LOOPBACK_HOST; // loopback only (ADR-0003 p.3); the kernel's serve() fixes it
-export const DAEMON_PORT = 7777;
+export { DAEMON_PORT } from "@agentic/contracts";
+import { DAEMON_PORT } from "@agentic/contracts";
 
 export { resolveDataDir } from "@agentic/kernel";
 import { resolveDataDir } from "@agentic/kernel";

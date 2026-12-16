@@ -22,6 +22,7 @@
 import { join } from "node:path";
 import { z } from "zod";
 import { readText, resolveDataDir, serveStdioLines, writeStdout } from "@agentic/kernel";
+import { DAEMON_HOST, DAEMON_PORT } from "@agentic/contracts";
 import { parseDaemonPort } from "../../src/lifecycle.js";
 import { BRIDGE_REPLACED_CODE } from "./claude-code-bridge.js";
 import { BRIDGE_WS_PATH, MAX_BRIDGE_TEXT, parseBridgeServerMessage } from "./wire.js";
@@ -268,10 +269,10 @@ function defaultSocket(url: string, token: string): ChannelSocket {
 
 /** Where the daemon listens and its token, from the same env and data dir the daemon uses. */
 export function daemonEndpoint(env: Record<string, string | undefined> = Bun.env): { url: string; token: string } {
-  const port = parseDaemonPort(env.AGENTIC_DAEMON_PORT) ?? 7777;
+  const port = parseDaemonPort(env.AGENTIC_DAEMON_PORT) ?? DAEMON_PORT;
   const dataDir = env.AGENTIC_DATA_DIR ?? resolveDataDir();
   const token = readText(join(dataDir, "auth-token")).trim();
-  return { url: `ws://127.0.0.1:${port}${BRIDGE_WS_PATH}`, token };
+  return { url: `ws://${DAEMON_HOST}:${port}${BRIDGE_WS_PATH}`, token };
 }
 
 if (import.meta.main) {

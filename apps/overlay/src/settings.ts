@@ -24,11 +24,12 @@ import { applyTheme, status } from "./ui/ds.js";
 import { EV_APPEARANCE_PREF, parseAppearance, setAppearance } from "./appearance/prefs.js";
 import type { ConnState } from "./settings/ui-types.js";
 import { parseHotkeyNotes } from "./hotkeys/notes.js";
+import { DAEMON_HTTP_BASE } from "@agentic/contracts";
 
 /** Emitted (e.g. by onboarding's last step) to bring a section of Settings into view. */
 export const EV_SETTINGS_FOCUS = "settings://focus";
 
-const BASE_URL = "http://127.0.0.1:7777";
+const BASE_URL = DAEMON_HTTP_BASE;
 
 async function main(): Promise<void> {
   const root = document.getElementById("settings-root");

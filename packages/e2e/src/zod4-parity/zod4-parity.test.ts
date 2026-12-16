@@ -5,6 +5,8 @@
  * order, same values). The corpus is every frame the test suite parsed (frames.json: harvested from
  * a full `bun test` run, strings over 256 characters cut, since the schemas only check their length),
  * every value nested in those frames, and seeded mutations of each (test-setup/schema-parity.ts).
+ * Every schema's structure (zod3Tree, zod4Tree) is also compared, so a key no input carries, an
+ * unknown-key mode or a length check that counts code points shows even where no case reaches it.
  * One known class of disagreement is counted and printed, not failed: inputs JSON cannot carry (a
  * Date or Map holding the right keys, a class instance or RegExp as a record; see hasNonPlainObject),
  * because no wire frame can hold them.
@@ -14,7 +16,25 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as nextProtocol from "@agentic/protocol";
 import * as nextVoice from "@agentic/voice-wire";
-import { canon, compoundMutations, hasNonPlainObject, mutations, sameValue, seeded, wordsOf, type Case } from "../../../../test-setup/schema-parity.js";
+import {
+  canon,
+  compoundMutations,
+  hasNonPlainObject,
+  keysOf,
+  KEY_LIMITS,
+  LENGTH_LIMITS,
+  mutations,
+  sameValue,
+  seeded,
+  treeKeyLimits,
+  treeKeys,
+  treeLimits,
+  treeStrings,
+  wordsOf,
+  zod3Tree,
+  zod4Tree,
+  type Case,
+} from "../../../../test-setup/schema-parity.js";
 import * as oldProtocol from "./zod3-protocol.test-util.js";
 import * as oldVoice from "./zod3-voice-wire.test-util.js";
 
@@ -66,6 +86,12 @@ function nestedValues(values: readonly unknown[]): unknown[] {
 
 const nested = nestedValues(allFrames);
 const words = wordsOf(allFrames);
+
+/** Every key name in the frames and in either major's schemas: each is added to every object. */
+const keys = keysOf(
+  allFrames,
+  PACKAGES.flatMap(({ next, old }) => schemaNames(old).flatMap((k) => [...treeKeys(zod3Tree(old[k])), ...treeKeys(zod4Tree(next[k]))])),
+);
 
 /** Shape of a value: identifier-like strings kept (discriminators, enum values), other strings and numbers erased. */
 function shape(v: unknown): string {
@@ -143,8 +169,8 @@ function* corpus(name: string, old: AnySchema): Generator<Case> {
   const seeds = seedsFor(old);
   const rand = seeded(hash(name));
   for (const [i, seed] of seeds.entries()) {
-    for (const c of mutations(seed, words)) yield { label: `seed ${i} ${c.label}`, input: c.input };
-    for (const c of compoundMutations(seed, words, rand, 30)) yield { label: `seed ${i} ${c.label}`, input: c.input };
+    for (const c of mutations(seed, words, keys)) yield { label: `seed ${i} ${c.label}`, input: c.input };
+    for (const c of compoundMutations(seed, words, rand, 30, keys)) yield { label: `seed ${i} ${c.label}`, input: c.input };
   }
 }
 
@@ -180,6 +206,25 @@ describe.each(PACKAGES)("zod 4 parity: $name", ({ name, next, old }) => {
     }
   });
 
+  test("every schema has the zod 3 copy's structure (keys, optionality, unknown-key mode, options, checks)", () => {
+    const differ = schemaNames(old).filter((key) => canon(zod4Tree(next[key])) !== canon(zod3Tree(old[key])));
+    for (const key of differ) expect({ key, tree: zod4Tree(next[key]) }).toEqual({ key, tree: zod3Tree(old[key]) });
+    expect(differ).toEqual([]);
+  });
+
+  test("no zod 4 string length check counts code points (a native .max(), or a .min() over 1)", () => {
+    const counted = schemaNames(next).flatMap((key) => treeStrings(zod4Tree(next[key])).filter((s) => s.endsWith(" code-points")).map((s) => `${key}: ${s}`));
+    expect(counted).toEqual([]);
+  });
+
+  test("every length limit in the schemas is one the corpus probes around", () => {
+    const limits = schemaNames(old).flatMap((key) => [...treeLimits(zod3Tree(old[key])), ...treeLimits(zod4Tree(next[key]))]);
+    expect(limits.length).toBeGreaterThan(0);
+    expect(limits.filter((n) => !LENGTH_LIMITS.includes(n))).toEqual([]);
+    const keyLimits = schemaNames(old).flatMap((key) => [...treeKeyLimits(zod3Tree(old[key])), ...treeKeyLimits(zod4Tree(next[key]))]);
+    expect(keyLimits.filter((n) => !KEY_LIMITS.includes(n))).toEqual([]);
+  });
+
   for (const key of schemaNames(old)) {
     test(`${key}: same accept/reject and same parsed output on the corpus`, () => {
       const oldSchema = old[key] as AnySchema;
@@ -194,14 +239,14 @@ describe.each(PACKAGES)("zod 4 parity: $name", ({ name, next, old }) => {
 });
 
 describe("zod 4 parity: the parse helpers", () => {
-  const texts = (inputs: readonly unknown[]): string[] => {
-    const out = ["", "not json", "null", "{", "[]", "\ufeff{}", '{"type":"voice_stop"}', '{"type":"voice_stop","__proto__":{"x":1}}'];
-    for (const v of inputs) {
-      const s = JSON.stringify(v);
-      if (s !== undefined) out.push(s);
+  /** One text at a time: the boundary strings make the texts too large to hold all at once. */
+  function* texts(inputs: Iterable<Case>): Generator<string> {
+    yield* ["", "not json", "null", "{", "[]", "\ufeff{}", '{"type":"voice_stop"}', '{"type":"voice_stop","__proto__":{"x":1}}'];
+    for (const c of inputs) {
+      const s = JSON.stringify(c.input);
+      if (s !== undefined) yield s;
     }
-    return out;
-  };
+  }
 
   test("parseEnvelope classifies every case the same (kind, unknown type, parsed message)", () => {
     type Parsed = ReturnType<typeof nextProtocol.parseEnvelope> | ReturnType<typeof oldProtocol.parseEnvelope>;
@@ -220,12 +265,12 @@ describe("zod 4 parity: the parse helpers", () => {
   });
 
   test("parseClientMessage and parseServerMessage return the same value for every text frame", () => {
-    const inputs = [
-      ...corpus("parseClientMessage", oldVoice.ClientMessage as AnySchema),
-      ...corpus("parseServerMessage", oldVoice.ServerMessage as AnySchema),
-    ].map((c) => c.input);
+    function* inputs(): Generator<Case> {
+      yield* corpus("parseClientMessage", oldVoice.ClientMessage as AnySchema);
+      yield* corpus("parseServerMessage", oldVoice.ServerMessage as AnySchema);
+    }
     const mismatches: string[] = [];
-    for (const t of texts(inputs)) {
+    for (const t of texts(inputs())) {
       const pairs: [unknown, unknown][] = [
         [oldVoice.parseClientMessage(t), nextVoice.parseClientMessage(t)],
         [oldVoice.parseServerMessage(t), nextVoice.parseServerMessage(t)],

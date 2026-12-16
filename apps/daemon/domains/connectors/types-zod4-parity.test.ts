@@ -6,10 +6,28 @@
  * printed: inputs JSON cannot carry (see hasNonPlainObject), and the element issues of an over-long
  * array, which zod 4 does not list after the length issue (same first issue, same rejection).
  * Corpus: the seeds below, every value nested in them, and seeded mutations of each
- * (test-setup/schema-parity.ts).
+ * (test-setup/schema-parity.ts). Every schema's structure (zod3Tree, zod4Tree) is also compared.
  */
 import { describe, expect, test } from "bun:test";
-import { canon, compoundMutations, hasNonPlainObject, mutations, sameValue, seeded, wordsOf, type Case } from "../../../../test-setup/schema-parity.js";
+import {
+  canon,
+  compoundMutations,
+  hasNonPlainObject,
+  keysOf,
+  KEY_LIMITS,
+  LENGTH_LIMITS,
+  mutations,
+  sameValue,
+  seeded,
+  treeKeyLimits,
+  treeKeys,
+  treeLimits,
+  treeStrings,
+  wordsOf,
+  zod3Tree,
+  zod4Tree,
+  type Case,
+} from "../../../../test-setup/schema-parity.js";
 import * as next from "./types.js";
 import * as old from "./types-zod3.test-util.js";
 import { zod3Issues } from "./zod3-compat.js";
@@ -72,12 +90,21 @@ const nested: unknown[] = [];
 }
 const words = wordsOf(SEEDS);
 
+const oldModule = old as Record<string, unknown>;
+const nextModule = next as Record<string, unknown>;
+
+/** Every key name in the seeds and in either major's schemas: each is added to every object. */
+const keys = keysOf(
+  SEEDS,
+  schemaNames.flatMap((k) => [...treeKeys(zod3Tree(oldModule[k])), ...treeKeys(zod4Tree(nextModule[k]))]),
+);
+
 function* corpus(oldSchema: Schema, salt: number): Generator<Case> {
   for (const [i, v] of nested.entries()) yield { label: `value ${i}`, input: v };
   const rand = seeded(0xc0ffee ^ salt);
   for (const [i, seed] of nested.filter((v) => oldSchema.safeParse(v).success).entries()) {
-    for (const c of mutations(seed, words)) yield { label: `seed ${i} ${c.label}`, input: c.input };
-    for (const c of compoundMutations(seed, words, rand, 60)) yield { label: `seed ${i} ${c.label}`, input: c.input };
+    for (const c of mutations(seed, words, keys)) yield { label: `seed ${i} ${c.label}`, input: c.input };
+    for (const c of compoundMutations(seed, words, rand, 60, keys)) yield { label: `seed ${i} ${c.label}`, input: c.input };
   }
 }
 
@@ -102,6 +129,25 @@ describe("connector schemas on zod 4: parity with zod 3", () => {
   test("the same schema exports as the zod 3 copy", () => {
     const nextNames = Object.keys(next).filter((k) => isSchema((next as Record<string, unknown>)[k])).sort();
     expect(nextNames).toEqual(schemaNames);
+  });
+
+  test("every schema has the zod 3 copy's structure (keys, optionality, unknown-key mode, options, checks)", () => {
+    const differ = schemaNames.filter((key) => canon(zod4Tree(nextModule[key])) !== canon(zod3Tree(oldModule[key])));
+    for (const key of differ) expect({ key, tree: zod4Tree(nextModule[key]) }).toEqual({ key, tree: zod3Tree(oldModule[key]) });
+    expect(differ).toEqual([]);
+  });
+
+  test("no zod 4 string length check counts code points (a native .max(), or a .min() over 1)", () => {
+    const counted = schemaNames.flatMap((key) => treeStrings(zod4Tree(nextModule[key])).filter((s) => s.endsWith(" code-points")).map((s) => `${key}: ${s}`));
+    expect(counted).toEqual([]);
+  });
+
+  test("every length limit in the schemas is one the corpus probes around", () => {
+    const limits = schemaNames.flatMap((key) => [...treeLimits(zod3Tree(oldModule[key])), ...treeLimits(zod4Tree(nextModule[key]))]);
+    expect(limits.length).toBeGreaterThan(0);
+    expect(limits.filter((n) => !LENGTH_LIMITS.includes(n))).toEqual([]);
+    const keyLimits = schemaNames.flatMap((key) => [...treeKeyLimits(zod3Tree(oldModule[key])), ...treeKeyLimits(zod4Tree(nextModule[key]))]);
+    expect(keyLimits.filter((n) => !KEY_LIMITS.includes(n))).toEqual([]);
   });
 
   let total = 0;

@@ -22,7 +22,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { resolveDataDir } from "../../src/data-dir.js";
+import { resolveDataDir } from "@agentic/kernel";
 import { parseDaemonPort } from "../../src/lifecycle.js";
 import { BRIDGE_REPLACED_CODE } from "./claude-code-bridge.js";
 import { BRIDGE_WS_PATH, MAX_BRIDGE_TEXT, parseBridgeServerMessage } from "./wire.js";

@@ -12,10 +12,10 @@
  */
 import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { TimedEntry, TraceEntry, TraceSink } from "@agentic/kernel";
-import { redact } from "./log-guard.js";
+import type { TimedEntry, TraceEntry, TraceSink } from "./trace-types.js";
+import { redact } from "./redact.js";
 
-export type { TimedEntry, TraceEntry, TraceSink } from "@agentic/kernel";
+export type { TimedEntry, TraceEntry, TraceSink } from "./trace-types.js";
 
 const RING = 30;
 /** turns.log is rotated (at start and every 100 entries) once past this (the previous one kept as turns.log.1). */

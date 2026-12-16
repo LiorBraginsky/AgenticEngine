@@ -4,7 +4,7 @@ import { type ConsolidationHook, type IdleConsolidator, memDebug, previewStr, ty
 import type { BrainToolDetector } from "../domains/models/index.js";
 import type { ReplyTap, ReplyTextEvent, VoiceHub } from "../domains/voice/index.js";
 import type { ExternalAgents } from "./features.js";
-import type { TurnTrace } from "./turn-trace.js";
+import type { TurnTrace } from "@agentic/kernel";
 import { trackPending } from "./lifecycle.js";
 
 const sessions = new Map<string, ProviderSessionState>();

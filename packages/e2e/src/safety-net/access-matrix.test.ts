@@ -9,8 +9,9 @@
  * path edges (trailing slashes, case, encoded and dot segments, parameter shapes, query strings),
  * unknown paths with every kind of method and body, bodies just over each limit, at it and empty
  * ones, per-route limits, paths that share a surface's prefix but not its "/", other methods
- * outside the surfaces, duplicate and upper-case headers, plain HTTP to the socket paths and WebSocket upgrades, in
- * many combinations of token × Origin × Host, in two daemon
+ * outside the surfaces, duplicate and upper-case headers, plain HTTP to the socket paths and WebSocket upgrades,
+ * id shapes the route patterns refuse, per write route whether it reads its body and what a body
+ * just over its limit gets, in many combinations of token × Origin × Host, in two daemon
  * configurations, and records what comes back in snapshots-temp/access-matrix-full.json. A router
  * that replaces the dispatch must give the same file.
  *
@@ -19,11 +20,11 @@
  * answered by the route itself, not by the surface's fallback (unknown path or wrong method): the
  * route inputs are chosen so that the handler's answer differs from that fallback.
  *
- * Every request goes over a raw TCP socket (node:net), so the Host header is exactly the one
- * written here. A cell is the status, the body and the headers content-type, vary and every
- * access-control-*. Bodies with volatile data (ids, revisions, ports, paths) are recorded as their
- * sorted top-level JSON keys. Answers that differ by platform past the gates are recorded as
- * "through the gates" (see PLATFORM below).
+ * Every request goes over a raw TCP socket (Bun.connect), so the Host header is exactly the one
+ * written here. A cell is the status, the body and the headers listed in RECORDED_HEADERS (etag as
+ * present only, a subprotocol that echoes the token as <token>). Bodies with volatile data (ids,
+ * revisions, ports, paths) are recorded as their sorted top-level JSON keys. Answers that differ by
+ * platform past the gates are recorded as "through the gates" (see Recording below).
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -63,7 +64,7 @@ type Kind =
  * (the body holds ids, revisions, ports or paths); platform: "through the gates" only.
  */
 type Recording = "body" | "shape" | "platform";
-type CaseSet = "http" | "ws" | "http reduced" | "ws reduced" | "header forms" | "http reduced + subprotocol";
+type CaseSet = "http" | "ws" | "http reduced" | "ws reduced" | "header forms" | "http reduced + subprotocol" | "good and no token";
 interface Row {
   kind: Kind;
   method: string;
@@ -85,6 +86,7 @@ interface Row {
 const opt = (body: unknown, recording: Recording | undefined) => ({ ...(body !== undefined ? { body } : {}), ...(recording ? { recording } : {}) });
 const route = (method: string, r: string, path: string = r, body?: unknown, recording?: Recording): Row => ({ kind: "route", method, route: r, path, cases: "http", ...opt(body, recording) });
 const other = (kind: Kind, method: string, path: string, cases: CaseSet = "http", body?: unknown): Row => ({ kind, method, route: path, path, cases, ...opt(body, undefined) });
+const rowName = (r: Row, ws: boolean): string => (ws ? `WS ${r.path}` : `${r.method} ${r.route}`);
 
 /**
  * Read from the code: every HTTP route each surface answers. The inputs are harmless and chosen so
@@ -369,6 +371,57 @@ const POST_FORM_ROWS: Row[] = [
   other("path edge", "PATCH", `/connectors/${SEEDED}/`, "http reduced", { enabled: "not a boolean" }),
 ];
 
+/**
+ * Ids that fit any one segment but not the route's own pattern (proactivity ITEM_RE: 36 characters
+ * of lower-case hex and "-"). Connector and catalog ids are checked against CONNECTOR_ID_RE too,
+ * but only ids that fit it can be stored, so a looser pattern would answer the same 404 there.
+ */
+const ID_SHAPE_ROWS: Row[] = [
+  other("path edge", "POST", "/proactive/items/not-a-uuid", "http reduced", {}),
+  other("path edge", "POST", `/proactive/items/${ID.slice(0, -1)}A`, "http reduced", {}),
+  // The commitment route takes exactly two segments: one more is no route.
+  other("path edge", "POST", `/commitments/${ID}/extra`, "http reduced", { status: "no-such-status" }),
+];
+
+const SURFACES = ["/connectors", "/memory", "/rituals", "/commitments", "/settings", "/proactive"];
+const surfaceOf = (path: string): string => {
+  const s = SURFACES.find((p) => path === p || path.startsWith(`${p}/`)) ?? "";
+  return s === "/commitments" ? "/rituals" : s;
+};
+
+/** The rows above, by name: a generated row that one of them already asks is not added again. */
+const EARLIER_NAMES = new Set(
+  [...ROUTES, ...SURFACE_ROWS, ...EDGE_ROWS, ...OUTSIDE_ROWS, ...ENCODED_ROWS, ...PARAMETER_ROWS, ...UNKNOWN_ROWS, ...BODY_ROWS, ...QUERY_ROWS, ...HEADER_ROWS, ...OUTSIDE_METHOD_ROWS, ...ROUTE_BODY_ROWS, ...RITUAL_SEGMENT_ROWS, ...PREFIX_ROWS, ...POST_FORM_ROWS, ...ID_SHAPE_ROWS].map((r) => rowName(r, false)),
+);
+const isNew = (r: Row): boolean => !EARLIER_NAMES.has(rowName(r, false));
+/** A route row's path with the ritual a delete row removes replaced by an id no record has (nothing is removed). */
+const harmlessPath = (r: Row): string => r.path.replace(RITUAL, ID);
+/** Platform-dependent past the gates stays so on every row of that route. */
+const platformOf = (r: Row): Partial<Row> => (r.recording === "platform" ? { recording: "platform" } : {});
+
+/** Every write route with a body that is not JSON: whether the route reads its body before it answers. */
+const BODY_READ_ROWS: Row[] = ROUTES.filter((r) => ["POST", "PUT", "PATCH", "DELETE"].includes(r.method))
+  .map((r) => named("body", r.method, `${r.route} (body not JSON)`, harmlessPath(r), "http reduced", { rawBody: "not json", ...platformOf(r) }))
+  .filter(isNew);
+
+/**
+ * The body limit each route reads up to, as written in the code: connectors 1 MiB, rituals 16 KiB,
+ * settings 64 KiB, proactive 4 KiB and 32 KiB for /offer. Memory has none of its own: its rows
+ * record what a body one byte over the settings limit gets.
+ */
+const LIMIT_BY_SURFACE: Record<string, number> = { "/connectors": 1024 * 1024, "/memory": 64 * 1024, "/rituals": 16 * 1024, "/settings": 64 * 1024, "/proactive": 4 * 1024 };
+const limitOf = (r: Row): number => (r.route === "/proactive/offer" ? 32 * 1024 : LIMIT_BY_SURFACE[surfaceOf(r.route)]!);
+/** Write routes that never read their body (their body-not-JSON rows show it), so no limit applies. */
+const BODY_NOT_READ = new Set(["POST /connectors/:id/check", "POST /connectors/:id/oauth/start", "DELETE /connectors/:id", "POST /proactive/unmute"]);
+/** Every route that reads a body, with one just over its limit (Content-Length declared). */
+const LIMIT_ROWS: Row[] = ROUTES.filter((r) => ["POST", "PUT", "PATCH"].includes(r.method) && !BODY_NOT_READ.has(rowName(r, false)))
+  .map((r) => named("body", r.method, `${r.route} (${limitOf(r) + 1} bytes)`, harmlessPath(r), "good and no token", { rawBody: sized(limitOf(r) + 1), ...platformOf(r) }))
+  .filter(isNew);
+
+/** More bodies of exactly a route's limit: valid JSON that the route reads and refuses. */
+const MORE_AT_LIMIT: Array<[string, string, number, string]> = [["POST", "/settings/voice-models/remove", 64 * 1024, '"model":"no-such-model",']];
+const MORE_AT_LIMIT_ROWS: Row[] = MORE_AT_LIMIT.map(([m, p, n, head]) => named("body", m, `${p} (${n} bytes, the limit)`, p, "http reduced", { rawBody: sized(n, head) }));
+
 const HTTP_ROWS: Row[] = [
   ...ROUTES,
   ...SURFACE_ROWS,
@@ -387,6 +440,10 @@ const HTTP_ROWS: Row[] = [
   ...RITUAL_SEGMENT_ROWS,
   ...PREFIX_ROWS,
   ...POST_FORM_ROWS,
+  ...ID_SHAPE_ROWS,
+  ...BODY_READ_ROWS,
+  ...LIMIT_ROWS,
+  ...MORE_AT_LIMIT_ROWS,
 ];
 const WS_ROWS: Row[] = [
   ...["/", "/voice", "/bridge", "/no-such-path"].map((p) => other("websocket", "GET", p, "ws")),
@@ -519,6 +576,8 @@ const CASES: Record<CaseSet, Record<string, Case>> = {
     ...REDUCED_CASES,
     "token: in Sec-WebSocket-Protocol": c("in subprotocol"),
   },
+  // Large bodies: whether the limit sits before or after the token gate.
+  "good and no token": { good: c("right"), "token: none": c("none") },
 };
 
 /** A header written once per value, in order, when it is a list. */
@@ -609,6 +668,7 @@ function rawRequest(port: number, method: string, path: string, headers: Headers
       if (err) reject(err);
       else resolve(a as Answer);
     };
+    // Fired before `open`, there is no socket to close yet: `open` closes it (settled is set).
     const timer = setTimeout(() => finish(new Error(`no answer to ${method} ${path} in 15 s`)), 15_000);
     /** Resolves once the answer is complete; once the connection is over, an incomplete answer fails. */
     const tryParse = (ended: boolean): void => {
@@ -645,7 +705,9 @@ function rawRequest(port: number, method: string, path: string, headers: Headers
       if (ended && error === undefined) finish(undefined, { status, headers: hs, body: rest.toString("utf8") });
       else if (ended) fail(`body cut for ${method} ${path}`);
     };
-    // Written piece by piece as the socket drains; stops once the answer has begun or a write failed.
+    // Writes pieces of at most WRITE_PIECE bytes for as long as the socket takes them whole or in
+    // part (write returns the bytes taken); when it takes none, the rest waits for `drain`. Writes
+    // nothing more once an answer byte has arrived, the request is settled, or a write failed.
     let at = 0;
     let writing = true;
     const writeMore = (s: Socket): void => {
@@ -662,6 +724,10 @@ function rawRequest(port: number, method: string, path: string, headers: Headers
       socket: {
         open(s) {
           sock = s;
+          if (settled) {
+            s.terminate();
+            return;
+          }
           writeMore(s);
         },
         drain: writeMore,
@@ -702,12 +768,19 @@ function dechunk(b: Buffer): string | undefined {
 
 // ── Recording ─────────────────────────────────────────────────────────────────────────────────
 
-/** Headers a cell records: those the wrapper stamps (vary, access-control-*) and, unless the answer is "through the gates", content-type. */
-function recordedHeaders(h: Map<string, string>, withContentType: boolean): string[] {
+/** Headers a cell records past the gates (beside vary and access-control-*, which every cell records). */
+const RECORDED_HEADERS = new Set(["content-type", "cache-control", "content-security-policy", "referrer-policy", "sec-websocket-protocol", "allow", "www-authenticate", "etag"]);
+
+/**
+ * Headers a cell records, when present: those the wrapper stamps (vary, access-control-*) and,
+ * unless the answer is "through the gates", RECORDED_HEADERS. An etag names a revision, so only
+ * that it is there is recorded; the token is never written, only where it is echoed.
+ */
+function recordedHeaders(h: Map<string, string>, full: boolean, token: string): string[] {
   return [...h.entries()]
-    .filter(([k]) => k === "vary" || k.startsWith("access-control-") || (withContentType && k === "content-type"))
+    .filter(([k]) => k === "vary" || k.startsWith("access-control-") || (full && RECORDED_HEADERS.has(k)))
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([k, v]) => `${k}: ${v}`);
+    .map(([k, v]) => `${k}: ${k === "etag" ? "<present>" : v.split(token).join("<token>")}`);
 }
 
 /** A JSON object body as its sorted top-level keys; anything else as it is. */
@@ -726,12 +799,12 @@ const MAX_INLINE_BODY = 240;
 const digest = (body: string): string =>
   body.length <= MAX_INLINE_BODY ? body : `sha256 ${createHash("sha256").update(body).digest("hex").slice(0, 16)}, ${Buffer.byteLength(body)} bytes`;
 
-function cell(row: Row, a: Answer): string {
-  if (a.status === 101) return [UPGRADED, ...recordedHeaders(a.headers, false)].join(" | ");
+function cell(row: Row, a: Answer, token: string): string {
+  if (a.status === 101) return [UPGRADED, ...recordedHeaders(a.headers, true, token)].join(" | ");
   const gate = a.status === 401 || a.status === 403;
-  if (!gate && row.recording === "platform") return [THROUGH, ...recordedHeaders(a.headers, false)].join(" | ");
+  if (!gate && row.recording === "platform") return [THROUGH, ...recordedHeaders(a.headers, false, token)].join(" | ");
   const body = a.body === "" ? "(no body)" : !gate && row.recording === "shape" ? shape(a.body) : digest(a.body);
-  return [`${a.status} ${body}`, ...recordedHeaders(a.headers, true)].join(" | ");
+  return [`${a.status} ${body}`, ...recordedHeaders(a.headers, true, token)].join(" | ");
 }
 
 interface Context {
@@ -775,8 +848,6 @@ interface RecordedRow {
   cells: Record<string, string>;
 }
 
-const rowName = (r: Row, ws: boolean): string => (ws ? `WS ${r.path}` : `${r.method} ${r.route}`);
-
 /** Kept out of the snapshot: the good case's raw answer per row, for the control. */
 type GoodAnswers = Map<string, Answer>;
 
@@ -787,7 +858,7 @@ async function record(ctx: Context, rows: Row[], ws: boolean, good: GoodAnswers)
     for (const [name, cs] of Object.entries(CASES[r.cases])) {
       const a = await ask(ctx, r, cs, ws);
       if (name === "good") good.set(rowName(r, ws), a);
-      cells[name] = cell(r, a);
+      cells[name] = cell(r, a, ctx.d.token);
     }
     out.push({ row: rowName(r, ws), kind: r.kind, cells });
   }
@@ -890,7 +961,7 @@ test("access matrix rows: every name is used once per row list", () => {
 
 test("access matrix control: a body of exactly a route's limit is valid JSON of that size, read and refused by validation", () => {
   const wrong: string[] = [];
-  for (const [m, p, n, head] of AT_LIMIT) {
+  for (const [m, p, n, head] of [...AT_LIMIT, ...MORE_AT_LIMIT]) {
     const b = sized(n, head);
     if (Buffer.byteLength(b) !== n) wrong.push(`${m} ${p}: ${Buffer.byteLength(b)} bytes, not ${n}`);
     JSON.parse(b);
@@ -902,11 +973,6 @@ test("access matrix control: a body of exactly a route's limit is valid JSON of 
   expect(wrong).toEqual([]);
 });
 
-const SURFACES = ["/connectors", "/memory", "/rituals", "/commitments", "/settings", "/proactive"];
-const surfaceOf = (path: string): string => {
-  const s = SURFACES.find((p) => path === p || path.startsWith(`${p}/`)) ?? "";
-  return s === "/commitments" ? "/rituals" : s;
-};
 const answerText = (a: Answer): string => `${a.status} ${a.body}`;
 
 test("access matrix control: on every real route the good case is the route's answer, not the surface's fallback", () => {

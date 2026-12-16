@@ -7,7 +7,7 @@ import {
   type MemoryActionToolSpec,
 } from "./memory-action-tools.js";
 import { buildMemoryToolsParam } from "./memory-action-tools.js";
-import type { MemoryActionResult } from "../memory/memory-action-port.js";
+import type { MemoryActionResult } from "../memory/index.js";
 
 // ─── closed-set shape ───────────────────────────────────────────────────────
 

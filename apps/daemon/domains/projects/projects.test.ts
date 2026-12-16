@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { closeSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { HeadlessState } from "../bridge/headless.js";
+import type { HeadlessState } from "../bridge/index.js";
 import { cleanPath, claudeSightings, discover, gitSightings, jetbrainsApp, parseRecentProjects, SESSION_HEAD_BYTES, type Sighting } from "./discover.js";
 import { ago, OPEN_PROJECT_TOOL, PROJECTS_LIST_TOOL, ProjectsTool, type OpenApp } from "./projects-tool.js";
 import { displayName, MAX_PROJECTS, projectId, ProjectRegistry, PROJECTS_FILENAME, REFRESH_MS, WORKSPACE_NAME, type Project } from "./registry.js";

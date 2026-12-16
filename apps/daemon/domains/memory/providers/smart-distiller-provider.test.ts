@@ -44,7 +44,7 @@ import {
 import { REMEMBERED_LABEL } from "../memory-provider.js";
 import { fakeAnthropicOpts, wireText, type FakeAnthropicClient } from "../../models/testing/fake-anthropic-fetch.js";
 import type { DistillDelta, FactOp } from "../memory-provider.js";
-import { DEFAULT_ROLE_MODELS } from "../../models/config.js";
+import { DEFAULT_ROLE_MODELS } from "../../models/index.js";
 
 // ── helpers ────────────────────────────────────────────────────────────────
 

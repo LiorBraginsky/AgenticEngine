@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { buildInjector } from "./injector.js";
 import { brainProvider } from "./brain-provider.js";
 import { mockProvider } from "./mock-provider.js";
-import { MemoryStore } from "../memory/store.js";
-import { WriteGate } from "../memory/write-gate.js";
-import { RuleBasedScanner } from "../memory/scanner/memory-scanner.js";
-import { MemoryActionPort } from "../memory/memory-action-port.js";
+import { MemoryStore } from "../memory/index.js";
+import { WriteGate } from "../memory/index.js";
+import { RuleBasedScanner } from "../memory/index.js";
+import { MemoryActionPort } from "../memory/index.js";
 
 function freshMemoryActionPort(): MemoryActionPort {
   const dir = mkdtempSync(join(tmpdir(), "2c02-injector-"));

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { defaultSettings, parseSettings, type EngineSettings } from "../settings/schema.js";
-import type { SaveResult } from "../settings/store.js";
+import { defaultSettings, parseSettings, type EngineSettings } from "../settings/index.js";
+import type { SaveResult } from "../settings/index.js";
 import { SIGNAL_IDS, type HostSignals } from "./policy.js";
 import { CUE_DELAY_MS, IGNORE_AFTER_MS, PICKUP_TIMEOUT_MS, Proactivity, oneSentence, type SpeakerPort } from "./service.js";
 import type { Delivery, ProactiveOffer } from "./types.js";

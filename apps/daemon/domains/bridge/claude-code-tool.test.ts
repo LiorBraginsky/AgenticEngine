@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { SpokenLang } from "@agentic/voice-wire";
-import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
-import type { EngineToolTurn } from "../providers/engine-tools.js";
-import { ANNOUNCE_BUSY, type AnnounceOptions } from "../voice/voice-session.js";
+import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
+import type { EngineToolTurn } from "../providers/index.js";
+import { ANNOUNCE_BUSY, type AnnounceOptions } from "../voice/index.js";
 import { ClaudeCodeTool, summaryPrompt, type ClaudeCodeProjects, type ClaudeCodeRunner, type ProjectRef } from "./claude-code-tool.js";
 import type { HeadlessState, RunOutcome } from "./headless.js";
 

@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import type { SpokenLang } from "@agentic/voice-wire";
-import { takeMemoryMarks } from "../providers/memory-block.js";
+import { takeMemoryMarks } from "../providers/index.js";
 import {
   activityLabel,
   captionText,

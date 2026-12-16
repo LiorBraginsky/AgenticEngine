@@ -4,10 +4,10 @@
  */
 import { expect, test } from "bun:test";
 import { createLlmAgentProvider } from "./llm-agent-provider.js";
-import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
+import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
 import type { ProviderInput } from "./provider.js";
-import type { ApprovalGatePort, ConnectorToolPort } from "../connectors/connector-plane.js";
-import { PendingApprovals } from "../connectors/approvals.js";
+import type { ApprovalGatePort, ConnectorToolPort } from "../connectors/index.js";
+import { PendingApprovals } from "../connectors/index.js";
 import type { EngineToolPort, EngineToolTurn } from "./engine-tools.js";
 
 const START: Extract<ProviderInput, { type: "session_start" }> = { type: "session_start", trigger: "user", text: "ask Claude to fix the tests", client_session_id: "c" };

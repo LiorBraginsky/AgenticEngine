@@ -12,8 +12,8 @@ import { join } from "node:path";
 import { MemoryStore } from "./store.js";
 import { TokenStore } from "@agentic/kernel";
 import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
-import { createOpenAICompatModelClient } from "../models/adapters/openai-compat.js";
-import type { EndpointConfig } from "../models/config.js";
+import { createOpenAICompatModelClient } from "../models/index.js";
+import type { EndpointConfig } from "../models/index.js";
 import { fakeOpenAIFetch } from "../models/testing/fake-openai-fetch.js";
 
 const ORIGIN = "tauri://localhost";

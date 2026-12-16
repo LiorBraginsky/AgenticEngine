@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { ModelClient } from "../models/types.js";
-import type { EngineToolTurn } from "../providers/engine-tools.js";
+import type { ModelClient } from "../models/index.js";
+import type { EngineToolTurn } from "../providers/index.js";
 import { END_CONVERSATION_TOOL, EndConversationTool } from "./end-conversation-tool.js";
 
 const model = {} as ModelClient; // never called by this tool

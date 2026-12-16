@@ -4,9 +4,9 @@
  */
 import { test, expect } from "bun:test";
 import { chunkedKeychainItem, CHUNK_CHARS } from "./oauth-item-store.js";
-import type { KeychainGetFn } from "../../secrets/cloud-secrets.js";
-import type { KeychainSetFn } from "../../secrets/secret-store.js";
-import { securityAddLine, SECURITY_LINE_MAX } from "../../secrets/secret-store.js";
+import type { KeychainGetFn } from "../../secrets/index.js";
+import type { KeychainSetFn } from "../../secrets/index.js";
+import { securityAddLine, SECURITY_LINE_MAX } from "../../secrets/index.js";
 
 function fakeKeychain() {
   const items = new Map<string, string>();

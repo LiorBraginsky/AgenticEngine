@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { applySettingsUnderEnv, envBeforeSettings, relayerSettings, settingsToEnv } from "./env-layer.js";
 import { parseSettings, defaultSettings } from "./schema.js";
-import { roleTarget } from "../models/config.js";
+import { roleTarget } from "../models/index.js";
 
 function settings(input: unknown) {
   const r = parseSettings(input);

@@ -8,7 +8,7 @@ import { createOpenAIModelClient, type OpenAIClientOptions } from "./openai.js";
 import { complete } from "../complete.js";
 import { estimateUsd } from "../cost.js";
 import { fakeOpenAIResponsesFetch, type FakeResponsesReply } from "../testing/fake-openai-responses-fetch.js";
-import { _resetMemo } from "../../secrets/cloud-secrets.js";
+import { _resetMemo } from "../../secrets/index.js";
 import type { ModelRequest } from "../types.js";
 
 const MODEL = "gpt-6-luna";

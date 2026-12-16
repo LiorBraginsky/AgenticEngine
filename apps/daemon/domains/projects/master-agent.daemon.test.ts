@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TokenStore } from "@agentic/kernel";
-import type { ModelClient, ModelEvent, ModelRequest } from "../models/types.js";
+import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
 import { fakeClaudeBinary } from "../bridge/fixtures/fake-claude-bin.js";
 import { PROJECTS_FILENAME, projectId } from "./registry.js";
 

@@ -7,7 +7,7 @@ import { createRoleBaseClient, roleCredential } from "./role-client.js";
 import { complete } from "./complete.js";
 import { fakeGoogleFetch } from "./testing/fake-google-fetch.js";
 import { fakeOpenAIResponsesFetch } from "./testing/fake-openai-responses-fetch.js";
-import { _resetMemo } from "../secrets/cloud-secrets.js";
+import { _resetMemo } from "../secrets/index.js";
 
 beforeEach(() => _resetMemo());
 

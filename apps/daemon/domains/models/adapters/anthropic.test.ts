@@ -139,7 +139,7 @@ describe("request body on the wire", () => {
       maxRetries: 0,
       resolverOpts: { keychainGet: () => ({ ok: true, value: "sk-ant-test-from-keychain" }) },
     });
-    const { _resetMemo } = await import("../../secrets/cloud-secrets.js");
+    const { _resetMemo } = await import("../../secrets/index.js");
     _resetMemo();
     try {
       const r = await complete(c, REQ);

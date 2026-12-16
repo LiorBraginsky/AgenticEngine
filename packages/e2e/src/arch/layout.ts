@@ -10,6 +10,8 @@ export interface Layout {
   domains: readonly string[];
   /** Folders under daemonRoot that are explicitly not domains (R10: every folder is one or the other). */
   nonDomains: readonly string[];
+  /** Domain order, lowest first: a domain imports only domains below it (R11). Every domain is listed. */
+  domainOrder?: readonly string[];
   /** Folder of the daemon's app-level files. R10: it holds no folder unless listed in appFolders. */
   appRoot?: string;
   /** Folders allowed under appRoot (R10). */
@@ -21,7 +23,7 @@ export interface Layout {
   daemonPackage: string;
   /** Contracts packages: shared schemas between processes. Each imports no file outside itself (R3). */
   contracts: readonly string[];
-  /** The kernel package: it imports only contracts packages (R3). */
+  /** The kernel package: it imports only contracts packages (R3), and is the one home of platform access (R4). */
   kernel?: string;
   /** Folders whose tracked source files are scanned, and where no tracked symlink may live (R10). */
   sourceRoots: readonly string[];
@@ -62,6 +64,20 @@ export const layout: Layout = {
     "voice",
   ],
   nonDomains: [],
+  domainOrder: [
+    "secrets",
+    "models",
+    "memory",
+    "connectors",
+    "settings",
+    "providers",
+    "voice",
+    "bridge",
+    "proactivity",
+    "projects",
+    "rituals",
+    "evals",
+  ],
   appRoot: "apps/daemon/src",
   appFolders: [],
   packageFolders: ["domains", "scripts", "src"],

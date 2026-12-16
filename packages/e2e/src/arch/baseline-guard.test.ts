@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { baselineGrowth } from "./baseline-guard.js";
-import type { Baseline } from "./rules.js";
+import { readFileSync } from "node:fs";
+import { posix } from "node:path";
+import { baselineGrowth, ruleIdsIn } from "./baseline-guard.js";
+import { RULE_NAMES, type Baseline } from "./rules.js";
 
 function fixture(): Baseline {
   return {
@@ -14,6 +16,7 @@ function fixture(): Baseline {
     R8: [],
     R9: [],
     R10: [],
+    R11: [],
   };
 }
 
@@ -112,5 +115,49 @@ describe("baselineGrowth", () => {
     const next = fixture();
     next.R7 = { rootTsconfig: 10, overlayTsconfig: 5, tests: 19 };
     expect(baselineGrowth(fixture(), next)).toEqual([expect.stringContaining("R7.tests is 19, below its floor 20")]);
+  });
+});
+
+describe("baselineGrowth, a rule new in this change", () => {
+  const withoutR11 = (): Record<string, unknown> => {
+    const base: Record<string, unknown> = { ...fixture() };
+    delete base.R11;
+    return base;
+  };
+
+  test("a rule the base does not have may bring its first baseline section once", () => {
+    const next = fixture();
+    next.R11 = ["d/a/x.ts -> d/b/y.ts", "d/a/z.ts -> d/b/y.ts"];
+    expect(baselineGrowth(withoutR11(), next, new Set(["R11"]))).toEqual([]);
+  });
+
+  test("the same first section fails when the base already knows the rule", () => {
+    const next = fixture();
+    next.R11 = ["d/a/x.ts -> d/b/y.ts"];
+    expect(baselineGrowth(withoutR11(), next)).toEqual([expect.stringContaining("R11 is new, with 1 entries")]);
+  });
+
+  test("once the section is on the base, growth fails even for a rule marked new", () => {
+    const base = fixture();
+    base.R11 = ["d/a/x.ts -> d/b/y.ts"];
+    const next = fixture();
+    next.R11 = ["d/a/x.ts -> d/b/y.ts", "d/a/z.ts -> d/b/y.ts"];
+    expect(baselineGrowth(base, next, new Set(["R11"]))).toEqual([expect.stringContaining("R11 has 2 entries, 1 on the base branch")]);
+  });
+
+  test("a rule marked new excuses only its own section", () => {
+    const next = fixture();
+    next.R11 = ["d/a/x.ts -> d/b/y.ts"];
+    next.R1 = [...next.R1, "e.ts -> b/w.ts"];
+    expect(baselineGrowth(withoutR11(), next, new Set(["R11"]))).toEqual([expect.stringContaining("R1 has 3 entries, 2 on the base branch")]);
+  });
+
+  test("the rule ids are read from the text of rules.ts", () => {
+    const text = readFileSync(posix.join(import.meta.dir, "rules.ts"), "utf8");
+    expect([...ruleIdsIn(text)].sort()).toEqual(Object.keys(RULE_NAMES).sort());
+    const older = text.replace(/\n\s*R11: "[^"]*",/, "");
+    expect(ruleIdsIn(older).has("R11")).toBe(false);
+    expect(ruleIdsIn(older).has("R10")).toBe(true);
+    expect(ruleIdsIn("")).toEqual(new Set());
   });
 });

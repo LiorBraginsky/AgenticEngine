@@ -6,14 +6,26 @@
  * The architecture test keeps the tree within the baseline; this keeps the baseline itself from
  * being raised. List rules are compared by entry count (a folder move re-paths entries without
  * growing them), the line caps of R5 and R6.lines by key count and per-key value, and the R7
- * coverage floors may not go down. Counts let a fixed entry be swapped for a new one in the same
- * rule; such a swap shows only in the baseline.json diff, so review that diff. Exit 0 when nothing
+ * coverage floors may not go down. A rule that the base's rules.ts does not name yet may bring its
+ * first baseline section; once on the base, that section only shrinks like the others. Counts let a
+ * fixed entry be swapped for a new one in the same rule; such a swap shows only in the baseline.json
+ * diff, so review that diff. Exit 0 when nothing
  * grew, 1 with one line per problem, 2 when git fails. Raising the baseline is the owner's decision; this check is how it stays one.
  */
 import { gitShowAt, readRepoText, runScript } from "../harness.js";
-import { BaselineSchema } from "./rules.js";
+import { BaselineSchema, RULE_NAMES } from "./rules.js";
 
 export const BASELINE_FILE = "packages/e2e/src/arch/baseline.json";
+export const RULES_FILE = "packages/e2e/src/arch/rules.ts";
+
+/**
+ * The rule ids that rules.ts names in RULE_NAMES, read from its text (the base side is text from
+ * git). A rule this PR adds is one RULE_NAMES has now and the base's rules.ts does not.
+ */
+export function ruleIdsIn(rulesText: string): Set<string> {
+  const block = /export const RULE_NAMES[^{]*\{([^}]*)\}/.exec(rulesText)?.[1] ?? "";
+  return new Set([...block.matchAll(/\b(R\d+):/g)].map((m) => m[1] ?? ""));
+}
 
 /** The base side: an older baseline may lack a rule section or an R4 kind the current one has. */
 export const BaseBaselineSchema = BaselineSchema.deepPartial();
@@ -62,7 +74,7 @@ function caps(path: string, base: unknown, next: Record<string, number>, out: st
   }
 }
 
-function walk(path: string, base: unknown, next: unknown, out: string[]): void {
+function walk(path: string, base: unknown, next: unknown, out: string[], newRules: ReadonlySet<string> = new Set()): void {
   if (path === "R7" && isRecord(next)) {
     floors(path, base, next, out);
   } else if (Array.isArray(next)) {
@@ -77,14 +89,21 @@ function walk(path: string, base: unknown, next: unknown, out: string[]): void {
       return;
     }
     const old = isRecord(base) ? base : {};
-    for (const [k, v] of Object.entries(next)) walk(path === "" ? k : `${path}.${k}`, old[k], v, out);
+    for (const [k, v] of Object.entries(next)) {
+      // A rule that did not exist on the base starts with today's violations; from then on it only shrinks.
+      if (path === "" && old[k] === undefined && newRules.has(k)) continue;
+      walk(path === "" ? k : `${path}.${k}`, old[k], v, out);
+    }
   }
 }
 
-/** Every way `next` grew compared with `base`, one fix line each; empty when it did not grow. */
-export function baselineGrowth(base: unknown, next: unknown): string[] {
+/**
+ * Every way `next` grew compared with `base`, one fix line each; empty when it did not grow.
+ * `newRules`: rules absent from the base's rules.ts, whose first baseline section is not growth.
+ */
+export function baselineGrowth(base: unknown, next: unknown, newRules: ReadonlySet<string> = new Set()): string[] {
   const out: string[] = [];
-  walk("", base, next, out);
+  walk("", base, next, out, newRules);
   return out;
 }
 
@@ -95,8 +114,10 @@ function main(argv: readonly string[]): number {
     return 2;
   }
   let baseText: string | null;
+  let baseRulesText: string | null;
   try {
     baseText = gitShowAt(ref, BASELINE_FILE);
+    baseRulesText = gitShowAt(ref, RULES_FILE);
   } catch (e) {
     console.error(`baseline-guard: ${(e as Error).message}`);
     return 2;
@@ -115,7 +136,11 @@ function main(argv: readonly string[]): number {
     console.log(`baseline-guard: ${BASELINE_FILE} does not parse; fix it: ${next.error.message}`);
     return 1;
   }
-  const found = baselineGrowth(base.data, next.data);
+  // Without a rules.ts on the base no rule counts as new: every section is compared strictly.
+  const baseRules = baseRulesText === null ? new Set(Object.keys(RULE_NAMES)) : ruleIdsIn(baseRulesText);
+  const newRules = new Set(Object.keys(RULE_NAMES).filter((id) => !baseRules.has(id)));
+  for (const id of newRules) console.log(`baseline-guard: rule ${id} is new compared with ${ref}; its first baseline is not growth.`);
+  const found = baselineGrowth(base.data, next.data, newRules);
   if (found.length > 0) {
     console.log(`baseline-guard: ${BASELINE_FILE} grew compared with ${ref} (${found.length}):`);
     for (const line of found) console.log(`  ${line}`);

@@ -129,3 +129,11 @@ test("step1-ts-7: verifyToken(undefined) → false (WS subprotocol path)", () =>
   const ts = new TokenStore(dir);
   expect(ts.verifyToken(undefined)).toBe(false);
 });
+
+test("verifyToken: the token in a subprotocol list is refused (the header must be the token alone)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mf05-ts-"));
+  const ts = new TokenStore(dir);
+  expect(ts.verifyToken(`${ts.token()}, other`)).toBe(false);
+  expect(ts.verifyToken(`other, ${ts.token()}`)).toBe(false);
+  expect(ts.verifyToken(`${ts.token()},other`)).toBe(false);
+});

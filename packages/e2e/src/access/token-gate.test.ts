@@ -5,8 +5,8 @@
  * Every HTTP route whose auth level is `token` refuses a request without the token and one with a
  * wrong token (401, with its surface's refusal), and lets the right token past the gate: what
  * answers then is the route's handler (or its surface's fallback), never the gate's 401 or 403.
- * Every socket path refuses an upgrade without the token or with a wrong one; with the right token
- * it opens while its feature is on. Path parameters get a fresh id on every request.
+ * Every socket path refuses an upgrade without the token, with a wrong one, or with the token in a
+ * list of subprotocols; with the right token it opens while its feature is on. Path parameters get a fresh id on every request.
  *
  * The routes reachable without the token are listed here by hand (PUBLIC_ROUTES): a route the
  * table declares without the token fails this file until it is added to that list on purpose.
@@ -164,6 +164,7 @@ for (const config of CONFIGS) {
         const origin = route.auth === "socket" ? ALLOWED_ORIGIN : null;
         expect(await upgradeAnswer(d, route.path, null, origin)).toBe(`401 ${TOKEN_REFUSAL.socket}`);
         expect(await upgradeAnswer(d, route.path, wrongToken(d.token), origin)).toBe(`401 ${TOKEN_REFUSAL.socket}`);
+        expect(await upgradeAnswer(d, route.path, `${d.token}, other`, origin)).toBe(`401 ${TOKEN_REFUSAL.socket}`);
         const open = (config.openSockets as readonly string[]).includes(route.id);
         expect(await d.upgrade(route.path, d.token, origin)).toBe(open ? "101" : "404");
       });

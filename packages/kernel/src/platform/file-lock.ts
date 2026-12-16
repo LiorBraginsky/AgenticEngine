@@ -1,6 +1,6 @@
 /**
  * A cross-process lock file: every process that must not run a step at the same time as
- * another (the ChatGPT sign-in CLI and every daemon, before they refresh or write the token
+ * another (a sign-in script and every daemon, before they refresh or write the token
  * record) takes the same lock first, so a step is never run twice at once.
  *
  *  - `O_EXCL` create; the holder writes a random owner id and only removes a file that still

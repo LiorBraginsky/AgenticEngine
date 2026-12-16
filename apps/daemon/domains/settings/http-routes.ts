@@ -11,7 +11,7 @@
  * Secret VALUES never pass through here: the response reports only whether each key
  * is present in the Keychain.
  */
-import { createSurfaceRouter, type HttpSurfaceBinding, type TokenVerifier } from "@agentic/kernel";
+import { createSurfaceRouter, registerSecret, type HttpSurfaceBinding, type TimedEntry, type TokenVerifier } from "@agentic/kernel";
 import { parseBaseUrl, roleTarget } from "../models/config.js";
 import type { ModelRole } from "../models/types.js";
 import { compatSecretName, type ApiKeyName } from "../secrets/cloud-secrets.js";
@@ -22,8 +22,6 @@ import { settingsToEnv, type LayerResult } from "./env-layer.js";
 import type { SettingsStore } from "./store.js";
 import { voiceModelsInUse, type VoiceModelLibrary } from "./voice-models.js";
 import { listLocalModels, type FetchFn } from "./local-models.js";
-import type { TimedEntry } from "../../src/turn-trace.js";
-import { registerSecret } from "../../src/log-guard.js";
 
 export type KeyState = "present" | "missing" | "denied" | "unavailable";
 

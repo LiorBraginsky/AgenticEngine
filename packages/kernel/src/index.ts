@@ -21,3 +21,17 @@ export {
   type SurfaceRouter,
   type TokenVerifier,
 } from "./http/router.js";
+export {
+  _clearRegisteredSecrets,
+  _setClockForTests,
+  CUT_MARK,
+  KEY_BLOCK_BEGIN,
+  KEY_BLOCK_END,
+  MAX_LINE_CHARS,
+  readAhead,
+  redact,
+  REDACTED,
+  registerConnectorValue,
+  registerSecret,
+} from "./log/redact.js";
+export type { TimedEntry, TraceEntry, TraceSink } from "./log/trace-types.js";

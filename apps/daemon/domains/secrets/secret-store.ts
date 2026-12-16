@@ -20,8 +20,11 @@ import {
   type KeychainGetFn,
   type ResolveResult,
 } from "./cloud-secrets.js";
+import { isAcceptableKeyValue, securityAddLine, type SetResult } from "./keychain-line.js";
 
-export type SetResult = { ok: true } | { ok: false; detail: string };
+// The value check and the command line live in keychain-line.ts, which imports nothing, so the
+// test preload's fake Keychain can load them from disk even inside a compiled daemon.
+export { isAcceptableKeyValue, SECURITY_LINE_MAX, securityAddLine, type SetResult } from "./keychain-line.js";
 
 /** Writes one Keychain item; the value goes through stdin, never argv. */
 export type KeychainSetFn = (service: string, account: string, value: string) => Promise<SetResult>;
@@ -32,28 +35,7 @@ export interface SecretStore {
   has(name: ApiKeyName): boolean;
 }
 
-/**
- * Characters a provider key may hold. Keys are token-like (sk-ant-…, sk-proj-…, AIza…);
- * no whitespace, quotes or backslashes, so the value is one plain word for `security -i`.
- */
-const KEY_VALUE = /^[A-Za-z0-9._~+/=:@-]+$/;
-
-export function isAcceptableKeyValue(value: string): boolean {
-  return KEY_VALUE.test(value);
-}
-
-/**
- * `security -i` reads each command with a fixed-size line buffer (4096 bytes in Apple's
- * security tool); a longer line would be cut and could store a truncated value. Refuse it.
- */
-export const SECURITY_LINE_MAX = 4_000;
 const SECURITY_TIMEOUT_MS = 10_000;
-
-/** The `security -i` command line, or null when it is too long to send safely. */
-export function securityAddLine(service: string, account: string, value: string): string | null {
-  const line = `add-generic-password -U -s ${service} -a ${account} -w ${value}\n`;
-  return Buffer.byteLength(line) > SECURITY_LINE_MAX ? null : line;
-}
 
 /**
  * Writes via `security -i`, which reads its COMMAND from stdin. `add-generic-password -w`

@@ -1,8 +1,8 @@
 # Architecture map (generated from code by `bun run map`; do not edit by hand)
 
-Arrows are import edges of non-test files, aggregated per app, domain and package. Rule: dependencies
+Arrows are import edges of non-test files, aggregated per app, domain and package; dotted arrows mean "starts as a process". Rule: dependencies
 point down (apps -> domains -> kernel -> contracts); a domain is imported only through `apps/daemon/domains/<domain>/index.ts`, the kernel only through `packages/kernel/src/index.ts`.
-The exceptions still open are listed in `packages/e2e/src/arch/baseline.json`.
+Exceptions to the checked rules (doors, domain order, kernel door) are listed in `packages/e2e/src/arch/baseline.json`; a domain importing the app has no check yet.
 
 ```mermaid
 flowchart TD
@@ -31,7 +31,7 @@ flowchart TD
   e2e -.->|runs| voice_worker
 ```
 
-## Domains (a domain may import only domains above it, the kernel and the contracts packages)
+## Domains (a domain may import only lower domains, the kernel and the contracts packages)
 | # | Domain | May import | Imports today |
 | --- | --- | --- | --- |
 | 1 | secrets | no domain | none |

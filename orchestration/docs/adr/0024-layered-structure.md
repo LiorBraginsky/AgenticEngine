@@ -9,32 +9,32 @@ tags: [adr, architecture, kernel, domains, contracts]
 
 ## Status
 
-`proposed`. The generated map in `ARCHITECTURE.md` shows the structure as built; the open
-exceptions are listed in `packages/e2e/src/arch/baseline.json`.
+`proposed`. The generated map is `ARCHITECTURE.md`. Exceptions to the checked rules (doors, domain order,
+kernel door) are in `packages/e2e/src/arch/baseline.json`; a domain importing the app has no check yet.
 
 ## Decision
 
-1. **The kernel is the only door to the platform.** Files, processes, the Keychain, env and the
-   database are reached through `@agentic/kernel`, the one package exempt from the platform rule
-   (R4; test files are exempt too). New code reaches the platform only through it; the direct uses
-   left are listed in the shrink-only baseline. A platform change then touches one package.
-2. **Domains have a fixed order; lower may not import higher.** secrets < models < memory <
-   connectors < settings < providers < voice < bridge < proactivity < projects < rituals < evals
-   (R11). A domain is imported only through its `index.ts` (R1); a new domain takes a place here.
-3. **One route table, one router.** Every route is in `packages/contracts/src/http-routes.ts` with
-   an auth level. The kernel router owns the Host guard, Origin, preflight, token, CORS, method and
-   path matching, when fallbacks answer and the WebSocket upgrade gates. Handlers keep body
-   reading, size limits and id validation.
-4. **Process-boundary contracts live in `packages/contracts` on zod 4.** `ROUTE_IO` gives every
-   HTTP route its client-side request kind and reply schemas; `@agentic/protocol` and
-   `@agentic/voice-wire` are parsed with zod 4. The daemon still validates request bodies with its
-   own schemas.
+1. **The kernel is the only door to the platform.** Files, processes, the Keychain, env and the database
+   are reached only through `@agentic/kernel`, itself exempt from the platform rule (R4; tests too); the
+   direct uses left are in the baseline. A platform change touches one package.
+2. **Domains have a fixed order; lower may not import higher.** secrets < models < memory < connectors <
+   settings < providers < voice < bridge < proactivity < projects < rituals < evals (R11). A domain is
+   imported only through its `index.ts` (R1); a new domain takes a place here.
+3. **One route table, one router.** Every route of the daemon listener is in
+   `packages/contracts/src/http-routes.ts` with an auth level. The kernel router owns the Host guard,
+   Origin, preflight, token, CORS, method and path matching, when fallbacks answer and the WebSocket
+   upgrade gates. Handlers keep body reading, size limits and id validation.
+4. **Process-boundary contracts live in `packages/contracts` on zod 4.** `ROUTE_IO` gives every HTTP
+   route its client-side request kind and reply schemas; `@agentic/protocol` and `@agentic/voice-wire`
+   use zod 4. The daemon still validates request bodies with its own schemas.
 5. **One daemon client for the overlay.** The overlay sends daemon HTTP requests through
    `packages/daemon-client`, which builds the URL, sets the token header and runs the timeout.
-   Dev scripts under `apps/daemon/scripts` and `apps/overlay/src/memory.ts` still build requests by
-   hand. The daemon address lives once in `packages/contracts`, bound to the Rust shell's constant.
+   `apps/overlay/src/memory.ts` builds one URL by hand (the request goes through the client); dev
+   scripts under `apps/daemon/scripts` and `packages/e2e/src/live/run.ts` build requests by hand. The
+   daemon address lives once in `packages/contracts`, bound to the Rust shell's constant.
 
 ## Consequences
 
-Rules 1 and 2 are checked by the architecture test, rule 3 by the route-table tests and the address
-part of rule 5 by the address test on each side. The single-client rule has no check yet.
+Checks: rules 1 and 2 the architecture test, rule 3 the route-table tests, the address of rule 5 the
+address test on each side, `ROUTE_IO` the route-io tests (one entry per HTTP route; the real daemon's
+success replies pass its schemas, `connectors.oauth-start` excepted). The single client has none yet.

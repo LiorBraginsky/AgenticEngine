@@ -37,6 +37,7 @@ export {
   registerConnectorValue,
   registerSecret,
 } from "./log/redact.js";
+export { DEFAULT_MAX_LOG_BYTES, fdIsFile, KEPT_LOGS, LogCap } from "./log/log-cap.js";
 export type { TimedEntry, TraceEntry, TraceSink } from "./log/trace-types.js";
 export { TurnTrace } from "./log/turn-trace.js";
 export { resolveDataDir } from "./platform/data-dir.js";

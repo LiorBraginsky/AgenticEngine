@@ -63,6 +63,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@agentic/contracts": "workspace:*",
+        "@agentic/voice-wire": "workspace:*",
       },
       "devDependencies": {
         "playwright-core": "1.66.0",

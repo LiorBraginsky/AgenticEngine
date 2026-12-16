@@ -10,7 +10,7 @@
  * Every JSON body is zod-parsed; errors are `{ error, message? }`. No secret is ever returned.
  */
 import { z } from "zod";
-import { createSurfaceRouter, type HttpSurfaceBinding } from "@agentic/kernel";
+import { CALLER_GUARDED_HOST, createSurfaceRouter, type HttpSurfaceBinding } from "@agentic/kernel";
 import type { TokenStore } from "../memory/token-store.js";
 import { boundAppToolResult } from "./connector-plane.js";
 import { APPROVE_ALWAYS_TOOL, APPROVE_TOOL, DENY_TOOL } from "./approval-card.js";
@@ -105,7 +105,7 @@ function html(body: string, status: number): Response {
 }
 
 export async function handleConnectorsHttp(req: Request, url: URL, deps: ConnectorsHttpDeps): Promise<Response> {
-  return createSurfaceRouter("connectors", connectorsRoutes(deps), deps.tokenStore).handle(req, { url });
+  return createSurfaceRouter("connectors", connectorsRoutes(deps), deps.tokenStore).handle(req, { url, hostPort: CALLER_GUARDED_HOST });
 }
 
 const notFound = (): Response => err(404, "not_found");

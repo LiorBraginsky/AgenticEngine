@@ -7,7 +7,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { HTTP_ROUTES } from "@agentic/contracts";
-import { VOICE_WS_PATH } from "../../../voice-wire/src/index.js";
+import { VOICE_WS_PATH } from "@agentic/voice-wire";
 
 const SNAPSHOT = join(import.meta.dir, "../safety-net/snapshots-temp/access-matrix-full.json");
 
@@ -35,4 +35,14 @@ test("route ids are unique, and the voice socket path is the voice wire's", () =
   const ids = HTTP_ROUTES.map((r) => r.id);
   expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
   expect(HTTP_ROUTES.find((r) => r.id === "socket.voice")?.path).toBe(VOICE_WS_PATH);
+});
+
+test("auth levels are pinned: one tokenless route, the bridge alone without an Origin, two Origin-checked sockets, the rest token", () => {
+  const withAuth = (auth: string): string[] => HTTP_ROUTES.filter((r) => r.auth === auth).map((r) => r.id).sort();
+  expect(withAuth("oauth-state")).toEqual(["connectors.oauth-callback"]);
+  expect(withAuth("socket-local")).toEqual(["socket.bridge"]);
+  expect(withAuth("socket")).toEqual(["socket.main", "socket.voice"]);
+  const pinned = ["connectors.oauth-callback", "socket.bridge", "socket.main", "socket.voice"];
+  expect(HTTP_ROUTES.filter((r) => !pinned.includes(r.id) && r.auth !== "token").map((r) => r.id)).toEqual([]);
+  expect(HTTP_ROUTES.filter((r) => !pinned.includes(r.id))).toHaveLength(37);
 });

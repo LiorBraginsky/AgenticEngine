@@ -229,3 +229,23 @@ describe("every socket path of the table, on the real daemon", () => {
     });
   }
 });
+
+// ── Body limits of the fallbacks ──────────────────────────────────────────────────────────────
+
+/** A JSON body of about `bytes` bytes. */
+const padded = (bytes: number): { pad: string } => ({ pad: "x".repeat(bytes) });
+
+describe("a POST to an unknown path reads its body under the surface's limit before its 404", () => {
+  const cases = [
+    { surface: "proactive", path: "/proactive/no-such-path", under: 3 * 1024, over: 6 * 1024 },
+    { surface: "rituals", path: "/rituals/no/such/path", under: 15 * 1024, over: 20 * 1024 },
+  ] as const;
+  for (const c of cases) {
+    test(`${c.surface}: ${c.over} bytes is 413 with the token and 401 without; ${c.under} bytes is 404`, async () => {
+      const over = await call(d, "POST", c.path, { body: padded(c.over) });
+      expect(over.status).toBe(413);
+      expect(text(await call(d, "POST", c.path, { token: null, body: padded(c.over) }))).toBe(refusalText(SURFACES[c.surface].refusals.token));
+      expect((await call(d, "POST", c.path, { body: padded(c.under) })).status).toBe(404);
+    });
+  }
+});

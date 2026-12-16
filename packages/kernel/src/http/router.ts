@@ -9,6 +9,7 @@ import {
   CLAIM_ORDER,
   HTTP_ROUTES,
   SURFACES,
+  type CheckBeforeTokenOf,
   type HttpSurfaceId,
   type Refusal,
   type Route,
@@ -33,8 +34,12 @@ export interface RouteContext {
   readonly params: Readonly<Record<string, string>>;
 }
 export type Handler = (req: Request, ctx: RouteContext) => Response | Promise<Response>;
-/** A handler, or one with an input check; a surface may run the check before the token gate (SurfaceQuirks.checkBeforeToken). */
-export type HttpBinding = Handler | { readonly check: (req: Request, ctx: RouteContext) => Response | undefined; readonly handle: Handler };
+/** A handler with an input check; a surface may run the check before the token gate (SurfaceQuirks.checkBeforeToken). */
+export interface CheckedBinding {
+  readonly check: (req: Request, ctx: RouteContext) => Response | undefined;
+  readonly handle: Handler;
+}
+export type HttpBinding = Handler | CheckedBinding;
 
 export interface FallbackContext {
   readonly url: URL;
@@ -45,7 +50,8 @@ export interface FallbackContext {
 export type Fallback = (req: Request, ctx: FallbackContext) => Response | Promise<Response>;
 
 export interface HttpSurfaceBinding<S extends HttpSurfaceId> {
-  readonly routes: Readonly<Record<RouteIdOf<S>, HttpBinding>>;
+  /** A route its surface checks before the token must supply that check. */
+  readonly routes: { readonly [I in RouteIdOf<S>]: I extends CheckBeforeTokenOf<S> ? CheckedBinding : HttpBinding };
   readonly fallback: Fallback;
 }
 
@@ -72,16 +78,24 @@ export class Upgrade<D> {
 export interface HandleOptions {
   /** The parsed request URL, when the caller has it. */
   readonly url?: URL;
-  /** The bound port for the Host guard; absent: the caller has applied the Host guard itself. */
-  readonly hostPort?: number;
+  /** The bound port for the Host guard. */
+  readonly hostPort: number;
 }
 
+/** One surface alone: the Host guard runs with `hostPort`, or the caller states it has applied it already. */
+export interface SurfaceHandleOptions {
+  readonly url?: URL;
+  readonly hostPort: number | typeof CALLER_GUARDED_HOST;
+}
+/** `hostPort` value of a single-surface call whose caller has applied the Host guard itself. */
+export const CALLER_GUARDED_HOST = "caller-guarded";
+
 export interface Router<D> {
-  handle(req: Request, opts?: HandleOptions): Response | Promise<Response> | Upgrade<D>;
+  handle(req: Request, opts: HandleOptions): Response | Promise<Response> | Upgrade<D>;
 }
 
 export interface SurfaceRouter {
-  handle(req: Request, opts?: HandleOptions): Promise<Response>;
+  handle(req: Request, opts: SurfaceHandleOptions): Promise<Response>;
 }
 
 // ── The table, compiled once ──────────────────────────────────────────────────────────────────
@@ -112,6 +126,7 @@ const compiledOf = (s: SurfaceId): readonly Compiled[] => COMPILED.get(s) ?? [];
 export function claims(surface: SurfaceId, pathname: string): boolean {
   const p = SURFACES[surface];
   if (p.quirks.exactPathsOnly) return compiledOf(surface).some((c) => c.route.path === pathname);
+  if (!p.claims) return false;
   return p.claims.exact.includes(pathname) || p.claims.prefixes.some((prefix) => pathname.startsWith(prefix));
 }
 
@@ -213,7 +228,7 @@ function answerSocket<D>(binding: SocketSurfaceBinding<D>, verifier: TokenVerifi
   }
   const compiled = compiledOf("socket");
   const route = compiled.find((c) => c.re.test(url.pathname))?.route ?? compiled.find((c) => c.route.id === quirks.unknownPathRoute)?.route;
-  const off = policy.refusals.off ?? { status: 404, text: "Not found" };
+  const off = policy.refusals.off;
   if (!route) return refuse(off);
   const bound: SocketBinding<D> = (binding.routes as Readonly<Record<string, SocketBinding<D>>>)[route.id]!;
   const isOff = (): boolean => bound.enabled !== undefined && !bound.enabled();
@@ -231,7 +246,7 @@ function answerSocket<D>(binding: SocketSurfaceBinding<D>, verifier: TokenVerifi
 /** The daemon's router: every surface of the table, each bound. */
 export function createRouter<D>(bindings: Bindings<D>, verifier: TokenVerifier): Router<D> {
   return {
-    handle(req, opts = {}) {
+    handle(req, opts) {
       const url = opts.url ?? new URL(req.url);
       const surface = surfaceOf(url.pathname);
       if (surface === "socket") return answerSocket(bindings.socket, verifier, req, url, opts.hostPort);
@@ -243,6 +258,6 @@ export function createRouter<D>(bindings: Bindings<D>, verifier: TokenVerifier):
 /** One HTTP surface alone: every request is taken as that surface's (the caller routed it there). */
 export function createSurfaceRouter<S extends HttpSurfaceId>(surface: S, binding: HttpSurfaceBinding<S>, verifier: TokenVerifier): SurfaceRouter {
   return {
-    handle: (req, opts = {}) => answerHttp(surface, binding, verifier, req, opts.url ?? new URL(req.url), opts.hostPort),
+    handle: (req, opts) => answerHttp(surface, binding, verifier, req, opts.url ?? new URL(req.url), opts.hostPort === CALLER_GUARDED_HOST ? undefined : opts.hostPort),
   };
 }

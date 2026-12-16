@@ -42,7 +42,7 @@ import type { Hatch } from "./hatch.js";
 import type { MemoryStore } from "./store.js";
 import type { TokenStore } from "./token-store.js";
 import type { WriteContext } from "./write-gate.js";
-import { createSurfaceRouter, type HttpSurfaceBinding } from "@agentic/kernel";
+import { CALLER_GUARDED_HOST, createSurfaceRouter, type HttpSurfaceBinding } from "@agentic/kernel";
 
 /** Hoisted (was duplicated at the fact-forget branch + handleEdit) — one module-scope regex. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -75,7 +75,7 @@ export async function handleMemoryHttp(
   url: URL,
   deps: MemoryHttpDeps,
 ): Promise<Response> {
-  return createSurfaceRouter("memory", memoryRoutes(deps), deps.tokenStore).handle(req, { url });
+  return createSurfaceRouter("memory", memoryRoutes(deps), deps.tokenStore).handle(req, { url, hostPort: CALLER_GUARDED_HOST });
 }
 
 /** The thread id as sent, decoded; undefined for a malformed percent-sequence (e.g. "%ZZ"). */

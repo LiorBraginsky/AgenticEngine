@@ -9,12 +9,24 @@
  * ⚠️ known-gotcha #31: closed by the token gate (layer 1). Origin is still
  * spoofable by non-browser clients, but such clients need the token too.
  */
-export const ALLOWED_ORIGINS: ReadonlySet<string> = new Set([
+const allowed: ReadonlySet<string> = new Set([
   "tauri://localhost",      // Tauri v2 prod webview — macOS / Linux
   "http://tauri.localhost", // Tauri v2 prod webview — Windows / Android
   "http://localhost:1420",  // `tauri dev` (Vite default) during skeleton work
 ]);
 
+/** A frozen copy whose add, delete and clear throw; the gate reads the private set, never this one. */
+function readOnlyView(set: ReadonlySet<string>): ReadonlySet<string> {
+  const view = new Set(set);
+  const refuse = (): never => {
+    throw new TypeError("the Origin allowlist is read-only");
+  };
+  for (const name of ["add", "delete", "clear"]) Object.defineProperty(view, name, { value: refuse });
+  return Object.freeze(view);
+}
+
+export const ALLOWED_ORIGINS: ReadonlySet<string> = readOnlyView(allowed);
+
 export function isOriginAllowed(origin: string | null): boolean {
-  return origin !== null && ALLOWED_ORIGINS.has(origin);
+  return origin !== null && allowed.has(origin);
 }

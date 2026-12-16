@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { HTTP_ROUTES, type HttpSurfaceId, type RouteIdOf } from "@agentic/contracts";
 import {
+  CALLER_GUARDED_HOST,
   createRouter,
   createSurfaceRouter,
   surfaceOf,
@@ -33,7 +34,6 @@ beforeAll(() => {
 });
 afterAll(() => {
   errorSpy?.mockRestore();
-  expect(logged.filter((l) => l.includes(TOKEN))).toEqual([]);
 });
 
 const answeredBy = (id: string): Handler => (_req, ctx) => Response.json({ route: id, params: ctx.params });
@@ -41,7 +41,7 @@ const defaultFallback: Fallback = (_req, ctx) => Response.json({ fallback: true,
 
 function httpBinding<S extends HttpSurfaceId>(surface: S, over: Partial<Record<RouteIdOf<S>, HttpBinding>> = {}, fallback = defaultFallback): HttpSurfaceBinding<S> {
   const routes = Object.fromEntries(HTTP_ROUTES.filter((r) => r.surface === surface).map((r) => [r.id, answeredBy(r.id)]));
-  return { routes: { ...routes, ...over } as Record<RouteIdOf<S>, HttpBinding>, fallback };
+  return { routes: { ...routes, ...over } as HttpSurfaceBinding<S>["routes"], fallback };
 }
 
 type SocketData = { route: string };
@@ -137,7 +137,7 @@ describe("HTTP surfaces", () => {
       const r = await http(path, { host: "evil.example:7777", token: null, origin: FOREIGN });
       expect([path, r.status, r.body]).toEqual([path, 403, "forbidden host"]);
     }
-    const unguarded = await createSurfaceRouter("memory", httpBinding("memory"), verifier).handle(request("/memory/threads", { host: "evil.example" }));
+    const unguarded = await createSurfaceRouter("memory", httpBinding("memory"), verifier).handle(request("/memory/threads", { host: "evil.example" }), { hostPort: CALLER_GUARDED_HOST });
     expect(unguarded.status).toBe(200);
   });
 
@@ -262,4 +262,10 @@ describe("socket paths", () => {
     on = true;
     expect((await ask("/voice", {}, live)) instanceof Upgrade).toBe(true);
   });
+});
+
+// Last in the file: every refusal above has been logged by now.
+test("no refusal log line holds the token", () => {
+  expect(logged.length).toBeGreaterThan(0);
+  expect(logged.filter((l) => l.includes(TOKEN))).toEqual([]);
 });

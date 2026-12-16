@@ -2,12 +2,14 @@
 export { ALLOWED_ORIGINS, isOriginAllowed } from "./http/origin.js";
 export { corsHeaders, preflightResponse, withCors } from "./http/cors.js";
 export {
+  CALLER_GUARDED_HOST,
   claims,
   createRouter,
   createSurfaceRouter,
   surfaceOf,
   Upgrade,
   type Bindings,
+  type CheckedBinding,
   type Fallback,
   type FallbackContext,
   type Handler,
@@ -17,6 +19,7 @@ export {
   type RouteContext,
   type Router,
   type SocketBinding,
+  type SurfaceHandleOptions,
   type SocketSurfaceBinding,
   type SurfaceRouter,
   type TokenVerifier,

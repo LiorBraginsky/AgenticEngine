@@ -22,19 +22,26 @@ export type HttpSurfaceId = Exclude<SurfaceId, "socket">;
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
-export interface RouteSpec {
-  /** Stable name of the route; handlers are bound to it. */
-  readonly id: string;
+interface RouteSpecBase {
   readonly surface: SurfaceId;
   readonly method: HttpMethod;
   /** The path; a `:name` segment is a parameter of one segment unless `params` gives its pattern. */
   readonly path: string;
   /** A parameter's own pattern (regular expression source, no anchors). */
   readonly params?: Readonly<Record<string, string>>;
-  readonly auth: AuthLevel;
 }
 
-/** In each surface, the first route whose method and path match answers (order matters). */
+/** The one tokenless route; `oauth-state` on any other id does not compile. */
+export const OAUTH_STATE_ROUTE_ID = "connectors.oauth-callback";
+
+/** A route: `id` is its stable name (handlers are bound to it), `auth` who may call it. */
+export type RouteSpec = RouteSpecBase &
+  (
+    | { readonly id: typeof OAUTH_STATE_ROUTE_ID; readonly auth: "oauth-state" }
+    | { readonly id: string; readonly auth: Exclude<AuthLevel, "oauth-state"> }
+  );
+
+/** In each surface, the first route whose method and path match answers. */
 export const HTTP_ROUTES = [
   { id: "connectors.oauth-callback", surface: "connectors", method: "GET", path: "/connectors/oauth/callback", auth: "oauth-state" },
   { id: "connectors.list", surface: "connectors", method: "GET", path: "/connectors", auth: "token" },
@@ -120,24 +127,31 @@ export interface SurfaceQuirks {
 
 /** Every surface but the socket checks first that the Host header is 127.0.0.1 or localhost with the bound port. */
 export interface SurfacePolicy {
-  /** Paths the surface answers: exact paths and prefixes (a prefix ends in "/"). */
-  readonly claims: { readonly exact: readonly string[]; readonly prefixes: readonly string[] };
+  /** Paths the surface answers: exact paths and prefixes (a prefix ends in "/"). Absent with `quirks.exactPathsOnly`, where the route paths are the claims. */
+  readonly claims?: { readonly exact: readonly string[]; readonly prefixes: readonly string[] };
   /** Allowlisted Origins are reflected (CORS) on every answer past the Origin gate. */
   readonly cors: boolean;
   /** The CORS preflight (answered before the token, which a preflight never carries). */
   readonly preflight: { readonly methods: string; readonly headers: string } | null;
-  readonly refusals: { readonly host: Refusal; readonly origin: Refusal; readonly token: Refusal; readonly off?: Refusal };
+  readonly refusals: { readonly host: Refusal; readonly origin: Refusal; readonly token: Refusal };
   /** Token refusals that are logged, with the path or the Origin (never the credential). All when `routes` is absent. */
   readonly refusalLog?: { readonly line: string; readonly detail: "path" | "origin"; readonly routes?: readonly RouteId[] };
   readonly quirks: SurfaceQuirks;
 }
+
+/** The socket surface: its refusal when a socket's feature is off is part of its policy. */
+export interface SocketSurfacePolicy extends SurfacePolicy {
+  readonly refusals: SurfacePolicy["refusals"] & { readonly off: Refusal };
+}
+
+export type SurfacePolicies = { readonly [S in HttpSurfaceId]: SurfacePolicy } & { readonly socket: SocketSurfacePolicy };
 
 const FORBIDDEN_HOST: Refusal = { status: 403, text: "forbidden host" };
 const FORBIDDEN_ORIGIN: Refusal = { status: 403, text: "Forbidden origin" };
 const UNAUTHORIZED: Refusal = { status: 401, json: { error: "Unauthorized" } };
 const CORS_HEADERS = "authorization, content-type";
 
-export const SURFACES: Readonly<Record<SurfaceId, SurfacePolicy>> = {
+const SURFACE_POLICIES = {
   connectors: {
     claims: { exact: ["/connectors"], prefixes: ["/connectors/"] },
     cors: true,
@@ -162,7 +176,6 @@ export const SURFACES: Readonly<Record<SurfaceId, SurfacePolicy>> = {
     quirks: { segmentPaths: true, trailingSegments: ["rituals.run-start", "rituals.run-skip"] },
   },
   settings: {
-    claims: { exact: ["/settings"], prefixes: ["/settings/"] },
     cors: true,
     preflight: { methods: "GET, PUT, POST, OPTIONS", headers: `${CORS_HEADERS}, if-match` },
     refusals: { host: FORBIDDEN_HOST, origin: FORBIDDEN_ORIGIN, token: UNAUTHORIZED },
@@ -184,7 +197,22 @@ export const SURFACES: Readonly<Record<SurfaceId, SurfacePolicy>> = {
     refusalLog: { line: "[daemon] WS upgrade rejected:", detail: "origin" },
     quirks: { noHostGuard: true, featureBeforeOrigin: ["socket.bridge"], unknownPathRoute: "socket.main" },
   },
-};
+} as const satisfies SurfacePolicies;
+
+export const SURFACES: SurfacePolicies = SURFACE_POLICIES;
+
+/** The routes of surface `S` whose input check runs before the token gate (their binding must supply it). */
+export type CheckBeforeTokenOf<S extends SurfaceId> = (typeof SURFACE_POLICIES)[S]["quirks"] extends { readonly checkBeforeToken: readonly (infer I)[] } ? I : never;
 
 /** The order in which surfaces claim a path; the socket takes what is left. */
 export const CLAIM_ORDER: readonly SurfaceId[] = ["connectors", "memory", "rituals", "settings", "proactive", "socket"];
+
+/** Freezes `value` and everything it holds, so the policy cannot be changed at run time. */
+function deepFreeze(value: unknown): void {
+  if (typeof value !== "object" || value === null) return;
+  for (const inner of Object.values(value)) deepFreeze(inner);
+  Object.freeze(value);
+}
+deepFreeze(HTTP_ROUTES);
+deepFreeze(SURFACE_POLICIES);
+deepFreeze(CLAIM_ORDER);

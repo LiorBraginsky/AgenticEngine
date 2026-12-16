@@ -21,16 +21,19 @@
  * route inputs are chosen so that the handler's answer differs from that fallback.
  *
  * Every request goes over a raw TCP socket (Bun.connect), so the Host header is exactly the one
- * written here. A cell is the status, the body and the headers listed in RECORDED_HEADERS (etag as
- * present only, a subprotocol that echoes the token as <token>). Bodies with volatile data (ids,
+ * written here. A cell is the status, the body and every response header but the transport ones in
+ * UNRECORDED_HEADERS (etag as present only, a subprotocol that echoes the token as <token>), so a
+ * header a router adds or drops shows. Bodies with volatile data (ids,
  * revisions, ports, paths) are recorded as their sorted top-level JSON keys. Answers that differ by
  * platform past the gates are recorded as "through the gates" (see Recording below).
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Socket } from "bun";
 import { expectSnapshot, Installation, localModelSettings, type Daemon } from "./harness.js";
-import { ScriptedModel } from "./scripted-model.js";
+import { hasToolResult, lastUserText, ScriptedModel, type ModelReply, type SeenRequest } from "./scripted-model.js";
 
 const ID = "00000000-0000-4000-8000-000000000000";
 const WRONG_TOKEN = "0".repeat(64);
@@ -38,13 +41,17 @@ const WRONG_TOKEN = "0".repeat(64);
 const WS_NONCE = Buffer.from("the sample nonce").subarray(0, 16).toString("base64");
 const THROUGH = "through the gates";
 const UPGRADED = "101 upgraded";
-/** Two connectors in connectors.json, both disabled (nothing is spawned or fetched). */
+/** Three connectors in connectors.json, all disabled (nothing is spawned or fetched). */
 const SEEDED = "seeded";
 const DOOMED = "doomed";
+/** Removed by the DELETE body-not-JSON row, so that row records the route's own answer. */
+const SPARE = "spare";
 /** Replaced at request time by the id of a ritual created before the rows run. */
 const RITUAL = "<ritual>";
 /** Replaced at request time by the id of a second ritual, which no row removes. */
 const RITUAL2 = "<second ritual>";
+/** Replaced at request time by the id of a commitment the model saved before the rows run. */
+const COMMITMENT = "<commitment>";
 
 // ── Rows ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -61,7 +68,7 @@ type Kind =
 /**
  * How a route row records an answer that got past the gates:
  * body: status and body; shape: status, content-type and the body's sorted top-level JSON keys
- * (the body holds ids, revisions, ports or paths); platform: "through the gates" only.
+ * (the body holds ids, revisions, ports or paths); platform: "through the gates" and the headers.
  */
 type Recording = "body" | "shape" | "platform";
 type CaseSet = "http" | "ws" | "http reduced" | "ws reduced" | "header forms" | "http reduced + subprotocol" | "good and no token";
@@ -121,7 +128,8 @@ const ROUTES: Row[] = [
   // Removes the ritual made before the rows: the first case through the gates gets 200, later ones 404.
   route("POST", "/rituals/:id/delete", `/rituals/${RITUAL}/delete`, {}),
   route("POST", "/rituals/:id", `/rituals/${ID}`, { name: 1 }),
-  route("POST", "/commitments/:id/delete", `/commitments/${ID}/delete`, {}),
+  // Removes the commitment made before the rows: the first case through the gates gets 200, later ones 404.
+  route("POST", "/commitments/:id/delete", `/commitments/${COMMITMENT}/delete`, {}),
   route("POST", "/commitments/:id", `/commitments/${ID}`, { status: "no-such-status" }),
   // settings/http-routes.ts
   route("GET", "/settings", "/settings", undefined, "shape"),
@@ -148,8 +156,7 @@ const ROUTES: Row[] = [
  * fallback (404 not_found) unless a record exists, and no route makes one cheaply.
  */
 const EXISTENCE_NOT_PROVABLE: Record<string, string> = {
-  "POST /rituals/runs/:id/skip": "skip looks the run up before anything else; runs are made only by the scheduler",
-  "POST /commitments/:id/delete": "delete looks the commitment up first; commitments are made only by the model's tools",
+  "POST /rituals/runs/:id/skip": "skip looks the run up before anything else; runs are made only by the scheduler, at a ritual's time on the real clock",
 };
 
 /** Per surface: an unknown path under its prefix, a few wrong methods with the full case set, a preflight. */
@@ -394,14 +401,19 @@ const EARLIER_NAMES = new Set(
   [...ROUTES, ...SURFACE_ROWS, ...EDGE_ROWS, ...OUTSIDE_ROWS, ...ENCODED_ROWS, ...PARAMETER_ROWS, ...UNKNOWN_ROWS, ...BODY_ROWS, ...QUERY_ROWS, ...HEADER_ROWS, ...OUTSIDE_METHOD_ROWS, ...ROUTE_BODY_ROWS, ...RITUAL_SEGMENT_ROWS, ...PREFIX_ROWS, ...POST_FORM_ROWS, ...ID_SHAPE_ROWS].map((r) => rowName(r, false)),
 );
 const isNew = (r: Row): boolean => !EARLIER_NAMES.has(rowName(r, false));
-/** A route row's path with the ritual a delete row removes replaced by an id no record has (nothing is removed). */
-const harmlessPath = (r: Row): string => r.path.replace(RITUAL, ID);
+/** A route row's path with the record a delete row removes replaced by an id no record has (nothing is removed). */
+const harmlessPath = (r: Row): string => r.path.replace(RITUAL, ID).replace(COMMITMENT, ID);
 /** Platform-dependent past the gates stays so on every row of that route. */
 const platformOf = (r: Row): Partial<Row> => (r.recording === "platform" ? { recording: "platform" } : {});
 
-/** Every write route with a body that is not JSON: whether the route reads its body before it answers. */
+/**
+ * Every write route with a body that is not JSON: whether the route reads its body before it answers.
+ * The connector delete asks SPARE, which still exists: a route that does not read its body removes it
+ * (204), one that does refuses the body.
+ */
+const bodyReadPath = (r: Row): string => (r.method === "DELETE" && r.route === "/connectors/:id" ? `/connectors/${SPARE}` : harmlessPath(r));
 const BODY_READ_ROWS: Row[] = ROUTES.filter((r) => ["POST", "PUT", "PATCH", "DELETE"].includes(r.method))
-  .map((r) => named("body", r.method, `${r.route} (body not JSON)`, harmlessPath(r), "http reduced", { rawBody: "not json", ...platformOf(r) }))
+  .map((r) => named("body", r.method, `${r.route} (body not JSON)`, bodyReadPath(r), "http reduced", { rawBody: "not json", ...platformOf(r) }))
   .filter(isNew);
 
 /**
@@ -411,7 +423,7 @@ const BODY_READ_ROWS: Row[] = ROUTES.filter((r) => ["POST", "PUT", "PATCH", "DEL
  */
 const LIMIT_BY_SURFACE: Record<string, number> = { "/connectors": 1024 * 1024, "/memory": 64 * 1024, "/rituals": 16 * 1024, "/settings": 64 * 1024, "/proactive": 4 * 1024 };
 const limitOf = (r: Row): number => (r.route === "/proactive/offer" ? 32 * 1024 : LIMIT_BY_SURFACE[surfaceOf(r.route)]!);
-/** Write routes that never read their body (their body-not-JSON rows show it), so no limit applies. */
+/** Write routes that never read their body (their body-not-JSON rows show it: the good case gets the route's own answer), so no limit applies. */
 const BODY_NOT_READ = new Set(["POST /connectors/:id/check", "POST /connectors/:id/oauth/start", "DELETE /connectors/:id", "POST /proactive/unmute"]);
 /** Every route that reads a body, with one just over its limit (Content-Length declared). */
 const LIMIT_ROWS: Row[] = ROUTES.filter((r) => ["POST", "PUT", "PATCH"].includes(r.method) && !BODY_NOT_READ.has(rowName(r, false)))
@@ -768,19 +780,21 @@ function dechunk(b: Buffer): string | undefined {
 
 // ── Recording ─────────────────────────────────────────────────────────────────────────────────
 
-/** Headers a cell records past the gates (beside vary and access-control-*, which every cell records). */
-const RECORDED_HEADERS = new Set(["content-type", "cache-control", "content-security-policy", "referrer-policy", "sec-websocket-protocol", "allow", "www-authenticate", "etag"]);
+/** Transport headers no cell records (framing, connection handling, the clock, the upgrade handshake). */
+const UNRECORDED_HEADERS = new Set(["date", "content-length", "connection", "keep-alive", "transfer-encoding", "upgrade", "sec-websocket-accept"]);
+/** Headers whose value names a revision or a moment: only that they are there is recorded. */
+const VOLATILE_HEADERS = new Set(["etag", "last-modified"]);
 
 /**
- * Headers a cell records, when present: those the wrapper stamps (vary, access-control-*) and,
- * unless the answer is "through the gates", RECORDED_HEADERS. An etag names a revision, so only
- * that it is there is recorded; the token is never written, only where it is echoed.
+ * Every header of an answer but UNRECORDED_HEADERS, sorted, "through the gates" cells too: the
+ * platform rows answer with Response.json on every platform (404, 405, 409, 400, 413 alike), so only
+ * their status and body differ, never their headers. The token is never written, only where it is echoed.
  */
-function recordedHeaders(h: Map<string, string>, full: boolean, token: string): string[] {
+function recordedHeaders(h: Map<string, string>, token: string): string[] {
   return [...h.entries()]
-    .filter(([k]) => k === "vary" || k.startsWith("access-control-") || (full && RECORDED_HEADERS.has(k)))
+    .filter(([k]) => !UNRECORDED_HEADERS.has(k))
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([k, v]) => `${k}: ${k === "etag" ? "<present>" : v.split(token).join("<token>")}`);
+    .map(([k, v]) => `${k}: ${VOLATILE_HEADERS.has(k) ? "<present>" : v.split(token).join("<token>")}`);
 }
 
 /** A JSON object body as its sorted top-level keys; anything else as it is. */
@@ -800,16 +814,17 @@ const digest = (body: string): string =>
   body.length <= MAX_INLINE_BODY ? body : `sha256 ${createHash("sha256").update(body).digest("hex").slice(0, 16)}, ${Buffer.byteLength(body)} bytes`;
 
 function cell(row: Row, a: Answer, token: string): string {
-  if (a.status === 101) return [UPGRADED, ...recordedHeaders(a.headers, true, token)].join(" | ");
+  if (a.status === 101) return [UPGRADED, ...recordedHeaders(a.headers, token)].join(" | ");
   const gate = a.status === 401 || a.status === 403;
-  if (!gate && row.recording === "platform") return [THROUGH, ...recordedHeaders(a.headers, false, token)].join(" | ");
+  if (!gate && row.recording === "platform") return [THROUGH, ...recordedHeaders(a.headers, token)].join(" | ");
   const body = a.body === "" ? "(no body)" : !gate && row.recording === "shape" ? shape(a.body) : digest(a.body);
-  return [`${a.status} ${body}`, ...recordedHeaders(a.headers, true, token)].join(" | ");
+  return [`${a.status} ${body}`, ...recordedHeaders(a.headers, token)].join(" | ");
 }
 
 interface Context {
   d: Daemon;
   ritualId: string;
+  commitmentId: string;
   /** Made just before the first row that names it, so the rows before see no second ritual. */
   secondRitualId?: string;
 }
@@ -830,7 +845,7 @@ async function ask(ctx: Context, row: Row, cs: Case, ws: boolean): Promise<Answe
   }
   if (row.kind === "preflight") Object.assign(headers, { "access-control-request-method": "GET", "access-control-request-headers": "authorization" });
   const body = row.rawBody ?? (row.body === undefined ? undefined : JSON.stringify(row.body));
-  let path = row.path.replace(RITUAL, ctx.ritualId);
+  let path = row.path.replace(RITUAL, ctx.ritualId).replace(COMMITMENT, ctx.commitmentId);
   if (path.includes(RITUAL2)) {
     if (ctx.secondRitualId === undefined) {
       const made = await d.api<{ ritual: { id: string } }>("POST", "/rituals", { name: "Matrix kept", times: ["04:00"], enabled: false });
@@ -865,11 +880,52 @@ async function record(ctx: Context, rows: Row[], ws: boolean, good: GoodAnswers)
   return out;
 }
 
-async function recordAll(inst: Installation, good: GoodAnswers): Promise<{ http: RecordedRow[]; ws: RecordedRow[] }> {
+/** The words of the one turn before the rows: the scripted model saves a commitment on it. */
+const COMMITMENT_ASK = "Matrix: I promise to water the plants.";
+
+/** Answers "ok" to everything but the commitment turn, where it calls commitments_save once. */
+function brain(req: SeenRequest): ModelReply {
+  const save = req.tools.find((t) => t.name === "commitments_save");
+  if (req.stream && save && lastUserText(req) === COMMITMENT_ASK && !hasToolResult(req)) {
+    return { toolCalls: [{ name: save.name, arguments: { items: [{ text: "water the plants" }] } }] };
+  }
+  return { text: "ok" };
+}
+
+/** The rituals store's files (the database and its write-ahead log), as the daemon names them. */
+const RITUAL_FILES = ["rituals.sqlite", "rituals.sqlite-wal"];
+
+/**
+ * Makes the commitment the delete row removes: on a scratch installation, one turn in which the
+ * model saves it; the daemon is stopped and its rituals store is returned, to be put in each
+ * installation's data dir before its daemon starts. So no row sees the turn (no memory thread, no
+ * recent turn), only the commitment.
+ */
+async function makeCommitment(m: ScriptedModel): Promise<{ files: Array<[string, Buffer]>; commitmentId: string }> {
+  const scratch = new Installation({ settings: localModelSettings(m.baseUrl) });
+  installs.push(scratch);
+  const d = await scratch.start();
+  const main = await d.openMain();
+  try {
+    await main.turn(COMMITMENT_ASK, { threadId: crypto.randomUUID() });
+  } finally {
+    await main.close();
+  }
+  const view = await d.api<{ commitments: Array<{ id: string; text: string }> }>("GET", "/rituals");
+  const saved = view.status === 200 ? view.body.commitments : [];
+  if (saved.length !== 1 || saved[0]!.text !== "water the plants") throw new Error(`the commitment turn did not save exactly one commitment (${view.status})`);
+  await scratch.stop();
+  const files = RITUAL_FILES.filter((f) => existsSync(join(scratch.dataDir, f))).map((f): [string, Buffer] => [f, readFileSync(join(scratch.dataDir, f))]);
+  return { files, commitmentId: saved[0]!.id };
+}
+
+async function recordAll(inst: Installation, good: GoodAnswers, commitment: { files: Array<[string, Buffer]>; commitmentId: string }): Promise<{ http: RecordedRow[]; ws: RecordedRow[] }> {
+  for (const [f, bytes] of commitment.files) writeFileSync(join(inst.dataDir, f), bytes, { mode: 0o600 });
   const d = await inst.start();
+  const { commitmentId } = commitment;
   const made = await d.api<{ ritual: { id: string } }>("POST", "/rituals", { name: "Matrix", times: ["03:00"], enabled: false });
   if (made.status !== 200) throw new Error(`could not make the ritual the delete row removes (${made.status})`);
-  const ctx: Context = { d, ritualId: made.body.ritual.id };
+  const ctx: Context = { d, ritualId: made.body.ritual.id, commitmentId };
   const http = await record(ctx, HTTP_ROWS, false, good);
   const ws = await record(ctx, WS_ROWS, true, good);
   await inst.stop();
@@ -897,7 +953,7 @@ const disabledConnector = (id: string) => ({
   transport: { type: "stdio", command: "/no/such/program", args: [], env: {} },
   tools: {},
 });
-const CONNECTORS = { version: 1, connectors: [disabledConnector(SEEDED), disabledConnector(DOOMED)] };
+const CONNECTORS = { version: 1, connectors: [disabledConnector(SEEDED), disabledConnector(DOOMED), disabledConnector(SPARE)] };
 
 interface Recorded {
   http: RecordedRow[];
@@ -926,15 +982,16 @@ const goodOn: GoodAnswers = new Map();
 const goodOff: GoodAnswers = new Map();
 
 beforeAll(async () => {
-  model = new ScriptedModel(() => ({ text: "ok" }));
+  model = new ScriptedModel(brain);
+  const commitment = await makeCommitment(model);
   // Everything on: voice enabled, external agents (the /bridge path) on.
   const onInst = new Installation({ settings: localModelSettings(model.baseUrl, { voice: { enabled: true } }), connectors: CONNECTORS, env: { AGENTIC_EXTERNAL_AGENTS: "1" } });
   installs.push(onInst);
-  on = await recordAll(onInst, goodOn);
+  on = await recordAll(onInst, goodOn, commitment);
   // Everything off: voice disabled, no external agents. A router must not drop routes with them.
   const offInst = new Installation({ settings: localModelSettings(model.baseUrl, { voice: { enabled: false } }), connectors: CONNECTORS });
   installs.push(offInst);
-  off = await recordAll(offInst, goodOff);
+  off = await recordAll(offInst, goodOff, commitment);
   matrix = {
     cases: Object.fromEntries(
       Object.entries(CASES).map(([set, cases]) => [set, Object.fromEntries(Object.entries(cases).map(([k, v]) => [k, describeCase(v)]))]),
@@ -993,4 +1050,22 @@ test("access matrix control: on every real route the good case is the route's an
     }
   }
   expect(wrong).toEqual([]);
+});
+
+/**
+ * Floors for the row lists, so a bug in a generator cannot drop rows unseen when the snapshot is
+ * written again. The numbers are today's counts; a list may grow, never shrink below them.
+ */
+const ROW_FLOORS: Array<[string, Row[], number]> = [
+  ["route rows", ROUTES, 38],
+  ["wrong-method rows", wrongMethodRows(), 189],
+  ["body-not-JSON rows", BODY_READ_ROWS, 25],
+  ["over-the-limit rows", LIMIT_ROWS, 16],
+  ["websocket rows", WS_ROWS, 12],
+  ["all HTTP rows", HTTP_ROWS, 401],
+];
+
+test("access matrix control: every generated row list holds at least today's rows", () => {
+  const short = ROW_FLOORS.filter(([, rows, floor]) => rows.length < floor).map(([what, rows, floor]) => `${what}: ${rows.length}, fewer than ${floor}`);
+  expect(short).toEqual([]);
 });

@@ -152,24 +152,24 @@
         "row": "GET /connectors",
         "kind": "route",
         "cells": {
-          "good": "200 sha256 c270b561835aa6cc, 346 bytes | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
+          "good": "200 sha256 94b60c35c2199791, 509 bytes | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: none": "401 {\"error\":\"unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "origin: foreign": "403 {\"error\":\"forbidden_origin\"} | content-type: application/json;charset=utf-8",
           "host: foreign": "403 forbidden host | content-type: text/plain;charset=utf-8",
           "token: wrong": "401 {\"error\":\"unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: right + one character": "401 {\"error\":\"unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: empty": "401 {\"error\":\"unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
-          "origin: none": "200 sha256 c270b561835aa6cc, 346 bytes | content-type: application/json;charset=utf-8",
+          "origin: none": "200 sha256 94b60c35c2199791, 509 bytes | content-type: application/json;charset=utf-8",
           "origin: empty": "403 {\"error\":\"forbidden_origin\"} | content-type: application/json;charset=utf-8",
-          "origin: http://tauri.localhost": "200 sha256 c270b561835aa6cc, 346 bytes | access-control-allow-origin: http://tauri.localhost | content-type: application/json;charset=utf-8 | vary: Origin",
-          "origin: http://localhost:1420": "200 sha256 c270b561835aa6cc, 346 bytes | access-control-allow-origin: http://localhost:1420 | content-type: application/json;charset=utf-8 | vary: Origin",
+          "origin: http://tauri.localhost": "200 sha256 94b60c35c2199791, 509 bytes | access-control-allow-origin: http://tauri.localhost | content-type: application/json;charset=utf-8 | vary: Origin",
+          "origin: http://localhost:1420": "200 sha256 94b60c35c2199791, 509 bytes | access-control-allow-origin: http://localhost:1420 | content-type: application/json;charset=utf-8 | vary: Origin",
           "origin: tauri://localhost.evil.example": "403 {\"error\":\"forbidden_origin\"} | content-type: application/json;charset=utf-8",
           "origin: http://localhost:14200": "403 {\"error\":\"forbidden_origin\"} | content-type: application/json;charset=utf-8",
           "origin: http://tauri.localhost:80": "403 {\"error\":\"forbidden_origin\"} | content-type: application/json;charset=utf-8",
           "origin: null (the string)": "403 {\"error\":\"forbidden_origin\"} | content-type: application/json;charset=utf-8",
           "origin: tauri://localhost/": "403 {\"error\":\"forbidden_origin\"} | content-type: application/json;charset=utf-8",
           "origin: TAURI://LOCALHOST": "403 {\"error\":\"forbidden_origin\"} | content-type: application/json;charset=utf-8",
-          "host: localhost:<port>": "200 sha256 c270b561835aa6cc, 346 bytes | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
+          "host: localhost:<port>": "200 sha256 94b60c35c2199791, 509 bytes | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "host: LOCALHOST:<port>": "403 forbidden host | content-type: text/plain;charset=utf-8",
           "host: 127.0.0.1 (no port)": "403 forbidden host | content-type: text/plain;charset=utf-8",
           "host: 127.0.0.1, other port": "403 forbidden host | content-type: text/plain;charset=utf-8",
@@ -992,7 +992,7 @@
         "row": "POST /commitments/:id/delete",
         "kind": "route",
         "cells": {
-          "good": "404 {\"error\":\"not_found\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
+          "good": "200 {\"ok\":true} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: none": "401 {\"error\":\"Unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "origin: foreign": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
           "host: foreign": "403 forbidden host | content-type: text/plain;charset=utf-8",
@@ -1152,24 +1152,24 @@
         "row": "POST /settings/key",
         "kind": "route",
         "cells": {
-          "good": "through the gates | access-control-allow-origin: tauri://localhost | vary: Origin",
+          "good": "through the gates | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: none": "401 {\"error\":\"Unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "origin: foreign": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
           "host: foreign": "403 forbidden host | content-type: text/plain;charset=utf-8",
           "token: wrong": "401 {\"error\":\"Unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: right + one character": "401 {\"error\":\"Unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: empty": "401 {\"error\":\"Unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
-          "origin: none": "through the gates",
+          "origin: none": "through the gates | content-type: application/json;charset=utf-8",
           "origin: empty": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
-          "origin: http://tauri.localhost": "through the gates | access-control-allow-origin: http://tauri.localhost | vary: Origin",
-          "origin: http://localhost:1420": "through the gates | access-control-allow-origin: http://localhost:1420 | vary: Origin",
+          "origin: http://tauri.localhost": "through the gates | access-control-allow-origin: http://tauri.localhost | content-type: application/json;charset=utf-8 | vary: Origin",
+          "origin: http://localhost:1420": "through the gates | access-control-allow-origin: http://localhost:1420 | content-type: application/json;charset=utf-8 | vary: Origin",
           "origin: tauri://localhost.evil.example": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
           "origin: http://localhost:14200": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
           "origin: http://tauri.localhost:80": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
           "origin: null (the string)": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
           "origin: tauri://localhost/": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
           "origin: TAURI://LOCALHOST": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
-          "host: localhost:<port>": "through the gates | access-control-allow-origin: tauri://localhost | vary: Origin",
+          "host: localhost:<port>": "through the gates | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "host: LOCALHOST:<port>": "403 forbidden host | content-type: text/plain;charset=utf-8",
           "host: 127.0.0.1 (no port)": "403 forbidden host | content-type: text/plain;charset=utf-8",
           "host: 127.0.0.1, other port": "403 forbidden host | content-type: text/plain;charset=utf-8",
@@ -1232,24 +1232,24 @@
         "row": "POST /settings/voice-models/download",
         "kind": "route",
         "cells": {
-          "good": "through the gates | access-control-allow-origin: tauri://localhost | vary: Origin",
+          "good": "through the gates | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: none": "401 {\"error\":\"Unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "origin: foreign": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
           "host: foreign": "403 forbidden host | content-type: text/plain;charset=utf-8",
           "token: wrong": "401 {\"error\":\"Unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: right + one character": "401 {\"error\":\"Unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: empty": "401 {\"error\":\"Unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
-          "origin: none": "through the gates",
+          "origin: none": "through the gates | content-type: application/json;charset=utf-8",
           "origin: empty": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
-          "origin: http://tauri.localhost": "through the gates | access-control-allow-origin: http://tauri.localhost | vary: Origin",
-          "origin: http://localhost:1420": "through the gates | access-control-allow-origin: http://localhost:1420 | vary: Origin",
+          "origin: http://tauri.localhost": "through the gates | access-control-allow-origin: http://tauri.localhost | content-type: application/json;charset=utf-8 | vary: Origin",
+          "origin: http://localhost:1420": "through the gates | access-control-allow-origin: http://localhost:1420 | content-type: application/json;charset=utf-8 | vary: Origin",
           "origin: tauri://localhost.evil.example": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
           "origin: http://localhost:14200": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
           "origin: http://tauri.localhost:80": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
           "origin: null (the string)": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
           "origin: tauri://localhost/": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
           "origin: TAURI://LOCALHOST": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
-          "host: localhost:<port>": "through the gates | access-control-allow-origin: tauri://localhost | vary: Origin",
+          "host: localhost:<port>": "through the gates | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "host: LOCALHOST:<port>": "403 forbidden host | content-type: text/plain;charset=utf-8",
           "host: 127.0.0.1 (no port)": "403 forbidden host | content-type: text/plain;charset=utf-8",
           "host: 127.0.0.1, other port": "403 forbidden host | content-type: text/plain;charset=utf-8",
@@ -3542,7 +3542,7 @@
         "row": "GET /settings/key",
         "kind": "wrong method",
         "cells": {
-          "good": "through the gates | access-control-allow-origin: tauri://localhost | vary: Origin",
+          "good": "through the gates | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: none": "401 {\"error\":\"Unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "origin: foreign": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
           "host: foreign": "403 forbidden host | content-type: text/plain;charset=utf-8"
@@ -3552,7 +3552,7 @@
         "row": "PUT /settings/key",
         "kind": "wrong method",
         "cells": {
-          "good": "through the gates | access-control-allow-origin: tauri://localhost | vary: Origin",
+          "good": "through the gates | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: none": "401 {\"error\":\"Unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "origin: foreign": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
           "host: foreign": "403 forbidden host | content-type: text/plain;charset=utf-8"
@@ -3562,7 +3562,7 @@
         "row": "PATCH /settings/key",
         "kind": "wrong method",
         "cells": {
-          "good": "through the gates | access-control-allow-origin: tauri://localhost | vary: Origin",
+          "good": "through the gates | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: none": "401 {\"error\":\"Unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "origin: foreign": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
           "host: foreign": "403 forbidden host | content-type: text/plain;charset=utf-8"
@@ -3572,7 +3572,7 @@
         "row": "DELETE /settings/key",
         "kind": "wrong method",
         "cells": {
-          "good": "through the gates | access-control-allow-origin: tauri://localhost | vary: Origin",
+          "good": "through the gates | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: none": "401 {\"error\":\"Unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "origin: foreign": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
           "host: foreign": "403 forbidden host | content-type: text/plain;charset=utf-8"
@@ -3582,7 +3582,7 @@
         "row": "HEAD /settings/key",
         "kind": "wrong method",
         "cells": {
-          "good": "through the gates | access-control-allow-origin: tauri://localhost | vary: Origin",
+          "good": "through the gates | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: none": "401 (no body) | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "origin: foreign": "403 (no body)",
           "host: foreign": "403 (no body)"
@@ -5142,11 +5142,11 @@
         "row": "GET /connectors (header forms)",
         "kind": "header form",
         "cells": {
-          "good": "200 {\"connectors\":[{\"id\":\"seeded\",\"name\":\"seeded\",\"enabled\":false,\"source\":\"manual\",\"status\":\"disabled\",\"transport\":{\"type\":\"stdio\",\"command\":\"/no/such/program\",\"args\":[]},\"tools\":[]}]} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
+          "good": "200 sha256 4a68013769af1734, 344 bytes | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: none": "401 {\"error\":\"unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "authorization twice: wrong then right": "401 {\"error\":\"unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "authorization twice: right then wrong": "401 {\"error\":\"unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
-          "names upper case": "200 {\"connectors\":[{\"id\":\"seeded\",\"name\":\"seeded\",\"enabled\":false,\"source\":\"manual\",\"status\":\"disabled\",\"transport\":{\"type\":\"stdio\",\"command\":\"/no/such/program\",\"args\":[]},\"tools\":[]}]} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
+          "names upper case": "200 sha256 4a68013769af1734, 344 bytes | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "names upper case + origin: foreign": "403 {\"error\":\"forbidden_origin\"} | content-type: application/json;charset=utf-8"
         }
       },
@@ -5777,7 +5777,7 @@
         "row": "DELETE /connectors/:id (body not JSON)",
         "kind": "body",
         "cells": {
-          "good": "404 {\"error\":\"not_found\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
+          "good": "204 (no body) | access-control-allow-origin: tauri://localhost | vary: Origin",
           "token: none": "401 {\"error\":\"unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "origin: foreign": "403 {\"error\":\"forbidden_origin\"} | content-type: application/json;charset=utf-8",
           "host: foreign": "403 forbidden host | content-type: text/plain;charset=utf-8"
@@ -5887,7 +5887,7 @@
         "row": "POST /settings/key (body not JSON)",
         "kind": "body",
         "cells": {
-          "good": "through the gates | access-control-allow-origin: tauri://localhost | vary: Origin",
+          "good": "through the gates | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: none": "401 {\"error\":\"Unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "origin: foreign": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
           "host: foreign": "403 forbidden host | content-type: text/plain;charset=utf-8"
@@ -5897,7 +5897,7 @@
         "row": "POST /settings/voice-models/download (body not JSON)",
         "kind": "body",
         "cells": {
-          "good": "through the gates | access-control-allow-origin: tauri://localhost | vary: Origin",
+          "good": "through the gates | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: none": "401 {\"error\":\"Unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "origin: foreign": "403 Forbidden origin | content-type: text/plain;charset=utf-8",
           "host: foreign": "403 forbidden host | content-type: text/plain;charset=utf-8"
@@ -6043,7 +6043,7 @@
         "row": "POST /settings/key (65537 bytes)",
         "kind": "body",
         "cells": {
-          "good": "through the gates | access-control-allow-origin: tauri://localhost | vary: Origin",
+          "good": "through the gates | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: none": "401 {\"error\":\"Unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin"
         }
       },
@@ -6051,7 +6051,7 @@
         "row": "POST /settings/voice-models/download (65537 bytes)",
         "kind": "body",
         "cells": {
-          "good": "through the gates | access-control-allow-origin: tauri://localhost | vary: Origin",
+          "good": "through the gates | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin",
           "token: none": "401 {\"error\":\"Unauthorized\"} | access-control-allow-origin: tauri://localhost | content-type: application/json;charset=utf-8 | vary: Origin"
         }
       },

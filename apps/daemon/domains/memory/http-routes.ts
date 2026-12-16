@@ -40,9 +40,8 @@
 
 import type { Hatch } from "./hatch.js";
 import type { MemoryStore } from "./store.js";
-import type { TokenStore } from "./token-store.js";
 import type { WriteContext } from "./write-gate.js";
-import { CALLER_GUARDED_HOST, createSurfaceRouter, type HttpSurfaceBinding } from "@agentic/kernel";
+import { CALLER_GUARDED_HOST, createSurfaceRouter, type HttpSurfaceBinding, type TokenVerifier } from "@agentic/kernel";
 
 /** Hoisted (was duplicated at the fact-forget branch + handleEdit) — one module-scope regex. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -51,7 +50,7 @@ export interface MemoryHttpDeps {
   hatch: Hatch;
   store: MemoryStore;
   /** Added by T2.1b. Used by T2.1c write routes for bearer-token gating. */
-  tokenStore: TokenStore;
+  tokenStore: TokenVerifier;
   /** thread-forget 2e §0.5: point-in-time liveness (TOCTOU accepted). A refcount>0 means ≥1
    *  socket has this thread adopted; erasing a live thread is refused 409. */
   isThreadLive: (threadId: string) => boolean;

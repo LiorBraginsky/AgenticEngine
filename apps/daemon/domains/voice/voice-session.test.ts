@@ -2,7 +2,7 @@ import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
 import { VoiceApprovals } from "../bridge/approvals.js";
-import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
+import type { AnnounceResult } from "./voice-session.js";
 import { VOICE_OFF_CLOSE_CODE, VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
 import { ReplyTap } from "./reply-tap.js";
 import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, MAX_QUEUED_ANNOUNCE_SENTENCES, VoiceSession, type VoiceSettings } from "./voice-session.js";

@@ -17,7 +17,6 @@ import {
   type VoiceState,
   type VoiceTargetName,
 } from "@agentic/voice-wire";
-import type { AnnounceResult } from "../bridge/claude-code-bridge.js";
 import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
 import type { TraceSink } from "@agentic/kernel";
 import { activityLabel, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
@@ -112,6 +111,7 @@ type SpeechJob = {
   langFromText?: string;
 };
 
+export type AnnounceResult = { spoken: true } | { spoken: false; reason: string };
 /** Options for announce (spec claude-code-voice-approvals). */
 export interface AnnounceOptions {
   /** Speak this alone: cut whatever is being said, never queue behind it. */

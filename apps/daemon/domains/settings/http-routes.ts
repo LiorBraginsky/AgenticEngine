@@ -11,10 +11,9 @@
  * Secret VALUES never pass through here: the response reports only whether each key
  * is present in the Keychain.
  */
-import { createSurfaceRouter, registerSecret, type HttpSurfaceBinding, type TimedEntry } from "@agentic/kernel";
+import { createSurfaceRouter, registerSecret, type HttpSurfaceBinding, type TimedEntry, type TokenVerifier } from "@agentic/kernel";
 import { parseBaseUrl, roleTarget } from "../models/config.js";
 import type { ModelRole } from "../models/types.js";
-import type { TokenStore } from "../memory/token-store.js";
 import { compatSecretName, type ApiKeyName } from "../secrets/cloud-secrets.js";
 import { secretNameForProvider, type SetResult } from "../secrets/secret-store.js";
 import { resolveTts, PROVIDERS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
@@ -28,7 +27,7 @@ export type KeyState = "present" | "missing" | "denied" | "unavailable";
 
 export interface SettingsHttpDeps {
   settings: SettingsStore;
-  tokenStore: TokenStore;
+  tokenStore: TokenVerifier;
   /** Keychain status of one key; never its value. */
   keyStatus: (name: ApiKeyName) => KeyState;
   /** What the boot-time settings layer did (env wins over settings). */

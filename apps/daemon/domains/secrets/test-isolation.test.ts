@@ -10,6 +10,7 @@ import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import {
   allowTestKeychainService,
+  childEnvFor,
   keychainGuardInstalled,
   securitySpawnRefusal,
   spawnSyncBunWithoutChildIsolation,
@@ -111,6 +112,16 @@ describe("the guard refuses to spawn /usr/bin/security", () => {
     expect(here(["/bin/sh", "-c", `security find-generic-password -s ${TEST_KEYCHAIN_SERVICE} -a x`])).toBe(false);
     // Even opted in, the production service throws at the spawn.
     expect(() => Bun.spawnSync(PROD_READ)).toThrow(GUARD_ERROR);
+  });
+
+  test("an opted-in security command runs with the real HOME, where macOS finds the login Keychain; nothing else does", () => {
+    const read = ["/usr/bin/security", "find-generic-password", "-s", TEST_KEYCHAIN_SERVICE, "-a", "x", "-w"];
+    expect(childEnvFor(read).HOME).toBe(userInfo().homedir);
+    expect(childEnvFor(read, { HOME: "/elsewhere" }).HOME).toBe(userInfo().homedir);
+    expect(childEnvFor(["grep", "-c", "security", "file"]).HOME).toBe(process.env.HOME);
+    expect(childEnvFor([process.execPath, "file.ts"]).HOME).toBe(process.env.HOME);
+    // A security command the guard refuses (the production service) never gets the real HOME.
+    expect(childEnvFor(["/usr/bin/security", "find-generic-password", "-s", "agentic-engine", "-a", "x", "-w"]).HOME).toBe(process.env.HOME);
   });
 
   test("other programs still run", () => {

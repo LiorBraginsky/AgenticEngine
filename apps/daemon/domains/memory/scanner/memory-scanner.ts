@@ -9,7 +9,7 @@
  */
 export interface ScanInput {
   content: string;
-  scope?: "thread-local" | "cross-thread" | "global";
+  scope?: "cross-thread" | "global";
   authored_by: "human" | "machine";
 }
 

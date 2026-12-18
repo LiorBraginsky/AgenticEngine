@@ -47,7 +47,7 @@ export const REMEMBERED_LABEL = "[remembered] " as const;
 export interface DistilledFact {
   fact: string;
   provenance: string; // a messages.id (or a JSON ref) the fact was derived FROM
-  scope: "thread-local" | "cross-thread" | "global"; // stamped at distill; ENFORCED by retrieve via readDistilledFactsForThread (MF-04 5f)
+  scope: "cross-thread" | "global"; // the distiller always stamps "cross-thread"
   expiry: number | null; // epoch ms or null
   confidence: number; // 0..1
   authored_by: "machine"; // v0 distiller is always machine-authored
@@ -79,8 +79,7 @@ export interface FactOp {
   topics: string[];        // coarse LLM tags (§3.5); WIDEN recall only (B1)
   targetOrdinal?: number;  // 1..K index into the candidate list shown to the LLM (NOT a uuid — [grill B2])
   expectedTargetText?: string; // candidate text the LLM reasoned about (optimistic-concurrency — [grill M5])
-  // NOTE: no scope field — machine facts are ALWAYS cross-thread (relay-006 MINOR-4);
-  // thread-local is human-only (5f preserved in readDistilledFactsForThread).
+  // NOTE: no scope field — machine facts are ALWAYS cross-thread (relay-006 MINOR-4).
 }
 
 /** The incremental delta a dismiss produces (spec §3.1). NOT a full projection. */
@@ -121,8 +120,7 @@ export interface MemoryProvider {
    * Reads distilled_facts (the projection). MUST honor tombstones (F1).
    * Returns `{messages, injectedFactIds}` (chunk 2c-02, spec §4 item 1) ready to
    * prepend `messages` to messages[]; `injectedFactIds` rides the ordinal slice.
-   * MF-04 (5f): now enforces scope isolation — thread-local facts of OTHER threads
-   * are excluded; cross-thread/global facts cross. Uses readDistilledFactsForThread.
+   * One conversation: every live fact is eligible whatever its stored scope. Uses readInjectableFacts.
    */
   retrieve(store: MemoryStore, forThreadId: string): Promise<RetrievedSlice>;
 }

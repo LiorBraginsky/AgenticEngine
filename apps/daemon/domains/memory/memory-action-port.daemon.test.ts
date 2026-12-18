@@ -665,17 +665,19 @@ test("hybrid-05: the read cap is INDEPENDENT of the write cap — 4th search in 
   store.close();
 });
 
-// ─── review-gate FIX 1 (MAJOR-1): fact leg mirrors ADR-0012 5f thread-isolation + expiry ───
+// ─── review-gate FIX 1 (MAJOR-1): fact leg mirrors the injection read (expiry) ───
 
-test("hybrid-05 FIX1: a thread-local fact surfaces ONLY in its origin thread (mirrors readDistilledFactsForThread)", async () => {
+test("hybrid-05 FIX1: a legacy thread-local fact surfaces in every thread, not only its origin (mirrors readInjectableFacts)", async () => {
   const { store, gate, scanner } = freshPort();
   const threadA = store.createThread();
   const threadB = store.createThread();
-  const fid = store.insertFact({ fact: "private note", canonical: "private note", topics: [], provenance: `thread:${threadA}`, scope: "thread-local", expiry: null, confidence: 1, authored_by: "machine" }, "seed");
+  const fid = store.insertFact({ fact: "private note", canonical: "private note", topics: [], provenance: `thread:${threadA}`, scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine" }, "seed");
+  // Rewrite the stored scope to the legacy value only an older build could write.
+  store.rawDb().query("UPDATE distilled_facts SET scope = 'thread-local' WHERE id = ?").run(fid);
   const port = new MemoryActionPort(store, gate, scanner, stubRanker([fid], []));
 
   const resB = await port.search(turnCtx(threadB), { query: "private", scope: "facts" });
-  expect(resB.ok && resB.action === "search" && resB.results.length).toBe(0);
+  expect(resB.ok && resB.action === "search" && resB.results.length).toBe(1);
 
   const resA = await port.search(turnCtx(threadA), { query: "private", scope: "facts" });
   expect(resA.ok && resA.action === "search" && resA.results.length).toBe(1);

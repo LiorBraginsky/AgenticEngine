@@ -32,7 +32,7 @@ export interface InsertFactInput {
   fact: string;            // user-language display text
   canonical: string;       // LLM-normalized match key (→ fact_fts)
   provenance: string;
-  scope: "thread-local" | "cross-thread" | "global";
+  scope: "cross-thread" | "global"; // legacy rows may still READ "thread-local" (DistilledFactRow.scope)
   expiry: number | null;
   confidence: number;
   authored_by: "human" | "machine";
@@ -559,53 +559,12 @@ export class MemoryStore {
   }
 
   /**
-   * Given a provenance string, return the set of origin thread ids.
-   * MINOR-1 helper (D-D): resolves comma-joined message-id provenances in code
-   * rather than via the m.id = df.provenance SQL join that fails for multi-source provenance.
-   *   - "thread:<id>"       → [id]
-   *   - "msgId1,msgId2,…"  → look up thread_id for each isMessageId component, dedupe
+   * The injectable fact slice (MF-04 read, ADR-0012): every non-expired fact, human-authored
+   * first, newest first, capped at `limit`. One conversation: a row's stored scope (legacy
+   * "thread-local" included) no longer hides it. Expiry goes through the shared predicate.
+   * `readDistilledFacts` (all-rows) is kept for non-injection callers.
    */
-  originThreadsForProvenance(provenance: string): string[] {
-    if (provenance.startsWith("thread:")) {
-      return [provenance.slice("thread:".length)];
-    }
-    const components = provenance
-      .split(",")
-      .map((p) => p.trim())
-      .filter((p) => isMessageId(p));
-    if (components.length === 0) return [];
-    const seen = new Set<string>();
-    for (const msgId of components) {
-      const row = this.db
-        .query("SELECT thread_id FROM messages WHERE id = ?")
-        .get(msgId) as { thread_id: string } | null;
-      if (row) seen.add(row.thread_id);
-    }
-    return Array.from(seen);
-  }
-
-  /**
-   * MF-04 (5f, spec §3.3; ADR-0012 decision 5f). Scope-filtered projection read —
-   * the thread-isolation enforcement point. A fact is injectable into `forThreadId` iff:
-   *   scope IN ('cross-thread','global')                              -- shared facts cross
-   *   OR (scope = 'thread-local' AND originThread(fact) = forThreadId) -- private stays home
-   *
-   * MINOR-1 (D-D, chunk 04): origin-thread is now resolved IN CODE via
-   * `originThreadsForProvenance`, handling comma-joined multi-source provenances
-   * that the old `m.id = df.provenance` JOIN could not match.
-   * The `thread:<id>` shape is handled uniformly via the same helper.
-   *
-   * Two-phase: SELECT candidates with expiry filter + ordering (preserving D6 ordering and
-   * existing LIMIT semantics), then filter thread-local rows in code. LIMIT is applied AFTER
-   * in-code filter so the returned slice is full.
-   *
-   * NULL/unknown scope defaults to cross-thread (the v0 reality; never throws).
-   * `readDistilledFacts` (all-rows) is intentionally kept for swap-proof / non-injection callers.
-   */
-  readDistilledFactsForThread(forThreadId: string, limit: number): DistilledFactRow[] {
-    // Phase 1: fetch all non-expired candidates (no thread-local filtering in SQL).
-    // The large fetch is acceptable: the projection is bounded (chunk 02 RETRIEVE_SLICE_N).
-    // We over-fetch and apply in-code filter, then re-apply limit.
+  readInjectableFacts(limit: number): DistilledFactRow[] {
     const now = Date.now();
     const candidates = this.db
       .query(
@@ -617,28 +576,19 @@ export class MemoryStore {
       )
       .all(now) as DistilledFactRow[];
 
-    // Phase 2: in-code thread-local filter (MINOR-1), via the shared predicate
-    // (memory-fix-pass: kills the drift between this and MemoryActionPort.search's fact-leg).
-    // v2-04: forgotten suppression REMOVED (Ruling 1-b) — durable-delete makes it dead.
     const filtered: DistilledFactRow[] = [];
     for (const row of candidates) {
-      if (this.isFactVisibleToThread(row, forThreadId, now)) filtered.push(row);
+      if (this.isFactLive(row, now)) filtered.push(row);
       if (filtered.length >= limit) break;
     }
 
     return filtered;
   }
 
-  /** Shared fact-visibility predicate (5f + expiry) — ONE rule for readDistilledFactsForThread AND
-   *  MemoryActionPort.search (memory-fix-pass; kills the drift the chunk-05 reviewer flagged).
-   *  Visible iff not expired AND (scope cross-thread/global/unknown OR thread-local with an origin
-   *  thread == threadId). Behavior-identical to both prior inline copies. */
-  isFactVisibleToThread(row: DistilledFactRow, threadId: string, now: number): boolean {
+  /** Shared fact-visibility predicate — ONE rule for readInjectableFacts AND
+   *  MemoryActionPort.search: visible iff not expired. */
+  isFactLive(row: DistilledFactRow, now: number): boolean {
     if (row.expiry !== null && row.expiry <= now) return false;
-    const scope = row.scope ?? "cross-thread";
-    if (scope === "thread-local") {
-      return this.originThreadsForProvenance(row.provenance ?? "").includes(threadId);
-    }
     return true;
   }
 
@@ -817,7 +767,7 @@ export class MemoryStore {
   ): void {
     // Capture one timestamp for the entire atomic rebuild (MAJOR-1 fix part 1).
     // A single `now` means all machine fact rows share the same derived_at, which
-    // makes the rowid ASC tie-breaker in readDistilledFactsForThread the sole
+    // makes the rowid ASC tie-breaker in readInjectableFacts the sole
     // determinant of order within the machine projection. Because a full DELETE +
     // INSERT assigns rowids monotonically in insertion order, rowid ASC = the
     // provider's intended newest-first order. Per-row Date.now() caused later-

@@ -230,9 +230,9 @@ test("cross-thread: new thread beginTurn returns prior thread's distilled fact a
   store.close();
 });
 
-// ─── MF-04 Test 5f isolation: thread-local stays home, cross-thread/global cross ──────────────
+// ─── One conversation: every stored scope crosses, legacy thread-local included ──────────────
 
-test("5f isolation: thread-local does NOT cross into B; cross-thread + global DO (DoD #1 + #2)", async () => {
+test("one conversation: a legacy thread-local fact, cross-thread and global all reach B (DoD #2)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "mf04-5f-"));
   const store = new MemoryStore({ dataDir: dir });
   const dumbTail = new DumbTailProvider();
@@ -241,10 +241,12 @@ test("5f isolation: thread-local does NOT cross into B; cross-thread + global DO
   const threadA = store.createThread();
   const [midA] = store.appendMessages(threadA, [{ role: "user", content: "private msg" }], "sa");
 
-  // Insert three real rows via the real store — thread-local, cross-thread, global
+  // A legacy thread-local row (code can no longer write it) + cross-thread + global via the real store
+  store.rawDb().query(
+    "INSERT INTO distilled_facts (id, fact, provenance, scope, expiry, confidence, authored_by, derived_at, distiller_version) VALUES (?,?,?,?,?,?,?,?,?)",
+  ).run(crypto.randomUUID(), "local-only fact", midA!, "thread-local", null, 1, "machine", Date.now(), "legacy");
   store.insertDistilledFacts(
     [
-      { fact: "local-only fact", provenance: midA!, scope: "thread-local", expiry: null, confidence: 1, authored_by: "machine" },
       { fact: "deploy is yeet.sh", provenance: midA!, scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine" },
       { fact: "global note", provenance: midA!, scope: "global", expiry: null, confidence: 1, authored_by: "machine" },
     ],
@@ -254,15 +256,15 @@ test("5f isolation: thread-local does NOT cross into B; cross-thread + global DO
   // Create thread B (fresh thread, no messages)
   const threadB = store.createThread();
 
-  // DoD #1: thread-local fact does NOT cross into B
+  // The legacy thread-local fact is no longer private to A
   const sliceB = await dumbTail.retrieve(store, threadB);
-  expect(sliceB.messages.some((m) => m.content.includes("local-only fact"))).toBe(false);
+  expect(sliceB.messages.some((m) => m.content.includes("local-only fact"))).toBe(true);
 
   // DoD #2: cross-thread + global DO cross into B
   expect(sliceB.messages.some((m) => m.content.includes("deploy is yeet.sh"))).toBe(true);
   expect(sliceB.messages.some((m) => m.content.includes("global note"))).toBe(true);
 
-  // Own-thread completeness: retrieve for A DOES include the thread-local fact
+  // Origin thread still sees it too
   const sliceA = await dumbTail.retrieve(store, threadA);
   expect(sliceA.messages.some((m) => m.content.includes("local-only fact"))).toBe(true);
 
@@ -583,7 +585,7 @@ test("smart failure-keeps-projection: throwing stub => prior facts INTACT, disti
 //
 // M1.1: A fact forgotten via hatch.forgetFact is durably deleted from
 // distilled_facts (the row is gone). Both readDistilledFacts and
-// readDistilledFactsForThread therefore return no matching row. With incremental
+// readInjectableFacts therefore return no matching row. With incremental
 // DumbTail, re-dismiss after forget only reads messages that are NEWER than
 // the current watermark — so the forgotten message won't be re-produced anyway.
 
@@ -616,7 +618,7 @@ test("M1.1: DumbTail — forgotten fact stays GONE from both injection slice and
   // 3. Forget the fact (durable forgotten_facts record + live purge)
   hatch.forgetFact("favourite colour: blue", mid, { actor: "user", authored_by: "human" }, "M1.1-test");
 
-  // 4. Assert: fact GONE from injection slice (readDistilledFactsForThread)
+  // 4. Assert: fact GONE from injection slice (readInjectableFacts)
   const sliceAfter = await dumb.retrieve(store, tId);
   expect(sliceAfter.messages.some((m) => m.content.includes("favourite colour: blue"))).toBe(false);
 
@@ -671,7 +673,7 @@ test("thread-level provenance fact is durably deleted after forget (FixedMarker 
   const viewAfter = await hatch.view(tId);
   expect(viewAfter.distilledFacts.some((f) => normalizeFactText(f.fact) === normalizeFactText(THREAD_FACT))).toBe(false);
 
-  // 4. Assert: fact GONE from injection slice (readDistilledFactsForThread)
+  // 4. Assert: fact GONE from injection slice (readInjectableFacts)
   const dumb = new DumbTailProvider();
   const sliceAfter = await dumb.retrieve(store, tId);
   expect(sliceAfter.messages.some((m) => m.content.includes("live message"))).toBe(false);

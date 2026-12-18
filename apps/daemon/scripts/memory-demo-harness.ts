@@ -404,7 +404,9 @@ async function run2dSuite(): Promise<void> {
     // drain scan (after boot, below) finds nothing pending — a fast no-op, no concurrent writer,
     // no race.
     //
-    // The filler facts are seeded `scope: "thread-local"` — a TEST CONSTRUCT, not representative
+    // NOTE: thread-local no longer hides a fact (one conversation), so filler is now seeded
+    // cross-thread and IS injected; the dilution confound described below is not worked around.
+    // The filler facts were seeded `scope: "thread-local"` — a TEST CONSTRUCT, not representative
     // of production (real machine-derived facts are always "cross-thread"). Marking filler
     // thread-local (bound to a provenance thread id that never matches any real thread here)
     // keeps it OUT of `readDistilledFactsForThread`'s recency-based cross-thread injection,
@@ -427,7 +429,7 @@ async function run2dSuite(): Promise<void> {
     const totalFacts = (): number => (seedStore.rawDb().query("SELECT COUNT(*) AS n FROM distilled_facts").get() as { n: number }).n;
     let filler = 0;
     while (totalFacts() <= 50 && filler < 80) { // exceed ALL_FACTS_CAP so the hybrid candidate lane runs (spec D5b/grill #4)
-      seedStore.insertFact({ fact: `unrelated filler statement number ${filler}`, canonical: `filler ${filler}`, topics: [], provenance: "thread:seed2d-filler", scope: "thread-local", expiry: null, confidence: 1, authored_by: "machine" }, "seed2d");
+      seedStore.insertFact({ fact: `unrelated filler statement number ${filler}`, canonical: `filler ${filler}`, topics: [], provenance: "thread:seed2d-filler", scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine" }, "seed2d");
       filler++;
     }
     console.log(`[2d] SCENE (b): seeded ${totalFacts()} facts (>50); blueId=${blueId.slice(0, 8)}…`);

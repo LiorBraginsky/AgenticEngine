@@ -178,96 +178,64 @@ test("insertDistilledFacts refuses to drop a human-authored distilled fact on a 
   store.close();
 });
 
-// ---- MF-04 Task 1: readDistilledFactsForThread scope-filter SQL ----
+// ---- readInjectableFacts: one conversation, stored scope no longer hides a fact ----
 
-test("readDistilledFactsForThread: cross-thread facts are returned for ANY thread (DoD #2)", () => {
+/** A legacy row as an older build may have left it on disk (code can no longer write this scope). */
+function seedLegacyThreadLocal(store: MemoryStore, fact: string, provenance: string): void {
+  store.rawDb().query(
+    "INSERT INTO distilled_facts (id, fact, provenance, scope, expiry, confidence, authored_by, derived_at, distiller_version) VALUES (?,?,?,?,?,?,?,?,?)",
+  ).run(crypto.randomUUID(), fact, provenance, "thread-local", null, 1, "machine", Date.now(), "legacy");
+}
+
+test("readInjectableFacts: cross-thread facts are returned (DoD #2)", () => {
   const { store } = freshStore();
   const tA = store.createThread();
-  const tB = store.createThread();
   const [midA] = store.appendMessages(tA, [{ role: "user", content: "cross msg" }], "s1");
   store.insertDistilledFacts(
     [{ fact: "cross-thread fact", provenance: midA!, scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine" }],
     "dumb-tail",
   );
-  // admitted for both threads
-  const sliceA = store.readDistilledFactsForThread(tA, 10);
-  const sliceB = store.readDistilledFactsForThread(tB, 10);
-  expect(sliceA.some((f) => f.fact === "cross-thread fact")).toBe(true);
-  expect(sliceB.some((f) => f.fact === "cross-thread fact")).toBe(true);
+  expect(store.readInjectableFacts(10).some((f) => f.fact === "cross-thread fact")).toBe(true);
   store.close();
 });
 
-test("readDistilledFactsForThread: global-scope facts cross into any thread (DoD #2)", () => {
+test("readInjectableFacts: global-scope facts are returned (DoD #2)", () => {
   const { store } = freshStore();
   const tA = store.createThread();
-  const tB = store.createThread();
   const [midA] = store.appendMessages(tA, [{ role: "user", content: "global msg" }], "s1");
   store.insertDistilledFacts(
     [{ fact: "global note", provenance: midA!, scope: "global", expiry: null, confidence: 1, authored_by: "machine" }],
     "dumb-tail",
   );
-  const sliceB = store.readDistilledFactsForThread(tB, 10);
-  expect(sliceB.some((f) => f.fact === "global note")).toBe(true);
+  expect(store.readInjectableFacts(10).some((f) => f.fact === "global note")).toBe(true);
   store.close();
 });
 
-test("readDistilledFactsForThread: thread-local message-provenance fact is hidden from other thread (DoD #1)", () => {
+test("readInjectableFacts: a legacy thread-local row with message provenance from another thread is returned", () => {
   const { store } = freshStore();
   const tA = store.createThread();
-  const tB = store.createThread();
+  store.createThread(); // the conversation that reads it is not the origin thread
   const [midA] = store.appendMessages(tA, [{ role: "user", content: "private" }], "s1");
-  store.insertDistilledFacts(
-    [{ fact: "local-only fact", provenance: midA!, scope: "thread-local", expiry: null, confidence: 1, authored_by: "machine" }],
-    "dumb-tail",
-  );
-  // hidden from B
-  const sliceB = store.readDistilledFactsForThread(tB, 10);
-  expect(sliceB.some((f) => f.fact === "local-only fact")).toBe(false);
+  seedLegacyThreadLocal(store, "local-only fact", midA!);
+  expect(store.readInjectableFacts(10).some((f) => f.fact === "local-only fact")).toBe(true);
   store.close();
 });
 
-test("readDistilledFactsForThread: thread-local message-provenance fact IS returned for its own origin thread (DoD #1)", () => {
+test("readInjectableFacts: a legacy thread-local row with thread-level provenance ('thread:<id>') is returned", () => {
   const { store } = freshStore();
   const tA = store.createThread();
-  store.createThread(); // tB unused but minted to prove isolation
-  const [midA] = store.appendMessages(tA, [{ role: "user", content: "private" }], "s1");
-  store.insertDistilledFacts(
-    [{ fact: "local-only fact", provenance: midA!, scope: "thread-local", expiry: null, confidence: 1, authored_by: "machine" }],
-    "dumb-tail",
-  );
-  // shown to own thread
-  const sliceA = store.readDistilledFactsForThread(tA, 10);
-  expect(sliceA.some((f) => f.fact === "local-only fact")).toBe(true);
+  seedLegacyThreadLocal(store, "thread-level local", `thread:${tA}`);
+  expect(store.readInjectableFacts(10).some((f) => f.fact === "thread-level local")).toBe(true);
   store.close();
 });
 
-test("readDistilledFactsForThread: thread-level provenance ('thread:<id>') thread-local is hidden from B, shown to A", () => {
+test("readInjectableFacts: NULL-scope fact is returned (defensive default)", () => {
   const { store } = freshStore();
-  const tA = store.createThread();
-  const tB = store.createThread();
-  store.insertDistilledFacts(
-    [{ fact: "thread-level local", provenance: `thread:${tA}`, scope: "thread-local", expiry: null, confidence: 0.5, authored_by: "machine" }],
-    "fixed-marker",
-  );
-  const sliceA = store.readDistilledFactsForThread(tA, 10);
-  const sliceB = store.readDistilledFactsForThread(tB, 10);
-  expect(sliceA.some((f) => f.fact === "thread-level local")).toBe(true);
-  expect(sliceB.some((f) => f.fact === "thread-level local")).toBe(false);
-  store.close();
-});
-
-test("readDistilledFactsForThread: NULL-scope fact is treated as cross-thread (defensive default)", () => {
-  const { store } = freshStore();
-  const tA = store.createThread();
-  const tB = store.createThread();
   // Insert a row with NULL scope directly via rawDb
   store.rawDb().query(
     "INSERT INTO distilled_facts (id, fact, provenance, scope, expiry, confidence, authored_by, derived_at, distiller_version) VALUES (?,?,?,?,?,?,?,?,?)",
   ).run(crypto.randomUUID(), "null-scope fact", "m-null", null, null, 1, "machine", Date.now(), "dumb-tail");
-  const sliceA = store.readDistilledFactsForThread(tA, 10);
-  const sliceB = store.readDistilledFactsForThread(tB, 10);
-  expect(sliceA.some((f) => f.fact === "null-scope fact")).toBe(true);
-  expect(sliceB.some((f) => f.fact === "null-scope fact")).toBe(true);
+  expect(store.readInjectableFacts(10).some((f) => f.fact === "null-scope fact")).toBe(true);
   store.close();
 });
 
@@ -327,9 +295,8 @@ test("replaceProjection: pre-existing human-authored fact is preserved after rep
   store.close();
 });
 
-test("readDistilledFactsForThread: excludes a fact with expiry <= Date.now() (D7)", () => {
+test("readInjectableFacts: excludes a fact with expiry <= Date.now() (D7)", () => {
   const { store } = freshStore();
-  const tA = store.createThread();
 
   const pastExpiry = Date.now() - 1000; // already expired
   const futureExpiry = Date.now() + 60_000; // not yet expired
@@ -344,7 +311,7 @@ test("readDistilledFactsForThread: excludes a fact with expiry <= Date.now() (D7
     "INSERT INTO distilled_facts (id, fact, provenance, scope, expiry, confidence, authored_by, derived_at, distiller_version) VALUES (?,?,?,?,?,?,?,?,?)",
   ).run(crypto.randomUUID(), "null expiry fact", "m-null-exp", "cross-thread", null, 1, "machine", Date.now(), "v1");
 
-  const slice = store.readDistilledFactsForThread(tA, 20);
+  const slice = store.readInjectableFacts(20);
 
   expect(slice.some((f) => f.fact === "expired fact")).toBe(false);
   expect(slice.some((f) => f.fact === "live fact")).toBe(true);
@@ -353,9 +320,8 @@ test("readDistilledFactsForThread: excludes a fact with expiry <= Date.now() (D7
   store.close();
 });
 
-test("readDistilledFactsForThread: human-authored fact appears before machine fact in the slice (D6 ordering)", () => {
+test("readInjectableFacts: human-authored fact appears before machine fact in the slice (D6 ordering)", () => {
   const { store } = freshStore();
-  const tA = store.createThread();
   const now = Date.now();
 
   // Insert machine fact first (earlier derived_at) and human fact second (later derived_at)
@@ -368,7 +334,7 @@ test("readDistilledFactsForThread: human-authored fact appears before machine fa
     "INSERT INTO distilled_facts (id, fact, provenance, scope, expiry, confidence, authored_by, derived_at, distiller_version) VALUES (?,?,?,?,?,?,?,?,?)",
   ).run(crypto.randomUUID(), "human fact", "thread:human3", "cross-thread", null, 1, "human", now, "manual");
 
-  const slice = store.readDistilledFactsForThread(tA, 20);
+  const slice = store.readInjectableFacts(20);
 
   const humanIdx = slice.findIndex((f) => f.fact === "human fact");
   const machineIdx = slice.findIndex((f) => f.fact === "machine fact");
@@ -386,7 +352,7 @@ test("readDistilledFactsForThread: human-authored fact appears before machine fa
 /**
  * Regression test for the recency-inversion bug:
  *   - replaceProjection stamped Date.now() per-row inside the insert loop.
- *   - readDistilledFactsForThread ordered by derived_at DESC with no tie-breaker.
+ *   - readInjectableFacts ordered by derived_at DESC with no tie-breaker.
  *   - When the loop crosses a ms boundary, later-inserted (= OLDER) rows get a
  *     larger derived_at → DESC ranks them FIRST → LIMIT 20 fills with the OLDEST
  *     facts and drops the newest.
@@ -394,7 +360,7 @@ test("readDistilledFactsForThread: human-authored fact appears before machine fa
  * Deterministic-RED requirement: 200 facts ensure the insert loop crosses a ms
  * boundary reliably under the unfixed code (tested by running without fix).
  */
-test("replaceProjection: readDistilledFactsForThread LIMIT 20 returns the NEWEST facts in newest-first order (recency-inversion regression)", () => {
+test("replaceProjection: readInjectableFacts LIMIT 20 returns the NEWEST facts in newest-first order (recency-inversion regression)", () => {
   const FACT_COUNT = 500; // large enough to cross ms boundary reliably (200 stays in 1ms; 500 spans 2ms)
   const SLICE_N = 20;     // mirrors RETRIEVE_SLICE_N
   const { store } = freshStore();
@@ -417,7 +383,7 @@ test("replaceProjection: readDistilledFactsForThread LIMIT 20 returns the NEWEST
   // Insert via the real replaceProjection (exercises the write path under test).
   store.replaceProjection(facts, "test", [{ threadId: t, trigger: "reprojection", factsProduced: facts.length }]);
 
-  const slice = store.readDistilledFactsForThread(t, SLICE_N);
+  const slice = store.readInjectableFacts(SLICE_N);
 
   // Assertions:
   // 1. Exactly SLICE_N rows returned.
@@ -643,27 +609,20 @@ test("R2: clearForgottenByNormalizedText clears a cross-language row via the CAN
 // v2-04: countFactsFedByMessages tests removed. countFactsFedByMessages was the
 // option-B cofed-count helper; it was removed in v2-04 along with option B.
 
-// ---- MINOR-1: readDistilledFactsForThread origin-thread resolved in code ----
+// ---- legacy thread-local with comma-joined provenance ----
 
-test("MINOR-1: a thread-local fact with comma-joined provenance injects into its origin thread (resolved in code)", () => {
+test("a legacy thread-local fact with comma-joined provenance is injected like any other fact", () => {
   const { store } = freshStore();
   const tOrigin = store.createThread();
   const [a] = store.appendMessages(tOrigin, [{ role: "user", content: "alpha" }], "s");
   const [b] = store.appendMessages(tOrigin, [{ role: "assistant", content: "beta" }], "s");
-  store.insertDistilledFacts([
-    { fact: "thread-local agg", provenance: `${a},${b}`, scope: "thread-local", expiry: null, confidence: 1, authored_by: "machine" },
-  ], "smart");
-
-  const here = store.readDistilledFactsForThread(tOrigin, 20);
-  expect(here.some((f) => f.fact === "thread-local agg")).toBe(true);
-
-  const other = store.createThread();
-  const there = store.readDistilledFactsForThread(other, 20);
-  expect(there.some((f) => f.fact === "thread-local agg")).toBe(false); // private stays home
+  seedLegacyThreadLocal(store, "thread-local agg", `${a},${b}`);
+  store.createThread(); // a later thread: the fact is no longer private to its origin
+  expect(store.readInjectableFacts(20).some((f) => f.fact === "thread-local agg")).toBe(true);
   store.close();
 });
 
-test("isFactVisibleToThread: cross-thread/global/null visible; expired hidden; thread-local only from origin", () => {
+test("isFactLive: cross-thread/global/null/legacy thread-local visible; expired hidden", () => {
   const { store } = freshStore();
   const now = Date.now();
   const row = (over: Partial<DistilledFactRow>): DistilledFactRow => ({
@@ -676,14 +635,15 @@ test("isFactVisibleToThread: cross-thread/global/null visible; expired hidden; t
     authored_by: "machine",
     ...over,
   });
-  expect(store.isFactVisibleToThread(row({ scope: "cross-thread", provenance: "thread:A", expiry: null }), "B", now)).toBe(true);
-  // v2-04 store reads a NULL scope column back as `string` (DistilledFactRow's declared type) even
-  // though SQLite can return an actual null for that column — same runtime shape the shared
-  // predicate's own `row.scope ?? "cross-thread"` defends against (store.ts).
-  expect(store.isFactVisibleToThread(row({ scope: null as unknown as string, provenance: "thread:A", expiry: null }), "B", now)).toBe(true);
-  expect(store.isFactVisibleToThread(row({ scope: "cross-thread", provenance: "thread:A", expiry: now - 1 }), "B", now)).toBe(false);
-  expect(store.isFactVisibleToThread(row({ scope: "thread-local", provenance: "thread:A", expiry: null }), "B", now)).toBe(false);
-  expect(store.isFactVisibleToThread(row({ scope: "thread-local", provenance: "thread:A", expiry: null }), "A", now)).toBe(true);
+  expect(store.isFactLive(row({ scope: "cross-thread", expiry: null }), now)).toBe(true);
+  expect(store.isFactLive(row({ scope: "global", expiry: null }), now)).toBe(true);
+  // SQLite can return an actual null for the scope column despite the declared `string` type.
+  expect(store.isFactLive(row({ scope: null as unknown as string, expiry: null }), now)).toBe(true);
+  expect(store.isFactLive(row({ scope: "cross-thread", expiry: now - 1 }), now)).toBe(false);
+  expect(store.isFactLive(row({ scope: "cross-thread", expiry: now }), now)).toBe(false);
+  expect(store.isFactLive(row({ scope: "cross-thread", expiry: now + 1 }), now)).toBe(true);
+  expect(store.isFactLive(row({ scope: "thread-local", provenance: "thread:A", expiry: null }), now)).toBe(true);
+  expect(store.isFactLive(row({ scope: "thread-local", expiry: now - 1 }), now)).toBe(false);
   store.close();
 });
 
@@ -1142,15 +1102,15 @@ test("v2-06: readDistilledFacts returns rows with a non-empty uuid id (Distilled
   store.close();
 });
 
-test("v2-06: readDistilledFactsForThread returns rows with a non-empty uuid id", () => {
-  // RED: same absence — readDistilledFactsForThread SELECT also lacks id.
+test("v2-06: readInjectableFacts returns rows with a non-empty uuid id", () => {
+  // RED: same absence — readInjectableFacts SELECT also lacks id.
   const { store } = freshStore();
   const t = store.createThread();
   store.insertDistilledFacts(
-    [{ fact: "thread scoped id", provenance: `thread:${t}`, scope: "thread-local", expiry: null, confidence: 1, authored_by: "machine" }],
+    [{ fact: "thread scoped id", provenance: `thread:${t}`, scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine" }],
     "dumb-tail",
   );
-  const rows = store.readDistilledFactsForThread(t, 10);
+  const rows = store.readInjectableFacts(10);
   expect(rows.length).toBe(1);
   expect(typeof rows[0]!.id).toBe("string");
   expect(rows[0]!.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);

@@ -8,8 +8,8 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakeOpenAIFetch } from "../models/testing/fake-openai-fetch.js";
 import { ConsolidationHook } from "./consolidation-hook.js";
+import { IdleConsolidator } from "./idle-consolidation.js";
 import { registerDistiller } from "./distiller-registration.js";
 import { buildMemoryProvider, distillConnection } from "./memory-provider-selector.js";
 import { RuleBasedScanner } from "./scanner/memory-scanner.js";
@@ -45,10 +45,37 @@ function setUp(fetch: typeof globalThis.fetch): { hook: ConsolidationHook; threa
   return { hook, thread };
 }
 
+/** A loopback OpenAI-compatible chat endpoint: each reply in order (the last repeats) is a
+ *  status code (an error body) or the assistant's text, streamed as chat completion chunks. */
+function fakeChatFetch(replies: Array<number | string>): { fetch: typeof globalThis.fetch; requests: Array<{ url: string }> } {
+  const requests: Array<{ url: string }> = [];
+  const fetchImpl = async (input: string | URL | Request): Promise<Response> => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    requests.push({ url });
+    const reply = replies[Math.min(requests.length - 1, replies.length - 1)]!;
+    if (typeof reply === "number") {
+      return new Response(JSON.stringify({ error: { message: "fake error", type: "fake" } }), { status: reply, headers: { "content-type": "application/json" } });
+    }
+    const chunk = (delta: Record<string, unknown>, finish: string | null, usage?: unknown): string =>
+      `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: "fake", choices: finish === "none" ? [] : [{ index: 0, delta, finish_reason: finish }], ...(usage ? { usage } : {}) })}\n\n`;
+    const body =
+      chunk({ role: "assistant", content: reply }, null) +
+      chunk({}, "stop") +
+      chunk({}, "none", { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }) +
+      "data: [DONE]\n\n";
+    return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+  };
+  return { fetch: fetchImpl as typeof globalThis.fetch, requests };
+}
+
+/** Logged lines other than the model adapter's own per-request HTTP diagnostic. */
+const memoryLines = (calls: unknown[][]): string[] =>
+  calls.map((c) => c.map(String).join(" ")).filter((l) => !l.startsWith("[model-http]"));
+
 const factTexts = (): string[] => store.readDistilledFacts(50).map((f) => f.fact);
 
 test("no memory-role key and a keyless brain: distillation runs on the brain's connection and stores distilled facts", async () => {
-  const fake = fakeOpenAIFetch([{ text: JSON.stringify(DISTILLED) }]);
+  const fake = fakeChatFetch([JSON.stringify(DISTILLED)]);
   const { hook, thread } = setUp(fake.fetch);
 
   await hook.dismiss([thread]);
@@ -60,16 +87,17 @@ test("no memory-role key and a keyless brain: distillation runs on the brain's c
 });
 
 test("a model call that cannot be made writes nothing, keeps the watermark, and a later run distils the messages", async () => {
-  const fake = fakeOpenAIFetch([{ status: 401 }, { text: JSON.stringify(DISTILLED) }]);
+  const fake = fakeChatFetch([401, JSON.stringify(DISTILLED)]);
   const { hook, thread } = setUp(fake.fetch);
   const before = store.readThreadDistillState(thread);
   const err = spyOn(console, "error").mockImplementation(() => {});
   try {
-    await expect(hook.dismiss([thread])).rejects.toThrow("model call failed");
-    const lines = err.mock.calls.map((c) => c.map(String).join(" "));
-    const skipped = lines.filter((l) => l.includes("distillation skipped"));
-    expect(skipped.length).toBe(1);
-    expect(skipped[0]).not.toContain(SAID); // no message contents in the log
+    await hook.dismiss([thread]); // handled where it is thrown: the dismiss caller logs nothing more
+    const lines = memoryLines(err.mock.calls);
+    expect(lines.length).toBe(1);
+    expect(lines[0]).toContain("distillation skipped");
+    expect(lines[0]).toContain("model call failed");
+    expect(lines[0]).not.toContain(SAID); // no message contents in the log
   } finally {
     err.mockRestore();
   }
@@ -81,6 +109,34 @@ test("a model call that cannot be made writes nothing, keeps the watermark, and 
   expect(fake.requests.length).toBe(2);
   expect(factTexts()).toEqual(["User lives in Lviv"]);
   expect(store.readThreadDistillState(thread)).not.toEqual(before);
+});
+
+test("a skipped run on the idle path logs exactly one line and keeps the watermark", async () => {
+  const fake = fakeChatFetch([401]);
+  const { hook, thread } = setUp(fake.fetch);
+  const before = store.readThreadDistillState(thread);
+  let fired!: Promise<void>;
+  let firedSignal!: () => void;
+  const started = new Promise<void>((resolve) => (firedSignal = resolve));
+  const idle = new IdleConsolidator(1, (id) => {
+    fired = hook.consolidate([id]);
+    firedSignal();
+    return fired;
+  });
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    idle.touch(thread);
+    await started;
+    await Promise.allSettled([fired]); // the consolidator's own catch, if any, has run by now
+    const lines = memoryLines(err.mock.calls);
+    expect(lines.length).toBe(1);
+    expect(lines[0]).toContain("distillation skipped");
+  } finally {
+    err.mockRestore();
+    idle.stop();
+  }
+  expect(factTexts()).toEqual([]);
+  expect(store.readThreadDistillState(thread)).toEqual(before);
 });
 
 test("the memory role unset: a sign-in brain is used as is; a brain on the default memory model's vendor keeps that cheaper model", () => {

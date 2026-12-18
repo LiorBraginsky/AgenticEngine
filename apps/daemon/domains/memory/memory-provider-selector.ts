@@ -36,13 +36,14 @@ export interface DistillConnection {
 
 /**
  * The connection distillation runs on. Engine always has a configured model, so there is
- * always one; a missing key never turns distillation off.
- *   - The memory role set with a broken value: kept (the role is off until fixed, and is never
- *     moved to another vendor). Each run is then skipped with a log line.
+ * always one; a missing memory-role credential alone never turns distillation off.
+ *   - The memory role set to a syntactically broken value: stays on the memory role (a broken
+ *     role is never moved to another vendor), so every run is skipped with a log line until fixed.
  *   - The memory role set and its credential resolves: the memory role.
- *   - The memory role set but its credential does not resolve: the brain's connection.
- *   - The memory role unset: its default model when that model is on the brain's vendor,
- *     otherwise the brain's connection (local, sign-in or key: whatever the brain uses).
+ *   - The memory role set but its credential is missing: the fix hint is logged and distillation
+ *     runs on the brain's connection.
+ *   - The memory role unset: its default model when that model is on the brain's vendor (same
+ *     credential as the brain), otherwise the brain's connection (local, sign-in or key).
  */
 export function distillConnection(
   env: Record<string, string | undefined> = hostEnv(),

@@ -1,12 +1,12 @@
 /**
- * smart-distiller-provider.ts — LLM-backed incremental memory distiller (memory role, default Haiku 5.5).
+ * smart-distiller-provider.ts — LLM-backed incremental memory distiller (on distillConnection()'s model).
  *
  * id = "smart". The default distiller; it runs on the connection the selector picks.
  *
  * Architecture: implements the v2-03 MemoryProvider port. `distill` runs in the
  * Phase-1 compute seam (outside any tx — the LLM await lives here). Reads ONLY
  * the just-ended thread's NEW TAIL (since its last distill_through_turn watermark),
- * fetches FTS5/BM25 candidates over the FULL corpus (outside any tx), asks Haiku
+ * fetches FTS5/BM25 candidates over the FULL corpus (outside any tx), asks the model
  * to propose a DistillDelta of targeted FactOps, and returns the delta.
  *
  * NEVER-THROW CONTRACT: any failure surfaces as a rejected promise to registration's

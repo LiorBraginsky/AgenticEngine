@@ -126,6 +126,10 @@ export interface Palette {
   openRituals(): void;
   /** Show Memory in the palette: its home, a section, or Facts at one fact. */
   openMemory(target?: MemoryTarget): void;
+  /** The palette left the screen: Memory, if shown, pauses (no poll, no keys, no open question). */
+  hidden(): void;
+  /** A destructive question is open in Memory: the palette must not hide by itself. */
+  asking(): boolean;
   hasConversation(): boolean;
   /** Re-render (e.g. the look name changed). */
   refresh(): void;
@@ -182,10 +186,21 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     announcer.textContent = announceFlip ? text : `${text}\u200b`;
   };
   body.append(list, chat, announcer);
-  // Leaving Memory: the commands again, the focus back in the field, and the chat re-read (a
-  // message forgotten in History is gone here too).
-  const memory = deps.memory?.(() => { setView("root"); input.focus(); void feedView.refresh({ reread: true }); });
+  // Back or Esc at Memory's home: the commands again (leaveMemory moves the focus), and the chat
+  // re-read (a message forgotten in History is gone here too).
+  const memory = deps.memory?.(() => { setView("root"); void feedView.refresh({ reread: true }); });
   let memoryOnScreen = false;
+  /**
+   * The one way off Memory, whatever left it (Back, Esc, a turn starting, another view, pop to
+   * root): render() calls it once the field is shown again. Memory stops its poll and keys and
+   * closes any question; the focus goes to the field.
+   */
+  function leaveMemory(): void {
+    if (!memoryOnScreen) return;
+    memoryOnScreen = false;
+    memory?.close();
+    input.focus();
+  }
   const feedView = attachFeedView({
     scroller: chat,
     feed,
@@ -233,6 +248,8 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
 
   function openMemory(target?: MemoryTarget): void {
     if (!memory) { deps.onCommand("memory"); return; }
+    // The heading names a section ("Memory, Facts") when it changes; Memory's home is announced here.
+    if (!memoryOnScreen && target?.section === undefined) announce("Memory");
     setView("memory");
     memoryOnScreen = true;
     memory.open(target);
@@ -406,7 +423,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     if (memory) {
       memory.element.hidden = view !== "memory";
       memory.header.hidden = view !== "memory";
-      if (view !== "memory" && memoryOnScreen) { memoryOnScreen = false; memory.close(); }
+      if (view !== "memory") leaveMemory();
     }
     list.hidden = view !== "root";
     chat.hidden = view !== "chat";
@@ -447,11 +464,8 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   actionsBtn.addEventListener("click", () => { if (actionsOpen) { closeActions(); render(); } else openActions(); input.focus(); });
 
   function handleKey(e: KeyLike): boolean {
-    // Memory's own keys work in its subtree (memory-view.ts); here only Esc, one level back.
-    if (view === "memory") {
-      if (e.key === "Escape") memory?.back();
-      return e.key === "Escape";
-    }
+    // Memory owns the keys while shown (memory-view.ts listens at the document), Esc included.
+    if (view === "memory") return false;
     const mod = e.metaKey === true || e.ctrlKey === true;
     if (mod && e.key.toLowerCase() === "k") {
       if (actionsOpen) { closeActions(); render(); } else openActions();
@@ -501,10 +515,16 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     openRituals,
     openMemory,
     focus(): void {
-      if (view === "memory") memory?.shown();
-      else { input.focus(); input.select(); }
+      // Memory re-reads what it shows; the chat re-reads when Memory is left.
+      if (view === "memory") { memory?.shown(); return; }
+      input.focus();
+      input.select();
       void feedView.refresh({ reread: true }); // summoned: what was said (or forgotten) elsewhere shows too
     },
+    hidden(): void {
+      if (memoryOnScreen) memory?.pause();
+    },
+    asking: () => memoryOnScreen && memory?.asking() === true,
     setStatus(label: string): void {
       statusLabel.textContent = label === "" ? "Engine" : label;
       const t = chat.querySelector(".pl-thinking-label");

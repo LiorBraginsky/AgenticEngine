@@ -4,10 +4,11 @@
  * ("‹ Back  Memory › History") in place of the search field. Back and Esc go one level up:
  * a section → Memory's home → the palette's commands (`exit`).
  *
- * While Memory is on screen the same liveness poll as the window's keeps an honest banner and
- * clears or re-fetches the open section; it stops when Memory is left. DOM only, no Tauri:
- * palette.ts places `header` and `element`, main.ts hands in the daemon access.
- * textContent and createElement only.
+ * While Memory is on screen it owns the keys at the document (the host's key handling first:
+ * voice's Esc, the auto-close cancel), and the same liveness poll as the window's keeps an honest
+ * banner and clears or re-fetches the open section. `pause` (the palette hid) and `close` (Memory
+ * was left) stop both and close any open question. DOM only, no Tauri: palette.ts places
+ * `header` and `element`, main.ts hands in the daemon access. textContent and createElement only.
  */
 import { pathOf } from "@agentic/contracts";
 import { createMemoryController, type MemoryView } from "../memory/controller.js";
@@ -31,6 +32,13 @@ export interface PaletteMemoryDeps {
   feed?: ConversationFeed;
   /** Liveness poll interval (ms); the window's 3 s when left out. */
   pollMs?: number;
+  /** The poll's timer (tests); setInterval when left out. */
+  timer?: { set: (cb: () => void, ms: number) => ReturnType<typeof setInterval>; clear: (h: ReturnType<typeof setInterval>) => void };
+  /**
+   * Runs first on every key while Memory is shown, as it does in the palette's field (voice's
+   * Esc, cancelling a pending auto-close); true when it used the key, which Memory then ignores.
+   */
+  hostKey?: (e: KeyboardEvent) => boolean;
   now?: () => number;
 }
 
@@ -43,10 +51,14 @@ export interface PaletteMemory {
   open(target?: MemoryTarget): void;
   /** One level up: a section → home → `exit`. */
   back(): void;
-  /** The palette came back on screen with Memory open: re-check, re-fetch, focus inside. */
+  /** The palette came back on screen with Memory open: the poll and keys resume, re-fetch, focus inside. */
   shown(): void;
-  /** Memory left the screen (the palette switched view): the liveness poll stops. */
+  /** The palette left the screen with Memory open: the poll and the keys stop, open questions close. */
+  pause(): void;
+  /** Memory was left (any way): as `pause`, and the next open starts at its home. */
   close(): void;
+  /** A destructive question is open (History's Forget question, an armed fact Forget). */
+  asking(): boolean;
   view(): MemoryView;
 }
 
@@ -67,11 +79,17 @@ export function createPaletteMemory(deps: PaletteMemoryDeps): PaletteMemory {
   const rootCrumb = make("span", "pl-mem-crumb", "Memory");
   const sep = make("span", "pl-mem-sep", "›");
   sep.setAttribute("aria-hidden", "true");
+  rootCrumb.setAttribute("aria-hidden", "true"); // the heading says "Memory" itself
   // The section's name, announced when it changes (the focus lands on Back, not on the heading).
-  const title = make("h2", "pl-mem-title", "Memory");
-  title.setAttribute("aria-live", "polite");
-  crumbs.append(rootCrumb, sep, title);
+  // Read as "Memory, History": the first part is for screen readers only (the crumb shows it).
+  const heading = make("h2", "pl-mem-title");
+  heading.setAttribute("aria-live", "polite");
+  const srPrefix = make("span", "pl-sr");
+  const title = make("span", "pl-mem-name", "Memory");
+  heading.append(srPrefix, title);
+  crumbs.append(rootCrumb, sep, heading);
   header.append(back, crumbs);
+  header.tabIndex = -1; // a click on the title row keeps the focus in Memory
 
   // `mem-root` scopes Memory's own styles (memory/memory-view.css) to this subtree.
   const element = make("section", "pl-mem mem-root");
@@ -87,15 +105,18 @@ export function createPaletteMemory(deps: PaletteMemoryDeps): PaletteMemory {
   element.append(banner, home, history, facts);
 
   let active = false;
+  // The controller's Esc handling; called from the document listener below while Memory is shown,
+  // so a focus that fell to <body> (a redraw, a click on nothing) still reaches it.
+  let memoryKey: ((e: KeyboardEvent) => void) | undefined;
   const controller = createMemoryController({
     api: deps.api,
     els: { title, back, home, history, facts },
-    // Esc wherever the focus is in Memory: its title row or its body.
-    keys: { addEventListener: (type, listener) => { header.addEventListener(type, listener); element.addEventListener(type, listener); } },
+    keys: { addEventListener: (_type, listener) => { memoryKey = listener; } },
     onExit: () => deps.exit(),
     onView: (v) => {
       rootCrumb.hidden = v === "home";
       sep.hidden = v === "home";
+      srPrefix.textContent = v === "home" ? "" : "Memory, ";
       back.setAttribute("aria-label", v === "home" ? "Back to commands" : "Back to Memory");
     },
     ...(deps.feed === undefined ? {} : { feed: deps.feed }),
@@ -114,8 +135,34 @@ export function createPaletteMemory(deps: PaletteMemoryDeps): PaletteMemory {
       controller.onLivenessState(state);
     },
     ...(deps.pollMs === undefined ? {} : { intervalMs: deps.pollMs }),
+    ...(deps.timer === undefined ? {} : { setIntervalFn: deps.timer.set, clearIntervalFn: deps.timer.clear }),
     isHidden: () => document.hidden,
   });
+
+  // The host's keys first, in the capture phase (before a Forget question's own Esc); a key it
+  // used goes no further. Memory's Esc in the bubble phase, after the question had its turn.
+  const hostKey = (e: KeyboardEvent): void => {
+    if (deps.hostKey?.(e) === true) e.stopPropagation();
+  };
+  const docKey = (e: KeyboardEvent): void => memoryKey?.(e);
+
+  /** Memory comes on screen: the poll (one check now) and the keys. */
+  function activate(): void {
+    if (active) return;
+    active = true;
+    document.addEventListener("keydown", hostKey, true);
+    document.addEventListener("keydown", docKey);
+    liveness.start();
+  }
+  /** Memory leaves the screen: no poll, no keys, no open question. */
+  function deactivate(): void {
+    if (!active) return;
+    active = false;
+    liveness.stop();
+    document.removeEventListener("keydown", hostKey, true);
+    document.removeEventListener("keydown", docKey);
+    controller.dropQuestions();
+  }
 
   /** The focus goes into Memory: the first section at home (Back inside a section, as the window does). */
   function focusInside(): void {
@@ -126,7 +173,7 @@ export function createPaletteMemory(deps: PaletteMemoryDeps): PaletteMemory {
     header,
     element,
     open(target = {}): void {
-      if (!active) { active = true; liveness.start(); }
+      activate();
       if (target.section === undefined) {
         if (controller.view() !== "home") controller.home();
         focusInside();
@@ -138,18 +185,20 @@ export function createPaletteMemory(deps: PaletteMemoryDeps): PaletteMemory {
       else controller.home();
     },
     shown(): void {
-      liveness.checkNow();
+      if (active) liveness.checkNow();
+      else activate();
       controller.onShown();
       if (!element.contains(document.activeElement) && !header.contains(document.activeElement)) {
         if (controller.view() === "home") focusInside();
         else back.focus();
       }
     },
+    pause: deactivate,
     close(): void {
-      if (!active) return;
-      active = false;
-      liveness.stop();
+      deactivate();
+      if (controller.view() !== "home") controller.home();
     },
+    asking: () => controller.asking(),
     view: () => controller.view(),
   };
 }

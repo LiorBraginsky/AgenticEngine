@@ -751,3 +751,60 @@ test("the window page hosts the same views, scoped: memory.html's shell is a .me
   expect(html).toMatch(/<main id="memory-shell" class="mem-shell mem-root">/);
   expect(readFileSync(join(import.meta.dir, "memory.css"), "utf8")).toContain('@import "./memory-view.css";');
 });
+
+test("a Facts redraw that removes the focused control puts the focus on the row in its place, else Back (the window too)", async () => {
+  const d = daemon();
+  const { c, els, keys } = make(d);
+  section(els, "facts").click();
+  await settle();
+  const forget = els.facts.querySelector<HTMLButtonElement>(".act-forget")!;
+  forget.focus();
+  forget.click();
+  expect(c.asking()).toBe(true);
+  forget.click();
+  await settle();
+  expect([...els.facts.querySelectorAll(".fact-text")].map((e) => e.textContent)).toEqual(["Lives in Kyiv"]);
+  expect(document.activeElement).toBe(els.facts.querySelector(".act-edit"));
+  els.facts.querySelector<HTMLButtonElement>(".act-edit")!.click();
+  const save = els.facts.querySelector<HTMLButtonElement>(".act-save")!;
+  save.focus();
+  save.click();
+  await settle();
+  expect(document.activeElement).toBe(els.facts.querySelector(".act-edit")); // the same fact, redrawn
+  // A quiet re-fetch on show redraws the rows under the focus too.
+  els.facts.querySelector<HTMLButtonElement>(".act-forget")!.focus();
+  c.onShown();
+  await settle();
+  expect(document.activeElement).toBe(els.facts.querySelector(".act-edit"));
+  const last = els.facts.querySelector<HTMLButtonElement>(".act-forget")!;
+  last.click();
+  last.click();
+  await settle();
+  expect(document.activeElement).toBe(els.back);
+  esc(keys);
+  expect(c.view()).toBe("home");
+});
+
+test("dropQuestions closes History's question and an armed fact Forget unsent", async () => {
+  const d = daemon();
+  const { c, els } = make(d);
+  section(els, "facts").click();
+  await settle();
+  const forget = els.facts.querySelector<HTMLButtonElement>(".act-forget")!;
+  forget.click();
+  c.dropQuestions();
+  expect(c.asking()).toBe(false);
+  expect(forget.textContent).toBe("Forget fact");
+  forget.click(); // asks again, not confirms
+  expect(d.posts).toEqual([]);
+  c.home();
+  c.open("history");
+  await settle();
+  press(row(els, "m60"), ".msg-forget");
+  expect(c.asking()).toBe(true);
+  later();
+  c.dropQuestions();
+  expect(c.asking()).toBe(false);
+  expect(document.activeElement).toBe(row(els, "m60").querySelector(".msg-forget"));
+  expect(d.posts).toEqual([]);
+});

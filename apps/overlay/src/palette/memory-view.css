@@ -3,6 +3,7 @@
    memory/memory-view.css, scoped under .mem-root. Colours only from --ds-* tokens. */
 .pl-mem-head { display: flex; flex: 1; min-width: 0; align-items: center; gap: var(--ds-space-2); height: 100%; }
 .pl-mem-head[hidden] { display: none; }
+.pl-mem-head:focus { outline: none; } /* focusable only so a click there keeps the keys in Memory */
 .pl-mem-crumbs { display: flex; align-items: baseline; gap: 8px; min-width: 0; font: 400 20px/1 var(--ds-font-display); }
 .pl-mem-crumb { color: var(--ds-text-3); }
 .pl-mem-sep { color: var(--ds-text-3); }

@@ -19,6 +19,7 @@ import { createDaemonFeed } from "../conversation/daemon-feed.js";
 import { fetchFacts, type MemoryApiDeps } from "./memory-api.js";
 import { renderFacts, renderState } from "./render.js";
 import { forgetFact, editFact, forgetMessage, forgetDay, type WriteResult } from "./memory-write.js";
+import { disarmForget } from "./actions.js";
 import { buildMessageActions, localDayBounds, type Confirming, type ForgetKind } from "./message-actions.js";
 import { SECTIONS, renderHome, type SectionId } from "./sections.js";
 
@@ -67,6 +68,10 @@ export interface MemoryController {
   onLivenessState(state: ShellState): void;
   /** The window came to the front (opened from the palette or the tray, or focused again). */
   onShown(): void;
+  /** A destructive question is open: History's Forget question, or an armed Forget on a fact. */
+  asking(): boolean;
+  /** Close every open question unsent (History's, an armed fact Forget): the host left the screen. */
+  dropQuestions(): void;
 }
 
 const LOCKED = "🔒 Token rejected — the engine did not accept this token.";
@@ -88,6 +93,25 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   let confirming: (Confirming & { key: string }) | undefined;
   // A fact opened from a History reply's memory line: Facts shows it once loaded.
   let pendingFact: string | undefined;
+  // The fact row the focus was in (or a write came from) when Facts was redrawn: the focus goes
+  // back to it, else to the row now in its place, else to Back.
+  let touched: { id: string; index: number } | undefined;
+
+  /**
+   * A redraw removed the focused control (or a click left the focus nowhere): put the focus on
+   * `next`, else on Back, so the keyboard (Esc, Tab) stays in Memory. A focus that is still on
+   * screen is left alone.
+   */
+  function refocus(next?: HTMLElement | null): void {
+    const a = document.activeElement;
+    if (a !== null && a !== document.body && a.isConnected) return;
+    (next ?? els.back).focus({ preventScroll: true });
+  }
+
+  const factRows = (): HTMLElement[] => [...els.facts.querySelectorAll<HTMLElement>(".fact-row")];
+  function touch(factId: string): void {
+    touched = { id: factId, index: factRows().findIndex((r) => r.dataset.factId === factId) };
+  }
 
   const historyView: FeedView = attachFeedView({
     scroller: els.history,
@@ -148,6 +172,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     renderState(els.history, text);
     historyCovered = true;
     if (confirming?.busy !== true) confirming = undefined;
+    if (current === "history") refocus(els.history);
   }
 
   /** Close an open (not yet confirmed) Forget question; its row is redrawn when History shows. */
@@ -155,7 +180,9 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     if (confirming === undefined || confirming.busy) return;
     const key = confirming.key;
     confirming = undefined;
-    if (current === "history") redrawAt(key);
+    if (current !== "history") return;
+    redrawAt(key);
+    refocus(rowOf(key)?.querySelector<HTMLElement>(".msg-forget") ?? els.history);
   }
 
   async function loadHistory(): Promise<void> {
@@ -212,12 +239,27 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     const r = await fetchFacts(deps.api);
     if (gen !== loadGen) return;
     if (opts.quiet === true && opts.force !== true && beingChanged()) return; // an editor opened meanwhile
-    if (r.kind !== "ok") { renderState(els.facts, stateText(r)); return; }
+    // The row the focus is in now is redrawn below: remember it (a write already did).
+    const inRow = document.activeElement instanceof HTMLElement && els.facts.contains(document.activeElement)
+      ? document.activeElement.closest<HTMLElement>(".fact-row") : null;
+    if (touched === undefined && inRow?.dataset.factId !== undefined) touch(inRow.dataset.factId);
+    if (r.kind !== "ok") { renderState(els.facts, stateText(r)); refocusFact(); return; }
     renderFacts(els.facts, r.data.facts, {
-      onForget: (factId) => void forgetFact(deps.api, factId).then(handleWriteResult),
-      onEditFact: (factId, newText) => void editFact(deps.api, factId, newText).then(handleWriteResult),
+      onForget: (factId) => { touch(factId); void forgetFact(deps.api, factId).then(handleWriteResult); },
+      onEditFact: (factId, newText) => { touch(factId); void editFact(deps.api, factId, newText).then(handleWriteResult); },
     });
     showPendingFact();
+    refocusFact();
+  }
+
+  /** After Facts was redrawn: the touched fact's first control, else the row now in its place, else Back. */
+  function refocusFact(): void {
+    const t = touched;
+    touched = undefined;
+    if (t === undefined || current !== "facts") return;
+    const rows = factRows();
+    const row = rows.find((r) => r.dataset.factId === t.id) ?? rows[t.index];
+    refocus(row?.querySelector<HTMLElement>("button:not([disabled])"));
   }
 
   /** The fact opened from History: marked, in view and focused (a fact that is gone: just Facts). */
@@ -242,7 +284,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
         void loadFacts({ quiet: true, force: true }); return;
       case "unauthorized": applyDownState("unauthorized"); return;
       case "unreachable":  applyDownState("unreachable"); return;
-      case "bad_request":  renderState(els.facts, REJECTED); return;
+      case "bad_request":  renderState(els.facts, REJECTED); refocusFact(); return;
     }
   }
 
@@ -258,7 +300,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     lastLiveness = state;
     const msg = state === "unauthorized" ? LOCKED : DOWN;
     if (current === "history") cover(msg);
-    else if (current === "facts") renderState(els.facts, msg);
+    else if (current === "facts") { renderState(els.facts, msg); touched = undefined; refocus(); }
   }
 
   function open(section: SectionId): void {
@@ -338,5 +380,14 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     show("home");
   }
 
-  return { start, open, home, openFact, view: () => current, onLivenessState, onShown };
+  function asking(): boolean {
+    return confirming !== undefined || els.facts.querySelector(".act-forget.armed") !== null;
+  }
+
+  function dropQuestions(): void {
+    dropQuestion();
+    for (const b of els.facts.querySelectorAll<HTMLButtonElement>(".act-forget.armed:not([disabled])")) disarmForget(b);
+  }
+
+  return { start, open, home, openFact, view: () => current, onLivenessState, onShown, asking, dropQuestions };
 }

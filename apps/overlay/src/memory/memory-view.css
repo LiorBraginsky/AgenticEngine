@@ -87,7 +87,7 @@
 .mem-root .msg-note { color: var(--ds-text-2); font: 400 var(--ds-text-caption)/1.3 var(--ds-font); }
 .mem-root .msg-buttons .msg-act { background: var(--ds-ctl); color: var(--ds-text); box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line); }
 .mem-root .msg-act.msg-confirm, .mem-root .msg-act.msg-confirm:hover { background: var(--ds-bad); color: var(--ds-accent-fg); box-shadow: none; }
-@media (prefers-reduced-motion: reduce) { .msg-actions { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .mem-root .msg-actions { transition: none; } }
 
 /* ── Facts ── */
 .mem-root .fact-list {

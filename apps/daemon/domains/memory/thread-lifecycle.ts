@@ -1,6 +1,7 @@
 import type { Envelope } from "@agentic/protocol";
 import type { MemoryStore } from "./store.js";
 import { isUuidShaped } from "./store.js";
+import { currentConversationId } from "./current-conversation.js";
 import type { WriteGate } from "./write-gate.js";
 import type { SessionMessage } from "./memory-provider.js";
 import type { MemoryProvider } from "./memory-provider.js";
@@ -23,7 +24,8 @@ const WHEN_IDLE_TIMEOUT_MS_DEFAULT = 5000;
  * ThreadLifecycle — the SINGLE place the MF-01 behavioral change lives (§7.1).
  * Two-phase, because the daemon does NOT know the provider-minted session_id
  * until AFTER provider.advance():
- *   beginTurn(session_start)   → resolve thread_id (inbound, or mint) + hydrate prior tail.
+ *   beginTurn(session_start)   → resolve thread_id (inbound; none ⇒ the current conversation,
+ *                               or mint when there is none) + hydrate prior tail.
  *   bindSession(sid, thread, hydratedCount)  → record session_id→thread_id + how many
  *                               messages were hydrated, so endTurn can slice the DELTA only.
  *   endTurn(thread, sid, msgs) → flush ONLY the new-this-turn delta (msgs.slice(hydratedCount))
@@ -71,6 +73,13 @@ export class ThreadLifecycle {
   }
 
   async beginTurn(inbound: SessionStart): Promise<{ threadId: string; priorMessages: SessionMessage[]; injectedFactIds: string[] }> {
+    // No thread_id: the daemon owns the one conversation and continues it, also after a restart.
+    // A fresh thread is made only when there is none yet (or every thread was forgotten).
+    if (!inbound.thread_id) {
+      const current = currentConversationId(this.store);
+      // Same as a known-thread turn (no whenIdle wait: the tail already holds this thread's words).
+      if (current) return this.continueThread(current);
+    }
     const requested = inbound.thread_id;
     // thread-forget 2e §3.3a: a status='forgotten' thread id is terminal — NOT adoptable and NOT
     // reusable. Treat it as UNKNOWN (fall through to mint) AND never pass it as adoptId (that
@@ -85,13 +94,9 @@ export class ThreadLifecycle {
       // whenIdle is NEW-THREAD-ONLY: the facts are already committed on a known-thread
       // turn, and awaiting per turn would re-add latency + a per-turn block (the
       // new-thread read-after-write race the whenIdle wait closes does NOT apply here).
-      const slice = this.memoryProvider
-        ? await this.memoryProvider.retrieve(this.store, requested)
-        : { messages: [], injectedFactIds: [] };
-      const tail = this.readTail(requested);
-      return { threadId: requested, priorMessages: [...slice.messages, ...tail], injectedFactIds: slice.injectedFactIds };
+      return this.continueThread(requested);
     }
-    // No / unknown thread_id ⇒ mint a NEW thread (MF-01 §3.1).
+    // No thread yet, or an unknown / forgotten thread_id ⇒ mint a NEW thread (MF-01 §3.1).
     // CM-01 adoption (spec §3.3): an unknown-but-UUID-shaped thread_id is adopted
     // as the new thread's id, so the overlay (which mints it client-side, since
     // session_ack carries no thread_id) and the daemon agree on the durable id
@@ -128,6 +133,15 @@ export class ThreadLifecycle {
       ? await this.memoryProvider.retrieve(this.store, newThreadId)
       : { messages: [], injectedFactIds: [] };
     return { threadId: newThreadId, priorMessages: slice.messages, injectedFactIds: slice.injectedFactIds };
+  }
+
+  /** A known thread's turn: the distilled slice, then the thread's own tail. */
+  private async continueThread(threadId: string): Promise<{ threadId: string; priorMessages: SessionMessage[]; injectedFactIds: string[] }> {
+    const slice = this.memoryProvider
+      ? await this.memoryProvider.retrieve(this.store, threadId)
+      : { messages: [], injectedFactIds: [] };
+    const tail = this.readTail(threadId);
+    return { threadId, priorMessages: [...slice.messages, ...tail], injectedFactIds: slice.injectedFactIds };
   }
 
   /**

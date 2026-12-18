@@ -219,10 +219,12 @@ test("FIX-A regression: new-thread retrieve sees fact committed by in-flight del
   // Step 2: Immediately begin a NEW thread (no settle between dismiss and beginTurn).
   // WITHOUT whenIdle: retrieve runs before distill commits → sees 0 facts → RED
   // WITH whenIdle: beginTurn awaits the in-flight distill → sees the fact → GREEN
+  // A fresh thread_id: without one the turn would continue A, whose tail already holds the words.
   const begin = await lifecycle.beginTurn({
     type: "session_start",
     trigger: "user",
     text: "Яке моє місто?",
+    thread_id: crypto.randomUUID(),
   });
 
   // Let dismiss complete (for cleanup)

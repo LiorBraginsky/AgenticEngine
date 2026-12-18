@@ -1,0 +1,27 @@
+/* The conversation feed rows (feed-view.ts), shared by the palette chat and Memory History.
+   Colours come only from --ds-* tokens. The window styles .turn itself (bubble, Engine's orb). */
+.feed-row { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.feed-row.feed-user { align-items: flex-end; }
+.feed-row.feed-engine { align-items: flex-start; }
+.feed-time {
+  font: 400 var(--ds-text-caption)/1.2 var(--ds-font);
+  color: var(--ds-text-3);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.feed-engine .feed-time { padding-left: 30px; }
+.feed-forgotten {
+  padding: var(--ds-space-1) var(--ds-space-3);
+  border: 1px dashed var(--ds-line);
+  border-radius: var(--ds-radius-ctl);
+  color: var(--ds-text-3);
+  font: italic 400 var(--ds-text-body)/1.4 var(--ds-font);
+}
+.feed-engine .feed-forgotten { margin-left: 30px; }
+.feed-older {
+  align-self: center;
+  padding: var(--ds-space-1) 0;
+  color: var(--ds-text-3);
+  font: 400 var(--ds-text-caption)/1.2 var(--ds-font);
+}

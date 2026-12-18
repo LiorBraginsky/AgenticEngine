@@ -27,6 +27,7 @@ import { OFFLINE_TITLE, type StatusVariant } from "./widgets/status.js";
 /** How long the "Engine isn't running" card (with its Restart button) stays up. */
 const OFFLINE_CARD_MS = 12_000;
 import { createPalette } from "./palette/palette.js";
+import { createDaemonFeed } from "./conversation/daemon-feed.js";
 import { mountVoice, type MountedVoice } from "./voice/mount.js"; // voice:
 import { engineVoiceOn } from "./voice/auto-enable.js";
 import { mountQuickVoice, type QuickVoice } from "./voice/quick-voice-mount.js";
@@ -121,6 +122,7 @@ const ritualsPanel = createRitualsPanel({
 });
 const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   rituals: ritualsPanel,
+  feed: createDaemonFeed({ fetchFn: (u, i) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: authToken.trim() }),
   onAsk: (text) => void submitText(text),
   onCommand: (id) => {
     switch (id) {

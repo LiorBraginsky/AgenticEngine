@@ -1,7 +1,6 @@
 /**
- * Conversation view: the current thread's turns in one card (user prompt + Engine answer),
- * newest at the bottom, older turns dimmed. Replaces the single-answer text card in the
- * widget window; closing the card clears what it shows, not the conversation (main.ts).
+ * Conversation view: the latest turns of the one conversation in one card (user prompt + Engine
+ * answer), newest at the bottom, older turns dimmed. The turns come from card-feed.ts.
  *
  * Reuses the text card's chrome and scroll container (.text-reply-card /
  * .text-reply-content) so the window's height logic in widget.ts keeps working.
@@ -58,57 +57,17 @@ export function renderConversation(host: HTMLElement, turns: readonly Turn[], on
   card.appendChild(list);
   host.appendChild(card);
 
-  // Newest turn in view.
+  // Newest turn in view, also after the window caps the list's height a frame later.
   list.scrollTop = list.scrollHeight;
-}
-
-/** Pure helper: append a turn, dropping empty text. */
-export function appendTurn(turns: readonly Turn[], role: TurnRole, text: string): Turn[] {
-  const trimmed = text.trim();
-  return trimmed === "" ? [...turns] : [...turns, { role, text: trimmed }];
-}
-
-/**
- * The current thread as the widget shows it. The prompt arrives with the loader and
- * becomes a turn when the reply comes, whatever kind it is (text or picker), so the
- * view matches the thread the daemon keeps.
- */
-export class ConversationLog {
-  private turnsInternal: Turn[] = [];
-  private pending: string | undefined;
-
-  get turns(): readonly Turn[] { return this.turnsInternal; }
-
-  /** The prompt sent but not answered yet. */
-  get pendingPrompt(): string | undefined { return this.pending; }
-
-  /** The turn ended without an answer (error): keep the prompt in the thread. */
-  keepPrompt(): void { this.flushPrompt(); }
-
-  /** A request was sent. A prompt left over from a reply-less turn is dropped. */
-  requestSent(prompt: unknown): void {
-    this.pending = typeof prompt === "string" ? prompt : undefined;
-  }
-
-  private flushPrompt(): void {
-    if (this.pending !== undefined) this.turnsInternal = appendTurn(this.turnsInternal, "user", this.pending);
-    this.pending = undefined;
-  }
-
-  /** A picker answered the prompt: keep the prompt in the thread. */
-  pickerShown(): void { this.flushPrompt(); }
-
-  textShown(content: string): readonly Turn[] {
-    this.flushPrompt();
-    this.turnsInternal = appendTurn(this.turnsInternal, "engine", content);
-    return this.turnsInternal;
-  }
-
-  reset(): void {
-    this.turnsInternal = [];
-    this.pending = undefined;
+  pin?.disconnect();
+  if (typeof ResizeObserver !== "undefined") {
+    pin = new ResizeObserver(() => { list.scrollTop = list.scrollHeight; });
+    pin.observe(list);
   }
 }
 
-/** main → widget Tauri event: forget the shown turns (the card was closed, or a ritual started a fresh thread). Intra-app only. */
+/** Keeps the shown card's list at its newest turn when its box changes size. One at a time. */
+let pin: ResizeObserver | undefined;
+
+/** main → widget Tauri event: the card was closed, or a ritual started a fresh thread; the next card re-reads the daemon. Intra-app only. */
 export const EV_CONVERSATION_RESET = "conversation-reset";

@@ -9,7 +9,8 @@
  * DOM-only (no Tauri): main.ts wires it to the Engine. textContent only, never innerHTML.
  */
 import { visibleCommands, type Command, type CommandId } from "./commands.js";
-import { ConversationLog } from "../widgets/conversation.js";
+import { createConversationFeed, type ConversationFeed } from "../conversation/feed.js";
+import { attachFeedView } from "../conversation/feed-view.js";
 import { icon, keycaps, type IconName } from "../ui/ds.js";
 
 export type PaletteView = "root" | "chat" | "rituals";
@@ -25,6 +26,8 @@ export interface PaletteDeps {
   busy(): boolean;
   /** The "Rituals & commitments" view (rituals/panel.ts); without it the command does nothing. */
   rituals?: { readonly element: HTMLElement; refresh(): Promise<void> | void };
+  /** The one conversation (daemon feed). Without it the chat holds only this run's turns. */
+  feed?: ConversationFeed;
 }
 
 export interface KeyLike {
@@ -123,7 +126,7 @@ export interface Palette {
 export const ASK_NOTE = "Type a question and press ↵.";
 
 export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
-  const log = new ConversationLog();
+  const feed = deps.feed ?? createConversationFeed({ loadPage: () => Promise.resolve({ kind: "ok", data: { messages: [], next_before: null } }) });
   let view: PaletteView = "root";
   let selected = 0;
   let actionsOpen = false;
@@ -171,6 +174,9 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     announcer.textContent = announceFlip ? text : `${text}\u200b`;
   };
   body.append(list, chat, announcer);
+  const feedView = attachFeedView({ scroller: chat, feed, tail: chatTail });
+  /** Fill the chat from the daemon: the latest page; drawn only when something changed. */
+  const syncFeed = (): void => { void feedView.refresh(); };
   if (deps.rituals) body.appendChild(deps.rituals.element);
 
   const footer = el("div", "pl-footer");
@@ -217,7 +223,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     view = "chat";
     if (opts.keepInput !== true) input.value = "";
     closeActions();
-    render();
+    render("bottom");
     announce(text);
     input.focus();
   }
@@ -228,7 +234,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
    */
   function askOrOpenChat(): void {
     if (input.value.trim() !== "") ask();
-    else if (log.turns.length > 0 || log.pendingPrompt !== undefined) { setView("chat"); input.focus(); }
+    else if (feed.messages().length > 0) { setView("chat"); input.focus(); }
     else showNote(ASK_NOTE);
   }
 
@@ -239,11 +245,13 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   }
 
   function setView(v: PaletteView): void {
+    const opening = v === "chat" && view !== "chat";
     view = v;
     input.value = "";
     selected = 0;
     closeActions();
-    render();
+    render(opening ? "bottom" : "keep");
+    if (opening) syncFeed();
   }
 
   function currentActions(): Action[] {
@@ -271,9 +279,10 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   }
 
   function lastAnswer(): string | undefined {
-    for (let i = log.turns.length - 1; i >= 0; i--) {
-      const t = log.turns[i];
-      if (t !== undefined && t.role === "engine") return t.text;
+    const msgs = feed.messages();
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i];
+      if (m !== undefined && m.role === "engine" && !m.forgotten) return m.text;
     }
     return undefined;
   }
@@ -312,21 +321,17 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     syncAria();
   }
 
-  function renderChat(): void {
-    chat.replaceChildren();
-    for (const t of log.turns) {
-      chat.appendChild(el("div", `turn turn-${t.role}`, t.text));
-    }
-    const pending = log.pendingPrompt;
-    if (pending !== undefined && pending.trim() !== "") chat.appendChild(el("div", "turn turn-user", pending.trim()));
+  /** What follows the messages: the thinking row, a note, an error. */
+  function chatTail(): Node[] {
+    const out: Node[] = [];
     if (thinking) {
       const row = el("div", "pl-thinking");
       row.append(el("span", "pl-think-orb"), el("span", "pl-thinking-label", statusLabel.textContent ?? ""));
-      chat.appendChild(row);
+      out.push(row);
     }
-    if (noteText !== undefined) chat.appendChild(el("div", "pl-note", noteText));
-    if (errorText !== undefined) chat.appendChild(el("div", "pl-error", errorText));
-    chat.scrollTop = chat.scrollHeight;
+    if (noteText !== undefined) out.push(el("div", "pl-note", noteText));
+    if (errorText !== undefined) out.push(el("div", "pl-error", errorText));
+    return out;
   }
 
   function renderFooter(): void {
@@ -360,7 +365,8 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     syncAria();
   }
 
-  function render(): void {
+  /** `scroll`: "bottom" when a turn or the chat itself just appeared, else the reader's place stays. */
+  function render(scroll: "bottom" | "keep" = "keep"): void {
     root.dataset.view = view;
     input.placeholder = view === "chat" ? "Ask a follow-up…" : "Ask Engine anything…";
     backChip.hidden = view === "root";
@@ -368,7 +374,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     list.hidden = view !== "root";
     chat.hidden = view !== "chat";
     if (view === "root") renderList();
-    else if (view === "chat") renderChat();
+    else if (view === "chat") feedView.render(scroll);
     renderFooter();
     renderActions();
     syncAria();
@@ -390,7 +396,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   }
 
   function reset(): void {
-    log.reset();
+    feed.clear();
     thinking = false;
     errorText = undefined;
     noteText = undefined;
@@ -446,6 +452,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   }
 
   render();
+  if (deps.feed !== undefined) syncFeed(); // after a restart the chat opens on what was said
 
   return {
     root,
@@ -459,6 +466,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     focus(): void {
       input.focus();
       input.select();
+      syncFeed(); // summoned: what was said elsewhere (voice, an answer card) shows too
     },
     setStatus(label: string): void {
       statusLabel.textContent = label === "" ? "Engine" : label;
@@ -466,53 +474,54 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       if (t !== null) t.textContent = statusLabel.textContent;
     },
     requestStarted(prompt: string): void {
-      log.requestSent(prompt);
+      feed.appendLive("user", prompt);
       thinking = true;
       errorText = undefined;
       noteText = undefined;
-      // The prompt shows right away (pending); it becomes a turn when the answer lands.
+      // The prompt shows right away (live); the stored copy replaces it once the daemon has it.
       view = "chat";
       input.value = "";
       closeActions();
-      render();
+      render("bottom");
     },
     answer(text: string): void {
-      log.textShown(text);
+      feed.appendLive("engine", text);
       announce(text);
       thinking = false;
       noteText = undefined; // e.g. "still answering" is stale once the answer is in
-      render();
+      render("bottom");
+      syncFeed(); // the daemon stored the turn before it answered
     },
     failed(message: string): void {
       thinking = false;
       errorText = message;
       announce(message);
-      log.keepPrompt();
       // The error must be seen even if the request never started (the chat holds it).
       view = "chat";
       closeActions();
-      render();
+      render("bottom");
+      syncFeed();
     },
     handedOff(): void {
-      log.keepPrompt();
       thinking = false;
       noteText = "Opened in a card at the top right →";
       announce(noteText);
-      render();
+      render("bottom");
     },
     record(prompt: string | undefined, answer: string): void {
-      if (prompt !== undefined) log.requestSent(prompt);
-      log.textShown(answer);
+      if (prompt !== undefined) feed.appendLive("user", prompt);
+      feed.appendLive("engine", answer);
       // An error or note of an earlier turn would read as this turn's.
       errorText = undefined;
       noteText = undefined;
-      if (view === "chat") render();
+      if (view === "chat") render("bottom");
+      syncFeed();
     },
     popToRoot(): void {
       if (view !== "root") setView("root");
     },
     reset,
-    hasConversation: () => log.turns.length > 0,
-    refresh: render,
+    hasConversation: () => feed.messages().length > 0,
+    refresh: () => render(),
   };
 }

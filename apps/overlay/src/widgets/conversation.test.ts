@@ -1,5 +1,5 @@
-import { test, expect, describe } from "bun:test";
-import { appendTurn, ConversationLog, MAX_VISIBLE_TURNS, renderConversation, type Turn } from "./conversation.js";
+import { test, expect } from "bun:test";
+import { MAX_VISIBLE_TURNS, renderConversation, type Turn } from "./conversation.js";
 
 function makeHost(): HTMLElement {
   const host = document.createElement("div");
@@ -62,11 +62,6 @@ test("re-render replaces the card", () => {
   expect(host.querySelectorAll(".turn").length).toBe(2);
 });
 
-test("appendTurn trims and skips empty text", () => {
-  expect(appendTurn([], "user", "  hi  ")).toEqual([{ role: "user", text: "hi" }]);
-  expect(appendTurn([], "engine", "   ")).toEqual([]);
-});
-
 test("several answers to one prompt keep that prompt bright", () => {
   const host = makeHost();
   renderConversation(host, [
@@ -80,46 +75,6 @@ test("several answers to one prompt keep that prompt bright", () => {
   expect(past).toEqual(["old", "old answer"]);
 });
 
-describe("ConversationLog", () => {
-  test("prompt from the loader becomes a turn when the text answer arrives", () => {
-    const log = new ConversationLog();
-    log.requestSent("hello");
-    expect(log.turns).toEqual([]);
-    expect(log.textShown("hi!")).toEqual([
-      { role: "user", text: "hello" },
-      { role: "engine", text: "hi!" },
-    ]);
-  });
-
-  test("a picker reply keeps its prompt in the thread", () => {
-    const log = new ConversationLog();
-    log.requestSent("pick a colour");
-    log.pickerShown();
-    log.requestSent("why that one?");
-    log.textShown("It matches your theme.");
-    expect(log.turns.map((t) => t.text)).toEqual(["pick a colour", "why that one?", "It matches your theme."]);
-  });
-
-  test("a reply-less request does not leak its prompt into the next turn", () => {
-    const log = new ConversationLog();
-    log.requestSent("lost");
-    log.requestSent("kept");
-    log.textShown("ok");
-    expect(log.turns.map((t) => t.text)).toEqual(["kept", "ok"]);
-  });
-
-  test("non-string prompt is ignored; reset clears everything", () => {
-    const log = new ConversationLog();
-    log.requestSent({ evil: true });
-    log.textShown("a");
-    expect(log.turns).toEqual([{ role: "engine", text: "a" }]);
-    log.requestSent("x");
-    log.reset();
-    log.textShown("b");
-    expect(log.turns).toEqual([{ role: "engine", text: "b" }]);
-  });
-});
-
 test("with no prompt in view, only the newest answer stays bright", () => {
   const host = makeHost();
   renderConversation(host, [
@@ -128,4 +83,35 @@ test("with no prompt in view, only the newest answer stays bright", () => {
     { role: "engine", text: "c" },
   ]);
   expect([...host.querySelectorAll(".turn-past")].map((t) => t.textContent)).toEqual(["a", "b"]);
+});
+
+test("the list returns to its newest turn when the window caps its height after the render", () => {
+  const g = globalThis as { ResizeObserver?: unknown };
+  const before = g.ResizeObserver;
+  const observers: { fire: () => void; target: Element | undefined; off: boolean }[] = [];
+  g.ResizeObserver = class {
+    private readonly entry: (typeof observers)[number];
+    constructor(cb: () => void) {
+      this.entry = { fire: cb, target: undefined, off: false };
+      observers.push(this.entry);
+    }
+    observe(el: Element): void { this.entry.target = el; }
+    disconnect(): void { this.entry.off = true; }
+  };
+  try {
+    const host = document.createElement("div");
+    renderConversation(host, [{ role: "user", text: "q" }, { role: "engine", text: "a" }]);
+    const list = host.querySelector(".conversation") as HTMLElement;
+    Object.defineProperty(list, "scrollHeight", { value: 900, configurable: true });
+    list.scrollTop = 0;
+    expect(observers[0]!.target).toBe(list);
+    observers[0]!.fire();
+    expect(list.scrollTop).toBe(900);
+    // The next card watches its own list only.
+    renderConversation(host, [{ role: "engine", text: "b" }]);
+    expect(observers[0]!.off).toBe(true);
+    expect(observers).toHaveLength(2);
+  } finally {
+    g.ResizeObserver = before;
+  }
 });

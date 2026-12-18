@@ -7,8 +7,8 @@
 import { describe, expect, test } from "bun:test";
 import { createDaemonClient, type DaemonClient } from "@agentic/daemon-client";
 import * as connectors from "../../../../apps/overlay/src/connectors/connectors-api.js";
-import { fetchThread, fetchThreads } from "../../../../apps/overlay/src/memory/memory-api.js";
-import { editFact, forgetFact, forgetThread } from "../../../../apps/overlay/src/memory/memory-write.js";
+import { fetchConversationPage, fetchFacts } from "../../../../apps/overlay/src/memory/memory-api.js";
+import { editFact, forgetFact } from "../../../../apps/overlay/src/memory/memory-write.js";
 import { runMemoryCheck } from "../../../../apps/overlay/src/memory-liveness.js";
 import { fetchOutbox, fetchProactiveStatus, postCardEvent, restoreTrigger, unmuteToday } from "../../../../apps/overlay/src/proactive/api.js";
 import { createRitualsApi } from "../../../../apps/overlay/src/rituals/api.js";
@@ -176,8 +176,8 @@ const CASES: Case[] = [
     viaClient: (c) => c.send("connectors.open-link", { body: { url: "https://example.com/a" } }, { headers: JSON_CT_CAPS }),
   },
   // memory-write.ts: Content-Type capitalised.
-  { name: "threads", kind: "memory", today: (f) => fetchThreads(sdeps(f)), viaClient: (c) => c.send("memory.threads") },
-  { name: "thread", kind: "memory", today: (f) => fetchThread(sdeps(f), "t/1"), viaClient: (c) => c.send("memory.thread", { params: { id: "t/1" } }) },
+  { name: "conversation", kind: "memory", today: (f) => fetchConversationPage(sdeps(f), "abc_-1", 30), viaClient: (c) => c.send("memory.conversation", { query: { limit: "30", before: "abc_-1" } }) },
+  { name: "facts", kind: "memory", today: (f) => fetchFacts(sdeps(f)), viaClient: (c) => c.send("memory.facts") },
   {
     name: "liveness",
     kind: "memory",
@@ -195,12 +195,6 @@ const CASES: Case[] = [
     kind: "memory",
     today: (f) => editFact(sdeps(f), "f1", "new"),
     viaClient: (c) => c.send("memory.edit", { body: { target_type: "fact", fact_id: "f1", replacement: "new", reason: "hatch-fact-edit" } }, { headers: JSON_CT_CAPS }),
-  },
-  {
-    name: "forget thread",
-    kind: "memory",
-    today: (f) => forgetThread(sdeps(f), "t1"),
-    viaClient: (c) => c.send("memory.forget", { body: { target_type: "thread", thread_id: "t1" } }, { headers: JSON_CT_CAPS }),
   },
 ];
 

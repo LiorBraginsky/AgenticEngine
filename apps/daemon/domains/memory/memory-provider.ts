@@ -8,7 +8,29 @@ import type { MemoryStore } from "./store.js";
 export interface SessionMessage {
   role: "user" | "assistant";
   content: string;
+  /**
+   * Assistant messages only: the tools the agent ran while making this reply. Kept in RAM and
+   * shown to the model on later turns (never stored with the message, never shown to the user),
+   * so the model does not deny what it did.
+   */
+  actions?: readonly TurnAction[];
 }
+
+/** One tool the agent ran in a turn: its name and how it ended. No arguments, no results. */
+export interface TurnAction {
+  tool: string;
+  outcome: TurnActionOutcome;
+}
+
+/** Where a stored message sits: its id, the session that wrote it, when (store.readThreadTailMeta). */
+export interface TailMeta {
+  id: string;
+  sessionId: string;
+  createdAt: number;
+}
+
+/** done: it ran. failed: refused or failed, nothing changed. needs_approval: waits for the user. */
+export type TurnActionOutcome = "done" | "failed" | "needs_approval";
 
 // ── Remembered label — the [remembered] prefix (with trailing space) ───────
 // `as const` pins the literal type so a drift (e.g. dropping the space)

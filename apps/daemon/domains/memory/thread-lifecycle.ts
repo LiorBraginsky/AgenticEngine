@@ -5,6 +5,7 @@ import type { WriteGate } from "./write-gate.js";
 import type { SessionMessage } from "./memory-provider.js";
 import type { MemoryProvider } from "./memory-provider.js";
 import { memDebug } from "./debug-log.js";
+import { auditActionsByReply, ReplyActionLog, withReplyActions } from "./turn-actions.js";
 
 type SessionStart = Extract<Envelope, { type: "session_start" }>;
 
@@ -53,6 +54,8 @@ export class ThreadLifecycle {
   private readonly sessionToThread = new Map<string, string>();
   /** How many messages were hydrated (from the durable store) at beginTurn for each session. */
   private readonly sessionHydratedCount = new Map<string, number>();
+  /** The tools each reply ran (RAM only), shown to the model on later turns of the thread. */
+  private readonly replyActions = new ReplyActionLog();
   private readonly whenIdleTimeoutMs: number;
 
   constructor(
@@ -85,7 +88,7 @@ export class ThreadLifecycle {
       const slice = this.memoryProvider
         ? await this.memoryProvider.retrieve(this.store, requested)
         : { messages: [], injectedFactIds: [] };
-      const tail = this.store.readThreadTail(requested, TAIL_LIMIT);
+      const tail = this.readTail(requested);
       return { threadId: requested, priorMessages: [...slice.messages, ...tail], injectedFactIds: slice.injectedFactIds };
     }
     // No / unknown thread_id ⇒ mint a NEW thread (MF-01 §3.1).
@@ -156,13 +159,25 @@ export class ThreadLifecycle {
     // over-claimed for user turns. appendMessages assigns monotonic turn_index per
     // call (store.ts:80), so per-message flushing preserves order.
     for (const m of delta) {
-      this.gate.appendTurn(threadId, [m], sessionId, {
+      // The actions stay out of the stored message (words only); the RAM log keys them by its id.
+      const { actions, ...stored } = m;
+      const ids = this.gate.appendTurn(threadId, [stored], sessionId, {
         actor: m.role === "user" ? "user" : "agent",
         authored_by: m.role === "user" ? "human" : "machine",
       });
+      if (m.role === "assistant" && actions && ids[0] !== undefined) this.replyActions.record(threadId, ids[0], actions);
     }
     this.sessionToThread.delete(sessionId);
     this.sessionHydratedCount.delete(sessionId);
+  }
+
+  /** The thread's tail; each reply carries the tools it ran, so the model does not deny them. */
+  private readTail(threadId: string): SessionMessage[] {
+    // Two reads in one synchronous step: same rows, same order.
+    const meta = this.store.readThreadTailMeta(threadId, TAIL_LIMIT);
+    const entries = this.store.readThreadTail(threadId, TAIL_LIMIT).map((message, i) => ({ ...meta[i]!, message }));
+    const audited = auditActionsByReply(entries, this.store.readMemoryActionEvents(threadId), entries.length < TAIL_LIMIT);
+    return withReplyActions(entries, this.replyActions.forThread(threadId), audited);
   }
 
   /** Connection drop cleanup (mirrors index.ts close()). */

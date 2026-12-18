@@ -2,7 +2,7 @@ import { type Database, openDb } from "@agentic/kernel";
 import { mkdirSync, appendFileSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { SCHEMA_DDL, REDACTION_MARKER } from "./schema.js";
-import type { SessionMessage } from "./memory-provider.js";
+import type { SessionMessage, TailMeta } from "./memory-provider.js";
 import type { DistilledFact } from "./memory-provider.js";
 import { normalizeFactText, dedupConnectorKey } from "./normalize-fact-text.js";
 
@@ -327,12 +327,13 @@ export class MemoryStore {
          LIMIT ?`,
       )
       .all(threadId, limit) as TailRow[];
-    return rows
-      .reverse()
-      .map((r) => ({
-        role: r.role,
-        content: r.tombstoned ? REDACTION_MARKER : (r.correction ?? r.content),
-      }));
+    return rows.reverse().map((r) => ({ role: r.role, content: r.tombstoned ? REDACTION_MARKER : (r.correction ?? r.content) }));
+  }
+
+  /** Id, session and time of each message readThreadTail returns, in the same order. */
+  readThreadTailMeta(threadId: string, limit: number): TailMeta[] {
+    const sql = "SELECT id, session_id AS sessionId, created_at AS createdAt FROM messages WHERE thread_id = ? ORDER BY turn_index DESC LIMIT ?";
+    return (this.db.query(sql).all(threadId, limit) as TailMeta[]).reverse();
   }
 
   // ---- MF-02: distilled_facts + distillation_events SQL methods ----

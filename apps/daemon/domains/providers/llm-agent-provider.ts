@@ -21,7 +21,9 @@ import type {
   ProviderResult,
   ProviderSessionState,
   SessionMessage,
+  TurnAction,
 } from "./provider.js";
+import { renderActionSection, toolOutcome } from "./action-record.js";
 import { composeSystemPrompt } from "./system-prompt.js";
 import { renderMemorySection, splitRemembered, takeMemoryMarks } from "./memory-block.js";
 import {
@@ -336,6 +338,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         (state?.memoryActionSlice?.ordinalMap.size ?? 0) > 0,
       );
       const memorySection = renderMemorySection(facts);
+      // What the earlier replies of this conversation ran: the history keeps only their words.
+      const actionSection = renderActionSection(conversation);
       const basePrompt = composeSystemPrompt(useMemory, includeSearch);
       let engineSection = "";
       try {
@@ -343,7 +347,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       } catch (err) {
         console.error("[brain] engine prompt section failed:", err instanceof Error ? err.name : "non-Error thrown");
       }
-      const systemPromptText = [basePrompt, engineSection, memorySection].filter((x) => x.length > 0).join("\n\n");
+      const systemPromptText = [basePrompt, engineSection, actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");
       // One connector time budget for the whole turn: the spoken run below, listing, calls, show_app.
       const connectorBudget = connectorPort ? new ConnectorTurnBudget() : undefined;
       // ADR-0022 §5: a short yes/no answering the card this thread was just shown is resolved by
@@ -400,6 +404,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       // Only this turn's model input carries the block; the stored history keeps the user's words.
       if (spoken) convo[convo.length - 1] = { role: "user", content: withSpokenOutcome(userMessage.content, spoken) };
       let replyText = "";
+      // The tools this turn ran (name + outcome), kept with the reply for later turns.
+      const turnActions: TurnAction[] = [];
       let rounds = 0;
       let requestTools = useTools;
 
@@ -524,6 +530,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             results.push({ callId: tu.id, name: tu.name, content: serializeToolResult(result) });
           }
           convo.push({ role: "tool", results });
+          for (const r of results) turnActions.push({ tool: r.name, outcome: toolOutcome(r.content) });
 
           rounds++;
           // C1 backstop (spec §3.6 D6b): bound tool-executing rounds at write-cap + read-cap;
@@ -565,7 +572,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const nextState: ProviderSessionState = {
         phase: "done",
         session_id,
-        messages: [...messages, { role: "assistant", content: replyText }],
+        messages: [...messages, { role: "assistant", content: replyText, ...(turnActions.length > 0 ? { actions: turnActions } : {}) }],
       };
       return { ok: true, nextState, outbound: withoutEarlyAck(outbound), finalText: replyText, modelCalls, ...(marked.used ? { usedMemory: true } : {}) };
     },

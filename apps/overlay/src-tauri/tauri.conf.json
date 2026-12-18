@@ -49,6 +49,20 @@
         "shadow": false
       },
       {
+        "label": "orb",
+        "url": "orb.html",
+        "width": 124,
+        "height": 124,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "focus": false,
+        "visible": false,
+        "shadow": false
+      },
+      {
         "label": "memory",
         "url": "memory.html",
         "title": "AgenticEngine \u2014 Memory",

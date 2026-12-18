@@ -1,0 +1,10 @@
+{
+  "identifier": "orb",
+  "description": "The palette's corner orb: it only draws and listens for events (core defaults, no window or shortcut permissions)",
+  "windows": [
+    "orb"
+  ],
+  "permissions": [
+    "core:default"
+  ]
+}

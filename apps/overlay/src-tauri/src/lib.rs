@@ -401,6 +401,11 @@ pub fn run() {
             // Start the bundled daemon first, so it boots while the windows load.
             sidecar::start(app.handle());
 
+            // The palette's corner orb overlaps the palette: clicks pass through it to what is under.
+            if let Some(orb) = app.get_webview_window("orb") {
+                let _ = orb.set_ignore_cursor_events(true);
+            }
+
             #[cfg(desktop)]
             {
                 // Palette and quick-voice hotkeys come from settings.json (hotkeys.rs): defaults

@@ -1,0 +1,22 @@
+@import "./ui/tokens.css";
+@import "./ui/presence.css";
+
+/* The orb on the palette's corner (src/orb.ts): a bare window holding one 76 px orb. Clicks pass
+   through it (lib.rs), so nothing here is interactive. */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+  height: 100%;
+  width: 100%;
+}
+#orb-host {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  pointer-events: none;
+}
+#orb-host .presence-label { display: none; }

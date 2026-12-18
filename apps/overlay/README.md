@@ -20,8 +20,9 @@ Terminal B, the host:
 cd apps/overlay && bun run tauri dev
 ```
 The Vite dev server is pinned to port **1420** (`vite.config.ts`, `strictPort: true`) because
-`http://localhost:1420` is in the Engine's Origin allowlist (`packages/kernel/src/http/origin.ts`);
-another port gets a 403 on the WebSocket upgrade. `predev` frees port 1420 if an old Vite process
+a dev daemon (`bun run dev`, which sets `AGENTIC_ENV=dev`) allows `http://localhost:1420` as an
+Origin (`packages/kernel/src/http/origin.ts`); another port gets a 403 on the WebSocket upgrade.
+The packaged app's daemon never allows it. `predev` frees port 1420 if an old Vite process
 is still holding it.
 
 ## Build
@@ -58,5 +59,5 @@ no WebSocket). They talk through Tauri events, which are not part of the Engine 
 
 | Context | Origin | Allowed |
 |---|---|---|
-| `tauri dev` | `http://localhost:1420` | yes |
+| `tauri dev` | `http://localhost:1420` | only a dev daemon (`AGENTIC_ENV=dev`) |
 | built `.app` | `tauri://localhost` | yes |

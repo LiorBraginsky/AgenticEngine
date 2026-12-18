@@ -8,12 +8,18 @@
  *
  * ⚠️ known-gotcha #31: closed by the token gate (layer 1). Origin is still
  * spoofable by non-browser clients, but such clients need the token too.
+ *
+ * The dev server's Origin passes only in a dev daemon (AGENTIC_ENV=dev, which the app's
+ * sidecar launch removes), read on every check: the packaged app never accepts it.
  */
+import { hostEnv } from "../platform/host.js";
+
 const allowed: ReadonlySet<string> = new Set([
   "tauri://localhost",      // Tauri v2 prod webview — macOS / Linux
   "http://tauri.localhost", // Tauri v2 prod webview — Windows / Android
-  "http://localhost:1420",  // `tauri dev` (Vite default) during skeleton work
 ]);
+/** `tauri dev` (the Vite server, apps/overlay/vite.config.ts). */
+const DEV_ORIGIN = "http://localhost:1420";
 
 /** A copy whose add, delete and clear throw. Its contents can still be forced; the gate reads the private set, never this one. */
 function readOnlyView(set: ReadonlySet<string>): ReadonlySet<string> {
@@ -28,5 +34,6 @@ function readOnlyView(set: ReadonlySet<string>): ReadonlySet<string> {
 export const ALLOWED_ORIGINS: ReadonlySet<string> = readOnlyView(allowed);
 
 export function isOriginAllowed(origin: string | null): boolean {
-  return origin !== null && allowed.has(origin);
+  if (origin === null) return false;
+  return allowed.has(origin) || (origin === DEV_ORIGIN && hostEnv().AGENTIC_ENV === "dev");
 }

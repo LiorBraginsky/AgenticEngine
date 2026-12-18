@@ -62,9 +62,9 @@ describe("policy data is deeply frozen", () => {
   test("a write attempt throws and the router answers as before", async () => {
     const before = await answers();
     const attempts: (() => unknown)[] = [
-      () => (writable(SURFACES.memory.quirks).fallbackBeforeToken = undefined),
-      () => (writable(SURFACES.memory.quirks).checkBeforeToken = []),
-      () => writable(SURFACES.memory.quirks.checkBeforeToken).push("memory.threads"),
+      () => (writable(SURFACES.memory.quirks).segmentPaths = true),
+      () => (writable(SURFACES.socket.quirks).featureBeforeOrigin = []),
+      () => writable(SURFACES.socket.quirks.featureBeforeOrigin).push("socket.main"),
       () => (writable(SURFACES.memory.refusals.token).status = 200),
       () => (writable(SURFACES).settings = SURFACES.memory),
       () => (writable(HTTP_ROUTES.find((r) => r.id === "memory.threads")).auth = "oauth-state"),
@@ -74,7 +74,7 @@ describe("policy data is deeply frozen", () => {
     for (const attempt of attempts) expect(attempt).toThrow(TypeError);
     expect(await answers()).toEqual(before);
     expect(before).toEqual([
-      "/memory/nowhere 404 Not Found",
+      `/memory/nowhere 401 ${JSON.stringify({ error: "Unauthorized" })}`,
       `/memory/threads 401 ${JSON.stringify({ error: "Unauthorized" })}`,
       `/memory/threads 200 ${JSON.stringify({ route: "memory.threads" })}`,
       "/memory/threads 403 Forbidden origin",
@@ -95,7 +95,7 @@ describe("the Origin allowlist export is read-only", () => {
     expect(Object.isFrozen(ALLOWED_ORIGINS)).toBe(true);
     expect(isOriginAllowed("https://foreign.example")).toBe(false);
     expect(isOriginAllowed("tauri://localhost")).toBe(true);
-    expect(ALLOWED_ORIGINS.size).toBe(3);
+    expect([...ALLOWED_ORIGINS]).toEqual(["tauri://localhost", "http://tauri.localhost"]);
   });
 
   test("a value forced into the exported view does not reach the gate", () => {

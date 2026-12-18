@@ -10,7 +10,6 @@ import {
   CLAIM_ORDER,
   HTTP_ROUTES,
   SURFACES,
-  type CheckBeforeTokenOf,
   type FeatureRouteIdOf,
   type HttpSurfaceId,
   type Refusal,
@@ -37,7 +36,7 @@ export interface RouteContext {
   readonly params: Readonly<Record<string, string>>;
 }
 export type Handler = (req: Request, ctx: RouteContext) => Response | Promise<Response>;
-/** A handler with an input check; a surface may run the check before the token gate (SurfaceQuirks.checkBeforeToken). */
+/** A handler with an input check, run after the token gate. */
 export interface CheckedBinding {
   readonly check: (req: Request, ctx: RouteContext) => Response | undefined;
   readonly handle: Handler;
@@ -53,8 +52,7 @@ export interface FallbackContext {
 export type Fallback = (req: Request, ctx: FallbackContext) => Response | Promise<Response>;
 
 export interface HttpSurfaceBinding<S extends HttpSurfaceId> {
-  /** A route its surface checks before the token must supply that check. */
-  readonly routes: { readonly [I in RouteIdOf<S>]: I extends CheckBeforeTokenOf<S> ? CheckedBinding : HttpBinding };
+  readonly routes: { readonly [I in RouteIdOf<S>]: HttpBinding };
   readonly fallback: Fallback;
 }
 
@@ -183,7 +181,7 @@ const handlerOf = (b: HttpBinding): Handler => (typeof b === "function" ? b : b.
 async function answerHttp(surface: HttpSurfaceId, binding: LooseHttpBinding, verifier: TokenVerifier, req: Request, url: URL, hostPort: number | undefined): Promise<Response> {
   const policy = SURFACES[surface];
   const { quirks } = policy;
-  if (hostPort !== undefined && !quirks.noHostGuard && !hostOk(req, hostPort)) return refuse(policy.refusals.host);
+  if (hostPort !== undefined && !hostOk(req, hostPort)) return refuse(policy.refusals.host);
   const compiled = compiledOf(surface);
   const path = quirks.segmentPaths ? segmentPath(url.pathname) : url.pathname;
 
@@ -201,23 +199,15 @@ async function answerHttp(surface: HttpSurfaceId, binding: LooseHttpBinding, ver
   const stamp = (res: Response): Response => (policy.cors ? withCors(res, origin) : res);
 
   const hit = match(compiled, req.method, path);
-  const fallback = async (): Promise<Response> => stamp(await binding.fallback(req, { url, pathKnown: compiled.some((c) => c.re.test(path)) }));
-  if (!hit && quirks.fallbackBeforeToken) return fallback();
-  const bound = hit ? binding.routes[hit.route.id] : undefined;
-  const ctx: RouteContext = { url, params: hit?.params ?? {} };
-  const checkFirst = hit !== undefined && quirks.checkBeforeToken?.includes(hit.route.id) === true;
-  if (checkFirst && bound && typeof bound !== "function") {
-    const early = bound.check(req, ctx);
-    if (early) return stamp(early);
-  }
-
   if (!verifier.verify(req.headers.get("authorization"))) {
     logRefusal(policy, hit?.route.id, req, url);
     return stamp(refuse(policy.refusals.token));
   }
 
-  if (!bound) return fallback();
-  if (!checkFirst && typeof bound !== "function") {
+  const bound = hit ? binding.routes[hit.route.id] : undefined;
+  if (!bound) return stamp(await binding.fallback(req, { url, pathKnown: compiled.some((c) => c.re.test(path)) }));
+  const ctx: RouteContext = { url, params: hit?.params ?? {} };
+  if (typeof bound !== "function") {
     const early = bound.check(req, ctx);
     if (early) return stamp(early);
   }
@@ -227,15 +217,14 @@ async function answerHttp(surface: HttpSurfaceId, binding: LooseHttpBinding, ver
 function answerSocket<D>(binding: SocketSurfaceBinding<D>, verifier: TokenVerifier, req: Request, url: URL, hostPort: number | undefined): Response | Upgrade<D> {
   const policy = SURFACES.socket;
   const { quirks } = policy;
-  if (hostPort !== undefined && !quirks.noHostGuard && !hostOk(req, hostPort)) return refuse(policy.refusals.host);
+  if (hostPort !== undefined && !hostOk(req, hostPort)) return refuse(policy.refusals.host);
   if (!verifier.verifyToken(req.headers.get("sec-websocket-protocol"))) {
     logRefusal(policy, undefined, req, url);
     return refuse(policy.refusals.token);
   }
-  const compiled = compiledOf("socket");
-  const route = compiled.find((c) => c.re.test(url.pathname))?.route ?? compiled.find((c) => c.route.id === quirks.unknownPathRoute)?.route;
+  const route = compiledOf("socket").find((c) => c.re.test(url.pathname))?.route;
   const off = policy.refusals.off;
-  if (!route) return refuse(off);
+  if (!route) return refuse(off); // a path no socket route has: never the main socket
   // Unbound: the route's feature is off (bindings are checked to be total for the other routes).
   const bound: SocketBinding<D> | undefined = (binding.routes as Readonly<Record<string, SocketBinding<D> | undefined>>)[route.id];
   const isOff = (): boolean => bound === undefined || (bound.enabled !== undefined && !bound.enabled());
@@ -258,12 +247,22 @@ function assertBound(surface: SurfaceId, routes: Readonly<Record<string, unknown
   if (missing.length > 0) throw new Error(`[router] routes with no binding: ${missing.join(", ")}`);
 }
 
+/** The request's URL; undefined with no usable Host (an empty one), from which Bun cannot build it. The Host guard refuses those. */
+function urlOf(req: Request): URL | undefined {
+  try {
+    return new URL(req.url);
+  } catch {
+    return undefined;
+  }
+}
+
 /** The daemon's router: every surface of the table, each bound. */
 export function createRouter<D>(bindings: Bindings<D>, verifier: TokenVerifier): Router<D> {
   for (const s of CLAIM_ORDER) assertBound(s, bindings[s].routes);
   return {
     handle(req, opts) {
-      const url = opts.url ?? new URL(req.url);
+      const url = opts.url ?? urlOf(req);
+      if (url === undefined) return refuse(SURFACES.socket.refusals.host);
       const surface = surfaceOf(url.pathname);
       if (surface === "socket") return answerSocket(bindings.socket, verifier, req, url, opts.hostPort);
       return answerHttp(surface, bindings[surface], verifier, req, url, opts.hostPort);
@@ -275,6 +274,10 @@ export function createRouter<D>(bindings: Bindings<D>, verifier: TokenVerifier):
 export function createSurfaceRouter<S extends HttpSurfaceId>(surface: S, binding: HttpSurfaceBinding<S>, verifier: TokenVerifier): SurfaceRouter {
   assertBound(surface, binding.routes);
   return {
-    handle: (req, opts) => answerHttp(surface, binding, verifier, req, opts.url ?? new URL(req.url), opts.hostPort === CALLER_GUARDED_HOST ? undefined : opts.hostPort),
+    handle: async (req, opts) => {
+      const url = opts.url ?? urlOf(req);
+      if (url === undefined) return refuse(SURFACES[surface].refusals.host);
+      return answerHttp(surface, binding, verifier, req, url, opts.hostPort === CALLER_GUARDED_HOST ? undefined : opts.hostPort);
+    },
   };
 }

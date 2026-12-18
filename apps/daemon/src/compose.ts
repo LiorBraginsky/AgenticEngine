@@ -344,7 +344,7 @@ export function startDaemon(
     trackPending(pendingDismisses, hook.consolidate([threadId])),
   );
 
-  // The sockets: the main one (any path no HTTP route has), `/voice` (voice-in-app-v1; off in
+  // The sockets: the main one (`/`; a path no route has is refused), `/voice` (voice-in-app-v1; off in
   // Settings: no voice socket at all, read on each upgrade) and `/bridge` (claude-code-voice-bridge:
   // the engine-voice channel, a local process with no Origin; bound only with external agents on).
   const router = createRouter<SocketData>(

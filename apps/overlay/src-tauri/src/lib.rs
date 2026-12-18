@@ -143,7 +143,7 @@ fn hide_panel(window: tauri::Window) {
 }
 
 /// Read the per-install auth token minted by the daemon (spec §3.2, ADR-0003 p.5) from
-/// `<dataDir>/auth-token` (dataDir as in `packages/daemon/src/index.ts` `resolveDataDir`).
+/// `<dataDir>/auth-token` (dataDir as in `resolveDataDir`, packages/kernel/src/platform/data-dir.ts).
 /// When we just started the bundled daemon, its first run may not have minted the token yet,
 /// so wait for the file (off the main thread) instead of failing the window's boot.
 #[tauri::command]

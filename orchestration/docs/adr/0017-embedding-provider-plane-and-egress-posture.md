@@ -2,7 +2,7 @@
 status: accepted
 date: 2026-07-13
 last-revised: 2026-12-08
-deciders: [lior]
+deciders: [owner]
 tags: [adr, memory, embeddings, privacy, egress]
 ---
 
@@ -10,7 +10,7 @@ tags: [adr, memory, embeddings, privacy, egress]
 
 ## Status
 
-`accepted` (Lior, 2026-07-14), implemented. Revised 2026-12-08: the embedding plane is now the
+`accepted` (the owner, 2026-07-14), implemented. Revised 2026-12-08: the embedding plane is now the
 `embeddings` role of [[0019-model-roles-and-provider-layer]], and the egress posture below is the
 general rule for any personal data leaving the device (voice audio included, see
 [[0020-realtime-voice-conversation]]).
@@ -40,7 +40,7 @@ the content they came from, and silently wrong if mixed across models.
 ## Consequences
 - Cross-language retrieval (e.g. Ukrainian fact, English question) works with zero egress.
 - Ukrainian/Russian quality of the local model must be watched with the golden eval
-  (`packages/daemon/scripts/retrieval-golden-eval.ts`); if it fails, a hosted lane may be offered
+  (`apps/daemon/scripts/retrieval-golden-eval.ts`); if it fails, a hosted lane may be offered
   as an explicit opt-in, never as a default.
 - First run downloads the model (~100+ MB); until then retrieval is lexical only.
 

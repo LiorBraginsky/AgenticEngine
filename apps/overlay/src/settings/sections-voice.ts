@@ -38,7 +38,7 @@ function modelDetails(m: VoiceModel | undefined): HTMLElement | null {
 
 /**
  * Voice: on/off, reply language, what listens, and one fixed row per language with the voice
- * that speaks it (Lior 2026-12-10: automatic per language, no manual per-language setup). A
+ * that speaks it (owner 2026-12-10: automatic per language, no manual per-language setup). A
  * language with no choice of its own shows the voice that fills in for it (tts.default).
  */
 export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {

@@ -178,7 +178,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   const storedWay = (): MainWay => mainWayOf(stored);
   const shownWay = (): MainWay => way ?? storedWay();
   /**
-   * What the shell will bind: the main shortcut follows the main way (Lior 2026-12-10), then the
+   * What the shell will bind: the main shortcut follows the main way (owner 2026-12-10), then the
    * cards' own picks. main computes the same from the Engine's current settings (usage.ts
    * withChoice), so a late or missing copy here can't make it write stale keys.
    */
@@ -227,8 +227,8 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       const name = el("span", "ob-mode-name", MAIN_WAY_LABELS[w.way]);
       if (w.way === current) name.appendChild(el("span", "ob-main", "Main"));
       const problem = problems[w.hotkey];
-      // No "voice is off" note here: voice turns itself on when it is first used
-      // (voice/auto-enable.ts), and a note that came and went made the cards jump.
+      // No "voice is off" note here: picking Talk turns voice on (usage.ts withChoice), and a
+      // note that came and went made the cards jump.
       const blurbText = problem ?? w.blurb;
       const blurb = el("span", problem !== undefined ? "ob-mode-blurb ob-problem" : "ob-mode-blurb", blurbText);
       const text = el("span", "ob-mode-text");

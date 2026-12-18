@@ -1,0 +1,109 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ensureDir, isDirectory, moveFile, pathExists, readText, writeFileAtomic } from "./files.js";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+function tempDir(): string {
+  const d = mkdtempSync(join(tmpdir(), "kernel-files-"));
+  dirs.push(d);
+  return d;
+}
+const modeOf = (p: string): number => statSync(p).mode & 0o777;
+
+for (const temp of ["fixed", "unique"] as const) {
+  test(`writeFileAtomic (${temp} temp) writes the bytes with the mode and leaves no temp file`, () => {
+    const d = tempDir();
+    const path = join(d, "s.json");
+    writeFileSync(path, "old", { mode: 0o644 });
+    writeFileAtomic(path, '{"a":1}\n', { mode: 0o600, temp });
+    expect(readFileSync(path, "utf8")).toBe('{"a":1}\n');
+    expect(modeOf(path)).toBe(0o600);
+    expect(readdirSync(d)).toEqual(["s.json"]);
+  });
+}
+
+test("writeFileAtomic sets the mode on a leftover fixed temp file that was wider", () => {
+  const d = tempDir();
+  const path = join(d, "s.json");
+  writeFileSync(`${path}.tmp`, "stale", { mode: 0o666 });
+  writeFileAtomic(path, "new", { mode: 0o600, temp: "fixed" });
+  expect(modeOf(path)).toBe(0o600);
+  expect(readdirSync(d)).toEqual(["s.json"]);
+});
+
+test("writeFileAtomic leaves the original intact when the write throws", () => {
+  const d = tempDir();
+  const path = join(d, "s.json");
+  writeFileSync(path, "original");
+  mkdirSync(`${path}.tmp`); // the temp path is a folder: the write fails before any rename
+  expect(() => writeFileAtomic(path, "new", { mode: 0o600, temp: "fixed" })).toThrow();
+  expect(readFileSync(path, "utf8")).toBe("original");
+});
+
+test("writeFileAtomic throws when the folder is missing and creates nothing", () => {
+  const d = tempDir();
+  expect(() => writeFileAtomic(join(d, "no", "s.json"), "x", { mode: 0o600, temp: "unique" })).toThrow();
+  expect(readdirSync(d)).toEqual([]);
+});
+
+test("readText reads UTF-8 and throws the file system's error for a missing file", () => {
+  const d = tempDir();
+  const path = join(d, "t.json");
+  writeFileSync(path, "héllo");
+  expect(readText(path)).toBe("héllo");
+  let code: unknown;
+  try {
+    readText(join(d, "missing.json"));
+  } catch (err: unknown) {
+    code = (err as { code?: unknown }).code;
+  }
+  expect(code).toBe("ENOENT");
+});
+
+test("pathExists and isDirectory: file, folder, missing, broken link", () => {
+  const d = tempDir();
+  const file = join(d, "f");
+  writeFileSync(file, "x");
+  symlinkSync(join(d, "gone"), join(d, "link"));
+  expect(pathExists(file)).toBe(true);
+  expect(pathExists(d)).toBe(true);
+  expect(pathExists(join(d, "missing"))).toBe(false);
+  expect(pathExists(join(d, "link"))).toBe(false);
+  expect(isDirectory(d)).toBe(true);
+  expect(isDirectory(file)).toBe(false);
+  expect(isDirectory(join(d, "missing"))).toBe(false);
+});
+
+test("ensureDir creates parents with the mode; enforceMode also fixes an existing folder", () => {
+  const d = tempDir();
+  const deep = join(d, "a", "b");
+  ensureDir(deep, { mode: 0o700 });
+  expect(modeOf(deep)).toBe(0o700);
+  const wide = join(d, "wide");
+  mkdirSync(wide, { mode: 0o755 });
+  ensureDir(wide, { mode: 0o700 });
+  expect(modeOf(wide)).toBe(0o755 & ~process.umask());
+  ensureDir(wide, { mode: 0o700, enforceMode: true });
+  expect(modeOf(wide)).toBe(0o700);
+});
+
+test("ensureDir without a mode gets the umask default", () => {
+  const d = tempDir();
+  const plain = join(d, "plain");
+  ensureDir(plain);
+  expect(modeOf(plain)).toBe(0o777 & ~process.umask());
+  ensureDir(plain); // existing: no error
+});
+
+test("moveFile renames and throws when the source is missing", () => {
+  const d = tempDir();
+  writeFileSync(join(d, "a"), "x");
+  moveFile(join(d, "a"), join(d, "a.bad-1"));
+  expect(readdirSync(d)).toEqual(["a.bad-1"]);
+  expect(() => moveFile(join(d, "a"), join(d, "b"))).toThrow();
+});

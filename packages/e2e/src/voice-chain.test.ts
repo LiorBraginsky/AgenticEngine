@@ -86,9 +86,13 @@ test("a spoken turn runs the whole chain in order: pill, mic, STT, brain, speech
   await main.evaluate(([b64]) => (globalThis as unknown as { __e2eMic: { play(b: string, r: number): Promise<void> } }).__e2eMic.play(b64!, 16_000), [clip] as const);
 
   await waitFor("the reply to be spoken", () => rec.first("speak_done", mark), 30_000);
+  // The reply is done and the last state the pill was told is listening. (The brain's reply ends only
+  // once the turn's continuation window has passed, so its short speech may have finished playing
+  // already: "listening" can then come in the same step as speak_done, just before it.)
   await waitFor("listening again", () => {
-    const done = rec.events.findIndex((x, i) => i >= mark && x.kind === "speak_done");
-    return rec.first("voice_state", done, (s) => s.state === "listening");
+    if (rec.events.findIndex((x, i) => i >= mark && x.kind === "speak_done") < 0) return undefined;
+    const last = rec.since(mark).filter((x) => x.kind === "voice_state").at(-1);
+    return last?.kind === "voice_state" && last.state === "listening" ? true : undefined;
   }, 15_000);
   await e.shot(main, "voice-chain-pill-after-reply");
 

@@ -2,7 +2,11 @@
  * Settings HTTP client: GET/PUT /settings on the local daemon.
  * Token discipline (ADR-0013): Bearer header ONLY, never logged, never in a URL.
  */
+import type { TurnEntry, TurnsView } from "@agentic/contracts";
+import { createDaemonClient, type DaemonClient, type Sent } from "@agentic/daemon-client";
 import type { EngineSettings, SettingsView, VoiceModelsView } from "./types.js";
+
+export type { TurnEntry, TurnsView } from "@agentic/contracts";
 
 export interface SettingsApiDeps {
   fetchFn: (url: string, init?: RequestInit) => Promise<Response>;
@@ -19,21 +23,19 @@ export type LoadResult =
 /** `conflict`: the copy the write started from is stale; `view` is what the Engine has now. */
 export type SaveResult = LoadResult | { kind: "invalid"; issues: string[] } | { kind: "conflict"; view: SettingsView };
 
-/** One daemon call: Bearer token header, a timeout, null when unreachable. Shared by the speak-first client. */
-export async function call(deps: SettingsApiDeps, init: RequestInit, path = "/settings"): Promise<Response | null> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), deps.timeoutMs ?? 5000);
-  try {
-    return await deps.fetchFn(`${deps.baseUrl}${path}`, {
-      ...init,
-      headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${deps.token}` },
-      signal: ctrl.signal,
-    });
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+/** The one daemon client, built from these deps. */
+export function clientOf(deps: SettingsApiDeps): DaemonClient {
+  return createDaemonClient({ fetchFn: deps.fetchFn, baseUrl: deps.baseUrl, token: deps.token });
+}
+
+/** `deps.timeoutMs` when given, else the route's own timeout (ROUTE_IO); it covers the fetch only. */
+export function timeoutOf(deps: SettingsApiDeps): { timeoutMs?: number } {
+  return deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs };
+}
+
+/** The response, or null when the Engine was not reached (no request built, or no answer). */
+export function reached(sent: Sent): Response | null {
+  return sent.kind === "response" ? sent.response : null;
 }
 
 function isView(x: unknown): x is SettingsView {
@@ -55,7 +57,7 @@ async function toView(res: Response): Promise<LoadResult> {
 }
 
 export async function loadSettings(deps: SettingsApiDeps): Promise<LoadResult> {
-  const res = await call(deps, { method: "GET" });
+  const res = reached(await clientOf(deps).send("settings.view", undefined, timeoutOf(deps)));
   if (res === null) return { kind: "unreachable" };
   if (res.status === 401) return { kind: "unauthorized" };
   if (!res.ok) return { kind: "unreachable" };
@@ -68,11 +70,13 @@ export async function loadSettings(deps: SettingsApiDeps): Promise<LoadResult> {
  * the current view to redo the change on. Without it the write is unconditional.
  */
 export async function saveSettings(deps: SettingsApiDeps, settings: EngineSettings, ifRevision?: string): Promise<SaveResult> {
-  const res = await call(deps, {
-    method: "PUT",
-    headers: { "content-type": "application/json", ...(ifRevision !== undefined ? { "if-match": `"${ifRevision}"` } : {}) },
-    body: JSON.stringify(settings),
-  });
+  const res = reached(
+    await clientOf(deps).send(
+      "settings.save",
+      { body: settings },
+      { ...timeoutOf(deps), headers: ifRevision !== undefined ? { "if-match": `"${ifRevision}"` } : {} },
+    ),
+  );
   if (res === null) return { kind: "unreachable" };
   if (res.status === 401) return { kind: "unauthorized" };
   if (res.status === 412) {
@@ -123,11 +127,7 @@ export type KeyResult = LoadResult | { kind: "not-stored"; detail: string };
  * The value travels only in the request body: never logged, never kept by this module.
  */
 export async function storeKey(deps: SettingsApiDeps, provider: string, value: string): Promise<KeyResult> {
-  const res = await call(
-    deps,
-    { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ provider, value }) },
-    "/settings/key",
-  );
+  const res = reached(await clientOf(deps).send("settings.key", { body: { provider, value } }, timeoutOf(deps)));
   if (res === null) return { kind: "unreachable" };
   if (res.status === 401) return { kind: "unauthorized" };
   if (res.status === 422 || res.status === 400) {
@@ -184,43 +184,17 @@ async function toVoiceModels(res: Response | null): Promise<VoiceModelsResult> {
 
 /** GET /settings/voice-models: what is installed, downloading or missing. */
 export async function loadVoiceModels(deps: SettingsApiDeps): Promise<VoiceModelsResult> {
-  return toVoiceModels(await call(deps, { method: "GET" }, "/settings/voice-models"));
+  return toVoiceModels(reached(await clientOf(deps).send("settings.voice-models", undefined, timeoutOf(deps))));
 }
 
 /** POST /settings/voice-models/download: queue one model; the reply carries the new states. */
 export async function requestVoiceDownload(deps: SettingsApiDeps, model: string): Promise<VoiceModelsResult> {
-  return toVoiceModels(
-    await call(
-      deps,
-      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model }) },
-      "/settings/voice-models/download",
-    ),
-  );
+  return toVoiceModels(reached(await clientOf(deps).send("settings.voice-models-download", { body: { model } }, timeoutOf(deps))));
 }
 
 /** POST /settings/voice-models/remove: delete one unused model from this Mac; the reply carries the new states. */
 export async function removeVoiceModel(deps: SettingsApiDeps, model: string): Promise<VoiceModelsResult> {
-  return toVoiceModels(
-    await call(
-      deps,
-      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model }) },
-      "/settings/voice-models/remove",
-    ),
-  );
-}
-
-/** One line of the engine's turn trace (model ids, languages, timings; never content). */
-export type TurnEntry =
-  | { at: string; kind: "heard"; stt: string; lang: string }
-  | { at: string; kind: "answered"; agent: string; model: string | null; ok: boolean; ms: number; error?: string }
-  | { at: string; kind: "routed"; to: string }
-  | { at: string; kind: "spoke"; tts: string; lang: string; fallback?: string }
-  | { at: string; kind: "voice-warning"; message: string };
-
-export interface TurnsView {
-  whoAnswers: { agent: string; brain: string | null } | null;
-  voice: { enabled: boolean; stt: string; tts: Record<string, string> };
-  recentTurns: TurnEntry[];
+  return toVoiceModels(reached(await clientOf(deps).send("settings.voice-models-remove", { body: { model } }, timeoutOf(deps))));
 }
 
 export type TurnsResult = { kind: "ok"; view: TurnsView } | { kind: "unauthorized" } | { kind: "unreachable" };
@@ -280,7 +254,7 @@ export function parseTurnsView(x: unknown): TurnsView | null {
 
 /** GET /settings/turns: who answers now and the last turns. */
 export async function loadTurns(deps: SettingsApiDeps): Promise<TurnsResult> {
-  const res = await call(deps, { method: "GET" }, "/settings/turns");
+  const res = reached(await clientOf(deps).send("settings.turns", undefined, timeoutOf(deps)));
   if (res === null) return { kind: "unreachable" };
   if (res.status === 401) return { kind: "unauthorized" };
   if (!res.ok) return { kind: "unreachable" };

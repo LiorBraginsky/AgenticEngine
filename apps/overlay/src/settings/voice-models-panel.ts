@@ -87,7 +87,7 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
         break;
       case "installed": {
         cell.append(h("span", { className: "vm-ok", text: `✓ On this Mac · ${mb(s.bytes)}` }));
-        // Not in use: it only takes disk space (Lior's Mac had ~9 GB of these). Two clicks: the
+        // Not in use: it only takes disk space (the owner's Mac had ~9 GB of these). Two clicks: the
         // first asks, the second deletes.
         if (removable) {
           const asking = confirming === id;
@@ -164,7 +164,7 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
         isDefault: m.isDefault,
         ...(m.note ? { note: m.note } : {}),
       });
-      // Lior 2026-12-10 ("still confusing"): what Engine uses comes first; every other model is
+      // Owner, 2026-12-10 ("still confusing"): what Engine uses comes first; every other model is
       // folded under "Other models", with what they take on this Mac (Remove frees it).
       const used = [...v.models.filter((m) => m.stage === "stt"), ...v.models.filter((m) => m.stage === "tts")].filter((m) => v.inUse.includes(m.id));
       const helpers: Row[] = v.helpers.map((x) => ({ id: x.id, label: x.label, meta: `${sizeText(x.sizeMb)} · licence ${x.license}`, sizeMb: x.sizeMb, isDefault: false, helper: true }));

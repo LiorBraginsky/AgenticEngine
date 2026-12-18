@@ -233,9 +233,9 @@ test("presence offers only Orb and Voice only: no character picker (characters r
 test("a missing key shows its keychain-set command with Copy; a present key does not", async () => {
   const { root: r, copied } = await loaded();
   const google = q<HTMLElement>(r, '[data-key="GOOGLE_API_KEY"]');
-  expect(google.querySelector("code")?.textContent).toBe("bun run --cwd packages/daemon keychain-set google");
+  expect(google.querySelector("code")?.textContent).toBe("bun run --cwd apps/daemon keychain-set google");
   google.querySelector("button")!.click();
-  expect(copied).toEqual(["bun run --cwd packages/daemon keychain-set google"]);
+  expect(copied).toEqual(["bun run --cwd apps/daemon keychain-set google"]);
   expect(q<HTMLElement>(r, '[data-key="ANTHROPIC_API_KEY"]').querySelector("code")).toBeNull();
 });
 
@@ -426,6 +426,27 @@ test("the Voice section turns voice conversation on in the draft (off by default
   expect(c.draft()!.voice.enabled).toBe(true);
   change(r, "voice-enabled", "off");
   expect(c.draft()!.voice.enabled).toBe(false);
+});
+
+test("Shortcuts: picking Talk with voice off saves voice off and at once says the main shortcut does nothing", async () => {
+  const s = await loaded();
+  expect(s.c.draft()!.voice.enabled).toBe(false);
+  expect(s.root.querySelector("[data-main-off]")).toBeNull();
+  change(s.root, "usage", "voice");
+  // Re-rendered by the pick itself: the note and the Talk row's switch are there before any save.
+  expect(q(s.root, "[data-main-off]").textContent).toContain("Voice is off, so your main shortcut does nothing. Turn voice on below or pick Type.");
+  expect(q(s.root, "[data-hotkey-off=voice] .hint").textContent).toBe("Off while voice is off.");
+  expect(s.c.draft()!.voice.enabled).toBe(false);
+  await settle(s.c);
+  expect(s.puts.at(-1)!.body.usage).toBe("voice");
+  expect(s.puts.at(-1)!.body.voice.enabled).toBe(false);
+  // The offered switch is what turns voice on; then the note goes.
+  q<HTMLButtonElement>(s.root, "[data-voice-on=voice]").click();
+  expect(s.c.draft()!.voice.enabled).toBe(true);
+  expect(s.root.querySelector("[data-main-off]")).toBeNull();
+  expect(s.root.querySelector("[data-hotkey-off=voice]")).toBeNull();
+  await settle(s.c);
+  expect(s.puts.at(-1)!.body.voice.enabled).toBe(true);
 });
 
 test("a focus reload whose GET left before a save does not put the old copy back (review)", async () => {

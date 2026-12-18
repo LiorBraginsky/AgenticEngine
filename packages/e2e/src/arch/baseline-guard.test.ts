@@ -1,0 +1,248 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { posix } from "node:path";
+import { baselineGrowth, platformKindsIn, ruleIdsIn } from "./baseline-guard.js";
+import { PLATFORM_KINDS } from "./graph.js";
+import { RULE_NAMES, type Baseline } from "./rules.js";
+
+function fixture(): Baseline {
+  return {
+    R1: ["a.ts -> b/x.ts", "c.ts -> b/y.ts"],
+    R2: [],
+    R3: ["o/p.ts -> d/q.ts"],
+    R4: { fs: ["s/one.ts"], os: [], child_process: [], sqlite: [], process: ["s/one.ts", "s/two.ts"], bun: [], network: [], worker: [] },
+    R5: { "big.ts": 700 },
+    R6: { outside: ["notes.md"], lines: { "README.md": 40 } },
+    R7: { rootTsconfig: 10, overlayTsconfig: 5, tests: 20 },
+    R8: [],
+    R9: [],
+    R10: [],
+    R11: [],
+    R12: [],
+  };
+}
+
+describe("baselineGrowth", () => {
+  test("an equal baseline passes", () => {
+    expect(baselineGrowth(fixture(), fixture())).toEqual([]);
+  });
+
+  test("re-pathed entries with the same counts pass", () => {
+    const next = fixture();
+    next.R1 = ["a.ts -> z/x.ts", "c.ts -> z/y.ts"];
+    next.R4.process = ["t/one.ts", "t/two.ts"];
+    next.R5 = { "moved/big.ts": 700 };
+    next.R6.lines = { "docs/README.md": 40 };
+    expect(baselineGrowth(fixture(), next)).toEqual([]);
+  });
+
+  test("a re-pathed cap with a raised value fails", () => {
+    const next = fixture();
+    next.R5 = { "moved/big.ts": 701 };
+    const found = baselineGrowth(fixture(), next);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("R5: a cap was raised");
+  });
+
+  test("a re-pathed line cap with a raised value fails", () => {
+    const next = fixture();
+    next.R6.lines = { "docs/README.md": 41 };
+    const found = baselineGrowth(fixture(), next);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("R6.lines: a cap was raised");
+  });
+
+  test("a shrinking baseline passes", () => {
+    const next = fixture();
+    next.R1 = ["a.ts -> b/x.ts"];
+    next.R4.fs = [];
+    next.R5 = { "big.ts": 650 };
+    next.R6 = { outside: [], lines: {} };
+    next.R7 = { rootTsconfig: 12, overlayTsconfig: 5, tests: 21 };
+    expect(baselineGrowth(fixture(), next)).toEqual([]);
+  });
+
+  test("one more R1 entry fails", () => {
+    const next = fixture();
+    next.R1 = [...next.R1, "e.ts -> b/w.ts"];
+    const found = baselineGrowth(fixture(), next);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("R1 has 3 entries, 2 on the base branch");
+  });
+
+  test("an R4 kind missing on the base, now with entries, fails", () => {
+    const olderKinds: Partial<Baseline["R4"]> = { ...fixture().R4 };
+    delete olderKinds.bun;
+    const base = { ...fixture(), R4: olderKinds };
+    const next = fixture();
+    next.R4.bun = ["s/three.ts"];
+    const found = baselineGrowth(base, next);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("R4.bun is new, with 1 entries");
+  });
+
+  test("a whole rule section missing on the base, now with entries, fails", () => {
+    const base: Record<string, unknown> = { ...fixture() };
+    delete base.R10;
+    const next = fixture();
+    next.R10 = ["folder d/src/new"];
+    expect(baselineGrowth(base, next)).toEqual([expect.stringContaining("R10 is new, with 1 entries")]);
+  });
+
+  test("a raised R5 cap fails", () => {
+    const next = fixture();
+    next.R5 = { "big.ts": 701 };
+    expect(baselineGrowth(fixture(), next)).toEqual([expect.stringContaining('R5["big.ts"] is 701, above 700')]);
+  });
+
+  test("an extra R5 key fails", () => {
+    const next = fixture();
+    next.R5 = { "big.ts": 700, "other.ts": 610 };
+    expect(baselineGrowth(fixture(), next)).toEqual([expect.stringContaining("R5 has 2 entries, 1 on the base branch")]);
+  });
+
+  test("a new R6.lines key fails", () => {
+    const next = fixture();
+    next.R6.lines = { "README.md": 40, "GOTCHAS.md": 30 };
+    expect(baselineGrowth(fixture(), next)).toEqual([expect.stringContaining("R6.lines has 2 entries, 1 on the base branch")]);
+  });
+
+  test("a raised R6.lines value fails", () => {
+    const next = fixture();
+    next.R6.lines = { "README.md": 41 };
+    expect(baselineGrowth(fixture(), next)).toEqual([expect.stringContaining('R6.lines["README.md"] is 41, above 40')]);
+  });
+
+  test("a lowered R7 floor fails", () => {
+    const next = fixture();
+    next.R7 = { rootTsconfig: 10, overlayTsconfig: 5, tests: 19 };
+    expect(baselineGrowth(fixture(), next)).toEqual([expect.stringContaining("R7.tests is 19, below its floor 20")]);
+  });
+});
+
+describe("baselineGrowth, a rule new in this change", () => {
+  const withoutR11 = (): Record<string, unknown> => {
+    const base: Record<string, unknown> = { ...fixture() };
+    delete base.R11;
+    return base;
+  };
+
+  test("a rule the base does not have may bring its first baseline section once", () => {
+    const next = fixture();
+    next.R11 = ["d/a/x.ts -> d/b/y.ts", "d/a/z.ts -> d/b/y.ts"];
+    expect(baselineGrowth(withoutR11(), next, new Set(["R11"]))).toEqual([]);
+  });
+
+  test("the same first section fails when the base already knows the rule", () => {
+    const next = fixture();
+    next.R11 = ["d/a/x.ts -> d/b/y.ts"];
+    expect(baselineGrowth(withoutR11(), next)).toEqual([expect.stringContaining("R11 is new, with 1 entries")]);
+  });
+
+  test("once the section is on the base, growth fails even for a rule marked new", () => {
+    const base = fixture();
+    base.R11 = ["d/a/x.ts -> d/b/y.ts"];
+    const next = fixture();
+    next.R11 = ["d/a/x.ts -> d/b/y.ts", "d/a/z.ts -> d/b/y.ts"];
+    expect(baselineGrowth(base, next, new Set(["R11"]))).toEqual([expect.stringContaining("R11 has 2 entries, 1 on the base branch")]);
+  });
+
+  test("a rule marked new excuses only its own section", () => {
+    const next = fixture();
+    next.R11 = ["d/a/x.ts -> d/b/y.ts"];
+    next.R1 = [...next.R1, "e.ts -> b/w.ts"];
+    expect(baselineGrowth(withoutR11(), next, new Set(["R11"]))).toEqual([expect.stringContaining("R1 has 3 entries, 2 on the base branch")]);
+  });
+
+  test("a new rule's first section fails beside a section that lost entries", () => {
+    const next = fixture();
+    const moved = next.R1;
+    next.R1 = [];
+    next.R11 = [...moved, "d/a/x.ts -> d/b/y.ts"];
+    expect(baselineGrowth(withoutR11(), next, new Set(["R11"]))).toEqual([expect.stringContaining("R1 has 0 entries, 2 on the base branch, in a change that also adds R11")]);
+  });
+
+  test("an empty new section does not stop other sections from shrinking", () => {
+    const next = fixture();
+    next.R1 = [];
+    expect(baselineGrowth(withoutR11(), next, new Set(["R11"]))).toEqual([]);
+  });
+
+  test("the rule ids are read from the text of rules.ts", () => {
+    const text = readFileSync(posix.join(import.meta.dir, "rules.ts"), "utf8");
+    expect([...ruleIdsIn(text)].sort()).toEqual(Object.keys(RULE_NAMES).sort());
+    const older = text.replace(/\n\s*R11: "[^"]*",/, "");
+    expect(ruleIdsIn(older).has("R11")).toBe(false);
+    expect(ruleIdsIn(older).has("R10")).toBe(true);
+    expect(ruleIdsIn("")).toEqual(new Set());
+  });
+});
+
+describe("baselineGrowth, an R4 kind new in this change", () => {
+  const withoutNetwork = (): Record<string, unknown> => {
+    const kinds: Partial<Baseline["R4"]> = { ...fixture().R4 };
+    delete kinds.network;
+    return { ...fixture(), R4: kinds };
+  };
+  const newKind = new Set(["R4.network"]);
+
+  test("a kind the base's code does not name may bring its first entries", () => {
+    const next = fixture();
+    next.R4.network = ["s/proxy.ts", "s/server.ts"];
+    expect(baselineGrowth(withoutNetwork(), next, new Set(), newKind)).toEqual([]);
+  });
+
+  test("the same first entries fail when the base's code already names the kind", () => {
+    const next = fixture();
+    next.R4.network = ["s/proxy.ts"];
+    expect(baselineGrowth(withoutNetwork(), next)).toEqual([expect.stringContaining("R4.network is new, with 1 entries")]);
+  });
+
+  test("once the kind is on the base, growth fails even for a kind marked new", () => {
+    const base = fixture();
+    base.R4.network = ["s/proxy.ts"];
+    const next = fixture();
+    next.R4.network = ["s/proxy.ts", "s/server.ts"];
+    expect(baselineGrowth(base, next, new Set(), newKind)).toEqual([expect.stringContaining("R4.network has 2 entries, 1 on the base branch")]);
+  });
+
+  test("a kind marked new excuses only its own key", () => {
+    const next = fixture();
+    next.R4.network = ["s/proxy.ts"];
+    next.R4.fs = [...next.R4.fs, "s/three.ts"];
+    expect(baselineGrowth(withoutNetwork(), next, new Set(), newKind)).toEqual([expect.stringContaining("R4.fs has 2 entries, 1 on the base branch")]);
+  });
+
+  test("a new kind's first entries fail beside a key of the same section that lost entries", () => {
+    const next = fixture();
+    next.R4.process = ["s/two.ts"];
+    next.R4.network = ["s/one.ts", "s/proxy.ts"];
+    expect(baselineGrowth(withoutNetwork(), next, new Set(), newKind)).toEqual([
+      expect.stringContaining("R4.process has 1 entries, 2 on the base branch, in a change that also adds R4.network"),
+    ]);
+  });
+
+  test("a new kind's first entries fail beside another section that lost entries", () => {
+    const next = fixture();
+    next.R1 = ["a.ts -> b/x.ts"];
+    next.R4.network = ["c.ts"];
+    expect(baselineGrowth(withoutNetwork(), next, new Set(), newKind)).toEqual([
+      expect.stringContaining("R1 has 1 entries, 2 on the base branch, in a change that also adds R4.network"),
+    ]);
+  });
+
+  test("an empty new kind does not stop other keys from shrinking", () => {
+    const next = fixture();
+    next.R4.process = [];
+    expect(baselineGrowth(withoutNetwork(), next, new Set(), newKind)).toEqual([]);
+  });
+
+  test("the kinds are read from the text of graph.ts", () => {
+    const text = readFileSync(posix.join(import.meta.dir, "graph.ts"), "utf8");
+    expect([...platformKindsIn(text)].sort()).toEqual([...PLATFORM_KINDS].sort());
+    const older = text.replace(', "network", "worker"]', "]");
+    expect(platformKindsIn(older).has("network")).toBe(false);
+    expect(platformKindsIn(older).has("bun")).toBe(true);
+    expect(platformKindsIn("")).toEqual(new Set());
+  });
+});

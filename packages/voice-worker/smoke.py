@@ -50,7 +50,7 @@ FRAME = 512
 DEFAULT_STT = "parakeet-tdt-0.6b-v3-uk"
 DEFAULT_TTS = {"uk": "holos-uk", "en": "kokoro-en", "ru": "qwen3-tts-ru"}
 
-# At most 8 phrases per test (Lior's listening budget).
+# At most 8 phrases per test (the owner's listening budget).
 PHRASES: list[tuple[str, str]] = [
     ("uk", "Привіт! Нагадай мені завтра о дев'ятій про зустріч."),
     ("uk", "Яка сьогодні погода в Києві?"),

@@ -2,7 +2,7 @@
 status: accepted
 date: 2026-06-13
 last-revised: 2026-12-08
-deciders: [lior]
+deciders: [owner]
 tags: [adr, memory, forget, transparency]
 ---
 
@@ -10,7 +10,7 @@ tags: [adr, memory, forget, transparency]
 
 ## Status
 
-`accepted` (Lior, 2026-06-13), implemented. Revised 2026-12-08 to the current state: the
+`accepted` (the owner, 2026-06-13), implemented. Revised 2026-12-08 to the current state: the
 per-message forget path and the "forget fact and its sources" escape were retired when the
 distiller became incremental with stable fact ids ([[0012-conversation-and-memory-model]] §3);
 thread-forget was added.

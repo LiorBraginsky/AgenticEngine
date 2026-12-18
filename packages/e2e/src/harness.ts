@@ -5,10 +5,10 @@
  * overlay frontend (a fresh `vite build`) in headless Chromium. Only the Tauri shell is stood in
  * for (tauri-shim.ts), and every app command the overlay sends it is recorded.
  *
- * No fixed ports are bound: the overlay hard-codes http://localhost:1420 (its origin) and
- * 127.0.0.1:7777 (the daemon), so the browser context routes both. Pages are served from the
- * build output, HTTP to :7777 is forwarded to the daemon's ephemeral port, and WebSockets to
- * :7777 are proxied there. So the suite runs next to a live Engine on the same Mac.
+ * No fixed ports are bound: the overlay's origin is http://localhost:1420 and it calls the daemon
+ * address from @agentic/contracts (DAEMON_HOST:DAEMON_PORT), so the browser context routes both.
+ * Pages are served from the build output, HTTP to the daemon address is forwarded to the daemon's
+ * ephemeral port, and WebSockets to it are proxied there. So the suite runs next to a live Engine.
  * The proxy sends the daemon's own auth token and the dev Origin (http://localhost:1420), the same
  * two things the real webview sends; the daemon's token and Origin gates are not changed.
  */
@@ -16,15 +16,16 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, existsSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { join, extname, resolve, normalize, sep } from "node:path";
 import { chromium, errors, type Browser, type BrowserContext, type Page, type WebSocketRoute } from "playwright-core";
+import { DAEMON_HOST, DAEMON_PORT } from "@agentic/contracts";
 import { tauriShim } from "./tauri-shim.js";
 
 export const REPO_ROOT = resolve(import.meta.dir, "../../..");
 const OVERLAY_DIR = join(REPO_ROOT, "apps/overlay");
-const DAEMON_ENTRY = join(REPO_ROOT, "packages/daemon/src/index.ts");
-/** The overlay's dev origin; allowlisted by the daemon (packages/daemon/src/origin.ts). */
+const DAEMON_ENTRY = join(REPO_ROOT, "apps/daemon/src/index.ts");
+/** The overlay's dev origin; allowlisted by the daemon (apps/daemon/src/origin.ts). */
 const PAGE_ORIGIN = "http://localhost:1420";
-/** Where the overlay thinks the daemon is (apps/overlay/src/daemon-auth.ts). */
-const OVERLAY_DAEMON = "127.0.0.1:7777";
+/** Where the overlay thinks the daemon is (the daemon address contract). */
+const OVERLAY_DAEMON = `${DAEMON_HOST}:${DAEMON_PORT}`;
 /** An obvious fake (CLAUDE.md: fixtures use sk-ant-test-…). Never reaches a network. */
 export const FAKE_ANTHROPIC_KEY = "sk-ant-test-e2e-not-a-real-key";
 
@@ -385,4 +386,31 @@ async function drain(stream: ReadableStream<Uint8Array>, onText: (s: string) => 
   try {
     for await (const chunk of stream) onText(dec.decode(chunk));
   } catch { /* stream already being read or closed */ }
+}
+
+/*
+ * Repo scripts of this package (e.g. arch/baseline-guard.ts) reach git, files and the process only
+ * through the helpers below, so no new file needs platform access. Commands are argument arrays.
+ */
+
+/** Runs a script's main with its command-line arguments and makes its result the exit code. */
+export function runScript(main: (argv: readonly string[]) => number): void {
+  process.exitCode = main(process.argv.slice(2));
+}
+
+/** A repo file's text in the working tree; `path` is repo-relative. */
+export function readRepoText(path: string): string {
+  return readFileSync(join(REPO_ROOT, path), "utf8");
+}
+
+function gitOut(args: readonly string[]): string {
+  const proc = Bun.spawnSync(["git", ...args], { cwd: REPO_ROOT, stdout: "pipe", stderr: "pipe" });
+  if (proc.exitCode !== 0) throw new Error(`git ${args.join(" ")} failed: ${proc.stderr.toString().trim()}`);
+  return proc.stdout.toString();
+}
+
+/** A repo file's text at a git ref, or null when the ref has no such file. Throws on any other git failure. */
+export function gitShowAt(ref: string, path: string): string | null {
+  if (gitOut(["ls-tree", "--name-only", "-z", ref, "--", path]) === "") return null;
+  return gitOut(["show", `${ref}:${path}`]);
 }

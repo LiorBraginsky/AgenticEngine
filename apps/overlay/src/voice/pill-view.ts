@@ -56,7 +56,7 @@ export function createPillView(host: HTMLElement, pref: PresencePref, onStop: ()
   const presenceHost = document.createElement("div");
   presenceHost.className = "vp-presence";
   const presence = mountPresence(presenceHost, pref);
-  // Voice-only shows no avatar and no stand-in (Lior 2026-12-10): the wave and dots lead.
+  // Voice-only shows no avatar and no stand-in (owner 2026-12-10): the wave and dots lead.
 
   const wave = document.createElement("span");
   wave.className = "vp-wave";

@@ -6,7 +6,6 @@
 export const NOTE_EVENTS = [
   "mic-opened",
   "mic-unavailable",
-  "voice-turned-on",
   "onboarding-done-talk",
   "onboarding-done-type",
   "onboarding-picks-not-saved",

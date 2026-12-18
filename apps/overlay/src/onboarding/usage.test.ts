@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
-import { boundHotkeys, choiceFromPayload, withVoiceOn, fixPalette, mainWayOf, parseUsage, persistUsage, swapHotkeys, withChoice, withMainWay } from "./usage.js";
+import { boundHotkeys, choiceFromPayload, withVoiceOn, fixPalette, mainWayOf, openMainWay, parseUsage, persistUsage, swapHotkeys, withChoice, withMainWay, writeEngineUsage } from "./usage.js";
+import type { SettingsApiDeps } from "../settings/api.js";
 import { DEFAULT_HOTKEYS, type EngineSettings } from "../settings/types.js";
 
 const base = {
@@ -88,16 +89,23 @@ test("swapHotkeys: the main shortcut moves to the other way; a bare key never op
   expect(fixPalette({ palette: "Alt+K", voice: "Alt+K" }).palette).toBe("Alt+Shift+Space");
 });
 
-test("withMainWay (Settings) swaps only on a real change, Talk turns voice on, and a round trip restores the keys", () => {
+test("withMainWay (Settings) swaps only on a real change, never switches voice, and a round trip restores the keys", () => {
   const kb = { ...base, usage: "keyboard" as const };
   expect(kb.voice.enabled).toBe(false);
   const talk = withMainWay(kb, "voice");
-  // Live test 2026-12-12: Talk with voice left off made the main shortcut dead.
-  expect(talk).toMatchObject({ usage: "voice", voice: { enabled: true }, hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" } });
+  // Voice on/off is its own setting: picking Talk here changes only the main way and its keys.
+  expect(talk).toEqual({ ...kb, usage: "voice", hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" } });
+  expect(talk.voice.enabled).toBe(false);
+  expect(talk.voice).toBe(kb.voice);
+  // Talk with voice already on: it stays on.
+  const kbOn = { ...kb, voice: { ...kb.voice, enabled: true } };
+  expect(withMainWay(kbOn, "voice").voice.enabled).toBe(true);
+  // Type never changes voice, whichever way it was.
   expect(withMainWay(kb, "keyboard").hotkeys).toEqual(kb.hotkeys);
   expect(withMainWay(kb, "keyboard").voice.enabled).toBe(false);
-  // Review: Talk then Type gives back exactly the keys that were there (PageUp included); voice stays on.
-  expect(withMainWay(talk, "keyboard")).toEqual({ ...kb, hotkeys: DEFAULT_HOTKEYS, voice: { ...kb.voice, enabled: true } });
+  expect(withMainWay(withMainWay(kbOn, "voice"), "keyboard").voice.enabled).toBe(true);
+  // Review: Talk then Type gives back exactly what was there (PageUp included); voice still off.
+  expect(withMainWay(talk, "keyboard")).toEqual({ ...kb, hotkeys: DEFAULT_HOTKEYS });
   // Review: a custom window key with PageUp voice: Talk and back gives PageUp back to voice.
   const custom = { ...base, usage: "keyboard" as const, hotkeys: { palette: "Alt+K", voice: "PageUp" } };
   expect(withMainWay(withMainWay(custom, "voice"), "keyboard").hotkeys).toEqual(custom.hotkeys);
@@ -107,6 +115,14 @@ test("withMainWay (Settings) swaps only on a real change, Talk turns voice on, a
   // Review: with Talk main, a bare voice key recorded later keeps Talk the main way.
   const talkPgUp = { ...talk, hotkeys: { palette: "Alt+Shift+Space", voice: "PageUp" } };
   expect(withMainWay(talkPgUp, "voice").hotkeys).toEqual(talkPgUp.hotkeys);
+});
+
+test("onboarding still turns voice on for Talk, though the Settings pick does not", () => {
+  const kb = { ...base, usage: "keyboard" as const };
+  expect(withChoice(kb, { usage: "voice" }).voice.enabled).toBe(true);
+  expect(withMainWay(kb, "voice").voice.enabled).toBe(false);
+  // Both give the same main way and keys; only onboarding sets voice up.
+  expect(withChoice(kb, { usage: "voice" })).toEqual({ ...withMainWay(kb, "voice"), voice: { ...kb.voice, enabled: true } });
 });
 
 test("persistUsage retries while the engine is not up, then applies the hotkeys once", async () => {
@@ -172,4 +188,53 @@ test("withVoiceOn changes only voice.enabled, and nothing when it is already on"
   const on = withVoiceOn(base);
   expect(on).toEqual({ ...base, voice: { ...base.voice, enabled: true } });
   expect(withVoiceOn(on)).toBe(on);
+});
+
+/** An Engine's /settings: GET answers what is stored; a PUT waits for `release` before it stores. */
+function slowEngine(start: EngineSettings) {
+  let stored = start;
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => { release = r; });
+  const methods: string[] = [];
+  const view = () => new Response(JSON.stringify({ settings: stored, status: {}, catalog: {} }), { status: 200 });
+  const api: SettingsApiDeps = {
+    baseUrl: "http://engine",
+    token: "t",
+    fetchFn: async (_u, init) => {
+      const method = init?.method ?? "GET";
+      methods.push(method);
+      if (method !== "PUT") return view();
+      await gate;
+      stored = JSON.parse(String(init?.body)) as EngineSettings;
+      return view();
+    },
+  };
+  return { api, methods, release, voiceOn: () => stored.voice.enabled };
+}
+
+test("onboarding's Talk: the pick stores voice on, and only then does the pill open", async () => {
+  const engine = slowEngine(base); // voice off, as on a fresh install
+  const stored = persistUsage(
+    { write: (c) => writeEngineUsage(engine.api, c), apply: () => {}, wait: () => Promise.resolve() },
+    { usage: "voice" },
+  );
+  const opened: boolean[] = [];
+  const opens = new Promise<void>((r) => {
+    openMainWay("voice", stored, { voice: () => { opened.push(engine.voiceOn()); r(); }, keyboard: () => { throw new Error("not Type"); } });
+  });
+  await Promise.resolve();
+  expect(opened).toEqual([]); // the write has not landed: no pill yet
+  engine.release();
+  await opens;
+  expect(opened).toEqual([true]); // the pill's start finds voice on
+  expect(engine.methods).toEqual(["GET", "PUT"]);
+});
+
+test("onboarding's Talk: a write that failed still opens the pill (it then says voice is off); Type opens at once", async () => {
+  const opened: string[] = [];
+  const open = { voice: () => opened.push("voice"), keyboard: () => opened.push("keyboard") };
+  openMainWay("keyboard", new Promise<never>(() => {}), open);
+  expect(opened).toEqual(["keyboard"]);
+  await new Promise<void>((r) => { openMainWay("voice", Promise.reject(new Error("refused")), { ...open, voice: () => { opened.push("voice"); r(); } }); });
+  expect(opened).toEqual(["keyboard", "voice"]);
 });

@@ -3,37 +3,12 @@
  * Every reply is parsed with zod (CLAUDE.md: what crosses a trust boundary is schema-parsed).
  * The token rides the Authorization header only, never a URL, never a log.
  */
-import { z } from "zod";
+import { createDaemonClient, type Sent } from "@agentic/daemon-client";
+import { RitualStartReply as StartReply, RitualsViewSchema, type RitualsView, type RitualView } from "@agentic/contracts";
 
-const Ritual = z.object({
-  id: z.string(),
-  name: z.string(),
-  purpose: z.string(),
-  times: z.array(z.string()),
-  days: z.array(z.number()),
-  enabled: z.boolean(),
-});
-const Run = z.object({ id: z.string(), ritualId: z.string(), scheduledFor: z.number(), ritualName: z.string() });
-const Commitment = z.object({
-  id: z.string(),
-  text: z.string(),
-  dueAt: z.number().nullable(),
-  status: z.enum(["open", "done", "dropped"]),
-  prepStatus: z.enum(["none", "queued", "running", "ready", "failed"]),
-  prepResult: z.string().nullable(),
-  prepSeen: z.boolean(),
-});
-export const RitualsViewSchema = z.object({
-  rituals: z.array(Ritual),
-  due: z.array(Run),
-  commitments: z.array(Commitment),
-  active: Run.nullable(),
-});
-export type RitualsView = z.infer<typeof RitualsViewSchema>;
-export type RitualView = z.infer<typeof Ritual>;
-export type CommitmentView = z.infer<typeof Commitment>;
-
-const StartReply = z.object({ ok: z.literal(true), opening: z.string().min(1).max(200) });
+// The wire schemas live in @agentic/contracts (ROUTE_IO).
+export { RitualsViewSchema } from "@agentic/contracts";
+export type { CommitmentView, RitualsView, RitualView } from "@agentic/contracts";
 
 export interface RitualsApiDeps {
   fetchFn: (url: string, init?: RequestInit) => Promise<Response>;
@@ -53,38 +28,40 @@ export interface RitualsApi {
 }
 
 export function createRitualsApi(deps: RitualsApiDeps): RitualsApi {
-  const headers = (): Record<string, string> => ({ authorization: `Bearer ${deps.token()}`, "content-type": "application/json" });
-  const post = async (path: string, body: unknown): Promise<Response> =>
-    deps.fetchFn(`${deps.baseUrl}${path}`, { method: "POST", headers: headers(), body: JSON.stringify(body) });
-  const ok = async (p: Promise<Response>): Promise<boolean> => {
+  // Lower-case `authorization`; every request carries a JSON content-type (the GET too); no timeout.
+  const client = createDaemonClient({ fetchFn: deps.fetchFn, baseUrl: deps.baseUrl, token: deps.token, authHeader: "authorization" });
+  /** True on a 2xx; false on any other status, a network error or a refused request. */
+  const ok = async (p: () => Promise<Sent>): Promise<boolean> => {
     try {
-      return (await p).ok;
+      const sent = await p();
+      return sent.kind === "response" && sent.ok;
     } catch {
       return false;
     }
   };
-  const seg = encodeURIComponent;
   return {
     async view() {
-      const res = await deps.fetchFn(`${deps.baseUrl}/rituals`, { headers: headers() });
-      if (!res.ok) throw new Error(`rituals: HTTP ${res.status}`);
-      return RitualsViewSchema.parse(await res.json());
+      // No answer: an Error (the fetch's own error object does not come through the client).
+      const sent = await client.send("rituals.view", undefined, { headers: { "content-type": "application/json" } });
+      if (sent.kind !== "response") throw new Error("rituals: unreachable");
+      if (!sent.ok) throw new Error(`rituals: HTTP ${sent.status}`);
+      return RitualsViewSchema.parse(await sent.response.json());
     },
     async start(runId, threadId) {
       try {
-        const res = await post(`/rituals/runs/${seg(runId)}/start`, { threadId });
-        if (!res.ok) return undefined;
-        const p = StartReply.safeParse(await res.json());
+        const sent = await client.send("rituals.run-start", { params: { id: runId }, body: { threadId } });
+        if (sent.kind !== "response" || !sent.ok) return undefined;
+        const p = StartReply.safeParse(await sent.response.json());
         return p.success ? p.data.opening : undefined;
       } catch {
         return undefined;
       }
     },
-    skip: (runId) => ok(post(`/rituals/runs/${seg(runId)}/skip`, {})),
-    setRitualEnabled: (id, enabled) => ok(post(`/rituals/${seg(id)}`, { enabled })),
-    deleteRitual: (id) => ok(post(`/rituals/${seg(id)}/delete`, {})),
-    setCommitment: (id, patch) => ok(post(`/commitments/${seg(id)}`, patch)),
-    deleteCommitment: (id) => ok(post(`/commitments/${seg(id)}/delete`, {})),
+    skip: (runId) => ok(() => client.send("rituals.run-skip", { params: { id: runId }, body: {} })),
+    setRitualEnabled: (id, enabled) => ok(() => client.send("rituals.update", { params: { id }, body: { enabled } })),
+    deleteRitual: (id) => ok(() => client.send("rituals.delete", { params: { id }, body: {} })),
+    setCommitment: (id, patch) => ok(() => client.send("commitments.update", { params: { id }, body: patch })),
+    deleteCommitment: (id) => ok(() => client.send("commitments.delete", { params: { id }, body: {} })),
   };
 }
 

@@ -21,7 +21,7 @@ import type { Subprocess } from "bun";
 
 const REPO = resolve(import.meta.dir, "../..");
 const ORIGIN = "tauri://localhost";
-const FIXTURE_SERVER = join(REPO, "packages/daemon/src/connectors/fixtures/stdio-fixture-server.ts");
+const FIXTURE_SERVER = join(REPO, "apps/daemon/domains/connectors/fixtures/stdio-fixture-server.ts");
 
 const argv = process.argv.slice(2);
 const daemonBin = argv.includes("--daemon") ? argv[argv.indexOf("--daemon") + 1] : undefined;
@@ -129,7 +129,7 @@ if (daemonBin) {
   const wasm = join(dirname(daemonBin), "ort-wasm");
   if (existsSync(wasm)) env["AGENTIC_ORT_WASM_DIR"] = wasm;
 }
-const cmd = daemonBin ? [daemonBin] : [process.execPath, join(REPO, "packages/daemon/src/index.ts")];
+const cmd = daemonBin ? [daemonBin] : [process.execPath, join(REPO, "apps/daemon/src/index.ts")];
 const logPath = join(dataDir, "daemon-smoke.log");
 const seededToken = seedToken(dataDir);
 const logFd = openSync(logPath, "a+", 0o600);

@@ -9,6 +9,8 @@
  * #33/#34 — those forbid changing window VISIBILITY; this never does).
  * Token discipline (ADR-0013): Bearer header ONLY — never logged, never in a URL/query.
  */
+import { pathOf } from "@agentic/contracts";
+import { createDaemonClient } from "@agentic/daemon-client";
 
 export type ShellState = "no-token" | "unreachable" | "unauthorized" | "connected";
 
@@ -20,10 +22,21 @@ export interface MemoryCheckResult {
 /** Minimal fetch shape — matches `(url, init) => fetch(url, init)` at the call site. */
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
+/** The threads path; the check URL is the daemon base followed by it. */
+const THREADS_PATH = pathOf("memory.threads");
+
+/** The number of threads in a 2xx threads reply; a `null` body throws (→ unreachable), as before. */
+function threadCount(body: unknown): number {
+  const threads = (body as { threads?: unknown }).threads;
+  return Array.isArray(threads) ? threads.length : 0;
+}
+
 /**
  * One honest liveness check. NEVER throws — every path (2xx/4xx/5xx/network-error/abort)
- * resolves to a terminal MemoryCheckResult. Uses an AbortController timeout so a stalled
- * TCP (accepts but never answers) still resolves instead of hanging.
+ * resolves to a terminal MemoryCheckResult. The daemon client's timer (`timeoutMs`) covers the
+ * fetch and the body read, so a stalled TCP (accepts but never answers) still resolves.
+ * The client base is `url` without its threads path; a `url` that does not end with that path is
+ * taken as the base itself (the request still goes out, to `url` + the threads path).
  */
 export async function runMemoryCheck(
   fetchFn: FetchLike,
@@ -31,24 +44,16 @@ export async function runMemoryCheck(
   token: string,
   timeoutMs = 2500,
 ): Promise<MemoryCheckResult> {
-  const ctrl = new AbortController();
-  const abortTimer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetchFn(url, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: ctrl.signal,
-    });
-    if (res.status === 401) return { state: "unauthorized" };
-    if (!res.ok) return { state: "unreachable", detail: `HTTP ${res.status}` };
-    const body = (await res.json()) as { threads?: unknown[] };
-    const n = Array.isArray(body.threads) ? body.threads.length : 0;
-    return { state: "connected", detail: `${n} thread${n === 1 ? "" : "s"}` };
-  } catch {
-    // Network error / connection refused / abort -> daemon down. Honest state, never throws.
-    return { state: "unreachable" };
-  } finally {
-    clearTimeout(abortTimer);
-  }
+  const baseUrl = url.endsWith(THREADS_PATH) ? url.slice(0, -THREADS_PATH.length) : url;
+  const client = createDaemonClient({ fetchFn: (u, init = {}) => fetchFn(u, init), baseUrl, token });
+  const read = async (res: Response): Promise<number> => (res.ok ? threadCount(await res.json()) : 0);
+  const sent = await client.send("memory.threads", undefined, { timeoutMs, read });
+  // Network error / connection refused / abort / unreadable body -> daemon down. Honest state, never throws.
+  if (sent.kind !== "response") return { state: "unreachable" };
+  if (sent.status === 401) return { state: "unauthorized" };
+  if (!sent.ok) return { state: "unreachable", detail: `HTTP ${sent.status}` };
+  const n = sent.value;
+  return { state: "connected", detail: `${n} thread${n === 1 ? "" : "s"}` };
 }
 
 export interface MemoryLivenessDeps {

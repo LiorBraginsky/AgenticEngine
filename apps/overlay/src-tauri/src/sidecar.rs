@@ -11,7 +11,7 @@
 //! - No sidecar next to our executable (`tauri dev`, plain `cargo run`): start nothing; the
 //!   developer runs the daemon by hand as before.
 //! - The daemon gets AGENTIC_PARENT_PID and exits by itself if the app dies without a clean
-//!   quit (packages/daemon/src/lifecycle.ts). On a clean quit we send SIGTERM, then kill after
+//!   quit (apps/daemon/src/lifecycle.ts). On a clean quit we send SIGTERM, then kill after
 //!   a grace period.
 //! - stdout/stderr go to `<dataDir>/logs/daemon.log` (the last five runs' logs are kept as
 //!   `daemon.log.1` … `.5`), so a failed start can be diagnosed.
@@ -26,10 +26,12 @@ use std::time::{Duration, Instant};
 
 use tauri::Manager;
 
+/// The daemon address contract (packages/contracts/src/daemon-address.ts), bound to it through
+/// packages/contracts/fixtures/daemon-address.json by a test on each side.
 pub const DAEMON_ADDR: &str = "127.0.0.1:7777";
 const SIDECAR_NAME: &str = "agentic-daemon";
 /// How long a clean quit waits for the daemon to stop before killing it. Longer than the
-/// daemon's own shutdown cap (SHUTDOWN_TIMEOUT_MS = 8 s in packages/daemon/src/lifecycle.ts),
+/// daemon's own shutdown cap (SHUTDOWN_TIMEOUT_MS = 8 s in apps/daemon/src/lifecycle.ts),
 /// so its ordered exit (finish a distill, close connector children) wins the race.
 const STOP_GRACE: Duration = Duration::from_secs(10);
 /// How long `read_auth_token` waits for a just-started daemon to mint the token.
@@ -139,7 +141,7 @@ impl RestartPolicy {
 }
 
 /// `<dataDir>`: AGENTIC_DATA_DIR, else `$HOME/.agentic-engine`.
-/// Mirrors `resolveDataDir()` in packages/daemon/src/index.ts.
+/// Mirrors `resolveDataDir()` in packages/kernel/src/platform/data-dir.ts.
 pub fn data_dir() -> Result<PathBuf, String> {
     data_dir_from(std::env::var("AGENTIC_DATA_DIR").ok(), std::env::var("HOME").ok())
 }
@@ -237,10 +239,9 @@ fn open_log(data_dir: &Path) -> std::io::Result<File> {
 }
 
 /// What the webview may ask the shell to note in the log (`note_event`): fixed names, no text.
-pub const EVENT_NAMES: [&str; 6] = [
+pub const EVENT_NAMES: [&str; 5] = [
     "mic-opened",
     "mic-unavailable",
-    "voice-turned-on",
     "onboarding-done-talk",
     "onboarding-done-type",
     "onboarding-picks-not-saved",
@@ -568,6 +569,17 @@ pub fn read_token(path: &Path, wait: Duration, keep_waiting: impl Fn() -> bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The daemon address contract (packages/contracts/src/daemon-address.ts) and this constant
+    /// both equal the shared fixture.
+    #[test]
+    fn daemon_addr_matches_the_contract_fixture() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../packages/contracts/fixtures/daemon-address.json")).unwrap();
+        let host = fixture["host"].as_str().unwrap();
+        let port = fixture["port"].as_u64().unwrap();
+        assert_eq!(DAEMON_ADDR, format!("{host}:{port}"));
+    }
 
     #[test]
     fn shell_lines_are_short_plain_and_tagged() {

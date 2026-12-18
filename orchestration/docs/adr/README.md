@@ -19,6 +19,7 @@ reused, so gaps in the sequence are expected.
 | [0021](0021-widgets-are-mcp-apps.md) | Widgets and integrations are MCP servers with MCP Apps | accepted, not built |
 | [0022](0022-proactivity-permission-ladder.md) | Proactivity via permission ladder; approval before side effects | accepted, not built |
 | [0023](0023-presence-layer.md) | Presence: preset characters, orb, or voice only | accepted, not built |
+| [0024](0024-layered-structure.md) | Layered structure: kernel door, domain order, one route table, contracts, one client | proposed |
 
-New ADRs start from [0000-template.md](0000-template.md). Product decisions are Lior's; an agent
-may draft an ADR as `proposed`, never mark it `accepted` itself.
+New ADRs copy the front matter and sections of the latest one. Product decisions are the owner's; an
+agent may draft an ADR as `proposed`, never mark it `accepted` itself.

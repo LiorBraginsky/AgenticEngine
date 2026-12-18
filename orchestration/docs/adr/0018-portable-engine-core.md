@@ -1,7 +1,7 @@
 ---
 status: accepted
 date: 2026-12-08
-deciders: [lior]
+deciders: [owner]
 supersedes: [0001, 0003, 0004]
 tags: [adr, architecture, runtime, portability]
 ---
@@ -10,7 +10,7 @@ tags: [adr, architecture, runtime, portability]
 
 ## Status
 
-`accepted` (Lior, 2026-12-07/08: "the Engine is a portable heart: Mac now, mobile and home
+`accepted` (the owner, 2026-12-07/08: "the Engine is a portable heart: Mac now, mobile and home
 assistants later"). Replaces ADR-0001 (session pattern), ADR-0003 (local daemon on
 localhost:7777 as *the* architecture) and ADR-0004 (TS + Bun + npm plugins).
 

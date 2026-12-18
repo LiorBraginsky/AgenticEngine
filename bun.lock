@@ -15,10 +15,35 @@
         "typescript-eslint": "^8.75.0",
       },
     },
+    "apps/daemon": {
+      "name": "@agentic/daemon",
+      "version": "0.0.0",
+      "dependencies": {
+        "@agentic/contracts": "workspace:*",
+        "@agentic/daemon-client": "workspace:*",
+        "@agentic/kernel": "workspace:*",
+        "@agentic/protocol": "workspace:*",
+        "@agentic/voice-wire": "workspace:*",
+        "@ai-sdk/anthropic": "4.0.119",
+        "@ai-sdk/google": "4.0.138",
+        "@ai-sdk/openai": "4.0.133",
+        "@ai-sdk/openai-compatible": "3.0.104",
+        "@lenml/tokenizers": "3.7.2",
+        "@modelcontextprotocol/client": "2.5.0",
+        "ai": "7.1.4",
+        "jose": "6.3.1",
+        "onnxruntime-web": "1.31.1",
+        "tinyld": "1.3.4",
+        "zod": "^3.23.0",
+        "zod4": "npm:zod@4.6.7",
+      },
+    },
     "apps/overlay": {
       "name": "@agentic/overlay",
       "version": "0.0.0",
       "dependencies": {
+        "@agentic/contracts": "workspace:*",
+        "@agentic/daemon-client": "workspace:*",
         "@agentic/protocol": "workspace:*",
         "@agentic/voice-wire": "workspace:*",
         "@modelcontextprotocol/client": "2.5.0",
@@ -33,51 +58,67 @@
         "vite": "^8.4.2",
       },
     },
-    "packages/daemon": {
-      "name": "@agentic/daemon",
+    "packages/contracts": {
+      "name": "@agentic/contracts",
       "version": "0.0.0",
       "dependencies": {
-        "@agentic/protocol": "workspace:*",
-        "@agentic/voice-wire": "workspace:*",
-        "@ai-sdk/anthropic": "4.0.119",
-        "@ai-sdk/google": "4.0.138",
-        "@ai-sdk/openai": "4.0.133",
-        "@ai-sdk/openai-compatible": "3.0.104",
-        "@lenml/tokenizers": "3.7.2",
-        "@modelcontextprotocol/client": "2.5.0",
-        "ai": "7.1.4",
-        "jose": "6.3.1",
-        "onnxruntime-web": "1.31.1",
-        "tinyld": "1.3.4",
-        "zod": "^3.23.0",
+        "zod": "4.6.7",
+      },
+    },
+    "packages/daemon-client": {
+      "name": "@agentic/daemon-client",
+      "version": "0.0.0",
+      "dependencies": {
+        "@agentic/contracts": "workspace:*",
       },
     },
     "packages/e2e": {
       "name": "@agentic/e2e",
       "version": "0.0.0",
+      "dependencies": {
+        "@agentic/contracts": "workspace:*",
+        "@agentic/daemon-client": "workspace:*",
+        "@agentic/kernel": "workspace:*",
+        "@agentic/protocol": "workspace:*",
+        "@agentic/voice-wire": "workspace:*",
+      },
       "devDependencies": {
         "playwright-core": "1.66.0",
+        "zod": "3.25.76",
+      },
+    },
+    "packages/kernel": {
+      "name": "@agentic/kernel",
+      "version": "0.0.0",
+      "dependencies": {
+        "@agentic/contracts": "workspace:*",
       },
     },
     "packages/protocol": {
       "name": "@agentic/protocol",
       "version": "0.0.0",
       "dependencies": {
-        "zod": "^3.23.0",
+        "zod": "4.6.7",
       },
     },
     "packages/voice-wire": {
       "name": "@agentic/voice-wire",
       "version": "0.0.0",
       "dependencies": {
-        "zod": "^3.23.0",
+        "zod": "4.6.7",
       },
     },
   },
   "packages": {
-    "@agentic/daemon": ["@agentic/daemon@workspace:packages/daemon"],
+    "@agentic/contracts": ["@agentic/contracts@workspace:packages/contracts"],
+
+    "@agentic/daemon": ["@agentic/daemon@workspace:apps/daemon"],
+
+    "@agentic/daemon-client": ["@agentic/daemon-client@workspace:packages/daemon-client"],
 
     "@agentic/e2e": ["@agentic/e2e@workspace:packages/e2e"],
+
+    "@agentic/kernel": ["@agentic/kernel@workspace:packages/kernel"],
 
     "@agentic/overlay": ["@agentic/overlay@workspace:apps/overlay"],
 
@@ -134,8 +175,6 @@
     "@modelcontextprotocol/client": ["@modelcontextprotocol/client@2.5.0", "", { "dependencies": { "@modelcontextprotocol/core": "2.5.0", "@opentelemetry/api": "~1.9.0", "cross-spawn": "^7.0.5", "eventsource": "^3.0.2", "eventsource-parser": "^3.0.8", "jose": "^6.1.3", "pkce-challenge": "^5.0.0", "zod": "^4.2.0" } }, "sha512-timRBD/kfCcYsLoo8IVonaNJmMx5HHBe74gpdCqShZwykkW9XyhUXbvO6M6Fq1KYrs3bOnJ8VKw36hji8lSscQ=="],
 
     "@modelcontextprotocol/core": ["@modelcontextprotocol/core@2.5.0", "", { "dependencies": { "zod": "^4.2.0" } }, "sha512-rnEcZtyZm/TLb0jmeeHpq4vRGFqUWjwx/6Jrlp3Bd41xAIDD6V27h8E+551bI6NjRIBybN74dUA5rWdKlKeD4A=="],
-
-    "@modelcontextprotocol/ext-apps": ["@modelcontextprotocol/ext-apps@2.0.4", "", { "dependencies": { "@standard-schema/spec": "^1.1.0" }, "peerDependencies": { "@modelcontextprotocol/client": "^2.0.0", "@modelcontextprotocol/core": "^2.0.0", "@modelcontextprotocol/server": "^2.0.0", "react": "^17.0.0 || ^18.0.0 || ^19.0.0", "react-dom": "^17.0.0 || ^18.0.0 || ^19.0.0", "zod": "^4.2.0" }, "optionalPeers": ["@modelcontextprotocol/server", "react", "react-dom"] }, "sha512-B+PcbuGiaf0e5I3uy4iO5tS3Abo+5w8JvZFzHMzQdq9yVwP836zJkw2+KCGOQ0r4TM1fuQi4JdnbuWjkS4aBvg=="],
 
     "@opentelemetry/api": ["@opentelemetry/api@1.9.1", "", {}, "sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q=="],
 
@@ -499,7 +538,17 @@
 
     "zod": ["zod@3.25.76", "", {}, "sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ=="],
 
+    "zod4": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
+
+    "@agentic/contracts/zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
+
+    "@agentic/overlay/@modelcontextprotocol/ext-apps": ["@modelcontextprotocol/ext-apps@2.0.4", "", { "dependencies": { "@standard-schema/spec": "^1.1.0" }, "peerDependencies": { "@modelcontextprotocol/client": "^2.0.0", "@modelcontextprotocol/core": "^2.0.0", "@modelcontextprotocol/server": "^2.0.0", "react": "^17.0.0 || ^18.0.0 || ^19.0.0", "react-dom": "^17.0.0 || ^18.0.0 || ^19.0.0", "zod": "^4.2.0" }, "optionalPeers": ["@modelcontextprotocol/server", "react", "react-dom"] }, "sha512-B+PcbuGiaf0e5I3uy4iO5tS3Abo+5w8JvZFzHMzQdq9yVwP836zJkw2+KCGOQ0r4TM1fuQi4JdnbuWjkS4aBvg=="],
+
     "@agentic/overlay/zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
+
+    "@agentic/protocol/zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
+
+    "@agentic/voice-wire/zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
 
     "@eslint-community/eslint-utils/eslint-visitor-keys": ["eslint-visitor-keys@3.4.3", "", {}, "sha512-wpc+LXeiyiisxPlEkUzU6svyS1frIO3Mgxj1fdy7Pm8Ygzguax2N3Fa/D/ag1WqbOprdI+uY6wMUl8/a2G+iag=="],
 

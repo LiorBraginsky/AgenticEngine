@@ -28,6 +28,7 @@ import { OFFLINE_TITLE, type StatusVariant } from "./widgets/status.js";
 const OFFLINE_CARD_MS = 12_000;
 import { createPalette } from "./palette/palette.js";
 import { mountVoice, type MountedVoice } from "./voice/mount.js"; // voice:
+import { engineVoiceOn } from "./voice/auto-enable.js";
 import { mountQuickVoice, type QuickVoice } from "./voice/quick-voice-mount.js";
 import { initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
 import { isContent, type RenderMode } from "./widgets/dismiss-policy.js";
@@ -40,7 +41,7 @@ import { createLevelDriver, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 import { EV_ONBOARDING_DONE, EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding.js";
-import { choiceFromPayload, enableEngineVoice, parseMainWay, EV_USAGE_CHOSEN, persistUsage, writeEngineUsage } from "./onboarding/usage.js";
+import { choiceFromPayload, openMainWay, parseMainWay, EV_USAGE_CHOSEN, persistUsage, writeEngineUsage } from "./onboarding/usage.js";
 import { createSerial, loadSettings, requestVoiceDownload } from "./settings/api.js";
 import { choiceDownloads } from "./onboarding/language.js";
 import { applyTheme, icon } from "./ui/ds.js";
@@ -206,7 +207,7 @@ const POP_TO_ROOT_MS = 90_000;
 
 // The Engine's settings hold the presence (GET/PUT /settings); localStorage is the fast
 // copy we paint from at boot. PresenceSync owns the ordering rules (engine-sync.ts).
-const settingsApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: "http://127.0.0.1:7777", token: authToken.trim() };
+const settingsApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: authToken.trim() };
 // Presence and usage both read-modify-write the whole settings object: one at a time.
 const settingsWrite = createSerial();
 const presenceSync = new PresenceSync({
@@ -231,11 +232,13 @@ const warnNotSaved = (): void => {
   console.warn("onboarding: main way, shortcuts and voice models were not saved");
   noteEvent(invoke, "onboarding-picks-not-saved");
 };
+/** The newest onboarding picks' write (persistUsage), settled once it is stored or given up. */
+let usageStored: Promise<unknown> = Promise.resolve();
 void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
   const choice = choiceFromPayload(event.payload);
   if (choice === undefined) return;
   const generation = ++usageGeneration;
-  void persistUsage(
+  usageStored = persistUsage(
     {
       // Checked when the queued write runs, not when it is queued.
       write: (c) =>
@@ -908,16 +911,9 @@ voiceRef.current = mountVoice({
   },
   onStateChange: (state, detail, active) => quickRef.current?.voiceState(state, detail, active),
   onCaption: (ev) => quickRef.current?.caption(ev),
-  // Voice used while off (mic button, Talk shortcut): on in the Engine, then the shell binds the
-  // Talk shortcut. Serialized with the other whole-settings writes of this window.
-  enableVoice: async () => {
-    const on = await settingsWrite(() => enableEngineVoice(settingsApi));
-    if (on) {
-      noteEvent(invoke, "voice-turned-on");
-      invoke("apply_hotkeys").catch(() => {/* an older shell: hotkeys apply at next start */});
-    }
-    return on;
-  },
+  // Every voice start (mic button, Alt+V, Talk shortcut): is voice on in the Engine? Off: the
+  // start says so and connects nothing; it never turns voice on (voice/auto-enable.ts).
+  voiceOn: () => engineVoiceOn(settingsApi),
 });
 // Appearance (pill place and style): the local copy is read each time the pill appears. The
 // Engine's copy wins at boot; the settings window announces every save. Latest wins: a reply
@@ -1065,14 +1061,13 @@ async function runCardAction(action: ProactiveAction): Promise<boolean> {
   return startRitual(action.runId);
 }
 // Onboarding ended with Start or Skip (live test 2026-12-12: it just closed): open the main way.
-// Talk brings the pill up and starts voice; if voice is not on yet (the pick is still being
-// stored, or was never made), the session turns it on itself (voice/auto-enable.ts).
+// Talk brings the pill up and starts voice once the picks are stored: picking Talk stores voice
+// on, and a start never turns it on by itself (usage.ts openMainWay, voice/auto-enable.ts).
 void listen<unknown>(EV_ONBOARDING_DONE, (event) => {
   const way = parseMainWay((event.payload as { way?: unknown } | null)?.way);
   if (way === undefined) return;
   noteEvent(invoke, way === "voice" ? "onboarding-done-talk" : "onboarding-done-type");
-  if (way === "voice") quickRef.current?.open();
-  else void openPaletteForCard();
+  openMainWay(way, usageStored, { voice: () => quickRef.current?.open(), keyboard: () => void openPaletteForCard() });
 });
 void listen<unknown>(EV_PROACTIVE_ACTION, (event) => {
   const p = event.payload as { req?: unknown; action?: unknown } | null;

@@ -3,8 +3,9 @@
  * window). Stored in the Engine's settings as `usage` ("voice" | "keyboard"; the old "both" is
  * still read, see mainWayOf). The main way locks nothing: the shell binds the palette hotkey
  * always and the voice hotkey whenever voice is on (hotkeys.rs plan). The main shortcut opens the
- * main way, so changing it swaps the two shortcuts (swapHotkeys). Picking Talk turns voice on;
- * so does using voice while it is off (voice/auto-enable.ts).
+ * main way, so changing it swaps the two shortcuts (swapHotkeys). Picking Talk in onboarding
+ * turns voice on (withChoice); in Settings it does not (withMainWay: voice on/off is its own
+ * setting). Starting voice while it is off never turns it on (voice/auto-enable.ts).
  *
  * Runtime state shared (gate 2): settings.usage, settings.hotkeys, settings.voice.enabled and
  * (languages step, language.ts) settings.voice.stt / voice.tts.languages in the daemon, the
@@ -47,7 +48,7 @@ function paletteCannotTake(acc: string): boolean {
  * The main way as stored: "voice" is Talk; "keyboard", the old "both" and a missing value are
  * Type (their keys are the Type layout). Never inferred from the keys.
  * Known limit: an install that picked the old "Voice only" kept the Type keys; it reads as Talk
- * until the main way is picked again (only Lior's test installs; decision log 2026-12-10).
+ * until the main way is picked again (only the owner's test installs; decision log 2026-12-10).
  */
 export function mainWayOf(usage: UsageMode | undefined): MainWay {
   return usage === "voice" ? "voice" : "keyboard";
@@ -63,7 +64,7 @@ export function boundHotkeys(voiceOn: boolean): HotkeyId[] {
 
 /**
  * Changing the main way swaps the two shortcuts, so the key that opened the old main way opens
- * the new one (Lior 2026-12-10). A voice key the window can't take (PageUp, F5) leaves the window
+ * the new one (owner 2026-12-10). A voice key the window can't take (PageUp, F5) leaves the window
  * SECONDARY_PALETTE; going back, SECONDARY_PALETTE gives voice its default (PageUp) again, so a
  * round trip with the defaults ends where it began. A custom bare voice key (F5) comes back as
  * PageUp: the swap stores nothing else.
@@ -103,22 +104,13 @@ export function withVoiceOn(s: EngineSettings): EngineSettings {
 }
 
 /**
- * Settings → Main way: the shortcuts follow the main way, and Talk turns voice on (live test
- * 2026-12-12: Talk with voice off left the main shortcut dead). Type leaves voice as it is.
+ * Settings → Main way: only the main way and the shortcuts that follow it change. Voice on/off is
+ * its own setting, so neither Talk nor Type switches it: Talk with voice off leaves the main
+ * shortcut dead, and the Shortcuts tab says so and offers "Turn voice on" (sections-shortcuts.ts).
  */
 export function withMainWay(s: EngineSettings, way: MainWay): EngineSettings {
   const stored = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
-  const next = { ...s, usage: way, hotkeys: shortcutsFor(stored, mainWayOf(s.usage), way) };
-  return way === "voice" ? withVoiceOn(next) : next;
-}
-
-/**
- * Turn voice on in the Engine (the mic button or the Talk shortcut was used while it was off).
- * True once the Engine has it on; the caller then lets the shell bind the Talk shortcut.
- */
-export async function enableEngineVoice(api: SettingsApiDeps): Promise<boolean> {
-  const saved = await updateSettings(api, ({ settings }) => (settings.voice.enabled ? null : withVoiceOn(settings)));
-  return saved.kind === "ok" || saved.kind === "unchanged";
+  return { ...s, usage: way, hotkeys: shortcutsFor(stored, mainWayOf(s.usage), way) };
 }
 
 /** What onboarding hands to main: only what the user actually touched. */
@@ -154,7 +146,8 @@ export function choiceFromPayload(p: unknown): UsageChoice | undefined {
 /**
  * The onboarding choice applied to the Engine's current settings (the same computation the
  * onboarding card shows): the main way's swap, then the recorded shortcuts. Talk turns voice on
- * (the user's first-run pick); Type leaves voice as it was, because the other way stays available.
+ * here, explicitly (the first-run pick also sets voice up; withMainWay, the Settings pick, does
+ * not); Type leaves voice as it was, because the other way stays available.
  * The languages step sets only the models picked there (withVoiceChoice), nothing else.
  */
 export function withChoice(s0: EngineSettings, c: UsageChoice): EngineSettings {
@@ -184,6 +177,17 @@ export async function writeEngineUsage(api: SettingsApiDeps, choice: UsageChoice
   if (saved.kind === "ok" || saved.kind === "unchanged") return "ok";
   // A conflict that outlasted the retries means other writers are busy right now: worth another go.
   return saved.kind === "unreachable" || saved.kind === "conflict" ? "unreachable" : "refused";
+}
+
+/**
+ * Onboarding ended: open the main way. Talk opens the pill only once the picks' write has
+ * settled (persistUsage): picking Talk stores voice on (withChoice), and a voice start never turns
+ * voice on by itself (voice/auto-enable.ts), so the first talk must find it stored. Stored or
+ * not, it opens: if voice is still off, the pill says so. Type opens at once.
+ */
+export function openMainWay(way: MainWay, picksStored: Promise<unknown>, open: Readonly<Record<MainWay, () => void>>): void {
+  if (way === "voice") void picksStored.then(open.voice, open.voice);
+  else open.keyboard();
 }
 
 export interface PersistUsageDeps {

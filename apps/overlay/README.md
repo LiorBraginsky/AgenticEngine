@@ -1,8 +1,7 @@
 # AgenticEngine Mac host (overlay)
 
 The Mac host for AgenticEngine (Tauri v2). Today: a global hotkey opens a text input panel; the
-Engine's answer renders in a widget window; the tray opens the Memory window. The target shape
-(voice, presence, MCP Apps widgets, settings) is in `orchestration/docs/architecture.md` §3.9.
+Engine's answer renders in a widget window; the tray opens the Memory window.
 
 ## Prerequisites
 
@@ -14,14 +13,14 @@ Engine's answer renders in a widget window; the tray opens the Memory window. Th
 
 Terminal A, the Engine:
 ```
-cd packages/daemon && bun run dev        # add LLM_PROVIDER=anthropic-api for real replies
+cd apps/daemon && bun run dev        # add LLM_PROVIDER=anthropic-api for real replies
 ```
 Terminal B, the host:
 ```
 cd apps/overlay && bun run tauri dev
 ```
 The Vite dev server is pinned to port **1420** (`vite.config.ts`, `strictPort: true`) because
-`http://localhost:1420` is in the Engine's Origin allowlist (`packages/daemon/src/origin.ts`);
+`http://localhost:1420` is in the Engine's Origin allowlist (`packages/kernel/src/http/origin.ts`);
 another port gets a 403 on the WebSocket upgrade. `predev` frees port 1420 if an old Vite process
 is still holding it.
 
@@ -33,7 +32,7 @@ bun run build:app
 ```
 The `.app` lands in `src-tauri/target/release/bundle/macos/`. It bundles the Engine as a sidecar
 (`Contents/MacOS/agentic-daemon`), starts it on launch and stops it on quit; see
-`src-tauri/src/sidecar.rs` and `orchestration/docs/dev-runbook.md` ("Build the Mac app").
+`src-tauri/src/sidecar.rs` and `RUNNING.md` ("Build the Mac app") at the repo root.
 A plain `bun run tauri build` still works and makes an `.app` without the Engine.
 
 ## macOS Accessibility permission (required for the global hotkey)
@@ -55,7 +54,7 @@ Re-grant after switching terminals or renaming the app.
 Two windows: `main` (input panel, owns the WebSocket) and `widget` (content-sized, always on top,
 no WebSocket). They talk through Tauri events, which are not part of the Engine protocol.
 
-## Origins
+## Origins (allowlist: `packages/kernel/src/http/origin.ts`)
 
 | Context | Origin | Allowed |
 |---|---|---|

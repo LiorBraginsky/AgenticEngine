@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * LIVE suite: the Engine as Lior uses it, on his Mac, with nothing faked but the microphone
+ * LIVE suite: the Engine as its owner uses it, on a real Mac, with nothing faked but the microphone
  * device. One command: `scripts/live-test.sh` (or `bun run test:live`). See packages/e2e/LIVE.md.
  *
  * What runs for real: the daemon (from source), the voice worker with the real models from the

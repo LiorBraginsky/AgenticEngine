@@ -8,11 +8,11 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TokenStore } from "../../daemon/src/memory/token-store.js";
+import { TokenStore } from "../../kernel/src/auth/token-store.js";
 import { loadTurns } from "../../../apps/overlay/src/settings/api.js";
 
 let dataDir: string;
-let daemon: ReturnType<typeof import("../../daemon/src/index.js").startDaemon>;
+let daemon: ReturnType<typeof import("../../../apps/daemon/src/index.js").startDaemon>;
 let token: string;
 let prevDataDir: string | undefined;
 
@@ -21,7 +21,7 @@ beforeAll(async () => {
   prevDataDir = process.env.AGENTIC_DATA_DIR;
   process.env.AGENTIC_DATA_DIR = dataDir;
   const env: Record<string, string | undefined> = { ...process.env, LLM_PROVIDER: "mock", EMBEDDING_PROVIDER: "none", AGENTIC_VOICE: "1", AGENTIC_VOICE_PREWARM: "0" };
-  const { startDaemon } = await import("../../daemon/src/index.js");
+  const { startDaemon } = await import("../../../apps/daemon/src/index.js");
   daemon = startDaemon(0, undefined, undefined, null, { env, keyStatus: () => "missing" });
   token = new TokenStore(dataDir).token();
 });

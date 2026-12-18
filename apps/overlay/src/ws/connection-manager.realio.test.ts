@@ -11,7 +11,7 @@
  *    TextPrimitive requires { primitive: "text", content: string }. So the scripted frame
  *    is: { type:"tool_call", session_id, call_id, payload:{ tool:"show_text", args:{ text:{
  *    primitive:"text", content:"..." } } } } — this passes parseEnvelope/Zod validation.
- *  - The daemon import uses the relative path ../../../../packages/daemon/src/index.js
+ *  - The daemon import uses the relative path ../../../../apps/daemon/src/index.js
  *    (verified correct: overlay has no @agentic/daemon workspace dep, only @agentic/protocol).
  *
  * WHY loopback for show_text: the mock daemon's mock-agent/mock-provider only ever emits
@@ -27,7 +27,7 @@ import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { ConnectionManager } from "./connection-manager.js";
 import type { WebSocketLike } from "./types.js";
-import { TokenStore } from "../../../../packages/daemon/src/memory/token-store.js";
+import { TokenStore } from "../../../../packages/kernel/src/auth/token-store.js";
 
 // ── Shared helper: adapt a real WebSocket to WebSocketLike ───────────────────
 // Passes the per-install token as Sec-WebSocket-Protocol (layer-1 gate, ADR-0003 p.5
@@ -73,7 +73,7 @@ function makeManagerWithOpenWait(urlOverride: string, token: string): { mgr: Con
 
 // ── Part A: picker round-trip over the REAL mock daemon ──────────────────────
 let dataDir: string;
-let daemon: ReturnType<typeof import("../../../../packages/daemon/src/index.js").startDaemon>;
+let daemon: ReturnType<typeof import("../../../daemon/src/index.js").startDaemon>;
 let DAEMON_PORT: number;
 let daemonToken: string;
 
@@ -81,7 +81,7 @@ beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "cm02-overlay-realio-"));
   process.env.AGENTIC_DATA_DIR = dataDir;
   process.env.LLM_PROVIDER = "mock";
-  const { startDaemon } = await import("../../../../packages/daemon/src/index.js");
+  const { startDaemon } = await import("../../../daemon/src/index.js");
   daemon = startDaemon(0);
   DAEMON_PORT = daemon.port!;
   // chunk-02 step-3: read the per-install token minted by the daemon at boot.
@@ -215,7 +215,7 @@ test("real-I/O (Fix 2): daemon killed+restarted → manager AUTO-reconnects → 
   process.env.LLM_PROVIDER = "mock";
 
   // startDaemon reads Bun.env.AGENTIC_DATA_DIR at call time (index.ts:39).
-  const { startDaemon } = await import("../../../../packages/daemon/src/index.js");
+  const { startDaemon } = await import("../../../daemon/src/index.js");
   let testDaemon = startDaemon(0);
   const PORT = testDaemon.port!;
   const url = `ws://127.0.0.1:${PORT}`;

@@ -2,15 +2,15 @@
  * The first-party approval card (ADR-0022 §5) through the overlay's REAL host: mountApp builds the
  * srcdoc (CSP meta first, no network) and the card's tools/call is pinned to connector "engine".
  * The card HTML and payload come from the daemon's own builder (producer → consumer). The card's
- * script itself runs in packages/daemon/src/connectors/approval-card.test.ts. happy-dom gives
+ * script itself runs in apps/daemon/domains/connectors/approval-card.test.ts. happy-dom gives
  * iframes no contentWindow, so a fake one is installed (as in app-host.test.ts).
  */
 import { afterEach, beforeEach, expect, spyOn, test, type Mock } from "bun:test";
 import type { AppPayload } from "@agentic/protocol";
 import { FIRST_PARTY_CONNECTOR_ID, mountApp, type MountedApp } from "./app-host.js";
-import { ENGINE_CONNECTOR_ID } from "../../../../packages/daemon/src/connectors/naming.js";
-import { APPROVAL_CARD_HTML, approvalCardApp } from "../../../../packages/daemon/src/connectors/approval-card.js";
-import { PendingApprovals } from "../../../../packages/daemon/src/connectors/approvals.js";
+import { ENGINE_CONNECTOR_ID } from "../../../daemon/domains/connectors/naming.js";
+import { APPROVAL_CARD_HTML, approvalCardApp } from "../../../daemon/domains/connectors/approval-card.js";
+import { PendingApprovals } from "../../../daemon/domains/connectors/approvals.js";
 
 type Rpc = { jsonrpc: "2.0"; id?: number; method?: string; params?: Record<string, unknown>; result?: unknown };
 

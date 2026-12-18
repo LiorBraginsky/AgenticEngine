@@ -65,6 +65,8 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   const historyView: FeedView = attachFeedView({
     scroller: els.history,
     feed,
+    // A state message (loading, locked, down) owns the view: a late load never paints over it.
+    canDraw: () => !historyCovered,
     ...(deps.now === undefined ? {} : { now: deps.now }),
     empty: () => {
       const p = document.createElement("p");
@@ -144,6 +146,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
 
   function open(section: SectionId): void {
     show(section);
+    els.back.focus(); // keyboard and screen-reader users land inside the section
     if (section === "history") {
       // Opens on the latest messages; what was loaded before shows at once, then a quiet re-fetch.
       if (feed.loaded() && !historyCovered) historyView.render("bottom");
@@ -153,9 +156,12 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     }
   }
 
+  /** Back home; the section row the user came from gets the focus back. */
   function home(): void {
+    const left = current;
     loadGen++;
     show("home");
+    if (left !== "home") els.home.querySelector<HTMLElement>(`[data-section="${left}"]`)?.focus();
   }
 
   function onLivenessState(state: ShellState): void {
@@ -182,6 +188,9 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
 
   function start(): void {
     renderHome(els.home, SECTIONS, open);
+    // The conversation scrolls by keyboard too (arrows, Page Up) once it has the focus.
+    els.history.tabIndex = 0;
+    els.history.setAttribute("aria-label", "Conversation history");
     els.back.addEventListener("click", home);
     (deps.keys ?? document).addEventListener("keydown", (e: Event) => {
       const k = e as KeyboardEvent;
@@ -189,9 +198,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
       // Esc in a fact's editor belongs to the editor, not the window.
       if (k.target instanceof HTMLElement && k.target.closest("textarea, input") !== null) return;
       k.preventDefault();
-      const left = current;
       home();
-      els.home.querySelector<HTMLElement>(`[data-section="${left}"]`)?.focus();
     });
     show("home");
   }

@@ -12,22 +12,14 @@
 import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import { createMemoryLiveness, type ShellState } from "./memory-liveness.js";
 import { createMemoryController } from "./memory/controller.js";
+import { renderBanner } from "./memory/banner.js";
 import { applyTheme } from "./ui/ds.js";
 import { getAppearance } from "./appearance/prefs.js";
 
 const THREADS_URL = `${DAEMON_HTTP_BASE}/memory/threads`;
 
-/** The banner speaks only when something is wrong; connected, it stays out of the way. */
-function renderBanner(state: ShellState): void {
-  const el = document.getElementById("conn-state");
-  if (el === null) return;
-  el.dataset.state = state;
-  el.hidden = state === "connected";
-  el.textContent =
-    state === "no-token"     ? "🔒 No auth token found — is the engine installed?" :
-    state === "unreachable"  ? "Daemon unreachable — is the engine running?" :
-    state === "unauthorized" ? "🔒 Token rejected — the engine did not accept this token." :
-    /* connected */            "Connected";
+function banner(state: ShellState): void {
+  renderBanner(document.getElementById("conn-state"), state);
 }
 
 function el(id: string): HTMLElement {
@@ -40,8 +32,8 @@ async function main(): Promise<void> {
   applyTheme(getAppearance(localStorage).theme);
   let token: string;
   try { token = await readAuthToken(); }
-  catch { renderBanner("no-token"); return; }
-  if (!token) { renderBanner("no-token"); return; }
+  catch { banner("no-token"); return; }
+  if (!token) { banner("no-token"); return; }
 
   // Built BEFORE the liveness poll so each poll result can be forwarded to it.
   const controller = createMemoryController({
@@ -53,7 +45,7 @@ async function main(): Promise<void> {
   // The SAME per-poll result drives the banner and the open section, so they never contradict.
   const liveness = createMemoryLiveness({
     fetchFn: (u, i) => fetch(u, i), url: THREADS_URL, token,
-    onState: (state) => { renderBanner(state); controller.onLivenessState(state); },
+    onState: (state) => { banner(state); controller.onLivenessState(state); },
     intervalMs: 3000, isHidden: () => document.hidden,
   });
   liveness.start();

@@ -30,13 +30,21 @@ interface Daemon {
   down: boolean;
   posts: { url: string; body: unknown }[];
   gets: string[];
+  /** The status the next POSTs answer with (204 when left out). */
+  postStatus?: number;
+  /** Hold the next GET answers until release() (to see what happens while a load is out). */
+  hold(): void;
+  release(): void;
   fetchFn: (url: string, init?: RequestInit) => Promise<Response>;
 }
 function fact(id: string, text: string, over: Partial<DistilledFactView> = {}): DistilledFactView {
   return { id, fact: text, provenance: "thread:6f1c2d3e-aaaa-bbbb-cccc-000000000001", scope: "global", expiry: null, confidence: 1, authored_by: "machine", ...over };
 }
 function daemon(messages = history(70, NOW), facts: DistilledFactView[] = [fact("F1", "Prefers tea"), fact("F2", "Lives in Kyiv")]): Daemon {
+  let held: (() => void)[] | undefined;
   const d: Daemon = {
+    hold() { held = []; },
+    release() { const q = held ?? []; held = undefined; for (const f of q) f(); },
     conv: fakeConversation(messages),
     facts,
     down: false,
@@ -48,15 +56,21 @@ function daemon(messages = history(70, NOW), facts: DistilledFactView[] = [fact(
       if (init?.method === "POST") {
         const body = JSON.parse(String(init.body)) as { fact_id?: string; replacement?: string };
         d.posts.push({ url: u.pathname, body });
+        if (d.postStatus !== undefined) return Promise.resolve(new Response(null, { status: d.postStatus }));
         if (u.pathname === "/memory/forget") d.facts = d.facts.filter((f) => f.id !== body.fact_id);
         if (u.pathname === "/memory/edit") d.facts = d.facts.map((f) => (f.id === body.fact_id ? { ...f, fact: body.replacement ?? "", authored_by: "human" } : f));
         return Promise.resolve(new Response(null, { status: 204 }));
       }
       d.gets.push(u.pathname + u.search);
-      const reply = u.pathname === "/memory/facts"
-        ? { facts: d.facts }
-        : d.conv.page(u.searchParams.get("before") ?? undefined, Number(u.searchParams.get("limit") ?? "30"));
-      return Promise.resolve(new Response(JSON.stringify(reply), { status: 200 }));
+      const answer = (): Response => {
+        const reply = u.pathname === "/memory/facts"
+          ? { facts: d.facts }
+          : d.conv.page(u.searchParams.get("before") ?? undefined, Number(u.searchParams.get("limit") ?? "30"));
+        return new Response(JSON.stringify(reply), { status: 200 });
+      };
+      if (held === undefined) return Promise.resolve(answer());
+      const queue = held;
+      return new Promise((resolve) => queue.push(() => resolve(answer())));
     },
   };
   return d;
@@ -256,4 +270,147 @@ test("shown again on Facts: re-fetched, but not while the user is editing a fact
   await settle();
   expect(d.gets.length).toBe(gets);
   expect(els.facts.querySelector("textarea")).not.toBeNull();
+});
+
+test("race: History's first load lands after the daemon went down: the down state stays", async () => {
+  const d = daemon();
+  const { c, els } = make(d);
+  c.onLivenessState("connected");
+  d.hold();
+  section(els, "history").click();
+  await settle();
+  c.onLivenessState("unreachable");
+  d.release();
+  await settle();
+  expect(els.history.textContent).toContain("Daemon unreachable");
+  expect(els.history.querySelector(".feed-row")).toBeNull();
+  // Back up: the conversation shows again.
+  c.onLivenessState("connected");
+  await settle();
+  expect(els.history.querySelectorAll(".feed-row")).toHaveLength(30);
+});
+
+test("race: a quiet History re-fetch with something new lands after a down transition: the down state stays", async () => {
+  const d = daemon();
+  const { c, els } = make(d);
+  c.onLivenessState("connected");
+  section(els, "history").click();
+  await settle();
+  d.conv.all.push({ id: "late", role: "assistant", content: "late answer", created_at: NOW + 1000 });
+  d.hold();
+  c.onShown();
+  await settle();
+  c.onLivenessState("unauthorized");
+  d.release();
+  await settle();
+  expect(els.history.textContent).toContain("Token rejected");
+  expect(els.history.querySelector(".feed-row")).toBeNull();
+});
+
+test("race: a Facts load that lands after the daemon went down does not paint over it", async () => {
+  const d = daemon();
+  const { c, els } = make(d);
+  c.onLivenessState("connected");
+  d.hold();
+  section(els, "facts").click();
+  await settle();
+  c.onLivenessState("unreachable");
+  d.release();
+  await settle();
+  expect(els.facts.textContent).toContain("Daemon unreachable");
+  expect(els.facts.querySelector(".fact-row")).toBeNull();
+});
+
+test("Facts: a down transition clears the list to the banner's state", async () => {
+  const d = daemon();
+  const { c, els } = make(d);
+  c.onLivenessState("connected");
+  section(els, "facts").click();
+  await settle();
+  expect(els.facts.querySelectorAll(".fact-row")).toHaveLength(2);
+  c.onLivenessState("unreachable");
+  expect(els.facts.textContent).toBe("Daemon unreachable — is the engine running?");
+  expect(els.facts.querySelector(".fact-row")).toBeNull();
+});
+
+test("Facts: an editor opened while a quiet re-fetch is out is not wiped when the answer lands", async () => {
+  const d = daemon();
+  const { c, els } = make(d);
+  section(els, "facts").click();
+  await settle();
+  d.hold();
+  c.onShown();
+  els.facts.querySelector<HTMLButtonElement>(".act-edit")!.click();
+  els.facts.querySelector("textarea")!.value = "half typed";
+  d.release();
+  await settle();
+  expect(els.facts.querySelector("textarea")?.value).toBe("half typed");
+});
+
+test("Facts writes: unauthorized locks (then recovers on 'connected'), bad_request is rejected, stale re-fetches", async () => {
+  const d = daemon();
+  const { c, els } = make(d);
+  c.onLivenessState("connected");
+  section(els, "facts").click();
+  await settle();
+  const forgetFirst = (): void => {
+    const b = els.facts.querySelector<HTMLButtonElement>(".act-forget")!;
+    b.click();
+    b.click();
+  };
+  d.postStatus = 401;
+  forgetFirst();
+  await settle();
+  expect(els.facts.textContent).toContain("Token rejected");
+  expect(els.facts.querySelector(".fact-row")).toBeNull();
+  d.postStatus = undefined;
+  c.onLivenessState("connected"); // unauthorized -> connected: recovers without a restart
+  await settle();
+  expect(els.facts.querySelectorAll(".fact-row")).toHaveLength(2);
+
+  d.postStatus = 400;
+  forgetFirst();
+  await settle();
+  expect(els.facts.textContent).toBe("Action rejected by the engine — please refresh and retry.");
+
+  c.home(); // open Facts again
+  section(els, "facts").click();
+  await settle();
+  d.postStatus = 404;
+  d.facts = d.facts.slice(1); // someone else removed F1 already
+  const gets = d.gets.length;
+  forgetFirst();
+  await settle();
+  expect(d.gets.length).toBe(gets + 1); // a re-fetch reconciles
+  expect([...els.facts.querySelectorAll(".fact-text")].map((e) => e.textContent)).toEqual(["Lives in Kyiv"]);
+});
+
+test("History: unauthorized, then connected: the conversation comes back", async () => {
+  const d = daemon();
+  const { c, els } = make(d);
+  c.onLivenessState("connected");
+  section(els, "history").click();
+  await settle();
+  c.onLivenessState("unauthorized");
+  expect(els.history.textContent).toContain("Token rejected");
+  c.onLivenessState("connected");
+  await settle();
+  expect(els.history.querySelectorAll(".feed-row")).toHaveLength(30);
+});
+
+test("keyboard: entering a section focuses Back; Back by click returns focus to the row; History scrolls by keyboard", async () => {
+  const d = daemon();
+  const { els } = make(d);
+  expect(els.history.tabIndex).toBe(0);
+  expect(els.history.getAttribute("aria-label")).toBe("Conversation history");
+  section(els, "facts").click();
+  await settle();
+  expect(document.activeElement).toBe(els.back);
+  els.back.click();
+  expect(document.activeElement).toBe(section(els, "facts"));
+  section(els, "history").click();
+  await settle();
+  expect(document.activeElement).toBe(els.back);
+  els.back.click();
+  expect(document.activeElement).toBe(section(els, "history"));
 });

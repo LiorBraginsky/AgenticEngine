@@ -42,12 +42,22 @@ body { overflow: hidden; }
 .mem-section:first-child { border-radius: var(--ds-radius-group) var(--ds-radius-group) 0 0; }
 .mem-section:last-child { border-radius: 0 0 var(--ds-radius-group) var(--ds-radius-group); }
 .mem-section:only-child { border-radius: var(--ds-radius-group); }
-.mem-section:hover, .mem-section:focus-visible { background: var(--ds-sel); outline: none; }
+.mem-section:hover { background: var(--ds-sel); }
+/* The focus ring (ds.css accent), drawn inside so the group's edges do not clip it. */
+.mem-section:focus-visible { background: var(--ds-sel); outline: 2px solid var(--ds-accent); outline-offset: -2px; }
 .mem-section-title { font-weight: 500; }
 .mem-chevron { display: flex; flex: none; color: var(--ds-text-3); transform: scaleX(-1); }
 
 /* ── History: the conversation, latest at the bottom ── */
 .mem-feed { display: flex; flex-direction: column; gap: var(--ds-space-4); padding-right: var(--ds-space-2); }
+/* The top row fades under the title instead of being cut by it; the inset keeps the first
+   message clear of the fade when scrolled to the top. Its own focus ring would clip: inset. */
+#mem-history {
+  padding-top: var(--ds-space-3);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, black var(--ds-space-3));
+  mask-image: linear-gradient(to bottom, transparent 0, black var(--ds-space-3));
+}
+#mem-history:focus-visible { outline-offset: -2px; }
 .mem-feed .turn { white-space: pre-wrap; overflow-wrap: anywhere; }
 .mem-feed .turn-user {
   max-width: 70%;

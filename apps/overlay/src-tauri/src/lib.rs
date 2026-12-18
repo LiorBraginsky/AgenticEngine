@@ -57,6 +57,23 @@ fn set_pill_mode(window: tauri::Window, state: tauri::State<'_, PillMode>, on: b
     Ok(())
 }
 
+/// voice: as the companion, the main window paints only an orb and its bubble, so it drops its
+/// glass and shadow; as the palette or the pill it has them again, as in tauri.conf.json.
+#[tauri::command]
+fn set_window_bare(window: tauri::Window, bare: bool) -> Result<(), String> {
+    use tauri::window::{Effect, EffectState, EffectsBuilder};
+    if window.label() != "main" {
+        return Err("not allowed".into());
+    }
+    let effects = if bare {
+        None
+    } else {
+        Some(EffectsBuilder::new().effect(Effect::Popover).state(EffectState::Active).radius(12.0).build())
+    };
+    window.set_effects(effects).map_err(|e| e.to_string())?;
+    window.set_shadow(!bare).map_err(|e| e.to_string())
+}
+
 /// The palette hotkey toggles: it hides a focused palette, and shows it otherwise. A pill is
 /// never "the palette", focused or not: the hotkey grows it into the palette (voice keeps going).
 fn palette_hotkey_hides(pill: bool, visible: bool, focused: bool) -> bool {
@@ -539,6 +556,7 @@ pub fn run() {
             restart_daemon,
             set_pill_mode,
             set_tray_status,
+            set_window_bare,
             sidecar::note_event,
             voice_muted
         ])

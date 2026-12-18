@@ -11,6 +11,7 @@
   font-family: var(--ui-font);
 }
 .presence-lg { --p-size: 76px; }
+.presence-xl { --p-size: 140px; }
 .presence[data-state="listening"] { --p-rgb: var(--state-listening); }
 .presence[data-state="thinking"]  { --p-rgb: var(--state-thinking); }
 .presence[data-state="working"]   { --p-rgb: var(--state-working); }

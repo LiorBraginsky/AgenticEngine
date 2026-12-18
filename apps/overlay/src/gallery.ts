@@ -2,6 +2,7 @@
  * Dev-only UI gallery (ui-gallery.html): renders one overlay state with fake data so the
  * look can be checked in a browser and screenshotted without Tauri or the daemon.
  *   ?view=panel&look=orb|voice-only&text=…&ask=1&answer=0&keys=ArrowDown,cmdk&theme=light|dark
+ *   ?view=companion&state=…&tucked=left|right&theme=light|dark
  *   ?view=pill&look=…&state=listening|hearing|thinking|speaking|loading|muted|error&detail=…&theme=light|dark
  *   ?view=ds&theme=light|dark|system   (redesign v1 tokens + base components)
  *   ?view=avatar&state=…&mood=…&level=0..1&sizes=140,76,32,22&theme=light|dark   (presence/avatar/gallery.ts)
@@ -22,6 +23,8 @@ import { mountApp } from "./apps/app-host.js";
 import { createPalette } from "./palette/palette.js";
 import type { CaptionEvent } from "./voice/captions.js";
 import { createPillView, WAVE_BARS } from "./voice/pill-view.js";
+import { createCompanionView } from "./voice/companion-view.js";
+import { companionSize } from "./voice/companion.js";
 import type { VoiceIndicatorState } from "./voice/voice-controller.js";
 import { mountDsGallery } from "./ui/ds-gallery.js";
 import { mountAvatarGallery } from "./presence/avatar/gallery.js";
@@ -105,6 +108,36 @@ if (params.get("view") === "ds") {
   if (presence !== undefined) {
     const now = Date.now();
     pill.presence.update(presenceView(reducePresence(initialPresence(now), { type: presence }, now), now));
+  }
+} else if (params.get("view") === "companion") {
+  // The companion as the main window shows it (companion.ts): the 140 px orb and its bubble.
+  // &state= as for the pill, &tucked=left|right, &theme=light|dark.
+  const t = params.get("theme");
+  applyTheme(t === "light" || t === "dark" ? t : "system");
+  const raw = params.get("state") ?? "listening";
+  const state = PILL_STATES.find((s) => s === raw) ?? "listening";
+  const frame = el("div", { class: "g-companion-frame" });
+  root.appendChild(frame);
+  const view = createCompanionView(frame, pref, {
+    onOrbClick: () => {},
+    onBubble: (shown) => { frame.style.height = `${companionSize(shown).height}px`; },
+  });
+  view.setState(state, params.get("detail") ?? undefined);
+  const script: Record<string, CaptionEvent[]> = {
+    hearing: [{ type: "partial", text: "what's on my plate this after…" }],
+    thinking: [{ type: "user", text: "What's on my plate this afternoon?" }, { type: "activity", text: "Using Calendar…" }],
+    speaking: [
+      { type: "user", text: "What's on my plate this afternoon?" },
+      { type: "engine", text: "Two things: the design review at 15:00 and Ana's PR, which has been waiting since yesterday." },
+    ],
+  };
+  for (const ev of script[state] ?? []) view.caption(ev);
+  const side = params.get("tucked");
+  if (side === "left" || side === "right") view.setTucked(side);
+  const presence = state === "speaking" ? "speak-start" : state === "thinking" ? "request-sent" : state === "muted" || state === "error" ? undefined : "listen-start";
+  if (presence !== undefined) {
+    const now = Date.now();
+    view.presence.update(presenceView(reducePresence(initialPresence(now), { type: presence }, now), now));
   }
 } else if (params.get("view") === "panel") {
   // The palette as main.ts builds it, with fake Engine replies.

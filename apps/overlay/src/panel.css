@@ -149,3 +149,64 @@ body {
   #voice-pill .vp-wave > span,
   #voice-pill .vp-line { transition: none; }
 }
+
+/* voice: the companion (src/voice/companion-view.ts). With an orb as the look, the Talk shortcut
+   turns this window into a bare 240 px wide one: a 140 px orb and, under it, a bubble with the
+   words of whoever is talking. Tucked, it sits half behind the screen edge, dimmed. The window has
+   no glass of its own then (set_window_bare in lib.rs): only the orb and the bubble are painted. */
+:root[data-layout="companion"] #palette-host { display: none; }
+#companion {
+  position: relative;
+  width: 240px;
+  height: 100%;
+  font-family: var(--ds-font);
+  user-select: none;
+  -webkit-user-select: none;
+}
+#companion[hidden] { display: none; }
+#companion .cp-orb {
+  position: absolute;
+  left: 50px;
+  top: 42px;
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  cursor: grab;
+  transition: opacity var(--ds-med) var(--ds-ease);
+}
+#companion .cp-orb .presence { --p-size: 140px; }
+#companion .cp-orb .presence-label { display: none; }
+#companion[data-tucked] .cp-orb { opacity: 0.55; cursor: pointer; }
+#companion[data-tucked]:hover .cp-orb { opacity: 0.85; }
+#companion .cp-bubble {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 196px;
+  box-sizing: border-box;
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-radius: var(--ds-radius-window);
+  background: var(--ds-glass);
+  border: 0.5px solid var(--ds-glass-line);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  color: var(--ds-text);
+  font-size: 13.5px;
+  line-height: 20px;
+  text-align: center;
+}
+/* A long phrase keeps its newest words in view: the text is bottom-aligned and cut at the top. */
+#companion .cp-clip {
+  max-height: 60px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+#companion .cp-bubble[hidden] { display: none; }
+#companion .cp-bubble[data-kind="user"] { color: var(--ds-text-2); }
+#companion .cp-bubble[data-kind="error"] { color: var(--ds-bad); }
+#companion .cp-words { display: block; flex: none; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) {
+  #companion .cp-orb { transition: none; }
+}

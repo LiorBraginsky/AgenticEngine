@@ -76,7 +76,7 @@ test("a spoken turn runs the whole chain in order: pill, mic, STT, brain, speech
   // The voice hotkey (lib.rs emits it to the main window): the pill, then the mic.
   await main.evaluate(() => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver("voice-hotkey", null));
   await waitFor("the voice socket to listen", () => rec.first("voice_state", 0, (s) => s.state === "listening"), 30_000);
-  expect(await main.evaluate(() => (globalThis as unknown as { document: { documentElement: { dataset: Record<string, string | undefined> } } }).document.documentElement.dataset["layout"])).toBe("pill");
+  expect(await main.evaluate(() => (globalThis as unknown as { document: { documentElement: { dataset: Record<string, string | undefined> } } }).document.documentElement.dataset["layout"])).toBe("companion"); // the look has an orb
   expect(await main.evaluate(() => (globalThis as unknown as { __e2eMic: { opened: number } }).__e2eMic.opened)).toBe(1);
   await e.shot(main, "voice-chain-pill-listening");
 

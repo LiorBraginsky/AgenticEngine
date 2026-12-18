@@ -1,6 +1,8 @@
 /**
- * Runs quick voice (quick-voice.ts) in the main window: the pill DOM, the window size/position,
- * and the two Tauri events. main.ts supplies the voice handle and the palette hooks.
+ * Runs quick voice in the main window: the window size/position, the Tauri events, and one of two
+ * surfaces. With an orb as the look it is the companion (companion.ts): a large orb with a bubble,
+ * which tucks behind the screen edge between conversations. With no avatar (voice only) it is the
+ * pill (quick-voice.ts). main.ts supplies the voice handle and the palette hooks.
  */
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -10,6 +12,17 @@ import type { PresencePref } from "../presence/prefs.js";
 import type { PresenceView } from "../presence/state.js";
 import type { MountedVoice } from "./mount.js";
 import { createPillView } from "./pill-view.js";
+import { createCompanionView } from "./companion-view.js";
+import {
+  companionOnScreen,
+  companionRect,
+  companionSize,
+  companionStep,
+  tuckedRect,
+  type CompanionEffect,
+  type CompanionInput,
+  type CompanionMode,
+} from "./companion.js";
 import { activeMonitor } from "../lifecycle/active-monitor.js";
 import { makeWindowDraggable } from "../lifecycle/drag-window.js";
 import {
@@ -24,7 +37,15 @@ import {
 } from "./quick-voice.js";
 import type { CaptionEvent } from "./captions.js";
 import type { PillPref } from "../appearance/prefs.js";
-import { customFromPoint, pillRect, pillSize as pillRectSize, widgetTopFor } from "./pill-place.js";
+import {
+  customFromPoint,
+  customFromPointFor,
+  pillRect,
+  pillSize as pillRectSize,
+  placeRect,
+  widgetTopFor,
+  widgetTopUnder,
+} from "./pill-place.js";
 import type { VoiceIndicatorState } from "./voice-controller.js";
 
 /** Must match the main window in tauri.conf.json. */
@@ -45,7 +66,7 @@ export interface QuickVoiceOptions {
 }
 
 export interface QuickVoice {
-  /** The pill (or its error moment) is on screen. */
+  /** The main window is a voice surface (the pill or the companion), not the palette. */
   readonly isPill: boolean;
   /** Feed every voice state change here (mountVoice's onStateChange). */
   voiceState(state: VoiceIndicatorState, detail: string | undefined, active: boolean): void;
@@ -60,21 +81,38 @@ export interface QuickVoice {
   replace(): void;
   /** Bring the pill up and start voice, like the Talk shortcut; nothing if it is already up. */
   open(): void;
+  /** The palette left the screen (Escape, a click elsewhere, its shortcut): a parked companion returns. */
+  paletteHidden(): void;
 }
 
 export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   // × (and Escape) end voice; during the error moment they close the pill at once.
   const endFromPill = (): void => {
     if (mode === "closing") step({ type: "closing-elapsed" });
+    else if (cmode === "closing") cstep({ type: "closing-elapsed" });
     else opts.voice()?.stop();
   };
+  let pref = opts.pref;
   const view = createPillView(document.body, opts.pref, endFromPill);
   const pill = view.el;
   pill.hidden = true;
   const presence = view.presence;
+  const companion = createCompanionView(document.body, opts.pref, {
+    onOrbClick: () => cstep({ type: "orb-click" }),
+    onBubble: (shown) => {
+      // The window makes room under the orb; its top-left stays, so the orb does not move.
+      queue(async () => {
+        if (cmode !== "shown" && cmode !== "closing") return;
+        const size = companionSize(shown);
+        await win.setSize(new LogicalSize(size.width, size.height));
+      });
+    },
+  });
+  companion.el.hidden = true;
 
   const win = getCurrentWindow();
   let mode: QuickVoiceMode = "off";
+  let cmode: CompanionMode = "off";
   // Bumped when the palette hotkey shows the window: a queued hide from before must not hide it.
   let summonGen = 0;
   let lingerTimer: ReturnType<typeof setTimeout> | undefined;
@@ -84,13 +122,125 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     chain = chain.then(job).catch(() => {/* best effort: a failed move must not block the next */});
   };
 
-  const setLayout = (pillOn: boolean): void => {
+  let layout: "palette" | "pill" | "companion" = "palette";
+  const setLayoutTo = (next: "palette" | "pill" | "companion"): void => {
     // Rust must know, so the palette hotkey expands a focused pill instead of hiding it (lib.rs).
-    void invoke("set_pill_mode", { on: pillOn }).catch(() => {/* older shell: best effort */});
-    pill.hidden = !pillOn;
-    if (pillOn) document.documentElement.dataset["layout"] = "pill";
-    else delete document.documentElement.dataset["layout"];
-    if (pillOn) presence.wake(); // a hidden orb would otherwise wait out its poll before drawing
+    void invoke("set_pill_mode", { on: next !== "palette" }).catch(() => {/* older shell: best effort */});
+    // The companion paints only its orb and bubble: the window drops its glass and shadow for it.
+    if ((next === "companion") !== (layout === "companion")) {
+      void invoke("set_window_bare", { bare: next === "companion" }).catch(() => {/* older shell: best effort */});
+    }
+    layout = next;
+    pill.hidden = next !== "pill";
+    companion.el.hidden = next !== "companion";
+    if (next === "palette") delete document.documentElement.dataset["layout"];
+    else document.documentElement.dataset["layout"] = next;
+    // A hidden orb would otherwise wait out its poll before drawing.
+    if (next === "pill") presence.wake();
+    if (next === "companion") companion.presence.wake();
+  };
+  const setLayout = (pillOn: boolean): void => setLayoutTo(pillOn ? "pill" : "palette");
+
+  // ── The companion (companion.ts) ──────────────────────────────────────────
+  // Where its window is when out (logical px), and the monitor it lives on until it is closed.
+  let cplaced = { x: 0, y: 0 };
+  let ctucked: { x: number; y: number } | null = null;
+  let home: Awaited<ReturnType<typeof currentMonitor>> = null;
+  const expandPalette = async (): Promise<void> => {
+    const m = await currentMonitor();
+    setLayoutTo("palette");
+    await win.setSize(new LogicalSize(PALETTE_WIDTH, PALETTE_HEIGHT));
+    if (m !== null) {
+      const p = centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT);
+      await win.setPosition(new LogicalPosition(Math.round(p.x), Math.round(p.y)));
+    }
+    opts.onExpanded();
+  };
+  const crun = (effect: CompanionEffect, from: CompanionMode): void => {
+    switch (effect) {
+      case "show":
+        if (lingerTimer !== undefined) clearTimeout(lingerTimer);
+        lingerTimer = undefined;
+        opts.onCollapsed();
+        // Keys must not go on into the hidden palette input.
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        queue(async () => {
+          // Summoned anew: the monitor the user works on (the pointer's). Coming back from the
+          // edge or from the palette: the place it had.
+          const fresh = from === "off" || home === null;
+          if (fresh) home = await activeMonitor();
+          const size = companionSize(companion.bubble);
+          if (fresh && home !== null) {
+            const r = companionRect(home, opts.pill(), companion.bubble);
+            cplaced = { x: r.x, y: r.y };
+          }
+          ctucked = null;
+          companion.setTucked(null);
+          setLayoutTo("companion");
+          await win.setSize(new LogicalSize(size.width, size.height));
+          if (home !== null) await win.setPosition(new LogicalPosition(cplaced.x, cplaced.y));
+          // show() orders the window front without activating the app, as for the pill.
+          await win.show();
+        });
+        return;
+      case "start-voice":
+        // After the orb is on screen: the mic opens in a visible window.
+        queue(async () => {
+          if (cmode !== "shown") return; // ended while it was being shown
+          const v = opts.voice();
+          v?.start();
+          // Nothing started (mute state not read yet, voice not mounted): it rests at the edge.
+          if (v?.active !== true) cstep({ type: "voice-ended", error: false });
+        });
+        return;
+      case "stop-voice":
+        opts.voice()?.stop();
+        return;
+      case "tuck":
+        if (lingerTimer !== undefined) clearTimeout(lingerTimer);
+        lingerTimer = undefined;
+        queue(async () => {
+          if (cmode !== "tucked") return; // summoned again before this ran
+          home ??= await currentMonitor();
+          if (home === null) return; // no monitor: it stays where it is, mic off
+          const r = tuckedRect(home, cplaced.x, cplaced.y);
+          ctucked = { x: r.x, y: r.y };
+          companion.setTucked(r.side);
+          setLayoutTo("companion");
+          await win.setSize(new LogicalSize(r.width, r.height));
+          await win.setPosition(new LogicalPosition(r.x, r.y));
+          await win.show(); // back from the palette, the window was hidden
+        });
+        return;
+      case "tuck-later":
+        lingerTimer = setTimeout(() => {
+          lingerTimer = undefined;
+          cstep({ type: "closing-elapsed" });
+        }, ERROR_LINGER_MS);
+        return;
+      case "untuck":
+        ctucked = null;
+        companion.setTucked(null);
+        return;
+      case "expand-palette":
+        if (lingerTimer !== undefined) clearTimeout(lingerTimer);
+        lingerTimer = undefined;
+        queue(expandPalette);
+        return;
+    }
+  };
+  function cstep(input: CompanionInput): void {
+    const from = cmode;
+    const next = companionStep(cmode, input);
+    cmode = next.mode;
+    for (const e of next.effects) crun(e, from);
+  }
+  /** The Talk shortcut: to the surface that is up, else to the one the look calls for. */
+  const hotkey = (): void => {
+    const voiceActive = opts.voice()?.active === true;
+    if (mode !== "off") step({ type: "hotkey", voiceActive });
+    else if (cmode !== "off" || pref.mode !== "voice-only") cstep({ type: "hotkey", voiceActive });
+    else step({ type: "hotkey", voiceActive });
   };
 
   const run = (effect: QuickVoiceEffect): void => {
@@ -206,16 +356,43 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     },
   });
 
+  // The companion is dragged the same way, by the orb or the bubble, to anywhere on screen. Dragging
+  // a tucked one out brings it back, and it listens again.
+  makeWindowDraggable(companion.el, {
+    position: () => Promise.resolve(companion.el.hidden ? null : { ...(ctucked ?? cplaced) }),
+    moveTo: (x, y) => {
+      if (companion.el.hidden) return;
+      void win.setPosition(new LogicalPosition(x, y)).catch(() => {/* best effort */});
+    },
+    moved: (x, y) => {
+      if (companion.el.hidden) return;
+      queue(async () => {
+        const m = (await currentMonitor()) ?? home;
+        if (m === null || companion.el.hidden) return; // no monitor: the place is not remembered
+        home = m;
+        const bare = companionSize(false);
+        const custom = customFromPointFor(m, bare, x, y);
+        // Snap back inside the screen now (the stored place is clamped), not only on the next show.
+        const r = placeRect(m, { ...opts.pill(), position: "custom", custom }, bare);
+        cplaced = { x: r.x, y: r.y };
+        await win.setPosition(new LogicalPosition(r.x, r.y));
+        cstep({ type: "dragged" });
+        opts.onDragged?.(custom);
+      });
+    },
+  });
+
   // A reloaded webview starts with no pill: make Rust agree (its flag outlives the page).
   setLayout(false);
-  void listen(EV_VOICE_HOTKEY, () => step({ type: "hotkey", voiceActive: opts.voice()?.active === true }));
+  void listen(EV_VOICE_HOTKEY, hotkey);
   void listen(EV_PANEL_SHOWN, () => {
     summonGen += 1;
     step({ type: "palette-summoned" });
+    cstep({ type: "palette-summoned" });
   });
   // Escape on a focused pill ends voice, like in the palette.
   window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && mode !== "off") {
+    if (e.key === "Escape" && (mode !== "off" || cmode === "shown" || cmode === "closing")) {
       e.preventDefault();
       endFromPill();
     }
@@ -223,24 +400,52 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
 
   return {
     get isPill() {
-      return mode !== "off";
+      return mode !== "off" || companionOnScreen(cmode);
     },
     voiceState(state, detail, active) {
       view.setState(state, detail);
-      if (!active) step({ type: "voice-ended", error: state === "error" });
+      companion.setState(state, detail);
+      if (!active) {
+        step({ type: "voice-ended", error: state === "error" });
+        cstep({ type: "voice-ended", error: state === "error" });
+      }
     },
-    presence: (view) => presence.update(view),
-    setPref: (p) => presence.setPref(p),
-    caption: (ev) => view.caption(ev),
+    presence: (view) => {
+      presence.update(view);
+      companion.presence.update(view);
+    },
+    setPref: (p) => {
+      pref = p;
+      presence.setPref(p);
+      companion.presence.setPref(p);
+    },
+    caption: (ev) => {
+      view.caption(ev);
+      companion.caption(ev);
+    },
     setLevel: (v) => {
       presence.setLevel(v);
       view.setLevel(v);
+      companion.presence.setLevel(v);
     },
     open() {
-      if (mode !== "pill") step({ type: "hotkey", voiceActive: opts.voice()?.active === true });
+      if (mode !== "pill" && cmode !== "shown") hotkey();
+    },
+    paletteHidden() {
+      cstep({ type: "palette-hidden" });
     },
     replace() {
       queue(async () => {
+        if (cmode === "shown" || cmode === "closing") {
+          // Appearance moved the voice surface: the companion goes to the new place too.
+          const m = (await currentMonitor()) ?? home;
+          if (m === null) return;
+          home = m;
+          const r = companionRect(m, opts.pill(), companion.bubble);
+          cplaced = { x: r.x, y: r.y };
+          await win.setPosition(new LogicalPosition(r.x, r.y));
+          return;
+        }
         if (pill.hidden) return;
         // On the monitor the pill is on now, not the pointer's (which is over Settings).
         const m = await currentMonitor();
@@ -254,6 +459,10 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
       });
     },
     async widgetTop() {
+      if (cmode === "shown" || cmode === "closing") {
+        const size = companionSize(companion.bubble);
+        return home === null ? undefined : widgetTopUnder(home, { ...cplaced, ...size });
+      }
       if (mode === "off") return undefined;
       const m = await currentMonitor();
       return m === null ? undefined : widgetTopFor(m, opts.pill());

@@ -154,7 +154,7 @@ async function runProfile(name: string): Promise<{ stt: string; tts: Record<Lang
       return { stt, tts, captured, skipped: true };
     }
     check("voice", "voice starts and listens", true, `${((Date.now() - t0) / 1000).toFixed(1)} s from hotkey (states: ${rec.states().join(" → ")})`);
-    check("voice", "the pill is shown", (await main.evaluate(() => (globalThis as unknown as { document: { documentElement: { dataset: Record<string, string | undefined> } } }).document.documentElement.dataset["layout"])) === "pill");
+    check("voice", "the voice surface is shown", ["pill", "companion"].includes((await main.evaluate(() => (globalThis as unknown as { document: { documentElement: { dataset: Record<string, string | undefined> } } }).document.documentElement.dataset["layout"])) ?? ""));
     await e.shot(main, `${name}-pill-listening`);
 
     for (const lang of LANGS) {

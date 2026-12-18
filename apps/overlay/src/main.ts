@@ -203,6 +203,7 @@ void listen("panel-hidden", () => {
   // a voice session ends with it.
   if (voiceRef.current?.active === true) voiceRef.current.stop(); // keeps a standing error label
   markPaletteHidden();
+  quickRef.current?.paletteHidden();
 });
 /** Like Raycast's "pop to root": after this long hidden, the palette reopens on the command list. */
 const POP_TO_ROOT_MS = 90_000;
@@ -283,6 +284,7 @@ async function hidePanel(): Promise<void> {
   if (voiceRef.current?.active === true) return; // voice:
   markPaletteHidden();
   await invoke("hide_panel");
+  quickRef.current?.paletteHidden();
 }
 
 // ── Widget window (top-right zone, ADR-0006) ───────────────────────────────

@@ -121,7 +121,7 @@ async function until(what: string, ok: () => boolean): Promise<void> {
   throw new Error(`${what}: not reached`);
 }
 
-function mount(on: EngineVoice) {
+function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb") {
   const button = document.createElement("button");
   button.title = "Voice (Alt+V)"; // as main.ts names it
   button.setAttribute("aria-label", "Voice");
@@ -144,14 +144,18 @@ function mount(on: EngineVoice) {
   });
   ref.quick = mountQuickVoice({
     voice: () => voice,
-    pref: { mode: "orb", character: "ember" },
+    pref: { mode: look, character: "ember" },
     onCollapsed: () => {},
     onExpanded: () => {},
     pill: () => ({ position: "top-right", custom: null, style: "captions" }),
   });
   const quick = ref.quick;
   const pillText = (): string | null | undefined => document.querySelector<HTMLElement>("#voice-pill .vp-status")?.textContent;
-  return { button, label, voice, quick, pillText, st };
+  const bubbleText = (): string | null | undefined => {
+    const b = document.querySelector<HTMLElement>("#companion .cp-bubble");
+    return b === null || b.hidden ? undefined : b.textContent;
+  };
+  return { button, label, voice, quick, pillText, bubbleText, st };
 }
 
 /**
@@ -186,8 +190,24 @@ test("voice off: the palette's voice command (Claude Code) shows that voice is o
   expect(sockets).toEqual([]);
 });
 
-test("voice off: the Talk shortcut brings the pill up, which says voice is off, then closes like an error", async () => {
+test("voice off, look with an orb: the Talk shortcut brings the companion up, which says voice is off and opens nothing", async () => {
   const m = mount(false);
+  await muteRead();
+  deliver(EV_VOICE_HOTKEY);
+  await until("the bubble says voice is off", () => m.bubbleText() === "Voice is off: turn it on in Settings");
+  expect(document.documentElement.dataset["layout"]).toBe("companion");
+  expect(m.quick.isPill).toBe(true); // closing: the error stays a moment, then the orb tucks away
+  expect(m.voice.active).toBe(false);
+  expect(settingsCalls).toEqual([READ]);
+  expect(sockets).toEqual([]);
+  // The palette hotkey ends that moment at once (and its timer with it): the window is the palette.
+  deliver(EV_PANEL_SHOWN);
+  await until("the palette", () => !m.quick.isPill && document.documentElement.dataset["layout"] === undefined);
+  expect(sockets).toEqual([]);
+});
+
+test("voice off: the Talk shortcut brings the pill up, which says voice is off, then closes like an error", async () => {
+  const m = mount(false, "voice-only");
   await muteRead();
   deliver(EV_VOICE_HOTKEY);
   await until("the pill says voice is off", () => m.pillText() === "Voice is off: turn it on in Settings");

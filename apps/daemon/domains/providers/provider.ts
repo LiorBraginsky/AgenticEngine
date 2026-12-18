@@ -1,4 +1,4 @@
-import type { SessionMessage } from "../memory/index.js";
+import type { SessionMessage, TurnAction, TurnActionOutcome } from "../memory/index.js";
 import type { Envelope } from "@agentic/protocol";
 
 export type ReplyTextEvent =
@@ -11,7 +11,7 @@ export type ReplyTextEvent =
   /** The reply is complete (or failed): no more events for this id. */
   | { type: "done" };
 
-export type { SessionMessage };
+export type { SessionMessage, TurnAction, TurnActionOutcome };
 
 /**
  * The per-turn memory-action-tool slice (2c chunk-02, ADR-0016 decision 3):

@@ -14,7 +14,7 @@ export { IdleConsolidator, memoryIdleMsFromEnv } from "./idle-consolidation.js";
 export { MEMORY_ACTIONS_MAX_PER_TURN, MEMORY_SEARCH_MAX_PER_TURN, MemoryActionPort } from "./memory-action-port.js";
 export type { MemoryActionResult, MemoryActionTurnContext, MemorySearchRanker } from "./memory-action-port.js";
 export { REMEMBERED_LABEL } from "./memory-provider.js";
-export type { FactOp, MemoryProvider, SessionMessage } from "./memory-provider.js";
+export type { FactOp, MemoryProvider, SessionMessage, TurnAction, TurnActionOutcome } from "./memory-provider.js";
 export { buildMemoryProvider } from "./memory-provider-selector.js";
 export { normalizeFactText } from "./normalize-fact-text.js";
 export { DumbTailProvider } from "./providers/dumb-tail-provider.js";

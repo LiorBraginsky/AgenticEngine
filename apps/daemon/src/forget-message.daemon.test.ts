@@ -65,6 +65,23 @@ function read<T>(sql: string, ...args: (string | number)[]): T[] {
 }
 const contentOf = (id: string): string | undefined => read<{ content: string }>("SELECT content FROM messages WHERE id = ?", id)[0]?.content;
 const mirror = (threadId: string): string => readFileSync(join(dataDir, "threads", `${threadId}.jsonl`), "utf8");
+/** Mirror fields the store mints (random UUIDs, epoch ms, counters): never message text. */
+const MINTED = new Set(["id", "thread_id", "target_message_id", "session_id", "created_at", "turn_index"]);
+/** A mirror without its minted fields, so a digit needle cannot match an id or a timestamp by chance. */
+const mirrorWords = (threadId: string): string =>
+  mirror(threadId)
+    .split("\n")
+    .map((line) => {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(line);
+      } catch {
+        return line; // unparseable: searched whole
+      }
+      if (typeof parsed !== "object" || parsed === null) return line;
+      return JSON.stringify(Object.fromEntries(Object.entries(parsed).filter(([k]) => !MINTED.has(k))));
+    })
+    .join("\n");
 /** Every place a message's text can live: its row, its correction, the FTS index, the mirror files. */
 function traces(text: string): number {
   const like = `%${text}%`;
@@ -76,7 +93,7 @@ function traces(text: string): number {
   )[0]!.n;
   const files = read<{ thread_id: string }>("SELECT thread_id FROM threads").filter((t) => {
     try {
-      return mirror(t.thread_id).includes(text);
+      return mirrorWords(t.thread_id).includes(text);
     } catch {
       return false;
     }
@@ -249,6 +266,10 @@ test("a message of the LIVE conversation can be forgotten while its socket is op
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ erased: 1 });
     expect(traces("4417")).toBe(0);
+    // The forget line names the message by its minted id; an id that holds the needle is not a trace.
+    const live = read<{ thread_id: string }>("SELECT thread_id FROM messages WHERE id = ?", target!.id)[0]!.thread_id;
+    expect(mirror(live)).toContain(`"target_message_id":"${target!.id}"`);
+    expect(traces(target!.id)).toBe(0);
 
     await turn(ws, "what is my locker code?");
     const prior = priors[priors.length - 1];

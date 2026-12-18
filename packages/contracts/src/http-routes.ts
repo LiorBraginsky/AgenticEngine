@@ -74,6 +74,7 @@ export const HTTP_ROUTES = [
   { id: "memory.forget", surface: "memory", method: "POST", path: "/memory/forget", auth: "token" },
   { id: "memory.edit", surface: "memory", method: "POST", path: "/memory/edit", auth: "token" },
   { id: "memory.conversation", surface: "memory", method: "GET", path: "/memory/conversation", auth: "token" },
+  { id: "memory.facts", surface: "memory", method: "GET", path: "/memory/facts", auth: "token" },
 
   { id: "rituals.view", surface: "rituals", method: "GET", path: "/rituals", auth: "token" },
   { id: "rituals.create", surface: "rituals", method: "POST", path: "/rituals", auth: "token" },
@@ -173,7 +174,7 @@ const SURFACE_POLICIES = {
     cors: true,
     preflight: { methods: "GET, POST, OPTIONS", headers: CORS_HEADERS },
     refusals: { host: FORBIDDEN_HOST, origin: FORBIDDEN_ORIGIN, token: UNAUTHORIZED },
-    refusalLog: { line: "[memory-http] read rejected:", detail: "path", routes: ["memory.threads", "memory.thread", "memory.conversation"] },
+    refusalLog: { line: "[memory-http] read rejected:", detail: "path", routes: ["memory.threads", "memory.thread", "memory.conversation", "memory.facts"] },
     quirks: {},
   },
   rituals: {

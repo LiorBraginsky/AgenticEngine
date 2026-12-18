@@ -25,7 +25,7 @@ import { ScriptedModel } from "../safety-net/scripted-model.js";
 /** The routes anyone may call without the token: the OAuth callback (a browser redirect carries none). */
 const PUBLIC_ROUTES: readonly RouteId[] = ["connectors.oauth-callback"];
 /** How many HTTP routes the table has behind the token. */
-const TOKEN_ROUTE_COUNT = 38;
+const TOKEN_ROUTE_COUNT = 39;
 
 /** The body of a 401 from the token gate, per surface. */
 const TOKEN_REFUSAL: Record<string, string> = {

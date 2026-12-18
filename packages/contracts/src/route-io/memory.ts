@@ -2,7 +2,7 @@
  * What the memory routes take and answer (client side): the wire shapes the memory window
  * fetches (daemon hatch.ts / store.ts keep their own declarations). The overlay casts these
  * replies without a check today, so ROUTE_IO gives them `z.unknown()` and the types carry the
- * shape. The conversation feed is the exception: its query and reply are real schemas.
+ * shape. The conversation feed and the facts read are the exception: real schemas.
  */
 import { z } from "zod";
 
@@ -13,15 +13,17 @@ export interface ThreadSummary {
   status?: string; // "active" | "dismissed" — present iff Step 1 landed; optional by design
 }
 export interface ThreadMessage { id: string; role: string; content: string } // content may be "[forgotten]"
-export interface DistilledFactView {
-  id: string;
-  fact: string;
-  provenance: string; // "thread:<uuid>" | "<msgId>,<msgId>" | legacy
-  scope: string;      // "thread-local" | "cross-thread" | "global"
-  expiry: number | null;
-  confidence: number;
-  authored_by: string;
-}
+/** One fact as the memory views show it (GET /memory/facts, and `distilledFacts` of a thread view). */
+export const DistilledFactView = z.object({
+  id: z.string().min(1),
+  fact: z.string(),
+  provenance: z.string(), // "thread:<uuid>" | "<msgId>,<msgId>" | legacy
+  scope: z.string(),      // "thread-local" | "cross-thread" | "global"
+  expiry: z.number().nullable(),
+  confidence: z.number(),
+  authored_by: z.string(),
+});
+export type DistilledFactView = z.infer<typeof DistilledFactView>;
 export interface DistillationEventView {
   facts_produced: number;
   trigger: string;
@@ -96,6 +98,12 @@ export const ConversationReply = z.object({
   next_before: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).nullable(),
 });
 export type ConversationReply = z.infer<typeof ConversationReply>;
+
+/** The most facts a memory view returns (a safety bound, not paging). */
+export const MEMORY_FACTS_CAP = 1000;
+/** GET /memory/facts reply: the same facts, fields and order as `distilledFacts` of a thread view. */
+export const FactsReply = z.object({ facts: z.array(DistilledFactView).max(MEMORY_FACTS_CAP) });
+export type FactsReply = z.infer<typeof FactsReply>;
 
 /** The memory window's client timeout. */
 export const MEMORY_TIMEOUT_MS = 4000;

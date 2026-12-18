@@ -5,11 +5,15 @@
  * - loadLatest(): the newest page. It joins what is loaded when the two overlap (by message id);
  *   with a gap between them it replaces it. Calls while one runs coalesce into one more run.
  * - loadOlder(): the page before the oldest loaded message; one at a time; nothing at the end.
- * - appendLive(): a turn on screen now (prompt, answer). A live row is dropped when a loaded
- *   page holds the stored copy: same role, same text, stored at most LIVE_MATCH_MS before the
- *   live row (the daemon stores a turn just before it sends the answer). Each stored message
- *   stands for at most one live row. A live row with no stored copy (a failed turn) stays.
- * - At most `maxMessages` rows: the oldest are dropped at a page boundary, so they load again.
+ * - appendLive(): a turn on screen now (prompt, answer). It remembers which stored messages were
+ *   loaded when it was shown. A live row gives way to a stored message that was not loaded then,
+ *   came with a newer page (not an older one), has the same role and the same text. Each stored
+ *   message stands for at most one live row, for good. A live row with no stored copy (a failed
+ *   turn) stays. No time window.
+ * - Order is the daemon's: each page keeps its own order; an older page goes in front, a newer
+ *   one after. Timestamps never re-sort stored messages (a turn's two messages share a ms).
+ * - trim(): at most `maxMessages` rows, the oldest dropped at a page boundary so they load
+ *   again. Loads never trim on their own: the view trims only while the latest is in view.
  *
  * DOM-free. Message text is the user's data: kept in memory only, never logged.
  */
@@ -51,6 +55,8 @@ export interface ConversationFeed {
   loadLatest(): Promise<FeedLoad>;
   loadOlder(): Promise<FeedLoad>;
   appendLive(role: FeedRole, text: string): void;
+  /** Drop the oldest rows beyond the cap; true when any went. Call only when the latest is in view. */
+  trim(): boolean;
   /** Forget everything shown; loads in flight are dropped. */
   clear(): void;
 }
@@ -64,10 +70,10 @@ export interface FeedDeps {
 /** The daemon's redaction marker for a forgotten message (memory schema). */
 export const FORGOTTEN_MARKER = "[forgotten]";
 export const MAX_FEED_MESSAGES = 300;
-export const LIVE_MATCH_MS = 30_000;
 
-interface Stored { id: string; role: FeedRole; text: string; at: number; forgotten: boolean }
-interface Live { key: string; role: FeedRole; text: string; at: number }
+interface Stored { id: string; role: FeedRole; text: string; at: number; forgotten: boolean; older?: boolean }
+/** `known`: the stored ids loaded when the row was shown; none of them can be its stored copy. */
+interface Live { key: string; role: FeedRole; text: string; at: number; known: ReadonlySet<string> }
 
 function toStored(m: ConversationReply["messages"][number]): Stored {
   const forgotten = m.content === FORGOTTEN_MARKER;
@@ -80,6 +86,8 @@ export function createConversationFeed(deps: FeedDeps): ConversationFeed {
   let stored: Stored[] = [];
   let live: Live[] = [];
   let liveSeq = 0;
+  // Stored ids that took a live row's place: they never take another one.
+  const claimed = new Set<string>();
   let olderCursor: string | null = null;
   let anyLoaded = false;
   // Cursor for "older than this message", for each page's oldest message (trim points).
@@ -91,10 +99,9 @@ export function createConversationFeed(deps: FeedDeps): ConversationFeed {
 
   /** Drop live rows the stored messages now hold. Returns true when one was dropped. */
   function reconcile(): boolean {
-    const claimed = new Set<string>();
     const before = live.length;
     live = live.filter((l) => {
-      const hit = stored.find((s) => !claimed.has(s.id) && !s.forgotten && s.role === l.role && s.text.trim() === l.text && s.at >= l.at - LIVE_MATCH_MS);
+      const hit = stored.find((s) => s.older !== true && !claimed.has(s.id) && !l.known.has(s.id) && !s.forgotten && s.role === l.role && s.text.trim() === l.text);
       if (hit === undefined) return true;
       claimed.add(hit.id);
       return false;
@@ -117,26 +124,41 @@ export function createConversationFeed(deps: FeedDeps): ConversationFeed {
     return false;
   }
 
-  /** Put page messages (chronological) into `stored`; returns true when anything changed. */
-  function merge(page: Stored[]): boolean {
+  /**
+   * Put a page (chronological, the daemon's order) into `stored`; true when anything changed.
+   * A message not loaded yet goes right after the page message before it; one before every
+   * loaded message of the page goes in front of the first of them. A page with none loaded goes
+   * in front (an older page) or after (a newer page). Timestamps are never compared.
+   */
+  function merge(page: Stored[], side: "older" | "newer"): boolean {
     let changed = false;
-    const index = new Map(stored.map((s, i) => [s.id, i]));
-    const fresh: Stored[] = [];
+    const known = new Map(stored.map((s, i) => [s.id, i]));
     for (const m of page) {
-      const i = index.get(m.id);
-      if (i === undefined) { fresh.push(m); continue; }
+      const i = known.get(m.id);
+      if (i === undefined) continue;
       const old = stored[i];
-      if (old !== undefined && (old.text !== m.text || old.forgotten !== m.forgotten)) { stored[i] = m; changed = true; }
+      if (old !== undefined && (old.text !== m.text || old.forgotten !== m.forgotten)) { stored[i] = { ...m, ...(old.older === true ? { older: true } : {}) }; changed = true; }
     }
+    const fresh = page.filter((m) => !known.has(m.id));
     if (fresh.length === 0) return changed;
-    // Both lists are chronological; on equal times a message already loaded comes first.
-    const out: Stored[] = [];
-    let a = 0;
-    let b = 0;
-    while (a < stored.length || b < fresh.length) {
-      const x = stored[a];
-      const y = fresh[b];
-      if (y === undefined || (x !== undefined && x.at <= y.at)) { if (x !== undefined) out.push(x); a++; } else { out.push(y); b++; }
+    if (!page.some((m) => known.has(m.id))) {
+      stored = side === "older" ? [...fresh, ...stored] : [...stored, ...fresh];
+      return true;
+    }
+    const out = [...stored];
+    let head: Stored[] = [];
+    let after: string | undefined; // the id of the page message placed last
+    for (const m of page) {
+      if (known.has(m.id)) {
+        if (head.length > 0) { out.splice(out.findIndex((s) => s.id === m.id), 0, ...head); head = []; }
+        after = m.id;
+      } else if (after === undefined) {
+        head.push(m);
+      } else {
+        const prev = after;
+        out.splice(out.findIndex((s) => s.id === prev) + 1, 0, m);
+        after = m.id;
+      }
     }
     stored = out;
     return true;
@@ -161,12 +183,11 @@ export function createConversationFeed(deps: FeedDeps): ConversationFeed {
       cursorAfter.clear();
       olderCursor = r.data.next_before;
     } else {
-      changed = merge(page);
+      changed = merge(page, "newer");
     }
     if (oldest !== undefined) cursorAfter.set(oldest.id, r.data.next_before);
     anyLoaded = true;
     changed = reconcile() || changed;
-    changed = trim() || changed;
     return { kind: "ok", changed };
   }
 
@@ -199,9 +220,9 @@ export function createConversationFeed(deps: FeedDeps): ConversationFeed {
         const r = await deps.loadPage(cursor);
         if (g !== gen || olderCursor !== cursor) return { kind: "ok", changed: false } as const;
         if (r.kind !== "ok") return r;
-        const page = r.data.messages.map(toStored).reverse();
+        const page = r.data.messages.map((m) => ({ ...toStored(m), older: true })).reverse();
         const oldest = page[0];
-        const changed = merge(page);
+        const changed = merge(page, "older");
         if (oldest !== undefined) cursorAfter.set(oldest.id, r.data.next_before);
         olderCursor = r.data.next_before;
         return { kind: "ok", changed: reconcile() || changed } as const;
@@ -215,8 +236,8 @@ export function createConversationFeed(deps: FeedDeps): ConversationFeed {
   function appendLive(role: FeedRole, text: string): void {
     const t = text.trim();
     if (t === "") return;
-    live.push({ key: `live-${++liveSeq}`, role, text: t, at: now() });
-    trim();
+    live.push({ key: `live-${++liveSeq}`, role, text: t, at: now(), known: new Set(stored.map((s) => s.id)) });
+    trim(); // a live row is shown with the latest in view
   }
 
   function messages(): readonly FeedMessage[] {
@@ -237,6 +258,7 @@ export function createConversationFeed(deps: FeedDeps): ConversationFeed {
     olderCursor = null;
     anyLoaded = false;
     cursorAfter.clear();
+    claimed.clear();
   }
 
   return {
@@ -246,6 +268,7 @@ export function createConversationFeed(deps: FeedDeps): ConversationFeed {
     loadLatest,
     loadOlder,
     appendLive,
+    trim,
     clear,
   };
 }

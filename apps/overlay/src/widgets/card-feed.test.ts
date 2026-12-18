@@ -39,3 +39,15 @@ test("a forgotten message is left out of the card", async () => {
   card.textShown("now");
   expect(texts(await card.refresh())).toEqual(["message 0", "message 2", "now"]);
 });
+
+test("a prompt whose turn never answered does not leak into the next turn's card", async () => {
+  const conv = fakeConversation([]);
+  const card = createCardFeed(conv.loadPage);
+  card.requestSent("lost");
+  card.requestSent("kept");
+  expect(texts(card.textShown("ok"))).toEqual(["kept", "ok"]);
+  // Closing the card drops a prompt still waiting too.
+  card.requestSent("waiting");
+  card.reset();
+  expect(texts(card.textShown("alone"))).toEqual(["alone"]);
+});

@@ -3,7 +3,7 @@
  * de-duplicated by id, live turns that give way to their stored copies.
  */
 import { describe, expect, test } from "bun:test";
-import { createConversationFeed, LIVE_MATCH_MS } from "./feed.js";
+import { createConversationFeed } from "./feed.js";
 import { fakeConversation, history } from "./fake-daemon.test-util.js";
 
 const texts = (f: { messages(): readonly { text: string }[] }): string[] => f.messages().map((m) => m.text);
@@ -111,6 +111,8 @@ describe("paging and order", () => {
     expect(feed.messages()).toHaveLength(30); // loading older is what the user asked for
     conv.all.push(...history(5, Date.UTC(2026, 11, 18, 12, 30), "y"));
     await feed.loadLatest();
+    expect(feed.messages()).toHaveLength(35); // a load never trims on its own (the reader may be up there)
+    expect(feed.trim()).toBe(true);
     expect(feed.messages().length).toBeLessThanOrEqual(25);
     const oldest = texts(feed)[0];
     expect(feed.hasOlder()).toBe(true);
@@ -119,6 +121,41 @@ describe("paging and order", () => {
     const all = texts(feed);
     expect(all.indexOf(oldest!)).toBe(10);
     expect(new Set(all).size).toBe(all.length);
+  });
+});
+
+describe("the daemon's order at page boundaries", () => {
+  /** Turns whose question and answer are stored in the same millisecond, as the daemon does. */
+  function sameMsTurns(n: number): { id: string; role: string; content: string; created_at: number }[] {
+    return Array.from({ length: n * 2 }, (_, i) => ({
+      id: `t${i}`,
+      role: i % 2 === 0 ? "user" : "assistant",
+      content: `${i % 2 === 0 ? "question" : "answer"} ${Math.floor(i / 2)}`,
+      created_at: Date.UTC(2026, 11, 18, 12, 0) + Math.floor(i / 2) * 1000,
+    }));
+  }
+
+  test("a same-millisecond question and answer split across two pages: question, then answer", async () => {
+    const conv = fakeConversation(sameMsTurns(3), 3); // pages: [q0 a0 q1] [a1 q2 a2]
+    const feed = createConversationFeed({ loadPage: conv.loadPage });
+    await feed.loadLatest();
+    expect(texts(feed)).toEqual(["answer 1", "question 2", "answer 2"]);
+    await feed.loadOlder();
+    expect(texts(feed)).toEqual(["question 0", "answer 0", "question 1", "answer 1", "question 2", "answer 2"]);
+  });
+
+  test("a walk over many pages where every message has the same time equals the daemon's order", async () => {
+    const at = Date.UTC(2026, 11, 18, 12, 0);
+    const all = Array.from({ length: 50 }, (_, i) => ({ id: `s${i}`, role: i % 3 === 0 ? "user" : "assistant", content: `same ${i}`, created_at: at }));
+    const conv = fakeConversation(all, 7);
+    const feed = createConversationFeed({ loadPage: conv.loadPage });
+    await feed.loadLatest();
+    while (feed.hasOlder()) await feed.loadOlder();
+    expect(feed.messages().map((m) => m.key)).toEqual(all.map((m) => m.id));
+    // Newer messages of that same time join after them, in the daemon's order.
+    conv.all.push({ id: "s50", role: "user", content: "same 50", created_at: at }, { id: "s51", role: "assistant", content: "same 51", created_at: at });
+    await feed.loadLatest();
+    expect(feed.messages().map((m) => m.key)).toEqual([...all.map((m) => m.id), "s50", "s51"]);
   });
 });
 
@@ -154,13 +191,64 @@ describe("live turns", () => {
 
   test("an older stored message with the same text does not take a new live row's place", async () => {
     const now = Date.UTC(2026, 11, 18, 13, 0);
-    const conv = fakeConversation([{ id: "old", role: "user", content: "ok", created_at: now - LIVE_MATCH_MS - 1 }]);
+    const conv = fakeConversation([{ id: "old", role: "user", content: "ok", created_at: now - 1 }]);
     const feed = createConversationFeed({ loadPage: conv.loadPage, now: () => now });
     await feed.loadLatest();
     feed.appendLive("user", "ok");
     await feed.loadLatest();
     expect(texts(feed)).toEqual(["ok", "ok"]);
     expect(feed.messages()[1]?.live).toBe(true);
+  });
+
+  test("'ok' twice quickly, the palette re-read while turn 2 thinks: both prompts stay", async () => {
+    let now = Date.UTC(2026, 11, 18, 13, 0);
+    const conv = fakeConversation(history(2));
+    const feed = createConversationFeed({ loadPage: conv.loadPage, now: () => now });
+    await feed.loadLatest();
+    feed.appendLive("user", "ok");
+    conv.all.push({ id: "u1", role: "user", content: "ok", created_at: now + 1 }, { id: "a1", role: "assistant", content: "Fine.", created_at: now + 1 });
+    now += 1_000;
+    feed.appendLive("engine", "Fine.");
+    await feed.loadLatest();
+    expect(texts(feed).slice(-2)).toEqual(["ok", "Fine."]);
+    now += 1_000;
+    feed.appendLive("user", "ok"); // turn 2, still thinking
+    await feed.loadLatest(); // the palette is summoned again: a re-read
+    expect(texts(feed).slice(-3)).toEqual(["ok", "Fine.", "ok"]);
+    expect(feed.messages().at(-1)?.live).toBe(true);
+    await feed.loadLatest();
+    expect(texts(feed).slice(-3)).toEqual(["ok", "Fine.", "ok"]);
+    conv.all.push({ id: "u2", role: "user", content: "ok", created_at: now + 1 }, { id: "a2", role: "assistant", content: "Fine again.", created_at: now + 1 });
+    feed.appendLive("engine", "Fine again.");
+    await feed.loadLatest();
+    expect(texts(feed).slice(-4)).toEqual(["ok", "Fine.", "ok", "Fine again."]);
+    expect(feed.messages().filter((m) => m.live)).toEqual([]);
+  });
+
+  test("a reply stored long before it is shown is not shown twice", async () => {
+    let now = Date.UTC(2026, 11, 18, 13, 0);
+    const conv = fakeConversation(history(2));
+    const feed = createConversationFeed({ loadPage: conv.loadPage, now: () => now });
+    await feed.loadLatest();
+    feed.appendLive("user", "slow one");
+    conv.all.push({ id: "u", role: "user", content: "slow one", created_at: now + 5 }, { id: "a", role: "assistant", content: "Done.", created_at: now + 5 });
+    now += 10 * 60_000; // the answer reaches the screen ten minutes later
+    feed.appendLive("engine", "Done.");
+    await feed.loadLatest();
+    expect(texts(feed)).toEqual(["message 0", "message 1", "slow one", "Done."]);
+    expect(feed.messages().filter((m) => m.live)).toEqual([]);
+  });
+
+  test("a message from an older page never takes a live row's place", async () => {
+    const now = Date.UTC(2026, 11, 18, 13, 0);
+    const all = history(40);
+    all[2] = { ...all[2]!, content: "ok" };
+    const conv = fakeConversation(all);
+    const feed = createConversationFeed({ loadPage: conv.loadPage, now: () => now });
+    await feed.loadLatest();
+    feed.appendLive("user", "ok");
+    await feed.loadOlder();
+    expect(feed.messages().at(-1)).toMatchObject({ text: "ok", live: true });
   });
 
   test("clear() empties the feed and drops a load still out", async () => {

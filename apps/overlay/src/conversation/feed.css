@@ -13,9 +13,9 @@
 .feed-engine .feed-time { padding-left: 30px; }
 .feed-forgotten {
   padding: var(--ds-space-1) var(--ds-space-3);
-  border: 1px dashed var(--ds-line);
+  border: 1px dashed var(--ds-text-3);
   border-radius: var(--ds-radius-ctl);
-  color: var(--ds-text-3);
+  color: var(--ds-text-2);
   font: italic 400 var(--ds-text-body)/1.4 var(--ds-font);
 }
 .feed-engine .feed-forgotten { margin-left: 30px; }
@@ -24,4 +24,20 @@
   padding: var(--ds-space-1) 0;
   color: var(--ds-text-3);
   font: 400 var(--ds-text-caption)/1.2 var(--ds-font);
+}
+.feed-retry { display: flex; align-items: center; gap: var(--ds-space-1); }
+.feed-retry-btn {
+  padding: 0 var(--ds-space-1);
+  border: 0;
+  border-radius: var(--ds-radius-ctl);
+  background: transparent;
+  color: var(--ds-accent);
+  font: 500 var(--ds-text-caption)/1.2 var(--ds-font);
+  cursor: default;
+}
+.feed-retry-btn:hover { background: var(--ds-sel); }
+/* Who said it, for screen readers only (the look already tells). */
+.feed-sr {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
 }

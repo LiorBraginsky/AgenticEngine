@@ -1,7 +1,8 @@
 /**
  * The answer card's turns: the one conversation read from the daemon (conversation/feed.ts), plus
  * the live prompt and answer until the daemon's copies arrive. The card draws the last few
- * (renderConversation). A forgotten message is left out of the card. DOM-free.
+ * (renderConversation). A forgotten message is left out of the card. The prompt joins the card
+ * with its answer: a prompt whose turn never answered is dropped by the next request. DOM-free.
  */
 import { createConversationFeed, type ConversationFeed, type LoadPage } from "../conversation/feed.js";
 import { fetchConversationPage, type MemoryApiDeps } from "../memory/memory-api.js";
@@ -23,19 +24,25 @@ function turnsOf(feed: ConversationFeed): Turn[] {
 }
 
 export function createCardFeed(loadPage: LoadPage, feed: ConversationFeed = createConversationFeed({ loadPage })): CardFeed {
+  let pending: string | undefined;
   return {
     requestSent(prompt) {
-      if (typeof prompt === "string") feed.appendLive("user", prompt);
+      pending = typeof prompt === "string" ? prompt : undefined;
     },
     textShown(content) {
+      if (pending !== undefined) feed.appendLive("user", pending);
+      pending = undefined;
       feed.appendLive("engine", content);
       return turnsOf(feed);
     },
     async refresh() {
       const r = await feed.loadLatest();
-      return r.kind === "ok" && r.changed ? turnsOf(feed) : undefined;
+      if (r.kind !== "ok") return undefined;
+      const trimmed = feed.trim(); // the card always shows the latest
+      return r.changed || trimmed ? turnsOf(feed) : undefined;
     },
     reset() {
+      pending = undefined;
       feed.clear();
     },
   };

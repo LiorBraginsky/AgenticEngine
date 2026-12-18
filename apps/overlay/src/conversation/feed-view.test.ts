@@ -115,3 +115,101 @@ test("too few messages to scroll: older pages load on their own", async () => {
   // 100 px of view, 20 px rows: it loads until the view can scroll.
   expect(scroller!.querySelectorAll(".feed-row").length).toBeGreaterThanOrEqual(6);
 });
+
+const scrollTo = (el: HTMLElement, top: number): void => {
+  el.scrollTop = top;
+  el.dispatchEvent(new window.Event("scroll") as unknown as Event);
+};
+
+test("each message names its author for screen readers (You / Engine), outside the text", async () => {
+  const conv = fakeConversation(history(2, NOW));
+  view = attachFeedView({ scroller: laidOut(), feed: createConversationFeed({ loadPage: conv.loadPage }), now: () => NOW });
+  await view.refresh();
+  const rows = [...scroller!.querySelectorAll<HTMLElement>(".feed-row")];
+  expect(rows.map((r) => r.querySelector(".feed-sr")?.textContent)).toEqual(["You", "Engine"]);
+  expect(rows.map((r) => r.querySelector(".turn")?.textContent)).toEqual(["message 0", "message 1"]);
+});
+
+test("the row cap never drops rows above a reader who scrolled up; at the bottom it trims", async () => {
+  const conv = fakeConversation(history(100, NOW));
+  const feed = createConversationFeed({ loadPage: conv.loadPage, maxMessages: 40 });
+  const el = laidOut();
+  view = attachFeedView({ scroller: el, feed, now: () => NOW });
+  await view.refresh();
+  scrollTo(el, 0);
+  await settle();
+  expect(el.querySelectorAll(".feed-row")).toHaveLength(60);
+  scrollTo(el, 100); // reading the older page
+  const reading = el.querySelector<HTMLElement>(".feed-row")!.dataset.key;
+  conv.all.push({ id: "n1", role: "user", content: "new", created_at: NOW + 1 });
+  await view.refresh(); // e.g. the window was focused again
+  expect(el.querySelectorAll(".feed-row")).toHaveLength(61);
+  expect(el.querySelector<HTMLElement>(".feed-row")!.dataset.key).toBe(reading);
+  expect(el.scrollTop).toBe(100);
+  el.scrollTop = el.scrollHeight; // back at the latest
+  await view.refresh();
+  expect(el.querySelectorAll(".feed-row").length).toBeLessThanOrEqual(40);
+  expect(el.lastElementChild?.querySelector(".turn")?.textContent).toBe("new");
+});
+
+test("an older page that fails: one quiet Retry row, no automatic retries; Retry or a new scroll to the top loads it", async () => {
+  const conv = fakeConversation(history(70, NOW));
+  const feed = createConversationFeed({ loadPage: conv.loadPage });
+  const el = laidOut();
+  view = attachFeedView({ scroller: el, feed, now: () => NOW });
+  await view.refresh();
+  conv.down = true;
+  scrollTo(el, 0);
+  await settle();
+  expect(el.querySelector(".feed-retry")?.textContent).toBe("Couldn't load earlier messages. Retry");
+  expect(el.querySelectorAll(".feed-retry")).toHaveLength(1);
+  scrollTo(el, 0); // still at the top (a redraw's scroll event): not a new try
+  await settle();
+  expect(conv.asked).toEqual([undefined, "c40"]);
+  // The button tries again (still down: the row stays).
+  el.querySelector<HTMLButtonElement>(".feed-retry-btn")!.click();
+  await settle();
+  expect(conv.asked).toEqual([undefined, "c40", "c40"]);
+  expect(el.querySelector(".feed-retry")).not.toBeNull();
+  // Back up: leaving the top and coming back tries again, and this time it loads.
+  conv.down = false;
+  scrollTo(el, 200);
+  scrollTo(el, 0);
+  await settle();
+  expect(conv.asked).toEqual([undefined, "c40", "c40", "c40"]);
+  expect(el.querySelector(".feed-retry")).toBeNull();
+  expect(el.querySelectorAll(".feed-row")).toHaveLength(60);
+});
+
+test("too few messages to scroll and the older load fails: it stops (no loop) and offers Retry", async () => {
+  const conv = fakeConversation(history(8, NOW), 2);
+  // Each answer arrives on a later task, as a real fetch does (a loop then shows as more asks).
+  const nextTask = async (): Promise<void> => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0)); };
+  const feed = createConversationFeed({ loadPage: (b) => new Promise((r) => setTimeout(() => void conv.loadPage(b).then(r), 0)) });
+  await feed.loadLatest();
+  conv.down = true;
+  view = attachFeedView({ scroller: laidOut(), feed, now: () => NOW });
+  view.render("bottom");
+  await nextTask();
+  expect(conv.asked).toEqual([undefined, "c6"]);
+  expect(scroller!.querySelector(".feed-retry")).not.toBeNull();
+  conv.down = false;
+  scroller!.querySelector<HTMLButtonElement>(".feed-retry-btn")!.click();
+  await nextTask();
+  // Retry works, and filling the view goes on by itself again.
+  expect(scroller!.querySelectorAll(".feed-row").length).toBeGreaterThanOrEqual(6);
+});
+
+test("canDraw false: a load that lands does not draw over what the owner shows", async () => {
+  const conv = fakeConversation(history(4, NOW));
+  const feed = createConversationFeed({ loadPage: conv.loadPage });
+  const el = laidOut();
+  let covered = true;
+  view = attachFeedView({ scroller: el, feed, now: () => NOW, canDraw: () => !covered });
+  el.textContent = "Daemon unreachable";
+  expect(await view.refresh()).toEqual({ kind: "ok", changed: true });
+  expect(el.textContent).toBe("Daemon unreachable");
+  covered = false;
+  view.render("bottom");
+  expect(el.querySelectorAll(".feed-row")).toHaveLength(4);
+});

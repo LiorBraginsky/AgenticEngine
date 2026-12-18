@@ -84,6 +84,31 @@ body { overflow: hidden; }
   box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
 }
 
+/* Forget on a message: quiet until its row is hovered or holds the focus. The question opens on a
+   line of its own below the time, so nothing destructive sits where the actions were. */
+.mem-feed .feed-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); min-height: 20px; }
+.mem-feed .feed-user .feed-meta { flex-direction: row-reverse; }
+/* Hidden is not clickable either; the keyboard focus still reaches it and shows it. */
+.msg-actions { display: flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transition: opacity 120ms ease; }
+.feed-row:hover .msg-actions, .feed-row:focus-within .msg-actions, .msg-actions.confirming { opacity: 1; pointer-events: auto; }
+.msg-actions.confirming { flex-basis: 100%; flex-direction: column; align-items: flex-start; gap: 4px; padding-top: 2px; }
+.mem-feed .feed-user .msg-actions.confirming { align-items: flex-end; text-align: right; }
+.mem-feed .feed-engine .msg-actions.confirming { padding-left: 30px; }
+.msg-buttons { display: flex; gap: 6px; }
+.msg-act {
+  padding: 1px 6px; margin: 0;
+  border: 0; border-radius: var(--ds-radius-ctl);
+  background: transparent; color: var(--ds-text-2);
+  font: 500 var(--ds-text-caption)/1.3 var(--ds-font); cursor: default;
+}
+.msg-act:hover { background: var(--ds-sel); color: var(--ds-text); }
+.msg-act[disabled] { opacity: 0.6; }
+.msg-question { color: var(--ds-text); font: 500 var(--ds-text-caption)/1.3 var(--ds-font); }
+.msg-note { color: var(--ds-text-2); font: 400 var(--ds-text-caption)/1.3 var(--ds-font); }
+.msg-buttons .msg-act { background: var(--ds-ctl); color: var(--ds-text); box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line); }
+.msg-act.msg-confirm, .msg-act.msg-confirm:hover { background: var(--ds-bad); color: var(--ds-accent-fg); box-shadow: none; }
+@media (prefers-reduced-motion: reduce) { .msg-actions { transition: none; } }
+
 /* ── Facts ── */
 .fact-list {
   background: var(--ds-group);

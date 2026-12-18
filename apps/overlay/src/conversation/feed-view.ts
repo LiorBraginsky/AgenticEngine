@@ -4,12 +4,15 @@
  * top loads the next older page and keeps what the user was reading in place.
  *
  * Row: .feed-row.feed-<role> > .feed-sr (who, for screen readers) + .turn.turn-<role> (the text
- * only) + .feed-time. A forgotten message: .feed-forgotten placeholder instead of .turn.
+ * only) + .feed-time. A forgotten message: .feed-forgotten placeholder instead of .turn; a run of
+ * consecutive forgotten messages is ONE quiet row (.feed-forgotten-run, "N forgotten messages",
+ * the time of the first; data-keys lists every message in it). With `rowActions`, the time and
+ * the row's controls share a .feed-meta line.
  * An older page that failed to load: a quiet .feed-retry row at the top, no automatic retry.
  * Markers (feed-markers.ts): a quiet .feed-marker row "<text> <time>" among the messages.
  * textContent only.
  */
-import type { ConversationFeed, FeedLoad, FeedMessage } from "./feed.js";
+import { MAX_FEED_MESSAGES, type ConversationFeed, type FeedLoad, type FeedMessage } from "./feed.js";
 import { interleave, type FeedMarker, type FeedMarkers } from "./feed-markers.js";
 
 export interface FeedViewOptions {
@@ -27,6 +30,10 @@ export interface FeedViewOptions {
   canDraw?: () => boolean;
   /** Label rows at points in time; refreshed with the latest page. */
   markers?: FeedMarkers;
+  /** Controls for one message, put beside its time (.feed-meta); none when left out or undefined. */
+  rowActions?: (m: FeedMessage) => HTMLElement | undefined;
+  /** The feed's cap (MAX_FEED_MESSAGES when left out): no automatic older load past it. */
+  maxMessages?: number;
 }
 
 export interface FeedView {
@@ -38,8 +45,9 @@ export interface FeedView {
   /**
    * Load the newest page; redraw only when something changed (latest stays in view when it was).
    * Rows beyond the cap are dropped only while the latest is in view, never above the reader.
+   * `reread`: read every loaded page again too (a message forgotten elsewhere shows as forgotten).
    */
-  refresh(): Promise<FeedLoad>;
+  refresh(opts?: { reread?: boolean }): Promise<FeedLoad>;
   /** Stop listening to the scroller. */
   dispose(): void;
 }
@@ -72,7 +80,7 @@ function div(cls: string, text?: string): HTMLDivElement {
 
 export const OLDER_FAILED = "Couldn't load earlier messages.";
 
-export function messageRow(m: FeedMessage, now: number, locale?: string | readonly string[]): HTMLElement {
+export function messageRow(m: FeedMessage, now: number, locale?: string | readonly string[], actions?: HTMLElement): HTMLElement {
   const row = div(`feed-row feed-${m.role}`);
   row.dataset.key = m.key;
   const who = document.createElement("span");
@@ -83,6 +91,20 @@ export function messageRow(m: FeedMessage, now: number, locale?: string | readon
   else row.appendChild(div(`turn turn-${m.role}`, m.text));
   const time = div("feed-time", formatWhen(m.at, now, locale));
   time.title = new Date(m.at).toLocaleString(locale === undefined ? undefined : [...(typeof locale === "string" ? [locale] : locale)]);
+  if (actions === undefined) row.appendChild(time);
+  else row.appendChild(div("feed-meta")).append(time, actions);
+  return row;
+}
+
+/** One quiet row for a run of consecutive forgotten messages (two or more). */
+function forgottenRunRow(run: readonly FeedMessage[], now: number, locale?: string | readonly string[]): HTMLElement {
+  const first = run[0]!;
+  const row = div("feed-row feed-forgotten-run");
+  row.dataset.key = first.key;
+  row.dataset.keys = run.map((m) => m.key).join(" ");
+  row.appendChild(div("feed-forgotten", `${run.length} forgotten messages`));
+  const time = div("feed-time", formatWhen(first.at, now, locale));
+  time.title = new Date(first.at).toLocaleString(locale === undefined ? undefined : [...(typeof locale === "string" ? [locale] : locale)]);
   row.appendChild(time);
   return row;
 }
@@ -97,6 +119,7 @@ export function markerRow(mk: FeedMarker, now: number, locale?: string | readonl
 export function attachFeedView(opts: FeedViewOptions): FeedView {
   const { scroller, feed } = opts;
   const now = opts.now ?? Date.now;
+  const maxMessages = opts.maxMessages ?? MAX_FEED_MESSAGES;
   let loadingOlder = false;
   // The last older load failed: no more automatic loads until a scroll to the top or Retry.
   let olderFailed = false;
@@ -119,8 +142,16 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
       const e = opts.empty?.();
       if (e !== undefined) nodes.push(e);
     }
-    for (const it of interleave(msgs, opts.markers?.list() ?? [], feed.loaded() && !feed.hasOlder())) {
-      nodes.push("marker" in it ? markerRow(it.marker, t, opts.locale) : messageRow(it.message, t, opts.locale));
+    const items = interleave(msgs, opts.markers?.list() ?? [], feed.loaded() && !feed.hasOlder());
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i]!;
+      if ("marker" in it) { nodes.push(markerRow(it.marker, t, opts.locale)); continue; }
+      const m = it.message;
+      // A run of forgotten messages is one row; a marker between two of them ends the run.
+      const run: FeedMessage[] = [m];
+      for (let n = items[i + run.length]; m.forgotten && n !== undefined && !("marker" in n) && n.message.forgotten; n = items[i + run.length]) run.push(n.message);
+      if (run.length > 1) { nodes.push(forgottenRunRow(run, t, opts.locale)); i += run.length - 1; continue; }
+      nodes.push(messageRow(m, t, opts.locale, opts.rowActions?.(m)));
     }
     nodes.push(...(opts.tail?.() ?? []));
     scroller.replaceChildren(...nodes);
@@ -141,15 +172,30 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
     if (disposed || !canDraw()) return;
     const top = scroller.scrollTop;
     const fromBottom = scroller.scrollHeight - top;
+    const focused = focusedControl();
     draw();
     if (scroll === "bottom") scroller.scrollTop = scroller.scrollHeight;
     else if (scroll === "prepend") scroller.scrollTop = scroller.scrollHeight - fromBottom;
     else scroller.scrollTop = top;
+    focused?.();
     fill();
   }
 
-  /** Too few messages to scroll: there is no top to reach, so load older now. */
+  /** A row control that has the focus: how to focus its redrawn copy (a redraw replaces every row). */
+  function focusedControl(): (() => void) | undefined {
+    const el = document.activeElement;
+    const key = el instanceof HTMLElement && el !== scroller && scroller.contains(el) ? el.closest<HTMLElement>(".feed-row")?.dataset.key : undefined;
+    if (key === undefined || !(el instanceof HTMLElement) || el.className === "") return undefined;
+    const cls = `.${el.className.trim().split(/\s+/).join(".")}`;
+    return () => [...scroller.querySelectorAll<HTMLElement>(".feed-row")].find((r) => r.dataset.key === key)?.querySelector<HTMLElement>(cls)?.focus({ preventScroll: true });
+  }
+
+  /**
+   * Too few rows to scroll: there is no top to reach, so load older now. Never past the cap: a long
+   * forgotten stretch is one row, so the rows may never fill the view (collapsed messages count).
+   */
   function fill(): void {
+    if (feed.messages().length >= maxMessages) return;
     if (!olderFailed && scroller.clientHeight > 0 && scroller.scrollHeight <= scroller.clientHeight && feed.hasOlder()) void older(false);
   }
 
@@ -171,13 +217,13 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
     }
   }
 
-  async function refresh(): Promise<FeedLoad> {
+  async function refresh(o: { reread?: boolean } = {}): Promise<FeedLoad> {
     // The markers never hold up the messages: their own redraw comes when they arrive, changed.
     void opts.markers?.refresh().then(
       (marked) => { if (marked && feed.loaded()) render(atBottom() ? "bottom" : "keep"); },
       () => {/* a failed read keeps the last markers */},
     );
-    const r = await feed.loadLatest();
+    const r = await (o.reread === true ? feed.reread() : feed.loadLatest());
     if (r.kind !== "ok") return r;
     const bottom = atBottom();
     const trimmed = bottom && feed.trim();

@@ -9,13 +9,14 @@
  * banner's message; a transition back to connected re-fetches it (recovery without a restart).
  */
 import type { ShellState } from "../memory-liveness.js";
-import type { ConversationFeed, FeedLoad } from "../conversation/feed.js";
+import type { ConversationFeed, FeedLoad, FeedMessage } from "../conversation/feed.js";
 import { attachFeedView, type FeedView } from "../conversation/feed-view.js";
 import type { FeedMarkers } from "../conversation/feed-markers.js";
 import { createDaemonFeed } from "../conversation/daemon-feed.js";
 import { fetchFacts, type MemoryApiDeps } from "./memory-api.js";
 import { renderFacts, renderState } from "./render.js";
-import { forgetFact, editFact, type WriteResult } from "./memory-write.js";
+import { forgetFact, editFact, forgetMessage, forgetDay, type WriteResult } from "./memory-write.js";
+import { buildMessageActions, localDayBounds, type Confirming, type ForgetKind } from "./message-actions.js";
 import { SECTIONS, renderHome, type SectionId } from "./sections.js";
 
 export interface MemoryControllerEls {
@@ -37,6 +38,8 @@ export interface MemoryControllerDeps {
   /** Where Esc is listened for (the window's document by default). */
   keys?: Pick<Document, "addEventListener">;
   now?: () => number;
+  /** BCP 47 locale(s) for times and dates in History (the feed's and the Forget question's). */
+  locale?: string | readonly string[];
 }
 export type MemoryView = "home" | SectionId;
 export interface MemoryController {
@@ -58,20 +61,39 @@ const NOTHING_SAID = "Nothing said yet. What you and Engine say shows here.";
 export function createMemoryController(deps: MemoryControllerDeps): MemoryController {
   const { els } = deps;
   const feed = deps.feed ?? createDaemonFeed(deps.api);
+  const clock = deps.now ?? Date.now;
   let current: MemoryView = "home";
   let lastLiveness: ShellState | undefined;
   // A load answered after a down transition (or a newer load) must not paint over it.
   let loadGen = 0;
   // History shows a state message instead of the feed: the next good load redraws the feed.
   let historyCovered = true;
+  // The Forget question open on one History row (by its key), if any.
+  let confirming: (Confirming & { key: string }) | undefined;
 
   const historyView: FeedView = attachFeedView({
     scroller: els.history,
     feed,
     // A state message (loading, locked, down) owns the view: a late load never paints over it.
     canDraw: () => !historyCovered,
+    rowActions: (m) => (m.live || m.forgotten ? undefined : buildMessageActions({
+      message: m,
+      ...(confirming?.key === m.key ? { confirming } : {}),
+      now: clock(),
+      clock,
+      ...(deps.locale === undefined ? {} : { locale: deps.locale }),
+      // The focus goes to Cancel, never to the destructive action: a second Enter cannot confirm.
+      onAsk: (kind) => { confirming = { key: m.key, kind, busy: false, askedAt: clock() }; redrawAt(m.key, ".msg-cancel"); },
+      onCancel: () => {
+        const asked = confirming?.kind;
+        confirming = undefined;
+        redrawAt(m.key, asked === "day" ? ".msg-forget-day" : ".msg-forget");
+      },
+      onConfirm: (kind) => void forgetFromHistory(m, kind),
+    })),
     ...(deps.now === undefined ? {} : { now: deps.now }),
     ...(deps.markers === undefined ? {} : { markers: deps.markers }),
+    ...(deps.locale === undefined ? {} : { locale: deps.locale }),
     empty: () => {
       const p = document.createElement("p");
       p.className = "empty";
@@ -100,6 +122,40 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     if (gen !== loadGen) return;
     if (r.kind !== "ok") { renderState(els.history, stateText(r)); historyCovered = true; return; }
     if (historyCovered) { historyCovered = false; historyView.render("bottom"); }
+  }
+
+  function rowOf(key: string): HTMLElement | undefined {
+    // A run of forgotten messages is one row listing them all (data-keys).
+    return [...els.history.querySelectorAll<HTMLElement>(".feed-row")].find((r) => r.dataset.key === key || (r.dataset.keys?.split(" ").includes(key) ?? false));
+  }
+
+  /** Redraw History with the row `key` where it was on screen (rows above may have shrunk). */
+  function redrawAt(key: string, focus?: string): void {
+    const before = rowOf(key)?.getBoundingClientRect().top;
+    historyView.render("keep");
+    const row = rowOf(key);
+    if (before !== undefined && row !== undefined) els.history.scrollTop += row.getBoundingClientRect().top - before;
+    // The focused control was redrawn: focus its successor, else the conversation (keyboard users stay here).
+    if (focus !== undefined) (row?.querySelector<HTMLElement>(focus) ?? els.history).focus({ preventScroll: true });
+  }
+
+  /** Forget one message or its whole local day, then re-read the feed; errors as the fact actions show them. */
+  async function forgetFromHistory(m: FeedMessage, kind: ForgetKind): Promise<void> {
+    confirming = { key: m.key, kind, busy: true, askedAt: confirming?.askedAt ?? clock() };
+    redrawAt(m.key);
+    els.history.focus({ preventScroll: true }); // the pressed button is disabled now
+    const day = localDayBounds(m.at);
+    const r = kind === "message" ? await forgetMessage(deps.api, m.key) : await forgetDay(deps.api, day.from, day.to);
+    confirming = undefined;
+    if (current !== "history") return; // the user left History; the next open re-reads
+    if (r.kind === "unauthorized" || r.kind === "unreachable") { applyDownState(r.kind); return; }
+    if (r.kind === "bad_request") { renderState(els.history, REJECTED); historyCovered = true; return; }
+    const gen = ++loadGen;
+    const read = await feed.reread();
+    if (gen !== loadGen) return;
+    if (read.kind !== "ok") { renderState(els.history, stateText(read)); historyCovered = true; return; }
+    redrawAt(m.key);
+    els.history.focus({ preventScroll: true }); // a forgotten row has no controls
   }
 
   /** The user is in the middle of changing a fact: an open editor or an armed Forget. */
@@ -164,6 +220,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   function home(): void {
     const left = current;
     loadGen++;
+    if (confirming?.busy !== true) confirming = undefined; // never found open and armed on return
     show("home");
     if (left !== "home") els.home.querySelector<HTMLElement>(`[data-section="${left}"]`)?.focus();
   }
@@ -202,6 +259,13 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
       // Esc in a fact's editor belongs to the editor, not the window.
       if (k.target instanceof HTMLElement && k.target.closest("textarea, input") !== null) return;
       k.preventDefault();
+      // An open Forget question is closed first, wherever the focus is; the next Esc goes home.
+      if (current === "history" && confirming !== undefined && !confirming.busy) {
+        const key = confirming.key;
+        confirming = undefined;
+        redrawAt(key);
+        return;
+      }
       home();
     });
     show("home");

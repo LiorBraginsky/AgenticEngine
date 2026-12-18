@@ -59,10 +59,28 @@ export interface HatchView {
 /** GET /memory/threads. */
 export interface ThreadsReply { threads: ThreadSummary[] }
 
-/** POST /memory/forget: a fact by its uuid, or a whole conversation's content. */
-export type ForgetRequest =
-  | { target_type: "fact"; fact_id: string; reason: string }
-  | { target_type: "thread"; thread_id: string };
+const MemoryId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+const EpochMs = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+/** The longest span one day-forget may cover (a local day plus a time-zone change, with room). */
+export const FORGET_DAY_MAX_SPAN_MS = 36 * 60 * 60 * 1000;
+
+/**
+ * POST /memory/forget: a fact by its uuid, a whole conversation's content, one message, or every
+ * message whose created_at is in [from, to) (epoch ms, at most FORGET_DAY_MAX_SPAN_MS long).
+ */
+export const ForgetRequest = z.discriminatedUnion("target_type", [
+  // `reason` on a fact is optional metadata: a non-string one is dropped, as before this schema.
+  z.object({ target_type: z.literal("fact"), fact_id: MemoryId, reason: z.unknown().optional().transform((r) => (typeof r === "string" ? r : undefined)) }),
+  z.object({ target_type: z.literal("thread"), thread_id: MemoryId }),
+  z.object({ target_type: z.literal("message"), message_id: MemoryId }),
+  z
+    .object({ target_type: z.literal("day"), from: EpochMs, to: EpochMs })
+    .refine((d) => d.from < d.to && d.to - d.from <= FORGET_DAY_MAX_SPAN_MS, { path: ["to"], message: "bad range" }),
+]);
+export type ForgetRequest = z.input<typeof ForgetRequest>;
+/** The reply to a message or day forget: how many messages this call erased (0 when already gone). */
+export const ForgetReply = z.object({ erased: z.number().int().nonnegative() });
+export type ForgetReply = z.infer<typeof ForgetReply>;
 /** POST /memory/edit: a fact's new text. */
 export interface EditRequest { target_type: "fact"; fact_id: string; replacement: string; reason: string }
 

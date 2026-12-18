@@ -239,7 +239,7 @@ export class MemoryStore {
    * Absent ⇒ the daemon mints a fresh UUID (MF-01 degenerate path, unchanged).
    * This is still the ONE thread-write path — no second INSERT.
    * The caller (ThreadLifecycle) is responsible for the UUID-shape + uniqueness
-   * check (isUuidShaped + !threadExists) BEFORE adopting; this method trusts it.
+   * check (isUuidShaped + no readThreadMeta row) BEFORE adopting; this method trusts it.
    */
   createThread(title?: string, adoptId?: string): string {
     const id = adoptId ?? crypto.randomUUID();
@@ -251,11 +251,6 @@ export class MemoryStore {
       .run(id, now, now, title ?? null);
     this.mirror(id, { event: "thread_created", thread_id: id, created_at: now });
     return id;
-  }
-
-  threadExists(threadId: string): boolean {
-    const row = this.db.query("SELECT 1 FROM threads WHERE thread_id = ?").get(threadId);
-    return row !== null;
   }
 
   appendMessages(threadId: string, messages: SessionMessage[], sessionId: string): string[] {
@@ -1000,33 +995,6 @@ export class MemoryStore {
       return line;
     });
     if (rewritten.some((line, i) => line !== lines[i])) writeFileSync(mirrorPath, rewritten.join("\n")); // unchanged: not rewritten
-  }
-
-  /**
-   * Bulk mirror scrub for a whole-thread forget (spec §3.1a). ONE read-parse-rewrite pass
-   * over the per-thread JSONL: every `event:"message"` line's `content` AND every
-   * `event:"edit"` line's `replacement` become REDACTION_MARKER. All other lines are
-   * preserved (append-only audit intent); unparseable lines are left intact (matches
-   * redactMirrorMessage). Missing file → no-op. The file is NEVER deleted (rows-stay/
-   * content-goes, same as the DB). DB-first ordering: call this AFTER the scrub tx commits.
-   */
-  redactMirrorThread(threadId: string): void {
-    const mirrorPath = join(this.threadsDir, `${threadId}.jsonl`);
-    if (!existsSync(mirrorPath)) return;
-    const lines = readFileSync(mirrorPath, "utf8").split("\n");
-    const rewritten = lines.map((line) => {
-      if (!line) return line; // preserve trailing newline's empty string
-      let parsed: Record<string, unknown>;
-      try {
-        parsed = JSON.parse(line) as Record<string, unknown>;
-      } catch {
-        return line; // unparseable — leave intact
-      }
-      if (parsed["event"] === "message") return JSON.stringify({ ...parsed, content: REDACTION_MARKER });
-      if (parsed["event"] === "edit") return JSON.stringify({ ...parsed, replacement: REDACTION_MARKER });
-      return line;
-    });
-    writeFileSync(mirrorPath, rewritten.join("\n"));
   }
 
   close(): void {

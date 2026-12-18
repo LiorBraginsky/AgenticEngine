@@ -10,6 +10,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { TokenStore } from "@agentic/kernel";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
+import { MemoryStore } from "../memory/index.js";
 import { SqliteRitualStore, RUN_ACTIVE_MS } from "./store.js";
 
 const ORIGIN = "tauri://localhost";
@@ -67,7 +68,8 @@ interface Harness {
   turn(text: string): Promise<void>;
   /** Wait until the conversation holds `n` messages (a turn's words are stored after its end). */
   messages(n: number): Promise<void>;
-  restart(): Promise<void>;
+  /** Stop the daemon, run `between` on its stopped data dir, start it again. */
+  restart(between?: () => void): Promise<void>;
 }
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -126,8 +128,9 @@ async function boot(): Promise<Harness & { runId: string }> {
     async messages(n) {
       await until(async () => (await h.api<{ messages: unknown[] }>("GET", "/memory/conversation?limit=50")).body.messages.length >= n);
     },
-    async restart() {
+    async restart(between) {
       await server.stop(true);
+      between?.();
       server = start();
     },
   };
@@ -242,12 +245,12 @@ test("a Start on a started run whose thread is no longer the current conversatio
   expect((await h.api("POST", `/rituals/runs/${h.runId}/start`, {})).status).toBe(200);
   const made = (await h.api<Threads>("GET", "/memory/threads")).body.threads;
   expect(made).toHaveLength(1);
-  const forgot = await fetch(`http://127.0.0.1:${h.port}/memory/forget`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${new TokenStore(h.dataDir).token()}`, "content-type": "application/json" },
-    body: JSON.stringify({ target_type: "thread", thread_id: made[0]!.thread_id }),
+  // The run's thread becomes a forgotten thread, as an earlier version left one on disk.
+  await h.restart(() => {
+    const memory = new MemoryStore({ dataDir: h.dataDir });
+    memory.rawDb().query("UPDATE threads SET status = 'forgotten' WHERE thread_id = ?").run(made[0]!.thread_id);
+    memory.close();
   });
-  expect(forgot.status).toBe(204);
   const res = await h.api<{ error: string }>("POST", `/rituals/runs/${h.runId}/start`, {});
   expect(res.status).toBe(409);
   expect(res.body.error).toBe("not_startable");

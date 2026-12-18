@@ -137,7 +137,7 @@ test("DoD#4 — adopted-id FIRST turn still runs the MF-02 cross-thread retrieve
 
   // The adopted id is used verbatim AND the cross-thread slice was injected.
   expect(begin.threadId).toBe(adoptId);
-  expect(store.threadExists(adoptId)).toBe(true);
+  expect(store.readThreadMeta(adoptId)?.status).toBe("active");
   expect(begin.priorMessages).toContainEqual({ role: "user", content: "[remembered] deploy is yeet.sh" });
   store.close();
 });
@@ -153,8 +153,8 @@ test("EDGE — session_start{thread_id} of a status=dismissed thread hydrates an
   store.appendMessages(tid, [{ role: "user", content: "remembered turn" }], "s1");
   store.rawDb().query("UPDATE threads SET status = 'dismissed' WHERE thread_id = ?").run(tid);
 
-  // A later session_start with that same id: beginTurn keys on threadExists (no
-  // status filter), so it HYDRATES and CONTINUES — does NOT mint a fresh thread.
+  // A later session_start with that same id: beginTurn keys on readThreadMeta (only
+  // a forgotten status is excluded), so it HYDRATES and CONTINUES — does NOT mint a fresh thread.
   const begin = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "again", thread_id: tid });
   expect(begin.threadId).toBe(tid); // continued the dismissed thread, not minted anew
   expect(begin.priorMessages).toEqual([{ role: "user", content: "remembered turn" }]); // hydrated

@@ -10,7 +10,7 @@
  * T2.1a: read routes — GET /memory/threads + GET /memory/thread/:id, bearer-token gated
  *   (ADR-0013 read-token rider / spec §3.5 Option A end-state; 401 on missing/bad token).
  * T2.1c: write routes — POST /memory/edit + POST /memory/forget, bearer-token gated. Forget takes
- *   a fact, a thread, one message or a day (ForgetRequest in @agentic/contracts).
+ *   a fact, one message or a day (ForgetRequest in @agentic/contracts).
  * chunk-05 FACT-EDIT: POST /memory/edit gained an additive `target_type:"fact"` branch
  *   (mirrors the forget route's uuid `fact_id` discriminator) — updates a distilled_facts
  *   row's TEXT and stamps authored_by:"human" (ADR-0012 5a).
@@ -26,12 +26,6 @@
  * Every HTTP-originated mutation is treated as a human operator action (the point of the
  * token gate). This means the 5e machine-clobber guard in WriteGate will NEVER fire on
  * the HTTP path.
- *
- * 409 has TWO distinct conditions, differentiated by the `error` body [critic m7]:
- *   (1) thread_live (thread-forget 2e §0.5) — the route refuses to content-erase a currently-
- *       live conversation ({error:"thread_live"}). This is the FIRST real 409 case.
- *   (2) a RESERVED future non-human-actor 5e refusal (never reached on today's human-only HTTP
- *       path; HTTP_CTX is fixed human). If introduced, it carries a DIFFERENT `error` code.
  *
  * CORS seam (chunk-01, memory-transparency-ui): the router reflects an allowlisted Origin so the
  * overlay webview (a cross-origin caller — ADR-0005 engine-owned native surface) can read the
@@ -54,9 +48,6 @@ export interface MemoryHttpDeps {
   store: MemoryStore;
   /** Added by T2.1b. Used by T2.1c write routes for bearer-token gating. */
   tokenStore: TokenVerifier;
-  /** thread-forget 2e §0.5: point-in-time liveness (TOCTOU accepted). A refcount>0 means ≥1
-   *  socket has this thread adopted; erasing a live thread is refused 409. */
-  isThreadLive: (threadId: string) => boolean;
 }
 
 /**
@@ -132,8 +123,8 @@ function handleConversation(url: URL, deps: MemoryHttpDeps): Response {
 // ─── Write route helpers ──────────────────────────────────────────────────────
 
 async function handleForget(req: Request, deps: MemoryHttpDeps): Promise<Response> {
-  // One schema for the boundary (packages/contracts): fact and thread need a uuid id, message a
-  // uuid message_id, day a [from, to) span of at most 36 hours. Anything else → 400 bad_body.
+  // One schema for the boundary (packages/contracts): fact needs a uuid id, message a uuid
+  // message_id, day a [from, to) span of at most 36 hours. Anything else → 400 bad_body.
   const parsed = await parseBody(req);
   const body = parsed.ok ? ForgetRequest.safeParse(parsed.data) : undefined;
   if (!body?.success) return Response.json({ error: "bad_body" }, { status: 400 });
@@ -145,16 +136,6 @@ async function handleForget(req: Request, deps: MemoryHttpDeps): Promise<Respons
         // text/provenance forgetFact path is not reachable over HTTP (it over-deletes).
         deps.hatch.forgetFactById(target.fact_id, HTTP_CTX, target.reason);
         return new Response(null, { status: 204 });
-      case "thread": {
-        // §0.5 live-guard: refuse to content-erase a currently-live conversation (its append/flush legs
-        // would silently re-acquire plaintext after the erase). thread_live is a DISTINCT 409 from the
-        // reserved future 5e-actor refusal — differentiated by the `error` body [critic m7].
-        if (deps.isThreadLive(target.thread_id)) return Response.json({ error: "thread_live" }, { status: 409 });
-        // NIT-5: a free-text `reason` is never forwarded (it would land un-erasable in mutations.reason).
-        const result = deps.hatch.forgetThread(target.thread_id, HTTP_CTX);
-        if (result.ok) return new Response(null, { status: 204 }); // applied AND idempotent repeat
-        return forgetFailure(result.reason);
-      }
       case "message":
       case "day": {
         // Works on the live conversation too: a running turn only flushes its own new messages.

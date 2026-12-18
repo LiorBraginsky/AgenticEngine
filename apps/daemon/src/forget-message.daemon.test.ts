@@ -215,7 +215,7 @@ test("forget one message: its text is gone from the row, correction, FTS, embedd
   expect(messages.find((m) => m.id === ids.m2)?.content).toBe("kiwi beta reply");
   expect(contentOf(ids.m3)).toBe("kiwi gamma next day");
   expect(contentOf(ids.m4)).toBe("kiwi delta other thread");
-  // Facts are source-independent (ADR-0012 rider Ruling 2), as with a whole-thread forget.
+  // Facts are source-independent (ADR-0012 rider Ruling 2): a message forget leaves them.
   expect(read<{ id: string }>("SELECT id FROM distilled_facts ORDER BY fact").map((f) => f.id)).toEqual([ids.fact, ids.humanFact]);
 
   // Again: idempotent, nothing more erased.
@@ -246,7 +246,7 @@ test("a message of the LIVE conversation can be forgotten while its socket is op
     const target = (await feed()).find((m) => m.content === "my locker code is 4417");
     expect(target).toBeDefined();
     const res = await forget({ target_type: "message", message_id: target!.id });
-    expect(res.status).toBe(200); // not 409 thread_live
+    expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ erased: 1 });
     expect(traces("4417")).toBe(0);
 

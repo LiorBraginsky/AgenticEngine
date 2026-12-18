@@ -8,9 +8,25 @@ function mount() {
   const host = document.createElement("div");
   document.body.appendChild(host);
   let clicks = 0;
+  let doubles = 0;
+  let menus = 0;
   const bubbles: boolean[] = [];
+  // A manual clock: the wait that tells a click from a double click is run by the test.
+  const pending = new Map<number, () => void>();
+  let nextTimer = 1;
+  const elapse = (): void => {
+    const fns = [...pending.values()];
+    pending.clear();
+    for (const fn of fns) fn();
+  };
   const v = createCompanionView(host, ORB, {
     onOrbClick: () => clicks++,
+    onOrbDoubleClick: () => doubles++,
+    onMenu: () => menus++,
+    timers: {
+      set: (fn) => { pending.set(nextTimer, fn); return nextTimer++; },
+      clear: (id) => { pending.delete(id as number); },
+    },
     onBubble: (shown) => bubbles.push(shown),
     presenceDeps: { mountAvatar: () => null },
   });
@@ -23,7 +39,7 @@ function mount() {
     target.dispatchEvent(new w.MouseEvent("pointerdown", { bubbles: true, button: 0, screenX: from[0], screenY: from[1] }));
     target.dispatchEvent(new w.MouseEvent("click", { bubbles: true, screenX: to[0], screenY: to[1] }));
   };
-  return { host, v, bubble, orb, text, press, clicks: () => clicks, bubbles };
+  return { host, v, bubble, orb, text, press, elapse, clicks: () => clicks, doubles: () => doubles, menus: () => menus, bubbles };
 }
 
 test("a large orb and a bubble, and nothing else: no wave, no dots, no buttons", () => {
@@ -80,10 +96,47 @@ test("tucked behind the edge: marked with its side, and no bubble even if words 
 test("a press on the orb that stays put is a click; one that moved (a drag) is not; the bubble is not the orb", () => {
   const t = mount();
   t.press(t.orb, [100, 100], [101, 101]);
+  t.elapse();
   expect(t.clicks()).toBe(1);
   t.press(t.orb, [100, 100], [140, 100]);
+  t.elapse();
   expect(t.clicks()).toBe(1);
   t.v.setState("muted");
   t.press(t.bubble, [100, 100], [100, 100]);
+  t.elapse();
   expect(t.clicks()).toBe(1);
+});
+
+test("one click counts only once no second one followed; two quick clicks are a double click, not two clicks", () => {
+  const t = mount();
+  t.press(t.orb, [100, 100], [100, 100]);
+  expect(t.clicks()).toBe(0); // still waiting for a possible second click
+  t.elapse();
+  expect([t.clicks(), t.doubles()]).toEqual([1, 0]);
+  t.press(t.orb, [100, 100], [100, 100]);
+  t.press(t.orb, [100, 100], [100, 100]);
+  t.elapse();
+  expect([t.clicks(), t.doubles()]).toEqual([1, 1]);
+});
+
+test("a right click asks for the menu and never shows the WebView's own", () => {
+  const t = mount();
+  const w = (globalThis as unknown as { window: { MouseEvent: typeof MouseEvent } }).window;
+  const e = new w.MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+  t.orb.dispatchEvent(e);
+  expect(t.menus()).toBe(1);
+  expect(e.defaultPrevented).toBe(true);
+});
+
+test("the bubble's text can be turned off: words are hidden, a state line still shows", () => {
+  const t = mount();
+  t.v.setWords(false);
+  t.v.setState("speaking");
+  t.v.caption({ type: "engine", text: "Two things." });
+  expect(t.text()).toBeUndefined();
+  t.v.setState("muted");
+  expect(t.text()).toBe("Muted");
+  t.v.setWords(true);
+  t.v.setState("speaking");
+  expect(t.text()).toBe("Two things.");
 });

@@ -13,7 +13,9 @@ import type { PresenceView } from "../presence/state.js";
 import type { MountedVoice } from "./mount.js";
 import { createPillView } from "./pill-view.js";
 import { createCompanionView } from "./companion-view.js";
+import { popupCompanionMenu } from "./companion-menu.js";
 import {
+  companionMenu,
   companionOnScreen,
   companionRect,
   companionSize,
@@ -21,6 +23,8 @@ import {
   tuckedRect,
   type CompanionEffect,
   type CompanionInput,
+  type CompanionMenuEntry,
+  type CompanionMenuId,
   type CompanionMode,
 } from "./companion.js";
 import { activeMonitor } from "../lifecycle/active-monitor.js";
@@ -63,6 +67,25 @@ export interface QuickVoiceOptions {
   pill(): PillPref;
   /** The user dragged the pill: its new place, to remember (fractions of the work area). */
   onDragged?(custom: { x: number; y: number }): void;
+  /** Shows the companion's context menu; the default is a native menu (companion-menu.ts). */
+  menu?(entries: CompanionMenuEntry[], pick: (id: CompanionMenuId) => void): void;
+}
+
+/** "Show text in bubble" (the companion's menu): a look of this window only, kept in the webview. */
+const BUBBLE_WORDS_KEY = "engine.ui.companion.words";
+function readBubbleWords(): boolean {
+  try {
+    return localStorage.getItem(BUBBLE_WORDS_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+function writeBubbleWords(on: boolean): void {
+  try {
+    localStorage.setItem(BUBBLE_WORDS_KEY, on ? "1" : "0");
+  } catch {
+    /* no storage: the choice lasts until the window reloads */
+  }
 }
 
 export interface QuickVoice {
@@ -99,6 +122,8 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   const presence = view.presence;
   const companion = createCompanionView(document.body, opts.pref, {
     onOrbClick: () => cstep({ type: "orb-click" }),
+    onOrbDoubleClick: () => cstep({ type: "orb-double-click" }),
+    onMenu: () => openMenu(),
     onBubble: (shown) => {
       // The window makes room under the orb; its top-left stays, so the orb does not move.
       queue(async () => {
@@ -109,6 +134,22 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     },
   });
   companion.el.hidden = true;
+  let bubbleWords = readBubbleWords();
+  companion.setWords(bubbleWords);
+  // The mic was closed from the orb (not from the tray): the orb's mute ends with its conversation,
+  // and summoning the orb again listens. A mute set in the tray is never lifted here.
+  let orbMuted = false;
+  const setMic = (muted: boolean): void => {
+    orbMuted = muted;
+    // Through the shell, so the tray's check mark agrees (it answers with "voice-mute", which
+    // mount.ts applies). A shell without the command: the mic is closed here.
+    const direct = (): void => opts.voice()?.setMuted(muted);
+    void invoke<unknown>("mute_voice", { muted }).then((r) => { if (typeof r !== "boolean") direct(); }, direct);
+  };
+  const clearOrbMute = (): void => {
+    if (orbMuted) setMic(false);
+  };
+  let speaking = false;
 
   const win = getCurrentWindow();
   let mode: QuickVoiceMode = "off";
@@ -188,6 +229,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         queue(async () => {
           if (cmode !== "shown") return; // ended while it was being shown
           const v = opts.voice();
+          clearOrbMute(); // it comes back listening
           v?.start();
           // Nothing started (mute state not read yet, voice not mounted): it rests at the edge.
           if (v?.active !== true) cstep({ type: "voice-ended", error: false });
@@ -222,6 +264,36 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         ctucked = null;
         companion.setTucked(null);
         return;
+      case "toggle-mic": {
+        // Closes or reopens the mic of a conversation that is on; never starts one.
+        const v = opts.voice();
+        if (v?.active !== true) return;
+        setMic(!v.muted);
+        return;
+      }
+      case "hush":
+        opts.voice()?.hush();
+        return;
+      case "hide": {
+        if (lingerTimer !== undefined) clearTimeout(lingerTimer);
+        lingerTimer = undefined;
+        const gen = summonGen;
+        queue(async () => {
+          if (gen === summonGen) await win.hide();
+          home = null;
+          ctucked = null;
+          companion.setTucked(null);
+          setLayoutTo("palette");
+          // The palette's size and place again, while hidden (as when the pill hides).
+          const m = await currentMonitor();
+          await win.setSize(new LogicalSize(PALETTE_WIDTH, PALETTE_HEIGHT));
+          if (m !== null) {
+            const p = centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT);
+            await win.setPosition(new LogicalPosition(Math.round(p.x), Math.round(p.y)));
+          }
+        });
+        return;
+      }
       case "expand-palette":
         if (lingerTimer !== undefined) clearTimeout(lingerTimer);
         lingerTimer = undefined;
@@ -235,6 +307,38 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     cmode = next.mode;
     for (const e of next.effects) crun(e, from);
   }
+  const pickMenu = (id: CompanionMenuId): void => {
+    switch (id) {
+      case "hush": cstep({ type: "orb-double-click" }); return;
+      case "mic": cstep({ type: "orb-click" }); return;
+      case "tuck": cstep({ type: "tuck" }); return;
+      case "hide": cstep({ type: "hide" }); return;
+      case "palette":
+        cstep({ type: "palette-summoned" });
+        // After the window has its palette size: the shell shows and focuses it.
+        queue(async () => { await invoke("open_window", { label: "main" }); });
+        return;
+      case "bubble":
+        bubbleWords = !bubbleWords;
+        writeBubbleWords(bubbleWords);
+        companion.setWords(bubbleWords);
+        return;
+      case "settings":
+        void invoke("open_window", { label: "settings" }).catch(() => {/* best effort */});
+        return;
+    }
+  };
+  const openMenu = (): void => {
+    const v = opts.voice();
+    const entries = companionMenu({
+      mode: cmode,
+      voiceActive: v?.active === true,
+      muted: v?.muted === true,
+      speaking,
+      bubbleWords,
+    });
+    (opts.menu ?? popupCompanionMenu)(entries, pickMenu);
+  };
   /** The Talk shortcut: to the surface that is up, else to the one the look calls for. */
   const hotkey = (): void => {
     const voiceActive = opts.voice()?.active === true;
@@ -405,7 +509,9 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     voiceState(state, detail, active) {
       view.setState(state, detail);
       companion.setState(state, detail);
+      speaking = state === "speaking";
       if (!active) {
+        clearOrbMute(); // the conversation is over: its mute does not outlive it
         step({ type: "voice-ended", error: state === "error" });
         cstep({ type: "voice-ended", error: state === "error" });
       }

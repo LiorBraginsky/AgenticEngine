@@ -203,6 +203,19 @@ export class VoiceController {
     }
   }
 
+  /**
+   * The user told the Engine to stop talking: what is playing and queued is dropped, and the
+   * daemon stops the reply, the same way as when the user talks over it. The conversation goes on.
+   */
+  hush(): void {
+    const s = this.session;
+    if (s === undefined) return;
+    s.dropAudio = true;
+    this.clearCaptionTimers(s); // sentences that will not play now are not shown
+    s.player.flush();
+    s.client.send({ type: "playback_stopped" });
+  }
+
   private openMic(s: Session): void {
     const cap = this.deps.createCapture();
     s.capture = cap;

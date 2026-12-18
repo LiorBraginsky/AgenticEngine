@@ -15,6 +15,7 @@ import { engineVoiceOn } from "../auto-enable.js";
 import { mountVoice, VOICE_OFF_NAME, type MountedVoice } from "../mount.js";
 import { mountQuickVoice, type QuickVoice } from "../quick-voice-mount.js";
 import { EV_PANEL_SHOWN, EV_VOICE_HOTKEY } from "../quick-voice.js";
+import type { CompanionMenuEntry, CompanionMenuId } from "../companion.js";
 
 type Callback = (data: unknown) => void;
 const g = globalThis as unknown as Record<string, unknown>;
@@ -142,7 +143,9 @@ function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb") {
       return r;
     },
   });
+  const menu: { entries: CompanionMenuEntry[]; pick(id: CompanionMenuId): void } = { entries: [], pick: () => {} };
   ref.quick = mountQuickVoice({
+    menu: (entries, pick) => { menu.entries = entries; menu.pick = pick; },
     voice: () => voice,
     pref: { mode: look, character: "ember" },
     onCollapsed: () => {},
@@ -155,7 +158,13 @@ function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb") {
     const b = document.querySelector<HTMLElement>("#companion .cp-bubble");
     return b === null || b.hidden ? undefined : b.textContent;
   };
-  return { button, label, voice, quick, pillText, bubbleText, st };
+  /** A right click on the companion: the menu it would show, and its `pick`. */
+  const openMenu = (): typeof menu => {
+    const W = (win as unknown as { MouseEvent: new (t: string, i: object) => Event }).MouseEvent;
+    document.querySelector("#companion")!.dispatchEvent(new W("contextmenu", { bubbles: true, cancelable: true }));
+    return menu;
+  };
+  return { button, label, voice, quick, pillText, bubbleText, openMenu, st };
 }
 
 /**
@@ -219,6 +228,41 @@ test("voice off: the Talk shortcut brings the pill up, which says voice is off, 
   // The palette hotkey ends that moment at once (and its timer with it).
   deliver(EV_PANEL_SHOWN);
   await until("the pill gone", () => !m.quick.isPill && document.documentElement.dataset["layout"] === undefined);
+});
+
+test("voice off: the companion's menu cannot turn voice on (mute and stop are greyed, and picking mute starts nothing)", async () => {
+  const m = mount(false);
+  await muteRead();
+  deliver(EV_VOICE_HOTKEY);
+  await until("the bubble says voice is off", () => m.bubbleText() === "Voice is off: turn it on in Settings");
+  const menu = m.openMenu();
+  const enabled = (id: string): boolean | undefined => menu.entries.find((e) => e.kind === "item" && e.id === id && e.enabled) !== undefined;
+  expect([enabled("hush"), enabled("mic")]).toEqual([false, false]);
+  menu.pick("mic");
+  expect(m.voice.active).toBe(false);
+  expect(m.voice.muted).toBe(true); // the tray's mute (this shell starts muted) is untouched
+  expect(settingsCalls).toEqual([READ]);
+  expect(sockets).toEqual([]);
+});
+
+test("voice on: the companion's menu offers the mic of the running conversation and hides the orb completely; the tray's mute is not lifted", async () => {
+  const m = mount(true);
+  await muteRead();
+  deliver(EV_VOICE_HOTKEY);
+  await until("the session started", () => sockets.length === 1);
+  expect(document.documentElement.dataset["layout"]).toBe("companion");
+  const mic = (): CompanionMenuEntry | undefined => m.openMenu().entries.find((e) => e.kind === "item" && e.id === "mic");
+  // This shell starts with the tray's mute on: summoning the orb did not lift it.
+  expect(m.voice.muted).toBe(true);
+  expect(mic()).toMatchObject({ label: "Unmute microphone", enabled: true });
+  // Hidden completely: voice stops, the window is the palette's, and a mute that was set in the
+  // tray is still on (only a mute made from the orb ends with its conversation).
+  m.openMenu().pick("hide");
+  await until("hidden completely", () => !m.quick.isPill && document.documentElement.dataset["layout"] === undefined);
+  expect(m.voice.active).toBe(false);
+  expect(m.voice.muted).toBe(true);
+  expect(sockets.length).toBe(1);
+  expect(settingsCalls).toEqual([READ]);
 });
 
 test("voice on: the mic button opens one socket, as before, and writes no settings", async () => {

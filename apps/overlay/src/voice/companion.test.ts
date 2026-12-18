@@ -7,6 +7,7 @@ import {
   COMPANION_FULL_HEIGHT,
   COMPANION_WIDTH,
   bubbleText,
+  companionMenu,
   companionOnScreen,
   companionRect,
   companionStep,
@@ -56,8 +57,7 @@ describe("tucked behind the edge the mic is off; three ways bring it back listen
     expect(companionStep("tucked", { type: "dragged" })).toEqual({ mode: "shown", effects: ["untuck", "start-voice"] });
   });
 
-  test("a click or a drag during a conversation changes nothing here", () => {
-    expect(companionStep("shown", { type: "orb-click" })).toEqual({ mode: "shown", effects: [] });
+  test("a drag during a conversation only moves it", () => {
     expect(companionStep("shown", { type: "dragged" })).toEqual({ mode: "shown", effects: [] });
   });
 
@@ -70,6 +70,80 @@ describe("tucked behind the edge the mic is off; three ways bring it back listen
   test("a voice session ending elsewhere does not move a tucked or absent orb", () => {
     expect(companionStep("tucked", { type: "voice-ended", error: false })).toEqual({ mode: "tucked", effects: [] });
     expect(companionStep("off", { type: "voice-ended", error: true })).toEqual({ mode: "off", effects: [] });
+  });
+});
+
+describe("gestures on the orb during a conversation, and the menu's two ways to hide", () => {
+  test("one click: the mic closes (or opens again); the conversation and the orb stay", () => {
+    expect(companionStep("shown", { type: "orb-click" })).toEqual({ mode: "shown", effects: ["toggle-mic"] });
+  });
+
+  test("a double click: the Engine stops talking; nothing else changes", () => {
+    expect(companionStep("shown", { type: "orb-double-click" })).toEqual({ mode: "shown", effects: ["hush"] });
+  });
+
+  test("a double click on a tucked orb brings it back, like a click", () => {
+    expect(companionStep("tucked", { type: "orb-double-click" })).toEqual({ mode: "shown", effects: ["show", "start-voice"] });
+  });
+
+  test("clicks do nothing while an error is shown, or with no orb on screen", () => {
+    for (const mode of ["closing", "off", "parked"] as const) {
+      expect(companionStep(mode, { type: "orb-click" })).toEqual({ mode, effects: [] });
+      expect(companionStep(mode, { type: "orb-double-click" })).toEqual({ mode, effects: [] });
+    }
+  });
+
+  test("hide to the edge: the conversation ends and it tucks", () => {
+    expect(companionStep("shown", { type: "tuck" })).toEqual({ mode: "tucked", effects: ["stop-voice", "tuck"] });
+    expect(companionStep("closing", { type: "tuck" })).toEqual({ mode: "tucked", effects: ["tuck"] });
+    expect(companionStep("tucked", { type: "tuck" })).toEqual({ mode: "tucked", effects: [] });
+  });
+
+  test("hide completely: voice stops and the orb leaves the screen, from wherever it is", () => {
+    for (const mode of ["shown", "tucked", "closing"] as const) {
+      expect(companionStep(mode, { type: "hide" })).toEqual({ mode: "off", effects: ["stop-voice", "hide"] });
+    }
+    expect(companionStep("parked", { type: "hide" })).toEqual({ mode: "parked", effects: [] });
+  });
+
+  test("after hiding completely the shortcut summons it again", () => {
+    expect(companionStep("off", { type: "hotkey", voiceActive: false }).mode).toBe("shown");
+  });
+});
+
+describe("the context menu", () => {
+  const base = { mode: "shown", voiceActive: true, muted: false, speaking: false, bubbleWords: true } as const;
+  const item = (entries: ReturnType<typeof companionMenu>, id: string) => {
+    const e = entries.find((x) => x.kind === "item" && x.id === id);
+    if (e?.kind !== "item") throw new Error(`no ${id}`);
+    return e;
+  };
+
+  test("lists, in order: stop talking, the mic, the two ways to hide, palette, bubble text, settings", () => {
+    expect(companionMenu(base).map((e) => (e.kind === "item" ? e.id : "-"))).toEqual([
+      "hush", "mic", "-", "tuck", "hide", "-", "palette", "bubble", "settings",
+    ]);
+  });
+
+  test("stop talking is offered only while the Engine speaks", () => {
+    expect(item(companionMenu(base), "hush").enabled).toBe(false);
+    expect(item(companionMenu({ ...base, speaking: true }), "hush").enabled).toBe(true);
+  });
+
+  test("the mic item names what it will do", () => {
+    expect(item(companionMenu(base), "mic").label).toBe("Mute microphone");
+    expect(item(companionMenu({ ...base, muted: true }), "mic").label).toBe("Unmute microphone");
+  });
+
+  test("tucked: nothing to stop, mute or tuck; it can still be hidden completely", () => {
+    const m = companionMenu({ ...base, mode: "tucked", voiceActive: false });
+    expect(["hush", "mic", "tuck"].map((id) => item(m, id).enabled)).toEqual([false, false, false]);
+    expect(item(m, "hide").enabled).toBe(true);
+  });
+
+  test("the bubble item carries its check mark", () => {
+    expect(item(companionMenu(base), "bubble").checked).toBe(true);
+    expect(item(companionMenu({ ...base, bubbleWords: false }), "bubble").checked).toBe(false);
   });
 });
 
@@ -127,6 +201,12 @@ describe("the bubble shows the words of whoever is talking, and nothing else", (
     const c = after({ type: "user", text: "What's on my plate?" }, { type: "engine", text: "Two things." });
     expect(bubbleText("listening", undefined, c)).toBe("");
     expect(bubbleText("idle", undefined, c)).toBe("");
+  });
+
+  test("with the bubble's text turned off: no words, the state lines stay", () => {
+    const c = after({ type: "user", text: "What's on my plate?" }, { type: "engine", text: "Two things." });
+    expect(bubbleText("speaking", undefined, c, false)).toBe("");
+    expect(bubbleText("muted", undefined, c, false)).toBe("Muted");
   });
 
   test("loading, muted and errors are a short state line", () => {

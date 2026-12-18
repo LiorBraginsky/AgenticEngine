@@ -492,7 +492,7 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     await waitFor("the picked corner saved", () => (settingsJson(e).appearance as { pill?: { position?: string } } | undefined)?.pill?.position === "bottom-left" || undefined);
   }, T);
 
-  test("the companion tucks behind the screen edge with the mic closed; a click brings it back listening", async () => {
+  test("the companion: a click closes and reopens the mic; it tucks behind the screen edge with the mic closed; a click brings it back listening", async () => {
     const e = await start({
       initScripts: [micShim()],
       env: { AGENTIC_VOICE: "1", AGENTIC_VOICE_PREWARM: "0", AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", FAKE_VOICE_WORKER, "--fake"]) },
@@ -521,6 +521,17 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     const out = positions(e, "main", "main").at(-1)!;
     e.handlers.set("plugin:window|current_monitor", () => SECOND);
 
+    // One click on the orb: the mic closes, the orb stays. Another: it listens again.
+    await main.locator("#companion .cp-orb").click();
+    await waitFor("the mic closed", async () => (await companion.getAttribute("data-state")) === "muted" || undefined);
+    expect(await companion.getAttribute("data-tucked")).toBeNull();
+    await main.locator("#companion .cp-orb").click();
+    await waitFor("listening after the second click", listening);
+    expect(await micOpened()).toBe(2);
+    // Muted from the orb once more, then tucked away: that mute ends with the conversation.
+    await main.locator("#companion .cp-orb").click();
+    await waitFor("the mic closed again", async () => (await companion.getAttribute("data-state")) === "muted" || undefined);
+
     // The shortcut again: the conversation ends and the orb goes half behind the right edge.
     await hotkey();
     await waitFor("the companion tucked", async () => (await companion.getAttribute("data-tucked")) === "right" || undefined);
@@ -529,14 +540,14 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     expect(tucked).toBe(4288 - 120);
     await waitFor("voice ended", async () => (await companion.getAttribute("data-state")) === "idle" || undefined);
     expect(await companion.isVisible()).toBe(true);
-    expect(await micOpened()).toBe(1); // nothing reopened the mic
+    expect(await micOpened()).toBe(2); // nothing reopened the mic
 
     // A click on the tucked orb: back where it stood, and it listens again.
     await main.locator("#companion .cp-orb").click();
     await waitFor("the companion out again", async () => (await companion.getAttribute("data-tucked")) === null || undefined);
     await waitFor("back at its place", () => positions(e, "main", "main").at(-1) === out || undefined);
     await waitFor("voice listening again", listening);
-    expect(await micOpened()).toBe(2);
+    expect(await micOpened()).toBe(3);
   }, T);
 });
 

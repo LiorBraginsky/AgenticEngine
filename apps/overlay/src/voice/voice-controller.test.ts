@@ -270,6 +270,30 @@ test("speech audio is played; barge_in flushes, reports playback_stopped, drops 
   expect(t.players[0]!.chunks).toEqual([[1, 2], [5]]);
 });
 
+test("hush: playback stops now, the daemon is told, in-transit audio and captions of that reply are dropped; the session stays", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  const audio = (s: number[]) => t.fake.fire("message", { data: encodePcm16LE(Int16Array.from(s)) });
+  t.server({ type: "speak_started", turn_id: "t1", lang: "en" });
+  audio([1, 2]);
+  t.ctl.hush();
+  expect(t.players[0]!.flushes).toBe(1);
+  expect(t.fake.json().at(-1)).toEqual({ type: "playback_stopped" });
+  audio([9, 9]); // still in transit from the reply that was cut
+  expect(t.players[0]!.chunks).toEqual([[1, 2]]);
+  expect(t.ctl.active).toBe(true);
+  t.server({ type: "speak_started", turn_id: "t2", lang: "en" });
+  audio([5]);
+  expect(t.players[0]!.chunks).toEqual([[1, 2], [5]]);
+});
+
+test("hush with no session does nothing", () => {
+  const t = setup();
+  t.ctl.hush();
+  expect(t.players).toHaveLength(0);
+});
+
 test("setMuted(true) stops the mic at once and tells the daemon; unmute reopens it", () => {
   const t = setup();
   t.ctl.start("auto");

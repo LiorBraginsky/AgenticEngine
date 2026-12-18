@@ -977,15 +977,13 @@ export class MemoryStore {
   }
 
   /**
-   * Rewrite the per-thread JSONL mirror so the message line for `messageId`
-   * has its `content` replaced by REDACTION_MARKER.
-   *
-   * Called by WriteGate.forget() to enforce ARCHIVE-AS-TRUTH / spec §3.2
-   * invariant 1: "the mirror never holds plaintext after a forget either."
-   * This makes forget a rewrite (not purely append-only) for the mirror —
-   * required by the plan's own contract, not a new design decision.
+   * Rewrite the per-thread JSONL mirror: the message lines of `messageId` (one id or a set) get
+   * their `content`, and their edit lines their `replacement`, replaced by REDACTION_MARKER.
+   * Called by WriteGate's message forgets (spec §3.2 invariant 1: "the mirror never holds
+   * plaintext after a forget either"), so forget is a rewrite, not append-only, for the mirror.
    */
-  redactMirrorMessage(threadId: string, messageId: string): void {
+  redactMirrorMessage(threadId: string, messageId: string | ReadonlySet<string>): void {
+    const ids: ReadonlySet<unknown> = typeof messageId === "string" ? new Set([messageId]) : messageId;
     const mirrorPath = join(this.threadsDir, `${threadId}.jsonl`);
     if (!existsSync(mirrorPath)) return;
     const lines = readFileSync(mirrorPath, "utf8").split("\n");
@@ -997,12 +995,11 @@ export class MemoryStore {
       } catch {
         return line; // unparseable line — leave intact
       }
-      if (parsed["event"] === "message" && parsed["id"] === messageId) {
-        return JSON.stringify({ ...parsed, content: REDACTION_MARKER });
-      }
+      if (parsed["event"] === "message" && ids.has(parsed["id"])) return JSON.stringify({ ...parsed, content: REDACTION_MARKER });
+      if (parsed["event"] === "edit" && ids.has(parsed["target_message_id"])) return JSON.stringify({ ...parsed, replacement: REDACTION_MARKER });
       return line;
     });
-    writeFileSync(mirrorPath, rewritten.join("\n"));
+    if (rewritten.some((line, i) => line !== lines[i])) writeFileSync(mirrorPath, rewritten.join("\n")); // unchanged: not rewritten
   }
 
   /**

@@ -1,6 +1,6 @@
 import { test, expect, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, statSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { MemoryStore } from "./store.js";
 import { WriteGate, REDACTION_MARKER } from "./write-gate.js";
@@ -814,5 +814,224 @@ test("appendTurn no-ops on a status='forgotten' thread (MAJOR-2 — the beginTur
   expect(mirror).not.toContain("sneaky post-erase plaintext");
   const status = db.query("SELECT status FROM threads WHERE thread_id=?").get(t) as { status: string };
   expect(status.status).toBe("forgotten"); // still terminal — the race never reopens it
+  store.close();
+});
+
+// ── forget one message / one day: mirror repair and the audit trail ──
+
+/** Three turns in three sessions at t=100, 200, 300; one memory action recorded inside each. */
+function threeTurns() {
+  const f = fresh();
+  const t = f.store.createThread();
+  const ids: string[] = [];
+  for (const [n, at] of [[1, 100], [2, 200], [3, 300]] as const) {
+    const pair = f.gate.appendTurn(t, [{ role: "user", content: `turn ${n} question` }, { role: "assistant", content: `turn ${n} answer` }], `s${n}`, CTX);
+    for (const id of pair) f.store.rawDb().query("UPDATE messages SET created_at = ? WHERE id = ?").run(at, id);
+    ids.push(...pair);
+    f.store.recordMemoryActionEvent({ thread_id: t, action: "remember", outcome: "applied", fact_text: `fact of turn ${n}`, actor: "agent" });
+    f.store.rawDb().query("UPDATE memory_action_events SET created_at = ? WHERE fact_text = ?").run(at - 10, `fact of turn ${n}`);
+  }
+  const events = (): string[] => (f.store.rawDb().query("SELECT fact_text FROM memory_action_events ORDER BY created_at").all() as { fact_text: string }[]).map((e) => e.fact_text);
+  return { ...f, t, ids, events };
+}
+const forgetLines = (mirrorText: string, id: string): number => mirrorText.split("\n").filter((l) => l.includes('"event":"forget"') && l.includes(id)).length;
+
+test("forgetMessage: a mirror left with plaintext by a failed rewrite is cleaned by the next call; one forget line", () => {
+  const { store, gate, dir, t, ids } = threeTurns();
+  const mirrorPath = join(dir, "threads", `${t}.jsonl`);
+  const spy = spyOn(store, "redactMirrorMessage").mockImplementationOnce(() => { throw new Error("disk full"); });
+  expect(() => gate.forgetMessage(ids[0]!, CTX)).toThrow("disk full");
+  spy.mockRestore();
+  // The DB committed (tombstone, scrub); the mirror still holds the words.
+  expect(store.rawDb().query("SELECT content FROM messages WHERE id = ?").get(ids[0]!)).toEqual({ content: REDACTION_MARKER });
+  expect(readFileSync(mirrorPath, "utf8")).toContain("turn 1 question");
+  expect(gate.forgetMessage(ids[0]!, CTX)).toEqual({ ok: true, erased: 0 });
+  const after = readFileSync(mirrorPath, "utf8");
+  expect(after).not.toContain("turn 1 question");
+  expect(after).toContain("turn 1 answer"); // only the requested message
+  expect(forgetLines(after, ids[0]!)).toBe(1);
+  store.close();
+});
+
+test("forgetRange: an already-forgotten message of the day whose mirror kept the words is redacted again", () => {
+  const { store, gate, dir, t, ids } = threeTurns();
+  const mirrorPath = join(dir, "threads", `${t}.jsonl`);
+  const spy = spyOn(store, "redactMirrorMessage").mockImplementationOnce(() => { throw new Error("disk full"); });
+  expect(() => gate.forgetRange(100, 101, CTX)).toThrow("disk full");
+  spy.mockRestore();
+  expect(readFileSync(mirrorPath, "utf8")).toContain("turn 1 question");
+  expect(gate.forgetRange(100, 101, CTX)).toEqual({ ok: true, erased: 0 });
+  const after = readFileSync(mirrorPath, "utf8");
+  expect(after).not.toContain("turn 1 question");
+  expect(after).not.toContain("turn 1 answer");
+  expect(after).toContain("turn 2 question");
+  expect(forgetLines(after, ids[0]!)).toBe(1);
+  expect(forgetLines(after, ids[1]!)).toBe(1);
+  store.close();
+});
+
+test("forgetMessage scrubs the fact text of its own turn's memory actions only (the auditActionsByReply rule); facts stay", () => {
+  const { store, gate, ids, events } = threeTurns();
+  const factId = store.insertFact({ fact: "Likes tea", canonical: "likes tea", provenance: ids[2]!, scope: "cross-thread", expiry: null, confidence: 0.9, authored_by: "machine", topics: [] }, "test");
+  gate.forgetMessage(ids[3]!, CTX); // turn 2's answer
+  expect(events()).toEqual(["fact of turn 1", REDACTION_MARKER, "fact of turn 3"]);
+  gate.forgetMessage(ids[4]!, CTX); // turn 3's question
+  expect(events()).toEqual(["fact of turn 1", REDACTION_MARKER, REDACTION_MARKER]);
+  expect(store.rawDb().query("SELECT COUNT(*) AS n FROM memory_action_events").get()).toEqual({ n: 3 }); // rows kept
+  expect(store.rawDb().query("SELECT id FROM distilled_facts").all()).toEqual([{ id: factId }]);
+  store.close();
+});
+
+test("forgetRange scrubs the fact text of the memory actions of its messages' turns only (the forgetMessage rule)", () => {
+  const { gate, store, events } = threeTurns();
+  gate.forgetRange(150, 250, CTX); // turn 2's messages (200); its event (190) goes with them
+  expect(events()).toEqual(["fact of turn 1", REDACTION_MARKER, "fact of turn 3"]);
+  store.close();
+});
+
+test("forgetRange at midnight: a turn's event recorded before midnight goes with its messages stored after it", () => {
+  // Turn 2's tool event is at 190 (23:59:55), its messages are stored at 200 (00:00:05); midnight is 195.
+  const { gate, store, events } = threeTurns();
+  gate.forgetRange(195, 295, CTX); // the day after midnight: turn 2's messages, so turn 2's event too
+  expect(events()).toEqual(["fact of turn 1", REDACTION_MARKER, "fact of turn 3"]);
+  store.close();
+});
+
+test("forgetRange at midnight: the day before keeps the event of a turn whose messages stay", () => {
+  const { gate, store, events } = threeTurns();
+  gate.forgetRange(95, 195, CTX); // turn 1's event (90) is outside, its messages (100) inside; turn 2's event (190) inside, its messages outside
+  expect(events()).toEqual([REDACTION_MARKER, "fact of turn 2", "fact of turn 3"]);
+  store.close();
+});
+
+test("daemon start: a mirror a failed forget left with the words is redacted, with no new forget call", () => {
+  const { store, gate, dir, t, ids } = threeTurns();
+  const mirrorPath = join(dir, "threads", `${t}.jsonl`);
+  const spy = spyOn(store, "redactMirrorMessage").mockImplementation(() => { throw new Error("disk full"); });
+  expect(() => gate.forgetMessage(ids[0]!, CTX)).toThrow("disk full");
+  spy.mockRestore();
+  expect(readFileSync(mirrorPath, "utf8")).toContain("turn 1 question");
+  store.close();
+  const reopened = new MemoryStore({ dataDir: dir }); // the next daemon start
+  new WriteGate(reopened, new RuleBasedScanner());
+  const after = readFileSync(mirrorPath, "utf8");
+  expect(after).not.toContain("turn 1 question");
+  expect(after).toContain("turn 1 answer"); // only forgotten messages
+  expect(forgetLines(after, ids[0]!)).toBe(1); // the forget line was written by the failed call already
+  reopened.close();
+});
+
+/** Two threads, one message each on the same day (thread A's first). */
+function twoThreads() {
+  const f = fresh();
+  const a = f.store.createThread();
+  const b = f.store.createThread();
+  for (const [t, at, word] of [[a, 100, "alpha"], [b, 110, "bravo"]] as const) {
+    const [id] = f.gate.appendTurn(t, [{ role: "user", content: `${word} words` }], "s1", CTX);
+    f.store.rawDb().query("UPDATE messages SET created_at = ? WHERE id = ?").run(at, id!);
+  }
+  const mirror = (t: string): string => readFileSync(join(f.dir, "threads", `${t}.jsonl`), "utf8");
+  return { ...f, a, b, mirror };
+}
+
+test("forgetRange: a mirror rewrite failing in one thread does not skip the other thread; the failure is thrown", () => {
+  const { store, gate, a, b, mirror } = twoThreads();
+  const real = store.redactMirrorMessage.bind(store);
+  const spy = spyOn(store, "redactMirrorMessage").mockImplementation((t, ids) => {
+    if (t === a) throw new Error("disk full");
+    real(t, ids);
+  });
+  expect(() => gate.forgetRange(0, 200, CTX)).toThrow("disk full");
+  spy.mockRestore();
+  expect(mirror(b)).not.toContain("bravo words");
+  expect(mirror(b)).toContain('"event":"forget"');
+  expect(mirror(a)).toContain('"event":"forget"'); // A's forget line is still written
+  store.close();
+});
+
+test("forgetRange: a forget line failing to append in one thread skips no mirror redaction", () => {
+  const { store, gate, a, b, mirror } = twoThreads();
+  const real = store.mirrorEvent.bind(store);
+  const spy = spyOn(store, "mirrorEvent").mockImplementation((t, payload) => {
+    if (t === a) throw new Error("disk full");
+    real(t, payload);
+  });
+  expect(() => gate.forgetRange(0, 200, CTX)).toThrow("disk full");
+  spy.mockRestore();
+  expect(mirror(a)).not.toContain("alpha words");
+  expect(mirror(b)).not.toContain("bravo words");
+  expect(mirror(b)).toContain('"event":"forget"');
+  store.close();
+});
+
+test("forgetRange: each message row of a thread is read a bounded number of times, not once per erased message × event", () => {
+  const { store, gate } = fresh();
+  const t = store.createThread();
+  const TURNS = 60;
+  for (let n = 0; n < TURNS; n++) {
+    const at = 1000 + n * 10;
+    const pair = gate.appendTurn(t, [{ role: "user", content: `q${n}` }, { role: "assistant", content: `a${n}` }], `s${n}`, CTX);
+    for (const id of pair) store.rawDb().query("UPDATE messages SET created_at = ? WHERE id = ?").run(at, id);
+    store.recordMemoryActionEvent({ thread_id: t, action: "remember", outcome: "applied", fact_text: `fact ${n}`, actor: "agent" });
+    store.rawDb().query("UPDATE memory_action_events SET created_at = ? WHERE fact_text = ?").run(at - 5, `fact ${n}`);
+  }
+  // Count every read of a row of the thread's ordered message list (the turn slots).
+  let reads = 0;
+  const countRows = (rows: unknown[]): unknown[] =>
+    new Proxy(rows, {
+      get(target, prop, receiver) {
+        if (typeof prop === "string" && /^\d+$/.test(prop)) reads++;
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+  const real = store.rawDb();
+  const counted = new Proxy(real, {
+    get(target, prop) {
+      if (prop === "query") {
+        return (sql: string) => {
+          const st = target.query(sql);
+          if (!sql.includes("ORDER BY turn_index")) return st;
+          return { all: (...args: Parameters<typeof st.all>) => countRows(st.all(...args)) };
+        };
+      }
+      const v = Reflect.get(target, prop) as unknown;
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+    },
+  });
+  const spy = spyOn(store, "rawDb").mockImplementation(() => counted);
+  expect(gate.forgetRange(0, 10_000, CTX)).toEqual({ ok: true, erased: TURNS * 2 });
+  spy.mockRestore();
+  const facts = store.rawDb().query("SELECT fact_text FROM memory_action_events").all() as { fact_text: string }[];
+  expect(facts.every((e) => e.fact_text === REDACTION_MARKER)).toBe(true);
+  expect(reads).toBeGreaterThan(0);
+  expect(reads).toBeLessThanOrEqual(10 * TURNS * 2); // a few passes over the thread, not erased × events × messages
+  store.close();
+});
+
+test("daemon start: a mirror that already holds no forgotten words is not rewritten", () => {
+  const { store, gate, dir, t, ids } = threeTurns();
+  gate.forgetMessage(ids[0]!, CTX);
+  store.close();
+  const mirrorPath = join(dir, "threads", `${t}.jsonl`);
+  const before = readFileSync(mirrorPath, "utf8");
+  utimesSync(mirrorPath, 1_000, 1_000); // a rewrite would move the mtime to now
+  const reopened = new MemoryStore({ dataDir: dir });
+  new WriteGate(reopened, new RuleBasedScanner());
+  expect(statSync(mirrorPath).mtimeMs).toBe(1_000_000);
+  expect(readFileSync(mirrorPath, "utf8")).toBe(before);
+  reopened.close();
+});
+
+test("daemon start: a database error in the mirror repair is logged and does not stop the start", () => {
+  const { store, gate, ids } = threeTurns();
+  gate.forgetMessage(ids[0]!, CTX);
+  const db = spyOn(store, "rawDb").mockImplementationOnce(() => { throw new Error("database is locked"); });
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  expect(() => new WriteGate(store, new RuleBasedScanner())).not.toThrow();
+  expect(log).toHaveBeenCalledTimes(1);
+  expect(String(log.mock.calls[0]?.[0])).toContain("mirror repair");
+  expect(JSON.stringify(log.mock.calls)).not.toContain("turn 1");
+  log.mockRestore();
+  db.mockRestore();
   store.close();
 });

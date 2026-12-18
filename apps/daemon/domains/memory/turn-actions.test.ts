@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { auditActionsByReply, ReplyActionLog, withReplyActions, type TailEntry } from "./turn-actions.js";
+import { auditActionsByReply, ReplyActionLog, slotFinder, withReplyActions, type TailEntry } from "./turn-actions.js";
 import type { MemoryActionEventRow } from "./store.js";
 
 const entry = (id: string, role: "user" | "assistant", createdAt: number, sessionId = "s1"): TailEntry => ({
@@ -61,4 +61,11 @@ test("ReplyActionLog is bounded: oldest replies and least recently used threads 
   for (let t = 1; t <= 20; t++) log.record(`t${t}`, "m", [{ tool: "x", outcome: "done" }]);
   expect(log.forThread("t0")).toBeUndefined();
   expect(log.forThread("t20")?.size).toBe(1);
+});
+
+test("slotFinder gives the first slot at or after an event, as a scan would, also when createdAt goes back", () => {
+  const slots = [300, 100, 200, 500, 400, 500].map((createdAt) => ({ createdAt }));
+  const slotOf = slotFinder(slots);
+  for (const at of [0, 100, 150, 300, 301, 450, 500, 501]) expect(slotOf(at)).toBe(slots.findIndex((s) => s.createdAt >= at));
+  expect(slotFinder([])(1)).toBe(-1);
 });

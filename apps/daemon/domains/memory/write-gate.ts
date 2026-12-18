@@ -4,6 +4,7 @@ import { REDACTION_MARKER } from "./schema.js";
 import type { MemoryScanner } from "./scanner/memory-scanner.js";
 import { normalizeFactText } from "./normalize-fact-text.js";
 import { memDebug } from "./debug-log.js";
+import { turnEvents, type TurnSlot } from "./turn-actions.js";
 
 export { REDACTION_MARKER };
 
@@ -11,6 +12,8 @@ export { REDACTION_MARKER };
  *  the erase matrix (survives un-scrubbed), so forgetThread persists a FIXED constant regardless of
  *  the caller-supplied `reason` — no user free-text can ever reach that un-erasable column. */
 const THREAD_FORGET_REASON = "thread_forget";
+/** Same rule for the user's message and day forget: a fixed reason, never caller text. */
+const MESSAGE_FORGET_REASON = "message_forget";
 
 /**
  * Context every memory write carries. MF-01 only records `authored_by` (so the
@@ -34,6 +37,11 @@ export type ForgetThreadResult =
   | { ok: false; reason: "not_found" } // unknown thread → route maps 404
   | { ok: false; reason: "refused_machine" }; // machine ctx → human-only by construction
 
+/** Typed result for `forgetMessage` / `forgetRange`: how many messages the call erased. */
+export type ForgetMessagesResult =
+  | { ok: true; erased: number }
+  | { ok: false; reason: "not_found" | "refused_machine" };
+
 /**
  * WRITE-GATE (spec §3.3) — the SINGLE function every memory write flows through.
  * MF-03 fills two policies at the TOP of each method:
@@ -48,7 +56,43 @@ export class WriteGate {
   constructor(
     private readonly store: MemoryStore,
     private readonly scanner: MemoryScanner,
-  ) {}
+  ) {
+    this.repairMirrors();
+  }
+
+  /**
+   * At daemon start: a mirror rewrite that failed after its forget committed (or a daemon that
+   * died in between) is finished, so no user action is needed. Every message whose row is
+   * forgotten loses its words in its thread's mirror; a thread that fails is tried at the next start.
+   */
+  private repairMirrors(): void {
+    let threads: { thread_id: string }[];
+    try {
+      threads = this.store
+        .rawDb()
+        .query("SELECT DISTINCT m.thread_id AS thread_id FROM messages m JOIN mutations x ON x.target_message_id = m.id AND x.kind = 'tombstone'")
+        .all() as { thread_id: string }[];
+    } catch (err) {
+      console.error("[memory] mirror repair skipped:", err); // a repair never stops the daemon start
+      return;
+    }
+    for (const { thread_id } of threads) {
+      try {
+        this.redactForgottenInMirror(thread_id);
+      } catch (err) {
+        console.error(`[memory] mirror repair failed for thread ${thread_id}:`, err);
+      }
+    }
+  }
+
+  /** The thread's mirror holds no words of a forgotten message (a no-op when it already does not). */
+  private redactForgottenInMirror(threadId: string): void {
+    const ids = this.store
+      .rawDb()
+      .query("SELECT m.id AS id FROM messages m WHERE m.thread_id = ? AND EXISTS (SELECT 1 FROM mutations x WHERE x.target_message_id = m.id AND x.kind = 'tombstone')")
+      .all(threadId) as { id: string }[];
+    if (ids.length > 0) this.store.redactMirrorMessage(threadId, new Set(ids.map((r) => r.id)));
+  }
 
   /**
    * Append a completed turn's messages to the durable thread. Returns message ids.
@@ -181,6 +225,126 @@ export class WriteGate {
     this.store.redactMirrorThread(threadId);
     this.store.mirrorEvent(threadId, { event: "thread_forget", actor: ctx.actor, created_at: now });
     return { ok: true };
+  }
+
+  /**
+   * The user's "forget this message": erases one message (user or Engine) as forgetThread erases
+   * each of its messages, and scrubs the fact text of the memory actions of its turn from the
+   * audit trail (turnEvents, the rule auditActionsByReply uses). Facts are not touched
+   * (Ruling 2). Already forgotten → { erased: 0 }, and the scrubs run again.
+   */
+  forgetMessage(messageId: string, ctx: WriteContext): ForgetMessagesResult {
+    if (ctx.authored_by === "machine") return { ok: false, reason: "refused_machine" };
+    const db = this.store.rawDb();
+    const row = db.query("SELECT thread_id FROM messages WHERE id = ?").get(messageId) as { thread_id: string } | null;
+    if (row === null) return { ok: false, reason: "not_found" };
+    return { ok: true, erased: this.eraseMessages([messageId], ctx, () => this.scrubTurnEvents(row.thread_id, [messageId])) };
+  }
+
+  /** The user's "forget this day": every message whose created_at is in [from, to), in any thread,
+   *  and the fact text of the memory actions of each of those messages' turns (the forgetMessage
+   *  rule: an event recorded before midnight for a turn stored after it goes with that turn). */
+  forgetRange(from: number, to: number, ctx: WriteContext): ForgetMessagesResult {
+    if (ctx.authored_by === "machine") return { ok: false, reason: "refused_machine" };
+    const db = this.store.rawDb();
+    const rows = db
+      .query("SELECT id, thread_id FROM messages WHERE created_at >= ? AND created_at < ? ORDER BY created_at, rowid")
+      .all(from, to) as { id: string; thread_id: string }[];
+    const byThread = new Map<string, string[]>();
+    for (const r of rows) byThread.set(r.thread_id, [...(byThread.get(r.thread_id) ?? []), r.id]);
+    const scrubEvents = (): void => {
+      for (const [threadId, ids] of byThread) this.scrubTurnEvents(threadId, ids);
+    };
+    return { ok: true, erased: this.eraseMessages(rows.map((r) => r.id), ctx, scrubEvents) };
+  }
+
+  /** §0.4 audit-trail scrub for the turns of some messages of one thread (rows kept, fact_text gone), as forgetThread does for a thread. */
+  private scrubTurnEvents(threadId: string, messageIds: readonly string[]): void {
+    const db = this.store.rawDb();
+    const msgs = db
+      .query("SELECT id, role, session_id AS sessionId, created_at AS createdAt FROM messages WHERE thread_id = ? ORDER BY turn_index, rowid")
+      .all(threadId) as (TurnSlot & { id: string })[];
+    const events = db
+      .query("SELECT id, created_at FROM memory_action_events WHERE thread_id = ? ORDER BY created_at, rowid")
+      .all(threadId) as { id: string; created_at: number }[];
+    const scrub = db.query("UPDATE memory_action_events SET fact_text = ? WHERE id = ?");
+    const indexOf = new Map(msgs.map((m, i) => [m.id, i]));
+    const eventsOf = turnEvents(msgs, events); // each event's slot once per thread
+    const done = new Set<string>();
+    for (const messageId of messageIds) {
+      const index = indexOf.get(messageId);
+      if (index === undefined) continue;
+      for (const ev of eventsOf(index)) {
+        if (done.has(ev.id)) continue;
+        done.add(ev.id);
+        scrub.run(REDACTION_MARKER, ev.id);
+      }
+    }
+  }
+
+  /**
+   * One atomic tx: for the not-yet-tombstoned ids, tombstone, content scrub, embedding + FTS rows,
+   * and the plaintext of their corrections (content and reason), the same per-message erase as
+   * forgetThread; `scrubEvents` (the audit-trail scrub) commits with it. Then, per thread of a
+   * requested message: the JSONL mirror first loses the words of EVERY forgotten message of the
+   * thread (a rewrite that failed after an earlier commit is repaired here too), then the marker
+   * bump and the `forget` event lines for messages erased now. A failure in one thread does not
+   * skip the others; the failures are thrown once every thread was tried.
+   * Returns how many messages this call erased.
+   */
+  private eraseMessages(ids: readonly string[], ctx: WriteContext, scrubEvents: () => void): number {
+    const db = this.store.rawDb();
+    const now = Date.now();
+    const threads = new Set<string>();
+    const erasedNow = new Map<string, string[]>();
+    const tx = db.transaction(() => {
+      const pick = db.query(
+        `SELECT m.thread_id AS thread_id,
+                EXISTS (SELECT 1 FROM mutations x WHERE x.target_message_id = m.id AND x.kind = 'tombstone') AS gone
+           FROM messages m WHERE m.id = ?`,
+      );
+      const insTomb = db.query(
+        "INSERT INTO mutations (id, target_message_id, kind, actor, reason, replacement_content, authored_by, created_at) VALUES (?, ?, 'tombstone', ?, ?, NULL, ?, ?)",
+      );
+      const scrub = db.query("UPDATE messages SET content = ? WHERE id = ?");
+      const scrubCorrections = db.query(
+        "UPDATE mutations SET replacement_content = ?, reason = ? WHERE kind = 'correction' AND target_message_id = ?",
+      );
+      for (const id of ids) {
+        const row = pick.get(id) as { thread_id: string; gone: number } | null;
+        if (!row) continue; // unknown id
+        threads.add(row.thread_id);
+        if (row.gone) continue; // already tombstoned (idempotence): only its mirror is redacted again
+        insTomb.run(crypto.randomUUID(), id, ctx.actor, MESSAGE_FORGET_REASON, ctx.authored_by, now);
+        scrub.run(REDACTION_MARKER, id);
+        scrubCorrections.run(REDACTION_MARKER, REDACTION_MARKER, id);
+        this.store.deleteMessageDerived(id); // tx-less by design: commits with this tx
+        erasedNow.set(row.thread_id, [...(erasedNow.get(row.thread_id) ?? []), id]);
+      }
+      scrubEvents();
+    });
+    tx(); // all DB writes above commit together or not at all
+    let erased = 0;
+    const failures: unknown[] = [];
+    for (const threadId of threads) {
+      try {
+        this.redactForgottenInMirror(threadId);
+      } catch (err) {
+        failures.push(err);
+      }
+      const erasedHere = erasedNow.get(threadId) ?? [];
+      erased += erasedHere.length;
+      if (erasedHere.length === 0) continue;
+      try {
+        this.store.bumpThreadMarker(threadId);
+        for (const id of erasedHere) this.store.mirrorEvent(threadId, { event: "forget", target_message_id: id, actor: ctx.actor, created_at: now });
+      } catch (err) {
+        failures.push(err);
+      }
+    }
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new AggregateError(failures, "forget: mirror writes failed in more than one thread");
+    return erased;
   }
 
   /**

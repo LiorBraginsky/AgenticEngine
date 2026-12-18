@@ -28,7 +28,7 @@ import { MEMORY_FACTS_CAP, type FactsReply } from "@agentic/contracts";
  */
 export const HATCH_VIEW_FACT_CAP = MEMORY_FACTS_CAP;
 import type { MemoryStore, DistilledFactRow, DistillationEventRow, MemoryActionEventRow } from "./store.js";
-import type { WriteGate, WriteContext, ForgetThreadResult } from "./write-gate.js";
+import type { WriteGate, WriteContext, ForgetMessagesResult, ForgetThreadResult } from "./write-gate.js";
 
 export interface HatchViewResult {
   /** Full archive for the thread — tombstoned rows surface as REDACTION_MARKER. */
@@ -123,6 +123,16 @@ export class Hatch {
    */
   forgetThread(threadId: string, ctx: WriteContext, reason?: string): ForgetThreadResult {
     return this.gate.forgetThread(threadId, ctx, reason);
+  }
+
+  /** Erase one message's content and derived traces (WriteGate.forgetMessage); facts stay. */
+  forgetMessage(messageId: string, ctx: WriteContext): ForgetMessagesResult {
+    return this.gate.forgetMessage(messageId, ctx);
+  }
+
+  /** Erase every message created in [from, to), in any thread (WriteGate.forgetRange); facts stay. */
+  forgetDay(from: number, to: number, ctx: WriteContext): ForgetMessagesResult {
+    return this.gate.forgetRange(from, to, ctx);
   }
 }
 

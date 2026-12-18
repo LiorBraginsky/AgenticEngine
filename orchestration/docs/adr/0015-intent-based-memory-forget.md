@@ -50,3 +50,11 @@ distillation. Forget has to mean exactly what the user asked for.
 
 ## Related
 [[../memory]] · [[0012-conversation-and-memory-model]] · [[0013-daemon-memory-write-http-surface-caller-auth]]
+
+## Amendment 2026-12-18
+
+For the one-conversation model, forget one message or one day replaces forget-whole-thread on the
+user route: `target_type` also takes `"message"` (`message_id`) and `"day"` (`from`, `to`). Each
+scrubs the messages' content, FTS rows, vectors, mirror lines and audit text, as a thread forget
+does for every message. Facts stay ([[0012-conversation-and-memory-model]] Decision 6). The
+`"thread"` target remains until a later change removes it.

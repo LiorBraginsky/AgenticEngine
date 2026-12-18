@@ -455,7 +455,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     focus(): void {
       input.focus();
       input.select();
-      syncFeed(); // summoned: what was said elsewhere (voice, an answer card) shows too
+      void feedView.refresh({ reread: true }); // summoned: what was said (or forgotten) elsewhere shows too
     },
     setStatus(label: string): void {
       statusLabel.textContent = label === "" ? "Engine" : label;

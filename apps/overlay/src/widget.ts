@@ -12,7 +12,8 @@ import type { ConnectorsApiDeps } from "./connectors/connectors-api.js";
 import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import type { RenderMode } from "./widgets/dismiss-policy.js";
 import { renderColorPicker, renderConfirmation } from "./widgets/color-picker.js";
-import { ConversationLog, EV_CONVERSATION_RESET, renderConversation } from "./widgets/conversation.js";
+import { EV_CONVERSATION_RESET, renderConversation, type Turn } from "./widgets/conversation.js";
+import { daemonCardFeed } from "./widgets/card-feed.js";
 import { invoke } from "@tauri-apps/api/core";
 import { parseRestartOutcome, renderStatus } from "./widgets/status.js";
 import { isDarkTheme } from "./widgets/card-chrome.js";
@@ -169,8 +170,8 @@ function presenceEvent(event: PresenceEvent): void {
   if (before !== presenceModel.state) resizeToContent();
 }
 
-// ── Conversation (current thread) ──────────────────────────────────────────
-const conversation = new ConversationLog();
+const conversation = daemonCardFeed(connectorsDeps); // the one conversation from the daemon, plus this turn live
+const drawConversation = (turns: readonly Turn[]): void => renderConversation(content, turns, () => { void emit(EV_TEXT_DISMISS); });
 
 // Width must match tauri.conf.json width:360 and main.ts WIDGET_WIDTH_LOGICAL.
 // Height-only resize keeps computeWidgetX() (right-anchor) correct without
@@ -254,7 +255,6 @@ function resizeToContent(): void {
 void listen<{ picker: ColorPickerPrimitive }>(EV_SHOW, (event) => {
   finishOnboardingIfOpen();
   render("picker", () => {
-    conversation.pickerShown();
     presenceEvent({ type: "content-shown" });
     // C2: focus the document so Escape keydown is received.
     // The widget window is declared focus:false in tauri.conf.json (so it doesn't
@@ -293,11 +293,11 @@ void listen<{ content: string }>(EV_SHOW_TEXT, (event) => {
   render("text", () => {
     // Focus the body so Escape keydown is received (mirrors the picker path above).
     document.body.focus();
-    renderConversation(content, turns, () => {
-      void emit(EV_TEXT_DISMISS);
-    });
+    drawConversation(turns);
     presenceEvent({ type: "content-shown" });
   });
+  // The daemon stored the turn before it answered: its earlier turns join the card.
+  void conversation.refresh().then((t) => { if (t !== undefined && currentMode === "text") { drawConversation(t); resizeToContent(); } });
 });
 
 // Thinking state — shown from onSessionStart until content/status arrives. The
@@ -312,7 +312,7 @@ void listen<{ prompt?: unknown }>(EV_SHOW_LOADER, (event) => {
   });
 });
 
-// The card was closed, or a ritual started a fresh thread: the next card starts clean.
+// The card was closed, or a ritual started a fresh thread: the next card re-reads the daemon.
 void listen(EV_CONVERSATION_RESET, () => {
   conversation.reset();
   presenceEvent({ type: "settled" });

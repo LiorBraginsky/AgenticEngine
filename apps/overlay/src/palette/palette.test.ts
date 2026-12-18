@@ -2,6 +2,8 @@ import { test, expect, afterEach } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ASK_NOTE, createPalette, type PaletteCommand, type PaletteDeps } from "./palette.js";
+import { createConversationFeed } from "../conversation/feed.js";
+import { fakeConversation, history } from "../conversation/fake-daemon.test-util.js";
 
 let host: HTMLElement | undefined;
 afterEach(() => { host?.remove(); host = undefined; });
@@ -316,4 +318,55 @@ test("openRituals (a commitments card's Open) shows the rituals view and refresh
   expect(p.view()).toBe("rituals");
   expect(element.hidden).toBe(false);
   expect(refreshed).toBe(1);
+});
+
+// ── One conversation from the daemon's feed (after a restart, no duplicates) ──
+const settle = async (): Promise<void> => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+const chatTurns = (p: { root: HTMLElement }): (string | null)[] => [...p.root.querySelectorAll(".pl-chat .turn")].map((t) => t.textContent);
+
+test("after a restart the chat shows the last messages from the daemon, each with its time", async () => {
+  const conv = fakeConversation(history(50));
+  const { p } = setup({ feed: createConversationFeed({ loadPage: conv.loadPage }) });
+  await settle();
+  expect(conv.asked).toEqual([undefined]); // filled at start, before the chat is opened
+  expect(p.hasConversation()).toBe(true);
+  p.handleKey({ key: "Enter" }); // the conversation row opens the chat on what was said
+  await settle();
+  expect(p.view()).toBe("chat");
+  expect(p.root.querySelector(".pl-note")).toBeNull();
+  const turns = chatTurns(p);
+  expect(turns).toHaveLength(30);
+  expect(turns.at(-1)).toBe("message 49");
+  expect(p.root.querySelectorAll(".pl-chat .feed-row .feed-time")).toHaveLength(30);
+});
+
+test("a finished turn shows once: the live prompt and answer give way to the stored ones", async () => {
+  const conv = fakeConversation(history(2));
+  const { p } = setup({ feed: createConversationFeed({ loadPage: conv.loadPage }) });
+  await settle();
+  p.requestStarted("plan my day");
+  expect(chatTurns(p)).toEqual(["message 0", "message 1", "plan my day"]);
+  // The daemon stores the turn, then answers.
+  const at = Date.now();
+  conv.all.push({ id: "u", role: "user", content: "plan my day", created_at: at }, { id: "a", role: "assistant", content: "Here is a plan.", created_at: at });
+  p.answer("Here is a plan.");
+  expect(chatTurns(p)).toEqual(["message 0", "message 1", "plan my day", "Here is a plan."]);
+  await settle();
+  expect(conv.asked.length).toBeGreaterThanOrEqual(2); // re-read after the answer
+  expect(chatTurns(p)).toEqual(["message 0", "message 1", "plan my day", "Here is a plan."]);
+  expect([...p.root.querySelectorAll<HTMLElement>(".pl-chat .feed-row")].map((r) => r.dataset.key).slice(-2)).toEqual(["u", "a"]);
+});
+
+test("a turn that ran in the answer card joins the chat once, also after the palette re-reads the daemon", async () => {
+  const conv = fakeConversation([]);
+  const { p } = setup({ feed: createConversationFeed({ loadPage: conv.loadPage }) });
+  await settle();
+  const at = Date.now();
+  conv.all.push({ id: "u", role: "user", content: "hi", created_at: at }, { id: "a", role: "assistant", content: "hello", created_at: at });
+  p.record("hi", "hello");
+  p.focus(); // summoned again: re-reads too
+  await settle();
+  p.handleKey({ key: "Enter" });
+  await settle();
+  expect(chatTurns(p)).toEqual(["hi", "hello"]);
 });

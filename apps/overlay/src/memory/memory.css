@@ -1,0 +1,126 @@
+/* Memory window (memory.html): a home list of sections, History (the one conversation) and
+   Facts. Colours only from --ds-* tokens, so light and dark both follow the Appearance setting. */
+@import "../ui/ds.css";
+@import "../conversation/feed.css";
+
+html, body { height: 100%; margin: 0; }
+body { overflow: hidden; }
+
+.mem-shell {
+  box-sizing: border-box;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding: var(--ds-space-5) var(--ds-space-6) 0;
+}
+.mem-head { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ds-space-1); margin-bottom: var(--ds-space-4); }
+.mem-back {
+  display: inline-flex; align-items: center; gap: 2px;
+  height: var(--ds-ctl-h); margin-left: -6px; padding: 0 8px 0 4px;
+  border: 0; border-radius: var(--ds-radius-ctl);
+  background: transparent; color: var(--ds-accent);
+  font: 500 var(--ds-text-body)/1 var(--ds-font); cursor: default;
+}
+.mem-back:hover { background: var(--ds-sel); }
+.mem-back[hidden] { display: none; }
+.mem-banner { margin: 0 0 var(--ds-space-3); font: 400 var(--ds-text-small)/1.4 var(--ds-font); color: var(--ds-text-2); }
+.mem-banner[hidden] { display: none; }
+
+.mem-body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--ds-space-5); scrollbar-width: thin; }
+.mem-body[hidden] { display: none; }
+
+/* ── Home: the section list ── */
+.mem-section {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: default;
+}
+.mem-section:first-child { border-radius: var(--ds-radius-group) var(--ds-radius-group) 0 0; }
+.mem-section:last-child { border-radius: 0 0 var(--ds-radius-group) var(--ds-radius-group); }
+.mem-section:only-child { border-radius: var(--ds-radius-group); }
+.mem-section:hover { background: var(--ds-sel); }
+/* The focus ring (ds.css accent), drawn inside so the group's edges do not clip it. */
+.mem-section:focus-visible { background: var(--ds-sel); outline: 2px solid var(--ds-accent); outline-offset: -2px; }
+.mem-section-title { font-weight: 500; }
+.mem-chevron { display: flex; flex: none; color: var(--ds-text-3); transform: scaleX(-1); }
+
+/* ── History: the conversation, latest at the bottom ── */
+.mem-feed { display: flex; flex-direction: column; gap: var(--ds-space-4); padding-right: var(--ds-space-2); }
+/* The top row fades under the title instead of being cut by it; the inset keeps the first
+   message clear of the fade when scrolled to the top. Its own focus ring would clip: inset. */
+#mem-history {
+  padding-top: var(--ds-space-3);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, black var(--ds-space-3));
+  mask-image: linear-gradient(to bottom, transparent 0, black var(--ds-space-3));
+}
+#mem-history:focus-visible { outline-offset: -2px; }
+.mem-feed .turn { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mem-feed .turn-user {
+  max-width: 70%;
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-radius: var(--ds-radius-window);
+  background: var(--ds-group);
+  box-shadow: 0 0 0 0.5px var(--ds-line);
+  font: 400 14px/1.4 var(--ds-font);
+}
+.mem-feed .turn-engine {
+  position: relative;
+  max-width: 600px;
+  padding-left: 30px;
+  font: 400 14px/1.55 var(--ds-font);
+  color: var(--ds-text);
+}
+/* Engine's mark: the same small orb the palette shows beside each answer (decorative). */
+.mem-feed .turn-engine::before {
+  content: "";
+  position: absolute; left: 0; top: 1px;
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff 0%, var(--ds-state-idle) 45%, rgba(0, 0, 0, 0.35) 100%);
+  box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
+}
+
+/* ── Facts ── */
+.fact-list {
+  background: var(--ds-group);
+  border-radius: var(--ds-radius-group);
+  box-shadow: 0 0 0 0.5px var(--ds-line);
+}
+.fact-row { padding: 10px 12px; }
+.fact-row + .fact-row { border-top: 0.5px solid var(--ds-line); }
+.fact-text { font: 400 14px/1.45 var(--ds-font); color: var(--ds-text); overflow-wrap: anywhere; }
+.human-badge {
+  margin-left: 6px; padding: 1px 6px; border-radius: var(--ds-radius-ctl);
+  background: color-mix(in srgb, var(--ds-accent) 14%, transparent);
+  color: var(--ds-accent); font: 600 var(--ds-text-caption)/1.4 var(--ds-font);
+}
+.fact-meta { margin-top: 2px; font: 400 var(--ds-text-caption)/1.4 var(--ds-font); color: var(--ds-text-3); }
+.fact-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+.act-btn {
+  display: inline-flex; align-items: center;
+  min-height: 22px; padding: 2px 9px; margin: 0;
+  border: 0; border-radius: var(--ds-radius-ctl);
+  background: var(--ds-ctl); color: var(--ds-text);
+  box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
+  font: 500 var(--ds-text-small)/1.3 var(--ds-font); text-align: left; cursor: default;
+}
+.act-btn:hover { background: var(--ds-sel); }
+.act-btn[disabled] { opacity: 0.5; }
+.act-forget { color: var(--ds-bad); }
+.act-forget.armed { background: var(--ds-bad); color: var(--ds-accent-fg); box-shadow: none; }
+.inline-editor { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+.inline-editor textarea {
+  flex-basis: 100%; box-sizing: border-box; padding: 6px 8px;
+  border: 0; border-radius: var(--ds-radius-ctl);
+  background: var(--ds-ctl); color: var(--ds-text);
+  box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
+  font: 400 var(--ds-text-body)/1.4 var(--ds-font); resize: vertical;
+}
+
+.empty { margin: 0; color: var(--ds-text-2); font: 400 var(--ds-text-body)/1.4 var(--ds-font); }
+.mem-feed > .empty { align-self: center; margin-top: var(--ds-space-6); }

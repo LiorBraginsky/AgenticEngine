@@ -2,6 +2,7 @@
 @import "./ui/ds.css";
 @import "./ui/presence.css";
 @import "./palette/palette.css";
+@import "./conversation/feed.css";
 
 /* Transparent body: the window's vibrancy and rounded palette show through. */
 html,

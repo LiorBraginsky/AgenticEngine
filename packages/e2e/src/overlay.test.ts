@@ -570,3 +570,65 @@ describe("speak first, with permission (ADR-0022)", () => {
     expect((settingsJson(e)["proactivity"] as { silenced: unknown[] }).silenced).toEqual([{ key: "reminder:c-1", label: "Call the bank", why: "never" }]);
   }, T);
 });
+
+describe("one conversation: the palette, the answer card and Memory read the daemon's feed", () => {
+  test("turns show once everywhere, survive a reload of the palette, and Memory opens on History and Facts", async () => {
+    const model = fakeModelServer("Noted, I will keep that in mind.");
+    try {
+      const e = await start(asPackaged(model));
+      const widget = await e.open("widget", "widget.html");
+      const main = await e.open("main", "index.html");
+      const ask = async (q: string): Promise<void> => {
+        const input = main.getByPlaceholder(/Ask/);
+        await input.fill(q);
+        await input.press("Enter");
+        await waitFor("the answer to be stored", async () => {
+          const r = await fetch(`http://127.0.0.1:${e.port}/memory/conversation`, { headers: { authorization: `Bearer ${e.token}` } });
+          const body = (await r.json()) as { messages: { content: string }[] };
+          return body.messages.some((m) => m.content === q) && body.messages[0]?.content !== q ? true : undefined;
+        });
+        await waitFor("the turn to end", async () => (await main.locator("body").innerText()).includes("Thinking…") ? undefined : true);
+      };
+      await ask("first question");
+      await ask("second question");
+      // The answer card: the earlier turn comes from the daemon, each message once.
+      await waitFor("the card to show both turns", async () =>
+        (await widget.locator(".conversation .turn").allInnerTexts()).includes("first question") || undefined);
+      expect(await widget.locator(".conversation .turn").allInnerTexts()).toEqual([
+        "first question", "Noted, I will keep that in mind.", "second question", "Noted, I will keep that in mind.",
+      ]);
+      await e.shot(widget, "one-conversation-card");
+
+      // The palette after a restart (page reload): the chat opens on what was said, with times.
+      await main.reload();
+      const chatTurns = main.locator(".pl-chat .turn");
+      await main.getByPlaceholder(/Ask/).press("Enter"); // nothing typed: the conversation row opens the chat
+      await waitFor("the chat to fill from the daemon", async () => ((await chatTurns.count()) === 4 ? true : undefined));
+      expect(await chatTurns.allInnerTexts()).toEqual([
+        "first question", "Noted, I will keep that in mind.", "second question", "Noted, I will keep that in mind.",
+      ]);
+      expect(await main.locator(".pl-chat .feed-time").count()).toBe(4);
+      await e.shot(main, "one-conversation-palette-after-reload");
+
+      // Memory: home lists the sections; History is the same conversation in the same order; Back.
+      const memory = await e.open("memory", "memory.html");
+      const sections = memory.locator("#mem-home .mem-section-title");
+      await sections.first().waitFor();
+      expect(await sections.allInnerTexts()).toEqual(["History", "Facts"]);
+      expect(await memory.locator("body").innerText()).not.toMatch(/thread|[0-9a-f]{8}-[0-9a-f]{4}/i);
+      await memory.locator('[data-section="history"]').click();
+      const historyTurns = memory.locator("#mem-history .turn");
+      await waitFor("History to load", async () => ((await historyTurns.count()) === 4 ? true : undefined));
+      expect(await historyTurns.allInnerTexts()).toEqual(await chatTurns.allInnerTexts());
+      await e.shot(memory, "one-conversation-memory-history");
+      await memory.keyboard.press("Escape");
+      await memory.locator("#mem-home").waitFor({ state: "visible" });
+      await memory.locator('[data-section="facts"]').click();
+      await memory.locator("#mem-facts .empty").waitFor();
+      await memory.locator("#mem-back").click();
+      await memory.locator("#mem-home").waitFor({ state: "visible" });
+    } finally {
+      await model.stop();
+    }
+  }, T);
+});

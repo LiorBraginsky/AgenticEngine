@@ -233,7 +233,7 @@ export function startDaemon(
   const { whenIdle } = registerDistiller(hook, store, memProvider, scanner);
   const lifecycle = new ThreadLifecycle(store, gate, memProvider, whenIdle);
 
-  const memoryDeps = { hatch, store, tokenStore };
+  const memoryDeps = { hatch, store, tokenStore, recalledFacts: (id: string) => lifecycle.recalledFacts(id), rememberedFacts: (id: string) => lifecycle.rememberedFacts(id) };
   const settingsStore = opts.settings ?? new SettingsStore(dataDir);
   const secretStore = createSecretStore();
   const bootLayer = opts.bootLayer ?? { applied: [], overriddenByEnv: [] };

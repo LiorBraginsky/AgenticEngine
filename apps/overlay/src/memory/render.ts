@@ -35,6 +35,7 @@ export function renderFacts(el: HTMLElement, facts: DistilledFactView[], actions
   const list = div("fact-list");
   for (const f of facts) {
     const row = div("fact-row");
+    row.dataset.factId = f.id;
     const factEl = div("fact-text", f.fact || "");
     // Data-driven "yours" badge (the fact's own authored_by; survives a restart).
     if (f.authored_by === "human") {

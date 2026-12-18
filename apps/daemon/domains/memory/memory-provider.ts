@@ -14,6 +14,28 @@ export interface SessionMessage {
    * so the model does not deny what it did.
    */
   actions?: readonly TurnAction[];
+  /**
+   * Assistant messages only: the ids of the remembered facts shown this turn that the model
+   * marked as used for this reply (memory-block.ts). Kept in RAM for the feed, never stored.
+   */
+  recalled?: readonly string[];
+  /**
+   * Assistant messages only: the facts this reply's own remember calls created (never one they
+   * replaced), as the memory action port returned them (id) with the text the call asked for.
+   * Kept in RAM for the feed (Undo), never stored, mirrored or logged.
+   */
+  remembered?: readonly RememberedFact[];
+  /**
+   * Assistant messages only: the ids of facts this reply's remember calls replaced. No earlier
+   * reply may keep them for Undo (RAM only, like `remembered`).
+   */
+  replaced?: readonly string[];
+}
+
+/** A fact one remember call really created: the port's fact id and the text asked for. */
+export interface RememberedFact {
+  factId: string;
+  text: string;
 }
 
 /** One tool the agent ran in a turn: its name and how it ended. No arguments, no results. */

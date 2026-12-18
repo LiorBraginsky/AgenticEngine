@@ -103,12 +103,34 @@ export const ConversationQuery = z.object({
 });
 export type ConversationQuery = z.input<typeof ConversationQuery>;
 
+/** The most memory actions one reply carries in the feed (a safety bound). */
+export const CONVERSATION_ACTIONS_MAX = 50;
+
+/**
+ * One thing Engine did with memory while making a reply, as the app recorded it (never from the
+ * model's words): it recalled a fact that shaped the reply, remembered one, or forgot one.
+ * `text` is the fact as memory holds it now, only while that fact is live: never on a forget or
+ * a failed action, and on a remember only while the fact it made is live. `fact_id` names that
+ * live fact (open it, or Undo a remember); a remember gets it only when it is the id that very
+ * remember call returned and the fact still holds the text remembered, else it is counted only. `failed`: it was tried, nothing
+ * changed (a refused duplicate remember is not listed at all).
+ */
+export const ConversationAction = z.object({
+  kind: z.enum(["recalled", "remembered", "forgot"]),
+  text: z.string().min(1).optional(),
+  fact_id: MemoryId.optional(),
+  failed: z.literal(true).optional(),
+});
+export type ConversationAction = z.infer<typeof ConversationAction>;
+
 /** One message of the conversation feed; `content` may be the "[forgotten]" marker. */
 export const ConversationMessage = z.object({
   id: z.string().min(1),
   role: z.string(),
   content: z.string(),
   created_at: z.number().int().nonnegative(),
+  /** Engine replies only: what Engine did with memory in that turn; left out when nothing. */
+  actions: z.array(ConversationAction).min(1).max(CONVERSATION_ACTIONS_MAX).optional(),
 });
 /** GET /memory/conversation reply: newest first; `next_before` is null when nothing is older. */
 export const ConversationReply = z.object({

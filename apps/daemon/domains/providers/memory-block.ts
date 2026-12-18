@@ -42,15 +42,20 @@ export function withoutMemoryMarks(text: string): string {
  * facts are injected on every turn whether or not they bear on the question.
  */
 export function takeMemoryMarks(text: string, factCount: number): { text: string; used: boolean } {
-  let named = false;
+  const clean = withoutMemoryMarks(text).trimEnd();
+  return { text: clean, used: markedOrdinals(text, factCount).length > 0 && clean.trim() !== "" };
+}
+
+/** The ordinals the marks of `text` name among the facts shown (1..factCount): each once, in the order first named. */
+export function markedOrdinals(text: string, factCount: number): number[] {
+  const named = new Set<number>();
   for (const mark of text.matchAll(CLOSED_MARK)) {
     for (const n of mark[1]!.match(/\d+/g) ?? []) {
       const ordinal = Number(n);
-      if (ordinal >= 1 && ordinal <= factCount) named = true;
+      if (ordinal >= 1 && ordinal <= factCount) named.add(ordinal);
     }
   }
-  const clean = withoutMemoryMarks(text).trimEnd();
-  return { text: clean, used: named && clean.trim() !== "" };
+  return [...named];
 }
 
 /**

@@ -41,12 +41,12 @@ function sameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
-/** "14:05" today; "12 Dec, 14:05" this year; with the year before that. In the given locale. */
+/** "2:05 PM" or "14:05" today; "12 Dec, 14:05" this year; with the year before that. In the given locale. */
 export function formatWhen(at: number, now: number, locale?: string | readonly string[]): string {
   const d = new Date(at);
   const n = new Date(now);
   const loc = locale === undefined ? undefined : [...(typeof locale === "string" ? [locale] : locale)];
-  const time: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
+  const time: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
   if (sameDay(d, n)) return d.toLocaleTimeString(loc, time);
   const date: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", ...(d.getFullYear() === n.getFullYear() ? {} : { year: "numeric" }) };
   return `${d.toLocaleDateString(loc, date)}, ${d.toLocaleTimeString(loc, time)}`;

@@ -116,7 +116,7 @@ test("History opens on the latest messages, with date and time; user and Engine 
   expect(rows.at(-2)!.querySelector(".feed-forgotten")?.textContent).toBe("Forgotten message");
   expect(els.history.textContent).not.toContain("[forgotten]");
   expect(els.history.textContent).not.toMatch(/turn \d/);
-  expect(rows.every((r) => /\d\d:\d\d/.test(r.querySelector(".feed-time")?.textContent ?? ""))).toBe(true);
+  expect(rows.every((r) => /\d:\d\d/.test(r.querySelector(".feed-time")?.textContent ?? ""))).toBe(true);
   // Older on scroll up, down to the first message, which carries its date.
   for (let i = 0; i < 3; i++) {
     els.history.scrollTop = 0;

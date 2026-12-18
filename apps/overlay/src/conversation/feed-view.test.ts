@@ -45,7 +45,7 @@ test("each message shows its text, and its time; the date too when it is not tod
   expect(times[0]).toBe(formatWhen(NOW - 86_400_000, NOW, "en-GB"));
   expect(times[0]).toContain("17 Dec");
   expect(times[1]).not.toContain("Dec");
-  expect(times[1]).toMatch(/\d\d:\d\d/);
+  expect(times[1]).toMatch(/\d:\d\d/);
   // A forgotten message is a quiet placeholder, never the raw marker.
   expect(rows[2]!.querySelector(".feed-forgotten")?.textContent).toBe("Forgotten message");
   expect(scroller!.textContent).not.toContain("[forgotten]");

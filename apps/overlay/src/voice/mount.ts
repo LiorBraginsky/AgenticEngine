@@ -71,6 +71,12 @@ export interface MountedVoice {
   readonly target: VoiceTargetName;
   /** Switch target; switching to Claude Code also turns voice on. */
   setTarget(target: VoiceTargetName): void;
+  /** The mic is closed by a mute (the tray's, its shortcut, or the companion's click). */
+  readonly muted: boolean;
+  /** Close or reopen the mic; a session stays on. Never starts one. */
+  setMuted(muted: boolean): void;
+  /** Stop the reply being spoken now; the conversation goes on. */
+  hush(): void;
 }
 
 export function mountVoice(opts: MountVoiceOptions): MountedVoice {
@@ -223,5 +229,10 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
       if (target === "claude_code") start();
       render(last.state, last.detail);
     },
+    get muted() {
+      return controller.isMuted;
+    },
+    setMuted: (muted) => controller.setMuted(muted),
+    hush: () => controller.hush(),
   };
 }

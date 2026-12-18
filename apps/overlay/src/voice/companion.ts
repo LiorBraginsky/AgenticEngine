@@ -30,7 +30,10 @@ export type CompanionInput =
   | { type: "voice-ended"; error: boolean }
   | { type: "closing-elapsed" }
   | { type: "orb-click" }
-  | { type: "dragged" };
+  | { type: "orb-double-click" }
+  | { type: "dragged" }
+  | { type: "tuck" }   // the menu's "Hide to the edge"
+  | { type: "hide" };  // the menu's "Hide completely"
 
 export type CompanionEffect =
   | "show"            // window → companion size at its place, shown without taking focus
@@ -39,6 +42,9 @@ export type CompanionEffect =
   | "tuck"            // window → half behind the nearest edge, dimmed, no bubble
   | "tuck-later"      // keep the error on screen for ERROR_LINGER_MS, then send closing-elapsed
   | "untuck"          // the user dragged it out: it stays where it was dropped, full colour
+  | "toggle-mic"      // close the mic, or open it again; the conversation stays on
+  | "hush"            // the Engine stops talking mid-phrase; the conversation stays on
+  | "hide"            // the window leaves the screen and is the palette's again
   | "expand-palette"; // give the window back its palette size, centred; voice keeps going
 
 export interface CompanionStep {
@@ -69,8 +75,16 @@ export function companionStep(mode: CompanionMode, input: CompanionInput): Compa
     case "closing-elapsed":
       return mode === "closing" ? { mode: "tucked", effects: ["tuck"] } : stay(mode);
     case "orb-click":
-      // What a click does to an orb in conversation is decided with the gestures, not here.
-      return mode === "tucked" ? comeOut(false) : stay(mode);
+      if (mode === "tucked") return comeOut(false);
+      return mode === "shown" ? { mode, effects: ["toggle-mic"] } : stay(mode);
+    case "orb-double-click":
+      if (mode === "tucked") return comeOut(false);
+      return mode === "shown" ? { mode, effects: ["hush"] } : stay(mode);
+    case "tuck":
+      if (mode === "shown") return { mode: "tucked", effects: ["stop-voice", "tuck"] };
+      return mode === "closing" ? { mode: "tucked", effects: ["tuck"] } : stay(mode);
+    case "hide":
+      return companionOnScreen(mode) ? { mode: "off", effects: ["stop-voice", "hide"] } : stay(mode);
     case "dragged":
       return mode === "tucked" ? { mode: "shown", effects: ["untuck", "start-voice"] } : stay(mode);
   }
@@ -131,16 +145,59 @@ export function tuckedRect(m: MonitorLike, x: number, y: number): Rect & { side:
 /**
  * The bubble's text, or "" for no bubble. Plain words only: the user's while they talk, what the
  * Engine is doing while it thinks, the Engine's while it speaks. It is gone when the phrase is
- * over. Loading, muted and errors show as a short state line.
+ * over. Loading, muted and errors show as a short state line, also when `words` is off.
  */
-export function bubbleText(state: VoiceIndicatorState, detail: string | undefined, captions: Captions): string {
+export function bubbleText(
+  state: VoiceIndicatorState,
+  detail: string | undefined,
+  captions: Captions,
+  words = true,
+): string {
   if (state === "loading" || state === "muted" || state === "error") return pillLabel(state, detail);
   const last = captions.lines.at(-1);
-  if (last === undefined) return "";
+  // "Show text in bubble" is off: only the state lines above are shown.
+  if (last === undefined || !words) return "";
   // Only the open mic with nobody talking has no bubble: a finished phrase is gone then.
   if (state === "idle") return "";
   if (state === "listening") return last.kind === "user" && last.live ? last.text : "";
   // Hearing, thinking, speaking: the newest words. Between "speaking" and its first sentence that
   // is still the user's phrase or what the Engine was doing, so the bubble does not blink.
   return last.text;
+}
+
+// ── Gestures and the menu ───────────────────────────────────────────────────
+
+/** A second click this soon after the first makes a double click; a single click waits it out. */
+export const DOUBLE_CLICK_MS = 250;
+
+export type CompanionMenuId = "hush" | "mic" | "tuck" | "hide" | "palette" | "bubble" | "settings";
+
+export type CompanionMenuEntry =
+  | { kind: "separator" }
+  | { kind: "item"; id: CompanionMenuId; label: string; enabled: boolean; checked?: boolean };
+
+export interface CompanionMenuState {
+  mode: CompanionMode;
+  /** A voice session is on. */
+  voiceActive: boolean;
+  muted: boolean;
+  speaking: boolean;
+  /** The bubble shows the words of the conversation. */
+  bubbleWords: boolean;
+}
+
+/** The orb's context menu, for what it is doing now. Items that do nothing now are greyed. */
+export function companionMenu(s: CompanionMenuState): CompanionMenuEntry[] {
+  const talking = s.mode === "shown" && s.voiceActive;
+  return [
+    { kind: "item", id: "hush", label: "Stop talking", enabled: talking && s.speaking },
+    { kind: "item", id: "mic", label: s.muted ? "Unmute microphone" : "Mute microphone", enabled: talking },
+    { kind: "separator" },
+    { kind: "item", id: "tuck", label: "Hide to the edge", enabled: s.mode === "shown" || s.mode === "closing" },
+    { kind: "item", id: "hide", label: "Hide completely", enabled: companionOnScreen(s.mode) },
+    { kind: "separator" },
+    { kind: "item", id: "palette", label: "Open palette", enabled: true },
+    { kind: "item", id: "bubble", label: "Show text in bubble", enabled: true, checked: s.bubbleWords },
+    { kind: "item", id: "settings", label: "Settings…", enabled: true },
+  ];
 }

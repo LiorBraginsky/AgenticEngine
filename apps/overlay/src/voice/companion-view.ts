@@ -9,12 +9,18 @@ import { mountPresence, type PresenceDeps, type PresenceHandle } from "../presen
 import type { PresencePref } from "../presence/prefs.js";
 import { DRAG_SLOP } from "../lifecycle/drag-window.js";
 import { EMPTY_CAPTIONS, reduceCaptions, type CaptionEvent, type Captions } from "./captions.js";
-import { bubbleText } from "./companion.js";
+import { bubbleText, DOUBLE_CLICK_MS } from "./companion.js";
 import type { VoiceIndicatorState } from "./voice-controller.js";
 
 export interface CompanionViewOptions {
-  /** A click on the orb (a press that became a drag is not a click). */
+  /** One click on the orb (a press that became a drag is not a click), once no second one followed. */
   onOrbClick(): void;
+  /** Two quick clicks on the orb. */
+  onOrbDoubleClick?(): void;
+  /** A right click (or Control-click) anywhere on the companion. */
+  onMenu?(): void;
+  /** Timer seam (tests pass a manual clock). */
+  timers?: { set(fn: () => void, ms: number): unknown; clear(id: unknown): void };
   /** The bubble appeared or went away: the window makes room for it, or gives the room back. */
   onBubble?(shown: boolean): void;
   presenceDeps?: PresenceDeps;
@@ -30,6 +36,8 @@ export interface CompanionView {
   caption(ev: CaptionEvent): void;
   /** Half behind the screen edge: dimmed, no bubble. `side` is the edge it is tucked behind. */
   setTucked(side: "left" | "right" | null): void;
+  /** "Show text in bubble": off leaves only the state lines (muted, loading, errors). */
+  setWords(on: boolean): void;
 }
 
 export function createCompanionView(host: HTMLElement, pref: PresencePref, opts: CompanionViewOptions): CompanionView {
@@ -57,6 +65,11 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
   el.append(orb, bubble);
   host.appendChild(el);
 
+  const timers = opts.timers ?? {
+    set: (fn: () => void, ms: number): unknown => setTimeout(fn, ms),
+    clear: (id: unknown): void => clearTimeout(id as ReturnType<typeof setTimeout>),
+  };
+  let pendingClick: unknown;
   // A click on the orb, unless the press moved far enough to be a drag of the window. Heard on the
   // root: a dragged window captures the pointer there (drag-window.ts), and the click follows it.
   let press: { x: number; y: number } | null = null;
@@ -68,7 +81,21 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
     const p = press;
     press = null;
     if (p === null || Math.hypot(e.screenX - p.x, e.screenY - p.y) >= DRAG_SLOP) return;
-    opts.onOrbClick();
+    // A single click waits to see that it is not the first half of a double click.
+    if (pendingClick !== undefined) {
+      timers.clear(pendingClick);
+      pendingClick = undefined;
+      opts.onOrbDoubleClick?.();
+      return;
+    }
+    pendingClick = timers.set(() => {
+      pendingClick = undefined;
+      opts.onOrbClick();
+    }, DOUBLE_CLICK_MS);
+  });
+  el.addEventListener("contextmenu", (e) => {
+    e.preventDefault(); // never the WebView's own menu
+    opts.onMenu?.();
   });
 
   let captions: Captions = EMPTY_CAPTIONS;
@@ -76,10 +103,11 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
   let detail: string | undefined;
   let tucked = false;
   let shown = false;
+  let wordsOn = true;
 
   const render = (): void => {
     el.dataset["state"] = state;
-    const text = tucked ? "" : bubbleText(state, detail, captions);
+    const text = tucked ? "" : bubbleText(state, detail, captions, wordsOn);
     const next = text !== "";
     words.textContent = text;
     bubble.dataset["kind"] = state === "error" ? "error" : state === "speaking" ? "engine" : "user";
@@ -114,6 +142,10 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
       tucked = side !== null;
       if (side === null) delete el.dataset["tucked"];
       else el.dataset["tucked"] = side;
+      render();
+    },
+    setWords(on) {
+      wordsOn = on;
       render();
     },
   };

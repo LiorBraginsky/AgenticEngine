@@ -42,6 +42,19 @@ fn set_voice_mute(app: &tauri::AppHandle, checked: Option<bool>) {
     let _ = app.emit_to("main", "voice-mute", muted);
 }
 
+/// voice: the companion's click and menu set the same mute as the tray item and its hotkey, so
+/// the tray's check mark never says "muted" over an open mic, or the reverse.
+#[tauri::command]
+fn mute_voice(app: tauri::AppHandle, window: tauri::Window, muted: bool) -> Result<bool, String> {
+    if window.label() != "main" {
+        return Err("not allowed".into());
+    }
+    if app.state::<VoiceMute>().0.load(std::sync::atomic::Ordering::SeqCst) != muted {
+        set_voice_mute(&app, None);
+    }
+    Ok(muted)
+}
+
 /// voice: the main window is the quick-voice pill (set by the webview). The palette hotkey must
 /// then grow the pill into the palette, never treat it as "the focused palette" and hide it,
 /// which would end the conversation.
@@ -549,6 +562,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             hotkeys::apply_hotkeys,
             hide_panel,
+            mute_voice,
             open_window,
             read_auth_token,
             reset::finish_reset,

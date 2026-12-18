@@ -576,8 +576,9 @@ test("smart failure-keeps-projection: throwing stub => prior facts INTACT, disti
   const evs = store.readDistillationEvents(t);
   expect(evs.some((e) => e.trigger === "distill-failed")).toBe(true);
 
-  // Error was rethrown (WS handler must catch it)
-  expect(caughtError).not.toBeNull();
+  // A model call that fails skips the run: handled (and logged once) by the distiller, not
+  // rethrown, so the dismiss caller has nothing to log a second time.
+  expect(caughtError).toBeNull();
 
   store.close();
 });

@@ -45,6 +45,7 @@ describe("models door", () => {
       "parseBaseUrl",
       "parseModelRef",
       "roleCredential",
+      "roleIsSet",
       "roleTarget",
       "withCostRecording",
     ]);

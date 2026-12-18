@@ -1,12 +1,12 @@
 /**
- * smart-distiller-provider.ts — LLM-backed incremental memory distiller (memory role, default Haiku 5.5).
+ * smart-distiller-provider.ts — LLM-backed incremental memory distiller (on distillConnection()'s model).
  *
- * id = "smart". Non-default; selected via MEMORY_PROVIDER=smart + resolvable key.
+ * id = "smart". The default distiller; it runs on the connection the selector picks.
  *
  * Architecture: implements the v2-03 MemoryProvider port. `distill` runs in the
  * Phase-1 compute seam (outside any tx — the LLM await lives here). Reads ONLY
  * the just-ended thread's NEW TAIL (since its last distill_through_turn watermark),
- * fetches FTS5/BM25 candidates over the FULL corpus (outside any tx), asks Haiku
+ * fetches FTS5/BM25 candidates over the FULL corpus (outside any tx), asks the model
  * to propose a DistillDelta of targeted FactOps, and returns the delta.
  *
  * NEVER-THROW CONTRACT: any failure surfaces as a rejected promise to registration's
@@ -23,7 +23,7 @@ import type { MemoryProvider, DistilledFact, DistillDelta, FactOp, RetrievedSlic
 import type { MemoryStore } from "../store.js";
 import { REDACTION_MARKER } from "../schema.js";
 import { REMEMBERED_LABEL } from "../memory-provider.js";
-import { complete, createRoleModelClient, type ModelClient, type ModelRef, type RoleClientOptions } from "../../models/index.js";
+import { complete, createRoleBaseClient, withCostRecording, type ModelClient, type ModelRef, type ModelRole, type RoleClientOptions } from "../../models/index.js";
 // Imported from the shared module to avoid a store→provider import cycle.
 // Also re-exported so external callers can still use "from ./smart-distiller-provider.js".
 import { normalizeFactText } from "../normalize-fact-text.js";
@@ -135,6 +135,12 @@ export class SmartDistillError extends Error {
     this.name = "SmartDistillError";
     this.truncated = opts?.truncated ?? false;
   }
+}
+
+/** The model call could not be made (unreachable, credential missing or expired): the run is
+ *  skipped, nothing written, watermark kept. Message: error kind + the adapter's user-safe detail. */
+export class DistillSkippedError extends Error {
+  override name = "DistillSkippedError";
 }
 
 // ── Text normalization (re-exported from normalize-fact-text.ts) ─────────────
@@ -413,15 +419,16 @@ export function parseOps(raw: string): FactOp[] {
 
 // ── DI options ─────────────────────────────────────────────────────────────
 
-/** Transport options for the memory-role client (model: AGENTIC_MODEL_MEMORY, default Haiku 5.5). */
-export type SmartDistillerOptions = RoleClientOptions;
+/** Transport options. `connection`: the role whose configured connection the distiller calls
+ *  ("memory" by default; see distillConnection). Cost is always recorded as memory. */
+export type SmartDistillerOptions = RoleClientOptions & { connection?: ModelRole };
 
 // ── Provider class ─────────────────────────────────────────────────────────
 
 /**
  * SmartDistillerProvider — LLM-backed incremental distiller (memory role).
  *
- * id = "smart". Non-default; register via MEMORY_PROVIDER=smart.
+ * id = "smart". The default distiller (MEMORY_PROVIDER unset or "smart").
  *
  * distill(store, triggerThreadId) — v2-03 incremental flow:
  *   1. Read distilled_through_turn (resilient, R2).
@@ -449,7 +456,8 @@ export class SmartDistillerProvider implements MemoryProvider {
   private readonly _model: ModelClient;
 
   constructor(opts: SmartDistillerOptions = {}) {
-    this._model = createRoleModelClient("memory", opts);
+    const { connection = "memory", ...clientOpts } = opts;
+    this._model = withCostRecording(createRoleBaseClient(connection, clientOpts), "memory");
   }
 
   /** Which vendor and model distill (diagnostics, tests). */
@@ -562,9 +570,9 @@ export class SmartDistillerProvider implements MemoryProvider {
       messages: [{ role: "user", content: userContent }],
       maxTokens: SMART_MAX_TOKENS,
     });
-    // A model/key failure rejects → registration's never-drop failure path (unchanged contract).
+    // A model/credential failure rejects → registration skips the run (nothing written, watermark kept).
     if (!response.ok) {
-      throw new Error(`[smart-distiller] model call failed (${response.kind}): ${response.detail}`);
+      throw new DistillSkippedError(`[smart-distiller] model call failed (${response.kind}): ${response.detail}`);
     }
 
     // Phase 7: output-truncation guard — throw a DISTINCT truncation error

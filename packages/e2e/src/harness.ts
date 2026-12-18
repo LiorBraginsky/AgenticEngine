@@ -196,6 +196,9 @@ export class Engine {
       AGENTIC_DAEMON_PORT: String(port),
       // The overlay page's dev Origin passes only a dev daemon, the one `tauri dev` runs with.
       AGENTIC_ENV: "dev",
+      // L1 tests the UI, not distillation: the offline, deterministic distiller, chosen by name
+      // (test-setup/test-isolation.ts does the same for in-process tests). Live runs use the app's.
+      ...(realHome === undefined ? { MEMORY_PROVIDER: "dumb-tail" } : {}),
       ...opts.env,
     };
     const llm = opts.llmProvider === undefined ? "mock" : opts.llmProvider;

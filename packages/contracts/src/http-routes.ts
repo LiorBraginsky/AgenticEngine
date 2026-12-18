@@ -124,23 +124,15 @@ export interface SurfaceQuirks {
   readonly segmentPaths?: true;
   /** Routes that also match with more segments after their pattern (rituals run start/skip). */
   readonly trailingSegments?: readonly RouteId[];
-  /** No route for the path and method: the fallback answers before the token gate (memory). */
-  readonly fallbackBeforeToken?: true;
-  /** Routes whose own input check runs before the token gate (the memory thread id). */
-  readonly checkBeforeToken?: readonly RouteId[];
   /** The tokenless route's path with another method: refused right after the Host guard, before the Origin gate and the preflight (connectors). */
   readonly tokenlessWrongMethod?: Refusal;
   /** Socket routes whose feature switch is read before the Origin rule (bridge; voice reads it after). */
   readonly featureBeforeOrigin?: readonly RouteId[];
-  /** Socket: a path no route has upgrades to this route. */
-  readonly unknownPathRoute?: RouteId;
   /** The surface claims only the exact paths of its routes, not its prefixes (settings). */
   readonly exactPathsOnly?: true;
-  /** No Host guard (the socket path). */
-  readonly noHostGuard?: true;
 }
 
-/** Every surface but the socket checks first that the Host header is 127.0.0.1 or localhost with the bound port. */
+/** Every surface checks first that the Host header is 127.0.0.1 or localhost with the bound port. */
 export interface SurfacePolicy {
   /** Paths the surface answers: exact paths and prefixes (a prefix ends in "/"). Absent with `quirks.exactPathsOnly`, where the route paths are the claims. */
   readonly claims?: { readonly exact: readonly string[]; readonly prefixes: readonly string[] };
@@ -181,7 +173,7 @@ const SURFACE_POLICIES = {
     preflight: { methods: "GET, POST, OPTIONS", headers: CORS_HEADERS },
     refusals: { host: FORBIDDEN_HOST, origin: FORBIDDEN_ORIGIN, token: UNAUTHORIZED },
     refusalLog: { line: "[memory-http] read rejected:", detail: "path", routes: ["memory.threads", "memory.thread"] },
-    quirks: { fallbackBeforeToken: true, checkBeforeToken: ["memory.thread"] },
+    quirks: {},
   },
   rituals: {
     claims: { exact: ["/rituals"], prefixes: ["/rituals/", "/commitments/"] },
@@ -210,14 +202,11 @@ const SURFACE_POLICIES = {
     preflight: null,
     refusals: { host: FORBIDDEN_HOST, origin: FORBIDDEN_ORIGIN, token: { status: 401, text: "Unauthorized" }, off: { status: 404, text: "Not found" } },
     refusalLog: { line: "[daemon] WS upgrade rejected:", detail: "origin" },
-    quirks: { noHostGuard: true, featureBeforeOrigin: ["socket.bridge"], unknownPathRoute: "socket.main" },
+    quirks: { featureBeforeOrigin: ["socket.bridge"] },
   },
 } as const satisfies SurfacePolicies;
 
 export const SURFACES: SurfacePolicies = SURFACE_POLICIES;
-
-/** The routes of surface `S` whose input check runs before the token gate (their binding must supply it). */
-export type CheckBeforeTokenOf<S extends SurfaceId> = (typeof SURFACE_POLICIES)[S]["quirks"] extends { readonly checkBeforeToken: readonly (infer I)[] } ? I : never;
 
 /** The order in which surfaces claim a path; the socket takes what is left. */
 export const CLAIM_ORDER: readonly SurfaceId[] = ["connectors", "memory", "rituals", "settings", "proactive", "socket"];

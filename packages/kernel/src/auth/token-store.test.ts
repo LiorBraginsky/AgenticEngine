@@ -7,7 +7,7 @@
  */
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { statSync } from "node:fs";
 import { TokenStore } from "./token-store.js";
@@ -169,5 +169,19 @@ test("verify: only the exact form 'Bearer <token>' passes (scheme case, spacing,
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a link put at the token path is never followed: no token is written through it", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mf05-tok-"));
+  const elsewhere = mkdtempSync(join(tmpdir(), "mf05-tok-target-"));
+  try {
+    const target = join(elsewhere, "written-through");
+    symlinkSync(target, join(dir, "auth-token")); // dangling: the check-then-write version wrote the token to `target`
+    expect(() => new TokenStore(dir)).toThrow();
+    expect(existsSync(target)).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(elsewhere, { recursive: true, force: true });
   }
 });

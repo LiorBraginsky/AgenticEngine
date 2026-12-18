@@ -12,7 +12,7 @@
  *     "One comparison sink" (spec §2).
  */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import { registerSecret } from "../log/redact.js";
@@ -24,14 +24,17 @@ export class TokenStore {
 
   constructor(dataDir: string) {
     const tokenPath = join(dataDir, TOKEN_FILENAME);
-    if (existsSync(tokenPath)) {
-      this.secret = readFileSync(tokenPath, "utf8").trim();
-    } else {
-      const bytes = new Uint8Array(32);
-      crypto.getRandomValues(bytes);
-      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-      writeFileSync(tokenPath, hex, { mode: 0o600 });
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    // Create only if absent, in one step (O_EXCL): no check-then-write race, and a link put at the
+    // path (even a dangling one) is never followed. A file that is already there is read.
+    try {
+      writeFileSync(tokenPath, hex, { mode: 0o600, flag: "wx" });
       this.secret = hex;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      this.secret = readFileSync(tokenPath, "utf8").trim();
     }
     registerSecret(this.secret); // the log guard removes it from any log line
   }

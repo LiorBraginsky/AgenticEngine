@@ -92,8 +92,7 @@ export function memoryRoutes(deps: MemoryHttpDeps): HttpSurfaceBinding<"memory">
     routes: {
       // GET /memory/threads — token-gated read (ADR-0013 Option A end-state; spec §3.5)
       "memory.threads": () => Response.json({ threads: deps.store.listThreads() }),
-      // GET /memory/thread/:id — token-gated read. The id is decoded BEFORE the token (a quirk
-      // the router keeps): a malformed target → 400 regardless of auth (the shape is no secret).
+      // GET /memory/thread/:id — token-gated read. Past the token, a malformed target → 400.
       "memory.thread": {
         check: (_req, { params }) =>
           decodeId(params.id ?? "") === undefined ? Response.json({ error: "bad_target_shape" }, { status: 400 }) : undefined,
@@ -103,7 +102,7 @@ export function memoryRoutes(deps: MemoryHttpDeps): HttpSurfaceBinding<"memory">
       "memory.forget": (req) => handleForget(req, deps),
       "memory.edit": (req) => handleEdit(req, deps),
     },
-    // All other /memory/* paths and methods: 404. Quirk: answered before the token.
+    // All other /memory/* paths and methods: 404, past the token.
     fallback: () => new Response("Not Found", { status: 404 }),
   };
 }

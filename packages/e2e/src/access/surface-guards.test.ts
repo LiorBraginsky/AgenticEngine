@@ -7,9 +7,11 @@
  * from a foreign Origin or one that only looks like an allowed Origin; the allowed Origins pass and
  * are reflected. The CORS preflight needs no token and lists the methods the table has for the
  * prefix, and its allowed methods and headers are pinned exactly. Per socket path: an upgrade with the right token and an Origin it must not have is
- * refused, a look-alike Origin too, and the main and voice sockets open from each allowed Origin.
+ * refused, a look-alike Origin too, and the main and voice sockets open from each allowed Origin;
+ * a Host other than the loopback one is refused before the token. The dev server's Origin passes
+ * only a dev daemon, so this one (started as the app starts it) refuses it.
  * An unknown path and a path with dot segments, with the right token, are answered by a gate or
- * a fallback, never by a route's handler.
+ * a fallback, never by a route's handler; an upgrade on an unknown path is refused, never the main socket.
  *
  * Requests whose Host or Origin must be exact go over a raw TCP socket, so the header is exactly
  * the one written here (an empty Origin included).
@@ -39,10 +41,10 @@ const PREFLIGHT: Record<string, { methods: string; headers: string }> = {
   "/rituals": { methods: "GET, POST, OPTIONS", headers: "authorization, content-type" },
   "/settings": { methods: "GET, PUT, POST, OPTIONS", headers: "authorization, content-type, if-match" },
 };
-/** The Origins the overlay is served from: exactly these pass the Origin gate. */
-const ALLOWED_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "http://localhost:1420"];
-/** Origins that look like an allowed one and are not (the empty one is a header with no value). */
-const LOOK_ALIKE_ORIGINS = ["tauri://localhost.evil.example", "http://localhost:14200", "http://tauri.localhost:80", "tauri://localhost/", "TAURI://LOCALHOST", "null", ""];
+/** The Origins the packaged overlay is served from: exactly these pass the Origin gate. */
+const ALLOWED_ORIGINS = ["tauri://localhost", "http://tauri.localhost"];
+/** Origins that look like an allowed one and are not (the empty one is a header with no value), and the dev server's, which only a dev daemon takes. */
+const LOOK_ALIKE_ORIGINS = ["tauri://localhost.evil.example", "http://localhost:14200", "http://tauri.localhost:80", "tauri://localhost/", "TAURI://LOCALHOST", "null", "", "http://localhost:1420"];
 
 const prefixOf = (path: string): string => `/${path.split("/")[1] ?? ""}`;
 const tokenRoutes = HTTP_ROUTES.filter((r) => r.auth === "token");
@@ -135,9 +137,9 @@ async function rawRequest(port: number, method: string, path: string, headers: R
 }
 
 /** A WebSocket upgrade request with the right token over a raw socket, Origin exactly as given (null: none). */
-async function rawUpgrade(d: Daemon, path: string, origin: string | null, protocol = d.token): Promise<string> {
+async function rawUpgrade(d: Daemon, path: string, origin: string | null, protocol = d.token, host = `127.0.0.1:${d.port}`): Promise<string> {
   return rawRequest(d.port, "GET", path, {
-    host: `127.0.0.1:${d.port}`,
+    host,
     upgrade: "websocket",
     connection: "Upgrade",
     "sec-websocket-key": Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64"),
@@ -228,8 +230,8 @@ describe("the Host guard and the Origin gate, per HTTP prefix of the route table
       for (const host of [`localhost:${other}`, `LOCALHOST:${d.port}`, `localhost.evil.example:${d.port}`, `127.0.0.1.evil.example:${d.port}`, "127.0.0.1", "localhost"]) {
         expect({ host, answer: await ask(r, host) }).toEqual({ host, answer: FORBIDDEN_HOST });
       }
-      // An empty Host never reaches a handler: the request fails before the Host guard answers.
-      expect(await ask(r, "")).toBe("500 internal error");
+      // An empty Host: no URL can be built from it, and the Host guard refuses it.
+      expect(await ask(r, "")).toBe(FORBIDDEN_HOST);
       const localhost = await ask(r, `localhost:${d.port}`);
       expect([401, 403].map(String)).not.toContain(localhost.split(" ")[0]);
     });
@@ -267,6 +269,16 @@ describe("the Origin rule of every socket path", () => {
       for (const origin of bad) expect(await upgradeAnswer(d, r.path, origin)).toBe(SOCKET_ORIGIN_REFUSAL);
     });
 
+    test(`${r.path}: a Host other than the loopback one with the bound port is refused before the token`, async () => {
+      const origin = r.auth === "socket" ? ALLOWED_ORIGIN : null;
+      const other = d.port === 65535 ? d.port - 1 : d.port + 1;
+      for (const host of ["evil.example", `127.0.0.1:${other}`, `localhost.evil.example:${d.port}`, ""]) {
+        expect({ host, answer: await rawUpgrade(d, r.path, origin, d.token, host) }).toEqual({ host, answer: FORBIDDEN_HOST });
+        expect({ host, answer: await rawUpgrade(d, r.path, origin, "wrong", host) }).toEqual({ host, answer: FORBIDDEN_HOST });
+      }
+      expect(await rawUpgrade(d, r.path, origin, d.token, `localhost:${d.port}`)).not.toBe(FORBIDDEN_HOST);
+    });
+
     test(`${r.path}: an Origin that looks like an allowed one is refused${r.auth === "socket" ? "; the allowed ones open" : ""}`, async () => {
       for (const origin of LOOK_ALIKE_ORIGINS) expect({ origin, answer: await rawUpgrade(d, r.path, origin) }).toEqual({ origin, answer: SOCKET_ORIGIN_REFUSAL });
       if (r.auth !== "socket") return;
@@ -281,6 +293,12 @@ describe("paths outside every route, with the right token", () => {
 
   test("an unknown path is refused by the socket gate (a plain request carries no subprotocol)", async () => {
     expect(await ok("/no-such-surface")).toBe("401 Unauthorized");
+  });
+
+  test("an upgrade on an unknown path is refused, never the main socket", async () => {
+    for (const path of ["/no-such-surface", "/voice/", "/bridge/x", "//"]) {
+      expect({ path, answer: await rawUpgrade(d, path, ALLOWED_ORIGIN) }).toEqual({ path, answer: "404 Not found" });
+    }
   });
 
   test("dot segments that climb out of a surface are not a way past the gates", async () => {

@@ -99,7 +99,7 @@ describe("pathOf(id) is routed to id by the real router", () => {
       for (const value of values) {
         const params = value === undefined ? undefined : Object.fromEntries(names.map((n) => [n, value]));
         const path = loosePathOf(route.id, params);
-        // An unknown path also reaches socket.main, so a route with no parameter must build exactly its table path.
+        // A route with no parameter must build exactly its table path.
         if (names.length === 0) expect(path).toBe(route.path);
         const answer = await askRoute(route.id, path);
         expect({ id: route.id, value, answer: "route" in answer ? answer.route : "fallback" }).toEqual({ id: route.id, value, answer: route.id });

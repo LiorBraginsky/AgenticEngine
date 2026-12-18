@@ -189,12 +189,15 @@ describe("HTTP surfaces", () => {
     expect((await http("/connectors/oauth/callback/", { token: null })).status).toBe(401);
   });
 
-  test("memory: an unknown path and a route's own input check answer before the token", async () => {
+  test("memory: an unknown path and a route's own input check answer only after the token", async () => {
     const memory = httpBinding("memory", { "memory.thread": { check: () => new Response("bad id", { status: 400 }), handle: answeredBy("memory.thread") } }, () => new Response("Not Found", { status: 404 }));
-    const unknown = await http("/memory/no-such", { token: null }, bindings({ memory }));
+    for (const path of ["/memory/no-such", "/memory/thread/x", "/memory/threads"]) {
+      const refused = await http(path, { token: null }, bindings({ memory }));
+      expect([path, refused.status, refused.body]).toEqual([path, 401, '{"error":"Unauthorized"}']);
+    }
+    const unknown = await http("/memory/no-such", {}, bindings({ memory }));
     expect([unknown.status, unknown.body, unknown.headers.get("access-control-allow-origin")]).toEqual([404, "Not Found", OVERLAY]);
-    expect((await http("/memory/thread/x", { token: null }, bindings({ memory }))).status).toBe(400);
-    expect((await http("/memory/threads", { token: null }, bindings({ memory }))).status).toBe(401);
+    expect((await http("/memory/thread/x", {}, bindings({ memory }))).status).toBe(400);
   });
 
   test("rituals: empty segments are dropped and run start takes more segments", async () => {
@@ -228,21 +231,37 @@ describe("refusal log", () => {
 });
 
 describe("socket paths", () => {
-  test("the token is the subprotocol; without it every path is refused, Host unchecked", async () => {
+  test("the token is the subprotocol; without it every path is refused", async () => {
     for (const path of ["/", "/voice", "/bridge", "/anything"]) {
-      const r = await http(path, { subprotocol: null, host: "evil.example" });
+      const r = await http(path, { subprotocol: null });
       expect([path, r.status, r.body]).toEqual([path, 401, "Unauthorized"]);
     }
     const viaHeader = await http("/", { subprotocol: null });
     expect(viaHeader.status).toBe(401);
   });
 
-  test("main and voice need an allowlisted Origin; unknown paths upgrade to main", async () => {
-    for (const [path, route] of [["/", "socket.main"], ["/voice", "socket.voice"], ["/no-such", "socket.main"], ["/voice/", "socket.main"]] as const) {
-      const r = await ask(path, { host: "evil.example" });
+  test("every socket path checks the Host first, before the token", async () => {
+    for (const path of ["/", "/voice", "/bridge", "/anything"]) {
+      for (const host of ["evil.example", `127.0.0.1:${PORT + 1}`, `localhost.evil.example:${PORT}`]) {
+        const r = await http(path, { host, origin: path === "/bridge" ? null : OVERLAY });
+        expect([path, host, r.status, r.body]).toEqual([path, host, 403, "forbidden host"]);
+        const noToken = await http(path, { host, subprotocol: null });
+        expect([path, host, noToken.status]).toEqual([path, host, 403]);
+      }
+    }
+    expect((await ask("/", { host: `localhost:${PORT}` })) instanceof Upgrade).toBe(true);
+  });
+
+  test("main and voice need an allowlisted Origin; a path no socket route has is refused, never main", async () => {
+    for (const [path, route] of [["/", "socket.main"], ["/voice", "socket.voice"]] as const) {
+      const r = await ask(path);
       expect(r instanceof Upgrade ? [path, r.route] : [path, r.status]).toEqual([path, route]);
       const noOrigin = await http(path, { origin: null });
       expect([path, noOrigin.status, noOrigin.body]).toEqual([path, 403, "Forbidden origin"]);
+    }
+    for (const path of ["/no-such", "/voice/", "//", "/bridge/x"]) {
+      const r = await http(path);
+      expect([path, r.status, r.body]).toEqual([path, 404, "Not found"]);
     }
   });
 

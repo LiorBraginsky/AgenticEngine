@@ -10,7 +10,8 @@
  * Pages are served from the build output, HTTP to the daemon address is forwarded to the daemon's
  * ephemeral port, and WebSockets to it are proxied there. So the suite runs next to a live Engine.
  * The proxy sends the daemon's own auth token and the dev Origin (http://localhost:1420), the same
- * two things the real webview sends; the daemon's token and Origin gates are not changed.
+ * two things the real webview sends in `tauri dev`; the daemon runs as a dev daemon (AGENTIC_ENV=dev),
+ * the only kind that takes that Origin. Its token and Origin gates are not changed.
  */
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,7 +23,7 @@ import { tauriShim } from "./tauri-shim.js";
 export const REPO_ROOT = resolve(import.meta.dir, "../../..");
 const OVERLAY_DIR = join(REPO_ROOT, "apps/overlay");
 const DAEMON_ENTRY = join(REPO_ROOT, "apps/daemon/src/index.ts");
-/** The overlay's dev origin; allowlisted by the daemon (apps/daemon/src/origin.ts). */
+/** The overlay's dev origin; a dev daemon allows it (packages/kernel/src/http/origin.ts). */
 const PAGE_ORIGIN = "http://localhost:1420";
 /** Where the overlay thinks the daemon is (the daemon address contract). */
 const OVERLAY_DAEMON = `${DAEMON_HOST}:${DAEMON_PORT}`;
@@ -193,6 +194,8 @@ export class Engine {
       HOME: home,
       AGENTIC_DATA_DIR: dataDir,
       AGENTIC_DAEMON_PORT: String(port),
+      // The overlay page's dev Origin passes only a dev daemon, the one `tauri dev` runs with.
+      AGENTIC_ENV: "dev",
       ...opts.env,
     };
     const llm = opts.llmProvider === undefined ? "mock" : opts.llmProvider;

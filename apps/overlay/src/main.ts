@@ -2,7 +2,7 @@
  * Overlay renderer — wires the panel DOM to the DOM-free seam.
  *
  * Origin notes (Branch A, confirmed 2026-05-31):
- *   dev:  WKWebView sends Origin: http://localhost:1420  (allowlisted)
+ *   dev:  WKWebView sends Origin: http://localhost:1420  (allowed by a dev daemon only)
  *   prod: WKWebView sends Origin: tauri://localhost      (allowlisted)
  * JS CANNOT and MUST NOT attempt to set Origin — WKWebView sets it.
  * Per-install token rides Sec-WebSocket-Protocol (spec §3.2, ADR-0003 p.5

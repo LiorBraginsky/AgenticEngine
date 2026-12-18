@@ -252,7 +252,9 @@ test("guard: GET /memory/thread/<malformed-%> → 400 bad_target_shape (not 500 
   // The URL constructor preserves "%ZZ" as-is (it does not throw for it).
   const malformedPath = "http://localhost/memory/thread/%ZZ";
   const url = new URL(malformedPath);
-  const req = new Request(malformedPath, { method: "GET" });
+  // The guard runs past the token gate: without the token the same request is refused first.
+  expect((await handleMemoryHttp(new Request(malformedPath, { method: "GET" }), url, deps)).status).toBe(401);
+  const req = new Request(malformedPath, { method: "GET", headers: { authorization: `Bearer ${tokenStore.token()}` } });
 
   const res = await handleMemoryHttp(req, url, deps);
   expect(res.status).toBe(400);

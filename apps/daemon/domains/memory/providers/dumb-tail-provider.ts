@@ -9,13 +9,13 @@ import { memDebug, previewStr } from "../debug-log.js";
 const RETRIEVE_SLICE_N = 20;
 
 /**
- * DumbTailProvider — v2-03 incremental distiller (keyless fallback + swap-proof second leg).
+ * DumbTailProvider — v2-03 incremental distiller for tests and development only (MEMORY_PROVIDER=dumb-tail); never picked automatically.
  *
  * id = "dumb-tail". Emits one `op:"new"` FactOp per surviving NEW-TAIL message
  * (verbatim content, canonical = normalizeFactText(content), topics = []).
  * No semantic selection, no LLM call, no candidate fetch.
  *
- * Incremental new-tail op:'new' delta; keyless fallback + swap-proof second leg.
+ * Incremental new-tail op:'new' delta, stored verbatim; selected by name only.
  * Idempotence guaranteed by the registration marker-skip (D-V3b) + the corrected
  * -1-sentinel watermark (3.0a fix: turn_index > -1 includes turn_index=0 on first distill).
  * `retrieve` unchanged.

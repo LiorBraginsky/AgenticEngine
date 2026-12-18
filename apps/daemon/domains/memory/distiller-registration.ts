@@ -2,7 +2,7 @@ import type { ConsolidationHook } from "./consolidation-hook.js";
 import type { MemoryStore } from "./store.js";
 import type { MemoryProvider, DistillDelta, FactOp } from "./memory-provider.js";
 import type { MemoryScanner } from "./scanner/memory-scanner.js";
-import { SmartDistillError } from "./providers/smart-distiller-provider.js";
+import { DistillSkippedError, SmartDistillError } from "./providers/smart-distiller-provider.js";
 import { normalizeFactText } from "./normalize-fact-text.js";
 import { memDebug, previewStr } from "./debug-log.js";
 import { applyFactOp } from "./apply-fact-op.js";
@@ -96,6 +96,12 @@ async function distillOneThread(
   try {
     delta = await provider.distill(store, threadId);
   } catch (err) {
+    if (err instanceof DistillSkippedError) {
+      // The model could not be reached: one line, no stack, no contents. Watermarks stay put.
+      store.insertDistillationEvent(threadId, "distill-failed", 0, providerId);
+      console.error(`[distiller] distillation skipped for thread ${threadId}: ${err.message}; its messages stay for the next run`);
+      throw err;
+    }
     const trigger =
       err instanceof SmartDistillError && err.truncated
         ? "distill-truncated"

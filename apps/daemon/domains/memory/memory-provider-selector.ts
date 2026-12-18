@@ -3,46 +3,24 @@ import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { SmartDistillerProvider } from "./providers/smart-distiller-provider.js";
 import type { MemoryProvider } from "./memory-provider.js";
 import type { ResolveOpts } from "../secrets/index.js";
-import { roleCredential, type RoleCredential } from "../models/index.js";
+import { roleCredential, roleIsSet, roleTarget, type ModelRole, type RoleCredential } from "../models/index.js";
 
-const REGISTRY = new Map<string, MemoryProvider>([
-  ["dumb-tail", new DumbTailProvider()],
-  // fixed-marker retired in v2-03 (spec §6). Default IS "smart" as of the v2-05 cutover; keyless falls back to "dumb-tail" with a loud log.
-]);
+/**
+ * Providers chosen by name only. "dumb-tail" stores messages verbatim: it exists for tests and
+ * development (MEMORY_PROVIDER=dumb-tail) and is never picked automatically.
+ */
+const REGISTRY = new Map<string, MemoryProvider>([["dumb-tail", new DumbTailProvider()]]);
 
 /** Options accepted by buildMemoryProvider.
  *
- * resolveKey — test seam (Strike-4: no shell-out in unit tests). Injected tests
- * supply a fake resolver; production callers pass nothing (defaults to the real
- * key of the memory role's vendor, resolveMemoryRoleKey). */
+ * resolveKey — test seam (Strike-4: no shell-out in unit tests): the credential of an
+ * explicitly set memory role. Production callers pass nothing (resolveMemoryRoleKey). */
 export interface BuildMemoryProviderOpts {
   resolveKey?: () => RoleCredential;
-  /** Env the memory role is read from (tests). Default Bun.env. */
+  /** Env the model roles are read from (tests). Default Bun.env. */
   env?: Record<string, string | undefined>;
-}
-
-
-/**
- * Build a SmartDistillerProvider when MEMORY_PROVIDER=smart and a key is resolvable.
- * On no-key: loud console.error (includes fixHint) + returns null so the caller
- * falls back to dumb-tail. Daemon stays up regardless (ADR-0010 gotcha-#9 posture).
- *
- * `"smart"` is NOT in the static REGISTRY map — it requires key resolution at
- * build-time and is never zero-arg constructible from the map.
- */
-function buildSmartProvider(
-  resolveKey: () => RoleCredential,
-  env: Record<string, string | undefined> | undefined,
-): MemoryProvider | null {
-  const resolved = resolveKey();
-  if (!resolved.ok) {
-    console.error(
-      `[memory] MEMORY_PROVIDER=smart but the memory role's key did not resolve; ` +
-        `falling back to dumb-tail. ${resolved.fixHint}`,
-    );
-    return null;
-  }
-  return new SmartDistillerProvider({ ...(resolved.apiKey ? { apiKey: resolved.apiKey } : {}), ...(env ? { env } : {}) });
+  /** The network the distiller's client uses (tests: a fake endpoint). Default globalThis.fetch. */
+  fetch?: typeof globalThis.fetch;
 }
 
 /** Phase 2 S2a/S2b: whether the memory role's vendor can run (see models/role-client.ts). */
@@ -50,37 +28,55 @@ export function resolveMemoryRoleKey(env?: Record<string, string | undefined>, o
   return roleCredential("memory", env, opts);
 }
 
+/** Which configured connection distills, and the key already resolved for it (if any). */
+export interface DistillConnection {
+  connection: ModelRole;
+  apiKey?: string;
+}
+
 /**
- * Select the active MemoryProvider by the MEMORY_PROVIDER env var.
- * Defaults to `smart` (the incremental distiller; v2-05 cutover). Unknown ids
- * and a no-key `smart` both fall back to `dumb-tail` with a `console.error`
- * (never throws — ADR-0010 gotcha-#9 posture). The keyless fallback keeps the
- * full suite green + deterministic with no network, AND is the swap-proof second
- * leg (spec §6).
- *
- * opts.resolveKey — injectable key-resolver (test seam; Strike-4: no shell-out
- * in unit tests). Production callers omit this; the memory role's vendor key is resolved.
+ * The connection distillation runs on. Engine always has a configured model, so there is
+ * always one; a missing key never turns distillation off.
+ *   - The memory role set with a broken value: kept (the role is off until fixed, and is never
+ *     moved to another vendor). Each run is then skipped with a log line.
+ *   - The memory role set and its credential resolves: the memory role.
+ *   - The memory role set but its credential does not resolve: the brain's connection.
+ *   - The memory role unset: its default model when that model is on the brain's vendor,
+ *     otherwise the brain's connection (local, sign-in or key: whatever the brain uses).
+ */
+export function distillConnection(
+  env: Record<string, string | undefined> = hostEnv(),
+  resolveKey: () => RoleCredential = () => resolveMemoryRoleKey(env),
+): DistillConnection {
+  const memory = roleTarget("memory", env);
+  const onMemory = (): DistillConnection => {
+    const cred = resolveKey();
+    return { connection: "memory", ...(cred.ok && cred.apiKey ? { apiKey: cred.apiKey } : {}) };
+  };
+  if (roleIsSet("memory", env)) {
+    if (memory.configError !== undefined) return { connection: "memory" };
+    const cred = resolveKey();
+    if (cred.ok) return { connection: "memory", ...(cred.apiKey ? { apiKey: cred.apiKey } : {}) };
+    console.error(`[memory] the memory model's credential is missing; distilling on the brain's connection. ${cred.fixHint}`);
+    return { connection: "brain" };
+  }
+  const brain = roleTarget("brain", env);
+  const sameVendor = brain.configError === undefined && brain.endpoint === undefined && brain.ref.provider === memory.ref.provider;
+  // Same vendor, same credential as the brain: a missing one fails both, so stay (runs are skipped).
+  return sameVendor ? onMemory() : { connection: "brain" };
+}
+
+/**
+ * Select the active MemoryProvider by the MEMORY_PROVIDER env var. Unset or "smart": the smart
+ * distiller on distillConnection(). A name from REGISTRY: that provider. An unknown name logs
+ * and uses the smart distiller (never throws, ADR-0010 gotcha-#9 posture).
  */
 export function buildMemoryProvider(opts?: BuildMemoryProviderOpts): MemoryProvider {
-  // v2-05 cutover (§3.8 / §6): the incremental SmartDistiller is the default.
-  // Keyless env (the memory role's key does not resolve) falls back to the DumbTail delta with
-  // the loud log below — daemon stays up; quality degrades, not availability. This
-  // keyless leg keeps the full suite green + deterministic with no network, AND is the
-  // swap-proof second leg (spec §6).
   const id = hostEnv()["MEMORY_PROVIDER"] ?? "smart";
-
-  if (id === "smart") {
-    const resolveKey = opts?.resolveKey ?? (() => resolveMemoryRoleKey(opts?.env));
-    const smart = buildSmartProvider(resolveKey, opts?.env);
-    if (smart) return smart;
-    // No key → loud-log fallback: return dumb-tail (daemon stays up)
-    return REGISTRY.get("dumb-tail")!;
-  }
-
-  const provider = REGISTRY.get(id);
-  if (!provider) {
-    console.error(`[memory] Unknown MEMORY_PROVIDER="${id}", falling back to dumb-tail`);
-    return REGISTRY.get("dumb-tail")!;
-  }
-  return provider;
+  const named = id === "smart" ? undefined : REGISTRY.get(id);
+  if (named) return named;
+  if (id !== "smart") console.error(`[memory] Unknown MEMORY_PROVIDER="${id}"; using the smart distiller`);
+  const env = opts?.env;
+  const picked = distillConnection(env ?? hostEnv(), opts?.resolveKey ?? (() => resolveMemoryRoleKey(env)));
+  return new SmartDistillerProvider({ ...picked, ...(env ? { env } : {}), ...(opts?.fetch ? { fetch: opts.fetch } : {}) });
 }

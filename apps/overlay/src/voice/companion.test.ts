@@ -11,6 +11,8 @@ import {
   companionOnScreen,
   companionRect,
   companionStep,
+  glidePoint,
+  orbStateFor,
   tuckedRect,
 } from "./companion.js";
 import { PILL_MARGIN } from "./quick-voice.js";
@@ -232,9 +234,61 @@ describe("geometry", () => {
     expect(tuckedRect(m, 200, 300)).toMatchObject({ x: -COMPANION_WIDTH / 2, side: "left" });
   });
 
-  test("tucked on a monitor to the left of the primary, and kept inside top and bottom", () => {
+  test("tucked on a monitor to the left of the primary: its own edges", () => {
     const left = { scaleFactor: 1, workArea: { position: { x: -1920, y: 0 }, size: { width: 1920, height: 1080 } } };
-    expect(tuckedRect(left, -400, -50)).toMatchObject({ x: -COMPANION_WIDTH / 2, y: 0, side: "right" });
-    expect(tuckedRect(left, -1900, 5000)).toMatchObject({ x: -1920 - COMPANION_WIDTH / 2, y: 1080 - COMPANION_BARE_HEIGHT, side: "left" });
+    expect(tuckedRect(left, -400, 400)).toMatchObject({ x: -COMPANION_WIDTH / 2, y: 400, side: "right" });
+    expect(tuckedRect(left, -1900, 400)).toMatchObject({ x: -1920 - COMPANION_WIDTH / 2, y: 400, side: "left" });
+  });
+
+  test("the default corner goes sideways, though the top edge is a little nearer", () => {
+    const r = companionRect(m, DEFAULT_APPEARANCE.pill, false);
+    expect(tuckedRect(m, r.x, r.y).side).toBe("right");
+  });
+
+  test("left near the top or the bottom edge, away from the sides: it tucks there, behind the menu bar or the Dock", () => {
+    // Work area: 0..1440 wide, 25..900 high.
+    expect(tuckedRect(m, 600, 30)).toEqual({ x: 600, y: 25 - COMPANION_BARE_HEIGHT / 2, width: COMPANION_WIDTH, height: COMPANION_BARE_HEIGHT, side: "top" });
+    expect(tuckedRect(m, 600, 660)).toMatchObject({ x: 600, y: 900 - COMPANION_BARE_HEIGHT / 2, side: "bottom" });
+  });
+
+  test("in the middle of the screen the nearest side edge wins", () => {
+    expect(tuckedRect(m, 300, 340).side).toBe("left");
+    expect(tuckedRect(m, 900, 340).side).toBe("right");
+  });
+
+  test("gliding: starts where it is, ends at the edge, never overshoots, moves gently at both ends", () => {
+    const a = { x: 100, y: 50 };
+    const b = { x: 500, y: 50 };
+    expect(glidePoint(a, b, 0)).toEqual(a);
+    expect(glidePoint(a, b, 1)).toEqual(b);
+    expect(glidePoint(a, b, 7)).toEqual(b);
+    expect(glidePoint(a, b, 0.5)).toEqual({ x: 300, y: 50 });
+    const xs = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].map((t) => glidePoint(a, b, t).x);
+    expect([...xs].sort((p, q) => p - q)).toEqual(xs);
+    expect(xs[1]! - xs[0]!).toBeLessThan(xs[5]! - xs[4]!);
+    expect(xs[10]! - xs[9]!).toBeLessThan(xs[6]! - xs[5]!);
+  });
+});
+
+describe("the orb shows what the voice is doing, as the orb's states were drawn", () => {
+  test("the mic open, with or without the user talking: listening", () => {
+    expect(orbStateFor("listening", true)).toBe("listening");
+    expect(orbStateFor("hearing", true)).toBe("listening");
+  });
+
+  test("thinking and speaking are their own states; listening again right after a reply", () => {
+    expect(["thinking", "speaking", "listening"].map((s) => orbStateFor(s as "thinking", true))).toEqual(["thinking", "speaking", "listening"]);
+  });
+
+  test("starting up thinks, an error asks for attention, a closed mic rests", () => {
+    expect(orbStateFor("loading", true)).toBe("thinking");
+    expect(orbStateFor("error", true)).toBe("attention");
+    expect(orbStateFor("muted", true)).toBe("idle");
+  });
+
+  test("no conversation: voice says nothing, the orb shows the Engine's background work", () => {
+    expect(orbStateFor("idle", false)).toBeNull();
+    expect(orbStateFor("error", false)).toBeNull();
+    expect(orbStateFor("idle", true)).toBeNull();
   });
 });

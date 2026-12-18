@@ -16,6 +16,8 @@ export function presenceFor(prev: VoiceIndicatorState, next: VoiceIndicatorState
   if (prev === "speaking" && next !== "speaking") out.push("speak-end");
   if (!on(prev) && on(next)) out.push("listen-start");
   if (on(prev) && !on(next)) out.push("listen-stop");
+  // The reply is over and the mic is still open: the look goes back to listening, not to rest.
+  if (prev === "speaking" && on(next) && next !== "speaking") out.push("listen-start");
   if (next === "speaking" && prev !== "speaking") out.push("speak-start");
   return out;
 }

@@ -533,11 +533,15 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     await waitFor("the mic closed again", async () => (await companion.getAttribute("data-state")) === "muted" || undefined);
 
     // The shortcut again: the conversation ends and the orb goes half behind the right edge.
+    const before = positions(e, "main", "main").length;
     await hotkey();
     await waitFor("the companion tucked", async () => (await companion.getAttribute("data-tucked")) === "right" || undefined);
-    const tucked = await waitFor("the window at the edge", () => { const x = positions(e, "main", "main").at(-1)!; return x !== out ? x : undefined; });
-    // The orb's centre (the 240 pt window's middle) is on the second monitor's right edge, 4288 pt.
-    expect(tucked).toBe(4288 - 120);
+    // It floats there: the last move puts the orb's centre (the 240 pt window's middle) on the
+    // second monitor's right edge, 4288 pt, after moves in between.
+    await waitFor("the window at the edge", () => positions(e, "main", "main").at(-1) === 4288 - 120 || undefined);
+    const path = positions(e, "main", "main").slice(before);
+    expect(path.length).toBeGreaterThan(2);
+    expect(path.every((x) => x >= out && x <= 4288 - 120)).toBe(true);
     await waitFor("voice ended", async () => (await companion.getAttribute("data-state")) === "idle" || undefined);
     expect(await companion.isVisible()).toBe(true);
     expect(await micOpened()).toBe(2); // nothing reopened the mic

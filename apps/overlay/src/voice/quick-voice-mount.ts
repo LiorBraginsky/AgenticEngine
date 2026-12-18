@@ -14,6 +14,7 @@ import type { MountedVoice } from "./mount.js";
 import { createPillView } from "./pill-view.js";
 import { createCompanionView } from "./companion-view.js";
 import { popupCompanionMenu } from "./companion-menu.js";
+import { glideWindow, type Point } from "./window-glide.js";
 import {
   companionMenu,
   companionOnScreen,
@@ -21,6 +22,7 @@ import {
   companionSize,
   companionStep,
   tuckedRect,
+  orbStateFor,
   type CompanionEffect,
   type CompanionInput,
   type CompanionMenuEntry,
@@ -197,6 +199,15 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     }
     opts.onExpanded();
   };
+  const glide = (a: Point, b: Point): Promise<void> =>
+    glideWindow(a, b, (p) => win.setPosition(new LogicalPosition(p.x, p.y)));
+  // What the companion's orb shows: the voice state during a conversation, else what the Engine
+  // is doing in the background (the palette's presence).
+  let voiceOrb: PresenceView["state"] | null = null;
+  let background: PresenceView["state"] = "idle";
+  const paintCompanionOrb = (): void => {
+    companion.presence.update({ state: voiceOrb ?? background, label: "", elapsedMs: 0 });
+  };
   const crun = (effect: CompanionEffect, from: CompanionMode): void => {
     switch (effect) {
       case "show":
@@ -215,11 +226,14 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
             const r = companionRect(home, opts.pill(), companion.bubble);
             cplaced = { x: r.x, y: r.y };
           }
+          const edge = from === "tucked" ? ctucked : null;
           ctucked = null;
           companion.setTucked(null);
           setLayoutTo("companion");
           await win.setSize(new LogicalSize(size.width, size.height));
-          if (home !== null) await win.setPosition(new LogicalPosition(cplaced.x, cplaced.y));
+          // From the edge it floats back out; otherwise it appears at its place.
+          if (edge !== null) await glide(edge, cplaced);
+          else if (home !== null) await win.setPosition(new LogicalPosition(cplaced.x, cplaced.y));
           // show() orders the window front without activating the app, as for the pill.
           await win.show();
         });
@@ -247,10 +261,12 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
           if (home === null) return; // no monitor: it stays where it is, mic off
           const r = tuckedRect(home, cplaced.x, cplaced.y);
           ctucked = { x: r.x, y: r.y };
-          companion.setTucked(r.side);
+          companion.setTucked(r.side); // it dims while it goes
           setLayoutTo("companion");
           await win.setSize(new LogicalSize(r.width, r.height));
-          await win.setPosition(new LogicalPosition(r.x, r.y));
+          // On screen, it floats away to the edge; back from the palette, it is simply there.
+          if (from === "shown" || from === "closing") await glide(cplaced, ctucked);
+          else await win.setPosition(new LogicalPosition(r.x, r.y));
           await win.show(); // back from the palette, the window was hidden
         });
         return;
@@ -510,6 +526,8 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
       view.setState(state, detail);
       companion.setState(state, detail);
       speaking = state === "speaking";
+      voiceOrb = orbStateFor(state, active);
+      paintCompanionOrb();
       if (!active) {
         clearOrbMute(); // the conversation is over: its mute does not outlive it
         step({ type: "voice-ended", error: state === "error" });
@@ -518,7 +536,8 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     },
     presence: (view) => {
       presence.update(view);
-      companion.presence.update(view);
+      background = view.state;
+      paintCompanionOrb();
     },
     setPref: (p) => {
       pref = p;

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { MemoryStore } from "./store.js";
 import { WriteGate, REDACTION_MARKER } from "./write-gate.js";
 import { ThreadLifecycle } from "./thread-lifecycle.js";
+import { seedForgottenHusk } from "./forgotten-husk.fixture.js";
 import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { RuleBasedScanner } from "./scanner/memory-scanner.js";
 import { ConsolidationHook } from "./consolidation-hook.js";
@@ -216,17 +217,17 @@ test("v2-07: whenIdle that never resolves times out and beginTurn still resolves
   store.close();
 });
 
-// ---- thread-forget (2e) chunk-02 Task 1: §3.3a adoption exclusion ----
+// ---- §3.3a adoption exclusion: a forgotten thread (on disk from an earlier version) ----
 
 test("§3.3a: session_start with a status='forgotten' id mints a FRESH thread; the husk is byte-untouched", async () => {
   const dir = mkdtempSync(join(tmpdir(), "mf01-tl-2e-"));
   const store = new MemoryStore({ dataDir: dir });
   const gate = new WriteGate(store, new RuleBasedScanner());
   const lifecycle = new ThreadLifecycle(store, gate);
-  // Seed + erase a thread → a 'forgotten' husk with a real UUID id
+  // Seed a thread, then make it a 'forgotten' husk with a real UUID id
   const t = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "hello" });
   lifecycle.endTurn(t.threadId, "sess-a", [{ role: "user", content: "hello" }]);
-  expect(gate.forgetThread(t.threadId, { actor: "user", authored_by: "human" })).toEqual({ ok: true });
+  seedForgottenHusk(store, t.threadId);
   const db = store.rawDb();
   const huskBefore = JSON.stringify(
     db.query("SELECT status, title, last_active_at FROM threads WHERE thread_id=?").get(t.threadId),
@@ -302,7 +303,7 @@ test("no thread_id skips a forgotten latest thread and continues the latest one 
   store.appendMessages(erased, [{ role: "user", content: "erased words" }], "se");
   setLastActive(store, kept, 1_000);
   setLastActive(store, erased, 2_000);
-  expect(gate.forgetThread(erased, { actor: "user", authored_by: "human" })).toEqual({ ok: true });
+  seedForgottenHusk(store, erased);
   const t = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "next" });
   expect(t.threadId).toBe(kept);
   expect(t.priorMessages).toEqual([{ role: "user", content: "kept words" }]);
@@ -316,7 +317,7 @@ test("no thread_id when every thread is forgotten makes a fresh thread (never re
   const lifecycle = new ThreadLifecycle(store, gate);
   const erased = store.createThread();
   store.appendMessages(erased, [{ role: "user", content: "erased words" }], "se");
-  expect(gate.forgetThread(erased, { actor: "user", authored_by: "human" })).toEqual({ ok: true });
+  seedForgottenHusk(store, erased);
   const t = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "next" });
   expect(t.threadId).not.toBe(erased);
   expect(store.threadExists(t.threadId)).toBe(true);

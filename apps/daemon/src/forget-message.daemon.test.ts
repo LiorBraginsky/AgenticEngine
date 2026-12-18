@@ -246,7 +246,7 @@ test("a message of the LIVE conversation can be forgotten while its socket is op
     const target = (await feed()).find((m) => m.content === "my locker code is 4417");
     expect(target).toBeDefined();
     const res = await forget({ target_type: "message", message_id: target!.id });
-    expect(res.status).toBe(200); // not 409 thread_live
+    expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ erased: 1 });
     expect(traces("4417")).toBe(0);
 

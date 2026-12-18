@@ -15,6 +15,7 @@ import { RuleBasedScanner } from "./scanner/memory-scanner.js";
 import { REDACTION_MARKER } from "./schema.js";
 import { MemoryStore } from "./store.js";
 import { WriteGate } from "./write-gate.js";
+import { seedForgottenHusk } from "./forgotten-husk.fixture.js";
 
 let dataDir: string;
 let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
@@ -61,7 +62,7 @@ beforeAll(async () => {
   const gate = new WriteGate(seed, new RuleBasedScanner());
   gate.forget(a3!, { actor: "user", authored_by: "human" }, "test");
   seed.recordQuarantine({ target_id: b2!, rule: "test-rule" });
-  expect(gate.forgetThread(threadC, { actor: "user", authored_by: "human" })).toEqual({ ok: true });
+  seedForgottenHusk(seed, threadC); // a forgotten thread an earlier version left on disk
   seed.close();
   // Refusals are logged; keep them out of the test output.
   errorSpy = spyOn(console, "error").mockImplementation(() => undefined);

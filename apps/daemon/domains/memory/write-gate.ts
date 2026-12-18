@@ -8,11 +8,8 @@ import { turnEvents, type TurnSlot } from "./turn-actions.js";
 
 export { REDACTION_MARKER };
 
-/** thread-forget 2e (NIT-5): tombstone reason is metadata-not-content. mutations.reason is OUTSIDE
- *  the erase matrix (survives un-scrubbed), so forgetThread persists a FIXED constant regardless of
- *  the caller-supplied `reason` — no user free-text can ever reach that un-erasable column. */
-const THREAD_FORGET_REASON = "thread_forget";
-/** Same rule for the user's message and day forget: a fixed reason, never caller text. */
+/** The user's message and day forget persist a fixed tombstone reason, never caller text:
+ *  mutations.reason is outside the erase matrix (it survives un-scrubbed). */
 const MESSAGE_FORGET_REASON = "message_forget";
 
 /**
@@ -26,16 +23,6 @@ export interface WriteContext {
   actor: string;
   authored_by: "human" | "machine";
 }
-
-/**
- * Typed result for `WriteGate.forgetThread` (thread-forget 2e, spec §3.1). Never-throw
- * for caller-input cases (gotcha #9); internal faults (disk/DB errors) still propagate
- * as throws.
- */
-export type ForgetThreadResult =
-  | { ok: true } // applied — incl. idempotent repeat
-  | { ok: false; reason: "not_found" } // unknown thread → route maps 404
-  | { ok: false; reason: "refused_machine" }; // machine ctx → human-only by construction
 
 /** Typed result for `forgetMessage` / `forgetRange`: how many messages the call erased. */
 export type ForgetMessagesResult =
@@ -101,14 +88,9 @@ export class WriteGate {
    * quarantine marker is recorded, so the distiller skips it
    * (isMessageQuarantined) and it can never reach an injected slice (#31).
    *
-   * thread-forget 2e (chunk-02 review MAJOR-2): a turn can reach this call on an
-   * ALREADY-forgotten thread via a race — ThreadLifecycle.beginTurn's §3.3a adoption
-   * check runs BEFORE it awaits memoryProvider.retrieve()/whenIdle(), so a concurrent
-   * forgetThread can commit DURING that await window; the adoption decision is then
-   * stale by the time endTurn flushes here. No-op (return []) rather than silently
-   * re-appending plaintext onto an erased husk — the in-flight turn is dropped,
-   * which matches user intent (the erase wins the race). Endpoint-safe: the sole
-   * production caller (ThreadLifecycle.endTurn) discards this return value.
+   * A thread whose status is 'forgotten' (a husk an earlier version left on disk) never takes
+   * new words: no-op (return []). Endpoint-safe: the sole production caller
+   * (ThreadLifecycle.endTurn) discards this return value.
    */
   appendTurn(
     threadId: string,
@@ -175,61 +157,7 @@ export class WriteGate {
   }
 
   /**
-   * forgetThread — content-erase a WHOLE conversation in ONE atomic tx (spec §3.1).
-   * ZERO fact-table touches (ADR-0012 rider Ruling 2 — facts are source-independent;
-   * structural, like ADR-0015 B1). NO bumpThreadMarker (§3.1 [critic m5] — 'forgotten'
-   * is terminal). Human-only by construction (defense-in-depth mirror of editFact's
-   * machine-ctx refusal). Idempotent: already-tombstoned messages are
-   * skipped; a second call is a no-op that still returns { ok: true }.
-   */
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- `reason` kept for API symmetry with forget/forgetFact; intentionally NOT persisted (NIT-5)
-  forgetThread(threadId: string, ctx: WriteContext, reason?: string): ForgetThreadResult {
-    if (ctx.authored_by === "machine") return { ok: false, reason: "refused_machine" };
-    if (!this.store.threadExists(threadId)) return { ok: false, reason: "not_found" };
-    const db = this.store.rawDb();
-    const now = Date.now();
-    const tx = db.transaction(() => {
-      // not-yet-tombstoned messages only (idempotence)
-      const rows = db.query(
-        `SELECT m.id AS id FROM messages m
-          WHERE m.thread_id = ?
-            AND NOT EXISTS (SELECT 1 FROM mutations x WHERE x.target_message_id = m.id AND x.kind = 'tombstone')`,
-      ).all(threadId) as { id: string }[];
-      const insTomb = db.query(
-        "INSERT INTO mutations (id, target_message_id, kind, actor, reason, replacement_content, authored_by, created_at) VALUES (?, ?, 'tombstone', ?, ?, NULL, ?, ?)",
-      );
-      const scrub = db.query("UPDATE messages SET content = ? WHERE id = ?");
-      for (const { id } of rows) {
-        insTomb.run(crypto.randomUUID(), id, ctx.actor, THREAD_FORGET_REASON, ctx.authored_by, now);
-        scrub.run(REDACTION_MARKER, id);
-        // tx-less by design — see MemoryStore.deleteMessageDerived (commits with THIS tx; no nested tx; bun:sqlite forbids it)
-        this.store.deleteMessageDerived(id);
-      }
-      // husk (q#019 rider 1): status flip + defensive title scrub (no future content-derived title survives)
-      db.query("UPDATE threads SET status = 'forgotten', title = NULL WHERE thread_id = ?").run(threadId);
-      // §0.4 audit-trail scrub (rows KEPT — action/outcome/actor/timestamps survive)
-      db.query("UPDATE memory_action_events SET fact_text = ? WHERE thread_id = ?").run(REDACTION_MARKER, threadId);
-      // [critic MAJOR-2] legacy correction-plaintext scrub (COALESCE read would resurface it).
-      // chunk-02 review MINOR-1: `reason` is a SIBLING column on the SAME correction rows and sat
-      // OUTSIDE the erase matrix — the now-removed message-edit HTTP path used to forward the
-      // caller's free-text `reason` verbatim, so a dogfood DB can hold a correction row whose
-      // `reason` quotes conversation content. Scrub it in the SAME statement as replacement_content.
-      db.query(
-        `UPDATE mutations SET replacement_content = ?, reason = ?
-          WHERE kind = 'correction'
-            AND target_message_id IN (SELECT id FROM messages WHERE thread_id = ?)`,
-      ).run(REDACTION_MARKER, REDACTION_MARKER, threadId);
-    });
-    tx(); // ATOMIC-ERASE INVARIANT: all writes above commit together or not at all
-    // DB-first ordering (write-gate.ts:107-112): mirror is the sole post-tx step (§3.1a crash window accepted)
-    this.store.redactMirrorThread(threadId);
-    this.store.mirrorEvent(threadId, { event: "thread_forget", actor: ctx.actor, created_at: now });
-    return { ok: true };
-  }
-
-  /**
-   * The user's "forget this message": erases one message (user or Engine) as forgetThread erases
-   * each of its messages, and scrubs the fact text of the memory actions of its turn from the
+   * The user's "forget this message": erases one message (user or Engine) and scrubs the fact text of the memory actions of its turn from the
    * audit trail (turnEvents, the rule auditActionsByReply uses). Facts are not touched
    * (Ruling 2). Already forgotten → { erased: 0 }, and the scrubs run again.
    */
@@ -258,7 +186,7 @@ export class WriteGate {
     return { ok: true, erased: this.eraseMessages(rows.map((r) => r.id), ctx, scrubEvents) };
   }
 
-  /** §0.4 audit-trail scrub for the turns of some messages of one thread (rows kept, fact_text gone), as forgetThread does for a thread. */
+  /** §0.4 audit-trail scrub for the turns of some messages of one thread (rows kept, fact_text gone). */
   private scrubTurnEvents(threadId: string, messageIds: readonly string[]): void {
     const db = this.store.rawDb();
     const msgs = db
@@ -284,8 +212,7 @@ export class WriteGate {
 
   /**
    * One atomic tx: for the not-yet-tombstoned ids, tombstone, content scrub, embedding + FTS rows,
-   * and the plaintext of their corrections (content and reason), the same per-message erase as
-   * forgetThread; `scrubEvents` (the audit-trail scrub) commits with it. Then, per thread of a
+   * and the plaintext of their corrections (content and reason); `scrubEvents` (the audit-trail scrub) commits with it. Then, per thread of a
    * requested message: the JSONL mirror first loses the words of EVERY forgotten message of the
    * thread (a rewrite that failed after an earlier commit is repaired here too), then the marker
    * bump and the `forget` event lines for messages erased now. A failure in one thread does not
@@ -473,15 +400,8 @@ export class WriteGate {
     // B1: validate existence BEFORE any INSERT — threadOf throws for unknown ids,
     // preventing an orphaned mutations row with a dangling target_message_id FK.
     const threadId = this.threadOf(messageId);
-    // thread-forget 2e (chunk-01 review MINOR-2; chunk-02 review MAJOR-2 corrected this comment):
-    // 'forgotten' is terminal. edit() is message-id-keyed — the §3.3a adoption exclusion and the
-    // §0.5 live-guard are thread-adoption-keyed and do NOT cover this path. Without this, a future
-    // edit() caller could re-introduce plaintext into mutations.replacement_content AND append a
-    // plaintext `edit` mirror line onto a just-scrubbed thread. This is an EXPLICIT guard — NOT
-    // "by construction" via §3.3a: §3.3a only excludes a forgotten id at ADOPTION time, and a race
-    // (beginTurn's await window) can still land a write here after the thread was forgotten mid-turn.
-    // appendTurn (above) carries the identical explicit guard for the same reason.
-    // (Reachability today = NONE for edit(): it lost its production caller at the 2d message-edit removal.)
+    // 'forgotten' is terminal: a husk an earlier version left on disk never takes a correction
+    // (it would put plaintext back into mutations and the mirror). No production caller today.
     if (this.store.readThreadMeta(threadId)?.status === "forgotten") return;
     // 5e guard: machine edit of human entry → no-op (human content survives
     // byte-intact). Q2-minimal: no competing row is written; the un-changed

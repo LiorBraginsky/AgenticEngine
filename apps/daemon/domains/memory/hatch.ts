@@ -28,7 +28,7 @@ import { MEMORY_FACTS_CAP, type FactsReply } from "@agentic/contracts";
  */
 export const HATCH_VIEW_FACT_CAP = MEMORY_FACTS_CAP;
 import type { MemoryStore, DistilledFactRow, DistillationEventRow, MemoryActionEventRow } from "./store.js";
-import type { WriteGate, WriteContext, ForgetMessagesResult, ForgetThreadResult } from "./write-gate.js";
+import type { WriteGate, WriteContext, ForgetMessagesResult } from "./write-gate.js";
 
 export interface HatchViewResult {
   /** Full archive for the thread — tombstoned rows surface as REDACTION_MARKER. */
@@ -112,17 +112,6 @@ export class Hatch {
    */
   forgetFactById(factId: string, ctx: WriteContext, reason?: string): void {
     this.gate.forgetFactById(factId, ctx, reason);
-  }
-
-  /**
-   * Forget a whole conversation's CONTENT (thread-forget 2e, spec §3.3). Thin façade over
-   * WriteGate.forgetThread — one atomic scrub tx, ZERO fact-table touches (ADR-0012 rider Ruling 2).
-   * Returns the typed result the route maps: {ok:true}→204, not_found→404, refused_machine→
-   * (unreachable on the human-only HTTP path). The free-text `reason` is accepted for API symmetry
-   * but not persisted as content (WriteGate uses a fixed tombstone reason — NIT-5).
-   */
-  forgetThread(threadId: string, ctx: WriteContext, reason?: string): ForgetThreadResult {
-    return this.gate.forgetThread(threadId, ctx, reason);
   }
 
   /** Erase one message's content and derived traces (WriteGate.forgetMessage); facts stay. */

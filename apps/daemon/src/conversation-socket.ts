@@ -11,10 +11,6 @@ const sessions = new Map<string, ProviderSessionState>();
 /** The provider each multi-step session started on, so a Settings switch mid-session (e.g. a
  *  pending picker) still finishes on it. Same lifetime as `sessions`. */
 const sessionProviders = new Map<string, AgentProvider>();
-/** thread-forget 2e §0.5 [critic MAJOR-1]: module-level refcount registry (matches `sessions`).
- * refcount because two sockets can adopt one thread. inc on first session_start-bind, dec per
- * touched id on close. isThreadLive rides MemoryHttpDeps (daemon-internal — NOT the wire). */
-export const liveThreads = new Map<string, number>();
 export type SocketData = {
   sessionIds: Set<string>;
   activeThreadId?: string;
@@ -23,12 +19,8 @@ export type SocketData = {
   // close(ws) dismisses each not-yet-dismissed one. A single value (activeThreadId)
   // is insufficient — a same-socket thread switch must dismiss BOTH on close (spec §3.2).
   touchedThreadIds?: Set<string>;
-  /** thread-forget 2e (chunk-02 review MAJOR-1): set as the FIRST statement in close(ws).
-   * The message handler is async and can still be suspended inside `await lifecycle.beginTurn`
-   * (parked on memoryProvider.retrieve()/whenIdle) when close() fires and runs its decrement
-   * loop to completion — landing an increment AFTER the decrement would strand liveThreads at
-   * a permanently-nonzero refcount (thread stuck 409 until daemon restart). The increment site
-   * checks this flag and skips (both the increment AND the touched.add) once the socket is closed. */
+  /** Set as the first statement in close(ws). A turn still running when the socket closes leaves
+   *  its thread to the dismiss of close(ws) instead of the idle consolidator. */
   closed?: boolean;
   /** voice-in-app-v1: set at upgrade for `/voice` sockets; their frames go to the VoiceHub only. */
   voice?: true;
@@ -118,20 +110,7 @@ export function createSocketHandlers(deps: SocketDeps) {
         idleConsolidator.cancel(turnThreadId); // talking again: distill once it is quiet
         // CM-03: remember this thread so close(ws) can dismiss every active thread
         // on the connection (not just the last one).
-        // thread-forget 2e (chunk-02 review MAJOR-1): `!ws.data.closed` guards against the
-        // stranded-refcount race — close(ws) can run its decrement loop to completion WHILE
-        // this handler was suspended above (inside beginTurn's await), landing here AFTER
-        // close() already ran. Skip BOTH the touched.add and the increment in that case —
-        // a socket that already closed must never strand a refcount.
-        if (turnThreadId && !ws.data.closed) {
-          const touched = (ws.data.touchedThreadIds ??= new Set<string>());
-          // Increment ONLY on FIRST bind of this thread by this socket (Set dedupes; guard prevents a
-          // same-socket double-count). Refcount because two sockets can adopt one thread (§0.5).
-          if (!touched.has(turnThreadId)) {
-            touched.add(turnThreadId);
-            liveThreads.set(turnThreadId, (liveThreads.get(turnThreadId) ?? 0) + 1);
-          }
-        }
+        if (turnThreadId) (ws.data.touchedThreadIds ??= new Set<string>()).add(turnThreadId);
 
         // 2c-02 (ADR-0016 decision 3): index the first-N `[remembered]` messages
         // and build the ordinal→factId map ONLY when the active provider consumes
@@ -256,10 +235,7 @@ export function createSocketHandlers(deps: SocketDeps) {
       for (const out of result.outbound) send(ws, out);
     },
     async close(ws: DaemonSocket) {
-      // thread-forget 2e (chunk-02 review MAJOR-1): FIRST statement, always. A message
-      // handler invocation can still be suspended (parked inside beginTurn's await) when
-      // this fires; setting the flag NOW — before anything else — lets that suspended
-      // handler see it the moment it resumes, so it never strands a liveThreads refcount.
+      // First statement, always: a message handler still suspended in a turn sees it when it resumes.
       ws.data.closed = true;
       if (ws.data.voice) return voiceHub.close(ws); // voice-in-app-v1
       if (ws.data.bridge) return external?.bridge.close(ws); // claude-code-voice-bridge
@@ -278,17 +254,6 @@ export function createSocketHandlers(deps: SocketDeps) {
         sessions.delete(sid);
         sessionProviders.delete(sid);
         lifecycle.forgetSession(sid);
-      }
-
-      // §0.5 live-registry decrement — release EVERY thread this socket incremented. Fail-closed: a
-      // missed decrement = a permanently-unerasable thread (annoying, not unsafe; §4 item 6), so this
-      // runs unconditionally, independent of the dismiss batch below. Symmetric with the inc guard
-      // (one inc per touched id ⇒ one dec per touched id). Module map is UUID-keyed → daemon-instance
-      // safe (like `sessions`); a daemon restart clears it (fail-open on restart).
-      for (const id of ws.data.touchedThreadIds ?? []) {
-        const n = (liveThreads.get(id) ?? 0) - 1;
-        if (n <= 0) liveThreads.delete(id);
-        else liveThreads.set(id, n);
       }
 
       // ── CM-03: dismiss = close(ws). After the flush, consolidate EVERY active

@@ -65,13 +65,13 @@ const EpochMs = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 export const FORGET_DAY_MAX_SPAN_MS = 36 * 60 * 60 * 1000;
 
 /**
- * POST /memory/forget: a fact by its uuid, a whole conversation's content, one message, or every
- * message whose created_at is in [from, to) (epoch ms, at most FORGET_DAY_MAX_SPAN_MS long).
+ * POST /memory/forget: a fact by its uuid, one message, or every message whose created_at is in
+ * [from, to) (epoch ms, at most FORGET_DAY_MAX_SPAN_MS long). There is one conversation, so there is
+ * no whole-thread target: a `"thread"` target is refused like any other unknown one.
  */
 export const ForgetRequest = z.discriminatedUnion("target_type", [
   // `reason` on a fact is optional metadata: a non-string one is dropped, as before this schema.
   z.object({ target_type: z.literal("fact"), fact_id: MemoryId, reason: z.unknown().optional().transform((r) => (typeof r === "string" ? r : undefined)) }),
-  z.object({ target_type: z.literal("thread"), thread_id: MemoryId }),
   z.object({ target_type: z.literal("message"), message_id: MemoryId }),
   z
     .object({ target_type: z.literal("day"), from: EpochMs, to: EpochMs })

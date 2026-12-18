@@ -10,6 +10,27 @@
 import type { PresenceView } from "./state.js";
 import type { PresencePref } from "./prefs.js";
 import { mountGlOrb, type GlOrbHandle } from "./gl-orb.js";
+import { mountAvatar, type MountAvatar } from "./avatar/index.js";
+
+/** What draws the orb on the GPU: the avatar where it reads well, the shader orb elsewhere. */
+export interface PresenceDeps {
+  /** The avatar (presence/avatar). Tests pass a fake; null from it means "cannot draw here". */
+  readonly mountAvatar?: MountAvatar;
+}
+
+/** Below this size the avatar is simplified to a blot of colour: the shader orb reads better. */
+const AVATAR_SIZES: ReadonlySet<string> = new Set(["lg"]);
+
+function darkTheme(): boolean {
+  const pinned = document.documentElement.getAttribute("data-theme");
+  if (pinned === "dark") return true;
+  if (pinned === "light") return false;
+  try {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches;
+  } catch {
+    return true;
+  }
+}
 
 function buildOrb(): HTMLElement {
   const orb = document.createElement("div");
@@ -37,29 +58,50 @@ function upgradeOrb(
   initial: PresenceView["state"],
   onDrawn: () => void,
   onStop: () => void,
+  avatar: MountAvatar | null,
 ): GlOrbHandle | null {
-  const canvas = document.createElement("canvas");
-  canvas.className = "presence-orb-gl";
-  orb.appendChild(canvas);
-  // If the view drops this orb, its GL context is freed; should it come back, the CSS orb shows.
-  const gl = mountGlOrb(canvas, {
-    initial,
-    // Until the canvas has a frame, the CSS orb stays fully visible (no empty slot).
-    onFirstDraw: () => {
-      orb.classList.add("has-gl");
-      onDrawn();
-    },
-    onStop: () => {
-      orb.classList.remove("has-gl");
-      canvas.remove();
-      onStop();
-    },
-  });
-  if (gl === null) {
-    canvas.remove();
-    return null;
+  // Each attempt gets its own canvas: one that gave a 2D context cannot give a WebGL one.
+  const attempt = (mount: (canvas: HTMLCanvasElement, deps: Parameters<typeof mountGlOrb>[1]) => GlOrbHandle | null): GlOrbHandle | null => {
+    const canvas = document.createElement("canvas");
+    canvas.className = "presence-orb-gl";
+    orb.appendChild(canvas);
+    // If the view drops this orb, its GL context is freed; should it come back, the CSS orb shows.
+    const gl = mount(canvas, {
+      initial,
+      // Until the canvas has a frame, the CSS orb stays fully visible (no empty slot).
+      onFirstDraw: () => {
+        orb.classList.add("has-gl");
+        onDrawn();
+      },
+      onStop: () => {
+        orb.classList.remove("has-gl");
+        canvas.remove();
+        onStop();
+      },
+    });
+    if (gl === null) canvas.remove();
+    return gl;
+  };
+  if (avatar !== null) {
+    const drawn = attempt((canvas, deps) => {
+      const theme = (): "dark" | "light" => (darkTheme() ? "dark" : "light");
+      try {
+        const h = avatar(canvas, { ...deps, theme: theme() });
+        if (h === null) return null;
+        return {
+          // Every update passes here: the avatar follows a theme switched while it is on screen.
+          setState: (state) => { h.setTheme(theme()); h.setState(state); },
+          setLevel: (level) => h.setLevel(level),
+          wake: () => h.wake(),
+          destroy: () => h.destroy(),
+        };
+      } catch {
+        return null; // a driver that throws while building the scene: the shader orb gets its turn
+      }
+    });
+    if (drawn !== null) return drawn;
   }
-  return gl;
+  return attempt(mountGlOrb);
 }
 
 /**
@@ -93,7 +135,8 @@ export interface PresenceHandle {
 
 /**
  * Mounts a presence element at the end of `host` and returns a handle.
- * `size` picks the CSS size variant: "sm" (status strip, 28px) or "lg" (onboarding, 72px).
+ * `size` picks the CSS size variant: "sm" (status strip, 28px) or "lg" (onboarding, 76px).
+ * The large one is drawn by the avatar (presence/avatar), the small one by the shader orb.
  * `initialState` is the state it starts in (the GPU orb starts in that state's colours).
  */
 export function mountPresence(
@@ -101,7 +144,9 @@ export function mountPresence(
   pref: PresencePref,
   size: "sm" | "lg" = "sm",
   initialState: PresenceView["state"] = "idle",
+  deps: PresenceDeps = {},
 ): PresenceHandle {
+  const avatar = AVATAR_SIZES.has(size) ? (deps.mountAvatar ?? mountAvatar) : null;
   const el = document.createElement("div");
   el.className = `presence presence-${size}`;
   const visual = document.createElement("div");
@@ -155,6 +200,7 @@ export function mountPresence(
           fail(); // lost before or soon after its first frame: counts toward the limit
         }
       },
+      avatar,
     );
     if (orbGl === null) fail();
     else orbGl.setLevel(lastLevel);

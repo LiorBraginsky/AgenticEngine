@@ -14,7 +14,7 @@ flowchart TD
   daemon --> secrets & models & memory & connectors & settings & providers & voice & bridge & proactivity & projects & rituals & evals & kernel & contracts & protocol
   secrets --> kernel
   models --> secrets & kernel
-  memory --> secrets & models & kernel & protocol
+  memory --> secrets & models & kernel & contracts & protocol
   connectors --> secrets & models & kernel & contracts & protocol
   settings --> secrets & models & kernel & contracts
   providers --> daemon & secrets & models & memory & connectors & protocol
@@ -47,11 +47,11 @@ flowchart TD
 | 11 | rituals | secrets … projects | models, providers, proactivity |
 | 12 | evals | secrets … rituals | models, memory, providers |
 
-## Routes (`packages/contracts/src/http-routes.ts`, 41 routes; auth level per route)
+## Routes (`packages/contracts/src/http-routes.ts`, 42 routes; auth level per route)
 | Surface | Routes | Auth |
 | --- | --- | --- |
 | connectors | 12 | oauth-state 1, token 11 |
-| memory | 4 | token 4 |
+| memory | 5 | token 5 |
 | rituals | 8 | token 8 |
 | settings | 8 | token 8 |
 | proactive | 6 | token 6 |

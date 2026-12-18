@@ -38,6 +38,8 @@
  * (ADR-0013 rider) is unchanged.
  */
 
+import { CONVERSATION_DEFAULT_LIMIT, ConversationQuery } from "@agentic/contracts";
+import { decodeCursor, readConversationPage } from "./conversation-feed.js";
 import type { Hatch } from "./hatch.js";
 import type { MemoryStore } from "./store.js";
 import type { WriteContext } from "./write-gate.js";
@@ -98,6 +100,8 @@ export function memoryRoutes(deps: MemoryHttpDeps): HttpSurfaceBinding<"memory">
           decodeId(params.id ?? "") === undefined ? Response.json({ error: "bad_target_shape" }, { status: 400 }) : undefined,
         handle: async (_req, { params }) => Response.json(await deps.hatch.view(decodeId(params.id ?? "") ?? "")),
       },
+      // GET /memory/conversation — token-gated read: all threads as one feed, newest first.
+      "memory.conversation": (_req, { url }) => handleConversation(url, deps),
       // POST /memory/forget and /memory/edit — token-gated (ADR-0013 Option B)
       "memory.forget": (req) => handleForget(req, deps),
       "memory.edit": (req) => handleEdit(req, deps),
@@ -105,6 +109,21 @@ export function memoryRoutes(deps: MemoryHttpDeps): HttpSurfaceBinding<"memory">
     // All other /memory/* paths and methods: 404, past the token.
     fallback: () => new Response("Not Found", { status: 404 }),
   };
+}
+
+/** A bad limit or cursor is a 400 with a short code; nothing of the query is logged. */
+function handleConversation(url: URL, deps: MemoryHttpDeps): Response {
+  const q = ConversationQuery.safeParse({
+    limit: url.searchParams.get("limit") ?? undefined,
+    before: url.searchParams.get("before") ?? undefined,
+  });
+  if (!q.success) {
+    const field = q.error.issues[0]?.path[0];
+    return Response.json({ error: field === "before" ? "bad_cursor" : "bad_limit" }, { status: 400 });
+  }
+  const before = q.data.before === undefined ? undefined : decodeCursor(q.data.before);
+  if (q.data.before !== undefined && before === undefined) return Response.json({ error: "bad_cursor" }, { status: 400 });
+  return Response.json(readConversationPage(deps.store, q.data.limit ?? CONVERSATION_DEFAULT_LIMIT, before));
 }
 
 // ─── Write route helpers ──────────────────────────────────────────────────────

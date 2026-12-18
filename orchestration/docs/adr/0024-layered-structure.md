@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-16
 deciders: [owner]
 tags: [adr, architecture, kernel, domains, contracts]
@@ -9,7 +9,7 @@ tags: [adr, architecture, kernel, domains, contracts]
 
 ## Status
 
-`proposed`. The generated map is `ARCHITECTURE.md`. Exceptions to the checked rules (doors, domain order,
+`accepted` (the owner, 2026-12-18, together with merging the rebuild into main). The generated map is `ARCHITECTURE.md`. Exceptions to the checked rules (doors, domain order,
 kernel door) are in `packages/e2e/src/arch/baseline.json`; a domain importing the app has no check yet.
 
 ## Decision

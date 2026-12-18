@@ -78,6 +78,7 @@ test("a spoken turn runs the whole chain in order: pill, mic, STT, brain, speech
   await waitFor("the voice socket to listen", () => rec.first("voice_state", 0, (s) => s.state === "listening"), 30_000);
   expect(await main.evaluate(() => (globalThis as unknown as { document: { documentElement: { dataset: Record<string, string | undefined> } } }).document.documentElement.dataset["layout"])).toBe("companion"); // the look has an orb
   expect(await main.evaluate(() => (globalThis as unknown as { __e2eMic: { opened: number } }).__e2eMic.opened)).toBe(1);
+  expect(await main.locator("#companion .presence").getAttribute("data-state")).toBe("listening");
   await e.shot(main, "voice-chain-pill-listening");
 
   // "Speak": a 0.9 s burst then silence, through the overlay's real capture path.
@@ -94,6 +95,8 @@ test("a spoken turn runs the whole chain in order: pill, mic, STT, brain, speech
     const last = rec.since(mark).filter((x) => x.kind === "voice_state").at(-1);
     return last?.kind === "voice_state" && last.state === "listening" ? true : undefined;
   }, 15_000);
+  // The orb is back in its listening state after the reply, not at rest (live test 2026-12-18).
+  await waitFor("the orb listening again", async () => (await main.locator("#companion .presence").getAttribute("data-state")) === "listening" || undefined);
   await e.shot(main, "voice-chain-pill-after-reply");
 
   const turn = rec.since(mark);

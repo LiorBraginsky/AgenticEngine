@@ -15,6 +15,7 @@ import type { PillPref } from "../appearance/prefs.js";
 import type { Captions } from "./captions.js";
 import { pillLabel, type MonitorLike } from "./quick-voice.js";
 import { placeRect, type Rect } from "./pill-place.js";
+import type { PresenceState } from "../presence/state.js";
 import type { VoiceIndicatorState } from "./voice-controller.js";
 
 /**
@@ -118,26 +119,74 @@ export function companionRect(m: MonitorLike, pill: PillPref, bubble: boolean): 
   return { ...r, height: companionSize(bubble).height };
 }
 
+export type TuckSide = "left" | "right" | "top" | "bottom";
+
 /**
- * The tucked place for a companion whose window is at `x, y`: the orb's centre on the nearest
- * side edge of the work area, so half of it is past the edge. `y` is kept inside the screen.
+ * The tucked place for a companion whose window is at `x, y`: the orb's centre on an edge of the
+ * work area, so half of it is past the edge. A side edge, unless the top or bottom edge is much
+ * nearer (an orb left in the default corner goes sideways). The other coordinate is kept inside
+ * the screen. At the top the hidden half is behind the menu bar, at the bottom behind the Dock.
  */
-export function tuckedRect(m: MonitorLike, x: number, y: number): Rect & { side: "left" | "right" } {
+export function tuckedRect(m: MonitorLike, x: number, y: number): Rect & { side: TuckSide } {
   const sf = m.scaleFactor > 0 ? m.scaleFactor : 1;
   const left = m.workArea.position.x / sf;
   const top = m.workArea.position.y / sf;
   const width = m.workArea.size.width / sf;
   const height = m.workArea.size.height / sf;
-  const side = x + COMPANION_WIDTH / 2 < left + width / 2 ? "left" : "right";
-  const edge = side === "left" ? left : left + width;
-  const maxY = top + Math.max(0, height - COMPANION_BARE_HEIGHT);
-  return {
-    x: Math.round(edge - COMPANION_WIDTH / 2),
-    y: Math.round(Math.min(maxY, Math.max(top, y))),
-    width: COMPANION_WIDTH,
-    height: COMPANION_BARE_HEIGHT,
-    side,
-  };
+  // The orb's centre: the middle of the bare window.
+  const cx = x + COMPANION_WIDTH / 2;
+  const cy = y + COMPANION_BARE_HEIGHT / 2;
+  const sideX: TuckSide = cx < left + width / 2 ? "left" : "right";
+  const sideY: TuckSide = cy < top + height / 2 ? "top" : "bottom";
+  const dx = sideX === "left" ? cx - left : left + width - cx;
+  const dy = sideY === "top" ? cy - top : top + height - cy;
+  const side = dy < dx * TUCK_VERTICAL_BIAS ? sideY : sideX;
+  const clampX = Math.min(left + Math.max(0, width - COMPANION_WIDTH), Math.max(left, x));
+  const clampY = Math.min(top + Math.max(0, height - COMPANION_BARE_HEIGHT), Math.max(top, y));
+  const at =
+    side === "left" ? { x: left - COMPANION_WIDTH / 2, y: clampY }
+    : side === "right" ? { x: left + width - COMPANION_WIDTH / 2, y: clampY }
+    : side === "top" ? { x: clampX, y: top - COMPANION_BARE_HEIGHT / 2 }
+    : { x: clampX, y: top + height - COMPANION_BARE_HEIGHT / 2 };
+  return { x: Math.round(at.x), y: Math.round(at.y), width: COMPANION_WIDTH, height: COMPANION_BARE_HEIGHT, side };
+}
+/** The top or bottom edge wins only when it is this many times nearer than the side edge. */
+export const TUCK_VERTICAL_BIAS = 0.5;
+
+/** How long the orb takes to float to the edge, or back out (ms). */
+export const GLIDE_MS = 420;
+
+/** Where a window gliding from `from` to `to` is at `t` (0..1): it starts gently and settles gently. */
+export function glidePoint(from: { x: number; y: number }, to: { x: number; y: number }, t: number): { x: number; y: number } {
+  const u = Math.min(1, Math.max(0, t));
+  const e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2; // ease in-out cubic
+  return { x: Math.round(from.x + (to.x - from.x) * e), y: Math.round(from.y + (to.y - from.y) * e) };
+}
+
+/**
+ * What the orb shows for a voice state, or null when voice has nothing to say about it (no
+ * conversation: the orb then shows what the Engine is doing in the background). The orb's states
+ * were drawn for exactly these moments: the surface takes the voice in while it listens, winds
+ * into a vortex while it thinks, and sends waves out while it speaks.
+ */
+export function orbStateFor(state: VoiceIndicatorState, active: boolean): PresenceState | null {
+  if (!active) return null;
+  switch (state) {
+    case "listening":
+    case "hearing":
+      return "listening";
+    case "thinking":
+    case "loading":
+      return "thinking";
+    case "speaking":
+      return "speaking";
+    case "error":
+      return "attention";
+    case "muted":
+      return "idle"; // the mic is closed: it rests, and the bubble says so
+    case "idle":
+      return null;
+  }
 }
 
 // ── Bubble ──────────────────────────────────────────────────────────────────

@@ -9,7 +9,7 @@ import { mountPresence, type PresenceDeps, type PresenceHandle } from "../presen
 import type { PresencePref } from "../presence/prefs.js";
 import { DRAG_SLOP } from "../lifecycle/drag-window.js";
 import { EMPTY_CAPTIONS, reduceCaptions, type CaptionEvent, type Captions } from "./captions.js";
-import { bubbleText, DOUBLE_CLICK_MS } from "./companion.js";
+import { bubbleText, DOUBLE_CLICK_MS, type TuckSide } from "./companion.js";
 import type { VoiceIndicatorState } from "./voice-controller.js";
 
 export interface CompanionViewOptions {
@@ -35,7 +35,7 @@ export interface CompanionView {
   setState(state: VoiceIndicatorState, detail?: string): void;
   caption(ev: CaptionEvent): void;
   /** Half behind the screen edge: dimmed, no bubble. `side` is the edge it is tucked behind. */
-  setTucked(side: "left" | "right" | null): void;
+  setTucked(side: TuckSide | null): void;
   /** "Show text in bubble": off leaves only the state lines (muted, loading, errors). */
   setWords(on: boolean): void;
 }

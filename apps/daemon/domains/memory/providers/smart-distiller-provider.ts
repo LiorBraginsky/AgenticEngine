@@ -63,7 +63,6 @@ export const SMART_SYSTEM_PROMPT = `You are a memory distiller. Your job is to e
 Output ONLY a JSON array (no prose, no fences). Each element must be an object with exactly these fields:
 - "fact": a concise, self-contained statement of the fact (non-empty string)
 - "provenance": the messages.id or comma-joined ids the fact was derived FROM (must appear in the digest as [role|<id>] lines)
-- "scope": MUST be "thread-local" (relevant only to one thread) or "cross-thread" (relevant across sessions). NEVER use "global".
 - "expiry": null, or a Unix epoch ms when the fact becomes stale
 - "confidence": a number in [0, 1] indicating certainty
 
@@ -71,7 +70,6 @@ Rules:
 - Deduplicate: one canonical fact per piece of information; cite all source threads in provenance.
 - Compute counts and aggregates at distill time (e.g., "User has had 3 conversations").
 - Set expiry:null unless the fact is clearly time-bound.
-- Never scope a fact "global".
 - Never output prose, markdown, or code fences — only the bare JSON array.
 - If no facts are extractable, output [].
 - Emit facts in order from most recent / most relevant to least recent, so that the most useful facts appear first.
@@ -120,7 +118,7 @@ Rules:
 - op:"append" to add a same-kind item to an existing candidate — copy its ordinal into "targetOrdinal".
 - op:"new" for all other facts not contradicting any shown candidate.
 - When unsure WHICH op fits a clear statement, prefer "new" or "append". NEVER use "replace" speculatively — it is destructive.
-- Never emit a "global" scope. Never produce prose.
+- Never produce prose.
 - Return [] if nothing new is worth recording.`;
 
 // ── Error type ─────────────────────────────────────────────────────────────
@@ -257,7 +255,7 @@ export function extractJsonArray(raw: string): string {
  *   2. JSON.parse in try/catch → throw SmartDistillError on failure.
  *   3. Assert top-level is an array → throw SmartDistillError if not.
  *   4. Per-element: validate shape; drop bad elements (one bad ≠ whole failure).
- *      Valid scope = "thread-local" | "cross-thread" only ("global" → dropped).
+ *      No scope is asked for; a "scope" the model still sends is ignored (stored "cross-thread").
  *      Confidence clamped to [0, 1]. Provenance unresolvable → kept (layer 2 backstops).
  *   5. Stamp authored_by: "machine" on every surviving element.
  *
@@ -286,7 +284,6 @@ export function parseFacts(raw: string): DistilledFact[] {
   }
 
   // Step 4+5: per-element validate, drop bad, stamp authored_by
-  const validScopes = new Set(["thread-local", "cross-thread"]);
   const facts: DistilledFact[] = [];
 
   for (const item of parsed) {
@@ -300,9 +297,6 @@ export function parseFacts(raw: string): DistilledFact[] {
     // Validate 'provenance': string (may be unresolvable — kept, layer 2 backstops)
     if (typeof obj["provenance"] !== "string" || obj["provenance"].trim() === "") continue;
 
-    // Validate 'scope': must be "thread-local" or "cross-thread"; "global" → drop
-    if (typeof obj["scope"] !== "string" || !validScopes.has(obj["scope"])) continue;
-
     // Validate 'expiry': null or number
     const expiry = obj["expiry"];
     if (expiry !== null && typeof expiry !== "number") continue;
@@ -314,7 +308,7 @@ export function parseFacts(raw: string): DistilledFact[] {
     facts.push({
       fact: obj["fact"],
       provenance: obj["provenance"],
-      scope: obj["scope"] as "thread-local" | "cross-thread",
+      scope: "cross-thread",
       expiry: expiry as number | null,
       confidence,
       authored_by: "machine",
@@ -608,8 +602,8 @@ export class SmartDistillerProvider implements MemoryProvider {
    * Retains: isFactTombstoned (MF-05 T1.2 — mutations tombstone backstop).
    */
   async retrieve(store: MemoryStore, forThreadId: string): Promise<RetrievedSlice> {
-    // MF-04 (5f): scope-filtered read — thread-local facts of OTHER threads excluded.
-    const rows = store.readDistilledFactsForThread(forThreadId, RETRIEVE_SLICE_N);
+    // One conversation: every live fact is eligible; forThreadId only tags the debug log.
+    const rows = store.readInjectableFacts(RETRIEVE_SLICE_N);
     // Backstop: isFactTombstoned (MF-05 T1.2 — mutations tombstone)
     const live = rows.filter(
       (f) => !store.isFactTombstoned(f.provenance),

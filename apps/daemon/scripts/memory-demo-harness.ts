@@ -404,30 +404,15 @@ async function run2dSuite(): Promise<void> {
     // drain scan (after boot, below) finds nothing pending — a fast no-op, no concurrent writer,
     // no race.
     //
-    // The filler facts are seeded `scope: "thread-local"` — a TEST CONSTRUCT, not representative
-    // of production (real machine-derived facts are always "cross-thread"). Marking filler
-    // thread-local (bound to a provenance thread id that never matches any real thread here)
-    // keeps it OUT of `readDistilledFactsForThread`'s recency-based cross-thread injection,
-    // avoiding an injection-dilution confound: `buildChatStub` echoes injected `[remembered]`
-    // facts verbatim into its reply, and the distiller pools the WHOLE tail (user line + that
-    // echo) into ONE query embedding (smart-distiller-provider.ts `distillOneThread`) — with
-    // filler cross-thread-injected, ~200 chars of "unrelated filler statement" noise swamped the
-    // short colour signal and the cosine leg stopped favoring blue (confirmed via MEMORY_DEBUG=1
-    // during self-verify). Filler stays FULLY visible to the distiller's candidate-fetch either
-    // way (scope-agnostic per store.ts:1310 "candidate set is never reduced") — thread-local only
-    // changes injection, not candidacy, so it still pads the corpus past the cap. The
-    // query-pooling dilution itself (no last-turn weighting in `distillOneThread`) is a genuine
-    // production behavior this test construct works AROUND, not a defect this chunk fixes —
-    // escalated as a demo-watch + backlog item (see chunk report); the production
-    // e2e-REPLACE-above-cap-WITH-injection path is the LIVE demo's job (spec §3.8b), not this
-    // scripted scene's.
+    // NOTE: thread-local no longer hides a fact (one conversation), so filler is now seeded
+    // cross-thread and IS injected; the dilution confound described below is not worked around.
     console.log("\n[2d] SCENE (b): seed blue fact + >50 filler; RED(bm25) misses, GREEN(hybrid) surfaces → REPLACE");
     const seedStore = new MemoryStore({ dataDir: dir });
     const blueId = seedStore.insertFact({ fact: ANCHOR.display, canonical: ANCHOR.canonical, topics: ["#preferences"], provenance: "thread:seed2d", scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine" }, "seed2d");
     const totalFacts = (): number => (seedStore.rawDb().query("SELECT COUNT(*) AS n FROM distilled_facts").get() as { n: number }).n;
     let filler = 0;
     while (totalFacts() <= 50 && filler < 80) { // exceed ALL_FACTS_CAP so the hybrid candidate lane runs (spec D5b/grill #4)
-      seedStore.insertFact({ fact: `unrelated filler statement number ${filler}`, canonical: `filler ${filler}`, topics: [], provenance: "thread:seed2d-filler", scope: "thread-local", expiry: null, confidence: 1, authored_by: "machine" }, "seed2d");
+      seedStore.insertFact({ fact: `unrelated filler statement number ${filler}`, canonical: `filler ${filler}`, topics: [], provenance: "thread:seed2d-filler", scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine" }, "seed2d");
       filler++;
     }
     console.log(`[2d] SCENE (b): seeded ${totalFacts()} facts (>50); blueId=${blueId.slice(0, 8)}…`);

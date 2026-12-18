@@ -89,9 +89,8 @@ export class DumbTailProvider implements MemoryProvider {
    * whose provenance points at a now-tombstoned message (F1 backstop).
    */
   async retrieve(store: MemoryStore, forThreadId: string): Promise<RetrievedSlice> {
-    // MF-04 (5f): scope-filtered read — thread-local facts of OTHER threads are excluded;
-    // cross-thread/global cross. forThreadId is now load-bearing (was void in MF-02).
-    const rows = store.readDistilledFactsForThread(forThreadId, RETRIEVE_SLICE_N);
+    // One conversation: every live fact is eligible; forThreadId only tags the debug log.
+    const rows = store.readInjectableFacts(RETRIEVE_SLICE_N);
     // MF-05 T1.2: isFactTombstoned is a strict superset of isMessageTombstoned —
     // covers both message-UUID provenances (DumbTail) and thread-level provenances.
     const live = rows.filter((f) => !store.isFactTombstoned(f.provenance));

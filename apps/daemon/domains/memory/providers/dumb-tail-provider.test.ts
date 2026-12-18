@@ -173,28 +173,26 @@ test("retrieve skips a fact whose provenance message is tombstoned (defense-in-d
 
 // ── Scope enforcement (MF-04) ──────────────────────────────────────────────
 
-test("MF-04: retrieve drops thread-local fact from thread A when retrieving for thread B", async () => {
+test("retrieve admits a legacy thread-local fact from thread A when retrieving for thread B", async () => {
   const store = freshStore();
   const tA = store.createThread();
   const tB = store.createThread();
   const [midA] = store.appendMessages(tA, [{ role: "user", content: "private A" }], "s1");
-  store.insertDistilledFacts(
-    [{ fact: "local-only fact", provenance: midA!, scope: "thread-local", expiry: null, confidence: 1, authored_by: "machine" }],
-    "dumb-tail",
-  );
+  store.rawDb().query(
+    "INSERT INTO distilled_facts (id, fact, provenance, scope, expiry, confidence, authored_by, derived_at, distiller_version) VALUES (?,?,?,?,?,?,?,?,?)",
+  ).run(crypto.randomUUID(), "local-only fact", midA!, "thread-local", null, 1, "machine", Date.now(), "legacy");
   const sliceB = await provider.retrieve(store, tB);
-  expect(sliceB.messages.some((m) => m.content.includes("local-only fact"))).toBe(false);
+  expect(sliceB.messages.some((m) => m.content.includes("local-only fact"))).toBe(true);
   store.close();
 });
 
-test("MF-04: retrieve admits thread-local fact when retrieving for its OWN origin thread", async () => {
+test("retrieve admits a legacy thread-local fact when retrieving for its own origin thread", async () => {
   const store = freshStore();
   const tA = store.createThread();
   const [midA] = store.appendMessages(tA, [{ role: "user", content: "private A" }], "s1");
-  store.insertDistilledFacts(
-    [{ fact: "local-only fact", provenance: midA!, scope: "thread-local", expiry: null, confidence: 1, authored_by: "machine" }],
-    "dumb-tail",
-  );
+  store.rawDb().query(
+    "INSERT INTO distilled_facts (id, fact, provenance, scope, expiry, confidence, authored_by, derived_at, distiller_version) VALUES (?,?,?,?,?,?,?,?,?)",
+  ).run(crypto.randomUUID(), "local-only fact", midA!, "thread-local", null, 1, "machine", Date.now(), "legacy");
   const sliceA = await provider.retrieve(store, tA);
   expect(sliceA.messages.some((m) => m.content.includes("local-only fact"))).toBe(true);
   store.close();

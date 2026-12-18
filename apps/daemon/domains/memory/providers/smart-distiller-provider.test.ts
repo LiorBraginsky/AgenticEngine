@@ -649,6 +649,33 @@ describe("v2-06 D — robust JSON-array extraction (parseFacts)", () => {
   });
 });
 
+describe("parseFacts — scope is no longer asked for (one conversation)", () => {
+  const base = { fact: "User lives in Tel Aviv", provenance: "thread:abc", expiry: null, confidence: 0.9 };
+
+  test("an answer without scope yields the fact, stored cross-thread", () => {
+    const facts = parseFacts(JSON.stringify([base]));
+    expect(facts).toHaveLength(1);
+    expect(facts[0]!.fact).toBe("User lives in Tel Aviv");
+    expect(facts[0]!.scope).toBe("cross-thread");
+  });
+
+  test("a scope the model still sends is accepted and ignored", () => {
+    const facts = parseFacts(JSON.stringify([
+      { ...base, scope: "thread-local" },
+      { ...base, fact: "User likes tea", scope: "global" },
+      { ...base, fact: "User has a cat", scope: 42 },
+    ]));
+    expect(facts.map((f) => f.fact)).toEqual(["User lives in Tel Aviv", "User likes tea", "User has a cat"]);
+    expect(facts.every((f) => f.scope === "cross-thread")).toBe(true);
+  });
+
+  test("neither distiller prompt asks the model for a scope", () => {
+    expect(SMART_SYSTEM_PROMPT).not.toContain('"scope"');
+    expect(SMART_SYSTEM_PROMPT).not.toContain("thread-local");
+    expect(SMART_DELTA_SYSTEM_PROMPT.toLowerCase()).not.toContain("scope");
+  });
+});
+
 // ── normalizeFactText unit tests ───────────────────────────────────────────
 
 test("normalizeFactText: NFKC + lowercase + strip REMEMBERED_LABEL + collapse whitespace + strip trailing punct", () => {

@@ -304,13 +304,9 @@ export class MemoryActionPort {
         if (c.kind === "fact") {
           const row = this.store.readFactById(c.id);
           if (row === null) continue; // deleted mid-turn (e.g. forgotten) — skip
-          // ADR-0012 decision 5f + expiry — MIRROR the injection enforcement point
-          // (store.readDistilledFactsForThread): memory_search must NOT surface a fact the per-thread
-          // injection projection would exclude. A thread-local fact surfaces ONLY in its origin thread;
-          // an expired fact never surfaces. Latent today (applyFactOp hardcodes scope 'cross-thread';
-          // expiry dormant) — honoring the invariant keeps a future writer / legacy row from leaking a
-          // private or stale fact cross-thread via search. Shared predicate (memory-fix-pass).
-          if (!this.store.isFactVisibleToThread(row, ctx.threadId, Date.now())) continue;
+          // Mirror the injection read (store.readInjectableFacts): an expired fact never
+          // surfaces. Shared predicate (memory-fix-pass).
+          if (!this.store.isFactLive(row, Date.now())) continue;
           results.push(this.toHit("fact", "remembered fact", row.fact));
         } else {
           if (this.store.isMessageQuarantined(c.id)) continue; // §0.3 quarantine-excluded

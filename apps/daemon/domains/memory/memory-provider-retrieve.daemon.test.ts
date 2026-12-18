@@ -71,7 +71,7 @@ test("DumbTailProvider.retrieve returns {messages, injectedFactIds} — ids matc
   // The live list's order is a store-internal detail (most-recently-derived
   // first); this test asserts the invariant that matters here — injectedFactIds
   // is the SAME order as the live list, parallel to messages — not a specific order.
-  const liveIds = store.readDistilledFactsForThread(t, 20).map((f) => f.id);
+  const liveIds = store.readInjectableFacts(20).map((f) => f.id);
   expect(new Set(liveIds)).toEqual(new Set([id1, id2]));
 
   expect(slice.injectedFactIds).toEqual(liveIds);
@@ -94,7 +94,7 @@ test("SmartDistillerProvider.retrieve returns {messages, injectedFactIds} — id
   // The live list's order is a store-internal detail (most-recently-derived
   // first); this test asserts the invariant that matters here — injectedFactIds
   // is the SAME order as the live list, parallel to messages — not a specific order.
-  const liveIds = store.readDistilledFactsForThread(t, 20).map((f) => f.id);
+  const liveIds = store.readInjectableFacts(20).map((f) => f.id);
   expect(new Set(liveIds)).toEqual(new Set([id1, id2]));
 
   expect(slice.injectedFactIds).toEqual(liveIds);

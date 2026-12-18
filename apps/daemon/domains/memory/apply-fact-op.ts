@@ -136,8 +136,7 @@ export function applyFactOp(store: MemoryStore, input: ApplyFactOpInput, actor: 
     return { outcome: demoted ? "demoted-deduped" : "deduped" };
   }
 
-  // machine facts are ALWAYS cross-thread (relay-006 MINOR-4); thread-local is
-  // human-only, 5f preserved in readDistilledFactsForThread.
+  // machine facts are ALWAYS cross-thread (relay-006 MINOR-4).
   const id = store.insertFact(
     { ...base, provenance: input.provenance, scope: "cross-thread", expiry: null, authored_by: "machine" },
     actor,

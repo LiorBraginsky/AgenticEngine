@@ -2,6 +2,7 @@
  * The Engine palette: a Raycast-style command window (inspired by, not a copy).
  *   root view: search field + live-filtered command list (the conversation row always first)
  *   chat view: the one ongoing conversation, answers inline, follow-ups from the same field
+ *   memory:    Memory's home and sections (memory-view.ts) in the body, a title row for the field
  *   footer:    status on the left, primary action ↵ and Actions ⌘K on the right
  *   ⌘K:        an action panel for the current view
  * Keyboard: ↑↓ select · ↵ run · ⇥ ask · ⌘K actions · Esc back / clear / hide ·
@@ -14,8 +15,9 @@ import { attachFeedView } from "../conversation/feed-view.js";
 import type { ActionLineDeps } from "../conversation/action-line.js";
 import type { FeedMarkers } from "../conversation/feed-markers.js";
 import { icon, keycaps, type IconName } from "../ui/ds.js";
+import type { MemoryTarget, PaletteMemory } from "./memory-view.js";
 
-export type PaletteView = "root" | "chat" | "rituals";
+export type PaletteView = "root" | "chat" | "rituals" | "memory";
 export type PaletteCommand = Exclude<CommandId, "ask">;
 
 export interface PaletteDeps {
@@ -34,6 +36,8 @@ export interface PaletteDeps {
   markers?: FeedMarkers;
   /** What the memory-action line under a reply can do (Undo a remember). */
   memoryActions?: ActionLineDeps;
+  /** Memory inside the palette, built with the palette's way back (memory-view.ts). Without it the Memory command goes to onCommand. */
+  memory?: (exit: () => void) => PaletteMemory;
 }
 
 export interface KeyLike {
@@ -120,6 +124,8 @@ export interface Palette {
   popToRoot(): void;
   /** Open the "Rituals & commitments" view (a commitments card's Open). */
   openRituals(): void;
+  /** Show Memory in the palette: its home, a section, or Facts at one fact. */
+  openMemory(target?: MemoryTarget): void;
   hasConversation(): boolean;
   /** Re-render (e.g. the look name changed). */
   refresh(): void;
@@ -176,16 +182,22 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     announcer.textContent = announceFlip ? text : `${text}\u200b`;
   };
   body.append(list, chat, announcer);
+  // Leaving Memory: the commands again, the focus back in the field, and the chat re-read (a
+  // message forgotten in History is gone here too).
+  const memory = deps.memory?.(() => { setView("root"); input.focus(); void feedView.refresh({ reread: true }); });
+  let memoryOnScreen = false;
   const feedView = attachFeedView({
     scroller: chat,
     feed,
     tail: chatTail,
     ...(deps.markers ? { markers: deps.markers } : {}),
-    ...(deps.memoryActions ? { memoryActions: deps.memoryActions } : {}),
+    // A fact in a reply's memory line opens in Memory → Facts, here in the palette.
+    ...(deps.memoryActions || memory ? { memoryActions: { ...deps.memoryActions, ...(memory ? { openFact: (id: string) => openMemory({ section: "facts", factId: id }) } : {}) } } : {}),
   });
   /** Fill the chat from the daemon: the latest page; drawn only when something changed. */
   const syncFeed = (): void => { void feedView.refresh(); };
   if (deps.rituals) body.appendChild(deps.rituals.element);
+  if (memory) { body.appendChild(memory.element); search.insertBefore(memory.header, input); }
 
   const footer = el("div", "pl-footer");
   const statusSlot = el("div", "pl-status");
@@ -215,7 +227,15 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   function runCommand(c: Command): void {
     if (c.id === "ask") askOrOpenChat();
     else if (c.id === "rituals") openRituals();
+    else if (c.id === "memory" && memory) openMemory();
     else deps.onCommand(c.id);
+  }
+
+  function openMemory(target?: MemoryTarget): void {
+    if (!memory) { deps.onCommand("memory"); return; }
+    setView("memory");
+    memoryOnScreen = true;
+    memory.open(target);
   }
 
   /** The rituals view: shown in the body, refreshed each time it opens. */
@@ -346,6 +366,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     primary.replaceChildren();
     let label: string;
     if (view === "chat") label = thinking ? "Working…" : "Send";
+    else if (view === "memory") { primary.append(document.createTextNode("Back"), shortcutEl("esc", "pl-foot-keys")); return; }
     else {
       const sel = commands()[selected];
       label = sel === undefined || sel.id === "ask" ? askLabel() : "Open Command";
@@ -377,8 +398,16 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   function render(scroll: "bottom" | "keep" = "keep"): void {
     root.dataset.view = view;
     input.placeholder = view === "chat" ? "Ask a follow-up…" : "Ask Engine anything…";
-    backChip.hidden = view === "root";
+    backChip.hidden = view === "root" || view === "memory";
     if (deps.rituals) deps.rituals.element.hidden = view !== "rituals";
+    // Memory replaces the field with its title row; typing cannot start a turn there.
+    input.hidden = view === "memory";
+    actionsBtn.hidden = view === "memory";
+    if (memory) {
+      memory.element.hidden = view !== "memory";
+      memory.header.hidden = view !== "memory";
+      if (view !== "memory" && memoryOnScreen) { memoryOnScreen = false; memory.close(); }
+    }
     list.hidden = view !== "root";
     chat.hidden = view !== "chat";
     if (view === "root") renderList();
@@ -410,10 +439,19 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     if (actionsOpen) renderActions();
   });
   backChip.addEventListener("click", () => { setView("root"); input.focus(); });
-  primary.addEventListener("click", () => { handleKey({ key: "Enter" }); input.focus(); });
+  primary.addEventListener("click", () => {
+    if (view === "memory") { memory?.back(); return; }
+    handleKey({ key: "Enter" });
+    input.focus();
+  });
   actionsBtn.addEventListener("click", () => { if (actionsOpen) { closeActions(); render(); } else openActions(); input.focus(); });
 
   function handleKey(e: KeyLike): boolean {
+    // Memory's own keys work in its subtree (memory-view.ts); here only Esc, one level back.
+    if (view === "memory") {
+      if (e.key === "Escape") memory?.back();
+      return e.key === "Escape";
+    }
     const mod = e.metaKey === true || e.ctrlKey === true;
     if (mod && e.key.toLowerCase() === "k") {
       if (actionsOpen) { closeActions(); render(); } else openActions();
@@ -461,9 +499,10 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     view: () => view,
     handleKey,
     openRituals,
+    openMemory,
     focus(): void {
-      input.focus();
-      input.select();
+      if (view === "memory") memory?.shown();
+      else { input.focus(); input.select(); }
       void feedView.refresh({ reread: true }); // summoned: what was said (or forgotten) elsewhere shows too
     },
     setStatus(label: string): void {

@@ -1,0 +1,133 @@
+/* Memory's views (memory/controller.ts): the section list, History and Facts. Scoped under
+   .mem-root, the class of the element that hosts them (the Memory window's page, the palette's
+   Memory view), so none of it reaches the palette around it. Colours only from --ds-* tokens:
+   light and dark both follow the Appearance setting. */
+
+.mem-root .mem-banner { margin: 0 0 var(--ds-space-3); font: 400 var(--ds-text-small)/1.4 var(--ds-font); color: var(--ds-text-2); }
+.mem-root .mem-banner[hidden] { display: none; }
+
+.mem-root .mem-body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--ds-space-5); scrollbar-width: thin; }
+.mem-root .mem-body[hidden] { display: none; }
+
+/* ── Home: the section list ── */
+.mem-root .mem-section {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: default;
+}
+.mem-root .mem-section:first-child { border-radius: var(--ds-radius-group) var(--ds-radius-group) 0 0; }
+.mem-root .mem-section:last-child { border-radius: 0 0 var(--ds-radius-group) var(--ds-radius-group); }
+.mem-root .mem-section:only-child { border-radius: var(--ds-radius-group); }
+.mem-root .mem-section:hover { background: var(--ds-sel); }
+/* The focus ring (ds.css accent), drawn inside so the group's edges do not clip it. */
+.mem-root .mem-section:focus-visible { background: var(--ds-sel); outline: 2px solid var(--ds-accent); outline-offset: -2px; }
+.mem-root .mem-section-title { font-weight: 500; }
+.mem-root .mem-chevron { display: flex; flex: none; color: var(--ds-text-3); transform: scaleX(-1); }
+
+/* ── History: the conversation, latest at the bottom ── */
+.mem-root .mem-feed { display: flex; flex-direction: column; gap: var(--ds-space-4); padding-right: var(--ds-space-2); }
+/* The top row fades under the title instead of being cut by it; the inset keeps the first
+   message clear of the fade when scrolled to the top. Its own focus ring would clip: inset. */
+.mem-root .mem-feed {
+  padding-top: var(--ds-space-3);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, black var(--ds-space-3));
+  mask-image: linear-gradient(to bottom, transparent 0, black var(--ds-space-3));
+}
+.mem-root .mem-feed:focus-visible { outline-offset: -2px; }
+.mem-root .mem-feed .turn { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mem-root .mem-feed .turn-user {
+  max-width: 70%;
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-radius: var(--ds-radius-window);
+  background: var(--ds-group);
+  box-shadow: 0 0 0 0.5px var(--ds-line);
+  font: 400 14px/1.4 var(--ds-font);
+}
+.mem-root .mem-feed .turn-engine {
+  position: relative;
+  max-width: 600px;
+  padding-left: 30px;
+  font: 400 14px/1.55 var(--ds-font);
+  color: var(--ds-text);
+}
+/* Engine's mark: the same small orb the palette shows beside each answer (decorative). */
+.mem-root .mem-feed .turn-engine::before {
+  content: "";
+  position: absolute; left: 0; top: 1px;
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff 0%, var(--ds-state-idle) 45%, rgba(0, 0, 0, 0.35) 100%);
+  box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
+}
+
+/* Forget on a message: quiet until its row is hovered or holds the focus. The question opens on a
+   line of its own below the time, so nothing destructive sits where the actions were. */
+.mem-root .mem-feed .feed-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); min-height: 20px; }
+.mem-root .mem-feed .feed-user .feed-meta { flex-direction: row-reverse; }
+/* Hidden is not clickable either; the keyboard focus still reaches it and shows it. */
+.mem-root .msg-actions { display: flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transition: opacity 120ms ease; }
+.mem-root .feed-row:hover .msg-actions, .mem-root .feed-row:focus-within .msg-actions, .mem-root .msg-actions.confirming { opacity: 1; pointer-events: auto; }
+.mem-root .msg-actions.confirming { flex-basis: 100%; flex-direction: column; align-items: flex-start; gap: 4px; padding-top: 2px; }
+.mem-root .mem-feed .feed-user .msg-actions.confirming { align-items: flex-end; text-align: right; }
+.mem-root .mem-feed .feed-engine .msg-actions.confirming { padding-left: 30px; }
+.mem-root .msg-buttons { display: flex; gap: 6px; }
+.mem-root .msg-act {
+  padding: 1px 6px; margin: 0;
+  border: 0; border-radius: var(--ds-radius-ctl);
+  background: transparent; color: var(--ds-text-2);
+  font: 500 var(--ds-text-caption)/1.3 var(--ds-font); cursor: default;
+}
+.mem-root .msg-act:hover { background: var(--ds-sel); color: var(--ds-text); }
+.mem-root .msg-act[disabled] { opacity: 0.6; }
+.mem-root .msg-question { color: var(--ds-text); font: 500 var(--ds-text-caption)/1.3 var(--ds-font); }
+.mem-root .msg-note { color: var(--ds-text-2); font: 400 var(--ds-text-caption)/1.3 var(--ds-font); }
+.mem-root .msg-buttons .msg-act { background: var(--ds-ctl); color: var(--ds-text); box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line); }
+.mem-root .msg-act.msg-confirm, .mem-root .msg-act.msg-confirm:hover { background: var(--ds-bad); color: var(--ds-accent-fg); box-shadow: none; }
+@media (prefers-reduced-motion: reduce) { .msg-actions { transition: none; } }
+
+/* ── Facts ── */
+.mem-root .fact-list {
+  background: var(--ds-group);
+  border-radius: var(--ds-radius-group);
+  box-shadow: 0 0 0 0.5px var(--ds-line);
+}
+.mem-root .fact-row { padding: 10px 12px; }
+.mem-root .fact-row + .fact-row { border-top: 0.5px solid var(--ds-line); }
+/* The fact opened from a reply's memory line in History. */
+.mem-root .fact-row.fact-opened { background: var(--ds-sel); border-radius: var(--ds-radius-ctl); outline: none; }
+.mem-root .fact-text { font: 400 14px/1.45 var(--ds-font); color: var(--ds-text); overflow-wrap: anywhere; }
+.mem-root .human-badge {
+  margin-left: 6px; padding: 1px 6px; border-radius: var(--ds-radius-ctl);
+  background: color-mix(in srgb, var(--ds-accent) 14%, transparent);
+  color: var(--ds-accent); font: 600 var(--ds-text-caption)/1.4 var(--ds-font);
+}
+.mem-root .fact-meta { margin-top: 2px; font: 400 var(--ds-text-caption)/1.4 var(--ds-font); color: var(--ds-text-3); }
+.mem-root .fact-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+.mem-root .act-btn {
+  display: inline-flex; align-items: center;
+  min-height: 22px; padding: 2px 9px; margin: 0;
+  border: 0; border-radius: var(--ds-radius-ctl);
+  background: var(--ds-ctl); color: var(--ds-text);
+  box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
+  font: 500 var(--ds-text-small)/1.3 var(--ds-font); text-align: left; cursor: default;
+}
+.mem-root .act-btn:hover { background: var(--ds-sel); }
+.mem-root .act-btn[disabled] { opacity: 0.5; }
+.mem-root .act-forget { color: var(--ds-bad); }
+.mem-root .act-forget.armed { background: var(--ds-bad); color: var(--ds-accent-fg); box-shadow: none; }
+.mem-root .inline-editor { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+.mem-root .inline-editor textarea {
+  flex-basis: 100%; box-sizing: border-box; padding: 6px 8px;
+  border: 0; border-radius: var(--ds-radius-ctl);
+  background: var(--ds-ctl); color: var(--ds-text);
+  box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
+  font: 400 var(--ds-text-body)/1.4 var(--ds-font); resize: vertical;
+}
+
+.mem-root .empty { margin: 0; color: var(--ds-text-2); font: 400 var(--ds-text-body)/1.4 var(--ds-font); }
+.mem-root .mem-feed > .empty { align-self: center; margin-top: var(--ds-space-6); }

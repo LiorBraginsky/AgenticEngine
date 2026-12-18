@@ -678,11 +678,11 @@ test("an open Forget question goes when the window is shown again: Esc then goes
 });
 
 test("hidden row actions are not clickable: pointer-events none until the row is hovered, focused or asking", () => {
-  const css = readFileSync(join(import.meta.dir, "memory.css"), "utf8");
+  const css = readFileSync(join(import.meta.dir, "memory-view.css"), "utf8");
   const rule = (selector: string): string => css.split("\n").find((l) => l.startsWith(`${selector} {`)) ?? "";
-  expect(rule(".msg-actions")).toContain("opacity: 0;");
-  expect(rule(".msg-actions")).toContain("pointer-events: none;");
-  const shown = rule(".feed-row:hover .msg-actions, .feed-row:focus-within .msg-actions, .msg-actions.confirming");
+  expect(rule(".mem-root .msg-actions")).toContain("opacity: 0;");
+  expect(rule(".mem-root .msg-actions")).toContain("pointer-events: none;");
+  const shown = rule(".mem-root .feed-row:hover .msg-actions, .mem-root .feed-row:focus-within .msg-actions, .mem-root .msg-actions.confirming");
   expect(shown).toContain("opacity: 1;");
   expect(shown).toContain("pointer-events: auto;");
 });
@@ -708,4 +708,46 @@ test("History: a reply's memory line opens; Undo forgets the fact once; a fact o
   const opened = els.facts.querySelector<HTMLElement>(".fact-row.fact-opened")!;
   expect(opened.querySelector(".fact-text")?.textContent).toBe("Prefers tea");
   expect(document.activeElement).toBe(opened);
+});
+
+test("hosted in a window (no onExit): home has no Back and Esc there does nothing; hosted with onExit: Back shows at home, and Back or Esc there leaves", async () => {
+  const d = daemon();
+  const { c, els, keys } = make(d);
+  expect(els.back.hidden).toBe(true);
+  esc(keys);
+  expect(c.view()).toBe("home");
+
+  const exits: string[] = [];
+  const views: string[] = [];
+  const els2 = makeEls();
+  const keys2 = host();
+  const c2 = createMemoryController({
+    api: { fetchFn: d.fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK" },
+    els: els2,
+    keys: keys2,
+    now: () => clock.now,
+    onExit: () => exits.push("exit"),
+    onView: (v) => views.push(v),
+  });
+  c2.start();
+  expect(els2.back.hidden).toBe(false);
+  c2.open("facts");
+  await settle();
+  esc(keys2);
+  expect(c2.view()).toBe("home");
+  expect(exits).toEqual([]);
+  esc(keys2);
+  els2.back.click();
+  expect(exits).toEqual(["exit", "exit"]);
+  expect(views).toEqual(["home", "facts", "home"]);
+  c2.openFact("F2");
+  await settle();
+  expect(c2.view()).toBe("facts");
+  expect(els2.facts.querySelector(".fact-opened .fact-text")?.textContent).toBe("Lives in Kyiv");
+});
+
+test("the window page hosts the same views, scoped: memory.html's shell is a .mem-root and memory.css takes the scoped views", () => {
+  const html = readFileSync(join(import.meta.dir, "..", "..", "memory.html"), "utf8");
+  expect(html).toMatch(/<main id="memory-shell" class="mem-shell mem-root">/);
+  expect(readFileSync(join(import.meta.dir, "memory.css"), "utf8")).toContain('@import "./memory-view.css";');
 });

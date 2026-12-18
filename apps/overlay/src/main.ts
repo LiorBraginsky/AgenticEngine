@@ -56,6 +56,7 @@ import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_
 import { ProactiveAction, type OutboxItem } from "./proactive/api.js";
 import { createRitualsApi } from "./rituals/api.js";
 import { createRitualsPanel } from "./rituals/panel.js";
+import { createPaletteMemory } from "./palette/memory-view.js";
 import { DAEMON_HTTP_BASE } from "./daemon-auth.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
@@ -127,6 +128,8 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   // Undo of a remember under a reply: the fact-forget route ("already gone" counts as undone).
   memoryActions: { undo: async (factId) => ["ok", "stale"].includes((await forgetFact(memoryApi, factId)).kind) },
   markers: ritualMarkers(() => ritualsApi.view()),
+  // Memory opens inside the palette (palette/memory-view.ts), no window of its own.
+  memory: (exit) => createPaletteMemory({ api: memoryApi, exit, markers: ritualMarkers(() => ritualsApi.view()) }),
   onAsk: (text) => void submitText(text),
   onCommand: (id) => {
     switch (id) {
@@ -136,7 +139,6 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
         break;
       }
       case "settings": invoke("open_window", { label: "settings" }).catch(() => {/* ignore */}); break;
-      case "memory": invoke("open_window", { label: "memory" }).catch(() => {/* ignore */}); break;
       case "hide": hidePanel().catch(() => {/* ignore */}); break;
     }
   },

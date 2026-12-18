@@ -1,6 +1,9 @@
 /**
- * controller — the Memory window: a home list of sections, and the section the user opened
- * (History: the one conversation; Facts: what Engine knows). Esc or Back returns home.
+ * controller — Memory: a home list of sections, and the section the user opened (History: the
+ * one conversation; Facts: what Engine knows). Esc or Back returns home. Hosted twice with the
+ * same views: the Memory window page (memory.ts) and the palette's Memory view
+ * (palette/memory-view.ts); the host hands in its elements, where Esc is listened for, and
+ * (palette) what Back and Esc do at home.
  * Thin glue: DOM building lives in sections.ts / render.ts / conversation/feed-view.ts, fetching
  * in memory-api.ts / memory-write.ts. Honest states throughout (locked / daemon-down / empty).
  *
@@ -36,16 +39,29 @@ export interface MemoryControllerDeps {
   /** Label rows in History (where rituals started). */
   markers?: FeedMarkers;
   /** Where Esc is listened for (the window's document by default). */
-  keys?: Pick<Document, "addEventListener">;
+  keys?: KeyTarget;
+  /**
+   * Leave Memory (the palette's Memory view): Back stays shown at home, and Back or Esc there
+   * calls this. Without it (the window) home is the top: no Back, Esc does nothing.
+   */
+  onExit?: () => void;
+  /** Every change of view (home or a section), after it is shown. */
+  onView?: (view: MemoryView) => void;
   now?: () => number;
   /** BCP 47 locale(s) for times and dates in History (the feed's and the Forget question's). */
   locale?: string | readonly string[];
 }
 export type MemoryView = "home" | SectionId;
+/** A document, or an element whose subtree holds the focus while Memory is in use. */
+export interface KeyTarget {
+  addEventListener(type: "keydown", listener: (e: KeyboardEvent) => void): void;
+}
 export interface MemoryController {
   start(): void;
   open(section: SectionId): void;
   home(): void;
+  /** Open Facts with this fact marked, in view and focused (as a reply's memory line does). */
+  openFact(factId: string): void;
   view(): MemoryView;
   /** Called by memory.ts on EVERY liveness poll result; de-dupes internally. */
   onLivenessState(state: ShellState): void;
@@ -100,7 +116,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
         if (r.kind === "unauthorized" || r.kind === "unreachable") applyDownState(r.kind);
         return r.kind === "ok" || r.kind === "stale";
       },
-      openFact: (factId) => { pendingFact = factId; open("facts"); },
+      openFact: (factId) => openFact(factId),
     },
     ...(deps.now === undefined ? {} : { now: deps.now }),
     ...(deps.markers === undefined ? {} : { markers: deps.markers }),
@@ -118,8 +134,9 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     els.home.hidden = view !== "home";
     els.history.hidden = view !== "history";
     els.facts.hidden = view !== "facts";
-    els.back.hidden = view === "home";
+    els.back.hidden = view === "home" && deps.onExit === undefined;
     els.title.textContent = view === "home" ? "Memory" : (SECTIONS.find((s) => s.id === view)?.title ?? "Memory");
+    deps.onView?.(view);
   }
 
   function stateText(r: FeedLoad | { kind: "unauthorized" | "unreachable" }): string {
@@ -256,6 +273,11 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     }
   }
 
+  function openFact(factId: string): void {
+    pendingFact = factId;
+    open("facts");
+  }
+
   /** Back home; the section row the user came from gets the focus back. */
   function home(): void {
     const left = current;
@@ -293,12 +315,18 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     // The conversation scrolls by keyboard too (arrows, Page Up) once it has the focus.
     els.history.tabIndex = 0;
     els.history.setAttribute("aria-label", "Conversation history");
-    els.back.addEventListener("click", home);
-    (deps.keys ?? document).addEventListener("keydown", (e: Event) => {
-      const k = e as KeyboardEvent;
-      if (k.key !== "Escape" || current === "home") return;
+    els.back.addEventListener("click", () => { if (current !== "home") home(); else deps.onExit?.(); });
+    const keys: KeyTarget = deps.keys ?? document;
+    keys.addEventListener("keydown", (k: KeyboardEvent) => {
+      if (k.key !== "Escape") return;
       // Esc in a fact's editor belongs to the editor, not the window.
       if (k.target instanceof HTMLElement && k.target.closest("textarea, input") !== null) return;
+      if (current === "home") {
+        if (deps.onExit === undefined) return;
+        k.preventDefault();
+        deps.onExit();
+        return;
+      }
       k.preventDefault();
       // An open Forget question is closed first, wherever the focus is; the next Esc goes home.
       if (current === "history" && confirming !== undefined && !confirming.busy) {
@@ -310,5 +338,5 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     show("home");
   }
 
-  return { start, open, home, view: () => current, onLivenessState, onShown };
+  return { start, open, home, openFact, view: () => current, onLivenessState, onShown };
 }

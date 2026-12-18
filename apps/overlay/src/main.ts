@@ -28,6 +28,7 @@ import { OFFLINE_TITLE, type StatusVariant } from "./widgets/status.js";
 const OFFLINE_CARD_MS = 12_000;
 import { createPalette } from "./palette/palette.js";
 import { createDaemonFeed } from "./conversation/daemon-feed.js";
+import { ritualMarkers } from "./rituals/feed-markers.js";
 import { mountVoice, type MountedVoice } from "./voice/mount.js"; // voice:
 import { engineVoiceOn } from "./voice/auto-enable.js";
 import { mountQuickVoice, type QuickVoice } from "./voice/quick-voice-mount.js";
@@ -83,9 +84,7 @@ const factory: WebSocketFactory = (url, protocols) => {
 };
 
 // CM-02: one persistent connection for the overlay's lifetime. Opened on activation.
-// CM-03: a voluntary dismiss (EV_TEXT_DISMISS) closes this socket and re-creates a fresh
-// manager for the next conversation — hence `let`, reassigned in the dismiss handler.
-let connection = new ConnectionManager(factory, authToken);
+const connection = new ConnectionManager(factory, authToken);
 connection.connect();
 
 // ---------------------------------------------------------------------------
@@ -123,6 +122,7 @@ const ritualsPanel = createRitualsPanel({
 const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   rituals: ritualsPanel,
   feed: createDaemonFeed({ fetchFn: (u, i) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: authToken.trim() }),
+  markers: ritualMarkers(() => ritualsApi.view()),
   onAsk: (text) => void submitText(text),
   onCommand: (id) => {
     switch (id) {
@@ -473,43 +473,17 @@ void listen(EV_TEXT_DISMISS, () => {
 });
 
 /**
- * A fresh thread on a fresh socket. Only a ritual's Start uses it (its run is bound to one
- * thread); the user has no "new conversation". CM-03 dismiss = close + reset: the daemon
- * consolidates the old thread when its socket closes.
- */
-function resetConversation(): void {
-  closeScheduler.cancelPending(); // a ritual starts: no pending close-after-goodbye
-  if (lastRenderKind !== undefined) hideWidgetWindow().catch(() => {/* ignore */});
-  lastRenderKind = undefined;
-  input.value = "";
-  palette.reset();
-  try { connection.dismiss(); } catch { /* never throw out of the listener */ }
-  currentThreadId = undefined;
-  emitTo(WIDGET_LABEL, EV_CONVERSATION_RESET, {}).catch(() => {/* ignore */});
-  // Re-arm for the next conversation: dismiss() left the manager inactive (no reconnect),
-  // so construct a fresh one and open its socket on activation-equivalent. The prior
-  // manager is intentionally orphaned — active=false guarantees its trailing close
-  // event neither reconnects nor reopens; GC reclaims it once the socket closes.
-  connection = new ConnectionManager(factory, authToken);
-  connection.connect();
-}
-
-/**
- * Start a due ritual (spec rituals-and-commitments §3): a fresh conversation whose thread id the
- * daemon binds to the run, so the ritual guide reaches only this conversation; then the opening
- * is sent as the user's first turn (the user pressed Start). Not while an answer is on its way.
+ * Start a due ritual (spec rituals-and-commitments §3): a labelled block inside the one
+ * conversation. The daemon binds the run to it; the opening is sent as a normal turn (the user
+ * pressed Start). Nothing is cleared. Not while an answer is on its way.
  */
 async function startRitual(runId: string): Promise<boolean> {
   if (inFlight) return false;
-  // Bind first, reset after: a failed start leaves the current conversation as it was.
-  const threadId = crypto.randomUUID();
-  const opening = await ritualsApi.start(runId, threadId);
+  const opening = await ritualsApi.start(runId);
   if (opening === undefined || inFlight) {
     void ritualsPanel.refresh();
     return false;
   }
-  resetConversation();
-  currentThreadId = threadId;
   void submitText(opening);
   return true;
 }
@@ -524,15 +498,6 @@ setInterval(() => {
 // In-flight guard — prevents double-Enter opening a second session (6.5a)
 // ---------------------------------------------------------------------------
 let inFlight = false;
-
-// ---------------------------------------------------------------------------
-// The thread a ritual's Start bound this app run to, else undefined. The daemon owns the one
-// conversation: a turn without a thread id continues it (also after a restart), so the overlay
-// mints no id for normal turns. Once a ritual's Start sets it (the daemon adopts that id), every
-// later turn of this app run is sent with it; hiding the palette or closing the answer card does
-// NOT reset it. resetConversation clears it and startRitual sets the new ritual's id.
-// ---------------------------------------------------------------------------
-let currentThreadId: string | undefined;
 
 // ---------------------------------------------------------------------------
 // Session-scoped hide timer (gotcha #33).
@@ -627,8 +592,7 @@ function submitText(
   let recorded = false;
 
   return connection.runSession(text, {
-    // No id for a normal turn: the daemon continues its one conversation.
-    ...(currentThreadId !== undefined ? { threadId: currentThreadId } : {}),
+    // No thread id: the daemon continues its one conversation.
     onToolCall: (ctx) => {
       if (viaPalette) palette.handedOff();
       onToolCall(ctx);
@@ -1045,7 +1009,7 @@ async function openPaletteForCard(): Promise<boolean> {
 }
 /**
  * The card's action (spec rituals-and-commitments §3, proactivity-speak-first D1): a ritual starts
- * in the palette through startRitual (fresh thread bound to the run); "Open" shows the rituals
+ * in the palette through startRitual (inside the one conversation); "Open" shows the rituals
  * view. False when it could not start; the card then says so and stays.
  */
 async function runCardAction(action: ProactiveAction): Promise<boolean> {

@@ -1,7 +1,7 @@
 import { defaultSignalSource, proactiveRoutes, Proactivity, type ProactivityPort, type SignalSource, speakFirstVoice } from "../domains/proactivity/index.js";
 import { createRouter, LOOPBACK_HOST, serve, TokenStore, Upgrade } from "@agentic/kernel";
 import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort } from "../domains/providers/index.js";
-import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
+import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, currentConversationId, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
 import { BrainToolDetector, createRoleModelClient, type ModelClient, roleTarget } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer } from "../domains/connectors/index.js";
@@ -184,7 +184,10 @@ export function startDaemon(
     now: ritualsNow,
     ...(opts.ritualsTickMs !== undefined ? { tickMs: opts.ritualsTickMs } : {}),
   });
-  const ritualsDeps = { store: ritualStore, onChange: kickPrep, now: ritualsNow };
+  // A ritual's run is bound to the one conversation (made here when there is none yet).
+  const conversation = (): string => currentConversationId(store) ?? store.createThread();
+  const currentConversation = (): string | null => currentConversationId(store);
+  const ritualsDeps = { store: ritualStore, onChange: kickPrep, now: ritualsNow, conversation, currentConversation };
   const enginePlanes = (): EngineToolPort[] => [
     ...(engineTools.projects && engineTools.claudeCode?.tools().length ? [engineTools.projects] : []),
     ...(engineTools.claudeCode ? [engineTools.claudeCode] : []),

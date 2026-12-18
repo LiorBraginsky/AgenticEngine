@@ -405,17 +405,15 @@ test("ConnectionManager.dismiss(): an in-flight turn settles cancelled-equivalen
 // manager-path wire shapes so the coverage survives the runSession deletion.
 // ---------------------------------------------------------------------------
 
-test("ConnectionManager.runSession: onToolCall ctx carries sessionId/callId/picker, NO auto-cancel; session_start carries options.threadId (migrated)", async () => {
+test("ConnectionManager.runSession: onToolCall ctx carries sessionId/callId/picker, NO auto-cancel (migrated)", async () => {
   const fake = makeFake();
   const mgr = new ConnectionManager(() => fake.ws, "test-token");
   mgr.connect();
-  const tid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
   let capturedCtx: ToolCallContext | undefined;
-  const p = mgr.runSession("hi", { threadId: tid, onToolCall: (ctx) => { capturedCtx = ctx; } });
+  const p = mgr.runSession("hi", { onToolCall: (ctx) => { capturedCtx = ctx; } });
   fake.fire("open");
-  const sent0 = JSON.parse(fake.sent[0]!) as { type: string; thread_id?: string; client_session_id: string };
+  const sent0 = JSON.parse(fake.sent[0]!) as { type: string; client_session_id: string };
   expect(sent0.type).toBe("session_start");
-  expect(sent0.thread_id).toBe(tid);
   fake.fire("message", { data: JSON.stringify({ type: "session_ack", session_id: "srv-1", client_session_id: sent0.client_session_id }) });
   fake.fire("message", { data: JSON.stringify({ type: "tool_call", session_id: "srv-1", call_id: "call-abc", payload: VALID_TOOL_CALL_PAYLOAD }) });
   expect(fake.sent).toHaveLength(1); // NOT auto-cancel: only the session_start was written

@@ -23,7 +23,7 @@ flowchart TD
   bridge --> daemon & models & connectors & providers & voice & kernel & contracts & voice_wire
   proactivity --> settings & voice & kernel
   projects --> models & providers & bridge & kernel
-  rituals --> models & providers & proactivity & kernel
+  rituals --> models & providers & proactivity & kernel & contracts
   evals --> models & memory & providers
   kernel --> contracts
   daemon_client --> contracts

@@ -34,7 +34,7 @@ describe("a refused path parameter sends nothing", () => {
     test(`rituals (${JSON.stringify(id)}) → undefined / false`, async () => {
       const { calls, fetchFn } = recorder();
       const api = createRitualsApi({ fetchFn, baseUrl: BASE, token: () => TOKEN });
-      expect(await api.start(id, "thread-1")).toBeUndefined();
+      expect(await api.start(id)).toBeUndefined();
       const oks = [
         await api.skip(id),
         await api.setRitualEnabled(id, true),

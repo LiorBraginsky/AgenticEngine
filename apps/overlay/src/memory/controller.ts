@@ -11,6 +11,7 @@
 import type { ShellState } from "../memory-liveness.js";
 import type { ConversationFeed, FeedLoad } from "../conversation/feed.js";
 import { attachFeedView, type FeedView } from "../conversation/feed-view.js";
+import type { FeedMarkers } from "../conversation/feed-markers.js";
 import { createDaemonFeed } from "../conversation/daemon-feed.js";
 import { fetchFacts, type MemoryApiDeps } from "./memory-api.js";
 import { renderFacts, renderState } from "./render.js";
@@ -31,6 +32,8 @@ export interface MemoryControllerDeps {
   els: MemoryControllerEls;
   /** The conversation; the daemon's when left out. */
   feed?: ConversationFeed;
+  /** Label rows in History (where rituals started). */
+  markers?: FeedMarkers;
   /** Where Esc is listened for (the window's document by default). */
   keys?: Pick<Document, "addEventListener">;
   now?: () => number;
@@ -68,6 +71,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     // A state message (loading, locked, down) owns the view: a late load never paints over it.
     canDraw: () => !historyCovered,
     ...(deps.now === undefined ? {} : { now: deps.now }),
+    ...(deps.markers === undefined ? {} : { markers: deps.markers }),
     empty: () => {
       const p = document.createElement("p");
       p.className = "empty";

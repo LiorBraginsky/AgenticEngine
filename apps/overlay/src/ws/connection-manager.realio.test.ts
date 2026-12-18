@@ -197,16 +197,16 @@ test("real-I/O: two sequential turns on ONE manager against the scripted server 
 }, 8000);
 
 // ── Fix 2 (reviewer MINOR #2): composed reconnect DoD ───────────────────────
-// Daemon killed+restarted → manager AUTO-reconnects → next turn carries SAME thread_id.
+// Daemon killed+restarted → manager AUTO-reconnects → next turn continues the one conversation.
 // Proves: (a) manager recovers the live connection without a second connect() call;
-// (b) the same thread_id is carried across the reconnect;
+// (b) with no thread id the daemon continues its one conversation across the reconnect;
 // (c) both turns land in ONE SQLite thread (same pattern as multi-turn-per-socket.daemon.test.ts).
 //
 // Uses an independent daemon started inside the test body (self-contained, no shared beforeAll)
 // so the kill/restart cycle does not affect the other real-I/O tests.
 // Fast deterministic backoff (baseMs:10, capMs:50) ensures retries complete quickly.
 // Real setTimeout is used — the auto-reconnect must actually fire.
-test("real-I/O (Fix 2): daemon killed+restarted → manager AUTO-reconnects → next turn carries SAME thread_id; both turns in ONE thread", async () => {
+test("real-I/O (Fix 2): daemon killed+restarted → manager AUTO-reconnects → next turn continues the one conversation; both turns in ONE thread", async () => {
   // --- Step 1: dedicated dataDir + env for this test ---
   const testDataDir = mkdtempSync(join(tmpdir(), "cm02-reconnect-dod-"));
   const prevDataDir = process.env.AGENTIC_DATA_DIR;
@@ -253,12 +253,9 @@ test("real-I/O (Fix 2): daemon killed+restarted → manager AUTO-reconnects → 
   mgr.connect();
   await firstOpened; // wait for the initial socket to be fully OPEN
 
-  const threadId = crypto.randomUUID();
-
   // --- Step 3: Turn 1 — complete the picker round-trip ---
   const r1 = await mgr.runSession("first turn", {
     handshakeTimeoutMs: 5000,
-    threadId,
     onToolCall: (ctx) => { ctx.sendResult(ctx.picker.palette[0]!); },
   });
   expect(r1.reason).toBe("completed");
@@ -296,7 +293,6 @@ test("real-I/O (Fix 2): daemon killed+restarted → manager AUTO-reconnects → 
     try {
       r2 = await mgr.runSession("second turn", {
         handshakeTimeoutMs: 4000,
-        threadId,
         onToolCall: (ctx) => { ctx.sendResult(ctx.picker.palette[0]!); },
       });
       break; // success — auto-reconnect landed
@@ -310,14 +306,13 @@ test("real-I/O (Fix 2): daemon killed+restarted → manager AUTO-reconnects → 
   expect(r2).toBeDefined();
   expect(r2!.reason).toBe("completed");
 
-  // --- Step 8: Assert both turns landed in ONE thread (same sqlite pattern as
-  //    multi-turn-per-socket.daemon.test.ts: SELECT content … WHERE thread_id = ?) ---
+  // --- Step 8: Assert both turns landed in ONE thread (the data dir is this test's own) ---
   const { Database } = await import("bun:sqlite");
   const db = new Database(join(testDataDir, "memory.sqlite"));
-  const rows = db
-    .query("SELECT content FROM messages WHERE thread_id = ? ORDER BY turn_index")
-    .all(threadId) as { content: string }[];
+  const threads = db.query("SELECT DISTINCT thread_id FROM messages").all();
+  const rows = db.query("SELECT content FROM messages ORDER BY turn_index").all() as { content: string }[];
   db.close();
+  expect(threads).toHaveLength(1);
   expect(rows.map((r) => r.content)).toEqual(["first turn", "second turn"]);
 
   // Cleanup: stop the daemon and restore env.

@@ -676,6 +676,29 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
     await tick();
     expect(t.worker.ttsTexts).toEqual(["A.", "B."]);
   });
+
+  test("a long reply is spoken to its end, streamed and from the final speak (no 3-sentence cap)", async () => {
+    const say = async (t: { worker: { finishTts: () => void } }, n: number) => {
+      for (let i = 0; i < n; i++) {
+        t.worker.finishTts();
+        await tick();
+      }
+    };
+    const tap = new ReplyTap();
+    const t = await turnReady(tap);
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: t.id, client_session_id: "c7" }));
+    tap.publish("c7", { type: "delta", text: "One. Two. Three. Four. Five" });
+    await tick();
+    // The stream stops early; the final speak says the rest, and a repeated "One." later in the reply too.
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: t.id, text: "One. Two. Three. Four. Five. Six. One." }));
+    await say(t, 8);
+    expect(t.worker.ttsTexts).toEqual(["One.", "Two.", "Three.", "Four.", "Five.", "Six.", "One."]);
+
+    const plain = await turnReady(new ReplyTap());
+    plain.session.handleText(JSON.stringify({ type: "speak", turn_id: plain.id, text: "A. B. C. D. E." }));
+    await say(plain, 6);
+    expect(plain.worker.ttsTexts).toEqual(["A.", "B.", "C.", "D.", "E."]);
+  });
 });
 
 describe("VoiceHub — prewarm", () => {

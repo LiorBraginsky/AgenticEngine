@@ -80,8 +80,10 @@ export function identifyLang(text: string, prefer: readonly (SpokenLang | undefi
   return best && next && best.score - next.score >= CLEAR_LEAD ? best.l : settled;
 }
 
+/** Announcements (Claude Code reports, speak-first) say at most this many sentences. A reply is spoken whole. */
 export const MAX_SPOKEN_SENTENCES = 3;
-export const MAX_SPOKEN_CHARS = 400;
+/** A sentence longer than this goes to the voice in pieces, split at a space; nothing is left out. */
+export const MAX_SPOKEN_PIECE_CHARS = 400;
 
 /** Strips markdown, code and URLs so TTS does not read symbols aloud. */
 export function speakableText(raw: string): string {
@@ -111,46 +113,52 @@ export function splitSentences(text: string): string[] {
     .filter((s) => s.length > 0);
 }
 
-/**
- * The sentences to speak for a reply: at most MAX_SPOKEN_SENTENCES and MAX_SPOKEN_CHARS in total.
- * A first sentence longer than the char cap is cut at a word boundary.
- */
+/** The whole reply as pieces to speak: its sentences, a very long one split at spaces. */
 export function speakableSentences(raw: string): string[] {
-  const all = splitSentences(speakableText(raw));
+  return splitSentences(speakableText(raw)).flatMap(speechPieces);
+}
+
+/**
+ * The sentences of a final reply the stream has not said yet. Compared by letters and digits only
+ * (the stream and the final text can differ in markup); each said sentence is matched once, so a
+ * sentence the reply says again later is kept.
+ */
+export function notYetSaid(said: readonly string[], sentences: readonly string[]): string[] {
+  const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  const left = new Map<string, number>();
+  for (const k of said.map(key)) left.set(k, (left.get(k) ?? 0) + 1);
+  return sentences.filter((s) => {
+    const n = left.get(key(s)) ?? 0;
+    if (n > 0) left.set(key(s), n - 1);
+    return n === 0;
+  });
+}
+
+/** A sentence in pieces of at most MAX_SPOKEN_PIECE_CHARS, split at the last space that fits (else hard). */
+function speechPieces(sentence: string): string[] {
   const out: string[] = [];
-  let used = 0;
-  for (const s of all) {
-    if (out.length >= MAX_SPOKEN_SENTENCES) break;
-    const extra = (out.length ? 1 : 0) + s.length;
-    if (used + extra > MAX_SPOKEN_CHARS) {
-      if (out.length === 0) {
-        const cut = s.slice(0, MAX_SPOKEN_CHARS);
-        const sp = cut.lastIndexOf(" ");
-        out.push((sp > MAX_SPOKEN_CHARS / 2 ? cut.slice(0, sp) : cut).trimEnd() + "…");
-      }
-      break;
-    }
-    out.push(s);
-    used += extra;
+  let rest = sentence;
+  while (rest.length > MAX_SPOKEN_PIECE_CHARS) {
+    const sp = rest.lastIndexOf(" ", MAX_SPOKEN_PIECE_CHARS);
+    const at = sp > MAX_SPOKEN_PIECE_CHARS / 2 ? sp : MAX_SPOKEN_PIECE_CHARS;
+    out.push(rest.slice(0, at).trimEnd());
+    rest = rest.slice(at).trimStart();
   }
+  if (rest) out.push(rest);
   return out;
 }
 
 /**
  * Cuts a reply that is still streaming into speakable sentences, as soon as each one is finished
- * (the next one has started, or the round ended). Same cleanup and the same budget as
- * speakableSentences, counted over the whole reply.
+ * (the next one has started, or the round ended). Same cleanup and pieces as speakableSentences.
  */
 export class SentenceStream {
   private round = "";
   private emittedInRound = 0;
-  private count = 0;
-  private chars = 0;
 
   /** New text; returns the sentences it finished. */
   push(delta: string): string[] {
     this.round += delta;
-    if (this.full) return []; // budget used up: no need to re-scan the round
     const sents = splitSentences(speakableText(this.round));
     const finished = sents.length - 1; // a sentence is finished once the next one has text (list markers and inline code settle by then)
     return this.take(sents, finished);
@@ -171,25 +179,9 @@ export class SentenceStream {
     this.emittedInRound = 0;
   }
 
-  /** True once the spoken budget is used up. */
-  get full(): boolean {
-    return this.count >= MAX_SPOKEN_SENTENCES || this.chars >= MAX_SPOKEN_CHARS;
-  }
-
   private take(sents: string[], finished: number): string[] {
     const out: string[] = [];
-    while (this.emittedInRound < finished) {
-      const s = sents[this.emittedInRound++]!;
-      if (this.full) continue;
-      const extra = (this.count ? 1 : 0) + s.length;
-      if (this.chars + extra > MAX_SPOKEN_CHARS) {
-        this.count = MAX_SPOKEN_SENTENCES; // over the char budget: stop here (no half sentences)
-        continue;
-      }
-      this.count++;
-      this.chars += extra;
-      out.push(s);
-    }
+    while (this.emittedInRound < finished) out.push(...speechPieces(sents[this.emittedInRound++]!));
     return out;
   }
 }

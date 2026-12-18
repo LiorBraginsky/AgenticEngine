@@ -2,8 +2,9 @@
  * What the memory routes take and answer (client side): the wire shapes the memory window
  * fetches (daemon hatch.ts / store.ts keep their own declarations). The overlay casts these
  * replies without a check today, so ROUTE_IO gives them `z.unknown()` and the types carry the
- * shape.
+ * shape. The conversation feed is the exception: its query and reply are real schemas.
  */
+import { z } from "zod";
 
 export interface ThreadSummary {
   thread_id: string;
@@ -62,6 +63,39 @@ export type ForgetRequest =
   | { target_type: "thread"; thread_id: string };
 /** POST /memory/edit: a fact's new text. */
 export interface EditRequest { target_type: "fact"; fact_id: string; replacement: string; reason: string }
+
+/** GET /memory/conversation: page size bounds. */
+export const CONVERSATION_DEFAULT_LIMIT = 30;
+export const CONVERSATION_MAX_LIMIT = 100;
+
+/**
+ * GET /memory/conversation query, as sent: `limit` (1..100, default 30) and `before`, the opaque
+ * cursor a previous page returned. The daemon decodes the cursor; here only its alphabet and length.
+ */
+export const ConversationQuery = z.object({
+  limit: z
+    .string()
+    .regex(/^[0-9]{1,3}$/)
+    .transform(Number)
+    .pipe(z.number().int().min(1).max(CONVERSATION_MAX_LIMIT))
+    .optional(),
+  before: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+});
+export type ConversationQuery = z.input<typeof ConversationQuery>;
+
+/** One message of the conversation feed; `content` may be the "[forgotten]" marker. */
+export const ConversationMessage = z.object({
+  id: z.string().min(1),
+  role: z.string(),
+  content: z.string(),
+  created_at: z.number().int().nonnegative(),
+});
+/** GET /memory/conversation reply: newest first; `next_before` is null when nothing is older. */
+export const ConversationReply = z.object({
+  messages: z.array(ConversationMessage).max(CONVERSATION_MAX_LIMIT),
+  next_before: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).nullable(),
+});
+export type ConversationReply = z.infer<typeof ConversationReply>;
 
 /** The memory window's client timeout. */
 export const MEMORY_TIMEOUT_MS = 4000;

@@ -51,9 +51,22 @@ export interface TurnSlot {
 /**
  * The one rule tying a memory-action event to a turn. A turn's messages are stored after its tools
  * ran, so the event belongs to the first stored message at or after it (-1: none).
+ * The slots are read once; each event then costs a binary search over the running maximum of
+ * createdAt (its first index reaching an event's time is the first slot at or after that time).
  */
-export function eventSlot(slots: readonly Pick<TurnSlot, "createdAt">[], eventAt: number): number {
-  return slots.findIndex((s) => s.createdAt >= eventAt);
+export function slotFinder(slots: readonly Pick<TurnSlot, "createdAt">[]): (eventAt: number) => number {
+  const reach: number[] = [];
+  for (const s of slots) reach.push(Math.max(reach[reach.length - 1] ?? -Infinity, s.createdAt));
+  return (eventAt) => {
+    let lo = 0;
+    let hi = reach.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (reach[mid]! >= eventAt) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo < reach.length ? lo : -1;
+  };
 }
 
 /** A turn is a user message and the reply right after it in the same session. */
@@ -75,8 +88,9 @@ export function auditActionsByReply(
 ): Map<string, TurnAction[]> {
   const out = new Map<string, TurnAction[]>();
   const slots = entries.map((e) => ({ role: e.message.role, sessionId: e.sessionId, createdAt: e.createdAt }));
+  const slotOf = slotFinder(slots);
   for (const ev of events) {
-    const at = eventSlot(slots, ev.created_at);
+    const at = slotOf(ev.created_at);
     if (at < 0 || (at === 0 && !tailComplete)) continue;
     if (!isTurn(slots[at], slots[at + 1])) continue;
     const reply = entries[at + 1]!;
@@ -92,18 +106,29 @@ export function auditActionsByReply(
 
 /**
  * The events of the turn that `slots[index]` is part of (its user message and that message's
- * reply), by the same rule as auditActionsByReply: an event belongs to the message eventSlot
- * finds for it. Used to scrub a forgotten message's turn from the audit trail.
+ * reply), by the same rule as auditActionsByReply: an event belongs to the message slotFinder
+ * finds for it. Each event's slot is computed once per call; the returned lookup is then cheap
+ * per message. Used to scrub forgotten messages' turns from the audit trail.
  */
-export function eventsOfTurn<E extends { created_at: number }>(slots: readonly TurnSlot[], index: number, events: readonly E[]): E[] {
-  let first = index;
-  let last = index;
-  if (isTurn(slots[index - 1], slots[index])) first = index - 1;
-  else if (isTurn(slots[index], slots[index + 1])) last = index + 1;
-  return events.filter((ev) => {
-    const at = eventSlot(slots, ev.created_at);
-    return at >= first && at <= last;
-  });
+export function turnEvents<E extends { created_at: number }>(slots: readonly TurnSlot[], events: readonly E[]): (index: number) => E[] {
+  const slotOf = slotFinder(slots);
+  const bySlot = new Map<number, E[]>();
+  for (const ev of events) {
+    const at = slotOf(ev.created_at);
+    if (at < 0) continue;
+    const list = bySlot.get(at) ?? [];
+    list.push(ev);
+    bySlot.set(at, list);
+  }
+  return (index) => {
+    let first = index;
+    let last = index;
+    if (isTurn(slots[index - 1], slots[index])) first = index - 1;
+    else if (isTurn(slots[index], slots[index + 1])) last = index + 1;
+    const out: E[] = [];
+    for (let at = first; at <= last; at++) out.push(...(bySlot.get(at) ?? []));
+    return out;
+  };
 }
 
 /** The tail's messages, each reply carrying its actions: the RAM log first, else the audit. */

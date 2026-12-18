@@ -999,7 +999,7 @@ export class MemoryStore {
       if (parsed["event"] === "edit" && ids.has(parsed["target_message_id"])) return JSON.stringify({ ...parsed, replacement: REDACTION_MARKER });
       return line;
     });
-    writeFileSync(mirrorPath, rewritten.join("\n"));
+    if (rewritten.some((line, i) => line !== lines[i])) writeFileSync(mirrorPath, rewritten.join("\n")); // unchanged: not rewritten
   }
 
   /**

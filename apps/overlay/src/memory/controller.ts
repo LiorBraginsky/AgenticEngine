@@ -115,12 +115,27 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     return r.kind === "unauthorized" ? LOCKED : DOWN;
   }
 
+  /** History shows a state message instead of the feed; an open Forget question goes with the rows. */
+  function cover(text: string): void {
+    renderState(els.history, text);
+    historyCovered = true;
+    if (confirming?.busy !== true) confirming = undefined;
+  }
+
+  /** Close an open (not yet confirmed) Forget question; its row is redrawn when History shows. */
+  function dropQuestion(): void {
+    if (confirming === undefined || confirming.busy) return;
+    const key = confirming.key;
+    confirming = undefined;
+    if (current === "history") redrawAt(key);
+  }
+
   async function loadHistory(): Promise<void> {
     const gen = ++loadGen;
-    if (!feed.loaded()) { renderState(els.history, "Loading…"); historyCovered = true; }
+    if (!feed.loaded()) cover("Loading…");
     const r = await historyView.refresh();
     if (gen !== loadGen) return;
-    if (r.kind !== "ok") { renderState(els.history, stateText(r)); historyCovered = true; return; }
+    if (r.kind !== "ok") { cover(stateText(r)); return; }
     if (historyCovered) { historyCovered = false; historyView.render("bottom"); }
   }
 
@@ -149,11 +164,11 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     confirming = undefined;
     if (current !== "history") return; // the user left History; the next open re-reads
     if (r.kind === "unauthorized" || r.kind === "unreachable") { applyDownState(r.kind); return; }
-    if (r.kind === "bad_request") { renderState(els.history, REJECTED); historyCovered = true; return; }
+    if (r.kind === "bad_request") { cover(REJECTED); return; }
     const gen = ++loadGen;
     const read = await feed.reread();
     if (gen !== loadGen) return;
-    if (read.kind !== "ok") { renderState(els.history, stateText(read)); historyCovered = true; return; }
+    if (read.kind !== "ok") { cover(stateText(read)); return; }
     redrawAt(m.key);
     els.history.focus({ preventScroll: true }); // a forgotten row has no controls
   }
@@ -200,7 +215,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     loadGen++;
     lastLiveness = state;
     const msg = state === "unauthorized" ? LOCKED : DOWN;
-    if (current === "history") { renderState(els.history, msg); historyCovered = true; }
+    if (current === "history") cover(msg);
     else if (current === "facts") renderState(els.facts, msg);
   }
 
@@ -242,6 +257,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
    * being edited are left alone. While the daemon is down the liveness poll owns the view.
    */
   function onShown(): void {
+    dropQuestion(); // a question left open when the window was hidden is not waiting for an Esc
     if (lastLiveness !== undefined && lastLiveness !== "connected") return;
     if (current === "history") void loadHistory();
     else if (current === "facts" && !beingChanged()) void loadFacts({ quiet: true });
@@ -261,9 +277,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
       k.preventDefault();
       // An open Forget question is closed first, wherever the focus is; the next Esc goes home.
       if (current === "history" && confirming !== undefined && !confirming.busy) {
-        const key = confirming.key;
-        confirming = undefined;
-        redrawAt(key);
+        dropQuestion();
         return;
       }
       home();

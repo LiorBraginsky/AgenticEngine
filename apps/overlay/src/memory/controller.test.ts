@@ -641,6 +641,42 @@ test("an open Forget question closes on Esc wherever the focus is, and on leavin
   expect(d.posts).toEqual([]);
 });
 
+test("an open Forget question goes when History shows a state message: Esc then goes home, and recovery shows no question", async () => {
+  const d = daemon();
+  const { c, els, keys } = await inHistory(d);
+  c.onLivenessState("connected");
+  press(row(els, "m60"), ".msg-forget");
+  c.onLivenessState("unreachable"); // History shows the down message instead of the rows
+  expect(els.history.querySelector(".confirming")).toBeNull();
+  esc(keys); // not swallowed by a question nobody sees
+  expect(c.view()).toBe("home");
+  c.open("history");
+  await settle();
+  press(row(els, "m60"), ".msg-forget-day");
+  c.onLivenessState("connected"); // back up: History re-fetches
+  c.onLivenessState("unauthorized");
+  later();
+  c.onLivenessState("connected");
+  await settle();
+  expect(row(els, "m60").querySelector(".confirming")).toBeNull();
+  expect(row(els, "m60").querySelector(".msg-forget")).not.toBeNull();
+  expect(d.posts).toEqual([]);
+});
+
+test("an open Forget question goes when the window is shown again: Esc then goes home", async () => {
+  const d = daemon();
+  const { c, els, keys } = await inHistory(d);
+  press(row(els, "m60"), ".msg-forget");
+  later(); // past the confirm guard: a question still open would be armed now
+  c.onShown(); // the window was hidden with the question open, and comes back
+  expect(els.history.querySelector(".confirming")).toBeNull();
+  expect(row(els, "m60").querySelector(".msg-forget")).not.toBeNull();
+  await settle();
+  esc(keys);
+  expect(c.view()).toBe("home");
+  expect(d.posts).toEqual([]);
+});
+
 test("hidden row actions are not clickable: pointer-events none until the row is hovered, focused or asking", () => {
   const css = readFileSync(join(import.meta.dir, "memory.css"), "utf8");
   const rule = (selector: string): string => css.split("\n").find((l) => l.startsWith(`${selector} {`)) ?? "";

@@ -295,3 +295,23 @@ test("a long forgotten stretch (one row, nothing to scroll) loads older pages on
   expect(feed.messages()).toHaveLength(MAX_FEED_MESSAGES);
   expect(conv.asked.length).toBe(asked + 1); // only the newest page
 });
+
+test("at the cap with a count that is not a multiple of the page: a refresh with nothing new asks for no older page", async () => {
+  const conv = fakeConversation(history(400, NOW).map((m) => ({ ...m, content: "[forgotten]" })));
+  const feed = createConversationFeed({ loadPage: conv.loadPage });
+  const el = laidOut();
+  view = attachFeedView({ scroller: el, feed, now: () => NOW });
+  await view.refresh();
+  for (let i = 0; i < 20; i++) await settle();
+  conv.all.push(...history(2, NOW, "new")); // one new turn: 302 loaded before the trim
+  await view.refresh();
+  for (let i = 0; i < 20; i++) await settle();
+  for (let n = 0; n < 3; n++) {
+    const asked = conv.asked.length;
+    await view.refresh();
+    for (let i = 0; i < 20; i++) await settle();
+    expect(conv.asked.slice(asked)).toEqual([undefined]); // only the newest page, every time
+    expect(feed.messages().length).toBeLessThanOrEqual(MAX_FEED_MESSAGES);
+  }
+  expect(el.textContent).toContain("new 1");
+});

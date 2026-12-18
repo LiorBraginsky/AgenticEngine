@@ -4,7 +4,7 @@ import { REDACTION_MARKER } from "./schema.js";
 import type { MemoryScanner } from "./scanner/memory-scanner.js";
 import { normalizeFactText } from "./normalize-fact-text.js";
 import { memDebug } from "./debug-log.js";
-import { eventsOfTurn, type TurnSlot } from "./turn-actions.js";
+import { turnEvents, type TurnSlot } from "./turn-actions.js";
 
 export { REDACTION_MARKER };
 
@@ -66,10 +66,16 @@ export class WriteGate {
    * forgotten loses its words in its thread's mirror; a thread that fails is tried at the next start.
    */
   private repairMirrors(): void {
-    const threads = this.store
-      .rawDb()
-      .query("SELECT DISTINCT m.thread_id AS thread_id FROM messages m JOIN mutations x ON x.target_message_id = m.id AND x.kind = 'tombstone'")
-      .all() as { thread_id: string }[];
+    let threads: { thread_id: string }[];
+    try {
+      threads = this.store
+        .rawDb()
+        .query("SELECT DISTINCT m.thread_id AS thread_id FROM messages m JOIN mutations x ON x.target_message_id = m.id AND x.kind = 'tombstone'")
+        .all() as { thread_id: string }[];
+    } catch (err) {
+      console.error("[memory] mirror repair skipped:", err); // a repair never stops the daemon start
+      return;
+    }
     for (const { thread_id } of threads) {
       try {
         this.redactForgottenInMirror(thread_id);
@@ -224,7 +230,7 @@ export class WriteGate {
   /**
    * The user's "forget this message": erases one message (user or Engine) as forgetThread erases
    * each of its messages, and scrubs the fact text of the memory actions of its turn from the
-   * audit trail (eventsOfTurn, the rule auditActionsByReply uses). Facts are not touched
+   * audit trail (turnEvents, the rule auditActionsByReply uses). Facts are not touched
    * (Ruling 2). Already forgotten → { erased: 0 }, and the scrubs run again.
    */
   forgetMessage(messageId: string, ctx: WriteContext): ForgetMessagesResult {
@@ -262,11 +268,13 @@ export class WriteGate {
       .query("SELECT id, created_at FROM memory_action_events WHERE thread_id = ? ORDER BY created_at, rowid")
       .all(threadId) as { id: string; created_at: number }[];
     const scrub = db.query("UPDATE memory_action_events SET fact_text = ? WHERE id = ?");
+    const indexOf = new Map(msgs.map((m, i) => [m.id, i]));
+    const eventsOf = turnEvents(msgs, events); // each event's slot once per thread
     const done = new Set<string>();
     for (const messageId of messageIds) {
-      const index = msgs.findIndex((m) => m.id === messageId);
-      if (index < 0) continue;
-      for (const ev of eventsOfTurn(msgs, index, events)) {
+      const index = indexOf.get(messageId);
+      if (index === undefined) continue;
+      for (const ev of eventsOf(index)) {
         if (done.has(ev.id)) continue;
         done.add(ev.id);
         scrub.run(REDACTION_MARKER, ev.id);

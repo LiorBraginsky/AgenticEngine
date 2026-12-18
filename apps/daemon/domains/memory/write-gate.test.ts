@@ -1,6 +1,6 @@
 import { test, expect, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, statSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { MemoryStore } from "./store.js";
 import { WriteGate, REDACTION_MARKER } from "./write-gate.js";
@@ -961,5 +961,77 @@ test("forgetRange: a forget line failing to append in one thread skips no mirror
   expect(mirror(a)).not.toContain("alpha words");
   expect(mirror(b)).not.toContain("bravo words");
   expect(mirror(b)).toContain('"event":"forget"');
+  store.close();
+});
+
+test("forgetRange: each message row of a thread is read a bounded number of times, not once per erased message × event", () => {
+  const { store, gate } = fresh();
+  const t = store.createThread();
+  const TURNS = 60;
+  for (let n = 0; n < TURNS; n++) {
+    const at = 1000 + n * 10;
+    const pair = gate.appendTurn(t, [{ role: "user", content: `q${n}` }, { role: "assistant", content: `a${n}` }], `s${n}`, CTX);
+    for (const id of pair) store.rawDb().query("UPDATE messages SET created_at = ? WHERE id = ?").run(at, id);
+    store.recordMemoryActionEvent({ thread_id: t, action: "remember", outcome: "applied", fact_text: `fact ${n}`, actor: "agent" });
+    store.rawDb().query("UPDATE memory_action_events SET created_at = ? WHERE fact_text = ?").run(at - 5, `fact ${n}`);
+  }
+  // Count every read of a row of the thread's ordered message list (the turn slots).
+  let reads = 0;
+  const countRows = (rows: unknown[]): unknown[] =>
+    new Proxy(rows, {
+      get(target, prop, receiver) {
+        if (typeof prop === "string" && /^\d+$/.test(prop)) reads++;
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+  const real = store.rawDb();
+  const counted = new Proxy(real, {
+    get(target, prop) {
+      if (prop === "query") {
+        return (sql: string) => {
+          const st = target.query(sql);
+          if (!sql.includes("ORDER BY turn_index")) return st;
+          return { all: (...args: Parameters<typeof st.all>) => countRows(st.all(...args)) };
+        };
+      }
+      const v = Reflect.get(target, prop) as unknown;
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+    },
+  });
+  const spy = spyOn(store, "rawDb").mockImplementation(() => counted);
+  expect(gate.forgetRange(0, 10_000, CTX)).toEqual({ ok: true, erased: TURNS * 2 });
+  spy.mockRestore();
+  const facts = store.rawDb().query("SELECT fact_text FROM memory_action_events").all() as { fact_text: string }[];
+  expect(facts.every((e) => e.fact_text === REDACTION_MARKER)).toBe(true);
+  expect(reads).toBeGreaterThan(0);
+  expect(reads).toBeLessThanOrEqual(10 * TURNS * 2); // a few passes over the thread, not erased × events × messages
+  store.close();
+});
+
+test("daemon start: a mirror that already holds no forgotten words is not rewritten", () => {
+  const { store, gate, dir, t, ids } = threeTurns();
+  gate.forgetMessage(ids[0]!, CTX);
+  store.close();
+  const mirrorPath = join(dir, "threads", `${t}.jsonl`);
+  const before = readFileSync(mirrorPath, "utf8");
+  utimesSync(mirrorPath, 1_000, 1_000); // a rewrite would move the mtime to now
+  const reopened = new MemoryStore({ dataDir: dir });
+  new WriteGate(reopened, new RuleBasedScanner());
+  expect(statSync(mirrorPath).mtimeMs).toBe(1_000_000);
+  expect(readFileSync(mirrorPath, "utf8")).toBe(before);
+  reopened.close();
+});
+
+test("daemon start: a database error in the mirror repair is logged and does not stop the start", () => {
+  const { store, gate, ids } = threeTurns();
+  gate.forgetMessage(ids[0]!, CTX);
+  const db = spyOn(store, "rawDb").mockImplementationOnce(() => { throw new Error("database is locked"); });
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  expect(() => new WriteGate(store, new RuleBasedScanner())).not.toThrow();
+  expect(log).toHaveBeenCalledTimes(1);
+  expect(String(log.mock.calls[0]?.[0])).toContain("mirror repair");
+  expect(JSON.stringify(log.mock.calls)).not.toContain("turn 1");
+  log.mockRestore();
+  db.mockRestore();
   store.close();
 });

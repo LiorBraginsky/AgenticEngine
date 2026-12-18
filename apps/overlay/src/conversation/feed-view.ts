@@ -127,6 +127,8 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
   // scrollTop on a redraw fires scroll events too, which must not loop).
   let leftTop = false;
   let disposed = false;
+  // Messages the last older load added: one page. Fill stops where one more would pass the cap.
+  let lastPage = 0;
   const canDraw = opts.canDraw ?? ((): boolean => true);
 
   const atBottom = (): boolean => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= BOTTOM_SLACK_PX;
@@ -193,9 +195,10 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
   /**
    * Too few rows to scroll: there is no top to reach, so load older now. Never past the cap: a long
    * forgotten stretch is one row, so the rows may never fill the view (collapsed messages count).
+   * It stops where one more page would pass the cap, so it never reloads a page trim() dropped.
    */
   function fill(): void {
-    if (feed.messages().length >= maxMessages) return;
+    if (feed.messages().length + lastPage > maxMessages || feed.messages().length >= maxMessages) return;
     if (!olderFailed && scroller.clientHeight > 0 && scroller.scrollHeight <= scroller.clientHeight && feed.hasOlder()) void older(false);
   }
 
@@ -205,8 +208,10 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
     olderFailed = false;
     loadingOlder = true;
     render("prepend");
+    const before = feed.messages().length;
     try {
       const r = await feed.loadOlder();
+      if (r.kind === "ok") lastPage = Math.max(0, feed.messages().length - before);
       olderFailed = r.kind !== "ok";
     } catch {
       olderFailed = true;

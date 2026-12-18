@@ -10,7 +10,7 @@ import {
   SentenceStream,
   speakableSentences,
   speakableText,
-  MAX_SPOKEN_CHARS,
+  MAX_SPOKEN_PIECE_CHARS,
   memoryWriteRound,
 } from "./text.js";
 
@@ -23,18 +23,20 @@ describe("speakable text", () => {
     expect(t).toContain("item docs see");
   });
 
-  test("keeps at most three sentences", () => {
-    expect(speakableSentences("One. Two! Three? Four. Five.")).toEqual(["One.", "Two!", "Three?"]);
+  test("speaks the whole reply, however many sentences it has", () => {
+    expect(speakableSentences("One. Two! Three? Four. Five.")).toEqual(["One.", "Two!", "Three?", "Four.", "Five."]);
+    const s = "a".repeat(250) + ".";
+    expect(speakableSentences(`${s} ${s}`)).toEqual([s, s]);
   });
 
-  test("keeps at most ~400 characters, cutting a too-long first sentence at a word", () => {
-    const long = Array.from({ length: 120 }, () => "word").join(" ") + ".";
+  test("a very long sentence is spoken in pieces split at spaces, every word kept", () => {
+    const long = Array.from({ length: 120 }, (_, i) => `w${i}`).join(" ") + ".";
     const out = speakableSentences(long);
-    expect(out).toHaveLength(1);
-    expect(out[0]!.length).toBeLessThanOrEqual(MAX_SPOKEN_CHARS + 1);
-    expect(out[0]!.endsWith("word…")).toBe(true);
-    const s = "a".repeat(250) + ".";
-    expect(speakableSentences(`${s} ${s}`)).toEqual([s]);
+    expect(out.length).toBeGreaterThan(1);
+    for (const piece of out) expect(piece.length).toBeLessThanOrEqual(MAX_SPOKEN_PIECE_CHARS);
+    expect(out.join(" ")).toBe(long);
+    const noSpaces = "x".repeat(900);
+    expect(speakableSentences(noSpaces)).toEqual(["x".repeat(400), "x".repeat(400), "x".repeat(100)]);
   });
 });
 
@@ -113,12 +115,12 @@ describe("SentenceStream (speak while the reply streams)", () => {
     expect(memoryWriteRound([])).toBe(false);
   });
 
-  test("the budget (3 sentences) holds across rounds", () => {
+  test("every sentence of every round is spoken: no budget", () => {
     const s = new SentenceStream();
     expect(s.push("One. Two. ")).toEqual(["One."]);
     expect(s.endRound()).toEqual(["Two."]);
-    expect(s.push("Three. Four. ")).toEqual(["Three."]);
-    expect(s.full).toBe(true);
+    expect(s.push("Three. Four. Five. ")).toEqual(["Three.", "Four."]);
+    expect(s.endRound()).toEqual(["Five."]);
   });
 });
 

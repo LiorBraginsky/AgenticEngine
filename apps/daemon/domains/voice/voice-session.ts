@@ -19,7 +19,7 @@ import {
 } from "@agentic/voice-wire";
 import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
 import type { TraceSink } from "@agentic/kernel";
-import { activityLabel, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
+import { activityLabel, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSaid, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { TurnGate } from "./continuation.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
@@ -567,11 +567,7 @@ export class VoiceSession {
         return;
       }
     }
-    const room = MAX_SPOKEN_SENTENCES - job.said.length;
-    // Compare letters and digits only: the stream and the final text can differ in markup.
-    const said = new Set(job.said.map(speechKey));
-    const rest = speakableSentences(text).filter((s) => !said.has(speechKey(s)));
-    this.enqueue(job, rest.slice(0, Math.max(0, room)));
+    this.enqueue(job, notYetSaid(job.said, speakableSentences(text)));
     job.ended = true;
     job.wake?.();
   }
@@ -744,6 +740,3 @@ function heard(job: SpeechJob, at: number | undefined): void {
 }
 
 /** A sentence's identity for dedupe: lower-case letters and digits, nothing else. */
-function speechKey(s: string): string {
-  return s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-}

@@ -1,0 +1,67 @@
+import { describe, expect, it } from "bun:test";
+import { Motion } from "./motion.js";
+import { ACTIVITIES, MOODS } from "./types.js";
+
+const DT = 1 / 60;
+const run = (m: Motion, seconds: number): void => {
+  for (let t = 0; t < seconds; t += DT) m.step(DT);
+};
+
+describe("Motion", () => {
+  it("stays finite and inside the canvas for every activity x mood at full voice", () => {
+    for (const state of ACTIVITIES) for (const mood of MOODS) {
+      const m = new Motion(state);
+      m.setMood(mood, 1);
+      m.setLevel(1);
+      for (let i = 0; i < 240; i++) {
+        const f = m.step(DT);
+        for (const v of Object.values(f).flat()) if (typeof v === "number") expect(Number.isFinite(v)).toBe(true);
+        expect(f.scale * (1 + f.stretch) + Math.abs(f.y)).toBeLessThan(1.5);
+      }
+    }
+  });
+
+  it("never jumps when interrupted mid-transition", () => {
+    const m = new Motion("idle");
+    m.setMood("calm", 1);
+    let prev = [...m.step(DT).a, m.frame.scale];
+    for (let i = 0; i < 400; i++) {
+      if (i % 7 === 0) m.setState(ACTIVITIES[(i / 7) % ACTIVITIES.length]!);
+      if (i % 11 === 0) m.setMood(MOODS[(i / 11) % MOODS.length]!, 1);
+      const f = m.step(DT);
+      const now = [...f.a, f.scale];
+      now.forEach((v, k) => expect(Math.abs(v - prev[k]!)).toBeLessThan(0.2));
+      prev = now;
+    }
+  });
+
+  it("settles an activity in about 300 ms and a mood more slowly", () => {
+    const m = new Motion("idle");
+    m.setState("speaking");
+    m.setMood("focused", 1);
+    run(m, 0.3);
+    expect(m.frame.energy).toBeGreaterThan(0.28 + 0.47 * 0.88);
+    expect(m.frame.focus).toBeLessThan(0.75);
+    run(m, 0.5);
+    expect(m.frame.focus).toBeGreaterThan(0.93);
+  });
+
+  it("treats zero intensity as neutral and survives bad levels", () => {
+    const a = new Motion("idle");
+    const b = new Motion("idle");
+    b.setMood("grumpy", 0);
+    b.setLevel(Number.NaN);
+    run(a, 1);
+    run(b, 1);
+    expect(b.frame.sharp).toBe(0);
+    expect(b.frame.a).toEqual(a.frame.a);
+  });
+
+  it("is calm only when idle and quiet", () => {
+    const m = new Motion("idle");
+    run(m, 1);
+    expect(m.calm).toBe(true);
+    m.setLevel(0.5);
+    expect(m.calm).toBe(false);
+  });
+});

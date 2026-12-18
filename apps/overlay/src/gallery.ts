@@ -4,6 +4,7 @@
  *   ?view=panel&look=orb|voice-only&text=…&ask=1&answer=0&keys=ArrowDown,cmdk&theme=light|dark
  *   ?view=pill&look=…&state=listening|hearing|thinking|speaking|loading|muted|error&detail=…&theme=light|dark
  *   ?view=ds&theme=light|dark|system   (redesign v1 tokens + base components)
+ *   ?view=avatar&state=…&mood=…&level=0..1&sizes=140,76,32,22&theme=light|dark   (presence/avatar/gallery.ts)
  *   ?view=widget&theme=light|dark|system&state=thinking|working|listening|speaking|attention|answer|conversation|app|approval|error|cards|onboarding-0..4 (languages step: &langs=uk,ru adds rows, &dl=none|mixed|done sets the download states, &change=stt|en|… opens a picker)
  *     (cards = answer, approval, app and error stacked, as board R-WGT; onboarding also takes &usage=keyboard|voice|both)
  */
@@ -23,6 +24,7 @@ import type { CaptionEvent } from "./voice/captions.js";
 import { createPillView, WAVE_BARS } from "./voice/pill-view.js";
 import type { VoiceIndicatorState } from "./voice/voice-controller.js";
 import { mountDsGallery } from "./ui/ds-gallery.js";
+import { mountAvatarGallery } from "./presence/avatar/gallery.js";
 import { applyTheme } from "./ui/ds.js";
 import { isDarkTheme } from "./widgets/card-chrome.js";
 import { ShowAppArgs, type AppPayload } from "@agentic/protocol";
@@ -71,6 +73,8 @@ const PILL_STATES: readonly VoiceIndicatorState[] = ["loading", "listening", "he
 
 if (params.get("view") === "ds") {
   mountDsGallery(root, theme);
+} else if (params.get("view") === "avatar") {
+  mountAvatarGallery(root, params);
 } else if (params.get("view") === "pill") {
   // The quick-voice pill as the main window shows it (380×106, quick-voice.ts PILL_*), with the
   // captions a real conversation would give in that state. &theme=light|dark, &frames=0..1 level.

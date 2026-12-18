@@ -67,7 +67,9 @@ beforeAll(async () => {
     const ctx = { actor: "user", authored_by: "human" } as const;
     const plain = store.insertFact(fact("likes tea"), "v-test");
     expiredId = store.insertFact(fact("in Lisbon this week", { expiry: 1 }), "v-test");
-    const local = store.insertFact(fact("drafting a letter", { scope: "thread-local", provenance: `thread:${other}`, confidence: 0.4 }), "v-test");
+    const local = store.insertFact(fact("drafting a letter", { provenance: `thread:${other}`, confidence: 0.4 }), "v-test");
+    // A legacy row: code can no longer write this scope, a disk may still hold it.
+    store.rawDb().query("UPDATE distilled_facts SET scope = 'thread-local' WHERE id = ?").run(local);
     editedId = store.insertFact(fact("works at night"), "v-test");
     forgottenId = store.insertFact(fact("a fact to forget"), "v-test");
     const human = store.insertFact(fact("name is Sam", { authored_by: "human", confidence: 1 }), "v-test");

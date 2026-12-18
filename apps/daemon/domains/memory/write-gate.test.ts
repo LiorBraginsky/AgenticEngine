@@ -9,6 +9,8 @@ import { seedForgottenHusk } from "./forgotten-husk.fixture.js";
 import { normalizeFactText } from "./normalize-fact-text.js";
 import { encodeVector } from "./embedding/vector-codec.js";
 import { SmartDistillerProvider } from "./providers/smart-distiller-provider.js";
+import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
+import { ThreadLifecycle } from "./thread-lifecycle.js";
 import { fakeAnthropicOpts, type FakeAnthropicClient } from "../models/testing/fake-anthropic-fetch.js";
 
 function fresh() {
@@ -851,5 +853,131 @@ test("daemon start: a database error in the mirror repair is logged and does not
   expect(JSON.stringify(log.mock.calls)).not.toContain("turn 1");
   log.mockRestore();
   db.mockRestore();
+  store.close();
+});
+
+// ── forget one message / one day: all-or-nothing, machine refusal, facts untouched ──
+
+/** threeTurns plus what the erase transaction touches: a correction of turn 1's question and an
+ *  embedding for every message (the FTS rows come with appendTurn). */
+function eraseFixture() {
+  const f = threeTurns();
+  f.gate.edit(f.ids[0]!, "corrected turn 1 question", CTX, "quoting turn 1 question");
+  f.ids.forEach((id, i) => expect(f.store.upsertMessageEmbedding(id, EMBED_MODEL, EMBED_DIMS, fixtureVec(i))).toBe("written"));
+  const db = f.store.rawDb();
+  const q = (sql: string): string => JSON.stringify(db.query(sql).all());
+  const snapshot = () => ({
+    messages: q("SELECT id, content FROM messages ORDER BY rowid"),
+    fts: q("SELECT message_id, content FROM message_fts ORDER BY message_id"),
+    embeddings: q("SELECT message_id, model_id, dims, hex(vector) AS v FROM message_embeddings ORDER BY message_id"),
+    mutations: q("SELECT id, target_message_id, kind, reason, replacement_content FROM mutations ORDER BY id"),
+    audit: q("SELECT id, fact_text FROM memory_action_events ORDER BY id"),
+    mirror: readFileSync(join(f.dir, "threads", `${f.t}.jsonl`), "utf8"),
+  });
+  const before = snapshot();
+  // Not vacuous: every surface the erase scrubs holds the words before it.
+  for (const surface of [before.messages, before.fts, before.mutations, before.mirror]) expect(surface).toContain("turn 1 question");
+  expect(JSON.parse(before.embeddings)).toHaveLength(6);
+  expect(before.audit).toContain("fact of turn 1");
+  return { ...f, snapshot, before };
+}
+
+/** A fault raised by SQLite itself at the audit-trail scrub, the last write of the erase transaction. */
+function failAuditScrub(store: MemoryStore): () => void {
+  store.rawDb().run("CREATE TEMP TRIGGER fault_audit_scrub BEFORE UPDATE OF fact_text ON memory_action_events BEGIN SELECT RAISE(ABORT, 'injected audit fault'); END");
+  return () => store.rawDb().run("DROP TRIGGER fault_audit_scrub");
+}
+
+test("forgetMessage is all-or-nothing: a fault after the search rows are deleted leaves every surface unchanged", () => {
+  const { store, gate, ids, snapshot, before } = eraseFixture();
+  const real = store.deleteMessageDerived.bind(store);
+  const spy = spyOn(store, "deleteMessageDerived").mockImplementation((id: string) => {
+    real(id); // the FTS and embedding rows are gone inside the transaction…
+    throw new Error("injected mid-tx fault"); // …then it fails before the audit scrub
+  });
+  expect(() => gate.forgetMessage(ids[0]!, CTX)).toThrow("injected mid-tx fault");
+  spy.mockRestore();
+  expect(snapshot()).toEqual(before);
+  expect(gate.forgetMessage(ids[0]!, CTX)).toEqual({ ok: true, erased: 1 }); // nothing half-done blocks the retry
+  store.close();
+});
+
+test("forgetMessage is all-or-nothing: a fault at the audit scrub leaves every surface unchanged", () => {
+  const { store, gate, ids, snapshot, before } = eraseFixture();
+  const restore = failAuditScrub(store);
+  expect(() => gate.forgetMessage(ids[0]!, CTX)).toThrow("injected audit fault");
+  restore();
+  expect(snapshot()).toEqual(before);
+  expect(gate.forgetMessage(ids[0]!, CTX)).toEqual({ ok: true, erased: 1 });
+  store.close();
+});
+
+test("forgetRange is all-or-nothing: a fault at the day's second message leaves the first one unerased too", () => {
+  const { store, gate, snapshot, before } = eraseFixture();
+  const real = store.deleteMessageDerived.bind(store);
+  let calls = 0;
+  const spy = spyOn(store, "deleteMessageDerived").mockImplementation((id: string) => {
+    calls += 1;
+    if (calls === 2) throw new Error("injected mid-tx fault");
+    real(id);
+  });
+  expect(() => gate.forgetRange(0, 250, CTX)).toThrow("injected mid-tx fault");
+  spy.mockRestore();
+  expect(calls).toBe(2);
+  expect(snapshot()).toEqual(before);
+  expect(gate.forgetRange(0, 250, CTX)).toEqual({ ok: true, erased: 4 });
+  store.close();
+});
+
+test("forgetRange is all-or-nothing: a fault at the audit scrub leaves every surface unchanged", () => {
+  const { store, gate, snapshot, before } = eraseFixture();
+  const restore = failAuditScrub(store);
+  expect(() => gate.forgetRange(0, 250, CTX)).toThrow("injected audit fault");
+  restore();
+  expect(snapshot()).toEqual(before);
+  expect(gate.forgetRange(0, 250, CTX)).toEqual({ ok: true, erased: 4 });
+  store.close();
+});
+
+test("forgetMessage and forgetRange refuse a machine ctx and erase nothing", () => {
+  const { store, gate, ids, snapshot, before } = eraseFixture();
+  expect(gate.forgetMessage(ids[1]!, MCTX)).toEqual({ ok: false, reason: "refused_machine" }); // an Engine message too
+  expect(gate.forgetMessage(ids[0]!, MCTX)).toEqual({ ok: false, reason: "refused_machine" });
+  expect(gate.forgetRange(0, 10_000, MCTX)).toEqual({ ok: false, reason: "refused_machine" });
+  expect(snapshot()).toEqual(before);
+  store.close();
+});
+
+test("a message forget and a day forget leave every fact table unchanged; the facts are still injected into a later turn", async () => {
+  const { store, gate, t, ids } = threeTurns();
+  const fMachine = store.insertFact({ fact: "user's name is Lior", provenance: `thread:${t}`, scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", canonical: "name lior", topics: ["identity"] }, "smart");
+  const fHuman = store.insertFact({ fact: "prefers TypeScript", provenance: `thread:${t}`, scope: "global", expiry: null, confidence: 1, authored_by: "human", canonical: "prefers typescript", topics: ["prefs"] }, "smart");
+  store.upsertFactEmbedding(fMachine, EMBED_MODEL, EMBED_DIMS, fixtureVec(11));
+  store.upsertFactEmbedding(fHuman, EMBED_MODEL, EMBED_DIMS, fixtureVec(22));
+  store.recordForgottenFact({ raw_text: "unrelated forgotten fact", canonical: "unrelated forgotten fact", provenance: "thread:some-other-thread", actor: "agent", authored_by: "machine" });
+  const db = store.rawDb();
+  const q = (sql: string): string => JSON.stringify(db.query(sql).all());
+  const factTables = () => ({
+    facts: q("SELECT * FROM distilled_facts ORDER BY id"),
+    fts: q("SELECT fact_id, canonical, topic FROM fact_fts ORDER BY fact_id"),
+    topics: q("SELECT fact_id, topic FROM fact_topics ORDER BY fact_id, topic"),
+    embeddings: q("SELECT fact_id, model_id, dims, hex(vector) AS v FROM fact_embeddings ORDER BY fact_id"),
+    forgotten: q("SELECT * FROM forgotten_facts ORDER BY id"),
+  });
+  const before = factTables();
+  for (const table of Object.values(before)) expect(JSON.parse(table)).not.toHaveLength(0); // not vacuous
+
+  expect(gate.forgetMessage(ids[0]!, CTX)).toEqual({ ok: true, erased: 1 });
+  expect(factTables()).toEqual(before);
+  expect(gate.forgetRange(150, 250, CTX)).toEqual({ ok: true, erased: 2 });
+  expect(factTables()).toEqual(before);
+
+  const lifecycle = new ThreadLifecycle(store, gate, new DumbTailProvider());
+  const later = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "what do you know?" });
+  expect(later.threadId).toBe(t);
+  expect(later.injectedFactIds.sort()).toEqual([fMachine, fHuman].sort());
+  const injected = later.priorMessages.map((m) => m.content).join("\n");
+  expect(injected).toContain("prefers TypeScript");
+  expect(injected).toContain("user's name is Lior");
   store.close();
 });

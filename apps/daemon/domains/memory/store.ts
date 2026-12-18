@@ -239,7 +239,7 @@ export class MemoryStore {
    * Absent ⇒ the daemon mints a fresh UUID (MF-01 degenerate path, unchanged).
    * This is still the ONE thread-write path — no second INSERT.
    * The caller (ThreadLifecycle) is responsible for the UUID-shape + uniqueness
-   * check (isUuidShaped + !threadExists) BEFORE adopting; this method trusts it.
+   * check (isUuidShaped + no readThreadMeta row) BEFORE adopting; this method trusts it.
    */
   createThread(title?: string, adoptId?: string): string {
     const id = adoptId ?? crypto.randomUUID();
@@ -251,11 +251,6 @@ export class MemoryStore {
       .run(id, now, now, title ?? null);
     this.mirror(id, { event: "thread_created", thread_id: id, created_at: now });
     return id;
-  }
-
-  threadExists(threadId: string): boolean {
-    const row = this.db.query("SELECT 1 FROM threads WHERE thread_id = ?").get(threadId);
-    return row !== null;
   }
 
   appendMessages(threadId: string, messages: SessionMessage[], sessionId: string): string[] {

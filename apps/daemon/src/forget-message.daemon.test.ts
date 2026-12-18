@@ -215,7 +215,7 @@ test("forget one message: its text is gone from the row, correction, FTS, embedd
   expect(messages.find((m) => m.id === ids.m2)?.content).toBe("kiwi beta reply");
   expect(contentOf(ids.m3)).toBe("kiwi gamma next day");
   expect(contentOf(ids.m4)).toBe("kiwi delta other thread");
-  // Facts are source-independent (ADR-0012 rider Ruling 2), as with a whole-thread forget.
+  // Facts are source-independent (ADR-0012 rider Ruling 2): a message forget leaves them.
   expect(read<{ id: string }>("SELECT id FROM distilled_facts ORDER BY fact").map((f) => f.id)).toEqual([ids.fact, ids.humanFact]);
 
   // Again: idempotent, nothing more erased.

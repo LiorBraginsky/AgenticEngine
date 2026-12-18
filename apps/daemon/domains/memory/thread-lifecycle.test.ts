@@ -235,7 +235,7 @@ test("§3.3a: session_start with a status='forgotten' id mints a FRESH thread; t
   // Re-summon with the erased id → must NOT adopt the husk; must mint a fresh distinct id
   const again = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "again", thread_id: t.threadId });
   expect(again.threadId).not.toBe(t.threadId);            // RED on current code: it adopts the husk (===)
-  expect(store.threadExists(again.threadId)).toBe(true);  // a genuinely new thread exists
+  expect(store.readThreadMeta(again.threadId)?.status).toBe("active");  // a genuinely new thread exists
   // Husk unchanged (status still forgotten, no new messages appended to it)
   expect(JSON.stringify(db.query("SELECT status, title, last_active_at FROM threads WHERE thread_id=?").get(t.threadId))).toBe(huskBefore);
   expect((db.query("SELECT COUNT(*) AS n FROM messages WHERE thread_id=? AND content!=?").get(t.threadId, REDACTION_MARKER) as { n: number }).n).toBe(0);
@@ -252,7 +252,7 @@ function setLastActive(store: MemoryStore, threadId: string, at: number): void {
 test("no thread_id and no thread yet: exactly one thread is made, and the next no-id turn continues it", async () => {
   const { store, lifecycle } = fresh();
   const t1 = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "hi" });
-  expect(store.threadExists(t1.threadId)).toBe(true);
+  expect(store.readThreadMeta(t1.threadId)?.status).toBe("active");
   lifecycle.bindSession("s1", t1.threadId, 0);
   lifecycle.endTurn(t1.threadId, "s1", [{ role: "user", content: "hi" }, { role: "assistant", content: "hello" }]);
   const t2 = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "again" });
@@ -320,7 +320,7 @@ test("no thread_id when every thread is forgotten makes a fresh thread (never re
   seedForgottenHusk(store, erased);
   const t = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "next" });
   expect(t.threadId).not.toBe(erased);
-  expect(store.threadExists(t.threadId)).toBe(true);
+  expect(store.readThreadMeta(t.threadId)?.status).toBe("active");
   expect(t.priorMessages).toEqual([]);
   store.close();
 });

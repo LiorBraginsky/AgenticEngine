@@ -13,6 +13,15 @@
  */
 
 const RELEASE_LABEL = "Release the reference? (the agent forgets this — your conversation stays)";
+const FORGET_LABEL = "Forget fact";
+
+/** Close an armed (not yet confirmed) Forget unsent: it reads "Forget fact" again. */
+export function disarmForget(btn: HTMLButtonElement): void {
+  if (btn.disabled) return;
+  delete btn.dataset.armed;
+  btn.classList.remove("armed");
+  btn.textContent = FORGET_LABEL;
+}
 
 /** Two-step forget button. First click arms (danger style + release-the-reference copy); the
  *  second click disables the button and calls onConfirm(). Returns the button element. */
@@ -20,7 +29,7 @@ export function buildForgetControl(onConfirm: () => void): HTMLButtonElement {
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "act-btn act-forget";
-  btn.textContent = "Forget fact";
+  btn.textContent = FORGET_LABEL;
   btn.addEventListener("click", () => {
     if (btn.dataset.armed !== "1") {
       btn.dataset.armed = "1";

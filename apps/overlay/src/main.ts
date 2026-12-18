@@ -56,6 +56,7 @@ import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_
 import { ProactiveAction, type OutboxItem } from "./proactive/api.js";
 import { createRitualsApi } from "./rituals/api.js";
 import { createRitualsPanel } from "./rituals/panel.js";
+import { createPaletteMemory } from "./palette/memory-view.js";
 import { DAEMON_HTTP_BASE } from "./daemon-auth.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
@@ -127,6 +128,9 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   // Undo of a remember under a reply: the fact-forget route ("already gone" counts as undone).
   memoryActions: { undo: async (factId) => ["ok", "stale"].includes((await forgetFact(memoryApi, factId)).kind) },
   markers: ritualMarkers(() => ritualsApi.view()),
+  // Memory opens inside the palette (palette/memory-view.ts), no window of its own.
+  // Its keys go through hostKey first, as the field's do (voice's Esc, the auto-close cancel).
+  memory: (exit) => createPaletteMemory({ api: memoryApi, exit, hostKey: (e) => hostKey(e), markers: ritualMarkers(() => ritualsApi.view()) }),
   onAsk: (text) => void submitText(text),
   onCommand: (id) => {
     switch (id) {
@@ -136,7 +140,6 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
         break;
       }
       case "settings": invoke("open_window", { label: "settings" }).catch(() => {/* ignore */}); break;
-      case "memory": invoke("open_window", { label: "memory" }).catch(() => {/* ignore */}); break;
       case "hide": hidePanel().catch(() => {/* ignore */}); break;
     }
   },
@@ -219,6 +222,7 @@ function markPaletteHidden(): void {
   paletteVisible = false;
   hiddenAt = Date.now();
   cornerOrb.hide();
+  palette.hidden(); // Memory's poll stops until the palette is shown again
 }
 // The global hotkey hides the window from Rust (a toggle); it tells us so routing stays right.
 void listen("panel-hidden", () => {
@@ -536,7 +540,8 @@ function closeAfterReply(): void {
   const myToken = sessionToken;
   closeScheduler.scheduleHide(CLOSE_AFTER_REPLY_MS, () => {
     // A newer turn, or a voice session started meanwhile: leave the window alone.
-    if (myToken !== sessionToken || voiceRef.current?.active === true) return;
+    // Nor under an open Forget question in Memory.
+    if (myToken !== sessionToken || voiceRef.current?.active === true || palette.asking()) return;
     hidePanel().catch(() => {/* ignore */});
     // A proactive card that took the widget meanwhile is not this turn's answer: it stays.
     if (proactiveShown === undefined) hideWidgetWindow().catch(() => {/* ignore */});
@@ -549,17 +554,21 @@ let sessionToken = 0; // monotonic; incremented per submit
 // Keyboard: the palette owns the keys (↑↓ ↵ ⇥ ⌘K Esc ⌘,); Enter/Tab on a
 // question calls submitText via palette.onAsk.
 // ---------------------------------------------------------------------------
-input.addEventListener("keydown", (e: KeyboardEvent) => {
-  // Enter that confirms an IME composition (e.g. accents, CJK) is not a submit.
-  if (e.isComposing) return;
+/** Before the palette's own keys, in the field and in Memory (memory-view.ts); true when used. */
+function hostKey(e: KeyboardEvent): boolean {
   // voice: Escape ends a voice session first; the next Escape steps back as usual.
   if (e.key === "Escape" && voiceRef.current?.active === true) {
     voiceRef.current.stop();
     e.preventDefault();
-    return;
+    return true;
   }
   closeScheduler.cancelPending(); // the user is typing again: do not hide the window under them
-  if (palette.handleKey(e)) e.preventDefault();
+  return false;
+}
+input.addEventListener("keydown", (e: KeyboardEvent) => {
+  // Enter that confirms an IME composition (e.g. accents, CJK) is not a submit.
+  if (e.isComposing) return;
+  if (!hostKey(e) && palette.handleKey(e)) e.preventDefault();
 });
 // A click anywhere in the palette counts like a key: the user is still here.
 document.addEventListener("pointerdown", () => closeScheduler.cancelPending());

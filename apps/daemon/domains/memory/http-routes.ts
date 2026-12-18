@@ -37,6 +37,7 @@ import { CONVERSATION_DEFAULT_LIMIT, ConversationQuery, ForgetRequest } from "@a
 import { decodeCursor, readConversationPage } from "./conversation-feed.js";
 import type { Hatch } from "./hatch.js";
 import type { MemoryStore } from "./store.js";
+import type { RememberedFact } from "./memory-provider.js";
 import type { WriteContext } from "./write-gate.js";
 import { CALLER_GUARDED_HOST, createSurfaceRouter, type HttpSurfaceBinding, type TokenVerifier } from "@agentic/kernel";
 
@@ -48,6 +49,10 @@ export interface MemoryHttpDeps {
   store: MemoryStore;
   /** Added by T2.1b. Used by T2.1c write routes for bearer-token gating. */
   tokenStore: TokenVerifier;
+  /** The ids of the remembered facts a stored reply drew on (RAM, ThreadLifecycle); none when left out. */
+  recalledFacts?: (messageId: string) => readonly string[] | undefined;
+  /** The facts a stored reply's own remember calls made (RAM, ThreadLifecycle); none when left out. */
+  rememberedFacts?: (messageId: string) => readonly RememberedFact[] | undefined;
 }
 
 /**
@@ -117,7 +122,7 @@ function handleConversation(url: URL, deps: MemoryHttpDeps): Response {
   }
   const before = q.data.before === undefined ? undefined : decodeCursor(q.data.before);
   if (q.data.before !== undefined && before === undefined) return Response.json({ error: "bad_cursor" }, { status: 400 });
-  return Response.json(readConversationPage(deps.store, q.data.limit ?? CONVERSATION_DEFAULT_LIMIT, before));
+  return Response.json(readConversationPage(deps.store, q.data.limit ?? CONVERSATION_DEFAULT_LIMIT, before, { recalled: deps.recalledFacts, remembered: deps.rememberedFacts }));
 }
 
 // ─── Write route helpers ──────────────────────────────────────────────────────

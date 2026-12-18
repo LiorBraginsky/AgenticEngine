@@ -117,6 +117,8 @@ body { overflow: hidden; }
 }
 .fact-row { padding: 10px 12px; }
 .fact-row + .fact-row { border-top: 0.5px solid var(--ds-line); }
+/* The fact opened from a reply's memory line in History. */
+.fact-row.fact-opened { background: var(--ds-sel); border-radius: var(--ds-radius-ctl); outline: none; }
 .fact-text { font: 400 14px/1.45 var(--ds-font); color: var(--ds-text); overflow-wrap: anywhere; }
 .human-badge {
   margin-left: 6px; padding: 1px 6px; border-radius: var(--ds-radius-ctl);

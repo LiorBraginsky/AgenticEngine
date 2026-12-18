@@ -70,6 +70,8 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   let historyCovered = true;
   // The Forget question open on one History row (by its key), if any.
   let confirming: (Confirming & { key: string }) | undefined;
+  // A fact opened from a History reply's memory line: Facts shows it once loaded.
+  let pendingFact: string | undefined;
 
   const historyView: FeedView = attachFeedView({
     scroller: els.history,
@@ -91,6 +93,15 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
       },
       onConfirm: (kind) => void forgetFromHistory(m, kind),
     })),
+    memoryActions: {
+      // Undo of a remember: the fact-forget route; "already gone" counts as undone.
+      undo: async (factId) => {
+        const r = await forgetFact(deps.api, factId);
+        if (r.kind === "unauthorized" || r.kind === "unreachable") applyDownState(r.kind);
+        return r.kind === "ok" || r.kind === "stale";
+      },
+      openFact: (factId) => { pendingFact = factId; open("facts"); },
+    },
     ...(deps.now === undefined ? {} : { now: deps.now }),
     ...(deps.markers === undefined ? {} : { markers: deps.markers }),
     ...(deps.locale === undefined ? {} : { locale: deps.locale }),
@@ -189,6 +200,20 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
       onForget: (factId) => void forgetFact(deps.api, factId).then(handleWriteResult),
       onEditFact: (factId, newText) => void editFact(deps.api, factId, newText).then(handleWriteResult),
     });
+    showPendingFact();
+  }
+
+  /** The fact opened from History: marked, in view and focused (a fact that is gone: just Facts). */
+  function showPendingFact(): void {
+    const id = pendingFact;
+    pendingFact = undefined;
+    if (id === undefined) return;
+    const row = [...els.facts.querySelectorAll<HTMLElement>(".fact-row")].find((r) => r.dataset.factId === id);
+    if (row === undefined) return;
+    row.classList.add("fact-opened");
+    row.tabIndex = -1;
+    row.scrollIntoView?.({ block: "center" });
+    row.focus({ preventScroll: true });
   }
 
   /** Map a write result to an honest state — NEVER a fake success. */

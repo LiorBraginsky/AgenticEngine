@@ -25,7 +25,7 @@ import type {
 } from "./provider.js";
 import { renderActionSection, toolOutcome } from "./action-record.js";
 import { composeSystemPrompt } from "./system-prompt.js";
-import { renderMemorySection, splitRemembered, takeMemoryMarks } from "./memory-block.js";
+import { markedOrdinals, renderMemorySection, splitRemembered, takeMemoryMarks } from "./memory-block.js";
 import {
   memDebug,
   MEMORY_ACTIONS_MAX_PER_TURN,
@@ -35,6 +35,7 @@ import {
   type MemoryActionTurnContext,
   previewStr,
 } from "../memory/index.js";
+import { RememberRecord } from "./remember-record.js";
 import { MEMORY_ACTION_TOOLS, buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
 import { complete, type ModelClient, type ModelMessage } from "../models/index.js";
 import {
@@ -406,6 +407,9 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       let replyText = "";
       // The tools this turn ran (name + outcome), kept with the reply for later turns.
       const turnActions: TurnAction[] = [];
+      // The facts this turn's remember calls created or replaced, by the ids the port returned
+      // (never by text): the only source of a remembered line's fact (Undo). RAM only (endTurn).
+      const remembers = new RememberRecord(turnCtx?.ordinalMap ?? new Map());
       let rounds = 0;
       let requestTools = useTools;
 
@@ -527,6 +531,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
                 });
               }
             }
+            remembers.note(tu.name, tu.input, result);
             results.push({ callId: tu.id, name: tu.name, content: serializeToolResult(result) });
           }
           convo.push({ role: "tool", results });
@@ -549,6 +554,12 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
 
       // The "used memory" mark is for the daemon: it never reaches the user or the stored thread.
       const marked = takeMemoryMarks(replyText, facts.length);
+      // The facts the marks name, by the ordinal map of this turn's injected facts (never ids the model wrote).
+      const ordinalMap = state?.memoryActionSlice?.ordinalMap;
+      const recalled = (marked.used ? markedOrdinals(replyText, facts.length) : []).flatMap((n) => {
+        const id = ordinalMap?.get(n);
+        return id === undefined ? [] : [id];
+      });
       replyText = marked.text;
       // review FIX 4: never ship an empty show_text bubble.
       if (!replyText) replyText = EMPTY_REPLY_FALLBACK_TEXT;
@@ -572,7 +583,14 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const nextState: ProviderSessionState = {
         phase: "done",
         session_id,
-        messages: [...messages, { role: "assistant", content: replyText, ...(turnActions.length > 0 ? { actions: turnActions } : {}) }],
+        messages: [...messages, {
+          role: "assistant",
+          content: replyText,
+          ...(turnActions.length > 0 ? { actions: turnActions } : {}),
+          ...(recalled.length > 0 ? { recalled } : {}),
+          ...(remembers.made.length > 0 ? { remembered: remembers.made } : {}),
+          ...(remembers.replaced.length > 0 ? { replaced: remembers.replaced } : {}),
+        }],
       };
       return { ok: true, nextState, outbound: withoutEarlyAck(outbound), finalText: replyText, modelCalls, ...(marked.used ? { usedMemory: true } : {}) };
     },

@@ -357,6 +357,8 @@ html, body {
 .turn-user { font-size: 12.5px; line-height: 1.4; color: var(--ds-text-2); }
 .turn-engine { font-size: 14px; line-height: 1.5; color: var(--ds-text); }
 .turn-past { opacity: 0.55; }
+/* What Engine did with memory in that answer (conversation.ts): one quiet line, right under it. */
+.turn-acts { margin-top: -6px; font-size: 11.5px; line-height: 1.3; color: var(--ds-text-2); }
 
 /* ── Onboarding (redesign v1, board R-ONB; ds primitives from ui/ds.css) ── */
 .onboarding-card {

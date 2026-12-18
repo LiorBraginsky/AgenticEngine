@@ -11,6 +11,7 @@
 import { visibleCommands, type Command, type CommandId } from "./commands.js";
 import { createConversationFeed, type ConversationFeed } from "../conversation/feed.js";
 import { attachFeedView } from "../conversation/feed-view.js";
+import type { ActionLineDeps } from "../conversation/action-line.js";
 import type { FeedMarkers } from "../conversation/feed-markers.js";
 import { icon, keycaps, type IconName } from "../ui/ds.js";
 
@@ -31,6 +32,8 @@ export interface PaletteDeps {
   feed?: ConversationFeed;
   /** Label rows in the chat (where rituals started). */
   markers?: FeedMarkers;
+  /** What the memory-action line under a reply can do (Undo a remember). */
+  memoryActions?: ActionLineDeps;
 }
 
 export interface KeyLike {
@@ -173,7 +176,13 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     announcer.textContent = announceFlip ? text : `${text}\u200b`;
   };
   body.append(list, chat, announcer);
-  const feedView = attachFeedView({ scroller: chat, feed, tail: chatTail, ...(deps.markers ? { markers: deps.markers } : {}) });
+  const feedView = attachFeedView({
+    scroller: chat,
+    feed,
+    tail: chatTail,
+    ...(deps.markers ? { markers: deps.markers } : {}),
+    ...(deps.memoryActions ? { memoryActions: deps.memoryActions } : {}),
+  });
   /** Fill the chat from the daemon: the latest page; drawn only when something changed. */
   const syncFeed = (): void => { void feedView.refresh(); };
   if (deps.rituals) body.appendChild(deps.rituals.element);

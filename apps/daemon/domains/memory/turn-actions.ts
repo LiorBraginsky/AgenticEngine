@@ -9,7 +9,7 @@
  *
  * Pure module: no I/O.
  */
-import type { SessionMessage, TailMeta, TurnAction } from "./memory-provider.js";
+import type { RememberedFact, SessionMessage, TailMeta, TurnAction } from "./memory-provider.js";
 import type { MemoryActionEventRow } from "./store.js";
 
 /** One message of the hydrated tail with where it sits in the store. */
@@ -38,6 +38,65 @@ export class ReplyActionLog {
 
   forThread(threadId: string): ReadonlyMap<string, readonly TurnAction[]> | undefined {
     return this.threads.get(threadId);
+  }
+}
+
+/** Replies kept by each per-reply fact log; the oldest recorded goes first. */
+const MAX_RECALLED_REPLIES = 500;
+
+/** RAM record: reply message id → a list about that reply. Bounded; gone after a restart. */
+class ReplyFactLog<T> {
+  private readonly replies = new Map<string, readonly T[]>();
+
+  protected put(messageId: string, items: readonly T[]): void {
+    if (items.length === 0) return;
+    this.replies.delete(messageId);
+    this.replies.set(messageId, items);
+    while (this.replies.size > MAX_RECALLED_REPLIES) this.replies.delete(this.replies.keys().next().value!);
+  }
+
+  forReply(messageId: string): readonly T[] | undefined {
+    return this.replies.get(messageId);
+  }
+
+  /** Takes every item `gone` matches out of every reply (order and bound kept). */
+  protected dropWhere(gone: (item: T) => boolean): void {
+    for (const [id, items] of this.replies) {
+      const kept = items.filter((i) => !gone(i));
+      if (kept.length === items.length) continue;
+      if (kept.length === 0) this.replies.delete(id);
+      else this.replies.set(id, kept);
+    }
+  }
+}
+
+/**
+ * RAM record: reply message id → the ids of the remembered facts the model marked as used for
+ * it. Bounded; gone after a daemon restart (nothing new is stored).
+ */
+export class RecalledFactLog extends ReplyFactLog<string> {
+  record(messageId: string, factIds: readonly string[]): void {
+    this.put(messageId, [...new Set(factIds)]);
+  }
+}
+
+/**
+ * RAM record: reply message id → the facts that reply's own remember calls created (the port's
+ * fact id and the text asked for), in call order. The only source of a remembered line's fact id
+ * (Undo). A fact a later remember replaced is dropped from every reply for good, so a replace
+ * back to the old text never gives an earlier line its Undo again. Same bound; gone after a
+ * daemon restart (nothing new is stored).
+ */
+export class RememberedFactLog extends ReplyFactLog<RememberedFact> {
+  record(messageId: string, facts: readonly RememberedFact[]): void {
+    this.put(messageId, facts.map((f) => ({ factId: f.factId, text: f.text })));
+  }
+
+  /** A remember replaced these facts: no reply keeps them. */
+  dropReplaced(factIds: readonly string[]): void {
+    if (factIds.length === 0) return;
+    const gone = new Set(factIds);
+    this.dropWhere((f) => gone.has(f.factId));
   }
 }
 
@@ -77,16 +136,16 @@ function isTurn(user: TurnSlot | undefined, reply: TurnSlot | undefined): boolea
 /**
  * Ties each durable memory-action event to the reply of its turn (eventSlot): the first stored
  * message at or after the event is that turn's user message; the reply right after it (same
- * session) gets the action. An event whose turn stored no reply (a failed turn), or that may
+ * session) gets the event. An event whose turn stored no reply (a failed turn), or that may
  * belong to a turn cut off before the tail (`tailComplete` false and the event lands on the
- * first entry), is left out rather than given to the wrong reply.
+ * first entry), is left out rather than given to the wrong reply. Events keep their order.
  */
-export function auditActionsByReply(
+export function eventsByReply<E extends { created_at: number }>(
   entries: readonly TailEntry[],
-  events: readonly MemoryActionEventRow[],
+  events: readonly E[],
   tailComplete: boolean,
-): Map<string, TurnAction[]> {
-  const out = new Map<string, TurnAction[]>();
+): Map<string, E[]> {
+  const out = new Map<string, E[]>();
   const slots = entries.map((e) => ({ role: e.message.role, sessionId: e.sessionId, createdAt: e.createdAt }));
   const slotOf = slotFinder(slots);
   for (const ev of events) {
@@ -95,11 +154,24 @@ export function auditActionsByReply(
     if (!isTurn(slots[at], slots[at + 1])) continue;
     const reply = entries[at + 1]!;
     const list = out.get(reply.id) ?? [];
-    list.push({
+    list.push(ev);
+    out.set(reply.id, list);
+  }
+  return out;
+}
+
+/** eventsByReply, each event as the tool it was (name and outcome only). */
+export function auditActionsByReply(
+  entries: readonly TailEntry[],
+  events: readonly MemoryActionEventRow[],
+  tailComplete: boolean,
+): Map<string, TurnAction[]> {
+  const out = new Map<string, TurnAction[]>();
+  for (const [id, list] of eventsByReply(entries, events, tailComplete)) {
+    out.set(id, list.map((ev) => ({
       tool: ev.action === "forget" ? "memory_forget" : "memory_remember",
       outcome: ev.outcome === "applied" ? "done" : "failed",
-    });
-    out.set(reply.id, list);
+    })));
   }
   return out;
 }

@@ -6,7 +6,8 @@ import type { WriteGate } from "./write-gate.js";
 import type { SessionMessage } from "./memory-provider.js";
 import type { MemoryProvider } from "./memory-provider.js";
 import { memDebug } from "./debug-log.js";
-import { auditActionsByReply, ReplyActionLog, withReplyActions } from "./turn-actions.js";
+import { auditActionsByReply, RecalledFactLog, RememberedFactLog, ReplyActionLog, withReplyActions } from "./turn-actions.js";
+import type { RememberedFact } from "./memory-provider.js";
 
 type SessionStart = Extract<Envelope, { type: "session_start" }>;
 
@@ -58,6 +59,10 @@ export class ThreadLifecycle {
   private readonly sessionHydratedCount = new Map<string, number>();
   /** The tools each reply ran (RAM only), shown to the model on later turns of the thread. */
   private readonly replyActions = new ReplyActionLog();
+  /** The remembered facts each reply drew on (RAM only), shown under the reply in the feed. */
+  private readonly recalled = new RecalledFactLog();
+  /** The facts each reply's own remember calls made (RAM only, same bound): the feed's only source of a remember's fact id. */
+  private readonly remembered = new RememberedFactLog();
   private readonly whenIdleTimeoutMs: number;
 
   constructor(
@@ -173,13 +178,16 @@ export class ThreadLifecycle {
     // over-claimed for user turns. appendMessages assigns monotonic turn_index per
     // call (store.ts:80), so per-message flushing preserves order.
     for (const m of delta) {
-      // The actions stay out of the stored message (words only); the RAM log keys them by its id.
-      const { actions, ...stored } = m;
+      // The actions and fact ids stay out of the stored message (words only); the RAM logs key them by its id.
+      const { actions, recalled, remembered, replaced, ...stored } = m;
       const ids = this.gate.appendTurn(threadId, [stored], sessionId, {
         actor: m.role === "user" ? "user" : "agent",
         authored_by: m.role === "user" ? "human" : "machine",
       });
       if (m.role === "assistant" && actions && ids[0] !== undefined) this.replyActions.record(threadId, ids[0], actions);
+      if (m.role === "assistant" && recalled && ids[0] !== undefined) this.recalled.record(ids[0], recalled);
+      if (m.role === "assistant" && replaced) this.remembered.dropReplaced(replaced);
+      if (m.role === "assistant" && remembered && ids[0] !== undefined) this.remembered.record(ids[0], remembered);
     }
     this.sessionToThread.delete(sessionId);
     this.sessionHydratedCount.delete(sessionId);
@@ -192,6 +200,16 @@ export class ThreadLifecycle {
     const entries = this.store.readThreadTail(threadId, TAIL_LIMIT).map((message, i) => ({ ...meta[i]!, message }));
     const audited = auditActionsByReply(entries, this.store.readMemoryActionEvents(threadId), entries.length < TAIL_LIMIT);
     return withReplyActions(entries, this.replyActions.forThread(threadId), audited);
+  }
+
+  /** The ids of the remembered facts a stored reply drew on, while this daemon runs. */
+  recalledFacts(messageId: string): readonly string[] | undefined {
+    return this.recalled.forReply(messageId);
+  }
+
+  /** The facts a stored reply's own remember calls made, while this daemon runs. */
+  rememberedFacts(messageId: string): readonly RememberedFact[] | undefined {
+    return this.remembered.forReply(messageId);
   }
 
   /** Connection drop cleanup (mirrors index.ts close()). */

@@ -7,12 +7,15 @@
  * textContent only, never innerHTML. DOM-only.
  */
 import { closeButton } from "./card-chrome.js";
+import { actionSummary, type FeedAction } from "../conversation/action-line.js";
 
 export type TurnRole = "user" | "engine";
 
 export interface Turn {
   readonly role: TurnRole;
   readonly text: string;
+  /** An Engine answer's memory actions (the feed's): the card shows only their one-line summary. */
+  readonly actions?: readonly FeedAction[];
 }
 
 /** Keep the card light: only the last few turns are shown. */
@@ -53,6 +56,14 @@ export function renderConversation(host: HTMLElement, turns: readonly Turn[], on
     if (i < lastUser) el.classList.add("turn-past");
     el.textContent = turn.text;
     list.appendChild(el);
+    // What Engine did with memory: the collapsed line only (the palette and History open it).
+    if (turn.role === "engine" && turn.actions !== undefined && turn.actions.length > 0) {
+      const line = document.createElement("div");
+      line.className = "turn-acts";
+      if (i < lastUser) line.classList.add("turn-past");
+      line.textContent = actionSummary(turn.actions);
+      list.appendChild(line);
+    }
   });
   card.appendChild(list);
   host.appendChild(card);

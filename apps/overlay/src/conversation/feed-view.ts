@@ -8,12 +8,16 @@
  * consecutive forgotten messages is ONE quiet row (.feed-forgotten-run, "N forgotten messages",
  * the time of the first; data-keys lists every message in it). With `rowActions`, the time and
  * the row's controls share a .feed-meta line.
+ * An Engine reply with memory actions gets one quiet line under its text (action-line.ts,
+ * .feed-acts): a button that opens the list of facts. The line, its open list's controls and the
+ * row's controls (`rowActions`) are one tab stop (the arrow keys move between them).
  * An older page that failed to load: a quiet .feed-retry row at the top, no automatic retry.
  * Markers (feed-markers.ts): a quiet .feed-marker row "<text> <time>" among the messages.
  * textContent only.
  */
 import { MAX_FEED_MESSAGES, type ConversationFeed, type FeedLoad, type FeedMessage } from "./feed.js";
 import { interleave, type FeedMarker, type FeedMarkers } from "./feed-markers.js";
+import { createActionLines, type ActionLineDeps } from "./action-line.js";
 
 export interface FeedViewOptions {
   /** The element that scrolls; the view owns its children. */
@@ -34,6 +38,8 @@ export interface FeedViewOptions {
   rowActions?: (m: FeedMessage) => HTMLElement | undefined;
   /** The feed's cap (MAX_FEED_MESSAGES when left out): no automatic older load past it. */
   maxMessages?: number;
+  /** What the memory-action line under a reply can do (Undo a remember, open a fact); text only when left out. */
+  memoryActions?: ActionLineDeps;
 }
 
 export interface FeedView {
@@ -80,7 +86,7 @@ function div(cls: string, text?: string): HTMLDivElement {
 
 export const OLDER_FAILED = "Couldn't load earlier messages.";
 
-export function messageRow(m: FeedMessage, now: number, locale?: string | readonly string[], actions?: HTMLElement): HTMLElement {
+export function messageRow(m: FeedMessage, now: number, locale?: string | readonly string[], actions?: HTMLElement, line?: HTMLElement): HTMLElement {
   const row = div(`feed-row feed-${m.role}`);
   row.dataset.key = m.key;
   const who = document.createElement("span");
@@ -89,11 +95,39 @@ export function messageRow(m: FeedMessage, now: number, locale?: string | readon
   row.appendChild(who);
   if (m.forgotten) row.appendChild(div("feed-forgotten", "Forgotten message"));
   else row.appendChild(div(`turn turn-${m.role}`, m.text));
+  if (line !== undefined && !m.forgotten) {
+    row.appendChild(line);
+    oneTabStop(row, line, actions);
+  }
   const time = div("feed-time", formatWhen(m.at, now, locale));
   time.title = new Date(m.at).toLocaleString(locale === undefined ? undefined : [...(typeof locale === "string" ? [locale] : locale)]);
   if (actions === undefined) row.appendChild(time);
   else row.appendChild(div("feed-meta")).append(time, actions);
   return row;
+}
+
+/**
+ * The line's button, the controls of its open list (open a fact, Undo) and the row's Forget
+ * controls are one tab stop: Tab reaches the line, the arrow keys move along them (taking the
+ * place of the controls' own arrow keys). The stops are read when a key is pressed, so a list
+ * that opened or an Undo that became busy is followed.
+ */
+function oneTabStop(row: HTMLElement, line: HTMLElement, actions: HTMLElement | undefined): void {
+  // A line that names no fact has no button: the row's controls keep their own tab stops.
+  if (line.querySelector(".feed-acts-toggle") === null) return;
+  const forget = actions === undefined ? [] : [...actions.querySelectorAll<HTMLElement>(".msg-forget, .msg-forget-day")];
+  for (const f of forget) f.tabIndex = -1;
+  row.addEventListener("keydown", (e) => {
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (step === 0) return;
+    const stops = [...line.querySelectorAll<HTMLElement>(".feed-acts-toggle, .feed-act-fact, .feed-act-undo"), ...forget]
+      .filter((b) => !b.hasAttribute("disabled"));
+    const at = stops.indexOf(e.target as HTMLElement);
+    if (at < 0 || stops.length < 2) return;
+    e.preventDefault();
+    e.stopPropagation();
+    stops[(at + step + stops.length) % stops.length]!.focus();
+  }, true);
 }
 
 /** One quiet row for a run of consecutive forgotten messages (two or more). */
@@ -130,6 +164,19 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
   // Messages the last older load added: one page. Fill stops where one more would pass the cap.
   let lastPage = 0;
   const canDraw = opts.canDraw ?? ((): boolean => true);
+  // The memory-action lines keep which are open and which Undo ran across redraws.
+  const lines = createActionLines(opts.memoryActions ?? {}, (key, focus) => {
+    const rowOf = (): HTMLElement | undefined => [...scroller.querySelectorAll<HTMLElement>(".feed-row")].find((r) => r.dataset.key === key);
+    // Moved only from inside that line, or from nowhere (the redraw dropped it): a focus the user put elsewhere stays.
+    const el = document.activeElement;
+    const movable = el === null || el === document.body || (rowOf()?.querySelector(".feed-acts")?.contains(el) ?? false);
+    render("keep");
+    if (focus === undefined || !movable) return;
+    const row = rowOf();
+    row?.querySelector<HTMLElement>(`.${focus}`)?.focus({ preventScroll: true });
+    // An opened list shows whole when it fits (the reply may sit at the bottom).
+    row?.querySelector<HTMLElement>(".feed-acts-list")?.scrollIntoView?.({ block: "nearest" });
+  });
 
   const atBottom = (): boolean => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= BOTTOM_SLACK_PX;
 
@@ -153,7 +200,8 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
       const run: FeedMessage[] = [m];
       for (let n = items[i + run.length]; m.forgotten && n !== undefined && !("marker" in n) && n.message.forgotten; n = items[i + run.length]) run.push(n.message);
       if (run.length > 1) { nodes.push(forgottenRunRow(run, t, opts.locale)); i += run.length - 1; continue; }
-      nodes.push(messageRow(m, t, opts.locale, opts.rowActions?.(m)));
+      const line = m.live || m.forgotten || m.role !== "engine" ? undefined : lines.build(m.key, m.actions);
+      nodes.push(messageRow(m, t, opts.locale, opts.rowActions?.(m), line));
     }
     nodes.push(...(opts.tail?.() ?? []));
     scroller.replaceChildren(...nodes);

@@ -686,3 +686,26 @@ test("hidden row actions are not clickable: pointer-events none until the row is
   expect(shown).toContain("opacity: 1;");
   expect(shown).toContain("pointer-events: auto;");
 });
+
+test("History: a reply's memory line opens; Undo forgets the fact once; a fact opens in Facts, marked and focused", async () => {
+  const CITY = "33333333-3333-4333-8333-333333333333";
+  const msgs = history(4, NOW);
+  msgs[3] = { ...msgs[3]!, actions: [{ kind: "recalled", text: "Prefers tea", fact_id: "11111111-1111-4111-8111-111111111111" }, { kind: "remembered", text: "Lives in Kyiv", fact_id: CITY }] };
+  const d = daemon(msgs, [fact("11111111-1111-4111-8111-111111111111", "Prefers tea"), fact(CITY, "Lives in Kyiv")]);
+  const { c, els } = make(d);
+  c.open("history");
+  await settle();
+  const line = els.history.querySelector<HTMLButtonElement>(".feed-acts-toggle")!;
+  expect(line.textContent).toBe("Recalled 1 fact · Remembered 1 fact");
+  line.click();
+  els.history.querySelector<HTMLButtonElement>(".feed-act-undo")!.click();
+  await settle();
+  expect(d.posts).toEqual([{ url: "/memory/forget", body: { target_type: "fact", fact_id: CITY, reason: "hatch-forget" } }]);
+  expect([...els.history.querySelectorAll(".feed-act")].map((li) => li.textContent)).toEqual(["Prefers tea", "Lives in Kyiv (undone)"]);
+  els.history.querySelector<HTMLButtonElement>(".feed-act-fact")!.click();
+  await settle();
+  expect(c.view()).toBe("facts");
+  const opened = els.facts.querySelector<HTMLElement>(".fact-row.fact-opened")!;
+  expect(opened.querySelector(".fact-text")?.textContent).toBe("Prefers tea");
+  expect(document.activeElement).toBe(opened);
+});

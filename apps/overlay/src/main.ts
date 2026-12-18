@@ -29,6 +29,7 @@ import { OFFLINE_TITLE, type StatusVariant } from "./widgets/status.js";
 const OFFLINE_CARD_MS = 12_000;
 import { createPalette } from "./palette/palette.js";
 import { createDaemonFeed } from "./conversation/daemon-feed.js";
+import { forgetFact } from "./memory/memory-write.js";
 import { ritualMarkers } from "./rituals/feed-markers.js";
 import { mountVoice, type MountedVoice } from "./voice/mount.js"; // voice:
 import { engineVoiceOn } from "./voice/auto-enable.js";
@@ -119,9 +120,12 @@ const ritualsPanel = createRitualsPanel({
   startRitual: (runId) => void startRitual(runId),
   copy: (text) => { navigator.clipboard.writeText(text).catch(() => {/* ignore */}); },
 });
+const memoryApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: authToken.trim() };
 const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   rituals: ritualsPanel,
-  feed: createDaemonFeed({ fetchFn: (u, i) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: authToken.trim() }),
+  feed: createDaemonFeed(memoryApi),
+  // Undo of a remember under a reply: the fact-forget route ("already gone" counts as undone).
+  memoryActions: { undo: async (factId) => ["ok", "stale"].includes((await forgetFact(memoryApi, factId)).kind) },
   markers: ritualMarkers(() => ritualsApi.view()),
   onAsk: (text) => void submitText(text),
   onCommand: (id) => {

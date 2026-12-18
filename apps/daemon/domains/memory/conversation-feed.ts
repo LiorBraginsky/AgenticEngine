@@ -9,12 +9,8 @@
  * follows insertion). The cursor names the last row of a page, so paging never skips or repeats.
  */
 import { REDACTION_MARKER } from "./schema.js";
+import type { ConversationReply } from "@agentic/contracts";
 import type { MemoryStore } from "./store.js";
-
-export interface ConversationPage {
-  messages: { id: string; role: string; content: string; created_at: number }[];
-  next_before: string | null;
-}
 
 interface Position {
   createdAt: number;
@@ -49,7 +45,7 @@ interface Row {
 }
 
 /** One page, older than `before` when given. `limit` is already bounded by the caller. */
-export function readConversationPage(store: MemoryStore, limit: number, before?: Position): ConversationPage {
+export function readConversationPage(store: MemoryStore, limit: number, before?: Position): ConversationReply {
   const where = before ? "WHERE (m.created_at, m.rowid) < (?, ?)" : "";
   const args = before ? [before.createdAt, before.rowid, limit + 1] : [limit + 1];
   const rows = store

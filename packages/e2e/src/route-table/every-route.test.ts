@@ -51,6 +51,7 @@ const SAMPLES: Record<HttpRouteId, Sample> = {
   "memory.forget": { path: "/memory/forget", body: { target_type: "fact", fact_id: someId() } },
   "memory.edit": { path: "/memory/edit", body: { target_type: "fact", fact_id: someId(), replacement: "x" } },
   "memory.conversation": { path: "/memory/conversation?limit=5" },
+  "memory.facts": { path: "/memory/facts" },
   "rituals.view": { path: "/rituals" },
   "rituals.create": { path: "/rituals", body: {} },
   "rituals.run-start": { path: () => `/rituals/runs/${someId()}/start`, body: {} },

@@ -102,6 +102,8 @@ export function memoryRoutes(deps: MemoryHttpDeps): HttpSurfaceBinding<"memory">
       },
       // GET /memory/conversation — token-gated read: all threads as one feed, newest first.
       "memory.conversation": (_req, { url }) => handleConversation(url, deps),
+      // GET /memory/facts — token-gated read: what the Engine knows, as the thread view shows it.
+      "memory.facts": () => Response.json(deps.hatch.facts()),
       // POST /memory/forget and /memory/edit — token-gated (ADR-0013 Option B)
       "memory.forget": (req) => handleForget(req, deps),
       "memory.edit": (req) => handleEdit(req, deps),

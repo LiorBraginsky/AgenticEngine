@@ -16,6 +16,8 @@
  * and currently has no caller on the user-facing HTTP path.
  */
 
+import { MEMORY_FACTS_CAP, type FactsReply } from "@agentic/contracts";
+
 /**
  * Cap for the number of distilled facts returned by `view()`.
  *
@@ -24,7 +26,7 @@
  * Thread-scoping and pagination are Tranche-2 surface decisions; do NOT add
  * per-thread filtering here without a Tranche-2 scope agreement.
  */
-export const HATCH_VIEW_FACT_CAP = 1000;
+export const HATCH_VIEW_FACT_CAP = MEMORY_FACTS_CAP;
 import type { MemoryStore, DistilledFactRow, DistillationEventRow, MemoryActionEventRow } from "./store.js";
 import type { WriteGate, WriteContext, ForgetThreadResult } from "./write-gate.js";
 
@@ -61,7 +63,7 @@ export class Hatch {
     const messages = this.store.readThreadArchive(threadId);
     // All distilled facts (not scoped to a single thread — the hatch shows the full slice).
     // HATCH_VIEW_FACT_CAP is a safety bound; thread-scoping/pagination is Tranche 2.
-    const distilledFacts = this.store.readDistilledFacts(HATCH_VIEW_FACT_CAP);
+    const distilledFacts = this.facts().facts;
     // T1.3 (5b): distillation_events returned VERBATIM — zero-count rows are NOT filtered.
     // A row with facts_produced===0 is the observable proof of "deliberately retained nothing"
     // vs "silently lost the thread" (spec §3.4, ADR-0012 5b).
@@ -71,6 +73,11 @@ export class Hatch {
     // thread-forget 2e §3.3: additive thread meta (status drives the erased-husk banner render).
     const thread = this.store.readThreadMeta(threadId);
     return { messages, distilledFacts, distillationEvents, memoryActionEvents, thread };
+  }
+
+  /** Every fact the thread view shows, the same cap and order (GET /memory/facts). */
+  facts(): FactsReply {
+    return { facts: this.store.readDistilledFacts(HATCH_VIEW_FACT_CAP) };
   }
 
   /**

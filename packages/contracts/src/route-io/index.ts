@@ -32,7 +32,7 @@ import {
   type NewConnector,
   type OpenLinkRequest,
 } from "./connectors.js";
-import { ConversationReply, MEMORY_TIMEOUT_MS, type ConversationQuery, type EditRequest, type ForgetRequest, type HatchView, type ThreadsReply } from "./memory.js";
+import { ConversationReply, FactsReply, MEMORY_TIMEOUT_MS, type ConversationQuery, type EditRequest, type ForgetRequest, type HatchView, type ThreadsReply } from "./memory.js";
 import {
   Outbox,
   PROACTIVE_TIMEOUT_MS,
@@ -114,6 +114,7 @@ export interface RouteTypes {
   "memory.forget": { request: ForgetRequest; reply: undefined };
   "memory.edit": { request: EditRequest; reply: undefined };
   "memory.conversation": { request: ConversationQuery; reply: ConversationReply };
+  "memory.facts": { request: undefined; reply: FactsReply };
 
   "rituals.view": { request: undefined; reply: RitualsView };
   "rituals.create": { request: RitualCreateRequest; reply: unknown };
@@ -187,6 +188,7 @@ export const ROUTE_IO = Object.freeze({
   "memory.forget": memory({ 204: null }, "json"),
   "memory.edit": memory({ 204: null }, "json"),
   "memory.conversation": memory({ 200: ConversationReply }, "query"),
+  "memory.facts": memory({ 200: FactsReply }),
 
   "rituals.view": rituals({ "2xx": RitualsViewSchema }, "none"),
   "rituals.create": { request: "json", reply: { 200: unchecked }, timeoutMs: null, client: false },

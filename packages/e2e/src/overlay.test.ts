@@ -426,7 +426,7 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     expect(positions(e, "main", "widget")).toHaveLength(1);
   }, T);
 
-  test("the voice pill opens on the monitor in use; a drag is remembered and shown in Settings", async () => {
+  test("the voice surface (the companion) opens on the monitor in use; a drag is remembered and shown in Settings", async () => {
     const e = await start({
       initScripts: [micShim()],
       env: { AGENTIC_VOICE: "1", AGENTIC_VOICE_PREWARM: "0", AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", FAKE_VOICE_WORKER, "--fake"]) },
@@ -437,7 +437,8 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     await main.getByPlaceholder("Ask Engine anything…").waitFor();
     // The tray's mute state must be read before voice may start (mount.ts).
     await waitFor("the mute state read", () => e.callsOf("voice_muted").length > 0 || undefined);
-    const pill = main.locator("#voice-pill");
+    // The default look has an orb: the voice surface is the companion, placed like the pill was.
+    const pill = main.locator("#companion");
     // The voice hotkey (lib.rs emits this event to the main window).
     await waitFor("the pill on screen", async () => {
       if (await pill.isVisible()) return true;
@@ -457,7 +458,7 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     const before = positions(e, "main", "main").length;
     const box = await pill.boundingBox();
     if (box === null) throw new Error("no pill");
-    // By its background, left and down: a press on the pill, not on its × button.
+    // By its background, left and down.
     await main.mouse.move(box.x + 60, box.y + box.height - 10);
     await main.mouse.down();
     await main.mouse.move(box.x - 240, box.y + box.height + 190, { steps: 6 });
@@ -488,6 +489,53 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     expect(back.at(-1)!).toBeGreaterThanOrEqual(1728);
     expect(back.at(-1)!).toBeLessThan(1728 + 60);
     await waitFor("the picked corner saved", () => (settingsJson(e).appearance as { pill?: { position?: string } } | undefined)?.pill?.position === "bottom-left" || undefined);
+  }, T);
+
+  test("the companion tucks behind the screen edge with the mic closed; a click brings it back listening", async () => {
+    const e = await start({
+      initScripts: [micShim()],
+      env: { AGENTIC_VOICE: "1", AGENTIC_VOICE_PREWARM: "0", AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", FAKE_VOICE_WORKER, "--fake"]) },
+    });
+    twoMonitors(e);
+    await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+    const main = await e.open("main", "index.html");
+    await main.getByPlaceholder("Ask Engine anything…").waitFor();
+    await waitFor("the mute state read", () => e.callsOf("voice_muted").length > 0 || undefined);
+    const companion = main.locator("#companion");
+    const hotkey = (): Promise<void> => main.evaluate(() => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver("voice-hotkey", null));
+    const listening = (): Promise<true | undefined> => (async () => /^(listening|hearing)$/.test((await companion.getAttribute("data-state")) ?? "") || undefined)();
+    const micOpened = (): Promise<number> => main.evaluate(() => (globalThis as unknown as { __e2eMic: { opened: number } }).__e2eMic.opened);
+
+    // Summoned: on screen at once, and it listens.
+    await waitFor("the companion on screen", async () => {
+      if (await companion.isVisible()) return true;
+      await hotkey();
+      return undefined;
+    });
+    await waitFor("voice listening", listening);
+    expect(await micOpened()).toBe(1);
+    expect(await companion.getAttribute("data-tucked")).toBeNull();
+    // The window dropped its glass for the bare orb.
+    expect(e.callsOf("set_window_bare").at(-1)?.args).toMatchObject({ bare: true });
+    const out = positions(e, "main", "main").at(-1)!;
+    e.handlers.set("plugin:window|current_monitor", () => SECOND);
+
+    // The shortcut again: the conversation ends and the orb goes half behind the right edge.
+    await hotkey();
+    await waitFor("the companion tucked", async () => (await companion.getAttribute("data-tucked")) === "right" || undefined);
+    const tucked = await waitFor("the window at the edge", () => { const x = positions(e, "main", "main").at(-1)!; return x !== out ? x : undefined; });
+    // The orb's centre (the 240 pt window's middle) is on the second monitor's right edge, 4288 pt.
+    expect(tucked).toBe(4288 - 120);
+    await waitFor("voice ended", async () => (await companion.getAttribute("data-state")) === "idle" || undefined);
+    expect(await companion.isVisible()).toBe(true);
+    expect(await micOpened()).toBe(1); // nothing reopened the mic
+
+    // A click on the tucked orb: back where it stood, and it listens again.
+    await main.locator("#companion .cp-orb").click();
+    await waitFor("the companion out again", async () => (await companion.getAttribute("data-tucked")) === null || undefined);
+    await waitFor("back at its place", () => positions(e, "main", "main").at(-1) === out || undefined);
+    await waitFor("voice listening again", listening);
+    expect(await micOpened()).toBe(2);
   }, T);
 });
 

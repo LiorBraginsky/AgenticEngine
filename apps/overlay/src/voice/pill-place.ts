@@ -40,8 +40,13 @@ const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 
 /** The pill's rectangle on this monitor. A custom place is kept fully on screen. */
 export function pillRect(m: MonitorLike, pill: PillPref): Rect {
+  return placeRect(m, pill, pillSize(pill.style));
+}
+
+/** A voice surface of this size at the place chosen in Appearance. A custom place is kept on screen. */
+export function placeRect(m: MonitorLike, pill: PillPref, size: { width: number; height: number }): Rect {
   const a = workArea(m);
-  const { width, height } = pillSize(pill.style);
+  const { width, height } = size;
   const left = a.left + PILL_MARGIN;
   const right = a.left + a.width - width - PILL_MARGIN;
   const center = a.left + (a.width - width) / 2;
@@ -68,8 +73,18 @@ export function pillRect(m: MonitorLike, pill: PillPref): Rect {
 
 /** A dragged pill's top-left as fractions of where it can go on this monitor (inverse of pillRect). */
 export function customFromPoint(m: MonitorLike, style: PillStyle, x: number, y: number): { x: number; y: number } {
+  return customFromPointFor(m, pillSize(style), x, y);
+}
+
+/** The same for a voice surface of any size (inverse of placeRect). */
+export function customFromPointFor(
+  m: MonitorLike,
+  size: { width: number; height: number },
+  x: number,
+  y: number,
+): { x: number; y: number } {
   const a = workArea(m);
-  const { width, height } = pillSize(style);
+  const { width, height } = size;
   const fx = a.width > width ? (x - a.left) / (a.width - width) : 0;
   const fy = a.height > height ? (y - a.top) / (a.height - height) : 0;
   // Three decimals: enough on any screen, and a tidy settings file.
@@ -81,7 +96,11 @@ export function customFromPoint(m: MonitorLike, style: PillStyle, x: number, y: 
  * right (where cards appear), else undefined (the card keeps its usual place).
  */
 export function widgetTopFor(m: MonitorLike, pill: PillPref): number | undefined {
-  const r = pillRect(m, pill);
+  return widgetTopUnder(m, pillRect(m, pill));
+}
+
+/** The same for a voice surface at this rectangle. */
+export function widgetTopUnder(m: MonitorLike, r: Rect): number | undefined {
   const a = workArea(m);
   const inTopRight = r.y < a.top + a.height / 2 && r.x + r.width > a.left + a.width - 420;
   return inTopRight ? r.y + r.height + 8 : undefined;

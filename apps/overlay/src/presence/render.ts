@@ -19,7 +19,7 @@ export interface PresenceDeps {
 }
 
 /** Below this size the avatar is simplified to a blot of colour: the shader orb reads better. */
-const AVATAR_SIZES: ReadonlySet<string> = new Set(["lg"]);
+const AVATAR_SIZES: ReadonlySet<string> = new Set(["lg", "xl"]);
 
 function darkTheme(): boolean {
   const pinned = document.documentElement.getAttribute("data-theme");
@@ -135,14 +135,15 @@ export interface PresenceHandle {
 
 /**
  * Mounts a presence element at the end of `host` and returns a handle.
- * `size` picks the CSS size variant: "sm" (status strip, 28px) or "lg" (onboarding, 76px).
- * The large one is drawn by the avatar (presence/avatar), the small one by the shader orb.
+ * `size` picks the CSS size variant: "sm" (status strip, 28px), "lg" (onboarding, 76px) or
+ * "xl" (the companion, 140px). The large ones are drawn by the avatar (presence/avatar), the small
+ * one by the shader orb.
  * `initialState` is the state it starts in (the GPU orb starts in that state's colours).
  */
 export function mountPresence(
   host: HTMLElement,
   pref: PresencePref,
-  size: "sm" | "lg" = "sm",
+  size: "sm" | "lg" | "xl" = "sm",
   initialState: PresenceView["state"] = "idle",
   deps: PresenceDeps = {},
 ): PresenceHandle {

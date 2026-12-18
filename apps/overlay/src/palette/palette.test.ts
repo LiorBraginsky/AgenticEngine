@@ -265,8 +265,6 @@ test("answers and errors are announced once through the live region", () => {
   const before = live.textContent;
   p.failed("Can't reach the Engine."); // the same error again is still a change, so it is read
   expect(live.textContent).not.toBe(before);
-  p.reset();
-  expect(live.textContent).toBe("");
 });
 
 // ── Redesign v1 (board R-PAL): monochrome line icons, keycaps, no legacy tokens ──

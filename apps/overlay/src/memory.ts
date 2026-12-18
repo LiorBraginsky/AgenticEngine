@@ -15,6 +15,8 @@ import { createMemoryController } from "./memory/controller.js";
 import { renderBanner } from "./memory/banner.js";
 import { applyTheme } from "./ui/ds.js";
 import { getAppearance } from "./appearance/prefs.js";
+import { createRitualsApi } from "./rituals/api.js";
+import { ritualMarkers } from "./rituals/feed-markers.js";
 
 const THREADS_URL = `${DAEMON_HTTP_BASE}/memory/threads`;
 
@@ -36,8 +38,10 @@ async function main(): Promise<void> {
   if (!token) { banner("no-token"); return; }
 
   // Built BEFORE the liveness poll so each poll result can be forwarded to it.
+  const rituals = createRitualsApi({ fetchFn: (u, i) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: () => token });
   const controller = createMemoryController({
     api: { fetchFn: (u, i) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token },
+    markers: ritualMarkers(() => rituals.view()),
     els: { title: el("mem-title"), back: el("mem-back"), home: el("mem-home"), history: el("mem-history"), facts: el("mem-facts") },
   });
   controller.start();

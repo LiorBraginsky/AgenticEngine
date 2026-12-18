@@ -109,28 +109,15 @@ export interface RunSessionOptions {
   turnTimeoutMs?: number;
   /** Fired once when the daemon acks this turn: the turn is accepted and work is running. */
   onAck?: () => void;
-  /**
-   * CM-01 (spec §3.3): the durable thread to continue. Set only when a ritual's
-   * Start bound the run to a client-minted id; the daemon ADOPTS an
-   * unknown-but-UUID-shaped value as the new thread's id. Absent ⇒ the daemon
-   * continues its one current conversation (or makes one when there is none).
-   * Designed as an option field (not a positional param) so chunk 02's
-   * persistent-socket refactor reuses runSession unchanged.
-   */
-  threadId?: string;
 }
 
 /**
  * Constructs a frozen-contract session_start envelope with a freshly minted
  * client_session_id for correlation. Uses web-standard crypto.randomUUID()
  * which is available in both Bun and WKWebView (ADR-0004 discipline).
- *
- * CM-01 (spec §3.3): optional `threadId` is spread onto the message only when
- * present, so the no-thread_id frame stays byte-equivalent to the MF-01
- * single-turn shape. The field already exists in the frozen contract
- * (envelope.ts:39 — `session_start.thread_id: z.string().optional()`).
+ * No thread id: the daemon continues its one conversation.
  */
-export function buildSessionStart(text: string, threadId?: string): {
+export function buildSessionStart(text: string): {
   msg: SessionStart;
   clientSessionId: string;
 } {
@@ -140,10 +127,6 @@ export function buildSessionStart(text: string, threadId?: string): {
     trigger: "user",
     text,
     client_session_id: clientSessionId,
-    // CM-01: additive optional continuation handle (already in the frozen contract,
-    // envelope.ts:39). Only included when present so the no-thread_id frame stays
-    // byte-equivalent to the MF-01 single-turn shape.
-    ...(threadId ? { thread_id: threadId } : {}),
   };
   return { msg, clientSessionId };
 }

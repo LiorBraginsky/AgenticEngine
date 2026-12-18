@@ -54,7 +54,7 @@ const SAMPLES: Record<HttpRouteId, Sample> = {
   "memory.facts": { path: "/memory/facts" },
   "rituals.view": { path: "/rituals" },
   "rituals.create": { path: "/rituals", body: {} },
-  "rituals.run-start": { path: () => `/rituals/runs/${someId()}/start`, body: {} },
+  "rituals.run-start": { path: () => `/rituals/runs/${someId()}/start`, body: { threadId: 1 } },
   "rituals.run-skip": { path: () => `/rituals/runs/${someId()}/skip`, body: {} },
   "rituals.delete": { path: (m) => `/rituals/${m.ritualId}/delete`, body: {} },
   "rituals.update": { path: () => `/rituals/${someId()}`, body: { name: 1 } },

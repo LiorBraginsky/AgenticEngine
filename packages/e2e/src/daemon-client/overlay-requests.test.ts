@@ -107,10 +107,10 @@ const CASES: Case[] = [
     viaClient: (c) => c.send("rituals.view", undefined, { headers: JSON_CT }),
   },
   {
-    name: "run start",
+    name: "run start (body {}: the daemon binds the one conversation)",
     kind: "rituals",
-    today: (f) => rituals(f).start("run-1", "thread-1"),
-    viaClient: (c) => c.send("rituals.run-start", { params: { id: "run-1" }, body: { threadId: "thread-1" } }),
+    today: (f) => rituals(f).start("run-1"),
+    viaClient: (c) => c.send("rituals.run-start", { params: { id: "run-1" }, body: {} }),
   },
   { name: "run skip (body {})", kind: "rituals", today: (f) => rituals(f).skip("run-1"), viaClient: (c) => c.send("rituals.run-skip", { params: { id: "run-1" }, body: {} }) },
   {

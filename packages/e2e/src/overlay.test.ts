@@ -7,7 +7,8 @@
  */
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import type { Page } from "playwright-core";
-import { resolve } from "node:path";
+import { Database } from "bun:sqlite";
+import { join, resolve } from "node:path";
 import { Engine, REPO_ROOT, closeBrowser, waitFor } from "./harness.js";
 import { micShim } from "./mic-shim.js";
 import { fakeOpenAIFetch } from "../../../apps/daemon/domains/models/testing/fake-openai-fetch.js";
@@ -675,6 +676,66 @@ describe("one conversation: the palette, the answer card and Memory read the dae
       await memory.locator("#mem-facts .empty").waitFor();
       await memory.locator("#mem-back").click();
       await memory.locator("#mem-home").waitFor({ state: "visible" });
+    } finally {
+      await model.stop();
+    }
+  }, T);
+});
+
+describe("one conversation: a ritual is a labelled block inside it", () => {
+  test("Start keeps the chat, runs in the same thread, and a label marks where it began", async () => {
+    const model = fakeModelServer("Got it.");
+    try {
+      const e = await start(asPackaged(model));
+      await e.open("widget", "widget.html");
+      const main = await e.open("main", "index.html");
+      const api = async <T>(path: string): Promise<T> =>
+        (await (await fetch(`http://127.0.0.1:${e.port}${path}`, { headers: { authorization: `Bearer ${e.token}` } })).json()) as T;
+      const stored = (): Promise<{ messages: { content: string }[] }> => api("/memory/conversation");
+      const ask = async (q: string): Promise<void> => {
+        const input = main.getByPlaceholder(/Ask/);
+        await input.fill(q);
+        await input.press("Enter");
+        await waitFor("the answer to be stored", async () => ((await stored()).messages[0]?.content === "Got it." && (await stored()).messages.some((m) => m.content === q) ? true : undefined));
+        await waitFor("the turn to end", async () => (await main.locator("body").innerText()).includes("Thinking…") ? undefined : true);
+      };
+      await ask("first question");
+      await ask("second question");
+
+      // A due run, written where the scheduler would put it (the daemon reads it on each request).
+      const now = Date.now();
+      const db = new Database(join(e.dataDir, "rituals.sqlite"));
+      try {
+        db.query("INSERT INTO rituals (id, name, purpose, times, days, enabled, created_at, updated_at) VALUES ('r1', 'Morning check-in', '', '[\"03:00\"]', '[]', 0, ?, ?)").run(now, now);
+        db.query("INSERT INTO ritual_runs (id, ritual_id, scheduled_for, status) VALUES ('run1', 'r1', ?, 'due')").run(now - 60_000);
+      } finally {
+        db.close();
+      }
+      await main.keyboard.press("Escape");
+      await main.locator('.pl-item[data-id="rituals"]').click();
+      await main.locator(".rt-panel").getByRole("button", { name: "Start" }).click();
+      await waitFor("the opening's answer to be stored", async () => ((await stored()).messages.length === 6 ? true : undefined));
+      await waitFor("the turn to end", async () => (await main.locator("body").innerText()).includes("Thinking…") ? undefined : true);
+
+      // One thread; nothing was reset; the chat holds the earlier words, the label, then the ritual.
+      expect((await api<{ threads: unknown[] }>("/memory/threads")).threads).toHaveLength(1);
+      expect(e.calls.some((c) => c.cmd === "plugin:event|emit_to" && c.args.event === "conversation-reset")).toBe(false);
+      const rowsOf = async (page: Page, root: string): Promise<string[]> => page.locator(`${root} .feed-marker, ${root} .turn`).allInnerTexts();
+      const expected = (rows: string[]): void => {
+        expect(rows.slice(0, 4)).toEqual(["first question", "Got it.", "second question", "Got it."]);
+        expect(rows[4]).toMatch(/^Morning check-in · started \d{1,2}:\d{2}/);
+        expect(rows.slice(5)).toEqual(["▶ Morning check-in", "Got it."]);
+      };
+      await waitFor("the label in the chat", async () => ((await rowsOf(main, ".pl-chat")).length === 7 ? true : undefined));
+      expected(await rowsOf(main, ".pl-chat"));
+      await e.shot(main, "ritual-block-palette");
+
+      const memory = await e.open("memory", "memory.html");
+      await memory.locator('[data-section="history"]').click();
+      await waitFor("History with the label", async () => ((await rowsOf(memory, "#mem-history")).length === 7 ? true : undefined));
+      expected(await rowsOf(memory, "#mem-history"));
+      expect(await memory.locator("body").innerText()).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}|run1|r1\b/i);
+      await e.shot(memory, "ritual-block-memory-history");
     } finally {
       await model.stop();
     }

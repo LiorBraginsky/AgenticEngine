@@ -8,7 +8,7 @@ import { describeDue, describeSchedule, type CommitmentView, type RitualsApi, ty
 
 export interface RitualsPanelDeps {
   api: RitualsApi;
-  /** Start a due run (main.ts: fresh conversation, POST start, submit the opening). */
+  /** Start a due run (main.ts: POST start, then the opening as a turn of the one conversation). */
   startRitual(runId: string): void;
   copy(text: string): void;
   now?: () => number;

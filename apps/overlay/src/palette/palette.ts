@@ -11,6 +11,7 @@
 import { visibleCommands, type Command, type CommandId } from "./commands.js";
 import { createConversationFeed, type ConversationFeed } from "../conversation/feed.js";
 import { attachFeedView } from "../conversation/feed-view.js";
+import type { FeedMarkers } from "../conversation/feed-markers.js";
 import { icon, keycaps, type IconName } from "../ui/ds.js";
 
 export type PaletteView = "root" | "chat" | "rituals";
@@ -28,6 +29,8 @@ export interface PaletteDeps {
   rituals?: { readonly element: HTMLElement; refresh(): Promise<void> | void };
   /** The one conversation (daemon feed). Without it the chat holds only this run's turns. */
   feed?: ConversationFeed;
+  /** Label rows in the chat (where rituals started). */
+  markers?: FeedMarkers;
 }
 
 export interface KeyLike {
@@ -116,7 +119,6 @@ export interface Palette {
   popToRoot(): void;
   /** Open the "Rituals & commitments" view (a commitments card's Open). */
   openRituals(): void;
-  reset(): void;
   hasConversation(): boolean;
   /** Re-render (e.g. the look name changed). */
   refresh(): void;
@@ -174,7 +176,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     announcer.textContent = announceFlip ? text : `${text}\u200b`;
   };
   body.append(list, chat, announcer);
-  const feedView = attachFeedView({ scroller: chat, feed, tail: chatTail });
+  const feedView = attachFeedView({ scroller: chat, feed, tail: chatTail, ...(deps.markers ? { markers: deps.markers } : {}) });
   /** Fill the chat from the daemon: the latest page; drawn only when something changed. */
   const syncFeed = (): void => { void feedView.refresh(); };
   if (deps.rituals) body.appendChild(deps.rituals.element);
@@ -395,15 +397,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     else input.setAttribute("aria-activedescendant", active.id);
   }
 
-  function reset(): void {
-    feed.clear();
-    thinking = false;
-    errorText = undefined;
-    noteText = undefined;
-    announcer.textContent = "";
-    setView("root");
-  }
-
   input.addEventListener("input", () => {
     selected = 0;
     if (view === "root") renderList();
@@ -483,6 +476,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       input.value = "";
       closeActions();
       render("bottom");
+      syncFeed(); // a ritual's label shows while its opening turn is in flight
     },
     answer(text: string): void {
       feed.appendLive("engine", text);
@@ -520,7 +514,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     popToRoot(): void {
       if (view !== "root") setView("root");
     },
-    reset,
     hasConversation: () => feed.messages().length > 0,
     refresh: () => render(),
   };

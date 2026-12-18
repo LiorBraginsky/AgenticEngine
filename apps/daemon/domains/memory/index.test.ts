@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { doorMismatches, doorSelfImports, exportNames } from "../../../../packages/e2e/src/arch/door-check.js";
 import * as consolidationHook from "./consolidation-hook.js";
+import * as currentConversation from "./current-conversation.js";
 import * as debugLog from "./debug-log.js";
 import * as distillerRegistration from "./distiller-registration.js";
 import * as embeddingDrain from "./embedding/embedding-drain.js";
@@ -53,6 +54,7 @@ describe("memory door", () => {
       "WriteGate",
       "buildEmbeddingProvider",
       "buildMemoryProvider",
+      "currentConversationId",
       "memDebug",
       "memoryIdleMsFromEnv",
       "memoryRoutes",
@@ -65,6 +67,7 @@ describe("memory door", () => {
   test("every export is the source module's own value", () => {
     const sources = [
       consolidationHook,
+      currentConversation,
       debugLog,
       distillerRegistration,
       embeddingDrain,

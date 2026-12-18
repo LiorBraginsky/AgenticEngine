@@ -41,3 +41,12 @@
   position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
 }
+/* A label at a point in time (where a ritual started): a quiet centred line between hairlines. */
+.feed-marker {
+  display: flex; align-items: center; gap: var(--ds-space-2);
+  padding: var(--ds-space-1) 0;
+  color: var(--ds-text-3);
+  font: 500 var(--ds-text-caption)/1.2 var(--ds-font);
+  text-align: center;
+}
+.feed-marker::before, .feed-marker::after { content: ""; flex: 1; border-top: 1px solid var(--ds-line); }

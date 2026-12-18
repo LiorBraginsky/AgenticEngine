@@ -381,7 +381,8 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   }
 
   function asking(): boolean {
-    return confirming !== undefined || els.facts.querySelector(".act-forget.armed") !== null;
+    // Only a question the user can see counts: an armed button left in a hidden Facts list does not.
+    return confirming !== undefined || (current === "facts" && els.facts.querySelector(".act-forget.armed") !== null);
   }
 
   function dropQuestions(): void {

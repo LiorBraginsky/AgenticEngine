@@ -797,7 +797,10 @@ test("dropQuestions closes History's question and an armed fact Forget unsent", 
   expect(forget.textContent).toBe("Forget fact");
   forget.click(); // asks again, not confirms
   expect(d.posts).toEqual([]);
+  expect(c.asking()).toBe(true);
   c.home();
+  // An armed button left behind in the hidden Facts list is not a question on screen.
+  expect(c.asking()).toBe(false);
   c.open("history");
   await settle();
   press(row(els, "m60"), ".msg-forget");

@@ -6,9 +6,11 @@
  * Row: .feed-row.feed-<role> > .feed-sr (who, for screen readers) + .turn.turn-<role> (the text
  * only) + .feed-time. A forgotten message: .feed-forgotten placeholder instead of .turn.
  * An older page that failed to load: a quiet .feed-retry row at the top, no automatic retry.
+ * Markers (feed-markers.ts): a quiet .feed-marker row "<text> <time>" among the messages.
  * textContent only.
  */
 import type { ConversationFeed, FeedLoad, FeedMessage } from "./feed.js";
+import { interleave, type FeedMarker, type FeedMarkers } from "./feed-markers.js";
 
 export interface FeedViewOptions {
   /** The element that scrolls; the view owns its children. */
@@ -23,6 +25,8 @@ export interface FeedViewOptions {
   locale?: string | readonly string[];
   /** False while the owner shows something else in the scroller (a state message): no drawing. */
   canDraw?: () => boolean;
+  /** Label rows at points in time; refreshed with the latest page. */
+  markers?: FeedMarkers;
 }
 
 export interface FeedView {
@@ -83,6 +87,13 @@ export function messageRow(m: FeedMessage, now: number, locale?: string | readon
   return row;
 }
 
+export function markerRow(mk: FeedMarker, now: number, locale?: string | readonly string[]): HTMLElement {
+  const row = div("feed-marker", `${mk.text} ${formatWhen(mk.at, now, locale)}`);
+  row.dataset.key = mk.key;
+  row.setAttribute("role", "note");
+  return row;
+}
+
 export function attachFeedView(opts: FeedViewOptions): FeedView {
   const { scroller, feed } = opts;
   const now = opts.now ?? Date.now;
@@ -108,7 +119,9 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
       const e = opts.empty?.();
       if (e !== undefined) nodes.push(e);
     }
-    for (const m of msgs) nodes.push(messageRow(m, t, opts.locale));
+    for (const it of interleave(msgs, opts.markers?.list() ?? [], feed.loaded() && !feed.hasOlder())) {
+      nodes.push("marker" in it ? markerRow(it.marker, t, opts.locale) : messageRow(it.message, t, opts.locale));
+    }
     nodes.push(...(opts.tail?.() ?? []));
     scroller.replaceChildren(...nodes);
   }
@@ -159,11 +172,11 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
   }
 
   async function refresh(): Promise<FeedLoad> {
-    const r = await feed.loadLatest();
+    const [r, marked] = await Promise.all([feed.loadLatest(), opts.markers?.refresh() ?? false]);
     if (r.kind !== "ok") return r;
     const bottom = atBottom();
     const trimmed = bottom && feed.trim();
-    if (r.changed || trimmed) render(bottom ? "bottom" : "keep");
+    if (r.changed || trimmed || marked) render(bottom ? "bottom" : "keep");
     return r;
   }
 

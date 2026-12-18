@@ -71,8 +71,9 @@ test("every rituals route the overlay calls answers what ROUTE_IO declares", asy
   expect(view.due.map((r) => r.id).sort()).toEqual([ids.runA, ids.runB].sort());
   expect(view.commitments).toHaveLength(2);
 
-  const start = (await call("rituals.run-start", `/rituals/runs/${ids.runA}/start`, { threadId: crypto.randomUUID() })) as { opening: string };
+  const start = (await call("rituals.run-start", `/rituals/runs/${ids.runA}/start`, {})) as { opening: string };
   expect(start.opening).toBe("▶ Close the day");
+  expect(((await call("rituals.view", "/rituals")) as RitualsView).started).toEqual([{ id: ids.runA, ritualName: "Close the day", startedAt: NOW }]);
   await call("rituals.run-skip", `/rituals/runs/${ids.runB}/skip`, {});
   await call("commitments.update", `/commitments/${ids.done}`, { status: "done" });
   await call("commitments.update", `/commitments/${ids.done}`, { seen: true });

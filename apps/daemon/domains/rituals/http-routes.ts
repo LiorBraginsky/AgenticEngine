@@ -20,6 +20,8 @@ export interface RitualsHttpDeps {
   /** A prep job may have been queued or unblocked. */
   onChange?: () => void;
   now?: () => number;
+  /** The one conversation's thread id, made when there is none yet: a started run is bound to it. */
+  conversation: () => string;
 }
 
 async function readJson(req: Request): Promise<{ ok: true; body: unknown } | { ok: false; res: Response }> {
@@ -61,7 +63,8 @@ const RitualBody = z.object({
   days: z.array(z.number().int().min(0).max(6)).max(7).optional(),
   enabled: z.boolean().optional(),
 });
-const StartBody = z.object({ threadId: z.string().min(8).max(64) });
+// An older overlay still sends a thread id: accepted and ignored (the daemon owns the conversation).
+const StartBody = z.object({ threadId: z.string().max(64).optional() });
 const CommitmentBody = z.object({
   status: z.enum(["open", "done", "dropped"]).optional(),
   seen: z.literal(true).optional(),
@@ -77,7 +80,13 @@ export interface RitualsView {
   commitments: Commitment[];
   /** Run in progress (started ≤ 30 min ago), if any. */
   active: (RitualRun & { ritualName: string }) | null;
+  /** When runs were started, newest first (labels in the conversation); no thread ids. */
+  started: StartedRun[];
 }
+
+export interface StartedRun { id: string; ritualName: string; startedAt: number }
+/** How many past starts the view carries. */
+export const STARTED_RUNS_MAX = 200;
 
 export function ritualsView(store: RitualStore, now: number): RitualsView {
   const rituals = store.listRituals();
@@ -86,12 +95,16 @@ export function ritualsView(store: RitualStore, now: number): RitualsView {
     .listRuns(["due"], 20)
     .filter((r) => now - r.scheduledFor <= CLOSED_WINDOW_MS && nameOf(r.ritualId) !== "")
     .map((r) => ({ ...r, ritualName: nameOf(r.ritualId) }));
-  const started = store.listRuns(["started"], 1)[0];
+  const current = store.listRuns(["started"], 1)[0];
   const active =
-    started && started.startedAt !== null && now - started.startedAt <= RUN_ACTIVE_MS
-      ? { ...started, ritualName: nameOf(started.ritualId) }
+    current && current.startedAt !== null && now - current.startedAt <= RUN_ACTIVE_MS
+      ? { ...current, ritualName: nameOf(current.ritualId) }
       : null;
-  return { rituals, due, commitments: store.listCommitments(now - CLOSED_WINDOW_MS), active };
+  const started = store
+    .listRuns(["started", "done"], STARTED_RUNS_MAX)
+    .flatMap((r) => (r.startedAt !== null && nameOf(r.ritualId) !== "" ? [{ id: r.id, ritualName: nameOf(r.ritualId), startedAt: r.startedAt }] : []))
+    .sort((a, b) => b.startedAt - a.startedAt);
+  return { rituals, due, commitments: store.listCommitments(now - CLOSED_WINDOW_MS), active, started };
 }
 
 const notFound = (): Response => Response.json({ error: "not_found" }, { status: 404 });
@@ -120,9 +133,14 @@ export function ritualsRoutes(deps: RitualsHttpDeps): HttpSurfaceBinding<"ritual
         return r.ok ? Response.json({ ok: true, ritual: r.value }) : bad(r.error);
       }),
       "rituals.run-start": post(deps, (body, id, now) => {
-        const p = StartBody.safeParse(body);
-        if (!p.success) return bad("thread_id_required");
-        const run = store.startRun(id, p.data.threadId, now);
+        if (!StartBody.safeParse(body).success) return bad("bad_body");
+        const known = store.getRun(id);
+        if (!known) return notFound();
+        // Bound to the one conversation; a retry of a start (lost reply) keeps its thread. A run
+        // that cannot start makes no thread.
+        const startable = known.status === "due" || known.status === "missed" || known.status === "skipped";
+        const threadId = known.status === "started" ? known.threadId : startable ? deps.conversation() : null;
+        const run = threadId === null ? undefined : store.startRun(id, threadId, now);
         if (!run) return store.getRun(id) ? Response.json({ error: "not_startable" }, { status: 409 }) : notFound();
         const ritual = store.getRitual(run.ritualId);
         if (!ritual) return notFound();

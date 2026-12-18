@@ -18,8 +18,8 @@ export interface RitualsApiDeps {
 
 export interface RitualsApi {
   view(): Promise<RitualsView>;
-  /** Start a due run on a fresh thread; resolves to the opening to submit, or undefined. */
-  start(runId: string, threadId: string): Promise<string | undefined>;
+  /** Start a due run in the one conversation; resolves to the opening to submit, or undefined. */
+  start(runId: string): Promise<string | undefined>;
   skip(runId: string): Promise<boolean>;
   setRitualEnabled(id: string, enabled: boolean): Promise<boolean>;
   deleteRitual(id: string): Promise<boolean>;
@@ -47,9 +47,9 @@ export function createRitualsApi(deps: RitualsApiDeps): RitualsApi {
       if (!sent.ok) throw new Error(`rituals: HTTP ${sent.status}`);
       return RitualsViewSchema.parse(await sent.response.json());
     },
-    async start(runId, threadId) {
+    async start(runId) {
       try {
-        const sent = await client.send("rituals.run-start", { params: { id: runId }, body: { threadId } });
+        const sent = await client.send("rituals.run-start", { params: { id: runId }, body: {} });
         if (sent.kind !== "response" || !sent.ok) return undefined;
         const p = StartReply.safeParse(await sent.response.json());
         return p.success ? p.data.opening : undefined;

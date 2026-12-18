@@ -1,8 +1,8 @@
 /**
  * Gate 2 (producer → consumer), spec rituals-and-commitments: the REAL daemon, store, scheduler,
  * brain loop, tools, prep worker and HTTP routes. Only the model is scripted and the clock injected.
- * Path: create ritual (HTTP) → time passes (scheduler) → due run + offer → start with a thread id →
- * a WS turn on that thread carries the ritual guide → the model saves commitments → prep drafts →
+ * Path: create ritual (HTTP) → time passes (scheduler) → due run + offer → start (bound to the one
+ * conversation) → a WS turn of that conversation carries the ritual guide → the model saves commitments → prep drafts →
  * GET /rituals shows the draft → mark it seen / done.
  */
 import { test, expect } from "bun:test";
@@ -43,11 +43,11 @@ function scriptedBrain(): { client: ModelClient; requests: ModelRequest[] } {
   return { client, requests };
 }
 
-function turn(port: number, token: string, text: string, threadId: string): Promise<void> {
+function turn(port: number, token: string, text: string, threadId?: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}`, { headers: { Origin: ORIGIN }, protocols: [token] });
     const timer = setTimeout(() => { ws.close(); reject(new Error("timeout")); }, 5000);
-    ws.addEventListener("open", () => ws.send(JSON.stringify({ type: "session_start", trigger: "user", text, client_session_id: "c", thread_id: threadId })));
+    ws.addEventListener("open", () => ws.send(JSON.stringify({ type: "session_start", trigger: "user", text, client_session_id: "c", ...(threadId ? { thread_id: threadId } : {}) })));
     ws.addEventListener("message", (e) => {
       if ((JSON.parse(e.data as string) as { type: string }).type === "session_end") {
         clearTimeout(timer);
@@ -67,7 +67,7 @@ async function until(cond: () => Promise<boolean>): Promise<void> {
   }
 }
 
-test("ritual end to end: due → start on a fresh thread → guided turn saves commitments → draft ready", async () => {
+test("ritual end to end: due → start in the one conversation → guided turn saves commitments → draft ready", async () => {
   const dataDir = mkdtempSync(join(tmpdir(), "rituals-e2e-"));
   const prev = { AGENTIC_DATA_DIR: process.env.AGENTIC_DATA_DIR, EMBEDDING_PROVIDER: process.env.EMBEDDING_PROVIDER, AGENTIC_MEMORY_IDLE_MS: process.env.AGENTIC_MEMORY_IDLE_MS };
   process.env.AGENTIC_DATA_DIR = dataDir;
@@ -106,16 +106,15 @@ test("ritual end to end: due → start on a fresh thread → guided turn saves c
     const runId = view.due[0]!.id;
     expect(offers[0]).toMatchObject({ trigger: { kind: "ritual", id: runId }, action: { kind: "start_ritual", runId } });
 
-    // Start needs a thread id; the reply gives the opening the overlay submits.
-    expect((await fetch(`${base}/rituals/runs/${runId}/start`, { method: "POST", headers: auth, body: "{}" })).status).toBe(400);
-    const threadId = crypto.randomUUID();
-    const started = (await (await fetch(`${base}/rituals/runs/${runId}/start`, { method: "POST", headers: auth, body: JSON.stringify({ threadId }) })).json()) as { opening: string };
+    // Start takes no thread id (the daemon binds the one conversation); the reply gives the
+    // opening the overlay submits.
+    const started = (await (await fetch(`${base}/rituals/runs/${runId}/start`, { method: "POST", headers: auth, body: "{}" })).json()) as { opening: string };
     expect(started.opening).toBe("▶ Close the day");
     // A lost reply can be retried; a started run cannot be skipped.
-    expect((await fetch(`${base}/rituals/runs/${runId}/start`, { method: "POST", headers: auth, body: JSON.stringify({ threadId }) })).status).toBe(200);
+    expect((await fetch(`${base}/rituals/runs/${runId}/start`, { method: "POST", headers: auth, body: "{}" })).status).toBe(200);
     expect((await fetch(`${base}/rituals/runs/${runId}/skip`, { method: "POST", headers: auth, body: "{}" })).status).toBe(409);
 
-    await turn(port, token, started.opening, threadId);
+    await turn(port, token, started.opening);
     expect(brain.requests[0]!.system).toContain("Ritual in progress");
     expect(brain.requests[0]!.tools?.some((t) => t.name === "commitments_save")).toBe(true);
 

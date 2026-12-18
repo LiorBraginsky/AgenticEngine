@@ -114,8 +114,10 @@ test("api: replies are schema-parsed, token in the header, start returns the ope
     },
   });
   expect((await api.view()).due[0]!.ritualName).toBe("Close the day");
-  expect(await api.start("run 1", "t1")).toBe("▶ Close");
+  expect(await api.start("run 1")).toBe("▶ Close");
   expect(seen[1]!.url).toBe("http://127.0.0.1:7777/rituals/runs/run%201/start");
+  // No thread id: the daemon binds the run to the one conversation.
+  expect(seen[1]!.init?.body).toBe("{}");
   expect((seen[1]!.init?.headers as Record<string, string>).authorization).toBe("Bearer tok");
   expect(seen.every((s) => !s.url.includes("tok"))).toBe(true);
   expect(await api.skip("x")).toBe(false);

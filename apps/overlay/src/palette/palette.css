@@ -33,10 +33,6 @@
   flex-shrink: 0;
   border-bottom: 0.5px solid var(--ds-line);
 }
-.pl-presence { display: flex; align-items: center; width: 22px; justify-content: center; }
-.pl-presence .presence { --p-size: 22px; }
-.pl-presence .presence[data-mode="voice-only"] { display: none; }
-.pl-presence .presence-label { display: none; } /* the status line lives in the footer */
 .pl-input {
   flex: 1;
   min-width: 0;

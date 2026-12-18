@@ -24,6 +24,7 @@ import { createPalette } from "./palette/palette.js";
 import type { CaptionEvent } from "./voice/captions.js";
 import { createPillView, WAVE_BARS } from "./voice/pill-view.js";
 import { createCompanionView } from "./voice/companion-view.js";
+import { cornerOrbPlace, ORB_WINDOW } from "./palette/corner-orb.js";
 import { companionSize } from "./voice/companion.js";
 import type { VoiceIndicatorState } from "./voice/voice-controller.js";
 import { mountDsGallery } from "./ui/ds-gallery.js";
@@ -160,7 +161,13 @@ if (params.get("view") === "ds") {
     onCopy: () => {},
     busy: () => busy,
   });
-  const pp = mountPresence(pal.presenceSlot, pref);
+  // The corner orb as its own window draws it (orb.html), placed as corner-orb.ts places it.
+  frame.style.position = "relative";
+  frame.style.marginTop = "96px";
+  const corner = el("div", { class: "g-corner-orb" });
+  corner.style.cssText = `position:absolute;display:flex;align-items:center;justify-content:center;pointer-events:none;width:${ORB_WINDOW}px;height:${ORB_WINDOW}px;left:${cornerOrbPlace({ x: 0, y: 0, width: 750 }).x}px;top:${cornerOrbPlace({ x: 0, y: 0, width: 750 }).y}px`;
+  frame.appendChild(corner);
+  const pp = mountPresence(corner, pref, "lg");
   const text = params.get("text") ?? "";
   pal.input.value = text;
   pal.input.dispatchEvent(new Event("input"));

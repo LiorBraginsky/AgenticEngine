@@ -92,8 +92,6 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
 export interface Palette {
   readonly root: HTMLElement;
   readonly input: HTMLInputElement;
-  /** Where the caller mounts the presence (search bar, left). */
-  readonly presenceSlot: HTMLElement;
   /** Right end of the search bar, for voice controls (the voice code mounts its mic here). */
   readonly micSlot: HTMLElement;
   /** Footer status: presence mini + label. */
@@ -139,7 +137,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
 
   const root = el("div", "palette ds");
   const search = el("div", "pl-search");
-  const presenceSlot = el("div", "pl-presence");
   const backChip = el("button", "pl-back");
   backChip.append(icon("back", 13), document.createTextNode("Chat"));
   backChip.title = "Back to commands (Esc)";
@@ -155,7 +152,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   input.setAttribute("aria-autocomplete", "list");
   const micSlot = el("div", "pl-mic");
   micSlot.id = "voice-slot";
-  search.append(presenceSlot, backChip, input, micSlot);
+  search.append(backChip, input, micSlot);
 
   const body = el("div", "pl-body");
   const list = el("div", "pl-list");
@@ -450,7 +447,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   return {
     root,
     input,
-    presenceSlot,
     micSlot,
     statusSlot,
     view: () => view,

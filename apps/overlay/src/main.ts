@@ -11,8 +11,9 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { createCornerOrb, EV_ORB_STATE, ORB_LABEL } from "./palette/corner-orb.js";
 import { LogicalPosition } from "@tauri-apps/api/dpi";
-import { currentMonitor } from "@tauri-apps/api/window";
+import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
 import { activeMonitor } from "./lifecycle/active-monitor.js";
 import { logicalWorkArea } from "./voice/quick-voice.js";
 import { emitTo, listen } from "@tauri-apps/api/event";
@@ -36,7 +37,6 @@ import { initialPresence, presenceView, reducePresence, type PresenceEvent } fro
 import { isContent, type RenderMode } from "./widgets/dismiss-policy.js";
 import { answerInline, outcomeInline, shownInPill } from "./palette/routing.js";
 import { readAuthToken } from "./daemon-auth.js";
-import { mountPresence } from "./presence/render.js";
 import { getPresencePref, hasLocalPresence, parsePresencePref, setPresencePref, type PresencePref } from "./presence/prefs.js";
 import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, parsePresenceLevel } from "./presence/events.js";
 import { createLevelDriver, rafClock } from "./presence/level.js";
@@ -141,11 +141,29 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   busy: () => inFlight,
 });
 const input = palette.input;
-const panelPresence = mountPresence(palette.presenceSlot, presencePref);
+// The palette's orb hangs over its top corner, past the frame, in a window of its own (orb.html).
+const mainWindow = getCurrentWindow();
+const orbWindow = (): Promise<WebviewWindow | null> => WebviewWindow.getByLabel(ORB_LABEL);
+const cornerOrb = createCornerOrb({
+  paletteRect: async () => {
+    const [pos, size, scale] = await Promise.all([mainWindow.outerPosition(), mainWindow.outerSize(), mainWindow.scaleFactor()]);
+    return scale > 0 ? { x: pos.x / scale, y: pos.y / scale, width: size.width / scale } : null;
+  },
+  moveTo: async (x, y) => { await (await orbWindow())?.setPosition(new LogicalPosition(x, y)); },
+  show: async () => {
+    const w = await orbWindow();
+    await w?.setAlwaysOnTop(true);
+    await w?.show();
+  },
+  hide: async () => { await (await orbWindow())?.hide(); },
+  send: (state) => { emitTo(ORB_LABEL, EV_ORB_STATE, { state }).catch(() => {/* ignore */}); },
+  enabled: () => presencePref.mode !== "voice-only",
+});
 
 function applyPanelPresence(p: PresencePref): void {
   presencePref = p;
-  panelPresence.setPref(p);
+  emitTo(ORB_LABEL, EV_PRESENCE_PREF, p).catch(() => {/* ignore */});
+  if (cornerOrb.visible) cornerOrb.show(); // a look with no orb hides it
   quickRef.current?.setPref(p);
   palette.refresh();
 }
@@ -156,7 +174,7 @@ let palettePresence = initialPresence(Date.now());
 let paletteTick: ReturnType<typeof setInterval> | undefined;
 function paintPalettePresence(): void {
   const view = presenceView(palettePresence, Date.now());
-  panelPresence.update(view);
+  cornerOrb.setState(view.state);
   quickRef.current?.presence(view);
   palette.setStatus(view.label);
 }
@@ -176,7 +194,7 @@ void listen<unknown>(EV_PRESENCE, (event) => {
   if (e !== undefined && VOICE_EVENTS.has(e.type)) palettePresenceEvent(e);
 });
 const pushPaletteLevel = createLevelDriver((v) => {
-  panelPresence.setLevel(v);
+  if (cornerOrb.visible) emitTo(ORB_LABEL, EV_PRESENCE_LEVEL, { level: v }).catch(() => {/* ignore */});
   quickRef.current?.setLevel(v);
 }, rafClock);
 void listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
@@ -196,6 +214,7 @@ let hiddenAt = 0;
 function markPaletteHidden(): void {
   paletteVisible = false;
   hiddenAt = Date.now();
+  cornerOrb.hide();
 }
 // The global hotkey hides the window from Rust (a toggle); it tells us so routing stays right.
 void listen("panel-hidden", () => {
@@ -813,7 +832,7 @@ window.addEventListener("focus", () => {
   // voice: a click on the quick-voice pill focuses this window, but the palette is not on screen.
   if (quickRef.current?.isPill === true) return;
   paletteVisible = true;
-  panelPresence.wake(); // back on screen: draw now, and retry a GPU orb lost while hidden
+  cornerOrb.show(); // also on a later focus: the orb is ordered in front of the palette again
   void presenceSync.pull();
   // Raycast-style "pop to root": after a while away, open on the command list.
   if (!inFlight && hiddenAt !== 0 && Date.now() - hiddenAt > POP_TO_ROOT_MS) palette.popToRoot();
@@ -909,7 +928,7 @@ quickRef.current = mountQuickVoice({
   },
   onExpanded: () => {
     paletteVisible = true;
-    panelPresence.wake(); // the palette's orb was display:none behind the pill
+    cornerOrb.show();
     palette.focus();
   },
   pill: () => appearance.pill,
@@ -1005,6 +1024,7 @@ async function openPaletteForCard(): Promise<boolean> {
     return false;
   }
   paletteVisible = true;
+  cornerOrb.show();
   return true;
 }
 /**

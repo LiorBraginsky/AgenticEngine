@@ -11,14 +11,11 @@ import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
-import { MemoryStore } from "./store.js";
-import { WriteGate } from "./write-gate.js";
-import { RuleBasedScanner } from "./scanner/memory-scanner.js";
-import { MemoryActionPort } from "./memory-action-port.js";
-import type { AgentProvider } from "../providers/provider.js";
+import { MemoryActionPort, MemoryStore, RuleBasedScanner, WriteGate } from "../memory/index.js";
+import type { AgentProvider } from "./provider.js";
 import type { ModelClient, ModelRequest } from "../models/index.js";
 import { TokenStore } from "@agentic/kernel";
-import { ACTION_SECTION_HEADING } from "../providers/action-record.js";
+import { ACTION_SECTION_HEADING } from "./action-record.js";
 
 const ORIGIN = "tauri://localhost";
 const THREAD = "6f1c2b9e-4d3a-4e8b-9a71-2c5d8e0f1a23";
@@ -72,7 +69,7 @@ async function withDaemon<T>(dataDir: string, requests: ModelRequest[], body: (p
   const store = new MemoryStore({ dataDir });
   const scanner = new RuleBasedScanner();
   const memoryActionPort = new MemoryActionPort(store, new WriteGate(store, scanner), scanner);
-  const { createLlmAgentProvider } = await import("../providers/llm-agent-provider.js");
+  const { createLlmAgentProvider } = await import("./llm-agent-provider.js");
   const provider: AgentProvider = createLlmAgentProvider({ id: "some-brain", model: scriptedModel(requests), memoryActionPort });
   const { startDaemon } = await import("../../src/index.js");
   const server = startDaemon(0, provider);

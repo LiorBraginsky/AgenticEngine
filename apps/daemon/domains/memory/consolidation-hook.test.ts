@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { MemoryStore } from "./store.js";
 import { ConsolidationHook } from "./consolidation-hook.js";
+import { currentConversationId } from "./current-conversation.js";
 
 function fresh() {
   const dir = mkdtempSync(join(tmpdir(), "mf01-hook-"));
@@ -55,5 +56,18 @@ test("distillation_events table exists (schema present; MF-01 writes no rows)", 
   const { store } = fresh();
   const count = (store.rawDb().query("SELECT COUNT(*) AS n FROM distillation_events").get() as { n: number }).n;
   expect(count).toBe(0);
+  store.close();
+});
+
+test("dismissing a forgotten thread leaves it forgotten, so it is never the current conversation again", async () => {
+  const { store, hook } = fresh();
+  const older = store.createThread();
+  const erased = store.createThread();
+  store.rawDb().query("UPDATE threads SET status = 'forgotten' WHERE thread_id = ?").run(erased);
+  await hook.dismiss([older, erased]);
+  const status = (id: string) => (store.rawDb().query("SELECT status FROM threads WHERE thread_id = ?").get(id) as { status: string }).status;
+  expect(status(erased)).toBe("forgotten");
+  expect(status(older)).toBe("dismissed");
+  expect(currentConversationId(store)).toBe(older);
   store.close();
 });

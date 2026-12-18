@@ -215,8 +215,9 @@ test("cross-thread: new thread beginTurn returns prior thread's distilled fact a
   store.appendMessages(threadA, [{ role: "user", content: "deploy is yeet.sh" }], "sa");
   await hook.dismiss([threadA]);
 
-  // 2. Thread B: a fresh session_start with NO thread_id mints B and injects A's fact
-  const begin = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "hi" });
+  // 2. Thread B: a session_start with a fresh thread_id makes B and injects A's fact
+  //    (without a thread_id the turn would continue A, the current conversation)
+  const begin = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "hi", thread_id: crypto.randomUUID() });
 
   // 3. Assert: priorMessages contains the injected fact from thread A
   expect(begin.priorMessages).toContainEqual({ role: "user", content: "[remembered] deploy is yeet.sh" });
@@ -936,7 +937,8 @@ test("v2-07: overlapping-dismiss — thread B retrieve INCLUDES thread A's in-fl
   );
 
   // beginTurn races the in-flight distill — whenIdle blocks it until A's distill commits
-  const beginResult = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "what is my city?" });
+  // A fresh thread_id: without one the turn would continue A, whose tail already holds the words.
+  const beginResult = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "what is my city?", thread_id: crypto.randomUUID() });
 
   // Ensure the dismiss settled (no dangling promise)
   await dismissPromise;

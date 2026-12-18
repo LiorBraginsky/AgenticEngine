@@ -91,10 +91,10 @@ test("DoD#2 — second session_start with the SAME adopted id hydrates turn-1 (w
   db.close();
 });
 
-test("DoD#3a — no thread_id → daemon-minted thread (unchanged MF-01 degenerate path)", async () => {
+test("DoD#3a — no thread_id → the turn lands in a daemon-owned thread (the current conversation)", async () => {
   await runTurn("no-thread-id turn");
   const db = openDb();
-  // A thread exists whose id we did NOT supply, and it carries the message.
+  // The message landed in a stored thread (the daemon picks which; one-conversation-restart.daemon.test.ts pins it).
   const row = db.query("SELECT thread_id FROM messages WHERE content = 'no-thread-id turn' LIMIT 1").get() as { thread_id: string } | null;
   expect(row).not.toBeNull();
   expect(typeof row!.thread_id).toBe("string");

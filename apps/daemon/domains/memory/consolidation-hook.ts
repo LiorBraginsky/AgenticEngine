@@ -40,7 +40,8 @@ export class ConsolidationHook {
     if (threadIds.length === 0) return;
     // Phase 1: flip ALL statuses first
     for (const id of threadIds) {
-      this.store.rawDb().query("UPDATE threads SET status = 'dismissed' WHERE thread_id = ?").run(id);
+      // A forgotten thread stays forgotten: it must never come back as the current conversation.
+      this.store.rawDb().query("UPDATE threads SET status = 'dismissed' WHERE thread_id = ? AND status != 'forgotten'").run(id);
     }
     // Phase 2: fire the handler ONCE (ONE code path runs the projection)
     await this.handler(threadIds, triggerThreadId ?? threadIds[0]!);

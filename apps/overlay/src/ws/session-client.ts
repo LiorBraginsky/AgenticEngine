@@ -110,12 +110,10 @@ export interface RunSessionOptions {
   /** Fired once when the daemon acks this turn: the turn is accepted and work is running. */
   onAck?: () => void;
   /**
-   * CM-01 (spec §3.3): the durable thread to continue. The overlay mints this
-   * client-side (crypto.randomUUID, same posture as client_session_id) on the
-   * first submit of a conversation and passes it on every continuation turn;
-   * the daemon ADOPTS an unknown-but-UUID-shaped value as the new thread's id
-   * (session_ack carries no thread_id, so the client owns the mint). Absent ⇒
-   * a brand-new conversation (daemon mints, MF-01 §3.1).
+   * CM-01 (spec §3.3): the durable thread to continue. Set only when a ritual's
+   * Start bound the run to a client-minted id; the daemon ADOPTS an
+   * unknown-but-UUID-shaped value as the new thread's id. Absent ⇒ the daemon
+   * continues its one current conversation (or makes one when there is none).
    * Designed as an option field (not a positional param) so chunk 02's
    * persistent-socket refactor reuses runSession unchanged.
    */

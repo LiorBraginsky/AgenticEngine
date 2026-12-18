@@ -25,7 +25,7 @@ function freshTL() {
   return { store, lifecycle };
 }
 
-test("no thread_id mints a NEW thread; prior tail is empty (single-turn = degenerate one-turn thread)", async () => {
+test("no thread_id and no thread yet makes a NEW thread; prior tail is empty", async () => {
   const { lifecycle } = fresh();
   const begin = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "hi" });
   expect(typeof begin.threadId).toBe("string");
@@ -97,8 +97,9 @@ test("a NEW thread is injected with the cross-thread distilled slice (injection-
   const tA = store.createThread();
   store.appendMessages(tA, [{ role: "user", content: "deploy is yeet.sh" }], "sa");
   await hook.dismiss([tA]);
-  // Thread B: a fresh session_start with NO thread_id mints B and injects A's fact.
-  const begin = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "hi" });
+  // Thread B: a session_start with a fresh thread_id makes B and injects A's fact.
+  // (Without a thread_id the turn would continue A, the current conversation.)
+  const begin = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "hi", thread_id: crypto.randomUUID() });
   expect(begin.priorMessages).toContainEqual({ role: "user", content: "[remembered] deploy is yeet.sh" });
 });
 
@@ -112,8 +113,8 @@ test("injected cross-thread slice is NOT re-persisted into the new thread (delta
   const tA = store.createThread();
   store.appendMessages(tA, [{ role: "user", content: "fact A" }], "sa");
   await hook.dismiss([tA]);
-  // Thread B: beginTurn injects A's distilled fact into priorMessages.
-  const b = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "hi" });
+  // Thread B (a fresh id, so not a continuation of A): beginTurn injects A's distilled fact.
+  const b = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "hi", thread_id: crypto.randomUUID() });
   lifecycle.bindSession("sb", b.threadId, b.priorMessages.length);
   // Provider re-attaches injected prefix + appends the user turn.
   lifecycle.endTurn(b.threadId, "sb", [...b.priorMessages, { role: "user", content: "hi" }]);
@@ -158,8 +159,8 @@ test("v2-08: a KNOWN-thread turn ALSO injects the cross-thread distilled slice B
   const tA = store.createThread();
   store.appendMessages(tA, [{ role: "user", content: "deploy is yeet.sh" }], "sa");
   await hook.dismiss([tA]);
-  // Thread B: turn 1 (new) — flush a turn so B becomes a KNOWN thread.
-  const b1 = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "hi" });
+  // Thread B: turn 1 (new, a fresh id) — flush a turn so B becomes a KNOWN thread.
+  const b1 = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "hi", thread_id: crypto.randomUUID() });
   lifecycle.bindSession("sb1", b1.threadId, b1.priorMessages.length);
   lifecycle.endTurn(b1.threadId, "sb1", [...b1.priorMessages, { role: "user", content: "hi" }]);
   // Thread B turn 2: KNOWN thread → must inject A's fact BEFORE B's own tail.
@@ -237,5 +238,105 @@ test("§3.3a: session_start with a status='forgotten' id mints a FRESH thread; t
   // Husk unchanged (status still forgotten, no new messages appended to it)
   expect(JSON.stringify(db.query("SELECT status, title, last_active_at FROM threads WHERE thread_id=?").get(t.threadId))).toBe(huskBefore);
   expect((db.query("SELECT COUNT(*) AS n FROM messages WHERE thread_id=? AND content!=?").get(t.threadId, REDACTION_MARKER) as { n: number }).n).toBe(0);
+  store.close();
+});
+
+// ---- one conversation: a turn without thread_id continues the current conversation ----
+
+/** Pin a thread's last_active_at so the order does not depend on the clock. */
+function setLastActive(store: MemoryStore, threadId: string, at: number): void {
+  store.rawDb().query("UPDATE threads SET last_active_at = ? WHERE thread_id = ?").run(at, threadId);
+}
+
+test("no thread_id and no thread yet: exactly one thread is made, and the next no-id turn continues it", async () => {
+  const { store, lifecycle } = fresh();
+  const t1 = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "hi" });
+  expect(store.threadExists(t1.threadId)).toBe(true);
+  lifecycle.bindSession("s1", t1.threadId, 0);
+  lifecycle.endTurn(t1.threadId, "s1", [{ role: "user", content: "hi" }, { role: "assistant", content: "hello" }]);
+  const t2 = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "again" });
+  expect(t2.threadId).toBe(t1.threadId);
+  expect(t2.priorMessages).toEqual([{ role: "user", content: "hi" }, { role: "assistant", content: "hello" }]);
+  expect((store.rawDb().query("SELECT COUNT(*) AS n FROM threads").get() as { n: number }).n).toBe(1);
+  store.close();
+});
+
+test("no thread_id with existing threads continues the most recently active one (status dismissed included)", async () => {
+  const { store, lifecycle } = fresh();
+  const older = store.createThread();
+  const newer = store.createThread();
+  store.appendMessages(older, [{ role: "user", content: "old words" }], "so");
+  store.appendMessages(newer, [{ role: "user", content: "new words" }], "sn");
+  setLastActive(store, older, 1_000);
+  setLastActive(store, newer, 2_000);
+  // A closed socket dismissed it: it is still the conversation to continue.
+  store.rawDb().query("UPDATE threads SET status = 'dismissed' WHERE thread_id = ?").run(newer);
+  const t = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "next" });
+  expect(t.threadId).toBe(newer);
+  expect(t.priorMessages).toEqual([{ role: "user", content: "new words" }]);
+  store.close();
+});
+
+test("no thread_id: equal last_active_at picks the same thread every time (newer created_at, then larger id)", async () => {
+  const { store, lifecycle } = fresh();
+  const a = store.createThread();
+  const b = store.createThread();
+  const db = store.rawDb();
+  db.query("UPDATE threads SET last_active_at = 5, created_at = 1 WHERE thread_id = ?").run(a);
+  db.query("UPDATE threads SET last_active_at = 5, created_at = 2 WHERE thread_id = ?").run(b);
+  expect((await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "x" })).threadId).toBe(b);
+  db.query("UPDATE threads SET created_at = 2 WHERE thread_id = ?").run(a);
+  const larger = a > b ? a : b;
+  expect((await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "y" })).threadId).toBe(larger);
+  store.close();
+});
+
+test("no thread_id skips a forgotten latest thread and continues the latest one not forgotten", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mf01-tl-cur-"));
+  const store = new MemoryStore({ dataDir: dir });
+  const gate = new WriteGate(store, new RuleBasedScanner());
+  const lifecycle = new ThreadLifecycle(store, gate);
+  const kept = store.createThread();
+  const erased = store.createThread();
+  store.appendMessages(kept, [{ role: "user", content: "kept words" }], "sk");
+  store.appendMessages(erased, [{ role: "user", content: "erased words" }], "se");
+  setLastActive(store, kept, 1_000);
+  setLastActive(store, erased, 2_000);
+  expect(gate.forgetThread(erased, { actor: "user", authored_by: "human" })).toEqual({ ok: true });
+  const t = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "next" });
+  expect(t.threadId).toBe(kept);
+  expect(t.priorMessages).toEqual([{ role: "user", content: "kept words" }]);
+  store.close();
+});
+
+test("no thread_id when every thread is forgotten makes a fresh thread (never reuses a husk)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mf01-tl-cur-"));
+  const store = new MemoryStore({ dataDir: dir });
+  const gate = new WriteGate(store, new RuleBasedScanner());
+  const lifecycle = new ThreadLifecycle(store, gate);
+  const erased = store.createThread();
+  store.appendMessages(erased, [{ role: "user", content: "erased words" }], "se");
+  expect(gate.forgetThread(erased, { actor: "user", authored_by: "human" })).toEqual({ ok: true });
+  const t = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "next" });
+  expect(t.threadId).not.toBe(erased);
+  expect(store.threadExists(t.threadId)).toBe(true);
+  expect(t.priorMessages).toEqual([]);
+  store.close();
+});
+
+test("an explicit thread_id still wins over the current conversation (known id continues, unknown UUID is adopted)", async () => {
+  const { store, lifecycle } = fresh();
+  const older = store.createThread();
+  const newer = store.createThread();
+  store.appendMessages(older, [{ role: "user", content: "old words" }], "so");
+  setLastActive(store, older, 1_000);
+  setLastActive(store, newer, 2_000);
+  const known = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "x", thread_id: older });
+  expect(known.threadId).toBe(older);
+  expect(known.priorMessages).toEqual([{ role: "user", content: "old words" }]);
+  const newId = crypto.randomUUID();
+  const adopted = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "y", thread_id: newId });
+  expect(adopted.threadId).toBe(newId);
+  expect(adopted.priorMessages).toEqual([]);
   store.close();
 });

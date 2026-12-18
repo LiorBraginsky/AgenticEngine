@@ -31,8 +31,8 @@ export const SessionStart = z.object({
   client_session_id: z.string().optional(),
   /**
    * MF-01 (spec §3.1 / §5): additive optional thread continuation handle.
-   * Present ⇒ daemon hydrates that thread's tail; absent/unknown ⇒ daemon mints
-   * a NEW thread (single-turn = a degenerate one-turn thread). This is the SAME
+   * Present ⇒ daemon hydrates that thread's tail; absent ⇒ daemon continues
+   * the current conversation; unknown ⇒ a new thread. This is the SAME
    * additive-optional posture as `trigger`/`source` — NOT a 7th envelope variant;
    * the 6-variant discriminated union is byte-unchanged.
    */

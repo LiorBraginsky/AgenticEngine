@@ -522,13 +522,11 @@ setInterval(() => {
 let inFlight = false;
 
 // ---------------------------------------------------------------------------
-// CM-01 (spec §3.3): the durable thread the overlay is continuing. Minted on
-// the first submit of a conversation (crypto.randomUUID — same client-mint
-// posture as client_session_id; session_ack carries no thread_id so the client
-// owns the id and the daemon ADOPTS it). Passed on EVERY subsequent session_start.
-//
-// Kept for as long as the app runs: hiding the palette or closing the answer card does
-// NOT reset it. Only a ritual's Start (resetConversation) replaces it.
+// The thread a ritual's Start bound this app run to, else undefined. The daemon owns the one
+// conversation: a turn without a thread id continues it (also after a restart), so the overlay
+// mints no id for normal turns. Once a ritual's Start sets it (the daemon adopts that id), every
+// later turn of this app run is sent with it; hiding the palette or closing the answer card does
+// NOT reset it. resetConversation clears it and startRitual sets the new ritual's id.
 // ---------------------------------------------------------------------------
 let currentThreadId: string | undefined;
 
@@ -618,11 +616,6 @@ function submitText(
   // failure before the session starts (daemon down) still has a place to show.
   if (viaPalette) palette.requestStarted(text);
 
-  // CM-01: mint the thread id once per conversation; reuse it on every continuation turn.
-  if (currentThreadId === undefined) {
-    currentThreadId = crypto.randomUUID();
-  }
-
   // voice: remember this turn's show_text so the voice path can speak it.
   let shown: string | undefined;
   // A turn not asked from the palette (the voice pill, a card) is still part of the one
@@ -630,7 +623,8 @@ function submitText(
   let recorded = false;
 
   return connection.runSession(text, {
-    threadId: currentThreadId,
+    // No id for a normal turn: the daemon continues its one conversation.
+    ...(currentThreadId !== undefined ? { threadId: currentThreadId } : {}),
     onToolCall: (ctx) => {
       if (viaPalette) palette.handedOff();
       onToolCall(ctx);

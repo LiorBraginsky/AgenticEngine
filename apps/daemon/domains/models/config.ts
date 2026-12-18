@@ -257,6 +257,12 @@ export function roleTarget(role: ModelRole, env: Record<string, string | undefin
   };
 }
 
+/** Whether the role has its own value; unset means the role runs on its default. */
+export function roleIsSet(role: ModelRole, env: Record<string, string | undefined> = hostEnv()): boolean {
+  const raw = env[ENV_VAR[role]];
+  return raw !== undefined && raw !== "";
+}
+
 /** The model for a role (see roleTarget). */
 export function roleModelRef(role: ModelRole, env: Record<string, string | undefined>): ModelRef {
   return roleTarget(role, env).ref;

@@ -8,6 +8,9 @@
  *   2. Spawning `security` throws (test-setup/keychain-guard.ts).
  *   3. Every secrets store that is not handed a backend uses the in-memory fake
  *      (test-setup/fake-keychain.ts), one set of items per test file.
+ *   4. Memory distills with the deterministic, offline "dumb-tail" provider unless a test names
+ *      another in MEMORY_PROVIDER (the app never picks it on its own). Children started with
+ *      this process's env inherit it.
  *   2 and 3 come from test-setup/child-isolation.ts, which every child process a test starts
  *   preloads too (through BUN_OPTIONS), with this process's temporary HOME unless the test
  *   gives the child its own.
@@ -22,6 +25,7 @@ import { join } from "node:path";
 const tempHome = mkdtempSync(join(realOs.tmpdir(), "agentic-test-home-"));
 process.env.HOME = tempHome;
 process.env.AGENTIC_DATA_DIR = join(tempHome, ".agentic-engine");
+process.env.MEMORY_PROVIDER ??= "dumb-tail";
 
 const removeTempHome = (): void => rmSync(tempHome, { recursive: true, force: true });
 afterAll(removeTempHome);

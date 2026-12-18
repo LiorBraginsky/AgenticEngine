@@ -13,6 +13,7 @@ export {
   endpointProfileVar,
   parseBaseUrl,
   parseModelRef,
+  roleIsSet,
   roleTarget,
   SUPPORTED_PROVIDERS,
 } from "./config.js";

@@ -2,7 +2,7 @@ import type { ConsolidationHook } from "./consolidation-hook.js";
 import type { MemoryStore } from "./store.js";
 import type { MemoryProvider, DistillDelta, FactOp } from "./memory-provider.js";
 import type { MemoryScanner } from "./scanner/memory-scanner.js";
-import { SmartDistillError } from "./providers/smart-distiller-provider.js";
+import { DistillSkippedError, SmartDistillError } from "./providers/smart-distiller-provider.js";
 import { normalizeFactText } from "./normalize-fact-text.js";
 import { memDebug, previewStr } from "./debug-log.js";
 import { applyFactOp } from "./apply-fact-op.js";
@@ -40,6 +40,7 @@ import { applyFactOp } from "./apply-fact-op.js";
  * FAILURE PATH (Phase 1 or tx throws): do NOT advance watermarks. Write one
  *   "distill-failed" (or "distill-truncated" for truncation) event per dismissed thread,
  *   console.error, rethrow. The existing store is unchanged; next dismiss retries.
+ *   A model call that cannot be made (DistillSkippedError) is the same minus the rethrow.
  *
  * MAJOR-3 — SERIALIZE CONCURRENT SAME-TARGET DELTAS (promise-queue):
  *   Smart's Phase-1 distill() is async. Two overlapping dismisses can interleave.
@@ -59,6 +60,7 @@ import { applyFactOp } from "./apply-fact-op.js";
  *
  * Per-thread event: ONE `distill` event for THAT thread with THAT thread's cleanOps.length.
  * Per-thread failure: ONE `distill-failed`/`distill-truncated` event, console.error, rethrow.
+ * A skipped run (DistillSkippedError): ONE `distill-failed` event and one log line, no rethrow.
  */
 async function distillOneThread(
   store: MemoryStore,
@@ -96,6 +98,13 @@ async function distillOneThread(
   try {
     delta = await provider.distill(store, threadId);
   } catch (err) {
+    if (err instanceof DistillSkippedError) {
+      // The model could not be reached: one line, no stack, no contents. Watermarks stay put.
+      // Handled here, not rethrown, so dismiss and idle callers do not log it a second time.
+      store.insertDistillationEvent(threadId, "distill-failed", 0, providerId);
+      console.error(`[distiller] distillation skipped for thread ${threadId}: ${err.message}; its messages stay for the next run`);
+      return;
+    }
     const trigger =
       err instanceof SmartDistillError && err.truncated
         ? "distill-truncated"

@@ -1,8 +1,9 @@
 /**
  * memory-provider-selector.test.ts
  *
- * Tests for selector registration of "smart" (R6). Default IS now "smart" (v2-05 cutover);
- * keyless path falls back to "dumb-tail" with a loud log. fixed-marker is RETIRED (v2-03) — no entry in REGISTRY.
+ * Tests for selector registration of "smart" (R6). Default IS "smart" (v2-05 cutover). A missing
+ * key never selects "dumb-tail": distillation runs on the brain's connection instead.
+ * fixed-marker is RETIRED (v2-03) — no entry in REGISTRY.
  *
  * Test seam (Strike-4 — no shell-out in unit tests): buildMemoryProvider accepts an
  * optional `resolveKey` function. Tests inject a fake resolver returning controlled
@@ -39,18 +40,25 @@ test("MEMORY_PROVIDER=smart + resolvable key => provider.id === 'smart'", async 
   expect(provider.id).toBe("smart");
 });
 
-test("MEMORY_PROVIDER=smart + NO key => console.error fired AND provider.id === 'dumb-tail'", async () => {
+const LOCAL_BRAIN = {
+  AGENTIC_MODEL_BRAIN: "openai-compat:qwen3:8b@ollama",
+  AGENTIC_PROVIDER_OLLAMA_BASE_URL: "http://127.0.0.1:11434/v1",
+};
+const LOCAL_BRAIN_REF = { provider: "openai-compat", model: "qwen3:8b", endpoint: "ollama", local: true };
+
+test("MEMORY_PROVIDER=smart + memory role set but its key missing => fix hint logged, smart distiller on the brain's connection", async () => {
   process.env["MEMORY_PROVIDER"] = "smart";
   const { buildMemoryProvider } = await import("./memory-provider-selector.js");
+  const { SmartDistillerProvider } = await import("./providers/smart-distiller-provider.js");
   const errSpy = spyOn(console, "error").mockImplementation(() => {});
-  const provider = buildMemoryProvider({ resolveKey: () => fakeMissing });
-  expect(errSpy).toHaveBeenCalled();
+  const env = { ...LOCAL_BRAIN, AGENTIC_MODEL_MEMORY: "anthropic:claude-haiku-5-5" };
+  const provider = buildMemoryProvider({ env, resolveKey: () => fakeMissing });
   // The error message must include the fixHint so the operator knows how to fix it
-  const calls = errSpy.mock.calls;
-  const allText = calls.map((c) => c.join(" ")).join(" ");
+  const allText = errSpy.mock.calls.map((c) => c.join(" ")).join(" ");
   expect(allText).toContain(fakeMissing.fixHint);
   errSpy.mockRestore();
-  expect(provider.id).toBe("dumb-tail");
+  expect(provider).toBeInstanceOf(SmartDistillerProvider);
+  expect((provider as InstanceType<typeof SmartDistillerProvider>).modelRef).toEqual(LOCAL_BRAIN_REF);
 });
 
 test("MEMORY_PROVIDER unset + resolvable key => provider.id === 'smart' (v2-05 default flip)", async () => {
@@ -60,26 +68,34 @@ test("MEMORY_PROVIDER unset + resolvable key => provider.id === 'smart' (v2-05 d
   expect(provider.id).toBe("smart");
 });
 
-test("MEMORY_PROVIDER unset + NO key => loud console.error AND falls back to dumb-tail", async () => {
+test("MEMORY_PROVIDER unset + memory role unset + keyless brain => smart distiller on the brain's connection, never dumb-tail", async () => {
   delete process.env["MEMORY_PROVIDER"];
   const { buildMemoryProvider } = await import("./memory-provider-selector.js");
-  const errSpy = spyOn(console, "error").mockImplementation(() => {});
-  const provider = buildMemoryProvider({ resolveKey: () => fakeMissing });
-  expect(errSpy).toHaveBeenCalled();
-  const allText = errSpy.mock.calls.map((c) => c.join(" ")).join(" ");
-  expect(allText).toContain(fakeMissing.fixHint);
-  errSpy.mockRestore();
-  expect(provider.id).toBe("dumb-tail");
+  const { SmartDistillerProvider } = await import("./providers/smart-distiller-provider.js");
+  let asked = false;
+  const provider = buildMemoryProvider({ env: LOCAL_BRAIN, resolveKey: () => {
+    asked = true;
+    return fakeMissing;
+  } });
+  expect(asked).toBe(false);
+  expect(provider).toBeInstanceOf(SmartDistillerProvider);
+  expect((provider as InstanceType<typeof SmartDistillerProvider>).modelRef).toEqual(LOCAL_BRAIN_REF);
 });
 
-test("unknown MEMORY_PROVIDER id => console.error + falls back to dumb-tail (gotcha-#9 never-throw)", async () => {
+test("unknown MEMORY_PROVIDER id => console.error + the smart distiller, never dumb-tail (gotcha-#9 never-throw)", async () => {
   process.env["MEMORY_PROVIDER"] = "nonexistent-provider-xyz";
   const { buildMemoryProvider } = await import("./memory-provider-selector.js");
   const errSpy = spyOn(console, "error").mockImplementation(() => {});
-  const provider = buildMemoryProvider();
+  const provider = buildMemoryProvider({ env: LOCAL_BRAIN });
   expect(errSpy).toHaveBeenCalled();
   errSpy.mockRestore();
-  expect(provider.id).toBe("dumb-tail");
+  expect(provider.id).toBe("smart");
+});
+
+test("MEMORY_PROVIDER=dumb-tail is honoured: the verbatim provider is chosen only by name", async () => {
+  process.env["MEMORY_PROVIDER"] = "dumb-tail";
+  const { buildMemoryProvider } = await import("./memory-provider-selector.js");
+  expect(buildMemoryProvider({ env: LOCAL_BRAIN }).id).toBe("dumb-tail");
 });
 
 test("the default key resolver asks the Keychain for the memory role vendor's account", async () => {
@@ -127,8 +143,8 @@ test("a loopback memory role needs no key: no Keychain read, and an openai-compa
   });
 });
 
-// Lior 2026-12-09: a broken memory-role config falls to dumb-tail; it never uses the Anthropic key.
-test("a broken memory-role config builds dumb-tail and reads no Keychain item", async () => {
+// Owner rule 2026-12-09: a broken memory-role config is never moved to another vendor or key.
+test("a broken memory-role config stays on that role (off until fixed) and reads no Keychain item", async () => {
   const { resolveMemoryRoleKey, buildMemoryProvider } = await import("./memory-provider-selector.js");
   const err = spyOn(console, "error").mockImplementation(() => {});
   try {
@@ -143,7 +159,10 @@ test("a broken memory-role config builds dumb-tail and reads no Keychain item", 
     expect(cred.ok).toBe(false);
     expect(reads).toEqual([]);
     process.env["MEMORY_PROVIDER"] = "smart";
-    expect(buildMemoryProvider({ env }).id).toBe("dumb-tail");
+    const built = buildMemoryProvider({ env });
+    const { SmartDistillerProvider } = await import("./providers/smart-distiller-provider.js");
+    expect(built).toBeInstanceOf(SmartDistillerProvider);
+    expect((built as InstanceType<typeof SmartDistillerProvider>).modelRef).toEqual({ provider: "unconfigured", model: "unconfigured" });
   } finally {
     err.mockRestore();
   }

@@ -247,18 +247,22 @@ function assertBound(surface: SurfaceId, routes: Readonly<Record<string, unknown
   if (missing.length > 0) throw new Error(`[router] routes with no binding: ${missing.join(", ")}`);
 }
 
+/** The request's URL; undefined with no usable Host (an empty one), from which Bun cannot build it. The Host guard refuses those. */
+function urlOf(req: Request): URL | undefined {
+  try {
+    return new URL(req.url);
+  } catch {
+    return undefined;
+  }
+}
+
 /** The daemon's router: every surface of the table, each bound. */
 export function createRouter<D>(bindings: Bindings<D>, verifier: TokenVerifier): Router<D> {
   for (const s of CLAIM_ORDER) assertBound(s, bindings[s].routes);
   return {
     handle(req, opts) {
-      let url: URL;
-      try {
-        url = opts.url ?? new URL(req.url);
-      } catch {
-        // No usable Host (an empty one): Bun cannot build the URL, so the Host guard refuses it here.
-        return refuse(SURFACES.socket.refusals.host);
-      }
+      const url = opts.url ?? urlOf(req);
+      if (url === undefined) return refuse(SURFACES.socket.refusals.host);
       const surface = surfaceOf(url.pathname);
       if (surface === "socket") return answerSocket(bindings.socket, verifier, req, url, opts.hostPort);
       return answerHttp(surface, bindings[surface], verifier, req, url, opts.hostPort);
@@ -270,6 +274,10 @@ export function createRouter<D>(bindings: Bindings<D>, verifier: TokenVerifier):
 export function createSurfaceRouter<S extends HttpSurfaceId>(surface: S, binding: HttpSurfaceBinding<S>, verifier: TokenVerifier): SurfaceRouter {
   assertBound(surface, binding.routes);
   return {
-    handle: (req, opts) => answerHttp(surface, binding, verifier, req, opts.url ?? new URL(req.url), opts.hostPort === CALLER_GUARDED_HOST ? undefined : opts.hostPort),
+    handle: async (req, opts) => {
+      const url = opts.url ?? urlOf(req);
+      if (url === undefined) return refuse(SURFACES[surface].refusals.host);
+      return answerHttp(surface, binding, verifier, req, url, opts.hostPort === CALLER_GUARDED_HOST ? undefined : opts.hostPort);
+    },
   };
 }

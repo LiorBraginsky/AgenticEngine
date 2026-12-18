@@ -57,7 +57,8 @@ export class TokenStore {
   private safeEqual(candidate: string): boolean {
     const a = Buffer.from(candidate);
     const b = Buffer.from(this.secret);
-    if (a.length !== b.length) return false;
+    // An empty secret (a token file left empty by a crash) matches nothing, not an empty token.
+    if (b.length === 0 || a.length !== b.length) return false;
     return timingSafeEqual(a, b);
   }
 

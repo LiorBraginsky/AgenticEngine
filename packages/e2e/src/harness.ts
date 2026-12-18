@@ -206,7 +206,8 @@ export class Engine {
       env.AGENTIC_ENV = "dev";
       env.ANTHROPIC_API_KEY = FAKE_ANTHROPIC_KEY;
     }
-    const proc = Bun.spawn(["bun", "run", DAEMON_ENTRY], { cwd: REPO_ROOT, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    // --no-env-file: a dev daemon reads keys from the env, so a .env in the repo root must not reach it.
+    const proc = Bun.spawn(["bun", "--no-env-file", "run", DAEMON_ENTRY], { cwd: REPO_ROOT, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
     const log = { text: "" };
     void drain(proc.stdout, (s) => { log.text += s; });
     void drain(proc.stderr, (s) => { log.text += s; });

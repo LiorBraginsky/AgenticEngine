@@ -7,7 +7,7 @@
  */
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
-import { existsSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { statSync } from "node:fs";
 import { TokenStore } from "./token-store.js";
@@ -183,5 +183,17 @@ test("a link put at the token path is never followed: no token is written throug
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(elsewhere, { recursive: true, force: true });
+  }
+});
+
+test("an empty token file matches no token, not an empty one", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mf05-tok-"));
+  try {
+    writeFileSync(join(dir, "auth-token"), "", { mode: 0o600 });
+    const store = new TokenStore(dir);
+    expect(store.verify("Bearer ")).toBe(false);
+    expect(store.verifyToken("")).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

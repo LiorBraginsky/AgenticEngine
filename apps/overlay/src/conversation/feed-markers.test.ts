@@ -13,6 +13,7 @@ import { fakeConversation, history } from "./fake-daemon.test-util.js";
 const NOW = Date.UTC(2026, 11, 18, 12, 30);
 const msg = (key: string, at: number): FeedMessage => ({ key, role: "user", text: key, at, forgotten: false, live: false });
 const mark = (key: string, at: number): FeedMarker => ({ key, at, text: key });
+const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 const shape = (items: ReturnType<typeof interleave>): string[] => items.map((i) => ("marker" in i ? `[${i.marker.key}]` : i.message.key));
 
 test("interleave: before the first message at or after it; after the latest; in time order", () => {
@@ -78,4 +79,34 @@ test("a marker on another day carries the date, as message times do", async () =
   const label = `[Morning check-in · started ${formatWhen(yesterday, NOW, "en-GB")}]`;
   expect(rows()).toEqual(["feed-older feed-start", "from yesterday", label, "message 0", "message 1"]);
   expect(label).toContain("17 Dec");
+});
+
+test("a slow markers read never holds up the messages; the label comes when it arrives; a failed read breaks nothing", async () => {
+  const conv = fakeConversation(history(4, NOW), 30);
+  const feed = createConversationFeed({ loadPage: conv.loadPage });
+  let list: FeedMarker[] = [];
+  let answer: (changed: boolean) => void = () => {};
+  let fail = false;
+  const markers: FeedMarkers = {
+    list: () => list,
+    refresh: () => (fail ? Promise.reject(new Error("down")) : new Promise<boolean>((r) => { answer = r; })),
+  };
+  scroller = document.createElement("div");
+  document.body.appendChild(scroller);
+  view = attachFeedView({ scroller, feed, markers, now: () => NOW, locale: "en-GB" });
+  // The markers read is still pending: the messages are drawn already.
+  const first = view.refresh();
+  await settle();
+  expect(rows()).toEqual(["feed-older feed-start", "message 0", "message 1", "message 2", "message 3"]);
+  expect((await first).kind).toBe("ok");
+  // It arrives, changed: the label is drawn.
+  list = [mark("Morning check-in · started", NOW + 1)];
+  answer(true);
+  await settle();
+  expect(rows().at(-1)).toBe(`[Morning check-in · started ${formatWhen(NOW + 1, NOW, "en-GB")}]`);
+  // A failed markers read: the feed still loads and draws a new message.
+  fail = true;
+  conv.all.push({ id: "new", role: "user", content: "a new message", created_at: NOW + 2 });
+  expect((await view.refresh()).kind).toBe("ok");
+  expect(rows().at(-1)).toBe("a new message");
 });

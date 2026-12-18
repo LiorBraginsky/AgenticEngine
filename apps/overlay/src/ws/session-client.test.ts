@@ -18,17 +18,7 @@ test("buildSessionStart produces a valid frozen-contract session_start (trigger:
   expect(typeof msg.client_session_id).toBe("string");
 });
 
-// ---------------------------------------------------------------------------
-// Task 3 (CM-01): threadId option — continuation turn vs new conversation
-// ---------------------------------------------------------------------------
-test("buildSessionStart includes thread_id when supplied (continuation turn)", () => {
-  const tid = "11111111-2222-4333-8444-555555555555";
-  const { msg } = buildSessionStart("hello", tid);
-  expect(msg.thread_id).toBe(tid);
-  expect(parseEnvelope(msg).kind).toBe("ok"); // still a valid frozen-contract session_start
-});
-
-test("buildSessionStart omits thread_id when not supplied (first turn / new conversation)", () => {
+test("buildSessionStart sends no thread_id: the daemon continues its one conversation", () => {
   const { msg } = buildSessionStart("hello");
   expect(msg.thread_id).toBeUndefined();
 });

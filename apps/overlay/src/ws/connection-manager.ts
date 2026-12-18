@@ -14,8 +14,7 @@ import { backoffDelayMs, DEFAULT_BACKOFF } from "./backoff.js";
  * - Inbound frames route by session_id (correlated via client_session_id echo);
  *   unknown/non-active session_id frames are silently dropped (gotcha #9 / spec §3.5).
  * - Mid-flight drop settles the active turn LOCALLY as {reason:"cancelled"} (nothing
- *   on the wire) and schedules a backoff reconnect (D1). currentThreadId is owned by
- *   the caller (main.ts) and is NOT reset here (involuntary drop ≠ dismiss).
+ *   on the wire) and schedules a backoff reconnect (D1) (involuntary drop ≠ dismiss).
  */
 export type ConnectionState = "connected" | "disconnected";
 
@@ -118,8 +117,7 @@ export class ConnectionManager {
    * Voluntary dismiss (CM-03): close the socket and do NOT reconnect. Sets active=false
    * BEFORE ws.close() so the shared onSocketClose() handler — which reconnects only while
    * active — settles any in-flight turn locally (cancelled-equivalent) and stays down.
-   * The caller (main.ts) owns currentThreadId reset and any fresh-manager re-creation;
-   * this method only severs the connection. Contrast: an involuntary drop fires close while
+   * It only severs the connection. Contrast: an involuntary drop fires close while
    * active is still true → reconnect (the load-bearing asymmetry, spec §3.1/§3.2).
    */
   dismiss(): void {
@@ -134,7 +132,7 @@ export class ConnectionManager {
    */
   runSession(text: string, options: RunSessionOptions = {}): Promise<SessionResult> {
     return new Promise<SessionResult>((resolve, reject) => {
-      const { msg, clientSessionId } = buildSessionStart(text, options.threadId);
+      const { msg, clientSessionId } = buildSessionStart(text);
       const timeoutMs = options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
       const turnTimeoutMs = options.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
       let timer: ReturnType<typeof setTimeout> | undefined;

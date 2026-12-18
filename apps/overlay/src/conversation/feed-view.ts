@@ -172,11 +172,16 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
   }
 
   async function refresh(): Promise<FeedLoad> {
-    const [r, marked] = await Promise.all([feed.loadLatest(), opts.markers?.refresh() ?? false]);
+    // The markers never hold up the messages: their own redraw comes when they arrive, changed.
+    void opts.markers?.refresh().then(
+      (marked) => { if (marked && feed.loaded()) render(atBottom() ? "bottom" : "keep"); },
+      () => {/* a failed read keeps the last markers */},
+    );
+    const r = await feed.loadLatest();
     if (r.kind !== "ok") return r;
     const bottom = atBottom();
     const trimmed = bottom && feed.trim();
-    if (r.changed || trimmed || marked) render(bottom ? "bottom" : "keep");
+    if (r.changed || trimmed) render(bottom ? "bottom" : "keep");
     return r;
   }
 

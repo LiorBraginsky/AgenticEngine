@@ -221,3 +221,36 @@ test("a run that cannot start makes no thread", async () => {
   expect((await h.api("POST", `/rituals/runs/${crypto.randomUUID()}/start`, {})).status).toBe(404);
   expect((await h.api<Threads>("GET", "/memory/threads")).body.threads).toHaveLength(0);
 });
+
+test("a Start on a started run is a retry only inside the window on the current conversation", async () => {
+  const h = await boot();
+  expect((await h.api("POST", `/rituals/runs/${h.runId}/start`, {})).status).toBe(200);
+  const made = (await h.api<Threads>("GET", "/memory/threads")).body.threads;
+  expect(made).toHaveLength(1);
+  // Inside the window on the same conversation: a retry, no second thread.
+  h.setNow(T0 + RUN_ACTIVE_MS);
+  expect((await h.api("POST", `/rituals/runs/${h.runId}/start`, {})).status).toBe(200);
+  expect((await h.api<Threads>("GET", "/memory/threads")).body.threads).toHaveLength(1);
+  // After the window: the run is no longer in progress, so a Start is refused as for a done run.
+  h.setNow(T0 + RUN_ACTIVE_MS + 1);
+  expect((await h.api<{ error: string }>("POST", `/rituals/runs/${h.runId}/start`, {})).status).toBe(409);
+  expect((await h.api<Threads>("GET", "/memory/threads")).body.threads).toHaveLength(1);
+});
+
+test("a Start on a started run whose thread is no longer the current conversation is refused and makes no thread", async () => {
+  const h = await boot();
+  expect((await h.api("POST", `/rituals/runs/${h.runId}/start`, {})).status).toBe(200);
+  const made = (await h.api<Threads>("GET", "/memory/threads")).body.threads;
+  expect(made).toHaveLength(1);
+  const forgot = await fetch(`http://127.0.0.1:${h.port}/memory/forget`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${new TokenStore(h.dataDir).token()}`, "content-type": "application/json" },
+    body: JSON.stringify({ target_type: "thread", thread_id: made[0]!.thread_id }),
+  });
+  expect(forgot.status).toBe(204);
+  const res = await h.api<{ error: string }>("POST", `/rituals/runs/${h.runId}/start`, {});
+  expect(res.status).toBe(409);
+  expect(res.body.error).toBe("not_startable");
+  const after = (await h.api<Threads>("GET", "/memory/threads")).body.threads;
+  expect(after.map((t) => t.thread_id)).toEqual([made[0]!.thread_id]);
+});

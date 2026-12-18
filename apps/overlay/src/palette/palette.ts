@@ -476,6 +476,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       input.value = "";
       closeActions();
       render("bottom");
+      syncFeed(); // a ritual's label shows while its opening turn is in flight
     },
     answer(text: string): void {
       feed.appendLive("engine", text);

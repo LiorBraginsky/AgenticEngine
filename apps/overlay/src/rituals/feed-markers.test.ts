@@ -89,6 +89,25 @@ test("palette: a turn after the Start adds below the label; the earlier words st
   ]);
 });
 
+test("palette: after a Start the label shows while the opening turn is in flight", async () => {
+  const startedAt = Date.now() - 1000;
+  const conv = fakeConversation(history(3, startedAt - 60_000), 30);
+  let started: RitualsView["started"] = [];
+  const p = createPalette(host(), {
+    onAsk: () => {}, onCommand: () => {}, onCopy: () => {}, busy: () => false,
+    feed: createConversationFeed({ loadPage: conv.loadPage }),
+    markers: ritualMarkers(() => Promise.resolve(view(started))),
+  });
+  await settle();
+  // The daemon started the run; the opening goes out. No answer has come yet.
+  started = [{ id: RUN_ID, ritualName: "Morning check-in", startedAt }];
+  p.requestStarted("▶ Morning check-in");
+  await settle();
+  const chat = p.root.querySelector<HTMLElement>(".pl-chat")!;
+  expect(p.root.querySelector(".pl-thinking")).not.toBeNull();
+  expect(order(chat).slice(-2)).toEqual([`[Morning check-in · started ${formatWhen(startedAt, Date.now())}]`, "▶ Morning check-in"]);
+});
+
 test("Memory History shows the same label at the same place", async () => {
   const conv = fakeConversation(history(10, NOW), 30);
   const els = { title: host(), back: host(), home: host(), history: host(), facts: host() };

@@ -8,6 +8,7 @@
  * POST reads its body before anything else.
  */
 import { z } from "zod";
+import type { StartedRunView } from "@agentic/contracts";
 import type { Handler, HttpSurfaceBinding } from "@agentic/kernel";
 import { LIMITS, RUN_ACTIVE_MS, type Commitment, type Ritual, type RitualRun, type RitualStore } from "./store.js";
 import { parseDue } from "./tools.js";
@@ -22,6 +23,8 @@ export interface RitualsHttpDeps {
   now?: () => number;
   /** The one conversation's thread id, made when there is none yet: a started run is bound to it. */
   conversation: () => string;
+  /** The one conversation's thread id, or null when there is none; makes nothing. */
+  currentConversation: () => string | null;
 }
 
 async function readJson(req: Request): Promise<{ ok: true; body: unknown } | { ok: false; res: Response }> {
@@ -81,10 +84,9 @@ export interface RitualsView {
   /** Run in progress (started ≤ 30 min ago), if any. */
   active: (RitualRun & { ritualName: string }) | null;
   /** When runs were started, newest first (labels in the conversation); no thread ids. */
-  started: StartedRun[];
+  started: StartedRunView[];
 }
 
-export interface StartedRun { id: string; ritualName: string; startedAt: number }
 /** How many past starts the view carries. */
 export const STARTED_RUNS_MAX = 200;
 
@@ -136,10 +138,16 @@ export function ritualsRoutes(deps: RitualsHttpDeps): HttpSurfaceBinding<"ritual
         if (!StartBody.safeParse(body).success) return bad("bad_body");
         const known = store.getRun(id);
         if (!known) return notFound();
-        // Bound to the one conversation; a retry of a start (lost reply) keeps its thread. A run
-        // that cannot start makes no thread.
+        // Bound to the one conversation. A Start on a started run is a retry (lost reply) only while
+        // the run is in progress on the current conversation. A run that cannot start makes no thread.
         const startable = known.status === "due" || known.status === "missed" || known.status === "skipped";
-        const threadId = known.status === "started" ? known.threadId : startable ? deps.conversation() : null;
+        const retry =
+          known.status === "started" &&
+          known.startedAt !== null &&
+          now - known.startedAt <= RUN_ACTIVE_MS &&
+          known.threadId !== null &&
+          known.threadId === deps.currentConversation();
+        const threadId = retry ? known.threadId : startable ? deps.conversation() : null;
         const run = threadId === null ? undefined : store.startRun(id, threadId, now);
         if (!run) return store.getRun(id) ? Response.json({ error: "not_startable" }, { status: 409 }) : notFound();
         const ritual = store.getRitual(run.ritualId);

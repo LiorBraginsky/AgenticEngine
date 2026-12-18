@@ -312,7 +312,7 @@ void listen<{ prompt?: unknown }>(EV_SHOW_LOADER, (event) => {
   });
 });
 
-// The card was closed, or a ritual started a fresh thread: the next card re-reads the daemon.
+// The card was closed: the next card re-reads the daemon.
 void listen(EV_CONVERSATION_RESET, () => {
   conversation.reset();
   presenceEvent({ type: "settled" });

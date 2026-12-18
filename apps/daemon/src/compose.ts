@@ -186,7 +186,8 @@ export function startDaemon(
   });
   // A ritual's run is bound to the one conversation (made here when there is none yet).
   const conversation = (): string => currentConversationId(store) ?? store.createThread();
-  const ritualsDeps = { store: ritualStore, onChange: kickPrep, now: ritualsNow, conversation };
+  const currentConversation = (): string | null => currentConversationId(store);
+  const ritualsDeps = { store: ritualStore, onChange: kickPrep, now: ritualsNow, conversation, currentConversation };
   const enginePlanes = (): EngineToolPort[] => [
     ...(engineTools.projects && engineTools.claudeCode?.tools().length ? [engineTools.projects] : []),
     ...(engineTools.claudeCode ? [engineTools.claudeCode] : []),

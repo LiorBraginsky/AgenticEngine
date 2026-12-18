@@ -84,3 +84,34 @@ test("with no prompt in view, only the newest answer stays bright", () => {
   ]);
   expect([...host.querySelectorAll(".turn-past")].map((t) => t.textContent)).toEqual(["a", "b"]);
 });
+
+test("the list returns to its newest turn when the window caps its height after the render", () => {
+  const g = globalThis as { ResizeObserver?: unknown };
+  const before = g.ResizeObserver;
+  const observers: { fire: () => void; target: Element | undefined; off: boolean }[] = [];
+  g.ResizeObserver = class {
+    private readonly entry: (typeof observers)[number];
+    constructor(cb: () => void) {
+      this.entry = { fire: cb, target: undefined, off: false };
+      observers.push(this.entry);
+    }
+    observe(el: Element): void { this.entry.target = el; }
+    disconnect(): void { this.entry.off = true; }
+  };
+  try {
+    const host = document.createElement("div");
+    renderConversation(host, [{ role: "user", text: "q" }, { role: "engine", text: "a" }]);
+    const list = host.querySelector(".conversation") as HTMLElement;
+    Object.defineProperty(list, "scrollHeight", { value: 900, configurable: true });
+    list.scrollTop = 0;
+    expect(observers[0]!.target).toBe(list);
+    observers[0]!.fire();
+    expect(list.scrollTop).toBe(900);
+    // The next card watches its own list only.
+    renderConversation(host, [{ role: "engine", text: "b" }]);
+    expect(observers[0]!.off).toBe(true);
+    expect(observers).toHaveLength(2);
+  } finally {
+    g.ResizeObserver = before;
+  }
+});

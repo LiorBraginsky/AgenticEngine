@@ -57,9 +57,17 @@ export function renderConversation(host: HTMLElement, turns: readonly Turn[], on
   card.appendChild(list);
   host.appendChild(card);
 
-  // Newest turn in view.
+  // Newest turn in view, also after the window caps the list's height a frame later.
   list.scrollTop = list.scrollHeight;
+  pin?.disconnect();
+  if (typeof ResizeObserver !== "undefined") {
+    pin = new ResizeObserver(() => { list.scrollTop = list.scrollHeight; });
+    pin.observe(list);
+  }
 }
+
+/** Keeps the shown card's list at its newest turn when its box changes size. One at a time. */
+let pin: ResizeObserver | undefined;
 
 /** main → widget Tauri event: the card was closed, or a ritual started a fresh thread; the next card re-reads the daemon. Intra-app only. */
 export const EV_CONVERSATION_RESET = "conversation-reset";

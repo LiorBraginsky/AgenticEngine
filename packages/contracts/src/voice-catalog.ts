@@ -20,6 +20,11 @@ export interface VoiceModel {
   label: string;
   /** Languages it handles. STT input is never locked to one of them (ADR-0020 decision 4). */
   languages: readonly VoiceLanguage[];
+  /**
+   * Languages it was tuned for, beyond handling them: a user who has one of these languages sees
+   * it first among the models to choose from. Absent for a model tuned for none.
+   */
+  tunedFor?: readonly VoiceLanguage[];
   /** Approximate download size in MB (Hugging Face file sizes, 2026-12-09); 0 when nothing to download. */
   sizeMb: number;
   license: string;
@@ -53,6 +58,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     sizeMb: 2510,
     license: "CC-BY-4.0",
     isDefault: false,
+    tunedFor: ["uk"],
     note: "Tuned for Ukrainian: also hears English and English words inside Ukrainian.",
     // The fine-tune repo also carries CoreML exports; fetch only what the worker loads.
     source: {
@@ -83,6 +89,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     sizeMb: 1615,
     license: "MIT",
     isDefault: false,
+    tunedFor: ["ru"],
     note: "Better Russian, about 0.6 s slower.",
     source: { repo: "mlx-community/whisper-large-v3-turbo" },
   },

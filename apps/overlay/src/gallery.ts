@@ -6,7 +6,7 @@
  *   ?view=pill&look=…&state=listening|hearing|thinking|speaking|loading|muted|error&detail=…&theme=light|dark
  *   ?view=ds&theme=light|dark|system   (redesign v1 tokens + base components)
  *   ?view=avatar&state=…&mood=…&level=0..1&sizes=140,76,32,22&theme=light|dark   (presence/avatar/gallery.ts)
- *   ?view=widget&theme=light|dark|system&state=thinking|working|listening|speaking|attention|answer|conversation|app|approval|error|cards|onboarding-0..4 (languages step: &langs=uk,ru adds languages, &dl=none|mixed|done sets the download states, &add=1 lists the languages to add, &models=1 opens Choose models, &change=stt|en|… a row's menu, &browse=1 its whole catalogue)
+ *   ?view=widget&theme=light|dark|system&state=thinking|working|listening|speaking|attention|answer|conversation|app|approval|error|cards|onboarding-0..5 (languages step: &langs=uk,ru adds languages, &dl=none|mixed|done sets the download states, &add=1 lists the languages to add, &models=1 opens Choose models, &change=stt|en|… a row's menu, &browse=1 its whole catalogue; thinking step: &think=local|anthropic|openai opens that tile's flow)
  *     (cards = answer, approval, app and error stacked, as board R-WGT; onboarding also takes &usage=keyboard|voice|both)
  */
 import { mountPresence } from "./presence/render.js";
@@ -17,6 +17,7 @@ import { OFFLINE_TITLE, renderStatus } from "./widgets/status.js";
 import { parseVoiceLanguage } from "./onboarding/language.js";
 import type { VoiceModelsApi } from "./onboarding/language-step.js";
 import type { ModelState, VoiceModelsView } from "./settings/types.js";
+import type { SettingsApiDeps } from "./settings/api.js";
 import { renderOnboarding } from "./onboarding/onboarding.js";
 import { parseUsage } from "./onboarding/usage.js";
 import { mountApp } from "./apps/app-host.js";
@@ -258,8 +259,8 @@ if (params.get("view") === "ds") {
       const usage = parseUsage(params.get("usage"));
       renderOnboarding(
         content,
-        { presence: pref, ...(usage ? { usage } : {}), voiceModels: galleryVoiceModels(params.get("dl") ?? "mixed") },
-        { onDone: () => {}, onSetupThinking: () => {} },
+        { presence: pref, ...(usage ? { usage } : {}), voiceModels: galleryVoiceModels(params.get("dl") ?? "mixed"), thinking: { api: () => Promise.resolve(galleryEngine()) } },
+        { onDone: () => {} },
       );
       const steps = m === null ? 0 : Number(m[1]);
       for (let i = 0; i < steps; i++) content.querySelector<HTMLElement>(".ob-next")?.click();
@@ -277,9 +278,25 @@ if (params.get("view") === "ds") {
         if (change !== null && /^[a-z]{2,3}$/.test(change)) content.querySelector<HTMLElement>(`.ob-vrow[data-row="${change}"] .ob-change`)?.click();
         if (params.get("browse") === "1") content.querySelector<HTMLElement>(".ob-browse")?.click();
         if (params.get("add") === "1") content.querySelector<HTMLElement>(".ob-add")?.click();
+        const think = params.get("think");
+        if (think !== null && /^[a-z]+$/.test(think)) content.querySelector<HTMLElement>(`.ob-prov[data-choice="${think}"]`)?.click();
       });
     }
   }
+}
+
+/** A stand-in Engine for the thinking step: no settings to show, two models on this Mac. */
+function galleryEngine(): SettingsApiDeps {
+  return {
+    baseUrl: "http://127.0.0.1:1",
+    token: "",
+    fetchFn: (url) =>
+      Promise.resolve(
+        new URL(url).pathname === "/settings/local-models"
+          ? new Response(JSON.stringify({ reachable: true, models: ["model-a:4b", "model-b:8b"] }), { status: 200 })
+          : new Response("{}", { status: 503 }),
+      ),
+  };
 }
 
 /** A stand-in voice-model library for the languages step: the daemon's catalogue with fixed states. */

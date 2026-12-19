@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { renderOnboarding, ONBOARDING_STEPS, type OnboardingResult } from "./onboarding.js";
+import { renderOnboarding, type OnboardingResult } from "./onboarding.js";
 import { DEFAULT_PRESENCE, type PresencePref } from "../presence/prefs.js";
 import { DEFAULT_HOTKEYS } from "../settings/types.js";
 
@@ -10,6 +10,8 @@ function makeHost(): HTMLElement {
 }
 const click = (host: HTMLElement, sel: string): void => host.querySelector<HTMLElement>(sel)!.click();
 const step = (host: HTMLElement): string | null => host.querySelector(".onboarding-card")!.getAttribute("data-step");
+/** Steps when the caller gives no Engine address for the thinking step: hello, mode, languages, look, memory. */
+const ONBOARDING_STEPS = 5;
 const init = { presence: DEFAULT_PRESENCE, usage: "both" as const, hotkeys: { ...DEFAULT_HOTKEYS } };
 /** What Continue on the languages step confirms when nothing was changed there: English, no model picked. */
 const voice = { languages: ["en"], voices: {} };
@@ -30,7 +32,6 @@ test("five steps: hello, mode, language, look, think; Continue walks them and St
   const host = makeHost();
   let done: OnboardingResult | undefined;
   renderOnboarding(host, init, { onDone: (r) => { done = r; } });
-  expect(ONBOARDING_STEPS).toBe(5);
   expect(host.querySelectorAll(".ob-dot").length).toBe(5);
   expect(step(host)).toBe("0");
   expect(host.querySelector(".ob-back")).toBeNull();
@@ -318,25 +319,6 @@ test("setSettings fills in the Engine's hotkeys and main way, but never override
   expect(checked(host, "voice")).toBe("true");
   click(host, ".ob-skip");
   expect(done?.usage).toBe("voice");
-});
-
-test("last step offers 'how I think' only when wired, and it hands over the picks", () => {
-  const plain = makeHost();
-  renderOnboarding(plain, init, { onDone: () => {} });
-  for (let i = 1; i < ONBOARDING_STEPS; i++) click(plain, ".ob-next");
-  expect(plain.querySelector(".ob-setup")).toBeNull();
-
-  const host = makeHost();
-  let setup: OnboardingResult | undefined;
-  let done = false;
-  renderOnboarding(host, init, { onDone: () => { done = true; }, onSetupThinking: (r) => { setup = r; } });
-  expect(host.querySelector(".ob-setup")).toBeNull(); // not on the first step
-  click(host, ".ob-next");
-  click(host, '.ob-mode[data-usage="keyboard"]');
-  for (let i = 2; i < ONBOARDING_STEPS; i++) click(host, ".ob-next");
-  click(host, ".ob-setup");
-  expect(setup).toEqual({ pref: DEFAULT_PRESENCE, usage: "keyboard", voice });
-  expect(done).toBe(false);
 });
 
 test("Skip on the first step reports no mode, even with the Engine's mode loaded", () => {

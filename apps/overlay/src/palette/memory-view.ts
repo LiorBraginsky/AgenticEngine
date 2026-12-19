@@ -2,7 +2,9 @@
  * Memory inside the palette: the same controller and views as the Memory window
  * (memory/controller.ts), mounted in the palette's body, with a quiet title row
  * ("‹ Back  Memory › History") in place of the search field. Back and Esc go one level up:
- * a section → Memory's home → the palette's commands (`exit`).
+ * a section → Memory's home → the palette's commands (`exit`). With `openWindow`, "Open in window"
+ * (⌘O, Ctrl+O) at the row's end shows the Memory window and leaves Memory here through `exit`
+ * (an open question closes unconfirmed, as on any way out).
  *
  * While Memory is on screen it owns the keys at the document (the host's key handling first:
  * voice's Esc, the auto-close cancel), and the same liveness poll as the window's keeps an honest
@@ -18,7 +20,7 @@ import type { ConversationFeed } from "../conversation/feed.js";
 import type { FeedMarkers } from "../conversation/feed-markers.js";
 import { createMemoryLiveness, type MemoryLiveness } from "../memory-liveness.js";
 import { renderBanner } from "../memory/banner.js";
-import { icon } from "../ui/ds.js";
+import { icon, keycaps } from "../ui/ds.js";
 
 /** Where Memory opens: its home, a section, or Facts with one fact marked. */
 export type MemoryTarget = { section?: undefined } | { section: SectionId } | { section: "facts"; factId: string };
@@ -27,6 +29,8 @@ export interface PaletteMemoryDeps {
   api: MemoryApiDeps;
   /** Leave Memory: back to the palette's commands (Back or Esc at Memory's home). */
   exit: () => void;
+  /** Show the Memory window (more room than the palette); no "Open in window" control when left out. */
+  openWindow?: () => void;
   markers?: FeedMarkers;
   /** The conversation for History; the daemon's when left out. */
   feed?: ConversationFeed;
@@ -89,6 +93,17 @@ export function createPaletteMemory(deps: PaletteMemoryDeps): PaletteMemory {
   heading.append(srPrefix, title);
   crumbs.append(rootCrumb, sep, heading);
   header.append(back, crumbs);
+  if (deps.openWindow !== undefined) {
+    const toWindow = make("button", "pl-mem-window");
+    toWindow.type = "button";
+    toWindow.title = "Open in window (⌘O)";
+    toWindow.setAttribute("aria-keyshortcuts", "Meta+O Control+O");
+    const keys = keycaps(["⌘", "O"], true);
+    keys.setAttribute("aria-hidden", "true");
+    toWindow.append(document.createTextNode("Open in window"), keys);
+    toWindow.addEventListener("click", () => openInWindow());
+    header.append(toWindow);
+  }
   header.tabIndex = -1; // a click on the title row keeps the focus in Memory
 
   // `mem-root` scopes Memory's own styles (memory/memory-view.css) to this subtree.
@@ -105,6 +120,12 @@ export function createPaletteMemory(deps: PaletteMemoryDeps): PaletteMemory {
   element.append(banner, home, history, facts);
 
   let active = false;
+  /** The Memory window comes up; Memory here is left the one way (`exit`), which closes any question. */
+  function openInWindow(): void {
+    if (!active) return;
+    deps.openWindow?.();
+    deps.exit();
+  }
   // The controller's Esc handling; called from the document listener below while Memory is shown,
   // so a focus that fell to <body> (a redraw, a click on nothing) still reaches it.
   let memoryKey: ((e: KeyboardEvent) => void) | undefined;
@@ -144,7 +165,17 @@ export function createPaletteMemory(deps: PaletteMemoryDeps): PaletteMemory {
   const hostKey = (e: KeyboardEvent): void => {
     if (deps.hostKey?.(e) === true) e.stopPropagation();
   };
-  const docKey = (e: KeyboardEvent): void => memoryKey?.(e);
+  const docKey = (e: KeyboardEvent): void => {
+    const mod = e.metaKey || e.ctrlKey;
+    // ⌘O / Ctrl+O, but not while a fact's editor has the keys (as with Esc there).
+    if (deps.openWindow !== undefined && mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "o"
+      && !(e.target instanceof HTMLElement && e.target.closest("textarea, input") !== null)) {
+      e.preventDefault();
+      openInWindow();
+      return;
+    }
+    memoryKey?.(e);
+  };
 
   /** Memory comes on screen: the poll (one check now) and the keys. */
   function activate(): void {

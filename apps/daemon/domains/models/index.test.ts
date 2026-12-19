@@ -13,6 +13,7 @@ import * as completeModule from "./complete.js";
 import * as config from "./config.js";
 import * as cost from "./cost.js";
 import * as door from "./index.js";
+import * as modelServer from "./model-server.js";
 import * as roleClient from "./role-client.js";
 import * as toolSupport from "./tool-support.js";
 import * as types from "./types.js";
@@ -28,6 +29,10 @@ describe("models door", () => {
       "CHATGPT_OAUTH_ACCOUNT",
       "DEFAULT_ROLE_MODELS",
       "ENDPOINT_PROFILES",
+      "MODEL_FILE_SUFFIX",
+      "MODEL_SERVER_PORT",
+      "MODEL_SERVER_URL",
+      "ModelServer",
       "SUPPORTED_PROVIDERS",
       "ZERO_USAGE",
       "chatgptLockPath",
@@ -43,6 +48,7 @@ describe("models door", () => {
       "endpointProfileVar",
       "endpointToolsVar",
       "keychainItem",
+      "modelServerArgv",
       "parseBaseUrl",
       "parseModelRef",
       "roleCredential",
@@ -53,7 +59,7 @@ describe("models door", () => {
   });
 
   test("every export is the source module's own value", () => {
-    const sources = [google, openaiCompat, fileLock, oauthItemStore, record, tokenSource, completeModule, config, cost, roleClient, toolSupport, types];
+    const sources = [google, openaiCompat, fileLock, oauthItemStore, record, tokenSource, completeModule, config, cost, modelServer, roleClient, toolSupport, types];
     expect(doorMismatches(door, sources)).toEqual([]);
   });
 

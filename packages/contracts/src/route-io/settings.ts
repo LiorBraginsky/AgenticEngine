@@ -83,6 +83,38 @@ export interface VoiceModelsView {
   states: Record<string, ModelState>;
 }
 
+/** A model Engine runs itself (daemon settings/catalog.ts ENGINE_MODELS). */
+export interface EngineModelEntry {
+  id: string;
+  name: string;
+  file: string;
+  url: string;
+  bytes: number;
+  sha256: string;
+  licence: string;
+  licenceUrl: string;
+  recommended: boolean;
+  note: string;
+}
+
+export type EngineModelState =
+  | { state: "installed"; bytes: number }
+  | { state: "missing"; bytes: number }
+  | { state: "queued"; bytes: number }
+  | { state: "downloading"; bytes: number; done: number }
+  | { state: "failed"; bytes: number; detail: string };
+
+/** GET /settings/engine-models: what Engine's own server can run and where each download stands. */
+export interface EngineModelsView {
+  canDownload: boolean;
+  /** The served ids the roles use (the file name without `.gguf`). */
+  inUse: string[];
+  /** The settings endpoint name of Engine's own server. */
+  server: string;
+  models: EngineModelEntry[];
+  states: Record<string, EngineModelState>;
+}
+
 export interface ProviderEntry {
   vendor: string;
   label: string;
@@ -106,6 +138,8 @@ export interface LocalServerEntry {
   label: string;
   baseUrl: string;
   profile: string;
+  /** Its models call tools (Engine's own server). */
+  tools?: boolean;
 }
 
 export type KeyState = "present" | "missing" | "denied" | "unavailable";
@@ -193,6 +227,15 @@ export const VoiceModelsReply = z.looseObject({
   models: z.array(z.unknown()),
   helpers: z.array(z.unknown()),
   states: z.union([z.array(z.unknown()), z.looseObject({})]),
+});
+
+/** The Engine models view as the overlay checks it: the top-level fields and their kinds. */
+export const EngineModelsReply = z.looseObject({
+  canDownload: z.boolean(),
+  inUse: z.array(z.string()),
+  server: z.string(),
+  models: z.array(z.unknown()),
+  states: z.looseObject({}),
 });
 
 /** The settings and speak-first client timeout. */

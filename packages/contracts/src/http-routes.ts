@@ -92,6 +92,9 @@ export const HTTP_ROUTES = [
   { id: "settings.voice-models-download", surface: "settings", method: "POST", path: "/settings/voice-models/download", auth: "token" },
   { id: "settings.voice-models-remove", surface: "settings", method: "POST", path: "/settings/voice-models/remove", auth: "token" },
   { id: "settings.local-models", surface: "settings", method: "GET", path: "/settings/local-models", auth: "token" },
+  { id: "settings.engine-models", surface: "settings", method: "GET", path: "/settings/engine-models", auth: "token" },
+  { id: "settings.engine-models-download", surface: "settings", method: "POST", path: "/settings/engine-models/download", auth: "token" },
+  { id: "settings.engine-models-remove", surface: "settings", method: "POST", path: "/settings/engine-models/remove", auth: "token" },
   { id: "settings.turns", surface: "settings", method: "GET", path: "/settings/turns", auth: "token" },
 
   { id: "proactive.list", surface: "proactive", method: "GET", path: "/proactive", auth: "token" },

@@ -21,18 +21,20 @@ export class RememberRecord {
     this.known = new Set(ordinalMap.values());
   }
 
-  /** Notes one tool call and what the port returned for it. */
-  note(tool: string, input: unknown, result: MemoryActionResult): void {
-    if (tool !== "memory_remember" || !result.ok || result.action === "search" || result.factId === undefined) return;
+  /** Notes one tool call and what the port returned for it; returns the id of a fact it created. */
+  note(tool: string, input: unknown, result: MemoryActionResult): string | undefined {
+    if (tool !== "memory_remember" || !result.ok || result.action === "search" || result.factId === undefined) return undefined;
     const args = (input ?? {}) as Record<string, unknown>;
     const ordinal = args["replaces_ordinal"];
     const target = typeof ordinal === "number" ? this.ordinalMap.get(ordinal) : undefined;
     if (result.factId === target) {
       if (!this.replaced.includes(target)) this.replaced.push(target);
-      return;
+      return undefined;
     }
-    if (this.known.has(result.factId)) return;
+    if (this.known.has(result.factId)) return undefined;
     this.known.add(result.factId);
-    if (typeof args["fact"] === "string") this.made.push({ factId: result.factId, text: args["fact"] });
+    if (typeof args["fact"] !== "string") return undefined;
+    this.made.push({ factId: result.factId, text: args["fact"] });
+    return result.factId;
   }
 }

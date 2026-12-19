@@ -16,6 +16,7 @@ import type { ConversationFeed, FeedLoad, FeedMessage } from "../conversation/fe
 import { attachFeedView, type FeedView } from "../conversation/feed-view.js";
 import type { FeedMarkers } from "../conversation/feed-markers.js";
 import { createDaemonFeed } from "../conversation/daemon-feed.js";
+import { openLink } from "../connectors/connectors-api.js";
 import { fetchFacts, type MemoryApiDeps } from "./memory-api.js";
 import { renderFacts, renderState } from "./render.js";
 import { forgetFact, editFact, forgetMessage, forgetDay, type WriteResult } from "./memory-write.js";
@@ -141,6 +142,8 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
         return r.kind === "ok" || r.kind === "stale";
       },
       openFact: (factId) => openFact(factId),
+      // A connector action's link: the daemon's open-link route (http(s) only, checked on both sides).
+      openLink: (url) => void openLink(deps.api, url),
     },
     ...(deps.now === undefined ? {} : { now: deps.now }),
     ...(deps.markers === undefined ? {} : { markers: deps.markers }),

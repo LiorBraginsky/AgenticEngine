@@ -51,7 +51,8 @@ CREATE TABLE IF NOT EXISTS messages (
   role        TEXT NOT NULL,                       -- 'user' | 'assistant'
   content     TEXT NOT NULL,                       -- scrub-able by a forget tombstone
   created_at  INTEGER NOT NULL,
-  session_id  TEXT NOT NULL                        -- ephemeral session that produced it
+  session_id  TEXT NOT NULL,                       -- ephemeral session that produced it
+  input       TEXT                                 -- user messages: 'voice' | 'text'; NULL = not known (older rows)
 );
 CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id, turn_index);
 
@@ -201,4 +202,22 @@ AFTER DELETE ON distilled_facts
 BEGIN
   DELETE FROM fact_embeddings WHERE fact_id = old.id;
 END;
+
+-- Engine's actions under a reply: short records the APP writes at the end of a turn.
+-- Never tool arguments, results, page text, tokens, prompts, model text or a fact's text.
+-- Kept 90 days; erased with the turn's messages. An existing store gets the table here and
+-- messages.input from the guarded ALTER in action-records.ts.
+CREATE TABLE IF NOT EXISTS action_records (
+  id          TEXT PRIMARY KEY,
+  message_id  TEXT NOT NULL,      -- the assistant reply the action belongs to
+  created_at  INTEGER NOT NULL,
+  kind        TEXT NOT NULL,      -- 'recalled' | 'remembered' | 'forgot' | 'connector' | 'tool'
+  place       TEXT NOT NULL,      -- short service name ("Memory", a connector's display name)
+  summary     TEXT NOT NULL,      -- one short line written by the app: verb + thing
+  outcome     TEXT NOT NULL,      -- 'done' | 'failed' | 'needs_approval'
+  link        TEXT,               -- a fact id (recalled / remembered) or an http(s) URL; NULL = none
+  count       INTEGER NOT NULL DEFAULT 1  -- identical actions folded into this record
+);
+CREATE INDEX IF NOT EXISTS idx_action_records_message ON action_records(message_id);
+CREATE INDEX IF NOT EXISTS idx_action_records_created ON action_records(created_at);
 `;

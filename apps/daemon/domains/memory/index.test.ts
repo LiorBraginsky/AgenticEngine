@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { doorMismatches, doorSelfImports, exportNames } from "../../../../packages/e2e/src/arch/door-check.js";
+import * as actionRecords from "./action-records.js";
 import * as consolidationHook from "./consolidation-hook.js";
 import * as currentConversation from "./current-conversation.js";
 import * as debugLog from "./debug-log.js";
@@ -36,6 +37,7 @@ describe("memory door", () => {
     expect(exportNames(door)).toEqual([
       "ConsolidationHook",
       "DumbTailProvider",
+      "ENGINE_PLACE",
       "EmbeddingDrain",
       "FixtureEmbeddingProvider",
       "Hatch",
@@ -43,6 +45,7 @@ describe("memory door", () => {
       "IdleConsolidator",
       "LocalWasmEmbeddingProvider",
       "MEMORY_ACTIONS_MAX_PER_TURN",
+      "MEMORY_PLACE",
       "MEMORY_SEARCH_MAX_PER_TURN",
       "MemoryActionPort",
       "MemoryStore",
@@ -60,12 +63,14 @@ describe("memory door", () => {
       "memoryRoutes",
       "normalizeFactText",
       "previewStr",
+      "pruneActionRecords",
       "registerDistiller",
     ]);
   });
 
   test("every export is the source module's own value", () => {
     const sources = [
+      actionRecords,
       consolidationHook,
       currentConversation,
       debugLog,

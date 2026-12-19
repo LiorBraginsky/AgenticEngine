@@ -1,7 +1,13 @@
 /**
- * feed-actions.ts — what Engine did with memory for each reply of a conversation-feed page.
+ * feed-actions.ts — what Engine did for each reply of a conversation-feed page.
  *
- * Built from the app's own records, never from the model's words:
+ * Built from the app's own records, never from the model's words. A reply with action records
+ * (action-records.ts, written at the end of its turn) is read from them: they survive a restart.
+ * A recalled or remembered record names its fact by id only; the text is read live: a fact that
+ * is gone, or (for a remember) whose text is no longer one of the turn's audited remember texts,
+ * is counted without text. A connector or tool record shows its place and summary, and its link
+ * only when it is an http(s) URL. An older reply without records falls back to the derivation
+ * below:
  *   - remembered / forgot: the durable memory_action_events audit, tied to a reply by the one
  *     rule in turn-actions.ts (eventsByReply), so they survive a daemon restart (as a count);
  *   - recalled: the facts the model marked as used, kept in RAM per reply id (RecalledFactLog);
@@ -21,6 +27,7 @@ import { REDACTION_MARKER } from "./schema.js";
 import { isUuidShaped, type MemoryStore } from "./store.js";
 import { eventsByReply, type TailEntry } from "./turn-actions.js";
 import type { RememberedFact } from "./memory-provider.js";
+import { readActionRecords, type ActionRecordRow } from "./action-records.js";
 
 /** A message of the page, with where it sits in its thread. */
 export interface FeedRowRef {
@@ -62,9 +69,16 @@ export function feedActions(store: MemoryStore, page: readonly FeedRowRef[], loo
   const replies = page.filter((r) => r.role === "assistant" && !r.hidden);
   const byThread = new Map<string, FeedRowRef[]>();
   for (const r of replies) byThread.set(r.threadId, [...(byThread.get(r.threadId) ?? []), r]);
+  const recorded = readActionRecords(store.rawDb(), replies.map((r) => r.id));
   for (const [threadId, rows] of byThread) {
     const audited = auditedByReply(store, threadId, rows);
     for (const r of rows) {
+      const records = recorded.get(r.id);
+      if (records !== undefined) {
+        const list = recordActions(store, records, audited.get(r.id) ?? []);
+        if (list.length > 0) out.set(r.id, list.slice(0, CONVERSATION_ACTIONS_MAX));
+        continue;
+      }
       const tie = rememberTie(store, lookup.remembered?.(r.id));
       const list = [...recalledActions(store, lookup.recalled?.(r.id)), ...(audited.get(r.id) ?? []).flatMap((ev) => auditAction(ev, tie))];
       if (list.length > 0) out.set(r.id, list.slice(0, CONVERSATION_ACTIONS_MAX));
@@ -149,4 +163,43 @@ function auditAction(ev: EventRow, tie: (ev: EventRow) => { id: string; fact: st
   if (kind === "forgot") return [{ kind }];
   const fact = tie(ev);
   return [fact === undefined ? { kind } : { kind, text: fact.fact, fact_id: fact.id }];
+}
+
+const HTTP_LINK = /^https?:\/\/[^\s]+$/i;
+const COUNT_MAX = 1000;
+
+/**
+ * A reply's actions from its records. A remembered record keeps its fact's text and id (Undo)
+ * only while that fact is live and its text equals the text of one applied remember event of the
+ * same turn (each event once): the id is the record's own, never found by text.
+ */
+function recordActions(store: MemoryStore, records: readonly ActionRecordRow[], events: readonly EventRow[]): ConversationAction[] {
+  const now = Date.now();
+  const texts = events.filter((e) => REMEMBER_ACTIONS.has(e.action) && e.outcome === "applied" && !isScrubbed(e.fact_text)).map((e) => normalizeFactText(e.fact_text));
+  const out: ConversationAction[] = [];
+  for (const r of records) {
+    const status = r.outcome === "failed" ? { failed: true as const } : r.outcome === "needs_approval" ? { waiting: true as const } : {};
+    const count = Math.min(Math.max(1, Math.trunc(r.count)), COUNT_MAX);
+    if (r.kind === "connector" || r.kind === "tool") {
+      const link = r.link !== null && HTTP_LINK.test(r.link) && URL.canParse(r.link) ? r.link : undefined;
+      out.push({ kind: r.kind, place: r.place, summary: r.summary, ...status, ...(link ? { link } : {}), ...(count > 1 ? { count } : {}) });
+      continue;
+    }
+    if (r.kind !== "recalled" && r.kind !== "remembered" && r.kind !== "forgot") continue;
+    for (let i = 0; i < count; i++) out.push(memoryAction(store, r, status, texts, now));
+  }
+  return out;
+}
+
+function memoryAction(store: MemoryStore, r: ActionRecordRow, status: { failed?: true; waiting?: true }, texts: string[], now: number): ConversationAction {
+  const kind = r.kind as "recalled" | "remembered" | "forgot";
+  if (kind === "forgot" || r.outcome !== "done" || r.link === null || !isUuidShaped(r.link)) return { kind, ...status };
+  const row = store.readFactById(r.link);
+  if (row === null || !store.isFactLive(row, now) || row.fact.trim() === "") return { kind };
+  if (kind === "remembered") {
+    const at = texts.indexOf(normalizeFactText(row.fact));
+    if (at < 0) return { kind };
+    texts.splice(at, 1);
+  }
+  return { kind, text: row.fact, fact_id: row.id };
 }

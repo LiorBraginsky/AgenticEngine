@@ -1,7 +1,7 @@
 import { defaultSignalSource, proactiveRoutes, Proactivity, type ProactivityPort, type SignalSource, speakFirstVoice } from "../domains/proactivity/index.js";
 import { createRouter, LOOPBACK_HOST, serve, TokenStore, Upgrade } from "@agentic/kernel";
 import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort } from "../domains/providers/index.js";
-import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, currentConversationId, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
+import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, currentConversationId, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, pruneActionRecords, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
 import { BrainToolDetector, createRoleModelClient, type ModelClient, roleTarget } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer } from "../domains/connectors/index.js";
@@ -73,6 +73,8 @@ export interface DaemonOptions {
   proactivity?: ProactivityPort;
   /** Test seam: the clock of the rituals scheduler, tools and routes. */
   ritualsNow?: () => number;
+  /** Test seam: the clock the action-record retention reads at daemon start. */
+  memoryNow?: () => number;
   /** Test seam: the rituals scheduler's tick interval (default 30 s). */
   ritualsTickMs?: number;
   /**
@@ -111,6 +113,7 @@ export function startDaemon(
   const store = new MemoryStore({ dataDir });
   const scanner = new RuleBasedScanner();
   const gate = new WriteGate(store, scanner);
+  pruneActionRecords(store, (opts.memoryNow ?? Date.now)()); // records past their retention go at start
   // hybrid-retrieval chunk-03 (spec §3.3 D3b): the write-observer -> drain.kick() wiring
   // is set up BEFORE any memory writes happen below (registerDistiller etc.), so a
   // distill-apply write also flows through the observer. embeddingProvider? ?? the

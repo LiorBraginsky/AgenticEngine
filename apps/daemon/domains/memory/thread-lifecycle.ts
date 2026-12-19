@@ -8,8 +8,14 @@ import type { MemoryProvider } from "./memory-provider.js";
 import { memDebug } from "./debug-log.js";
 import { auditActionsByReply, RecalledFactLog, RememberedFactLog, ReplyActionLog, withReplyActions } from "./turn-actions.js";
 import type { RememberedFact } from "./memory-provider.js";
+import { turnRecords, writeTurnRecords, type MessageInput } from "./action-records.js";
 
 type SessionStart = Extract<Envelope, { type: "session_start" }>;
+
+/** The class of a thrown value, for a log line that carries no message text. */
+function errorClass(err: unknown): string {
+  return err instanceof Error ? err.constructor.name : typeof err;
+}
 
 /** How many recent messages to hydrate into prior context (architect-time recency window). */
 const TAIL_LIMIT = 50;
@@ -57,6 +63,8 @@ export class ThreadLifecycle {
   private readonly sessionToThread = new Map<string, string>();
   /** How many messages were hydrated (from the durable store) at beginTurn for each session. */
   private readonly sessionHydratedCount = new Map<string, number>();
+  /** How each session's user turn arrived (spoken or typed), when the daemon could tell. */
+  private readonly sessionInput = new Map<string, MessageInput>();
   /** The tools each reply ran (RAM only), shown to the model on later turns of the thread. */
   private readonly replyActions = new ReplyActionLog();
   /** The remembered facts each reply drew on (RAM only), shown under the reply in the feed. */
@@ -154,9 +162,10 @@ export class ThreadLifecycle {
    * (from beginTurn's priorMessages.length). Called once per session, after
    * provider.advance() returns the provider-minted session_id.
    */
-  bindSession(sessionId: string, threadId: string, hydratedCount: number): void {
+  bindSession(sessionId: string, threadId: string, hydratedCount: number, input?: MessageInput): void {
     this.sessionToThread.set(sessionId, threadId);
     this.sessionHydratedCount.set(sessionId, hydratedCount);
+    if (input !== undefined) this.sessionInput.set(sessionId, input);
   }
 
   threadForSession(sessionId: string): string | undefined {
@@ -177,20 +186,50 @@ export class ThreadLifecycle {
     // individually; this replaces the MF-01/02 blanket "machine" stamp that
     // over-claimed for user turns. appendMessages assigns monotonic turn_index per
     // call (store.ts:80), so per-message flushing preserves order.
+    const input = this.sessionInput.get(sessionId);
+    // Every message of the turn is stored first: the records below are secondary, and a failed
+    // records write must never cost the reply (nor store the user message twice on a retry).
+    const stored: { m: SessionMessage; id: string | undefined }[] = [];
     for (const m of delta) {
-      // The actions and fact ids stay out of the stored message (words only); the RAM logs key them by its id.
-      const { actions, recalled, remembered, replaced, ...stored } = m;
-      const ids = this.gate.appendTurn(threadId, [stored], sessionId, {
+      // The actions and fact ids stay out of the stored message (words only); the RAM logs key them
+      // by its id, and the reply's action records (action-records.ts) are written beside it.
+      const { actions, recalled, remembered, replaced, ...words } = m;
+      const ids = this.gate.appendTurn(threadId, [words], sessionId, {
         actor: m.role === "user" ? "user" : "agent",
         authored_by: m.role === "user" ? "human" : "machine",
       });
+      stored.push({ m, id: ids[0] });
+      // The user message's input mark goes in right after it is stored (a messages column, not an
+      // action record): a later message's append that throws must not cost it.
+      if (m.role === "user" && input !== undefined && ids[0] !== undefined) this.markInput(threadId, ids[0], input);
       if (m.role === "assistant" && actions && ids[0] !== undefined) this.replyActions.record(threadId, ids[0], actions);
       if (m.role === "assistant" && recalled && ids[0] !== undefined) this.recalled.record(ids[0], recalled);
       if (m.role === "assistant" && replaced) this.remembered.dropReplaced(replaced);
       if (m.role === "assistant" && remembered && ids[0] !== undefined) this.remembered.record(ids[0], remembered);
     }
+    // Then each reply's records (own transactions, after appendTurn committed and notified its
+    // write observer, which must never run inside an open transaction). A failure is caught per
+    // message and logged without contents; that reply's line falls back to the older derivation.
+    for (const { m, id } of stored) {
+      if (m.role !== "assistant") continue;
+      try {
+        writeTurnRecords(this.store.rawDb(), { ...(id === undefined ? {} : { replyId: id }), records: turnRecords(m.recalled, m.actions), userIds: [], replaced: m.replaced ?? [], now: Date.now() });
+      } catch (err) {
+        console.error(`[lifecycle] action records not written for message ${id ?? "(none)"} of thread ${threadId}: ${errorClass(err)}`);
+      }
+    }
     this.sessionToThread.delete(sessionId);
     this.sessionHydratedCount.delete(sessionId);
+    this.sessionInput.delete(sessionId);
+  }
+
+  /** How a stored user message arrived; a failure is logged by id and error class only. */
+  private markInput(threadId: string, id: string, input: MessageInput): void {
+    try {
+      writeTurnRecords(this.store.rawDb(), { records: [], userIds: [id], input, replaced: [], now: Date.now() });
+    } catch (err) {
+      console.error(`[lifecycle] input mark not written for message ${id} of thread ${threadId}: ${errorClass(err)}`);
+    }
   }
 
   /** The thread's tail; each reply carries the tools it ran, so the model does not deny them. */
@@ -216,5 +255,6 @@ export class ThreadLifecycle {
   forgetSession(sessionId: string): void {
     this.sessionToThread.delete(sessionId);
     this.sessionHydratedCount.delete(sessionId);
+    this.sessionInput.delete(sessionId);
   }
 }

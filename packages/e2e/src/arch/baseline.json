@@ -247,7 +247,6 @@
       "orchestration/docs/adr/0022-proactivity-permission-ladder.md": 73,
       "orchestration/docs/adr/0023-presence-layer.md": 53,
       "orchestration/docs/adr/0024-layered-structure.md": 40,
-      "orchestration/docs/adr/0025-action-records.md": 34,
       "orchestration/docs/adr/README.md": 24,
       "packages/voice-worker/README.md": 119
     }

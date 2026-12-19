@@ -1,5 +1,5 @@
 /**
- * action-records.ts — Engine's actions under a reply, kept as short records (ADR-0025).
+ * action-records.ts — Engine's actions under a reply, kept as short records.
  *
  * The app writes them at the end of a turn (ThreadLifecycle.endTurn) from the real calls only:
  * the facts the model marked (recalled), the remember / forget calls, the connector and tool calls.

@@ -20,7 +20,6 @@ reused, so gaps in the sequence are expected.
 | [0022](0022-proactivity-permission-ladder.md) | Proactivity via permission ladder; approval before side effects | accepted, not built |
 | [0023](0023-presence-layer.md) | Presence: preset characters, orb, or voice only | accepted, not built |
 | [0024](0024-layered-structure.md) | Layered structure: kernel door, domain order, one route table, contracts, one client | accepted, implemented |
-| [0025](0025-action-records.md) | Engine's actions kept as short records (90 days, erased with forget) | proposed, implemented |
 
 New ADRs copy the front matter and sections of the latest one. Product decisions are the owner's; an
 agent may draft an ADR as `proposed`, never mark it `accepted` itself.

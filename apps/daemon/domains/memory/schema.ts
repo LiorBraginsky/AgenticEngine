@@ -203,7 +203,7 @@ BEGIN
   DELETE FROM fact_embeddings WHERE fact_id = old.id;
 END;
 
--- Engine's actions under a reply (ADR-0025): short records the APP writes at the end of a turn.
+-- Engine's actions under a reply: short records the APP writes at the end of a turn.
 -- Never tool arguments, results, page text, tokens, prompts, model text or a fact's text.
 -- Kept 90 days; erased with the turn's messages. An existing store gets the table here and
 -- messages.input from the guarded ALTER in action-records.ts.

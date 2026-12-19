@@ -14,7 +14,7 @@
  * 4. on Apple Silicon, the pinned local model server and its libraries into …/target/sidecar/model-server/.
  * The root `bun run build:app` runs this, then `tauri build` with tauri.bundle.conf.json.
  */
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tempDir } from "@agentic/kernel";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
@@ -71,23 +71,34 @@ mkdirSync(out.voiceDir, { recursive: true });
 copyFileSync(resolve(daemonDir, "../../packages/voice-worker", VOICE_WORKER_SCRIPT), join(out.voiceDir, VOICE_WORKER_SCRIPT));
 
 /** A pinned release archive, fetched once into target/ and checked by SHA-256 on every build. */
+/**
+ * A pinned release archive in src-tauri/target. Bytes are checked against the SHA-256 before they
+ * are written, and a cached copy is checked again on every build: nothing unchecked is unpacked.
+ */
 async function pinnedArchive(what: string, url: string, sha256: string, file: string): Promise<string> {
   const archive = join(srcTauri, "target", file);
-  if (!existsSync(archive)) {
-    console.log(`[build-sidecar] fetching ${what}`);
-    const res = await fetch(url);
-    if (!res.ok) {
-      console.error(`[build-sidecar] ${what} download failed: HTTP ${res.status}`);
-      process.exit(1);
-    }
-    writeFileSync(archive, Buffer.from(await res.arrayBuffer()));
+  const digest = (b: Uint8Array): string => createHash("sha256").update(b).digest("hex");
+  let cached: Uint8Array | null = null;
+  try {
+    cached = readFileSync(archive);
+  } catch {
+    cached = null;
   }
-  const got = createHash("sha256").update(readFileSync(archive)).digest("hex");
-  if (got !== sha256) {
-    rmSync(archive, { force: true });
-    console.error(`[build-sidecar] ${what} archive SHA-256 mismatch (got ${got}); removed it, nothing bundled`);
+  if (cached !== null && digest(cached) === sha256) return archive;
+  if (cached !== null) rmSync(archive, { force: true });
+  console.log(`[build-sidecar] fetching ${what}`);
+  const res = await fetch(url);
+  if (!res.ok) {
+    console.error(`[build-sidecar] ${what} download failed: HTTP ${res.status}`);
     process.exit(1);
   }
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const got = digest(bytes);
+  if (got !== sha256) {
+    console.error(`[build-sidecar] ${what} archive SHA-256 mismatch (got ${got}); nothing written, nothing bundled`);
+    process.exit(1);
+  }
+  writeFileSync(archive, bytes);
   return archive;
 }
 

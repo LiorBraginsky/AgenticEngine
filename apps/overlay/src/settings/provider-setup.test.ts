@@ -610,3 +610,48 @@ test("local: Ollama running with nothing pulled while LM Studio is off shows the
   expect(host.querySelector('[data-note="local"]')?.textContent).toBe("Ollama is running but has no models yet. In Terminal, run:");
   expect(host.querySelector("code")?.textContent).toBe(LOCAL_SUGGESTED_PULL);
 });
+
+// ── On this Mac: models Engine runs itself ──
+
+const withEngine = (): SettingsView => {
+  const v = twoServers();
+  v.catalog.localServers = [{ name: "engine", label: "Engine", baseUrl: "http://127.0.0.1:47781/v1", profile: "generic", tools: true }, ...(v.catalog.localServers ?? [])];
+  return v;
+};
+
+/** perServer, plus Engine's own model list. */
+function withEngineModels(answers: Record<string, unknown>) {
+  const e = perServer(withEngine(), answers);
+  const base = e.api.fetchFn;
+  const engineModels = {
+    canDownload: true,
+    inUse: [],
+    server: "engine",
+    models: [{ id: "small", name: "Small model", file: "small.gguf", url: "https://example.test/small.gguf", bytes: 4e9, sha256: "0".repeat(64), licence: "Apache-2.0", licenceUrl: "https://example.test/l", recommended: true, note: "Quick." }],
+    states: { small: { state: "missing", bytes: 0 } },
+  };
+  const api = { ...e.api, fetchFn: async (url: string, init?: RequestInit) => (new URL(url).pathname === "/settings/engine-models" ? json(200, engineModels) : base(url, init)) };
+  return { ...e, api };
+}
+
+test("local: no model app running and nothing in Engine yet → the problem names the apps, and Engine's models are offered below", async () => {
+  const e = withEngineModels({ engine: { reachable: true, models: [] }, ollama: { reachable: false, reason: "unreachable" }, lmstudio: { reachable: false, reason: "unreachable" } });
+  mount(e.api);
+  await flush();
+  await click('[data-choice="local"]');
+  await flush();
+  expect(host.querySelector('[data-note="local"]')?.textContent).toBe("No model app is running on this Mac. Engine looked for Ollama or LM Studio: open one, then check again.");
+  expect(host.querySelector('[data-panel="engine-models"] [data-model="small"] [data-action="engine-download"]')?.textContent).toBe("Download");
+});
+
+test("local: a model already in Engine is picked like any other and saves Engine's server with tools on", async () => {
+  const e = withEngineModels({ engine: { reachable: true, models: ["small"] }, ollama: { reachable: false, reason: "unreachable" }, lmstudio: { reachable: false, reason: "unreachable" } });
+  mount(e.api);
+  await flush();
+  await click('[data-choice="local"]');
+  expect(host.querySelector(".hint")?.textContent).toBe("Engine is running. Pick a model; Engine uses it for everything.");
+  await click('[data-action="use-local"]');
+  const s = e.current().settings;
+  expect(s.endpoints["engine"]).toEqual({ baseUrl: "http://127.0.0.1:47781/v1", profile: "generic", tools: true });
+  expect(s.models.brain).toBe("openai-compat:small@engine");
+});

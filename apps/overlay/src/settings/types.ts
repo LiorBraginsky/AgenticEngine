@@ -30,6 +30,9 @@ export type {
   VoiceLanguage,
   VoiceModel,
   VoiceModelsView,
+  EngineModelEntry,
+  EngineModelState,
+  EngineModelsView,
 } from "@agentic/contracts";
 
 export const DEFAULT_HOTKEYS: Readonly<Record<HotkeyId, string>> = {

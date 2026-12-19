@@ -5,7 +5,8 @@
     ],
     "resources": {
       "target/sidecar/ort-wasm/": "ort-wasm/",
-      "target/sidecar/voice-worker/": "voice-worker/"
+      "target/sidecar/voice-worker/": "voice-worker/",
+      "target/sidecar/bin/": "bin/"
     },
     "macOS": {
       "hardenedRuntime": false

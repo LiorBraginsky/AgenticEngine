@@ -371,6 +371,12 @@ export class ConnectorTurn {
     return this.entries.has(name);
   }
 
+  /** What the app may say about a declared tool: its connector's display name and the tool's declared name and hint. */
+  describe(name: string): { connectorName: string; toolName: string; readOnly: boolean } | undefined {
+    const e = this.entries.get(name);
+    return e === undefined ? undefined : { connectorName: e.connectorName, toolName: e.tool.name, readOnly: e.tool.readOnly };
+  }
+
   get callsUsed(): number {
     return this.calls;
   }

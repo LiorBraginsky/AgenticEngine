@@ -1,0 +1,111 @@
+/**
+ * A spoken user message is marked as spoken, a typed one as typed, end to end: a REAL daemon whose
+ * brain runs on a scripted model, a real `/voice` socket with the Python worker in --fake mode, and
+ * the overlay's side played by this test (user_turn → turn_link + session_start). The feed's user
+ * messages carry `input`. Every wait is event-driven with a deadline.
+ */
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
+import { ConversationReply } from "@agentic/contracts";
+import { TokenStore } from "@agentic/kernel";
+import type { ModelClient } from "../models/index.js";
+
+const ORIGIN = "tauri://localhost";
+const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");
+const ENV_KEYS = ["AGENTIC_DATA_DIR", "LLM_PROVIDER", "EMBEDDING_PROVIDER", "AGENTIC_VOICE", "AGENTIC_VOICE_PREWARM", "AGENTIC_VOICE_WORKER_CMD", "AGENTIC_VOICE_IDLE_MS", "AGENTIC_CLAUDE_BIN"];
+
+const brainModel: ModelClient = {
+  ref: { provider: "fake", model: "m" },
+  capabilities: { tools: true, streaming: true, promptCaching: false },
+  async *stream() {
+    yield { type: "text", delta: "Heard you." };
+    yield { type: "done", stopReason: "end", usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } };
+  },
+};
+
+let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
+let PORT: number;
+let token: string;
+let dataDir: string;
+const savedEnv: Record<string, string | undefined> = {};
+
+beforeAll(async () => {
+  for (const k of ENV_KEYS) savedEnv[k] = process.env[k];
+  dataDir = mkdtempSync(join(tmpdir(), "spoken-input-daemon-"));
+  process.env.AGENTIC_DATA_DIR = dataDir;
+  process.env.LLM_PROVIDER = "llm";
+  process.env.EMBEDDING_PROVIDER = "none";
+  process.env.AGENTIC_VOICE = "1";
+  process.env.AGENTIC_VOICE_PREWARM = "0";
+  process.env.AGENTIC_VOICE_WORKER_CMD = JSON.stringify(["python3", FAKE_WORKER, "--fake"]);
+  process.env.AGENTIC_VOICE_IDLE_MS = "0";
+  process.env.AGENTIC_CLAUDE_BIN = join(dataDir, "no-claude-here");
+  const { startDaemon } = await import("../../src/index.js");
+  server = startDaemon(0, undefined, undefined, null, { brainModel });
+  PORT = server.port!;
+  token = new TokenStore(dataDir).token();
+});
+
+afterAll(async () => {
+  await server.stop(true);
+  rmSync(dataDir, { recursive: true, force: true });
+  for (const k of ENV_KEYS) {
+    if (savedEnv[k] === undefined) delete process.env[k];
+    else process.env[k] = savedEnv[k];
+  }
+});
+
+async function until<T>(get: () => T | undefined, what: string, timeoutMs = 10_000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const v = get();
+    if (v !== undefined) return v;
+    if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
+    await new Promise<void>((r) => setTimeout(r, 5));
+  }
+}
+
+async function open(path: string): Promise<{ ws: WebSocket; frames: string[] }> {
+  const ws = new WebSocket(`ws://127.0.0.1:${PORT}${path}`, { headers: { Origin: ORIGIN }, protocols: [token] });
+  ws.binaryType = "arraybuffer";
+  const frames: string[] = [];
+  ws.addEventListener("message", (e: MessageEvent) => {
+    if (typeof e.data === "string") frames.push(e.data);
+  });
+  await new Promise<void>((res, rej) => {
+    ws.addEventListener("open", () => res());
+    ws.addEventListener("error", () => rej(new Error(`ws error on ${path}`)));
+  });
+  return { ws, frames };
+}
+
+test("a spoken turn's user message is stored as spoken, a typed one as typed", async () => {
+  const voice = await open("/voice");
+  const messages = (): ServerMessage[] => voice.frames.map((f) => parseServerMessage(f)!).filter((m) => m !== undefined);
+  voice.ws.send(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+  await until(() => messages().find((m) => m.type === "voice_state" && m.state === "listening"), "listening");
+  const session = await open("/");
+  const ends = (): number => session.frames.filter((f) => (JSON.parse(f) as { type: string }).type === "session_end").length;
+
+  // Typed while voice is on: no spoken turn is linked to it.
+  session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "typed words", client_session_id: "typed" }));
+  await until(() => (ends() === 1 ? true : undefined), "typed turn");
+
+  // Spoken, played as the overlay does it.
+  for (let i = 0; i < 10; i++) voice.ws.send(new Int16Array(1600).fill(5000));
+  for (let i = 0; i < 5; i++) voice.ws.send(new Int16Array(1600).fill(0));
+  const turn = await until(() => messages().find((m): m is Extract<ServerMessage, { type: "user_turn" }> => m.type === "user_turn"), "user_turn");
+  // As the overlay does: the brain session starts, then its turn_link follows (the brain waits for it).
+  session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: turn.text, client_session_id: "spoken" }));
+  voice.ws.send(JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: "spoken" }));
+  await until(() => (ends() === 2 ? true : undefined), "spoken turn");
+
+  const res = await fetch(`http://127.0.0.1:${PORT}/memory/conversation`, { headers: { authorization: `Bearer ${token}` } });
+  const users = ConversationReply.parse(await res.json()).messages.filter((m) => m.role === "user").reverse();
+  expect(users.map((m) => [m.content, m.input])).toEqual([["typed words", "text"], [turn.text, "voice"]]);
+  voice.ws.close();
+  session.ws.close();
+});

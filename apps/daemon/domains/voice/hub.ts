@@ -253,6 +253,11 @@ export class VoiceHub {
     return Promise.resolve(true);
   }
 
+  /** The brain session `clientSessionId` answers a spoken turn (its turn_link arrived), not a typed one. */
+  spoken(clientSessionId: string): boolean {
+    return [...this.sessions.values()].some((s) => s.gate.linked(clientSessionId));
+  }
+
   /** The language Engine speaks in on that session, if known. */
   spokenLang(): SpokenLang | undefined {
     return this.speaker()?.spokenLang;

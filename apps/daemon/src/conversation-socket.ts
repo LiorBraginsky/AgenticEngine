@@ -212,7 +212,12 @@ export function createSocketHandlers(deps: SocketDeps) {
           // first message of a session). For non-session_start messages, the
           // binding already exists (set during the session_start advance) and
           // we must NOT overwrite the stored hydratedCount with 0.
-          if (turnThreadId && inbound.type === "session_start") lifecycle.bindSession(sid, turnThreadId, hydratedCount);
+          if (turnThreadId && inbound.type === "session_start") {
+            // A user's turn is spoken when a voice turn is linked to its brain session (turn_link,
+            // known by now: the brain waited for it before acting), else typed.
+            const input = inbound.trigger !== "user" ? undefined : tapId !== undefined && voiceHub.spoken(tapId) ? "voice" : "text";
+            lifecycle.bindSession(sid, turnThreadId, hydratedCount, input);
+          }
           if (result.nextState.phase === "done") {
             // ── §7.1 behavioral change: flush the turn to the durable thread,
             //    THEN drop RAM (was a bare sessions.delete(sid) at index.ts:70).

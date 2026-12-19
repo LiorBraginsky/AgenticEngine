@@ -48,6 +48,7 @@ interface Row {
   created_at: number;
   hidden: number;
   correction: string | null;
+  input: string | null;
 }
 
 /** One page, older than `before` when given. `limit` is already bounded by the caller. */
@@ -57,7 +58,7 @@ export function readConversationPage(store: MemoryStore, limit: number, before?:
   const rows = store
     .rawDb()
     .query(
-      `SELECT m.rowid AS rid, m.id AS id, m.thread_id AS thread_id, m.turn_index AS turn_index, m.role AS role, m.content AS content, m.created_at AS created_at,
+      `SELECT m.rowid AS rid, m.id AS id, m.thread_id AS thread_id, m.turn_index AS turn_index, m.role AS role, m.content AS content, m.created_at AS created_at, m.input AS input,
               (t.status = 'forgotten'
                 OR EXISTS (SELECT 1 FROM mutations x WHERE x.target_message_id = m.id AND x.kind = 'tombstone')) AS hidden,
               COALESCE(
@@ -91,6 +92,8 @@ export function readConversationPage(store: MemoryStore, limit: number, before?:
         content: r.hidden ? REDACTION_MARKER : (r.correction ?? r.content),
         created_at: r.created_at,
         ...(acts ? { actions: acts } : {}),
+        // How a user message arrived (spoken or typed); not on a forgotten one.
+        ...(r.role === "user" && !r.hidden && (r.input === "voice" || r.input === "text") ? { input: r.input } : {}),
       };
     }),
     next_before: rows.length > limit && last ? encodeCursor({ createdAt: last.created_at, rowid: last.rid }) : null,

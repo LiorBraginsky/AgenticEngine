@@ -42,6 +42,19 @@ export interface RememberedFact {
 export interface TurnAction {
   tool: string;
   outcome: TurnActionOutcome;
+  /** How the app shows it under the reply (action-records.ts); absent: not shown. Never args or results. */
+  label?: TurnActionLabel;
+}
+
+/**
+ * The app's own words for one tool call: a kind, a short place ("Memory", a connector's display
+ * name), a generic verb summary, and for a remember that CREATED a fact, that fact's id.
+ */
+export interface TurnActionLabel {
+  kind: "remembered" | "forgot" | "connector" | "tool";
+  place: string;
+  summary: string;
+  factId?: string;
 }
 
 /** Where a stored message sits: its id, the session that wrote it, when (store.readThreadTailMeta). */

@@ -8,6 +8,7 @@ import type { MemoryProvider } from "./memory-provider.js";
 import { memDebug } from "./debug-log.js";
 import { auditActionsByReply, RecalledFactLog, RememberedFactLog, ReplyActionLog, withReplyActions } from "./turn-actions.js";
 import type { RememberedFact } from "./memory-provider.js";
+import { turnRecords, writeTurnRecords, type MessageInput } from "./action-records.js";
 
 type SessionStart = Extract<Envelope, { type: "session_start" }>;
 
@@ -57,6 +58,8 @@ export class ThreadLifecycle {
   private readonly sessionToThread = new Map<string, string>();
   /** How many messages were hydrated (from the durable store) at beginTurn for each session. */
   private readonly sessionHydratedCount = new Map<string, number>();
+  /** How each session's user turn arrived (spoken or typed), when the daemon could tell. */
+  private readonly sessionInput = new Map<string, MessageInput>();
   /** The tools each reply ran (RAM only), shown to the model on later turns of the thread. */
   private readonly replyActions = new ReplyActionLog();
   /** The remembered facts each reply drew on (RAM only), shown under the reply in the feed. */
@@ -154,9 +157,10 @@ export class ThreadLifecycle {
    * (from beginTurn's priorMessages.length). Called once per session, after
    * provider.advance() returns the provider-minted session_id.
    */
-  bindSession(sessionId: string, threadId: string, hydratedCount: number): void {
+  bindSession(sessionId: string, threadId: string, hydratedCount: number, input?: MessageInput): void {
     this.sessionToThread.set(sessionId, threadId);
     this.sessionHydratedCount.set(sessionId, hydratedCount);
+    if (input !== undefined) this.sessionInput.set(sessionId, input);
   }
 
   threadForSession(sessionId: string): string | undefined {
@@ -177,13 +181,22 @@ export class ThreadLifecycle {
     // individually; this replaces the MF-01/02 blanket "machine" stamp that
     // over-claimed for user turns. appendMessages assigns monotonic turn_index per
     // call (store.ts:80), so per-message flushing preserves order.
+    const input = this.sessionInput.get(sessionId);
     for (const m of delta) {
-      // The actions and fact ids stay out of the stored message (words only); the RAM logs key them by its id.
+      // The actions and fact ids stay out of the stored message (words only); the RAM logs key them
+      // by its id, and the reply's action records (action-records.ts) are written beside it.
       const { actions, recalled, remembered, replaced, ...stored } = m;
       const ids = this.gate.appendTurn(threadId, [stored], sessionId, {
         actor: m.role === "user" ? "user" : "agent",
         authored_by: m.role === "user" ? "human" : "machine",
       });
+      // Own transactions right after the message's: appendTurn commits, then notifies the write
+      // observer, which must never run inside an open transaction.
+      const db = this.store.rawDb();
+      if (m.role === "user" && input !== undefined) writeTurnRecords(db, { records: [], userIds: ids, input, replaced: [], now: Date.now() });
+      if (m.role === "assistant") {
+        writeTurnRecords(db, { ...(ids[0] === undefined ? {} : { replyId: ids[0] }), records: turnRecords(recalled, actions), userIds: [], replaced: replaced ?? [], now: Date.now() });
+      }
       if (m.role === "assistant" && actions && ids[0] !== undefined) this.replyActions.record(threadId, ids[0], actions);
       if (m.role === "assistant" && recalled && ids[0] !== undefined) this.recalled.record(ids[0], recalled);
       if (m.role === "assistant" && replaced) this.remembered.dropReplaced(replaced);
@@ -191,6 +204,7 @@ export class ThreadLifecycle {
     }
     this.sessionToThread.delete(sessionId);
     this.sessionHydratedCount.delete(sessionId);
+    this.sessionInput.delete(sessionId);
   }
 
   /** The thread's tail; each reply carries the tools it ran, so the model does not deny them. */
@@ -216,5 +230,6 @@ export class ThreadLifecycle {
   forgetSession(sessionId: string): void {
     this.sessionToThread.delete(sessionId);
     this.sessionHydratedCount.delete(sessionId);
+    this.sessionInput.delete(sessionId);
   }
 }

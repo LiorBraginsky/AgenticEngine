@@ -1,13 +1,13 @@
 /** The palette's corner orb: where its window goes, when it is shown, what it is told. */
 import { expect, test } from "bun:test";
-import { ORB_OUT_X, ORB_OUT_Y, ORB_WINDOW, cornerOrbPlace, createCornerOrb, parseOrbState, type CornerOrbDeps } from "./corner-orb.js";
+import { ORB_IN_X, ORB_IN_Y, ORB_WINDOW, cornerOrbPlace, createCornerOrb, parseOrbState, type CornerOrbDeps } from "./corner-orb.js";
 
-test("the orb's centre sits just outside the palette's top corner, right by default", () => {
+test("the orb's centre sits just inside the palette's top corner, right by default", () => {
   const palette = { x: 345, y: 213, width: 750 };
   const r = cornerOrbPlace(palette);
-  expect({ cx: r.x + ORB_WINDOW / 2, cy: r.y + ORB_WINDOW / 2 }).toEqual({ cx: 345 + 750 + ORB_OUT_X, cy: 213 - ORB_OUT_Y });
+  expect({ cx: r.x + ORB_WINDOW / 2, cy: r.y + ORB_WINDOW / 2 }).toEqual({ cx: 345 + 750 - ORB_IN_X, cy: 213 + ORB_IN_Y });
   const l = cornerOrbPlace(palette, "left");
-  expect(l.x + ORB_WINDOW / 2).toBe(345 - ORB_OUT_X);
+  expect(l.x + ORB_WINDOW / 2).toBe(345 + ORB_IN_X);
   expect(l.y).toBe(r.y);
 });
 

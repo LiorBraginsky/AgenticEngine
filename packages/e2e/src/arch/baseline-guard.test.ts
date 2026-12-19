@@ -19,6 +19,9 @@ function fixture(): Baseline {
     R10: [],
     R11: [],
     R12: [],
+    R13: [],
+    R14: [],
+    R15: [],
   };
 }
 

@@ -27,6 +27,10 @@ export interface Layout {
   kernel?: string;
   /** The kernel's entry file: the one kernel file a file outside the kernel may import (R12). */
   kernelDoor?: string;
+  /** Adapter folders: the only home of vendor names in source code (R14). */
+  adapters?: readonly string[];
+  /** Folders R14 skips: the architecture checker, which has to name the vendors to find them. */
+  vendorListFolders?: readonly string[];
   /** Folders whose tracked source files are scanned, and where no tracked symlink may live (R10). */
   sourceRoots: readonly string[];
   /** Source files directly in the repo root are scanned too. */
@@ -91,6 +95,8 @@ export const layout: Layout = {
   contracts: ["packages/contracts", "packages/protocol", "packages/voice-wire"],
   kernel: "packages/kernel",
   kernelDoor: "packages/kernel/src/index.ts",
+  adapters: ["apps/daemon/domains/models/adapters", "apps/daemon/domains/models/chatgpt-auth", "apps/daemon/domains/models/testing"],
+  vendorListFolders: ["packages/e2e/src/arch"],
   sourceRoots: ["packages", "apps", "scripts", "test-setup"],
   scanRootFiles: true,
   generatedDirs: ["node_modules", "dist", "build", "out", "src-tauri/target", "src-tauri/gen"],

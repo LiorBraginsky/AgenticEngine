@@ -147,7 +147,7 @@ describe("architecture map renderer", () => {
     expect(lines[2]).toContain("Rule: dependencies");
     expect(lines[2]).toContain('dotted arrows mean "starts as a process"');
     expect(lines[4]).toBe(
-      `Exceptions to the checked rules (doors, domain order, kernel door) are listed in \`${BASELINE_PATH}\`; a domain importing the app has no check yet.`,
+      `Exceptions to the checked rules (doors, domain order, kernel door, domain to app) are listed in \`${BASELINE_PATH}\`.`,
     );
   });
 

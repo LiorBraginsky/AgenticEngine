@@ -89,6 +89,11 @@ Proposed decisions:
 3. **Text-to-speech keeps a fast voice per language** (HolosTTS uk, Kokoro en, Qwen3-TTS ru), behind
    one voice setting. One multilingual voice (OmniVoice) was tested: the owner did not like it and it
    added about 1 s. The shipped Ukrainian voice must be one we have the rights to.
+   Amended 2026-12-19 (the owner): English is the only default language. A new install listens
+   with the multilingual Parakeet TDT 0.6B v3 and has a voice for English only. Every other
+   language, its voice and a listening model tuned for it are added by the user; until then the
+   macOS voice speaks that language. This replaces the Ukrainian fine-tune as the default in
+   decision 2 and the three default voices above.
 4. **One assistant character in every language**: same register, same address form, same
    behaviour; the reply language is fixed per session while the input language is never locked
    (mixed Ukrainian, Russian and English must be understood).

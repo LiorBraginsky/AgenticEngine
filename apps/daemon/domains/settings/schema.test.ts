@@ -1,13 +1,14 @@
 import { test, expect } from "bun:test";
 import { defaultSettings, parseSettings } from "./schema.js";
 
-test("defaults follow ADR-0022 and ADR-0020: speak first off, default voices, reply language auto", () => {
+test("defaults follow ADR-0022 and ADR-0020: speak first off, English the only default language, reply language auto", () => {
   const s = defaultSettings();
   expect(s.proactivity).toEqual({ remember: "armed", prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" }, privatePlace: false, mutedUntil: null, silenced: [] });
-  expect(s.voice.stt).toBe("parakeet-tdt-0.6b-v3-uk");
-  // Each language its own voice; the macOS voice fills gaps (Lior's live test, 2026-12-10: the
-  // one multilingual model, ZONOS3-Mini, sounded poor).
-  expect(s.voice.tts).toEqual({ default: "macos-say", languages: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } });
+  // The model that hears every language, not one tuned for a language nobody chose.
+  expect(s.voice.stt).toBe("parakeet-tdt-0.6b-v3");
+  // A voice for English alone: every other language is added by the user, and until then the
+  // macOS voice speaks it.
+  expect(s.voice.tts).toEqual({ default: "macos-say", languages: { en: "kokoro-en" } });
   expect(s.voice.replyLanguage).toBe("auto");
   expect(s.voice.enabled).toBe(false); // voice stays off until turned on
   expect(s.models).toEqual({ brain: null, fast: null, memory: null });
@@ -25,7 +26,8 @@ test("a partial (older) file gets defaults for every missing section", () => {
   expect(r.ok).toBe(true);
   if (r.ok) {
     expect(r.value.voice.replyLanguage).toBe("uk");
-    expect(r.value.voice.stt).toBe("parakeet-tdt-0.6b-v3-uk");
+    expect(r.value.voice.stt).toBe("parakeet-tdt-0.6b-v3");
+    expect(r.value.voice.tts.languages).toEqual({ en: "kokoro-en" });
     expect(r.value.presence.mode).toBe("orb");
   }
 });
@@ -137,7 +139,7 @@ test("usage (onboarding ONB-04) defaults to both hotkeys; an older file gets it"
   for (const bad of ["Voice", "none", "", 1, null]) expect(parseSettings({ usage: bad }).ok).toBe(false);
 });
 
-test("voice.tts: an old file keeps its per-language voices (they are the defaults again)", () => {
+test("voice.tts: an old file keeps its per-language voices", () => {
   const r = parseSettings({ voice: { tts: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } } });
   expect(r.ok).toBe(true);
   if (r.ok) expect(r.value.voice.tts).toEqual({ default: "macos-say", languages: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } });

@@ -24,9 +24,9 @@ export function defaultStt(): string {
 
 /**
  * The voice for a language with no voice of its own: a default that speaks every language.
- * Since 2026-12-10 (the owner's live test) that is the macOS voice: the only open model speaking all
- * three (ZONOS3-Mini, English preset) sounded poor, so each language has its own default voice
- * (defaultTtsLanguages) and this one only fills gaps.
+ * Since 2026-12-10 (the owner's live test) that is the macOS voice: the only open model speaking
+ * every language (ZONOS3-Mini, English preset) sounded poor. It speaks every language the user
+ * has not given a voice.
  */
 export function defaultTts(): string {
   const m = VOICE_MODELS.find((v) => v.stage === "tts" && v.isDefault && VOICE_LANGUAGES.every((l) => v.languages.includes(l)));
@@ -34,7 +34,10 @@ export function defaultTts(): string {
   return m.id;
 }
 
-/** The best voice made for each language (the single-language defaults). */
+/**
+ * The voices a new install starts with. English is the only default language (owner 2026-12-19),
+ * so this names a voice for English alone: the user adds every other language, with its voice.
+ */
 export function defaultTtsLanguages(): Partial<Record<VoiceLanguage, string>> {
   const out: Partial<Record<VoiceLanguage, string>> = {};
   for (const l of VOICE_LANGUAGES) {

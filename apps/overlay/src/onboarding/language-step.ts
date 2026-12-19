@@ -287,6 +287,9 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
       const b = button(LANGUAGE_PACKS[l].name, {
         onClick: () => {
           languages = [...languages, l];
+          // Adding a language is choosing a voice for it: the one the Engine already has for it,
+          // else the one made for it. Left unnamed, it would speak with the stand-in voice.
+          voicePicks = { ...voicePicks, [l]: modelOf(l) };
           adding = false;
           touched = true;
           deps.redraw(`.ob-vrow[data-row="${l}"] .ob-change`);

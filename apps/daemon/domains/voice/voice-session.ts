@@ -32,8 +32,9 @@ export interface VoiceSettings {
 }
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
-  stt: "parakeet-tdt-0.6b-v3-uk",
-  tts: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" }, // settings catalog defaultTtsLanguages()
+  stt: "parakeet-tdt-0.6b-v3",
+  // English is the only default language: the settings catalog's defaultTtsLanguages() and defaultTts().
+  tts: { uk: "macos-say", en: "kokoro-en", ru: "macos-say" },
   replyLang: "auto",
 };
 

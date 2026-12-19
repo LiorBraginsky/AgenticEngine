@@ -180,7 +180,7 @@ describe("/voice session over a real socket with the --fake worker", () => {
 
     c.send({ type: "voice_start", reply_lang: "auto" });
     const loading = await c.next("voice_state", (m) => m.state === "loading");
-    expect(loading.detail).toBe("parakeet-tdt-0.6b-v3-uk");
+    expect(loading.detail).toBe("parakeet-tdt-0.6b-v3");
     await c.next("voice_state", (m) => m.state === "listening");
 
     // Loud speech then silence → Smart Turn (0.95 in fake mode) ends the turn at the pause.
@@ -249,7 +249,7 @@ describe("/voice session over a real socket with the --fake worker", () => {
       spy.mockRestore();
     }
     const voice = lines.filter((l) => l.startsWith("[voice] session"));
-    expect(voice).toEqual(["[voice] session started (stt parakeet-tdt-0.6b-v3-uk)", "[voice] session ended (stopped by the app)"]);
+    expect(voice).toEqual(["[voice] session started (stt parakeet-tdt-0.6b-v3)", "[voice] session ended (stopped by the app)"]);
   }, 20000);
 
   async function startStopOnce(): Promise<void> {

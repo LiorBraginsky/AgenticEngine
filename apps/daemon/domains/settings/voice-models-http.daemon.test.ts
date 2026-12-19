@@ -84,7 +84,11 @@ test("GET lists every model and helper with its state and the ids in use", async
   expect(res.headers.get("access-control-allow-origin")).toBe("tauri://localhost");
   const v = (await res.json()) as View;
   expect(v.canDownload).toBe(true);
-  expect(v.inUse).toContain("parakeet-tdt-0.6b-v3-uk");
+  expect(v.inUse).toContain("parakeet-tdt-0.6b-v3");
+  // A new install uses nothing made for a language the user did not add.
+  expect(v.inUse).not.toContain("parakeet-tdt-0.6b-v3-uk");
+  expect(v.inUse).not.toContain("holos-uk");
+  expect(v.inUse).not.toContain("qwen3-tts-ru");
   expect(v.helpers.map((h) => h.id)).toEqual(["silero-vad", "smart-turn-v3"]);
   expect(v.states["kokoro-en"]?.state).toBe("installed");
   expect(v.states["macos-say"]?.state).toBe("builtin");

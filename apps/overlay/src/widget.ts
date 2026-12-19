@@ -40,7 +40,7 @@ import { EV_ONBOARDING_DONE, EV_OPEN_QUICK_SETUP, renderOnboarding, type Onboard
 import { EV_USAGE_CHOSEN, parseUsage } from "./onboarding/usage.js";
 import { loadSettings, loadVoiceModels, requestVoiceDownload } from "./settings/api.js";
 import { backoffCeilingMs } from "./ws/backoff.js";
-import { DEFAULT_USAGE, VOICE_LANGUAGES, type MainWay } from "./settings/types.js";
+import { DEFAULT_USAGE, type MainWay } from "./settings/types.js";
 import { OutboxItem, postCardEvent, type CardEvent, type CardEventResult, type ProactiveAction } from "./proactive/api.js";
 import { renderProactiveCard } from "./proactive/card.js";
 import { createEventQueue, teardownEffects } from "./proactive/order.js";
@@ -548,11 +548,11 @@ async function loadOnboardingSettings(): Promise<void> {
     if (r.kind === "unreachable") continue;
     if (r.kind !== "ok") return;
     const { usage, hotkeys, voice } = r.view.settings;
-    // The stored main way, shortcuts and voice models, for display (a language with no voice of
-    // its own speaks with the default one).
+    // The stored main way, shortcuts and voice models, for display. Only the voices a language has
+    // itself: one added in onboarding gets the voice made for it, not the stand-in for the rest.
     onboarding?.setSettings({
       usage: parseUsage(usage) ?? DEFAULT_USAGE,
-      voice: { stt: voice.stt, voices: Object.fromEntries(VOICE_LANGUAGES.map((l) => [l, voice.tts.languages[l] ?? voice.tts.default])) },
+      voice: { stt: voice.stt, voices: { ...voice.tts.languages } },
       ...(hotkeys ? { hotkeys } : {}),
     });
     return;

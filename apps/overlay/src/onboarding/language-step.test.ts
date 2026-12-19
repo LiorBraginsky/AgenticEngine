@@ -113,8 +113,9 @@ test("Add language adds a row with that language's own voice; Remove takes it aw
   expect(rows(host)).toEqual(["stt", "en", "uk"]);
   click(host, ".ob-skip");
   // The step was changed, so even Skip hands the choice over.
-  // Only the languages: no model was picked, so the Engine keeps its own for them.
-  expect(done?.voice).toEqual({ languages: ["en", "uk"], voices: {} });
+  // English was left alone, so the Engine keeps its voice. Ukrainian was added by hand: its
+  // voice is named, or it would speak with the stand-in. The removed language names nothing.
+  expect(done?.voice).toEqual({ languages: ["en", "uk"], voices: { uk: "holos-uk" } });
 });
 
 test("Change opens a picker of the Engine's models for that row; the pick is what Continue hands over", async () => {

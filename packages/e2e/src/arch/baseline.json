@@ -369,7 +369,6 @@
     "apps/daemon/domains/voice/voice-session.ts claude",
     "apps/daemon/domains/voice/voice-session.ts kokoro",
     "apps/daemon/domains/voice/voice-session.ts parakeet",
-    "apps/daemon/domains/voice/voice-session.ts qwen",
     "apps/daemon/scripts/chatgpt-sign-in.ts chatgpt",
     "apps/daemon/scripts/chatgpt-sign-in.ts openai",
     "apps/daemon/scripts/gemini-latency-probe.ts gemini",

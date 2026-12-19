@@ -46,6 +46,12 @@ export interface ActionRecordRow {
 }
 
 export const MEMORY_PLACE = "Memory";
+/** Engine's own tools (and a call to no declared tool) show under this place. */
+export const ENGINE_PLACE = "Engine";
+/** A connector call whose display name has nothing visible left shows under this place. */
+export const CONNECTOR_PLACE = "A connector";
+/** A connector / tool call whose summary has nothing visible left shows this summary. */
+const TOOL_SUMMARY = "Used a tool";
 const RECALLED_SUMMARY = "Recalled a fact";
 
 /** A store made before records: messages gain the nullable `input` column (old rows stay NULL). */
@@ -56,18 +62,23 @@ export function ensureMessageInputColumn(db: Database): void {
 }
 
 /**
- * What never stays in a place or summary: C0 / DEL / C1 controls, line and paragraph separators,
- * bidi marks, embeddings, overrides and isolates, and zero-width characters (a remote connector
- * name could use them to hide or reorder text). Each becomes a space.
+ * What never stays in a place or summary, by Unicode property: controls (Cc), format characters
+ * (Cf: bidi marks, overrides, isolates, zero-width), line and paragraph separators (Zl, Zp),
+ * private-use (Co) and unassigned (Cn) code points, and the letters that draw as blank. A remote
+ * connector name could use any of them to hide or reorder text. Each becomes a space.
  */
-const UNSAFE_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069\u200b-\u200d\ufeff]+/g;
+const UNSAFE_CHARS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}\u115F\u1160\u3164\uFFA0\u2800\u034F\u180E]+/gu;
+/** Something a reader can see: a letter, digit, symbol or punctuation mark. */
+const VISIBLE = /[\p{L}\p{N}\p{S}\p{P}]/u;
 
 /**
  * One line, no control or invisible characters, whitespace runs collapsed, at most `max` UTF-16
- * units (the contract's bound), cut on a code-point boundary: never half a surrogate pair.
+ * units (the contract's bound), cut on a code-point boundary: never half a surrogate pair. Nothing
+ * visible left gives "".
  */
 export function capped(text: string, max: number): string {
   const flat = text.replace(UNSAFE_CHARS, " ").replace(/\s+/g, " ").trim();
+  if (!VISIBLE.test(flat)) return "";
   if (flat.length <= max) return flat;
   let cut = "";
   for (const point of flat) {
@@ -80,6 +91,9 @@ export function capped(text: string, max: number): string {
 /**
  * The records of one reply, in call order: the recalled facts first (each once), then one per
  * labelled tool call. A tool call without a label is not shown (a refused duplicate remember).
+ * A connector / tool call is never dropped for its label: an empty place becomes the app's
+ * CONNECTOR_PLACE or ENGINE_PLACE, an empty summary "Used a tool" (a real call never vanishes
+ * from the line); an empty memory record is not written.
  * Identical connector / tool records (kind, place, summary, outcome, no link) fold into one with
  * a count; a memory record never folds (each names its own fact, or is counted on its own).
  */
@@ -89,9 +103,12 @@ export function turnRecords(recalled: readonly string[] | undefined, actions: re
   for (const a of actions ?? []) {
     const l = a.label;
     if (l === undefined) continue;
-    const rec = { kind: l.kind, place: capped(l.place, ACTION_PLACE_MAX), summary: capped(l.summary, ACTION_SUMMARY_MAX), outcome: a.outcome, ...(l.factId === undefined ? {} : { link: l.factId }) };
+    const call = l.kind === "connector" || l.kind === "tool";
+    const place = capped(l.place, ACTION_PLACE_MAX) || (call ? (l.kind === "connector" ? CONNECTOR_PLACE : ENGINE_PLACE) : "");
+    const summary = capped(l.summary, ACTION_SUMMARY_MAX) || (call ? TOOL_SUMMARY : "");
+    const rec = { kind: l.kind, place, summary, outcome: a.outcome, ...(l.factId === undefined ? {} : { link: l.factId }) };
     if (rec.place === "" || rec.summary === "") continue;
-    const foldable = (rec.kind === "connector" || rec.kind === "tool") && rec.link === undefined;
+    const foldable = call && rec.link === undefined;
     const same = foldable ? out.find((r) => r.kind === rec.kind && r.place === rec.place && r.summary === rec.summary && r.outcome === rec.outcome && r.link === undefined) : undefined;
     if (same) same.count++;
     else out.push({ ...rec, count: 1 });
@@ -143,9 +160,10 @@ export function pruneActionRecords(store: Pick<MemoryStore, "rawDb">, now: numbe
 
 /**
  * Deletes the records of the turns of these messages (call inside the forget transaction).
- * A turn is a user message and every reply right after it in the same session. Erasing the user
- * message of a turn removes the records of all its replies (they hang on the replies); erasing a
- * reply removes its own.
+ * A turn is the user messages in a row and every reply right after them, all in one session.
+ * Erasing any user message of a turn removes the records of all its replies (they hang on the
+ * replies); erasing a reply removes its own. Never a neighbouring turn's: the walk stops at a
+ * message of another session, and at a user message after the replies.
  */
 export function deleteTurnRecords(db: Database, slots: readonly (TurnSlot & { id: string })[], messageIds: readonly string[]): void {
   const del = db.query("DELETE FROM action_records WHERE message_id = ?");
@@ -156,6 +174,8 @@ export function deleteTurnRecords(db: Database, slots: readonly (TurnSlot & { id
     const s = slots[i]!;
     if (s.role === "assistant") del.run(s.id);
     if (s.role !== "user") continue;
-    for (let j = i + 1; slots[j]?.role === "assistant" && slots[j]!.sessionId === s.sessionId; j++) del.run(slots[j]!.id);
+    let j = i + 1;
+    while (slots[j]?.role === "user" && slots[j]!.sessionId === s.sessionId) j++;
+    for (; slots[j]?.role === "assistant" && slots[j]!.sessionId === s.sessionId; j++) del.run(slots[j]!.id);
   }
 }

@@ -39,11 +39,11 @@ const items = (el: HTMLElement): string[] => [...el.querySelectorAll(".feed-act"
 
 const ALL: ConversationAction[] = [
   { kind: "recalled", text: "likes oolong tea", fact_id: TEA },
-  { kind: "connector", place: "Tracker", summary: "Searched", count: 2 },
-  { kind: "connector", place: "Tracker", summary: "Looked something up", link: "https://tracker.example/item/7" },
+  { kind: "connector", place: "Tracker", summary: "Used a read-only tool", count: 2 },
+  { kind: "connector", place: "Tracker", summary: "Used a tool", link: "https://tracker.example/item/7" },
   { kind: "tool", place: "Memory", summary: "Searched memory" },
-  { kind: "connector", place: "Mail", summary: "Made a change", failed: true },
-  { kind: "connector", place: "Notes", summary: "Made a change", waiting: true },
+  { kind: "connector", place: "Mail", summary: "Used a tool", failed: true },
+  { kind: "connector", place: "Notes", summary: "Used a tool", waiting: true },
 ];
 
 test("collapsed: the new kinds join the line in the same style, counted with ×N", async () => {
@@ -57,9 +57,9 @@ test("expanded: each place under its words, each record its summary; a line of s
   const el = await draw(turn(ALL.slice(1)));
   toggle(el).click();
   expect(heads(el)).toEqual(["Used Tracker ×3", "Searched memory", "Waiting for approval: Notes", "Could not use Mail"]);
-  expect(items(el)).toEqual(["Searched ×2", "Looked something up", "Searched memory", "Made a change", "Made a change"]);
-  expect(el.querySelector(".feed-act-failed")!.textContent).toBe("Made a change");
-  expect(el.querySelector(".feed-act-waiting")!.textContent).toBe("Made a change");
+  expect(items(el)).toEqual(["Used a read-only tool ×2", "Used a tool", "Searched memory", "Used a tool", "Used a tool"]);
+  expect(el.querySelector(".feed-act-failed")!.textContent).toBe("Used a tool");
+  expect(el.querySelector(".feed-act-waiting")!.textContent).toBe("Used a tool");
 });
 
 test("an http(s) link opens through openLink; javascript:, file: and data: links are never controls", async () => {
@@ -67,14 +67,14 @@ test("an http(s) link opens through openLink; javascript:, file: and data: links
   const bad = ["javascript:alert(1)", "file:///etc/passwd", "data:text/html,<b>x</b>", "not a url"];
   const el = await draw(
     turn([
-      { kind: "connector", place: "Tracker", summary: "Looked something up", link: "https://tracker.example/item/7" },
+      { kind: "connector", place: "Tracker", summary: "Used a read-only tool", link: "https://tracker.example/item/7" },
       ...bad.map((link, i) => ({ kind: "connector" as const, place: `P${i}`, summary: `S${i}`, link })),
     ]),
     { openLink: (url) => opened.push(url) },
   );
   toggle(el).click();
   const links = [...el.querySelectorAll<HTMLButtonElement>(".feed-act-link")];
-  expect(links.map((b) => b.textContent)).toEqual(["Looked something up"]);
+  expect(links.map((b) => b.textContent)).toEqual(["Used a read-only tool"]);
   links[0]!.click();
   expect(opened).toEqual(["https://tracker.example/item/7"]);
   expect(el.querySelector(".feed-acts-list")!.innerHTML).not.toContain("javascript:");
@@ -82,10 +82,10 @@ test("an http(s) link opens through openLink; javascript:, file: and data: links
 });
 
 test("without openLink a link is plain text", async () => {
-  const el = await draw(turn([{ kind: "connector", place: "Tracker", summary: "Looked something up", link: "https://tracker.example/item/7" }]));
+  const el = await draw(turn([{ kind: "connector", place: "Tracker", summary: "Used a read-only tool", link: "https://tracker.example/item/7" }]));
   toggle(el).click();
   expect(el.querySelector(".feed-act-link")).toBeNull();
-  expect(items(el)).toEqual(["Looked something up"]);
+  expect(items(el)).toEqual(["Used a read-only tool"]);
 });
 
 test("a spoken user message has a quiet mic mark labelled Spoken beside its time; a typed one has none", async () => {
@@ -102,12 +102,12 @@ test("a spoken user message has a quiet mic mark labelled Spoken beside its time
 });
 
 test("expanded: a service's records are indented plain items under its heading, never more headings", async () => {
-  const el = await draw(turn([{ kind: "connector", place: "Maps", summary: "Searched", count: 2 }, { kind: "connector", place: "Maps", summary: "Looked something up" }]));
+  const el = await draw(turn([{ kind: "connector", place: "Maps", summary: "Used a read-only tool", count: 2 }, { kind: "connector", place: "Maps", summary: "Used a tool" }]));
   toggle(el).click();
   const group = el.querySelector(".feed-acts-group")!;
   expect([...group.querySelectorAll(".feed-acts-head")].map((h) => h.textContent)).toEqual(["Used Maps ×3"]);
   const list = group.querySelector(".feed-acts-services")!;
-  expect([...list.querySelectorAll(".feed-act-service")].map((li) => li.textContent)).toEqual(["Searched ×2", "Looked something up"]);
+  expect([...list.querySelectorAll(".feed-act-service")].map((li) => li.textContent)).toEqual(["Used a read-only tool ×2", "Used a tool"]);
   const css = readFileSync(join(import.meta.dir, "feed.css"), "utf8");
   const rule = (selector: string): string => /\{([^}]*)\}/.exec(css.slice(css.indexOf(`${selector} {`)))?.[1] ?? "";
   expect(rule(".feed-acts-services")).toContain("padding-left: var(--ds-space-2)");

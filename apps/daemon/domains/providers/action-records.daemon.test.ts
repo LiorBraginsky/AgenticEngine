@@ -174,9 +174,8 @@ const records = (store: MemoryStore): Record<string, unknown>[] =>
   store.rawDb().query("SELECT * FROM action_records ORDER BY rowid").all() as Record<string, unknown>[];
 
 const CONNECTOR_LINE: ConversationAction[] = [
-  { kind: "connector", place: "Tracker", summary: "Searched", count: 2 },
-  { kind: "connector", place: "Tracker", summary: "Looked something up" },
-  { kind: "connector", place: "Tracker", summary: "Made a change", failed: true },
+  { kind: "connector", place: "Tracker", summary: "Used a read-only tool", count: 3 },
+  { kind: "connector", place: "Tracker", summary: "Used a tool", failed: true },
 ];
 
 test("a turn's remember, mark and connector calls are kept as records and the line survives a restart", async () => {
@@ -194,9 +193,8 @@ test("a turn's remember, mark and connector calls are kept as records and the li
         ["remembered", "Memory", "Remembered a fact", "done", tea, 1],
         ["recalled", "Memory", "Recalled a fact", "done", tea, 1],
         ["remembered", "Memory", "Remembered a fact", "done", cello, 1],
-        ["connector", "Tracker", "Searched", "done", null, 2],
-        ["connector", "Tracker", "Looked something up", "done", null, 1],
-        ["connector", "Tracker", "Made a change", "failed", null, 1],
+        ["connector", "Tracker", "Used a read-only tool", "done", null, 3],
+        ["connector", "Tracker", "Used a tool", "failed", null, 1],
       ]);
       // Nothing of the calls' arguments or results, nor any fact's text, is in any column.
       const all = JSON.stringify(rows);
@@ -247,10 +245,10 @@ test("forgetting either message of a turn deletes that turn's records; a day for
       const replies = (await d.page()).messages.filter((m) => m.role === "assistant").reverse();
       const users = (await d.page()).messages.filter((m) => m.role === "user").reverse();
       const of = (id: string): number => records(d.store).filter((r) => r.message_id === id).length;
-      expect([of(replies[0]!.id), of(replies[1]!.id), of(replies[2]!.id)]).toEqual([1, 4, 4]);
+      expect([of(replies[0]!.id), of(replies[1]!.id), of(replies[2]!.id)]).toEqual([1, 3, 3]);
       // The user message of turn 2: its reply's records go; the other turns keep theirs.
       expect(await d.forget({ target_type: "message", message_id: users[1]!.id })).toBe(200);
-      expect([of(replies[0]!.id), of(replies[1]!.id), of(replies[2]!.id)]).toEqual([1, 0, 4]);
+      expect([of(replies[0]!.id), of(replies[1]!.id), of(replies[2]!.id)]).toEqual([1, 0, 3]);
       // The reply of turn 3 itself.
       expect(await d.forget({ target_type: "message", message_id: replies[2]!.id })).toBe(200);
       expect(of(replies[2]!.id)).toBe(0);

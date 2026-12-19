@@ -199,21 +199,21 @@ export class ThreadLifecycle {
         authored_by: m.role === "user" ? "human" : "machine",
       });
       stored.push({ m, id: ids[0] });
+      // The user message's input mark goes in right after it is stored (a messages column, not an
+      // action record): a later message's append that throws must not cost it.
+      if (m.role === "user" && input !== undefined && ids[0] !== undefined) this.markInput(threadId, ids[0], input);
       if (m.role === "assistant" && actions && ids[0] !== undefined) this.replyActions.record(threadId, ids[0], actions);
       if (m.role === "assistant" && recalled && ids[0] !== undefined) this.recalled.record(ids[0], recalled);
       if (m.role === "assistant" && replaced) this.remembered.dropReplaced(replaced);
       if (m.role === "assistant" && remembered && ids[0] !== undefined) this.remembered.record(ids[0], remembered);
     }
-    // Then each message's records (own transactions, after appendTurn committed and notified its
+    // Then each reply's records (own transactions, after appendTurn committed and notified its
     // write observer, which must never run inside an open transaction). A failure is caught per
     // message and logged without contents; that reply's line falls back to the older derivation.
     for (const { m, id } of stored) {
+      if (m.role !== "assistant") continue;
       try {
-        const db = this.store.rawDb();
-        if (m.role === "user" && input !== undefined && id !== undefined) writeTurnRecords(db, { records: [], userIds: [id], input, replaced: [], now: Date.now() });
-        if (m.role === "assistant") {
-          writeTurnRecords(db, { ...(id === undefined ? {} : { replyId: id }), records: turnRecords(m.recalled, m.actions), userIds: [], replaced: m.replaced ?? [], now: Date.now() });
-        }
+        writeTurnRecords(this.store.rawDb(), { ...(id === undefined ? {} : { replyId: id }), records: turnRecords(m.recalled, m.actions), userIds: [], replaced: m.replaced ?? [], now: Date.now() });
       } catch (err) {
         console.error(`[lifecycle] action records not written for message ${id ?? "(none)"} of thread ${threadId}: ${errorClass(err)}`);
       }
@@ -221,6 +221,15 @@ export class ThreadLifecycle {
     this.sessionToThread.delete(sessionId);
     this.sessionHydratedCount.delete(sessionId);
     this.sessionInput.delete(sessionId);
+  }
+
+  /** How a stored user message arrived; a failure is logged by id and error class only. */
+  private markInput(threadId: string, id: string, input: MessageInput): void {
+    try {
+      writeTurnRecords(this.store.rawDb(), { records: [], userIds: [id], input, replaced: [], now: Date.now() });
+    } catch (err) {
+      console.error(`[lifecycle] input mark not written for message ${id} of thread ${threadId}: ${errorClass(err)}`);
+    }
   }
 
   /** The thread's tail; each reply carries the tools it ran, so the model does not deny them. */

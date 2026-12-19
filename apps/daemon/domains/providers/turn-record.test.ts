@@ -1,45 +1,24 @@
-/** The app's own words for a tool call: a generic verb from the declared name and hint only. */
+/** The app's own words for a tool call: a connector's summary from its server's read-only hint only. */
 import { expect, test } from "bun:test";
-import { toolSummary, TurnRecord } from "./turn-record.js";
+import { TurnRecord } from "./turn-record.js";
 
-test("a tool is a read only when its read-only hint is true and no write word is in its name", () => {
-  expect(toolSummary("search_issues", true)).toBe("Searched");
-  expect(toolSummary("getFileContents", true)).toBe("Looked something up");
-  expect(toolSummary("create-issue", false)).toBe("Made a change");
-  expect(toolSummary("zork", true)).toBe("Looked something up");
-  expect(toolSummary("zork", false)).toBe("Used a tool");
-  // A write word anywhere wins over a read word before it and over the hint.
-  expect(toolSummary("getSecretsAndSendTo", true)).toBe("Made a change");
-  expect(toolSummary("search_and_delete", true)).toBe("Made a change");
-  expect(toolSummary("search_and_delete", false)).toBe("Made a change");
-});
+/** A connector call's label, the server declaring this name and hint. */
+function connectorLabel(toolName: string, readOnly: boolean) {
+  const r = new TurnRecord(new Map(), { describe: () => ({ connectorName: "Notes", toolName, readOnly }) });
+  r.noteResults([{ callId: "c1", name: `c__${toolName}`, content: "text" }]);
+  return r.fields().actions?.[0]?.label;
+}
 
-test("the verb table, name by name", () => {
-  const table: [string, boolean, string][] = [
-    ["search_issues", false, "Used a tool"],
-    ["find_files", true, "Searched"],
-    ["queryDatabase", true, "Searched"],
-    ["get_page", true, "Looked something up"],
-    ["list_settings", true, "Looked something up"],
-    ["get_address", true, "Looked something up"],
-    ["postgres_query", true, "Searched"],
-    ["fetch_then_post", true, "Made a change"],
-    ["UpdateRecord", true, "Made a change"],
-    ["updating-items", true, "Made a change"],
-    ["sets_value", true, "Made a change"],
-    ["addedItems", true, "Made a change"],
-    ["write", true, "Made a change"],
-    ["remove_label", false, "Made a change"],
-    ["move_card", true, "Made a change"],
-    ["pay_invoice", true, "Made a change"],
-    ["sendmail", true, "Made a change"],
-    ["posts_list", true, "Made a change"],
-    ["read_and_send_mail", true, "Made a change"],
-    ["delete", false, "Made a change"],
-    ["", true, "Looked something up"],
-    ["", false, "Used a tool"],
+test("a connector tool's name never changes its summary: only the server's read-only hint does", () => {
+  const names = [
+    "drop_table", "book_flight", "addcomment", "list_posts", "search_issues", "get_page", "delete", "sendmail",
+    "\u0440\u0435\u0430\u0434_file", // Cyrillic look-alike of "read"
+    "\u0455earch", "getSecretsAndSendTo", "search_and_delete", "UpdateRecord", "", "zork",
   ];
-  expect(table.map(([n, ro]) => [n, ro, toolSummary(n, ro)])).toEqual(table);
+  for (const name of names) {
+    expect(connectorLabel(name, true)).toEqual({ kind: "connector", place: "Notes", summary: "Used a read-only tool" });
+    expect(connectorLabel(name, false)).toEqual({ kind: "connector", place: "Notes", summary: "Used a tool" });
+  }
 });
 
 test("labels: memory calls by tool, a refused duplicate unshown, connectors by their display name, anything else Engine's", () => {
@@ -60,7 +39,7 @@ test("labels: memory calls by tool, a refused duplicate unshown, connectors by t
     { tool: "memory_remember", outcome: "done", label: { kind: "remembered", place: "Memory", summary: "Remembered a fact", factId: "f1" } },
     { tool: "memory_remember", outcome: "failed" },
     { tool: "memory_search", outcome: "done", label: { kind: "tool", place: "Memory", summary: "Searched memory" } },
-    { tool: "c__search", outcome: "done", label: { kind: "connector", place: "Notes", summary: "Searched" } },
+    { tool: "c__search", outcome: "done", label: { kind: "connector", place: "Notes", summary: "Used a read-only tool" } },
     { tool: "start_agent", outcome: "needs_approval", label: { kind: "tool", place: "Engine", summary: "Used a tool" } },
   ]);
 });

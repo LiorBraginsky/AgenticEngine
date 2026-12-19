@@ -16,7 +16,9 @@ tags: [adr, memory, conversation, privacy]
 1. **What is stored.** Table `action_records` in the memory SQLite database, next to `messages`: id,
    the reply it belongs to (`message_id`), time, kind (recalled, remembered, forgot, connector,
    tool), place (a short service name from app or connector metadata), a one-line summary the
-   app writes (verb + thing), outcome (done, failed, needs_approval), an optional link (a fact
+   app writes (a fixed phrase: a connector tool's says only what its server declared, "Used a
+   read-only tool" when the read-only hint is true, else "Used a tool"; the app never guesses
+   from a tool's name what it did), outcome (done, failed, needs_approval), an optional link (a fact
    id, or an http(s) URL from a trusted structured field) and a count of identical actions folded
    into it. No link is written for connector actions yet: the app has no trusted URL field for
    one today. `messages.input` (voice or text, nullable) says how a user message arrived.

@@ -37,6 +37,7 @@ describe("memory door", () => {
     expect(exportNames(door)).toEqual([
       "ConsolidationHook",
       "DumbTailProvider",
+      "ENGINE_PLACE",
       "EmbeddingDrain",
       "FixtureEmbeddingProvider",
       "Hatch",

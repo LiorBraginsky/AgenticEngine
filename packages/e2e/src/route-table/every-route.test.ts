@@ -70,6 +70,8 @@ const SAMPLES: Record<HttpRouteId, Sample> = {
   "settings.engine-models": { path: "/settings/engine-models" },
   "settings.engine-models-download": { path: "/settings/engine-models/download", body: { model: "no-such-model" } },
   "settings.engine-models-remove": { path: "/settings/engine-models/remove", body: { model: "no-such-model" } },
+  "settings.engine-models-add": { path: "/settings/engine-models/add", body: { repo: "nobody/none" } },
+  "settings.model-catalog": { path: "/settings/model-catalog?q=x" },
   "settings.turns": { path: "/settings/turns" },
   "proactive.list": { path: "/proactive" },
   "proactive.status": { path: "/proactive/status" },

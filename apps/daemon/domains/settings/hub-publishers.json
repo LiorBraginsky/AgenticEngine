@@ -1,0 +1,4 @@
+{
+  "comment": "Publishers whose GGUF repositories the model catalogue shows. Owner rule: known publishers only.",
+  "publishers": ["ggml-org", "unsloth", "bartowski", "lmstudio-community", "Qwen", "google", "mistralai", "microsoft", "ibm-granite", "HuggingFaceTB", "allenai", "nvidia"]
+}

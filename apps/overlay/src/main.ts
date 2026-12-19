@@ -129,9 +129,10 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   // Undo of a remember under a reply: the fact-forget route ("already gone" counts as undone).
   memoryActions: { undo: async (factId) => ["ok", "stale"].includes((await forgetFact(memoryApi, factId)).kind), openLink: (url) => void openLink(memoryApi, url) },
   markers: ritualMarkers(() => ritualsApi.view()),
-  // Memory opens inside the palette (palette/memory-view.ts), no window of its own.
-  // Its keys go through hostKey first, as the field's do (voice's Esc, the auto-close cancel).
-  memory: (exit) => createPaletteMemory({ api: memoryApi, exit, hostKey: (e) => hostKey(e), markers: ritualMarkers(() => ritualsApi.view()) }),
+  // Memory opens inside the palette (palette/memory-view.ts); "Open in window" shows the Memory window
+  // (the palette then hides on blur, as for Settings). Keys go through hostKey first, as the field's do.
+  memory: (exit) => createPaletteMemory({ api: memoryApi, exit, hostKey: (e) => hostKey(e), markers: ritualMarkers(() => ritualsApi.view()),
+    openWindow: () => { invoke("open_window", { label: "memory" }).catch(() => {/* ignore */}); } }),
   onAsk: (text) => void submitText(text),
   onCommand: (id) => {
     switch (id) {

@@ -1,0 +1,9 @@
+{
+  "id": "voice",
+  "kind": "feature",
+  "summary": "Hears and speaks: speech to text, text to speech and the voice session.",
+  "uses": [
+    "models",
+    "providers"
+  ]
+}

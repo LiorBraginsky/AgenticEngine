@@ -1,0 +1,9 @@
+{
+  "id": "settings",
+  "kind": "feature",
+  "summary": "Reads and saves the user's settings, the model and voice catalogs and voice model downloads.",
+  "uses": [
+    "models",
+    "secrets"
+  ]
+}

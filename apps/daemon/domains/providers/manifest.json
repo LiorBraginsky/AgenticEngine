@@ -1,0 +1,11 @@
+{
+  "id": "providers",
+  "kind": "feature",
+  "summary": "Runs one turn: builds the prompt, calls the brain with tools and records what it did.",
+  "uses": [
+    "connectors",
+    "memory",
+    "models",
+    "secrets"
+  ]
+}

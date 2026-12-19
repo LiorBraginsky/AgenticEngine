@@ -1,0 +1,9 @@
+{
+  "id": "memory",
+  "kind": "feature",
+  "summary": "Remembers facts and the one conversation, and lets the user see and forget them.",
+  "uses": [
+    "models",
+    "secrets"
+  ]
+}

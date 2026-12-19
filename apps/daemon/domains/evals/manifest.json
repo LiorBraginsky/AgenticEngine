@@ -1,0 +1,10 @@
+{
+  "id": "evals",
+  "kind": "feature",
+  "summary": "Runs eval cases through the real brain loop on synthetic memory, to compare models.",
+  "uses": [
+    "memory",
+    "models",
+    "providers"
+  ]
+}

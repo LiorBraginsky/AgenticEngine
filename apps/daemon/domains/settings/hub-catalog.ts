@@ -5,6 +5,7 @@
  * A pick resolves to ONE file with the size and SHA-256 the Hub publishes for it, so the
  * download is pinned like Engine's own models (engine-models.ts).
  */
+import { readCapped } from "@agentic/kernel";
 import publishersFile from "./hub-publishers.json" with { type: "json" };
 import { MODEL_FILE_SUFFIX } from "../models/index.js";
 import type { EngineModel } from "./catalog.js";
@@ -20,6 +21,23 @@ const SPLIT = /-\d{5}-of-\d{5}\.gguf$/;
 const SHA = /^[0-9a-f]{64}$/;
 /** Bigger files do not fit a Mac that runs Engine comfortably. */
 export const HUB_MAX_BYTES = 24e9;
+/** A Hub answer bigger than this is not read (a list of 100 repositories is far smaller). */
+export const HUB_MAX_REPLY_BYTES = 4 * 1024 * 1024;
+const HUB_TIMEOUT_MS = 10_000;
+
+/** GET a Hub API path; the parsed JSON, or null when it can't be had within the limits. */
+async function hubJson(fetchFn: FetchFn, path: string, signal?: AbortSignal): Promise<unknown> {
+  const timeout = AbortSignal.timeout(HUB_TIMEOUT_MS);
+  try {
+    const res = await fetchFn(`${HUB}${path}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, redirect: "error" });
+    if (!res.ok) return null;
+    const text = await readCapped(res, HUB_MAX_REPLY_BYTES);
+    return text === null ? null : (JSON.parse(text) as unknown);
+  } catch {
+    return null;
+  }
+}
+
 /** Preferred quantizations, best first: a good size/quality balance for a Mac. */
 const QUANTS = ["Q4_K_M", "Q4_0", "Q4_K_S", "Q5_K_M", "Q8_0"];
 
@@ -48,14 +66,7 @@ export async function searchHub(fetchFn: FetchFn, query: string, signal?: AbortS
   const q = new URLSearchParams({ filter: "gguf", sort: "downloads", direction: "-1", limit: "100" });
   const words = query.trim().slice(0, 80);
   if (words !== "") q.set("search", words);
-  let body: unknown;
-  try {
-    const res = await fetchFn(`${HUB}/api/models?${q}`, signal ? { signal } : undefined);
-    if (!res.ok) return null;
-    body = await res.json();
-  } catch {
-    return null;
-  }
+  const body = await hubJson(fetchFn, `/api/models?${q}`, signal);
   if (!Array.isArray(body)) return null;
   const out: HubResult[] = [];
   for (const m of body as ListedModel[]) {
@@ -82,14 +93,7 @@ interface TreeEntry {
 /** The one file Engine downloads from a repository, or why there is none. */
 export async function pickHubFile(fetchFn: FetchFn, repo: string, licence: string): Promise<{ ok: true; model: EngineModel } | { ok: false; reason: "not_allowed" | "unreachable" | "no_file" }> {
   if (!isHubRepo(repo)) return { ok: false, reason: "not_allowed" };
-  let body: unknown;
-  try {
-    const res = await fetchFn(`${HUB}/api/models/${repo}/tree/main`);
-    if (!res.ok) return { ok: false, reason: "unreachable" };
-    body = await res.json();
-  } catch {
-    return { ok: false, reason: "unreachable" };
-  }
+  const body = await hubJson(fetchFn, `/api/models/${repo}/tree/main`);
   if (!Array.isArray(body)) return { ok: false, reason: "unreachable" };
   const files = (body as TreeEntry[]).flatMap((e) => {
     const path = e.path, sha = e.lfs?.oid, size = e.lfs?.size;

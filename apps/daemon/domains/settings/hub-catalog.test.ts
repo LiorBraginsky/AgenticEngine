@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { listFiles, type DownloadOptions } from "@agentic/kernel";
 import { EngineModelLibrary } from "./engine-models.js";
 import { engineModelsRoutes } from "./engine-models-routes.js";
-import { HUB_PUBLISHERS, pickHubFile, searchHub, type FetchFn } from "./hub-catalog.js";
+import { HUB_MAX_REPLY_BYTES, HUB_PUBLISHERS, pickHubFile, searchHub, type FetchFn } from "./hub-catalog.js";
 import { defaultSettings } from "./schema.js";
 
 const SHA = "a".repeat(64);
@@ -45,6 +45,7 @@ test("search asks for GGUF repositories by downloads and keeps only known publis
 test("search answers null when the Hub does not answer with a list", async () => {
   expect(await searchHub(hub({ error: "x" }).fetchFn, "")).toBeNull();
   expect(await searchHub(async () => { throw new Error("offline"); }, "")).toBeNull();
+  expect(await searchHub(async () => new Response("[" + " ".repeat(HUB_MAX_REPLY_BYTES) + "]"), "")).toBeNull();
 });
 
 test("a pick resolves to one whole file with the Hub's size and SHA-256, preferring a mid-size quantization", async () => {

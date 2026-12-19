@@ -63,8 +63,8 @@ describe("memory door", () => {
       "memoryRoutes",
       "normalizeFactText",
       "previewStr",
-      "pruneActionRecords",
       "registerDistiller",
+      "startActionRecordRetention",
     ]);
   });
 

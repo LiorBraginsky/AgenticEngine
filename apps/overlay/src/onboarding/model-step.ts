@@ -9,7 +9,7 @@
  * textContent only, never innerHTML.
  */
 import type { SettingsApiDeps } from "../settings/api.js";
-import { mountProviderSetup, setupOptions, type ProviderSetup, type SetupChoice, type SetupOption } from "../settings/provider-setup.js";
+import { CUSTOM_ENDPOINT, mountProviderSetup, setupOptions, type ProviderSetup, type SetupChoice, type SetupOption } from "../settings/provider-setup.js";
 import { icon } from "../ui/ds.js";
 import type { SettingsView } from "../settings/types.js";
 
@@ -38,10 +38,10 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 /** Path data is the Engine's catalogue text: only what path data is made of, and not endless. */
 const PATH_DATA = /^[MmZzLlHhVvCcSsQqTtAaEe0-9 ,.+-]{1,8000}$/;
 
-/** A tile's mark: the provider's own from the catalogue, the laptop for this Mac, else an empty slot of the same size. */
+/** A tile's mark: the provider's own from the catalogue, the laptop for this Mac, a plug for Other, else an empty slot of the same size. */
 function mark(o: SetupOption): Element {
-  if (o.choice === "local") {
-    const i = icon("laptop", 22);
+  if (o.choice === "local" || o.choice === CUSTOM_ENDPOINT) {
+    const i = icon(o.choice === "local" ? "laptop" : "plug", 22);
     i.classList.add("ob-logo");
     return i;
   }

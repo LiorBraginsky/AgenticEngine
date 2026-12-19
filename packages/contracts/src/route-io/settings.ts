@@ -24,6 +24,8 @@ export type UsageMode = (typeof USAGE_MODES)[number];
 export interface EndpointSettings {
   baseUrl: string;
   profile: EndpointProfile;
+  /** The user said models on this server call tools. Absent: off. */
+  tools?: boolean;
 }
 
 /** One voice for every language, plus per-language overrides (daemon settings/catalog.ts). */

@@ -103,6 +103,8 @@ const Endpoint = z.object({
       if (!r.ok) ctx.addIssue({ code: z.ZodIssueCode.custom, message: r.detail });
     }),
   profile: z.enum(ENDPOINT_PROFILES),
+  /** The user said models on this server call tools: they get Engine's tools, whatever the model. */
+  tools: z.boolean().optional(),
 });
 
 const EndpointName = z.string().max(40).regex(COMPAT_ENDPOINT_NAME, "lowercase letters, digits and '-'");

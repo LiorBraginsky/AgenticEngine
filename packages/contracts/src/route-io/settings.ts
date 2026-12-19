@@ -214,6 +214,11 @@ export interface KeyRequest { provider: string; value: string }
 export interface VoiceModelRequest { model: string }
 export interface LocalModelsQuery { endpoint: string }
 
+/** GET /settings/remote-models?endpoint=: the tool-calling models a catalogue server offers. */
+export type RemoteModelsReply =
+  | { reachable: true; models: { id: string; name: string; free: boolean }[] }
+  | { reachable: false; reason: string };
+
 /** A JSON value whose `typeof` is "object": null, an array or an object. */
 const objectish = z.union([z.null(), z.array(z.unknown()), z.looseObject({})]);
 

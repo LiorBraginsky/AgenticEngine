@@ -14,6 +14,8 @@
  * the grid opens a choice with `open`. DOM via createElement + textContent only.
  */
 import { mountEngineModelsPanel, type EngineModelsPanel } from "./engine-models-panel.js";
+import { addServer, SERVER_TAKEN, serverOf } from "./setup-servers.js";
+import { fetchRemoteModels, remoteModelPicker, type RemoteModel } from "./remote-models.js";
 import { ENGINE_LOCAL_SERVER, findLocalModels, localModelPicker, localProblem, USABLE_MODEL_ID, type LocalFound } from "./local-servers.js";
 import { loadSettings, storeKey, updateSettings, type SettingsApiDeps } from "./api.js";
 import { h } from "./dom.js";
@@ -115,7 +117,6 @@ export function localServersOf(view: SettingsView | null): readonly LocalServerE
 export const LOCAL_SUGGESTED_PULL = "ollama pull gemma4:e4b";
 export const CHATGPT_SIGN_IN = "bun run --cwd apps/daemon chatgpt-sign-in";
 
-
 /**
  * Which quick-setup choice the settings amount to, so its row can be checked; null when none
  * does (the offline test agent, a custom server or another vendor).
@@ -158,6 +159,7 @@ type Screen =
   | { kind: "custom"; form?: CustomForm; error?: string }
   | { kind: "working"; text: string }
   | { kind: "done"; result: SetupResult }
+  | { kind: "remote"; vendor: string; models: RemoteModel[] }
   | { kind: "error"; text: string };
 
 /** The roles a choice sets. Local and Other: the typed or picked model for all roles. Vendors: their first suggestion. */
@@ -168,29 +170,13 @@ export function rolesFor(choice: SetupChoice, providers: readonly ProviderEntry[
   }
   if (choice === "anthropic") return { brain: null, fast: null, memory: null }; // the engine's defaults are Claude
   const provider = providers.find((p) => (p.keyProvider ?? p.vendor) === choice);
-  const first = provider?.suggestedModels[0];
+  // A server's model picked from its list wins over the first suggestion.
+  const first = provider?.endpoint !== undefined && localModel !== undefined ? localModel : provider?.suggestedModels[0];
   const ref = provider && first ? `${provider.vendor}:${first}${provider.endpoint ? `@${provider.endpoint.name}` : ""}` : null;
   return { brain: ref, fast: ref, memory: ref };
 }
 
 const modelOn = (ref: string | null | undefined, server: string): string => (ref?.startsWith("openai-compat:") === true && ref.endsWith(`@${server}`) ? ref.slice(14, ref.lastIndexOf("@")) : "");
-type Server = NonNullable<ProviderEntry["endpoint"]>;
-const SERVER_TAKEN = "Your settings already have a server with this name and another address. Rename it in Advanced, then try again.";
-
-/** The named server a choice is reached through, if any. */
-function serverOf(choice: SetupChoice, view: SettingsView): Server | undefined {
-  return view.catalog.providers.find((p) => p.keyProvider === choice)?.endpoint;
-}
-
-/** Put the server into the settings. False: the name is taken by another address (nothing is overwritten). */
-function addServer(next: EngineSettings, server: (Server & { tools?: boolean }) | undefined): boolean {
-  if (server === undefined) return true;
-  const has = next.endpoints[server.name];
-  if (has !== undefined) return has.baseUrl === server.baseUrl;
-  next.endpoints[server.name] = { baseUrl: server.baseUrl, profile: server.profile as EngineSettings["endpoints"][string]["profile"], ...(server.tools === true ? { tools: true } : {}) };
-  return true;
-}
-
 const VENDOR_LABEL: Record<string, string> = { anthropic: "Claude (Anthropic)", openai: "OpenAI", chatgpt: "ChatGPT (your plan)", custom: "your server" };
 const KEY_HINT: Record<string, string> = {
   anthropic: "Create a key at console.anthropic.com → API keys. It is stored in your macOS Keychain, never in a file.",
@@ -228,7 +214,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   const present = (nodes: readonly (Node | null)[]): Node[] => nodes.filter((n): n is Node => n !== null);
 
   /** Latest settings → change the roles → PUT. Never writes a stale copy over the form's edits. */
-  async function apply(choice: SetupChoice, localModel?: string, localServer?: string): Promise<void> {
+  async function apply(choice: SetupChoice, localModel?: string, localServer?: string, tools?: boolean): Promise<void> {
     const mine = ++run;
     busy = true;
     try {
@@ -247,8 +233,11 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         const next: EngineSettings = structuredClone(latest.settings);
         // A server on this Mac the settings do not name yet is saved with the model picked on it.
         const local = choice === "local" && localServer !== undefined && !Object.hasOwn(next.endpoints, localServer) ? localServersOf(latest).find((l) => l.name === localServer) : undefined;
-        taken = !addServer(next, serverOf(choice, latest) ?? local);
+        const server = serverOf(choice, latest) ?? local;
+        taken = !addServer(next, server);
         if (taken) return null;
+        const ep = server !== undefined ? next.endpoints[server.name] : undefined;
+        if (ep !== undefined && tools !== undefined) ep.tools = tools;
         next.agent = "llm";
         next.models = models;
         return next;
@@ -306,7 +295,17 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     if (mine !== run) return;
     if (r.kind === "not-stored") return go({ kind: "key", vendor, error: r.detail, replace: true });
     if (r.kind !== "ok") return go({ kind: "key", vendor, error: r.kind === "unauthorized" ? "The engine did not accept this app's token." : "Engine unreachable — is it running?", replace: true });
-    await apply(vendor);
+    await useVendor(vendor);
+  }
+
+  /** A remote server of the catalogue: pick from its list first. Its list unreachable: the first suggestion. */
+  async function useVendor(vendor: string): Promise<void> {
+    const server = view !== null ? serverOf(vendor, view) : undefined;
+    if (server === undefined) return apply(vendor);
+    const mine = ++run;
+    go({ kind: "working", text: "Getting the list of models…" });
+    const models = await fetchRemoteModels(deps.api, server.name);
+    if (mine === run) return models === null || models.length === 0 ? apply(vendor) : go({ kind: "remote", vendor, models });
   }
 
   /** "Other…": the server first, then its key (the Engine takes it only for a server it knows), then the roles. */
@@ -431,7 +430,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       return [
         h("p", { className: "vm-ok", attrs: { "data-note": "key-saved" }, text: `✓ Your ${labelOf(vendor)} key is in the Keychain.` }),
         h("div", { className: "row" }, present([
-          button(`Use ${labelOf(vendor)}`, () => void apply(vendor), "", { "data-action": "use-saved-key" }),
+          button(`Use ${labelOf(vendor)}`, () => void useVendor(vendor), "", { "data-action": "use-saved-key" }),
           button("Use a different key", () => go({ kind: "key", vendor, replace: true }), "secondary", { "data-action": "replace-key" }),
           back,
         ])),
@@ -512,6 +511,12 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         body = customServerForm({ view, form: screen.form, error: screen.error, keySaved: saved(`compat:${CUSTOM_ENDPOINT}`), savedModel: modelOn(view?.settings.models.brain, CUSTOM_ENDPOINT), onResize: deps.onRender }, (form, key) => void saveCustom(form, key), (submit) =>
           h("div", { className: "row" }, present([button("Save and use", submit, "", { "data-action": "use-custom" }), backButton()])));
         break;
+      case "remote": {
+        const v = screen.vendor;
+        body = remoteModelPicker(screen.models, view?.catalog.providers.find((p) => p.keyProvider === v)?.suggestedModels ?? [], (model, tools) => void apply(v, model, undefined, tools), (submit) =>
+          h("div", { className: "row" }, present([button("Use this model", submit, "", { "data-action": "use-remote" }), backButton()])));
+        break;
+      }
       case "working":
         body = [h("p", { className: "hint", text: screen.text })];
         break;

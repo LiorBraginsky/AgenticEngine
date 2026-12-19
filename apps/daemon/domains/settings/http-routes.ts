@@ -20,6 +20,7 @@ import { settingsToEnv, type LayerResult } from "./env-layer.js";
 import type { SettingsStore } from "./store.js";
 import { voiceModelsInUse, type VoiceModelLibrary } from "./voice-models.js";
 import { listLocalModels, type FetchFn } from "./local-models.js";
+import { listRemoteModels } from "./remote-models.js";
 import { engineModelsRoutes } from "./engine-models-routes.js";
 import type { EngineModelLibrary } from "./engine-models.js";
 
@@ -53,6 +54,8 @@ export interface SettingsHttpDeps {
   voiceEnabled?: () => boolean;
   /** The models Engine runs itself; absent: those routes answer 404. */
   engineModels?: EngineModelLibrary;
+  /** fetch for GET /settings/remote-models (the catalogue's https servers only); tests inject one. */
+  remoteFetch?: FetchFn;
   /** fetch for GET /settings/local-models (loopback endpoints only); tests inject one. */
   localFetch?: FetchFn;
 }
@@ -79,6 +82,7 @@ export function settingsRoutes(deps: SettingsHttpDeps): HttpSurfaceBinding<"sett
       "settings.voice-models-download": (req) => downloadRoute(req, deps),
       "settings.voice-models-remove": (req) => removeRoute(req, deps),
       "settings.local-models": async (_req, { url }) => Response.json(await listLocalModels(deps.settings.get(), url.searchParams.get("endpoint") ?? "", deps.localFetch)),
+      "settings.remote-models": async (_req, { url }) => Response.json(await listRemoteModels(url.searchParams.get("endpoint") ?? "", deps.remoteFetch)),
       "settings.turns": () => turnsRoute(deps),
       ...engineModelsRoutes({ ...(deps.engineModels ? { engineModels: deps.engineModels } : {}), settings: deps.settings, readJson: (r) => readJson(r) }),
     },

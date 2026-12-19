@@ -14,12 +14,14 @@
 import { createSurfaceRouter, registerSecret, type HttpSurfaceBinding, type TimedEntry, type TokenVerifier } from "@agentic/kernel";
 import { type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
 import { compatSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
-import { resolveTts, LOCAL_SERVERS, PROVIDERS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
+import { resolveTts, ENGINE_SERVER, LOCAL_SERVERS, PROVIDERS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
 import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
 import { settingsToEnv, type LayerResult } from "./env-layer.js";
 import type { SettingsStore } from "./store.js";
 import { voiceModelsInUse, type VoiceModelLibrary } from "./voice-models.js";
 import { listLocalModels, type FetchFn } from "./local-models.js";
+import { engineModelsRoutes } from "./engine-models-routes.js";
+import type { EngineModelLibrary } from "./engine-models.js";
 
 export type KeyState = "present" | "missing" | "denied" | "unavailable";
 
@@ -49,6 +51,8 @@ export interface SettingsHttpDeps {
   recentTurns?: () => readonly TimedEntry[];
   /** Voice as running (the environment can turn it on over the saved setting). */
   voiceEnabled?: () => boolean;
+  /** The models Engine runs itself; absent: those routes answer 404. */
+  engineModels?: EngineModelLibrary;
   /** fetch for GET /settings/local-models (loopback endpoints only); tests inject one. */
   localFetch?: FetchFn;
 }
@@ -76,6 +80,7 @@ export function settingsRoutes(deps: SettingsHttpDeps): HttpSurfaceBinding<"sett
       "settings.voice-models-remove": (req) => removeRoute(req, deps),
       "settings.local-models": async (_req, { url }) => Response.json(await listLocalModels(deps.settings.get(), url.searchParams.get("endpoint") ?? "", deps.localFetch)),
       "settings.turns": () => turnsRoute(deps),
+      ...engineModelsRoutes({ ...(deps.engineModels ? { engineModels: deps.engineModels } : {}), settings: deps.settings, readJson: (r) => readJson(r) }),
     },
     // Another method on a settings path. Quirk: a switched-off key setter or voice library
     // answers 404 before the method is looked at.
@@ -372,7 +377,8 @@ function view(deps: SettingsHttpDeps) {
     keyEntry: deps.setKey !== undefined,
     catalog: {
       providers: PROVIDERS,
-      localServers: LOCAL_SERVERS,
+      // Engine's own server first, when this build bundles it.
+      localServers: deps.engineModels?.canDownload === true ? [ENGINE_SERVER, ...LOCAL_SERVERS] : LOCAL_SERVERS,
       voiceModels: VOICE_MODELS,
       replyLanguages: REPLY_LANGUAGES,
       permissionLevels: PERMISSION_LEVELS,

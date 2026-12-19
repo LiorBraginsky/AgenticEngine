@@ -55,6 +55,7 @@ import {
   SETTINGS_TIMEOUT_MS,
   SettingsViewReply,
   VoiceModelsReply,
+  EngineModelsReply,
   type EngineSettings,
   type KeyRequest,
   type LocalModelsQuery,
@@ -62,6 +63,7 @@ import {
   type SettingsView,
   type TurnsView,
   type VoiceModelRequest,
+  type EngineModelsView,
   type VoiceModelsView,
 } from "./settings.js";
 
@@ -132,6 +134,9 @@ export interface RouteTypes {
   "settings.voice-models-download": { request: VoiceModelRequest; reply: VoiceModelsView };
   "settings.voice-models-remove": { request: VoiceModelRequest; reply: VoiceModelsView };
   "settings.local-models": { request: LocalModelsQuery; reply: LocalModelsReply };
+  "settings.engine-models": { request: undefined; reply: EngineModelsView };
+  "settings.engine-models-download": { request: VoiceModelRequest; reply: EngineModelsView };
+  "settings.engine-models-remove": { request: VoiceModelRequest; reply: EngineModelsView };
   "settings.turns": { request: undefined; reply: TurnsView };
 
   "proactive.list": { request: OutboxQuery; reply: Outbox };
@@ -206,6 +211,9 @@ export const ROUTE_IO = Object.freeze({
   "settings.voice-models-download": settings({ "2xx": VoiceModelsReply }, "json"),
   "settings.voice-models-remove": settings({ "2xx": VoiceModelsReply }, "json"),
   "settings.local-models": settings({ "2xx": unchecked }, "query"),
+  "settings.engine-models": settings({ "2xx": EngineModelsReply }),
+  "settings.engine-models-download": settings({ "2xx": EngineModelsReply }, "json"),
+  "settings.engine-models-remove": settings({ "2xx": EngineModelsReply }, "json"),
   "settings.turns": settings({ "2xx": unchecked }),
 
   "proactive.list": proactive({ "2xx": Outbox }, "query"),

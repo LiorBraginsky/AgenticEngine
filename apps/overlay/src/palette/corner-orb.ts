@@ -21,9 +21,12 @@ export function parseOrbState(raw: unknown): PresenceState | undefined {
 
 /** The orb window's side (logical px): a 76 px orb whose canvas is 160% of it, must match tauri.conf.json. */
 export const ORB_WINDOW = 124;
-/** How far the orb's centre sits outside the palette's corner, sideways and upward. */
-export const ORB_OUT_X = 14;
-export const ORB_OUT_Y = 22;
+/**
+ * How far the orb's centre sits inside the palette's corner, sideways and downward. With a 38 px
+ * radius the orb still sticks out past the frame: 28 px to the side and 32 px above.
+ */
+export const ORB_IN_X = 10;
+export const ORB_IN_Y = 6;
 
 export type OrbCorner = "right" | "left";
 
@@ -35,8 +38,8 @@ export interface PaletteRect {
 
 /** The orb window's top-left for a palette at this place (logical px). */
 export function cornerOrbPlace(palette: PaletteRect, corner: OrbCorner = "right"): { x: number; y: number } {
-  const cx = corner === "right" ? palette.x + palette.width + ORB_OUT_X : palette.x - ORB_OUT_X;
-  const cy = palette.y - ORB_OUT_Y;
+  const cx = corner === "right" ? palette.x + palette.width - ORB_IN_X : palette.x + ORB_IN_X;
+  const cy = palette.y + ORB_IN_Y;
   return { x: Math.round(cx - ORB_WINDOW / 2), y: Math.round(cy - ORB_WINDOW / 2) };
 }
 

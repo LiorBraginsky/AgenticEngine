@@ -119,13 +119,12 @@ export function companionRect(m: MonitorLike, pill: PillPref, bubble: boolean): 
   return { ...r, height: companionSize(bubble).height };
 }
 
-export type TuckSide = "left" | "right" | "top" | "bottom";
+export type TuckSide = "left" | "right";
 
 /**
- * The tucked place for a companion whose window is at `x, y`: the orb's centre on an edge of the
- * work area, so half of it is past the edge. A side edge, unless the top or bottom edge is much
- * nearer (an orb left in the default corner goes sideways). The other coordinate is kept inside
- * the screen. At the top the hidden half is behind the menu bar, at the bottom behind the Dock.
+ * The tucked place for a companion whose window is at `x, y`: the orb's centre on the nearest
+ * side edge of the work area, so half of it is past the edge, at the same height. Never the top
+ * or the bottom edge: tucking there did not work in a live run on macOS.
  */
 export function tuckedRect(m: MonitorLike, x: number, y: number): Rect & { side: TuckSide } {
   const sf = m.scaleFactor > 0 ? m.scaleFactor : 1;
@@ -135,23 +134,11 @@ export function tuckedRect(m: MonitorLike, x: number, y: number): Rect & { side:
   const height = m.workArea.size.height / sf;
   // The orb's centre: the middle of the bare window.
   const cx = x + COMPANION_WIDTH / 2;
-  const cy = y + COMPANION_BARE_HEIGHT / 2;
-  const sideX: TuckSide = cx < left + width / 2 ? "left" : "right";
-  const sideY: TuckSide = cy < top + height / 2 ? "top" : "bottom";
-  const dx = sideX === "left" ? cx - left : left + width - cx;
-  const dy = sideY === "top" ? cy - top : top + height - cy;
-  const side = dy < dx * TUCK_VERTICAL_BIAS ? sideY : sideX;
-  const clampX = Math.min(left + Math.max(0, width - COMPANION_WIDTH), Math.max(left, x));
+  const side: TuckSide = cx < left + width / 2 ? "left" : "right";
   const clampY = Math.min(top + Math.max(0, height - COMPANION_BARE_HEIGHT), Math.max(top, y));
-  const at =
-    side === "left" ? { x: left - COMPANION_WIDTH / 2, y: clampY }
-    : side === "right" ? { x: left + width - COMPANION_WIDTH / 2, y: clampY }
-    : side === "top" ? { x: clampX, y: top - COMPANION_BARE_HEIGHT / 2 }
-    : { x: clampX, y: top + height - COMPANION_BARE_HEIGHT / 2 };
-  return { x: Math.round(at.x), y: Math.round(at.y), width: COMPANION_WIDTH, height: COMPANION_BARE_HEIGHT, side };
+  const atX = side === "left" ? left - COMPANION_WIDTH / 2 : left + width - COMPANION_WIDTH / 2;
+  return { x: Math.round(atX), y: Math.round(clampY), width: COMPANION_WIDTH, height: COMPANION_BARE_HEIGHT, side };
 }
-/** The top or bottom edge wins only when it is this many times nearer than the side edge. */
-export const TUCK_VERTICAL_BIAS = 0.5;
 
 /** How long the orb takes to float to the edge, or back out (ms). */
 export const GLIDE_MS = 420;

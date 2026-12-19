@@ -240,15 +240,12 @@ describe("geometry", () => {
     expect(tuckedRect(left, -1900, 400)).toMatchObject({ x: -1920 - COMPANION_WIDTH / 2, y: 400, side: "left" });
   });
 
-  test("the default corner goes sideways, though the top edge is a little nearer", () => {
+  test("it never tucks at the top or the bottom: near those edges it still goes to the nearest side, at the same height", () => {
+    // Work area: 0..1440 wide, 25..900 high.
+    expect(tuckedRect(m, 600, 30)).toEqual({ x: 1440 - COMPANION_WIDTH / 2, y: 30, width: COMPANION_WIDTH, height: COMPANION_BARE_HEIGHT, side: "right" });
+    expect(tuckedRect(m, 500, 660)).toMatchObject({ x: -COMPANION_WIDTH / 2, y: 660, side: "left" });
     const r = companionRect(m, DEFAULT_APPEARANCE.pill, false);
     expect(tuckedRect(m, r.x, r.y).side).toBe("right");
-  });
-
-  test("left near the top or the bottom edge, away from the sides: it tucks there, behind the menu bar or the Dock", () => {
-    // Work area: 0..1440 wide, 25..900 high.
-    expect(tuckedRect(m, 600, 30)).toEqual({ x: 600, y: 25 - COMPANION_BARE_HEIGHT / 2, width: COMPANION_WIDTH, height: COMPANION_BARE_HEIGHT, side: "top" });
-    expect(tuckedRect(m, 600, 660)).toMatchObject({ x: 600, y: 900 - COMPANION_BARE_HEIGHT / 2, side: "bottom" });
   });
 
   test("in the middle of the screen the nearest side edge wins", () => {

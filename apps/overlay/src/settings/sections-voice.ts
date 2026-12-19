@@ -4,6 +4,7 @@ import { button } from "../ui/ds.js";
 import type { EngineSettings, Permission, PresenceMode, ReplyLanguage, SettingsView, VoiceModel } from "./types.js";
 import { VOICE_LANGUAGES } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
+import { LANGUAGE_PACKS } from "../onboarding/language.js";
 
 const LANGUAGE_LABELS: Record<ReplyLanguage, string> = {
   auto: "Same as I speak (auto)",
@@ -24,7 +25,7 @@ export const VOICE_ENABLED_NOTE = "Applies at once.";
 export const DOWNLOADS_NOTE = "A model you pick here downloads right away. See or remove them in Voice models below.";
 
 export const AUTO_VOICE_NOTE =
-  "Engine hears which language you speak and answers in that language's voice, even when you switch mid-conversation. Nothing to set up; change a voice only if you dislike it.";
+  "Engine hears which language you speak, even when you switch mid-conversation. It answers aloud in English and in the languages you add here, each in its own voice.";
 
 function modelDetails(m: VoiceModel | undefined): HTMLElement | null {
   if (!m) return null;
@@ -37,9 +38,9 @@ function modelDetails(m: VoiceModel | undefined): HTMLElement | null {
 }
 
 /**
- * Voice: on/off, reply language, what listens, and one fixed row per language with the voice
- * that speaks it (owner 2026-12-10: automatic per language, no manual per-language setup). A
- * language with no choice of its own shows the voice that fills in for it (tts.default).
+ * Voice: on/off, reply language, what listens, and one row per language Engine answers in aloud
+ * with the voice that speaks it. English is always there; every other language is a row only
+ * once the user adds it (here or in onboarding), and can be removed again.
  */
 export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
   const models = view.catalog.voiceModels;
@@ -59,16 +60,32 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
     draft.voice.enabled ? "on" : "off",
     (v) => cb.edit((d) => { d.voice.enabled = v === "on"; }),
   );
-  const voiceRows = VOICE_LANGUAGES.map((lang) => {
+  const shown = VOICE_LANGUAGES.filter((l) => l === "en" || draft.voice.tts.languages[l] !== undefined)
+    .sort((x, y) => Number(y === "en") - Number(x === "en"));
+  const voiceRows = shown.map((lang) => {
     const options = models.filter((m) => m.stage === "tts" && m.languages.includes(lang));
     const current = draft.voice.tts.languages[lang] ?? draft.voice.tts.default;
-    return field(
-      LANGUAGE_LABELS[lang],
-      select(`tts-${lang}`, options.map((m) => ({ value: m.id, label: modelLabel(m) })), current, (v) =>
-        cb.edit((d) => { d.voice.tts.languages[lang] = v; }),
-      ),
+    const pick = select(`tts-${lang}`, options.map((m) => ({ value: m.id, label: modelLabel(m) })), current, (v) =>
+      cb.edit((d) => { d.voice.tts.languages[lang] = v; }),
     );
+    if (lang === "en") return field(LANGUAGE_LABELS[lang], pick);
+    const remove = button("Remove", { onClick: () => cb.edit((d) => { delete d.voice.tts.languages[lang]; }) });
+    remove.dataset["removeVoice"] = lang;
+    remove.setAttribute("aria-label", `Remove ${LANGUAGE_LABELS[lang]}`);
+    return field(LANGUAGE_LABELS[lang], h("span", { className: "row" }, [pick, remove]));
   });
+  // Nothing is added for the user: the list is alphabetical and starts on a placeholder.
+  const addable = VOICE_LANGUAGES.filter((l) => !shown.includes(l))
+    .sort((x, y) => LANGUAGE_LABELS[x].localeCompare(LANGUAGE_LABELS[y]));
+  const add = addable.length === 0 ? null : select(
+    "tts-add",
+    [{ value: "", label: "Add language…" }, ...addable.map((l) => ({ value: l as string, label: LANGUAGE_LABELS[l] }))],
+    "",
+    (v) => {
+      const lang = addable.find((l) => l === v);
+      if (lang !== undefined) cb.edit((d) => { d.voice.tts.languages[lang] = LANGUAGE_PACKS[lang].tts; });
+    },
+  );
   return section("voice", "Voice", [
     field("Voice conversation", enabled, VOICE_ENABLED_NOTE),
     field("Reply language", reply),
@@ -78,6 +95,7 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
     h("h3", { className: "subhead", text: "Speaks with" }),
     h("p", { className: "hint", attrs: { "data-note": "auto-voice" }, text: AUTO_VOICE_NOTE }),
     ...voiceRows,
+    add,
     h("p", { className: "hint", attrs: { "data-note": "downloads" }, text: DOWNLOADS_NOTE }),
   ]);
 }

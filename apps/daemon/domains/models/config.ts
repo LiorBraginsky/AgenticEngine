@@ -52,7 +52,12 @@ const VENDOR_RULES: Readonly<Record<SupportedProvider, VendorRule>> = {
  * the model can call tools (see models/tool-support.ts, spec S2 amendment 2026-12-11).
  * AGENTIC_MODEL_TOOLS=0 keeps them off whatever the server says.
  */
-export const OPENAI_COMPAT_TOOL_MODELS: ReadonlySet<string> = new Set<string>();
+export const OPENAI_COMPAT_TOOL_MODELS: ReadonlySet<string> = new Set<string>([
+  // A router's ids for models that call tools (its model list says so, read 2026-12-19).
+  "anthropic/claude-sonnet-5.5",
+  "anthropic/claude-haiku-5.5",
+  "openai/gpt-6.2-sol",
+]);
 
 /**
  * Server quirks of an OpenAI-compatible endpoint. `ollama`: ignores tool_choice and thinks

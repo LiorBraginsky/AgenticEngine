@@ -202,6 +202,7 @@ describe("onboarding: languages and their voice models", () => {
     await widget.locator('.ob-prov[data-choice="local"]').waitFor();
     // Every key provider in the Engine's catalogue is a tile, under its short name.
     await widget.locator('.ob-prov[data-choice="google"] .ob-tile-name').getByText("Gemini", { exact: true }).waitFor();
+    await widget.locator('.ob-prov[data-choice="compat:openrouter"] .ob-tile-name').getByText("OpenRouter", { exact: true }).waitFor();
     expect(await widget.locator('.ob-prov[aria-checked="true"]').count()).toBe(0);
     await widget.locator(".ob-next").click();
     await widget.getByText("How should I look?").waitFor();

@@ -377,3 +377,51 @@ test("a vendor the catalogue does not list as a key provider is no choice", () =
   v.settings.models = { brain: "google:gem-1", fast: null, memory: null };
   expect(currentChoice(v.settings, v.catalog.providers)).toBeNull();
 });
+
+/** The sample view plus a key provider reached through a named server. */
+function withServerProvider(): SettingsView {
+  const v = sampleView();
+  v.catalog.providers.push({
+    vendor: "openai-compat",
+    label: "Router (one key, many models)",
+    name: "Router",
+    connection: "api-key",
+    keyProvider: "compat:router",
+    endpoint: { name: "router", baseUrl: "https://router.example/api/v1", profile: "generic" },
+    suggestedModels: ["maker/model-1"],
+  });
+  return v;
+}
+
+test("a key provider reached through a server: the server is added first, then the key is stored, then the roles point at it", async () => {
+  const e = fakeEngine({ view: withServerProvider() });
+  const done = mount(e.api);
+  await flush();
+  await click('[data-choice="compat:router"]');
+  host.querySelector<HTMLInputElement>('input[name="setup-key"]')!.value = "k-2";
+  await click('[data-action="save-key"]');
+  await flush(); // three writes in a row
+  const writes = e.reqs.filter((r) => r.method === "PUT" || r.path === "/settings/key");
+  expect(writes.map((r) => r.path)).toEqual(["/settings", "/settings/key", "/settings"]);
+  const first = writes[0]!.body as EngineSettings;
+  expect(first.endpoints["router"]).toEqual({ baseUrl: "https://router.example/api/v1", profile: "generic" });
+  expect(first.models).toEqual(sampleView().settings.models); // the roles wait for the key
+  expect(writes[1]!.body).toEqual({ provider: "compat:router", value: "k-2" });
+  const ref = "openai-compat:maker/model-1@router";
+  expect((writes[2]!.body as EngineSettings).models).toEqual({ brain: ref, fast: ref, memory: ref });
+  expect(done).toEqual([{ choice: "compat:router", brain: ref, restartRequired: false }]);
+  expect(currentChoice(e.current().settings, e.current().catalog.providers)).toBe("compat:router");
+});
+
+test("a server name already taken by another address is never overwritten, and no key is sent there", async () => {
+  const v = withServerProvider();
+  v.settings.endpoints["router"] = { baseUrl: "https://elsewhere.example/v1", profile: "generic" };
+  const e = fakeEngine({ view: v });
+  mount(e.api);
+  await flush();
+  await click('[data-choice="compat:router"]');
+  host.querySelector<HTMLInputElement>('input[name="setup-key"]')!.value = "k-3";
+  await click('[data-action="save-key"]');
+  expect(e.reqs.some((r) => r.method === "PUT" || r.path === "/settings/key")).toBe(false);
+  expect(host.querySelector(".error")?.textContent).toContain("already have a server with this name");
+});

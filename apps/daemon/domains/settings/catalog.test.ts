@@ -30,3 +30,10 @@ test("a provider reached through a named server: remote https, its own key, and 
     }
   }
 });
+
+test("every provider but the local one carries a mark, and each mark is plain path data", () => {
+  for (const p of PROVIDERS) {
+    if (p.connection === "local") expect(p.logo).toBeUndefined();
+    else expect(p.logo).toMatch(/^[MmZzLlHhVvCcSsQqTtAaEe0-9 ,.+-]{1,8000}$/);
+  }
+});

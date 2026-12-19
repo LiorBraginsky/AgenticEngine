@@ -169,3 +169,18 @@ test("a key provider the Engine's catalogue adds gets a tile with its short name
   expect(e.puts().at(-1)?.models.brain).toBe("google:gem-1");
   expect(note("google")).toBe("In use");
 });
+
+test("a tile shows the provider's mark from the catalogue; this Mac has its own; odd path data is not drawn", async () => {
+  const start = sampleView();
+  start.catalog.providers = start.catalog.providers.map((p) =>
+    p.vendor === "anthropic" ? { ...p, logo: "M1 2l3 4z" } : p.vendor === "chatgpt" ? { ...p, logo: 'M0 0" onload="x' } : p,
+  );
+  await open(fakeEngine(start).api);
+  const paths = (choice: string): (string | null)[] => [...tile(choice).querySelectorAll(".ob-logo path")].map((p) => p.getAttribute("d"));
+  expect(paths("anthropic")).toEqual(["M1 2l3 4z"]);
+  expect(tile("local").querySelector("svg.ob-logo")).not.toBeNull();
+  // Every tile keeps a slot of the same size, drawn or not.
+  expect(tiles().every((t) => t.querySelector("svg.ob-logo") !== null)).toBe(true);
+  expect(paths("chatgpt")).toEqual([]);
+  expect(paths("openai")).toEqual([]);
+});

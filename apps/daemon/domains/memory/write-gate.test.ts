@@ -1,6 +1,6 @@
 import { test, expect, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
-import { closeSync, existsSync, fstatSync, futimesSync, mkdtempSync, openSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, futimesSync, mkdtempSync, openSync, readFileSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { MemoryStore } from "./store.js";
 import { WriteGate, REDACTION_MARKER } from "./write-gate.js";
@@ -833,20 +833,22 @@ test("daemon start: a mirror that already holds no forgotten words is not rewrit
   gate.forgetMessage(ids[0]!, CTX);
   store.close();
   const mirrorPath = join(dir, "threads", `${t}.jsonl`);
-  const pinned = openSync(mirrorPath, "r"); // read and stamp through one open file, not the path twice
-  const before = readFileSync(pinned, "utf8");
-  futimesSync(pinned, 1_000, 1_000); // a rewrite would move the mtime to now
-  closeSync(pinned);
-  const reopened = new MemoryStore({ dataDir: dir });
-  new WriteGate(reopened, new RuleBasedScanner());
-  const after = openSync(mirrorPath, "r"); // stat and read the same open file
+  const pinned = openSync(mirrorPath, "r"); // one open file for the whole test: the path is used once
+  let reopened: MemoryStore | undefined;
   try {
-    expect(fstatSync(after).mtimeMs).toBe(1_000_000);
-    expect(readFileSync(after, "utf8")).toBe(before);
+    const before = readFileSync(pinned, "utf8");
+    futimesSync(pinned, 1_000, 1_000); // a rewrite would move the mtime to now
+    reopened = new MemoryStore({ dataDir: dir });
+    new WriteGate(reopened, new RuleBasedScanner());
+    const stat = fstatSync(pinned);
+    expect(stat.mtimeMs).toBe(1_000_000);
+    const bytes = Buffer.alloc(stat.size);
+    readSync(pinned, bytes, 0, stat.size, 0); // from the start: the first read left the offset at the end
+    expect(bytes.toString("utf8")).toBe(before);
   } finally {
-    closeSync(after);
+    closeSync(pinned);
+    reopened?.close();
   }
-  reopened.close();
 });
 
 test("redaction that shortens the mirror leaves no stale tail and keeps every other line byte for byte", () => {

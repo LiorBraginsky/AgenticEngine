@@ -20,7 +20,7 @@ export interface CardFeed {
 }
 
 function turnsOf(feed: ConversationFeed): Turn[] {
-  return feed.messages().filter((m) => !m.forgotten).map((m) => ({ role: m.role, text: m.text }));
+  return feed.messages().filter((m) => !m.forgotten).map((m) => ({ role: m.role, text: m.text, ...(m.actions ? { actions: m.actions } : {}) }));
 }
 
 export function createCardFeed(loadPage: LoadPage, feed: ConversationFeed = createConversationFeed({ loadPage })): CardFeed {

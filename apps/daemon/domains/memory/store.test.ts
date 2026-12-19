@@ -54,11 +54,11 @@ test("readThreadTail respects the limit and returns the most recent N in order",
   store.close();
 });
 
-test("threadExists distinguishes a minted thread from an unknown id", () => {
+test("readThreadMeta distinguishes a minted thread from an unknown id", () => {
   const { store } = freshStore();
   const t = store.createThread();
-  expect(store.threadExists(t)).toBe(true);
-  expect(store.threadExists("nope")).toBe(false);
+  expect(store.readThreadMeta(t)?.status).toBe("active");
+  expect(store.readThreadMeta("nope")).toBeNull();
   store.close();
 });
 

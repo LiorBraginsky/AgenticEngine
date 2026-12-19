@@ -32,7 +32,7 @@ import {
   type NewConnector,
   type OpenLinkRequest,
 } from "./connectors.js";
-import { ConversationReply, FactsReply, MEMORY_TIMEOUT_MS, type ConversationQuery, type EditRequest, type ForgetRequest, type HatchView, type ThreadsReply } from "./memory.js";
+import { ConversationReply, FactsReply, ForgetReply, MEMORY_TIMEOUT_MS, type ConversationQuery, type EditRequest, type ForgetRequest, type HatchView, type ThreadsReply } from "./memory.js";
 import {
   Outbox,
   PROACTIVE_TIMEOUT_MS,
@@ -111,7 +111,7 @@ export interface RouteTypes {
 
   "memory.threads": { request: undefined; reply: ThreadsReply };
   "memory.thread": { request: undefined; reply: HatchView };
-  "memory.forget": { request: ForgetRequest; reply: undefined };
+  "memory.forget": { request: ForgetRequest; reply: ForgetReply | undefined };
   "memory.edit": { request: EditRequest; reply: undefined };
   "memory.conversation": { request: ConversationQuery; reply: ConversationReply };
   "memory.facts": { request: undefined; reply: FactsReply };
@@ -185,7 +185,7 @@ export const ROUTE_IO = Object.freeze({
 
   "memory.threads": memory({ "2xx": unchecked }),
   "memory.thread": memory({ "2xx": unchecked }),
-  "memory.forget": memory({ 204: null }, "json"),
+  "memory.forget": memory({ 200: ForgetReply, 204: null }, "json"),
   "memory.edit": memory({ 204: null }, "json"),
   "memory.conversation": memory({ 200: ConversationReply }, "query"),
   "memory.facts": memory({ 200: FactsReply }),

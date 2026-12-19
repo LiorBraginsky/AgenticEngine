@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { auditActionsByReply, ReplyActionLog, withReplyActions, type TailEntry } from "./turn-actions.js";
+import { auditActionsByReply, RecalledFactLog, RememberedFactLog, ReplyActionLog, slotFinder, withReplyActions, type TailEntry } from "./turn-actions.js";
 import type { MemoryActionEventRow } from "./store.js";
 
 const entry = (id: string, role: "user" | "assistant", createdAt: number, sessionId = "s1"): TailEntry => ({
@@ -61,4 +61,47 @@ test("ReplyActionLog is bounded: oldest replies and least recently used threads 
   for (let t = 1; t <= 20; t++) log.record(`t${t}`, "m", [{ tool: "x", outcome: "done" }]);
   expect(log.forThread("t0")).toBeUndefined();
   expect(log.forThread("t20")?.size).toBe(1);
+});
+
+test("RecalledFactLog is bounded: past 500 replies the oldest recorded go first; ids are kept once", () => {
+  const log = new RecalledFactLog();
+  for (let i = 0; i < 502; i++) log.record(`m${i}`, ["f", "f", "g"]);
+  expect(log.forReply("m0")).toBeUndefined();
+  expect(log.forReply("m1")).toBeUndefined();
+  expect(log.forReply("m2")).toEqual(["f", "g"]);
+  expect(log.forReply("m501")).toEqual(["f", "g"]);
+  // Recording a reply again makes it the newest: it outlives the ones recorded before it.
+  log.record("m2", ["h"]);
+  log.record("m502", ["f"]);
+  expect(log.forReply("m2")).toEqual(["h"]);
+  expect(log.forReply("m3")).toBeUndefined();
+  log.record("m4", []);
+  expect(log.forReply("m4")).toEqual(["f", "g"]);
+});
+
+test("slotFinder gives the first slot at or after an event, as a scan would, also when createdAt goes back", () => {
+  const slots = [300, 100, 200, 500, 400, 500].map((createdAt) => ({ createdAt }));
+  const slotOf = slotFinder(slots);
+  for (const at of [0, 100, 150, 300, 301, 450, 500, 501]) expect(slotOf(at)).toBe(slots.findIndex((s) => s.createdAt >= at));
+  expect(slotFinder([])(1)).toBe(-1);
+});
+
+test("RememberedFactLog keeps each reply's own remembered facts in call order, with the same bound", () => {
+  const log = new RememberedFactLog();
+  for (let i = 0; i < 501; i++) log.record(`m${i}`, [{ factId: `f${i}`, text: "x" }, { factId: `g${i}`, text: "y" }]);
+  expect(log.forReply("m0")).toBeUndefined();
+  expect(log.forReply("m500")).toEqual([{ factId: "f500", text: "x" }, { factId: "g500", text: "y" }]);
+  log.record("m7", []);
+  expect(log.forReply("m7")).toEqual([{ factId: "f7", text: "x" }, { factId: "g7", text: "y" }]);
+});
+
+test("RememberedFactLog drops a replaced fact from every reply and keeps the rest in order", () => {
+  const log = new RememberedFactLog();
+  log.record("m1", [{ factId: "a", text: "x" }, { factId: "b", text: "y" }]);
+  log.record("m2", [{ factId: "a", text: "x" }]);
+  log.dropReplaced(["a"]);
+  expect(log.forReply("m1")).toEqual([{ factId: "b", text: "y" }]);
+  expect(log.forReply("m2")).toBeUndefined();
+  log.record("m3", [{ factId: "a", text: "x" }]);
+  expect(log.forReply("m3")).toEqual([{ factId: "a", text: "x" }]);
 });

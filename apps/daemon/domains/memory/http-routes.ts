@@ -9,13 +9,14 @@
  *
  * T2.1a: read routes — GET /memory/threads + GET /memory/thread/:id, bearer-token gated
  *   (ADR-0013 read-token rider / spec §3.5 Option A end-state; 401 on missing/bad token).
- * T2.1c: write routes — POST /memory/edit + POST /memory/forget, bearer-token gated.
+ * T2.1c: write routes — POST /memory/edit + POST /memory/forget, bearer-token gated. Forget takes
+ *   a fact, one message or a day (ForgetRequest in @agentic/contracts).
  * chunk-05 FACT-EDIT: POST /memory/edit gained an additive `target_type:"fact"` branch
  *   (mirrors the forget route's uuid `fact_id` discriminator) — updates a distilled_facts
  *   row's TEXT and stamps authored_by:"human" (ADR-0012 5a).
  * hybrid-retrieval chunk-01 (spec §3.7 R1, ADR-0012 rider Ruling 1 removal-note): the
  *   message-edit branch (target_type absent or "message") is REMOVED — a message-shaped body
- *   now returns 400 bad_body (same posture as the forget route's removed message branch).
+ *   now returns 400 bad_body.
  *   `target_type:"fact"` is the ONLY accepted shape; the underlying `WriteGate.edit` /
  *   `mutations` kind `'correction'` / `readThreadArchive` COALESCE machinery is UNCHANGED
  *   (ADR-0015 B1) — only this HTTP entry point + the Hatch.edit façade (retired, dead code)
@@ -26,22 +27,17 @@
  * token gate). This means the 5e machine-clobber guard in WriteGate will NEVER fire on
  * the HTTP path.
  *
- * 409 has TWO distinct conditions, differentiated by the `error` body [critic m7]:
- *   (1) thread_live (thread-forget 2e §0.5) — the route refuses to content-erase a currently-
- *       live conversation ({error:"thread_live"}). This is the FIRST real 409 case.
- *   (2) a RESERVED future non-human-actor 5e refusal (never reached on today's human-only HTTP
- *       path; HTTP_CTX is fixed human). If introduced, it carries a DIFFERENT `error` code.
- *
  * CORS seam (chunk-01, memory-transparency-ui): the router reflects an allowlisted Origin so the
  * overlay webview (a cross-origin caller — ADR-0005 engine-owned native surface) can read the
  * token-gated JSON — never `*`, purely additive response headers; the bearer-token gate
  * (ADR-0013 rider) is unchanged.
  */
 
-import { CONVERSATION_DEFAULT_LIMIT, ConversationQuery } from "@agentic/contracts";
+import { CONVERSATION_DEFAULT_LIMIT, ConversationQuery, ForgetRequest } from "@agentic/contracts";
 import { decodeCursor, readConversationPage } from "./conversation-feed.js";
 import type { Hatch } from "./hatch.js";
 import type { MemoryStore } from "./store.js";
+import type { RememberedFact } from "./memory-provider.js";
 import type { WriteContext } from "./write-gate.js";
 import { CALLER_GUARDED_HOST, createSurfaceRouter, type HttpSurfaceBinding, type TokenVerifier } from "@agentic/kernel";
 
@@ -53,9 +49,10 @@ export interface MemoryHttpDeps {
   store: MemoryStore;
   /** Added by T2.1b. Used by T2.1c write routes for bearer-token gating. */
   tokenStore: TokenVerifier;
-  /** thread-forget 2e §0.5: point-in-time liveness (TOCTOU accepted). A refcount>0 means ≥1
-   *  socket has this thread adopted; erasing a live thread is refused 409. */
-  isThreadLive: (threadId: string) => boolean;
+  /** The ids of the remembered facts a stored reply drew on (RAM, ThreadLifecycle); none when left out. */
+  recalledFacts?: (messageId: string) => readonly string[] | undefined;
+  /** The facts a stored reply's own remember calls made (RAM, ThreadLifecycle); none when left out. */
+  rememberedFacts?: (messageId: string) => readonly RememberedFact[] | undefined;
 }
 
 /**
@@ -125,67 +122,43 @@ function handleConversation(url: URL, deps: MemoryHttpDeps): Response {
   }
   const before = q.data.before === undefined ? undefined : decodeCursor(q.data.before);
   if (q.data.before !== undefined && before === undefined) return Response.json({ error: "bad_cursor" }, { status: 400 });
-  return Response.json(readConversationPage(deps.store, q.data.limit ?? CONVERSATION_DEFAULT_LIMIT, before));
+  return Response.json(readConversationPage(deps.store, q.data.limit ?? CONVERSATION_DEFAULT_LIMIT, before, { recalled: deps.recalledFacts, remembered: deps.rememberedFacts }));
 }
 
 // ─── Write route helpers ──────────────────────────────────────────────────────
 
 async function handleForget(req: Request, deps: MemoryHttpDeps): Promise<Response> {
-  // Parse + validate body
+  // One schema for the boundary (packages/contracts): fact needs a uuid id, message a uuid
+  // message_id, day a [from, to) span of at most 36 hours. Anything else → 400 bad_body.
   const parsed = await parseBody(req);
-  if (!parsed.ok) return Response.json({ error: "bad_body" }, { status: 400 });
-
-  const { target_type, reason, fact_id, thread_id } = parsed.data;
-  // reason is optional
-  const reasonStr = typeof reason === "string" ? reason : undefined;
-
-  // v2-04: fact-forget is the ONLY user forget path (D-V6a-bis).
-  // target_type:"message" user route REMOVED — returns 400 bad_body.
-  // also_forget_sources (option B) REMOVED — forgetFactById is always called.
-  //
-  // v2-07: target_type:fact REQUIRES a valid uuid-shaped fact_id (the precise
-  // durable-delete intent). The text/provenance forgetFact path is NO LONGER
-  // HTTP-reachable (it over-deletes all facts sharing a thread provenance —
-  // store.ts deleteMachineFactsByForget). The overlay always sends fact_id.
-  // The WriteGate.forgetFact primitive survives for its unit tests but has no
-  // caller route.
+  const body = parsed.ok ? ForgetRequest.safeParse(parsed.data) : undefined;
+  if (!body?.success) return Response.json({ error: "bad_body" }, { status: 400 });
+  const target = body.data;
   try {
-    if (target_type === "fact") {
-      // FACT path — durable delete of the stable-id row, never scrubs (B1 structural invariant)
-      // v2-07: fact_id REQUIRED and must be uuid-shaped; any other shape → 400 bad_body.
-      if (typeof fact_id === "string" && fact_id && UUID_RE.test(fact_id)) {
-        // Precise durable-delete: exactly the targeted stable-id row (never over-deletes)
-        deps.hatch.forgetFactById(fact_id, HTTP_CTX, reasonStr);
+    switch (target.target_type) {
+      case "fact":
+        // Durable delete of exactly the stable-id row; never scrubs messages (B1). The
+        // text/provenance forgetFact path is not reachable over HTTP (it over-deletes).
+        deps.hatch.forgetFactById(target.fact_id, HTTP_CTX, target.reason);
         return new Response(null, { status: 204 });
+      case "message":
+      case "day": {
+        // Works on the live conversation too: a running turn only flushes its own new messages.
+        const result = target.target_type === "message"
+          ? deps.hatch.forgetMessage(target.message_id, HTTP_CTX)
+          : deps.hatch.forgetDay(target.from, target.to, HTTP_CTX);
+        return result.ok ? Response.json({ erased: result.erased }) : forgetFailure(result.reason);
       }
-      // fact_id absent or not uuid-shaped → 400 bad_body
-      // (The text/provenance forgetFact fallback is removed — it was the over-delete root.)
-      return Response.json({ error: "bad_body" }, { status: 400 });
-    } else if (target_type === "thread") {
-      // thread-forget 2e (spec §3.3): additive branch — mirrors the fact branch's UUID discipline.
-      if (typeof thread_id !== "string" || !thread_id || !UUID_RE.test(thread_id)) {
-        return Response.json({ error: "bad_body" }, { status: 400 });
-      }
-      // §0.5 live-guard: refuse to content-erase a currently-live conversation (its append/flush legs
-      // would silently re-acquire plaintext after the erase). thread_live is a DISTINCT 409 from the
-      // reserved future 5e-actor refusal — differentiated by the `error` body [critic m7].
-      if (deps.isThreadLive(thread_id)) {
-        return Response.json({ error: "thread_live" }, { status: 409 });
-      }
-      // NIT-5: the body's free-text `reason` is intentionally NOT forwarded — it would land un-erasable
-      // in mutations.reason. forgetThread persists a fixed tombstone reason; `reason` stays metadata.
-      const result = deps.hatch.forgetThread(thread_id, HTTP_CTX);
-      if (result.ok) return new Response(null, { status: 204 });               // applied AND idempotent repeat
-      if (result.reason === "not_found") return Response.json({ error: "target_not_found" }, { status: 404 });
-      // refused_machine is unreachable on the human-only HTTP path (HTTP_CTX); map defensively.
-      return Response.json({ error: "internal" }, { status: 500 });
-    } else {
-      // target_type:"message", missing, or any unrecognised value → 400 bad_body
-      return Response.json({ error: "bad_body" }, { status: 400 });
     }
   } catch (err: unknown) {
     return mapWriteError(err);
   }
+}
+
+/** not_found → 404; refused_machine is unreachable on the human-only HTTP path (HTTP_CTX). */
+function forgetFailure(reason: "not_found" | "refused_machine"): Response {
+  if (reason === "not_found") return Response.json({ error: "target_not_found" }, { status: 404 });
+  return Response.json({ error: "internal" }, { status: 500 });
 }
 
 async function handleEdit(req: Request, deps: MemoryHttpDeps): Promise<Response> {
@@ -202,8 +175,7 @@ async function handleEdit(req: Request, deps: MemoryHttpDeps): Promise<Response>
   //
   // hybrid-retrieval chunk-01 (spec §3.7 R1, ADR-0012 rider Ruling 1 removal-note): the
   // MESSAGE-edit branch (target_type absent or "message") is REMOVED. Archive is read-only
-  // immutable history; facts are the ONLY editable surface. Same posture as the forget route's
-  // removed message branch (:216-217 above) — target_type:"fact" is the ONLY accepted shape.
+  // immutable history; facts are the ONLY editable surface — target_type:"fact" is the ONLY accepted shape.
   if (target_type === "fact") {
     if (typeof replacement !== "string" || replacement === "") {
       return Response.json({ error: "bad_body" }, { status: 400 });

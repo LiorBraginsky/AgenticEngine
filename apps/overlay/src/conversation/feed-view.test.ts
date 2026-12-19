@@ -4,7 +4,7 @@
  * scroller's heights are given: each row is 20 px, the view 100 px.
  */
 import { afterEach, expect, test } from "bun:test";
-import { createConversationFeed } from "./feed.js";
+import { createConversationFeed, MAX_FEED_MESSAGES } from "./feed.js";
 import { attachFeedView, formatWhen, type FeedView } from "./feed-view.js";
 import { fakeConversation, history } from "./fake-daemon.test-util.js";
 
@@ -212,4 +212,106 @@ test("canDraw false: a load that lands does not draw over what the owner shows",
   covered = false;
   view.render("bottom");
   expect(el.querySelectorAll(".feed-row")).toHaveLength(4);
+});
+
+test("rowActions: a row's control sits beside its time; a redraw (older page above) keeps its focus", async () => {
+  const conv = fakeConversation(history(70, NOW));
+  const feed = createConversationFeed({ loadPage: conv.loadPage });
+  const el = laidOut();
+  const rowActions = (m: { key: string }): HTMLElement => {
+    const b = document.createElement("button");
+    b.className = "act one";
+    b.textContent = `act ${m.key}`;
+    return b;
+  };
+  view = attachFeedView({ scroller: el, feed, now: () => NOW, rowActions });
+  await view.refresh();
+  const first = el.querySelector<HTMLElement>('[data-key="m40"] .feed-meta .act')!;
+  expect(first.previousElementSibling?.className).toBe("feed-time");
+  first.focus();
+  el.scrollTop = 0; // a keyboard user tabbed to the top row: the older page loads
+  el.dispatchEvent(new window.Event("scroll") as unknown as Event);
+  await settle();
+  expect(el.querySelectorAll(".feed-row")).toHaveLength(60);
+  expect(document.activeElement).not.toBe(first); // the row was redrawn...
+  expect(document.activeElement).toBe(el.querySelector('[data-key="m40"] .act')); // ...and its copy has the focus
+});
+
+test("a run of consecutive forgotten messages is ONE quiet row with the first one's time; a single one keeps its own row", async () => {
+  const day = NOW - 86_400_000;
+  const conv = fakeConversation([
+    { id: "a", role: "user", content: "kept", created_at: day },
+    { id: "b", role: "assistant", content: "[forgotten]", created_at: day + 60_000 },
+    { id: "c", role: "user", content: "[forgotten]", created_at: day + 120_000 },
+    { id: "d", role: "assistant", content: "[forgotten]", created_at: day + 180_000 },
+    { id: "e", role: "user", content: "also kept", created_at: NOW - 120_000 },
+    { id: "f", role: "assistant", content: "[forgotten]", created_at: NOW - 60_000 },
+  ]);
+  const feed = createConversationFeed({ loadPage: conv.loadPage });
+  view = attachFeedView({ scroller: laidOut(), feed, now: () => NOW, locale: "en-GB" });
+  await view.refresh();
+  const rows = [...scroller!.querySelectorAll<HTMLElement>(".feed-row")];
+  expect(rows.map((r) => r.querySelector(".turn, .feed-forgotten")?.textContent)).toEqual(["kept", "3 forgotten messages", "also kept", "Forgotten message"]);
+  expect(rows[1]!.className).toBe("feed-row feed-forgotten-run");
+  expect(rows[1]!.dataset.keys).toBe("b c d");
+  expect(rows[1]!.querySelector(".feed-time")!.textContent).toBe(formatWhen(day + 60_000, NOW, "en-GB")); // with the date: not today
+  expect(rows[3]!.className).toBe("feed-row feed-engine");
+});
+
+test("a message forgotten elsewhere: the next sync shows it on the newest page; a re-reading sync on any loaded page", async () => {
+  const conv = fakeConversation(history(70, NOW));
+  const feed = createConversationFeed({ loadPage: conv.loadPage });
+  const el = laidOut();
+  view = attachFeedView({ scroller: el, feed, now: () => NOW });
+  await view.refresh();
+  el.scrollTop = 0;
+  el.dispatchEvent(new window.Event("scroll") as unknown as Event);
+  await settle();
+  const text = (key: string): string | null | undefined => el.querySelector(`[data-key="${key}"]`)?.querySelector(".turn, .feed-forgotten")?.textContent;
+  expect(text("m20")).toBe("message 20"); // on the older page
+  // Another window (Memory) forgot one message on each page.
+  conv.all[20] = { ...conv.all[20]!, content: "[forgotten]" };
+  conv.all[65] = { ...conv.all[65]!, content: "[forgotten]" };
+  await view.refresh();
+  expect(text("m65")).toBe("Forgotten message");
+  await view.refresh({ reread: true });
+  expect(text("m20")).toBe("Forgotten message");
+  expect(el.textContent).not.toContain("message 20");
+});
+
+test("a long forgotten stretch (one row, nothing to scroll) loads older pages only up to the cap; a refresh at the bottom loads none", async () => {
+  const conv = fakeConversation(history(400, NOW).map((m) => ({ ...m, content: "[forgotten]" })));
+  const feed = createConversationFeed({ loadPage: conv.loadPage });
+  const el = laidOut();
+  view = attachFeedView({ scroller: el, feed, now: () => NOW });
+  await view.refresh();
+  for (let i = 0; i < 20; i++) await settle(); // every automatic load chained on the last one
+  expect(el.querySelectorAll(".feed-row")).toHaveLength(1);
+  expect(feed.messages()).toHaveLength(MAX_FEED_MESSAGES);
+  expect(feed.hasOlder()).toBe(true);
+  const asked = conv.asked.length;
+  await view.refresh();
+  for (let i = 0; i < 20; i++) await settle();
+  expect(feed.messages()).toHaveLength(MAX_FEED_MESSAGES);
+  expect(conv.asked.length).toBe(asked + 1); // only the newest page
+});
+
+test("at the cap with a count that is not a multiple of the page: a refresh with nothing new asks for no older page", async () => {
+  const conv = fakeConversation(history(400, NOW).map((m) => ({ ...m, content: "[forgotten]" })));
+  const feed = createConversationFeed({ loadPage: conv.loadPage });
+  const el = laidOut();
+  view = attachFeedView({ scroller: el, feed, now: () => NOW });
+  await view.refresh();
+  for (let i = 0; i < 20; i++) await settle();
+  conv.all.push(...history(2, NOW, "new")); // one new turn: 302 loaded before the trim
+  await view.refresh();
+  for (let i = 0; i < 20; i++) await settle();
+  for (let n = 0; n < 3; n++) {
+    const asked = conv.asked.length;
+    await view.refresh();
+    for (let i = 0; i < 20; i++) await settle();
+    expect(conv.asked.slice(asked)).toEqual([undefined]); // only the newest page, every time
+    expect(feed.messages().length).toBeLessThanOrEqual(MAX_FEED_MESSAGES);
+  }
+  expect(el.textContent).toContain("new 1");
 });

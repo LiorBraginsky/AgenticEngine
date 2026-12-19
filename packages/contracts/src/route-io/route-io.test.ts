@@ -94,7 +94,10 @@ describe("ROUTE_IO", () => {
     expect(replySchema(ROUTE_IO["connectors.remove"], 204)).toBeNull();
     expect(replySchema(ROUTE_IO["settings.voice-models-download"], 202)).toBe(ROUTE_IO["settings.voice-models-download"].reply["2xx"]);
     expect(replySchema(ROUTE_IO["settings.view"], 412)).toBeUndefined();
-    expect(replySchema(ROUTE_IO["memory.forget"], 200)).toBeUndefined();
+    expect(replySchema(ROUTE_IO["memory.edit"], 200)).toBeUndefined();
+    // A message or day forget answers 200 with how many messages it erased; a fact forget 204.
+    expect(replySchema(ROUTE_IO["memory.forget"], 200)).toBe(ROUTE_IO["memory.forget"].reply[200]);
+    expect(replySchema(ROUTE_IO["memory.forget"], 204)).toBeNull();
   });
 
   test("checkReply: a success status, then the schema of its body", () => {

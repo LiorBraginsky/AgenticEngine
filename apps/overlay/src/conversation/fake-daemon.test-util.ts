@@ -2,10 +2,10 @@
  * Test helper: an in-memory stand-in for GET /memory/conversation (newest first, cursor paging)
  * as a LoadPage, and as a fetchFn for code that goes through memory-api. Tests only.
  */
-import type { ConversationReply } from "@agentic/contracts";
+import type { ConversationAction, ConversationReply } from "@agentic/contracts";
 import type { LoadPage, PageResult } from "./feed.js";
 
-export interface Msg { id: string; role: string; content: string; created_at: number }
+export interface Msg { id: string; role: string; content: string; created_at: number; actions?: ConversationAction[] }
 
 export interface FakeConversation {
   /** Oldest first; push to add a message, as the daemon stores a turn. */

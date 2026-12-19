@@ -19,7 +19,7 @@ import { createDaemonClient, type DaemonClient, type Sent } from "@agentic/daemo
 import type { MemoryApiDeps } from "./memory-api.js";
 
 export type WriteResult =
-  | { kind: "ok" }            // 204 No Content — the mutation landed
+  | { kind: "ok" }            // 204 No Content (or 200 with a count) — the mutation landed
   | { kind: "unauthorized" }  // 401 — token rejected (locked)
   | { kind: "stale" }         // 404 target_not_found — target gone; a refresh reconciles the view
   | { kind: "bad_request" }   // 400 bad_body / bad_target_shape — client contract bug; never fake success
@@ -31,7 +31,7 @@ async function post(deps: MemoryApiDeps, send: (client: DaemonClient, opts: { re
   const client = createDaemonClient({ fetchFn: deps.fetchFn, baseUrl: deps.baseUrl, token: deps.token }); // ADR-0013 — header only
   const sent = await send(client, { timeoutMs: deps.timeoutMs, headers: { "Content-Type": "application/json" } });
   if (sent.kind !== "response") return { kind: "unreachable" }; // network failure / abort
-  if (sent.status === 204) return { kind: "ok" };
+  if (sent.status === 204 || sent.status === 200) return { kind: "ok" }; // 200: a message or day forget
   if (sent.status === 401) return { kind: "unauthorized" };
   if (sent.status === 404) return { kind: "stale" };
   if (sent.status === 400) return { kind: "bad_request" };
@@ -42,6 +42,16 @@ async function post(deps: MemoryApiDeps, send: (client: DaemonClient, opts: { re
  *  stable uuid; the daemon deletes exactly that row and never scrubs the source messages. */
 export function forgetFact(deps: MemoryApiDeps, factId: string): Promise<WriteResult> {
   return post(deps, (c, o) => c.send("memory.forget", { body: { target_type: "fact", fact_id: factId, reason: "hatch-forget" } }, o));
+}
+
+/** Forget one message of the conversation: the daemon erases its text and what was derived from it. */
+export function forgetMessage(deps: MemoryApiDeps, messageId: string): Promise<WriteResult> {
+  return post(deps, (c, o) => c.send("memory.forget", { body: { target_type: "message", message_id: messageId } }, o));
+}
+
+/** Forget every message created in [from, to) (epoch ms): the overlay sends one local calendar day. */
+export function forgetDay(deps: MemoryApiDeps, from: number, to: number): Promise<WriteResult> {
+  return post(deps, (c, o) => c.send("memory.forget", { body: { target_type: "day", from, to } }, o));
 }
 
 /** Edit a FACT's text — "correct what the agent remembers" (ADR-0012 5a). Keys on the fact's

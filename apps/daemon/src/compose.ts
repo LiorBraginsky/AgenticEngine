@@ -32,7 +32,7 @@ import { DAEMON_PORT } from "@agentic/contracts";
 
 export { resolveDataDir } from "@agentic/kernel";
 import { resolveDataDir } from "@agentic/kernel";
-import { createSocketHandlers, liveThreads, type SocketData } from "./conversation-socket.js";
+import { createSocketHandlers, type SocketData } from "./conversation-socket.js";
 
 /** Keychain status for the settings screen; the value itself never leaves resolveSecret. */
 function keychainStatus(name: ApiKeyName): KeyState {
@@ -233,8 +233,7 @@ export function startDaemon(
   const { whenIdle } = registerDistiller(hook, store, memProvider, scanner);
   const lifecycle = new ThreadLifecycle(store, gate, memProvider, whenIdle);
 
-  const isThreadLive = (id: string): boolean => (liveThreads.get(id) ?? 0) > 0;
-  const memoryDeps = { hatch, store, tokenStore, isThreadLive };
+  const memoryDeps = { hatch, store, tokenStore, recalledFacts: (id: string) => lifecycle.recalledFacts(id), rememberedFacts: (id: string) => lifecycle.rememberedFacts(id) };
   const settingsStore = opts.settings ?? new SettingsStore(dataDir);
   const secretStore = createSecretStore();
   const bootLayer = opts.bootLayer ?? { applied: [], overriddenByEnv: [] };

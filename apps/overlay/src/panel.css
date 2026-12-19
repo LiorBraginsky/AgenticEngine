@@ -3,6 +3,8 @@
 @import "./ui/presence.css";
 @import "./palette/palette.css";
 @import "./conversation/feed.css";
+@import "./memory/memory-view.css";
+@import "./palette/memory-view.css";
 
 /* Transparent body: the window's vibrancy and rounded palette show through. */
 html,

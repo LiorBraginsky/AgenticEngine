@@ -3,8 +3,8 @@
  * shared by the daemon (settings, downloads; re-exported from its settings/catalog.ts) and the
  * overlay.
  *
- * Voice models follow ADR-0020 (2026-12-09 spike result): one default per stage, the
- * others are optional downloads, like a model picker. Ids are stable keys stored in
+ * Voice models follow ADR-0020 (2026-12-09 spike result, amended 2026-12-19): one default per
+ * stage, the others are optional downloads, like a model picker. Ids are stable keys stored in
  * settings.json; the voice runtime maps them to files. A new model is one row here.
  */
 
@@ -23,7 +23,11 @@ export interface VoiceModel {
   /** Approximate download size in MB (Hugging Face file sizes, 2026-12-09); 0 when nothing to download. */
   sizeMb: number;
   license: string;
-  /** The default for its stage (per language for TTS). */
+  /**
+   * What a new install uses. English is the only default language (owner 2026-12-19): one STT
+   * that hears every language, a voice for English, and the voice that fills in for the rest.
+   * Any other language gets its own voice only when the user adds it.
+   */
   isDefault: boolean;
   note?: string;
   /**
@@ -48,8 +52,8 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     languages: ["uk", "en", "ru"],
     sizeMb: 2510,
     license: "CC-BY-4.0",
-    isDefault: true,
-    note: "Default. Ukrainian, English and English words inside Ukrainian.",
+    isDefault: false,
+    note: "Tuned for Ukrainian: also hears English and English words inside Ukrainian.",
     // The fine-tune repo also carries CoreML exports; fetch only what the worker loads.
     source: {
       repo: "ihnatov-yuri/parakeet-tdt-0.6b-v3-uk",
@@ -63,8 +67,8 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     languages: ["uk", "en", "ru"],
     sizeMb: 2510,
     license: "CC-BY-4.0",
-    isDefault: false,
-    note: "NVIDIA's multilingual base model (25 languages). Same speed as the default.",
+    isDefault: true,
+    note: "Default. NVIDIA's multilingual model (25 languages).",
     // The repo also holds .nemo and .gguf copies (~3 GB); only the transformers files are needed.
     source: {
       repo: "nvidia/parakeet-tdt-0.6b-v3",
@@ -90,7 +94,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     sizeMb: 540,
     license: "to be confirmed",
     note: "The shipped Ukrainian voice must be one we have the rights to (ADR-0020).",
-    isDefault: true,
+    isDefault: false,
     source: { repo: "patriotyk/HolosTTS", include: ["mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz"] },
   },
   {
@@ -110,7 +114,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     languages: ["ru"],
     sizeMb: 1900,
     license: "Apache-2.0",
-    isDefault: true,
+    isDefault: false,
     source: { repo: "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16" },
   },
   {

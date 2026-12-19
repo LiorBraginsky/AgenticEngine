@@ -124,8 +124,8 @@ const OLD_DEFAULT_TTS: Record<VoiceLanguage, string> = { uk: "holos-uk", en: "ko
 /**
  * Old shape `{ uk, en, ru }` → new `{ languages }` (the default is filled in by the schema).
  * Every value is kept as that language's voice, and a missing language gets its old default:
- * since 2026-12-10 those per-language voices are the defaults again (ZONOS3-Mini, the only
- * universal voice, sounded poor in the owner's live test).
+ * a file in the old shape was written when every language had a voice of its own, and its user
+ * keeps hearing those voices.
  * Anything else (new shape, mixed shape, not an object) passes through for the schema to judge.
  */
 export function migrateTts(v: unknown): unknown {
@@ -133,7 +133,6 @@ export function migrateTts(v: unknown): unknown {
   const o = v as Record<string, unknown>;
   if ("default" in o || "languages" in o || !VOICE_LANGUAGES.some((l) => l in o)) return v;
   // Other keys were stripped by the old schema, so they are dropped here too (no new failure).
-  // Since 2026-12-10 the per-language defaults are these old voices again, so every value is kept.
   const languages: Record<string, unknown> = {};
   for (const l of VOICE_LANGUAGES) languages[l] = l in o ? o[l] : OLD_DEFAULT_TTS[l];
   return { languages };
@@ -163,7 +162,7 @@ const TtsVoices = z.preprocess(
           }
         })
         .default(defaultTts()),
-      // A new install: each language its own voice (see defaultTtsLanguages).
+      // A new install: a voice for English only (see defaultTtsLanguages).
       languages: TtsLanguages.default(defaultTtsLanguages()),
     })
     // Strict: a half-old object such as { default, uk } is refused, not silently stripped.

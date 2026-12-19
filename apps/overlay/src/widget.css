@@ -522,6 +522,9 @@ html, body {
   box-shadow: 0 0 0 0.5px var(--ds-ctl-line); font: inherit; cursor: default;
   transition: background var(--ds-fast) var(--ds-ease), box-shadow var(--ds-fast) var(--ds-ease);
 }
+.ob-prov { gap: 10px; align-items: center; }
+.ob-logo { flex: none; color: var(--ds-text); }
+.ob-prov:disabled .ob-logo { color: var(--ds-text-3); }
 .ob-prov[aria-checked="true"] { background: color-mix(in srgb, var(--ds-accent) 12%, var(--ds-group)); box-shadow: 0 0 0 1.5px var(--ds-accent); }
 .ob-prov:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 2px; }
 .ob-prov:disabled .ob-tile-name { color: var(--ds-text-3); }

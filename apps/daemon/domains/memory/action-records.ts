@@ -153,9 +153,43 @@ export function readActionRecords(db: Database, replyIds: readonly string[]): Ma
   return out;
 }
 
-/** Deletes the records older than the retention window (run at daemon start); returns how many went. */
+/** Deletes the records older than the retention window; returns how many went. */
 export function pruneActionRecords(store: Pick<MemoryStore, "rawDb">, now: number): number {
   return store.rawDb().query("DELETE FROM action_records WHERE created_at < ?").run(now - ACTION_RECORD_RETENTION_DAYS * DAY_MS).changes;
+}
+
+/** How often a running daemon prunes the records. */
+export const ACTION_RECORD_PRUNE_EVERY_MS = DAY_MS;
+
+export interface ActionRecordRetentionOptions {
+  store: Pick<MemoryStore, "rawDb">;
+  now: () => number;
+  /** Repeating-timer seam for tests; returns a cancel function. Default: an unref'd setInterval. */
+  every?: (fn: () => void, ms: number) => () => void;
+}
+
+/** setInterval, unref'd so the retention never holds the process open. */
+function unrefInterval(fn: () => void, ms: number): () => void {
+  const t = setInterval(fn, ms);
+  (t as { unref?: () => void }).unref?.();
+  return () => clearInterval(t);
+}
+
+/**
+ * Prunes the records now (daemon start) and then once a day while the daemon runs, so a daemon
+ * that runs for weeks keeps nothing past the window. A failing prune is logged by error class
+ * only and the next day's run still happens. Returns the stop function (call it on daemon stop).
+ */
+export function startActionRecordRetention(opts: ActionRecordRetentionOptions): () => void {
+  const run = (): void => {
+    try {
+      pruneActionRecords(opts.store, opts.now());
+    } catch (err) {
+      console.error("[memory] action-record prune failed:", err instanceof Error ? err.name : "non-Error thrown");
+    }
+  };
+  run();
+  return (opts.every ?? unrefInterval)(run, ACTION_RECORD_PRUNE_EVERY_MS);
 }
 
 /**

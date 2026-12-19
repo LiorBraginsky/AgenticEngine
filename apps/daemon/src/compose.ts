@@ -1,7 +1,7 @@
 import { defaultSignalSource, proactiveRoutes, Proactivity, type ProactivityPort, type SignalSource, speakFirstVoice } from "../domains/proactivity/index.js";
 import { createRouter, LOOPBACK_HOST, serve, TokenStore, Upgrade } from "@agentic/kernel";
 import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort } from "../domains/providers/index.js";
-import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, currentConversationId, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, pruneActionRecords, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
+import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, currentConversationId, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, startActionRecordRetention, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
 import { BrainToolDetector, createRoleModelClient, type ModelClient, roleTarget } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer } from "../domains/connectors/index.js";
@@ -73,8 +73,10 @@ export interface DaemonOptions {
   proactivity?: ProactivityPort;
   /** Test seam: the clock of the rituals scheduler, tools and routes. */
   ritualsNow?: () => number;
-  /** Test seam: the clock the action-record retention reads at daemon start. */
+  /** Test seam: the clock the action-record retention reads (at start and on each daily prune). */
   memoryNow?: () => number;
+  /** Test seam: the repeating timer of the daily action-record prune; returns a cancel function. */
+  memoryEvery?: (fn: () => void, ms: number) => () => void;
   /** Test seam: the rituals scheduler's tick interval (default 30 s). */
   ritualsTickMs?: number;
   /**
@@ -113,7 +115,8 @@ export function startDaemon(
   const store = new MemoryStore({ dataDir });
   const scanner = new RuleBasedScanner();
   const gate = new WriteGate(store, scanner);
-  pruneActionRecords(store, (opts.memoryNow ?? Date.now)()); // records past their retention go at start
+  // Records past their retention go at start and then once a day while the daemon runs.
+  const stopRetention = startActionRecordRetention({ store, now: opts.memoryNow ?? Date.now, ...(opts.memoryEvery ? { every: opts.memoryEvery } : {}) });
   // hybrid-retrieval chunk-03 (spec §3.3 D3b): the write-observer -> drain.kick() wiring
   // is set up BEFORE any memory writes happen below (registerDistiller etc.), so a
   // distill-apply write also flows through the observer. embeddingProvider? ?? the
@@ -414,6 +417,7 @@ export function startDaemon(
   const rawStop = server.stop.bind(server);
   server.stop = async (closeActiveConnections?: boolean): Promise<void> => {
     embeddingDrain.stop();
+    stopRetention(); // the daily action-record prune never outlives the daemon
     idleConsolidator.stop(); // a pending idle distill is dropped; the closing sockets' dismiss distills
     ritualScheduler.stop();
     const prepDone = prepWorker.stop(); // a running prep finishes its model call; nothing new starts

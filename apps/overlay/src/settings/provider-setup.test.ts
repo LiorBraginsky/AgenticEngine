@@ -55,13 +55,13 @@ const click = async (sel: string) => {
   await flush();
 };
 
-test("first screen offers local, Claude, OpenAI; ChatGPT sign-in is disabled while the engine marks it coming soon", async () => {
+test("first screen offers local, Claude, OpenAI, another server; ChatGPT sign-in is disabled while the engine marks it coming soon", async () => {
   const e = fakeEngine();
   mount(e.api);
   await flush();
   const choices = [...host.querySelectorAll<HTMLButtonElement>("[data-choice]")];
-  expect(choices.map((c) => c.dataset["choice"])).toEqual(["local", "anthropic", "openai", "sign-in"]);
-  expect(choices.map((c) => c.disabled)).toEqual([false, false, false, true]);
+  expect(choices.map((c) => c.dataset["choice"])).toEqual(["local", "anthropic", "openai", "sign-in", "custom"]);
+  expect(choices.map((c) => c.disabled)).toEqual([false, false, false, true, false]);
 });
 
 test("ChatGPT sign-in, when the engine offers it: shows the Terminal command, then points the roles at chatgpt", async () => {
@@ -358,7 +358,7 @@ test("a key provider the catalogue lists beyond the fixed two gets its own row, 
   const e = fakeEngine({ view: withExtraKeyProvider() });
   const done = mount(e.api);
   await flush();
-  expect([...host.querySelectorAll<HTMLButtonElement>("[data-choice]")].map((c) => c.dataset["choice"])).toEqual(["local", "anthropic", "openai", "google", "sign-in"]);
+  expect([...host.querySelectorAll<HTMLButtonElement>("[data-choice]")].map((c) => c.dataset["choice"])).toEqual(["local", "anthropic", "openai", "google", "sign-in", "custom"]);
   expect(host.querySelector('[data-choice="google"] .qs-choice-title')?.textContent).toBe("Gemini (API key)");
   await click('[data-choice="google"]');
   expect(host.querySelector(".hint")?.textContent).toBe("Create a key at keys.example → API keys. It is stored in your macOS Keychain, never in a file.");
@@ -424,4 +424,111 @@ test("a server name already taken by another address is never overwritten, and n
   await click('[data-action="save-key"]');
   expect(e.reqs.some((r) => r.method === "PUT" || r.path === "/settings/key")).toBe(false);
   expect(host.querySelector(".error")?.textContent).toContain("already have a server with this name");
+});
+
+// ── "Other…": any OpenAI-compatible server by address, model and key ──
+
+const typeInto = (name: string, value: string): void => {
+  const i = host.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+  if (!i) throw new Error(`no input ${name}`);
+  i.value = value;
+};
+
+test("Other: a server online with a key and tools on; the warning shows only while tools are on; server, then key, then roles", async () => {
+  const e = fakeEngine();
+  const done = mount(e.api);
+  await flush();
+  await click('[data-choice="custom"]');
+  const tools = host.querySelector<HTMLInputElement>('input[name="custom-tools"]')!;
+  const warning = host.querySelector<HTMLElement>('[data-note="tools-warning"]')!;
+  expect(tools.checked).toBe(false);
+  expect(warning.hidden).toBe(true);
+  tools.checked = true;
+  tools.dispatchEvent(new window.Event("change"));
+  expect(warning.hidden).toBe(false);
+  expect(warning.textContent).toContain("Memory it asks for and connector results are sent to this server");
+  typeInto("custom-url", "https://llm.example.net/v1");
+  typeInto("custom-model", "big-model-7b");
+  typeInto("custom-key", "sk-other-1");
+  await click('[data-action="use-custom"]');
+  await flush();
+  const writes = e.reqs.filter((r) => r.method !== "GET");
+  expect(writes.map((r) => `${r.method} ${r.path}`)).toEqual(["PUT /settings", "POST /settings/key", "PUT /settings"]);
+  expect((writes[0]!.body as EngineSettings).endpoints["custom"]).toEqual({ baseUrl: "https://llm.example.net/v1", profile: "generic", tools: true });
+  expect(writes[1]!.body).toEqual({ provider: "compat:custom", value: "sk-other-1" });
+  const ref = "openai-compat:big-model-7b@custom";
+  expect((writes[2]!.body as EngineSettings).models).toEqual({ brain: ref, fast: ref, memory: ref });
+  expect((writes[2]!.body as EngineSettings).agent).toBe("llm");
+  expect(done.at(-1)).toMatchObject({ choice: "custom", brain: ref });
+  expect(host.querySelector('[data-note="done"]')?.textContent).toBe("✓ Engine thinks with big-model-7b on your server.");
+  expect(currentChoice(e.current().settings)).toBe("custom");
+});
+
+test("Other: a server outside this Mac without a key is refused before anything is written; the typed fields stay", async () => {
+  const e = fakeEngine();
+  mount(e.api);
+  await flush();
+  await click('[data-choice="custom"]');
+  typeInto("custom-url", "https://llm.example.net/v1");
+  typeInto("custom-model", "big-model-7b");
+  await click('[data-action="use-custom"]');
+  expect(e.reqs.filter((r) => r.method !== "GET")).toEqual([]);
+  expect(host.querySelector('[data-note="custom"]')?.textContent).toBe("A server outside this Mac needs a key.");
+  expect(host.querySelector<HTMLInputElement>('input[name="custom-url"]')!.value).toBe("https://llm.example.net/v1");
+  expect(host.querySelector<HTMLInputElement>('input[name="custom-model"]')!.value).toBe("big-model-7b");
+});
+
+test("Other: a server on this Mac needs no key, and tools stay off unless ticked", async () => {
+  const e = fakeEngine();
+  mount(e.api);
+  await flush();
+  await click('[data-choice="custom"]');
+  typeInto("custom-url", "http://127.0.0.1:1234/v1");
+  typeInto("custom-model", "qwen3-8b");
+  await click('[data-action="use-custom"]');
+  expect(e.reqs.some((r) => r.path === "/settings/key")).toBe(false);
+  expect(e.current().settings.endpoints["custom"]).toEqual({ baseUrl: "http://127.0.0.1:1234/v1", profile: "generic", tools: false });
+  expect(e.current().settings.models.brain).toBe("openai-compat:qwen3-8b@custom");
+});
+
+test("Other: a model id the Engine cannot use is refused with a hint", async () => {
+  const e = fakeEngine();
+  mount(e.api);
+  await flush();
+  await click('[data-choice="custom"]');
+  typeInto("custom-url", "http://127.0.0.1:1234/v1");
+  typeInto("custom-model", "bad model");
+  await click('[data-action="use-custom"]');
+  expect(e.reqs.filter((r) => r.method !== "GET")).toEqual([]);
+  expect(host.querySelector('[data-note="custom"]')?.textContent).toContain("model's id");
+});
+
+test("Other: an address the Engine refuses shows its reason and stores no key", async () => {
+  const e = fakeEngine({ putStatus: 400 });
+  mount(e.api);
+  await flush();
+  await click('[data-choice="custom"]');
+  typeInto("custom-url", "http://llm.example.net/v1");
+  typeInto("custom-model", "m");
+  typeInto("custom-key", "sk-x");
+  await click('[data-action="use-custom"]');
+  expect(e.reqs.some((r) => r.path === "/settings/key")).toBe(false);
+  expect(host.querySelector('[data-note="custom"]')?.textContent).toBe("models.brain: bad");
+  expect(host.querySelector<HTMLInputElement>('input[name="custom-key"]')!.value).toBe("");
+});
+
+test("Other: a saved server is shown filled in, and the row reads in use", async () => {
+  const start = sampleView();
+  start.settings.endpoints["custom"] = { baseUrl: "https://llm.example.net/v1", profile: "generic", tools: true };
+  start.settings.agent = "llm";
+  start.settings.models = { brain: "openai-compat:m-2@custom", fast: null, memory: null };
+  const e = fakeEngine({ view: start });
+  mount(e.api);
+  await flush();
+  expect(host.querySelector('[data-choice="custom"]')?.getAttribute("aria-current")).toBe("true");
+  await click('[data-choice="custom"]');
+  expect(host.querySelector<HTMLInputElement>('input[name="custom-url"]')!.value).toBe("https://llm.example.net/v1");
+  expect(host.querySelector<HTMLInputElement>('input[name="custom-model"]')!.value).toBe("m-2");
+  expect(host.querySelector<HTMLInputElement>('input[name="custom-tools"]')!.checked).toBe(true);
+  expect(host.querySelector<HTMLElement>('[data-note="tools-warning"]')!.hidden).toBe(false);
 });

@@ -1,5 +1,6 @@
 /** Sections: Assistant, Models per role, Local models & endpoints, API keys. */
 import { field, h, section, select, textInput, type Option } from "./dom.js";
+import { TOOLS_WARNING } from "./provider-setup.js";
 import { buildRef, needsEndpoint, parseRef } from "./refs.js";
 import type { AgentChoice, EndpointProfile, EngineSettings, KeyState, Role, SettingsView } from "./types.js";
 import { ROLES } from "./types.js";
@@ -120,10 +121,16 @@ export function endpointsSection(draft: EngineSettings, cb: Callbacks): HTMLElem
       ep.profile,
       (v) => cb.edit((d) => { const e = d.endpoints[name]; if (e) e.profile = v as EndpointProfile; }),
     );
+    // Off unless the user says so: then the server's models get Engine's tools (memory, connectors).
+    const tools = h("input", { attrs: { type: "checkbox", name: `endpoint-tools-${name}` } });
+    tools.checked = ep.tools === true;
+    tools.addEventListener("change", () => cb.edit((d) => { const e = d.endpoints[name]; if (e) e.tools = tools.checked; }));
+    const toolsRow = h("label", { className: "check" }, [tools, h("span", { text: "Models on this server can use tools" })]);
+    const warning = ep.tools === true ? h("p", { className: "warn", attrs: { "data-note": "tools-warning" }, text: TOOLS_WARNING }) : null;
     const remove = h("button", { className: "secondary", text: "Remove", attrs: { type: "button" } });
     remove.addEventListener("click", () => cb.edit((d) => { delete d.endpoints[name]; }));
     return h("div", { className: "endpoint", attrs: { "data-endpoint": name } }, [
-      field("Name", nameInput), field("Base URL", url), field("Server type", profile), remove,
+      field("Name", nameInput), field("Base URL", url), field("Server type", profile), toolsRow, warning, remove,
     ]);
   });
   const add = h("button", { className: "secondary", text: "Add endpoint", attrs: { type: "button", "data-action": "add-endpoint" } });

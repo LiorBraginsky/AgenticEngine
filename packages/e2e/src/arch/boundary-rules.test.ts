@@ -1,0 +1,126 @@
+/**
+ * Canary for R13-R15: each rule runs on a small in-memory fixture graph with deliberate
+ * violations and look-alikes that must stay clean, so a rule that silently stops matching fails here.
+ */
+import { describe, expect, test } from "bun:test";
+import { buildGraph, type SourceText } from "./graph.js";
+import type { Layout } from "./layout.js";
+import { r13DomainToApp, r14VendorNames, r15SchemaMirror } from "./boundary-rules.js";
+
+const fixtureLayout: Layout = {
+  daemonRoot: "d/domains",
+  domains: ["a", "b"],
+  nonDomains: [],
+  overlayApp: "o",
+  daemonPackage: "d",
+  contracts: ["c"],
+  adapters: ["d/domains/a/adapters"],
+  vendorListFolders: ["tools/arch"],
+  sourceRoots: ["d", "o", "c", "tools"],
+  scanRootFiles: false,
+  generatedDirs: [],
+  allowedDocs: [],
+  allowedDocFolders: [],
+  allowedDocTrees: [],
+  rulesDoc: "RULES.md",
+  rulesDocMaxLines: 80,
+  rootTsconfig: "tsconfig.json",
+  overlayTsconfig: "o/tsconfig.json",
+  testRoots: ["d"],
+};
+
+function graphOf(files: Record<string, string>) {
+  const sources: SourceText[] = Object.entries(files).map(([path, text]) => ({ path, text }));
+  return buildGraph(sources, []);
+}
+
+const keys = (vs: { key: string }[]): string[] => vs.map((v) => v.key).sort();
+
+describe("R13 domain to app", () => {
+  const graph = graphOf({
+    "d/src/lifecycle.ts": "export const x = 1;",
+    "d/scripts/tool.ts": "export const t = 1;",
+    "d/domains/a/index.ts": 'import { x } from "../../src/lifecycle.js"; export { x };',
+    "d/domains/a/uses-script.ts": 'import { t } from "../../scripts/tool.js"; export { t };',
+    "d/domains/a/ok.ts": 'import { y } from "../b/index.js"; export { y };',
+    "d/domains/b/index.ts": "export const y = 2;",
+    "d/domains/b/boot.daemon.test.ts": 'import { x } from "../../src/lifecycle.js"; void x;',
+    "d/src/compose.ts": 'import { y } from "../domains/b/index.js"; export { y };',
+  });
+
+  test("a domain file importing an app file outside the domains is reported; tests and downward edges are not", () => {
+    expect(keys(r13DomainToApp(graph, fixtureLayout))).toEqual([
+      "d/domains/a/index.ts -> d/src/lifecycle.ts",
+      "d/domains/a/uses-script.ts -> d/scripts/tool.ts",
+    ]);
+  });
+
+  test("the message names the domain and the fix", () => {
+    const [first] = r13DomainToApp(graph, fixtureLayout);
+    expect(first?.message).toContain('in domain "a" imports the app file d/src/lifecycle.ts');
+    expect(first?.message).toContain("pass it in from the composition root");
+  });
+});
+
+describe("R14 vendor names", () => {
+  const graph = graphOf({
+    "d/domains/b/client.ts": 'export class OpenAiClient { model = "claude-x"; }',
+    "d/domains/b/comment-only.ts": "// works like ChatGPT does\n/* gemini */\nexport const plain = 1;",
+    "d/domains/b/template.ts": "export const url = (h: string) => `https://${h}/ollama/api`;",
+    "o/src/view.tsx": "export const v = <span>Qwen voice</span>;",
+    "d/domains/a/adapters/anthropic.ts": 'export const name = "anthropic";',
+    "tools/arch/list.ts": 'export const all = ["mistral"];',
+    "d/domains/b/client.test.ts": 'export const t = "deepseek";',
+    "d/domains/b/neutral.ts": 'export const provider = "local";',
+  });
+
+  test("names in identifiers, strings, templates and JSX text count; comments, adapters, the checker and tests do not", () => {
+    expect(keys(r14VendorNames(graph, fixtureLayout))).toEqual([
+      "d/domains/b/client.ts claude",
+      "d/domains/b/client.ts openai",
+      "d/domains/b/template.ts ollama",
+      "o/src/view.tsx qwen",
+    ]);
+  });
+
+  test("one entry per vendor, so a baselined file cannot pick up a new vendor unnoticed", () => {
+    const more = graphOf({ "d/domains/b/client.ts": 'export class OpenAiClient { model = "claude-x"; g = "gemini"; }' });
+    expect(keys(r14VendorNames(more, fixtureLayout))).toContain("d/domains/b/client.ts gemini");
+  });
+});
+
+describe("R15 schema mirror", () => {
+  const graph = graphOf({
+    "c/src/wire.ts": 'import { z } from "zod"; export const Item = z.object({ id: z.string(), name: z.string(), size: z.number() }); export const Pair = z.object({ a: z.string(), b: z.string() });',
+    "d/domains/a/mirror.ts": "export interface ItemView { size: number; id: string; name: string }",
+    "d/domains/a/zod-mirror.ts": 'import { z } from "zod"; const Copy = z.object({ name: z.string(), id: z.string(), size: z.number() }); export { Copy };',
+    "d/domains/a/type-mirror.ts": "export type ItemRow = { id: string; name: string; size: number };",
+    "d/domains/a/extra-key.ts": "export interface Bigger { id: string; name: string; size: number; more: boolean }",
+    "d/domains/a/spread.ts": 'import { z } from "zod"; const base = {}; export const S = z.object({ ...base, id: z.string(), name: z.string(), size: z.number() });',
+    "d/domains/a/extends.ts": "interface Base { x: number } export interface Ext extends Base { id: string; name: string; size: number }",
+    "d/domains/a/small.ts": "export interface P { a: string; b: string }",
+    "d/domains/a/mirror.test.ts": "export interface T { id: string; name: string; size: number }",
+  });
+
+  test("an interface, object type or z.object with exactly a contracts schema's keys is a mirror; partial or unknown shapes are not", () => {
+    expect(keys(r15SchemaMirror(graph, fixtureLayout))).toEqual([
+      "d/domains/a/mirror.ts {id,name,size}",
+      "d/domains/a/type-mirror.ts {id,name,size}",
+      "d/domains/a/zod-mirror.ts {id,name,size}",
+    ]);
+  });
+
+  test("the message names both sides", () => {
+    const found = r15SchemaMirror(graph, fixtureLayout).find((v) => v.key.startsWith("d/domains/a/mirror.ts"));
+    expect(found?.message).toContain("ItemView");
+    expect(found?.message).toContain("c/src/wire.ts (Item)");
+  });
+
+  test("a shape in the contracts package itself is never a mirror", () => {
+    const own = graphOf({
+      "c/src/wire.ts": 'import { z } from "zod"; export const Item = z.object({ id: z.string(), name: z.string(), size: z.number() });',
+      "c/src/types.ts": "export interface Item { id: string; name: string; size: number }",
+    });
+    expect(r15SchemaMirror(own, fixtureLayout)).toEqual([]);
+  });
+});

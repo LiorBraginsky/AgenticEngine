@@ -94,7 +94,46 @@ export interface FileNode {
   platform: PlatformKind[];
   /** R8: computed or loader-level module loads, in any file. */
   computed: ComputedForm[];
+  /** R14: vendor names written in code (identifiers, strings, JSX text; never comments), lower case, sorted. */
+  vendors: VendorName[];
+  /** R15: object shapes the file declares, by sorted property names. */
+  shapes: Shape[];
 }
+
+/**
+ * Names of model, voice and agent vendors and their model families. R14 keeps them in adapters;
+ * matched case-insensitively anywhere inside a token, so `OpenAiClient` and "claude-3" both count.
+ */
+export const VENDOR_NAMES = [
+  "anthropic",
+  "claude",
+  "openai",
+  "chatgpt",
+  "gemini",
+  "google",
+  "ollama",
+  "mistral",
+  "deepseek",
+  "qwen",
+  "llama",
+  "kokoro",
+  "whisper",
+  "parakeet",
+  "elevenlabs",
+] as const;
+export type VendorName = (typeof VENDOR_NAMES)[number];
+
+/** A declared object shape: a `z.object({...})` schema or a hand-written interface / object type. */
+export interface Shape {
+  kind: "schema" | "type";
+  /** Sorted property names joined by ",". */
+  keys: string;
+  /** The declared name, or the schema's variable name, when there is one. */
+  name: string | null;
+}
+
+/** Shapes with fewer properties are too common to call one a mirror of another. */
+export const MIN_SHAPE_KEYS = 3;
 
 export interface Doc {
   path: string;
@@ -183,7 +222,7 @@ export function buildGraph(sources: readonly SourceText[], packages: readonly Wo
   const known = new Set(sources.map((s) => s.path));
   const files = new Map<string, FileNode>();
   for (const source of sources) {
-    const { specifiers, platform, computed } = scan(source);
+    const { specifiers, platform, computed, vendors, shapes } = scan(source);
     const imports = specifiers.map((specifier): ImportEdge => ({
       specifier,
       target: resolve(source.path, specifier, known, packages),
@@ -199,6 +238,8 @@ export function buildGraph(sources: readonly SourceText[], packages: readonly Wo
       imports,
       platform: PLATFORM_KINDS.filter((k) => platform.has(k)),
       computed: COMPUTED_FORMS.filter((f) => computed.has(f)),
+      vendors: VENDOR_NAMES.filter((v) => vendors.has(v)),
+      shapes,
     });
   }
   return {
@@ -274,6 +315,66 @@ interface Scan {
   specifiers: string[];
   platform: Set<PlatformKind>;
   computed: Set<ComputedForm>;
+  vendors: Set<VendorName>;
+  shapes: Shape[];
+}
+
+/** The text a token carries into the program: identifiers, string and template pieces, JSX text. */
+function tokenText(node: ts.Node): string | null {
+  if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) return node.text;
+  if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node) || ts.isJsxText(node)) return node.text;
+  return null;
+}
+
+const occurrences = (text: string, word: string): number => text.split(word).length - 1;
+
+/** Vendor names in a lower-case token; a name seen only inside a longer one ("llama" in "ollama") does not count. */
+export function vendorsIn(text: string): VendorName[] {
+  return VENDOR_NAMES.filter((v) => {
+    const inside = VENDOR_NAMES.filter((w) => w !== v && w.includes(v)).reduce((n, w) => n + occurrences(text, w), 0);
+    return occurrences(text, v) > inside;
+  });
+}
+
+/** The static property name of an object literal member or a type member, else null. */
+function propertyName(name: ts.PropertyName | undefined): string | null {
+  if (name === undefined) return null;
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name) || ts.isPrivateIdentifier(name)) return name.text;
+  return null;
+}
+
+function shapeOf(kind: Shape["kind"], names: (string | null)[], name: string | null): Shape | null {
+  if (names.some((n) => n === null)) return null; // a spread or computed key: the shape is not fully known
+  const keys = [...new Set(names as string[])].sort();
+  return keys.length < MIN_SHAPE_KEYS ? null : { kind, keys: keys.join(","), name };
+}
+
+/** `z.object({...})` or `z.strictObject({...})` with a literal object: its shape. */
+function schemaShape(node: ts.CallExpression): Shape | null {
+  const callee = node.expression;
+  if (!ts.isPropertyAccessExpression(callee) || !ts.isIdentifier(callee.expression) || callee.expression.text !== "z") return null;
+  if (callee.name.text !== "object" && callee.name.text !== "strictObject") return null;
+  const arg = node.arguments[0];
+  if (arg === undefined || !ts.isObjectLiteralExpression(arg)) return null;
+  const names = arg.properties.map((p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p) || ts.isMethodDeclaration(p) ? propertyName(p.name) : null));
+  const holder = node.parent;
+  const name = ts.isVariableDeclaration(holder) && ts.isIdentifier(holder.name) ? holder.name.text : null;
+  return shapeOf("schema", names, name);
+}
+
+/** A top-level `interface X {...}` or `type X = {...}`: its shape. */
+function typeShape(node: ts.Node): Shape | null {
+  let members: ts.NodeArray<ts.TypeElement> | null = null;
+  let name: string | null = null;
+  if (ts.isInterfaceDeclaration(node) && node.heritageClauses === undefined) {
+    members = node.members;
+    name = node.name.text;
+  } else if (ts.isTypeAliasDeclaration(node) && ts.isTypeLiteralNode(node.type)) {
+    members = node.type.members;
+    name = node.name.text;
+  }
+  if (members === null) return null;
+  return shapeOf("type", members.map((m) => (ts.isPropertySignature(m) || ts.isMethodSignature(m) ? propertyName(m.name) : null)), name);
 }
 
 function scan(source: SourceText): Scan {
@@ -281,6 +382,8 @@ function scan(source: SourceText): Scan {
   const specifiers: string[] = [];
   const platform = new Set<PlatformKind>();
   const computed = new Set<ComputedForm>();
+  const vendors = new Set<VendorName>();
+  const shapes: Shape[] = [];
   const addGlobal = (name: string): void => {
     const kind = PLATFORM_GLOBALS.get(name);
     if (kind !== undefined) platform.add(kind);
@@ -296,6 +399,10 @@ function scan(source: SourceText): Scan {
     if (ts.isIdentifier(owner) && owner.text === "module" && name === "require") computed.add("module.require");
   };
   const visit = (node: ts.Node): void => {
+    const text = tokenText(node)?.toLowerCase();
+    if (text !== undefined) for (const v of vendorsIn(text)) vendors.add(v);
+    const shape = ts.isCallExpression(node) ? schemaShape(node) : typeShape(node);
+    if (shape !== null) shapes.push(shape);
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
       specifiers.push(node.moduleSpecifier.text);
     } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && ts.isStringLiteral(node.moduleReference.expression)) {
@@ -329,7 +436,7 @@ function scan(source: SourceText): Scan {
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  return { specifiers, platform, computed };
+  return { specifiers, platform, computed, vendors, shapes };
 }
 
 function isRelative(specifier: string): boolean {

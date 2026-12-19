@@ -20,6 +20,7 @@ import {
   type SourceText,
   type WorkspacePackage,
 } from "./graph.js";
+import { r13DomainToApp, r14VendorNames, r15SchemaMirror } from "./boundary-rules.js";
 import { layout } from "./layout.js";
 import {
   BaselineSchema,
@@ -143,6 +144,9 @@ const listRules: [Exclude<RuleId, "R7">, () => Violation[], () => Violation[]][]
   ["R10", () => r10Layout(graph, layout), () => []],
   ["R11", () => r11DomainOrder(graph, layout), () => []],
   ["R12", () => r12KernelDoor(graph, layout), () => []],
+  ["R13", () => r13DomainToApp(graph, layout), () => []],
+  ["R14", () => r14VendorNames(graph, layout), () => []],
+  ["R15", () => r15SchemaMirror(graph, layout), () => []],
 ];
 
 describe("architecture", () => {
@@ -176,6 +180,9 @@ describe("architecture", () => {
       ["R10", baseline.R10],
       ["R11", baseline.R11],
       ["R12", baseline.R12],
+      ["R13", baseline.R13],
+      ["R14", baseline.R14],
+      ["R15", baseline.R15],
     ];
     for (const [name, list] of lists) {
       const fixed = [...new Set(list)].sort();

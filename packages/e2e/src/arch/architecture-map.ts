@@ -216,7 +216,7 @@ export function renderArchitectureMap(input: MapInput): string {
     "",
     "Arrows are import edges of non-test files, aggregated per app, domain and package; dotted arrows mean \"starts as a process\". Rule: dependencies",
     `point down (apps -> domains -> kernel -> contracts); a domain is imported only through \`${door}\`, the kernel only through \`${layout.kernelDoor ?? layout.kernel ?? "its index"}\`.`,
-    `Exceptions to the checked rules (doors, domain order, kernel door) are listed in \`${BASELINE_PATH}\`; a domain importing the app has no check yet.`,
+    `Exceptions to the checked rules (doors, domain order, kernel door, domain to app) are listed in \`${BASELINE_PATH}\`.`,
     "",
     ...mermaid,
     "",

@@ -1,0 +1,8 @@
+{
+  "id": "models",
+  "kind": "feature",
+  "summary": "Connects to language models, local or cloud, behind one neutral client.",
+  "uses": [
+    "secrets"
+  ]
+}

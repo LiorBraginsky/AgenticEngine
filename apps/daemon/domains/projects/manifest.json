@@ -1,0 +1,10 @@
+{
+  "id": "projects",
+  "kind": "harness",
+  "summary": "Keeps a registry of the user's projects and runs a coding agent per project.",
+  "uses": [
+    "bridge",
+    "models",
+    "providers"
+  ]
+}

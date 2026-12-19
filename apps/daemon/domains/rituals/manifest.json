@@ -1,0 +1,10 @@
+{
+  "id": "rituals",
+  "kind": "feature",
+  "summary": "Runs daily rituals and keeps track of the user's commitments.",
+  "uses": [
+    "models",
+    "proactivity",
+    "providers"
+  ]
+}

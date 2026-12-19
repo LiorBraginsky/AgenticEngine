@@ -1,0 +1,11 @@
+{
+  "id": "bridge",
+  "kind": "harness",
+  "summary": "Lets external coding agents talk and ask approvals through Engine's voice.",
+  "uses": [
+    "connectors",
+    "models",
+    "providers",
+    "voice"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "id": "connectors",
+  "kind": "feature",
+  "summary": "Plugs in outside tools and apps over MCP, with per-tool approval.",
+  "uses": [
+    "models",
+    "secrets"
+  ]
+}

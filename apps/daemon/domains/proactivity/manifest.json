@@ -1,0 +1,9 @@
+{
+  "id": "proactivity",
+  "kind": "feature",
+  "summary": "Lets Engine speak first, only with the user's permission.",
+  "uses": [
+    "settings",
+    "voice"
+  ]
+}

@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { buildGraph, type SourceText } from "./graph.js";
 import type { Layout } from "./layout.js";
-import { r13DomainToApp, r14VendorNames, r15SchemaMirror } from "./boundary-rules.js";
+import { r13DomainToApp, r14VendorNames, r15SchemaMirror, r16Manifest } from "./boundary-rules.js";
 
 const fixtureLayout: Layout = {
   daemonRoot: "d/domains",
@@ -122,5 +122,38 @@ describe("R15 schema mirror", () => {
       "c/src/types.ts": "export interface Item { id: string; name: string; size: number }",
     });
     expect(r15SchemaMirror(own, fixtureLayout)).toEqual([]);
+  });
+});
+
+describe("R16 manifest", () => {
+  const graph = graphOf({
+    "d/domains/a/index.ts": 'import { y } from "../b/index.js"; export { y };',
+    "d/domains/a/only-test.test.ts": 'import { z } from "../c/index.js"; void z;',
+    "d/domains/b/index.ts": "export const y = 2;",
+  });
+  const manifest = (id: string, uses: string[], extra: Record<string, unknown> = {}): string =>
+    JSON.stringify({ id, kind: "feature", summary: "Does one thing.", uses, ...extra });
+  const run = (a: string | null, b: string | null) => keys(r16Manifest(graph, fixtureLayout, new Map([["a", a], ["b", b]])));
+
+  test("matching manifests pass; test imports do not count as uses", () => {
+    expect(run(manifest("a", ["b"]), manifest("b", []))).toEqual([]);
+  });
+
+  test("a missing, broken, off-schema, misnamed or drifted manifest is reported", () => {
+    expect(run(null, "{")).toEqual(["d/domains/a/manifest.json missing", "d/domains/b/manifest.json json"]);
+    expect(run(manifest("a", ["b"], { owner: "x" }), manifest("b", [], { kind: "plugin" }))).toEqual([
+      "d/domains/a/manifest.json schema",
+      "d/domains/b/manifest.json schema",
+    ]);
+    expect(run(manifest("x", []), manifest("b", ["a"]))).toEqual([
+      "d/domains/a/manifest.json id",
+      "d/domains/a/manifest.json uses",
+      "d/domains/b/manifest.json uses",
+    ]);
+  });
+
+  test("the missing-manifest message carries a ready manifest with the real uses", () => {
+    const [v] = r16Manifest(graph, fixtureLayout, new Map([["a", null], ["b", manifest("b", [])]]));
+    expect(v?.message).toContain('"uses": ["b"]');
   });
 });

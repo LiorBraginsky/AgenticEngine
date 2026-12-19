@@ -20,7 +20,8 @@ import {
   type SourceText,
   type WorkspacePackage,
 } from "./graph.js";
-import { r13DomainToApp, r14VendorNames, r15SchemaMirror } from "./boundary-rules.js";
+import { MANIFEST_FILE } from "@agentic/contracts";
+import { r13DomainToApp, r14VendorNames, r15SchemaMirror, r16Manifest } from "./boundary-rules.js";
 import { layout } from "./layout.js";
 import {
   BaselineSchema,
@@ -132,7 +133,7 @@ function assertClean(result: RuleResult): void {
 }
 
 /** Each list rule: its baselined violations, and the hard ones no baseline entry can excuse. */
-const listRules: [Exclude<RuleId, "R7">, () => Violation[], () => Violation[]][] = [
+const listRules: [Exclude<RuleId, "R7" | "R16">, () => Violation[], () => Violation[]][] = [
   ["R1", () => r1Door(graph, layout), () => []],
   ["R2", () => r2Cycle(graph, layout), () => []],
   ["R3", () => r3AppBoundary(graph, layout), () => []],
@@ -155,6 +156,17 @@ describe("architecture", () => {
       assertClean(compare(rule, run(), baselineKeys(baseline, rule), hard()));
     });
   }
+
+  test("R16 every domain has a manifest that matches its code (no baseline)", () => {
+    const texts = new Map<string, string | null>();
+    for (const domain of layout.domains) {
+      const path = `${layout.daemonRoot}/${domain}/${MANIFEST_FILE}`;
+      texts.set(domain, graph.tracked.includes(path) ? readFileSync(posix.join(root, path), "utf8") : null);
+    }
+    const found = r16Manifest(graph, layout, texts);
+    console.log(`R16 manifest: ${layout.domains.length} domains, ${found.length} problem(s)`);
+    if (found.length > 0) throw new Error(found.map((v) => v.message).join("\n"));
+  });
 
   test(`R7 coverage counts stay between the baseline and ${COVERAGE_SLACK} above it`, () => {
     const c = graph.coverage;

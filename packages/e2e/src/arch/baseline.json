@@ -387,7 +387,6 @@
     "apps/overlay/src/onboarding/language.ts kokoro",
     "apps/overlay/src/onboarding/language.ts parakeet",
     "apps/overlay/src/onboarding/language.ts qwen",
-    "apps/overlay/src/onboarding/language.ts whisper",
     "apps/overlay/src/palette/commands.ts claude",
     "apps/overlay/src/palette/palette.ts claude",
     "apps/overlay/src/settings/fixtures.test-util.ts anthropic",

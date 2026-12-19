@@ -67,7 +67,7 @@ function fakeTimer() {
   };
 }
 
-interface SetupOpts { hostKey?: (e: KeyboardEvent) => boolean }
+interface SetupOpts { hostKey?: (e: KeyboardEvent) => boolean; openWindow?: () => void }
 
 function setup(messages = history(6, NOW), opts: SetupOpts = {}) {
   host = document.createElement("div");
@@ -92,6 +92,7 @@ function setup(messages = history(6, NOW), opts: SetupOpts = {}) {
         timer,
         now: () => clock.now,
         ...(opts.hostKey === undefined ? {} : { hostKey: opts.hostKey }),
+        ...(opts.openWindow === undefined ? {} : { openWindow: opts.openWindow }),
       });
       return mem;
     },
@@ -451,4 +452,123 @@ test("opening Memory is announced, and its heading reads \"Memory, <section>\"",
   expect(heading.textContent).toBe("Memory, History");
   expect(heading.querySelector(".pl-sr")?.textContent).toBe("Memory, "); // visually the crumb says it
   expect(q(".pl-mem-crumb").getAttribute("aria-hidden")).toBe("true");
+});
+
+// ── "Open in window": the Memory window for more room, by a button and ⌘O / Ctrl+O ──
+
+/** ⌘O (or Ctrl+O) pressed where the focus is, as a real key would be. */
+function cmdO(at: EventTarget = document.activeElement ?? document.body, mod: "metaKey" | "ctrlKey" = "metaKey"): KeyboardEvent {
+  const e = new window.KeyboardEvent("keydown", { key: "o", [mod]: true, bubbles: true, cancelable: true }) as unknown as KeyboardEvent;
+  at.dispatchEvent(e);
+  return e;
+}
+
+test("\"Open in window\" is a labelled button in the palette's Memory title row, reachable by Tab; without an opener (the Memory window's own page) there is none", () => {
+  const { q, openMemoryRow } = setup(history(6, NOW), { openWindow: () => {} });
+  openMemoryRow();
+  const btn = q<HTMLButtonElement>(".pl-mem-head .pl-mem-window");
+  expect(btn.tagName).toBe("BUTTON");
+  expect(btn.type).toBe("button");
+  expect(btn.tabIndex).toBeGreaterThanOrEqual(0);
+  expect(btn.textContent).toBe("Open in window⌘O");
+  expect(btn.querySelector(".ds-keys")?.getAttribute("aria-hidden")).toBe("true"); // the name is "Open in window"
+  expect(btn.getAttribute("aria-keyshortcuts")).toBe("Meta+O Control+O");
+  mem?.close();
+  host?.remove();
+  // The standalone Memory window builds the controller itself (memory.ts): no palette view, no opener.
+  const plain = setup();
+  plain.openMemoryRow();
+  expect(plain.p.root.querySelector(".pl-mem-window")).toBeNull();
+  const windowPage = readFileSync(join(import.meta.dir, "..", "..", "memory.html"), "utf8")
+    + readFileSync(join(import.meta.dir, "..", "memory.ts"), "utf8");
+  expect(windowPage).not.toContain("pl-mem-window");
+  expect(windowPage).not.toContain("createPaletteMemory");
+});
+
+test("the button opens the Memory window once, and the palette leaves Memory through its one exit: commands, the field focused, no poll, no keys", async () => {
+  let opened = 0;
+  const { p, q, timer, openMemoryRow } = setup(history(6, NOW), { openWindow: () => { opened++; } });
+  openMemoryRow();
+  q(".mem-section[data-section='facts']").click();
+  await settle();
+  expect(timer.running.size).toBe(1);
+  q<HTMLButtonElement>(".pl-mem-window").click();
+  expect(opened).toBe(1);
+  expect(p.view()).toBe("root");
+  expect(document.activeElement).toBe(p.input);
+  expect(timer.running.size).toBe(0);
+  expect(mem?.view()).toBe("home"); // the next Memory in the palette starts at its home
+  cmdO(document.body); // Memory's keys are gone with it
+  expect(opened).toBe(1);
+});
+
+test("⌘O and Ctrl+O in Memory open the Memory window once each and leave Memory; outside Memory they do nothing", async () => {
+  let opened = 0;
+  const { p, openMemoryRow } = setup(history(6, NOW), { openWindow: () => { opened++; } });
+  await settle();
+  // On the commands: neither the document nor the palette's own keys use ⌘O.
+  expect(cmdO(document.body).defaultPrevented).toBe(false);
+  expect(p.handleKey({ key: "o", metaKey: true })).toBe(false);
+  expect(opened).toBe(0);
+  openMemoryRow();
+  const e = cmdO();
+  expect(e.defaultPrevented).toBe(true);
+  expect(opened).toBe(1);
+  expect(p.view()).toBe("root");
+  expect(document.activeElement).toBe(p.input);
+  openMemoryRow();
+  cmdO(document.body, "ctrlKey");
+  expect(opened).toBe(2);
+  expect(p.view()).toBe("root");
+  // Hidden with Memory on screen: no keys, so no window either.
+  openMemoryRow();
+  p.hidden();
+  cmdO(document.body);
+  expect(opened).toBe(2);
+  expect(p.view()).toBe("memory");
+});
+
+test("an open Forget question is never confirmed by opening the window: it closes unconfirmed, as on any way out of Memory", async () => {
+  let opened = 0;
+  const { p, q, openMemoryRow, daemonAsked, clock } = setup(history(6, NOW), { openWindow: () => { opened++; } });
+  openMemoryRow();
+  q(".mem-section[data-section='history']").click();
+  await settle();
+  q<HTMLButtonElement>(".mem-feed .feed-row[data-key='m5'] .msg-forget").click();
+  expect(p.asking()).toBe(true);
+  clock.now += 1000; // past the confirm guard: a stray confirm would go through now
+  cmdO(q(".mem-feed .feed-row[data-key='m5'] .msg-cancel"));
+  await settle();
+  expect(opened).toBe(1);
+  expect(p.view()).toBe("root");
+  expect(p.asking()).toBe(false);
+  expect(daemonAsked.posts).toEqual([]);
+  // An armed fact Forget, the button this time: the same.
+  openMemoryRow();
+  q(".mem-section[data-section='facts']").click();
+  await settle();
+  factRow(q, "Prefers tea").querySelector<HTMLButtonElement>(".act-forget")!.click();
+  expect(p.asking()).toBe(true);
+  q<HTMLButtonElement>(".pl-mem-window").click();
+  await settle();
+  expect(opened).toBe(2);
+  expect(p.asking()).toBe(false);
+  expect(daemonAsked.posts).toEqual([]);
+  openMemoryRow();
+  q(".mem-section[data-section='facts']").click();
+  await settle();
+  expect(factRow(q, "Prefers tea").querySelector(".act-forget")!.textContent).toBe("Forget fact");
+});
+
+test("⌘O while a fact's editor has the keys is the editor's, not a way out of Memory", async () => {
+  let opened = 0;
+  const { p, q, openMemoryRow } = setup(history(6, NOW), { openWindow: () => { opened++; } });
+  openMemoryRow();
+  q(".mem-section[data-section='facts']").click();
+  await settle();
+  factRow(q, "Lives in Kyiv").querySelector<HTMLButtonElement>(".act-edit")!.click();
+  const editor = q<HTMLTextAreaElement>(".mem-facts textarea");
+  cmdO(editor);
+  expect(opened).toBe(0);
+  expect(p.view()).toBe("memory");
 });

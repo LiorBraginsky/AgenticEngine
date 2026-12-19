@@ -6,6 +6,7 @@
  * DOM via createElement + textContent only.
  */
 import { loadEngineModels, removeEngineModel, requestEngineDownload, type EngineModelsResult, type SettingsApiDeps } from "./api.js";
+import { mountCatalogBrowser } from "./catalog-browser.js";
 import { h } from "./dom.js";
 import type { EngineModelEntry, EngineModelState, EngineModelsView } from "./types.js";
 
@@ -38,6 +39,15 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
   let error: string | null = null;
   let cancel: (() => void) | null = null;
   let destroyed = false;
+  let browsing = false;
+  /** Made once: a search typed in it survives the panel's redraws. */
+  const browser = mountCatalogBrowser({ api: deps.api, onAdded: (r) => take(r.view), ...(deps.onResize ? { onResize: deps.onResize } : {}) });
+  const browseButton = h("button", { className: "link", text: "Browse all models", attrs: { type: "button", "data-action": "browse-models" } });
+  browseButton.addEventListener("click", () => {
+    browsing = !browsing;
+    draw();
+    if (browsing) void browser.search("");
+  });
 
   const busy = (v: EngineModelsView): boolean => Object.values(v.states).some((s) => s.state === "queued" || s.state === "downloading");
 
@@ -72,7 +82,7 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
   }
 
   function row(m: EngineModelEntry, st: EngineModelState | undefined): HTMLElement {
-    const facts = `${gb(m.bytes)} · ${m.licence}`;
+    const facts = [gb(m.bytes), m.licence].filter((f) => f !== "").join(" · ");
     const status: (Node | null)[] = [];
     if (st?.state === "downloading") {
       const bar = h("progress", { attrs: { max: String(m.bytes) } });
@@ -109,10 +119,13 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
       return;
     }
     const v = view;
+    browseButton.textContent = browsing ? "Hide the catalogue" : "Browse all models";
     el.replaceChildren(...[
       h("p", { className: "hint", text: deps.intro ?? "Engine can also run a model itself. It downloads once and stays on this Mac." }),
       ...v.models.map((m) => row(m, v.states[m.id])),
       error !== null ? h("p", { className: "error", attrs: { "data-note": "engine-models" }, text: error }) : null,
+      browseButton,
+      browsing ? browser.el : null,
     ].filter((n): n is HTMLElement => n !== null));
     deps.onResize?.();
   }

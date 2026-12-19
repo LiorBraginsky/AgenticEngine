@@ -23,6 +23,7 @@ import { ConnectionManager } from "./ws/connection-manager.js";
 import type { AppPayload, ColorSwatch } from "@agentic/protocol";
 import { HideScheduler } from "./lifecycle/hide-scheduler.js";
 import { CLOSE_AFTER_REPLY_MS, closesWindow } from "./lifecycle/close-on-request.js";
+import { createHeldClose } from "./lifecycle/held-close.js";
 import { statusForEndReason } from "./lifecycle/session-end-reason.js";
 import { OFFLINE_TITLE, type StatusVariant } from "./widgets/status.js";
 /** How long the "Engine isn't running" card (with its Restart button) stays up. */
@@ -223,6 +224,7 @@ function markPaletteHidden(): void {
   hiddenAt = Date.now();
   cornerOrb.hide();
   palette.hidden(); // Memory's poll stops until the palette is shown again
+  closeScheduler.paletteHidden();
 }
 // The global hotkey hides the window from Rust (a toggle); it tells us so routing stays right.
 void listen("panel-hidden", () => {
@@ -534,14 +536,14 @@ let inFlight = false;
 // ---------------------------------------------------------------------------
 const hideScheduler = new HideScheduler();
 // A typed "close" (session_end closed_by_request): its own timer, so no other hide replaces it.
-const closeScheduler = new HideScheduler();
+// Held back while a Forget question is open in Memory; it happens once the question is gone.
+const closeScheduler = createHeldClose({ held: () => palette.asking() });
 /** Hides the palette and the answer card once the goodbye was readable. The conversation is kept, as with the palette's Escape. */
 function closeAfterReply(): void {
   const myToken = sessionToken;
   closeScheduler.scheduleHide(CLOSE_AFTER_REPLY_MS, () => {
     // A newer turn, or a voice session started meanwhile: leave the window alone.
-    // Nor under an open Forget question in Memory.
-    if (myToken !== sessionToken || voiceRef.current?.active === true || palette.asking()) return;
+    if (myToken !== sessionToken || voiceRef.current?.active === true) return;
     hidePanel().catch(() => {/* ignore */});
     // A proactive card that took the widget meanwhile is not this turn's answer: it stays.
     if (proactiveShown === undefined) hideWidgetWindow().catch(() => {/* ignore */});

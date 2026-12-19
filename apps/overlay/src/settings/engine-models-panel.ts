@@ -5,7 +5,7 @@
  * The element is kept across the card's redraws, so a running download's row survives them.
  * DOM via createElement + textContent only.
  */
-import { loadEngineModels, requestEngineDownload, type SettingsApiDeps } from "./api.js";
+import { loadEngineModels, removeEngineModel, requestEngineDownload, type EngineModelsResult, type SettingsApiDeps } from "./api.js";
 import { h } from "./dom.js";
 import type { EngineModelEntry, EngineModelState, EngineModelsView } from "./types.js";
 
@@ -14,6 +14,10 @@ export interface EngineModelsPanelDeps {
   /** A download finished: the caller lists the models again (the new one is there now). */
   onInstalled: () => void;
   onResize?: () => void;
+  /** Settings → Models: an installed model not in use can be removed, the one in use says so. */
+  manage?: boolean;
+  /** Text above the rows; absent: the onboarding sentence. */
+  intro?: string;
   /** Tests run the poll by hand; the app uses a timer. */
   schedule?: (run: () => void) => () => void;
 }
@@ -53,9 +57,12 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
     if (r.kind === "ok") take(r.view);
   }
 
-  async function download(id: string): Promise<void> {
+  const download = (id: string): Promise<void> => act(requestEngineDownload(deps.api, id));
+  const remove = (id: string): Promise<void> => act(removeEngineModel(deps.api, id));
+
+  async function act(pending: Promise<EngineModelsResult>): Promise<void> {
     error = null;
-    const r = await requestEngineDownload(deps.api, id);
+    const r = await pending;
     if (destroyed) return;
     if (r.kind === "ok") take(r.view);
     else {
@@ -74,7 +81,13 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
     } else if (st?.state === "queued") {
       status.push(h("span", { className: "hint", text: "Waiting for the other download…" }));
     } else if (st?.state === "installed") {
-      status.push(h("span", { className: "vm-ok", text: "✓ In Engine" }));
+      const inUse = view?.inUse.includes(m.file.replace(/\.gguf$/, "")) === true;
+      status.push(h("span", { className: "vm-ok", text: inUse && deps.manage === true ? "✓ In use" : "✓ In Engine" }));
+      if (deps.manage === true && !inUse) {
+        const b = h("button", { className: "secondary", text: "Remove", attrs: { type: "button", "data-action": "engine-remove", "data-model": m.id } });
+        b.addEventListener("click", () => void remove(m.id));
+        status.push(b);
+      }
     } else {
       if (st?.state === "failed") status.push(h("span", { className: "error", attrs: { "data-note": "failed" }, text: st.detail }));
       const b = h("button", { className: "secondary", text: st?.state === "failed" ? "Try again" : "Download", attrs: { type: "button", "data-action": "engine-download", "data-model": m.id } });
@@ -97,7 +110,7 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
     }
     const v = view;
     el.replaceChildren(...[
-      h("p", { className: "hint", text: "Engine can also run a model itself. It downloads once and stays on this Mac." }),
+      h("p", { className: "hint", text: deps.intro ?? "Engine can also run a model itself. It downloads once and stays on this Mac." }),
       ...v.models.map((m) => row(m, v.states[m.id])),
       error !== null ? h("p", { className: "error", attrs: { "data-note": "engine-models" }, text: error }) : null,
     ].filter((n): n is HTMLElement => n !== null));

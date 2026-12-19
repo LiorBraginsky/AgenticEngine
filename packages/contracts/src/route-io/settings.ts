@@ -238,5 +238,29 @@ export const EngineModelsReply = z.looseObject({
   states: z.looseObject({}),
 });
 
+/** POST /settings/engine-models/add: one GGUF repository of the catalogue. */
+export interface ModelCatalogAddRequest {
+  repo: string;
+  licence?: string;
+}
+
+/** One catalogue row: neutral facts, no recommendation. */
+export interface CatalogEntry {
+  repo: string;
+  publisher: string;
+  downloads: number;
+  likes: number;
+  licence: string;
+}
+
+export interface ModelCatalogQuery { q: string }
+
+/** GET /settings/model-catalog?q=: GGUF repositories from known publishers. */
+export interface ModelCatalogView {
+  results: CatalogEntry[];
+}
+
+export const ModelCatalogReply = z.looseObject({ results: z.array(z.unknown()) });
+
 /** The settings and speak-first client timeout. */
 export const SETTINGS_TIMEOUT_MS = 5000;

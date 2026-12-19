@@ -15,6 +15,8 @@ export interface LocalFound {
 }
 
 /** Same rule as MODEL_ID in apps/daemon/domains/models/config.ts (the overlay never imports daemon code). */
+/** The server Engine runs itself (the catalogue lists it only when the build has one). */
+export const ENGINE_LOCAL_SERVER = "engine";
 export const USABLE_MODEL_ID = /^[A-Za-z0-9._/:-]+$/;
 
 export async function fetchLocalModels(api: SettingsApiDeps, endpoint: string): Promise<LocalModels> {

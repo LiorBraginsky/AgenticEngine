@@ -13,7 +13,8 @@
  * under its own grid of choices (onboarding/model-step.ts): no title, no first screen, no Back;
  * the grid opens a choice with `open`. DOM via createElement + textContent only.
  */
-import { findLocalModels, localModelPicker, localProblem, USABLE_MODEL_ID, type LocalFound } from "./local-servers.js";
+import { mountEngineModelsPanel, type EngineModelsPanel } from "./engine-models-panel.js";
+import { ENGINE_LOCAL_SERVER, findLocalModels, localModelPicker, localProblem, USABLE_MODEL_ID, type LocalFound } from "./local-servers.js";
 import { loadSettings, storeKey, updateSettings, type SettingsApiDeps } from "./api.js";
 import { h } from "./dom.js";
 import { icon } from "../ui/ds.js";
@@ -182,11 +183,11 @@ function serverOf(choice: SetupChoice, view: SettingsView): Server | undefined {
 }
 
 /** Put the server into the settings. False: the name is taken by another address (nothing is overwritten). */
-function addServer(next: EngineSettings, server: Server | undefined): boolean {
+function addServer(next: EngineSettings, server: (Server & { tools?: boolean }) | undefined): boolean {
   if (server === undefined) return true;
   const has = next.endpoints[server.name];
   if (has !== undefined) return has.baseUrl === server.baseUrl;
-  next.endpoints[server.name] = { baseUrl: server.baseUrl, profile: server.profile as EngineSettings["endpoints"][string]["profile"] };
+  next.endpoints[server.name] = { baseUrl: server.baseUrl, profile: server.profile as EngineSettings["endpoints"][string]["profile"], ...(server.tools === true ? { tools: true } : {}) };
   return true;
 }
 
@@ -203,6 +204,8 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   /** Bumped by every new flow and by reset(): a reply from an older flow is dropped. */
   let run = 0;
   let busy = false;
+  /** Engine's own models: made once, kept across redraws so a running download survives them. */
+  let engineModels: EngineModelsPanel | null = null;
   const setView = (v: SettingsView): void => {
     view = v;
     deps.onView?.(v);
@@ -268,6 +271,8 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   async function checkLocal(): Promise<void> {
     const mine = ++run;
     go({ kind: "local-checking" });
+    engineModels ??= mountEngineModelsPanel({ api: deps.api, onInstalled: () => void checkLocal(), ...(deps.onRender ? { onResize: deps.onRender } : {}) });
+    engineModels.refresh();
     const found = await findLocalModels(deps.api, localServersOf(view));
     if (mine === run) go({ kind: "local", found });
   }
@@ -377,11 +382,15 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     ];
   }
 
-  function localScreen(found: LocalFound[]): Node[] {
+  function localScreen(all: LocalFound[]): Node[] {
     const back = backButton();
     const again = button("Check again", () => void checkLocal(), "secondary", { "data-action": "recheck" });
+    const panel = engineModels?.el ?? null;
     const retry = (text: string, extra: Node | null = null): Node[] =>
-      present([h("p", { className: "warn", attrs: { "data-note": "local" }, text }), extra, h("div", { className: "row" }, present([again, back]))]);
+      present([h("p", { className: "warn", attrs: { "data-note": "local" }, text }), extra, h("div", { className: "row" }, present([again, back])), panel]);
+    // Engine's own server without models is not a problem to report: its panel offers them.
+    const engineEmpty = all.some((f) => f.server.name === ENGINE_LOCAL_SERVER && !(f.result.reachable && f.result.models.length > 0));
+    const found = engineEmpty ? all.filter((f) => f.server.name !== ENGINE_LOCAL_SERVER) : all;
     const only = found.length === 1 ? found[0]?.result : undefined;
     if (only?.reachable === true && only.models.length === 0 && only.skipped > 0) return retry("Ollama's models have names Engine can't use. Pick a model in Advanced → Model per role.");
     const problem = localProblem(found, (r) =>
@@ -406,6 +415,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       h("p", { className: "hint", text: `${running.join(" and ")} ${running.length > 1 ? "are" : "is"} running. Pick a model; Engine uses it for everything.` }),
       select,
       h("div", { className: "row" }, present([button("Use this model", use, "", { "data-action": "use-local" }), back])),
+      ...present([panel]),
     ];
   }
 
@@ -566,6 +576,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     },
     destroy() {
       destroyed = true;
+      engineModels?.destroy();
       el.replaceChildren();
     },
   };

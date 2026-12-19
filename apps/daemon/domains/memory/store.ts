@@ -1,5 +1,5 @@
 import { type Database, openDb } from "@agentic/kernel";
-import { mkdirSync, appendFileSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, appendFileSync, readFileSync, openSync, ftruncateSync, writeSync, closeSync } from "node:fs";
 import { join } from "node:path";
 import { SCHEMA_DDL, REDACTION_MARKER } from "./schema.js";
 import { ensureMessageInputColumn } from "./action-records.js";
@@ -981,22 +981,20 @@ export class MemoryStore {
    */
   redactMirrorMessage(threadId: string, messageId: string | ReadonlySet<string>): void {
     const ids: ReadonlySet<unknown> = typeof messageId === "string" ? new Set([messageId]) : messageId;
-    const mirrorPath = join(this.threadsDir, `${threadId}.jsonl`);
-    if (!existsSync(mirrorPath)) return;
-    const lines = readFileSync(mirrorPath, "utf8").split("\n");
-    const rewritten = lines.map((line) => {
-      if (!line) return line; // preserve trailing newline's empty string
-      let parsed: Record<string, unknown>;
-      try {
-        parsed = JSON.parse(line) as Record<string, unknown>;
-      } catch {
-        return line; // unparseable line — leave intact
-      }
-      if (parsed["event"] === "message" && ids.has(parsed["id"])) return JSON.stringify({ ...parsed, content: REDACTION_MARKER });
-      if (parsed["event"] === "edit" && ids.has(parsed["target_message_id"])) return JSON.stringify({ ...parsed, replacement: REDACTION_MARKER });
-      return line;
-    });
-    if (rewritten.some((line, i) => line !== lines[i])) writeFileSync(mirrorPath, rewritten.join("\n")); // unchanged: not rewritten
+    let fd: number; // one open file for the read and the write: no window between a check and a use of the path
+    try { fd = openSync(join(this.threadsDir, `${threadId}.jsonl`), "r+"); } catch (e) { if ((e as { code?: unknown }).code === "ENOENT") return; throw e; }
+    try {
+      const lines = readFileSync(fd, "utf8").split("\n");
+      const rewritten = lines.map((line) => {
+        if (!line) return line; // preserve trailing newline's empty string
+        let parsed: Record<string, unknown>;
+        try { parsed = JSON.parse(line) as Record<string, unknown>; } catch { return line; } // unparseable line — leave intact
+        if (parsed["event"] === "message" && ids.has(parsed["id"])) return JSON.stringify({ ...parsed, content: REDACTION_MARKER });
+        if (parsed["event"] === "edit" && ids.has(parsed["target_message_id"])) return JSON.stringify({ ...parsed, replacement: REDACTION_MARKER });
+        return line;
+      });
+      if (rewritten.some((line, i) => line !== lines[i])) { ftruncateSync(fd, 0); writeSync(fd, rewritten.join("\n"), 0); } // unchanged: not rewritten
+    } finally { closeSync(fd); }
   }
 
   close(): void {

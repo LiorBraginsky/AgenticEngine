@@ -544,6 +544,10 @@ html, body {
   font: 400 var(--ds-text-body)/1 var(--ds-font);
 }
 .ob-flow .row { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); align-items: center; }
+.ob-flow .field { display: flex; flex-direction: column; gap: 3px; }
+.ob-flow .field-label { font: 500 var(--ds-text-small)/1.3 var(--ds-font); color: var(--ds-text-2); }
+.ob-flow .check { display: flex; align-items: center; gap: 6px; font: 400 var(--ds-text-body)/1.3 var(--ds-font); color: var(--ds-text); }
+.ob-flow .check input { height: auto; padding: 0; box-shadow: none; }
 .ob-flow button {
   height: var(--ds-ctl-h); margin: 0; padding: 0 10px; border: 0; border-radius: var(--ds-radius-ctl);
   background: var(--ds-accent); color: var(--ds-accent-fg); font: 500 var(--ds-text-body)/1 var(--ds-font); cursor: default;

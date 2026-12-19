@@ -16,6 +16,7 @@
 import { clientOf, loadSettings, storeKey, timeoutOf, updateSettings, type SettingsApiDeps } from "./api.js";
 import { h } from "./dom.js";
 import { icon } from "../ui/ds.js";
+import { CUSTOM_ENDPOINT, customServerForm, isLoopbackUrl, type CustomForm } from "./custom-server.js";
 import type { EngineSettings, ProviderEntry, SettingsView } from "./types.js";
 
 /**
@@ -23,6 +24,8 @@ import type { EngineSettings, ProviderEntry, SettingsView } from "./types.js";
  * Engine's catalogue (the two the card always shows, plus any other the catalogue lists).
  */
 export type SetupChoice = string;
+
+export { CUSTOM_ENDPOINT, TOOLS_WARNING } from "./custom-server.js";
 
 export interface SetupResult {
   choice: SetupChoice;
@@ -60,6 +63,7 @@ const OPTION_TEXT: Record<string, { name: string; note: string }> = {
   chatgpt: { name: "ChatGPT", note: "Your subscription" },
   anthropic: { name: "Claude", note: "API key" },
   openai: { name: "OpenAI", note: "API key" },
+  custom: { name: "Other…", note: "Any OpenAI-compatible server" },
 };
 
 /** The choices in the order shown; before the Engine's settings arrive nothing is in use and sign-in waits. */
@@ -73,7 +77,9 @@ export function setupOptions(view: SettingsView | null): SetupOption[] {
     return { choice, name: text?.name ?? choice, note: soon ? "Soon" : (text?.note ?? ""), disabled: soon, inUse: current === choice, ...(logo !== undefined ? { logo } : {}) };
   });
   const more = otherKeyProviders(view).map((p) => ({ choice: p.keyProvider, name: p.name ?? p.label, note: "API key", disabled: false, inUse: current === p.keyProvider, ...(p.logo !== undefined ? { logo: p.logo } : {}) }));
-  return [...fixed, ...more];
+  const other = OPTION_TEXT[CUSTOM_ENDPOINT];
+  const custom = { choice: CUSTOM_ENDPOINT, name: other?.name ?? CUSTOM_ENDPOINT, note: other?.note ?? "", disabled: false, inUse: current === CUSTOM_ENDPOINT };
+  return [...fixed, ...more, custom];
 }
 
 const FIXED_CHOICES = ["local", "chatgpt", "anthropic", "openai"] as const;
@@ -106,7 +112,7 @@ export const CHATGPT_SIGN_IN = "bun run --cwd apps/daemon chatgpt-sign-in";
 type LocalModels = { reachable: true; models: string[]; skipped: number } | { reachable: false; reason: string };
 
 /** Same rule as MODEL_ID in apps/daemon/domains/models/config.ts (the overlay never imports daemon code). */
-const USABLE_MODEL_ID = /^[A-Za-z0-9._/:-]+$/;
+export const USABLE_MODEL_ID = /^[A-Za-z0-9._/:-]+$/;
 
 /**
  * Which quick-setup choice the settings amount to, so its row can be checked; null when none
@@ -121,6 +127,7 @@ export function currentChoice(s: Pick<EngineSettings, "agent" | "models">, provi
   const vendor = brain.slice(0, brain.indexOf(":"));
   if (vendor === "openai-compat") {
     if (brain.endsWith(`@${LOCAL_ENDPOINT}`)) return "local";
+    if (brain.endsWith(`@${CUSTOM_ENDPOINT}`)) return CUSTOM_ENDPOINT;
     const server = brain.slice(brain.lastIndexOf("@") + 1);
     return providers.find((p) => p.connection === "api-key" && p.endpoint?.name === server)?.keyProvider ?? null;
   }
@@ -146,6 +153,7 @@ type Screen =
   | { kind: "local"; result: LocalModels }
   | { kind: "key"; vendor: string; error?: string; replace?: boolean }
   | { kind: "sign-in" }
+  | { kind: "custom"; form?: CustomForm; error?: string }
   | { kind: "working"; text: string }
   | { kind: "done"; result: SetupResult }
   | { kind: "error"; text: string };
@@ -174,10 +182,10 @@ async function fetchLocalModels(api: SettingsApiDeps): Promise<LocalModels> {
   return { reachable: false, reason: "engine" };
 }
 
-/** The roles a choice sets. Local: one model for all roles. Vendors: their first suggestion. */
+/** The roles a choice sets. Local and Other: the typed or picked model for all roles. Vendors: their first suggestion. */
 export function rolesFor(choice: SetupChoice, providers: readonly ProviderEntry[], localModel?: string): EngineSettings["models"] {
-  if (choice === "local") {
-    const ref = `openai-compat:${localModel ?? ""}@${LOCAL_ENDPOINT}`;
+  if (choice === "local" || choice === CUSTOM_ENDPOINT) {
+    const ref = `openai-compat:${localModel ?? ""}@${choice === "local" ? LOCAL_ENDPOINT : CUSTOM_ENDPOINT}`;
     return { brain: ref, fast: ref, memory: ref };
   }
   if (choice === "anthropic") return { brain: null, fast: null, memory: null }; // the engine's defaults are Claude
@@ -204,7 +212,7 @@ function addServer(next: EngineSettings, server: Server | undefined): boolean {
   return true;
 }
 
-const VENDOR_LABEL: Record<string, string> = { anthropic: "Claude (Anthropic)", openai: "OpenAI", chatgpt: "ChatGPT (your plan)" };
+const VENDOR_LABEL: Record<string, string> = { anthropic: "Claude (Anthropic)", openai: "OpenAI", chatgpt: "ChatGPT (your plan)", custom: "your server" };
 const KEY_HINT: Record<string, string> = {
   anthropic: "Create a key at console.anthropic.com → API keys. It is stored in your macOS Keychain, never in a file.",
   openai: "Create a key at platform.openai.com → API keys. It is stored in your macOS Keychain, never in a file.",
@@ -316,6 +324,40 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     await apply(vendor);
   }
 
+  /** "Other…": the server first, then its key (the Engine takes it only for a server it knows), then the roles. */
+  async function saveCustom(form: CustomForm, keyInput: HTMLInputElement): Promise<void> {
+    const key = keyInput.value.trim();
+    keyInput.value = ""; // the key never stays in the DOM
+    const again = (error: string): void => go({ kind: "custom", form, error });
+    if (form.baseUrl === "") return again("Type the server's address.");
+    if (!USABLE_MODEL_ID.test(form.model)) return again("Type the model's id as the server names it (letters, digits and . _ / : -).");
+    const hasKey = saved(`compat:${CUSTOM_ENDPOINT}`) && view?.settings.endpoints[CUSTOM_ENDPOINT]?.baseUrl === form.baseUrl;
+    if (key === "" && !hasKey && !isLoopbackUrl(form.baseUrl)) return again("A server outside this Mac needs a key.");
+    const mine = ++run;
+    busy = true;
+    try {
+      go({ kind: "working", text: "Saving the server…" });
+      const added = await updateSettings(deps.api, (latest) => {
+        const next: EngineSettings = structuredClone(latest.settings);
+        next.endpoints[CUSTOM_ENDPOINT] = { baseUrl: form.baseUrl, profile: "generic", tools: form.tools };
+        return JSON.stringify(next.endpoints) === JSON.stringify(latest.settings.endpoints) ? null : next;
+      });
+      if (mine !== run) return;
+      if (added.kind === "invalid") return again(added.issues.join("; "));
+      if (added.kind !== "ok" && added.kind !== "unchanged") return again("Engine unreachable — is it running?");
+      if (added.kind === "ok") setView(added.view);
+      if (key !== "") {
+        go({ kind: "working", text: "Storing the key in the Keychain…" });
+        const r = await storeKey(deps.api, `compat:${CUSTOM_ENDPOINT}`, key);
+        if (mine !== run) return;
+        if (r.kind !== "ok") return again(r.kind === "not-stored" ? r.detail : r.kind === "unauthorized" ? "The engine did not accept this app's token." : "Engine unreachable — is it running?");
+      }
+    } finally {
+      if (mine === run) busy = false;
+    }
+    await apply(CUSTOM_ENDPOINT, form.model);
+  }
+
   function chooseScreen(): Node[] {
     const signIn = view?.catalog.providers.find((p) => p.connection === "sign-in");
     const current = view ? currentChoice(view.settings, view.catalog.providers) : null;
@@ -350,6 +392,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
           () => go({ kind: "sign-in" }),
           !signIn || signIn.comingSoon === true,
         ),
+        opt(CUSTOM_ENDPOINT, "Another server", "Any OpenAI-compatible server, on this Mac or online.", () => go({ kind: "custom" })),
       ]),
     ];
   }
@@ -454,7 +497,8 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   }
 
   function doneScreen(r: SetupResult): Node[] {
-    const what = r.choice === "local" ? `On this Mac: ${r.brain?.replace(/^openai-compat:/, "").replace(/@.*$/, "") ?? ""}` : labelOf(r.choice);
+    const model = r.brain?.replace(/^openai-compat:/, "").replace(/@[^@]*$/, "") ?? "";
+    const what = r.choice === "local" ? `On this Mac: ${model}` : r.choice === CUSTOM_ENDPOINT ? `${model} on your server` : labelOf(r.choice);
     return [
       h("p", { className: "vm-ok", attrs: { "data-note": "done" }, text: `✓ Engine thinks with ${what}.` }),
       r.restartRequired
@@ -481,6 +525,10 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         break;
       case "sign-in":
         body = signInScreen();
+        break;
+      case "custom":
+        body = customServerForm({ view, form: screen.form, error: screen.error, keySaved: saved(`compat:${CUSTOM_ENDPOINT}`), onResize: deps.onRender }, (form, key) => void saveCustom(form, key), (submit) =>
+          h("div", { className: "row" }, present([button("Save and use", submit, "", { "data-action": "use-custom" }), backButton()])));
         break;
       case "working":
         body = [h("p", { className: "hint", text: screen.text })];
@@ -519,7 +567,10 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     open(choice) {
       if (busy || destroyed) return false;
       if (choice === "local") void checkLocal();
-      else if (choice === "chatgpt") {
+      else if (choice === CUSTOM_ENDPOINT) {
+        run++;
+        go({ kind: "custom" });
+      } else if (choice === "chatgpt") {
         if (setupOptions(view).find((o) => o.choice === "chatgpt")?.disabled !== false) return false;
         run++;
         go({ kind: "sign-in" });

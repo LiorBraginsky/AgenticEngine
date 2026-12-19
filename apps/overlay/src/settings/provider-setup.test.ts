@@ -532,3 +532,81 @@ test("Other: a saved server is shown filled in, and the row reads in use", async
   expect(host.querySelector<HTMLInputElement>('input[name="custom-tools"]')!.checked).toBe(true);
   expect(host.querySelector<HTMLElement>('[data-note="tools-warning"]')!.hidden).toBe(false);
 });
+
+// ── On this Mac: models other apps already have, through their own local servers ──
+
+const twoServers = (): SettingsView => {
+  const v = sampleView();
+  v.catalog.localServers = [
+    { name: "ollama", label: "Ollama", baseUrl: "http://127.0.0.1:11434/v1", profile: "ollama" },
+    { name: "lmstudio", label: "LM Studio", baseUrl: "http://127.0.0.1:1234/v1", profile: "generic" },
+  ];
+  return v;
+};
+
+/** The fake engine, with each local server's answer chosen by its name. */
+function perServer(view: SettingsView, answers: Record<string, unknown>) {
+  const e = fakeEngine({ view });
+  const base = e.api.fetchFn;
+  const api = {
+    ...e.api,
+    fetchFn: async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      if (u.pathname !== "/settings/local-models") return base(url, init);
+      e.reqs.push({ method: "GET", path: u.pathname + u.search, body: undefined, auth: null });
+      return json(200, answers[u.searchParams.get("endpoint") ?? ""] ?? { reachable: false, reason: "unknown_endpoint" });
+    },
+  };
+  return { ...e, api };
+}
+
+test("local: asks every server on this Mac; a model from LM Studio saves its server and points the roles at it", async () => {
+  const e = perServer(twoServers(), { ollama: { reachable: false, reason: "unreachable" }, lmstudio: { reachable: true, models: ["qwen-7b"] } });
+  const done = mount(e.api);
+  await flush();
+  await click('[data-choice="local"]');
+  expect(e.reqs.filter((r) => r.path.startsWith("/settings/local-models")).map((r) => r.path).sort()).toEqual([
+    "/settings/local-models?endpoint=lmstudio",
+    "/settings/local-models?endpoint=ollama",
+  ]);
+  expect(host.querySelector(".hint")?.textContent).toBe("LM Studio is running. Pick a model; Engine uses it for everything.");
+  expect(host.querySelector("optgroup")).toBeNull();
+  await click('[data-action="use-local"]');
+  const s = e.current().settings;
+  expect(s.endpoints["lmstudio"]).toEqual({ baseUrl: "http://127.0.0.1:1234/v1", profile: "generic" });
+  expect(s.endpoints["ollama"]).toEqual({ baseUrl: "http://127.0.0.1:11434/v1", profile: "ollama" });
+  expect(s.models.brain).toBe("openai-compat:qwen-7b@lmstudio");
+  expect(done.at(-1)).toMatchObject({ choice: "local", brain: "openai-compat:qwen-7b@lmstudio" });
+  expect(currentChoice(s, [], twoServers().catalog.localServers)).toBe("local");
+});
+
+test("local: models on two servers are grouped by server, and the pick keeps its server", async () => {
+  const e = perServer(twoServers(), { ollama: { reachable: true, models: ["gemma:4b"] }, lmstudio: { reachable: true, models: ["qwen-7b"] } });
+  mount(e.api);
+  await flush();
+  await click('[data-choice="local"]');
+  expect([...host.querySelectorAll("optgroup")].map((g) => g.getAttribute("label"))).toEqual(["Ollama", "LM Studio"]);
+  expect(host.querySelector(".hint")?.textContent).toBe("Ollama and LM Studio are running. Pick a model; Engine uses it for everything.");
+  const pick = host.querySelector<HTMLSelectElement>('[name="local-model"]')!;
+  pick.value = "qwen-7b";
+  await click('[data-action="use-local"]');
+  expect(e.current().settings.models.brain).toBe("openai-compat:qwen-7b@lmstudio");
+});
+
+test("local: when no app is running the card names every server it looked for", async () => {
+  const e = perServer(twoServers(), { ollama: { reachable: false, reason: "unreachable" }, lmstudio: { reachable: false, reason: "unreachable" } });
+  mount(e.api);
+  await flush();
+  await click('[data-choice="local"]');
+  expect(host.querySelector('[data-note="local"]')?.textContent).toBe("No model app is running on this Mac. Engine looked for Ollama or LM Studio: open one, then check again.");
+  expect(e.reqs.some((r) => r.method === "PUT")).toBe(false);
+});
+
+test("local: Ollama running with nothing pulled while LM Studio is off shows the pull command", async () => {
+  const e = perServer(twoServers(), { ollama: { reachable: true, models: [] }, lmstudio: { reachable: false, reason: "unreachable" } });
+  mount(e.api);
+  await flush();
+  await click('[data-choice="local"]');
+  expect(host.querySelector('[data-note="local"]')?.textContent).toBe("Ollama is running but has no models yet. In Terminal, run:");
+  expect(host.querySelector("code")?.textContent).toBe(LOCAL_SUGGESTED_PULL);
+});

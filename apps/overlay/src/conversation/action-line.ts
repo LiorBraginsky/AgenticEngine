@@ -1,7 +1,13 @@
 /**
- * The one quiet line under an Engine reply that says what Engine did with memory in that turn
- * ("Recalled 2 facts · Remembered 1 fact"), built from the actions the daemon recorded for the
- * reply (ConversationMessage.actions), never from the reply's words.
+ * The one quiet line under an Engine reply that says what Engine did in that turn
+ * ("Recalled 2 facts · Remembered 1 fact · Used Tracker ×3"), built from the actions the daemon
+ * recorded for the reply (ConversationMessage.actions), never from the reply's words.
+ *
+ * A connector or tool action shows its place and the app's summary: collapsed "Used <place> ×N"
+ * (a tool of one summary: that summary), "Could not use <place>" when it failed, "Waiting for
+ * approval: <place>" when it waits. Expanded, each record is its summary (×N); one with a link is
+ * a control that opens it through `openLink` only when the link is an http(s) URL; any other
+ * link is never a control.
  *
  * Collapsed: a button (aria-expanded) with the counts per kind. Expanded: a list below it, the
  * facts grouped under their verb, each by its text alone; a recalled or remembered fact can be a
@@ -17,6 +23,7 @@
  * textContent and createElement only: fact texts are the user's data, never parsed as markup.
  */
 import type { ConversationAction } from "@agentic/contracts";
+import { isHttpUrl } from "../connectors/connectors-api.js";
 
 export type FeedAction = ConversationAction;
 
@@ -25,31 +32,67 @@ export interface ActionLineDeps {
   undo?: (factId: string) => Promise<boolean>;
   /** Open the fact in Memory → Facts. Without it the fact texts are plain text. */
   openFact?: (factId: string) => void;
+  /** Open an http(s) link in the browser (the daemon's open-link route). Without it links are plain text. */
+  openLink?: (url: string) => void;
 }
 
-/** The groups of a line, in the order shown: a verb and the actions it covers. */
+/** The groups of a line, in the order shown: a verb, the actions it covers, and its collapsed words. */
 interface Group {
   verb: string;
   actions: FeedAction[];
+  /** The group's words in the collapsed line. */
+  label: string;
+  /** A connector or tool group: its items are place summaries, not facts. */
+  service?: true;
+}
+
+const isService = (a: FeedAction): boolean => a.kind === "connector" || a.kind === "tool";
+const countOf = (a: FeedAction): number => a.count ?? 1;
+const total = (list: readonly FeedAction[]): number => list.reduce((n, a) => n + countOf(a), 0);
+const times = (n: number): string => (n > 1 ? ` ×${n}` : "");
+const facts = (n: number): string => `${n} ${n === 1 ? "fact" : "facts"}`;
+
+/** Connector and tool actions of one state, grouped by kind and place in the order first seen. */
+function serviceGroups(actions: readonly FeedAction[], state: "done" | "waiting" | "failed"): Group[] {
+  const byPlace = new Map<string, FeedAction[]>();
+  for (const a of actions) {
+    const st = a.failed === true ? "failed" : a.waiting === true ? "waiting" : "done";
+    if (!isService(a) || st !== state) continue;
+    const key = `${a.kind}\u0000${a.place ?? ""}`;
+    byPlace.set(key, [...(byPlace.get(key) ?? []), a]);
+  }
+  return [...byPlace.values()].map((list) => {
+    const place = list[0]!.place ?? "a tool";
+    const n = total(list);
+    const one = new Set(list.map((a) => a.summary)).size === 1 ? list[0]!.summary : undefined;
+    const label =
+      state === "failed" ? `Could not use ${place}${times(n)}`
+      : state === "waiting" ? `Waiting for approval: ${place}${times(n)}`
+      : list[0]!.kind === "tool" && one !== undefined ? `${one}${times(n)}`
+      : `Used ${place}${times(n)}`;
+    return { verb: label, actions: list, label, service: true as const };
+  });
 }
 
 function groups(actions: readonly FeedAction[]): Group[] {
   const of = (kind: FeedAction["kind"], failed: boolean): FeedAction[] =>
-    actions.filter((a) => (failed ? a.failed === true && (kind === "forgot" ? a.kind === "forgot" : a.kind !== "forgot") : a.failed !== true && a.kind === kind));
+    actions.filter((a) => !isService(a) && (failed ? a.failed === true && (kind === "forgot" ? a.kind === "forgot" : a.kind !== "forgot") : a.failed !== true && a.kind === kind));
+  const memory = (verb: string, list: FeedAction[]): Group => ({ verb, actions: list, label: `${verb} ${facts(total(list))}` });
   return [
-    { verb: "Recalled", actions: of("recalled", false) },
-    { verb: "Remembered", actions: of("remembered", false) },
-    { verb: "Forgot", actions: of("forgot", false) },
-    { verb: "Could not remember", actions: of("remembered", true) },
-    { verb: "Could not forget", actions: of("forgot", true) },
+    memory("Recalled", of("recalled", false)),
+    memory("Remembered", of("remembered", false)),
+    memory("Forgot", of("forgot", false)),
+    ...serviceGroups(actions, "done"),
+    ...serviceGroups(actions, "waiting"),
+    memory("Could not remember", of("remembered", true)),
+    memory("Could not forget", of("forgot", true)),
+    ...serviceGroups(actions, "failed"),
   ].filter((g) => g.actions.length > 0);
 }
 
-const facts = (n: number): string => `${n} ${n === 1 ? "fact" : "facts"}`;
-
-/** "Recalled 2 facts · Remembered 1 fact · Forgot 1 fact": verb and count, same kinds collapsed. */
+/** "Recalled 2 facts · Remembered 1 fact · Used Tracker ×3": verb and count, same kinds collapsed. */
 export function actionSummary(actions: readonly FeedAction[]): string {
-  return groups(actions).map((g) => `${g.verb} ${facts(g.actions.length)}`).join(" · ");
+  return groups(actions).map((g) => g.label).join(" · ");
 }
 
 type UndoState = "busy" | "undone" | "error";
@@ -148,6 +191,31 @@ export function createActionLines(deps: ActionLineDeps, redraw: (key: string, fo
     return li;
   }
 
+  /** One connector or tool record: its summary (×N); a control that opens its link only when that is http(s). */
+  function serviceItem(a: FeedAction): HTMLLIElement {
+    const li = document.createElement("li");
+    li.className = `feed-act feed-act-${a.kind}${a.failed === true ? " feed-act-failed" : ""}${a.waiting === true ? " feed-act-waiting" : ""}`;
+    const text = `${a.summary ?? "Used a tool"}${times(countOf(a))}`;
+    const link = a.link !== undefined && isHttpUrl(a.link) ? a.link : undefined;
+    if (link !== undefined && deps.openLink !== undefined) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "feed-act-link";
+      b.tabIndex = -1;
+      b.textContent = text;
+      b.title = "Open in the browser";
+      const openLink = deps.openLink;
+      b.addEventListener("click", () => openLink(link));
+      li.appendChild(b);
+    } else {
+      const span = document.createElement("span");
+      span.className = "feed-act-text";
+      span.textContent = text;
+      li.appendChild(span);
+    }
+    return li;
+  }
+
   /**
    * One group under its verb: the fact texts listed bare under a small heading; the facts with
    * no text (gone, or never shown) counted in one more item. A group with no text at all is
@@ -159,8 +227,16 @@ export function createActionLines(deps: ActionLineDeps, redraw: (key: string, fo
     const head = document.createElement("span");
     head.className = "feed-acts-head";
     li.appendChild(head);
+    if (g.service === true) {
+      head.textContent = g.label;
+      const list = document.createElement("ul");
+      list.className = "feed-acts-items";
+      for (const a of g.actions) list.appendChild(serviceItem(a));
+      li.appendChild(list);
+      return li;
+    }
     const named = g.actions.filter((a) => a.text !== undefined);
-    const unnamed = g.actions.length - named.length;
+    const unnamed = total(g.actions) - total(named);
     if (named.length === 0) {
       head.textContent = `${g.verb} ${facts(unnamed)}`;
       return li;
@@ -179,8 +255,8 @@ export function createActionLines(deps: ActionLineDeps, redraw: (key: string, fo
     drawnIds.set(key, new Set(actions.flatMap((a) => (a.kind === "remembered" && a.fact_id !== undefined ? [a.fact_id] : []))));
     const box = document.createElement("div");
     box.className = "feed-acts";
-    // Nothing to open when no fact is named: the line is its words alone, not a control.
-    if (actions.every((a) => a.text === undefined)) {
+    // Nothing to open when no fact is named and no service is listed: the line is its words alone, not a control.
+    if (actions.every((a) => a.text === undefined && !isService(a))) {
       const plain = document.createElement("span");
       plain.className = "feed-acts-plain";
       plain.textContent = actionSummary(actions);
@@ -203,7 +279,7 @@ export function createActionLines(deps: ActionLineDeps, redraw: (key: string, fo
       const list = document.createElement("ul");
       list.className = "feed-acts-list";
       list.id = `feed-acts-${++seq}`;
-      list.setAttribute("aria-label", "What Engine did with memory");
+      list.setAttribute("aria-label", "What Engine did");
       toggle.setAttribute("aria-controls", list.id);
       for (const g of groups(actions)) list.appendChild(group(key, g));
       box.appendChild(list);

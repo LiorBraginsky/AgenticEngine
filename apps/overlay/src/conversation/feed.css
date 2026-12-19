@@ -96,7 +96,7 @@
   font: 400 var(--ds-text-caption)/1.35 var(--ds-font);
   overflow-wrap: anywhere;
 }
-.feed-act-fact, .feed-act-undo {
+.feed-act-fact, .feed-act-link, .feed-act-undo {
   padding: 0 var(--ds-space-1);
   border: 0;
   border-radius: var(--ds-radius-ctl);
@@ -107,5 +107,8 @@
 }
 .feed-act-fact { margin-left: calc(-1 * var(--ds-space-1)); color: var(--ds-text); }
 .feed-act-undo { color: var(--ds-accent); font-weight: 500; }
-.feed-act-fact:hover, .feed-act-undo:hover { background: var(--ds-sel); }
+.feed-act-link { margin-left: calc(-1 * var(--ds-space-1)); color: var(--ds-text); text-decoration: underline; text-underline-offset: 2px; }
+.feed-act-fact:hover, .feed-act-link:hover, .feed-act-undo:hover { background: var(--ds-sel); }
+/* A spoken user message: a quiet mic glyph before its time. */
+.feed-spoken { display: inline-flex; vertical-align: -1px; margin-right: 3px; color: var(--ds-text-3); }
 .feed-act-error { color: var(--ds-text-2); }

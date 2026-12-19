@@ -3,9 +3,9 @@ import { createRouter, LOOPBACK_HOST, serve, TokenStore, Upgrade } from "@agenti
 import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort } from "../domains/providers/index.js";
 import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, currentConversationId, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, startActionRecordRetention, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
-import { BrainToolDetector, createRoleModelClient, type ModelClient, roleTarget } from "../domains/models/index.js";
+import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelServer, roleTarget } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer } from "../domains/connectors/index.js";
-import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, relayerSettings, resolveTts, SettingsStore, settingsRoutes, uvDownloader, VoiceModelLibrary } from "../domains/settings/index.js";
+import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, relayerSettings, resolveTts, SettingsStore, settingsRoutes, uvDownloader, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
 import { EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
@@ -62,6 +62,8 @@ export interface DaemonOptions {
   openLink?: OpenLinkFn;
   /** Voice model library seam for tests; production reads the HF cache and downloads with uv on macOS. */
   voiceModels?: VoiceModelLibrary;
+  /** Engine's own model server; production runs the program the app bundles (AGENTIC_MODEL_SERVER). */
+  modelServer?: ModelServer;
   /** Test seam: the brain's model. The daemon builds the brain over it with all its tool planes
    *  (memory, connectors, engine tools), unlike an injected `provider`. */
   brainModel?: ModelClient;
@@ -264,8 +266,14 @@ export function startDaemon(
       ...(process.platform === "darwin" ? { downloader: uvDownloader(Bun.env) } : {}),
       log: (l) => console.log(l),
     });
+  // Engine's own local models: a server over <dataDir>/models/engine, started when it has a model.
+  const modelServer =
+    opts.modelServer ?? new ModelServer({ program: Bun.env["AGENTIC_MODEL_SERVER"] || undefined, modelsDir: `${dataDir}/models/engine`, log: (l) => console.log(l) });
+  modelServer.ensure();
+  const engineModels = new EngineModelLibrary({ server: modelServer, modelsDir: `${dataDir}/models/engine`, log: (l) => console.log(l) });
   const settingsDeps = {
     settings: settingsStore,
+    engineModels,
     // "Who answers" on the Model screen: what runs now and the last turns (no content).
     whoAnswers: () => ({ agent: activeProvider.id, brain: providerModel.get(activeProvider) ?? null }),
     recentTurns: () => trace.recent(),
@@ -426,6 +434,7 @@ export function startDaemon(
     external?.stop();
     speakFirst.stop(); // proactivity-speak-first: no speech timer outlives the daemon
     voiceHub.stop(); // voice-in-app-v1: close voice sessions, kill the worker
+    modelServer.stop(); // Engine's own model server never outlives the daemon it belongs to
     replyTap.clear();
     // Phase 3a D2: kill every connector child / close every MCP session with the daemon.
     await Promise.all([connectorManager.closeAll(), rawStop(closeActiveConnections)]);

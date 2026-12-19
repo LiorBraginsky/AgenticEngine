@@ -4,7 +4,7 @@
  */
 import type { TurnEntry, TurnsView } from "@agentic/contracts";
 import { createDaemonClient, type DaemonClient, type Sent } from "@agentic/daemon-client";
-import type { EngineSettings, SettingsView, VoiceModelsView } from "./types.js";
+import type { CatalogEntry, EngineModelsView, EngineSettings, SettingsView, VoiceModelsView } from "./types.js";
 
 export type { TurnEntry, TurnsView } from "@agentic/contracts";
 
@@ -195,6 +195,80 @@ export async function requestVoiceDownload(deps: SettingsApiDeps, model: string)
 /** POST /settings/voice-models/remove: delete one unused model from this Mac; the reply carries the new states. */
 export async function removeVoiceModel(deps: SettingsApiDeps, model: string): Promise<VoiceModelsResult> {
   return toVoiceModels(reached(await clientOf(deps).send("settings.voice-models-remove", { body: { model } }, timeoutOf(deps))));
+}
+
+export type EngineModelsResult =
+  | { kind: "ok"; view: EngineModelsView }
+  | { kind: "unauthorized" }
+  | { kind: "unreachable" }
+  | { kind: "refused"; detail: string };
+
+function isEngineModelsView(x: unknown): x is EngineModelsView {
+  if (typeof x !== "object" || x === null) return false;
+  const o = x as Record<string, unknown>;
+  return typeof o["canDownload"] === "boolean" && Array.isArray(o["inUse"]) && typeof o["server"] === "string" && Array.isArray(o["models"]) && typeof o["states"] === "object" && o["states"] !== null;
+}
+
+async function toEngineModels(res: Response | null): Promise<EngineModelsResult> {
+  const r = await readLibraryReply(res);
+  if (r.kind !== "body") return r;
+  return isEngineModelsView(r.body) ? { kind: "ok", view: r.body } : { kind: "unreachable" };
+}
+
+/** The shared reading of a library reply: refused with its detail, or the body to check. */
+async function readLibraryReply(res: Response | null): Promise<{ kind: "body"; body: unknown } | { kind: "unauthorized" } | { kind: "unreachable" } | { kind: "refused"; detail: string }> {
+  if (res === null) return { kind: "unreachable" };
+  if (res.status === 401) return { kind: "unauthorized" };
+  if (res.status === 400 || res.status === 409) {
+    try {
+      const body = (await res.json()) as { detail?: unknown };
+      return { kind: "refused", detail: typeof body.detail === "string" ? body.detail : "refused" };
+    } catch {
+      return { kind: "refused", detail: "refused" };
+    }
+  }
+  if (!res.ok) return { kind: "unreachable" };
+  try {
+    return { kind: "body", body: (await res.json()) as unknown };
+  } catch {
+    return { kind: "unreachable" };
+  }
+}
+
+/** GET /settings/engine-models: the models Engine runs itself and where each download stands. */
+export async function loadEngineModels(deps: SettingsApiDeps): Promise<EngineModelsResult> {
+  return toEngineModels(reached(await clientOf(deps).send("settings.engine-models", undefined, timeoutOf(deps))));
+}
+
+/** POST /settings/engine-models/download: queue one; the reply carries the new states. */
+export async function requestEngineDownload(deps: SettingsApiDeps, model: string): Promise<EngineModelsResult> {
+  return toEngineModels(reached(await clientOf(deps).send("settings.engine-models-download", { body: { model } }, timeoutOf(deps))));
+}
+
+/** POST /settings/engine-models/remove: delete one unused model; the reply carries the new states. */
+export async function removeEngineModel(deps: SettingsApiDeps, model: string): Promise<EngineModelsResult> {
+  return toEngineModels(reached(await clientOf(deps).send("settings.engine-models-remove", { body: { model } }, timeoutOf(deps))));
+}
+
+/** POST /settings/engine-models/add: one catalogue repository; the reply carries the new states. */
+export async function addCatalogModel(deps: SettingsApiDeps, repo: string, licence: string): Promise<EngineModelsResult> {
+  return toEngineModels(reached(await clientOf(deps).send("settings.engine-models-add", { body: { repo, licence } }, { timeoutMs: 15_000 })));
+}
+
+export type CatalogResult = { kind: "ok"; results: CatalogEntry[] } | { kind: "unreachable" };
+
+const isCatalogEntry = (x: unknown): x is CatalogEntry => {
+  if (typeof x !== "object" || x === null) return false;
+  const o = x as Record<string, unknown>;
+  return typeof o["repo"] === "string" && typeof o["publisher"] === "string" && typeof o["downloads"] === "number" && typeof o["licence"] === "string";
+};
+
+/** GET /settings/model-catalog?q=: catalogue rows; malformed rows are dropped. */
+export async function searchCatalog(deps: SettingsApiDeps, q: string): Promise<CatalogResult> {
+  const r = await readLibraryReply(reached(await clientOf(deps).send("settings.model-catalog", { query: { q } }, { timeoutMs: 15_000 })));
+  if (r.kind !== "body" || typeof r.body !== "object" || r.body === null) return { kind: "unreachable" };
+  const rows = (r.body as { results?: unknown }).results;
+  return Array.isArray(rows) ? { kind: "ok", results: rows.filter(isCatalogEntry) } : { kind: "unreachable" };
 }
 
 export type TurnsResult = { kind: "ok"; view: TurnsView } | { kind: "unauthorized" } | { kind: "unreachable" };

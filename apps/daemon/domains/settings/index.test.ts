@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { doorMismatches, doorSelfImports, exportNames } from "../../../../packages/e2e/src/arch/door-check.js";
 import * as catalog from "./catalog.js";
+import * as engineModels from "./engine-models.js";
 import * as envLayer from "./env-layer.js";
 import * as httpRoutes from "./http-routes.js";
 import * as door from "./index.js";
@@ -17,6 +18,7 @@ const DOOR = relative(ROOT, join(import.meta.dir, "index.ts"));
 describe("settings door", () => {
   test("exports exactly these run-time names", () => {
     expect(exportNames(door)).toEqual([
+      "EngineModelLibrary",
       "SettingsStore",
       "VOICE_HELPERS",
       "VOICE_MODELS",
@@ -38,6 +40,7 @@ describe("settings door", () => {
   test("every export is the source module's own value", () => {
     const sources = [
       catalog,
+      engineModels,
       envLayer,
       httpRoutes,
       schema,

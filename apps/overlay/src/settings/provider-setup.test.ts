@@ -55,13 +55,13 @@ const click = async (sel: string) => {
   await flush();
 };
 
-test("first screen offers local, Claude, OpenAI; ChatGPT sign-in is disabled while the engine marks it coming soon", async () => {
+test("first screen offers local, Claude, OpenAI, another server; ChatGPT sign-in is disabled while the engine marks it coming soon", async () => {
   const e = fakeEngine();
   mount(e.api);
   await flush();
   const choices = [...host.querySelectorAll<HTMLButtonElement>("[data-choice]")];
-  expect(choices.map((c) => c.dataset["choice"])).toEqual(["local", "anthropic", "openai", "sign-in"]);
-  expect(choices.map((c) => c.disabled)).toEqual([false, false, false, true]);
+  expect(choices.map((c) => c.dataset["choice"])).toEqual(["local", "anthropic", "openai", "sign-in", "custom"]);
+  expect(choices.map((c) => c.disabled)).toEqual([false, false, false, true, false]);
 });
 
 test("ChatGPT sign-in, when the engine offers it: shows the Terminal command, then points the roles at chatgpt", async () => {
@@ -358,7 +358,7 @@ test("a key provider the catalogue lists beyond the fixed two gets its own row, 
   const e = fakeEngine({ view: withExtraKeyProvider() });
   const done = mount(e.api);
   await flush();
-  expect([...host.querySelectorAll<HTMLButtonElement>("[data-choice]")].map((c) => c.dataset["choice"])).toEqual(["local", "anthropic", "openai", "google", "sign-in"]);
+  expect([...host.querySelectorAll<HTMLButtonElement>("[data-choice]")].map((c) => c.dataset["choice"])).toEqual(["local", "anthropic", "openai", "google", "sign-in", "custom"]);
   expect(host.querySelector('[data-choice="google"] .qs-choice-title')?.textContent).toBe("Gemini (API key)");
   await click('[data-choice="google"]');
   expect(host.querySelector(".hint")?.textContent).toBe("Create a key at keys.example → API keys. It is stored in your macOS Keychain, never in a file.");
@@ -424,4 +424,313 @@ test("a server name already taken by another address is never overwritten, and n
   await click('[data-action="save-key"]');
   expect(e.reqs.some((r) => r.method === "PUT" || r.path === "/settings/key")).toBe(false);
   expect(host.querySelector(".error")?.textContent).toContain("already have a server with this name");
+});
+
+// ── "Other…": any OpenAI-compatible server by address, model and key ──
+
+const typeInto = (name: string, value: string): void => {
+  const i = host.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+  if (!i) throw new Error(`no input ${name}`);
+  i.value = value;
+};
+
+test("Other: a server online with a key and tools on; the warning shows only while tools are on; server, then key, then roles", async () => {
+  const e = fakeEngine();
+  const done = mount(e.api);
+  await flush();
+  await click('[data-choice="custom"]');
+  const tools = host.querySelector<HTMLInputElement>('input[name="custom-tools"]')!;
+  const warning = host.querySelector<HTMLElement>('[data-note="tools-warning"]')!;
+  expect(tools.checked).toBe(false);
+  expect(warning.hidden).toBe(true);
+  tools.checked = true;
+  tools.dispatchEvent(new window.Event("change"));
+  expect(warning.hidden).toBe(false);
+  expect(warning.textContent).toContain("Memory it asks for and connector results are sent to this server");
+  typeInto("custom-url", "https://llm.example.net/v1");
+  typeInto("custom-model", "big-model-7b");
+  typeInto("custom-key", "sk-other-1");
+  await click('[data-action="use-custom"]');
+  await flush();
+  const writes = e.reqs.filter((r) => r.method !== "GET");
+  expect(writes.map((r) => `${r.method} ${r.path}`)).toEqual(["PUT /settings", "POST /settings/key", "PUT /settings"]);
+  expect((writes[0]!.body as EngineSettings).endpoints["custom"]).toEqual({ baseUrl: "https://llm.example.net/v1", profile: "generic", tools: true });
+  expect(writes[1]!.body).toEqual({ provider: "compat:custom", value: "sk-other-1" });
+  const ref = "openai-compat:big-model-7b@custom";
+  expect((writes[2]!.body as EngineSettings).models).toEqual({ brain: ref, fast: ref, memory: ref });
+  expect((writes[2]!.body as EngineSettings).agent).toBe("llm");
+  expect(done.at(-1)).toMatchObject({ choice: "custom", brain: ref });
+  expect(host.querySelector('[data-note="done"]')?.textContent).toBe("✓ Engine thinks with big-model-7b on your server.");
+  expect(currentChoice(e.current().settings)).toBe("custom");
+});
+
+test("Other: a server outside this Mac without a key is refused before anything is written; the typed fields stay", async () => {
+  const e = fakeEngine();
+  mount(e.api);
+  await flush();
+  await click('[data-choice="custom"]');
+  typeInto("custom-url", "https://llm.example.net/v1");
+  typeInto("custom-model", "big-model-7b");
+  await click('[data-action="use-custom"]');
+  expect(e.reqs.filter((r) => r.method !== "GET")).toEqual([]);
+  expect(host.querySelector('[data-note="custom"]')?.textContent).toBe("A server outside this Mac needs a key.");
+  expect(host.querySelector<HTMLInputElement>('input[name="custom-url"]')!.value).toBe("https://llm.example.net/v1");
+  expect(host.querySelector<HTMLInputElement>('input[name="custom-model"]')!.value).toBe("big-model-7b");
+});
+
+test("Other: a server on this Mac needs no key, and tools stay off unless ticked", async () => {
+  const e = fakeEngine();
+  mount(e.api);
+  await flush();
+  await click('[data-choice="custom"]');
+  typeInto("custom-url", "http://127.0.0.1:1234/v1");
+  typeInto("custom-model", "qwen3-8b");
+  await click('[data-action="use-custom"]');
+  expect(e.reqs.some((r) => r.path === "/settings/key")).toBe(false);
+  expect(e.current().settings.endpoints["custom"]).toEqual({ baseUrl: "http://127.0.0.1:1234/v1", profile: "generic", tools: false });
+  expect(e.current().settings.models.brain).toBe("openai-compat:qwen3-8b@custom");
+});
+
+test("Other: a model id the Engine cannot use is refused with a hint", async () => {
+  const e = fakeEngine();
+  mount(e.api);
+  await flush();
+  await click('[data-choice="custom"]');
+  typeInto("custom-url", "http://127.0.0.1:1234/v1");
+  typeInto("custom-model", "bad model");
+  await click('[data-action="use-custom"]');
+  expect(e.reqs.filter((r) => r.method !== "GET")).toEqual([]);
+  expect(host.querySelector('[data-note="custom"]')?.textContent).toContain("model's id");
+});
+
+test("Other: an address the Engine refuses shows its reason and stores no key", async () => {
+  const e = fakeEngine({ putStatus: 400 });
+  mount(e.api);
+  await flush();
+  await click('[data-choice="custom"]');
+  typeInto("custom-url", "http://llm.example.net/v1");
+  typeInto("custom-model", "m");
+  typeInto("custom-key", "sk-x");
+  await click('[data-action="use-custom"]');
+  expect(e.reqs.some((r) => r.path === "/settings/key")).toBe(false);
+  expect(host.querySelector('[data-note="custom"]')?.textContent).toBe("models.brain: bad");
+  expect(host.querySelector<HTMLInputElement>('input[name="custom-key"]')!.value).toBe("");
+});
+
+test("Other: a saved server is shown filled in, and the row reads in use", async () => {
+  const start = sampleView();
+  start.settings.endpoints["custom"] = { baseUrl: "https://llm.example.net/v1", profile: "generic", tools: true };
+  start.settings.agent = "llm";
+  start.settings.models = { brain: "openai-compat:m-2@custom", fast: null, memory: null };
+  const e = fakeEngine({ view: start });
+  mount(e.api);
+  await flush();
+  expect(host.querySelector('[data-choice="custom"]')?.getAttribute("aria-current")).toBe("true");
+  await click('[data-choice="custom"]');
+  expect(host.querySelector<HTMLInputElement>('input[name="custom-url"]')!.value).toBe("https://llm.example.net/v1");
+  expect(host.querySelector<HTMLInputElement>('input[name="custom-model"]')!.value).toBe("m-2");
+  expect(host.querySelector<HTMLInputElement>('input[name="custom-tools"]')!.checked).toBe(true);
+  expect(host.querySelector<HTMLElement>('[data-note="tools-warning"]')!.hidden).toBe(false);
+});
+
+// ── On this Mac: models other apps already have, through their own local servers ──
+
+const twoServers = (): SettingsView => {
+  const v = sampleView();
+  v.catalog.localServers = [
+    { name: "ollama", label: "Ollama", baseUrl: "http://127.0.0.1:11434/v1", profile: "ollama" },
+    { name: "lmstudio", label: "LM Studio", baseUrl: "http://127.0.0.1:1234/v1", profile: "generic" },
+  ];
+  return v;
+};
+
+/** The fake engine, with each local server's answer chosen by its name. */
+function perServer(view: SettingsView, answers: Record<string, unknown>) {
+  const e = fakeEngine({ view });
+  const base = e.api.fetchFn;
+  const api = {
+    ...e.api,
+    fetchFn: async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      if (u.pathname !== "/settings/local-models") return base(url, init);
+      e.reqs.push({ method: "GET", path: u.pathname + u.search, body: undefined, auth: null });
+      return json(200, answers[u.searchParams.get("endpoint") ?? ""] ?? { reachable: false, reason: "unknown_endpoint" });
+    },
+  };
+  return { ...e, api };
+}
+
+test("local: asks every server on this Mac; a model from LM Studio saves its server and points the roles at it", async () => {
+  const e = perServer(twoServers(), { ollama: { reachable: false, reason: "unreachable" }, lmstudio: { reachable: true, models: ["qwen-7b"] } });
+  const done = mount(e.api);
+  await flush();
+  await click('[data-choice="local"]');
+  expect(e.reqs.filter((r) => r.path.startsWith("/settings/local-models")).map((r) => r.path).sort()).toEqual([
+    "/settings/local-models?endpoint=lmstudio",
+    "/settings/local-models?endpoint=ollama",
+  ]);
+  expect(host.querySelector(".hint")?.textContent).toBe("LM Studio is running. Pick a model; Engine uses it for everything.");
+  expect(host.querySelector("optgroup")).toBeNull();
+  await click('[data-action="use-local"]');
+  const s = e.current().settings;
+  expect(s.endpoints["lmstudio"]).toEqual({ baseUrl: "http://127.0.0.1:1234/v1", profile: "generic" });
+  expect(s.endpoints["ollama"]).toEqual({ baseUrl: "http://127.0.0.1:11434/v1", profile: "ollama" });
+  expect(s.models.brain).toBe("openai-compat:qwen-7b@lmstudio");
+  expect(done.at(-1)).toMatchObject({ choice: "local", brain: "openai-compat:qwen-7b@lmstudio" });
+  expect(currentChoice(s, [], twoServers().catalog.localServers)).toBe("local");
+});
+
+test("local: models on two servers are grouped by server, and the pick keeps its server", async () => {
+  const e = perServer(twoServers(), { ollama: { reachable: true, models: ["gemma:4b"] }, lmstudio: { reachable: true, models: ["qwen-7b"] } });
+  mount(e.api);
+  await flush();
+  await click('[data-choice="local"]');
+  expect([...host.querySelectorAll("optgroup")].map((g) => g.getAttribute("label"))).toEqual(["Ollama", "LM Studio"]);
+  expect(host.querySelector(".hint")?.textContent).toBe("Ollama and LM Studio are running. Pick a model; Engine uses it for everything.");
+  const pick = host.querySelector<HTMLSelectElement>('[name="local-model"]')!;
+  pick.value = "qwen-7b";
+  await click('[data-action="use-local"]');
+  expect(e.current().settings.models.brain).toBe("openai-compat:qwen-7b@lmstudio");
+});
+
+test("local: when no app is running the card names every server it looked for", async () => {
+  const e = perServer(twoServers(), { ollama: { reachable: false, reason: "unreachable" }, lmstudio: { reachable: false, reason: "unreachable" } });
+  mount(e.api);
+  await flush();
+  await click('[data-choice="local"]');
+  expect(host.querySelector('[data-note="local"]')?.textContent).toBe("No model app is running on this Mac. Engine looked for Ollama or LM Studio: open one, then check again.");
+  expect(e.reqs.some((r) => r.method === "PUT")).toBe(false);
+});
+
+test("local: Ollama running with nothing pulled while LM Studio is off shows the pull command", async () => {
+  const e = perServer(twoServers(), { ollama: { reachable: true, models: [] }, lmstudio: { reachable: false, reason: "unreachable" } });
+  mount(e.api);
+  await flush();
+  await click('[data-choice="local"]');
+  expect(host.querySelector('[data-note="local"]')?.textContent).toBe("Ollama is running but has no models yet. In Terminal, run:");
+  expect(host.querySelector("code")?.textContent).toBe(LOCAL_SUGGESTED_PULL);
+});
+
+// ── On this Mac: models Engine runs itself ──
+
+const withEngine = (): SettingsView => {
+  const v = twoServers();
+  v.catalog.localServers = [{ name: "engine", label: "Engine", baseUrl: "http://127.0.0.1:47781/v1", profile: "generic", tools: true }, ...(v.catalog.localServers ?? [])];
+  return v;
+};
+
+/** perServer, plus Engine's own model list. */
+function withEngineModels(answers: Record<string, unknown>) {
+  const e = perServer(withEngine(), answers);
+  const base = e.api.fetchFn;
+  const engineModels = {
+    canDownload: true,
+    inUse: [],
+    server: "engine",
+    models: [{ id: "small", name: "Small model", file: "small.gguf", url: "https://example.test/small.gguf", bytes: 4e9, sha256: "0".repeat(64), licence: "Apache-2.0", licenceUrl: "https://example.test/l", recommended: true, note: "Quick." }],
+    states: { small: { state: "missing", bytes: 0 } },
+  };
+  const api = { ...e.api, fetchFn: async (url: string, init?: RequestInit) => (new URL(url).pathname === "/settings/engine-models" ? json(200, engineModels) : base(url, init)) };
+  return { ...e, api };
+}
+
+test("local: no model app running and nothing in Engine yet → the problem names the apps, and Engine's models are offered below", async () => {
+  const e = withEngineModels({ engine: { reachable: true, models: [] }, ollama: { reachable: false, reason: "unreachable" }, lmstudio: { reachable: false, reason: "unreachable" } });
+  mount(e.api);
+  await flush();
+  await click('[data-choice="local"]');
+  await flush();
+  expect(host.querySelector('[data-note="local"]')?.textContent).toBe("No model app is running on this Mac. Engine looked for Ollama or LM Studio: open one, then check again.");
+  expect(host.querySelector('[data-panel="engine-models"] [data-model="small"] [data-action="engine-download"]')?.textContent).toBe("Download");
+});
+
+test("local: a model already in Engine is picked like any other and saves Engine's server with tools on", async () => {
+  const e = withEngineModels({ engine: { reachable: true, models: ["small"] }, ollama: { reachable: false, reason: "unreachable" }, lmstudio: { reachable: false, reason: "unreachable" } });
+  mount(e.api);
+  await flush();
+  await click('[data-choice="local"]');
+  expect(host.querySelector(".hint")?.textContent).toBe("Engine is running. Pick a model; Engine uses it for everything.");
+  await click('[data-action="use-local"]');
+  const s = e.current().settings;
+  expect(s.endpoints["engine"]).toEqual({ baseUrl: "http://127.0.0.1:47781/v1", profile: "generic", tools: true });
+  expect(s.models.brain).toBe("openai-compat:small@engine");
+});
+
+// ── A remote server of the catalogue: pick a model from its list ──
+
+const withRemote = (): SettingsView => {
+  const v = sampleView();
+  v.catalog.providers = [
+    ...v.catalog.providers,
+    { vendor: "openai-compat", label: "Router", name: "Router", connection: "api-key", keyProvider: "compat:router", endpoint: { name: "router", baseUrl: "https://router.example/api/v1", profile: "generic" }, suggestedModels: ["lab/big", "lab/small"] } as SettingsView["catalog"]["providers"][number],
+  ];
+  return v;
+};
+
+function remoteEngine(list: unknown) {
+  const e = fakeEngine({ view: withRemote() });
+  const base = e.api.fetchFn;
+  const api = {
+    ...e.api,
+    fetchFn: async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      if (u.pathname !== "/settings/remote-models") return base(url, init);
+      e.reqs.push({ method: "GET", path: u.pathname + u.search, body: undefined, auth: null });
+      return json(200, list);
+    },
+  };
+  return { ...e, api };
+}
+
+const remoteList = { reachable: true, models: [{ id: "other/free-one", name: "Free one", free: true }, { id: "lab/small", name: "Small", free: false }, { id: "lab/big", name: "Big", free: false }] };
+
+async function keyFor(e: ReturnType<typeof remoteEngine>) {
+  mount(e.api);
+  await flush();
+  setup!.open("compat:router");
+  await flush();
+  host.querySelector<HTMLInputElement>('input[name="setup-key"]')!.value = "sk-test";
+  await click('[data-action="save-key"]');
+  await flush();
+  await flush();
+}
+
+test("remote server: after the key, its tool models are offered, suggested first; a suggested one is used as is", async () => {
+  const e = remoteEngine(remoteList);
+  await keyFor(e);
+  expect(e.reqs.some((r) => r.path === "/settings/remote-models?endpoint=router")).toBe(true);
+  expect([...host.querySelectorAll("optgroup")].map((g) => g.getAttribute("label"))).toEqual(["Suggested", "All with tools"]);
+  expect([...host.querySelectorAll<HTMLOptionElement>('[name="remote-model"] option')].map((o) => o.value)).toEqual(["lab/big", "lab/small", "other/free-one"]);
+  expect(host.querySelector<HTMLElement>(".check")!.hidden).toBe(true);
+  await click('[data-action="use-remote"]');
+  await flush();
+  const s = e.current().settings;
+  expect(s.models.brain).toBe("openai-compat:lab/big@router");
+  expect(s.endpoints["router"]).toEqual({ baseUrl: "https://router.example/api/v1", profile: "generic" });
+});
+
+test("remote server: another model gets tools only with the switch on, after the warning; a free one says it may keep data", async () => {
+  const e = remoteEngine(remoteList);
+  await keyFor(e);
+  const pick = host.querySelector<HTMLSelectElement>('[name="remote-model"]')!;
+  pick.value = "other/free-one";
+  pick.dispatchEvent(new window.Event("change") as unknown as Event);
+  expect(host.querySelector<HTMLElement>(".check")!.hidden).toBe(false);
+  expect(host.querySelector<HTMLElement>('[data-note="tools-warning"]')!.hidden).toBe(true);
+  expect(host.querySelector<HTMLElement>('[data-note="free"]')!.hidden).toBe(false);
+  const box = host.querySelector<HTMLInputElement>('[name="remote-tools"]')!;
+  box.checked = true;
+  box.dispatchEvent(new window.Event("change") as unknown as Event);
+  expect(host.querySelector<HTMLElement>('[data-note="tools-warning"]')!.hidden).toBe(false);
+  await click('[data-action="use-remote"]');
+  await flush();
+  const s = e.current().settings;
+  expect(s.models.brain).toBe("openai-compat:other/free-one@router");
+  expect(s.endpoints["router"]?.tools).toBe(true);
+});
+
+test("remote server: when its list can't be had, the first suggestion is used", async () => {
+  const e = remoteEngine({ reachable: false, reason: "unreachable" });
+  await keyFor(e);
+  expect(e.current().settings.models.brain).toBe("openai-compat:lab/big@router");
 });

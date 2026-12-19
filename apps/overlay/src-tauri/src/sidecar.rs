@@ -176,6 +176,15 @@ fn daemon_path_env(current: Option<&str>, home: Option<&str>) -> String {
     parts.join(":")
 }
 
+/// PATH with the app's own helper folder (Resources/bin: uv) in front, so a bundled helper wins
+/// over an older one the user installed elsewhere.
+fn with_bundled_bin(path: String, bin: Option<&std::path::Path>) -> String {
+    match bin {
+        Some(b) => format!("{}:{path}", b.display()),
+        None => path,
+    }
+}
+
 /// The bundled daemon next to our own executable, if this build has one.
 fn sidecar_binary() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
@@ -466,11 +475,16 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
         eprintln!("[sidecar] cannot create the data dir {}: {e}", dir.display());
         return None;
     }
+    let resources = app.path().resource_dir().ok();
+    let helpers = resources.as_ref().map(|r| r.join("bin")).filter(|b| b.join("uv").is_file());
     let mut cmd = Command::new(&bin);
     cmd.env("AGENTIC_PARENT_PID", std::process::id().to_string())
         .env(
             "PATH",
-            daemon_path_env(std::env::var("PATH").ok().as_deref(), std::env::var("HOME").ok().as_deref()),
+            with_bundled_bin(
+                daemon_path_env(std::env::var("PATH").ok().as_deref(), std::env::var("HOME").ok().as_deref()),
+                helpers.as_deref(),
+            ),
         )
         // The packaged app reads API keys from the Keychain only, never a .env (cloud-secrets.ts).
         // The binary is also compiled with .env/bunfig autoload off (build-sidecar.ts), and
@@ -482,15 +496,21 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
         .env_remove("AGENTIC_VOICE_WORKER_CMD")
         .env_remove("AGENTIC_VOICE_WORKER_SCRIPT")
         .env_remove("AGENTIC_DAEMON_PORT")
+        .env_remove("AGENTIC_MODEL_SERVER")
         // ADR-0017: the app fetches the local embedding model (pinned commit + SHA-256 checked)
         // on first start, so cross-language memory search works; nothing personal is sent.
         .env("AGENTIC_EMBED_AUTODOWNLOAD", "1")
         .current_dir(&dir)
         .stdin(Stdio::null());
-    if let Ok(res) = app.path().resource_dir() {
+    if let Some(res) = resources {
         let ort = res.join("ort-wasm");
         if ort.is_dir() {
             cmd.env("AGENTIC_ORT_WASM_DIR", ort);
+        }
+        // Engine's own local model server (llama.cpp's llama-server), when this build bundles it.
+        let server = res.join("model-server").join("llama-server");
+        if server.is_file() {
+            cmd.env("AGENTIC_MODEL_SERVER", server);
         }
         let voice = res.join("voice-worker").join("voice_worker.py");
         if voice.is_file() {
@@ -572,6 +592,14 @@ mod tests {
 
     /// The daemon address contract (packages/contracts/src/daemon-address.ts) and this constant
     /// both equal the shared fixture.
+    #[test]
+    fn bundled_helpers_come_first_on_the_daemon_path() {
+        let base = "/usr/bin:/bin".to_string();
+        assert_eq!(with_bundled_bin(base.clone(), None), "/usr/bin:/bin");
+        let bin = std::path::PathBuf::from("/Applications/Engine.app/Contents/Resources/bin");
+        assert_eq!(with_bundled_bin(base, Some(&bin)), "/Applications/Engine.app/Contents/Resources/bin:/usr/bin:/bin");
+    }
+
     #[test]
     fn daemon_addr_matches_the_contract_fixture() {
         let fixture: serde_json::Value =

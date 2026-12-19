@@ -55,13 +55,20 @@ import {
   SETTINGS_TIMEOUT_MS,
   SettingsViewReply,
   VoiceModelsReply,
+  EngineModelsReply,
+  ModelCatalogReply,
   type EngineSettings,
   type KeyRequest,
   type LocalModelsQuery,
   type LocalModelsReply,
+  type RemoteModelsReply,
   type SettingsView,
   type TurnsView,
   type VoiceModelRequest,
+  type EngineModelsView,
+  type ModelCatalogAddRequest,
+  type ModelCatalogQuery,
+  type ModelCatalogView,
   type VoiceModelsView,
 } from "./settings.js";
 
@@ -132,6 +139,12 @@ export interface RouteTypes {
   "settings.voice-models-download": { request: VoiceModelRequest; reply: VoiceModelsView };
   "settings.voice-models-remove": { request: VoiceModelRequest; reply: VoiceModelsView };
   "settings.local-models": { request: LocalModelsQuery; reply: LocalModelsReply };
+  "settings.remote-models": { request: LocalModelsQuery; reply: RemoteModelsReply };
+  "settings.engine-models": { request: undefined; reply: EngineModelsView };
+  "settings.engine-models-download": { request: VoiceModelRequest; reply: EngineModelsView };
+  "settings.engine-models-remove": { request: VoiceModelRequest; reply: EngineModelsView };
+  "settings.engine-models-add": { request: ModelCatalogAddRequest; reply: EngineModelsView };
+  "settings.model-catalog": { request: ModelCatalogQuery; reply: ModelCatalogView };
   "settings.turns": { request: undefined; reply: TurnsView };
 
   "proactive.list": { request: OutboxQuery; reply: Outbox };
@@ -164,7 +177,7 @@ const proactive = <R extends Kind = "json">(reply: RouteIo["reply"], request: R 
  *   reply for `confirm: true`; one schema per status cannot say which, so the entry is the union.
  * - `connectors.oauth-start`: the overlay also requires `authorization_url` to be an http(s) URL.
  * - `settings.save`: a 412 (stale `if-match`) carries the current view, checked like a 2xx view.
- * - `settings.local-models` and `settings.turns`: the overlay's own parsers (provider-setup.ts
+ * - `settings.local-models`, `settings.remote-models` and `settings.turns`: the overlay's own parsers (provider-setup.ts
  *   `fetchLocalModels`, settings/api.ts `parseTurnsView`) drop and default fields; they stay
  *   there and these entries check nothing.
  * - `memory.threads`: the memory liveness poll calls it too, with a 2500 ms timeout of its own.
@@ -206,6 +219,12 @@ export const ROUTE_IO = Object.freeze({
   "settings.voice-models-download": settings({ "2xx": VoiceModelsReply }, "json"),
   "settings.voice-models-remove": settings({ "2xx": VoiceModelsReply }, "json"),
   "settings.local-models": settings({ "2xx": unchecked }, "query"),
+  "settings.remote-models": settings({ "2xx": unchecked }, "query"),
+  "settings.engine-models": settings({ "2xx": EngineModelsReply }),
+  "settings.engine-models-download": settings({ "2xx": EngineModelsReply }, "json"),
+  "settings.engine-models-remove": settings({ "2xx": EngineModelsReply }, "json"),
+  "settings.engine-models-add": settings({ "2xx": EngineModelsReply }, "json"),
+  "settings.model-catalog": settings({ "2xx": ModelCatalogReply }, "query"),
   "settings.turns": settings({ "2xx": unchecked }),
 
   "proactive.list": proactive({ "2xx": Outbox }, "query"),

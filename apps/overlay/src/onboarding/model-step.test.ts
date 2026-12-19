@@ -63,9 +63,9 @@ test("with the Engine's address there are six steps and the fourth asks who thin
   expect(host.querySelectorAll(".ob-dot").length).toBe(6);
   expect(host.querySelector(".onboarding-card")!.getAttribute("data-step")).toBe("3");
   expect(host.querySelector(".ob-title")!.textContent).toBe("Who should do my thinking?");
-  expect(tiles().map((t) => t.dataset["choice"])).toEqual(["local", "chatgpt", "anthropic", "openai"]);
+  expect(tiles().map((t) => t.dataset["choice"])).toEqual(["local", "chatgpt", "anthropic", "openai", "custom"]);
   // Nothing is picked for the user, and no flow is open until a tile is picked.
-  expect(tiles().map((t) => t.getAttribute("aria-checked"))).toEqual(["false", "false", "false", "false"]);
+  expect(tiles().map((t) => t.getAttribute("aria-checked"))).toEqual(["false", "false", "false", "false", "false"]);
   expect(host.querySelector(".ob-flow")!.childElementCount).toBe(0);
   await click(".ob-next");
   expect(host.querySelector(".ob-title")!.textContent).toBe("How should I look?");
@@ -125,12 +125,12 @@ test("a typed key survives the card's redraws", async () => {
 
 test("arrow keys move the pick over the tiles that can be picked, with one tab stop", async () => {
   await open(fakeEngine().api);
-  expect(tiles().map((t) => t.tabIndex)).toEqual([0, -1, -1, -1]);
+  expect(tiles().map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1]);
   tile("local").dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
   await flush();
   // The disabled sign-in tile is stepped over.
   expect(tile("anthropic").getAttribute("aria-checked")).toBe("true");
-  expect(tiles().map((t) => t.tabIndex)).toEqual([-1, -1, 0, -1]);
+  expect(tiles().map((t) => t.tabIndex)).toEqual([-1, -1, 0, -1, -1]);
   expect(document.activeElement).toBe(tile("anthropic"));
   tile("anthropic").dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
   await flush();
@@ -161,7 +161,7 @@ test("a key provider the Engine's catalogue adds gets a tile with its short name
   start.catalog.providers.push({ vendor: "google", label: "Google (Gemini)", name: "Gemini", connection: "api-key", keyProvider: "google", suggestedModels: ["gem-1"] });
   const e = fakeEngine(start);
   await open(e.api);
-  expect(tiles().map((t) => t.dataset["choice"])).toEqual(["local", "chatgpt", "anthropic", "openai", "google"]);
+  expect(tiles().map((t) => t.dataset["choice"])).toEqual(["local", "chatgpt", "anthropic", "openai", "google", "custom"]);
   expect(tile("google").querySelector(".ob-tile-name")!.textContent).toBe("Gemini");
   await click('.ob-prov[data-choice="google"]');
   host.querySelector<HTMLInputElement>(".ob-flow input")!.value = "k-1";
@@ -183,4 +183,18 @@ test("a tile shows the provider's mark from the catalogue; this Mac has its own;
   expect(tiles().every((t) => t.querySelector("svg.ob-logo") !== null)).toBe(true);
   expect(paths("chatgpt")).toEqual([]);
   expect(paths("openai")).toEqual([]);
+});
+
+test("Other…: a server typed in the step becomes the thinking model and its tile reads in use", async () => {
+  const e = fakeEngine();
+  await open(e.api);
+  await click('.ob-prov[data-choice="custom"]');
+  const set = (name: string, v: string): void => { host.querySelector<HTMLInputElement>(`.ob-flow input[name="${name}"]`)!.value = v; };
+  set("custom-url", "http://127.0.0.1:1234/v1");
+  set("custom-model", "local-7b");
+  await click('.ob-flow [data-action="use-custom"]');
+  await flush();
+  expect(e.puts().at(-1)?.models.brain).toBe("openai-compat:local-7b@custom");
+  expect(e.puts().at(-1)?.endpoints["custom"]?.tools).toBe(false);
+  expect(note("custom")).toBe("In use");
 });

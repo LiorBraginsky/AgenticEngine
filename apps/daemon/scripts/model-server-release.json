@@ -1,0 +1,13 @@
+{
+  "about": "Engine's bundled local model server: pinned release of llama.cpp (MIT), Apple Silicon only (the release has no Intel build). keep = the files the server needs: the program, its own library, each shared library under the name it loads it by (@rpath/libX.1.dylib next to it), and the licence.",
+  "build": "b13520",
+  "program": "llama-server",
+  "dir": "llama-b13520",
+  "triples": {
+    "aarch64-apple-darwin": {
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13520/llama-b13520-bin-macos-arm64.tar.gz",
+      "sha256": "5ea601869368bd9a826c7d6f56f775cfcd71d5d75ae09f85e66d04767de445ca"
+    }
+  },
+  "keep": ["^llama-server$", "^LICENSE$", "^libllama-server-impl\\.dylib$", "^lib[a-z-]+\\.\\d+\\.dylib$"]
+}

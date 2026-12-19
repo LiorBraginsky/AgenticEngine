@@ -83,6 +83,38 @@ export interface VoiceModelsView {
   states: Record<string, ModelState>;
 }
 
+/** A model Engine runs itself (daemon settings/catalog.ts ENGINE_MODELS). */
+export interface EngineModelEntry {
+  id: string;
+  name: string;
+  file: string;
+  url: string;
+  bytes: number;
+  sha256: string;
+  licence: string;
+  licenceUrl: string;
+  recommended: boolean;
+  note: string;
+}
+
+export type EngineModelState =
+  | { state: "installed"; bytes: number }
+  | { state: "missing"; bytes: number }
+  | { state: "queued"; bytes: number }
+  | { state: "downloading"; bytes: number; done: number }
+  | { state: "failed"; bytes: number; detail: string };
+
+/** GET /settings/engine-models: what Engine's own server can run and where each download stands. */
+export interface EngineModelsView {
+  canDownload: boolean;
+  /** The served ids the roles use (the file name without `.gguf`). */
+  inUse: string[];
+  /** The settings endpoint name of Engine's own server. */
+  server: string;
+  models: EngineModelEntry[];
+  states: Record<string, EngineModelState>;
+}
+
 export interface ProviderEntry {
   vendor: string;
   label: string;
@@ -98,6 +130,16 @@ export interface ProviderEntry {
   endpoint?: { name: string; baseUrl: string; profile: string };
   suggestedModels: string[];
   comingSoon?: boolean;
+}
+
+/** A model server another app runs on this Mac (daemon settings/catalog.ts LOCAL_SERVERS). */
+export interface LocalServerEntry {
+  name: string;
+  label: string;
+  baseUrl: string;
+  profile: string;
+  /** Its models call tools (Engine's own server). */
+  tools?: boolean;
 }
 
 export type KeyState = "present" | "missing" | "denied" | "unavailable";
@@ -135,6 +177,8 @@ export interface SettingsView {
   keyEntry?: boolean;
   catalog: {
     providers: ProviderEntry[];
+    /** Absent from an older engine: then only the `ollama` server is looked for. */
+    localServers?: LocalServerEntry[];
     voiceModels: VoiceModel[];
     replyLanguages: ReplyLanguage[];
     permissionLevels: Permission[];
@@ -170,6 +214,11 @@ export interface KeyRequest { provider: string; value: string }
 export interface VoiceModelRequest { model: string }
 export interface LocalModelsQuery { endpoint: string }
 
+/** GET /settings/remote-models?endpoint=: the tool-calling models a catalogue server offers. */
+export type RemoteModelsReply =
+  | { reachable: true; models: { id: string; name: string; free: boolean }[] }
+  | { reachable: false; reason: string };
+
 /** A JSON value whose `typeof` is "object": null, an array or an object. */
 const objectish = z.union([z.null(), z.array(z.unknown()), z.looseObject({})]);
 
@@ -184,6 +233,39 @@ export const VoiceModelsReply = z.looseObject({
   helpers: z.array(z.unknown()),
   states: z.union([z.array(z.unknown()), z.looseObject({})]),
 });
+
+/** The Engine models view as the overlay checks it: the top-level fields and their kinds. */
+export const EngineModelsReply = z.looseObject({
+  canDownload: z.boolean(),
+  inUse: z.array(z.string()),
+  server: z.string(),
+  models: z.array(z.unknown()),
+  states: z.looseObject({}),
+});
+
+/** POST /settings/engine-models/add: one GGUF repository of the catalogue. */
+export interface ModelCatalogAddRequest {
+  repo: string;
+  licence?: string;
+}
+
+/** One catalogue row: neutral facts, no recommendation. */
+export interface CatalogEntry {
+  repo: string;
+  publisher: string;
+  downloads: number;
+  likes: number;
+  licence: string;
+}
+
+export interface ModelCatalogQuery { q: string }
+
+/** GET /settings/model-catalog?q=: GGUF repositories from known publishers. */
+export interface ModelCatalogView {
+  results: CatalogEntry[];
+}
+
+export const ModelCatalogReply = z.looseObject({ results: z.array(z.unknown()) });
 
 /** The settings and speak-first client timeout. */
 export const SETTINGS_TIMEOUT_MS = 5000;

@@ -8,6 +8,7 @@
  * sign-in). `keyProvider` is the `keychain-set` argument for the provider's key.
  */
 import { VOICE_LANGUAGES, VOICE_MODELS, type VoiceLanguage, type VoiceModel } from "@agentic/contracts";
+import { MODEL_SERVER_URL } from "../models/index.js";
 
 export { REPLY_LANGUAGES, VOICE_HELPERS, VOICE_LANGUAGES, VOICE_MODELS } from "@agentic/contracts";
 export type { HfSource, ReplyLanguage, VoiceHelper, VoiceLanguage, VoiceModel } from "@agentic/contracts";
@@ -145,6 +146,76 @@ export const PROVIDERS: readonly ProviderEntry[] = [
     connection: "sign-in",
     logo: MARK.blossom,
     suggestedModels: ["gpt-6.2-sol"],
+  },
+];
+
+/**
+ * Model servers other apps run on this Mac, on their usual loopback address. Engine offers the
+ * models they already have by asking their own server (GET /settings/local-models), never by
+ * reading their model folders, so nothing is downloaded twice. Settings may name the same
+ * server with another address; the settings win.
+ */
+export interface LocalServer {
+  name: string;
+  label: string;
+  baseUrl: string;
+  profile: "ollama" | "generic";
+  /** Its models call tools (Engine's own server runs only models we vetted for that). */
+  tools?: boolean;
+}
+
+export const LOCAL_SERVERS: readonly LocalServer[] = [
+  { name: "ollama", label: "Ollama", baseUrl: "http://127.0.0.1:11434/v1", profile: "ollama" },
+  { name: "lmstudio", label: "LM Studio", baseUrl: "http://127.0.0.1:1234/v1", profile: "generic" },
+];
+
+/** Engine's own server (models/model-server.ts): listed only when the build bundles it. */
+export const ENGINE_SERVER: LocalServer = { name: "engine", label: "Engine", baseUrl: MODEL_SERVER_URL, profile: "generic", tools: true };
+
+/** A model Engine downloads into its own server's folder: pinned file, size and SHA-256. */
+export interface EngineModel {
+  id: string;
+  name: string;
+  /** The file in the folder; the server names the model by it without `.gguf`. */
+  file: string;
+  url: string;
+  bytes: number;
+  sha256: string;
+  licence: string;
+  licenceUrl: string;
+  /** One of the few we tested with Engine (owner: only these get a positive mark). */
+  recommended: boolean;
+  note: string;
+}
+
+/**
+ * The models Engine offers to download. Both passed the small-model eval through Ollama
+ * (2026-12-10, 15/15 each); Gemma 4 E4B was faster on tool calls, so it comes first.
+ */
+export const ENGINE_MODELS: readonly EngineModel[] = [
+  {
+    id: "gemma-4-e4b",
+    name: "Gemma 4 E4B",
+    file: "gemma-4-E4B-it-Q4_0.gguf",
+    url: "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_0.gguf",
+    bytes: 4590807392,
+    sha256: "a555b900214b477d8880e7832e0b8925e139b0159640036b09fe472b6f2097f2",
+    licence: "Apache-2.0",
+    licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0",
+    recommended: true,
+    note: "Quick and good with tools. Wants 8 GB of memory.",
+  },
+  {
+    id: "qwen3-8b",
+    name: "Qwen3 8B",
+    file: "Qwen3-8B-Q4_K_M.gguf",
+    url: "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf",
+    bytes: 5027783488,
+    sha256: "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+    licence: "Apache-2.0",
+    licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0",
+    recommended: true,
+    note: "Thinks longer, a little slower. Wants 16 GB of memory.",
   },
 ];
 

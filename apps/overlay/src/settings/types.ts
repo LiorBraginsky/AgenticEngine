@@ -15,6 +15,7 @@ export type {
   HotkeyId,
   KeyState,
   KeyStatus,
+  LocalServerEntry,
   ModelState,
   Permission,
   PresenceMode,
@@ -29,6 +30,10 @@ export type {
   VoiceLanguage,
   VoiceModel,
   VoiceModelsView,
+  EngineModelEntry,
+  EngineModelState,
+  EngineModelsView,
+  CatalogEntry,
 } from "@agentic/contracts";
 
 export const DEFAULT_HOTKEYS: Readonly<Record<HotkeyId, string>> = {

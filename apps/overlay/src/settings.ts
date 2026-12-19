@@ -14,6 +14,7 @@ import { parsePresencePref, setPresencePref } from "./presence/prefs.js";
 import { EV_PRESENCE_PREF } from "./presence/events.js";
 import { mountConnectorsPanel } from "./connectors/panel.js";
 import { mountVoiceModelsPanel } from "./settings/voice-models-panel.js";
+import { mountInstalledModels } from "./settings/installed-models.js";
 import { mountProviderSetup } from "./settings/provider-setup.js";
 import { mountWhoPanel } from "./settings/who-panel.js";
 import { loadVoiceModels } from "./settings/api.js";
@@ -137,6 +138,10 @@ async function main(): Promise<void> {
   const voiceModels = voiceModelsRoot
     ? mountVoiceModelsPanel(voiceModelsRoot, { api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token } })
     : null;
+  // Models on this Mac (Model tab): Engine's own (remove) and other apps' (read only).
+  const installedRoot = document.getElementById("installed-models-root");
+  const installed = installedRoot ? mountInstalledModels(installedRoot, { api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token } }) : null;
+  void installed?.refresh();
   // Who answers (top of Model): what thinks, hears and speaks now, and the last turns.
   const whoRoot = document.getElementById("who-root");
   whoRoot?.removeAttribute("hidden");
@@ -173,6 +178,7 @@ async function main(): Promise<void> {
     void connectors?.refresh();
     void voiceModels?.refresh();
     void who?.refresh();
+    void installed?.refresh();
   });
 }
 

@@ -37,3 +37,25 @@ test("every provider but the local one carries a mark, and each mark is plain pa
     else expect(p.logo).toMatch(/^[MmZzLlHhVvCcSsQqTtAaEe0-9 ,.+-]{1,8000}$/);
   }
 });
+
+test("the local servers are on this Mac and their names are free endpoint names", async () => {
+  const { LOCAL_SERVERS } = await import("./catalog.js");
+  for (const s of LOCAL_SERVERS) {
+    expect(new URL(s.baseUrl).hostname).toBe("127.0.0.1");
+    expect(s.name).toMatch(/^[a-z0-9-]+$/);
+  }
+  expect(LOCAL_SERVERS.map((s) => s.name)).toContain("ollama");
+});
+
+test("Engine's own models are pinned files with a size, a SHA-256 and a licence", async () => {
+  const { ENGINE_MODELS, ENGINE_SERVER } = await import("./catalog.js");
+  expect(new URL(ENGINE_SERVER.baseUrl).hostname).toBe("127.0.0.1");
+  for (const m of ENGINE_MODELS) {
+    expect(m.file.endsWith(".gguf")).toBe(true);
+    expect(m.url.startsWith("https://huggingface.co/")).toBe(true);
+    expect(m.url.endsWith(`/resolve/main/${m.file}`)).toBe(true);
+    expect(m.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(m.bytes).toBeGreaterThan(1e9);
+    expect(m.licence.length).toBeGreaterThan(0);
+  }
+});

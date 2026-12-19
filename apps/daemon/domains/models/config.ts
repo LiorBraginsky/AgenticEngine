@@ -74,6 +74,8 @@ export interface EndpointConfig {
   /** 127.0.0.1 or [::1]: no key needed, cost 0. */
   loopback: boolean;
   profile: EndpointProfile;
+  /** The user said models on this server call tools (set only when on). */
+  tools?: true;
 }
 
 /** Everything needed to build the client for one role. `endpoint` is set exactly when the vendor needs one. */
@@ -136,6 +138,11 @@ export function endpointBaseUrlVar(name: string): string {
   return `AGENTIC_PROVIDER_${name.toUpperCase().replaceAll("-", "_")}_BASE_URL`;
 }
 
+/** `ollama` → `AGENTIC_PROVIDER_OLLAMA_TOOLS`: "1" when the user said this server's models call tools. */
+export function endpointToolsVar(name: string): string {
+  return `AGENTIC_PROVIDER_${name.toUpperCase().replaceAll("-", "_")}_TOOLS`;
+}
+
 /** `ollama` → `AGENTIC_PROVIDER_OLLAMA_PROFILE`. */
 export function endpointProfileVar(name: string): string {
   return `AGENTIC_PROVIDER_${name.toUpperCase().replaceAll("-", "_")}_PROFILE`;
@@ -177,7 +184,8 @@ function endpointConfig(name: string, env: Record<string, string | undefined>): 
   const pv = endpointProfileVar(name);
   const rawProfile = env[pv] || (isProfile(name) ? name : "generic");
   if (!isProfile(rawProfile)) return { ok: false, detail: `${pv}: expected ${ENDPOINT_PROFILES.join(" | ")}` };
-  return { ok: true, value: { name, baseUrl: parsed.value.url, loopback: parsed.value.loopback, profile: rawProfile } };
+  const tools = env[endpointToolsVar(name)] === "1";
+  return { ok: true, value: { name, baseUrl: parsed.value.url, loopback: parsed.value.loopback, profile: rawProfile, ...(tools ? { tools: true as const } : {}) } };
 }
 
 /**
@@ -258,7 +266,7 @@ export function roleTarget(role: ModelRole, env: Record<string, string | undefin
     secret: ep.value.loopback ? null : compatSecretName(ref.endpoint),
     tools:
       toolsOverride(env) ??
-      (OPENAI_COMPAT_TOOL_MODELS.has(ref.model) || detectedToolSupport(ep.value, ref.model) === true),
+      (ep.value.tools === true || OPENAI_COMPAT_TOOL_MODELS.has(ref.model) || detectedToolSupport(ep.value, ref.model) === true),
   };
 }
 

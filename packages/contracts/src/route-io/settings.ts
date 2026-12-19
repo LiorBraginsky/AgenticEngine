@@ -92,6 +92,8 @@ export interface ProviderEntry {
   keyProvider?: string;
   /** Where the user creates the key, as a place to go ("site → page"). */
   keyHelp?: string;
+  /** The provider's mark for a tile: SVG path data on a 24 × 24 box, drawn in the text colour. */
+  logo?: string;
   /** A named server this provider is reached through: settings need it in `endpoints`, model refs end in `@name`. */
   endpoint?: { name: string; baseUrl: string; profile: string };
   suggestedModels: string[];

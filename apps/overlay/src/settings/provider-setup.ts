@@ -51,6 +51,8 @@ export interface SetupOption {
   disabled: boolean;
   /** The settings amount to this choice now. */
   inUse: boolean;
+  /** The provider's mark from the Engine's catalogue (SVG path data, 24 × 24); absent until it arrives or when it has none. */
+  logo?: string;
 }
 
 const OPTION_TEXT: Record<string, { name: string; note: string }> = {
@@ -67,9 +69,10 @@ export function setupOptions(view: SettingsView | null): SetupOption[] {
   const fixed = FIXED_CHOICES.map((choice) => {
     const soon = choice === "chatgpt" && (!signIn || signIn.comingSoon === true);
     const text = OPTION_TEXT[choice];
-    return { choice, name: text?.name ?? choice, note: soon ? "Soon" : (text?.note ?? ""), disabled: soon, inUse: current === choice };
+    const logo = (choice === "chatgpt" ? signIn : view?.catalog.providers.find((p) => p.keyProvider === choice))?.logo;
+    return { choice, name: text?.name ?? choice, note: soon ? "Soon" : (text?.note ?? ""), disabled: soon, inUse: current === choice, ...(logo !== undefined ? { logo } : {}) };
   });
-  const more = otherKeyProviders(view).map((p) => ({ choice: p.keyProvider, name: p.name ?? p.label, note: "API key", disabled: false, inUse: current === p.keyProvider }));
+  const more = otherKeyProviders(view).map((p) => ({ choice: p.keyProvider, name: p.name ?? p.label, note: "API key", disabled: false, inUse: current === p.keyProvider, ...(p.logo !== undefined ? { logo: p.logo } : {}) }));
   return [...fixed, ...more];
 }
 

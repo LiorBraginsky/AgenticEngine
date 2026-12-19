@@ -100,6 +100,14 @@ export interface ProviderEntry {
   comingSoon?: boolean;
 }
 
+/** A model server another app runs on this Mac (daemon settings/catalog.ts LOCAL_SERVERS). */
+export interface LocalServerEntry {
+  name: string;
+  label: string;
+  baseUrl: string;
+  profile: string;
+}
+
 export type KeyState = "present" | "missing" | "denied" | "unavailable";
 
 export interface KeyStatus {
@@ -135,6 +143,8 @@ export interface SettingsView {
   keyEntry?: boolean;
   catalog: {
     providers: ProviderEntry[];
+    /** Absent from an older engine: then only the `ollama` server is looked for. */
+    localServers?: LocalServerEntry[];
     voiceModels: VoiceModel[];
     replyLanguages: ReplyLanguage[];
     permissionLevels: Permission[];

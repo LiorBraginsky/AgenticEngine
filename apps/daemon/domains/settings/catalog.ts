@@ -148,6 +148,24 @@ export const PROVIDERS: readonly ProviderEntry[] = [
   },
 ];
 
+/**
+ * Model servers other apps run on this Mac, on their usual loopback address. Engine offers the
+ * models they already have by asking their own server (GET /settings/local-models), never by
+ * reading their model folders, so nothing is downloaded twice. Settings may name the same
+ * server with another address; the settings win.
+ */
+export interface LocalServer {
+  name: string;
+  label: string;
+  baseUrl: string;
+  profile: "ollama" | "generic";
+}
+
+export const LOCAL_SERVERS: readonly LocalServer[] = [
+  { name: "ollama", label: "Ollama", baseUrl: "http://127.0.0.1:11434/v1", profile: "ollama" },
+  { name: "lmstudio", label: "LM Studio", baseUrl: "http://127.0.0.1:1234/v1", profile: "generic" },
+];
+
 export const PRESENCE_MODES = ["character", "orb", "voice-only"] as const;
 export const CHARACTERS = ["ember", "bit"] as const;
 /** Window theme (redesign v1 Appearance): follow macOS, or pin light or dark. */

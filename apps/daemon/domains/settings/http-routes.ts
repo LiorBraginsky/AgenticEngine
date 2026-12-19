@@ -14,7 +14,7 @@
 import { createSurfaceRouter, registerSecret, type HttpSurfaceBinding, type TimedEntry, type TokenVerifier } from "@agentic/kernel";
 import { type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
 import { compatSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
-import { resolveTts, PROVIDERS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
+import { resolveTts, LOCAL_SERVERS, PROVIDERS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
 import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
 import { settingsToEnv, type LayerResult } from "./env-layer.js";
 import type { SettingsStore } from "./store.js";
@@ -372,6 +372,7 @@ function view(deps: SettingsHttpDeps) {
     keyEntry: deps.setKey !== undefined,
     catalog: {
       providers: PROVIDERS,
+      localServers: LOCAL_SERVERS,
       voiceModels: VOICE_MODELS,
       replyLanguages: REPLY_LANGUAGES,
       permissionLevels: PERMISSION_LEVELS,

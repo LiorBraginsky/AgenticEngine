@@ -13,11 +13,12 @@
  * under its own grid of choices (onboarding/model-step.ts): no title, no first screen, no Back;
  * the grid opens a choice with `open`. DOM via createElement + textContent only.
  */
-import { clientOf, loadSettings, storeKey, timeoutOf, updateSettings, type SettingsApiDeps } from "./api.js";
+import { findLocalModels, localModelPicker, localProblem, USABLE_MODEL_ID, type LocalFound } from "./local-servers.js";
+import { loadSettings, storeKey, updateSettings, type SettingsApiDeps } from "./api.js";
 import { h } from "./dom.js";
 import { icon } from "../ui/ds.js";
 import { CUSTOM_ENDPOINT, customServerForm, isLoopbackUrl, type CustomForm } from "./custom-server.js";
-import type { EngineSettings, ProviderEntry, SettingsView } from "./types.js";
+import type { EngineSettings, LocalServerEntry, ProviderEntry, SettingsView } from "./types.js";
 
 /**
  * A way to think: on this Mac, the sign-in, or a key provider named by its `keyProvider` in the
@@ -69,7 +70,7 @@ const OPTION_TEXT: Record<string, { name: string; note: string }> = {
 /** The choices in the order shown; before the Engine's settings arrive nothing is in use and sign-in waits. */
 export function setupOptions(view: SettingsView | null): SetupOption[] {
   const signIn = view?.catalog.providers.find((p) => p.connection === "sign-in");
-  const current = view ? currentChoice(view.settings, view.catalog.providers) : null;
+  const current = view ? currentChoice(view.settings, view.catalog.providers, view.catalog.localServers) : null;
   const fixed = FIXED_CHOICES.map((choice) => {
     const soon = choice === "chatgpt" && (!signIn || signIn.comingSoon === true);
     const text = OPTION_TEXT[choice];
@@ -106,13 +107,13 @@ export interface ProviderSetup {
 
 /** The local endpoint first-run setup uses; it exists in the default settings. */
 export const LOCAL_ENDPOINT = "ollama";
+/** The model servers on this Mac to look for: the catalogue's, or only Ollama from an older Engine. */
+export function localServersOf(view: SettingsView | null): readonly LocalServerEntry[] {
+  return view?.catalog.localServers ?? [{ name: LOCAL_ENDPOINT, label: "Ollama", baseUrl: "http://127.0.0.1:11434/v1", profile: "ollama" }];
+}
 export const LOCAL_SUGGESTED_PULL = "ollama pull gemma4:e4b";
 export const CHATGPT_SIGN_IN = "bun run --cwd apps/daemon chatgpt-sign-in";
 
-type LocalModels = { reachable: true; models: string[]; skipped: number } | { reachable: false; reason: string };
-
-/** Same rule as MODEL_ID in apps/daemon/domains/models/config.ts (the overlay never imports daemon code). */
-export const USABLE_MODEL_ID = /^[A-Za-z0-9._/:-]+$/;
 
 /**
  * Which quick-setup choice the settings amount to, so its row can be checked; null when none
@@ -120,15 +121,15 @@ export const USABLE_MODEL_ID = /^[A-Za-z0-9._/:-]+$/;
  * Mirrors rolesFor: Claude is written as brain null (the engine's default) with agent "llm".
  * Agent "default" is the real model too (env-layer.ts), so it reads the same.
  */
-export function currentChoice(s: Pick<EngineSettings, "agent" | "models">, providers: readonly ProviderEntry[] = []): SetupChoice | null {
+export function currentChoice(s: Pick<EngineSettings, "agent" | "models">, providers: readonly ProviderEntry[] = [], local: readonly LocalServerEntry[] = []): SetupChoice | null {
   if (s.agent === "mock") return null;
   const brain = s.models.brain;
   if (brain === null) return "anthropic";
   const vendor = brain.slice(0, brain.indexOf(":"));
   if (vendor === "openai-compat") {
-    if (brain.endsWith(`@${LOCAL_ENDPOINT}`)) return "local";
-    if (brain.endsWith(`@${CUSTOM_ENDPOINT}`)) return CUSTOM_ENDPOINT;
     const server = brain.slice(brain.lastIndexOf("@") + 1);
+    if (server === LOCAL_ENDPOINT || local.some((l) => l.name === server)) return "local";
+    if (server === CUSTOM_ENDPOINT) return CUSTOM_ENDPOINT;
     return providers.find((p) => p.connection === "api-key" && p.endpoint?.name === server)?.keyProvider ?? null;
   }
   if (vendor === "anthropic" || vendor === "openai" || vendor === "chatgpt") return vendor;
@@ -150,7 +151,7 @@ function choiceKey(c: SetupChoice | null): string | null {
 type Screen =
   | { kind: "choose" }
   | { kind: "local-checking" }
-  | { kind: "local"; result: LocalModels }
+  | { kind: "local"; found: LocalFound[] }
   | { kind: "key"; vendor: string; error?: string; replace?: boolean }
   | { kind: "sign-in" }
   | { kind: "custom"; form?: CustomForm; error?: string }
@@ -158,34 +159,10 @@ type Screen =
   | { kind: "done"; result: SetupResult }
   | { kind: "error"; text: string };
 
-async function fetchLocalModels(api: SettingsApiDeps): Promise<LocalModels> {
-  // The timer covers the body read too; a non-2xx reply is not read.
-  const sent = await clientOf(api).send(
-    "settings.local-models",
-    { query: { endpoint: LOCAL_ENDPOINT } },
-    { ...timeoutOf(api), read: (res): Promise<unknown> => (res.ok ? res.json() : Promise.resolve(undefined)) },
-  );
-  if (sent.kind !== "response" && sent.kind !== "unreadable") return { reachable: false, reason: "engine" };
-  if (!sent.ok) return { reachable: false, reason: sent.status === 401 ? "unauthorized" : "engine" };
-  if (sent.kind === "unreadable") return { reachable: false, reason: "engine" };
-  const body = sent.value;
-  if (typeof body === "object" && body !== null) {
-    const o = body as Record<string, unknown>;
-    if (o["reachable"] === true && Array.isArray(o["models"])) {
-      const all = o["models"].filter((m): m is string => typeof m === "string");
-      // Only ids the engine accepts in a model ref (MODEL_ID in the daemon's models/config.ts).
-      const models = all.filter((m) => USABLE_MODEL_ID.test(m));
-      return { reachable: true, models, skipped: all.length - models.length };
-    }
-    if (o["reachable"] === false) return { reachable: false, reason: typeof o["reason"] === "string" ? o["reason"] : "unreachable" };
-  }
-  return { reachable: false, reason: "engine" };
-}
-
 /** The roles a choice sets. Local and Other: the typed or picked model for all roles. Vendors: their first suggestion. */
-export function rolesFor(choice: SetupChoice, providers: readonly ProviderEntry[], localModel?: string): EngineSettings["models"] {
+export function rolesFor(choice: SetupChoice, providers: readonly ProviderEntry[], localModel?: string, localServer = LOCAL_ENDPOINT): EngineSettings["models"] {
   if (choice === "local" || choice === CUSTOM_ENDPOINT) {
-    const ref = `openai-compat:${localModel ?? ""}@${choice === "local" ? LOCAL_ENDPOINT : CUSTOM_ENDPOINT}`;
+    const ref = `openai-compat:${localModel ?? ""}@${choice === "local" ? localServer : CUSTOM_ENDPOINT}`;
     return { brain: ref, fast: ref, memory: ref };
   }
   if (choice === "anthropic") return { brain: null, fast: null, memory: null }; // the engine's defaults are Claude
@@ -248,7 +225,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   const present = (nodes: readonly (Node | null)[]): Node[] => nodes.filter((n): n is Node => n !== null);
 
   /** Latest settings → change the roles → PUT. Never writes a stale copy over the form's edits. */
-  async function apply(choice: SetupChoice, localModel?: string): Promise<void> {
+  async function apply(choice: SetupChoice, localModel?: string, localServer?: string): Promise<void> {
     const mine = ++run;
     busy = true;
     try {
@@ -260,12 +237,14 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       let taken = false;
       const saved = await updateSettings(deps.api, (latest) => {
         if (mine === run) setView(latest);
-        models = rolesFor(choice, latest.catalog.providers, localModel);
+        models = rolesFor(choice, latest.catalog.providers, localModel, localServer);
         // Every vendor but Claude must name a model: all-null would silently mean Claude.
         noModel = choice !== "anthropic" && models.brain === null;
         if (noModel || mine !== run) return null;
         const next: EngineSettings = structuredClone(latest.settings);
-        taken = !addServer(next, serverOf(choice, latest));
+        // A server on this Mac the settings do not name yet is saved with the model picked on it.
+        const local = choice === "local" && localServer !== undefined && !Object.hasOwn(next.endpoints, localServer) ? localServersOf(latest).find((l) => l.name === localServer) : undefined;
+        taken = !addServer(next, serverOf(choice, latest) ?? local);
         if (taken) return null;
         next.agent = "llm";
         next.models = models;
@@ -289,8 +268,8 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   async function checkLocal(): Promise<void> {
     const mine = ++run;
     go({ kind: "local-checking" });
-    const result = await fetchLocalModels(deps.api);
-    if (mine === run) go({ kind: "local", result });
+    const found = await findLocalModels(deps.api, localServersOf(view));
+    if (mine === run) go({ kind: "local", found });
   }
 
   async function saveKey(vendor: string, input: HTMLInputElement): Promise<void> {
@@ -361,7 +340,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
 
   function chooseScreen(): Node[] {
     const signIn = view?.catalog.providers.find((p) => p.connection === "sign-in");
-    const current = view ? currentChoice(view.settings, view.catalog.providers) : null;
+    const current = view ? currentChoice(view.settings, view.catalog.providers, view.catalog.localServers) : null;
     // One row per way to think (board R-SET Model): the one in use carries a check mark.
     const opt = (key: string, title: string, blurb: string, onClick: () => void, disabled = false): HTMLElement => {
       const on = choiceKey(current) === key;
@@ -380,7 +359,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     };
     return [
       h("div", { className: "qs-choices" }, [
-        opt("local", "On this Mac (Ollama)", "Free and private. Needs Ollama and a model pulled.", () => void checkLocal()),
+        opt("local", "On this Mac", "Free and private. Uses the models of a model app on this Mac.", () => void checkLocal()),
         opt("anthropic", "Claude (API key)", "Best answers. Pay per use with your Anthropic key.", () => go({ kind: "key", vendor: "anthropic" })),
         opt("openai", "OpenAI (API key)", "Pay per use with your OpenAI key.", () => go({ kind: "key", vendor: "openai" })),
         ...otherKeyProviders(view).map((p) =>
@@ -398,45 +377,38 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     ];
   }
 
-  function localScreen(result: LocalModels): Node[] {
+  function localScreen(found: LocalFound[]): Node[] {
     const back = backButton();
     const again = button("Check again", () => void checkLocal(), "secondary", { "data-action": "recheck" });
-    if (!result.reachable) {
-      const text =
-        result.reason === "unreachable"
-          ? "Ollama is not running. Install it from ollama.com, open it, then check again."
-          : result.reason === "not_loopback" || result.reason === "unknown_endpoint"
-            ? `The "${LOCAL_ENDPOINT}" server in Advanced → Custom model servers is missing or not on this Mac.`
-            : result.reason === "bad_reply"
-              ? "Something answered on Ollama's port, but not like Ollama."
-              : "Engine unreachable — is it running?";
-      return [h("p", { className: "warn", attrs: { "data-note": "local" }, text }), h("div", { className: "row" }, present([again, back]))];
-    }
-    if (result.models.length === 0 && result.skipped > 0) {
-      return [
-        h("p", { className: "warn", attrs: { "data-note": "local" }, text: "Ollama's models have names Engine can't use. Pick a model in Advanced → Model per role." }),
-        h("div", { className: "row" }, present([again, back])),
-      ];
-    }
-    if (result.models.length === 0) {
-      return [
-        h("p", { className: "warn", attrs: { "data-note": "local" }, text: "Ollama is running but has no models yet. In Terminal, run:" }),
-        h("code", { text: LOCAL_SUGGESTED_PULL }),
-        h("div", { className: "row" }, present([again, back])),
-      ];
-    }
-    const pick = h("select", { attrs: { name: "local-model" } });
-    for (const m of result.models) {
-      const o = h("option", { text: m });
-      o.value = m;
-      pick.appendChild(o);
-    }
+    const retry = (text: string, extra: Node | null = null): Node[] =>
+      present([h("p", { className: "warn", attrs: { "data-note": "local" }, text }), extra, h("div", { className: "row" }, present([again, back]))]);
+    const only = found.length === 1 ? found[0]?.result : undefined;
+    if (only?.reachable === true && only.models.length === 0 && only.skipped > 0) return retry("Ollama's models have names Engine can't use. Pick a model in Advanced → Model per role.");
+    const problem = localProblem(found, (r) =>
+      r.reason === "unreachable"
+        ? "Ollama is not running. Install it from ollama.com, open it, then check again."
+        : r.reason === "not_loopback" || r.reason === "unknown_endpoint"
+          ? `The "${LOCAL_ENDPOINT}" server in Advanced → Custom model servers is missing or not on this Mac.`
+          : r.reason === "bad_reply"
+            ? "Something answered on Ollama's port, but not like Ollama."
+            : "Engine unreachable — is it running?",
+    );
+    // Ollama up with nothing pulled: the one server whose models a command can fetch.
+    const pull = found.some((f) => f.server.name === LOCAL_ENDPOINT && f.result.reachable && f.result.models.length === 0 && f.result.skipped === 0);
+    if (problem !== null) return retry(pull ? `${problem.replace(/\.$/, "")}. In Terminal, run:` : problem, pull ? h("code", { text: LOCAL_SUGGESTED_PULL }) : null);
+    const { select, picked } = localModelPicker(found);
+    const running = found.filter((f) => f.result.reachable && f.result.models.length > 0).map((f) => f.server.label);
+    const use = (): void => {
+      const p = picked();
+      void apply("local", p.model, p.server);
+    };
     return [
-      h("p", { className: "hint", text: "Ollama is running. Pick a model; Engine uses it for everything." }),
-      pick,
-      h("div", { className: "row" }, present([button("Use this model", () => void apply("local", pick.value), "", { "data-action": "use-local" }), back])),
+      h("p", { className: "hint", text: `${running.join(" and ")} ${running.length > 1 ? "are" : "is"} running. Pick a model; Engine uses it for everything.` }),
+      select,
+      h("div", { className: "row" }, present([button("Use this model", use, "", { "data-action": "use-local" }), back])),
     ];
   }
+
 
   /**
    * One path per state (owner, 2026-12-10: the old card showed "use the saved key", "or paste a
@@ -518,7 +490,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         body = [h("p", { className: "hint", text: "Looking for Ollama on this Mac…" })];
         break;
       case "local":
-        body = localScreen(screen.result);
+        body = localScreen(screen.found);
         break;
       case "key":
         body = keyScreen(screen.vendor, screen.error, screen.replace === true);

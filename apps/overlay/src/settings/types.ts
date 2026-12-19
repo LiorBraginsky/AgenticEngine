@@ -33,6 +33,7 @@ export type {
   EngineModelEntry,
   EngineModelState,
   EngineModelsView,
+  CatalogEntry,
 } from "@agentic/contracts";
 
 export const DEFAULT_HOTKEYS: Readonly<Record<HotkeyId, string>> = {

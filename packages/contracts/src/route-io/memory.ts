@@ -106,20 +106,35 @@ export type ConversationQuery = z.input<typeof ConversationQuery>;
 /** The most memory actions one reply carries in the feed (a safety bound). */
 export const CONVERSATION_ACTIONS_MAX = 50;
 
+/** The longest `place` and `summary` an action carries (the app writes both; the overlay shows them as text). */
+export const ACTION_PLACE_MAX = 40;
+export const ACTION_SUMMARY_MAX = 120;
+
 /**
- * One thing Engine did with memory while making a reply, as the app recorded it (never from the
- * model's words): it recalled a fact that shaped the reply, remembered one, or forgot one.
+ * One thing Engine did while making a reply, as the app recorded it (never from the model's
+ * words): it recalled a fact that shaped the reply, remembered one, forgot one, used a connector
+ * (`connector`) or ran one of its own tools (`tool`).
  * `text` is the fact as memory holds it now, only while that fact is live: never on a forget or
  * a failed action, and on a remember only while the fact it made is live. `fact_id` names that
  * live fact (open it, or Undo a remember); a remember gets it only when it is the id that very
  * remember call returned and the fact still holds the text remembered, else it is counted only. `failed`: it was tried, nothing
- * changed (a refused duplicate remember is not listed at all).
+ * changed (a refused duplicate remember is not listed at all). `waiting`: it waits for the user's approval.
+ * `place` (a short service name, e.g. the connector's display name) and `summary` (verb + thing,
+ * written by the app) describe a connector or tool action; `link` is an http(s) URL the app had
+ * from a trusted field (never from model text or tool results); no link is written for connector
+ * actions yet (no such field today). `count` is how many identical actions this one stands for
+ * (absent: one). The daemon keeps these records 90 days, applied when it starts.
  */
 export const ConversationAction = z.object({
-  kind: z.enum(["recalled", "remembered", "forgot"]),
+  kind: z.enum(["recalled", "remembered", "forgot", "connector", "tool"]),
   text: z.string().min(1).optional(),
   fact_id: MemoryId.optional(),
   failed: z.literal(true).optional(),
+  waiting: z.literal(true).optional(),
+  place: z.string().min(1).max(ACTION_PLACE_MAX).optional(),
+  summary: z.string().min(1).max(ACTION_SUMMARY_MAX).optional(),
+  link: z.url({ protocol: /^https?$/ }).max(2048).optional(),
+  count: z.number().int().min(2).max(1000).optional(),
 });
 export type ConversationAction = z.infer<typeof ConversationAction>;
 
@@ -129,8 +144,10 @@ export const ConversationMessage = z.object({
   role: z.string(),
   content: z.string(),
   created_at: z.number().int().nonnegative(),
-  /** Engine replies only: what Engine did with memory in that turn; left out when nothing. */
+  /** Engine replies only: what Engine did in that turn; left out when nothing. */
   actions: z.array(ConversationAction).min(1).max(CONVERSATION_ACTIONS_MAX).optional(),
+  /** User messages only: how the message arrived (spoken or typed); left out when not known. */
+  input: z.enum(["voice", "text"]).optional(),
 });
 /** GET /memory/conversation reply: newest first; `next_before` is null when nothing is older. */
 export const ConversationReply = z.object({

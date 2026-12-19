@@ -37,7 +37,7 @@ import { mountQuickVoice, type QuickVoice } from "./voice/quick-voice-mount.js";
 import { initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
 import { isContent, type RenderMode } from "./widgets/dismiss-policy.js";
 import { answerInline, outcomeInline, shownInPill } from "./palette/routing.js";
-import { readAuthToken } from "./daemon-auth.js";
+import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import { getPresencePref, hasLocalPresence, parsePresencePref, setPresencePref, type PresencePref } from "./presence/prefs.js";
 import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, parsePresenceLevel } from "./presence/events.js";
 import { createLevelDriver, rafClock } from "./presence/level.js";
@@ -57,7 +57,7 @@ import { ProactiveAction, type OutboxItem } from "./proactive/api.js";
 import { createRitualsApi } from "./rituals/api.js";
 import { createRitualsPanel } from "./rituals/panel.js";
 import { createPaletteMemory } from "./palette/memory-view.js";
-import { DAEMON_HTTP_BASE } from "./daemon-auth.js";
+import { openLink } from "./connectors/connectors-api.js";
 
 // Demo-1 fix (Step 6): tray liveness is driven ENTIRELY by the Rust-side TCP
 // health poll (lib.rs, single source) — independent of this webview and the
@@ -126,7 +126,7 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   rituals: ritualsPanel,
   feed: createDaemonFeed(memoryApi),
   // Undo of a remember under a reply: the fact-forget route ("already gone" counts as undone).
-  memoryActions: { undo: async (factId) => ["ok", "stale"].includes((await forgetFact(memoryApi, factId)).kind) },
+  memoryActions: { undo: async (factId) => ["ok", "stale"].includes((await forgetFact(memoryApi, factId)).kind), openLink: (url) => void openLink(memoryApi, url) },
   markers: ritualMarkers(() => ritualsApi.view()),
   // Memory opens inside the palette (palette/memory-view.ts), no window of its own.
   // Its keys go through hostKey first, as the field's do (voice's Esc, the auto-close cancel).

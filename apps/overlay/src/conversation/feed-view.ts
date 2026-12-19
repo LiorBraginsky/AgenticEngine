@@ -13,11 +13,13 @@
  * row's controls (`rowActions`) are one tab stop (the arrow keys move between them).
  * An older page that failed to load: a quiet .feed-retry row at the top, no automatic retry.
  * Markers (feed-markers.ts): a quiet .feed-marker row "<text> <time>" among the messages.
+ * A spoken user message has a quiet mic glyph beside its time (.feed-spoken, labelled "Spoken").
  * textContent only.
  */
 import { MAX_FEED_MESSAGES, type ConversationFeed, type FeedLoad, type FeedMessage } from "./feed.js";
 import { interleave, type FeedMarker, type FeedMarkers } from "./feed-markers.js";
 import { createActionLines, type ActionLineDeps } from "./action-line.js";
+import { icon } from "../ui/ds.js";
 
 export interface FeedViewOptions {
   /** The element that scrolls; the view owns its children. */
@@ -101,9 +103,21 @@ export function messageRow(m: FeedMessage, now: number, locale?: string | readon
   }
   const time = div("feed-time", formatWhen(m.at, now, locale));
   time.title = new Date(m.at).toLocaleString(locale === undefined ? undefined : [...(typeof locale === "string" ? [locale] : locale)]);
+  if (m.role === "user" && m.input === "voice" && !m.forgotten) time.prepend(spokenMark());
   if (actions === undefined) row.appendChild(time);
   else row.appendChild(div("feed-meta")).append(time, actions);
   return row;
+}
+
+/** The quiet mark of a spoken message: a mic glyph with its accessible name. */
+function spokenMark(): HTMLElement {
+  const mark = document.createElement("span");
+  mark.className = "feed-spoken";
+  mark.setAttribute("role", "img");
+  mark.setAttribute("aria-label", "Spoken");
+  mark.title = "Spoken";
+  mark.appendChild(icon("mic", 11));
+  return mark;
 }
 
 /**
@@ -120,7 +134,7 @@ function oneTabStop(row: HTMLElement, line: HTMLElement, actions: HTMLElement | 
   row.addEventListener("keydown", (e) => {
     const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
     if (step === 0) return;
-    const stops = [...line.querySelectorAll<HTMLElement>(".feed-acts-toggle, .feed-act-fact, .feed-act-undo"), ...forget]
+    const stops = [...line.querySelectorAll<HTMLElement>(".feed-acts-toggle, .feed-act-fact, .feed-act-link, .feed-act-undo"), ...forget]
       .filter((b) => !b.hasAttribute("disabled"));
     const at = stops.indexOf(e.target as HTMLElement);
     if (at < 0 || stops.length < 2) return;

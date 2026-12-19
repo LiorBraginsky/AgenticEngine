@@ -80,7 +80,7 @@ test("the reply carries every tool its turn ran, and a later turn shows them in 
   expect(first.nextState.messages.at(-1)).toEqual({
     role: "assistant",
     content: "Could not open it.",
-    actions: [{ tool: "open_project", outcome: "failed" }],
+    actions: [{ tool: "open_project", outcome: "failed", label: { kind: "tool", place: "Engine", summary: "Used a tool" } }],
   });
   await provider.advance(first.nextState, { type: "session_start", trigger: "user", text: "did it open?", client_session_id: "c" });
   expect(requests[2]!.system).toContain('- Your reply "Could not open it.": open_project (failed, nothing changed)');

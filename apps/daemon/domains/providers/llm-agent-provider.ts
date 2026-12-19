@@ -21,9 +21,8 @@ import type {
   ProviderResult,
   ProviderSessionState,
   SessionMessage,
-  TurnAction,
 } from "./provider.js";
-import { renderActionSection, toolOutcome } from "./action-record.js";
+import { renderActionSection } from "./action-record.js";
 import { composeSystemPrompt } from "./system-prompt.js";
 import { markedOrdinals, renderMemorySection, splitRemembered, takeMemoryMarks } from "./memory-block.js";
 import {
@@ -35,7 +34,7 @@ import {
   type MemoryActionTurnContext,
   previewStr,
 } from "../memory/index.js";
-import { RememberRecord } from "./remember-record.js";
+import { TurnRecord } from "./turn-record.js";
 import { MEMORY_ACTION_TOOLS, buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
 import { complete, type ModelClient, type ModelMessage } from "../models/index.js";
 import {
@@ -405,11 +404,9 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       // Only this turn's model input carries the block; the stored history keeps the user's words.
       if (spoken) convo[convo.length - 1] = { role: "user", content: withSpokenOutcome(userMessage.content, spoken) };
       let replyText = "";
-      // The tools this turn ran (name + outcome), kept with the reply for later turns.
-      const turnActions: TurnAction[] = [];
-      // The facts this turn's remember calls created or replaced, by the ids the port returned
-      // (never by text): the only source of a remembered line's fact (Undo). RAM only (endTurn).
-      const remembers = new RememberRecord(turnCtx?.ordinalMap ?? new Map());
+      // The tools this turn ran (name, outcome, the app's label) and the facts its remember calls
+      // created or replaced, by the ids the port returned (never by text): turn-record.ts.
+      const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);
       let rounds = 0;
       let requestTools = useTools;
 
@@ -531,11 +528,11 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
                 });
               }
             }
-            remembers.note(tu.name, tu.input, result);
+            record.noteMemory(tu.id, tu.name, tu.input, result);
             results.push({ callId: tu.id, name: tu.name, content: serializeToolResult(result) });
           }
           convo.push({ role: "tool", results });
-          for (const r of results) turnActions.push({ tool: r.name, outcome: toolOutcome(r.content) });
+          record.noteResults(results);
 
           rounds++;
           // C1 backstop (spec §3.6 D6b): bound tool-executing rounds at write-cap + read-cap;
@@ -586,10 +583,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         messages: [...messages, {
           role: "assistant",
           content: replyText,
-          ...(turnActions.length > 0 ? { actions: turnActions } : {}),
+          ...record.fields(),
           ...(recalled.length > 0 ? { recalled } : {}),
-          ...(remembers.made.length > 0 ? { remembered: remembers.made } : {}),
-          ...(remembers.replaced.length > 0 ? { replaced: remembers.replaced } : {}),
         }],
       };
       return { ok: true, nextState, outbound: withoutEarlyAck(outbound), finalText: replyText, modelCalls, ...(marked.used ? { usedMemory: true } : {}) };

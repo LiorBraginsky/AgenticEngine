@@ -2,6 +2,7 @@ import { type Database, openDb } from "@agentic/kernel";
 import { mkdirSync, appendFileSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { SCHEMA_DDL, REDACTION_MARKER } from "./schema.js";
+import { ensureMessageInputColumn } from "./action-records.js";
 import type { SessionMessage, TailMeta } from "./memory-provider.js";
 import type { DistilledFact } from "./memory-provider.js";
 import { normalizeFactText, dedupConnectorKey } from "./normalize-fact-text.js";
@@ -211,6 +212,7 @@ export class MemoryStore {
     this.db = openDb(join(opts.dataDir, "memory.sqlite"));
     this.db.exec(SCHEMA_DDL);
     this.ensureForgottenFactsCanonicalColumn(); // hybrid-retrieval R2 [grill #5]: always-run guarded add for existing stores
+    ensureMessageInputColumn(this.db); // action records: messages.input on a store made before it
   }
 
   /** Subscribe to the write-observer hook (hybrid-retrieval chunk-03). Exactly one

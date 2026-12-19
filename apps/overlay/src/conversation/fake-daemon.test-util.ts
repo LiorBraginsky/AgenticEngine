@@ -5,7 +5,7 @@
 import type { ConversationAction, ConversationReply } from "@agentic/contracts";
 import type { LoadPage, PageResult } from "./feed.js";
 
-export interface Msg { id: string; role: string; content: string; created_at: number; actions?: ConversationAction[] }
+export interface Msg { id: string; role: string; content: string; created_at: number; actions?: ConversationAction[]; input?: "voice" | "text" }
 
 export interface FakeConversation {
   /** Oldest first; push to add a message, as the daemon stores a turn. */

@@ -35,6 +35,8 @@ export interface FeedMessage {
   readonly live: boolean;
   /** An Engine reply's memory actions as the daemon recorded them (never from its words); none on a live row. */
   readonly actions?: readonly ConversationAction[];
+  /** A user message's way in: spoken ("voice") or typed ("text"); absent when not known or live. */
+  readonly input?: "voice" | "text";
 }
 
 export type PageResult =
@@ -79,19 +81,20 @@ export const MAX_FEED_MESSAGES = 300;
 /** Enough pages to cover MAX_FEED_MESSAGES at the daemon's smallest page; a bound, not a target. */
 const MAX_REREAD_PAGES = 20;
 
-interface Stored { id: string; role: FeedRole; text: string; at: number; forgotten: boolean; actions?: readonly ConversationAction[]; older?: boolean }
+interface Stored { id: string; role: FeedRole; text: string; at: number; forgotten: boolean; actions?: readonly ConversationAction[]; input?: "voice" | "text"; older?: boolean }
 /** `known`: the stored ids loaded when the row was shown; none of them can be its stored copy. */
 interface Live { key: string; role: FeedRole; text: string; at: number; known: ReadonlySet<string> }
 
 function toStored(m: ConversationReply["messages"][number]): Stored {
   const forgotten = m.content === FORGOTTEN_MARKER;
   const actions = forgotten || m.actions === undefined || m.actions.length === 0 ? undefined : m.actions;
-  return { id: m.id, role: m.role === "user" ? "user" : "engine", text: forgotten ? "" : m.content, at: m.created_at, forgotten, ...(actions ? { actions } : {}) };
+  const input = !forgotten && m.role === "user" ? m.input : undefined;
+  return { id: m.id, role: m.role === "user" ? "user" : "engine", text: forgotten ? "" : m.content, at: m.created_at, forgotten, ...(actions ? { actions } : {}), ...(input ? { input } : {}) };
 }
 
 /** The same text, forgotten state and memory actions (what a row shows). */
 function sameShown(a: Stored, b: Stored): boolean {
-  return a.text === b.text && a.forgotten === b.forgotten && JSON.stringify(a.actions ?? null) === JSON.stringify(b.actions ?? null);
+  return a.text === b.text && a.forgotten === b.forgotten && a.input === b.input && JSON.stringify(a.actions ?? null) === JSON.stringify(b.actions ?? null);
 }
 
 export function createConversationFeed(deps: FeedDeps): ConversationFeed {
@@ -280,7 +283,7 @@ export function createConversationFeed(deps: FeedDeps): ConversationFeed {
   }
 
   function messages(): readonly FeedMessage[] {
-    const out: FeedMessage[] = stored.map((s) => ({ key: s.id, role: s.role, text: s.text, at: s.at, forgotten: s.forgotten, live: false, ...(s.actions ? { actions: s.actions } : {}) }));
+    const out: FeedMessage[] = stored.map((s) => ({ key: s.id, role: s.role, text: s.text, at: s.at, forgotten: s.forgotten, live: false, ...(s.actions ? { actions: s.actions } : {}), ...(s.input ? { input: s.input } : {}) }));
     // A live row goes after every stored message of its time or earlier.
     for (const l of live) {
       let i = out.length;

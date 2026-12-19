@@ -5,6 +5,7 @@ import type { MemoryScanner } from "./scanner/memory-scanner.js";
 import { normalizeFactText } from "./normalize-fact-text.js";
 import { memDebug } from "./debug-log.js";
 import { turnEvents, type TurnSlot } from "./turn-actions.js";
+import { deleteTurnRecords } from "./action-records.js";
 
 export { REDACTION_MARKER };
 
@@ -186,7 +187,8 @@ export class WriteGate {
     return { ok: true, erased: this.eraseMessages(rows.map((r) => r.id), ctx, scrubEvents) };
   }
 
-  /** §0.4 audit-trail scrub for the turns of some messages of one thread (rows kept, fact_text gone). */
+  /** §0.4 audit-trail scrub for the turns of some messages of one thread (rows kept, fact_text gone),
+   *  and the action records of those turns deleted (action-records.ts, same turn rule). */
   private scrubTurnEvents(threadId: string, messageIds: readonly string[]): void {
     const db = this.store.rawDb();
     const msgs = db
@@ -197,6 +199,7 @@ export class WriteGate {
       .all(threadId) as { id: string; created_at: number }[];
     const scrub = db.query("UPDATE memory_action_events SET fact_text = ? WHERE id = ?");
     const indexOf = new Map(msgs.map((m, i) => [m.id, i]));
+    deleteTurnRecords(db, msgs, messageIds);
     const eventsOf = turnEvents(msgs, events); // each event's slot once per thread
     const done = new Set<string>();
     for (const messageId of messageIds) {

@@ -56,6 +56,7 @@ import {
   SettingsViewReply,
   VoiceModelsReply,
   EngineModelsReply,
+  ModelCatalogReply,
   type EngineSettings,
   type KeyRequest,
   type LocalModelsQuery,
@@ -65,6 +66,9 @@ import {
   type TurnsView,
   type VoiceModelRequest,
   type EngineModelsView,
+  type ModelCatalogAddRequest,
+  type ModelCatalogQuery,
+  type ModelCatalogView,
   type VoiceModelsView,
 } from "./settings.js";
 
@@ -139,6 +143,8 @@ export interface RouteTypes {
   "settings.engine-models": { request: undefined; reply: EngineModelsView };
   "settings.engine-models-download": { request: VoiceModelRequest; reply: EngineModelsView };
   "settings.engine-models-remove": { request: VoiceModelRequest; reply: EngineModelsView };
+  "settings.engine-models-add": { request: ModelCatalogAddRequest; reply: EngineModelsView };
+  "settings.model-catalog": { request: ModelCatalogQuery; reply: ModelCatalogView };
   "settings.turns": { request: undefined; reply: TurnsView };
 
   "proactive.list": { request: OutboxQuery; reply: Outbox };
@@ -217,6 +223,8 @@ export const ROUTE_IO = Object.freeze({
   "settings.engine-models": settings({ "2xx": EngineModelsReply }),
   "settings.engine-models-download": settings({ "2xx": EngineModelsReply }, "json"),
   "settings.engine-models-remove": settings({ "2xx": EngineModelsReply }, "json"),
+  "settings.engine-models-add": settings({ "2xx": EngineModelsReply }, "json"),
+  "settings.model-catalog": settings({ "2xx": ModelCatalogReply }, "query"),
   "settings.turns": settings({ "2xx": unchecked }),
 
   "proactive.list": proactive({ "2xx": Outbox }, "query"),

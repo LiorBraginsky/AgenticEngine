@@ -49,29 +49,53 @@ export class EngineModelLibrary {
   private readonly busy = new Map<string, EngineModelState>();
   private readonly queue: EngineModel[] = [];
   private running = false;
+  /** Catalogue picks this run (queued, downloading or failed); on disk they list themselves. */
+  private readonly picked = new Map<string, EngineModel>();
 
   constructor(private readonly opts: EngineModelLibraryOptions) {}
+
+  /**
+   * Every model to show: Engine's list, catalogue picks, then any other GGUF in the folder
+   * (downloaded from the catalogue in an earlier run), named by its file.
+   */
+  catalogue(): EngineModel[] {
+    const known = [...ENGINE_MODELS, ...[...this.picked.values()].filter((p) => !ENGINE_MODELS.some((m) => m.file === p.file))];
+    const files = new Set(known.map((m) => m.file));
+    const earlier = this.opts.server.models().filter((f) => !files.has(f.name)).map((f): EngineModel => {
+      const stem = f.name.slice(0, -MODEL_FILE_SUFFIX.length);
+      return { id: `file:${stem}`, name: stem, file: f.name, url: "", bytes: f.bytes, sha256: "", licence: "", licenceUrl: "", recommended: false, note: "Downloaded from the catalogue." };
+    });
+    return [...known, ...earlier];
+  }
+
+  /** Queue a catalogue pick (hub-catalog.ts pinned its file). False as request() is. */
+  add(model: EngineModel): boolean {
+    const same = this.catalogue().find((m) => m.file === model.file);
+    if (same !== undefined) return this.request(same.id);
+    this.picked.set(model.id, model);
+    return this.request(model.id);
+  }
 
   get canDownload(): boolean {
     return this.opts.server.available;
   }
 
   knows(id: string): boolean {
-    return ENGINE_MODELS.some((m) => m.id === id);
+    return this.catalogue().some((m) => m.id === id);
   }
 
   states(): Record<string, EngineModelState> {
     const files = new Set(this.opts.server.models().map((f) => f.name));
     return Object.fromEntries(
-      ENGINE_MODELS.map((m) => [m.id, this.busy.get(m.id) ?? (files.has(m.file) ? { state: "installed", bytes: m.bytes } : { state: "missing", bytes: m.bytes })]),
+      this.catalogue().map((m) => [m.id, this.busy.get(m.id) ?? (files.has(m.file) ? { state: "installed", bytes: m.bytes } : { state: "missing", bytes: m.bytes })]),
     );
   }
 
   /** Queue a download. False when it is already there, queued or running. */
   request(id: string): boolean {
-    const m = ENGINE_MODELS.find((e) => e.id === id);
+    const m = this.catalogue().find((e) => e.id === id);
     const st = this.states()[id];
-    if (!m || !this.canDownload || st === undefined || st.state === "installed" || st.state === "queued" || st.state === "downloading") return false;
+    if (!m || m.url === "" || !this.canDownload || st === undefined || st.state === "installed" || st.state === "queued" || st.state === "downloading") return false;
     this.busy.set(id, { state: "queued", bytes: m.bytes });
     this.queue.push(m);
     void this.drain();
@@ -79,13 +103,14 @@ export class EngineModelLibrary {
   }
 
   remove(id: string, inUse: Set<string>): { ok: true } | { ok: false; error: "unknown_model" | "in_use" | "busy" } {
-    const m = ENGINE_MODELS.find((e) => e.id === id);
+    const m = this.catalogue().find((e) => e.id === id);
     if (!m) return { ok: false, error: "unknown_model" };
     const st = this.busy.get(id);
     if (st && (st.state === "queued" || st.state === "downloading")) return { ok: false, error: "busy" };
     if (inUse.has(servedId(m))) return { ok: false, error: "in_use" };
     removeFile(join(this.opts.modelsDir, m.file));
     this.busy.delete(id);
+    this.picked.delete(id);
     void this.opts.server.restart();
     return { ok: true };
   }

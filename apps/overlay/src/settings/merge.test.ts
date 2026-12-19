@@ -48,3 +48,14 @@ test("per-language voices merge per language: a removed override stays removed, 
   expect(JSON.parse(JSON.stringify(merged.voice.tts.languages))).toEqual({ en: "macos-say" });
   expect(merged.voice.replyLanguage).toBe("uk");
 });
+
+test("a language the user removed stays removed in what is sent, while the server's other change survives", () => {
+  const b = base();
+  b.voice.tts = { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk" } };
+  const draft = structuredClone(b);
+  delete draft.voice.tts.languages.uk;
+  const latest = { ...structuredClone(b), presence: { ...b.presence, mode: "voice-only" as const } };
+  const sent = JSON.parse(JSON.stringify(mergeEdits(b, draft, latest))) as typeof b;
+  expect(sent.voice.tts.languages).toEqual({ en: "kokoro-en" });
+  expect(sent.presence.mode).toBe("voice-only");
+});

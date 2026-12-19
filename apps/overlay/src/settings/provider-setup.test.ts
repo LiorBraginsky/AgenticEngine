@@ -9,9 +9,9 @@ interface Req { method: string; path: string; body: unknown; auth: string | null
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
-function fakeEngine(opts: { local?: () => Response; key?: () => Response; putStatus?: number; restartRequired?: boolean } = {}) {
+function fakeEngine(opts: { local?: () => Response; key?: () => Response; putStatus?: number; restartRequired?: boolean; view?: SettingsView } = {}) {
   const reqs: Req[] = [];
-  let view: SettingsView = sampleView();
+  let view: SettingsView = opts.view ?? sampleView();
   const fetchFn: SettingsApiDeps["fetchFn"] = async (url, init) => {
     const u = new URL(url);
     const method = init?.method ?? "GET";
@@ -345,4 +345,35 @@ test("a setting changed elsewhere between the card's read and its write is kept 
   expect(e.get().agent).toBe("llm");
   expect(e.get().presence.mode).toBe("voice-only");
   expect(done).toEqual([{ choice: "local", brain: "openai-compat:qwen3:8b@ollama", restartRequired: false }]);
+});
+
+/** The sample view plus one more key provider in the Engine's catalogue. */
+function withExtraKeyProvider(): SettingsView {
+  const v = sampleView();
+  v.catalog.providers.push({ vendor: "google", label: "Google (Gemini)", name: "Gemini", connection: "api-key", keyProvider: "google", keyHelp: "keys.example → API keys", suggestedModels: ["gem-1"] });
+  return v;
+}
+
+test("a key provider the catalogue lists beyond the fixed two gets its own row, key screen and roles", async () => {
+  const e = fakeEngine({ view: withExtraKeyProvider() });
+  const done = mount(e.api);
+  await flush();
+  expect([...host.querySelectorAll<HTMLButtonElement>("[data-choice]")].map((c) => c.dataset["choice"])).toEqual(["local", "anthropic", "openai", "google", "sign-in"]);
+  expect(host.querySelector('[data-choice="google"] .qs-choice-title')?.textContent).toBe("Gemini (API key)");
+  await click('[data-choice="google"]');
+  expect(host.querySelector(".hint")?.textContent).toBe("Create a key at keys.example → API keys. It is stored in your macOS Keychain, never in a file.");
+  host.querySelector<HTMLInputElement>('input[name="setup-key"]')!.value = "k-1";
+  await click('[data-action="save-key"]');
+  expect(e.reqs.find((r) => r.path === "/settings/key")?.body).toEqual({ provider: "google", value: "k-1" });
+  const put = e.reqs.find((r) => r.method === "PUT")!.body as EngineSettings;
+  expect(put.models).toEqual({ brain: "google:gem-1", fast: "google:gem-1", memory: "google:gem-1" });
+  expect(done).toEqual([{ choice: "google", brain: "google:gem-1", restartRequired: false }]);
+  expect(host.textContent).toContain("Gemini");
+  expect(currentChoice(e.current().settings, e.current().catalog.providers)).toBe("google");
+});
+
+test("a vendor the catalogue does not list as a key provider is no choice", () => {
+  const v = sampleView();
+  v.settings.models = { brain: "google:gem-1", fast: null, memory: null };
+  expect(currentChoice(v.settings, v.catalog.providers)).toBeNull();
 });

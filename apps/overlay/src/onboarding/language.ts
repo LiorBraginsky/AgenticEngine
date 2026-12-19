@@ -7,9 +7,10 @@
  * keep their own voices. Only voice.stt and the listed languages' voices
  * (voice.tts.languages[lang]) change.
  *
- * One STT for all languages, not one per language. Rows show the models the Engine uses now
- * (language-step.ts setStored); until the Engine answers they show the recommended ones
- * (LANGUAGE_PACKS; the first language's STT). Only a model the user picked is written
+ * One STT for all languages, not one per language, and it does not follow the languages listed:
+ * a model tuned for one of them is offered, never switched to (model-rank.ts). Rows show the
+ * models the Engine uses now (language-step.ts setStored); until the Engine answers they show
+ * the recommended ones (RECOMMENDED_STT, LANGUAGE_PACKS). Only a model the user picked is written
  * (VoiceChoice), so moving on unchanged replaces nothing (catalog ids, daemon settings/catalog.ts).
  */
 import { VOICE_LANGUAGES, type EngineSettings, type VoiceLanguage } from "../settings/types.js";
@@ -19,20 +20,23 @@ export interface LanguagePack {
   name: string;
   /** Its English name, for a reader who doesn't read that script. */
   english: string;
-  /** Catalog ids. */
-  stt: string;
+  /** Catalog id of the voice made for it: what a language added here speaks with. */
   tts: string;
 }
 
 export const LANGUAGE_PACKS: Readonly<Record<VoiceLanguage, LanguagePack>> = {
-  // Parakeet's Ukrainian fine-tune also hears English words inside Ukrainian (surzhyk, code-switching).
-  uk: { name: "Українська", english: "Ukrainian", stt: "parakeet-tdt-0.6b-v3-uk", tts: "holos-uk" },
-  en: { name: "English", english: "English", stt: "parakeet-tdt-0.6b-v3", tts: "kokoro-en" },
-  // Whisper turbo hears Russian better than either Parakeet (catalog note).
-  ru: { name: "Русский", english: "Russian", stt: "whisper-large-v3-turbo", tts: "qwen3-tts-ru" },
+  uk: { name: "Українська", english: "Ukrainian", tts: "holos-uk" },
+  en: { name: "English", english: "English", tts: "kokoro-en" },
+  ru: { name: "Русский", english: "Russian", tts: "qwen3-tts-ru" },
 };
 
-/** The language the step starts with (owner 2026-12-14); more are added with "Add language". */
+/** The listening model shown before the Engine names its own: the catalogue's default. */
+export const RECOMMENDED_STT = "parakeet-tdt-0.6b-v3";
+
+/**
+ * The only default language (owner 2026-12-19): the step starts with it alone, and every other
+ * language is added by the user with "Add language".
+ */
 export const DEFAULT_LANGUAGE: VoiceLanguage = "en";
 
 export function parseVoiceLanguage(x: unknown): VoiceLanguage | undefined {
@@ -51,11 +55,11 @@ export interface VoiceChoice {
   voices: Partial<Record<VoiceLanguage, string>>;
 }
 
-/** The models a row shows before the Engine's own are known: the first language's STT, each language's voice. */
+/** The models a row shows before the Engine's own are known: the default STT, each language's voice. */
 export function recommendedVoices(languages: readonly VoiceLanguage[]): { stt: string; voices: Partial<Record<VoiceLanguage, string>> } {
   const voices: Partial<Record<VoiceLanguage, string>> = {};
   for (const l of languages) voices[l] = LANGUAGE_PACKS[l].tts;
-  return { stt: LANGUAGE_PACKS[languages[0] ?? DEFAULT_LANGUAGE].stt, voices };
+  return { stt: RECOMMENDED_STT, voices };
 }
 
 /** Shape only (ids are short strings): the Engine validates the ids and refuses unknown ones. */

@@ -22,6 +22,13 @@ const toLanguages = (host: HTMLElement): void => { click(host, ".ob-next"); clic
 const rows = (host: HTMLElement): string[] => [...host.querySelectorAll<HTMLElement>(".ob-vrow")].map((r) => r.dataset["row"] ?? "");
 const modelText = (host: HTMLElement, row: string): string | null | undefined => host.querySelector(`.ob-vrow[data-row="${row}"] .ob-vmodel`)?.textContent;
 const stateOf = (host: HTMLElement, row: string): HTMLElement => host.querySelector<HTMLElement>(`.ob-vrow[data-row="${row}"] .ob-vstate`)!;
+const tilesOf = (host: HTMLElement): string[] => [...host.querySelectorAll<HTMLElement>(".ob-tile")].map((t) => t.dataset["language"] ?? "");
+const box = (host: HTMLElement): HTMLElement => host.querySelector<HTMLElement>(".ob-dlbox")!;
+/** Open a row's short menu and pick a model from it. */
+const pickModel = (host: HTMLElement, row: string, id: string): void => {
+  click(host, `.ob-vrow[data-row="${row}"] .ob-change`);
+  click(host, `.ob-menu[data-pick="${row}"] .ob-menuitem[data-model="${id}"]`);
+};
 /** Let the step's awaited library calls settle. */
 const settle = async (): Promise<void> => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 
@@ -66,50 +73,67 @@ function library(states: Record<string, ModelState> = {}, canDownload = true) {
   };
 }
 
-test("English is the only language at first, under the listening row; each row names its model and size from the Engine", async () => {
+test("English is the only language at first, and the only tile; each model row names its model and size from the Engine", async () => {
   const host = makeHost();
   const lib = library();
   renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
   toLanguages(host);
+  // No language is there before the user adds it: one tile, and the way to add more.
+  expect(tilesOf(host)).toEqual(["en"]);
+  expect(host.querySelector(".ob-add")).not.toBeNull();
   expect(rows(host)).toEqual(["stt", "en"]);
+  // The models stay behind "Choose models" until asked for.
+  expect(host.querySelector<HTMLElement>(".ob-vrows")!.hidden).toBe(true);
   // Before the Engine answers: the recommended ids, nothing to change or download yet.
   expect(modelText(host, "en")).toBe("kokoro-en");
   expect(host.querySelector<HTMLButtonElement>('.ob-vrow[data-row="en"] .ob-change')!.disabled).toBe(true);
-  expect(host.querySelector(".ob-dl")).toBeNull();
+  expect(host.querySelector(".ob-dlall")).toBeNull();
   await settle();
   const en = lib.view.models.find((m) => m.id === "kokoro-en")!;
   const stt = lib.view.models.find((m) => m.id === "parakeet-tdt-0.6b-v3")!;
-  expect(modelText(host, "en")).toBe(`${en.label} · ${en.sizeMb} MB`);
-  expect(modelText(host, "stt")).toBe(`${stt.label} · 2.5 GB`);
-  expect(stateOf(host, "en").querySelector(".ob-dl")!.textContent).toBe("Download");
-  // One language, one voice model for it in this catalogue besides the system voice: Change is offered.
+  expect(modelText(host, "en")).toBe(en.label);
+  expect(modelText(host, "stt")).toBe(stt.label);
+  expect(host.querySelector('.ob-vrow[data-row="en"] .ob-vkind')!.textContent).toContain(`${en.sizeMb} MB`);
+  expect(host.querySelector('.ob-vrow[data-row="stt"] .ob-vkind')!.textContent).toContain("2.5 GB");
+  expect(stateOf(host, "en").textContent).toBe("Not on this Mac");
+  // One box for all of it: what is missing, how much, and one button.
+  expect(box(host).dataset["state"]).toBe("missing");
+  expect(box(host).textContent).toContain("My voice for English");
+  expect(box(host).textContent).toContain("2.9 GB");
+  expect(box(host).querySelector(".ob-dlall")!.textContent).toBe("Download now");
+  // More than one model for the row in this catalogue: its menu can be opened.
   expect(host.querySelector<HTMLButtonElement>('.ob-vrow[data-row="stt"] .ob-change')!.disabled).toBe(false);
+  click(host, ".ob-choose");
+  expect(host.querySelector<HTMLElement>(".ob-vrows")!.hidden).toBe(false);
   // The only language cannot be removed.
   expect(host.querySelector(".ob-remove")).toBeNull();
-  expect(host.querySelector(".ob-vhint")!.textContent).toContain("still to download");
   // Nothing is downloading: no poll is waiting.
   expect(lib.timers.length).toBe(0);
 });
 
-test("Add language adds a row with that language's own voice; Remove takes it away again", async () => {
+test("Add language lists the other languages in alphabetical order and adds a tile with that language's own voice; Remove takes it away again", async () => {
   const host = makeHost();
   const lib = library();
   let done: OnboardingResult | undefined;
   renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: (r) => { done = r; } });
   toLanguages(host);
   await settle();
+  // Not offered until asked for, and none ahead of another.
+  expect(host.querySelector(".ob-addlang")).toBeNull();
   click(host, ".ob-add");
-  expect([...host.querySelectorAll<HTMLElement>(".ob-addlang")].map((b) => b.textContent)).toEqual(["Українська", "Русский"]);
+  expect([...host.querySelectorAll<HTMLElement>(".ob-addlang")].map((b) => b.dataset["language"])).toEqual(["ru", "uk"]);
   click(host, '.ob-addlang[data-language="uk"]');
+  expect(tilesOf(host)).toEqual(["en", "uk"]);
   expect(rows(host)).toEqual(["stt", "en", "uk"]);
   expect(host.querySelector('.ob-vrow[data-row="uk"] .ob-vmodel')!.getAttribute("data-model")).toBe("holos-uk");
-  // English came first, so it still decides the recommended listening model.
+  // The listening model does not follow the languages: it is the default until the user picks another.
   expect(host.querySelector('.ob-vrow[data-row="stt"] .ob-vmodel')!.getAttribute("data-model")).toBe("parakeet-tdt-0.6b-v3");
   click(host, ".ob-add");
   click(host, '.ob-addlang[data-language="ru"]');
   // Every language is listed: nothing left to add.
   expect(host.querySelector(".ob-add")).toBeNull();
-  click(host, '.ob-vrow[data-row="ru"] .ob-remove');
+  click(host, '.ob-tile[data-language="ru"] .ob-remove');
+  expect(tilesOf(host)).toEqual(["en", "uk"]);
   expect(rows(host)).toEqual(["stt", "en", "uk"]);
   click(host, ".ob-skip");
   // The step was changed, so even Skip hands the choice over.
@@ -118,7 +142,7 @@ test("Add language adds a row with that language's own voice; Remove takes it aw
   expect(done?.voice).toEqual({ languages: ["en", "uk"], voices: { uk: "holos-uk" } });
 });
 
-test("Change opens a picker of the Engine's models for that row; the pick is what Continue hands over", async () => {
+test("a row's menu lists the Engine's models for that row; the pick is what Continue hands over", async () => {
   const host = makeHost();
   const lib = library();
   const early: VoiceChoice[] = [];
@@ -126,22 +150,25 @@ test("Change opens a picker of the Engine's models for that row; the pick is wha
   renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: (r) => { done = r; }, onVoice: (v) => early.push(v) });
   toLanguages(host);
   await settle();
+  const items = (row: string): string[] => [...host.querySelectorAll<HTMLElement>(`.ob-menu[data-pick="${row}"] .ob-menuitem[data-model]`)].map((i) => i.dataset["model"] ?? "");
   click(host, '.ob-vrow[data-row="stt"] .ob-change');
-  const stt = host.querySelector<HTMLSelectElement>('.ob-vselect[data-pick="stt"]')!;
-  expect(document.activeElement).toBe(stt);
-  expect([...stt.options].map((o) => o.value)).toEqual(lib.view.models.filter((m) => m.stage === "stt").map((m) => m.id));
-  expect(stt.value).toBe("parakeet-tdt-0.6b-v3");
-  stt.value = "whisper-large-v3-turbo";
-  stt.dispatchEvent(new window.Event("change", { bubbles: true }));
-  expect(host.querySelector(".ob-vselect")).toBeNull();
+  // Opening a menu opens "Choose models" around it; the model in use is marked and has the focus.
+  expect(host.querySelector<HTMLElement>(".ob-vrows")!.hidden).toBe(false);
+  const used = host.querySelector<HTMLElement>('.ob-menu[data-pick="stt"] [aria-checked="true"]')!;
+  expect(used.dataset["model"]).toBe("parakeet-tdt-0.6b-v3");
+  expect(document.activeElement).toBe(used);
+  expect([...items("stt")].sort()).toEqual(lib.view.models.filter((m) => m.stage === "stt").map((m) => m.id).sort());
+  // English alone: the default model leads.
+  expect(items("stt")[0]).toBe("parakeet-tdt-0.6b-v3");
+  click(host, '.ob-menu[data-pick="stt"] .ob-menuitem[data-model="whisper-large-v3-turbo"]');
+  expect(host.querySelector(".ob-menu")).toBeNull();
   expect(host.querySelector('.ob-vrow[data-row="stt"] .ob-vmodel')!.getAttribute("data-model")).toBe("whisper-large-v3-turbo");
 
-  // A language's picker lists only voices that speak it.
+  // A language's menu lists only voices that speak it, the one made for it first.
   click(host, '.ob-vrow[data-row="en"] .ob-change');
-  const en = host.querySelector<HTMLSelectElement>('.ob-vselect[data-pick="en"]')!;
-  expect([...en.options].map((o) => o.value)).toEqual(lib.view.models.filter((m) => m.stage === "tts" && m.languages.includes("en")).map((m) => m.id));
-  en.value = "macos-say";
-  en.dispatchEvent(new window.Event("change", { bubbles: true }));
+  expect([...items("en")].sort()).toEqual(lib.view.models.filter((m) => m.stage === "tts" && m.languages.includes("en")).map((m) => m.id).sort());
+  expect(items("en")[0]).toBe("kokoro-en");
+  click(host, '.ob-menu[data-pick="en"] .ob-menuitem[data-model="macos-say"]');
   expect(stateOf(host, "en").textContent).toBe("Built in");
 
   click(host, ".ob-next");
@@ -171,7 +198,7 @@ test("Continue confirms the languages even untouched, naming no model; Skip on a
   expect(r2).toEqual({ pref: DEFAULT_PRESENCE });
 });
 
-test("Download asks the Engine for that model, then shows progress with sizes until it is on this Mac", async () => {
+test("Download now asks the Engine for every missing model of the listed languages, then shows one progress until all are on this Mac", async () => {
   const host = makeHost();
   const lib = library();
   let done: OnboardingResult | undefined;
@@ -179,30 +206,38 @@ test("Download asks the Engine for that model, then shows progress with sizes un
   toLanguages(host);
   await settle();
   const cell = (): HTMLElement => stateOf(host, "stt");
-  cell().querySelector<HTMLElement>(".ob-dl")!.click();
+  click(host, ".ob-dlall");
   // At once, before the Engine answers: no second click possible.
-  expect(cell().querySelector(".ob-dl")).toBeNull();
+  expect(host.querySelector(".ob-dlall")).toBeNull();
   expect(cell().textContent).toBe("Starting…");
+  expect(box(host).dataset["state"]).toBe("busy");
   await settle();
-  expect(lib.asked).toEqual(["parakeet-tdt-0.6b-v3"]);
+  expect(lib.asked).toEqual(["parakeet-tdt-0.6b-v3", "kokoro-en"]);
   expect(cell().dataset["state"]).toBe("downloading");
-  // A poll is waiting while it downloads; each one repaints the cell in place.
+  // A poll is waiting while it downloads; each one repaints the cell and the box in place.
   expect(lib.timers.length).toBe(1);
   const rowBefore = host.querySelector('.ob-vrow[data-row="stt"]');
+  const boxBefore = box(host);
   lib.view.states["parakeet-tdt-0.6b-v3"] = { state: "downloading", bytes: 1040 * MB };
+  lib.view.states["kokoro-en"] = { state: "installed", bytes: 345 * MB };
   await lib.tick();
-  const bar = cell().querySelector<HTMLProgressElement>("progress")!;
-  expect([bar.value, bar.max]).toEqual([1040 * MB, 2510 * MB]);
+  // One progress for all of it: 1040 + 345 of 2510 + 345 MB.
+  const bar = box(host).querySelector<HTMLProgressElement>("progress")!;
+  expect([bar.value, bar.max]).toEqual([1385, 2855]);
+  expect(box(host).querySelector(".ob-vnote")!.textContent).toBe("1.4 GB of 2.9 GB");
   expect(cell().textContent).toBe("1.0 GB of 2.5 GB");
+  expect(stateOf(host, "en").textContent).toBe("✓ On this Mac");
   expect(host.querySelector('.ob-vrow[data-row="stt"]')).toBe(rowBefore);
+  expect(box(host)).toBe(boxBefore);
   lib.view.states["parakeet-tdt-0.6b-v3"] = { state: "installed", bytes: 2510 * MB };
   await lib.tick();
   expect(cell().textContent).toBe("✓ On this Mac");
+  expect(box(host).dataset["state"]).toBe("ready");
   // Done: the polling stops.
   expect(lib.timers.length).toBe(0);
   click(host, ".ob-skip");
-  // A download here is a choice of that model.
-  expect(done?.voice?.stt).toBe("parakeet-tdt-0.6b-v3");
+  // A download here is a choice of the models shown.
+  expect(done?.voice).toEqual({ languages: ["en"], stt: "parakeet-tdt-0.6b-v3", voices: { en: "kokoro-en" } });
 });
 
 test("the first download also fetches the helpers every conversation needs, when they are missing", async () => {
@@ -211,9 +246,9 @@ test("the first download also fetches the helpers every conversation needs, when
   renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
   toLanguages(host);
   await settle();
-  stateOf(host, "en").querySelector<HTMLElement>(".ob-dl")!.click();
+  click(host, ".ob-dlall");
   await settle();
-  expect(lib.asked).toEqual(["kokoro-en", "silero-vad", "smart-turn-v3"]);
+  expect(lib.asked).toEqual(["parakeet-tdt-0.6b-v3", "kokoro-en", "silero-vad", "smart-turn-v3"]);
 });
 
 test("a failed download shows Retry; where the Engine cannot download, the button is off and says why", async () => {
@@ -222,15 +257,16 @@ test("a failed download shows Retry; where the Engine cannot download, the butto
   renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
   toLanguages(host);
   await settle();
-  const retry = stateOf(host, "en").querySelector<HTMLButtonElement>(".ob-dl")!;
+  const retry = box(host).querySelector<HTMLButtonElement>(".ob-dlall")!;
   expect([retry.textContent, retry.title]).toEqual(["Retry", "network"]);
+  expect(stateOf(host, "en").textContent).toBe("Failed");
 
   const other = makeHost();
   const off = library({}, false);
   renderOnboarding(other, { ...init, voiceModels: off.api }, { onDone: () => {} });
   toLanguages(other);
   await settle();
-  const b = stateOf(other, "en").querySelector<HTMLButtonElement>(".ob-dl")!;
+  const b = box(other).querySelector<HTMLButtonElement>(".ob-dlall")!;
   expect(b.disabled).toBe(true);
   expect(b.title).toContain("macOS");
 });
@@ -246,10 +282,10 @@ test("an Engine that is not up yet is asked again; leaving the step or closing o
   expect(lib.timers.length).toBe(1);
   lib.setAnswer(() => ({ kind: "ok", view: lib.view }));
   await lib.tick();
-  expect(stateOf(host, "en").querySelector(".ob-dl")).not.toBeNull();
+  expect(box(host).querySelector(".ob-dlall")).not.toBeNull();
 
   // A download is running: a poll is waiting. Back to the previous step: it is cancelled.
-  stateOf(host, "en").querySelector<HTMLElement>(".ob-dl")!.click();
+  click(host, ".ob-dlall");
   await settle();
   expect(lib.timers.length).toBe(1);
   click(host, ".ob-back");
@@ -282,10 +318,7 @@ test("rows show the models the Engine uses now; only a model picked here is hand
   click(host, ".ob-add");
   click(host, '.ob-addlang[data-language="uk"]');
   expect(host.querySelector('.ob-vrow[data-row="uk"] .ob-vmodel')!.getAttribute("data-model")).toBe("zonos3-mini");
-  click(host, '.ob-vrow[data-row="uk"] .ob-change');
-  const uk = host.querySelector<HTMLSelectElement>('.ob-vselect[data-pick="uk"]')!;
-  uk.value = "holos-uk";
-  uk.dispatchEvent(new window.Event("change", { bubbles: true }));
+  pickModel(host, "uk", "holos-uk");
   expect(h.result().voice).toEqual({ languages: ["en", "uk"], voices: { uk: "holos-uk" } });
 });
 
@@ -295,23 +328,108 @@ test("a model that is downloading stays the row's model when the rows change; a 
   const h = renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
   toLanguages(host);
   await settle();
-  stateOf(host, "stt").querySelector<HTMLElement>(".ob-dl")!.click();
+  click(host, ".ob-dlall");
   await settle();
-  // Russian first would recommend Whisper: the listening model being downloaded is kept.
+  // Another language has a listening model tuned for it: the one being downloaded is kept.
   click(host, ".ob-add");
   click(host, '.ob-addlang[data-language="ru"]');
-  click(host, '.ob-vrow[data-row="en"] .ob-remove');
+  click(host, '.ob-tile[data-language="en"] .ob-remove');
   expect(rows(host)).toEqual(["stt", "ru"]);
   expect(h.result().voice?.stt).toBe("parakeet-tdt-0.6b-v3");
 
   const note = (): HTMLElement => host.querySelector<HTMLElement>('.ob-problem[role="status"]')!;
   expect(note().hidden).toBe(true);
   lib.setAnswer(() => ({ kind: "refused", detail: "Not enough disk space." }));
-  stateOf(host, "ru").querySelector<HTMLElement>(".ob-dl")!.click();
+  click(host, ".ob-dlall");
   await settle();
   expect([note().hidden, note().textContent]).toEqual([false, "Not enough disk space."]);
   // The next good answer clears it.
   lib.setAnswer(() => ({ kind: "ok", view: lib.view }));
   await lib.tick();
   expect(note().hidden).toBe(true);
+});
+
+test("adding a language offers the listening model tuned for it, first in the menu; nothing switches by itself", async () => {
+  const host = makeHost();
+  const lib = library();
+  const h = renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguages(host);
+  await settle();
+  // English alone: nothing to offer.
+  expect(host.querySelector(".ob-nudge")).toBeNull();
+  click(host, ".ob-add");
+  click(host, '.ob-addlang[data-language="uk"]');
+  const tuned = lib.view.models.find((m) => m.id === "parakeet-tdt-0.6b-v3-uk")!;
+  expect(host.querySelector(".ob-nudge-text")!.textContent).toContain(tuned.label);
+  expect(host.querySelector(".ob-nudge-text")!.textContent).toContain("Українська");
+  // Offered, not taken: the listening model is unchanged and unnamed.
+  expect(host.querySelector('.ob-vrow[data-row="stt"] .ob-vmodel')!.getAttribute("data-model")).toBe("parakeet-tdt-0.6b-v3");
+  expect(h.result().voice?.stt).toBeUndefined();
+  // In the menu the tuned model now leads.
+  click(host, '.ob-vrow[data-row="stt"] .ob-change');
+  expect(host.querySelector<HTMLElement>('.ob-menu[data-pick="stt"] .ob-menuitem')!.dataset["model"]).toBe("parakeet-tdt-0.6b-v3-uk");
+
+  // "Keep" hides the offer for good, even when the step is drawn again.
+  click(host, ".ob-nudge-keep");
+  expect(host.querySelector(".ob-nudge")).toBeNull();
+  click(host, ".ob-back");
+  click(host, ".ob-next");
+  expect(host.querySelector(".ob-nudge")).toBeNull();
+  expect(h.result().voice?.stt).toBeUndefined();
+
+  // "Use it" is a pick like any other.
+  const other = makeHost();
+  const h2 = renderOnboarding(other, { ...init, voiceModels: library().api }, { onDone: () => {} });
+  toLanguages(other);
+  await settle();
+  click(other, ".ob-add");
+  click(other, '.ob-addlang[data-language="uk"]');
+  click(other, ".ob-nudge-use");
+  expect(other.querySelector(".ob-nudge")).toBeNull();
+  expect(h2.result().voice).toEqual({ languages: ["en", "uk"], stt: "parakeet-tdt-0.6b-v3-uk", voices: { uk: "holos-uk" } });
+});
+
+test("Browse all models opens the row's whole catalogue: best fits for the user's languages first, searchable; a pick returns to the step", async () => {
+  const host = makeHost();
+  const lib = library({ "parakeet-tdt-0.6b-v3": { state: "installed", bytes: 2510 * MB } });
+  const h = renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguages(host);
+  await settle();
+  click(host, ".ob-add");
+  click(host, '.ob-addlang[data-language="uk"]');
+  click(host, '.ob-vrow[data-row="stt"] .ob-change');
+  click(host, ".ob-browse");
+  expect(host.querySelector(".ob-title")!.textContent).toBe("Listening model");
+  expect(host.querySelector(".ob-cathead")!.textContent).toBe("Best for English + Українська");
+  const shown = (): string[] => [...host.querySelectorAll<HTMLElement>(".ob-catrow")].map((r) => r.dataset["model"] ?? "");
+  expect(shown()).toEqual(["parakeet-tdt-0.6b-v3-uk", "parakeet-tdt-0.6b-v3", "whisper-large-v3-turbo"]);
+  // Why it is first, and which one is in use and already here.
+  expect(host.querySelector('.ob-catrow[data-model="parakeet-tdt-0.6b-v3-uk"]')!.textContent).toContain("Tuned for Українська");
+  const used = host.querySelector<HTMLElement>('.ob-catrow[aria-checked="true"]')!;
+  expect(used.dataset["model"]).toBe("parakeet-tdt-0.6b-v3");
+  expect(used.textContent).toContain("on this Mac · in use now");
+  // Search narrows the list in place.
+  const search = host.querySelector<HTMLInputElement>(".ob-search")!;
+  search.value = "whisper";
+  search.dispatchEvent(new window.Event("input", { bubbles: true }));
+  expect(shown()).toEqual(["whisper-large-v3-turbo"]);
+  expect(host.querySelector(".ob-search")).toBe(search);
+  search.value = "no such model";
+  search.dispatchEvent(new window.Event("input", { bubbles: true }));
+  expect(shown()).toEqual([]);
+  search.value = "";
+  search.dispatchEvent(new window.Event("input", { bubbles: true }));
+  click(host, '.ob-catrow[data-model="parakeet-tdt-0.6b-v3-uk"]');
+  expect(host.querySelector(".ob-title")!.textContent).toBe("Which languages do we speak?");
+  expect(h.result().voice?.stt).toBe("parakeet-tdt-0.6b-v3-uk");
+
+  // A voice's catalogue: the one made for the language first; back changes nothing.
+  click(host, '.ob-vrow[data-row="uk"] .ob-change');
+  click(host, ".ob-browse");
+  expect(host.querySelector(".ob-title")!.textContent).toBe("Voice for Українська");
+  expect([...host.querySelectorAll(".ob-cathead")].map((x) => x.textContent)).toEqual(["Made for Українська", "Speak any language"]);
+  expect(shown()[0]).toBe("holos-uk");
+  click(host, ".ob-catback");
+  expect(host.querySelector(".ob-title")!.textContent).toBe("Which languages do we speak?");
+  expect(h.result().voice?.voices).toEqual({ uk: "holos-uk" });
 });

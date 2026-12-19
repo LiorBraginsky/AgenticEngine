@@ -409,36 +409,98 @@ html, body {
 .ob-key:hover .ds-key, .ob-key:focus-visible .ds-key { box-shadow: 0 0 0 1px var(--ds-accent); }
 .ob-key.recording { box-shadow: 0 0 0 1.5px var(--ds-accent); color: var(--ds-accent); padding: 5px 8px; }
 .ob-problem { color: var(--ds-bad); }
-/* Languages step: one row per model (listening, then each language's voice) with its download. */
-.ob-vrows {
+/* Languages step (board 2026-12-19): a tile per language, one download box, models behind
+   "Choose models". */
+.ob-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ds-space-2); }
+.ob-tile, .ob-add {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+  min-height: 56px; box-sizing: border-box; padding: 10px 12px; border-radius: var(--ds-radius-group);
+}
+.ob-tile { background: color-mix(in srgb, var(--ds-accent) 12%, var(--ds-group)); box-shadow: 0 0 0 1.5px var(--ds-accent); }
+.ob-tile-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; text-align: left; }
+.ob-tile-name { font: 600 15px/1.2 var(--ds-font); color: var(--ds-text); }
+.ob-remove {
+  flex: none; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px;
+  margin: -2px -4px 0 0; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--ds-text-2);
+}
+.ob-remove:hover { background: var(--ds-sel); color: var(--ds-text); }
+.ob-add {
+  align-items: center; justify-content: center; gap: 6px; margin: 0;
+  border: 1px dashed var(--ds-ctl-line); background: transparent;
+  color: var(--ds-accent); font: 500 var(--ds-text-body)/1 var(--ds-font);
+}
+.ob-add:hover, .ob-add[aria-expanded="true"] { background: var(--ds-sel); }
+.ob-langlist, .ob-vrows, .ob-dlbox {
   display: flex; flex-direction: column;
   border-radius: var(--ds-radius-group);
   background: var(--ds-group);
   box-shadow: 0 0 0 0.5px var(--ds-line);
 }
+.ob-vrows[hidden] { display: none; }
+.ob-addlang, .ob-catrow, .ob-menuitem {
+  display: flex; align-items: center; gap: 10px; margin: 0; border: 0; background: transparent;
+  color: var(--ds-text); text-align: left; font: inherit;
+}
+.ob-addlang { justify-content: space-between; min-height: 36px; padding: 0 12px; }
+.ob-addlang + .ob-addlang, .ob-catrow + .ob-catrow { border-top: 0.5px solid var(--ds-line); }
+.ob-addlang:hover, .ob-catrow:hover, .ob-menuitem:hover { background: var(--ds-sel); }
+.ob-dlbox { flex-direction: row; align-items: center; gap: 12px; padding: 10px 12px; }
+.ob-dltext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ob-dlhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ob-vbar { width: 100%; height: 6px; accent-color: var(--ds-accent); }
+.ob-nudge {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 12px; border-radius: var(--ds-radius-group);
+  background: color-mix(in srgb, var(--ds-accent) 12%, var(--ds-group));
+}
+.ob-nudge-text { flex: 1; min-width: 0; font: 400 var(--ds-text-small)/1.35 var(--ds-font); color: var(--ds-text); }
+.ob-choose, .ob-catback {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; margin: 0; padding: 2px 4px;
+  border: 0; border-radius: var(--ds-radius-ctl); background: transparent;
+  color: var(--ds-accent); font: 500 var(--ds-text-body)/1.2 var(--ds-font);
+}
+.ob-choose[aria-expanded="false"] .ds-icon { transform: rotate(-90deg); }
 .ob-vrow {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
-  column-gap: 12px; row-gap: 6px; padding: 10px 12px;
+  display: grid; grid-template-columns: 148px minmax(0, 1fr) 100px; align-items: center;
+  column-gap: 10px; min-height: 44px; padding: 4px 12px;
 }
-.ob-vrow + .ob-vrow { border-top: 0.5px solid var(--ds-line); }
-.ob-vhead { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.ob-vkind { font: 400 var(--ds-text-small)/1.3 var(--ds-font); color: var(--ds-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-vrow ~ .ob-vrow { border-top: 0.5px solid var(--ds-line); }
+.ob-vhead { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ob-vkind { font: 400 var(--ds-text-small)/1.3 var(--ds-font); color: var(--ds-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-change {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0;
+  height: var(--ds-ctl-h); margin: 0; padding: 0 7px 0 9px; border: 0; border-radius: var(--ds-radius-ctl);
+  background: var(--ds-ctl); color: var(--ds-text); box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
+  font: 400 var(--ds-text-small)/1 var(--ds-font);
+}
+.ob-change:disabled { opacity: 0.6; }
 .ob-vmodel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ob-vselect {
-  min-width: 0; width: 100%; height: 24px; padding: 0 6px;
-  font: 400 var(--ds-text-small)/1.3 var(--ds-font); color: var(--ds-text);
-  background: transparent; border: 0.5px solid var(--ds-line); border-radius: 6px;
-}
 /* One height for every state, so a download that starts or ends never moves the rows. */
-.ob-vstate { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 24px; }
-.ob-vstate .ds-btn { height: 24px; }
-.ob-vbar { width: 80px; height: 6px; accent-color: var(--ds-accent); }
+.ob-vstate { text-align: right; min-height: 14px; }
 .ob-vnote { font: 400 var(--ds-text-small)/1.2 var(--ds-font); color: var(--ds-text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ob-vready { font: 500 var(--ds-text-small)/1.2 var(--ds-font); color: var(--ds-accent); white-space: nowrap; }
-.ob-vactions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
-.ob-vactions .ds-btn { height: auto; padding: 0; font-weight: 500; }
-.ob-vactions .ob-remove { color: var(--ds-text-3); font-weight: 400; }
-.ob-addrow { display: flex; align-items: center; gap: var(--ds-space-2); }
+.ob-vready { color: var(--ds-ok); font-weight: 500; }
+.ob-menu {
+  display: flex; flex-direction: column; margin: 0 12px 8px; padding: 4px; border-radius: 8px;
+  background: var(--ds-win); box-shadow: 0 0 0 0.5px var(--ds-ctl-line);
+}
+.ob-menuitem { justify-content: space-between; min-height: 26px; padding: 0 8px; border-radius: 5px; }
+.ob-menuitem[aria-checked="true"] { background: var(--ds-accent); color: var(--ds-accent-fg); }
+.ob-menuitem[aria-checked="true"] .ob-vnote { color: var(--ds-accent-fg); }
+.ob-menu-name { font: 400 var(--ds-text-body)/1.2 var(--ds-font); }
+.ob-browse { margin-top: 4px; border-top: 0.5px solid var(--ds-line); border-radius: 0 0 5px 5px; color: var(--ds-accent); }
+/* The whole catalogue of one row */
+.ob-search {
+  height: 28px; box-sizing: border-box; margin: 0; padding: 0 9px; border: 0; border-radius: var(--ds-radius-ctl);
+  background: var(--ds-ctl); color: var(--ds-text); box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
+  font: 400 var(--ds-text-body)/1 var(--ds-font);
+}
+.ob-cat { display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto; padding: 1px; }
+.ob-cathead { margin: 4px 2px 0; font: 600 var(--ds-text-small)/1.3 var(--ds-font); color: var(--ds-text-2); }
+.ob-catrow { padding: 8px 12px; }
+.ob-catmark {
+  flex: none; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px;
+  border-radius: 9px; box-shadow: inset 0 0 0 1px var(--ds-ctl-line); color: var(--ds-accent-fg);
+}
+.ob-catrow[aria-checked="true"] .ob-catmark { background: var(--ds-accent); box-shadow: none; }
 .ob-hint { margin: var(--ds-space-2) 2px 0; font: 400 var(--ds-text-small)/1.3 var(--ds-font); color: var(--ds-text-3); }
 /* Last step: "press ⌘⇧Space" with the keycaps in the sentence */
 .ob-open .ds-keys { display: inline-flex; vertical-align: middle; margin: 0 2px; }

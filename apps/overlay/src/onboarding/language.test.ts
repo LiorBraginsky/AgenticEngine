@@ -30,14 +30,12 @@ test("withVoiceChoice sets only the picked models; with no pick the settings are
   expect(withVoiceChoice(base, { languages: ["en", "uk"], voices: {} })).toBe(base);
 });
 
-test("recommendedVoices: the first language's STT, each language's own voice; English when the list is empty", () => {
-  for (const l of VOICE_LANGUAGES) {
-    expect(LANGUAGE_PACKS[l].stt.length).toBeGreaterThan(0);
-    expect(LANGUAGE_PACKS[l].tts.length).toBeGreaterThan(0);
-  }
+test("recommendedVoices: the default STT whatever the languages, each language's own voice; English is the only default language", () => {
+  for (const l of VOICE_LANGUAGES) expect(LANGUAGE_PACKS[l].tts.length).toBeGreaterThan(0);
   expect(DEFAULT_LANGUAGE).toBe("en");
   expect(recommendedVoices(["en"])).toEqual({ stt: "parakeet-tdt-0.6b-v3", voices: { en: "kokoro-en" } });
-  expect(recommendedVoices(["ru", "uk"])).toEqual({ stt: "whisper-large-v3-turbo", voices: { ru: "qwen3-tts-ru", uk: "holos-uk" } });
+  // The listening model does not follow the first language: a tuned one is offered, not switched to.
+  expect(recommendedVoices(["ru", "uk"])).toEqual({ stt: "parakeet-tdt-0.6b-v3", voices: { ru: "qwen3-tts-ru", uk: "holos-uk" } });
   expect(recommendedVoices([])).toEqual({ stt: "parakeet-tdt-0.6b-v3", voices: {} });
 });
 

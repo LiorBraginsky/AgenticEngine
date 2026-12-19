@@ -177,7 +177,7 @@ describe("settings: keyboard shortcuts", () => {
   }, T);
 });
 
-describe("onboarding: languages and their voice models (Lior 2026-12-14)", () => {
+describe("onboarding: languages and their voice models", () => {
   // Producer → consumer: the widget's languages step reads the real daemon's model library,
   // and hands the choice to main, which writes it through the real daemon (its schema must accept
   // the ids) while onboarding is still open, so the models download before the user finishes.
@@ -189,11 +189,12 @@ describe("onboarding: languages and their voice models (Lior 2026-12-14)", () =>
     await widget.locator(".ob-next").click();
     await widget.getByText("Which languages do we speak?").waitFor();
     // The daemon's catalogue arrived: the row names its model and size.
-    await widget.locator('.ob-vrow[data-row="en"] .ob-vmodel').getByText("Kokoro (English) · 345 MB").waitFor();
+    await widget.locator(".ob-choose").click();
+    await widget.locator('.ob-vrow[data-row="en"] .ob-vmodel').getByText("Kokoro (English)").waitFor();
     await widget.locator(".ob-add").click();
     await widget.locator('.ob-addlang[data-language="uk"]').click();
     await widget.locator('.ob-vrow[data-row="stt"] .ob-change').click();
-    await widget.locator('.ob-vselect[data-pick="stt"]').selectOption("whisper-large-v3-turbo");
+    await widget.locator('.ob-menu[data-pick="stt"] .ob-menuitem[data-model="whisper-large-v3-turbo"]').click();
     await e.shot(widget, "onboarding-languages");
     await widget.locator(".ob-next").click();
     await widget.getByText("How should I look?").waitFor();

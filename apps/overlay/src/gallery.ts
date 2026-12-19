@@ -6,7 +6,7 @@
  *   ?view=pill&look=…&state=listening|hearing|thinking|speaking|loading|muted|error&detail=…&theme=light|dark
  *   ?view=ds&theme=light|dark|system   (redesign v1 tokens + base components)
  *   ?view=avatar&state=…&mood=…&level=0..1&sizes=140,76,32,22&theme=light|dark   (presence/avatar/gallery.ts)
- *   ?view=widget&theme=light|dark|system&state=thinking|working|listening|speaking|attention|answer|conversation|app|approval|error|cards|onboarding-0..4 (languages step: &langs=uk,ru adds rows, &dl=none|mixed|done sets the download states, &change=stt|en|… opens a picker)
+ *   ?view=widget&theme=light|dark|system&state=thinking|working|listening|speaking|attention|answer|conversation|app|approval|error|cards|onboarding-0..4 (languages step: &langs=uk,ru adds languages, &dl=none|mixed|done sets the download states, &add=1 lists the languages to add, &models=1 opens Choose models, &change=stt|en|… a row's menu, &browse=1 its whole catalogue)
  *     (cards = answer, approval, app and error stacked, as board R-WGT; onboarding also takes &usage=keyboard|voice|both)
  */
 import { mountPresence } from "./presence/render.js";
@@ -270,8 +270,13 @@ if (params.get("view") === "ds") {
           content.querySelector<HTMLElement>(".ob-add")?.click();
           content.querySelector<HTMLElement>(`.ob-addlang[data-language="${l}"]`)?.click();
         }
+        // &models=1 opens "Choose models"; &change=<row> its short menu; &browse=1 the whole
+        // catalogue of that row; &add=1 the list of languages to add.
+        if (params.get("models") === "1") content.querySelector<HTMLElement>(".ob-choose")?.click();
         const change = params.get("change");
         if (change !== null && /^[a-z]{2,3}$/.test(change)) content.querySelector<HTMLElement>(`.ob-vrow[data-row="${change}"] .ob-change`)?.click();
+        if (params.get("browse") === "1") content.querySelector<HTMLElement>(".ob-browse")?.click();
+        if (params.get("add") === "1") content.querySelector<HTMLElement>(".ob-add")?.click();
       });
     }
   }

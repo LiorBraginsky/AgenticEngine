@@ -509,10 +509,10 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     // The shell shows and focuses the palette: the focus is what the webview sees.
     await main.evaluate(() => { (globalThis as unknown as { dispatchEvent(e: Event): void }).dispatchEvent(new Event("focus")); });
     await waitFor("the orb window shown", () => shows() > 0 || undefined);
-    // Its centre (62 pt into the 124 pt window) is 10 pt inside the palette's right edge
-    // (2000 + 750) and 6 pt below its top (100).
+    // Its centre (62 pt into the 124 pt window) is 21 pt inside the palette's right edge
+    // (2000 + 750) and 17 pt below its top (100).
     const at = e.callsOf("plugin:window|set_position").filter((c) => c.from === "main" && c.args.label === "orb").map((c) => findXY(c.args.value)).at(-1)!;
-    expect(at).toEqual({ x: 2000 + 750 - 10 - 62, y: 100 + 6 - 62 });
+    expect(at).toEqual({ x: 2000 + 750 - 21 - 62, y: 100 + 17 - 62 });
     // It was told what to draw before it was shown.
     const told = e.calls.findIndex((c) => c.args["event"] === "orb-state");
     const shown = e.calls.findIndex((c) => c.cmd === "plugin:window|show" && c.args["label"] === "orb");

@@ -23,10 +23,10 @@ export function parseOrbState(raw: unknown): PresenceState | undefined {
 export const ORB_WINDOW = 124;
 /**
  * How far the orb's centre sits inside the palette's corner, sideways and downward. With a 38 px
- * radius the orb still sticks out past the frame: 28 px to the side and 32 px above.
+ * radius the orb still sticks out past the frame: 17 px to the side and 21 px above.
  */
-export const ORB_IN_X = 10;
-export const ORB_IN_Y = 6;
+export const ORB_IN_X = 21;
+export const ORB_IN_Y = 17;
 
 export type OrbCorner = "right" | "left";
 

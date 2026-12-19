@@ -11,13 +11,15 @@
  *    AGENTIC_ORT_WASM_DIR).
  * 3. on macOS, the pinned uv (checked by SHA-256) into …/target/sidecar/bin/, so voice runs on a
  *    Mac without Homebrew; the archive is kept in target/ so a rebuild does not fetch it again.
+ * 4. on Apple Silicon, the pinned local model server and its libraries into …/target/sidecar/model-server/.
  * The root `bun run build:app` runs this, then `tauri build` with tauri.bundle.conf.json.
  */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tempDir } from "@agentic/kernel";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ORT_WASM_FILES, UV_VERSION, VOICE_WORKER_SCRIPT, bunTargetFor, parseRustHostTriple, sidecarPaths, uvReleaseFor } from "./build-sidecar-lib.js";
+import { MODEL_SERVER_BUILD, ORT_WASM_FILES, UV_VERSION, VOICE_WORKER_SCRIPT, bunTargetFor, modelServerFilesToKeep, modelServerReleaseFor, parseRustHostTriple, sidecarPaths, uvReleaseFor } from "./build-sidecar-lib.js";
 
 const daemonDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const srcTauri = resolve(daemonDir, "../../apps/overlay/src-tauri");
@@ -68,28 +70,53 @@ for (const f of ORT_WASM_FILES) copyFileSync(join(ortDist, f), join(out.ortDir, 
 mkdirSync(out.voiceDir, { recursive: true });
 copyFileSync(resolve(daemonDir, "../../packages/voice-worker", VOICE_WORKER_SCRIPT), join(out.voiceDir, VOICE_WORKER_SCRIPT));
 
-mkdirSync(out.binDir, { recursive: true });
-const uv = uvReleaseFor(triple);
-if (uv !== null) {
-  const archive = join(srcTauri, "target", `${uv.dir}-${UV_VERSION}.tar.gz`);
+/** A pinned release archive, fetched once into target/ and checked by SHA-256 on every build. */
+async function pinnedArchive(what: string, url: string, sha256: string, file: string): Promise<string> {
+  const archive = join(srcTauri, "target", file);
   if (!existsSync(archive)) {
-    console.log(`[build-sidecar] fetching uv ${UV_VERSION}`);
-    const res = await fetch(uv.url);
+    console.log(`[build-sidecar] fetching ${what}`);
+    const res = await fetch(url);
     if (!res.ok) {
-      console.error(`[build-sidecar] uv download failed: HTTP ${res.status}`);
+      console.error(`[build-sidecar] ${what} download failed: HTTP ${res.status}`);
       process.exit(1);
     }
     writeFileSync(archive, Buffer.from(await res.arrayBuffer()));
   }
   const got = createHash("sha256").update(readFileSync(archive)).digest("hex");
-  if (got !== uv.sha256) {
+  if (got !== sha256) {
     rmSync(archive, { force: true });
-    console.error(`[build-sidecar] uv archive SHA-256 mismatch (got ${got}); removed it, nothing bundled`);
+    console.error(`[build-sidecar] ${what} archive SHA-256 mismatch (got ${got}); removed it, nothing bundled`);
     process.exit(1);
   }
+  return archive;
+}
+
+mkdirSync(out.binDir, { recursive: true });
+const uv = uvReleaseFor(triple);
+if (uv !== null) {
+  const archive = await pinnedArchive(`uv ${UV_VERSION}`, uv.url, uv.sha256, `${uv.dir}-${UV_VERSION}.tar.gz`);
   run(["tar", "-xzf", archive, "-C", out.binDir, "--strip-components=1", `${uv.dir}/uv`]);
   if (process.platform === "darwin") run(["codesign", "--force", "--sign", "-", join(out.binDir, "uv")]);
   console.log(`[build-sidecar] ${out.binDir}/uv (${UV_VERSION})`);
+}
+
+mkdirSync(out.modelServerDir, { recursive: true });
+const server = modelServerReleaseFor(triple);
+if (server !== null) {
+  const archive = await pinnedArchive(`model server ${MODEL_SERVER_BUILD}`, server.url, server.sha256, `${server.dir}-${triple}.tar.gz`);
+  const unpacked = mkdtempSync(join(tempDir(), "model-server-"));
+  try {
+    run(["tar", "-xzf", archive, "-C", unpacked]);
+    const from = join(unpacked, server.dir);
+    // copyFileSync follows links: each library lands under the name the server loads.
+    for (const f of modelServerFilesToKeep(readdirSync(from))) copyFileSync(join(from, f), join(out.modelServerDir, f));
+  } finally {
+    rmSync(unpacked, { recursive: true, force: true });
+  }
+  if (process.platform === "darwin") {
+    for (const f of readdirSync(out.modelServerDir).filter((n) => n !== "LICENSE")) run(["codesign", "--force", "--sign", "-", join(out.modelServerDir, f)]);
+  }
+  console.log(`[build-sidecar] ${out.modelServerDir}/ (${MODEL_SERVER_BUILD})`);
 }
 
 console.log(`[build-sidecar] ${out.binary}`);

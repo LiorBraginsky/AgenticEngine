@@ -29,3 +29,19 @@ test("uv is pinned per Mac triple with a SHA-256, and not offered elsewhere", as
   expect(uvReleaseFor("x86_64-unknown-linux-gnu")).toBeNull();
   expect(sidecarPaths("/s", "aarch64-apple-darwin").binDir).toBe("/s/target/sidecar/bin");
 });
+
+test("the model server is pinned for Apple Silicon only, and only the server's own files are kept", async () => {
+  const { MODEL_SERVER_BUILD, modelServerFilesToKeep, modelServerReleaseFor } = await import("./build-sidecar-lib.js");
+  expect(modelServerReleaseFor("aarch64-apple-darwin")?.url).toBe(`https://github.com/ggml-org/llama.cpp/releases/download/${MODEL_SERVER_BUILD}/llama-${MODEL_SERVER_BUILD}-bin-macos-arm64.tar.gz`);
+  expect(modelServerReleaseFor("x86_64-apple-darwin")).toBeNull();
+  const release = [
+    "llama-server", "llama-cli", "ggml-rpc-server", "LICENSE",
+    "libllama-server-impl.dylib", "libllama-cli-impl.dylib",
+    "libggml.dylib", "libggml.1.dylib", "libggml.1.3.0.dylib",
+    "libggml-metal.1.dylib", "libllama-common.1.dylib", "libllama-common.1.2.0.dylib", "libmtmd.1.dylib",
+  ];
+  expect(modelServerFilesToKeep(release)).toEqual([
+    "LICENSE", "libggml-metal.1.dylib", "libggml.1.dylib", "libllama-common.1.dylib", "libllama-server-impl.dylib", "libmtmd.1.dylib", "llama-server",
+  ]);
+  expect(sidecarPaths("/s", "aarch64-apple-darwin").modelServerDir).toBe("/s/target/sidecar/model-server");
+});

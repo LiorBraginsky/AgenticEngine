@@ -1,6 +1,6 @@
 import { test, expect, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
-import { mkdtempSync, readFileSync, statSync, utimesSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, futimesSync, mkdtempSync, openSync, readFileSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { MemoryStore } from "./store.js";
 import { WriteGate, REDACTION_MARKER } from "./write-gate.js";
@@ -833,13 +833,52 @@ test("daemon start: a mirror that already holds no forgotten words is not rewrit
   gate.forgetMessage(ids[0]!, CTX);
   store.close();
   const mirrorPath = join(dir, "threads", `${t}.jsonl`);
-  const before = readFileSync(mirrorPath, "utf8");
-  utimesSync(mirrorPath, 1_000, 1_000); // a rewrite would move the mtime to now
-  const reopened = new MemoryStore({ dataDir: dir });
-  new WriteGate(reopened, new RuleBasedScanner());
-  expect(statSync(mirrorPath).mtimeMs).toBe(1_000_000);
-  expect(readFileSync(mirrorPath, "utf8")).toBe(before);
-  reopened.close();
+  const pinned = openSync(mirrorPath, "r"); // one open file for the whole test: the path is used once
+  let reopened: MemoryStore | undefined;
+  try {
+    const before = readFileSync(pinned, "utf8");
+    futimesSync(pinned, 1_000, 1_000); // a rewrite would move the mtime to now
+    reopened = new MemoryStore({ dataDir: dir });
+    new WriteGate(reopened, new RuleBasedScanner());
+    const stat = fstatSync(pinned);
+    expect(stat.mtimeMs).toBe(1_000_000);
+    const bytes = Buffer.alloc(stat.size);
+    readSync(pinned, bytes, 0, stat.size, 0); // from the start: the first read left the offset at the end
+    expect(bytes.toString("utf8")).toBe(before);
+  } finally {
+    closeSync(pinned);
+    reopened?.close();
+  }
+});
+
+test("redaction that shortens the mirror leaves no stale tail and keeps every other line byte for byte", () => {
+  const { store, dir } = fresh();
+  const t = store.createThread();
+  const long = "x".repeat(4096); // far longer than the redaction marker: the file must shrink
+  const [first, second] = store.appendMessages(t, [{ role: "user", content: long }, { role: "assistant", content: "kept answer" }], "s1");
+  const mirrorPath = join(dir, "threads", `${t}.jsonl`);
+  const original = readFileSync(mirrorPath, "utf8");
+  store.redactMirrorMessage(t, first!);
+  const lines = original.split("\n");
+  const expected = lines.map((line) => {
+    if (!line) return line;
+    const parsed = JSON.parse(line) as Record<string, unknown>;
+    return parsed["event"] === "message" && parsed["id"] === first ? JSON.stringify({ ...parsed, content: REDACTION_MARKER }) : line;
+  }).join("\n");
+  const redacted = readFileSync(mirrorPath, "utf8");
+  expect(redacted).toBe(expected);
+  expect(redacted.length).toBeLessThan(original.length);
+  expect(redacted).not.toContain("xxxx");
+  expect(redacted).toContain(String(second));
+  store.close();
+});
+
+test("redaction of a thread whose mirror file is missing does nothing and does not throw", () => {
+  const { store, dir } = fresh();
+  const missing = "no-such-thread";
+  expect(() => store.redactMirrorMessage(missing, "m1")).not.toThrow();
+  expect(existsSync(join(dir, "threads", `${missing}.jsonl`))).toBe(false); // r+ never creates it
+  store.close();
 });
 
 test("daemon start: a database error in the mirror repair is logged and does not stop the start", () => {

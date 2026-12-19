@@ -12,15 +12,21 @@ import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
 import { ConversationReply } from "@agentic/contracts";
 import { TokenStore } from "@agentic/kernel";
 import type { ModelClient } from "../models/index.js";
+import { liveVoiceHubs } from "./hub.js";
 
 const ORIGIN = "tauri://localhost";
 const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");
 const ENV_KEYS = ["AGENTIC_DATA_DIR", "LLM_PROVIDER", "EMBEDDING_PROVIDER", "AGENTIC_VOICE", "AGENTIC_VOICE_PREWARM", "AGENTIC_VOICE_WORKER_CMD", "AGENTIC_VOICE_IDLE_MS", "AGENTIC_CLAUDE_BIN"];
 
+/** The brain's reply waits on this gate; `streams` counts the replies that started. */
+let gate: Promise<void> = Promise.resolve();
+let streams = 0;
 const brainModel: ModelClient = {
   ref: { provider: "fake", model: "m" },
   capabilities: { tools: true, streaming: true, promptCaching: false },
   async *stream() {
+    streams++;
+    await gate;
     yield { type: "text", delta: "Heard you." };
     yield { type: "done", stopReason: "end", usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } };
   },
@@ -107,5 +113,34 @@ test("a spoken turn's user message is stored as spoken, a typed one as typed", a
   const users = ConversationReply.parse(await res.json()).messages.filter((m) => m.role === "user").reverse();
   expect(users.map((m) => [m.content, m.input])).toEqual([["typed words", "text"], [turn.text, "voice"]]);
   voice.ws.close();
+  session.ws.close();
+});
+
+test("a spoken turn stays spoken when its voice socket closes before the reply ends", async () => {
+  const voice = await open("/voice");
+  const messages = (): ServerMessage[] => voice.frames.map((f) => parseServerMessage(f)!).filter((m) => m !== undefined);
+  voice.ws.send(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+  await until(() => messages().find((m) => m.type === "voice_state" && m.state === "listening"), "listening");
+  const session = await open("/");
+  const ends = (): number => session.frames.filter((f) => (JSON.parse(f) as { type: string }).type === "session_end").length;
+
+  for (let i = 0; i < 10; i++) voice.ws.send(new Int16Array(1600).fill(5000));
+  for (let i = 0; i < 5; i++) voice.ws.send(new Int16Array(1600).fill(0));
+  const turn = await until(() => messages().find((m): m is Extract<ServerMessage, { type: "user_turn" }> => m.type === "user_turn"), "user_turn");
+  let release = (): void => {};
+  gate = new Promise<void>((r) => (release = r));
+  const started = streams;
+  session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: turn.text, client_session_id: "spoken-then-closed" }));
+  voice.ws.send(JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: "spoken-then-closed" }));
+  // The brain acts only once its link arrived; it now waits on the gate, mid-reply.
+  await until(() => (streams > started ? true : undefined), "the reply started");
+  voice.ws.close();
+  await until(() => ([...liveVoiceHubs].every((h) => h.stats().sessions === 0) ? true : undefined), "voice session closed");
+  release();
+  await until(() => (ends() === 1 ? true : undefined), "spoken turn");
+
+  const res = await fetch(`http://127.0.0.1:${PORT}/memory/conversation`, { headers: { authorization: `Bearer ${token}` } });
+  const last = ConversationReply.parse(await res.json()).messages.find((m) => m.role === "user");
+  expect([last?.content, last?.input]).toEqual([turn.text, "voice"]);
   session.ws.close();
 });

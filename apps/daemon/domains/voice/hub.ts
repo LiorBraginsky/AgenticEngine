@@ -71,6 +71,8 @@ export const VOICE_OFF_CLOSE_CODE = 1000;
  * turn ended; the taker decides on mic frames, which stop if the overlay stops sending them.
  */
 export const FATE_WAIT_MAX_MS = 10_000;
+/** Brain sessions remembered as spoken (turn_link seen), oldest dropped first. */
+const SPOKEN_LINKS_MAX = 64;
 
 /** `p`, or `fallback` once `ms` passed; the timer is cleared either way. */
 function withDeadline<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -119,6 +121,8 @@ export const liveVoiceHubs = new Set<VoiceHub>();
 
 export class VoiceHub {
   private readonly sessions = new Map<object, VoiceSession>();
+  /** client_session_ids a spoken turn was linked to, kept past their voice session's close. */
+  private readonly spokenLinks = new Set<string>();
   /** The socket of each session (same keys as `sessions`): switching voice off closes them. */
   private readonly sockets = new Map<object, VoiceSocket>();
   /** Sockets closed because voice was switched off: a frame still in flight on one is dropped. */
@@ -253,9 +257,22 @@ export class VoiceHub {
     return Promise.resolve(true);
   }
 
-  /** The brain session `clientSessionId` answers a spoken turn (its turn_link arrived), not a typed one. */
+  /**
+   * The brain session `clientSessionId` answers a spoken turn (its turn_link arrived), not a typed
+   * one. Noted when the link arrives and kept by the hub, so a voice session that closes before the
+   * reply ends does not turn a spoken turn into a typed one.
+   */
   spoken(clientSessionId: string): boolean {
-    return [...this.sessions.values()].some((s) => s.gate.linked(clientSessionId));
+    return this.spokenLinks.has(clientSessionId);
+  }
+
+  private noteSpoken(clientSessionId: string): void {
+    this.spokenLinks.delete(clientSessionId);
+    this.spokenLinks.add(clientSessionId);
+    if (this.spokenLinks.size > SPOKEN_LINKS_MAX) {
+      const oldest = this.spokenLinks.values().next().value;
+      if (oldest !== undefined) this.spokenLinks.delete(oldest);
+    }
   }
 
   /** The language Engine speaks in on that session, if known. */
@@ -306,6 +323,7 @@ export class VoiceHub {
       ...(this.opts.bridge ? { bridge: this.opts.bridge } : {}),
       ...(this.opts.trace ? { trace: this.opts.trace } : {}),
       fallbackFor: (lang, model) => this.fallbackFor(lang, model),
+      onLinked: (id) => this.noteSpoken(id),
     });
     this.sessions.set(ws.data, session);
     this.sockets.set(ws.data, ws);

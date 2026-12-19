@@ -121,8 +121,9 @@ export const ACTION_SUMMARY_MAX = 120;
  * changed (a refused duplicate remember is not listed at all). `waiting`: it waits for the user's approval.
  * `place` (a short service name, e.g. the connector's display name) and `summary` (verb + thing,
  * written by the app) describe a connector or tool action; `link` is an http(s) URL the app had
- * from a trusted field (never from model text or tool results); `count` is how many identical
- * actions this one stands for (absent: one).
+ * from a trusted field (never from model text or tool results); no link is written for connector
+ * actions yet (no such field today). `count` is how many identical actions this one stands for
+ * (absent: one). The daemon keeps these records 90 days, applied when it starts.
  */
 export const ConversationAction = z.object({
   kind: z.enum(["recalled", "remembered", "forgot", "connector", "tool"]),

@@ -18,15 +18,18 @@ tags: [adr, memory, conversation, privacy]
    tool), place (a short service name from app or connector metadata), a one-line summary the
    app writes (verb + thing), outcome (done, failed, needs_approval), an optional link (a fact
    id, or an http(s) URL from a trusted structured field) and a count of identical actions folded
-   into it. `messages.input` (voice or text, nullable) says how a user message arrived.
+   into it. No link is written for connector actions yet: the app has no trusted URL field for
+   one today. `messages.input` (voice or text, nullable) says how a user message arrived.
 2. **What is never stored.** Tool arguments, tool results, page text, tokens, prompts, model
    text, or a fact's text. A fact is named by id only; its text is read live, so a forgotten
    fact's text survives nowhere in a record.
 3. **Written by the app** at the end of a turn, from the real calls only. Not mirrored to the
    thread JSONL files.
-4. **Retention.** 90 days, then deleted (at daemon start).
+4. **Retention.** 90 days. The rule is applied when the daemon starts: records older than that
+   are deleted then, not while it runs.
 5. **Erased with forget.** Forgetting a message or a day deletes the records of those messages'
-   turns. Forgetting a fact keeps the record; the line then counts it without text.
+   turns (a turn's user message takes the records of every reply of that turn). Forgetting a
+   fact keeps the record; the line then counts it without text.
 
 ## Consequences
 

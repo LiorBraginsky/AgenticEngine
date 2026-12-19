@@ -24,22 +24,46 @@ export interface ConnectorToolInfo {
   describe(name: string): { connectorName: string; toolName: string; readOnly: boolean } | undefined;
 }
 
-/** The app-owned verb table: the first word of a tool's declared name that it knows decides. */
-const VERBS: ReadonlyArray<{ words: ReadonlySet<string>; summary: string }> = [
-  { words: new Set(["search", "find", "query", "lookup"]), summary: "Searched" },
-  { words: new Set(["create", "add", "post", "send", "write", "update", "edit", "set", "delete", "remove", "upload", "comment", "reply", "move", "merge", "close", "start", "run"]), summary: "Made a change" },
-  { words: new Set(["get", "read", "fetch", "list", "view", "show", "open", "download", "retrieve", "describe", "check", "status"]), summary: "Read something" },
+/**
+ * The app-owned verb table. A tool's name and its read-only hint both come from a remote server,
+ * so neither alone proves a read: a tool is shown as a read only when its hint says read-only AND
+ * no write word appears anywhere in its name. Otherwise a write word makes it a change, and
+ * anything else is the neutral "Used a tool".
+ */
+const SEARCH_WORDS: ReadonlySet<string> = new Set(["search", "find", "query", "lookup", "lookups"]);
+const WRITE_WORDS: readonly string[] = [
+  "add", "append", "apply", "approve", "archive", "assign", "buy", "cancel", "charge", "clear", "close", "comment", "commit",
+  "copy", "create", "decline", "delete", "deploy", "destroy", "disable", "edit", "enable", "exec", "execute", "forward",
+  "grant", "import", "insert", "install", "invite", "invoke", "kill", "lock", "merge", "modify", "move", "mutate", "notify",
+  "patch", "pay", "post", "publish", "purchase", "purge", "push", "put", "refund", "reject", "remove", "rename", "replace",
+  "reply", "reset", "restore", "revoke", "run", "save", "schedule", "sell", "send", "set", "share", "start", "stop", "submit",
+  "transfer", "trash", "trigger", "unlink", "unlock", "update", "upload", "upsert", "withdraw", "write",
 ];
+/**
+ * How a write word may stand in a word of the name: inflected ("sets", "added", "updating"), and a
+ * longer one also at the start of a joined word ("sendmail", "deleteall"). A short one (and "post")
+ * never inside another word ("settings", "address", "postgres").
+ */
+const ENDINGS: readonly string[] = ["", "s", "es", "d", "ed", "ing", "ning", "ting", "ping", "ped", "ted", "ment", "ments"];
+const NO_JOIN: ReadonlySet<string> = new Set(["post"]);
 const TOOL_SUMMARY = "Used a tool";
+/** The app's phrase for a read that is not a search. */
+export const READ_SUMMARY = "Looked something up";
+
+function isWriteWord(word: string): boolean {
+  return WRITE_WORDS.some(
+    (w) =>
+      (w.length >= 4 && !NO_JOIN.has(w) && word.startsWith(w)) ||
+      ENDINGS.some((e) => word === w + e || (w.endsWith("e") && word === w.slice(0, -1) + e)),
+  );
+}
 
 /** A generic verb summary for a tool, from its declared name and read-only hint only. */
 export function toolSummary(declaredName: string, readOnly: boolean): string {
   const words = declaredName.split(/[^A-Za-z]+|(?<=[a-z])(?=[A-Z])/).map((w) => w.toLowerCase()).filter((w) => w !== "");
-  for (const w of words) {
-    const hit = VERBS.find((v) => v.words.has(w));
-    if (hit) return hit.summary;
-  }
-  return readOnly ? "Read something" : TOOL_SUMMARY;
+  const writes = words.some(isWriteWord);
+  if (readOnly && !writes) return words.some((w) => SEARCH_WORDS.has(w)) ? "Searched" : READ_SUMMARY;
+  return writes ? "Made a change" : TOOL_SUMMARY;
 }
 
 const MEMORY_LABELS: Record<string, TurnActionLabel> = {

@@ -96,6 +96,9 @@
   font: 400 var(--ds-text-caption)/1.35 var(--ds-font);
   overflow-wrap: anywhere;
 }
+/* A service's records (action-line.ts): indented under the "Used <place>" heading, plain text, never another heading. */
+.feed-acts-services { padding-left: var(--ds-space-2); }
+.feed-act-service { color: var(--ds-text); font-weight: 400; }
 .feed-act-fact, .feed-act-link, .feed-act-undo {
   padding: 0 var(--ds-space-1);
   border: 0;
@@ -109,6 +112,6 @@
 .feed-act-undo { color: var(--ds-accent); font-weight: 500; }
 .feed-act-link { margin-left: calc(-1 * var(--ds-space-1)); color: var(--ds-text); text-decoration: underline; text-underline-offset: 2px; }
 .feed-act-fact:hover, .feed-act-link:hover, .feed-act-undo:hover { background: var(--ds-sel); }
-/* A spoken user message: a quiet mic glyph before its time. */
-.feed-spoken { display: inline-flex; vertical-align: -1px; margin-right: 3px; color: var(--ds-text-3); }
+/* A spoken user message: a quiet mic glyph before its time, a step stronger than the time so it shows in both themes. */
+.feed-spoken { display: inline-flex; vertical-align: -1px; margin-right: 3px; color: var(--ds-text-2); }
 .feed-act-error { color: var(--ds-text-2); }

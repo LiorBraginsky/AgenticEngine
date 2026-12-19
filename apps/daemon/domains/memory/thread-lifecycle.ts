@@ -12,6 +12,11 @@ import { turnRecords, writeTurnRecords, type MessageInput } from "./action-recor
 
 type SessionStart = Extract<Envelope, { type: "session_start" }>;
 
+/** The class of a thrown value, for a log line that carries no message text. */
+function errorClass(err: unknown): string {
+  return err instanceof Error ? err.constructor.name : typeof err;
+}
+
 /** How many recent messages to hydrate into prior context (architect-time recency window). */
 const TAIL_LIMIT = 50;
 
@@ -182,25 +187,36 @@ export class ThreadLifecycle {
     // over-claimed for user turns. appendMessages assigns monotonic turn_index per
     // call (store.ts:80), so per-message flushing preserves order.
     const input = this.sessionInput.get(sessionId);
+    // Every message of the turn is stored first: the records below are secondary, and a failed
+    // records write must never cost the reply (nor store the user message twice on a retry).
+    const stored: { m: SessionMessage; id: string | undefined }[] = [];
     for (const m of delta) {
       // The actions and fact ids stay out of the stored message (words only); the RAM logs key them
       // by its id, and the reply's action records (action-records.ts) are written beside it.
-      const { actions, recalled, remembered, replaced, ...stored } = m;
-      const ids = this.gate.appendTurn(threadId, [stored], sessionId, {
+      const { actions, recalled, remembered, replaced, ...words } = m;
+      const ids = this.gate.appendTurn(threadId, [words], sessionId, {
         actor: m.role === "user" ? "user" : "agent",
         authored_by: m.role === "user" ? "human" : "machine",
       });
-      // Own transactions right after the message's: appendTurn commits, then notifies the write
-      // observer, which must never run inside an open transaction.
-      const db = this.store.rawDb();
-      if (m.role === "user" && input !== undefined) writeTurnRecords(db, { records: [], userIds: ids, input, replaced: [], now: Date.now() });
-      if (m.role === "assistant") {
-        writeTurnRecords(db, { ...(ids[0] === undefined ? {} : { replyId: ids[0] }), records: turnRecords(recalled, actions), userIds: [], replaced: replaced ?? [], now: Date.now() });
-      }
+      stored.push({ m, id: ids[0] });
       if (m.role === "assistant" && actions && ids[0] !== undefined) this.replyActions.record(threadId, ids[0], actions);
       if (m.role === "assistant" && recalled && ids[0] !== undefined) this.recalled.record(ids[0], recalled);
       if (m.role === "assistant" && replaced) this.remembered.dropReplaced(replaced);
       if (m.role === "assistant" && remembered && ids[0] !== undefined) this.remembered.record(ids[0], remembered);
+    }
+    // Then each message's records (own transactions, after appendTurn committed and notified its
+    // write observer, which must never run inside an open transaction). A failure is caught per
+    // message and logged without contents; that reply's line falls back to the older derivation.
+    for (const { m, id } of stored) {
+      try {
+        const db = this.store.rawDb();
+        if (m.role === "user" && input !== undefined && id !== undefined) writeTurnRecords(db, { records: [], userIds: [id], input, replaced: [], now: Date.now() });
+        if (m.role === "assistant") {
+          writeTurnRecords(db, { ...(id === undefined ? {} : { replyId: id }), records: turnRecords(m.recalled, m.actions), userIds: [], replaced: m.replaced ?? [], now: Date.now() });
+        }
+      } catch (err) {
+        console.error(`[lifecycle] action records not written for message ${id ?? "(none)"} of thread ${threadId}: ${errorClass(err)}`);
+      }
     }
     this.sessionToThread.delete(sessionId);
     this.sessionHydratedCount.delete(sessionId);

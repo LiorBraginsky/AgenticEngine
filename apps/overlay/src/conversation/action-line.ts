@@ -194,7 +194,7 @@ export function createActionLines(deps: ActionLineDeps, redraw: (key: string, fo
   /** One connector or tool record: its summary (×N); a control that opens its link only when that is http(s). */
   function serviceItem(a: FeedAction): HTMLLIElement {
     const li = document.createElement("li");
-    li.className = `feed-act feed-act-${a.kind}${a.failed === true ? " feed-act-failed" : ""}${a.waiting === true ? " feed-act-waiting" : ""}`;
+    li.className = `feed-act feed-act-service feed-act-${a.kind}${a.failed === true ? " feed-act-failed" : ""}${a.waiting === true ? " feed-act-waiting" : ""}`;
     const text = `${a.summary ?? "Used a tool"}${times(countOf(a))}`;
     const link = a.link !== undefined && isHttpUrl(a.link) ? a.link : undefined;
     if (link !== undefined && deps.openLink !== undefined) {
@@ -228,9 +228,10 @@ export function createActionLines(deps: ActionLineDeps, redraw: (key: string, fo
     head.className = "feed-acts-head";
     li.appendChild(head);
     if (g.service === true) {
+      // The service line is the heading; its records are indented under it as plain items.
       head.textContent = g.label;
       const list = document.createElement("ul");
-      list.className = "feed-acts-items";
+      list.className = "feed-acts-items feed-acts-services";
       for (const a of g.actions) list.appendChild(serviceItem(a));
       li.appendChild(list);
       return li;

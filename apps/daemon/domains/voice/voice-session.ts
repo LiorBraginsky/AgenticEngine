@@ -61,6 +61,8 @@ export interface VoiceSessionDeps {
   trace?: TraceSink;
   /** The voice speaking `lang` in place of `model` (it failed to load), if any. */
   fallbackFor?: (lang: string, model: string) => string | undefined;
+  /** A spoken turn was linked to this brain session (turn_link): the turn was said, not typed. */
+  onLinked?: (clientSessionId: string) => void;
 }
 
 /** What a voice session needs from the Claude Code bridge. */
@@ -197,6 +199,7 @@ export class VoiceSession {
         return;
       case "turn_link":
         this.gate.link(msg.turn_id, msg.client_session_id);
+        this.deps.onLinked?.(msg.client_session_id);
         this.linkReply(msg.turn_id, msg.client_session_id);
         return;
       case "speak":

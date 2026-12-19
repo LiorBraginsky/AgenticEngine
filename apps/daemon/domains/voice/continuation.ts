@@ -141,11 +141,6 @@ export class TurnGate {
     for (const wake of [...this.linkWaiters]) wake();
   }
 
-  /** A spoken turn is linked to this brain session (turn_link): the user said it, not typed it. */
-  linked(clientSessionId: string): boolean {
-    return this.links.has(clientSessionId);
-  }
-
   /**
    * true once the spoken turn this brain session answers is final, false when it was taken back.
    * undefined: no spoken turn is linked to it (a typed turn).

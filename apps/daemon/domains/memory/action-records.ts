@@ -55,10 +55,26 @@ export function ensureMessageInputColumn(db: Database): void {
   db.exec("ALTER TABLE messages ADD COLUMN input TEXT;");
 }
 
-/** One line, no control characters, at most `max` characters. */
-function capped(text: string, max: number): string {
-  const flat = text.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+/**
+ * What never stays in a place or summary: C0 / DEL / C1 controls, line and paragraph separators,
+ * bidi marks, embeddings, overrides and isolates, and zero-width characters (a remote connector
+ * name could use them to hide or reorder text). Each becomes a space.
+ */
+const UNSAFE_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069\u200b-\u200d\ufeff]+/g;
+
+/**
+ * One line, no control or invisible characters, whitespace runs collapsed, at most `max` UTF-16
+ * units (the contract's bound), cut on a code-point boundary: never half a surrogate pair.
+ */
+export function capped(text: string, max: number): string {
+  const flat = text.replace(UNSAFE_CHARS, " ").replace(/\s+/g, " ").trim();
+  if (flat.length <= max) return flat;
+  let cut = "";
+  for (const point of flat) {
+    if (cut.length + point.length > max - 1) break;
+    cut += point;
+  }
+  return `${cut.trimEnd()}…`;
 }
 
 /**
@@ -92,13 +108,18 @@ export function writeTurnRecords(
   db: Database,
   turn: { replyId?: string; records: readonly (ActionRecordInput & { count: number })[]; userIds: readonly string[]; input?: MessageInput; replaced: readonly string[]; now: number },
 ): void {
-  const ins = db.query("INSERT INTO action_records (id, message_id, created_at, kind, place, summary, outcome, link, count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
-  const setInput = db.query("UPDATE messages SET input = ? WHERE id = ? AND role = 'user'");
-  const unlink = db.query("UPDATE action_records SET link = NULL WHERE kind = 'remembered' AND link = ?");
+  // Each statement is prepared only when used: a user message's input mark never needs the records table.
   db.transaction(() => {
-    for (const id of turn.replaced) unlink.run(id);
-    if (turn.input !== undefined) for (const id of turn.userIds) setInput.run(turn.input, id);
-    if (turn.replyId === undefined) return;
+    if (turn.replaced.length > 0) {
+      const unlink = db.query("UPDATE action_records SET link = NULL WHERE kind = 'remembered' AND link = ?");
+      for (const id of turn.replaced) unlink.run(id);
+    }
+    if (turn.input !== undefined && turn.userIds.length > 0) {
+      const setInput = db.query("UPDATE messages SET input = ? WHERE id = ? AND role = 'user'");
+      for (const id of turn.userIds) setInput.run(turn.input, id);
+    }
+    if (turn.replyId === undefined || turn.records.length === 0) return;
+    const ins = db.query("INSERT INTO action_records (id, message_id, created_at, kind, place, summary, outcome, link, count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
     for (const r of turn.records) ins.run(crypto.randomUUID(), turn.replyId, turn.now, r.kind, r.place, r.summary, r.outcome, r.link ?? null, r.count);
   })();
 }
@@ -122,9 +143,9 @@ export function pruneActionRecords(store: Pick<MemoryStore, "rawDb">, now: numbe
 
 /**
  * Deletes the records of the turns of these messages (call inside the forget transaction).
- * The turn rule of turn-actions.ts: a turn is a user message and the reply right after it in the
- * same session. Erasing either message of a turn removes that turn's records (they hang on its
- * reply); a reply with no user message before it loses its own.
+ * A turn is a user message and every reply right after it in the same session. Erasing the user
+ * message of a turn removes the records of all its replies (they hang on the replies); erasing a
+ * reply removes its own.
  */
 export function deleteTurnRecords(db: Database, slots: readonly (TurnSlot & { id: string })[], messageIds: readonly string[]): void {
   const del = db.query("DELETE FROM action_records WHERE message_id = ?");
@@ -134,7 +155,7 @@ export function deleteTurnRecords(db: Database, slots: readonly (TurnSlot & { id
     if (i === undefined) continue;
     const s = slots[i]!;
     if (s.role === "assistant") del.run(s.id);
-    const next = slots[i + 1];
-    if (s.role === "user" && next?.role === "assistant" && next.sessionId === s.sessionId) del.run(next.id);
+    if (s.role !== "user") continue;
+    for (let j = i + 1; slots[j]?.role === "assistant" && slots[j]!.sessionId === s.sessionId; j++) del.run(slots[j]!.id);
   }
 }

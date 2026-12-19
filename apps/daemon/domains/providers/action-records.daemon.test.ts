@@ -175,7 +175,7 @@ const records = (store: MemoryStore): Record<string, unknown>[] =>
 
 const CONNECTOR_LINE: ConversationAction[] = [
   { kind: "connector", place: "Tracker", summary: "Searched", count: 2 },
-  { kind: "connector", place: "Tracker", summary: "Read something" },
+  { kind: "connector", place: "Tracker", summary: "Looked something up" },
   { kind: "connector", place: "Tracker", summary: "Made a change", failed: true },
 ];
 
@@ -195,7 +195,7 @@ test("a turn's remember, mark and connector calls are kept as records and the li
         ["recalled", "Memory", "Recalled a fact", "done", tea, 1],
         ["remembered", "Memory", "Remembered a fact", "done", cello, 1],
         ["connector", "Tracker", "Searched", "done", null, 2],
-        ["connector", "Tracker", "Read something", "done", null, 1],
+        ["connector", "Tracker", "Looked something up", "done", null, 1],
         ["connector", "Tracker", "Made a change", "failed", null, 1],
       ]);
       // Nothing of the calls' arguments or results, nor any fact's text, is in any column.

@@ -1,8 +1,32 @@
 import { expect, test } from "bun:test";
-import { SUPPORTED_PROVIDERS } from "../models/index.js";
+import { endpointBaseUrlVar, parseBaseUrl, roleTarget, SUPPORTED_PROVIDERS } from "../models/index.js";
+import { compatSecretName, secretNameForProvider } from "../secrets/index.js";
 import { PROVIDERS } from "./catalog.js";
 
 test("every selectable catalogue vendor is one the model layer can build, and vice versa", () => {
-  const selectable = PROVIDERS.filter((p) => !p.comingSoon).map((p) => p.vendor).sort();
+  const selectable = [...new Set(PROVIDERS.filter((p) => !p.comingSoon).map((p) => p.vendor))].sort();
   expect(selectable).toEqual([...SUPPORTED_PROVIDERS].sort());
+});
+
+test("every key provider has its own key name, and the key route's provider argument resolves to a Keychain account", () => {
+  const keyed = PROVIDERS.filter((p) => p.connection === "api-key");
+  expect(new Set(keyed.map((p) => p.keyProvider)).size).toBe(keyed.length);
+  for (const p of keyed) expect(secretNameForProvider(p.keyProvider ?? "").ok).toBe(true);
+});
+
+test("a provider reached through a named server: remote https, its own key, and every suggested model runs with tools", () => {
+  const through = PROVIDERS.filter((p) => p.endpoint !== undefined);
+  expect(through.map((p) => p.endpoint?.name)).toEqual(["openrouter"]);
+  for (const p of through) {
+    const ep = p.endpoint!;
+    expect(parseBaseUrl(ep.baseUrl)).toEqual({ ok: true, value: { url: ep.baseUrl, loopback: false } });
+    expect(p.keyProvider).toBe(`compat:${ep.name}`);
+    expect(p.suggestedModels.length).toBeGreaterThan(0);
+    for (const model of p.suggestedModels) {
+      const t = roleTarget("brain", { AGENTIC_MODEL_BRAIN: `${p.vendor}:${model}@${ep.name}`, [endpointBaseUrlVar(ep.name)]: ep.baseUrl });
+      expect(t.configError).toBeUndefined();
+      expect(t).toMatchObject({ ref: { provider: "openai-compat", model, endpoint: ep.name }, secret: compatSecretName(ep.name), tools: true });
+      expect(t.endpoint).toMatchObject({ baseUrl: ep.baseUrl, loopback: false, profile: ep.profile });
+    }
+  }
 });

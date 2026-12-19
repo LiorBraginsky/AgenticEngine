@@ -90,6 +90,8 @@ export interface ProviderEntry {
   keyProvider?: string;
   /** Where the user creates the key, as a place to go ("site → page"). */
   keyHelp?: string;
+  /** A named server this provider is reached through: settings need it in `endpoints`, model refs end in `@name`. */
+  endpoint?: { name: string; baseUrl: string; profile: string };
   suggestedModels: string[];
   comingSoon?: boolean;
 }

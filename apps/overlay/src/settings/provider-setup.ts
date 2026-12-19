@@ -116,9 +116,13 @@ export function currentChoice(s: Pick<EngineSettings, "agent" | "models">, provi
   const brain = s.models.brain;
   if (brain === null) return "anthropic";
   const vendor = brain.slice(0, brain.indexOf(":"));
-  if (vendor === "openai-compat") return brain.endsWith(`@${LOCAL_ENDPOINT}`) ? "local" : null;
+  if (vendor === "openai-compat") {
+    if (brain.endsWith(`@${LOCAL_ENDPOINT}`)) return "local";
+    const server = brain.slice(brain.lastIndexOf("@") + 1);
+    return providers.find((p) => p.connection === "api-key" && p.endpoint?.name === server)?.keyProvider ?? null;
+  }
   if (vendor === "anthropic" || vendor === "openai" || vendor === "chatgpt") return vendor;
-  return providers.find((p) => p.connection === "api-key" && p.vendor === vendor)?.keyProvider ?? null;
+  return providers.find((p) => p.connection === "api-key" && p.endpoint === undefined && p.vendor === vendor)?.keyProvider ?? null;
 }
 
 /** A check on the row in use, a "go on" chevron on the others. */
@@ -176,8 +180,25 @@ export function rolesFor(choice: SetupChoice, providers: readonly ProviderEntry[
   if (choice === "anthropic") return { brain: null, fast: null, memory: null }; // the engine's defaults are Claude
   const provider = providers.find((p) => (p.keyProvider ?? p.vendor) === choice);
   const first = provider?.suggestedModels[0];
-  const ref = provider && first ? `${provider.vendor}:${first}` : null;
+  const ref = provider && first ? `${provider.vendor}:${first}${provider.endpoint ? `@${provider.endpoint.name}` : ""}` : null;
   return { brain: ref, fast: ref, memory: ref };
+}
+
+type Server = NonNullable<ProviderEntry["endpoint"]>;
+const SERVER_TAKEN = "Your settings already have a server with this name and another address. Rename it in Advanced, then try again.";
+
+/** The named server a choice is reached through, if any. */
+function serverOf(choice: SetupChoice, view: SettingsView): Server | undefined {
+  return view.catalog.providers.find((p) => p.keyProvider === choice)?.endpoint;
+}
+
+/** Put the server into the settings. False: the name is taken by another address (nothing is overwritten). */
+function addServer(next: EngineSettings, server: Server | undefined): boolean {
+  if (server === undefined) return true;
+  const has = next.endpoints[server.name];
+  if (has !== undefined) return has.baseUrl === server.baseUrl;
+  next.endpoints[server.name] = { baseUrl: server.baseUrl, profile: server.profile as EngineSettings["endpoints"][string]["profile"] };
+  return true;
 }
 
 const VENDOR_LABEL: Record<string, string> = { anthropic: "Claude (Anthropic)", openai: "OpenAI", chatgpt: "ChatGPT (your plan)" };
@@ -224,6 +245,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       // so another window's change made meanwhile is kept.
       let models: EngineSettings["models"] | undefined;
       let noModel = false;
+      let taken = false;
       const saved = await updateSettings(deps.api, (latest) => {
         if (mine === run) setView(latest);
         models = rolesFor(choice, latest.catalog.providers, localModel);
@@ -231,11 +253,14 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         noModel = choice !== "anthropic" && models.brain === null;
         if (noModel || mine !== run) return null;
         const next: EngineSettings = structuredClone(latest.settings);
+        taken = !addServer(next, serverOf(choice, latest));
+        if (taken) return null;
         next.agent = "llm";
         next.models = models;
         return next;
       });
       if (mine !== run) return;
+      if (taken) return go({ kind: "error", text: SERVER_TAKEN });
       if (noModel) return go({ kind: "error", text: "The engine offers no model for this choice. Pick one in Advanced → Model per role." });
       if (saved.kind === "ok") setView(saved.view);
       if (saved.kind === "invalid") return go({ kind: "error", text: saved.issues.join("; ") });
@@ -265,6 +290,19 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     go({ kind: "working", text: "Storing the key in the Keychain…" });
     let r: Awaited<ReturnType<typeof storeKey>>;
     try {
+      // The Engine takes a server's key only once the server is in its settings.
+      if (view && serverOf(vendor, view) !== undefined) {
+        let taken = false;
+        const added = await updateSettings(deps.api, (latest) => {
+          const next: EngineSettings = structuredClone(latest.settings);
+          taken = !addServer(next, serverOf(vendor, latest));
+          return taken || JSON.stringify(next.endpoints) === JSON.stringify(latest.settings.endpoints) ? null : next;
+        });
+        if (mine !== run) return;
+        if (taken) return go({ kind: "error", text: SERVER_TAKEN });
+        if (added.kind === "ok") setView(added.view);
+        else if (added.kind !== "unchanged") return go({ kind: "key", vendor, error: "Engine unreachable — is it running?", replace: true });
+      }
       r = await storeKey(deps.api, vendor, value);
     } finally {
       if (mine === run) busy = false;

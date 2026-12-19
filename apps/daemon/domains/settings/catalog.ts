@@ -71,6 +71,8 @@ export interface ProviderEntry {
   keyProvider?: string;
   /** Where the user creates the key, as a place to go ("site → page"). */
   keyHelp?: string;
+  /** A named server this provider is reached through: settings need it in `endpoints`, model refs end in `@name`. */
+  endpoint?: { name: string; baseUrl: string; profile: "ollama" | "generic" };
   /** Suggested model ids; the user may type any other. */
   suggestedModels: readonly string[];
   /** Not wired in the daemon yet: shown, not selectable. */
@@ -107,6 +109,18 @@ export const PROVIDERS: readonly ProviderEntry[] = [
     connection: "local",
     // gemma4:e4b: 15/15 on the small-model eval on a 32 GB Mac (2026-12-10), smaller and faster than qwen3:8b.
     suggestedModels: ["gemma4:e4b", "qwen3:8b", "llama3.2:3b"],
+  },
+  {
+    // One key, many vendors' models. The ids are the router's own; each is in the model layer's
+    // table of OpenAI-compatible models that call tools (models/config.ts).
+    vendor: "openai-compat",
+    label: "OpenRouter (one key, many models)",
+    name: "OpenRouter",
+    connection: "api-key",
+    keyProvider: "compat:openrouter",
+    keyHelp: "openrouter.ai → Keys",
+    endpoint: { name: "openrouter", baseUrl: "https://openrouter.ai/api/v1", profile: "generic" },
+    suggestedModels: ["anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-5.5", "openai/gpt-6.2-sol"],
   },
   {
     vendor: "chatgpt",

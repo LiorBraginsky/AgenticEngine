@@ -513,7 +513,40 @@ html, body {
 .ob-choice-preview { height: 40px; display: flex; align-items: center; justify-content: center; }
 .ob-choice-name { font: 500 var(--ds-text-body)/1 var(--ds-font); color: var(--ds-text); white-space: nowrap; }
 
-.ob-body .ob-setup { align-self: flex-start; padding: 0; height: auto; font-weight: 500; }
+/* "Who should do my thinking?": a tile per way to think, the picked one's short flow under it
+   (Settings' quick setup, embedded, so its plain controls are dressed here). */
+.ob-provs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ob-prov {
+  display: flex; align-items: flex-start; min-height: 56px; box-sizing: border-box; margin: 0; padding: 10px 12px;
+  border: 0; border-radius: var(--ds-radius-group); background: var(--ds-group); color: var(--ds-text);
+  box-shadow: 0 0 0 0.5px var(--ds-ctl-line); font: inherit; cursor: default;
+  transition: background var(--ds-fast) var(--ds-ease), box-shadow var(--ds-fast) var(--ds-ease);
+}
+.ob-prov[aria-checked="true"] { background: color-mix(in srgb, var(--ds-accent) 12%, var(--ds-group)); box-shadow: 0 0 0 1.5px var(--ds-accent); }
+.ob-prov:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 2px; }
+.ob-prov:disabled .ob-tile-name { color: var(--ds-text-3); }
+.ob-flow { display: flex; flex-direction: column; gap: 8px; }
+.ob-flow:empty { display: none; }
+.ob-flow p { margin: 0; font: 400 var(--ds-text-small)/1.4 var(--ds-font); color: var(--ds-text-2); }
+.ob-flow p.warn { color: var(--ds-warn); }
+.ob-flow p.error { color: var(--ds-bad); }
+.ob-flow p.vm-ok { color: var(--ds-ok); font-weight: 500; }
+.ob-flow code {
+  align-self: flex-start; max-width: 100%; box-sizing: border-box; padding: 3px 6px; border-radius: 4px; overflow-x: auto;
+  background: var(--ds-sel); color: var(--ds-text); font: 12px var(--ds-font-mono); user-select: text; -webkit-user-select: text;
+}
+.ob-flow input, .ob-flow select {
+  height: var(--ds-ctl-h); box-sizing: border-box; margin: 0; padding: 0 8px; border: 0; border-radius: var(--ds-radius-ctl);
+  background: var(--ds-ctl); color: var(--ds-text); box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
+  font: 400 var(--ds-text-body)/1 var(--ds-font);
+}
+.ob-flow .row { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); align-items: center; }
+.ob-flow button {
+  height: var(--ds-ctl-h); margin: 0; padding: 0 10px; border: 0; border-radius: var(--ds-radius-ctl);
+  background: var(--ds-accent); color: var(--ds-accent-fg); font: 500 var(--ds-text-body)/1 var(--ds-font); cursor: default;
+}
+.ob-flow button.secondary { background: var(--ds-ctl); color: var(--ds-text); box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line), 0 1px 1px rgba(0, 0, 0, 0.06); }
+.ob-flow button:disabled { opacity: 0.45; }
 
 /* Footer: step dots, then Back / Continue */
 .ob-nav { display: flex; align-items: center; gap: var(--ds-space-2); }
@@ -523,7 +556,7 @@ html, body {
 .ob-spacer { flex: 1; }
 
 @media (prefers-reduced-motion: reduce) {
-  .ob-mode, .ob-choice, .ob-dot { transition: none; }
+  .ob-mode, .ob-choice, .ob-prov, .ob-dot { transition: none; }
 }
 
 /* No label (e.g. speaking): a round chip, not an empty pill. */

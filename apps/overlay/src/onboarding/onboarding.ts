@@ -5,8 +5,10 @@
  *      always work, and the main shortcut follows the main way (usage.ts swapHotkeys),
  *   3. languages and their voice models (language-step.ts): change a model, download it with
  *      progress; what is still missing downloads when the user moves on. Input stays unlocked,
- *   4. how should I look (orb / voice only, ADR-0023),
- *   5. how I think (opens Settings) and where memory lives.
+ *   4. who does the thinking (model-step.ts): a grid of the ways to think, the picked one's
+ *      short flow under it. Shown only when the caller gives the Engine's address,
+ *   5. how should I look (orb / voice only, ADR-0023),
+ *   6. where memory lives.
  * DOM-only, built from the ds primitives: the caller persists the result and hides the window.
  * textContent only, never innerHTML.
  */
@@ -18,6 +20,7 @@ import { attachRecorder } from "../hotkeys/recorder.js";
 import { DEFAULT_HOTKEYS, type HotkeyId, type MainWay, type UsageMode } from "../settings/types.js";
 import type { VoiceChoice } from "./language.js";
 import { createLanguageStep, type StoredVoices, type VoiceModelsApi } from "./language-step.js";
+import { createModelStep, type ModelStepDeps } from "./model-step.js";
 import { button, dsRoot, icon, keycaps, type IconName } from "../ui/ds.js";
 import { MAIN_WAY_LABELS, mainWayOf, shortcutsFor, type UsageChoice } from "./usage.js";
 
@@ -43,6 +46,8 @@ export interface OnboardingInit {
   hotkeys?: Readonly<Record<HotkeyId, string>>;
   /** The Engine's voice-model library: the languages step lists, sizes and downloads from it. */
   voiceModels?: VoiceModelsApi;
+  /** How to reach the Engine's settings: with it, the "who does the thinking" step is shown. */
+  thinking?: Pick<ModelStepDeps, "api">;
 }
 
 export interface OnboardingCallbacks {
@@ -57,8 +62,6 @@ export interface OnboardingCallbacks {
    * before onboarding ends. The same choice is in the final result too.
    */
   onVoice?: (voice: VoiceChoice) => void;
-  /** Last step's "Choose how I think": finish and open Settings at its quick setup. */
-  onSetupThinking?: (result: OnboardingResult) => void;
 }
 
 /**
@@ -67,12 +70,10 @@ export interface OnboardingCallbacks {
  */
 export const EV_ONBOARDING_DONE = "onboarding-done";
 
-/** Widget → main: open Settings on its quick-setup card (only main may open windows). */
-export const EV_OPEN_QUICK_SETUP = "open-quick-setup";
-
-export const ONBOARDING_STEPS = 5;
 /** Index of the languages step (its Continue confirms the shown models). */
 const LANGUAGE_STEP = 2;
+/** Index of the "who does the thinking" step, when it is shown. */
+const MODEL_STEP = 3;
 
 const WAYS: readonly { way: MainWay; hotkey: HotkeyId; icon: IconName; blurb: string }[] = [
   { way: "voice", hotkey: "voice", icon: "mic", blurb: "Small pill, just talk" },
@@ -290,12 +291,6 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       el("h1", "ob-title", "Your memory stays yours"),
       el("p", "ob-text", "What I remember is stored on this Mac. Open Memory from the menu bar icon to see, edit or forget anything. I only speak first if you allow it."),
     );
-    if (cb.onSetupThinking !== undefined) {
-      const onSetup = cb.onSetupThinking;
-      const setup = button("Choose how I think (on this Mac or with a key)", { kind: "plain", onClick: () => onSetup(result()) });
-      setup.classList.add("ob-setup");
-      body.appendChild(setup);
-    }
     // What happens next and how to come back: Start opens the main way, this shortcut reopens it.
     const talk = shownWay() === "voice";
     const open = el("p", "ob-hint ob-open");
@@ -318,6 +313,26 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       draw();
     },
   });
+  const model =
+    init.thinking === undefined
+      ? undefined
+      : createModelStep({
+          api: init.thinking.api,
+          redraw: (focus) => {
+            if (step !== MODEL_STEP) return; // the Engine answered after the user moved on
+            refocus = focus;
+            draw();
+          },
+          onResize: () => cb.onRender?.(),
+        });
+  const steps: readonly ((body: HTMLElement) => void)[] = [
+    hello,
+    mode,
+    (b) => languages.render(b),
+    ...(model !== undefined ? [(b: HTMLElement) => model.render(b)] : []),
+    look,
+    think,
+  ];
   const draw = (): void => {
     if (ended) return; // late settings/pref after the card was closed: draw nothing
     // Free the previous draw's presences (their GPU orbs) before building new ones.
@@ -333,19 +348,19 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
 
     const body = el("div", "ob-body");
     if (step !== LANGUAGE_STEP) languages.pause();
-    [hello, mode, (b: HTMLElement) => languages.render(b), look, think][step]?.(body);
+    steps[step]?.(body);
 
     const nav = el("div", "ob-nav");
     const dots = el("span", "ob-dots");
-    dots.setAttribute("aria-label", `Step ${step + 1} of ${ONBOARDING_STEPS}`);
-    for (let i = 0; i < ONBOARDING_STEPS; i++) dots.appendChild(el("span", i === step ? "ob-dot ob-dot-on" : "ob-dot"));
+    dots.setAttribute("aria-label", `Step ${step + 1} of ${steps.length}`);
+    for (let i = 0; i < steps.length; i++) dots.appendChild(el("span", i === step ? "ob-dot ob-dot-on" : "ob-dot"));
     nav.append(dots, el("span", "ob-spacer"));
     if (step > 0) {
       const back = button("Back", { onClick: () => { step -= 1; draw(); } });
       back.classList.add("ob-back");
       nav.appendChild(back);
     }
-    const last = step === ONBOARDING_STEPS - 1;
+    const last = step === steps.length - 1;
     const next = button(last ? "Start" : "Continue", {
       kind: "primary",
       onClick: () => {
@@ -375,6 +390,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     destroy(): void {
       ended = true;
       languages.pause();
+      model?.destroy();
       for (const p of live.splice(0)) p.destroy();
     },
     setPref(p: PresencePref): void {

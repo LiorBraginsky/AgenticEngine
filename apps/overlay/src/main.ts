@@ -44,7 +44,7 @@ import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, p
 import { createLevelDriver, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
-import { EV_ONBOARDING_DONE, EV_OPEN_QUICK_SETUP } from "./onboarding/onboarding.js";
+import { EV_ONBOARDING_DONE } from "./onboarding/onboarding.js";
 import { choiceFromPayload, openMainWay, parseMainWay, EV_USAGE_CHOSEN, persistUsage, writeEngineUsage } from "./onboarding/usage.js";
 import { createSerial, loadSettings, requestVoiceDownload } from "./settings/api.js";
 import { choiceDownloads } from "./onboarding/language.js";
@@ -208,11 +208,6 @@ const pushPaletteLevel = createLevelDriver((v) => {
 void listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
   const v = parsePresenceLevel(event.payload);
   if (v !== undefined) pushPaletteLevel(v);
-});
-
-// Onboarding's "Choose how I think…" (widget window): open Settings on the quick-setup card.
-void listen(EV_OPEN_QUICK_SETUP, () => {
-  invoke("open_window", { label: "settings", section: "quick-setup" }).catch(() => {/* ignore */});
 });
 
 // Shown/hidden state of this window. Answers go inline when the palette is up, else to the widget.

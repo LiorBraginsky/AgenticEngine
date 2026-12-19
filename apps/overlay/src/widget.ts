@@ -36,7 +36,7 @@ import {
 } from "./presence/prefs.js";
 import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, parsePresenceLevel } from "./presence/events.js";
 import { createLevelDriver, rafClock } from "./presence/level.js";
-import { EV_ONBOARDING_DONE, EV_OPEN_QUICK_SETUP, renderOnboarding, type OnboardingHandle } from "./onboarding/onboarding.js";
+import { EV_ONBOARDING_DONE, renderOnboarding, type OnboardingHandle } from "./onboarding/onboarding.js";
 import { EV_USAGE_CHOSEN, parseUsage } from "./onboarding/usage.js";
 import { loadSettings, loadVoiceModels, requestVoiceDownload } from "./settings/api.js";
 import { backoffCeilingMs } from "./ws/backoff.js";
@@ -568,7 +568,7 @@ async function showOnboarding(): Promise<void> {
     load: async () => loadVoiceModels(await connectorsDeps()),
     download: async (model: string) => requestVoiceDownload(await connectorsDeps(), model),
   };
-  onboarding = renderOnboarding(content, { presence: presencePref, voiceModels }, {
+  onboarding = renderOnboarding(content, { presence: presencePref, voiceModels, thinking: { api: connectorsDeps } }, {
     onPrefChange: (p) => {
       presencePref = p;
       presence.setPref(p);
@@ -595,18 +595,6 @@ async function showOnboarding(): Promise<void> {
     // they arrive while the user is still on the next steps. Start sends them again (no change).
     onVoice: (voice) => {
       emitTo("main", EV_USAGE_CHOSEN, { voice }).catch(() => {/* ignore */});
-    },
-    // Finish like Start, then main opens Settings on its quick-setup card.
-    onSetupThinking: () => {
-      if (currentMode !== "onboarding") return;
-      completeOnboarding();
-      currentMode = undefined;
-      onboarding?.destroy();
-      content.replaceChildren();
-      // Back to the card width now, not at the next card (main places cards for that width).
-      void getCurrentWindow().setSize(new LogicalSize(WIDGET_WIDTH_LOGICAL, 200));
-      void getCurrentWindow().hide();
-      emitTo("main", EV_OPEN_QUICK_SETUP, {}).catch(() => {/* ignore */});
     },
   });
   void loadOnboardingSettings();

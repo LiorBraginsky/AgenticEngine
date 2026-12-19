@@ -197,6 +197,11 @@ describe("onboarding: languages and their voice models", () => {
     await widget.locator('.ob-menu[data-pick="stt"] .ob-menuitem[data-model="whisper-large-v3-turbo"]').click();
     await e.shot(widget, "onboarding-languages");
     await widget.locator(".ob-next").click();
+    // The thinking step: the Engine's ways to think as tiles, none picked for the user.
+    await widget.getByText("Who should do my thinking?").waitFor();
+    await widget.locator('.ob-prov[data-choice="local"]').waitFor();
+    expect(await widget.locator('.ob-prov[aria-checked="true"]').count()).toBe(0);
+    await widget.locator(".ob-next").click();
     await widget.getByText("How should I look?").waitFor();
     // Still in onboarding: the write did not wait for Start.
     const voice = await waitFor("the chosen models saved by main", () => {
@@ -354,6 +359,7 @@ describe("live test 2026-12-10: the look changes only in Settings", () => {
     await widget.getByText("Continue", { exact: true }).click();
     await widget.getByText("Continue", { exact: true }).click();
     await widget.getByText("Continue", { exact: true }).click(); // languages step, as shown
+    await widget.getByText("Continue", { exact: true }).click(); // thinking step, nothing picked
     await widget.getByText("How should I look?").waitFor();
     expect(await widget.locator("body").innerText()).toContain("You can change this later in Settings.");
     expect(await widget.locator("body").innerText()).not.toContain("⌘");

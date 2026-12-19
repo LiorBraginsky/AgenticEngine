@@ -9,8 +9,9 @@
  * Every write is the daemon's own validation path (PUT /settings on the latest copy), so the
  * card cannot store anything the full form could not. Model changes apply at once.
  *
- * Self-contained: Settings mounts it at the top ("Quick setup"); the widget's onboarding ends
- * by opening Settings focused on it. DOM via createElement + textContent only.
+ * Self-contained: Settings mounts it at the top ("Quick setup"). Onboarding mounts it `embedded`
+ * under its own grid of choices (onboarding/model-step.ts): no title, no first screen, no Back;
+ * the grid opens a choice with `open`. DOM via createElement + textContent only.
  */
 import { clientOf, loadSettings, storeKey, timeoutOf, updateSettings, type SettingsApiDeps } from "./api.js";
 import { h } from "./dom.js";
@@ -31,11 +32,47 @@ export interface ProviderSetupDeps {
   /** Called after settings were saved (e.g. to reload the full form). */
   onDone?: (r: SetupResult) => void;
   onRender?: () => void;
+  /** The caller draws the choices itself and opens one with `open`: no title, first screen or Back. */
+  embedded?: boolean;
+  /** The Engine's settings arrived or changed here: the caller's choices can be redrawn. */
+  onView?: (view: SettingsView) => void;
+}
+
+/** One way to think, as a caller's own list of choices shows it. */
+export interface SetupOption {
+  choice: SetupChoice;
+  name: string;
+  note: string;
+  /** Offered by the Engine but not usable yet. */
+  disabled: boolean;
+  /** The settings amount to this choice now. */
+  inUse: boolean;
+}
+
+const OPTION_TEXT: Record<SetupChoice, { name: string; note: string }> = {
+  local: { name: "On this Mac", note: "Free · private" },
+  chatgpt: { name: "ChatGPT", note: "Your subscription" },
+  anthropic: { name: "Claude", note: "API key" },
+  openai: { name: "OpenAI", note: "API key" },
+};
+
+/** The choices in the order shown; before the Engine's settings arrive nothing is in use and sign-in waits. */
+export function setupOptions(view: SettingsView | null): SetupOption[] {
+  const signIn = view?.catalog.providers.find((p) => p.connection === "sign-in");
+  const current = view ? currentChoice(view.settings) : null;
+  return (["local", "chatgpt", "anthropic", "openai"] as const).map((choice) => {
+    const soon = choice === "chatgpt" && (!signIn || signIn.comingSoon === true);
+    return { choice, name: OPTION_TEXT[choice].name, note: soon ? "Soon" : OPTION_TEXT[choice].note, disabled: soon, inUse: current === choice };
+  });
 }
 
 export interface ProviderSetup {
   /** Back to the first screen (e.g. when opened from onboarding). */
   reset(): void;
+  /** Go straight to a choice's screen. False while a write runs or the choice is not offered. */
+  open(choice: SetupChoice): boolean;
+  /** Ask the Engine for its settings again (it may not have been listening at mount). */
+  refresh(): void;
   /** The settings were saved elsewhere (the form): re-check the row in use. */
   sync(settings: EngineSettings): void;
   destroy(): void;
@@ -138,6 +175,10 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   /** Bumped by every new flow and by reset(): a reply from an older flow is dropped. */
   let run = 0;
   let busy = false;
+  const setView = (v: SettingsView): void => {
+    view = v;
+    deps.onView?.(v);
+  };
 
   const go = (s: Screen): void => {
     if (destroyed) return;
@@ -151,6 +192,10 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     return b;
   }
 
+  /** Back to the choices; embedded has none of its own, so no button. */
+  const backButton = (): HTMLButtonElement | null => (deps.embedded === true ? null : button("Back", () => go({ kind: "choose" }), "secondary"));
+  const present = (nodes: readonly (Node | null)[]): Node[] => nodes.filter((n): n is Node => n !== null);
+
   /** Latest settings → change the roles → PUT. Never writes a stale copy over the form's edits. */
   async function apply(choice: SetupChoice, localModel?: string): Promise<void> {
     const mine = ++run;
@@ -162,7 +207,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       let models: EngineSettings["models"] | undefined;
       let noModel = false;
       const saved = await updateSettings(deps.api, (latest) => {
-        if (mine === run) view = latest;
+        if (mine === run) setView(latest);
         models = rolesFor(choice, latest.catalog.providers, localModel);
         // Every vendor but Claude must name a model: all-null would silently mean Claude.
         noModel = choice !== "anthropic" && models.brain === null;
@@ -174,7 +219,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       });
       if (mine !== run) return;
       if (noModel) return go({ kind: "error", text: "The engine offers no model for this choice. Pick one in Advanced → Model per role." });
-      if (saved.kind === "ok") view = saved.view;
+      if (saved.kind === "ok") setView(saved.view);
       if (saved.kind === "invalid") return go({ kind: "error", text: saved.issues.join("; ") });
       if (saved.kind === "conflict") return go({ kind: "error", text: "Settings kept changing elsewhere. Try again." });
       if (saved.kind !== "ok" || models === undefined) return go({ kind: "error", text: "Engine unreachable — is it running?" });
@@ -248,7 +293,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   }
 
   function localScreen(result: LocalModels): Node[] {
-    const back = button("Back", () => go({ kind: "choose" }), "secondary");
+    const back = backButton();
     const again = button("Check again", () => void checkLocal(), "secondary", { "data-action": "recheck" });
     if (!result.reachable) {
       const text =
@@ -259,19 +304,19 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
             : result.reason === "bad_reply"
               ? "Something answered on Ollama's port, but not like Ollama."
               : "Engine unreachable — is it running?";
-      return [h("p", { className: "warn", attrs: { "data-note": "local" }, text }), h("div", { className: "row" }, [again, back])];
+      return [h("p", { className: "warn", attrs: { "data-note": "local" }, text }), h("div", { className: "row" }, present([again, back]))];
     }
     if (result.models.length === 0 && result.skipped > 0) {
       return [
         h("p", { className: "warn", attrs: { "data-note": "local" }, text: "Ollama's models have names Engine can't use. Pick a model in Advanced → Model per role." }),
-        h("div", { className: "row" }, [again, back]),
+        h("div", { className: "row" }, present([again, back])),
       ];
     }
     if (result.models.length === 0) {
       return [
         h("p", { className: "warn", attrs: { "data-note": "local" }, text: "Ollama is running but has no models yet. In Terminal, run:" }),
         h("code", { text: LOCAL_SUGGESTED_PULL }),
-        h("div", { className: "row" }, [again, back]),
+        h("div", { className: "row" }, present([again, back])),
       ];
     }
     const pick = h("select", { attrs: { name: "local-model" } });
@@ -283,7 +328,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     return [
       h("p", { className: "hint", text: "Ollama is running. Pick a model; Engine uses it for everything." }),
       pick,
-      h("div", { className: "row" }, [button("Use this model", () => void apply("local", pick.value), "", { "data-action": "use-local" }), back]),
+      h("div", { className: "row" }, present([button("Use this model", () => void apply("local", pick.value), "", { "data-action": "use-local" }), back])),
     ];
   }
 
@@ -293,15 +338,15 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
    * key" opens the field. No key: the field and one button.
    */
   function keyScreen(vendor: "anthropic" | "openai", error?: string, replace = false): Node[] {
-    const back = button("Back", () => go({ kind: "choose" }), "secondary");
+    const back = backButton();
     if (saved(vendor) && !replace) {
       return [
         h("p", { className: "vm-ok", attrs: { "data-note": "key-saved" }, text: `✓ Your ${VENDOR_LABEL[vendor]} key is in the Keychain.` }),
-        h("div", { className: "row" }, [
+        h("div", { className: "row" }, present([
           button(`Use ${VENDOR_LABEL[vendor]}`, () => void apply(vendor), "", { "data-action": "use-saved-key" }),
           button("Use a different key", () => go({ kind: "key", vendor, replace: true }), "secondary", { "data-action": "replace-key" }),
           back,
-        ]),
+        ])),
       ];
     }
     const input = h("input", { attrs: { type: "password", name: "setup-key", autocomplete: "off", placeholder: "Paste your API key" } });
@@ -312,10 +357,10 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       h("p", { className: "hint", text: KEY_HINT[vendor] }),
       input,
       error ? h("p", { className: "error", attrs: { "data-note": "key" }, text: error }) : null,
-      h("div", { className: "row" }, [
+      h("div", { className: "row" }, present([
         button(`Save and use ${VENDOR_LABEL[vendor]}`, () => void saveKey(vendor, input), "", { "data-action": "save-key" }),
         back,
-      ]),
+      ])),
     ].filter((n): n is NonNullable<typeof n> => n !== null);
   }
 
@@ -328,10 +373,10 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     return [
       h("p", { className: "hint", text: "Sign in once in Terminal. It opens your browser; your login stays in the macOS Keychain. Run:" }),
       h("code", { text: CHATGPT_SIGN_IN }),
-      h("div", { className: "row" }, [
+      h("div", { className: "row" }, present([
         button("I signed in, use ChatGPT", () => void apply("chatgpt"), "", { "data-action": "use-chatgpt" }),
-        button("Back", () => go({ kind: "choose" }), "secondary"),
-      ]),
+        backButton(),
+      ])),
     ];
   }
 
@@ -342,7 +387,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       r.restartRequired
         ? h("p", { className: "warn", text: "Engine could not switch yet: quit it from the menu bar icon and open it again." })
         : h("p", { className: "hint", attrs: { "data-note": "live" }, text: "In use now, no restart needed." }),
-      button("Change", () => go({ kind: "choose" }), "secondary"),
+      deps.embedded === true ? null : button("Change", () => go({ kind: "choose" }), "secondary"),
     ].filter((n): n is NonNullable<typeof n> => n !== null);
   }
 
@@ -350,7 +395,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     let body: Node[];
     switch (screen.kind) {
       case "choose":
-        body = chooseScreen();
+        body = deps.embedded === true ? [] : chooseScreen();
         break;
       case "local-checking":
         body = [h("p", { className: "hint", text: "Looking for Ollama on this Mac…" })];
@@ -371,25 +416,46 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         body = doneScreen(screen.result);
         break;
       case "error":
-        body = [h("p", { className: "error", text: screen.text }), button("Back", () => go({ kind: "choose" }), "secondary")];
+        body = present([h("p", { className: "error", text: screen.text }), backButton()]);
         break;
     }
-    const foot = h("p", { className: "hint qs-foot", text: "Everything runs through one model. Roles and custom servers are in Advanced." });
-    el.replaceChildren(h("h2", { className: "card-title", text: "How Engine thinks" }), h("div", { className: "card-body" }, body));
-    if (screen.kind === "choose") el.appendChild(foot);
+    if (deps.embedded === true) {
+      el.replaceChildren(...body);
+    } else {
+      const foot = h("p", { className: "hint qs-foot", text: "Everything runs through one model. Roles and custom servers are in Advanced." });
+      el.replaceChildren(h("h2", { className: "card-title", text: "How Engine thinks" }), h("div", { className: "card-body" }, body));
+      if (screen.kind === "choose") el.appendChild(foot);
+    }
     el.dataset["screen"] = screen.kind;
     deps.onRender?.();
   }
 
   draw();
   // The catalogue labels (e.g. the sign-in option) come from the engine; refresh them once.
-  void loadSettings(deps.api).then((r) => {
-    if (r.kind === "ok" && !destroyed) {
-      view = r.view;
-      if (screen.kind === "choose") draw();
-    }
-  });
+  const refresh = (): void => {
+    void loadSettings(deps.api).then((r) => {
+      if (r.kind === "ok" && !destroyed) {
+        setView(r.view);
+        if (screen.kind === "choose") draw();
+      }
+    });
+  };
+  refresh();
   return {
+    refresh,
+    open(choice) {
+      if (busy || destroyed) return false;
+      if (choice === "local") void checkLocal();
+      else if (choice === "chatgpt") {
+        if (setupOptions(view).find((o) => o.choice === "chatgpt")?.disabled !== false) return false;
+        run++;
+        go({ kind: "sign-in" });
+      } else {
+        run++;
+        go({ kind: "key", vendor: choice });
+      }
+      return true;
+    },
     // While a key or settings write runs, keep showing it: a reset would let a second one start.
     reset: () => {
       if (busy) return;

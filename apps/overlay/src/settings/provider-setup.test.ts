@@ -655,3 +655,82 @@ test("local: a model already in Engine is picked like any other and saves Engine
   expect(s.endpoints["engine"]).toEqual({ baseUrl: "http://127.0.0.1:47781/v1", profile: "generic", tools: true });
   expect(s.models.brain).toBe("openai-compat:small@engine");
 });
+
+// ── A remote server of the catalogue: pick a model from its list ──
+
+const withRemote = (): SettingsView => {
+  const v = sampleView();
+  v.catalog.providers = [
+    ...v.catalog.providers,
+    { vendor: "openai-compat", label: "Router", name: "Router", connection: "api-key", keyProvider: "compat:router", endpoint: { name: "router", baseUrl: "https://router.example/api/v1", profile: "generic" }, suggestedModels: ["lab/big", "lab/small"] } as SettingsView["catalog"]["providers"][number],
+  ];
+  return v;
+};
+
+function remoteEngine(list: unknown) {
+  const e = fakeEngine({ view: withRemote() });
+  const base = e.api.fetchFn;
+  const api = {
+    ...e.api,
+    fetchFn: async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      if (u.pathname !== "/settings/remote-models") return base(url, init);
+      e.reqs.push({ method: "GET", path: u.pathname + u.search, body: undefined, auth: null });
+      return json(200, list);
+    },
+  };
+  return { ...e, api };
+}
+
+const remoteList = { reachable: true, models: [{ id: "other/free-one", name: "Free one", free: true }, { id: "lab/small", name: "Small", free: false }, { id: "lab/big", name: "Big", free: false }] };
+
+async function keyFor(e: ReturnType<typeof remoteEngine>) {
+  mount(e.api);
+  await flush();
+  setup!.open("compat:router");
+  await flush();
+  host.querySelector<HTMLInputElement>('input[name="setup-key"]')!.value = "sk-test";
+  await click('[data-action="save-key"]');
+  await flush();
+  await flush();
+}
+
+test("remote server: after the key, its tool models are offered, suggested first; a suggested one is used as is", async () => {
+  const e = remoteEngine(remoteList);
+  await keyFor(e);
+  expect(e.reqs.some((r) => r.path === "/settings/remote-models?endpoint=router")).toBe(true);
+  expect([...host.querySelectorAll("optgroup")].map((g) => g.getAttribute("label"))).toEqual(["Suggested", "All with tools"]);
+  expect([...host.querySelectorAll<HTMLOptionElement>('[name="remote-model"] option')].map((o) => o.value)).toEqual(["lab/big", "lab/small", "other/free-one"]);
+  expect(host.querySelector<HTMLElement>(".check")!.hidden).toBe(true);
+  await click('[data-action="use-remote"]');
+  await flush();
+  const s = e.current().settings;
+  expect(s.models.brain).toBe("openai-compat:lab/big@router");
+  expect(s.endpoints["router"]).toEqual({ baseUrl: "https://router.example/api/v1", profile: "generic" });
+});
+
+test("remote server: another model gets tools only with the switch on, after the warning; a free one says it may keep data", async () => {
+  const e = remoteEngine(remoteList);
+  await keyFor(e);
+  const pick = host.querySelector<HTMLSelectElement>('[name="remote-model"]')!;
+  pick.value = "other/free-one";
+  pick.dispatchEvent(new window.Event("change") as unknown as Event);
+  expect(host.querySelector<HTMLElement>(".check")!.hidden).toBe(false);
+  expect(host.querySelector<HTMLElement>('[data-note="tools-warning"]')!.hidden).toBe(true);
+  expect(host.querySelector<HTMLElement>('[data-note="free"]')!.hidden).toBe(false);
+  const box = host.querySelector<HTMLInputElement>('[name="remote-tools"]')!;
+  box.checked = true;
+  box.dispatchEvent(new window.Event("change") as unknown as Event);
+  expect(host.querySelector<HTMLElement>('[data-note="tools-warning"]')!.hidden).toBe(false);
+  await click('[data-action="use-remote"]');
+  await flush();
+  const s = e.current().settings;
+  expect(s.models.brain).toBe("openai-compat:other/free-one@router");
+  expect(s.endpoints["router"]?.tools).toBe(true);
+});
+
+test("remote server: when its list can't be had, the first suggestion is used", async () => {
+  const e = remoteEngine({ reachable: false, reason: "unreachable" });
+  await keyFor(e);
+  expect(e.current().settings.models.brain).toBe("openai-compat:lab/big@router");
+});

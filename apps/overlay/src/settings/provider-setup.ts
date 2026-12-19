@@ -195,6 +195,7 @@ export function rolesFor(choice: SetupChoice, providers: readonly ProviderEntry[
   return { brain: ref, fast: ref, memory: ref };
 }
 
+const modelOn = (ref: string | null | undefined, server: string): string => (ref?.startsWith("openai-compat:") === true && ref.endsWith(`@${server}`) ? ref.slice(14, ref.lastIndexOf("@")) : "");
 type Server = NonNullable<ProviderEntry["endpoint"]>;
 const SERVER_TAKEN = "Your settings already have a server with this name and another address. Rename it in Advanced, then try again.";
 
@@ -469,7 +470,6 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     ].filter((n): n is NonNullable<typeof n> => n !== null);
   }
 
-  /** The engine reports this vendor's key as present in the Keychain. */
   /** A choice's name in a sentence: the card's own for its fixed choices, else the catalogue's. */
   function labelOf(choice: SetupChoice): string {
     const p = view?.catalog.providers.find((e) => e.keyProvider === choice);
@@ -527,7 +527,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         body = signInScreen();
         break;
       case "custom":
-        body = customServerForm({ view, form: screen.form, error: screen.error, keySaved: saved(`compat:${CUSTOM_ENDPOINT}`), onResize: deps.onRender }, (form, key) => void saveCustom(form, key), (submit) =>
+        body = customServerForm({ view, form: screen.form, error: screen.error, keySaved: saved(`compat:${CUSTOM_ENDPOINT}`), savedModel: modelOn(view?.settings.models.brain, CUSTOM_ENDPOINT), onResize: deps.onRender }, (form, key) => void saveCustom(form, key), (submit) =>
           h("div", { className: "row" }, present([button("Save and use", submit, "", { "data-action": "use-custom" }), backButton()])));
         break;
       case "working":

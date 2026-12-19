@@ -37,6 +37,8 @@ export interface CustomFormState {
   error: string | undefined;
   /** The Keychain holds this server's key. */
   keySaved: boolean;
+  /** The model the roles use on this server now ("" when none). */
+  savedModel: string;
   /** The warning appeared or went: the window may need another height. */
   onResize: (() => void) | undefined;
 }
@@ -47,9 +49,7 @@ export interface CustomFormState {
  */
 export function customServerForm(d: CustomFormState, submitTo: (form: CustomForm, key: HTMLInputElement) => void, actions: (submit: () => void) => Node): Node[] {
   const ep = d.view?.settings.endpoints[CUSTOM_ENDPOINT];
-  const brain = d.view?.settings.models.brain ?? null;
-  const was = brain !== null && brain.startsWith("openai-compat:") && brain.endsWith(`@${CUSTOM_ENDPOINT}`) ? brain.slice("openai-compat:".length, brain.lastIndexOf("@")) : "";
-  const start: CustomForm = d.form ?? { baseUrl: ep?.baseUrl ?? "", model: was, tools: ep?.tools === true };
+  const start: CustomForm = d.form ?? { baseUrl: ep?.baseUrl ?? "", model: d.savedModel, tools: ep?.tools === true };
   const input = (name: string, type: string, value: string, placeholder: string): HTMLInputElement => {
     const i = h("input", { attrs: { type, name, autocomplete: "off", spellcheck: "false", placeholder } });
     i.value = value;
@@ -70,7 +70,7 @@ export function customServerForm(d: CustomFormState, submitTo: (form: CustomForm
   for (const i of [url, model, key]) i.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
   const field = (label: string, control: Node): HTMLElement => h("label", { className: "field" }, [h("span", { className: "field-label", text: label }), control]);
   return [
-    h("p", { className: "hint", text: "Any server that speaks the OpenAI API, on this Mac or online. A key is stored in your macOS Keychain, never in a file." }),
+    h("p", { className: "hint", text: "Any model server with a /v1 chat API, on this Mac or online. A key is stored in your macOS Keychain, never in a file." }),
     field("Server address", url),
     field("Model", model),
     field("Key", key),

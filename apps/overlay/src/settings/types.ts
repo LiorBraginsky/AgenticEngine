@@ -15,6 +15,7 @@ export type {
   HotkeyId,
   KeyState,
   KeyStatus,
+  LocalServerEntry,
   ModelState,
   Permission,
   PresenceMode,

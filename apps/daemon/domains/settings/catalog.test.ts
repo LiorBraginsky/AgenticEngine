@@ -37,3 +37,12 @@ test("every provider but the local one carries a mark, and each mark is plain pa
     else expect(p.logo).toMatch(/^[MmZzLlHhVvCcSsQqTtAaEe0-9 ,.+-]{1,8000}$/);
   }
 });
+
+test("the local servers are on this Mac and their names are free endpoint names", async () => {
+  const { LOCAL_SERVERS } = await import("./catalog.js");
+  for (const s of LOCAL_SERVERS) {
+    expect(new URL(s.baseUrl).hostname).toBe("127.0.0.1");
+    expect(s.name).toMatch(/^[a-z0-9-]+$/);
+  }
+  expect(LOCAL_SERVERS.map((s) => s.name)).toContain("ollama");
+});

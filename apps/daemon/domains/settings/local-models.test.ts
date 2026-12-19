@@ -74,3 +74,18 @@ test("nothing listening → unreachable; a non-Ollama reply → bad_reply", asyn
   reply = () => new Response("nope", { status: 500 });
   expect(await listLocalModels(settingsAt(`http://127.0.0.1:${ollama.port}/v1`), "ollama")).toEqual({ reachable: false, reason: "unreachable" });
 });
+
+test("a server the catalogue knows on this Mac is asked at its usual address when the settings do not name it; the settings' address wins", async () => {
+  const asked: string[] = [];
+  const spy = async (u: string) => {
+    asked.push(u);
+    return Response.json({ data: [{ id: "m-1" }] });
+  };
+  const s = defaultSettings();
+  expect(Object.hasOwn(s.endpoints, "lmstudio")).toBe(false);
+  expect(await listLocalModels(s, "lmstudio", spy)).toEqual({ reachable: true, models: ["m-1"] });
+  expect(asked).toEqual(["http://127.0.0.1:1234/v1/models"]);
+  s.endpoints["lmstudio"] = { baseUrl: "http://127.0.0.1:5555/v1", profile: "generic" };
+  await listLocalModels(s, "lmstudio", spy);
+  expect(asked.at(-1)).toBe("http://127.0.0.1:5555/v1/models");
+});

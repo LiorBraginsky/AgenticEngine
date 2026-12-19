@@ -496,6 +496,7 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
         .env_remove("AGENTIC_VOICE_WORKER_CMD")
         .env_remove("AGENTIC_VOICE_WORKER_SCRIPT")
         .env_remove("AGENTIC_DAEMON_PORT")
+        .env_remove("AGENTIC_MODEL_SERVER")
         // ADR-0017: the app fetches the local embedding model (pinned commit + SHA-256 checked)
         // on first start, so cross-language memory search works; nothing personal is sent.
         .env("AGENTIC_EMBED_AUTODOWNLOAD", "1")
@@ -505,6 +506,11 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
         let ort = res.join("ort-wasm");
         if ort.is_dir() {
             cmd.env("AGENTIC_ORT_WASM_DIR", ort);
+        }
+        // Engine's own local model server (llama.cpp's llama-server), when this build bundles it.
+        let server = res.join("model-server").join("llama-server");
+        if server.is_file() {
+            cmd.env("AGENTIC_MODEL_SERVER", server);
         }
         let voice = res.join("voice-worker").join("voice_worker.py");
         if voice.is_file() {

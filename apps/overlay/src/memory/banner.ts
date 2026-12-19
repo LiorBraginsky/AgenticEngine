@@ -4,7 +4,8 @@ import type { ShellState } from "../memory-liveness.js";
 /** The parts of the banner element this writes (an HTMLElement in the window). */
 export interface BannerEl {
   readonly dataset: Record<string, string | undefined>;
-  hidden: boolean;
+  /** Same type as HTMLElement.hidden in the DOM lib, which also allows "until-found". */
+  hidden: boolean | "until-found";
   textContent: string | null;
 }
 

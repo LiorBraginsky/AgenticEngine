@@ -64,9 +64,13 @@ export interface ProviderEntry {
   /** The vendor part of a model ref. */
   vendor: string;
   label: string;
+  /** The short name a list of choices shows; absent: the label. */
+  name?: string;
   connection: ConnectionKind;
   /** `keychain-set` argument for its key, when it takes one. */
   keyProvider?: string;
+  /** Where the user creates the key, as a place to go ("site → page"). */
+  keyHelp?: string;
   /** Suggested model ids; the user may type any other. */
   suggestedModels: readonly string[];
   /** Not wired in the daemon yet: shown, not selectable. */
@@ -91,8 +95,10 @@ export const PROVIDERS: readonly ProviderEntry[] = [
   {
     vendor: "google",
     label: "Google (Gemini)",
+    name: "Gemini",
     connection: "api-key",
     keyProvider: "google",
+    keyHelp: "aistudio.google.com → Get API key",
     suggestedModels: ["gemini-3.8-flash"],
   },
   {

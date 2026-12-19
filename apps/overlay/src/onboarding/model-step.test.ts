@@ -155,3 +155,17 @@ test("an Engine that answers after the user moved on does not redraw another ste
   await click(".ob-back");
   expect(note("local")).toBe("Free · private");
 });
+
+test("a key provider the Engine's catalogue adds gets a tile with its short name", async () => {
+  const start = sampleView();
+  start.catalog.providers.push({ vendor: "google", label: "Google (Gemini)", name: "Gemini", connection: "api-key", keyProvider: "google", suggestedModels: ["gem-1"] });
+  const e = fakeEngine(start);
+  await open(e.api);
+  expect(tiles().map((t) => t.dataset["choice"])).toEqual(["local", "chatgpt", "anthropic", "openai", "google"]);
+  expect(tile("google").querySelector(".ob-tile-name")!.textContent).toBe("Gemini");
+  await click('.ob-prov[data-choice="google"]');
+  host.querySelector<HTMLInputElement>(".ob-flow input")!.value = "k-1";
+  await click('.ob-flow [data-action="save-key"]');
+  expect(e.puts().at(-1)?.models.brain).toBe("google:gem-1");
+  expect(note("google")).toBe("In use");
+});

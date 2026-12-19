@@ -18,7 +18,11 @@ import { h } from "./dom.js";
 import { icon } from "../ui/ds.js";
 import type { EngineSettings, ProviderEntry, SettingsView } from "./types.js";
 
-export type SetupChoice = "local" | "anthropic" | "openai" | "chatgpt";
+/**
+ * A way to think: on this Mac, the sign-in, or a key provider named by its `keyProvider` in the
+ * Engine's catalogue (the two the card always shows, plus any other the catalogue lists).
+ */
+export type SetupChoice = string;
 
 export interface SetupResult {
   choice: SetupChoice;
@@ -49,7 +53,7 @@ export interface SetupOption {
   inUse: boolean;
 }
 
-const OPTION_TEXT: Record<SetupChoice, { name: string; note: string }> = {
+const OPTION_TEXT: Record<string, { name: string; note: string }> = {
   local: { name: "On this Mac", note: "Free · private" },
   chatgpt: { name: "ChatGPT", note: "Your subscription" },
   anthropic: { name: "Claude", note: "API key" },
@@ -59,11 +63,24 @@ const OPTION_TEXT: Record<SetupChoice, { name: string; note: string }> = {
 /** The choices in the order shown; before the Engine's settings arrive nothing is in use and sign-in waits. */
 export function setupOptions(view: SettingsView | null): SetupOption[] {
   const signIn = view?.catalog.providers.find((p) => p.connection === "sign-in");
-  const current = view ? currentChoice(view.settings) : null;
-  return (["local", "chatgpt", "anthropic", "openai"] as const).map((choice) => {
+  const current = view ? currentChoice(view.settings, view.catalog.providers) : null;
+  const fixed = FIXED_CHOICES.map((choice) => {
     const soon = choice === "chatgpt" && (!signIn || signIn.comingSoon === true);
-    return { choice, name: OPTION_TEXT[choice].name, note: soon ? "Soon" : OPTION_TEXT[choice].note, disabled: soon, inUse: current === choice };
+    const text = OPTION_TEXT[choice];
+    return { choice, name: text?.name ?? choice, note: soon ? "Soon" : (text?.note ?? ""), disabled: soon, inUse: current === choice };
   });
+  const more = otherKeyProviders(view).map((p) => ({ choice: p.keyProvider, name: p.name ?? p.label, note: "API key", disabled: false, inUse: current === p.keyProvider }));
+  return [...fixed, ...more];
+}
+
+const FIXED_CHOICES = ["local", "chatgpt", "anthropic", "openai"] as const;
+
+/** Key providers the Engine's catalogue lists beyond the two the card always shows. */
+function otherKeyProviders(view: SettingsView | null): (ProviderEntry & { keyProvider: string })[] {
+  return (view?.catalog.providers ?? []).filter(
+    (p): p is ProviderEntry & { keyProvider: string } =>
+      p.connection === "api-key" && p.keyProvider !== undefined && p.comingSoon !== true && !(FIXED_CHOICES as readonly string[]).includes(p.keyProvider),
+  );
 }
 
 export interface ProviderSetup {
@@ -94,14 +111,14 @@ const USABLE_MODEL_ID = /^[A-Za-z0-9._/:-]+$/;
  * Mirrors rolesFor: Claude is written as brain null (the engine's default) with agent "llm".
  * Agent "default" is the real model too (env-layer.ts), so it reads the same.
  */
-export function currentChoice(s: Pick<EngineSettings, "agent" | "models">): SetupChoice | null {
+export function currentChoice(s: Pick<EngineSettings, "agent" | "models">, providers: readonly ProviderEntry[] = []): SetupChoice | null {
   if (s.agent === "mock") return null;
   const brain = s.models.brain;
   if (brain === null) return "anthropic";
   const vendor = brain.slice(0, brain.indexOf(":"));
   if (vendor === "openai-compat") return brain.endsWith(`@${LOCAL_ENDPOINT}`) ? "local" : null;
   if (vendor === "anthropic" || vendor === "openai" || vendor === "chatgpt") return vendor;
-  return null;
+  return providers.find((p) => p.connection === "api-key" && p.vendor === vendor)?.keyProvider ?? null;
 }
 
 /** A check on the row in use, a "go on" chevron on the others. */
@@ -120,7 +137,7 @@ type Screen =
   | { kind: "choose" }
   | { kind: "local-checking" }
   | { kind: "local"; result: LocalModels }
-  | { kind: "key"; vendor: "anthropic" | "openai"; error?: string; replace?: boolean }
+  | { kind: "key"; vendor: string; error?: string; replace?: boolean }
   | { kind: "sign-in" }
   | { kind: "working"; text: string }
   | { kind: "done"; result: SetupResult }
@@ -157,13 +174,14 @@ export function rolesFor(choice: SetupChoice, providers: readonly ProviderEntry[
     return { brain: ref, fast: ref, memory: ref };
   }
   if (choice === "anthropic") return { brain: null, fast: null, memory: null }; // the engine's defaults are Claude
-  const first = providers.find((p) => p.vendor === choice)?.suggestedModels[0];
-  const ref = first ? `${choice}:${first}` : null;
+  const provider = providers.find((p) => (p.keyProvider ?? p.vendor) === choice);
+  const first = provider?.suggestedModels[0];
+  const ref = provider && first ? `${provider.vendor}:${first}` : null;
   return { brain: ref, fast: ref, memory: ref };
 }
 
-const VENDOR_LABEL: Record<"anthropic" | "openai" | "chatgpt", string> = { anthropic: "Claude (Anthropic)", openai: "OpenAI", chatgpt: "ChatGPT (your plan)" };
-const KEY_HINT: Record<"anthropic" | "openai", string> = {
+const VENDOR_LABEL: Record<string, string> = { anthropic: "Claude (Anthropic)", openai: "OpenAI", chatgpt: "ChatGPT (your plan)" };
+const KEY_HINT: Record<string, string> = {
   anthropic: "Create a key at console.anthropic.com → API keys. It is stored in your macOS Keychain, never in a file.",
   openai: "Create a key at platform.openai.com → API keys. It is stored in your macOS Keychain, never in a file.",
 };
@@ -238,7 +256,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     if (mine === run) go({ kind: "local", result });
   }
 
-  async function saveKey(vendor: "anthropic" | "openai", input: HTMLInputElement): Promise<void> {
+  async function saveKey(vendor: string, input: HTMLInputElement): Promise<void> {
     const value = input.value.trim();
     input.value = ""; // the key never stays in the DOM
     if (!value) return go({ kind: "key", vendor, error: "Paste a key first.", replace: true });
@@ -259,7 +277,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
 
   function chooseScreen(): Node[] {
     const signIn = view?.catalog.providers.find((p) => p.connection === "sign-in");
-    const current = view ? currentChoice(view.settings) : null;
+    const current = view ? currentChoice(view.settings, view.catalog.providers) : null;
     // One row per way to think (board R-SET Model): the one in use carries a check mark.
     const opt = (key: string, title: string, blurb: string, onClick: () => void, disabled = false): HTMLElement => {
       const on = choiceKey(current) === key;
@@ -281,6 +299,9 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         opt("local", "On this Mac (Ollama)", "Free and private. Needs Ollama and a model pulled.", () => void checkLocal()),
         opt("anthropic", "Claude (API key)", "Best answers. Pay per use with your Anthropic key.", () => go({ kind: "key", vendor: "anthropic" })),
         opt("openai", "OpenAI (API key)", "Pay per use with your OpenAI key.", () => go({ kind: "key", vendor: "openai" })),
+        ...otherKeyProviders(view).map((p) =>
+          opt(p.keyProvider, `${p.name ?? p.label} (API key)`, "Pay per use with your own key.", () => go({ kind: "key", vendor: p.keyProvider })),
+        ),
         opt(
           "sign-in",
           signIn?.label ?? "Sign in with ChatGPT (your plan)",
@@ -337,13 +358,13 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
    * new key" and a second Keys list at once). Key saved: one button uses it; "Use a different
    * key" opens the field. No key: the field and one button.
    */
-  function keyScreen(vendor: "anthropic" | "openai", error?: string, replace = false): Node[] {
+  function keyScreen(vendor: string, error?: string, replace = false): Node[] {
     const back = backButton();
     if (saved(vendor) && !replace) {
       return [
-        h("p", { className: "vm-ok", attrs: { "data-note": "key-saved" }, text: `✓ Your ${VENDOR_LABEL[vendor]} key is in the Keychain.` }),
+        h("p", { className: "vm-ok", attrs: { "data-note": "key-saved" }, text: `✓ Your ${labelOf(vendor)} key is in the Keychain.` }),
         h("div", { className: "row" }, present([
-          button(`Use ${VENDOR_LABEL[vendor]}`, () => void apply(vendor), "", { "data-action": "use-saved-key" }),
+          button(`Use ${labelOf(vendor)}`, () => void apply(vendor), "", { "data-action": "use-saved-key" }),
           button("Use a different key", () => go({ kind: "key", vendor, replace: true }), "secondary", { "data-action": "replace-key" }),
           back,
         ])),
@@ -354,18 +375,29 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       if (e.key === "Enter") void saveKey(vendor, input);
     });
     return [
-      h("p", { className: "hint", text: KEY_HINT[vendor] }),
+      h("p", { className: "hint", text: keyHint(vendor) }),
       input,
       error ? h("p", { className: "error", attrs: { "data-note": "key" }, text: error }) : null,
       h("div", { className: "row" }, present([
-        button(`Save and use ${VENDOR_LABEL[vendor]}`, () => void saveKey(vendor, input), "", { "data-action": "save-key" }),
+        button(`Save and use ${labelOf(vendor)}`, () => void saveKey(vendor, input), "", { "data-action": "save-key" }),
         back,
       ])),
     ].filter((n): n is NonNullable<typeof n> => n !== null);
   }
 
   /** The engine reports this vendor's key as present in the Keychain. */
-  function saved(vendor: "anthropic" | "openai"): boolean {
+  /** A choice's name in a sentence: the card's own for its fixed choices, else the catalogue's. */
+  function labelOf(choice: SetupChoice): string {
+    const p = view?.catalog.providers.find((e) => e.keyProvider === choice);
+    return VENDOR_LABEL[choice] ?? p?.name ?? p?.label ?? choice;
+  }
+
+  function keyHint(vendor: string): string {
+    const help = view?.catalog.providers.find((e) => e.keyProvider === vendor)?.keyHelp;
+    return KEY_HINT[vendor] ?? `${help !== undefined ? `Create a key at ${help}. ` : ""}It is stored in your macOS Keychain, never in a file.`;
+  }
+
+  function saved(vendor: string): boolean {
     return view?.status.keys.some((k) => k.provider === vendor && k.state === "present") === true;
   }
 
@@ -381,7 +413,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   }
 
   function doneScreen(r: SetupResult): Node[] {
-    const what = r.choice === "local" ? `On this Mac: ${r.brain?.replace(/^openai-compat:/, "").replace(/@.*$/, "") ?? ""}` : VENDOR_LABEL[r.choice];
+    const what = r.choice === "local" ? `On this Mac: ${r.brain?.replace(/^openai-compat:/, "").replace(/@.*$/, "") ?? ""}` : labelOf(r.choice);
     return [
       h("p", { className: "vm-ok", attrs: { "data-note": "done" }, text: `✓ Engine thinks with ${what}.` }),
       r.restartRequired
@@ -451,6 +483,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         run++;
         go({ kind: "sign-in" });
       } else {
+        if (setupOptions(view).every((o) => o.choice !== choice)) return false;
         run++;
         go({ kind: "key", vendor: choice });
       }

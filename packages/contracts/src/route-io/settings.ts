@@ -84,8 +84,12 @@ export interface VoiceModelsView {
 export interface ProviderEntry {
   vendor: string;
   label: string;
+  /** The short name a list of choices shows; absent: the label. */
+  name?: string;
   connection: "api-key" | "local" | "sign-in";
   keyProvider?: string;
+  /** Where the user creates the key, as a place to go ("site → page"). */
+  keyHelp?: string;
   suggestedModels: string[];
   comingSoon?: boolean;
 }

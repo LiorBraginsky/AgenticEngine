@@ -200,6 +200,8 @@ describe("onboarding: languages and their voice models", () => {
     // The thinking step: the Engine's ways to think as tiles, none picked for the user.
     await widget.getByText("Who should do my thinking?").waitFor();
     await widget.locator('.ob-prov[data-choice="local"]').waitFor();
+    // Every key provider in the Engine's catalogue is a tile, under its short name.
+    await widget.locator('.ob-prov[data-choice="google"] .ob-tile-name').getByText("Gemini", { exact: true }).waitFor();
     expect(await widget.locator('.ob-prov[aria-checked="true"]').count()).toBe(0);
     await widget.locator(".ob-next").click();
     await widget.getByText("How should I look?").waitFor();

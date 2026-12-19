@@ -133,3 +133,48 @@ test("nothing shows when this build has no model server, or the Engine is older"
   await flush();
   expect(b.el.childElementCount).toBe(0);
 });
+
+test("Browse all models lists the catalogue as neutral facts; Add queues the download and the new row shows its progress", async () => {
+  const repo = "pub/small-GGUF";
+  let now: EngineModelsView = viewWith({});
+  const reqs: { path: string; body: unknown }[] = [];
+  const fetchFn: SettingsApiDeps["fetchFn"] = async (url, init) => {
+    const u = new URL(url);
+    const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
+    reqs.push({ path: u.pathname + u.search, body });
+    if (u.pathname === "/settings/model-catalog") return json(200, { results: [{ repo, publisher: "pub", downloads: 12_345, likes: 3, licence: "apache-2.0" }, { bad: true }] });
+    if (u.pathname === "/settings/engine-models/add") {
+      now = { ...now, models: [...now.models, { ...model("hub:pub/small-GGUF", false), name: "small-Q4_K_M" }], states: { ...now.states, [`hub:${repo}`]: { state: "downloading", bytes: 4e9, done: 0 } } };
+      return json(202, now);
+    }
+    return json(200, now);
+  };
+  const { el } = mount({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 });
+  panel!.refresh();
+  await flush();
+  el.querySelector<HTMLButtonElement>('[data-action="browse-models"]')!.click();
+  await flush();
+  expect(reqs.some((r) => r.path === "/settings/model-catalog?q=")).toBe(true);
+  const rows = [...el.querySelectorAll<HTMLElement>('[data-panel="catalog"] .em-row')];
+  expect(rows.map((r) => r.dataset["repo"])).toEqual([repo]);
+  expect(rows[0]!.textContent).toContain("pub · 12k downloads · apache-2.0");
+  expect(rows[0]!.querySelector(".em-badge")).toBeNull();
+  el.querySelector<HTMLInputElement>('[name="catalog-search"]')!.value = "tiny";
+  el.querySelector<HTMLButtonElement>('[data-action="catalog-search"]')!.click();
+  await flush();
+  expect(reqs.some((r) => r.path === "/settings/model-catalog?q=tiny")).toBe(true);
+  el.querySelector<HTMLButtonElement>(`[data-action="catalog-add"][data-repo="${repo}"]`)!.click();
+  await flush();
+  expect(reqs.find((r) => r.path === "/settings/engine-models/add")?.body).toEqual({ repo, licence: "apache-2.0" });
+  expect(el.querySelector(`.em-panel > [data-model="hub:${repo}"]`)?.getAttribute("data-state")).toBe("downloading");
+});
+
+test("an unreachable catalogue says so", async () => {
+  const fetchFn: SettingsApiDeps["fetchFn"] = async (url) => (new URL(url).pathname === "/settings/model-catalog" ? json(502, { error: "unreachable" }) : json(200, viewWith({})));
+  const { el } = mount({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 });
+  panel!.refresh();
+  await flush();
+  el.querySelector<HTMLButtonElement>('[data-action="browse-models"]')!.click();
+  await flush();
+  expect(el.querySelector('[data-note="catalog"]')?.textContent).toBe("The catalogue could not be reached. Check the connection and try again.");
+});

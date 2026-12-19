@@ -297,3 +297,7 @@ code { font: 12px var(--ds-font-mono); background: var(--ds-sel); padding: 3px 6
 .em-row progress { flex: 1; min-width: 120px; accent-color: var(--ds-accent); }
 .em-name { font-weight: 500; }
 .em-badge { padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--ds-accent) 14%, transparent); color: var(--ds-accent); font-size: 11px; }
+.em-panel button.link { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--ds-accent); font-size: var(--ds-text-small); cursor: pointer; }
+.em-browse { display: flex; flex-direction: column; gap: var(--ds-space-2); }
+.em-browse input[type="search"] { flex: 1; min-width: 160px; }
+.em-results { display: flex; flex-direction: column; max-height: 360px; overflow-y: auto; }

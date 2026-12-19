@@ -592,3 +592,7 @@ html, body {
 }
 .proactive-link:hover { color: var(--ds-text); text-decoration: underline; }
 .proactive-why, .proactive-note { margin: 0; font: 400 var(--ds-text-small)/1.4 var(--ds-font); color: var(--ds-text-2); }
+.em-panel button.link, .ob-flow .em-panel button.link { align-self: flex-start; height: auto; padding: 0; background: none; box-shadow: none; color: var(--ds-accent); font: 500 var(--ds-text-small)/1.4 var(--ds-font); cursor: pointer; }
+.em-browse { display: flex; flex-direction: column; gap: 8px; }
+.em-browse input[type="search"] { flex: 1; min-width: 160px; }
+.em-results { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; }

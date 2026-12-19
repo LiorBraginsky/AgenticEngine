@@ -95,6 +95,8 @@ export const HTTP_ROUTES = [
   { id: "settings.engine-models", surface: "settings", method: "GET", path: "/settings/engine-models", auth: "token" },
   { id: "settings.engine-models-download", surface: "settings", method: "POST", path: "/settings/engine-models/download", auth: "token" },
   { id: "settings.engine-models-remove", surface: "settings", method: "POST", path: "/settings/engine-models/remove", auth: "token" },
+  { id: "settings.engine-models-add", surface: "settings", method: "POST", path: "/settings/engine-models/add", auth: "token" },
+  { id: "settings.model-catalog", surface: "settings", method: "GET", path: "/settings/model-catalog", auth: "token" },
   { id: "settings.turns", surface: "settings", method: "GET", path: "/settings/turns", auth: "token" },
 
   { id: "proactive.list", surface: "proactive", method: "GET", path: "/proactive", auth: "token" },

@@ -2,7 +2,7 @@
 
 Arrows are import edges of non-test files, aggregated per app, domain and package; dotted arrows mean "starts as a process". Rule: dependencies
 point down (apps -> domains -> kernel -> contracts); a domain is imported only through `apps/daemon/domains/<domain>/index.ts`, the kernel only through `packages/kernel/src/index.ts`.
-Exceptions to the checked rules (doors, domain order, kernel door) are listed in `packages/e2e/src/arch/baseline.json`; a domain importing the app has no check yet.
+Exceptions to the checked rules (doors, domain order, kernel door, domain to app) are listed in `packages/e2e/src/arch/baseline.json`.
 
 ```mermaid
 flowchart TD

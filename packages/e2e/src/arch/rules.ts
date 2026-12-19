@@ -6,7 +6,7 @@ import { z } from "zod";
 import { PLATFORM_KINDS, type Coverage, type Graph, type PlatformKind } from "./graph.js";
 import type { Layout } from "./layout.js";
 
-export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R8" | "R9" | "R10" | "R11" | "R12";
+export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R8" | "R9" | "R10" | "R11" | "R12" | "R13" | "R14" | "R15";
 
 export const RULE_NAMES: Record<RuleId, string> = {
   R1: "door",
@@ -21,6 +21,9 @@ export const RULE_NAMES: Record<RuleId, string> = {
   R10: "layout",
   R11: "domain order",
   R12: "kernel door",
+  R13: "domain to app",
+  R14: "vendor names",
+  R15: "schema mirror",
 };
 
 export const MAX_SOURCE_LINES = 600;
@@ -47,6 +50,9 @@ export const BaselineSchema = z.object({
   R10: sortedKeys,
   R11: sortedKeys,
   R12: sortedKeys,
+  R13: sortedKeys,
+  R14: sortedKeys,
+  R15: sortedKeys,
 }).strict();
 export type Baseline = z.infer<typeof BaselineSchema>;
 

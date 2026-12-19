@@ -1,0 +1,135 @@
+/** Engine's own models panel: DOM tests (happy-dom) against a scripted fake daemon; the poll is fired by hand. */
+import { afterEach, expect, test } from "bun:test";
+import type { SettingsApiDeps } from "./api.js";
+import { mountEngineModelsPanel, type EngineModelsPanel } from "./engine-models-panel.js";
+import type { EngineModelEntry, EngineModelState, EngineModelsView } from "./types.js";
+
+const model = (id: string, recommended: boolean): EngineModelEntry => ({
+  id,
+  name: `Model ${id}`,
+  file: `${id}.gguf`,
+  url: `https://example.test/${id}.gguf`,
+  bytes: 4_000_000_000,
+  sha256: "0".repeat(64),
+  licence: "Apache-2.0",
+  licenceUrl: "https://example.test/licence",
+  recommended,
+  note: "Quick.",
+});
+
+const viewWith = (states: Record<string, EngineModelState>, canDownload = true): EngineModelsView => ({
+  canDownload,
+  inUse: [],
+  server: "engine",
+  models: [model("a", true), model("b", false)],
+  states: { a: { state: "missing", bytes: 0 }, b: { state: "missing", bytes: 0 }, ...states },
+});
+
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+
+function fakeDaemon(replies: { get: () => Response; post?: (body: unknown) => Response }) {
+  const posts: unknown[] = [];
+  const fetchFn: SettingsApiDeps["fetchFn"] = async (_url, init) => {
+    if ((init?.method ?? "GET") === "POST") {
+      const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
+      posts.push(body);
+      return (replies.post ?? replies.get)(body);
+    }
+    return replies.get();
+  };
+  return { posts, api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 } };
+}
+
+async function flush(): Promise<void> {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+}
+
+let panel: EngineModelsPanel | null = null;
+afterEach(() => {
+  panel?.destroy();
+  panel = null;
+});
+
+function mount(api: SettingsApiDeps, onInstalled: () => void = () => {}) {
+  const polls: (() => void)[] = [];
+  panel = mountEngineModelsPanel({ api, onInstalled, schedule: (run) => {
+    polls.push(run);
+    return () => { polls.length = 0; };
+  } });
+  document.body.appendChild(panel.el);
+  return { el: panel.el, polls };
+}
+
+test("lists Engine's models with size and licence; only a vetted one says Recommended", async () => {
+  const d = fakeDaemon({ get: () => json(200, viewWith({})) });
+  const { el } = mount(d.api);
+  panel!.refresh();
+  await flush();
+  const rows = [...el.querySelectorAll<HTMLElement>(".em-row")];
+  expect(rows.map((r) => r.dataset["model"])).toEqual(["a", "b"]);
+  expect(rows[0]!.querySelector(".em-badge")?.textContent).toBe("Recommended");
+  expect(rows[1]!.querySelector(".em-badge")).toBeNull();
+  expect(rows[0]!.textContent).toContain("4.0 GB · Apache-2.0");
+  expect(rows.every((r) => r.querySelector('[data-action="engine-download"]')?.textContent === "Download")).toBe(true);
+});
+
+test("Download asks for the model, shows progress while it runs, and reports when it is in Engine", async () => {
+  let now: EngineModelsView = viewWith({});
+  const d = fakeDaemon({
+    get: () => json(200, now),
+    post: () => {
+      now = viewWith({ a: { state: "downloading", bytes: 0, done: 1_000_000_000 } });
+      return json(202, now);
+    },
+  });
+  let installed = 0;
+  const { el, polls } = mount(d.api, () => installed++);
+  panel!.refresh();
+  await flush();
+  el.querySelector<HTMLButtonElement>('[data-model="a"] [data-action="engine-download"]')!.click();
+  await flush();
+  expect(d.posts).toEqual([{ model: "a" }]);
+  expect(el.querySelector('[data-model="a"]')?.getAttribute("data-state")).toBe("downloading");
+  expect(el.querySelector('[data-model="a"] [data-note="progress"]')?.textContent).toBe("1.0 GB of 4.0 GB");
+  expect(el.querySelector<HTMLProgressElement>('[data-model="a"] progress')!.value).toBe(1_000_000_000);
+  expect(polls.length).toBe(1);
+  now = viewWith({ a: { state: "installed", bytes: 4_000_000_000 } });
+  polls.shift()!();
+  await flush();
+  expect(el.querySelector('[data-model="a"] .vm-ok')?.textContent).toBe("✓ In Engine");
+  expect(installed).toBe(1);
+  expect(polls.length).toBe(0);
+});
+
+test("a failed download shows why and offers Try again", async () => {
+  const d = fakeDaemon({ get: () => json(200, viewWith({ b: { state: "failed", bytes: 0, detail: "The download stopped. Check the connection and try again." } })) });
+  const { el } = mount(d.api);
+  panel!.refresh();
+  await flush();
+  expect(el.querySelector('[data-model="b"] [data-note="failed"]')?.textContent).toBe("The download stopped. Check the connection and try again.");
+  expect(el.querySelector('[data-model="b"] [data-action="engine-download"]')?.textContent).toBe("Try again");
+});
+
+test("a refused download shows the Engine's reason", async () => {
+  const d = fakeDaemon({ get: () => json(200, viewWith({})), post: () => json(400, { detail: "Unknown model." }) });
+  const { el } = mount(d.api);
+  panel!.refresh();
+  await flush();
+  el.querySelector<HTMLButtonElement>('[data-model="b"] [data-action="engine-download"]')!.click();
+  await flush();
+  expect(el.querySelector('[data-note="engine-models"]')?.textContent).toBe("Unknown model.");
+});
+
+test("nothing shows when this build has no model server, or the Engine is older", async () => {
+  const none = fakeDaemon({ get: () => json(200, viewWith({}, false)) });
+  const a = mount(none.api);
+  panel!.refresh();
+  await flush();
+  expect(a.el.childElementCount).toBe(0);
+  panel!.destroy();
+  const old = fakeDaemon({ get: () => json(404, { error: "not_found" }) });
+  const b = mount(old.api);
+  panel!.refresh();
+  await flush();
+  expect(b.el.childElementCount).toBe(0);
+});

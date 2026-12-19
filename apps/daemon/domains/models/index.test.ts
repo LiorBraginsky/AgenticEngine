@@ -41,6 +41,7 @@ describe("models door", () => {
       "encodeRecord",
       "endpointBaseUrlVar",
       "endpointProfileVar",
+      "endpointToolsVar",
       "keychainItem",
       "parseBaseUrl",
       "parseModelRef",

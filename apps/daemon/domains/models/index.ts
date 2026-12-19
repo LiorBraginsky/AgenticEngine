@@ -10,6 +10,7 @@ export {
   DEFAULT_ROLE_MODELS,
   ENDPOINT_PROFILES,
   endpointBaseUrlVar,
+  endpointToolsVar,
   endpointProfileVar,
   parseBaseUrl,
   parseModelRef,

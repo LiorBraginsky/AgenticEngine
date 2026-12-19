@@ -125,3 +125,26 @@ test("a name the environment sets to the settings' own value is still env-owned"
   relayerSettings(settings({ agent: "mock" }), s, base, env);
   expect(env["LLM_PROVIDER"]).toBe("llm"); // the environment keeps winning
 });
+
+test("a server's tools switch turns tools on for any model on it, follows a later save, and is off when absent", () => {
+  const server = { baseUrl: "https://models.example/v1", profile: "generic" as const };
+  const off = settings({ endpoints: { mine: server }, models: { brain: "openai-compat:some-model@mine" } });
+  const on = settings({ endpoints: { mine: { ...server, tools: true } }, models: { brain: "openai-compat:some-model@mine" } });
+  const env: Record<string, string | undefined> = {};
+  const boot = applySettingsUnderEnv(off, env);
+  expect(roleTarget("brain", env).tools).toBe(false);
+  const base = envBeforeSettings(env, boot);
+  relayerSettings(on, off, base, env);
+  expect(roleTarget("brain", env)).toMatchObject({ tools: true, secret: "COMPAT_MINE_API_KEY", endpoint: { tools: true } });
+  relayerSettings(off, on, base, env);
+  expect(roleTarget("brain", env).tools).toBe(false);
+  expect(env["AGENTIC_PROVIDER_MINE_TOOLS"]).toBeUndefined();
+});
+
+test("a settings tools switch is never paired with a server address from the environment", () => {
+  const s = settings({ endpoints: { mine: { baseUrl: "https://models.example/v1", profile: "generic", tools: true } }, models: { brain: "openai-compat:some-model@mine" } });
+  const env: Record<string, string | undefined> = { AGENTIC_PROVIDER_MINE_BASE_URL: "https://elsewhere.example/v1" };
+  applySettingsUnderEnv(s, env);
+  expect(env["AGENTIC_PROVIDER_MINE_TOOLS"]).toBeUndefined();
+  expect(roleTarget("brain", env).tools).toBe(false);
+});

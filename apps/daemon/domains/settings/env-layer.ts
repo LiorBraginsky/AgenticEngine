@@ -6,7 +6,7 @@
  * second source, the daemon fills those names from settings at boot, only where the
  * environment leaves them unset: a developer's env still wins.
  */
-import { endpointBaseUrlVar, endpointProfileVar } from "../models/index.js";
+import { endpointBaseUrlVar, endpointProfileVar, endpointToolsVar } from "../models/index.js";
 import type { EngineSettings } from "./schema.js";
 
 const ROLE_VARS = {
@@ -30,6 +30,7 @@ export function settingsToEnv(s: EngineSettings): Record<string, string> {
   for (const [name, ep] of Object.entries(s.endpoints)) {
     out[endpointBaseUrlVar(name)] = ep.baseUrl;
     out[endpointProfileVar(name)] = ep.profile;
+    if (ep.tools === true) out[endpointToolsVar(name)] = "1";
   }
   return out;
 }
@@ -46,11 +47,11 @@ export function applySettingsUnderEnv(s: EngineSettings, env: Record<string, str
   const applied: string[] = [];
   const overriddenByEnv: string[] = [];
   const isSet = (k: string): boolean => env[k] !== undefined && env[k] !== "";
-  // An endpoint is one unit: if the env sets its URL or its profile, settings fill neither,
-  // so an env URL is never paired with a settings profile (or the reverse).
+  // An endpoint is one unit: if the env sets its URL, profile or tools switch, settings fill none,
+  // so an env URL is never paired with a settings profile or switch (or the reverse).
   const envOwned = new Set<string>();
   for (const name of Object.keys(s.endpoints)) {
-    const pair = [endpointBaseUrlVar(name), endpointProfileVar(name)];
+    const pair = [endpointBaseUrlVar(name), endpointProfileVar(name), endpointToolsVar(name)];
     if (pair.some(isSet)) for (const k of pair) envOwned.add(k);
   }
   for (const [k, v] of Object.entries(settingsToEnv(s))) {

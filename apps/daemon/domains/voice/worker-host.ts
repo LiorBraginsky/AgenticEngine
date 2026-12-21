@@ -392,7 +392,10 @@ export class ProcessVoiceWorker implements VoiceWorker {
       this.proc.stdin.write(JSON.stringify(obj) + "\n");
       // A worker that dies with a write still in the pipe fails the flush with EPIPE later. Its
       // exit already fails every pending request; unhandled, the rejection would end the daemon.
-      void Promise.resolve(this.proc.stdin.flush()).catch(() => {});
+      void Promise.resolve(this.proc.stdin.flush()).catch((err: unknown) => {
+        const code = (err as { code?: unknown } | null)?.code;
+        console.error(`[voice] a request could not reach the worker (${typeof code === "string" ? code : "write failed"})`);
+      });
       return true;
     } catch {
       return false;

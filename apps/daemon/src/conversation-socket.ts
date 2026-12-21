@@ -104,7 +104,18 @@ export function createSocketHandlers(deps: SocketDeps) {
       let priorState: ProviderSessionState | undefined;
       let hydratedCount = 0;
       if (inbound.type === "session_start") {
-        const begin = await lifecycle.beginTurn(inbound);
+        let begin: Awaited<ReturnType<ThreadLifecycle["beginTurn"]>>;
+        try {
+          begin = await lifecycle.beginTurn(inbound);
+        } catch (err) {
+          // The store could not resolve the conversation: end the turn with an error now, the way
+          // a provider error ends one, instead of leaving the overlay with no frame. Message only.
+          console.error("[daemon] turn start failed:", err instanceof Error ? `${err.name}: ${err.message}` : "non-Error thrown");
+          const session_id = crypto.randomUUID();
+          send(ws, { type: "session_ack", session_id, client_session_id: inbound.client_session_id });
+          send(ws, { type: "session_end", session_id, reason: "error" });
+          return;
+        }
         turnThreadId = begin.threadId;
         ws.data.activeThreadId = turnThreadId;
         idleConsolidator.cancel(turnThreadId); // talking again: distill once it is quiet

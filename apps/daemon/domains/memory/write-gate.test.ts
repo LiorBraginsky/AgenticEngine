@@ -1,6 +1,6 @@
 import { test, expect, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
-import { appendFileSync, closeSync, existsSync, fstatSync, futimesSync, mkdtempSync, openSync, readFileSync, readSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, futimesSync, mkdtempSync, openSync, readFileSync, readSync, truncateSync } from "node:fs";
 import { join } from "node:path";
 import { MemoryStore } from "./store.js";
 import { WriteGate, REDACTION_MARKER } from "./write-gate.js";
@@ -1030,5 +1030,24 @@ test("forgetMessage: a mirror line that is valid JSON but not an object (null) d
   expect(after).not.toContain("turn 1 question");
   expect(after).toContain("turn 1 answer");
   expect(after.split("\n")).toContain("null"); // a line it cannot read is left as it was
+  store.close();
+});
+
+/** Cuts the mirror inside its last line, the way a write stopped by a crash or a full disk leaves it. */
+function tearLastLine(mirrorPath: string): string {
+  const bytes = readFileSync(mirrorPath);
+  truncateSync(mirrorPath, bytes.length - 40);
+  return readFileSync(mirrorPath, "utf8").split("\n").at(-1)!;
+}
+
+test("a write after a torn mirror line starts on its own line and stays readable", () => {
+  const { store, gate, dir, t } = threeTurns();
+  const mirrorPath = join(dir, "threads", `${t}.jsonl`);
+  const torn = tearLastLine(mirrorPath);
+  const [id] = gate.appendTurn(t, [{ role: "user", content: "after the crash" }], "s4", CTX);
+  const lines = readFileSync(mirrorPath, "utf8").split("\n");
+  expect(lines.at(-3)).toBe(torn);
+  expect(JSON.parse(lines.at(-2)!)).toMatchObject({ event: "message", id, content: "after the crash" });
+  expect(lines.at(-1)).toBe("");
   store.close();
 });

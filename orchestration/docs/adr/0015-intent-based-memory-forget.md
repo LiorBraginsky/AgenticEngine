@@ -1,7 +1,7 @@
 ---
 status: accepted
 date: 2026-06-13
-last-revised: 2026-12-08
+last-revised: 2026-12-19
 deciders: [owner]
 tags: [adr, memory, forget, transparency]
 ---
@@ -10,10 +10,9 @@ tags: [adr, memory, forget, transparency]
 
 ## Status
 
-`accepted` (the owner, 2026-06-13), implemented. Revised 2026-12-08 to the current state: the
-per-message forget path and the "forget fact and its sources" escape were retired when the
-distiller became incremental with stable fact ids ([[0012-conversation-and-memory-model]] §3);
-thread-forget was added.
+`accepted` (the owner, 2026-06-13), implemented. Revised 2026-12-08 (incremental distiller with
+stable fact ids, [[0012-conversation-and-memory-model]] §3) and 2026-12-19 (one conversation:
+forget one message or one day replaced forget-whole-thread).
 
 ## Context
 
@@ -24,12 +23,13 @@ distillation. Forget has to mean exactly what the user asked for.
 ## Decision
 
 1. **Dispatch by intent.** Callers name the operation; nothing is inferred from id shapes.
-   `POST /memory/forget` takes `target_type: "fact" | "thread"`. Any other value is rejected (400).
+   `POST /memory/forget` takes `target_type: "fact" | "message" | "day"` (`fact_id`, `message_id`,
+   or `from` and `to`). Any other value is rejected (400).
 
    | Operation | Path | Guarantee |
    |---|---|---|
-   | Forget a **fact** | `Hatch.forgetFactById` → `WriteGate.forgetFactById` | Durable delete of that one fact row + a `forgotten_facts` record so re-distillation suppresses it (best-effort, see 3). No message touched. |
-   | Forget a **thread** | `Hatch.forgetThread` → `WriteGate.forgetThread` | One transaction: scrub message content, FTS rows and vectors; keep a visible "forgotten" husk; audit text scrubbed. **No fact touched** (fact source-independence). Refused (409) while the thread is live. |
+   | Forget a **fact** | `WriteGate.forgetFactById` | Durable delete of that one fact row + a `forgotten_facts` record so re-distillation suppresses it (best-effort, see 3). No message touched. |
+   | Forget a **message** or a **day** | `WriteGate.forgetMessage` / `forgetRange` | One transaction: scrub the content of those messages, their FTS rows, vectors and audit text; then the mirror lines. A "forgotten" husk stays visible. Their action records are deleted ([[0025-action-records]]). **No fact touched**: a fact learned from a forgotten message stays until it is forgotten itself. |
 
 2. **Separate artifacts never cross.** Fact-forget writes only fact-side tables
    (`distilled_facts`, `forgotten_facts`); content scrubs use message-side tombstones
@@ -51,10 +51,3 @@ distillation. Forget has to mean exactly what the user asked for.
 ## Related
 [[../memory]] · [[0012-conversation-and-memory-model]] · [[0013-daemon-memory-write-http-surface-caller-auth]]
 
-## Amendment 2026-12-18
-
-For the one-conversation model, forget one message or one day replaces forget-whole-thread on the
-user route: `target_type` also takes `"message"` (`message_id`) and `"day"` (`from`, `to`). Each
-scrubs the messages' content, FTS rows, vectors, mirror lines and audit text, as a thread forget
-does for every message. Facts stay ([[0012-conversation-and-memory-model]] Decision 6). The
-`"thread"` target remains until a later change removes it.

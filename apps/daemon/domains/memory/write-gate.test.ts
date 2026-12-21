@@ -1,6 +1,6 @@
 import { test, expect, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
-import { appendFileSync, closeSync, existsSync, fstatSync, futimesSync, mkdtempSync, openSync, readFileSync, readSync, truncateSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, futimesSync, mkdtempSync, openSync, readFileSync, readSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MemoryStore } from "./store.js";
 import { WriteGate, REDACTION_MARKER } from "./write-gate.js";
@@ -1049,5 +1049,31 @@ test("a write after a torn mirror line starts on its own line and stays readable
   expect(lines.at(-3)).toBe(torn);
   expect(JSON.parse(lines.at(-2)!)).toMatchObject({ event: "message", id, content: "after the crash" });
   expect(lines.at(-1)).toBe("");
+  store.close();
+});
+
+test("forgetMessage: only the unreadable mirror line that holds the forgotten message's id becomes the marker", () => {
+  const { store, gate, dir, t, ids } = threeTurns();
+  const mirrorPath = join(dir, "threads", `${t}.jsonl`);
+  const before = readFileSync(mirrorPath, "utf8").split("\n");
+  const target = before.findIndex((l) => l.includes(ids[0]!));
+  const tornTarget = before[target]!.slice(0, before[target]!.indexOf("question") + 4);
+  // Another message's line, cut in the middle of a two-byte letter.
+  const tornOther = Buffer.from(`{"event":"message","id":"${ids[2]}","content":"привіт`).subarray(0, -1);
+  const head = Buffer.from(before.slice(0, target).map((l) => `${l}\n`).join(""));
+  const rest = Buffer.from(`\n${before.slice(target + 1).join("\n")}`);
+  const file = (line: string): Buffer => Buffer.concat([head, Buffer.from(line), Buffer.from("\n"), tornOther, rest]);
+  writeFileSync(mirrorPath, file(tornTarget));
+
+  expect(gate.forgetMessage(ids[0]!, CTX)).toMatchObject({ ok: true });
+
+  const after = readFileSync(mirrorPath);
+  const expected = file(JSON.stringify(REDACTION_MARKER));
+  expect(after.subarray(0, expected.length).equals(expected)).toBe(true);
+  expect(after.toString("utf8")).not.toContain("turn 1 ques");
+  const added = after.subarray(expected.length).toString("utf8").trimEnd().split("\n");
+  expect(added.map((l) => (JSON.parse(l) as { event: string }).event)).toEqual(["forget"]);
+  new WriteGate(store, new RuleBasedScanner()); // the repair at daemon start
+  expect(readFileSync(mirrorPath).equals(after)).toBe(true);
   store.close();
 });

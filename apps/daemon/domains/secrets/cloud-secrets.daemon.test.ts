@@ -13,10 +13,10 @@
  * afterEach deletes the test item via /usr/bin/security delete-generic-password.
  * If the test crashes, the finally-block inside each test also attempts cleanup.
  *
- * ─── CI / headless skip-guard ────────────────────────────────────────────
- * If /usr/bin/security is absent or returns an ACL-denied signal on write,
- * the test skips with a clear reason rather than hard-failing. The real login
- * Keychain is unavailable in headless CI environments (no login session).
+ * ─── Opt-in only ─────────────────────────────────────────────────────────
+ * It writes to the user's real login Keychain, so it runs only with
+ * AGENTIC_TEST_REAL_KEYCHAIN=1 and is reported as skipped otherwise. Once opted
+ * in, a Keychain that cannot be written fails the test instead of passing it.
  *
  * ─── Production classifier is under test ─────────────────────────────────
  * resolveAnthropicKey is handed the PRODUCTION keychainGetMacOS (under bun test the
@@ -34,7 +34,8 @@ import { allowTestKeychainService } from "../../../../test-setup/keychain-guard.
 // ── Test constants ─────────────────────────────────────────────────────────
 
 const TEST_SERVICE = "agentic-engine-test";
-allowTestKeychainService(TEST_SERVICE);
+const REAL_KEYCHAIN = process.env.AGENTIC_TEST_REAL_KEYCHAIN === "1";
+if (REAL_KEYCHAIN) allowTestKeychainService(TEST_SERVICE);
 const TEST_VALUE = "sk-ant-round-trip-test-value";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -92,6 +93,12 @@ function keychainDelete(service: string, account: string): void {
   }
 }
 
+/** Writes the test item, or fails the test with the CLI's own stderr. */
+function writeTestItem(account: string): void {
+  const { exitCode, stderr } = keychainWrite(TEST_SERVICE, account, TEST_VALUE);
+  if (exitCode !== 0) throw new Error(`Keychain write failed (exit ${String(exitCode)}): ${stderr}`);
+}
+
 // ── Lifecycle ─────────────────────────────────────────────────────────────
 
 // Track per-test account so afterEach can clean up
@@ -107,43 +114,13 @@ afterEach(() => {
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 
-describe("Keychain real-I/O round-trip via production classifier (agentic-engine-test)", () => {
+describe.skipIf(!REAL_KEYCHAIN)("Keychain real-I/O round-trip via production classifier (agentic-engine-test)", () => {
   test("write → resolveAnthropicKey (production keychainGetMacOS) → value round-trips; source='keychain'", () => {
     // Use a unique account per run to avoid test-pollution between parallel runs
     const testAccount = crypto.randomUUID();
     currentTestAccount = testAccount;
 
-    // ── Pre-flight: check if /usr/bin/security works in this environment ─────
-    const writeResult = keychainWrite(TEST_SERVICE, testAccount, TEST_VALUE);
-
-    if (writeResult.exitCode === null) {
-      // Spawn failed entirely — /usr/bin/security absent
-      console.log("[keychain-daemon-test] SKIP: /usr/bin/security not available");
-      return; // Skip — Bun test has no .skip() on the instance; we just return early
-    }
-
-    const writeStderr = writeResult.stderr.toLowerCase();
-    if (writeResult.exitCode !== 0) {
-      // Classify: ACL denied (headless CI) vs other
-      const isAcl =
-        writeStderr.includes("user interaction not allowed") ||
-        writeStderr.includes("acl") ||
-        writeStderr.includes("denied") ||
-        writeStderr.includes("authorization");
-      if (isAcl) {
-        console.log(
-          "[keychain-daemon-test] SKIP: Keychain ACL denied on write — " +
-          "non-interactive environment (CI/headless). stderr: " + writeResult.stderr,
-        );
-        return; // Skip
-      }
-      // Any other write failure is an unexpected environment problem — still skip
-      console.log(
-        "[keychain-daemon-test] SKIP: Keychain write failed unexpectedly. " +
-        `exitCode=${writeResult.exitCode} stderr=${writeResult.stderr}`,
-      );
-      return;
-    }
+    writeTestItem(testAccount);
 
     // ── Write succeeded — resolve via the PRODUCTION classifier ──────────────
     // Production keychainGetMacOS runs against real /usr/bin/security output.
@@ -168,25 +145,7 @@ describe("Keychain real-I/O round-trip via production classifier (agentic-engine
     const testAccount = crypto.randomUUID();
     currentTestAccount = testAccount;
 
-    // Pre-flight: check if the CLI works
-    const writeResult = keychainWrite(TEST_SERVICE, testAccount, TEST_VALUE);
-    if (writeResult.exitCode === null) {
-      console.log("[keychain-daemon-test] SKIP: /usr/bin/security not available");
-      return;
-    }
-    const writeStderr = writeResult.stderr.toLowerCase();
-    if (writeResult.exitCode !== 0) {
-      const isAcl =
-        writeStderr.includes("user interaction not allowed") ||
-        writeStderr.includes("acl") ||
-        writeStderr.includes("denied");
-      if (isAcl) {
-        console.log("[keychain-daemon-test] SKIP: ACL denied — headless CI environment");
-        return;
-      }
-      console.log("[keychain-daemon-test] SKIP: write failed, exitCode=" + writeResult.exitCode);
-      return;
-    }
+    writeTestItem(testAccount);
 
     // Delete the item immediately
     keychainDelete(TEST_SERVICE, testAccount);

@@ -11,7 +11,7 @@ its own language.
 - `F5.mute`: while muted, speech makes no `user_turn`.
 - `F13.mic-burgundy`: with voice off, the palette's mic has `data-voice="off"`, is drawn burgundy, and says `Voice is off: turn it on in Settings`.
 - `F13.click`: a click on the off mic shows `off: turn voice on in Settings` and opens no voice socket or microphone.
-- `F13.hotkey`: the voice hotkey event, while voice is off, starts nothing. The shell not binding the hotkey at all is a Rust unit test.
+- `F13.hotkey`: the voice hotkey event, while voice is off, shows `off: turn voice on in Settings` on a fresh page and starts nothing. The shell not binding the hotkey at all is a Rust unit test.
 - `F13.no-implied`: changing the main way to Talk, or the pill's place, leaves voice off. Only the Voice switch turns it on.
 - `F15.goodbye`: the brain calls `end_conversation`, the goodbye is spoken, the daemon sends `voice_end {reason:"user_asked"}`, and the overlay hides its voice window.
 - `F17.reply-language` (manual): each sentence is answered in the language it was spoken in.
@@ -37,10 +37,10 @@ Steps:
   - Evidence: `F5/voice-transcript.jsonl`, `F5/ws-transcript.jsonl`.
 - **Voice off (`F13.*`).**
   - Run `bun packages/e2e/src/verify/verify.ts drive F13`.
-  - It delivers `panel-shown`, then clicks `#voice-toggle`, then delivers `voice-hotkey` twice.
+  - It delivers `panel-shown`, then `voice-hotkey` (resent only while the page has not taken it), then reloads the page and clicks `#voice-toggle`.
   - In Settings it sets `select[name="usage"]` to `voice` and `select[name="pill-position"]` to `bottom-left`. Last, as the control, it sets `select[name="voice-enabled"]` to `on`.
-  - Observe: the mic colour is red-dominant, and no `/voice` frame is sent. `__e2eMic.opened` is 0, and `voice.enabled` stays false until the switch.
-  - Evidence: `F13/1-mic-off.png`, `F13/2-mic-clicked.png`, `F13/3-settings-voice-tab.png`.
+  - Observe: the mic colour equals panel.css's off colour, each action shows `off: turn voice on in Settings` on a page that showed only `off`, and no `/voice` frame is sent. `__e2eMic.opened` is 0, and `voice.enabled` stays false until the switch.
+  - Evidence: `F13/1-mic-off.png`, `F13/2-after-voice-hotkey.png`, `F13/3-mic-clicked.png`, `F13/4-settings-voice-tab.png`.
 - **Goodbye (`F15.goodbye`).**
   - Run `bun packages/e2e/src/verify/verify.ts drive F15`.
   - It delivers `voice-hotkey` until `#companion` is visible and listening, then plays 1 s of speech plus silence into `__e2eMic.play`.
@@ -56,4 +56,4 @@ Steps:
 - The voice hotkey toggles. Send it again only while the voice surface is not on screen, or you will stop the session you just started.
 - `/voice` answers 404 while voice is off, by design.
 - The default look has an orb, so the voice surface is `#companion`. `#voice-pill` is used only for the look without one.
-- `F13.hotkey` is proven by absence: no socket and no mic after the event. That the shell binds no hotkey is proven only by the Rust test `palette_hotkey_always_bound_voice_hotkey_while_voice_is_on`.
+- `F13.hotkey` is proven by the refusal text appearing on a page that showed only the idle `off`, then no socket and no mic. That the shell binds no hotkey is proven only by the Rust test `palette_hotkey_always_bound_voice_hotkey_while_voice_is_on`.

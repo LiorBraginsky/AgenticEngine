@@ -280,15 +280,34 @@ export async function f13VoiceOff(run: Run, ctx: FlowCtx): Promise<void> {
     const label = await mic.getAttribute("aria-label");
     ctx.check("the palette's mic is marked off and drawn burgundy (panel.css's off colour)", colours.mic === colours.want && label === "Voice is off: turn it on in Settings", { ...colours, label });
     await ctx.shot(main, "1-mic-off");
+    // Each action starts on a page that shows the idle "off", so the full refusal text can only
+    // come from that action: the page asked the Engine and was told voice is off.
+    const OFF_TEXT = "off: turn voice on in Settings";
+    const voiceState = async (): Promise<string> => main.locator("#voice-state").innerText();
+    const micOpened = async (): Promise<number> => main.evaluate(() => (globalThis as unknown as { __e2eMic: { opened: number } }).__e2eMic.opened);
+    const voiceFrames = (): number => h.frames.filter((f) => f.path === "/voice").length;
+    ctx.check("before the hotkey the page shows only the idle state", (await voiceState()) !== OFF_TEXT, await voiceState());
+    // The voice hotkey, as the shell sends it (lib.rs). Sent again only while the page has not
+    // taken it (its listener not registered yet); once taken, the refusal shows within a moment.
+    for (let i = 0; i < 3 && (await voiceState()) !== OFF_TEXT; i++) {
+      await shellEvent(main, "voice-hotkey");
+      await until("the hotkey refused", async () => ((await voiceState()) === OFF_TEXT ? true : undefined), 3_000).catch(() => undefined);
+    }
+    ctx.check("the voice hotkey says voice is off", (await voiceState()) === OFF_TEXT, await voiceState());
+    ctx.check("the voice hotkey opened no voice socket and no mic", voiceFrames() === 0 && (await micOpened()) === 0, { voiceFrames: voiceFrames(), micOpened: await micOpened() });
+    await ctx.shot(main, "2-after-voice-hotkey");
+    // The click, on a fresh page.
+    await main.reload();
+    await main.getByPlaceholder("Ask Engine anything…").waitFor();
+    await shellEvent(main, "panel-shown");
+    await until("the mic marked off again", async () => ((await mic.getAttribute("data-voice")) === "off" ? true : undefined));
+    ctx.check("before the click the page shows only the idle state", (await voiceState()) !== OFF_TEXT, await voiceState());
     await mic.click();
-    await until("the off message", async () => ((await main.locator("#voice-state").innerText()).includes("off") ? true : undefined));
-    ctx.check("a click says voice is off", (await main.locator("#voice-state").innerText()) === "off: turn voice on in Settings", await main.locator("#voice-state").innerText());
-    await ctx.shot(main, "2-mic-clicked");
-    await shellEvent(main, "voice-hotkey");
-    await shellEvent(main, "voice-hotkey");
-    const voiceFrames = h.frames.filter((f) => f.path === "/voice");
-    ctx.check("neither the click nor the voice hotkey event opened a voice socket", voiceFrames.length === 0, voiceFrames.length);
-    ctx.check("the mic was never opened", (await main.evaluate(() => (globalThis as unknown as { __e2eMic: { opened: number } }).__e2eMic.opened)) === 0);
+    await until("the off message", async () => ((await voiceState()) === OFF_TEXT ? true : undefined));
+    ctx.check("a click says voice is off", (await voiceState()) === OFF_TEXT, await voiceState());
+    await ctx.shot(main, "3-mic-clicked");
+    ctx.check("neither the click nor the voice hotkey event opened a voice socket", voiceFrames() === 0, voiceFrames());
+    ctx.check("the mic was never opened", (await micOpened()) === 0);
     const voiceOn = (): boolean => (settingsOf(h.engine).voice as { enabled?: boolean } | undefined)?.enabled === true;
     ctx.check("voice is still off in settings.json", !voiceOn(), settingsOf(h.engine).voice);
     // Other settings: none of them turns voice on.
@@ -300,7 +319,7 @@ export async function f13VoiceOff(run: Run, ctx: FlowCtx): Promise<void> {
     await s.locator('select[name="pill-position"]').selectOption("bottom-left");
     await until("pill position saved", () => ((settingsOf(h.engine).appearance as { pill?: { position?: string } } | undefined)?.pill?.position === "bottom-left" ? true : undefined));
     await tab(s, "Voice");
-    await ctx.shot(s, "3-settings-voice-tab");
+    await ctx.shot(s, "4-settings-voice-tab");
     const view = await engineApi<{ settings: { voice: { enabled: boolean } } }>(h.engine, "GET", "/settings");
     ctx.check("after changing the main way to Talk and the pill's place, voice is still off", !voiceOn() && view.body.settings.voice.enabled === false, settingsOf(h.engine).voice);
     // The control: the explicit switch does turn it on.

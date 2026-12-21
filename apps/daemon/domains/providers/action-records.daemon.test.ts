@@ -14,7 +14,8 @@ import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { ConversationReply, type ConversationAction } from "@agentic/contracts";
-import { openDb, TokenStore } from "@agentic/kernel";
+import { openDb } from "@agentic/kernel";
+import { seedTestToken } from "../../src/test-token.js";
 import { MemoryActionPort, MemoryStore, RuleBasedScanner, WriteGate } from "../memory/index.js";
 import type { ConnectorToolPort, ConnectorToolSet } from "../connectors/index.js";
 import type { AgentProvider } from "./provider.js";
@@ -133,7 +134,7 @@ async function withDaemon<T>(
   const { startDaemon } = await import("../../src/index.js");
   const server = startDaemon(0, provider, undefined, undefined, { ...(memoryNow ? { memoryNow } : {}), ...(memoryEvery ? { memoryEvery } : {}) });
   const port = server.port!;
-  const auth = { authorization: `Bearer ${new TokenStore(dataDir).token()}` };
+  const auth = { authorization: `Bearer ${token(dataDir)}` };
   const page = async (): Promise<ConversationReply> => {
     const res = await fetch(`http://127.0.0.1:${port}/memory/conversation?limit=100`, { headers: auth });
     expect(res.status).toBe(200);
@@ -154,10 +155,13 @@ async function withDaemon<T>(
   }
 }
 
-const token = (dataDir: string): string => new TokenStore(dataDir).token();
+/** Per data folder, the token seeded into it before any daemon there starts (held in memory, never read back). */
+const tokens = new Map<string, string>();
+const token = (dataDir: string): string => tokens.get(dataDir)!;
 
 function useDataDir(prefix: string): { dataDir: string; restore: () => void } {
   const dataDir = mkdtempSync(join(tmpdir(), prefix));
+  tokens.set(dataDir, seedTestToken(dataDir));
   const prev = { AGENTIC_DATA_DIR: process.env.AGENTIC_DATA_DIR, EMBEDDING_PROVIDER: process.env.EMBEDDING_PROVIDER };
   process.env.AGENTIC_DATA_DIR = dataDir;
   process.env.EMBEDDING_PROVIDER = "none";
@@ -169,6 +173,7 @@ function useDataDir(prefix: string): { dataDir: string; restore: () => void } {
         else process.env[k] = v;
       }
       rmSync(dataDir, { recursive: true, force: true });
+      tokens.delete(dataDir);
     },
   };
 }

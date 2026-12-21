@@ -15,7 +15,7 @@ import { ConversationReply, type ConversationAction } from "@agentic/contracts";
 import { MemoryActionPort, MemoryStore, RuleBasedScanner, WriteGate } from "../memory/index.js";
 import type { AgentProvider } from "./provider.js";
 import type { ModelClient, ModelRequest } from "../models/index.js";
-import { TokenStore } from "@agentic/kernel";
+import { seedTestToken } from "../../src/test-token.js";
 
 const ORIGIN = "tauri://localhost";
 const THREAD = "0b9d5a3e-7c21-4f6a-8e44-5d2f1c9a7b10";
@@ -127,7 +127,7 @@ async function withDaemon<T>(dataDir: string, body: (d: Daemon) => Promise<T>): 
   const { startDaemon } = await import("../../src/index.js");
   const server = startDaemon(0, provider);
   const port = server.port!;
-  const token = new TokenStore(dataDir).token();
+  const token = tokens.get(dataDir)!;
   const auth = { authorization: `Bearer ${token}` };
   const forget = async (body: object): Promise<number> => {
     const res = await fetch(`http://127.0.0.1:${port}/memory/forget`, {
@@ -181,8 +181,12 @@ async function withDaemon<T>(dataDir: string, body: (d: Daemon) => Promise<T>): 
   }
 }
 
+/** Per data folder, the token seeded into it before any daemon there starts (held in memory, never read back). */
+const tokens = new Map<string, string>();
+
 function useDataDir(prefix: string): { dataDir: string; restore: () => void } {
   const dataDir = mkdtempSync(join(tmpdir(), prefix));
+  tokens.set(dataDir, seedTestToken(dataDir));
   const prev = { AGENTIC_DATA_DIR: process.env.AGENTIC_DATA_DIR, EMBEDDING_PROVIDER: process.env.EMBEDDING_PROVIDER };
   process.env.AGENTIC_DATA_DIR = dataDir;
   process.env.EMBEDDING_PROVIDER = "none";
@@ -194,6 +198,7 @@ function useDataDir(prefix: string): { dataDir: string; restore: () => void } {
         else process.env[k] = v;
       }
       rmSync(dataDir, { recursive: true, force: true });
+      tokens.delete(dataDir);
     },
   };
 }

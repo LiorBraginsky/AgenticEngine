@@ -27,7 +27,7 @@ flowchart TD
   evals --> models & memory & providers
   kernel --> contracts
   daemon_client --> contracts
-  e2e --> secrets & kernel & contracts & protocol & voice_wire
+  e2e --> daemon & secrets & kernel & contracts & protocol & voice_wire
   e2e -.->|runs| voice_worker
 ```
 

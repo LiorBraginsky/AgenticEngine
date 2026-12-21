@@ -427,6 +427,7 @@
     "packages/e2e/src/harness.ts anthropic",
     "packages/e2e/src/harness.ts google",
     "packages/e2e/src/safety-net/harness.ts openai",
+    "packages/e2e/src/verify/instances.ts claude",
     "packages/kernel/src/log/trace-types.ts claude",
     "packages/kernel/src/log/turn-trace.ts claude",
     "packages/voice-wire/src/index.ts claude",

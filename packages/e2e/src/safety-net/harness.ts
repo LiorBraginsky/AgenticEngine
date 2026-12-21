@@ -161,6 +161,8 @@ export class Daemon {
       HOME: home,
       AGENTIC_DATA_DIR: dataDir,
       AGENTIC_DAEMON_PORT: String(port),
+      // The test's own time zone (bun test runs in UTC): a time the test computes is the time the daemon reads.
+      TZ: Intl.DateTimeFormat().resolvedOptions().timeZone,
       // Lexical memory only: the local embedding model is never loaded or fetched.
       EMBEDDING_PROVIDER: "none",
       // The voice worker in its deterministic, stdlib-only mode; started when a session needs it.

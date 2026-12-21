@@ -987,8 +987,10 @@ export class MemoryStore {
       const lines = readFileSync(fd, "utf8").split("\n");
       const rewritten = lines.map((line) => {
         if (!line) return line; // preserve trailing newline's empty string
-        let parsed: Record<string, unknown>;
-        try { parsed = JSON.parse(line) as Record<string, unknown>; } catch { return line; } // unparseable line — leave intact
+        let json: unknown;
+        try { json = JSON.parse(line); } catch { return line; } // unparseable line — leave intact
+        if (typeof json !== "object" || json === null || Array.isArray(json)) return line; // null, a number, a list: not an entry — leave intact
+        const parsed = json as Record<string, unknown>;
         if (parsed["event"] === "message" && ids.has(parsed["id"])) return JSON.stringify({ ...parsed, content: REDACTION_MARKER });
         if (parsed["event"] === "edit" && ids.has(parsed["target_message_id"])) return JSON.stringify({ ...parsed, replacement: REDACTION_MARKER });
         return line;

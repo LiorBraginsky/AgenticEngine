@@ -1,6 +1,6 @@
 import { test, expect, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
-import { closeSync, existsSync, fstatSync, futimesSync, mkdtempSync, openSync, readFileSync, readSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, futimesSync, mkdtempSync, openSync, readFileSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { MemoryStore } from "./store.js";
 import { WriteGate, REDACTION_MARKER } from "./write-gate.js";
@@ -1018,5 +1018,17 @@ test("a message forget and a day forget leave every fact table unchanged; the fa
   const injected = later.priorMessages.map((m) => m.content).join("\n");
   expect(injected).toContain("prefers TypeScript");
   expect(injected).toContain("user's name is Lior");
+  store.close();
+});
+
+test("forgetMessage: a mirror line that is valid JSON but not an object (null) does not stop the redaction", () => {
+  const { store, gate, dir, t, ids } = threeTurns();
+  const mirrorPath = join(dir, "threads", `${t}.jsonl`);
+  appendFileSync(mirrorPath, "null\n42\n");
+  expect(gate.forgetMessage(ids[0]!, CTX)).toMatchObject({ ok: true });
+  const after = readFileSync(mirrorPath, "utf8");
+  expect(after).not.toContain("turn 1 question");
+  expect(after).toContain("turn 1 answer");
+  expect(after.split("\n")).toContain("null"); // a line it cannot read is left as it was
   store.close();
 });

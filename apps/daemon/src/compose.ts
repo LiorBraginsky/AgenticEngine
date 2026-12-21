@@ -83,7 +83,8 @@ export interface DaemonOptions {
   ritualsTickMs?: number;
   /**
    * The external-agent feature (Claude Code bridge, headless workers, project discovery). OFF
-   * until it has protection: when off it registers nothing. Default `AGENTIC_EXTERNAL_AGENTS=1`.
+   * until it has protection: when off it registers nothing. Omitted: on only when the env has
+   * `AGENTIC_EXTERNAL_AGENTS=1`.
    */
   externalAgents?: boolean;
 }

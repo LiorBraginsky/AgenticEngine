@@ -195,3 +195,22 @@ describe("resolveWorkerScript", () => {
     );
   });
 });
+
+describe("a worker that dies while a request is still in the pipe", () => {
+  // Run in a child process: an unhandled rejection there ends the process, the way it would end
+  // the daemon. The worker never reads its stdin and exits, so the queued write fails with EPIPE.
+  test("rejects the request and leaves the process running", async () => {
+    const host = resolve(import.meta.dir, "worker-host.ts");
+    const code = [
+      `const { ProcessVoiceWorker } = await import(${JSON.stringify(host)});`,
+      `const w = new ProcessVoiceWorker(["sh", "-c", "sleep 0.3"]);`,
+      `const r = await w.vad(new Int16Array(2_000_000)).then(() => "resolved", (e) => "rejected: " + e.message);`,
+      `console.log("vad " + r);`,
+    ].join("\n");
+    const child = Bun.spawn([process.execPath, "-e", code], { stdout: "pipe", stderr: "pipe" });
+    const [out, err, exit] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    expect(out).toContain("vad rejected: voice worker");
+    expect(err).not.toContain("EPIPE");
+    expect(exit).toBe(0);
+  }, 20_000);
+});

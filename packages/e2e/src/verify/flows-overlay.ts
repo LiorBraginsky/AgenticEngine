@@ -267,13 +267,22 @@ export async function f13VoiceOff(run: Run, ctx: FlowCtx): Promise<void> {
     await shellEvent(main, "panel-shown");
     const mic = main.locator("#voice-toggle");
     await until("the mic marked off", async () => ((await mic.getAttribute("data-voice")) === "off" ? true : undefined));
-    const color = await mic.evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { color: string } }).getComputedStyle(el).color);
-    const [r = 0, g = 0, b = 0] = (color.match(/[\d.]+/g) ?? []).map(Number);
-    ctx.check("the palette's mic is marked off and drawn burgundy (red over green and blue)", r > g && r > b, { color, title: await mic.getAttribute("title") });
+    // Burgundy: the error colour darkened, as panel.css draws it, computed in the same page.
+    const colours = await main.evaluate(() => {
+      const g = globalThis as unknown as { document: { getElementById(id: string): unknown; createElement(t: string): { style: { color: string }; remove(): void }; body: { append(n: unknown): void } }; getComputedStyle(e: unknown): { color: string } };
+      const probe = g.document.createElement("span");
+      probe.style.color = "color-mix(in srgb, var(--ds-bad) 80%, black)";
+      g.document.body.append(probe);
+      const want = g.getComputedStyle(probe).color;
+      probe.remove();
+      return { mic: g.getComputedStyle(g.document.getElementById("voice-toggle")).color, want };
+    });
+    const label = await mic.getAttribute("aria-label");
+    ctx.check("the palette's mic is marked off and drawn burgundy (panel.css's off colour)", colours.mic === colours.want && label === "Voice is off: turn it on in Settings", { ...colours, label });
     await ctx.shot(main, "1-mic-off");
     await mic.click();
     await until("the off message", async () => ((await main.locator("#voice-state").innerText()).includes("off") ? true : undefined));
-    ctx.check("a click says voice is off", (await main.locator("#voice-state").innerText()).includes("turn voice on in Settings"), await main.locator("#voice-state").innerText());
+    ctx.check("a click says voice is off", (await main.locator("#voice-state").innerText()) === "off: turn voice on in Settings", await main.locator("#voice-state").innerText());
     await ctx.shot(main, "2-mic-clicked");
     await shellEvent(main, "voice-hotkey");
     await shellEvent(main, "voice-hotkey");
@@ -332,10 +341,14 @@ export async function f15VoiceGoodbye(run: Run, ctx: FlowCtx): Promise<void> {
     const pcm = new Int16Array(16_000 * 1.8);
     pcm.fill(6_000, 0, 16_000);
     await main.evaluate(([b64]) => (globalThis as unknown as { __e2eMic: { play(b: string, r: number): Promise<void> } }).__e2eMic.play(b64, 16_000), [pcmToBase64(pcm)] as const);
-    const end = await until("voice_end from the daemon", () => h.frames.find((f) => f.path === "/voice" && f.dir === "down" && f.data.includes('"voice_end"')), 30_000);
-    ctx.check("the daemon ends the voice conversation (voice_end user_asked)", end.data.includes("user_asked"), end.data);
-    const spoke = h.frames.some((f) => f.path === "/voice" && f.dir === "down" && f.data.includes("Bye, talk soon!"));
-    ctx.check("the goodbye was spoken first", spoke);
+    const voiceDown = (): { type?: string; reason?: string; text?: string }[] =>
+      h.frames.filter((f) => f.path === "/voice" && f.dir === "down" && f.data.startsWith("{")).map((f) => JSON.parse(f.data) as { type?: string });
+    await until("voice_end from the daemon", () => (voiceDown().some((m) => m.type === "voice_end") ? true : undefined), 30_000);
+    const msgs = voiceDown();
+    const endAt = msgs.findIndex((m) => m.type === "voice_end");
+    const byeAt = msgs.findIndex((m) => m.type === "speak_text" && m.text === "Bye, talk soon!");
+    ctx.check("the daemon ends the voice conversation (voice_end user_asked)", JSON.stringify(msgs[endAt]) === JSON.stringify({ type: "voice_end", reason: "user_asked" }), msgs[endAt]);
+    ctx.check("the goodbye was spoken first", byeAt >= 0 && byeAt < endAt, { byeAt, endAt });
     await until("the pill to leave the screen", async () => (hides(h) > hidesBefore || !(await surface.isVisible()) ? true : undefined), 15_000);
     ctx.check("the overlay hides its voice window after the goodbye", hides(h) > hidesBefore, { hideCalls: hides(h) - hidesBefore, surfaceVisible: await surface.isVisible() });
     await ctx.shot(main, "2-after-voice-end");
@@ -365,7 +378,7 @@ export async function f16ModelChange(run: Run, ctx: FlowCtx): Promise<void> {
     const model = s.locator('[data-role="brain"] input[name="model-brain"]');
     await model.fill("scripted-brain-two");
     await model.press("Tab");
-    await until("the new brain saved", () => ((settingsOf(h.engine).models as { brain?: string } | undefined)?.brain?.includes("scripted-brain-two") === true ? true : undefined), 10_000);
+    await until("the new brain saved", () => ((settingsOf(h.engine).models as { brain?: string } | undefined)?.brain?.endsWith(":scripted-brain-two@scripted") === true ? true : undefined), 10_000);
     await ctx.shot(s, "1-settings-brain-changed");
     const view = await engineApi<{ status: { restartRequired: boolean } }>(h.engine, "GET", "/settings");
     ctx.check("Settings do not ask for a restart", view.body.status.restartRequired === false && (await s.locator('[data-note="restart"]').count()) === 0, view.body.status.restartRequired);
@@ -375,7 +388,7 @@ export async function f16ModelChange(run: Run, ctx: FlowCtx): Promise<void> {
     await turnEnded(main);
     await ctx.shot(widget, "2-answer-from-the-new-model");
     const asked = h.model?.chats().map((r) => r.model) ?? [];
-    ctx.check("the next turn went to the new model, with no restart asked of the shell", asked.at(-1) === "scripted-brain-two" && h.engine.callsOf("restart_daemon").length === 0, asked);
+    ctx.check("the next turn went to the new model, with no restart asked of the shell", JSON.stringify(asked) === JSON.stringify(["scripted-brain", "scripted-brain-two"]) && h.engine.callsOf("restart_daemon").length === 0, asked);
   });
   // The restart half (the new model is still used after the daemon restarts): safety net S3.
   const r = await bunTest(["packages/e2e/src/safety-net/s3-settings.test.ts"]);

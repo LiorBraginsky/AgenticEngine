@@ -204,13 +204,16 @@ describe("a worker that dies while a request is still in the pipe", () => {
     const code = [
       `const { ProcessVoiceWorker } = await import(${JSON.stringify(host)});`,
       `const w = new ProcessVoiceWorker(["sh", "-c", "sleep 0.3"]);`,
-      `const r = await w.vad(new Int16Array(2_000_000)).then(() => "resolved", (e) => "rejected: " + e.message);`,
+      `const r = await w.vad(new Int16Array(2_000_000).fill(4660)).then(() => "resolved", (e) => "rejected: " + e.message);`,
       `console.log("vad " + r);`,
     ].join("\n");
     const child = Bun.spawn([process.execPath, "-e", code], { stdout: "pipe", stderr: "pipe" });
     const [out, err, exit] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     expect(out).toContain("vad rejected: voice worker");
-    expect(err).not.toContain("EPIPE");
     expect(exit).toBe(0);
+    // The failed write is logged, by its error code only: no request content (4660 is "NBI" in base64).
+    expect(err).toContain("[voice] a request could not reach the worker (EPIPE)");
+    expect(err).not.toContain("NBI");
+    expect(err).not.toContain("syscall");
   }, 20_000);
 });

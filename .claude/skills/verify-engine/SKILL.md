@@ -22,8 +22,7 @@ Choosing a voice (onboarding's languages, Settings) makes the daemon fetch voice
 and fetches nothing. External agents see `AGENTIC_CLAUDE_BIN=/usr/bin/false` as their CLI, never
 the owner's own. All of this is `instanceEnv` in `packages/e2e/src/verify/instances.ts`.
 
-The only entry point is the helper `packages/e2e/src/verify/verify.ts`. Run every command from the
-repository root.
+The only entry point is the helper `packages/e2e/src/verify/verify.ts`. Run every command from the repository root.
 
 ## Launch
 
@@ -203,4 +202,5 @@ These items are on the release checklist and cannot be run here. Each one is mar
 - connector OAuth sign-in;
 - real voice: microphone permission, real STT/TTS, and F17 reply language per sentence;
 - the `.app` launched from Finder, with its hotkeys and Quit;
-- the Rust side of Reset.
+- the Rust side of Reset;
+- the real-Keychain round trip: `AGENTIC_TEST_REAL_KEYCHAIN=1 bun test apps/daemon/domains/secrets/cloud-secrets.daemon.test.ts` adds one item of service `agentic-engine-test` to the login Keychain and deletes it (never `agentic-engine`); it is skipped without that switch.

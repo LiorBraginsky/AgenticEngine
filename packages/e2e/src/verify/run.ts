@@ -52,9 +52,21 @@ export class Run {
   readonly dir: string;
   readonly scratch: string;
 
-  private constructor(readonly id: string) {
-    this.dir = join(VERIFY_ROOT, id);
+  private constructor(readonly id: string, dir?: string) {
     this.scratch = join(tempDir(), `${SCRATCH_PREFIX}${id}`);
+    this.dir = dir ?? join(VERIFY_ROOT, id);
+  }
+
+  /**
+   * A run for one flow driven from a bun test: evidence and scratch both in the temp folder, and
+   * `current` left alone, so a test never touches the skill's runs. The caller removes both.
+   */
+  static throwaway(): Run {
+    const run = new Run(`test-${crypto.randomUUID().slice(0, 8)}`);
+    const withDir = new Run(run.id, join(run.scratch, "evidence"));
+    ensureDir(withDir.scratch, { mode: 0o700 });
+    ensureDir(withDir.dir);
+    return withDir;
   }
 
   /** A new run: its evidence folder and its scratch folder, and `current` pointing at it. */

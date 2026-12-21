@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
 import { ConversationReply } from "@agentic/contracts";
-import { TokenStore } from "@agentic/kernel";
+import { seedTestToken } from "../../src/test-token.js";
 import type { ModelClient } from "../models/index.js";
 import { liveVoiceHubs } from "./hub.js";
 
@@ -49,10 +49,10 @@ beforeAll(async () => {
   process.env.AGENTIC_VOICE_WORKER_CMD = JSON.stringify(["python3", FAKE_WORKER, "--fake"]);
   process.env.AGENTIC_VOICE_IDLE_MS = "0";
   process.env.AGENTIC_CLAUDE_BIN = join(dataDir, "no-claude-here");
+  token = seedTestToken(dataDir);
   const { startDaemon } = await import("../../src/index.js");
   server = startDaemon(0, undefined, undefined, null, { brainModel });
   PORT = server.port!;
-  token = new TokenStore(dataDir).token();
 });
 
 afterAll(async () => {

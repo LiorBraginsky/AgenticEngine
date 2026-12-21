@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { TokenStore } from "@agentic/kernel";
+import { seedTestToken } from "./test-token.js";
 import type { Envelope } from "@agentic/protocol";
 import { DumbTailProvider, MemoryStore, RuleBasedScanner, WriteGate, type SessionMessage } from "../domains/memory/index.js";
 import type { AgentProvider, ProviderSessionState } from "../domains/providers/index.js";
@@ -173,10 +173,10 @@ beforeAll(async () => {
   ids.humanFact = store.insertFact({ fact: "Lives in Lviv", canonical: "lives in lviv", provenance: ids.m1, scope: "cross-thread", expiry: null, confidence: 1, authored_by: "human", topics: [] }, "test");
   store.close();
 
+  token = seedTestToken(dataDir);
   const { startDaemon } = await import("./index.js");
   daemon = startDaemon(0, provider, new DumbTailProvider(), null, { env: { ...process.env, AGENTIC_MEMORY_IDLE_MS: "0" } });
   base = `http://127.0.0.1:${daemon.port}`;
-  token = new TokenStore(dataDir).token();
 });
 
 afterAll(async () => {

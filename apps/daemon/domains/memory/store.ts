@@ -25,6 +25,7 @@ export const CANDIDATE_TOP_K = 10;
  */
 export const ALL_FACTS_CAP = 50;
 export const APPEND_LIST_CAP = 8;
+const ONE_CHAR_PER_BYTE = "latin1";
 
 /** Input to insert one fact + its derived FTS/topic rows (v2-02). `canonical` and
  * `topics` are SUPPLIED by the caller (v2-03 distiller) — the store stores+matches,
@@ -980,22 +981,23 @@ export class MemoryStore {
    * plaintext after a forget either"), so forget is a rewrite, not append-only, for the mirror.
    */
   redactMirrorMessage(threadId: string, messageId: string | ReadonlySet<string>): void {
-    const ids: ReadonlySet<unknown> = typeof messageId === "string" ? new Set([messageId]) : messageId;
+    const forgotten: ReadonlySet<string> = typeof messageId === "string" ? new Set([messageId]) : messageId;
+    const ids: ReadonlySet<unknown> = forgotten;
     let fd: number; // one open file for the read and the write: no window between a check and a use of the path
     try { fd = openSync(join(this.threadsDir, `${threadId}.jsonl`), "r+"); } catch (e) { if ((e as { code?: unknown }).code === "ENOENT") return; throw e; }
     try {
-      const lines = readFileSync(fd, "utf8").split("\n");
+      const lines = readFileSync(fd, ONE_CHAR_PER_BYTE).split("\n");
       const rewritten = lines.map((line) => {
         if (!line) return line; // preserve trailing newline's empty string
         let json: unknown;
-        try { json = JSON.parse(line); } catch { return line; } // unparseable line — leave intact
+        try { json = JSON.parse(line); } catch { return [...forgotten].some((id) => line.includes(id)) ? JSON.stringify(REDACTION_MARKER) : line; }
         if (typeof json !== "object" || json === null || Array.isArray(json)) return line; // null, a number, a list: not an entry — leave intact
         const parsed = json as Record<string, unknown>;
         if (parsed["event"] === "message" && ids.has(parsed["id"])) return JSON.stringify({ ...parsed, content: REDACTION_MARKER });
         if (parsed["event"] === "edit" && ids.has(parsed["target_message_id"])) return JSON.stringify({ ...parsed, replacement: REDACTION_MARKER });
         return line;
       });
-      if (rewritten.some((line, i) => line !== lines[i])) { ftruncateSync(fd, 0); writeSync(fd, rewritten.join("\n"), 0); } // unchanged: not rewritten
+      if (rewritten.some((line, i) => line !== lines[i])) { ftruncateSync(fd, 0); writeSync(fd, rewritten.join("\n"), 0, ONE_CHAR_PER_BYTE); } // unchanged: not rewritten
     } finally { closeSync(fd); }
   }
 

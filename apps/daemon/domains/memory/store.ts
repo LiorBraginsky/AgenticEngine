@@ -1,5 +1,5 @@
 import { type Database, openDb } from "@agentic/kernel";
-import { mkdirSync, appendFileSync, readFileSync, openSync, ftruncateSync, writeSync, closeSync } from "node:fs";
+import { mkdirSync, appendFileSync, readFileSync, openSync, ftruncateSync, fstatSync, readSync, writeSync, closeSync } from "node:fs";
 import { join } from "node:path";
 import { SCHEMA_DDL, REDACTION_MARKER } from "./schema.js";
 import { ensureMessageInputColumn } from "./action-records.js";
@@ -1660,6 +1660,17 @@ export class MemoryStore {
   }
 
   private mirror(threadId: string, payload: Record<string, unknown>): void {
-    appendFileSync(join(this.threadsDir, `${threadId}.jsonl`), JSON.stringify(payload) + "\n");
+    const fd = openSync(join(this.threadsDir, `${threadId}.jsonl`), "a+");
+    try {
+      appendFileSync(fd, `${endsInsideLine(fd) ? "\n" : ""}${JSON.stringify(payload)}\n`);
+    } finally { closeSync(fd); }
   }
+}
+
+function endsInsideLine(fd: number): boolean {
+  const { size } = fstatSync(fd);
+  if (size === 0) return false;
+  const last = Buffer.alloc(1);
+  readSync(fd, last, 0, 1, size - 1);
+  return last.toString("latin1") !== "\n";
 }

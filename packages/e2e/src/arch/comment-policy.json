@@ -343,11 +343,6 @@
       "why": "waits for the owner"
     },
     {
-      "file": "packages/e2e/src/verify/verify.ts",
-      "text": "/**\n* verify-engine: drive Engine the way a user does and keep the proof (.claude/skills/verify-engine).\n*\n*   bun packages/e2e/src/verify/verify.ts launch              start the base instance; stays up (run it in the background)\n*   bun packages/e2e/src/verify/verify.ts doctor              read-only: is the base instance worth driving?\n*   bun packages/e2e/src/verify/verify.ts drive F1 [F3 ...]   drive flows, each on a fresh instance\n*   bun packages/e2e/src/verify/verify.ts drive all           every automated flow (F12 and F17 excluded)\n*   bun packages/e2e/src/verify/verify.ts drive F12 [--build] the built app's daemon (opt-in; --build rebuilds it)\n*   bun packages/e2e/src/verify/verify.ts turn \"<text>\"       one typed turn on the base instance\n*   bun packages/e2e/src/verify/verify.ts api GET /settings   one authorized call to the base instance\n*   bun packages/e2e/src/verify/verify.ts cleanup             stop what this run started; keep the evidence\n*\n* Isolation, before anything else is imported: this process installs the test Keychain guard and\n* the in-memory fake Keychain (test-setup/child-isolation.ts), so `security` cannot run here and\n* every child process (each daemon, the voice worker, `bun test`) preloads the same guard.\n*/",
-      "why": "waits for the owner"
-    },
-    {
       "file": "packages/kernel/src/log/log-cap.ts",
       "text": "// Exclusive create: <file>.1 was just moved away or removed, so a link there is never written through.",
       "why": "waits for the owner"

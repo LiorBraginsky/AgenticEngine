@@ -23,6 +23,21 @@ const noComments = {
   },
 };
 
+const PRODUCT = {
+  files: ["apps/**/*.ts", "packages/**/*.ts"],
+  ignores: ["**/*.test.ts", "**/*.fixture.ts", "**/fixtures/**", "**/testing/**", "**/scripts/**", "packages/e2e/**"],
+};
+
+const IN_TRANSACTION = "CallExpression[callee.property.name='transaction'] > :function.arguments";
+const FILE_OR_NETWORK_CALL = "/^(append|write|copy|rename|truncate|ftruncate|rm|unlink|mkdir|chmod)\\w*Sync$|^(writeFileAtomic|moveFile|removeFile|ensureDir|downloadToFile|fetch\\w*|\\w*[mM]irror\\w*)$/";
+const TRANSACTION_MESSAGE = "A rolled back transaction cannot take this back. Collect the data inside, then write the file, the mirror or the network after the transaction returns.";
+
+const PRODUCT_SYNTAX = [
+  { selector: `${IN_TRANSACTION} CallExpression[callee.name=${FILE_OR_NETWORK_CALL}]`, message: TRANSACTION_MESSAGE },
+  { selector: `${IN_TRANSACTION} CallExpression[callee.property.name=${FILE_OR_NETWORK_CALL}]`, message: TRANSACTION_MESSAGE },
+  { selector: `${IN_TRANSACTION}[async=true]`, message: "A transaction commits before an async callback finishes. Await first, then run a synchronous transaction." },
+];
+
 export default tseslint.config(
   ...tseslint.configs.recommended,
   { ignores: ["node_modules", "dist", "**/dist", "**/*.d.ts", "**/src-tauri/target"] },
@@ -45,4 +60,5 @@ export default tseslint.config(
     plugins: { engine: { rules: { "no-comments": noComments } } },
     rules: { "engine/no-comments": "error" },
   },
+  { ...PRODUCT, rules: { "no-restricted-syntax": ["error", ...PRODUCT_SYNTAX] } },
 );

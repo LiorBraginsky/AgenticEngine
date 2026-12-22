@@ -17,7 +17,7 @@ flowchart TD
   memory --> secrets & models & kernel & contracts & protocol
   connectors --> secrets & models & kernel & contracts & protocol
   settings --> secrets & models & kernel & contracts
-  providers --> daemon & secrets & models & memory & connectors & protocol
+  providers --> secrets & models & memory & connectors & protocol
   voice --> models & providers & kernel & voice_wire
   voice -.->|runs| voice_worker
   bridge --> daemon & models & connectors & providers & voice & kernel & contracts & voice_wire

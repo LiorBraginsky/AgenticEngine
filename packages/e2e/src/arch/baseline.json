@@ -295,8 +295,7 @@
     "packages/e2e/src/who-answers.test.ts -> packages/kernel/src/auth/token-store.ts"
   ],
   "R13": [
-    "apps/daemon/domains/bridge/channel.ts -> apps/daemon/src/lifecycle.ts",
-    "apps/daemon/domains/providers/mock-provider.ts -> apps/daemon/src/mock-agent.ts"
+    "apps/daemon/domains/bridge/channel.ts -> apps/daemon/src/lifecycle.ts"
   ],
   "R14": [
     "apps/daemon/domains/bridge/approvals.ts claude",

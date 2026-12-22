@@ -150,7 +150,7 @@ test("a row's menu lists the Engine's models for that row; the pick is what Cont
   expect(stateOf(host, "en").textContent).toBe("Built in");
 
   click(host, ".ob-next");
-  const voice = { languages: ["en"], stt: "whisper-large-v3-turbo", voices: { en: "macos-say" } };
+  const voice: VoiceChoice = { languages: ["en"], stt: "whisper-large-v3-turbo", voices: { en: "macos-say" } };
   expect(early).toEqual([voice]);
   for (let i = 0; i < 2; i++) click(host, ".ob-next");
   expect(done?.voice).toEqual(voice);

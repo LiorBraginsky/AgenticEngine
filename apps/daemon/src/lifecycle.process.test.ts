@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { TokenStore } from "@agentic/kernel";
+import { seedTestToken } from "./test-token.js";
 
 const ENTRY = join(import.meta.dir, "index.ts");
 const procs: Bun.Subprocess[] = [];
@@ -136,12 +136,13 @@ test("quitting stops Engine's own model server", async () => {
 
 test("quitting stops the connector processes", async () => {
   const dataDir = newDataDir();
+  const token = seedTestToken(dataDir);
   const { program, pidFile } = stubbornProgram(dataDir, "connector");
   const connector = { id: "stubborn", name: "Stubborn", enabled: true, source: "manual", transport: { type: "stdio", command: program, args: [], env: {} }, tools: {} };
   writeFileSync(join(dataDir, "connectors.json"), JSON.stringify({ version: 1, connectors: [connector] }));
   const d = spawnDaemon({ LLM_PROVIDER: "mock" }, undefined, dataDir);
   const port = await d.port();
-  const headers = { authorization: `Bearer ${new TokenStore(dataDir).token()}` };
+  const headers = { authorization: `Bearer ${token}` };
   const check = fetch(`http://127.0.0.1:${port}/connectors/stubborn/check`, { method: "POST", headers }).catch(() => undefined);
   await until(() => pidIn(pidFile) !== undefined, "the connector to start");
   const pid = pidIn(pidFile)!;
@@ -153,9 +154,11 @@ test("quitting stops the connector processes", async () => {
 }, 30_000);
 
 test("a distill that fails when the window closes does not take the daemon down", async () => {
-  const d = spawnDaemon({ LLM_PROVIDER: "mock", MEMORY_PROVIDER: "dumb-tail" });
+  const dataDir = newDataDir();
+  const token = seedTestToken(dataDir);
+  const d = spawnDaemon({ LLM_PROVIDER: "mock", MEMORY_PROVIDER: "dumb-tail" }, undefined, dataDir);
   const port = await d.port();
-  const ws = new WebSocket(`ws://127.0.0.1:${port}`, { headers: { Origin: "tauri://localhost" }, protocols: [new TokenStore(d.dataDir).token()] });
+  const ws = new WebSocket(`ws://127.0.0.1:${port}`, { headers: { Origin: "tauri://localhost" }, protocols: [token] });
   const db = new Database(join(d.dataDir, "memory.sqlite"));
   try {
     const ended = new Promise<void>((resolve, reject) => {
@@ -174,7 +177,7 @@ test("a distill that fails when the window closes does not take the daemon down"
     db.run("ALTER TABLE messages RENAME TO messages_away");
     ws.close();
     await until(() => db.query("SELECT 1 FROM distillation_events WHERE trigger = 'distill-failed'").get() !== null, "the distill to fail");
-    const res = await fetch(`http://127.0.0.1:${port}/connectors`, { headers: { authorization: `Bearer ${new TokenStore(d.dataDir).token()}` } });
+    const res = await fetch(`http://127.0.0.1:${port}/connectors`, { headers: { authorization: `Bearer ${token}` } });
     expect(res.status).toBe(200);
   } finally {
     ws.close();

@@ -67,7 +67,7 @@ export type OpenFolder = (app: OpenApp, path: string) => Promise<string | undefi
 export const openFolderMacOS: OpenFolder = async (app, path) => {
   if (hostPlatform() !== "darwin") return "Opening apps works on macOS only.";
   try {
-    const { code } = await runProcess(["open", "-a", app, path], { stdout: "ignore" });
+    const { code } = await runProcess(["/usr/bin/open", "-a", app, path], { stdout: "ignore" });
     return code === 0 ? undefined : `${app} could not be opened. Is it installed?`;
   } catch {
     return `${app} could not be opened.`;

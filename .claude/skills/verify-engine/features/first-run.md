@@ -1,0 +1,46 @@
+# First run
+
+On first launch, onboarding asks how the user mainly wants to use Engine, which languages they
+speak, and how it should look. It saves those choices and turns on nothing the user did not pick.
+A model key typed into Settings is stored in the Keychain and never written to disk.
+
+## Sub-features
+
+- `F2.onboarding`: welcome, main way, languages (`en` plus an added one), thinking model, look.
+- `F2.languages`: the languages picked are saved in `settings.json`.
+- `F2.nothing-implied`: choosing the keyboard as the main way leaves voice off, and the thinking step picks no model for the user.
+- `F2.key`: a key for a custom https model server is stored, and its state reads `present`. On disk it exists only in the Keychain (the fake one here).
+- `F2.model-download` (manual): picking a model in onboarding and downloading it.
+
+## How to get to it (user POV)
+
+- Start Engine with an empty data dir. The onboarding card opens in the widget window.
+- Use Settings → Model → Custom model servers to add a server and paste its key.
+
+## Driving it with verify.ts
+
+Preconditions:
+
+- `doctor` is all PASS. The flow's instance has no `engine.ui.onboarded` flag.
+
+Steps:
+
+- **Onboarding (`F2.onboarding`, `F2.languages`, `F2.nothing-implied`).**
+  - Run `bun packages/e2e/src/verify/verify.ts drive F2`.
+  - It clicks `.ob-next` on the welcome step, then `.ob-mode[data-usage="keyboard"]`, then `.ob-choose`, `.ob-add` and `.ob-addlang[data-language="uk"]`. At the thinking step it picks nothing, then finishes the look step.
+  - Observe: `settings.json` has the languages `uk` and `en`, and voice is not enabled. Zero models are picked.
+  - Evidence: `F2/1-welcome.png` … `F2/5-look.png`, `F2/settings-after-onboarding.json`.
+- **A key (`F2.key`).**
+  - The flow saves an extra server `https://models.invalid/v1` with `PUT /settings`, then reads `GET /settings`.
+  - Observe: its key `compat:remote` is `missing`.
+  - It then sends `POST /settings/key` with a runtime-built fake value.
+  - Observe: the state reads back `present`.
+  - Evidence: `F2/keys-before.json`, `F2/key-store-reply-states.json`.
+- **Model download (`F2.model-download`).** Manual. Use a release checklist item (Settings → Models, download the smallest model, wait for 100%, run a turn on it).
+
+## Gotchas
+
+- Never click the provider tiles in onboarding. They can reach real vendors or a local model server on the default port.
+- The scripted model on loopback needs no key, so the key path needs an https server. That server is never called, because it is not given any role.
+- Model downloads go to a hard-coded Hugging Face address. There is no switch to redirect them, and the owner decided not to add one, so this stays manual.
+- Picking a language starts a voice model download at once (`[voice-models] chosen in Settings, fetching if missing: holos-uk, …` in `F2/daemon.log`), even with voice off. Here it fails on purpose ("uv is not installed": the daemon's PATH has no `uv`), so nothing is fetched. A FAIL on `no real voice worker and no uv run under it` means that guard broke: stop and run `cleanup`.

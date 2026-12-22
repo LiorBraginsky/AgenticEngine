@@ -189,7 +189,10 @@ export class Engine {
       // Live runs inherit the parent's environment (uv, caches) minus anything that would change
       // who answers behind settings.json's back; L1 gets only PATH.
       ...(realHome !== undefined ? inheritedEnv() : {}),
-      PATH: process.env.PATH ?? "",
+      // L1 never reaches uv: choosing a voice model runs `uv run ... snapshot_download`, and the
+      // default voice worker is `uv run`, so with uv on PATH a plain `bun test` downloads from
+      // the network. Live runs keep the parent's PATH.
+      ...(realHome !== undefined ? { PATH: process.env.PATH ?? "" } : { PATH: pathWithoutUv(process.env.PATH ?? ""), UV_OFFLINE: "1", HF_HUB_OFFLINE: "1" }),
       // A throwaway HOME unless realHome: nothing the daemon does may touch the developer's files.
       HOME: home,
       AGENTIC_DATA_DIR: dataDir,
@@ -349,6 +352,11 @@ export class Engine {
     // Only the scratch dir: with realHome, `home` is the developer's own HOME.
     rmSync(this.scratch, { recursive: true, force: true });
   }
+}
+
+/** `path` without any folder that holds `uv` or `uvx`. */
+export function pathWithoutUv(path: string): string {
+  return path.split(":").filter((d) => d !== "" && !existsSync(join(d, "uv")) && !existsSync(join(d, "uvx"))).join(":");
 }
 
 /** The parent's environment without engine overrides (LLM_PROVIDER, AGENTIC_*, *_API_KEY). */

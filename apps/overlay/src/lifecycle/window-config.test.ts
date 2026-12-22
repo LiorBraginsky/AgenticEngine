@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-interface WindowConf { label: string; acceptFirstMouse?: boolean }
+interface WindowConf { label: string; acceptFirstMouse?: boolean; focusable?: boolean }
 const conf = JSON.parse(readFileSync(join(import.meta.dir, "../../src-tauri/tauri.conf.json"), "utf8")) as { app: { windows: WindowConf[] } };
 const byLabel = (label: string): WindowConf | undefined => conf.app.windows.find((w) => w.label === label);
 
@@ -14,5 +14,17 @@ test("cards, Settings and Memory keep the macOS default: the first click only br
   for (const label of ["widget", "settings", "memory"]) {
     expect(byLabel(label)).toBeDefined();
     expect(byLabel(label)?.acceptFirstMouse).toBeUndefined();
+  }
+});
+
+test("the corner orb can never take the keyboard: showing it would blur the palette, and the palette hides on blur", () => {
+  expect(byLabel("orb")).toBeDefined();
+  expect(byLabel("orb")?.focusable).toBe(false);
+});
+
+test("the palette and the widget can take the keyboard: both have fields to type in", () => {
+  for (const label of ["main", "widget"]) {
+    expect(byLabel(label)).toBeDefined();
+    expect(byLabel(label)?.focusable).not.toBe(false);
   }
 });

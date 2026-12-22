@@ -1,5 +1,5 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { fakeAnthropicFetch } from "../models/testing/fake-anthropic-fetch.js";
+import { fakeAnthropicFetch } from "../../../../test-setup/model-fakes/fake-anthropic-fetch.js";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";

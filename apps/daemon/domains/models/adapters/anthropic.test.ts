@@ -3,7 +3,7 @@ import { tracingChannel } from "node:diagnostics_channel";
 import { AI_SDK_TELEMETRY_TRACING_CHANNEL } from "ai";
 import { createAnthropicModelClient } from "./anthropic.js";
 import { complete } from "../complete.js";
-import { fakeAnthropicFetch, type FakeAnthropicResponse } from "../testing/fake-anthropic-fetch.js";
+import { fakeAnthropicFetch, type FakeAnthropicResponse } from "../../../../../test-setup/model-fakes/fake-anthropic-fetch.js";
 import type { ModelRequest } from "../types.js";
 
 function scripted(responses: FakeAnthropicResponse[]) {

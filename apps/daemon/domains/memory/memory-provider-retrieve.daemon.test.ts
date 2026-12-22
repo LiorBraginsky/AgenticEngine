@@ -6,7 +6,7 @@ import { MemoryStore } from "./store.js";
 import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { SmartDistillerProvider } from "./providers/smart-distiller-provider.js";
 import { REMEMBERED_LABEL } from "./memory-provider.js";
-import { fakeAnthropicOpts, type FakeAnthropicClient } from "../models/testing/fake-anthropic-fetch.js";
+import { fakeAnthropicOpts, type FakeAnthropicClient } from "../../../../test-setup/model-fakes/fake-anthropic-fetch.js";
 
 function freshStore() {
   const dir = mkdtempSync(join(tmpdir(), "2c02-retrieve-"));

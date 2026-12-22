@@ -3,7 +3,7 @@ import { createOpenAICompatModelClient, stallLimitsFor, type OpenAICompatClientO
 import { LOCAL_STALL } from "./stall-watch.js";
 import { complete } from "../complete.js";
 import { withCostRecording, type CostRecord } from "../cost.js";
-import { fakeOpenAIFetch, type FakeOpenAIReply } from "../testing/fake-openai-fetch.js";
+import { fakeOpenAIFetch, type FakeOpenAIReply } from "../../../../../test-setup/model-fakes/fake-openai-fetch.js";
 import { _resetMemo } from "../../secrets/index.js";
 import type { ModelRequest } from "../types.js";
 import type { EndpointConfig } from "../config.js";

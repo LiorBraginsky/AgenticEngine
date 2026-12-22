@@ -65,7 +65,7 @@ export const layout: Layout = {
   contracts: ["packages/contracts", "packages/protocol", "packages/voice-wire"],
   kernel: "packages/kernel",
   kernelDoor: "packages/kernel/src/index.ts",
-  adapters: ["apps/daemon/domains/models/adapters", "apps/daemon/domains/models/chatgpt-auth", "apps/daemon/domains/models/testing"],
+  adapters: ["apps/daemon/domains/models/adapters", "apps/daemon/domains/models/chatgpt-auth", "test-setup/model-fakes"],
   vendorListFolders: ["packages/e2e/src/arch"],
   sourceRoots: ["packages", "apps", "scripts", "test-setup"],
   scanRootFiles: true,

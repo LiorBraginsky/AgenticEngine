@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { DumbTailProvider, MemoryActionPort, MemoryStore, RuleBasedScanner, WriteGate } from "../domains/memory/index.js";
 import { createBrainProvider } from "../domains/providers/index.js";
 import { startDaemon } from "../src/index.js";
-import { fakeAnthropicFetch, type FakeAnthropicClient } from "../domains/models/testing/fake-anthropic-fetch.js";
+import { fakeAnthropicFetch, type FakeAnthropicClient } from "../../../test-setup/model-fakes/fake-anthropic-fetch.js";
 
 function assert(condition: boolean, label: string, detail?: string): void {
   if (!condition) {

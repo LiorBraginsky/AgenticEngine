@@ -9,7 +9,7 @@ import { MemoryActionPort } from "../memory/memory-action-port.js";
 import { TokenStore } from "@agentic/kernel";
 import { createOpenAICompatModelClient } from "./adapters/openai-compat.js";
 import type { EndpointConfig } from "./config.js";
-import { fakeOpenAIFetch, type FakeOpenAIReply } from "./testing/fake-openai-fetch.js";
+import { fakeOpenAIFetch, type FakeOpenAIReply } from "../../../../test-setup/model-fakes/fake-openai-fetch.js";
 import type { StallWatchOptions } from "./adapters/stall-watch.js";
 
 const ORIGIN = "tauri://localhost";

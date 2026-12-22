@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import { join, resolve } from "node:path";
 import { Engine, REPO_ROOT, closeBrowser, waitFor } from "./harness.js";
 import { micShim } from "./mic-shim.js";
-import { fakeOpenAIFetch } from "../../../apps/daemon/domains/models/testing/fake-openai-fetch.js";
+import { fakeOpenAIFetch } from "../../../test-setup/model-fakes/fake-openai-fetch.js";
 
 const T = 60_000;
 const FAKE_VOICE_WORKER = resolve(REPO_ROOT, "packages/voice-worker/voice_worker.py");

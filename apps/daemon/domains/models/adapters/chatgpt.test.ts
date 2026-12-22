@@ -10,7 +10,7 @@ import {
   type ChatGPTClientOptions,
 } from "./chatgpt.js";
 import { complete } from "../complete.js";
-import { fakeOpenAIResponsesFetch, type FakeResponsesReply } from "../testing/fake-openai-responses-fetch.js";
+import { fakeOpenAIResponsesFetch, type FakeResponsesReply } from "../../../../../test-setup/model-fakes/fake-openai-responses-fetch.js";
 import type { ModelEvent, ModelRequest } from "../types.js";
 
 const MODEL = "gpt-6.2-sol";

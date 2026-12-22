@@ -2,7 +2,7 @@ import { test, expect, describe, beforeEach } from "bun:test";
 import { createOpenAIModelClient, type OpenAIClientOptions } from "./openai.js";
 import { complete } from "../complete.js";
 import { estimateUsd } from "../cost.js";
-import { fakeOpenAIResponsesFetch, type FakeResponsesReply } from "../testing/fake-openai-responses-fetch.js";
+import { fakeOpenAIResponsesFetch, type FakeResponsesReply } from "../../../../../test-setup/model-fakes/fake-openai-responses-fetch.js";
 import { _resetMemo } from "../../secrets/index.js";
 import type { ModelRequest } from "../types.js";
 

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -165,13 +165,8 @@ test("the real daemon still exits non-zero when it cannot start (port taken), so
   }
 }, 30_000);
 
-test("a log that cannot be written (full disk) does not take the process down", async () => {
-  let full: number;
-  try {
-    full = openSync("/dev/full", "a");
-  } catch {
-    return;
-  }
+test.if(existsSync("/dev/full"))("a log that cannot be written (full disk) does not take the process down", async () => {
+  const full = openSync("/dev/full", "a");
   fds.push(full);
   const r = await runScript(`
     const { installLogGuard } = await import(${GUARD});

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { PLATFORM_KINDS, type Coverage, type Graph, type PlatformKind } from "./graph.js";
 import type { Layout } from "./layout.js";
 
-export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R8" | "R9" | "R10" | "R11" | "R12" | "R13" | "R14" | "R15" | "R16";
+export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R8" | "R9" | "R10" | "R11" | "R12" | "R13" | "R14" | "R15" | "R16" | "R17";
 
 export const RULE_NAMES: Record<RuleId, string> = {
   R1: "door",
@@ -21,6 +21,7 @@ export const RULE_NAMES: Record<RuleId, string> = {
   R14: "vendor names",
   R15: "schema mirror",
   R16: "manifest",
+  R17: "comments",
 };
 
 export const MAX_SOURCE_LINES = 600;
@@ -447,7 +448,7 @@ function staleLocation(rule: RuleId, key: string): string {
   return `"${key}" in ${rule}`;
 }
 
-export function baselineKeys(baseline: Baseline, rule: Exclude<RuleId, "R7" | "R16">): string[] {
+export function baselineKeys(baseline: Baseline, rule: Exclude<RuleId, "R7" | "R16" | "R17">): string[] {
   if (rule === "R4") return PLATFORM_KINDS.flatMap((kind) => baseline.R4[kind].map((file) => `${kind} ${file}`));
   if (rule === "R5") return Object.keys(baseline.R5);
   if (rule === "R6") return baseline.R6.outside;

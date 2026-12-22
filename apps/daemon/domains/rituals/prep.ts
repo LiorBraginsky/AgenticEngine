@@ -1,3 +1,4 @@
+import { background } from "@agentic/kernel";
 import { complete, type ModelClient } from "../models/index.js";
 import type { ProactivityPort } from "../proactivity/index.js";
 import type { Commitment, RitualStore } from "./store.js";
@@ -35,6 +36,10 @@ export class PrepWorker {
       this.running = undefined;
     });
     return this.running;
+  }
+
+  kickInBackground(): void {
+    background(this.kick(), "rituals prep");
   }
 
   stop(): Promise<void> {

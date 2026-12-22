@@ -4,10 +4,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TokenStore } from "@agentic/kernel";
-import type { ModelClient } from "../models/index.js";
-import { ConnectorManager } from "./manager.js";
-import { createMemoryConnectorSecrets, type ConnectorSecrets } from "./secrets.js";
-import { ConnectorStore } from "./store.js";
+import type { ModelClient } from "../domains/models/index.js";
+import { ConnectorManager, createMemoryConnectorSecrets, type ConnectorSecrets, ConnectorStore } from "../domains/connectors/index.js";
 
 type Profile = "dcr-public" | "dcr-secret" | "no-dcr";
 const ORIGIN = "tauri://localhost";
@@ -205,8 +203,8 @@ async function boot(): Promise<{ api: (path: string, init?: RequestInit & { json
       yield { type: "done", stopReason: "end", usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 } };
     },
   };
-  const { createBrainProvider } = await import("../providers/brain-provider.js");
-  const { startDaemon } = await import("../../src/index.js");
+  const { createBrainProvider } = await import("../domains/providers/index.js");
+  const { startDaemon } = await import("./index.js");
   const server = startDaemon(0, createBrainProvider({ modelClient: model, connectorToolPort: manager }), undefined, null, {
     connectors: { store, manager },
     openLink: () => {},

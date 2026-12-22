@@ -1,16 +1,12 @@
 import { test, expect } from "bun:test";
-import { fakeAnthropicFetch } from "../../../../test-setup/model-fakes/fake-anthropic-fetch.js";
+import { fakeAnthropicFetch } from "../../../test-setup/model-fakes/fake-anthropic-fetch.js";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { MemoryStore } from "./store.js";
-import { WriteGate } from "./write-gate.js";
-import { RuleBasedScanner } from "./scanner/memory-scanner.js";
-import { MemoryActionPort } from "./memory-action-port.js";
-import type { AgentProvider } from "../providers/provider.js";
+import { MemoryStore, WriteGate, RuleBasedScanner, MemoryActionPort } from "../domains/memory/index.js";
+import { type AgentProvider, MEMORY_SECTION_HEADING } from "../domains/providers/index.js";
 import { TokenStore } from "@agentic/kernel";
-import { MEMORY_SECTION_HEADING } from "../providers/system-prompt.js";
 
 const ORIGIN = "tauri://localhost";
 
@@ -102,14 +98,14 @@ test("FIX 2: fresh store, NO injected facts, first 'remember X' turn -> memoryAc
     { stop_reason: "end_turn", content: [{ type: "text", text: "Got it." }] },
   ]);
 
-  const { createBrainProvider } = await import("../providers/brain-provider.js");
+  const { createBrainProvider } = await import("../domains/providers/index.js");
   const fakeProvider: AgentProvider = createBrainProvider({
     apiKey: "sk-ant-fake",
     fetch: fakeAnthropicFetch(scriptedClient), maxRetries: 0,
     memoryActionPort: port,
   });
 
-  const { startDaemon } = await import("../../src/index.js");
+  const { startDaemon } = await import("./index.js");
   const server = startDaemon(0, fakeProvider);
   const p = server.port!;
   const token = new TokenStore(dataDir).token();
@@ -182,14 +178,14 @@ test("FIX 2: with-facts case -- fact 1 reaches the model's remembered section an
     },
   );
 
-  const { createBrainProvider } = await import("../providers/brain-provider.js");
+  const { createBrainProvider } = await import("../domains/providers/index.js");
   const fakeProvider: AgentProvider = createBrainProvider({
     apiKey: "sk-ant-fake",
     fetch: fakeAnthropicFetch(scriptedClient), maxRetries: 0,
     memoryActionPort: port,
   });
 
-  const { startDaemon } = await import("../../src/index.js");
+  const { startDaemon } = await import("./index.js");
   const server = startDaemon(0, fakeProvider);
   const p = server.port!;
   const token = new TokenStore(dataDir).token();
@@ -241,9 +237,9 @@ test("S1: capability, not provider id — a non-Anthropic brain gets the indexed
   const scanner = new RuleBasedScanner();
   const port = new MemoryActionPort(portStore, new WriteGate(portStore, scanner), scanner);
 
-  const { createLlmAgentProvider } = await import("../providers/llm-agent-provider.js");
-  type ModelClient = import("../models/index.js").ModelClient;
-  type ModelRequest = import("../models/index.js").ModelRequest;
+  const { createLlmAgentProvider } = await import("../domains/providers/index.js");
+  type ModelClient = import("../domains/models/index.js").ModelClient;
+  type ModelRequest = import("../domains/models/index.js").ModelRequest;
   const requests: ModelRequest[] = [];
   let call = 0;
   const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
@@ -263,7 +259,7 @@ test("S1: capability, not provider id — a non-Anthropic brain gets the indexed
   };
   const provider: AgentProvider = createLlmAgentProvider({ id: "some-other-brain", model, memoryActionPort: port });
 
-  const { startDaemon } = await import("../../src/index.js");
+  const { startDaemon } = await import("./index.js");
   const server = startDaemon(0, provider);
   const token = new TokenStore(dataDir).token();
   try {

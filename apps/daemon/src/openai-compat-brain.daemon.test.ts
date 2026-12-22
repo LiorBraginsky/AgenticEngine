@@ -2,15 +2,10 @@ import { test, expect, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { MemoryStore } from "../memory/store.js";
-import { WriteGate } from "../memory/write-gate.js";
-import { RuleBasedScanner } from "../memory/scanner/memory-scanner.js";
-import { MemoryActionPort } from "../memory/memory-action-port.js";
+import { MemoryStore, WriteGate, RuleBasedScanner, MemoryActionPort } from "../domains/memory/index.js";
 import { TokenStore } from "@agentic/kernel";
-import { createOpenAICompatModelClient } from "./adapters/openai-compat.js";
-import type { EndpointConfig } from "./config.js";
-import { fakeOpenAIFetch, type FakeOpenAIReply } from "../../../../test-setup/model-fakes/fake-openai-fetch.js";
-import type { StallWatchOptions } from "./adapters/stall-watch.js";
+import { createOpenAICompatModelClient, type EndpointConfig, type StallWatchOptions } from "../domains/models/index.js";
+import { fakeOpenAIFetch, type FakeOpenAIReply } from "../../../test-setup/model-fakes/fake-openai-fetch.js";
 
 const ORIGIN = "tauri://localhost";
 const OLLAMA: EndpointConfig = { name: "ollama", baseUrl: "http://127.0.0.1:11434/v1", loopback: true, profile: "ollama" };
@@ -56,9 +51,9 @@ async function withDaemon(
   const modelClient = createOpenAICompatModelClient({
     ref: { provider: "openai-compat", model: "qwen3:8b", endpoint: "ollama", local: true },
     endpoint: OLLAMA, secret: null, tools, fetch: fake.fetch, maxRetries: 0, ...(stall ? { stall } : {}) });
-  const { createBrainProvider } = await import("../providers/brain-provider.js");
+  const { createBrainProvider } = await import("../domains/providers/index.js");
   const provider = createBrainProvider({ modelClient, memoryActionPort });
-  const { startDaemon } = await import("../../src/index.js");
+  const { startDaemon } = await import("./index.js");
   const server = startDaemon(0, provider);
   try {
     await body({ port: server.port!, token: new TokenStore(dataDir).token(), store, requests: fake.requests });

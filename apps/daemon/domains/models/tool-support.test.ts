@@ -1,7 +1,7 @@
 import { test, expect, describe, beforeEach, afterAll } from "bun:test";
 import { _resetDetectedToolSupport, detectedToolSupport, roleTarget, type EndpointConfig } from "./config.js";
 import { askToolSupport, BrainToolDetector } from "./tool-support.js";
-import type { FetchFn } from "../settings/local-models.js";
+import type { FetchFn } from "@agentic/kernel";
 
 const OLLAMA: EndpointConfig = { name: "ollama", baseUrl: "http://127.0.0.1:11434/v1", loopback: true, profile: "ollama" };
 const ENV = {

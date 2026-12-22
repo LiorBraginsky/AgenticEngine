@@ -1,10 +1,11 @@
+import type { OutboxItem, ProactiveStatus } from "@agentic/contracts";
 import { background } from "@agentic/kernel";
 import { randomUUID } from "node:crypto";
 import type { EngineSettings, SaveResult } from "../settings/index.js";
 import { CHECK_LABELS, decide, evaluate, inQuietHours, unknownSignals, type Check, type CheckId, type PolicyInput } from "./policy.js";
 import type { SignalSource } from "./signals.js";
 import { ANNOUNCE_BUSY, speakableText, splitSentences } from "../voice/index.js";
-import { ProactiveOfferSchema, type Delivery, type ProactiveAction, type ProactiveOffer, type ProactivityPort, type TriggerKind } from "./types.js";
+import { ProactiveOfferSchema, type Delivery, type ProactiveOffer, type ProactivityPort } from "./types.js";
 
 export const CUE_DELAY_MS = 1500;
 export const PICKUP_TIMEOUT_MS = 30_000;
@@ -21,17 +22,7 @@ export function oneSentence(text: string): string {
 
 export type ItemState = "card" | "waiting_cue" | "speaking_soon" | "spoken";
 
-export interface OutboxItemView {
-  id: string;
-  seq: number;
-  createdAt: string;
-  text: string;
-  trigger: { kind: TriggerKind; label: string };
-  action?: ProactiveAction;
-  state: ItemState;
-  canSay: boolean;
-  why: string;
-}
+export type OutboxItemView = OutboxItem;
 
 interface Item extends OutboxItemView {
   muteKey: string;
@@ -65,10 +56,7 @@ export const CARD_EVENTS = ["shown", "withdrawn", "opened", "dismissed", "why", 
 export type CardEvent = (typeof CARD_EVENTS)[number];
 export type EventResult = { ok: true } | { ok: false; status: 404 | 409 | 500; error: string };
 
-export interface StatusView {
-  level: EngineSettings["proactivity"]["speakFirst"];
-  mutedUntil: string | null;
-  silenced: EngineSettings["proactivity"]["silenced"];
+export interface StatusView extends Omit<ProactiveStatus, "checks"> {
   checks: (Check & { label: string })[];
 }
 

@@ -1,3 +1,4 @@
+import type { CatalogEntryView as CatalogEntryReply } from "@agentic/contracts";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 import { hostExecPath, isDirectory, pathExists } from "@agentic/kernel";
@@ -313,19 +314,8 @@ export function findCatalogEntry(id: string): CatalogEntry | undefined {
   return CATALOG.find((e) => e.id === id);
 }
 
-export interface CatalogEntryView {
-  id: string;
-  name: string;
-  description: string;
+export interface CatalogEntryView extends Omit<CatalogEntryReply, "category"> {
   category: CatalogEntry["category"];
-  transport: { type: "http"; url: string } | { type: "stdio"; command: string; args: string[] };
-  params: Array<{ name: string; label: string; kind: "directory"; help?: string }>;
-  auth:
-    | { type: "none" }
-    | { type: "oauth" }
-    | { type: "api-key"; secrets: Array<{ name: string; label: string; optional: boolean; help_url?: string }> };
-  docs_url: string;
-  added_id: string | null;
 }
 
 export function catalogView(entry: CatalogEntry, addedId: string | null): CatalogEntryView {

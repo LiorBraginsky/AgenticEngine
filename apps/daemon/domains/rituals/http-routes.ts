@@ -1,7 +1,7 @@
 import { z } from "zod";
-import type { StartedRunView } from "@agentic/contracts";
+import type { RitualsView as RitualsReply, StartedRunView } from "@agentic/contracts";
 import type { Handler, HttpSurfaceBinding } from "@agentic/kernel";
-import { LIMITS, RUN_ACTIVE_MS, type Commitment, type Ritual, type RitualRun, type RitualStore } from "./store.js";
+import { LIMITS, RUN_ACTIVE_MS, type Commitment, type RitualStore } from "./store.js";
 import { parseDue } from "./tools.js";
 
 const MAX_BODY_BYTES = 16 * 1024;
@@ -61,11 +61,8 @@ const CommitmentBody = z.object({
   due: z.string().max(40).nullable().optional(),
 });
 
-export interface RitualsView {
-  rituals: Ritual[];
-  due: Array<RitualRun & { ritualName: string }>;
+export interface RitualsView extends Omit<RitualsReply, "commitments" | "started"> {
   commitments: Commitment[];
-  active: (RitualRun & { ritualName: string }) | null;
   started: StartedRunView[];
 }
 

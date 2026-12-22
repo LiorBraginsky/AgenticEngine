@@ -1,7 +1,7 @@
-import type { ConversationAction, ConversationReply } from "@agentic/contracts";
+import type { ConversationReply } from "@agentic/contracts";
 import type { LoadPage, PageResult } from "./feed.js";
 
-export interface Msg { id: string; role: string; content: string; created_at: number; actions?: ConversationAction[]; input?: "voice" | "text" }
+export type Msg = ConversationReply["messages"][number];
 
 export interface FakeConversation {
   readonly all: Msg[];

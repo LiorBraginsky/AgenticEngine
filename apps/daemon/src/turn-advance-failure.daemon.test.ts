@@ -4,7 +4,7 @@
  * socket carries the next turn. Before, the error escaped the socket's message handler and the
  * overlay got no end for the turn.
  */
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,7 +25,7 @@ const provider: AgentProvider = {
     if (inbound.text === "boom") throw new Error("provider blew up");
     if (inbound.text === "late boom") {
       hooks?.emitEarly?.({ type: "session_ack", session_id, client_session_id: inbound.client_session_id });
-      throw new Error("provider blew up after its ack");
+      throw Object.assign(new Error("provider blew up after its ack"), { turn: inbound });
     }
     return {
       ok: true,
@@ -99,4 +99,21 @@ test("a provider that throws ends its turn with an error, before or after its ac
   } finally {
     ws.close();
   }
+}, 15_000);
+
+test("the log names the failure of a throwing provider and holds nothing the user said", async () => {
+  const logged: string[] = [];
+  const spies = (["log", "info", "debug", "warn", "error"] as const).map((m) =>
+    spyOn(console, m).mockImplementation((...args: unknown[]) => void logged.push(Bun.inspect(args, { depth: 6 }))),
+  );
+  const ws = await openSocket();
+  try {
+    for (const text of ["boom", "late boom"]) expect((await turn(ws, text, 3000)).at(-1)?.reason).toBe("error");
+  } finally {
+    ws.close();
+    for (const s of spies) s.mockRestore();
+  }
+  const log = logged.join("\n");
+  expect(log).toContain("provider blew up after its ack");
+  expect(log).not.toContain("boom");
 }, 15_000);

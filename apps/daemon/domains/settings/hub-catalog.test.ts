@@ -87,6 +87,18 @@ test("a pick refuses an unknown publisher without asking the Hub, and says when 
   expect(await pickHubFile(h.fetchFn, `${pub}/missing`, "")).toEqual({ ok: false, reason: "unreachable" });
 });
 
+test("a file without a lowercase 64-digit SHA-256 or without a plain name is refused even when nothing better is there", async () => {
+  const repo = `${pub}/only-one-GGUF`;
+  const pickOnly = (path: string, oid: unknown) => pickHubFile(hub([], { [repo]: [{ type: "file", path, lfs: { oid, size: 5e9 } }] }).fetchFn, repo, "");
+  expect(await pickOnly("m-Q4_K_M.gguf", SHA)).toMatchObject({ ok: true });
+  for (const oid of [undefined, "", "nope", SHA.slice(1), `${SHA}0`, SHA.toUpperCase()]) {
+    expect([oid, await pickOnly("m-Q4_K_M.gguf", oid)]).toEqual([oid, { ok: false, reason: "no_file" }]);
+  }
+  for (const path of ["../m-Q4_K_M.gguf", "sub/m-Q4_K_M.gguf", "/m-Q4_K_M.gguf", ".m-Q4_K_M.gguf", "sub\\m-Q4_K_M.gguf"]) {
+    expect([path, await pickOnly(path, SHA)]).toEqual([path, { ok: false, reason: "no_file" }]);
+  }
+});
+
 // ── through the routes and the library ──
 
 let dir = "";

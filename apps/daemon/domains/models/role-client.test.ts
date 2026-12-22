@@ -108,3 +108,20 @@ test("a ChatGPT role without a sign-in names the sign-in command", () => {
   const cred = roleCredential("brain", CHATGPT_ENV, { keychainGet: () => ({ ok: false, reason: "missing" }) });
   expect(cred).toEqual({ ok: false, fixHint: expect.stringContaining("chatgpt-sign-in") });
 });
+
+test("the key a role resolves never reaches the console, from the credential check or from a call", async () => {
+  const key = ["role", "key", "x".repeat(24)].join("-");
+  const resolverOpts = { keychainGet: () => ({ ok: true, value: key }) as const };
+  const logged: string[] = [];
+  const spies = (["log", "info", "debug", "warn", "error", "trace"] as const).map((m) =>
+    spyOn(console, m).mockImplementation((...args: unknown[]) => void logged.push(Bun.inspect(args))),
+  );
+  try {
+    expect(roleCredential("brain", GOOGLE_ENV, resolverOpts)).toEqual({ ok: true, apiKey: key });
+    const c = createRoleBaseClient("brain", { env: GOOGLE_ENV, resolverOpts, fetch: fakeGoogleFetch([{ text: "hi" }]).fetch, maxRetries: 0 });
+    expect((await complete(c, { system: "s", messages: [{ role: "user", content: "hi" }], maxTokens: 64 })).ok).toBe(true);
+  } finally {
+    for (const s of spies) s.mockRestore();
+  }
+  expect(logged.join("\n")).not.toContain(key);
+});

@@ -130,3 +130,29 @@ test("settlePending waits for tracked work, including work added while it waits"
   expect(order).toEqual(["failed", "first", "settled"]);
   expect(pending.size).toBe(0);
 });
+
+test("settlePending also waits for work that a finishing piece of work started", async () => {
+  const pending = new Set<Promise<unknown>>();
+  const order: string[] = [];
+  const soon = () => new Promise<void>((r) => setTimeout(r, 0));
+  const distill = () => soon().then(() => void order.push("distill"));
+  void trackPending(pending, soon().then(soon).then(() => {
+    order.push("persist");
+    void trackPending(pending, distill());
+  }));
+  await settlePending(pending);
+  order.push("settled");
+  expect(order).toEqual(["persist", "distill", "settled"]);
+});
+
+test("settlePending waits for a close handler that was scheduled but had not registered its work yet", async () => {
+  const pending = new Set<Promise<unknown>>();
+  const order: string[] = [];
+  setTimeout(() => {
+    const dismiss = new Promise<void>((r) => setTimeout(r, 0)).then(() => void order.push("dismiss"));
+    void trackPending(pending, dismiss);
+  }, 0);
+  await settlePending(pending);
+  order.push("settled");
+  expect(order).toEqual(["dismiss", "settled"]);
+});

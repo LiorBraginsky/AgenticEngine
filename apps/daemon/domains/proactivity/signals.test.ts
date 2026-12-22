@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { SIGNAL_IDS } from "./policy.js";
 import { IOREG_ARGV, MacSignalSource, parseIoregLock } from "./signals.js";
 
 const UNLOCKED = `<?xml version="1.0"?><plist><dict><key>IOConsoleUsers</key><array><dict>
@@ -24,6 +25,9 @@ test("MacSignalSource runs ioreg as an argument array; a failed run is unknown; 
   expect(s.locked).toBe("blocked");
   expect(s.focus).toBe("unknown");
   expect(s.mic_in_use).toBe("unknown");
+  const undetected = SIGNAL_IDS.filter((id) => id !== "locked");
+  expect(undetected).toEqual(expect.arrayContaining(["camera_in_use", "screen_shared", "meeting"]));
+  expect(undetected.map((id) => [id, s[id]])).toEqual(undetected.map((id) => [id, "unknown"]));
   const failed = await new MacSignalSource(async () => undefined).read();
   expect(failed.locked).toBe("unknown");
 });

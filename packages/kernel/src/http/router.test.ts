@@ -9,9 +9,11 @@ import {
   Upgrade,
   type Bindings,
   type Fallback,
+  type HandleOptions,
   type Handler,
   type HttpBinding,
   type HttpSurfaceBinding,
+  type SurfaceHandleOptions,
   type TokenVerifier,
 } from "./router.js";
 
@@ -139,6 +141,13 @@ describe("HTTP surfaces", () => {
     }
     const unguarded = await createSurfaceRouter("memory", httpBinding("memory"), verifier).handle(request("/memory/threads", { host: "evil.example" }), { hostPort: CALLER_GUARDED_HOST });
     expect(unguarded.status).toBe(200);
+  });
+
+  test("a caller cannot leave the host port out by accident: the types demand it on both routers", () => {
+    type MayBeLeftOut<O> = Record<never, never> extends Pick<O, "hostPort" & keyof O> ? true : undefined extends O["hostPort" & keyof O] ? true : false;
+    const wholeRouter: MayBeLeftOut<HandleOptions> = false;
+    const oneSurface: MayBeLeftOut<SurfaceHandleOptions> = false;
+    expect([wholeRouter, oneSurface]).toEqual([false, false]);
   });
 
   test("a foreign Origin is refused with the surface's own body; no Origin at all passes", async () => {

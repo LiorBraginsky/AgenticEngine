@@ -105,3 +105,23 @@ test("MALFORMED tool_result: daemon does not crash, session not ended", async ()
   expect(end[0].reason).toBe("completed");
   ws.close();
 });
+
+test("a frame that is not JSON is ignored: the same socket then runs a whole turn", async () => {
+  const ws = await open();
+  try {
+    for (const bad of ["", "{", "not json", new Uint8Array([0xff, 0x00])]) ws.send(bad);
+    const first = await nextN(ws, 2, () => ws.send(JSON.stringify({ type: "session_start", trigger: "user", client_session_id: "after-garbage" })));
+    expect(first[0]).toMatchObject({ type: "session_ack", client_session_id: "after-garbage" });
+    expect(first[1].type).toBe("tool_call");
+    const picked = first[1].payload.args.picker.palette[0];
+    const end = await nextN(ws, 1, () =>
+      ws.send(JSON.stringify({
+        type: "tool_result", session_id: first[0].session_id, call_id: first[1].call_id,
+        payload: { tool: "show_color_picker", result: { picked } },
+      })),
+    );
+    expect(end[0]).toMatchObject({ type: "session_end", reason: "completed" });
+  } finally {
+    ws.close();
+  }
+});

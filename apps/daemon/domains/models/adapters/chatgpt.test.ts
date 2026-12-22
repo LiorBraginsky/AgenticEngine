@@ -167,6 +167,17 @@ describe("errors", () => {
     if (!res.ok) expect(res).toMatchObject({ kind: "auth", detail: expect.stringContaining("chatgpt-sign-in") });
   });
 
+  test.each([
+    [401, "Unauthorized", "auth"],
+    [403, "<html><body>Forbidden</body></html>", "auth"],
+    [429, "Too many requests", "rate_limit"],
+    [502, "<html><body>Bad gateway</body></html>", "unavailable"],
+  ] as const)("HTTP %p with a body that is not JSON → the status decides, no throw", async (status, body, kind) => {
+    const plain = (() => Promise.resolve(new Response(body, { status, headers: { "content-type": "text/html" } }))) as unknown as typeof globalThis.fetch;
+    const { c } = client([], { fetch: plain });
+    expect(await complete(c, REQ)).toMatchObject({ ok: false, kind });
+  });
+
   test("403 not eligible → auth, says the plan route is not available", async () => {
     const { c } = client([{ status: 403, body: { error: { code: "subscription_sharing_user_not_eligible", message: "x" } } }]);
     const res = await complete(c, REQ);

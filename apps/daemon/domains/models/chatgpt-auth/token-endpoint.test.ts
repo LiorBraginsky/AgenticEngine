@@ -1,4 +1,4 @@
-import { test, expect, describe } from "bun:test";
+import { test, expect, describe, spyOn } from "bun:test";
 import { postTokenGrant, refreshGrant, TOKEN_URL, PLAN_RESOURCE } from "./token-endpoint.js";
 
 function fake(status: number, body: unknown) {
@@ -39,6 +39,30 @@ describe("token endpoint", () => {
   test("network failure → transient", async () => {
     const f = (() => Promise.reject(new TypeError("fetch failed"))) as unknown as typeof globalThis.fetch;
     expect(await postTokenGrant(refreshGrant("c", "r"), { fetch: f })).toMatchObject({ ok: false, signInAgain: false });
+  });
+
+  test("nothing the server sends reaches the console, whatever the status or the body", async () => {
+    const serverText = ["server", "text", "for", "nobody"].join("-");
+    const logged: string[] = [];
+    const spies = (["log", "info", "debug", "warn", "error", "trace"] as const).map((m) =>
+      spyOn(console, m).mockImplementation((...args: unknown[]) => void logged.push(Bun.inspect(args))),
+    );
+    try {
+      for (const [status, body] of [
+        [200, { access_token: serverText, refresh_token: serverText, expires_in: 3600 }],
+        [200, { access_token: "", note: serverText }],
+        [400, { error: "invalid_grant", error_description: serverText }],
+        [401, { error: { code: serverText, message: serverText } }],
+        [503, { detail: serverText }],
+      ] as const) {
+        await postTokenGrant(refreshGrant("c", "r"), { fetch: fake(status, body).f });
+      }
+      const page = (async () => new Response(`<html>${serverText}</html>`, { status: 502 })) as unknown as typeof fetch;
+      await postTokenGrant(refreshGrant("c", "r"), { fetch: page });
+    } finally {
+      for (const s of spies) s.mockRestore();
+    }
+    expect(logged.join("\n")).not.toContain(serverText);
   });
 
   test("200 with a body that is not a token response → transient error, nothing stored", async () => {

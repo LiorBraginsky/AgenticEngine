@@ -59,14 +59,21 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  output.restore();
   await server.stop(true);
+  const logged = output.text();
+  output.restore();
   rmSync(dataDir, { recursive: true, force: true });
   for (const k of ENV_KEYS) {
     if (savedEnv[k] === undefined) delete process.env[k];
     else process.env[k] = savedEnv[k];
   }
+  expectNoWordsIn(logged);
 });
+
+function expectNoWordsIn(logged: string): void {
+  expect(logged).toContain("[claude-code] started");
+  expect(logged).not.toMatch(/fake transcript|git push|space push|say yes or no|not pushed|thinking|you said/i);
+}
 
 async function until<T>(get: () => T | undefined, what: string, timeoutMs = 8000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
@@ -138,9 +145,7 @@ test("no channel: headless claude asks permission → Engine asks aloud → spok
   expect(rec.argv).toContain("mcp__engine_approve__approve");
   expect(rec.argv).not.toContain("--permission-prompts");
 
-  const logged = output.text();
-  expect(logged).toContain("[claude-code] started");
-  for (const words of ["fake transcript", "Not pushed", "You said"]) expect(logged).not.toContain(words);
+  expectNoWordsIn(output.text());
 
   await new Promise<void>((res) => {
     ws.addEventListener("close", () => res());

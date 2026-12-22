@@ -169,6 +169,29 @@ test("channel: the log holds lifecycle lines only, never what the user said or C
   }
 });
 
+test("channel: a speak that times out, has bad arguments or was not heard is not logged", async () => {
+  const output = captureOutput();
+  try {
+    const { ch, sockets, logs, speak, result } = makeChannel(20);
+    const s = sockets[0]!;
+    s.emit("open");
+    expect(result(speak({ marker: true }))?.isError).toBe(true);
+    expect(result(speak("marker".repeat(MAX_BRIDGE_TEXT)))?.isError).toBe(true);
+    ch.handleLine(JSON.stringify({ jsonrpc: "2.0", id: 99, method: "tools/call", params: { name: "marker", arguments: { text: "marker" } } }));
+    ch.handleLine("{marker");
+    speak("marker-refused");
+    s.emit("message", JSON.stringify({ type: "speak_result", id: "1", spoken: false, reason: "marker" }));
+    const late = speak("marker-late");
+    const deadline = Date.now() + 2000;
+    while (!result(late) && Date.now() < deadline) await new Promise<void>((r) => setImmediate(r));
+    expect(result(late)?.content[0]!.text).toContain("did not answer");
+    expect(logs).toEqual(["[engine-voice] connected to Engine"]);
+    expect(output.text()).not.toContain("marker");
+  } finally {
+    output.restore();
+  }
+});
+
 test("channel: a speak the daemon never answers times out as not heard", async () => {
   const { sockets, speak, result } = makeChannel(20);
   sockets[0]!.emit("open");
@@ -191,6 +214,44 @@ test("channel: replaced by another session's channel → does not reconnect (no 
   expect(sockets.length).toBe(1);
   channels[0]!.handleLine(JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "rm", arguments: {} } }));
   expect(lines.find((l) => l.id === 9)?.error).toEqual({ code: -32602, message: "unknown tool" });
+});
+
+test("bridge: neither the user's turn nor Claude's speech is logged, also when speech or sending fails", () => {
+  const output = captureOutput();
+  try {
+    const bridge = new ClaudeCodeBridge();
+    const a = new FakeServerSocket();
+    bridge.open(a);
+    expect(bridge.forward("marker-utterance")).toBe(true);
+    const speak = (text: unknown) => bridge.message(a, JSON.stringify({ type: "speak", id: "1", text }));
+    const sinks: Parameters<ClaudeCodeBridge["setSink"]>[0][] = [
+      () => ({ spoken: true }),
+      () => ({ spoken: false, reason: "voice off" }),
+      () => {
+        throw new Error("tts down");
+      },
+    ];
+    for (const sink of sinks) {
+      bridge.setSink(sink);
+      speak("marker-speech");
+    }
+    speak({ marker: true });
+    bridge.message(a, "{marker");
+    expect(a.sent.slice(1)).toEqual([
+      { type: "speak_result", id: "1", spoken: true },
+      { type: "speak_result", id: "1", spoken: false, reason: "voice off" },
+      { type: "speak_result", id: "1", spoken: false, reason: "speech failed" },
+    ]);
+    a.send = () => {
+      throw new Error("closed");
+    };
+    expect(bridge.forward("marker-lost")).toBe(false);
+    const logged = output.text();
+    expect(logged).toContain("[bridge] speak failed: tts down");
+    expect(logged).not.toContain("marker");
+  } finally {
+    output.restore();
+  }
 });
 
 test("bridge: a turn longer than the wire allows is cut, not dropped", () => {

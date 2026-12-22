@@ -44,28 +44,36 @@ test("every entry with no required input builds a body the normal add schema acc
   }
 });
 
-const REVIEWED_SOURCES: Record<string, string> = {
-  github: "https://api.githubcopilot.com/mcp/",
-  notion: "https://mcp.notion.com/mcp",
-  linear: "https://mcp.linear.app/mcp",
-  atlassian: "https://mcp.atlassian.com/v2/mcp",
-  sentry: "https://mcp.sentry.dev/mcp",
-  stripe: "https://mcp.stripe.com",
-  "hugging-face": "https://huggingface.co/mcp",
-  "cloudflare-docs": "https://docs.mcp.cloudflare.com/mcp",
-  filesystem: "npx -y @modelcontextprotocol/server-filesystem {{FOLDER}}",
-  "knowledge-graph": "npx -y @modelcontextprotocol/server-memory",
-  "sequential-thinking": "npx -y @modelcontextprotocol/server-sequential-thinking",
-  fetch: "uvx mcp-server-fetch",
-  time: "uvx mcp-server-time",
-  git: "uvx mcp-server-git --repository {{REPOSITORY}}",
-  "brave-search": "npx -y @brave/brave-search-mcp-server --transport stdio",
-  "engine-examples": `${process.execPath} ${ENGINE_EXAMPLES_SERVER_PATH}`,
+const http = (url: string) => ({ type: "http" as const, url });
+const stdio = (command: string, ...args: string[]) => ({ type: "stdio" as const, command, args });
+const REVIEWED_TRANSPORTS: Record<string, CatalogEntry["transport"]> = {
+  github: http("https://api.githubcopilot.com/mcp/"),
+  notion: http("https://mcp.notion.com/mcp"),
+  linear: http("https://mcp.linear.app/mcp"),
+  atlassian: http("https://mcp.atlassian.com/v2/mcp"),
+  sentry: http("https://mcp.sentry.dev/mcp"),
+  stripe: http("https://mcp.stripe.com"),
+  "hugging-face": http("https://huggingface.co/mcp"),
+  "cloudflare-docs": http("https://docs.mcp.cloudflare.com/mcp"),
+  filesystem: stdio("npx", "-y", "@modelcontextprotocol/server-filesystem", "{{FOLDER}}"),
+  "knowledge-graph": stdio("npx", "-y", "@modelcontextprotocol/server-memory"),
+  "sequential-thinking": stdio("npx", "-y", "@modelcontextprotocol/server-sequential-thinking"),
+  fetch: stdio("uvx", "mcp-server-fetch"),
+  time: stdio("uvx", "mcp-server-time"),
+  git: stdio("uvx", "mcp-server-git", "--repository", "{{REPOSITORY}}"),
+  "brave-search": stdio("npx", "-y", "@brave/brave-search-mcp-server", "--transport", "stdio"),
+  "engine-examples": { ...stdio(process.execPath, ENGINE_EXAMPLES_SERVER_PATH), display: { command: "bun (built in)", args: ["engine-examples"] } },
+};
+const REVIEWED_SECRET_TARGETS = {
+  github: [{ type: "header", header: "Authorization", prefix: "Bearer " }],
+  "hugging-face": [{ type: "header", header: "Authorization", prefix: "Bearer " }],
+  "brave-search": [{ type: "env", env: "BRAVE_API_KEY" }],
 };
 
-test("only sources reviewed as an official vendor or modelcontextprotocol server are in the catalog", () => {
-  const sources = CATALOG.map(({ id, transport: t }) => [id, t.type === "http" ? t.url : [t.command, ...t.args].join(" ")]);
-  expect(Object.fromEntries(sources)).toEqual(REVIEWED_SOURCES);
+test("only sources reviewed as an official vendor or modelcontextprotocol server are in the catalog, with nothing else that changes what runs", () => {
+  expect(Object.fromEntries(CATALOG.map((e) => [e.id, e.transport]))).toEqual(REVIEWED_TRANSPORTS);
+  const targets = CATALOG.flatMap((e) => (e.auth.type === "api-key" ? [[e.id, e.auth.secrets.map((s) => s.target)]] : []));
+  expect(Object.fromEntries(targets)).toEqual(REVIEWED_SECRET_TARGETS);
 });
 
 test("oauth entries are https remote servers; local entries never use a shell", () => {

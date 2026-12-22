@@ -77,3 +77,17 @@ describe("a test cannot pass without checking anything", () => {
     expect(await exits(early, PRODUCT_FILE)).toEqual([]);
   });
 });
+
+describe("tests start the daemon in one environment", () => {
+  const launches = (code: string, file = "packages/e2e/src/sample.ts"): Promise<number[]> => found("engine-daemon/one-env", code, file);
+  const ENTRY = 'const ENTRY = join(REPO_ROOT, "apps/daemon/src/index.ts");\n';
+
+  test("an environment of its own, or none, is reported", async () => {
+    expect(await launches(`${ENTRY}Bun.spawn(["bun", ENTRY], { env: { ...process.env } });\nBun.spawn(["bun", ENTRY]);\nstartProcess(["bun", ENTRY], { env });\nBun.spawn({ cmd: ["bun", ENTRY], env: {} });\n`)).toEqual([2, 3, 4, 5]);
+    expect(await launches('const ENTRY = join(import.meta.dir, "index.ts");\nBun.spawn(["bun", ENTRY], { env: {} });\n', "apps/daemon/src/sample.test.ts")).toEqual([2]);
+  });
+
+  test("daemonEnv, a build of the daemon and other programs are not", async () => {
+    expect(await launches(`${ENTRY}const env = daemonEnv(place, { A: "1" });\nBun.spawn(["bun", ENTRY], { env });\nBun.spawn(["bun", ENTRY], { env: daemonEnv(place) });\nBun.spawnSync(["bun", "build", ENTRY]);\nBun.spawn(["bun", "other/index.ts"]);\n`)).toEqual([]);
+  });
+});

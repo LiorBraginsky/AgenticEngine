@@ -1,6 +1,6 @@
 import { test, expect, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
-import { appendFileSync, closeSync, existsSync, fstatSync, futimesSync, mkdtempSync, openSync, readFileSync, readSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, futimesSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MemoryStore } from "./store.js";
 import { WriteGate, REDACTION_MARKER } from "./write-gate.js";
@@ -1076,4 +1076,32 @@ test("forgetMessage: only the unreadable mirror line that holds the forgotten me
   new WriteGate(store, new RuleBasedScanner()); // the repair at daemon start
   expect(readFileSync(mirrorPath).equals(after)).toBe(true);
   store.close();
+});
+
+test("a turn the database rolls back leaves none of its words in the mirror", () => {
+  const { store, gate, dir, t } = threeTurns();
+  const mirrorPath = join(dir, "threads", `${t}.jsonl`);
+  const before = readFileSync(mirrorPath, "utf8");
+  store.rawDb().exec("CREATE TEMP TRIGGER full_disk BEFORE UPDATE ON threads BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END");
+  expect(() => gate.appendTurn(t, [{ role: "user", content: "words of a lost turn" }, { role: "assistant", content: "ok" }], "s4", CTX)).toThrow("disk is full");
+  store.rawDb().exec("DROP TRIGGER full_disk");
+  expect(readFileSync(mirrorPath, "utf8")).toBe(before);
+  store.close();
+});
+
+test("a mirror that cannot be written does not lose the turn, and the log names the error only", () => {
+  const { store, gate, dir, t } = threeTurns();
+  const mirrorPath = join(dir, "threads", `${t}.jsonl`);
+  rmSync(mirrorPath);
+  mkdirSync(mirrorPath);
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const [id] = gate.appendTurn(t, [{ role: "user", content: "kept in the database" }], "s4", CTX);
+    expect(store.readThreadTail(t, 1)).toEqual([{ role: "user", content: "kept in the database" }]);
+    expect(store.pendingMessageEmbeddings("m", 100).map((p) => p.id)).toContain(id!);
+    expect(logged.mock.calls).toEqual([[`[memory] mirror write failed for thread ${t}: EISDIR`]]);
+  } finally {
+    logged.mockRestore();
+    store.close();
+  }
 });

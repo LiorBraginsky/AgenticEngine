@@ -1,5 +1,3 @@
-/* Memory window (memory.html): a home list of sections, History (the one conversation) and
-   Facts. Colours only from --ds-* tokens, so light and dark both follow the Appearance setting. */
 @import "../ui/ds.css";
 @import "../conversation/feed.css";
 @import "./memory-view.css";

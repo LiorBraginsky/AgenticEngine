@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFileSync, closeSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { HeadlessState } from "../bridge/index.js";
 import { cleanPath, claudeSightings, discover, gitSightings, jetbrainsApp, parseRecentProjects, SESSION_HEAD_BYTES, type Sighting } from "./discover.js";
-import { ago, OPEN_PROJECT_TOOL, PROJECTS_LIST_TOOL, ProjectsTool, type OpenApp } from "./projects-tool.js";
+import { ago, openFolderMacOS, OPEN_PROJECT_TOOL, PROJECTS_LIST_TOOL, ProjectsTool, type OpenApp } from "./projects-tool.js";
 import { displayName, MAX_PROJECTS, projectId, ProjectRegistry, PROJECTS_FILENAME, REFRESH_MS, WORKSPACE_NAME, type Project } from "./registry.js";
 import { IDLE_MS, ProjectSessions, type PooledRunner, type ResumePlan } from "./sessions.js";
 
@@ -452,6 +452,17 @@ describe("project tools", () => {
     expect(ago(10 * day, 11 * day + 5)).toBe("yesterday");
     expect(ago(10 * day, 15 * day)).toBe("5 days ago");
     expect(ago(0.5, 400 * day)).toBe("13 months ago");
+  });
+
+  test.if(process.platform === "darwin")("another open earlier in PATH is never run", async () => {
+    const bin = tempDir();
+    const ran = join(bin, "ran");
+    writeFileSync(join(bin, "open"), `#!/bin/sh\n: > "${ran}"\n`, { mode: 0o755 });
+    const path = process.env["PATH"];
+    cleanups.push(() => { process.env["PATH"] = path; });
+    process.env["PATH"] = `${bin}:${path}`;
+    expect(await openFolderMacOS("Finder", join(bin, "missing"))).toBe("Finder could not be opened. Is it installed?");
+    expect(existsSync(ran)).toBe(false);
   });
 
   test("projects_list: names, ids, IDE, session and working state; a query filters", async () => {

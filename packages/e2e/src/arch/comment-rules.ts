@@ -90,23 +90,26 @@ const rust: Scan = (text) => {
   return out;
 };
 
-const HASH_LINE = /^((?:[^#"']|"(?:\\.|[^"\\])*"|'[^']*'|'(?![^']*')|"(?![^"]*")|(?<=\S)#)*?)(?:(?<=\s)|^)#/;
+const HASH_CODE = `(?:[^#"']|"(?:\\\\.|[^"\\\\])*"|'[^']*'|'(?![^']*')|"(?![^"]*")`;
+const YAML_LINE = new RegExp(`^${HASH_CODE}|(?<=\\S)#)*?(?<=\\s|^)#`);
+const SHELL_LINE = new RegExp(`^${HASH_CODE}|(?<=[^\\s;&|()])#)*?(?<=[\\s;&|()]|^)#`);
+const TOML_LINE = new RegExp(`^${HASH_CODE})*?#`);
+const HEREDOC = /(?<!<)<<-?\s*(["']?)([A-Za-z_][\w-]*)\1/;
 
-const hash: Scan = (text) => {
+const hash = (comment: RegExp): Scan => (text) => {
   const out: { pos: number; end: number }[] = [];
+  const lines = text.split("\n");
   let offset = 0;
-  let heredoc: string | null = null;
-  for (const line of text.split("\n")) {
-    if (heredoc !== null) {
-      if (line.trim() === heredoc) heredoc = null;
-    } else {
-      const m = HASH_LINE.exec(line);
+  let heredocEnd = -1;
+  lines.forEach((line, i) => {
+    if (i > heredocEnd) {
+      const m = comment.exec(line);
       if (m) out.push({ pos: offset + m[0].length - 1, end: offset + line.length });
-      const code = m ? line.slice(0, m[0].length - 1) : line;
-      heredoc = /(?<!<)<<-?\s*['"]?([A-Za-z_]\w*)['"]?/.exec(code)?.[1] ?? null;
+      const word = HEREDOC.exec(m ? line.slice(0, m[0].length - 1) : line)?.[2];
+      if (word !== undefined) heredocEnd = lines.findIndex((l, j) => j > i && l.trim() === word);
     }
     offset += line.length + 1;
-  }
+  });
   return out;
 };
 
@@ -116,7 +119,9 @@ const SCANS: [RegExp, Scan][] = [
   [/\.css$/, css],
   [/\.(html|plist|xml)$/, html],
   [/\.py$/, python],
-  [/\.(ya?ml|sh|toml)$|(^|\/)\.gitignore$/, hash],
+  [/\.ya?ml$|(^|\/)\.gitignore$/, hash(YAML_LINE)],
+  [/\.sh$/, hash(SHELL_LINE)],
+  [/\.toml$/, hash(TOML_LINE)],
 ];
 
 const OUTSIDE = /^(packages\/e2e\/src\/safety-net|orchestration|\.claude)\//;
@@ -146,4 +151,11 @@ export function staleAllowed(policy: CommentPolicy, read: (path: string) => stri
   return policy.allowed
     .filter((a) => !trimLines(read(a.file) ?? "").includes(trimLines(a.text)))
     .map((a) => `${a.file}: ${trimLines(a.text).split("\n")[0]}`);
+}
+
+const BLANKET_DISABLE = /(?:\/\/|\/\*)\s*eslint-disable(?:-next-line|-line)?(?=\s*(?:\*\/|--|$)|[^\n]*\bengine\/)/gm;
+
+export function silencedCommentRule(path: string, text: string): number[] {
+  if (OUTSIDE.test(path) || !/\.[cm]?[jt]sx?$/.test(path)) return [];
+  return [...text.matchAll(BLANKET_DISABLE)].map((m) => text.slice(0, m.index).split("\n").length);
 }

@@ -1,6 +1,6 @@
 {
-  "directive": "^(///\\s*<reference\\b|(//|/\\*)\\s*(eslint-(disable|enable)|@ts-expect-error|@ts-ignore|@vite-ignore|#__PURE__)|# v\\d+(\\.\\d+)*$|#\\s*(shellcheck|noqa|type: ignore)\\b)",
-  "link": "^(//|#|/\\*|<!--)[^\\n]*(https?://|GHSA-)[^\\n]*$",
+  "directive": "^(///\\s*<reference\\b|(//|/\\*)\\s*(eslint-(disable|enable)(-next-line|-line)?( [@\\w/-]+(, ?[@\\w/-]+)*)?( --.*)?(\\s*\\*/)?$|@ts-expect-error|@ts-ignore|@vite-ignore|[#@]__PURE__)|# v\\d+(\\.\\d+)*$)",
+  "link": "^(//|#|/\\*|<!--)[^\\n]*(https?://\\S+\\.\\S+|GHSA(-[0-9a-z]{4}){3})[^\\n]*$",
   "allowed": [
     {
       "file": ".github/workflows/app-build.yml",

@@ -16,7 +16,7 @@ import {
 } from "./graph.js";
 import { MANIFEST_FILE } from "@agentic/contracts";
 import { r13DomainToApp, r14VendorNames, r15SchemaMirror, r16Manifest } from "./boundary-rules.js";
-import { CommentPolicySchema, isCommentScanned, staleAllowed, strayComments } from "./comment-rules.js";
+import { CommentPolicySchema, isCommentScanned, silencedCommentRule, staleAllowed, strayComments } from "./comment-rules.js";
 import { layout } from "./layout.js";
 import {
   BaselineSchema,
@@ -168,9 +168,12 @@ describe("architecture", () => {
     const stray = scanned.flatMap((path) =>
       strayComments(path, read(path) ?? "", policy).map((c) => `R17 comments: ${path}:${c.line} delete this comment, let the code or a test say it: ${c.text.split("\n")[0]}`),
     );
+    const silenced = graph.tracked.filter((path) => /\.[cm]?[jt]sx?$/.test(path) && path !== "packages/e2e/src/arch/comment-rules.test.ts").flatMap((path) =>
+      silencedCommentRule(path, read(path) ?? "").map((line) => `R17 comments: ${path}:${line} name the ESLint rule this turns off; engine/no-comments cannot be turned off.`),
+    );
     const stale = staleAllowed(policy, read).map((entry) => `R17 comments: no such comment any more, delete its comment-policy.json entry: ${entry}`);
     console.log(`R17 comments: ${scanned.length} files, ${stray.length} stray, ${stale.length} stale`);
-    if (stray.length + stale.length > 0) throw new Error([...stray, ...stale].join("\n"));
+    if (stray.length + silenced.length + stale.length > 0) throw new Error([...stray, ...silenced, ...stale].join("\n"));
   });
 
   test(`R7 coverage counts stay between the baseline and ${COVERAGE_SLACK} above it`, () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { closeSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { HeadlessState } from "../bridge/index.js";
@@ -154,6 +154,26 @@ describe("registry", () => {
     expect(readFileSync(fd, "utf8")).not.toContain("secret");
     const again = registry(home, data, () => []);
     expect(again.get(p.id)).toEqual(p);
+  });
+
+  test("projects.json holds only the declared fields, and none of a session file's text", () => {
+    const home = tempDir();
+    const data = tempDir();
+    const app = mkdir(home, "code", "app");
+    const file = claudeSession(join(home, ".claude"), "-app", "s1", app);
+    appendFileSync(file, `${JSON.stringify({ type: "user", cwd: app, sessionId: "s1", message: { content: "walrus umbrella" } })}\n`);
+    const r = registry(home, data, () => discover({ home }).map((s) => ({ ...s, ide: "WebStorm" })));
+    r.refresh();
+    r.recordSession(projectId(app), "s2");
+    r.forgetSession(projectId(app), "s1");
+    const text = readFileSync(join(data, PROJECTS_FILENAME), "utf8");
+    const stored = JSON.parse(text) as { projects: Record<string, unknown>[] };
+    expect(stored.projects).toHaveLength(1);
+    expect(Object.keys(stored).sort()).toEqual(["projects", "version"]);
+    expect(Object.keys(stored.projects[0]!).sort()).toEqual(["claudeSession", "deadSessions", "engineSessions", "id", "ide", "ideAt", "lastActive", "name", "path", "sources"]);
+    expect(Object.keys(stored.projects[0]!["claudeSession"] as object).sort()).toEqual(["at", "byEngine", "id"]);
+    expect(text).not.toContain("secret talk");
+    expect(text).not.toContain("walrus umbrella");
   });
 
   test("a hand-edited entry whose id does not match its path is dropped; a broken file starts empty", () => {

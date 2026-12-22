@@ -1,4 +1,5 @@
-import { test, expect, afterEach } from "bun:test";
+import { test, expect, afterEach, spyOn } from "bun:test";
+import * as fs from "node:fs";
 import { mkdtempSync, rmSync, existsSync, utimesSync, writeFileSync, statSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -88,4 +89,27 @@ test("a slow live holder keeps its lock fresh (heartbeat), so it is not taken ov
   while (Date.now() - statSync(p).mtimeMs > 300 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
   expect(await acquireLock(p, { waitMs: 0, staleMs: 300, sleep: noSleep })).toBeNull();
   r1!.release();
+});
+
+test("a heartbeat that cannot touch the lock file does not throw out of its timer", async () => {
+  const p = path();
+  const beats: Array<() => void> = [];
+  const timers = spyOn(globalThis, "setInterval").mockImplementation(((fn: () => void) => {
+    beats.push(fn);
+    return setTimeout(() => {}, 0);
+  }) as unknown as typeof setInterval);
+  const touch = spyOn(fs, "utimesSync").mockImplementation(() => {
+    throw new Error("the file went away");
+  });
+  try {
+    const lock = await acquireLock(p, { waitMs: 0 });
+    expect(beats).toHaveLength(1);
+    expect(beats[0]!).not.toThrow();
+    expect(touch).toHaveBeenCalledTimes(1);
+    expect(lock!.stillHeld()).toBe(true);
+    lock!.release();
+  } finally {
+    touch.mockRestore();
+    timers.mockRestore();
+  }
 });

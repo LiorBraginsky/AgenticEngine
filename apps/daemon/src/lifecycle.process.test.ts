@@ -4,7 +4,7 @@
  * touches a dev daemon on 7777 or the real memory store.
  */
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -17,7 +17,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function spawnDaemon(extraEnv: Record<string, string>) {
+function spawnDaemon(extraEnv: Record<string, string>, preload?: string) {
   const dataDir = mkdtempSync(join(tmpdir(), "daemon-lifecycle-"));
   dirs.push(dataDir);
   const env: Record<string, string | undefined> = {
@@ -30,7 +30,9 @@ function spawnDaemon(extraEnv: Record<string, string>) {
     AGENTIC_PARENT_PID: undefined,
     ...extraEnv,
   };
-  const proc = Bun.spawn(["bun", ENTRY], { env, stdout: "pipe", stderr: "ignore" });
+  const preloadFile = join(dataDir, "preload.ts");
+  if (preload !== undefined) writeFileSync(preloadFile, preload);
+  const proc = Bun.spawn(["bun", ...(preload === undefined ? [] : ["--preload", preloadFile]), ENTRY], { env, stdout: "pipe", stderr: "ignore" });
   procs.push(proc);
   let out = "";
   const reader = proc.stdout.getReader();
@@ -56,6 +58,20 @@ test("SIGTERM stops the real daemon cleanly (exit 0)", async () => {
   const d = spawnDaemon({});
   await until(() => d.output().includes("[daemon] listening on"), "the daemon to listen");
   d.proc.kill("SIGTERM");
+  expect(await d.proc.exited).toBe(0);
+  await d.pump;
+  expect(d.output()).toContain("shutting down (SIGTERM)");
+}, 30_000);
+
+test("a SIGTERM sent the very moment the listening line is printed is already a clean shutdown", async () => {
+  const d = spawnDaemon(
+    {},
+    `const print = console.log.bind(console);
+    console.log = (...args) => {
+      print(...args);
+      if (args.join(" ").includes("[daemon] listening on")) process.kill(process.pid, "SIGTERM");
+    };`,
+  );
   expect(await d.proc.exited).toBe(0);
   await d.pump;
   expect(d.output()).toContain("shutting down (SIGTERM)");

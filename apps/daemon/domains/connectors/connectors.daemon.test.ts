@@ -7,7 +7,7 @@
  *     parseEnvelope (the overlay's own parser).
  * Only the model is scripted and the Keychain is in-memory. Everything opened is closed in afterEach.
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -210,6 +210,18 @@ test("the daemon's HTTP idle timeout outlives the slowest route's own deadline (
   const { CHECK_DEADLINE_MS } = await import("./http-routes.js");
   for (const ms of [APP_CALL_DEADLINE_MS, OAUTH_START_DEADLINE_MS, CHECK_DEADLINE_MS]) expect(DAEMON_HTTP_IDLE_TIMEOUT_S * 1000).toBeGreaterThan(ms);
   expect(DAEMON_HTTP_IDLE_TIMEOUT_S).toBeLessThanOrEqual(255); // Bun's maximum
+});
+
+test("the daemon starts its HTTP server with DAEMON_HTTP_IDLE_TIMEOUT_S as the idle timeout", async () => {
+  const { DAEMON_HTTP_IDLE_TIMEOUT_S } = await import("../../src/index.js");
+  const started = spyOn(Bun, "serve");
+  try {
+    const d = await boot();
+    expect((await d.api("/connectors")).status).toBe(200);
+    expect(started.mock.calls.map(([options]) => options.idleTimeout)).toEqual([DAEMON_HTTP_IDLE_TIMEOUT_S]);
+  } finally {
+    started.mockRestore();
+  }
 });
 
 test("POST /connectors/:id/check reconnects now and returns the view with checked_at; unknown id is 404", async () => {

@@ -256,6 +256,25 @@ describe("loopback listener", () => {
     }
   });
 
+  test("after its one callback the port stops accepting connections, with nobody calling close", async () => {
+    const l = listenForCallback(60_000);
+    try {
+      expect((await fetch(`${l.redirectUri}?code=c&state=s`)).status).toBe(200);
+      await l.next;
+      const giveUp = Date.now() + 2_000;
+      let accepting = true;
+      while (accepting && Date.now() < giveUp) {
+        accepting = await fetch(l.redirectUri, { headers: { connection: "close" } }).then(
+          () => true,
+          () => false,
+        );
+      }
+      expect(accepting).toBe(false);
+    } finally {
+      l.close();
+    }
+  });
+
   test("deadline → null", async () => {
     const l = listenForCallback(10);
     try {

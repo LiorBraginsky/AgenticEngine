@@ -3,6 +3,8 @@
  * fake HTTP endpoint. Asserts on the actual wire body and on the ModelEvents produced.
  */
 import { test, expect, describe, spyOn } from "bun:test";
+import { tracingChannel } from "node:diagnostics_channel";
+import { AI_SDK_TELEMETRY_TRACING_CHANNEL } from "ai";
 import { createAnthropicModelClient } from "./anthropic.js";
 import { complete } from "../complete.js";
 import { fakeAnthropicFetch, type FakeAnthropicResponse } from "../testing/fake-anthropic-fetch.js";
@@ -169,6 +171,24 @@ describe("stream → events", () => {
       stopReason: "tool_use",
       usage: { inputTokens: 100, outputTokens: 7, cacheReadTokens: 40, cacheWriteTokens: 5 },
     });
+  });
+
+  test("a tool call is only reported: the SDK itself never executes a tool", async () => {
+    const operations: string[] = [];
+    const record = { start: (message: unknown) => void operations.push((message as { type: string }).type) };
+    const channel = tracingChannel(AI_SDK_TELEMETRY_TRACING_CHANNEL);
+    channel.start.subscribe(record.start);
+    try {
+      const { fetch } = scripted([
+        { content: [{ type: "tool_use", id: "tu1", name: "memory_search", input: { query: "blue" } }], stop_reason: "tool_use" },
+      ]);
+      const c = createAnthropicModelClient({ model: "m", apiKey: "test-key", fetch, maxRetries: 0 });
+      const r = await complete(c, REQ);
+      expect(r.ok && r.toolCalls.map((t) => t.name)).toEqual(["memory_search"]);
+    } finally {
+      channel.start.unsubscribe(record.start);
+    }
+    expect(operations).toEqual(["streamText", "step", "languageModelCall"]);
   });
 
   test("toolChoice none + a stray tool call: keep the text, drop the call, no error", async () => {

@@ -62,6 +62,16 @@ test("not installed: absent, partial, empty snapshot, or a ref that is not a has
   expect(isInstalled(dir, { repo: "org/evil" }).installed).toBe(false);
 });
 
+test("refs/main that walks to a real folder of weights outside the cache is not followed", () => {
+  const cache = join(dir, "hub");
+  const ref = "../../../outside";
+  fakeRepo(cache, "org/evil", { ref });
+  mkdirSync(join(dir, "outside"));
+  writeFileSync(join(dir, "outside", "model.safetensors"), "x");
+  expect(readFileSync(join(repoDir(cache, "org/evil"), "snapshots", ref, "model.safetensors"), "utf8")).toBe("x");
+  expect(isInstalled(cache, { repo: "org/evil" })).toEqual({ installed: false, bytes: 1000 });
+});
+
 test("an old *.incomplete leftover does not block; a fresh one does", () => {
   fakeRepo(dir, "org/left", { incomplete: true });
   const old = (Date.now() - 60 * 60 * 1000) / 1000;

@@ -3,13 +3,13 @@
  * → GET /proactive (what the overlay polls) → POST a card event → settings.json changed on disk.
  * Signals are injected (all clear but Focus unknown), so no ioreg runs and nothing is spoken.
  */
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TokenStore } from "@agentic/kernel";
 import { SIGNAL_IDS, type HostSignals } from "./policy.js";
-import type { ProactivityPort } from "./types.js";
+import type { Delivery, ProactivityPort } from "./types.js";
 
 let dataDir: string;
 let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
@@ -115,4 +115,23 @@ test("POST /proactive/offer: a local trigger source goes through the same policy
   }
   expect(items.length).toBe(before + 1);
   expect(items.at(-1)).toMatchObject({ text: "Your morning notes are ready.", state: "card" });
+});
+
+test("POST /proactive/offer answers 202 while the offer is still waiting to be spoken", async () => {
+  let finishSpeaking!: (d: Delivery) => void;
+  const speaking = new Promise<Delivery>((r) => (finishSpeaking = r));
+  const offer = spyOn(port!, "offer").mockReturnValue(speaking);
+  try {
+    const res = await fetch(url("/offer"), {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify({ trigger: { kind: "reminder", id: "slow", label: "Slow" }, text: "Said much later." }),
+      signal: AbortSignal.timeout(2_000),
+    });
+    expect(res.status).toBe(202);
+    expect(offer).toHaveBeenCalledTimes(1);
+  } finally {
+    finishSpeaking({ delivered: "card", reason: "no_cue" });
+    offer.mockRestore();
+  }
 });

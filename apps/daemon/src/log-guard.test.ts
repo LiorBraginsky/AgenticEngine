@@ -441,9 +441,11 @@ describe("installLogGuard", () => {
     console.debug({ headers: { authorization: "Bearer abcdefgh12345678" } });
     console.warn("warn sk-ant-test-" + "T".repeat(24));
     console.error("failed:", new Error("401 with key sk-ant-test-" + "T".repeat(24)));
+    console.trace("trace sk-ant-test-" + "T".repeat(24), "install-token-0123456789abcdef");
     const all = [...out, ...err].join("");
     expect(out).toHaveLength(3);
-    expect(err).toHaveLength(2);
+    expect(err).toHaveLength(3);
+    expect(err[2]).toBe("trace [redacted] [redacted]");
     expect(all).not.toContain("install-token-0123456789abcdef");
     expect(all).not.toContain("abcdefgh12345678");
     expect(all).not.toContain("TTTTTTTT");
@@ -472,7 +474,8 @@ describe("installLogGuard", () => {
     registerSecret(secret);
     restores.push(installLogGuard({ out: (l) => lines.push(l), err: () => {} }));
     console.log({ body: "p".repeat(9_990) + secret });
-    expect(lines[0]).not.toContain("registered-deep");
+    expect(lines[0]).toContain(REDACTED);
+    expect(lines[0]).not.toContain("regis");
   });
 
   test("the returned function restores the console", () => {
@@ -749,6 +752,29 @@ describe("a registered value in its other printed forms", () => {
     const all = out.join("\n");
     expect(all).toContain("SERVICE_ACCOUNT");
     for (const line of lines) expect(all).not.toContain(line.slice(0, 12));
+  });
+
+  test("quotes and backslashes inside the value, however the inspector quotes it", () => {
+    const parts = ["Qf7Qf7Qf7", "Wm3Wm3Wm3", "Zk9Zk9Zk9", "Hd5Hd5Hd5"];
+    const [a, b, c, d] = parts;
+    const twoQuotes = `${a}\\${b}"${c}'${d}`;
+    const everyQuote = `${a}'${b}"${c}\`${d}`;
+    for (const value of [twoQuotes, everyQuote, `${twoQuotes}\n${everyQuote}`]) {
+      _clearRegisteredSecrets();
+      registerSecret(value);
+      const out: string[] = [];
+      const restore = installLogGuard({ out: (l) => out.push(l), err: (l) => out.push(l) });
+      try {
+        console.log("cfg", { note: value });
+        console.log("list", [value]);
+        console.log("json", JSON.stringify({ note: value }));
+        console.log("plain", value);
+      } finally {
+        restore();
+      }
+      expect(out).toHaveLength(4);
+      for (const part of parts) expect(out.join("\n")).not.toContain(part);
+    }
   });
 
   test("URL-encoded with lower-case hex, and JSON that escapes the slash", () => {

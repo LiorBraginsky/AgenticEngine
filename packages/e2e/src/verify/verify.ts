@@ -1,22 +1,7 @@
-/**
- * verify-engine: drive Engine the way a user does and keep the proof (.claude/skills/verify-engine).
- *
- *   bun packages/e2e/src/verify/verify.ts launch              start the base instance; stays up (run it in the background)
- *   bun packages/e2e/src/verify/verify.ts doctor              read-only: is the base instance worth driving?
- *   bun packages/e2e/src/verify/verify.ts drive F1 [F3 ...]   drive flows, each on a fresh instance
- *   bun packages/e2e/src/verify/verify.ts drive all           every automated flow (F12 and F17 excluded)
- *   bun packages/e2e/src/verify/verify.ts drive F12 [--build] the built app's daemon (opt-in; --build rebuilds it)
- *   bun packages/e2e/src/verify/verify.ts turn "<text>"       one typed turn on the base instance
- *   bun packages/e2e/src/verify/verify.ts api GET /settings   one authorized call to the base instance
- *   bun packages/e2e/src/verify/verify.ts cleanup             stop what this run started; keep the evidence
- *
- * Isolation, before anything else is imported: this process installs the test Keychain guard and
- * the in-memory fake Keychain (test-setup/child-isolation.ts), so `security` cannot run here and
- * every child process (each daemon, the voice worker, `bun test`) preloads the same guard.
- */
 import "../../../../test-setup/child-isolation.js";
 import { ensureDir, hostEnv, which } from "@agentic/kernel";
 import { join } from "node:path";
+import { z } from "zod";
 import { closeBrowser, runScript } from "../harness.js";
 import { Blocked, FlowCtx, type FlowResult } from "./flow.js";
 import { f12BuiltApp, setToolchainHome } from "./flow-app.js";
@@ -27,7 +12,6 @@ import { readJson, Run, say, writeJson } from "./run.js";
 
 type Drive = (run: Run, ctx: FlowCtx) => Promise<void>;
 
-/** The automated flows, in the order `drive all` runs them. */
 const FLOWS: Record<string, { title: string; drive: Drive; voice?: boolean }> = {
   F1: { title: "typed turn with an answer", drive: f1TextTurn },
   F2: { title: "first run: onboarding, languages, a key", drive: f2Onboarding },
@@ -49,9 +33,10 @@ const MANUAL: Record<string, string> = {
   F17: "reply language per sentence: manual only (real voice models). see the verify-engine skill, features/voice.md",
 };
 
+const SummarySchema = z.array(z.object({ flow: z.string(), verdict: z.enum(["PASS", "FAIL", "BLOCKED"]), evidence: z.string(), seconds: z.number(), error: z.string().optional() }));
+
 async function driveFlows(ids: readonly string[], build: boolean): Promise<boolean> {
   const run = Run.currentOrCreate();
-  // This process's own HOME is a throwaway one too, so nothing it starts falls back to the real one.
   const home = join(run.scratch, "home");
   ensureDir(home, { mode: 0o700 });
   setToolchainHome(hostEnv()["HOME"]);
@@ -94,7 +79,7 @@ async function driveFlows(ids: readonly string[], build: boolean): Promise<boole
     await closeBrowser();
   }
   const summaryPath = join(run.dir, "summary.json");
-  const earlier = readJson<FlowResult[]>(summaryPath) ?? [];
+  const earlier = readJson(summaryPath, SummarySchema) ?? [];
   const merged = [...earlier.filter((r) => !results.some((n) => n.flow === r.flow)), ...results];
   writeJson(summaryPath, merged.map(({ flow, verdict, evidence, seconds, error }) => ({ flow, verdict, evidence, seconds, ...(error !== undefined ? { error: error.split("\n")[0] } : {}) })));
   say("summary:");

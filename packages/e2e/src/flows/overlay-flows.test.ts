@@ -1,9 +1,3 @@
-/**
- * Critical flows F13, F15 and F16 end to end. The checks live in one place, the verify driver's
- * flows (packages/e2e/src/verify/flows-overlay.ts); this file runs them in `bun test`. Each flow
- * runs the real daemon and the real overlay pages in Chromium on a throwaway HOME, with the
- * scripted model and the fake voice worker, and stops everything it started.
- */
 import { afterAll, describe, expect, test } from "bun:test";
 import { closeBrowser } from "../harness.js";
 import { driveInTest } from "../verify/drive-in-test.js";

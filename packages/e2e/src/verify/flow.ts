@@ -1,13 +1,8 @@
-/**
- * One flow's drive: its checks (PASS/FAIL lines), its notes, and the evidence files it writes into
- * its own folder of the run (packages/e2e/artifacts/verify/<run>/<flow id>/).
- */
 import { join } from "node:path";
 import { listFiles, pathExists, readText } from "@agentic/kernel";
 import type { Page } from "playwright-core";
 import { say, writeJson, writeText, type Run } from "./run.js";
 
-/** A precondition this machine does not meet (no Chromium, no python3): the flow is BLOCKED, not FAIL. */
 export class Blocked extends Error {}
 
 export type Verdict = "PASS" | "FAIL" | "BLOCKED";
@@ -51,7 +46,6 @@ export class FlowCtx {
     writeText(join(this.dir, name), value);
   }
 
-  /** A screenshot of an overlay page, plus its accessible-name snapshot (what a screen reader gets). */
   async shot(page: Page, name: string): Promise<void> {
     await page.screenshot({ path: join(this.dir, `${name}.png`) });
     const aria = await page.locator("body").ariaSnapshot().catch((e: unknown) => `aria snapshot failed: ${String(e)}`);
@@ -59,7 +53,6 @@ export class FlowCtx {
     this.note(`screenshot ${name}.png`);
   }
 
-  /** Copies the text files of a daemon data dir that a user's Mac would hold (settings, logs). */
   keepDataFiles(dataDir: string): void {
     for (const f of ["settings.json", "connectors.json"]) {
       const p = join(dataDir, f);
@@ -71,7 +64,6 @@ export class FlowCtx {
   }
 }
 
-/** Frames as JSON lines (one transcript per socket): what crossed the wire, in order. */
 export function transcript(frames: readonly unknown[]): string {
   return frames.map((f) => JSON.stringify(f)).join("\n") + (frames.length > 0 ? "\n" : "");
 }

@@ -1,7 +1,7 @@
 import {
   advanceMockAgent,
   type MockSessionState,
-} from "../../src/mock-agent.js";
+} from "./mock-agent.js";
 import type { AgentProvider, ProviderError, ProviderResult, ProviderSessionState, SessionMessage } from "./provider.js";
 
 export const mockProvider: AgentProvider = {

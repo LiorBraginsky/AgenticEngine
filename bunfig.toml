@@ -1,5 +1,2 @@
 [test]
-# bun's built-in test runner; no Jest/Vitest.
-# test-isolation: a temporary HOME / data dir, no `security` spawns, the in-memory fake Keychain.
-# dom-preload: happy-dom globals (document, HTMLElement) for DOM renderer tests.
 preload = ["./test-setup/test-isolation.ts", "./test-setup/dom-preload.ts"]

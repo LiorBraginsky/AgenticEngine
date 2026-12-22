@@ -48,3 +48,31 @@ describe("a program is started by its full path", () => {
     expect(await syntax('runProcess(["/usr/bin/open", "-a", app], opts);\nstartProcess(cmd, opts);\nBun.spawn([SECURITY, "-i"], opts);\nsay(["open"]);\n')).toEqual([]);
   });
 });
+
+describe("a test cannot pass without checking anything", () => {
+  const exits = (body: string, file = "packages/kernel/src/sample.test.ts"): Promise<number[]> => found("engine-tests/no-silent-exit", `test("t", async () => {\n${body}\n});\n`, file);
+
+  test("an expect or a return under an if nothing checked before is reported", async () => {
+    expect(await exits("if (!r.ok) expect(r.reason).toBe(1);")).toEqual([2]);
+    expect(await exits("if (large < 40) return;\nexpect(large).toBe(1);")).toEqual([2]);
+    expect(await exits("expect(a.ok).toBe(false);\nif (!a.ok && !b.ok) expect(a.x).toBe(b.x);")).toEqual([3]);
+    expect(await exits("for (const e of all) if (e.kind === 1) expect(e.x).toBe(1);")).toEqual([2]);
+  });
+
+  test("an if on a value already checked, and one that checks on both sides, are not", async () => {
+    expect(await exits("expect(r.ok).toBe(false);\nif (!r.ok) expect(r.reason).toBe(1);")).toEqual([]);
+    expect(await exits("if (token) expect(a).toBe(1);\nelse expect(a).toBe(2);")).toEqual([]);
+  });
+
+  test("an expect in a catch needs a try that cannot end quietly", async () => {
+    expect(await exits("try { act(); } catch (e) { expect(e).toBe(1); }")).toEqual([2]);
+    expect(await exits("try { act(); expect.unreachable(); } catch (e) { expect(e).toBe(1); }")).toEqual([]);
+  });
+
+  test("test.if, test.each and it are covered; a helper's own return and product code are not", async () => {
+    const early = "if (x) return;\nexpect(x).toBe(1);";
+    for (const head of ["test.if(mac)", "test.each([1])", "it"]) expect(await found("engine-tests/no-silent-exit", `${head}("t", () => {\n${early}\n});\n`, "packages/kernel/src/sample.test.ts")).toEqual([2]);
+    expect(await exits("const f = () => { if (x) return 1; };\nexpect(f()).toBe(1);")).toEqual([]);
+    expect(await exits(early, PRODUCT_FILE)).toEqual([]);
+  });
+});

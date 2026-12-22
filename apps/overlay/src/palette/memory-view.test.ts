@@ -323,6 +323,37 @@ test("Forget on a History message in the palette: the question, Cancel first; co
   expect(q(".pl-mem-title").textContent).toBe("Memory");
 });
 
+test("a message forgotten in History is gone from the chat too, on a page older than the newest", async () => {
+  const { p, q, esc, openMemoryRow, clock } = setup(history(70, NOW));
+  const older = async (sel: string): Promise<void> => {
+    q(sel).dispatchEvent(new window.Event("scroll") as unknown as Event);
+    await settle();
+  };
+  await settle();
+  p.handleKey({ key: "Enter" });
+  await settle();
+  await older(".pl-chat");
+  expect(q(".pl-chat").textContent).toContain("message 20");
+  p.popToRoot();
+  openMemoryRow();
+  q(".mem-section[data-section='history']").click();
+  await settle();
+  await older(".mem-feed");
+  q(".mem-feed .feed-row[data-key='m20'] .msg-forget").click();
+  clock.now += 1000;
+  q(".mem-feed .feed-row[data-key='m20'] .msg-confirm").click();
+  await settle();
+  esc();
+  esc();
+  expect(p.view()).toBe("root");
+  await settle();
+  p.handleKey({ key: "Enter" });
+  expect(p.view()).toBe("chat");
+  await settle();
+  expect(q(".pl-chat .feed-row[data-key='m20'] .feed-forgotten")).not.toBeNull();
+  expect(q(".pl-chat").textContent).not.toContain("message 20");
+});
+
 test("a turn starting while Memory is shown leaves it through the one exit: the focus is in the field, the poll and keys stop, no question stays", async () => {
   const { p, q, key, openMemoryRow, timer } = setup();
   await settle();

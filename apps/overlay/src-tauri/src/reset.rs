@@ -285,6 +285,16 @@ attributes:
     }
 
     #[test]
+    fn connector_items_with_names_the_daemon_no_longer_writes_are_removed_too() {
+        let older = ["connector.notion", "connector.notion.token", "connector.My_Server.oauth", "connector.a-connector-id-longer-than-24.oauth"];
+        let dump: String = older
+            .iter()
+            .map(|a| format!("keychain: \"k\"\n    \"acct\"<blob>=\"{a}\"\n    \"svce\"<blob>=\"{SERVICE}\"\n"))
+            .collect();
+        assert_eq!(connector_accounts(&dump, SERVICE), older);
+    }
+
+    #[test]
     fn models_are_kept_everything_else_goes() {
         let names: Vec<String> =
             ["settings.json", "memory.sqlite", "models", "threads", "logs", "auth-token", ".DS_Store"].map(String::from).to_vec();

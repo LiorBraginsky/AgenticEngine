@@ -235,6 +235,30 @@ test("a spoken approval run is charged to the turn's connector budget: later cal
   }
 });
 
+test("the untrusted outcome of a spoken approval is in that turn's model input only, never in the stored history or a later turn", async () => {
+  const gate: ApprovalGatePort = {
+    pending: new PendingApprovals(),
+    run: async () => ({ ok: true, result: { content: [{ type: "text", text: "marker-outcome" }] } }),
+  };
+  const port: ConnectorToolPort = { ...fakePort().port, approvals: gate };
+  const { client, requests } = scriptedModel([
+    [CALL("a1", "wx__delete", { what: "x" }), DONE("tool_use")],
+    [TEXT("Press Allow or say yes."), DONE("end")],
+    [TEXT("Deleted."), DONE("end")],
+    [TEXT("Sure."), DONE("end")],
+  ]);
+  const provider = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: port });
+  const asked = await provider.advance(undefined, START, { threadId: "th" });
+  const answered = await provider.advance(asked.nextState, { ...START, text: "так" }, { threadId: "th" });
+  expect(JSON.stringify(requests[2]!.messages)).toContain("marker-outcome");
+  expect(JSON.stringify(answered.nextState)).not.toContain("marker-outcome");
+  expect(answered.nextState?.messages.filter((m) => m.role === "user").map((m) => m.content)).toEqual(["weather?", "так"]);
+  await provider.advance(answered.nextState, { ...START, text: "thanks" }, { threadId: "th" });
+  expect(requests).toHaveLength(4);
+  expect(JSON.stringify(requests[3])).not.toContain("marker-outcome");
+  expect(JSON.stringify(requests[3])).not.toContain("engine_note");
+});
+
 test("a failed turn drops the approval it asked for; a successful one makes it answerable", async () => {
   const gate: ApprovalGatePort = { pending: new PendingApprovals(), run: async () => ({ ok: true, result: { content: [] } }) };
   const port: ConnectorToolPort = { ...fakePort().port, approvals: gate };

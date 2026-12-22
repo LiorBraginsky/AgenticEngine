@@ -14,8 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryActionPort, MemoryStore, RuleBasedScanner, WriteGate } from "../domains/memory/index.js";
 import { composeSystemPrompt, createBrainProvider, MEMORY_ACTION_TOOLS_PARAM, type ProviderSessionState, serializeToolResult } from "../domains/providers/index.js";
-import { complete, createRoleBaseClient, createRoleModelClient, type ModelMessage } from "../domains/models/index.js";
-import { observeModelClient } from "../domains/models/observe.js";
+import { complete, createRoleBaseClient, createRoleModelClient, type ModelMessage, observeModelClient } from "../domains/models/index.js";
 
 function assert(condition: boolean, label: string, detail?: string): void {
   if (!condition) {

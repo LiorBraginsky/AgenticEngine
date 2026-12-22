@@ -3,8 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildEmbeddingProvider, EmbeddingDrain, HybridRanker, MemoryActionPort, MemoryStore, RuleBasedScanner, WriteGate } from "../domains/memory/index.js";
 import { createBrainProvider, type ProviderSessionState } from "../domains/providers/index.js";
-import { createRoleBaseClient } from "../domains/models/index.js";
-import { observeModelClient } from "../domains/models/observe.js";
+import { createRoleBaseClient, observeModelClient } from "../domains/models/index.js";
 
 const tmpDir = mkdtempSync(join(tmpdir(), "memory-search-probe-"));
 process.on("exit", () => { try { rmSync(tmpDir, { recursive: true, force: true }); } catch {} });

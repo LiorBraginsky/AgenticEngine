@@ -7,12 +7,14 @@ import * as openaiCompat from "./adapters/openai-compat.js";
 import * as fileLock from "./chatgpt-auth/file-lock.js";
 import * as oauthItemStore from "./chatgpt-auth/oauth-item-store.js";
 import * as record from "./chatgpt-auth/record.js";
+import * as signInModule from "./chatgpt-auth/sign-in.js";
 import * as tokenSource from "./chatgpt-auth/token-source.js";
 import * as completeModule from "./complete.js";
 import * as config from "./config.js";
 import * as cost from "./cost.js";
 import * as door from "./index.js";
 import * as modelServer from "./model-server.js";
+import * as observe from "./observe.js";
 import * as roleClient from "./role-client.js";
 import * as toolSupport from "./tool-support.js";
 import * as types from "./types.js";
@@ -48,17 +50,20 @@ describe("models door", () => {
       "endpointToolsVar",
       "keychainItem",
       "modelServerArgv",
+      "observeModelClient",
+      "openaiJwks",
       "parseBaseUrl",
       "parseModelRef",
       "roleCredential",
       "roleIsSet",
       "roleTarget",
+      "signIn",
       "withCostRecording",
     ]);
   });
 
   test("every export is the source module's own value", () => {
-    const sources = [google, openaiCompat, fileLock, oauthItemStore, record, tokenSource, completeModule, config, cost, modelServer, roleClient, toolSupport, types];
+    const sources = [google, openaiCompat, fileLock, oauthItemStore, record, signInModule, tokenSource, completeModule, config, cost, modelServer, observe, roleClient, toolSupport, types];
     expect(doorMismatches(door, sources)).toEqual([]);
   });
 

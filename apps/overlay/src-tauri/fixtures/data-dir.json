@@ -1,0 +1,6 @@
+[
+  { "case": "the override wins over HOME", "AGENTIC_DATA_DIR": "/data/engine", "HOME": "/home/u", "folder": "/data/engine" },
+  { "case": "the override is used as it is, spaces included", "AGENTIC_DATA_DIR": "/data/my engine/x", "HOME": "/home/u", "folder": "/data/my engine/x" },
+  { "case": "the override needs no HOME", "AGENTIC_DATA_DIR": "/data/engine", "HOME": null, "folder": "/data/engine" },
+  { "case": "no override: a hidden folder in HOME", "AGENTIC_DATA_DIR": null, "HOME": "/home/u", "folder": "/home/u/.agentic-engine" }
+]

@@ -1,5 +1,5 @@
 import { test, expect, spyOn } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as ort from "onnxruntime-web";
@@ -58,4 +58,25 @@ test("download integrity: wrong bytes or an unknown file are refused", async () 
   expect(Object.keys(FILE_SHA256).sort()).toEqual(["onnx/model_quantized.onnx", "tokenizer.json"]);
   expect(() => assertPinnedSha256("tokenizer.json", new TextEncoder().encode("{}"))).toThrow(/integrity/);
   expect(() => assertPinnedSha256("other.bin", new Uint8Array())).toThrow(/integrity/);
+});
+
+test("a downloaded model file whose bytes are not the pinned ones is neither kept on disk nor loaded", async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "tampered-download-"));
+  const saved = process.env["AGENTIC_EMBED_AUTODOWNLOAD"];
+  process.env["AGENTIC_EMBED_AUTODOWNLOAD"] = "1";
+  const download = spyOn(globalThis, "fetch").mockImplementation((async () => new Response("tampered")) as unknown as typeof fetch);
+  const session = spyOn(ort.InferenceSession, "create").mockImplementation(async () => ({}) as unknown as ort.InferenceSession);
+  const tokenizer = spyOn(XlmRobertaTokenizer, "fromFile").mockImplementation(async () => ({}) as unknown as XlmRobertaTokenizer);
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await new LocalWasmEmbeddingProvider({ dataDir }).warmup();
+    expect(download).toHaveBeenCalled();
+    expect(session).not.toHaveBeenCalled();
+    expect(existsSync(join(dataDir, "models", "multilingual-e5-small", "tokenizer.json"))).toBe(false);
+  } finally {
+    for (const spy of [download, session, tokenizer, log]) spy.mockRestore();
+    if (saved === undefined) delete process.env["AGENTIC_EMBED_AUTODOWNLOAD"];
+    else process.env["AGENTIC_EMBED_AUTODOWNLOAD"] = saved;
+    rmSync(dataDir, { recursive: true, force: true });
+  }
 });

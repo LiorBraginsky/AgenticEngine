@@ -7,7 +7,7 @@ import { WriteGate, REDACTION_MARKER } from "./write-gate.js";
 import { ThreadLifecycle } from "./thread-lifecycle.js";
 import { seedForgottenHusk } from "./forgotten-husk.fixture.js";
 import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
-import { RuleBasedScanner } from "./scanner/memory-scanner.js";
+import { RuleBasedScanner, type ScanInput } from "./scanner/memory-scanner.js";
 import { ConsolidationHook } from "./consolidation-hook.js";
 import { registerDistiller } from "./distiller-registration.js";
 
@@ -339,5 +339,34 @@ test("an explicit thread_id still wins over the current conversation (known id c
   const adopted = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "y", thread_id: newId });
   expect(adopted.threadId).toBe(newId);
   expect(adopted.priorMessages).toEqual([]);
+  store.close();
+});
+
+test("endTurn has each message scanned under its own author: the user's as human, Engine's as machine", () => {
+  const store = new MemoryStore({ dataDir: mkdtempSync(join(tmpdir(), "authorship-")) });
+  const scanned: ScanInput[] = [];
+  const scanner = { id: "recording", scan: (input: ScanInput) => { scanned.push(input); return { ok: true as const }; } };
+  const lifecycle = new ThreadLifecycle(store, new WriteGate(store, scanner));
+  lifecycle.endTurn(store.createThread(), "s1", [{ role: "user", content: "question" }, { role: "assistant", content: "answer" }]);
+  expect(scanned).toEqual([{ content: "question", authored_by: "human" }, { content: "answer", authored_by: "machine" }]);
+  store.close();
+});
+
+test("a turn that replaced a fact takes that fact's Undo from the earlier reply, in memory and in its record", () => {
+  const { store, lifecycle } = fresh();
+  const t = store.createThread();
+  const factId = crypto.randomUUID();
+  const label = { kind: "remembered" as const, place: "Memory", summary: "Remembered a fact", factId };
+  lifecycle.endTurn(t, "s1", [
+    { role: "user", content: "remember Berlin" },
+    { role: "assistant", content: "Done.", actions: [{ tool: "memory_remember", outcome: "done", label }], remembered: [{ factId, text: "lives in Berlin" }] },
+  ]);
+  const reply = store.readThreadTailMeta(t, 1)[0]!.id;
+  const link = () => store.rawDb().query("SELECT link FROM action_records WHERE message_id = ?").get(reply);
+  expect(lifecycle.rememberedFacts(reply)).toEqual([{ factId, text: "lives in Berlin" }]);
+  expect(link()).toEqual({ link: factId });
+  lifecycle.endTurn(t, "s2", [{ role: "user", content: "it is Munich now" }, { role: "assistant", content: "Done.", replaced: [factId] }]);
+  expect(lifecycle.rememberedFacts(reply)).toBeUndefined();
+  expect(link()).toEqual({ link: null });
   store.close();
 });

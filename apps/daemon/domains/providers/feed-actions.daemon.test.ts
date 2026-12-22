@@ -7,7 +7,7 @@
  * leaves the remembered line without its text; a refused remember shows as failed, without its
  * text; a refused duplicate is not listed. No line ever shows the text of a fact that is gone.
  */
-import { test, expect } from "bun:test";
+import { test, expect, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -548,6 +548,38 @@ test("a remember's fact id never reaches the messages table, the thread mirror o
     });
   } finally {
     for (const undo of spies) undo();
+    restore();
+  }
+});
+
+test("a reply's tool actions and the ids of the facts it recalled never reach the messages table, the thread mirror or the logs", async () => {
+  const { dataDir, restore } = useDataDir("feed-actions-recalled-ram-only-");
+  const said: string[] = [];
+  const spies = (["log", "info", "warn", "error", "debug"] as const).map((k) =>
+    spyOn(console, k).mockImplementation((...args: unknown[]) => { said.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" ")); }),
+  );
+  try {
+    await withDaemon(dataDir, async (d) => {
+      const recalled = d.store.insertFact(
+        { fact: "likes oolong tea", canonical: "likes oolong tea", provenance: `thread:${THREAD}`, scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: [] },
+        "test",
+      );
+      await d.turn("please remember: lives in Lisbon.");
+      await d.turn("recall: likes oolong tea");
+      expect((await d.feed()).map((l) => l.actions?.map((a) => a.kind))).toEqual([["remembered"], ["recalled"]]);
+      expect((await d.feed())[1]!.actions![0]!.fact_id).toBe(recalled);
+      const rows = JSON.stringify(d.store.rawDb().query("SELECT * FROM messages").all());
+      const mirror = readdirSync(join(dataDir, "threads")).map((f) => readFileSync(join(dataDir, "threads", f), "utf8")).join("\n");
+      expect(mirror).toContain("Done.");
+      for (const kept of [rows, mirror]) {
+        expect(kept).not.toContain(recalled);
+        expect(kept).not.toContain("memory_remember");
+      }
+      expect(said.join("\n")).not.toContain(recalled);
+      expect(said.join("\n")).not.toContain("memory_remember");
+    });
+  } finally {
+    for (const spy of spies) spy.mockRestore();
     restore();
   }
 });

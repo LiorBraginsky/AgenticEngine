@@ -44,6 +44,30 @@ test("every entry with no required input builds a body the normal add schema acc
   }
 });
 
+const REVIEWED_SOURCES: Record<string, string> = {
+  github: "https://api.githubcopilot.com/mcp/",
+  notion: "https://mcp.notion.com/mcp",
+  linear: "https://mcp.linear.app/mcp",
+  atlassian: "https://mcp.atlassian.com/v2/mcp",
+  sentry: "https://mcp.sentry.dev/mcp",
+  stripe: "https://mcp.stripe.com",
+  "hugging-face": "https://huggingface.co/mcp",
+  "cloudflare-docs": "https://docs.mcp.cloudflare.com/mcp",
+  filesystem: "npx -y @modelcontextprotocol/server-filesystem {{FOLDER}}",
+  "knowledge-graph": "npx -y @modelcontextprotocol/server-memory",
+  "sequential-thinking": "npx -y @modelcontextprotocol/server-sequential-thinking",
+  fetch: "uvx mcp-server-fetch",
+  time: "uvx mcp-server-time",
+  git: "uvx mcp-server-git --repository {{REPOSITORY}}",
+  "brave-search": "npx -y @brave/brave-search-mcp-server --transport stdio",
+  "engine-examples": `${process.execPath} ${ENGINE_EXAMPLES_SERVER_PATH}`,
+};
+
+test("only sources reviewed as an official vendor or modelcontextprotocol server are in the catalog", () => {
+  const sources = CATALOG.map(({ id, transport: t }) => [id, t.type === "http" ? t.url : [t.command, ...t.args].join(" ")]);
+  expect(Object.fromEntries(sources)).toEqual(REVIEWED_SOURCES);
+});
+
 test("oauth entries are https remote servers; local entries never use a shell", () => {
   for (const e of CATALOG) {
     if (e.auth.type === "oauth") {

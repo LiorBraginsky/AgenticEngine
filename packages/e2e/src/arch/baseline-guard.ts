@@ -1,8 +1,10 @@
 import { gitShowAt, readRepoText, runScript } from "../harness.js";
+import { CommentPolicySchema, type CommentPolicy } from "./comment-rules.js";
 import { PLATFORM_KINDS } from "./graph.js";
 import { BaselineSchema, RULE_NAMES } from "./rules.js";
 
 export const BASELINE_FILE = "packages/e2e/src/arch/baseline.json";
+export const COMMENT_POLICY_FILE = "packages/e2e/src/arch/comment-policy.json";
 export const RULES_FILE = "packages/e2e/src/arch/rules.ts";
 export const GRAPH_FILE = "packages/e2e/src/arch/graph.ts";
 
@@ -134,12 +136,64 @@ export function baselineGrowth(base: unknown, next: unknown, newRules: ReadonlyS
   return out;
 }
 
+type PolicyEntries = Pick<CommentPolicy, "allowed" | "programText">;
+
+function added<T>(base: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean): T[] {
+  const left = [...base];
+  return next.filter((entry) => {
+    const i = left.findIndex((was) => same(was, entry));
+    if (i >= 0) left.splice(i, 1);
+    return i < 0;
+  });
+}
+
+export function commentPolicyGrowth(base: PolicyEntries, next: PolicyEntries): string[] {
+  const comments = added(base.allowed, next.allowed, (a, b) => a.text === b.text).map(
+    (a) => `allowed has a new comment for ${a.file}: ${JSON.stringify(a.text.slice(0, 80))}; delete the comment instead (allowing it is the owner's decision).`,
+  );
+  const extra = next.programText.length - base.programText.length;
+  const files = added(base.programText, next.programText, (a, b) => a === b);
+  if (extra > 0) comments.push(`programText has ${extra} more file(s) than the base branch (new: ${files.join(", ")}); delete the comments there instead (exempting a file is the owner's decision).`);
+  return comments;
+}
+
+function checkCommentPolicy(ref: string): number {
+  const baseText = gitShowAt(ref, COMMENT_POLICY_FILE);
+  if (baseText === null) {
+    console.log(`baseline-guard: ${ref} has no ${COMMENT_POLICY_FILE}; nothing to compare.`);
+    return 0;
+  }
+  const base = CommentPolicySchema.safeParse(JSON.parse(baseText));
+  if (!base.success) {
+    console.error(`baseline-guard: ${COMMENT_POLICY_FILE} at ${ref} does not parse: ${base.error.message}`);
+    return 2;
+  }
+  const next = CommentPolicySchema.safeParse(JSON.parse(readRepoText(COMMENT_POLICY_FILE)));
+  if (!next.success) {
+    console.log(`baseline-guard: ${COMMENT_POLICY_FILE} does not parse; fix it: ${next.error.message}`);
+    return 1;
+  }
+  const found = commentPolicyGrowth(base.data, next.data);
+  if (found.length === 0) {
+    console.log(`baseline-guard: ${COMMENT_POLICY_FILE} did not grow compared with ${ref}.`);
+    return 0;
+  }
+  console.log(`baseline-guard: ${COMMENT_POLICY_FILE} grew compared with ${ref} (${found.length}):`);
+  for (const line of found) console.log(`  ${line}`);
+  return 1;
+}
+
 function main(argv: readonly string[]): number {
   const [ref] = argv;
   if (ref === undefined || ref.startsWith("-")) {
     console.error("usage: baseline-guard.ts <git-ref>");
     return 2;
   }
+  const baseline = checkBaseline(ref);
+  return baseline === 2 ? 2 : Math.max(baseline, checkCommentPolicy(ref));
+}
+
+function checkBaseline(ref: string): number {
   let baseText: string | null;
   let baseRulesText: string | null;
   let baseGraphText: string | null;

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
-import { baselineGrowth, platformKindsIn, ruleIdsIn } from "./baseline-guard.js";
+import { baselineGrowth, commentPolicyGrowth, platformKindsIn, ruleIdsIn } from "./baseline-guard.js";
 import { PLATFORM_KINDS } from "./graph.js";
 import { RULE_NAMES, type Baseline } from "./rules.js";
 
@@ -24,6 +24,34 @@ function fixture(): Baseline {
     R15: [],
   };
 }
+
+describe("commentPolicyGrowth", () => {
+  const entry = (file: string, text: string) => ({ file, text, why: "approved" as const });
+  const base = { allowed: [entry("a.yml", "# stable"), entry("b.ts", "// kept")], programText: ["glsl.ts"] };
+
+  test("the same policy, a shorter one and a moved file pass", () => {
+    expect(commentPolicyGrowth(base, base)).toEqual([]);
+    expect(commentPolicyGrowth(base, { allowed: [entry("a.yml", "# stable")], programText: [] })).toEqual([]);
+    expect(commentPolicyGrowth(base, { allowed: [entry("a.yml", "# stable"), entry("moved/b.ts", "// kept")], programText: ["moved/glsl.ts"] })).toEqual([]);
+  });
+
+  test("one more allowed comment fails, and the message names the file and the comment", () => {
+    const found = commentPolicyGrowth(base, { ...base, allowed: [...base.allowed, entry("c.ts", "// new prose")] });
+    expect(found).toEqual([expect.stringContaining('allowed has a new comment for c.ts: "// new prose"; delete the comment instead')]);
+  });
+
+  test("a new comment in place of a deleted one fails", () => {
+    expect(commentPolicyGrowth(base, { ...base, allowed: [entry("a.yml", "# stable"), entry("b.ts", "// other")] })).toHaveLength(1);
+  });
+
+  test("the same comment allowed once more fails", () => {
+    expect(commentPolicyGrowth(base, { ...base, allowed: [...base.allowed, entry("d.yml", "# stable")] })).toEqual([expect.stringContaining("d.yml")]);
+  });
+
+  test("one more file exempt as program text fails", () => {
+    expect(commentPolicyGrowth(base, { ...base, programText: ["glsl.ts", "x.ts"] })).toEqual([expect.stringContaining("new: x.ts")]);
+  });
+});
 
 describe("baselineGrowth", () => {
   test("an equal baseline passes", () => {

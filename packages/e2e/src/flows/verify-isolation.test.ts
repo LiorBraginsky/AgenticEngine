@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { spawnSyncBunWithoutChildIsolation } from "../../../../test-setup/keychain-guard.js";
-import { REPO_ROOT } from "../harness.js";
+import { readRepoText, REPO_ROOT } from "../harness.js";
 
 test("verify.ts installs the Keychain guard and the fake Keychain by itself, with no test preload", () => {
   const script = `
@@ -21,3 +21,9 @@ test("verify.ts installs the Keychain guard and the fake Keychain by itself, wit
     after: { guard: true, fake: true },
   });
 }, 30_000);
+
+test("verify.ts imports its isolation before anything else, so no other module loads unguarded", () => {
+  const imports = new Bun.Transpiler({ loader: "ts" }).scanImports(readRepoText("packages/e2e/src/verify/verify.ts"));
+  expect(imports.length).toBeGreaterThan(1);
+  expect(imports[0]?.path).toBe("../../../../test-setup/child-isolation.js");
+});

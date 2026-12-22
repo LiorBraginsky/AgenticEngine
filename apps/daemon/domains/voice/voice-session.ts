@@ -1,3 +1,4 @@
+import { background } from "@agentic/kernel";
 import {
   parseClientMessage,
   SPEECH_SAMPLE_RATE,
@@ -116,7 +117,7 @@ export class VoiceSession {
     if (!msg) return;
     switch (msg.type) {
       case "voice_start":
-        void this.start(msg.reply_lang);
+        background(this.start(msg.reply_lang), "voice");
         return;
       case "voice_stop":
         this.stop("stopped by the app");
@@ -243,7 +244,7 @@ export class VoiceSession {
     this.speech = job;
     this.enqueue(job, sentences);
     job.ended = true;
-    void this.pump(job, this.taker, this.worker);
+    background(this.pump(job, this.taker, this.worker), "voice");
     return { spoken: true };
   }
 
@@ -462,7 +463,7 @@ export class VoiceSession {
     this.cancelSpeech();
     const job: SpeechJob = { turnId, cancelled: false, stream: undefined, queue: [], said: [], ended: false, wake: undefined };
     this.speech = job;
-    void this.pump(job, taker, worker);
+    background(this.pump(job, taker, worker), "voice");
     return job;
   }
 

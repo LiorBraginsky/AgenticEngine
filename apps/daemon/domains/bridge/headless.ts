@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { z } from "zod";
-import { homeDir, startProcess } from "@agentic/kernel";
+import { background, homeDir, startProcess } from "@agentic/kernel";
 import { PERMISSION_PROMPT_TOOL } from "./approve-server.js";
 import { MAX_BRIDGE_TEXT } from "./wire.js";
 
@@ -288,9 +288,10 @@ export class HeadlessClaudeCode {
     this.texts = [];
     this.log(`[claude-code] started ${bin}`);
     const reading = this.read(proc);
-    void proc.exited
+    const exit = proc.exited
       .then((code) => Promise.race([reading, Bun.sleep(EXIT_DRAIN_MS)]).then(() => code))
       .then((code) => this.onExit(proc, code));
+    background(exit, "claude-code");
     return proc;
   }
 

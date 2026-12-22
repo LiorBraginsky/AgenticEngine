@@ -175,9 +175,7 @@ describe("errors", () => {
 
   test("403 not eligible → auth, says the plan route is not available", async () => {
     const { c } = client([{ status: 403, body: { error: { code: "subscription_sharing_user_not_eligible", message: "x" } } }]);
-    const res = await complete(c, REQ);
-    if (!res.ok) expect(res).toMatchObject({ kind: "auth", detail: expect.stringContaining("not available") });
-    expect(res.ok).toBe(false);
+    expect(await complete(c, REQ)).toMatchObject({ ok: false, kind: "auth", detail: expect.stringContaining("not available") });
   });
 
   for (const kind of ["error", "response.failed"] as const) {

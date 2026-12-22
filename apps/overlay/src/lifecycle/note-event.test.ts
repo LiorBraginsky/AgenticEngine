@@ -21,14 +21,16 @@ test("noteEvent sends only the name and never throws", async () => {
   await Promise.resolve();
 });
 
+type Capture = Parameters<typeof notingCapture>[0];
+
 test("notingCapture notes whether the microphone opened and passes the outcome on", async () => {
   const notes: string[] = [];
   let stopped = 0;
-  const ok = notingCapture({ start: () => Promise.resolve(), stop: () => { stopped += 1; } }, (n) => notes.push(n));
+  const ok = notingCapture<Capture>({ start: () => Promise.resolve(), stop: () => { stopped += 1; } }, (n) => notes.push(n));
   await ok.start(() => {});
   ok.stop();
   expect(stopped).toBe(1);
-  const denied = notingCapture({ start: () => Promise.reject(new Error("NotAllowedError")), stop: () => {} }, (n) => notes.push(n));
+  const denied = notingCapture<Capture>({ start: () => Promise.reject(new Error("NotAllowedError")), stop: () => {} }, (n) => notes.push(n));
   await expect(denied.start(() => {})).rejects.toThrow("NotAllowedError");
   expect(notes).toEqual(["mic-opened", "mic-unavailable"]);
 });

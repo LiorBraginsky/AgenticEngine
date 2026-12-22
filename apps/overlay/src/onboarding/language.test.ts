@@ -10,7 +10,7 @@ const base = {
   voice: { enabled: false, stt: "whisper-large-v3-turbo", tts: { default: "zonos3-mini", languages: { en: "macos-say" } }, replyLanguage: "auto" },
   presence: { mode: "orb", character: "ember" },
   hotkeys: { ...DEFAULT_HOTKEYS },
-  proactivity: { remember: "armed", prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" } },
+  proactivity: { remember: "armed", prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" }, privatePlace: false, mutedUntil: null, silenced: [] },
 } satisfies EngineSettings;
 
 test("withVoiceChoice sets only the picked models; with no pick the settings are untouched", () => {

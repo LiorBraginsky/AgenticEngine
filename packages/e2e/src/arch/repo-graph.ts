@@ -19,7 +19,7 @@ export function readRepoText(path: string): string {
   return readText(posix.join(REPO_ROOT, path));
 }
 
-async function trackedFiles(): Promise<{ tracked: string[]; symlinks: string[] }> {
+export async function trackedFiles(): Promise<{ tracked: string[]; symlinks: string[] }> {
   const proc = await runProcess(["git", "-C", REPO_ROOT, "ls-files", "-s", "-z"], { stdout: "pipe" });
   if (proc.code !== 0 || proc.stdout === undefined) throw new Error(`git ls-files failed with exit code ${proc.code}`);
   const tracked = new Set<string>();

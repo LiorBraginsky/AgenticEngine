@@ -15,7 +15,9 @@ describe("Motion", () => {
       m.setLevel(1);
       for (let i = 0; i < 240; i++) {
         const f = m.step(DT);
-        for (const v of Object.values(f).flat()) if (typeof v === "number") expect(Number.isFinite(v)).toBe(true);
+        const numbers = Object.values(f).flat().filter((v) => typeof v === "number");
+        expect(numbers.length).toBeGreaterThan(0);
+        expect(numbers.every((v) => Number.isFinite(v))).toBe(true);
         expect(f.scale * (1 + f.stretch) + Math.abs(f.y)).toBeLessThan(1.5);
       }
     }

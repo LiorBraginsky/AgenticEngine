@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { z } from "zod";
 import type { SpokenLang } from "@agentic/voice-wire";
-import { hostEnv, startProcess, which } from "@agentic/kernel";
+import { background, hostEnv, startProcess, which } from "@agentic/kernel";
 
 export type VoiceWorkerErrorCode =
   | "voice_disabled"
@@ -157,8 +157,8 @@ export class ProcessVoiceWorker implements VoiceWorker {
     } catch (err) {
       throw new VoiceWorkerError("worker_unavailable", `voice worker failed to spawn: ${(err as Error).message}`);
     }
-    void this.readStdout();
-    void this.readStderr();
+    background(this.readStdout(), "voice");
+    background(this.readStderr(), "voice");
     this.exitPromise = this.proc.exited.then(
       (code) => this.onExit(code),
       () => this.onExit(null),
@@ -333,8 +333,8 @@ export class ProcessVoiceWorker implements VoiceWorker {
   private write(obj: Record<string, unknown>): boolean {
     if (this.dead) return false;
     try {
-      this.proc.stdin.write(JSON.stringify(obj) + "\n");
-      void Promise.resolve(this.proc.stdin.flush()).catch((err: unknown) => {
+      const sent = [this.proc.stdin.write(JSON.stringify(obj) + "\n"), this.proc.stdin.flush()];
+      Promise.all(sent).catch((err: unknown) => {
         const code = (err as { code?: unknown } | null)?.code;
         console.error(`[voice] a request could not reach the worker (${typeof code === "string" ? code : "write failed"})`);
       });

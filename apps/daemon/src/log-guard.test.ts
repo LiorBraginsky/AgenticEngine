@@ -163,8 +163,7 @@ describe("redact: long and hostile input", () => {
       };
       const small = time(50_000);
       const large = time(200_000);
-      if (large < 40) return;
-      expect(large / small).toBeLessThan(9);
+      expect(large).toBeLessThan(Math.max(40, small * 9));
     });
   }
 

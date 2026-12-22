@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { connectUnix, serveStdioLines, writeStdout } from "@agentic/kernel";
+import { background, connectUnix, serveStdioLines, writeStdout } from "@agentic/kernel";
 
 export const APPROVE_SERVER_NAME = "engine_approve";
 export const APPROVE_TOOL_NAME = "approve";
@@ -71,7 +71,7 @@ export class ApproveServer {
         });
         return;
       case "tools/call":
-        void this.call(id, params);
+        background(this.call(id, params), "approve-server");
         return;
       default:
         this.writeRpc({ id, error: { code: -32601, message: "method not found" } });

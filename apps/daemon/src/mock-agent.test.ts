@@ -30,6 +30,9 @@ test("mock ignores typed text — same color path regardless of input", () => {
   const a = advanceMockAgent(undefined, { type: "session_start", trigger: "user", text: "buy me a sandwich" });
   const b = advanceMockAgent(undefined, { type: "session_start", trigger: "user", text: "pick a color" });
   const callA = a.outbound[1]!; const callB = b.outbound[1]!;
+  const picker = { type: "tool_call", payload: { tool: "show_color_picker" } };
+  expect(callA).toMatchObject(picker);
+  expect(callB).toMatchObject(picker);
   if (callA.type === "tool_call" && callA.payload.tool === "show_color_picker" &&
       callB.type === "tool_call" && callB.payload.tool === "show_color_picker") {
     expect(callA.payload.args.picker.palette).toEqual(callB.payload.args.picker.palette);

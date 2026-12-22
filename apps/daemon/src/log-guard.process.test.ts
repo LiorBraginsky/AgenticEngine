@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { daemonEnv } from "../../../test-setup/daemon-env.js";
 
 const ENTRY = join(import.meta.dir, "index.ts");
 const procs: Bun.Subprocess[] = [];
@@ -42,16 +43,7 @@ function spawnDaemonLoggingToFile(extraEnv: Record<string, string>, existingLog:
   const fd = openSync(log, "a");
   fds.push(fd);
   const proc = Bun.spawn(["bun", ENTRY], {
-    env: {
-      ...process.env,
-      AGENTIC_DATA_DIR: dataDir,
-      AGENTIC_DAEMON_PORT: "0",
-      EMBEDDING_PROVIDER: "none",
-      LLM_PROVIDER: undefined,
-      AGENTIC_ENV: undefined,
-      AGENTIC_PARENT_PID: undefined,
-      ...extraEnv,
-    },
+    env: daemonEnv({ home: homedir(), dataDir, port: 0 }, extraEnv),
     stdout: fd,
     stderr: fd,
   });
@@ -152,7 +144,7 @@ test("the real daemon still exits non-zero when it cannot start (port taken), so
     const dataDir = mkdtempSync(join(tmpdir(), "daemon-log-guard-port-"));
     dirs.push(dataDir);
     const proc = Bun.spawn(["bun", ENTRY], {
-      env: { ...process.env, AGENTIC_DATA_DIR: dataDir, AGENTIC_DAEMON_PORT: String(taken.port), EMBEDDING_PROVIDER: "none", LLM_PROVIDER: undefined, AGENTIC_ENV: undefined, AGENTIC_PARENT_PID: undefined },
+      env: daemonEnv({ home: homedir(), dataDir, port: taken.port ?? 0 }),
       stdout: "ignore",
       stderr: "pipe",
     });
@@ -165,13 +157,8 @@ test("the real daemon still exits non-zero when it cannot start (port taken), so
   }
 }, 30_000);
 
-test("a log that cannot be written (full disk) does not take the process down", async () => {
-  let full: number;
-  try {
-    full = openSync("/dev/full", "a");
-  } catch {
-    return;
-  }
+test.if(existsSync("/dev/full"))("a log that cannot be written (full disk) does not take the process down", async () => {
+  const full = openSync("/dev/full", "a");
   fds.push(full);
   const r = await runScript(`
     const { installLogGuard } = await import(${GUARD});

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join, extname, resolve, normalize, sep } from "node:path";
 import { chromium, errors, type Browser, type BrowserContext, type Page, type WebSocketRoute } from "playwright-core";
 import { DAEMON_HOST, DAEMON_PORT } from "@agentic/contracts";
+import { daemonEnv } from "../../../test-setup/daemon-env.js";
 import { tauriShim } from "./tauri-shim.js";
 
 export const REPO_ROOT = resolve(import.meta.dir, "../../..");
@@ -138,23 +139,15 @@ export class Engine {
     const dataDir = join(scratch, ".agentic-engine");
     mkdirSync(dataDir, { recursive: true });
     const port = await freePort();
-    const env: Record<string, string> = {
-      ...(realHome !== undefined ? inheritedEnv() : {}),
-      ...(realHome !== undefined ? { PATH: process.env.PATH ?? "" } : { PATH: pathWithoutUv(process.env.PATH ?? ""), UV_OFFLINE: "1", HF_HUB_OFFLINE: "1" }),
-      HOME: home,
-      AGENTIC_DATA_DIR: dataDir,
-      AGENTIC_DAEMON_PORT: String(port),
+    const llm = opts.llmProvider === undefined ? "mock" : opts.llmProvider;
+    const env = daemonEnv({ home, dataDir, port, live: realHome !== undefined }, {
       AGENTIC_ENV: "dev",
       ...(realHome === undefined ? { MEMORY_PROVIDER: "dumb-tail" } : {}),
       ...opts.env,
-    };
-    const llm = opts.llmProvider === undefined ? "mock" : opts.llmProvider;
-    if (llm !== null) env.LLM_PROVIDER = llm;
+      ...(llm !== null ? { LLM_PROVIDER: llm } : {}),
+      ...(opts.savedAnthropicKey === true ? { AGENTIC_ENV: "dev", ANTHROPIC_API_KEY: FAKE_ANTHROPIC_KEY } : {}),
+    });
     if (opts.settings !== undefined) writeFileSync(join(dataDir, "settings.json"), JSON.stringify(opts.settings));
-    if (opts.savedAnthropicKey === true) {
-      env.AGENTIC_ENV = "dev";
-      env.ANTHROPIC_API_KEY = FAKE_ANTHROPIC_KEY;
-    }
     const proc = Bun.spawn(["bun", "--no-env-file", "run", DAEMON_ENTRY], { cwd: REPO_ROOT, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
     const log = { text: "" };
     void drain(proc.stdout, (s) => { log.text += s; });
@@ -274,19 +267,6 @@ export class Engine {
     await killAndWait(this.proc);
     rmSync(this.scratch, { recursive: true, force: true });
   }
-}
-
-export function pathWithoutUv(path: string): string {
-  return path.split(":").filter((d) => d !== "" && !existsSync(join(d, "uv")) && !existsSync(join(d, "uvx"))).join(":");
-}
-
-function inheritedEnv(): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (v === undefined || k === "LLM_PROVIDER" || k.startsWith("AGENTIC_") || k.endsWith("_API_KEY")) continue;
-    out[k] = v;
-  }
-  return out;
 }
 
 function closable(code: number): boolean {

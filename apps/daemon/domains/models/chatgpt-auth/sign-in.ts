@@ -2,7 +2,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
-import { acquireLock, serve, type Lock } from "@agentic/kernel";
+import { background, acquireLock, serve, type Lock } from "@agentic/kernel";
 import type { KeychainItem } from "./oauth-item-store.js";
 import { PLAN_SCOPE, decodeRecord, encodeRecord, type ChatGPTRecord } from "./record.js";
 import { AUTHORIZE_URL, AUTH_ISSUER, PLAN_RESOURCE, postTokenGrant } from "./token-endpoint.js";
@@ -123,9 +123,9 @@ export function listenForCallback(deadlineMs = SIGN_IN_DEADLINE_MS): CallbackLis
   const timer = setTimeout(() => resolve(null), deadlineMs);
   const close = () => {
     clearTimeout(timer);
-    void server.stop(true);
+    background(server.stop(true), "sign-in");
   };
-  void next.finally(() => setTimeout(close, 0));
+  background(next.finally(() => setTimeout(close, 0)), "sign-in");
   return { redirectUri: `http://127.0.0.1:${server.port}${CALLBACK_PATH}`, next, close };
 }
 

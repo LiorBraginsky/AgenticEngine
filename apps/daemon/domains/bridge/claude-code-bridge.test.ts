@@ -1,7 +1,18 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { ClaudeCodeBridge, BRIDGE_REPLACED_CODE, type BridgeSocket } from "./claude-code-bridge.js";
 import { EngineVoiceChannel, type ChannelSocket } from "./channel.js";
 import { MAX_BRIDGE_TEXT } from "./wire.js";
+
+function captureOutput(): { text(): string; restore(): void } {
+  const spies = [
+    ...(["log", "info", "warn", "error", "debug"] as const).map((m) => spyOn(console, m)),
+    ...[process.stdout, process.stderr].map((s) => spyOn(s, "write")),
+  ];
+  return {
+    text: () => spies.flatMap((s) => s.mock.calls.map((args: unknown[]) => args.map((a) => (typeof a === "string" ? a : Bun.inspect(a))).join(" "))).join("\n"),
+    restore: () => spies.forEach((s) => s.mockRestore()),
+  };
+}
 
 class FakeServerSocket implements BridgeSocket {
   readonly data = {};
@@ -78,6 +89,7 @@ afterEach(() => {
 function makeChannel(speakTimeoutMs = 10_000) {
   const lines: Record<string, unknown>[] = [];
   const sockets: FakeClientSocket[] = [];
+  const logs: string[] = [];
   const ch = new EngineVoiceChannel({
     write: (l) => lines.push(JSON.parse(l) as Record<string, unknown>),
     url: "ws://127.0.0.1:1/bridge",
@@ -88,6 +100,7 @@ function makeChannel(speakTimeoutMs = 10_000) {
       return s;
     },
     speakTimeoutMs,
+    log: (l) => logs.push(l),
   });
   channels.push(ch);
   ch.start();
@@ -98,7 +111,7 @@ function makeChannel(speakTimeoutMs = 10_000) {
     return rpcId;
   };
   const result = (rpcId: number) => lines.find((l) => l.id === rpcId)?.result as { isError?: boolean; content: { text: string }[] } | undefined;
-  return { ch, lines, sockets, speak, result };
+  return { ch, lines, sockets, logs, speak, result };
 }
 
 test("channel: speak before Engine is reachable is reported as not heard; invalid args are an error", () => {
@@ -133,6 +146,27 @@ test("channel: utterance → channel notification; speak waits for the daemon's 
   expect(ch.connected).toBe(false);
   expect(result(r2)?.isError).toBe(true);
   expect(result(r2)?.content[0]!.text).toContain("connection closed");
+});
+
+test("channel: the log holds lifecycle lines only, never what the user said or Claude spoke", () => {
+  const output = captureOutput();
+  try {
+    const { sockets, logs, speak, result } = makeChannel();
+    speak("marker-too-early");
+    const s = sockets[0]!;
+    s.emit("open");
+    s.emit("message", JSON.stringify({ type: "utterance", utterance_id: "1", text: "marker-utterance" }));
+    s.emit("message", JSON.stringify({ type: "bogus", text: "marker-bogus" }));
+    const said = speak("marker-spoken");
+    s.emit("message", JSON.stringify({ type: "speak_result", id: "1", spoken: true }));
+    expect(result(said)?.content[0]!.text).toBe("spoken");
+    speak("marker-pending");
+    s.emit("close");
+    expect(logs).toEqual(["[engine-voice] connected to Engine", "[engine-voice] Engine connection closed; reconnecting"]);
+    expect(output.text()).not.toContain("marker");
+  } finally {
+    output.restore();
+  }
 });
 
 test("channel: a speak the daemon never answers times out as not heard", async () => {

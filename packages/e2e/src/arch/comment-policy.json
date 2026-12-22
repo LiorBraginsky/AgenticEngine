@@ -29,11 +29,6 @@
     },
     {
       "file": "apps/overlay/src-tauri/src/reset.rs",
-      "text": "/// The `connector.` prefix the daemon's connectors/secrets.ts uses, with a safe charset. Broader\n/// than the daemon's ACCOUNT_RE on purpose (an older account shape is removed too), but never an\n/// API key (`*_API_KEY`) or a sign-in (`chatgpt.*`).",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/overlay/src-tauri/src/reset.rs",
       "text": "/// The connector accounts to delete, listed before anything is stopped or deleted. None when the\n/// Keychain cannot be listed (locked): then the reset refuses, rather than wiping the connectors'\n/// settings and leaving their tokens behind with no UI to remove them.",
       "why": "waits for the owner"
     },
@@ -45,11 +40,6 @@
     {
       "file": "apps/overlay/src-tauri/src/sidecar.rs",
       "text": "/// When to restart a crashed daemon: back off 1 s, 2 s, 4 s … (max 30 s), and give up after\n/// `MAX_CRASHES` crashes within `WINDOW` (a daemon that cannot stay up should not spin).",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/overlay/src-tauri/src/sidecar.rs",
-      "text": "/// `<dataDir>`: AGENTIC_DATA_DIR, else `$HOME/.agentic-engine`.\n/// Mirrors `resolveDataDir()` in packages/kernel/src/platform/data-dir.ts.",
       "why": "waits for the owner"
     },
     {

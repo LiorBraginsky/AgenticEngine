@@ -1,6 +1,5 @@
 import { KEYCHAIN_SERVICE } from "../domains/secrets/index.js";
-import { CHATGPT_HOST_ID_ACCOUNT, CHATGPT_OAUTH_ACCOUNT, chatgptLockPath, chunkedKeychainItem, keychainItem } from "../domains/models/index.js";
-import { openaiJwks, signIn } from "../domains/models/chatgpt-auth/sign-in.js";
+import { CHATGPT_HOST_ID_ACCOUNT, CHATGPT_OAUTH_ACCOUNT, chatgptLockPath, chunkedKeychainItem, keychainItem, openaiJwks, signIn } from "../domains/models/index.js";
 
 const args = process.argv.slice(2);
 const unknown = args.filter((a) => a !== "--new-account");

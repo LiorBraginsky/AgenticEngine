@@ -3,8 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HybridRanker, MemoryActionPort, MemoryStore, RuleBasedScanner, WriteGate } from "../../memory/index.js";
 import { createBrainProvider, type ProviderSessionState, REMEMBERED_LABEL } from "../../providers/index.js";
-import { observeModelClient } from "../../models/observe.js";
-import type { ModelClient } from "../../models/index.js";
+import { observeModelClient, type ModelClient } from "../../models/index.js";
 import type { Check, EvalCase, Outcome } from "./cases.js";
 
 export async function runCase(c: EvalCase, client: ModelClient, now: () => number = performance.now.bind(performance)): Promise<Outcome> {

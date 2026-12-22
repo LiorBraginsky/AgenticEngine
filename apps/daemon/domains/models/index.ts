@@ -5,6 +5,7 @@ export { chatgptLockPath } from "./chatgpt-auth/file-lock.js";
 export { CHATGPT_HOST_ID_ACCOUNT, CHATGPT_OAUTH_ACCOUNT, chunkedKeychainItem, keychainItem } from "./chatgpt-auth/oauth-item-store.js";
 export { encodeRecord } from "./chatgpt-auth/record.js";
 export { createChatGPTTokenSource } from "./chatgpt-auth/token-source.js";
+export { openaiJwks, signIn } from "./chatgpt-auth/sign-in.js";
 export { complete } from "./complete.js";
 export {
   DEFAULT_ROLE_MODELS,
@@ -20,6 +21,7 @@ export {
 } from "./config.js";
 export type { EndpointConfig } from "./config.js";
 export { withCostRecording } from "./cost.js";
+export { observeModelClient } from "./observe.js";
 export { createRoleBaseClient, createRoleModelClient, roleCredential } from "./role-client.js";
 export type { RoleClientOptions, RoleCredential } from "./role-client.js";
 export { BrainToolDetector } from "./tool-support.js";

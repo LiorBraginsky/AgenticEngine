@@ -17,6 +17,7 @@
 import "../../../../test-setup/child-isolation.js";
 import { ensureDir, hostEnv, which } from "@agentic/kernel";
 import { join } from "node:path";
+import { z } from "zod";
 import { closeBrowser, runScript } from "../harness.js";
 import { Blocked, FlowCtx, type FlowResult } from "./flow.js";
 import { f12BuiltApp, setToolchainHome } from "./flow-app.js";
@@ -47,6 +48,8 @@ const FLOWS: Record<string, { title: string; drive: Drive; voice?: boolean }> = 
 const MANUAL: Record<string, string> = {
   F17: "reply language per sentence: manual only (real voice models). see the verify-engine skill, features/voice.md",
 };
+
+const SummarySchema = z.array(z.object({ flow: z.string(), verdict: z.enum(["PASS", "FAIL", "BLOCKED"]), evidence: z.string(), seconds: z.number(), error: z.string().optional() }));
 
 async function driveFlows(ids: readonly string[], build: boolean): Promise<boolean> {
   const run = Run.currentOrCreate();
@@ -92,7 +95,7 @@ async function driveFlows(ids: readonly string[], build: boolean): Promise<boole
     await closeBrowser();
   }
   const summaryPath = join(run.dir, "summary.json");
-  const earlier = readJson<FlowResult[]>(summaryPath) ?? [];
+  const earlier = readJson(summaryPath, SummarySchema) ?? [];
   const merged = [...earlier.filter((r) => !results.some((n) => n.flow === r.flow)), ...results];
   writeJson(summaryPath, merged.map(({ flow, verdict, evidence, seconds, error }) => ({ flow, verdict, evidence, seconds, ...(error !== undefined ? { error: error.split("\n")[0] } : {}) })));
   say("summary:");

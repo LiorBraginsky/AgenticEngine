@@ -1,25 +1,27 @@
 import { join } from "node:path";
-import { ensureDir, hostEnv, hostExecPath, hostPlatform, pathExists, readText, removeFile, runProcess, tempDir, which, writeFileAtomic } from "@agentic/kernel";
+import { ensureDir, hostEnv, hostExecPath, hostPlatform, pathExists, removeFile, runProcess, tempDir, which, writeFileAtomic } from "@agentic/kernel";
+import { z } from "zod";
 import { closeBrowser, getBrowser } from "../harness.js";
 import { Installation, localModelSettings, MainSocket, ALLOWED_ORIGIN } from "../safety-net/harness.js";
 import { lastUserText, ScriptedModel } from "../safety-net/scripted-model.js";
 import { FAKE_WORKER_CMD, instanceEnv } from "./instances.js";
 import { commandOf, descendants, envOf, forbiddenDescendants, isRealVoiceWorkerOrUv, listeners, pause, processTable, stillOurs, stopPid, until } from "./proc.js";
-import { LIVE_ENGINE_PORT, readJson, REMOVABLE_PREFIXES, REPO_ROOT, Run, say, writeJson, type StartedPid } from "./run.js";
+import { LIVE_ENGINE_PORT, readAuthToken, readJson, REMOVABLE_PREFIXES, REPO_ROOT, Run, say, StartedPidSchema, writeJson } from "./run.js";
 
-export interface BaseState {
-  runId: string;
-  status: "starting" | "running" | "stopped";
-  port: number;
-  modelUrl: string;
-  home: string;
-  dataDir: string;
-  installationRoot: string;
-  daemon: StartedPid;
-  supervisor: StartedPid;
-  gitHead: string;
-  startedAt: string;
-}
+const BaseStateSchema = z.object({
+  runId: z.string(),
+  status: z.enum(["starting", "running", "stopped"]),
+  port: z.number().int().min(1).max(65535),
+  modelUrl: z.string(),
+  home: z.string(),
+  dataDir: z.string(),
+  installationRoot: z.string(),
+  daemon: StartedPidSchema,
+  supervisor: StartedPidSchema,
+  gitHead: z.string(),
+  startedAt: z.string(),
+});
+export type BaseState = z.infer<typeof BaseStateSchema>;
 
 const DAEMON_MARKER = "apps/daemon/src/index.ts";
 const SUPERVISOR_MARKER = "verify.ts launch";
@@ -87,13 +89,9 @@ export async function launch(): Promise<void> {
 function baseState(): { run: Run; state: BaseState } {
   const run = Run.current();
   if (!run) throw new Error("no run yet: start one with `bun packages/e2e/src/verify/verify.ts launch`");
-  const state = readJson<BaseState>(run.statePath);
+  const state = readJson(run.statePath, BaseStateSchema);
   if (!state) throw new Error(`run ${run.id} has no state.json: its launch did not get ready`);
   return { run, state };
-}
-
-function tokenOf(state: BaseState): string {
-  return readText(join(state.dataDir, "auth-token")).trim();
 }
 
 export async function doctor(): Promise<boolean> {
@@ -147,7 +145,7 @@ export async function doctor(): Promise<boolean> {
 }
 
 async function api(state: BaseState, method: string, path: string, json?: unknown): Promise<{ status: number; body: unknown }> {
-  const headers: Record<string, string> = { authorization: `Bearer ${tokenOf(state)}`, origin: ALLOWED_ORIGIN };
+  const headers: Record<string, string> = { authorization: `Bearer ${readAuthToken(state.dataDir)}`, origin: ALLOWED_ORIGIN };
   if (json !== undefined) headers["content-type"] = "application/json";
   const res = await fetch(`http://127.0.0.1:${state.port}${path}`, { method, headers, ...(json !== undefined ? { body: JSON.stringify(json) } : {}) });
   const text = await res.text();
@@ -171,7 +169,7 @@ export async function apiCommand(method: string, path: string, json: string | un
 
 export async function turnCommand(text: string): Promise<void> {
   const { run, state } = baseState();
-  const main = await MainSocket.open(`ws://127.0.0.1:${state.port}/`, tokenOf(state));
+  const main = await MainSocket.open(`ws://127.0.0.1:${state.port}/`, readAuthToken(state.dataDir));
   try {
     const r = await main.turn(text, { timeoutMs: 20_000 });
     const dir = run.flowDir("manual");
@@ -201,7 +199,7 @@ export async function cleanup(): Promise<boolean> {
     }
     if (!known.has(d.pid)) run.recordPid({ pid: d.pid, what: `descendant (parent ${d.ppid})`, marker: d.command.slice(0, 80) });
   }
-  const state = readJson<BaseState>(run.statePath);
+  const state = readJson(run.statePath, BaseStateSchema);
   if (state && state.status === "running") {
     writeFileAtomic(join(run.dir, "stop"), "stop\n", { mode: 0o644, temp: "unique" });
     say(`asked the launch supervisor (pid ${state.supervisor.pid}) to stop`);

@@ -1,5 +1,6 @@
 import { join, resolve } from "node:path";
 import { ensureDir, pathExists, readText, tempDir, writeFileAtomic } from "@agentic/kernel";
+import { z } from "zod";
 
 export const REPO_ROOT = resolve(import.meta.dir, "../../../..");
 export const VERIFY_ROOT = join(REPO_ROOT, "packages/e2e/artifacts/verify");
@@ -17,15 +18,18 @@ export function writeJson(path: string, value: unknown): void {
   writeText(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-export function readJson<T>(path: string): T | undefined {
-  return pathExists(path) ? (JSON.parse(readText(path)) as T) : undefined;
+export function readJson<T>(path: string, schema: z.ZodType<T>): T | undefined {
+  return pathExists(path) ? schema.parse(JSON.parse(readText(path))) : undefined;
 }
 
-export interface StartedPid {
-  pid: number;
-  what: string;
-  marker: string;
+const AuthTokenSchema = z.string().trim().regex(/^[0-9a-f]{64}$/, "not a daemon access token");
+
+export function readAuthToken(dataDir: string): string {
+  return AuthTokenSchema.parse(readText(join(dataDir, "auth-token")));
 }
+
+export const StartedPidSchema = z.object({ pid: z.number().int().positive(), what: z.string(), marker: z.string() });
+export type StartedPid = z.infer<typeof StartedPidSchema>;
 
 export class Run {
   readonly dir: string;
@@ -106,7 +110,7 @@ export class Run {
     return readText(this.pidsPath)
       .split("\n")
       .filter((l) => l.trim() !== "")
-      .map((l) => JSON.parse(l) as StartedPid);
+      .map((l) => StartedPidSchema.parse(JSON.parse(l)));
   }
 }
 

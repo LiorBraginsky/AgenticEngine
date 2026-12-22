@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { ensureDir, hostEnv, hostExecPath, listFiles, pathExists, readText, runProcess, serve, startProcess, tempDir, writeFileAtomic } from "@agentic/kernel";
+import { ensureDir, hostEnv, hostExecPath, listFiles, pathExists, runProcess, serve, startProcess, tempDir, writeFileAtomic } from "@agentic/kernel";
 import { modelServerReleaseFor, parseRustHostTriple, UV_VERSION, uvReleaseFor } from "../../../../apps/daemon/scripts/build-sidecar-lib.js";
 import { ALLOWED_ORIGIN, localModelSettings, MainSocket } from "../safety-net/harness.js";
 import { lastUserText, ScriptedModel } from "../safety-net/scripted-model.js";
@@ -7,7 +7,7 @@ import { Blocked, transcript, type FlowCtx } from "./flow.js";
 import { bunTest } from "./flows-daemon.js";
 import { afterStop, guardDescendants, instanceEnv, recordDaemon } from "./instances.js";
 import { listeners, stopPid, until } from "./proc.js";
-import { REPO_ROOT, SCRATCH_PREFIX, type Run } from "./run.js";
+import { readAuthToken, REPO_ROOT, SCRATCH_PREFIX, type Run } from "./run.js";
 
 const TAURI = join(REPO_ROOT, "apps/overlay/src-tauri");
 const APP = join(TAURI, "target/release/bundle/macos/overlay.app");
@@ -128,7 +128,7 @@ export async function f12BuiltApp(run: Run, ctx: FlowCtx, build: boolean): Promi
     }, 30_000);
     const pid = await recordDaemon(run, ctx, port, "bundled daemon executable", binary);
     ctx.check("the bundled daemon starts and listens on 127.0.0.1 (its pid owns the port)", pid === proc.pid, { pid, started: proc.pid });
-    const token = readText(tokenFile).trim();
+    const token = readAuthToken(dataDir);
     const noToken = await fetch(`http://127.0.0.1:${port}/settings`, { headers: { origin: ALLOWED_ORIGIN } });
     await noToken.arrayBuffer();
     ctx.check("without the token it refuses (401)", noToken.status === 401, noToken.status);

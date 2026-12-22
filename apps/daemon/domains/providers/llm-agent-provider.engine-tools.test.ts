@@ -3,11 +3,15 @@
  * and refused after untrusted text reached the model in the same turn.
  */
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createLlmAgentProvider } from "./llm-agent-provider.js";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
 import type { ProviderInput } from "./provider.js";
 import type { ApprovalGatePort, ConnectorToolPort } from "../connectors/index.js";
 import { PendingApprovals } from "../connectors/index.js";
+import { MemoryActionPort, MemoryStore, RuleBasedScanner, WriteGate } from "../memory/index.js";
 import type { EngineToolPort, EngineToolTurn } from "./engine-tools.js";
 
 const START: Extract<ProviderInput, { type: "session_start" }> = { type: "session_start", trigger: "user", text: "ask Claude to fix the tests", client_session_id: "c" };
@@ -123,6 +127,28 @@ test("an engine tool result marked untrusted (Claude Code's report) taints the r
   ]);
   await createLlmAgentProvider({ id: "llm", model: client, engineToolPort: port }).advance(undefined, START);
   expect(seen).toEqual([true]);
+});
+
+test("after a memory search in the same turn, the engine tool sees the turn as untrusted", async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "engine-tools-memory-"));
+  const store = new MemoryStore({ dataDir });
+  try {
+    const scanner = new RuleBasedScanner();
+    const memory = new MemoryActionPort(store, new WriteGate(store, scanner), scanner, { searchFacts: async () => [], searchArchive: async () => [] });
+    const { port, seen } = enginePort();
+    const { client, requests } = scriptedModel([
+      [CALL("m1", "memory_search", { query: "tests" }), DONE("tool_use")],
+      [CALL("c1", "claude_code", { task: "fix the tests" }), DONE("tool_use")],
+      [TEXT("I won't."), DONE("end")],
+    ]);
+    const r = await createLlmAgentProvider({ id: "llm", model: client, memoryActionPort: memory, engineToolPort: port }).advance(undefined, START);
+    expect(r.ok).toBe(true);
+    expect(JSON.parse(resultOf(requests[1]!))).toMatchObject({ ok: true });
+    expect(seen.map((s) => s.untrustedSeen)).toEqual([true]);
+  } finally {
+    store.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  }
 });
 
 test("a spoken answer to a connector card (its result is in this turn's message) taints the turn", async () => {

@@ -491,6 +491,40 @@ class DebugLogTest(unittest.TestCase):
         self.assertNotIn("секретний", err)
 
 
+class TtsCleanupTest(unittest.TestCase):
+    def test_a_cancelled_streams_cleanup_leaves_the_event_loop_free(self) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker as vw
+
+        cleaned_on: list[int] = []
+        sent: list[dict[str, Any]] = []
+
+        class _Models:
+            def tts(self, text: str, lang: str, out: Any) -> Any:
+                try:
+                    while True:
+                        yield b"\0\0"
+                finally:
+                    cleaned_on.append(threading.get_ident())
+
+        class _Out:
+            def send(self, obj: dict[str, Any]) -> None:
+                sent.append(obj)
+                if "pcm" in obj:
+                    worker.tts_cancel["r"].set()
+
+        async def speak() -> int:
+            worker.tts_cancel["r"] = threading.Event()
+            await asyncio.wait_for(worker.run_tts("r", "Hello.", "en"), DEADLINE_S)
+            return threading.get_ident()
+
+        worker = vw.Worker(_Models(), _Out())
+        loop_thread = asyncio.run(speak())
+        self.assertEqual(sent[-1], {"id": "r", "done": True, "cancelled": True})
+        self.assertEqual(len(cleaned_on), 1)
+        self.assertNotEqual(cleaned_on[0], loop_thread)
+
+
 class TtsFallbackRetryTest(unittest.TestCase):
     """A voice that fails to load speaks with `say` for now, but is tried again on the next load
     (e.g. once the user downloaded it), and is tried only once per load for all languages."""

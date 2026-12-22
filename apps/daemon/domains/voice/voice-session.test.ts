@@ -1,9 +1,9 @@
-import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, jest, spyOn, test } from "bun:test";
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
 import { VoiceApprovals } from "../bridge/approvals.js";
 import type { AnnounceResult } from "./voice-session.js";
-import { VOICE_OFF_CLOSE_CODE, VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
+import { FATE_WAIT_MAX_MS, VOICE_OFF_CLOSE_CODE, VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
 import { ReplyTap } from "./reply-tap.js";
 import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, MAX_QUEUED_ANNOUNCE_SENTENCES, VoiceSession, type VoiceSettings } from "./voice-session.js";
 import { loadLangStats } from "./text.js";
@@ -493,6 +493,47 @@ describe("VoiceHub — Settings turns voice on and off live", () => {
       hub.close(b);
     } finally {
       hub.stop();
+    }
+  });
+});
+
+describe("VoiceHub — a brain never waits forever for its turn", () => {
+  test("the mic falls silent just after the user went on: the turn stays undecided, and its brain may act after the longest wait", async () => {
+    const hub = new VoiceHub({ createWorker: () => new FakeWorker() });
+    try {
+      const sent: ServerMessage[] = [];
+      const ws = { data: {}, send: (d: string | Uint8Array) => (typeof d === "string" && sent.push(JSON.parse(d) as ServerMessage), 1) };
+      const seen = async (ok: (m: ServerMessage) => boolean) => {
+        for (let i = 0; i < 2000 && !sent.some(ok); i++) await Promise.resolve();
+        return sent.find(ok);
+      };
+      const mic = (amp: number, frames: number) => hub.message(ws, new Uint8Array(new Int16Array(frames * VAD_FRAME).fill(amp).buffer));
+      hub.message(ws, JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+      await seen((m) => m.type === "voice_state" && m.state === "listening");
+      mic(9000, 16);
+      mic(0, 10);
+      const turn = await seen((m) => m.type === "user_turn");
+      if (turn?.type !== "user_turn") throw new Error("no spoken turn");
+      hub.message(ws, JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: "c1" }));
+      sent.length = 0;
+      mic(9000, 3);
+      expect(await seen((m) => m.type === "voice_state" && m.state === "hearing")).toBeDefined();
+
+      jest.useFakeTimers();
+      let mayAct: boolean | undefined;
+      void hub.turnKept("c1").then((k) => (mayAct = k));
+      const settle = async () => {
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+      };
+      jest.advanceTimersByTime(FATE_WAIT_MAX_MS - 1);
+      await settle();
+      expect(mayAct).toBeUndefined();
+      jest.advanceTimersByTime(1);
+      await settle();
+      expect(mayAct).toBe(true);
+    } finally {
+      hub.stop();
+      jest.useRealTimers();
     }
   });
 });

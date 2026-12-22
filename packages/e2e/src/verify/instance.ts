@@ -199,11 +199,18 @@ export async function cleanup(): Promise<boolean> {
     }
     if (!known.has(d.pid)) run.recordPid({ pid: d.pid, what: `descendant (parent ${d.ppid})`, marker: d.command.slice(0, 80) });
   }
-  const state = readJson(run.statePath, BaseStateSchema);
-  if (state && state.status === "running") {
+  let state: BaseState | undefined;
+  try {
+    state = readJson(run.statePath, BaseStateSchema);
+  } catch {
+    clean = false;
+    say(`FAIL  ${run.statePath} is not a state file of this driver; stopping the recorded processes without it`);
+  }
+  const supervisor = state?.supervisor;
+  if (state?.status === "running" && supervisor !== undefined) {
     writeFileAtomic(join(run.dir, "stop"), "stop\n", { mode: 0o644, temp: "unique" });
-    say(`asked the launch supervisor (pid ${state.supervisor.pid}) to stop`);
-    const gone = await until("the supervisor to stop", async () => !(await stillOurs(state.supervisor)), 30_000).catch(() => false);
+    say(`asked the launch supervisor (pid ${supervisor.pid}) to stop`);
+    const gone = await until("the supervisor to stop", async () => !(await stillOurs(supervisor)), 30_000).catch(() => false);
     if (!gone) say("the supervisor did not stop in 30 s: stopping its processes by pid");
   }
   const stillLive: number[] = [];

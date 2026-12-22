@@ -8,6 +8,7 @@
  */
 
 import { test, expect, spyOn, beforeEach, afterEach } from "bun:test";
+import { installLogGuard } from "../../src/log-guard.js";
 
 // Save and restore the env var around each test so tests don't bleed state.
 let savedDebug: string | undefined;
@@ -115,35 +116,21 @@ test("MEMORY_DEBUG=1 + retrieve stage → one [memory-debug] retrieve line with 
 
 test("MEMORY_DEBUG=1 → payload contains no key-shaped secret and no 'Bearer'", async () => {
   process.env["MEMORY_DEBUG"] = "1";
-
   const { memDebug } = await import("./debug-log.js");
-
-  const captured: string[] = [];
-  const spy = spyOn(console, "error").mockImplementation((...args: unknown[]) => {
-    captured.push(args.join(" "));
-  });
+  const key = ["sk", "ant", "api03", "q7".repeat(24)].join("-");
+  const bearer = "z9".repeat(20);
+  const printed: string[] = [];
+  const restore = installLogGuard({ err: (line) => printed.push(line) });
   try {
-    // Send a payload that intentionally does NOT contain key or token — the module
-    // must never let a caller sneak them through either.
-    memDebug("forget", {
-      route: "forgetFact",
-      target: { provenance: "thread:t1", normalizedText: "user likes blue" },
-      deletedIds: ["f1", "f2"],
-      deletedCount: 2,
-    });
-
-    expect(captured.length).toBeGreaterThan(0);
-    for (const line of captured) {
-      // No "Bearer" token shape
-      expect(line).not.toMatch(/Bearer\s+[A-Za-z0-9\-_]+/);
-      // No raw Anthropic API key shape (sk-ant-...)
-      expect(line).not.toMatch(/sk-ant-[A-Za-z0-9\-_]+/);
-      // No generic API key prefix pattern
-      expect(line).not.toMatch(/sk-[A-Za-z0-9]{20,}/);
-    }
+    memDebug("forget", { route: "forgetFact", factPreview: `my key is ${key}`, header: `Authorization: Bearer ${bearer}`, deletedCount: 2 });
   } finally {
-    spy.mockRestore();
+    restore();
   }
+  expect(printed).toHaveLength(1);
+  expect(printed[0]).toContain("[memory-debug] forget");
+  expect(printed[0]).toContain("deletedCount");
+  expect(printed[0]).not.toContain(key);
+  expect(printed[0]).not.toContain(bearer);
 });
 
 // ── Test 4: MEMORY_DEBUG() function re-reads env dynamically ──────────────

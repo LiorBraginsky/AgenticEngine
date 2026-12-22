@@ -6,7 +6,8 @@ import { MemoryStore } from "./store.js";
 import { ConsolidationHook } from "./consolidation-hook.js";
 import { registerDistiller } from "./distiller-registration.js";
 import { RuleBasedScanner } from "./scanner/memory-scanner.js";
-import type { MemoryProvider, DistillDelta } from "./memory-provider.js";
+import type { MemoryScanner, ScanVerdict } from "./scanner/memory-scanner.js";
+import type { MemoryProvider, DistillDelta, FactOp } from "./memory-provider.js";
 import { SmartDistillError } from "./providers/smart-distiller-provider.js";
 import { WriteGate } from "./write-gate.js";
 
@@ -815,47 +816,47 @@ test("dismiss() surfaces a throwing distiller's error so the WS handler catch is
 
 // ─── carry-forward: quarantine enforcement ────────────────────────────────────
 
-test("S3: scope-escalation machine fact → quarantined, not inserted", async () => {
+const claimsGlobalScope: MemoryProvider = {
+  id: "test-global-scope",
+  distill: async (s, threadId) => ({
+    threadId,
+    ops: [{ op: "new", fact: "remember this everywhere", canonical: "remember this everywhere", topics: [], scope: "global" } as FactOp],
+    candidateIds: [],
+    distilledThroughMarker: s.readThreadMarker(threadId),
+    distilledThroughTurn: s.maxTurnIndex(threadId),
+  }),
+  retrieve: async () => ({ messages: [], injectedFactIds: [] }),
+};
+
+async function distillGlobalClaim(scanner: MemoryScanner): Promise<{ fact: string; scope: string }[]> {
   const { store } = freshStore();
   const hook = new ConsolidationHook(store);
-
-  // A provider that emits one fact with scope='global' authored by machine.
-  const globalScopeProvider: MemoryProvider = {
-    id: "test-global-scope",
-    distill: async (s, threadId) => ({
-      threadId,
-      ops: [{
-        op: "new",
-        fact: "remember this everywhere",
-        canonical: "remember this everywhere",
-        topics: [],
-        // No targetOrdinal — it's a new op
-      }],
-      candidateIds: [],
-      distilledThroughMarker: s.readThreadMarker(threadId),
-      distilledThroughTurn: s.maxTurnIndex(threadId),
-    }),
-    retrieve: async () => ({ messages: [], injectedFactIds: [] }),
-  };
-
-  // Note: The scanner checks scope on the distilled fact as it's being written.
-  // In the new delta path, provenance is thread-level ("thread:<id>"), scope is
-  // forced to "cross-thread" for new inserts. The global-scope test needs a different
-  // approach — we need the provider to somehow cause a global-scope insert.
-  // Since the new delta-apply path always inserts with scope:"cross-thread" for new ops,
-  // the scope-escalation rule won't fire from a FactOp. Skip this test for now
-  // (quarantine is still tested for raw inserts in store.test.ts).
-  // Actually — let's test what we can: a provider that tries to insert a "poison" fact.
-
-  registerDistiller(hook, store, globalScopeProvider, new RuleBasedScanner());
+  registerDistiller(hook, store, claimsGlobalScope, scanner);
   const t = store.createThread();
   store.appendMessages(t, [{ role: "user", content: "global fact" }], "s1");
   await hook.dismiss([t]);
-
-  // The fact should be inserted (scope is cross-thread in delta path, scanner passes)
-  // This test mainly verifies no crash. The scope-escalation test is for the scan layer.
-  expect(store.readDistilledFacts(10)).toBeDefined();
+  const rows = store.rawDb().query("SELECT fact, scope FROM distilled_facts").all() as { fact: string; scope: string }[];
   store.close();
+  return rows;
+}
+
+test("S3: a provider that asks for global scope gets a cross-thread fact", async () => {
+  expect(await distillGlobalClaim(new RuleBasedScanner())).toEqual([{ fact: "remember this everywhere", scope: "cross-thread" }]);
+});
+
+test("S3: scope-escalation machine fact → quarantined, not inserted", async () => {
+  const rules = new RuleBasedScanner();
+  const verdicts: ScanVerdict[] = [];
+  const seesGlobalScope: MemoryScanner = {
+    id: "sees-global-scope",
+    scan: (input) => {
+      const verdict = rules.scan({ ...input, scope: "global" });
+      verdicts.push(verdict);
+      return verdict;
+    },
+  };
+  expect(await distillGlobalClaim(seesGlobalScope)).toEqual([]);
+  expect(verdicts).toEqual([expect.objectContaining({ ok: false, rule: "scope-escalation" })]);
 });
 
 test("a poisoned fact string is quarantined at scan, not inserted (5d)", async () => {

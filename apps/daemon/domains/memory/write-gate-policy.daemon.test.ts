@@ -192,7 +192,7 @@ test("DoD#2: a machine distill/edit+forget does NOT overwrite a human entry — 
 
 // ─── DoD #3 — structural grep: no second write path ──────────────────────────
 
-test("DoD#3: every memory write still flows through the single WRITE-GATE — no second INSERT INTO messages path and no appendMessages caller outside write-gate.ts", () => {
+test("DoD#3: every memory write still flows through the single WRITE-GATE — no second INSERT INTO messages path, no appendMessages caller outside write-gate.ts, and no other writer of mutations", () => {
   // Walk all non-test TypeScript sources of the daemon package: every folder next to its
   // package.json except scripts (probes write test data on purpose) and node_modules.
   const packageRoot = pjoin(import.meta.dir, "..", "..");
@@ -237,5 +237,13 @@ test("DoD#3: every memory write still flows through the single WRITE-GATE — no
     if (/\.appendMessages\(/.test(text) && !f.endsWith("/store.ts") && !f.endsWith("/write-gate.ts")) {
       throw new Error(`DoD#3 FAIL — appendMessages called outside the WRITE-GATE in ${f}`);
     }
+
+    if (f === pjoin(import.meta.dir, "write-gate.ts") || f.endsWith(".fixture.ts")) continue;
+    const mutationWrites = text.match(/(INSERT\s+(OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+mutations\b/gi)?.length ?? 0;
+    const guardedTombstone = f === pjoin(import.meta.dir, "store.ts") ? 1 : 0;
+    if (mutationWrites !== guardedTombstone) {
+      throw new Error(`DoD#3 FAIL — mutations written ${mutationWrites} time(s) in ${f}: a machine could overwrite a human's words past the WRITE-GATE`);
+    }
+    if (/\.tombstoneFact\(/.test(text)) throw new Error(`DoD#3 FAIL — tombstoneFact called outside the tests in ${f}`);
   }
 });

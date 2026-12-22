@@ -96,9 +96,7 @@ test("STABILITY: stable id + byte-identical text + nothing vanished across 4 re-
   expect(finalIdRow).not.toBeNull();
   expect(finalIdRow!.id).toBe(firstId);
 
-  if (seededFactId !== null) {
-    expect(seededFactId as string).toBe(firstId);
-  }
+  expect(seededFactId as string | null).toBe(firstId);
 
   store.close();
 });
@@ -1061,12 +1059,11 @@ test("FIX-3: edit on already-distilled turn: fact UNCHANGED + distill-noop-edit 
 
   const markerBefore = store.readThreadMarker(t);
   const stateBeforeThird = store.readThreadDistillState(t);
-  if (stateBeforeThird.distilled_through >= markerBefore) {
-    await hook.dismiss([t]);
-    expect(distillCallCount).toBe(2);
-    const eventsAfterThird = store.readDistillationEvents(t);
-    expect(eventsAfterThird.some((e) => e.trigger === "distill-skipped")).toBe(true);
-  }
+  expect(stateBeforeThird.distilled_through).toBeGreaterThanOrEqual(markerBefore);
+  await hook.dismiss([t]);
+  expect(distillCallCount).toBe(2);
+  const eventsAfterThird = store.readDistillationEvents(t);
+  expect(eventsAfterThird.some((e) => e.trigger === "distill-skipped")).toBe(true);
 
   store.close();
 });

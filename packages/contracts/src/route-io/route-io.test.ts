@@ -59,11 +59,9 @@ describe("ROUTE_IO", () => {
 
   test("today's client timeouts per surface, with the slow connectors routes", () => {
     const timeouts = Object.fromEntries(Object.entries(ROUTE_IO).map(([id, io]) => [id, io.timeoutMs]));
-    for (const id of httpIds) {
-      if (ROUTE_IO[id].timeoutMs === null) continue;
-      if (id.startsWith("settings.") || id.startsWith("proactive.")) expect(timeouts[id]).toBe(5000);
-      if (id.startsWith("memory.")) expect(timeouts[id]).toBe(4000);
-    }
+    const used = (...surfaces: string[]): Set<unknown> => new Set(httpIds.filter((id) => surfaces.some((s) => id.startsWith(s))).map((id) => timeouts[id]).filter((ms) => ms !== null));
+    expect(used("settings.", "proactive.")).toEqual(new Set([5000]));
+    expect(used("memory.")).toEqual(new Set([4000]));
     expect(timeouts["connectors.list"]).toBe(8000);
     expect(timeouts["connectors.apps-call"]).toBe(50_000);
     expect(timeouts["connectors.oauth-start"]).toBe(25_000);

@@ -53,9 +53,7 @@ describe("keychainGet returns cli_not_found", () => {
       keychainGet: makeKeychainGet({ ok: false, reason: "cli_not_found" }),
     };
     const result = resolveAnthropicKey(opts);
-    if (!result.ok) {
-      expect(result.fixHint.toLowerCase()).toMatch(/security.*not found|cli.*not found|\/usr\/bin\/security/i);
-    }
+    expect(result).toMatchObject({ ok: false, fixHint: expect.stringMatching(/security.*not found|cli.*not found|\/usr\/bin\/security/i) });
   });
 });
 
@@ -98,6 +96,8 @@ describe("keychainGet returns acl_denied", () => {
       keychainGet: makeKeychainGet({ ok: false, reason: "acl_denied" }),
     });
 
+    expect(missingResult.ok).toBe(false);
+    expect(aclResult.ok).toBe(false);
     if (!missingResult.ok && !aclResult.ok) {
       expect(aclResult.fixHint).not.toBe(missingResult.fixHint);
     }
@@ -159,6 +159,7 @@ describe("dotenv fallback BLOCKED when AGENTIC_ENV is absent (prod-safe)", () =>
     };
     const result = resolveAnthropicKey(opts);
 
+    expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.triedStores.join(" ")).toMatch(/AGENTIC_ENV|\.env fallback/i);
     }

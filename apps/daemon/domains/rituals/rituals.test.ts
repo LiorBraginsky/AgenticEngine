@@ -1,4 +1,4 @@
-import { test, expect, describe, afterEach } from "bun:test";
+import { test, expect, describe, afterEach, spyOn } from "bun:test";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
 import type { ProactiveOffer, ProactivityPort } from "../proactivity/index.js";
 import type { EngineToolTurn } from "../providers/index.js";
@@ -174,6 +174,30 @@ describe("scheduler", () => {
       expect(s.listRuns(["due"], 10)).toHaveLength(1);
     } finally {
       console.error = err;
+    }
+  });
+});
+
+describe("a database that fails in the background", () => {
+  const settled = (): Promise<void> => new Promise((r) => setImmediate(r));
+
+  test("a tick is logged, and the next tick still runs", async () => {
+    const s = memStore();
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    const broken = spyOn(s, "getMeta").mockImplementationOnce(() => {
+      throw new Error("disk I/O error");
+    });
+    const sched = new RitualScheduler({ store: s, proactivity: () => recorder().port, now: () => 5000 });
+    try {
+      sched.start();
+      await settled();
+      expect(log.mock.calls).toEqual([["[rituals] background work failed (non-fatal):", "disk I/O error"]]);
+      await sched.tick();
+      expect(broken).toHaveBeenCalledTimes(2);
+    } finally {
+      sched.stop();
+      broken.mockRestore();
+      log.mockRestore();
     }
   });
 });

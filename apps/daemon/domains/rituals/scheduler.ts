@@ -1,3 +1,4 @@
+import { background } from "@agentic/kernel";
 import type { ProactivityPort } from "../proactivity/index.js";
 import type { Ritual, RitualStore } from "./store.js";
 
@@ -42,8 +43,9 @@ export class RitualScheduler {
 
   start(): void {
     if (this.timer) return;
-    void this.tick();
-    this.timer = setInterval(() => void this.tick(), this.opts.tickMs ?? TICK_MS);
+    const tick = (): void => background(this.tick(), "rituals");
+    tick();
+    this.timer = setInterval(tick, this.opts.tickMs ?? TICK_MS);
     (this.timer as { unref?: () => void }).unref?.();
   }
 

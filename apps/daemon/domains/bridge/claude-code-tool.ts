@@ -1,3 +1,4 @@
+import { background } from "@agentic/kernel";
 import { basename } from "node:path";
 import { z } from "zod";
 import type { SpokenLang } from "@agentic/voice-wire";
@@ -185,7 +186,7 @@ export class ClaudeCodeTool implements EngineToolPort {
     const model = turn.model;
     const name = project.name;
     const id = project.id;
-    const notSent = runner.run(task, (outcome) => void this.report(id, { task, project: name, ...outcome }, model, lang));
+    const notSent = runner.run(task, (outcome) => background(this.report(id, { task, project: name, ...outcome }, model, lang), "claude-code"));
     if (notSent) return fail(notSent);
     turn.used.add(CLAUDE_CODE_TOOL);
     this.logs.set(id, { name, lastTask: task });

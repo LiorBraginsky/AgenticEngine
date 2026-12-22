@@ -1,3 +1,4 @@
+import { background } from "@agentic/kernel";
 import { z } from "zod";
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
@@ -90,7 +91,7 @@ export class VoiceHub {
     if (this.stopped || this.enabled === on) return;
     this.opts.enabled = on;
     if (on) {
-      if (this.opts.prewarm) void this.prewarm();
+      if (this.opts.prewarm) background(this.prewarm(), "voice");
       return;
     }
     for (const [key, session] of [...this.sessions]) this.end(key, session);
@@ -313,6 +314,6 @@ export class VoiceHub {
   private killWorker(reason: string): void {
     const w = this.worker;
     this.worker = undefined;
-    if (w) void w.dispose(reason);
+    if (w) background(w.dispose(reason), "voice");
   }
 }

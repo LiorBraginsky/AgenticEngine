@@ -1,3 +1,4 @@
+import { background } from "@agentic/kernel";
 import { randomUUID } from "node:crypto";
 import type { EngineSettings, SaveResult } from "../settings/index.js";
 import { CHECK_LABELS, decide, evaluate, inQuietHours, unknownSignals, type Check, type CheckId, type PolicyInput } from "./policy.js";
@@ -229,7 +230,7 @@ export class Proactivity implements ProactivityPort {
   private cueShown(item: Item): void {
     if (item.timer !== undefined) this.d.clearTimer(item.timer);
     item.state = "speaking_soon";
-    item.timer = this.d.setTimer(() => void this.speak(item), CUE_DELAY_MS);
+    item.timer = this.d.setTimer(() => background(this.speak(item), "proactivity"), CUE_DELAY_MS);
   }
 
   private async speak(item: Item): Promise<void> {

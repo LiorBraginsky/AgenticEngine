@@ -1,5 +1,5 @@
 import { defaultSignalSource, proactiveRoutes, Proactivity, type ProactivityPort, type SignalSource, speakFirstVoice } from "../domains/proactivity/index.js";
-import { createRouter, LOOPBACK_HOST, serve, TokenStore, Upgrade } from "@agentic/kernel";
+import { background, createRouter, LOOPBACK_HOST, serve, TokenStore, Upgrade } from "@agentic/kernel";
 import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort } from "../domains/providers/index.js";
 import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, currentConversationId, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, startActionRecordRetention, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
@@ -73,7 +73,7 @@ export function startDaemon(
   const embeddingDrain = new EmbeddingDrain(store, embedding);
   store.setWriteObserver(() => embeddingDrain.kick());
   embeddingDrain.kick();
-  void embedding?.warmup?.();
+  background(embedding?.warmup?.(), "embedding");
   const factRanker = new HybridRanker(store, embedding);
   store.setFactRanker(factRanker);
   const hatch = new Hatch(store, gate);
@@ -222,7 +222,7 @@ export function startDaemon(
   speakFirstRef.port = speakFirst.port;
   const proactiveDeps = { proactivity: speakFirst };
   opts.onProactivity?.(speakFirst);
-  if (voiceHub.enabled && voiceOpts.prewarm) void voiceHub.prewarm();
+  if (voiceHub.enabled && voiceOpts.prewarm) background(voiceHub.prewarm(), "voice");
 
   const baseEnv = envBeforeSettings(env, bootLayer);
   let rebuildPending = false;
@@ -338,10 +338,10 @@ export function main(): void {
     const port = parseDaemonPort(Bun.env.AGENTIC_DAEMON_PORT) ?? DAEMON_PORT;
     const server = startDaemon(port, undefined, undefined, undefined, { settings, bootLayer });
     const shutdown = makeShutdown({ stop: () => server.stop(true), exit: (code) => process.exit(code) });
-    process.on("SIGTERM", () => void shutdown("SIGTERM"));
-    process.on("SIGINT", () => void shutdown("SIGINT"));
+    process.on("SIGTERM", () => background(shutdown("SIGTERM"), "daemon"));
+    process.on("SIGINT", () => background(shutdown("SIGINT"), "daemon"));
     console.log(`[daemon] listening on ws://${server.hostname}:${server.port}`);
     const parentPid = parseParentPid(Bun.env.AGENTIC_PARENT_PID);
-    if (parentPid !== null) watchParent({ parentPid, onGone: () => void shutdown("the app is gone") });
+    if (parentPid !== null) watchParent({ parentPid, onGone: () => background(shutdown("the app is gone"), "daemon") });
   }
 }

@@ -1,18 +1,3 @@
-/**
- * The daemon's route table: every HTTP route and WebSocket path it answers, with its auth level,
- * and per surface the access policy the kernel router applies. Pure data: no handlers, no
- * runtime imports. The daemon binds a handler to each route id; the overlay's client can be
- * derived from the same table.
- */
-
-/**
- * Who may call a route:
- * - `token`: the bearer token in Authorization; an Origin, when present, must be allowlisted.
- * - `oauth-state`: no token by design (a browser redirect cannot carry one); the handler checks a
- *   pending one-time state.
- * - `socket`: the token as the WebSocket subprotocol and an allowlisted Origin.
- * - `socket-local`: the token as the subprotocol and no Origin at all (a local process).
- */
 export const AUTH_LEVELS = ["token", "oauth-state", "socket", "socket-local"] as const;
 export type AuthLevel = (typeof AUTH_LEVELS)[number];
 
@@ -22,31 +7,18 @@ export type HttpSurfaceId = Exclude<SurfaceId, "socket">;
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
-/**
- * The features that gate a route and are decided once, when the daemon starts. A route naming a
- * feature needs no binding: unbound, the router answers its surface's `off` refusal at the point
- * of the gate order where the feature switch is read today.
- */
 export const FEATURE_IDS = ["external-agents"] as const;
 export type FeatureId = (typeof FEATURE_IDS)[number];
 
 interface RouteSpecBase {
   readonly surface: SurfaceId;
   readonly method: HttpMethod;
-  /** The path; a `:name` segment is a parameter of one segment unless `params` gives its pattern. */
   readonly path: string;
-  /** A parameter's own pattern (regular expression source, no anchors). */
   readonly params?: Readonly<Record<string, string>>;
 }
 
-/** The one tokenless route; `oauth-state` on any other id does not compile. */
 export const OAUTH_STATE_ROUTE_ID = "connectors.oauth-callback";
 
-/**
- * A route: `id` is its stable name (handlers are bound to it), `auth` who may call it, `feature`
- * the start-time feature it belongs to. Only socket routes name one: only the socket surface has
- * an `off` refusal.
- */
 export type RouteSpec = RouteSpecBase &
   (
     | { readonly id: typeof OAUTH_STATE_ROUTE_ID; readonly auth: "oauth-state" }
@@ -54,7 +26,6 @@ export type RouteSpec = RouteSpecBase &
   ) &
   ({ readonly surface: HttpSurfaceId; readonly feature?: never } | { readonly surface: "socket"; readonly feature?: FeatureId });
 
-/** In each surface, the first route whose method and path match answers. */
 export const HTTP_ROUTES = [
   { id: "connectors.oauth-callback", surface: "connectors", method: "GET", path: "/connectors/oauth/callback", auth: "oauth-state" },
   { id: "connectors.list", surface: "connectors", method: "GET", path: "/connectors", auth: "token" },
@@ -115,46 +86,29 @@ export const HTTP_ROUTES = [
 export type Route = (typeof HTTP_ROUTES)[number];
 export type RouteId = Route["id"];
 export type RouteIdOf<S extends SurfaceId> = Extract<Route, { surface: S }>["id"];
-/** The routes of surface `S` that name a feature: their binding may be left out. */
 export type FeatureRouteIdOf<S extends SurfaceId> = Extract<Route, { surface: S; feature: FeatureId }>["id"];
 
-/** A fixed refusal: plain text or a JSON object. */
 export type Refusal =
   | { readonly status: number; readonly text: string }
   | { readonly status: number; readonly json: Readonly<Record<string, string>> };
 
-/**
- * Today's differences between surfaces, kept so every answer stays byte-exact. Each entry is one
- * behaviour a later fix can remove on its own.
- */
 export interface SurfaceQuirks {
-  /** Paths are split on "/" with empty segments dropped before they are matched (rituals). */
   readonly segmentPaths?: true;
-  /** Routes that also match with more segments after their pattern (rituals run start/skip). */
   readonly trailingSegments?: readonly RouteId[];
-  /** The tokenless route's path with another method: refused right after the Host guard, before the Origin gate and the preflight (connectors). */
   readonly tokenlessWrongMethod?: Refusal;
-  /** Socket routes whose feature switch is read before the Origin rule (bridge; voice reads it after). */
   readonly featureBeforeOrigin?: readonly RouteId[];
-  /** The surface claims only the exact paths of its routes, not its prefixes (settings). */
   readonly exactPathsOnly?: true;
 }
 
-/** Every surface checks first that the Host header is 127.0.0.1 or localhost with the bound port. */
 export interface SurfacePolicy {
-  /** Paths the surface answers: exact paths and prefixes (a prefix ends in "/"). Absent with `quirks.exactPathsOnly`, where the route paths are the claims. */
   readonly claims?: { readonly exact: readonly string[]; readonly prefixes: readonly string[] };
-  /** Allowlisted Origins are reflected (CORS) on every answer past the Origin gate. */
   readonly cors: boolean;
-  /** The CORS preflight (answered before the token, which a preflight never carries). */
   readonly preflight: { readonly methods: string; readonly headers: string } | null;
   readonly refusals: { readonly host: Refusal; readonly origin: Refusal; readonly token: Refusal };
-  /** Token refusals that are logged, with the path or the Origin (never the credential). All when `routes` is absent. */
   readonly refusalLog?: { readonly line: string; readonly detail: "path" | "origin"; readonly routes?: readonly RouteId[] };
   readonly quirks: SurfaceQuirks;
 }
 
-/** The socket surface: its refusal when a socket's feature is off is part of its policy. */
 export interface SocketSurfacePolicy extends SurfacePolicy {
   readonly refusals: SurfacePolicy["refusals"] & { readonly off: Refusal };
 }
@@ -203,7 +157,6 @@ const SURFACE_POLICIES = {
     refusals: { host: FORBIDDEN_HOST, origin: FORBIDDEN_ORIGIN, token: UNAUTHORIZED },
     quirks: {},
   },
-  // Every path no other surface claims. Its refusals never carried CORS headers.
   socket: {
     claims: { exact: [], prefixes: ["/"] },
     cors: false,
@@ -216,10 +169,8 @@ const SURFACE_POLICIES = {
 
 export const SURFACES: SurfacePolicies = SURFACE_POLICIES;
 
-/** The order in which surfaces claim a path; the socket takes what is left. */
 export const CLAIM_ORDER: readonly SurfaceId[] = ["connectors", "memory", "rituals", "settings", "proactive", "socket"];
 
-/** Freezes `value` and everything it holds, so the policy cannot be changed at run time. */
 function deepFreeze(value: unknown): void {
   if (typeof value !== "object" || value === null) return;
   for (const inner of Object.values(value)) deepFreeze(inner);

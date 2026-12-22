@@ -1,4 +1,3 @@
-/** The voice domain's door: everything code outside the domain may import from it. */
 export { EndConversationTool } from "./end-conversation-tool.js";
 export { liveVoiceHubs, VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
 export { ReplyTap } from "./reply-tap.js";

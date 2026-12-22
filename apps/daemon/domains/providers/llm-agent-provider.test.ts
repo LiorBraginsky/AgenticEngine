@@ -1,7 +1,3 @@
-/**
- * The brain loop is vendor-agnostic (Phase 2 S1, ADR-0019 §3): it runs on ANY ModelClient
- * and gates the memory-action loop on the model's `tools` capability, never on an id.
- */
 import { afterEach, test, expect } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -107,7 +103,6 @@ test("remembered facts go to the system prompt as a numbered section, not as use
     "earlier answer",
     "what do I like?",
   ]);
-  // The session keeps the labelled facts: index.ts and the distiller still read them.
   if (r.ok) expect(r.nextState.messages[0]).toEqual({ role: "user", content: "[remembered] likes tea" });
 });
 

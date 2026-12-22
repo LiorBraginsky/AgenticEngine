@@ -1,9 +1,3 @@
-/**
- * A MemoryProvider whose implementation can be replaced while the daemon runs, so a change of
- * the memory role in Settings applies without a restart. The distiller registration and the
- * thread lifecycle hold this object; each call goes to the provider current at call time
- * (a distill already running finishes on the one it started with).
- */
 import type { MemoryProvider } from "./memory-provider.js";
 import type { MemoryStore } from "./store.js";
 

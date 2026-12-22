@@ -1,10 +1,3 @@
-/**
- * The one place that knows how to send a request to the daemon: URL, method, token header, body
- * encoding, extra headers and timeout, all read from the route table in @agentic/contracts.
- * Platform-free: `fetch` and the timers are injected, so it runs in a webview as well as in Bun.
- * No retries, no caching, no logging. The token rides the Authorization header only: never in a
- * URL, never in a thrown error, never in a returned value.
- */
 import {
   checkReply,
   DAEMON_HTTP_BASE,
@@ -21,15 +14,12 @@ import {
 
 type Io = typeof ROUTE_IO;
 
-/** The routes some overlay code calls: an id whose ROUTE_IO entry says `client: false` does not compile. */
 export type CallableRouteId = { [K in HttpRouteId]: Io[K] extends { readonly client: false } ? never : K }[HttpRouteId];
 
-/** Exactly the route's path parameters (as `pathOf` types them), or none. */
 type ParamsInput<I extends CallableRouteId> = [RouteParamName<I>] extends [never]
   ? { readonly params?: never }
   : { readonly params: RouteParams<I> };
 
-/** A JSON body for a `json` route, a query for a `query` route, nothing otherwise. */
 type PayloadInput<I extends CallableRouteId> = Io[I]["request"] extends "json"
   ? { readonly body: RequestOf<I>; readonly query?: never }
   : Io[I]["request"] extends "query"
@@ -38,32 +28,17 @@ type PayloadInput<I extends CallableRouteId> = Io[I]["request"] extends "json"
 
 export type SendInput<I extends CallableRouteId> = ParamsInput<I> & PayloadInput<I>;
 
-/** The extra headers route `I` declares in ROUTE_IO. */
 type RouteHeader<I extends CallableRouteId> = Io[I] extends { readonly headers: readonly (infer H extends string)[] } ? H : never;
 
-/** Header names a caller may set: the route's own, plus content-type and accept in either casing. */
 export type HeaderName<I extends CallableRouteId> = RouteHeader<I> | "content-type" | "Content-Type" | "accept" | "Accept";
 
 export interface SendOptions<I extends CallableRouteId, T> {
-  /** Overrides ROUTE_IO's timeout; `null`: no timer. */
   readonly timeoutMs?: number | null;
-  /** Extra headers, sent with the names as given (see HeaderName); any other name throws. */
   readonly headers?: Readonly<Partial<Record<HeaderName<I>, string>>>;
-  /** Aborts the request (and `read`, while it runs) when it fires. */
   readonly signal?: AbortSignal;
-  /** Reads the response; given, the timer covers the fetch AND this read, else the fetch only. */
   readonly read?: (response: Response) => Promise<T>;
 }
 
-/**
- * What `send` resolved to:
- * - `refused`: nothing was sent (a path parameter `pathOf` refuses, a route no client calls).
- * - `network`: the fetch rejected (connection refused, abort, timeout before the headers).
- * - `unreadable`: the headers arrived but `read` rejected (body unreadable, or the timer or the
- *   caller's signal fired during the read). Kept apart from `network` because some clients map
- *   it differently (connectors: a 2xx with an unreadable body is `bad_response`).
- * - `response`: the headers arrived (and `read`, if given, resolved to `value`).
- */
 export type Sent<T = undefined> =
   | { readonly kind: "refused"; readonly reason: string }
   | { readonly kind: "network" }
@@ -81,16 +56,9 @@ export interface Timers {
 
 export interface DaemonClientDeps {
   readonly fetchFn: (url: string, init?: RequestInit) => Promise<Response>;
-  /** The per-install token; the function form is read on every request. */
   readonly token: string | (() => string);
-  /** Default DAEMON_HTTP_BASE. */
   readonly baseUrl?: string;
-  /**
-   * The name the token header is sent under. Default `Authorization`; the rituals client sends
-   * `authorization` today, and overlay tests read the header from a plain object by name.
-   */
   readonly authHeader?: "Authorization" | "authorization";
-  /** Default the global setTimeout / clearTimeout. */
   readonly timers?: Timers;
 }
 
@@ -105,7 +73,6 @@ const DEFAULT_TIMERS: Timers = {
   clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
-/** The query string of `query`, in key order, undefined values left out; "" when nothing is left. */
 function queryString(query: object | undefined): string {
   if (query === undefined) return "";
   const q = new URLSearchParams();
@@ -118,7 +85,6 @@ function queryString(query: object | undefined): string {
   return s === "" ? "" : `?${s}`;
 }
 
-/** The request headers: the token header, then the caller's (checked), then a JSON content-type if none was given. */
 function buildHeaders(id: HttpRouteId, auth: string, token: string, extra: Readonly<Record<string, string | undefined>>, json: boolean): Record<string, string> {
   const allowed = new Set([...ALWAYS_ALLOWED, ...((ROUTE_IO[id] as { headers?: readonly string[] }).headers ?? [])]);
   const headers: Record<string, string> = { [auth]: `Bearer ${token}` };
@@ -157,7 +123,6 @@ export function createDaemonClient(deps: DaemonClientDeps): DaemonClient {
 
     const timeoutMs = options.timeoutMs !== undefined ? options.timeoutMs : io.timeoutMs;
     const caller = options.signal;
-    // No timer: the caller's signal (if any) goes to fetch as is; no signal at all when there is none.
     const ctrl = timeoutMs === null ? undefined : new AbortController();
     const onCallerAbort = (): void => ctrl?.abort();
     if (ctrl !== undefined && caller !== undefined) {
@@ -204,7 +169,6 @@ export function createDaemonClient(deps: DaemonClientDeps): DaemonClient {
   return { send: send as DaemonClient["send"] };
 }
 
-/** Check a reply of route `id` with the route table's schema (contracts `checkReply`). */
 export function parseReply(id: HttpRouteId, status: number, body: unknown): ReplyCheck {
   return checkReply(id, status, body);
 }

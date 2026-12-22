@@ -1,9 +1,3 @@
-/**
- * Label rows among the messages: each sits before the first message at or after its time, after
- * the latest when newer than all, and only inside the loaded span (older ones once the start of
- * the conversation is loaded). The feed view draws them as quiet rows with the time and redraws
- * when they change. happy-dom via test-setup/dom-preload.
- */
 import { afterEach, expect, test } from "bun:test";
 import { createConversationFeed, type FeedMessage } from "./feed.js";
 import { interleave, type FeedMarker, type FeedMarkers } from "./feed-markers.js";
@@ -45,10 +39,9 @@ function source(initial: FeedMarker[]): FeedMarkers & { set(m: FeedMarker[]): vo
 const rows = (): string[] => [...scroller!.children].map((e) => (e.classList.contains("feed-marker") ? `[${e.textContent}]` : (e.querySelector(".turn")?.textContent ?? e.className)));
 
 test("the view draws a marker row with its time at its place, and redraws when the markers change", async () => {
-  // Ten messages a minute apart ending at NOW; only the newest page of 4 is loaded.
   const conv = fakeConversation(history(10, NOW), 4);
   const feed = createConversationFeed({ loadPage: conv.loadPage });
-  const at = NOW - 90_000; // between "message 7" and "message 8"
+  const at = NOW - 90_000;
   const markers = source([mark("Morning check-in · started", at), mark("too old", NOW - 9 * 60_000)]);
   scroller = document.createElement("div");
   document.body.appendChild(scroller);
@@ -61,7 +54,6 @@ test("the view draws a marker row with its time at its place, and redraws when t
   expect(row.getAttribute("role")).toBe("note");
   expect(row.querySelector(".turn")).toBeNull();
 
-  // A new start (no new message): the view redraws; it sits after the latest message.
   markers.set([...markers.list(), mark("Close the day · started", NOW + 1)]);
   await view.refresh();
   expect(rows().at(-1)).toBe(`[Close the day · started ${formatWhen(NOW + 1, NOW, "en-GB")}]`);
@@ -94,17 +86,14 @@ test("a slow markers read never holds up the messages; the label comes when it a
   scroller = document.createElement("div");
   document.body.appendChild(scroller);
   view = attachFeedView({ scroller, feed, markers, now: () => NOW, locale: "en-GB" });
-  // The markers read is still pending: the messages are drawn already.
   const first = view.refresh();
   await settle();
   expect(rows()).toEqual(["feed-older feed-start", "message 0", "message 1", "message 2", "message 3"]);
   expect((await first).kind).toBe("ok");
-  // It arrives, changed: the label is drawn.
   list = [mark("Morning check-in · started", NOW + 1)];
   answer(true);
   await settle();
   expect(rows().at(-1)).toBe(`[Morning check-in · started ${formatWhen(NOW + 1, NOW, "en-GB")}]`);
-  // A failed markers read: the feed still loads and draws a new message.
   fail = true;
   conv.all.push({ id: "new", role: "user", content: "a new message", created_at: NOW + 2 });
   expect((await view.refresh()).kind).toBe("ok");

@@ -22,7 +22,6 @@ test("each entry: a [turn] line, one owner-only JSON line in turns.log, newest f
   t.record({ kind: "answered", agent: "mock", model: null, ok: true, ms: 1 });
   expect(lines[1]).toContain("OFFLINE TEST AGENT");
   const file = join(d, "logs", "turns.log");
-  // One open file: its mode and its text come from the same file (no check-then-read race).
   const fd = openSync(file, "r");
   try {
     expect(fstatSync(fd).mode & 0o777).toBe(0o600);
@@ -40,7 +39,6 @@ test("turns.log past its cap moves to turns.log.1, at start and while running", 
   const t = new TurnTrace({ dataDir: d, log: () => undefined, maxLogBytes: 1000 });
   expect(existsSync(join(d, "logs", "turns.log.1"))).toBe(true);
   for (let i = 0; i < 100; i++) t.record({ kind: "routed", to: "claude-code" });
-  // 99 lines written (> 1000 bytes) before the 100th entry's size check rotated them.
   expect(readFileSync(join(d, "logs", "turns.log.1"), "utf8").trim().split("\n")).toHaveLength(99);
   expect(readFileSync(join(d, "logs", "turns.log"), "utf8").trim().split("\n")).toHaveLength(1);
 });

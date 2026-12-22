@@ -1,20 +1,3 @@
-/**
- * migrate-distiller-v2 — ONE-TIME, EXPLICIT, LOGGED migration (spec §3.8 D-V8).
- * NOT auto-on-startup. Run deliberately ONCE after the v2-05 cutover.
- *
- * DEFAULT = WIPE-FORWARD (no ordered-replay): wipe machine distilled_facts (known-bad:
- * churned + wrong-language from the global-reprojection era); HUMAN facts PRESERVED (5e —
- * never wiped); rebuild fact_fts + fact_topics for surviving human rows; add the live-store
- * distilled_through_turn column (the sanctioned §3.8 ALTER, v2-03 R2 forward-flag). The
- * resurrection-risk report is emitted regardless (forgotten_facts rows with no surviving
- * live match) — informational under wipe-forward (durable-delete already removed them).
- *
- * Invocation (real live store):  bun run --cwd apps/daemon migrate-distiller-v2
- * Throwaway run (executed DoD):  bun run apps/daemon/scripts/migrate-distiller-v2.ts --data-dir <tmp>
- *
- * STRIKE-5: this script existing + typechecking is NOT evidence. The EXECUTED run against a
- * real (throwaway) sqlite — stdout pasted into the PR — is the DoD evidence (q#011 rider).
- */
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { MemoryStore, normalizeFactText } from "../domains/memory/index.js";

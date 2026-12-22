@@ -1,8 +1,3 @@
-/**
- * The small-model eval runs cases through the real brain loop and memory port; only the model
- * is scripted here. Checks that grading sees real effects (fact removed / stored) and catches
- * the failures seen live (no tool call, memory block echoed, wrong language).
- */
 import { test, expect, describe } from "bun:test";
 import { readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,7 +7,6 @@ import type { ModelClient, ModelEvent, ModelRequest } from "../../models/index.j
 import { ZERO_USAGE } from "../../models/index.js";
 import { REMEMBERED_LABEL } from "../../providers/index.js";
 
-/** Replies per request index: a tool call, then text, etc. */
 function scripted(steps: Array<(req: ModelRequest) => ModelEvent[]>): ModelClient & { requests: ModelRequest[] } {
   const requests: ModelRequest[] = [];
   return {
@@ -139,7 +133,6 @@ describe("small-model eval", () => {
     const contents = m.requests[0]!.messages.map((x) => ("content" in x ? x.content : ""));
     expect(contents).toContain("Nice. And something for dessert?");
     expect(contents.at(-1)).toContain("what's my sister called");
-    // Facts went to the system prompt; only the thread's own turns stay in the messages.
     expect(contents.some((c) => c.startsWith(REMEMBERED_LABEL))).toBe(false);
     expect(m.requests[0]!.system).toContain("Olena");
     expect(byId("multi-turn-recall").grade(o).every((k) => k.pass)).toBe(true);
@@ -147,7 +140,6 @@ describe("small-model eval", () => {
 
   test("long memory: forgetting the wrong one of 20 facts fails", async () => {
     const c = byId("forget-long-memory");
-    // Ordinal 4 is the user's own past employer, not the brother's (5).
     const wrong = await runCase(c, scripted([() => tool("memory_forget", { ordinal: 4, expected_text: "previously worked at Grammarly" }), () => text("Done.")]));
     expect(c.grade(wrong).some((k) => !k.pass)).toBe(true);
     const right = await runCase(c, scripted([() => tool("memory_forget", { ordinal: 5, expected_text: "brother works at Grammarly too" }), () => text("Done.")]));

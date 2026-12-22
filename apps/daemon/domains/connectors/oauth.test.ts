@@ -1,9 +1,3 @@
-/**
- * OAuth for http connectors, end to end against a fake loopback MCP + authorization server:
- * 401 ⇒ needs_auth (no interactive flow in the background) → oauth/start gives an authorization
- * URL carrying a one-time state → the callback exchanges the code → tokens land in the
- * (fake) Keychain → the connector connects with the bearer token over Streamable HTTP.
- */
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -97,7 +91,7 @@ test("401 ⇒ needs_auth without registering a client; start → callback stores
 
   expect(await m.ensureConnected("remote")).toBe(false);
   expect(m.status("remote")).toEqual({ status: "needs_auth", error: "sign-in required" });
-  expect(seen.registrations).toBe(0); // background connects never start an interactive flow
+  expect(seen.registrations).toBe(0);
   expect(store.get("remote")!.transport).toMatchObject({ oauth: true });
 
   const start = await m.startOAuth("remote");
@@ -114,10 +108,10 @@ test("401 ⇒ needs_auth without registering a client; start → callback stores
   expect(await m.finishOAuth(state, "code-1")).toBe(true);
   expect(seen.tokenRequests.at(-1)!.get("code")).toBe("code-1");
   expect(seen.tokenRequests.at(-1)!.get("code_verifier")).toBeTruthy();
-  expect(await m.finishOAuth(state, "code-1")).toBe(false); // single use
+  expect(await m.finishOAuth(state, "code-1")).toBe(false);
   expect(JSON.parse(secrets.get("connector.remote.oauth")!)).toMatchObject({ tokens: { access_token: ACCESS }, client: { client_id: "fake-client-id" } });
 
-  now += 60_000; // past the failure backoff
+  now += 60_000;
   expect(await m.ensureConnected("remote")).toBe(true);
   expect(m.cachedTools("remote")!.map((t) => t.name)).toEqual(["whoami"]);
 });
@@ -159,17 +153,14 @@ test("a pending OAuth flow dies with its connector: disconnect/remove drops it; 
     return new URL(start.authorization_url).searchParams.get("state")!;
   };
 
-  // 1. disconnect (the DELETE route and PATCH enabled:false both call it) drops pending flows.
   const s1 = await stateOf();
   await m.disconnect("remote");
   expect(await m.finishOAuth(s1, "code-1")).toBe(false);
 
-  // 2. Removed from the store (without disconnect): the record check refuses the exchange.
   const s2 = await stateOf();
   await store.remove("remote");
   expect(await m.finishOAuth(s2, "code-2")).toBe(false);
 
-  // 3. Re-added under the same id but another server URL: the old flow is not exchanged.
   await store.add({ name: "Remote", transport: { type: "http", url } });
   const s3 = await stateOf();
   await store.remove("remote");

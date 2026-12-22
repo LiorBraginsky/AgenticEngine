@@ -1,4 +1,3 @@
-/** mountAvatar gives up cleanly where it cannot draw, so the host keeps its fallback. */
 import { expect, test } from "bun:test";
 import { mountAvatar } from "./index.js";
 

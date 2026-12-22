@@ -1,10 +1,8 @@
-/** Pill geometry: the six points, a dragged place kept on screen, compact size, card placement. */
 import { test, expect } from "bun:test";
 import { DEFAULT_APPEARANCE, type PillPref } from "../appearance/prefs.js";
 import { customFromPoint, pillRect, pillSize, PILL_COMPACT_HEIGHT, widgetTopFor } from "./pill-place.js";
 import { PILL_HEIGHT, PILL_MARGIN, PILL_WIDTH, pillPosition } from "./quick-voice.js";
 
-// A 1440×900 logical screen at 2×, menu bar 25 px (outside the work area).
 const m = { scaleFactor: 2, workArea: { position: { x: 0, y: 50 }, size: { width: 2880, height: 1750 } } };
 const pill = (p: Partial<PillPref>): PillPref => ({ ...DEFAULT_APPEARANCE.pill, ...p });
 
@@ -34,7 +32,6 @@ test("a dragged place round-trips through fractions and never leaves the screen"
   const r = pillRect(m, pill({ position: "custom", custom }));
   expect(Math.abs(r.x - 300)).toBeLessThanOrEqual(2);
   expect(Math.abs(r.y - 400)).toBeLessThanOrEqual(2);
-  // Dragged past the edge: clamped to the screen.
   const off = pillRect(m, pill({ position: "custom", custom: customFromPoint(m, "captions", 5000, -300) }));
   expect(off.x).toBe(1440 - PILL_WIDTH);
   expect(off.y).toBe(25);

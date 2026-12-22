@@ -1,12 +1,3 @@
-/**
- * What each HTTP route takes and answers, for the overlay's daemon client: per route id of the
- * route table (../http-routes.ts), the request kind, the reply schema per success status, extra
- * request headers and the client timeout. The schemas are exactly as strict as the overlay's
- * checks today (a later change tightens them to the daemon's real replies); the TS types in
- * `RouteTypes` carry the full shape where a schema is looser (`z.unknown()` or a shallow check).
- *
- * The daemon keeps its own declarations and request validation; this is the client side.
- */
 import { z } from "zod";
 import type { HttpSurfaceId, RouteIdOf } from "../http-routes.js";
 import {
@@ -79,29 +70,18 @@ export * from "./proactive.js";
 export * from "./rituals.js";
 export * from "./settings.js";
 
-/** Every HTTP route id (the WebSocket paths are not called through this client). */
 export type HttpRouteId = RouteIdOf<HttpSurfaceId>;
 
-/**
- * A success status the client accepts. `"2xx"`: the overlay accepts any 2xx today and checks
- * its body with the one schema; a number: only that status counts as success.
- */
 export type ReplyStatus = 200 | 201 | 202 | 204 | "2xx";
 
 export interface RouteIo {
-  /** What the request carries: nothing, a JSON body, or a query string. */
   readonly request: "none" | "json" | "query";
-  /** The schema of the body per success status; `null`: no JSON body is read (204, an HTML page). */
   readonly reply: Readonly<Partial<Record<ReplyStatus, z.ZodType | null>>>;
-  /** The client's timeout for this route today; `null`: the client sets none. */
   readonly timeoutMs: number | null;
-  /** Extra request headers the client may send (besides Authorization and Content-Type). */
   readonly headers?: readonly string[];
-  /** `false`: no overlay code calls this route; its entry is minimal. */
   readonly client?: false;
 }
 
-/** The request body or query (`undefined` for none) and the reply body of each route. */
 export interface RouteTypes {
   "connectors.oauth-callback": { request: { state: string; code?: string; iss?: string; error?: string }; reply: undefined };
   "connectors.list": { request: undefined; reply: z.infer<typeof ConnectorListReply> };
@@ -158,11 +138,9 @@ export interface RouteTypes {
 export type RequestOf<Id extends HttpRouteId> = RouteTypes[Id]["request"];
 export type ReplyOf<Id extends HttpRouteId> = RouteTypes[Id]["reply"];
 
-/** A reply the overlay reads without a check today (a bare cast, or only `res.ok`). */
 const unchecked = z.unknown();
 
 type Kind = RouteIo["request"];
-/** An entry whose request kind stays a literal type, so a client can type the input of each route. */
 type Io<R extends Kind> = RouteIo & { readonly request: R };
 
 const conn = <R extends Kind = "none">(reply: RouteIo["reply"], request: R = "none" as R, timeoutMs = CONNECTORS_TIMEOUT_MS): Io<NoInfer<R>> => ({ request, reply, timeoutMs });
@@ -171,17 +149,6 @@ const memory = <R extends Kind = "none">(reply: RouteIo["reply"], request: R = "
 const rituals = <R extends Kind = "json">(reply: RouteIo["reply"], request: R = "json" as R): Io<NoInfer<R>> => ({ request, reply, timeoutMs: null });
 const proactive = <R extends Kind = "json">(reply: RouteIo["reply"], request: R = "json" as R): Io<NoInfer<R>> => ({ request, reply, timeoutMs: PROACTIVE_TIMEOUT_MS });
 
-/**
- * Per HTTP route: request kind, reply schema per success status, timeout, extra headers. Notes:
- * - `connectors.import`: the overlay checks a preview reply for `confirm: false` and an import
- *   reply for `confirm: true`; one schema per status cannot say which, so the entry is the union.
- * - `connectors.oauth-start`: the overlay also requires `authorization_url` to be an http(s) URL.
- * - `settings.save`: a 412 (stale `if-match`) carries the current view, checked like a 2xx view.
- * - `settings.local-models`, `settings.remote-models` and `settings.turns`: the overlay's own parsers (provider-setup.ts
- *   `fetchLocalModels`, settings/api.ts `parseTurnsView`) drop and default fields; they stay
- *   there and these entries check nothing.
- * - `memory.threads`: the memory liveness poll calls it too, with a 2500 ms timeout of its own.
- */
 export const ROUTE_IO = Object.freeze({
   "connectors.oauth-callback": { request: "query", reply: { 200: null }, timeoutMs: null, client: false },
   "connectors.list": conn({ 200: ConnectorListReply }),
@@ -235,10 +202,6 @@ export const ROUTE_IO = Object.freeze({
   "proactive.offer": { request: "json", reply: { 202: unchecked }, timeoutMs: null, client: false },
 } as const satisfies Record<HttpRouteId, RouteIo>);
 
-/**
- * The reply schema for `status` on a route: the exact status first, then `"2xx"`. `undefined`:
- * the client does not count this status as success; `null`: success with no JSON body to check.
- */
 export function replySchema(io: RouteIo, status: number): z.ZodType | null | undefined {
   const exact = io.reply[status as ReplyStatus];
   if (exact !== undefined) return exact;
@@ -247,7 +210,6 @@ export function replySchema(io: RouteIo, status: number): z.ZodType | null | und
 
 export type ReplyCheck = { ok: true; data: unknown } | { ok: false; error: string };
 
-/** Check a reply of route `id` the way the client does: a success status, then its schema (none for a body-less reply). */
 export function checkReply(id: HttpRouteId, status: number, body: unknown): ReplyCheck {
   const schema = replySchema(ROUTE_IO[id], status);
   if (schema === undefined) return { ok: false, error: `${id}: status ${status} is not a success` };

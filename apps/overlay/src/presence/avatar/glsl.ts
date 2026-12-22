@@ -1,4 +1,3 @@
-/** Shader code shared by the orb: uniforms, noise, the body's surface and colour output. */
 import { HISTORY } from "./motion.js";
 
 export const COMMON = /* glsl */ `
@@ -61,12 +60,10 @@ vec3 tone(vec3 c){
 vec4 emit(vec3 c, float a){ a = clamp(a, 0.0, 1.0); return vec4(tone(c)*a, a); }
 `;
 
-/** Canvas-space quad. vUv runs -1..1. */
 export const QUAD_VERT = /* glsl */ `
 varying vec2 vUv;
 void main(){ vUv = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
-/** Glow, the streams drawn in by attention and the curious light. Drawn twice: behind the body, then in front. */
 export const AURA_FRAG = /* glsl */ `
 ${COMMON}
 uniform float uFront;

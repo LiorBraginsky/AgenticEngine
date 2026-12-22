@@ -1,24 +1,4 @@
 #!/usr/bin/env bun
-/**
- * LIVE suite: the Engine as its owner uses it, on a real Mac, with nothing faked but the microphone
- * device. One command: `scripts/live-test.sh` (or `bun run test:live`). See packages/e2e/LIVE.md.
- *
- * What runs for real: the daemon (from source), the voice worker with the real models from the
- * Hugging Face cache, the brain with the real provider (keys from the Keychain), the real overlay
- * build in Chromium. A phrase spoken by a macOS system voice is played into the overlay's mic
- * path (mic-shim.ts), and every frame on both sockets is recorded (chain.ts). Then:
- *   1. config: who will answer (not the offline agent), are the chosen voice models on disk;
- *   2. per language: heard right? answered by whom (turns.log)? reply makes sense? spoken in the
- *      language it was asked in, by the chosen voice, without falling back? in the right order?
- *      how long from the end of the question to the first sound?
- *   3. "ok, that's all, thanks" ends the conversation (voice_end);
- *   4. after the Engine stops: every reply's audio goes through speech recognition again, and must
- *      read back as the words that were meant (a voice nobody can follow fails here).
- *
- * Non-destructive: a throwaway data dir (a copy of settings.json at most); the real ~/.agentic-engine
- * is only read. Models are never downloaded unless --allow-downloads. Writes go to the artifacts
- * dir only (git-ignored): report.md, report.json, the replies as WAV, screenshots, daemon.log.
- */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -34,7 +14,6 @@ type Lang = "uk" | "en" | "ru";
 type Status = "PASS" | "FAIL" | "SKIP" | "INFO";
 interface Step { profile: string; group: string; name: string; status: Status; detail: string }
 
-// ── Options ─────────────────────────────────────────────────────────────────────────────────────
 const args = new Map(process.argv.slice(2).map((a) => { const [k, v] = a.replace(/^--/, "").split("="); return [k!, v ?? "true"]; }));
 const PROFILES = (args.get("profile") ?? "mine").split(",").flatMap((p) => (p === "both" ? ["mine", "fresh"] : [p]));
 const LANGS = (args.get("langs") ?? "uk,en,ru").split(",") as Lang[];
@@ -55,11 +34,9 @@ const FIXED: Record<Lang, string> = {
   en: "Today is a good day, and I am ready to help you with anything.",
   ru: "Сегодня хороший день, и я готов помочь тебе с любым делом.",
 };
-/** Thresholds (1 − word error rate). */
 const HEARD_MIN = 0.6;
 const ROUNDTRIP_MIN = 0.5;
 
-// ── Report ──────────────────────────────────────────────────────────────────────────────────────
 const steps: Step[] = [];
 let profile = "";
 function step(group: string, name: string, status: Status, detail = ""): void {
@@ -69,7 +46,6 @@ function step(group: string, name: string, status: Status, detail = ""): void {
 }
 const check = (group: string, name: string, ok: boolean, detail = ""): boolean => { step(group, name, ok ? "PASS" : "FAIL", detail); return ok; };
 
-// ── Daemon HTTP (token + Origin, like the overlay) ──────────────────────────────────────────────
 async function get<T>(e: Engine, path: string): Promise<T | undefined> {
   const r = await fetch(`http://127.0.0.1:${e.port}${path}`, { headers: { Authorization: `Bearer ${e.token}`, Origin: PAGE_ORIGIN } });
   return r.ok ? ((await r.json()) as T) : undefined;
@@ -84,13 +60,11 @@ function turnsLog(e: Engine): Record<string, unknown>[] {
   const raw = e.readData("logs/turns.log");
   if (raw === undefined) return [];
   return raw.split("\n").filter(Boolean).flatMap((l) => {
-    try { return [JSON.parse(l) as Record<string, unknown>]; } catch { return []; } // a line mid-write
+    try { return [JSON.parse(l) as Record<string, unknown>]; } catch { return []; }
   });
 }
 
-// ── One profile ─────────────────────────────────────────────────────────────────────────────────
 interface Captured { lang: Lang; text: string; pcm24k: Int16Array }
-/** Without --allow-downloads nothing may fetch a model: no prewarm, Hugging Face offline. */
 const NO_DOWNLOADS: Record<string, string> = ALLOW_DOWNLOADS ? {} : { AGENTIC_VOICE_PREWARM: "0", HF_HUB_OFFLINE: "1" };
 
 async function runProfile(name: string): Promise<{ stt: string; tts: Record<Lang, string>; captured: Captured[]; skipped?: true } | undefined> {
@@ -105,7 +79,7 @@ async function runProfile(name: string): Promise<{ stt: string; tts: Record<Lang
   const rec = new ChainRecorder();
   const e = await Engine.start({
     realHome: true,
-    llmProvider: null, // as in the app: settings.json decides who answers
+    llmProvider: null,
     ...(settings ? { settings } : {}),
     env: { AGENTIC_VOICE: "1", ...NO_DOWNLOADS },
     onFrame: rec.tap,
@@ -113,7 +87,6 @@ async function runProfile(name: string): Promise<{ stt: string; tts: Record<Lang
   });
   const captured: Captured[] = [];
   try {
-    // 1. Config ---------------------------------------------------------------------------------
     const view = await get<SettingsView>(e, "/settings");
     if (!view) { check("config", "GET /settings answers", false); return undefined; }
     check("config", "settings.json loads", view.status.loadError === null, view.status.loadError ?? "");
@@ -128,7 +101,6 @@ async function runProfile(name: string): Promise<{ stt: string; tts: Record<Lang
     const lib = await get<{ states: ModelStates; helpers: { id: string }[] }>(e, "/settings/voice-models");
     const modelStates: ModelStates = lib?.states ?? {};
     let missing = 0;
-    // The chosen models plus the helpers every voice turn needs (VAD, turn detector).
     for (const id of new Set([stt, ...LANGS.map((l) => tts[l]), ...(lib?.helpers ?? []).map((h) => h.id)])) {
       const s = modelStates[id]?.state ?? "unknown";
       const ok = s === "installed" || s === "builtin";
@@ -140,7 +112,6 @@ async function runProfile(name: string): Promise<{ stt: string; tts: Record<Lang
       return { stt, tts, captured, skipped: true };
     }
 
-    // 2. Spoken turns -----------------------------------------------------------------------------
     await e.open("widget", "widget.html");
     const main = await e.open("main", "index.html");
     await main.locator("#voice-toggle").waitFor({ state: "attached" });
@@ -167,7 +138,6 @@ async function runProfile(name: string): Promise<{ stt: string; tts: Record<Lang
       captured.push({ lang, text: res.spoken, pcm24k: res.pcm });
     }
 
-    // 3. End by voice -------------------------------------------------------------------------------
     const endLang = LANGS[0] ?? "uk";
     const endVoice = sayVoices(PHRASES[endLang].locale)[0];
     if (endVoice !== undefined && rec.first("voice_end") === undefined) {
@@ -196,7 +166,6 @@ async function spokenTurn(e: Engine, main: Page, rec: ChainRecorder, lang: Lang,
   const mark = rec.events.length;
   const speechMark = rec.speechMark;
   const traceMark = turnsLog(e).length;
-  // Wait until the Engine listens again (a previous reply may still be playing).
   await waitFor("listening", () => latestState(rec) === "listening" || undefined, 60_000).catch(() => undefined);
   await play(main, withSilence(sayPcm(said, voice), 2.5));
   const playedAt = Date.now();
@@ -241,7 +210,6 @@ async function spokenTurn(e: Engine, main: Page, rec: ChainRecorder, lang: Lang,
   const firstAudio = rec.first("speech_audio", mark);
   if (firstAudio) step(g, "latency: end of question → first sound", "INFO", `${((firstAudio.at - heard.at) / 1000).toFixed(2)} s after the turn ended, ${((firstAudio.at - playedAt) / 1000).toFixed(2)} s after the clip ended`);
 
-  // Who heard, answered and spoke (turns.log, PR 214). Content-free: model ids only.
   await waitFor("trace", () => turnsLog(e).slice(traceMark).some((t) => t.kind === "spoke") || undefined, 10_000).catch(() => undefined);
   const trace = turnsLog(e).slice(traceMark);
   if (trace.length === 0 && e.readData("logs/turns.log") === undefined) {
@@ -260,13 +228,11 @@ async function spokenTurn(e: Engine, main: Page, rec: ChainRecorder, lang: Lang,
   return { reply, spoken, pcm };
 }
 
-// ── Round trip (Engine stopped) ─────────────────────────────────────────────────────────────────
 async function roundTrip(stt: string, tts: Record<Lang, string>, captured: Captured[]): Promise<void> {
   console.log(`\n▶ round trip [${profile}]: is what the Engine said understood again?`);
   let w: VoiceWorker | undefined;
   try {
     w = await VoiceWorker.start(NO_DOWNLOADS);
-    // Only the languages under test: a voice for another language may not be on disk (offline).
     const only = Object.fromEntries((["uk", "en", "ru"] as Lang[]).map((l) => [l, LANGS.includes(l) ? tts[l] : "macos-say"])) as Record<Lang, string>;
     const { degraded } = await w.load(stt, only);
     check("voices", "every chosen voice loads (no macOS say fallback)", !degraded && w.warnings.length === 0, w.warnings.join("; "));
@@ -290,7 +256,6 @@ async function roundTrip(stt: string, tts: Record<Lang, string>, captured: Captu
   }
 }
 
-// ── Helpers ─────────────────────────────────────────────────────────────────────────────────────
 async function deliver(page: Page, event: string): Promise<void> {
   await page.evaluate((ev) => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver(ev, null), event);
 }
@@ -301,7 +266,6 @@ function latestState(rec: ChainRecorder): string | undefined {
   for (let i = rec.events.length - 1; i >= 0; i--) { const e = rec.events[i]!; if (e.kind === "voice_state") return e.state; }
   return undefined;
 }
-/** Turns a voice_error during a wait into an immediate failure instead of a timeout. */
 function failIfError(rec: ChainRecorder, from: number): undefined {
   const err = rec.first("voice_error", from);
   if (err) throw new Error(`voice_error ${err.code}: ${err.message}`);
@@ -327,7 +291,6 @@ function writeReport(): number {
   console.log(`\n${fails.length === 0 ? "\x1b[32mALL PASS\x1b[0m" : `\x1b[31m${fails.length} FAIL\x1b[0m`}  report: ${join(OUT, "report.md")}`);
   return fails.length === 0 ? 0 : 1;
 }
-/** Text safe inside a Markdown table cell: backslashes first, then pipes and HTML brackets. */
 function mdCell(s: string): string {
   return s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
@@ -336,7 +299,6 @@ function gitHead(): string {
   return new TextDecoder().decode(r.stdout).trim() || "?";
 }
 
-// ── Main ────────────────────────────────────────────────────────────────────────────────────────
 async function main(): Promise<number> {
   if (process.platform !== "darwin") { console.error("The live suite needs macOS (MLX voice models, Keychain, say). On Linux run `bun test` (L1)."); return 2; }
   mkdirSync(OUT, { recursive: true });

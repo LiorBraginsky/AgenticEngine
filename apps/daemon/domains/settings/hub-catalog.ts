@@ -1,10 +1,3 @@
-/**
- * The model catalogue beyond Engine's own list: GGUF repositories on Hugging Face, behind the
- * owner's safety filters (GGUF files only, no repository that runs its own code, known
- * publishers only). Nothing here is marked recommended: rows are neutral facts.
- * A pick resolves to ONE file with the size and SHA-256 the Hub publishes for it, so the
- * download is pinned like Engine's own models (engine-models.ts).
- */
 import { readCapped } from "@agentic/kernel";
 import publishersFile from "./hub-publishers.json" with { type: "json" };
 import { MODEL_FILE_SUFFIX } from "../models/index.js";
@@ -15,17 +8,13 @@ export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 const HUB = "https://huggingface.co";
 export const HUB_PUBLISHERS: readonly string[] = publishersFile.publishers;
 const REPO = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}\/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/;
-/** A file name the models folder can hold as is: no folders, no odd characters. */
 const FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.gguf$/;
 const SPLIT = /-\d{5}-of-\d{5}\.gguf$/;
 const SHA = /^[0-9a-f]{64}$/;
-/** Bigger files do not fit a Mac that runs Engine comfortably. */
 export const HUB_MAX_BYTES = 24e9;
-/** A Hub answer bigger than this is not read (a list of 100 repositories is far smaller). */
 export const HUB_MAX_REPLY_BYTES = 4 * 1024 * 1024;
 const HUB_TIMEOUT_MS = 10_000;
 
-/** GET a Hub API path; the parsed JSON, or null when it can't be had within the limits. */
 async function hubJson(fetchFn: FetchFn, path: string, signal?: AbortSignal): Promise<unknown> {
   const timeout = AbortSignal.timeout(HUB_TIMEOUT_MS);
   try {
@@ -38,7 +27,6 @@ async function hubJson(fetchFn: FetchFn, path: string, signal?: AbortSignal): Pr
   }
 }
 
-/** Preferred quantizations, best first: a good size/quality balance for a Mac. */
 const QUANTS = ["Q4_K_M", "Q4_0", "Q4_K_S", "Q5_K_M", "Q8_0"];
 
 export interface HubResult {
@@ -61,7 +49,6 @@ interface ListedModel {
 const tagsOf = (m: ListedModel): string[] => (Array.isArray(m.tags) ? m.tags.filter((t): t is string => typeof t === "string") : []);
 const licenceOf = (tags: string[]): string => tags.find((t) => t.startsWith("license:"))?.slice("license:".length) ?? "";
 
-/** One page of GGUF repositories matching the words, most downloaded first, filtered. */
 export async function searchHub(fetchFn: FetchFn, query: string, signal?: AbortSignal): Promise<HubResult[] | null> {
   const q = new URLSearchParams({ filter: "gguf", sort: "downloads", direction: "-1", limit: "100" });
   const words = query.trim().slice(0, 80);
@@ -90,7 +77,6 @@ interface TreeEntry {
   lfs?: { oid?: unknown; size?: unknown };
 }
 
-/** The one file Engine downloads from a repository, or why there is none. */
 export async function pickHubFile(fetchFn: FetchFn, repo: string, licence: string): Promise<{ ok: true; model: EngineModel } | { ok: false; reason: "not_allowed" | "unreachable" | "no_file" }> {
   if (!isHubRepo(repo)) return { ok: false, reason: "not_allowed" };
   const body = await hubJson(fetchFn, `/api/models/${repo}/tree/main`);
@@ -99,7 +85,6 @@ export async function pickHubFile(fetchFn: FetchFn, repo: string, licence: strin
     const path = e.path, sha = e.lfs?.oid, size = e.lfs?.size;
     if (e.type !== "file" || typeof path !== "string" || !FILE.test(path) || SPLIT.test(path)) return [];
     if (typeof sha !== "string" || !SHA.test(sha) || typeof size !== "number" || size <= 0 || size > HUB_MAX_BYTES) return [];
-    // A vision projector is not a model on its own.
     if (/^mmproj/i.test(path)) return [];
     return [{ path, sha, size }];
   });

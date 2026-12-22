@@ -1,12 +1,3 @@
-/**
- * What the real daemon (its own process, as the app starts it) makes of a settings.json, as the
- * settings screen reads it back (GET /settings: the parsed settings and the load error).
- *
- * An empty file is not JSON: the defaults, with a load error. An empty object is valid: the
- * defaults, no error. A complete file from an older install (the old per-language voice shape
- * without Russian, two endpoints, a dragged pill, a silenced reminder) is kept as it was written,
- * its voices in today's shape with the default voice for the language it did not name.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Installation } from "../safety-net/harness.js";
 

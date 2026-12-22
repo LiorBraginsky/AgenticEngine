@@ -1,10 +1,3 @@
-/**
- * UI preferences owned by the overlay: presence choice + first-run flag.
- *
- * Stored in localStorage (shared by the overlay's windows: same origin). Everything read
- * back is parsed against an allowlist before use: storage is a trust boundary too.
- * When the settings window/daemon settings land, they can call setPresencePref().
- */
 import { CHARACTER_IDS, PRESENCE_MODES, type CharacterId, type PresenceMode } from "./presets.js";
 
 export interface PresencePref {
@@ -17,7 +10,6 @@ export const DEFAULT_PRESENCE: PresencePref = { mode: "orb", character: "ember" 
 export const PRESENCE_KEY = "engine.ui.presence";
 export const FIRST_RUN_KEY = "engine.ui.onboarded";
 
-/** Minimal Storage surface so tests can pass a fake. */
 export interface KeyValueStore {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -26,7 +18,6 @@ export interface KeyValueStore {
 function isMode(v: unknown): v is PresenceMode {
   return typeof v === "string" && (PRESENCE_MODES as readonly string[]).includes(v);
 }
-/** A mode as stored or sent: the removed "character" mode now shows the orb. */
 function readMode(v: unknown): unknown {
   return v === "character" ? "orb" : v;
 }
@@ -34,7 +25,6 @@ function isCharacter(v: unknown): v is CharacterId {
   return typeof v === "string" && (CHARACTER_IDS as readonly string[]).includes(v);
 }
 
-/** Parse an unknown value into a PresencePref, falling back field-by-field to defaults. */
 export function parsePresencePref(raw: unknown): PresencePref {
   if (raw === null || typeof raw !== "object") return DEFAULT_PRESENCE;
   const r = raw as { mode?: unknown; character?: unknown };
@@ -45,7 +35,6 @@ export function parsePresencePref(raw: unknown): PresencePref {
   };
 }
 
-/** Strict parse: undefined unless both fields are known (e.g. a newer Engine's new mode). */
 export function parsePresencePrefStrict(raw: unknown): PresencePref | undefined {
   if (raw === null || typeof raw !== "object") return undefined;
   const r = raw as { mode?: unknown; character?: unknown };
@@ -53,7 +42,6 @@ export function parsePresencePrefStrict(raw: unknown): PresencePref | undefined 
   return isMode(mode) && isCharacter(r.character) ? { mode, character: r.character } : undefined;
 }
 
-/** Whether the user ever stored a presence on this Mac (vs. running on the default). */
 export function hasLocalPresence(store: KeyValueStore): boolean {
   return store.getItem(PRESENCE_KEY) !== null;
 }

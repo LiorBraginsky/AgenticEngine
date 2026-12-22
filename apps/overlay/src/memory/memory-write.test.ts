@@ -1,8 +1,3 @@
-/**
- * memory-write — token-gated POST mapping. ADR-0013: Bearer header ONLY, never URL/body.
- * Daemon returns 204 (no JSON body) on success. Fake fetchFn records (url, init); no network.
- * NON-DOM by construction (Response/RequestInit/AbortController only) → root tsconfig coverage.
- */
 import { test, expect } from "bun:test";
 import { forgetFact, editFact } from "./memory-write.js";
 import type { MemoryApiDeps } from "./memory-api.js";
@@ -11,7 +6,6 @@ function fakeFetch(status: number, calls: { url: string; init?: RequestInit }[])
   return (url: string, init?: RequestInit): Promise<Response> => {
     calls.push({ url, init });
     if (status === 0) return Promise.reject(new Error("network"));
-    // 204 carries NO body (matches the daemon); other statuses carry an error JSON.
     return Promise.resolve(
       status === 204 ? new Response(null, { status }) : new Response(JSON.stringify({ error: "x" }), { status }),
     );

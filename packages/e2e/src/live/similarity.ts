@@ -1,9 +1,3 @@
-/**
- * How close two sentences are, as 1 − word error rate (0 = nothing in common, 1 = the same words).
- * Used by the live suite to check that speech recognition heard the phrase that was played, and
- * that a reply spoken by a voice is understood again by recognition (a voice nobody can follow,
- * or the wrong language, scores low). Case, punctuation and apostrophe variants are ignored.
- */
 export function normalizeWords(s: string): string[] {
   return s
     .toLowerCase()
@@ -15,7 +9,6 @@ export function normalizeWords(s: string): string[] {
     .filter((w) => w.length > 0);
 }
 
-/** 1 − WER of `heard` against `said`, clamped to [0, 1]. Empty `said` scores 1 only if `heard` is empty too. */
 export function similarity(said: string, heard: string): number {
   const a = normalizeWords(said);
   const b = normalizeWords(heard);

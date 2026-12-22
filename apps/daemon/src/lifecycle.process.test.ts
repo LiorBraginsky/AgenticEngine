@@ -1,8 +1,3 @@
-/**
- * The real entry point as the Mac app runs it (bundled sidecar): a separate `bun src/index.ts`
- * process, stopped by SIGTERM or by losing its parent. Port 0 and a temp data dir, so it never
- * touches a dev daemon on 7777 or the real memory store.
- */
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -78,7 +73,6 @@ test("a SIGTERM sent the very moment the listening line is printed is already a 
 }, 30_000);
 
 test("the real daemon exits by itself when AGENTIC_PARENT_PID is not its parent (the app died)", async () => {
-  // 2^22 + 1 is above macOS's and Linux's default pid_max, so it is never our real parent.
   const d = spawnDaemon({ AGENTIC_PARENT_PID: String(4_194_305) });
   expect(await d.proc.exited).toBe(0);
   await d.pump;

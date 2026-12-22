@@ -1,25 +1,14 @@
-/**
- * Test support: a fake OpenAI-compatible Chat Completions endpoint behind the REAL adapter
- * stack (ModelClient → AI SDK → @ai-sdk/openai-compatible → fetch). Tests script replies
- * and assert on the REAL request bodies and headers the adapter sends. Only the network is
- * faked. Mirrors fake-anthropic-fetch.ts.
- */
-
 export type FakeOpenAIReply =
   | { text: string; finish?: "stop" | "length"; usage?: { prompt: number; completion: number } }
   | {
       toolCalls: Array<{ id: string; name: string; args: unknown }>;
       text?: string;
       usage?: { prompt: number; completion: number };
-      /** Finish reason sent with the calls; default "tool_calls" (some Ollama versions send "stop"). */
       finish?: "tool_calls" | "stop";
     }
   | { status: number }
-  /** Never answers until the request is aborted (timeouts). */
   | { hang: true }
-  /** fetch itself rejects, like a refused connection. */
   | { networkError: true }
-  /** A 200 SSE response with this exact body (malformed streams). */
   | { rawSse: string };
 
 export interface FakeOpenAIRequest {
@@ -54,7 +43,6 @@ function toSse(r: Exclude<FakeOpenAIReply, { status: number } | { hang: true } |
   return out;
 }
 
-/** Replies in order (the last one repeats); every request is recorded. */
 export function fakeOpenAIFetch(replies: FakeOpenAIReply[]): { fetch: typeof globalThis.fetch; requests: FakeOpenAIRequest[] } {
   const requests: FakeOpenAIRequest[] = [];
   const fetchImpl = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {

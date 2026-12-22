@@ -96,8 +96,6 @@ test("Esc: chat → root → clear text → hide", () => {
 });
 
 test("one conversation row, with or without a chat: no Continue, no New conversation, ⌘N does nothing", () => {
-  // Lior, live test 2026-12-14: Ask Engine / Continue conversation / New conversation were three
-  // doors to the same place. Engine is one ongoing conversation.
   const { p, ids, commands } = setup();
   const titles = (): (string | null)[] => [...p.root.querySelectorAll(".pl-item-title")].map((t) => t.textContent);
   expect(ids()).toEqual(["ask", "rituals", "settings", "memory", "hide"]);
@@ -108,15 +106,12 @@ test("one conversation row, with or without a chat: no Continue, no New conversa
   expect(ids()).toEqual(["ask", "rituals", "settings", "memory", "hide"]);
   expect(titles()).not.toContain("New conversation");
   expect(p.root.querySelector(".pl-primary")?.textContent).toContain("Open Conversation");
-  // ⌘N is not a shortcut any more: nothing is reset, nothing is sent to main.ts.
   expect(p.handleKey({ key: "n", metaKey: true })).toBe(false);
   expect(commands).toEqual([]);
   expect(p.hasConversation()).toBe(true);
-  // The row leads back to what was said.
   p.handleKey({ key: "Enter" });
   expect(p.view()).toBe("chat");
   expect([...p.root.querySelectorAll(".turn")].map((t) => t.textContent)).toEqual(["q", "a"]);
-  // The action panel offers no way to start over either.
   p.handleKey({ key: "k", metaKey: true });
   expect([...p.root.querySelectorAll(".pl-action-title")].map((t) => t.textContent)).not.toContain("New conversation");
 });
@@ -125,13 +120,12 @@ test("a turn that ran while the palette was away (voice pill, answer card) is in
   const { p } = setup();
   const turns = (): (string | null)[] => [...p.root.querySelectorAll(".pl-chat .turn")].map((t) => t.textContent);
   p.record("what time is it", "Ten past four.");
-  expect(p.view()).toBe("root"); // nothing moves on screen
+  expect(p.view()).toBe("root");
   expect(p.hasConversation()).toBe(true);
-  p.record(undefined, "Anything else?"); // a second text of the same turn: no second prompt
-  p.handleKey({ key: "Enter" }); // the conversation row
+  p.record(undefined, "Anything else?");
+  p.handleKey({ key: "Enter" });
   expect(p.view()).toBe("chat");
   expect(turns()).toEqual(["what time is it", "Ten past four.", "Anything else?"]);
-  // While the chat is open, a recorded turn shows at once, and an old error does not stay under it.
   p.failed("Can't reach the Engine.");
   p.record("thanks", "You're welcome.");
   expect(turns().slice(-2)).toEqual(["thanks", "You're welcome."]);
@@ -145,7 +139,7 @@ test("⌘K opens actions; arrows + Enter run one; Esc closes the panel first", (
   expect(panel.hidden).toBe(false);
   p.handleKey({ key: "Escape" });
   expect(panel.hidden).toBe(true);
-  expect(commands).toEqual([]); // Esc closed the panel, did not hide
+  expect(commands).toEqual([]);
   p.handleKey({ key: "k", metaKey: true });
   const titles = [...panel.querySelectorAll(".pl-action-title")].map((t) => t.textContent);
   const i = titles.indexOf("Open Settings");
@@ -157,7 +151,6 @@ test("⌘K opens actions; arrows + Enter run one; Esc closes the panel first", (
 
 test("shortcuts: ⌘, settings; ⌘. does nothing; an error opens the chat", () => {
   const { p, commands } = setup();
-  // Live test 2026-12-10: no look-switch hotkey; the look changes only in Settings.
   expect(p.handleKey({ key: ".", metaKey: true })).toBe(false);
   p.handleKey({ key: ",", metaKey: true });
   expect(commands).toEqual(["settings"]);
@@ -208,7 +201,6 @@ test("a failure from the root view (no request started) is still shown", () => {
 });
 
 test("the conversation row with nothing typed opens the chat, ready to type, and keeps the conversation", () => {
-  // Lior, live test 2026-12-12: clicking it (or Enter on it) with an empty field did nothing.
   const { p, asked, commands } = setup();
   p.root.querySelector<HTMLElement>('.pl-item[data-id="ask"]')!.click();
   expect(asked).toEqual([]);
@@ -216,13 +208,11 @@ test("the conversation row with nothing typed opens the chat, ready to type, and
   expect(p.view()).toBe("chat");
   expect(p.root.querySelector(".pl-note")?.textContent).toBe(ASK_NOTE);
   expect(document.activeElement).toBe(p.input);
-  // Typing there and Enter asks.
   p.input.value = "hi";
   p.handleKey({ key: "Enter" });
   expect(asked).toEqual(["hi"]);
   p.requestStarted("hi");
   p.answer("hello");
-  // With a conversation: Enter on the empty command list shows it, with no note over it.
   p.handleKey({ key: "Escape" });
   expect(p.view()).toBe("root");
   p.handleKey({ key: "Enter" });
@@ -263,11 +253,10 @@ test("answers and errors are announced once through the live region", () => {
   p.failed("Can't reach the Engine.");
   expect(live.textContent?.replace("\u200b", "")).toBe("Can't reach the Engine.");
   const before = live.textContent;
-  p.failed("Can't reach the Engine."); // the same error again is still a change, so it is read
+  p.failed("Can't reach the Engine.");
   expect(live.textContent).not.toBe(before);
 });
 
-// ── Redesign v1 (board R-PAL): monochrome line icons, keycaps, no legacy tokens ──
 const keysIn = (e: Element | null): string[] => [...(e?.querySelectorAll("kbd.ds-key") ?? [])].map((k) => k.textContent ?? "");
 
 test("R-PAL: every command row has a monochrome line icon and keycaps per key", () => {
@@ -277,7 +266,7 @@ test("R-PAL: every command row has a monochrome line icon and keycaps per key", 
   for (const r of rows) {
     const ic = r.querySelector(".pl-icon");
     expect(ic?.querySelector("svg.ds-icon")).not.toBeNull();
-    expect(ic?.textContent).toBe(""); // no emoji or glyph text
+    expect(ic?.textContent).toBe("");
   }
   const row = (id: string): HTMLElement | null => p.root.querySelector(`.pl-item[data-id="${id}"]`);
   expect(keysIn(row("settings"))).toEqual(["⌘", ","]);
@@ -318,7 +307,6 @@ test("openRituals (a commitments card's Open) shows the rituals view and refresh
   expect(refreshed).toBe(1);
 });
 
-// ── One conversation from the daemon's feed (after a restart, no duplicates) ──
 const settle = async (): Promise<void> => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 const chatTurns = (p: { root: HTMLElement }): (string | null)[] => [...p.root.querySelectorAll(".pl-chat .turn")].map((t) => t.textContent);
 
@@ -326,9 +314,9 @@ test("after a restart the chat shows the last messages from the daemon, each wit
   const conv = fakeConversation(history(50));
   const { p } = setup({ feed: createConversationFeed({ loadPage: conv.loadPage }) });
   await settle();
-  expect(conv.asked).toEqual([undefined]); // filled at start, before the chat is opened
+  expect(conv.asked).toEqual([undefined]);
   expect(p.hasConversation()).toBe(true);
-  p.handleKey({ key: "Enter" }); // the conversation row opens the chat on what was said
+  p.handleKey({ key: "Enter" });
   await settle();
   expect(p.view()).toBe("chat");
   expect(p.root.querySelector(".pl-note")).toBeNull();
@@ -344,13 +332,12 @@ test("a finished turn shows once: the live prompt and answer give way to the sto
   await settle();
   p.requestStarted("plan my day");
   expect(chatTurns(p)).toEqual(["message 0", "message 1", "plan my day"]);
-  // The daemon stores the turn, then answers.
   const at = Date.now();
   conv.all.push({ id: "u", role: "user", content: "plan my day", created_at: at }, { id: "a", role: "assistant", content: "Here is a plan.", created_at: at });
   p.answer("Here is a plan.");
   expect(chatTurns(p)).toEqual(["message 0", "message 1", "plan my day", "Here is a plan."]);
   await settle();
-  expect(conv.asked.length).toBeGreaterThanOrEqual(2); // re-read after the answer
+  expect(conv.asked.length).toBeGreaterThanOrEqual(2);
   expect(chatTurns(p)).toEqual(["message 0", "message 1", "plan my day", "Here is a plan."]);
   expect([...p.root.querySelectorAll<HTMLElement>(".pl-chat .feed-row")].map((r) => r.dataset.key).slice(-2)).toEqual(["u", "a"]);
 });
@@ -362,7 +349,7 @@ test("a turn that ran in the answer card joins the chat once, also after the pal
   const at = Date.now();
   conv.all.push({ id: "u", role: "user", content: "hi", created_at: at }, { id: "a", role: "assistant", content: "hello", created_at: at });
   p.record("hi", "hello");
-  p.focus(); // summoned again: re-reads too
+  p.focus();
   await settle();
   p.handleKey({ key: "Enter" });
   await settle();

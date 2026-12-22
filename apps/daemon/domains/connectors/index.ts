@@ -1,4 +1,3 @@
-/** The connectors domain's door: everything code outside the domain may import from it. */
 export { APPROVAL_CARD_HTML, approvalCardApp } from "./approval-card.js";
 export { PendingApprovals } from "./approvals.js";
 export {

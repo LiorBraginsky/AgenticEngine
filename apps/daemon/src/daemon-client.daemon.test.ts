@@ -1,11 +1,3 @@
-/**
- * Producer → consumer for @agentic/daemon-client: the REAL daemon (startDaemon on an ephemeral
- * port, real settings, memory and rituals stores seeded on a temp data dir) answers requests that
- * the client builds from the route table alone, and each success reply passes `parseReply`.
- * Covered: a GET, a PUT with if-match (current and stale), a GET and a POST with path parameters,
- * a query route, a 204 route, a wrong token (401), a refused parameter (nothing sent) and a
- * closed port (network).
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

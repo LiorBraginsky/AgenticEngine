@@ -1,25 +1,3 @@
-/**
- * feed-actions.ts — what Engine did for each reply of a conversation-feed page.
- *
- * Built from the app's own records, never from the model's words. A reply with action records
- * (action-records.ts, written at the end of its turn) is read from them: they survive a restart.
- * A recalled or remembered record names its fact by id only; the text is read live: a fact that
- * is gone, or (for a remember) whose text is no longer one of the turn's audited remember texts,
- * is counted without text. A connector or tool record shows its place and summary, and its link
- * only when it is an http(s) URL. An older reply without records falls back to the derivation
- * below:
- *   - remembered / forgot: the durable memory_action_events audit, tied to a reply by the one
- *     rule in turn-actions.ts (eventsByReply), so they survive a daemon restart (as a count);
- *   - recalled: the facts the model marked as used, kept in RAM per reply id (RecalledFactLog);
- *     absent after a restart;
- *   - a remember's fact id: only the id the reply's own remember call returned, kept in RAM per
- *     reply id (RememberedFactLog); absent after a restart or once evicted.
- * No action carries the text of a fact that is not live in memory now: a recalled fact that is
- * gone is left out; a forget and a failed action never carry text; a remember carries its fact's
- * text and id (for Undo) only while the fact its own call made is live with the text remembered
- * (see rememberTie), otherwise it is counted without text. A refused duplicate remember changed
- * nothing and is left out. Read-only. Fact texts are never logged.
- */
 import type { ConversationAction } from "@agentic/contracts";
 import { CONVERSATION_ACTIONS_MAX } from "@agentic/contracts";
 import { normalizeFactText } from "./normalize-fact-text.js";
@@ -29,21 +7,16 @@ import { eventsByReply, type TailEntry } from "./turn-actions.js";
 import type { RememberedFact } from "./memory-provider.js";
 import { readActionRecords, type ActionRecordRow } from "./action-records.js";
 
-/** A message of the page, with where it sits in its thread. */
 export interface FeedRowRef {
   id: string;
   threadId: string;
   role: string;
   turnIndex: number;
-  /** Forgotten (its own tombstone or its thread's): it carries no actions. */
   hidden: boolean;
 }
 
-/** What the daemon keeps in RAM about each reply, by reply message id (ThreadLifecycle). */
 export interface ReplyMemoryLookup {
-  /** The ids of the facts a reply drew on. */
   recalled?: ((messageId: string) => readonly string[] | undefined) | undefined;
-  /** The facts a reply's own remember calls created or replaced (port's id + text asked for). */
   remembered?: ((messageId: string) => readonly RememberedFact[] | undefined) | undefined;
 }
 
@@ -63,7 +36,6 @@ interface EventRow {
   created_at: number;
 }
 
-/** The actions of each visible reply on the page, by message id; replies with none are absent. */
 export function feedActions(store: MemoryStore, page: readonly FeedRowRef[], lookup: ReplyMemoryLookup = {}): Map<string, ConversationAction[]> {
   const out = new Map<string, ConversationAction[]>();
   const replies = page.filter((r) => r.role === "assistant" && !r.hidden);
@@ -87,11 +59,6 @@ export function feedActions(store: MemoryStore, page: readonly FeedRowRef[], loo
   return out;
 }
 
-/**
- * The audit events of the page's replies of one thread. The slots read are those replies' turns
- * plus the two messages before the first one (its user message and one more): an event landing
- * on that extra first slot belongs to an older turn and is left out (tailComplete false).
- */
 function auditedByReply(store: MemoryStore, threadId: string, rows: readonly FeedRowRef[]): Map<string, EventRow[]> {
   const db = store.rawDb();
   const first = Math.min(...rows.map((r) => r.turnIndex));
@@ -117,18 +84,9 @@ function auditedByReply(store: MemoryStore, threadId: string, rows: readonly Fee
   return eventsByReply(entries, events, tailComplete);
 }
 
-/** The audit actions that add a fact (a re-assertion is a remember of a forgotten text). */
 const REMEMBER_ACTIONS = new Set(["remember", "reassert"]);
 const isScrubbed = (text: string): boolean => text === REDACTION_MARKER || text.trim() === "";
 
-/**
- * The live fact an applied remember event of this reply made, if that is certain; undefined
- * otherwise. The id comes only from the reply's RAM record of what its own remember calls
- * returned (`made`), never from matching texts in memory: an entry is taken for the event of
- * the same text (each entry once, in call order), and it names the fact only while that fact is
- * live and its current text still equals the text remembered. Without it the line shows no text
- * and no Undo: an Undo must never delete another turn's fact.
- */
 function rememberTie(store: MemoryStore, made: readonly RememberedFact[] | undefined): (ev: EventRow) => { id: string; fact: string } | undefined {
   const left = [...(made ?? [])];
   const now = Date.now();
@@ -155,7 +113,6 @@ function recalledActions(store: MemoryStore, ids: readonly string[] | undefined)
   return out;
 }
 
-/** The action an audit event shows; none for a refused duplicate remember (it changed nothing). */
 function auditAction(ev: EventRow, tie: (ev: EventRow) => { id: string; fact: string } | undefined): ConversationAction[] {
   const kind = ev.action === "forget" ? "forgot" : "remembered";
   if (ev.outcome === "refused-duplicate") return [];
@@ -168,11 +125,6 @@ function auditAction(ev: EventRow, tie: (ev: EventRow) => { id: string; fact: st
 const HTTP_LINK = /^https?:\/\/[^\s]+$/i;
 const COUNT_MAX = 1000;
 
-/**
- * A reply's actions from its records. A remembered record keeps its fact's text and id (Undo)
- * only while that fact is live and its text equals the text of one applied remember event of the
- * same turn (each event once): the id is the record's own, never found by text.
- */
 function recordActions(store: MemoryStore, records: readonly ActionRecordRow[], events: readonly EventRow[]): ConversationAction[] {
   const now = Date.now();
   const texts = events.filter((e) => REMEMBER_ACTIONS.has(e.action) && e.outcome === "applied" && !isScrubbed(e.fact_text)).map((e) => normalizeFactText(e.fact_text));

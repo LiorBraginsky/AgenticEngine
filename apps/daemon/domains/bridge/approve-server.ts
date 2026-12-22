@@ -15,18 +15,12 @@ import { connectUnix, serveStdioLines, writeStdout } from "@agentic/kernel";
 
 export const APPROVE_SERVER_NAME = "engine_approve";
 export const APPROVE_TOOL_NAME = "approve";
-/** The value for `--permission-prompt-tool`. */
 export const PERMISSION_PROMPT_TOOL = `mcp__${APPROVE_SERVER_NAME}__${APPROVE_TOOL_NAME}`;
-/** Argument that makes the compiled daemon run this server instead of the daemon (index.ts). */
 export const APPROVE_SERVER_FLAG = "--engine-approve-server";
-/** Absolute path of this script, for spawning it with `bun`. */
 export const APPROVE_SERVER_PATH = import.meta.path;
-/** Env names the daemon puts in the MCP config for this server. */
 export const APPROVE_SOCKET_ENV = "ENGINE_APPROVE_SOCKET";
 export const APPROVE_SECRET_ENV = "ENGINE_APPROVE_SECRET";
-/** Longest a single prompt may wait for the daemon (its own voice timeout is shorter). */
 export const APPROVE_CALL_TIMEOUT_MS = 180_000;
-/** Most characters of the tool input forwarded to the daemon. */
 export const MAX_FORWARDED_INPUT = 8_000;
 
 const PROTOCOL_VERSION = "2025-06-18";
@@ -39,7 +33,6 @@ const RpcMessage = z.object({
 });
 const ApproveArgs = z.object({ tool_name: z.string().min(1).max(200), input: z.unknown().optional() }).passthrough();
 
-/** One request line to the daemon, and its answer. */
 export const ApproveRequest = z.object({
   secret: z.string().min(16).max(200),
   id: z.string().min(1).max(64),
@@ -54,14 +47,12 @@ export type AskDaemon = (toolName: string, input: string) => Promise<{ allow: bo
 
 type RpcId = number | string;
 
-/** The JSON-RPC side, with the daemon call injected (tests drive it directly). */
 export class ApproveServer {
   constructor(
     private readonly write: (line: string) => void,
     private readonly ask: AskDaemon,
   ) {}
 
-  /** One line from Claude Code. Never throws. */
   handleLine(line: string): void {
     let json: unknown;
     try {
@@ -81,7 +72,6 @@ export class ApproveServer {
         this.reply(id, {});
         return;
       case "tools/list":
-        // No outputSchema: Claude Code wants a plain text block back (docs: errors).
         this.reply(id, {
           tools: [
             {
@@ -122,7 +112,6 @@ export class ApproveServer {
         decision = { allow: false, message: "Engine could not ask the user." };
       }
     }
-    // The original input is echoed: CLI 2.1.86-2.1.206 reject an allow without updatedInput.
     const text = decision.allow
       ? JSON.stringify({ behavior: "allow", updatedInput: args.success ? (args.data.input ?? {}) : {} })
       : JSON.stringify({ behavior: "deny", message: decision.message ?? "The user did not allow this." });
@@ -138,7 +127,6 @@ export class ApproveServer {
   }
 }
 
-/** Asks the daemon over its Unix socket: one connection per prompt, one line each way. */
 export function socketAsk(socketPath: string, secret: string, timeoutMs = APPROVE_CALL_TIMEOUT_MS): AskDaemon {
   let seq = 0;
   return (toolName, input) =>
@@ -185,7 +173,6 @@ export function socketAsk(socketPath: string, secret: string, timeoutMs = APPROV
     });
 }
 
-/** Entry point: stdio MCP server. Started by Claude Code from the daemon's MCP config. */
 export function runApproveServer(env: Record<string, string | undefined> = Bun.env): void {
   const socketPath = env[APPROVE_SOCKET_ENV];
   const secret = env[APPROVE_SECRET_ENV];

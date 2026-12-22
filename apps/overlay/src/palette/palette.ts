@@ -1,14 +1,3 @@
-/**
- * The Engine palette: a Raycast-style command window (inspired by, not a copy).
- *   root view: search field + live-filtered command list (the conversation row always first)
- *   chat view: the one ongoing conversation, answers inline, follow-ups from the same field
- *   memory:    Memory's home and sections (memory-view.ts) in the body, a title row for the field
- *   footer:    status on the left, primary action ↵ and Actions ⌘K on the right
- *   ⌘K:        an action panel for the current view
- * Keyboard: ↑↓ select · ↵ run · ⇥ ask · ⌘K actions · Esc back / clear / hide ·
- *           ⌘, settings · ⌘⇧C copy answer.
- * DOM-only (no Tauri): main.ts wires it to the Engine. textContent only, never innerHTML.
- */
 import { visibleCommands, type Command, type CommandId } from "./commands.js";
 import { createConversationFeed, type ConversationFeed } from "../conversation/feed.js";
 import { attachFeedView } from "../conversation/feed-view.js";
@@ -24,19 +13,12 @@ export interface PaletteDeps {
   onAsk(text: string): void;
   onCommand(id: PaletteCommand): void;
   onCopy(text: string): void;
-  /** Spoken turns go to Claude Code right now (the command's title flips). */
   talkingToClaudeCode?(): boolean;
-  /** A request is running: Enter in chat is refused until it ends. */
   busy(): boolean;
-  /** The "Rituals & commitments" view (rituals/panel.ts); without it the command does nothing. */
   rituals?: { readonly element: HTMLElement; refresh(): Promise<void> | void };
-  /** The one conversation (daemon feed). Without it the chat holds only this run's turns. */
   feed?: ConversationFeed;
-  /** Label rows in the chat (where rituals started). */
   markers?: FeedMarkers;
-  /** What the memory-action line under a reply can do (Undo a remember). */
   memoryActions?: ActionLineDeps;
-  /** Memory inside the palette, built with the palette's way back (memory-view.ts). Without it the Memory command goes to onCommand. */
   memory?: (exit: () => void) => PaletteMemory;
 }
 
@@ -56,7 +38,6 @@ interface Action {
 
 type ActionId = "send" | "copy" | "back" | "run" | "ask" | "settings";
 
-/** Monochrome line icons (board R-PAL): colour comes from the row, accent only when selected. */
 const ICONS: Record<CommandId | ActionId, IconName> = {
   ask: "chat",
   claude: "mic",
@@ -70,7 +51,6 @@ const ICONS: Record<CommandId | ActionId, IconName> = {
   run: "send",
 };
 
-/** "⌘⇧C" → ["⌘", "⇧", "C"]; "esc" → ["esc"]: one keycap per modifier, the rest as one key. */
 export function shortcutKeys(shortcut: string): string[] {
   const mods = /^[⌘⇧⌥⌃]*/.exec(shortcut)?.[0] ?? "";
   const rest = shortcut.slice(mods.length);
@@ -99,43 +79,26 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
 export interface Palette {
   readonly root: HTMLElement;
   readonly input: HTMLInputElement;
-  /** Right end of the search bar, for voice controls (the voice code mounts its mic here). */
   readonly micSlot: HTMLElement;
-  /** Footer status: presence mini + label. */
   readonly statusSlot: HTMLElement;
   view(): PaletteView;
-  /** Key handling for the search field; returns true when the key was used. */
   handleKey(e: KeyLike): boolean;
-  /** On summon: focus and select the field. */
   focus(): void;
   setStatus(label: string): void;
   requestStarted(prompt: string): void;
   answer(text: string): void;
   failed(message: string): void;
-  /** The answer went to a widget card (picker, MCP App): end thinking with a short note. */
   handedOff(): void;
-  /**
-   * A turn that ran while the palette was not on screen (the voice pill, an answer card): its
-   * text joins the conversation, so the palette shows all that was said. `prompt` only with the
-   * turn's first answer. The view is left as it is.
-   */
   record(prompt: string | undefined, answer: string): void;
-  /** Back to the command list (Raycast "pop to root" after time away). */
   popToRoot(): void;
-  /** Open the "Rituals & commitments" view (a commitments card's Open). */
   openRituals(): void;
-  /** Show Memory in the palette: its home, a section, or Facts at one fact. */
   openMemory(target?: MemoryTarget): void;
-  /** The palette left the screen: Memory, if shown, pauses (no poll, no keys, no open question). */
   hidden(): void;
-  /** A destructive question is open in Memory: the palette must not hide by itself. */
   asking(): boolean;
   hasConversation(): boolean;
-  /** Re-render (e.g. the look name changed). */
   refresh(): void;
 }
 
-/** Shown in the empty chat when the conversation row is run with nothing typed and nothing said yet. */
 export const ASK_NOTE = "Type a question and press ↵.";
 
 export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
@@ -160,7 +123,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   input.autocomplete = "off";
   input.spellcheck = false;
   input.setAttribute("aria-label", "Ask Engine or search commands");
-  // Combobox pattern: focus stays in the input; the highlighted row is aria-activedescendant.
   input.setAttribute("role", "combobox");
   input.setAttribute("aria-autocomplete", "list");
   const micSlot = el("div", "pl-mic");
@@ -173,13 +135,9 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   list.setAttribute("role", "listbox");
   list.setAttribute("aria-label", "Commands");
   const chat = el("div", "pl-chat");
-  // The chat is redrawn whole, so it is not itself live; this hidden region announces only
-  // what changed (the answer, an error), once.
   const announcer = el("div", "pl-sr");
   announcer.setAttribute("aria-live", "polite");
   announcer.setAttribute("role", "status");
-  // A repeated message (the same error twice) must still change the text, or it is not read:
-  // alternate a zero-width space at the end.
   let announceFlip = false;
   const announce = (text: string): void => {
     announceFlip = !announceFlip;
@@ -190,11 +148,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   // re-read (a message forgotten in History is gone here too).
   const memory = deps.memory?.(() => { setView("root"); void feedView.refresh({ reread: true }); });
   let memoryOnScreen = false;
-  /**
-   * The one way off Memory, whatever left it (Back, Esc, a turn starting, another view, pop to
-   * root): render() calls it once the field is shown again. Memory stops its poll and keys and
-   * closes any question; the focus goes to the field.
-   */
   function leaveMemory(): void {
     if (!memoryOnScreen) return;
     memoryOnScreen = false;
@@ -206,10 +159,8 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     feed,
     tail: chatTail,
     ...(deps.markers ? { markers: deps.markers } : {}),
-    // A fact in a reply's memory line opens in Memory → Facts, here in the palette.
     ...(deps.memoryActions || memory ? { memoryActions: { ...deps.memoryActions, ...(memory ? { openFact: (id: string) => openMemory({ section: "facts", factId: id }) } : {}) } } : {}),
   });
-  /** Fill the chat from the daemon: the latest page; drawn only when something changed. */
   const syncFeed = (): void => { void feedView.refresh(); };
   if (deps.rituals) body.appendChild(deps.rituals.element);
   if (memory) { body.appendChild(memory.element); search.insertBefore(memory.header, input); }
@@ -248,14 +199,12 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
 
   function openMemory(target?: MemoryTarget): void {
     if (!memory) { deps.onCommand("memory"); return; }
-    // The heading names a section ("Memory, Facts") when it changes; Memory's home is announced here.
     if (!memoryOnScreen && target?.section === undefined) announce("Memory");
     setView("memory");
     memoryOnScreen = true;
     memory.open(target);
   }
 
-  /** The rituals view: shown in the body, refreshed each time it opens. */
   function openRituals(): void {
     if (!deps.rituals) return;
     setView("rituals");
@@ -273,10 +222,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     input.focus();
   }
 
-  /**
-   * The conversation row. Text typed: ask it. Nothing typed: open the conversation, ready to
-   * type, so what was said can be read again.
-   */
   function askOrOpenChat(): void {
     if (input.value.trim() !== "") ask();
     else if (feed.messages().length > 0) { setView("chat"); input.focus(); }
@@ -318,7 +263,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     return [...acts, ...common];
   }
 
-  /** What ↵ on the conversation row does right now. */
   function askLabel(): string {
     return input.value.trim() === "" ? "Open Conversation" : "Ask Engine";
   }
@@ -366,7 +310,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     syncAria();
   }
 
-  /** What follows the messages: the thinking row, a note, an error. */
   function chatTail(): Node[] {
     const out: Node[] = [];
     if (thinking) {
@@ -411,13 +354,11 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     syncAria();
   }
 
-  /** `scroll`: "bottom" when a turn or the chat itself just appeared, else the reader's place stays. */
   function render(scroll: "bottom" | "keep" = "keep"): void {
     root.dataset.view = view;
     input.placeholder = view === "chat" ? "Ask a follow-up…" : "Ask Engine anything…";
     backChip.hidden = view === "root" || view === "memory";
     if (deps.rituals) deps.rituals.element.hidden = view !== "rituals";
-    // Memory replaces the field with its title row; typing cannot start a turn there.
     input.hidden = view === "memory";
     actionsBtn.hidden = view === "memory";
     if (memory) {
@@ -434,7 +375,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     syncAria();
   }
 
-  /** Tell assistive tech which popup the input drives and which row is highlighted. */
   function syncAria(): void {
     const popup = actionsOpen ? actions : view === "root" ? list : undefined;
     input.setAttribute("aria-expanded", String(popup !== undefined));
@@ -464,7 +404,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   actionsBtn.addEventListener("click", () => { if (actionsOpen) { closeActions(); render(); } else openActions(); input.focus(); });
 
   function handleKey(e: KeyLike): boolean {
-    // Memory owns the keys while shown (memory-view.ts listens at the document), Esc included.
     if (view === "memory") return false;
     const mod = e.metaKey === true || e.ctrlKey === true;
     if (mod && e.key.toLowerCase() === "k") {
@@ -503,7 +442,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   }
 
   render();
-  if (deps.feed !== undefined) syncFeed(); // after a restart the chat opens on what was said
+  if (deps.feed !== undefined) syncFeed();
 
   return {
     root,
@@ -515,11 +454,10 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     openRituals,
     openMemory,
     focus(): void {
-      // Memory re-reads what it shows; the chat re-reads when Memory is left.
       if (view === "memory") { memory?.shown(); return; }
       input.focus();
       input.select();
-      void feedView.refresh({ reread: true }); // summoned: what was said (or forgotten) elsewhere shows too
+      void feedView.refresh({ reread: true });
     },
     hidden(): void {
       if (memoryOnScreen) memory?.pause();
@@ -535,26 +473,24 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       thinking = true;
       errorText = undefined;
       noteText = undefined;
-      // The prompt shows right away (live); the stored copy replaces it once the daemon has it.
       view = "chat";
       input.value = "";
       closeActions();
       render("bottom");
-      syncFeed(); // a ritual's label shows while its opening turn is in flight
+      syncFeed();
     },
     answer(text: string): void {
       feed.appendLive("engine", text);
       announce(text);
       thinking = false;
-      noteText = undefined; // e.g. "still answering" is stale once the answer is in
+      noteText = undefined;
       render("bottom");
-      syncFeed(); // the daemon stored the turn before it answered
+      syncFeed();
     },
     failed(message: string): void {
       thinking = false;
       errorText = message;
       announce(message);
-      // The error must be seen even if the request never started (the chat holds it).
       view = "chat";
       closeActions();
       render("bottom");
@@ -569,7 +505,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     record(prompt: string | undefined, answer: string): void {
       if (prompt !== undefined) feed.appendLive("user", prompt);
       feed.appendLive("engine", answer);
-      // An error or note of an earlier turn would read as this turn's.
       errorText = undefined;
       noteText = undefined;
       if (view === "chat") render("bottom");

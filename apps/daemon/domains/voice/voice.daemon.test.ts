@@ -1,9 +1,3 @@
-/**
- * `/voice` end to end over a real daemon socket, with the real Python worker in --fake mode
- * (stdlib only, deterministic: VAD 0.9 for loud frames, Smart Turn 0.95, STT "fake transcript N
- * samples", TTS 0.2 s of silence per 10 characters). No test sleeps: every wait is event-driven
- * with a deadline.
- */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,10 +21,10 @@ beforeAll(async () => {
   process.env.AGENTIC_DATA_DIR = dataDir;
   process.env.LLM_PROVIDER = "mock";
   process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
-  process.env.AGENTIC_VOICE = "1"; // voice is off by default
-  process.env.AGENTIC_VOICE_PREWARM = "0"; // these tests count worker spawns themselves
+  process.env.AGENTIC_VOICE = "1";
+  process.env.AGENTIC_VOICE_PREWARM = "0";
   process.env.AGENTIC_VOICE_WORKER_CMD = JSON.stringify(["python3", FAKE_WORKER, "--fake"]);
-  process.env.AGENTIC_VOICE_IDLE_MS = "0"; // kill the worker as soon as the last voice socket closes
+  process.env.AGENTIC_VOICE_IDLE_MS = "0";
   const { startDaemon } = await import("../../src/index.js");
   server = startDaemon(0);
   PORT = server.port!;
@@ -45,7 +39,6 @@ afterAll(async () => {
   }
 });
 
-/** A voice socket that records everything and lets a test await the next matching message. */
 class VoiceClient {
   readonly ws: WebSocket;
   readonly messages: ServerMessage[] = [];
@@ -95,7 +88,6 @@ class VoiceClient {
     this.ws.send(JSON.stringify(obj));
   }
 
-  /** Next message (at or after index `from`) matching `pred`, within a deadline. */
   next<T extends ServerMessage["type"]>(
     type: T,
     pred: (m: Extract<ServerMessage, { type: T }>) => boolean = () => true,
@@ -122,7 +114,6 @@ class VoiceClient {
     });
   }
 
-  /** Mic audio: `secs` of PCM16 at 16 kHz with constant amplitude, in 100 ms frames. */
   mic(amplitude: number, secs: number): void {
     const frames = Math.round(secs * 10);
     for (let i = 0; i < frames; i++) this.ws.send(new Int16Array(1600).fill(amplitude));
@@ -140,7 +131,6 @@ function upgradeHeaders(extra: Record<string, string>): Record<string, string> {
   return {
     Upgrade: "websocket",
     Connection: "Upgrade",
-    // A fresh random nonce (RFC 6455 §4.1), built at runtime so no key-like literal is committed.
     "Sec-WebSocket-Key": Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64"),
     "Sec-WebSocket-Version": "13",
     ...extra,
@@ -175,7 +165,6 @@ describe("/voice session over a real socket with the --fake worker", () => {
   test("start → listening, mic → user_turn, speak → audio, mute drops audio, close leaves nothing behind", async () => {
     const c = await VoiceClient.open();
 
-    // A frozen-protocol frame on the voice socket is ignored: it never reaches the brain handler.
     c.send({ type: "session_start", trigger: "user", text: "hi", client_session_id: crypto.randomUUID() });
 
     c.send({ type: "voice_start", reply_lang: "auto" });
@@ -183,7 +172,6 @@ describe("/voice session over a real socket with the --fake worker", () => {
     expect(loading.detail).toBe("parakeet-tdt-0.6b-v3");
     await c.next("voice_state", (m) => m.state === "listening");
 
-    // Loud speech then silence → Smart Turn (0.95 in fake mode) ends the turn at the pause.
     c.mic(5000, 1.0);
     c.mic(0, 0.5);
     const turn = await c.next("user_turn");
@@ -191,7 +179,6 @@ describe("/voice session over a real socket with the --fake worker", () => {
     expect(transcriptSamples(turn.text)).toBeGreaterThanOrEqual(16000);
     expect(c.messages.some((m) => m.type === "voice_state" && m.state === "hearing")).toBe(true);
 
-    // speak → speak_started, binary 24 kHz audio, speak_done, then back to listening after playback.
     const mark = c.messages.length;
     c.send({ type: "speak", turn_id: turn.turn_id, text: "Hello **there**. See [the docs](https://example.com/x)." });
     const started = await c.next("speak_started", (m) => m.turn_id === turn.turn_id, mark);
@@ -202,11 +189,8 @@ describe("/voice session over a real socket with the --fake worker", () => {
     expect(c.audioBytes % 2).toBe(0);
     await c.next("voice_state", (m) => m.state === "listening", mark);
 
-    // speak for an unknown turn is ignored (no speak_started).
     c.send({ type: "speak", turn_id: "not-a-turn", text: "Nope." });
 
-    // Mute: frames are dropped. Speak while muted, unmute, speak a shorter turn: the first turn
-    // after unmute holds only the unmuted audio.
     const muteMark = c.messages.length;
     c.send({ type: "mute", muted: true });
     await c.next("voice_state", (m) => m.state === "idle" && m.detail === "muted", muteMark);
@@ -222,7 +206,6 @@ describe("/voice session over a real socket with the --fake worker", () => {
     expect(c.messages.some((m) => m.type === "speak_started" && m.turn_id === "not-a-turn")).toBe(false);
     expect(c.messages.some((m) => m.type === "voice_error")).toBe(false);
 
-    // Close: the session goes, and (idle 0 ms) the worker process is killed; no idle timer remains.
     const hub = [...liveVoiceHubs].find((h) => h.stats().workerPid !== undefined);
     expect(hub).toBeDefined();
     const pid = hub!.stats().workerPid!;
@@ -240,7 +223,6 @@ describe("/voice session over a real socket with the --fake worker", () => {
   }, 20000);
 
   test("a second voice_start after close spawns a fresh worker", async () => {
-    // Live test 2026-12-12: the log said nothing about voice sessions. One line per start and end.
     const lines: string[] = [];
     const spy = spyOn(console, "log").mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(" ")));
     try {
@@ -262,7 +244,7 @@ describe("/voice session over a real socket with the --fake worker", () => {
     const mark = c.messages.length;
     c.send({ type: "speak", turn_id: turn.turn_id, text: "Привіт." });
     const started = await c.next("speak_started", () => true, mark);
-    expect(started.lang).toBe("uk"); // reply_lang wins over the turn's language
+    expect(started.lang).toBe("uk");
     await c.next("speak_done", () => true, mark);
     c.send({ type: "voice_stop" });
     await c.next("voice_state", (m) => m.state === "idle", mark);

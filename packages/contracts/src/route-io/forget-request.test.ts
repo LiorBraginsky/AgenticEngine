@@ -1,4 +1,3 @@
-/** POST /memory/forget body: a fact, one message or one day. There is no whole-thread target. */
 import { expect, test } from "bun:test";
 import { ForgetRequest } from "./memory.js";
 

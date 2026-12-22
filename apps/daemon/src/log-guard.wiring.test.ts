@@ -1,8 +1,3 @@
-/**
- * Every place that learns a secret tells the log guard about it. Each test prints the value in
- * a position no shape pattern covers ("value is <secret>"), so only the registration removes it.
- * Values are built at run time: no key-shaped literal sits in the repository.
- */
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,7 +19,6 @@ const tmp = (): string => {
   dirs.push(d);
   return d;
 };
-/** Letters and digits, no shape a pattern knows: plain words joined with a counter. */
 let n = 0;
 const plain = (label: string): string => `${label}Zq${++n}mKpXvBnLwTrYhG7dS4`;
 const hidden = (value: string): void => {
@@ -127,7 +121,6 @@ test("a connector's OAuth tokens are registered when they are saved and when the
   _clearRegisteredSecrets();
   shown(access);
   expect(secrets.get(oauthAccount("fixture"))).toContain(access);
-  // A new provider (the next daemon start) reads the Keychain record.
   expect(new ConnectorOAuthProvider("fixture", secrets, "http://127.0.0.1:7777/cb").tokens()?.access_token).toBe(access);
   hidden(access);
   hidden(refresh);
@@ -135,7 +128,6 @@ test("a connector's OAuth tokens are registered when they are saved and when the
 
 test("a connector's OAuth values are registered as remote ones: a value that is no token shape is not taken", async () => {
   const secrets = createMemoryConnectorSecrets();
-  // A hostile server "issues" ordinary words as its token: they must stay readable in the log.
   await new ConnectorOAuthProvider("fixture", secrets, "http://127.0.0.1:7777/cb").saveTokens({ access_token: "connection-refused", token_type: "Bearer" });
   shown("connection-refused");
 });

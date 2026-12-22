@@ -16,7 +16,6 @@ function logFile(): string {
   dirs.push(d);
   return join(d, "daemon.log");
 }
-/** Built at run time, so no secret-shaped literal sits in the repository. */
 const fakeSecret = (): string => `fake-${"q".repeat(14)}-${"7".repeat(8)}`;
 
 test("the defaults: a 10 MB cap and five kept parts", () => {

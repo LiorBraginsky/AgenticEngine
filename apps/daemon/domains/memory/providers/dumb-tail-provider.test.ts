@@ -1,10 +1,3 @@
-/**
- * DumbTailProvider unit tests — v2-03 delta shape.
- *
- * DumbTailProvider.distill now returns a DistillDelta with op:"new" FactOps over
- * the NEW TAIL only (since the last distilled_through_turn watermark).
- * Idempotence: registration marker-skip + correct -1 sentinel ensure no dups.
- */
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
@@ -27,8 +20,6 @@ const provider = new DumbTailProvider();
 test("DumbTailProvider.id is 'dumb-tail'", () => {
   expect(provider.id).toBe("dumb-tail");
 });
-
-// ── Delta shape: op:'new' per new-tail message ─────────────────────────────
 
 test("distill returns DistillDelta with op:'new' ops for new-tail messages", async () => {
   const store = freshStore();
@@ -59,8 +50,6 @@ test("distill returns empty ops for an empty thread (valid DistillDelta)", async
   store.close();
 });
 
-// ── Watermark / incremental semantics ─────────────────────────────────────
-
 test("second dismiss with no new messages produces ops:[] (idempotence via marker-skip)", async () => {
   const store = freshStore();
   const hook = new ConsolidationHook(store);
@@ -70,16 +59,14 @@ test("second dismiss with no new messages produces ops:[] (idempotence via marke
   const t = store.createThread();
   store.appendMessages(t, [{ role: "user", content: "msg-one" }], "s1");
 
-  // First dismiss: fact inserted
   await hook.dismiss([t]);
   const countAfter1 = store.rawDb().query("SELECT COUNT(*) as n FROM distilled_facts").get() as { n: number };
   const factCount1 = countAfter1.n;
   expect(factCount1).toBeGreaterThan(0);
 
-  // Second dismiss: same marker → skip-guard fires → no new facts
   await hook.dismiss([t]);
   const countAfter2 = store.rawDb().query("SELECT COUNT(*) as n FROM distilled_facts").get() as { n: number };
-  expect(countAfter2.n).toBe(factCount1); // unchanged
+  expect(countAfter2.n).toBe(factCount1);
 
   store.close();
 });
@@ -91,34 +78,25 @@ test("no-dup: re-dismiss after new message does NOT re-emit already-distilled tu
   registerDistiller(hook, store, p, new RuleBasedScanner());
 
   const t = store.createThread();
-  // turn_index=0: first message
   store.appendMessages(t, [{ role: "user", content: "turn-0-content" }], "s1");
 
-  // First dismiss: distills turn-0
   await hook.dismiss([t]);
   const afterFirst = store.rawDb().query("SELECT fact FROM distilled_facts ORDER BY rowid ASC").all() as { fact: string }[];
   expect(afterFirst.some((f) => f.fact === "turn-0-content")).toBe(true);
   const countAfterFirst = afterFirst.length;
 
-  // Add a new message (turn_index=1) + bump marker so skip-guard does NOT fire
   store.appendMessages(t, [{ role: "user", content: "turn-1-content" }], "s2");
 
-  // Second dismiss: only turn-1 is new tail — turn-0 must NOT be re-emitted
   await hook.dismiss([t]);
   const afterSecond = store.rawDb().query("SELECT fact FROM distilled_facts ORDER BY rowid ASC").all() as { fact: string }[];
 
-  // turn-0 must appear exactly once (no dup)
   const turn0Count = afterSecond.filter((f) => f.fact === "turn-0-content").length;
   expect(turn0Count).toBe(1);
-  // turn-1 must also appear
   expect(afterSecond.some((f) => f.fact === "turn-1-content")).toBe(true);
-  // total should be exactly countAfterFirst + 1 (one new fact, no dups)
   expect(afterSecond.length).toBe(countAfterFirst + 1);
 
   store.close();
 });
-
-// ── Filter tests ────────────────────────────────────────────────────────────
 
 test("distill skips a tombstoned message (F1)", async () => {
   const store = freshStore();
@@ -140,9 +118,6 @@ test("distill skips a quarantined message (5d)", async () => {
   expect(delta.ops.length).toBe(0);
   store.close();
 });
-
-// ── retrieve (chunk 2c-02: return shape widened to {messages, injectedFactIds};
-//    the `messages` content contract itself is unchanged) ─────────────────
 
 test("retrieve returns persisted facts as '[remembered] ...' prefixed messages", async () => {
   const store = freshStore();
@@ -170,8 +145,6 @@ test("retrieve skips a fact whose provenance message is tombstoned (defense-in-d
   expect(slice.messages.length).toBe(0);
   store.close();
 });
-
-// ── Scope enforcement (MF-04) ──────────────────────────────────────────────
 
 test("retrieve admits a legacy thread-local fact from thread A when retrieving for thread B", async () => {
   const store = freshStore();
@@ -211,8 +184,6 @@ test("MF-04: retrieve admits global-scope fact for any thread", async () => {
   expect(sliceB.messages.some((m) => m.content.includes("global note"))).toBe(true);
   store.close();
 });
-
-// ── Label-consistency ─────────────────────────────────────────────────────
 
 test("label-consistency: retrieve output starts with REMEMBERED_LABEL === '[remembered] '", async () => {
   expect(REMEMBERED_LABEL).toBe("[remembered] ");

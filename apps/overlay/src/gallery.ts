@@ -1,14 +1,3 @@
-/**
- * Dev-only UI gallery (ui-gallery.html): renders one overlay state with fake data so the
- * look can be checked in a browser and screenshotted without Tauri or the daemon.
- *   ?view=panel&look=orb|voice-only&text=…&ask=1&answer=0&keys=ArrowDown,cmdk&theme=light|dark
- *   ?view=companion&state=…&tucked=left|right&theme=light|dark
- *   ?view=pill&look=…&state=listening|hearing|thinking|speaking|loading|muted|error&detail=…&theme=light|dark
- *   ?view=ds&theme=light|dark|system   (redesign v1 tokens + base components)
- *   ?view=avatar&state=…&mood=…&level=0..1&sizes=140,76,32,22&theme=light|dark   (presence/avatar/gallery.ts)
- *   ?view=widget&theme=light|dark|system&state=thinking|working|listening|speaking|attention|answer|conversation|app|approval|error|cards|onboarding-0..5 (languages step: &langs=uk,ru adds languages, &dl=none|mixed|done sets the download states, &add=1 lists the languages to add, &models=1 opens Choose models, &change=stt|en|… a row's menu, &browse=1 its whole catalogue; thinking step: &think=local|anthropic|openai opens that tile's flow)
- *     (cards = answer, approval, app and error stacked, as board R-WGT; onboarding also takes &usage=keyboard|voice|both)
- */
 import { mountPresence } from "./presence/render.js";
 import { BUSY_AFTER_MS, initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
 import type { PresencePref } from "./presence/prefs.js";
@@ -33,7 +22,6 @@ import { mountAvatarGallery } from "./presence/avatar/gallery.js";
 import { applyTheme } from "./ui/ds.js";
 import { isDarkTheme } from "./widgets/card-chrome.js";
 import { ShowAppArgs, type AppPayload } from "@agentic/protocol";
-// The approval card exactly as the daemon builds it (shared builder + the same wire check, fake input).
 import { approvalCardArgs, VOICE_HELPERS, VOICE_MODELS } from "@agentic/contracts";
 
 const params = new URLSearchParams(location.search);
@@ -81,8 +69,6 @@ if (params.get("view") === "ds") {
 } else if (params.get("view") === "avatar") {
   mountAvatarGallery(root, params);
 } else if (params.get("view") === "pill") {
-  // The quick-voice pill as the main window shows it (380×106, quick-voice.ts PILL_*), with the
-  // captions a real conversation would give in that state. &theme=light|dark, &frames=0..1 level.
   const t = params.get("theme");
   applyTheme(t === "light" || t === "dark" ? t : "system");
   const frame = el("div", { class: "g-pill-frame" });
@@ -103,7 +89,6 @@ if (params.get("view") === "ds") {
   };
   for (const ev of script[state] ?? []) pill.caption(ev);
   if (state === "hearing" || state === "speaking") {
-    // A recorded-looking level so the wave is not flat in a still screenshot.
     for (let i = 0; i < WAVE_BARS; i++) pill.setLevel(0.5 + 0.45 * Math.sin(i * 1.7) * Math.cos(i * 0.6), i * 1000);
   }
   const presence = state === "speaking" ? "speak-start" : state === "thinking" ? "request-sent" : state === "muted" || state === "error" ? undefined : "listen-start";
@@ -112,8 +97,6 @@ if (params.get("view") === "ds") {
     pill.presence.update(presenceView(reducePresence(initialPresence(now), { type: presence }, now), now));
   }
 } else if (params.get("view") === "companion") {
-  // The companion as the main window shows it (companion.ts): the 140 px orb and its bubble.
-  // &state= as for the pill, &tucked=left|right, &theme=light|dark.
   const t = params.get("theme");
   applyTheme(t === "light" || t === "dark" ? t : "system");
   const raw = params.get("state") ?? "listening";
@@ -142,7 +125,6 @@ if (params.get("view") === "ds") {
     view.presence.update(presenceView(reducePresence(initialPresence(now), { type: presence }, now), now));
   }
 } else if (params.get("view") === "panel") {
-  // The palette as main.ts builds it, with fake Engine replies.
   applyTheme(theme);
   const frame = el("div", { class: "g-panel-frame" });
   root.appendChild(frame);
@@ -162,7 +144,6 @@ if (params.get("view") === "ds") {
     onCopy: () => {},
     busy: () => busy,
   });
-  // The corner orb as its own window draws it (orb.html), placed as corner-orb.ts places it.
   frame.style.position = "relative";
   frame.style.marginTop = "96px";
   const corner = el("div", { class: "g-corner-orb" });
@@ -240,7 +221,6 @@ if (params.get("view") === "ds") {
       showOffline(content);
       break;
     case "cards": {
-      // Board R-WGT: answer, approval, MCP app and error, one under the other.
       show(undefined);
       content.style.display = "flex";
       content.style.flexDirection = "column";
@@ -255,7 +235,6 @@ if (params.get("view") === "ds") {
     default: {
       const m = /^onboarding-(\d)$/.exec(state);
       show(undefined);
-      // Like the widget: the default until the Engine answers, unless &usage= asks for another.
       const usage = parseUsage(params.get("usage"));
       renderOnboarding(
         content,
@@ -264,15 +243,12 @@ if (params.get("view") === "ds") {
       );
       const steps = m === null ? 0 : Number(m[1]);
       for (let i = 0; i < steps; i++) content.querySelector<HTMLElement>(".ob-next")?.click();
-      // The languages step: wait for the stand-in library's first answer, then add rows and open a picker.
       void Promise.resolve().then(() => {
         for (const l of (params.get("langs") ?? "").split(",")) {
           if (parseVoiceLanguage(l) === undefined) continue;
           content.querySelector<HTMLElement>(".ob-add")?.click();
           content.querySelector<HTMLElement>(`.ob-addlang[data-language="${l}"]`)?.click();
         }
-        // &models=1 opens "Choose models"; &change=<row> its short menu; &browse=1 the whole
-        // catalogue of that row; &add=1 the list of languages to add.
         if (params.get("models") === "1") content.querySelector<HTMLElement>(".ob-choose")?.click();
         const change = params.get("change");
         if (change !== null && /^[a-z]{2,3}$/.test(change)) content.querySelector<HTMLElement>(`.ob-vrow[data-row="${change}"] .ob-change`)?.click();
@@ -285,7 +261,6 @@ if (params.get("view") === "ds") {
   }
 }
 
-/** A stand-in Engine for the thinking step: no settings to show, two models on this Mac. */
 function galleryEngine(): SettingsApiDeps {
   return {
     baseUrl: "http://127.0.0.1:1",
@@ -299,7 +274,6 @@ function galleryEngine(): SettingsApiDeps {
   };
 }
 
-/** A stand-in voice-model library for the languages step: the daemon's catalogue with fixed states. */
 function galleryVoiceModels(dl: string): VoiceModelsApi {
   const MB = 1_000_000;
   const states: Record<string, ModelState> = {};
@@ -325,7 +299,6 @@ function galleryVoiceModels(dl: string): VoiceModelsApi {
       states[id] = { state: "downloading", bytes: 0 };
       return Promise.resolve({ kind: "ok", view });
     },
-    // A still picture: no polling.
     setTimer: () => null,
     clearTimer: () => {},
   };

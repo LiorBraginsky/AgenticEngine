@@ -1,19 +1,3 @@
-/**
- * Build the daemon as a single executable for the Mac app (Tauri sidecar).
- *
- *   bun run --cwd apps/daemon build:sidecar
- *
- * 1. `bun build --compile` src/index.ts for the Rust host triple into
- *    apps/overlay/src-tauri/target/sidecar/agentic-daemon-<triple>;
- * 2. copy packages/voice-worker/voice_worker.py to …/target/sidecar/voice-worker/, and the two
- *    onnxruntime-web runtime files to apps/overlay/src-tauri/target/sidecar/ort-wasm/
- *    (a compiled binary has no node_modules; the shell passes their bundled path in
- *    AGENTIC_ORT_WASM_DIR).
- * 3. on macOS, the pinned uv (checked by SHA-256) into …/target/sidecar/bin/, so voice runs on a
- *    Mac without Homebrew; the archive is kept in target/ so a rebuild does not fetch it again.
- * 4. on Apple Silicon, the pinned local model server and its libraries into …/target/sidecar/model-server/.
- * The root `bun run build:app` runs this, then `tauri build` with tauri.bundle.conf.json.
- */
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tempDir } from "@agentic/kernel";
 import { createHash } from "node:crypto";
@@ -56,8 +40,6 @@ run([
   "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig",
   "src/index.ts", "--outfile", out.binary,
 ]);
-// Apple Silicon kills an unsigned or badly signed binary at launch. Re-sign ad hoc so the
-// unsigned .app runs locally whatever Bun left on it (no identity, no secrets).
 if (triple.endsWith("apple-darwin") && process.platform === "darwin") {
   run(["codesign", "--force", "--sign", "-", out.binary]);
 }
@@ -65,16 +47,9 @@ if (triple.endsWith("apple-darwin") && process.platform === "darwin") {
 const ortDist = dirname(fileURLToPath(import.meta.resolve("onnxruntime-web")));
 for (const f of ORT_WASM_FILES) copyFileSync(join(ortDist, f), join(out.ortDir, f));
 
-// The voice worker is a Python script run with `uv run --script`; the shell passes its bundled
-// path in AGENTIC_VOICE_WORKER_SCRIPT (worker-host.ts).
 mkdirSync(out.voiceDir, { recursive: true });
 copyFileSync(resolve(daemonDir, "../../packages/voice-worker", VOICE_WORKER_SCRIPT), join(out.voiceDir, VOICE_WORKER_SCRIPT));
 
-/** A pinned release archive, fetched once into target/ and checked by SHA-256 on every build. */
-/**
- * A pinned release archive in src-tauri/target. Bytes are checked against the SHA-256 before they
- * are written, and a cached copy is checked again on every build: nothing unchecked is unpacked.
- */
 async function pinnedArchive(what: string, url: string, sha256: string, file: string): Promise<string> {
   const archive = join(srcTauri, "target", file);
   const digest = (b: Uint8Array): string => createHash("sha256").update(b).digest("hex");
@@ -119,7 +94,6 @@ if (server !== null) {
   try {
     run(["tar", "-xzf", archive, "-C", unpacked]);
     const from = join(unpacked, server.dir);
-    // copyFileSync follows links: each library lands under the name the server loads.
     for (const f of modelServerFilesToKeep(readdirSync(from))) copyFileSync(join(from, f), join(out.modelServerDir, f));
   } finally {
     rmSync(unpacked, { recursive: true, force: true });

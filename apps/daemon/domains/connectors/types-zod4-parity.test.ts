@@ -1,13 +1,3 @@
-/**
- * Parity proof for the move of the connector schemas (types.ts) from zod 3 to zod 4: the zod 3 copy
- * (types-zod3.test-util.ts) and the shipped schemas accept and reject the same inputs, produce the
- * same parsed value, and, through zod3Issues, report the same issues (messages, paths, order); the
- * first one is returned in HTTP 400 bodies and shown in Settings. Two known exceptions, counted and
- * printed: inputs JSON cannot carry (see hasNonPlainObject), and the element issues of an over-long
- * array, which zod 4 does not list after the length issue (same first issue, same rejection).
- * Corpus: the seeds below, every value nested in them, and seeded mutations of each
- * (test-setup/schema-parity.ts). Every schema's structure (zod3Tree, zod4Tree) is also compared.
- */
 import { describe, expect, test } from "bun:test";
 import {
   canon,
@@ -32,7 +22,6 @@ import * as next from "./types.js";
 import * as old from "./types-zod3.test-util.js";
 import { zod3Issues } from "./zod3-compat.js";
 
-/** What JSON.parse makes of `{"__proto__": ...}`: an own key, not a prototype. */
 const withProtoKey = (obj: Record<string, unknown>, value: unknown): Record<string, unknown> =>
   JSON.parse(JSON.stringify(obj).replace(/^\{/, `{"__proto__":${JSON.stringify(value)},`)) as Record<string, unknown>;
 
@@ -93,7 +82,6 @@ const words = wordsOf(SEEDS);
 const oldModule = old as Record<string, unknown>;
 const nextModule = next as Record<string, unknown>;
 
-/** Every key name in the seeds and in either major's schemas: each is added to every object. */
 const keys = keysOf(
   SEEDS,
   schemaNames.flatMap((k) => [...treeKeys(zod3Tree(oldModule[k])), ...treeKeys(zod4Tree(nextModule[k]))]),
@@ -110,14 +98,9 @@ function* corpus(oldSchema: Schema, salt: number): Generator<Case> {
 
 type Result = ReturnType<Schema["safeParse"]>;
 
-/** Paths and messages of a failed parse, in order. */
 const issueList = (r: Result): string[] => (r.error?.issues ?? []).map((i) => `${i.path.map(String).join(".")}: ${i.message}`);
 const issuesOf = (r: Result): string => issueList(r).join(" / ");
 
-/**
- * zod 4's issue list for an array over its `.max()` stops at the length issue; zod 3 went on with
- * the element issues. Same first issue (the one that leaves the process), shorter list.
- */
 function stopsAtLongArray(zod3: Result, zod4: Result): boolean {
   const a = issueList(zod3);
   const b = issueList(zod4);
@@ -179,8 +162,6 @@ describe("connector schemas on zod 4: parity with zod 3", () => {
 
   test("the corpus is large", () => {
     expect(total).toBeGreaterThan(5000);
-    // Non-JSON inputs (a Date carrying the right keys, a class instance as a record) are the one
-    // known class of disagreement; JSON.parse cannot make them. Printed so a run shows its size.
     console.info(`[connectors zod4-parity] ${total} cases, ${nonPlain} non-JSON disagreements, ${longArrays} lists cut at an over-long array`);
   });
 });

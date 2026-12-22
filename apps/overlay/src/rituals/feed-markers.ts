@@ -1,8 +1,3 @@
-/**
- * Where rituals started, as label rows of the conversation feed: "Morning check-in · started"
- * plus the time (the feed view adds it). Read from the rituals view's `started` runs; nothing is
- * stored for it. A failed read keeps the last list.
- */
 import type { FeedMarker, FeedMarkers } from "../conversation/feed-markers.js";
 import type { RitualsView } from "./api.js";
 

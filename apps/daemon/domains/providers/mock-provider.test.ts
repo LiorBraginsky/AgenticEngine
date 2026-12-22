@@ -2,14 +2,11 @@ import { test, expect } from "bun:test";
 import { mockProvider } from "./mock-provider.js";
 import type { ProviderSessionState } from "./provider.js";
 
-// ── (v) id assertion — thin port, no kind field ───────────────────────────────
 test("mockProvider.id === 'mock'", () => {
   expect(mockProvider.id).toBe("mock");
-  // The port is THIN — there is no `kind` field
   expect("kind" in mockProvider).toBe(false);
 });
 
-// ── (i) session_start ⇒ session_ack + tool_call{show_color_picker} + messages ─
 test("session_start ⇒ ok:true, session_ack + show_color_picker, messages:[{role:user, content:hi}], phase:awaiting_pick", async () => {
   const result = await mockProvider.advance(undefined, {
     type: "session_start",
@@ -35,9 +32,7 @@ test("session_start ⇒ ok:true, session_ack + show_color_picker, messages:[{rol
   expect(result.nextState.messages).toEqual([{ role: "user", content: "hi" }]);
 });
 
-// ── (ii) tool_result {picked} from awaiting_pick ──────────────────────────────
 test("tool_result {picked} from awaiting_pick ⇒ ok:true, session_end{completed}, finalText contains label, messages preserved", async () => {
-  // First, establish awaiting_pick state by advancing session_start
   const startResult = await mockProvider.advance(undefined, {
     type: "session_start",
     trigger: "user",
@@ -64,12 +59,10 @@ test("tool_result {picked} from awaiting_pick ⇒ ok:true, session_end{completed
 
   if (result.ok) {
     expect(result.finalText).toContain("Azure");
-    // messages[] is preserved on nextState (unchanged — session_start already appended it)
     expect(result.nextState.messages).toEqual([{ role: "user", content: "pick something" }]);
   }
 });
 
-// ── (iii) tool_cancel from awaiting_pick ──────────────────────────────────────
 test("tool_cancel from awaiting_pick ⇒ ok:true, session_end{cancelled}", async () => {
   const startResult = await mockProvider.advance(undefined, {
     type: "session_start",
@@ -93,7 +86,6 @@ test("tool_cancel from awaiting_pick ⇒ ok:true, session_end{cancelled}", async
   if (end.type === "session_end") expect(end.reason).toBe("cancelled");
 });
 
-// ── (v) hydrated session_start: prior tail preserved + new turn appended ──────
 test("hydrated session_start: prior tail preserved and new user turn appended (within-thread multi-turn, mock path)", async () => {
   const hydrated: ProviderSessionState = {
     phase: "done",
@@ -106,17 +98,14 @@ test("hydrated session_start: prior tail preserved and new user turn appended (w
     text: "what's the deploy?",
     client_session_id: "c-hydrate",
   });
-  // Reducer took its normal fresh-start path → byte-identical color-picker flow.
   expect(result.ok).toBe(true);
   expect(result.nextState.phase).toBe("awaiting_pick");
-  // Multi-turn: turn-1's message carried into turn-2's state, turn-2 appended.
   expect(result.nextState.messages).toEqual([
     { role: "user", content: "deploy is yeet.sh" },
     { role: "user", content: "what's the deploy?" },
   ]);
 });
 
-// ── (iv) malformed tool_result ⇒ ok:false, no throw, phase preserved ──────────
 test("malformed tool_result ⇒ ok:false, error.kind==='malformed_tool_result', no throw, outbound empty, phase preserved", async () => {
   const startResult = await mockProvider.advance(undefined, {
     type: "session_start",

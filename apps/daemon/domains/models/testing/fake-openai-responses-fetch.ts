@@ -1,16 +1,8 @@
-/**
- * Test support: a fake OpenAI Responses API (`POST /v1/responses`, stream) behind the REAL
- * adapter stack (ModelClient → AI SDK → @ai-sdk/openai → fetch). Tests script replies and
- * assert on the REAL request bodies the adapter sends. Only the network is faked.
- */
-
 export type FakeResponsesReply =
   | { text: string; incomplete?: "max_output_tokens"; usage?: { input: number; output: number; cached?: number } }
   | { toolCalls: Array<{ name: string; args: unknown }>; usage?: { input: number; output: number } }
   | { status: number; body?: unknown }
-  /** Some text, then `response.failed` with this error code (a plan limit arrives this way). */
   | { textThenFail: string; code: string }
-  /** No output at all: the stream opens with an `error` or `response.failed` frame. */
   | { failFirst: "error" | "response.failed"; code: string }
   | { hang: true }
   | { networkError: true };
@@ -61,7 +53,6 @@ function toSse(r: Extract<FakeResponsesReply, { text: string } | { toolCalls: un
   return out;
 }
 
-/** Replies in order (the last one repeats); every request is recorded. */
 export function fakeOpenAIResponsesFetch(replies: FakeResponsesReply[]): { fetch: typeof globalThis.fetch; requests: FakeResponsesRequest[] } {
   const requests: FakeResponsesRequest[] = [];
   const fetchImpl = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {

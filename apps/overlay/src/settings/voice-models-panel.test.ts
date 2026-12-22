@@ -1,4 +1,3 @@
-/** Voice models panel: DOM tests (happy-dom) against a scripted fake daemon; timers injected. */
 import { afterEach, expect, test } from "bun:test";
 import { loadVoiceModels, requestVoiceDownload, type SettingsApiDeps } from "./api.js";
 import { sampleView } from "./fixtures.test-util.js";
@@ -41,7 +40,6 @@ function fakeDaemon(script: { get: () => Response; post?: (body: unknown) => Res
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
-/** Manual timers: the test fires them. */
 function manualTimers() {
   const pending: (() => void)[] = [];
   return {
@@ -88,8 +86,6 @@ test("lists models by group with state, In use badge and a Download button for m
   const d = fakeDaemon({ get: () => json(200, viewWith({})) });
   mount(d.api);
   await panel!.refresh();
-  // Lior 2026-12-10, "still confusing": what Engine uses comes first; every other model waits,
-  // folded, under "Other models", with what they take on this Mac.
   const groups = [...host.querySelectorAll("h3")].map((x) => x.textContent);
   expect(groups).toEqual(["Used now", "Speech recognition", "Voices"]);
   const used = host.querySelector(".vm-used");
@@ -120,7 +116,7 @@ test("Download posts the id, shows progress, polls while busy, stops polling whe
   });
   const timers = mount(d.api);
   await panel!.refresh();
-  expect(timers.pending.length).toBe(0); // nothing busy, nothing polled
+  expect(timers.pending.length).toBe(0);
   host.querySelector<HTMLButtonElement>('[data-download="whisper-large-v3-turbo"]')!.click();
   await flush();
   expect(d.reqs.at(-1)).toMatchObject({ method: "POST", path: "/settings/voice-models/download", body: { model: "whisper-large-v3-turbo" } });
@@ -218,7 +214,6 @@ test("polling stops after repeated failures and resumes on the next refresh", as
   expect(timers.pending.length).toBe(1);
 });
 
-// Lior's Mac, 2026-12-10: ~9 GB of unused voice models, no way to remove them.
 test("Remove: only on installed models not in use and not helpers; the first click asks, the second deletes", async () => {
   let removed: unknown = null;
   const d = fakeDaemon({
@@ -230,8 +225,8 @@ test("Remove: only on installed models not in use and not helpers; the first cli
   });
   mount(d.api);
   await panel!.refresh();
-  expect(row("parakeet-tdt-0.6b-v3-uk")?.querySelector("[data-remove]")).toBeNull(); // in use
-  expect(row("silero-vad")?.querySelector("[data-remove]")).toBeNull(); // helper
+  expect(row("parakeet-tdt-0.6b-v3-uk")?.querySelector("[data-remove]")).toBeNull();
+  expect(row("silero-vad")?.querySelector("[data-remove]")).toBeNull();
   const btn = () => row("whisper-large-v3-turbo")?.querySelector<HTMLButtonElement>("[data-remove]");
   btn()!.click();
   await flush();

@@ -1,8 +1,3 @@
-/**
- * POST /memory/forget has no whole-thread target any more (one conversation: forget a message, a
- * day or a fact). A thread-shaped body is refused by the schema as 400 bad_body and erases nothing.
- * Real store/hatch/tokenStore, no mocked internals.
- */
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";

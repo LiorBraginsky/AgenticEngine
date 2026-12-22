@@ -1,12 +1,3 @@
-/**
- * Memory inside the palette: the Memory row shows Memory's home in the palette's body (no window);
- * a section opens there; Esc and Back go one level back (section → home → commands) and the
- * focus follows; typing cannot start a turn while Memory is shown; a fact in a reply's memory
- * line opens Facts at that fact; the chat is as it was after leaving Memory. Memory owns the keys
- * at the document while shown (the host's first), keeps the focus inside after a redraw, is left
- * through one exit (focus in the field), and its poll stops while the palette is hidden.
- * happy-dom via test-setup/dom-preload; a fake daemon behind fetchFn.
- */
 import { afterEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,7 +19,6 @@ function fact(id: string, text: string): DistilledFactView {
   return { id, fact: text, provenance: "thread:6f1c2d3e-aaaa-bbbb-cccc-000000000001", scope: "global", expiry: null, confidence: 1, authored_by: "machine" };
 }
 
-/** What the fake daemon was asked: conversation pages (by Memory's History) and writes. */
 interface Asked { pages: number; posts: { path: string; body: Record<string, unknown> }[] }
 
 function daemon(conv: FakeConversation, asked: Asked = { pages: 0, posts: [] }): (url: string, init?: RequestInit) => Promise<Response> {
@@ -56,7 +46,6 @@ function daemon(conv: FakeConversation, asked: Asked = { pages: 0, posts: [] }):
 
 const settle = async (): Promise<void> => { for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0)); };
 
-/** The liveness poll's timer: which intervals are running (no real time passes). */
 function fakeTimer() {
   const running = new Set<number>();
   let next = 0;
@@ -109,7 +98,7 @@ function setup(messages = history(6, NOW), opts: SetupOpts = {}) {
 test("the Memory row shows Memory's home inside the palette: sections, a title row for the field, the focus on the first section", () => {
   const { p, commands, q, openMemoryRow } = setup();
   openMemoryRow();
-  expect(commands).toEqual([]); // no window is asked for
+  expect(commands).toEqual([]);
   expect(p.view()).toBe("memory");
   expect(q(".pl-mem").hidden).toBe(false);
   expect(q(".pl-list").hidden).toBe(true);
@@ -161,7 +150,6 @@ test("Esc goes one level back: section → Memory's home → commands, the focus
   expect(q(".pl-mem-head").hidden).toBe(true);
   expect(p.input.hidden).toBe(false);
   expect(document.activeElement).toBe(p.input);
-  // Esc at the commands keeps its meaning (the field's key handling).
   openMemoryRow();
   q(".mem-section[data-section='history']").click();
   q(".pl-mem-back").click();
@@ -169,7 +157,6 @@ test("Esc goes one level back: section → Memory's home → commands, the focus
   q(".pl-mem-back").click();
   expect(p.view()).toBe("root");
   expect(document.activeElement).toBe(p.input);
-  // The footer's Back steps back too; the field's key handling leaves Esc to Memory.
   openMemoryRow();
   q(".mem-section[data-section='history']").click();
   q(".pl-primary").click();
@@ -199,7 +186,7 @@ test("a fact in a reply's memory line opens Memory → Facts in the palette, tha
   msgs[3] = { ...msgs[3]!, actions: [{ kind: "recalled", text: "Prefers tea", fact_id: TEA }] };
   const { p, q } = setup(msgs);
   await settle();
-  p.handleKey({ key: "Enter" }); // the conversation row, nothing typed: the chat opens
+  p.handleKey({ key: "Enter" });
   expect(p.view()).toBe("chat");
   q(".pl-chat .feed-acts-toggle").click();
   q<HTMLButtonElement>(".pl-chat .feed-act-fact").click();
@@ -229,7 +216,6 @@ test("the chat is as it was after leaving Memory; a turn that starts while Memor
   p.handleKey({ key: "Enter" });
   expect(p.view()).toBe("chat");
   expect(chatText()).toEqual(before);
-  // A spoken turn while Memory is on screen: the chat shows it, Memory steps aside.
   openMemoryRow();
   p.requestStarted("and now?");
   expect(p.view()).toBe("chat");
@@ -240,13 +226,12 @@ test("the chat is as it was after leaving Memory; a turn that starts while Memor
 
 test("Memory's styles are scoped: every rule of memory-view.css is under .mem-root, inside @media blocks too", () => {
   const css = readFileSync(join(import.meta.dir, "..", "memory", "memory-view.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  // Every selector list that opens a block, after the start, a block's end or an @media's opening.
   const selectors = [...css.matchAll(/(^|[{}])\s*([^{}]+)\{/g)]
     .map((m) => m[2]!.trim())
     .filter((s) => !s.startsWith("@"))
     .flatMap((s) => s.split(",").map((x) => x.trim()));
   expect(selectors.length).toBeGreaterThan(20);
-  expect(selectors).toContain(".mem-root .msg-actions"); // the reduced-motion override is seen too
+  expect(selectors).toContain(".mem-root .msg-actions");
   for (const s of selectors) expect(s.startsWith(".mem-root ")).toBe(true);
   expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.mem-root \.msg-actions \{ transition: none; \} \}/);
 });
@@ -262,16 +247,15 @@ test("Forget on a fact in the palette: it asks first, then forgets; the focus go
   await settle();
   const forget = factRow(q, "Prefers tea").querySelector<HTMLButtonElement>(".act-forget")!;
   forget.focus();
-  forget.click(); // the question
+  forget.click();
   expect(forget.textContent).toContain("Release the reference?");
   expect(p.asking()).toBe(true);
   expect(daemonAsked.posts).toEqual([]);
-  forget.click(); // confirmed
+  forget.click();
   await settle();
   expect(daemonAsked.posts.map((x) => x.path)).toEqual(["/memory/forget"]);
   expect(facts(q)).toEqual(["Lives in Kyiv"]);
   expect(p.asking()).toBe(false);
-  // The forgotten row is gone: the focus is on the row now in its place, inside Memory.
   expect(document.activeElement).toBe(factRow(q, "Lives in Kyiv").querySelector(".act-edit"));
   const last = factRow(q, "Lives in Kyiv").querySelector<HTMLButtonElement>(".act-forget")!;
   last.focus();
@@ -279,7 +263,7 @@ test("Forget on a fact in the palette: it asks first, then forgets; the focus go
   last.click();
   await settle();
   expect(facts(q)).toEqual([]);
-  expect(document.activeElement).toBe(q(".pl-mem-back")); // no row left: Back
+  expect(document.activeElement).toBe(q(".pl-mem-back"));
   esc();
   expect(q(".pl-mem-title").textContent).toBe("Memory");
   expect(p.view()).toBe("memory");
@@ -314,7 +298,6 @@ test("the focus fallen to <body> (a click on nothing) does not strand the keys: 
   key("Escape", document.body);
   expect(p.view()).toBe("root");
   expect(document.activeElement).toBe(p.input);
-  // Memory left: Esc at the document is no longer Memory's.
   key("Escape", document.body);
   expect(p.view()).toBe("root");
 });
@@ -329,7 +312,7 @@ test("Forget on a History message in the palette: the question, Cancel first; co
   expect(row().querySelector(".msg-question")!.textContent).toBe("Forget this message?");
   expect(document.activeElement).toBe(row().querySelector(".msg-cancel"));
   expect(p.asking()).toBe(true);
-  clock.now += 1000; // past the confirm guard
+  clock.now += 1000;
   row().querySelector<HTMLButtonElement>(".msg-confirm")!.click();
   await settle();
   expect(daemonAsked.posts).toEqual([{ path: "/memory/forget", body: { target_type: "message", message_id: "m5" } }]);
@@ -349,16 +332,15 @@ test("a turn starting while Memory is shown leaves it through the one exit: the 
   await settle();
   const forget = factRow(q, "Prefers tea").querySelector<HTMLButtonElement>(".act-forget")!;
   forget.focus();
-  forget.click(); // armed
+  forget.click();
   p.requestStarted("what is new?");
   expect(p.view()).toBe("chat");
   expect(document.activeElement).toBe(p.input);
   expect(timer.running.size).toBe(0);
   expect(p.asking()).toBe(false);
   expect(mem?.view()).toBe("home");
-  key("Escape", document.body); // not Memory's any more
+  key("Escape", document.body);
   expect(p.view()).toBe("chat");
-  // An error that takes the palette to the chat leaves Memory the same way.
   p.answer("ok");
   p.popToRoot();
   openMemoryRow();
@@ -376,15 +358,15 @@ test("hidden in Memory: the poll stops and an armed Forget closes; shown again: 
   await settle();
   expect(timer.running.size).toBe(1);
   const forget = factRow(q, "Prefers tea").querySelector<HTMLButtonElement>(".act-forget")!;
-  forget.click(); // armed
+  forget.click();
   expect(p.asking()).toBe(true);
   p.hidden();
   expect(timer.running.size).toBe(0);
   expect(p.asking()).toBe(false);
   expect(forget.textContent).toBe("Forget fact");
-  key("Escape", document.body); // hidden: no keys
+  key("Escape", document.body);
   expect(q(".pl-mem-title").textContent).toBe("Memory, Facts");
-  p.hidden(); // twice is harmless
+  p.hidden();
   (document.activeElement as HTMLElement | null)?.blur();
   p.focus();
   await settle();
@@ -395,7 +377,6 @@ test("hidden in Memory: the poll stops and an armed Forget closes; shown again: 
   expect(q(".pl-mem-head").contains(document.activeElement) || q(".pl-mem").contains(document.activeElement)).toBe(true);
   key("Escape");
   expect(q(".pl-mem-title").textContent).toBe("Memory");
-  // Left: the poll stops for good; hiding then showing the palette on the commands starts none.
   key("Escape");
   expect(p.view()).toBe("root");
   p.hidden();
@@ -431,10 +412,10 @@ test("the host's keys come first in Memory: voice's Esc is not a step back, and 
   await settle();
   q(".mem-feed .feed-row[data-key='m5'] .msg-forget").dispatchEvent(new window.MouseEvent("click", { bubbles: true }) as unknown as Event);
   expect(p.asking()).toBe(true);
-  key("Escape"); // ends voice only: the question stays, the section stays
+  key("Escape");
   expect(p.asking()).toBe(true);
   expect(q(".pl-mem-title").textContent).toBe("Memory, History");
-  key("Escape"); // now the question closes
+  key("Escape");
   expect(p.asking()).toBe(false);
   key("ArrowDown");
   key("Escape");
@@ -450,13 +431,10 @@ test("opening Memory is announced, and its heading reads \"Memory, <section>\"",
   const heading = q(".pl-mem-title");
   expect(heading.tagName).toBe("H2");
   expect(heading.textContent).toBe("Memory, History");
-  expect(heading.querySelector(".pl-sr")?.textContent).toBe("Memory, "); // visually the crumb says it
+  expect(heading.querySelector(".pl-sr")?.textContent).toBe("Memory, ");
   expect(q(".pl-mem-crumb").getAttribute("aria-hidden")).toBe("true");
 });
 
-// ── "Open in window": the Memory window for more room, by a button and ⌘O / Ctrl+O ──
-
-/** ⌘O (or Ctrl+O) pressed where the focus is, as a real key would be. */
 function cmdO(at: EventTarget = document.activeElement ?? document.body, mod: "metaKey" | "ctrlKey" = "metaKey"): KeyboardEvent {
   const e = new window.KeyboardEvent("keydown", { key: "o", [mod]: true, bubbles: true, cancelable: true }) as unknown as KeyboardEvent;
   at.dispatchEvent(e);
@@ -471,11 +449,10 @@ test("\"Open in window\" is a labelled button in the palette's Memory title row,
   expect(btn.type).toBe("button");
   expect(btn.tabIndex).toBeGreaterThanOrEqual(0);
   expect(btn.textContent).toBe("Open in window⌘O");
-  expect(btn.querySelector(".ds-keys")?.getAttribute("aria-hidden")).toBe("true"); // the name is "Open in window"
+  expect(btn.querySelector(".ds-keys")?.getAttribute("aria-hidden")).toBe("true");
   expect(btn.getAttribute("aria-keyshortcuts")).toBe("Meta+O Control+O");
   mem?.close();
   host?.remove();
-  // The standalone Memory window builds the controller itself (memory.ts): no palette view, no opener.
   const plain = setup();
   plain.openMemoryRow();
   expect(plain.p.root.querySelector(".pl-mem-window")).toBeNull();
@@ -497,8 +474,8 @@ test("the button opens the Memory window once, and the palette leaves Memory thr
   expect(p.view()).toBe("root");
   expect(document.activeElement).toBe(p.input);
   expect(timer.running.size).toBe(0);
-  expect(mem?.view()).toBe("home"); // the next Memory in the palette starts at its home
-  cmdO(document.body); // Memory's keys are gone with it
+  expect(mem?.view()).toBe("home");
+  cmdO(document.body);
   expect(opened).toBe(1);
 });
 
@@ -506,7 +483,6 @@ test("⌘O and Ctrl+O in Memory open the Memory window once each and leave Memor
   let opened = 0;
   const { p, openMemoryRow } = setup(history(6, NOW), { openWindow: () => { opened++; } });
   await settle();
-  // On the commands: neither the document nor the palette's own keys use ⌘O.
   expect(cmdO(document.body).defaultPrevented).toBe(false);
   expect(p.handleKey({ key: "o", metaKey: true })).toBe(false);
   expect(opened).toBe(0);
@@ -520,7 +496,6 @@ test("⌘O and Ctrl+O in Memory open the Memory window once each and leave Memor
   cmdO(document.body, "ctrlKey");
   expect(opened).toBe(2);
   expect(p.view()).toBe("root");
-  // Hidden with Memory on screen: no keys, so no window either.
   openMemoryRow();
   p.hidden();
   cmdO(document.body);
@@ -536,14 +511,13 @@ test("an open Forget question is never confirmed by opening the window: it close
   await settle();
   q<HTMLButtonElement>(".mem-feed .feed-row[data-key='m5'] .msg-forget").click();
   expect(p.asking()).toBe(true);
-  clock.now += 1000; // past the confirm guard: a stray confirm would go through now
+  clock.now += 1000;
   cmdO(q(".mem-feed .feed-row[data-key='m5'] .msg-cancel"));
   await settle();
   expect(opened).toBe(1);
   expect(p.view()).toBe("root");
   expect(p.asking()).toBe(false);
   expect(daemonAsked.posts).toEqual([]);
-  // An armed fact Forget, the button this time: the same.
   openMemoryRow();
   q(".mem-section[data-section='facts']").click();
   await settle();

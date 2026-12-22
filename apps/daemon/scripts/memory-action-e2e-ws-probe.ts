@@ -1,58 +1,3 @@
-/**
- * memory-action-e2e-ws-probe — EXECUTED deterministic full-path WS→tool→
- * Memory-window-API probe (Strike-5, chunk 2c-04).
- *
- * ─── STRIKE-5 BANNER ─────────────────────────────────────────────────────────
- * Type-check alone is NOT evidence (PIPELINE.md §6.1, Strike-5).
- * The ORCHESTRATOR runs this probe and pastes the FULL stdout into the PR body.
- * That pasted stdout IS the Strike-5 EXECUTED evidence.
- *
- * ─── What this proves ────────────────────────────────────────────────────────
- * A real daemon (`startDaemon`), driven over the REAL WebSocket path (same
- * Origin + per-install-token subprotocol handshake the overlay uses), runs the
- * real ADR-0016 memory-action tool loop (`AnthropicApiProvider.advance()` →
- * `tool_use(memory_forget)` → the real `MemoryActionPort` → a real
- * `MemoryStore` (WAL SQLite) durable delete), and the exact Memory-window read
- * endpoint (`GET /memory/thread/:id` → `Hatch.view` → the same JSON shape
- * `apps/overlay/src/memory/memory-api.ts` consumes) shows the forgotten fact
- * GONE plus a `{action:"forget", outcome:"applied"}` audit row.
- *
- * ─── What is stubbed (spec §5: only the LLM network boundary) ───────────────
- * ONLY the Anthropic `client` handed to `createBrainProvider` is
- * scripted (a deterministic, hard-coded two-call script — no network, no key).
- * Everything else is the real production path:
- *   - real `MemoryStore` (WAL) / `WriteGate` / `RuleBasedScanner` / `MemoryActionPort`
- *   - real `startDaemon` (WS upgrade, token gate, origin gate, session lifecycle)
- *   - real `GET /memory/thread/:id` route (`Hatch.view`, bearer-token gated)
- * The daemon's auxiliary background MemoryProvider (dismiss→distill, unrelated
- * to the tool loop) is pinned to the keyless `DumbTailProvider` — this machine
- * DOES have a real ANTHROPIC_API_KEY resolvable in Keychain (verified: the
- * default `smart` provider would silently make a REAL network call in the
- * background on `ws.close()`), and this probe must stay 100% key-free and
- * deterministic. Pinning the auxiliary distiller does not touch what is under
- * test (the tool loop + the read path); `memoryProvider` is an existing
- * `startDaemon` DI seam (mirrors the `provider?` seam), not a new one.
- *
- * ─── Exact invocation command ────────────────────────────────────────────────
- *   bun run apps/daemon/scripts/memory-action-e2e-ws-probe.ts
- *
- * ─── What success looks like ──────────────────────────────────────────────────
- *   [memory-action-e2e-ws-probe] seed: threadSeed=<id> msgId=<id> factId=<id>
- *   [memory-action-e2e-ws-probe] daemon on port <port>
- *   [memory-action-e2e-ws-probe] driving WS turn on FRESH thread <id>: "please forget my favourite colour"
- *   [memory-action-e2e-ws-probe] tool_use observed: name=memory_forget input={"ordinal":1,"expected_text":"favourite colour: blue"}
- *   [memory-action-e2e-ws-probe] tool_result -> {"ok":true,"action":"forget","factId":"...","message":"Forgotten."}
- *   [memory-action-e2e-ws-probe] final text: "Done — forgotten."
- *   [memory-action-e2e-ws-probe] GET /memory/thread/:id -> fact GONE: true
- *   [memory-action-e2e-ws-probe] GET /memory/thread/:id -> audit row {forget,applied} present: true
- *   PROBE PASSED
- *
- * ─── What a failure looks like (STOP + escalate, do NOT mask) ────────────────
- *   [memory-action-e2e-ws-probe] PROBE FAILED: <label> — <detail>
- *   Exit 1 — a real WS/HTTP/store/port wiring problem is a finding for the
- *   orchestrator, not a bug to paper over here.
- */
-
 console.log("");
 console.log("╔══════════════════════════════════════════════════════════════════════════════╗");
 console.log("║  memory-action-e2e-ws-probe — Strike-5 EXECUTED evidence (chunk 2c-04)     ║");
@@ -82,27 +27,20 @@ const FACT_TEXT = "favourite colour: blue";
 const SOURCE_CONTENT = "my favourite colour is blue";
 
 const tmpDir = mkdtempSync(join(tmpdir(), "memory-action-e2e-ws-probe-"));
-// The daemon's own MemoryStore (constructed inside startDaemon) reads this env
-// var at call time — set it BEFORE starting the daemon (matches memory-demo-harness.ts).
 process.env.AGENTIC_DATA_DIR = tmpDir;
 
 let server: ReturnType<typeof startDaemon> | null = null;
 
 function cleanup(): void {
   if (server) {
-    try { server.stop(true); } catch { /* ignore */ }
+    try { server.stop(true); } catch {}
     server = null;
   }
-  try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  try { rmSync(tmpDir, { recursive: true, force: true }); } catch {}
 }
 process.on("exit", cleanup);
 
 try {
-  // ── Step 1: seed a fresh real MemoryStore + real gate/scanner/port ────────
-  // (exact seed/port constructor pattern reused from memory-action-tool-probe.ts,
-  // chunk 2c-02.) This store handle is the ONE the injected provider's port
-  // writes through; the daemon opens its OWN separate handle over the SAME WAL
-  // dataDir to serve reads (§7.1 dual-store-handle — test-only, chunk-02-acknowledged).
   const store = new MemoryStore({ dataDir: tmpDir });
   const scanner = new RuleBasedScanner();
   const gate = new WriteGate(store, scanner);
@@ -116,8 +54,6 @@ try {
   );
   if (!msgId) throw new Error("appendMessages returned no id");
 
-  // ONE cross-thread machine fact — cross-thread scope is what index.ts's
-  // retrieve() path injects into a FRESH thread's ordinal slice (reality check #5).
   const factId = store.insertFact(
     {
       fact: FACT_TEXT,
@@ -135,10 +71,6 @@ try {
   console.log(`[memory-action-e2e-ws-probe] seed: threadSeed=${threadSeed} msgId=${msgId} factId=${factId}`);
   console.log("");
 
-  // ── Step 2: scripted, key-free client ──────────────────────────────────────
-  // Call 1 (no tool_result in the last inbound message) -> tool_use(memory_forget).
-  // Call 2+ (a tool_result round already in history) -> end_turn text. Never
-  // prints, needs, or touches a key.
   let callCount = 0;
   let observedToolUseInput: unknown;
   let observedToolResultJSON: string | undefined;
@@ -200,32 +132,19 @@ try {
     },
   } satisfies FakeAnthropicClient;
 
-  // ── Step 3: real provider over the scripted client + real port ────────────
-  // apiKey is a dummy truthy string ONLY to satisfy the resolved-key guard
-  // (brain-provider.ts:329) — `client` is already injected so the
-  // factory (and any real key resolution) is never invoked. Fully key-free.
   const provider = createBrainProvider({
     apiKey: "e2e-ws-probe-not-a-real-key",
-    // Phase 2 S1: the scripted client now answers behind a fake HTTP endpoint, so the
-    // REAL adapter (AI SDK + @ai-sdk/anthropic) runs end to end. Still fully key-free.
     fetch: fakeAnthropicFetch(scriptedClient),
     maxRetries: 0,
     memoryActionPort: port,
   });
 
-  // ── Step 4: start the REAL daemon over the SAME dataDir ────────────────────
-  // memoryProvider pinned to the keyless DumbTailProvider (see banner) so the
-  // unrelated background dismiss->distill path never makes a real network call
-  // on this machine (a real ANTHROPIC_API_KEY IS resolvable in Keychain here).
   server = startDaemon(0, provider, new DumbTailProvider());
   const PORT = server.port!;
   const token = readFileSync(join(tmpDir, "auth-token"), "utf8").trim();
   console.log(`[memory-action-e2e-ws-probe] daemon on port ${PORT}, auth token: ${token.slice(0, 8)}…`);
   console.log("");
 
-  // ── Step 5: drive a real WS turn on a FRESH thread ─────────────────────────
-  // Shape mirrors memory-demo-harness.ts's wsTurn helper: Origin allowlisted,
-  // per-install token as the WS subprotocol, session_start -> session_end.
   const turnThreadId = crypto.randomUUID();
   const userText = "please forget my favourite colour";
   console.log(`[memory-action-e2e-ws-probe] driving WS turn on FRESH thread ${turnThreadId}: ${JSON.stringify(userText)}`);
@@ -280,13 +199,8 @@ try {
   console.log(`[memory-action-e2e-ws-probe] WS reply (show_text): ${JSON.stringify(reply)}`);
   console.log("");
 
-  // ── Step 6: bounded settle ──────────────────────────────────────────────
-  // The forget() call already committed synchronously inside advance() BEFORE
-  // session_end was sent — this settle is a courtesy for the WS close/dismiss
-  // machinery, not load-bearing for the assertions below.
   await new Promise((r) => setTimeout(r, 300));
 
-  // ── Step 7: the exact Memory-window read endpoint ──────────────────────────
   assert(callCount >= 2, "the scripted client was called at least twice (tool round + final round)", `callCount=${callCount}`);
   assert(observedToolUseInput !== undefined, "a memory_forget tool_use was observed", JSON.stringify(observedToolUseInput));
   assert(observedToolResultJSON !== undefined, "a tool_result round was observed", observedToolResultJSON);
@@ -312,7 +226,6 @@ try {
   console.log("");
   store.close();
 
-  // ── Step 8: PROBE PASSED banner ────────────────────────────────────────────
   console.log("╔══════════════════════════════════════════════════════════════════════════════╗");
   console.log("║  PROBE PASSED                                                               ║");
   console.log("║  • the real WS turn drove the real tool loop -> tool_use(memory_forget)   ║");

@@ -24,7 +24,7 @@ describe("ReplyTap", () => {
       { type: "delta", text: "More." },
       { type: "done" },
     ]);
-    expect(t.size).toBe(0); // done frees the entry
+    expect(t.size).toBe(0);
   });
 
   test("a reply that finished before anyone subscribed is replayed whole, then freed", () => {
@@ -51,14 +51,14 @@ describe("ReplyTap", () => {
     const t = tap({ maxEntries: 2, maxBufferedChars: 5 });
     t.publish("a", { type: "delta", text: "1" });
     t.publish("b", { type: "delta", text: "12345" });
-    t.publish("b", { type: "delta", text: "6" }); // over the cap: dropped
+    t.publish("b", { type: "delta", text: "6" });
     t.publish("c", { type: "delta", text: "1" });
     expect(t.size).toBe(2);
     const b: ReplyTextEvent[] = [];
     t.subscribe("b", (ev) => b.push(ev));
     expect(b).toEqual([{ type: "delta", text: "12345" }]);
     const a: ReplyTextEvent[] = [];
-    t.subscribe("a", (ev) => a.push(ev)); // evicted earlier: nothing to replay
+    t.subscribe("a", (ev) => a.push(ev));
     expect(a).toEqual([]);
   });
 
@@ -107,7 +107,6 @@ describe("ReplyTap", () => {
     const t = tap({ keepMs: 0 });
     const got: ReplyTextEvent[] = [];
     t.subscribe("a", (ev) => got.push(ev));
-    // Timers fire in order: an expiry armed at 0 ms would run before this one.
     await new Promise((r) => setTimeout(r, 1));
     t.publish("a", { type: "delta", text: "Late." });
     expect(got).toEqual([{ type: "delta", text: "Late." }]);

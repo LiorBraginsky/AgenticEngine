@@ -1,11 +1,3 @@
-/**
- * The voice chain as the wire saw it: every frame the overlay and the daemon exchanged on the main
- * socket ("/") and the voice socket ("/voice"), in order, decoded into small events. Both the L1
- * voice test (fake worker, mock brain) and the live suite (real models, real brain) assert on it,
- * so a passing run says what really happened, in what order, and how long each step took.
- *
- * Kept in memory only: transcripts and replies are never written to the repo or to logs here.
- */
 import type { FrameTap } from "./harness.js";
 
 export type ChainEvent =
@@ -30,11 +22,9 @@ export type ChainEvent =
 
 export class ChainRecorder {
   readonly events: ChainEvent[] = [];
-  /** Speech the daemon sent (PCM16 mono, 24 kHz), all of it, in order. */
   private readonly speech: Int16Array[] = [];
   private speechSamples = 0;
 
-  /** Pass as EngineOptions.onFrame. */
   readonly tap: FrameTap = ({ dir, path, data, at }) => {
     if (typeof data !== "string") {
       if (path === "/voice" && dir === "down") {
@@ -42,12 +32,11 @@ export class ChainRecorder {
         Buffer.from(copy.buffer).set(data.subarray(0, copy.byteLength));
         this.speech.push(copy);
         this.speechSamples += copy.length;
-        // One event per burst, not per 20 ms frame.
         const last = this.events[this.events.length - 1];
         if (last?.kind === "speech_audio") last.samples += copy.length;
         else this.events.push({ at, kind: "speech_audio", samples: copy.length });
       }
-      return; // mic audio up: not recorded
+      return;
     }
     let m: Record<string, unknown>;
     try { m = JSON.parse(data) as Record<string, unknown>; } catch { return; }
@@ -57,10 +46,8 @@ export class ChainRecorder {
     this.events.push(e ?? { at, kind: "other", dir, path, type });
   };
 
-  /** Speech samples received so far (use as a mark before a turn). */
   get speechMark(): number { return this.speechSamples; }
 
-  /** The speech received after `mark`, as one PCM16 24 kHz buffer. */
   speechSince(mark: number): Int16Array {
     const out = new Int16Array(this.speechSamples - mark);
     let pos = 0;
@@ -84,7 +71,6 @@ export class ChainRecorder {
     return undefined;
   }
 
-  /** States the voice socket reported from index `from` on, with repeats collapsed. */
   states(from = 0): string[] {
     const out: string[] = [];
     for (const e of this.events.slice(from)) {
@@ -93,7 +79,6 @@ export class ChainRecorder {
     return out;
   }
 
-  /** A short, content-free timeline for a report: kinds and times only. */
   timeline(from = 0): string {
     const evs = this.events.slice(from);
     const t0 = evs[0]?.at ?? 0;
@@ -120,7 +105,6 @@ function decode(type: string, m: Record<string, unknown>, s: (k: string) => stri
     case "voice_error": return { at, kind: "voice_error", code: s("code"), message: s("message") };
     case "voice_end": return { at, kind: "voice_end", reason: s("reason") };
     case "tool_call": {
-      // payload = { tool, args } (@agentic/protocol ToolCallPayload); show_text args.text.content.
       const payload = (m.payload ?? {}) as { tool?: unknown; args?: { text?: { content?: unknown } } };
       const tool = typeof payload.tool === "string" ? payload.tool : "?";
       const sessionId = s("session_id");
@@ -132,10 +116,6 @@ function decode(type: string, m: Record<string, unknown>, s: (k: string) => stri
   }
 }
 
-/**
- * Checks that `kinds` occur in this order within `events` (other events may sit between them).
- * Returns the first missing step, or undefined when the whole sequence is there.
- */
 export function missingStep(events: readonly ChainEvent[], kinds: readonly ChainEvent["kind"][]): string | undefined {
   let i = 0;
   for (const k of kinds) {

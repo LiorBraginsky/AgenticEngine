@@ -18,7 +18,6 @@ describe("voice pill captions", () => {
   test("a dropped utterance (back to listening, no user_turn) removes its live line", () => {
     const c = run([{ type: "user", text: "first" }, { type: "partial", text: "uh" }, { type: "state", state: "listening" }]);
     expect(view(c)).toEqual(["user:first"]);
-    // thinking keeps the live line until the final words arrive
     expect(view(run([{ type: "partial", text: "hi" }, { type: "state", state: "thinking" }]))).toEqual(["user*:hi"]);
   });
 

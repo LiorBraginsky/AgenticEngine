@@ -1,43 +1,23 @@
-/**
- * The art direction, as data. Tune the orb's character here.
- *
- * An Activity is a complete look. A Mood is a set of deltas applied on top, scaled by
- * intensity, so 6 x 8 combinations come from 14 entries and none is animated by hand.
- */
 import type { Activity, Mood } from "./types.js";
 
 export type Rgb = readonly [number, number, number];
 
 export interface ActivityLook {
-  /** Body, secondary and highlight colour (sRGB hex). */
   readonly colors: readonly [string, string, string];
-  /** Rotation speed of the whole form. */
   readonly spin: number;
-  /** Speed of the currents inside. */
   readonly flow: number;
-  /** Glow, 0..1. */
   readonly energy: number;
-  /** Surface deformation, as a fraction of the radius. */
   readonly wobble: number;
   readonly scale: number;
-  /** How far the inside is wound into a vortex. */
   readonly swirl: number;
-  /** Folding the body into a run of forms: torus, cube, hourglass, diamond, 0..1. */
   readonly shape: number;
-  /** Drawing everything in: light streams towards the body and its face sinks into a funnel, 0..1. */
   readonly pull: number;
-  /** Where voice waves travel: -1 inwards (hearing), +1 outwards (talking). */
   readonly dir: number;
-  /** 1: the surface itself heaves in waves, for a voice. 0: it is a smooth ball. */
   readonly relief: number;
-  /** Depth of the ripples in the lines, in radians, and how many fit on a line. */
   readonly wave: number;
   readonly waveFreq: number;
-  /** How many bumps fit on the heaving surface. 1 is the base, less makes them wider and rarer. */
   readonly bumps: number;
-  /** How tall they are and how far the body sways. 1 is the base, 0 a true ball. */
   readonly bumpHeight: number;
-  /** How far blots of dots and of dashes spread over the lines. 0 none, 1 about a third of the surface. */
   readonly dotBlots: number;
   readonly dashBlots: number;
 }
@@ -77,33 +57,21 @@ export const ACTIVITY_LOOKS: Readonly<Record<Activity, ActivityLook>> = {
 
 export interface MoodLook {
   readonly tint: string;
-  /** How far the colours lean towards `tint` at full intensity, 0..1. */
   readonly tintAmount: number;
   readonly saturation: number;
   readonly brightness: number;
-  /** Multiplies every speed. */
   readonly tempo: number;
-  /** Multiplies and adds to the surface deformation. */
   readonly wobbleMul: number;
   readonly wobbleAdd: number;
-  /** Size of the surface waves: higher is finer. */
   readonly freq: number;
-  /** Bristling edge, 0..1. */
   readonly sharp: number;
   readonly scale: number;
-  /** Hopping with squash and stretch, 0..1. */
   readonly hop: number;
-  /** Rocking from side to side, 0..1. */
   readonly rock: number;
-  /** Resting head tilt, radians. */
   readonly tilt: number;
-  /** Sinking down, as a fraction of the radius. */
   readonly sag: number;
-  /** Tight, crisp inner lines, 0..1. */
   readonly focus: number;
-  /** A small curious light circling the body, 0..1. */
   readonly spark: number;
-  /** Damping of the springs: lower is bouncier. */
   readonly damping: number;
 }
 
@@ -123,7 +91,6 @@ export const MOOD_LOOKS: Readonly<Record<Mood, MoodLook>> = {
   grumpy: { ...NEUTRAL, tint: "#ff2b1f", tintAmount: 0.5, brightness: 0.95, tempo: 1.35, freq: 1.9, sharp: 1, scale: 0.95, rock: 0.2, damping: 0.5 },
 };
 
-/** sRGB hex to linear-light RGB: shading happens in linear, the shader encodes at the end. */
 export function hexToLinear(hex: string): Rgb {
   const n = Number.parseInt(hex.slice(1), 16);
   const ch = (v: number): number => {

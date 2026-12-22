@@ -1,8 +1,3 @@
-/**
- * The overlay GETs that now go through the daemon client: what they do where the client and the
- * old hand-written requests differ. A rituals view with no answer throws an Error; a liveness URL
- * without the threads path is taken as the daemon base.
- */
 import { expect, test } from "bun:test";
 import { runMemoryCheck } from "./memory-liveness.js";
 import { createRitualsApi } from "./rituals/api.js";

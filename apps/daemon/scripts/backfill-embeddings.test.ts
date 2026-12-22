@@ -30,8 +30,6 @@ function baseFact(overrides: Partial<InsertFactInput> = {}): InsertFactInput {
   };
 }
 
-/** Seeds 2 facts + 3 messages (1 scrubbed), and clears message_fts to simulate a
- *  pre-chunk-03 store (appendMessages already wrote it synchronously — Task 4). */
 function seed(store: MemoryStore, gate: WriteGate) {
   const t = store.createThread();
   const [m1, m2, m3] = gate.appendTurn(
@@ -59,7 +57,7 @@ test("runBackfill embeds every pending fact/message, builds fts, and skips the s
   const report = await runBackfill(store, provider, { quiet: true });
 
   expect(report.providerAvailable).toBe(true);
-  expect(report.ftsInserted).toBe(2); // m1 + m2 only — m3 is scrubbed
+  expect(report.ftsInserted).toBe(2);
   expect(report.factsEmbedded).toBe(2);
   expect(report.messagesEmbedded).toBe(2);
   expect(report.factsPendingAfter).toBe(0);
@@ -102,7 +100,7 @@ test("runBackfill with a null provider still builds fts (degrade honesty): provi
 test("runBackfill completes on a real-archive shape (a >512-token message present) — fixture lane wiring guard", async () => {
   const { store, gate } = fresh();
   const t = store.createThread();
-  const longContent = Array.from({ length: 30000 }, (_, i) => `w${i}`).join(" "); // well over the 512 window
+  const longContent = Array.from({ length: 30000 }, (_, i) => `w${i}`).join(" ");
   gate.appendTurn(t, [{ role: "user", content: longContent }, { role: "user", content: "short one" }], "s1", CTX);
   store.insertFact(baseFact(), "dumb-tail");
 

@@ -23,18 +23,15 @@ interface Position {
 
 const CURSOR_TEXT = /^([0-9]{1,15}):([0-9]{1,18})$/;
 
-/** The opaque cursor for a position: base64url of "created_at:rowid". */
 export function encodeCursor(p: Position): string {
   return Buffer.from(`${p.createdAt}:${p.rowid}`, "utf8").toString("base64url");
 }
 
-/** The position a cursor names; undefined for anything encodeCursor did not make. */
 export function decodeCursor(cursor: string): Position | undefined {
   const m = CURSOR_TEXT.exec(Buffer.from(cursor, "base64url").toString("utf8"));
   if (!m) return undefined;
   const p = { createdAt: Number(m[1]), rowid: Number(m[2]) };
   if (!Number.isSafeInteger(p.createdAt) || !Number.isSafeInteger(p.rowid)) return undefined;
-  // Only the canonical spelling: one cursor per position.
   return encodeCursor(p) === cursor ? p : undefined;
 }
 
@@ -51,7 +48,6 @@ interface Row {
   input: string | null;
 }
 
-/** One page, older than `before` when given. `limit` is already bounded by the caller. */
 export function readConversationPage(store: MemoryStore, limit: number, before?: Position, lookup?: ReplyMemoryLookup): ConversationReply {
   const where = before ? "WHERE (m.created_at, m.rowid) < (?, ?)" : "";
   const args = before ? [before.createdAt, before.rowid, limit + 1] : [limit + 1];
@@ -92,7 +88,6 @@ export function readConversationPage(store: MemoryStore, limit: number, before?:
         content: r.hidden ? REDACTION_MARKER : (r.correction ?? r.content),
         created_at: r.created_at,
         ...(acts ? { actions: acts } : {}),
-        // How a user message arrived (spoken or typed); not on a forgotten one.
         ...(r.role === "user" && !r.hidden && (r.input === "voice" || r.input === "text") ? { input: r.input } : {}),
       };
     }),

@@ -1,14 +1,8 @@
-/**
- * "Rituals & commitments" view inside the palette (spec rituals-and-commitments §7):
- * due rituals (Start / Skip), drafts ready (Copy / Done), open commitments (Done / Drop),
- * the rituals themselves (on/off, delete). textContent only, never innerHTML.
- */
 import { button, group, row, status, toggle } from "../ui/ds.js";
 import { describeDue, describeSchedule, type CommitmentView, type RitualsApi, type RitualsView } from "./api.js";
 
 export interface RitualsPanelDeps {
   api: RitualsApi;
-  /** Start a due run (main.ts: POST start, then the opening as a turn of the one conversation). */
   startRitual(runId: string): void;
   copy(text: string): void;
   now?: () => number;
@@ -16,7 +10,6 @@ export interface RitualsPanelDeps {
 
 export interface RitualsPanel {
   readonly element: HTMLElement;
-  /** Fetch and redraw; never throws (a failure shows a status line). */
   refresh(): Promise<void>;
 }
 
@@ -61,7 +54,6 @@ export function createRitualsPanel(deps: RitualsPanelDeps): RitualsPanel {
     });
   }
 
-  /** Delete for good (the commitment and its draft leave rituals.sqlite). */
   function deleteButton(c: CommitmentView): HTMLButtonElement {
     const b = button("Delete", { kind: "plain", onClick: act(() => deps.api.deleteCommitment(c.id)) });
     b.setAttribute("aria-label", `Delete “${c.text}”`);

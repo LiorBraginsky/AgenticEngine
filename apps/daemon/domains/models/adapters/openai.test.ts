@@ -1,8 +1,3 @@
-/**
- * OpenAI adapter (first-party key, Responses API): the REAL AI SDK + @ai-sdk/openai stack
- * against a fake Responses endpoint. Text, tool round, forced final, no server-side storage,
- * errors, stall, keys, cost.
- */
 import { test, expect, describe, beforeEach } from "bun:test";
 import { createOpenAIModelClient, type OpenAIClientOptions } from "./openai.js";
 import { complete } from "../complete.js";
@@ -136,7 +131,6 @@ describe("stream → events", () => {
       text: "hello there",
       toolCalls: [],
       stopReason: "end",
-      // OpenAI's input_tokens includes cached ones; ModelUsage counts uncached input separately.
       usage: { inputTokens: 10, outputTokens: 3, cacheReadTokens: 2, cacheWriteTokens: 0 },
     });
   });

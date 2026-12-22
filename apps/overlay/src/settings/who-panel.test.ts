@@ -1,4 +1,3 @@
-/** Who answers card: DOM tests (happy-dom) against a scripted fake engine; timers injected. */
 import { afterEach, expect, test } from "bun:test";
 import type { SettingsApiDeps, TurnsView } from "./api.js";
 import { answererText, brainLabel, entryText, mountWhoPanel, type WhoPanel } from "./who-panel.js";
@@ -65,7 +64,6 @@ test("the last turns: who heard, answered and spoke, and a stand-in voice is fla
   expect(host.querySelector("[data-who-log] li")?.classList.contains("who-bad")).toBe(true);
   expect(lines[1]).toContain("Answered by claude-sonnet-5-5 (Anthropic) in 2.4 s");
   expect(lines[2]).toContain("Heard by Parakeet (UK) (uk)");
-  // Polls again while on screen.
   expect(timers.length).toBe(1);
 });
 

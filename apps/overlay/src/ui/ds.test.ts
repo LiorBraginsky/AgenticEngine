@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyTheme, button, dsRoot, group, icon, keycaps, popup, row, sidebar, status, textField, toggle } from "./ds.js";
 
-/** happy-dom wants its own Event class (see settings/tabs.test.ts). */
 function fire(target: EventTarget, type: string, init: Record<string, unknown> = {}): void {
   target.dispatchEvent(Object.assign(new window.Event(type, { bubbles: true }) as unknown as Event, init));
 }
@@ -11,7 +10,6 @@ function fire(target: EventTarget, type: string, init: Record<string, unknown> =
 const TOKENS = readFileSync(join(import.meta.dir, "tokens.css"), "utf8");
 const DS_CSS = readFileSync(join(import.meta.dir, "ds.css"), "utf8");
 
-/** The --ds-* declarations inside the first block that starts at `selector {`. */
 function block(css: string, selector: string): Map<string, string> {
   const start = css.indexOf(`${selector} {`);
   expect(start).toBeGreaterThanOrEqual(0);

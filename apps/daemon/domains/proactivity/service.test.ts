@@ -5,7 +5,6 @@ import { SIGNAL_IDS, type HostSignals } from "./policy.js";
 import { CUE_DELAY_MS, IGNORE_AFTER_MS, PICKUP_TIMEOUT_MS, Proactivity, oneSentence, type SpeakerPort } from "./service.js";
 import type { Delivery, ProactiveOffer } from "./types.js";
 
-/** Manual clock and timers: nothing here sleeps. */
 class FakeTime {
   now = new Date(2026, 11, 10, 12, 0, 0).getTime();
   private timers = new Map<number, { at: number; fn: () => void }>();
@@ -101,7 +100,6 @@ beforeEach(() => {
   });
 });
 
-/** offer(), then let the overlay pick it up and the cue delay pass. */
 async function offerAndPickUp(o = offer()): Promise<{ result: Delivery; id: string }> {
   const pending = p.offer(o);
   await flush();
@@ -116,11 +114,10 @@ describe("offer", () => {
   test("armed and clear: card first, spoken politely after the overlay showed the cue", async () => {
     const pending = p.offer(offer());
     await flush();
-    expect(voice.said).toEqual([]); // nothing said before the cue is on screen
+    expect(voice.said).toEqual([]);
     const first = p.list(p.epoch, 0);
     expect(first.items).toHaveLength(1);
     expect(first.items[0]?.state).toBe("waiting_cue");
-    // Listed is not shown: a poll whose card waits behind a turn must not make Engine speak.
     await time.advance(CUE_DELAY_MS * 4);
     expect(voice.said).toEqual([]);
     p.event(first.items[0]?.id ?? "", "shown");
@@ -215,7 +212,7 @@ describe("card events", () => {
     expect(p.event(id, "withdrawn")).toEqual({ ok: true });
     await time.advance(CUE_DELAY_MS * 4);
     expect(voice.said).toEqual([]);
-    expect(p.list(null, 0).items.map((i) => i.id)).toEqual([id]); // not handled: a reload still gets it
+    expect(p.list(null, 0).items.map((i) => i.id)).toEqual([id]);
     p.event(id, "shown");
     await time.advance(CUE_DELAY_MS);
     expect(await pending).toEqual({ delivered: "spoken", reason: "allowed" });
@@ -227,7 +224,7 @@ describe("card events", () => {
     await flush();
     const id = p.list(p.epoch, 0).items[0]?.id ?? "";
     p.event(id, "shown");
-    p.event(id, "withdrawn"); // the started ritual's turn drew over the card
+    p.event(id, "withdrawn");
     expect(p.event(id, "opened")).toEqual({ ok: true });
     await time.advance(PICKUP_TIMEOUT_MS);
     expect(await pending).toEqual({ delivered: "card", reason: "opened" });
@@ -288,7 +285,7 @@ describe("card events", () => {
     expect(a.result.delivered).toBe("spoken");
     await time.advance(IGNORE_AFTER_MS);
     const b = await offerAndPickUp(offer({ id: "run-2" }));
-    p.event(b.id, "opened"); // interaction: count back to 0
+    p.event(b.id, "opened");
     await time.advance(IGNORE_AFTER_MS);
     await offerAndPickUp(offer({ id: "run-3" }));
     await time.advance(IGNORE_AFTER_MS);
@@ -316,7 +313,6 @@ describe("card events", () => {
     await p.offer(offer({ id: "run-3" }));
     const id3 = p.list(null, 0).items[2]?.id ?? "";
     expect(p.event(id3, "say")).toEqual({ ok: false, status: 409, error: "say_off" });
-    // Level turned to Never after the card came: Say it stops too.
     expect(p.event(id2, "say")).toEqual({ ok: false, status: 409, error: "say_off" });
   });
 
@@ -377,7 +373,7 @@ describe("the daemon's port for trigger sources", () => {
   test("a sentence cut before its end (talked over, a question took over) never counts as ignored", async () => {
     for (const run of ["run-1", "run-2"]) {
       await offerAndPickUp(offer({ id: run }));
-      voice.onHeard.at(-1)?.(undefined); // cut
+      voice.onHeard.at(-1)?.(undefined);
       await time.advance(IGNORE_AFTER_MS);
     }
     expect(settings.value.proactivity.silenced).toEqual([]);
@@ -387,7 +383,7 @@ describe("the daemon's port for trigger sources", () => {
     voice.cutAtOnce = true;
     for (const run of ["run-1", "run-2"]) {
       const { result } = await offerAndPickUp(offer({ id: run }));
-      expect(result).toEqual({ delivered: "card", reason: "voice_cut" }); // nothing was heard
+      expect(result).toEqual({ delivered: "card", reason: "voice_cut" });
       await time.advance(IGNORE_AFTER_MS);
     }
     expect(settings.value.proactivity.silenced).toEqual([]);
@@ -420,7 +416,6 @@ describe("the daemon's port for trigger sources", () => {
     const label = p.list(null, 0).items[0]?.trigger.label ?? "";
     expect(label).toHaveLength(120);
     expect(label.endsWith("…")).toBe(true);
-    // Cut between graphemes and within the settings cap (120 UTF-16 units): no half emoji or flag.
     await p.port.offer({ trigger: { kind: "reminder", id: "c-2", label: `${"a".repeat(118)}🎉🎉🎉` }, text: "Party." });
     const cut = p.list(null, 0).items[1]?.trigger.label ?? "";
     expect(cut).toBe(`${"a".repeat(118)}…`);
@@ -429,10 +424,9 @@ describe("the daemon's port for trigger sources", () => {
     expect(emoji).toBe(`${"🎉".repeat(59)}…`);
     expect(emoji.length).toBeLessThanOrEqual(120);
     await p.port.offer({ trigger: { kind: "reminder", id: "c-4", label: "🇺🇦".repeat(40) }, text: "Flags." });
-    expect(p.list(null, 0).items[3]?.trigger.label).toBe(`${"🇺🇦".repeat(29)}…`); // never half a flag
+    expect(p.list(null, 0).items[3]?.trigger.label).toBe(`${"🇺🇦".repeat(29)}…`);
     await p.port.offer({ trigger: { kind: "reminder", id: "c-5", label: `a${"\u0301".repeat(300)}` }, text: "Marks." });
-    expect(p.list(null, 0).items[4]?.trigger.label).toBe(`a${"\u0301".repeat(118)}…`); // one huge cluster keeps text
-    // "Never for this" on such a card still saves (the label fits settings).
+    expect(p.list(null, 0).items[4]?.trigger.label).toBe(`a${"\u0301".repeat(118)}…`);
     expect(p.event(p.list(null, 0).items[2]?.id ?? "", "never")).toEqual({ ok: true });
   });
 });

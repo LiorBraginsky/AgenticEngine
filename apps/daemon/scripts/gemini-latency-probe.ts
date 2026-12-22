@@ -1,13 +1,3 @@
-/**
- * gemini-latency-probe — where does a Gemini call spend its time? (Phase 2 S2d diagnosis)
- *
- * Runs a tiny prompt through several request shapes and prints, per shape: time to response
- * headers, time to the first stream chunk, chunk count, text length, thinking tokens, finish
- * reason and total time. Prints NO prompt or reply text and never the key (read from the
- * Keychain account GOOGLE_API_KEY, sent only as a request header).
- *
- *   bun run apps/daemon/scripts/gemini-latency-probe.ts
- */
 import { resolveSecret } from "../domains/secrets/index.js";
 import { createGoogleModelClient } from "../domains/models/index.js";
 

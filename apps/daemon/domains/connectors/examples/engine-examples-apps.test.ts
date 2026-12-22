@@ -1,11 +1,3 @@
-/**
- * The example apps' inline scripts against a fake MCP Apps host (happy-dom with script
- * evaluation, the app in a real srcdoc iframe). Checks the hand-written app side of the
- * protocol: ui/initialize → ui/notifications/initialized, tool-input / tool-result rendering,
- * ui/notifications/size-changed, the checklist's tools/call save round trip, the notes card's
- * delete round trip, and the weather card's rendering.
- * Real WKWebView sandbox/CSP enforcement still needs a live demo.
- */
 import { afterEach, expect, test } from "bun:test";
 import { Window, type Document, type HTMLButtonElement, type HTMLInputElement } from "happy-dom";
 import { CHECKLIST_URI, ENGINE_EXAMPLES_FLAG, FOCUS_TIMER_URI, NOTES_URI, WEATHER_URI, engineExamplesArgs, exampleAppHtml } from "./engine-examples-server.js";
@@ -25,11 +17,9 @@ async function waitFor(cond: () => boolean, ms = 3000): Promise<void> {
   }
 }
 
-/** Mounts the app HTML in a srcdoc iframe; returns what it posted and a way to answer it. */
 async function mountApp(uri: string) {
   const html = exampleAppHtml(uri);
   if (html === undefined) throw new Error(`no app ${uri}`);
-  // Script evaluation is what this test is about: the app's own inline script must run.
   const win = new Window({ settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true } as never });
   windows.push(win);
   const posted: Rpc[] = [];
@@ -43,7 +33,6 @@ async function mountApp(uri: string) {
     postMessage(msg: unknown, origin: string): void;
     document: Document;
   };
-  // happy-dom does no layout: give the document a size so the app has something to report.
   const root = frame.document.documentElement as unknown as { getBoundingClientRect: () => { width: number; height: number } };
   root.getBoundingClientRect = () => ({ width: 304, height: 236 });
   const send = (msg: unknown) => frame.postMessage(msg, "*");
@@ -82,7 +71,7 @@ test("checklist: handshake, renders tool input then the tool result, ticks, and 
   app.send({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: { title: "Trip", items: ["Passport", "Charger"] } } });
   await waitFor(() => app.doc.querySelectorAll("#items input[type=checkbox]").length === 2);
   const save = (app.doc.querySelector("#save") as unknown as HTMLButtonElement);
-  expect(save.disabled).toBe(true); // no list id until the tool result arrives
+  expect(save.disabled).toBe(true);
 
   app.send({
     jsonrpc: "2.0",
@@ -105,7 +94,6 @@ test("checklist: handshake, renders tool input then the tool result, ticks, and 
   const call = app.posted.find((m) => m.method === "tools/call")!;
   expect(call.params).toEqual({ name: "save_checklist", arguments: { list_id: "abc-123", title: "Trip <b>", items: [{ text: "Passport", done: true }, { text: "<img src=x>", done: false }] } });
 
-  // A refusal (policy "ask") is shown, and Save stays available.
   app.send({ jsonrpc: "2.0", id: call.id, result: { content: [{ type: "text", text: "the user has not allowed save_checklist yet" }], isError: true } });
   await waitFor(() => app.doc.querySelector("#msg")!.getAttribute("data-kind") === "error");
   expect(app.doc.querySelector("#msg")!.textContent).toContain("has not allowed");
@@ -151,7 +139,6 @@ test("focus timer: handshake, minutes and label from the tool input, start / pau
   expect(app.doc.querySelector("#clock")!.textContent).toBe("15:00");
   expect(toggle.textContent).toBe("Start");
 
-  // Out-of-range input is ignored, not trusted.
   app.send({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { content: [], structuredContent: { minutes: 100000 } } });
   app.send({ jsonrpc: "2.0", id: 7, method: "ping" });
   await waitFor(() => app.posted.some((m) => (m as { id?: number }).id === 7));
@@ -198,7 +185,6 @@ test("notes: handshake, renders the tool result as text only, deletes via tools/
   const call = app.posted.find((m) => m.method === "tools/call")!;
   expect(call.params).toEqual({ name: "delete_note", arguments: { id: ID_A } });
 
-  // A refusal (policy "ask") is shown, and the note stays deletable.
   app.send({ jsonrpc: "2.0", id: call.id, result: { content: [{ type: "text", text: "the user has not allowed delete_note yet" }], isError: true } });
   await waitFor(() => app.doc.querySelector("#msg")!.getAttribute("data-kind") === "error");
   expect(app.doc.querySelector("#msg")!.textContent).toContain("has not allowed");
@@ -285,8 +271,6 @@ test("weather: an error tool result is shown", async () => {
   expect(app.doc.querySelector("#now")!.hasAttribute("hidden")).toBe(true);
 });
 
-// Packaged app: the daemon is a `bun build --compile` binary with no source tree, so the
-// catalog must start this server through the binary itself, not a .ts path.
 test("engineExamplesArgs runs the file from source and the flag inside a compiled binary", () => {
   expect(engineExamplesArgs("/repo/apps/daemon/domains/connectors/examples/engine-examples-server.ts")).toEqual([
     "/repo/apps/daemon/domains/connectors/examples/engine-examples-server.ts",

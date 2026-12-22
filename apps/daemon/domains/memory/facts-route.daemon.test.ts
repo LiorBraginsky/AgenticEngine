@@ -1,8 +1,3 @@
-/**
- * GET /memory/facts on the real daemon: the facts a thread view shows in `distilledFacts`, with the
- * same fields, cap and order; the same gates as the other memory reads; the reply checked with the
- * contract schema and fetched through the daemon client.
- */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,7 +20,6 @@ interface Daemon {
   token: string;
 }
 
-/** Starts a daemon over a fresh data dir after `seed` has written to its store. */
 async function startOn(seed: (store: MemoryStore) => void): Promise<Daemon> {
   const dir = mkdtempSync(join(tmpdir(), "memory-facts-"));
   process.env.AGENTIC_DATA_DIR = dir;
@@ -53,13 +47,11 @@ let threadId: string;
 let editedId: string;
 let forgottenId: string;
 let expiredId: string;
-/** Fact ids in the order both routes must give them (derived_at DESC). */
 let expectedOrder: string[];
 
 beforeAll(async () => {
   process.env.LLM_PROVIDER = "mock";
   process.env.EMBEDDING_PROVIDER = "none";
-  // Refusals are logged; keep them out of the test output.
   errorSpy = spyOn(console, "error").mockImplementation(() => undefined);
   seeded = await startOn((store) => {
     threadId = store.createThread("t");
@@ -68,7 +60,6 @@ beforeAll(async () => {
     const plain = store.insertFact(fact("likes tea"), "v-test");
     expiredId = store.insertFact(fact("in Lisbon this week", { expiry: 1 }), "v-test");
     const local = store.insertFact(fact("drafting a letter", { provenance: `thread:${other}`, confidence: 0.4 }), "v-test");
-    // A legacy row: code can no longer write this scope, a disk may still hold it.
     store.rawDb().query("UPDATE distilled_facts SET scope = 'thread-local' WHERE id = ?").run(local);
     editedId = store.insertFact(fact("works at night"), "v-test");
     forgottenId = store.insertFact(fact("a fact to forget"), "v-test");
@@ -76,7 +67,6 @@ beforeAll(async () => {
     const gate = new WriteGate(store, new RuleBasedScanner());
     expect(gate.editFact(editedId, "works early mornings", ctx, "test")).toBe(true);
     gate.forgetFactById(forgottenId, ctx, "test");
-    // Distinct times after the writes (an edit restamps derived_at), so the order is known.
     expectedOrder = [human, editedId, local, expiredId, plain];
     expectedOrder.forEach((id, i) => store.rawDb().query("UPDATE distilled_facts SET derived_at = ? WHERE id = ?").run(10_000 - i * 100, id));
   });

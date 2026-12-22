@@ -1,10 +1,3 @@
-/**
- * Saved settings apply without a restart (Lior's live test, 2026-12-10): the real daemon
- * starts on the offline agent; PUT /settings switches it to a real model on a loopback
- * OpenAI-compatible endpoint (a fake model server here); the next turn on the SAME daemon
- * is answered by that model. Real producer → consumer path: HTTP save → settings store →
- * env layer → brain rebuild → WebSocket turn → model request.
- */
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -39,8 +32,6 @@ beforeAll(async () => {
       return new Response(out, { headers: { "content-type": "text/event-stream" } });
     },
   });
-  // The daemon's own env: none of the names settings fill, so settings decide (nothing leaks
-  // into process.env for the other test files).
   const env: Record<string, string | undefined> = { ...process.env };
   for (const k of ["LLM_PROVIDER", "AGENTIC_MODEL_BRAIN", "AGENTIC_MODEL_FAST", "AGENTIC_MODEL_MEMORY", "AGENTIC_VOICE"]) delete env[k];
   const { startDaemon } = await import("../../src/index.js");
@@ -75,8 +66,6 @@ async function settingsCall(method: "GET" | "PUT", body?: unknown): Promise<View
   return (await res.json()) as View;
 }
 
-/** One text turn; resolves with every frame the daemon sent until session_end (or the offline
- *  agent's colour picker, which waits for a pick). */
 function turn(text: string): Promise<string[]> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${daemon.port}`, { headers: { Origin: ORIGIN }, protocols: [token] });
@@ -115,7 +104,6 @@ test("switching to a real model in Settings answers the next turn with it, no re
   const frames = await turn("hello");
   expect(frames.some((f) => f.includes("LIVE_PONG"))).toBe(true);
   expect(modelBodies.some((b) => b.model === "live-model")).toBe(true);
-  // The daemon's own env changed; the test process's did not.
   expect(process.env["AGENTIC_MODEL_BRAIN"]).toBeUndefined();
 }, 15000);
 
@@ -125,7 +113,7 @@ test("switching back to the offline agent stops the model calls at once", async 
   expect(saved.status.runningAgent).toBe("mock");
   const callsBefore = modelBodies.filter((b) => b.model === "live-model").length;
   const frames = await turn("hello again");
-  expect(frames.some((f) => f.includes("show_color_picker"))).toBe(true); // the offline agent's turn
+  expect(frames.some((f) => f.includes("show_color_picker"))).toBe(true);
   expect(frames.some((f) => f.includes("LIVE_PONG"))).toBe(false);
   expect(modelBodies.filter((b) => b.model === "live-model").length).toBe(callsBefore);
 }, 15000);
@@ -152,7 +140,6 @@ test("a session started on one agent finishes on it after Settings switch the ag
     await waitFor(() => frames.some((f) => f.type === "tool_call" && f.payload?.tool === "show_color_picker"));
     const call = frames.find((f) => f.type === "tool_call")!;
 
-    // The user switches to the real model while the picker is open.
     await settingsCall("PUT", {
       agent: "llm",
       endpoints: { fake: { baseUrl: `http://127.0.0.1:${model.port}/v1`, profile: "generic" } },
@@ -161,9 +148,7 @@ test("a session started on one agent finishes on it after Settings switch the ag
     const pick = call.payload?.args?.picker?.palette?.[0];
     ws.send(JSON.stringify({ type: "tool_result", session_id: call.session_id, call_id: call.call_id, payload: { tool: "show_color_picker", result: { picked: pick } } }));
     await waitFor(() => frames.some((f) => f.type === "session_end" && f.session_id === call.session_id));
-    // The offline agent finished its own turn: no error frame for the pick.
     expect(frames.some((f) => f.type === "error")).toBe(false);
-    // One turn (session_start + tool_result) is one "answered" entry, by the agent it started on.
     const answered = (await settingsCall("GET")).status.recentTurns.filter((t) => t.kind === "answered");
     expect(answered.length).toBe(answeredBefore + 1);
     expect(answered[0]).toMatchObject({ agent: "mock", ok: true });
@@ -172,7 +157,6 @@ test("a session started on one agent finishes on it after Settings switch the ag
   }
 }, 15000);
 
-// Lior's live test 2026-12-10: nothing showed whether Claude or the offline agent answered.
 test("each turn records who answered it: on GET /settings and in logs/turns.log, without content", async () => {
   await settingsCall("PUT", {
     agent: "llm",

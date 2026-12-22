@@ -1,8 +1,3 @@
-/**
- * Session-scoped hide-timer policy (gotcha #33). At most one pending hide
- * exists; scheduling a new one (or cancelling) guarantees a stale prior-
- * session timer can never fire against a fresh session. DOM-free + testable.
- */
 export class HideScheduler {
   private handle: ReturnType<typeof setTimeout> | undefined;
 

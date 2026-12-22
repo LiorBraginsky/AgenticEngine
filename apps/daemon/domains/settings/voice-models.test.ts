@@ -28,7 +28,6 @@ afterEach(() => {
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 
-/** Lay out one repo the way huggingface_hub does: blobs, a snapshot of links, refs/main. */
 function fakeRepo(cache: string, repo: string, opts: { incomplete?: boolean; ref?: string; files?: boolean } = {}): void {
   const d = repoDir(cache, repo);
   mkdirSync(join(d, "blobs"), { recursive: true });
@@ -79,7 +78,6 @@ test("an old *.incomplete leftover does not block; a fresh one does", () => {
   expect(isInstalled(dir, { repo: "org/left" }).installed).toBe(true);
 });
 
-/** The real root files of each Hugging Face repo we fetch with include patterns (hf ls, 2026-12-10). */
 const PARAKEET_UK_ROOT_FILES = [".gitattributes", "README.md", "config.json", "generation_config.json", "model.safetensors", "processor_config.json", "tokenizer.json", "tokenizer_config.json"];
 const REAL_REPO_FILES: Record<string, readonly string[]> = {
   "ihnatov-yuri/parakeet-tdt-0.6b-v3-uk": [...PARAKEET_UK_ROOT_FILES, "coreml/fp16/parakeet-tdt-0.6b-v3/config.json", "coreml/fp16/parakeet-tdt-0.6b-v3/parakeet_vocab.json"],
@@ -87,9 +85,6 @@ const REAL_REPO_FILES: Record<string, readonly string[]> = {
   "patriotyk/HolosTTS": ["mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz"],
 };
 
-// Regression (Lior's Mac, 2026-12-10): the Ukrainian Parakeet asked for special_tokens_map.json and
-// vocab*, which that repo does not have, so every finished download reported "some model files are
-// missing". Each pattern must name a file the repo really has.
 test("every include pattern matches a file the real repo has", () => {
   for (const m of VOICE_MODELS) {
     if (!m.source?.include) continue;
@@ -97,7 +92,6 @@ test("every include pattern matches a file the real repo has", () => {
     expect(files).toBeDefined();
     const fetched = files!.filter((f) => m.source!.include!.some((g) => new RegExp(`^${g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`).test(f)));
     expect(snapshotComplete(fetched, m.source)).toBe(true);
-    // Only the transformers/MLX files: no CoreML, .nemo or .gguf copies.
     expect(fetched.some((f) => f.startsWith("coreml/") || f.endsWith(".nemo") || f.endsWith(".gguf"))).toBe(false);
   }
 });
@@ -106,11 +100,11 @@ test("include patterns must each match a file; a whole repo needs a weights file
   const parakeet = VOICE_MODELS.find((m) => m.id === "parakeet-tdt-0.6b-v3-uk")!.source!;
   const all = PARAKEET_UK_ROOT_FILES.filter((f) => !f.startsWith(".") && f !== "README.md");
   expect(snapshotComplete(all, parakeet)).toBe(true);
-  expect(snapshotComplete(all.filter((f) => f !== "model.safetensors"), parakeet)).toBe(false); // stopped between files
+  expect(snapshotComplete(all.filter((f) => f !== "model.safetensors"), parakeet)).toBe(false);
   const holos = VOICE_MODELS.find((m) => m.id === "holos-uk")!.source!;
   expect(snapshotComplete(["mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz"], holos)).toBe(true);
   expect(snapshotComplete(["mlx/config.json"], holos)).toBe(false);
-  expect(snapshotComplete(["config.json"], { repo: "o/n" })).toBe(false); // only a config fetched by another tool
+  expect(snapshotComplete(["config.json"], { repo: "o/n" })).toBe(false);
   expect(snapshotComplete(["config.json", "model.safetensors"], { repo: "o/n" })).toBe(true);
   expect(snapshotComplete([], { repo: "o/n" })).toBe(false);
 });
@@ -120,7 +114,7 @@ test("a clean exit with the files still missing is reported as a failure", async
   const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
   lib.request("kokoro-en");
   await until(() => d.calls.length === 1);
-  d.finish(); // exits 0 but wrote nothing
+  d.finish();
   await lib.settled();
   expect(lib.state("kokoro-en")).toEqual({ state: "failed", bytes: 0, detail: "download finished but some model files are missing" });
 });
@@ -142,7 +136,6 @@ test("every downloadable catalogue entry has a repo; the system voice is built i
   expect(lib.state("kokoro-en").state).toBe("missing");
 });
 
-/** A downloader the test drives by hand. */
 function manualDownloader(): VoiceModelDownloader & { calls: HfSource[]; finish: (err?: Error) => void } {
   const pending: { resolve: () => void; reject: (e: Error) => void }[] = [];
   const calls: HfSource[] = [];
@@ -174,7 +167,7 @@ test("downloads run one at a time; the next waits as queued; a finished one read
   const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
   expect(lib.request("kokoro-en")).toBe(true);
   expect(lib.request("qwen3-tts-ru")).toBe(true);
-  expect(lib.request("kokoro-en")).toBe(true); // a repeat is a no-op, not a second download
+  expect(lib.request("kokoro-en")).toBe(true);
   await until(() => d.calls.length === 1);
   expect(lib.state("kokoro-en").state).toBe("downloading");
   expect(lib.state("qwen3-tts-ru").state).toBe("queued");
@@ -236,7 +229,6 @@ test("argv: repo and patterns are arguments, never part of the code string", () 
   expect(argv.slice(11)).toEqual(["org/name", "a/*.json", "b"]);
 });
 
-/** A stand-in for uv: records its argv and env under $HOME, exits with the given code. */
 function fakeUv(code: number): string {
   const p = join(dir, "fake-uv");
   writeFileSync(p, `#!/bin/sh\nprintf '%s\\n' "$@" > "$HOME/argv.txt"\nenv > "$HOME/env.txt"\nexit ${code}\n`);

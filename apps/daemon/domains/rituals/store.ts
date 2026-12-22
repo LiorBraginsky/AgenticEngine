@@ -1,10 +1,3 @@
-/**
- * Rituals, ritual runs and commitments (spec rituals-and-commitments §1).
- *
- * A separate SQLite file, `<dataDir>/rituals.sqlite`: the memory DB and its schema are untouched.
- * `RitualStore` is the interface the rest of the daemon uses, so a later backend (mobile, hosted;
- * ADR-0018) can replace bun:sqlite. Text fields are user content: never logged here.
- */
 import { type Database, openDb } from "@agentic/kernel";
 import { join } from "node:path";
 
@@ -18,16 +11,13 @@ export const LIMITS = {
   draftMax: 8000,
 } as const;
 
-/** A started run counts as "in progress" this long; after that it reads as done. */
 export const RUN_ACTIVE_MS = 30 * 60_000;
 
 export interface Ritual {
   id: string;
   name: string;
   purpose: string;
-  /** Local wall-clock times "HH:MM", sorted, unique. */
   times: string[];
-  /** 0 = Sunday … 6 = Saturday; empty = every day. */
   days: number[];
   enabled: boolean;
   createdAt: number;
@@ -81,30 +71,24 @@ export interface RitualStore {
   updateRitual(id: string, patch: Partial<RitualInput>, now: number): StoreResult<Ritual>;
   deleteRitual(id: string): boolean;
 
-  /** Insert a run unless (ritual, scheduledFor) already has one; returns the new run or undefined. */
   insertRun(ritualId: string, scheduledFor: number, status: RunStatus): RitualRun | undefined;
   getRun(id: string): RitualRun | undefined;
   listRuns(statuses: RunStatus[], limit: number): RitualRun[];
-  /** Mark started and bind to a thread; any other started run becomes done. */
   startRun(id: string, threadId: string, now: number): RitualRun | undefined;
   setRunStatus(id: string, status: RunStatus): boolean;
   markHandoffSent(id: string): void;
-  /** The started run bound to this thread, if still within RUN_ACTIVE_MS. */
   activeRunForThread(threadId: string, now: number): RitualRun | undefined;
 
   addCommitment(c: { text: string; dueAt: number | null; runId: string | null; prepare: boolean }, now: number): StoreResult<Commitment>;
   getCommitment(id: string): Commitment | undefined;
-  /** Open ones, plus those closed after `closedSince`. Newest first. */
   listCommitments(closedSince: number): Commitment[];
   openCommitments(limit: number): Commitment[];
   updateCommitment(id: string, patch: { status?: CommitmentStatus; dueAt?: number | null; prepSeen?: boolean }, now: number): Commitment | undefined;
   deleteCommitment(id: string): boolean;
-  /** Open commitments whose due time is at or before `now` and that were not reminded yet. */
   dueUnreminded(now: number): Commitment[];
   markReminded(id: string): void;
   nextQueuedPrep(): Commitment | undefined;
   setPrep(id: string, status: PrepStatus, result: string | null, now: number): void;
-  /** Commitments of a run that still wait for prep (queued or running). */
   pendingPrepCount(runId: string): number;
 
   getMeta(key: string): string | undefined;
@@ -114,7 +98,6 @@ export interface RitualStore {
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-/** Validate and normalise a ritual's fields (also used by the HTTP and tool parsers). */
 export function normaliseRitual(input: RitualInput): StoreResult<Required<RitualInput>> {
   const name = input.name.trim().slice(0, LIMITS.nameMax);
   if (name === "") return { ok: false, error: "name_required" };
@@ -185,7 +168,6 @@ export class SqliteRitualStore implements RitualStore {
         reminded INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `);
-    // A prep cut off by a quit or crash would show "preparing" forever: queue it again.
     this.db.exec("UPDATE commitments SET prep_status = 'queued' WHERE prep_status = 'running'");
   }
 
@@ -269,7 +251,6 @@ export class SqliteRitualStore implements RitualStore {
     const tx = this.db.transaction(() => {
       const run = this.getRun(id);
       if (!run || !this.getRitual(run.ritualId)) return undefined;
-      // Idempotent: a retry of the same start (lost reply) succeeds.
       if (run.status === "started" && run.threadId === threadId) return run;
       if (run.status !== "due" && run.status !== "missed" && run.status !== "skipped") return undefined;
       this.db.query("UPDATE ritual_runs SET status = 'done' WHERE status = 'started'").run();

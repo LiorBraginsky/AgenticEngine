@@ -1,7 +1,3 @@
-/**
- * What the connectors routes take and answer (client side). The reply schemas are exactly what
- * the overlay's connectors client checks today; the daemon keeps its own declarations.
- */
 import { z } from "zod";
 
 export const Policy = z.enum(["auto", "ask", "off"]);
@@ -33,9 +29,7 @@ export const ConnectorView = z.object({
   source: z.enum(["manual", "claude-desktop"]),
   status: ConnectorStatus,
   error: z.string().optional(),
-  /** Why it failed (daemon ConnectorErrorKind). Unknown future kinds are kept as text, shown generically. */
   error_kind: z.string().max(64).optional(),
-  /** When the daemon last finished a connect attempt (ms since epoch). */
   checked_at: z.number().optional(),
   transport: TransportView,
   tools: z.array(ConnectorToolView),
@@ -51,7 +45,6 @@ export const ImportCandidate = z.object({
 });
 export type ImportCandidate = z.infer<typeof ImportCandidate>;
 
-/** One curated catalog entry (GET /connectors/catalog). Secret VALUES never travel back. */
 export const CatalogEntryView = z.object({
   id: z.string(),
   name: z.string(),
@@ -79,38 +72,19 @@ export const ImportPreviewReply = z.object({ candidates: z.array(ImportCandidate
 export const ImportReply = z.object({ imported: z.array(z.string()), skipped: z.array(z.string()) });
 export const OAuthStartReply = z.object({ authorization_url: z.string() });
 export const AppCallReply = z.object({ result: z.unknown() });
-/** The body of a refusal (4xx / 502) from a connectors route. */
 export const ConnectorErrorBody = z.object({ error: z.string(), message: z.string().optional() });
 
-/** Request bodies (what the overlay sends; the daemon re-validates). */
 export type NewConnector =
   | { name: string; transport: { type: "stdio"; command: string; args?: string[] } }
   | { name: string; transport: { type: "http"; url: string } };
 export interface ConnectorPatch { enabled?: boolean; tools?: Record<string, Policy> }
 export interface AppCallRequest { connector_id: string; tool_name: string; arguments: Record<string, unknown> }
-/** Values the user typed for a catalog entry: placeholder params and secrets, by name. */
 export interface CatalogAddRequest { params?: Record<string, string>; secrets?: Record<string, string> }
-/** POST /connectors/import/claude-desktop: a preview (`confirm: false`) or the import of `names`. */
 export type ImportRequest = { confirm: false } | { confirm: true; names: string[] };
 export interface OpenLinkRequest { url: string }
 
-/**
- * Client timeouts for the slow routes must EXCEED the daemon's worst case for that route, or the
- * overlay reports "unreachable" for a call that is still running and then succeeds.
- *  - apps/call: the daemon bounds connect + call by APP_CALL_DEADLINE_MS = 45 s
- *    (apps/daemon/domains/connectors/manager.ts; connect 15 s + call 30 s) → 50 s here.
- *  - oauth/start: authorization discovery is bounded by OAUTH_START_DEADLINE_MS = 15 s
- *    (the connect timeout) → 25 s here.
- *  - :id/check: the daemon replies within CHECK_DEADLINE_MS = 20 s (a slower connect keeps
- *    going and the reply says "connecting") → 25 s here.
- *  - catalog/:id/add: writes each API key to the macOS Keychain, which may show a system prompt
- *    the user has to answer → 30 s here (not the quick-route default).
- * The route timeout wins over the client's default for the quick routes (CONNECTORS_TIMEOUT_MS).
- */
 export const APP_CALL_TIMEOUT_MS = 50_000;
 export const OAUTH_START_TIMEOUT_MS = 25_000;
 export const CATALOG_ADD_TIMEOUT_MS = 30_000;
-/** POST /connectors/:id/check: the daemon answers within CHECK_DEADLINE_MS = 20 s → 25 s here. */
 export const CHECK_TIMEOUT_MS = 25_000;
-/** The quick connectors routes. */
 export const CONNECTORS_TIMEOUT_MS = 8000;

@@ -20,7 +20,7 @@ test("dismissing a thread flips status to 'dismissed' AND invokes the registered
   await hook.dismiss([t]);
   expect(calls).toHaveLength(1);
   expect(calls[0]!.ids).toEqual([t]);
-  expect(calls[0]!.trigger).toBe(t); // triggerThreadId defaults to threadIds[0]
+  expect(calls[0]!.trigger).toBe(t);
   const status = (store.rawDb().query("SELECT status FROM threads WHERE thread_id = ?").get(t) as { status: string }).status;
   expect(status).toBe("dismissed");
   store.close();

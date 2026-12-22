@@ -32,7 +32,7 @@ test("click, then press keys: the new shortcut goes into the draft", () => {
   const m = mount(sampleView().settings);
   m.button("voice").click();
   expect(m.button("voice").textContent).toBe(RECORDING_TEXT);
-  m.press("voice", { code: "ShiftLeft", shiftKey: true }); // still holding modifiers
+  m.press("voice", { code: "ShiftLeft", shiftKey: true });
   expect(m.edits).toHaveLength(0);
   m.press("voice", { code: "KeyJ", altKey: true, shiftKey: true });
   expect(m.edits.at(-1)?.hotkeys).toEqual({ palette: "CommandOrControl+Shift+Space", voice: "Alt+Shift+J" });
@@ -41,11 +41,10 @@ test("click, then press keys: the new shortcut goes into the draft", () => {
 test("keys are read even when the click did not focus the button (WebKit on macOS)", () => {
   const m = mount(sampleView().settings);
   m.button("voice").click();
-  m.button("voice").blur(); // WebKit never focused it: no blur-driven stop either
+  m.button("voice").blur();
   m.button("voice").click();
   document.body.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, code: "PageDown" }));
   expect(m.edits.at(-1)?.hotkeys?.voice).toBe("PageDown");
-  // Recording ended: further keys go nowhere.
   document.body.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, code: "F5" }));
   expect(m.edits).toHaveLength(1);
 });
@@ -111,18 +110,14 @@ test("'Main way' is Talk or Type; the main shortcut follows it; the pick never s
   main.value = "voice";
   main.dispatchEvent(new window.Event("change", { bubbles: true }));
   expect(m.edits.at(-1)?.usage).toBe("voice");
-  // The main shortcut opens the main way; the window gets ⌥⇧Space (not PageUp).
   expect(m.edits.at(-1)?.hotkeys).toEqual({ palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" });
-  // Voice on/off is its own setting: Talk with voice off leaves it off.
   expect(m.edits.at(-1)?.voice.enabled).toBe(false);
-  // Shown again: the tab says the main shortcut does nothing and offers the switch on the Talk row.
   const after = mount(m.edits.at(-1)!);
   expect(after.host.querySelector<HTMLSelectElement>("select[name=usage]")!.value).toBe("voice");
   expect(after.host.querySelector("[data-main-off]")?.textContent).toContain("Voice is off, so your main shortcut does nothing. Turn voice on below or pick Type.");
   expect(after.host.querySelector("[data-hotkey-off=voice] .hint")?.textContent).toBe("Off while voice is off.");
   expect(after.host.querySelector("[data-voice-on=voice]")).not.toBeNull();
 
-  // Talk with voice on: it stays on, and nothing says it is off.
   const on = mount({ ...draft, voice: { ...draft.voice, enabled: true } });
   const onMain = on.host.querySelector<HTMLSelectElement>("select[name=usage]")!;
   onMain.value = "voice";
@@ -132,7 +127,6 @@ test("'Main way' is Talk or Type; the main shortcut follows it; the pick never s
   expect(onAfter.host.querySelector("[data-main-off]")).toBeNull();
   expect(onAfter.host.querySelector("[data-voice-on]")).toBeNull();
 
-  // Type never changes voice, off or on.
   for (const enabled of [false, true]) {
     const t = mount({ ...draft, usage: "voice", hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" }, voice: { ...draft.voice, enabled } });
     const sel = t.host.querySelector<HTMLSelectElement>("select[name=usage]")!;
@@ -142,7 +136,6 @@ test("'Main way' is Talk or Type; the main shortcut follows it; the pick never s
     expect(t.edits.at(-1)?.voice.enabled).toBe(enabled);
   }
 
-  // Type as the main way never takes the voice shortcut away.
   const kb = mount({ ...draft, voice: { ...draft.voice, enabled: true } });
   expect(kb.host.querySelector("[data-hotkey-off]")).toBeNull();
 });
@@ -185,7 +178,6 @@ test("with voice off, the voice shortcut says it is off (the shell does not take
 });
 
 test("with voice off, the Talk row's button turns voice on; recording a Talk shortcut changes only the shortcut", () => {
-  // The Talk row offers the switch right where the shortcut is (it is still the user's choice).
   const draft = { ...sampleView().settings, usage: "both" as const };
   draft.voice = { ...draft.voice, enabled: false };
   const m = mount(draft);
@@ -197,19 +189,15 @@ test("with voice off, the Talk row's button turns voice on; recording a Talk sho
   r.button("voice").click();
   r.press("voice", { code: "KeyP", metaKey: true });
   expect(r.edits.at(-1)?.hotkeys?.voice).toBe("CommandOrControl+P");
-  // A new shortcut and voice off are two settings: one does not switch the other.
   expect(r.edits.at(-1)?.voice.enabled).toBe(false);
-  // Shown again with the new shortcut: the row still says it is off and offers the switch.
   const after = mount(r.edits.at(-1)!);
   expect(after.button("voice").textContent).toBe("⌘P");
   expect(after.host.querySelector("[data-hotkey-off=voice] .hint")?.textContent).toBe("Off while voice is off.");
   expect(after.host.querySelector("[data-voice-on=voice]")).not.toBeNull();
-  // A shortcut for the window says nothing about voice.
   const w = mount(draft);
   w.button("palette").click();
   w.press("palette", { code: "KeyK", altKey: true });
   expect(w.edits.at(-1)?.voice.enabled).toBe(false);
-  // Voice on: no offer.
   expect(mount({ ...draft, voice: { ...draft.voice, enabled: true } }).host.querySelector("[data-voice-on]")).toBeNull();
 });
 

@@ -1,10 +1,3 @@
-/**
- * anthropic.ts — Anthropic adapter on the Vercel AI SDK (Phase 2 spec S1).
- *
- * Key resolution is unchanged from the pre-S1 provider: an explicit `apiKey`
- * wins (resolver not called); otherwise `resolveAnthropicKey` (Keychain, or
- * `.env` in dev). Error details keep the pre-S1 strings the overlay and tests rely on.
- */
 import { anthropicModelCapabilities, createAnthropic } from "@ai-sdk/anthropic";
 import { resolveAnthropicKey, type ResolveOpts } from "../../secrets/index.js";
 import type { ModelClient, ModelErrorKind } from "../types.js";
@@ -13,16 +6,12 @@ import { withHttpStatusLog } from "./http-status-log.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 
 export interface AnthropicClientOptions {
-  /** Silence limits on the HTTP call (tests); defaults in stall-watch.ts. */
   stall?: StallWatchOptions;
   model: string;
-  /** Truthy → used verbatim and the resolver is NOT called. "" → missing-key error. */
   apiKey?: string;
   resolverOpts?: ResolveOpts;
-  /** HTTP seam for tests and probes; production uses the global fetch. */
   fetch?: typeof globalThis.fetch;
   maxRetries?: number;
-  /** Request deadline override (tests); default DEFAULT_REQUEST_TIMEOUT_MS. */
   timeoutMs?: number;
 }
 
@@ -43,18 +32,12 @@ function statusOf(err: unknown): number | undefined {
   return undefined;
 }
 
-/** Pinned so an ANTHROPIC_BASE_URL in the environment can't send the Keychain key to another host. */
 export const ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1";
 
-/**
- * The least thinking the model accepts: short overlay replies need none. The AI SDK's own model
- * table says which form that is, so we never send an option it has to rewrite (it warned on every
- * request). An unlisted model gets `disabled`, as before; the SDK resolves it by family.
- */
 export function leastThinking(model: string): { type: "disabled" } | { type: "between_tools" } | undefined {
   const reasoning = anthropicModelCapabilities(model)?.endpoints.messages.capabilities.reasoning;
   if (!reasoning || reasoning.canDisable) return { type: "disabled" };
-  return reasoning.betweenTools ? { type: "between_tools" } : undefined; // undefined: always adaptive
+  return reasoning.betweenTools ? { type: "between_tools" } : undefined;
 }
 
 export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelClient {

@@ -1,14 +1,3 @@
-/**
- * SettingsStore: <dataDir>/settings.json, read at boot and written by PUT /settings.
- *
- * - A missing file means defaults. An unreadable or invalid file also yields defaults,
- *   plus `loadError` so the screen can say so; the file is left untouched until the
- *   user saves (so a hand edit with a typo is not wiped on start).
- * - Writes are atomic (temp file + rename) with mode 0600.
- * - Subscribers hear every saved change, so everything follows without a restart: the
- *   daemon re-layers the model env names and rebuilds the brain and memory role
- *   (index.ts); voice and presence read the store directly.
- */
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { pathExists, readText, writeFileAtomic } from "@agentic/kernel";
@@ -18,18 +7,12 @@ export const SETTINGS_FILENAME = "settings.json";
 
 export type SettingsListener = (next: EngineSettings, prev: EngineSettings) => void;
 
-/** `conflict` marks a write refused because the writer's copy was stale (nothing was checked or written). */
 export type SaveResult = { ok: true; settings: EngineSettings } | { ok: false; issues: string[]; conflict?: true };
 
 export interface SaveOptions {
-  /**
-   * The revision the writer read. When given and it is not the current one, nothing is written.
-   * Several values (an If-Match list) match when any of them is current; "*" always matches.
-   */
   ifRevision?: readonly string[];
 }
 
-/** A short name for one settings content: equal contents have equal revisions, also across restarts. */
 function revisionOf(s: EngineSettings): string {
   return createHash("sha256").update(JSON.stringify(s)).digest("hex").slice(0, 16);
 }
@@ -39,7 +22,6 @@ export class SettingsStore {
   private current: EngineSettings;
   private rev: string;
   private readonly listeners = new Set<SettingsListener>();
-  /** Set when the file on disk could not be used at load time. */
   readonly loadError: string | null;
 
   constructor(dataDir: string) {
@@ -68,18 +50,10 @@ export class SettingsStore {
     return structuredClone(this.current);
   }
 
-  /**
-   * The revision of the settings in memory (what `get` returns), not of the file: after a
-   * load error the two differ until the first save.
-   */
   revision(): string {
     return this.rev;
   }
 
-  /**
-   * Validate, write atomically, then notify. Never throws on bad input. The revision check and
-   * the write are one synchronous step, so no other request can get between them.
-   */
   save(input: unknown, opts: SaveOptions = {}): SaveResult {
     const wanted = opts.ifRevision;
     if (wanted !== undefined && !wanted.includes("*") && !wanted.includes(this.rev)) {
@@ -105,7 +79,6 @@ export class SettingsStore {
     return { ok: true, settings: this.get() };
   }
 
-  /** Returns an unsubscribe function. */
   subscribe(listener: SettingsListener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

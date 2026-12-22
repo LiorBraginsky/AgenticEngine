@@ -1,10 +1,3 @@
-/**
- * Phase 2 S2b: a non-Anthropic brain runs the memory tools end to end.
- *
- * REAL daemon (startDaemon on an ephemeral port), REAL MemoryStore / WriteGate / scanner /
- * MemoryActionPort, REAL OpenAI-compatible adapter stack. Only the HTTP endpoint is faked
- * (the Chat Completions shape Ollama serves).
- */
 import { test, expect, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -55,7 +48,7 @@ async function withDaemon(
   const dataDir = mkdtempSync(join(tmpdir(), "s2b-brain-"));
   const prev = { AGENTIC_DATA_DIR: process.env.AGENTIC_DATA_DIR, EMBEDDING_PROVIDER: process.env.EMBEDDING_PROVIDER };
   process.env.AGENTIC_DATA_DIR = dataDir;
-  process.env.EMBEDDING_PROVIDER = "none"; // lexical only: no local embedding model in tests
+  process.env.EMBEDDING_PROVIDER = "none";
   const store = new MemoryStore({ dataDir });
   const scanner = new RuleBasedScanner();
   const memoryActionPort = new MemoryActionPort(store, new WriteGate(store, scanner), scanner);
@@ -91,7 +84,6 @@ test("an OpenAI-compatible brain calls memory_remember, the fact is stored, and 
       const envelopes = await runTurn(port, token, "please remember I love oolong tea in the afternoon");
       expect(envelopes.some((e) => e.type === "session_end")).toBe(true);
       expect(store.readDistilledFacts(50).some((f) => f.fact === "loves oolong tea in the afternoon")).toBe(true);
-      // Round 1 declared the tools; round 2 carried the tool result back.
       expect((requests[0]!.body["tools"] as unknown[]).length).toBeGreaterThan(0);
       const round2 = requests[1]!.body["messages"] as Array<Record<string, unknown>>;
       expect(round2.some((m) => m["role"] === "tool" && m["tool_call_id"] === "call_1")).toBe(true);
@@ -109,8 +101,6 @@ test("a model without tool support gets no tools and replies with text only", as
   });
 });
 
-// Gate 2 (producer → consumer): a silent model server must reach the client as
-// session_end{error} once the stall watch fires, not leave the turn hanging.
 test("a model server that sends nothing: the client gets session_ack + session_end{error} after the first-byte limit", async () => {
   const err = spyOn(console, "error").mockImplementation(() => {});
   try {
@@ -118,7 +108,6 @@ test("a model server that sends nothing: the client gets session_ack + session_e
       [{ hang: true }],
       false,
       async ({ port, token }) => {
-        // runTurn rejects after its own 5 s deadline, so a hanging turn fails the test.
         const envelopes = await runTurn(port, token, "hello");
         expect(envelopes.map((e) => e.type)).toEqual(["session_ack", "session_end"]);
         expect(envelopes[1]!["reason"]).toBe("error");

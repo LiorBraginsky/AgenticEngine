@@ -1,8 +1,3 @@
-/**
- * A turn whose start fails (the memory store cannot resolve the conversation) ends with
- * session_end {reason:"error"} at once, instead of leaving the overlay waiting with no frame. The
- * same socket then carries the next turn.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,7 +35,6 @@ function openSocket(): Promise<WebSocket> {
   });
 }
 
-/** Starts a turn and resolves with its first frame after the ack (or rejects after `ms`). */
 function afterAck(ws: WebSocket, text: string, ms: number): Promise<Frame> {
   return new Promise((resolve, reject) => {
     const cid = crypto.randomUUID();
@@ -72,7 +66,6 @@ test("a failed turn start ends the turn with an error, and the socket keeps work
     } finally {
       db.close();
     }
-    // The mock agent answers with a tool call: the next turn runs.
     const next = await afterAck(ws, "hello again", 3000);
     expect(next.type).toBe("tool_call");
   } finally {

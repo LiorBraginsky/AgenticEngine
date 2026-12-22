@@ -44,7 +44,6 @@ test("per-language voices merge per language: a removed override stays removed, 
   latest.voice.tts.languages.en = "macos-say";
   latest.voice.replyLanguage = "uk";
   const merged = mergeEdits(base, draft, latest);
-  // JSON drops the undefined left by the removal, so it is gone on the wire too.
   expect(JSON.parse(JSON.stringify(merged.voice.tts.languages))).toEqual({ en: "macos-say" });
   expect(merged.voice.replyLanguage).toBe("uk");
 });

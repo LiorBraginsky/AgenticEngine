@@ -1,9 +1,3 @@
-/**
- * Reads the real repo into a Graph: tracked files from git, their text, the workspace packages and
- * the tsconfig coverage counts. The architecture map reads the repo through it; architecture.test.ts
- * keeps its own loader. It reads git and file text only through @agentic/kernel; the tsconfig file
- * lists come from the TypeScript API. graph.ts and rules.ts stay pure.
- */
 import { posix } from "node:path";
 import ts from "typescript";
 import { z } from "zod";
@@ -18,7 +12,6 @@ const SYMLINK_MODE = "120000";
 export interface Repo {
   graph: Graph;
   packages: WorkspacePackage[];
-  /** The scanned source files with their text. */
   sources: SourceText[];
 }
 
@@ -26,7 +19,6 @@ export function readRepoText(path: string): string {
   return readText(posix.join(REPO_ROOT, path));
 }
 
-/** Tracked paths that exist in the working tree, and tracked symlinks (git mode 120000). */
 async function trackedFiles(): Promise<{ tracked: string[]; symlinks: string[] }> {
   const proc = await runProcess(["git", "-C", REPO_ROOT, "ls-files", "-s", "-z"], { stdout: "pipe" });
   if (proc.code !== 0 || proc.stdout === undefined) throw new Error(`git ls-files failed with exit code ${proc.code}`);

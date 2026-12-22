@@ -1,9 +1,3 @@
-/**
- * A forgotten thread as an earlier version left it on disk, when a whole conversation could still
- * be forgotten: every message tombstoned and scrubbed (FTS rows and vectors gone), corrections and
- * audit text scrubbed, the mirror redacted, title cleared, status 'forgotten'. Facts untouched.
- * The daemon can no longer write this state; it must keep honouring it (tests only).
- */
 import { REDACTION_MARKER } from "./schema.js";
 import type { MemoryStore } from "./store.js";
 

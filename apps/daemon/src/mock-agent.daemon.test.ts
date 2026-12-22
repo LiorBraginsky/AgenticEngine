@@ -14,10 +14,8 @@ beforeAll(() => {
   dataDir = mkdtempSync(join(tmpdir(), "mock-agent-"));
   process.env.AGENTIC_DATA_DIR = dataDir;
   process.env.LLM_PROVIDER = process.env.LLM_PROVIDER ?? "mock";
-  // hybrid-retrieval chunk-03 (reviewer MINOR fix): pin lexical-only so this daemon boot
-  // never constructs a real LocalWasmEmbeddingProvider (ENOENT noise; CI never has the model).
   process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
-  server = startDaemon(0); // ephemeral port
+  server = startDaemon(0);
   PORT = server.port!;
   token = new TokenStore(dataDir).token();
 });
@@ -27,7 +25,6 @@ const ORIGIN = "tauri://localhost";
 type Msg = any;
 
 function open(): Promise<WebSocket> {
-  // chunk-02 step-3: present token as Sec-WebSocket-Protocol subprotocol (layer-1 gate).
   const ws = new WebSocket(`ws://127.0.0.1:${PORT}`, { headers: { Origin: ORIGIN }, protocols: [token] });
   return new Promise((res, rej) => {
     ws.addEventListener("open", () => res(ws));

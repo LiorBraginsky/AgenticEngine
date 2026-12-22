@@ -1,8 +1,3 @@
-/**
- * Runs the voice worker's own Python tests (protocol in --fake mode, the stt language rule,
- * text.ts, the smoke script) from `bun test`, so CI covers them without a separate Python job.
- * Needs only python3 (stdlib); the voice daemon test already depends on it.
- */
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
 
@@ -21,6 +16,6 @@ test("voice worker Python tests pass", async () => {
     expect(code).toBe(0);
     expect(err).toMatch(/\nOK\s*$/);
   } finally {
-    proc.kill(); // no-op once exited; stops a hung run when the test times out
+    proc.kill();
   }
 }, 120_000);

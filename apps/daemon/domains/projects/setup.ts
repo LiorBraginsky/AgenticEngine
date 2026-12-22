@@ -1,8 +1,3 @@
-/**
- * Wires the master-agent pieces together (spec engine-master-agent, slice 1): the project
- * registry, one headless Claude Code worker per project, the brain's project tools, the voice
- * fallback (Claude Code mode) and which project a permission question comes from.
- */
 import { join } from "node:path";
 import { ensureDir, homeDir } from "@agentic/kernel";
 import { type AskContext, type BridgeFallback, type ClaudeCodeProjects, findClaudeBinary, HeadlessClaudeCode, type ProjectRef } from "../bridge/index.js";
@@ -14,13 +9,9 @@ import { ProjectSessions, type PooledRunner, type ResumePlan } from "./sessions.
 export interface ProjectWorkersOptions {
   dataDir: string;
   env: Record<string, string | undefined>;
-  /** The legacy `claudeCode.folder` setting: still a project, and the default while it is set. */
   settingsFolder: () => string | null;
-  /** Where Claude Code's spoken words go (quiet while a question waits). */
   speak: (text: string) => void;
-  /** The `--mcp-config` for a project's worker (voice approvals), or undefined. */
   approvalConfig: (projectId: string) => string | undefined;
-  /** Test seams. */
   makeRunner?: (project: Project, resume: ResumePlan) => PooledRunner;
   discoverFn?: typeof discover;
   open?: OpenFolder;
@@ -31,9 +22,7 @@ export interface ProjectWorkers {
   sessions: ProjectSessions;
   claudeProjects: ClaudeCodeProjects;
   projectsTool: ProjectsTool;
-  /** Claude Code mode by voice: turns go to the current project's worker. */
   voiceFallback: BridgeFallback;
-  /** Which project a permission question comes from (by the session key it was started with). */
   askContext: (session: string | undefined) => AskContext;
 }
 
@@ -50,7 +39,6 @@ export function createProjectWorkers(o: ProjectWorkersOptions): ProjectWorkers {
         ensureDir(workspace, { mode: 0o700 });
         out.push({ path: workspace, source: "engine" });
       } catch {
-        // no workspace: Engine works only in found projects
       }
       const legacy = o.settingsFolder();
       if (legacy) out.push({ path: legacy, source: "settings" });
@@ -76,7 +64,6 @@ export function createProjectWorkers(o: ProjectWorkersOptions): ProjectWorkers {
         },
       }));
 
-  /** The default project: the legacy settings folder while set, else Engine's workspace. */
   const fallbackProject = (): Project | undefined => {
     const legacy = o.settingsFolder();
     if (legacy) return registry.ensure(legacy, "settings");
@@ -130,7 +117,6 @@ export function createProjectWorkers(o: ProjectWorkersOptions): ProjectWorkers {
   const askContext = (session: string | undefined): AskContext => {
     const p = session ? (sessions.projectOf(session) ?? registry.get(session)) : sessions.current();
     if (!p) return {};
-    // Name the project only when more than one could be asking.
     return { folder: p.path, ...(sessions.active().length > 1 ? { name: p.name } : {}) };
   };
 

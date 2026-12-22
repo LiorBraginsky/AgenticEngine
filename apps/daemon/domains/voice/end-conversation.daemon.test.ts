@@ -1,10 +1,3 @@
-/**
- * Ending a voice conversation by voice, end to end (spec voice-end-conversation, gate 2): a REAL
- * daemon whose brain runs on a scripted model, a real `/voice` socket with the Python worker in
- * --fake mode, and the overlay's side played by this test (user_turn → session_start + turn_link,
- * reply → speak). The brain calls end_conversation and says goodbye; the goodbye is spoken, then
- * voice_end arrives and the daemon stops listening. Every wait is event-driven with a deadline.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,12 +14,9 @@ const GOODBYE = "Bye, talk soon!";
 
 const requests: ModelRequest[] = [];
 const rounds: ModelEvent[][] = [
-  // A typed turn first (only checks that the tool is offered while voice is on).
   [{ type: "text", delta: "Typed answer." }, DONE("end")],
-  // The spoken "ok, that's all, thanks": the brain ends the conversation and says goodbye.
   [{ type: "tool_call", call: { id: "e1", name: "end_conversation", input: {} } }, DONE("tool_use")],
   [{ type: "text", delta: GOODBYE }, DONE("end")],
-  // Typed "you can close now": the same tool; the turn ends with the close reason.
   [{ type: "tool_call", call: { id: "e2", name: "end_conversation", input: {} } }, DONE("tool_use")],
   [{ type: "text", delta: "Closing. Bye!" }, DONE("end")],
 ];
@@ -55,7 +45,7 @@ beforeAll(async () => {
   process.env.AGENTIC_VOICE_PREWARM = "0";
   process.env.AGENTIC_VOICE_WORKER_CMD = JSON.stringify(["python3", FAKE_WORKER, "--fake"]);
   process.env.AGENTIC_VOICE_IDLE_MS = "0";
-  process.env.AGENTIC_CLAUDE_BIN = join(dataDir, "no-claude-here"); // only end_conversation matters
+  process.env.AGENTIC_CLAUDE_BIN = join(dataDir, "no-claude-here");
   const { startDaemon } = await import("../../src/index.js");
   server = startDaemon(0, undefined, undefined, null, { brainModel });
   PORT = server.port!;
@@ -108,18 +98,13 @@ test("'ok, that's all, thanks' by voice: the brain calls end_conversation, the g
   await find("voice_state", (m) => m.state === "listening");
   const session = await open("/");
 
-  // While voice is on, the brain is offered end_conversation (a typed turn's call would do
-  // nothing, since no spoken turn waits for its reply: unit-tested in voice-session.test.ts).
   session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "hello", client_session_id: "typed" }));
   await until(() => (session.frames.some((f) => f.includes("Typed answer.")) ? true : undefined), "typed reply");
   expect(requests[0]!.tools?.map((t) => t.name)).toContain("end_conversation");
 
-  // The spoken turn, played as the overlay does it.
   mic(5000, 1.0);
   mic(0, 0.5);
   const turn = await find("user_turn");
-  // The scripted model answers at once, so the link goes first (a real model takes far longer
-  // than the overlay's turn_link, which it sends as soon as the turn is sent).
   voice.ws.send(JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: "spoken" }));
   session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: turn.text, client_session_id: "spoken" }));
   await until(() => (session.frames.some((f) => f.includes(GOODBYE)) ? true : undefined), "goodbye reply");
@@ -131,27 +116,24 @@ test("'ok, that's all, thanks' by voice: the brain calls end_conversation, the g
   const endAt = all.findIndex((m) => m.type === "voice_end");
   const spokeAt = all.findIndex((m) => m.type === "speak_text" && m.text === GOODBYE);
   const doneAt = all.findIndex((m) => m.type === "speak_done" && m.turn_id === turn.turn_id);
-  expect(spokeAt).toBeGreaterThanOrEqual(0); // the goodbye was said
+  expect(spokeAt).toBeGreaterThanOrEqual(0);
   expect(doneAt).toBeGreaterThan(spokeAt);
-  expect(endAt).toBeGreaterThan(doneAt); // and only then the end
+  expect(endAt).toBeGreaterThan(doneAt);
 
-  // The daemon stopped listening: more speech makes no new turn.
   const turnsBefore = all.filter((m) => m.type === "user_turn").length;
   mic(5000, 1.0);
   mic(0, 0.5);
-  voice.ws.send(JSON.stringify({ type: "voice_stop" })); // the overlay's stop after playback
+  voice.ws.send(JSON.stringify({ type: "voice_stop" }));
   await find("voice_state", (m) => m.state === "idle");
   expect(messages().filter((m) => m.type === "user_turn").length).toBe(turnsBefore);
 
-  // The spoken turn ended through voice_end: its session_end stays "completed".
   const ends = (): Array<{ type: string; reason?: string }> =>
     session.frames.map((f) => JSON.parse(f) as { type: string; reason?: string }).filter((m) => m.type === "session_end");
   expect(ends().map((m) => m.reason)).toEqual(["completed", "completed"]);
 
-  // Typed "you can close now" (voice is off by now): the turn ends with the close reason.
   session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "you can close now", client_session_id: "typed-close" }));
   await until(() => (ends().length === 3 ? true : undefined), "typed close turn end");
-  expect(session.frames.some((f) => f.includes("Closing. Bye!"))).toBe(true); // the goodbye is still shown
+  expect(session.frames.some((f) => f.includes("Closing. Bye!"))).toBe(true);
   expect(ends()[2]!.reason).toBe("closed_by_request");
 
   voice.ws.close();

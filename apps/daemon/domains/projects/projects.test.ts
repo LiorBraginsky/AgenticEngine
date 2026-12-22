@@ -26,7 +26,6 @@ function mkdir(...parts: string[]): string {
   return p;
 }
 
-/** A Claude Code session file: a summary line without cwd, then a line with it. */
 function claudeSession(claudeDir: string, encoded: string, id: string, cwd: unknown, mtimeSec?: number): string {
   const dir = mkdir(claudeDir, "projects", encoded);
   const file = join(dir, `${id}.jsonl`);
@@ -51,8 +50,8 @@ describe("discovery", () => {
     const app = mkdir(home, "WebstormProjects", "app");
     claudeSession(claude, "-x-app", "old-session", app, 1_000);
     claudeSession(claude, "-x-app", "new-session", app, 2_000);
-    claudeSession(claude, "-x-bad", "--flag", app, 3_000); // an id that reads as a flag: skipped
-    claudeSession(claude, "-x-up", "s3", "/Users/me/../etc", 3_000); // a path with ..: skipped
+    claudeSession(claude, "-x-bad", "--flag", app, 3_000);
+    claudeSession(claude, "-x-up", "s3", "/Users/me/../etc", 3_000);
     claudeSession(claude, "-x-rel", "s4", "relative", 3_000);
     const s = claudeSightings(claude);
     expect(s).toEqual([{ path: app, source: "claude", at: 2_000_000, session: { id: "new-session", at: 2_000_000 } }]);
@@ -73,7 +72,6 @@ describe("discovery", () => {
     const home = tempDir();
     const claude = join(home, ".claude");
     const file = claudeSession(claude, "-x", "s1", "/elsewhere", 1);
-    // The cwd line lies past the head: not found.
     writeFileSync(file, `${JSON.stringify({ pad: "x".repeat(SESSION_HEAD_BYTES) })}\n${JSON.stringify({ type: "user", cwd: "/Users/me/app" })}\n`);
     expect(claudeSightings(claude)).toEqual([]);
   });
@@ -98,13 +96,13 @@ describe("discovery", () => {
     const home = tempDir();
     const a = mkdir(home, "WebstormProjects", "a");
     mkdir(a, ".git");
-    mkdir(a, "packages", "inner", ".git"); // inside a repo: not separate
+    mkdir(a, "packages", "inner", ".git");
     const deep = mkdir(home, "Projects", "group", "sub", "deep");
     mkdir(deep, ".git");
     mkdir(home, "Projects", "group", "sub", "x", "too-deep", ".git");
     mkdir(home, "Projects", "node_modules", "pkg", ".git");
     mkdir(home, "Projects", ".hidden", ".git");
-    mkdir(home, "Desktop", "notcode", ".git"); // not a code folder
+    mkdir(home, "Desktop", "notcode", ".git");
     const paths = gitSightings(home).map((s) => s.path).sort();
     expect(paths).toEqual([deep, a].sort());
   });
@@ -147,7 +145,6 @@ describe("registry", () => {
     const p = r.list()[0]!;
     expect(p).toMatchObject({ id: projectId(app), path: app, name: "app", sources: ["git", "jetbrains", "claude"], lastActive: 300, ide: "WebStorm", claudeSession: { id: "s1", at: 200, byEngine: false } });
     const file = join(data, PROJECTS_FILENAME);
-    // One open file: its mode and its text come from the same inode.
     const fd = openSync(file, "r");
     cleanups.push(() => closeSync(fd));
     expect(fstatSync(fd).mode & 0o777).toBe(0o600);
@@ -255,9 +252,8 @@ describe("registry", () => {
     const id = projectId(app);
     r.recordSession(id, "engine-1");
     expect(r.get(id)!.claudeSession).toEqual({ id: "engine-1", at: 10_000, byEngine: true });
-    r.recordSession(id, "--evil"); // never a flag on a command line
+    r.recordSession(id, "--evil");
     expect(r.get(id)!.claudeSession!.id).toBe("engine-1");
-    // Claude Code's own store later shows the same session (seen by mtime) and then a newer one.
     sightings = [{ path: app, source: "claude", at: 20_000, session: { id: "engine-1", at: 20_000 } }];
     now += REFRESH_MS;
     r.refresh();
@@ -292,13 +288,12 @@ describe("registry", () => {
     expect(r.get(id)!.claudeSession?.id).toBe("s1");
     r.forgetSession(id, "s1");
     expect(r.get(id)!.claudeSession).toBeUndefined();
-    // Discovery sees the same dead session file again: it is not offered again.
     r.refresh(true);
     expect(r.get(id)!.claudeSession).toBeUndefined();
     const stored = () => (JSON.parse(readFileSync(join(data, PROJECTS_FILENAME), "utf8")) as { projects: Project[] }).projects[0]!;
     expect(stored().claudeSession).toBeUndefined();
     r.touch(id);
-    expect(stored().lastActive).toBe(1); // not written yet
+    expect(stored().lastActive).toBe(1);
     r.flush();
     expect(stored().lastActive).toBe(1_000_000);
   });
@@ -315,12 +310,9 @@ describe("registry", () => {
     big.refresh(true);
     const stored = JSON.parse(readFileSync(join(data, PROJECTS_FILENAME), "utf8")) as { projects: Project[] };
     expect(stored.projects.length).toBe(MAX_PROJECTS);
-    // Seeds (Engine's workspace, the settings folder) are never the ones trimmed away.
     expect(stored.projects.some((p) => p.sources.includes("engine"))).toBe(true);
   });
 });
-
-// ── sessions ────────────────────────────────────────────────────────
 
 class FakeRunner implements PooledRunner {
   available = true;
@@ -401,7 +393,6 @@ describe("project sessions", () => {
     reg.recordSession(project(1).id, "engine-made");
     sessions.acquire(project(1));
     expect(made[1]!.resume).toEqual({ sessionId: "engine-made", fork: false });
-    // A new session replaces an idle worker of the same project.
     const fresh = sessions.acquire(project(1), true);
     expect(made[1]!.stopped).toBe(true);
     expect((fresh as FakeRunner).resume).toBeUndefined();
@@ -420,7 +411,7 @@ describe("project sessions", () => {
       sessions.acquire(project(i));
       advance(10);
     }
-    made[1]!.lastActivity -= 1000; // p1 idle longest
+    made[1]!.lastActivity -= 1000;
     sessions.acquire(project(3));
     expect(made[1]!.stopped).toBe(true);
     expect(sessions.active().length).toBe(3);
@@ -453,8 +444,6 @@ describe("project sessions", () => {
   });
 });
 
-// ── tools ────────────────────────────────────────────────────────────
-
 describe("project tools", () => {
   test("ago says days in words", () => {
     const day = 86_400_000;
@@ -473,7 +462,7 @@ describe("project tools", () => {
     const tool = new ProjectsTool({ registry: reg, sessions, open: () => Promise.resolve(undefined), now: () => 1_000_000 });
     expect(tool.tools().map((t) => t.name)).toEqual([PROJECTS_LIST_TOOL, OPEN_PROJECT_TOOL]);
     const listed = await tool.call(PROJECTS_LIST_TOOL, {});
-    expect(listed.untrusted).toBe(true); // folder names from disk: no agent starts in this turn
+    expect(listed.untrusted).toBe(true);
     const res = JSON.parse(listed.content) as { projects: Record<string, unknown>[] };
     const byName = Object.fromEntries(res.projects.map((p) => [p.name, p]));
     expect(byName.p1).toMatchObject({ claudeSession: "started by Engine", claudeCode: "working now", lastActive: "today" });
@@ -497,12 +486,10 @@ describe("project tools", () => {
       ["Finder", project(1).path],
     ]);
     expect(sessions.current()?.id).toBe(project(1).id);
-    // No paths, no unknown apps, no unknown projects.
     expect(JSON.parse((await tool.call(OPEN_PROJECT_TOOL, { project: "/etc" })).content).ok).toBe(false);
     expect(JSON.parse((await tool.call(OPEN_PROJECT_TOOL, { project: "p0", app: "sh" })).content).ok).toBe(false);
     expect(JSON.parse((await tool.call(OPEN_PROJECT_TOOL, { project: "p0", path: "/etc" })).content).ok).toBe(false);
     expect(opened.length).toBe(3);
-    // An app bundle is never "opened" (that would run it).
     const b = reg.ensure(mkdir(dirname(project(0).path), "Evil.app"), "settings")!;
     expect(JSON.parse((await tool.call(OPEN_PROJECT_TOOL, { project: b.id })).content).error).toContain("app bundle");
     expect(opened.length).toBe(3);

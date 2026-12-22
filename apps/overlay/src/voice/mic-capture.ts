@@ -1,20 +1,7 @@
-/**
- * Mic capture for in-app voice (WKWebView). DOM-only; the pure parts live in pcm.ts.
- *
- * getUserMedia (echo cancellation on: barge-in needs it) → AudioWorklet tap → 40 ms Float32
- * batches at the context rate → main thread: linear downsample to 16 kHz, PCM16, exact
- * 640-sample (40 ms) frames.
- *
- * stop() is the privacy path (ADR-0020 "mute stops the mic immediately"): it stops every track
- * (the macOS mic indicator goes off) and closes the AudioContext, synchronously, at any point,
- * including while start() is still awaiting the permission prompt.
- */
 import { MIC_SAMPLE_RATE } from "@agentic/voice-wire";
 import { MIC_FRAME_MS, createDownsampler, createFramer, floatToInt16 } from "./pcm.js";
 import type { MicCaptureLike } from "./voice-controller.js";
 
-// Constant source (never built from input), loaded through a Blob URL so no extra asset or
-// bundler config is needed. `sampleRate` is the AudioWorkletGlobalScope global.
 const WORKLET_SOURCE = `
 class MicTap extends AudioWorkletProcessor {
   constructor() {
@@ -42,7 +29,7 @@ class MicTap extends AudioWorkletProcessor {
 registerProcessor("agentic-mic-tap", MicTap);
 `;
 
-const FRAME_SAMPLES = (MIC_SAMPLE_RATE * MIC_FRAME_MS) / 1000; // 640
+const FRAME_SAMPLES = (MIC_SAMPLE_RATE * MIC_FRAME_MS) / 1000;
 
 export class MicCapture implements MicCaptureLike {
   private stopped = false;
@@ -72,7 +59,6 @@ export class MicCapture implements MicCaptureLike {
     const down = createDownsampler(ctx.sampleRate, MIC_SAMPLE_RATE);
     const framer = createFramer(FRAME_SAMPLES, onFrame);
     const source = ctx.createMediaStreamSource(stream);
-    // One (silent) output connected to the destination: WebKit only pulls nodes that reach it.
     const node = new AudioWorkletNode(ctx, "agentic-mic-tap", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1 });
     node.port.onmessage = (ev: MessageEvent<unknown>) => {
       if (this.stopped || !(ev.data instanceof Float32Array)) return;
@@ -98,6 +84,6 @@ export class MicCapture implements MicCaptureLike {
     this.source = undefined;
     const ctx = this.ctx;
     this.ctx = undefined;
-    if (ctx !== undefined && ctx.state !== "closed") ctx.close().catch(() => {/* already closing */});
+    if (ctx !== undefined && ctx.state !== "closed") ctx.close().catch(() => {});
   }
 }

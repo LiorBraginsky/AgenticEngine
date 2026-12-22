@@ -1,38 +1,3 @@
-/**
- * MF-01 storage shape (spec §3.4). SQLite holds the CANONICAL bytes; per-thread
- * JSONL files are an append-only human-readable MIRROR (store.ts). ARCHIVE-AS-TRUTH
- * (spec §3.2 invariant 1): the event history is immutable except via explicit
- * mutation events; forget hard-scrubs `messages.content` (real erasure), the row
- * + its tombstone remain.
- *
- * `distilled_facts` and `distillation_events` are CREATED here with full columns
- * but UNPOPULATED in MF-01 (the distiller is MF-02) — present so MF-02 fills them
- * with no schema migration.
- *
- * TWO SEPARATE FORGET ARTIFACTS (ADR-0015 decision 2 / spec §0):
- *   `mutations` (kind='tombstone') — the MESSAGE-redaction artifact. Written by
- *     WriteGate.forget; hard-scrubs messages.content. The isMessageId throw in
- *     store.tombstoneFact stays as the defensive seam guard.
- *   `forgotten_facts` — the FACT-suppression artifact (2c chunk-01: LIVE again — spec
- *     §3.6). Written by MemoryActionPort.forget (D6a); read by the D6b per-dismiss
- *     delta-apply consult (distiller-registration.ts) and the smart-distiller's soft
- *     prompt nudge; cleared by a human WriteGate.editFact re-assertion (D6c) or a
- *     prompted memory_remember re-assertion (D6e). Keyed on normalized fact text (not a
- *     messages.id). These two artifacts NEVER cross.
- *
- * v2-02 (spec §3.4/§3.5): adds fact_topics + fact_fts (FTS5, matched on a
- * canonical key supplied in code) + an AFTER DELETE sync trigger + the additive
- * thread_distill_state mutation-marker table + replaced_facts audit. All
- * CREATE IF NOT EXISTS — additive, no ALTER. The fact store is now a STATEFUL
- * derived store (ADR-0012 Amendment 2026-06-13).
- *
- * hybrid-retrieval chunk-03 (spec §3.3 D3a): adds fact_embeddings + message_embeddings
- * (plain BLOB vector storage, brute-force cosine — gotcha #47 honored) + message_fts
- * (the first FTS5 surface over archived message content — the archive lexical leg) + a
- * SECOND additive AFTER DELETE trigger on distilled_facts (trg_distilled_facts_ad_embeddings
- * — does NOT edit the existing trg_distilled_facts_ad; SQLite fires both). All CREATE IF
- * NOT EXISTS — additive, no ALTER.
- */
 export const REDACTION_MARKER = "[forgotten]";
 
 export const SCHEMA_DDL = `

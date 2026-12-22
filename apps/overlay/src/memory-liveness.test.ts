@@ -1,18 +1,7 @@
-/**
- * memory-liveness — chunk-01 (memory-transparency-ui), Demo-1 fix Step 5.
- * Pure logic (no tauri/DOM imports) so it unit-tests under `bun test` without a webview.
- * Covers: runMemoryCheck's honest tri-state mapping + token discipline (ADR-0013 — Bearer
- * header ONLY, never in the URL), and createMemoryLiveness's connected<->unreachable flip
- * across injected ticks (Demo-1 clusters 2A + 2B window-half).
- */
 import { test, expect } from "bun:test";
 import { runMemoryCheck, createMemoryLiveness, type ShellState } from "./memory-liveness.js";
 
 const URL = "http://127.0.0.1:7777/memory/threads";
-
-// ---------------------------------------------------------------------------
-// runMemoryCheck — honest tri-state mapping, never throws
-// ---------------------------------------------------------------------------
 
 test("runMemoryCheck: 200 -> connected with thread count", async () => {
   const fetchFn = async () => new Response(JSON.stringify({ threads: [1, 2, 3] }), { status: 200 });
@@ -52,11 +41,6 @@ test("runMemoryCheck: token rides Authorization: Bearer header and is NEVER in t
   expect(captured.url).not.toContain(secretToken);
 });
 
-// ---------------------------------------------------------------------------
-// createMemoryLiveness — periodic re-check, injectable timers, mode-switched fake fetch
-// ---------------------------------------------------------------------------
-
-/** Flush pending microtasks so an un-awaited `void check()` inside start()/tick() settles. */
 function flush(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -128,16 +112,16 @@ test("createMemoryLiveness: skips the periodic tick while isHidden() is true", a
   });
   liveness.start();
   await flush();
-  expect(states).toEqual(["connected"]); // start() always does an immediate check regardless of isHidden
+  expect(states).toEqual(["connected"]);
 
   tick?.();
   await flush();
-  expect(states).toEqual(["connected"]); // hidden -> periodic tick skipped, no new state
+  expect(states).toEqual(["connected"]);
 
   hidden = false;
   tick?.();
   await flush();
-  expect(states).toEqual(["connected", "connected"]); // visible again -> periodic tick runs
+  expect(states).toEqual(["connected", "connected"]);
 
   liveness.stop();
 });

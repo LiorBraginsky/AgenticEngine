@@ -1,12 +1,3 @@
-/**
- * SecretStore (Phase 2 S2a): one Keychain account per provider key.
- *
- * Writers are the CLI scripts (`keychain-set <provider>`) and the settings screen's
- * POST /settings/key (spec S2 amendment 2026-12-09); the daemon reads and
- * memoizes, so a replaced key reaches a running daemon only after it restarts.
- * A value never appears in argv, logs or error text: it travels inside the command that
- * `security -i` reads from stdin (see keychainSetMacOS).
- */
 import { keychainInteractive } from "@agentic/kernel";
 import {
   KEYCHAIN_SERVICE,
@@ -23,11 +14,8 @@ import {
 } from "./cloud-secrets.js";
 import { isAcceptableKeyValue, securityAddLine, type SetResult } from "./keychain-line.js";
 
-// The value check and the command line live in keychain-line.ts, which imports nothing, so the
-// test preload's fake Keychain can load them from disk even inside a compiled daemon.
 export { isAcceptableKeyValue, SECURITY_LINE_MAX, securityAddLine, type SetResult } from "./keychain-line.js";
 
-/** Writes one Keychain item; the value goes through stdin, never argv. */
 export type KeychainSetFn = (service: string, account: string, value: string) => Promise<SetResult>;
 
 export interface SecretStore {
@@ -38,21 +26,12 @@ export interface SecretStore {
 
 const SECURITY_TIMEOUT_MS = 10_000;
 
-/**
- * Writes via `security -i`, which reads its COMMAND from stdin. `add-generic-password -w`
- * without a value is not usable: when a terminal is attached, security ignores stdin and
- * prompts on /dev/tty (seen on macOS in the PR #141 demo). With -i the value stays off
- * argv (ps) and no prompt runs. security -i may exit 0 when the inner command fails, so
- * the caller confirms the write by reading the item back.
- */
 export async function keychainSetMacOS(service: string, account: string, value: string): Promise<SetResult> {
   if (!isAcceptableKeyValue(value)) return { ok: false, detail: "value has characters an API key never has" };
   const line = securityAddLine(service, account, value);
   if (line === null) return { ok: false, detail: "value too long for one security -i command line" };
   const payload = new TextEncoder().encode(line);
   try {
-    // The door ignores security's output (an error line could quote the command, value included).
-    // The timeout: a Keychain write must not hold the ChatGPT refresh lock indefinitely.
     const code = await keychainInteractive(payload, SECURITY_TIMEOUT_MS);
     return code === 0 ? { ok: true } : { ok: false, detail: `security exited ${code}` };
   } catch (err: unknown) {
@@ -81,7 +60,6 @@ export function createSecretStore(opts: SecretStoreOpts = {}): SecretStore {
       const r = await writer(service, name, v);
       if (!r.ok) return r;
       forgetResolved(name, { service });
-      // Read back: the write counts only if the Keychain now holds exactly this value.
       const back = reader(service, name);
       if (!back.ok || back.value !== v) return { ok: false, detail: "write not confirmed by read-back" };
       return { ok: true };
@@ -89,10 +67,6 @@ export function createSecretStore(opts: SecretStoreOpts = {}): SecretStore {
   };
 }
 
-/**
- * Map the `keychain-set` CLI argument to a secret name.
- * (none) | anthropic | openai | google | compat:<name>   (name: lowercase letters, digits, '-')
- */
 export function secretNameForProvider(arg: string | undefined): { ok: true; name: ApiKeyName } | { ok: false; detail: string } {
   if (arg === undefined || arg === "anthropic") return { ok: true, name: "ANTHROPIC_API_KEY" };
   if (arg === "openai") return { ok: true, name: "OPENAI_API_KEY" };

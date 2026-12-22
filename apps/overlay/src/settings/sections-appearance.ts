@@ -1,8 +1,3 @@
-/**
- * Appearance (redesign v1, R-SET Appearance): window theme, and the voice pill's place and style.
- * The pill is configured apart from the palette (owner, 2026-12-10). Dragging the pill sets a
- * custom place; picking one of the six points here moves it back.
- */
 import { field, section, select } from "./dom.js";
 import { DEFAULT_APPEARANCE, PILL_POSITIONS, PILL_STYLES, THEMES, parseAppearance, type PillPosition, type PillStyle, type Theme } from "../appearance/prefs.js";
 import type { EngineSettings, SettingsView } from "./types.js";
@@ -41,7 +36,6 @@ export function lookSection(view: SettingsView, draft: EngineSettings, cb: Callb
 
 export function pillSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
   const a = parseAppearance(draft.appearance);
-  // "Where I dragged it" is only offered once there is such a place.
   const positions = (view.catalog.pillPositions ?? [...PILL_POSITIONS]).filter((p) => p !== "custom" || a.pill.custom !== null);
   const position = select("pill-position", positions.map((p) => ({ value: p, label: POSITION_LABELS[p] })), a.pill.position, (v) =>
     edit(cb, (x) => { x.pill.position = v as PillPosition; }),

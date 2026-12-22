@@ -40,7 +40,7 @@ test("writeFileAtomic leaves the original intact when the write throws", () => {
   const d = tempDir();
   const path = join(d, "s.json");
   writeFileSync(path, "original");
-  mkdirSync(`${path}.tmp`); // the temp path is a folder: the write fails before any rename
+  mkdirSync(`${path}.tmp`);
   expect(() => writeFileAtomic(path, "new", { mode: 0o600, temp: "fixed" })).toThrow();
   expect(readFileSync(path, "utf8")).toBe("original");
 });
@@ -97,7 +97,7 @@ test("ensureDir without a mode gets the umask default", () => {
   const plain = join(d, "plain");
   ensureDir(plain);
   expect(modeOf(plain)).toBe(0o777 & ~process.umask());
-  ensureDir(plain); // existing: no error
+  ensureDir(plain);
 });
 
 test("moveFile renames and throws when the source is missing", () => {

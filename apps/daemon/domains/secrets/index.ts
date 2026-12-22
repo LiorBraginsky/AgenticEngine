@@ -1,4 +1,3 @@
-/** The secrets domain's door: everything code outside the domain may import from it. */
 export {
   _resetMemo,
   COMPAT_ENDPOINT_NAME,

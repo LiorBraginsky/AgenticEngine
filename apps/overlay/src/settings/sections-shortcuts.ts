@@ -1,8 +1,3 @@
-/**
- * Keyboard shortcuts: the two global hotkeys (palette, quick voice). Click a shortcut, press the
- * new keys; Escape cancels. Saved like any other setting; the app shell re-reads them on save
- * (lib.rs apply_hotkeys), so they work at once, without a restart.
- */
 import { formatAccelerator } from "../hotkeys/accelerator.js";
 import { attachRecorder, RECORDING_TEXT } from "../hotkeys/recorder.js";
 import { boundHotkeys, MAIN_WAY_LABELS, mainWayOf, parseMainWay, withMainWay, withVoiceOn } from "../onboarding/usage.js";
@@ -27,7 +22,6 @@ function recorder(id: HotkeyId, value: string, cb: Callbacks, problem: HTMLEleme
     allowBare: id === "voice",
     onStart: () => { problem.textContent = ""; },
     onInvalid: (reason) => { problem.textContent = reason; },
-    // Only the shortcut changes: voice on/off is its own setting (the Talk row offers the switch).
     onRecorded: (acc) => cb.edit((d) => { d.hotkeys = { ...DEFAULT_HOTKEYS, ...d.hotkeys, [id]: acc }; }),
   });
   return b;
@@ -37,17 +31,12 @@ const MAIN_WAY_OPTIONS = MAIN_WAYS.map((m) => ({ value: m, label: MAIN_WAY_LABEL
 
 export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbacks): HTMLElement {
   const current = { ...DEFAULT_HOTKEYS, ...draft.hotkeys };
-  // Same rule as the shell (hotkeys.rs plan): the palette hotkey always, the voice hotkey whenever
-  // voice is on. Changing the main way swaps the two shortcuts (the main one follows it) and
-  // changes nothing else: voice on/off is its own setting (usage.ts withMainWay).
   const inUse = boundHotkeys(draft.voice.enabled);
   const way = mainWayOf(draft.usage);
   const main = select("usage", MAIN_WAY_OPTIONS, way, (v) => {
     const u = parseMainWay(v);
     if (u !== undefined) cb.edit((d) => { Object.assign(d, withMainWay(d, u)); });
   });
-  // Talk with voice off (picked here, or voice turned off in the Voice tab): the main shortcut is
-  // the voice one, so nothing answers it. The Talk row below offers to turn voice on.
   const dead = way === "voice" && !draft.voice.enabled;
   const useField = field(
     "Main way",
@@ -60,13 +49,11 @@ export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbac
     const note = ui.hotkeyNotes[row.id];
     if (note !== undefined) problem.textContent = note;
     const other: HotkeyId = row.id === "voice" ? "palette" : "voice";
-    // No reset onto the other shortcut's key (after a main-way swap): the Engine refuses two on one.
     const reset =
       current[row.id] === DEFAULT_HOTKEYS[row.id] || current[other] === DEFAULT_HOTKEYS[row.id]
         ? null
         : h("button", { className: "secondary", text: `Reset to ${formatAccelerator(DEFAULT_HOTKEYS[row.id])}`, attrs: { type: "button", "data-hotkey-reset": row.id } });
     reset?.addEventListener("click", () => cb.edit((d) => { d.hotkeys = { ...DEFAULT_HOTKEYS, ...d.hotkeys, [row.id]: DEFAULT_HOTKEYS[row.id] }; }));
-    // The Talk shortcut while voice is off: say so and offer the switch right here.
     let off: HTMLElement | null = null;
     if (!inUse.includes(row.id)) {
       const on = h("button", { className: "secondary", text: "Turn voice on", attrs: { type: "button", "data-voice-on": row.id } });

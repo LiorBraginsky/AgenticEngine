@@ -1,7 +1,6 @@
 import { test, expect, spyOn, beforeEach, afterEach } from "bun:test";
 import { buildEmbeddingProvider } from "./embedding-provider-selector.js";
 
-// Save + restore EMBEDDING_PROVIDER around each test.
 let saved: string | undefined;
 beforeEach(() => {
   saved = process.env["EMBEDDING_PROVIDER"];

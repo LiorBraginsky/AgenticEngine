@@ -1,7 +1,3 @@
-/**
- * The Memory window's home: a list of sections. A later section (e.g. character settings) is one
- * more descriptor here plus its view in the controller.
- */
 import { group, icon } from "../ui/ds.js";
 
 export type SectionId = "history" | "facts";
@@ -17,7 +13,6 @@ export const SECTIONS: readonly SectionDescriptor[] = [
   { id: "facts", title: "Facts", description: "What Engine knows about you." },
 ];
 
-/** One row per section: its title and one quiet line; a click or Enter opens it. */
 export function renderHome(el: HTMLElement, sections: readonly SectionDescriptor[], onOpen: (id: SectionId) => void): void {
   const rows = sections.map((s) => {
     const btn = document.createElement("button");

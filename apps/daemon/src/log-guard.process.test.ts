@@ -1,9 +1,3 @@
-/**
- * The log guard in the real entry point, started the way the Mac app's shell starts it
- * (sidecar.rs): stdout and stderr are ONE append-mode file, <dataDir>/logs/daemon.log, and
- * AGENTIC_DAEMON_LOG_APPEND=1 says so. Proves the producer → consumer path: the daemon cuts the
- * file it is itself writing to, and what it writes next lands at the start of the file.
- */
 import { afterEach, expect, test } from "bun:test";
 import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,7 +17,6 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-/** The file's text, "" while it does not exist yet (one read, no check-then-read). */
 function readOr(path: string): string {
   try {
     return readFileSync(path, "utf8");
@@ -46,7 +39,7 @@ function spawnDaemonLoggingToFile(extraEnv: Record<string, string>, existingLog:
   mkdirSync(join(dataDir, "logs"));
   const log = join(dataDir, "logs", "daemon.log");
   writeFileSync(log, existingLog, { mode: 0o600 });
-  const fd = openSync(log, "a"); // append mode, like sidecar.rs open_log
+  const fd = openSync(log, "a");
   fds.push(fd);
   const proc = Bun.spawn(["bun", ENTRY], {
     env: {
@@ -67,17 +60,15 @@ function spawnDaemonLoggingToFile(extraEnv: Record<string, string>, existingLog:
 }
 
 test("a daemon.log past the cap is moved to daemon.log.1 and the daemon keeps writing from offset 0", async () => {
-  const old = "old line\n".repeat(10_000); // 90 KB, over the 64 KB cap below
+  const old = "old line\n".repeat(10_000);
   const d = spawnDaemonLoggingToFile({ AGENTIC_DAEMON_LOG_APPEND: "1", AGENTIC_DAEMON_LOG_MAX_BYTES: "65536" }, old);
   await until(() => readOr(`${d.log}.1`) !== "" && readOr(d.log).includes("[daemon] listening on"), "the cut and the listening line");
   expect(readFileSync(`${d.log}.1`, "utf8")).toStartWith(old);
   expect(statSync(`${d.log}.1`).mode & 0o777).toBe(0o600);
   const live = readFileSync(d.log, "utf8");
-  // In place, not sparse: no hole of NUL bytes in front of the new lines, and far below the cap.
   expect(live).not.toContain("\0");
   expect(live).not.toContain("old line");
   expect(Buffer.byteLength(live)).toBeLessThan(65536);
-  // Every entry of the real entry point starts with its time (UTC, ISO).
   expect(live).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z \[daemon\] listening on/m);
   d.proc.kill("SIGTERM");
   expect(await d.proc.exited).toBe(0);
@@ -93,8 +84,6 @@ test("without the append signal the daemon never cuts its log (a non-append hand
 }, 30_000);
 
 test("the per-install token never reaches the log, even when a line quotes it", async () => {
-  // A stand-in for any code path that would print the token: a separate process loads the real
-  // token store and the real guard, then prints the token in a URL and in a header object.
   const dataDir = mkdtempSync(join(tmpdir(), "daemon-log-guard-token-"));
   dirs.push(dataDir);
   const token = "a1b2c3d4".repeat(8);
@@ -125,8 +114,6 @@ async function runScript(script: string, stdio: { stdout: "pipe" | number; stder
   return { code: await proc.exited, out, err };
 }
 
-// Exit 1 is what Bun does by itself, and what the app shell needs: sidecar.rs restarts the daemon
-// only after a non-zero exit (0 means "told to stop").
 test("an uncaught error is printed redacted and the process exits 1, like without the handlers", async () => {
   const key = "sk-ant-test-" + "T".repeat(24);
   const body = `setTimeout(() => { throw new Error("401 from vendor, key ${key}"); }, 0); setTimeout(() => console.log("STILL RUNNING"), 2000);`;
@@ -137,8 +124,8 @@ test("an uncaught error is printed redacted and the process exits 1, like withou
     installCrashHandlers();
     ${body}
   `, { stdout: "pipe", stderr: "pipe" });
-  expect(bare.code).toBe(1); // the runtime's own behaviour
-  expect(bare.err).toContain(key); // and its own, unredacted, output
+  expect(bare.code).toBe(1);
+  expect(bare.err).toContain(key);
   expect(guarded.code).toBe(1);
   expect(guarded.out).not.toContain("STILL RUNNING");
   expect(guarded.err).toContain("[daemon] uncaught error:");
@@ -183,7 +170,7 @@ test("a log that cannot be written (full disk) does not take the process down", 
   try {
     full = openSync("/dev/full", "a");
   } catch {
-    return; // no /dev/full on this OS (macOS); the sink-throws unit test covers the guard itself
+    return;
   }
   fds.push(full);
   const r = await runScript(`

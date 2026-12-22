@@ -1,12 +1,3 @@
-/**
- * Three-way merge for Save: other writers (the panel's presence shortcut, another window)
- * may change settings while this screen holds a draft. Save sends the user's edits on top
- * of the latest server copy, so a change made elsewhere is not undone.
- *
- * Rule per leaf: if the draft differs from the base (the copy the draft started from), the
- * user edited it → take the draft; otherwise take the latest server value. Records whose
- * keys the user adds or removes (endpoints) are one leaf.
- */
 import type { EngineSettings } from "./types.js";
 
 const ATOMIC = new Set(["endpoints"]);

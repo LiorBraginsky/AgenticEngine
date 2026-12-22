@@ -1,12 +1,3 @@
-/**
- * The GPU orb: one fragment shader draws a glassy sphere with a living, swirling inside, a
- * rim and a glow in the colours of the current presence state (orb-look.ts). The edge wobbles
- * and the orb swells with the live voice level. No assets, no dependencies.
- *
- * mountGlOrb() returns null when WebGL is missing (or throws), so the caller keeps the CSS
- * orb. The frame loop draws only while the canvas is in the document and the page is visible,
- * and destroy() releases the GL context.
- */
 import { approachLook, ORB_LOOKS, type OrbLook } from "./orb-look.js";
 import type { PresenceState } from "./state.js";
 
@@ -70,23 +61,14 @@ void main(){
 
 export interface GlOrbHandle {
   setState(state: PresenceState): void;
-  /** Live voice level 0..1 (already smoothed by the caller). */
   setLevel(level: number): void;
-  /** The orb may be visible again (its view was shown): draw now rather than at the next poll. */
   wake(): void;
   destroy(): void;
 }
 
 export interface GlOrbDeps {
-  /** Look to start from (the presence's current state), so a re-mount doesn't flash idle. */
   readonly initial?: PresenceState;
-  /**
-   * Called once if the orb gives up on its own: the canvas left the document for
-   * DETACHED_GIVE_UP_MS, or the GPU dropped the context (GPU switch, sleep, driver reset).
-   * The caller shows its fallback again.
-   */
   readonly onStop?: () => void;
-  /** After the first frame is on the canvas: the caller hides its fallback only then. */
   readonly onFirstDraw?: () => void;
   readonly now?: () => number;
   readonly raf?: (cb: (t: number) => void) => number;
@@ -95,13 +77,10 @@ export interface GlOrbDeps {
   readonly cancelSleep?: (id: ReturnType<typeof setTimeout>) => void;
 }
 
-/** A canvas out of the document this long frees its GL context (views that re-render drop old ones). */
 export const DETACHED_GIVE_UP_MS = 2_000;
 
-/** Without a voice level the orb only drifts: about 30 frames a second is enough (battery). */
 export const CALM_FRAME_MS = 33;
 
-/** How often a hidden or detached orb checks whether it is back (or gone for good). */
 export const HIDDEN_POLL_MS = 500;
 
 function compile(gl: WebGLRenderingContext, type: number, src: string): WebGLShader | null {
@@ -117,16 +96,14 @@ function getGl(canvas: HTMLCanvasElement): WebGLRenderingContext | null {
     const ctx = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: true });
     return ctx instanceof WebGLRenderingContext ? ctx : null;
   } catch {
-    return null; // a DOM without WebGL (tests, locked-down WebView) may throw instead of returning null
+    return null;
   }
 }
 
-/** Starts the orb on `canvas`, or returns null when this WebView cannot draw it. */
 export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlOrbHandle | null {
   if (typeof WebGLRenderingContext === "undefined") return null;
   const gl = getGl(canvas);
   if (gl === null) return null;
-  // A failed build still holds a context: free it now, WebKit caps live contexts per page.
   const giveUp = (): null => {
     gl.getExtension("WEBGL_lose_context")?.loseContext();
     return null;
@@ -167,20 +144,11 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
   let detachedSince: number | undefined;
   let lastDraw = -Infinity;
   let drawn = false;
-  let offScreen = false; // the last frame found it hidden: state and level changes don't wake it
-  let frame: number | undefined; // pending animation frame
-  let backstop: ReturnType<typeof setTimeout> | undefined; // fires if that frame never comes
-  let later: ReturnType<typeof setTimeout> | undefined; // calm or hidden wait before asking again
+  let offScreen = false;
+  let frame: number | undefined;
+  let backstop: ReturnType<typeof setTimeout> | undefined;
+  let later: ReturnType<typeof setTimeout> | undefined;
 
-  /*
-   * The loop draws only inside an animation frame: an rAF that fires proves the window is on
-   * screen (WebKit pauses rAF in hidden windows, whether or not document.hidden says so).
-   * - moving (voice level): ask for the next frame;
-   * - calm: sleep half of CALM_FRAME_MS, then ask until it has passed (about 30 fps);
-   * - hidden (document.hidden, zero size): wait HIDDEN_POLL_MS, then ask again.
-   * Each ask arms a backstop: if no frame comes within HIDDEN_POLL_MS the window is treated as
-   * hidden (colours jump to the current state) and a detached canvas still frees its context.
-   */
   const clearPending = (): void => {
     if (frame !== undefined) cancelRaf(frame);
     if (backstop !== undefined) cancelSleep(backstop);
@@ -197,7 +165,6 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
     later = sleep(ask, ms);
   };
 
-  /** True when the canvas has been out of the document long enough to give up (and does so). */
   const gaveUpDetached = (): boolean => {
     if (canvas.isConnected) {
       detachedSince = undefined;
@@ -214,9 +181,9 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
   const onBackstop = (): void => {
     backstop = undefined;
     if (!alive || gaveUpDetached()) return;
-    look = target; // not on screen: reappear in the current state's colours
+    look = target;
     last = now();
-    backstop = sleep(onBackstop, HIDDEN_POLL_MS); // the frame asked for is still pending
+    backstop = sleep(onBackstop, HIDDEN_POLL_MS);
   };
 
   const onFrame = (): void => {
@@ -237,11 +204,9 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
       return;
     }
     if (level < 0.01 && now() - lastDraw < CALM_FRAME_MS - 1) {
-      ask(); // calm and too soon: the next frame lands on the ~33 ms mark
+      ask();
       return;
     }
-    // Calm: sleep half a calm frame, then frames until CALM_FRAME_MS has passed (about 30 fps on
-    // a 60 or 120 Hz display, two wakeups per drawn frame). Moving: every frame.
     offScreen = false;
     if (level < 0.01) askAfter(CALM_FRAME_MS / 2);
     else ask();
@@ -249,7 +214,7 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
     lastDraw = t;
     const dt = Math.min(0.05, (t - last) / 1000);
     look = approachLook(look, target, dt);
-    spinT = (spinT + dt * look.spin) % 10_800; // same 3 h wrap as uTime
+    spinT = (spinT + dt * look.spin) % 10_800;
     last = t;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(1, Math.round(cssW * dpr));
@@ -262,8 +227,6 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.uniform2f(uRes, w, h);
-    // Wrapped every 3 h: a float32 clock past ~10^5 s steps visibly (the overlay runs for days);
-    // the wrap itself is one small jump in the swirl every 3 hours.
     gl.uniform1f(uTime, ((t - start) / 1000) % 10_800);
     gl.uniform3f(uA, look.a[0], look.a[1], look.a[2]);
     gl.uniform3f(uB, look.b[0], look.b[1], look.b[2]);
@@ -275,17 +238,15 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (!drawn) {
       drawn = true;
-      deps.onFirstDraw?.(); // only now may the CSS orb step aside
+      deps.onFirstDraw?.();
     }
   };
 
-  /** Shown again or something changed: ask for a frame now instead of after a wait. */
   const wake = (): void => {
     if (alive && later !== undefined) ask();
   };
   const onVisibility = (): void => wake();
   document.addEventListener("visibilitychange", onVisibility);
-  // The orb is thrown away on a lost context (no preventDefault: we never restore it).
   const onLost = (): void => {
     if (!alive) return;
     handle.destroy();
@@ -294,8 +255,6 @@ export function mountGlOrb(canvas: HTMLCanvasElement, deps: GlOrbDeps = {}): GlO
   canvas.addEventListener("webglcontextlost", onLost);
 
   const handle: GlOrbHandle = {
-    // A hidden orb (palette behind the voice pill gets levels every frame) stays on its slow
-    // poll; showing it calls wake() or fires visibilitychange.
     setState(state) {
       target = ORB_LOOKS[state];
       if (!offScreen) wake();

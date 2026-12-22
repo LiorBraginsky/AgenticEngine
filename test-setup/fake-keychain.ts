@@ -10,9 +10,7 @@ import type { KeychainBackend, KeychainResult } from "../apps/daemon/domains/sec
 import { isAcceptableKeyValue, securityAddLine, type SetResult } from "../apps/daemon/domains/secrets/keychain-line.js";
 
 export interface FakeKeychain extends KeychainBackend {
-  /** The current scope's items, keyed `<service>\u0000<account>` (for assertions). */
   items(): ReadonlyMap<string, string>;
-  /** Drop every scope's items. */
   clear(): void;
 }
 

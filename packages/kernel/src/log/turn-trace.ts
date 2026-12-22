@@ -1,15 +1,3 @@
-/**
- * Who handled each turn: which model heard it (STT), which agent and model answered it, which
- * voice spoke it. Added after the 2026-12-10 live test, where nothing in the logs could tell
- * whether Claude or the offline test agent had answered, or which voice was speaking.
- *
- * Content-free by design: model ids, languages, timings and error codes only, never what was
- * said or answered. The two free-text fields (an error, a voice warning) are redacted (log-guard.ts). Each entry goes to three places:
- *   - one `[turn] …` line on stdout (the app writes it to <dataDir>/logs/daemon.log),
- *   - <dataDir>/logs/turns.log, one JSON object per line (owner-only), so
- *     `tail -f ~/.agentic-engine/logs/turns.log` shows only this,
- *   - a ring of the last entries that GET /settings returns (Settings → Model shows them).
- */
 import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { TimedEntry, TraceEntry, TraceSink } from "./trace-types.js";
@@ -18,7 +6,6 @@ import { redact } from "./redact.js";
 export type { TimedEntry, TraceEntry, TraceSink } from "./trace-types.js";
 
 const RING = 30;
-/** turns.log is rotated (at start and every 100 entries) once past this (the previous one kept as turns.log.1). */
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
 
 export class TurnTrace implements TraceSink {
@@ -48,12 +35,10 @@ export class TurnTrace implements TraceSink {
     this.append(entry);
   }
 
-  /** The newest entries, newest first. */
   recent(n = 12): TimedEntry[] {
     return this.ring.slice(-n).reverse();
   }
 
-  /** Past the cap, turns.log becomes turns.log.1 (replacing an older one). */
   private rotateIfLarge(): void {
     if (!this.file) return;
     try {
@@ -65,7 +50,6 @@ export class TurnTrace implements TraceSink {
 
   private append(entry: TimedEntry): void {
     if (!this.file || this.fileFailed) return;
-    // Size check at start and every 100 entries: a daemon up for weeks still rotates.
     if (++this.appended % 100 === 0) this.rotateIfLarge();
     try {
       mkdirSync(join(this.file, ".."), { recursive: true, mode: 0o700 });
@@ -78,17 +62,12 @@ export class TurnTrace implements TraceSink {
   }
 }
 
-/**
- * The two free-text fields come from outside (a model vendor's error, the voice worker's
- * warning) and can quote a key or a token: redacted before the ring, the log line and the file.
- */
 function scrub(e: TraceEntry): TraceEntry {
   if (e.kind === "answered" && e.error !== undefined) return { ...e, error: redact(e.error) };
   if (e.kind === "voice-warning") return { ...e, message: redact(e.message) };
   return e;
 }
 
-/** One human line per entry (also used by tests). */
 export function describe(e: TraceEntry): string {
   switch (e.kind) {
     case "heard":

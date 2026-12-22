@@ -27,7 +27,6 @@ function harness(reply: "ok" | "voice_off" | "say_off" | "failed" = "ok", action
   };
   return { host, events, actions, h, closed: () => closed };
 }
-/** Poll with a deadline (no fixed sleeps, CLAUDE.md). */
 async function until(cond: () => boolean, what: string, ms = 2000): Promise<void> {
   const end = Date.now() + ms;
   while (!cond()) {

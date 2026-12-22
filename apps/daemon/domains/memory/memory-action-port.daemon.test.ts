@@ -24,8 +24,6 @@ function freshHarness() {
   return { store, scanner, gate, port };
 }
 
-// hybrid-05: store/gate/scanner only (no pre-built port) — the search tests construct their
-// own MemoryActionPort with a stub ranker as the 4th arg.
 function freshPort() {
   const dir = mkdtempSync(join(tmpdir(), "hybrid05-memory-action-port-"));
   const store = new MemoryStore({ dataDir: dir });
@@ -53,13 +51,9 @@ function countRows(store: MemoryStore, table: string): number {
   return (store.rawDb().query(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
 }
 
-// ─── MEMORY_ACTIONS_MAX_PER_TURN ────────────────────────────────────────────
-
 test("MEMORY_ACTIONS_MAX_PER_TURN is 3", () => {
   expect(MEMORY_ACTIONS_MAX_PER_TURN).toBe(3);
 });
-
-// ─── forget round-trip ──────────────────────────────────────────────────────
 
 test("forget: durably deletes the row, cleans fact_fts/fact_topics, records forgotten_facts + audit; messages/mutations untouched (B1)", () => {
   const { store, port } = freshHarness();
@@ -84,19 +78,14 @@ test("forget: durably deletes the row, cleans fact_fts/fact_topics, records forg
 
   expect(result).toEqual({ ok: true, action: "forget", factId: id, message: "Forgotten." });
 
-  // row gone
   expect(store.readFactById(id)).toBeNull();
-  // derived tables cleaned (trigger DoD, count-equality)
   expect((store.rawDb().query("SELECT count(*) AS n FROM fact_fts WHERE fact_id = ?").get(id) as { n: number }).n).toBe(0);
   expect((store.rawDb().query("SELECT count(*) AS n FROM fact_topics WHERE fact_id = ?").get(id) as { n: number }).n).toBe(0);
-  // forgotten_facts row present
   expect(store.isForgottenNormalizedText("user's favorite color is blue")).toBe(true);
-  // audit event
   const events = store.readMemoryActionEvents(t);
   expect(events.length).toBe(1);
   expect(events[0]).toMatchObject({ action: "forget", outcome: "applied", fact_text: "User's favorite color is blue", actor: "agent" });
 
-  // B1: messages/mutations byte-intact
   expect(countRows(store, "messages")).toBe(messagesBefore);
   expect(countRows(store, "mutations")).toBe(mutationsBefore);
 
@@ -117,8 +106,6 @@ test("R2: forget writes the fact's fact_fts.canonical into forgotten_facts.canon
   expect(row.canonical).toBe("favorite color blue");
   store.close();
 });
-
-// ─── nit-fold: normalizeExpectedText must not strip a digit-leading fact ───
 
 test("nit-fold: forget a digit-LEADING fact ('3.14 is pi') with its exact text → ok:true, row gone", () => {
   const { store, port } = freshHarness();
@@ -168,8 +155,6 @@ test("nit-fold companion: an ORDINAL-prefixed echo ('3. favorite colour') still 
   store.close();
 });
 
-// ─── remember → REPLACE (explicit target, machine) ─────────────────────────
-
 test("remember: explicit machine target with changed attribute → REPLACE (id stable, replaced_facts records old text)", () => {
   const { store, port } = freshHarness();
   const t = store.createThread();
@@ -206,8 +191,6 @@ test("remember: explicit machine target with changed attribute → REPLACE (id s
   store.close();
 });
 
-// ─── D4 (memory-fix-pass): remember → REPLACE re-stamps provenance to the replacing thread ──
-
 test("D4: remember explicit-target REPLACE re-stamps provenance to the REPLACING thread (not the origin thread)", () => {
   const { store, port } = freshHarness();
   const threadA = store.createThread();
@@ -233,8 +216,6 @@ test("D4: remember explicit-target REPLACE re-stamps provenance to the REPLACING
   store.close();
 });
 
-// ─── remember: mismatched expected_text on explicit target → stale_target, NO side effect ──
-
 test("remember: mismatched expected_text on explicit target → stale_target, NO insert, NO replace", () => {
   const { store, port } = freshHarness();
   const t = store.createThread();
@@ -256,13 +237,11 @@ test("remember: mismatched expected_text on explicit target → stale_target, NO
   const result = port.remember(ctx, { fact: "favorite color red", replaces_ordinal: 1, expected_text: "STALE TEXT THAT DOES NOT MATCH" });
 
   expect(result).toMatchObject({ ok: false, code: "stale_target" });
-  expect(store.readFactById(id)!.fact).toBe("favorite color blue"); // untouched
-  expect(store.readDistilledFacts(50).length).toBe(factsBefore); // no insert either
+  expect(store.readFactById(id)!.fact).toBe("favorite color blue");
+  expect(store.readDistilledFacts(50).length).toBe(factsBefore);
 
   store.close();
 });
-
-// ─── remember: no-target exact-dup → duplicate no-op ───────────────────────
 
 test("remember: no-target exact-duplicate → duplicate no-op", () => {
   const { store, port } = freshHarness();
@@ -288,8 +267,6 @@ test("remember: no-target exact-duplicate → duplicate no-op", () => {
 
   store.close();
 });
-
-// ─── remember: explicit human target with changed attribute → competing machine insert, human untouched ──
 
 test("remember: explicit human target with changed attribute → competing machine insert (human untouched, honest message)", () => {
   const { store, port } = freshHarness();
@@ -325,8 +302,6 @@ test("remember: explicit human target with changed attribute → competing machi
 
   store.close();
 });
-
-// ─── d5 D6e: forget X then remember(X) → reassert ──────────────────────────
 
 test("D6e: forget X then remember(X) → action:'reassert', forgotten_facts row cleared, X present", () => {
   const { store, port } = freshHarness();
@@ -365,9 +340,6 @@ test("D6e: forget X then remember(X) → action:'reassert', forgotten_facts row 
   store.close();
 });
 
-// ─── 2c chunk-01 review FIX 1: D6e wasForgotten/clear must also match a
-// connector-word rephrase of the forgotten text, not just a verbatim echo. ──
-
 test("FIX1: forget X ('...is blue') then remember a connector-word REPHRASE ('...blue') → still 'reassert', row cleared", () => {
   const { store, port } = freshHarness();
   const t = store.createThread();
@@ -387,7 +359,6 @@ test("FIX1: forget X ('...is blue') then remember a connector-word REPHRASE ('..
   const forgetResult = port.forget(ctx1, { ordinal: 1, expected_text: "User's favorite color is blue" });
   expect(forgetResult.ok).toBe(true);
 
-  // Restate WITHOUT the connector word "is" — a rephrase, not a verbatim echo.
   const ctx2 = freshCtx(t);
   const rememberResult = port.remember(ctx2, { fact: "User's favorite color blue" });
 
@@ -400,23 +371,17 @@ test("FIX1: forget X ('...is blue') then remember a connector-word REPHRASE ('..
   store.close();
 });
 
-// ─── hybrid-retrieval R2: D6e wasForgotten/clear also matches on the CANONICAL axis ──
-
 test("R2 D6e: a cross-language remember re-asserting a forgotten fact fires 'reassert' + clears via the canonical axis", () => {
   const { store, port } = freshHarness();
   const t = store.createThread();
-  // A prior forget recorded UK display + EN canonical.
   store.recordForgottenFact({ raw_text: "мій улюблений колір синій", canonical: "favorite color blue", provenance: `thread:${t}`, actor: "agent", authored_by: "machine" });
   const ctx = freshCtx(t);
-  const result = port.remember(ctx, { fact: "favorite color blue" }); // EN — norm ≠ UK row display; tool canonical == norm
+  const result = port.remember(ctx, { fact: "favorite color blue" });
   expect(result.ok).toBe(true);
-  expect((result as { action?: string }).action).toBe("reassert"); // was-forgotten detected via canonical axis
-  expect(store.isForgottenNormalizedText(normalizeFactText("мій улюблений колір синій"), "favorite color blue")).toBe(false); // cleared
+  expect((result as { action?: string }).action).toBe("reassert");
+  expect(store.isForgottenNormalizedText(normalizeFactText("мій улюблений колір синій"), "favorite color blue")).toBe(false);
   store.close();
 });
-
-// ─── 2c chunk-01 review FIX 2: an empty/whitespace-only remember must be
-// refused typed, never insert a durable junk machine fact. ──────────────────
 
 test("FIX2: remember('') → rejected_by_scan, no row inserted, audit written, does not throw", () => {
   const { store, port } = freshHarness();
@@ -449,8 +414,6 @@ test("FIX2: remember('   ') (whitespace-only) → rejected_by_scan, no row inser
   store.close();
 });
 
-// ─── Guardrails (typed, never throw) ────────────────────────────────────────
-
 test("guardrail: ordinal out of map → not_in_view, does not throw", () => {
   const { store, port } = freshHarness();
   const t = store.createThread();
@@ -479,13 +442,12 @@ test("guardrail: concurrent text change (row mutated after map built) → stale_
   }, "seed");
 
   const ctx = freshCtx(t, new Map([[1, id]]));
-  // mutate the row's text after the map was built (concurrent replace)
   store.updateFactById(id, { fact: "mutated text", canonical: "mutated text", confidence: 1, topics: [] }, { actor: "distiller" }, "d");
 
   let result: ReturnType<typeof port.forget> | undefined;
   expect(() => { result = port.forget(ctx, { ordinal: 1, expected_text: "original text" }); }).not.toThrow();
   expect(result).toMatchObject({ ok: false, code: "stale_target" });
-  expect(store.readFactById(id)).not.toBeNull(); // no mutation from the port
+  expect(store.readFactById(id)).not.toBeNull();
 
   store.close();
 });
@@ -554,19 +516,14 @@ test("guardrail: 4th action in one shared turn context → cap_exceeded", () => 
   store.close();
 });
 
-// ─── chunk-05 (a): tool-remember then distiller re-derivation ⇒ ONE fact ─────
-
 test("chunk-05 (a): port.remember then distiller re-derivation (English canonical, case-variant display) ⇒ ONE fact", () => {
   const { store, port } = freshHarness();
   const t = store.createThread();
 
-  // Real tool path.
   const r1 = port.remember(freshCtx(t), { fact: "Мій улюблений напій - чай" });
   expect(r1.ok).toBe(true);
   expect(store.readDistilledFacts(50).length).toBe(1);
 
-  // The exact per-op apply distiller-registration.ts:211 performs, with the smart
-  // distiller's ENGLISH canonical (smart-distiller-provider.ts:117).
   const r2 = applyFactOp(store, {
     op: "new",
     fact: "мій улюблений напій - чай",
@@ -580,8 +537,6 @@ test("chunk-05 (a): port.remember then distiller re-derivation (English canonica
   store.close();
 });
 
-// ─── chunk-05 (b): case-variant exact-dup via tool twice ⇒ duplicate no-op ───
-
 test("chunk-05 (b): remember twice differing only in first-letter case ⇒ second is duplicate no-op", () => {
   const { store, port } = freshHarness();
   const t = store.createThread();
@@ -590,16 +545,14 @@ test("chunk-05 (b): remember twice differing only in first-letter case ⇒ secon
   expect(r1.ok).toBe(true);
   expect(store.readDistilledFacts(50).length).toBe(1);
 
-  const r2 = port.remember(freshCtx(t), { fact: "мій улюблений напій - чай" }); // lowercase м
+  const r2 = port.remember(freshCtx(t), { fact: "мій улюблений напій - чай" });
   expect(r2).toMatchObject({ ok: false, code: "duplicate" });
   expect(store.readDistilledFacts(50).length).toBe(1);
   store.close();
 });
 
-// ─── hybrid-05: MemoryActionPort.search over the ranker ────────────────────
-
 test("hybrid-05: fact scope returns the fact snippet, attributed, no id (read-only)", async () => {
-  const { store, gate, scanner } = freshPort(); // helper builds store/gate/scanner (existing pattern)
+  const { store, gate, scanner } = freshPort();
   const fid = store.insertFact({ fact: "favorite color blue", canonical: "favorite color blue", topics: [], provenance: "thread:t", scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine" }, "seed");
   const port = new MemoryActionPort(store, gate, scanner, stubRanker([fid], []));
   const res = await port.search(turnCtx(), { query: "favorite color", scope: "facts" });
@@ -607,7 +560,7 @@ test("hybrid-05: fact scope returns the fact snippet, attributed, no id (read-on
   if (res.ok && res.action === "search") {
     expect(res.results[0]!.kind).toBe("fact");
     expect(res.results[0]!.text).toBe("favorite color blue");
-    expect(Object.keys(res.results[0]!)).not.toContain("id"); // §0.2 non-targetable
+    expect(Object.keys(res.results[0]!)).not.toContain("id");
   }
   store.close();
 });
@@ -661,18 +614,15 @@ test("hybrid-05: the read cap is INDEPENDENT of the write cap — 4th search in 
   const over = await port.search(ctx, { query: "q" });
   expect(over.ok).toBe(false);
   if (!over.ok) expect(over.code).toBe("cap_exceeded");
-  expect(ctx.actionsUsed).toBe(0); // write cap untouched by searches
+  expect(ctx.actionsUsed).toBe(0);
   store.close();
 });
-
-// ─── review-gate FIX 1 (MAJOR-1): fact leg mirrors the injection read (expiry) ───
 
 test("hybrid-05 FIX1: a legacy thread-local fact surfaces in every thread, not only its origin (mirrors readInjectableFacts)", async () => {
   const { store, gate, scanner } = freshPort();
   const threadA = store.createThread();
   const threadB = store.createThread();
   const fid = store.insertFact({ fact: "private note", canonical: "private note", topics: [], provenance: `thread:${threadA}`, scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine" }, "seed");
-  // Rewrite the stored scope to the legacy value only an older build could write.
   store.rawDb().query("UPDATE distilled_facts SET scope = 'thread-local' WHERE id = ?").run(fid);
   const port = new MemoryActionPort(store, gate, scanner, stubRanker([fid], []));
 
@@ -696,8 +646,6 @@ test("hybrid-05 FIX1: an expired fact never surfaces via search", async () => {
   store.close();
 });
 
-// ─── review-gate FIX 2 (MINOR-2): reframe same-thread archive hits ─────────────────────────
-
 test("hybrid-05 FIX2: an archive hit from the searching thread is attributed 'earlier in this conversation'; cross-thread stays 'past conversation'", async () => {
   const { store, gate, scanner } = freshPort();
   const threadH = store.createThread();
@@ -717,8 +665,6 @@ test("hybrid-05 FIX2: an archive hit from the searching thread is attributed 'ea
 
   store.close();
 });
-
-// ─── review-gate FIX 4 (never-throw): search() is structurally never-throw ─────────────────
 
 function throwingRanker(): MemorySearchRanker {
   return {

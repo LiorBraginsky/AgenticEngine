@@ -18,8 +18,6 @@ test("defaults set the endpoint names and the real agent, never a model", () => 
   });
 });
 
-// Live test 2026-12-10: agent "default" meant the mock, so a real voice turn got the mock's colour
-// picker and then waited for a pick. Default is the real model; the mock answers only by name.
 test("agent default is the real model; the mock only when chosen by name; env still wins", () => {
   expect(settingsToEnv(settings({ agent: "default" }))["LLM_PROVIDER"]).toBe("llm");
   expect(settingsToEnv(settings({ agent: "llm" }))["LLM_PROVIDER"]).toBe("llm");
@@ -96,7 +94,7 @@ test("relayer: a saved model change reaches the env at once; env-set names keep 
   const changed = relayerSettings(next, boot, base, env);
   expect(env["LLM_PROVIDER"]).toBe("llm");
   expect(env["AGENTIC_MODEL_BRAIN"]).toBe("openai-compat:qwen3:8b@ollama");
-  expect(env["AGENTIC_MODEL_MEMORY"]).toBe("google:gemini-3.8-flash"); // the environment's own value
+  expect(env["AGENTIC_MODEL_MEMORY"]).toBe("google:gemini-3.8-flash");
   expect(env["PATH"]).toBe("/bin");
   expect(changed.sort()).toEqual(["AGENTIC_MODEL_BRAIN", "LLM_PROVIDER"]);
   expect(roleTarget("brain", env).ref.model).toBe("qwen3:8b");
@@ -108,11 +106,10 @@ test("relayer: a name the new settings no longer set is removed (back to the eng
   const base = envBeforeSettings(env, applySettingsUnderEnv(prev, env));
   expect(env["AGENTIC_VOICE"]).toBe("1");
   const changed = relayerSettings(defaultSettings(), prev, base, env);
-  expect(env["LLM_PROVIDER"]).toBe("llm"); // the default agent is the real model
+  expect(env["LLM_PROVIDER"]).toBe("llm");
   expect(env["AGENTIC_MODEL_BRAIN"]).toBeUndefined();
   expect(env["AGENTIC_VOICE"]).toBeUndefined();
   expect(changed.sort()).toEqual(["AGENTIC_MODEL_BRAIN", "AGENTIC_VOICE", "LLM_PROVIDER"]);
-  // Nothing changed → nothing reported.
   expect(relayerSettings(defaultSettings(), defaultSettings(), base, env)).toEqual([]);
 });
 
@@ -123,7 +120,7 @@ test("a name the environment sets to the settings' own value is still env-owned"
   expect(layer.overriddenByEnv).toContain("LLM_PROVIDER");
   const base = envBeforeSettings(env, layer);
   relayerSettings(settings({ agent: "mock" }), s, base, env);
-  expect(env["LLM_PROVIDER"]).toBe("llm"); // the environment keeps winning
+  expect(env["LLM_PROVIDER"]).toBe("llm");
 });
 
 test("a server's tools switch turns tools on for any model on it, follows a later save, and is off when absent", () => {

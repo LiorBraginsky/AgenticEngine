@@ -9,7 +9,7 @@ test("rises fast toward a received level and falls back slower", () => {
   expect(up).toBeGreaterThan(0.6);
   m = receiveLevel(m, 0, 40);
   m = stepLevel(m, 40, 80);
-  expect(up - m.value).toBeLessThan(up * 0.3); // release is slower than attack
+  expect(up - m.value).toBeLessThan(up * 0.3);
 });
 
 test("a level that stops arriving fades to silence and goes inactive", () => {
@@ -42,7 +42,7 @@ describe("createLevelDriver", () => {
     const shown: number[] = [];
     const push = createLevelDriver((v) => shown.push(v), { now: () => now, request: (cb) => queue.push(cb) });
     push(0.8);
-    push(0.9); // already running: no second frame loop
+    push(0.9);
     expect(queue.length).toBe(1);
     let frames = 0;
     while (queue.length > 0 && frames < 500) {
@@ -50,10 +50,10 @@ describe("createLevelDriver", () => {
       queue.shift()!(now);
       frames += 1;
     }
-    expect(frames).toBeLessThan(500); // the loop ends by itself once the level goes stale
+    expect(frames).toBeLessThan(500);
     expect(Math.max(...shown)).toBeGreaterThan(0.5);
     expect(shown[shown.length - 1]).toBe(0);
-    push(0.5); // a new level restarts it
+    push(0.5);
     expect(queue.length).toBe(1);
   });
 });

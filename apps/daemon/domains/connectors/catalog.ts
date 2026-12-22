@@ -21,10 +21,8 @@ import { engineExamplesArgs } from "./examples/engine-examples-server.js";
 import { AddConnectorBody, CONNECTOR_ID_RE, ENV_NAME_RE, HEADER_NAME_RE, NON_SECRET_ENV } from "./types.js";
 import { zod3Issues } from "./zod3-compat.js";
 
-/** Names of user-filled values (placeholders and secrets): also the keys of the add body. */
 export const CATALOG_FIELD_RE = /^[A-Z][A-Z0-9_]{0,31}$/;
 const PLACEHOLDER_ARG_RE = /^\{\{([A-Z][A-Z0-9_]{0,31})\}\}$/;
-/** Control characters (incl. CR/LF, NUL) are never accepted in a path or a secret. */
 const CONTROL_RE = /[\u0000-\u001f\u007f]/;
 const MAX_VALUE = 4096;
 const MAX_SECRET = 16384;
@@ -35,7 +33,6 @@ const CatalogParam = z
   .object({
     name: z.string().regex(CATALOG_FIELD_RE),
     label: z.string().min(1).max(80),
-    /** The only kind so far: an existing folder, given as an absolute path. */
     kind: z.literal("directory"),
     help: z.string().max(200).optional(),
   })
@@ -67,12 +64,7 @@ const CatalogTransport = z.discriminatedUnion("type", [
       type: z.literal("stdio"),
       command: z.string().min(1).max(4096),
       args: z.array(z.string().max(4096)).max(64),
-      /** Non-secret env only (e.g. LOG_LEVEL). Secrets come from `auth.secrets`. */
       env: z.record(z.string().regex(ENV_NAME_RE), z.string().max(4096)).optional(),
-      /**
-       * What GET /connectors/catalog shows instead of command/args, for entries whose real ones
-       * are absolute local paths (the daemon's bun, a file in the install). Adding uses the real ones.
-       */
       display: z.object({ command: z.string().min(1).max(200), args: z.array(z.string().max(200)).max(8) }).strict().optional(),
     })
     .strict(),
@@ -127,16 +119,8 @@ const Catalog = z.array(CatalogEntry).superRefine((entries, ctx) => {
 const NPX = "npx";
 const UVX = "uvx";
 
-/**
- * The raw list. Remote servers first (no install needed), then local ones.
- * Local entries need Node (npx) or uv (uvx) on the daemon's PATH.
- */
 export const RAW_CATALOG: unknown[] = [
-  // Source: https://docs.github.com/en/copilot/how-tos/provide-context/use-mcp-in-your-ide/set-up-the-github-mcp-server
-  // ("https://api.githubcopilot.com/mcp/"; a personal access token as "Authorization: Bearer").
-  // Not OAuth: GitHub's authorization server (https://github.com/.well-known/oauth-authorization-server/login/oauth,
-  // checked 2026-12-10) has no registration_endpoint, so an app cannot register itself; one-click
-  // sign-in works only for apps GitHub pre-registered (VS Code, Claude). A token works everywhere.
+  // Token, not OAuth: no registration_endpoint in https://github.com/.well-known/oauth-authorization-server/login/oauth
   {
     id: "github",
     name: "GitHub",
@@ -158,8 +142,6 @@ export const RAW_CATALOG: unknown[] = [
     },
     docs_url: "https://docs.github.com/en/copilot/how-tos/provide-context/use-mcp-in-your-ide/set-up-the-github-mcp-server",
   },
-  // Source: https://developers.notion.com/guides/mcp/get-started-with-mcp
-  // (Streamable HTTP "https://mcp.notion.com/mcp", OAuth).
   {
     id: "notion",
     name: "Notion",
@@ -170,7 +152,6 @@ export const RAW_CATALOG: unknown[] = [
     auth: { type: "oauth" },
     docs_url: "https://developers.notion.com/guides/mcp/get-started-with-mcp",
   },
-  // Source: https://linear.app/docs/mcp ("https://mcp.linear.app/mcp", OAuth 2.1 + DCR).
   {
     id: "linear",
     name: "Linear",
@@ -181,8 +162,6 @@ export const RAW_CATALOG: unknown[] = [
     auth: { type: "oauth" },
     docs_url: "https://linear.app/docs/mcp",
   },
-  // Source: https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/
-  // ("https://mcp.atlassian.com/v2/mcp"; v1 is being replaced; OAuth 2.1).
   {
     id: "atlassian",
     name: "Atlassian (Jira & Confluence)",
@@ -193,8 +172,6 @@ export const RAW_CATALOG: unknown[] = [
     auth: { type: "oauth" },
     docs_url: "https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/",
   },
-  // Source: https://mcp.sentry.dev/ (redirect target of https://docs.sentry.io/ai/mcp/):
-  // "https://mcp.sentry.dev/mcp", "All connections use OAuth".
   {
     id: "sentry",
     name: "Sentry",
@@ -205,7 +182,6 @@ export const RAW_CATALOG: unknown[] = [
     auth: { type: "oauth" },
     docs_url: "https://docs.sentry.io/product/sentry-mcp/",
   },
-  // Source: https://docs.stripe.com/mcp ("https://mcp.stripe.com"; OAuth when the client supports it).
   {
     id: "stripe",
     name: "Stripe",
@@ -216,10 +192,7 @@ export const RAW_CATALOG: unknown[] = [
     auth: { type: "oauth" },
     docs_url: "https://docs.stripe.com/mcp",
   },
-  // Source: https://huggingface.co/docs/hub/en/hf-mcp-server and the hf-mcp-server README
-  // (https://github.com/huggingface/hf-mcp-server): "https://huggingface.co/mcp"; anonymous
-  // callers get read-only discovery tools, an HF token as "Authorization: Bearer" unlocks more.
-  // (The OAuth variant needs "?login", a query string the connector URL rule does not allow.)
+  // Token, not OAuth: OAuth needs "?login", which the URL rule refuses: https://huggingface.co/docs/hub/en/hf-mcp-server
   {
     id: "hugging-face",
     name: "Hugging Face",
@@ -241,9 +214,6 @@ export const RAW_CATALOG: unknown[] = [
     },
     docs_url: "https://huggingface.co/docs/hub/en/hf-mcp-server",
   },
-  // Source: https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare
-  // ("https://docs.mcp.cloudflare.com/mcp") and the server README
-  // (github.com/cloudflare/mcp-server-cloudflare/apps/docs-ai-search): "does not require authentication".
   {
     id: "cloudflare-docs",
     name: "Cloudflare Docs",
@@ -254,8 +224,6 @@ export const RAW_CATALOG: unknown[] = [
     auth: { type: "none" },
     docs_url: "https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare/",
   },
-  // Source: npm @modelcontextprotocol/server-filesystem 2.4.2 (published 2026-12-05) README,
-  // Claude Desktop config: npx -y @modelcontextprotocol/server-filesystem <allowed dir>...
   {
     id: "filesystem",
     name: "Files (one folder)",
@@ -266,8 +234,6 @@ export const RAW_CATALOG: unknown[] = [
     auth: { type: "none" },
     docs_url: "https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem",
   },
-  // Source: npm @modelcontextprotocol/server-memory 2.2.3 (2026-12-05) README:
-  // npx -y @modelcontextprotocol/server-memory.
   {
     id: "knowledge-graph",
     name: "Knowledge graph",
@@ -278,7 +244,6 @@ export const RAW_CATALOG: unknown[] = [
     auth: { type: "none" },
     docs_url: "https://github.com/modelcontextprotocol/servers/tree/main/src/memory",
   },
-  // Source: npm @modelcontextprotocol/server-sequential-thinking 2.2.1 (2026-12-05) README.
   {
     id: "sequential-thinking",
     name: "Sequential thinking",
@@ -289,7 +254,6 @@ export const RAW_CATALOG: unknown[] = [
     auth: { type: "none" },
     docs_url: "https://github.com/modelcontextprotocol/servers/tree/main/src/sequentialthinking",
   },
-  // Source: PyPI mcp-server-fetch 2026.12.5 README (uvx mcp-server-fetch); repo modelcontextprotocol/servers.
   {
     id: "fetch",
     name: "Web fetch",
@@ -300,7 +264,6 @@ export const RAW_CATALOG: unknown[] = [
     auth: { type: "none" },
     docs_url: "https://github.com/modelcontextprotocol/servers/tree/main/src/fetch",
   },
-  // Source: PyPI mcp-server-time 2026.12.5 README (uvx mcp-server-time).
   {
     id: "time",
     name: "Time",
@@ -311,7 +274,6 @@ export const RAW_CATALOG: unknown[] = [
     auth: { type: "none" },
     docs_url: "https://github.com/modelcontextprotocol/servers/tree/main/src/time",
   },
-  // Source: PyPI mcp-server-git 2026.12.5 README (uvx mcp-server-git --repository path/to/git/repo).
   {
     id: "git",
     name: "Git (one repository)",
@@ -322,8 +284,6 @@ export const RAW_CATALOG: unknown[] = [
     auth: { type: "none" },
     docs_url: "https://github.com/modelcontextprotocol/servers/tree/main/src/git",
   },
-  // Source: npm @brave/brave-search-mcp-server 2.2.0 (2026-11-30, repo github.com/brave/brave-search-mcp-server)
-  // README: npx -y @brave/brave-search-mcp-server --transport stdio, env BRAVE_API_KEY.
   {
     id: "brave-search",
     name: "Brave Search",
@@ -345,7 +305,6 @@ export const RAW_CATALOG: unknown[] = [
     },
     docs_url: "https://github.com/brave/brave-search-mcp-server",
   },
-  // First party: shipped in this repo, run with the daemon's own bun (no install, no network).
   {
     id: "engine-examples",
     name: "Engine examples",
@@ -354,7 +313,7 @@ export const RAW_CATALOG: unknown[] = [
     transport: {
       type: "stdio",
       command: hostExecPath(),
-      args: engineExamplesArgs(), // `bun <file>` from source; the compiled daemon runs it via a flag
+      args: engineExamplesArgs(),
       display: { command: "bun (built in)", args: ["engine-examples"] },
     },
     params: [],
@@ -363,14 +322,11 @@ export const RAW_CATALOG: unknown[] = [
   },
 ];
 
-/** Parsed at module load: a malformed entry throws here. */
 export const CATALOG: readonly CatalogEntry[] = Object.freeze(Catalog.parse(RAW_CATALOG));
 
 export function findCatalogEntry(id: string): CatalogEntry | undefined {
   return CATALOG.find((e) => e.id === id);
 }
-
-// ── Views ─────────────────────────────────────────────────────────────────
 
 export interface CatalogEntryView {
   id: string;
@@ -384,7 +340,6 @@ export interface CatalogEntryView {
     | { type: "oauth" }
     | { type: "api-key"; secrets: Array<{ name: string; label: string; optional: boolean; help_url?: string }> };
   docs_url: string;
-  /** Id of the connector already added from this entry (matched by name), or null. */
   added_id: string | null;
 }
 
@@ -417,8 +372,6 @@ export function catalogView(entry: CatalogEntry, addedId: string | null): Catalo
   };
 }
 
-// ── Add ───────────────────────────────────────────────────────────────────
-
 export const CatalogAddBody = z
   .object({
     params: z.record(z.string().regex(CATALOG_FIELD_RE), z.string().max(MAX_VALUE)).optional(),
@@ -427,7 +380,6 @@ export const CatalogAddBody = z
   .strict();
 export type CatalogAddBody = z.infer<typeof CatalogAddBody>;
 
-/** An existing folder given as an absolute path; returned normalised (no `..`, no trailing `/`). */
 export function checkDirectory(raw: string): { ok: true; path: string } | { ok: false; message: string } {
   const v = raw.trim();
   if (v.length === 0) return { ok: false, message: "is empty" };
@@ -442,12 +394,6 @@ export function checkDirectory(raw: string): { ok: true; path: string } | { ok: 
   return { ok: true, path };
 }
 
-/**
- * Turn a catalog entry + the user's values into the normal add body. Every placeholder value is
- * validated by kind; unknown names and missing required values are rejected. Pure apart from
- * the folder existence check; secret values are only copied into the body (the store moves them
- * to the Keychain).
- */
 export function buildCatalogConnector(
   entry: CatalogEntry,
   input: CatalogAddBody,
@@ -501,7 +447,6 @@ export function buildCatalogConnector(
             env: { ...(t.env ?? {}), ...env },
           },
         };
-  // The same schema POST /connectors applies, so a catalog add can never build what a manual add could not.
   const parsed = zod3Issues(AddConnectorBody).safeParse(body);
   return parsed.success ? { ok: true, body: parsed.data } : { ok: false, message: parsed.error.issues[0]?.message ?? "invalid" };
 }

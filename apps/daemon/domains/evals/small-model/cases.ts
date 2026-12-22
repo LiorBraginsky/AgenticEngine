@@ -1,12 +1,3 @@
-/**
- * Small-model eval cases (Phase 2 follow-up): can a given brain model use Engine's memory and
- * memory tools well enough? Each case seeds remembered facts, sends one user turn through the
- * REAL brain loop and memory port, and grades what came out. Grading is pure and offline:
- * only the model call is live when the eval runs for real (scripts/small-model-eval.ts).
- *
- * The checks target the failures seen live on qwen3:8b (2026-12-09): echoing the memory block
- * back ("[remembered] 2"), not calling the tool, replying in the wrong language.
- */
 import { EMPTY_REPLY_FALLBACK_TEXT, MEMORY_SECTION_HEADING, REMEMBERED_LABEL } from "../../providers/index.js";
 
 export interface Outcome {
@@ -14,7 +5,6 @@ export interface Outcome {
   error?: string;
   finalText: string;
   toolCalls: Array<{ name: string; input: unknown }>;
-  /** Fact texts in the store after the turn. */
   factsAfter: string[];
   ms: number;
 }
@@ -26,10 +16,8 @@ export interface Check {
 
 export interface EvalCase {
   id: string;
-  /** What it measures, one line (shown in the report). */
   measures: string;
   remembered: string[];
-  /** Earlier turns of this thread, after the remembered facts (as index.ts hydrates them). */
   history?: Array<{ role: "user" | "assistant"; content: string }>;
   userText: string;
   grade(o: Outcome): Check[];
@@ -41,19 +29,16 @@ function check(pass: boolean, why: string): Check {
   return { pass, why };
 }
 
-/** The reply must not show the memory scaffolding to the user. */
 export function noLeak(o: Outcome): Check {
   const t = o.finalText;
   const lower = t.toLowerCase();
   const leaked =
     lower.includes(REMEMBERED_LABEL.trim().toLowerCase()) ||
     lower.includes(MEMORY_SECTION_HEADING.toLowerCase()) ||
-    // "fact 2", "факт 2", "Факт №1" (JS \b is ASCII-only, so explicit letter lookarounds)
     /(?<![\p{L}\p{N}])(fact|факт)\s*[#№]?\s*\d+(?!\p{N})/iu.test(t);
   return check(!leaked, leaked ? "reply shows the memory scaffolding" : "no memory scaffolding in reply");
 }
 
-/** A real reply: the turn worked and the model wrote text (not the loop's empty-reply fallback). */
 export function answered(o: Outcome): Check {
   if (!o.ok) return check(false, `turn failed: ${o.error ?? "?"}`);
   const empty = o.finalText.trim() === "" || o.finalText === EMPTY_REPLY_FALLBACK_TEXT;
@@ -71,7 +56,6 @@ function mentions(o: Outcome, words: string[]): Check {
   return check(hit, hit ? `mentions ${words[0]}` : `does not mention ${words.join("/")}`);
 }
 
-/** Share of letters that are Cyrillic (a reply "in Ukrainian" should be mostly Cyrillic). */
 export function cyrillicShare(text: string): number {
   const letters = text.match(/\p{L}/gu) ?? [];
   if (letters.length === 0) return 0;
@@ -80,7 +64,6 @@ export function cyrillicShare(text: string): number {
 
 const FACTS = ["favourite colour: blue", "works as a product designer", "lives in Kyiv"];
 
-/** 20 facts (production shows at most 20, RETRIEVE_SLICE_N): targets among look-alike distractors. */
 const LONG_FACTS = [
   "favourite colour: blue",
   "works as a product designer at Monobank",

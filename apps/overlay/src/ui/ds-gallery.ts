@@ -1,8 +1,3 @@
-/**
- * Dev-only showcase of the redesign v1 primitives (ui-gallery.html?view=ds&theme=light|dark).
- * One settings-shaped window (opaque, sidebar + grouped lists) and one floating glass
- * surface, so both container kinds can be screenshotted in both themes.
- */
 import { applyTheme, button, dsRoot, group, keycaps, popup, row, sidebar, status, textField, toggle, type Theme } from "./ds.js";
 
 const SECTIONS = [
@@ -31,7 +26,6 @@ export function mountDsGallery(root: HTMLElement, theme: Theme): void {
   const stage = h("div", "", { display: "flex", gap: "24px", alignItems: "flex-start", padding: "28px" });
   root.appendChild(stage);
 
-  // Opaque window: sidebar + one level of grouped lists
   const win = dsRoot("window");
   Object.assign(win.style, { width: "820px", height: "600px", display: "flex", borderRadius: "var(--ds-radius-window)", overflow: "hidden", boxShadow: "var(--ds-shadow)" });
   const nav = sidebar({ label: "Settings", items: SECTIONS, selected: "general", footer: status("Engine running", "ok") });
@@ -58,7 +52,6 @@ export function mountDsGallery(root: HTMLElement, theme: Theme): void {
   main.lastElementChild?.append(button("Test connection"), button("Get a key", { kind: "primary" }));
   win.append(nav.el, main);
 
-  // Floating glass surface (palette / pill / widget layer)
   const glass = dsRoot("glass");
   Object.assign(glass.style, { width: "380px", padding: "12px", display: "flex", flexDirection: "column", gap: "10px" });
   glass.append(

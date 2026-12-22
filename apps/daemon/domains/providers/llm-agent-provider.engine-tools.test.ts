@@ -1,7 +1,3 @@
-/**
- * Engine tools as a plane of the brain loop (spec engine-claude-code-tool): declared, routed,
- * and refused after untrusted text reached the model in the same turn.
- */
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -60,7 +56,6 @@ test("the engine tool is declared, gets the turn's model, and its result goes ba
   expect(seen).toEqual([{ name: "claude_code", input: { task: "fix the tests" }, untrustedSeen: false, model: client }]);
   expect(resultOf(requests[1]!)).toContain("started");
   expect(r.ok && r.finalText).toBe("Claude Code is on it.");
-  // Two rounds, two model calls: the turn trace counts them (turn-trace.ts `calls`).
   expect(r.modelCalls).toBe(2);
 });
 
@@ -176,9 +171,6 @@ test("a spoken answer to a connector card (its result is in this turn's message)
   expect(seen.map((s) => s.untrustedSeen)).toEqual([true]);
 });
 
-// ── A typed "close" ends the turn with the close reason (spec voice-end-conversation, "Typed turns") ──
-
-/** Engine tools as two planes would act: `close` marks the turn, `agent` starts something, `web` brings outside text. */
 function closingPort(): EngineToolPort {
   return {
     tools: () => ["close", "agent", "web"].map((name) => ({ name, description: "d", inputSchema: { type: "object" } })),

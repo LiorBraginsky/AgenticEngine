@@ -1,11 +1,3 @@
-/**
- * The whole list of models for one row of onboarding's languages step ("Browse all models…"):
- * a search field and every model the row can use, in the order model-rank.ts gives, grouped so
- * the ones that fit the user's languages are on top. Picking one returns to the step.
- *
- * It lists what the Engine's catalogue holds; nothing here knows a model or a language by name.
- * DOM via createElement + textContent only.
- */
 import type { VoiceLanguage, VoiceModel } from "../settings/types.js";
 import { button, icon } from "../ui/ds.js";
 import { LANGUAGE_PACKS } from "./language.js";
@@ -13,14 +5,10 @@ import { madeFor, tunedCount, type RowKey } from "./model-rank.js";
 
 export interface CatalogueOptions {
   key: RowKey;
-  /** The languages the user has: what "fits" is judged against. */
   languages: readonly VoiceLanguage[];
-  /** The models the row can use, best fit first. */
   options: readonly VoiceModel[];
-  /** The model the row uses now. */
   current: string;
   sizeOf(m: VoiceModel): string;
-  /** "on this Mac", "built in", or "" when it would have to be downloaded. */
   stateText(id: string): string;
   onPick(id: string): void;
   onBack(): void;
@@ -40,7 +28,6 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
 
 const names = (languages: readonly VoiceLanguage[]): string => languages.map((l) => LANGUAGE_PACKS[l].name).join(" + ");
 
-/** The groups, top first; a group with no model is left out. */
 export function catalogueSections(o: Pick<CatalogueOptions, "key" | "languages" | "options">): Section[] {
   const { key, languages, options } = o;
   const split = (title: string, fits: (m: VoiceModel) => boolean, restTitle: string): Section[] =>
@@ -52,7 +39,6 @@ export function catalogueSections(o: Pick<CatalogueOptions, "key" | "languages" 
   return split(`Made for ${LANGUAGE_PACKS[key].name}`, (m) => madeFor(m, key), "Speak any language");
 }
 
-/** What a row says under the model's name: why it fits, its size, whether it is here already. */
 function meta(m: VoiceModel, o: CatalogueOptions): string {
   const tuned = (m.tunedFor ?? []).filter((l) => o.languages.includes(l));
   const fit = o.key === "stt" && tunedCount(m, o.languages) > 0 ? `Tuned for ${names(tuned)}` : "";

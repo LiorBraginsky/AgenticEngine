@@ -1,9 +1,3 @@
-/**
- * A direct client of the voice worker (packages/voice-worker/voice_worker.py) for the live suite:
- * the same process, models and JSON-lines protocol the daemon uses, without the daemon. The live
- * suite uses it after the Engine has stopped (never two Parakeets in memory at once) to check that
- * what the Engine said can be understood again: TTS audio → STT → compare with the words.
- */
 import { REPO_ROOT } from "../harness.js";
 import { join } from "node:path";
 
@@ -24,7 +18,6 @@ export class VoiceWorker {
 
   private constructor(private readonly proc: Bun.Subprocess<"pipe", "pipe", "pipe">) {}
 
-  /** `env` is added to the parent's environment (e.g. HF_HUB_OFFLINE=1: never download). */
   static async start(env: Record<string, string> = {}, command?: string[]): Promise<VoiceWorker> {
     const cmd = command ?? ["uv", "run", "--script", SCRIPT];
     const proc = Bun.spawn(cmd, { stdin: "pipe", stdout: "pipe", stderr: "pipe", cwd: REPO_ROOT, env: { ...process.env, ...env } });
@@ -35,7 +28,6 @@ export class VoiceWorker {
     try {
       await Promise.race([w.ready, exited, timeout(300_000, "the voice worker to start")]);
     } catch (err) {
-      // Never leave a multi-GB worker behind.
       proc.kill("SIGKILL");
       await proc.exited;
       throw err;
@@ -46,7 +38,7 @@ export class VoiceWorker {
   private async read(): Promise<void> {
     const dec = new TextDecoder();
     for await (const chunk of this.proc.stdout) {
-      this.buf += dec.decode(chunk, { stream: true }); // a Cyrillic char may straddle two chunks
+      this.buf += dec.decode(chunk, { stream: true });
       let nl: number;
       while ((nl = this.buf.indexOf("\n")) >= 0) {
         const line = this.buf.slice(0, nl);
@@ -81,7 +73,6 @@ export class VoiceWorker {
     });
   }
 
-  /** Loads the models; `degraded` means a voice fell back to macOS say (see `warnings`). */
   async load(stt: string, tts: Record<"uk" | "en" | "ru", string>): Promise<{ degraded: boolean }> {
     const r = await this.request({ op: "load", stt, tts }, 600_000);
     return { degraded: r.degraded === true };
@@ -92,7 +83,6 @@ export class VoiceWorker {
     return { text: String(r.text ?? ""), lang: String(r.lang ?? "") };
   }
 
-  /** Speech for `text` as PCM16 mono 24 kHz. */
   async tts(text: string, lang: "uk" | "en" | "ru"): Promise<Int16Array> {
     const id = String(this.nextId++);
     this.streams.set(id, []);
@@ -103,13 +93,12 @@ export class VoiceWorker {
     if (typeof r.error === "string") throw new Error(`worker tts: ${r.error}`);
     const all = Buffer.concat(this.streams.get(id) ?? []);
     this.streams.delete(id);
-    // A voice that did not load answers done with no audio (the error comes after it).
     if (all.byteLength === 0) throw new Error(`worker tts: no audio for ${lang} (${this.warnings.at(-1) ?? "the voice did not load"})`);
     return new Int16Array(all.buffer.slice(all.byteOffset, all.byteOffset + (all.byteLength & ~1)));
   }
 
   async stop(): Promise<void> {
-    try { this.proc.stdin.end(); } catch { /* already closed */ }
+    try { this.proc.stdin.end(); } catch {}
     let timer: ReturnType<typeof setTimeout> | undefined;
     const gone = await Promise.race([this.proc.exited.then(() => true), new Promise<boolean>((r) => { timer = setTimeout(() => r(false), 10_000); })]);
     clearTimeout(timer);

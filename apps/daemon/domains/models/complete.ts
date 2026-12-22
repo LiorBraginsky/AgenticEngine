@@ -1,7 +1,3 @@
-/**
- * complete() — collect a ModelClient stream into one whole reply (Phase 2 spec S1).
- * Used where the caller needs the full answer at once (today's brain loop, distiller).
- */
 import type { ModelClient, ModelRequest, ModelResult, ModelStopReason, ModelToolCall, ModelUsage } from "./types.js";
 import { ZERO_USAGE } from "./types.js";
 
@@ -9,7 +5,6 @@ export async function complete(
   client: ModelClient,
   req: ModelRequest,
   signal?: AbortSignal,
-  /** Each text delta as it arrives (voice speaks the reply while it streams). */
   onText?: (delta: string) => void,
 ): Promise<ModelResult> {
   let text = "";

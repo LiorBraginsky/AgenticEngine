@@ -1,8 +1,3 @@
-/**
- * Speak-first through the real daemon (spec proactivity-speak-first): a trigger source's offer()
- * → GET /proactive (what the overlay polls) → POST a card event → settings.json changed on disk.
- * Signals are injected (all clear but Focus unknown), so no ioreg runs and nothing is spoken.
- */
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -54,7 +49,6 @@ test("gates: no token 401, wrong Origin 403, wrong Host 403", async () => {
 test("offer → overlay poll → Never for this → settings.json on disk", async () => {
   expect(port).toBeDefined();
   const d = await port!.offer({ trigger: { kind: "reminder", id: "c-7", label: "Call the bank" }, text: "You asked me to remind you to call the bank. It closes at 6." });
-  // Default level is never, and Focus is unknown anyway: a silent card.
   expect(d).toEqual({ delivered: "card", reason: "level" });
 
   const list = (await (await fetch(url("?after=0"), { headers: headers() })).json()) as {
@@ -74,8 +68,6 @@ test("offer → overlay poll → Never for this → settings.json on disk", asyn
   const onDisk = JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8")) as { proactivity: { silenced: unknown[] } };
   expect(onDisk.proactivity.silenced).toEqual([{ key: "reminder:c-7", label: "Call the bank", why: "never" }]);
 
-  // The overlay's whole-settings writers (pill, presence, usage) send what they read earlier: a
-  // stale copy without the "never" must not undo it (the daemon owns silenced and mutedUntil).
   const settingsUrl = `http://127.0.0.1:${PORT}/settings`;
   const stale = { ...onDisk, proactivity: { ...onDisk.proactivity, silenced: [], mutedUntil: null } };
   const put = await fetch(settingsUrl, { method: "PUT", headers: headers(), body: JSON.stringify(stale) });
@@ -106,7 +98,6 @@ test("POST /proactive/offer: a local trigger source goes through the same policy
     body: JSON.stringify({ trigger: { kind: "handoff", id: "r-1", label: "Morning prep" }, text: "Your morning notes are ready." }),
   });
   expect(res.status).toBe(202);
-  // A dropped offer (bad trigger kind) is accepted at the door but never shown.
   await fetch(url("/offer"), { method: "POST", headers: headers(), body: JSON.stringify({ trigger: { kind: "wake", id: "x", label: "" }, text: "hi." }) });
   let items: { text: string; state: string }[] = [];
   for (let i = 0; i < 50 && items.length <= before; i++) {

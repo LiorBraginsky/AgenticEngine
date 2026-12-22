@@ -1,8 +1,3 @@
-/**
- * The bun test preload (test-setup/test-isolation.ts) keeps every test away from the real
- * Keychain and the real home folder. Nothing here runs `security`: each refused spawn throws
- * before any process starts, and the allowed shapes are checked on the guard's decision only.
- */
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { execFileSync, execSync, spawnSync as childSpawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -24,7 +19,6 @@ import { createSecretStore, keychainSetMacOS } from "./secret-store.js";
 
 const REPO_ROOT = join(import.meta.dir, "../../../..");
 const GUARD_ERROR = /\[test-guard\] Refused to spawn security under bun test .*Fix: /;
-/** An account no Keychain holds: even a broken guard would only miss on a read. */
 const PROBE_ACCOUNT = `test-guard-probe-${crypto.randomUUID()}`;
 const PROD_READ = ["/usr/bin/security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", PROBE_ACCOUNT];
 
@@ -35,7 +29,6 @@ describe("the guard refuses to spawn /usr/bin/security", () => {
     expect(() => Bun.spawnSync({ cmd: PROD_READ })).toThrow(GUARD_ERROR);
     expect(() => Bun.spawn(PROD_READ, { stdout: "ignore", stderr: "ignore" })).toThrow(GUARD_ERROR);
     expect(() => execFileSync(PROD_READ[0]!, PROD_READ.slice(1))).toThrow(GUARD_ERROR);
-    // node's spawnSync reports a failed spawn in `error` instead of throwing; nothing started.
     const viaNode = childSpawnSync(PROD_READ[0]!, PROD_READ.slice(1));
     expect(viaNode.pid).toBe(0);
     expect(viaNode.error?.message).toMatch(GUARD_ERROR);
@@ -70,8 +63,6 @@ describe("the guard refuses to spawn /usr/bin/security", () => {
   });
 
   test("the production Keychain functions cannot reach the real Keychain", async () => {
-    // keychainGetMacOS turns any failed spawn into cli_not_found (ENOENT on Linux too); the
-    // message it logs shows the guard refused the spawn, not a missing binary.
     const logged = spyOn(console, "error").mockImplementation(() => undefined);
     try {
       expect(keychainGetMacOS(KEYCHAIN_SERVICE, PROBE_ACCOUNT)).toEqual({ ok: false, reason: "cli_not_found" });
@@ -95,7 +86,6 @@ describe("the guard refuses to spawn /usr/bin/security", () => {
     const file = "/opted-in.test.ts";
     const allowed = (argv: string[]) => securitySpawnRefusal(argv, file) === null;
     expect(() => allowTestKeychainService(KEYCHAIN_SERVICE as string as typeof TEST_KEYCHAIN_SERVICE)).toThrow(/only service "agentic-engine-test"/);
-    // This file opts in, then checks shapes against another file name: the opt-in is per file.
     allowTestKeychainService(TEST_KEYCHAIN_SERVICE);
     expect(allowed(["/usr/bin/security", "find-generic-password", "-s", TEST_KEYCHAIN_SERVICE, "-a", "x", "-w"])).toBe(false);
     expect(securitySpawnRefusal(["/usr/bin/security", "find-generic-password", "-s", TEST_KEYCHAIN_SERVICE, "-a", "x", "-w"])).toBeNull();
@@ -110,7 +100,6 @@ describe("the guard refuses to spawn /usr/bin/security", () => {
     expect(here(["/usr/bin/security", "dump-keychain", "-s", TEST_KEYCHAIN_SERVICE])).toBe(false);
     expect(here(["security", "find-generic-password", "-s", TEST_KEYCHAIN_SERVICE, "-a", "x"])).toBe(false);
     expect(here(["/bin/sh", "-c", `security find-generic-password -s ${TEST_KEYCHAIN_SERVICE} -a x`])).toBe(false);
-    // Even opted in, the production service throws at the spawn.
     expect(() => Bun.spawnSync(PROD_READ)).toThrow(GUARD_ERROR);
   });
 
@@ -120,7 +109,6 @@ describe("the guard refuses to spawn /usr/bin/security", () => {
     expect(childEnvFor(read, { HOME: "/elsewhere" }).HOME).toBe(userInfo().homedir);
     expect(childEnvFor(["grep", "-c", "security", "file"]).HOME).toBe(process.env.HOME);
     expect(childEnvFor([process.execPath, "file.ts"]).HOME).toBe(process.env.HOME);
-    // A security command the guard refuses (the production service) never gets the real HOME.
     expect(childEnvFor(["/usr/bin/security", "find-generic-password", "-s", "agentic-engine", "-a", "x", "-w"]).HOME).toBe(process.env.HOME);
   });
 
@@ -167,7 +155,6 @@ describe("the default secrets store under bun test is the in-memory fake", () =>
   test("outside bun test nothing installs it: production keeps the macOS backend", () => {
     const module = join(import.meta.dir, "cloud-secrets.ts");
     const script = `const m = await import(${JSON.stringify(module)}); process.stdout.write(String(m.testKeychain() === undefined));`;
-    // Every child a test starts preloads the fake; this one runs as production does, without it.
     const r = spawnSyncBunWithoutChildIsolation(script, REPO_ROOT);
     expect(new TextDecoder().decode(r.stderr)).toBe("");
     expect(new TextDecoder().decode(r.stdout)).toBe("true");
@@ -197,7 +184,6 @@ describe("the fake Keychain has one installer", () => {
 
 describe("HOME and AGENTIC_DATA_DIR point at a temporary folder", () => {
   test("in this process, homedir() follows HOME, and an unset data dir still lands there", () => {
-    // Other test files may have set their own AGENTIC_DATA_DIR; HOME is what this checks here.
     const home = process.env.HOME ?? "";
     expect(home.startsWith(join(tmpdir(), "agentic-test-home-"))).toBe(true);
     expect(home).not.toBe(userInfo().homedir);
@@ -252,7 +238,6 @@ describe("every child process a test starts gets the guard, the fake and the tem
     expect(seen.home).toBe(process.env.HOME);
     expect(seen.dataDir).toBe(process.env.AGENTIC_DATA_DIR);
   };
-  /** A test's own env: no BUN_OPTIONS, no HOME, nothing from this process. */
   const ownEnv = () => ({ PATH: process.env.PATH ?? "" });
 
   test("a plain bun child given its own env, and that child's own child", async () => {
@@ -277,8 +262,6 @@ describe("every child process a test starts gets the guard, the fake and the tem
     const dataDir = mkdtempSync(join(tmpdir(), "child-isolation-daemon-"));
     dirs.push(dataDir);
     const proc = Bun.spawn(["bun", join(REPO_ROOT, "apps/daemon/src/index.ts")], {
-      // The process tests' spawn, with an env of the test's own: no BUN_OPTIONS and no HOME, and
-      // nothing other test files left in process.env (they change which keys the daemon reads).
       env: { ...ownEnv(), AGENTIC_DATA_DIR: dataDir, AGENTIC_DAEMON_PORT: "0", EMBEDDING_PROVIDER: "none" },
       stdout: "pipe",
       stderr: "pipe",
@@ -302,8 +285,6 @@ describe("every child process a test starts gets the guard, the fake and the tem
     expect(await proc.exited).toBe(0);
     const log = out + err;
     expect(log).toContain("[daemon] listening on");
-    // Unisolated, the startup key lookup spawns /usr/bin/security (on Linux: "spawn failed:
-    // ENOENT", reason=cli_not_found). Isolated, the fake answers: no spawn, reason=missing.
     expect(log).not.toContain("security spawn");
     expect(log).not.toContain("[test-guard]");
     expect(log).toContain("ANTHROPIC_API_KEY resolution failed reason=missing");

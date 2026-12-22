@@ -1,12 +1,9 @@
-/** Compile-time rules of `send`: each `@ts-expect-error` below must stay an error (tsc fails on an unused one). */
 import { expect, test } from "bun:test";
 import { createDaemonClient, type CallableRouteId } from "./index.js";
 
 const client = createDaemonClient({ fetchFn: () => Promise.resolve(new Response(null, { status: 204 })), token: "t" });
 
-/** Never called: only type-checked. */
 export function typeRules(): void {
-  // Right shapes compile.
   void client.send("settings.view");
   void client.send("memory.thread", { params: { id: "x" } });
   void client.send("settings.save", { body: {} as never }, { headers: { "if-match": '"r"' } });

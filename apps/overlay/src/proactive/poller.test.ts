@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import type { OutboxItem } from "./api.js";
 import { MAX_WAIT_MS, POLL_MS, ProactivePoller } from "./poller.js";
 
-/** Poll with a deadline (no fixed sleeps, CLAUDE.md). */
 async function until(cond: () => boolean, what: string, ms = 2000): Promise<void> {
   const end = Date.now() + ms;
   while (!cond()) {
@@ -54,7 +53,7 @@ test("follows the cursor, sends the token only as a header, re-arms every POLL_M
   expect(t.urls[0]).toBe("http://127.0.0.1:7777/proactive?after=0");
   expect(t.urls[0]).not.toContain("tok");
   expect(t.auths[0]).toBe("Bearer tok");
-  expect(t.shown).toEqual([1]); // one card at a time; 2 waits
+  expect(t.shown).toEqual([1]);
   t.poller.drain();
   expect(t.shown).toEqual([1, 2]);
   await t.poller.tick();
@@ -108,14 +107,14 @@ test("requeue keeps the first arrival time: a card that keeps failing still expi
   t.setNow(MAX_WAIT_MS + 1);
   t.poller.requeue(item(1));
   t.poller.drain();
-  expect(t.shown).toEqual([1, 1]); // too old: dropped, not shown again
+  expect(t.shown).toEqual([1, 1]);
 });
 
 test("requeue ignores an item of an older epoch (the daemon restarted)", async () => {
   const t = setup([{ epoch: "e1", items: [item(1)] }, { epoch: "e2", items: [] }]);
   await t.poller.tick();
   t.setFree(false);
-  await t.poller.tick(); // new epoch
+  await t.poller.tick();
   t.poller.requeue(item(1));
   t.setFree(true);
   t.poller.drain();

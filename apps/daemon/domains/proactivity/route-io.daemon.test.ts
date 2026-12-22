@@ -1,9 +1,3 @@
-/**
- * Producer → consumer for the speak-first routes: the REAL daemon (its own Proactivity service,
- * the real SettingsStore) answers every /proactive route the overlay calls, and each success
- * reply passes the client's check declared in @agentic/contracts ROUTE_IO. Host signals are
- * injected, so nothing is read from the machine and nothing is spoken.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

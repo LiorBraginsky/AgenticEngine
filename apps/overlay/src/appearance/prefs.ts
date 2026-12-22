@@ -1,15 +1,5 @@
-/**
- * Appearance preferences (redesign v1 Appearance): window theme and the voice pill's place and
- * style. Stored by the Engine in settings.json `appearance` (daemon settings/schema.ts); the
- * overlay keeps a local copy so the pill can be placed without a round trip.
- *
- * Shared runtime state (gate 2): the Engine's settings (GET/PUT /settings), the settings window
- * (saves the whole object, then emits EV_APPEARANCE_PREF), and the main window (reads the local
- * copy when the pill appears, writes a dragged position back to the Engine).
- */
 import { PILL_POSITIONS, PILL_STYLES, THEMES, type AppearancePref } from "@agentic/contracts";
 
-// The wire types and allowed values live in @agentic/contracts (the Engine's settings).
 export { PILL_POSITIONS, PILL_STYLES, THEMES } from "@agentic/contracts";
 export type { AppearancePref, PillPosition, PillPref, PillStyle, Theme } from "@agentic/contracts";
 
@@ -18,7 +8,6 @@ export const DEFAULT_APPEARANCE: AppearancePref = {
   pill: { position: "top-right", custom: null, style: "captions" },
 };
 
-/** Emitted by the settings window after a save, payload: AppearancePref. */
 export const EV_APPEARANCE_PREF = "appearance-pref";
 
 const STORAGE_KEY = "engine.appearance";
@@ -31,7 +20,6 @@ function fraction(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1 ? v : null;
 }
 
-/** Lenient: anything unknown or missing takes the default, field by field. Never throws. */
 export function parseAppearance(input: unknown): AppearancePref {
   const o = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
   const p = typeof o["pill"] === "object" && o["pill"] !== null ? (o["pill"] as Record<string, unknown>) : {};
@@ -61,7 +49,6 @@ export function setAppearance(storage: Pick<Storage, "setItem">, pref: Appearanc
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(clean));
   } catch {
-    /* storage full or blocked: the next boot uses the Engine's copy */
   }
   return clean;
 }

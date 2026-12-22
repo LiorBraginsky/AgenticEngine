@@ -11,16 +11,12 @@ function freshStore() {
   return new MemoryStore({ dataDir: dir });
 }
 
-// ─── Named DoD guard: applyFactOp never writes a watermark or a distill event ──
-
 function assertNoDistillSideEffects(store: MemoryStore, threadId: string): void {
   expect(store.readDistillationEvents(threadId)).toEqual([]);
   const state = store.readThreadDistillState(threadId);
   expect(state.distilled_through).toBe(0);
   expect(state.distilled_through_turn).toBe(-1);
 }
-
-// ─── new: inserts (machine, cross-thread, thread:<id> provenance, stable id) ───
 
 test("op:new inserts a machine cross-thread fact with thread provenance and returns a stable id", () => {
   const store = freshStore();
@@ -48,8 +44,6 @@ test("op:new inserts a machine cross-thread fact with thread provenance and retu
   assertNoDistillSideEffects(store, t);
   store.close();
 });
-
-// ─── new: exact-dup → deduped, no insert ───────────────────────────────────────
 
 test("op:new exact-duplicate canonical → deduped, no second row inserted", () => {
   const store = freshStore();
@@ -80,8 +74,6 @@ test("op:new exact-duplicate canonical → deduped, no second row inserted", () 
   assertNoDistillSideEffects(store, t);
   store.close();
 });
-
-// ─── replace: matching expectedTargetText → id stable + replaced_facts recorded ─
 
 test("op:replace with matching expectedTargetText keeps id stable and records replaced text", () => {
   const store = freshStore();
@@ -122,8 +114,6 @@ test("op:replace with matching expectedTargetText keeps id stable and records re
   store.close();
 });
 
-// ─── replace: mismatched expectedTargetText → demoted (competing insert; original untouched) ──
-
 test("op:replace with mismatched expectedTargetText demotes to a competing insert; original untouched", () => {
   const store = freshStore();
   const t = store.createThread();
@@ -162,8 +152,6 @@ test("op:replace with mismatched expectedTargetText demotes to a competing inser
   store.close();
 });
 
-// ─── replace: targeting a human row → demoted (never overwrites human) ─────────
-
 test("op:replace targeting a human-authored fact demotes to a competing insert; human fact unchanged", () => {
   const store = freshStore();
   const t = store.createThread();
@@ -186,7 +174,7 @@ test("op:replace targeting a human-authored fact demotes to a competing insert; 
     topics: [],
     provenance: `thread:${t}`,
     targetId: humanId,
-    expectedTargetText: "Lior's birthday is June 1", // matches current text — only the human guard demotes
+    expectedTargetText: "Lior's birthday is June 1",
   }, "agent");
 
   expect(r.outcome).toBe("demoted-inserted");
@@ -200,10 +188,6 @@ test("op:replace targeting a human-authored fact demotes to a competing insert; 
   assertNoDistillSideEffects(store, t);
   store.close();
 });
-
-// ─── 2c chunk-01 review FIX 6: reason-string drift — the extracted replace must
-// let each caller record ITS OWN reason (distiller: "distill-replace", port:
-// "apply-replace"), restoring the pre-extraction behavior-preserving truth. ────
 
 test("FIX6: op:replace with an explicit reason records THAT reason in replaced_facts", () => {
   const store = freshStore();
@@ -270,8 +254,6 @@ test("FIX6: op:replace with NO explicit reason defaults to 'apply-replace' (the 
   store.close();
 });
 
-// ─── append: within cap → appended + merged canonical searchable ──────────────
-
 test("op:append within cap appends the item and merges canonical so an earlier term still finds the fact", () => {
   const store = freshStore();
   const t = store.createThread();
@@ -312,13 +294,10 @@ test("op:append within cap appends the item and merges canonical so an earlier t
   store.close();
 });
 
-// ─── append: over cap → demote-insert ──────────────────────────────────────────
-
 test("op:append over the append-list cap demotes to a competing insert", () => {
   const store = freshStore();
   const t = store.createThread();
 
-  // Seed a fact already AT the append cap (8 items — see APPEND_LIST_CAP).
   const id = store.insertFact({
     fact: "a; b; c; d; e; f; g; h",
     canonical: "a b c d e f g h",
@@ -344,17 +323,13 @@ test("op:append over the append-list cap demotes to a competing insert", () => {
   expect(r.factId).not.toBe(id);
 
   const facts = store.readDistilledFacts(50);
-  // Original untouched
   expect(facts.some((f) => f.id === id && f.fact === "a; b; c; d; e; f; g; h")).toBe(true);
-  // Competing insert landed
   expect(facts.some((f) => f.fact === "i")).toBe(true);
   expect(facts.length).toBe(2);
 
   assertNoDistillSideEffects(store, t);
   store.close();
 });
-
-// ─── memory-fix-pass D4: REPLACE re-stamps provenance to the replacing thread ──
 
 test("D4: op:replace flips provenance to the replacing thread; replaced_facts keeps old text", () => {
   const store = freshStore();
@@ -372,40 +347,35 @@ test("D4: op:replace flips provenance to the replacing thread; replaced_facts ke
   }, "agent");
 
   expect(r).toEqual({ outcome: "replaced", factId: id });
-  expect(store.readFactById(id)!.provenance).toBe(`thread:${threadB}`); // was thread:A pre-fix (RED)
-  expect(store.readReplacedFacts(id).map((x) => x.replaced_text)).toContain("eyes are green"); // history intact
+  expect(store.readFactById(id)!.provenance).toBe(`thread:${threadB}`);
+  expect(store.readReplacedFacts(id).map((x) => x.replaced_text)).toContain("eyes are green");
   store.close();
 });
 
-// ─── chunk-05 (D1): cross-path dedup — tool canonical (user-language) vs
-//     distiller canonical (English keyword) must still collapse to ONE fact ──
 test("chunk-05 D1: tool-remembered fact + distiller re-derivation (ENGLISH canonical, case-variant display) ⇒ ONE fact, not a sibling", () => {
   const store = freshStore();
   const t = store.createThread();
 
-  // 1. Tool-remember shape: the port has NO LLM, so canonical = normalizeFactText(display) — USER-LANGUAGE.
   const toolFact = "Мій улюблений напій - чай";
   applyFactOp(store, {
     op: "new",
     fact: toolFact,
-    canonical: normalizeFactText(toolFact), // "мій улюблений напій - чай"
+    canonical: normalizeFactText(toolFact),
     topics: [],
     provenance: `thread:${t}`,
   }, "agent");
   expect(store.readDistilledFacts(50).length).toBe(1);
 
-  // 2. Distiller re-derivation at dismiss: the smart distiller emits a LOWERCASED ENGLISH
-  //    canonical (smart-distiller-provider.ts:117) with a case-variant user-language display.
   const r = applyFactOp(store, {
     op: "new",
-    fact: "мій улюблений напій - чай",           // case-variant display (lowercase м)
-    canonical: "user's favorite drink is tea",   // ENGLISH keyword — the real distiller shape
+    fact: "мій улюблений напій - чай",
+    canonical: "user's favorite drink is tea",
     topics: [],
     provenance: `thread:${t}`,
   }, "distiller-v2");
 
-  expect(r.outcome).toBe("deduped");                    // PRE-FIX: "inserted" (the D1 bug)
-  expect(store.readDistilledFacts(50).length).toBe(1);  // PRE-FIX: 2 (the case-dup)
+  expect(r.outcome).toBe("deduped");
+  expect(store.readDistilledFacts(50).length).toBe(1);
 
   store.close();
 });

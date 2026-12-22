@@ -5,7 +5,6 @@ import { REMEMBERED_LABEL } from "../memory-provider.js";
 import { normalizeFactText } from "../normalize-fact-text.js";
 import { memDebug, previewStr } from "../debug-log.js";
 
-/** Bounded slice retrieved from distilled_facts to inject at new-thread start. */
 const RETRIEVE_SLICE_N = 20;
 
 /**
@@ -37,14 +36,13 @@ export class DumbTailProvider implements MemoryProvider {
    */
   async distill(store: MemoryStore, threadId: string): Promise<DistillDelta> {
     const state = store.readThreadDistillState(threadId);
-    const sinceTurn = state.distilled_through_turn; // -1 = never distilled yet
+    const sinceTurn = state.distilled_through_turn;
 
     const allTail = store.readNewTailSince(threadId, sinceTurn);
 
     const ops = allTail
       .filter((m) => m.content !== REDACTION_MARKER)
       .filter((m) => !store.isMessageQuarantined(m.id))
-      // MF-05 T1.2: projection-tombstone — skip facts whose provenance is tombstoned
       .filter((m) => !store.isFactTombstoned(m.id))
       .map((m) => ({
         op: "new" as const,
@@ -56,8 +54,6 @@ export class DumbTailProvider implements MemoryProvider {
     const distilledThroughMarker = store.readThreadMarker(threadId);
     const distilledThroughTurn = store.maxTurnIndex(threadId);
 
-    // ── D1 distill INPUT log (env-gated, zero-cost when OFF) ─────────────────
-    // DumbTail has no candidate fetch; log tail only (candidates: []).
     memDebug("distill", {
       threadId,
       sinceTurn,
@@ -83,18 +79,9 @@ export class DumbTailProvider implements MemoryProvider {
     });
   }
 
-  /**
-   * Compose the bounded distilled slice for injection at a new thread's start.
-   * Reads distilled_facts (the projection). Defense-in-depth: excludes any fact
-   * whose provenance points at a now-tombstoned message (F1 backstop).
-   */
   async retrieve(store: MemoryStore, forThreadId: string): Promise<RetrievedSlice> {
-    // One conversation: every live fact is eligible; forThreadId only tags the debug log.
     const rows = store.readInjectableFacts(RETRIEVE_SLICE_N);
-    // MF-05 T1.2: isFactTombstoned is a strict superset of isMessageTombstoned —
-    // covers both message-UUID provenances (DumbTail) and thread-level provenances.
     const live = rows.filter((f) => !store.isFactTombstoned(f.provenance));
-    // ── D1 retrieve log (env-gated, zero-cost when OFF) ──────────────────────
     memDebug("retrieve", {
       forThreadId,
       injected: live.map((f, i) => ({

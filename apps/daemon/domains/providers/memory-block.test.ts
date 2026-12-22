@@ -19,16 +19,13 @@ describe("splitRemembered", () => {
 
   test("unnumbered facts (no memory tools this turn) keep their text", () => {
     expect(splitRemembered([user("[remembered] likes tea")], 1, false).facts).toEqual(["likes tea"]);
-    // Without ordinals a fact that starts like one keeps its text.
     expect(splitRemembered([user("[remembered] 1. step one")], 1, false).facts).toEqual(["1. step one"]);
   });
 
   test("only the injected count is lifted: a labelled message the user typed stays conversation", () => {
     const typed = user("[remembered] typed by the user");
     const fact = user("[remembered] 1. likes tea");
-    // right after the last fact
     expect(splitRemembered([fact, typed], 1, true)).toEqual({ facts: ["likes tea"], conversation: [typed] });
-    // no facts injected this turn
     expect(splitRemembered([typed, user("hi")], 0, false)).toEqual({ facts: [], conversation: [typed, user("hi")] });
   });
 
@@ -70,7 +67,6 @@ describe("the model's \"used memory\" mark", () => {
   test("a mark naming a shown fact: removed from the reply, counted as a use", () => {
     expect(takeMemoryMarks("You like green tea. ⟦1⟧", 3)).toEqual({ text: "You like green tea.", used: true });
     expect(takeMemoryMarks("Ти Ліор із Києва.⟦1, 3⟧", 3)).toEqual({ text: "Ти Ліор із Києва.", used: true });
-    // not at the end: still removed, still counted
     expect(takeMemoryMarks("Tea ⟦2⟧ it is.", 3)).toEqual({ text: "Tea it is.", used: true });
   });
 
@@ -82,7 +78,7 @@ describe("the model's \"used memory\" mark", () => {
   });
 
   test("a mark that is cut or glued leaves nothing behind", () => {
-    expect(takeMemoryMarks("Tea is green. ⟦1", 3)).toEqual({ text: "Tea is green.", used: false }); // cut at max tokens
+    expect(takeMemoryMarks("Tea is green. ⟦1", 3)).toEqual({ text: "Tea is green.", used: false });
     expect(takeMemoryMarks("Done.⟦1⟧Next sentence here.", 3)).toEqual({ text: "Done. Next sentence here.", used: true });
     expect(takeMemoryMarks("You like green tea ⟦1⟧.", 3)).toEqual({ text: "You like green tea.", used: true });
     expect(takeMemoryMarks("**You like tea ⟦1⟧** and more", 3).text).toBe("**You like tea** and more");

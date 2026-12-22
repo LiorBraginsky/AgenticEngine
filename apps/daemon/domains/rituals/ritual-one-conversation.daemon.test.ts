@@ -1,9 +1,3 @@
-/**
- * A ritual is a labelled block inside the one conversation: the REAL daemon (socket + HTTP), only
- * the model scripted and the rituals clock injected. Start takes no thread id: the daemon binds
- * the run to the current conversation (made when there is none), so the ritual's turns continue
- * that thread with its earlier messages, and the guide reaches only turns inside the run's window.
- */
 import { afterEach, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -32,7 +26,6 @@ function echoBrain(): { client: ModelClient; requests: ModelRequest[] } {
   return { client, requests };
 }
 
-/** One turn with NO thread id, as the overlay sends every turn now. */
 function turn(port: number, token: string, text: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}`, { headers: { Origin: ORIGIN }, protocols: [token] });
@@ -66,9 +59,7 @@ interface Harness {
   setNow(t: number): void;
   api<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<{ status: number; body: T }>;
   turn(text: string): Promise<void>;
-  /** Wait until the conversation holds `n` messages (a turn's words are stored after its end). */
   messages(n: number): Promise<void>;
-  /** Stop the daemon, run `between` on its stopped data dir, start it again. */
   restart(between?: () => void): Promise<void>;
 }
 
@@ -77,7 +68,6 @@ afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c();
 });
 
-/** A data dir seeded with one ritual and one due run, and a daemon on it. */
 async function boot(): Promise<Harness & { runId: string }> {
   const dataDir = mkdtempSync(join(tmpdir(), "ritual-one-conv-"));
   const prev = { AGENTIC_DATA_DIR: process.env.AGENTIC_DATA_DIR, EMBEDDING_PROVIDER: process.env.EMBEDDING_PROVIDER, AGENTIC_MEMORY_IDLE_MS: process.env.AGENTIC_MEMORY_IDLE_MS };
@@ -154,7 +144,6 @@ test("a ritual started with no thread id runs inside the one conversation, with 
   const started = await h.api<{ opening: string }>("POST", `/rituals/runs/${h.runId}/start`, {});
   expect(started.status).toBe(200);
   expect(started.body.opening).toBe("▶ Morning check-in");
-  // Bound by the daemon to the current conversation; the view labels the start, no thread id.
   const view = (await h.api<View>("GET", "/rituals")).body;
   expect(view.active?.threadId).toBe(thread);
   expect(view.started).toEqual([{ id: h.runId, ritualName: "Morning check-in", startedAt: T0 + 60_000 }]);
@@ -165,16 +154,13 @@ test("a ritual started with no thread id runs inside the one conversation, with 
   await h.turn("one more inside the ritual");
   await h.messages(8);
 
-  // All eight messages are in ONE thread.
   const after = (await h.api<Threads>("GET", "/memory/threads")).body.threads;
   expect(after.map((t) => t.thread_id)).toEqual([thread]);
 
   const reqs = h.brain.requests;
   expect(reqs).toHaveLength(4);
-  // Before the Start: no guide.
   expect(reqs[0]!.system).not.toContain(GUIDE);
   expect(reqs[1]!.system).not.toContain(GUIDE);
-  // The ritual's turns: the guide, and the pre-ritual words as prior context.
   for (const r of [reqs[2]!, reqs[3]!]) {
     expect(r.system).toContain(GUIDE);
     expect(textOf(r)).toContain("first ordinary words");
@@ -182,7 +168,6 @@ test("a ritual started with no thread id runs inside the one conversation, with 
   }
   expect(textOf(reqs[3]!)).toContain("▶ Morning check-in");
 
-  // After the run's window an ordinary turn gets no guide (same thread still).
   h.setNow(T0 + 60_000 + RUN_ACTIVE_MS + 1);
   await h.turn("later that day");
   expect(h.brain.requests[4]!.system).not.toContain(GUIDE);
@@ -192,13 +177,11 @@ test("a ritual started with no thread id runs inside the one conversation, with 
 test("Start with no conversation yet makes the thread; a restart inside the window keeps the run active", async () => {
   const h = await boot();
   expect((await h.api<Threads>("GET", "/memory/threads")).body.threads).toHaveLength(0);
-  // An older overlay's body (a thread id) is accepted and ignored.
   const started = await h.api<{ opening: string }>("POST", `/rituals/runs/${h.runId}/start`, { threadId: crypto.randomUUID() });
   expect(started.status).toBe(200);
   const made = (await h.api<Threads>("GET", "/memory/threads")).body.threads;
   expect(made).toHaveLength(1);
   expect((await h.api<View>("GET", "/rituals")).body.active?.threadId).toBe(made[0]!.thread_id);
-  // A retried Start (lost reply) answers again and makes no second thread.
   expect((await h.api("POST", `/rituals/runs/${h.runId}/start`, {})).status).toBe(200);
 
   await h.turn(started.body.opening);
@@ -216,7 +199,6 @@ test("Start with no conversation yet makes the thread; a restart inside the wind
 test("a run that cannot start makes no thread", async () => {
   const h = await boot();
   expect((await h.api("POST", `/rituals/runs/${h.runId}/skip`, {})).status).toBe(200);
-  // A skipped run may still start; a done one may not.
   const seed = new SqliteRitualStore({ dataDir: h.dataDir });
   seed.setRunStatus(h.runId, "done");
   seed.close();
@@ -230,11 +212,9 @@ test("a Start on a started run is a retry only inside the window on the current 
   expect((await h.api("POST", `/rituals/runs/${h.runId}/start`, {})).status).toBe(200);
   const made = (await h.api<Threads>("GET", "/memory/threads")).body.threads;
   expect(made).toHaveLength(1);
-  // Inside the window on the same conversation: a retry, no second thread.
   h.setNow(T0 + RUN_ACTIVE_MS);
   expect((await h.api("POST", `/rituals/runs/${h.runId}/start`, {})).status).toBe(200);
   expect((await h.api<Threads>("GET", "/memory/threads")).body.threads).toHaveLength(1);
-  // After the window: the run is no longer in progress, so a Start is refused as for a done run.
   h.setNow(T0 + RUN_ACTIVE_MS + 1);
   expect((await h.api<{ error: string }>("POST", `/rituals/runs/${h.runId}/start`, {})).status).toBe(409);
   expect((await h.api<Threads>("GET", "/memory/threads")).body.threads).toHaveLength(1);
@@ -245,7 +225,6 @@ test("a Start on a started run whose thread is no longer the current conversatio
   expect((await h.api("POST", `/rituals/runs/${h.runId}/start`, {})).status).toBe(200);
   const made = (await h.api<Threads>("GET", "/memory/threads")).body.threads;
   expect(made).toHaveLength(1);
-  // The run's thread becomes a forgotten thread, as an earlier version left one on disk.
   await h.restart(() => {
     const memory = new MemoryStore({ dataDir: h.dataDir });
     memory.rawDb().query("UPDATE threads SET status = 'forgotten' WHERE thread_id = ?").run(made[0]!.thread_id);

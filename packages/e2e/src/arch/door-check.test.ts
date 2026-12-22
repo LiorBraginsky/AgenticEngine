@@ -1,4 +1,3 @@
-/** The door checks, on fixtures. */
 import { describe, expect, test } from "bun:test";
 import { doorMismatches, doorSelfImports, exportNames } from "./door-check.js";
 

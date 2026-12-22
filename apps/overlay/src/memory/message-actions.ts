@@ -1,26 +1,13 @@
-/**
- * message-actions — the quiet "Forget" and "Forget this whole day" controls on a History row, and
- * their confirmation in place (a question, a note on facts, Cancel, the action). No dialogs, no
- * fetch here: the controller owns the state and the calls. textContent and createElement only.
- *
- * The two controls are one tab stop (the arrow keys move between them). The question opens on a
- * line of its own below them, so the second click of a double click lands on nothing; its focus
- * starts on Cancel, and the action ignores a multi-click and any press in the first
- * CONFIRM_ARM_MS after the question showed (a repeated Enter, key auto-repeat).
- */
 import type { FeedMessage } from "../conversation/feed.js";
 import { formatWhen } from "../conversation/feed-view.js";
 
 export type ForgetKind = "message" | "day";
 
-/** How long the confirm action ignores presses after the question showed. */
 export const CONFIRM_ARM_MS = 400;
 
-/** The confirmation open on a row; `busy` once the user confirmed and the call is out. */
 export interface Confirming {
   kind: ForgetKind;
   busy: boolean;
-  /** When the question showed (the controller's clock). */
   askedAt: number;
 }
 
@@ -28,9 +15,7 @@ export interface MessageActionsOpts {
   message: FeedMessage;
   confirming?: Confirming;
   now: number;
-  /** The clock at the moment of a press (the guard against a repeated press). */
   clock: () => number;
-  /** The feed's locale option (BCP 47); the user's own when left out. */
   locale?: string | readonly string[];
   onAsk(kind: ForgetKind): void;
   onCancel(): void;
@@ -46,7 +31,6 @@ export function localDayBounds(at: number): { from: number; to: number } {
   };
 }
 
-/** "today", "yesterday", else "on 12 Dec" (with the year when not this year), in the feed's locale. */
 export function whenSaid(at: number, now: number, locale?: string | readonly string[]): string {
   const day = localDayBounds(at).from;
   const today = localDayBounds(now).from;
@@ -82,7 +66,6 @@ export function buildMessageActions(o: MessageActionsOpts): HTMLElement {
     const day = button("msg-forget-day", "Forget this whole day", () => o.onAsk("day"));
     one.setAttribute("aria-label", `Forget message from ${formatWhen(o.message.at, o.now, o.locale)}`);
     day.setAttribute("aria-label", `Forget everything said ${whenSaid(o.message.at, o.now, o.locale)}`);
-    // One tab stop per row: Tab reaches Forget, the arrow keys move between the two.
     day.tabIndex = -1;
     box.addEventListener("keydown", (e) => {
       if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -105,13 +88,11 @@ export function buildMessageActions(o: MessageActionsOpts): HTMLElement {
   box.setAttribute("aria-label", question.textContent ?? "");
   const cancel = button("msg-cancel", "Cancel", () => o.onCancel());
   const confirm = button("msg-confirm", c.busy ? "Forgetting…" : c.kind === "message" ? "Forget" : "Forget day", (e) => {
-    // A double click's second press, or Enter repeated right after asking, is not a decision.
     if (e.detail > 1 || o.clock() - c.askedAt < CONFIRM_ARM_MS) return;
     o.onConfirm(c.kind);
   });
   confirm.disabled = c.busy;
   cancel.disabled = c.busy;
-  // Esc closes the question, not the window (the controller listens on the document).
   box.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || c.busy) return;
     e.stopPropagation();

@@ -17,7 +17,6 @@ function tempDir(): string {
 }
 const modeOf = (p: string): number => statSync(p).mode & 0o777;
 
-/** A line echo server: each complete "\n" line comes back upper-cased; framing is the test's own. */
 function echoServer(path: string): UnixListener {
   const l = listenUnix<{ buf: string }>(
     path,
@@ -40,7 +39,6 @@ function echoServer(path: string): UnixListener {
   return l;
 }
 
-/** Sends `parts` as separate writes, each after the previous one was answered or flushed, and collects `want` reply lines. */
 async function exchange(path: string, parts: (string | Uint8Array)[], want: number): Promise<string[]> {
   let got = "";
   const { promise, resolve, reject } = Promise.withResolvers<string[]>();
@@ -57,7 +55,6 @@ async function exchange(path: string, parts: (string | Uint8Array)[], want: numb
   for (const p of parts) {
     sock.write(p);
     sock.flush();
-    // Yield to the event loop so each part leaves as its own write.
     await new Promise((r) => setImmediate(r));
   }
   try {

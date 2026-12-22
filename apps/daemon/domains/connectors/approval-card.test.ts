@@ -1,10 +1,3 @@
-/**
- * The approval card's own script (ADR-0022 §5), run for real in a happy-dom window with script
- * evaluation on: the MCP Apps handshake, rendering the untrusted names/args as TEXT, the
- * Allow / Deny buttons' tools/call, single use, and messages from other windows ignored.
- * The overlay half (mountApp + buildAppSrcdoc) is apps/overlay/src/apps/approval-card-mount.test.ts.
- * Real WKWebView sandbox/CSP enforcement still needs a live demo.
- */
 import { afterEach, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { APPROVAL_CARD_HTML, approvalCardApp } from "./approval-card.js";
@@ -25,9 +18,7 @@ async function waitFor(cond: () => boolean, ms = 2000): Promise<void> {
   }
 }
 
-/** Loads the card with a fake parent that records what the card posts. */
 function loadCard() {
-  // Script evaluation runs only the card's own constant script (APPROVAL_CARD_HTML), never third-party code.
   const win = new Window({ settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true } });
   opened.push(win);
   const posted: Rpc[] = [];
@@ -126,13 +117,9 @@ test("the tool name becomes a readable question; the exact name stays under Acti
   expect(c.$("tool").textContent).toBe("delete_file");
 });
 
-// The WGT-04 bug: the card's text took the OS colour scheme while the frame behind it did not,
-// so title and action vanished. The card now paints its own colours on a transparent page and
-// takes the host's theme (the frame gets the same colour scheme, app-host.ts).
 test("the card takes the host theme from ui/initialize; nothing else can set it", async () => {
   const c = loadCard();
   const root = c.win.document.documentElement;
-  // Before the host answers: macOS appearance (happy-dom reports light).
   expect(root.getAttribute("data-theme")).toBe("light");
   await initialized(c, { theme: "dark" });
   expect(root.getAttribute("data-theme")).toBe("dark");
@@ -145,7 +132,6 @@ test("the card paints its own text colour for both themes on a transparent page"
   const css = APPROVAL_CARD_HTML.slice(APPROVAL_CARD_HTML.indexOf("<style>"), APPROVAL_CARD_HTML.indexOf("</style>"));
   expect(css).toMatch(/html, body \{ background: transparent; \}/);
   expect(css).toMatch(/body \{[^}]*color: var\(--text\)/);
-  // Both theme blocks set the text colour, so no theme falls back to the UA default.
   expect(css.match(/--text: #/g)?.length).toBe(2);
   expect(css).toContain(':root[data-theme="dark"]');
 });

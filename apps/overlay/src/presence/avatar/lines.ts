@@ -1,8 +1,3 @@
-/**
- * The weave: wavy lines that run diagonally both ways around the globe and cross.
- *
- * They lie on the surface and ripple along it. Where dots or dashes take over, the lines fade out.
- */
 import { BODY, type Layer, pieceLayer, Strips } from "./body.js";
 import { COMMON } from "./glsl.js";
 import type { Uniforms } from "./kit.js";

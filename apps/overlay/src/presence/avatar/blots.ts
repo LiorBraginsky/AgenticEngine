@@ -1,9 +1,3 @@
-/**
- * The blots: patches that wander over the globe, where the lines give way to dots or to dashes.
- *
- * Every piece is a short round-ended stroke with its own slot on the sphere. A dot has no length,
- * a dash follows the stream. Outside the blots a piece has no size and costs no pixels.
- */
 import { BODY, type Layer, pieceLayer, random, Strips } from "./body.js";
 import { COMMON } from "./glsl.js";
 import type { Uniforms } from "./kit.js";
@@ -73,7 +67,6 @@ void main(){
   gl_FragColor = emit(vCol, a);
 }`;
 
-/** Strokes laid head to tail along latitude lines, as dense at the poles as at the equator. */
 function geometry(count: number): BufferGeometry {
   const lines = Math.round(Math.min(44, 13 + ((count - 160) / 8.5) * 0.075));
   const strips = new Strips();

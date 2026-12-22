@@ -1,11 +1,6 @@
-/**
- * About (audit A-22): which version is installed. Updates, logs and "reset settings" come with
- * WP3; the shell only gives them a home.
- */
 import { group, row } from "../ui/ds.js";
 
 export interface AboutDeps {
-  /** The app's version (Tauri getVersion); rejected or absent → "unknown". */
   version: () => Promise<string>;
 }
 

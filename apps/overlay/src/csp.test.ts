@@ -21,7 +21,7 @@ describe("each overlay page's Content-Security-Policy", () => {
     const d = directives(pageCsp("widget.html", false));
     expect(d["script-src"]).toEqual(["'self'", "'unsafe-inline'", "blob:", "https:"]);
     expect(d["connect-src"]).toEqual(["'self'", "ipc:", "http://ipc.localhost", "http://127.0.0.1:*", "ws://127.0.0.1:*", "https:"]);
-    expect(d["default-src"]).toBeUndefined(); // an app's srcdoc frame must not be blocked
+    expect(d["default-src"]).toBeUndefined();
     expect(d["object-src"]).toEqual(["'none'"]);
     expect(d["form-action"]).toEqual(["'none'"]);
   });

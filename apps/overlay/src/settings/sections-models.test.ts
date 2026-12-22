@@ -1,4 +1,3 @@
-/** Settings → Advanced → Custom model servers: the per-server tools switch. */
 import { expect, test } from "bun:test";
 import { sampleView } from "./fixtures.test-util.js";
 import { TOOLS_WARNING } from "./provider-setup.js";

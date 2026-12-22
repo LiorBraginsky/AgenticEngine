@@ -1,8 +1,3 @@
-/**
- * Google (Gemini) adapter (Phase 2 S2d): the REAL AI SDK + @ai-sdk/google stack against a
- * fake Gemini endpoint. Same scripted cases as the other adapters: text, tool round, forced
- * final, thought signatures, errors, timeout, keys, cost.
- */
 import { test, expect, describe, spyOn, beforeEach } from "bun:test";
 import { GEMINI_THINKING_HEADROOM_TOKENS, createGoogleModelClient, type GoogleClientOptions } from "./google.js";
 import { complete } from "../complete.js";
@@ -40,7 +35,6 @@ describe("request on the wire", () => {
     expect(r.headers.get("x-goog-api-key")).toBe("AIza-test-key");
     expect(r.body["systemInstruction"]).toEqual({ parts: [{ text: "SYSTEM PROMPT" }] });
     const gen = r.body["generationConfig"] as Record<string, unknown>;
-    // Gemini counts thinking against maxOutputTokens: the reply keeps its full budget on top.
     expect(gen["maxOutputTokens"]).toBe(512 + GEMINI_THINKING_HEADROOM_TOKENS);
     expect(gen["thinkingConfig"]).toEqual({ thinkingLevel: "low" });
     const tools = r.body["tools"] as Array<{ functionDeclarations: Array<{ name: string }> }>;

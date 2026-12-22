@@ -29,7 +29,7 @@ test("trigger is a CLOSED enum (D1)", () => {
 
 test("session_start with UNKNOWN trigger ⇒ invalid (known type, bad body), no throw", () => {
   const r = parseEnvelope({ type: "session_start", trigger: "webhook" });
-  expect(r.kind).toBe("invalid"); // known type, closed-enum violation — daemon must not crash
+  expect(r.kind).toBe("invalid");
 });
 
 test("unknown message type ⇒ graceful 'unknown', no throw", () => {
@@ -58,11 +58,8 @@ test("tool_call envelope with valid payload parses", () => {
 });
 
 test("Envelope union has exactly 6 known message types", () => {
-  // discriminatedUnion options length is the structural witness of the count.
   expect(Envelope.options.length).toBe(6);
 });
-
-// ── Task 3: show_text envelope round-trip + RC-1 guard ────────────────────────
 
 test("tool_call envelope with show_text payload parses (display-only primitive)", () => {
   const r = parseEnvelope({
@@ -75,7 +72,6 @@ test("tool_call envelope with show_text payload parses (display-only primitive)"
 });
 
 test("Envelope union STILL has exactly 6 known message types (show_text is a TOOL, not an envelope variant)", () => {
-  // RC-1: show_text is additive to the TOOL union, never the envelope union.
   expect(Envelope.options.length).toBe(6);
 });
 

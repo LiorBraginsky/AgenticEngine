@@ -1,9 +1,3 @@
-/**
- * A spoken user message is marked as spoken, a typed one as typed, end to end: a REAL daemon whose
- * brain runs on a scripted model, a real `/voice` socket with the Python worker in --fake mode, and
- * the overlay's side played by this test (user_turn → turn_link + session_start). The feed's user
- * messages carry `input`. Every wait is event-driven with a deadline.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,7 +12,6 @@ const ORIGIN = "tauri://localhost";
 const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");
 const ENV_KEYS = ["AGENTIC_DATA_DIR", "LLM_PROVIDER", "EMBEDDING_PROVIDER", "AGENTIC_VOICE", "AGENTIC_VOICE_PREWARM", "AGENTIC_VOICE_WORKER_CMD", "AGENTIC_VOICE_IDLE_MS", "AGENTIC_CLAUDE_BIN"];
 
-/** The brain's reply waits on this gate; `streams` counts the replies that started. */
 let gate: Promise<void> = Promise.resolve();
 let streams = 0;
 const brainModel: ModelClient = {
@@ -96,15 +89,12 @@ test("a spoken turn's user message is stored as spoken, a typed one as typed", a
   const session = await open("/");
   const ends = (): number => session.frames.filter((f) => (JSON.parse(f) as { type: string }).type === "session_end").length;
 
-  // Typed while voice is on: no spoken turn is linked to it.
   session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "typed words", client_session_id: "typed" }));
   await until(() => (ends() === 1 ? true : undefined), "typed turn");
 
-  // Spoken, played as the overlay does it.
   for (let i = 0; i < 10; i++) voice.ws.send(new Int16Array(1600).fill(5000));
   for (let i = 0; i < 5; i++) voice.ws.send(new Int16Array(1600).fill(0));
   const turn = await until(() => messages().find((m): m is Extract<ServerMessage, { type: "user_turn" }> => m.type === "user_turn"), "user_turn");
-  // As the overlay does: the brain session starts, then its turn_link follows (the brain waits for it).
   session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: turn.text, client_session_id: "spoken" }));
   voice.ws.send(JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: "spoken" }));
   await until(() => (ends() === 2 ? true : undefined), "spoken turn");
@@ -132,7 +122,6 @@ test("a spoken turn stays spoken when its voice socket closes before the reply e
   const started = streams;
   session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: turn.text, client_session_id: "spoken-then-closed" }));
   voice.ws.send(JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: "spoken-then-closed" }));
-  // The brain acts only once its link arrived; it now waits on the gate, mid-reply.
   await until(() => (streams > started ? true : undefined), "the reply started");
   voice.ws.close();
   await until(() => ([...liveVoiceHubs].every((h) => h.stats().sessions === 0) ? true : undefined), "voice session closed");

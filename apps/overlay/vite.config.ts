@@ -17,9 +17,6 @@ function contentSecurityPolicy(): Plugin {
   };
 }
 
-// Port 1420 is LOAD-BEARING: a dev daemon (AGENTIC_ENV=dev) allows "http://localhost:1420"
-// as the dev origin (ADR-0003 Amendment 2026-05-30). If this port drifts to the
-// Vite default 5173, the WebSocket upgrade is rejected with 403.
 export default defineConfig({
   plugins: [contentSecurityPolicy()],
   server: {
@@ -27,9 +24,7 @@ export default defineConfig({
     strictPort: true,
   },
   build: {
-    // main.ts uses top-level await (read_auth_token). Vite 5's default target
-    // (safari14) rejects it and `vite build` / `tauri build` fail. The overlay only
-    // ever runs in macOS WKWebView (Tauri), which supports TLA from Safari 15.
+    // https://vite.dev/config/build-options.html#build-target
     target: ["es2022", "safari15"],
     rollupOptions: {
       input: {

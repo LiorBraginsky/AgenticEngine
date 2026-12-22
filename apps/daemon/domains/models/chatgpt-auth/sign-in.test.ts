@@ -1,8 +1,3 @@
-/**
- * ChatGPT sign-in against a fake authorize/token/JWKS (spec S2c spike 3): dynamic registration,
- * reauth with the issued client id, ID-token checks, the plan scope gate, and the one-shot
- * loopback listener.
- */
 import { test, expect, describe, afterEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -49,9 +44,7 @@ afterEach(() => {
 });
 
 interface Script {
-  /** Build the browser's answer from the authorize URL it was opened with. */
   callback: (authorize: URL) => Record<string, string>;
-  /** Token endpoint answer, from the form it received. */
   token: (form: URLSearchParams, authorize: URL) => Promise<{ status: number; body: unknown }>;
 }
 
@@ -245,7 +238,6 @@ describe("loopback listener", () => {
       const ok = await fetch(`${l.redirectUri}?code=c&state=s`);
       expect(ok.status).toBe(200);
       expect((await l.next)!.get("code")).toBe("c");
-      // A second callback is never served: refused while closing, or the port is gone.
       const second = await fetch(`${l.redirectUri}?code=c2&state=s`).then(
         (r) => r.status,
         () => "closed",

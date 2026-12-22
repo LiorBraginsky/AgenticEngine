@@ -1,6 +1,3 @@
-/**
- * Connectors panel — DOM tests (happy-dom) against a scripted fake daemon (fetchFn).
- */
 import { test, expect, afterEach } from "bun:test";
 import { ERROR_HINTS, describeChecked, mountConnectorsPanel, parseArgLines, summarize, type ConnectorsPanel } from "./panel.js";
 import type { CatalogEntryView, ConnectorView, ImportCandidate } from "./connectors-api.js";
@@ -24,7 +21,6 @@ const files: ConnectorView = {
   transport: { type: "stdio", command: "npx", args: ["-y", "server-fs"] }, tools: [],
 };
 
-/** A fake daemon: GET /connectors returns `state.connectors`; other routes via `routes`. */
 function fakeDaemon(routes: Record<string, (r: Req) => Response> = {}) {
   const state = { connectors: [weather, files] as ConnectorView[] };
   const reqs: Req[] = [];
@@ -148,7 +144,6 @@ test("a failed PATCH reports the daemon's message", async () => {
   change(box);
   await waitFor(() => status(el) === "unknown tool");
   expect(q<HTMLElement>(el, ".cx-status").dataset.kind).toBe("error");
-  // The row is re-rendered as it was: the toggle shows the daemon's (unchanged) state again.
   await waitFor(() => q<HTMLInputElement>(el, '.cx-connector[data-id="weather"] .cx-enable').checked);
   expect(q<HTMLInputElement>(el, '.cx-connector[data-id="weather"] .cx-enable').disabled).toBe(false);
 });
@@ -253,8 +248,6 @@ test("parseArgLines trims and drops blank lines", () => {
   expect(parseArgLines(" a \r\n\nb c\n")).toEqual(["a", "b c"]);
 });
 
-// ── Catalog ───────────────────────────────────────────────────────────────
-
 const catGithub: CatalogEntryView = {
   id: "github", name: "GitHub", description: "Repos and issues.", category: "developer",
   transport: { type: "http", url: "https://api.githubcopilot.com/mcp/" }, params: [], auth: { type: "oauth" },
@@ -278,7 +271,6 @@ const catTime: CatalogEntryView = {
   docs_url: "javascript:alert(1)", added_id: null,
 };
 
-/** A fake daemon that also serves the catalog; `added` marks entries as added (by connector id). */
 function catalogDaemon(routes: Record<string, (r: Req) => Response> = {}) {
   const added: Record<string, string> = {};
   const d = fakeDaemon({
@@ -307,7 +299,6 @@ test("catalog: not fetched until opened; then cards with name, description, auth
   expect(q(card(el, "brave-search"), ".cx-catalog-auth").textContent).toBe("API key");
   expect(q(card(el, "time"), ".cx-catalog-desc").textContent).toBe("<b>Clock</b> tools.");
   expect(card(el, "time").querySelector("b")).toBeNull();
-  // A docs link that is not https gets no button at all.
   expect(card(el, "time").querySelector(".cx-catalog-docs")).toBeNull();
   expect(card(el, "github").querySelector(".cx-catalog-docs")).not.toBeNull();
 });
@@ -374,7 +365,6 @@ test("catalog: an API-key entry asks for the key (password field); the daemon's 
   reply = json(201, { connector: { ...files, id: "brave-search", name: "Brave Search" } });
   submit(q<HTMLFormElement>(c, ".cx-catalog-form"));
   await waitFor(() => status(el) === "Added Brave Search.");
-  // The key never shows up as text anywhere in the panel.
   expect(el.textContent).not.toContain("sk-ant-test-brave");
 });
 
@@ -387,15 +377,13 @@ test("catalog: an engine without the catalog route says so", async () => {
   expect(q(el, ".cx-catalog-list .cx-empty").textContent).toBe("The catalog is not available from this engine.");
 });
 
-// ── Health: why it fails, when it was checked, Check again ──────────────
-
 test("describeChecked and summarize", () => {
   const t = 1_800_000_000_000;
   expect(describeChecked(t, t + 20_000)).toBe("checked just now");
   expect(describeChecked(t, t + 5 * 60_000)).toBe("checked 5 min ago");
   expect(describeChecked(t, t + 3 * 3_600_000)).toBe("checked 3 h ago");
   expect(describeChecked(t, t + 4 * 86_400_000)).toBe("checked 4 d ago");
-  expect(describeChecked(t + 5000, t)).toBe("checked just now"); // clock skew never goes negative
+  expect(describeChecked(t + 5000, t)).toBe("checked just now");
   const off = { ...weather, enabled: false, status: "disabled" as const };
   expect(summarize([weather, { ...weather, status: "error" }, { ...weather, status: "needs_auth" }, off])).toBe("1 ready · 1 needs sign-in · 1 not working");
   expect(summarize([off])).toBe("");
@@ -418,7 +406,7 @@ test("an error row shows the daemon's reason, what to do about it (by error_kind
 test("an unknown error_kind (a newer daemon) falls back to the generic hint; needs_auth shows the sign-in hint, not the raw error", async () => {
   const d = fakeDaemon();
   d.state.connectors = [
-    { ...weather, status: "error", error: "x", error_kind: "constructor" }, // an Object.prototype name, too
+    { ...weather, status: "error", error: "x", error_kind: "constructor" },
     { ...weather, id: "notion", name: "Notion", status: "needs_auth", error: "sign-in required", error_kind: "auth" },
   ];
   const el = mount(d);
@@ -477,7 +465,6 @@ test("no Check button for a disabled or connecting connector", async () => {
   expect(el.querySelector(".cx-check")).toBeNull();
 });
 
-/** A manual settle scheduler: the test decides when a scheduled re-list runs. */
 function manualSettle() {
   const queue: Array<() => void> = [];
   return {
@@ -553,11 +540,11 @@ test("the settle budget starts again after a user action (a stuck connector does
     settle.runNext();
   }
   await waitFor(() => d.reqs.filter((r) => r.method === "GET").length === 11);
-  expect(settle.queue).toHaveLength(0); // budget spent
+  expect(settle.queue).toHaveLength(0);
   const box = q<HTMLInputElement>(el, '.cx-connector[data-id="files"] .cx-enable');
   box.checked = true;
   change(box);
-  await waitFor(() => settle.queue.length === 1); // the user's action restarted it
+  await waitFor(() => settle.queue.length === 1);
 });
 
 test("a re-list that resolves after destroy schedules nothing", async () => {
@@ -569,7 +556,7 @@ test("a re-list that resolves after destroy schedules nothing", async () => {
   const settle = manualSettle();
   mount(d, { scheduleSettle: settle.schedule });
   await waitFor(() => settle.queue.length === 1);
-  settle.runNext(); // second GET hangs
+  settle.runNext();
   await waitFor(() => gets === 2);
   panel?.destroy();
   panel = undefined;
@@ -585,11 +572,11 @@ test("a failed PATCH after a settle re-list keeps the row and summary as last li
   d.state.connectors = [{ ...weather, status: "connecting" }];
   const el = mount(d, { scheduleSettle: settle.schedule });
   await waitFor(() => settle.queue.length === 1);
-  const box = q<HTMLInputElement>(el, ".cx-enable"); // drawn while "connecting"
+  const box = q<HTMLInputElement>(el, ".cx-enable");
   d.state.connectors = [weather];
   settle.runNext();
   await waitFor(() => q(el, ".cx-state").textContent === "Ready");
-  const staleBox = box; // the old row's control is detached; use the new one
+  const staleBox = box;
   expect(staleBox.isConnected).toBe(false);
   const fresh = q<HTMLInputElement>(el, ".cx-enable");
   fresh.checked = false;

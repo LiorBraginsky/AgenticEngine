@@ -1,4 +1,3 @@
-/** CLI arguments for scripts/small-model-eval.ts. Fail-closed: an unknown flag or case errors. */
 import { parseModelRef } from "../../models/index.js";
 import { CASES } from "./cases.js";
 

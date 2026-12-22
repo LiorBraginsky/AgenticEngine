@@ -1,7 +1,3 @@
-/**
- * Phase 3a D3/D4/D5: connector tools as the third plane of the brain loop, with a scripted
- * model and a fake ConnectorToolPort (the real MCP path is covered by connectors.daemon.test.ts).
- */
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -88,7 +84,6 @@ test("connector tools are declared without a memory port, run, and come back wra
   if (toolMsg.role === "tool") {
     expect(JSON.parse(toolMsg.results[0]!.content)).toMatchObject({ ok: true, content: "get: sunny", note: expect.stringContaining("UNTRUSTED DATA from connector Weather") });
   }
-  // No app called ⇒ the frozen 3-envelope shape.
   expect(r.outbound.map((e) => e.type)).toEqual(["session_ack", "tool_call", "session_end"]);
 });
 
@@ -145,7 +140,6 @@ test("an app-bearing call ⇒ outbound is session_ack, show_app, show_text, sess
 
 test("the round backstop grows by the connector call cap only when connector tools are declared", async () => {
   const { port, calls } = fakePort();
-  // A model that never stops calling tools: the loop must still end with a forced final round.
   const { client, requests } = scriptedModel([[CALL("t", "wx__get", {}), DONE("tool_use")]]);
   const r = await createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: port }).advance(undefined, START);
   expect(r.ok).toBe(true);
@@ -156,8 +150,6 @@ test("the round backstop grows by the connector call cap only when connector too
 });
 
 test("(B) connector calls of one round run concurrently; memory calls stay sequential; results keep call order", async () => {
-  // Each connector call waits on a gate that opens only once BOTH calls have started: sequential
-  // dispatch would deadlock (the deadline below turns that into a failure, not a hang).
   const started: string[] = [];
   let open!: () => void;
   const gate = new Promise<void>((r) => { open = r; });
@@ -196,8 +188,6 @@ test("(B) connector calls of one round run concurrently; memory calls stay seque
   }
 });
 
-// ── ADR-0022 §5 spoken approval: one connector budget per turn ──────────────
-
 test("a spoken approval run is charged to the turn's connector budget: later calls get only what is left, and its outcome reaches the model in the user message, marked untrusted", async () => {
   let t = 1_000_000;
   const now = spyOn(Date, "now").mockImplementation(() => t);
@@ -206,7 +196,7 @@ test("a spoken approval run is charged to the turn's connector budget: later cal
     const gate: ApprovalGatePort = {
       pending: new PendingApprovals(),
       run: async () => {
-        t += 15_000; // the approved call takes 15 s of the turn
+        t += 15_000;
         return { ok: true, result: { content: [{ type: "text", text: "deleted" }] } };
       },
     };
@@ -230,9 +220,7 @@ test("a spoken approval run is charged to the turn's connector budget: later cal
     const r = await provider.advance(undefined, { ...START, text: "так" }, { threadId: "th" });
     expect(r.ok).toBe(true);
     expect(gate.pending.size).toBe(0);
-    // 20 s per turn − 15 s spent by the spoken run = 5 s left for the model's call.
     expect(timeouts).toEqual([CONNECTOR_TURN_BUDGET_MS - 15_000]);
-    // The outcome rides in the user message, not the system prompt.
     expect(requests[2]!.system ?? "").not.toContain("engine_note");
     const asked = requests[2]!.messages.at(-1)!;
     expect(asked.role).toBe("user");
@@ -266,7 +254,6 @@ test("a failed turn drops the approval it asked for; a successful one makes it a
   expect(a?.cardShownAt).toBeDefined();
 });
 
-// Voice continuation gate (AdvanceHooks.turnKept): a half-turn answer must not run the card.
 test("a spoken 'yes' to a shown approval card, then the user goes on: nothing runs and the card still waits", async () => {
   let runs = 0;
   const gate: ApprovalGatePort = {
@@ -292,8 +279,7 @@ test("a spoken 'yes' to a shown approval card, then the user goes on: nothing ru
   expect(r.ok && r.finalText).toBeUndefined();
   const left = gate.pending.forThread("th");
   expect(left.map((a) => a.id)).toEqual([approval.id]);
-  expect(left[0]!.cardShownAt).toBeDefined(); // the merged turn can still answer it by voice
-  // the merged turn, final: the answer is taken
+  expect(left[0]!.cardShownAt).toBeDefined();
   await provider.advance(undefined, { ...START, text: "Yes" }, { threadId: "th", turnKept: async () => true });
   expect(runs).toBe(1);
 });

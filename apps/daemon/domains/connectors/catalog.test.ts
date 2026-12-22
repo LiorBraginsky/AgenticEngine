@@ -1,7 +1,3 @@
-/**
- * Connector catalog: every entry passes the schema, the schema rejects bad entries, and
- * buildCatalogConnector turns an entry + user values into exactly the normal add body.
- */
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -70,7 +66,6 @@ test("Engine examples runs the daemon's own bun on the shipped example server", 
     display: { command: "bun (built in)", args: ["engine-examples"] },
   });
   expect(e.auth).toEqual({ type: "none" });
-  // The add path builds the connector from the REAL command and path.
   const built = buildCatalogConnector(e, {});
   expect(built.ok && built.body.transport).toEqual({ type: "stdio", command: process.execPath, args: [ENGINE_EXAMPLES_SERVER_PATH], env: {} });
 });
@@ -86,20 +81,20 @@ test("catalogView: Engine examples shows a display command, never the absolute l
 test("the schema rejects broken entries", () => {
   const base = { id: "x", name: "X", description: "d", category: "utilities", params: [], auth: { type: "none" }, docs_url: "https://example.com" };
   const bad: unknown[] = [
-    { ...base, transport: { type: "http", url: "http://example.com/mcp" } }, // not https
-    { ...base, transport: { type: "http", url: "https://example.com/mcp?x=1" } }, // query
-    { ...base, auth: { type: "oauth" }, transport: { type: "stdio", command: "npx", args: [] } }, // oauth on stdio
-    { ...base, transport: { type: "stdio", command: "npx", args: ["{{DIR}}"] } }, // undeclared placeholder
-    { ...base, transport: { type: "stdio", command: "npx", args: ["--root={{DIR}}"] }, params: [{ name: "DIR", label: "D", kind: "directory" }] }, // partial
-    { ...base, transport: { type: "stdio", command: "npx", args: [] }, params: [{ name: "DIR", label: "D", kind: "directory" }] }, // unused
+    { ...base, transport: { type: "http", url: "http://example.com/mcp" } },
+    { ...base, transport: { type: "http", url: "https://example.com/mcp?x=1" } },
+    { ...base, auth: { type: "oauth" }, transport: { type: "stdio", command: "npx", args: [] } },
+    { ...base, transport: { type: "stdio", command: "npx", args: ["{{DIR}}"] } },
+    { ...base, transport: { type: "stdio", command: "npx", args: ["--root={{DIR}}"] }, params: [{ name: "DIR", label: "D", kind: "directory" }] },
+    { ...base, transport: { type: "stdio", command: "npx", args: [] }, params: [{ name: "DIR", label: "D", kind: "directory" }] },
     { ...base, id: "Bad Id", transport: { type: "http", url: "https://example.com/mcp" } },
     { ...base, docs_url: "http://example.com", transport: { type: "http", url: "https://example.com/mcp" } },
     {
       ...base,
       transport: { type: "stdio", command: "npx", args: [] },
       auth: { type: "api-key", secrets: [{ name: "K", label: "K", optional: false, target: { type: "env", env: "PATH" } }] },
-    }, // secret on the non-secret env list
-    { ...base, transport: { type: "http", url: "https://example.com/mcp" }, extra: true }, // strict
+    },
+    { ...base, transport: { type: "http", url: "https://example.com/mcp" }, extra: true },
   ];
   for (const b of bad) expect(CatalogEntry.safeParse(b).success).toBe(false);
 });

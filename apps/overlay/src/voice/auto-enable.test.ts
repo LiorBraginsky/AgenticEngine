@@ -11,7 +11,6 @@ function setup(voiceOn: () => Promise<boolean | undefined>) {
   });
   return { check, calls };
 }
-/** Lets the voiceOn promise's continuation run. */
 const settle = async (): Promise<void> => { await Promise.resolve(); await Promise.resolve(); };
 
 test("voice off: a start says so and connects nothing", async () => {

@@ -6,7 +6,7 @@ import { Installation, localModelSettings, MainSocket, ALLOWED_ORIGIN } from "..
 import { lastUserText, ScriptedModel } from "../safety-net/scripted-model.js";
 import { FAKE_WORKER_CMD, instanceEnv } from "./instances.js";
 import { commandOf, descendants, envOf, forbiddenDescendants, isRealVoiceWorkerOrUv, listeners, pause, processTable, stillOurs, stopPid, until } from "./proc.js";
-import { LIVE_ENGINE_PORT, readAuthToken, readJson, REMOVABLE_PREFIXES, REPO_ROOT, Run, say, StartedPidSchema, writeJson } from "./run.js";
+import { daemonUrl, LIVE_ENGINE_PORT, readAuthToken, readJson, REMOVABLE_PREFIXES, REPO_ROOT, Run, say, StartedPidSchema, writeJson } from "./run.js";
 
 const BaseStateSchema = z.object({
   runId: z.string(),
@@ -135,7 +135,7 @@ export async function doctor(): Promise<boolean> {
   line("no real voice worker and no `uv run` under any process this run started", forbidden.length === 0, forbidden.map((p) => `${p.pid} ${p.command.slice(0, 120)}`).join(" | ") || `${roots.length} live pids walked`);
   const head = await gitHead();
   line("the checkout is the one it was launched from", head === state.gitHead, `launched ${state.gitHead}, now ${head}`);
-  const base401 = await fetch(`http://127.0.0.1:${state.port}/settings`, { headers: { origin: ALLOWED_ORIGIN } });
+  const base401 = await fetch(daemonUrl(state.port, "/settings"), { headers: { origin: ALLOWED_ORIGIN } });
   await base401.arrayBuffer();
   line("without the token the daemon refuses (401)", base401.status === 401, String(base401.status));
   const view = await api(state, "GET", "/settings");
@@ -147,7 +147,7 @@ export async function doctor(): Promise<boolean> {
 async function api(state: BaseState, method: string, path: string, json?: unknown): Promise<{ status: number; body: unknown }> {
   const headers: Record<string, string> = { authorization: `Bearer ${readAuthToken(state.dataDir)}`, origin: ALLOWED_ORIGIN };
   if (json !== undefined) headers["content-type"] = "application/json";
-  const res = await fetch(`http://127.0.0.1:${state.port}${path}`, { method, headers, ...(json !== undefined ? { body: JSON.stringify(json) } : {}) });
+  const res = await fetch(daemonUrl(state.port, path), { method, headers, ...(json !== undefined ? { body: JSON.stringify(json) } : {}) });
   const text = await res.text();
   let body: unknown = text;
   try {

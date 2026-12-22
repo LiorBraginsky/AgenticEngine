@@ -24,6 +24,13 @@ export function readJson<T>(path: string, schema: z.ZodType<T>): T | undefined {
 
 const AuthTokenSchema = z.string().trim().regex(/^[0-9a-f]{64}$/, "not a daemon access token");
 
+export function daemonUrl(port: number, path: string): string {
+  const origin = `http://127.0.0.1:${port}`;
+  const url = path.startsWith("/") ? new URL(`${origin}${path}`) : undefined;
+  if (url?.origin !== origin) throw new Error(`not a path on the test daemon: ${path}`);
+  return url.href;
+}
+
 export function readAuthToken(dataDir: string): string {
   return AuthTokenSchema.parse(readText(join(dataDir, "auth-token")));
 }

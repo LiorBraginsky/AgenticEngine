@@ -52,6 +52,9 @@ item takes the next free number, and a removed number is never reused.
 56. `window.show()` on macOS puts a window in front without activating the app, so the user's app keeps the keyboard; `setFocus()` would take it. Not confirmed by a test: check by hand after touching the voice pill or the companion.
 57. On macOS the shell reports the cursor in points times the primary monitor's scale, and converts a `PhysicalPosition` with the scale of the monitor the window was on. Work in points and set a `LogicalPosition`. Check by hand with two monitors of different scale.
 58. WebKit runs an AudioWorklet only if it reaches the destination. Keep the microphone node's one silent output connected, or the capture is silence.
+59. WebKit keeps at most 16 live WebGL contexts and drops the oldest. All avatars share one renderer (`apps/overlay/src/presence/avatar/stage.ts`); free every context you create.
+60. macOS ties the Microphone and Accessibility grants to the app's signature. An ad-hoc build gets a new one every time and loses them; `scripts/mac-signing-setup.sh` makes a stable one.
+61. `security -i` cuts a command line at 4096 bytes and may exit 0 when the command failed: cap the line and read the item back. `security add-generic-password -w` without a value ignores stdin and prompts on the terminal.
 
 ## Resolved (kept because code comments cite them)
 31. The Origin header is spoofable, so a local non-browser client could reach the Engine. Fixed: per-install token on the WebSockets and on every HTTP route but the OAuth callback (ADR-0013; route table in `packages/contracts`).

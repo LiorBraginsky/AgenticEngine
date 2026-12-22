@@ -19,6 +19,10 @@ Please report it privately through GitHub's private vulnerability reporting on t
 - API keys and sign-in records live in the macOS Keychain (service `agentic-engine`); the
   packaged app reads them from nowhere else. A dev daemon (`AGENTIC_ENV=dev`) also accepts a key
   from the environment or `.env`. Daemon log lines pass through a redactor before they are written.
+  Limits of the redactor: it does not catch a secret that its sender splits, encodes or re-cases,
+  and it does not cover `console.dir` and `console.table`.
 - External agents (Claude Code bridge and workers) are off unless the daemon starts with
   `AGENTIC_EXTERNAL_AGENTS=1`. Off, they register nothing. On, their `/bridge` socket needs the
   token and refuses any Origin.
+- Tests cannot start `security`, so they never reach the real Keychain. The guard does not
+  recognise a program name known only at run time (a shell variable, a renamed copy).

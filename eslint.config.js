@@ -23,6 +23,82 @@ const noComments = {
   },
 };
 
+const isFunction = (node) => /Function/.test(node.type);
+
+function testBody(node) {
+  let fn = node.parent;
+  while (fn && !isFunction(fn)) fn = fn.parent;
+  if (fn?.parent.type !== "CallExpression" || !fn.parent.arguments.includes(fn)) return null;
+  let callee = fn.parent.callee;
+  while (callee.type === "CallExpression" || callee.type === "MemberExpression") callee = callee.type === "CallExpression" ? callee.callee : callee.object;
+  return callee.type === "Identifier" && /^(test|it)$/.test(callee.name) ? fn : null;
+}
+
+const silentTestExit = {
+  meta: {
+    type: "problem",
+    schema: [],
+    messages: {
+      branch: "This test passes without checking anything when the condition goes the other way. Put an expect on {{names}} before the if, or use test.if(...) when the condition is about the machine.",
+      caught: "This test passes when nothing is thrown. Use expect(...).toThrow() or expect(promise).rejects, or call expect.unreachable() at the end of the try block.",
+    },
+  },
+  create(context) {
+    const { sourceCode } = context;
+    const variables = (node) => {
+      const names = new Set();
+      const visit = (n) => {
+        if (n.type === "Identifier") names.add(n.name);
+        for (const key of sourceCode.visitorKeys[n.type] ?? []) {
+          if (key === "typeAnnotation" || (key === "property" && !n.computed)) continue;
+          for (const child of [n[key]].flat()) if (child) visit(child);
+        }
+      };
+      visit(node);
+      return names;
+    };
+    const expects = new Map();
+    const exits = [];
+    const note = (node) => {
+      const body = testBody(node);
+      if (body) exits.push({ node, body });
+    };
+    const alwaysThrows = (block) => {
+      const last = block.body.at(-1);
+      return last?.type === "ThrowStatement" || (last?.type === "ExpressionStatement" && sourceCode.getText(last).startsWith("expect.unreachable("));
+    };
+    const checks = (node) => node != null && /\bexpect\b/.test(sourceCode.getText(node));
+    return {
+      "CallExpression[callee.name='expect']"(node) {
+        note(node);
+        const body = testBody(node);
+        if (body) expects.set(body, [...(expects.get(body) ?? []), node]);
+      },
+      ReturnStatement: note,
+      "Program:exit"() {
+        const reported = new Set();
+        for (const { node, body } of exits) {
+          for (let child = node, at = node.parent; at !== body; child = at, at = at.parent) {
+            if (reported.has(at)) continue;
+            if (at.type === "CatchClause" && node.type !== "ReturnStatement" && !alwaysThrows(at.parent.block)) {
+              reported.add(at);
+              context.report({ node: at, messageId: "caught" });
+            }
+            if (at.type !== "IfStatement" || child === at.test) continue;
+            if (node.type !== "ReturnStatement" && checks(at.consequent) && checks(at.alternate)) continue;
+            const names = [...variables(at.test)];
+            const seen = new Set((expects.get(body) ?? []).filter((e) => e.range[1] <= at.range[0]).flatMap((e) => e.arguments.flatMap((a) => [...variables(a)])));
+            const missing = names.filter((name) => !seen.has(name));
+            if (missing.length === 0) continue;
+            reported.add(at);
+            context.report({ node: at, messageId: "branch", data: { names: missing.join(", ") } });
+          }
+        }
+      },
+    };
+  },
+};
+
 const PRODUCT = {
   files: ["apps/**/*.ts", "packages/**/*.ts"],
   ignores: ["**/*.test.ts", "**/*.fixture.ts", "**/fixtures/**", "**/testing/**", "**/scripts/**", "packages/e2e/**"],
@@ -63,6 +139,11 @@ export default tseslint.config(
     ignores: ["packages/e2e/src/safety-net/**"],
     plugins: { engine: { rules: { "no-comments": noComments } } },
     rules: { "engine/no-comments": "error" },
+  },
+  {
+    files: ["**/*.test.ts"],
+    plugins: { "engine-tests": { rules: { "no-silent-exit": silentTestExit } } },
+    rules: { "engine-tests/no-silent-exit": "error" },
   },
   { ...PRODUCT, rules: { "no-restricted-syntax": ["error", ...PRODUCT_SYNTAX] } },
 );

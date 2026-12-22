@@ -49,7 +49,9 @@ describe("redesign tokens (tokens.css)", () => {
 
   test("system font only: no Inter, no violet in the new tokens", () => {
     expect(TOKENS).not.toContain("Inter");
-    const ds = TOKENS.slice(0, TOKENS.indexOf("Legacy dark-glass tokens"));
+    const legacyStart = TOKENS.indexOf("--ui-");
+    expect(legacyStart).toBeGreaterThan(TOKENS.indexOf("--ds-"));
+    const ds = TOKENS.slice(0, legacyStart);
     expect(ds).not.toMatch(/8b7cff|139, 124, 255|5b4bd6/i);
   });
 

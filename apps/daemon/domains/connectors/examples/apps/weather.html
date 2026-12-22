@@ -3,16 +3,6 @@
 <head>
 <meta charset="utf-8">
 <title>Weather</title>
-<!--
-  Engine examples: weather MCP App (text/html;profile=mcp-app).
-  Self-contained: inline CSS + JS, no network. Runs in <iframe sandbox="allow-scripts"> under
-  CSP default-src 'none' with inline script/style allowed. DOM via createElement/textContent.
-  The server fetches Open-Meteo; this card only renders the tool result.
-  The host <-> app channel is the MCP Apps postMessage JSON-RPC, written by hand:
-    app -> host  ui/initialize (request), ui/notifications/initialized, ui/notifications/size-changed
-    host -> app  ui/notifications/tool-input, ui/notifications/tool-result,
-                 ui/notifications/host-context-changed, ping / ui/resource-teardown (requests)
--->
 <style>
   :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --line: #e5e5ea; --accent: #0a84ff; --err: #ff3b30; --rain: #0a84ff; }
   :root[data-theme="dark"] { --fg: #f5f5f7; --muted: #a1a1a6; --line: #3a3a3c; --rain: #64d2ff; }
@@ -61,7 +51,6 @@
   var PROTOCOL_VERSION = "2026-01-26";
   var MAX_DAYS = 7;
 
-  // ── MCP Apps bridge (hand-written JSON-RPC over postMessage) ──────────
   var nextId = 1;
   var pending = {};
   function post(msg) { window.parent.postMessage(msg, "*"); }
@@ -75,10 +64,10 @@
   function notify(method, params) { post({ jsonrpc: "2.0", method: method, params: params || {} }); }
   var handlers = {};
   window.addEventListener("message", function (e) {
-    if (e.source !== window.parent) return;          // only the host may talk to us
+    if (e.source !== window.parent) return;
     var m = e.data;
     if (!m || typeof m !== "object" || m.jsonrpc !== "2.0") return;
-    if (m.method === undefined && m.id !== undefined) {   // a response to one of our requests
+    if (m.method === undefined && m.id !== undefined) {
       var p = pending[m.id];
       if (!p) return;
       delete pending[m.id];
@@ -86,7 +75,7 @@
       return;
     }
     if (typeof m.method !== "string") return;
-    if (m.id !== undefined) {                             // a request from the host
+    if (m.id !== undefined) {
       if (m.method === "ping" || m.method === "ui/resource-teardown") post({ jsonrpc: "2.0", id: m.id, result: {} });
       else post({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "Method not found" } });
       return;
@@ -105,7 +94,6 @@
     if (ctx && (ctx.theme === "dark" || ctx.theme === "light")) document.documentElement.setAttribute("data-theme", ctx.theme);
   }
 
-  // ── Weather ───────────────────────────────────────────────────────────
   var el = {
     place: document.getElementById("place"), now: document.getElementById("now"),
     icon: document.getElementById("icon"), temp: document.getElementById("temp"),
@@ -115,7 +103,6 @@
   };
 
   function say(text, kind) { el.msg.textContent = text; el.msg.setAttribute("data-kind", kind || "info"); reportSize(); }
-  // WMO weather interpretation codes (mirrors weatherLabel in weather.ts).
   function condition(code) {
     if (typeof code !== "number") return { label: "Unknown", icon: "\u2754" };
     if (code === 0) return { label: "Clear sky", icon: "\u2600\ufe0f" };

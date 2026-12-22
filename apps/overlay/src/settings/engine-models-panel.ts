@@ -1,10 +1,3 @@
-/**
- * "On this Mac", part two: the models Engine runs itself, so no other app is needed. One row per
- * model of Engine's list: size, licence, a Download button, then a progress bar while it downloads
- * (the Engine is asked again every second while one runs). Hidden when the build has no server.
- * The element is kept across the card's redraws, so a running download's row survives them.
- * DOM via createElement + textContent only.
- */
 import { loadEngineModels, removeEngineModel, requestEngineDownload, type EngineModelsResult, type SettingsApiDeps } from "./api.js";
 import { mountCatalogBrowser } from "./catalog-browser.js";
 import { h } from "./dom.js";
@@ -12,14 +5,10 @@ import type { EngineModelEntry, EngineModelState, EngineModelsView } from "./typ
 
 export interface EngineModelsPanelDeps {
   api: SettingsApiDeps;
-  /** A download finished: the caller lists the models again (the new one is there now). */
   onInstalled: () => void;
   onResize?: () => void;
-  /** Settings → Models: an installed model not in use can be removed, the one in use says so. */
   manage?: boolean;
-  /** Text above the rows; absent: the onboarding sentence. */
   intro?: string;
-  /** Tests run the poll by hand; the app uses a timer. */
   schedule?: (run: () => void) => () => void;
 }
 
@@ -40,7 +29,6 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
   let cancel: (() => void) | null = null;
   let destroyed = false;
   let browsing = false;
-  /** Made once: a search typed in it survives the panel's redraws. */
   const browser = mountCatalogBrowser({ api: deps.api, onAdded: (r) => take(r.view), ...(deps.onResize ? { onResize: deps.onResize } : {}) });
   const browseButton = h("button", { className: "link", text: "Browse all models", attrs: { type: "button", "data-action": "browse-models" } });
   browseButton.addEventListener("click", () => {

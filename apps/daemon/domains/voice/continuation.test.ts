@@ -3,7 +3,7 @@ import { ContinuationWindow, LINK_WAIT_MS, TurnGate, type GateTaker } from "./co
 
 const gates: TurnGate[] = [];
 afterEach(() => {
-  for (const g of gates.splice(0)) g.settleAll(); // clears its timers
+  for (const g of gates.splice(0)) g.settleAll();
   jest.useRealTimers();
 });
 
@@ -27,14 +27,14 @@ test("the brain asks before its turn_link arrived: the gate waits for the link, 
   t.window.ended("half", t.now(), false);
   let answer: boolean | undefined;
   const asked = t.gate.kept("cid");
-  expect(asked).toBeDefined(); // not taken for a typed turn
+  expect(asked).toBeDefined();
   void asked!.then((k) => (answer = k));
   await settle();
   expect(answer).toBeUndefined();
-  t.gate.link("half", "cid"); // the link lands just after the brain session started
+  t.gate.link("half", "cid");
   await settle();
-  expect(answer).toBeUndefined(); // the window is still open
-  expect(t.window.continued(t.now() + 1500)).toBe("half"); // the user goes on
+  expect(answer).toBeUndefined();
+  expect(t.window.continued(t.now() + 1500)).toBe("half");
   await settle();
   expect(answer).toBe(false);
 });
@@ -44,7 +44,7 @@ test("no spoken turn open: an unlinked brain session (typed) is not gated", () =
   expect(t.gate.kept("typed")).toBeUndefined();
   t.window.ended("a", t.now(), false);
   t.gate.link("a", "cid-a");
-  expect(t.gate.kept("typed")).toBeUndefined(); // the open turn is already linked to another session
+  expect(t.gate.kept("typed")).toBeUndefined();
 });
 
 test("a linked turn kept when its window passes resolves true", async () => {
@@ -64,7 +64,7 @@ test("a taken-back or kept turn answers at once; an unknown one counts as kept",
   t.window.continued(t.now() + 100);
   t.gate.link("a", "cid-a");
   expect(await t.gate.kept("cid-a")!).toBe(false);
-  t.window.ended("b", t.now(), true); // a capped turn: final at once
+  t.window.ended("b", t.now(), true);
   t.gate.link("b", "cid-b");
   expect(await t.gate.kept("cid-b")!).toBe(true);
   expect(t.window.fate("never-seen")).toBe("kept");
@@ -78,14 +78,13 @@ test("the session stops: a brain waiting for its window may act; an unrelated on
   const forWindow = t.gate.kept("cid-a")!;
   t.gate.settleAll();
   expect(await forWindow).toBe(true);
-  // the unlinked one woke on the link: it is not that turn's session, so it is not gated
   expect(await forLink).toBe(true);
 });
 
 test("the turn is taken back before its brain asks and before its link arrives: the brain still hears false", async () => {
   const t = setup();
   t.window.ended("half", t.now(), false);
-  t.window.continued(t.now() + 50); // the user went on within milliseconds
+  t.window.continued(t.now() + 50);
   const asked = t.gate.kept("cid");
   expect(asked).toBeDefined();
   t.gate.link("half", "cid");

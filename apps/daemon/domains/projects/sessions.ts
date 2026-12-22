@@ -1,20 +1,10 @@
-/**
- * Claude Code sessions per project (spec engine-master-agent, slice 1).
- *
- * Engine is the master agent; each project it works on gets its own headless Claude Code worker,
- * keyed by project id. Up to MAX_RUNNING run at once; a worker idle for IDLE_MS is closed (its
- * session id stays in the registry, so the next task continues it). The user never manages them.
- */
 import type { ClaudeCodeRunner } from "../bridge/index.js";
 import type { Project, ProjectRegistry } from "./registry.js";
 
-/** Most Claude Code processes alive at once. */
 export const MAX_RUNNING = 5;
-/** A worker with nothing to do for this long is closed. */
 export const IDLE_MS = 15 * 60_000;
 const REAP_EVERY_MS = 60_000;
 
-/** A worker the pool can run and close (HeadlessClaudeCode satisfies it). */
 export interface PooledRunner extends ClaudeCodeRunner {
   readonly lastActivity: number;
   forward(text: string): boolean;
@@ -25,11 +15,8 @@ export type ResumePlan = { sessionId: string; fork: boolean } | undefined;
 
 export interface ProjectSessionsOptions {
   registry: ProjectRegistry;
-  /** Builds the worker for a project; `resume`: the session to continue. */
   make: (project: Project, resume: ResumePlan) => PooledRunner;
-  /** Whether Claude Code is installed (checked without starting anything). */
   installed: () => { ok: boolean; reason?: string };
-  /** The project used when the user names none and none was used yet (Engine's workspace). */
   fallbackProject: () => Project | undefined;
   max?: number;
   idleMs?: number;
@@ -63,7 +50,6 @@ export class ProjectSessions {
     this.now = opts.now ?? Date.now;
     this.log = opts.log ?? ((l) => console.log(l));
     this.timer = setInterval(() => this.reap(), REAP_EVERY_MS);
-    // A clean-up timer must never keep the daemon (or a test) alive.
     (this.timer as { unref?: () => void }).unref?.();
   }
 
@@ -71,18 +57,15 @@ export class ProjectSessions {
     return this.opts.installed();
   }
 
-  /** The project the user worked on last through Engine, else the fallback. */
   current(): Project | undefined {
     const id = this.currentId;
     return (id ? (this.entries.get(id)?.project ?? this.opts.registry.get(id)) : undefined) ?? this.opts.fallbackProject();
   }
 
-  /** Makes a project the one tasks go to when the user names none. */
   select(projectId: string): void {
     if (this.opts.registry.get(projectId)) this.use(projectId);
   }
 
-  /** The worker for a project. `fresh`: a new Claude Code session instead of continuing. */
   acquire(project: Project, fresh = false): PooledRunner | string {
     if (this.stopped) return "Engine is stopping.";
     const existing = this.entries.get(project.id);
@@ -97,7 +80,6 @@ export class ProjectSessions {
       return `${this.max} projects are already working. Wait for one to finish.`;
     }
     const known = project.claudeSession;
-    // A session Engine did not start may still be open in the user's terminal: continue a copy.
     const resume: ResumePlan = fresh || !known ? undefined : { sessionId: known.id, fork: !known.byEngine };
     const runner = this.opts.make(project, resume);
     this.entries.set(project.id, { project, runner });
@@ -106,24 +88,20 @@ export class ProjectSessions {
     return runner;
   }
 
-  /** Workers that are open now, the busiest first. */
   active(): ActiveSession[] {
     return [...this.entries.values()]
       .map((e) => ({ project: e.project, state: e.runner.state }))
       .sort((a, b) => Number(b.state === "working") - Number(a.state === "working"));
   }
 
-  /** The project of an open worker (kept even if the registry trimmed it). */
   projectOf(projectId: string): Project | undefined {
     return this.entries.get(projectId)?.project;
   }
 
-  /** The open worker of a project, if any. */
   runnerOf(projectId: string): PooledRunner | undefined {
     return this.entries.get(projectId)?.runner;
   }
 
-  /** Closes workers idle longer than IDLE_MS. Returns how many were closed. */
   reap(): number {
     const now = this.now();
     let closed = 0;
@@ -149,7 +127,6 @@ export class ProjectSessions {
     this.opts.registry.touch(id);
   }
 
-  /** Closes the least recently active worker that is not working. */
   private evictOne(): boolean {
     let oldest: [string, Entry] | undefined;
     for (const pair of this.entries) {

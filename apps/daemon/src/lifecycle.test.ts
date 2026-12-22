@@ -1,7 +1,6 @@
 import { test, expect } from "bun:test";
 import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
-/** A manual repeating timer: tick() runs the scheduled callback once. */
 function manualTimer() {
   let fn: (() => void) | null = null;
   return {
@@ -26,7 +25,7 @@ test("parseParentPid accepts a positive pid and rejects unset, garbage, 0 and 1"
   expect(parseParentPid("abc")).toBeNull();
   expect(parseParentPid("-5")).toBeNull();
   expect(parseParentPid("0")).toBeNull();
-  expect(parseParentPid("1")).toBeNull(); // launchd/init: being its child means the app is gone
+  expect(parseParentPid("1")).toBeNull();
 });
 
 test("watchParent fires once when the parent changes, and not while it stays", () => {
@@ -37,10 +36,10 @@ test("watchParent fires once when the parent changes, and not while it stays", (
   t.tick();
   t.tick();
   expect(gone).toBe(0);
-  ppid = 1; // reparented to launchd: the app died
+  ppid = 1;
   t.tick();
   expect(gone).toBe(1);
-  expect(t.scheduled).toBe(false); // the poll stopped itself
+  expect(t.scheduled).toBe(false);
   stop();
 });
 
@@ -122,7 +121,6 @@ test("settlePending waits for tracked work, including work added while it waits"
   let release!: () => void;
   const first = trackPending(pending, new Promise<void>((r) => (release = r)).then(() => void order.push("first")));
   const settled = settlePending(pending).then(() => void order.push("settled"));
-  // A close handler that the stop has just scheduled registers before settlePending looks.
   void trackPending(pending, Promise.reject(new Error("distill failed"))).catch(() => order.push("failed"));
   release();
   await settled;

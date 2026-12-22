@@ -1,9 +1,3 @@
-/**
- * Build the Mac app: `tauri build` with tauri.bundle.conf.json, signed with a stable identity
- * when this Mac has one (see build-app-signing.ts and scripts/mac-signing-setup.sh).
- *
- *   bun run build:app        (repo root; runs build:sidecar first)
- */
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LOCAL_SIGNING_NAME, chooseSigningIdentity, signingEnv } from "./build-app-signing.js";

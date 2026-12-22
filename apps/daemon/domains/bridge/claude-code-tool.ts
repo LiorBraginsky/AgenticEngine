@@ -1,11 +1,3 @@
-/**
- * Claude Code as a tool of Engine's brain (spec engine-claude-code-tool).
- *
- * `claude_code(task)` hands a task to the headless Claude Code and returns at once. When the
- * result arrives, one short call to the same brain model turns it into a few spoken sentences in
- * the user's language, and Engine says them when it is quiet (never over a reply or the user).
- * `claude_code_status()` tells the brain what Claude Code is doing and what it last reported.
- */
 import { basename } from "node:path";
 import { z } from "zod";
 import type { SpokenLang } from "@agentic/voice-wire";
@@ -17,9 +9,7 @@ import type { HeadlessState, RunOutcome } from "./headless.js";
 export const CLAUDE_CODE_TOOL = "claude_code";
 export const CLAUDE_CODE_STATUS_TOOL = "claude_code_status";
 export const MAX_TASK_CHARS = 4000;
-/** The summary call may take this long; then the report's own first sentences are said. */
 export const SUMMARY_TIMEOUT_MS = 20_000;
-/** A report waits at most this long for Engine to be quiet; then it stays in the status only. */
 export const POLITE_WINDOW_MS = 120_000;
 const RETRY_MS = 500;
 const MAX_REPORT_CHARS = 2000;
@@ -61,7 +51,6 @@ const TaskInput = z
 
 const LANGUAGE_NAMES: Record<SpokenLang, string> = { uk: "Ukrainian", en: "English", ru: "Russian" };
 
-/** The runner surface the tool needs (HeadlessClaudeCode satisfies it). */
 export interface ClaudeCodeRunner {
   readonly available: boolean;
   readonly unavailableReason: string | undefined;
@@ -70,25 +59,20 @@ export interface ClaudeCodeRunner {
   run(task: string, done: (outcome: RunOutcome) => void): string | undefined;
 }
 
-/** A project as the tool sees it. */
 export interface ProjectRef {
   id: string;
   name: string;
   path: string;
 }
 
-/** Projects and their Claude Code workers (registry + ProjectSessions, spec engine-master-agent). */
 export interface ClaudeCodeProjects {
   readonly installed: { ok: boolean; reason?: string };
-  /** The project used when the brain names none. */
   current(): ProjectRef | undefined;
   find(ref: string): { ok: true; project: ProjectRef } | { ok: false; error: string; candidates: { name: string; id: string }[] };
-  /** The project's worker (made if needed), or why not. */
   acquire(project: ProjectRef, fresh: boolean): ClaudeCodeRunner | string;
   active(): { project: ProjectRef; state: HeadlessState }[];
 }
 
-/** One runner as a one-project list (the shape before projects; tests and simple setups). */
 export function singleProject(runner: ClaudeCodeRunner): ClaudeCodeProjects {
   const project = (): ProjectRef => {
     const path = runner.workingFolder ?? "";
@@ -105,7 +89,6 @@ export function singleProject(runner: ClaudeCodeRunner): ClaudeCodeProjects {
   };
 }
 
-/** The voice surface (VoiceHub satisfies it). */
 export interface ClaudeCodeVoice {
   readonly canSpeak: boolean;
   spokenLang(): SpokenLang | undefined;
@@ -113,12 +96,9 @@ export interface ClaudeCodeVoice {
 }
 
 export interface ClaudeCodeToolOptions {
-  /** One runner (no projects) ... */
   runner?: ClaudeCodeRunner;
-  /** ... or the user's projects, each with its own worker. One of the two is required. */
   projects?: ClaudeCodeProjects;
   voice: ClaudeCodeVoice;
-  /** A permission question waits for the user's answer: the report must not be said now. */
   questionWaiting: () => boolean;
   summaryTimeoutMs?: number;
   politeWindowMs?: number;
@@ -140,7 +120,6 @@ interface ProjectLog {
 }
 
 export class ClaudeCodeTool implements EngineToolPort {
-  /** What was asked and reported, per project id. */
   private readonly logs = new Map<string, ProjectLog>();
   private readonly projects: ClaudeCodeProjects;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
@@ -169,7 +148,6 @@ export class ClaudeCodeTool implements EngineToolPort {
     return Promise.resolve(this.start(input, turn));
   }
 
-  /** Daemon stop: no report is said after this. */
   stop(): void {
     this.stopped = true;
     for (const t of this.timers) clearTimeout(t);
@@ -192,12 +170,10 @@ export class ClaudeCodeTool implements EngineToolPort {
     let project: ProjectRef | undefined;
     if (parsed.data.project) {
       const found = this.projects.find(parsed.data.project);
-      // Candidate names come from folder names on disk: the turn counts as having seen outside text.
       if (!found.ok) return { content: JSON.stringify({ ok: false, error: found.error, candidates: found.candidates }), untrusted: found.candidates.length > 0 };
       project = found.project;
     } else project = this.projects.current();
     if (!project) return fail("No project chosen yet. Call projects_list and ask the user which project.");
-    // One start per turn, as before projects: a second project waits for the user's next turn.
     if (turn.used.has(CLAUDE_CODE_TOOL)) return fail("Refused: one Claude Code task per turn. Hand the next one over on the user's next turn.");
     const fresh = parsed.data.new_session === true;
     const runner = this.projects.acquire(project, fresh);
@@ -205,7 +181,6 @@ export class ClaudeCodeTool implements EngineToolPort {
     if (!runner.available) return fail(runner.unavailableReason ?? "Claude Code is not installed.");
     if (runner.state === "working") return fail(`Claude Code is still working on an earlier task in ${project.name}. It reports when done.`);
     const task = parsed.data.task;
-    // The user's language now, not when the report comes (they may have ended voice by then).
     const lang = this.opts.voice.spokenLang() ?? identifyLang(task);
     const model = turn.model;
     const name = project.name;
@@ -230,7 +205,6 @@ export class ClaudeCodeTool implements EngineToolPort {
     };
   }
 
-  /** The current project's state at the top level, other open projects under `others`. */
   private status(): EngineToolResult {
     const installed = this.projects.installed.ok;
     const active = this.projects.active();
@@ -279,7 +253,6 @@ export class ClaudeCodeTool implements EngineToolPort {
     this.sayWhenQuiet(said, Date.now() + (this.opts.politeWindowMs ?? POLITE_WINDOW_MS));
   }
 
-  /** The report in Engine's words; undefined when the model fails or is too slow. */
   private async summarize(r: Report, model: ModelClient, lang: SpokenLang): Promise<string | undefined> {
     const ac = new AbortController();
     this.calls.add(ac);
@@ -306,7 +279,6 @@ export class ClaudeCodeTool implements EngineToolPort {
     }
   }
 
-  /** Says the text once Engine is quiet and no question waits; gives up at `deadline`. */
   private sayWhenQuiet(text: string, deadline: number): void {
     if (this.stopped) return;
     if (!this.opts.voice.canSpeak) {
@@ -359,7 +331,6 @@ function summaryInput(r: Report): string {
   ].join("\n");
 }
 
-/** Without a summary: the report's own first sentences (what Claude Code was asked to say). */
 function fallbackSpeech(r: Report): string {
   const first = speakableSentences(r.text).slice(0, MAX_SPOKEN_SENTENCES).join(" ");
   return r.ok ? first || "Claude Code finished." : `Claude Code: ${first || "it stopped."}`;

@@ -19,6 +19,5 @@ test("TextPrimitive rejects wrong primitive tag", () => {
 });
 
 test("TextPrimitive accepts empty-string content (display-only, no min)", () => {
-  // content is not constrained to non-empty in this slice (Q2 / versioning stays open).
   expect(TextPrimitive.safeParse({ primitive: "text", content: "" }).success).toBe(true);
 });

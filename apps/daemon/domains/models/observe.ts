@@ -1,8 +1,3 @@
-/**
- * observeModelClient — a pass-through ModelClient that reports each request and
- * event to hooks. For probes and debugging only; it changes nothing it forwards.
- * Hooks receive prompt content: never wire them to an info-level log in production.
- */
 import type { ModelClient, ModelEvent, ModelRequest } from "./types.js";
 
 export interface ModelObserver {

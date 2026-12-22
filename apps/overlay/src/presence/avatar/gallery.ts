@@ -1,9 +1,3 @@
-/**
- * Dev-only gallery view for the avatar (ui-gallery.html):
- *   ?view=avatar&state=idle|listening|thinking|working|speaking|attention&mood=neutral|joyful|…
- *     &intensity=0..1&level=0..1&sizes=140,76,32,22&theme=light|dark
- * One canvas per size, all in the same state, so sizes can be compared side by side.
- */
 import { ACTIVITIES, MOODS, mountAvatar, type AvatarHandle } from "./index.js";
 
 const unit = (raw: string | null, fallback: number): number => {

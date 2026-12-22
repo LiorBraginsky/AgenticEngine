@@ -1,8 +1,3 @@
-/**
- * One conversation across a restart: a turn without a thread id continues the daemon's current
- * conversation, also in a new daemon process on the same data dir. Real daemon, real socket, real
- * store and keyless DumbTail memory; only the agent provider is a recording fake.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,7 +27,6 @@ afterAll(() => {
   rmSync(dataDir, { recursive: true, force: true });
 });
 
-/** Answers every turn with "ok." and records the prior context the daemon handed it. */
 function recordingProvider(): { provider: AgentProvider; priors: SessionMessage[][] } {
   const priors: SessionMessage[][] = [];
   const provider: AgentProvider = {
@@ -62,7 +56,6 @@ async function openSocket(port: number): Promise<WebSocket> {
   return ws;
 }
 
-/** One turn with NO thread_id, as the overlay sends a normal turn. */
 function turn(ws: WebSocket, text: string): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("turn timeout")), 5000);
@@ -99,7 +92,6 @@ const factCount = (text: string): number =>
 test("after a daemon restart a turn without thread_id continues the same conversation and sees its last turns", async () => {
   const { startDaemon } = await import("./index.js");
 
-  // Daemon 1: one turn, then the socket closes (dismiss: the thread is distilled and marked dismissed).
   const first = recordingProvider();
   const daemon1 = startDaemon(0, first.provider, new DumbTailProvider(), null, { env: { ...process.env, AGENTIC_MEMORY_IDLE_MS: "0" } });
   try {
@@ -113,19 +105,16 @@ test("after a daemon restart a turn without thread_id continues the same convers
   const [thread] = read<{ thread_id: string; status: string }>("SELECT thread_id, status FROM threads");
   expect(thread?.status).toBe("dismissed");
 
-  // Daemon 2, same data dir: the next turn without a thread id continues that conversation.
   const second = recordingProvider();
   const daemon2 = startDaemon(0, second.provider, new DumbTailProvider(), null, { env: { ...process.env, AGENTIC_MEMORY_IDLE_MS: "50" } });
   try {
     const ws = await openSocket(daemon2.port!);
     await turn(ws, "I live in Haifa");
-    // (a) the model was given the first turn's messages as prior context.
     expect(second.priors).toHaveLength(1);
     expect(second.priors[0]).toEqual(expect.arrayContaining([
       { role: "user", content: "my sister is called Dana" },
       { role: "assistant", content: "ok." },
     ]));
-    // The continued (dismissed) thread still goes through idle consolidation, incrementally.
     await until(() => factCount("I live in Haifa") === 1, "the idle distill of the continued thread");
     expect(factCount("sister is called Dana")).toBe(1);
     ws.close();
@@ -133,7 +122,6 @@ test("after a daemon restart a turn without thread_id continues the same convers
     await daemon2.stop(true);
   }
 
-  // (b) both turns are stored in one thread.
   const threads = read<{ thread_id: string }>("SELECT thread_id FROM threads");
   expect(threads).toEqual([{ thread_id: thread!.thread_id }]);
   const messages = read<{ content: string }>("SELECT content FROM messages WHERE thread_id = ? ORDER BY turn_index", thread!.thread_id);

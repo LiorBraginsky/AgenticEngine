@@ -1,7 +1,3 @@
-/**
- * ADR-0022 §5 approval gate, pure parts: the pending store (TTL, single use, thread scoping,
- * bounds), the yes/no matcher (closed lists, uk/ru/en/surzhyk) and the arguments summary.
- */
 import { expect, test } from "bun:test";
 import {
   APPROVAL_TTL_MS,
@@ -75,7 +71,7 @@ test("pending store: approvals without a thread never match a thread; the total 
   const store = new PendingApprovals();
   const lone = store.create(call(undefined));
   const lone2 = store.create(call(undefined));
-  expect(store.size).toBe(2); // no thread ⇒ no replacement
+  expect(store.size).toBe(2);
   expect(store.forThread("undefined")).toEqual([]);
   for (let i = 0; i < MAX_PENDING_TOTAL; i++) store.create(call(`t${i}`));
   expect(store.size).toBe(MAX_PENDING_TOTAL);
@@ -124,5 +120,5 @@ test("summarizeArguments: key: value lines, long values and the total cut, plain
   expect(long.endsWith("…")).toBe(true);
   const many = summarizeArguments(Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`k${i}`, "v".repeat(100)])));
   expect(many.length).toBeLessThanOrEqual(ARGS_SUMMARY_MAX_CHARS);
-  expect(summarizeArguments({ html: "<img src=x onerror=alert(1)>" })).toBe("html: <img src=x onerror=alert(1)>"); // text, rendered via textContent
+  expect(summarizeArguments({ html: "<img src=x onerror=alert(1)>" })).toBe("html: <img src=x onerror=alert(1)>");
 });

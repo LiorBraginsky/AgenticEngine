@@ -1,4 +1,3 @@
-/** The router's access check on its own: fake handlers, a fake verifier, no daemon. */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { HTTP_ROUTES, type HttpSurfaceId, type RouteIdOf } from "@agentic/contracts";
 import {
@@ -21,14 +20,12 @@ const PORT = 7777;
 const HOST = `127.0.0.1:${PORT}`;
 const OVERLAY = "tauri://localhost";
 const FOREIGN = "https://foreign.example";
-/** The fake verifier's one accepted token (built here, not a key-shaped literal). */
 const TOKEN = ["fake", "token"].join("-");
 const verifier: TokenVerifier = {
   verify: (h) => h === `Bearer ${TOKEN}`,
   verifyToken: (p) => p === TOKEN,
 };
 
-/** Refusal log lines, kept instead of printed; none may hold the token. */
 const logged: string[] = [];
 let errorSpy: ReturnType<typeof spyOn> | undefined;
 beforeAll(() => {
@@ -292,7 +289,6 @@ describe("socket paths", () => {
   });
 });
 
-// Last in the file: every refusal above has been logged by now.
 test("no refusal log line holds the token", () => {
   expect(logged.length).toBeGreaterThan(0);
   expect(logged.filter((l) => l.includes(TOKEN))).toEqual([]);

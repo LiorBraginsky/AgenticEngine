@@ -1,9 +1,3 @@
-/**
- * Which tool-calling models a remote server of the catalogue offers (OpenRouter today):
- * GET <baseUrl>/models?supported_parameters=tools. Only servers the catalogue itself names
- * (never one from the screen or the settings), https only, no key sent: the list is public.
- * The reply is capped, time-limited and parsed with a schema; ids are shown with textContent.
- */
 import { readCapped, type FetchFn } from "@agentic/kernel";
 import { z } from "zod";
 import { PROVIDERS } from "./catalog.js";
@@ -30,7 +24,6 @@ const Reply = z.object({
     .max(5000),
 });
 
-/** The catalogue's remote server by endpoint name, when it is one. */
 export function remoteServer(endpoint: string): { baseUrl: string } | undefined {
   const e = PROVIDERS.find((p) => p.endpoint?.name === endpoint)?.endpoint;
   return e !== undefined && e.baseUrl.startsWith("https://") ? e : undefined;

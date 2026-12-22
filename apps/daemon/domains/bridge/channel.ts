@@ -29,7 +29,6 @@ import { BRIDGE_WS_PATH, MAX_BRIDGE_TEXT, parseBridgeServerMessage } from "./wir
 
 export const CHANNEL_NAME = "engine-voice";
 const PROTOCOL_VERSION = "2025-06-18";
-/** How long a `speak` call waits for the daemon's answer. */
 export const SPEAK_TIMEOUT_MS = 10_000;
 const RECONNECT_MIN_MS = 1_000;
 const RECONNECT_MAX_MS = 15_000;
@@ -63,7 +62,6 @@ const SpeakArgs = z.object({ text: z.string().trim().min(1).max(MAX_BRIDGE_TEXT)
 
 type RpcId = number | string;
 
-/** The WebSocket surface the channel needs (the global WebSocket satisfies it; tests may fake it). */
 export interface ChannelSocket {
   readonly readyState: number;
   send(data: string): void;
@@ -74,11 +72,9 @@ export interface ChannelSocket {
 }
 
 export interface ChannelOptions {
-  /** One JSON-RPC line to Claude Code (stdout). */
   write(line: string): void;
   url: string;
   token: string;
-  /** Test seam. Default: `new WebSocket(url, { protocols: [token] })` (no Origin header). */
   openSocket?: (url: string, token: string) => ChannelSocket;
   log?: (line: string) => void;
   speakTimeoutMs?: number;
@@ -95,7 +91,6 @@ export class EngineVoiceChannel {
 
   constructor(private readonly opts: ChannelOptions) {}
 
-  /** True while the daemon socket is open. */
   get connected(): boolean {
     return this.open;
   }
@@ -114,7 +109,6 @@ export class EngineVoiceChannel {
     this.open = false;
   }
 
-  /** One line from Claude Code (stdin). Never throws. */
   handleLine(line: string): void {
     let json: unknown;
     try {
@@ -125,7 +119,7 @@ export class EngineVoiceChannel {
     const parsed = RpcMessage.safeParse(json);
     if (!parsed.success) return;
     const { id, method, params } = parsed.data;
-    if (!method || id === undefined) return; // notifications (initialized, cancelled) and responses
+    if (!method || id === undefined) return;
 
     switch (method) {
       case "initialize":
@@ -208,8 +202,6 @@ export class EngineVoiceChannel {
       this.ws = undefined;
       for (const [id, p] of this.pending) this.finishSpeak(id, p, false, "Engine connection closed");
       if (e.code === BRIDGE_REPLACED_CODE) {
-        // Another Claude Code session's channel took over: stay off, or the two would keep
-        // replacing each other. Restart this session to take the voice back.
         this.log("another Claude Code session took over Engine's voice; not reconnecting");
         return;
       }
@@ -217,7 +209,6 @@ export class EngineVoiceChannel {
       this.scheduleReconnect();
     });
     ws.addEventListener("error", () => {
-      // a close event follows
     });
   }
 
@@ -263,11 +254,9 @@ export class EngineVoiceChannel {
 }
 
 function defaultSocket(url: string, token: string): ChannelSocket {
-  // Bun's WebSocket client sends no Origin header, which is what /bridge requires.
   return new WebSocket(url, { protocols: [token] }) as unknown as ChannelSocket;
 }
 
-/** Where the daemon listens and its token, from the same env and data dir the daemon uses. */
 export function daemonEndpoint(env: Record<string, string | undefined> = Bun.env): { url: string; token: string } {
   const port = parseDaemonPort(env.AGENTIC_DAEMON_PORT) ?? DAEMON_PORT;
   const dataDir = env.AGENTIC_DATA_DIR ?? resolveDataDir();

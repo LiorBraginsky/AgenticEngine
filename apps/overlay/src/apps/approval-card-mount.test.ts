@@ -1,10 +1,3 @@
-/**
- * The first-party approval card (ADR-0022 §5) through the overlay's REAL host: mountApp builds the
- * srcdoc (CSP meta first, no network) and the card's tools/call is pinned to connector "engine".
- * The card HTML and payload come from the daemon's own builder (producer → consumer). The card's
- * script itself runs in apps/daemon/domains/connectors/approval-card.test.ts. happy-dom gives
- * iframes no contentWindow, so a fake one is installed (as in app-host.test.ts).
- */
 import { afterEach, beforeEach, expect, spyOn, test, type Mock } from "bun:test";
 import type { AppPayload } from "@agentic/protocol";
 import { FIRST_PARTY_CONNECTOR_ID, mountApp, type MountedApp } from "./app-host.js";
@@ -30,7 +23,6 @@ const pending = new PendingApprovals().create({
   arguments: { path: "/tmp/x" },
 });
 const app = approvalCardApp(pending)!;
-
 
 let mounted: MountedApp | undefined;
 let debugSpy: Mock<typeof console.debug> | undefined;
@@ -69,13 +61,12 @@ test("overlay: mountApp renders the card (CSP meta first, no network), and its t
   await waitFor(() => (iframe.getAttribute("srcdoc") ?? "").length > 0);
   const srcdoc = iframe.getAttribute("srcdoc")!;
   expect(srcdoc.startsWith("<!doctype html><meta http-equiv=\"Content-Security-Policy\"")).toBe(true);
-  expect(srcdoc).toContain("connect-src &#39;none&#39;"); // attribute-escaped
+  expect(srcdoc).toContain("connect-src &#39;none&#39;");
   expect(srcdoc).toContain(APPROVAL_CARD_HTML.slice("<!doctype html>".length));
   expect(iframe.getAttribute("sandbox")).toBe("allow-scripts");
   expect(host.querySelector(".app-error")).toBeNull();
   expect(host.querySelector(".app-title")!.textContent).toBe("Approval needed");
 
-  // The card's Allow, as the host sees it: tools/call → the daemon route with connector "engine".
   const send = (data: unknown) => window.dispatchEvent(new window.MessageEvent("message", { data, source: frameWin as unknown as Window }));
   send({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: { protocolVersion: "2026-01-26", appInfo: { name: "agentic-engine-approval", version: "1.0.0" }, appCapabilities: {} } });
   await waitFor(() => frameWin.posted.some((m) => (m as Rpc).id === 1));

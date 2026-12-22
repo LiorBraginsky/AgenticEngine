@@ -6,7 +6,6 @@ import { fakeClaudeBinary } from "./fixtures/fake-claude-bin.js";
 import { childEnv, EXIT_DRAIN_MS, findClaudeBinary, HeadlessClaudeCode, parseClaudeLine, tooBroad, type ClaudeProcess, userLine, VOICE_SYSTEM_PROMPT } from "./headless.js";
 import { MAX_BRIDGE_TEXT } from "./wire.js";
 
-
 async function until<T>(get: () => T | undefined, what: string, timeoutMs = 5000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
@@ -80,7 +79,7 @@ test("findClaudeBinary: an explicit AGENTIC_CLAUDE_BIN wins and is never searche
   const bin = fakeClaudeBinary(dir);
   expect(findClaudeBinary({ AGENTIC_CLAUDE_BIN: bin })).toBe(bin);
   expect(findClaudeBinary({ AGENTIC_CLAUDE_BIN: join(dir, "missing"), PATH: dir })).toBeUndefined();
-  expect(findClaudeBinary({ AGENTIC_CLAUDE_BIN: "claude", PATH: dir })).toBeUndefined(); // relative: refused
+  expect(findClaudeBinary({ AGENTIC_CLAUDE_BIN: "claude", PATH: dir })).toBeUndefined();
   expect(findClaudeBinary({ PATH: dir, HOME: dir })).toBe(bin);
 });
 
@@ -157,7 +156,6 @@ describe("HeadlessClaudeCode with the fake claude", () => {
     expect(record().argv.slice(-3)).toEqual(["--resume", "users-session", "--fork-session"]);
     expect(sessions).toEqual(["fork-of-users-session"]);
     expect(runner.session).toBe("fork-of-users-session");
-    // After a restart the copy itself is continued, without forking again.
     runner.forward("please crash");
     await until(() => spoken.find((t) => t.includes("stopped before")), "crash");
     runner.forward("again");
@@ -173,8 +171,6 @@ describe("HeadlessClaudeCode with the fake claude", () => {
     const rec = JSON.parse(readFileSync(join(own.dataDir, "claude-workspace", "fake-claude-record.json"), "utf8")) as { argv: string[] };
     expect(rec.argv.slice(-2)).toEqual(["--resume", "engine-1"]);
 
-    // Like the real CLI: an error result with a never-saved id, then exit 1. The turn is not lost:
-    // a new session starts and gets the same turn; the broken id is never reported as a session.
     const sessions: string[] = [];
     let failed = 0;
     const gone = setup(null, { resume: { sessionId: "missing-1", fork: true }, onSession: (id) => sessions.push(id), onResumeFailed: () => failed++ });
@@ -185,11 +181,9 @@ describe("HeadlessClaudeCode with the fake claude", () => {
     expect(failed).toBe(1);
     const rec2 = JSON.parse(readFileSync(join(gone.dataDir, "claude-workspace", "fake-claude-record.json"), "utf8")) as { argv: string[] };
     expect(rec2.argv).not.toContain("--resume");
-    // A CLI that reports the error but stays alive is ended, and the retry still runs.
     const alive = setup(null, { resume: { sessionId: "missing-alive-1", fork: false } });
     alive.runner.forward("hello");
     await until(() => alive.spoken.find((t) => t.includes("5 characters")), "retry after the stuck process is killed");
-    // A brain task gets its result the same way.
     const task = setup(null, { resume: { sessionId: "missing-2", fork: false } });
     let outcome: { ok: boolean; text: string } | undefined;
     expect(task.runner.run("hello", (o) => (outcome = o))).toBeUndefined();
@@ -347,7 +341,6 @@ describe("HeadlessClaudeCode with the fake claude", () => {
 
 test("a session id that could read as a flag is ignored; relative PATH entries never reach the child", () => {
   expect(parseClaudeLine(JSON.stringify({ type: "system", subtype: "init", session_id: "--dangerously-skip-permissions" }))).toBeUndefined();
-  // A bad id on a result drops the id, never the answer.
   expect(parseClaudeLine(JSON.stringify({ type: "result", result: "x", session_id: "-x" }))).toEqual({ kind: "result", text: "x", error: false });
   expect(childEnv({ HOME: "/h", PATH: ".:bin:/usr/bin" }).PATH!.split(":")).not.toContain(".");
   expect(childEnv({ HOME: "/h", PATH: ".:bin:/usr/bin" }).PATH!.split(":")).not.toContain("bin");
@@ -364,5 +357,5 @@ test("tooBroad: root, home, folders above home and symlinks to them; a project f
   expect(tooBroad(join(base, "Users"), home)).toBe(true);
   expect(tooBroad(join(base, "link-to-home"), home)).toBe(true);
   expect(tooBroad(join(home, "proj"), home)).toBe(false);
-  expect(tooBroad(join(home, "proj"), join(home, "pro"))).toBe(false); // a sibling prefix is not "above"
+  expect(tooBroad(join(home, "proj"), join(home, "pro"))).toBe(false);
 });

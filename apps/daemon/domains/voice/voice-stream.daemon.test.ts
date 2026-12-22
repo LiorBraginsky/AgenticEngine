@@ -1,10 +1,3 @@
-/**
- * Voice latency, real producer → consumer path (CLAUDE.md gate 2): a real daemon runs the brain
- * on an OpenAI-compatible model served by a fake loopback server that streams the reply and then
- * HOLDS the stream open. The voice socket links its turn to that brain session (`turn_link`) and
- * must start speaking the first sentence while the model is still writing, i.e. before the
- * overlay could have received any show_text. No test sleeps: waits are event-driven with deadlines.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,7 +20,6 @@ const ENV_KEYS = [
   "AGENTIC_VOICE_IDLE_MS",
 ];
 
-/** Fake OpenAI-compatible chat endpoint: streams the first sentence, then waits for `release`. */
 let release: () => void = () => undefined;
 const released = new Promise<void>((r) => (release = r));
 let modelRequests = 0;
@@ -44,7 +36,7 @@ const model = Bun.serve({
       async start(ctl) {
         ctl.enqueue(enc.encode(chunk({ role: "assistant", content: "Hello there. " })));
         ctl.enqueue(enc.encode(chunk({ content: "Second" })));
-        await released; // the model is still "writing"
+        await released;
         ctl.enqueue(enc.encode(chunk({ content: " one." })));
         ctl.enqueue(enc.encode(chunk({}, "stop")));
         ctl.enqueue(enc.encode("data: [DONE]\n\n"));
@@ -139,7 +131,6 @@ test("speech starts at the first sentence while the brain is still streaming its
       "user_turn",
     );
 
-    // What the overlay does: send the transcript to the brain, then link the voice turn to it.
     const cid = crypto.randomUUID();
     main.send(JSON.stringify({ type: "session_start", trigger: "user", text: turn.text, client_session_id: cid }));
     voice.send(JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: cid }));
@@ -149,13 +140,11 @@ test("speech starts at the first sentence while the brain is still streaming its
       "speak_started before the reply is complete",
     );
     expect(started).toBeDefined();
-    // The model has not finished: the overlay holds no answer yet, the brain still streams.
     expect(mainTypes).not.toContain("tool_call");
     expect(modelRequests).toBe(1);
 
     release();
     await until(() => (mainTypes.includes("session_end") ? true : undefined), "brain turn end");
-    // The final speak (what the overlay sends after show_text) adds nothing already said.
     voice.send(JSON.stringify({ type: "speak", turn_id: turn.turn_id, text: "Hello there. Second one." }));
     await until(() => vmsgs.find((m) => m.type === "speak_done" && m.turn_id === turn.turn_id), "speak_done");
     expect(vmsgs.filter((m) => m.type === "speak_started")).toHaveLength(1);
@@ -166,11 +155,10 @@ test("speech starts at the first sentence while the brain is still streaming its
 });
 
 test("captions on the real path: user_partial while talking, then each spoken sentence as speak_text before its audio", async () => {
-  release(); // this test's model reply streams straight through
+  release();
   const voice = await open("/voice");
   const main = await open("/");
   const vmsgs: ServerMessage[] = [];
-  /** Text frame types and "audio", in arrival order. */
   const order: string[] = [];
   voice.addEventListener("message", (e: MessageEvent) => {
     if (typeof e.data === "string") {
@@ -190,7 +178,6 @@ test("captions on the real path: user_partial while talking, then each spoken se
   try {
     voice.send(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
     await until(() => vmsgs.find((m) => m.type === "voice_state" && m.state === "listening"), "listening");
-    // 1.6 s of speech: the daemon (interim on by default) captions it before the turn ends.
     for (let i = 0; i < 16; i++) voice.send(new Int16Array(1600).fill(5000));
     await until(() => vmsgs.find((m) => m.type === "user_partial"), "user_partial while talking");
     for (let i = 0; i < 5; i++) voice.send(new Int16Array(1600));
@@ -209,7 +196,6 @@ test("captions on the real path: user_partial while talking, then each spoken se
 
     const texts = vmsgs.filter((m) => m.type === "speak_text").map((m) => (m as { text: string }).text);
     expect(texts).toEqual(["Hello there.", "Second one."]);
-    // Each caption comes before that sentence's audio: the overlay can time it to playback.
     const reply = order.slice(order.indexOf("speak_started"));
     const first = reply.indexOf("speak_text");
     const second = reply.lastIndexOf("speak_text");
@@ -222,7 +208,7 @@ test("captions on the real path: user_partial while talking, then each spoken se
 });
 
 test("the real path: the user goes on right after a turn, so its brain ends cancelled and shows nothing", async () => {
-  release(); // the model answers straight through
+  release();
   const voice = await open("/voice");
   const main = await open("/");
   const vmsgs: ServerMessage[] = [];
@@ -248,13 +234,12 @@ test("the real path: the user goes on right after a turn, so its brain ends canc
     const cid = crypto.randomUUID();
     main.send(JSON.stringify({ type: "session_start", trigger: "user", text: half.text, client_session_id: cid }));
     voice.send(JSON.stringify({ type: "turn_link", turn_id: half.turn_id, client_session_id: cid }));
-    // …a pause, and the user goes on with the same phrase
     for (let i = 0; i < 10; i++) voice.send(new Int16Array(1600).fill(5000));
     for (let i = 0; i < 5; i++) voice.send(new Int16Array(1600));
     await until(() => vmsgs.find((m) => m.type === "turn_retracted" && m.turn_id === half.turn_id), "turn_retracted");
     const end = await until(() => mainMsgs.find((m) => m.type === "session_end"), "the half's brain turn ends");
     expect(end.reason).toBe("cancelled");
-    expect(mainMsgs.some((m) => m.type === "tool_call")).toBe(false); // no show_text for the half
+    expect(mainMsgs.some((m) => m.type === "tool_call")).toBe(false);
     await until(() => (vmsgs.filter((m) => m.type === "user_turn").length === 2 ? true : undefined), "the merged turn");
   } finally {
     voice.close();

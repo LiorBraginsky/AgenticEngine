@@ -1,13 +1,3 @@
-/**
- * Voice never turns itself on: the palette's mic button, Alt+V, the palette's voice command and
- * the Talk shortcut's pill, mounted as main.ts mounts them (mountVoice, mountQuickVoice), against a
- * stand-in shell (window.__TAURI_INTERNALS__) and a stand-in Engine /settings. With voice off a
- * start shows "voice is off", writes no settings and opens no socket; with voice on it opens one.
- * While voice is off the mic button carries an off mark, read when the palette is shown.
- *
- * Runs in a happy-dom window of its own (closed at the end, with the listeners and timers the
- * mounts leave on it) and puts the global WebSocket and AudioContext back afterwards.
- */
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { GlobalWindow } from "happy-dom";
 import type { SettingsApiDeps } from "../../settings/api.js";
@@ -22,9 +12,7 @@ const g = globalThis as unknown as Record<string, unknown>;
 const SAVED = ["window", "document", "WebSocket", "AudioContext"] as const;
 let saved: Record<string, unknown> = {};
 let win: GlobalWindow;
-/** Sockets the overlay opened (the browser factory's `new WebSocket`). */
 let sockets: string[];
-/** Settings calls the overlay made, by method. */
 let settingsCalls: string[];
 let deliver: (event: string) => void;
 
@@ -34,10 +22,6 @@ class FakeSocket {
   send(): void {}
   close(): void {}
 }
-/**
- * The global WebSocket while a test runs: a voice socket is recorded and faked; any other (a
- * client left reconnecting by an earlier test file) is the real one, untouched.
- */
 function socketsFor(real: new (url: string, protocols?: string[]) => object) {
   return function (url: string, protocols?: string[]): object {
     if (!url.endsWith("/voice")) return new real(url, protocols);
@@ -65,7 +49,7 @@ beforeEach(() => {
   const listeners = new Map<string, number[]>();
   let next = 1;
   const answers: Record<string, unknown> = {
-    voice_muted: true, // muted: a session opens no microphone here
+    voice_muted: true,
     "plugin:window|cursor_position": new Error("no pointer"),
   };
   (win as unknown as Record<string, unknown>)["__TAURI_INTERNALS__"] = {
@@ -95,10 +79,8 @@ afterEach(async () => {
   for (const k of SAVED) g[k] = saved[k];
 });
 
-/** Voice on or off in the stand-in Engine, or "down": it cannot be reached. */
 type EngineVoice = boolean | "down";
 
-/** A stand-in Engine whose GET /settings/turns says voice is `on`; every call is recorded. */
 function engine(on: EngineVoice): SettingsApiDeps {
   return {
     baseUrl: "http://engine",
@@ -113,7 +95,6 @@ function engine(on: EngineVoice): SettingsApiDeps {
 }
 const READ = "GET /settings/turns";
 
-/** Waits for a condition the overlay reaches through promises and the shell's answers (no fixed sleep). */
 async function until(what: string, ok: () => boolean): Promise<void> {
   for (let i = 0; i < 200; i++) {
     if (ok()) return;
@@ -124,12 +105,11 @@ async function until(what: string, ok: () => boolean): Promise<void> {
 
 function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb") {
   const button = document.createElement("button");
-  button.title = "Voice (Alt+V)"; // as main.ts names it
+  button.title = "Voice (Alt+V)";
   button.setAttribute("aria-label", "Voice");
   const label = document.createElement("span");
   document.body.append(button, label);
   const ref: { quick?: QuickVoice } = {};
-  /** The Engine's voice setting (changeable mid-test) and how many of its answers the overlay got. */
   const st = { on, answers: 0 };
   const voice: MountedVoice = mountVoice({
     button,
@@ -158,7 +138,6 @@ function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb") {
     const b = document.querySelector<HTMLElement>("#companion .cp-bubble");
     return b === null || b.hidden ? undefined : b.textContent;
   };
-  /** A right click on the companion: the menu it would show, and its `pick`. */
   const openMenu = (): typeof menu => {
     const W = (win as unknown as { MouseEvent: new (t: string, i: object) => Event }).MouseEvent;
     document.querySelector("#companion")!.dispatchEvent(new W("contextmenu", { bubbles: true, cancelable: true }));
@@ -167,10 +146,6 @@ function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb") {
   return { button, label, voice, quick, pillText, bubbleText, openMenu, st };
 }
 
-/**
- * mountVoice asks the shell for the tray's mute state at once and takes no start until it has the
- * answer; the stand-in shell answers at once, so one turn of the event loop has it read.
- */
 const muteRead = (): Promise<void> => new Promise<void>((r) => setTimeout(r, 0));
 
 const OFF_LABEL = "off: turn voice on in Settings";
@@ -184,9 +159,9 @@ test("voice off: the mic button and Alt+V show that voice is off; no settings wr
   expect(m.voice.active).toBe(false);
   const Keyboard = (win as unknown as { KeyboardEvent: new (t: string, i: object) => Event }).KeyboardEvent;
   window.dispatchEvent(new Keyboard("keydown", { code: "KeyV", altKey: true, bubbles: true }));
-  expect(m.voice.active).toBe(true); // the start is being checked
+  expect(m.voice.active).toBe(true);
   await until("voice is off shown again", () => !m.voice.active && m.label.textContent === OFF_LABEL);
-  expect(settingsCalls).toEqual([READ, READ]); // read per start, never written
+  expect(settingsCalls).toEqual([READ, READ]);
   expect(sockets).toEqual([]);
 });
 
@@ -205,11 +180,10 @@ test("voice off, look with an orb: the Talk shortcut brings the companion up, wh
   deliver(EV_VOICE_HOTKEY);
   await until("the bubble says voice is off", () => m.bubbleText() === "Voice is off: turn it on in Settings");
   expect(document.documentElement.dataset["layout"]).toBe("companion");
-  expect(m.quick.isPill).toBe(true); // closing: the error stays a moment, then the orb tucks away
+  expect(m.quick.isPill).toBe(true);
   expect(m.voice.active).toBe(false);
   expect(settingsCalls).toEqual([READ]);
   expect(sockets).toEqual([]);
-  // The palette hotkey ends that moment at once (and its timer with it): the window is the palette.
   deliver(EV_PANEL_SHOWN);
   await until("the palette", () => !m.quick.isPill && document.documentElement.dataset["layout"] === undefined);
   expect(sockets).toEqual([]);
@@ -221,11 +195,10 @@ test("voice off: the Talk shortcut brings the pill up, which says voice is off, 
   deliver(EV_VOICE_HOTKEY);
   await until("the pill says voice is off", () => m.pillText() === "Voice is off: turn it on in Settings");
   expect(document.documentElement.dataset["layout"]).toBe("pill");
-  expect(m.quick.isPill).toBe(true); // closing: the error stays a moment, then the pill hides
+  expect(m.quick.isPill).toBe(true);
   expect(m.voice.active).toBe(false);
   expect(settingsCalls).toEqual([READ]);
   expect(sockets).toEqual([]);
-  // The palette hotkey ends that moment at once (and its timer with it).
   deliver(EV_PANEL_SHOWN);
   await until("the pill gone", () => !m.quick.isPill && document.documentElement.dataset["layout"] === undefined);
 });
@@ -240,7 +213,7 @@ test("voice off: the companion's menu cannot turn voice on (mute and stop are gr
   expect([enabled("hush"), enabled("mic")]).toEqual([false, false]);
   menu.pick("mic");
   expect(m.voice.active).toBe(false);
-  expect(m.voice.muted).toBe(true); // the tray's mute (this shell starts muted) is untouched
+  expect(m.voice.muted).toBe(true);
   expect(settingsCalls).toEqual([READ]);
   expect(sockets).toEqual([]);
 });
@@ -268,11 +241,8 @@ test("voice on: the companion's menu offers the mic of the running conversation 
   await until("the session started", () => sockets.length === 1);
   expect(document.documentElement.dataset["layout"]).toBe("companion");
   const mic = (): CompanionMenuEntry | undefined => m.openMenu().entries.find((e) => e.kind === "item" && e.id === "mic");
-  // This shell starts with the tray's mute on: summoning the orb did not lift it.
   expect(m.voice.muted).toBe(true);
   expect(mic()).toMatchObject({ label: "Unmute microphone", enabled: true });
-  // Hidden completely: voice stops, the window is the palette's, and a mute that was set in the
-  // tray is still on (only a mute made from the orb ends with its conversation).
   m.openMenu().pick("hide");
   await until("hidden completely", () => !m.quick.isPill && document.documentElement.dataset["layout"] === undefined);
   expect(m.voice.active).toBe(false);
@@ -287,25 +257,24 @@ test("voice on: the mic button opens one socket, as before, and writes no settin
   m.button.click();
   await until("the session started", () => sockets.length === 1);
   expect(m.voice.active).toBe(true);
-  m.button.click(); // stop
+  m.button.click();
   expect(m.voice.active).toBe(false);
   expect(settingsCalls).toEqual([READ]);
   expect(sockets.length).toBe(1);
 });
 
-/** The palette is shown (lib.rs "panel-shown") and the overlay has acted on the Engine's answer. */
 async function showPalette(m: ReturnType<typeof mount>): Promise<void> {
   const before = m.st.answers;
   deliver(EV_PANEL_SHOWN);
   await until("the Engine answered", () => m.st.answers === before + 1);
-  await new Promise<void>((r) => setTimeout(r, 0)); // the answer's own .then has run
+  await new Promise<void>((r) => setTimeout(r, 0));
 }
 const offMark = (b: HTMLButtonElement): string | undefined => b.dataset["voice"];
 
 test("voice off: the palette shown marks the mic button off (named so for screen readers); no write, no socket", async () => {
   const m = mount(false);
   await muteRead();
-  expect(offMark(m.button)).toBeUndefined(); // nothing is known before the palette is shown
+  expect(offMark(m.button)).toBeUndefined();
   await showPalette(m);
   expect(offMark(m.button)).toBe("off");
   expect(m.button.getAttribute("aria-label")).toBe(VOICE_OFF_NAME);
@@ -313,7 +282,6 @@ test("voice off: the palette shown marks the mic button off (named so for screen
   expect(m.button.getAttribute("aria-pressed")).toBe("false");
   expect(settingsCalls).toEqual([READ]);
   expect(sockets).toEqual([]);
-  // A press still only says voice is off, and the mark stays.
   m.button.click();
   await until("voice is off shown", () => !m.voice.active && m.label.textContent === OFF_LABEL);
   expect(offMark(m.button)).toBe("off");
@@ -343,7 +311,7 @@ test("a start that finds voice off marks the button; a start that connects clear
   m.button.click();
   await until("the session started", () => sockets.length === 1);
   expect(offMark(m.button)).toBeUndefined();
-  m.button.click(); // stop
+  m.button.click();
 });
 
 test("the Engine cannot be asked when the palette is shown: the button is not marked off (unknown is not off)", async () => {

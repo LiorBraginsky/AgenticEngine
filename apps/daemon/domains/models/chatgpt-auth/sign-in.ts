@@ -1,19 +1,4 @@
-/**
- * "Sign in with ChatGPT" for plan usage (Phase 2 S2c): OpenAI's flow for open-source and local
- * apps, as documented at developers.openai.com/siwc/token-sharing-open-source/sign-in
- * (checked 2026-12-09).
- *
- *  - First sign-in registers dynamically (`client_id=dynamic_agent_client`, `agent_name_hint`,
- *    `ext_agent_host_id`); the callback returns the per-account issued client id (`oaiapp_…`),
- *    which every later sign-in and refresh uses.
- *  - PKCE S256, `state`, OIDC `nonce`; redirect exactly `http://127.0.0.1:<port>/auth/callback`.
- *  - The ID token is verified against OpenAI's JWKS (issuer, audience = issued client id,
- *    exp and iat required) and its nonce; it is not stored. Without the plan scope nothing is stored.
- *  - The loopback listener serves ONE request on 127.0.0.1, then closes; 5-minute deadline.
- *    It runs only inside this CLI, never in the daemon.
- *
- * Nothing here logs a token, code or verifier.
- */
+// https://developers.openai.com/siwc/token-sharing-open-source/sign-in
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
@@ -39,8 +24,6 @@ export interface AuthorizeParams {
   state: string;
   nonce: string;
   challenge: string;
-  /** Reauth: the account's issued client id. (No `id_token_hint`: the URL is printed and
-   *  passed to `open`, so it carries only public values.) */
   returning?: { issuedClientId: string };
 }
 
@@ -65,7 +48,6 @@ export type CallbackResult =
   | { ok: true; code: string; issuedClientId: string; scope?: string }
   | { ok: false; detail: string };
 
-/** Check one callback query against the pending attempt. */
 export function readCallback(params: URLSearchParams, expect: { state: string; issuedClientId?: string }): CallbackResult {
   if (params.get("state") !== expect.state) return { ok: false, detail: "sign-in reply did not match this attempt (state)" };
   const error = params.get("error");
@@ -107,7 +89,6 @@ export async function verifyIdToken(
 
 const Discovery = z.object({ issuer: z.string(), jwks_uri: z.string().url() });
 
-/** OpenAI's JWKS, found through the issuer's discovery document (issuer must match). */
 export async function openaiJwks(fetchImpl: typeof globalThis.fetch = globalThis.fetch): Promise<JWTVerifyGetKey> {
   const res = await fetchImpl(`${AUTH_ISSUER}/.well-known/openid-configuration`, { redirect: "error", signal: AbortSignal.timeout(10_000) });
   const d = Discovery.parse(await res.json());
@@ -117,10 +98,8 @@ export async function openaiJwks(fetchImpl: typeof globalThis.fetch = globalThis
   return createRemoteJWKSet(u);
 }
 
-/** One request on 127.0.0.1:<random>/auth/callback, then closed. */
 export interface CallbackListener {
   redirectUri: string;
-  /** Resolves with the callback query, or null at the deadline. */
   next: Promise<URLSearchParams | null>;
   close(): void;
 }
@@ -131,7 +110,6 @@ export function listenForCallback(deadlineMs = SIGN_IN_DEADLINE_MS): CallbackLis
   let resolve!: (v: URLSearchParams | null) => void;
   const next = new Promise<URLSearchParams | null>((r) => (resolve = r));
   let served = false;
-  // The kernel's serve binds 127.0.0.1, the address the redirect URI below names.
   const server = serve({
     port: 0,
     fetch(req) {
@@ -160,7 +138,6 @@ export interface SignInDeps {
   fetch?: typeof globalThis.fetch;
   listen?: (deadlineMs: number) => CallbackListener;
   now?: () => number;
-  /** Register a new ChatGPT account instead of re-authorizing the stored one. */
   newAccount?: boolean;
 }
 
@@ -183,7 +160,6 @@ export async function signIn(deps: SignInDeps): Promise<SignInResult> {
   const stored = storedRead.ok ? decodeRecord(storedRead.value) : null;
   const returning = stored && !deps.newAccount ? stored : null;
 
-  // Before the browser opens: a failure here must not waste the user's consent.
   let jwks: JWTVerifyGetKey;
   try {
     jwks = await deps.jwks();
@@ -238,7 +214,6 @@ export async function signIn(deps: SignInDeps): Promise<SignInResult> {
       refresh: t.tokens.refresh_token,
       savedAt: now(),
     };
-    // Same lock as the daemons' refresh, so a refresh in flight never overwrites this sign-in.
     let lock: Lock | null;
     try {
       lock = await acquireLock(deps.lockPath, { waitMs: 15_000 });

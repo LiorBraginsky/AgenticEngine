@@ -1,7 +1,3 @@
-/**
- * GET /settings/local-models through the real daemon: the real SettingsStore points the
- * "ollama" endpoint at a real loopback stand-in for Ollama, so the whole path runs.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

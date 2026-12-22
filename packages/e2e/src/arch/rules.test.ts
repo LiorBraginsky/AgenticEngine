@@ -1,7 +1,3 @@
-/**
- * Canary for the architecture checker: every rule runs on a small in-memory fixture graph with
- * one deliberate violation, so a rule that silently stops matching fails here.
- */
 import { describe, expect, test } from "bun:test";
 import { buildGraph, isDocPath, isGenerated, isScannedSource, isTestPath, type Coverage, type Doc, type SourceText, type WorkspacePackage } from "./graph.js";
 import { layout, type Layout } from "./layout.js";

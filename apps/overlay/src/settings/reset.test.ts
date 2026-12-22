@@ -17,7 +17,7 @@ function mount(reset: () => Promise<unknown>) {
   mountReset(host, {
     reset: () => { calls++; return reset(); },
     clearLocal: () => { cleared++; },
-    restart: () => { restarts++; return new Promise(() => { /* the app restarts */ }); },
+    restart: () => { restarts++; return new Promise(() => {}); },
   });
   const click = (action: string) => host!.querySelector<HTMLButtonElement>(`[data-action=${action}]`)!.click();
   return { click, calls: () => calls, cleared: () => cleared, restarts: () => restarts, host: host };
@@ -59,10 +59,8 @@ test("a refusal is explained and nothing else happens", async () => {
   await flush();
   expect(m.host.querySelector("[data-reset-note]")?.textContent).toBe(refusalText("foreign-daemon"));
   expect(m.host.querySelector("[data-action=reset-start]")).not.toBeNull();
-  // A refusal deleted nothing, so this page's data stays too, and the app does not restart.
   expect(m.cleared()).toBe(0);
   expect(m.restarts()).toBe(0);
-  // A second try is not styled as an error.
   m.click("reset-start");
   expect(m.host.querySelector("[data-reset-note]")?.className).toBe("hint");
   expect(refusalText(new Error("x"))).toBe("The reset did not run. Nothing was deleted.");

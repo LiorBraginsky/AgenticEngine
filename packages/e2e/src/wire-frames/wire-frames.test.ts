@@ -1,9 +1,3 @@
-/**
- * Frames that crossed the wire in the test suite, against the shipped @agentic/protocol and
- * @agentic/voice-wire schemas. frames.json lists, per exported schema, the frames it must accept
- * and the ones it must refuse (an unknown type, a bad value, a missing field, junk). An accepted
- * frame parses to itself: no key is added, dropped or reordered.
- */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

@@ -1,13 +1,3 @@
-/**
- * POST /rituals/runs/:id/skip exists on the real daemon (its own process, as the app starts it).
- *
- * A run is made only by the ritual scheduler, for a ritual time inside the span it looks at: from
- * its last pass (`scheduler.lastTick` in `<dataDir>/rituals.sqlite`) to now. A ritual is set for
- * the previous whole minute, the daemon is stopped, its last pass is moved to one second before
- * that minute, and the daemon is started again; its first pass records the occurrence as a run due
- * now. The route skips that run (200), and a second skip gets the route's own refusal of a run
- * that is no longer due (409 not_skippable), an answer the rituals surface gives nowhere else.
- */
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "bun:test";
@@ -27,7 +17,6 @@ beforeAll(async () => {
   model = new ScriptedModel(() => ({ text: "ok" }));
   inst = new Installation({ settings: localModelSettings(model.baseUrl) });
   const first = await inst.start();
-  // The previous whole minute of the local clock (the scheduler reads ritual times as local time).
   const at = new Date(Date.now() - 60_000);
   at.setSeconds(0, 0);
   const made = await first.api<{ ritual: { id: string } }>("POST", "/rituals", { name: "Skip me", times: [`${pad(at.getHours())}:${pad(at.getMinutes())}`], enabled: true });

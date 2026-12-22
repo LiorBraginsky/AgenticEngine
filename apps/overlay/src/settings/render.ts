@@ -1,7 +1,3 @@
-/**
- * Settings screen renderer: a pure function of (view, draft, ui) plus callbacks.
- * DOM via createElement/textContent only.
- */
 import { h, section } from "./dom.js";
 import { assistantSection, endpointsSection, keysSection, modelsSection } from "./sections-models.js";
 import { presenceSection, proactivitySection, voiceSection } from "./sections-voice.js";
@@ -19,10 +15,6 @@ const CONN_TEXT: Record<ConnState, string> = {
   "no-token": "🔒 No auth token found — is the engine installed?",
 };
 
-/**
- * Problems only. A healthy connection is a dot in the sidebar footer (audit A-02), so this card
- * exists only when something needs the user's attention, and then it shows in every section.
- */
 function statusSection(view: SettingsView | null, ui: UiState): HTMLElement | null {
   const children: (Node | null)[] = [];
   if (ui.conn !== "connected" && ui.conn !== "connecting") children.push(h("p", { className: `conn ${ui.conn}`, attrs: { "data-conn": ui.conn }, text: CONN_TEXT[ui.conn] }));
@@ -31,7 +23,6 @@ function statusSection(view: SettingsView | null, ui: UiState): HTMLElement | nu
   return children.length ? section("status", "Needs attention", children) : null;
 }
 
-/** Settings the environment sets win over this screen; that detail lives in Advanced. */
 function envSection(view: SettingsView): HTMLElement | null {
   if (!view.status.overriddenByEnv.length) return null;
   return section("env", "Set by the environment", [
@@ -39,12 +30,10 @@ function envSection(view: SettingsView): HTMLElement | null {
   ]);
 }
 
-/** The engine's connection state in words, for the sidebar footer. */
 export function connText(conn: ConnState): string {
   return conn === "connected" ? "Engine connected" : CONN_TEXT[conn];
 }
 
-/** "Saved · Undo", "Undone", or why a change was not saved, plus the engine's issues. */
 function toast(ui: UiState, cb: Callbacks): HTMLElement {
   const box = h("div", { className: "st-toast", attrs: { "data-toast": "", role: "status", "aria-live": "polite" } });
   const t = ui.toast;
@@ -69,7 +58,6 @@ function toast(ui: UiState, cb: Callbacks): HTMLElement {
   return box;
 }
 
-/** Refresh only the toast, keeping the form's DOM (and the field being typed in). */
 export function updateToast(root: HTMLElement, ui: UiState, cb: Callbacks): void {
   const old = root.querySelector("[data-toast]");
   const next = toast(ui, cb);
@@ -98,7 +86,6 @@ export function render(root: HTMLElement, view: SettingsView | null, draft: Engi
     assistantSection(view, draft, cb),
     envSection(view),
   ].filter((c): c is HTMLElement => c !== null);
-  // Each card belongs to one section (tabs.ts); a problem card shows in every section.
   for (const c of cards) {
     const tab = SECTION_TAB[c.dataset["section"] ?? ""];
     if (tab) c.dataset["tab"] = tab;

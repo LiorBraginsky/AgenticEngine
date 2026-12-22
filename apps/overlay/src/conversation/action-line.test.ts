@@ -1,7 +1,3 @@
-/**
- * The memory line under an Engine reply, drawn by the shared feed view (palette chat, Memory
- * History) from the actions the daemon sent with the reply, and its one-line summary in the card.
- */
 import { afterEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -58,7 +54,6 @@ test("collapsed: one line of verb and count under the reply, same kinds counted 
   expect(toggle(el).tagName).toBe("BUTTON");
   expect(toggle(el).getAttribute("aria-expanded")).toBe("false");
   expect(el.querySelector(".feed-acts-list")).toBeNull();
-  // The fact texts are not shown until the line is opened.
   expect(el.textContent).not.toContain("lives in Lisbon");
 });
 
@@ -88,7 +83,6 @@ test("a click opens the facts grouped under their verb and a second click closes
   expect(toggle(el).getAttribute("aria-expanded")).toBe("true");
   const list = el.querySelector<HTMLElement>(".feed-acts-list")!;
   expect(toggle(el).getAttribute("aria-controls")).toBe(list.id);
-  // The verb once, as a heading; the facts bare under it. A forget has no text: its count.
   expect(heads(el)).toEqual(["Recalled", "Remembered", "Forgot 1 fact"]);
   expect(items(el)).toEqual(["likes oolong tea", "takes oat milk", "lives in Lisbon"]);
   expect(document.activeElement).toBe(toggle(el));
@@ -106,7 +100,6 @@ test("a failed action is visible in words, with no internals and no text; with n
   expect(el.querySelector(".feed-acts-plain")?.textContent).toBe("Forgot 1 fact · Could not remember 1 fact");
   expect(el.querySelector(".feed-acts-toggle")).toBeNull();
   expect(el.querySelector(".feed-act-undo")).toBeNull();
-  // No line button to hold the row's tab stop: Forget keeps its own.
   expect(el.querySelector<HTMLElement>(".msg-forget")!.tabIndex).toBe(0);
 });
 
@@ -122,7 +115,6 @@ test("remembered facts the daemon does not name are counted, with no claim about
   expect(heads(mixed)).toEqual(["Recalled", "Remembered 1 fact"]);
   view?.dispose();
   scroller?.remove();
-  // Nothing named: plain words, nothing to open or undo.
   const plain = await draw(turn([{ kind: "remembered" }]), { memoryActions: { undo: async () => true, openFact: () => undefined } });
   expect(plain.querySelector(".feed-acts")?.textContent).toBe("Remembered 1 fact");
   expect(plain.querySelector(".feed-acts button")).toBeNull();
@@ -140,14 +132,12 @@ test("after Undo the item reads as undone until the next read, which shows what 
   el.querySelector<HTMLButtonElement>(".feed-act-undo")!.click();
   await settle();
   expect(items(el)).toEqual(["likes oolong tea (undone)"]);
-  // The daemon now counts the remember only.
   conv.all[1] = { ...conv.all[1]!, actions: [{ kind: "remembered" }] };
   await view.refresh();
   expect(el.querySelector(".feed-acts")?.textContent).toBe("Remembered 1 fact");
-  // Were the line ever handed another fact of the same text, it would not offer Undo again.
   conv.all[1] = { ...conv.all[1]!, actions: [{ kind: "remembered", text: "likes oolong tea", fact_id: OAT }] };
   await view.refresh();
-  expect(toggle(el).getAttribute("aria-expanded")).toBe("true"); // still open from before
+  expect(toggle(el).getAttribute("aria-expanded")).toBe("true");
   expect(items(el)).toEqual(["likes oolong tea"]);
   expect(el.querySelector(".feed-act-undo")).toBeNull();
   expect(calls).toEqual([TEA]);
@@ -161,16 +151,16 @@ test("Undo forgets the remembered fact once, then the item reads as undone", asy
   });
   toggle(el).click();
   const undo = el.querySelectorAll<HTMLButtonElement>(".feed-act-undo");
-  expect(undo.length).toBe(1); // only the remembered fact has Undo
+  expect(undo.length).toBe(1);
   undo[0]!.click();
-  el.querySelector<HTMLButtonElement>(".feed-act-undo")!.click(); // a second press while it runs
+  el.querySelector<HTMLButtonElement>(".feed-act-undo")!.click();
   expect(calls).toEqual([CITY]);
   expect(el.querySelector<HTMLButtonElement>(".feed-act-undo")!.textContent).toBe("Undoing…");
   finish(true);
   await settle();
   expect(calls).toEqual([CITY]);
   expect(el.querySelector(".feed-act-undo")).toBeNull();
-  expect(items(el)).toEqual(["likes oolong tea", "takes oat milk", "lives in Lisbon", "lives in Lisbon (undone)"]); // only the remember reads as undone
+  expect(items(el)).toEqual(["likes oolong tea", "takes oat milk", "lives in Lisbon", "lives in Lisbon (undone)"]);
 });
 
 test("Undo under one reply marks only that reply's remember as undone", async () => {
@@ -186,7 +176,6 @@ test("Undo under one reply marks only that reply's remember as undone", async ()
   row("e1").querySelector<HTMLButtonElement>(".feed-act-undo")!.click();
   await settle();
   expect(items(row("e1"))).toEqual(["lives in Lisbon (undone)"]);
-  // The other line does not read as undone, and no longer offers to undo a fact that is gone.
   expect(items(row("e2"))).toEqual(["lives in Lisbon"]);
   expect(row("e2").querySelector(".feed-act-undo")).toBeNull();
 });
@@ -210,7 +199,6 @@ test("two lines with one fact: while one line's Undo runs the other line's Undo 
   expect(calls).toEqual([CITY]);
   finish(false);
   await settle();
-  // It failed: the fact is still there, so either line may try again.
   expect(row("e2").querySelector<HTMLButtonElement>(".feed-act-undo")!.disabled).toBe(false);
 });
 
@@ -294,7 +282,6 @@ test("an open list adds no tab stops: its facts and Undo join the line's arrow k
     }
     return seen;
   };
-  // Palette: no row controls.
   const el = await draw(turn([MIXED[0]!, MIXED[2]!]), { memoryActions: deps });
   toggle(el).click();
   const row = el.querySelector<HTMLElement>('.feed-row[data-key="e1"]')!;
@@ -309,7 +296,6 @@ test("an open list adds no tab stops: its facts and Undo join the line's arrow k
   expect(keys(row, "ArrowLeft", 1)).toEqual(["feed-act-undo:Undo"]);
   view?.dispose();
   scroller?.remove();
-  // History: the row's Forget controls follow the list's controls.
   const hist = await draw(turn([MIXED[2]!]), {
     memoryActions: deps,
     rowActions: (m) => (m.role === "engine"

@@ -1,12 +1,3 @@
-/**
- * The test preload every child loads from disk (test-setup/child-isolation.ts, put in BUN_OPTIONS
- * by test-setup/keychain-guard.ts) must reach no workspace package (`@agentic/*`) at run time:
- * inside the `bun build --compile` daemon a file loaded from disk cannot resolve one, and the
- * compiled daemon would fail to start under `bun test`.
- *
- * Walks the run-time import graph the way Bun loads it: Bun's own transpiler lists the imports
- * that survive transpiling, so type-only imports (erased) do not count.
- */
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -17,9 +8,7 @@ const ROOT = resolve(import.meta.dir, "../../../..");
 const PRELOAD = join(ROOT, "test-setup", "child-isolation.ts");
 
 interface Walk {
-  /** Repo-relative paths of every source file the preload loads. */
   files: string[];
-  /** `<file> -> <specifier>` for every bare (package) import reached. */
   bare: string[];
 }
 
@@ -37,7 +26,7 @@ function walkRunTimeImports(entry: string): Walk {
   const bare: string[] = [];
   const queue = [entry];
   while (queue.length > 0) {
-    const file = queue.pop() as string; // the loop condition guarantees an element
+    const file = queue.pop() as string;
     if (seen.has(file)) continue;
     seen.add(file);
     for (const { path: specifier } of transpiler.scanImports(readFileSync(file, "utf8"))) {

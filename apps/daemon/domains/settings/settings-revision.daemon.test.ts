@@ -1,8 +1,3 @@
-/**
- * The revision check on PUT /settings through the real daemon (spec: settings-version-check.md).
- * A writer that sends the revision it read is refused when another write landed in between;
- * a writer that sends none is accepted as before.
- */
 import { test, expect, beforeAll, afterAll, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -14,7 +9,6 @@ import { SettingsStore } from "./store.js";
 let dataDir: string;
 let prevDataDir: string | undefined;
 let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
-/** This install's token, chosen here and put in place before the daemon starts. */
 const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
 
 beforeAll(async () => {
@@ -57,7 +51,6 @@ test("GET carries the revision in the body and as the ETag; it changes only with
   expect(after.revision).not.toBe(body.revision);
   expect(saved.headers.get("etag")).toBe(`"${after.revision}"`);
 
-  // The same content again has the same revision (it names the content, not the write).
   const back = (await (await put(body.settings)).json()) as View;
   expect(back.revision).toBe(body.revision);
 });
@@ -69,8 +62,6 @@ test("PUT with the current revision saves; with a stale one → 412, nothing wri
   const current = (await ok.json()) as View;
   const fileBefore = onDisk();
 
-  // A second writer still holds `first`: its write must not undo the reply language.
-  // Both outcomes leave one line in the log, with key names only (live test 2026-12-12).
   const lines: string[] = [];
   const spy = spyOn(console, "log").mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(" ")));
   let stale: Response;
@@ -78,7 +69,7 @@ test("PUT with the current revision saves; with a stale one → 412, nothing wri
     stale = await put({ ...first.settings, presence: { ...first.settings.presence, mode: "voice" } }, `"${first.revision}"`);
     const again = await put({ ...current.settings, usage: "voice", voice: { ...current.settings.voice, enabled: true } }, `"${current.revision}"`);
     expect(again.status).toBe(200);
-    await put(current.settings); // back, so the rest of the test sees `current`
+    await put(current.settings);
   } finally {
     spy.mockRestore();
   }
@@ -170,7 +161,6 @@ test("store: a refused write notifies no subscriber; an accepted one notifies on
     expect(store.save({ ...s, voice: { ...s.voice, replyLanguage: "uk" } }, { ifRevision: [rev0] }).ok).toBe(true);
     expect(heard).toBe(1);
     expect(store.revision()).not.toBe(rev0);
-    // An invalid body with the right revision is still "invalid", not a conflict.
     const bad = store.save({ models: { brain: "openai-compat:x@nowhere" } }, { ifRevision: [store.revision()] });
     expect(bad.ok === false && bad.conflict).toBeFalsy();
     expect(new SettingsStore(dir).revision()).toBe(store.revision());
@@ -180,7 +170,7 @@ test("store: a refused write notifies no subscriber; an accepted one notifies on
 });
 
 test("changedSettingKeys names what changed and never a value or a name the user chose", async () => {
-  const settings = (await get()).settings as unknown as EngineSettings; // the test's View types only what it reads
+  const settings = (await get()).settings as unknown as EngineSettings;
   expect(changedSettingKeys(settings, settings)).toEqual([]);
   const next = {
     ...settings,

@@ -1,14 +1,8 @@
-/**
- * The voice continuation gate (AdvanceHooks.turnKept): a spoken turn the user went on with is
- * taken back and merged into the next one. Its brain must not act on the half (no tool that
- * acts, no stored reply), and a final turn acts as before.
- */
 import { expect, test } from "bun:test";
 import { createLlmAgentProvider } from "./llm-agent-provider.js";
 import type { ProviderInput, SessionMessage } from "./provider.js";
 import type { EngineToolPort } from "./engine-tools.js";
 
-// Model types from the provider's own options (the models domain has no door to import them through yet).
 type ModelClient = Parameters<typeof createLlmAgentProvider>[0]["model"];
 type ModelEvent = ModelClient extends { stream(...a: never[]): AsyncIterable<infer E> } ? E : never;
 
@@ -33,7 +27,6 @@ function scriptedModel(rounds: ModelEvent[][]) {
   return client;
 }
 
-/** A reminder-like engine tool that records every call (an effect). */
 function remindPort() {
   const calls: unknown[] = [];
   const port: EngineToolPort = {
@@ -47,7 +40,6 @@ function remindPort() {
   return { port, calls };
 }
 
-/** A gate the test opens by hand, counting how often the provider asked. */
 function gate() {
   let decide: (kept: boolean) => void = () => undefined;
   const p = new Promise<boolean>((r) => (decide = r));
@@ -77,12 +69,12 @@ test("taken back before its tool runs: the tool never acts, the turn ends cancel
   );
   await settle();
   expect(g.asked()).toBe(1);
-  expect(calls).toEqual([]); // waits for the window
+  expect(calls).toEqual([]);
   g.decide(false);
   const r = await done;
   expect(calls).toEqual([]);
   expect(r.ok).toBe(true);
-  expect(r.nextState.messages).toEqual(PRIOR); // the half is not in the thread
+  expect(r.nextState.messages).toEqual(PRIOR);
   expect(r.outbound.map((e) => e.type)).toEqual(["session_ack", "session_end"]);
   expect(r.outbound.at(-1)).toMatchObject({ type: "session_end", reason: "cancelled" });
   expect(r.ok && r.finalText).toBeUndefined();
@@ -100,7 +92,7 @@ test("a final turn: the tool acts once the window passed, and the reply is store
   expect(calls).toEqual([{ what: "call mum" }]);
   expect(r.ok && r.finalText).toBe("Done.");
   expect(r.nextState.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
-  expect(g.asked()).toBe(1); // asked once per turn
+  expect(g.asked()).toBe(1);
 });
 
 test("a reply with no tools taken back: nothing is stored and no text is shown", async () => {

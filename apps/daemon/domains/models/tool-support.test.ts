@@ -29,7 +29,7 @@ function fakeShow(reply: () => Response | Promise<Response>): { fetchFn: FetchFn
 const caps = (capabilities: unknown): Response => Response.json({ capabilities, license: "x", details: {} });
 
 beforeEach(() => _resetDetectedToolSupport());
-afterAll(() => _resetDetectedToolSupport()); // module state: leave none for other files
+afterAll(() => _resetDetectedToolSupport());
 
 describe("askToolSupport", () => {
   test("asks Ollama's own API at the origin, with the model id, and follows no redirect", async () => {
@@ -94,12 +94,12 @@ describe("BrainToolDetector", () => {
     const d = new BrainToolDetector({ env: ENV, fetchFn: f.fetchFn, onSupported: () => rebuilt++, log: quiet });
     expect(roleTarget("brain", ENV).tools).toBe(false);
     d.kick();
-    d.kick(); // one request at a time
+    d.kick();
     await d.settled();
     expect(f.calls).toHaveLength(1);
     expect(rebuilt).toBe(1);
     expect(roleTarget("brain", ENV).tools).toBe(true);
-    d.kick(); // answered: never asked again
+    d.kick();
     await d.settled();
     expect(f.calls).toHaveLength(1);
     expect(rebuilt).toBe(1);
@@ -166,7 +166,7 @@ describe("BrainToolDetector", () => {
     const d = new BrainToolDetector({ env, fetchFn, onSupported: () => rebuilt++, log: quiet });
     d.kick();
     env["AGENTIC_MODEL_BRAIN"] = "openai-compat:qwen3:8b@ollama";
-    d.kick(); // dropped: one request at a time
+    d.kick();
     release(caps(["completion"]));
     await d.settled();
     expect(asked).toEqual(["gemma4:e4b", "qwen3:8b"]);

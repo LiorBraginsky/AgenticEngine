@@ -32,7 +32,6 @@ pass() { RESULTS+=("${G}PASS${N}  $1"); echo "${G}PASS${N}  $1"; }
 fail() { RESULTS+=("${R}FAIL${N}  $1"); echo "${R}FAIL${N}  $1"; FAILED=$((FAILED + 1)); }
 warn() { RESULTS+=("${Y}WARN${N}  $1"); echo "${Y}WARN${N}  $1"; }
 
-# step "<name>" <command...>: run it, log to a file, PASS/FAIL, show the log tail on failure.
 step() {
   local name="$1"; shift
   local log="$LOGDIR/$(echo "$name" | tr -c 'A-Za-z0-9' '_').log"
@@ -50,9 +49,7 @@ echo "${B}AgenticEngine morning smoke${N}  ($(git rev-parse --short HEAD 2>/dev/
 echo "logs: $LOGDIR"
 echo
 
-# ── 1. Prerequisites ───────────────────────────────────────────────────────
 echo "${B}Prerequisites${N}"
-# CI runs Bun 1.4.x; on 1.3.x six happy-dom card tests fail (Promise is undefined inside the cards).
 if command -v bun >/dev/null; then
   BUN_V="$(bun --version)"
   case "$BUN_V" in
@@ -86,7 +83,6 @@ if lsof -nP -iTCP:7777 -sTCP:LISTEN >/dev/null 2>&1; then
 fi
 echo
 
-# ── 2. Install, checks, tests ──────────────────────────────────────────────
 echo "${B}Build and tests${N}"
 step "bun install --frozen-lockfile" bun install --frozen-lockfile
 if [ "$QUICK" = 0 ]; then step "lint" bun run lint:strict; fi
@@ -114,7 +110,6 @@ if [ "$APP" = 1 ]; then
 fi
 echo
 
-# ── 3. The real daemon, end to end ─────────────────────────────────────────
 echo "${B}Daemon smoke${N} (temp data dir, fake model; settings, chat, memory, connectors, approval)"
 SMOKE_ARGS=()
 [ -n "$SIDECAR" ] && SMOKE_ARGS+=(--daemon "$SIDECAR")
@@ -123,7 +118,6 @@ bun scripts/smoke/daemon-smoke.ts ${SMOKE_ARGS[@]+"${SMOKE_ARGS[@]}"} 2>&1 | tee
 if [ "${PIPESTATUS[0]}" = 0 ]; then pass "daemon smoke${SIDECAR:+ (the bundled binary)}"; else fail "daemon smoke — log: $LOGDIR/daemon-smoke.log"; fi
 echo
 
-# ── Summary ────────────────────────────────────────────────────────────────
 echo "${B}Summary${N}"
 for r in "${RESULTS[@]}"; do echo "  $r"; done
 echo

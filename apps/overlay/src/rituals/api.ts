@@ -1,12 +1,6 @@
-/**
- * Overlay client for the daemon's rituals surface (spec rituals-and-commitments §6).
- * Every reply is parsed with zod (CLAUDE.md: what crosses a trust boundary is schema-parsed).
- * The token rides the Authorization header only, never a URL, never a log.
- */
 import { createDaemonClient, type Sent } from "@agentic/daemon-client";
 import { RitualStartReply as StartReply, RitualsViewSchema, type RitualsView, type RitualView } from "@agentic/contracts";
 
-// The wire schemas live in @agentic/contracts (ROUTE_IO).
 export { RitualsViewSchema } from "@agentic/contracts";
 export type { CommitmentView, RitualsView, RitualView } from "@agentic/contracts";
 
@@ -18,7 +12,6 @@ export interface RitualsApiDeps {
 
 export interface RitualsApi {
   view(): Promise<RitualsView>;
-  /** Start a due run in the one conversation; resolves to the opening to submit, or undefined. */
   start(runId: string): Promise<string | undefined>;
   skip(runId: string): Promise<boolean>;
   setRitualEnabled(id: string, enabled: boolean): Promise<boolean>;
@@ -28,9 +21,7 @@ export interface RitualsApi {
 }
 
 export function createRitualsApi(deps: RitualsApiDeps): RitualsApi {
-  // Lower-case `authorization`; every request carries a JSON content-type (the GET too); no timeout.
   const client = createDaemonClient({ fetchFn: deps.fetchFn, baseUrl: deps.baseUrl, token: deps.token, authHeader: "authorization" });
-  /** True on a 2xx; false on any other status, a network error or a refused request. */
   const ok = async (p: () => Promise<Sent>): Promise<boolean> => {
     try {
       const sent = await p();
@@ -41,7 +32,6 @@ export function createRitualsApi(deps: RitualsApiDeps): RitualsApi {
   };
   return {
     async view() {
-      // No answer: an Error (the fetch's own error object does not come through the client).
       const sent = await client.send("rituals.view", undefined, { headers: { "content-type": "application/json" } });
       if (sent.kind !== "response") throw new Error("rituals: unreachable");
       if (!sent.ok) throw new Error(`rituals: HTTP ${sent.status}`);
@@ -67,13 +57,11 @@ export function createRitualsApi(deps: RitualsApiDeps): RitualsApi {
 
 const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/** "Every day · 21:30" / "Mon, Tue · 08:00, 21:30". */
 export function describeSchedule(r: Pick<RitualView, "times" | "days">): string {
   const days = r.days.length === 0 || r.days.length === 7 ? "Every day" : r.days.map((d) => DAY[d] ?? "?").join(", ");
   return `${days} · ${r.times.join(", ")}`;
 }
 
-/** Local "Thu 18:00" for a due time; "today 18:00" / "tomorrow 09:00" when close. */
 export function describeDue(ms: number, now: number): string {
   const d = new Date(ms);
   const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;

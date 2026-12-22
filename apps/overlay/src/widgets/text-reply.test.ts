@@ -1,7 +1,3 @@
-/**
- * DOM-harness tests for renderTextReply (C3-2).
- * Uses the same happy-dom environment as the color-picker renderer tests.
- */
 import { test, expect } from "bun:test";
 import { renderTextReply } from "./text-reply.js";
 
@@ -40,9 +36,7 @@ test("renderTextReply sets text via textContent, not innerHTML — unconstrained
   renderTextReply(host, xssAttempt);
   const content = host.querySelector(".text-reply-content");
   expect(content).not.toBeNull();
-  // textContent must equal the raw string — no HTML interpretation
   expect(content!.textContent).toBe(xssAttempt);
-  // Must NOT have parsed it into a script element
   expect(host.querySelector("script")).toBeNull();
 });
 
@@ -50,7 +44,6 @@ test("renderTextReply replaces previous content on successive calls (host is cle
   const host = makeHost();
   renderTextReply(host, "first");
   renderTextReply(host, "second");
-  // Only one card should exist
   expect(host.querySelectorAll(".text-reply-card").length).toBe(1);
   expect(host.querySelector(".text-reply-content")!.textContent).toBe("second");
 });

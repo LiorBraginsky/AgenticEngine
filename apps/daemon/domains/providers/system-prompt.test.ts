@@ -1,16 +1,3 @@
-/**
- * Unit tests for system-prompt.ts — prompt-composition (TDD: test-first).
- *
- * D1 frozen requirements (spec §3.1) — these target the capability-ABSENT variant
- * (spec §3.8 amendment: the capability-PRESENT variant flips D1-6; see the
- * "capability-conditional composition (2c §3.8)" describe block below):
- *   (1) truthful + unconditional "one persistent agent with memory across conversations with this user"
- *   (2) remembered section=PAST-conversations vs conversation=THIS-conversation discriminator (unambiguous)
- *   (3) never-claim-stateless / "nothing relevant" framing when there is no remembered section
- *   (4) user can view/edit/delete via the History page
- *   (5) no-fabricated-links rule
- *   (6) cannot-self-forget (spec §3.6 D-V6d) — capability-ABSENT variant ONLY
- */
 import { test, expect, describe } from "bun:test";
 import {
   BASE_SYSTEM_PROMPT,
@@ -23,15 +10,11 @@ import {
   composeSystemPrompt,
 } from "./system-prompt.js";
 
-// ── Module shape ───────────────────────────────────────────────────────────
-
 describe("REMEMBERED_LABEL", () => {
   test('equals "[remembered] " exactly (bracket word + one trailing space)', () => {
     expect(REMEMBERED_LABEL).toBe("[remembered] ");
   });
 });
-
-// ── Composition formula ────────────────────────────────────────────────────
 
 describe("COMPOSED_SYSTEM_PROMPT", () => {
   test("equals BASE_SYSTEM_PROMPT + double-newline + MEMORY_SELF_CONCEPT", () => {
@@ -49,8 +32,6 @@ describe("COMPOSED_SYSTEM_PROMPT", () => {
   });
 });
 
-// ── D1 requirement (1): truthful + unconditional persistent-agent phrasing ─
-
 describe("D1 requirement 1 — truthful persistent-agent ownership", () => {
   test('MEMORY_SELF_CONCEPT contains "one persistent agent" phrasing', () => {
     expect(MEMORY_SELF_CONCEPT.toLowerCase()).toContain("one persistent agent");
@@ -67,17 +48,13 @@ describe("D1 requirement 1 — truthful persistent-agent ownership", () => {
   });
 });
 
-// ── D1 requirement (2): remembered section=PAST vs conversation=THIS discriminator ─
-
 describe("D1 requirement 2 — remembered-section/THIS-conversation discriminator", () => {
   test("MEMORY_SELF_CONCEPT names the remembered-facts section (where PAST facts live)", () => {
-    // Facts reach the model as a system-prompt section (memory-block.ts), not as labelled messages.
     expect(MEMORY_SELF_CONCEPT).toContain(`"${MEMORY_SECTION_HEADING}" section`);
     expect(MEMORY_SELF_CONCEPT).not.toContain(REMEMBERED_LABEL.trim());
   });
 
   test("MEMORY_SELF_CONCEPT references THIS conversation / current conversation context", () => {
-    // Must explicitly call out that unlabelled messages are part of THIS conversation
     const lower = MEMORY_SELF_CONCEPT.toLowerCase();
     const hasCurrent =
       lower.includes("this conversation") ||
@@ -90,8 +67,6 @@ describe("D1 requirement 2 — remembered-section/THIS-conversation discriminato
     expect(MEMORY_SELF_CONCEPT.toLowerCase()).toContain("past");
   });
 });
-
-// ── D1 requirement (3): never-claim-stateless clause ──────────────────────
 
 describe("D1 requirement 3 — never-claim-stateless + nothing-relevant framing", () => {
   test('MEMORY_SELF_CONCEPT instructs not to claim stateless', () => {
@@ -109,12 +84,9 @@ describe("D1 requirement 3 — never-claim-stateless + nothing-relevant framing"
 
   test("MEMORY_SELF_CONCEPT covers the no-remembered-section scenario", () => {
     const lower = MEMORY_SELF_CONCEPT.toLowerCase();
-    // Must include "nothing relevant" AND reference absence of the remembered section
     expect(lower.includes("if there is no remembered section") && lower.includes("nothing relevant")).toBe(true);
   });
 });
-
-// ── D1 requirement (4): view/edit/delete + History page ───────────────────
 
 describe("D1 requirement 4 — user can view/edit/delete via History page", () => {
   test('MEMORY_SELF_CONCEPT contains "view, edit, and delete" phrasing', () => {
@@ -127,8 +99,6 @@ describe("D1 requirement 4 — user can view/edit/delete via History page", () =
     expect(MEMORY_SELF_CONCEPT).toContain("History page");
   });
 });
-
-// ── D1 requirement (5): no-fabricated-links rule ──────────────────────────
 
 describe("D1 requirement 5 — never invent or write out a History link", () => {
   test('MEMORY_SELF_CONCEPT instructs never to invent or fabricate a History link', () => {
@@ -147,8 +117,6 @@ describe("D1 requirement 5 — never invent or write out a History link", () => 
     }
   });
 });
-
-// ── D1 requirement (6): cannot self-forget (spec §3.6 D-V6d) ─────────────
 
 describe("D-V6d — self-concept cannot self-forget (capability-ABSENT variant; spec §3.8 amendment: the capability-PRESENT variant flips D1-6)", () => {
   test('MEMORY_SELF_CONCEPT contains "You cannot modify, delete, or forget your own memory."', () => {
@@ -174,8 +142,6 @@ describe("D-V6d — self-concept cannot self-forget (capability-ABSENT variant; 
   });
 });
 
-// ── D1-7: A′ recall-usage instruction (v2-07) ─────────────────────────────
-
 describe("D1-7 — A′ recall-usage: FIRST check remembered facts, USE it, NEVER say you lack info", () => {
   test('MEMORY_SELF_CONCEPT contains "FIRST check" recall-usage directive', () => {
     expect(MEMORY_SELF_CONCEPT).toContain("FIRST check");
@@ -192,53 +158,32 @@ describe("D1-7 — A′ recall-usage: FIRST check remembered facts, USE it, NEVE
   });
 });
 
-// ── D1-8: over-correction nuance instruction (v2-07) ──────────────────────
-
 describe("D1-8 — over-correction nuance: do NOT redirect user to History for just-given info", () => {
   test('MEMORY_SELF_CONCEPT contains the do-NOT-tell-History instruction for just-given info (v2-09 tightened)', () => {
-    // v2-09: "Do NOT tell the user to update, change, or fix the old information in the History page"
     expect(MEMORY_SELF_CONCEPT.toLowerCase()).toContain(
       "do not tell the user to update",
     );
   });
 
   test('MEMORY_SELF_CONCEPT restricts History-page mentions to "viewing, editing, or forgetting EXISTING" memories (v2-09 tightened)', () => {
-    // v2-09: "Only mention the History page for viewing, editing, or forgetting EXISTING remembered facts the user did NOT just change"
     expect(MEMORY_SELF_CONCEPT).toContain("EXISTING");
     expect(MEMORY_SELF_CONCEPT).toContain("did NOT just change");
   });
 });
 
-// ── v2-09: over-correction clause re-tightened ────────────────────────────
-
 test("v2-09: over-correction clause re-tightened — never redirect to History for a change/correction the user just stated", () => {
-  // The v2-09 tightened phrasing: "STATES a change" (not just "new things"):
   expect(MEMORY_SELF_CONCEPT).toContain("STATES a change");
-  // The v2-09 tightened directive: "a stated change is saved for you":
   expect(MEMORY_SELF_CONCEPT.toLowerCase()).toContain("a stated change is saved for you");
-  // The v2-09 "did NOT just change" restriction on when to mention History:
   expect(MEMORY_SELF_CONCEPT).toContain("did NOT just change");
-  // "captured automatically" must survive (the core over-correction clause):
   expect(MEMORY_SELF_CONCEPT).toContain("captured automatically");
-  // "do not tell the user to update" must survive in lowercase:
   expect(MEMORY_SELF_CONCEPT.toLowerCase()).toContain("do not tell the user to update");
-  // History only for EXISTING memories:
   expect(MEMORY_SELF_CONCEPT).toContain("EXISTING");
-  // D1 clauses must all SURVIVE (don't drop one while tightening another):
-  expect(MEMORY_SELF_CONCEPT).toContain(MEMORY_SECTION_HEADING);    // D1-2
-  expect(MEMORY_SELF_CONCEPT).toContain("not a stateless model");  // D1-1
-  expect(MEMORY_SELF_CONCEPT).toContain("FIRST check");            // D1-7 (A′)
-  expect(MEMORY_SELF_CONCEPT).toContain("cannot modify, delete, or forget your own memory"); // D1-6
-  expect(MEMORY_SELF_CONCEPT).toContain("Never invent, fabricate, or write out a History link"); // D1-5
+  expect(MEMORY_SELF_CONCEPT).toContain(MEMORY_SECTION_HEADING);
+  expect(MEMORY_SELF_CONCEPT).toContain("not a stateless model");
+  expect(MEMORY_SELF_CONCEPT).toContain("FIRST check");
+  expect(MEMORY_SELF_CONCEPT).toContain("cannot modify, delete, or forget your own memory");
+  expect(MEMORY_SELF_CONCEPT).toContain("Never invent, fabricate, or write out a History link");
 });
-
-// ── capability-conditional composition (2c §3.8) ──────────────────────────
-//
-// D8: system-prompt composition becomes a function of memory-action-port
-// capability. Capability-ABSENT stays byte-identical to today's
-// COMPOSED_SYSTEM_PROMPT (asserted mechanically below — the chunk's DoD
-// line). Capability-PRESENT flips D1-6 to honest tool-ownership with
-// boundaries (ADR-0016 decision 3).
 
 describe("capability-conditional composition (2c §3.8)", () => {
   test("composeSystemPrompt(false) is byte-identical to today's COMPOSED_SYSTEM_PROMPT", () => {
@@ -292,11 +237,9 @@ describe("capability-conditional composition (2c §3.8)", () => {
   });
 });
 
-// ── hybrid-05: search addendum (D6c/D6d) ──────────────────────────────────
-
 test("hybrid-05: composeSystemPrompt(true, false) is byte-identical to the 2c WITH_ACTIONS prompt", () => {
   expect(composeSystemPrompt(true, false)).toBe(COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS);
-  expect(composeSystemPrompt(true)).toBe(COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS); // default searchPresent=false
+  expect(composeSystemPrompt(true)).toBe(COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS);
 });
 
 test("hybrid-05: composeSystemPrompt(false, *) never claims tools (capability-absent, both directions)", () => {
@@ -306,12 +249,10 @@ test("hybrid-05: composeSystemPrompt(false, *) never claims tools (capability-ab
 
 test("hybrid-05: composeSystemPrompt(true, true) adds the search addendum (D6c/D6d) without dropping the action self-concept", () => {
   const p = composeSystemPrompt(true, true);
-  expect(p).toContain("search"); // claims the capability
-  expect(p).toContain("Memory window"); // still defers out-of-view forget/edit
-  expect(p.startsWith(COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS)).toBe(true); // additive onto WITH_ACTIONS
+  expect(p).toContain("search");
+  expect(p).toContain("Memory window");
+  expect(p.startsWith(COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS)).toBe(true);
 });
-
-// ── memory-fix-pass §D-post: D1-lang + D2 steering (capability-PRESENT only) ──
 
 describe("memory-fix-pass §D-post: D1-lang + D2 steering (capability-PRESENT only)", () => {
   const present = composeSystemPrompt(true).toLowerCase();
@@ -333,7 +274,6 @@ describe("memory-fix-pass §D-post: D1-lang + D2 steering (capability-PRESENT on
     const absent = composeSystemPrompt(false).toLowerCase();
     expect(absent).not.toContain("same language the user used");
     expect(absent).not.toContain("do not forget or rewrite them on your own");
-    // and the standing byte-identity test at :253 still asserts === COMPOSED_SYSTEM_PROMPT
   });
 
   test("names NO specific language (positioning ruling)", () => {

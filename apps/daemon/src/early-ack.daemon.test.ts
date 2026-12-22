@@ -1,8 +1,3 @@
-/**
- * Early ack (spec early-session-ack.md): the llm provider acks a turn before its model call,
- * so the daemon must deliver the rest of the turn even when its own post-turn bookkeeping
- * throws; otherwise the overlay holds an ack and waits for its 11-minute turn timer.
- */
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

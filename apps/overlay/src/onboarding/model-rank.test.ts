@@ -21,8 +21,6 @@ const ids = (xs: readonly VoiceModel[]): string[] => xs.map((x) => x.id);
 test("listening: with English alone the default is first; an added language brings its tuned model to the top", () => {
   expect(ids(rankFor(models, "stt", ["en"]))).toEqual(["base", "tuned-ru", "tuned-uk", "en-only"]);
   expect(ids(rankFor(models, "stt", ["en", "uk"]))).toEqual(["tuned-uk", "base", "tuned-ru", "en-only"]);
-  // Two added languages: both tuned models lead, in the catalogue's order; a model that does not
-  // hear every language of the user is last.
   expect(ids(rankFor(models, "stt", ["en", "uk", "ru"]))).toEqual(["tuned-ru", "tuned-uk", "base", "en-only"]);
 });
 
@@ -42,6 +40,5 @@ test("a better listening model is offered only when it is tuned for more of the 
   expect(betterListening(models, ["en"], "base")).toBeUndefined();
   expect(betterListening(models, ["en", "uk"], "base")?.id).toBe("tuned-uk");
   expect(betterListening(models, ["en", "uk"], "tuned-uk")).toBeUndefined();
-  // Already on a model tuned for one of two languages: the other tuned model is no better.
   expect(betterListening(models, ["uk", "ru"], "tuned-uk")).toBeUndefined();
 });

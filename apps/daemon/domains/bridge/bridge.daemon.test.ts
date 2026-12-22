@@ -1,9 +1,3 @@
-/**
- * Claude Code bridge end to end (spec claude-code-voice-bridge, gate 2 producer → consumer):
- * the REAL engine-voice channel class (as Claude Code would drive it, JSON-RPC lines) connected to
- * a REAL daemon `/bridge`, and a real `/voice` socket with the Python worker in --fake mode.
- * Every wait is event-driven with a deadline; no fixed sleeps.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,8 +25,7 @@ beforeAll(async () => {
   process.env.AGENTIC_VOICE_PREWARM = "0";
   process.env.AGENTIC_VOICE_WORKER_CMD = JSON.stringify(["python3", FAKE_WORKER, "--fake"]);
   process.env.AGENTIC_VOICE_IDLE_MS = "0";
-  process.env.AGENTIC_EXTERNAL_AGENTS = "1"; // the feature is off by default: on through the env switch
-  // No headless Claude Code here: this file tests the channel path (a nonexistent explicit binary).
+  process.env.AGENTIC_EXTERNAL_AGENTS = "1";
   process.env.AGENTIC_CLAUDE_BIN = join(dataDir, "no-claude");
   const { startDaemon } = await import("../../src/index.js");
   server = startDaemon(0);
@@ -68,7 +61,6 @@ function upgradeHeaders(extra: Record<string, string>): Record<string, string> {
   };
 }
 
-/** The channel as Claude Code sees it: lines out, lines in. */
 function startChannel() {
   const lines: Record<string, unknown>[] = [];
   const channel = new EngineVoiceChannel({
@@ -141,18 +133,16 @@ test("Claude Code mode: spoken turn → channel notification (not the brain); sp
   v.send({ type: "voice_start", reply_lang: "auto" });
   await v.find("voice_state", (m) => m.state === "listening");
 
-  // Target Claude Code before any channel: status says not connected.
   v.send({ type: "voice_target", target: "claude_code" });
   await v.find("bridge_status", (m) => m.target === "claude_code" && !m.connected);
 
   const { channel, lines, call } = startChannel();
-  await v.find("bridge_status", (m) => m.connected); // the daemon told the open voice socket
+  await v.find("bridge_status", (m) => m.connected);
   const init = (await call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } })) as {
     result: { capabilities: unknown };
   };
   expect(init.result.capabilities).toEqual({ experimental: { "claude/channel": {} }, tools: {} });
 
-  // A spoken turn goes to Claude Code as a channel event, and the overlay gets bridge_turn, not user_turn.
   v.mic(5000, 1.0);
   v.mic(0, 0.5);
   const bt = await v.find("bridge_turn");
@@ -163,7 +153,6 @@ test("Claude Code mode: spoken turn → channel notification (not the brain); sp
   expect(params.meta.via).toBe("voice");
   expect(v.messages.some((m) => m.type === "user_turn")).toBe(false);
 
-  // Claude speaks: Engine's TTS says it on the voice socket with a cc- turn id.
   const before = v.audio();
   const r = (await call("tools/call", { name: "speak", arguments: { text: "The build is green. Merging now." } })) as {
     result: { isError?: boolean; content: { text: string }[] };
@@ -175,7 +164,6 @@ test("Claude Code mode: spoken turn → channel notification (not the brain); sp
   await v.find("speak_done", (m) => m.turn_id === started.turn_id);
   expect(v.audio()).toBeGreaterThan(before);
 
-  // Channel goes away: the voice socket hears it, and a turn now reports the missing session.
   channel.stop();
   await until(() => (v.messages.filter((m) => m.type === "bridge_status" && !m.connected).length >= 2 ? true : undefined), "disconnected status");
   v.mic(5000, 1.0);

@@ -1,8 +1,3 @@
-# Builds the unsigned macOS .app (`bun run build:app`) and smoke-tests the bundled daemon.
-# Not a required check: macOS runners have been slow to be assigned (see ci.yml), so this must
-# never block a merge. Runs on demand, on pushes to main that touch the app or the daemon,
-# and on PRs that touch the packaging itself.
-# Guardrails (CLAUDE.md): actions pinned to full SHAs, read-only token, no secrets, no signing.
 name: App build (macOS)
 
 on:
@@ -68,7 +63,6 @@ jobs:
           APP=apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
           export AGENTIC_DATA_DIR="$RUNNER_TEMP/agentic-data"
           export EMBEDDING_PROVIDER=none
-          # No Keychain on a CI runner: skip the cloud memory key lookup; mock LLM, no API key.
           export MEMORY_PROVIDER=dumb-tail
           export LLM_PROVIDER=mock
           mkdir -p "$AGENTIC_DATA_DIR"

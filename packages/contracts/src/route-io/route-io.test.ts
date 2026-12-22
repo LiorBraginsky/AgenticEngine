@@ -21,12 +21,10 @@ import {
   type RouteTypes,
 } from "./index.js";
 
-// Compile-time: RouteTypes names every HTTP route id and nothing else.
 type Missing = Exclude<HttpRouteId, keyof RouteTypes>;
 type Extra = Exclude<keyof RouteTypes, HttpRouteId>;
 const exhaustive: [Missing, Extra] extends [never, never] ? true : false = true;
 
-// Compile-time: where a reply schema checks the whole body, its output is the declared reply type.
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const sameShape: [
   Equal<ReplyOf<"connectors.list">, z.infer<typeof ConnectorListReply>>,
@@ -95,7 +93,6 @@ describe("ROUTE_IO", () => {
     expect(replySchema(ROUTE_IO["settings.voice-models-download"], 202)).toBe(ROUTE_IO["settings.voice-models-download"].reply["2xx"]);
     expect(replySchema(ROUTE_IO["settings.view"], 412)).toBeUndefined();
     expect(replySchema(ROUTE_IO["memory.edit"], 200)).toBeUndefined();
-    // A message or day forget answers 200 with how many messages it erased; a fact forget 204.
     expect(replySchema(ROUTE_IO["memory.forget"], 200)).toBe(ROUTE_IO["memory.forget"].reply[200]);
     expect(replySchema(ROUTE_IO["memory.forget"], 204)).toBeNull();
   });

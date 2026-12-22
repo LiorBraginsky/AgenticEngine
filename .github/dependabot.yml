@@ -1,5 +1,3 @@
-# Weekly dependency updates, grouped so they arrive as a few PRs, not dozens.
-# Every Dependabot PR goes through the same CI gate as any other PR.
 version: 2
 updates:
   - package-ecosystem: bun

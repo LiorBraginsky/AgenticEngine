@@ -50,7 +50,6 @@ FRAME = 512
 DEFAULT_STT = "parakeet-tdt-0.6b-v3"
 DEFAULT_TTS = {"uk": "holos-uk", "en": "kokoro-en", "ru": "qwen3-tts-ru"}
 
-# At most 8 phrases per test (the owner's listening budget).
 PHRASES: list[tuple[str, str]] = [
     ("uk", "Привіт! Нагадай мені завтра о дев'ятій про зустріч."),
     ("uk", "Яка сьогодні погода в Києві?"),
@@ -62,7 +61,7 @@ PHRASES: list[tuple[str, str]] = [
     ("en", "Remind me to call mom at six."),
 ]
 
-LOAD_TIMEOUT_S = 45 * 60  # the first run downloads several GB
+LOAD_TIMEOUT_S = 45 * 60
 CALL_TIMEOUT_S = 120
 
 
@@ -78,7 +77,7 @@ class Worker:
             argv,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=None,  # worker logs go straight to this terminal (download progress with AGENTIC_VOICE_DEBUG=1)
+            stderr=None,
             text=True,
             encoding="utf-8",
             bufsize=1,
@@ -109,7 +108,7 @@ class Worker:
             raise WorkerError(f"worker exited (code {self.proc.wait()})")
         return msg
 
-    def wait_ready(self, timeout: float = 30 * 60) -> bool:  # first run: uv installs torch + MLX
+    def wait_ready(self, timeout: float = 30 * 60) -> bool:
         deadline = time.monotonic() + timeout
         while True:
             msg = self._get(deadline)
@@ -178,9 +177,6 @@ class Worker:
             self.proc.wait()
 
 
-# ---------------------------------------------------------------- audio and text helpers
-
-
 def samples(pcm: bytes) -> list[int]:
     return list(struct.unpack(f"<{len(pcm) // 2}h", pcm[: len(pcm) // 2 * 2]))
 
@@ -243,13 +239,10 @@ def cer(ref: str, hyp: str) -> float:
     return prev[-1] / len(a)
 
 
-# ---------------------------------------------------------------- the run
-
-
 @dataclass
 class Row:
     stt: str
-    source: str  # "tts" or a wav file name
+    source: str
     lang: str
     text: str
     heard: str = ""
@@ -316,7 +309,7 @@ def run(args: argparse.Namespace) -> int:
                 row = Row(stt, "tts", lang, text)
                 rows.append(row)
                 try:
-                    if n == 0:  # synthesize once; every STT model hears the same audio
+                    if n == 0:
                         pcm, row.ttfa, row.tts_total = w.tts(text, lang)
                         audio[i] = pcm
                         write_wav(out_dir / f"{i + 1}-{lang}-{tts[lang]}.wav", pcm, OUT_RATE)

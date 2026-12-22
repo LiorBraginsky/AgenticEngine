@@ -1,12 +1,3 @@
-/**
- * One test per route of the table, on the real daemon (its own process, as the app starts it).
- *
- * The good case (right token, the overlay's Origin, the loopback Host) is answered by the route's
- * own handler: not a gate refusal, not a 405, and not what the surface answers to an unknown path
- * or to another method on the same path (its fallback). Without the token the route is refused as
- * its auth level says, with the refusal the table gives its surface; an Origin it must not have is
- * refused too. Socket routes are tried as WebSocket upgrades.
- */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { HTTP_ROUTES, SURFACES, type HttpMethod, type Refusal, type Route, type RouteId, type RouteIdOf } from "@agentic/contracts";
 import { ALLOWED_ORIGIN, FOREIGN_ORIGIN, Installation, localModelSettings, type Daemon } from "../safety-net/harness.js";
@@ -14,7 +5,6 @@ import { hasToolResult, lastUserText, ScriptedModel, type ModelReply, type SeenR
 
 type HttpRouteId = Exclude<RouteId, RouteIdOf<"socket">>;
 
-/** Made before the routes run: a ritual and a commitment the delete routes remove. */
 interface Made {
   ritualId: string;
   commitmentId: string;
@@ -29,10 +19,6 @@ const SEEDED = "seeded";
 const DOOMED = "doomed";
 const someId = (): string => crypto.randomUUID();
 
-/**
- * Per route, a request whose answer is the handler's own (a 400 for a bad body, a 200, a domain
- * error). The Record makes a route without a sample a compile error.
- */
 const SAMPLES: Record<HttpRouteId, Sample> = {
   "connectors.oauth-callback": { path: "/connectors/oauth/callback?state=unknown&code=unknown" },
   "connectors.list": { path: "/connectors" },
@@ -82,7 +68,6 @@ const SAMPLES: Record<HttpRouteId, Sample> = {
   "proactive.offer": { path: "/proactive/offer", body: {} },
 };
 
-/** Routes whose good case cannot be told from the fallback here, and why. */
 const NOT_PROVABLE: Partial<Record<HttpRouteId, string>> = {
   "rituals.run-skip": "skip looks the run up first; runs are made only by the scheduler, at a ritual's time on the real clock",
   ...(process.platform === "darwin"
@@ -90,7 +75,6 @@ const NOT_PROVABLE: Partial<Record<HttpRouteId, string>> = {
     : { "settings.key": "the key setter exists on macOS only; elsewhere the route and its other methods both answer 404 first" }),
 };
 
-/** A path under each surface that no route has (the settings surface claims none). */
 const UNKNOWN_PATH: Partial<Record<Route["surface"], string>> = {
   connectors: "/connectors/no/such/path",
   memory: "/memory/no-such-path",
@@ -100,13 +84,10 @@ const UNKNOWN_PATH: Partial<Record<Route["surface"], string>> = {
 
 const METHODS: HttpMethod[] = ["PUT", "DELETE", "PATCH", "GET", "POST"];
 
-/** A method no route of the surface takes on this route's path. */
 function otherMethod(route: Route): HttpMethod {
   const taken = HTTP_ROUTES.filter((r) => r.surface === route.surface && r.path === route.path).map((r) => r.method as HttpMethod);
   return METHODS.find((m) => !taken.includes(m))!;
 }
-
-// ── Requests ──────────────────────────────────────────────────────────────────────────────────
 
 interface Answer {
   status: number;
@@ -120,7 +101,6 @@ async function call(d: Daemon, method: string, path: string, o: { token?: string
   return { status: res.status, body: await res.text() };
 }
 
-/** A WebSocket upgrade request answered without an upgrade: its status and body. */
 async function refusedUpgrade(d: Daemon, path: string, token: string | null, origin: string | null): Promise<Answer> {
   const res = await fetch(d.url(path), {
     headers: {
@@ -135,11 +115,8 @@ async function refusedUpgrade(d: Daemon, path: string, token: string | null, ori
   return { status: res.status, body: await res.text() };
 }
 
-// ── The daemon ────────────────────────────────────────────────────────────────────────────────
-
 const COMMITMENT_ASK = "Routes: I promise to water the plants.";
 
-/** Answers "ok", except on the commitment turn, where it saves one commitment. */
 function brain(req: SeenRequest): ModelReply {
   const save = req.tools.find((t) => t.name === "commitments_save");
   if (req.stream && save && lastUserText(req) === COMMITMENT_ASK && !hasToolResult(req)) {
@@ -164,7 +141,6 @@ let made: Made;
 
 beforeAll(async () => {
   model = new ScriptedModel(brain);
-  // Everything on: voice enabled and the external agents (the /bridge socket).
   inst = new Installation({
     settings: localModelSettings(model.baseUrl, { voice: { enabled: true } }),
     connectors: { version: 1, connectors: [disabledConnector(SEEDED), disabledConnector(DOOMED)] },
@@ -188,8 +164,6 @@ afterAll(async () => {
   await model?.stop();
 });
 
-// ── One test per route ────────────────────────────────────────────────────────────────────────
-
 describe("every HTTP route of the table, on the real daemon", () => {
   for (const route of HTTP_ROUTES) {
     if (route.auth !== "token" && route.auth !== "oauth-state") continue;
@@ -198,10 +172,8 @@ describe("every HTTP route of the table, on the real daemon", () => {
       const path = typeof sample.path === "function" ? sample.path(made) : sample.path;
       const policy = SURFACES[route.surface];
       const body = sample.body;
-      // Refusals first: they never reach the handler, so a delete route still has its record after.
       const noToken = await call(d, route.method, path, { token: null, body });
       const foreign = await call(d, route.method, path, { origin: FOREIGN_ORIGIN, body });
-      // The fallback: an unknown path of the surface, and another method on this path.
       const unknown = UNKNOWN_PATH[route.surface];
       const fallbacks = new Set([
         ...(unknown !== undefined ? [text(await call(d, route.method, unknown, { body }))] : []),
@@ -215,7 +187,6 @@ describe("every HTTP route of the table, on the real daemon", () => {
         expect(text(noToken)).toBe(refusalText(policy.refusals.token));
         expect(text(foreign)).toBe(refusalText(policy.refusals.origin));
       } else {
-        // oauth-state: no token and any Origin reach the handler (its answer depends on the state only).
         expect(noToken.status).toBe(good.status);
         expect(foreign.status).toBe(good.status);
       }
@@ -228,7 +199,6 @@ describe("every socket path of the table, on the real daemon", () => {
     if (route.auth !== "socket" && route.auth !== "socket-local") continue;
     test(`${route.id}: ${route.path} (${route.auth})`, async () => {
       const policy = SURFACES.socket;
-      // socket: an allowlisted Origin; socket-local: no Origin at all.
       const goodOrigin = route.auth === "socket" ? ALLOWED_ORIGIN : null;
       const badOrigin = route.auth === "socket" ? null : ALLOWED_ORIGIN;
       expect(await d.upgrade(route.path, d.token, goodOrigin)).toBe("101");
@@ -238,18 +208,13 @@ describe("every socket path of the table, on the real daemon", () => {
   }
 });
 
-// ── Body limits and wrong methods ─────────────────────────────────────────────────────────────
-
-/** A JSON body of exactly `bytes` bytes (`{"pad":""}` is 10). */
 const padded = (bytes: number): { pad: string } => ({ pad: "x".repeat(bytes - 10) });
 const MiB = 1024 * 1024;
 
 describe("a POST reads its body under the surface's limit: over it 413 with the token and 401 without", () => {
   const cases = [
-    // An unknown path: under the limit, its 404.
     { surface: "proactive", path: "/proactive/no-such-path", under: 3 * 1024, over: 6 * 1024, underAnswer: 404 },
     { surface: "rituals", path: "/rituals/no/such/path", under: 15 * 1024, over: 20 * 1024, underAnswer: 404 },
-    // A route: exactly at the limit, its own check of the body.
     { surface: "connectors", path: "/connectors", under: MiB, over: MiB + 1, underAnswer: 400 },
   ] as const;
   for (const c of cases) {

@@ -1,7 +1,3 @@
-/**
- * DOM tests for the voice pill (happy-dom via bunfig preload). In a folder of its own: the root
- * tsconfig type-checks voice/*.test.ts without the DOM lib (changing tsconfig is Lior's call).
- */
 import { expect, test } from "bun:test";
 import { createPillView, FLAT_WAVE, pushWave, WAVE_BARS, WAVE_STEP_MS } from "../pill-view.js";
 
@@ -96,7 +92,7 @@ test("the wave shifts in a bar per step from the live level, and goes flat when 
   const bars = () => [...t.host.querySelectorAll<HTMLElement>(".vp-wave > span")].map((b) => b.style.height);
   t.v.setLevel(1, 1000);
   expect(bars().at(-1)).toBe("16px");
-  t.v.setLevel(0, 1000 + WAVE_STEP_MS / 2); // too soon: ignored
+  t.v.setLevel(0, 1000 + WAVE_STEP_MS / 2);
   expect(bars().at(-1)).toBe("16px");
   t.v.setLevel(0, 1000 + WAVE_STEP_MS);
   expect(bars().slice(-2)).toEqual(["16px", "3px"]);

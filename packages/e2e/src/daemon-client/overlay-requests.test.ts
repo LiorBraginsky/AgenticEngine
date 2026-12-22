@@ -1,9 +1,3 @@
-/**
- * Every request the overlay's daemon API functions send matches the equivalent
- * @agentic/daemon-client `send` call: same method, URL, header set (names as passed to fetch,
- * values), body and signal presence. Each case runs the overlay function and the `send` call
- * against the same recording fetch and compares what reached fetch; both always name the method.
- */
 import { describe, expect, test } from "bun:test";
 import { createDaemonClient, type DaemonClient } from "@agentic/daemon-client";
 import * as connectors from "../../../../apps/overlay/src/connectors/connectors-api.js";
@@ -53,7 +47,6 @@ const JSON_CT = { "content-type": "application/json" } as const;
 const JSON_CT_CAPS = { "Content-Type": "application/json" } as const;
 
 const CASES: Case[] = [
-  // settings/api.ts: `call` puts Authorization after the caller's headers; content-type lower case.
   { name: "settings load", kind: "settings", today: (f) => settings.loadSettings(sdeps(f)), viaClient: (c) => c.send("settings.view") },
   {
     name: "settings save with if-match",
@@ -82,7 +75,6 @@ const CASES: Case[] = [
     viaClient: (c) => c.send("settings.voice-models-remove", { body: { model: "kokoro-en" } }),
   },
   { name: "turns", kind: "settings", today: (f) => settings.loadTurns(sdeps(f)), viaClient: (c) => c.send("settings.turns") },
-  // proactive/api.ts sends through settings' client (`clientOf`).
   {
     name: "outbox with epoch",
     kind: "settings",
@@ -99,7 +91,6 @@ const CASES: Case[] = [
   { name: "proactive status", kind: "settings", today: (f) => fetchProactiveStatus(sdeps(f)), viaClient: (c) => c.send("proactive.status") },
   { name: "unmute (body {})", kind: "settings", today: (f) => unmuteToday(sdeps(f)), viaClient: (c) => c.send("proactive.unmute", { body: {} }) },
   { name: "restore", kind: "settings", today: (f) => restoreTrigger(sdeps(f), "k"), viaClient: (c) => c.send("proactive.restore", { body: { key: "k" } }) },
-  // rituals/api.ts: lower-case authorization, content-type on every request (the GET too), no timeout, no signal.
   {
     name: "rituals view",
     kind: "rituals",
@@ -127,7 +118,6 @@ const CASES: Case[] = [
     viaClient: (c) => c.send("commitments.update", { params: { id: "c1" }, body: { status: "done" } }),
   },
   { name: "commitment delete", kind: "rituals", today: (f) => rituals(f).deleteCommitment("c1"), viaClient: (c) => c.send("commitments.delete", { params: { id: "c1" }, body: {} }) },
-  // connectors-api.ts: method always named, Content-Type capitalised and only with a body, a timer on every call.
   { name: "connectors list", kind: "connectors", today: (f) => connectors.listConnectors(sdeps(f)), viaClient: (c) => c.send("connectors.list") },
   {
     name: "connector add",
@@ -175,7 +165,6 @@ const CASES: Case[] = [
     today: (f) => connectors.openLink(sdeps(f), "https://example.com/a"),
     viaClient: (c) => c.send("connectors.open-link", { body: { url: "https://example.com/a" } }, { headers: JSON_CT_CAPS }),
   },
-  // memory-write.ts: Content-Type capitalised.
   { name: "conversation", kind: "memory", today: (f) => fetchConversationPage(sdeps(f), "abc_-1", 30), viaClient: (c) => c.send("memory.conversation", { query: { limit: "30", before: "abc_-1" } }) },
   { name: "facts", kind: "memory", today: (f) => fetchFacts(sdeps(f)), viaClient: (c) => c.send("memory.facts") },
   {
@@ -217,7 +206,6 @@ describe("the overlay's requests, through send", () => {
   }
 
   test("the settings provider-setup GET (fetchLocalModels, module-private) has the same request", async () => {
-    // provider-setup.ts fetchLocalModels: method GET, Authorization only, ?endpoint=encodeURIComponent("ollama"), a timer.
     const today: Seen = { url: `${BASE}/settings/local-models?endpoint=${encodeURIComponent("ollama")}`, method: "GET", methodGiven: true, headers: { Authorization: `Bearer ${TOKEN}` }, body: undefined, signal: true };
     const via = recorder();
     await createDaemonClient({ fetchFn: via.fetchFn, token: TOKEN, baseUrl: BASE }).send("settings.local-models", { query: { endpoint: "ollama" } }, { read: (r) => r.json() });

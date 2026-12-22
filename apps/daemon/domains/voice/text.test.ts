@@ -97,7 +97,7 @@ describe("SentenceStream (speak while the reply streams)", () => {
   test("markdown and code are cleaned like the final text", () => {
     const s = new SentenceStream();
     expect(s.push("It is **sunny**. ```ts\nconst x = 1;")).toEqual([]);
-    expect(s.endRound()).toEqual(["It is sunny."]); // the code is never spoken
+    expect(s.endRound()).toEqual(["It is sunny."]);
   });
 
   test("a dropped round leaves its unfinished sentence unsaid and the next round starts afresh", () => {
@@ -144,8 +144,6 @@ describe("the brain's \"used memory\" mark is never spoken", () => {
 });
 
 describe("SentenceStream property: what streams equals the final text", () => {
-  // Realistic reply pieces, combined at random (fixed seed). Any rule in speakableText that can
-  // rewrite an already-spoken sentence once later text arrives breaks this.
   const pieces = [
     "Hello there. ", "Here are steps:\n1. ", "Buy milk.\n2. ", "Eggs. ", "**bold.** ", "_it._ ",
     "Run `npm i`. ", "See [docs](https://x.com/a). ", "![img](x.png) ", "x < 5. ", "i<n, ", "b>c. ",
@@ -156,7 +154,7 @@ describe("SentenceStream property: what streams equals the final text", () => {
   ];
   let seed = 42;
   const rnd = (n: number) => {
-    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; // 32-bit LCG: no float precision loss
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
     return (seed >>> 16) % n;
   };
   test("2000 random replies, streamed 1 and 3 characters at a time", () => {
@@ -197,7 +195,6 @@ describe("captions", () => {
 
 describe("identifyLang", () => {
   const withoutStats: [string, SpokenLang | undefined, SpokenLang][] = [
-    // A letter only one alphabet has decides, whatever the conversation is in.
     ["Підготувати звіт", "ru", "uk"],
     ["Подзвонити мамі", "ru", "uk"],
     ["Ні, не треба", "ru", "uk"],
@@ -208,20 +205,17 @@ describe("identifyLang", () => {
     ["Билеты куплены.", "uk", "ru"],
     ["Привіт, як справи?", undefined, "uk"],
     ["Hello there", undefined, "en"],
-    // Latin text is never read by a Cyrillic voice, nor the other way round.
     ["1 draft is ready.", "uk", "en"],
     ["Zoom 15:00", "uk", "en"],
     ["Done.", "ru", "en"],
     ["Sure, here it is.", "en", "en"],
     ["Подзвонити мамі", "en", "uk"],
-    // A sentence is judged by its letters outside Latin, if it has any.
     ["Відкрив pull request у GitHub.", "uk", "uk"],
     ["Открыл pull request в GitHub.", "ru", "ru"],
     ["Зробив commit.", "en", "uk"],
     ["Standup: обговорити план на день", "uk", "uk"],
-    // No letters: the conversation's language, English when there is none.
     ["15:00", "uk", "uk"],
-    ["2×2", "ru", "ru"], // a sign is not a letter
+    ["2×2", "ru", "ru"],
     ["15:00", undefined, "en"],
   ];
 
@@ -237,8 +231,6 @@ describe("identifyLang", () => {
     });
 
     test("a text that is plainly one language is that language, whatever the conversation is in", () => {
-      // The live case of 2026-12-14: the turn was heard as Ukrainian, the reply is Russian and
-      // has no letter that only Russian has.
       expect(identifyLang("Конечно, давай поговорим по-русски.", ["uk"])).toBe("ru");
       expect(identifyLang("Привет! Чем могу помочь?", ["uk"])).toBe("ru");
       expect(identifyLang("Сегодня у тебя три встречи.", ["uk"])).toBe("ru");
@@ -251,7 +243,6 @@ describe("identifyLang", () => {
       for (const text of ["Готово.", "Давай.", "Секунду.", "Так.", "Стоп.", "Окей.", "Не знаю.", "Прекрасно.", "Ок.", "Ок", "день", "Файл.", "Так, ок.", "Ок, так.", "Ось файл.", "Ок, де?", "Й так.", "Десь день.", "Привет, как дела?"]) {
         for (const lang of ["uk", "ru"] as const) expect([text, identifyLang(text, [lang])]).toEqual([text, lang]);
       }
-      // The most trusted language it could be: English cannot be it, the one before can.
       expect(identifyLang("Готово.", ["en", "ru", "uk"])).toBe("ru");
       expect(identifyLang("Готово.", ["en", undefined, "uk"])).toBe("uk");
     });

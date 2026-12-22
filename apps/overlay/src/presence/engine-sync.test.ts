@@ -66,8 +66,6 @@ test("samePresence", () => {
   expect(samePresence({ mode: "orb", character: "ember" }, { mode: "orb", character: "bit" })).toBe(false);
 });
 
-// ── PresenceSync ──────────────────────────────────────────────────────────
-
 const ORB: PresencePref = { mode: "orb", character: "ember" };
 const ORB_BIT: PresencePref = { mode: "orb", character: "bit" };
 const VOICE_BIT: PresencePref = { mode: "voice-only", character: "bit" };
@@ -206,7 +204,7 @@ test("first pull: an Engine on the old Ember look is a real choice, not the defa
   const h = harness({ engine: { mode: "orb", character: "ember", legacy: true }, local: VOICE_BIT });
   await h.sync.pull();
   expect(h.writes).toEqual([]);
-  expect(h.local).toEqual({ mode: "orb", character: "ember" }); // the Engine's look, now the orb
+  expect(h.local).toEqual({ mode: "orb", character: "ember" });
 });
 
 test("an Engine still on the old look with the same look here is stored as the orb", async () => {

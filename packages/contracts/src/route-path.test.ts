@@ -1,9 +1,7 @@
-/** pathOf / methodOf / routeOf on their own: built from the route table, no router. */
 import { describe, expect, test } from "bun:test";
 import { HTTP_ROUTES, type RouteId } from "./http-routes.js";
 import { methodOf, pathOf, routeOf } from "./route-path.js";
 
-/** An untyped caller: what a call site that bypasses the types can pass. */
 const loosePathOf = pathOf as (id: string, params?: unknown) => string;
 
 const paramNames = (path: string): string[] => path.split("/").filter((s) => s.startsWith(":")).map((s) => s.slice(1));
@@ -86,7 +84,6 @@ describe("pathOf", () => {
         expect(() => loosePathOf(route.id, params)).toThrow(`[route-path] ${route.id}: parameter "${names[0]}" is a dot segment`);
       }
     }
-    // Only the exact values: dots inside a longer value stay in one segment.
     expect(pathOf("memory.thread", { id: "..." })).toBe("/memory/thread/...");
     expect(pathOf("memory.thread", { id: "a.." })).toBe("/memory/thread/a..");
   });

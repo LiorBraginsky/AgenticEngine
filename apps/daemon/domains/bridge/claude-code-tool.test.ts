@@ -144,7 +144,6 @@ test("the report waits while Engine is busy or a permission question waits, then
   const { tool, tasks, said, asked } = setup({ busyFor: 3, question: () => question });
   await tool.call("claude_code", { task: "t" }, turn(model("Done.").client));
   tasks[0]!.done({ ok: true, text: "x" });
-  // Several checks while the question waits: nothing may be said.
   await until(() => (asked.questions >= 5 ? true : undefined), "retries while the question waits");
   expect(said).toEqual([]);
   question = false;
@@ -190,7 +189,6 @@ test("after stop() a late report is never said", async () => {
   tool.stop();
   tasks[0]!.done({ ok: true, text: "x" });
   await Promise.resolve();
-  // Stopped before the report: no summary call is made and nothing is said.
   expect(m.requests).toEqual([]);
   expect(said).toEqual([]);
 });

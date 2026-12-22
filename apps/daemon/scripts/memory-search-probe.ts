@@ -1,17 +1,3 @@
-/**
- * memory-search-probe — EXECUTED real-API tool-use smoke probe (Strike-5, chunk hybrid-05).
- *
- * Proves the memory_search READ tool end-to-end through the REAL
- *   AnthropicApiProvider.advance() → tool_use(memory_search) → MemoryActionPort.search → HybridRanker → store
- * path, on a REAL sonnet-4-6 API call. TWO scenarios cover BOTH scopes (facts + archive).
- * The ANTHROPIC key resolves INTERNALLY (ModelClient adapter → resolveAnthropicKey); NEVER logged.
- *
- * Invocation:
- *   LLM_PROVIDER=anthropic-api bun run apps/daemon/scripts/memory-search-probe.ts
- *
- * Q1 CONTINGENCY: if the model does NOT call memory_search, print the transcript + exit 1
- * (a sequencing finding for the orchestrator — do NOT mask).
- */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,32 +7,27 @@ import { createRoleBaseClient } from "../domains/models/index.js";
 import { observeModelClient } from "../domains/models/observe.js";
 
 const tmpDir = mkdtempSync(join(tmpdir(), "memory-search-probe-"));
-process.on("exit", () => { try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ } });
+process.on("exit", () => { try { rmSync(tmpDir, { recursive: true, force: true }); } catch {} });
 
 async function main() {
   console.log("== memory-search-probe (Strike-5, chunk hybrid-05) ==");
   const store = new MemoryStore({ dataDir: tmpDir });
   const scanner = new RuleBasedScanner();
   const gate = new WriteGate(store, scanner);
-  const embedding = buildEmbeddingProvider({ dataDir: tmpDir }); // may be null → lexical-only; fine for the tool-loop proof
+  const embedding = buildEmbeddingProvider({ dataDir: tmpDir });
   const ranker = new HybridRanker(store, embedding);
   store.setFactRanker(ranker);
   const port = new MemoryActionPort(store, gate, scanner, ranker);
 
-  // Seed a fact NOT injected this turn + an archive message, both lexically findable.
   const factId = store.insertFact({ fact: "favorite color blue", canonical: "favorite color blue", topics: [], provenance: "thread:seed", scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine" }, "probe-seed");
   const t = store.createThread();
   const [msgId] = store.appendMessages(t, [{ role: "user", content: "my project deadline is next Friday" }], "probe-session");
   if (embedding) { await embedding.warmup?.(); await new EmbeddingDrain(store, embedding).drain(); }
   console.log(`[probe] seeded factId=${factId} archiveMsgId=${msgId}`);
 
-  // review-gate FIX 7: track memory_search observation PER SCENARIO (not one OR-accumulated
-  // flag) — "both scopes proven" is the PR evidence claim, so it must be genuinely checked per
-  // scope, not satisfied by e.g. the archive scenario alone tripping a shared boolean twice.
   let currentScenario: "facts" | "archive" | undefined;
   const scenarioObserved: { facts: boolean; archive: boolean } = { facts: false, archive: false };
   const observed: { name: string; input: unknown }[] = [];
-  // Phase 2 S1: observe the brain's ModelClient (vendor-neutral); the key never leaves the adapter.
   let textSoFar = "";
   const provider = createBrainProvider({
     memoryActionPort: port,
@@ -70,7 +51,6 @@ async function main() {
     }),
   });
 
-  // Empty injected slice (the seeded fact is NOT in view) → the agent must SEARCH to answer.
   const emptySlice: ProviderSessionState = { phase: "done", session_id: "", messages: [], memoryActionSlice: { threadId: t, ordinalMap: new Map() } };
   for (const [label, text] of [["facts", "what is my favorite color?"], ["archive", "what did I say about my project deadline?"]] as const) {
     console.log(`\n[probe] scenario ${label}: advance() text=${JSON.stringify(text)}`);

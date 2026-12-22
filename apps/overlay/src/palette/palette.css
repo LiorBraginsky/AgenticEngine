@@ -1,13 +1,3 @@
-/* ─────────────────────────────────────────────────────────────────────────
-   Engine palette — redesign v1 (board R-PAL). A compact command window in the
-   spirit of Raycast (layout and keyboard patterns; own visual language).
-   Fills the main window (750×474); the window adds vibrancy + native shadow.
-   Rules: glass only here (floating layer), one container level, monochrome
-   icons with the accent only on the selected row, keycaps for shortcuts,
-   20 px borderless field, answers as plain text (no bubble). Light AND dark:
-   every colour is a --ds-* token from ui/tokens.css (only the orb
-   highlight #fff and its neutral black shade are the same in both themes).
-   ───────────────────────────────────────────────────────────────────────── */
 .palette {
   position: relative;
   display: flex;
@@ -23,7 +13,6 @@
   overflow: hidden;
 }
 
-/* ── Search bar ── */
 .pl-search {
   display: flex;
   align-items: center;
@@ -63,7 +52,6 @@
 .pl-back:hover { background: var(--ds-sel); }
 .pl-back[hidden] { display: none; }
 
-/* ── Body ── */
 .pl-body { flex: 1; min-height: 0; position: relative; }
 .pl-list, .pl-chat {
   position: absolute;
@@ -107,14 +95,13 @@
 }
 .pl-item-key { margin-left: auto; flex-shrink: 0; }
 
-/* ── Chat view: answers as text in the window, the user's turn a quiet chip ── */
 .pl-chat { display: flex; flex-direction: column; gap: var(--ds-space-4); padding: 18px 22px; }
 .pl-chat .turn { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pl-chat .turn-user {
   align-self: flex-end;
   max-width: 60%;
   padding: var(--ds-space-2) var(--ds-space-3);
-  border: none; /* the dev gallery also loads widget.css, whose .turn-user has a border */
+  border: none;
   border-radius: var(--ds-radius-window);
   background: var(--ds-sel);
   font: 400 14px/1.4 var(--ds-font);
@@ -126,7 +113,6 @@
   font: 400 14px/1.55 var(--ds-font);
   color: var(--ds-text);
 }
-/* Engine's mark: a small orb beside each answer (decorative). */
 .pl-chat .turn-engine::before, .pl-think-orb {
   content: "";
   width: 18px;
@@ -155,7 +141,6 @@
   font: 400 var(--ds-text-body)/1.4 var(--ds-font);
 }
 
-/* ── Footer (action bar) ── */
 .pl-footer {
   display: flex;
   align-items: center;
@@ -189,7 +174,6 @@
 }
 .pl-foot-btn:hover { background: var(--ds-sel); }
 
-/* ── Action panel (⌘K): opaque menu over the glass ── */
 .pl-actions {
   position: absolute;
   right: var(--ds-space-3);
@@ -213,10 +197,8 @@
 .pl-action-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @keyframes pl-pop { from { opacity: 0; transform: translateY(4px) scale(0.98); } }
 
-/* Keyboard focus ring comes from .ds (ui/ds.css); the field itself shows only its caret. */
 .palette .pl-input:focus-visible { outline: none; }
 
-/* Screen-reader-only live region (announces answers and errors). */
 .pl-sr {
   position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
@@ -227,11 +209,9 @@
   .palette * { transition: none !important; }
 }
 
-/* Voice controls slot (right end of the search bar, the mic lives in the field). */
 .pl-mic { display: flex; align-items: center; gap: 6px; flex-shrink: 0; color: var(--ds-text-2); }
 .pl-mic:empty { display: none; }
 
-/* Rituals & commitments view (rituals/panel.ts): ds groups inside the palette body. */
 .rt-panel { display: flex; flex-direction: column; gap: var(--ds-space-4); padding: 14px 18px; overflow-y: auto; }
 .rt-panel[hidden] { display: none; }
 .rt-actions { display: inline-flex; align-items: center; gap: 6px; }

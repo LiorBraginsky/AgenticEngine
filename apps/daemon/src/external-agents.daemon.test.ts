@@ -1,11 +1,3 @@
-/**
- * The external-agent feature (Claude Code bridge, headless workers, project discovery) is OFF by
- * default and then registers nothing: a REAL daemon started with no switch, a scripted brain, a
- * temporary home that discovery WOULD find projects in, and the fake `claude` binary as the
- * configured CLI. The brain is offered no external-agent tools, `/bridge` is not there, nothing is
- * discovered or written for it, no `claude` starts from a typed or spoken turn, and stop() leaves
- * nothing running. Every wait is event-driven with a deadline; no fixed sleeps.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -39,7 +31,6 @@ const DONE = (stop: "end" | "tool_use"): ModelEvent => ({ type: "done", stopReas
 
 const requests: ModelRequest[] = [];
 const rounds: ModelEvent[][] = [
-  // A typed turn whose model tries every external-agent tool anyway (as a prompt injection might).
   [
     { type: "tool_call", call: { id: "p1", name: PROJECTS_LIST_TOOL, input: {} } },
     { type: "tool_call", call: { id: "c1", name: CLAUDE_CODE_TOOL, input: { task: "run the tests", project: "shop" } } },
@@ -72,7 +63,6 @@ beforeAll(async () => {
   home = join(root, "home");
   dataDir = join(root, "data");
   mkdirSync(dataDir, { recursive: true });
-  // What discovery would find: a git project and a Claude Code session store in HOME.
   const shop = join(home, "code", "shop");
   mkdirSync(join(shop, ".git"), { recursive: true });
   const store = join(home, ".claude", "projects", "-code-shop");
@@ -82,7 +72,7 @@ beforeAll(async () => {
   mkdirSync(bin);
   process.env.HOME = home;
   delete process.env.CLAUDE_CONFIG_DIR;
-  delete process.env.AGENTIC_EXTERNAL_AGENTS; // the default: no switch at all
+  delete process.env.AGENTIC_EXTERNAL_AGENTS;
   process.env.AGENTIC_DATA_DIR = dataDir;
   process.env.LLM_PROVIDER = "llm";
   process.env.EMBEDDING_PROVIDER = "none";
@@ -90,7 +80,6 @@ beforeAll(async () => {
   process.env.AGENTIC_VOICE_PREWARM = "0";
   process.env.AGENTIC_VOICE_WORKER_CMD = JSON.stringify(["python3", FAKE_WORKER, "--fake"]);
   process.env.AGENTIC_VOICE_IDLE_MS = "0";
-  // A working `claude` is installed: only the switch keeps it from being used.
   process.env.AGENTIC_CLAUDE_BIN = fakeClaudeBinary(bin);
   hubsBefore = new Set(liveVoiceHubs);
   const { startDaemon } = await import("./index.js");
@@ -142,12 +131,10 @@ function upgradeHeaders(extra: Record<string, string>): Record<string, string> {
   };
 }
 
-/** Every file the fake `claude` would leave in the folder it was started in. */
 function claudeRecords(): string[] {
   return readdirSync(root, { recursive: true, encoding: "utf8" }).filter((p) => p.endsWith("fake-claude-record.json"));
 }
 
-/** What the feature would have written into the data dir. */
 function externalAgentFiles(): string[] {
   const out: string[] = [];
   if (existsSync(join(dataDir, "claude-workspace"))) out.push("claude-workspace");
@@ -166,9 +153,7 @@ test("off by default: the brain is offered no external-agent tools, and a call t
 
   const offered = requests[0]!.tools?.map((t) => t.name) ?? [];
   for (const name of EXTERNAL_TOOLS) expect(offered).not.toContain(name);
-  // The rest of Engine's own tools are still there (voice is on, so end_conversation too).
   expect(offered).toEqual(expect.arrayContaining(["rituals_set", "end_conversation"]));
-  // Each attempted call was refused (no plane handles it).
   const toolMsg = requests[1]!.messages.find((m) => m.role === "tool");
   const results = toolMsg && "results" in toolMsg ? toolMsg.results : [];
   expect(results.map((r) => r.name)).toEqual([PROJECTS_LIST_TOOL, CLAUDE_CODE_TOOL, OPEN_PROJECT_TOOL]);
@@ -203,7 +188,7 @@ test("off by default: a voice socket that asks for Claude Code is told it is not
   mic(0, 0.5);
   const err = await find("voice_error", (m) => m.code === "bridge_not_connected");
   expect(err.message).toBe("Claude Code could not be reached.");
-  expect(messages().some((m) => m.type === "user_turn")).toBe(false); // not sent to the brain either
+  expect(messages().some((m) => m.type === "user_turn")).toBe(false);
 
   voice.ws.send(JSON.stringify({ type: "voice_stop" }));
   await find("voice_state", (m) => m.state === "idle");
@@ -233,7 +218,7 @@ test("off by default: stop() leaves no server, voice hub, worker or approval soc
     }, "the voice worker exited");
   }
   await expect(fetch(`http://127.0.0.1:${PORT}/settings`)).rejects.toThrow();
-  expect(existsSync(join(dataDir, "run"))).toBe(false); // the approval host never listened
+  expect(existsSync(join(dataDir, "run"))).toBe(false);
   expect(claudeRecords()).toEqual([]);
   expect(externalAgentFiles()).toEqual([]);
 });

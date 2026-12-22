@@ -107,7 +107,6 @@ test("the list returns to its newest turn when the window caps its height after 
     expect(observers[0]!.target).toBe(list);
     observers[0]!.fire();
     expect(list.scrollTop).toBe(900);
-    // The next card watches its own list only.
     renderConversation(host, [{ role: "engine", text: "b" }]);
     expect(observers[0]!.off).toBe(true);
     expect(observers).toHaveLength(2);

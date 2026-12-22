@@ -2,7 +2,6 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { defaultSettings } from "./schema.js";
 import { listLocalModels } from "./local-models.js";
 
-/** A real loopback server that speaks Ollama's OpenAI-compatible /v1/models. */
 let ollama: ReturnType<typeof Bun.serve>;
 let reply: () => Response = () => Response.json({ object: "list", data: [{ id: "qwen3:8b" }, { id: "llama3.2:3b" }, { id: "qwen3:8b" }] });
 const seen: { path: string; auth: string | null }[] = [];
@@ -57,7 +56,6 @@ test("nothing listening → unreachable; a non-Ollama reply → bad_reply", asyn
   expect(await listLocalModels(settingsAt(`http://127.0.0.1:${ollama.port}/v1`), "ollama")).toEqual({ reachable: false, reason: "bad_reply" });
   reply = () => new Response("x".repeat(300 * 1024));
   expect(await listLocalModels(settingsAt(`http://127.0.0.1:${ollama.port}/v1`), "ollama")).toEqual({ reachable: false, reason: "bad_reply" });
-  // A chunked body (no Content-Length) is cut off as it streams, not read whole first.
   let sent = 0;
   reply = () =>
     new Response(
@@ -70,7 +68,7 @@ test("nothing listening → unreachable; a non-Ollama reply → bad_reply", asyn
       }),
     );
   expect(await listLocalModels(settingsAt(`http://127.0.0.1:${ollama.port}/v1`), "ollama")).toEqual({ reachable: false, reason: "bad_reply" });
-  expect(sent).toBeLessThan(32 * 1024 * 1024); // stopped long before the 64 MB end (socket buffers pull some ahead)
+  expect(sent).toBeLessThan(32 * 1024 * 1024);
   reply = () => new Response("nope", { status: 500 });
   expect(await listLocalModels(settingsAt(`http://127.0.0.1:${ollama.port}/v1`), "ollama")).toEqual({ reachable: false, reason: "unreachable" });
 });

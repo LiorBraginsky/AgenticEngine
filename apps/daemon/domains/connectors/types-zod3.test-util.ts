@@ -1,8 +1,3 @@
-/**
- * Test-only copy of the connector schemas as they were on zod 3, before types.ts moved to zod 4
- * (types.ts at 1f0fefb, doc comments and the view types dropped). It is the parity oracle for
- * types-zod4-parity.test.ts: never edit it to make that test pass.
- */
 import { CONNECTOR_ID_RE } from "@agentic/protocol";
 import { z } from "zod";
 

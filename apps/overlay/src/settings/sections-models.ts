@@ -1,4 +1,3 @@
-/** Sections: Assistant, Models per role, Local models & endpoints, API keys. */
 import { field, h, section, select, textInput, type Option } from "./dom.js";
 import { TOOLS_WARNING } from "./provider-setup.js";
 import { buildRef, needsEndpoint, parseRef } from "./refs.js";
@@ -61,7 +60,6 @@ function roleRow(role: Role, view: SettingsView, draft: EngineSettings, cb: Call
   if (parts) {
     const listId = `models-${role}`;
     const model = textInput(`model-${role}`, parts.model, (v) =>
-      // Re-read the draft: other edits since this render must not be overwritten.
       cb.edit((d) => { const cur = parseRef(d.models[role]) ?? parts; d.models[role] = buildRef({ ...cur, model: v }); }, false),
     );
     model.setAttribute("list", listId);
@@ -121,7 +119,6 @@ export function endpointsSection(draft: EngineSettings, cb: Callbacks): HTMLElem
       ep.profile,
       (v) => cb.edit((d) => { const e = d.endpoints[name]; if (e) e.profile = v as EndpointProfile; }),
     );
-    // Off unless the user says so: then the server's models get Engine's tools (memory, connectors).
     const tools = h("input", { attrs: { type: "checkbox", name: `endpoint-tools-${name}` } });
     tools.checked = ep.tools === true;
     tools.addEventListener("change", () => cb.edit((d) => { const e = d.endpoints[name]; if (e) e.tools = tools.checked; }));

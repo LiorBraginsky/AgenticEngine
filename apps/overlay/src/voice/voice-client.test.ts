@@ -54,10 +54,10 @@ test("VoiceClient parses valid text frames, ignores invalid ones, and passes bin
   fake.fire("open");
   fake.fire("message", { data: JSON.stringify({ type: "user_turn", turn_id: "t1", text: "привіт", lang: "uk" }) });
   fake.fire("message", { data: "not json" });
-  fake.fire("message", { data: JSON.stringify({ type: "user_turn", turn_id: "t2" }) }); // missing fields
+  fake.fire("message", { data: JSON.stringify({ type: "user_turn", turn_id: "t2" }) });
   fake.fire("message", { data: JSON.stringify({ type: "something_else" }) });
   fake.fire("message", { data: encodePcm16LE(Int16Array.from([7, -7])) });
-  fake.fire("message", { data: 42 }); // neither string nor ArrayBuffer
+  fake.fire("message", { data: 42 });
   expect(messages).toEqual([{ type: "user_turn", turn_id: "t1", text: "привіт", lang: "uk" }]);
   expect(audio.map((a) => Array.from(a))).toEqual([[7, -7]]);
 });

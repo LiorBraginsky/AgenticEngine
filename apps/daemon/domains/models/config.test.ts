@@ -3,7 +3,6 @@ import { test, expect, spyOn, describe, beforeEach } from "bun:test";
 const roleSecretName = (role: "brain" | "memory", env: Record<string, string>) => roleTarget(role, env).secret;
 import { roleModelRef, roleTarget, parseModelRef, parseBaseUrl, DEFAULT_ROLE_MODELS, UNCONFIGURED_REF, _resetConfigErrorLog, _resetDetectedToolSupport, setDetectedToolSupport } from "./config.js";
 
-// Config errors log once per process; each test starts with a clean slate.
 beforeEach(() => _resetConfigErrorLog());
 
 test("unset role env gives the defaults", () => {
@@ -17,8 +16,6 @@ test("AGENTIC_MODEL_BRAIN=provider:model overrides the brain only", () => {
   expect(roleModelRef("memory", env)).toEqual(DEFAULT_ROLE_MODELS.memory);
 });
 
-// Lior 2026-12-09: a broken config turns the role off; it never falls back to another vendor
-// (a user who chose a local model must not have prompts sent to the cloud).
 test("invalid or unsupported values turn the role off with a named error (no fallback, never throw)", () => {
   const err = spyOn(console, "error").mockImplementation(() => {});
   try {
@@ -54,9 +51,9 @@ describe("model refs with endpoints (S2b)", () => {
   test.each([
     "no-colon",
     "acme:some-model",
-    "openai-compat:qwen3:8b", // endpoint required
-    "anthropic:claude@ollama", // anthropic takes none
-    "openai-compat:qwen3@Ollama", // endpoint name case
+    "openai-compat:qwen3:8b",
+    "anthropic:claude@ollama",
+    "openai-compat:qwen3@Ollama",
     "openai-compat:bad model@ollama",
   ])("rejects %s", (raw) => {
     expect(parseModelRef(raw).ok).toBe(false);
@@ -73,8 +70,8 @@ describe("base URLs (S2b)", () => {
   });
 
   test.each([
-    "http://localhost:11434/v1", // localhost can resolve off-machine
-    "http://192.168.1.5:11434/v1", // plain http off loopback
+    "http://localhost:11434/v1",
+    "http://192.168.1.5:11434/v1",
     "http://example.com/v1",
     "https://user:pass@api.example.com/v1",
     "https://api.example.com/v1?key=x",
@@ -86,7 +83,6 @@ describe("base URLs (S2b)", () => {
 });
 
 describe("roleTarget (S2b)", () => {
-  // Module state other test files may have left (a daemon test that reached a real Ollama).
   beforeEach(() => _resetDetectedToolSupport());
   const OLLAMA_ENV = {
     AGENTIC_MODEL_BRAIN: "openai-compat:qwen3:8b@ollama",
@@ -115,7 +111,6 @@ describe("roleTarget (S2b)", () => {
       expect(roleTarget("brain", OLLAMA_ENV).tools).toBe(true);
       expect(roleTarget("brain", { ...OLLAMA_ENV, AGENTIC_MODEL_BRAIN: "openai-compat:llama3.2:3b@ollama" }).tools).toBe(false);
       expect(roleTarget("brain", { ...OLLAMA_ENV, AGENTIC_PROVIDER_OLLAMA_BASE_URL: "http://127.0.0.1:11435/v1" }).tools).toBe(false);
-      // The user's switch beats the server's report, both ways.
       expect(roleTarget("brain", { ...OLLAMA_ENV, AGENTIC_MODEL_TOOLS: "0" }).tools).toBe(false);
       setDetectedToolSupport(ep, "qwen3:8b", false);
       expect(roleTarget("brain", OLLAMA_ENV).tools).toBe(false);

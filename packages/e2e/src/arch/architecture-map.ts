@@ -1,7 +1,3 @@
-/**
- * The architecture map (ARCHITECTURE.md), rendered from the import graph, the layout and the route
- * table. Pure and deterministic: everything is sorted or kept in a source order, no timestamps.
- */
 import { posix } from "node:path";
 import ts from "typescript";
 import type { Graph, SourceText, WorkspacePackage } from "./graph.js";
@@ -22,17 +18,14 @@ export interface MapInput {
   graph: Graph;
   packages: readonly WorkspacePackage[];
   layout: Layout;
-  /** Repo-relative path of the route table, and its routes in table order. */
   routeTable: string;
   routes: readonly MapRoute[];
-  /** Scanned sources: a string literal passed to a PATH_CALLS call that names a process folder is a process edge. */
   sources: readonly SourceText[];
 }
 
 const under = (path: string, dir: string): boolean => path.startsWith(`${dir}/`);
 const nodeId = (unit: string): string => unit.replace(/[^A-Za-z0-9]/g, "_");
 
-/** The unit a file belongs to: its domain, else its workspace package (by folder name), else null. */
 export function unitOf(path: string, packages: readonly WorkspacePackage[], layout: Layout): string | null {
   const domain = domainOf(path, layout);
   if (domain !== null) return domain;
@@ -40,7 +33,6 @@ export function unitOf(path: string, packages: readonly WorkspacePackage[], layo
   return pkg === undefined ? null : posix.basename(pkg.dir);
 }
 
-/** Tracked folders directly under the package roots that are not workspace packages (another runtime, run as a process). */
 function processFolders(input: MapInput): string[] {
   const roots = new Set(input.packages.map((p) => posix.dirname(p.dir)));
   const dirs = new Set(input.packages.map((p) => p.dir));
@@ -54,7 +46,6 @@ function processFolders(input: MapInput): string[] {
   return [...out].sort();
 }
 
-/** Cross-unit import edges of non-test files, and process edges: a string literal passed to a PATH_CALLS call in a non-test file that names a process folder. */
 function unitEdges(input: MapInput, processes: readonly string[]): { imports: Map<string, Set<string>>; runs: Map<string, Set<string>> } {
   const { graph, packages, layout } = input;
   const imports = new Map<string, Set<string>>();
@@ -86,14 +77,10 @@ function unitEdges(input: MapInput, processes: readonly string[]): { imports: Ma
   return { imports, runs };
 }
 
-/** Path joins: a bare call, or a member call on `path` or on a name imported from node:path. */
 const PATH_JOINS = new Set(["resolve", "join"]);
-/** Process starts: any call of this name; string literals inside an argv array argument count too. */
 const SPAWN_CALLS = new Set(["spawn", "spawnSync", "execFile", "runProcess", "startProcess"]);
-/** Every call name whose string arguments can name a file to run. */
 export const PATH_CALLS: ReadonlySet<string> = new Set([...PATH_JOINS, ...SPAWN_CALLS]);
 
-/** Local names bound by imports from node:path (default, namespace and named imports). */
 function pathModuleNames(file: ts.SourceFile): Set<string> {
   const names = new Set(["path"]);
   for (const stmt of file.statements) {
@@ -108,14 +95,12 @@ function pathModuleNames(file: ts.SourceFile): Set<string> {
   return names;
 }
 
-/** The leftmost identifier of `a.b.c`, or null when the chain starts with something else. */
 function rootIdentifier(node: ts.Expression): string | null {
   let cur = node;
   while (ts.isPropertyAccessExpression(cur)) cur = cur.expression;
   return ts.isIdentifier(cur) ? cur.text : null;
 }
 
-/** String literals passed directly to a PATH_CALLS call in code; comments and plain constants are not counted. */
 export function pathCallLiterals(source: SourceText): string[] {
   const file = ts.createSourceFile(source.path, source.text, ts.ScriptTarget.Latest, false);
   const pathNames = pathModuleNames(file);
@@ -143,7 +128,6 @@ export function pathCallLiterals(source: SourceText): string[] {
   return out;
 }
 
-/** Units in map order: apps, domains (lowest first), kernel, contracts, other packages, processes. */
 function unitOrder(input: MapInput, processes: readonly string[]): { apps: string[]; domains: string[]; kernel: string[]; contracts: string[]; others: string[]; procs: string[] } {
   const { layout, packages } = input;
   const name = (dir: string): string => posix.basename(dir);

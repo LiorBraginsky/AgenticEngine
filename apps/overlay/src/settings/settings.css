@@ -1,10 +1,4 @@
-/* Settings window, redesign v1 (board R-SET; SET-07 sidebar, G-11 no Save/Revert).
-   Values come from the --ds-* tokens (ui/tokens.css via ui/ds.css): warm neutrals, the macOS
-   system accent, light and dark. The section content below still uses the earlier classes;
-   WP3 moves each section to ds.ts groups and rows. The short names here are aliases so those
-   rules follow the new tokens meanwhile. */
 :root {
-  /* tokens.css still sets the legacy dark-only scheme on :root; this window follows macOS. */
   color-scheme: light dark;
   --bg: var(--ds-win);
   --card: var(--ds-group);
@@ -23,10 +17,8 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; }
-/* connectors.css (loaded first) sets a light page body; the shell owns the page here. */
 body { overflow: hidden; background: var(--ds-win); color: var(--ds-text); font: 400 var(--ds-text-body)/1.45 var(--ds-font); }
 
-/* ── Shell: sidebar left, one section right ──────────────────────────── */
 .st-shell { display: flex; height: 100vh; }
 .st-sidebar { display: flex; flex: none; }
 .st-sidebar .ds-sidebar { height: 100%; overflow-y: auto; border-right: 0.5px solid var(--ds-line); }
@@ -43,11 +35,8 @@ main {
 }
 #settings-root { display: flex; flex-direction: column; gap: var(--ds-space-5); }
 #settings-root:empty { display: none; }
-/* Our control rules set display; never let them unhide a [hidden] element. */
 main [hidden] { display: none !important; }
 
-/* One section at a time: cards of other sections are hidden; untagged ones (problems) show
-   everywhere. Keep this list in step with TABS in tabs.ts (a test checks the ids). */
 main[data-tab="general"] [data-tab]:not([data-tab="general"]),
 main[data-tab="model"] [data-tab]:not([data-tab="model"]),
 main[data-tab="voice"] [data-tab]:not([data-tab="voice"]),
@@ -57,7 +46,6 @@ main[data-tab="privacy"] [data-tab]:not([data-tab="privacy"]),
 main[data-tab="advanced"] [data-tab]:not([data-tab="advanced"]),
 main[data-tab="about"] [data-tab]:not([data-tab="about"]) { display: none; }
 
-/* ── A card is one grouped list: title above, one body, no card inside a card ── */
 .card { background: none; border: 0; padding: 0; margin: 0; }
 .card-title, .card > h2 {
   font: 600 var(--ds-text-group)/1.2 var(--ds-font);
@@ -72,7 +60,6 @@ main[data-tab="about"] [data-tab]:not([data-tab="about"]) { display: none; }
 }
 .card[data-section="status"] .card-body { box-shadow: 0 0 0 1px color-mix(in srgb, var(--ds-warn) 45%, transparent); }
 
-/* ── Autosave toast: "Saved · Undo" (G-11) ───────────────────────────── */
 .st-toast {
   position: fixed;
   right: var(--ds-space-5);
@@ -101,9 +88,7 @@ main[data-tab="about"] [data-tab]:not([data-tab="about"]) { display: none; }
 .st-toast-undo:hover:not(:disabled) { filter: none; text-decoration: underline; }
 .st-about-version { color: var(--ds-text-2); font-variant-numeric: tabular-nums; }
 
-/* ── Rows and controls (WP3): System-Settings rows, macOS-sized controls ── */
 h3 { font: 600 var(--ds-text-body)/1.3 var(--ds-font); margin: 0; }
-/* A field is one row: label (and hint) on the left, its control on the right. */
 .field {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -184,8 +169,6 @@ code { font: 12px var(--ds-font-mono); background: var(--ds-sel); padding: 3px 6
 .warn { color: var(--warn); }
 .issues { width: 100%; color: var(--error); padding-left: 18px; font-size: var(--ds-text-small); }
 
-/* Connectors panel embedded in Settings (connectors/panel.ts): redesign v1 look. The page
-   title already says Connectors, so the panel's own heading becomes the group title. */
 #connectors-root.st-panel { background: none; box-shadow: none; padding: 0; }
 #connectors-root .cx-head { display: flex; align-items: flex-end; justify-content: space-between; margin: 0 2px 6px; }
 #connectors-root .cx-title { font: 600 var(--ds-text-group)/1.2 var(--ds-font); margin: 0; }
@@ -228,7 +211,6 @@ code { font: 12px var(--ds-font-mono); background: var(--ds-sel); padding: 3px 6
 #connectors-root .cx-delete { color: var(--ds-bad); }
 #connectors-root .cx-delete.armed { background: var(--ds-bad); color: #fff; box-shadow: none; }
 
-/* Voice models panel (voice-models-panel.ts) */
 .vm-group h3 { font-size: 13px; margin: 12px 0 4px; color: var(--muted); font-weight: 600; }
 .vm-list { list-style: none; margin: 0; padding: 0; }
 .vm-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
@@ -242,7 +224,6 @@ code { font: 12px var(--ds-font-mono); background: var(--ds-sel); padding: 3px 6
 .badge.vm-warn-badge { background: transparent; color: var(--warn); border: 1px solid var(--warn); }
 .vm-state button.danger { background: var(--ds-bad); color: #fff; box-shadow: none; }
 
-/* Who answers (who-panel.ts): what runs now, and the last turns. */
 .who-now { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .who-now li { display: flex; gap: 8px; align-items: baseline; }
 .who-now .who-k { color: var(--muted); min-width: 64px; font-size: 12px; }
@@ -253,7 +234,6 @@ code { font: 12px var(--ds-font-mono); background: var(--ds-sel); padding: 3px 6
 .who-log time { color: var(--muted); font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .who-log .who-bad { color: var(--warn); }
 
-/* Quick setup (provider-setup.ts): one row per way to think, the one in use checked. */
 .qs-choices { display: flex; flex-direction: column; margin: 0 -12px; }
 .qs-choice {
   display: flex; align-items: center; gap: 10px; width: 100%; height: auto; min-height: var(--ds-row-min);
@@ -274,7 +254,6 @@ code { font: 12px var(--ds-font-mono); background: var(--ds-sel); padding: 3px 6
 #quick-setup-root .row { display: flex; gap: 8px; margin-top: 8px; }
 #quick-setup-root input[type="password"], #quick-setup-root select { width: 100%; max-width: none; margin-top: 6px; }
 
-/* Keyboard shortcuts (sections-shortcuts.ts): a key-cap button that records the next key press. */
 .hotkey {
   min-width: 96px;
   background: var(--ds-key) !important;

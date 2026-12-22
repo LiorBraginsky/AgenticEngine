@@ -20,7 +20,7 @@ set -euo pipefail
 
 NAME="AgenticEngine Local Signing"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
-OPENSSL=/usr/bin/openssl   # LibreSSL: its PKCS#12 defaults are the ones `security import` reads
+OPENSSL=/usr/bin/openssl
 
 if [ "$(uname -s)" != "Darwin" ]; then
   echo "macOS only." >&2
@@ -65,7 +65,6 @@ case "${1:-}" in
     if [ -n "$FOUND" ]; then echo "Found \"$NAME\" but it is not usable for code signing. Re-run without --check."; exit 1; fi
     echo "Not set up. Run: scripts/mac-signing-setup.sh"; exit 1 ;;
   --remove)
-    # Removes the certificate, its private key and its trust setting. Builds go back to ad hoc.
     if [ -z "$FOUND" ]; then echo "Nothing to remove."; exit 0; fi
     for sha in $FOUND; do
       security remove-trusted-cert "$WORK/found/$sha.pem" 2>/dev/null \
@@ -103,7 +102,6 @@ subjectKeyIdentifier = hash
 CNF
   "$OPENSSL" req -x509 -newkey rsa:2048 -nodes -days 3650 -sha256 \
     -config "$WORK/cert.cnf" -keyout "$WORK/key.pem" -out "$WORK/cert.pem"
-  # Throwaway passphrase for the transfer file only; the .p12 is deleted on exit.
   PASS="$("$OPENSSL" rand -hex 16)"
   "$OPENSSL" pkcs12 -export -inkey "$WORK/key.pem" -in "$WORK/cert.pem" -name "$NAME" \
     -out "$WORK/id.p12" -passout "pass:$PASS"

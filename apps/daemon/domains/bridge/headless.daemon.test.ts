@@ -1,9 +1,3 @@
-/**
- * Headless Claude Code end to end (spec claude-code-headless-voice, gate 2 producer → consumer):
- * a REAL daemon with no engine-voice channel, a real `/voice` socket with the Python worker in
- * --fake mode, and a fake `claude` executable (stream-json in/out) found via AGENTIC_CLAUDE_BIN.
- * Every wait is event-driven with a deadline; no fixed sleeps.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -43,7 +37,7 @@ beforeAll(async () => {
   process.env.AGENTIC_VOICE_PREWARM = "0";
   process.env.AGENTIC_VOICE_WORKER_CMD = JSON.stringify(["python3", FAKE_WORKER, "--fake"]);
   process.env.AGENTIC_VOICE_IDLE_MS = "0";
-  process.env.AGENTIC_EXTERNAL_AGENTS = "1"; // the feature is off by default: on through the env switch
+  process.env.AGENTIC_EXTERNAL_AGENTS = "1";
   process.env.AGENTIC_CLAUDE_BIN = fakeClaudeBinary(dataDir);
   const { startDaemon } = await import("../../src/index.js");
   server = startDaemon(0);
@@ -94,7 +88,6 @@ test("no channel: headless claude asks permission → Engine asks aloud → spok
   send({ type: "voice_start", reply_lang: "auto" });
   await find("voice_state", (m) => m.state === "listening");
   send({ type: "voice_target", target: "claude_code" });
-  // The binary exists, so a turn can be forwarded with no channel connected.
   await find("bridge_status", (m) => m.target === "claude_code" && m.connected);
 
   const speak = () => {
@@ -102,31 +95,25 @@ test("no channel: headless claude asks permission → Engine asks aloud → spok
     mic(0, 0.5);
   };
   const saidText = (pred: (t: string) => boolean) => find("speak_text", (m) => m.turn_id.startsWith("cc-") && pred(m.text));
-  /** Waits until Engine finished saying `text` and is listening again (the answer window opens). */
   const heard = async (pred: (t: string) => boolean) => {
     const st = await saidText(pred);
     await find("speak_done", (m) => m.turn_id === st.turn_id);
     const from = messages.findIndex((m) => m.type === "speak_done" && m.turn_id === st.turn_id);
     await until(() => (messages.slice(from).some((m) => m.type === "voice_state" && m.state === "listening") ? true : undefined), "listening after speech");
-    // The answer window opens ANSWER_MARGIN_MS after the audio ends: let that much time pass.
     const t0 = Date.now();
     await until(() => (Date.now() >= t0 + ANSWER_MARGIN_MS + 50 ? true : undefined), "answer margin");
   };
 
-  // Turn 1: Claude Code (fake) needs permission for `git push`; Engine asks aloud.
   speak();
   const bt = await find("bridge_turn");
   expect(bt.text).toMatch(/fake transcript \d+ samples/);
   await saidText((t) => t === "Claude Code wants to run the command git space push.");
   await heard((t) => t === "Say yes or no.");
-  // Turn 2 is the answer, not a message to Claude; "fake transcript…" is not a clear yes.
   speak();
   await heard((t) => t.startsWith("Sorry, please say yes or no"));
-  // Turn 3: still unclear, so denied; Claude Code reports it did not push.
   speak();
   await saidText((t) => t === "Not pushed.");
   await saidText((t) => t.includes("not a clear yes"));
-  // Turn 4 goes to Claude Code again.
   speak();
   await saidText((t) => /^You said \d+ characters\.$/.test(t));
 

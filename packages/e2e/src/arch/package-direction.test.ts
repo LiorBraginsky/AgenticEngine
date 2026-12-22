@@ -1,4 +1,3 @@
-/** R3's package direction, on fixture graphs. */
 import { describe, expect, test } from "bun:test";
 import { buildGraph, type SourceText, type WorkspacePackage } from "./graph.js";
 import { layout, type Layout } from "./layout.js";

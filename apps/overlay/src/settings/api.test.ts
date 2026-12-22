@@ -1,8 +1,6 @@
-/** Settings API client: token only in the Authorization header; result mapping. */
 import { test, expect, spyOn } from "bun:test";
 import { createSerial, loadSettings, MAX_WRITES, saveSettings, storeKey, updateSettings, type SettingsApiDeps } from "./api.js";
 import { revisioned, sampleView } from "./fixtures.test-util.js";
-
 
 type Call = { url: string; init?: RequestInit };
 function fakeFetch(status: number, body: unknown, calls: Call[]): SettingsApiDeps["fetchFn"] {
@@ -101,7 +99,6 @@ test("updateSettings: null from change writes nothing; also when the conflict al
   expect((await updateSettings(deps(e.fetchFn), () => null)).kind).toBe("unchanged");
   expect(e.puts).toHaveLength(0);
 
-  // Another writer stores the very same change first: the retry sees it and stops.
   e.hooks.beforePut = () => e.set({ ...e.get(), voice: { ...e.get().voice, replyLanguage: "uk" } });
   const r = await updateSettings(deps(e.fetchFn), (v) =>
     v.settings.voice.replyLanguage === "uk" ? null : { ...v.settings, voice: { ...v.settings.voice, replyLanguage: "uk" } },

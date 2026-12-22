@@ -10,7 +10,6 @@ import {
   type VoiceIndicatorState,
 } from "./voice-controller.js";
 
-/** Drains pending promise callbacks (no timers involved). */
 async function settle(): Promise<void> {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 }
@@ -62,7 +61,6 @@ function setup(opts: { brain?: (text: string, onSent?: (clientSessionId: string)
   const brainCalls: string[] = [];
   const brainReplies: ReturnType<typeof deferred<string | undefined>>[] = [];
   const captions: CaptionEvent[] = [];
-  /** Manual caption clock: `fire(ms)` runs every timer due within ms from now. */
   let now = 0;
   let timers: { at: number; fn: () => void; h: number }[] = [];
   let nextH = 0;
@@ -263,7 +261,7 @@ test("speech audio is played; barge_in flushes, reports playback_stopped, drops 
   t.server({ type: "barge_in" });
   expect(t.players[0]!.flushes).toBe(1);
   expect(t.fake.json().at(-1)).toEqual({ type: "playback_stopped" });
-  audio([9, 9]); // still in transit from the interrupted reply
+  audio([9, 9]);
   expect(t.players[0]!.chunks).toEqual([[1, 2]]);
   t.server({ type: "speak_started", turn_id: "t2", lang: "uk" });
   audio([5]);
@@ -280,7 +278,7 @@ test("hush: playback stops now, the daemon is told, in-transit audio and caption
   t.ctl.hush();
   expect(t.players[0]!.flushes).toBe(1);
   expect(t.fake.json().at(-1)).toEqual({ type: "playback_stopped" });
-  audio([9, 9]); // still in transit from the reply that was cut
+  audio([9, 9]);
   expect(t.players[0]!.chunks).toEqual([[1, 2]]);
   expect(t.ctl.active).toBe(true);
   t.server({ type: "speak_started", turn_id: "t2", lang: "en" });
@@ -302,7 +300,6 @@ test("setMuted(true) stops the mic at once and tells the daemon; unmute reopens 
   expect(t.captures[0]!.stopped).toBe(true);
   expect(t.fake.json().at(-1)).toEqual({ type: "mute", muted: true });
   expect(t.states.at(-1)).toEqual({ state: "muted" });
-  // Frames from the stopped capture are not sent; daemon state does not override "muted".
   t.captures[0]!.onFrame!(Int16Array.from([1]));
   t.server({ type: "voice_state", state: "listening" });
   expect(t.fake.binary()).toEqual([]);
@@ -329,7 +326,7 @@ test("a capture that finishes opening after stop() is closed immediately", async
   t.ctl.start("auto");
   const cap = t.captures[0]!;
   t.ctl.stop();
-  cap.stopped = false; // observe the late close separately from teardown's
+  cap.stopped = false;
   cap.ready.resolve();
   await settle();
   expect(cap.stopped).toBe(true);
@@ -365,7 +362,6 @@ test("the daemon ending the session on purpose (close 1000: voice switched off) 
   expect(t.captures[0]!.stopped).toBe(true);
   expect(t.states.at(-1)).toEqual({ state: "idle" });
   expect(t.states.some((s) => s.state === "error")).toBe(false);
-  // A second close event (the socket's own) changes nothing.
   const n = t.states.length;
   t.fake.fire("close", { code: 1000 });
   expect(t.states.length).toBe(n);
@@ -385,7 +381,7 @@ test("a fatal daemon error (voice_state error) closes the mic and ends the sessi
   t.ctl.start("auto");
   t.fake.fire("open");
   t.server({ type: "voice_error", code: "worker_crashed", message: "voice worker exited" });
-  expect(t.ctl.active).toBe(true); // voice_error alone is not fatal (e.g. tts_failed)
+  expect(t.ctl.active).toBe(true);
   t.server({ type: "voice_state", state: "error", detail: "worker_crashed" });
   expect(t.ctl.active).toBe(false);
   expect(t.captures[0]!.stopped).toBe(true);
@@ -427,7 +423,6 @@ test("captions: a spoken sentence shows when its audio starts, after what is alr
   t.server({ type: "speak_text", turn_id: "t1", text: "Two things." });
   t.fire(0);
   expect(t.captions.at(-1)).toEqual({ type: "engine", text: "Two things." });
-  // sentence 2 arrives while 1.5 s of sentence 1 is still queued
   t.players[0]!.pending = 1500;
   t.server({ type: "speak_text", turn_id: "t1", text: "And a PR." });
   t.fire(1000);
@@ -444,7 +439,6 @@ test("captions: barge-in and stop drop sentences that will not play", () => {
   t.server({ type: "speak_text", turn_id: "t1", text: "never shown" });
   t.server({ type: "barge_in" });
   expect(t.pendingTimers()).toBe(0);
-  // after barge-in, a late caption still in transit is dropped too (until the next speak_started)
   t.server({ type: "speak_text", turn_id: "t1", text: "late" });
   t.fire(5000);
   expect(t.captions.some((c) => c.type === "engine")).toBe(false);
@@ -474,7 +468,7 @@ test("captions: a retracted turn's activity and sentences are dropped, so the me
 
 test("Claude Code target: sent on start and on change; bridge_turn is a caption and never reaches the brain", () => {
   const t = setup();
-  t.ctl.setTarget("claude_code"); // before start: remembered
+  t.ctl.setTarget("claude_code");
   t.ctl.start("auto");
   t.fake.fire("open");
   expect(t.fake.json()).toEqual([
@@ -494,13 +488,13 @@ test("voice_end: the mic closes at once, the queued goodbye plays out, then voic
   t.ctl.start("auto");
   t.fake.fire("open");
   t.server({ type: "voice_state", state: "speaking" });
-  t.players[0]!.pending = 800; // the goodbye still has 0.8 s to play
+  t.players[0]!.pending = 800;
   t.server({ type: "voice_end", reason: "user_asked" });
   expect(t.captures[0]!.stopped).toBe(true);
   expect(t.ctl.active).toBe(true);
   expect(t.players[0]!.flushes).toBe(0);
   t.fire(800);
-  expect(t.ctl.active).toBe(true); // the last frame is not cut
+  expect(t.ctl.active).toBe(true);
   t.fire(200);
   expect(t.ctl.active).toBe(false);
   expect(t.states.at(-1)).toEqual({ state: "idle" });
@@ -511,7 +505,7 @@ test("voice_end never holds the session past END_DRAIN_MAX_MS; a stop before it 
   const t = setup();
   t.ctl.start("auto");
   t.fake.fire("open");
-  t.players[0]!.pending = 60_000; // a suspended AudioContext reports its whole queue forever
+  t.players[0]!.pending = 60_000;
   t.server({ type: "voice_end", reason: "user_asked" });
   t.fire(15_000);
   expect(t.ctl.active).toBe(false);
@@ -521,7 +515,7 @@ test("voice_end never holds the session past END_DRAIN_MAX_MS; a stop before it 
   u.fake.fire("open");
   u.server({ type: "voice_end", reason: "user_asked" });
   u.ctl.stop();
-  u.ctl.start("auto"); // a new session right away must survive the old timer
+  u.ctl.start("auto");
   u.fire(1_000);
   expect(u.ctl.active).toBe(true);
 });
@@ -536,7 +530,7 @@ test("voice_end: unmuting during the goodbye does not reopen the mic; a repeated
   expect(t.pendingTimers()).toBe(1);
   t.ctl.setMuted(true);
   t.ctl.setMuted(false);
-  expect(t.captures).toHaveLength(1); // no second mic
+  expect(t.captures).toHaveLength(1);
   t.fire(650);
   expect(t.ctl.active).toBe(false);
 });

@@ -2,8 +2,6 @@ import { expect, test } from "bun:test";
 import { ConnectorTurn, type ConnectorToolPort, type ConnectorToolSet } from "./connector-plane.js";
 import type { Policy } from "./types.js";
 
-// The memory plane's tool names, as the model sees them. Written out here (not imported) so the
-// connectors domain does not reach up into providers.
 const MEMORY_TOOL_NAMES = ["memory_forget", "memory_remember", "memory_search"] as const;
 
 function tool(name: string, policy: Policy = "auto") {

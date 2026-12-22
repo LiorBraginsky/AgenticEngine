@@ -1,4 +1,3 @@
-/** The providers domain's door: everything code outside the domain may import from it. */
 export { createBrainProvider } from "./brain-provider.js";
 export type { EngineToolPort, EngineToolResult, EngineToolTurn } from "./engine-tools.js";
 export { buildInjector } from "./injector.js";

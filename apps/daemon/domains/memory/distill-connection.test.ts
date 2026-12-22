@@ -1,9 +1,3 @@
-/**
- * Distillation runs on the user's configured model connection, never on a "no key" fallback that
- * stores messages verbatim. A run whose model call cannot be made writes nothing and leaves the
- * watermark, so a later run distils the same messages. Only the network is faked (a loopback
- * OpenAI-compatible endpoint behind the real adapter stack).
- */
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,7 +9,6 @@ import { buildMemoryProvider, distillConnection } from "./memory-provider-select
 import { RuleBasedScanner } from "./scanner/memory-scanner.js";
 import { MemoryStore } from "./store.js";
 
-/** A local brain (no key) and no memory-role setting: what a keyless user has. */
 const LOCAL_BRAIN = {
   AGENTIC_MODEL_BRAIN: "openai-compat:qwen3:8b@ollama",
   AGENTIC_PROVIDER_OLLAMA_BASE_URL: "http://127.0.0.1:11434/v1",
@@ -27,7 +20,7 @@ let savedProvider: string | undefined;
 let store: MemoryStore;
 beforeEach(() => {
   savedProvider = process.env["MEMORY_PROVIDER"];
-  delete process.env["MEMORY_PROVIDER"]; // the app's own choice, not the test default
+  delete process.env["MEMORY_PROVIDER"];
   store = new MemoryStore({ dataDir: mkdtempSync(join(tmpdir(), "distill-connection-")) });
 });
 afterEach(() => {
@@ -45,8 +38,6 @@ function setUp(fetch: typeof globalThis.fetch): { hook: ConsolidationHook; threa
   return { hook, thread };
 }
 
-/** A loopback OpenAI-compatible chat endpoint: each reply in order (the last repeats) is a
- *  status code (an error body) or the assistant's text, streamed as chat completion chunks. */
 function fakeChatFetch(replies: Array<number | string>): { fetch: typeof globalThis.fetch; requests: Array<{ url: string }> } {
   const requests: Array<{ url: string }> = [];
   const fetchImpl = async (input: string | URL | Request): Promise<Response> => {
@@ -68,7 +59,6 @@ function fakeChatFetch(replies: Array<number | string>): { fetch: typeof globalT
   return { fetch: fetchImpl as typeof globalThis.fetch, requests };
 }
 
-/** Logged lines other than the model adapter's own per-request HTTP diagnostic. */
 const memoryLines = (calls: unknown[][]): string[] =>
   calls.map((c) => c.map(String).join(" ")).filter((l) => !l.startsWith("[model-http]"));
 
@@ -92,12 +82,12 @@ test("a model call that cannot be made writes nothing, keeps the watermark, and 
   const before = store.readThreadDistillState(thread);
   const err = spyOn(console, "error").mockImplementation(() => {});
   try {
-    await hook.dismiss([thread]); // handled where it is thrown: the dismiss caller logs nothing more
+    await hook.dismiss([thread]);
     const lines = memoryLines(err.mock.calls);
     expect(lines.length).toBe(1);
     expect(lines[0]).toContain("distillation skipped");
     expect(lines[0]).toContain("model call failed");
-    expect(lines[0]).not.toContain(SAID); // no message contents in the log
+    expect(lines[0]).not.toContain(SAID);
   } finally {
     err.mockRestore();
   }
@@ -127,7 +117,7 @@ test("a skipped run on the idle path logs exactly one line and keeps the waterma
   try {
     idle.touch(thread);
     await started;
-    await Promise.allSettled([fired]); // the consolidator's own catch, if any, has run by now
+    await Promise.allSettled([fired]);
     const lines = memoryLines(err.mock.calls);
     expect(lines.length).toBe(1);
     expect(lines[0]).toContain("distillation skipped");

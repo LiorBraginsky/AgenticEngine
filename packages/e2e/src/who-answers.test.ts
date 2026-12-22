@@ -1,9 +1,3 @@
-/**
- * Producer → consumer across the daemon/overlay boundary (CLAUDE.md gate 2): the real daemon's
- * GET /settings/turns, read by the overlay's own client (loadTurns + parseTurnsView), after a real
- * turn on the offline agent. If the daemon's trace shape drifts, the Model tab's card would go
- * blank; this fails first.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -54,6 +48,5 @@ test("the overlay's client reads who answered a real turn", async () => {
   expect(r.view.whoAnswers).toEqual({ agent: "mock", brain: null });
   expect(r.view.recentTurns[0]).toMatchObject({ kind: "answered", agent: "mock", model: null });
   expect(Object.keys(r.view.voice.tts).sort()).toEqual(["en", "ru", "uk"]);
-  // Voice as running: the environment turned it on over the saved setting (off by default).
   expect(r.view.voice.enabled).toBe(true);
 });

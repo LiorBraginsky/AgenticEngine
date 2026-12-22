@@ -7,10 +7,10 @@ test("a pending hide does NOT fire after a new session supersedes it", () => {
     const fired: string[] = [];
     const s = new HideScheduler();
     s.scheduleHide(1200, () => fired.push("session-A"));
-    s.cancelPending();                       // a new session starts
+    s.cancelPending();
     s.scheduleHide(1200, () => fired.push("session-B"));
     jest.advanceTimersByTime(1200);
-    expect(fired).toEqual(["session-B"]);    // A's hide was cancelled
+    expect(fired).toEqual(["session-B"]);
   } finally {
     jest.useRealTimers();
   }

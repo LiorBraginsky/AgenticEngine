@@ -68,7 +68,6 @@ test("orb mode without WebGL keeps the CSS orb as the fallback (no canvas left b
   const orb = host.querySelector(".presence-orb")!;
   expect(orb.classList.contains("has-gl")).toBe(false);
   expect(host.querySelector("canvas")).toBeNull();
-  // state and level still flow without a GPU orb
   h.update({ state: "listening", label: "Listening…", elapsedMs: 0 });
   h.setLevel(0.5);
   expect(h.el.dataset.state).toBe("listening");
@@ -80,8 +79,8 @@ test("a presence can start in a given state (onboarding hero starts in attention
   const h = mountPresence(host, { mode: "orb", character: "ember" }, "lg", "attention");
   expect(h.el.dataset.state).toBe("attention");
   h.destroy();
-  h.destroy(); // idempotent
-  h.update({ state: "idle", label: "", elapsedMs: 0 }); // safe, and ignored, after destroy
+  h.destroy();
+  h.update({ state: "idle", label: "", elapsedMs: 0 });
   expect(h.el.dataset.state).toBe("attention");
 });
 
@@ -91,5 +90,5 @@ test("a destroyed presence stays inert: a late setPref mounts nothing new", () =
   h.destroy();
   h.setPref({ mode: "orb", character: "ember" });
   expect(host.querySelector(".presence-orb")).toBeNull();
-  expect(h.el.dataset.mode).toBe("voice-only"); // fully inert, not half-updated
+  expect(h.el.dataset.mode).toBe("voice-only");
 });

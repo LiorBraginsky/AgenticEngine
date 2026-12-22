@@ -1,8 +1,3 @@
-/**
- * POST /settings/key: storing an API key from the settings screen. The Keychain writer is
- * faked; the real one (SecretStore.set, value via stdin + read-back) is covered by
- * secrets/secret-store.test.ts.
- */
 import { test, expect, afterEach, spyOn } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

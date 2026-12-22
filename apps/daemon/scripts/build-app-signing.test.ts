@@ -43,8 +43,6 @@ test("AGENTIC_SIGNING=adhoc opts out even when the certificate exists", () => {
   expect(chooseSigningIdentity({ AGENTIC_SIGNING: "adhoc" }, out)).toEqual({ identity: null, source: "ad-hoc" });
 });
 
-// A Bun-compiled sidecar needs the JIT, which the hardened runtime forbids without entitlements;
-// the hardened runtime only matters for notarization, which local builds do not do.
 test("the bundle config turns the hardened runtime off for identity-signed local builds", () => {
   const conf = JSON.parse(
     readFileSync(resolve(import.meta.dir, "../../../apps/overlay/src-tauri/tauri.bundle.conf.json"), "utf8"),

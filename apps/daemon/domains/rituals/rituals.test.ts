@@ -74,7 +74,7 @@ describe("store", () => {
     expect(s.activeRunForThread("other", 5000)).toBeUndefined();
     s.startRun(run2.id, "thread-2", 6000);
     expect(s.getRun(run1.id)?.status).toBe("done");
-    expect(s.startRun(run1.id, "thread-3", 7000)).toBeUndefined(); // done runs do not restart
+    expect(s.startRun(run1.id, "thread-3", 7000)).toBeUndefined();
   });
 
   test("commitments: open list, due reminders once, a due change re-arms the reminder", () => {
@@ -90,7 +90,7 @@ describe("store", () => {
     expect(s.dueUnreminded(300)).toHaveLength(1);
     s.updateCommitment(c.value.id, { status: "done" }, 3);
     expect(s.openCommitments(10)).toHaveLength(0);
-    expect(s.listCommitments(3)).toHaveLength(1); // closed recently: still listed
+    expect(s.listCommitments(3)).toHaveLength(1);
     expect(s.addCommitment({ text: "", dueAt: null, runId: null, prepare: false }, 1)).toEqual({ ok: false, error: "text_required" });
   });
 });
@@ -99,7 +99,6 @@ describe("scheduler", () => {
   test("occurrencesBetween: times and weekdays in local wall clock, window is (from, to]", () => {
     const r = { times: ["08:00", "21:30"], days: [] as number[] };
     expect(occurrencesBetween(r, at(2026, 12, 10, 8, 0), at(2026, 12, 11, 8, 0))).toEqual([at(2026, 12, 10, 21, 30), at(2026, 12, 11, 8, 0)]);
-    // 2026-12-12 is a Saturday (6), 2026-12-13 a Sunday (0).
     const weekdays = { times: ["09:00"], days: [1, 2, 3, 4, 5] };
     expect(occurrencesBetween(weekdays, at(2026, 12, 11, 10, 0), at(2026, 12, 14, 10, 0))).toEqual([at(2026, 12, 14, 9, 0)]);
     expect(occurrencesBetween(r, 5, 5)).toEqual([]);
@@ -125,7 +124,6 @@ describe("scheduler", () => {
       text: "Close: what to close",
       action: { kind: "start_ritual", runId: due[0]!.id },
     });
-    // A second scheduler over the same store (daemon restart) adds nothing.
     await new RitualScheduler({ store: s, proactivity: () => rec.port, now: () => now }).tick();
     expect(rec.offers).toHaveLength(1);
   });
@@ -206,7 +204,6 @@ describe("tools", () => {
     expect(all.find((c) => c.text === "write to Dana")?.prepStatus).toBe("queued");
     expect(all.find((c) => c.text === "buy milk")?.dueAt).toBe(new Date(2026, 11, 11, 18, 0).getTime());
     expect(queued()).toBe(1);
-    // Another thread: no run binding.
     await tools.call(COMMITMENTS_SAVE, { items: [{ text: "x" }] }, turn({ threadId: "other" }));
     expect(s.openCommitments(10).find((c) => c.text === "x")?.runId).toBeNull();
   });
@@ -267,7 +264,7 @@ describe("prep recovery and edge cases", () => {
     const c = s.addCommitment({ text: "x", dueAt: null, runId: null, prepare: true }, 1);
     if (!c.ok) throw new Error("setup");
     const model = textModel(() => {
-      s.updateCommitment(c.value.id, { status: "done" }, 2); // the user presses Done mid-call
+      s.updateCommitment(c.value.id, { status: "done" }, 2);
       return "draft";
     });
     const w = new PrepWorker({ store: s, model: () => model.client, permission: () => "armed", proactivity: () => recorder().port });

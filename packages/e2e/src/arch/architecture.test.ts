@@ -1,9 +1,3 @@
-/**
- * Runs every architecture rule on the real tree and compares the result with baseline.json, which
- * can only shrink: a new violation fails with its fix instruction, and a baseline entry that no
- * longer violates fails as stale. Reading the repo lives here (a test file) so the checker itself
- * reaches the file system and git from no source file.
- */
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
@@ -22,6 +16,7 @@ import {
 } from "./graph.js";
 import { MANIFEST_FILE } from "@agentic/contracts";
 import { r13DomainToApp, r14VendorNames, r15SchemaMirror, r16Manifest } from "./boundary-rules.js";
+import { CommentPolicySchema, isCommentScanned, silencedCommentRule, staleAllowed, strayComments } from "./comment-rules.js";
 import { layout } from "./layout.js";
 import {
   BaselineSchema,
@@ -54,7 +49,6 @@ const BASELINE_PATH = posix.join(import.meta.dir, "baseline.json");
 
 const SYMLINK_MODE = "120000";
 
-/** Tracked paths that exist in the working tree, and tracked symlinks (git mode 120000). */
 function trackedFiles(): { tracked: string[]; symlinks: string[] } {
   const proc = Bun.spawnSync(["git", "ls-files", "-s", "-z"], { cwd: root, stdout: "pipe", stderr: "pipe" });
   if (proc.exitCode !== 0) throw new Error(`git ls-files failed: ${proc.stderr.toString()}`);
@@ -132,8 +126,7 @@ function assertClean(result: RuleResult): void {
   if (found.length > 0) throw new Error(`${found.length} architecture problem(s):\n${found.join("\n")}`);
 }
 
-/** Each list rule: its baselined violations, and the hard ones no baseline entry can excuse. */
-const listRules: [Exclude<RuleId, "R7" | "R16">, () => Violation[], () => Violation[]][] = [
+const listRules: [Exclude<RuleId, "R7" | "R16" | "R17">, () => Violation[], () => Violation[]][] = [
   ["R1", () => r1Door(graph, layout), () => []],
   ["R2", () => r2Cycle(graph, layout), () => []],
   ["R3", () => r3AppBoundary(graph, layout), () => []],
@@ -166,6 +159,21 @@ describe("architecture", () => {
     const found = r16Manifest(graph, layout, texts);
     console.log(`R16 manifest: ${layout.domains.length} domains, ${found.length} problem(s)`);
     if (found.length > 0) throw new Error(found.map((v) => v.message).join("\n"));
+  });
+
+  test("R17 code outside ESLint's reach carries no comment beyond comment-policy.json (no baseline)", () => {
+    const policy = CommentPolicySchema.parse(readJson("packages/e2e/src/arch/comment-policy.json"));
+    const read = (path: string): string | null => (graph.tracked.includes(path) ? readFileSync(posix.join(root, path), "utf8") : null);
+    const scanned = graph.tracked.filter(isCommentScanned);
+    const stray = scanned.flatMap((path) =>
+      strayComments(path, read(path) ?? "", policy).map((c) => `R17 comments: ${path}:${c.line} delete this comment, let the code or a test say it: ${c.text.split("\n")[0]}`),
+    );
+    const silenced = graph.tracked.filter((path) => /\.[cm]?[jt]sx?$/.test(path) && path !== "packages/e2e/src/arch/comment-rules.test.ts").flatMap((path) =>
+      silencedCommentRule(path, read(path) ?? "").map((line) => `R17 comments: ${path}:${line} name the ESLint rule this turns off; engine/no-comments cannot be turned off.`),
+    );
+    const stale = staleAllowed(policy, read).map((entry) => `R17 comments: no such comment any more, delete its comment-policy.json entry: ${entry}`);
+    console.log(`R17 comments: ${scanned.length} files, ${stray.length} stray, ${stale.length} stale`);
+    if (stray.length + silenced.length + stale.length > 0) throw new Error([...stray, ...silenced, ...stale].join("\n"));
   });
 
   test(`R7 coverage counts stay between the baseline and ${COVERAGE_SLACK} above it`, () => {

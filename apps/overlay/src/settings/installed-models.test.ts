@@ -1,4 +1,3 @@
-/** Settings → Models on this Mac: DOM tests (happy-dom) against a scripted fake Engine. */
 import { afterEach, expect, test } from "bun:test";
 import type { SettingsApiDeps } from "./api.js";
 import { sampleView } from "./fixtures.test-util.js";

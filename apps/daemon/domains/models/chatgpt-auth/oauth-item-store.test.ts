@@ -1,7 +1,3 @@
-/**
- * The chunked Keychain item: a record longer than one `security -i` line is split over chunk
- * items; the header switches last, so a failed or partial write leaves the old record readable.
- */
 import { test, expect } from "bun:test";
 import { chunkedKeychainItem, CHUNK_CHARS } from "./oauth-item-store.js";
 import type { KeychainGetFn } from "../../secrets/index.js";
@@ -44,7 +40,7 @@ test("a write that fails half-way leaves the previous record readable", async ()
   const k = fakeKeychain();
   const item = chunkedKeychainItem("REC", k.opts);
   await item.write("old-value");
-  k.state.failAccount = "REC_b1"; // second chunk of the next write
+  k.state.failAccount = "REC_b1";
   expect((await item.write(big)).ok).toBe(false);
   expect(item.read()).toEqual({ ok: true, value: "old-value" });
 });
@@ -93,7 +89,6 @@ test("the bank comes from ONE header read: a refusal on a second read cannot red
   await chunkedKeychainItem("REC", k.opts).write("old-value");
   const liveBank = k.items.get("REC")!.split(".")[2];
   const before = k.state.writes.length;
-  // The 2nd header read BEFORE any chunk is written is refused (the old code read it twice).
   let headerReads = 0;
   const flaky: KeychainGetFn = (s, account) => {
     if (account === "REC" && ++headerReads === 2 && k.state.writes.length === before) return { ok: false, reason: "acl_denied" };

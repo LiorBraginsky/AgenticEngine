@@ -1,18 +1,3 @@
-/**
- * A cross-process lock file: every process that must not run a step at the same time as
- * another (a sign-in script and every daemon, before they refresh or write the token
- * record) takes the same lock first, so a step is never run twice at once.
- *
- *  - `O_EXCL` create; the holder writes a random owner id and only removes a file that still
- *    holds it.
- *  - The holder touches the file every `staleMs / 6` (heartbeat), so "stale" means the holder
- *    died, not that it is slow. A stale file is taken over.
- *  - Fencing: a takeover can still happen (a Mac asleep mid-step, a race between two
- *    contenders on one stale file). So the holder calls `stillHeld()` right before each step
- *    that must not run twice and stops if it lost.
- *
- * The caller chooses the path; processes that must exclude each other pass the same one.
- */
 import { dirname } from "node:path";
 import { openSync, closeSync, writeSync, readFileSync, statSync, unlinkSync, mkdirSync, utimesSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -20,7 +5,6 @@ import { randomUUID } from "node:crypto";
 export const LOCK_STALE_MS = 30_000;
 
 export interface LockOpts {
-  /** How long to wait for another holder. */
   waitMs: number;
   staleMs?: number;
   pollMs?: number;
@@ -29,7 +13,6 @@ export interface LockOpts {
 }
 
 export interface Lock {
-  /** False once another process took the lock over: stop before the next step. */
   stillHeld(): boolean;
   release(): void;
 }
@@ -46,21 +29,20 @@ function tryCreate(path: string, owner: string): boolean {
     writeSync(fd, owner);
   } catch (err: unknown) {
     closeSync(fd);
-    unlinkSync(path); // never leave an ownerless file that blocks everyone for the stale window
+    unlinkSync(path);
     throw err;
   }
   closeSync(fd);
   return true;
 }
 
-/** True when a stale file was removed (so the caller retries at once). */
 function removeIfStale(path: string, staleMs: number, now: number): boolean {
   try {
     if (now - statSync(path).mtimeMs <= staleMs) return false;
     unlinkSync(path);
     return true;
   } catch {
-    return false; // gone already, or not ours to judge: the next create attempt decides
+    return false;
   }
 }
 
@@ -72,7 +54,6 @@ function holds(path: string, owner: string): boolean {
   }
 }
 
-/** Resolves to the held lock, or null when it stayed busy for `waitMs`. */
 export async function acquireLock(path: string, opts: LockOpts): Promise<Lock | null> {
   const now = opts.now ?? Date.now;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -86,7 +67,6 @@ export async function acquireLock(path: string, opts: LockOpts): Promise<Lock | 
         try {
           if (holds(path, owner)) utimesSync(path, new Date(), new Date());
         } catch {
-          // Lost or removed: stillHeld() reports it.
         }
       }, Math.max(1, Math.floor(staleMs / 6)));
       beat.unref();
@@ -94,13 +74,10 @@ export async function acquireLock(path: string, opts: LockOpts): Promise<Lock | 
         stillHeld: () => holds(path, owner),
         release: () => {
           clearInterval(beat);
-          // A takeover can land between the read and the unlink; fencing makes that harmless
-          // (the new holder's stillHeld() then fails and it stops).
           if (holds(path, owner)) {
             try {
               unlinkSync(path);
             } catch {
-              // Already removed.
             }
           }
         },

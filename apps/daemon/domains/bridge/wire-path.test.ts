@@ -1,4 +1,3 @@
-/** The bridge socket's path in the wire is the route table's. */
 import { expect, test } from "bun:test";
 import { HTTP_ROUTES } from "@agentic/contracts";
 import { BRIDGE_WS_PATH } from "./wire.js";

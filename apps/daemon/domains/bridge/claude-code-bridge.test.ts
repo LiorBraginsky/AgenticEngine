@@ -1,4 +1,3 @@
-/** ClaudeCodeBridge and EngineVoiceChannel, unit level (no daemon, no child process). */
 import { afterEach, expect, test } from "bun:test";
 import { ClaudeCodeBridge, BRIDGE_REPLACED_CODE, type BridgeSocket } from "./claude-code-bridge.js";
 import { EngineVoiceChannel, type ChannelSocket } from "./channel.js";
@@ -24,7 +23,7 @@ test("bridge: one channel at a time, a newer one replaces the older; forward and
   const spoken: string[] = [];
   bridge.setSink((t) => (t.includes("fail") ? { spoken: false, reason: "voice off" } : (spoken.push(t), { spoken: true })));
 
-  expect(bridge.forward("hi")).toBe(false); // nobody connected
+  expect(bridge.forward("hi")).toBe(false);
   const a = new FakeServerSocket();
   bridge.open(a);
   expect(bridge.connected).toBe(true);
@@ -34,7 +33,7 @@ test("bridge: one channel at a time, a newer one replaces the older; forward and
   bridge.message(a, JSON.stringify({ type: "speak", id: "7", text: "Done." }));
   bridge.message(a, JSON.stringify({ type: "speak", id: "8", text: "fail" }));
   bridge.message(a, "not json");
-  bridge.message(a, JSON.stringify({ type: "speak", id: "9" })); // invalid: ignored
+  bridge.message(a, JSON.stringify({ type: "speak", id: "9" }));
   expect(spoken).toEqual(["Done."]);
   expect(a.sent.slice(1)).toEqual([
     { type: "speak_result", id: "7", spoken: true },
@@ -44,7 +43,7 @@ test("bridge: one channel at a time, a newer one replaces the older; forward and
   const b = new FakeServerSocket();
   bridge.open(b);
   expect(a.closed).toBe(BRIDGE_REPLACED_CODE);
-  bridge.close(a); // the replaced socket's close does not disconnect the new one
+  bridge.close(a);
   expect(bridge.connected).toBe(true);
   bridge.message(a, JSON.stringify({ type: "speak", id: "10", text: "old socket" }));
   expect(spoken).toEqual(["Done."]);
@@ -52,8 +51,6 @@ test("bridge: one channel at a time, a newer one replaces the older; forward and
   expect(bridge.connected).toBe(false);
   expect(states).toEqual([true, false]);
 });
-
-// ── channel ─────────────────────────────────────────────────────────────
 
 class FakeClientSocket implements ChannelSocket {
   readyState = 0;
@@ -126,7 +123,7 @@ test("channel: utterance → channel notification; speak waits for the daemon's 
   ]);
 
   const r1 = speak("All green.");
-  expect(result(r1)).toBeUndefined(); // waiting for the daemon
+  expect(result(r1)).toBeUndefined();
   expect(s.sent).toEqual([{ type: "speak", id: "1", text: "All green." }]);
   s.emit("message", JSON.stringify({ type: "speak_result", id: "1", spoken: true }));
   expect(result(r1)?.content[0]!.text).toBe("spoken");
@@ -153,7 +150,7 @@ test("channel: replaced by another session's channel → does not reconnect (no 
   sockets[0]!.emit("close", undefined, BRIDGE_REPLACED_CODE);
   const ch2 = makeChannel();
   ch2.sockets[0]!.emit("open");
-  ch2.sockets[0]!.emit("close", undefined, 1006); // a plain drop does reconnect (after backoff)
+  ch2.sockets[0]!.emit("close", undefined, 1006);
   const deadline = Date.now() + 3000;
   while (ch2.sockets.length < 2 && Date.now() < deadline) await new Promise<void>((r) => setTimeout(r, 20));
   expect(ch2.sockets.length).toBe(2);

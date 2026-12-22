@@ -1,15 +1,3 @@
-/**
- * openai.ts — OpenAI adapter (first-party API key) on the Vercel AI SDK, Responses API.
- *
- * Key: an explicit `apiKey`, else the Keychain account OPENAI_API_KEY (`keychain-set openai`).
- * Requests go to the Responses API with `store: false`, so OpenAI keeps no copy of the
- * conversation for later retrieval. Tool calls and results are replayed inline; reasoning items
- * are not replayed (ModelMessage has no reasoning part), so reasoning restarts each tool round.
- * Known limit, accepted: the API takes the call either way. Reasoning runs at "low" so short
- * overlay replies stay fast.
- *
- * The same Responses adapter is the base for the ChatGPT sign-in vendor (spec S2c).
- */
 import { createOpenAI } from "@ai-sdk/openai";
 import { resolveSecret, type ResolveOpts } from "../../secrets/index.js";
 import type { ModelClient, ModelErrorKind } from "../types.js";
@@ -19,14 +7,11 @@ import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 
 export interface OpenAIClientOptions {
   model: string;
-  /** Set → used verbatim and the resolver is NOT called; "" → missing-key error (as Anthropic). */
   apiKey?: string | undefined;
   resolverOpts?: ResolveOpts;
-  /** HTTP seam for tests and probes; production uses the global fetch. */
   fetch?: typeof globalThis.fetch;
   maxRetries?: number;
   timeoutMs?: number;
-  /** Silence limits on the HTTP call (tests); defaults in stall-watch.ts. */
   stall?: StallWatchOptions;
 }
 
@@ -39,7 +24,6 @@ export function classifyOpenAIError(err: unknown): { kind: ModelErrorKind; detai
   return { kind: "unavailable", detail: STATUS_DETAIL.unavailable };
 }
 
-/** Pinned so an OPENAI_BASE_URL in the environment can't send the Keychain key to another host. */
 export const OPENAI_BASE_URL = "https://api.openai.com/v1";
 
 export function createOpenAIModelClient(opts: OpenAIClientOptions): ModelClient {

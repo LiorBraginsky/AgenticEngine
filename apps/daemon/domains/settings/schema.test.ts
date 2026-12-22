@@ -4,13 +4,10 @@ import { defaultSettings, parseSettings } from "./schema.js";
 test("defaults follow ADR-0022 and ADR-0020: speak first off, English the only default language, reply language auto", () => {
   const s = defaultSettings();
   expect(s.proactivity).toEqual({ remember: "armed", prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" }, privatePlace: false, mutedUntil: null, silenced: [] });
-  // The model that hears every language, not one tuned for a language nobody chose.
   expect(s.voice.stt).toBe("parakeet-tdt-0.6b-v3");
-  // A voice for English alone: every other language is added by the user, and until then the
-  // macOS voice speaks it.
   expect(s.voice.tts).toEqual({ default: "macos-say", languages: { en: "kokoro-en" } });
   expect(s.voice.replyLanguage).toBe("auto");
-  expect(s.voice.enabled).toBe(false); // voice stays off until turned on
+  expect(s.voice.enabled).toBe(false);
   expect(s.models).toEqual({ brain: null, fast: null, memory: null });
   expect(s.agent).toBe("default");
 });
@@ -86,13 +83,10 @@ test("hotkeys: canonical accelerators with a real modifier only", () => {
   for (const ok of ["CommandOrControl+K", "Control+Alt+Shift+F5", "Alt+Space", "CommandOrControl+Shift+Period", "Alt+Up"]) {
     expect(parseSettings({ hotkeys: { voice: ok } }).ok).toBe(true);
   }
-  // Keys that type no text may stand alone (or with Shift).
   for (const ok of ["PageUp", "PageDown", "F1", "F20", "Shift+F5"]) {
     expect(parseSettings({ hotkeys: { voice: ok } }).ok).toBe(true);
-    // The palette hotkey is always bound, so it always needs ⌘, ⌃ or ⌥.
     expect(parseSettings({ hotkeys: { palette: ok } }).ok).toBe(false);
   }
-  // Shift alone or no modifier would take ordinary typing; wrong order or unknown keys are not canonical.
   for (const bad of ["Space", "Shift+A", "A", "Home", "Enter", "Shift+Space", "F21", "Shift+Alt+Space", "Alt+Ä", "Alt+", "Alt+Space+K", "alt+space", "Alt+Space; rm"]) {
     expect(parseSettings({ hotkeys: { voice: bad } }).ok).toBe(false);
   }
@@ -157,7 +151,6 @@ test("voice.tts: the default must speak every language; overrides round-trip; a 
     ok: true,
     value: expect.objectContaining({ voice: expect.objectContaining({ tts: { default: "macos-say", languages: { uk: "holos-uk" } } }) }),
   });
-  // An older Settings window writing tts.uk next to the new keys must get a 400, not a silent drop.
   expect(parseSettings({ voice: { tts: { default: "zonos3-mini", languages: {}, uk: "holos-uk" } } }).ok).toBe(false);
   expect(parseSettings({ voice: { tts: { default: "zonos3-mini", languages: { de: "kokoro-en" } } } }).ok).toBe(false);
 });

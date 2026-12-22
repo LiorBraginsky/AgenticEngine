@@ -73,8 +73,6 @@
  *     Exit 1.
  */
 
-// ── Banner ─────────────────────────────────────────────────────────────────
-
 console.log("");
 console.log("╔══════════════════════════════════════════════════════════════════╗");
 console.log("║  keychain-prod-probe — BEHAVIORAL DoD #1 DRIVER                 ║");
@@ -108,9 +106,6 @@ const hasContamination =
   Bun.env.ANTHROPIC_API_KEY !== undefined;
 
 if (hasContamination && alreadyReExeced) {
-  // Sentinel tripped: one cleaned-env re-exec already happened and the env is
-  // STILL dirty. That means `.env` was not actually excluded (clean-cwd failed,
-  // or a reachable `.env` exists up the tree). NEVER loop again — fail loudly.
   console.error(
     "[probe] FATAL: environment STILL contaminated after one cleaned-env re-exec.\n" +
     "  ANTHROPIC_API_KEY / AGENTIC_ENV reappeared in the re-exec'd child — `.env`\n" +
@@ -138,7 +133,7 @@ if (hasContamination) {
   };
 
   const bunExe = process.execPath;
-  const scriptPath = import.meta.path; // absolute — imports/node_modules anchor here, not cwd
+  const scriptPath = import.meta.path;
 
   // CWD with no reachable `.env` so Bun's dotenv auto-load cannot re-contaminate.
   const cleanCwd = tmpdir();
@@ -155,8 +150,6 @@ if (hasContamination) {
   process.exit(proc.exitCode ?? 1);
 }
 
-// ── Confirm the env is clean ───────────────────────────────────────────────
-
 console.log("[probe] Environment check:");
 console.log(`  AGENTIC_ENV       = ${Bun.env.AGENTIC_ENV ?? "(not set — GOOD: .env fallback disabled)"}`);
 console.log(`  ANTHROPIC_API_KEY = ${Bun.env.ANTHROPIC_API_KEY ? "(SET — should not be here)" : "(not set — GOOD: Keychain-only path)"}`);
@@ -168,8 +161,6 @@ if (Bun.env.ANTHROPIC_API_KEY) {
     "This probe must run without it to prove the key comes from Keychain.");
   process.exit(1);
 }
-
-// ── Step 1: Resolve from Keychain ─────────────────────────────────────────
 
 import { resolveAnthropicKey } from "../domains/secrets/index.js";
 import { createBrainProvider, type ProviderInput } from "../domains/providers/index.js";
@@ -206,19 +197,13 @@ if (!resolved.ok) {
   process.exit(1);
 }
 
-// NEVER print the key value — spec §3.8
 console.log(`[probe] Anthropic API key resolved from Keychain (source=${resolved.source}).`);
 console.log("");
-
-// ── Step 2: Make one real Anthropic call ──────────────────────────────────
 
 console.log("[probe] Sending session_start to Anthropic API...");
 console.log("  (This is a real network call — requires internet + valid key)");
 console.log("");
 
-// Use createBrainProvider() with NO apiKey — the resolver fires
-// internally on advance(). The key is already resolved so resolveAnthropicKey()
-// returns the memoized value.
 const provider = createBrainProvider();
 
 const sessionStart: Extract<ProviderInput, { type: "session_start" }> = {
@@ -252,8 +237,6 @@ if (!result.ok) {
   process.exit(1);
 }
 
-// ── Assert the envelopes ──────────────────────────────────────────────────
-
 const envelopes = result.outbound;
 const sessionEnd = envelopes.find((e) => e.type === "session_end");
 if (!sessionEnd || sessionEnd.type !== "session_end") {
@@ -268,8 +251,6 @@ if (sessionEnd.reason !== "completed") {
   );
   process.exit(1);
 }
-
-// ── Success ───────────────────────────────────────────────────────────────
 
 console.log("[probe] advance() returned ok=true");
 console.log(`[probe] session_end reason=${sessionEnd.reason} — PASS`);

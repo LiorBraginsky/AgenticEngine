@@ -1,38 +1,19 @@
-/**
- * Finds the user's projects on this computer (spec engine-master-agent, slice 1).
- *
- * Three read-only sources, each bounded in time and size:
- * - Claude Code's own session store (`~/.claude/projects/<dir>/<session>.jsonl`): which folders
- *   had Claude Code sessions, and the newest session of each. Only a short head of the newest
- *   file is read, for its `cwd`; message text is never kept or logged.
- * - JetBrains IDEs' recent-projects lists (`recentProjects.xml`): folders and which IDE opened them.
- * - git repositories under a few usual code folders (depth 3, `.git` present).
- *
- * Everything read from disk is untrusted: paths must be absolute without `..`, ids match a strict
- * pattern, and names are cleaned before any model sees them (projects/registry.ts).
- */
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync, type Dirent } from "node:fs";
 import { join, isAbsolute } from "node:path";
 import { z } from "zod";
 
 export type ProjectSource = "claude" | "jetbrains" | "git" | "settings" | "engine";
 
-/** One folder seen by one source. */
 export interface Sighting {
   path: string;
   source: ProjectSource;
-  /** When the source last saw it in use (ms since epoch), 0 when unknown. */
   at: number;
-  /** The IDE app that opened it (JetBrains source), e.g. "WebStorm". */
   ide?: string;
-  /** The newest Claude Code session in this folder (claude source). */
   session?: { id: string; at: number };
 }
 
-/** A Claude Code session id: also goes back on a command line, so never a flag. */
 export const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/;
 
-/** An absolute path with no `..` part and no control characters. */
 export function cleanPath(p: unknown): string | undefined {
   if (typeof p !== "string" || p.length === 0 || p.length > 1024 || !isAbsolute(p)) return undefined;
   if (/[\u0000-\u001f\u007f]/.test(p) || p.split("/").includes("..")) return undefined;
@@ -56,20 +37,12 @@ function safeReaddir(p: string): Dirent[] {
   }
 }
 
-// ── Claude Code sessions ─────────────────────────────────────────────
-
-/** Bytes read from the head of a session file to find its working folder. */
 export const SESSION_HEAD_BYTES = 64 * 1024;
 const MAX_CLAUDE_DIRS = 500;
 const CwdLine = z.object({ type: z.enum(["user", "assistant"]), cwd: z.string() }).passthrough();
-/** Session files tried per folder, newest first, to find one that is a real conversation. */
 const MAX_FILES_TRIED = 5;
 const MAX_FILES_PER_DIR = 2000;
 
-/**
- * The `cwd` of a Claude Code transcript, from a user or assistant line in its head. A file with
- * neither (a stub such as a lone link record) is not a conversation that can be continued.
- */
 export function sessionCwd(file: string): string | undefined {
   let fd: number | undefined;
   try {
@@ -84,7 +57,6 @@ export function sessionCwd(file: string): string | undefined {
         const cwd = parsed.success ? cleanPath(parsed.data.cwd) : undefined;
         if (cwd) return cwd;
       } catch {
-        // a cut or odd line: try the next
       }
     }
     return undefined;
@@ -95,7 +67,6 @@ export function sessionCwd(file: string): string | undefined {
   }
 }
 
-/** Folders that had Claude Code sessions, with the newest session of each. */
 export function claudeSightings(claudeDir: string): Sighting[] {
   const root = join(claudeDir, "projects");
   const out: Sighting[] = [];
@@ -110,7 +81,6 @@ export function claudeSightings(claudeDir: string): Sighting[] {
       try {
         files.push({ id, at: statSync(join(full, f.name)).mtimeMs, file: join(full, f.name) });
       } catch {
-        // gone meanwhile
       }
     }
     files.sort((a, b) => b.at - a.at);
@@ -124,9 +94,6 @@ export function claudeSightings(claudeDir: string): Sighting[] {
   return out;
 }
 
-// ── JetBrains recent projects ───────────────────────────────────────
-
-/** JetBrains config folder prefix → the app name `open -a` takes. */
 const JETBRAINS_APPS: [prefix: string, app: string][] = [
   ["WebStorm", "WebStorm"],
   ["IntelliJIdea", "IntelliJ IDEA"],
@@ -149,7 +116,6 @@ export function jetbrainsApp(configDirName: string): string | undefined {
 
 const XML_ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&apos;": "'" };
 
-/** Entries of one recentProjects.xml: path and last activation time. */
 export function parseRecentProjects(xml: string, home: string): { path: string; at: number }[] {
   const out: { path: string; at: number }[] = [];
   const parts = xml.slice(0, 2_000_000).split('<entry key="').slice(1, 501);
@@ -179,7 +145,6 @@ export function jetbrainsSightings(jetbrainsDir: string, home: string): Sighting
   return out;
 }
 
-/** A file's text if it is at most `max` bytes (size and text from one open file, no race). */
 function readCapped(file: string, max: number): string | undefined {
   let fd: number | undefined;
   try {
@@ -193,9 +158,6 @@ function readCapped(file: string, max: number): string | undefined {
   }
 }
 
-// ── git repositories ─────────────────────────────────────────────────
-
-/** Usual code folders under home, scanned for git repositories. */
 export const CODE_ROOTS = [
   "WebstormProjects",
   "IdeaProjects",
@@ -227,13 +189,11 @@ export function gitSightings(home: string, roots: string[] = CODE_ROOTS): Sighti
     if (existsSync(gitDir)) {
       let at = 0;
       try {
-        // The index changes on most git work; HEAD on checkouts. Either is a fair "last used".
         at = Math.max(statSync(gitDir).mtimeMs, existsSync(join(gitDir, "index")) ? statSync(join(gitDir, "index")).mtimeMs : 0);
       } catch {
-        // keep 0
       }
       out.push({ path: dir, source: "git", at });
-      return; // a repository's own sub-folders are not separate projects
+      return;
     }
     if (depth >= GIT_DEPTH) return;
     for (const e of safeReaddir(dir)) {
@@ -243,7 +203,6 @@ export function gitSightings(home: string, roots: string[] = CODE_ROOTS): Sighti
   };
   for (const r of roots) {
     const dir = join(home, r);
-    // Case-insensitive file systems list "code" and "Code" as one folder.
     const key = dir.toLowerCase();
     if (seenRoots.has(key) || !isDir(dir)) continue;
     seenRoots.add(key);
@@ -252,13 +211,9 @@ export function gitSightings(home: string, roots: string[] = CODE_ROOTS): Sighti
   return out;
 }
 
-// ── all sources ──────────────────────────────────────────────────────
-
 export interface DiscoverOptions {
   home: string;
-  /** Claude Code's config folder (CLAUDE_CONFIG_DIR, else ~/.claude). */
   claudeDir?: string;
-  /** JetBrains config folder (macOS: ~/Library/Application Support/JetBrains). */
   jetbrainsDir?: string;
   gitRoots?: string[];
 }

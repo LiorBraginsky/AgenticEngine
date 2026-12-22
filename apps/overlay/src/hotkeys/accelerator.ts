@@ -1,13 +1,3 @@
-/**
- * Global hotkeys as text: recorded from a key press in Settings, shown with Mac symbols.
- *
- * The grammar matches the engine's settings schema (apps/daemon/domains/settings/schema.ts
- * HOTKEY_KEYS) and what the shell's global-hotkey crate parses (lib.rs): modifiers in the order
- * CommandOrControl, Control, Alt, Shift, then one key; at least one of ⌘ / ⌃ / ⌥, except keys that
- * type no text (F1–F20, PageUp, PageDown: schema HOTKEY_BARE_KEYS), which may stand alone for the voice hotkey only. Keep in step.
- * Keys are read by physical position (`code`), not `key`: Option+V types "√".
- */
-
 export interface KeyPress {
   code: string;
   metaKey: boolean;
@@ -18,8 +8,8 @@ export interface KeyPress {
 
 export type Recorded =
   | { kind: "ok"; accelerator: string }
-  | { kind: "pending" }   // only modifiers so far
-  | { kind: "cancel" }    // Escape alone
+  | { kind: "pending" }
+  | { kind: "cancel" }
   | { kind: "invalid"; reason: string };
 
 const NAMED: Readonly<Record<string, string>> = {
@@ -31,7 +21,6 @@ const NAMED: Readonly<Record<string, string>> = {
   Minus: "Minus", Equal: "Equal", Backquote: "Backquote",
 };
 
-/** Keys that may be a shortcut on their own (daemon schema HOTKEY_BARE_KEYS). */
 const BARE_KEYS: ReadonlySet<string> = new Set([...Array.from({ length: 20 }, (_, i) => `F${i + 1}`), "PageUp", "PageDown"]);
 
 const MODIFIER_CODES = /^(Meta|OS|Control|Alt|Shift)(Left|Right)?$/;
@@ -46,10 +35,8 @@ function keyName(code: string): string | undefined {
   return NAMED[code];
 }
 
-/** The mute shortcut (lib.rs MUTE_SHORTCUT, daemon RESERVED_HOTKEY): never another hotkey. */
 export const RESERVED_ACCELERATOR = "Control+Alt+M";
 
-/** `allowBare`: PageUp / PageDown / F-keys alone are fine (the voice hotkey; never the palette). */
 export function acceleratorFromKey(e: KeyPress, allowBare = false): Recorded {
   if (MODIFIER_CODES.test(e.code)) return { kind: "pending" };
   const anyMod = e.metaKey || e.ctrlKey || e.altKey || e.shiftKey;
@@ -78,12 +65,10 @@ const SYMBOLS: Readonly<Record<string, string>> = {
   Backslash: "\\", Minus: "-", Equal: "=", Backquote: "`",
 };
 
-/** "CommandOrControl+Shift+Space" → ["⌘", "⇧", "Space"] (one keycap each). */
 export function acceleratorKeys(acc: string): string[] {
   return acc.split("+").map((p) => SYMBOLS[p] ?? p);
 }
 
-/** "CommandOrControl+Shift+Space" → "⌘⇧Space". */
 export function formatAccelerator(acc: string): string {
   return acceleratorKeys(acc).join("");
 }

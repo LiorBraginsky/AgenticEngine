@@ -1,9 +1,3 @@
-/**
- * Producer → consumer test for the early ack (CLAUDE.md gate 2): the REAL daemon with the
- * REAL llm provider sends session_ack before its model call, and the REAL ConnectionManager
- * swaps its handshake timer for the turn timer on that ack. The model is held until the
- * overlay has seen the ack, so the order is proven without any fixed sleep.
- */
 import { test, expect, afterAll } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -47,7 +41,7 @@ test("real daemon acks before the model answers; the overlay then runs on the tu
     ref: { provider: "test", model: "held" },
     capabilities: { tools: false, streaming: true, promptCaching: false },
     async *stream() {
-      await released; // the model "works" until the test has seen the ack
+      await released;
       yield { type: "text", delta: "done thinking" };
       yield { type: "done", stopReason: "end", usage };
     },
@@ -57,7 +51,6 @@ test("real daemon acks before the model answers; the overlay then runs on the tu
   stops.push(() => daemon.stop(true));
   const token = new TokenStore(dataDir).token();
 
-  // Fake clock for the overlay's timers only; the socket and daemon are real.
   const armed = new Map<number, number>();
   let nextId = 1;
   let opened!: () => void;
@@ -76,7 +69,6 @@ test("real daemon acks before the model answers; the overlay then runs on the tu
     handshakeTimeoutMs: 30_000,
     turnTimeoutMs: 660_000,
     onAck: () => {
-      // Seen while the model is still held (without the early ack this test never finishes).
       armedAtAck = [...armed.values()];
       release();
     },
@@ -85,6 +77,5 @@ test("real daemon acks before the model answers; the overlay then runs on the tu
   const result = await turn;
   expect(result.reason).toBe("completed");
   expect(shown).toBe("done thinking");
-  // At the ack the handshake timer was gone and the turn timer ran.
   expect(armedAtAck).toEqual([660_000]);
 }, 10_000);

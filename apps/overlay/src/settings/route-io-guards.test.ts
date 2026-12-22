@@ -1,9 +1,3 @@
-/**
- * ROUTE_IO (packages/contracts) states the settings replies as zod schemas. This table proves
- * that each schema accepts exactly the bodies the overlay's own guard accepts today: every input
- * goes through the real client (loadSettings / loadVoiceModels over a fake fetch) and through
- * the schema, and both must agree.
- */
 import { describe, expect, test } from "bun:test";
 import { ROUTE_IO } from "@agentic/contracts";
 import { loadSettings, loadVoiceModels, type SettingsApiDeps } from "./api.js";
@@ -18,7 +12,6 @@ const deps = (body: unknown): SettingsApiDeps => ({
 const SCALARS: unknown[] = [null, 0, 1, "x", "", true, false];
 const OBJECTISH: unknown[] = [null, {}, [], { a: 1 }, [1, 2]];
 
-/** Each value at `key`, everything else valid; plus the key left out. */
 function variants(valid: Record<string, unknown>, key: string, values: unknown[]): unknown[] {
   const out: unknown[] = values.map((v) => ({ ...valid, [key]: v }));
   const rest = { ...valid };
@@ -63,7 +56,6 @@ describe("ROUTE_IO settings reply schemas accept what the overlay's guards accep
         expect({ input, accepted: schema.safeParse(input).success }).toEqual({ input, accepted: guard });
       }
     }
-    // The table covers both outcomes.
     const outcomes = await Promise.all(VIEW_INPUTS.map(async (i) => (await loadSettings(deps(i))).kind));
     expect(new Set(outcomes)).toEqual(new Set(["ok", "unreachable"]));
   });

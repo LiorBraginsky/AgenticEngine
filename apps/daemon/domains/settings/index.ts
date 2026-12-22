@@ -1,4 +1,3 @@
-/** The settings domain's door: everything code outside the domain may import from it. */
 export { resolveTts, VOICE_HELPERS, VOICE_MODELS } from "./catalog.js";
 export { applySettingsUnderEnv, envBeforeSettings, relayerSettings } from "./env-layer.js";
 export type { LayerResult } from "./env-layer.js";

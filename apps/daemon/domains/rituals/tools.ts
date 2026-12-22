@@ -1,12 +1,3 @@
-/**
- * The rituals tool plane for the brain (spec rituals-and-commitments §3-§4): commitments_save,
- * commitments_update, rituals_set, plus the per-turn prompt section (open commitments, and the
- * ritual guide on the thread a ritual run was started in).
- *
- * Taint rule: every tool refuses once untrusted text reached the model this turn, so only the
- * user's own words can create a ritual, a promise or a prep job (ADR-0022 §2). Each tool acts at
- * most once per turn. Never throws: a failure is a result the model reads.
- */
 import { z } from "zod";
 import type { ModelToolDef } from "../models/index.js";
 import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/index.js";
@@ -16,7 +7,6 @@ export const COMMITMENTS_SAVE = "commitments_save";
 export const COMMITMENTS_UPDATE = "commitments_update";
 export const RITUALS_SET = "rituals_set";
 const NAMES = new Set([COMMITMENTS_SAVE, COMMITMENTS_UPDATE, RITUALS_SET]);
-/** Open commitments listed in every turn's prompt section. */
 export const PROMPT_COMMITMENTS_MAX = 12;
 const SAVE_ITEMS_MAX = 10;
 
@@ -101,10 +91,8 @@ const SetInput = z.object({
   enabled: z.boolean().optional(),
 });
 
-/** ISO date-time (local when no zone) → epoch ms; undefined when it does not parse. */
 export function parseDue(raw: string): number | undefined {
   const s = raw.trim();
-  // A date alone is read as local 09:00 (Date.parse would read it as UTC midnight).
   const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
   if (dateOnly) return new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]), 9, 0).getTime();
   const t = Date.parse(s);
@@ -130,7 +118,6 @@ function formatDue(ms: number): string {
 
 export interface RitualToolsOptions {
   store: RitualStore;
-  /** A prep job was queued (the worker starts draining). */
   onPrepQueued: () => void;
   now?: () => number;
 }
@@ -194,7 +181,6 @@ export class RitualTools implements EngineToolPort {
     return { content: JSON.stringify({ ok: true, saved, ...(errors.length > 0 ? { errors } : {}) }) };
   }
 
-  /** Resolve the short id the prompt section shows (or a full id) to one open or recent commitment. */
   private resolve(id: string): Commitment | undefined {
     const exact = this.opts.store.getCommitment(id);
     if (exact) return exact;

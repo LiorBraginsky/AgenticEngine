@@ -4,12 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _clearRegisteredSecrets, _setClockForTests, fdIsFile, installLogGuard, LogCap, MAX_LINE_CHARS, maxLogBytesFromEnv, redact, registerConnectorValue, registerSecret, REDACTED } from "./log-guard.js";
 
-/** Key-block markers are built at run time, so no key-shaped literal sits in the repository. */
 function pemLine(edge: "BEGIN" | "END", kind = ""): string {
   const dashes = "-".repeat(5);
   return dashes + [edge, kind + "PRIVATE", "KEY"].join(" ") + dashes;
 }
-
 
 const dirs: string[] = [];
 const restores: Array<() => void> = [];
@@ -26,7 +24,6 @@ function tmp(): string {
 }
 
 describe("redact: secret shapes", () => {
-  // Obvious fakes (CLAUDE.md): built from parts so no scanner reads them as real keys.
   const fake = (prefix: string, n: number) => prefix + "T".repeat(n);
   const cases: Array<[string, string]> = [
     ["anthropic key", `key was ${fake("sk-ant-test-", 24)} here`],
@@ -72,7 +69,6 @@ describe("redact: secret shapes", () => {
     test(name, () => {
       const out = redact(input);
       expect(out).toContain(REDACTED);
-      // nothing secret-looking survives: no run of 12+ key characters outside the marker and hosts
       const leftovers = out.replaceAll(REDACTED, "").match(/[A-Za-z0-9_+-]{12,}/g) ?? [];
       expect(leftovers.filter((w) => !/^(Authorization|authorization|client_secret|NOTION_TOKEN|AWS_SECRET_ACCESS_KEY|access_token|code_verifier|BOT_TOKEN)$/.test(w))).toEqual([]);
     });
@@ -123,7 +119,6 @@ describe("redact: secret shapes", () => {
 });
 
 describe("redact: long and hostile input", () => {
-  // Work, not wall time: each pattern must stay linear, so 1 MB costs about what 64 KB costs.
   const cases: Array<[string, string]> = [
     ["one long run of letters", "a".repeat(1_000_000)],
     ["a long run with dots", "a.".repeat(500_000)],
@@ -132,7 +127,6 @@ describe("redact: long and hostile input", () => {
     ["many scheme starts", "a://".repeat(250_000)],
     ["an unclosed PEM block", pemLine("BEGIN") + "A".repeat(1_000_000)],
     ["key names with no value", "token ".repeat(160_000)],
-    // Each of these froze the first fix for seconds: a name, a separator, then only whitespace.
     ["a name then spaces", "token=" + " ".repeat(60_000)],
     ["a name then newlines", "token=" + "\n".repeat(60_000)],
     ["a header then newlines", "authorization:" + "\n".repeat(60_000)],
@@ -150,16 +144,11 @@ describe("redact: long and hostile input", () => {
       const started = performance.now();
       const out = redact(input);
       const ms = performance.now() - started;
-      // what is kept is at most the cap as it came; "[redacted]" can be longer than a short value
       expect(out.length).toBeLessThanOrEqual(MAX_LINE_CHARS * 2);
-      // Not a benchmark: the patterns this guards against took 1 to 60 s on these inputs, a
-      // linear one takes a few ms, so the budget is far from both.
       expect(ms).toBeLessThan(1000);
     });
   }
 
-  // Growth, not a budget: four times the input may cost about four times the work (linear),
-  // never sixteen times (quadratic). The cap is lifted so the patterns see the whole input.
   for (const [name, unit] of [["dash-glued JWT starts", "-eyJ"], ["letters", "a"], ["names and gaps", "token = [ "], ["backslashes", "\\"], ["scheme starts", "a://"], ["dotted", "a."]] as const) {
     test(`${name}: work grows in line with the input`, () => {
       const time = (chars: number): number => {
@@ -174,7 +163,6 @@ describe("redact: long and hostile input", () => {
       };
       const small = time(50_000);
       const large = time(200_000);
-      // Too fast to compare (a linear pattern takes a few ms here; the quadratic one took seconds).
       if (large < 40) return;
       expect(large / small).toBeLessThan(9);
     });
@@ -184,7 +172,6 @@ describe("redact: long and hostile input", () => {
     const out = redact("x ".repeat(MAX_LINE_CHARS / 2 + 5));
     expect(out).toEndWith(" …[cut]");
     expect(out.length).toBe(MAX_LINE_CHARS + " …[cut]".length);
-    // one unbroken run far longer than any token is a blob: cut where the cap is
     expect(redact("x".repeat(MAX_LINE_CHARS + 10))).toBe("x".repeat(MAX_LINE_CHARS) + " …[cut]");
   });
 
@@ -200,7 +187,6 @@ describe("redact: long and hostile input", () => {
   test("a secret at the edge of what is read never leaks, however much the text before it shrinks", () => {
     const secret = "registered-edge-value-" + "7".repeat(31);
     registerSecret(secret);
-    // Earlier redactions shrink the line by far more than the 4 KB look-ahead.
     const shrinking = ("Authorization: Bearer " + "h".repeat(3000) + "\n").repeat(3);
     for (let lead = MAX_LINE_CHARS + 4096 - shrinking.length - secret.length - 5; lead <= MAX_LINE_CHARS + 4096 - shrinking.length + 5; lead++) {
       const out = redact(shrinking + "y ".repeat(lead / 2) + (lead % 2 ? " " : "") + secret + " tail");
@@ -285,7 +271,7 @@ describe("redact: long and hostile input", () => {
     const text = "y ".repeat(20_000) + words.join("") + " tail ".repeat(5000);
     const started = performance.now();
     const out = redact(text);
-    expect(performance.now() - started).toBeLessThan(1000); // the looping cut took 200 ms to seconds; this takes about 20
+    expect(performance.now() - started).toBeLessThan(1000);
     expect(out).not.toContain("chainpart");
   });
 
@@ -364,10 +350,9 @@ describe("redact: registered values", () => {
 
   test("server-issued values are bounded and can never push out a local secret", () => {
     registerSecret("the-install-token-0123456789");
-    // Awkward on purpose: quotes and slashes give several printed forms per value.
     for (let i = 0; i < 3000; i++) registerSecret(`rot"ating'value/${String(i).padStart(6, "0")}+x`, { remote: true });
     expect(redact("the-install-token-0123456789")).toBe(REDACTED);
-    expect(redact(`rot"ating'value/000001+x`)).toBe(`rot"ating'value/000001+x`); // the oldest went
+    expect(redact(`rot"ating'value/000001+x`)).toBe(`rot"ating'value/000001+x`);
     expect(redact(`rot"ating'value/002999+x`)).toBe(REDACTED);
   });
 
@@ -383,8 +368,8 @@ describe("redact: registered values", () => {
     const exists = (p: string): boolean => p === d || p === "/home/someone/projects/thing";
     registerConnectorValue(d, exists);
     registerConnectorValue("~/does/not/exist/0123", exists);
-    registerConnectorValue("/aB3xY9+base64LookingSecret/zz==", exists); // a secret that starts with "/"
-    registerConnectorValue("https://hooks.example.test/services/T000/B000/abcDEF0123456789", exists); // a webhook URL is a credential
+    registerConnectorValue("/aB3xY9+base64LookingSecret/zz==", exists);
+    registerConnectorValue("https://hooks.example.test/services/T000/B000/abcDEF0123456789", exists);
     registerConnectorValue("workspace-key-0123456789", exists);
     expect(redact(`ENOENT ${d}/a.md`)).toBe(`ENOENT ${d}/a.md`);
     expect(redact("x ~/does/not/exist/0123")).toBe(`x ${REDACTED}`);
@@ -525,7 +510,6 @@ describe("installLogGuard", () => {
   });
 });
 
-/** Size by reading, not by stat: these tests write the same path right after. */
 const size = (path: string): number => readFileSync(path).length;
 
 describe("LogCap", () => {
@@ -541,7 +525,6 @@ describe("LogCap", () => {
     const prev = readFileSync(`${file}.1`, "utf8");
     expect(prev.length).toBeGreaterThan(1000);
     expect(statSync(`${file}.1`).mode & 0o777).toBe(0o600);
-    // nothing lost: the kept half and the live file are consecutive lines up to the last one
     const kept = (prev + readFileSync(file, "utf8")).trimEnd().split("\n");
     expect(kept.at(-1)).toStartWith("line 029");
     for (let i = 1; i < kept.length; i++) expect(Number(kept[i]?.slice(5, 8))).toBe(Number(kept[i - 1]?.slice(5, 8)) + 1);
@@ -564,13 +547,11 @@ describe("LogCap", () => {
     writeFileSync(`${file}.2`, "b".repeat(300));
     writeFileSync(`${file}.3`, "c".repeat(300));
     writeFileSync(file, "y".repeat(600));
-    // After the cut: .1 = 600 bytes, then 300 + 300 + 300. Budget 1000: .1 and .2 fit, .3 and .4 go.
     new LogCap(file, { maxBytes: 500, checkEveryBytes: 1, maxKeptBytes: 1000 }).wrote(1);
     expect(size(`${file}.1`)).toBe(600);
     expect(readFileSync(`${file}.2`, "utf8")).toBe("a".repeat(300));
     expect(existsSync(`${file}.3`)).toBe(false);
     expect(existsSync(`${file}.4`)).toBe(false);
-    // A newest part larger than the whole budget is still kept.
     writeFileSync(file, "z".repeat(5000));
     new LogCap(file, { maxBytes: 500, checkEveryBytes: 1, maxKeptBytes: 1000 }).wrote(1);
     expect(size(`${file}.1`)).toBe(5000);
@@ -656,7 +637,7 @@ describe("LogCap", () => {
   test("when the kept part cannot be written the log is still emptied, and a later cut works", () => {
     const d = tmp();
     const file = join(d, "daemon.log");
-    mkdirSync(`${file}.1`); // a directory in the way: the copy fails
+    mkdirSync(`${file}.1`);
     writeFileSync(join(`${file}.1`, "inside"), "x");
     writeFileSync(file, "x".repeat(2000));
     const cap = new LogCap(file, { maxBytes: 1000, checkEveryBytes: 1 });
@@ -676,16 +657,14 @@ describe("LogCap", () => {
       const cap = new LogCap(file, { maxBytes: 1000, checkEveryBytes: 1, fd });
       cap.wrote(1);
       expect(size(file)).toBe(0);
-      // Someone replaces the path with another large file: it is not ours to empty.
       const other = join(d, "other.log");
       writeFileSync(other, "y".repeat(2000));
       renameSync(file, join(d, "moved.log"));
       renameSync(other, file);
-      writeSync(fd, "z".repeat(3000)); // our handle's file (now moved.log) grows past the cap too
+      writeSync(fd, "z".repeat(3000));
       rmSync(`${file}.1`, { force: true });
       cap.wrote(1);
       expect(size(file)).toBe(2000);
-      // ...and while the path is not our handle, nothing is cut or copied at all.
       expect(size(join(d, "moved.log"))).toBe(3000);
       expect(lstatSync(`${file}.1`, { throwIfNoEntry: false })).toBeUndefined();
     } finally {
@@ -713,7 +692,6 @@ test("a route that throws: the error is logged through console (so redacted) and
   const lines: string[] = [];
   restores.push(installLogGuard({ out: () => {}, err: (l) => lines.push(l) }));
   const key = "sk-ant-test-" + "T".repeat(24);
-  // The real wiring: a Bun server with this as its error handler and a route that throws.
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -788,7 +766,7 @@ describe("a registered value in its other printed forms", () => {
     const huge = "a1".repeat(20_000);
     registerSecret(huge, { remote: true });
     expect(redact("x " + huge)).toBe("x " + huge);
-    const fits = "b2".repeat(2048); // exactly 4 KB: still a token
+    const fits = "b2".repeat(2048);
     registerSecret(fits, { remote: true });
     expect(redact("x " + fits)).toBe("x " + REDACTED);
   });
@@ -798,7 +776,6 @@ describe("a registered value in its other printed forms", () => {
     registerSecret(block("Q7"));
     const other = block("z9");
     expect(redact("bad key " + other + " after")).toBe("bad key " + REDACTED + " after");
-    // and the registered one, printed line by line with other indentation, is still removed
     expect(redact("  " + block("Q7").split("\n").join("\r\n  "))).not.toContain("Q7Q7");
   });
 
@@ -812,7 +789,7 @@ describe("a registered value in its other printed forms", () => {
   });
 
   test("the cut reads far enough ahead for the longest registered value", () => {
-    const long = "long-registered-value-" + "Lv6 ".repeat(1900); // about 7.5 KB, with spaces: no shape covers it
+    const long = "long-registered-value-" + "Lv6 ".repeat(1900);
     registerSecret(long);
     for (let before = MAX_LINE_CHARS - 7000; before < MAX_LINE_CHARS; before += 97) {
       expect(redact("a".repeat(before) + " " + long + " tail")).not.toContain("Lv6 Lv6");
@@ -892,7 +869,7 @@ describe("registered values and shape rules do not depend on each other's order"
 
   test("a value that overlaps itself is removed to the end of its last occurrence", () => {
     registerSecret("abababab");
-    expect(redact("x " + "ab".repeat(7) + "a y")).toBe("x [redacted]a y"); // 15 chars: occurrences at 0..6 overlap
+    expect(redact("x " + "ab".repeat(7) + "a y")).toBe("x [redacted]a y");
     expect(redact("x " + "ab".repeat(4) + "ab".slice(0, 1) + " y")).toBe("x [redacted]a y");
     registerSecret("xyzxyzxyzxyz");
     expect(redact("xyz".repeat(5))).toBe("[redacted]");
@@ -901,8 +878,6 @@ describe("registered values and shape rules do not depend on each other's order"
 
   test("a long self-overlapping value in a long text of the same stuff costs a few steps, not one per hit", () => {
     registerSecret("a1".repeat(2000));
-    // About 58,000 overlapping hits: one step each would spend the step budget (and remove the
-    // trailing "a" with everything else); jumping from run to run takes about thirty.
     const text = "a1".repeat(60_000) + "a";
     expect(redact(text, text.length)).toBe("[redacted]a");
   });
@@ -915,8 +890,6 @@ describe("registered values and shape rules do not depend on each other's order"
   });
 
   test("a cut whose wider reading alone runs out of steps shows nothing of a secret at the edge", () => {
-    // Every piece of 8+ characters of a 50-character string: about 900 values that all hit, many
-    // times each, inside the 4 KB the wider reading adds. The narrower reading has no hit at all.
     const base = "Qw3Er5Ty7Ui9Op1As2Df4Gh6Jk8Lz0Xc3Vb5Nm7Qa9Ws1Ed3Rf5";
     for (let from = 0; from + 8 <= base.length; from++) for (let to = from + 8; to <= base.length; to++) registerSecret(base.slice(from, to));
     registerSecret("ShortSecretZq7");
@@ -935,7 +908,7 @@ describe("registered values and shape rules do not depend on each other's order"
   test("past its time budget the search gives the whole text up instead of stalling", () => {
     for (let i = 0; i < 5; i++) registerSecret(`budget-value-${i}-Zq7mKpXv`);
     let now = 0;
-    _setClockForTests(() => (now += 200)); // every look at the clock is 200 ms later
+    _setClockForTests(() => (now += 200));
     try {
       expect(redact("an ordinary line with nothing in it")).toBe("[redacted]");
     } finally {

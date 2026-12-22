@@ -64,7 +64,7 @@ class Worker:
     def _read_out(self) -> None:
         assert self.proc.stdout is not None
         for line in self.proc.stdout:
-            self.lines.put(json.loads(line))  # a non-JSON line on stdout fails the test loudly
+            self.lines.put(json.loads(line))
         self.lines.put(None)
 
     def _read_err(self) -> None:
@@ -148,7 +148,6 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.assertEqual(self.w.next(), {"id": "v1", "probs": [0.9, 0.05]})
 
     def test_vad_keeps_leftover_between_calls(self) -> None:
-        # 700 loud samples: one frame now, 188 left over; 324 more completes the second frame.
         self.w.send({"op": "vad", "id": "a", "pcm": pcm(loud(700))})
         self.assertEqual(self.w.next(), {"id": "a", "probs": [0.9]})
         self.w.send({"op": "vad", "id": "b", "pcm": pcm(loud(324))})
@@ -161,7 +160,6 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.assertEqual(self.w.next(), {"id": "a", "probs": []})
         self.w.send({"op": "vad_reset", "id": "r"})
         self.assertEqual(self.w.next(), {"id": "r", "ok": True})
-        # Without the reset, 500 leftover + 12 would make one frame.
         self.w.send({"op": "vad", "id": "b", "pcm": pcm(loud(12))})
         self.assertEqual(self.w.next(), {"id": "b", "probs": []})
         self.w.send({"op": "vad", "id": "c", "pcm": pcm(quiet(500))})
@@ -181,7 +179,6 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.assertEqual(lines[-1], {"id": "x", "done": True})
         chunks = [base64.b64decode(m["pcm"]) for m in lines[:-1]]
         self.assertTrue(all(m["id"] == "x" for m in lines))
-        # 25 chars -> 0.5 s at 24 kHz = 12000 samples, in 0.1 s (2400-sample) chunks of silence.
         self.assertEqual([len(c) // 2 for c in chunks], [2400] * 5)
         self.assertTrue(all(c == bytes(len(c)) for c in chunks))
 
@@ -190,13 +187,12 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.assertEqual(self.w.next(), {"id": "e", "done": True})
 
     def test_cancel_stops_tts(self) -> None:
-        text = "a" * 5000  # 100 s of audio: 1000 chunks if nothing stops it
+        text = "a" * 5000
         self.w.send({"op": "tts", "id": "long", "text": text, "lang": "en"})
         self.w.send({"op": "cancel", "id": "long"})
         lines = self.w.until(lambda m: m.get("done"))
         self.assertEqual(lines[-1], {"id": "long", "done": True, "cancelled": True})
         self.assertLess(len(lines) - 1, 1000)
-        # Nothing more for that id: the next reply is the ping's.
         self.w.send({"op": "ping", "id": "after"})
         self.assertEqual(self.w.next(), {"id": "after", "ok": True})
 
@@ -265,7 +261,6 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.assertNotIn(b"Traceback", self.w.stderr)
 
 
-
 class SttLanguageTest(unittest.TestCase):
     """The language of a transcript is told once, by the daemon (identifyLang in text.ts): the
     worker passes on a language only when the model itself names one."""
@@ -274,7 +269,7 @@ class SttLanguageTest(unittest.TestCase):
         sys.path.insert(0, str(HERE))
         import voice_worker as vw
 
-        real = vw.to_float  # needs numpy, which this test must not
+        real = vw.to_float
         vw.to_float = lambda raw: raw
         self.addCleanup(setattr, vw, "to_float", real)
 
@@ -337,7 +332,7 @@ class TtsStreamTest(unittest.TestCase):
 
     def models(self, voice_ctor: Any, say: Any = None) -> Any:
         vw = self.vw
-        real = vw.to_pcm24k  # needs numpy, which this test must not: silence of the same length
+        real = vw.to_pcm24k
         vw.to_pcm24k = lambda audio, rate: bytes(2 * len(audio))
         self.addCleanup(setattr, vw, "to_pcm24k", real)
         m = vw.RealModels()
@@ -355,7 +350,6 @@ class TtsStreamTest(unittest.TestCase):
         voice = m.tts_by_lang["ru"].model
         gen = m.tts("Привет.", "ru", _Events())
         callers = []
-        # Like run_tts: each chunk is asked for from another thread.
         for _ in range(3):
             t = threading.Thread(target=lambda: callers.append((threading.get_ident(), next(gen))))
             t.start()
@@ -364,26 +358,25 @@ class TtsStreamTest(unittest.TestCase):
         closer.start()
         closer.join(DEADLINE_S)
         self.assertEqual(len(callers), 3)
-        self.assertEqual(len(voice.threads), 1)  # load, warm-up and every step: one thread
+        self.assertEqual(len(voice.threads), 1)
         self.assertNotIn(next(iter(voice.threads)), [c[0] for c in callers] + [threading.get_ident()])
-        self.assertEqual(voice.closed_on, next(iter(voice.threads)))  # cleanup too
+        self.assertEqual(voice.closed_on, next(iter(voice.threads)))
 
     def test_a_voice_that_breaks_mid_stream_is_replaced_by_say(self) -> None:
         m = self.models(lambda: _Voice(fail_after=1), say=_Voice)
         out = _Events()
         with self.assertLogs("voice-worker", level="ERROR") as logs:
             chunks = list(m.tts("секретный текст", "ru", out))
-        self.assertEqual(len(chunks), 1 + 4)  # the start of the broken voice, then the whole sentence by say
+        self.assertEqual(len(chunks), 1 + 4)
         say = m.tts_by_model["macos-say"]
         self.assertIs(m.tts_by_lang["ru"], say)
-        self.assertIs(m.tts_by_lang["en"], say)  # every language that voice spoke
+        self.assertIs(m.tts_by_lang["en"], say)
         self.assertEqual(
             [(e["ev"], e["model"], e["lang"], e["fallback"]) for e in out.seen],
             [("warning", "some-voice", "ru", "macos-say"), ("warning", "some-voice", "en", "macos-say")],
         )
-        # The exception's type only: its message can quote what is being said.
         self.assertNotIn("секретный", "".join(logs.output) + json.dumps(out.seen, ensure_ascii=False))
-        self.assertEqual(len(list(m.tts("Ещё раз.", "ru", _Events()))), 4)  # say from now on, no new failure
+        self.assertEqual(len(list(m.tts("Ещё раз.", "ru", _Events()))), 4)
 
     def test_without_say_the_failure_is_reported(self) -> None:
         m = self.models(lambda: _Voice(fail_after=0))
@@ -559,19 +552,18 @@ class TtsFallbackRetryTest(unittest.TestCase):
         m = vw.RealModels()
         m.vad_model, m.turn_model, m.stt_id, m.stt_model = object(), object(), "s", object()
         say = vw.Locked("say-engine")
-        m.tts_by_model["macos-say"] = say  # macOS say is not on this machine
+        m.tts_by_model["macos-say"] = say
         cfg = vw.LoadConfig(stt="s", tts={"uk": "zonos3-mini", "en": "zonos3-mini", "ru": "zonos3-mini"})
         try:
             out = Events()
             self.assertTrue(asyncio.run(m.load(cfg, out)))
-            self.assertEqual(tries, ["zonos"])  # once, not once per language
+            self.assertEqual(tries, ["zonos"])
             self.assertIs(m.tts_by_lang["uk"], say)
             self.assertNotIn("zonos3-mini", m.tts_by_model)
             ok["zonos"] = True
             self.assertFalse(asyncio.run(m.load(cfg, Events())))
             self.assertEqual(tries, ["zonos", "zonos"])
             self.assertEqual(m.tts_by_lang["ru"].model, "zonos-engine")
-            # A failed override, then back to the voice the language had: it is used again.
             vw.TTS_MODELS["kokoro-en"] = lambda: (_ for _ in ()).throw(OSError("not downloaded"))
             self.assertTrue(asyncio.run(m.load(vw.LoadConfig(stt="s", tts={**cfg.tts, "en": "kokoro-en"}), Events())))
             self.assertIs(m.tts_by_lang["en"], say)
@@ -590,7 +582,7 @@ class SmokeScriptTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as out:
             rec = Path(out) / "rec.wav"
-            with wave.open(str(rec), "wb") as w:  # 0.5 s "recording" at 48 kHz stereo
+            with wave.open(str(rec), "wb") as w:
                 w.setnchannels(2)
                 w.setsampwidth(2)
                 w.setframerate(48000)
@@ -602,10 +594,10 @@ class SmokeScriptTest(unittest.TestCase):
             )
             self.assertEqual(r.returncode, 0, r.stderr[-2000:])
             wavs = sorted(p.name for p in Path(out).glob("*-*.wav"))
-            self.assertEqual(len(wavs), 8)  # at most 8 phrases per listening test
+            self.assertEqual(len(wavs), 8)
             self.assertIn("summary", r.stdout)
             self.assertIn("parakeet-tdt-0.6b-v3 ", r.stdout)
-            self.assertEqual(r.stdout.count(" wav "), 2)  # the recording, once per STT model
+            self.assertEqual(r.stdout.count(" wav "), 2)
 
     def test_unknown_model_fails(self) -> None:
         with tempfile.TemporaryDirectory() as out:

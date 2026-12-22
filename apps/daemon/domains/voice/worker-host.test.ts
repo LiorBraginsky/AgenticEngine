@@ -44,13 +44,13 @@ describe("ProcessVoiceWorker", () => {
     const events: WorkerEvent[] = [];
     w.onEvent((e) => events.push(e));
     await Promise.all([w.ensureLoaded(CFG), w.ensureLoaded(CFG)]);
-    await w.ensureLoaded(CFG); // already loaded: no second load request
+    await w.ensureLoaded(CFG);
     const loading = events.filter((e) => e.ev === "loading").map((e) => (e as { model: string }).model);
     expect(loading).toContain("parakeet-tdt-0.6b-v3-uk");
     expect(new Set(loading).size).toBe(loading.length);
 
     const loud = new Int16Array(1024 + 100).fill(5000);
-    expect(await w.vad(loud)).toEqual([0.9, 0.9]); // 100 samples kept by the worker
+    expect(await w.vad(loud)).toEqual([0.9, 0.9]);
     await w.vadReset();
     expect(await w.vad(new Int16Array(512))).toEqual([0.05]);
     expect(await w.turn(loud)).toBeGreaterThanOrEqual(0.9);
@@ -64,7 +64,6 @@ describe("ProcessVoiceWorker", () => {
   });
 
   test("a degraded load (a voice fell back to say) is asked again next time; a full load is not", async () => {
-    // A stand-in worker: every load reports one "loading" event; the first two are degraded.
     const script = [
       "import json, sys",
       "n = 0",
@@ -80,18 +79,17 @@ describe("ProcessVoiceWorker", () => {
     workers.push(w);
     const tries: string[] = [];
     w.onEvent((e) => { if (e.ev === "loading") tries.push(e.model); });
-    await w.ensureLoaded(CFG); // degraded
-    await w.ensureLoaded(CFG); // within the cooldown: not sent
+    await w.ensureLoaded(CFG);
+    await w.ensureLoaded(CFG);
     expect(tries).toEqual(["try-1"]);
     t = 1000;
-    await w.ensureLoaded(CFG); // degraded again
-    await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "macos-say" } }); // other voices: at once, full
-    await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "macos-say" } }); // remembered: not sent
+    await w.ensureLoaded(CFG);
+    await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "macos-say" } });
+    await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "macos-say" } });
     expect(tries).toEqual(["try-1", "try-2", "try-3"]);
   });
 
   test("going back to a fully loaded set after a degraded one loads it again", async () => {
-    // Stand-in worker: a load whose en voice is "bad" is degraded, any other load is full.
     const script = [
       "import json, sys",
       "for line in sys.stdin:",
@@ -107,7 +105,7 @@ describe("ProcessVoiceWorker", () => {
     await w.ensureLoaded(CFG);
     await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "bad" } });
     await w.ensureLoaded(CFG);
-    await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "bad" } }); // the worker holds CFG now: sent
+    await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "bad" } });
     expect(tries).toEqual(["kokoro-en", "bad", "kokoro-en", "bad"]);
   });
 
@@ -121,7 +119,7 @@ describe("ProcessVoiceWorker", () => {
     });
     await s.done;
     const after = chunks;
-    await w.vad(new Int16Array(512)); // a later round trip: any stray chunk would have arrived
+    await w.vad(new Int16Array(512));
     expect(chunks).toBe(after);
   });
 
@@ -145,7 +143,6 @@ describe("ProcessVoiceWorker", () => {
         (e: unknown) => e,
       );
     } finally {
-      // The log says the worker died by itself and how (its models reload on the next session).
       lines = logged.mock.calls.map((c) => c.join(" "));
       logged.mockRestore();
     }
@@ -154,7 +151,6 @@ describe("ProcessVoiceWorker", () => {
     expect((err as VoiceWorkerError).code).toBe("worker_crashed");
     expect(w.exited).toBe(true);
     expect(events).toContainEqual({ ev: "exited" });
-    // a dead worker refuses new work right away
     const again = await w.turn(new Int16Array(512)).catch((e: unknown) => e);
     expect((again as VoiceWorkerError).code).toBe("worker_crashed");
   });
@@ -199,8 +195,6 @@ describe("ProcessVoiceWorker", () => {
   });
 });
 
-// Packaged app: the compiled daemon has no source tree, so the shell points it at the bundled
-// voice_worker.py with AGENTIC_VOICE_WORKER_SCRIPT.
 describe("resolveWorkerScript", () => {
   test("AGENTIC_VOICE_WORKER_SCRIPT wins", () => {
     expect(resolveWorkerScript({ AGENTIC_VOICE_WORKER_SCRIPT: "/App/Contents/Resources/voice-worker/voice_worker.py" }, "/x")).toBe(
@@ -216,8 +210,6 @@ describe("resolveWorkerScript", () => {
 });
 
 describe("a worker that dies while a request is still in the pipe", () => {
-  // Run in a child process: an unhandled rejection there ends the process, the way it would end
-  // the daemon. The worker never reads its stdin and exits, so the queued write fails with EPIPE.
   test("rejects the request and leaves the process running", async () => {
     const host = resolve(import.meta.dir, "worker-host.ts");
     const code = [
@@ -230,7 +222,6 @@ describe("a worker that dies while a request is still in the pipe", () => {
     const [out, err, exit] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     expect(out).toContain("vad rejected: voice worker");
     expect(exit).toBe(0);
-    // The failed write is logged, by its error code only: no request content (4660 is "NBI" in base64).
     expect(err).toContain("[voice] a request could not reach the worker (EPIPE)");
     expect(err).not.toContain("NBI");
     expect(err).not.toContain("syscall");

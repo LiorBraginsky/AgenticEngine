@@ -1,21 +1,10 @@
-/**
- * "Who answers": the top of Settings → Model. Says in plain words which model answers, which
- * one hears and which voice speaks, and lists the last turns as the engine handled them (from
- * its turn trace: model ids, languages and timings only, never what was said).
- *
- * Added after the 2026-12-10 live test: the offline test agent had been answering for hours and
- * nothing on screen or in the logs said so. Polls GET /settings/turns every few seconds while the
- * card is on screen. Mounted once by settings.ts. DOM via createElement + textContent only.
- */
 import { loadTurns, type SettingsApiDeps, type TurnEntry, type TurnsView } from "./api.js";
 import { h } from "./dom.js";
 
 export interface WhoPanelDeps {
   api: SettingsApiDeps;
-  /** A display name for a voice model id (from the settings catalogue), when known. */
   labelFor?: (id: string) => string | undefined;
   pollMs?: number;
-  /** Poll only while this is true (default: the card is laid out and the window is visible). */
   isVisible?: () => boolean;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;
@@ -34,7 +23,6 @@ const VENDORS: Record<string, string> = {
   "openai-compat": "local / custom server",
 };
 
-/** "anthropic:claude-sonnet-5-5" → "claude-sonnet-5-5 (Anthropic)". */
 export function brainLabel(ref: string | null): string {
   if (ref === null) return "?";
   const i = ref.indexOf(":");
@@ -44,7 +32,6 @@ export function brainLabel(ref: string | null): string {
   return `${rest} (${VENDORS[vendor] ?? vendor})`;
 }
 
-/** Who answers, as a sentence. The offline test agent is named as what it is. */
 export function answererText(who: TurnsView["whoAnswers"]): { text: string; alarm: boolean } {
   if (!who) return { text: "Unknown (an older engine)", alarm: false };
   if (who.agent === "mock") return { text: "Offline test agent: no model answers you. Pick a way to think below.", alarm: true };

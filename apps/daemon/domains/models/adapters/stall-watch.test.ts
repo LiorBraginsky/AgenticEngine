@@ -1,10 +1,6 @@
 import { test, expect } from "bun:test";
 import { ModelStallError, findStallError, withStallWatch } from "./stall-watch.js";
 
-/**
- * A fake server: waits `headersAfterMs`, then streams `chunks` with `gapMs` between them.
- * Every wait is cancelled by the request's abort or the body's cancel, so no timer outlives a test.
- */
 function server(headersAfterMs: number, chunks: string[], gapMs: number): typeof fetch {
   return (async (_input: unknown, init?: RequestInit) => {
     const signal = init?.signal;
@@ -37,7 +33,7 @@ test("no response headers within firstByteMs → ModelStallError, not a generic 
 
 test("a long answer that keeps streaming is never cut, even past idleMs in total", async () => {
   const f = withStallWatch(server(0, ["a", "b", "c", "d", "e", "f", "g", "h"], 100), { firstByteMs: 5_000, idleMs: 400 });
-  expect(await (await f("https://x.test")).text()).toBe("abcdefgh"); // ~700 ms total > 400 ms idle, gaps 4x below it
+  expect(await (await f("https://x.test")).text()).toBe("abcdefgh");
 });
 
 test("silence mid-stream longer than idleMs → the body read fails with ModelStallError", async () => {

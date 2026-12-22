@@ -1,7 +1,3 @@
-/**
- * GET /settings/engine-models, POST …/download {model}, POST …/remove {model}: the models Engine
- * runs itself (engine-models.ts). Answer the view; a route with no library answers 404.
- */
 import { ENGINE_SERVER } from "./catalog.js";
 import { EngineModelLibrary, engineModelsInUse } from "./engine-models.js";
 import { pickHubFile, searchHub, type FetchFn } from "./hub-catalog.js";
@@ -11,7 +7,6 @@ export interface EngineModelsDeps {
   engineModels?: EngineModelLibrary;
   settings: { get(): EngineSettings };
   readJson: (req: Request) => Promise<{ ok: true; body: unknown } | { ok: false; res: Response }>;
-  /** The catalogue's reach to the Hub; tests inject a fake. */
   hubFetch?: FetchFn;
 }
 

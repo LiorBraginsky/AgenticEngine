@@ -15,9 +15,7 @@ beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "cm03-dismiss-"));
   process.env.AGENTIC_DATA_DIR = dataDir;
   process.env.LLM_PROVIDER = "mock";
-  process.env.MEMORY_PROVIDER = "dumb-tail"; // v2-05: default flipped to smart; pin the deterministic distiller (the smart Anthropic SDK can't run under bun:test). The dismiss→distill PLUMBING is what this DoD proves, not the LLM distiller.
-  // hybrid-retrieval chunk-03 (reviewer MINOR fix): pin lexical-only so this daemon boot
-  // never constructs a real LocalWasmEmbeddingProvider (ENOENT noise; CI never has the model).
+  process.env.MEMORY_PROVIDER = "dumb-tail";
   process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
   const { startDaemon } = await import("./index.js");
   server = startDaemon(0);
@@ -28,7 +26,6 @@ afterAll(() => server.stop(true));
 
 function openSocket(): Promise<WebSocket> {
   return new Promise((resolve, reject) => {
-    // chunk-02 step-3: present token as Sec-WebSocket-Protocol subprotocol (layer-1 gate).
     const ws = new WebSocket(`ws://127.0.0.1:${PORT}`, { headers: { Origin: ORIGIN }, protocols: [token] });
     ws.addEventListener("open", () => resolve(ws));
     ws.addEventListener("error", () => reject(new Error("ws error")));
@@ -36,11 +33,6 @@ function openSocket(): Promise<WebSocket> {
   });
 }
 
-/**
- * Drive ONE full mock turn (session_start → ack → tool_call → tool_result → session_end)
- * over an ALREADY-OPEN socket. Resolves with the daemon-minted session_id when session_end
- * arrives. The mock provider emits show_color_picker (mock-agent.ts:106-109).
- */
 function turnOver(ws: WebSocket, text: string, threadId?: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const cid = crypto.randomUUID();
@@ -61,7 +53,6 @@ function turnOver(ws: WebSocket, text: string, threadId?: string): Promise<strin
   });
 }
 
-/** Poll the on-disk DB until a distillation_events row exists for threadId (close handler is async). */
 async function waitForDistillationEvent(threadId: string, tries = 20, gapMs = 50): Promise<{ facts_produced: number; trigger: string }[]> {
   for (let i = 0; i < tries; i++) {
     const db = new Database(join(dataDir, "memory.sqlite"));
@@ -81,14 +72,14 @@ function statusOf(threadId: string): string | undefined {
 }
 
 test("DoD — open socket → run a turn on thread T → close → status(T)=dismissed AND a distill distillation_events row exists", async () => {
-  const threadId = crypto.randomUUID(); // client-minted (adoption posture)
+  const threadId = crypto.randomUUID();
   const ws = await openSocket();
   await turnOver(ws, "deploy is yeet.sh", threadId);
-  ws.close(); // THE dismiss signal — fires the real close(ws) handler
+  ws.close();
 
   const events = await waitForDistillationEvent(threadId);
   expect(events.length).toBe(1);
-  expect(events[0]!.trigger).toBe("distill"); // v2-03: renamed from "reprojection" → "distill"
+  expect(events[0]!.trigger).toBe("distill");
   expect(statusOf(threadId)).toBe("dismissed");
 });
 
@@ -97,16 +88,15 @@ test("DoD — two conversations on ONE connection (thread switch via new client-
   const threadB = crypto.randomUUID();
   const ws = await openSocket();
   await turnOver(ws, "first conversation", threadA);
-  await turnOver(ws, "second conversation", threadB); // thread switch on the SAME socket
+  await turnOver(ws, "second conversation", threadB);
   ws.close();
 
   const eventsA = await waitForDistillationEvent(threadA);
   const eventsB = await waitForDistillationEvent(threadB);
-  // Exactly ONE distill row per dismissed thread (2 total), no double-distill (v2-03: renamed from "reprojection")
   expect(eventsA.length).toBe(1);
-  expect(eventsA[0]!.trigger).toBe("distill"); // v2-03: renamed from "reprojection" → "distill"
+  expect(eventsA[0]!.trigger).toBe("distill");
   expect(eventsB.length).toBe(1);
-  expect(eventsB[0]!.trigger).toBe("distill"); // v2-03: renamed from "reprojection" → "distill"
+  expect(eventsB[0]!.trigger).toBe("distill");
   expect(statusOf(threadA)).toBe("dismissed");
   expect(statusOf(threadB)).toBe("dismissed");
 });
@@ -115,10 +105,9 @@ test("DoD — continuation still works through the persistent socket: session_st
   const threadId = crypto.randomUUID();
   const ws = await openSocket();
   await turnOver(ws, "deploy is yeet.sh", threadId);
-  await turnOver(ws, "what is the deploy?", threadId); // continuation on the SAME thread, SAME socket
+  await turnOver(ws, "what is the deploy?", threadId);
   ws.close();
 
-  // Both turns coalesced into ONE thread, in order — hydration survived the provisional removal.
   const db = new Database(join(dataDir, "memory.sqlite"));
   const rows = db.query("SELECT content FROM messages WHERE thread_id = ? ORDER BY turn_index").all(threadId) as { content: string }[];
   db.close();

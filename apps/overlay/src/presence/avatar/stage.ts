@@ -1,10 +1,3 @@
-/**
- * One WebGL context for every avatar on the page.
- *
- * Browsers cap live contexts (WebKit at 16) and each one compiles its own shaders, so avatars
- * share a renderer: it draws a frame off screen and the avatar's own 2D canvas copies it.
- * The stage appears with the first avatar and frees its context with the last.
- */
 import { Vector2, Vector3, WebGLRenderer } from "three";
 import { HISTORY, type Frame } from "./motion.js";
 import { orbScene, RADIUS } from "./orb.js";
@@ -16,7 +9,6 @@ export interface Stage {
 
 let shared: { stage: Stage; users: Set<() => void> } | undefined;
 
-/** Joins the shared stage, or returns null when WebGL is unavailable. */
 export function joinStage(onLost: () => void): Stage | null {
   shared ??= createStage();
   if (shared === undefined) return null;
@@ -64,7 +56,6 @@ function createStage(): typeof shared {
     renderer.forceContextLoss();
     if (shared?.stage === stage) shared = undefined;
   };
-  // A lost context is not restored: everyone shows their fallback and may mount again.
   const onContextLost = (): void => {
     if (shared?.stage === stage) shared = undefined;
     for (const lost of [...users]) lost();
@@ -75,7 +66,7 @@ function createStage(): typeof shared {
     draw(to, f, light, cssPx) {
       const px = Math.min(to.canvas.width, to.canvas.height);
       if (px > side) {
-        side = px; // only ever grows: resizing reallocates the drawing buffer
+        side = px;
         renderer.setSize(side, side, false);
       }
       const t = Math.min(1, Math.max(0, (cssPx - 24) / 52));
@@ -126,7 +117,6 @@ function createStage(): typeof shared {
       renderer.render(orb.scene, orb.camera);
       const { width, height } = to.canvas;
       to.clearRect(0, 0, width, height);
-      // GL's origin is bottom left, so the picture sits in the lower left corner of the surface.
       to.drawImage(surface, 0, side - px, px, px, (width - px) / 2, (height - px) / 2, px, px);
     },
     release: free,

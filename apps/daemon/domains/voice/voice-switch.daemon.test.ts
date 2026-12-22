@@ -1,11 +1,3 @@
-/**
- * Voice switched off means no `/voice` socket: the real daemon refuses the upgrade (404, after the
- * token and Origin gates) while settings `voice.enabled` is off, read at upgrade time; switching
- * voice on in Settings opens it again, no restart. Switching voice off while a session is open
- * ends that session, kills the worker process and closes the socket (1000) without sending
- * voice_disabled. The worker is the real Python one in --fake mode. No sleeps: every wait is
- * event-driven with a deadline.
- */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,7 +19,6 @@ beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "voice-switch-"));
   prevDataDir = process.env.AGENTIC_DATA_DIR;
   process.env.AGENTIC_DATA_DIR = dataDir;
-  // The daemon's own env, voice off as on a fresh install (nothing leaks into process.env).
   const env: Record<string, string | undefined> = {
     ...process.env,
     LLM_PROVIDER: "mock",
@@ -60,10 +51,6 @@ async function waitFor(what: string, cond: () => boolean, timeoutMs = 5000): Pro
   }
 }
 
-/**
- * The upgrade's answer: 101 when a socket opened (it is closed again at once), else the HTTP
- * status the upgrade request gets.
- */
 async function upgrade(o: { token?: string; origin?: string }): Promise<number> {
   const headers: Record<string, string> = o.origin !== undefined ? { Origin: o.origin } : {};
   const opened = await new Promise<boolean>((done) => {
@@ -88,7 +75,6 @@ async function upgrade(o: { token?: string; origin?: string }): Promise<number> 
       ...headers,
       Upgrade: "websocket",
       Connection: "Upgrade",
-      // A fresh random nonce (RFC 6455 §4.1), built at runtime so no key-like literal is committed.
       "Sec-WebSocket-Key": Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64"),
       "Sec-WebSocket-Version": "13",
       ...(o.token !== undefined ? { "Sec-WebSocket-Protocol": o.token } : {}),
@@ -175,7 +161,6 @@ describe("/voice follows Settings → Voice", () => {
     expect(hub.stats()).toEqual({ sessions: 0, workerPid: undefined, idleTimer: false });
     await waitFor("the worker process to exit", () => gone(pid!));
     expect(await upgrade({ token, origin: ORIGIN })).toBe(404);
-    // The gates still come first.
     expect(await upgrade({ origin: ORIGIN })).toBe(401);
     expect(await upgrade({ token, origin: "https://evil.example" })).toBe(403);
 

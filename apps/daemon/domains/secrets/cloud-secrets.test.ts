@@ -1,23 +1,8 @@
-/**
- * Unit tests for the cloud-secrets resolver.
- *
- * All tests inject a fake spawn function — NEVER shell out to the real Keychain.
- * Tests cover:
- *   1. Successful Keychain resolution
- *   2. cli_not_found (ENOENT / spawn failure)
- *   3. missing (non-zero exit, item-not-found stderr)
- *   4. acl_denied (non-zero exit, ACL-related stderr)
- *   5. Dotenv fallback when AGENTIC_ENV=dev
- *   6. Dotenv fallback BLOCKED when AGENTIC_ENV is absent (prod-safe default-deny)
- *   7. Memoization: resolver only calls spawn once per process
- *   8. _classifyKeychainStderr: ACL-denial stderr containing "44" must NOT classify as missing
- */
 import { test, expect, describe, beforeEach } from "bun:test";
 
 import type { KeychainGetFn, ResolveOpts } from "./cloud-secrets.js";
 import { resolveAnthropicKey, _resetMemo, _classifyKeychainStderr } from "./cloud-secrets.js";
 
-// Helper to build a fake keychainGet
 function makeKeychainGet(
   result:
     | { ok: true; value: string }
@@ -27,14 +12,11 @@ function makeKeychainGet(
   return (_service, _account) => result;
 }
 
-// Reset memo and env between tests
 beforeEach(() => {
   _resetMemo();
   delete process.env.AGENTIC_ENV;
   delete process.env.ANTHROPIC_API_KEY;
 });
-
-// ── 1. Keychain success ────────────────────────────────────────────────────
 
 describe("keychainGet returns ok:true", () => {
   test("resolveAnthropicKey returns {ok:true, key, source:'keychain'}", () => {
@@ -51,8 +33,6 @@ describe("keychainGet returns ok:true", () => {
   });
 });
 
-// ── 2. cli_not_found (ENOENT / spawn failure) ─────────────────────────────
-
 describe("keychainGet returns cli_not_found", () => {
   test("resolveAnthropicKey returns {ok:false, reason:'cli_not_found'}", () => {
     const opts: ResolveOpts = {
@@ -63,7 +43,6 @@ describe("keychainGet returns cli_not_found", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.reason).toBe("cli_not_found");
-      // triedStores should mention the Keychain (substring match on the array element)
       expect(result.triedStores.some((s) => s.includes("macOS Keychain"))).toBe(true);
       expect(result.fixHint).toContain("keychain-set");
     }
@@ -80,8 +59,6 @@ describe("keychainGet returns cli_not_found", () => {
   });
 });
 
-// ── 3. missing (key not in Keychain) ──────────────────────────────────────
-
 describe("keychainGet returns missing", () => {
   test("resolveAnthropicKey returns {ok:false, reason:'missing'}", () => {
     const opts: ResolveOpts = {
@@ -97,8 +74,6 @@ describe("keychainGet returns missing", () => {
     }
   });
 });
-
-// ── 4. acl_denied ─────────────────────────────────────────────────────────
 
 describe("keychainGet returns acl_denied", () => {
   test("resolveAnthropicKey returns {ok:false, reason:'acl_denied'}", () => {
@@ -124,13 +99,10 @@ describe("keychainGet returns acl_denied", () => {
     });
 
     if (!missingResult.ok && !aclResult.ok) {
-      // The two hints must differ — they name different problems
       expect(aclResult.fixHint).not.toBe(missingResult.fixHint);
     }
   });
 });
-
-// ── 5. Dotenv fallback — dev path ────────────────────────────────────────
 
 describe("dotenv fallback when AGENTIC_ENV=dev", () => {
   test("falls back to Bun.env.ANTHROPIC_API_KEY when keychainGet returns missing", () => {
@@ -166,11 +138,8 @@ describe("dotenv fallback when AGENTIC_ENV=dev", () => {
   });
 });
 
-// ── 6. Default-deny: dotenv blocked in prod (AGENTIC_ENV absent) ──────────
-
 describe("dotenv fallback BLOCKED when AGENTIC_ENV is absent (prod-safe)", () => {
   test("returns missing (not dotenv) even if ANTHROPIC_API_KEY is set in env", () => {
-    // No AGENTIC_ENV set → prod condition
     process.env.ANTHROPIC_API_KEY = "sk-ant-env-key";
 
     const opts: ResolveOpts = {
@@ -191,13 +160,10 @@ describe("dotenv fallback BLOCKED when AGENTIC_ENV is absent (prod-safe)", () =>
     const result = resolveAnthropicKey(opts);
 
     if (!result.ok) {
-      // The message should indicate .env is disabled
       expect(result.triedStores.join(" ")).toMatch(/AGENTIC_ENV|\.env fallback/i);
     }
   });
 });
-
-// ── 7. Memoization ────────────────────────────────────────────────────────
 
 describe("memoization", () => {
   test("keychainGet called exactly once even when resolve is called twice", () => {
@@ -248,12 +214,6 @@ describe("memoization", () => {
   });
 });
 
-// ── 8. _classifyKeychainStderr — classifier correctness ───────────────────
-//
-// This is the load-bearing classifier: an ACL denial MUST NOT be misreported
-// as `missing`. Tests drive the pure function directly so the logic is verified
-// independent of spawn behavior.
-
 describe("_classifyKeychainStderr", () => {
   test("not-found stderr → 'missing'", () => {
     expect(
@@ -269,8 +229,6 @@ describe("_classifyKeychainStderr", () => {
   });
 
   test("ACL-denial stderr that ALSO contains '44' → 'acl_denied', NOT 'missing'", () => {
-    // This is the regression case: the removed `"44"` clause would have
-    // misclassified this as `missing`, hiding the known-risk signal.
     const aclSterrWithDigits =
       "security: errsecinteractionnotallowed: 44 user interaction not allowed.";
     expect(_classifyKeychainStderr(aclSterrWithDigits, 25308)).toBe("acl_denied");
@@ -292,8 +250,6 @@ describe("_classifyKeychainStderr", () => {
     expect(_classifyKeychainStderr("unknown error from keychain", 1)).toBe("acl_denied");
   });
 });
-
-// ── Log noise: a missing key polled by the settings screen is logged once ───
 
 describe("failure logging", () => {
   test("the same failure is logged once until the reason changes", () => {

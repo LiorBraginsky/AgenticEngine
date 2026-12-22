@@ -27,10 +27,8 @@ test("an audit event goes to the reply of the turn whose messages were stored ri
 });
 
 test("an event of a turn that stored no reply, or of a turn cut off before the tail, is left out", () => {
-  // The failed turn stored its user message only; the next turn's reply must not get its action.
   const failed = [entry("u1", "user", 100, "s1"), entry("u2", "user", 200, "s2"), entry("a2", "assistant", 200, "s2")];
   expect(auditActionsByReply(failed, [event("remember", "applied", 90)], true).size).toBe(0);
-  // Tail not complete: an event before the first entry may be an older turn's.
   const cut = [entry("u1", "user", 100), entry("a1", "assistant", 100)];
   expect(auditActionsByReply(cut, [event("remember", "applied", 90)], false).size).toBe(0);
   expect(auditActionsByReply(cut, [event("remember", "applied", 300)], true).size).toBe(0);
@@ -70,7 +68,6 @@ test("RecalledFactLog is bounded: past 500 replies the oldest recorded go first;
   expect(log.forReply("m1")).toBeUndefined();
   expect(log.forReply("m2")).toEqual(["f", "g"]);
   expect(log.forReply("m501")).toEqual(["f", "g"]);
-  // Recording a reply again makes it the newest: it outlives the ones recorded before it.
   log.record("m2", ["h"]);
   log.record("m502", ["f"]);
   expect(log.forReply("m2")).toEqual(["h"]);

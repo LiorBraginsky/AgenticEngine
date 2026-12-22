@@ -1,32 +1,18 @@
-/**
- * Command list for the palette (Raycast-style root view). DOM-free.
- * Typing filters commands with a forgiving subsequence match; the conversation row is always
- * first, so Enter on any text asks the Engine. Engine is one ongoing conversation: that row is
- * the only way into it (no "new conversation", no separate "continue").
- */
-
 export type CommandId = "ask" | "claude" | "rituals" | "settings" | "memory" | "hide";
 
 export interface Command {
   readonly id: CommandId;
   readonly title: string;
   readonly subtitle?: string;
-  /** Shortcut hint shown on the right, e.g. "⌘N". */
   readonly shortcut?: string;
-  /** Extra words that match while filtering. */
   readonly keywords?: readonly string[];
 }
 
 export interface CommandContext {
   readonly query: string;
-  /** Spoken turns go to Claude Code (spec claude-code-voice-bridge). Absent: treated as false. */
   readonly talkingToClaudeCode?: boolean;
 }
 
-/**
- * Score how well `query` matches `text` (higher is better), or -1 for no match.
- * Every query character must appear in order; word starts and contiguous runs score more.
- */
 export function matchScore(text: string, query: string): number {
   const t = text.toLowerCase();
   const q = query.toLowerCase().replace(/\s+/g, "");
@@ -47,8 +33,6 @@ export function matchScore(text: string, query: string): number {
 
 function baseCommands(ctx: CommandContext): Command[] {
   const list: Command[] = [];
-  // Claude Code is a tool of Engine now ("ask Claude to …" by voice); there is no command to switch
-  // the voice to it. Only a voice still switched by an earlier build or a dev channel gets a way back.
   if (ctx.talkingToClaudeCode) {
     list.push({ id: "claude", title: "Talk to Engine again", subtitle: "Voice goes back to Engine", keywords: ["claude", "code", "voice", "engine"] });
   }
@@ -61,10 +45,8 @@ function baseCommands(ctx: CommandContext): Command[] {
   return list;
 }
 
-/** Title of the one conversation row while nothing is typed. */
 export const CONVERSATION_TITLE = "To conversation";
 
-/** The root list for a query: the conversation row first, then matching commands, best match first. */
 export function visibleCommands(ctx: CommandContext): Command[] {
   const q = ctx.query.trim();
   const ask: Command = {

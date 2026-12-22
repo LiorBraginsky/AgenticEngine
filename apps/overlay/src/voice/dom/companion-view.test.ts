@@ -1,4 +1,3 @@
-/** DOM tests for the companion (happy-dom via bunfig preload), beside the pill's for the same reason. */
 import { expect, test } from "bun:test";
 import { createCompanionView } from "../companion-view.js";
 
@@ -11,7 +10,6 @@ function mount() {
   let doubles = 0;
   let menus = 0;
   const bubbles: boolean[] = [];
-  // A manual clock: the wait that tells a click from a double click is run by the test.
   const pending = new Map<number, () => void>();
   let nextTimer = 1;
   const elapse = (): void => {
@@ -33,7 +31,6 @@ function mount() {
   const bubble = host.querySelector<HTMLElement>(".cp-bubble")!;
   const orb = host.querySelector<HTMLElement>(".cp-orb")!;
   const text = () => (bubble.hidden ? undefined : bubble.textContent);
-  // The test DOM has no PointerEvent: a MouseEvent carries what the code reads.
   const press = (target: HTMLElement, from: [number, number], to: [number, number]) => {
     const w = (globalThis as unknown as { window: { MouseEvent: typeof MouseEvent } }).window;
     target.dispatchEvent(new w.MouseEvent("pointerdown", { bubbles: true, button: 0, screenX: from[0], screenY: from[1] }));
@@ -110,7 +107,7 @@ test("a press on the orb that stays put is a click; one that moved (a drag) is n
 test("one click counts only once no second one followed; two quick clicks are a double click, not two clicks", () => {
   const t = mount();
   t.press(t.orb, [100, 100], [100, 100]);
-  expect(t.clicks()).toBe(0); // still waiting for a possible second click
+  expect(t.clicks()).toBe(0);
   t.elapse();
   expect([t.clicks(), t.doubles()]).toEqual([1, 0]);
   t.press(t.orb, [100, 100], [100, 100]);

@@ -1,4 +1,3 @@
-/** The companion: the shortcut, the edge, the palette, the bubble's words, the geometry. */
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_APPEARANCE } from "../appearance/prefs.js";
 import { EMPTY_CAPTIONS, reduceCaptions, type CaptionEvent } from "./captions.js";
@@ -219,7 +218,6 @@ describe("the bubble shows the words of whoever is talking, and nothing else", (
 });
 
 describe("geometry", () => {
-  // A 1440×900 logical screen at 2×, menu bar 25 px (outside the work area).
   const m = { scaleFactor: 2, workArea: { position: { x: 0, y: 50 }, size: { width: 2880, height: 1750 } } };
 
   test("it stands where the voice surface is placed; the bubble adds height below, the orb does not move", () => {
@@ -241,7 +239,6 @@ describe("geometry", () => {
   });
 
   test("it never tucks at the top or the bottom: near those edges it still goes to the nearest side, at the same height", () => {
-    // Work area: 0..1440 wide, 25..900 high.
     expect(tuckedRect(m, 600, 30)).toEqual({ x: 1440 - COMPANION_WIDTH / 2, y: 30, width: COMPANION_WIDTH, height: COMPANION_BARE_HEIGHT, side: "right" });
     expect(tuckedRect(m, 500, 660)).toMatchObject({ x: -COMPANION_WIDTH / 2, y: 660, side: "left" });
     const r = companionRect(m, DEFAULT_APPEARANCE.pill, false);

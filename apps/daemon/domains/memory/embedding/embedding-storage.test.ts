@@ -36,8 +36,6 @@ function baseFact(overrides: Partial<InsertFactInput> = {}): InsertFactInput {
   };
 }
 
-// ── Write-time lifecycle ──────────────────────────────────────────────────────────────
-
 test("appendMessages writes message_fts rows synchronously (queryable immediately)", () => {
   const { store, gate } = fresh();
   const t = store.createThread();
@@ -63,7 +61,6 @@ test("an embedding under a DIFFERENT model_id leaves the fact still pending for 
   const { store } = fresh();
   const id = store.insertFact(baseFact(), "dumb-tail");
   store.upsertFactEmbedding(id, MODEL_B, DIMS, vec(1));
-  // still pending under MODEL_A — mixed-model rows never satisfy the current model's scan
   expect(store.pendingFactEmbeddings(MODEL_A, 10).map((r) => r.id)).toContain(id);
   store.close();
 });
@@ -74,8 +71,6 @@ test("upsertFactEmbedding on an absent fact id returns 'skipped'", () => {
   expect(result).toBe("skipped");
   store.close();
 });
-
-// ── REPLACE -> pending again ──────────────────────────────────────────────────────────
 
 test("updateFactById deletes the stale fact_embeddings row (REPLACE -> pending again)", () => {
   const { store } = fresh();
@@ -108,8 +103,6 @@ test("appendToFactById deletes the stale fact_embeddings row (merged list -> pen
   expect(store.pendingFactEmbeddings(MODEL_A, 10).map((r) => r.id)).toContain(id);
   store.close();
 });
-
-// ── Count-invariants (the M2 pattern) ─────────────────────────────────────────────────
 
 test("deleteFactById leaves zero orphan fact_embeddings rows (the new AFTER DELETE trigger fires)", () => {
   const { store } = fresh();
@@ -151,41 +144,23 @@ test("deleteMessageDerived removes both message_embeddings and message_fts rows 
   const afterFts = store.rawDb().query("SELECT COUNT(*) AS n FROM message_fts WHERE message_id = ?").get(mid!) as { n: number };
   expect(afterEmb.n).toBe(0);
   expect(afterFts.n).toBe(0);
-  // This test proves the primitive itself, called directly. The count-invariant through an
-  // ACTUAL WriteGate.forget scrub (Task 5 wired deleteMessageDerived into forget's scrub tx)
-  // is covered by the "in-tx re-check" test below (updated for Task 5) and by
-  // embedding-drain.test.ts's scrub-mid-drain-interleave test.
   store.close();
 });
-
-// ── In-tx re-check (the RED-without-recheck proof, spec [grill #1]) ──────────────────
 
 test("upsertMessageEmbedding re-checks tombstone status INSIDE its own tx — a scrubbed message is skipped, not written (Task 5 update: gate.forget's scrub tx now ALSO cleans the pre-existing row via deleteMessageDerived — the count-invariant is 0, both legs)", () => {
   const { store, gate } = fresh();
   const t = store.createThread();
   const [mid] = gate.appendTurn(t, [{ role: "user", content: "secret token abc" }], "s1", CTX);
 
-  // First embed BEFORE the scrub — proves the primitive writes normally pre-scrub.
   expect(store.upsertMessageEmbedding(mid!, MODEL_A, DIMS, vec(1))).toBe("written");
   const before = store.rawDb().query("SELECT COUNT(*) AS n FROM message_embeddings WHERE message_id = ?").get(mid!) as { n: number };
   expect(before.n).toBe(1);
 
-  // Scrub lands (simulating the drain's scan having read the row BEFORE this scrub). As of
-  // Task 5's write-gate wiring, this scrub tx ALSO calls deleteMessageDerived — the
-  // pre-existing message_embeddings/message_fts rows are gone atomically with the tombstone.
   gate.forget(mid!, CTX, "user requested");
 
-  // A second upsert attempt (as if the drain's stale scan result reached the upsert AFTER
-  // the scrub) must STILL be refused independently — this is the guard that closes the
-  // scrub-mid-drain race even in a hypothetical where cleanup didn't run. Without the in-tx
-  // re-check (i.e. an implementation that only did a blind INSERT OR REPLACE), this call
-  // would incorrectly re-write a vector of now-scrubbed content and this assertion would fail.
   expect(store.upsertMessageEmbedding(mid!, MODEL_A, DIMS, vec(2))).toBe("skipped");
   const after = store.rawDb().query("SELECT COUNT(*) AS n FROM message_embeddings WHERE message_id = ?").get(mid!) as { n: number };
   const afterFts = store.rawDb().query("SELECT COUNT(*) AS n FROM message_fts WHERE message_id = ?").get(mid!) as { n: number };
-  // Count-invariant (now that write-gate wiring exists, Task 5): zero orphan rows in EITHER
-  // leg — deleteMessageDerived's cleanup removed the pre-existing row, and the re-check
-  // independently refused the second call from resurrecting one.
   expect(after.n).toBe(0);
   expect(afterFts.n).toBe(0);
   store.close();
@@ -197,8 +172,6 @@ test("upsertMessageEmbedding on an absent message id returns 'skipped'", () => {
   expect(result).toBe("skipped");
   store.close();
 });
-
-// ── Raw reads + mixed-model exclusion ─────────────────────────────────────────────────
 
 test("readFactVectors returns only rows for the given model_id and warns on mixed-model exclusion", () => {
   const { store } = fresh();
@@ -230,8 +203,6 @@ test("readMessageVectors returns only rows for the given model_id", () => {
   store.close();
 });
 
-// ── backfillMessageFts idempotency ────────────────────────────────────────────────────
-
 test("backfillMessageFts inserts missing rows once, is idempotent on a second call, and skips scrubbed messages", () => {
   const { store, gate } = fresh();
   const t = store.createThread();
@@ -246,16 +217,15 @@ test("backfillMessageFts inserts missing rows once, is idempotent on a second ca
     CTX,
   );
   gate.forget(m3!, CTX, "user requested");
-  // Simulate a pre-chunk-03 store (or a fresh wipe): clear message_fts entirely.
   store.rawDb().exec("DELETE FROM message_fts;");
   expect((store.rawDb().query("SELECT COUNT(*) AS n FROM message_fts").get() as { n: number }).n).toBe(0);
 
   const first = store.backfillMessageFts();
-  expect(first).toBe(2); // m1 + m2 only — m3 is scrubbed
+  expect(first).toBe(2);
   const ids = (store.rawDb().query("SELECT message_id FROM message_fts").all() as { message_id: string }[]).map((r) => r.message_id).sort();
   expect(ids).toEqual([m1!, m2!].sort());
 
   const second = store.backfillMessageFts();
-  expect(second).toBe(0); // idempotent — nothing left to index
+  expect(second).toBe(0);
   store.close();
 });

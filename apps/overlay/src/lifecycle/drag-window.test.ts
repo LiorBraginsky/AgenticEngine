@@ -3,8 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeWindowDraggable, type WindowMover } from "./drag-window.js";
 
-// Animation frames never fire here: the per-frame moves are a smoothing detail, and what a test
-// checks is where the drag leaves the window (end of drag). Keeps the tests free of timers.
 const g = globalThis as unknown as { requestAnimationFrame?: unknown; cancelAnimationFrame?: unknown };
 g.requestAnimationFrame ??= () => 1;
 g.cancelAnimationFrame ??= () => {};
@@ -32,20 +30,16 @@ function setup(): { root: HTMLElement; button: HTMLButtonElement; moves: [number
   return { root, button, moves, done };
 }
 
-// The test DOM has no PointerEvent: a MouseEvent with a pointerId carries what the code reads.
-// `buttons`: the primary button is held during a move unless a test says otherwise.
 function pointer(el: Element, type: string, screenX: number, screenY: number, buttons = type === "pointermove" ? 1 : 0): void {
   const w = (globalThis as unknown as { window: { MouseEvent: typeof MouseEvent } }).window;
   const e = new w.MouseEvent(type, { bubbles: true, button: 0, buttons, screenX, screenY });
   Object.defineProperty(e, "pointerId", { value: 1 });
   el.dispatchEvent(e);
 }
-/** Run the queued promise callbacks (the drag's origin chain is a few microtasks deep). No timers. */
 async function settle(): Promise<void> {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 }
 
-// Live test 2026-12-10: the onboarding card and the answer cards could not be moved.
 test("dragging the background moves the window by the pointer's travel and reports where it was left", async () => {
   const { root, moves, done } = setup();
   pointer(root, "pointerdown", 10, 10);
@@ -111,9 +105,6 @@ test("a window position that cannot be read ends the drag quietly", async () => 
   expect(moves).toEqual([]);
 });
 
-// The ghost outline around the card (live test screenshots) is macOS's window shadow on a
-// transparent window, computed once and never refreshed as the card resizes. The cards draw
-// their own shadow in CSS, so the widget window has none.
 test("the widget window has no native shadow", () => {
   const conf = JSON.parse(readFileSync(join(import.meta.dir, "../../src-tauri/tauri.conf.json"), "utf8")) as {
     app: { windows: { label: string; shadow?: boolean }[] };
@@ -121,13 +112,11 @@ test("the widget window has no native shadow", () => {
   expect(conf.app.windows.find((w) => w.label === "widget")?.shadow).toBe(false);
 });
 
-// The pill can hide mid-drag (voice ends): its window may never see the release.
 test("a move with no button held ends the drag: a later hover does not move the window", async () => {
   const { root, moves, done } = setup();
   pointer(root, "pointerdown", 10, 10);
   pointer(root, "pointermove", 40, 30);
   await settle();
-  // No pointerup arrived. The pointer comes back with the button up.
   pointer(root, "pointermove", 200, 200, 0);
   await settle();
   expect(done).toEqual([[130, 70]]);

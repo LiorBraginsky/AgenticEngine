@@ -1,18 +1,3 @@
-/**
- * Quick setup: "How should Engine think?" in three clicks. One of:
- *   - On this Mac (Ollama): asks the daemon which models the local server has pulled
- *     (GET /settings/local-models) and uses the picked one for every role.
- *   - Claude or OpenAI with an API key: the key goes to the Keychain (POST /settings/key),
- *     then the roles point at that vendor.
- *   - Sign in with ChatGPT (your plan): sign-in runs in Terminal (S2c `chatgpt-sign-in` opens
- *     the browser); the card shows the command, then points the roles at `chatgpt:<model>`.
- * Every write is the daemon's own validation path (PUT /settings on the latest copy), so the
- * card cannot store anything the full form could not. Model changes apply at once.
- *
- * Self-contained: Settings mounts it at the top ("Quick setup"). Onboarding mounts it `embedded`
- * under its own grid of choices (onboarding/model-step.ts): no title, no first screen, no Back;
- * the grid opens a choice with `open`. DOM via createElement + textContent only.
- */
 import { mountEngineModelsPanel, type EngineModelsPanel } from "./engine-models-panel.js";
 import { addServer, SERVER_TAKEN, serverOf } from "./setup-servers.js";
 import { fetchRemoteModels, remoteModelPicker, type RemoteModel } from "./remote-models.js";
@@ -23,42 +8,30 @@ import { icon } from "../ui/ds.js";
 import { CUSTOM_ENDPOINT, customServerForm, isLoopbackUrl, type CustomForm } from "./custom-server.js";
 import type { EngineSettings, LocalServerEntry, ProviderEntry, SettingsView } from "./types.js";
 
-/**
- * A way to think: on this Mac, the sign-in, or a key provider named by its `keyProvider` in the
- * Engine's catalogue (the two the card always shows, plus any other the catalogue lists).
- */
 export type SetupChoice = string;
 
 export { CUSTOM_ENDPOINT, TOOLS_WARNING } from "./custom-server.js";
 
 export interface SetupResult {
   choice: SetupChoice;
-  /** The model the brain role uses now (null: the vendor's default). */
   brain: string | null;
   restartRequired: boolean;
 }
 
 export interface ProviderSetupDeps {
   api: SettingsApiDeps;
-  /** Called after settings were saved (e.g. to reload the full form). */
   onDone?: (r: SetupResult) => void;
   onRender?: () => void;
-  /** The caller draws the choices itself and opens one with `open`: no title, first screen or Back. */
   embedded?: boolean;
-  /** The Engine's settings arrived or changed here: the caller's choices can be redrawn. */
   onView?: (view: SettingsView) => void;
 }
 
-/** One way to think, as a caller's own list of choices shows it. */
 export interface SetupOption {
   choice: SetupChoice;
   name: string;
   note: string;
-  /** Offered by the Engine but not usable yet. */
   disabled: boolean;
-  /** The settings amount to this choice now. */
   inUse: boolean;
-  /** The provider's mark from the Engine's catalogue (SVG path data, 24 × 24); absent until it arrives or when it has none. */
   logo?: string;
 }
 
@@ -70,7 +43,6 @@ const OPTION_TEXT: Record<string, { name: string; note: string }> = {
   custom: { name: "Other…", note: "Any OpenAI-compatible server" },
 };
 
-/** The choices in the order shown; before the Engine's settings arrive nothing is in use and sign-in waits. */
 export function setupOptions(view: SettingsView | null): SetupOption[] {
   const signIn = view?.catalog.providers.find((p) => p.connection === "sign-in");
   const current = view ? currentChoice(view.settings, view.catalog.providers, view.catalog.localServers) : null;
@@ -88,7 +60,6 @@ export function setupOptions(view: SettingsView | null): SetupOption[] {
 
 const FIXED_CHOICES = ["local", "chatgpt", "anthropic", "openai"] as const;
 
-/** Key providers the Engine's catalogue lists beyond the two the card always shows. */
 function otherKeyProviders(view: SettingsView | null): (ProviderEntry & { keyProvider: string })[] {
   return (view?.catalog.providers ?? []).filter(
     (p): p is ProviderEntry & { keyProvider: string } =>
@@ -97,32 +68,20 @@ function otherKeyProviders(view: SettingsView | null): (ProviderEntry & { keyPro
 }
 
 export interface ProviderSetup {
-  /** Back to the first screen (e.g. when opened from onboarding). */
   reset(): void;
-  /** Go straight to a choice's screen. False while a write runs or the choice is not offered. */
   open(choice: SetupChoice): boolean;
-  /** Ask the Engine for its settings again (it may not have been listening at mount). */
   refresh(): void;
-  /** The settings were saved elsewhere (the form): re-check the row in use. */
   sync(settings: EngineSettings): void;
   destroy(): void;
 }
 
-/** The local endpoint first-run setup uses; it exists in the default settings. */
 export const LOCAL_ENDPOINT = "ollama";
-/** The model servers on this Mac to look for: the catalogue's, or only Ollama from an older Engine. */
 export function localServersOf(view: SettingsView | null): readonly LocalServerEntry[] {
   return view?.catalog.localServers ?? [{ name: LOCAL_ENDPOINT, label: "Ollama", baseUrl: "http://127.0.0.1:11434/v1", profile: "ollama" }];
 }
 export const LOCAL_SUGGESTED_PULL = "ollama pull gemma4:e4b";
 export const CHATGPT_SIGN_IN = "bun run --cwd apps/daemon chatgpt-sign-in";
 
-/**
- * Which quick-setup choice the settings amount to, so its row can be checked; null when none
- * does (the offline test agent, a custom server or another vendor).
- * Mirrors rolesFor: Claude is written as brain null (the engine's default) with agent "llm".
- * Agent "default" is the real model too (env-layer.ts), so it reads the same.
- */
 export function currentChoice(s: Pick<EngineSettings, "agent" | "models">, providers: readonly ProviderEntry[] = [], local: readonly LocalServerEntry[] = []): SetupChoice | null {
   if (s.agent === "mock") return null;
   const brain = s.models.brain;
@@ -138,14 +97,12 @@ export function currentChoice(s: Pick<EngineSettings, "agent" | "models">, provi
   return providers.find((p) => p.connection === "api-key" && p.endpoint === undefined && p.vendor === vendor)?.keyProvider ?? null;
 }
 
-/** A check on the row in use, a "go on" chevron on the others. */
 function chevron(on: boolean): SVGSVGElement {
   const i = icon(on ? "check" : "back", 15);
   i.classList.add(on ? "qs-check" : "qs-chev");
   return i;
 }
 
-/** The row key (`data-choice`) for a choice. */
 function choiceKey(c: SetupChoice | null): string | null {
   return c === "chatgpt" ? "sign-in" : c;
 }
@@ -162,15 +119,13 @@ type Screen =
   | { kind: "remote"; vendor: string; models: RemoteModel[] }
   | { kind: "error"; text: string };
 
-/** The roles a choice sets. Local and Other: the typed or picked model for all roles. Vendors: their first suggestion. */
 export function rolesFor(choice: SetupChoice, providers: readonly ProviderEntry[], localModel?: string, localServer = LOCAL_ENDPOINT): EngineSettings["models"] {
   if (choice === "local" || choice === CUSTOM_ENDPOINT) {
     const ref = `openai-compat:${localModel ?? ""}@${choice === "local" ? localServer : CUSTOM_ENDPOINT}`;
     return { brain: ref, fast: ref, memory: ref };
   }
-  if (choice === "anthropic") return { brain: null, fast: null, memory: null }; // the engine's defaults are Claude
+  if (choice === "anthropic") return { brain: null, fast: null, memory: null };
   const provider = providers.find((p) => (p.keyProvider ?? p.vendor) === choice);
-  // A server's model picked from its list wins over the first suggestion.
   const first = provider?.endpoint !== undefined && localModel !== undefined ? localModel : provider?.suggestedModels[0];
   const ref = provider && first ? `${provider.vendor}:${first}${provider.endpoint ? `@${provider.endpoint.name}` : ""}` : null;
   return { brain: ref, fast: ref, memory: ref };
@@ -187,10 +142,8 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   let screen: Screen = { kind: "choose" };
   let destroyed = false;
   let view: SettingsView | null = null;
-  /** Bumped by every new flow and by reset(): a reply from an older flow is dropped. */
   let run = 0;
   let busy = false;
-  /** Engine's own models: made once, kept across redraws so a running download survives them. */
   let engineModels: EngineModelsPanel | null = null;
   const setView = (v: SettingsView): void => {
     view = v;
@@ -209,29 +162,23 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     return b;
   }
 
-  /** Back to the choices; embedded has none of its own, so no button. */
   const backButton = (): HTMLButtonElement | null => (deps.embedded === true ? null : button("Back", () => go({ kind: "choose" }), "secondary"));
   const present = (nodes: readonly (Node | null)[]): Node[] => nodes.filter((n): n is Node => n !== null);
 
-  /** Latest settings → change the roles → PUT. Never writes a stale copy over the form's edits. */
   async function apply(choice: SetupChoice, localModel?: string, localServer?: string, tools?: boolean): Promise<void> {
     const mine = ++run;
     busy = true;
     try {
       go({ kind: "working", text: "Saving…" });
-      // The roles are chosen on each copy the Engine sends (also after a refused stale write),
-      // so another window's change made meanwhile is kept.
       let models: EngineSettings["models"] | undefined;
       let noModel = false;
       let taken = false;
       const saved = await updateSettings(deps.api, (latest) => {
         if (mine === run) setView(latest);
         models = rolesFor(choice, latest.catalog.providers, localModel, localServer);
-        // Every vendor but Claude must name a model: all-null would silently mean Claude.
         noModel = choice !== "anthropic" && models.brain === null;
         if (noModel || mine !== run) return null;
         const next: EngineSettings = structuredClone(latest.settings);
-        // A server on this Mac the settings do not name yet is saved with the model picked on it.
         const local = choice === "local" && localServer !== undefined && !Object.hasOwn(next.endpoints, localServer) ? localServersOf(latest).find((l) => l.name === localServer) : undefined;
         const server = serverOf(choice, latest) ?? local;
         taken = !addServer(next, server);
@@ -268,14 +215,13 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
 
   async function saveKey(vendor: string, input: HTMLInputElement): Promise<void> {
     const value = input.value.trim();
-    input.value = ""; // the key never stays in the DOM
+    input.value = "";
     if (!value) return go({ kind: "key", vendor, error: "Paste a key first.", replace: true });
     const mine = ++run;
     busy = true;
     go({ kind: "working", text: "Storing the key in the Keychain…" });
     let r: Awaited<ReturnType<typeof storeKey>>;
     try {
-      // The Engine takes a server's key only once the server is in its settings.
       if (view && serverOf(vendor, view) !== undefined) {
         let taken = false;
         const added = await updateSettings(deps.api, (latest) => {
@@ -298,7 +244,6 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     await useVendor(vendor);
   }
 
-  /** A remote server of the catalogue: pick from its list first. Its list unreachable: the first suggestion. */
   async function useVendor(vendor: string): Promise<void> {
     const server = view !== null ? serverOf(vendor, view) : undefined;
     if (server === undefined) return apply(vendor);
@@ -308,10 +253,9 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     if (mine === run) return models === null || models.length === 0 ? apply(vendor) : go({ kind: "remote", vendor, models });
   }
 
-  /** "Other…": the server first, then its key (the Engine takes it only for a server it knows), then the roles. */
   async function saveCustom(form: CustomForm, keyInput: HTMLInputElement): Promise<void> {
     const key = keyInput.value.trim();
-    keyInput.value = ""; // the key never stays in the DOM
+    keyInput.value = "";
     const again = (error: string): void => go({ kind: "custom", form, error });
     if (form.baseUrl === "") return again("Type the server's address.");
     if (!USABLE_MODEL_ID.test(form.model)) return again("Type the model's id as the server names it (letters, digits and . _ / : -).");
@@ -345,7 +289,6 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   function chooseScreen(): Node[] {
     const signIn = view?.catalog.providers.find((p) => p.connection === "sign-in");
     const current = view ? currentChoice(view.settings, view.catalog.providers, view.catalog.localServers) : null;
-    // One row per way to think (board R-SET Model): the one in use carries a check mark.
     const opt = (key: string, title: string, blurb: string, onClick: () => void, disabled = false): HTMLElement => {
       const on = choiceKey(current) === key;
       const b = h("button", { className: "qs-choice", attrs: { type: "button", "data-choice": key } }, [
@@ -387,7 +330,6 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     const panel = engineModels?.el ?? null;
     const retry = (text: string, extra: Node | null = null): Node[] =>
       present([h("p", { className: "warn", attrs: { "data-note": "local" }, text }), extra, h("div", { className: "row" }, present([again, back])), panel]);
-    // Engine's own server without models is not a problem to report: its panel offers them.
     const engineEmpty = all.some((f) => f.server.name === ENGINE_LOCAL_SERVER && !(f.result.reachable && f.result.models.length > 0));
     const found = engineEmpty ? all.filter((f) => f.server.name !== ENGINE_LOCAL_SERVER) : all;
     const only = found.length === 1 ? found[0]?.result : undefined;
@@ -401,7 +343,6 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
             ? "Something answered on Ollama's port, but not like Ollama."
             : "Engine unreachable — is it running?",
     );
-    // Ollama up with nothing pulled: the one server whose models a command can fetch.
     const pull = found.some((f) => f.server.name === LOCAL_ENDPOINT && f.result.reachable && f.result.models.length === 0 && f.result.skipped === 0);
     if (problem !== null) return retry(pull ? `${problem.replace(/\.$/, "")}. In Terminal, run:` : problem, pull ? h("code", { text: LOCAL_SUGGESTED_PULL }) : null);
     const { select, picked } = localModelPicker(found);
@@ -418,12 +359,6 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     ];
   }
 
-
-  /**
-   * One path per state (owner, 2026-12-10: the old card showed "use the saved key", "or paste a
-   * new key" and a second Keys list at once). Key saved: one button uses it; "Use a different
-   * key" opens the field. No key: the field and one button.
-   */
   function keyScreen(vendor: string, error?: string, replace = false): Node[] {
     const back = backButton();
     if (saved(vendor) && !replace) {
@@ -451,7 +386,6 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     ].filter((n): n is NonNullable<typeof n> => n !== null);
   }
 
-  /** A choice's name in a sentence: the card's own for its fixed choices, else the catalogue's. */
   function labelOf(choice: SetupChoice): string {
     const p = view?.catalog.providers.find((e) => e.keyProvider === choice);
     return VENDOR_LABEL[choice] ?? p?.name ?? p?.label ?? choice;
@@ -539,7 +473,6 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   }
 
   draw();
-  // The catalogue labels (e.g. the sign-in option) come from the engine; refresh them once.
   const refresh = (): void => {
     void loadSettings(deps.api).then((r) => {
       if (r.kind === "ok" && !destroyed) {
@@ -568,7 +501,6 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       }
       return true;
     },
-    // While a key or settings write runs, keep showing it: a reset would let a second one start.
     reset: () => {
       if (busy) return;
       run++;

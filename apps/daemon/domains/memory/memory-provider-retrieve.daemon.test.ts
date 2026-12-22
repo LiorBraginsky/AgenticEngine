@@ -1,16 +1,3 @@
-/**
- * memory-provider-retrieve.daemon.test.ts — chunk 2c-02 retrieve id-exposure (A1).
- *
- * `MemoryProvider.retrieve` widens its return from `SessionMessage[]` to
- * `{ messages, injectedFactIds }` (spec §4 item 1; architect option A1, ORCHESTRATOR
- * RESOLVED Q2). `injectedFactIds` must come from the SAME read of the exact
- * post-filter `live` list that builds `messages` — the "exact injected slice"
- * invariant (spec §3.3 D3b) is structurally guaranteed by construction, never a
- * second read. Re-asserted here on BOTH providers (the swap-proof contract).
- *
- * Real SQLite throughout (mkdtempSync fresh store); the ONLY stub is the LLM
- * fake LLM endpoint for SmartDistillerProvider (never invoked by retrieve()).
- */
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
@@ -68,9 +55,6 @@ test("DumbTailProvider.retrieve returns {messages, injectedFactIds} — ids matc
 
   const slice = await new DumbTailProvider().retrieve(store, t);
 
-  // The live list's order is a store-internal detail (most-recently-derived
-  // first); this test asserts the invariant that matters here — injectedFactIds
-  // is the SAME order as the live list, parallel to messages — not a specific order.
   const liveIds = store.readInjectableFacts(20).map((f) => f.id);
   expect(new Set(liveIds)).toEqual(new Set([id1, id2]));
 
@@ -92,9 +76,6 @@ test("SmartDistillerProvider.retrieve returns {messages, injectedFactIds} — id
   const provider = new SmartDistillerProvider(fakeAnthropicOpts(echoClient("[]")));
   const slice = await provider.retrieve(store, t);
 
-  // The live list's order is a store-internal detail (most-recently-derived
-  // first); this test asserts the invariant that matters here — injectedFactIds
-  // is the SAME order as the live list, parallel to messages — not a specific order.
   const liveIds = store.readInjectableFacts(20).map((f) => f.id);
   expect(new Set(liveIds)).toEqual(new Set([id1, id2]));
 

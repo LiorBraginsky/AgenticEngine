@@ -2,16 +2,6 @@
 @import "./ui/ds.css";
 @import "./ui/presence.css";
 
-/* ─────────────────────────────────────────────────────────────────────────
-   Overlay widget — refined dark glass aesthetic (chunk 4 polish)
-   Transparent body; Tauri window transparency shows through.
-   All class names preserved — tests + main.ts/widget.ts depend on them.
-   ───────────────────────────────────────────────────────────────────────── */
-
-/* Design tokens live in ui/tokens.css (shared by every window). Cards use the redesign
-   --ds-* tokens and the ds.css primitives (.ds-btn); the presence strip and onboarding
-   still use the legacy --ui-* tokens until WP5/WP7 move them. */
-
 html, body {
   margin: 0;
   padding: 0;
@@ -26,10 +16,6 @@ html, body {
   box-sizing: border-box;
 }
 
-/* ── Base card chrome (redesign v1, board R-WGT) ───────────────────────────
-   One glass surface per card, light AND dark (--ds-* tokens, ui/tokens.css).
-   No white frame and no card inside the card (G-01, G-05). Class names are kept:
-   tests and widget.ts depend on them. */
 .color-picker-widget {
   position: relative;
   color-scheme: light dark;
@@ -47,9 +33,6 @@ html, body {
 :root[data-theme="light"] .color-picker-widget { color-scheme: light; }
 :root[data-theme="dark"] .color-picker-widget { color-scheme: dark; }
 
-/* ── Close / cancel control ──────────────────────────────────────────────
-   .cp-close: the picker's labelled "× Cancel" (an action, so it keeps its word).
-   .card-close: the cards' round 22 px × (accessible name "Close", Esc does the same). */
 .cp-close:not(.card-close) {
   position: absolute;
   top: 10px;
@@ -87,7 +70,6 @@ html, body {
 .cp-close:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 1px; }
 .card-close .ds-icon { stroke-width: 2; }
 
-/* Header row of a card: who speaks (orb + "Engine"), clear of the × on the right. */
 .card-head {
   position: absolute;
   top: var(--ds-space-3);
@@ -108,12 +90,10 @@ html, body {
 }
 .card-name { font: 600 var(--ds-text-body)/1 var(--ds-font); color: var(--ds-text); }
 
-/* ── Picker mode ── */
 .cp-question {
   font-size: 14px;
   line-height: 1.45;
   color: var(--ds-text);
-  /* Right margin clears the .cp-close button */
   margin: 2px 80px 12px 0;
 }
 
@@ -146,12 +126,10 @@ html, body {
   font: 500 10px/1 var(--ds-font);
   text-align: center;
   padding: 3px 0;
-  background: rgba(0, 0, 0, 0.45); /* on the swatch colour itself, both themes */
+  background: rgba(0, 0, 0, 0.45);
   color: #ffffff;
 }
 
-/* ── Text-reply / conversation mode ──
-   Chrome = 44 px top (header row) + 14 px bottom = 58 px: TEXT_CARD_CHROME_PX in widget.ts. */
 .text-reply-card {
   position: relative;
   padding: 44px 14px 14px;
@@ -163,12 +141,6 @@ html, body {
   color: var(--ds-text);
   word-wrap: break-word;
   white-space: pre-wrap;
-  /* NO CSS max-height here — a vh-based cap is circular with the resize logic:
-     when the window is initially small, vh = small window height → tiny cap →
-     clipped scrollHeight → window stays small (gotcha #44 regression).
-     The scroll cap is applied in px by resizeToContent() in widget.ts AFTER
-     measuring the full natural content height against screen.availHeight.
-     overflow-y:auto remains so the JS-driven px cap can engage scrolling. */
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -176,7 +148,6 @@ html, body {
 .text-reply-content::-webkit-scrollbar-track { background: transparent; }
 .text-reply-content::-webkit-scrollbar-thumb { background: var(--ds-ctl-line); border-radius: 2px; }
 
-/* ── Loader mode ── */
 .status-loader-card {
   display: flex;
   flex-direction: column;
@@ -207,7 +178,6 @@ html, body {
   user-select: none;
 }
 
-/* ── Status cards (error / timeout / cancelled): dot + title (+ hint + action) ── */
 .status-card {
   display: flex;
   align-items: flex-start;
@@ -230,7 +200,6 @@ html, body {
 .status-sub { font-size: 12.5px; line-height: 1.4; color: var(--ds-text-2); }
 .status-actions { display: flex; padding-top: 2px; }
 
-/* ── Confirmation mode ── */
 .cp-confirmation {
   display: flex;
   align-items: center;
@@ -251,16 +220,12 @@ html, body {
   color: var(--ds-text);
 }
 
-/* ── MCP App card (Phase 3a D4) ──────────────────────────────────────────
-   Header (title + "via <connector>") + optional text reply + the sandboxed app iframe.
-   Third-party apps keep an opaque white frame (they are styled for their own theme).
-   The Engine's own card (approval) paints its own colours, so it sits on the glass. */
 .app-header {
   display: flex;
   align-items: center;
   gap: var(--ds-space-2);
   min-height: 22px;
-  margin: 0 32px 10px 0; /* clear of the × */
+  margin: 0 32px 10px 0;
   min-width: 0;
 }
 
@@ -273,7 +238,6 @@ html, body {
   min-width: 0;
 }
 
-/* Provenance: which connector produced this third-party card (ADR-0021). */
 .app-source {
   flex-shrink: 0;
   margin-left: auto;
@@ -312,10 +276,6 @@ html, body {
   color: var(--ds-bad);
 }
 
-/* ─────────────────────────────────────────────────────────────────────────
-   Presence strip — the Engine's state above the cards (ADR-0023).
-   Long work reads "Still working · 0:42": busy, in the thinking colour, never red.
-   ───────────────────────────────────────────────────────────────────────── */
 #presence-strip {
   display: flex;
   align-items: center;
@@ -332,7 +292,6 @@ html, body {
   transition: opacity var(--ui-med) var(--ui-ease);
 }
 #presence-strip[hidden] { display: none; }
-/* Loader mode: the strip IS the card, a bit larger and centred. */
 #presence-strip.as-card {
   height: 56px;
   padding: 0 18px 0 12px;
@@ -341,7 +300,6 @@ html, body {
 #presence-strip.as-card .presence { --p-size: 34px; gap: 12px; }
 #presence-strip.as-card .presence-label { font-size: var(--ui-text-md); color: var(--ui-fg); }
 
-/* ── Conversation view ── */
 .conversation {
   display: flex;
   flex-direction: column;
@@ -353,14 +311,11 @@ html, body {
   word-wrap: break-word;
   transition: opacity var(--ds-med) var(--ds-ease);
 }
-/* The prompt: quiet, secondary text (board WGT answer card), the answer carries the weight. */
 .turn-user { font-size: 12.5px; line-height: 1.4; color: var(--ds-text-2); }
 .turn-engine { font-size: 14px; line-height: 1.5; color: var(--ds-text); }
 .turn-past { opacity: 0.55; }
-/* What Engine did with memory in that answer (conversation.ts): one quiet line, right under it. */
 .turn-acts { margin-top: -6px; font-size: 11.5px; line-height: 1.3; color: var(--ds-text-2); }
 
-/* ── Onboarding (redesign v1, board R-ONB; ds primitives from ui/ds.css) ── */
 .onboarding-card {
   display: flex;
   flex-direction: column;
@@ -378,7 +333,6 @@ html, body {
 .onboarding-card[data-step="0"] .ob-text { font-size: 14px; padding-bottom: 6px; }
 .ob-text .ds-keys { vertical-align: -4px; margin-left: 2px; }
 
-/* Mode (ONB-04) and look pickers: selectable rows/tiles, ring on the pick (one container level) */
 .ob-modes { display: flex; flex-direction: column; gap: var(--ds-space-2); }
 .ob-mode, .ob-choice {
   margin: 0; border: 0; cursor: default;
@@ -394,7 +348,6 @@ html, body {
 .ob-mode-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ob-mode-name { font: 500 13.5px/1.2 var(--ds-font); color: var(--ds-text); }
 .ob-mode-blurb { font: 400 var(--ds-text-small)/1.3 var(--ds-font); color: var(--ds-text-2); }
-/* Main way (ONB-04): the card is the radio; its shortcut sits on top, right, as its own button */
 .ob-way { position: relative; }
 .ob-way .ob-mode { width: 100%; padding-right: 116px; min-height: 56px; }
 .ob-main {
@@ -409,8 +362,6 @@ html, body {
 .ob-key:hover .ds-key, .ob-key:focus-visible .ds-key { box-shadow: 0 0 0 1px var(--ds-accent); }
 .ob-key.recording { box-shadow: 0 0 0 1.5px var(--ds-accent); color: var(--ds-accent); padding: 5px 8px; }
 .ob-problem { color: var(--ds-bad); }
-/* Languages step (board 2026-12-19): a tile per language, one download box, models behind
-   "Choose models". */
 .ob-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ds-space-2); }
 .ob-tile, .ob-add {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
@@ -474,7 +425,6 @@ html, body {
 }
 .ob-change:disabled { opacity: 0.6; }
 .ob-vmodel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* One height for every state, so a download that starts or ends never moves the rows. */
 .ob-vstate { text-align: right; min-height: 14px; }
 .ob-vnote { font: 400 var(--ds-text-small)/1.2 var(--ds-font); color: var(--ds-text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ob-vready { color: var(--ds-ok); font-weight: 500; }
@@ -487,7 +437,6 @@ html, body {
 .ob-menuitem[aria-checked="true"] .ob-vnote { color: var(--ds-accent-fg); }
 .ob-menu-name { font: 400 var(--ds-text-body)/1.2 var(--ds-font); }
 .ob-browse { margin-top: 4px; border-top: 0.5px solid var(--ds-line); border-radius: 0 0 5px 5px; color: var(--ds-accent); }
-/* The whole catalogue of one row */
 .ob-search {
   height: 28px; box-sizing: border-box; margin: 0; padding: 0 9px; border: 0; border-radius: var(--ds-radius-ctl);
   background: var(--ds-ctl); color: var(--ds-text); box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
@@ -502,7 +451,6 @@ html, body {
 }
 .ob-catrow[aria-checked="true"] .ob-catmark { background: var(--ds-accent); box-shadow: none; }
 .ob-hint { margin: var(--ds-space-2) 2px 0; font: 400 var(--ds-text-small)/1.3 var(--ds-font); color: var(--ds-text-3); }
-/* Last step: "press ⌘⇧Space" with the keycaps in the sentence */
 .ob-open .ds-keys { display: inline-flex; vertical-align: middle; margin: 0 2px; }
 .ob-choices { display: flex; gap: var(--ds-space-2); }
 .ob-choice {
@@ -513,8 +461,6 @@ html, body {
 .ob-choice-preview { height: 40px; display: flex; align-items: center; justify-content: center; }
 .ob-choice-name { font: 500 var(--ds-text-body)/1 var(--ds-font); color: var(--ds-text); white-space: nowrap; }
 
-/* "Who should do my thinking?": a tile per way to think, the picked one's short flow under it
-   (Settings' quick setup, embedded, so its plain controls are dressed here). */
 .ob-provs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ob-prov {
   display: flex; align-items: flex-start; min-height: 56px; box-sizing: border-box; margin: 0; padding: 10px 12px;
@@ -565,7 +511,6 @@ html, body {
 .em-row .vm-ok { color: var(--ds-ok); font-weight: 500; }
 .em-row .error { color: var(--ds-bad); }
 
-/* Footer: step dots, then Back / Continue */
 .ob-nav { display: flex; align-items: center; gap: var(--ds-space-2); }
 .ob-dots { display: flex; gap: 4px; }
 .ob-dot { width: 6px; height: 6px; border-radius: 3px; background: var(--ds-line); transition: width var(--ds-fast) var(--ds-ease); }
@@ -576,10 +521,8 @@ html, body {
   .ob-mode, .ob-choice, .ob-prov, .ob-dot { transition: none; }
 }
 
-/* No label (e.g. speaking): a round chip, not an empty pill. */
 #presence-strip:has(.presence:not(.has-label)) { padding: 0 6px; }
 
-/* Speak-first card (spec proactivity-speak-first): what Engine has for you + Why / Mute / Never. */
 .proactive-card { display: flex; flex-direction: column; gap: 8px; }
 .proactive-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .proactive-kind { font: 500 var(--ds-text-small)/1.2 var(--ds-font); color: var(--ds-text-2); }

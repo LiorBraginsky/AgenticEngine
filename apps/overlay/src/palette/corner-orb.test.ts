@@ -1,4 +1,3 @@
-/** The palette's corner orb: where its window goes, when it is shown, what it is told. */
 import { expect, test } from "bun:test";
 import { ORB_IN_X, ORB_IN_Y, ORB_WINDOW, cornerOrbPlace, createCornerOrb, parseOrbState, type CornerOrbDeps } from "./corner-orb.js";
 
@@ -31,14 +30,13 @@ function setup(over: Partial<CornerOrbDeps> = {}) {
     ...over,
   };
   const orb = createCornerOrb(deps);
-  /** Run the queued window calls (promise callbacks only, no timers). */
   const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   return { orb, log, settle, setLook: (on: boolean) => { look = on; } };
 }
 
 test("palette shown: the orb is placed at the corner, told its state, then shown", async () => {
   const t = setup();
-  t.orb.setState("thinking"); // not on screen: nothing is sent yet
+  t.orb.setState("thinking");
   t.orb.show();
   await t.settle();
   const at = cornerOrbPlace({ x: 100, y: 200, width: 750 });

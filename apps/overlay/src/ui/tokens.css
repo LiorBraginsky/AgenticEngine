@@ -1,63 +1,39 @@
-/* ─────────────────────────────────────────────────────────────────────────
-   Engine design tokens — one source for every overlay window
-   (panel, widget, settings, memory). @import this file; don't copy values.
-   Two layers live here:
-   • --ds-*  redesign v1 (board DS-01/02, G-01..12): warm neutrals, macOS system
-             accent, SF Pro, light AND dark. New and restyled UI uses only these,
-             through the primitives in ds.css / ds.ts.
-   • --ui-*  the legacy dark-glass tokens, kept until each window moves to --ds-*
-             (WP2 settings, WP4 palette, WP6 cards, WP7 onboarding). Then delete.
-   ───────────────────────────────────────────────────────────────────────── */
-
-/* ── Redesign v1 tokens ──────────────────────────────────────────────────
-   Theme: follows macOS appearance (prefers-color-scheme). A window can pin a
-   theme with <html data-theme="light|dark"> (Appearance setting, gallery).
-   Rules: one container level (grouped lists, no card in card); glass only on
-   the floating layer (palette, pill, widget cards); radii 12/10/6; 4 px grid. */
 :root {
-  /* Type: system stack only (SF Pro on macOS), never a web font */
   --ds-font:          -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --ds-font-display:  -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
   --ds-font-mono:     ui-monospace, "SF Mono", Menlo, monospace;
-  --ds-text-caption:  11.5px;   /* row subtitles, group footers */
-  --ds-text-small:    12px;     /* status, secondary labels */
-  --ds-text-body:     13px;     /* rows, controls (macOS body) */
-  --ds-text-group:    13px;     /* group title, weight 600 */
-  --ds-text-title:    20px;     /* window/page title, weight 700 */
-  --ds-text-input:    17px;     /* palette search field */
+  --ds-text-caption:  11.5px;
+  --ds-text-small:    12px;
+  --ds-text-body:     13px;
+  --ds-text-group:    13px;
+  --ds-text-title:    20px;
+  --ds-text-input:    17px;
 
-  /* Shape: three radii only */
-  --ds-radius-window: 12px;     /* windows and floating surfaces */
-  --ds-radius-group:  10px;     /* grouped list */
-  --ds-radius-ctl:    6px;      /* buttons, popups, sidebar items */
-  --ds-radius-key:    5px;      /* keycaps */
+  --ds-radius-window: 12px;
+  --ds-radius-group:  10px;
+  --ds-radius-ctl:    6px;
+  --ds-radius-key:    5px;
 
-  /* Spacing: 4 px grid */
   --ds-space-1: 4px;  --ds-space-2: 8px;  --ds-space-3: 12px;
   --ds-space-4: 16px; --ds-space-5: 20px; --ds-space-6: 24px; --ds-space-7: 28px;
 
-  /* Sizes */
   --ds-row-min:       40px;
   --ds-ctl-h:         24px;
   --ds-side-item-h:   28px;
   --ds-sidebar-w:     190px;
 
-  /* Motion */
   --ds-ease:          cubic-bezier(0.2, 0.8, 0.2, 1);
   --ds-fast:          140ms;
   --ds-med:           240ms;
 
-  /* Presence state hues stay character colours, not UI accents */
   --ds-state-listening: #7fb6ff;
   --ds-state-thinking:  #b9a7ff;
   --ds-state-speaking:  #5fd3a6;
   --ds-state-idle:      #d9d7d3;
 
-  /* Accent: the theme's blue unless WebKit gives us the macOS accent (below) */
   --ds-accent: var(--ds-accent-base);
 }
 
-/* Light (default) */
 :root, :root[data-theme="light"] {
   --ds-win:        #f5f5f4;
   --ds-side:       #ecebe9;
@@ -106,12 +82,8 @@
   }
 }
 
-/* A pinned theme also sets the native colour scheme (scrollbars, form controls)
-   for the whole window, overriding the legacy dark-only scheme below. */
 :root[data-theme="light"] { color-scheme: light; }
 
-/* Pinned dark: same values as the media block above (keep them in step; the
-   tokens test checks both blocks match). */
 :root[data-theme="dark"] {
   color-scheme: dark;
   --ds-win:        #1f1f1e;
@@ -136,18 +108,13 @@
   --ds-bad:        #ff453a;
 }
 
-/* macOS system accent: WebKit exposes the user's accent colour as a system
-   colour keyword. Where it exists it wins over the blue fallback above.
-   (Unproven in Tauri's WKWebView until the owner's demo; blue is the fallback.) */
 @supports (color: -apple-system-control-accent) {
   :root { --ds-accent: -apple-system-control-accent; }
 }
 
-/* ── Legacy dark-glass tokens ─────────────────────────────────────────── */
 :root {
   color-scheme: dark;
 
-  /* Surfaces */
   --ui-glass:            rgba(22, 22, 26, 0.94);
   --ui-glass-strong:     rgba(14, 14, 18, 0.97);
   --ui-glass-raised:     rgba(255, 255, 255, 0.06);
@@ -156,12 +123,10 @@
   --ui-border-strong:    rgba(255, 255, 255, 0.18);
   --ui-highlight:        linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 0px, transparent 1px);
 
-  /* Text */
   --ui-fg:               #f5f5f7;
   --ui-fg-muted:         rgba(245, 245, 247, 0.58);
   --ui-fg-faint:         rgba(245, 245, 247, 0.36);
 
-  /* Type */
   --ui-font:             -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", sans-serif;
   --ui-font-display:     -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, "Segoe UI", sans-serif;
   --ui-text-xs:          11px;
@@ -170,7 +135,6 @@
   --ui-text-lg:          17px;
   --ui-text-xl:          22px;
 
-  /* Shape */
   --ui-radius-sm:        8px;
   --ui-radius-md:        12px;
   --ui-radius-lg:        16px;
@@ -178,28 +142,24 @@
   --ui-shadow:           0 12px 40px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.3);
   --ui-shadow-soft:      0 6px 20px rgba(0, 0, 0, 0.35);
 
-  /* Spacing */
   --ui-space-1:          4px;
   --ui-space-2:          8px;
   --ui-space-3:          12px;
   --ui-space-4:          16px;
   --ui-space-5:          20px;
 
-  /* Motion */
   --ui-ease:             cubic-bezier(0.2, 0.8, 0.2, 1);
   --ui-fast:             140ms;
   --ui-med:              260ms;
 
-  /* Brand accent + presence state accents (RGB triplets so alpha can vary) */
-  --ui-accent:           139, 124, 255;   /* Engine violet */
+  --ui-accent:           139, 124, 255;
   --state-idle:          200, 204, 220;
-  --state-listening:     90, 200, 250;    /* cyan */
-  --state-thinking:      159, 132, 255;   /* violet */
-  --state-working:       159, 132, 255;   /* same hue as thinking: busy is not a warning */
-  --state-speaking:      52, 211, 153;    /* green */
-  --state-attention:     96, 165, 250;    /* blue */
+  --state-listening:     90, 200, 250;
+  --state-thinking:      159, 132, 255;
+  --state-working:       159, 132, 255;
+  --state-speaking:      52, 211, 153;
+  --state-attention:     96, 165, 250;
 
-  /* Semantic status tints (only for real problems) */
   --tint-error:          255, 69, 58;
   --tint-timeout:        255, 159, 10;
   --tint-cancelled:      142, 142, 147;
@@ -209,7 +169,6 @@
   :root { --ui-fast: 0ms; --ui-med: 0ms; --ds-fast: 0ms; --ds-med: 0ms; }
 }
 
-/* Keyboard hint chip, shared */
 .kbd {
   display: inline-block;
   min-width: 18px;

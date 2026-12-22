@@ -1,21 +1,3 @@
-//! The bundled Engine daemon (Tauri sidecar): start it with the app, stop it with the app.
-//!
-//! `bun run build:app` compiles the daemon into one executable and bundles it as
-//! `Contents/MacOS/agentic-daemon` (tauri.bundle.conf.json `externalBin`), plus the two
-//! onnxruntime-web files as `Contents/Resources/ort-wasm/`. We spawn it with `std::process`
-//! (no shell plugin, no new capability: the webview cannot start processes).
-//!
-//! Rules:
-//! - Something already listens on 127.0.0.1:7777 (a `bun run dev` daemon, or one left by an
-//!   earlier run): use it, start nothing. A second daemon would fail to bind anyway.
-//! - No sidecar next to our executable (`tauri dev`, plain `cargo run`): start nothing; the
-//!   developer runs the daemon by hand as before.
-//! - The daemon gets AGENTIC_PARENT_PID and exits by itself if the app dies without a clean
-//!   quit (apps/daemon/src/lifecycle.ts). On a clean quit we send SIGTERM, then kill after
-//!   a grace period.
-//! - stdout/stderr go to `<dataDir>/logs/daemon.log` (the last five runs' logs are kept as
-//!   `daemon.log.1` … `.5`), so a failed start can be diagnosed.
-
 use std::fs::{self, File, OpenOptions};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
@@ -26,30 +8,17 @@ use std::time::{Duration, Instant};
 
 use tauri::Manager;
 
-/// The daemon address contract (packages/contracts/src/daemon-address.ts), bound to it through
-/// packages/contracts/fixtures/daemon-address.json by a test on each side.
 pub const DAEMON_ADDR: &str = "127.0.0.1:7777";
 const SIDECAR_NAME: &str = "agentic-daemon";
-/// How long a clean quit waits for the daemon to stop before killing it. Longer than the
-/// daemon's own shutdown cap (SHUTDOWN_TIMEOUT_MS = 8 s in apps/daemon/src/lifecycle.ts),
-/// so its ordered exit (finish a distill, close connector children) wins the race.
 const STOP_GRACE: Duration = Duration::from_secs(10);
-/// How long `read_auth_token` waits for a just-started daemon to mint the token.
 pub const TOKEN_WAIT: Duration = Duration::from_secs(15);
-/// A Finder-launched app gets launchd's PATH (/usr/bin:/bin:/usr/sbin:/sbin). Stdio MCP
-/// connectors (`npx`, `uvx`, …) and the voice worker's `uv` usually live in Homebrew's bin or,
-/// for uv's own installer, `~/.local/bin` (computed from HOME in `daemon_path_env`), so the
-/// daemon gets these too (appended, so they never shadow a system binary).
 const EXTRA_PATH: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
 
-/// How often the supervisor checks whether the daemon is still alive.
 const SUPERVISE_EVERY: Duration = Duration::from_secs(2);
 
-/// The daemon process we started, if any, and whether the app is quitting. Managed Tauri state.
 #[derive(Default)]
 pub struct Sidecar {
     child: Mutex<Option<Child>>,
-    /// Set by `stop` before it takes the child: the supervisor must not restart it any more.
     stopping: AtomicBool,
     /// A supervisor thread is watching the daemon (it may be in a back-off before a restart).
     /// Claimed with a swap, so at most one supervisor runs and Restart Engine never races it.
@@ -57,18 +26,15 @@ pub struct Sidecar {
 }
 
 impl Sidecar {
-    /// We started a daemon and it has not exited (a crash at boot ends the token wait early).
     pub fn is_running(&self) -> bool {
         let Ok(mut g) = self.child.lock() else { return false };
         matches!(g.as_mut().map(|c| c.try_wait()), Some(Ok(None)))
     }
 
-    /// A supervisor thread is still alive (it may be about to spawn a daemon).
     pub fn is_supervising(&self) -> bool {
         self.supervising.load(Ordering::SeqCst)
     }
 
-    /// Store a freshly spawned child, unless the app started quitting meanwhile (then kill it).
     fn adopt(&self, mut child: Child) {
         let Ok(mut g) = self.child.lock() else { return };
         if self.stopping.load(Ordering::SeqCst) {
@@ -89,12 +55,10 @@ impl Sidecar {
     }
 }
 
-/// What the supervisor sees on one check.
 #[derive(Debug)]
 enum Health {
     Alive,
     Exited(std::process::ExitStatus),
-    /// No child: an earlier restart did not spawn (port taken, spawn failed).
     Missing,
 }
 
@@ -102,7 +66,6 @@ enum Health {
 enum Next {
     Wait,
     Restart,
-    /// The daemon ended on its own with exit 0 (it was told to stop): leave it stopped.
     Done,
 }
 
@@ -111,7 +74,6 @@ fn next_step(health: &Health, other_daemon_listens: impl FnOnce() -> bool) -> Ne
         Health::Alive => Next::Wait,
         Health::Exited(status) if status.success() => Next::Done,
         Health::Exited(_) => Next::Restart,
-        // Someone else (a dev daemon) serves 7777: nothing to do while it does.
         Health::Missing if other_daemon_listens() => Next::Wait,
         Health::Missing => Next::Restart,
     }
@@ -128,7 +90,6 @@ impl RestartPolicy {
     const WINDOW: Duration = Duration::from_secs(120);
     const MAX_CRASHES: usize = 5;
 
-    /// Record a crash at `now`; the delay before the next start, or None to give up.
     pub fn on_crash(&mut self, now: Instant) -> Option<Duration> {
         self.crashes.retain(|t| now.duration_since(*t) < Self::WINDOW);
         self.crashes.push(now);
@@ -159,7 +120,6 @@ pub fn daemon_listening(timeout: Duration) -> bool {
     TcpStream::connect_timeout(&addr, timeout).is_ok()
 }
 
-/// PATH for the daemon: ours, plus the Homebrew dirs and `<home>/.local/bin` it lacks.
 fn daemon_path_env(current: Option<&str>, home: Option<&str>) -> String {
     let mut parts: Vec<String> = current
         .unwrap_or("/usr/bin:/bin:/usr/sbin:/sbin")
@@ -176,8 +136,6 @@ fn daemon_path_env(current: Option<&str>, home: Option<&str>) -> String {
     parts.join(":")
 }
 
-/// PATH with the app's own helper folder (Resources/bin: uv) in front, so a bundled helper wins
-/// over an older one the user installed elsewhere.
 fn with_bundled_bin(path: String, bin: Option<&std::path::Path>) -> String {
     match bin {
         Some(b) => format!("{}:{path}", b.display()),
@@ -185,33 +143,19 @@ fn with_bundled_bin(path: String, bin: Option<&std::path::Path>) -> String {
     }
 }
 
-/// The bundled daemon next to our own executable, if this build has one.
 fn sidecar_binary() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let bin = exe.parent()?.join(SIDECAR_NAME);
     bin.is_file().then_some(bin)
 }
 
-/// Earlier logs kept next to the live one: `daemon.log.1` (the previous run) … `daemon.log.5`.
-/// The daemon keeps the same number when it cuts its own log (log-guard.ts KEPT_LOGS) and holds
-/// them all to one size budget (20 MB), so five runs can be read back at a bounded disk cost.
 const KEPT_LOGS: u32 = 5;
 
-/// Open `<dataDir>/logs/daemon.log` fresh. The previous run's log becomes `daemon.log.1` and the
-/// runs before it move up one number (the oldest of five is dropped): a crash followed by a
-/// restart, or two starts in a row, no longer lose the log that mattered.
-/// Owner-only (dir 0700, files 0600), like the settings and token files: the log is user data.
-///
-/// Append mode on purpose: the daemon caps its own log (log-guard.ts) by copying it to
-/// `daemon.log.1` and truncating it in place. Only an append handle writes at the new end of
-/// the file after that; a plain write handle would keep its old offset and leave a hole.
-/// `spawn_daemon` tells the daemon so with AGENTIC_DAEMON_LOG_APPEND=1.
 fn open_log(data_dir: &Path) -> std::io::Result<File> {
     let logs = data_dir.join("logs");
     fs::create_dir_all(&logs)?;
     let log = logs.join("daemon.log");
     let kept = |n: u32| logs.join(format!("daemon.log.{n}"));
-    // An empty log (a run that wrote nothing) takes no place among the kept ones.
     if fs::symlink_metadata(&log).map(|m| m.len() > 0).unwrap_or(false) {
         let _ = fs::remove_file(kept(KEPT_LOGS));
         for n in (1..KEPT_LOGS).rev() {
@@ -225,17 +169,14 @@ fn open_log(data_dir: &Path) -> std::io::Result<File> {
     {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         opts.mode(0o600);
-        // Files and a dir left by an older build keep their old mode; tighten them.
         fs::set_permissions(&logs, fs::Permissions::from_mode(0o700))?;
         for n in 1..=KEPT_LOGS {
-            // A plain file only: a link at a kept name is never followed.
             if fs::symlink_metadata(kept(n)).map(|m| m.is_file()).unwrap_or(false) {
                 fs::set_permissions(kept(n), fs::Permissions::from_mode(0o600))?;
             }
         }
         let f = opts.open(&log)?;
         f.set_permissions(fs::Permissions::from_mode(0o600))?;
-        // Fresh even when the rename above failed (append cannot be combined with truncate).
         let _ = f.set_len(0);
         return Ok(f);
     }
@@ -247,7 +188,6 @@ fn open_log(data_dir: &Path) -> std::io::Result<File> {
     }
 }
 
-/// What the webview may ask the shell to note in the log (`note_event`): fixed names, no text.
 pub const EVENT_NAMES: [&str; 5] = [
     "mic-opened",
     "mic-unavailable",
@@ -256,20 +196,15 @@ pub const EVENT_NAMES: [&str; 5] = [
     "onboarding-picks-not-saved",
 ];
 
-/// `[shell] <line>` for the log; `None` for a line that is empty, too long or not plain
-/// printable ASCII (the shell writes only its own fixed words, never content).
 pub fn shell_line(line: &str) -> Option<String> {
     let plain = !line.is_empty() && line.len() <= 200 && line.bytes().all(|b| (0x20..0x7f).contains(&b));
     plain.then(|| format!("[shell] {line}\n"))
 }
 
-/// `2026-12-12T10:03:04.123Z` for a moment given as milliseconds since 1970 (UTC). The daemon
-/// stamps its own lines the same way (index.ts), so both sorts of line read as one timeline.
-/// Days to a calendar date by the usual civil-calendar arithmetic (no date crate for one line).
 pub fn utc_iso(unix_ms: u64) -> String {
     let (secs, ms) = (unix_ms / 1000, unix_ms % 1000);
     let (days, rem) = (secs / 86_400, secs % 86_400);
-    let z = days + 719_468; // days since 0000-03-01
+    let z = days + 719_468;
     let era = z / 146_097;
     let doe = z % 146_097;
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
@@ -286,10 +221,6 @@ fn now_iso() -> String {
     utc_iso(u64::try_from(ms).unwrap_or(0))
 }
 
-/// One shell line in `<dataDir>/logs/daemon.log`, next to the daemon's own (live test
-/// 2026-12-12: hotkeys and first-run steps left no trace). Appended with its own handle, like
-/// the daemon's (see `open_log`); best effort, and nothing when the logs folder is not there yet.
-/// Starts with the time, like every line of the daemon's.
 pub fn log_line(line: &str) {
     let (Some(text), Ok(dir)) = (shell_line(line), data_dir()) else { return };
     let mut opts = OpenOptions::new();
@@ -319,11 +250,8 @@ pub fn note_event(window: tauri::Window, name: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Start the bundled daemon unless one is already listening or this build has none; when we
-/// started it, also watch it and restart it if it crashes.
 pub fn start(app: &tauri::AppHandle) {
     let state = app.state::<Sidecar>();
-    // One supervisor at a time: if one already watches the daemon, it does the (re)start.
     if state.supervising.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -335,17 +263,11 @@ pub fn start(app: &tauri::AppHandle) {
     supervise(app.clone());
 }
 
-/// What the "Restart Engine" button on the widget's error card gets back. The webview passes
-/// nothing: the command can only start the same bundled binary `start` would, never stop one.
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum RestartOutcome {
-    /// We (or the supervisor already watching it) are starting the daemon.
     Starting,
-    /// Something already answers on 127.0.0.1:7777; nothing to do.
     Running,
-    /// Not ours to start: the app is quitting, or this build bundles no daemon (`tauri dev`).
     Unavailable,
-    /// We tried to spawn it and it did not start (see daemon.log).
     Failed,
 }
 
@@ -360,15 +282,12 @@ impl RestartOutcome {
     }
 }
 
-/// What Restart Engine should do, before it does anything (pure, so it is unit-tested).
-/// `None` means: spawn and supervise it now.
 fn restart_decision(stopping: bool, listening: bool, supervising: bool, has_binary: bool) -> Option<RestartOutcome> {
     if stopping {
         Some(RestartOutcome::Unavailable)
     } else if listening {
         Some(RestartOutcome::Running)
     } else if supervising {
-        // A supervisor is in its back-off and will restart it itself: do not start a second one.
         Some(RestartOutcome::Starting)
     } else if !has_binary {
         Some(RestartOutcome::Unavailable)
@@ -377,7 +296,6 @@ fn restart_decision(stopping: bool, listening: bool, supervising: bool, has_bina
     }
 }
 
-/// Restart Engine: start the bundled daemon again after the supervisor gave up (or it stopped).
 pub fn restart(app: &tauri::AppHandle) -> RestartOutcome {
     let state = app.state::<Sidecar>();
     let decision = restart_decision(
@@ -394,14 +312,12 @@ pub fn restart(app: &tauri::AppHandle) -> RestartOutcome {
     if state.is_running() || state.supervising.load(Ordering::SeqCst) {
         RestartOutcome::Starting
     } else if daemon_listening(Duration::from_millis(300)) {
-        // Another daemon bound 7777 between our probe and the spawn: the Engine is up.
         RestartOutcome::Running
     } else {
         RestartOutcome::Failed
     }
 }
 
-/// Clears `supervising` when the supervisor thread ends, on every return path.
 struct SupervisingGuard(tauri::AppHandle);
 impl Drop for SupervisingGuard {
     fn drop(&mut self) {
@@ -409,8 +325,6 @@ impl Drop for SupervisingGuard {
     }
 }
 
-/// Restart the daemon after a crash (RestartPolicy), until the app quits or we give up.
-/// The caller has claimed `supervising`; the thread releases it when it ends.
 fn supervise(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         let _guard = SupervisingGuard(app.clone());
@@ -451,8 +365,6 @@ fn supervise(app: tauri::AppHandle) {
     });
 }
 
-/// Spawn the bundled daemon, or None (one already listens, no sidecar in this build, or the
-/// spawn failed; each is logged).
 fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
     if daemon_listening(Duration::from_millis(300)) {
         eprintln!("[sidecar] a daemon already listens on {DAEMON_ADDR}; not starting the bundled one");
@@ -470,7 +382,6 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
         }
     };
 
-    // The daemon runs in the data dir, so it must exist before the spawn.
     if let Err(e) = fs::create_dir_all(&dir) {
         eprintln!("[sidecar] cannot create the data dir {}: {e}", dir.display());
         return None;
@@ -497,8 +408,6 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
         .env_remove("AGENTIC_VOICE_WORKER_SCRIPT")
         .env_remove("AGENTIC_DAEMON_PORT")
         .env_remove("AGENTIC_MODEL_SERVER")
-        // ADR-0017: the app fetches the local embedding model (pinned commit + SHA-256 checked)
-        // on first start, so cross-language memory search works; nothing personal is sent.
         .env("AGENTIC_EMBED_AUTODOWNLOAD", "1")
         .current_dir(&dir)
         .stdin(Stdio::null());
@@ -507,7 +416,6 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
         if ort.is_dir() {
             cmd.env("AGENTIC_ORT_WASM_DIR", ort);
         }
-        // Engine's own local model server (llama.cpp's llama-server), when this build bundles it.
         let server = res.join("model-server").join("llama-server");
         if server.is_file() {
             cmd.env("AGENTIC_MODEL_SERVER", server);
@@ -519,7 +427,6 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
     }
     match open_log(&dir).and_then(|f| Ok((f.try_clone()?, f))) {
         Ok((out, err)) => {
-            // The handle is in append mode, so the daemon may cap the file in place.
             cmd.env("AGENTIC_DAEMON_LOG_APPEND", "1");
             cmd.stdout(out).stderr(err);
         }
@@ -541,18 +448,16 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
     }
 }
 
-/// Stop the daemon we started: SIGTERM (it closes connectors and sockets), then kill.
 pub fn stop(app: &tauri::AppHandle) {
     let state = app.state::<Sidecar>();
     state.stopping.store(true, Ordering::SeqCst);
     let child = state.child.lock().ok().and_then(|mut g| g.take());
     let Some(mut child) = child else { return };
     if matches!(child.try_wait(), Ok(Some(_))) {
-        return; // already gone
+        return;
     }
     #[cfg(unix)]
     {
-        // Argument array, no shell. std has no portable SIGTERM and we add no crate for it.
         let _ = Command::new("/bin/kill")
             .args(["-TERM", &child.id().to_string()])
             .stdout(Stdio::null())
@@ -570,9 +475,6 @@ pub fn stop(app: &tauri::AppHandle) {
     let _ = child.wait();
 }
 
-/// Read the token file, waiting up to `wait` for it to appear (a just-started daemon mints it).
-/// While waiting, an empty file counts as "not yet": the daemon may be mid-write.
-/// `keep_waiting` lets the caller stop early (the daemon died).
 pub fn read_token(path: &Path, wait: Duration, keep_waiting: impl Fn() -> bool) -> Result<String, String> {
     let deadline = Instant::now() + wait;
     loop {
@@ -590,8 +492,6 @@ pub fn read_token(path: &Path, wait: Duration, keep_waiting: impl Fn() -> bool) 
 mod tests {
     use super::*;
 
-    /// The daemon address contract (packages/contracts/src/daemon-address.ts) and this constant
-    /// both equal the shared fixture.
     #[test]
     fn bundled_helpers_come_first_on_the_daemon_path() {
         let base = "/usr/bin:/bin".to_string();
@@ -615,7 +515,6 @@ mod tests {
         assert_eq!(shell_line(""), None);
         assert_eq!(shell_line("two\nlines"), None);
         assert_eq!(shell_line(&"a".repeat(201)), None);
-        // Every event name the webview may send is itself a valid line.
         for n in EVENT_NAMES {
             assert!(shell_line(n).is_some(), "{n}");
         }
@@ -623,15 +522,10 @@ mod tests {
 
     #[test]
     fn restart_engine_decision() {
-        // Quitting wins over everything.
         assert_eq!(restart_decision(true, false, false, true), Some(RestartOutcome::Unavailable));
-        // A daemon (ours or a dev one) already answers.
         assert_eq!(restart_decision(false, true, false, true), Some(RestartOutcome::Running));
-        // The supervisor is backing off and will restart it: never a second spawn.
         assert_eq!(restart_decision(false, false, true, true), Some(RestartOutcome::Starting));
-        // tauri dev: no bundled daemon to start.
         assert_eq!(restart_decision(false, false, false, false), Some(RestartOutcome::Unavailable));
-        // Down, nobody watching, binary present: spawn it.
         assert_eq!(restart_decision(false, false, false, true), None);
         assert_eq!(RestartOutcome::Starting.as_str(), "starting");
         assert_eq!(RestartOutcome::Failed.as_str(), "failed");
@@ -654,7 +548,6 @@ mod tests {
         for i in 0..5 {
             p.on_crash(t0 + Duration::from_secs(i));
         }
-        // Long after: the old crashes no longer count, so it restarts quickly again.
         assert_eq!(p.on_crash(t0 + Duration::from_secs(600)), Some(Duration::from_secs(1)));
     }
 
@@ -663,14 +556,14 @@ mod tests {
         let s = Sidecar::default();
         s.stopping.store(true, Ordering::SeqCst);
         let child = Command::new("sleep").arg("30").spawn().unwrap();
-        s.adopt(child); // kills and reaps it (a 30 s sleep would otherwise hold the test)
+        s.adopt(child);
         assert!(s.child.lock().unwrap().is_none());
     }
 
     fn exited_with(cmd: &str) -> Sidecar {
         let s = Sidecar::default();
         let mut child = Command::new(cmd).spawn().unwrap();
-        let _ = child.wait(); // let it exit; try_wait then keeps returning the status
+        let _ = child.wait();
         s.adopt(child);
         s
     }
@@ -844,7 +737,6 @@ mod tests {
             f.write_all(format!("run {run}").as_bytes()).unwrap();
         }
         let _f = open_log(&d).unwrap();
-        // Newest first: run 7 is .1, run 3 is .5; runs 1 and 2 are gone.
         for n in 1..=5 {
             assert_eq!(fs::read_to_string(d.join(format!("logs/daemon.log.{n}"))).unwrap(), format!("run {}", 8 - n));
         }
@@ -860,15 +752,13 @@ mod tests {
             let mut f = open_log(&d).unwrap();
             f.write_all(b"run 1").unwrap();
         }
-        drop(open_log(&d).unwrap()); // a run that wrote nothing
+        drop(open_log(&d).unwrap());
         let _f = open_log(&d).unwrap();
         assert_eq!(fs::read_to_string(d.join("logs/daemon.log.1")).unwrap(), "run 1");
         assert!(!d.join("logs/daemon.log.2").exists());
         let _ = fs::remove_dir_all(&d);
     }
 
-    /// The daemon caps its log by truncating it in place (log-guard.ts): what the open handle
-    /// writes next must land at the start of the file, not at its old offset.
     #[test]
     fn open_log_handle_survives_a_truncate_in_place() {
         use std::io::Write;

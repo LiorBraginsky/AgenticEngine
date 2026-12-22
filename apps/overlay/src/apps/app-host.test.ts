@@ -1,10 +1,3 @@
-/**
- * app-host — DOM structure, lifecycle and the real AppBridge wiring of the MCP App card
- * (happy-dom). happy-dom gives iframes no contentWindow, so the tests install a fake one on the
- * prototype: the real PostMessageTransport + AppBridge then run against it, which lets us check
- * the JSON-RPC exchange and that messages from any other window are ignored.
- * Real WKWebView sandbox/CSP enforcement still needs a live demo.
- */
 import { test, expect, afterEach, beforeEach, spyOn, type Mock } from "bun:test";
 import type { AppPayload } from "@agentic/protocol";
 import { mountApp, APP_SANDBOX, type AppHostDeps, type MountedApp } from "./app-host.js";
@@ -24,7 +17,6 @@ let fakeWin: FakeFrameWindow;
 const iframeProto = window.HTMLIFrameElement.prototype;
 const originalDescriptor = Object.getOwnPropertyDescriptor(iframeProto, "contentWindow");
 
-// ext-apps logs every JSON-RPC message at console.debug; keep test output readable.
 let debugSpy: Mock<typeof console.debug> | undefined;
 beforeEach(() => {
   debugSpy = spyOn(console, "debug").mockImplementation(() => {});
@@ -42,7 +34,6 @@ afterEach(() => {
   if (originalDescriptor !== undefined) Object.defineProperty(iframeProto, "contentWindow", originalDescriptor);
 });
 
-/** Deliver a JSON-RPC message to the host window as if posted by `source`. */
 function fromFrame(data: unknown, source: unknown = fakeWin): void {
   window.dispatchEvent(new window.MessageEvent("message", { data, source: source as Window }));
 }
@@ -157,7 +148,6 @@ test("bridge: messages whose source is not the iframe's window are ignored", asy
   await waitFor(() => document.querySelector("iframe")?.getAttribute("srcdoc") != null);
   fromFrame(initialize, { postMessage: () => {} });
   fromFrame(initialize, null);
-  // Prove the bridge is live (so the silence above is the source check, not a dead bridge).
   fromFrame({ ...initialize, id: 2 });
   await waitFor(() => posted().some((m) => m.id === 2));
   expect(posted().some((m) => m.id === 1)).toBe(false);
@@ -194,7 +184,6 @@ test("bridge: size-changed resizes the iframe (clamped) and asks for a layout pa
   const before = s.layouts;
   fromFrame({ jsonrpc: "2.0", method: "ui/notifications/size-changed", params: { height: 99999 } });
   await waitFor(() => s.layouts > before);
-  // ceiling = floor(1000 * 0.65) − 24 host padding (happy-dom has no layout, so no card chrome)
   expect(iframe.style.height).toBe("626px");
 });
 
@@ -203,8 +192,6 @@ test("bridge: destroy closes the bridge — the old frame's messages get no repl
   await waitFor(() => s1.host.querySelector("iframe")?.getAttribute("srcdoc") != null);
   const oldWin = fakeWin;
   mounted!.destroy();
-  // Mount a second app on a fresh frame window; both frames then send ui/initialize in the same
-  // tick. Once the live bridge has answered, a still-attached old listener would have too.
   const posted2: unknown[] = [];
   fakeWin = { posted: posted2, postMessage: (msg) => { posted2.push(msg); } };
   const s2 = setup();
@@ -221,15 +208,12 @@ test("mountApp: the card names the connector the app comes from, as text", () =>
   expect(source?.textContent).toBe("via weather");
 });
 
-// Redesign v1 (WGT-04 fix): the first-party approval card sits on the card's glass. Its frame
-// is transparent and takes the widget theme, so the card's own colours and the host's agree.
 test("mountApp: a third-party app keeps the opaque frame (light scheme, like its white background) and its via badge", async () => {
   const { host } = setup({ prefersDark: () => true });
   const card = host.querySelector(".app-card")!;
   expect(card.classList.contains("app-card-first-party")).toBe(false);
   expect(host.querySelector(".app-source")!.textContent).toBe("via weather");
   expect(host.querySelector<HTMLIFrameElement>("iframe")!.style.colorScheme).toBe("light");
-  // The widget theme still reaches the app in hostContext too.
   fromFrame(initialize);
   await waitFor(() => posted().some((m) => m.id === 1));
   const reply = posted().find((m) => m.id === 1)!;

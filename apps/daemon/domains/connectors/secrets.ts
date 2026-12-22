@@ -1,15 +1,3 @@
-/**
- * Connector secrets in the macOS Keychain (Phase 3a spec D1).
- *
- * Accounts (service "agentic-engine"):
- *   connector.<id>.env.<NAME>     one stdio env value
- *   connector.<id>.header.<NAME>  one http header value
- *   connector.<id>.oauth          OAuth tokens + client information (JSON)
- *
- * Values are stored base64-encoded so ANY value (spaces, quotes, JSON) is one plain word for
- * `security -i`, which reads the whole command, value included, from stdin (never argv).
- * Reuses the S2a writer/reader; deletion passes only the service and account on argv.
- */
 import { keychainRemove } from "@agentic/kernel";
 import { KEYCHAIN_SERVICE, keychainGetMacOS, keychainSetMacOS, testKeychain, type KeychainGetFn, type KeychainSetFn } from "../secrets/index.js";
 
@@ -23,7 +11,7 @@ export type KeychainDeleteFn = (service: string, account: string) => Promise<voi
 
 export async function keychainDeleteMacOS(service: string, account: string): Promise<void> {
   try {
-    await keychainRemove(service, account); // non-zero = not found: fine
+    await keychainRemove(service, account);
   } catch (err: unknown) {
     console.error("[connectors] keychain delete failed:", err instanceof Error ? err.message : String(err));
   }
@@ -46,15 +34,12 @@ export interface KeychainConnectorSecretsOpts {
   keychainDelete?: KeychainDeleteFn;
 }
 
-/** Production implementation over /usr/bin/security (the in-memory fake under bun test); the three backends are injectable. */
 export function createKeychainConnectorSecrets(opts: KeychainConnectorSecretsOpts = {}): ConnectorSecrets {
   const service = opts.service ?? KEYCHAIN_SERVICE;
   const fake = testKeychain();
   const get = opts.keychainGet ?? fake?.get ?? keychainGetMacOS;
   const set = opts.keychainSet ?? fake?.set ?? keychainSetMacOS;
   const del = opts.keychainDelete ?? fake?.delete ?? keychainDeleteMacOS;
-  // Decoded values for the process lifetime; `null` caches a miss so a missing account does not
-  // re-spawn /usr/bin/security (synchronously) on every request. set()/delete() clear the entry.
   const cache = new Map<string, string | null>();
   return {
     get(account) {
@@ -85,7 +70,6 @@ export function createKeychainConnectorSecrets(opts: KeychainConnectorSecretsOpt
   };
 }
 
-/** In-memory secrets for tests and harnesses. Never used in production. */
 export function createMemoryConnectorSecrets(initial: Record<string, string> = {}): ConnectorSecrets & { dump(): Map<string, string> } {
   const m = new Map(Object.entries(initial));
   return {

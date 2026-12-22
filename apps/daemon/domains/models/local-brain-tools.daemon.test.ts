@@ -1,12 +1,3 @@
-/**
- * A local (Ollama) brain gets the Engine's tool planes when Ollama says the model can call
- * tools, with nothing set in the environment (the built .app cannot set AGENTIC_MODEL_TOOLS).
- *
- * Real producer → consumer path: the REAL daemon reads its brain from the env layer, asks a
- * fake Ollama (a real HTTP server on loopback: /api/show + /v1/chat/completions) about the
- * model, rebuilds the brain, and the next WebSocket turn's model request carries the tools.
- * A model Ollama reports without tool calling keeps running with none.
- */
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -65,8 +56,6 @@ beforeAll(async () => {
     },
   });
   baseUrl = `http://127.0.0.1:${ollama.port}/v1`;
-  // The daemon's env as the .app has it at start: the model names were filled from saved
-  // settings (the boot layer), and nothing sets the tools switch.
   const env: Record<string, string | undefined> = { ...process.env };
   for (const k of ["AGENTIC_MODEL_TOOLS", "AGENTIC_MODEL_FAST", "AGENTIC_MODEL_MEMORY", "AGENTIC_VOICE", "AGENTIC_PROVIDER_OLLAMA_PROFILE"]) delete env[k];
   const saved = settings(TOOL_MODEL);
@@ -110,7 +99,6 @@ function turn(text: string): Promise<string[]> {
   });
 }
 
-/** Poll with a deadline (no fixed sleep). */
 async function until(what: string, cond: () => boolean): Promise<void> {
   const deadline = Date.now() + 5000;
   while (!cond()) {
@@ -125,10 +113,8 @@ test("a tool-capable local model: the turn's model request carries memory and En
   expect(frames.join("\n")).toContain("LOCAL_PONG");
   const sent = chats.filter((c) => c.model === TOOL_MODEL);
   expect(sent).toHaveLength(1);
-  // A tool from each plane every machine has with no connector added: memory and Engine tools
-  // (rituals). claude_code joins them only where the `claude` CLI is installed, so not asserted.
   expect(sent[0]!.tools).toEqual(expect.arrayContaining(["memory_search", "memory_remember", "rituals_set"]));
-  expect(shows).toEqual([TOOL_MODEL]); // asked once, not per turn
+  expect(shows).toEqual([TOOL_MODEL]);
 });
 
 test("switching in Settings to a model without tool calling: asked once, runs with no tools", async () => {

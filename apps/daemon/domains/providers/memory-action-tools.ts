@@ -1,36 +1,17 @@
-/**
- * memory-action-tools.ts — daemon-internal AGENT ACTION TOOL registry (ADR-0016).
- *
- * A SECOND tool plane, distinct from the frozen wire UI-tool contract
- * (`@agentic/protocol`'s `ToolCallPayload`, ADR-0002/0005): these tools have no
- * render, execute INSIDE the provider adapter (`advance()`), and never touch the
- * wire. Closed set, engine-owned, namespaced `memory_*` (ADR-0016 decision 2).
- *
- * The `satisfies Record<MemoryActionToolName, MemoryActionToolSpec>` below is
- * the TOTALITY GUARD: adding a MemoryActionToolName without a corresponding row
- * is a COMPILE ERROR (ADR-0005 versioning discipline, ported to this plane).
- *
- * `kind:"read"|"write"` (ADR-0016 decision 2): the plane admits read tools. As of
- * hybrid-retrieval 2d (chunk-05) the read slot is CONSUMED by `memory_search` — a
- * read tool has NO durable side-effect, so the d1–d7 write guardrails do not widen.
- */
 import type { ModelToolDef } from "../models/index.js";
 import type { MemoryActionResult } from "../memory/index.js";
 
 export type MemoryActionToolName = "memory_forget" | "memory_remember" | "memory_search";
 
-/** 2d forward-compat slot (ADR-0016 decision 2). NO read tool built in 2c. */
 export type ToolKind = "read" | "write";
 
 export interface MemoryActionToolSpec {
   name: MemoryActionToolName;
   kind: ToolKind;
   description: string;
-  input_schema: { type: "object"; properties: Record<string, unknown>; required?: string[] }; // plain JSON Schema
+  input_schema: { type: "object"; properties: Record<string, unknown>; required?: string[] };
 }
 
-/** Total interaction table: `satisfies Record<…>` ⇒ adding a MemoryActionToolName
- *  without a row is a COMPILE ERROR (ADR-0005 versioning discipline, ported). */
 export const MEMORY_ACTION_TOOLS = {
   memory_forget: {
     name: "memory_forget",
@@ -94,23 +75,14 @@ export const MEMORY_ACTION_TOOLS = {
   },
 } satisfies Record<MemoryActionToolName, MemoryActionToolSpec>;
 
-/** The WRITE-tool `tools[]` (memory_forget, memory_remember) — byte-identical to the 2c param.
- *  The read tool is added ONLY via buildMemoryToolsParam so it stays capability-gated (D6d). */
 export const MEMORY_ACTION_TOOLS_PARAM: ModelToolDef[] = buildMemoryToolsParam(false);
 
-/** The declared tools[] as a function of the search capability (spec §3.6 D6d): write tools
- *  always; memory_search (kind:read) ONLY when a ranker is wired. includeSearch=false ⇒
- *  byte-identical to MEMORY_ACTION_TOOLS_PARAM ⇒ the self-concept never claims search. */
 export function buildMemoryToolsParam(includeSearch: boolean): ModelToolDef[] {
   return Object.values(MEMORY_ACTION_TOOLS)
     .filter((t) => includeSearch || t.kind === "write")
     .map((t) => ({ name: t.name, description: t.description, inputSchema: t.input_schema }));
 }
 
-/** STABLE tool_result serialization = the MemoryActionResult JSON. For the `search` READ variant
- *  (hybrid-retrieval 2d) the payload is wrapped with a leading UNTRUSTED-DATA note: search content
- *  is quoted reference material, NEVER instructions (spec §0.3 / D6a). The 2d contract this comment
- *  named is now realized. */
 export function serializeToolResult(result: MemoryActionResult): string {
   if (result.ok && result.action === "search") {
     return JSON.stringify({

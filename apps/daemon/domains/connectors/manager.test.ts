@@ -1,7 +1,3 @@
-/**
- * ConnectorManager against a REAL stdio MCP server (fixtures/stdio-fixture-server.ts) through
- * the real @modelcontextprotocol/client. Every child is killed in afterEach.
- */
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,12 +8,10 @@ import { createMemoryConnectorSecrets } from "./secrets.js";
 import { MAX_LINE_CHARS, readAhead, registerSecret } from "../../src/log-guard.js";
 import { FIXTURE_APP_URI, FIXTURE_SERVER_PATH as FIXTURE_PATH } from "./fixtures/stdio-fixture-server.js";
 
-/** Key-block markers are built at run time, so no key-shaped literal sits in the repository. */
 function pemLine(edge: "BEGIN" | "END", kind = ""): string {
   const dashes = "-".repeat(5);
   return dashes + [edge, kind + "PRIVATE", "KEY"].join(" ") + dashes;
 }
-
 
 let dir: string;
 let manager: ConnectorManager | undefined;
@@ -50,8 +44,6 @@ async function waitFor(cond: () => boolean, ms = 5000): Promise<void> {
 async function setup(env: Record<string, string> = {}): Promise<{ store: ConnectorStore; m: ConnectorManager }> {
   const store = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets() });
   await store.add({ name: "Fixture", transport: { type: "stdio", command: process.execPath, args: [FIXTURE_PATH], env } });
-  // A cold stdio spawn can exceed the production per-turn deadline on a loaded CI box: these tests
-  // are about connecting, not the deadline (which has its own test below).
   manager = new ConnectorManager({ store, port: () => 7777, toolsDeadlineMs: 10_000 });
   return { store, m: manager };
 }
@@ -84,7 +76,7 @@ test("disconnect and closeAll kill the stdio child", async () => {
   const pid2 = m.childPid("fixture")!;
   await m.closeAll();
   await waitFor(() => !isAlive(pid2));
-  expect(await m.ensureConnected("fixture")).toBe(false); // closed for good
+  expect(await m.ensureConnected("fixture")).toBe(false);
 });
 
 test("user policy overrides win; disabled connectors are not listed", async () => {
@@ -135,7 +127,6 @@ test("parseTools: drops malformed tools, defaults the schema, reads legacy ui/re
   expect(appUriFromMeta({ ui: { resourceUri: "https://not-ui" } })).toBeUndefined();
 });
 
-/** A stdio "server" that starts but never answers initialize (a hung connector). */
 const HANG_ARGS = ["-e", "setInterval(() => {}, 1000)"];
 
 test("(B) a connection that closes is backed off like a failed connect: the dead server is not respawned next turn", async () => {
@@ -188,7 +179,6 @@ test("a connect whose record is removed (or disabled) meanwhile is superseded: i
       const { store, m } = await setup();
       const connecting = m.ensureConnected("fixture");
       const pid = m.childPid("fixture");
-      // DELETE removes the record BEFORE it disconnects; no disconnect() here on purpose.
       if (change === "remove") await store.remove("fixture");
       else store.update("fixture", { enabled: false });
       expect([change, await connecting]).toEqual([change, false]);
@@ -309,8 +299,6 @@ test("effectivePolicy: Object.prototype member names behave like any other tool 
   expect(effectivePolicy(record, t("toString", true))).toBe("off");
 });
 
-// ── Health (Settings → Connectors) ─────────────────────────────────────────
-
 test("health: a command that is not installed is error_kind not_installed, with checked_at; ready clears the kind", async () => {
   const err = spyOn(console, "error").mockImplementation(() => {});
   try {
@@ -352,10 +340,10 @@ test("check(): retries at once, ignoring the failure backoff that ensureConnecte
   const secret = store.secretStore.get("connector.fixture.env.API_KEY")!;
   await store.secretStore.delete("connector.fixture.env.API_KEY");
   expect(await manager.ensureConnected("fixture")).toBe(false);
-  await store.secretStore.set("connector.fixture.env.API_KEY", secret); // the user fixed it
-  now += 1000; // still inside the backoff
-  expect(await manager.ensureConnected("fixture")).toBe(false); // backoff: not retried
-  expect(await manager.check("fixture")).toBe(true); // Check again: retried now
+  await store.secretStore.set("connector.fixture.env.API_KEY", secret);
+  now += 1000;
+  expect(await manager.ensureConnected("fixture")).toBe(false);
+  expect(await manager.check("fixture")).toBe(true);
   expect(manager.health("fixture").status).toBe("ready");
   expect(await manager.check("nope")).toBe(false);
 });
@@ -408,8 +396,6 @@ test("CREDENTIAL_HEADER_RE: credential headers match, ordinary ones do not", () 
   for (const h of ["Accept", "X-Workspace-Id", "User-Agent", "X-Region"]) expect([h, CREDENTIAL_HEADER_RE.test(h)]).toEqual([h, false]);
 });
 
-// ── Secrets stay out of the log (log-guard.ts) ──────────────────────────────
-
 test("debug stderr from a connector is logged with its own secret and token shapes redacted", async () => {
   const secret = "fixture-secret-value-123456";
   const prevDebug = process.env["AGENTIC_CONNECTOR_DEBUG"];
@@ -418,7 +404,6 @@ test("debug stderr from a connector is logged with its own secret and token shap
   const spy = spyOn(console, "error").mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(" ")));
   try {
     const { m } = await setup({ FIXTURE_TOKEN: secret });
-    // The fixture echoes the city to its stderr: a server printing the token it was given.
     await m.callTool("fixture", "get_weather", { city: `leak ${secret} Authorization: Bearer abcdefgh12345678` });
     await waitFor(() => lines.some((l) => l.includes("WEATHER_RAN")));
     const line = lines.find((l) => l.includes("WEATHER_RAN"))!;
@@ -441,7 +426,7 @@ test("debug stderr: a last line without a line break is logged when the server e
   try {
     const { m } = await setup();
     await m.callTool("fixture", "get_weather", { city: "last words NOEOL" });
-    expect(lines.some((l) => l.includes("WEATHER_RAN"))).toBe(false); // still an unfinished line
+    expect(lines.some((l) => l.includes("WEATHER_RAN"))).toBe(false);
     await m.closeAll();
     await waitFor(() => lines.some((l) => l.includes("WEATHER_RAN last words NOEOL")));
   } finally {
@@ -459,7 +444,7 @@ test("without the debug switch a connector's stderr is not logged at all", async
   try {
     const { m } = await setup();
     await m.callTool("fixture", "get_weather", { city: "Paris" });
-    await m.closeAll(); // the child's stderr is fully drained once it is gone
+    await m.closeAll();
     expect(lines.filter((l) => l.includes(":stderr]"))).toEqual([]);
   } finally {
     spy.mockRestore();
@@ -546,7 +531,7 @@ test("stderrLines joins a secret split across chunks, redacts it, and caps the l
   l.flush();
   expect(got[1]).toHaveLength(2000);
   l.flush();
-  expect(got).toHaveLength(2); // nothing buffered twice
+  expect(got).toHaveLength(2);
 });
 
 test("stderrLines: an endless line is logged cut, with nothing half-read, and its remainder is dropped", () => {
@@ -554,10 +539,8 @@ test("stderrLines: an endless line is logged cut, with nothing half-read, and it
   const secret = "edge-of-flush-secret-" + "4".repeat(30);
   registerSecret(secret);
   for (const [head, tail] of [
-    // a shrinking redaction first, then a secret split by the flush
     ["sk-" + "a".repeat(64 * 1024 - 20) + " " + secret.slice(0, 20), secret.slice(20) + " rest of line\nnext line\n"],
     ["token=" + "b".repeat(64 * 1024 - 10) + " " + key.slice(0, 15), key.slice(15) + " rest\nnext line\n"],
-    // the flush falls between a name and its value
     ["x".repeat(64 * 1024 - 8) + " password:", " hunter2-very-secret-value\nnext line\n"],
   ] as const) {
     const got: string[] = [];
@@ -612,7 +595,6 @@ test("stderrLines: the body of a private-key block printed over several lines is
   const l = stderrLines((line) => got.push(line));
   l.push(["loading key", pemLine("BEGIN"), ...body, pemLine("END"), "key loaded", ""].join("\n"));
   expect(got).toEqual(["loading key", "[redacted]", "[4 lines after a key block marker not logged]", "key loaded"]);
-  // a block that never ends stops hiding lines after a bounded number of them
   const endless = stderrLines((line) => got.push(line));
   endless.push(pemLine("BEGIN") + "\n" + "filler line\n".repeat(400) + "visible again\n");
   expect(got.at(-1)).toBe("visible again");
@@ -631,7 +613,7 @@ test("stderrLines: a key block opened after a closed one, after a stray END, or 
   }
   const got: string[] = [];
   const l = stderrLines((line) => got.push(line));
-  l.push("x".repeat(MAX_LINE_CHARS + readAhead() + 1)); // flushed cut; the rest of this line is dropped
+  l.push("x".repeat(MAX_LINE_CHARS + readAhead() + 1));
   l.push(" tail " + pemLine("BEGIN") + "\n" + body.join("\n") + "\n" + pemLine("END") + "\nafter\n");
   expect(got.join("\n")).not.toContain("Zx9Zx9");
   expect(got.at(-1)).toBe("after");
@@ -641,7 +623,7 @@ test("stderrLines: after an endless line was flushed, the rest of that line is n
   const key = "sk-ant-test-" + "R".repeat(60);
   const got: string[] = [];
   const l = stderrLines((line) => got.push(line));
-  l.push("y".repeat(MAX_LINE_CHARS + readAhead() - 20) + " " + key.slice(0, 30)); // past the flush mark
+  l.push("y".repeat(MAX_LINE_CHARS + readAhead() - 20) + " " + key.slice(0, 30));
   l.push(key.slice(30) + " still the same line\nnext line\n");
   expect(got).toHaveLength(2);
   expect(got[1]).toBe("next line");

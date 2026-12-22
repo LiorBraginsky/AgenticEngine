@@ -1,4 +1,3 @@
-/** Which records a turn writes: recalled once each, identical connector / tool calls folded, labels capped. */
 import { expect, test } from "bun:test";
 import { capped, turnRecords } from "./action-records.js";
 
@@ -54,13 +53,11 @@ test("capped drops bidi, zero-width, C1 and separator characters and collapses w
 });
 
 test("capped strips by Unicode property and the blank-looking letters; nothing visible left is empty", () => {
-  // Format (Cf) beyond any hand list, private use (Co), unassigned (Cn), and the blank letters.
   const stripped = ["\u2061", "\u2064", "\u206a", "\u206f", "\u00ad", "\u061c", "\u{e0041}", "\u{1d173}", "\ue000", "\u{f0000}", "\u0378", "\u{10ffff}", "\u115f", "\u1160", "\u3164", "\uffa0", "\u2800", "\u034f", "\u180e"];
   for (const c of stripped) expect(capped(`ab${c}cd`, 40)).toBe("ab cd");
   for (const c of stripped) expect(capped(`${c}${c}`, 40)).toBe("");
   expect(capped("\u3164\u2800 \u115f", 40)).toBe("");
   expect(capped(" \u00a0\u2003 ", 40)).toBe("");
-  // Anything visible stays: letters, digits, symbols, punctuation, any script.
   expect(capped("\u3164Bank\u2800", 40)).toBe("Bank");
   expect(capped("\u0411\u0430\u043d\u043a 7 $ !", 40)).toBe("\u0411\u0430\u043d\u043a 7 $ !");
   expect(capped("\u3164.", 40)).toBe(".");

@@ -1,7 +1,3 @@
-/**
- * A path parameter the daemon client refuses (empty, ".", "..", ill-formed Unicode) sends nothing:
- * each overlay client answers with its own "could not reach the Engine" result, never a request.
- */
 import { describe, expect, test } from "bun:test";
 import * as connectors from "./connectors/connectors-api.js";
 import { createRitualsApi } from "./rituals/api.js";

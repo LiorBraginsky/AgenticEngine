@@ -2,9 +2,6 @@ import { test, expect } from "bun:test";
 import { closesWindow, CLOSED_BY_REQUEST } from "./close-on-request.js";
 import { statusForEndReason } from "./session-end-reason.js";
 
-// Task 4.1 — D1: statusForEndReason pure unit tests.
-// SessionEndReason is an OPEN enum — the function must never throw for unknown values.
-
 test("statusForEndReason returns an error status for reason='error'", () => {
   const result = statusForEndReason("error");
   expect(result).not.toBeUndefined();
@@ -35,15 +32,13 @@ test("statusForEndReason returns undefined for unknown reasons (open enum — ne
   expect(statusForEndReason("some_new_variant_v2")).toBeUndefined();
 });
 
-// ── A typed "close" (spec voice-end-conversation, "Typed turns") ──────────────
-
 test("closed_by_request closes the window for a typed turn, and shows no status card", () => {
   expect(closesWindow({ reason: CLOSED_BY_REQUEST, spoken: false, voiceActive: false })).toBe(true);
   expect(statusForEndReason(CLOSED_BY_REQUEST)).toBeUndefined();
 });
 
 test("a spoken turn, a live voice session or any other reason closes nothing", () => {
-  expect(closesWindow({ reason: CLOSED_BY_REQUEST, spoken: true, voiceActive: false })).toBe(false); // ends through voice_end alone
+  expect(closesWindow({ reason: CLOSED_BY_REQUEST, spoken: true, voiceActive: false })).toBe(false);
   expect(closesWindow({ reason: CLOSED_BY_REQUEST, spoken: false, voiceActive: true })).toBe(false);
   for (const reason of ["completed", "cancelled", "error", "timeout", "something_new"]) {
     expect(closesWindow({ reason, spoken: false, voiceActive: false })).toBe(false);

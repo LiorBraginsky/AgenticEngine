@@ -1,8 +1,3 @@
-/**
- * The approval card the daemon emits is the shared card from @agentic/contracts, checked with the
- * `show_app` wire schema: the overlay's dev gallery builds it the same way (approvalCardArgs +
- * ShowAppArgs.parse), so what the gallery shows cannot drift from what the daemon sends.
- */
 import { expect, test } from "bun:test";
 import * as contracts from "@agentic/contracts";
 import { ShowAppArgs } from "@agentic/protocol";

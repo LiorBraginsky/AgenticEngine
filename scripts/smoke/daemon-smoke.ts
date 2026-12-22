@@ -1,19 +1,3 @@
-/**
- * End-to-end smoke of a REAL daemon process (the compiled sidecar or `bun src/index.ts`).
- *
- * Unlike the in-process daemon tests, this boots the daemon the way the app does: a separate
- * process, a settings.json in its data dir (agent "llm", brain on the `ollama` endpoint), the
- * settings → env boot layer, real HTTP to a model endpoint. Only the model is faked: a tiny
- * OpenAI-compatible server on loopback that scripts replies by keyword. Nothing touches
- * ~/.agentic-engine: the data dir is a fresh temp dir.
- *
- *   bun scripts/smoke/daemon-smoke.ts                      # daemon from source
- *   bun scripts/smoke/daemon-smoke.ts --daemon <binary>    # the compiled sidecar
- *   bun scripts/smoke/daemon-smoke.ts --keep               # keep the temp dir for a look
- *   bun scripts/smoke/daemon-smoke.ts --ollama qwen3:8b    # also one turn on your real local Ollama
- *
- * Exit code 0 = every check passed. Each check prints one PASS/FAIL line.
- */
 import { closeSync, existsSync, fstatSync, mkdtempSync, openSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -33,8 +17,6 @@ function check(name: string, ok: boolean, detail = ""): void {
   if (!ok) failures++;
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
 }
-
-// ── Fake OpenAI-compatible model ─────────────────────────────────────────
 
 type Msg = { role: string; content?: unknown; tool_calls?: unknown };
 const modelRequests: string[] = [];
@@ -78,19 +60,12 @@ const model = Bun.serve({
     else if (user.includes("SMOKE_DELETE")) out = toolReply("fixture__delete_file", { path: "/tmp/agentic-smoke" });
     else out = textReply("SMOKE_PONG");
     if (body.stream === false) {
-      // Non-streaming callers (e.g. the distiller): one plain completion.
       return Response.json({ id: "x", object: "chat.completion", created: 1, model: "smoke", choices: [{ index: 0, message: { role: "assistant", content: "[]" }, finish_reason: "stop" }], usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 } });
     }
     return new Response(out, { headers: { "content-type": "text/event-stream" } });
   },
 });
 
-// ── Daemon process ───────────────────────────────────────────────────────
-
-/**
- * Write the per-install token ourselves before the daemon starts (TokenStore reads an existing
- * file instead of minting one), so the smoke knows it without reading it back from disk.
- */
 function seedToken(dir: string): string {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
@@ -106,8 +81,6 @@ writeFileSync(
   JSON.stringify({
     version: 1,
     agent: "llm",
-    // Every role on the fake model: a role left on its default would read the real Keychain key
-    // and send the smoke conversation to a paid API.
     models: { brain: "openai-compat:smoke-model@ollama", fast: "openai-compat:smoke-model@ollama", memory: "openai-compat:smoke-model@ollama" },
     endpoints: { ollama: { baseUrl: `http://127.0.0.1:${model.port}/v1`, profile: "ollama" } },
   }),
@@ -115,15 +88,11 @@ writeFileSync(
 
 const env: Record<string, string> = {};
 for (const [k, v] of Object.entries(process.env)) {
-  // A developer's shell must not steer the smoke (LLM_PROVIDER, AGENTIC_MODEL_*, AGENTIC_PROVIDER_*).
   if (v !== undefined && !/^(LLM_PROVIDER|AGENTIC_|EMBEDDING_PROVIDER|MEMORY_PROVIDER)/.test(k)) env[k] = v;
 }
 env["AGENTIC_DATA_DIR"] = dataDir;
 env["AGENTIC_DAEMON_PORT"] = String(port);
-// The fake model server is not Ollama (it reports no capabilities), so it would run without
-// tools; opt in so the memory and connector tool paths run too.
 env["AGENTIC_MODEL_TOOLS"] = "1";
-// Echo connector stderr into the log, so the fixture's DELETE_FILE_RAN marker proves the tool ran.
 env["AGENTIC_CONNECTOR_DEBUG"] = "1";
 if (daemonBin) {
   const wasm = join(dirname(daemonBin), "ort-wasm");
@@ -133,7 +102,6 @@ const cmd = daemonBin ? [daemonBin] : [process.execPath, join(REPO, "apps/daemon
 const logPath = join(dataDir, "daemon-smoke.log");
 const seededToken = seedToken(dataDir);
 const logFd = openSync(logPath, "a+", 0o600);
-/** The daemon log so far, read through the fd the daemon writes to. */
 function daemonLog(): string {
   const size = fstatSync(logFd).size;
   const buf = Buffer.alloc(size);
@@ -152,7 +120,6 @@ async function waitFor<T>(fn: () => Promise<T | undefined>, ms: number): Promise
       const v = await fn();
       if (v !== undefined) return v;
     } catch {
-      /* not yet */
     }
     await Bun.sleep(150);
   }
@@ -206,7 +173,6 @@ async function main(): Promise<void> {
   if (!up) return;
   token = seededToken;
 
-  // Auth gates
   check("HTTP without token is 401", (await api("/settings", { auth: false })).status === 401);
   check("foreign Origin is 403", (await fetch(`${base}/settings`, { headers: { Origin: "https://evil.example", authorization: `Bearer ${token}` } })).status === 403);
   const badWs = await new Promise<boolean>((r) => {
@@ -217,7 +183,6 @@ async function main(): Promise<void> {
   });
   check("WS with a wrong token is refused", badWs);
 
-  // Settings
   const s = await api("/settings");
   const sv = (await s.json()) as { settings?: { agent?: string }; status?: { runningAgent?: string; loadError?: string | null; running?: Record<string, { ref: string | null; error: string | null }> } };
   check("GET /settings", s.status === 200 && sv.settings?.agent === "llm", `agent=${sv.settings?.agent} loadError=${sv.status?.loadError ?? "none"}`);
@@ -229,7 +194,6 @@ async function main(): Promise<void> {
   const vm = await api("/settings/voice-models");
   check("GET /settings/voice-models", vm.status === 200);
 
-  // A text turn through the real model path
   try {
     const f = await turn("hello SMOKE_PING");
     check("text turn: ack → reply → end", f[0]?.type === "session_ack" && spoken(f).includes("SMOKE_PONG") && f.at(-1)?.reason !== "error", f.map((x) => x.payload?.tool ?? x.type).join(","));
@@ -237,7 +201,6 @@ async function main(): Promise<void> {
     check("text turn: ack → reply → end", false, String(e));
   }
 
-  // Memory: remember in one thread, recall in a fresh one
   try {
     const f = await turn("SMOKE_REMEMBER please remember my favourite colour is teal");
     check("memory: remember tool runs", spoken(f).includes("SMOKE_TOOL_DONE"), spoken(f).slice(0, 160));
@@ -249,7 +212,6 @@ async function main(): Promise<void> {
     check("memory round-trip", false, String(e));
   }
 
-  // Connectors: catalog, a real stdio MCP server, the approval card
   const cat = await api("/connectors");
   check("GET /connectors", cat.status === 200);
   const catalog = await api("/connectors/catalog");
@@ -292,14 +254,12 @@ async function main(): Promise<void> {
   if (ollamaModel) await realOllamaTurn(ollamaModel);
 }
 
-/** One turn on the user's real Ollama, through a second daemon whose settings point at it. */
 async function realOllamaTurn(modelName: string): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "agentic-smoke-ollama-"));
   const p2 = port + 1;
   const token2 = seedToken(dir);
   const ref = `openai-compat:${modelName}@ollama`;
   writeFileSync(join(dir, "settings.json"), JSON.stringify({ version: 1, agent: "llm", models: { brain: ref, fast: ref, memory: ref } }));
-  // No tools switch, as in the app: the daemon asks Ollama whether the model can call tools.
   const proc = Bun.spawn(cmd, { env: { ...env, AGENTIC_DATA_DIR: dir, AGENTIC_DAEMON_PORT: String(p2), AGENTIC_MODEL_TOOLS: "" }, stdout: "ignore", stderr: "ignore" });
   try {
     const up = await waitFor(async () => ((await fetch(`http://127.0.0.1:${p2}/settings`, { headers: { Origin: ORIGIN } })).status === 401 ? true : undefined), 30000);
@@ -344,7 +304,6 @@ try {
     try {
       console.log(daemonLog().split("\n").slice(-40).join("\n"));
     } catch {
-      /* no log */
     }
   }
   closeSync(logFd);

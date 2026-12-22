@@ -1,7 +1,6 @@
 import { test, expect } from "bun:test";
 import { createHeldClose } from "./held-close.js";
 
-/** A manual clock: timers fire only when the test advances it. */
 function fakeTimers() {
   let now = 0;
   let next = 1;
@@ -68,12 +67,12 @@ test("a question closed without the user (dropped, or closed by the daemon's ans
   s.schedule();
   s.t.advance(3000);
   expect(s.hides()).toBe(0);
-  s.ask(false); // e.g. Memory dropped its questions, or the daemon answered the confirm
+  s.ask(false);
   s.t.advance(200);
   expect(s.hides()).toBe(1);
   expect(s.close.holding()).toBe(false);
   s.t.advance(10_000);
-  expect(s.hides()).toBe(1); // no double hide
+  expect(s.hides()).toBe(1);
   expect(s.t.pending()).toBe(0);
 });
 
@@ -82,7 +81,6 @@ test("the user answering the question is activity: the close is cancelled and th
   s.ask(true);
   s.schedule();
   s.t.advance(2000);
-  // Confirm / Cancel / Esc: the click or key reaches main.ts's pointerdown / hostKey first.
   s.close.cancelPending();
   s.ask(false);
   s.t.advance(10_000);
@@ -97,7 +95,7 @@ test("the palette hidden by other means leaves nothing pending from a held close
   s.t.advance(2000);
   s.close.paletteHidden();
   expect(s.t.pending()).toBe(0);
-  s.ask(false); // hiding drops Memory's questions
+  s.ask(false);
   s.t.advance(10_000);
   expect(s.hides()).toBe(0);
 });

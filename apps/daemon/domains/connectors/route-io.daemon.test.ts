@@ -1,13 +1,3 @@
-/**
- * Producer → consumer for the connectors routes: the REAL daemon, ConnectorStore and
- * ConnectorManager with a REAL stdio MCP server (fixtures/stdio-fixture-server.ts) answer the
- * connectors routes the overlay calls, and each success reply passes the client's check declared
- * in @agentic/contracts ROUTE_IO. Secrets are in memory; catalog entries are added but not
- * connected (no network); links are recorded, not opened.
- *
- * Not here: `connectors.oauth-start` (a success needs a full OAuth authorization server; the
- * existing oauth.e2e.daemon.test.ts drives it, without the ROUTE_IO check).
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,7 +9,6 @@ import { ConnectorManager } from "./manager.js";
 import { createMemoryConnectorSecrets } from "./secrets.js";
 import { ConnectorStore } from "./store.js";
 
-/** Connects only the fixture: a catalog entry added here must not reach the network. */
 class FixtureOnlyManager extends ConnectorManager {
   override kick(id: string): void {
     if (id === "fixture") super.kick(id);
@@ -41,7 +30,6 @@ beforeAll(async () => {
   writeFileSync(claudeDesktopConfigPath, JSON.stringify({ mcpServers: { imported: { command: process.execPath, args: [FIXTURE_SERVER_PATH] } } }));
   const store = new ConnectorStore({ dataDir, secrets: createMemoryConnectorSecrets(), claudeDesktopConfigPath });
   let port = 0;
-  // Generous tools deadline: a cold stdio spawn on a loaded CI box must not drop the fixture's tools.
   const manager = new FixtureOnlyManager({ store, port: () => port, toolsDeadlineMs: 10_000 });
   const { startDaemon } = await import("../../src/index.js");
   server = startDaemon(0, undefined, undefined, null, { connectors: { store, manager }, openLink: (u) => opened.push(u) });
@@ -81,7 +69,6 @@ async function until<T>(fn: () => Promise<T | undefined>): Promise<T> {
 
 test("every connectors route the overlay calls (but oauth-start) answers what ROUTE_IO declares", async () => {
   await call("connectors.add", "POST", "/connectors", { name: "Fixture", transport: { type: "stdio", command: process.execPath, args: [FIXTURE_SERVER_PATH] } });
-  // The list while connecting, then once the fixture's tools are in.
   await call("connectors.list", "GET", "/connectors");
   await until(async () => {
     const { connectors } = (await call("connectors.list", "GET", "/connectors")) as { connectors: ConnectorView[] };

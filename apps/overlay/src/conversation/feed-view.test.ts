@@ -1,8 +1,3 @@
-/**
- * The feed view: rows with time and date, scroll to the top loads the older page once and keeps
- * the reader's place, the start of the conversation is marked. happy-dom has no layout, so the
- * scroller's heights are given: each row is 20 px, the view 100 px.
- */
 import { afterEach, expect, test } from "bun:test";
 import { createConversationFeed, MAX_FEED_MESSAGES } from "./feed.js";
 import { attachFeedView, formatWhen, type FeedView } from "./feed-view.js";
@@ -46,7 +41,6 @@ test("each message shows its text, and its time; the date too when it is not tod
   expect(times[0]).toContain("17 Dec");
   expect(times[1]).not.toContain("Dec");
   expect(times[1]).toMatch(/\d:\d\d/);
-  // A forgotten message is a quiet placeholder, never the raw marker.
   expect(rows[2]!.querySelector(".feed-forgotten")?.textContent).toBe("Forgotten message");
   expect(scroller!.textContent).not.toContain("[forgotten]");
 });
@@ -62,23 +56,21 @@ test("opens at the latest; scrolling to the top loads the older page once and ke
   const el = laidOut();
   view = attachFeedView({ scroller: el, feed, now: () => NOW });
   await view.refresh();
-  expect(el.scrollTop).toBe(el.scrollHeight - 100); // the latest in view
+  expect(el.scrollTop).toBe(el.scrollHeight - 100);
   const firstKey = el.querySelector<HTMLElement>(".feed-row")!.dataset.key;
   conv.hold();
   el.scrollTop = 0;
   el.dispatchEvent(new window.Event("scroll") as unknown as Event);
-  el.dispatchEvent(new window.Event("scroll") as unknown as Event); // still at the top while it loads
+  el.dispatchEvent(new window.Event("scroll") as unknown as Event);
   expect(el.querySelector(".feed-older")?.textContent).toBe("Loading earlier messages…");
   conv.release();
   await settle();
   expect(conv.asked).toEqual([undefined, "c40"]);
   expect(el.querySelectorAll(".feed-row")).toHaveLength(60);
-  // The message that was at the top is where it was on screen (y 0), with 30 rows added above it.
   const row = el.querySelector<HTMLElement>(`[data-key="${firstKey}"]`)!;
   const index = [...el.children].indexOf(row);
   expect(index).toBe(30);
   expect(index * 20 - el.scrollTop).toBe(0);
-  // To the end: the start is marked and nothing more is asked.
   el.scrollTop = 0;
   el.dispatchEvent(new window.Event("scroll") as unknown as Event);
   await settle();
@@ -98,8 +90,8 @@ test("refresh with nothing new does not redraw; something new while reading olde
   await view.refresh();
   const first = el.firstElementChild;
   expect(await view.refresh()).toEqual({ kind: "ok", changed: false });
-  expect(el.firstElementChild).toBe(first); // same nodes: nothing was redrawn
-  el.scrollTop = 100; // the user scrolled up to read
+  expect(el.firstElementChild).toBe(first);
+  el.scrollTop = 100;
   conv.all.push({ id: "n", role: "assistant", content: "new", created_at: NOW + 1 });
   await view.refresh();
   expect(el.scrollTop).toBe(100);
@@ -112,7 +104,6 @@ test("too few messages to scroll: older pages load on their own", async () => {
   view = attachFeedView({ scroller: laidOut(), feed, now: () => NOW });
   await view.refresh();
   await settle();
-  // 100 px of view, 20 px rows: it loads until the view can scroll.
   expect(scroller!.querySelectorAll(".feed-row").length).toBeGreaterThanOrEqual(6);
 });
 
@@ -139,14 +130,14 @@ test("the row cap never drops rows above a reader who scrolled up; at the bottom
   scrollTo(el, 0);
   await settle();
   expect(el.querySelectorAll(".feed-row")).toHaveLength(60);
-  scrollTo(el, 100); // reading the older page
+  scrollTo(el, 100);
   const reading = el.querySelector<HTMLElement>(".feed-row")!.dataset.key;
   conv.all.push({ id: "n1", role: "user", content: "new", created_at: NOW + 1 });
-  await view.refresh(); // e.g. the window was focused again
+  await view.refresh();
   expect(el.querySelectorAll(".feed-row")).toHaveLength(61);
   expect(el.querySelector<HTMLElement>(".feed-row")!.dataset.key).toBe(reading);
   expect(el.scrollTop).toBe(100);
-  el.scrollTop = el.scrollHeight; // back at the latest
+  el.scrollTop = el.scrollHeight;
   await view.refresh();
   expect(el.querySelectorAll(".feed-row").length).toBeLessThanOrEqual(40);
   expect(el.lastElementChild?.querySelector(".turn")?.textContent).toBe("new");
@@ -163,15 +154,13 @@ test("an older page that fails: one quiet Retry row, no automatic retries; Retry
   await settle();
   expect(el.querySelector(".feed-retry")?.textContent).toBe("Couldn't load earlier messages. Retry");
   expect(el.querySelectorAll(".feed-retry")).toHaveLength(1);
-  scrollTo(el, 0); // still at the top (a redraw's scroll event): not a new try
+  scrollTo(el, 0);
   await settle();
   expect(conv.asked).toEqual([undefined, "c40"]);
-  // The button tries again (still down: the row stays).
   el.querySelector<HTMLButtonElement>(".feed-retry-btn")!.click();
   await settle();
   expect(conv.asked).toEqual([undefined, "c40", "c40"]);
   expect(el.querySelector(".feed-retry")).not.toBeNull();
-  // Back up: leaving the top and coming back tries again, and this time it loads.
   conv.down = false;
   scrollTo(el, 200);
   scrollTo(el, 0);
@@ -183,7 +172,6 @@ test("an older page that fails: one quiet Retry row, no automatic retries; Retry
 
 test("too few messages to scroll and the older load fails: it stops (no loop) and offers Retry", async () => {
   const conv = fakeConversation(history(8, NOW), 2);
-  // Each answer arrives on a later task, as a real fetch does (a loop then shows as more asks).
   const nextTask = async (): Promise<void> => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0)); };
   const feed = createConversationFeed({ loadPage: (b) => new Promise((r) => setTimeout(() => void conv.loadPage(b).then(r), 0)) });
   await feed.loadLatest();
@@ -196,7 +184,6 @@ test("too few messages to scroll and the older load fails: it stops (no loop) an
   conv.down = false;
   scroller!.querySelector<HTMLButtonElement>(".feed-retry-btn")!.click();
   await nextTask();
-  // Retry works, and filling the view goes on by itself again.
   expect(scroller!.querySelectorAll(".feed-row").length).toBeGreaterThanOrEqual(6);
 });
 
@@ -229,12 +216,12 @@ test("rowActions: a row's control sits beside its time; a redraw (older page abo
   const first = el.querySelector<HTMLElement>('[data-key="m40"] .feed-meta .act')!;
   expect(first.previousElementSibling?.className).toBe("feed-time");
   first.focus();
-  el.scrollTop = 0; // a keyboard user tabbed to the top row: the older page loads
+  el.scrollTop = 0;
   el.dispatchEvent(new window.Event("scroll") as unknown as Event);
   await settle();
   expect(el.querySelectorAll(".feed-row")).toHaveLength(60);
-  expect(document.activeElement).not.toBe(first); // the row was redrawn...
-  expect(document.activeElement).toBe(el.querySelector('[data-key="m40"] .act')); // ...and its copy has the focus
+  expect(document.activeElement).not.toBe(first);
+  expect(document.activeElement).toBe(el.querySelector('[data-key="m40"] .act'));
 });
 
 test("a run of consecutive forgotten messages is ONE quiet row with the first one's time; a single one keeps its own row", async () => {
@@ -254,7 +241,7 @@ test("a run of consecutive forgotten messages is ONE quiet row with the first on
   expect(rows.map((r) => r.querySelector(".turn, .feed-forgotten")?.textContent)).toEqual(["kept", "3 forgotten messages", "also kept", "Forgotten message"]);
   expect(rows[1]!.className).toBe("feed-row feed-forgotten-run");
   expect(rows[1]!.dataset.keys).toBe("b c d");
-  expect(rows[1]!.querySelector(".feed-time")!.textContent).toBe(formatWhen(day + 60_000, NOW, "en-GB")); // with the date: not today
+  expect(rows[1]!.querySelector(".feed-time")!.textContent).toBe(formatWhen(day + 60_000, NOW, "en-GB"));
   expect(rows[3]!.className).toBe("feed-row feed-engine");
 });
 
@@ -268,8 +255,7 @@ test("a message forgotten elsewhere: the next sync shows it on the newest page; 
   el.dispatchEvent(new window.Event("scroll") as unknown as Event);
   await settle();
   const text = (key: string): string | null | undefined => el.querySelector(`[data-key="${key}"]`)?.querySelector(".turn, .feed-forgotten")?.textContent;
-  expect(text("m20")).toBe("message 20"); // on the older page
-  // Another window (Memory) forgot one message on each page.
+  expect(text("m20")).toBe("message 20");
   conv.all[20] = { ...conv.all[20]!, content: "[forgotten]" };
   conv.all[65] = { ...conv.all[65]!, content: "[forgotten]" };
   await view.refresh();
@@ -285,7 +271,7 @@ test("a long forgotten stretch (one row, nothing to scroll) loads older pages on
   const el = laidOut();
   view = attachFeedView({ scroller: el, feed, now: () => NOW });
   await view.refresh();
-  for (let i = 0; i < 20; i++) await settle(); // every automatic load chained on the last one
+  for (let i = 0; i < 20; i++) await settle();
   expect(el.querySelectorAll(".feed-row")).toHaveLength(1);
   expect(feed.messages()).toHaveLength(MAX_FEED_MESSAGES);
   expect(feed.hasOlder()).toBe(true);
@@ -293,7 +279,7 @@ test("a long forgotten stretch (one row, nothing to scroll) loads older pages on
   await view.refresh();
   for (let i = 0; i < 20; i++) await settle();
   expect(feed.messages()).toHaveLength(MAX_FEED_MESSAGES);
-  expect(conv.asked.length).toBe(asked + 1); // only the newest page
+  expect(conv.asked.length).toBe(asked + 1);
 });
 
 test("at the cap with a count that is not a multiple of the page: a refresh with nothing new asks for no older page", async () => {
@@ -303,14 +289,14 @@ test("at the cap with a count that is not a multiple of the page: a refresh with
   view = attachFeedView({ scroller: el, feed, now: () => NOW });
   await view.refresh();
   for (let i = 0; i < 20; i++) await settle();
-  conv.all.push(...history(2, NOW, "new")); // one new turn: 302 loaded before the trim
+  conv.all.push(...history(2, NOW, "new"));
   await view.refresh();
   for (let i = 0; i < 20; i++) await settle();
   for (let n = 0; n < 3; n++) {
     const asked = conv.asked.length;
     await view.refresh();
     for (let i = 0; i < 20; i++) await settle();
-    expect(conv.asked.slice(asked)).toEqual([undefined]); // only the newest page, every time
+    expect(conv.asked.slice(asked)).toEqual([undefined]);
     expect(feed.messages().length).toBeLessThanOrEqual(MAX_FEED_MESSAGES);
   }
   expect(el.textContent).toContain("new 1");

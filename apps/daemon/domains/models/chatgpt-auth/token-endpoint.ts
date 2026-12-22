@@ -1,15 +1,9 @@
-/**
- * OpenAI's OAuth token endpoint for ChatGPT plan usage (sign-in docs, checked 2026-12-09):
- * a form POST, public client (no secret), the issued client id, `resource` on every grant.
- * Response bodies are parsed with a schema; nothing from them is logged or shown verbatim.
- */
 import { z } from "zod";
 
 export const AUTH_ISSUER = "https://auth.openai.com";
 export const TOKEN_URL = `${AUTH_ISSUER}/api/accounts/oauth/token`;
 export const AUTHORIZE_URL = `${AUTH_ISSUER}/api/accounts/authorize`;
 export const PLAN_RESOURCE = "https://api.openai.com/v1";
-/** Well below the lock's 30 s stale window, so a slow refresh is never taken over mid-flight. */
 export const TOKEN_REQUEST_TIMEOUT_MS = 10_000;
 
 export const TokenResponseSchema = z.object({
@@ -22,7 +16,6 @@ export const TokenResponseSchema = z.object({
 });
 export type TokenResponse = z.infer<typeof TokenResponseSchema>;
 
-/** Refresh-token errors after which only a new sign-in helps (errors-and-recovery). */
 const UNUSABLE_REFRESH = new Set([
   "invalid_grant",
   "invalid_refresh_token",
@@ -34,7 +27,6 @@ const UNUSABLE_REFRESH = new Set([
 
 export type TokenResult =
   | { ok: true; tokens: TokenResponse }
-  /** `signInAgain`: the grant is dead (or the client id is wrong); retrying cannot help. */
   | { ok: false; signInAgain: boolean; detail: string };
 
 function errorCodeOf(body: unknown): string | undefined {

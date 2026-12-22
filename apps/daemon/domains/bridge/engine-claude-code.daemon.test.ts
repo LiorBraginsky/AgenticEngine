@@ -1,11 +1,3 @@
-/**
- * Claude Code as a tool of Engine's brain, end to end (spec engine-claude-code-tool, gate 2):
- * a REAL daemon whose brain runs on a scripted model, a typed turn on the session socket, a real
- * `/voice` socket in normal (Engine) mode with the Python worker in --fake mode, and the fake
- * `claude` binary. The brain hands the task over; Claude Code's permission question is asked
- * aloud and answered by voice without reaching the brain; the report is said in Engine's words.
- * Every wait is event-driven with a deadline; no fixed sleeps.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,10 +16,8 @@ const SUMMARY = "Claude Code could not push, because you did not say yes.";
 
 const requests: ModelRequest[] = [];
 const rounds: ModelEvent[][] = [
-  // The brain hands the task over...
   [{ type: "tool_call", call: { id: "t1", name: "claude_code", input: { task: "push my branch" } } }, DONE("tool_use")],
   [{ type: "text", delta: "I handed it to Claude Code." }, DONE("end")],
-  // ...and later turns Claude Code's report into Engine's words.
   [{ type: "text", delta: SUMMARY }, DONE("end")],
 ];
 const brainModel: ModelClient = {
@@ -57,7 +47,7 @@ beforeAll(async () => {
   process.env.AGENTIC_VOICE_IDLE_MS = "0";
   process.env.AGENTIC_CLAUDE_BIN = fakeClaudeBinary(dataDir);
   const { startDaemon } = await import("../../src/index.js");
-  server = startDaemon(0, undefined, undefined, null, { brainModel, externalAgents: true }); // off by default
+  server = startDaemon(0, undefined, undefined, null, { brainModel, externalAgents: true });
   PORT = server.port!;
   token = new TokenStore(dataDir).token();
 });
@@ -120,26 +110,22 @@ test("Engine's brain hands a task to Claude Code; its question is answered by vo
   voice.ws.send(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
   await find("voice_state", (m) => m.state === "listening");
 
-  // A typed turn: the brain calls claude_code and answers at once.
   const session = await open("/");
   session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "ask Claude to push my branch", client_session_id: "c1" }));
   await until(() => (session.frames.some((f) => f.includes("I handed it to Claude Code.")) ? true : undefined), "brain reply");
   expect(requests[0]!.tools?.map((t) => t.name)).toContain("claude_code");
 
-  // Claude Code (fake) needs permission for `git push`: Engine asks aloud, in Engine mode.
   await saidText((t) => t === "Claude Code wants to run the command git space push.");
   await heard((t) => t === "Say yes or no.");
-  speak(); // "fake transcript…": not a clear yes
+  speak();
   await heard((t) => t.startsWith("Sorry, please say yes or no"));
-  speak(); // still unclear: denied
+  speak();
 
-  // The report is said in Engine's words (the summary call), not Claude Code's raw text.
   await saidText((t) => t === SUMMARY);
   const summaryReq = requests[2]!;
   expect(summaryReq.system).toContain("in English");
   const input = summaryReq.messages[0]!;
   expect(input.role === "user" ? input.content : "").toContain("Not pushed.");
-  // The spoken answers never reached the brain as turns.
   expect(messages().some((m) => m.type === "user_turn")).toBe(false);
   expect(requests).toHaveLength(3);
 

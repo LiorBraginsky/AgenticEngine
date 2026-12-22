@@ -1,9 +1,3 @@
-/**
- * Memory HTTP CORS seam — chunk-01 (memory-transparency-ui).
- * Real store/hatch/tokenStore (no mocks); handleMemoryHttp called directly with a
- * constructed Request so the Origin header is deterministic. ADR-0013 rider: CORS
- * reflects ONLY the overlay origin (origin.ts allowlist), never `*`; token gate unchanged.
- */
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";

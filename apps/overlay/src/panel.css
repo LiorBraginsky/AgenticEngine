@@ -6,7 +6,6 @@
 @import "./memory/memory-view.css";
 @import "./palette/memory-view.css";
 
-/* Transparent body: the window's vibrancy and rounded palette show through. */
 html,
 body {
   margin: 0;
@@ -21,8 +20,6 @@ body {
 
 #palette-host { height: 100%; }
 
-/* voice: mic toggle in the palette search bar + a short state word in its footer
-   (src/voice/mount.ts). The widget's presence owns the listening/speaking look. */
 #voice-toggle {
   flex: none;
   display: inline-flex;
@@ -38,8 +35,6 @@ body {
   cursor: pointer;
 }
 #voice-toggle:hover { background: var(--ds-sel); }
-/* Voice is off in the Engine (data-voice, src/voice/mount.ts): a muted burgundy, derived from the
-   error token so it follows the theme, with a faint tint; a press in progress looks as usual. */
 #voice-toggle[data-voice="off"]:not([aria-pressed="true"]) {
   color: color-mix(in srgb, var(--ds-bad) 80%, black);
   background: color-mix(in srgb, var(--ds-bad) 12%, transparent);
@@ -49,10 +44,6 @@ body {
 #voice-state { opacity: 0.7; }
 #voice-state[data-state="error"] { color: var(--ds-bad); opacity: 1; }
 
-/* voice: the quick-voice pill (src/voice/pill-view.ts; redesign v1, PRS-NEW variant B). The
-   second hotkey turns this window into a 380×106 pill: orb + sound wave or thinking dots + end
-   button on top, two lines of captions under them (newest full colour, older faded out the top).
-   Light and dark from the --ds-* tokens; the window's own vibrancy shows through the glass. */
 :root[data-layout="pill"] #palette-host { display: none; }
 #voice-pill {
   display: flex;
@@ -75,7 +66,6 @@ body {
 #voice-pill .vp-presence .presence-label { display: none; }
 #voice-pill:has(.presence[data-mode="voice-only"]) .vp-presence { display: none; }
 
-/* Sound wave: listening, hearing, speaking. Bar heights come from pill-view.ts (live level). */
 #voice-pill .vp-wave { display: none; gap: 2px; align-items: center; height: 16px; flex: none; }
 #voice-pill .vp-wave > span {
   width: 2px;
@@ -86,7 +76,6 @@ body {
 }
 #voice-pill:is([data-state="listening"], [data-state="hearing"], [data-state="speaking"]) .vp-wave { display: flex; }
 
-/* Thinking (and loading): three dots in a slow wave. */
 #voice-pill .vp-dots { display: none; gap: 4px; align-items: center; flex: none; }
 #voice-pill .vp-dots > span {
   width: 5px;
@@ -122,7 +111,6 @@ body {
 #voice-pill .vp-stop:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 1px; }
 #voice-pill .vp-x { width: 11px; height: 11px; }
 
-/* Captions: two 20 px lines, bottom-aligned; older text scrolls up under a fade. */
 #voice-pill .vp-text {
   display: flex;
   flex-direction: column;
@@ -135,7 +123,6 @@ body {
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
   mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
 }
-/* Compact style (Appearance): one line of text, the newest; same orb row. */
 #voice-pill[data-style="compact"] .vp-text { height: 20px; -webkit-mask-image: none; mask-image: none; }
 #voice-pill .vp-line,
 #voice-pill .vp-status { display: block; flex: none; overflow-wrap: anywhere; transition: color var(--ds-med) var(--ds-ease); }
@@ -152,10 +139,6 @@ body {
   #voice-pill .vp-line { transition: none; }
 }
 
-/* voice: the companion (src/voice/companion-view.ts). With an orb as the look, the Talk shortcut
-   turns this window into a bare 240 px wide one: a 140 px orb and, under it, a bubble with the
-   words of whoever is talking. Tucked, it sits half behind the screen edge, dimmed. The window has
-   no glass of its own then (set_window_bare in lib.rs): only the orb and the bubble are painted. */
 :root[data-layout="companion"] #palette-host { display: none; }
 #companion {
   position: relative;
@@ -197,7 +180,6 @@ body {
   line-height: 20px;
   text-align: center;
 }
-/* A long phrase keeps its newest words in view: the text is bottom-aligned and cut at the top. */
 #companion .cp-clip {
   max-height: 60px;
   overflow: hidden;

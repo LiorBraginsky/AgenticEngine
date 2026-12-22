@@ -1,7 +1,3 @@
-/**
- * The large presence is drawn by the avatar (presence/avatar); the small one keeps the shader
- * orb. A fake avatar stands in for the GPU: happy-dom has none.
- */
 import { afterEach, expect, test } from "bun:test";
 import { mountPresence, type PresenceHandle } from "./render.js";
 import type { AvatarHandle, AvatarOptions, MountAvatar } from "./avatar/index.js";

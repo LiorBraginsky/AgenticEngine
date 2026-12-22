@@ -1,6 +1,3 @@
-/**
- * bridge-routing — the host-side handling of app requests, without an iframe.
- */
 import { test, expect } from "bun:test";
 import {
   routeAppToolCall, routeOpenLink, refuseAppRequest, parseCallToolResult, AppRequestRefusedError,

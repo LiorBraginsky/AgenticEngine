@@ -1,4 +1,3 @@
-/** The daemon client's transport rules, each pinned against a recording fake fetch and fake timers. */
 import { describe, expect, test } from "bun:test";
 import { DAEMON_HTTP_BASE, ROUTE_IO } from "@agentic/contracts";
 import { createDaemonClient, parseReply, type DaemonClientDeps, type Timers } from "./index.js";
@@ -21,7 +20,6 @@ function recorder(reply: (call: Call) => Promise<Response> = () => Promise.resol
   return { calls, fetchFn };
 }
 
-/** Timers that never fire on their own: `fire()` runs the pending ones, `cleared` says what was cleared. */
 function fakeTimers() {
   let next = 0;
   const pending = new Map<number, { fn: () => void; ms: number }>();
@@ -57,7 +55,6 @@ function client(over: Partial<DaemonClientDeps> & Pick<DaemonClientDeps, "fetchF
   return createDaemonClient({ token: TOKEN, baseUrl: BASE, timers: fakeTimers().timers, ...over });
 }
 
-/** A fetch that answers only when the request is aborted: it then rejects, like the real one. */
 function hangingFetch(): (url: string, init?: RequestInit) => Promise<Response> {
   return (_url, init) =>
     new Promise((_resolve, reject) => {
@@ -66,7 +63,6 @@ function hangingFetch(): (url: string, init?: RequestInit) => Promise<Response> 
     });
 }
 
-/** A 200 whose body never ends until the request's signal aborts (then the read rejects, like the real fetch). */
 function hangingBody(signal: AbortSignal | null | undefined): Response {
   const body = new ReadableStream<Uint8Array>({
     start(c) {
@@ -191,9 +187,7 @@ describe("rule 4: only declared extra headers", () => {
     for (const name of ["Authorization", "authorization", "Origin", "x-other"]) {
       await expect(c.send("settings.view", undefined, { headers: { [name]: "x" } as never })).rejects.toThrow(`header "${name}"`);
     }
-    // A route's own header is not allowed on another route.
     await expect(c.send("settings.view", undefined, { headers: { "if-match": "x" } as never })).rejects.toThrow('header "if-match"');
-    // The same name twice in two casings.
     await expect(c.send("settings.view", undefined, { headers: { accept: "a", Accept: "b" } })).rejects.toThrow("given twice");
     expect(r.calls).toHaveLength(0);
   });
@@ -210,7 +204,6 @@ describe("rule 5: timeout", () => {
     await c.send("rituals.view");
     await c.send("settings.view", undefined, { timeoutMs: null });
     expect(t.set as (number | null)[]).toEqual([ROUTE_IO["settings.view"].timeoutMs, ROUTE_IO["connectors.apps-call"].timeoutMs, 2500]);
-    // No timer, no caller signal: no signal at all (the rituals client sends none today).
     expect(r.calls[3]?.init && "signal" in r.calls[3].init).toBe(false);
     expect(r.calls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
     expect(t.pending()).toBe(0);
@@ -239,7 +232,6 @@ describe("rule 5: timeout", () => {
     const t = fakeTimers();
     const r = recorder((call) => Promise.resolve(hangingBody(call.init?.signal)));
     const p = client({ fetchFn: r.fetchFn, timers: t.timers }).send("connectors.list", undefined, { read: (res) => res.json() });
-    // Wait for the read to start (the fetch has been called), then let the timer fire.
     while (r.calls.length === 0) await Promise.resolve();
     expect(t.pending()).toBe(1);
     t.fire();

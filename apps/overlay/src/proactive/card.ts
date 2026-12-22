@@ -1,25 +1,15 @@
-/**
- * The speak-first card (ADR-0022 §4, spec proactivity-speak-first D5): what Engine has for you,
- * with Why? / Mute today / Never for this, an optional "Say it" and the trigger's action button.
- * DOM only, createElement + textContent (the text comes from a model): never innerHTML.
- */
 import { button, el } from "../ui/ds.js";
 import { closeButton } from "../widgets/card-chrome.js";
 import type { CardEvent, CardEventResult, OutboxItem, ProactiveAction } from "./api.js";
 
 export interface CardHandlers {
-  /** Send a card event; resolves with what the daemon said. */
   event(ev: CardEvent): Promise<CardEventResult>;
-  /** Run the trigger's action; false when it could not start. */
   action(a: ProactiveAction): Promise<boolean>;
-  /** The card is done (× or after Mute / Never / an action): hide it. */
   close(): void;
-  /** The card's height changed. */
   onLayoutChange?(): void;
 }
 
 const KIND_LABEL: Record<OutboxItem["trigger"]["kind"], string> = { ritual: "Ritual", reminder: "Reminder", handoff: "Ready for you" };
-
 
 export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: CardHandlers): void {
   host.replaceChildren();
@@ -69,7 +59,6 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
         act.disabled = true;
         void h.action(a).then((ok) => {
           if (ok) {
-            // Only a started action marks the card handled on the daemon.
             void h.event("opened");
             h.close();
           }
@@ -94,7 +83,6 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
     b.dataset["proactive"] = key;
     return b;
   };
-  /** Mute today / Never for this: close once the daemon saved it, else say where to do it. */
   const closeOr = (ev: CardEvent, failure: string) => () =>
     void h.event(ev).then((r) => (r === "ok" ? h.close() : say(failure)));
   links.append(

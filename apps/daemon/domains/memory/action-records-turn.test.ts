@@ -1,8 +1,3 @@
-/**
- * Action records at the end of a turn and at forget: a failed records write never costs the turn's
- * messages, a replace unlinks only that fact's remembered records, and forgetting a turn's user
- * message deletes the records of every reply of that turn. Real store in a temporary folder.
- */
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -43,7 +38,7 @@ test("records table gone: both messages are stored once, the turn ends and unbin
   try {
     lifecycle.endTurn(thread, "s1", [{ role: "user", content: "SECRET-USER-WORDS" }, { role: "assistant", content: "SECRET-REPLY-WORDS", actions: [used("Tracker")] }]);
     expect(rows(store).map((r) => [r.role, r.content])).toEqual([["user", "SECRET-USER-WORDS"], ["assistant", "SECRET-REPLY-WORDS"]]);
-    expect(rows(store)[0]!.input).toBe("voice"); // the input mark is its own write and still lands
+    expect(rows(store)[0]!.input).toBe("voice");
     expect(lifecycle.threadForSession("s1")).toBeUndefined();
     const logged = errors.mock.calls.map((c) => c.join(" ")).join("\n");
     expect(logged).toContain("action records not written");
@@ -67,7 +62,6 @@ test("the input mark aborts: the reply is still stored with its records, nothing
   expect(rows(store).map((r) => [r.role, r.content, r.input])).toEqual([["user", "hi", null], ["assistant", "yo", null]]);
   expect(records(store).map((r) => r.place)).toEqual(["Tracker"]);
   expect(lifecycle.threadForSession("s1")).toBeUndefined();
-  // A second flush of the same session (a disconnect) has nothing bound and stores nothing more.
   lifecycle.endTurn(thread, "s1", []);
   expect(rows(store)).toHaveLength(2);
 });
@@ -127,7 +121,6 @@ test("forgetting the user message of a turn with two replies deletes the records
   expect(records(store).map((r) => r.place)).toEqual(["Two"]);
 });
 
-/** Three turns of one thread; the middle one has two user messages in a row before its reply. */
 function twoUsersInARow() {
   const { store, gate, lifecycle } = fresh();
   const thread = store.createThread();

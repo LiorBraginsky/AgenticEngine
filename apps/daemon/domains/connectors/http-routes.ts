@@ -1,14 +1,3 @@
-/**
- * /connectors HTTP surface (Phase 3a spec D6; shared contract with the overlay).
- *
- * The kernel router checks access before any handler here runs (route table in
- * @agentic/contracts): the Host guard (127.0.0.1:<port> | localhost:<port>); every route except
- * the OAuth callback requires the bearer token (same TokenStore as /memory), an allowlisted
- * Origin when one is sent, and gets the /memory CORS reflection. The callback is tokenless (a
- * browser redirect cannot carry one) and is instead bound to a pending one-time `state` (10 min
- * TTL, single use); it renders a constant page.
- * Every JSON body is zod-parsed; errors are `{ error, message? }`. No secret is ever returned.
- */
 import { z } from "zod";
 import { startProcess, type HttpSurfaceBinding } from "@agentic/kernel";
 import { boundAppToolResult } from "./connector-plane.js";
@@ -23,7 +12,6 @@ import { zod3Issues } from "./zod3-compat.js";
 
 export type OpenLinkFn = (url: string) => void;
 
-/** Opens an http(s) URL in the default browser: argument array, no shell. */
 export const openLinkMacOS: OpenLinkFn = (url) => {
   try {
     startProcess(["/usr/bin/open", url], { stdout: "ignore", stderr: "ignore" });
@@ -39,9 +27,7 @@ export interface ConnectorsHttpDeps {
 }
 
 const MAX_BODY_BYTES = 1024 * 1024;
-/** Worst case of POST /connectors/:id/check. The overlay's CHECK_TIMEOUT_MS must stay above it. */
 export const CHECK_DEADLINE_MS = 20_000;
-/** Catalog entries being added right now: a double click cannot add the same entry twice. */
 const catalogAddsInFlight = new Set<string>();
 
 const CALLBACK_OK_HTML =
@@ -80,12 +66,10 @@ async function readJson(req: Request): Promise<{ ok: true; value: unknown } | { 
   }
 }
 
-/** A zod 3 schema, or a zod 4 one wrapped in zod3Issues (the same messages either way). */
 interface BodySchema<T> {
   safeParse(input: unknown): { success: true; data: T } | { success: false; error: { issues: readonly { message: string }[] } };
 }
 
-/** Read a JSON body and zod-parse it; any failure is a ready-to-return 400/413 response. */
 async function parseBody<T>(
   req: Request,
   schema: BodySchema<T>,
@@ -110,20 +94,16 @@ function html(body: string, status: number): Response {
 
 const notFound = (): Response => err(404, "not_found");
 
-/** A connector id that is well formed and stored, else undefined. */
 const storedId = (deps: ConnectorsHttpDeps, id: string | undefined): string | undefined =>
   id !== undefined && CONNECTOR_ID_RE.test(id) && deps.store.get(id) ? id : undefined;
 
-/** The connectors routes, bound to the route table's ids. */
 export function connectorsRoutes(deps: ConnectorsHttpDeps): HttpSurfaceBinding<"connectors"> {
   const { store, manager } = deps;
   return {
     routes: {
-      // OAuth callback: tokenless, state-checked (D2). Constant pages only.
       "connectors.oauth-callback": async (_req, { url }) => {
         const state = url.searchParams.get("state");
         if (url.searchParams.has("error") && state && state.length <= 512) {
-          // The user declined (or the server refused) on the sign-in page: end that flow.
           manager.cancelOAuth(state);
           return html(CALLBACK_CANCELLED_HTML, 400);
         }
@@ -174,7 +154,6 @@ export function connectorsRoutes(deps: ConnectorsHttpDeps): HttpSurfaceBinding<"
         deps.openLink(u.href);
         return new Response(null, { status: 204 });
       },
-      // Curated catalog: list, and add an entry as a normal connector (store.add → Keychain).
       "connectors.catalog": () => {
         const records = store.list();
         return Response.json({ catalog: CATALOG.map((e) => catalogView(e, records.find((r) => r.name === e.name)?.id ?? null)) });
@@ -191,7 +170,6 @@ export function connectorsRoutes(deps: ConnectorsHttpDeps): HttpSurfaceBinding<"
         if (!built.ok) return err(400, "bad_request", built.message);
         catalogAddsInFlight.add(entry.id);
         try {
-          // An explicit click on one entry: it starts enabled (unlike a bulk import).
           const added = await store.add(built.body, "manual", true);
           if (!added.ok) return err(added.error === "bad_request" ? 400 : 500, added.error, added.message);
           manager.kick(added.record.id);
@@ -213,7 +191,6 @@ export function connectorsRoutes(deps: ConnectorsHttpDeps): HttpSurfaceBinding<"
       "connectors.check": async (_req, { params }) => {
         const id = storedId(deps, params.id);
         if (id === undefined) return notFound();
-        // Reply within CHECK_DEADLINE_MS; a slower connect keeps going and the view says "connecting".
         let timer: ReturnType<typeof setTimeout> | undefined;
         await Promise.race([manager.check(id), new Promise<void>((resolve) => { timer = setTimeout(resolve, CHECK_DEADLINE_MS); })]);
         clearTimeout(timer);
@@ -234,23 +211,16 @@ export function connectorsRoutes(deps: ConnectorsHttpDeps): HttpSurfaceBinding<"
       "connectors.remove": async (_req, { params }) => {
         const id = storedId(deps, params.id);
         if (id === undefined) return notFound();
-        // Record first, then the connection: a connect racing this DELETE sees the record gone and
-        // closes what it opened (manager.connect's superseded check), so no child is orphaned.
-        const removed = store.remove(id); // drops the record synchronously; Keychain cleanup follows
+        const removed = store.remove(id);
         await manager.disconnect(id);
         await removed;
         return new Response(null, { status: 204 });
       },
     },
-    // Any other path or method under /connectors.
     fallback: () => notFound(),
   };
 }
 
-/**
- * D4 call route: the tool must belong to that connector and its policy must be `auto` NOW.
- * Connector "engine" is the Engine's own approval card (ADR-0022 §5), handled by engineCall.
- */
 async function appsCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHttpDeps): Promise<Response> {
   if (body.connector_id === ENGINE_CONNECTOR_ID) return engineCall(body, deps);
   const r = await deps.manager.callChecked(body.connector_id, body.tool_name, body.arguments, {
@@ -271,22 +241,12 @@ function isToolError(result: unknown): boolean {
   return result !== null && typeof result === "object" && (result as { isError?: unknown }).isError === true;
 }
 
-/** Put the Engine's own note first in a bounded tool result, so the card shows it before any cut. */
 function withLeadingNote(result: unknown, note: string): unknown {
   const r = result !== null && typeof result === "object" ? (result as { content?: unknown }) : {};
   const content = Array.isArray(r.content) ? r.content : [];
   return { ...r, content: [{ type: "text", text: note }, ...content] };
 }
 
-/**
- * The approval card's buttons. `approve_always` behaves exactly like `approve` and, only when the
- * call ran without a tool error, also saves `auto` for that tool (spec approval-always-allow.md).
- * `approve` runs the ORIGINAL pending call (connector, tool and
- * arguments as the model asked, re-checked now: enabled, still its tool, policy ask or auto,
- * never off); `deny` drops it. Single use: the approval is taken before anything runs, so a
- * double click cannot run it twice. Unknown or expired id → 404. The connector was removed and
- * added again since the ask (another record instance) → 409 expired, nothing runs.
- */
 async function engineCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHttpDeps): Promise<Response> {
   const gate = deps.manager.approvals;
   const always = body.tool_name === APPROVE_ALWAYS_TOOL;
@@ -302,8 +262,6 @@ async function engineCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHt
   console.log(`[connectors] approval granted on the card: ${approval.connectorId}/${approval.toolName}`);
   const r = await gate.run(approval, APP_CALL_DEADLINE_MS);
   if (r.ok && always && !isToolError(r.result)) {
-    // Saved only after the call ran and the tool did not report an error: whatever blocked or
-    // failed the call blocks the save too (spec). A tool error is shown as is, nothing saved.
     const saved = deps.manager.allowAlways(approval);
     return Response.json({ result: withLeadingNote(boundAppToolResult(r.result), saved ? ALWAYS_SAVED_NOTE : ALWAYS_NOT_SAVED_NOTE) });
   }

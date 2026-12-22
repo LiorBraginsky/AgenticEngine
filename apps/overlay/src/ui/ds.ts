@@ -1,15 +1,5 @@
-/**
- * Redesign v1 base components (board DS-01/02). Each builder returns real DOM with
- * the classes ds.css styles, built with createElement + textContent only (no innerHTML).
- * Native elements carry the semantics: a switch is a checkbox with role="switch", a
- * popup is a <select>, the sidebar is a <nav> of buttons with aria-current.
- *
- * Use inside an element with class "ds" (see dsRoot) so fonts, colours and focus rings apply.
- */
-
 export type Theme = "system" | "light" | "dark";
 
-/** Pin a window's theme on <html>, or follow macOS appearance with "system". */
 export function applyTheme(theme: Theme): void {
   const root = document.documentElement;
   if (theme === "system") root.removeAttribute("data-theme");
@@ -28,13 +18,11 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: st
   return node;
 }
 
-/** The root of a redesigned window (opaque) or floating surface (glass). */
 export function dsRoot(kind: "window" | "glass" | "plain" = "plain", children: Children = []): HTMLElement {
   const cls = kind === "window" ? "ds ds-window" : kind === "glass" ? "ds ds-glass" : "ds";
   return el("div", cls, children);
 }
 
-// ── Icons: monochrome 24×24 line icons, stroke = currentColor ─────────────
 type Shape = readonly [tag: "path" | "circle" | "rect", attrs: Readonly<Record<string, string>>];
 const p = (d: string): Shape => ["path", { d }];
 const ICONS = {
@@ -79,19 +67,15 @@ export function icon(name: IconName, size = 16): SVGSVGElement {
   return svg;
 }
 
-// ── Grouped list ──────────────────────────────────────────────────────────
 let uid = 0;
 const nextId = (prefix: string): string => `${prefix}-${++uid}`;
 
 export interface GroupOptions {
   title?: string;
-  /** Small helper text under the group. */
   foot?: string;
-  /** A control at the right of the title, e.g. a plain "+ Add" button. */
   action?: Node;
 }
 
-/** One grouped list. Rows go straight in; never put a group inside a group. */
 export function group(opts: GroupOptions, rows: Node[]): HTMLElement {
   const section = el("section", "ds-group");
   const body = el("div", "ds-group-body", rows);
@@ -115,7 +99,6 @@ export interface RowOptions {
   label: string;
   sub?: string;
   lead?: IconName;
-  /** The control on the right. A switch/popup/field gets the row label as its accessible name. */
   control?: HTMLElement;
 }
 
@@ -134,12 +117,10 @@ export function row(opts: RowOptions): HTMLElement {
   return r;
 }
 
-// ── Controls ──────────────────────────────────────────────────────────────
 export interface SwitchOptions {
   checked: boolean;
   onChange?: (checked: boolean) => void;
   disabled?: boolean;
-  /** Needed only when the switch is not inside a row. */
   label?: string;
 }
 
@@ -219,21 +200,18 @@ export function button(label: string, opts: ButtonOptions = {}): HTMLButtonEleme
   return b;
 }
 
-/** Keycaps for a shortcut, e.g. keycaps(["⌥", "⇧", "Space"]). */
 export function keycaps(keys: readonly string[], small = false): HTMLElement {
   return el("span", small ? "ds-keys ds-keys-small" : "ds-keys", keys.map((k) => el("kbd", "ds-key", [k])));
 }
 
 export type StatusKind = "ok" | "warn" | "bad" | "off";
 
-/** A coloured dot plus text. The text carries the meaning; colour is never the only cue. */
 export function status(text: string, kind: StatusKind = "ok"): HTMLElement {
   const s = el("span", "ds-status", [text]);
   s.dataset["kind"] = kind;
   return s;
 }
 
-// ── Sidebar ───────────────────────────────────────────────────────────────
 export interface SidebarItem {
   id: string;
   label: string;
@@ -254,10 +232,6 @@ export interface Sidebar {
   select(id: string): void;
 }
 
-/**
- * Vertical, dimmed sidebar (SET-07). One tab stop: ↑/↓ (and Home/End) move between
- * items and select them, like macOS System Settings.
- */
 export function sidebar(opts: SidebarOptions): Sidebar {
   const nav = el("nav", "ds-sidebar");
   nav.setAttribute("aria-label", opts.label);
@@ -289,7 +263,6 @@ export function sidebar(opts: SidebarOptions): Sidebar {
   }
 
   nav.addEventListener("keydown", (e) => {
-    // Only keys on the items themselves; a control in the footer keeps its own keys.
     if (!(e.target instanceof HTMLElement) || !e.target.classList.contains("ds-side-item")) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const idx = opts.items.findIndex((i) => i.id === current);

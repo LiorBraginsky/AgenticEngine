@@ -1,15 +1,3 @@
-/**
- * Stall watch on a model HTTP call (owner, 2026-12-09): measure SILENCE, not total time.
- *
- * - First byte: no response headers within `firstByteMs` → the call fails ("no response").
- *   This is the stuck-server case (Gemini free tier: 90 s with nothing).
- * - Idle: once the response is streaming, no chunk for `idleMs` → the call fails ("stopped
- *   responding"). A long answer that keeps streaming is never cut, however long it runs.
- *
- * The failure is a ModelStallError, which the AI SDK does not retry (waiting again on a
- * silent server only doubles the wait) and which ai-sdk-client maps to a typed error.
- */
-
 export interface StallWatchOptions {
   firstByteMs?: number;
   idleMs?: number;
@@ -18,11 +6,6 @@ export interface StallWatchOptions {
 export const DEFAULT_FIRST_BYTE_MS = 20_000;
 export const DEFAULT_IDLE_MS = 60_000;
 
-/**
- * A model on this machine (loopback endpoint): silence is compute, not a dead server. A cold
- * Ollama loads the model and evaluates the prompt before its first byte, and buffers tool
- * calls until generation ends, so the limits are much wider there.
- */
 export const LOCAL_STALL: Required<StallWatchOptions> = { firstByteMs: 180_000, idleMs: 180_000 };
 
 function span(ms: number): string {
@@ -33,7 +16,6 @@ export class ModelStallError extends Error {
   override readonly name = "ModelStallError";
 }
 
-/** True when `err`, or an error it wraps (`cause`, `lastError`), is a ModelStallError. */
 export function findStallError(err: unknown): ModelStallError | undefined {
   for (let e: unknown = err, depth = 0; e !== null && typeof e === "object" && depth < 5; depth++) {
     if (e instanceof ModelStallError) return e;
@@ -103,7 +85,6 @@ export function withStallWatch(fetchImpl?: typeof globalThis.fetch, opts: StallW
       res = await (fetchImpl ?? globalThis.fetch)(input, { ...init, signal: ctrl.signal });
     } catch (err: unknown) {
       outer?.removeEventListener("abort", onOuterAbort);
-      // Our own timer fired: surface the stall, not the generic abort it caused.
       throw ctrl.signal.reason instanceof ModelStallError ? ctrl.signal.reason : err;
     } finally {
       clearTimeout(firstByte);

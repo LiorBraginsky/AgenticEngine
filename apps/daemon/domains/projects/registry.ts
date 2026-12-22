@@ -1,12 +1,3 @@
-/**
- * The project registry (spec engine-master-agent, slice 1): every project Engine knows, kept in
- * `<dataDir>/projects.json` (0600, atomic writes). Filled from discovery (projects/discover.ts),
- * from the legacy `claudeCode.folder` setting and from Engine's own workspace, and updated as
- * Engine works: which Claude Code session it last used in a project, when it was last active.
- *
- * Stored per project: its folder path, a cleaned display name, which sources saw it, last activity
- * time, an IDE app name and Claude Code session ids. Never file contents or message text.
- */
 import { createHash } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";
@@ -15,11 +6,8 @@ import { tooBroad } from "../bridge/index.js";
 import { cleanPath, SESSION_ID, type ProjectSource, type Sighting } from "./discover.js";
 
 export const PROJECTS_FILENAME = "projects.json";
-/** Most projects kept on disk (the least recently active are dropped first). */
 export const MAX_PROJECTS = 300;
-/** Discovery runs again at most this often (a list call within it uses the last result). */
 export const REFRESH_MS = 60_000;
-/** Most Engine-started session ids remembered per project. */
 const MAX_ENGINE_SESSIONS = 20;
 export const WORKSPACE_NAME = "Engine workspace";
 
@@ -32,11 +20,9 @@ const StoredProject = z.object({
   sources: z.array(z.enum(SOURCES)).max(SOURCES.length),
   lastActive: z.number().nonnegative(),
   ide: z.string().max(40).optional(),
-  /** When that IDE last opened it (the newest IDE wins). */
   ideAt: z.number().nonnegative().optional(),
   claudeSession: Session.optional(),
   engineSessions: z.array(z.string().regex(SESSION_ID)).max(MAX_ENGINE_SESSIONS).optional(),
-  /** Sessions that could not be continued: discovery never offers them again. */
   deadSessions: z.array(z.string().regex(SESSION_ID)).max(MAX_ENGINE_SESSIONS).optional(),
 });
 export type Project = z.infer<typeof StoredProject>;
@@ -46,11 +32,6 @@ export function projectId(path: string): string {
   return createHash("sha256").update(path).digest("hex").slice(0, 12);
 }
 
-/**
- * A folder name a model and a voice can use: letters, digits, spaces and . _ - only, at most 48
- * characters. Folder names come from disk (a cloned repo can be named anything), so nothing that
- * reads as markup or a sentence of instructions survives intact.
- */
 export function displayName(path: string): string {
   const cleaned = basename(path)
     .normalize("NFC")
@@ -62,7 +43,6 @@ export function displayName(path: string): string {
   return cleaned || "project";
 }
 
-/** Lowercase letters and digits only: "agentic engine" finds "AgenticEngine". */
 function squash(s: string): string {
   return s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 }
@@ -70,9 +50,7 @@ function squash(s: string): string {
 export interface RegistryOptions {
   dataDir: string;
   home: string;
-  /** Runs discovery (injectable for tests). */
   discover: () => Sighting[];
-  /** Folders to always include: the legacy settings folder, Engine's workspace. */
   seeds: () => { path: string; source: ProjectSource }[];
   now?: () => number;
   log?: (line: string) => void;
@@ -80,9 +58,7 @@ export interface RegistryOptions {
 
 export type FindResult = { ok: true; project: Project } | { ok: false; error: string; candidates: { name: string; id: string }[] };
 
-/** Sources the user or Engine itself added: never trimmed away. */
 const KEPT_SOURCES: ProjectSource[] = ["engine", "settings"];
-/** Touches are saved together at most this often. */
 const SAVE_DELAY_MS = 2000;
 
 export class ProjectRegistry {
@@ -100,7 +76,6 @@ export class ProjectRegistry {
     this.load();
   }
 
-  /** Runs discovery when the last run is older than REFRESH_MS (or `force`), then saves. */
   refresh(force = false): void {
     const now = this.now();
     if (!force && now - this.refreshedAt < REFRESH_MS) return;
@@ -116,7 +91,6 @@ export class ProjectRegistry {
     this.save();
   }
 
-  /** Projects, most recently active first; `query` keeps those whose name contains it. */
   list(query?: string, limit = 20): Project[] {
     const q = query ? squash(query) : "";
     return [...this.projects.values()]
@@ -129,10 +103,6 @@ export class ProjectRegistry {
     return this.projects.get(id);
   }
 
-  /**
-   * The project the user named: an id, an exact name, the same name without spaces or
-   * punctuation ("agentic engine"), or a unique part of a name. Ambiguous: the candidates.
-   */
   find(ref: string): FindResult {
     const all = this.list(undefined, MAX_PROJECTS);
     const byId = all.find((p) => p.id === ref);
@@ -148,7 +118,6 @@ export class ProjectRegistry {
     return { ok: false, error: "No project with that name. List the projects and ask the user.", candidates: [] };
   }
 
-  /** The id of the project for a folder (adding it as an Engine-only project if new). */
   ensure(path: string, source: ProjectSource): Project | undefined {
     const clean = cleanPath(path);
     if (!clean) return undefined;
@@ -160,7 +129,6 @@ export class ProjectRegistry {
     return this.projects.get(id);
   }
 
-  /** Engine started or resumed a Claude Code session in this project. */
   recordSession(id: string, sessionId: string): void {
     const p = this.projects.get(id);
     if (!p || !SESSION_ID.test(sessionId)) return;
@@ -171,7 +139,6 @@ export class ProjectRegistry {
     this.save();
   }
 
-  /** The session Engine was asked to continue can't be: forget it (the next start is fresh). */
   forgetSession(id: string, sessionId: string): void {
     const p = this.projects.get(id);
     if (!p || !SESSION_ID.test(sessionId)) return;
@@ -180,7 +147,6 @@ export class ProjectRegistry {
     this.save();
   }
 
-  /** The user worked on this project through Engine just now (saved shortly, with others). */
   touch(id: string): void {
     const p = this.projects.get(id);
     if (!p) return;
@@ -193,7 +159,6 @@ export class ProjectRegistry {
     (this.saveTimer as { unref?: () => void }).unref?.();
   }
 
-  /** Writes any pending change now (daemon stop). */
   flush(): void {
     if (!this.saveTimer) return;
     clearTimeout(this.saveTimer);
@@ -223,7 +188,6 @@ export class ProjectRegistry {
     }
     if (s.session && !(p.deadSessions ?? []).includes(s.session.id)) {
       const known = p.claudeSession;
-      // A newer session from Claude Code's own store wins unless it is one Engine started.
       if (!known || s.session.at > known.at) {
         p.claudeSession = { id: s.session.id, at: s.session.at, byEngine: (p.engineSessions ?? []).includes(s.session.id) };
       }
@@ -237,7 +201,6 @@ export class ProjectRegistry {
       const raw = StoredFile.parse(JSON.parse(readText(this.file)));
       for (const item of raw.projects) {
         const p = StoredProject.safeParse(item);
-        // The id is derived from the path: a hand-edited mismatch is dropped, not trusted.
         if (p.success && p.data.id === projectId(p.data.path)) this.projects.set(p.data.id, { ...p.data, name: p.data.sources.includes("engine") ? WORKSPACE_NAME : displayName(p.data.path) });
       }
     } catch (err) {
@@ -264,13 +227,11 @@ export class ProjectRegistry {
   }
 }
 
-/** A name told apart from same-named projects by its parent folder. */
 export function label(p: Project, among: Project[]): string {
   const twins = among.filter((o) => o.name === p.name);
   return twins.length > 1 ? `${p.name} (${displayName(dirname(p.path))})` : p.name;
 }
 
-/** Projects the user or Engine added come first when the list is trimmed. */
 function keepRank(p: Project): number {
   return p.sources.some((s) => KEPT_SOURCES.includes(s)) ? 1 : 0;
 }

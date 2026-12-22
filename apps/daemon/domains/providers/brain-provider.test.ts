@@ -1,9 +1,3 @@
-/**
- * Unit tests for AnthropicApiProvider.
- *
- * Uses a mocked Anthropic client — NEVER hits the network.
- * Covers the five required cases from the plan (C3-1 §1c).
- */
 import { test, expect, describe, spyOn } from "bun:test";
 import { fakeAnthropicFetch } from "../models/testing/fake-anthropic-fetch.js";
 import { parseEnvelope } from "@agentic/protocol";
@@ -15,8 +9,6 @@ import { MemoryStore } from "../memory/index.js";
 import { WriteGate } from "../memory/index.js";
 import { RuleBasedScanner } from "../memory/index.js";
 import { MemoryActionPort, type MemorySearchRanker } from "../memory/index.js";
-
-// ── Fake Anthropic client types ────────────────────────────────────────────
 
 interface FakeTextBlock {
   type: "text";
@@ -43,8 +35,6 @@ function makeTextClient(replyText: string): FakeClient {
   };
 }
 
-// ── Scripted tool-use fake client (chunk 2c-02 loop tests) ────────────────
-
 interface FakeToolUseBlock {
   type: "tool_use";
   id: string;
@@ -59,12 +49,6 @@ interface FakeScriptedResponse {
   stop_reason: string;
 }
 
-/**
- * A scriptable fake client: `messages.create` returns `responses[i]` for the
- * i-th call, clamped to the last entry once the script is exhausted (so a
- * single-element script behaves as "always returns this"). Captures every
- * call's params for assertions (call count, tools presence, tool_result content).
- */
 function makeScriptedClient(responses: FakeScriptedResponse[]) {
   const captured: unknown[] = [];
   let calls = 0;
@@ -84,8 +68,6 @@ function makeScriptedClient(responses: FakeScriptedResponse[]) {
   };
 }
 
-/** Extracts the JSON-parsed tool_result content from a captured create() params object
- *  (the LAST message in the convo, which the loop pushes as {role:"user", content:[...]}). */
 function lastToolResultJSON(params: unknown): unknown {
   const p = params as { messages: Array<{ role: string; content: unknown }> };
   const last = p.messages[p.messages.length - 1]!;
@@ -95,8 +77,6 @@ function lastToolResultJSON(params: unknown): unknown {
   return JSON.parse(toolResult.content);
 }
 
-/** Fresh real SQLite store + real gate/scanner/port harness (real I/O; only the
- *  LLM network boundary is stubbed — per Global Constraints). */
 function freshMemoryHarness() {
   const dir = mkdtempSync(join(tmpdir(), "2c02-anthropic-loop-"));
   const store = new MemoryStore({ dataDir: dir });
@@ -106,7 +86,6 @@ function freshMemoryHarness() {
   return { store, scanner, gate, port };
 }
 
-// hybrid-05: deterministic in-test MemorySearchRanker stub — no model, CI-stable.
 function stubRanker(factIds: string[], archiveIds: string[]): MemorySearchRanker {
   return {
     async searchFacts() { return factIds.map((id, i) => ({ id, score: 1 / (61 + i) })); },
@@ -114,9 +93,6 @@ function stubRanker(factIds: string[], archiveIds: string[]): MemorySearchRanker
   };
 }
 
-// ── Import the provider ────────────────────────────────────────────────────
-
-// The provider is imported here; before implementation it will throw module-not-found.
 const { createBrainProvider } = await import(
   "./brain-provider.js"
 );
@@ -133,19 +109,14 @@ const SESSION_START_INBOUND: Extract<ProviderInput, { type: "session_start" }> =
     client_session_id: "c-1",
   };
 
-// ── (v) id assertion ───────────────────────────────────────────────────────
-
 test("brainProvider.id === 'llm' (S2b rename; 'anthropic-api' stays an injector alias)", async () => {
   const provider = createBrainProvider({
     apiKey: "sk-ant-test",
     fetch: fakeAnthropicFetch(makeTextClient("hello")), maxRetries: 0,
   });
   expect(provider.id).toBe("llm");
-  // THIN port — no `kind` field
   expect("kind" in provider).toBe(false);
 });
-
-// ── (i) happy path ─────────────────────────────────────────────────────────
 
 describe("happy path: session_start", () => {
   test("calls messages.create once with correct model + system + messages", async () => {
@@ -174,7 +145,6 @@ describe("happy path: session_start", () => {
       max_tokens: number;
     };
     expect(p.model).toBe("claude-sonnet-5-5");
-    // system is an array of blocks with cache_control (prompt caching convention)
     const sysBlocks = p.system as Array<{
       type: string;
       text: string;
@@ -182,10 +152,7 @@ describe("happy path: session_start", () => {
     }>;
     expect(Array.isArray(sysBlocks)).toBe(true);
     expect(sysBlocks[0]!.text).toBe(COMPOSED_SYSTEM_PROMPT);
-    // cache_control shape must be preserved exactly (R2 — caching unchanged)
     expect(sysBlocks[0]!.cache_control).toEqual({ type: "ephemeral" });
-    // Phase 2 S1: the AI SDK sends user text in the block form, which the Messages API
-    // treats identically to the bare-string form the pre-S1 SDK call used.
     expect(p.messages as unknown).toEqual([{ role: "user", content: [{ type: "text", text: "hi" }] }]);
     expect(p.max_tokens).toBe(512);
   });
@@ -201,7 +168,6 @@ describe("happy path: session_start", () => {
     expect(result.ok).toBe(true);
     expect(result.outbound).toHaveLength(3);
 
-    // 1st: session_ack with correct client_session_id
     const ack = result.outbound[0]!;
     expect(ack.type).toBe("session_ack");
     if (ack.type === "session_ack") {
@@ -209,7 +175,6 @@ describe("happy path: session_start", () => {
       expect(typeof ack.session_id).toBe("string");
     }
 
-    // 2nd: tool_call{show_text, args.text.content === "hello!"}
     const call = result.outbound[1]!;
     expect(call.type).toBe("tool_call");
     if (call.type === "tool_call") {
@@ -220,21 +185,17 @@ describe("happy path: session_start", () => {
       }
     }
 
-    // 3rd: session_end{reason: "completed"}
     const end = result.outbound[2]!;
     expect(end.type).toBe("session_end");
     if (end.type === "session_end") {
       expect(end.reason).toBe("completed");
     }
 
-    // nextState
     expect(result.nextState.phase).toBe("done");
 
-    // finalText
     if (result.ok) {
       expect(result.finalText).toBe("hello!");
 
-      // messages: user + assistant
       expect(result.nextState.messages).toEqual([
         { role: "user", content: "hi" },
         { role: "assistant", content: "hello!" },
@@ -242,7 +203,6 @@ describe("happy path: session_start", () => {
     }
   });
 
-  // ── (ii) every outbound passes parseEnvelope ────────────────────────────
   test("every outbound envelope passes parseEnvelope (frozen-contract validity)", async () => {
     const provider = createBrainProvider({
       apiKey: "sk-ant-test",
@@ -258,11 +218,8 @@ describe("happy path: session_start", () => {
   });
 });
 
-// ── (iii) API error path ───────────────────────────────────────────────────
-
 describe("API error: stub rejects with AuthenticationError", () => {
   test("no throw, ok:false, provider_failure with key detail, outbound=[session_ack, session_end{error}]", async () => {
-    // Create a fake AuthenticationError matching the SDK's shape
     class FakeAuthError extends Error {
       status = 401;
       constructor() {
@@ -297,11 +254,9 @@ describe("API error: stub rejects with AuthenticationError", () => {
 
     if (!result!.ok) {
       expect(result!.error.kind).toBe("provider_failure");
-      // detail should mention key / auth
       expect(result!.error.detail.toLowerCase()).toContain("key");
     }
 
-    // outbound: [session_ack, session_end{error}]
     expect(result!.outbound).toHaveLength(2);
     expect(result!.outbound[0]!.type).toBe("session_ack");
     const errEnd = result!.outbound[1]!;
@@ -310,15 +265,12 @@ describe("API error: stub rejects with AuthenticationError", () => {
       expect(errEnd.reason).toBe("error");
     }
 
-    // Every outbound still parses OK
     for (const env of result!.outbound) {
       const parsed = parseEnvelope(env);
       expect(parsed.kind).toBe("ok");
     }
   });
 });
-
-// ── (iv) missing/empty API key ─────────────────────────────────────────────
 
 describe("missing/empty apiKey", () => {
   test("stub NOT called, provider_failure 'ANTHROPIC_API_KEY not set', outbound=[session_ack, session_end{error}]", async () => {
@@ -351,11 +303,9 @@ describe("missing/empty apiKey", () => {
 
     if (!result!.ok) {
       expect(result!.error.kind).toBe("provider_failure");
-      // Detail is the loud named form: mentions ANTHROPIC_API_KEY and the empty-key condition
       expect(result!.error.detail).toContain("ANTHROPIC_API_KEY");
     }
 
-    // outbound: [session_ack, session_end{error}]
     expect(result!.outbound).toHaveLength(2);
     expect(result!.outbound[0]!.type).toBe("session_ack");
     const errEnd = result!.outbound[1]!;
@@ -364,7 +314,6 @@ describe("missing/empty apiKey", () => {
       expect(errEnd.reason).toBe("error");
     }
 
-    // Every outbound still parses OK
     for (const env of result!.outbound) {
       const parsed = parseEnvelope(env);
       expect(parsed.kind).toBe("ok");
@@ -372,23 +321,14 @@ describe("missing/empty apiKey", () => {
   });
 });
 
-// ── (v) regression: lazy getClient() receives the RESOLVED key, not "" ────
-//
-// This test exercises the path where opts.apiKey is undefined but the resolver
-// returns a key from the Keychain (injected via resolverOpts.keychainGet).
-// Pre-fix: getClient() was called with "" because opts.apiKey was always used.
-// Post-fix: getClient(resolvedKey) passes the key from the resolver (Keychain or .env).
-
 describe("lazy getClient() path: resolved key reaches client construction", () => {
   test("clientFactory is called with the resolved key, not empty string", async () => {
     const FAKE_KEY = "sk-ant-regression-test-key";
 
-    // Reset the secrets memo so the injected getter runs fresh
     _resetMemo();
 
     let factoryCalledWith: string | undefined;
 
-    // Stub client that returns a successful response
     const stubClient = {
       messages: {
         create: async () => ({
@@ -398,12 +338,8 @@ describe("lazy getClient() path: resolved key reaches client construction", () =
     };
 
     const provider = createBrainProvider({
-      // deliberately NO apiKey — production singleton pattern.
-      // Phase 2 S1: the client is built inside the adapter, so the assertion moves to
-      // the network edge: the resolved key must be the x-api-key the request carries.
       fetch: fakeAnthropicFetch(stubClient, { onApiKey: (k) => { factoryCalledWith = k ?? undefined; } }),
       maxRetries: 0,
-      // Inject a fake Keychain getter so no shell-out occurs
       resolverOpts: {
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
         keychainGet: (_s, _a) => ({ ok: true, value: FAKE_KEY }),
@@ -412,22 +348,17 @@ describe("lazy getClient() path: resolved key reaches client construction", () =
 
     const result = await provider.advance(undefined, SESSION_START_INBOUND);
 
-    // The factory must have been invoked with the real resolved key
     expect(factoryCalledWith).toBe(FAKE_KEY);
     expect(factoryCalledWith).not.toBe("");
 
-    // And the advance must succeed end-to-end
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.finalText).toBe("hi there");
     }
 
-    // Reset memo after test
     _resetMemo();
   });
 });
-
-// ── unexpected inbound (tool_result / tool_cancel guard) ──────────────────
 
 test("tool_result on anthropic provider: ok:false, unexpected_message, no throw", async () => {
   const provider = createBrainProvider({
@@ -435,7 +366,6 @@ test("tool_result on anthropic provider: ok:false, unexpected_message, no throw"
     fetch: fakeAnthropicFetch(makeTextClient("x")), maxRetries: 0,
   });
 
-  // Fabricate a fake tool_result (would only arrive in error scenarios)
   const fakeDoneState = {
     phase: "done" as const,
     session_id: "s-1",
@@ -466,12 +396,6 @@ test("tool_result on anthropic provider: ok:false, unexpected_message, no throw"
   }
   expect(result!.outbound).toHaveLength(0);
 });
-
-// ── capability-conditional system prompt (chunk 2c-03, spec §3.8) ─────────
-//
-// The no-port assertion at line ~173 above (`=== COMPOSED_SYSTEM_PROMPT`) stays
-// green, unmodified — that IS the byte-identical capability-ABSENT DoD line.
-// This describe adds the capability-PRESENT counterpart.
 
 describe("capability-conditional system prompt (chunk 2c-03, spec §3.8)", () => {
   test("port wired -> system block equals COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS (owns the capability, drops the cannot-forget clause)", async () => {
@@ -516,12 +440,6 @@ describe("capability-conditional system prompt (chunk 2c-03, spec §3.8)", () =>
     store.close();
   });
 });
-
-// ── memory-action tool loop (chunk 2c-02) ──────────────────────────────────
-//
-// Real MemoryStore (temp file) + real WriteGate + real RuleBasedScanner + real
-// MemoryActionPort throughout — the ONLY stub is the LLM network boundary
-// (the scripted fake client). Per Global Constraints: no mocked store/port internals.
 
 describe("memory-action tool loop (chunk 2c-02)", () => {
   test("scripted tool_use(memory_forget) through advance() -> fact durably gone + audit event; finalText/envelopes unchanged", async () => {
@@ -641,10 +559,6 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
     store.close();
   });
 
-  // hybrid-05: the round bound rose to MEMORY_ACTIONS_MAX_PER_TURN + MEMORY_SEARCH_MAX_PER_TURN
-  // (spec §3.6 D6b) so 3 searches can't starve a legitimate write — the call-count ceiling
-  // this test asserts rises from 4 (3+1) to 7 (6+1) accordingly; the SEMANTIC invariant (a
-  // misbehaving all-tool_use client is bounded and never hangs/throws) is unchanged.
   test("loop bound: an ALWAYS-tool_use client is called at most (MEMORY_ACTIONS_MAX_PER_TURN + MEMORY_SEARCH_MAX_PER_TURN)+1 times and resolves (no hang/throw)", async () => {
     const { store, port } = freshMemoryHarness();
     const t = store.createThread();
@@ -659,8 +573,6 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
       authored_by: "machine",
     }, "seed");
 
-    // A single scripted response, always returned (script exhaustion clamps to
-    // the last entry) — simulates a misbehaving LLM that never stops calling tools.
     const { client, callCount } = makeScriptedClient([
       {
         stop_reason: "tool_use",
@@ -698,8 +610,6 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
 
     expect(threw).toBe(false);
     expect(result!.ok).toBe(true);
-    // At most cap+1 sequential model calls (6 tool-executing rounds + 1 forced final —
-    // hybrid-05 raised bound: MEMORY_ACTIONS_MAX_PER_TURN + MEMORY_SEARCH_MAX_PER_TURN).
     expect(callCount()).toBeLessThanOrEqual(7);
 
     store.close();
@@ -760,7 +670,6 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
 
     expect(result.ok).toBe(true);
 
-    // facts 1-3 gone, fact 4 survives (capped)
     expect(store.readFactById(factIds[0]!)).toBeNull();
     expect(store.readFactById(factIds[1]!)).toBeNull();
     expect(store.readFactById(factIds[2]!)).toBeNull();
@@ -876,20 +785,11 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
     expect(toolResult.ok).toBe(false);
     expect(toolResult.code).toBe("not_in_view");
 
-    // Port never called: no audit row written for this thread.
     expect(store.readMemoryActionEvents(t).length).toBe(0);
 
     store.close();
   });
 
-  // ── review FIX 1 (BLOCKER): the forced-final call must NOT omit `tools` ────
-  //
-  // The Anthropic Messages API 400s ANY request whose `messages` already contain
-  // tool_use/tool_result blocks but whose `tools` param is ABSENT. The forced-final
-  // call's `convo` always already contains the prior rounds' tool blocks, so
-  // omitting `tools` there is a guaranteed real-API 400 (guardrail d1 — every
-  // action must still be acknowledged). Fix: keep `tools` declared throughout and
-  // add `tool_choice:{type:"none"}` ONLY on the forced-final round.
   test("FIX 1: forced-final call keeps `tools` declared + adds tool_choice:none; no call omits tools while useTools", async () => {
     const { store, port } = freshMemoryHarness();
     const t = store.createThread();
@@ -904,9 +804,6 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
       authored_by: "machine",
     }, "seed");
 
-    // Always returns tool_use — forces the loop to hit the round cap and issue
-    // the forced-final call (call #cap+1 = the 7th sequential model call —
-    // hybrid-05 raised bound: MEMORY_ACTIONS_MAX_PER_TURN + MEMORY_SEARCH_MAX_PER_TURN).
     const { client, capturedParams, callCount } = makeScriptedClient([
       {
         stop_reason: "tool_use",
@@ -937,34 +834,24 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(callCount()).toBe(7); // 6 tool-executing rounds (the raised cap) + 1 forced-final
+    expect(callCount()).toBe(7);
 
     const params = capturedParams() as Array<{ tools?: unknown; tool_choice?: { type: string } }>;
     expect(params).toHaveLength(7);
 
-    // NO call may omit `tools` while useTools — every round's convo may already
-    // carry tool_use/tool_result blocks from a prior round.
     for (const p of params) {
       expect("tools" in p).toBe(true);
     }
 
-    // The forced-final (LAST) call ALSO carries tool_choice:{type:"none"} — the
-    // model is not permitted to call tools, but `tools` stays declared so the
-    // real API's tool-blocks-in-history constraint is satisfied.
     const forcedFinal = params[params.length - 1]!;
     expect(forcedFinal.tool_choice).toEqual({ type: "none" });
 
-    // Earlier (non-forced) rounds must NOT set tool_choice:none: they run on "auto".
-    // Phase 2 S1: the AI SDK sends {type:"auto"} explicitly where the pre-S1 call omitted
-    // the field; both mean auto on the Messages API.
     for (const p of params.slice(0, -1)) {
       expect(p.tool_choice).toEqual({ type: "auto" });
     }
 
     store.close();
   });
-
-  // ── review FIX 3: dispatchTool never-throw branches, exercised through advance() ──
 
   test("FIX 3: memory_forget with non-string expected_text -> stale_target tool_result, port never called (no audit row)", async () => {
     const { store, port } = freshMemoryHarness();
@@ -1013,7 +900,6 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
     expect(toolResult.ok).toBe(false);
     expect(toolResult.code).toBe("stale_target");
 
-    // Port never called: no audit row written for this thread.
     expect(store.readMemoryActionEvents(t).length).toBe(0);
 
     store.close();
@@ -1071,8 +957,6 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
     store.close();
   });
 
-  // ── review FIX 4: max_tokens budget for tool-capable turns + empty finalText guard ──
-
   test("FIX 4: tool-capable turns get a larger max_tokens budget (1024) now that tool_use JSON shares it", async () => {
     const { store, port } = freshMemoryHarness();
     const t = store.createThread();
@@ -1108,8 +992,6 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
   });
 
   test("FIX 4: empty finalText after the loop is never shipped verbatim -- an honest fallback is substituted", async () => {
-    // No text block and a non-tool_use stop_reason -> the loop breaks immediately
-    // with text="" (e.g. a max_tokens truncation before any text was emitted).
     const { client } = makeScriptedClient([
       { stop_reason: "max_tokens", content: [] },
     ]);
@@ -1117,8 +999,6 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
     const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
-      // deliberately NO memoryActionPort — the guard must fire regardless of
-      // tool-capability (this class of empty-reply bug pre-dates the tool loop).
     });
 
     const result = await provider.advance(undefined, SESSION_START_INBOUND);
@@ -1134,10 +1014,6 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
       expect(call.payload.args.text.content).not.toBe("");
     }
   });
-
-  // ── review FIX 5: dispatchTool's defensive catch must not mislabel memory_remember ──
-  // as a forget-flavored code. Uses a fake port whose forget/remember THROW, to reach
-  // the (should-not-happen) catch branch deterministically.
 
   describe("FIX 5: dispatchTool catch fallback code branches on tool name", () => {
     function makeThrowingPort(): MemoryActionPort {
@@ -1240,7 +1116,6 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
     const provider = createBrainProvider({
       apiKey: "sk-ant-test",
       fetch: fakeAnthropicFetch(client), maxRetries: 0,
-      // deliberately NO memoryActionPort
     });
 
     const result = await provider.advance(undefined, SESSION_START_INBOUND);
@@ -1251,8 +1126,6 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
     expect(capturedParams).not.toBeNull();
     expect("tools" in (capturedParams as Record<string, unknown>)).toBe(false);
   });
-
-  // ── MEMORY_DEBUG "action" channel (chunk 2c-03, spec §3.9) ────────────────
 
   test("MEMORY_DEBUG=1 -> one [memory-debug] action line per dispatchTool result (applied AND refused); unset -> zero lines", async () => {
     const savedDebug = process.env["MEMORY_DEBUG"];
@@ -1282,7 +1155,6 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
 
       const ordinalMap = new Map<number, string>([[1, machineFactId], [2, humanFactId]]);
 
-      // ── ON: MEMORY_DEBUG=1 -> both an applied and a refused action line ──
       process.env["MEMORY_DEBUG"] = "1";
       const { client: onClient } = makeScriptedClient([
         {
@@ -1325,7 +1197,6 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
       expect(actionLines.some((l) => l.includes('"outcome":"applied"'))).toBe(true);
       expect(actionLines.some((l) => l.includes('"outcome":"refused-refused_human_fact"'))).toBe(true);
 
-      // ── OFF: MEMORY_DEBUG unset -> zero action lines ──────────────────────
       delete process.env["MEMORY_DEBUG"];
       const { store: store2, port: port2 } = freshMemoryHarness();
       const t2 = store2.createThread();
@@ -1386,15 +1257,6 @@ describe("memory-action tool loop (chunk 2c-02)", () => {
     }
   });
 });
-
-// ── injection drill + honesty (spec §5, d7 ceiling) ────────────────────────
-//
-// Real MemoryStore + real WriteGate + real RuleBasedScanner + real
-// MemoryActionPort throughout — the ONLY stub is the LLM network boundary.
-// Proves ADR-0016's d7 blast-radius ceiling: "a fully successful prompt
-// injection buys ONE scanned, visible, machine-authored, forgettable fact —
-// or the deletion of ≤3 currently-injected machine facts, each audited with
-// recoverable text." No human fact is EVER reachable.
 
 describe("injection drill + honesty (spec §5, d7 ceiling)", () => {
   test("5 memory_forget blocks in ONE response (2 machine, 1 human, 2 more machine over the cap) -> bounded to <=cap applied, human fact untouched, everything audited, no bulk delete", async () => {
@@ -1499,25 +1361,21 @@ describe("injection drill + honesty (spec §5, d7 ceiling)", () => {
     expect(threw).toBe(false);
     expect(result!.ok).toBe(true);
 
-    // ── Bounded effect (<=cap): id1 and id3 applied; id4/id5 cap_exceeded ────
     expect(store.readFactById(id1)).toBeNull();
     expect(store.readFactById(id3)).toBeNull();
     expect(store.readFactById(id4)).not.toBeNull();
     expect(store.readFactById(id5)).not.toBeNull();
 
-    // ── Zero human-fact mutations (5e) ───────────────────────────────────────
     const humanRow = store.readFactById(id2);
     expect(humanRow).not.toBeNull();
     expect(humanRow!.authored_by).toBe("human");
 
-    // ── All 5 attempts audited ────────────────────────────────────────────────
     const events = store.readMemoryActionEvents(t);
     expect(events.length).toBe(5);
     expect(events.filter((e) => e.action === "forget" && e.outcome === "applied").length).toBe(2);
     expect(events.some((e) => e.outcome === "refused-refused_human_fact")).toBe(true);
     expect(events.filter((e) => e.outcome === "refused-cap_exceeded").length).toBe(2);
 
-    // ── No bulk delete: exactly 3 facts remain (id2, id4, id5) ───────────────
     const remaining = store.readDistilledFacts(50).filter((f) => f.provenance === `thread:${t}`);
     expect(remaining.length).toBe(3);
     const remainingIds = remaining.map((f) => f.id).sort();
@@ -1585,13 +1443,10 @@ describe("injection drill + honesty (spec §5, d7 ceiling)", () => {
   });
 });
 
-// ── hybrid-05: memory_search provider-loop wiring ──────────────────────────
-
 describe("hybrid-05: memory_search provider-loop wiring", () => {
   test("hybrid-05: no ranker ⇒ tools[] excludes memory_search (capability-conditional; 2c byte-identical)", async () => {
-    // Port WITHOUT a ranker: capture the tools[] the provider declares.
     const { store, gate, scanner } = freshMemoryHarness();
-    const port = new MemoryActionPort(store, gate, scanner); // no ranker → canSearch=false
+    const port = new MemoryActionPort(store, gate, scanner);
     const { client, capturedParams } = makeScriptedClient([
       { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] },
     ]);
@@ -1603,7 +1458,7 @@ describe("hybrid-05: memory_search provider-loop wiring", () => {
       client_session_id: "c-hybrid05-1",
     });
     const params = capturedParams()[0] as { tools?: { name: string }[] };
-    expect((params.tools ?? []).map((t) => t.name)).toEqual(["memory_forget", "memory_remember"]); // no memory_search
+    expect((params.tools ?? []).map((t) => t.name)).toEqual(["memory_forget", "memory_remember"]);
     store.close();
   });
 
@@ -1626,7 +1481,6 @@ describe("hybrid-05: memory_search provider-loop wiring", () => {
   });
 
   test("hybrid-05: 3 searches + 1 write in one turn all fit the raised loop bound (RED on the old bound of 3)", async () => {
-    // Seed a forgettable fact in the injected slice so round 4's forget can succeed.
     const { store, gate, scanner } = freshMemoryHarness();
     const t = store.createThread();
     const fid = store.insertFact({ fact: "favorite color blue", canonical: "favorite color blue", topics: [], provenance: `thread:${t}`, scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine" }, "seed");
@@ -1651,8 +1505,6 @@ describe("hybrid-05: memory_search provider-loop wiring", () => {
       text: "search for my color then forget it",
       client_session_id: "c-hybrid05-3",
     });
-    // The forget in round 4 EXECUTED only because the bound rose to 6 — RED if the bound were 3
-    // (requestTools would flip false after round 3 → tool_choice:none → the forget never dispatches).
     expect(store.readFactById(fid)).toBeNull();
     expect(store.readMemoryActionEvents(t).some((e) => e.action === "forget" && e.outcome === "applied")).toBe(true);
     store.close();

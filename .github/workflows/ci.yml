@@ -62,10 +62,7 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - run: bun install --frozen-lockfile
-      # Fails on any HIGH or CRITICAL advisory. Every --ignore below is a known,
-      # tracked exception that needs a major upgrade; remove it in the PR that fixes it.
-      #   GHSA-587h-7wmj-h5pm  vite 5 / launch-editor, Windows-only, dev server only -> vite major bump
-      #   GHSA-mrhx-c7xc-m3w5  zod 3 memory exhaustion -> zod 4 (touches frozen @agentic/protocol)
+      # GHSA-587h-7wmj-h5pm: vite 5. GHSA-mrhx-c7xc-m3w5: zod 3. Remove with the major upgrade.
       - name: bun audit (high+)
         run: >-
           bun audit --audit-level=high
@@ -106,7 +103,6 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            # Fail closed: an unresolvable range must not pass as "0 commits, no leaks".
             git rev-parse --verify --quiet "${HEAD_SHA}^{commit}" >/dev/null
             git rev-parse --verify --quiet "origin/main^{commit}" >/dev/null
             count="$(git rev-list --count "$HEAD_SHA" --not origin/main)"
@@ -117,7 +113,6 @@ jobs:
             range="HEAD"
           fi
           ./gitleaks git --redact --no-banner --verbose --log-opts="--full-history $range" . 2>&1 | tee gitleaks.log
-          # gitleaks exits 0 when the underlying git command fails; treat its ERR lines as failure.
           if grep -q "ERR" gitleaks.log; then
             echo "gitleaks reported an error; failing closed."
             exit 1
@@ -125,10 +120,6 @@ jobs:
 
   secrets-all-branches:
     name: Secret scan (all branches)
-    # Same scan as before (every branch and tag), kept so nothing is scanned less than it was.
-    # Not a required check: a finding on some other branch shows here and must be cleaned up
-    # (replace and delete that branch), but it no longer blocks unrelated PRs. Runs on every
-    # push to main and on manual runs, not on PRs, so a PR shows only its own result.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -150,9 +141,6 @@ jobs:
 
   rust:
     name: Tauri shell (cargo check)
-    # Linux, not macOS: the shell has no target_os-specific code, Tauri compiles on Linux
-    # with the WebKitGTK headers, and macos-latest runners repeatedly failed to be assigned
-    # (job queued 15 min, then cancelled). A macOS build check belongs with release signing.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -167,7 +155,6 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      # tauri::generate_context! embeds the frontend at compile time, so dist/ must exist.
       - run: bun install --frozen-lockfile
       - run: bun run --cwd apps/overlay build
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable

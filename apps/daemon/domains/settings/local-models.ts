@@ -1,12 +1,3 @@
-/**
- * Which models a local OpenAI-compatible server (Ollama, LM Studio…) has: GET <baseUrl>/models.
- * The server is one in the settings or one of the catalogue's LOCAL_SERVERS.
- * Used by first-run setup to offer the models already pulled, instead of a free-text field.
- *
- * Loopback endpoints only: the daemon never makes a request to a remote host on the screen's
- * behalf here (no SSRF surface), and sends no key. The reply is parsed with a schema and
- * capped; ids are plain strings shown with textContent.
- */
 import { MAX_REPLY_BYTES, readCapped, type FetchFn } from "@agentic/kernel";
 import { z } from "zod";
 import { parseBaseUrl } from "../models/index.js";
@@ -30,7 +21,6 @@ export async function listLocalModels(
   endpoint: string,
   fetchFn: FetchFn = (u, i) => fetch(u, i),
 ): Promise<LocalModelsResult> {
-  // A server in the settings, else one the catalogue knows on this Mac (not saved until it is used).
   const ep = Object.hasOwn(settings.endpoints, endpoint) ? settings.endpoints[endpoint] : LOCAL_SERVERS.find((s) => s.name === endpoint);
   if (!ep) return { reachable: false, reason: "unknown_endpoint" };
   const u = parseBaseUrl(ep.baseUrl);

@@ -3,9 +3,6 @@
   <head>
     <meta charset="UTF-8" />
     <title>Engine UI gallery (dev only)</title>
-    <!-- Dev-only page: `bun run dev`, then open http://localhost:1420/ui-gallery.html
-         Renders the real overlay components with fake data, no Tauri, no daemon.
-         Not part of the app build (vite.config.ts inputs). -->
     <link rel="stylesheet" href="/src/widget.css" />
     <link rel="stylesheet" href="/src/panel.css" />
     <link rel="stylesheet" href="/src/ui/ds.css" />
@@ -16,7 +13,6 @@
       .g-nav a { color: #fff; margin-right: 8px; }
       .g-panel-frame { width: 750px; height: 474px; margin: 24px; }
       .g-widget-frame { width: 360px; }
-      /* First-run onboarding is wider (widget.ts ONBOARDING_WIDTH_LOGICAL). */
       .g-widget-frame.g-onboarding { width: 520px; }
       .g-avatar-row { display: flex; align-items: flex-end; gap: 32px; padding: 32px; margin: 24px; border-radius: 16px; background: #10111a; color: #d5d7e2; font: 12px -apple-system, sans-serif; width: fit-content; }
       .g-avatar-row[data-theme="light"] { background: #f2f3f7; color: #3a3d4a; }

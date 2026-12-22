@@ -1,4 +1,3 @@
-/** Test helper: a scriptable fake of the /voice socket (mirrors ws/connection-manager.test.ts). */
 import { parseClientMessage } from "@agentic/voice-wire";
 import type { VoiceSocketLike } from "./voice-client.js";
 

@@ -7,7 +7,6 @@ import type { Callbacks, ProactiveSettingsCallbacks } from "./ui-types.js";
 
 let host: HTMLElement | null = null;
 afterEach(() => { host?.remove(); host = null; });
-/** Poll with a deadline (no fixed sleeps, CLAUDE.md). */
 async function until(cond: () => boolean, what: string, ms = 2000): Promise<void> {
   const end = Date.now() + ms;
   while (!cond()) {
@@ -89,7 +88,6 @@ test("a failed Unmute says so instead of looking done", async () => {
   await until(() => host!.querySelector("[data-action=unmute]") !== null, "Unmute");
   host!.querySelector<HTMLButtonElement>("[data-action=unmute]")!.click();
   await until(() => host!.querySelector("[data-proactive-error]") !== null, "the error note");
-  // Pressed again: still one note, not a stack of them.
   const unmuteCalls = (): number => m.calls.filter((c) => c === "unmute").length;
   host!.querySelector<HTMLButtonElement>("[data-action=unmute]")!.click();
   await until(() => unmuteCalls() === 2, "the second unmute");

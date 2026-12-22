@@ -10,7 +10,6 @@ describe("voice → presence events", () => {
 
   test("speaking start and end inside a session", () => {
     expect(presenceFor("thinking", "speaking")).toEqual(["speak-start"]);
-    // After the reply the mic is open again: the orb must show listening, not rest.
     expect(presenceFor("speaking", "listening")).toEqual(["speak-end", "listen-start"]);
     expect(presenceFor("speaking", "hearing")).toEqual(["speak-end", "listen-start"]);
     expect(presenceFor("speaking", "thinking")).toEqual(["speak-end", "listen-start"]);

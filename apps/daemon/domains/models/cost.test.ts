@@ -13,7 +13,6 @@ function fakeClient(events: ModelEvent[]): ModelClient {
 }
 
 test("estimateUsd prices input, output and cache tokens from the table", () => {
-  // Haiku 5.5: $0.10 in / $0.50 out / $0.01 cache read / $0.125 cache write per MTok
   const usd = estimateUsd(
     { provider: "anthropic", model: "claude-haiku-5-5" },
     { inputTokens: 1_000_000, outputTokens: 1_000_000, cacheReadTokens: 1_000_000, cacheWriteTokens: 1_000_000 },

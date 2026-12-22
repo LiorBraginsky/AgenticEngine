@@ -1,4 +1,3 @@
-/** Sections: Voice, Presence, Proactivity. */
 import { field, h, section, select, textInput } from "./dom.js";
 import { button } from "../ui/ds.js";
 import type { EngineSettings, Permission, PresenceMode, ReplyLanguage, SettingsView, VoiceModel } from "./types.js";
@@ -37,11 +36,6 @@ function modelDetails(m: VoiceModel | undefined): HTMLElement | null {
   ]);
 }
 
-/**
- * Voice: on/off, reply language, what listens, and one row per language Engine answers in aloud
- * with the voice that speaks it. English is always there; every other language is a row only
- * once the user adds it (here or in onboarding), and can be removed again.
- */
 export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
   const models = view.catalog.voiceModels;
   const stt = models.filter((m) => m.stage === "stt");
@@ -74,7 +68,6 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
     remove.setAttribute("aria-label", `Remove ${LANGUAGE_LABELS[lang]}`);
     return field(LANGUAGE_LABELS[lang], h("span", { className: "row" }, [pick, remove]));
   });
-  // Nothing is added for the user: the list is alphabetical and starts on a placeholder.
   const addable = VOICE_LANGUAGES.filter((l) => !shown.includes(l))
     .sort((x, y) => LANGUAGE_LABELS[x].localeCompare(LANGUAGE_LABELS[y]));
   const add = addable.length === 0 ? null : select(
@@ -100,8 +93,6 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
   ]);
 }
 
-// Characters were removed (2026-12-11): the Engine may still list or store "character"; it
-// shows as the orb and is not offered.
 const PRESENCE_LABELS: Partial<Record<PresenceMode, string>> = {
   orb: "Orb",
   "voice-only": "Voice only (nothing on screen)",
@@ -112,8 +103,6 @@ export function presenceSection(view: SettingsView, draft: EngineSettings, cb: C
     const label = PRESENCE_LABELS[m];
     return label === undefined ? [] : [{ value: m, label }];
   });
-  // A stored look not offered here (the removed "character", or a newer Engine's) shows as such,
-  // so picking Orb is a real change that saves.
   const stored = draft.presence.mode;
   if (!options.some((o) => o.value === stored)) {
     options.push({ value: stored, label: stored === "character" ? "Character (removed, shows as Orb)" : stored });
@@ -160,20 +149,13 @@ export function proactivitySection(view: SettingsView, draft: EngineSettings, cb
 const CHECK_MARK: Record<"clear" | "blocked" | "unknown", string> = { clear: "✓", blocked: "✕", unknown: "?" };
 const CHECK_NOTE: Record<"clear" | "blocked" | "unknown", string> = { clear: "OK now", blocked: "Not now", unknown: "Can't check on this Mac yet" };
 
-/**
- * Speak-first readiness (spec proactivity-speak-first D3/D5): every check right now, "mute today"
- * with Unmute, and the silenced triggers with Restore. Filled in after an async GET; Unmute and
- * Restore go to the daemon (not through Save), so a stale form can't undo them.
- */
 function speakFirstStatus(cb: Callbacks): HTMLElement | null {
   const api = cb.proactive;
   if (!api) return null;
   const box = h("div", { className: "speak-first-status", attrs: { "data-proactive-status": "" } }, [h("span", { className: "hint", text: "Checking…" })]);
-  /** Unmute / Restore: the box re-reads the daemon at once (the form may not reload while an edit is pending). */
   const act = (run: () => Promise<boolean>) => () =>
     void run().then((ok) => {
       if (!ok) {
-        // One note, however many presses failed.
         box.querySelector("[data-proactive-error]")?.remove();
         box.append(h("p", { className: "hint", attrs: { "data-proactive-error": "" }, text: "Not saved: Engine is not reachable." }));
         return;

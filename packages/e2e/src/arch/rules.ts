@@ -1,12 +1,8 @@
-/**
- * Architecture rules: pure functions (graph, layout) -> violations, plus the shrink-only
- * comparison against baseline.json. Every violation message is a one-sentence fix instruction.
- */
 import { z } from "zod";
 import { PLATFORM_KINDS, type Coverage, type Graph, type PlatformKind } from "./graph.js";
 import type { Layout } from "./layout.js";
 
-export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R8" | "R9" | "R10" | "R11" | "R12" | "R13" | "R14" | "R15" | "R16";
+export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R8" | "R9" | "R10" | "R11" | "R12" | "R13" | "R14" | "R15" | "R16" | "R17";
 
 export const RULE_NAMES: Record<RuleId, string> = {
   R1: "door",
@@ -25,6 +21,7 @@ export const RULE_NAMES: Record<RuleId, string> = {
   R14: "vendor names",
   R15: "schema mirror",
   R16: "manifest",
+  R17: "comments",
 };
 
 export const MAX_SOURCE_LINES = 600;
@@ -32,7 +29,6 @@ export const DOC_GROWTH_ALLOWANCE = 10;
 
 export interface Violation {
   rule: RuleId;
-  /** Stable identity, as stored in baseline.json. */
   key: string;
   message: string;
 }
@@ -61,12 +57,10 @@ function under(path: string, root: string): boolean {
   return path.startsWith(`${root}/`);
 }
 
-/** The domain a repo path belongs to, or null (app level, other packages, the overlay). */
 export function domainOf(path: string, layout: Layout): string | null {
   return layout.domains.find((d) => under(path, `${layout.daemonRoot}/${d}`)) ?? null;
 }
 
-/** Every resolved import edge once, as [from, to], sorted. */
 function edges(graph: Graph): [string, string][] {
   const seen = new Set<string>();
   const out: [string, string][] = [];
@@ -98,7 +92,6 @@ export function r1Door(graph: Graph, layout: Layout): Violation[] {
   return out;
 }
 
-/** R12: the kernel entry is the kernel's one door, like a domain's index.ts; kernel files import each other freely. */
 export function r12KernelDoor(graph: Graph, layout: Pick<Layout, "kernel" | "kernelDoor">): Violation[] {
   const { kernel, kernelDoor } = layout;
   if (kernel === undefined || kernelDoor === undefined) return [];
@@ -156,7 +149,6 @@ export function r3AppBoundary(graph: Graph, layout: Layout): Violation[] {
   return [...out, ...packageDirection(graph, layout)];
 }
 
-/** R3, package direction: a contracts package imports no file outside itself; the kernel imports only itself and contracts. */
 function packageDirection(graph: Graph, layout: Layout): Violation[] {
   const out: Violation[] = [];
   const contractOf = (path: string): string | undefined => layout.contracts.find((c) => under(path, c));
@@ -181,7 +173,6 @@ function packageDirection(graph: Graph, layout: Layout): Violation[] {
   return out;
 }
 
-/** Test files are never counted; files under the layout's kernel are the one legal home of platform access. */
 export function r4PlatformAccess(graph: Graph, layout?: Pick<Layout, "kernel">): Violation[] {
   const out: Violation[] = [];
   const kernel = layout?.kernel;
@@ -212,7 +203,6 @@ export function r5Size(graph: Graph): Violation[] {
   return out.sort((x, y) => (x.key < y.key ? -1 : 1));
 }
 
-/** Checked outside the baseline compare: a baselined oversized file may not grow past its count. */
 export function r5Growth(graph: Graph, lineBaseline: Readonly<Record<string, number>>): Violation[] {
   const out: Violation[] = [];
   for (const [path, base] of Object.entries(lineBaseline)) {
@@ -248,7 +238,6 @@ export function r6Documents(graph: Graph, layout: Layout): Violation[] {
   return out.sort((x, y) => (x.key < y.key ? -1 : 1));
 }
 
-/** Checked outside the baseline compare: the rules-doc cap and the per-file line caps. */
 export function r6Caps(graph: Graph, layout: Layout, lineBaseline: Readonly<Record<string, number>>): Violation[] {
   const out: Violation[] = [];
   const allowed = new Set<string>();
@@ -297,7 +286,6 @@ const COVERAGE_LABELS: Record<keyof Coverage, string> = {
   tests: "test files under the test roots",
 };
 
-/** How far a coverage count may rise above its baseline before the baseline must be raised. */
 export const COVERAGE_SLACK = 25;
 
 export function r7Coverage(coverage: Coverage, baseline: Coverage): Violation[] {
@@ -387,10 +375,6 @@ export function r10Layout(graph: Graph, layout: Layout): Violation[] {
   return out;
 }
 
-/**
- * R11: a domain imports no domain above it in layout.domainOrder (lowest first). Every domain,
- * listed in layout.domains or present as a folder under daemonRoot, must be in the order.
- */
 export function r11DomainOrder(graph: Graph, layout: Layout): Violation[] {
   const order = layout.domainOrder ?? [];
   const rank = new Map(order.map((d, i) => [d, i]));
@@ -429,13 +413,10 @@ export function r11DomainOrder(graph: Graph, layout: Layout): Violation[] {
 export interface RuleResult {
   rule: RuleId;
   baseline: number;
-  /** Violations not in the baseline. */
   fresh: Violation[];
-  /** Baseline keys that no longer violate. */
   stale: string[];
 }
 
-/** `hard` violations are always new: no baseline entry can excuse them. */
 export function compare(rule: RuleId, violations: readonly Violation[], baselineKeys: readonly string[], hard: readonly Violation[] = []): RuleResult {
   const base = new Set(baselineKeys);
   const actual = new Set(violations.map((v) => v.key));
@@ -451,7 +432,6 @@ export function summaryLine(result: RuleResult): string {
   return `${result.rule} ${RULE_NAMES[result.rule]}: ${result.baseline} baseline, ${result.fresh.length} new`;
 }
 
-/** Fix instructions for everything a result reports, one per line. */
 export function problems(result: RuleResult): string[] {
   return [
     ...result.fresh.map((v) => v.message),
@@ -468,8 +448,7 @@ function staleLocation(rule: RuleId, key: string): string {
   return `"${key}" in ${rule}`;
 }
 
-/** The flat baseline keys of one list rule, matching Violation.key. */
-export function baselineKeys(baseline: Baseline, rule: Exclude<RuleId, "R7" | "R16">): string[] {
+export function baselineKeys(baseline: Baseline, rule: Exclude<RuleId, "R7" | "R16" | "R17">): string[] {
   if (rule === "R4") return PLATFORM_KINDS.flatMap((kind) => baseline.R4[kind].map((file) => `${kind} ${file}`));
   if (rule === "R5") return Object.keys(baseline.R5);
   if (rule === "R6") return baseline.R6.outside;

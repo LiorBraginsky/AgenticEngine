@@ -1,57 +1,19 @@
-/**
- * "Engine examples": a first-party example MCP server shipped with the daemon, run over stdio
- * with the daemon's own bun (`process.execPath <this file>`). It exists to show MCP Apps working
- * end to end in the overlay, with no install. Only the weather tool uses the network, from this
- * server process (never from an app): the keyless Open-Meteo APIs.
- *
- * Same approach as fixtures/stdio-fixture-server.ts: newline-delimited JSON-RPC by hand, just
- * enough of the protocol (initialize, ping, tools/list, tools/call, resources/list,
- * resources/read). Tool arguments come from a model or an app: untrusted, zod-parsed.
- *
- * Tools:
- *   - `focus_timer`    readOnlyHint → "auto". App ui://engine-examples/focus-timer: a focus
- *                      (Pomodoro) timer card with start / pause / reset.
- *   - `checklist`      readOnlyHint → "auto". App ui://engine-examples/checklist: a checklist
- *                      card the user can tick. Reads a saved list when given its `list_id`.
- *   - `save_checklist` app-only (`_meta.ui.visibility: ["app"]`, never offered to the model).
- *                      Stores the ticked state in this process's memory. It changes server
- *                      state, so it is honestly NOT read-only: its default policy is "ask" and
- *                      the user allows it in Settings → Connectors (or approves it).
- *   - `notes`          readOnlyHint → "auto". App ui://engine-examples/notes: a card listing the
- *                      saved notes (optional `query` filters them).
- *   - `add_note`       model-visible, NOT read-only → "ask". Saves a note, then shows the card.
- *   - `delete_note`    app-only, destructive → "ask". The card's delete button.
- *                      Notes persist in `<dataDir>/examples/notes.json` (notes-store.ts).
- *   - `weather`        readOnlyHint → "auto". App ui://engine-examples/weather: current weather
- *                      and a 1–7 day forecast for a place or coordinates. This server fetches
- *                      Open-Meteo (weather.ts); the card only renders the tool result.
- *
- * The app HTML lives next to this file (apps/*.html): self-contained, inline CSS/JS only.
- */
 import { z } from "zod";
 import { serveStdioLines, writeStdout } from "@agentic/kernel";
 import { MAX_NOTE_CHARS, MAX_NOTE_TITLE, NotesFullError, NotesStore, defaultNotesPath, type Note } from "./notes-store.js";
 import { DEFAULT_WEATHER_TIMEOUT_MS, WeatherArgs, lookupWeather, weatherLabel, type FetchLike } from "./weather.js";
-// Embedded as text at build time, so the compiled daemon (the packaged app's sidecar, which has
-// no source tree) serves them too. bun-types declares every `*.html` import as an HTMLBundle
-// (for Bun.serve); with `type: "text"` the runtime value is the file's text, hence the casts.
 import focusTimerHtml from "./apps/focus-timer.html" with { type: "text" };
 import checklistHtml from "./apps/checklist.html" with { type: "text" };
 import notesHtml from "./apps/notes.html" with { type: "text" };
 import weatherHtml from "./apps/weather.html" with { type: "text" };
 
-/** Absolute path of this script, for spawning it with `bun`. */
 export const ENGINE_EXAMPLES_SERVER_PATH = import.meta.path;
-/** Argument that makes the compiled daemon run this server instead of the daemon (index.ts). */
 export const ENGINE_EXAMPLES_FLAG = "--engine-examples-server";
 
-/** True when `path` is inside a `bun build --compile` executable (no file on disk to run). */
 export function isCompiledModulePath(path: string): boolean {
   return path.startsWith("/$bunfs/") || path.startsWith("B:/~BUN/") || path.startsWith("B:\\~BUN\\");
 }
 
-/** Args for `process.execPath` that start this server: `bun <this file>` from source; the
- *  compiled daemon re-runs itself with ENGINE_EXAMPLES_FLAG. */
 export function engineExamplesArgs(selfPath: string = ENGINE_EXAMPLES_SERVER_PATH): string[] {
   return isCompiledModulePath(selfPath) ? [ENGINE_EXAMPLES_FLAG] : [selfPath];
 }
@@ -62,13 +24,12 @@ export const WEATHER_URI = "ui://engine-examples/weather";
 export const MCP_APP_MIME = "text/html;profile=mcp-app";
 
 const APP_HTML: Record<string, string> = {
-  [FOCUS_TIMER_URI]: focusTimerHtml as unknown as string, // text import, see the imports above
+  [FOCUS_TIMER_URI]: focusTimerHtml as unknown as string,
   [CHECKLIST_URI]: checklistHtml as unknown as string,
   [NOTES_URI]: notesHtml as unknown as string,
   [WEATHER_URI]: weatherHtml as unknown as string,
 };
 
-/** The app HTML for a ui:// URI, or undefined. */
 export function exampleAppHtml(uri: string): string | undefined {
   return Object.hasOwn(APP_HTML, uri) ? APP_HTML[uri] : undefined;
 }
@@ -98,7 +59,6 @@ const AddNoteArgs = z.object({
   title: z.string().trim().max(MAX_NOTE_TITLE, `A title can be at most ${MAX_NOTE_TITLE} characters.`).optional(),
 });
 const DeleteNoteArgs = z.object({ id: z.string().uuid() });
-/** How many notes the text result shows the model (the card shows them all). */
 const NOTES_IN_TEXT = 50;
 type SavedList = { title: string; items: Array<z.infer<typeof ChecklistItem>> };
 
@@ -211,18 +171,11 @@ const errorResult = (text: string): ToolResult => ({ content: [{ type: "text", t
 const invalid = (error: z.ZodError): ToolResult => errorResult(`Invalid arguments: ${error.issues[0]?.message ?? "invalid"}`);
 
 export interface ExampleStateOptions {
-  /** Where notes are kept. Default: `defaultNotesPath()` (from AGENTIC_DATA_DIR or HOME). */
   notesPath?: string;
-  /** The fetch the weather tool uses. Default: the global fetch. Tests inject a fake. */
   fetch?: FetchLike;
-  /** Per-request timeout of the weather tool, in ms. */
   weatherTimeoutMs?: number;
 }
 
-/**
- * The server's state: checklists in memory (per process; gone when the connector stops), notes on
- * disk (NotesStore), and the weather tool's fetch.
- */
 export class ExampleState {
   private readonly lists = new Map<string, SavedList>();
   private readonly notes: NotesStore;
@@ -268,7 +221,7 @@ export class ExampleState {
         if (oldest !== undefined) this.lists.delete(oldest);
       }
       const saved: SavedList = { title: a.data.title || "Checklist", items: a.data.items };
-      this.lists.delete(a.data.list_id); // re-insert: Map order = recency for the eviction above
+      this.lists.delete(a.data.list_id);
       this.lists.set(a.data.list_id, saved);
       const done = saved.items.filter((i) => i.done).length;
       return {
@@ -357,7 +310,7 @@ interface RpcRequest {
 }
 
 function handle(state: ExampleState, req: RpcRequest, send: (msg: unknown) => void): void {
-  if (req.id === undefined) return; // notifications: nothing to do
+  if (req.id === undefined) return;
   const id = req.id;
   const reply = (result: unknown) => send({ jsonrpc: "2.0", id, result });
   const fail = (code: number, message: string) => send({ jsonrpc: "2.0", id, error: { code, message } });
@@ -396,7 +349,6 @@ function handle(state: ExampleState, req: RpcRequest, send: (msg: unknown) => vo
       const uri = typeof p["uri"] === "string" ? p["uri"] : "";
       const html = exampleAppHtml(uri);
       if (html === undefined) return fail(-32002, "resource not found");
-      // No csp domains: the apps need no network at all (weather data comes in the tool result), so the host's CSP stays default-src 'none'.
       return reply({ contents: [{ uri, mimeType: MCP_APP_MIME, text: html, _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] } } } }] });
     }
     default:
@@ -406,18 +358,15 @@ function handle(state: ExampleState, req: RpcRequest, send: (msg: unknown) => vo
 
 if (import.meta.main) runEngineExamplesServer();
 
-/** Serve newline-delimited JSON-RPC on stdin/stdout until stdin ends. */
 export function runEngineExamplesServer(): void {
   const state = new ExampleState();
   const send = (msg: unknown) => writeStdout(JSON.stringify(msg) + "\n");
-  // A runaway line is dropped rather than grown forever (the cap is checked before splitting).
   serveStdioLines(
     (line) => {
       try {
         const msg = JSON.parse(line) as unknown;
         if (msg && typeof msg === "object" && typeof (msg as RpcRequest).method === "string") handle(state, msg as RpcRequest, send);
       } catch {
-        // malformed line: ignore
       }
     },
     { maxPending: 4 * 1024 * 1024, capCheck: "before-split" },

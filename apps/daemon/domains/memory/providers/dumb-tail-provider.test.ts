@@ -199,3 +199,18 @@ test("label-consistency: retrieve output starts with REMEMBERED_LABEL === '[reme
   expect(slice.messages[0]!.content.startsWith(REMEMBERED_LABEL)).toBe(true);
   store.close();
 });
+
+test("distill reads only the turns after the watermark, not the whole thread again", async () => {
+  const store = freshStore();
+  const hook = new ConsolidationHook(store);
+  registerDistiller(hook, store, provider, new RuleBasedScanner());
+  const t = store.createThread();
+  store.appendMessages(t, [{ role: "user", content: "already distilled" }], "s1");
+  await hook.dismiss([t]);
+
+  store.appendMessages(t, [{ role: "user", content: "new since then" }], "s2");
+  const delta = await provider.distill(store, t);
+
+  expect(delta.ops.map((op) => op.fact)).toEqual(["new since then"]);
+  store.close();
+});

@@ -24,7 +24,6 @@ const pending = new PendingApprovals().create({
 });
 const app = approvalCardApp(pending)!;
 
-
 let mounted: MountedApp | undefined;
 let debugSpy: Mock<typeof console.debug> | undefined;
 const iframeProto = window.HTMLIFrameElement.prototype;

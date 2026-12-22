@@ -359,7 +359,6 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     ];
   }
 
-
   function keyScreen(vendor: string, error?: string, replace = false): Node[] {
     const back = backButton();
     if (saved(vendor) && !replace) {

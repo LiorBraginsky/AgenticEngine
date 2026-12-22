@@ -2,7 +2,6 @@ import { test, expect, spyOn } from "bun:test";
 import { createSerial, loadSettings, MAX_WRITES, saveSettings, storeKey, updateSettings, type SettingsApiDeps } from "./api.js";
 import { revisioned, sampleView } from "./fixtures.test-util.js";
 
-
 type Call = { url: string; init?: RequestInit };
 function fakeFetch(status: number, body: unknown, calls: Call[]): SettingsApiDeps["fetchFn"] {
   return (url, init) => {

@@ -261,7 +261,6 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.assertNotIn(b"Traceback", self.w.stderr)
 
 
-
 class SttLanguageTest(unittest.TestCase):
     """The language of a transcript is told once, by the daemon (identifyLang in text.ts): the
     worker passes on a language only when the model itself names one."""

@@ -32,7 +32,11 @@ const IN_TRANSACTION = "CallExpression[callee.property.name='transaction'] > :fu
 const FILE_OR_NETWORK_CALL = "/^(append|write|copy|rename|truncate|ftruncate|rm|unlink|mkdir|chmod)\\w*Sync$|^(writeFileAtomic|moveFile|removeFile|ensureDir|downloadToFile|fetch\\w*|\\w*[mM]irror\\w*)$/";
 const TRANSACTION_MESSAGE = "A rolled back transaction cannot take this back. Collect the data inside, then write the file, the mirror or the network after the transaction returns.";
 
+const START_PROGRAM = "CallExpression:matches([callee.name=/^(runProcess|startProcess)$/], [callee.property.name=/^(spawn|spawnSync)$/])";
+const FULL_PATH_MESSAGE = "PATH decides which program this runs. Write the full path, for example /usr/bin/open.";
+
 const PRODUCT_SYNTAX = [
+  { selector: `${START_PROGRAM} > ArrayExpression.arguments:first-child > Literal.elements:first-child[value=/^[^/]/]`, message: FULL_PATH_MESSAGE },
   { selector: `${IN_TRANSACTION} CallExpression[callee.name=${FILE_OR_NETWORK_CALL}]`, message: TRANSACTION_MESSAGE },
   { selector: `${IN_TRANSACTION} CallExpression[callee.property.name=${FILE_OR_NETWORK_CALL}]`, message: TRANSACTION_MESSAGE },
   { selector: `${IN_TRANSACTION}[async=true]`, message: "A transaction commits before an async callback finishes. Await first, then run a synchronous transaction." },

@@ -55,7 +55,7 @@ describe("prose dressed as a directive or a link", () => {
 
 describe("comments in TypeScript", () => {
   const eslint = new ESLint({ cwd: posix.resolve(import.meta.dir, "../../../..") });
-  const strays = async (code: string, file = "packages/kernel/src/sample.ts"): Promise<number[]> => {
+  const strays = async (code: string, file = "packages/kernel/src/index.ts"): Promise<number[]> => {
     const [result] = await eslint.lintText(code, { filePath: file });
     return (result?.messages ?? []).filter((m) => m.ruleId === "engine/no-comments").map((m) => m.line);
   };

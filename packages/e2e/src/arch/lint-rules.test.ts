@@ -15,6 +15,46 @@ const PRODUCT_FILE = "packages/kernel/src/index.ts";
 
 const syntax = (code: string, file = PRODUCT_FILE): Promise<number[]> => found("no-restricted-syntax", code, file);
 
+describe("parsed JSON is unknown until it is checked", () => {
+  const json = (code: string, file = PRODUCT_FILE): Promise<number[]> => found("engine-json/is-unknown", code, file);
+
+  test("JSON used as any, and JSON cast straight to a shape, are reported", async () => {
+    expect(
+      await json(`export async function read(res: Response, text: string): Promise<string> {
+  const a = JSON.parse(text);
+  const b = (await res.json()) as { name: string };
+  const c: { name: string } = JSON.parse(text);
+  return a.name + b.name + c.name + JSON.parse(text).name;
+}
+`),
+    ).toEqual([2, 3, 4, 5]);
+  });
+
+  test("a body that the types leave as any is reported", async () => {
+    expect(await json("export async function read(res: { json(): Promise<any> }): Promise<string> {\n  const body = await res.json();\n  return body.name;\n}\n")).toEqual([2]);
+  });
+
+  test("JSON that goes to unknown, to a schema or nowhere is not", async () => {
+    expect(
+      await json(`declare const Schema: { parse(x: unknown): { name: string }; json(): string };
+export async function read(res: Response, text: string): Promise<unknown> {
+  const a: unknown = JSON.parse(text);
+  const b = (await res.json()) as unknown;
+  Schema.parse(JSON.parse(text));
+  Schema.parse(await res.json());
+  JSON.parse(text);
+  Schema.json();
+  return [a, b].length ? res.json() : JSON.parse(text);
+}
+`),
+    ).toEqual([]);
+  });
+
+  test("tests are left alone", async () => {
+    expect(await json('export const a = JSON.parse("{}");\n', "packages/kernel/src/platform/db.test.ts")).toEqual([]);
+  });
+});
+
 describe("a transaction callback writes only to the database", () => {
   test("files, the mirror, the network and an async callback are reported", async () => {
     expect(

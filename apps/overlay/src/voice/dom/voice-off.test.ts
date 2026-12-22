@@ -15,10 +15,14 @@ let win: GlobalWindow;
 let sockets: string[];
 let settingsCalls: string[];
 let deliver: (event: string) => void;
+let shellAnswers: Record<string, unknown>;
+let daemonSays: (message: object) => void;
 
 class FakeSocket {
   binaryType = "blob";
-  addEventListener(): void {}
+  addEventListener(type: string, cb: (ev: { data: string }) => void): void {
+    if (type === "message") daemonSays = (message) => cb({ data: JSON.stringify(message) });
+  }
   send(): void {}
   close(): void {}
 }
@@ -48,7 +52,8 @@ beforeEach(() => {
   const callbacks = new Map<number, Callback>();
   const listeners = new Map<string, number[]>();
   let next = 1;
-  const answers: Record<string, unknown> = {
+  daemonSays = () => { throw new Error("no voice socket"); };
+  shellAnswers = {
     voice_muted: true,
     "plugin:window|cursor_position": new Error("no pointer"),
   };
@@ -64,7 +69,7 @@ beforeEach(() => {
         listeners.set(args.event, [...(listeners.get(args.event) ?? []), args.handler]);
         return Promise.resolve(args.handler);
       }
-      const a = answers[cmd];
+      const a = shellAnswers[cmd];
       return a instanceof Error ? Promise.reject(a) : Promise.resolve(a ?? null);
     },
     metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
@@ -323,4 +328,32 @@ test("the Engine cannot be asked when the palette is shown: the button is not ma
   await showPalette(m);
   expect(offMark(m.button)).toBeUndefined();
   expect(m.button.getAttribute("aria-label")).toBe("Voice");
+});
+
+test("an error text from the daemon is shown as text: its markup makes no element", async () => {
+  const m = mount(true);
+  await muteRead();
+  m.button.click();
+  await until("the session started", () => sockets.length === 1);
+  const message = 'no <img class="injected" src="x"> voice';
+  daemonSays({ type: "voice_error", code: "tts_failed", message });
+  expect(m.label.textContent).toBe(`error: ${message}`);
+  expect(m.label.childElementCount).toBe(0);
+  expect(document.querySelector(".injected")).toBeNull();
+  m.voice.stop();
+});
+
+test("the tray's mute state cannot be read: no way of starting voice opens a session, as the tray may say muted", async () => {
+  shellAnswers["voice_muted"] = new Error("the shell did not answer");
+  const m = mount(true);
+  await until("the failure shown", () => m.label.textContent === "error: could not read the tray mute state");
+  m.button.click();
+  expect(m.voice.active).toBe(false);
+  m.voice.start();
+  expect(m.voice.active).toBe(false);
+  m.voice.setTarget("claude_code");
+  expect(m.voice.active).toBe(false);
+  await muteRead();
+  expect(settingsCalls).toEqual([]);
+  expect(sockets).toEqual([]);
 });

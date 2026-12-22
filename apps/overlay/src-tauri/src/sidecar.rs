@@ -101,8 +101,6 @@ impl RestartPolicy {
     }
 }
 
-/// `<dataDir>`: AGENTIC_DATA_DIR, else `$HOME/.agentic-engine`.
-/// Mirrors `resolveDataDir()` in packages/kernel/src/platform/data-dir.ts.
 pub fn data_dir() -> Result<PathBuf, String> {
     data_dir_from(std::env::var("AGENTIC_DATA_DIR").ok(), std::env::var("HOME").ok())
 }
@@ -596,6 +594,18 @@ mod tests {
             PathBuf::from("/h/.agentic-engine")
         );
         assert!(data_dir_from(None, None).is_err());
+    }
+
+    #[test]
+    fn data_dir_matches_the_cases_the_daemon_is_tested_with() {
+        let cases: serde_json::Value = serde_json::from_str(include_str!("../fixtures/data-dir.json")).unwrap();
+        let cases = cases.as_array().unwrap();
+        assert!(!cases.is_empty());
+        for c in cases {
+            let var = |name: &str| c[name].as_str().map(str::to_string);
+            let got = data_dir_from(var("AGENTIC_DATA_DIR"), var("HOME")).unwrap();
+            assert_eq!(got, PathBuf::from(c["folder"].as_str().unwrap()), "{}", c["case"]);
+        }
     }
 
     #[test]

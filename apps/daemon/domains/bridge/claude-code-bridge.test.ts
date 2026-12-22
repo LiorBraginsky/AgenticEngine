@@ -1,7 +1,18 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { ClaudeCodeBridge, BRIDGE_REPLACED_CODE, type BridgeSocket } from "./claude-code-bridge.js";
 import { EngineVoiceChannel, type ChannelSocket } from "./channel.js";
 import { MAX_BRIDGE_TEXT } from "./wire.js";
+
+function captureOutput(): { text(): string; restore(): void } {
+  const spies = [
+    ...(["log", "info", "warn", "error", "debug"] as const).map((m) => spyOn(console, m)),
+    ...[process.stdout, process.stderr].map((s) => spyOn(s, "write")),
+  ];
+  return {
+    text: () => spies.flatMap((s) => s.mock.calls.map((args: unknown[]) => args.map((a) => (typeof a === "string" ? a : Bun.inspect(a))).join(" "))).join("\n"),
+    restore: () => spies.forEach((s) => s.mockRestore()),
+  };
+}
 
 class FakeServerSocket implements BridgeSocket {
   readonly data = {};
@@ -78,6 +89,7 @@ afterEach(() => {
 function makeChannel(speakTimeoutMs = 10_000) {
   const lines: Record<string, unknown>[] = [];
   const sockets: FakeClientSocket[] = [];
+  const logs: string[] = [];
   const ch = new EngineVoiceChannel({
     write: (l) => lines.push(JSON.parse(l) as Record<string, unknown>),
     url: "ws://127.0.0.1:1/bridge",
@@ -88,6 +100,7 @@ function makeChannel(speakTimeoutMs = 10_000) {
       return s;
     },
     speakTimeoutMs,
+    log: (l) => logs.push(l),
   });
   channels.push(ch);
   ch.start();
@@ -98,7 +111,7 @@ function makeChannel(speakTimeoutMs = 10_000) {
     return rpcId;
   };
   const result = (rpcId: number) => lines.find((l) => l.id === rpcId)?.result as { isError?: boolean; content: { text: string }[] } | undefined;
-  return { ch, lines, sockets, speak, result };
+  return { ch, lines, sockets, logs, speak, result };
 }
 
 test("channel: speak before Engine is reachable is reported as not heard; invalid args are an error", () => {
@@ -135,6 +148,50 @@ test("channel: utterance → channel notification; speak waits for the daemon's 
   expect(result(r2)?.content[0]!.text).toContain("connection closed");
 });
 
+test("channel: the log holds lifecycle lines only, never what the user said or Claude spoke", () => {
+  const output = captureOutput();
+  try {
+    const { sockets, logs, speak, result } = makeChannel();
+    speak("marker-too-early");
+    const s = sockets[0]!;
+    s.emit("open");
+    s.emit("message", JSON.stringify({ type: "utterance", utterance_id: "1", text: "marker-utterance" }));
+    s.emit("message", JSON.stringify({ type: "bogus", text: "marker-bogus" }));
+    const said = speak("marker-spoken");
+    s.emit("message", JSON.stringify({ type: "speak_result", id: "1", spoken: true }));
+    expect(result(said)?.content[0]!.text).toBe("spoken");
+    speak("marker-pending");
+    s.emit("close");
+    expect(logs).toEqual(["[engine-voice] connected to Engine", "[engine-voice] Engine connection closed; reconnecting"]);
+    expect(output.text()).not.toContain("marker");
+  } finally {
+    output.restore();
+  }
+});
+
+test("channel: a speak that times out, has bad arguments or was not heard is not logged", async () => {
+  const output = captureOutput();
+  try {
+    const { ch, sockets, logs, speak, result } = makeChannel(20);
+    const s = sockets[0]!;
+    s.emit("open");
+    expect(result(speak({ marker: true }))?.isError).toBe(true);
+    expect(result(speak("marker".repeat(MAX_BRIDGE_TEXT)))?.isError).toBe(true);
+    ch.handleLine(JSON.stringify({ jsonrpc: "2.0", id: 99, method: "tools/call", params: { name: "marker", arguments: { text: "marker" } } }));
+    ch.handleLine("{marker");
+    speak("marker-refused");
+    s.emit("message", JSON.stringify({ type: "speak_result", id: "1", spoken: false, reason: "marker" }));
+    const late = speak("marker-late");
+    const deadline = Date.now() + 2000;
+    while (!result(late) && Date.now() < deadline) await new Promise<void>((r) => setImmediate(r));
+    expect(result(late)?.content[0]!.text).toContain("did not answer");
+    expect(logs).toEqual(["[engine-voice] connected to Engine"]);
+    expect(output.text()).not.toContain("marker");
+  } finally {
+    output.restore();
+  }
+});
+
 test("channel: a speak the daemon never answers times out as not heard", async () => {
   const { sockets, speak, result } = makeChannel(20);
   sockets[0]!.emit("open");
@@ -157,6 +214,44 @@ test("channel: replaced by another session's channel → does not reconnect (no 
   expect(sockets.length).toBe(1);
   channels[0]!.handleLine(JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "rm", arguments: {} } }));
   expect(lines.find((l) => l.id === 9)?.error).toEqual({ code: -32602, message: "unknown tool" });
+});
+
+test("bridge: neither the user's turn nor Claude's speech is logged, also when speech or sending fails", () => {
+  const output = captureOutput();
+  try {
+    const bridge = new ClaudeCodeBridge();
+    const a = new FakeServerSocket();
+    bridge.open(a);
+    expect(bridge.forward("marker-utterance")).toBe(true);
+    const speak = (text: unknown) => bridge.message(a, JSON.stringify({ type: "speak", id: "1", text }));
+    const sinks: Parameters<ClaudeCodeBridge["setSink"]>[0][] = [
+      () => ({ spoken: true }),
+      () => ({ spoken: false, reason: "voice off" }),
+      () => {
+        throw new Error("tts down");
+      },
+    ];
+    for (const sink of sinks) {
+      bridge.setSink(sink);
+      speak("marker-speech");
+    }
+    speak({ marker: true });
+    bridge.message(a, "{marker");
+    expect(a.sent.slice(1)).toEqual([
+      { type: "speak_result", id: "1", spoken: true },
+      { type: "speak_result", id: "1", spoken: false, reason: "voice off" },
+      { type: "speak_result", id: "1", spoken: false, reason: "speech failed" },
+    ]);
+    a.send = () => {
+      throw new Error("closed");
+    };
+    expect(bridge.forward("marker-lost")).toBe(false);
+    const logged = output.text();
+    expect(logged).toContain("[bridge] speak failed: tts down");
+    expect(logged).not.toContain("marker");
+  } finally {
+    output.restore();
+  }
 });
 
 test("bridge: a turn longer than the wire allows is cut, not dropped", () => {

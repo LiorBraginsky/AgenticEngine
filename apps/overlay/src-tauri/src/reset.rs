@@ -33,9 +33,6 @@ pub fn connector_accounts(dump: &str, service: &str) -> Vec<String> {
     out
 }
 
-/// The `connector.` prefix the daemon's connectors/secrets.ts uses, with a safe charset. Broader
-/// than the daemon's ACCOUNT_RE on purpose (an older account shape is removed too), but never an
-/// API key (`*_API_KEY`) or a sign-in (`chatgpt.*`).
 fn is_connector_account(a: &str) -> bool {
     let Some(rest) = a.strip_prefix("connector.") else { return false };
     !rest.is_empty()
@@ -282,6 +279,16 @@ attributes:
         assert!(!is_connector_account("connector."));
         assert!(!is_connector_account("connector.a b"));
         assert!(!is_connector_account("connector.a;rm"));
+    }
+
+    #[test]
+    fn connector_items_with_names_the_daemon_no_longer_writes_are_removed_too() {
+        let older = ["connector.notion", "connector.notion.token", "connector.My_Server.oauth", "connector.a-connector-id-longer-than-24.oauth"];
+        let dump: String = older
+            .iter()
+            .map(|a| format!("keychain: \"k\"\n    \"acct\"<blob>=\"{a}\"\n    \"svce\"<blob>=\"{SERVICE}\"\n"))
+            .collect();
+        assert_eq!(connector_accounts(&dump, SERVICE), older);
     }
 
     #[test]

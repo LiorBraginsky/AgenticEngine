@@ -1,10 +1,21 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { closeSync, fstatSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AnnounceOptions } from "../voice/index.js";
 import { ANSWER_MARGIN_MS, ApprovalHost, approveServerArgs, describeRequest, quietWhileAsking, speakCommand, spokenProjectName, parseYesNo, VoiceApprovals, writeApproveMcpConfig, type Decision } from "./approvals.js";
 import { APPROVE_SECRET_ENV, APPROVE_SERVER_FLAG, APPROVE_SOCKET_ENV, ApproveServer, socketAsk } from "./approve-server.js";
+
+function captureOutput(): { text(): string; restore(): void } {
+  const spies = [
+    ...(["log", "info", "warn", "error", "debug"] as const).map((m) => spyOn(console, m)),
+    ...[process.stdout, process.stderr].map((s) => spyOn(s, "write")),
+  ];
+  return {
+    text: () => spies.flatMap((s) => s.mock.calls.map((args: unknown[]) => args.map((a) => (typeof a === "string" ? a : Bun.inspect(a))).join(" "))).join("\n"),
+    restore: () => spies.forEach((s) => s.mockRestore()),
+  };
+}
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -251,6 +262,40 @@ describe("VoiceApprovals", () => {
   });
 });
 
+test("a permission request leaves no tool input, project name, question or spoken answer in the log, whatever becomes of it", async () => {
+  const output = captureOutput();
+  try {
+    const said: { text: string; onHeard: ((at?: number) => void) | undefined }[] = [];
+    let voiceOn = true;
+    const approvals = new VoiceApprovals({
+      speak: (text, opts) => (said.push({ text, onHeard: opts.onHeard }), voiceOn ? { spoken: true } : { spoken: false, reason: "voice off" }),
+    });
+    cleanups.push(() => approvals.cancel());
+    const request = JSON.stringify({ command: "git marker" });
+    const ask = (signal?: AbortSignal) => approvals.ask("Bash", request, signal, { name: "marker project" });
+
+    const answered = ask();
+    expect(said[0]!.text).toBe("Project marker project. Claude Code wants to run the command git space marker. Say yes or no.");
+    expect((await ask()).message).toContain("Another permission question");
+    said.at(-1)!.onHeard?.(undefined);
+    said.at(-1)!.onHeard?.(10);
+    approvals.answer("marker what", 1000);
+    said.at(-1)!.onHeard?.(2000);
+    approvals.answer("yes", 3000);
+    expect(await answered).toEqual({ allow: true });
+
+    expect((await approvals.ask("Bash", JSON.stringify({ command: "echo marker | sh" }))).message).toContain("can't be read aloud");
+    expect((await approvals.ask("Read", JSON.stringify({ file_path: "/marker" }))).allow).toBe(false);
+    expect((await approvals.ask("Bash", "{marker")).allow).toBe(false);
+    expect((await ask(AbortSignal.abort())).message).toContain("withdrawn");
+    voiceOn = false;
+    expect((await ask()).message).toContain("voice is off");
+    expect(output.text()).not.toMatch(/marker|say yes or no/i);
+  } finally {
+    output.restore();
+  }
+});
+
 test("quietWhileAsking: Claude's words are not spoken while a question waits", async () => {
   const said: string[] = [];
   const approvals = new VoiceApprovals({ speak: (t) => (said.push(t), { spoken: true }) });
@@ -300,6 +345,37 @@ describe("engine_approve server", () => {
     const down = await call(3, "tools/call", { name: "approve", arguments: { tool_name: "Bash" } });
     expect(JSON.parse((down.result as { content: { text: string }[] }).content[0]!.text)).toEqual({ behavior: "deny", message: "Engine could not ask the user." });
   });
+});
+
+test("engine_approve and its socket never log the tool input: allowed, denied, unreadable or failed", async () => {
+  const output = captureOutput();
+  try {
+    const input = { command: "marker" };
+    const outcomes = [() => Promise.resolve({ allow: true }), () => Promise.resolve({ allow: false }), () => Promise.reject(new Error("down"))];
+    for (const outcome of outcomes) {
+      const asked: string[] = [];
+      const h = new ApprovalHost({ dataDir: tempDir(), ask: (_t, i) => (asked.push(i), outcome()) });
+      cleanups.push(() => h.stop());
+      expect(h.start()).toBe(true);
+      for (const secret of [h.secret, "f".repeat(48), "short"]) {
+        const replies: string[] = [];
+        const server = new ApproveServer((l) => replies.push(l), socketAsk(h.socketPath, secret));
+        const call = (params: unknown) => server.handleLine(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params }));
+        call({ name: "approve", arguments: { tool_name: "Bash", input } });
+        call({ name: "approve", arguments: { input } });
+        call({ name: "marker", arguments: { input } });
+        server.handleLine("{marker");
+        server.handleLine(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "marker", params: input }));
+        const deadline = Date.now() + 3000;
+        while (replies.length < 4 && Date.now() < deadline) await Bun.sleep(2);
+        expect(replies).toHaveLength(4);
+      }
+      expect(asked).toEqual([JSON.stringify(input)]);
+    }
+    expect(output.text()).not.toContain("marker");
+  } finally {
+    output.restore();
+  }
 });
 
 describe("ApprovalHost over its Unix socket", () => {

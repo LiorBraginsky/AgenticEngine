@@ -1,18 +1,3 @@
-/**
- * Curated connector catalog: a short, reviewed list of popular MCP servers the user can add in
- * one click (Settings → Connectors → Catalog).
- *
- * - Static and zod-validated at module load: a malformed entry throws on import, so a bad edit
- *   fails every test instead of shipping.
- * - Only official vendor servers or `modelcontextprotocol` reference servers. Each entry records
- *   the page its URL / command was checked against (2026-12-09).
- * - An entry becomes a normal connector through `ConnectorStore.add` (secrets → Keychain as for
- *   every connector). Placeholders the user fills are whole arguments only (`{{NAME}}`), never
- *   spliced into a string, and the stdio transport never runs a shell.
- * - Decision: catalog adds are an explicit click, so they start ENABLED (imports from Claude
- *   Desktop start disabled because the user did not pick each one). They are stored with
- *   source "manual": adding a "catalog" source would change the on-disk schema.
- */
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 import { hostExecPath, isDirectory, pathExists } from "@agentic/kernel";

@@ -1,13 +1,3 @@
-/**
- * Daemon end of the Claude Code bridge (spec claude-code-voice-bridge, phase 1).
- *
- * Holds at most one connected engine-voice channel (a newer one replaces the older). In Claude
- * Code mode the voice session forwards finished spoken turns here (`forward`); Claude's `speak`
- * calls come back as frames and are handed to the speech sink (the VoiceHub), whose answer goes
- * back to the channel as `speak_result`.
- *
- * Privacy: no utterance or spoken text is logged.
- */
 import { MAX_BRIDGE_TEXT, parseBridgeClientMessage, type BridgeServerMessage } from "./wire.js";
 
 export interface BridgeSocket {

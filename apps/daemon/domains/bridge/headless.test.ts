@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, jest, test } from "bun:test";
+import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeClaudeBinary } from "./fixtures/fake-claude-bin.js";
-import { childEnv, EXIT_DRAIN_MS, findClaudeBinary, HeadlessClaudeCode, parseClaudeLine, tooBroad, type ClaudeProcess, userLine, VOICE_SYSTEM_PROMPT } from "./headless.js";
+import { childEnv, EXIT_DRAIN_MS, findClaudeBinary, HeadlessClaudeCode, parseClaudeLine, tooBroad, type ClaudeProcess, type RunOutcome, userLine, VOICE_SYSTEM_PROMPT } from "./headless.js";
 import { MAX_BRIDGE_TEXT } from "./wire.js";
 
 async function until<T>(get: () => T | undefined, what: string, timeoutMs = 5000): Promise<T> {
@@ -14,6 +14,17 @@ async function until<T>(get: () => T | undefined, what: string, timeoutMs = 5000
     if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
     await Bun.sleep(5);
   }
+}
+
+function captureOutput(): { text(): string; restore(): void } {
+  const spies = [
+    ...(["log", "info", "warn", "error", "debug"] as const).map((m) => spyOn(console, m)),
+    ...[process.stdout, process.stderr].map((s) => spyOn(s, "write")),
+  ];
+  return {
+    text: () => spies.flatMap((s) => s.mock.calls.map((args: unknown[]) => args.map((a) => (typeof a === "string" ? a : Bun.inspect(a))).join(" "))).join("\n"),
+    restore: () => spies.forEach((s) => s.mockRestore()),
+  };
 }
 
 const runners: HeadlessClaudeCode[] = [];
@@ -327,6 +338,44 @@ describe("HeadlessClaudeCode with the fake claude", () => {
     expect(runner.available).toBe(false);
     expect(runner.unavailableReason).toContain("not installed");
     expect(runner.forward("hi")).toBe(false);
+  });
+
+  test("the log says what the process does, never what the user or Claude Code said", async () => {
+    const output = captureOutput();
+    const spawned = spyOn(Bun, "spawn");
+    try {
+      const { runner, spoken } = setup(null, { log: undefined, resume: { sessionId: "missing-1", fork: false } });
+      runner.forward("marker-spoken");
+      await until(() => spoken[0], "answer after the retry");
+      let outcome: RunOutcome | undefined;
+      runner.run("marker-task", (o) => (outcome = o));
+      await until(() => outcome, "task result");
+      runner.forward("marker please crash");
+      await until(() => spoken.find((t) => t.includes("stopped before")), "crash notice");
+      runner.forward("marker please fail");
+      await until(() => spoken.find((t) => t.includes("Not logged in.")), "error result");
+      await until(() => (runner.state === "stopped" ? true : undefined), "exit handled");
+      const logged = output.text();
+      expect(logged).toContain("[claude-code] started");
+      expect(logged).toContain("[claude-code] exited with code 3");
+      for (const words of ["marker", "thinking", "You said", "Not logged in"]) expect(logged).not.toContain(words);
+      expect(spawned.mock.calls.length).toBeGreaterThan(1);
+      for (const call of spawned.mock.calls as unknown[][]) expect(call[1]).toMatchObject({ stdout: "pipe", stderr: "ignore" });
+    } finally {
+      spawned.mockRestore();
+      output.restore();
+    }
+  });
+
+  test("a write to a child that already died (EPIPE on flush) is no unhandled rejection; its exit is told once", async () => {
+    const child = handDrivenProcess();
+    const flush = () => Promise.reject(new Error("EPIPE: broken pipe, write"));
+    const { runner, spoken } = setup(null, { spawn: () => ({ ...child.proc, stdin: { write: () => undefined, flush } }) });
+    expect(runner.forward("hi")).toBe(true);
+    child.exit(1);
+    child.closeStdout();
+    await until(() => (runner.state === "stopped" ? true : undefined), "exit handled");
+    expect(spoken).toEqual(["Claude Code stopped before it answered. Say it again to restart it."]);
   });
 
   test("stop kills the process and refuses later turns", async () => {

@@ -119,7 +119,6 @@
       "apps/daemon/scripts/embed-probe.ts",
       "apps/daemon/scripts/forget-roundtrip-probe.ts",
       "apps/daemon/scripts/incremental-distill-probe.ts",
-      "apps/daemon/scripts/keychain-prod-probe.ts",
       "apps/daemon/scripts/memory-action-e2e-ws-probe.ts",
       "apps/daemon/scripts/memory-action-tool-probe.ts",
       "apps/daemon/scripts/memory-demo-harness.ts",
@@ -157,7 +156,6 @@
       "apps/daemon/scripts/forget-roundtrip-probe.ts",
       "apps/daemon/scripts/gemini-latency-probe.ts",
       "apps/daemon/scripts/incremental-distill-probe.ts",
-      "apps/daemon/scripts/keychain-prod-probe.ts",
       "apps/daemon/scripts/keychain-set.ts",
       "apps/daemon/scripts/memory-action-e2e-ws-probe.ts",
       "apps/daemon/scripts/memory-action-tool-probe.ts",
@@ -191,7 +189,6 @@
       "apps/daemon/scripts/build-sidecar.ts",
       "apps/daemon/scripts/chatgpt-sign-in.ts",
       "apps/daemon/scripts/fts5-unicode61-check.ts",
-      "apps/daemon/scripts/keychain-prod-probe.ts",
       "apps/daemon/scripts/keychain-set.ts",
       "apps/daemon/scripts/small-model-eval.ts",
       "apps/daemon/scripts/test-client.ts",
@@ -217,7 +214,6 @@
     "apps/daemon/domains/connectors/manager.ts": 885,
     "apps/daemon/domains/memory/store.ts": 1748,
     "apps/daemon/domains/voice/turn-taker.ts": 721,
-    "apps/daemon/domains/voice/voice-session.ts": 606,
     "apps/daemon/scripts/memory-demo-harness.ts": 1503,
     "apps/overlay/src/main.ts": 1086
   },
@@ -262,9 +258,9 @@
     }
   },
   "R7": {
-    "rootTsconfig": 545,
-    "overlayTsconfig": 144,
-    "tests": 368
+    "rootTsconfig": 574,
+    "overlayTsconfig": 145,
+    "tests": 387
   },
   "R8": [
     "apps/daemon/domains/memory/embedding/local-wasm-embedding-provider.ts import.meta.resolve",
@@ -383,7 +379,6 @@
     "apps/daemon/scripts/chatgpt-sign-in.ts openai",
     "apps/daemon/scripts/gemini-latency-probe.ts gemini",
     "apps/daemon/scripts/gemini-latency-probe.ts google",
-    "apps/daemon/scripts/keychain-prod-probe.ts anthropic",
     "apps/daemon/scripts/memory-action-e2e-ws-probe.ts anthropic",
     "apps/daemon/scripts/memory-demo-harness.ts anthropic",
     "apps/daemon/scripts/smart-distiller-probe.ts anthropic",

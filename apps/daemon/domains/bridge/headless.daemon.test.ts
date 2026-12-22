@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -21,13 +21,26 @@ const ENV_KEYS = [
   "AGENTIC_EXTERNAL_AGENTS",
 ];
 
+function captureOutput(): { text(): string; restore(): void } {
+  const spies = [
+    ...(["log", "info", "warn", "error", "debug"] as const).map((m) => spyOn(console, m)),
+    ...[process.stdout, process.stderr].map((s) => spyOn(s, "write")),
+  ];
+  return {
+    text: () => spies.flatMap((s) => s.mock.calls.map((args: unknown[]) => args.map((a) => (typeof a === "string" ? a : Bun.inspect(a))).join(" "))).join("\n"),
+    restore: () => spies.forEach((s) => s.mockRestore()),
+  };
+}
+
 let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let PORT: number;
 let token: string;
 let dataDir: string;
+let output: ReturnType<typeof captureOutput>;
 const savedEnv: Record<string, string | undefined> = {};
 
 beforeAll(async () => {
+  output = captureOutput();
   for (const k of ENV_KEYS) savedEnv[k] = process.env[k];
   dataDir = mkdtempSync(join(tmpdir(), "headless-daemon-"));
   process.env.AGENTIC_DATA_DIR = dataDir;
@@ -47,12 +60,20 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await server.stop(true);
+  const logged = output.text();
+  output.restore();
   rmSync(dataDir, { recursive: true, force: true });
   for (const k of ENV_KEYS) {
     if (savedEnv[k] === undefined) delete process.env[k];
     else process.env[k] = savedEnv[k];
   }
+  expectNoWordsIn(logged);
 });
+
+function expectNoWordsIn(logged: string): void {
+  expect(logged).toContain("[claude-code] started");
+  expect(logged).not.toMatch(/fake transcript|git push|space push|say yes or no|not pushed|thinking|you said/i);
+}
 
 async function until<T>(get: () => T | undefined, what: string, timeoutMs = 8000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
@@ -123,6 +144,8 @@ test("no channel: headless claude asks permission → Engine asks aloud → spok
   expect(rec.argv).toContain("--permission-prompt-tool");
   expect(rec.argv).toContain("mcp__engine_approve__approve");
   expect(rec.argv).not.toContain("--permission-prompts");
+
+  expectNoWordsIn(output.text());
 
   await new Promise<void>((res) => {
     ws.addEventListener("close", () => res());

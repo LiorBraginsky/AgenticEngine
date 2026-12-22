@@ -22,7 +22,6 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-/** Path data is the Engine's catalogue text: only what path data is made of, and not endless. */
 const PATH_DATA = /^[MmZzLlHhVvCcSsQqTtAaEe0-9 ,.+-]{1,8000}$/;
 
 function mark(o: SetupOption): Element {

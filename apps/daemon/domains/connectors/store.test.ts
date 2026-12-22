@@ -171,6 +171,21 @@ test("Keychain secrets: value is base64 on the stdin writer, decoded on read, fo
   expect(s.get("connector.x.header.Authorization")).toBeUndefined();
 });
 
+test("Keychain secrets: a write that reports success but did not store the value is a failed write", async () => {
+  const account = "connector.x.env.API_KEY";
+  const old = Buffer.from("sk-ant-test-old").toString("base64");
+  for (const kept of [undefined, old]) {
+    const s = createKeychainConnectorSecrets({
+      service: "agentic-engine-test",
+      keychainGet: () => (kept === undefined ? { ok: false, reason: "missing" } : { ok: true, value: kept }),
+      keychainSet: async () => ({ ok: true }),
+      keychainDelete: async () => {},
+    });
+    expect(await s.set(account, "sk-ant-test-new")).toBe(false);
+    expect(s.get(account)).toBe(kept === undefined ? undefined : "sk-ant-test-old");
+  }
+});
+
 test("(B) Keychain secrets: a missing account is looked up once (cached miss), cleared by set and delete", async () => {
   const kc = new Map<string, string>();
   let lookups = 0;

@@ -1,10 +1,3 @@
-/**
- * Runs eval cases through the REAL brain loop (createBrainProvider → tool loop →
- * MemoryActionPort → MemoryStore in a temp dir). Only the ModelClient is chosen by the
- * caller: a live model for the real eval, a scripted one in tests.
- *
- * Synthetic memory only: every case gets a fresh store in a temp dir, never the user's.
- */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

@@ -491,6 +491,21 @@ test("History Forget this whole day: local midnight to the next local midnight o
   expect([...els.history.querySelectorAll(".feed-row")].map((r) => r.querySelector(".feed-forgotten")?.textContent ?? null)).toEqual([null, "5 forgotten messages"]);
 });
 
+test("Forget this whole day on a clock-change day covers its 23 or 25 hours, never an hour of the next day", () => {
+  const script = `
+    import { localDayBounds } from ${JSON.stringify(join(import.meta.dir, "message-actions.ts"))};
+    const days = [[2026, 2, 29], [2026, 9, 25], [2026, 5, 10]].map(([y, m, d]) => localDayBounds(new Date(y, m, d, 12).getTime()));
+    console.log(JSON.stringify(days.map(({ from, to }) => [new Date(from).toISOString(), new Date(to).toISOString()])));
+  `;
+  const child = Bun.spawnSync([process.execPath, "-e", script], { env: { ...process.env, TZ: "Europe/Kyiv" }, stdout: "pipe", stderr: "pipe" });
+  expect(child.stderr.toString()).toBe("");
+  expect(JSON.parse(child.stdout.toString())).toEqual([
+    ["2026-03-28T22:00:00.000Z", "2026-03-29T21:00:00.000Z"],
+    ["2026-10-24T21:00:00.000Z", "2026-10-25T22:00:00.000Z"],
+    ["2026-06-09T21:00:00.000Z", "2026-06-10T21:00:00.000Z"],
+  ]);
+});
+
 test("History Forget errors show the fact actions' messages: locked, daemon down, rejected", async () => {
   for (const [setup, text] of [
     [(d: Daemon) => { d.postStatus = 401; }, "Token rejected"],

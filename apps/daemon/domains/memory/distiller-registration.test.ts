@@ -1809,3 +1809,33 @@ test("a second distill run starts only after the first one has finished", async 
   expect(steps).toEqual(["first starts", "first ends", "second starts", "second ends"]);
   store.close();
 });
+
+test("failed distills do not stop the other closed threads, and the first failure reaches the caller", async () => {
+  const { store } = freshStore();
+  const hook = new ConsolidationHook(store);
+  const ids = ["breaks", "second", "breaks too", "fourth"].map((name) => {
+    const t = store.createThread();
+    store.appendMessages(t, [{ role: "user", content: `fact from ${name}` }], name);
+    return t;
+  });
+  const tail = new DumbTailProvider();
+  const provider: MemoryProvider = {
+    id: "two-break",
+    distill: async (s, threadId) => {
+      if (threadId === ids[0]) throw new Error("first thread broke");
+      if (threadId === ids[2]) throw new Error("third thread broke");
+      return tail.distill(s, threadId);
+    },
+    retrieve: async () => ({ messages: [], injectedFactIds: [] }),
+  };
+  registerDistiller(hook, store, provider, new RuleBasedScanner());
+  const errors = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await expect(hook.dismiss(ids)).rejects.toThrow("first thread broke");
+  } finally {
+    errors.mockRestore();
+  }
+  expect(store.readDistilledFacts(50).map((f) => f.fact).sort()).toEqual(["fact from fourth", "fact from second"]);
+  expect(ids.map((id) => store.readDistillationEvents(id).map((e) => e.trigger))).toEqual([["distill-failed"], ["distill"], ["distill-failed"], ["distill"]]);
+  store.close();
+});

@@ -1193,3 +1193,48 @@ test("advancing the turn watermark on a store without its column does nothing an
   expect(store.readThreadDistillState("t")).toEqual({ marker: 3, distilled_through: 2, distilled_through_turn: -1 });
   store.close();
 });
+
+test("a fact and its search row are written together: when the search row cannot be written, the fact does not change", () => {
+  const { store } = freshStore();
+  const db = store.rawDb();
+  db.run("DROP TABLE fact_fts");
+  db.run("CREATE TABLE fact_fts (fact_id TEXT, canonical TEXT CHECK (canonical NOT LIKE '%blocked%'), topic TEXT)");
+  const machine = { provenance: "thread:t1", scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: ["about-user"] } as const;
+  const insert = (fact: string) => store.insertFact({ ...machine, topics: [...machine.topics], fact, canonical: fact }, "v");
+  const id = insert("likes tea");
+  const snapshot = () => ["distilled_facts", "fact_fts", "fact_topics", "replaced_facts"].map((table) => db.query(`SELECT * FROM ${table}`).all());
+  const before = snapshot();
+
+  const writes: Record<string, () => unknown> = {
+    insert: () => insert("blocked insert"),
+    update: () => store.updateFactById(id, { fact: "blocked update", canonical: "blocked update", confidence: 1, topics: [] }, { actor: "machine" }, "v"),
+    edit: () => store.editFactById(id, "blocked edit", { actor: "human" }),
+    append: () => store.appendToFactById(id, "blocked append", "blocked append"),
+  };
+  for (const [name, write] of Object.entries(writes)) {
+    expect(write, name).toThrow("CHECK constraint failed");
+    expect(snapshot(), name).toEqual(before);
+  }
+  store.close();
+});
+
+test("a fact and its topics are written together: when a topic cannot be written, nothing of the fact changes", () => {
+  const { store } = freshStore();
+  const db = store.rawDb();
+  db.run("CREATE TRIGGER block_topic BEFORE INSERT ON fact_topics WHEN new.topic = 'blocked' BEGIN SELECT RAISE(ABORT, 'topic blocked'); END");
+  const insert = (fact: string, topics: string[]) =>
+    store.insertFact({ fact, canonical: fact, provenance: "thread:t1", scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics }, "v");
+  const id = insert("likes tea", ["about-user"]);
+  const snapshot = () => ["distilled_facts", "fact_fts", "fact_topics", "replaced_facts"].map((table) => db.query(`SELECT * FROM ${table}`).all());
+  const before = snapshot();
+
+  const writes: Record<string, () => unknown> = {
+    insert: () => insert("likes coffee", ["drinks", "blocked"]),
+    update: () => store.updateFactById(id, { fact: "likes coffee", canonical: "likes coffee", confidence: 1, topics: ["drinks", "blocked"] }, { actor: "machine" }, "v"),
+  };
+  for (const [name, write] of Object.entries(writes)) {
+    expect(write, name).toThrow("topic blocked");
+    expect(snapshot(), name).toEqual(before);
+  }
+  store.close();
+});

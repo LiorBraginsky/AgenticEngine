@@ -5,6 +5,7 @@ export const CommentPolicySchema = z
   .object({
     directive: z.string(),
     link: z.string(),
+    programText: z.array(z.string()),
     allowed: z.array(z.object({ file: z.string(), text: z.string(), why: z.enum(["approved", "help output", "waits for the owner"]) }).strict()),
   })
   .strict();

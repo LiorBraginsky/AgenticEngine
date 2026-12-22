@@ -655,12 +655,6 @@ export class MemoryStore {
     this.db.close();
   }
 
-  /**
-   * Insert ONE fact with a stable id, writing its derived rows in the SAME tx:
-   *   distilled_facts (display text) + fact_fts (canonical match key) + fact_topics (tags).
-   * Returns the stable id. v2-02 delta-apply primitive (spec §3.3) — the id stays put
-   * across dismisses (no DELETE-all). `canonical`/`topics` come from the caller.
-   */
   insertFact(f: InsertFactInput, distillerVersion: string): string {
     const id = crypto.randomUUID();
     const now = Date.now();

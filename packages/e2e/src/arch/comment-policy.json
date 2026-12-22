@@ -1,6 +1,16 @@
 {
   "directive": "^(///\\s*<reference\\b|(//|/\\*)\\s*(eslint-(disable|enable)(-next-line|-line)?( [@\\w/-]+(, ?[@\\w/-]+)*)?( --.*)?(\\s*\\*/)?$|@ts-expect-error|@ts-ignore|@vite-ignore|[#@]__PURE__)|# v\\d+(\\.\\d+)*$)",
   "link": "^(//|#|/\\*|<!--)[^\\n]*(https?://\\S+\\.\\S+|GHSA(-[0-9a-z]{4}){3})[^\\n]*$",
+  "programText": [
+    "apps/overlay/src/presence/avatar/blots.ts",
+    "apps/overlay/src/presence/avatar/body.ts",
+    "apps/overlay/src/presence/avatar/glsl.ts",
+    "apps/overlay/src/presence/avatar/lines.ts",
+    "apps/overlay/src/presence/avatar/orb.ts",
+    "apps/overlay/src/presence/gl-orb.ts",
+    "packages/contracts/src/approval-card.ts",
+    "packages/e2e/src/mic-shim.ts"
+  ],
   "allowed": [
     {
       "file": ".github/workflows/app-build.yml",
@@ -9,202 +19,12 @@
     },
     {
       "file": ".github/workflows/ci.yml",
-      "text": "# CI gate for every PR and every push to main.\n# Guardrail rules (see CLAUDE.md \"Quality & security guardrails\"):\n#   - third-party actions are pinned to a full commit SHA (tag in the comment);\n#   - default token is read-only; a job asks for more only if it needs it;\n#   - nothing here reads repository secrets.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": ".github/workflows/ci.yml",
-      "text": "# The required check scans what THIS change brings in, commit by commit (a secret added\n# in one commit and removed in the next is still caught):\n#   - pull request: every commit of the PR head that is not already in main. The range\n#     is anchored on main, not on the PR's base, so a PR stacked on another branch is\n#     scanned together with that branch's commits and the result cannot go green by\n#     pointing the PR at a different base;\n#   - push to main / manual run: the full history of the checked-out branch.\n# It does not walk unrelated branches: before, one stray branch with a key-shaped test\n# fixture turned this check red on every PR. Those are still scanned by the\n# \"Secret scan (all branches)\" job below (on every push to main), not a required check.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": ".github/workflows/ci.yml",
       "text": "# stable",
       "why": "approved"
     },
     {
-      "file": "apps/daemon/domains/bridge/approvals.ts",
-      "text": "/**\n* Voice approvals for headless Claude Code (spec claude-code-voice-approvals).\n*\n* ApprovalHost: a Unix socket in the 0700 data dir (not a network listener) that the\n* engine_approve MCP server (approve-server.ts) connects to, one line per permission prompt,\n* checked against a per-run secret. VoiceApprovals: says the request aloud and takes the user's\n* very next spoken turn as the answer: yes allows, no denies, anything else is asked once more\n* and then denied. No answer in time, voice off or a second prompt while one waits: deny.\n* The model can never answer: only a spoken user turn reaches `answer`.\n*\n* Privacy: no tool input or spoken text is logged.\n*/",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/bridge/approve-server.ts",
-      "text": "/**\n* \"engine_approve\": the MCP server headless Claude Code calls for permission prompts\n* (`--permission-prompt-tool mcp__engine_approve__approve`, spec claude-code-voice-approvals).\n*\n* Claude Code starts it from the `--mcp-config` file the daemon wrote. Each `approve` call is\n* passed to the daemon over a Unix socket in the 0700 data dir (path + per-run secret in this\n* process's env), the daemon asks the user by voice, and the answer goes back to Claude Code as\n* one text block `{\"behavior\":\"allow\"}` or `{\"behavior\":\"deny\",\"message\":...}` (docs: errors,\n* \"Permission prompt tool returned an invalid result\"). Anything that goes wrong is a deny.\n*\n* Hand-rolled JSON-RPC like channel.ts; no tool or input text is logged.\n*/",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/bridge/channel.ts",
-      "text": "/**\n* engine-voice: the Claude Code channel that makes Engine a voice front to a Claude Code session\n* (spec claude-code-voice-bridge, phase 1).\n*\n* Claude Code spawns this file over stdio as an MCP server and, because it declares the\n* research-preview `claude/channel` capability, accepts pushed `notifications/claude/channel`\n* events from it (https://code.claude.com/docs/en/channels-reference). Custom channels need\n*   claude --dangerously-load-development-channels server:engine-voice\n* while the feature is in preview.\n*\n*   Engine daemon ──utterance──▶ this process ──notifications/claude/channel──▶ Claude\n*   Engine daemon ◀─speak─────── this process ◀─tools/call speak────────────── Claude\n*\n* This process is a WebSocket CLIENT of the daemon's `/bridge` (token as subprotocol, no Origin);\n* it opens no port of its own. It reconnects when the daemon restarts. No permission relay in\n* phase 1: Claude Code's own permission mode (auto mode by default) and terminal decide.\n*\n* Hand-rolled newline-delimited JSON-RPC (same approach as connectors/examples): no SDK dependency.\n* Privacy: nothing the user said or Claude spoke is logged; stderr gets lifecycle lines only.\n*/",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/bridge/claude-code-bridge.ts",
-      "text": "/**\n* Daemon end of the Claude Code bridge (spec claude-code-voice-bridge, phase 1).\n*\n* Holds at most one connected engine-voice channel (a newer one replaces the older). In Claude\n* Code mode the voice session forwards finished spoken turns here (`forward`); Claude's `speak`\n* calls come back as frames and are handed to the speech sink (the VoiceHub), whose answer goes\n* back to the channel as `speak_result`.\n*\n* Privacy: no utterance or spoken text is logged.\n*/",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/bridge/claude-code-tool.ts",
-      "text": "// The report can't close its own block early.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/bridge/headless.ts",
-      "text": "/**\n* Headless Claude Code for voice (spec claude-code-headless-voice, phase 1b).\n*\n* When no engine-voice channel is connected, the daemon runs the user's own `claude` binary as\n* `claude -p` with stream-json in and out: one long-lived process, one user line per spoken turn,\n* and each `result` line's text goes to the speech sink. No terminal, no dialogs.\n*\n* Engine never touches Claude credentials: the binary signs in through Anthropic's own flow.\n* Privacy: no turn text, result text or stderr is logged; only exit codes and the session id.\n*/",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/bridge/headless.ts",
-      "text": "// A child that died between turns rejects the flush (EPIPE); its exit is reported by onExit.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/connectors/catalog.ts",
-      "text": "/**\n* Curated connector catalog: a short, reviewed list of popular MCP servers the user can add in\n* one click (Settings → Connectors → Catalog).\n*\n* - Static and zod-validated at module load: a malformed entry throws on import, so a bad edit\n*   fails every test instead of shipping.\n* - Only official vendor servers or `modelcontextprotocol` reference servers. Each entry records\n*   the page its URL / command was checked against (2026-12-09).\n* - An entry becomes a normal connector through `ConnectorStore.add` (secrets → Keychain as for\n*   every connector). Placeholders the user fills are whole arguments only (`{{NAME}}`), never\n*   spliced into a string, and the stdio transport never runs a shell.\n* - Decision: catalog adds are an explicit click, so they start ENABLED (imports from Claude\n*   Desktop start disabled because the user did not pick each one). They are stored with\n*   source \"manual\": adding a \"catalog\" source would change the on-disk schema.\n*/",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/connectors/http-routes.ts",
-      "text": "// The connector's own error text stays in the daemon log (callChecked logs it).",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/connectors/manager.ts",
-      "text": "// Removed during the exchange: do not leave its tokens behind in the Keychain.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/connectors/secrets.ts",
-      "text": "// confirm by read-back (security -i may exit 0 on failure)",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/evals/small-model/runner.ts",
-      "text": "/**\n* Runs eval cases through the REAL brain loop (createBrainProvider → tool loop →\n* MemoryActionPort → MemoryStore in a temp dir). Only the ModelClient is chosen by the\n* caller: a live model for the real eval, a scripted one in tests.\n*\n* Synthetic memory only: every case gets a fresh store in a temp dir, never the user's.\n*/",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/memory/conversation-feed.ts",
-      "text": "/**\n* The conversation feed: every message of every thread as one sequence, newest first, a page at a\n* time. Read-only. What a message shows is what the per-thread archive view shows\n* (store.readThreadArchive): a tombstoned message is its redaction marker, else the latest human\n* correction, else the latest correction, else its content. Quarantined messages stay visible,\n* as they do there. A message of a forgotten thread is always the marker.\n*\n* An Engine reply that is not forgotten carries what Engine did with memory in its turn\n* (feed-actions.ts); `lookup` is the RAM record of the facts each reply drew on or made.\n*\n* Order: created_at DESC, then rowid DESC (one batch of messages shares a created_at; rowid\n* follows insertion). The cursor names the last row of a page, so paging never skips or repeats.\n*/",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/memory/distiller-registration.ts",
-      "text": "/**\n* doOneRun — loop over all dismissedThreadIds, calling distillOneThread per thread.\n*\n* FIX-1 (BLOCKER-1 relay-006): v2-03 incremental: handler fires once with the batch;\n* the distiller runs N independent per-thread incremental distills (§3.3 D-V3e).\n* continue-on-error + rethrow-first: one thread's failure must not starve the others.\n* Each thread already records its own failure event + console.error before rethrow.\n*\n* MAJOR-3 promise-queue: KEEP verbatim — the loop runs serialized inside one queued run.\n*/",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/memory/distiller-registration.ts",
-      "text": "// continue-on-error: other threads still get their distill run",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/memory/providers/dumb-tail-provider.ts",
-      "text": "/**\n* DumbTailProvider — v2-03 incremental distiller for tests and development only (MEMORY_PROVIDER=dumb-tail); never picked automatically.\n*\n* id = \"dumb-tail\". Emits one `op:\"new\"` FactOp per surviving NEW-TAIL message\n* (verbatim content, canonical = normalizeFactText(content), topics = []).\n* No semantic selection, no LLM call, no candidate fetch.\n*\n* Incremental new-tail op:'new' delta, stored verbatim; selected by name only.\n* Idempotence guaranteed by the registration marker-skip (D-V3b) + the corrected\n* -1-sentinel watermark (3.0a fix: turn_index > -1 includes turn_index=0 on first distill).\n* `retrieve` unchanged.\n*/",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/memory/providers/dumb-tail-provider.ts",
-      "text": "/**\n* Returns an incremental DistillDelta over the NEW TAIL only (since the last\n* distilled_through_turn watermark). Each surviving message emits one\n* `op:\"new\"` FactOp (verbatim content, normalized canonical, empty topics).\n*\n* Filters (same as before):\n*   - tombstone (content === REDACTION_MARKER)\n*   - quarantine (isMessageQuarantined)\n*   - fact-tombstone (isFactTombstoned — MF-05 T1.2)\n*\n* Returns {ops, candidateIds:[], distilledThroughMarker, distilledThroughTurn}.\n*/",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/memory/providers/smart-distiller-provider.ts",
-      "text": "// Phase 4b: hybrid candidate-fetch over the FULL corpus (outside any tx). Below ALL_FACTS_CAP\n// this is all-facts (unchanged); above it, the hybrid ranker (BM25 ∪ embedding-cosine, RRF)\n// REPLACES BM25-only — closing the cross-language candidate miss (hybrid-retrieval 2d, spec §3.5).",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/memory/store.ts",
-      "text": "/**\n* Insert ONE fact with a stable id, writing its derived rows in the SAME tx:\n*   distilled_facts (display text) + fact_fts (canonical match key) + fact_topics (tags).\n* Returns the stable id. v2-02 delta-apply primitive (spec §3.3) — the id stays put\n* across dismisses (no DELETE-all). `canonical`/`topics` come from the caller.\n*/",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/providers/llm-agent-provider.ts",
-      "text": "// Only this turn's model input carries the block; the stored history keeps the user's words.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/providers/system-prompt.ts",
-      "text": "// ── Search addendum (hybrid-retrieval chunk-05, spec §3.6 D6c/D6d) ─────────\n// Appended to the WITH_ACTIONS self-concept ONLY when a ranker is wired (searchPresent).\n// Covers: can-search; search-before-you-say-you-don't-remember; untrusted reference framing;\n// attribution; the out-of-view forget/edit deferral (§0.2); honest empty.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/rituals/tools.ts",
-      "text": "/**\n* The per-turn instructions: the open commitments (quoted data, not instructions) and, on the\n* thread a ritual run was started in, how to run that ritual. `tools` = this turn can call them.\n*/",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/voice/turn-taker.ts",
-      "text": "// a caption is best effort: the final STT reports real failures",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/domains/voice/voice-session.ts",
-      "text": "/**\n* One voice session per `/voice` socket (spec voice-in-app-v1).\n*\n* Text frames are voice-wire JSON (invalid ones ignored); binary frames are mic PCM16 at 16 kHz.\n* The session wires the socket to a TurnTaker (ears) and to the worker's tts (mouth). It never\n* calls the brain: the overlay sends `user_turn.text` as an ordinary session_start on the main\n* socket and sends the reply back here as `speak`.\n*\n* Privacy: no audio, transcript or reply text is logged.\n*/",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/scripts/build-sidecar.ts",
-      "text": "// No .env / bunfig.toml autoload: the packaged daemon reads keys from the Keychain only and must\n// not pick up a .env or a bunfig `preload` from whatever directory it starts in.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/scripts/keychain-prod-probe.daemon.test.ts",
-      "text": "/**\n* Regression guard for keychain-prod-probe's anti-infinite-loop fix (§6.1 demo).\n*\n* ─── The bug the demo caught ───────────────────────────────────────────────\n* The probe re-execs under a \"cleaned env\" when it detects ANTHROPIC_API_KEY /\n* AGENTIC_ENV. But Bun auto-loads `.env` FROM THE PROCESS CWD on every startup.\n* The original re-exec inherited cwd=apps/daemon, so the child re-read\n* apps/daemon/.env → ANTHROPIC_API_KEY reappeared → contamination re-detected\n* → re-exec → ∞ loop. Tests + clean review missed it; the live demo did not.\n*\n* ─── What this file guards (no real Keychain / network / real .env needed) ──\n*   1. MECHANISM: Bun loads `.env` from cwd, so a clean cwd (no reachable .env)\n*      is what actually breaks the loop. Proven hermetically with a self-created\n*      temp `.env` — NOT the real apps/daemon/.env (which is gitignored and\n*      absent in CI, so depending on it would break the green branch there).\n*   2. SENTINEL: PROBE_REEXECED caps the re-exec at one. A child that is STILL\n*      contaminated after the marker is set fails loudly instead of looping.\n*\n* The sentinel test trips the FATAL branch, which exits before any resolve /\n* network call — and the mere fact that Bun.spawnSync RETURNS is the no-loop\n* proof (an infinite loop would hang until the test timeout).\n*/",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/scripts/keychain-prod-probe.ts",
-      "text": "/**\n* keychain-prod-probe — env-isolated behavioral demo driver (DoD #1 + prod half of #3).\n*\n* ─── Purpose ─────────────────────────────────────────────────────────────\n* This script is the DRIVER for the owner's behavioral sign-off (§6.1 demo).\n* It proves that the daemon can resolve the Anthropic API key from the macOS\n* Keychain under a CLEANED environment (no AGENTIC_ENV, no ANTHROPIC_API_KEY,\n* no reachable .env) — the prod condition.\n*\n* ─── BANNER ──────────────────────────────────────────────────────────────\n* REQUIRES: live run with a real Anthropic API key stored in Keychain + network.\n* This script existing and type-checking is necessary-but-not-sufficient evidence.\n* THE OWNER'S LIVE §6.1 DEMO IS THE ACTUAL SIGN-OFF. Do not record this as \"verified\"\n* from the script's existence alone.\n*\n* ─── Exact invocation command ────────────────────────────────────────────\n* Option A (recommended — re-exec under cleaned env automatically):\n*   bun run --cwd apps/daemon keychain-prod-probe\n*   (the script detects AGENTIC_ENV/ANTHROPIC_API_KEY and re-execs itself ONCE\n*    under a cleaned env + a clean cwd (os.tmpdir(), which has no reachable .env)\n*    automatically if they are present. The user-facing command is unchanged —\n*    the clean-cwd + once-only sentinel are internal to the re-exec.)\n*\n* Option B (manual env strip — more explicit):\n*   env -i HOME=\"$HOME\" /path/to/bun run apps/daemon/scripts/keychain-prod-probe.ts\n*\n* For Option B, find the bun path with: which bun\n* Example:  env -i HOME=\"$HOME\" \"$HOME\"/.bun/bin/bun run apps/daemon/scripts/keychain-prod-probe.ts\n*\n* ─── Cleaned-env conditions ──────────────────────────────────────────────\n* The cleaned environment must have:\n*   - HOME preserved (Keychain lives under the user's login session)\n*   - NO AGENTIC_ENV (disables .env fallback — C1 gate)\n*   - NO ANTHROPIC_API_KEY (no env bypass)\n*   - NO reachable .env — the re-exec runs with cwd=os.tmpdir(). Bun auto-loads\n*     `.env` FROM THE CWD on every startup; apps/daemon/.env sets\n*     ANTHROPIC_API_KEY, so re-execing in that cwd would re-contaminate the child\n*     (→ infinite loop). tmpdir() has no `.env` up its tree, so the child starts\n*     genuinely clean — this is what simulates the launchd \"no inherited env, no\n*     .env on disk\" prod condition.\n*   - minimal PATH only so `bun` itself can launch; /usr/bin/security is invoked\n*     by absolute path, so the Keychain read does not depend on PATH (Grill #1).\n*\n* ─── What success looks like ─────────────────────────────────────────────\n*   [probe] Anthropic API key resolved from Keychain (source=keychain).\n*   [probe] Sending session_start to Anthropic API...\n*   [probe] advance() returned ok=true\n*   [probe] session_end reason=completed — PASS\n*   [probe] EXIT 0\n*\n* ─── What each failure looks like ────────────────────────────────────────\n*   cli_not_found:\n*     [probe] FAIL: /usr/bin/security not found — absolute-path bug or non-macOS.\n*     Exit 1.\n*\n*   acl_denied:\n*     [probe] FAIL: Keychain ACL denied. The security CLI cannot read the item\n*     without a UI prompt in this session (known risk: non-session ACL). See PR note.\n*     Exit 1.\n*\n*   missing:\n*     [probe] FAIL: ANTHROPIC_API_KEY not found in Keychain. Run:\n*       bun run --cwd apps/daemon keychain-set\n*     Exit 1.\n*\n*   Anthropic auth error (invalid key):\n*     [probe] FAIL: Anthropic API returned auth error — invalid/missing API key.\n*     Check the key stored in Keychain is valid.\n*     Exit 1.\n*\n*   Anthropic network/other error:\n*     [probe] FAIL: Anthropic API call failed — <reason>.\n*     Exit 1.\n*/",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/scripts/keychain-prod-probe.ts",
-      "text": "// ── Auto re-exec under cleaned env if contaminated ────────────────────────\n//\n// WHY a clean CWD (not just a clean env object): Bun auto-loads `.env` FROM THE\n// PROCESS CWD on every startup. `apps/daemon/.env` sets ANTHROPIC_API_KEY, so\n// a re-exec that strips the env object but keeps cwd=apps/daemon would have\n// ANTHROPIC_API_KEY *reappear* in the child from `.env` → contamination re-detected\n// → re-exec → ∞ loop (the bug the §6.1 demo caught). The fix: spawn the child with\n// cwd = os.tmpdir(), which has no reachable `.env`. ESM imports resolve from\n// import.meta.path (the script file) and node_modules resolves by walking up from\n// the script dir — both cwd-independent — and /usr/bin/security is absolute, so\n// Keychain access is unaffected by the changed cwd.\n//\n// BELT + SUSPENDERS: a once-only sentinel (PROBE_REEXECED) guarantees the re-exec\n// happens AT MOST ONCE. If the child is STILL contaminated after the marker is set,\n// we FAIL LOUDLY rather than loop again.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/scripts/keychain-prod-probe.ts",
-      "text": "// Minimal cleaned env: HOME (Keychain session) + a minimal PATH so `bun` itself\n// can launch. /usr/bin/security is invoked by absolute path, so the resolver does\n// not depend on PATH. PROBE_REEXECED marks the child so it can never trigger a\n// second re-exec (anti-infinite-loop sentinel).",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/scripts/keychain-prod-probe.ts",
-      "text": "// CWD with no reachable `.env` so Bun's dotenv auto-load cannot re-contaminate.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/src/compose.ts",
-      "text": "// Key entry writes the Keychain, so it exists only where the Keychain does.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/src/compose.ts",
-      "text": "// Engine's own model server never outlives the daemon it belongs to",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/src/compose.ts",
-      "text": "// Phase 3a D2: kill every connector child / close every MCP session with the daemon.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/daemon/src/conversation-socket.ts",
-      "text": "// ── CM-03: dismiss = close(ws). After the flush, consolidate EVERY active\n//    (not-yet-dismissed) thread on this connection (spec §3.2; ADR-0014 d.2).\n//    dismiss ⇒ persist + distill (ADR-0012): the thread is NOT deleted.\n//    v2-03 incremental: handler fires once with the batch; the distiller runs N\n//    independent per-thread incremental distills (§3.3 D-V3e).\n//    B1 discipline: the whole batch is non-fatal — log, never crash, never block\n//    cleanup. finally always records all ids so a failed batch never retry-loops.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/overlay/src-tauri/Info.plist",
-      "text": "<!--\nvoice: merged by Tauri v2 into the bundle's Info.plist (and embedded into the binary for\n`tauri dev` by tauri-codegen). Without NSMicrophoneUsageDescription macOS kills/denies the\nfirst getUserMedia call. wry (0.55) already grants WebKit's per-origin media-capture prompt\n(WKUIDelegate requestMediaCapturePermissionForOrigin → Grant), so the OS TCC prompt is the\nonly one the user sees.\n-->",
-      "why": "waits for the owner"
-    },
-    {
       "file": "apps/overlay/src-tauri/src/login_item.rs",
       "text": "//! \"Open at Login\" (tray checkbox, off by default): a per-user LaunchAgent that opens the app\n//! when the user logs in. No crate and no capability: it is one plist file in\n//! `~/Library/LaunchAgents/`; launchd reads it at the next login. Unchecking deletes the file.\n//!\n//! Only offered for a bundled app (`…/X.app/Contents/MacOS/<exe>`): a `tauri dev` binary in\n//! `target/` must never register itself. The agent runs `/usr/bin/open <X.app>`, so the app\n//! starts through LaunchServices like a Dock click, not as a bare executable.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/overlay/src-tauri/src/reset.rs",
-      "text": "/// The `connector.` prefix the daemon's connectors/secrets.ts uses, with a safe charset. Broader\n/// than the daemon's ACCOUNT_RE on purpose (an older account shape is removed too), but never an\n/// API key (`*_API_KEY`) or a sign-in (`chatgpt.*`).",
       "why": "waits for the owner"
     },
     {
@@ -220,11 +40,6 @@
     {
       "file": "apps/overlay/src-tauri/src/sidecar.rs",
       "text": "/// When to restart a crashed daemon: back off 1 s, 2 s, 4 s … (max 30 s), and give up after\n/// `MAX_CRASHES` crashes within `WINDOW` (a daemon that cannot stay up should not spin).",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/overlay/src-tauri/src/sidecar.rs",
-      "text": "/// `<dataDir>`: AGENTIC_DATA_DIR, else `$HOME/.agentic-engine`.\n/// Mirrors `resolveDataDir()` in packages/kernel/src/platform/data-dir.ts.",
       "why": "waits for the owner"
     },
     {
@@ -258,21 +73,6 @@
       "why": "waits for the owner"
     },
     {
-      "file": "apps/overlay/src/memory/message-actions.ts",
-      "text": "/** The local calendar day of `at`: local midnight to the next local midnight (23 or 25 h on a DST change). */",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/overlay/src/onboarding/model-step.ts",
-      "text": "/** Path data is the Engine's catalogue text: only what path data is made of, and not endless. */",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/overlay/src/palette/palette.ts",
-      "text": "// Back or Esc at Memory's home: the commands again (leaveMemory moves the focus), and the chat\n// re-read (a message forgotten in History is gone here too).",
-      "why": "waits for the owner"
-    },
-    {
       "file": "apps/overlay/src/presence/avatar/blots.ts",
       "text": "/* glsl */",
       "why": "approved"
@@ -303,46 +103,6 @@
       "why": "approved"
     },
     {
-      "file": "apps/overlay/src/voice/mount.ts",
-      "text": "// textContent only: `detail` comes from the daemon / an error message.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/overlay/src/voice/mount.ts",
-      "text": "// Privacy: read the tray's mute state before the mic can ever open (a webview reload must not\n// forget a checked \"Mute microphone\"). If the read fails, start muted-safe: stay closed.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/overlay/src/voice/window-glide.ts",
-      "text": "// A window that stops drawing (hidden, asleep) must not hold its caller: the timer ends it.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/overlay/src/widget.ts",
-      "text": "// MCP App card (Phase 3a D4). The payload crosses a window boundary, so it is re-validated.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/overlay/vite.config.ts",
-      "text": "/** Puts each page's Content-Security-Policy first in its <head> (src/csp.ts). */",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "packages/e2e/src/harness.ts",
-      "text": "/**\n* Live suite only: run the daemon with the developer's real HOME (Keychain keys, Hugging Face\n* and uv caches are read from there) and the parent's environment. The data dir stays a\n* throwaway one, and stop() never removes HOME. Default false: a throwaway HOME.\n*/",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "packages/e2e/src/harness.ts",
-      "text": "// --no-env-file: a dev daemon reads keys from the env, so a .env in the repo root must not reach it.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "packages/e2e/src/harness.ts",
-      "text": "// Only the scratch dir: with realHome, `home` is the developer's own HOME.",
-      "why": "waits for the owner"
-    },
-    {
       "file": "packages/kernel/src/log/log-cap.ts",
       "text": "// Exclusive create: <file>.1 was just moved away or removed, so a link there is never written through.",
       "why": "waits for the owner"
@@ -353,34 +113,9 @@
       "why": "waits for the owner"
     },
     {
-      "file": "packages/kernel/src/log/turn-trace.ts",
-      "text": "// append() reports a file problem once",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "packages/kernel/src/log/turn-trace.ts",
-      "text": "// The trace must never break a turn: report once and keep the stdout line.",
-      "why": "waits for the owner"
-    },
-    {
       "file": "packages/protocol/src/index.ts",
       "text": "// Frozen wire contract: a shape change is a decision of the owner and needs its own PR.",
       "why": "approved"
-    },
-    {
-      "file": "packages/voice-worker/voice_worker.py",
-      "text": "# Argument array, never a shell string. \"--\" keeps a reply that starts with \"-\" as text.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "packages/voice-worker/voice_worker.py",
-      "text": "# assistant speech only, and gone right after reading",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "packages/voice-worker/voice_worker.py",
-      "text": "# The type only: library messages can quote the text being spoken.",
-      "why": "waits for the owner"
     },
     {
       "file": "scripts/mac-signing-setup.sh",
@@ -388,19 +123,9 @@
       "why": "help output"
     },
     {
-      "file": "scripts/mac-signing-setup.sh",
-      "text": "# `security -c` matches a substring, so keep only certificates whose subject CN is exactly ours.\n# Writes them as <sha1>.pem into the directory $1 and prints their SHA-1s.",
-      "why": "waits for the owner"
-    },
-    {
       "file": "scripts/morning-smoke.sh",
       "text": "# Morning smoke: is main healthy on this Mac? Builds the real .app and runs the real daemon.\n#\n#   scripts/morning-smoke.sh            # full: checks, tests, build:app, daemon smoke\n#   scripts/morning-smoke.sh --quick    # skip lint and the full test suite\n#   scripts/morning-smoke.sh --no-app   # skip `bun run build:app` (smoke the daemon from source)\n#\n# Never touches ~/.agentic-engine: the daemon smoke runs on a temp data dir and a random port.\n# Never launches the app GUI. Prints one PASS/FAIL line per step and a summary; exit 0 = all PASS.",
       "why": "help output"
-    },
-    {
-      "file": "test-setup/fake-keychain.ts",
-      "text": "/**\n* In-memory stand-in for the macOS Keychain: the backend every store uses under `bun test`\n* unless a test injects its own (installed by test-setup/test-isolation.ts).\n*\n* Items are kept per test file (the scope, by default `Bun.main`, which bun test sets to the\n* file it is running), so a value one file writes is never visible in another.\n* Writes are refused exactly where the real `security -i` writer refuses them.\n*/",
-      "why": "waits for the owner"
     }
   ]
 }

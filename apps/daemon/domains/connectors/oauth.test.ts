@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConnectorManager } from "./manager.js";
@@ -134,6 +134,36 @@ test("pending OAuth state: single use and 10 minute TTL", () => {
   flows.add("s2", { connectorId: "x", provider, serverUrl: "https://a" });
   now += OAUTH_STATE_TTL_MS;
   expect(flows.take("s2")).toBeUndefined();
+});
+
+test("a connector removed while its code is exchanged leaves no tokens, also when it was added again at another URL", async () => {
+  const { server, seen } = fakeOAuthMcpServer();
+  cleanup.push(() => server.stop(true));
+  const url = `http://127.0.0.1:${server.port}/mcp`;
+  for (const addedAgain of [false, true]) {
+    const secrets = createMemoryConnectorSecrets();
+    const dataDir = join(dir, String(addedAgain));
+    mkdirSync(dataDir);
+    const store = new ConnectorStore({ dataDir, secrets });
+    await store.add({ name: "Remote", transport: { type: "http", url } });
+    const removeDuringExchange = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const res = await fetch(input, init);
+      if (new URL(input instanceof Request ? input.url : input).pathname === "/token") {
+        await store.remove("remote");
+        if (addedAgain) await store.add({ name: "Remote", transport: { type: "http", url: `http://127.0.0.1:${server.port}/other` } });
+      }
+      return res;
+    };
+    const m = new ConnectorManager({ store, port: () => 4321, fetch: Object.assign(removeDuringExchange, { preconnect: fetch.preconnect }) });
+    cleanup.push(() => m.closeAll());
+    const start = await m.startOAuth("remote");
+    if (!start.ok) throw new Error(`oauth start failed: ${start.error}`);
+    const exchanged = seen.tokenRequests.length;
+    expect(await m.finishOAuth(new URL(start.authorization_url).searchParams.get("state")!, "code-1")).toBe(false);
+    expect(seen.tokenRequests).toHaveLength(exchanged + 1);
+    expect(store.get("remote") !== undefined).toBe(addedAgain);
+    expect(secrets.get("connector.remote.oauth")).toBeUndefined();
+  }
 });
 
 test("a pending OAuth flow dies with its connector: disconnect/remove drops it; a changed URL is never exchanged", async () => {

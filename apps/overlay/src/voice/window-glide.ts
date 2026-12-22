@@ -18,7 +18,6 @@ export async function glideWindow(a: Point, b: Point, moveTo: (p: Point) => Prom
   if (still) return moveTo(b);
   const t0 = performance.now();
   await new Promise<void>((done) => {
-    // A window that stops drawing (hidden, asleep) must not hold its caller: the timer ends it.
     const guard = setTimeout(done, GLIDE_MS + 250);
     const frame = (now: number): void => {
       const t = (now - t0) / GLIDE_MS;

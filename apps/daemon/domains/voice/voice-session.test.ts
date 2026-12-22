@@ -1549,3 +1549,82 @@ test("a stopping session takes no new speech: a listener re-asking on cut is ref
   await t.flush();
   expect(reasked).toEqual({ spoken: false, reason: "Engine voice is not on (no open voice session)" });
 });
+
+test("what the user says and what Engine answers never reach the log, with Engine or Claude Code as the target", async () => {
+  const lines: string[] = [];
+  const keep = (...args: unknown[]) => void lines.push(args.map((a) => (typeof a === "string" ? a : Bun.inspect(a))).join(" "));
+  const keepBytes = (chunk: string | Uint8Array) => {
+    lines.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
+    return true;
+  };
+  const spies = [
+    ...(["log", "info", "debug", "warn", "error"] as const).map((m) => spyOn(console, m).mockImplementation(keep)),
+    spyOn(process.stdout, "write").mockImplementation(keepBytes),
+    spyOn(process.stderr, "write").mockImplementation(keepBytes),
+  ];
+  try {
+    const worker = new FakeWorker();
+    worker.heard = { text: "my door code is heardsecret", lang: "en" };
+    const out: ServerMessage[] = [];
+    const replies = new ReplyTap();
+    const forwarded: string[] = [];
+    const session = new VoiceSession({
+      send: (m) => out.push(m),
+      sendAudio: () => undefined,
+      interim: true,
+      acquireWorker: () => worker,
+      settings: () => DEFAULT_VOICE_SETTINGS,
+      replies,
+      bridge: { connected: true, forward: (text) => (forwarded.push(text), true) },
+    });
+    sessions.push(session);
+    const send = (m: unknown) => session.handleText(JSON.stringify(m));
+    const flush = async () => {
+      for (let i = 0; i < 5; i++) {
+        await session.turnTaker?.settled();
+        await Promise.resolve();
+      }
+    };
+    const talk = async () => {
+      session.handleBinary(new Uint8Array(new Int16Array(40 * VAD_FRAME).fill(9000).buffer));
+      session.handleBinary(new Uint8Array(new Int16Array(30 * VAD_FRAME).buffer));
+      await flush();
+    };
+    send({ type: "voice_start", reply_lang: "en" });
+    await flush();
+    await talk();
+    const turn = out.find((m) => m.type === "user_turn");
+    expect(turn?.text).toBe("my door code is heardsecret");
+    send({ type: "turn_link", turn_id: turn?.turn_id, client_session_id: "s1" });
+    replies.publish("s1", { type: "delta", text: "Noted, the code is replysecret. It is kept" });
+    await flush();
+    expect(worker.ttsTexts).toEqual(["Noted, the code is replysecret."]);
+    replies.publish("s1", { type: "delta", text: " as tailsecret." });
+    replies.publish("s1", { type: "round_end", toolUse: false });
+    send({ type: "speak", turn_id: turn?.turn_id, text: "Noted, the code is replysecret. It is kept as tailsecret. And finalsecret." });
+    while (!out.some((m) => m.type === "speak_done")) {
+      worker.finishTts();
+      await new Promise<void>((r) => setImmediate(r));
+    }
+    expect(worker.ttsTexts).toEqual(["Noted, the code is replysecret.", "It is kept as tailsecret.", "And finalsecret."]);
+
+    worker.ttsBroken = true;
+    await talk();
+    const failing = out.filter((m) => m.type === "user_turn").at(-1);
+    expect(failing?.turn_id).not.toBe(turn?.turn_id);
+    send({ type: "speak", turn_id: failing?.turn_id, text: "The unsaid part is brokensecret." });
+    await flush();
+    expect(worker.ttsTexts.at(-1)).toBe("The unsaid part is brokensecret.");
+    expect(out).toContainEqual(expect.objectContaining({ type: "voice_error", code: "tts_failed" }));
+
+    send({ type: "voice_target", target: "claude_code" });
+    await talk();
+    expect(forwarded).toEqual(["my door code is heardsecret"]);
+    send({ type: "voice_stop" });
+  } finally {
+    for (const s of spies) s.mockRestore();
+  }
+  expect(lines.some((l) => l.startsWith("[voice] session started"))).toBe(true);
+  expect(lines.some((l) => l.startsWith("[voice] tts failed:"))).toBe(true);
+  expect(lines.filter((l) => /secret/.test(l))).toEqual([]);
+});

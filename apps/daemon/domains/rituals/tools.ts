@@ -223,10 +223,6 @@ export class RitualTools implements EngineToolPort {
     return { content: JSON.stringify({ ok: true, ritual: { name: v.name, times: v.times, days: v.days, enabled: v.enabled }, created: !existing }) };
   }
 
-  /**
-   * The per-turn instructions: the open commitments (quoted data, not instructions) and, on the
-   * thread a ritual run was started in, how to run that ritual. `tools` = this turn can call them.
-   */
   promptSection(threadId: string | undefined, tools: boolean): string {
     const now = this.now();
     const parts: string[] = [];

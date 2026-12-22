@@ -250,6 +250,26 @@ test("tool names like constructor / toString / __proto__ get normal policies in 
   expect(policies(after.connectors[0]!)).toEqual([["constructor", "auto"], ["toString", "off"], ["__proto__", "ask"]]);
 });
 
+test("apps/call: a call that fails in the daemon is 502 with no reason in the body; the reason is in the daemon log", async () => {
+  const d = await boot();
+  await d.api("/connectors", { method: "POST", json: FIXTURE_BODY });
+  expect(await d.manager.ensureConnected("fixture")).toBe(true);
+  const call = spyOn(d.manager, "callTool").mockRejectedValue(new Error("marker-reason /private/folder"));
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const res = await d.api("/connectors/apps/call", { method: "POST", json: { connector_id: "fixture", tool_name: "get_weather", arguments: { city: "Rome" } } });
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "call_failed" });
+    expect(log.mock.calls.map((args) => args.join(" ")).filter((l) => l.includes("marker-reason"))).toEqual([
+      "[connectors] fixture/get_weather checked call failed: marker-reason /private/folder",
+    ]);
+  } finally {
+    log.mockRestore();
+    call.mockRestore();
+  }
+});
+
 test("import from Claude Desktop: preview, confirm (disabled), skip existing; missing file is 404", async () => {
   const cfgDir = mkdtempSync(join(tmpdir(), "claude-cfg-"));
   cleanups.push(() => rmSync(cfgDir, { recursive: true, force: true }));

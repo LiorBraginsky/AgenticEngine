@@ -106,7 +106,7 @@ export function startDaemon(
     proactivity,
     now: ritualsNow,
   });
-  const kickPrep = (): void => void prepWorker.kick();
+  const kickPrep = (): void => prepWorker.kickInBackground();
   const ritualTools = new RitualTools({ store: ritualStore, onPrepQueued: kickPrep, now: ritualsNow });
   const ritualScheduler = new RitualScheduler({
     store: ritualStore,

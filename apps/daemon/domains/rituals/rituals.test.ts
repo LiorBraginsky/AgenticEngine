@@ -200,6 +200,25 @@ describe("a database that fails in the background", () => {
       log.mockRestore();
     }
   });
+
+  test("a draft is logged, and the next draft still starts", async () => {
+    const s = memStore();
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    const broken = spyOn(s, "nextQueuedPrep").mockImplementationOnce(() => {
+      throw new Error("disk I/O error");
+    });
+    const worker = new PrepWorker({ store: s, model: () => undefined, permission: () => "armed", proactivity: () => recorder().port });
+    try {
+      worker.kickInBackground();
+      await settled();
+      expect(log.mock.calls).toEqual([["[rituals prep] background work failed (non-fatal):", "disk I/O error"]]);
+      await worker.kick();
+      expect(broken).toHaveBeenCalledTimes(2);
+    } finally {
+      broken.mockRestore();
+      log.mockRestore();
+    }
+  });
 });
 
 describe("tools", () => {

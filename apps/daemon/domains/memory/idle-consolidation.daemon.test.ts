@@ -7,7 +7,7 @@ import { TokenStore } from "@agentic/kernel";
 import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { createOpenAICompatModelClient } from "../models/index.js";
 import type { EndpointConfig } from "../models/index.js";
-import { fakeOpenAIFetch } from "../models/testing/fake-openai-fetch.js";
+import { fakeOpenAIFetch } from "../../../../test-setup/model-fakes/fake-openai-fetch.js";
 
 const ORIGIN = "tauri://localhost";
 const OLLAMA: EndpointConfig = { name: "ollama", baseUrl: "http://127.0.0.1:11434/v1", loopback: true, profile: "ollama" };

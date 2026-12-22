@@ -11,7 +11,7 @@ import { encodeVector } from "./embedding/vector-codec.js";
 import { SmartDistillerProvider } from "./providers/smart-distiller-provider.js";
 import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { ThreadLifecycle } from "./thread-lifecycle.js";
-import { fakeAnthropicOpts, type FakeAnthropicClient } from "../models/testing/fake-anthropic-fetch.js";
+import { fakeAnthropicOpts, type FakeAnthropicClient } from "../../../../test-setup/model-fakes/fake-anthropic-fetch.js";
 
 function fresh() {
   const dir = mkdtempSync(join(tmpdir(), "mf01-wg-"));

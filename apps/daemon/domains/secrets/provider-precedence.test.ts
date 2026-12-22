@@ -1,5 +1,5 @@
 import { test, expect, describe } from "bun:test";
-import { fakeAnthropicFetch } from "../models/testing/fake-anthropic-fetch.js";
+import { fakeAnthropicFetch } from "../../../../test-setup/model-fakes/fake-anthropic-fetch.js";
 import type { ProviderInput } from "../providers/provider.js";
 
 const { createBrainProvider } = await import(

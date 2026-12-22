@@ -11,7 +11,7 @@ import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { SmartDistillerProvider } from "./providers/smart-distiller-provider.js";
 import { registerDistiller } from "./distiller-registration.js";
 import { TokenStore } from "@agentic/kernel";
-import { fakeAnthropicOpts, wireText, type FakeAnthropicClient } from "../models/testing/fake-anthropic-fetch.js";
+import { fakeAnthropicOpts, wireText, type FakeAnthropicClient } from "../../../../test-setup/model-fakes/fake-anthropic-fetch.js";
 
 let sharedDataDir: string;
 let server: ReturnType<typeof import("../../src/index.js").startDaemon>;

@@ -2,7 +2,7 @@ import { test, expect, describe, spyOn, beforeEach } from "bun:test";
 import { GEMINI_THINKING_HEADROOM_TOKENS, createGoogleModelClient, type GoogleClientOptions } from "./google.js";
 import { complete } from "../complete.js";
 import { withCostRecording, type CostRecord } from "../cost.js";
-import { fakeGoogleFetch, type FakeGoogleReply } from "../testing/fake-google-fetch.js";
+import { fakeGoogleFetch, type FakeGoogleReply } from "../../../../../test-setup/model-fakes/fake-google-fetch.js";
 import { _resetMemo } from "../../secrets/index.js";
 import type { ModelRequest } from "../types.js";
 

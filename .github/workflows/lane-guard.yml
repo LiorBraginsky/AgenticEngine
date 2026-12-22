@@ -1,6 +1,3 @@
-# Process v2 (CLAUDE.md "How work flows"): a spike branch never merges to main.
-# Make "Lane guard / Spike never merges" a required check on main so this blocks the merge.
-# No third-party actions, no secrets, read-only token.
 name: Lane guard
 
 on:

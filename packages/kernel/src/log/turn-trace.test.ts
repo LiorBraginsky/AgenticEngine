@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,4 +68,31 @@ test("an answer that took several model calls says so; one call (or an agent tha
   expect(describeEntry({ ...base, calls: 1 })).toBe("answered by llm anthropic:x in 900 ms");
   expect(describeEntry(base)).toBe("answered by llm anthropic:x in 900 ms");
   expect(describeEntry({ ...base, ok: false, calls: 0, error: "provider_failure" })).toBe("answered by llm anthropic:x in 900 ms (0 model calls) FAILED provider_failure");
+});
+
+test("a logs folder that cannot be written breaks neither the start nor a turn, and is reported once", () => {
+  const d = tmp();
+  writeFileSync(join(d, "logs"), "a file where the folder should be");
+  const lines: string[] = [];
+  const errors = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const t = new TurnTrace({ dataDir: d, log: (l) => lines.push(l) });
+    for (let i = 0; i < 100; i++) t.record({ kind: "routed", to: "claude-code" });
+    expect(lines).toHaveLength(100);
+    expect(t.recent()).toHaveLength(12);
+    expect(errors.mock.calls.map((c) => c[0])).toEqual(["[turn] cannot write turns.log:"]);
+  } finally {
+    errors.mockRestore();
+  }
+});
+
+test("a turns.log that cannot be moved aside breaks neither the start nor a turn", () => {
+  const d = tmp();
+  mkdirSync(join(d, "logs", "turns.log.1", "in-the-way"), { recursive: true });
+  writeFileSync(join(d, "logs", "turns.log"), `${"x".repeat(2000)}\n`);
+  const lines: string[] = [];
+  const t = new TurnTrace({ dataDir: d, log: (l) => lines.push(l), maxLogBytes: 1000 });
+  for (let i = 0; i < 100; i++) t.record({ kind: "routed", to: "claude-code" });
+  expect(lines).toHaveLength(100);
+  expect(readFileSync(join(d, "logs", "turns.log"), "utf8").trim().split("\n")).toHaveLength(101);
 });

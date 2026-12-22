@@ -205,10 +205,10 @@
     "worker": []
   },
   "R5": {
-    "apps/daemon/domains/connectors/manager.ts": 885,
-    "apps/daemon/domains/memory/store.ts": 1748,
-    "apps/daemon/domains/voice/turn-taker.ts": 721,
-    "apps/overlay/src/main.ts": 1086
+    "apps/daemon/domains/connectors/manager.ts": 727,
+    "apps/daemon/domains/memory/store.ts": 1084,
+    "apps/daemon/domains/voice/turn-taker.ts": 636,
+    "apps/overlay/src/main.ts": 755
   },
   "R6": {
     "outside": [],
@@ -251,9 +251,9 @@
     }
   },
   "R7": {
-    "rootTsconfig": 574,
+    "rootTsconfig": 587,
     "overlayTsconfig": 145,
-    "tests": 387
+    "tests": 389
   },
   "R8": [
     "apps/daemon/domains/memory/embedding/local-wasm-embedding-provider.ts import.meta.resolve",

@@ -182,7 +182,7 @@ describe("every HTTP route of the table, on the real daemon", () => {
       const good = await call(d, route.method, path, { body });
 
       expect([401, 403, 405]).not.toContain(good.status);
-      if (!(route.id in NOT_PROVABLE)) expect(fallbacks).not.toContain(text(good));
+      expect(fallbacks.has(text(good))).toBe(route.id in NOT_PROVABLE);
       if (route.auth === "token") {
         expect(text(noToken)).toBe(refusalText(policy.refusals.token));
         expect(text(foreign)).toBe(refusalText(policy.refusals.origin));

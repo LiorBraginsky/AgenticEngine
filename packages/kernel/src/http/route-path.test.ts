@@ -89,14 +89,13 @@ describe("pathOf(id) is routed to id by the real router", () => {
       for (const value of values) {
         const params = value === undefined ? undefined : Object.fromEntries(names.map((n) => [n, value]));
         const path = loosePathOf(route.id, params);
-        if (names.length === 0) expect(path).toBe(route.path);
+        expect(path === route.path).toBe(names.length === 0);
         const answer = await askRoute(route.id, path);
         expect({ id: route.id, value, answer: "route" in answer ? answer.route : "fallback" }).toEqual({ id: route.id, value, answer: route.id });
-        if ("route" in answer && params) {
-          for (const n of names) {
-            expect(answer.params[n]).toBe(encodeURIComponent(params[n]!));
-            expect(decodeURIComponent(answer.params[n]!)).toBe(params[n]!);
-          }
+        const found = "route" in answer ? answer.params : {};
+        for (const [n, sent] of Object.entries(params ?? {})) {
+          expect(found[n]).toBe(encodeURIComponent(sent));
+          expect(decodeURIComponent(found[n]!)).toBe(sent);
         }
       }
     }

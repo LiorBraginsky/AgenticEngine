@@ -103,8 +103,7 @@ test("an `ask` tool is refused with the Settings sentence and never runs", async
   const r = await createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: port }).advance(undefined, START);
   expect(r.ok).toBe(true);
   expect(calls).toEqual([]);
-  const toolMsg = requests[1]!.messages.at(-1)!;
-  if (toolMsg.role === "tool") expect(toolMsg.results[0]!.content).toContain("Settings → Connectors");
+  expect(requests[1]!.messages.at(-1)).toMatchObject({ role: "tool", results: [{ content: expect.stringContaining("Settings → Connectors") }] });
 });
 
 test("a model without tool support gets no connector tools and the port is never asked", async () => {
@@ -132,10 +131,8 @@ test("an app-bearing call ⇒ outbound is session_ack, show_app, show_text, sess
   const kinds = r.outbound.map((e) => (e.type === "tool_call" ? e.payload.tool : e.type));
   expect(kinds).toEqual(["session_ack", "show_app", "show_text", "session_end"]);
   for (const e of r.outbound) expect(parseEnvelope(e).kind).toBe("ok");
-  const app = r.outbound[1]!;
-  if (app.type === "tool_call" && app.payload.tool === "show_app") {
-    expect(app.payload.args.app).toMatchObject({ connector_id: "wx", tool_name: "dash", title: "Dash", html: "<p>app</p>", tool_input: { range: "week" } });
-  }
+  const app = { connector_id: "wx", tool_name: "dash", title: "Dash", html: "<p>app</p>", tool_input: { range: "week" } };
+  expect(r.outbound[1]).toMatchObject({ type: "tool_call", payload: { tool: "show_app", args: { app } } });
 });
 
 test("the round backstop grows by the connector call cap only when connector tools are declared", async () => {

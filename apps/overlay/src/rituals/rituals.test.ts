@@ -69,6 +69,21 @@ test("panel: due ritual with Start/Skip, draft as text (never HTML), open and cl
   expect(calls).toContain("delete c1");
 });
 
+test("panel: ritual names and commitment texts are shown as text, never parsed as HTML", async () => {
+  const hostile = (what: string): string => `${what} <img src=x onerror=alert(1)>`;
+  const { api } = fakeApi({
+    active: { ...VIEW.due[0]!, ritualName: hostile("active") },
+    due: [{ ...VIEW.due[0]!, ritualName: hostile("due") }],
+    rituals: [{ ...VIEW.rituals[0]!, name: hostile("ritual") }],
+    commitments: VIEW.commitments.map((c) => ({ ...c, text: hostile(c.id) })),
+  });
+  const panel = createRitualsPanel({ api, startRitual: () => {}, copy: () => {}, now: () => NOW });
+  await panel.refresh();
+  expect(panel.element.querySelector("img")).toBeNull();
+  const labels = [...panel.element.querySelectorAll(".ds-row-label")].map((l) => l.textContent);
+  expect(labels).toEqual(["active", "due", "c1", "c2", "c3", "ritual"].map(hostile));
+});
+
 test("panel: empty state hint, and an unreachable Engine shows a status line", async () => {
   const empty = createRitualsPanel({ api: fakeApi({ rituals: [], due: [], commitments: [], active: null }).api, startRitual: () => {}, copy: () => {} });
   await empty.refresh();

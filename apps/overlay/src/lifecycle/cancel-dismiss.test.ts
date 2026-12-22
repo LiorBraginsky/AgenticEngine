@@ -18,7 +18,7 @@ import { HideScheduler } from "./hide-scheduler.js";
 // ---------------------------------------------------------------------------
 // (a) Cancel path: exactly ONE hide fires at ~1200ms
 // ---------------------------------------------------------------------------
-test("cancel path: EV_CANCEL schedules the single hide; .then()-else does NOT add a second schedule", () => {
+test("HideScheduler: one scheduled hide fires once", () => {
   jest.useFakeTimers();
   try {
     const fired: string[] = [];
@@ -45,7 +45,7 @@ test("cancel path: EV_CANCEL schedules the single hide; .then()-else does NOT ad
   }
 });
 
-test("cancel path: if .then()-else mistakenly calls scheduleHide again it cancels the first (regression proof)", () => {
+test("HideScheduler: a second schedule replaces the first", () => {
   // This test documents the old broken behaviour: two scheduleHide calls mean
   // the first is silently cancelled (HideScheduler invariant: at most one pending).
   // If the fix regresses and the double-schedule comes back, this test shows
@@ -81,7 +81,7 @@ test("cancel path: if .then()-else mistakenly calls scheduleHide again it cancel
 // ---------------------------------------------------------------------------
 // (b) Text path: content-persist invariant — NO hide scheduled
 // ---------------------------------------------------------------------------
-test("text path: .then() with lastRenderKind===text does NOT schedule any hide", () => {
+test("HideScheduler: nothing scheduled, nothing fires", () => {
   jest.useFakeTimers();
   try {
     // For the text path, the correct .then() branch releases latches only and
@@ -108,7 +108,7 @@ test("text path: .then() with lastRenderKind===text does NOT schedule any hide",
 // (c) Picker path: .then() with lastRenderKind==="picker" schedules exactly one
 //     1200ms hide (unchanged behaviour — must not regress)
 // ---------------------------------------------------------------------------
-test("picker path: .then() schedules exactly one 1200ms hide (unchanged ephemeral behaviour)", () => {
+test("HideScheduler: a hide fires at its delay, not before", () => {
   jest.useFakeTimers();
   try {
     const fired: string[] = [];

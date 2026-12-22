@@ -159,6 +159,25 @@ describe("ProcessVoiceWorker", () => {
     expect((again as VoiceWorkerError).code).toBe("worker_crashed");
   });
 
+  test("junk on stdout is not logged and the replies after it are still read", async () => {
+    const script = [
+      "import json, sys",
+      "print('heard: private words', flush=True)",
+      "print(json.dumps({'note': 'private words'}), flush=True)",
+      "for line in sys.stdin:",
+      "    print(json.dumps({'id': json.loads(line)['id'], 'probs': [0.5]}), flush=True)",
+    ].join("\n");
+    const spies = (["log", "info", "warn", "error"] as const).map((k) => spyOn(console, k).mockImplementation(() => undefined));
+    try {
+      const w = spawn(["python3", "-c", script]);
+      expect(await w.vad(new Int16Array(512))).toEqual([0.5]);
+      expect(Bun.inspect(spies.map((s) => s.mock.calls))).not.toContain("private words");
+      await w.dispose();
+    } finally {
+      for (const s of spies) s.mockRestore();
+    }
+  });
+
   test("dispose kills the process", async () => {
     const w = spawn(["python3", FAKE_WORKER, "--fake"]);
     const pid = w.pid!;

@@ -114,6 +114,15 @@ test("no WebGL in the WebView: mountGlOrb returns null so the CSS orb stays", ()
   expect(mountGlOrb(document.createElement("canvas"))).toBeNull();
 });
 
+test("a getContext that throws reads as no WebGL: mountGlOrb returns null", () => {
+  g.WebGLRenderingContext = FakeGl;
+  const canvas = document.createElement("canvas");
+  let asked = 0;
+  (canvas as unknown as { getContext: () => unknown }).getContext = () => { asked++; throw new Error("WebGL is locked down"); };
+  expect(mountGlOrb(canvas)).toBeNull();
+  expect(asked).toBe(1);
+});
+
 test("with a voice level it draws every animation frame", () => {
   const t = setup();
   t.orb!.setLevel(0.6);

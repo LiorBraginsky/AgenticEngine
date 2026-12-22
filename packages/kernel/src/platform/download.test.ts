@@ -43,6 +43,22 @@ test("a file with the pinned size and SHA-256 lands at dest, with progress up to
   expect(seen.length).toBeGreaterThan(1);
 });
 
+test("until the whole file is checked, dest keeps what it had: during the download and after a failed one", async () => {
+  const dest = join(fresh(), "m.gguf");
+  writeFileSync(dest, "earlier good file");
+  const during: string[] = [];
+  const look = (done: number): void => {
+    if (done < body.byteLength) during.push(readFileSync(dest, "utf8"));
+  };
+  const failed = downloadToFile(url(), dest, { bytes: body.byteLength, sha256: "0".repeat(64), progressEveryBytes: 1, onProgress: look });
+  await expect(failed).rejects.toBeInstanceOf(DownloadError);
+  expect(readFileSync(dest, "utf8")).toBe("earlier good file");
+  await downloadToFile(url(), dest, { bytes: body.byteLength, sha256: sha, progressEveryBytes: 1, onProgress: look });
+  expect(during.length).toBeGreaterThan(1);
+  expect(new Set(during)).toEqual(new Set(["earlier good file"]));
+  expect(new Uint8Array(readFileSync(dest))).toEqual(body);
+});
+
 test("a redirect to the file is followed", async () => {
   mode = "redirect";
   const dest = join(fresh(), "m.gguf");

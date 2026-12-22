@@ -1275,3 +1275,61 @@ test("hybrid-05: readArchiveMessagesByIds honors the correction COALESCE + tombs
   expect(store.readArchiveMessagesByIds([])).toEqual([]);
   store.close();
 });
+
+test("fetchCandidates above the cap takes a text with a double quote in it", () => {
+  const { store } = freshStore();
+  const seed = (fact: string) => store.insertFact(
+    { fact, canonical: fact, topics: [], provenance: "thread:t", scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine" },
+    "test",
+  );
+  const monitor = seed("owns a 27 inch monitor");
+  for (let i = 0; i < ALL_FACTS_CAP; i++) seed(`unrelated note number ${i}x`);
+  expect(store.fetchCandidates('a 27" monitor').map((c) => c.id)).toEqual([monitor]);
+  store.close();
+});
+
+test("factExistsByDedupKey finds a fact by its canonical alone and by its display text alone, never by a negation of either", () => {
+  const { store } = freshStore();
+  store.insertFact(
+    { fact: "Улюблений напій чай", canonical: "favorite drink is tea", topics: [], provenance: "thread:t", scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine" },
+    "test",
+  );
+  expect(store.factExistsByDedupKey("Favorite drink tea.")).toBe(true);
+  expect(store.factExistsByDedupKey("улюблений напій чай")).toBe(true);
+  expect(store.factExistsByDedupKey("favorite drink is not tea")).toBe(false);
+  expect(store.factExistsByDedupKey("улюблений напій не чай")).toBe(false);
+  store.close();
+});
+
+const correctedReads: [string, (store: MemoryStore, thread: string, ids: string[]) => { id: string; content: string }[]][] = [
+  ["readThreadArchive", (store, thread) => store.readThreadArchive(thread)],
+  ["readArchiveMessagesByIds", (store, _thread, ids) => store.readArchiveMessagesByIds(ids)],
+  ["readThreadMessagesForDistill", (store, thread) => store.readThreadMessagesForDistill(thread)],
+  ["readNewTailSince", (store, thread) => store.readNewTailSince(thread, -1)],
+];
+for (const [name, read] of correctedReads) {
+  test(`${name}: the human correction wins over a later machine one, and a forgotten message shows no words`, () => {
+    const { store } = freshStore();
+    const t = store.createThread();
+    const ids = store.appendMessages(t, [{ role: "user", content: "deploy is deploy.sh" }, { role: "user", content: "words to forget" }], "s1");
+    const mutate = store.rawDb().query("INSERT INTO mutations (id, target_message_id, kind, actor, reason, replacement_content, authored_by, created_at) VALUES (?,?,?,?,NULL,?,?,?)");
+    mutate.run(crypto.randomUUID(), ids[0]!, "correction", "user", "deploy is yeet.sh", "human", 1);
+    mutate.run(crypto.randomUUID(), ids[0]!, "correction", "agent", "deploy is robot.sh", "machine", 2);
+    mutate.run(crypto.randomUUID(), ids[1]!, "tombstone", "user", null, "human", 3);
+    const byId = new Map(read(store, t, ids).map((r) => [r.id, r.content]));
+    expect(ids.map((id) => byId.get(id))).toEqual(["deploy is yeet.sh", REDACTION_MARKER]);
+    store.close();
+  });
+}
+
+test("advancing the turn watermark on a store without its column does nothing and does not throw", () => {
+  const dir = mkdtempSync(join(tmpdir(), "no-turn-column-"));
+  const raw = new Database(join(dir, "memory.sqlite"));
+  raw.exec("CREATE TABLE thread_distill_state (thread_id TEXT PRIMARY KEY, marker INTEGER NOT NULL DEFAULT 0, distilled_through INTEGER NOT NULL DEFAULT 0);");
+  raw.query("INSERT INTO thread_distill_state (thread_id, marker, distilled_through) VALUES ('t', 3, 2)").run();
+  raw.close();
+  const store = new MemoryStore({ dataDir: dir });
+  expect(() => store.advanceDistilledThroughTurn("t", 7)).not.toThrow();
+  expect(store.readThreadDistillState("t")).toEqual({ marker: 3, distilled_through: 2, distilled_through_turn: -1 });
+  store.close();
+});

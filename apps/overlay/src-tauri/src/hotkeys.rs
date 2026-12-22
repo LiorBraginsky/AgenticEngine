@@ -321,6 +321,23 @@ mod tests {
     }
 
     #[test]
+    fn a_settings_file_over_one_megabyte_is_not_read() {
+        let dir = std::env::temp_dir().join(format!("hotkeys-size-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let settings = r#"{"hotkeys":{"palette":"Alt+K"}}"#;
+        let padded = |size: usize| format!("{settings}{}", " ".repeat(size - settings.len()));
+        let file = dir.join("settings.json");
+        std::fs::write(&file, padded(1_000_000)).unwrap();
+        let largest_accepted = read_settings(&dir);
+        std::fs::write(&file, padded(1_000_001)).unwrap();
+        let oversized = read_settings(&dir);
+        std::fs::remove_file(&file).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+        assert_eq!(wanted_from_json(largest_accepted.as_deref()).palette, "Alt+K");
+        assert!(oversized.is_none(), "an oversized settings file was read");
+    }
+
+    #[test]
     fn malformed_values_fall_back_per_key() {
         let long = "A".repeat(65);
         let text = format!(r#"{{"hotkeys":{{"palette":1,"voice":"{long}"}}}}"#);

@@ -3,7 +3,7 @@
  * the real @modelcontextprotocol/client. Every child is killed in afterEach.
  */
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CREDENTIAL_HEADER_RE, ConnectorManager, appUriFromMeta, classifyConnectError, effectivePolicy, oauthStartFailure, parseTools, shortReason, stderrLines } from "./manager.js";
@@ -213,6 +213,87 @@ test("callTool with a timeout bounds the connect too: a hung connector fails fas
     await expect(manager.callTool("hang", "x", {}, { timeoutMs: 200 })).rejects.toThrow("timed out");
     await expect(manager.readResource("hang", "ui://x", { timeoutMs: 0 })).rejects.toThrow("timed out");
     expect(Date.now() - t0).toBeLessThan(3000);
+  } finally {
+    err.mockRestore();
+  }
+});
+
+test("connecting and the call share one timeout: time spent connecting is not given back to the call", async () => {
+  const { store, m: unused } = await setup();
+  await unused.closeAll();
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const lateOnceConnected = () => {
+      const m: ConnectorManager = new ConnectorManager({ store, port: () => 7777, now: () => (m.childPid("fixture") !== null && m.status("fixture").status === "ready" ? 10_000 : 0) });
+      manager = m;
+      return m;
+    };
+    const direct = lateOnceConnected();
+    await expect(direct.callTool("fixture", "get_weather", { city: "Oslo" }, { timeoutMs: 10_000 })).rejects.toThrow("no time left");
+    await direct.closeAll();
+    const checked = await lateOnceConnected().callChecked("fixture", "get_weather", { city: "Oslo" }, { allowAsk: false, deadlineMs: 10_000 });
+    expect(checked).toMatchObject({ ok: false, error: "call_failed", message: expect.stringContaining("connect timed out after 0s") });
+  } finally {
+    err.mockRestore();
+  }
+});
+
+test("a connector's child gets its own env and a few basics, nothing else of the daemon's env", async () => {
+  const out = join(dir, "child-env.json");
+  const script = `const fs = require("node:fs"); fs.writeFileSync(${JSON.stringify(`${out}.tmp`)}, JSON.stringify(process.env)); fs.renameSync(${JSON.stringify(`${out}.tmp`)}, ${JSON.stringify(out)}); process.stdin.on("end", () => process.exit(0)).resume();`;
+  const store = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets() });
+  await store.add({ name: "Env", transport: { type: "stdio", command: process.execPath, args: ["-e", script], env: { LOG_LEVEL: "debug" } } });
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  const planted = ["DAEMON_ONLY_VALUE", "ANTHROPIC_API_KEY"];
+  const before = planted.map((name) => process.env[name]);
+  for (const name of planted) process.env[name] = "stays-in-the-daemon";
+  try {
+    manager = new ConnectorManager({ store, port: () => 7777 });
+    const connecting = manager.ensureConnected("env");
+    await waitFor(() => existsSync(out));
+    const env = JSON.parse(readFileSync(out, "utf8")) as Record<string, string>;
+    expect(env["LOG_LEVEL"]).toBe("debug");
+    expect(env["PATH"]).toBe(process.env["PATH"]!);
+    const allowed = new Set(["PATH", "HOME", "TMPDIR", "LANG", "LOGNAME", "SHELL", "TERM", "USER", "LOG_LEVEL", "BUN_OPTIONS"]);
+    expect(Object.keys(env).filter((name) => !allowed.has(name))).toEqual([]);
+    await manager.closeAll();
+    await connecting;
+  } finally {
+    planted.forEach((name, i) => {
+      if (before[i] === undefined) delete process.env[name];
+      else process.env[name] = before[i];
+    });
+    err.mockRestore();
+  }
+});
+
+const deleteRequest = (connectorInstance: string | undefined) => ({
+  threadId: "t1",
+  connectorId: "fixture",
+  connectorName: "Fixture",
+  connectorInstance,
+  toolName: "delete_file",
+  arguments: { path: "/tmp/never-real" },
+});
+
+test("allowAlways saves auto for the approved tool only: another ask tool of the connector still asks", async () => {
+  const { store, m } = await setup({ FIXTURE_PROTO_TOOLS: "1" });
+  const policies = async () => new Map((await m.listTools())[0]!.tools.map((t) => [t.name, t.policy] as const));
+  const before = await policies();
+  expect([before.get("delete_file"), before.get("constructor")]).toEqual(["ask", "ask"]);
+  expect(m.allowAlways(m.approvals.pending.create(deleteRequest(store.instanceOf("fixture"))))).toBe(true);
+  const after = await policies();
+  expect([after.get("delete_file"), after.get("constructor")]).toEqual(["auto", "ask"]);
+});
+
+test("an approval bound to no connector instance is expired: nothing runs", async () => {
+  const { store, m } = await setup();
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const run = (instance: string | undefined) => m.approvals.run(m.approvals.pending.create(deleteRequest(instance)), 10_000);
+    expect(await run(undefined)).toMatchObject({ ok: false, error: "expired" });
+    expect(m.status("fixture")).toEqual({ status: "idle" });
+    expect((await run(store.instanceOf("fixture"))).ok).toBe(true);
   } finally {
     err.mockRestore();
   }
@@ -490,6 +571,16 @@ test("stderrLines: an endless line is logged cut, with nothing half-read, and it
     expect(all).not.toContain("rest");
     expect(got.at(-1)).toBe("next line");
   }
+});
+
+test("stderrLines: a line that never ends is logged cut while it still runs, not held until its line break", () => {
+  const got: string[] = [];
+  const l = stderrLines((line) => got.push(line));
+  l.push("z".repeat(MAX_LINE_CHARS + readAhead() + 1));
+  expect(got).toHaveLength(1);
+  l.push("z".repeat(MAX_LINE_CHARS + readAhead() + 1));
+  l.flush();
+  expect(got).toHaveLength(1);
 });
 
 test("stderrLines: a non-ASCII secret split inside a character is still read whole", () => {

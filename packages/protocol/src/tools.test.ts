@@ -162,3 +162,11 @@ test("show_app caps the html size", () => {
   const big = { app: { ...validApp.app, html: "x".repeat(APP_HTML_MAX_CHARS + 1) } };
   expect(ShowAppArgs.safeParse(big).success).toBe(false);
 });
+
+test("show_app rejects a CSP origin that carries credentials", () => {
+  for (const origin of ["https://user@api.example.com", `https://${["user", "word"].join(":")}@api.example.com`]) {
+    for (const csp of [{ connect_domains: [origin], resource_domains: [] }, { connect_domains: [], resource_domains: [origin] }]) {
+      expect(ShowAppArgs.safeParse({ app: { ...validApp.app, csp } }).success).toBe(false);
+    }
+  }
+});

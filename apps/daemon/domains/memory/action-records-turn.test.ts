@@ -160,3 +160,21 @@ test("forgetting a neighbouring turn's messages never deletes the records of the
   forget("u0");
   expect(records(store).map((r) => r.place)).toEqual(["Mid"]);
 });
+
+test("forgetting a message that got no reply never deletes the records of another session's reply after it", () => {
+  const { store, gate, lifecycle } = fresh();
+  const thread = store.createThread();
+  const turn = (session: string, messages: Parameters<ThreadLifecycle["endTurn"]>[2]) => {
+    lifecycle.bindSession(session, thread, 0, "text");
+    lifecycle.endTurn(thread, session, messages);
+  };
+  turn("s1", [{ role: "user", content: "unanswered before a question" }]);
+  turn("s2", [{ role: "user", content: "question" }, { role: "assistant", content: "answer", actions: [used("Answer")] }]);
+  turn("s3", [{ role: "user", content: "unanswered before a greeting" }]);
+  turn("s4", [{ role: "assistant", content: "greeting", actions: [used("Greeting")] }]);
+  for (const content of ["unanswered before a question", "unanswered before a greeting"]) {
+    const { id } = store.rawDb().query("SELECT id FROM messages WHERE content = ?").get(content) as { id: string };
+    expect(gate.forgetMessage(id, { actor: "user", authored_by: "human" })).toEqual({ ok: true, erased: 1 });
+    expect(records(store).map((r) => r.place)).toEqual(["Answer", "Greeting"]);
+  }
+});

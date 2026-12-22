@@ -79,6 +79,18 @@ test("a partway failure: no retry button (the app restarts), and this page's dat
   expect(m.host.querySelector("[data-reset-note]")?.textContent).toBe(refusalText("failed"));
 });
 
+test("the Engine did not stop in time: no way to retry from here, and this page's data stays", async () => {
+  const m = mount(() => Promise.reject("still-running"));
+  m.click("reset-start");
+  m.click("reset-confirm");
+  await flush();
+  expect(m.host.querySelector("[data-reset-note]")?.textContent).toBe(refusalText("still-running"));
+  expect([...m.host.querySelectorAll("button")].filter((b) => !b.disabled).map((b) => b.textContent)).toEqual([]);
+  expect(m.calls()).toBe(1);
+  expect(m.cleared()).toBe(0);
+  expect(m.restarts()).toBe(0);
+});
+
 test("items the shell could not remove are named", async () => {
   const m = mount(async () => ({ failed: ["keychain connector.notion.oauth"] }));
   m.click("reset-start");

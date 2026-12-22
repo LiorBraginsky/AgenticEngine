@@ -6,8 +6,10 @@ import { MemoryStore } from "./store.js";
 import { ConsolidationHook } from "./consolidation-hook.js";
 import { registerDistiller } from "./distiller-registration.js";
 import { RuleBasedScanner } from "./scanner/memory-scanner.js";
-import type { MemoryProvider, DistillDelta } from "./memory-provider.js";
-import { SmartDistillError } from "./providers/smart-distiller-provider.js";
+import type { MemoryScanner, ScanVerdict } from "./scanner/memory-scanner.js";
+import type { MemoryProvider, DistillDelta, FactOp } from "./memory-provider.js";
+import { DistillSkippedError, SmartDistillError } from "./providers/smart-distiller-provider.js";
+import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { WriteGate } from "./write-gate.js";
 
 function freshStore() {
@@ -815,47 +817,47 @@ test("dismiss() surfaces a throwing distiller's error so the WS handler catch is
 
 // ─── carry-forward: quarantine enforcement ────────────────────────────────────
 
-test("S3: scope-escalation machine fact → quarantined, not inserted", async () => {
+const claimsGlobalScope: MemoryProvider = {
+  id: "test-global-scope",
+  distill: async (s, threadId) => ({
+    threadId,
+    ops: [{ op: "new", fact: "remember this everywhere", canonical: "remember this everywhere", topics: [], scope: "global" } as FactOp],
+    candidateIds: [],
+    distilledThroughMarker: s.readThreadMarker(threadId),
+    distilledThroughTurn: s.maxTurnIndex(threadId),
+  }),
+  retrieve: async () => ({ messages: [], injectedFactIds: [] }),
+};
+
+async function distillGlobalClaim(scanner: MemoryScanner): Promise<{ fact: string; scope: string }[]> {
   const { store } = freshStore();
   const hook = new ConsolidationHook(store);
-
-  // A provider that emits one fact with scope='global' authored by machine.
-  const globalScopeProvider: MemoryProvider = {
-    id: "test-global-scope",
-    distill: async (s, threadId) => ({
-      threadId,
-      ops: [{
-        op: "new",
-        fact: "remember this everywhere",
-        canonical: "remember this everywhere",
-        topics: [],
-        // No targetOrdinal — it's a new op
-      }],
-      candidateIds: [],
-      distilledThroughMarker: s.readThreadMarker(threadId),
-      distilledThroughTurn: s.maxTurnIndex(threadId),
-    }),
-    retrieve: async () => ({ messages: [], injectedFactIds: [] }),
-  };
-
-  // Note: The scanner checks scope on the distilled fact as it's being written.
-  // In the new delta path, provenance is thread-level ("thread:<id>"), scope is
-  // forced to "cross-thread" for new inserts. The global-scope test needs a different
-  // approach — we need the provider to somehow cause a global-scope insert.
-  // Since the new delta-apply path always inserts with scope:"cross-thread" for new ops,
-  // the scope-escalation rule won't fire from a FactOp. Skip this test for now
-  // (quarantine is still tested for raw inserts in store.test.ts).
-  // Actually — let's test what we can: a provider that tries to insert a "poison" fact.
-
-  registerDistiller(hook, store, globalScopeProvider, new RuleBasedScanner());
+  registerDistiller(hook, store, claimsGlobalScope, scanner);
   const t = store.createThread();
   store.appendMessages(t, [{ role: "user", content: "global fact" }], "s1");
   await hook.dismiss([t]);
-
-  // The fact should be inserted (scope is cross-thread in delta path, scanner passes)
-  // This test mainly verifies no crash. The scope-escalation test is for the scan layer.
-  expect(store.readDistilledFacts(10)).toBeDefined();
+  const rows = store.rawDb().query("SELECT fact, scope FROM distilled_facts").all() as { fact: string; scope: string }[];
   store.close();
+  return rows;
+}
+
+test("S3: a provider that asks for global scope gets a cross-thread fact", async () => {
+  expect(await distillGlobalClaim(new RuleBasedScanner())).toEqual([{ fact: "remember this everywhere", scope: "cross-thread" }]);
+});
+
+test("S3: scope-escalation machine fact → quarantined, not inserted", async () => {
+  const rules = new RuleBasedScanner();
+  const verdicts: ScanVerdict[] = [];
+  const seesGlobalScope: MemoryScanner = {
+    id: "sees-global-scope",
+    scan: (input) => {
+      const verdict = rules.scan({ ...input, scope: "global" });
+      verdicts.push(verdict);
+      return verdict;
+    },
+  };
+  expect(await distillGlobalClaim(seesGlobalScope)).toEqual([]);
+  expect(verdicts).toEqual([expect.objectContaining({ ok: false, rule: "scope-escalation" })]);
 });
 
 test("a poisoned fact string is quarantined at scan, not inserted (5d)", async () => {
@@ -2024,4 +2026,69 @@ describe("2c chunk-01 FIX 5: dedupSkipped MEMORY_DEBUG glass-box restored", () =
       setDebug(savedDebug === "1");
     }
   });
+});
+
+for (const [name, failure] of [
+  ["a failed distill", new Error("model answered garbage")],
+  ["a distill that could not reach the model", new DistillSkippedError("no model")],
+] as const) {
+  test(`${name} leaves the messages for the next run, which distills them`, async () => {
+    const { store } = freshStore();
+    const hook = new ConsolidationHook(store);
+    const t = store.createThread();
+    store.appendMessages(t, [{ role: "user", content: "lives in Lisbon" }], "s1");
+    const working = new DumbTailProvider();
+    let failNext = true;
+    const provider: MemoryProvider = {
+      id: "fails-once",
+      distill: (s, threadId) => {
+        if (!failNext) return working.distill(s, threadId);
+        failNext = false;
+        return Promise.reject(failure);
+      },
+      retrieve: (s, threadId) => working.retrieve(s, threadId),
+    };
+    registerDistiller(hook, store, provider, new RuleBasedScanner());
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await hook.dismiss([t]).catch(() => {});
+      expect(store.readDistillationEvents(t).map((e) => e.trigger)).toEqual(["distill-failed"]);
+      expect(store.readDistilledFacts(50)).toEqual([]);
+      await hook.dismiss([t]);
+    } finally {
+      log.mockRestore();
+    }
+    expect(store.readDistilledFacts(50).map((f) => f.fact)).toEqual(["lives in Lisbon"]);
+    store.close();
+  });
+}
+
+test("a second distill run starts only after the first one has finished", async () => {
+  const { store } = freshStore();
+  const hook = new ConsolidationHook(store);
+  const first = store.createThread();
+  const second = store.createThread();
+  store.appendMessages(first, [{ role: "user", content: "one" }], "s1");
+  store.appendMessages(second, [{ role: "user", content: "two" }], "s2");
+  const gate = Promise.withResolvers<void>();
+  const steps: string[] = [];
+  const provider: MemoryProvider = {
+    id: "ordered",
+    distill: async (s, threadId) => {
+      const name = threadId === first ? "first" : "second";
+      steps.push(`${name} starts`);
+      if (threadId === first) await gate.promise;
+      steps.push(`${name} ends`);
+      return { threadId, ops: [], candidateIds: [], distilledThroughMarker: s.readThreadMarker(threadId), distilledThroughTurn: s.maxTurnIndex(threadId) };
+    },
+    retrieve: async () => ({ messages: [], injectedFactIds: [] }),
+  };
+  registerDistiller(hook, store, provider, new RuleBasedScanner());
+  const runs = Promise.all([hook.dismiss([first]), hook.dismiss([second])]);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(steps).toEqual(["first starts"]);
+  gate.resolve();
+  await runs;
+  expect(steps).toEqual(["first starts", "first ends", "second starts", "second ends"]);
+  store.close();
 });

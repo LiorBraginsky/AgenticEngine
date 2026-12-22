@@ -5,7 +5,7 @@ import type { EngineToolTurn } from "../providers/index.js";
 import { LIMITS, RUN_ACTIVE_MS, SqliteRitualStore } from "./store.js";
 import { GRACE_MS, RitualScheduler, occurrencesBetween } from "./scheduler.js";
 import { COMMITMENTS_SAVE, COMMITMENTS_UPDATE, RITUALS_SET, RitualTools, parseDue } from "./tools.js";
-import { PrepWorker, type PrepPermission } from "./prep.js";
+import { PREP_SYSTEM_PROMPT, PrepWorker, type PrepPermission } from "./prep.js";
 
 const at = (y: number, mo: number, d: number, h: number, mi: number): number => new Date(y, mo - 1, d, h, mi).getTime();
 const opened: SqliteRitualStore[] = [];
@@ -353,6 +353,17 @@ describe("prep", () => {
     ]);
     await worker.kick();
     expect(rec.offers).toHaveLength(1);
+  });
+
+  test("the model gets the promise and its ritual's purpose and nothing else", async () => {
+    const { s, model, worker, run } = setup();
+    s.addCommitment({ text: "write to Dana about Friday", dueAt: null, runId: run.id, prepare: true }, 1);
+    await worker.kick();
+    expect(model.requests).toEqual([{
+      system: PREP_SYSTEM_PROMPT,
+      messages: [{ role: "user", content: `The promise:\n"""\nwrite to Dana about Friday\n"""\nContext (the user's ritual "Close"): close the day` }],
+      maxTokens: 1200,
+    }]);
   });
 
   test("permission never: nothing runs; a model error marks the job failed, not retried", async () => {

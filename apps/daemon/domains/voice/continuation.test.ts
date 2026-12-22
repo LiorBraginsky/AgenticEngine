@@ -1,9 +1,10 @@
-import { afterEach, expect, test } from "bun:test";
-import { ContinuationWindow, TurnGate, type GateTaker } from "./continuation.js";
+import { afterEach, expect, jest, test } from "bun:test";
+import { ContinuationWindow, LINK_WAIT_MS, TurnGate, type GateTaker } from "./continuation.js";
 
 const gates: TurnGate[] = [];
 afterEach(() => {
   for (const g of gates.splice(0)) g.settleAll(); // clears its timers
+  jest.useRealTimers();
 });
 
 function setup() {
@@ -92,9 +93,26 @@ test("the turn is taken back before its brain asks and before its link arrives: 
 });
 
 test("stopping wakes a brain still waiting for a link: it may act", async () => {
+  jest.useFakeTimers();
   const t = setup();
   t.window.ended("a", t.now(), false);
-  const waiting = t.gate.kept("unlinked")!;
+  let answer: boolean | undefined;
+  void t.gate.kept("unlinked")!.then((k) => (answer = k));
   t.gate.settleAll();
-  expect(await waiting).toBe(true);
+  await settle();
+  expect(answer).toBe(true);
+});
+
+test("a link that never arrives holds the brain for the link wait only, then it may act", async () => {
+  jest.useFakeTimers();
+  const t = setup();
+  t.window.ended("a", t.now(), false);
+  let answer: boolean | undefined;
+  void t.gate.kept("unlinked")!.then((k) => (answer = k));
+  jest.advanceTimersByTime(LINK_WAIT_MS - 1);
+  await settle();
+  expect(answer).toBeUndefined();
+  jest.advanceTimersByTime(1);
+  await settle();
+  expect(answer).toBe(true);
 });

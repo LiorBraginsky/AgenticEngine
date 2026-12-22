@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { execFileSync, execSync, spawnSync as childSpawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import {
@@ -171,6 +171,27 @@ describe("the default secrets store under bun test is the in-memory fake", () =>
     const r = spawnSyncBunWithoutChildIsolation(script, REPO_ROOT);
     expect(new TextDecoder().decode(r.stderr)).toBe("");
     expect(new TextDecoder().decode(r.stdout)).toBe("true");
+  });
+});
+
+describe("the fake Keychain has one installer", () => {
+  function sources(dir: string): string[] {
+    return readdirSync(join(REPO_ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) return ["node_modules", "target", "dist"].includes(entry.name) ? [] : sources(path);
+      return /\.[cm]?[jt]sx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
+    });
+  }
+
+  test("only the test preload calls it; besides it, only the two files that define and re-export it name it", () => {
+    const naming = ["apps", "packages", "scripts", "test-setup"].flatMap(sources).filter((path) => readFileSync(join(REPO_ROOT, path), "utf8").includes("_installTestKeychain"));
+    expect(naming.toSorted()).toEqual([
+      "apps/daemon/domains/secrets/cloud-secrets.ts",
+      "apps/daemon/domains/secrets/test-keychain.ts",
+      "test-setup/child-isolation.ts",
+    ]);
+    const calls = naming.filter((path) => /(?<!function )_installTestKeychain\(/.test(readFileSync(join(REPO_ROOT, path), "utf8")));
+    expect(calls).toEqual(["test-setup/child-isolation.ts"]);
   });
 });
 

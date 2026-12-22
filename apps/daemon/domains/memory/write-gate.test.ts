@@ -1105,3 +1105,40 @@ test("a mirror that cannot be written does not lose the turn, and the log names 
     store.close();
   }
 });
+
+test("daemon start: a mirror repair that fails for one thread is logged and the other threads are still repaired", () => {
+  for (const broken of [0, 1]) {
+    const { dir, store, gate } = fresh();
+    const threads = [store.createThread(), store.createThread()];
+    const mirror = (t: string) => join(dir, "threads", `${t}.jsonl`);
+    for (const t of threads) {
+      const [id] = gate.appendTurn(t, [{ role: "user", content: "words to forget" }], "s1", CTX);
+      const beforeForget = readFileSync(mirror(t), "utf8");
+      gate.forgetMessage(id!, CTX);
+      writeFileSync(mirror(t), beforeForget);
+    }
+    rmSync(mirror(threads[broken]!));
+    mkdirSync(mirror(threads[broken]!));
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(() => new WriteGate(store, new RuleBasedScanner())).not.toThrow();
+      expect(readFileSync(mirror(threads[1 - broken]!), "utf8")).not.toContain("words to forget");
+      expect(log.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringContaining(threads[broken]!)]);
+    } finally {
+      log.mockRestore();
+      store.close();
+    }
+  }
+});
+
+test("the user's forget of a message or a day makes an already distilled thread due for the next distill", () => {
+  const { store, gate, t, ids } = threeTurns();
+  const due = () => store.readThreadDistillState(t).distilled_through < store.readThreadMarker(t);
+  for (const forget of [() => gate.forgetMessage(ids[0]!, CTX), () => gate.forgetRange(200, 201, CTX)]) {
+    store.advanceDistilledThrough(t, store.readThreadMarker(t));
+    expect(due()).toBe(false);
+    expect(forget()).toMatchObject({ ok: true });
+    expect(due()).toBe(true);
+  }
+  store.close();
+});

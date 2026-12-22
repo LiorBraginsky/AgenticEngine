@@ -79,6 +79,7 @@ test("DumbTailProvider.retrieve returns {messages, injectedFactIds} — ids matc
   for (const m of slice.messages) {
     expect(m.content.startsWith(REMEMBERED_LABEL)).toBe(true);
   }
+  expect(slice.messages.map((m) => m.content)).toEqual(slice.injectedFactIds.map((id) => `${REMEMBERED_LABEL}${store.readFactById(id)!.fact}`));
 
   store.close();
 });
@@ -102,6 +103,7 @@ test("SmartDistillerProvider.retrieve returns {messages, injectedFactIds} — id
   for (const m of slice.messages) {
     expect(m.content.startsWith(REMEMBERED_LABEL)).toBe(true);
   }
+  expect(slice.messages.map((m) => m.content)).toEqual(slice.injectedFactIds.map((id) => `${REMEMBERED_LABEL}${store.readFactById(id)!.fact}`));
 
   store.close();
 });

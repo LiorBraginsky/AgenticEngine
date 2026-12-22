@@ -363,10 +363,12 @@ test("the user clicks Deny on the consent page: the callback says cancelled, the
   const denied = await fetch(callback);
   expect(denied.status).toBe(400);
   expect(await denied.text()).toContain("cancelled");
-  // The same state can no longer be redeemed, even with a code.
-  callback.searchParams.delete("error");
-  callback.searchParams.set("code", "code-forged");
-  expect((await fetch(callback)).status).toBe(400);
+  // The same state can no longer be redeemed, even with a code the server would accept.
+  const allowed = await fetch(authorization_url, { redirect: "manual" });
+  const redeem = new URL(allowed.headers.get("location")!);
+  expect(redeem.searchParams.get("state")).toBe(callback.searchParams.get("state"));
+  expect(redeem.searchParams.has("code")).toBe(true);
+  expect((await fetch(redeem)).status).toBe(400);
   expect(mock.seen.grants).toEqual([]);
   expect(await check(api, id)).toMatchObject({ status: "needs_auth" });
 });

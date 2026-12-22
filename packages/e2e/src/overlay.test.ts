@@ -250,6 +250,20 @@ describe("onboarding: main way (ONB-04)", () => {
     await waitFor("the shell asked to re-apply hotkeys", () => e.callsOf("apply_hotkeys").length > applied || undefined);
     expect(main.isClosed()).toBe(false);
   }, T);
+
+  test("Skip with Talk stored but not picked opens the command window, never the microphone", async () => {
+    const e = await start({ settings: { version: 1, usage: "voice" } });
+    await e.open("main", "index.html");
+    const widget = await e.open("widget", "widget.html");
+    await widget.locator(".ob-next").click();
+    await widget.locator('.ob-mode[data-usage="voice"][aria-checked="true"]').waitFor();
+    await widget.locator(".ob-skip").click();
+    const done = await waitFor("onboarding's end told to main", () => e.calls.find((c) => c.cmd === "plugin:event|emit_to" && c.args.event === "onboarding-done"));
+    expect(done.args.payload).toEqual({ way: "keyboard" });
+    await waitFor("main opening the command window", () => e.callsOf("open_window").some((c) => c.from === "main" && c.args["label"] === "main") || undefined);
+    expect(e.callsOf("set_pill_mode").some((c) => c.args["on"] === true)).toBe(false);
+    expect(e.callsOf("note_event").map((c) => c.args["name"])).not.toContain("mic-opened");
+  }, T);
 });
 
 describe("settings: model", () => {
@@ -337,6 +351,71 @@ describe("live test 2026-12-10: the default agent is the real model", () => {
       // The turn ends: the palette is not left thinking.
       await waitFor("the turn to end", async () => (await main.locator("body").innerText()).includes("Thinking…") ? undefined : true);
       await e.shot(widget, "live-1210-default-agent-answers");
+    } finally {
+      await model.stop();
+    }
+  }, T);
+});
+
+describe("the card in the widget window closes by its own rule (main.ts)", () => {
+  const CONFIRMATION_MS = 1200;
+
+  async function ask(opts: Parameters<typeof Engine.start>[0] = {}): Promise<{ main: Page; widget: Page; cardHides: () => Promise<number>; turnEnded: () => Promise<void> }> {
+    let ends = 0;
+    const e = await start({ ...opts, onFrame: (f) => { if (f.dir === "down" && typeof f.data === "string" && f.data.includes('"session_end"')) ends += 1; } });
+    e.handlers.set("plugin:window|get_all_windows", () => ["main", "widget", "settings", "memory"]);
+    await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+    const widget = await e.open("widget", "widget.html");
+    const main = await e.open("main", "index.html");
+    await main.keyboard.press("Escape");
+    const input = main.getByPlaceholder("Ask Engine anything…");
+    await main.clock.install();
+    await input.fill("hello engine");
+    await input.press("Enter");
+    return {
+      main,
+      widget,
+      cardHides: async () => {
+        await main.evaluate(async (roundTrips) => {
+          const { invoke } = (globalThis as unknown as { __TAURI_INTERNALS__: { invoke(cmd: string): Promise<unknown> } }).__TAURI_INTERNALS__;
+          for (let i = 0; i < roundTrips; i += 1) await invoke("e2e_everything_asked_before_this_has_arrived");
+        }, 3);
+        return e.callsOf("plugin:window|hide").filter((c) => c.from === "main" && c.args.label === "widget").length;
+      },
+      turnEnded: async () => {
+        await waitFor("the turn to end", () => ends > 0 || undefined);
+        await main.evaluate(() => new Promise((done) => queueMicrotask(() => done(null))));
+      },
+    };
+  }
+
+  for (const [what, button] of [["cancelled", "Cancel"], ["picked", "Azure"]] as const) {
+    test(`${what}: the confirmation stays ${CONFIRMATION_MS} ms, then the card is hidden once`, async () => {
+      const { main, widget, cardHides, turnEnded } = await ask();
+      await widget.getByRole("button", { name: button }).waitFor();
+      await main.clock.pauseAt(Date.now() + 1000);
+      const before = await cardHides();
+      await widget.getByRole("button", { name: button }).click();
+      await turnEnded();
+      await main.clock.runFor(CONFIRMATION_MS - 1);
+      expect(await cardHides()).toBe(before);
+      await main.clock.runFor(1);
+      await waitFor("the card to be hidden", async () => (await cardHides()) > before || undefined);
+      await main.clock.runFor(10 * CONFIRMATION_MS);
+      expect(await cardHides()).toBe(before + 1);
+    }, T);
+  }
+
+  test("a text answer is never hidden by a timer", async () => {
+    const model = fakeModelServer("Я тут і чую тебе.");
+    try {
+      const { main, widget, cardHides, turnEnded } = await ask(asPackaged(model));
+      await widget.locator(".conversation-card", { hasText: "Я тут і чую тебе" }).waitFor();
+      await turnEnded();
+      await main.clock.pauseAt(Date.now() + 1000);
+      const before = await cardHides();
+      await main.clock.runFor(60 * CONFIRMATION_MS);
+      expect(await cardHides()).toBe(before);
     } finally {
       await model.stop();
     }

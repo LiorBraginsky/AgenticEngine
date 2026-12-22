@@ -125,6 +125,30 @@ test("describeRequest: plain commands and paths are said verbatim; anything spee
   expect(refused("Bash; rm", {})).toBe(false);
 });
 
+test("describeRequest: a relative path is refused, a file name alone too", () => {
+  for (const file_path of ["src/main.ts", "app/src/main.ts", "notes.md"]) {
+    expect(describeRequest("Write", JSON.stringify({ file_path, content: "x" }), "/Users/u/app").ok).toBe(false);
+  }
+});
+
+test("every word used to spell punctuation is refused as a word of its own, in commands and in paths", () => {
+  for (const word of ["dash", "slash", "dot", "underscore", "flag", "double", "space"]) {
+    expect([word, speakCommand(`cat ${word}`)]).toEqual([word, undefined]);
+    expect([word, describeRequest("Write", JSON.stringify({ file_path: `/p/${word}.md`, content: "x" })).ok]).toEqual([word, false]);
+  }
+});
+
+test("a request that speech would cut into several pieces is denied and never asked", async () => {
+  const command = `cat ${"a/".repeat(77)}a`;
+  expect(speakCommand(command)).toBeDefined();
+  const said: string[] = [];
+  const approvals = new VoiceApprovals({ speak: (t) => (said.push(t), { spoken: true }) });
+  cleanups.push(() => approvals.cancel());
+  const asked = approvals.ask("Bash", JSON.stringify({ command }));
+  expect(said).toEqual([]);
+  expect((await asked).allow).toBe(false);
+});
+
 describe("VoiceApprovals", () => {
   type Said = { text: string; opts: AnnounceOptions };
   function setup(spoken = true, timeoutMs = 60_000) {
@@ -311,6 +335,25 @@ describe("ApprovalHost over its Unix socket", () => {
     expect(asked).toEqual([]);
     h.stop();
     expect((await socketAsk(h.socketPath, h.secret)("Bash", "{}")).allow).toBe(false);
+  });
+
+  test("a daemon that never answers is a deny once the asker's own time is up", async () => {
+    const dataDir = tempDir();
+    const h = new ApprovalHost({ dataDir, ask: () => new Promise<Decision>(() => {}) });
+    cleanups.push(() => h.stop());
+    h.start();
+    expect(await socketAsk(h.socketPath, h.secret, 20)("Bash", "{}")).toEqual({ allow: false, message: "No answer from the user in time." });
+  });
+
+  test("a reply that is not a valid answer to this very question is a deny", async () => {
+    const path = join(tempDir(), "garbage.sock");
+    let reply = "";
+    const daemon = Bun.listen({ unix: path, socket: { data: (sock) => void sock.write(reply) } });
+    cleanups.push(() => daemon.stop(true));
+    for (const line of ["allow\n", '{"allow":true}\n', '{"id":"1","allow":"yes"}\n', '{"id":"someone-else","allow":true}\n']) {
+      reply = line;
+      expect(await socketAsk(path, "s".repeat(48))("Bash", "{}")).toEqual({ allow: false, message: "Engine answered badly." });
+    }
   });
 
   test("each session key gets its own secret: the request says which session asks; unknown keys are refused", async () => {

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 import { ReplyTap, type ReplyTextEvent } from "./reply-tap.js";
 
 const taps: ReplyTap[] = [];
@@ -62,12 +62,35 @@ describe("ReplyTap", () => {
     expect(a).toEqual([]);
   });
 
-  test("a listener that throws does not reach the publisher", () => {
+  test("a listener that throws does not reach the publisher, and the reply text it quotes is not logged", () => {
     const t = tap();
-    t.subscribe("a", () => {
-      throw new Error("boom");
+    t.subscribe("a", (ev) => {
+      throw new Error(`cannot say ${JSON.stringify(ev)}`);
     });
-    expect(() => t.publish("a", { type: "delta", text: "Hi." })).not.toThrow();
+    const logged = spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      expect(() => t.publish("a", { type: "delta", text: "private words" })).not.toThrow();
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(Bun.inspect(logged.mock.calls)).not.toContain("private words");
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("a reply nobody claims is dropped after keepMs, finished or not", () => {
+    jest.useFakeTimers();
+    try {
+      const t = tap({ keepMs: 1000 });
+      t.publish("open", { type: "delta", text: "Hi." });
+      t.publish("finished", { type: "delta", text: "Hi." });
+      t.publish("finished", { type: "done" });
+      jest.advanceTimersByTime(999);
+      expect(t.size).toBe(2);
+      jest.advanceTimersByTime(1);
+      expect(t.size).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("an old subscriber's unsubscribe does not cut off the newer one", () => {

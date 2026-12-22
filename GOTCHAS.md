@@ -48,6 +48,10 @@ item takes the next free number, and a removed number is never reused.
 25. Accessibility of widgets (keyboard, screen reader). Required for first-party MCP Apps.
 32. (removed: no longer applies)
 34. The input panel keeps old text across opens. Clear it on a new session (the timer half, #33, is fixed).
+55. macOS throttles timers, and may pause the microphone, in a hidden or covered WKWebView. A poll that must keep running lives in Rust; the microphone opens only after its window is shown, and that window stays shown while voice is on. No CI test can see this.
+56. `window.show()` on macOS puts a window in front without activating the app, so the user's app keeps the keyboard; `setFocus()` would take it. Not confirmed by a test: check by hand after touching the voice pill or the companion.
+57. On macOS the shell reports the cursor in points times the primary monitor's scale, and converts a `PhysicalPosition` with the scale of the monitor the window was on. Work in points and set a `LogicalPosition`. Check by hand with two monitors of different scale.
+58. WebKit runs an AudioWorklet only if it reaches the destination. Keep the microphone node's one silent output connected, or the capture is silence.
 
 ## Resolved (kept because code comments cite them)
 31. The Origin header is spoofable, so a local non-browser client could reach the Engine. Fixed: per-install token on the WebSockets and on every HTTP route but the OAuth callback (ADR-0013; route table in `packages/contracts`).

@@ -71,6 +71,20 @@ test("handshake, then the untrusted names and arguments render as text; buttons 
   expect(c.posted.some((m) => m.method === "ui/notifications/size-changed")).toBe(true);
 });
 
+test("the question and the connector's reply are shown as text, never parsed as HTML", async () => {
+  const markup = "<img src=x onerror=alert(1)>";
+  const c = loadCard();
+  await initialized(c);
+  c.fromHost({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: { ...app.app.tool_input, tool_name: markup } } });
+  expect(c.$("heading").textContent).toBe(`${markup}?`);
+  c.$("allow").click();
+  const call = c.posted.find((m) => m.method === "tools/call")!;
+  c.fromHost({ jsonrpc: "2.0", id: call.id, result: { content: [{ type: "text", text: `done ${markup}` }] } });
+  await waitFor(() => c.$("status").textContent !== "Running\u2026");
+  expect(c.$("status").textContent).toBe(`done ${markup}`);
+  expect(c.win.document.querySelector("img")).toBeNull();
+});
+
 test("Allow → one tools/call approve with the approval id; a second click does nothing; the result shows", async () => {
   const c = loadCard();
   await initialized(c);

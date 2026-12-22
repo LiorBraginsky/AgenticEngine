@@ -80,6 +80,16 @@ test("daemon text is set as text, never parsed as HTML", () => {
   expect(t.lines()).toEqual(["0:<img src=x onerror=alert(1)>"]);
 });
 
+test("the state line's detail is set as text, never parsed as HTML", () => {
+  const markup = "<img src=x onerror=alert(1)>";
+  const t = mount();
+  t.v.setState("error", markup);
+  expect(t.status()).toBe(markup);
+  t.v.setState("loading", markup);
+  expect(t.status()).toBe(`Loading ${markup}…`);
+  expect(t.host.querySelector("img")).toBeNull();
+});
+
 test("the wave shifts in a bar per step from the live level, and goes flat when not listening or speaking", () => {
   const t = mount();
   t.v.setState("speaking");

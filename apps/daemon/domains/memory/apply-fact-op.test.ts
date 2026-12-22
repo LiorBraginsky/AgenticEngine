@@ -2,7 +2,7 @@ import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
-import { MemoryStore } from "./store.js";
+import { ALL_FACTS_CAP, MemoryStore } from "./store.js";
 import { applyFactOp } from "./apply-fact-op.js";
 import { normalizeFactText } from "./normalize-fact-text.js";
 
@@ -407,5 +407,45 @@ test("chunk-05 D1: tool-remembered fact + distiller re-derivation (ENGLISH canon
   expect(r.outcome).toBe("deduped");                    // PRE-FIX: "inserted" (the D1 bug)
   expect(store.readDistilledFacts(50).length).toBe(1);  // PRE-FIX: 2 (the case-dup)
 
+  store.close();
+});
+
+test("op:replace whose target was deleted meanwhile keeps the new fact as a competing insert", () => {
+  const store = freshStore();
+  const t = store.createThread();
+  const id = store.insertFact({
+    fact: "lives in Lisbon", canonical: "lives in lisbon", topics: [], provenance: `thread:${t}`,
+    scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine",
+  }, "seed");
+  store.deleteFactById(id);
+
+  const r = applyFactOp(store, {
+    op: "replace", fact: "lives in Porto", canonical: "lives in porto", topics: [],
+    provenance: `thread:${t}`, targetId: id, expectedTargetText: "lives in Lisbon",
+  }, "agent");
+
+  expect(r.outcome).toBe("demoted-inserted");
+  expect(store.readDistilledFacts(50).map((f) => [f.id, f.fact])).toEqual([[r.factId!, "lives in Porto"]]);
+  store.close();
+});
+
+test("op:append keeps the fact findable by its earlier item once the corpus is past ALL_FACTS_CAP", () => {
+  const store = freshStore();
+  const t = store.createThread();
+  const seed = (fact: string) => store.insertFact({
+    fact, canonical: fact.toLowerCase(), topics: [], provenance: `thread:${t}`,
+    scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine",
+  }, "seed");
+  const id = seed("User enjoys hiking");
+  for (let i = 0; i < ALL_FACTS_CAP; i++) seed(`unrelated note ${i}`);
+
+  const r = applyFactOp(store, {
+    op: "append", fact: "swimming", canonical: "swimming", topics: [],
+    provenance: `thread:${t}`, targetId: id, expectedTargetText: "User enjoys hiking",
+  }, "agent");
+
+  expect(r).toEqual({ outcome: "appended", factId: id });
+  expect(store.fetchCandidates("hiking").map((c) => c.id)).toEqual([id]);
+  expect(store.fetchCandidates("swimming").map((c) => c.id)).toEqual([id]);
   store.close();
 });

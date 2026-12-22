@@ -1,6 +1,6 @@
 /** Settings API client: token only in the Authorization header; result mapping. */
-import { test, expect } from "bun:test";
-import { createSerial, loadSettings, MAX_WRITES, saveSettings, updateSettings, type SettingsApiDeps } from "./api.js";
+import { test, expect, spyOn } from "bun:test";
+import { createSerial, loadSettings, MAX_WRITES, saveSettings, storeKey, updateSettings, type SettingsApiDeps } from "./api.js";
 import { revisioned, sampleView } from "./fixtures.test-util.js";
 
 
@@ -136,4 +136,24 @@ test("a revision that is not a plain token is dropped, so the next write is unco
   }
   const ok = await loadSettings(deps(fakeFetch(200, { ...sampleView(), revision: "0a1b2c3d4e5f6071" }, [])));
   expect(ok.kind === "ok" && ok.view.revision).toBe("0a1b2c3d4e5f6071");
+});
+
+test("storeKey never prints the key, and its result does not carry it, on success, refusal or failure", async () => {
+  const key = ["typed", "key", "value"].join("-");
+  const spies = (["log", "info", "warn", "error", "debug"] as const).map((level) => spyOn(console, level).mockImplementation(() => {}));
+  try {
+    const kinds: string[] = [];
+    for (const [status, body] of [[200, sampleView()], [422, { detail: "refused" }], [401, {}], [500, {}], [0, {}]] as const) {
+      const calls: Call[] = [];
+      const result = await storeKey(deps(fakeFetch(status, body, calls)), "anthropic", key);
+      kinds.push(result.kind);
+      expect(String(calls[0]!.init?.body)).toContain(key);
+      expect(JSON.stringify(result)).not.toContain(key);
+    }
+    expect(kinds).toEqual(["ok", "not-stored", "unauthorized", "unreachable", "unreachable"]);
+    const printed = spies.flatMap((s) => s.mock.calls).flat().map((x) => Bun.inspect(x)).join("\n");
+    expect(printed).not.toContain(key);
+  } finally {
+    for (const s of spies) s.mockRestore();
+  }
 });

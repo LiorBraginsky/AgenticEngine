@@ -28,3 +28,9 @@ test("the palette and the widget can take the keyboard: both have fields to type
     expect(byLabel(label)?.focusable).not.toBe(false);
   }
 });
+
+test("the bundle tells macOS why it uses the microphone: without that text the first use ends the app", () => {
+  const plist = readFileSync(join(import.meta.dir, "../../src-tauri/Info.plist"), "utf8").replace(/<!--[\s\S]*?-->/g, "");
+  const reason = /<key>NSMicrophoneUsageDescription<\/key>\s*<string>([^<]*)<\/string>/.exec(plist)?.[1] ?? "";
+  expect(reason.trim()).not.toBe("");
+});

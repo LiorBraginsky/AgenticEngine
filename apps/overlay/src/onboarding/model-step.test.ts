@@ -192,3 +192,17 @@ test("Other…: a server typed in the step becomes the thinking model and its ti
   expect(e.puts().at(-1)?.endpoints["custom"]?.tools).toBe(false);
   expect(note("custom")).toBe("In use");
 });
+
+test("a provider's mark is drawn up to 8000 characters of path data; endless data is not drawn", async () => {
+  const start = sampleView();
+  const longest = `M1 2${"l3 4".repeat(1999)}`;
+  start.catalog.providers = start.catalog.providers.map((p) =>
+    p.vendor === "anthropic" ? { ...p, logo: longest } : p.vendor === "chatgpt" ? { ...p, logo: `${longest}z` } : p,
+  );
+  await open(fakeEngine(start).api);
+  expect(longest.length).toBe(8000);
+  const drawn = (choice: string): number[] => [...tile(choice).querySelectorAll(".ob-logo path")].map((p) => p.getAttribute("d")!.length);
+  expect(drawn("anthropic")).toEqual([8000]);
+  expect(tile("chatgpt").querySelector("svg.ob-logo")).not.toBeNull();
+  expect(drawn("chatgpt")).toEqual([]);
+});

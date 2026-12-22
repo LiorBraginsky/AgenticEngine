@@ -138,6 +138,39 @@ const oneDaemonEnv = {
   },
 };
 
+const ANY = 1;
+const UNKNOWN = 2;
+
+const jsonIsUnknown = {
+  meta: {
+    type: "problem",
+    schema: [],
+    messages: {
+      json: "JSON is typed any, so nothing checks it. Pass it straight to a schema, for example Schema.safeParse(...), or write const body: unknown = ... and check the fields before use.",
+    },
+  },
+  create(context) {
+    const { program, esTreeNodeToTSNodeMap } = context.sourceCode.parserServices;
+    const checker = program.getTypeChecker();
+    return {
+      "CallExpression[callee.type='MemberExpression'][callee.property.name=/^(json|parse)$/]"(node) {
+        if (node.callee.property.name === "parse" && node.callee.object.name !== "JSON") return;
+        const call = esTreeNodeToTSNodeMap.get(node);
+        const type = checker.getTypeAtLocation(call);
+        const flags = (checker.getAwaitedType(type) ?? type).flags;
+        if (!(flags & (ANY | UNKNOWN))) return;
+        const read = node.parent.type === "AwaitExpression" ? node.parent : node;
+        const isAny = (flags & ANY) !== 0;
+        if (isAny ? read.parent.type === "ExpressionStatement" : read.parent.type !== "TSAsExpression") return;
+        const wanted = checker.getContextualType(esTreeNodeToTSNodeMap.get(read));
+        const given = wanted && (checker.getAwaitedType(wanted) ?? wanted);
+        if (given && given.flags & UNKNOWN) return;
+        context.report({ node, messageId: "json" });
+      },
+    };
+  },
+};
+
 const PRODUCT = {
   files: ["apps/**/*.ts", "packages/**/*.ts"],
   ignores: ["**/*.test.ts", "**/*.fixture.ts", "**/fixtures/**", "**/testing/**", "**/scripts/**", "packages/e2e/**"],
@@ -191,4 +224,11 @@ export default tseslint.config(
     rules: { "engine-daemon/one-env": "error" },
   },
   { ...PRODUCT, rules: { "no-restricted-syntax": ["error", ...PRODUCT_SYNTAX] } },
+  {
+    files: PRODUCT.files,
+    ignores: [...PRODUCT.ignores, "**/*.test-util.ts", "**/vite.config.ts"],
+    languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
+    plugins: { "engine-json": { rules: { "is-unknown": jsonIsUnknown } } },
+    rules: { "engine-json/is-unknown": "error" },
+  },
 );

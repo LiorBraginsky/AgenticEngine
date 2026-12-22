@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseEnvelope } from "../../../protocol/src/index.js";
 import { parseServerMessage, type ServerMessage } from "../../../voice-wire/src/index.js";
+import { daemonEnv } from "../../../../test-setup/daemon-env.js";
 import type { SeedItem } from "./keychain-seed.js";
 
 export const REPO_ROOT = resolve(import.meta.dir, "../../../..");
@@ -156,22 +157,14 @@ export class Daemon {
 
   static async spawn(home: string, dataDir: string, extra: Record<string, string>): Promise<Daemon> {
     const port = await freePort();
-    const env: Record<string, string> = {
-      PATH: process.env.PATH ?? "",
-      HOME: home,
-      AGENTIC_DATA_DIR: dataDir,
-      AGENTIC_DAEMON_PORT: String(port),
-      // The test's own time zone (bun test runs in UTC): a time the test computes is the time the daemon reads.
-      TZ: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      // Lexical memory only: the local embedding model is never loaded or fetched.
-      EMBEDDING_PROVIDER: "none",
+    const env = daemonEnv({ home, dataDir, port }, {
       // The voice worker in its deterministic, stdlib-only mode; started when a session needs it.
       AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", FAKE_WORKER, "--fake"]),
       AGENTIC_VOICE_PREWARM: "0",
       // The user's own switch: the local model calls tools.
       AGENTIC_MODEL_TOOLS: "1",
       ...extra,
-    };
+    });
     const proc = Bun.spawn(["bun", DAEMON_ENTRY], { cwd: REPO_ROOT, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
     const output = { text: "" };
     void drain(proc.stdout, (s) => { output.text += s; });

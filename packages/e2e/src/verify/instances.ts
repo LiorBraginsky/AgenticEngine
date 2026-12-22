@@ -1,5 +1,6 @@
 import { dirname, join } from "node:path";
-import { hostEnv, pathExists, which } from "@agentic/kernel";
+import { which } from "@agentic/kernel";
+import { pathWithoutUv } from "../../../../test-setup/daemon-env.js";
 import { Engine, type EngineOptions } from "../harness.js";
 import { Installation, localModelSettings, REPO_ROOT as HARNESS_ROOT, type Daemon, type InstallationOptions } from "../safety-net/harness.js";
 import { ScriptedModel, type Script } from "../safety-net/scripted-model.js";
@@ -11,13 +12,6 @@ const DAEMON_MARKER = "apps/daemon/src/index.ts";
 
 export const FAKE_WORKER = join(HARNESS_ROOT, "packages/voice-worker/voice_worker.py");
 export const FAKE_WORKER_CMD = JSON.stringify([which("python3") ?? "python3", FAKE_WORKER, "--fake"]);
-
-export function pathWithoutUv(): string {
-  return (hostEnv()["PATH"] ?? "")
-    .split(":")
-    .filter((d) => d !== "" && !pathExists(join(d, "uv")) && !pathExists(join(d, "uvx")))
-    .join(":");
-}
 
 export const CLAUDE_STAND_IN = "/usr/bin/false";
 

@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
+import { daemonEnv } from "../../../test-setup/daemon-env.js";
 import { seedTestToken } from "./test-token.js";
 
 const ENTRY = join(import.meta.dir, "index.ts");
@@ -50,16 +51,7 @@ function stubbornProgram(dataDir: string, name: string): { program: string; pidF
 }
 
 function spawnDaemon(extraEnv: Record<string, string>, preload?: string, dataDir: string = newDataDir()) {
-  const env: Record<string, string | undefined> = {
-    ...process.env,
-    AGENTIC_DATA_DIR: dataDir,
-    AGENTIC_DAEMON_PORT: "0",
-    EMBEDDING_PROVIDER: "none",
-    LLM_PROVIDER: undefined,
-    AGENTIC_ENV: undefined,
-    AGENTIC_PARENT_PID: undefined,
-    ...extraEnv,
-  };
+  const env = daemonEnv({ home: homedir(), dataDir, port: 0 }, extraEnv);
   const preloadFile = join(dataDir, "preload.ts");
   if (preload !== undefined) writeFileSync(preloadFile, preload);
   const proc = Bun.spawn(["bun", ...(preload === undefined ? [] : ["--preload", preloadFile]), ENTRY], { env, stdout: "pipe", stderr: "ignore" });

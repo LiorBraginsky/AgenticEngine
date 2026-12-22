@@ -28,14 +28,11 @@ import { join } from "node:path";
 const BUN = process.execPath;
 const PROBE = join(import.meta.dir, "keychain-prod-probe.ts");
 
-// Mirrors the probe's re-exec env: HOME (Keychain session) + minimal PATH, and
-// crucially NO ANTHROPIC_API_KEY in the env object itself.
 const CLEAN_ENV: Record<string, string> = {
   HOME: Bun.env.HOME ?? "",
   PATH: "/usr/local/bin:/usr/bin:/bin",
 };
 
-/** Spawn a tiny `bun` child in `cwd` and report whether it sees ANTHROPIC_API_KEY. */
 function keyVisibilityInCwd(cwd: string): string {
   const proc = Bun.spawnSync(
     [BUN, "-e", `process.stdout.write(Bun.env.ANTHROPIC_API_KEY === undefined ? "UNSET" : "SET")`],
@@ -49,7 +46,6 @@ describe("keychain-prod-probe — env-isolation / anti-loop fix", () => {
     const dirtyDir = mkdtempSync(join(tmpdir(), "probe-dirty-"));
     try {
       writeFileSync(join(dirtyDir, ".env"), "ANTHROPIC_API_KEY=sk-ant-from-dotenv\n");
-      // Even though CLEAN_ENV has no ANTHROPIC_API_KEY, Bun reloads it from .env in cwd.
       expect(keyVisibilityInCwd(dirtyDir)).toBe("SET");
     } finally {
       rmSync(dirtyDir, { recursive: true, force: true });
@@ -59,7 +55,6 @@ describe("keychain-prod-probe — env-isolation / anti-loop fix", () => {
   test("MECHANISM: a clean cwd (no reachable .env) keeps the cleaned env clean (the fix)", () => {
     const cleanDir = mkdtempSync(join(tmpdir(), "probe-clean-"));
     try {
-      // This is what the probe's re-exec now does: cwd=os.tmpdir(), no .env reachable.
       expect(keyVisibilityInCwd(cleanDir)).toBe("UNSET");
     } finally {
       rmSync(cleanDir, { recursive: true, force: true });
@@ -67,9 +62,6 @@ describe("keychain-prod-probe — env-isolation / anti-loop fix", () => {
   });
 
   test("SENTINEL: a STILL-contaminated re-exec fails loudly and does NOT loop", () => {
-    // Simulate a child of a re-exec where .env exclusion FAILED: PROBE_REEXECED is
-    // already set AND the env is still dirty. The probe must exit non-zero with a
-    // clear message — and return promptly (spawnSync blocking-return == no loop).
     const proc = Bun.spawnSync([BUN, "run", PROBE], {
       cwd: tmpdir(),
       env: {

@@ -1,8 +1,3 @@
-/**
- * The verify-engine skill's guards against network downloads (packages/e2e/src/verify): what
- * every daemon it starts gets in its environment, and how it recognises the real voice worker
- * or `uv run` in the process tree under a daemon it started.
- */
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { pathExists } from "@agentic/kernel";

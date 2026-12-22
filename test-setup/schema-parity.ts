@@ -1,13 +1,3 @@
-/**
- * A deterministic input corpus for schema parity tests: seed values plus generated mutations of
- * each seed (missing, extra and wrong-typed fields, every known key name added to every object,
- * null, empty and boundary-length strings and record keys in ASCII and surrogate pairs, enum and
- * discriminator swaps, number edge cases, non-UUID ids, unicode), and a structural description of
- * a zod 3 and a zod 4 schema (zod3Tree, zod4Tree). Used where one schema is declared twice, on two
- * zod majors, and both must accept, reject and output exactly the same.
- * Pure: no files, no clock; every random choice comes from the seeded generator.
- */
-
 export interface Case {
   label: string;
   input: unknown;
@@ -15,7 +5,6 @@ export interface Case {
 
 type Path = readonly (string | number)[];
 
-/** mulberry32: a small seeded PRNG, so a failing case reproduces from its label alone. */
 export function seeded(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -27,26 +16,23 @@ export function seeded(seed: number): () => number {
   };
 }
 
-/** Values every position is replaced with: wrong types, null, number edge cases, empty containers. */
 export const EDGE_VALUES: readonly unknown[] = [
   undefined, null, true, false,
   0, -0, 1, -1, 1.5, 2 ** 53 + 2, 1e21, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY,
   "", " ", "0", "true", "null", "undefined",
   [], [null], {}, { type: "x" },
-  // Not JSON, but in-process callers can pass them: zod 3 and zod 4 tell objects apart differently.
   new Date(0), new Map(), new Set(), /x/, () => "x",
 ];
 
 class Instance {}
 
-/** Strings that trip format checks in one major and not the other: ids, urls, dates, unicode. */
 export const EDGE_STRINGS: readonly string[] = [
-  "3f2504e0-4f89-11d3-9a0c-0305e82c3301", // a v1 UUID
-  "3F2504E0-4F89-41D3-9A0C-0305E82C3301", // upper case v4
-  "00000000-0000-0000-0000-000000000000", // nil
-  "ffffffff-ffff-ffff-ffff-ffffffffffff", // max
-  "3f2504e0-4f89-11d3-9a0c-0305e82c330", // one hex short
-  "3f2504e04f8911d39a0c0305e82c3301", // no dashes
+  "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+  "3F2504E0-4F89-41D3-9A0C-0305E82C3301",
+  "00000000-0000-0000-0000-000000000000",
+  "ffffffff-ffff-ffff-ffff-ffffffffffff",
+  "3f2504e0-4f89-11d3-9a0c-0305e82c330",
+  "3f2504e04f8911d39a0c0305e82c3301",
   "not-a-uuid",
   "https://example.com", "https://example.com:443", "https://example.com:99999", "http://example.com",
   "https://user@example.com", "https://*.example.com", "https://example.com/", "HTTPS://EXAMPLE.COM",
@@ -58,21 +44,13 @@ export const EDGE_STRINGS: readonly string[] = [
   "a", "A", "-", "_", "a-b", "a_b", "1", "-1", "1e3", "0x10",
 ];
 
-/** Length limits used by the schemas under test (the parity tests check that each one is here); see stringsAround. */
 export const LENGTH_LIMITS: readonly number[] = [1, 24, 32, 64, 80, 100, 128, 200, 256, 4000, 4096, 8192, 16384, 20000, 512 * 1024];
 
-/** A string of exactly `units` UTF-16 units made of surrogate pairs (one "a" first when odd). */
 export function astral(units: number): string {
   const n = Math.max(0, units);
   return (n % 2 === 1 ? "a" : "") + "🎨".repeat(Math.floor(n / 2));
 }
 
-/**
- * Strings around one limit: ASCII at limit - 1, limit and limit + 1; surrogate pairs at limit - 1,
- * limit, limit + 1 and limit + 2 units, and limit - 1 ASCII plus one pair (limit + 1 units, limit
- * code points). zod 3 counts UTF-16 units; zod 4's native `.min()`/`.max()` count code points, so
- * each over-the-limit astral string tells the two apart at every limit, the largest included.
- */
 export function stringsAround(n: number): string[] {
   return [
     "a".repeat(Math.max(0, n - 1)),
@@ -89,17 +67,14 @@ export function stringsAround(n: number): string[] {
 
 const BOUNDARY_STRINGS: readonly string[] = LENGTH_LIMITS.flatMap(stringsAround);
 
-/** The length limits record keys are probed around: names, not bodies (the parity tests check that every key limit is one). */
 export const KEY_LIMITS: readonly number[] = LENGTH_LIMITS.filter((n) => n <= 256);
 
-/** Record keys around each key limit (at it, over it in ASCII, over it in units but not code points), tried on every object. */
 const BOUNDARY_KEYS: readonly string[] = [
   ...new Set(KEY_LIMITS.flatMap((n) => ["k".repeat(n), "k".repeat(n + 1), astral(n + 1), `${"k".repeat(Math.max(0, n - 1))}🎨`])),
 ];
 
 const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_-]{0,39}$/;
 
-/** Every identifier-like string in the seeds: the enum values and discriminators to swap in. */
 export function wordsOf(seeds: readonly unknown[]): string[] {
   const out = new Set<string>();
   const walk = (v: unknown): void => {
@@ -112,10 +87,6 @@ export function wordsOf(seeds: readonly unknown[]): string[] {
   return [...out].sort();
 }
 
-/**
- * Every object key name in `values`, each with up to two distinct values seen under it: the keys
- * added to every object, so a key one major knows and the other does not is tried everywhere.
- */
 export function keysOf(values: readonly unknown[], extraNames: readonly string[] = []): Map<string, unknown[]> {
   const all = new Map<string, unknown[]>();
   const walk = (v: unknown): void => {
@@ -134,7 +105,6 @@ export function keysOf(values: readonly unknown[], extraNames: readonly string[]
   return new Map([...all.keys()].sort().map((k) => [k, distinct(all.get(k)!, 2)]));
 }
 
-/** The first `max` values of `xs` that differ (by canon). */
 function distinct(xs: readonly unknown[], max: number): unknown[] {
   const texts = new Set<string>();
   const out: unknown[] = [];
@@ -148,10 +118,8 @@ function distinct(xs: readonly unknown[], max: number): unknown[] {
   return out;
 }
 
-/** Values added under every known key name, with the values seen under it: wrong-typed for most fields, and a string. */
 const KEY_VALUES: readonly unknown[] = [null, 0, "x"];
 
-/** Every node of a value with its path, root first. */
 function nodes(value: unknown, path: Path = []): [Path, unknown][] {
   const out: [Path, unknown][] = [[path, value]];
   if (Array.isArray(value)) value.forEach((v, i) => out.push(...nodes(v, [...path, i])));
@@ -163,7 +131,6 @@ function nodes(value: unknown, path: Path = []): [Path, unknown][] {
 
 const DELETE = Symbol("delete");
 
-/** A copy of `root` with the node at `path` replaced (or deleted). Own keys keep their order. */
 function setAt(root: unknown, path: Path, value: unknown): unknown {
   if (path.length === 0) return value === DELETE ? undefined : value;
   const [head, ...rest] = path;
@@ -181,7 +148,6 @@ function setAt(root: unknown, path: Path, value: unknown): unknown {
   return copy;
 }
 
-/** Own data property, even for "__proto__" (what JSON.parse produces for that key). */
 function defineOwn(o: Record<string, unknown>, key: string, value: unknown): void {
   Object.defineProperty(o, key, { value, enumerable: true, writable: true, configurable: true });
 }
@@ -193,13 +159,11 @@ function withKey(obj: Record<string, unknown>, key: string, value: unknown): Rec
   return copy;
 }
 
-/** A replacement built only when used: compound mutations pick one of many, so most are never made. */
 class Lazy {
   constructor(readonly make: () => unknown) {}
 }
 const force = (v: unknown): unknown => (v instanceof Lazy ? v.make() : v);
 
-/** The replacement values tried at one node. */
 function replacements(value: unknown, words: readonly string[], keys: ReadonlyMap<string, readonly unknown[]>): [string, unknown][] {
   const out: [string, unknown][] = EDGE_VALUES.map((v, i) => [`edge${i}`, v]);
   if (typeof value === "string") {
@@ -229,7 +193,6 @@ function replacements(value: unknown, words: readonly string[], keys: ReadonlyMa
       ["extra-proto-obj", withKey(obj, "__proto__", { polluted: true })],
       ["extra-ctor", withKey(obj, "constructor", "x")],
       ["extra-undef", withKey(obj, "extra", undefined)],
-      // Keys a key schema (record) can reject, with a valid-looking and a wrong-typed value.
       ["key-bad", withKey(obj, "bad key!", "x")],
       ["key-bad-num", withKey(obj, "bad key!", 5)],
       ["key-empty", withKey(obj, "", "x")],
@@ -237,11 +200,8 @@ function replacements(value: unknown, words: readonly string[], keys: ReadonlyMa
       ["key-digit", withKey(obj, "1abc", "x")],
       ["obj-wrap", [obj]],
     );
-    // Record keys around every key limit, each with a value already in the object (so a record's
-    // value check passes and only the key decides) and one plain string.
     const siblings = distinct(Object.values(obj), 1);
     BOUNDARY_KEYS.forEach((k, i) => [...siblings, "x"].forEach((v, j) => out.push([`key-len${i}-${j}`, new Lazy(() => withKey(obj, k, v))])));
-    // Every key name seen in the corpus or the schemas, with wrong-typed and right-typed values.
     for (const [k, seen] of keys) {
       if (Object.hasOwn(obj, k)) continue;
       [...KEY_VALUES, ...seen].forEach((v, j) => out.push([`add:${k}:${j}`, new Lazy(() => withKey(obj, k, v))]));
@@ -257,7 +217,6 @@ function replacements(value: unknown, words: readonly string[], keys: ReadonlyMa
   return out;
 }
 
-/** Every single-point mutation of `seed`: each node deleted, or replaced by each replacement value. */
 export function* mutations(seed: unknown, words: readonly string[], keys: ReadonlyMap<string, readonly unknown[]> = new Map()): Generator<Case> {
   for (const [path, value] of nodes(seed)) {
     const at = path.join(".") || "<root>";
@@ -266,7 +225,6 @@ export function* mutations(seed: unknown, words: readonly string[], keys: Readon
   }
 }
 
-/** `count` compound mutations: two to four single-point mutations applied in sequence. */
 export function* compoundMutations(
   seed: unknown,
   words: readonly string[],
@@ -295,11 +253,6 @@ export function* compoundMutations(
   }
 }
 
-/**
- * True when `v` holds an object JSON.parse can never produce: a Date, Map, Set, RegExp, function,
- * class instance or null-prototype object. zod 3 and zod 4 classify such objects differently, so
- * parity tests report differences on them apart from differences on wire-shaped (JSON) values.
- */
 export function hasNonPlainObject(v: unknown): boolean {
   if (typeof v === "function") return true;
   if (v === null || typeof v !== "object") return false;
@@ -309,10 +262,6 @@ export function hasNonPlainObject(v: unknown): boolean {
   return Object.values(v).some(hasNonPlainObject);
 }
 
-/**
- * Deep sameness of two parsed values in every way a caller sees: own keys in the same order (so
- * JSON.stringify prints the same), undefined-valued keys, -0, NaN, prototypes and array holes.
- */
 export function sameValue(a: unknown, b: unknown): boolean {
   if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return Object.is(a, b);
   if (Array.isArray(a) !== Array.isArray(b) || Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
@@ -328,10 +277,6 @@ export function sameValue(a: unknown, b: unknown): boolean {
   return true;
 }
 
-/**
- * A canonical text of a parsed value: key order, undefined-valued keys, -0, NaN, prototypes and
- * array holes all count, so two outputs that print the same are the same in every way a caller sees.
- */
 export function canon(v: unknown): string {
   if (v === undefined) return "undefined";
   if (typeof v === "number") return Object.is(v, -0) ? "-0" : String(v);
@@ -348,14 +293,6 @@ export function canon(v: unknown): string {
   return `${tag}{${keys.join(",")}}`;
 }
 
-/**
- * A schema's structure, the same text for a zod 3 and a zod 4 schema that behave alike: object
- * keys in order with their optionality, unknown-key mode (strip, strict, passthrough), union and
- * enum options, literals, record key and value, array element, and string and array checks. A
- * string length check names what it counts: zod 3 counts UTF-16 units, as does the `maxUnits`
- * compat check; zod 4's native `.min()`/`.max()` count code points (a `.min()` of 0 or 1 counts
- * the same either way). Built from each major's internals (zod 3: `_def`, zod 4: `_zod.def`).
- */
 export type Tree = string | readonly Tree[] | { readonly [k: string]: Tree };
 
 type Def = Record<string, unknown>;
@@ -365,14 +302,12 @@ const lengthCheck = (kind: "min" | "max" | "length", n: unknown, counts: "units"
 
 const keyEntry = (name: string, t: Tree): Tree => {
   const node = t as { t?: string; inner?: Tree };
-  // An unknown or any field accepts a missing key in both majors: it is optional either way.
   const optional = node.t === "optional" || node.t === "unknown" || node.t === "any";
   const inner = node.t === "optional" ? (node.inner as Tree) : t;
   const bare = (inner as { t?: string }).t;
   return { key: name, optional: String(optional), schema: bare === "unknown" || bare === "any" ? { t: bare } : inner };
 };
 
-/** The tree of a zod 3 schema. */
 export function zod3Tree(schema: unknown): Tree {
   const d = (schema as { _def: Def })._def;
   const t = String(d["typeName"] ?? "?").replace(/^Zod/, "").toLowerCase();
@@ -427,7 +362,6 @@ export function zod3Tree(schema: unknown): Tree {
   }
 }
 
-/** What a zod 4 check that is a plain function does, found by running it on a probe. */
 function probeCheck(check: { _zod: { check?: (payload: unknown) => void } }): string {
   const payload = { value: { length: Number.MAX_SAFE_INTEGER }, issues: [] as Def[] };
   try {
@@ -439,7 +373,6 @@ function probeCheck(check: { _zod: { check?: (payload: unknown) => void } }): st
   return iss?.["code"] === "too_big" && iss["origin"] === "string" && iss["inclusive"] === true ? lengthCheck("max", iss["maximum"], "units") : "custom";
 }
 
-/** The tree of a zod 4 schema. */
 export function zod4Tree(schema: unknown): Tree {
   const d = (schema as { _zod: { def: Def } })._zod.def;
   const t = String(d["type"]);
@@ -499,7 +432,6 @@ export function zod4Tree(schema: unknown): Tree {
     case "default":
       return { t, inner: sub("innerType") };
     case "pipe": {
-      // A preprocess (the zod3Record compat wrapper) is a transform piped into the real schema.
       const inType = (d["in"] as { _zod: { def: Def } })._zod.def["type"];
       return inType === "transform" ? sub("out") : { t, in: sub("in"), out: sub("out") };
     }
@@ -508,14 +440,12 @@ export function zod4Tree(schema: unknown): Tree {
   }
 }
 
-/** Every string in a tree, depth first: check texts, key names, enum values. */
 export function treeStrings(tree: Tree): string[] {
   if (typeof tree === "string") return [tree];
   if (Array.isArray(tree)) return tree.flatMap(treeStrings);
   return Object.values(tree as Record<string, Tree>).flatMap(treeStrings);
 }
 
-/** Every object key name in a tree. */
 export function treeKeys(tree: Tree): string[] {
   if (typeof tree === "string") return [];
   if (Array.isArray(tree)) return tree.flatMap(treeKeys);
@@ -524,7 +454,6 @@ export function treeKeys(tree: Tree): string[] {
   return [...own, ...Object.values(node).flatMap(treeKeys)];
 }
 
-/** Every length limit on a record key in a tree. */
 export function treeKeyLimits(tree: Tree): number[] {
   if (typeof tree === "string") return [];
   if (Array.isArray(tree)) return tree.flatMap(treeKeyLimits);
@@ -533,7 +462,6 @@ export function treeKeyLimits(tree: Tree): number[] {
   return [...own, ...Object.values(node).flatMap(treeKeyLimits)];
 }
 
-/** Every length limit (min, max or exact, strings and arrays) in a tree. */
 export function treeLimits(tree: Tree): number[] {
   return treeStrings(tree).flatMap((s) => {
     const m = /^(?:min|max|length) (\d+)/.exec(s);

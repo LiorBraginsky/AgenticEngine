@@ -1,4 +1,3 @@
-/** Quick setup card: DOM tests (happy-dom) against a scripted fake engine. */
 import { afterEach, expect, test } from "bun:test";
 import type { SettingsApiDeps } from "./api.js";
 import { revisioned, sampleView } from "./fixtures.test-util.js";
@@ -104,9 +103,8 @@ test("local: lists pulled models; using one points every role at it and turns th
   const put = e.reqs.find((r) => r.method === "PUT")!.body as EngineSettings;
   expect(put.agent).toBe("llm");
   expect(put.models).toEqual({ brain: "openai-compat:qwen3:8b@ollama", fast: "openai-compat:qwen3:8b@ollama", memory: "openai-compat:qwen3:8b@ollama" });
-  expect(put.voice).toEqual(sampleView().settings.voice); // nothing else changed
+  expect(put.voice).toEqual(sampleView().settings.voice);
   expect(host.querySelector('[data-note="done"]')?.textContent).toBe("✓ Engine thinks with On this Mac: qwen3:8b.");
-  // The engine switches at once (no restart, Lior 2026-12-10).
   expect(host.querySelector('[data-note="live"]')?.textContent).toBe("In use now, no restart needed.");
   expect(host.textContent).not.toContain("quit it");
   expect(done).toEqual([{ choice: "local", brain: "openai-compat:qwen3:8b@ollama", restartRequired: false }]);
@@ -153,7 +151,7 @@ test("Claude key: stored through the Keychain route, input cleared, roles back t
 });
 
 test("a key already in the Keychain: one click uses it, nothing is pasted or sent to the key route", async () => {
-  const e = fakeEngine(); // the sample view reports the Anthropic key as present
+  const e = fakeEngine();
   const done = mount(e.api);
   await flush();
   await click('[data-choice="anthropic"]');
@@ -263,16 +261,15 @@ test("reset while saving is ignored, so a second write cannot start", async () =
 
 test("currentChoice maps the settings to the way of thinking in use (mirrors rolesFor)", () => {
   const llm = (brain: string | null) => ({ agent: "llm" as const, models: { brain, fast: brain, memory: brain } });
-  expect(currentChoice(llm(null))).toBe("anthropic"); // rolesFor("anthropic") writes brain null
+  expect(currentChoice(llm(null))).toBe("anthropic");
   expect(currentChoice({ ...llm(null), models: rolesFor("anthropic", []) })).toBe("anthropic");
   expect(currentChoice(llm("openai-compat:qwen3:8b@ollama"))).toBe("local");
-  expect(currentChoice(llm("openai-compat:llama@groq"))).toBeNull(); // a custom server is not "on this Mac"
+  expect(currentChoice(llm("openai-compat:llama@groq"))).toBeNull();
   expect(currentChoice(llm("anthropic:claude-sonnet-4-6"))).toBe("anthropic");
   expect(currentChoice(llm("openai:gpt-5"))).toBe("openai");
   expect(currentChoice(llm("chatgpt:gpt-5"))).toBe("chatgpt");
   expect(currentChoice(llm("google:gemini"))).toBeNull();
   expect(currentChoice({ agent: "mock", models: { brain: null, fast: null, memory: null } })).toBeNull();
-  // Agent "default" is the real model (live test 2026-12-10), so it reads like "llm".
   expect(currentChoice({ agent: "default", models: { brain: "openai:gpt-5", fast: null, memory: null } })).toBe("openai");
   expect(currentChoice({ agent: "default", models: { brain: null, fast: null, memory: null } })).toBe("anthropic");
 });
@@ -281,7 +278,6 @@ test("after a choice is applied, Change shows the new one in use; sync() follows
   const e = fakeEngine();
   mount(e.api);
   await flush();
-  // sample: agent default with brain null, which is Claude (the real model is the default)
   expect(host.querySelector<HTMLElement>('[aria-current="true"]')?.dataset["choice"]).toBe("anthropic");
   await click('[data-choice="local"]');
   await click('[data-action="use-local"]');
@@ -308,15 +304,13 @@ test("the row in use carries a check and 'In use'; the others do not (board R-SE
   expect(host.querySelector('[data-choice="local"]')!.textContent).not.toContain("In use");
 });
 
-// Lior, 2026-12-10: "Use Claude with the saved key", "Or paste a new key" and "Save the new key"
-// all at once read as a duplicate key entry. A saved key now shows one way, the field only on ask.
 test("a saved key shows no paste field until 'Use a different key'; then one field and one save button", async () => {
   const e = fakeEngine();
   mount(e.api);
   await flush();
   await click('[data-choice="anthropic"]');
   expect(host.querySelector('[name="setup-key"]')).toBeNull();
-  expect(host.querySelectorAll("button").length).toBe(3); // use, use a different key, back
+  expect(host.querySelectorAll("button").length).toBe(3);
   await click('[data-action="replace-key"]');
   expect(host.querySelector('[name="setup-key"]')).not.toBeNull();
   expect(host.querySelector('[data-action="use-saved-key"]')).toBeNull();
@@ -347,7 +341,6 @@ test("a setting changed elsewhere between the card's read and its write is kept 
   expect(done).toEqual([{ choice: "local", brain: "openai-compat:qwen3:8b@ollama", restartRequired: false }]);
 });
 
-/** The sample view plus one more key provider in the Engine's catalogue. */
 function withExtraKeyProvider(): SettingsView {
   const v = sampleView();
   v.catalog.providers.push({ vendor: "google", label: "Google (Gemini)", name: "Gemini", connection: "api-key", keyProvider: "google", keyHelp: "keys.example → API keys", suggestedModels: ["gem-1"] });
@@ -378,7 +371,6 @@ test("a vendor the catalogue does not list as a key provider is no choice", () =
   expect(currentChoice(v.settings, v.catalog.providers)).toBeNull();
 });
 
-/** The sample view plus a key provider reached through a named server. */
 function withServerProvider(): SettingsView {
   const v = sampleView();
   v.catalog.providers.push({
@@ -400,12 +392,12 @@ test("a key provider reached through a server: the server is added first, then t
   await click('[data-choice="compat:router"]');
   host.querySelector<HTMLInputElement>('input[name="setup-key"]')!.value = "k-2";
   await click('[data-action="save-key"]');
-  await flush(); // three writes in a row
+  await flush();
   const writes = e.reqs.filter((r) => r.method === "PUT" || r.path === "/settings/key");
   expect(writes.map((r) => r.path)).toEqual(["/settings", "/settings/key", "/settings"]);
   const first = writes[0]!.body as EngineSettings;
   expect(first.endpoints["router"]).toEqual({ baseUrl: "https://router.example/api/v1", profile: "generic" });
-  expect(first.models).toEqual(sampleView().settings.models); // the roles wait for the key
+  expect(first.models).toEqual(sampleView().settings.models);
   expect(writes[1]!.body).toEqual({ provider: "compat:router", value: "k-2" });
   const ref = "openai-compat:maker/model-1@router";
   expect((writes[2]!.body as EngineSettings).models).toEqual({ brain: ref, fast: ref, memory: ref });
@@ -425,8 +417,6 @@ test("a server name already taken by another address is never overwritten, and n
   expect(e.reqs.some((r) => r.method === "PUT" || r.path === "/settings/key")).toBe(false);
   expect(host.querySelector(".error")?.textContent).toContain("already have a server with this name");
 });
-
-// ── "Other…": any OpenAI-compatible server by address, model and key ──
 
 const typeInto = (name: string, value: string): void => {
   const i = host.querySelector<HTMLInputElement>(`input[name="${name}"]`);
@@ -548,8 +538,6 @@ test("Other: a saved server is shown filled in, and the row reads in use", async
   expect(host.querySelector<HTMLElement>('[data-note="tools-warning"]')!.hidden).toBe(false);
 });
 
-// ── On this Mac: models other apps already have, through their own local servers ──
-
 const twoServers = (): SettingsView => {
   const v = sampleView();
   v.catalog.localServers = [
@@ -559,7 +547,6 @@ const twoServers = (): SettingsView => {
   return v;
 };
 
-/** The fake engine, with each local server's answer chosen by its name. */
 function perServer(view: SettingsView, answers: Record<string, unknown>) {
   const e = fakeEngine({ view });
   const base = e.api.fetchFn;
@@ -626,15 +613,12 @@ test("local: Ollama running with nothing pulled while LM Studio is off shows the
   expect(host.querySelector("code")?.textContent).toBe(LOCAL_SUGGESTED_PULL);
 });
 
-// ── On this Mac: models Engine runs itself ──
-
 const withEngine = (): SettingsView => {
   const v = twoServers();
   v.catalog.localServers = [{ name: "engine", label: "Engine", baseUrl: "http://127.0.0.1:47781/v1", profile: "generic", tools: true }, ...(v.catalog.localServers ?? [])];
   return v;
 };
 
-/** perServer, plus Engine's own model list. */
 function withEngineModels(answers: Record<string, unknown>) {
   const e = perServer(withEngine(), answers);
   const base = e.api.fetchFn;
@@ -670,8 +654,6 @@ test("local: a model already in Engine is picked like any other and saves Engine
   expect(s.endpoints["engine"]).toEqual({ baseUrl: "http://127.0.0.1:47781/v1", profile: "generic", tools: true });
   expect(s.models.brain).toBe("openai-compat:small@engine");
 });
-
-// ── A remote server of the catalogue: pick a model from its list ──
 
 const withRemote = (): SettingsView => {
   const v = sampleView();

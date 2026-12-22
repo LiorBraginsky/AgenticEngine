@@ -4,8 +4,6 @@ import { sampleView } from "./fixtures.test-util.js";
 import type { EngineSettings } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
 
-// English is the only language that is there by itself: every other one is a row only once the
-// user added it, here or in onboarding.
 let host: HTMLElement | null = null;
 afterEach(() => { host?.remove(); host = null; });
 
@@ -37,7 +35,6 @@ test("English alone by default: no other language has a row until the user adds 
   const m = mount(s);
   expect(rowsOf(m.host)).toEqual(["tts-en", "tts-add"]);
   expect(m.sel("tts-en")?.value).toBe("kokoro-en");
-  // English cannot be removed, and the add list preselects nothing.
   expect(m.host.querySelector("[data-remove-voice]")).toBeNull();
   expect(m.sel("tts-add")?.value).toBe("");
   expect(values(m.sel("tts-add"))).toEqual(["", "ru", "uk"]);
@@ -50,7 +47,6 @@ test("adding a language gives it its voice; removing it takes only that language
   const m = mount(s);
   m.choose("tts-add", "uk");
   expect(m.edits.at(-1)?.voice.tts).toEqual({ default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk" } });
-  // The placeholder changes nothing.
   const before = m.edits.length;
   m.choose("tts-add", "");
   expect(m.edits.length).toBe(before);
@@ -63,7 +59,6 @@ test("adding a language gives it its voice; removing it takes only that language
   expect(two.edits.at(-1)?.voice.tts).toEqual({ default: "macos-say", languages: { en: "kokoro-en" } });
   two.host.remove();
 
-  // English with no voice of its own still has its row, showing the voice that fills in.
   const none = sampleView().settings;
   none.voice.tts = { default: "zonos3-mini", languages: { uk: "holos-uk", ru: "qwen3-tts-ru" } };
   const all = mount(none);

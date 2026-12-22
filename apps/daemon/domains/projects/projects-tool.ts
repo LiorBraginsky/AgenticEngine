@@ -1,11 +1,3 @@
-/**
- * The brain's project tools (spec engine-master-agent, slice 1):
- * - projects_list: the user's projects, most recently active first, with which have open work.
- * - open_project: opens a project folder in an app (an IDE, Finder, Terminal) on this Mac.
- *
- * The brain only ever names a project from the registry; it never passes a path, so it can open
- * nothing else. Names are cleaned folder names (registry.displayName).
- */
 import { z } from "zod";
 import { hostPlatform, runProcess } from "@agentic/kernel";
 import type { ModelToolDef } from "../models/index.js";
@@ -16,7 +8,6 @@ import type { ProjectSessions } from "./sessions.js";
 export const PROJECTS_LIST_TOOL = "projects_list";
 export const OPEN_PROJECT_TOOL = "open_project";
 
-/** Apps a project can be opened in (`open -a <name>` on macOS). */
 export const OPEN_APPS = [
   "WebStorm",
   "IntelliJ IDEA",
@@ -71,10 +62,8 @@ const TOOLS: ModelToolDef[] = [
 const ListInput = z.object({ query: z.string().trim().max(100).optional() }).strict();
 const OpenInput = z.object({ project: z.string().trim().min(1).max(200), app: z.enum(OPEN_APPS).optional() }).strict();
 
-/** Opens a folder in an app; resolves with why not, or undefined when it opened. */
 export type OpenFolder = (app: OpenApp, path: string) => Promise<string | undefined>;
 
-/** macOS `open -a <app> <path>` with an argument array (no shell); the path is absolute, never a flag. */
 export const openFolderMacOS: OpenFolder = async (app, path) => {
   if (hostPlatform() !== "darwin") return "Opening apps works on macOS only.";
   try {
@@ -94,7 +83,6 @@ export interface ProjectsToolOptions {
 
 const DAY = 86_400_000;
 
-/** "today", "yesterday", "3 days ago": what a voice reply needs. */
 export function ago(at: number, now: number): string | undefined {
   if (!at) return undefined;
   const days = Math.floor((now - at) / DAY);
@@ -135,8 +123,6 @@ export class ProjectsTool implements EngineToolPort {
     const working = new Map(this.opts.sessions.active().map((a) => [a.project.id, a.state]));
     const now = this.now();
     return {
-      // Folder names come from disk (a cloned repo can be named anything): after a list, this turn
-      // starts no agent (claude_code refuses); the user names the project on their next turn.
       untrusted: projects.length > 0,
       content: JSON.stringify({
         ok: true,
@@ -160,13 +146,11 @@ export class ProjectsTool implements EngineToolPort {
     const found = this.opts.registry.find(parsed.data.project);
     if (!found.ok) return { content: JSON.stringify({ ok: false, error: found.error, candidates: found.candidates }), untrusted: found.candidates.length > 0 };
     const p = found.project;
-    // A folder ending in .app is an app bundle: `open` would run it, not show it.
     if (/\.app$/i.test(p.path)) return fail("That project folder is an app bundle; it can't be opened as a project.");
     const known = OPEN_APPS.find((a) => a === p.ide);
     const app: OpenApp = parsed.data.app ?? known ?? "Finder";
     const why = await this.open(app, p.path);
     if (why) return fail(why);
-    // "Open X ... now start working on it": X is the project the next task goes to.
     this.opts.sessions.select(p.id);
     return { content: JSON.stringify({ ok: true, opened: p.name, app }) };
   }

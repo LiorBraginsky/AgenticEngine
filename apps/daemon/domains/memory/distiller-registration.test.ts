@@ -17,22 +17,6 @@ function freshStore() {
   return { store: new MemoryStore({ dataDir: dir }) };
 }
 
-// ─── Helper: make a stub MemoryProvider that returns a fixed delta ───────────
-
-// ─── 1.4 STABILITY TEST (headline gate — written FIRST, expect RED on old registration) ──
-
-/**
- * STABILITY: with a deterministic echo-LLM stub, seed one fact and run N=4 dismisses
- * that each re-propose the same overlapping candidate. Between each dismiss a new
- * message is appended (so the skip-guard doesn't no-op). After all 4 dismisses:
- *   - the fact's row id is UNCHANGED
- *   - the fact text is BYTE-IDENTICAL
- *   - the injected-slice order is stable
- *   - nothing vanished
- *
- * RED on the old global-reprojection strategy (DELETE-all mints new ids every time).
- * GREEN only after the delta-apply path in 1.5 lands.
- */
 test("STABILITY: stable id + byte-identical text + nothing vanished across 4 re-dismisses", async () => {
   const { store } = freshStore();
   const hook = new ConsolidationHook(store);
@@ -41,8 +25,6 @@ test("STABILITY: stable id + byte-identical text + nothing vanished across 4 re-
   const t = store.createThread();
   store.appendMessages(t, [{ role: "user", content: "User's name is Lior" }], "s1");
 
-  // Stub that always proposes the same fact as a "new" op on the first call,
-  // then as "replace" targeting ordinal 1 (the previously inserted fact) on subsequent calls.
   let callCount = 0;
   let seededFactId: string | null = null;
 
@@ -54,7 +36,6 @@ test("STABILITY: stable id + byte-identical text + nothing vanished across 4 re-
       const turn = s.maxTurnIndex(threadId);
 
       if (callCount === 1) {
-        // First call: propose a new fact
         return {
           threadId,
           ops: [{ op: "new", fact: "User's name is Lior", canonical: "user name is lior", topics: ["#about-user"] }],
@@ -63,8 +44,6 @@ test("STABILITY: stable id + byte-identical text + nothing vanished across 4 re-
           distilledThroughTurn: turn,
         };
       } else {
-        // Subsequent calls: re-propose the same fact as a REPLACE targeting ordinal 1.
-        // The key stability guarantee: the existing fact's id must NOT change across dismisses.
         const candidates = s.fetchCandidates("user name is lior");
         const candidateIds = candidates.map((c) => c.id);
         seededFactId = candidates[0]?.id ?? null;
@@ -90,52 +69,39 @@ test("STABILITY: stable id + byte-identical text + nothing vanished across 4 re-
 
   registerDistiller(hook, store, echoProvider, scanner);
 
-  // First dismiss (seeds the fact)
   await hook.dismiss([t]);
 
-  // Capture the stable id IMMEDIATELY after the first dismiss (FIX-B: self-contained)
   const firstIdRow = store.rawDb().query("SELECT id FROM distilled_facts WHERE fact = ?").get("User's name is Lior") as { id: string } | null;
   expect(firstIdRow).not.toBeNull();
   const firstId = firstIdRow!.id;
 
-  // Verify the fact exists after first dismiss
   const factsAfterFirst = store.readDistilledFacts(50);
   expect(factsAfterFirst.some((f) => f.fact === "User's name is Lior")).toBe(true);
 
-  // Run 3 more dismisses, each time appending a new message first (so marker bumps)
   for (let i = 0; i < 3; i++) {
-    // Bump marker by appending a new message (so skip-guard doesn't no-op)
     store.appendMessages(t, [{ role: "assistant", content: `response ${i}` }], `s${i + 2}`);
     await hook.dismiss([t]);
   }
 
-  // Assert stability
   const finalFacts = store.readDistilledFacts(50);
   const liorFacts = finalFacts.filter((f) => f.fact === "User's name is Lior");
 
-  // (1) Fact must still exist — nothing vanished
   expect(liorFacts.length).toBeGreaterThan(0);
 
-  // (2) Text byte-identical
   expect(liorFacts[0]!.fact).toBe("User's name is Lior");
 
-  // (3) Exactly one row — not duplicated
   expect(liorFacts.length).toBe(1);
 
-  // (4) FIX-B: row id is UNCHANGED from the first dismiss — the stable-id guarantee
   const finalIdRow = store.rawDb().query("SELECT id FROM distilled_facts WHERE fact = ?").get("User's name is Lior") as { id: string } | null;
   expect(finalIdRow).not.toBeNull();
   expect(finalIdRow!.id).toBe(firstId);
 
-  // (5) seededFactId (from the 2nd+ call's candidate fetch) must match firstId
   if (seededFactId !== null) {
     expect(seededFactId as string).toBe(firstId);
   }
 
   store.close();
 });
-
-// ─── 1.6 IDEMPOTENCE tests ───────────────────────────────────────────────────
 
 test("idempotence: unchanged thread → skip-guard fires → 0 new facts on 2nd dismiss", async () => {
   const { store } = freshStore();
@@ -165,16 +131,13 @@ test("idempotence: unchanged thread → skip-guard fires → 0 new facts on 2nd 
 
   registerDistiller(hook, store, countingProvider, scanner);
 
-  // First dismiss
   await hook.dismiss([t]);
   expect(distillCallCount).toBe(1);
   expect(store.readDistilledFacts(50).length).toBe(1);
 
-  // Second dismiss — marker hasn't changed, skip-guard must fire
   await hook.dismiss([t]);
-  expect(distillCallCount).toBe(1); // distill NOT called again (skip-guard)
+  expect(distillCallCount).toBe(1);
 
-  // Count still 1 — no dup
   expect(store.readDistilledFacts(50).length).toBe(1);
 
   store.close();
@@ -204,7 +167,6 @@ test("idempotence: +2 new messages → only new facts, no dup", async () => {
           distilledThroughTurn: turn,
         };
       } else {
-        // Second call: adds a new fact from the two new messages
         return {
           threadId,
           ops: [{ op: "new", fact: "Lior also likes dogs", canonical: "lior likes dogs", topics: [] }],
@@ -219,17 +181,14 @@ test("idempotence: +2 new messages → only new facts, no dup", async () => {
 
   registerDistiller(hook, store, provider, scanner);
 
-  // First dismiss
   await hook.dismiss([t]);
   expect(store.readDistilledFacts(50).length).toBe(1);
 
-  // Append 2 new messages (bumps marker)
   store.appendMessages(t, [
     { role: "assistant", content: "Noted!" },
     { role: "user", content: "Lior also likes dogs" },
   ], "s2");
 
-  // Second dismiss — marker changed, skip-guard should NOT fire
   await hook.dismiss([t]);
 
   const facts = store.readDistilledFacts(50);
@@ -239,8 +198,6 @@ test("idempotence: +2 new messages → only new facts, no dup", async () => {
 
   store.close();
 });
-
-// ─── 1.6 OUT-OF-RANGE ORDINAL → new ─────────────────────────────────────────
 
 test("out-of-range targetOrdinal → demotes to new (non-destructive)", async () => {
   const { store } = freshStore();
@@ -259,10 +216,10 @@ test("out-of-range targetOrdinal → demotes to new (non-destructive)", async ()
         fact: "Lior has a cat named Whiskers",
         canonical: "lior cat named whiskers",
         topics: [],
-        targetOrdinal: 99, // WAY out of range
+        targetOrdinal: 99,
         expectedTargetText: "Lior has a cat",
       }],
-      candidateIds: [], // empty — ordinal 99 is definitely out of range
+      candidateIds: [],
       distilledThroughMarker: s.readThreadMarker(threadId),
       distilledThroughTurn: s.maxTurnIndex(threadId),
     }),
@@ -273,22 +230,17 @@ test("out-of-range targetOrdinal → demotes to new (non-destructive)", async ()
   await hook.dismiss([t]);
 
   const facts = store.readDistilledFacts(50);
-  // Should have inserted as new (non-destructive demote)
   expect(facts.some((f) => f.fact === "Lior has a cat named Whiskers")).toBe(true);
-  // Exactly one fact (nothing else was touched or destroyed)
   expect(facts.length).toBe(1);
 
   store.close();
 });
-
-// ─── 1.6 CONCURRENCY CONFLICT → non-destructive ─────────────────────────────
 
 test("concurrency conflict (expectedTargetText mismatch) → non-destructive, original unchanged + new fact added", async () => {
   const { store } = freshStore();
   const hook = new ConsolidationHook(store);
   const scanner = new RuleBasedScanner();
 
-  // Seed an existing fact A directly
   const existingId = store.insertFact({
     fact: "Lior likes coffee",
     canonical: "lior likes coffee",
@@ -313,9 +265,9 @@ test("concurrency conflict (expectedTargetText mismatch) → non-destructive, or
         canonical: "lior prefers tea",
         topics: [],
         targetOrdinal: 1,
-        expectedTargetText: "STALE TEXT THAT DOES NOT MATCH", // conflict!
+        expectedTargetText: "STALE TEXT THAT DOES NOT MATCH",
       }],
-      candidateIds: [existingId], // ordinal 1 → existingId
+      candidateIds: [existingId],
       distilledThroughMarker: s.readThreadMarker(threadId),
       distilledThroughTurn: s.maxTurnIndex(threadId),
     }),
@@ -326,24 +278,18 @@ test("concurrency conflict (expectedTargetText mismatch) → non-destructive, or
   await hook.dismiss([t]);
 
   const facts = store.readDistilledFacts(50);
-  // Original fact A unchanged
   expect(facts.some((f) => f.fact === "Lior likes coffee")).toBe(true);
-  // New non-destructive fact also inserted
   expect(facts.some((f) => f.fact === "Lior prefers tea over coffee")).toBe(true);
-  // Total = 2 (A preserved + new inserted)
   expect(facts.length).toBe(2);
 
   store.close();
 });
-
-// ─── 1.6 NEVER-REPLACE-HUMAN → new ─────────────────────────────────────────
 
 test("never-replace-human: replace targeting a human-authored fact → human unchanged + new machine fact", async () => {
   const { store } = freshStore();
   const hook = new ConsolidationHook(store);
   const scanner = new RuleBasedScanner();
 
-  // Seed a human-authored fact
   const humanId = store.insertFact({
     fact: "Lior's birthday is June 1",
     canonical: "lior birthday june 1",
@@ -368,7 +314,7 @@ test("never-replace-human: replace targeting a human-authored fact → human unc
         canonical: "lior birthday july 2",
         topics: [],
         targetOrdinal: 1,
-        expectedTargetText: "Lior's birthday is June 1", // matches the human fact text
+        expectedTargetText: "Lior's birthday is June 1",
       }],
       candidateIds: [humanId],
       distilledThroughMarker: s.readThreadMarker(threadId),
@@ -381,24 +327,18 @@ test("never-replace-human: replace targeting a human-authored fact → human unc
   await hook.dismiss([t]);
 
   const facts = store.readDistilledFacts(50);
-  // Human fact unchanged
   expect(facts.some((f) => f.fact === "Lior's birthday is June 1")).toBe(true);
-  // New machine fact inserted (non-destructive demote)
   expect(facts.some((f) => f.fact === "Lior's birthday is July 2")).toBe(true);
-  // Total = 2
   expect(facts.length).toBe(2);
 
   store.close();
 });
-
-// ─── 1.6 REPLACE records replaced text ──────────────────────────────────────
 
 test("successful REPLACE: id unchanged + replaced text recorded in replaced_facts", async () => {
   const { store } = freshStore();
   const hook = new ConsolidationHook(store);
   const scanner = new RuleBasedScanner();
 
-  // Seed a machine fact
   const machineId = store.insertFact({
     fact: "Lior works at Acme Corp",
     canonical: "lior works acme corp",
@@ -423,7 +363,7 @@ test("successful REPLACE: id unchanged + replaced text recorded in replaced_fact
         canonical: "lior works betaco",
         topics: [],
         targetOrdinal: 1,
-        expectedTargetText: "Lior works at Acme Corp", // matches current text
+        expectedTargetText: "Lior works at Acme Corp",
       }],
       candidateIds: [machineId],
       distilledThroughMarker: s.readThreadMarker(threadId),
@@ -435,21 +375,17 @@ test("successful REPLACE: id unchanged + replaced text recorded in replaced_fact
   registerDistiller(hook, store, provider, scanner);
   await hook.dismiss([t]);
 
-  // id unchanged (same row)
   const row = store.rawDb().query("SELECT id, fact FROM distilled_facts WHERE id = ?").get(machineId) as { id: string; fact: string } | null;
   expect(row).not.toBeNull();
   expect(row!.id).toBe(machineId);
   expect(row!.fact).toBe("Lior works at BetaCo");
 
-  // Replaced text recorded
   const replaced = store.readReplacedFacts(machineId);
   expect(replaced.length).toBe(1);
   expect(replaced[0]!.replaced_text).toBe("Lior works at Acme Corp");
 
   store.close();
 });
-
-// ─── 1.6 MAJOR-3: two-queued-same-target — no corruption ────────────────────
 
 test("MAJOR-3: two-queued-same-target — non-destructive-on-conflict, no corruption", async () => {
   type Deferred = { promise: Promise<void>; resolve: () => void };
@@ -463,7 +399,6 @@ test("MAJOR-3: two-queued-same-target — non-destructive-on-conflict, no corrup
   const hook = new ConsolidationHook(store);
   const scanner = new RuleBasedScanner();
 
-  // Seed one machine fact
   const seedId = store.insertFact({
     fact: "Lior uses Vim",
     canonical: "lior uses vim",
@@ -483,9 +418,6 @@ test("MAJOR-3: two-queued-same-target — non-destructive-on-conflict, no corrup
 
   let callCount = 0;
 
-  // Both runs target the same seedId with different expected texts
-  // Run A: has the correct expected text (matches current "Lior uses Vim")
-  // Run B: has a stale expected text (will conflict because A already replaced it)
   const twoQueuedProvider: MemoryProvider = {
     id: "two-queued",
     distill: async (s, threadId) => {
@@ -502,7 +434,7 @@ test("MAJOR-3: two-queued-same-target — non-destructive-on-conflict, no corrup
             canonical: "lior uses neovim",
             topics: [],
             targetOrdinal: 1,
-            expectedTargetText: "Lior uses Vim", // matches current text
+            expectedTargetText: "Lior uses Vim",
           }],
           candidateIds: [seedId],
           distilledThroughMarker: marker,
@@ -514,14 +446,14 @@ test("MAJOR-3: two-queued-same-target — non-destructive-on-conflict, no corrup
           threadId,
           ops: [{
             op: "replace",
-            fact: "Lior uses Emacs", // stale — A already changed "Lior uses Vim"
+            fact: "Lior uses Emacs",
             canonical: "lior uses emacs",
             topics: [],
             targetOrdinal: 1,
-            expectedTargetText: "Lior uses Vim", // STALE: A already replaced it
+            expectedTargetText: "Lior uses Vim",
           }],
           candidateIds: [seedId],
-          distilledThroughMarker: marker + 1, // B sees an incremented marker
+          distilledThroughMarker: marker + 1,
           distilledThroughTurn: turn,
         };
       }
@@ -531,8 +463,6 @@ test("MAJOR-3: two-queued-same-target — non-destructive-on-conflict, no corrup
 
   registerDistiller(hook, store, twoQueuedProvider, scanner);
 
-  // Use separate threads for each dismiss so the skip-guard on the same thread
-  // doesn't interfere with the MAJOR-3 serialization test.
   const tA = store.createThread();
   const tB = store.createThread();
   store.appendMessages(tA, [{ role: "user", content: "more editor stuff" }], "s2");
@@ -541,46 +471,26 @@ test("MAJOR-3: two-queued-same-target — non-destructive-on-conflict, no corrup
   const promiseA = hook.dismiss([tA]);
   const promiseB = hook.dismiss([tB]);
 
-  // Resolve B first (it's ready before A)
   dB.resolve();
-  // Resolve A
   dA.resolve();
 
   await Promise.all([promiseA, promiseB]);
 
-  // After both settle: no corruption
-  // A ran first (queue serializes), replaced "Vim" → "Neovim"
-  // B ran second, expectedTargetText="Lior uses Vim" but current text is now "Neovim" → conflict → demote to new
   const finalFacts = store.readDistilledFacts(50);
   const factTexts = finalFacts.map((f) => f.fact);
 
-  // seedId's current text should be "Neovim" (A's replace went through)
   const seedRow = store.rawDb().query("SELECT fact FROM distilled_facts WHERE id = ?").get(seedId) as { fact: string } | null;
   expect(seedRow).not.toBeNull();
   expect(seedRow!.fact).toBe("Lior uses Neovim");
 
-  // B was demoted to new (conflict), so "Emacs" also appears (non-destructive)
   expect(factTexts).toContain("Lior uses Emacs");
 
-  // No corruption: seedId still exists (not deleted)
   expect(finalFacts.some((f) => f.fact === "Lior uses Neovim")).toBe(true);
-  // Total facts: seedId (Neovim) + B's demoted new (Emacs) = 2
   expect(finalFacts.length).toBe(2);
 
   store.close();
 });
 
-// ─── 1.6 R1 ATOMICITY TEST ───────────────────────────────────────────────────
-
-/**
- * R1 atomicity: if Phase-3 (the apply tx) throws partway through (on op 2 of 3),
- * NOTHING should land AND the watermark must not advance.
- * Next dismiss retries cleanly (the thread is untouched).
- *
- * FIX-C: force a DETERMINISTIC Phase-3 throw by spying on store.insertFact to throw
- * on the 2nd call (inside the tx). Phase 2 (scan) sees three well-formed ops with
- * valid string facts — all pass. The throw originates deterministically in Phase 3.
- */
 test("R1 atomicity: throw on op 2 (Phase-3 tx) → nothing landed + watermark not advanced", async () => {
   const { store } = freshStore();
   const hook = new ConsolidationHook(store);
@@ -599,8 +509,6 @@ test("R1 atomicity: throw on op 2 (Phase-3 tx) → nothing landed + watermark no
       return {
         threadId,
         ops: [
-          // All three ops have valid string facts — Phase 2 scan passes all three.
-          // The throw is injected into Phase 3 via the spy below.
           { op: "new", fact: "fact one", canonical: "fact one", topics: [] },
           { op: "new", fact: "fact two", canonical: "fact two", topics: [] },
           { op: "new", fact: "fact three", canonical: "fact three", topics: [] },
@@ -615,18 +523,13 @@ test("R1 atomicity: throw on op 2 (Phase-3 tx) → nothing landed + watermark no
 
   registerDistiller(hook, store, atomicTestProvider, scanner);
 
-  // FIX-C: spy on insertFact to throw deterministically on the 2nd call.
-  // This forces the throw INSIDE Phase 3 (the apply tx), not in Phase 2.
-  // Capture the real implementation BEFORE spying so we can delegate to it.
   const realInsertFact = store.insertFact.bind(store);
   let insertCallCount = 0;
   const insertSpy = spyOn(store, "insertFact").mockImplementation((...args) => {
     insertCallCount++;
     if (insertCallCount === 2) {
-      // Phase-3 throw: inject a known error on the 2nd insert, INSIDE the tx
       throw new Error("Phase-3 deterministic test throw on 2nd insertFact call");
     }
-    // For calls 1 and 3: delegate to the real implementation
     return realInsertFact(...args);
   });
 
@@ -640,45 +543,28 @@ test("R1 atomicity: throw on op 2 (Phase-3 tx) → nothing landed + watermark no
   errSpy.mockRestore();
   insertSpy.mockRestore();
 
-  // Phase 3 threw — the tx was rolled back, so nothing should have landed
-  expect(threw).toBe(true); // Phase-3 error propagates to the caller
+  expect(threw).toBe(true);
 
   const facts = store.readDistilledFacts(50);
   expect(facts.length).toBe(0);
   expect(facts.some((f) => f.fact === "fact one")).toBe(false);
   expect(facts.some((f) => f.fact === "fact three")).toBe(false);
 
-  // Watermark must NOT have advanced (M1 / D-V3c invariant)
   const stateAfter = store.readThreadDistillState(t);
   expect(stateAfter.distilled_through).toBe(markerBefore.distilled_through);
   expect(stateAfter.distilled_through_turn).toBe(markerBefore.distilled_through_turn);
 
-  // A distill-failed event must have been written
   const evs = store.readDistillationEvents(t);
   expect(evs.some((e) => e.trigger === "distill-failed")).toBe(true);
 
   store.close();
 });
 
-// ─── 1.6 R2 MISSING-COLUMN TEST ─────────────────────────────────────────────
-
-/**
- * R2 missing-column: create thread_distill_state WITHOUT distilled_through_turn,
- * then run store init + readThreadDistillState → no crash, defaults to -1.
- *
- * v2-03 NOTE: the sentinel is -1 ("never distilled yet"), NOT 0. A sentinel of 0 would
- * conflate "never distilled" with "distilled through turn 0", causing turn-0 messages
- * to be re-emitted as duplicate facts on the second dismiss. -1 is the correct default.
- */
 test("R2 missing-column: pre-v2-03 store without distilled_through_turn → no crash, defaults -1", async () => {
   const { store } = freshStore();
 
-  // Simulate a pre-v2-03 store shape: drop the column by recreating the table without it.
-  // We can do this by using rawDb() directly since this is a test.
-  // The simplest approach: create a new store but manually recreate the table without the column.
   const db = store.rawDb();
 
-  // Drop and recreate thread_distill_state WITHOUT the new column
   db.exec("DROP TABLE IF EXISTS thread_distill_state;");
   db.exec(`CREATE TABLE IF NOT EXISTS thread_distill_state (
     thread_id         TEXT PRIMARY KEY,
@@ -686,19 +572,10 @@ test("R2 missing-column: pre-v2-03 store without distilled_through_turn → no c
     distilled_through INTEGER NOT NULL DEFAULT 0
   );`);
 
-  // Reset the column presence cache
-  // We need to create a new MemoryStore pointing at the same dir that already
-  // has the table in the old shape. But MemoryStore runs SCHEMA_DDL on init which
-  // has CREATE TABLE IF NOT EXISTS (no-op if table exists).
-  // Instead: directly test the store's resilient read on this existing instance.
-  // The cache may be stale — we need to invalidate it.
-  // Workaround: access private field via bracket notation.
   (store as unknown as Record<string, unknown>)["_distilledThroughTurnColumnPresent"] = null;
 
-  // Insert a row manually (without distilled_through_turn)
   db.exec("INSERT INTO thread_distill_state (thread_id, marker, distilled_through) VALUES ('test-thread', 5, 3)");
 
-  // Read — must not crash, distilled_through_turn defaults to -1 (v2-03 sentinel: "never distilled yet")
   let state: { marker: number; distilled_through: number; distilled_through_turn: number } | null = null;
   let threw = false;
   try {
@@ -711,12 +588,10 @@ test("R2 missing-column: pre-v2-03 store without distilled_through_turn → no c
   expect(state).not.toBeNull();
   expect(state!.marker).toBe(5);
   expect(state!.distilled_through).toBe(3);
-  expect(state!.distilled_through_turn).toBe(-1); // defaults to -1 (v2-03 sentinel) when column absent
+  expect(state!.distilled_through_turn).toBe(-1);
 
   store.close();
 });
-
-// ─── carry-forward: basic distill + event row ────────────────────────────────
 
 test("delta-apply: new op inserts fact + writes distill event", async () => {
   const { store } = freshStore();
@@ -757,16 +632,13 @@ test("empty thread dismiss: event row written with 0 facts (5b)", async () => {
   const scanner = new RuleBasedScanner();
 
   const t = store.createThread();
-  // No messages — but skip-guard is marker-based. With no messages, marker = 0 = distilled_through = 0.
-  // Skip-guard: distilled_through >= marker → skip. But we need an event row.
-  // For this test, seed one message so the run actually fires, but have the provider return ops:[].
   store.appendMessages(t, [{ role: "user", content: "hello" }], "s1");
 
   const provider: MemoryProvider = {
     id: "empty-ops",
     distill: async (s, threadId) => ({
       threadId,
-      ops: [], // provider returns no ops
+      ops: [],
       candidateIds: [],
       distilledThroughMarker: s.readThreadMarker(threadId),
       distilledThroughTurn: s.maxTurnIndex(threadId),
@@ -784,8 +656,6 @@ test("empty thread dismiss: event row written with 0 facts (5b)", async () => {
 
   store.close();
 });
-
-// ─── carry-forward: throwing provider ────────────────────────────────────────
 
 test("dismiss() surfaces a throwing distiller's error so the WS handler catch is the boundary", async () => {
   const { store } = freshStore();
@@ -814,8 +684,6 @@ test("dismiss() surfaces a throwing distiller's error so the WS handler catch is
   expect(caughtError).not.toBeNull();
   store.close();
 });
-
-// ─── carry-forward: quarantine enforcement ────────────────────────────────────
 
 const claimsGlobalScope: MemoryProvider = {
   id: "test-global-scope",
@@ -868,7 +736,6 @@ test("a poisoned fact string is quarantined at scan, not inserted (5d)", async (
   const t = store.createThread();
   store.appendMessages(t, [{ role: "user", content: "deploy is yeet.sh" }], "s1");
 
-  // Provider that emits one clean fact + one poisoned fact text
   const provider: MemoryProvider = {
     id: "poison-test",
     distill: async (s, threadId) => ({
@@ -893,8 +760,6 @@ test("a poisoned fact string is quarantined at scan, not inserted (5d)", async (
   store.close();
 });
 
-// ─── carry-forward: failure path ─────────────────────────────────────────────
-
 test("throwing provider failure: distill-failed row written, console.error fired", async () => {
   const { store } = freshStore();
   const hook = new ConsolidationHook(store);
@@ -912,7 +777,6 @@ test("throwing provider failure: distill-failed row written, console.error fired
   try {
     await hook.dismiss([t]);
   } catch {
-    // dismiss may throw
   }
 
   expect(errSpy).toHaveBeenCalled();
@@ -923,8 +787,6 @@ test("throwing provider failure: distill-failed row written, console.error fired
 
   store.close();
 });
-
-// ─── carry-forward: truncation trigger ───────────────────────────────────────
 
 test("Phase-1 truncation error → distinct trigger='distill-truncated'", async () => {
   const { store } = freshStore();
@@ -939,7 +801,7 @@ test("Phase-1 truncation error → distinct trigger='distill-truncated'", async 
   const t = store.createThread();
   store.appendMessages(t, [{ role: "user", content: "x" }], "s1");
   const errSpy = spyOn(console, "error").mockImplementation(() => {});
-  try { await hook.dismiss([t]); } catch { /* rethrow expected */ }
+  try { await hook.dismiss([t]); } catch {}
   expect(errSpy).toHaveBeenCalled();
   errSpy.mockRestore();
   const evs = store.readDistillationEvents(t);
@@ -960,7 +822,7 @@ test("non-truncation failure writes 'distill-failed'", async () => {
   const t = store.createThread();
   store.appendMessages(t, [{ role: "user", content: "x" }], "s1");
   const errSpy = spyOn(console, "error").mockImplementation(() => {});
-  try { await hook.dismiss([t]); } catch { /* expected */ }
+  try { await hook.dismiss([t]); } catch {}
   errSpy.mockRestore();
   const evs = store.readDistillationEvents(t);
   expect(evs.some((e) => e.trigger === "distill-failed")).toBe(true);
@@ -980,15 +842,13 @@ test("a non-truncated SmartDistillError keeps 'distill-failed'", async () => {
   const t = store.createThread();
   store.appendMessages(t, [{ role: "user", content: "x" }], "s1");
   const errSpy = spyOn(console, "error").mockImplementation(() => {});
-  try { await hook.dismiss([t]); } catch { /* expected */ }
+  try { await hook.dismiss([t]); } catch {}
   errSpy.mockRestore();
   const evs = store.readDistillationEvents(t);
   expect(evs.some((e) => e.trigger === "distill-failed")).toBe(true);
   expect(evs.some((e) => e.trigger === "distill-truncated")).toBe(false);
   store.close();
 });
-
-// ─── carry-forward: batch dismiss ────────────────────────────────────────────
 
 test("batch dismiss: hook.dismiss([t]) fires handler once with the array", async () => {
   const { store } = freshStore();
@@ -1006,23 +866,6 @@ test("batch dismiss: hook.dismiss([t]) fires handler once with the array", async
   store.close();
 });
 
-// NOTE: E2E never-drop on truncation with SmartDistillerProvider is moved to Step 2
-// (distiller-registration.test.ts Step 2 re-adds it after SmartDistillerProvider
-// is updated to return DistillDelta in providers/smart-distiller-provider.ts).
-
-// ─── relay-006 FIX-1 (BLOCKER-1): N-per-batch distill ───────────────────────
-
-/**
- * FIX-1 (BLOCKER-1): batch dismiss distills EACH thread independently.
- * Content in TWO threads tA/tB; a stub provider whose distill(s, threadId) reads that
- * thread's new-tail and returns one op:"new" echoing its content (so the two facts are
- * DISTINCT). distilledThroughMarker = readThreadMarker(threadId),
- * distilledThroughTurn = maxTurnIndex(threadId).
- * await hook.dismiss([tA, tB]) → assert BOTH facts present + each watermark advanced +
- * each thread's `distill` event records facts_produced===1.
- *
- * RED today (doOneRun distills triggerThreadId only → only tA's fact appears).
- */
 test("FIX-1: batch dismiss distills EACH thread independently (N-per-batch)", async () => {
   const { store } = freshStore();
   const hook = new ConsolidationHook(store);
@@ -1033,7 +876,6 @@ test("FIX-1: batch dismiss distills EACH thread independently (N-per-batch)", as
   store.appendMessages(tA, [{ role: "user", content: "fact from thread A" }], "sA");
   store.appendMessages(tB, [{ role: "user", content: "fact from thread B" }], "sB");
 
-  // Stub provider: distill reads the thread's new-tail content and returns an op:"new" for that thread.
   const batchProvider: MemoryProvider = {
     id: "batch-test",
     distill: async (s, threadId) => {
@@ -1054,22 +896,18 @@ test("FIX-1: batch dismiss distills EACH thread independently (N-per-batch)", as
 
   registerDistiller(hook, store, batchProvider, scanner);
 
-  // Dismiss BOTH threads in one batch call
   await hook.dismiss([tA, tB]);
 
-  // Assert BOTH facts are present in the store
   const facts = store.readDistilledFacts(50);
   const factTexts = facts.map((f) => f.fact);
   expect(factTexts).toContain("fact from thread A");
   expect(factTexts).toContain("fact from thread B");
 
-  // Each watermark must be advanced (distilled_through >= marker for each thread)
   const stateA = store.readThreadDistillState(tA);
   const stateB = store.readThreadDistillState(tB);
   expect(stateA.distilled_through).toBeGreaterThan(0);
   expect(stateB.distilled_through).toBeGreaterThan(0);
 
-  // Each thread must have its own `distill` event with facts_produced===1
   const eventsA = store.readDistillationEvents(tA);
   const eventsB = store.readDistillationEvents(tB);
   const distillA = eventsA.filter((e) => e.trigger === "distill");
@@ -1082,21 +920,6 @@ test("FIX-1: batch dismiss distills EACH thread independently (N-per-batch)", as
   store.close();
 });
 
-// ─── relay-006 FIX-2 (MAJOR-2): merged canonical on append ──────────────────
-
-/**
- * FIX-2 (MAJOR-2): op:append must merge canonicals so an EARLIER item's term still
- * finds the fact via FTS5.
- *
- * Seed op:"new" fact:"User enjoys hiking" canonical:"user enjoys hiking".
- * Bump marker. Dismiss op:"append" fact:"swimming" canonical:"swimming" targeting that
- * seeded fact.
- * Assert fetchCandidates("hiking") STILL returns the fact (by id) AND
- * fetchCandidates("swimming") returns it.
- *
- * RED today (registration passes NEW-item-only canonical to appendToFactById →
- * fact_fts canonical becomes "swimming" only → "hiking" misses).
- */
 test("FIX-2: op:append merges canonical so an EARLIER item's term still finds the fact via FTS5", async () => {
   const { store } = freshStore();
   const hook = new ConsolidationHook(store);
@@ -1116,7 +939,6 @@ test("FIX-2: op:append merges canonical so an EARLIER item's term still finds th
       const turn = s.maxTurnIndex(threadId);
 
       if (callNum === 1) {
-        // First call: seed the hiking fact
         return {
           threadId,
           ops: [{ op: "new", fact: "User enjoys hiking", canonical: "user enjoys hiking", topics: [] }],
@@ -1125,7 +947,6 @@ test("FIX-2: op:append merges canonical so an EARLIER item's term still finds th
           distilledThroughTurn: turn,
         };
       } else {
-        // Second call: append "swimming" to the seeded fact
         const candidates = s.fetchCandidates("user enjoys hiking");
         seededFactId = candidates[0]?.id ?? null;
         const candidateIds = candidates.map((c) => c.id);
@@ -1134,7 +955,7 @@ test("FIX-2: op:append merges canonical so an EARLIER item's term still finds th
           ops: [{
             op: "append",
             fact: "swimming",
-            canonical: "swimming",  // NEW-item-only canonical (the bug is passing this alone)
+            canonical: "swimming",
             topics: [],
             targetOrdinal: 1,
             expectedTargetText: candidates[0]?.fact ?? "User enjoys hiking",
@@ -1150,23 +971,18 @@ test("FIX-2: op:append merges canonical so an EARLIER item's term still finds th
 
   registerDistiller(hook, store, appendProvider, scanner);
 
-  // First dismiss: seeds the hiking fact
   await hook.dismiss([t]);
 
-  // Bump the marker for the second dismiss
   store.appendMessages(t, [{ role: "user", content: "also enjoys swimming" }], "s2");
 
-  // Second dismiss: appends "swimming" to the hiking fact
   await hook.dismiss([t]);
 
   expect(seededFactId).not.toBeNull();
 
-  // The key assertion: "hiking" (an EARLIER item's term) must still find the fact
   const hikingCandidates = store.fetchCandidates("hiking");
   const hikingIds = hikingCandidates.map((c) => c.id);
   expect(hikingIds).toContain(seededFactId!);
 
-  // And "swimming" (the NEW item's term) must also find it
   const swimmingCandidates = store.fetchCandidates("swimming");
   const swimmingIds = swimmingCandidates.map((c) => c.id);
   expect(swimmingIds).toContain(seededFactId!);
@@ -1174,23 +990,6 @@ test("FIX-2: op:append merges canonical so an EARLIER item's term still finds th
   store.close();
 });
 
-// ─── relay-006 FIX-3 (MAJOR-3 decision-b): edit-noop observable ─────────────
-
-/**
- * FIX-3 (MAJOR-3, decision b): an edit on an already-distilled turn produces
- * fact UNCHANGED + distill-noop-edit event + no infinite re-distill.
- *
- * 1. Append "my name is Liam" (turn 0), dismiss with stub op:"new" fact:"User's name is Liam".
- * 2. Capture fact id+text + assert watermark advanced.
- * 3. edit turn0_messageId to "my name is Lior" (bumps marker).
- * 4. await hook.dismiss([t]) with a stub that WOULD return a NEW "Lior" fact IF called
- *    with a non-empty tail (tail is empty because turn0 ≤ watermark).
- * 5. Assert the fact is UNCHANGED ("Liam"), a distill-noop-edit event exists for t.
- * 6. dismiss a SECOND time (no further mutation) → skip-guard fires (distill-skipped),
- *    proving the watermark advanced (no infinite loop).
- *
- * RED today (plain `distill` event emitted, no `distill-noop-edit` trigger).
- */
 test("FIX-3: edit on already-distilled turn: fact UNCHANGED + distill-noop-edit event + no infinite re-distill", async () => {
   const { store } = freshStore();
   const hook = new ConsolidationHook(store);
@@ -1212,7 +1011,6 @@ test("FIX-3: edit on already-distilled turn: fact UNCHANGED + distill-noop-edit 
       const tail = s.readNewTailSince(threadId, state.distilled_through_turn);
 
       if (tail.length > 0) {
-        // New content exists — return a fact based on it
         const newFact = tail[0]!.content.includes("Lior")
           ? "User's name is Lior"
           : "User's name is Liam";
@@ -1224,7 +1022,6 @@ test("FIX-3: edit on already-distilled turn: fact UNCHANGED + distill-noop-edit 
           distilledThroughTurn: turn,
         };
       } else {
-        // No new tail — return empty ops with advanced markers
         return {
           threadId,
           ops: [],
@@ -1239,43 +1036,33 @@ test("FIX-3: edit on already-distilled turn: fact UNCHANGED + distill-noop-edit 
 
   registerDistiller(hook, store, editNoopProvider, scanner);
 
-  // Step 1: Dismiss to seed "User's name is Liam"
   await hook.dismiss([t]);
   expect(distillCallCount).toBe(1);
 
-  // Step 2: Capture fact + assert watermark advanced
   const factsAfterFirst = store.readDistilledFacts(50);
   expect(factsAfterFirst.some((f) => f.fact === "User's name is Liam")).toBe(true);
   const stateAfterFirst = store.readThreadDistillState(t);
   expect(stateAfterFirst.distilled_through_turn).toBeGreaterThanOrEqual(0);
 
-  // Step 3: Edit turn0 to "my name is Lior" — bumps marker, but edit is on an already-distilled turn
   gate.edit(turn0MsgId!, "my name is Lior", { actor: "user", authored_by: "human" });
 
-  // Step 4: Dismiss again — stub sees empty new-tail (turn 0 ≤ watermark after first dismiss)
   await hook.dismiss([t]);
   expect(distillCallCount).toBe(2);
 
-  // Step 5: Fact UNCHANGED — still "Liam", not "Lior"
   const factsAfterEdit = store.readDistilledFacts(50);
   const liamFacts = factsAfterEdit.filter((f) => f.fact === "User's name is Liam");
   const liorFacts = factsAfterEdit.filter((f) => f.fact === "User's name is Lior");
   expect(liamFacts.length).toBe(1);
   expect(liorFacts.length).toBe(0);
 
-  // Step 5b: distill-noop-edit event exists for this thread
   const eventsAfterEdit = store.readDistillationEvents(t);
   const noopEditEvents = eventsAfterEdit.filter((e) => e.trigger === "distill-noop-edit");
   expect(noopEditEvents.length).toBeGreaterThan(0);
 
-  // Step 6: Dismiss AGAIN with no further mutations → skip-guard fires
-  // (watermark was advanced by the noop-edit run, so distilled_through >= marker)
   const markerBefore = store.readThreadMarker(t);
   const stateBeforeThird = store.readThreadDistillState(t);
-  // The skip-guard fires only if distilled_through >= current marker
   if (stateBeforeThird.distilled_through >= markerBefore) {
     await hook.dismiss([t]);
-    // skip-guard should have fired, distillCallCount still 2
     expect(distillCallCount).toBe(2);
     const eventsAfterThird = store.readDistillationEvents(t);
     expect(eventsAfterThird.some((e) => e.trigger === "distill-skipped")).toBe(true);
@@ -1284,14 +1071,6 @@ test("FIX-3: edit on already-distilled turn: fact UNCHANGED + distill-noop-edit 
   store.close();
 });
 
-// ─── relay-006 FIX-4 (MINOR-4 regression-lock): machine facts are cross-thread ─
-
-/**
- * FIX-4 (MINOR-4, decision i — regression-lock): machine distilled facts are always
- * cross-thread scope (relay-006 MINOR-4). Thread-local is human-only, 5f preserved.
- *
- * GREEN after (no behavior change — just a regression-lock + comment clarification).
- */
 test("FIX-4: machine distilled facts are always cross-thread scope", async () => {
   const { store } = freshStore();
   const hook = new ConsolidationHook(store);
@@ -1315,7 +1094,6 @@ test("FIX-4: machine distilled facts are always cross-thread scope", async () =>
   registerDistiller(hook, store, provider, scanner);
   await hook.dismiss([t]);
 
-  // Assert the machine fact has scope='cross-thread'
   const row = store.rawDb()
     .query("SELECT scope FROM distilled_facts WHERE fact = ?")
     .get("Lior likes TypeScript") as { scope: string } | null;
@@ -1325,18 +1103,6 @@ test("FIX-4: machine distilled facts are always cross-thread scope", async () =>
   store.close();
 });
 
-// ─── relay-006 FIX-5 (coverage-note): STABILITY order assertion + honest docstring ─
-
-/**
- * FIX-5 (coverage-note — "order stable" honesty): for the single-fact REPLACE scenario,
- * the injected-slice order is stable (slice[0].fact === "User's name is Lior").
- *
- * A REPLACE/APPEND bumps derived_at, the retrieve ordering key, so cross-fact order
- * is NOT invariant under REPLACE — out of scope here; see relay-006 coverage-note.
- *
- * This test adds an explicit order assertion scoped to the single-fact scenario.
- * No production code changes — test + doc integrity only.
- */
 test("FIX-5: order stable for single-fact REPLACE scenario (slice[0] assertion)", async () => {
   const { store } = freshStore();
   const hook = new ConsolidationHook(store);
@@ -1384,18 +1150,11 @@ test("FIX-5: order stable for single-fact REPLACE scenario (slice[0] assertion)"
 
   registerDistiller(hook, store, provider, scanner);
 
-  // First dismiss: seeds the fact
   await hook.dismiss([t]);
 
-  // Bump marker and dismiss again with REPLACE
   store.appendMessages(t, [{ role: "assistant", content: "Noted!" }], "s2");
   await hook.dismiss([t]);
 
-  // Single-fact scenario: the injected-slice order is stable
-  // slice[0].fact === "User's name is Lior" (true with one fact)
-  //
-  // Note: a REPLACE bumps derived_at (the retrieve ordering key), so cross-fact
-  // order is NOT invariant under REPLACE — out of scope here; see relay-006 coverage-note.
   const slice = store.readDistilledFacts(50);
   expect(slice.length).toBe(1);
   expect(slice[0]!.fact).toBe("User's name is Lior");
@@ -1403,17 +1162,6 @@ test("FIX-5: order stable for single-fact REPLACE scenario (slice[0] assertion)"
   store.close();
 });
 
-// ─── v2-06 FIX-A: whenIdle + bounded-wait ────────────────────────────────────
-
-/**
- * whenIdle() resolves when the in-flight promise-queue settles.
- *
- * registerDistiller now returns { whenIdle: () => Promise<void> }.
- * - whenIdle() resolves when the current tail of the serialized promise-queue
- *   has settled (regardless of success or failure).
- * - A caller that awaits whenIdle() before retrieve() always sees facts that
- *   were committed by the most-recently-started distill run.
- */
 describe("v2-06 FIX-A: whenIdle()", () => {
   test("whenIdle resolves immediately when no distill is in flight", async () => {
     const { store } = freshStore();
@@ -1430,7 +1178,6 @@ describe("v2-06 FIX-A: whenIdle()", () => {
       retrieve: async () => ({ messages: [], injectedFactIds: [] }),
     };
     const { whenIdle } = registerDistiller(hook, store, provider, new RuleBasedScanner());
-    // No dismiss in flight — whenIdle should resolve immediately
     let resolved = false;
     await whenIdle().then(() => { resolved = true; });
     expect(resolved).toBe(true);
@@ -1442,7 +1189,6 @@ describe("v2-06 FIX-A: whenIdle()", () => {
     const hook = new ConsolidationHook(store);
     const scanner = new RuleBasedScanner();
 
-    // Deferred gate: distill blocks until we release it
     let releaseDistill!: () => void;
     const distillGate = new Promise<void>((res) => { releaseDistill = res; });
 
@@ -1452,7 +1198,7 @@ describe("v2-06 FIX-A: whenIdle()", () => {
     const provider: MemoryProvider = {
       id: "delayed-distill",
       distill: async (s, threadId): Promise<DistillDelta> => {
-        await distillGate; // block until released
+        await distillGate;
         return {
           threadId,
           ops: [{ op: "new", fact: "city is Tel Aviv", canonical: "city tel aviv", topics: [] }],
@@ -1466,23 +1212,18 @@ describe("v2-06 FIX-A: whenIdle()", () => {
 
     const { whenIdle } = registerDistiller(hook, store, provider, scanner);
 
-    // Start a dismiss (triggers in-flight distill — blocked on distillGate)
     const dismissPromise = hook.dismiss([t]);
 
-    // whenIdle is pending (distill not yet committed)
     let idleResolved = false;
     const idlePromise = whenIdle().then(() => { idleResolved = true; });
 
-    // Not yet resolved because distill is in-flight
-    await new Promise((r) => setTimeout(r, 0)); // tick
+    await new Promise((r) => setTimeout(r, 0));
     expect(idleResolved).toBe(false);
 
-    // Release the distill
     releaseDistill();
     await dismissPromise;
     await idlePromise;
 
-    // Now idle is resolved AND the fact is in the store
     expect(idleResolved).toBe(true);
     const facts = store.readDistilledFacts(50);
     expect(facts.some((f) => f.fact === "city is Tel Aviv")).toBe(true);
@@ -1505,10 +1246,9 @@ describe("v2-06 FIX-A: whenIdle()", () => {
     const { whenIdle } = registerDistiller(hook, store, provider, new RuleBasedScanner());
 
     const errSpy = spyOn(console, "error").mockImplementation(() => {});
-    try { await hook.dismiss([t]); } catch { /* expected */ }
+    try { await hook.dismiss([t]); } catch {}
     errSpy.mockRestore();
 
-    // whenIdle must still resolve (settle = success OR failure)
     let resolved = false;
     await whenIdle().then(() => { resolved = true; });
     expect(resolved).toBe(true);
@@ -1516,8 +1256,6 @@ describe("v2-06 FIX-A: whenIdle()", () => {
     store.close();
   });
 });
-
-// ─── 2c chunk-01 (2C.1): D6b delta-apply consult — forgotten_facts suppresses re-derivation ──
 
 describe("2c chunk-01 D6b: forgotten_facts consult", () => {
   test("(i) op:'new' re-deriving a forgotten fact is suppressed — no insert", async () => {
@@ -1582,7 +1320,7 @@ describe("2c chunk-01 D6b: forgotten_facts consult", () => {
     await hook.dismiss([t]);
 
     const row = store.rawDb().query("SELECT fact FROM distilled_facts WHERE id = ?").get(targetId) as { fact: string };
-    expect(row.fact).toBe("enjoys hiking"); // unchanged — no append happened
+    expect(row.fact).toBe("enjoys hiking");
     store.close();
   });
 
@@ -1619,8 +1357,8 @@ describe("2c chunk-01 D6b: forgotten_facts consult", () => {
     await hook.dismiss([t]);
 
     const row = store.rawDb().query("SELECT fact FROM distilled_facts WHERE id = ?").get(targetId) as { fact: string };
-    expect(row.fact).toBe("works at Acme Corp"); // unchanged — replace suppressed, non-destructive
-    expect(store.readReplacedFacts(targetId).length).toBe(0); // no replace-audit row written
+    expect(row.fact).toBe("works at Acme Corp");
+    expect(store.readReplacedFacts(targetId).length).toBe(0);
     store.close();
   });
 
@@ -1633,7 +1371,6 @@ describe("2c chunk-01 D6b: forgotten_facts consult", () => {
       fact: "enjoys hiking", canonical: "enjoys hiking", provenance: "thread:seed",
       scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: [],
     }, "seed");
-    // A human fact carries the SAME normalized text as the forgotten record below.
     store.rawDb().query(
       "INSERT INTO distilled_facts (id, fact, provenance, scope, expiry, confidence, authored_by, derived_at, distiller_version) VALUES (?,?,?,?,?,?,?,?,?)",
     ).run(crypto.randomUUID(), "loves jogging", "human-pin", "cross-thread", null, 1, "human", Date.now(), "manual");
@@ -1661,21 +1398,15 @@ describe("2c chunk-01 D6b: forgotten_facts consult", () => {
     await hook.dismiss([t]);
 
     const row = store.rawDb().query("SELECT fact FROM distilled_facts WHERE id = ?").get(targetId) as { fact: string };
-    // Human fact present ⇒ suppression does NOT fire ⇒ the append lands.
     expect(row.fact).toBe("enjoys hiking; loves jogging");
     store.close();
   });
-
-  // ── 2c chunk-01 review FIX 1: a connector-word REPHRASE of the forgotten text must
-  // ALSO be suppressed — the d5 consult must key on the SAME relaxed key the dedup
-  // running one line later already uses, or the forgotten fact silently re-enters. ──
 
   test("FIX1(v): op:'new' — a CONNECTOR-WORD REPHRASE of the forgotten text is suppressed — no insert", async () => {
     const { store } = freshStore();
     const hook = new ConsolidationHook(store);
     const scanner = new RuleBasedScanner();
 
-    // Forgotten with a connector word ("is"); re-derived WITHOUT it.
     store.recordForgottenFact({ raw_text: "favorite color is blue", provenance: "thread:x", actor: "agent", authored_by: "machine" });
 
     const t = store.createThread();
@@ -1709,7 +1440,6 @@ describe("2c chunk-01 D6b: forgotten_facts consult", () => {
       fact: "enjoys hiking", canonical: "enjoys hiking", provenance: "thread:seed",
       scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: [],
     }, "seed");
-    // Forgotten with connector words ("is a"); re-derived append item WITHOUT them.
     store.recordForgottenFact({ raw_text: "is a fan of jogging", provenance: "thread:x", actor: "agent", authored_by: "machine" });
 
     const t = store.createThread();
@@ -1734,7 +1464,7 @@ describe("2c chunk-01 D6b: forgotten_facts consult", () => {
     await hook.dismiss([t]);
 
     const row = store.rawDb().query("SELECT fact FROM distilled_facts WHERE id = ?").get(targetId) as { fact: string };
-    expect(row.fact).toBe("enjoys hiking"); // unchanged — no append happened
+    expect(row.fact).toBe("enjoys hiking");
     store.close();
   });
 
@@ -1747,7 +1477,6 @@ describe("2c chunk-01 D6b: forgotten_facts consult", () => {
       fact: "works at Acme Corp", canonical: "works at acme corp", provenance: "thread:seed",
       scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: [],
     }, "seed");
-    // Forgotten with a connector word ("the"); re-derived replacement WITHOUT it.
     store.recordForgottenFact({ raw_text: "works at the BetaCo", provenance: "thread:x", actor: "agent", authored_by: "machine" });
 
     const t = store.createThread();
@@ -1772,7 +1501,7 @@ describe("2c chunk-01 D6b: forgotten_facts consult", () => {
     await hook.dismiss([t]);
 
     const row = store.rawDb().query("SELECT fact FROM distilled_facts WHERE id = ?").get(targetId) as { fact: string };
-    expect(row.fact).toBe("works at Acme Corp"); // unchanged — replace suppressed, non-destructive
+    expect(row.fact).toBe("works at Acme Corp");
     expect(store.readReplacedFacts(targetId).length).toBe(0);
     store.close();
   });
@@ -1786,9 +1515,6 @@ describe("2c chunk-01 D6b: forgotten_facts consult", () => {
       fact: "enjoys hiking", canonical: "enjoys hiking", provenance: "thread:seed",
       scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: [],
     }, "seed");
-    // The human fact is a CONNECTOR-WORD REPHRASE of the candidate op text — a strict
-    // compare would have missed it (this is what makes the precedence check itself need
-    // the relaxed key, not just the forgotten-record lookup).
     store.rawDb().query(
       "INSERT INTO distilled_facts (id, fact, provenance, scope, expiry, confidence, authored_by, derived_at, distiller_version) VALUES (?,?,?,?,?,?,?,?,?)",
     ).run(crypto.randomUUID(), "is a fan of jogging", "human-pin", "cross-thread", null, 1, "human", Date.now(), "manual");
@@ -1816,7 +1542,6 @@ describe("2c chunk-01 D6b: forgotten_facts consult", () => {
     await hook.dismiss([t]);
 
     const row = store.rawDb().query("SELECT fact FROM distilled_facts WHERE id = ?").get(targetId) as { fact: string };
-    // Human fact present (matched via the RELAXED key) ⇒ suppression does NOT fire ⇒ the append lands.
     expect(row.fact).toBe("enjoys hiking; fan of jogging");
     store.close();
   });
@@ -1907,9 +1632,6 @@ describe("hybrid-retrieval chunk-02 R2: two-axis D6b consult (canonical closes t
   });
 
   test("R2(iv) precedence byte-carry: a HUMAN fact matching on the CANONICAL axis blocks suppression (op lands)", async () => {
-    // NOTE: this does not RED on baseline (display-only isForgotten is already false for the UK
-    // row, so suppression never fires pre-impl). Post-impl it guards the CANONICAL-axis widening of
-    // hasHumanFactWithNormalizedText — it fails if that call drops back to one-arg (display-only).
     const { store } = freshStore();
     const hook = new ConsolidationHook(store);
     const scanner = new RuleBasedScanner();
@@ -1917,7 +1639,6 @@ describe("hybrid-retrieval chunk-02 R2: two-axis D6b consult (canonical closes t
       fact: "enjoys hiking", canonical: "enjoys hiking", provenance: "thread:seed",
       scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: [],
     }, "seed");
-    // Human fact: UK display, EN canonical (via fact_fts). Its canonical matches the op's.
     const hid = crypto.randomUUID();
     store.rawDb().query(
       "INSERT INTO distilled_facts (id, fact, provenance, scope, expiry, confidence, authored_by, derived_at, distiller_version) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -1940,7 +1661,7 @@ describe("hybrid-retrieval chunk-02 R2: two-axis D6b consult (canonical closes t
     registerDistiller(hook, store, provider, scanner);
     await hook.dismiss([t]);
     const row = store.rawDb().query("SELECT fact FROM distilled_facts WHERE id = ?").get(targetId) as { fact: string };
-    expect(row.fact).toBe("enjoys hiking; favorite color is blue"); // human present ⇒ suppression does NOT fire ⇒ append lands
+    expect(row.fact).toBe("enjoys hiking; favorite color is blue");
     store.close();
   });
 
@@ -1964,14 +1685,10 @@ describe("hybrid-retrieval chunk-02 R2: two-axis D6b consult (canonical closes t
     };
     registerDistiller(hook, store, provider, scanner);
     await hook.dismiss([t]);
-    expect(store.readDistilledFacts(50).some((f) => f.fact === "prefers cool shades")).toBe(true); // residual — deterministic gate does not block
+    expect(store.readDistilledFacts(50).some((f) => f.fact === "prefers cool shades")).toBe(true);
     store.close();
   });
 });
-
-// ─── 2c chunk-01 review FIX 5: the distiller's dedup-skip glass-box (dropped by the
-// applyFactOp extraction) must be restored — inspect the returned ApplyFactOutcome and
-// re-emit the debug line when the outcome is deduped/demoted-deduped. ─────────────────
 
 describe("2c chunk-01 FIX 5: dedupSkipped MEMORY_DEBUG glass-box restored", () => {
   let savedDebug: string | undefined;

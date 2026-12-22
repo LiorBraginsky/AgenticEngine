@@ -1,8 +1,3 @@
-/**
- * GET /memory/conversation on the real daemon: every thread as one feed, newest first, paged by an
- * opaque cursor; the same gates as the other memory reads; the same visibility as the per-thread
- * view; the reply checked with the contract schema and fetched through the daemon client.
- */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +16,6 @@ let dataDir: string;
 let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let token: string;
 let base: string;
-/** Every seeded message id, in the order the feed must give them (newest first). */
 let expectedOrder: string[];
 let threadA: string;
 let threadB: string;
@@ -30,7 +24,6 @@ let forgottenMessageId: string;
 const prevEnv = { AGENTIC_DATA_DIR: process.env.AGENTIC_DATA_DIR, LLM_PROVIDER: process.env.LLM_PROVIDER, EMBEDDING_PROVIDER: process.env.EMBEDDING_PROVIDER };
 let errorSpy: ReturnType<typeof spyOn> | undefined;
 
-/** Sets created_at of the given messages (appendMessages stamps Date.now()). */
 function stamp(store: MemoryStore, ids: string[], createdAt: number): void {
   for (const id of ids) store.rawDb().query("UPDATE messages SET created_at = ? WHERE id = ?").run(createdAt, id);
 }
@@ -44,7 +37,6 @@ beforeAll(async () => {
   threadA = seed.createThread("a");
   threadB = seed.createThread("b");
   threadC = seed.createThread("c");
-  // Insertion order sets rowid: a1 a2 | b1 | a3 | b2 | b3 b4 | c1 | a4 a5
   const [a1, a2] = seed.appendMessages(threadA, [{ role: "user", content: "a1" }, { role: "assistant", content: "a2" }], "s1");
   const [b1] = seed.appendMessages(threadB, [{ role: "user", content: "b1" }], "s2");
   const [a3] = seed.appendMessages(threadA, [{ role: "user", content: "a3 to forget" }], "s1");
@@ -52,9 +44,9 @@ beforeAll(async () => {
   const [b3, b4] = seed.appendMessages(threadB, [{ role: "user", content: "b3" }, { role: "assistant", content: "b4" }], "s2");
   const [c1] = seed.appendMessages(threadC, [{ role: "user", content: "c1 secret of a forgotten thread" }], "s3");
   const [a4, a5] = seed.appendMessages(threadA, [{ role: "user", content: "a4" }, { role: "assistant", content: "a5" }], "s1");
-  stamp(seed, [a1!, a2!], 1000); // one batch: equal created_at
+  stamp(seed, [a1!, a2!], 1000);
   stamp(seed, [b1!], 2000);
-  stamp(seed, [a3!, b2!], 3000); // equal created_at across two threads
+  stamp(seed, [a3!, b2!], 3000);
   stamp(seed, [b3!, b4!, c1!], 4000);
   stamp(seed, [a4!, a5!], 5000);
   expectedOrder = [a5!, a4!, c1!, b4!, b3!, b2!, a3!, b1!, a2!, a1!];
@@ -62,9 +54,8 @@ beforeAll(async () => {
   const gate = new WriteGate(seed, new RuleBasedScanner());
   gate.forget(a3!, { actor: "user", authored_by: "human" }, "test");
   seed.recordQuarantine({ target_id: b2!, rule: "test-rule" });
-  seedForgottenHusk(seed, threadC); // a forgotten thread an earlier version left on disk
+  seedForgottenHusk(seed, threadC);
   seed.close();
-  // Refusals are logged; keep them out of the test output.
   errorSpy = spyOn(console, "error").mockImplementation(() => undefined);
   const { startDaemon } = await import("../../src/index.js");
   server = startDaemon(0);

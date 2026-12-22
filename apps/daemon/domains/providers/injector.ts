@@ -5,21 +5,6 @@ import type { MemoryActionPort } from "../memory/index.js";
 import type { ConnectorToolPort } from "../connectors/index.js";
 import type { EngineToolPort } from "./engine-tools.js";
 
-/**
- * Builds and returns the active AgentProvider selected by the LLM_PROVIDER
- * environment variable. Defaults to "mock" when unset or unknown.
- *
- * @param env - The env record to read. The composition root passes the live
- *   process env; tests pass an explicit object so they never depend on it.
- * @param deps - ADR-0016 decision 3 DI seam: a `memoryActionPort`, when present,
- *   is threaded into a freshly-constructed llm provider so its `advance()` runs the bounded memory-action
- *   tool loop. Absent ⇒ the byte-identical singleton (no port, no tools[]).
- *   The mock provider is unaffected either way. Phase 3a: `connectorToolPort` likewise
- *   (MCP connector tools, the third plane).
- *
- * Unknown provider IDs log an error and fall back to "mock" — never throw
- * (gotcha #9 spirit: typed-error discipline at the port boundary).
- */
 export function buildInjector(
   env: Record<string, string | undefined>,
   deps?: { memoryActionPort?: MemoryActionPort; connectorToolPort?: ConnectorToolPort; engineToolPort?: EngineToolPort },
@@ -32,11 +17,11 @@ export function buildInjector(
           ...(deps.engineToolPort ? { engineToolPort: deps.engineToolPort } : {}),
           env,
         })
-      : brainProvider; // byte-identical singleton when no port
+      : brainProvider;
 
   const registry = new Map<string, AgentProvider>([
     [mockProvider.id, mockProvider],
-    [anthropic.id, anthropic], // "llm": the brain role's model, any vendor
+    [anthropic.id, anthropic],
     [LLM_PROVIDER_ALIAS, anthropic],
   ]);
 
@@ -47,7 +32,7 @@ export function buildInjector(
     console.error(
       `[injector] unknown LLM_PROVIDER='${requested}', falling back to 'mock'`,
     );
-    return mockProvider; // graceful default — never throw (gotcha #9 spirit)
+    return mockProvider;
   }
 
   return active;

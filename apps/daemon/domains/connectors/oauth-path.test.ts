@@ -1,4 +1,3 @@
-/** The OAuth redirect path the connectors hand out is the route table's callback path. */
 import { expect, test } from "bun:test";
 import { HTTP_ROUTES } from "@agentic/contracts";
 import { OAUTH_CALLBACK_PATH } from "./oauth.js";

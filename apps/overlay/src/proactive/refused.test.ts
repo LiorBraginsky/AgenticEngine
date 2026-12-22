@@ -1,7 +1,3 @@
-/**
- * A request the daemon client refuses to build (a path parameter that is empty, a dot segment or
- * not well-formed Unicode) is never sent and reads as "could not reach the Engine".
- */
 import { expect, test } from "bun:test";
 import { reached } from "../settings/api.js";
 import { postCardEvent } from "./api.js";

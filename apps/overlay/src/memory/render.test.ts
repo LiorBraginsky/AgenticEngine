@@ -1,7 +1,3 @@
-/**
- * DOM tests for the Facts renderer (happy-dom via test-setup/dom-preload): the expiry/confidence
- * "shown only when non-default" rule, the data-driven "yours" badge, the Edit and Forget controls.
- */
 import { afterEach, test, expect } from "bun:test";
 import { renderFacts, NO_FACTS } from "./render.js";
 import type { DistilledFactView } from "./types.js";

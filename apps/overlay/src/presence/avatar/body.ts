@@ -1,9 +1,7 @@
-/** Where a piece of the surface is right now. Lines, dots and dashes all ask here, so they sit on one body. */
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, ShaderMaterial } from "three";
 import { COMMON } from "./glsl.js";
 import { OVER, type Uniforms } from "./kit.js";
 
-/** GLSL `place()`: currents, voice waves, the spiral while thinking and the forms built while working. */
 export const BODY = /* glsl */ `
 ${COMMON}
 uniform float uMote;
@@ -98,19 +96,16 @@ Piece place(vec3 rest){
 vec2 project(vec3 p){ return p.xy*uRadius/(1.0 - p.z*0.22)*0.95 + uOffset; }
 `;
 
-/** Repeatable noise in 0..1, so an orb looks the same on every load. */
 export function random(i: number, k: number): number {
   const x = Math.sin(i * 12.9898 + k * 78.233 + 1) * 43758.5453;
   return x - Math.floor(x);
 }
 
-/** Collects flat strips of quads: WebGL lines cannot be wider than a pixel. */
 export class Strips {
   private readonly data = new Map<string, { size: number; values: number[] }>();
   private readonly index: number[] = [];
   private count = 0;
 
-  /** One strip of `segments` quads; `at` gives the attributes for each step and side (-1 or 1). */
   add(segments: number, at: (step: number, side: number) => Record<string, readonly number[]>): void {
     for (let i = 0; i <= segments; i++) {
       for (const side of [-1, 1]) {
@@ -134,10 +129,8 @@ export class Strips {
   }
 }
 
-/** One mesh of many pieces, with as many of them as the size can show. */
 export interface Layer {
   readonly mesh: Mesh;
-  /** Fits the number and size of the pieces to a canvas of `px` device pixels. */
   fit(px: number): void;
   dispose(): void;
 }
@@ -145,7 +138,6 @@ export interface Layer {
 interface Fit {
   readonly count: number;
   readonly build: (count: number) => BufferGeometry;
-  /** Size of one piece in device pixels. */
   readonly mote: number;
 }
 

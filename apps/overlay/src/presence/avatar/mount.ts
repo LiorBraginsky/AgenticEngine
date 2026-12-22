@@ -1,20 +1,10 @@
-/**
- * mountAvatar: one canvas, one living orb.
- *
- * Frames are drawn only inside requestAnimationFrame, which the browser pauses in hidden
- * windows, so an avatar nobody sees costs nothing. Calm states run at 30 fps, small
- * calm ones at 20: the smaller the orb, the shorter the way a line moves between two frames.
- */
 import { Motion } from "./motion.js";
 import { joinStage } from "./stage.js";
 import type { MountAvatar } from "./types.js";
 
 const calmFrameMs = (cssPx: number): number => (cssPx <= 80 ? 50 : 33);
-/** One display frame: a timer ends this much early and requestAnimationFrame does the rest. */
 const DISPLAY_FRAME_MS = 17;
-/** How often an off-screen avatar checks whether it is back. */
 const POLL_MS = 500;
-/** A canvas out of the document this long is gone for good. */
 const DETACHED_GIVE_UP_MS = 2000;
 const THEME_TAU_MS = 90;
 
@@ -68,7 +58,7 @@ export const mountAvatar: MountAvatar = (canvas, opts = {}) => {
       return;
     }
     last = now;
-    if (gap > POLL_MS) motion.settle(); // it was away: come back as it should be now
+    if (gap > POLL_MS) motion.settle();
     const dt = Math.min(gap, 50);
     light += (lightGoal - light) * (1 - Math.exp(-dt / THEME_TAU_MS));
 

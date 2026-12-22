@@ -1,38 +1,3 @@
-/**
- * Memory HTTP route handler — MF-05 T2.1a + T2.1c.
- *
- * Pure function over (req, url, deps): no side effects beyond reading from deps.
- * The kernel router checks access before any handler here runs (route table in
- * @agentic/contracts): Host guard; like the settings, connectors, rituals and speak-first routes,
- * it accepts a request with no Origin header (a local program) and refuses one whose Origin is
- * not on the allowlist with 403; the token is still required on every route.
- *
- * T2.1a: read routes — GET /memory/threads + GET /memory/thread/:id, bearer-token gated
- *   (ADR-0013 read-token rider / spec §3.5 Option A end-state; 401 on missing/bad token).
- * T2.1c: write routes — POST /memory/edit + POST /memory/forget, bearer-token gated. Forget takes
- *   a fact, one message or a day (ForgetRequest in @agentic/contracts).
- * chunk-05 FACT-EDIT: POST /memory/edit gained an additive `target_type:"fact"` branch
- *   (mirrors the forget route's uuid `fact_id` discriminator) — updates a distilled_facts
- *   row's TEXT and stamps authored_by:"human" (ADR-0012 5a).
- * hybrid-retrieval chunk-01 (spec §3.7 R1, ADR-0012 rider Ruling 1 removal-note): the
- *   message-edit branch (target_type absent or "message") is REMOVED — a message-shaped body
- *   now returns 400 bad_body.
- *   `target_type:"fact"` is the ONLY accepted shape; the underlying `WriteGate.edit` /
- *   `mutations` kind `'correction'` / `readThreadArchive` COALESCE machinery is UNCHANGED
- *   (ADR-0015 B1) — only this HTTP entry point + the Hatch.edit façade (retired, dead code)
- *   are gone.
- *
- * ctx is FIXED server-side for all write routes: { actor: "user", authored_by: "human" }.
- * Every HTTP-originated mutation is treated as a human operator action (the point of the
- * token gate). This means the 5e machine-clobber guard in WriteGate will NEVER fire on
- * the HTTP path.
- *
- * CORS seam (chunk-01, memory-transparency-ui): the router reflects an allowlisted Origin so the
- * overlay webview (a cross-origin caller — ADR-0005 engine-owned native surface) can read the
- * token-gated JSON — never `*`, purely additive response headers; the bearer-token gate
- * (ADR-0013 rider) is unchanged.
- */
-
 import { CONVERSATION_DEFAULT_LIMIT, ConversationQuery, ForgetRequest } from "@agentic/contracts";
 import { decodeCursor, readConversationPage } from "./conversation-feed.js";
 import type { Hatch } from "./hatch.js";
@@ -41,33 +6,18 @@ import type { RememberedFact } from "./memory-provider.js";
 import type { WriteContext } from "./write-gate.js";
 import { CALLER_GUARDED_HOST, createSurfaceRouter, type HttpSurfaceBinding, type TokenVerifier } from "@agentic/kernel";
 
-/** Hoisted (was duplicated at the fact-forget branch + handleEdit) — one module-scope regex. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface MemoryHttpDeps {
   hatch: Hatch;
   store: MemoryStore;
-  /** Added by T2.1b. Used by T2.1c write routes for bearer-token gating. */
   tokenStore: TokenVerifier;
-  /** The ids of the remembered facts a stored reply drew on (RAM, ThreadLifecycle); none when left out. */
   recalledFacts?: (messageId: string) => readonly string[] | undefined;
-  /** The facts a stored reply's own remember calls made (RAM, ThreadLifecycle); none when left out. */
   rememberedFacts?: (messageId: string) => readonly RememberedFact[] | undefined;
 }
 
-/**
- * The fixed server-side WriteContext for all HTTP-originated mutations.
- * The HTTP caller IS the human operator at the hatch (enforced by the bearer token
- * whose file is 0o600 owner-only on disk). Machine ctx is NEVER used on this path.
- */
 const HTTP_CTX: WriteContext = { actor: "user", authored_by: "human" };
 
-/**
- * Handle a request whose pathname starts with `/memory/` (the caller applied the Host guard).
- *
- * Returns a Response for every matched route, and a 404 for any unrecognised path within this
- * family so the caller never falls through to the WS upgrade path.
- */
 export async function handleMemoryHttp(
   req: Request,
   url: URL,
@@ -76,7 +26,6 @@ export async function handleMemoryHttp(
   return createSurfaceRouter("memory", memoryRoutes(deps), deps.tokenStore).handle(req, { url, hostPort: CALLER_GUARDED_HOST });
 }
 
-/** The thread id as sent, decoded; undefined for a malformed percent-sequence (e.g. "%ZZ"). */
 function decodeId(raw: string): string | undefined {
   try {
     return decodeURIComponent(raw);
@@ -85,32 +34,24 @@ function decodeId(raw: string): string | undefined {
   }
 }
 
-/** The memory routes, bound to the route table's ids. */
 export function memoryRoutes(deps: MemoryHttpDeps): HttpSurfaceBinding<"memory"> {
   return {
     routes: {
-      // GET /memory/threads — token-gated read (ADR-0013 Option A end-state; spec §3.5)
       "memory.threads": () => Response.json({ threads: deps.store.listThreads() }),
-      // GET /memory/thread/:id — token-gated read. Past the token, a malformed target → 400.
       "memory.thread": {
         check: (_req, { params }) =>
           decodeId(params.id ?? "") === undefined ? Response.json({ error: "bad_target_shape" }, { status: 400 }) : undefined,
         handle: async (_req, { params }) => Response.json(await deps.hatch.view(decodeId(params.id ?? "") ?? "")),
       },
-      // GET /memory/conversation — token-gated read: all threads as one feed, newest first.
       "memory.conversation": (_req, { url }) => handleConversation(url, deps),
-      // GET /memory/facts — token-gated read: what the Engine knows, as the thread view shows it.
       "memory.facts": () => Response.json(deps.hatch.facts()),
-      // POST /memory/forget and /memory/edit — token-gated (ADR-0013 Option B)
       "memory.forget": (req) => handleForget(req, deps),
       "memory.edit": (req) => handleEdit(req, deps),
     },
-    // All other /memory/* paths and methods: 404, past the token.
     fallback: () => new Response("Not Found", { status: 404 }),
   };
 }
 
-/** A bad limit or cursor is a 400 with a short code; nothing of the query is logged. */
 function handleConversation(url: URL, deps: MemoryHttpDeps): Response {
   const q = ConversationQuery.safeParse({
     limit: url.searchParams.get("limit") ?? undefined,
@@ -125,11 +66,7 @@ function handleConversation(url: URL, deps: MemoryHttpDeps): Response {
   return Response.json(readConversationPage(deps.store, q.data.limit ?? CONVERSATION_DEFAULT_LIMIT, before, { recalled: deps.recalledFacts, remembered: deps.rememberedFacts }));
 }
 
-// ─── Write route helpers ──────────────────────────────────────────────────────
-
 async function handleForget(req: Request, deps: MemoryHttpDeps): Promise<Response> {
-  // One schema for the boundary (packages/contracts): fact needs a uuid id, message a uuid
-  // message_id, day a [from, to) span of at most 36 hours. Anything else → 400 bad_body.
   const parsed = await parseBody(req);
   const body = parsed.ok ? ForgetRequest.safeParse(parsed.data) : undefined;
   if (!body?.success) return Response.json({ error: "bad_body" }, { status: 400 });
@@ -137,13 +74,10 @@ async function handleForget(req: Request, deps: MemoryHttpDeps): Promise<Respons
   try {
     switch (target.target_type) {
       case "fact":
-        // Durable delete of exactly the stable-id row; never scrubs messages (B1). The
-        // text/provenance forgetFact path is not reachable over HTTP (it over-deletes).
         deps.hatch.forgetFactById(target.fact_id, HTTP_CTX, target.reason);
         return new Response(null, { status: 204 });
       case "message":
       case "day": {
-        // Works on the live conversation too: a running turn only flushes its own new messages.
         const result = target.target_type === "message"
           ? deps.hatch.forgetMessage(target.message_id, HTTP_CTX)
           : deps.hatch.forgetDay(target.from, target.to, HTTP_CTX);
@@ -155,27 +89,18 @@ async function handleForget(req: Request, deps: MemoryHttpDeps): Promise<Respons
   }
 }
 
-/** not_found → 404; refused_machine is unreachable on the human-only HTTP path (HTTP_CTX). */
 function forgetFailure(reason: "not_found" | "refused_machine"): Response {
   if (reason === "not_found") return Response.json({ error: "target_not_found" }, { status: 404 });
   return Response.json({ error: "internal" }, { status: 500 });
 }
 
 async function handleEdit(req: Request, deps: MemoryHttpDeps): Promise<Response> {
-  // Parse + validate body
   const parsed = await parseBody(req);
   if (!parsed.ok) return Response.json({ error: "bad_body" }, { status: 400 });
 
   const { target_type, replacement, reason, fact_id } = parsed.data;
   const reasonStr = typeof reason === "string" ? reason : undefined;
 
-  // chunk-05 FACT-EDIT: target_type:"fact" edits a distilled_facts row's TEXT + stamps
-  // authored_by='human' (ADR-0012 5a). Mirrors the forget route's uuid fact_id discriminator.
-  // Security-adjacent: runs only past the router's token gate, reuses HTTP_CTX (fixed human).
-  //
-  // hybrid-retrieval chunk-01 (spec §3.7 R1, ADR-0012 rider Ruling 1 removal-note): the
-  // MESSAGE-edit branch (target_type absent or "message") is REMOVED. Archive is read-only
-  // immutable history; facts are the ONLY editable surface — target_type:"fact" is the ONLY accepted shape.
   if (target_type === "fact") {
     if (typeof replacement !== "string" || replacement === "") {
       return Response.json({ error: "bad_body" }, { status: 400 });
@@ -193,11 +118,8 @@ async function handleEdit(req: Request, deps: MemoryHttpDeps): Promise<Response>
     }
   }
 
-  // target_type:"message", missing, or any unrecognised value → 400 bad_body
   return Response.json({ error: "bad_body" }, { status: 400 });
 }
-
-// ─── Shared utilities ─────────────────────────────────────────────────────────
 
 type ParseResult =
   | { ok: true; data: Record<string, unknown> }
@@ -215,26 +137,6 @@ async function parseBody(req: Request): Promise<ParseResult> {
   }
 }
 
-/**
- * Map thrown errors from Hatch write operations to HTTP responses.
- *
- * Error conditions:
- *   1. "not found" throw from WriteGate.threadOf → 404 target_not_found. hybrid-retrieval
- *      chunk-01 (spec §3.7 R1): the message-edit HTTP branch (the one production path that
- *      could reach this via threadOf) is REMOVED; `hatch.editFact`/`hatch.forgetFactById`
- *      (the surviving callers below) never throw it — kept as defense-in-depth, not
- *      currently reachable from either write route.
- *   2. UUID-shape seam invariant throw from store.tombstoneFact → 400 bad_target_shape
- *      (defensive — normally unreachable via intent-dispatch: the fact path never calls
- *      tombstoneFact; kept as defense-in-depth for the same reason as (1)).
- *   3. Everything else → log + 500 internal
- *
- * NOTE: these regexes are coupled to the exact throw messages in write-gate.ts / store.ts:
- *   "not found"                           — thrown by WriteGate.threadOf
- *   "use forget() to tombstone+scrub..."  — thrown by store.tombstoneFact UUID-guard
- * If more throw sites are added, typed error codes (a discriminated Error subclass or
- * an error-code enum) are the upgrade path — avoid multiplying regex fragments.
- */
 function mapWriteError(err: unknown): Response {
   const msg = err instanceof Error ? err.message : String(err);
   if (/not found/i.test(msg)) {

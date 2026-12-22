@@ -1,7 +1,3 @@
-/**
- * Floats a visible window from one place to another along an eased path (companion.ts glidePoint):
- * the companion going to the screen edge and coming back. At once when motion is reduced.
- */
 import { GLIDE_MS, glidePoint } from "./companion.js";
 
 export interface Point {
@@ -17,7 +13,6 @@ function reducedMotion(): boolean {
   }
 }
 
-/** Resolves once the window is at `b`. `moveTo` puts the window's top-left at a point (logical px). */
 export async function glideWindow(a: Point, b: Point, moveTo: (p: Point) => Promise<void>): Promise<void> {
   const still = (a.x === b.x && a.y === b.y) || typeof requestAnimationFrame !== "function" || reducedMotion();
   if (still) return moveTo(b);
@@ -32,7 +27,7 @@ export async function glideWindow(a: Point, b: Point, moveTo: (p: Point) => Prom
         done();
         return;
       }
-      void moveTo(glidePoint(a, b, t)).catch(() => {/* best effort: the last move lands it */});
+      void moveTo(glidePoint(a, b, t)).catch(() => {});
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);

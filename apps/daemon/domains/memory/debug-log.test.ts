@@ -1,24 +1,12 @@
-/**
- * debug-log.test.ts — unit tests for MEMORY_DEBUG env-gated pipeline log.
- *
- * TDD (v2-06, Step 1.4):
- *   1. When MEMORY_DEBUG is unset / "0" → memDebug produces NO console.error output.
- *   2. When MEMORY_DEBUG="1" → exactly ONE [memory-debug] line with the right JSON keys.
- *   3. Secret discipline: the payload must contain NEITHER a key-shaped secret nor "Bearer".
- */
-
 import { test, expect, spyOn, beforeEach, afterEach } from "bun:test";
 import { installLogGuard } from "../../src/log-guard.js";
 
-// Save and restore the env var around each test so tests don't bleed state.
 let savedDebug: string | undefined;
 beforeEach(() => { savedDebug = process.env["MEMORY_DEBUG"]; });
 afterEach(() => {
   if (savedDebug === undefined) delete process.env["MEMORY_DEBUG"];
   else process.env["MEMORY_DEBUG"] = savedDebug;
 });
-
-// ── Test 1: OFF by default ─────────────────────────────────────────────────
 
 test("MEMORY_DEBUG unset → memDebug does NOT call console.error", async () => {
   delete process.env["MEMORY_DEBUG"];
@@ -48,13 +36,10 @@ test("MEMORY_DEBUG=0 → memDebug does NOT call console.error", async () => {
   }
 });
 
-// ── Test 2: ON → one structured greppable line ─────────────────────────────
-
 test("MEMORY_DEBUG=1 + distill stage → exactly one [memory-debug] distill line with expected JSON keys", async () => {
   process.env["MEMORY_DEBUG"] = "1";
 
   const { memDebug, MEMORY_DEBUG } = await import("./debug-log.js");
-  // Verify the MEMORY_DEBUG() function reads the env dynamically
   expect(MEMORY_DEBUG()).toBe(true);
 
   const captured: string[] = [];
@@ -71,10 +56,8 @@ test("MEMORY_DEBUG=1 + distill stage → exactly one [memory-debug] distill line
 
     expect(spy).toHaveBeenCalledTimes(1);
     const line = captured[0]!;
-    // Must be greppable with prefix
     expect(line).toContain("[memory-debug]");
     expect(line).toContain("distill");
-    // Must be parseable as structured JSON in the suffix
     const jsonPart = line.slice(line.indexOf(" {"));
     const obj = JSON.parse(jsonPart.trim());
     expect(obj).toHaveProperty("stage", "distill");
@@ -112,8 +95,6 @@ test("MEMORY_DEBUG=1 + retrieve stage → one [memory-debug] retrieve line with 
   }
 });
 
-// ── Test 3: Secret discipline ──────────────────────────────────────────────
-
 test("MEMORY_DEBUG=1 → payload contains no key-shaped secret and no 'Bearer'", async () => {
   process.env["MEMORY_DEBUG"] = "1";
   const { memDebug } = await import("./debug-log.js");
@@ -133,8 +114,6 @@ test("MEMORY_DEBUG=1 → payload contains no key-shaped secret and no 'Bearer'",
   expect(printed[0]).not.toContain(bearer);
 });
 
-// ── Test 4: MEMORY_DEBUG() function re-reads env dynamically ──────────────
-
 test("MEMORY_DEBUG() is a function that re-reads process.env each call", async () => {
   const { MEMORY_DEBUG } = await import("./debug-log.js");
 
@@ -147,8 +126,6 @@ test("MEMORY_DEBUG() is a function that re-reads process.env each call", async (
   delete process.env["MEMORY_DEBUG"];
   expect(MEMORY_DEBUG()).toBe(false);
 });
-
-// ── Test 5: "action" stage (chunk 2c-03, spec §3.9) ────────────────────────
 
 test("MEMORY_DEBUG unset -> memDebug('action', ...) does NOT call console.error", async () => {
   delete process.env["MEMORY_DEBUG"];
@@ -186,8 +163,6 @@ test("MEMORY_DEBUG=1 -> memDebug('action', ...) emits exactly one [memory-debug]
     spy.mockRestore();
   }
 });
-
-// ── Test 6: backward-compatible comma-channel gate (Orchestrator decision, FLAG 4) ──
 
 test("comma gate: MEMORY_DEBUG='action' enables action but NOT distill", async () => {
   process.env["MEMORY_DEBUG"] = "action";

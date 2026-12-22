@@ -1,19 +1,4 @@
-/**
- * chatgpt.ts — "Sign in with ChatGPT" plan usage (Phase 2 S2c): the user's ChatGPT plan pays
- * for inference, through OpenAI's documented route for open-source and local apps.
- *
- * Same Responses API as openai.ts (`@ai-sdk/openai`, pinned `https://api.openai.com/v1`), with
- * two differences, both at the fetch layer so the SDK still streams and parses:
- *  - Auth is an OAuth access token from a `ChatGPTAccessToken` source, read per request (it
- *    expires hourly), never the API key.
- *  - The body is rewritten to what the preview route accepts (`toPlanRouteBody`): store off,
- *    stream on, no `max_output_tokens`/`temperature`/…, no `system` items, function tools
- *    grouped in one namespace. Contract: orchestration/docs/specs/phase-2-s2-providers-keys-
- *    and-sign-in.md §S2c and developers.openai.com/siwc/token-sharing-open-source.
- *
- * Plan errors stop the turn; there is never a silent switch to a paid route. The SDK does not
- * retry by default here, so a plan limit is not hammered.
- */
+// https://developers.openai.com/siwc/token-sharing-open-source
 import { createOpenAI } from "@ai-sdk/openai";
 import type { ModelClient, ModelErrorKind } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, unwrapRetry } from "./ai-sdk-client.js";
@@ -21,30 +6,20 @@ import { withHttpStatusLog } from "./http-status-log.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 import { OPENAI_BASE_URL } from "./openai.js";
 
-/**
- * Where the access token comes from (part 2: Keychain record + single-writer refresh).
- * `detail` is shown to the user as is: it must never hold a token or a raw OAuth server body.
- * It runs inside the stall watch, so a refresh slower than the first-byte limit reads as
- * "no response"; keep refresh fast or bounded.
- */
 export type ChatGPTAccessToken = (signal?: AbortSignal) => Promise<{ ok: true; token: string } | { ok: false; detail: string }>;
 
 export interface ChatGPTClientOptions {
   model: string;
   accessToken: ChatGPTAccessToken;
-  /** HTTP seam for tests and probes; production uses the global fetch. */
   fetch?: typeof globalThis.fetch;
-  /** Default 0: a plan limit or a refused grant does not get better by asking again. */
   maxRetries?: number;
   timeoutMs?: number;
   stall?: StallWatchOptions;
 }
 
-/** All function tools go into this one namespace on the wire. */
 export const TOOL_NAMESPACE = "engine";
 const NAMESPACE_DESCRIPTION = "The assistant's own tools (memory and on-screen actions).";
 
-/** Request fields the plan route rejects (preview limitations, checked 2026-12-09). */
 const UNSUPPORTED_FIELDS = [
   "background",
   "conversation",
@@ -67,12 +42,6 @@ const UNSUPPORTED_FIELDS = [
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/**
- * Rewrite a Responses request body for the plan route. Pure; the input is not changed.
- * Limits (not reachable through createAiSdkClient today): a `function_call` in history whose tool
- * is not declared in this request keeps no namespace, and an object `tool_choice`
- * (`{type:"function"}`) is not namespaced; only "auto"/"none" are sent.
- */
 export function toPlanRouteBody(body: Json): Json {
   const out: Json = { ...body };
   for (const f of UNSUPPORTED_FIELDS) delete out[f];
@@ -100,24 +69,20 @@ export function toPlanRouteBody(body: Json): Json {
   return out;
 }
 
-/** The sign-in source said no (missing, expired, refresh refused): no request was sent. */
 export class ChatGPTSignInError extends Error {
   override readonly name = "ChatGPTSignInError";
 }
 
-/** The SDK sent a body this layer cannot rewrite (not a JSON object): nothing is sent. */
 export class ChatGPTRequestShapeError extends Error {
   override readonly name = "ChatGPTRequestShapeError";
 }
 
-/** Fetch for the plan route: fresh bearer token per request, rewritten body. */
 export function planRouteFetch(accessToken: ChatGPTAccessToken, inner: typeof globalThis.fetch = globalThis.fetch): typeof globalThis.fetch {
   const f = async (input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit): Promise<Response> => {
     const t = await accessToken(init?.signal ?? undefined);
     if (!t.ok) throw new ChatGPTSignInError(t.detail);
     const headers = new Headers(init?.headers);
     headers.set("authorization", `Bearer ${t.token}`);
-    // Fail closed: a request the plan route would reject (or bill differently) never goes out raw.
     const raw = init?.body;
     const parsed: unknown = typeof raw === "string" ? JSON.parse(raw) : undefined;
     if (!isObj(parsed)) throw new ChatGPTRequestShapeError("request body could not be rewritten for the ChatGPT plan route");
@@ -130,7 +95,6 @@ const SIGN_IN_AGAIN = "ChatGPT sign-in no longer valid; run chatgpt-sign-in agai
 const PLAN_LIMIT = "ChatGPT plan usage limit reached (see chatgpt.com/settings/usage)";
 const NOT_ALLOWED = "ChatGPT plan usage is not available for this account, workspace or region";
 
-/** Plan-route error codes with their own recovery (errors-and-recovery, 2026-12-09). */
 const CODE_KIND: Readonly<Record<string, { kind: ModelErrorKind; detail: string }>> = {
   subscription_sharing_usage_limit_exceeded: { kind: "rate_limit", detail: PLAN_LIMIT },
   subscription_sharing_user_not_eligible: { kind: "auth", detail: NOT_ALLOWED },
@@ -143,7 +107,6 @@ const CODE_KIND: Readonly<Record<string, { kind: ModelErrorKind; detail: string 
   subscription_sharing_user_unavailable: { kind: "unavailable", detail: "ChatGPT account temporarily unavailable; try again later" },
 };
 
-/** The machine-readable code of a plan-route error, wherever the SDK put it. */
 function errorCode(err: unknown): string | undefined {
   const e = unwrapRetry(err);
   if (!isObj(e) && !(e instanceof Error)) return undefined;
@@ -151,7 +114,7 @@ function errorCode(err: unknown): string | undefined {
   const data = isObj(r["data"]) ? r["data"] : undefined;
   const candidates = [
     r["code"],
-    data?.["code"], // a pre-output SSE `error` frame becomes the APICallError's data
+    data?.["code"],
     isObj(data?.["error"]) ? data["error"]["code"] : undefined,
     isObj(data?.["response"]) && isObj(data["response"]["error"]) ? data["response"]["error"]["code"] : undefined,
   ];
@@ -160,7 +123,6 @@ function errorCode(err: unknown): string | undefined {
       const b: unknown = JSON.parse(r["responseBody"]);
       if (isObj(b)) candidates.push(isObj(b["error"]) ? b["error"]["code"] : b["code"]);
     } catch {
-      // Not JSON (e.g. `{detail}` admission text or HTML): the status decides.
     }
   }
   return candidates.find((c): c is string => typeof c === "string");
@@ -182,7 +144,6 @@ export function classifyChatGPTError(err: unknown): { kind: ModelErrorKind; deta
 }
 
 export function createChatGPTModelClient(opts: ChatGPTClientOptions): ModelClient {
-  // The SDK wants an API key; the real bearer is set per request by planRouteFetch.
   const provider = createOpenAI({
     apiKey: "chatgpt-oauth",
     baseURL: OPENAI_BASE_URL,

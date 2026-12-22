@@ -1,33 +1,12 @@
-/**
- * The token gate, driven by the route table, on the real daemon (its own process, as the app
- * starts it), in both feature configurations (external agents and voice on; both off).
- *
- * Every HTTP route whose auth level is `token` refuses a request without the token and one with a
- * wrong token (401, with its surface's refusal), and lets the right token past the gate: what
- * answers then is the route's handler (or its surface's fallback), never the gate's 401 or 403.
- * Every socket path refuses an upgrade without the token, with a wrong one, or with the token in a
- * list of subprotocols; with the right token it opens while its feature is on. Path parameters get a fresh id on every request.
- *
- * Per HTTP surface, one route also refuses the token in a form that is not exactly
- * `Bearer <token>`: a lower-case scheme, two spaces after it, and the Authorization header sent
- * twice (wrong then right, right then wrong). Those requests go over a raw TCP socket, because
- * fetch joins two headers of one name into one.
- *
- * The routes reachable without the token are listed here by hand (PUBLIC_ROUTES): a route the
- * table declares without the token fails this file until it is added to that list on purpose.
- */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { HTTP_ROUTES, type Route, type RouteId } from "@agentic/contracts";
 import { VOICE_WS_PATH } from "@agentic/voice-wire";
 import { ALLOWED_ORIGIN, Installation, localModelSettings, type Daemon } from "../safety-net/harness.js";
 import { ScriptedModel } from "../safety-net/scripted-model.js";
 
-/** The routes anyone may call without the token: the OAuth callback (a browser redirect carries none). */
 const PUBLIC_ROUTES: readonly RouteId[] = ["connectors.oauth-callback"];
-/** How many HTTP routes the table has behind the token. */
 const TOKEN_ROUTE_COUNT = 45;
 
-/** The body of a 401 from the token gate, per surface. */
 const TOKEN_REFUSAL: Record<string, string> = {
   connectors: '{"error":"unauthorized"}',
   memory: '{"error":"Unauthorized"}',
@@ -37,7 +16,6 @@ const TOKEN_REFUSAL: Record<string, string> = {
   socket: "Unauthorized",
 };
 
-/** Bodies that keep a write harmless past the gate (no save, no download, no key); others send {}. */
 const BODIES: Partial<Record<RouteId, unknown>> = {
   "settings.save": { version: 999 },
   "settings.key": { provider: "no-such-provider", value: "x" },
@@ -48,7 +26,6 @@ const BODIES: Partial<Record<RouteId, unknown>> = {
 const tokenRoutes = HTTP_ROUTES.filter((r) => r.auth === "token");
 const socketRoutes = HTTP_ROUTES.filter((r) => r.auth === "socket" || r.auth === "socket-local");
 
-/** A token of the right shape that is not the daemon's. */
 function wrongToken(right: string): string {
   for (;;) {
     const t = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
@@ -56,7 +33,6 @@ function wrongToken(right: string): string {
   }
 }
 
-/** A fresh value for a path parameter that its pattern in the table accepts. */
 function freshParam(pattern: string): string {
   const fullMatch = new RegExp(`^(?:${pattern})$`);
   const candidates = [crypto.randomUUID(), `e2e-${crypto.randomUUID().slice(0, 8)}`];
@@ -65,7 +41,6 @@ function freshParam(pattern: string): string {
   return ok;
 }
 
-/** The route's path with every `:name` replaced by a fresh id. */
 function freshPath(route: Route): string {
   const params: Readonly<Record<string, string>> = "params" in route ? route.params : {};
   return route.path
@@ -81,7 +56,6 @@ async function call(d: Daemon, route: Route, token: string | null): Promise<{ st
   return { status: res.status, body: await res.text() };
 }
 
-/** A WebSocket upgrade request that is refused: its status and body. */
 async function upgradeAnswer(d: Daemon, path: string, token: string | null, origin: string | null): Promise<string> {
   const res = await fetch(d.url(path), {
     headers: {
@@ -96,11 +70,6 @@ async function upgradeAnswer(d: Daemon, path: string, token: string | null, orig
   return `${res.status} ${await res.text()}`;
 }
 
-/**
- * Sends one HTTP/1.1 request with its header lines exactly as given (a name may repeat) and
- * `connection: close`, and reads the answer to the end of the connection: its status and body.
- * Kept in this file: a shared helper that is not a test file may not open sockets (R4).
- */
 function rawRequest(port: number, method: string, path: string, headers: readonly (readonly [string, string])[], body?: string): Promise<{ status: number; body: string }> {
   const lines = [`${method} ${path} HTTP/1.1`, ...headers.map(([k, v]) => `${k}: ${v}`), "connection: close"];
   if (body !== undefined) lines.push("content-type: application/json", `content-length: ${Buffer.byteLength(body)}`);
@@ -144,7 +113,6 @@ function rawRequest(port: number, method: string, path: string, headers: readonl
   });
 }
 
-/** One token route per HTTP surface: its first GET, else its first route. */
 const surfaceProbes: Route[] = [...new Set(tokenRoutes.map((r) => r.surface))].sort().map((surface) => {
   const routes = tokenRoutes.filter((r) => r.surface === surface);
   return routes.find((r) => r.method === "GET") ?? routes[0]!;

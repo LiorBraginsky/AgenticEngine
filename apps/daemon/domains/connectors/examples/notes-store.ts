@@ -1,15 +1,3 @@
-/**
- * The Engine examples' notes, kept in one small JSON file so they survive restarts:
- * `<dataDir>/examples/notes.json` (file 0600, directory 0700), written atomically (temp file +
- * rename). The file is parsed with zod on every read; a file that does not parse is moved aside
- * (`.bad-<ts>`) and the store starts empty. Bounded: at most MAX_NOTES notes of MAX_NOTE_CHARS.
- *
- * The example server is a stdio child that gets only PATH, HOME, TMPDIR and LANG (manager.ts),
- * so the path is injected: tests pass a temp file, production resolves it with `defaultNotesPath`.
- * The child does NOT receive AGENTIC_DATA_DIR, so in practice that is $HOME/.agentic-engine even
- * when the daemon runs on a custom data dir (logged in overnight-decisions-2026-12-10-connectors.md).
- * Everything is synchronous, so the one server process never interleaves two writes.
- */
 import { dirname, join } from "node:path";
 import { ensureDir, moveFile, pathExists, readText, writeFileAtomic } from "@agentic/kernel";
 import { z } from "zod";
@@ -28,7 +16,6 @@ export type Note = z.infer<typeof Note>;
 
 const NotesFile = z.object({ version: z.literal(1), notes: z.array(Note).max(MAX_NOTES) });
 
-/** `<dataDir>/examples/notes.json`, dataDir resolved like the daemon's resolveDataDir. */
 export function defaultNotesPath(env: Record<string, string | undefined> = process.env): string {
   const dataDir = env["AGENTIC_DATA_DIR"] || join(env["HOME"] || ".", ".agentic-engine");
   return join(dataDir, "examples", "notes.json");
@@ -39,11 +26,8 @@ export class NotesFullError extends Error {}
 export class NotesStore {
   constructor(private readonly path: string) {}
 
-  /** All notes, oldest first. Reads the file each time (it is small and bounded). */
   list(): Note[] {
     if (!pathExists(this.path)) return [];
-    // An I/O error (permissions, too many open files) throws, so the tool call fails, and the
-    // file is left alone; only content that does not parse is moved aside. Gone meanwhile: empty.
     let raw: string;
     try {
       raw = readText(this.path);
@@ -55,7 +39,6 @@ export class NotesStore {
       const parsed = NotesFile.safeParse(JSON.parse(raw));
       if (parsed.success) return parsed.data.notes;
     } catch {
-      // not JSON: fall through to quarantine
     }
     const bad = `${this.path}.bad-${Date.now()}`;
     try {
@@ -67,7 +50,6 @@ export class NotesStore {
     return [];
   }
 
-  /** Adds a note; throws NotesFullError at MAX_NOTES. Text/title must already be validated. */
   add(input: { text: string; title?: string }, now: Date = new Date()): Note {
     const notes = this.list();
     if (notes.length >= MAX_NOTES) throw new NotesFullError(`There are already ${MAX_NOTES} notes, the most this example keeps. Delete some first.`);
@@ -81,7 +63,6 @@ export class NotesStore {
     return note;
   }
 
-  /** Deletes a note by id; false when there is no such note. */
   delete(id: string): boolean {
     const notes = this.list();
     const kept = notes.filter((n) => n.id !== id);

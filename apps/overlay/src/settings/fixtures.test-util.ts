@@ -1,4 +1,3 @@
-/** Shared test fixture: a settings view as GET /settings returns it. */
 import type { SettingsView } from "./types.js";
 
 export function sampleView(): SettingsView {
@@ -51,7 +50,6 @@ export function sampleView(): SettingsView {
   };
 }
 
-/** A fake Engine that keeps a revision per content and honours If-Match, like the real one. */
 export function revisioned(start = sampleView()) {
   let settings = start.settings;
   const rev = (): string => {
@@ -60,7 +58,6 @@ export function revisioned(start = sampleView()) {
     return `r${h.toString(16)}`;
   };
   const puts: { ifMatch: string | undefined; status: number }[] = [];
-  /** Runs just before each PUT is judged: lets a test slip another writer's change in. */
   const hooks: { beforePut?: () => void } = {};
   const fetchFn = (_url: string, init?: RequestInit): Promise<Response> => {
     const view = () => ({ ...start, settings, revision: rev() });

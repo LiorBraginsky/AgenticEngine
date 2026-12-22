@@ -1,7 +1,3 @@
-/**
- * Phase 2 S2a: one Keychain account per provider key, a SecretStore with get/set/has,
- * and the provider-name → secret-name mapping used by the CLI. Fakes only; no Keychain.
- */
 import { test, expect, describe, beforeEach, afterEach, spyOn } from "bun:test";
 import { resolveSecret, resolveAnthropicKey, _resetMemo, KEYCHAIN_SERVICE, type ApiKeyName, type KeychainGetFn } from "./cloud-secrets.js";
 import { createSecretStore, keychainSetMacOS, secretNameForProvider, type KeychainSetFn } from "./secret-store.js";
@@ -16,7 +12,6 @@ afterEach(() => {
   for (const n of ENV_NAMES) delete process.env[n];
 });
 
-/** A fake Keychain: a Map keyed by account; records every (service, account) read. */
 function fakeKeychain(items: Record<string, string>) {
   const reads: Array<[string, string]> = [];
   const store = new Map(Object.entries(items));
@@ -45,7 +40,6 @@ describe("resolveSecret: one account per secret name", () => {
     expect(resolveSecret("OPENAI_API_KEY", { keychainGet: kc.get }).ok).toBe(true);
     const a = resolveSecret("ANTHROPIC_API_KEY", { keychainGet: kc.get });
     expect(a.ok).toBe(false);
-    // and the OpenAI hit is memoized (no second read for it)
     resolveSecret("OPENAI_API_KEY", { keychainGet: kc.get });
     expect(kc.reads.filter(([, acct]) => acct === "OPENAI_API_KEY")).toHaveLength(1);
   });
@@ -143,7 +137,6 @@ describe("SecretStore", () => {
     const testStore = createSecretStore({ service: "agentic-engine-test", keychainGet: other.get });
     expect(testStore.get("OPENAI_API_KEY")).toMatchObject({ key: "sk-openai-test-other" });
     expect(other.reads).toEqual([["agentic-engine-test", "OPENAI_API_KEY"]]);
-    // Production still answers from its own memo, without a second read.
     expect(resolveSecret("OPENAI_API_KEY", { keychainGet: prod.get })).toMatchObject({ key: "sk-openai-test-prod" });
     expect(prod.reads).toHaveLength(1);
   });
@@ -162,7 +155,7 @@ describe("SecretStore", () => {
 
   test("set fails when the read-back does not show the written value", async () => {
     const kc = fakeKeychain({});
-    const silentNoop: KeychainSetFn = async () => ({ ok: true }); // like `security -i` exiting 0 after a failed command
+    const silentNoop: KeychainSetFn = async () => ({ ok: true });
     const store = createSecretStore({ keychainGet: kc.get, keychainSet: silentNoop });
     expect(await store.set("OPENAI_API_KEY", "sk-openai-test-x")).toEqual({ ok: false, detail: "write not confirmed by read-back" });
   });

@@ -1,11 +1,3 @@
-/**
- * Run by test-isolation.test.ts as a plain `bun` child (no bun:test, no bunfig preload): tries
- * to read service agentic-engine through /usr/bin/security and reports what happened. With
- * `--grandchild` it first starts itself again, with an env of its own that has no BUN_OPTIONS,
- * and reports that run instead, so the parent sees what a grandchild gets.
- *
- * It spawns only after checking the guard is installed here; without it, it reports and stops.
- */
 import { testKeychain } from "../../apps/daemon/domains/secrets/index.js";
 import { keychainGuardInstalled } from "../keychain-guard.js";
 
@@ -21,7 +13,6 @@ if (process.argv.includes("--grandchild")) {
 } else {
   let refusal = "";
   try {
-    // An account no Keychain holds: a read that misses, were it ever to run.
     Bun.spawnSync(["/usr/bin/security", "find-generic-password", "-s", "agentic-engine", "-a", `child-probe-${crypto.randomUUID()}`]);
   } catch (err: unknown) {
     refusal = err instanceof Error ? err.message : String(err);

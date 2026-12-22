@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { NOTE_EVENTS, noteEvent, notingCapture } from "./note-event.js";
 
 test("the webview's event names are exactly the ones the shell accepts", () => {
-  // Producer → consumer: the shell (sidecar.rs note_event) refuses any name not in its list.
   const rust = readFileSync(join(import.meta.dir, "../../src-tauri/src/sidecar.rs"), "utf8");
   const list = /pub const EVENT_NAMES: \[&str; (\d+)\] = \[([^\]]*)\];/.exec(rust);
   expect(list).not.toBeNull();

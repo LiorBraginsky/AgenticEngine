@@ -1,31 +1,10 @@
-/**
- * The first-party approval card (ADR-0022 §5): an MCP App of the Engine's own connector "engine",
- * shown through the unchanged `show_app` wire tool. The daemon builds it for a pending approval
- * (apps/daemon/domains/connectors/approval-card.ts validates it with the wire schema); the
- * overlay's dev gallery shows the same card.
- *
- * The HTML is a CONSTANT written here. Nothing from a third party (connector name, tool name,
- * the model's arguments) is put into the markup: those travel only in `tool_input` over the app
- * bridge and the card's script renders them with textContent. The card has no network access
- * (CSP lists no domains); its buttons send the bridge's `tools/call` ("approve" / "approve_always" / "deny" with
- * the approval id), which the overlay pins to connector "engine" and POSTs to
- * /connectors/apps/call, where the daemon runs or drops the ORIGINAL pending call.
- */
-
-/**
- * The Engine's own first-party "connector" (ADR-0022 §5 approval card). No user connector may
- * take this id: the store never derives it and drops a record that carries it.
- */
 export const ENGINE_CONNECTOR_ID = "engine";
 
 export const APPROVAL_TOOL_NAME = "approval";
 export const APPROVE_TOOL = "approve";
 export const DENY_TOOL = "deny";
-/** Runs the call like approve, then sets this tool of this connector to `auto` (revocable in Settings). */
 export const APPROVE_ALWAYS_TOOL = "approve_always";
-/** Constant, like the HTML: third-party names travel only in tool_input. */
 export const APPROVAL_CARD_TITLE = "Approval needed";
-/** The MCP Apps protocol version the card speaks (ext-apps LATEST_PROTOCOL_VERSION). */
 const APPS_PROTOCOL_VERSION = "2026-01-26";
 
 export const APPROVAL_CARD_HTML = `<!doctype html>
@@ -181,8 +160,6 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
 </body></html>
 `;
 
-// ── What the card shows ───────────────────────────────────────────────────
-
 export const ARGS_SUMMARY_MAX_CHARS = 600;
 const ARG_VALUE_MAX_CHARS = 160;
 
@@ -190,7 +167,6 @@ function cut(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
 }
 
-/** A readable, bounded `key: value` summary of the call's arguments (plain text, never markup). */
 export function summarizeArguments(args: Record<string, unknown>): string {
   const lines: string[] = [];
   for (const [k, v] of Object.entries(args)) {
@@ -200,7 +176,6 @@ export function summarizeArguments(args: Record<string, unknown>): string {
   return lines.length === 0 ? "(no arguments)" : cut(lines.join("\n"), ARGS_SUMMARY_MAX_CHARS);
 }
 
-/** What the card needs from a pending approval (the daemon's PendingApproval has these fields). */
 export interface ApprovalCardInput {
   id: string;
   connectorName: string;
@@ -208,10 +183,6 @@ export interface ApprovalCardInput {
   arguments: Record<string, unknown>;
 }
 
-/**
- * The `show_app` args for a pending approval, not yet checked against the wire schema:
- * constant HTML, the details only in tool_input.
- */
 export function approvalCardArgs(a: ApprovalCardInput) {
   return {
     app: {

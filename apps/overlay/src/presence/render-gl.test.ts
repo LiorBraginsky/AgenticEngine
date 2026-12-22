@@ -1,7 +1,3 @@
-/**
- * The presence with a (fake) WebGL context: the GPU orb sits over the CSS orb, survives a
- * same-look setPref, and comes back after the GPU drops the context.
- */
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mountPresence, type PresenceHandle } from "./render.js";
 
@@ -22,10 +18,8 @@ const proto = (window as unknown as { HTMLCanvasElement: { prototype: { getConte
 const originalGetContext = proto.getContext;
 const originalRaf = window.requestAnimationFrame;
 const originalCancelRaf = window.cancelAnimationFrame;
-// Animation frames run only when a test calls frame() (the display refreshing).
 let frames = new Map<number, FrameRequestCallback>();
 let nextFrame = 1;
-/** The display refreshes: pending GPU orbs draw (has-gl, and the back-off starts over). */
 const frame = () => {
   const due = [...frames.values()];
   frames = new Map();
@@ -37,7 +31,6 @@ beforeEach(() => {
   proto.getContext = () => fake;
   window.requestAnimationFrame = (cb) => { frames.set(nextFrame, cb); return nextFrame++; };
   window.cancelAnimationFrame = (id) => { frames.delete(id); };
-  // happy-dom has no layout: a canvas gets the size the real orb slot has.
   Object.defineProperty(window.HTMLCanvasElement.prototype, "clientWidth", { configurable: true, get: () => 28 });
   Object.defineProperty(window.HTMLCanvasElement.prototype, "clientHeight", { configurable: true, get: () => 28 });
 });
@@ -60,8 +53,7 @@ const mount = () => {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const h = mountPresence(host, ORB);
-  live.push(h); // destroyed in afterEach even when an expect fails first (real timers)
-  // The GPU canvas is in place; has-gl (CSS orb steps aside) follows its first frame.
+  live.push(h);
   const gpu = () => host.querySelector(".presence-orb canvas.presence-orb-gl");
   return { host, h, gpu };
 };
@@ -69,7 +61,7 @@ const mount = () => {
 test("with WebGL the orb is drawn on the GPU over the CSS orb", () => {
   const t = mount();
   expect(t.gpu()).not.toBeNull();
-  expect(t.host.querySelector(".presence-orb-core")).not.toBeNull(); // fallback kept underneath
+  expect(t.host.querySelector(".presence-orb-core")).not.toBeNull();
   t.h.destroy();
 });
 
@@ -91,7 +83,7 @@ test("after the GPU drops the context the CSS orb shows, then the GPU orb return
     t.gpu()!.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
     expect(t.gpu()).toBeNull();
     t.h.update({ state: "listening", label: "", elapsedMs: 0 });
-    expect(t.gpu()).toBeNull(); // too soon
+    expect(t.gpu()).toBeNull();
     now += 1_100;
     t.h.update({ state: "thinking", label: "", elapsedMs: 0 });
     expect(t.gpu()).not.toBeNull();
@@ -109,19 +101,19 @@ test("failed GPU retries back off (1 s, 2 s, 4 s ...); a success starts over", (
     const lose = () => t.gpu()!.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
     const poke = () => t.h.update({ state: "listening", label: "", elapsedMs: 0 });
     let attempts = 0;
-    lose(); // wait 1 s
+    lose();
     proto.getContext = () => { attempts++; return null; };
-    now += 1_100; poke(); // attempt 1 fails: wait 2 s
-    now += 1_100; poke(); // too soon
-    now += 1_000; poke(); // attempt 2 fails: wait 4 s
-    now += 3_000; poke(); // too soon
+    now += 1_100; poke();
+    now += 1_100; poke();
+    now += 1_000; poke();
+    now += 3_000; poke();
     expect(attempts).toBe(2);
-    proto.getContext = () => fake; // the GPU is back
-    now += 1_100; poke(); // attempt 3 succeeds
+    proto.getContext = () => fake;
+    now += 1_100; poke();
     expect(t.gpu()).not.toBeNull();
-    frame(); // and draws
-    now += 10_000; // and runs a while
-    lose(); // a fresh loss after a success waits only 1 s again
+    frame();
+    now += 10_000;
+    lose();
     now += 1_100; poke();
     expect(t.gpu()).not.toBeNull();
     t.h.destroy();
@@ -136,8 +128,8 @@ test("a settings echo of the same orb keeps the back-off (no fresh context per e
   try {
     const t = mount();
     t.gpu()!.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
-    t.h.setPref(ORB); // echo right after the loss
-    expect(t.gpu()).toBeNull(); // still waiting out the back-off
+    t.h.setPref(ORB);
+    expect(t.gpu()).toBeNull();
     now += 1_100;
     t.h.update({ state: "listening", label: "", elapsedMs: 0 });
     expect(t.gpu()).not.toBeNull();
@@ -162,12 +154,11 @@ test("after a loss, retries that cannot get the GPU are bounded (no remount ever
     const t = mount();
     t.gpu()!.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
     let attempts = 0;
-    proto.getContext = () => { attempts++; return null; }; // the GPU is gone for now
+    proto.getContext = () => { attempts++; return null; };
     for (let i = 0; i < 600; i++) {
-      now += 16; // ~10 s of voice frames at 60 Hz
+      now += 16;
       t.h.setLevel(0.5);
     }
-    // The back-off (1 s, 2 s, 4 s ...) allows 2 tries in these 10 s, not 600.
     expect(attempts).toBeGreaterThan(0);
     expect(attempts).toBeLessThanOrEqual(3);
     t.h.destroy();
@@ -216,16 +207,16 @@ test("a WebView that can't build the GPU orb at all gives up after GL_MAX_FAILS 
   let now = 200_000;
   const clock = spyOn(Date, "now").mockImplementation(() => now);
   let attempts = 0;
-  proto.getContext = () => { attempts++; return null; }; // no WebGL context, ever
+  proto.getContext = () => { attempts++; return null; };
   try {
     const t = mount();
     for (let i = 0; i < 20; i++) {
-      now += 61_000; // past the longest back-off every time
+      now += 61_000;
       t.h.update({ state: "listening", label: "", elapsedMs: 0 });
       t.h.setLevel(0.5);
     }
-    expect(attempts).toBe(8); // not one a minute for as long as Engine runs
-    t.h.wake(); // the user shows the window: one more try, not a fresh run of 8
+    expect(attempts).toBe(8);
+    t.h.wake();
     t.h.wake();
     expect(attempts).toBe(9);
     expect(t.gpu()).toBeNull();
@@ -242,7 +233,7 @@ test("after the GPU orb has worked, failed rebuilds stop after a bounded number 
   try {
     const t = mount();
     frame();
-    now += 10_000; // it ran a while
+    now += 10_000;
     t.gpu()!.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
     let attempts = 0;
     proto.getContext = () => { attempts++; return null; };
@@ -284,8 +275,6 @@ test("an orb lost before its first frame backs off and counts toward the limit: 
       now += 1_100;
       t.h.update({ state: "listening", label: "", elapsedMs: 0 });
     }
-    // Each never-drawn orb doubles the wait and counts as a failure, so ~44 s of losses
-    // cost a handful of contexts, not one a second.
     expect(builds).toBeLessThanOrEqual(5);
     t.h.destroy();
   } finally {
@@ -303,7 +292,7 @@ test("Reduce motion turned on off screen: one rebuild to the CSS orb, not one pe
     const orb = t.host.querySelector(".presence-orb");
     expect(t.gpu()).toBeNull();
     t.h.update({ state: "thinking", label: "Still working", elapsedMs: 1000 });
-    expect(t.host.querySelector(".presence-orb")).toBe(orb); // its breathing doesn't restart
+    expect(t.host.querySelector(".presence-orb")).toBe(orb);
     t.h.destroy();
   } finally {
     mm.mockRestore();
@@ -322,7 +311,7 @@ test("after giving up on the GPU, picking another look and Orb again tries once 
       t.h.update({ state: "idle", label: "", elapsedMs: 0 });
     }
     expect(attempts).toBe(8);
-    proto.getContext = () => fake; // the GPU is back
+    proto.getContext = () => fake;
     t.h.setPref({ mode: "voice-only", character: "bit" });
     t.h.setPref(ORB);
     expect(t.gpu()).not.toBeNull();
@@ -354,15 +343,15 @@ test("a presence hidden by CSS (palette behind the voice pill) does not retry th
 
 test("an update to a presence whose strip was hidden asks for a frame at once (no stale colours)", () => {
   const t = mount();
-  frame(); // drawn
+  frame();
   const canvas = t.gpu()!;
-  Object.defineProperty(canvas, "clientWidth", { configurable: true, get: () => 0 }); // strip hidden
-  t.h.wake(); // skip the calm wait (a real timer here)
-  frame(); // the orb sees it hidden and falls back to its slow poll
+  Object.defineProperty(canvas, "clientWidth", { configurable: true, get: () => 0 });
+  t.h.wake();
+  frame();
   expect(frames.size).toBe(0);
-  Object.defineProperty(canvas, "clientWidth", { configurable: true, get: () => 28 }); // shown
+  Object.defineProperty(canvas, "clientWidth", { configurable: true, get: () => 28 });
   t.h.update({ state: "thinking", label: "", elapsedMs: 0 });
-  expect(frames.size).toBe(1); // the next display refresh draws thinking
+  expect(frames.size).toBe(1);
   t.h.destroy();
 });
 
@@ -372,9 +361,9 @@ test("a retry asked for too soon comes back by itself when due (an idle palette 
   try {
     const t = mount();
     t.gpu()!.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
-    t.h.wake(); // the user opens the palette 0 s after the loss: too soon, a timer is set
+    t.h.wake();
     expect(t.gpu()).toBeNull();
-    now += 1_100; // no more updates, levels or wakes from here on
+    now += 1_100;
     const deadline = performance.now() + 3_000;
     while (t.gpu() === null && performance.now() < deadline) await new Promise((r) => setTimeout(r, 20));
     expect(t.gpu()).not.toBeNull();
@@ -391,12 +380,12 @@ test("an orb that keeps losing its context right after its first frame gives up,
     let builds = 0;
     proto.getContext = () => { builds++; return fake; };
     for (let i = 0; i < 60; i++) {
-      frame(); // draws once...
-      t.gpu()?.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event); // ...then is lost
+      frame();
+      t.gpu()?.dispatchEvent(new window.Event("webglcontextlost", { cancelable: true }) as unknown as Event);
       now += 1_100;
       t.h.update({ state: "listening", label: "", elapsedMs: 0 });
     }
-    expect(builds).toBeLessThanOrEqual(6); // the wait doubles and the give-up applies
+    expect(builds).toBeLessThanOrEqual(6);
   } finally {
     clock.mockRestore();
   }

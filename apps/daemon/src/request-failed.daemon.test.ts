@@ -1,8 +1,3 @@
-/**
- * A route that throws inside the real daemon (startDaemon on an ephemeral port): the caller gets
- * a fixed 500 and the error goes to the log through console (`requestFailed` in index.ts), never
- * Bun's own error page.
- */
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,7 +6,6 @@ import { join } from "node:path";
 let dataDir: string;
 let server: ReturnType<typeof import("./index.js").startDaemon>;
 let failKeyStatus = false;
-/** This install's token, chosen here and put in place before the daemon starts. */
 const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
 
 beforeAll(async () => {

@@ -1,24 +1,3 @@
-/**
- * backfill-embeddings — ONE-TIME, EXPLICIT, LOGGED, idempotent-per-model_id,
- * tombstone-honoring backfill (hybrid-retrieval spec §3.3 D3c) — the migrate-distiller-v2
- * posture. NOT auto-on-startup.
- *
- * Builds message_fts for every existing message (idempotent — Task 4's
- * store.backfillMessageFts()), then, IFF an EmbeddingProvider is available, drains every
- * currently-pending fact/message vector to completion via EmbeddingDrain — reusing the
- * SAME restart-safe "pending is a query" primitive the daemon's write-time drain uses
- * (backfill = "drain everything once, synchronously"). A null/unavailable provider still
- * builds fts (lexical-only degrade honesty) but embeds nothing — reported, not a failure
- * (`providerAvailable`).
- *
- * Invocation (real live store; downloads the model on first run if not cached):
- *   bun run --cwd apps/daemon backfill-embeddings
- * Throwaway run (executed DoD, fixture provider — no network/model download):
- *   EMBEDDING_PROVIDER=fixture bun run apps/daemon/scripts/backfill-embeddings.ts --data-dir <tmp>
- *
- * STRIKE-5: this script existing + typechecking is NOT evidence. The EXECUTED run against a
- * real (throwaway) sqlite — stdout pasted into the PR — is the DoD evidence (q#011 rider).
- */
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { buildEmbeddingProvider, EmbeddingDrain, type EmbeddingProvider, MemoryStore } from "../domains/memory/index.js";
@@ -32,8 +11,6 @@ export interface BackfillReport {
   providerAvailable: boolean;
 }
 
-// Dogfood single-user scale — a full-scan bound for the "how much is left pending"
-// report, not real pagination (the drain itself already pages internally via batchSize).
 const PENDING_REPORT_LIMIT = 1_000_000;
 
 export async function runBackfill(
@@ -63,9 +40,6 @@ export async function runBackfill(
     log("no embedding provider available — lexical-only degrade (fts built above; 0 vectors embedded)");
   }
 
-  // With no provider, there is no real model_id to scan against — an empty string never
-  // matches a stamped row, so every fact/message correctly reports as still-pending
-  // (honest: nothing has EVER been embedded under any model in that case).
   const modelId = provider?.modelId ?? "";
   const factsPendingAfter = store.pendingFactEmbeddings(modelId, PENDING_REPORT_LIMIT).length;
   const messagesPendingAfter = store.pendingMessageEmbeddings(modelId, PENDING_REPORT_LIMIT).length;

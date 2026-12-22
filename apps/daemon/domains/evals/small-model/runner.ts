@@ -20,10 +20,7 @@ export async function runCase(c: EvalCase, client: ModelClient, now: () => numbe
   try {
     const st = (store = new MemoryStore({ dataDir: dir }));
     const scanner = new RuleBasedScanner();
-    // As in production (index.ts): a fact ranker ⇒ memory_search is declared and the prompt
-    // with search is used. Lexical only here (no embedding download).
     const port = new MemoryActionPort(st, new WriteGate(st, scanner), scanner, new HybridRanker(st, null));
-    // Remembered facts come from an EARLIER thread, as in production.
     const originThread = st.createThread();
     const threadId = st.createThread();
     const ordinalMap = new Map<number, string>();
@@ -87,7 +84,6 @@ export async function runEval(
   for (const m of models) {
     for (const c of cases) {
       for (let attempt = 1; attempt <= repeats; attempt++) {
-        // One broken run must not lose the whole multi-model run.
         const outcome = await runCase(c, m.client).catch(
           (err: unknown): Outcome => ({ ok: false, error: err instanceof Error ? err.message : String(err), finalText: "", toolCalls: [], factsAfter: [], ms: 0 }),
         );
@@ -108,7 +104,6 @@ function median(xs: number[]): number {
   return Number.isInteger(mid) ? Math.round((s[mid - 1]! + s[mid]!) / 2) : s[Math.floor(mid)]!;
 }
 
-/** One line per model × case: passes/attempts and median latency; then a total per model. */
 export function formatReport(runs: CaseRun[]): string {
   const lines: string[] = [];
   const models = [...new Set(runs.map((r) => r.model))];

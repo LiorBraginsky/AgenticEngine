@@ -1,9 +1,3 @@
-/**
- * Runs every architecture rule on the real tree and compares the result with baseline.json, which
- * can only shrink: a new violation fails with its fix instruction, and a baseline entry that no
- * longer violates fails as stale. Reading the repo lives here (a test file) so the checker itself
- * reaches the file system and git from no source file.
- */
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
@@ -54,7 +48,6 @@ const BASELINE_PATH = posix.join(import.meta.dir, "baseline.json");
 
 const SYMLINK_MODE = "120000";
 
-/** Tracked paths that exist in the working tree, and tracked symlinks (git mode 120000). */
 function trackedFiles(): { tracked: string[]; symlinks: string[] } {
   const proc = Bun.spawnSync(["git", "ls-files", "-s", "-z"], { cwd: root, stdout: "pipe", stderr: "pipe" });
   if (proc.exitCode !== 0) throw new Error(`git ls-files failed: ${proc.stderr.toString()}`);
@@ -132,7 +125,6 @@ function assertClean(result: RuleResult): void {
   if (found.length > 0) throw new Error(`${found.length} architecture problem(s):\n${found.join("\n")}`);
 }
 
-/** Each list rule: its baselined violations, and the hard ones no baseline entry can excuse. */
 const listRules: [Exclude<RuleId, "R7" | "R16">, () => Violation[], () => Violation[]][] = [
   ["R1", () => r1Door(graph, layout), () => []],
   ["R2", () => r2Cycle(graph, layout), () => []],

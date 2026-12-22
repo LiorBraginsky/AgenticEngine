@@ -1,8 +1,3 @@
-/**
- * The orb window: the palette's orb, hanging over its top corner and sticking out past the
- * palette's frame (which a view inside the palette window cannot do). It only draws: the palette
- * window places it, shows and hides it (palette/corner-orb.ts) and tells it what to show.
- */
 import { listen } from "@tauri-apps/api/event";
 import { applyTheme } from "./ui/ds.js";
 import { EV_ORB_STATE, parseOrbState } from "./palette/corner-orb.js";
@@ -19,7 +14,7 @@ void listen<unknown>(EV_ORB_STATE, (event) => {
   const state = parseOrbState(event.payload);
   if (state === undefined) return;
   presence.update({ state, label: "", elapsedMs: 0 });
-  presence.wake(); // told its state on every show: draw now, not after the hidden-poll wait
+  presence.wake();
 });
 void listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
   const v = parsePresenceLevel(event.payload);

@@ -8,32 +8,17 @@ import type { TurnTrace } from "@agentic/kernel";
 import { trackPending } from "./lifecycle.js";
 
 const sessions = new Map<string, ProviderSessionState>();
-/** The provider each multi-step session started on, so a Settings switch mid-session (e.g. a
- *  pending picker) still finishes on it. Same lifetime as `sessions`. */
 const sessionProviders = new Map<string, AgentProvider>();
 export type SocketData = {
   sessionIds: Set<string>;
   activeThreadId?: string;
   dismissedThreadIds?: Set<string>;
-  // CM-03: every durable thread this connection touched (one per session_start).
-  // close(ws) dismisses each not-yet-dismissed one. A single value (activeThreadId)
-  // is insufficient — a same-socket thread switch must dismiss BOTH on close (spec §3.2).
   touchedThreadIds?: Set<string>;
-  /** Set as the first statement in close(ws). A turn still running when the socket closes leaves
-   *  its thread to the dismiss of close(ws) instead of the idle consolidator. */
   closed?: boolean;
-  /** voice-in-app-v1: set at upgrade for `/voice` sockets; their frames go to the VoiceHub only. */
   voice?: true;
-  /** claude-code-voice-bridge: set at upgrade for `/bridge` sockets (the engine-voice channel). */
   bridge?: true;
 };
 
-/**
- * Ends a turn that failed outside the provider's typed errors with session_end {reason:"error"},
- * so the overlay is not left waiting with no frame. `sessionId`: the session already acked to the
- * overlay; without one, a fresh ack carries the client's id first. Logs the error's name and
- * message only, never turn content.
- */
 function endTurnWithError(ws: { send(data: string): number }, where: string, err: unknown, clientSessionId: string | undefined, sessionId: string | undefined): void {
   console.error(`[daemon] ${where} failed:`, err instanceof Error ? `${err.name}: ${err.message}` : "non-Error thrown");
   const session_id = sessionId ?? crypto.randomUUID();
@@ -42,7 +27,6 @@ function endTurnWithError(ws: { send(data: string): number }, where: string, err
 }
 
 function send(ws: { send(data: string): number }, out: Envelope): void {
-  // Outbound is validated against the frozen contract too (defence in depth).
   const check = parseEnvelope(out);
   if (check.kind !== "ok") {
     console.error("[daemon] refusing to send invalid outbound message", check);
@@ -53,14 +37,12 @@ function send(ws: { send(data: string): number }, out: Envelope): void {
 
 const REDUCER_INPUT_TYPES = new Set(["session_start", "tool_result", "tool_cancel"]);
 
-/** A socket as the handlers below use it (Bun's ServerWebSocket satisfies it). */
 interface DaemonSocket {
   readonly data: SocketData;
   send(data: string): number;
   close(code?: number, reason?: string): void;
 }
 
-/** What the socket handlers read from the running daemon (startDaemon builds it). */
 export interface SocketDeps {
   voiceHub: VoiceHub;
   external: ExternalAgents | undefined;
@@ -80,39 +62,33 @@ export function createSocketHandlers(deps: SocketDeps) {
   const { voiceHub, external, lifecycle, idleConsolidator, hook, pendingDismisses, toolDetector, replyTap, trace, providerModel } = deps;
   return {
     open(ws: DaemonSocket) {
-      if (ws.data.voice) voiceHub.opened(ws); // voice-in-app-v1
-      if (ws.data.bridge) external?.bridge.open(ws); // claude-code-voice-bridge
+      if (ws.data.voice) voiceHub.opened(ws);
+      if (ws.data.bridge) external?.bridge.open(ws);
     },
     async message(ws: DaemonSocket, raw: string | Buffer) {
-      if (ws.data.voice) return voiceHub.message(ws, raw); // voice-in-app-v1
-      if (ws.data.bridge) return external?.bridge.message(ws, raw); // claude-code-voice-bridge
+      if (ws.data.voice) return voiceHub.message(ws, raw);
+      if (ws.data.bridge) return external?.bridge.message(ws, raw);
       let json: unknown;
       try {
         json = JSON.parse(typeof raw === "string" ? raw : raw.toString());
       } catch {
         console.error("[daemon] non-JSON frame ignored");
-        return; // never throw / crash
+        return;
       }
       const parsed = parseEnvelope(json);
       if (parsed.kind !== "ok") {
         console.error("[daemon] inbound not in frozen contract:", parsed.kind);
-        return; // graceful: unknown type / invalid body ignored, no crash
+        return;
       }
       const msg = parsed.message;
-      if (!REDUCER_INPUT_TYPES.has(msg.type)) return; // session_ack/tool_call/session_end inbound = no-op
+      if (!REDUCER_INPUT_TYPES.has(msg.type)) return;
 
       const inbound = msg as ProviderInput;
-      // The provider this turn runs on, even if Settings swap it while the turn awaits; a
-      // continuing session stays on the provider it started on.
       const turnProvider =
         (inbound.type === "session_start" ? undefined : sessionProviders.get(inbound.session_id)) ?? deps.activeProvider();
       const turnMemoryActions = deps.memoryActionsActive();
-      // Still unknown (Ollama was not running yet)? Ask again; the answer serves the next turn.
       if (inbound.type === "session_start") toolDetector?.kick();
 
-      // Resolve the durable thread for THIS turn BEFORE the provider runs.
-      // session_start → from inbound.thread_id (or mint). Later turns →
-      // via the session_id→thread_id binding recorded after the provider minted it.
       let turnThreadId: string | undefined;
       let priorState: ProviderSessionState | undefined;
       let hydratedCount = 0;
@@ -121,22 +97,14 @@ export function createSocketHandlers(deps: SocketDeps) {
         try {
           begin = await lifecycle.beginTurn(inbound);
         } catch (err) {
-          // The store could not resolve the conversation: end the turn with an error now.
           endTurnWithError(ws, "turn start", err, inbound.client_session_id, undefined);
           return;
         }
         turnThreadId = begin.threadId;
         ws.data.activeThreadId = turnThreadId;
-        idleConsolidator.cancel(turnThreadId); // talking again: distill once it is quiet
-        // CM-03: remember this thread so close(ws) can dismiss every active thread
-        // on the connection (not just the last one).
+        idleConsolidator.cancel(turnThreadId);
         if (turnThreadId) (ws.data.touchedThreadIds ??= new Set<string>()).add(turnThreadId);
 
-        // 2c-02 (ADR-0016 decision 3): index the first-N `[remembered]` messages
-        // and build the ordinal→factId map ONLY when the active provider consumes
-        // the memory-action-tool capability (memoryActionsActive). Gated on
-        // begin.injectedFactIds — the EXACT post-filter `live` slice retrieve()
-        // injected this turn (never raw DB rows, never LLM-echoed ids — D3a/D3b).
         let priorMessages = begin.priorMessages;
         let memoryActionSlice: MemoryTurnSlice | undefined;
         if (turnMemoryActions && begin.injectedFactIds.length > 0) {
@@ -146,23 +114,10 @@ export function createSocketHandlers(deps: SocketDeps) {
           );
           memoryActionSlice = { threadId: turnThreadId, ordinalMap: buildOrdinalMap(begin.injectedFactIds) };
         } else if (turnMemoryActions) {
-          // remember-with-no-target still needs a threadId for provenance.
           memoryActionSlice = { threadId: turnThreadId, ordinalMap: new Map() };
         }
 
         hydratedCount = priorMessages.length;
-        // Hydrate the thread tail into the messages[] seam (provider.ts:5).
-        // phase:"done"/session_id:"" are don't-cares on start — every provider
-        // reads only `.messages`; the mock adapter maps a session_start to a
-        // fresh reducer call regardless of this phase.
-        // review FIX 2: attach the slice whenever it exists, even with EMPTY
-        // priorMessages (a brand-new thread's first "remember X" — no injected
-        // facts, no tail). Before this fix, `priorMessages.length === 0` dropped
-        // the whole `priorState` (and with it `memoryActionSlice`, carrying the
-        // REAL threadId) → the provider's `turnCtx.threadId` fell to the ""
-        // defensive floor → provenance `"thread:"` + an invisible audit row
-        // (ADR-0016 dec-4(e) audit-visibility guardrail + spec §3.9). Passing an
-        // empty-`messages` state with the slice is behavior-neutral otherwise.
         priorState = (priorMessages.length || memoryActionSlice)
           ? {
               phase: "done",
@@ -177,10 +132,6 @@ export function createSocketHandlers(deps: SocketDeps) {
         turnThreadId = lifecycle.threadForSession(inbound.session_id);
       }
 
-      // D-v2-08 inject log (env-gated): the ACTUAL prior context this turn hands
-      // the agent — distinguishes "fact retrieved" from "fact present THIS turn".
-      // A known-thread turn (turn 2+) shows the conversation tail with NO
-      // [remembered] entries → the structural reason a follow-up recall misses.
       memDebug("inject", {
         threadId: turnThreadId,
         turnType: inbound.type,
@@ -191,11 +142,8 @@ export function createSocketHandlers(deps: SocketDeps) {
         })),
       });
 
-      // The provider acks a session_start before its model call (overlay turn timer).
-      // voice: the reply text streams to the voice session (speak the first sentence early).
       const tapId = inbound.type === "session_start" ? inbound.client_session_id : undefined;
       const turnStarted = Date.now();
-      // The session the provider acked early, if it did: a provider that throws later ends that one.
       let ackedSid: string | undefined;
       let result: Awaited<ReturnType<AgentProvider["advance"]>>;
       try {
@@ -209,13 +157,10 @@ export function createSocketHandlers(deps: SocketDeps) {
           ...(tapId ? { clientSessionId: tapId, ...(voiceHub.enabled ? { turnKept: () => voiceHub.turnKept(tapId) } : {}) } : {}),
         });
       } catch (err) {
-        // A provider reports failures as a typed result; one that throws ends the turn the same way.
         endTurnWithError(ws, "provider", err, inbound.type === "session_start" ? inbound.client_session_id : undefined, ackedSid ?? (inbound.type === "session_start" ? undefined : inbound.session_id));
         return;
       }
 
-      // One entry per user turn (its first answer); a later step of the same turn (tool_result,
-      // tool_cancel) is recorded only when it fails, so a failure is never hidden behind it.
       if (inbound.type === "session_start" || !result.ok) trace.record({
         kind: "answered",
         agent: turnProvider.id,
@@ -228,35 +173,21 @@ export function createSocketHandlers(deps: SocketDeps) {
       if (!result.ok) {
         console.error("[daemon] provider typed error:", result.error);
       } else if (result.finalText) {
-        // Length only: the reply can carry memory contents, and the packaged app keeps this
-        // output in <dataDir>/logs/daemon.log (guardrail: no prompts/memory at info level).
         console.log(`[daemon] agent final text (${result.finalText.length} chars)`);
       }
 
-      // The overlay may already hold an early ack, so the turn's envelopes (session_end)
-      // must go out even if the bookkeeping below throws; otherwise it waits for its turn
-      // timer. The failure is logged (message only, never turn content).
       try {
         const sid = result.nextState.session_id;
         if (sid) {
-          // bindSession is called on every advance that returns a sid, but
-          // hydratedCount is only meaningful on the session_start advance (the
-          // first message of a session). For non-session_start messages, the
-          // binding already exists (set during the session_start advance) and
-          // we must NOT overwrite the stored hydratedCount with 0.
           if (turnThreadId && inbound.type === "session_start") {
-            // A user's turn is spoken when a voice turn is linked to its brain session (turn_link,
-            // known by now: the brain waited for it before acting), else typed.
             const input = inbound.trigger !== "user" ? undefined : tapId !== undefined && voiceHub.spoken(tapId) ? "voice" : "text";
             lifecycle.bindSession(sid, turnThreadId, hydratedCount, input);
           }
           if (result.nextState.phase === "done") {
-            // ── §7.1 behavioral change: flush the turn to the durable thread,
-            //    THEN drop RAM (was a bare sessions.delete(sid) at index.ts:70).
             const threadId = lifecycle.threadForSession(sid) ?? turnThreadId;
             if (threadId) {
               lifecycle.endTurn(threadId, sid, result.nextState.messages);
-              if (!ws.data.closed) idleConsolidator.touch(threadId); // a closed socket's dismiss distills it
+              if (!ws.data.closed) idleConsolidator.touch(threadId);
             }
             sessions.delete(sid);
             sessionProviders.delete(sid);
@@ -272,12 +203,9 @@ export function createSocketHandlers(deps: SocketDeps) {
       for (const out of result.outbound) send(ws, out);
     },
     async close(ws: DaemonSocket) {
-      // First statement, always: a message handler still suspended in a turn sees it when it resumes.
       ws.data.closed = true;
-      if (ws.data.voice) return voiceHub.close(ws); // voice-in-app-v1
-      if (ws.data.bridge) return external?.bridge.close(ws); // claude-code-voice-bridge
-      // ── S1 partial-turn flush (UNCHANGED): persist any in-flight turn's delta
-      //    before dropping RAM, so the distiller (below) sees the final turn.
+      if (ws.data.voice) return voiceHub.close(ws);
+      if (ws.data.bridge) return external?.bridge.close(ws);
       for (const sid of ws.data.sessionIds) {
         const session = sessions.get(sid);
         const threadId = lifecycle.threadForSession(sid);
@@ -304,9 +232,8 @@ export function createSocketHandlers(deps: SocketDeps) {
         (id) => !ws.data.dismissedThreadIds?.has(id),
       );
       if (toDismiss.length > 0) {
-        for (const id of toDismiss) idleConsolidator.cancel(id); // the dismiss below distills it
+        for (const id of toDismiss) idleConsolidator.cancel(id);
         try {
-          // Tracked so a shutdown (SIGTERM on app quit) waits for this distill (server.stop below).
           await trackPending(pendingDismisses, hook.dismiss(toDismiss));
         } catch (err) {
           console.error("[daemon] batch dismiss error on close (non-fatal, threads:", toDismiss, "):", err);

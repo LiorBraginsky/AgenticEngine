@@ -1,16 +1,9 @@
-/**
- * Import graph of the repo's tracked source files, built with the TypeScript compiler API. Pure:
- * the caller reads the files (the architecture test does), this module only parses text. Relative
- * imports and workspace package imports are resolved to repo-relative file paths.
- */
 import { posix } from "node:path";
 import ts from "typescript";
 import type { Layout } from "./layout.js";
 
-/** Source file extensions the graph scans and import resolution tries. TypeScript first. */
 export const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".jsx"] as const;
 
-/** An import written with a JS extension may name the TypeScript file it is compiled from. */
 const COMPILED_FROM: Readonly<Record<string, readonly string[]>> = {
   ".js": [".ts", ".tsx"],
   ".jsx": [".tsx"],
@@ -21,7 +14,6 @@ const COMPILED_FROM: Readonly<Record<string, readonly string[]>> = {
 export const PLATFORM_KINDS = ["fs", "os", "child_process", "sqlite", "process", "bun", "network", "worker"] as const;
 export type PlatformKind = (typeof PLATFORM_KINDS)[number];
 
-/** Modules whose import, in any form, is platform access. The node: prefix is optional. */
 const PLATFORM_MODULES: ReadonlyMap<string, PlatformKind> = new Map([
   ["fs", "fs"],
   ["fs/promises", "fs"],
@@ -53,16 +45,13 @@ const NODE_MODULES_WITH_PREFIX = new Set([
   "worker_threads",
 ]);
 
-/** Global identifiers whose every reference is platform access (Bun.serve, Bun.listen, Bun.connect, Bun.udpSocket are "bun"). */
 const PLATFORM_GLOBALS: ReadonlyMap<string, PlatformKind> = new Map([
   ["process", "process"],
   ["Bun", "bun"],
   ["Worker", "worker"],
 ]);
-/** Identifiers naming the global object, through which the globals above can also be read. */
 const GLOBAL_OBJECTS = new Set(["globalThis", "global"]);
 
-/** Ways to load a module the import graph cannot see (R8). */
 export const COMPUTED_FORMS = [
   "import()",
   "require()",
@@ -82,7 +71,6 @@ export function platformKindOf(specifier: string): PlatformKind | null {
 
 export interface ImportEdge {
   specifier: string;
-  /** Repo-relative path of the imported tracked source file, or null (external or unresolved). */
   target: string | null;
 }
 
@@ -92,18 +80,11 @@ export interface FileNode {
   lines: number;
   imports: ImportEdge[];
   platform: PlatformKind[];
-  /** R8: computed or loader-level module loads, in any file. */
   computed: ComputedForm[];
-  /** R14: vendor names written in code (identifiers, strings, JSX text; never comments), lower case, sorted. */
   vendors: VendorName[];
-  /** R15: object shapes the file declares, by sorted property names. */
   shapes: Shape[];
 }
 
-/**
- * Names of model, voice and agent vendors and their model families. R14 keeps them in adapters;
- * matched case-insensitively anywhere inside a token, so `OpenAiClient` and "claude-3" both count.
- */
 export const VENDOR_NAMES = [
   "anthropic",
   "claude",
@@ -123,16 +104,12 @@ export const VENDOR_NAMES = [
 ] as const;
 export type VendorName = (typeof VENDOR_NAMES)[number];
 
-/** A declared object shape: a `z.object({...})` schema or a hand-written interface / object type. */
 export interface Shape {
   kind: "schema" | "type";
-  /** Sorted property names joined by ",". */
   keys: string;
-  /** The declared name, or the schema's variable name, when there is one. */
   name: string | null;
 }
 
-/** Shapes with fewer properties are too common to call one a mirror of another. */
 export const MIN_SHAPE_KEYS = 3;
 
 export interface Doc {
@@ -150,13 +127,10 @@ export interface Graph {
   files: Map<string, FileNode>;
   docs: Doc[];
   coverage: Coverage;
-  /** Every tracked path (R10 reads the folders from it). */
   tracked: string[];
-  /** Tracked symlinks (R10). */
   symlinks: string[];
 }
 
-/** What the graph holds besides the import graph; each part defaults to empty. */
 export interface GraphExtras {
   docs?: readonly Doc[];
   coverage?: Coverage;
@@ -169,7 +143,6 @@ export interface SourceText {
   text: string;
 }
 
-/** A workspace package: its name and the repo-relative path of its folder and entry file. */
 export interface WorkspacePackage {
   name: string;
   dir: string;
@@ -182,20 +155,14 @@ export function countLines(text: string): number {
   return text.endsWith("\n") ? parts - 1 : parts;
 }
 
-/** A test file: `*.test.*` with a source extension. */
 export function isTestPath(path: string): boolean {
   return SOURCE_EXTENSIONS.some((ext) => path.endsWith(`.test${ext}`));
 }
 
-/** A document R6 governs: .md, .mdx or .markdown, in any letter case. */
 export function isDocPath(path: string): boolean {
   return /\.(md|mdx|markdown)$/i.test(path);
 }
 
-/**
- * Build output sits where a build writes it: in the repo root, in a source root, or in a package
- * folder directly under a source root. A folder of the same name deeper in the tree is source.
- */
 export function isGenerated(path: string, layout: Pick<Layout, "generatedDirs" | "sourceRoots">): boolean {
   const homes = ["", ...layout.sourceRoots.map((root) => `${root}/`)];
   return layout.generatedDirs.some((dir) =>
@@ -210,7 +177,6 @@ export function isGenerated(path: string, layout: Pick<Layout, "generatedDirs" |
   );
 }
 
-/** A tracked source file the graph scans: under a source root (or directly in the repo root when the layout says so), a source extension, not build output. */
 export function isScannedSource(path: string, layout: Layout): boolean {
   const inRoot = layout.scanRootFiles && !path.includes("/");
   if (!inRoot && !layout.sourceRoots.some((root) => path.startsWith(`${root}/`))) return false;
@@ -258,14 +224,12 @@ function scriptKind(path: string): ts.ScriptKind {
   return ts.ScriptKind.TS;
 }
 
-/** The static name a member access reads: `a.name` or `a["name"]`, else null. */
 function memberName(node: ts.Node): string | null {
   if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.name)) return node.name.text;
   if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) return node.argumentExpression.text;
   return null;
 }
 
-/** For `const { key } = source` or `const { key: x } = source`: the source and the key read. */
 function destructured(node: ts.BindingElement): { source: ts.Expression; key: string } | null {
   const declaration = node.parent.parent;
   if (!ts.isObjectBindingPattern(node.parent) || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return null;
@@ -274,7 +238,6 @@ function destructured(node: ts.BindingElement): { source: ts.Expression; key: st
   return { source: declaration.initializer, key: key.text };
 }
 
-/** The identifier reads a binding; false where it only names a property or declares something. */
 function isReference(id: ts.Identifier): boolean {
   const parent = id.parent;
   if (ts.isShorthandPropertyAssignment(parent)) return true;
@@ -284,10 +247,6 @@ function isReference(id: ts.Identifier): boolean {
   return slots.name !== id && slots.propertyName !== id && slots.label !== id;
 }
 
-/**
- * The expression inside any parentheses, `as`, `satisfies`, `<T>` assertions and `!`. What the
- * compiler's internal ts.skipOuterExpressions does, written with public API (it is not in the typings).
- */
 function unwrap(node: ts.Expression): ts.Expression {
   let inner = node;
   while (
@@ -319,7 +278,6 @@ interface Scan {
   shapes: Shape[];
 }
 
-/** The text a token carries into the program: identifiers, string and template pieces, JSX text. */
 function tokenText(node: ts.Node): string | null {
   if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) return node.text;
   if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node) || ts.isJsxText(node)) return node.text;
@@ -328,7 +286,6 @@ function tokenText(node: ts.Node): string | null {
 
 const occurrences = (text: string, word: string): number => text.split(word).length - 1;
 
-/** Vendor names in a lower-case token; a name seen only inside a longer one ("llama" in "ollama") does not count. */
 export function vendorsIn(text: string): VendorName[] {
   return VENDOR_NAMES.filter((v) => {
     const inside = VENDOR_NAMES.filter((w) => w !== v && w.includes(v)).reduce((n, w) => n + occurrences(text, w), 0);
@@ -336,7 +293,6 @@ export function vendorsIn(text: string): VendorName[] {
   });
 }
 
-/** The static property name of an object literal member or a type member, else null. */
 function propertyName(name: ts.PropertyName | undefined): string | null {
   if (name === undefined) return null;
   if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name) || ts.isPrivateIdentifier(name)) return name.text;
@@ -344,12 +300,11 @@ function propertyName(name: ts.PropertyName | undefined): string | null {
 }
 
 function shapeOf(kind: Shape["kind"], names: (string | null)[], name: string | null): Shape | null {
-  if (names.some((n) => n === null)) return null; // a spread or computed key: the shape is not fully known
+  if (names.some((n) => n === null)) return null;
   const keys = [...new Set(names as string[])].sort();
   return keys.length < MIN_SHAPE_KEYS ? null : { kind, keys: keys.join(","), name };
 }
 
-/** `z.object({...})` or `z.strictObject({...})` with a literal object: its shape. */
 function schemaShape(node: ts.CallExpression): Shape | null {
   const callee = node.expression;
   if (!ts.isPropertyAccessExpression(callee) || !ts.isIdentifier(callee.expression) || callee.expression.text !== "z") return null;
@@ -362,7 +317,6 @@ function schemaShape(node: ts.CallExpression): Shape | null {
   return shapeOf("schema", names, name);
 }
 
-/** A top-level `interface X {...}` or `type X = {...}`: its shape. */
 function typeShape(node: ts.Node): Shape | null {
   let members: ts.NodeArray<ts.TypeElement> | null = null;
   let name: string | null = null;
@@ -388,7 +342,6 @@ function scan(source: SourceText): Scan {
     const kind = PLATFORM_GLOBALS.get(name);
     if (kind !== undefined) platform.add(kind);
   };
-  /** A read of `name` from an object (member access or destructuring), however it is spelled. */
   const readFrom = (owner: ts.Expression, name: string): void => {
     if (isGlobalObject(owner)) addGlobal(name);
     if (name === "createRequire") computed.add("createRequire");
@@ -454,7 +407,6 @@ function resolve(from: string, specifier: string, known: ReadonlySet<string>, pa
   return null;
 }
 
-/** The file itself, its TypeScript source, the path plus an extension, or the folder's index file. */
 function resolvePath(base: string, known: ReadonlySet<string>): string | null {
   const ext = posix.extname(base);
   const stem = base.slice(0, base.length - ext.length);

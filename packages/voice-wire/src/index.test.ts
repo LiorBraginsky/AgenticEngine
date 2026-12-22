@@ -40,8 +40,6 @@ describe("voice wire", () => {
 });
 
 describe("caption messages (additive)", () => {
-  // The server union exactly as it was before the caption messages: an overlay built from it must
-  // ignore the new frames (no throw, no misparse) and still parse every old frame.
   const OldServerMessage = z.discriminatedUnion("type", [
     VoiceStateMsg,
     UserTurn,
@@ -91,7 +89,6 @@ describe("caption messages (additive)", () => {
     const frame = JSON.stringify({ type: "voice_end", reason: "user_asked" });
     expect(parseServerMessage(frame)).toEqual({ type: "voice_end", reason: "user_asked" });
     expect(parseServerMessage(JSON.stringify({ type: "voice_end", reason: "other" }))).toBeUndefined();
-    // The union before this change: the frame is not one of its members, so it is ignored.
     const Old = z.discriminatedUnion("type", [VoiceStateMsg, UserTurn, TurnRetracted, BargeIn, SpeakStarted, SpeakDone, VoiceError]);
     expect(Old.safeParse(JSON.parse(frame)).success).toBe(false);
   });

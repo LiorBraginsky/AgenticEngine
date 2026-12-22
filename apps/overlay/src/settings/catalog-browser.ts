@@ -1,15 +1,9 @@
-/**
- * "Browse all models": search the catalogue (GGUF repositories from known publishers, picked by
- * the Engine) and add one. Rows are neutral facts; only Engine's own list says "Recommended".
- * DOM via createElement + textContent only.
- */
 import { addCatalogModel, searchCatalog, type EngineModelsResult, type SettingsApiDeps } from "./api.js";
 import { h } from "./dom.js";
 import type { CatalogEntry } from "./types.js";
 
 export interface CatalogBrowserDeps {
   api: SettingsApiDeps;
-  /** The add went through: the panel takes the new states (the download is queued). */
   onAdded: (r: Extract<EngineModelsResult, { kind: "ok" }>) => void;
   onResize?: () => void;
 }

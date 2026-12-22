@@ -1,4 +1,3 @@
-/** ARCHITECTURE.md is generated: it must match the code, and the renderer is checked on a tiny graph. */
 import { describe, expect, test } from "bun:test";
 import { mapFromRepo } from "./architecture-map-repo.js";
 import { BASELINE_PATH, MAP_COMMAND, MAP_MAX_LINES, MAP_PATH, pathCallLiterals, renderArchitectureMap, unitOf, type MapInput } from "./architecture-map.js";

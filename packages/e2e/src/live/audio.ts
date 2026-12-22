@@ -1,13 +1,7 @@
-/**
- * Audio helpers for the live suite: WAV in/out, resampling, and a phrase spoken by macOS `say`
- * (a voice that is not ours, so the Engine's speech recognition is tested on someone else's
- * speech, the way a user's voice is someone else's).
- */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** PCM16 mono → a WAV file's bytes. */
 export function wavBytes(pcm: Int16Array, rate: number): Buffer {
   const data = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength);
   const h = Buffer.alloc(44);
@@ -18,7 +12,6 @@ export function wavBytes(pcm: Int16Array, rate: number): Buffer {
   return Buffer.concat([h, data]);
 }
 
-/** A PCM16 mono WAV → samples and rate (the first `data` chunk; other chunks skipped). */
 export function readWav(bytes: Buffer): { pcm: Int16Array; rate: number } {
   if (bytes.toString("ascii", 0, 4) !== "RIFF" || bytes.toString("ascii", 8, 12) !== "WAVE") throw new Error("not a WAV file");
   let off = 12;
@@ -42,7 +35,6 @@ export function readWav(bytes: Buffer): { pcm: Int16Array; rate: number } {
   throw new Error("WAV has no data chunk");
 }
 
-/** Linear resampling (good enough for speech recognition checks). */
 export function resample(pcm: Int16Array, from: number, to: number): Int16Array {
   if (from === to) return pcm;
   const n = Math.floor((pcm.length * to) / from);
@@ -57,7 +49,6 @@ export function resample(pcm: Int16Array, from: number, to: number): Int16Array 
   return out;
 }
 
-/** The macOS voices installed for a locale prefix (e.g. "uk_"), from `say -v ?`. */
 export function sayVoices(localePrefix: string): string[] {
   const r = Bun.spawnSync(["/usr/bin/say", "-v", "?"], { stdout: "pipe", stderr: "pipe" });
   if (r.exitCode !== 0) return [];
@@ -67,12 +58,10 @@ export function sayVoices(localePrefix: string): string[] {
     .map((m) => m[1]!.trim());
 }
 
-/** `text` spoken by macOS `say` with `voice`, as PCM16 mono 16 kHz (what the mic path sends). */
 export function sayPcm(text: string, voice: string): Int16Array {
   const dir = mkdtempSync(join(tmpdir(), "live-say-"));
   try {
     const out = join(dir, "phrase.wav");
-    // Argument array, never a shell string (CLAUDE.md). LEI16@16000 = PCM16 LE at 16 kHz.
     const r = Bun.spawnSync(["/usr/bin/say", "-v", voice, "-o", out, "--file-format=WAVE", "--data-format=LEI16@16000", text], { stdout: "pipe", stderr: "pipe" });
     if (r.exitCode !== 0) throw new Error(`say failed: ${new TextDecoder().decode(r.stderr)}`);
     const { pcm, rate } = readWav(readFileSync(out));
@@ -82,7 +71,6 @@ export function sayPcm(text: string, voice: string): Int16Array {
   }
 }
 
-/** Seconds of digital silence at 16 kHz, appended so the turn detector sees the end. */
 export function withSilence(pcm: Int16Array, seconds: number, rate = 16_000): Int16Array {
   const out = new Int16Array(pcm.length + Math.round(seconds * rate));
   out.set(pcm);

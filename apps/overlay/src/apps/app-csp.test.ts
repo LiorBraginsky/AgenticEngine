@@ -1,6 +1,3 @@
-/**
- * app-csp — the CSP builder and srcdoc assembly (spec D4).
- */
 import { test, expect } from "bun:test";
 import { buildAppCsp, buildAppSrcdoc, sanitizeOrigins } from "./app-csp.js";
 
@@ -63,9 +60,6 @@ test("buildAppSrcdoc: a csp string with quotes/brackets cannot break out of the 
   expect(metas[0]!.getAttribute("content")).toBe(`x"><script>alert(1)</script><meta x="`);
 });
 
-// happy-dom's parser is not spec-compliant about implicit <head> creation, so placement is
-// asserted on the string: per the HTML parsing algorithm a leading <meta> opens the implicit
-// <head> and lands as its first child, ahead of anything the app's markup contains.
 test("buildAppSrcdoc: the CSP meta precedes the app's first script even when a fake <head> hides in a comment", () => {
   const html = "<!-- <head> --><script>window.early = 1</script><html><head><script>1</script></head><body></body></html>";
   const out = buildAppSrcdoc(html, buildAppCsp({ connect_domains: [], resource_domains: [] }));

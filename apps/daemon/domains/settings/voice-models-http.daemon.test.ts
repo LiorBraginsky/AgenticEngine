@@ -1,8 +1,3 @@
-/**
- * Voice model routes through the real daemon (startDaemon on an ephemeral port, the real
- * SettingsStore and TokenStore, the real VoiceModelLibrary over a temp HF cache). Only the
- * downloader is a stand-in, so no test touches the network.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,7 +14,6 @@ let token: string;
 const downloads: HfSource[] = [];
 let release: (() => void) | null = null;
 let library: VoiceModelLibrary;
-/** Set at teardown: downloads still queued then finish at once. */
 let draining = false;
 
 beforeAll(async () => {
@@ -85,7 +79,6 @@ test("GET lists every model and helper with its state and the ids in use", async
   const v = (await res.json()) as View;
   expect(v.canDownload).toBe(true);
   expect(v.inUse).toContain("parakeet-tdt-0.6b-v3");
-  // A new install uses nothing made for a language the user did not add.
   expect(v.inUse).not.toContain("parakeet-tdt-0.6b-v3-uk");
   expect(v.inUse).not.toContain("holos-uk");
   expect(v.inUse).not.toContain("qwen3-tts-ru");
@@ -117,7 +110,6 @@ test("POST download queues it: 202, the state turns downloading, the downloader 
   expect(downloads[0]?.include).toContain("model.safetensors");
 });
 
-// Lior's Mac, 2026-12-10: ~9 GB of voice models nobody used, and no way to remove them in the app.
 test("remove: needs the token, refuses a model in use, a helper and an unknown id, deletes only that model's folder", async () => {
   const remove = (model: unknown, headers: Record<string, string> = { ...auth(), origin: "tauri://localhost" }) =>
     fetch(`${base()}/remove`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ model }) });
@@ -159,8 +151,6 @@ test("GET /settings/turns: token and Origin gated; says who answers now", async 
   expect(Array.isArray(body.recentTurns)).toBe(true);
 });
 
-// Lior 2026-12-10: "a model must download as soon as it is chosen in Settings, not when voice is
-// first opened". Saving settings that name a model not on this Mac queues it, voice on or off.
 test("saving settings that choose a missing model queues its download, even with voice off", async () => {
   const settingsUrl = `http://127.0.0.1:${PORT}/settings`;
   const got = (await (await fetch(settingsUrl, { headers: auth() })).json()) as {
@@ -177,8 +167,6 @@ test("saving settings that choose a missing model queues its download, even with
   });
   expect(put.status).toBe(200);
   const v = (await (await fetch(base(), { headers: auth() })).json()) as View;
-  // One download runs at a time (the Parakeet one above is still running), so it waits its turn.
   expect(["queued", "downloading"]).toContain(v.states["whisper-large-v3-turbo"]?.state ?? "none");
-  // A built-in voice needs nothing.
   expect(v.states["macos-say"]?.state).toBe("builtin");
 });

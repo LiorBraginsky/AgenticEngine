@@ -1,49 +1,29 @@
-/**
- * Turn-taking (spec voice-in-app-v1, "Architecture"). Pure logic: no sockets, no timers.
- *
- * Mic PCM goes in; the worker returns one Silero probability per 512-sample frame and this class walks those
- * frames in order. Every speech timing (pause, end-of-turn silence, minimum speech, barge-in sustain, the caps)
- * is measured in AUDIO time — samples consumed / 16 kHz — so a test that feeds the same frames gets the same
- * turns. Wall-clock questions (is the Engine speaking now, did the last turn end less than 3 s ago) use the
- * injected `now()`. Constants come from the spike (spikes/voice/local/pipeline.py on spike/voice-stack), tuned
- * on the owner's live runs.
- */
 import { MIC_SAMPLE_RATE, SPEECH_SAMPLE_RATE, SpokenLang } from "@agentic/voice-wire";
 import { identifyLang } from "./text.js";
 import { ContinuationWindow } from "./continuation.js";
 import { VoiceWorkerError, type VoiceWorker } from "./worker-host.js";
 
-export const VAD_FRAME = 512; // Silero's frame: 32 ms at 16 kHz
+export const VAD_FRAME = 512;
 
 export const TURN = {
-  START_PROB: 0.5, // hysteresis: speech starts above this…
-  STAY_PROB: 0.35, // …and continues while above this
-  PAUSE_S: 0.2, // silence that triggers speculative STT + Smart Turn
-  MIN_SPEECH_S: 0.25, // shorter speech is a blip and is dropped
-  BLIP_END_S: 0.45, // silence after which a blip is dropped (the spike's default end silence)
-  TURN_DONE: 0.9, // Smart Turn ≥ this ends the turn at once
-  UNSURE_PROB: 0.5, // Smart Turn in [0.5, 0.9) …
-  UNSURE_SILENCE_S: 0.8, // … ends after this much silence
-  DOUBT_SILENCE_S: 1.2, // Smart Turn < 0.5, or no answer yet
-  BARGE_MIN_S: 0.2, // sustained speech that continues a pending turn (nothing is playing)
-  // While the Engine audibly speaks, leftover echo (WKWebView echo cancellation is unproven) must not cut it
-  // off or continue a turn: a real interruption or continuation needs this much sustained speech.
+  START_PROB: 0.5,
+  STAY_PROB: 0.35,
+  PAUSE_S: 0.2,
+  MIN_SPEECH_S: 0.25,
+  BLIP_END_S: 0.45,
+  TURN_DONE: 0.9,
+  UNSURE_PROB: 0.5,
+  UNSURE_SILENCE_S: 0.8,
+  DOUBT_SILENCE_S: 1.2,
+  BARGE_MIN_S: 0.2,
   BARGE_SPEAKING_MIN_S: 0.45,
-  CONTINUE_MS: 3000, // speech this soon after a turn ended continues it, even over its reply (continuation.ts)
-  // A long turn stays one turn: every PART_S of it is transcribed on its own while the user goes
-  // on (STT requests are capped, see MAX_REQUEST_S), and the texts are joined when the turn ends.
+  CONTINUE_MS: 3000,
   PART_S: 30,
-  MAX_TURN_S: 300, // force-end a turn (a VAD stuck on noise must not hold a turn open for ever)
-  PREROLL_S: 0.3, // audio kept before the detected speech start
-  MERGE_GAP_S: 0.2, // silence inserted between a retracted turn and its continuation
-  REPLY_WAIT_MS: 60_000, // a turn whose reply never came stops counting as busy
-  MAX_REQUEST_S: 58, // the worker's per-request audio cap is 60 s
-  // Interim transcripts (captions only): one STT after every this much new speech, never two at once (the
-  // pause speculation still runs). Each one transcribes only the open caption window, not the utterance so
-  // far: once the window is CAPTION_WINDOW_S long it is closed at the quietest frame of its last CAPTION_CUT_S
-  // (most likely a gap between words), its text is kept, and the next window starts there. So a caption costs
-  // a few seconds of audio however long the user talks. The turn itself is transcribed once more at its end
-  // (in parts of PART_S when it is longer than that).
+  MAX_TURN_S: 300,
+  PREROLL_S: 0.3,
+  MERGE_GAP_S: 0.2,
+  REPLY_WAIT_MS: 60_000,
+  MAX_REQUEST_S: 58,
   INTERIM_S: 1.0,
   CAPTION_WINDOW_S: 3,
   CAPTION_CUT_S: 1,
@@ -53,19 +33,12 @@ export type TakerState = "listening" | "hearing" | "thinking" | "speaking";
 
 export interface TurnTakerEvents {
   onState(state: TakerState): void;
-  /** `startedAt`: when the user began this turn (wall clock; a merged turn: its first part). */
   onUserTurn(turn: { turnId: string; text: string; lang: SpokenLang; startedAt: number }): void;
-  /** A turn already announced with onUserTurn was taken back; a merged turn follows. */
   onRetract(turnId: string): void;
-  /** The turn's continuation window passed without the user going on: it is final. */
   onTurnKept?(turnId: string): void;
-  /** The user talked over the Engine: stop speech now. */
   onBargeIn(): void;
   onError(code: string, message: string): void;
-  /** A non-fatal problem with one turn (e.g. one STT request failed); the session goes on. */
   onTurnError?(code: string, message: string): void;
-  /** Captions: what the user has said so far in the utterance still going on. Display only; the finished
-   *  turn still comes as onUserTurn. Called only with `interim` on, or at a pause. */
   onPartial?(text: string): void;
 }
 
@@ -74,16 +47,11 @@ export type TurnWorker = Pick<VoiceWorker, "vad" | "vadReset" | "turn" | "stt">;
 export interface TurnTakerOptions {
   worker: TurnWorker;
   events: TurnTakerEvents;
-  /** Wall clock in ms. */
   now?: () => number;
-  /** false: mic input is ignored while the Engine speaks (fallback when echo cancellation fails). */
   bargeIn?: boolean;
   newId?: () => string;
-  /** Language hint for STT ("" = none). */
   prior?: () => string;
-  /** The language of a transcript whose STT named none (default: identifyLang, no conversation). */
   langOf?: (text: string) => SpokenLang;
-  /** Interim STT for captions (onPartial). Off by default: it adds STT requests, one at a time in the worker. */
   interim?: boolean;
 }
 
@@ -91,24 +59,19 @@ type TurnRecord = {
   id: string;
   audio: Int16Array;
   endedAt: number;
-  /** When the user began speaking this turn (wall clock). */
   startedAt: number;
   emitted: boolean;
   retracted: boolean;
   superseded: boolean;
   replying: boolean;
   done: boolean;
-  /** Ended by the MAX_TURN_S cap while the user was still talking: never retracted or barged. */
   forced: boolean;
-  /** The texts of the parts transcribed before `audio` (a turn longer than PART_S), in order. */
   parts: Promise<string>[];
-  /** What it was heard as, once STT answered. */
   text?: string;
 };
 
 type Speculation = { audio: Int16Array; stt: Promise<{ text: string; lang: string }> };
 
-/** Mic samples indexed by absolute sample number, trimmed as frames are consumed. */
 class AudioLog {
   private chunks: { start: number; pcm: Int16Array }[] = [];
   end = 0;
@@ -158,11 +121,9 @@ export class TurnTaker {
   readonly window: ContinuationWindow;
 
   private readonly audio = new AudioLog();
-  /** First sample of the frame stream since the last reset. */
   private base = 0;
   private frames = 0;
   private lastFrameEnd = 0;
-  /** Bumped on reset/dispose: VAD and Smart Turn answers from before are ignored. */
   private gen = 0;
   private chain: Promise<void> = Promise.resolve();
   private readonly inflight = new Set<Promise<unknown>>();
@@ -176,28 +137,18 @@ export class TurnTaker {
   private barged = false;
   private endSilence: number = TURN.DOUBT_SILENCE_S;
   private spec: Speculation | undefined;
-  /** Audio of a retracted turn, merged into the next one. */
   private carry: Int16Array | undefined;
-  /** When the carried (retracted) turn began: a merged turn keeps its start. */
   private carryStartedAt = 0;
-  /** What the carried turn was heard as, if its STT had answered: the start of the caption. */
   private carryText = "";
-  /** Where the part of the utterance not transcribed yet starts (sample). */
   private partFrom = 0;
-  /** The texts of the parts closed before it, in order, and those that have answered, joined. */
   private parts: Promise<string>[] = [];
   private partsText = "";
-  /** When a turn with closed parts began (its carry is used up by the first part). */
   private partsStartedAt: number | undefined;
-  /** Bumped whenever an utterance starts or ends: a late interim answer from before is dropped. */
   private utterance = 0;
-  /** Speech end (sample) the last interim STT covered; the utterance start until the first one. */
   private interimAt = 0;
   private interimBusy = false;
-  /** Where the open caption window starts (sample) and the text of the windows closed before it. */
   private captionFrom = 0;
   private captionDone = "";
-  /** VAD probabilities of the last CAPTION_CUT_S, to close a caption window at a quiet frame. */
   private recentFrames: { end: number; p: number }[] = [];
 
   private current: TurnRecord | undefined;
@@ -221,23 +172,21 @@ export class TurnTaker {
     return this.lastState;
   }
 
-  /** Feed mic PCM16 at 16 kHz. VAD requests go out in order and their answers are walked in order. */
   feed(pcm: Int16Array): void {
     if (this.disposed || pcm.length === 0) return;
     if (!this.bargeIn && this.isSpeaking()) {
-      // Barge-in off: the mic is deaf while the Engine talks, so its own echo cannot start a turn.
       if (this.inSpeech) {
         this.clearSpeech();
         this.dropCarry();
         this.emitState();
       }
-      this.window.due(this.now(), undefined); // a continuation cannot be heard now
+      this.window.due(this.now(), undefined);
       return;
     }
     this.audio.append(pcm);
     const gen = this.gen;
     const req = this.worker.vad(pcm);
-    req.catch(() => undefined); // handled in order below; avoids an unhandled rejection meanwhile
+    req.catch(() => undefined);
     this.chain = this.chain.then(async () => {
       let probs: number[];
       try {
@@ -248,7 +197,7 @@ export class TurnTaker {
       }
       if (gen !== this.gen || this.disposed) return;
       for (const p of probs) {
-        if (this.base + (this.frames + 1) * VAD_FRAME > this.audio.end) break; // more probs than audio: ignore
+        if (this.base + (this.frames + 1) * VAD_FRAME > this.audio.end) break;
         this.onFrame(p);
       }
       this.audio.trimBefore((this.inSpeech ? Math.min(this.partFrom, this.captionFrom) : this.lastFrameEnd - this.prerollSamples()));
@@ -256,7 +205,6 @@ export class TurnTaker {
     });
   }
 
-  /** Mute / stop: forget the utterance in progress and the VAD state. A pending reply is kept. */
   reset(): void {
     if (this.disposed) return;
     this.gen++;
@@ -266,12 +214,11 @@ export class TurnTaker {
     this.lastFrameEnd = this.base;
     this.clearSpeech();
     this.dropCarry();
-    this.window.keep(); // muted: the user cannot go on with it
+    this.window.keep();
     this.track(this.worker.vadReset().catch((err: unknown) => this.fail(err, "vad_failed")));
     this.emitState();
   }
 
-  /** The overlay is about to speak the reply of `turnId`. false: unknown, retracted or superseded. */
   beginReply(turnId: string): boolean {
     const rec = this.turns.get(turnId);
     if (!rec || !rec.emitted || rec.retracted || rec.superseded || rec.done) return false;
@@ -280,7 +227,6 @@ export class TurnTaker {
     return true;
   }
 
-  /** All speech for `turnId` was sent (or it was cancelled). */
   endReply(turnId: string): void {
     const rec = this.turns.get(turnId);
     if (!rec) return;
@@ -290,14 +236,12 @@ export class TurnTaker {
     this.emitState();
   }
 
-  /** `samples` of 24 kHz speech were sent to the overlay. Returns the new speaking-until (ms). */
   addPlayback(samples: number): number {
     this.speakingUntil = Math.max(this.now(), this.speakingUntil) + (samples / SPEECH_SAMPLE_RATE) * 1000;
     this.emitState();
     return this.speakingUntil;
   }
 
-  /** Playback was flushed (barge-in or the overlay stopped it). */
   stopPlayback(): void {
     this.speakingUntil = 0;
     this.emitState();
@@ -307,13 +251,11 @@ export class TurnTaker {
     return this.speakingUntil;
   }
 
-  /** Re-evaluate wall-clock state (the session calls this when playback should be over). */
   tick(): void {
     this.window.due(this.now(), this.inSpeech && !this.barged ? this.speechStartWall : undefined);
     this.emitState();
   }
 
-  /** Resolves when every queued VAD answer and every Smart Turn / STT callback has run (tests). */
   async settled(): Promise<void> {
     for (;;) {
       const chain = this.chain;
@@ -323,7 +265,6 @@ export class TurnTaker {
     }
   }
 
-  /** Resolves when every queued VAD answer was walked (not waiting on STT / Smart Turn). */
   async vadSettled(): Promise<void> {
     for (let chain = this.chain; ; chain = this.chain) {
       await chain;
@@ -341,8 +282,6 @@ export class TurnTaker {
     this.current = undefined;
     this.turns.clear();
   }
-
-  // ── frame walk ───────────────────────────────────────────────────────
 
   private onFrame(p: number): void {
     const start = this.base + this.frames * VAD_FRAME;
@@ -368,7 +307,6 @@ export class TurnTaker {
         this.barged = false;
         this.endSilence = TURN.DOUBT_SILENCE_S;
       } else if (this.paused) {
-        // They kept talking: throw the speculation away.
         this.paused = false;
         this.spec = undefined;
         this.endSilence = TURN.DOUBT_SILENCE_S;
@@ -378,7 +316,6 @@ export class TurnTaker {
         this.endTurn(true);
         return;
       }
-      // A carried (retracted) turn is transcribed with the first part: it counts towards its length.
       const carried = this.carry ? this.carry.length + Math.round(TURN.MERGE_GAP_S * MIC_SAMPLE_RATE) : 0;
       if (this.inSpeech && sec(carried + end - this.partFrom) >= TURN.PART_S) this.closePart(end);
       this.maybeInterim(end);
@@ -406,7 +343,7 @@ export class TurnTaker {
   private speculate(end: number): void {
     const audio = this.withCarry(this.audio.slice(this.partFrom, end));
     const stt = this.worker.stt(audio, this.prior());
-    stt.catch(() => undefined); // consumed by endTurn if the speculation survives
+    stt.catch(() => undefined);
     const spec: Speculation = { audio, stt };
     this.spec = spec;
     const gen = this.gen;
@@ -414,11 +351,10 @@ export class TurnTaker {
       const utterance = this.utterance;
       stt.then(
         (r) => {
-          // Still the same utterance and still paused on this speculation: its words are the caption.
           if (gen !== this.gen || this.disposed || this.utterance !== utterance || this.spec !== spec) return;
           this.emitPartial(joinText(this.partsText, r.text.trim()));
         },
-        () => undefined, // endTurn reports a failed transcription
+        () => undefined,
       );
     }
     this.track(
@@ -426,9 +362,6 @@ export class TurnTaker {
         (prob) => {
           if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
           if (prob >= TURN.TURN_DONE) {
-            // Smart Turn was trained on single-language speech and cuts code-switched phrases ("Okay, і ще
-            // одне, …") at a pause. When the speculative transcript mixes scripts, trust the silence rule.
-            // tracked, so settled() also waits for this deferred end (slow real STT)
             this.track(spec.stt.then(
               (r) => {
                 if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
@@ -442,7 +375,7 @@ export class TurnTaker {
               },
               () => {
                 if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
-                this.endTurn(); // the transcription failed: endTurn reports it
+                this.endTurn();
                 this.emitState();
               },
             ));
@@ -452,7 +385,7 @@ export class TurnTaker {
           }
           this.emitState();
         },
-        () => undefined, // no Smart Turn answer: the 1.2 s silence rule ends the turn
+        () => undefined,
       ),
     );
   }
@@ -461,10 +394,9 @@ export class TurnTaker {
     if (this.barged || !this.inSpeech) return;
     const spoken = sec(this.lastVoiceEnd - this.speechStart);
     if (spoken < TURN.BARGE_MIN_S) return;
-    if (this.isSpeaking() && spoken < TURN.BARGE_SPEAKING_MIN_S) return; // could be our own echo
+    if (this.isSpeaking() && spoken < TURN.BARGE_SPEAKING_MIN_S) return;
     const back = this.turns.get(this.window.continued(this.speechStartWall) ?? "");
     if (back) {
-      // Ended too early: they are still talking (its reply may speak already). Take it back, merge its audio.
       this.barged = true;
       back.retracted = true;
       if (back.replying) this.speakingUntil = 0;
@@ -472,7 +404,6 @@ export class TurnTaker {
       this.carry = back.audio;
       this.carryStartedAt = back.startedAt;
       this.carryText = back.text ?? "";
-      // Its earlier parts are already transcribed: they stay the start of the merged turn.
       this.parts = back.parts;
       if (back.parts.length > 0) this.partsStartedAt = back.startedAt;
       if (this.current === back) this.current = undefined;
@@ -481,7 +412,6 @@ export class TurnTaker {
     }
     if (!this.isBusy()) return;
     const cur = this.current;
-    // A monologue cut by the MAX_TURN_S cap goes on: the next segment is a new turn, not an interruption.
     if (cur?.forced && !this.isSpeaking()) return;
     this.barged = true;
     if (cur) cur.superseded = true;
@@ -492,27 +422,24 @@ export class TurnTaker {
 
   private drop(): void {
     if (this.carry || this.parts.length > 0) {
-      // A blip after a retraction: still answer the retracted turn (its audio may be in a closed part).
       this.endTurn();
       return;
     }
     this.clearSpeech();
   }
 
-  /** The user has talked for PART_S without a turn end: transcribe that part now, cut at the quietest of its
-   *  last frames (most likely a gap between words), and keep listening. It ends as one turn, whenever they stop. */
   private closePart(end: number): void {
     const cut = this.quietFrameEnd(this.partFrom, end);
     const audio = this.withCarry(this.audio.slice(this.partFrom, cut));
     this.partsStartedAt ??= this.carry ? Math.min(this.carryStartedAt, this.speechStartWall) : this.speechStartWall;
-    this.carry = undefined; // merged into this part
+    this.carry = undefined;
     const utterance = this.utterance;
     const text = this.worker.stt(audio, this.prior()).then((r) => {
       const t = r.text.trim();
       if (this.utterance === utterance) this.partsText = joinText(this.partsText, t);
       return t;
     });
-    text.catch(() => undefined); // endTurn reports a failed transcription
+    text.catch(() => undefined);
     this.parts.push(text);
     this.partFrom = cut;
     this.spec = undefined;
@@ -521,7 +448,7 @@ export class TurnTaker {
   private endTurn(forced = false): void {
     const audio = this.withCarry(this.audio.slice(this.partFrom, this.lastFrameEnd));
     const parts = this.parts;
-    let stt = this.spec?.stt; // no voiced audio since the pause: reuse the speculative STT
+    let stt = this.spec?.stt;
     if (!stt) {
       stt = this.worker.stt(audio, this.prior());
     }
@@ -539,7 +466,7 @@ export class TurnTaker {
       parts,
     };
     this.turns.set(rec.id, rec);
-    this.window.ended(rec.id, rec.endedAt, forced); // a capped turn is never taken back
+    this.window.ended(rec.id, rec.endedAt, forced);
     if (this.turns.size > MAX_TURN_RECORDS) {
       const oldest = this.turns.keys().next().value;
       if (oldest !== undefined) this.turns.delete(oldest);
@@ -555,23 +482,20 @@ export class TurnTaker {
           rec.text = text;
           if (!text) {
             if (this.current === rec) this.current = undefined;
-            this.window.keep(rec.id); // nothing heard: speech after it is a new turn
+            this.window.keep(rec.id);
             this.emitState();
             return;
           }
           rec.emitted = true;
-          // An STT without language id answers with no language: the transcript tells it. The same when the last
-          // part had no words (the user stopped right after a part closed): silence's language says nothing.
           const parsed = SpokenLang.safeParse(r.text.trim() === "" ? "" : r.lang);
           const lang = parsed.success ? parsed.data : this.langOf(text);
           this.events.onUserTurn({ turnId: rec.id, text, lang, startedAt: rec.startedAt });
         },
         (err: unknown) => {
-          if (this.disposed || rec.retracted) return; // a retracted turn's parts fail the merged turn
+          if (this.disposed || rec.retracted) return;
           if (this.current === rec) this.current = undefined;
           this.window.keep(rec.id);
           if (isFatal(err)) this.fail(err, "stt_failed");
-          // One failed transcription drops that turn only; the session keeps listening.
           else this.events.onTurnError?.("stt_failed", err instanceof Error ? err.message : String(err));
           this.emitState();
         },
@@ -579,9 +503,6 @@ export class TurnTaker {
     );
   }
 
-  // ── helpers ──────────────────────────────────────────────────────────
-
-  /** One interim STT of the open caption window, when enough new speech came and none is running. */
   private maybeInterim(end: number): void {
     if (!this.interim || !this.events.onPartial || this.interimBusy || this.paused) return;
     if (sec(end - this.interimAt) < TURN.INTERIM_S) return;
@@ -590,7 +511,6 @@ export class TurnTaker {
     const gen = this.gen;
     const utterance = this.utterance;
     const from = this.captionFrom;
-    // A full window is closed: transcribed up to a quiet frame, for the last time.
     const close = sec(end - from) >= TURN.CAPTION_WINDOW_S;
     const to = close ? this.quietFrameEnd(from, end) : end;
     this.track(
@@ -612,7 +532,6 @@ export class TurnTaker {
     );
   }
 
-  /** The end of the quietest of the last frames (the latest of equals), inside the open window. */
   private quietFrameEnd(from: number, end: number): number {
     let best = end;
     let lowest = Infinity;
@@ -654,7 +573,6 @@ export class TurnTaker {
     const out = new Int16Array(this.carry.length + gap + audio.length);
     out.set(this.carry, 0);
     out.set(audio, this.carry.length + gap);
-    // The worker refuses requests over 60 s of audio: keep the most recent part.
     const max = TURN.MAX_REQUEST_S * MIC_SAMPLE_RATE;
     return out.length > max ? out.slice(out.length - max) : out;
   }
@@ -702,12 +620,10 @@ export class TurnTaker {
   }
 }
 
-/** The non-empty parts, one space between them. */
 function joinText(...parts: string[]): string {
   return parts.filter((p) => p !== "").join(" ");
 }
 
-/** The worker itself is gone: the session cannot go on. */
 function isFatal(err: unknown): err is VoiceWorkerError {
   return (
     err instanceof VoiceWorkerError &&
@@ -715,7 +631,6 @@ function isFatal(err: unknown): err is VoiceWorkerError {
   );
 }
 
-/** Latin and Cyrillic words in one phrase: code-switched speech (e.g. Ukrainian with English). */
 export function isMixedScript(text: string): boolean {
   return /\p{Script=Latin}{2,}/u.test(text) && /\p{Script=Cyrillic}{2,}/u.test(text);
 }

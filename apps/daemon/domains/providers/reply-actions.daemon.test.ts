@@ -1,12 +1,3 @@
-/**
- * The next turn sees what the Engine did: a remember in turn 1 is listed in turn 2's prompt.
- *
- * Bug (2026-12-17): the thread history kept only the words of each turn, so after a
- * memory_remember that was applied (memory_action_events says so) the model said it had done
- * nothing. Real daemon, real store, a provider-neutral scripted model; the only stub is the
- * model itself. The second test restarts the daemon: the RAM record is gone and the durable
- * memory audit still tells the model.
- */
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
@@ -21,7 +12,6 @@ const ORIGIN = "tauri://localhost";
 const THREAD = "6f1c2b9e-4d3a-4e8b-9a71-2c5d8e0f1a23";
 const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
 
-/** A model that calls memory_remember when the user says "remember", else just answers. */
 function scriptedModel(requests: ModelRequest[]): ModelClient {
   return {
     ref: { provider: "not-anthropic", model: "m" },
@@ -110,7 +100,6 @@ test("the turn after a remember is told the remember ran, with its reply", async
     const turn2 = requests[requests.length - 1]!;
     expect(turn2.system).toContain(`## ${ACTION_SECTION_HEADING}`);
     expect(turn2.system).toContain('- Your reply "Saved: you like oolong tea.": memory_remember (done)');
-    // Only the words go to the messages: the record is never put into what the model "said".
     expect(turn2.messages.map((m) => (m.role === "tool" ? "" : m.content))).toEqual([
       "please remember I like oolong tea",
       "Saved: you like oolong tea.",
@@ -128,7 +117,6 @@ test("after a daemon restart the durable memory audit still tells the model what
     await withDaemon(dataDir, requests, (port, token) => runTurn(port, token, "please remember I like oolong tea"));
     await withDaemon(dataDir, requests, (port, token) => runTurn(port, token, "did you save it?"));
     expect(requests[requests.length - 1]!.system).toContain('- Your reply "Saved: you like oolong tea.": memory_remember (done)');
-    // The stored thread holds the words only: no new kind of stored data.
     const store = new MemoryStore({ dataDir });
     try {
       expect(store.readThreadTail(THREAD, 10)).toEqual([

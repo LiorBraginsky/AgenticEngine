@@ -1,10 +1,3 @@
-/**
- * The Engine examples' weather lookup. The SERVER calls the free, keyless Open-Meteo APIs
- * (geocoding + forecast); the weather app itself never fetches (its CSP is default-src 'none').
- * Both replies are untrusted: size-capped, JSON-parsed and zod-parsed. Every request has a
- * timeout. Failures come back as a short human message, never a thrown error.
- * `fetch` is injected so tests never touch the network.
- */
 import { z } from "zod";
 
 export const GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search";
@@ -74,7 +67,6 @@ export type WeatherReport = {
 };
 export type WeatherOutcome = { ok: true; report: WeatherReport } | { ok: false; message: string };
 
-/** WMO weather interpretation codes → a short label (also mirrored in apps/weather.html). */
 export function weatherLabel(code: number): string {
   if (code === 0) return "Clear sky";
   if (code <= 2) return "Partly cloudy";

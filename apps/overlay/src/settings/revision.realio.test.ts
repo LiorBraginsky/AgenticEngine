@@ -1,8 +1,3 @@
-/**
- * Producer → consumer across the daemon/overlay boundary (CLAUDE.md gate 2): the real daemon's
- * revision check on PUT /settings, used by the overlay's own writers. Each test lets a second
- * writer's change land between a writer's GET and its PUT and expects both changes stored.
- */
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,10 +11,6 @@ import type { EngineSettings } from "./types.js";
 
 let dataDir: string;
 let prevDataDir: string | undefined;
-/**
- * The daemon is loaded by a computed path, so the overlay's DOM-typed typecheck (which covers
- * this folder's tests) does not follow the import into the daemon's Bun-typed sources.
- */
 interface RunningDaemon { port: number; stop(force: boolean): Promise<void> }
 interface DaemonModule {
   startDaemon(port: number, a: undefined, b: undefined, c: null, opts: { env: Record<string, string | undefined>; keyStatus: () => "missing" }): RunningDaemon;
@@ -37,7 +28,6 @@ beforeAll(async () => {
   const { startDaemon } = (await import(`${DAEMON_SRC}/index.js`)) as DaemonModule;
   const { TokenStore } = (await import(`${DAEMON_SRC}/../../../packages/kernel/src/auth/token-store.js`)) as TokenModule;
   daemon = startDaemon(0, undefined, undefined, null, {
-    // Prewarm off: the onboarding test turns voice on, and a unit test must not load voice models.
     env: { ...process.env, LLM_PROVIDER: "mock", EMBEDDING_PROVIDER: "none", AGENTIC_VOICE_PREWARM: "0" },
     keyStatus: () => "missing",
   });
@@ -60,7 +50,6 @@ const withOrigin: SettingsApiDeps["fetchFn"] = (u, i) =>
   fetch(u, { ...i, headers: { ...(i?.headers as Record<string, string>), origin: "tauri://localhost" } });
 const api = (fetchFn: SettingsApiDeps["fetchFn"] = withOrigin): SettingsApiDeps => ({ fetchFn, baseUrl: `http://127.0.0.1:${daemon.port}`, token });
 
-/** An api whose first PUT is held until `other` (a second writer) has finished its own write. */
 function apiWithWriteInBetween(other: () => Promise<unknown>): { api: SettingsApiDeps; statuses: number[] } {
   let first = true;
   const statuses: number[] = [];
@@ -103,7 +92,6 @@ test("two writers from the same stale copy: the pill position and the presence a
 });
 
 test("onboarding's write keeps a presence change that lands in between", async () => {
-  // Not the default presence and not what the test above left: the in-between write must change something in any order.
   const w = apiWithWriteInBetween(() => writeEnginePresence(api(), { mode: "voice-only", character: "bit" }));
   expect(await writeEngineUsage(w.api, { usage: "voice" })).toBe("ok");
   expect(w.statuses).toEqual([412, 200]);

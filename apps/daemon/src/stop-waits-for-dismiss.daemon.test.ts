@@ -1,8 +1,3 @@
-/**
- * Packaged app: Quit closes the overlay's socket and SIGTERMs the daemon at once. The socket's
- * close starts the thread's dismiss (persist + distill, ADR-0012); server.stop() must not resolve
- * (and the process must not exit) until that distill has settled. Real daemon, real socket.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -54,7 +49,6 @@ test("server.stop(true) waits for the dismiss/distill that the socket close star
       ws.addEventListener("open", () => resolve());
       ws.addEventListener("error", () => reject(new Error("ws error")));
     });
-    // One mock turn, so the socket has touched a thread that close(ws) will dismiss.
     await new Promise<void>((resolve) => {
       const cid = crypto.randomUUID();
       let sid: string | undefined;
@@ -71,7 +65,7 @@ test("server.stop(true) waits for the dismiss/distill that the socket close star
 
     const stopping = server.stop(true).then(() => void (stopped = true));
     await until(() => distillStarted, "the close to start the distill");
-    await Bun.sleep(50); // a window in which an early-resolving stop() would show
+    await Bun.sleep(50);
     expect(stopped).toBe(false);
     release();
     await stopping;

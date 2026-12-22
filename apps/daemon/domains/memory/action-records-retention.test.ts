@@ -1,4 +1,3 @@
-/** The action-record retention: a prune at start, then one a day on an injected timer; a failing prune never stops the next. */
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import type { Database } from "@agentic/kernel";
 import { ACTION_RECORD_PRUNE_EVERY_MS, startActionRecordRetention } from "./action-records.js";
@@ -28,7 +27,6 @@ class SecretBearingError extends Error {
   override name = "SecretBearingError";
 }
 
-/** A store whose prune throws on the calls named in `failOn` (1-based) and counts the rest. */
 function store(failOn: readonly number[]): { calls: number; pruned: number[]; rawDb: () => Database } {
   const s = {
     calls: 0,
@@ -43,7 +41,7 @@ function store(failOn: readonly number[]): { calls: number; pruned: number[]; ra
             return { changes: 0 };
           },
         }),
-      }) as unknown as Database, // a stand-in with only the one call the prune makes
+      }) as unknown as Database,
   };
   return s;
 }

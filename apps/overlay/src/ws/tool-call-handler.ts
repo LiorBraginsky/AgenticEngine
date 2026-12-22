@@ -27,12 +27,6 @@ export type TextRenderDecision =
   | { kind: "render-text"; content: string }
   | { kind: "ignore" };
 
-/**
- * Display-only decider for show_text tool_calls. Parallel to decideRender.
- * Returns render-text with the text content when the call is a show_text
- * for the confirmed session; otherwise returns ignore.
- * NEVER throws (gotcha #9 discipline).
- */
 export function decideTextRender(call: ToolCall, confirmedSessionId: string | undefined): TextRenderDecision {
   if (confirmedSessionId === undefined || call.session_id !== confirmedSessionId) {
     return { kind: "ignore" };
@@ -40,7 +34,6 @@ export function decideTextRender(call: ToolCall, confirmedSessionId: string | un
   if (call.payload.tool !== "show_text") {
     return { kind: "ignore" };
   }
-  // Narrow the payload to show_text before reading args (type-safe access).
   const content = call.payload.args.text.content;
   return { kind: "render-text", content };
 }
@@ -49,13 +42,6 @@ export type AppRenderDecision =
   | { kind: "render-app"; app: AppPayload }
   | { kind: "ignore" };
 
-/**
- * Display-only decider for show_app tool_calls (Phase 3a D4). Parallel to decideTextRender.
- * The envelope was already parsed at the socket boundary, but the app is about to be handed to
- * an iframe host, so the args are RE-VALIDATED here (ShowAppArgs.safeParse): https-only CSP
- * origins, html size bound, connector id shape. Anything malformed is ignored.
- * NEVER throws (gotcha #9 discipline).
- */
 export function decideAppRender(call: ToolCall, confirmedSessionId: string | undefined): AppRenderDecision {
   try {
     if (confirmedSessionId === undefined || call.session_id !== confirmedSessionId) {

@@ -1,24 +1,11 @@
-/**
- * Onboarding step "Who should do my thinking?": a grid of the ways Engine can think, and under it
- * the picked one's own short flow (a key field, the models on this Mac, a sign-in). The flow is
- * Settings' quick setup, embedded (settings/provider-setup.ts): the same writes through the same
- * routes, so nothing is stored here that Settings could not store.
- *
- * The step object outlives the card's redraws: the grid is rebuilt on every draw, the flow's
- * element is kept and put back, so a typed key or a running write survives a redraw.
- * textContent only, never innerHTML.
- */
 import type { SettingsApiDeps } from "../settings/api.js";
 import { CUSTOM_ENDPOINT, mountProviderSetup, setupOptions, type ProviderSetup, type SetupChoice, type SetupOption } from "../settings/provider-setup.js";
 import { icon } from "../ui/ds.js";
 import type { SettingsView } from "../settings/types.js";
 
 export interface ModelStepDeps {
-  /** How to reach the Engine; asked once, when the step is first drawn. */
   api: () => Promise<SettingsApiDeps>;
-  /** The grid changed (a pick, the Engine's settings): draw the card again, focus on `focus`. */
   redraw: (focus?: string) => void;
-  /** Only the flow changed height: the window must be resized, nothing redrawn. */
   onResize?: () => void;
 }
 
@@ -38,7 +25,6 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 /** Path data is the Engine's catalogue text: only what path data is made of, and not endless. */
 const PATH_DATA = /^[MmZzLlHhVvCcSsQqTtAaEe0-9 ,.+-]{1,8000}$/;
 
-/** A tile's mark: the provider's own from the catalogue, the laptop for this Mac, a plug for Other, else an empty slot of the same size. */
 function mark(o: SetupOption): Element {
   if (o.choice === "local" || o.choice === CUSTOM_ENDPOINT) {
     const i = icon(o.choice === "local" ? "laptop" : "plug", 22);
@@ -83,12 +69,10 @@ export function createModelStep(deps: ModelStepDeps): ModelStep {
         deps.redraw();
       },
     });
-    // A tile picked while the Engine's address was still being read.
     if (picked !== undefined) setup.open(picked);
   };
 
   const pick = (choice: SetupChoice): void => {
-    // While a key or settings write runs the flow keeps its screen, so the pick stays too.
     if (setup !== undefined && !setup.open(choice)) return;
     picked = choice;
     deps.redraw(`.ob-prov[data-choice="${choice}"]`);
@@ -112,7 +96,6 @@ export function createModelStep(deps: ModelStepDeps): ModelStep {
         b.setAttribute("role", "radio");
         b.setAttribute("aria-checked", String(o.choice === picked));
         b.disabled = o.disabled;
-        // One tab stop for the group: the pick, else the first tile that can be picked.
         b.tabIndex = o.choice === (picked ?? usable[0]?.choice) ? 0 : -1;
         b.appendChild(mark(o));
         const text = el("span", "ob-tile-text");
@@ -131,7 +114,6 @@ export function createModelStep(deps: ModelStepDeps): ModelStep {
       });
       body.append(grid, flow);
       if (setup === undefined) void mount();
-      // First run may show the card before the Engine listens: ask again each time the step is shown.
       else if (view === null) setup.refresh();
     },
     destroy(): void {

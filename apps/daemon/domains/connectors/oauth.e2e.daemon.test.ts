@@ -1,22 +1,3 @@
-/**
- * OAuth sign-in for remote connectors, end to end through the REAL daemon's HTTP routes, against a
- * strict loopback authorization server + MCP server modelled on the metadata that real public
- * servers published on 2026-12-10 (fetched from their /.well-known endpoints):
- *
- *   - "dcr-public"   Linear / Notion / Sentry / Atlassian: path-suffixed protected-resource
- *                    metadata (RFC 9728), dynamic client registration (RFC 7591) as a public
- *                    client ("none"), PKCE S256, refresh tokens.
- *   - "dcr-secret"   Hugging Face: registration works but the token endpoint only accepts
- *                    client_secret_basic / client_secret_post (no "none").
- *   - "no-dcr"       GitHub (github.com/login/oauth): no registration_endpoint at all.
- *
- * The mock checks what a real server checks: the registered client_id and redirect_uri, the PKCE
- * verifier against the challenge, the RFC 8707 `resource`, single-use codes, expiring access
- * tokens and rotating refresh tokens. The "browser" is a fetch that follows the authorization
- * server's 302 to the daemon's tokenless callback, exactly what the user's browser does.
- *
- * Not covered here (needs a live run on the Mac): a real provider's consent page and its cookies.
- */
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -45,13 +26,12 @@ interface Client {
   redirectUris: string[];
 }
 
-/** A strict authorization server + MCP resource server on one loopback port. */
 function mockProvider(profile: Profile) {
   let base = "";
   const clients = new Map<string, Client>();
   const codes = new Map<string, { clientId: string; redirectUri: string; challenge: string; resource: string | null; used: boolean }>();
   const access = new Map<string, { user: string; expiresAt: number }>();
-  const refresh = new Map<string, string>(); // refresh token -> user
+  const refresh = new Map<string, string>();
   const seen = { registrations: 0, grants: [] as string[], rejected: [] as string[], resources: [] as Array<string | null> };
   let n = 0;
   const reject = (why: string, status = 400) => {
@@ -119,7 +99,6 @@ function mockProvider(profile: Profile) {
         );
       }
       if (p === "/authorize" && req.method === "GET") {
-        // Stands in for the consent page: the user clicks Allow (or Deny when ?deny is set below).
         const q = url.searchParams;
         const c = clients.get(q.get("client_id") ?? "");
         const redirectUri = q.get("redirect_uri") ?? "";
@@ -163,7 +142,7 @@ function mockProvider(profile: Profile) {
           const rt = form.get("refresh_token") ?? "";
           const user = refresh.get(rt);
           if (!user) return Response.json({ error: "invalid_grant" }, { status: 400 });
-          refresh.delete(rt); // rotation: each refresh token works once
+          refresh.delete(rt);
           return issue(user);
         }
         return reject("unsupported grant");
@@ -268,13 +247,12 @@ async function check(api: Awaited<ReturnType<typeof boot>>["api"], id: string): 
   return ((await res.json()) as { connector: View }).connector;
 }
 
-/** The user's browser: open the authorization URL, follow the server's 302 to the daemon callback. */
 async function browserSignIn(authorizationUrl: string): Promise<{ status: number; page: string }> {
   const consent = await fetch(authorizationUrl, { redirect: "manual" });
   expect(consent.status).toBe(302);
   const callback = consent.headers.get("location")!;
   expect(new URL(callback).pathname).toBe("/connectors/oauth/callback");
-  const res = await fetch(callback); // no token, no Origin: a plain browser navigation
+  const res = await fetch(callback);
   return { status: res.status, page: await res.text() };
 }
 
@@ -286,7 +264,7 @@ test("dcr-public (Linear/Notion/Sentry/Atlassian): needs sign-in → start → c
   const before = await check(api, id);
   expect(before).toMatchObject({ status: "needs_auth", error_kind: "auth" });
   expect(typeof before.checked_at).toBe("number");
-  expect(mock.seen.registrations).toBe(0); // a background connect never registers or opens a flow
+  expect(mock.seen.registrations).toBe(0);
 
   const start = await api(`/connectors/${id}/oauth/start`, { method: "POST" });
   expect(start.status).toBe(200);
@@ -295,8 +273,8 @@ test("dcr-public (Linear/Notion/Sentry/Atlassian): needs sign-in → start → c
   const signIn = await browserSignIn(authorization_url);
   expect(signIn).toMatchObject({ status: 200 });
   expect(signIn.page).toContain("Signed in");
-  expect(mock.seen.rejected).toEqual([]); // PKCE, redirect_uri, client and resource all checked out
-  expect(mock.seen.resources).toEqual([mock.url]); // RFC 8707 resource sent
+  expect(mock.seen.rejected).toEqual([]);
+  expect(mock.seen.resources).toEqual([mock.url]);
   const stored = JSON.parse(secrets.get(`connector.${id}.oauth`)!) as { tokens: { access_token: string; refresh_token: string } };
   expect(stored.tokens.refresh_token).toMatch(/^rt-/);
 
@@ -309,7 +287,6 @@ test("dcr-public (Linear/Notion/Sentry/Atlassian): needs sign-in → start → c
   expect(first.status).toBe(200);
   expect(JSON.stringify(await first.json())).toContain("you are lior-test");
 
-  // The access token expires: the next call refreshes once (rotating the refresh token) and works.
   mock.expireAccessTokens();
   const refreshed = await call();
   expect(refreshed.status).toBe(200);
@@ -318,7 +295,6 @@ test("dcr-public (Linear/Notion/Sentry/Atlassian): needs sign-in → start → c
   expect(rotated.tokens.access_token).not.toBe(stored.tokens.access_token);
   expect(rotated.tokens.refresh_token).not.toBe(stored.tokens.refresh_token);
 
-  // Signed out on the provider's side: the refresh fails, the connector asks for sign-in again.
   mock.expireAccessTokens();
   mock.revokeRefreshTokens();
   expect((await call()).status).toBe(502);
@@ -363,7 +339,6 @@ test("the user clicks Deny on the consent page: the callback says cancelled, the
   const denied = await fetch(callback);
   expect(denied.status).toBe(400);
   expect(await denied.text()).toContain("cancelled");
-  // The same state can no longer be redeemed, even with a code the server would accept.
   const allowed = await fetch(authorization_url, { redirect: "manual" });
   const redeem = new URL(allowed.headers.get("location")!);
   expect(redeem.searchParams.get("state")).toBe(callback.searchParams.get("state"));
@@ -380,7 +355,7 @@ test("Check again while the user is on the consent page does not break the sign-
   await check(api, id);
   const start = await api(`/connectors/${id}/oauth/start`, { method: "POST" });
   const { authorization_url } = (await start.json()) as { authorization_url: string };
-  expect(await check(api, id)).toMatchObject({ status: "needs_auth" }); // clicked while signing in
+  expect(await check(api, id)).toMatchObject({ status: "needs_auth" });
   const signIn = await browserSignIn(authorization_url);
   expect(signIn.status).toBe(200);
   expect(await check(api, id)).toMatchObject({ status: "ready" });

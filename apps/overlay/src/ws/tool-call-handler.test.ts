@@ -48,10 +48,6 @@ test("buildToolCancel emits a contract-valid tool_cancel carrying call_id", () =
   expect(msg.call_id).toBe("call-1");
 });
 
-// ---------------------------------------------------------------------------
-// decideTextRender tests (C3-2)
-// ---------------------------------------------------------------------------
-
 const showTextToolCall = {
   type: "tool_call" as const,
   session_id: "srv-1",
@@ -78,15 +74,10 @@ test("decideTextRender returns ignore for mismatched session_id", () => {
   expect(decideTextRender(showTextToolCall, "other-session").kind).toBe("ignore");
 });
 
-// REGRESSION GUARD: decideRender (color-picker decider) must NOT claim a show_text call.
 test("decideRender (color-picker) ignores a show_text tool_call — regression guard", () => {
   const d = decideRender(showTextToolCall as unknown as Parameters<typeof decideRender>[0], "srv-1");
   expect(d.kind).toBe("ignore");
 });
-
-// ---------------------------------------------------------------------------
-// decideAppRender tests (Phase 3a D4 — show_app, display-only)
-// ---------------------------------------------------------------------------
 
 const validApp = {
   connector_id: "weather-1",

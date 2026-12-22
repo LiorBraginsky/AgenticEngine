@@ -1,16 +1,3 @@
-/**
- * embed-probe — manual dogfood smoke for LocalWasmEmbeddingProvider (hybrid-retrieval
- * chunk-03 Task 3.6). Reproduces the Task-1 spike INSIDE product code: warmup (download
- * gated on AGENTIC_EMBED_AUTODOWNLOAD=1), embed one Ukrainian + one English string,
- * print dims + norm + cross-lang cosine.
- *
- * NOT a `bun test` file — it downloads the model (~100-500 MB) on first run. CI never
- * executes this. STRIKE-5: this script existing + typechecking is NOT evidence; the
- * EXECUTED run's stdout (pasted into the PR) is.
- *
- * Invocation: bun run --cwd apps/daemon embed-probe -- --data-dir <tmp>
- *   (the package.json alias sets AGENTIC_EMBED_AUTODOWNLOAD=1)
- */
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { LocalWasmEmbeddingProvider } from "../domains/memory/index.js";
@@ -24,7 +11,7 @@ function l2norm(v: Float32Array): number {
 function cosine(a: Float32Array, b: Float32Array): number {
   let dot = 0;
   for (let i = 0; i < a.length; i++) dot += a[i]! * b[i]!;
-  return dot; // both L2-normalized, so dot === cosine
+  return dot;
 }
 
 if (import.meta.main) {

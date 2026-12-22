@@ -1,5 +1,3 @@
-/** Small DOM builders. createElement + textContent only: no innerHTML anywhere. */
-
 export function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   props: { className?: string; text?: string; title?: string; attrs?: Record<string, string> } = {},
@@ -40,7 +38,6 @@ export function select(
   return s;
 }
 
-/** A text input that reports on every keystroke (no re-render, so focus is kept). */
 export function textInput(name: string, value: string, onInput: (v: string) => void, type = "text"): HTMLInputElement {
   const i = h("input", { attrs: { name, type } });
   i.value = value;
@@ -56,10 +53,6 @@ export function field(label: string, control: Node, hint?: string): HTMLElement 
   ]);
 }
 
-/**
- * One settings group (redesign v1: one container level). The title sits above the group's
- * body like a System Settings group, never inside another card.
- */
 export function section(id: string, title: string, children: (Node | null)[]): HTMLElement {
   return h("section", { className: "card", attrs: { "data-section": id } }, [
     h("h2", { className: "card-title", text: title }),

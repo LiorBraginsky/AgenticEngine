@@ -1,4 +1,3 @@
-/** Appearance ↔ Engine: a dragged pill is written without touching other settings. */
 import { test, expect } from "bun:test";
 import { sampleView } from "../settings/fixtures.test-util.js";
 import type { EngineSettings, SettingsView } from "../settings/types.js";

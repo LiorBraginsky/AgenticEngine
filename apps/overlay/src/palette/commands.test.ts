@@ -7,7 +7,6 @@ test("empty query: the conversation row first, then every command; nothing start
   expect(visibleCommands(ctx).map((c) => c.id)).toEqual(["ask", "rituals", "settings", "memory", "hide"]);
   expect(visibleCommands(ctx)[0]!.title).toBe("To conversation");
   expect(visibleCommands({ ...ctx, query: "new conversation" }).map((c) => c.title)).not.toContain("New conversation");
-  // Live test 2026-12-10: the look changes only in Settings, never from the palette.
   expect(visibleCommands({ ...ctx, query: "look" }).map((c) => c.id)).not.toContain("look");
 });
 

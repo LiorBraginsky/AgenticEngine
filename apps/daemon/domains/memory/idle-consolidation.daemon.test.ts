@@ -1,10 +1,3 @@
-/**
- * Memory audit 2026-12-10: the overlay keeps ONE socket and ONE thread open for as long as
- * it runs (one ongoing conversation), and voice turns use the same path. Distillation
- * used to run only on dismiss (socket close), so the conversation never
- * got a remembered fact into the next thread. These tests run the REAL daemon, store, write gate and
- * distiller registration with the keyless DumbTail distiller; only the brain's HTTP endpoint is fake.
- */
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -19,7 +12,6 @@ import { fakeOpenAIFetch } from "../models/testing/fake-openai-fetch.js";
 const ORIGIN = "tauri://localhost";
 const OLLAMA: EndpointConfig = { name: "ollama", baseUrl: "http://127.0.0.1:11434/v1", loopback: true, profile: "ollama" };
 
-/** A socket that stays open across turns, like the overlay's ConnectionManager. */
 async function openSocket(port: number, token: string): Promise<{
   turn: (text: string, threadId: string) => Promise<void>;
   close: () => void;
@@ -99,9 +91,7 @@ test("a thread left open (never dismissed) is distilled after it goes idle, and 
     const sock = await openSocket(port, token);
     const threadA = crypto.randomUUID();
     await sock.turn("my sister is called Dana", threadA);
-    // The socket stays open: the overlay never closed it. The fact must still land.
     await until(() => store.readDistilledFacts(50).some((f) => f.fact.includes("sister is called Dana")));
-    // A new thread (on the same socket, like after an app restart re-using the connection) sees it.
     await sock.turn("who is my sister?", crypto.randomUUID());
     expect(systemPrompts().at(-1)).toContain("sister is called Dana");
     expect(store.rawDb().query("SELECT status FROM threads WHERE thread_id = ?").get(threadA)).toEqual({ status: "active" });
@@ -115,12 +105,11 @@ test("a turn arriving before the idle delay postpones the distill; idle distills
     const thread = crypto.randomUUID();
     await sock.turn("first fact: I live in Haifa", thread);
     await sock.turn("second fact: I work on Engine", thread);
-    expect(store.readDistilledFacts(50)).toHaveLength(0); // still talking: nothing distilled yet
+    expect(store.readDistilledFacts(50)).toHaveLength(0);
     await until(() => store.readDistilledFacts(50).some((f) => f.fact.includes("I work on Engine")));
     const afterFirst = store.readDistilledFacts(50).length;
     await sock.turn("third fact: I like tea", thread);
     await until(() => store.readDistilledFacts(50).some((f) => f.fact.includes("I like tea")));
-    // Only the new tail was distilled the second time (no duplicates of the first two).
     const facts = store.readDistilledFacts(50).map((f) => f.fact);
     expect(facts.filter((f) => f.includes("I live in Haifa"))).toHaveLength(1);
     expect(store.readDistilledFacts(50).length).toBeGreaterThan(afterFirst);

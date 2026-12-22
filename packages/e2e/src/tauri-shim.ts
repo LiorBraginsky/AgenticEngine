@@ -1,17 +1,3 @@
-/**
- * A stand-in for the Tauri shell inside a plain browser page (e2e only, never shipped).
- *
- * The overlay talks to the shell through `window.__TAURI_INTERNALS__` (what @tauri-apps/api
- * calls). This init script installs that object before any page script runs:
- *   - app commands (`invoke("read_auth_token")`, `reset_engine`, ...) go to the test through the
- *     exposed binding `__e2eInvoke`, so a test both answers them and sees that they were called;
- *   - events (`listen` / `emit` / `emitTo`) are kept per page, and every emit goes to the test
- *     (`__e2eEmit`), which delivers it to each window it addresses (cross-window events work).
- * Shaped after @tauri-apps/api/mocks (mockIPC with shouldMockEvents), which does the same for one
- * window only.
- *
- * Written as a string: it runs in the page, not in Bun, and must not be bundled.
- */
 export function tauriShim(label: string): string {
   return `(() => {
   const label = ${JSON.stringify(label)};

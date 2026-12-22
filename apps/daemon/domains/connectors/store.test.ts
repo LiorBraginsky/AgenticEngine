@@ -32,7 +32,6 @@ test("add(stdio): secret env values go to the Keychain, the file holds only refs
   expect(raw).toContain('"NODE_ENV": "production"');
   expect(statSync(join(dir, CONNECTORS_FILENAME)).mode & 0o777).toBe(0o600);
   expect(secrets.get("connector.my-github-work.env.GITHUB_TOKEN")).toBe(FAKE_KEY);
-  // Survives a reload.
   const again = new ConnectorStore({ dataDir: dir, secrets });
   expect(again.list().map((c) => c.id)).toEqual(["my-github-work"]);
   const t = again.get("my-github-work")!.transport;
@@ -98,8 +97,6 @@ test("update() merges tool policies and toggles enabled", async () => {
   expect(store.update("nope", {})).toBeUndefined();
 });
 
-// ── Claude Desktop import ─────────────────────────────────────────────────
-
 function writeClaudeConfig(): string {
   const p = join(dir, "claude_desktop_config.json");
   writeFileSync(
@@ -148,8 +145,6 @@ test("import with no Claude Desktop config reports not_found", async () => {
   expect(store.previewClaudeDesktop()).toEqual({ ok: false, error: "not_found" });
   expect(await store.importClaudeDesktop()).toEqual({ ok: false, error: "not_found" });
 });
-
-// ── Keychain secrets (backends faked) ─────────────────────────────────────
 
 test("Keychain secrets: value is base64 on the stdin writer, decoded on read, foreign accounts refused", async () => {
   const kc = new Map<string, string>();
@@ -206,8 +201,6 @@ test("(B) Keychain secrets: a missing account is looked up once (cached miss), c
   expect(lookups).toBe(before + 1);
 });
 
-// ── Naming ────────────────────────────────────────────────────────────────
-
 test("deriveConnectorId: slug, 24-char cap, uniqueness suffix, fallback", () => {
   expect(deriveConnectorId("Linear", new Set())).toBe("linear");
   expect(deriveConnectorId("Linear", new Set(["linear"]))).toBe("linear-2");
@@ -237,7 +230,6 @@ test("concurrent adds of the same name never share an id (the id is reserved bef
   expect(ids).toEqual(["same", "same-2", "same-3"]);
   expect(store.list().map((c) => c.id)).toEqual(["same", "same-2", "same-3"]);
   for (const id of ids) expect(secrets.get(`connector.${id}.env.TOKEN`)).toBe(FAKE_KEY);
-  // A fresh load accepts the file (duplicate ids would quarantine it).
   expect(new ConnectorStore({ dataDir: dir, secrets }).list()).toHaveLength(3);
 });
 
@@ -260,7 +252,6 @@ test("the Engine's own connector id is reserved: never derived, and a hand-edite
   }
 });
 
-// "Always allow" (spec approval-always-allow.md) writes through update(): own keys; a failed write is undone.
 test("update: a tool key is an own property (even __proto__) and the others stay", async () => {
   const store = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets() });
   const r = await store.add({ name: "Fixture", transport: { type: "stdio", command: "node" } });
@@ -270,7 +261,6 @@ test("update: a tool key is an own property (even __proto__) and the others stay
   store.update(r.record.id, { tools: { delete_file: "auto" } });
   expect(Object.hasOwn(store.get(r.record.id)!.tools, "__proto__")).toBe(true);
   const again = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets() }).get(r.record.id)!;
-  // The loader's schema drops a "__proto__" key: after a restart that tool asks again (fail-safe).
   expect(Object.hasOwn(again.tools, "__proto__")).toBe(false);
   expect(again.tools["delete_file"]).toBe("auto");
   expect(again.tools["other"]).toBe("off");
@@ -280,7 +270,7 @@ test("update: a failed file write leaves memory as it was and throws", async () 
   const store = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets() });
   const r = await store.add({ name: "Fixture", transport: { type: "stdio", command: "node" } });
   if (!r.ok) throw new Error("add failed");
-  rmSync(dir, { recursive: true, force: true }); // the next write cannot create its temp file
+  rmSync(dir, { recursive: true, force: true });
   expect(() => store.update(r.record.id, { enabled: false, tools: { delete_file: "auto" } })).toThrow();
   const rec = store.get(r.record.id)!;
   expect(Object.hasOwn(rec.tools, "delete_file")).toBe(false);

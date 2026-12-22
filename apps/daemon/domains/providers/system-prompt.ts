@@ -1,46 +1,7 @@
-/**
- * system-prompt.ts — single source of truth for all system-prompt string assets.
- *
- * Pure data module: no imports, no I/O, only exported string constants.
- * Lives in providers/ (not memory/) because the import edge already runs
- * memory/providers → providers/ (no cycle — this is a leaf module).
- *
- * Implements ADR-0012 decisions 1+4 (memory self-awareness); spec §3.1 D1/D2.
- */
-
-// ── Base prompt (verbatim from brain-provider.ts:29-30) ───────────
-
 export const BASE_SYSTEM_PROMPT =
   "You are a concise assistant rendered in a small desktop overlay. Keep replies short.";
 
-// ── Remembered-facts section heading ─────────────────────────────────────
-// The provider renders this turn's remembered facts as a numbered section under this heading at
-// the end of the system prompt (memory-block.ts); the self-concept below points the model at it.
-
 export const MEMORY_SECTION_HEADING = "What you remember about this user" as const;
-
-// ── Memory self-concept paragraph (spec §3.1 D1) ──────────────────────────
-//
-// D1-1: truthful + unconditional "one persistent agent with memory across
-//        conversations with this user"
-// D1-2: remembered section=PAST-conversations vs conversation messages=THIS-conversation
-//        discriminator (unambiguous)
-// D1-3: never-claim-stateless / "nothing relevant" framing when absent
-// D1-4: user can view, edit, and delete via the History page
-// D1-5: never invent or write out a History link (attached automatically)
-// D1-6: cannot self-forget — agent cannot modify/delete/forget its own memory
-//        (spec §3.6 D-V6d)
-// D1-7 (v2-07 A′): FIRST check the remembered facts, USE the answer if
-//        present, NEVER say you lack info that appears in a remembered fact
-// D1-8 (v2-09 over-correction re-tighten): a STATED change/correction is captured
-//        automatically; NEVER redirect the user to History to update old info;
-//        History is only for viewing/editing/forgetting EXISTING memories the
-//        user did NOT just change.
-//
-// D1-6 AMENDMENT (2c spec §3.8): the above is the capability-ABSENT variant.
-// When the memory-action port is wired, MEMORY_SELF_CONCEPT_WITH_ACTIONS flips
-// D1-6 to honest tool-ownership. Both directions of the v2-01 lying defect
-// excluded (ADR-0016 decision 3).
 
 export const MEMORY_SELF_CONCEPT =
   'You are one persistent agent with memory across conversations with this user — not a stateless model. ' +
@@ -60,27 +21,9 @@ export const MEMORY_SELF_CONCEPT =
   'Only mention the History page for viewing, editing, or forgetting EXISTING remembered facts the user did NOT just change in this conversation. ' +
   'Never invent, fabricate, or write out a History link yourself.';
 
-// ── Composed system prompt ─────────────────────────────────────────────────
-
 export const COMPOSED_SYSTEM_PROMPT = `${BASE_SYSTEM_PROMPT}\n\n${MEMORY_SELF_CONCEPT}`;
 
 export { REMEMBERED_LABEL } from "../memory/index.js";
-
-// ── Capability-conditional self-concept (2c spec §3.8, ADR-0016 decision 3) ─
-//
-// When the memory-action port is wired (capability PRESENT), D1-6 flips from
-// "cannot self-forget" to honest tool-ownership WITH boundaries: the agent can
-// only act on facts shown THIS turn (this-turn injected slice, spec §3.3),
-// can never touch a user-pinned/edited fact (Memory window / History page for
-// those), must state plainly what it did (or that it refused/failed) after
-// acting, and must stop USING a fact it just forgot for the rest of the turn
-// (grill E-minor — the fact stays in context until the next turn's
-// re-retrieve). It is also steered on the replace lane (q#015 R1 rider 2):
-// a user-stated changed attribute of a fact in view should pass
-// `replaces_ordinal` rather than emit a near-duplicate remember.
-//
-// D1-1..5, D1-7, D1-8 carry unchanged from MEMORY_SELF_CONCEPT (spec §3.8:
-// "D1-1..5, D1-7, D1-8 carry"). ONLY D1-6 flips.
 
 export const MEMORY_SELF_CONCEPT_WITH_ACTIONS =
   'You are one persistent agent with memory across conversations with this user — not a stateless model. ' +
@@ -126,13 +69,6 @@ export const MEMORY_SEARCH_ADDENDUM =
 export const COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS_AND_SEARCH =
   `${BASE_SYSTEM_PROMPT}\n\n${MEMORY_SELF_CONCEPT_WITH_ACTIONS} ${MEMORY_SEARCH_ADDENDUM}`;
 
-/**
- * Compose the system prompt as a function of memory-action capability (spec §3.8 / §3.6 D6d,
- * ADR-0016 decision 3). `actionsPresent=false` returns COMPOSED_SYSTEM_PROMPT byte-for-byte
- * (no-port DoD line). `actionsPresent && !searchPresent` returns the 2c WITH_ACTIONS prompt
- * byte-for-byte. `searchPresent` appends the search addendum. Both directions of the v2-01
- * lying defect excluded: the agent never claims a tool it lacks nor denies one it has.
- */
 export function composeSystemPrompt(actionsPresent: boolean, searchPresent = false): string {
   if (!actionsPresent) return COMPOSED_SYSTEM_PROMPT;
   return searchPresent ? COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS_AND_SEARCH : COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS;

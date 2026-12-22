@@ -1,12 +1,3 @@
-/**
- * MCP App document builder (Phase 3a spec D4). Pure, DOM-free.
- *
- * The app's HTML is UNTRUSTED (it comes from an MCP server). It is rendered in an
- * `<iframe sandbox="allow-scripts">` (opaque origin) with `srcdoc` = a CSP `<meta>` + the HTML.
- * The CSP is built only from https origins that pass a strict re-validation; anything else is
- * dropped, so a hostile "origin" can never inject a directive or break out of the attribute.
- * The check is the wire schema's own (HTTPS_ORIGIN_RE), re-applied here.
- */
 import { HTTPS_ORIGIN_RE } from "@agentic/protocol";
 
 export interface AppCspDomains {
@@ -14,7 +5,6 @@ export interface AppCspDomains {
   resource_domains: readonly string[];
 }
 
-/** Keep only well-formed https origins (deduplicated, order kept). */
 export function sanitizeOrigins(origins: readonly string[]): string[] {
   const out: string[] = [];
   for (const o of origins) {
@@ -23,13 +13,6 @@ export function sanitizeOrigins(origins: readonly string[]): string[] {
   return out;
 }
 
-/**
- * The spec D4 policy:
- *   default-src 'none'; script-src 'unsafe-inline' <resource>; style-src 'unsafe-inline' <resource>;
- *   img-src data: blob: <resource>; font-src data: <resource>; connect-src <connect>
- * plus `base-uri 'none'; form-action 'none'` (stricter: default-src does not cover them).
- * An empty connect list becomes `connect-src 'none'`.
- */
 export function buildAppCsp(domains: AppCspDomains): string {
   const res = sanitizeOrigins(domains.resource_domains);
   const con = sanitizeOrigins(domains.connect_domains);
@@ -47,7 +30,6 @@ export function buildAppCsp(domains: AppCspDomains): string {
   ].join("; ");
 }
 
-/** Escape a string for a double-quoted HTML attribute value. */
 function escapeAttr(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -59,15 +41,6 @@ function escapeAttr(value: string): string {
 
 const LEADING_DOCTYPE = /^﻿?\s*<!doctype[^>]*>/i;
 
-/**
- * Prepend the CSP `<meta>` to the app HTML.
- *
- * The meta goes FIRST in the document (after a leading `<!doctype>` only), not after the first
- * literal "<head>": the HTML parser then opens an implicit <head> for it, so the policy is in
- * force before ANY of the app's markup is parsed. Searching for "<head>" would be bypassable
- * (a "<head>" inside an early comment or script, or a script placed before <head>). The app's own
- * later <html>/<head> tags are merged/ignored by the parser, which is standard and harmless.
- */
 export function buildAppSrcdoc(html: string, csp: string): string {
   const meta = `<meta http-equiv="Content-Security-Policy" content="${escapeAttr(csp)}">`;
   const m = LEADING_DOCTYPE.exec(html);

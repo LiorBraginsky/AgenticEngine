@@ -1,7 +1,3 @@
-/**
- * Anthropic adapter (Phase 2 S1): the REAL AI SDK + @ai-sdk/anthropic stack against a
- * fake HTTP endpoint. Asserts on the actual wire body and on the ModelEvents produced.
- */
 import { test, expect, describe, spyOn } from "bun:test";
 import { tracingChannel } from "node:diagnostics_channel";
 import { AI_SDK_TELEMETRY_TRACING_CHANNEL } from "ai";
@@ -85,7 +81,6 @@ describe("request body on the wire", () => {
   });
 
   test("no AI SDK warning about thinking for any model: we send the option the model accepts", async () => {
-    // The SDK reports an unsupported option through process.emitWarning (once per request).
     const warned = spyOn(process, "emitWarning").mockImplementation(() => undefined);
     try {
       for (const model of ["claude-sonnet-4-6", "claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-fable-5-2"]) {
@@ -263,7 +258,6 @@ describe("errors are typed events, never throws", () => {
 
 describe("request timeout", () => {
   test("a stalled response ends as an unavailable error instead of hanging", async () => {
-    // A fetch that never answers but honours its abort signal (like a half-open connection).
     const stalled = ((_input: unknown, init?: RequestInit) =>
       new Promise<Response>((_resolve, reject) => {
         init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));

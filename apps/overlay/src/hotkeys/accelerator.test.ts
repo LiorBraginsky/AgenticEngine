@@ -44,7 +44,6 @@ describe("recording a hotkey from a key press", () => {
     expect(acceleratorFromKey(key("PageDown", { shiftKey: true }), true)).toEqual({ kind: "ok", accelerator: "Shift+PageDown" });
     expect(acceleratorFromKey(key("F13"), true)).toEqual({ kind: "ok", accelerator: "F13" });
     expect(acceleratorFromKey(key("Home"), true)).toEqual({ kind: "invalid", reason: "Hold ⌘, ⌃ or ⌥ with the key." });
-    // Not for the palette hotkey.
     expect(acceleratorFromKey(key("PageUp"))).toEqual({ kind: "invalid", reason: "Hold ⌘, ⌃ or ⌥ with the key." });
     expect(formatAccelerator("PageUp")).toBe("PgUp");
   });
@@ -59,7 +58,6 @@ describe("showing a hotkey", () => {
     expect(formatAccelerator("CommandOrControl+Shift+Space")).toBe("⌘⇧Space");
     expect(formatAccelerator("Alt+Shift+Space")).toBe("⌥⇧Space");
     expect(formatAccelerator("Control+Alt+M")).toBe("⌃⌥M");
-    // Review: the mute shortcut is never recorded as another hotkey (the Engine would refuse it).
     expect(acceleratorFromKey({ code: "KeyM", metaKey: false, ctrlKey: true, altKey: true, shiftKey: false })).toEqual({ kind: "invalid", reason: "⌃⌥M is the mute shortcut." });
     expect(formatAccelerator("Alt+Up")).toBe("⌥↑");
     expect(formatAccelerator("CommandOrControl+Period")).toBe("⌘.");

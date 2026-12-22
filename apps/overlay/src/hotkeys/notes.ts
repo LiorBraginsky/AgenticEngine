@@ -1,7 +1,3 @@
-/**
- * The app shell's answer to `apply_hotkeys` (lib.rs): per hotkey, null when it is in use, or why
- * not. Parsed with an allowlist: it crosses the IPC boundary.
- */
 import type { HotkeyId } from "../settings/types.js";
 import { formatAccelerator } from "./accelerator.js";
 

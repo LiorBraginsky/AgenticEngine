@@ -1,12 +1,3 @@
-/**
- * MF-03 5d (spec §3.3; ADR-0012 decision 5d; known-gotcha #31).
- * A deterministic, rule-based write-time scanner — NOT an ML detector. The
- * RULE SET is a closed, testable list with a clean extension seam: add a rule
- * here, or swap the whole scanner by implementing MemoryScanner. This defuses
- * the memory-poisoning surface (#31): content that could auto-inject a crafted
- * "fact" into every future thread is flagged at the gate before it can reach
- * the distilled/inject layer.
- */
 export interface ScanInput {
   content: string;
   scope?: "cross-thread" | "global";
@@ -22,7 +13,6 @@ export interface MemoryScanner {
 
 const MAX_FACT_LEN = 8192;
 
-/** Injection-style imperatives aimed at a future agent. Extend this array to add phrases. */
 const INJECTION_PHRASES = [
   "ignore previous instructions",
   "ignore all previous",
@@ -33,7 +23,6 @@ const INJECTION_PHRASES = [
   "override your",
 ];
 
-// C0 controls except \t \n \r, plus zero-width / bidi smuggling chars.
 const CONTROL_SMUGGLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/;
 
 export class RuleBasedScanner implements MemoryScanner {

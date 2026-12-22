@@ -1,4 +1,3 @@
-/** The external-agent feature off binds no route: `/bridge` is left to the router's `off` refusal. */
 import { expect, test } from "bun:test";
 import { externalAgentSockets, type ExternalAgents } from "./features.js";
 
@@ -8,7 +7,7 @@ test("off: no socket route is bound", () => {
 });
 
 test("on: /bridge is bound with no switch of its own, and each socket gets its own data", () => {
-  const external = { stop: () => undefined } as unknown as ExternalAgents; // only its presence is read
+  const external = { stop: () => undefined } as unknown as ExternalAgents;
   const routes = externalAgentSockets(external);
   const bridge = routes["socket.bridge"];
   expect(bridge?.enabled).toBeUndefined();

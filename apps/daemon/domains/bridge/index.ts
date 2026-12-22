@@ -1,4 +1,3 @@
-/** The bridge domain's door: everything code outside the domain may import from it. */
 export { ApprovalHost, quietWhileAsking, VoiceApprovals, writeApproveMcpConfig } from "./approvals.js";
 export type { AskContext, Decision } from "./approvals.js";
 export { APPROVE_SERVER_FLAG, runApproveServer } from "./approve-server.js";

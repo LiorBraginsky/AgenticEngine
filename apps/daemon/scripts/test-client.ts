@@ -1,12 +1,9 @@
-// Manual test client — full resolve-path driver for 02a. Run: bun run test-client
-// Assertions live in mock-agent.daemon.test.ts; this file is for manual inspection.
 import { parseEnvelope } from "@agentic/protocol";
 import { DAEMON_PORT } from "../src/index.js";
 import { TokenStore } from "@agentic/kernel";
 import { join } from "node:path";
 import { homedir } from "node:os";
 
-// chunk-02 step-3: read the per-install token from the same dataDir the daemon uses.
 const dataDir = Bun.env.AGENTIC_DATA_DIR ?? join(homedir(), ".agentic-engine");
 const token = new TokenStore(dataDir).token();
 
@@ -26,7 +23,6 @@ ws.addEventListener("message", (e) => {
   const msg = parsed.message;
   console.log("[client] received:", msg.type, msg);
 
-  // On tool_call for show_color_picker, auto-pick the first swatch and reply.
   if (msg.type === "tool_call" && msg.payload.tool === "show_color_picker") {
     const palette = msg.payload.args.picker.palette;
     const pick = palette[0]!;

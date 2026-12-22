@@ -1,7 +1,3 @@
-/**
- * connectors-api — fake-fetch unit tests: ok / 401 / unreachable / bad JSON per route shape,
- * plus token discipline (Bearer header only, never in the URL).
- */
 import { test, expect, spyOn } from "bun:test";
 import {
   listConnectors, addConnector, updateConnector, deleteConnector, previewClaudeDesktopImport,
@@ -145,7 +141,6 @@ test("openLink: 204 -> ok; non-http(s) URL is refused client-side without a requ
 });
 
 test("slow routes: client timeouts exceed the daemon's worst case (apps/call ≥ 15 s connect + 30 s call; oauth/start ≥ 15 s discovery)", async () => {
-  // Daemon side: APP_CALL_DEADLINE_MS = 45 s, OAUTH_START_DEADLINE_MS = 15 s (connectors/manager.ts).
   expect(APP_CALL_TIMEOUT_MS).toBeGreaterThan(15_000 + 30_000);
   expect(OAUTH_START_TIMEOUT_MS).toBeGreaterThan(15_000);
   const delays: number[] = [];
@@ -155,7 +150,6 @@ test("slow routes: client timeouts exceed the daemon's worst case (apps/call ≥
     return realSetTimeout(fn, ms);
   }) as typeof setTimeout);
   try {
-    // Even with a short default for the quick routes, the slow routes keep their own timeout.
     const { d } = deps(() => json(200, { result: {}, authorization_url: "https://auth.example.com/a" }));
     d.timeoutMs = 8000;
     await callAppTool(d, { connector_id: "weather", tool_name: "forecast", arguments: {} });
@@ -184,8 +178,6 @@ test("catalog add: client timeout ≥ 25 s (a Keychain write may show a system p
   }
   expect(delays).toEqual([CATALOG_ADD_TIMEOUT_MS]);
 });
-
-// ── Catalog ───────────────────────────────────────────────────────────────
 
 const catalogEntry: CatalogEntryView = {
   id: "filesystem", name: "Files (one folder)", description: "Read files in one folder.", category: "files",

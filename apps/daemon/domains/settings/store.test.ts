@@ -95,7 +95,6 @@ test("the file the store writes is the fixture the Tauri shell's hotkeys test re
     expect(store.save({ hotkeys: { palette: "Alt+K", voice: "PageUp" }, usage: "voice", voice: { enabled: true } }).ok).toBe(true);
     const written = readFileSync(join(dir, SETTINGS_FILENAME), "utf8");
     const fixture = readFileSync(join(import.meta.dir, "../../../../apps/overlay/src-tauri/fixtures/settings-daemon-written.json"), "utf8");
-    // If this fails, regenerate the fixture from the store's output and re-run `cargo test --lib hotkeys`.
     expect(written).toBe(fixture);
   } finally {
     rmSync(dir, { recursive: true, force: true });

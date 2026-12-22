@@ -1,7 +1,3 @@
-/**
- * What the speak-first routes (/proactive) take and answer (client side). The reply schemas are
- * exactly what the overlay's proactive client checks today; the daemon keeps its own declarations.
- */
 import { z } from "zod";
 
 export const ProactiveAction = z.union([
@@ -36,10 +32,7 @@ export type ProactiveStatus = z.infer<typeof ProactiveStatus>;
 
 export type CardEvent = "shown" | "withdrawn" | "opened" | "dismissed" | "why" | "mute_today" | "never" | "say";
 
-/** GET /proactive query: new items after `after` (a sequence number) in outbox `epoch`. */
 export interface OutboxQuery { after: string; epoch?: string }
-/** Request bodies (what the overlay sends; the daemon re-validates). */
 export interface CardEventRequest { event: CardEvent }
 export interface RestoreRequest { key: string }
-/** The speak-first and settings routes share one quick-call client timeout. */
 export const PROACTIVE_TIMEOUT_MS = 5000;

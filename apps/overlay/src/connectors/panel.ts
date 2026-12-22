@@ -1,16 +1,3 @@
-/**
- * Connectors panel (Phase 3a spec D6) — `mountConnectorsPanel(el, deps)`.
- *
- * Lists connectors (status with what to do about a failure, when it was last checked, "Check
- * again", enable toggle, per-tool policy, delete, sign-in for needs_auth),
- * offers the curated catalog (cards with an Add button, an inline form for folders / API keys,
- * Sign in for OAuth entries), imports from Claude Desktop (preview → pick → confirm), and adds
- * connectors by https URL or as a local command. The Settings window hosts it (settings.ts, below the settings form).
- *
- * All daemon data is untrusted text: DOM via createElement + textContent only, never innerHTML.
- * Add/delete/import are followed by a re-list; a PATCH (enable, policy) re-renders that one
- * connector from the daemon's reply. Either way the view shows the daemon's state.
- */
 import {
   listConnectors, addConnector, updateConnector, deleteConnector, previewClaudeDesktopImport,
   confirmClaudeDesktopImport, startOAuth, openLink, checkConnector, describeFailure, isHttpUrl, listCatalog, addFromCatalog,
@@ -20,13 +7,10 @@ import {
 
 export interface ConnectorsPanelDeps {
   api: ConnectorsApiDeps;
-  /** Clock for "checked … ago" (tests). */
   now?: () => number;
-  /** Schedules the re-list while a connector is still connecting (tests); default setTimeout 1.5 s. Returns a cancel. */
   scheduleSettle?: (fn: () => void) => () => void;
 }
 
-/** What to do about each kind of failure (daemon ConnectorErrorKind). */
 export const ERROR_HINTS: Record<string, string> = {
   not_installed: "The command could not be started. Install it (for npx: Node.js, for uvx: uv) and check again.",
   missing_secret: "A key or token for this connector is missing. Remove it and add it again with the key.",
@@ -38,7 +22,6 @@ export const ERROR_HINTS: Record<string, string> = {
   server: "The server reported an error. Check again, or remove and re-add it.",
 };
 
-/** "checked just now" / "checked 5 min ago" / "checked 2 h ago" / "checked 3 d ago". */
 export function describeChecked(checkedAt: number, now: number): string {
   const s = Math.max(0, Math.round((now - checkedAt) / 1000));
   if (s < 60) return "checked just now";
@@ -49,7 +32,6 @@ export function describeChecked(checkedAt: number, now: number): string {
   return `checked ${Math.round(h / 24)} d ago`;
 }
 
-/** One line over the list, e.g. "2 ready · 1 needs sign-in · 1 error". Empty when nothing is enabled. */
 export function summarize(connectors: ConnectorView[]): string {
   const count = (st: ConnectorView["status"]) => connectors.filter((c) => c.status === st).length;
   const parts: string[] = [];
@@ -64,13 +46,10 @@ export function summarize(connectors: ConnectorView[]): string {
   return parts.join(" · ");
 }
 
-/** Re-list at most this many times in a row while something is still connecting. */
 const MAX_SETTLE_RELISTS = 10;
 
 export interface ConnectorsPanel {
-  /** Re-list connectors from the daemon (e.g. on window focus). */
   refresh(): Promise<void>;
-  /** Remove the panel's DOM. */
   destroy(): void;
 }
 
@@ -114,10 +93,8 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   let cancelSettle: (() => void) | undefined;
   let settleCount = 0;
   let destroyed = false;
-  /** The connectors as last shown (the list, or a row re-rendered from a reply). */
   let shown: ConnectorView[] = [];
 
-  // ── Catalog ────────────────────────────────────────────────────────────
   const catalogSection = h("section", "cx-section cx-catalog");
   catalogSection.appendChild(h("h2", undefined, "Catalog"));
   catalogSection.appendChild(h("p", "cx-note", "Popular MCP servers, checked by the Engine team. Adding one turns it on."));
@@ -126,7 +103,6 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   const catalogList = h("ul", "cx-catalog-list");
   catalogSection.append(catalogBtn, catalogList);
 
-  // ── Import from Claude Desktop ─────────────────────────────────────────
   const importSection = h("section", "cx-section cx-import");
   importSection.appendChild(h("h2", undefined, "Import from Claude Desktop"));
   const previewBtn = h("button", "cx-btn cx-import-preview", "Import from Claude Desktop…");
@@ -134,7 +110,6 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   const previewArea = h("div", "cx-import-area");
   importSection.append(previewBtn, previewArea);
 
-  // ── Add by URL ─────────────────────────────────────────────────────────
   const urlForm = h("form", "cx-section cx-add-url");
   urlForm.appendChild(h("h2", undefined, "Add by URL"));
   const urlName = h("input", "cx-input cx-url-name");
@@ -147,7 +122,6 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   urlSubmit.type = "submit";
   urlForm.append(labelled("Name", urlName), labelled("Server URL (https)", urlInput), urlSubmit);
 
-  // ── Add local (command + args) ─────────────────────────────────────────
   const localForm = h("form", "cx-section cx-add-local");
   localForm.appendChild(h("h2", undefined, "Add local server"));
   const localName = h("input", "cx-input cx-local-name");
@@ -166,8 +140,6 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     labelled("Arguments (one per line)", localArgs), localSubmit,
   );
 
-  // One "+ Add connector" (redesign v1, audit A-19): catalog, import, URL and local server stay
-  // folded behind it, so the list of connectors is what the section shows first.
   const addArea = h("div", "cx-add");
   addArea.hidden = true;
   addArea.append(catalogSection, importSection, urlForm, localForm);
@@ -190,11 +162,10 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   };
 
   let listSeq = 0;
-  /** Re-list. Returns false (and reports) when the list could not be loaded. */
   async function reload(): Promise<boolean> {
     const seq = ++listSeq;
     const r = await listConnectors(api);
-    if (seq !== listSeq) return true; // a newer reload superseded this one
+    if (seq !== listSeq) return true;
     if (r.kind !== "ok") {
       list.replaceChildren();
       shown = [];
@@ -212,7 +183,6 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (await reload()) say(list.childElementCount === 0 ? "No connectors yet." : "");
   }
 
-  /** Run a mutation, re-list, then report the mutation's outcome. */
   async function mutate<T>(op: () => Promise<ApiResult<T>>, okMessage?: (data: T) => string): Promise<ApiResult<T>> {
     const r = await op();
     settleCount = 0;
@@ -222,7 +192,6 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     return r;
   }
 
-  /** PATCH one connector and re-render just its row from the reply (on failure, from `c` as it was). */
   async function patchConnector(c: ConnectorView, patch: ConnectorPatch): Promise<void> {
     const r = await updateConnector(api, c.id, patch);
     if (r.kind === "ok") say("");
@@ -230,23 +199,20 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     replaceRow(r.kind === "ok" ? r.data : latest(c));
   }
 
-  /** The newest view of `c` the panel has (a re-list may have come in since its row was drawn). */
   function latest(c: ConnectorView): ConnectorView {
     return shown.find((x) => x.id === c.id) ?? c;
   }
 
-  /** Re-render one connector's row from `v` and keep the summary and the settle loop in step. */
   function replaceRow(v: ConnectorView): void {
     if (destroyed) return;
     const row = [...list.children].find((li) => li instanceof HTMLElement && li.dataset.id === v.id);
-    if (row === undefined) return; // not shown any more (a newer list without it, or a failed list)
+    if (row === undefined) return;
     row.replaceWith(renderConnector(v));
     shown = shown.map((x) => (x.id === v.id ? v : x));
-    settleCount = 0; // a user action: the settle budget starts again
+    settleCount = 0;
     afterRender();
   }
 
-  /** Sign in to an OAuth connector: the daemon returns the URL, the system browser opens it. */
   async function startSignIn(id: string, name: string, btn: HTMLButtonElement): Promise<void> {
     btn.disabled = true;
     const r = await startOAuth(api, id);
@@ -267,8 +233,6 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   function afterRender(): void {
     const connectors = shown;
     summary.textContent = summarize(connectors);
-    // Something still connecting (just added, enabled or signed in): look again shortly, a bounded
-    // number of times, so the row settles on ready / error without the user re-opening Settings.
     cancelSettle?.();
     cancelSettle = undefined;
     const pending = connectors.some((c) => c.enabled && (c.status === "connecting" || c.status === "idle"));
@@ -280,7 +244,6 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     }
   }
 
-  /** "Check again": reconnect now and show the fresh state of that one row. */
   async function checkAgain(c: ConnectorView, btn: HTMLButtonElement): Promise<void> {
     btn.disabled = true;
     btn.textContent = "Checking…";
@@ -392,7 +355,6 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     return li;
   }
 
-  // ── Catalog flow ───────────────────────────────────────────────────────
   let catalogOpen = false;
   let catalogSeq = 0;
 
@@ -516,7 +478,6 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     return li;
   }
 
-  // ── Import flow ────────────────────────────────────────────────────────
   previewBtn.addEventListener("click", () => {
     previewBtn.disabled = true;
     void (async () => {
@@ -573,7 +534,6 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     previewArea.replaceChildren(ul, note, confirm, cancel);
   }
 
-  // ── Add forms ──────────────────────────────────────────────────────────
   urlForm.addEventListener("submit", (e) => {
     e.preventDefault();
     const name = urlName.value.trim();
@@ -611,7 +571,6 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   };
 }
 
-/** One argument per line; surrounding whitespace trimmed, blank lines dropped. No shell parsing. */
 export function parseArgLines(text: string): string[] {
   return text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
 }

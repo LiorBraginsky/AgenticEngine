@@ -1,35 +1,20 @@
-/**
- * turn-actions.ts — which tools the agent ran for which reply, so a later turn can be told.
- *
- * The stored thread keeps only the words of each turn. Without a record of its own tool calls,
- * the model later denies having done them ("I did not remember anything"). Two sources:
- *   - ReplyActionLog: every tool of a turn, kept in RAM for the daemon's life (bounded).
- *   - memory_action_events: the durable audit of remember/forget, read back after a restart.
- * Neither stores anything new: the log is RAM only, the audit table already exists.
- *
- * Pure module: no I/O.
- */
 import type { RememberedFact, SessionMessage, TailMeta, TurnAction } from "./memory-provider.js";
 import type { MemoryActionEventRow } from "./store.js";
 
-/** One message of the hydrated tail with where it sits in the store. */
 export interface TailEntry extends TailMeta {
   message: SessionMessage;
 }
 
-/** Threads kept in the log; the oldest one used goes first. */
 const MAX_THREADS = 20;
-/** Replies with actions kept per thread (more than the hydrated tail ever shows). */
 const MAX_REPLIES_PER_THREAD = 60;
 
-/** RAM record: thread id → assistant message id → the tools that reply ran. */
 export class ReplyActionLog {
   private readonly threads = new Map<string, Map<string, readonly TurnAction[]>>();
 
   record(threadId: string, messageId: string, actions: readonly TurnAction[]): void {
     if (actions.length === 0) return;
     const replies = this.threads.get(threadId) ?? new Map<string, readonly TurnAction[]>();
-    this.threads.delete(threadId); // re-insert: most recently used last
+    this.threads.delete(threadId);
     this.threads.set(threadId, replies);
     replies.set(messageId, actions.map((a) => ({ tool: a.tool, outcome: a.outcome })));
     while (replies.size > MAX_REPLIES_PER_THREAD) replies.delete(replies.keys().next().value!);
@@ -41,10 +26,8 @@ export class ReplyActionLog {
   }
 }
 
-/** Replies kept by each per-reply fact log; the oldest recorded goes first. */
 const MAX_RECALLED_REPLIES = 500;
 
-/** RAM record: reply message id → a list about that reply. Bounded; gone after a restart. */
 class ReplyFactLog<T> {
   private readonly replies = new Map<string, readonly T[]>();
 
@@ -59,7 +42,6 @@ class ReplyFactLog<T> {
     return this.replies.get(messageId);
   }
 
-  /** Takes every item `gone` matches out of every reply (order and bound kept). */
   protected dropWhere(gone: (item: T) => boolean): void {
     for (const [id, items] of this.replies) {
       const kept = items.filter((i) => !gone(i));
@@ -70,29 +52,17 @@ class ReplyFactLog<T> {
   }
 }
 
-/**
- * RAM record: reply message id → the ids of the remembered facts the model marked as used for
- * it. Bounded; gone after a daemon restart (nothing new is stored).
- */
 export class RecalledFactLog extends ReplyFactLog<string> {
   record(messageId: string, factIds: readonly string[]): void {
     this.put(messageId, [...new Set(factIds)]);
   }
 }
 
-/**
- * RAM record: reply message id → the facts that reply's own remember calls created (the port's
- * fact id and the text asked for), in call order. The only source of a remembered line's fact id
- * (Undo). A fact a later remember replaced is dropped from every reply for good, so a replace
- * back to the old text never gives an earlier line its Undo again. Same bound; gone after a
- * daemon restart (nothing new is stored).
- */
 export class RememberedFactLog extends ReplyFactLog<RememberedFact> {
   record(messageId: string, facts: readonly RememberedFact[]): void {
     this.put(messageId, facts.map((f) => ({ factId: f.factId, text: f.text })));
   }
 
-  /** A remember replaced these facts: no reply keeps them. */
   dropReplaced(factIds: readonly string[]): void {
     if (factIds.length === 0) return;
     const gone = new Set(factIds);
@@ -100,19 +70,12 @@ export class RememberedFactLog extends ReplyFactLog<RememberedFact> {
   }
 }
 
-/** Where a stored message sits in its thread's turns: who said it, in which session, when. */
 export interface TurnSlot {
   role: "user" | "assistant";
   sessionId: string;
   createdAt: number;
 }
 
-/**
- * The one rule tying a memory-action event to a turn. A turn's messages are stored after its tools
- * ran, so the event belongs to the first stored message at or after it (-1: none).
- * The slots are read once; each event then costs a binary search over the running maximum of
- * createdAt (its first index reaching an event's time is the first slot at or after that time).
- */
 export function slotFinder(slots: readonly Pick<TurnSlot, "createdAt">[]): (eventAt: number) => number {
   const reach: number[] = [];
   for (const s of slots) reach.push(Math.max(reach[reach.length - 1] ?? -Infinity, s.createdAt));
@@ -128,18 +91,10 @@ export function slotFinder(slots: readonly Pick<TurnSlot, "createdAt">[]): (even
   };
 }
 
-/** A turn is a user message and the reply right after it in the same session. */
 function isTurn(user: TurnSlot | undefined, reply: TurnSlot | undefined): boolean {
   return user?.role === "user" && reply?.role === "assistant" && reply.sessionId === user.sessionId;
 }
 
-/**
- * Ties each durable memory-action event to the reply of its turn (eventSlot): the first stored
- * message at or after the event is that turn's user message; the reply right after it (same
- * session) gets the event. An event whose turn stored no reply (a failed turn), or that may
- * belong to a turn cut off before the tail (`tailComplete` false and the event lands on the
- * first entry), is left out rather than given to the wrong reply. Events keep their order.
- */
 export function eventsByReply<E extends { created_at: number }>(
   entries: readonly TailEntry[],
   events: readonly E[],
@@ -160,7 +115,6 @@ export function eventsByReply<E extends { created_at: number }>(
   return out;
 }
 
-/** eventsByReply, each event as the tool it was (name and outcome only). */
 export function auditActionsByReply(
   entries: readonly TailEntry[],
   events: readonly MemoryActionEventRow[],
@@ -176,12 +130,6 @@ export function auditActionsByReply(
   return out;
 }
 
-/**
- * The events of the turn that `slots[index]` is part of (its user message and that message's
- * reply), by the same rule as auditActionsByReply: an event belongs to the message slotFinder
- * finds for it. Each event's slot is computed once per call; the returned lookup is then cheap
- * per message. Used to scrub forgotten messages' turns from the audit trail.
- */
 export function turnEvents<E extends { created_at: number }>(slots: readonly TurnSlot[], events: readonly E[]): (index: number) => E[] {
   const slotOf = slotFinder(slots);
   const bySlot = new Map<number, E[]>();
@@ -203,7 +151,6 @@ export function turnEvents<E extends { created_at: number }>(slots: readonly Tur
   };
 }
 
-/** The tail's messages, each reply carrying its actions: the RAM log first, else the audit. */
 export function withReplyActions(
   entries: readonly TailEntry[],
   logged: ReadonlyMap<string, readonly TurnAction[]> | undefined,

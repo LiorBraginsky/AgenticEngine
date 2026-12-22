@@ -31,7 +31,7 @@ test("the options type has no hostname", () => {
     port: 0,
     fetch: () => new Response("ok"),
   };
-  expect(options.port).toBe(0); // built, never served
+  expect(options.port).toBe(0);
 });
 
 test("the loopback host is 127.0.0.1", () => {

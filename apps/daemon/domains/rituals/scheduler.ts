@@ -1,22 +1,11 @@
-/**
- * Ritual scheduler (spec rituals-and-commitments §2).
- *
- * One timer; each tick looks at (lastTick, now] and records every ritual occurrence in it as a
- * run (unique per ritual + time, so restarts never duplicate). A fresh occurrence (within the grace
- * window) is `due` and offered to proactivity; an older one (the Mac slept) is `missed`, silently.
- * Open commitments whose due time passed are offered as reminders once. The scheduler never
- * decides spoken vs card: ProactivityPort does (ADR-0022).
- */
 import type { ProactivityPort } from "../proactivity/index.js";
 import type { Ritual, RitualStore } from "./store.js";
 
 export const TICK_MS = 30_000;
 export const GRACE_MS = 2 * 60 * 60_000;
-/** A longer gap (the Mac was off for weeks) only looks back this far. */
 const MAX_LOOKBACK_MS = 7 * 24 * 60 * 60_000;
 const LAST_TICK_KEY = "scheduler.lastTick";
 
-/** Local wall-clock occurrences of a ritual in (fromExclusive, toInclusive], oldest first. */
 export function occurrencesBetween(ritual: Pick<Ritual, "times" | "days">, fromExclusive: number, toInclusive: number): number[] {
   if (toInclusive <= fromExclusive) return [];
   const out: number[] = [];
@@ -63,7 +52,6 @@ export class RitualScheduler {
     this.timer = undefined;
   }
 
-  /** One pass; serialized (a slow offer never overlaps the next tick). Exposed for tests. */
   tick(): Promise<void> {
     this.running ??= this.doTick().finally(() => {
       this.running = undefined;
@@ -75,7 +63,6 @@ export class RitualScheduler {
     const { store } = this.opts;
     const now = this.now();
     const saved = Number(store.getMeta(LAST_TICK_KEY));
-    // First start: no backfill. A clock that went backwards: start again from now.
     const last = Number.isFinite(saved) && saved > 0 && saved <= now ? Math.max(saved, now - MAX_LOOKBACK_MS) : now;
     store.setMeta(LAST_TICK_KEY, String(now));
     const offers: Array<() => Promise<unknown>> = [];

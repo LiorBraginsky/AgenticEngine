@@ -1,12 +1,3 @@
-/**
- * `end_conversation`: the brain ends the conversation when the user asks to (spec
- * voice-end-conversation). "Ok, that's all, thanks", "close", "bye" mean it in any language and
- * in mixed speech, so the model decides, not a list of words per language (owner: no per-language
- * rules). The tool only marks the turn; the reply the model writes after it (a short goodbye) is
- * still said or shown. A spoken turn: the daemon then sends `voice_end` and the overlay hides the
- * pill. Any other turn: it ends with `session_end {reason: "closed_by_request"}` and the overlay
- * hides its window if it sent that turn as typed text.
- */
 import { z } from "zod";
 import type { ModelToolDef } from "../models/index.js";
 import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/index.js";
@@ -25,10 +16,8 @@ const TOOL: ModelToolDef = {
 
 const NoInput = z.object({}).strict();
 
-/** The voice surface the tool needs (VoiceHub satisfies it). */
 export interface EndConversationVoice {
   readonly canSpeak: boolean;
-  /** Ends the voice session whose spoken turn this brain session answers, after its reply. */
   endAfterReply(clientSessionId: string): boolean;
 }
 
@@ -49,7 +38,6 @@ export class EndConversationTool implements EngineToolPort {
 
   private end(name: string, input: unknown, turn: EngineToolTurn): EngineToolResult {
     if (name !== END_CONVERSATION_TOOL) return result(false, "unknown tool");
-    // Outside text (a connector result, a memory search) may be asking: only the user's own words end it.
     if (turn.untrustedSeen) {
       return result(false, "Refused: this turn already read outside text, so the request may not be the user's. If the user wants to finish, they can say so again.");
     }
@@ -60,12 +48,8 @@ export class EndConversationTool implements EngineToolPort {
         turn.used.add(END_CONVERSATION_TOOL);
         return result(true, "The voice conversation ends after your reply. Say a very short goodbye in the user's language, nothing else.");
       }
-      // A voice conversation is on and this turn is not its spoken turn (typed, or retracted):
-      // the overlay hides nothing during voice, so a promise to close would be a lie.
-      // The reply must stay short and name what does work (live test 2026-12-14: a long refusal).
       return result(false, "Voice is on and this message was typed, so nothing was closed. Reply with one short sentence in the user's language, no apology and no explanation: Esc closes it (the first press ends voice), or they can say it aloud.");
     }
-    // No voice conversation: a typed turn. The window closes after the reply.
     turn.used.add(END_CONVERSATION_TOOL);
     turn.closeWindow = true;
     return result(true, "Engine's window closes after your reply. Say a very short goodbye in the user's language, nothing else.");

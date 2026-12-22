@@ -11,7 +11,6 @@ import { defaultSettings } from "./schema.js";
 const SHA = "a".repeat(64);
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status });
 
-/** A fake Hub: the list answer and one tree per repository. */
 function hub(list: unknown, trees: Record<string, unknown> = {}) {
   const urls: string[] = [];
   const fetchFn: FetchFn = async (url) => {
@@ -98,8 +97,6 @@ test("a file without a lowercase 64-digit SHA-256 or without a plain name is ref
     expect([path, await pickOnly(path, SHA)]).toEqual([path, { ok: false, reason: "no_file" }]);
   }
 });
-
-// ── through the routes and the library ──
 
 let dir = "";
 afterEach(() => {

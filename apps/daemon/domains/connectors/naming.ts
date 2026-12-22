@@ -1,21 +1,11 @@
-/**
- * Connector ids and qualified tool names (Phase 3a spec, Terms).
- */
-
 import { ENGINE_CONNECTOR_ID } from "@agentic/contracts";
 
 const ID_MAX = 24;
 export const QUALIFIED_NAME_MAX = 64;
 
-/**
- * The Engine's own first-party "connector" (ADR-0022 §5 approval card), defined with the card in
- * @agentic/contracts. No user connector may take this id: the store never derives it and drops a
- * record that carries it.
- */
 export { ENGINE_CONNECTOR_ID } from "@agentic/contracts";
 export const RESERVED_CONNECTOR_IDS: ReadonlySet<string> = new Set([ENGINE_CONNECTOR_ID]);
 
-/** `My GitHub (work)` → `my-github-work`, unique among `taken` and never reserved, ≤ 24 chars, `[a-z0-9-]`. */
 export function deriveConnectorId(name: string, taken: ReadonlySet<string>): string {
   const base =
     name
@@ -34,10 +24,6 @@ export function deriveConnectorId(name: string, taken: ReadonlySet<string>): str
   }
 }
 
-/**
- * `<connectorId>__<toolName>`, characters outside `[A-Za-z0-9_-]` replaced by `_`, cut to 64.
- * Collisions (after cutting/sanitizing) get a numeric suffix; `taken` is updated.
- */
 export function qualifyToolName(connectorId: string, toolName: string, taken: Set<string>): string {
   const raw = `${connectorId}__${toolName}`.replace(/[^A-Za-z0-9_-]/g, "_");
   let name = raw.slice(0, QUALIFIED_NAME_MAX);

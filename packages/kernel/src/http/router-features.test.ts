@@ -1,4 +1,3 @@
-/** A route that names a feature may be left unbound (the feature is off); every other route must be bound. */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { HTTP_ROUTES, type HttpSurfaceId, type RouteIdOf, type RouteSpec } from "@agentic/contracts";
 import { createRouter, createSurfaceRouter, Upgrade, type Bindings, type HttpSurfaceBinding, type SocketSurfaceBinding, type TokenVerifier } from "./router.js";
@@ -7,11 +6,9 @@ const PORT = 7777;
 const HOST = `127.0.0.1:${PORT}`;
 const OVERLAY = "tauri://localhost";
 const FOREIGN = "https://foreign.example";
-/** The fake verifier's one accepted token (built here, not a key-shaped literal). */
 const TOKEN = ["fake", "token"].join("-");
 const verifier: TokenVerifier = { verify: (h) => h === `Bearer ${TOKEN}`, verifyToken: (p) => p === TOKEN };
 
-// Refusals are logged; keep them out of the test output.
 let errorSpy: ReturnType<typeof spyOn> | undefined;
 beforeAll(() => {
   errorSpy = spyOn(console, "error").mockImplementation(() => undefined);
@@ -38,7 +35,6 @@ function bindings(socket: SocketSurfaceBinding<SocketData>["routes"]): Bindings<
 }
 const MAIN = { data: () => ({ route: "main" }) };
 const VOICE = { data: () => ({ route: "voice" }) };
-/** The bridge's feature off: today's way (bound, switch off) and the new one (not bound). */
 const switchedOff = bindings({ "socket.main": MAIN, "socket.voice": VOICE, "socket.bridge": { enabled: () => false, data: () => ({ route: "bridge" }) } });
 const unbound = bindings({ "socket.main": MAIN, "socket.voice": VOICE });
 

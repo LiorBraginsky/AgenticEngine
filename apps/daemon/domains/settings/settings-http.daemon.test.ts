@@ -1,8 +1,3 @@
-/**
- * Settings HTTP surface through the real daemon (startDaemon on an ephemeral port, a
- * temp data dir, the real SettingsStore and TokenStore). Only the Keychain status is
- * faked, so the test never shells out to /usr/bin/security.
- */
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -24,7 +19,6 @@ beforeAll(async () => {
   process.env.LLM_PROVIDER = "mock";
   process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
   const { startDaemon } = await import("../../src/index.js");
-  // Its own env copy: saved settings update the daemon's env live, never this process's.
   server = startDaemon(0, undefined, undefined, null, {
     env: { ...process.env },
     keyStatus: (name) => {
@@ -33,7 +27,7 @@ beforeAll(async () => {
     },
   });
   PORT = server.port!;
-  token = new TokenStore(dataDir).token(); // same idiom as the other daemon tests
+  token = new TokenStore(dataDir).token();
 });
 
 afterAll(async () => {
@@ -114,7 +108,6 @@ test("PUT valid settings: saved to disk; a model change applies at once (no rest
   expect(res.status).toBe(200);
   const body = (await res.json()) as { settings: { models: { brain: string } }; status: { restartRequired: boolean } };
   expect(body.settings.models.brain).toBe("openai-compat:qwen3:8b@ollama");
-  // Lior, 2026-12-10: model changes must not need a restart.
   expect(body.status.restartRequired).toBe(false);
   expect((body.status as unknown as { running: Record<string, { ref: string | null }> }).running["brain"]?.ref).toBe(
     "openai-compat:qwen3:8b@ollama",

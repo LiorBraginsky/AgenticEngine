@@ -1,26 +1,16 @@
-/**
- * Quick setup's "Other…" choice: any OpenAI-compatible server by its address, a model id and,
- * for a server outside this Mac, a key. Tools stay off unless the user ticks the box, which
- * shows what that sends (owner, 2026-12-19). The writes live in provider-setup.ts.
- * DOM via createElement + textContent only.
- */
 import { h } from "./dom.js";
 import type { SettingsView } from "./types.js";
 
-/** The server the "Other…" choice writes. */
 export const CUSTOM_ENDPOINT = "custom";
-/** Shown when the user says a server's models may call tools (owner's text, 2026-12-19). */
 export const TOOLS_WARNING =
   "This model will get Engine's tools. Memory it asks for and connector results are sent to this server. Risky actions still ask you first.";
 
-/** What the form keeps across a redraw (never the key). */
 export interface CustomForm {
   baseUrl: string;
   model: string;
   tools: boolean;
 }
 
-/** A server on this Mac: the Engine needs no key for it. */
 export function isLoopbackUrl(url: string): boolean {
   try {
     const host = new URL(url).hostname;
@@ -32,21 +22,13 @@ export function isLoopbackUrl(url: string): boolean {
 
 export interface CustomFormState {
   view: SettingsView | null;
-  /** What was typed before a redraw; undefined: filled from the saved server. */
   form: CustomForm | undefined;
   error: string | undefined;
-  /** The Keychain holds this server's key. */
   keySaved: boolean;
-  /** The model the roles use on this server now ("" when none). */
   savedModel: string;
-  /** The warning appeared or went: the window may need another height. */
   onResize: (() => void) | undefined;
 }
 
-/**
- * The form, filled from the settings when a server was saved before. `submit` gets the typed
- * fields and the key's input (to read and clear); `actions` is the caller's buttons row.
- */
 export function customServerForm(d: CustomFormState, submitTo: (form: CustomForm, key: HTMLInputElement) => void, actions: (submit: () => void) => Node): Node[] {
   const ep = d.view?.settings.endpoints[CUSTOM_ENDPOINT];
   const start: CustomForm = d.form ?? { baseUrl: ep?.baseUrl ?? "", model: d.savedModel, tools: ep?.tools === true };

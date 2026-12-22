@@ -1,8 +1,3 @@
-/**
- * The models Engine runs itself: downloads into its own server's folder (pinned size and
- * SHA-256 through the kernel's download door), one at a time, with progress; removal. After a
- * change the server starts again so it sees the folder (models/model-server.ts).
- */
 import { DownloadError, downloadToFile, ensureDir, removeFile, type DownloadOptions } from "@agentic/kernel";
 import { join } from "node:path";
 import { MODEL_FILE_SUFFIX, type ModelServer } from "../models/index.js";
@@ -19,7 +14,6 @@ export type EngineModelState =
 export interface EngineModelLibraryOptions {
   server: Pick<ModelServer, "available" | "models" | "restart">;
   modelsDir: string;
-  /** Tests inject a fake. */
   download?: (url: string, dest: string, opts: DownloadOptions) => Promise<void>;
   log?: (line: string) => void;
 }
@@ -32,7 +26,6 @@ const FAILED: Record<DownloadError["reason"], string> = {
   io: "The file could not be written. Is the disk full?",
 };
 
-/** The model id a role names on Engine's server (`openai-compat:<id>@engine`), per role. */
 export function engineModelsInUse(s: Pick<EngineSettings, "models">): Set<string> {
   const out = new Set<string>();
   for (const ref of Object.values(s.models)) {
@@ -42,22 +35,16 @@ export function engineModelsInUse(s: Pick<EngineSettings, "models">): Set<string
   return out;
 }
 
-/** The id the server gives a file: its name without `.gguf`. */
 export const servedId = (m: Pick<EngineModel, "file">): string => m.file.slice(0, -MODEL_FILE_SUFFIX.length);
 
 export class EngineModelLibrary {
   private readonly busy = new Map<string, EngineModelState>();
   private readonly queue: EngineModel[] = [];
   private running = false;
-  /** Catalogue picks this run (queued, downloading or failed); on disk they list themselves. */
   private readonly picked = new Map<string, EngineModel>();
 
   constructor(private readonly opts: EngineModelLibraryOptions) {}
 
-  /**
-   * Every model to show: Engine's list, catalogue picks, then any other GGUF in the folder
-   * (downloaded from the catalogue in an earlier run), named by its file.
-   */
   catalogue(): EngineModel[] {
     const known = [...ENGINE_MODELS, ...[...this.picked.values()].filter((p) => !ENGINE_MODELS.some((m) => m.file === p.file))];
     const files = new Set(known.map((m) => m.file));
@@ -68,7 +55,6 @@ export class EngineModelLibrary {
     return [...known, ...earlier];
   }
 
-  /** Queue a catalogue pick (hub-catalog.ts pinned its file). False as request() is. */
   add(model: EngineModel): boolean {
     const same = this.catalogue().find((m) => m.file === model.file);
     if (same !== undefined) return this.request(same.id);
@@ -91,7 +77,6 @@ export class EngineModelLibrary {
     );
   }
 
-  /** Queue a download. False when it is already there, queued or running. */
   request(id: string): boolean {
     const m = this.catalogue().find((e) => e.id === id);
     const st = this.states()[id];

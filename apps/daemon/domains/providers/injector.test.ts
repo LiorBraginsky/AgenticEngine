@@ -47,8 +47,6 @@ describe("buildInjector", () => {
     expect(typeof active.advance).toBe("function");
   });
 
-  // ── 2c chunk-02: MemoryActionPort DI wiring (ADR-0016 decision 3) ─────────
-
   it("(v) LLM_PROVIDER='llm' with NO memoryActionPort dep returns the byte-identical singleton", () => {
     const active = buildInjector({ LLM_PROVIDER: "llm" });
     expect(active.id).toBe("llm");

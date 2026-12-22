@@ -3,7 +3,7 @@ import type { ModelClient } from "../models/index.js";
 import type { EngineToolTurn } from "../providers/index.js";
 import { END_CONVERSATION_TOOL, EndConversationTool } from "./end-conversation-tool.js";
 
-const model = {} as ModelClient; // never called by this tool
+const model = {} as ModelClient;
 const turn = (untrustedSeen = false, clientSessionId: string | null = "c1"): EngineToolTurn => ({
   model,
   untrustedSeen,
@@ -40,14 +40,12 @@ describe("end_conversation tool", () => {
 
   test("a voice conversation is on but this turn is not its spoken turn: nothing is promised or closed", async () => {
     for (const [v, t] of [
-      [voice(true, false), turn()], // typed during voice, or a retracted spoken turn
-      [voice(true), turn(false, null)], // no client session id
+      [voice(true, false), turn()],
+      [voice(true), turn(false, null)],
     ] as const) {
       const r = JSON.parse((await new EndConversationTool(v).call(END_CONVERSATION_TOOL, {}, t)).content) as { ok: boolean; error: string };
       expect(r.ok).toBe(false);
       expect(r.error).toContain("nothing was closed");
-      // Live test 2026-12-14: the reply was a long technical refusal. The note asks for one short
-      // sentence and names what does close the window.
       expect(r.error).toContain("one short sentence");
       expect(r.error).toContain("Esc closes it");
       expect(t.closeWindow).toBeUndefined();
@@ -63,7 +61,7 @@ describe("end_conversation tool", () => {
     expect(r.ok).toBe(true);
     expect(r.note).toContain("goodbye");
     expect(JSON.parse((await tool.call(END_CONVERSATION_TOOL, {}, t)).content).ok).toBe(true);
-    expect(v.calls).toEqual(["c1"]); // the brain session of this turn
+    expect(v.calls).toEqual(["c1"]);
   });
 
   test("refused after outside text in the turn or with arguments: nothing ends, nothing closes", async () => {

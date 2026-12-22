@@ -1,4 +1,3 @@
-/** Every domain door holds named re-exports from its own domain and nothing else. */
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";

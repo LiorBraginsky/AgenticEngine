@@ -1,8 +1,3 @@
-/**
- * Producer → consumer for the memory routes: the REAL daemon over a real MemoryStore (seeded
- * before boot on the same data dir) answers every memory route the overlay calls, and each
- * success reply passes the client's check declared in @agentic/contracts ROUTE_IO.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -57,7 +52,6 @@ async function call(id: HttpRouteId, path: string, body?: unknown): Promise<unkn
 }
 
 test("every memory route the overlay calls answers what ROUTE_IO declares", async () => {
-  // These replies are unchecked today (a bare cast); the declared types carry the shape.
   const threads = (await call("memory.threads", "/memory/threads")) as ThreadsReply;
   expect(threads.threads.map((t) => t.thread_id)).toContain(threadId);
   const hatch = (await call("memory.thread", `/memory/thread/${encodeURIComponent(threadId)}`)) as HatchView;

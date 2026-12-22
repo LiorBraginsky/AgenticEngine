@@ -1,12 +1,3 @@
-/**
- * Proactivity: the daemon side of "speak first, with permission" (spec proactivity-speak-first).
- *
- * offer() → decide (policy.ts) → outbox item. A card is final at once. A speak decision waits
- * until the overlay has picked the item up (the visual cue comes first, ADR-0022 §4), then
- * CUE_DELAY_MS later re-checks everything and says one sentence, politely (never over the user or
- * a reply). One attempt per offer. Card events (why, mute today, never for this, say it) and the
- * two-ignored-cues downgrade write settings.proactivity through the store.
- */
 import { randomUUID } from "node:crypto";
 import type { EngineSettings, SaveResult } from "../settings/index.js";
 import { CHECK_LABELS, decide, evaluate, inQuietHours, unknownSignals, type Check, type CheckId, type PolicyInput } from "./policy.js";
@@ -22,7 +13,6 @@ export const OUTBOX_MAX = 20;
 export const IGNORES_TO_SILENCE = 2;
 export const MAX_TEXT = 200;
 
-/** First sentence, control characters gone, at most MAX_TEXT characters. */
 export function oneSentence(text: string): string {
   const first = splitSentences(speakableText(text.replace(/[\u0000-\u001f\u007f]+/g, " ")))[0] ?? "";
   return first.length <= MAX_TEXT ? first : `${first.slice(0, MAX_TEXT - 1).trimEnd()}…`;
@@ -30,7 +20,6 @@ export function oneSentence(text: string): string {
 
 export type ItemState = "card" | "waiting_cue" | "speaking_soon" | "spoken";
 
-/** What the overlay gets for one item (GET /proactive). */
 export interface OutboxItemView {
   id: string;
   seq: number;
@@ -39,9 +28,7 @@ export interface OutboxItemView {
   trigger: { kind: TriggerKind; label: string };
   action?: ProactiveAction;
   state: ItemState;
-  /** Shows "Say it": the user may ask to hear this card. */
   canSay: boolean;
-  /** "Why?" answer, ready to show. */
   why: string;
 }
 
@@ -49,14 +36,12 @@ interface Item extends OutboxItemView {
   muteKey: string;
   expiresAt: number;
   interacted: boolean;
-  /** Dismissed, muted, silenced or its action opened: a reloaded overlay does not get it again. */
   handled: boolean;
   timer: ReturnType<typeof setTimeout> | undefined;
   settle: ((d: Delivery) => void) | undefined;
 }
 
 export interface SpeakerPort {
-  /** A voice session is open, unmuted, so the user can stop speech by talking. */
   readonly canSpeakFirst: boolean;
   announce(text: string, opts?: { polite?: boolean; requireUnmuted?: boolean; langFromText?: boolean; onHeard?: (heardAt: number | undefined) => void }): { spoken: boolean; reason?: string };
 }
@@ -75,11 +60,6 @@ export interface ProactivityDeps {
   clearTimer?: (t: ReturnType<typeof setTimeout>) => void;
 }
 
-/**
- * "withdrawn": the overlay took the card off screen without the user (a turn drew over it, the
- * window hid): any sentence waiting on the cue is put back to wait for the next "shown". Not an
- * interaction, so an ignored card still counts towards the downgrade.
- */
 export const CARD_EVENTS = ["shown", "withdrawn", "opened", "dismissed", "why", "mute_today", "never", "say"] as const;
 export type CardEvent = (typeof CARD_EVENTS)[number];
 export type EventResult = { ok: true } | { ok: false; status: 404 | 409 | 500; error: string };
@@ -109,7 +89,6 @@ const LEVEL_WHY: Record<EngineSettings["proactivity"]["speakFirst"], string> = {
 };
 
 export class Proactivity implements ProactivityPort {
-  /** Changes on every daemon start, so the overlay's cursor from a previous run is not trusted. */
   readonly epoch = randomUUID();
   private seq = 0;
   private items: Item[] = [];
@@ -129,11 +108,6 @@ export class Proactivity implements ProactivityPort {
     return p.mutedUntil !== null && this.d.now() < Date.parse(p.mutedUntil);
   }
 
-  /**
-   * Everything the policy needs, from one settings read. `allSignals`: read the host even when a
-   * cheap check already blocks speech (Settings shows every check); otherwise ioreg is not spawned
-   * for an offer that ends as a card anyway.
-   */
   private async input(muteKey: string | undefined, allSignals = false): Promise<PolicyInput> {
     const p = this.p();
     const base = {
@@ -149,18 +123,12 @@ export class Proactivity implements ProactivityPort {
     return { ...base, signals: cheapBlock && !allSignals ? unknownSignals() : await this.d.signals.read() };
   }
 
-  /** Settings → Privacy: every check now (no trigger, so "silenced" is clear). */
   async status(): Promise<StatusView> {
     const p = this.p();
     const checks = evaluate(await this.input(undefined, true)).map((c) => ({ ...c, label: CHECK_LABELS[c.id] }));
     return { level: p.speakFirst, mutedUntil: this.mutedToday(p) ? p.mutedUntil : null, silenced: p.silenced, checks };
   }
 
-  /**
-   * The port in-process trigger sources get (the rituals scheduler, the prep worker): answers as
-   * soon as the card is queued. A speak attempt waits on the overlay (pickup, cue, up to 30 s)
-   * and must not hold a scheduler tick or the prep queue. A dropped offer is logged (reason only).
-   */
   readonly port: ProactivityPort = {
     offer: (raw) =>
       new Promise<Delivery>((resolve) => {
@@ -172,7 +140,6 @@ export class Proactivity implements ProactivityPort {
       }),
   };
 
-  /** Decide and deliver. Resolves with the final delivery; `onQueued` fires when a speak attempt starts waiting on the cue. */
   async offer(raw: ProactiveOffer, onQueued?: () => void): Promise<Delivery> {
     if (this.stopped) return { delivered: "dropped", reason: "stopping" };
     const parsed = ProactiveOfferSchema.safeParse(raw);
@@ -211,7 +178,6 @@ export class Proactivity implements ProactivityPort {
     });
   }
 
-  /** Wait for the card to be on screen. No pickup (overlay closed or asleep): the card stays, nothing is said. */
   private awaitCue(item: Item): void {
     if (item.timer !== undefined) this.d.clearTimer(item.timer);
     item.state = "waiting_cue";
@@ -244,7 +210,6 @@ export class Proactivity implements ProactivityPort {
     this.items = keep;
   }
 
-  /** End an item's speech attempt (if any) and resolve its offer. Idempotent. */
   private finish(item: Item, state: "card" | "spoken", reason: string): void {
     if (item.timer !== undefined) this.d.clearTimer(item.timer);
     item.timer = undefined;
@@ -254,10 +219,6 @@ export class Proactivity implements ProactivityPort {
     settle?.({ delivered: state, reason });
   }
 
-  /**
-   * GET /proactive: items after `after`. An unknown epoch (a new or reloaded overlay) gets every
-   * item the user has not handled yet. Listing is not showing: the speech waits for "shown".
-   */
   list(epoch: string | null, after: number): { epoch: string; items: OutboxItemView[] } {
     this.prune();
     const from = epoch === this.epoch ? after : 0;
@@ -274,17 +235,14 @@ export class Proactivity implements ProactivityPort {
   private async speak(item: Item): Promise<void> {
     item.timer = undefined;
     if (this.stopped || item.state !== "speaking_soon") return;
-    // Re-check everything: mute, never, Focus or a call may have started during the cue.
     const decision = decide(await this.input(item.muteKey));
-    if (item.state !== "speaking_soon") return; // dismissed / muted meanwhile
+    if (item.state !== "speaking_soon") return;
     if (decision.action !== "speak") return this.finish(item, "card", decision.reason);
     let cut = false;
     const r = this.d.voice.announce(item.text, {
       polite: true,
       requireUnmuted: true,
       langFromText: true,
-      // Cut before it was said (talked over, a question or a report took over, the voice failed):
-      // not heard, so it can't count as ignored. May run before announce returns.
       onHeard: (heardAt) => {
         if (heardAt !== undefined) return;
         cut = true;
@@ -335,20 +293,14 @@ export class Proactivity implements ProactivityPort {
     });
   }
 
-  /** Stop every pending speech attempt that matches. */
   private cancelSpeech(match: (i: Item) => boolean, reason: string): void {
     for (const it of this.items) if (isPending(it) && match(it)) this.finish(it, "card", reason);
   }
 
-  /** POST /proactive/<id> {event}. */
   event(id: string, ev: CardEvent): EventResult {
     const item = this.items.find((i) => i.id === id);
-    // "Mute today" needs no item: it still works for a card the daemon no longer has (restarted,
-    // expired, pushed out of the outbox).
     if (!item && ev === "mute_today") return this.muteToday();
     if (!item) return { ok: false, status: 404, error: "unknown_item" };
-    // The card is on screen (the visual cue, ADR-0022 §4): only now may the sentence follow.
-    // Not an interaction: a card nobody touches still counts as ignored.
     if (ev === "shown") {
       if (item.state === "waiting_cue") this.cueShown(item);
       return { ok: true };
@@ -361,7 +313,6 @@ export class Proactivity implements ProactivityPort {
     if (ev !== "why" && ev !== "say") item.handled = true;
     switch (ev) {
       case "opened":
-        // The user took the card's action (a ritual started): its sentence no longer fits.
         this.cancelSpeech((i) => i === item, "opened");
         return { ok: true };
       case "why":
@@ -375,11 +326,8 @@ export class Proactivity implements ProactivityPort {
         this.cancelSpeech((i) => i.muteKey === item.muteKey, "silenced");
         return saved(this.addSilenced(item, "never"));
       case "say": {
-        // The user asked to hear it: not speaking first, so only "voice is open" matters.
-        // The level now, not only at offer time: "Never" set meanwhile also stops Say it.
         if (!item.canSay || this.p().speakFirst === "never") return { ok: false, status: 409, error: "say_off" };
         if (item.state === "spoken") return { ok: true };
-        // Polite: never cut a reply Engine is saying; the user can press again.
         const r = this.d.voice.announce(item.text, { polite: true, langFromText: true });
         if (!r.spoken) return { ok: false, status: 409, error: r.reason === ANNOUNCE_BUSY ? "busy" : "voice_off" };
         this.finish(item, "spoken", "said_on_request");
@@ -395,12 +343,10 @@ export class Proactivity implements ProactivityPort {
     return saved(this.writeProactivity((p) => { p.mutedUntil = until; }));
   }
 
-  /** Settings → Privacy: Unmute (daemon-side, so a stale settings window cannot undo a mute). */
   unmute(): boolean {
     return this.writeProactivity((p) => { p.mutedUntil = null; });
   }
 
-  /** Settings → Privacy: Restore one silenced trigger. */
   restore(key: string): boolean {
     this.ignores.delete(key);
     return this.writeProactivity((p) => { p.silenced = p.silenced.filter((s) => s.key !== key); });

@@ -1,4 +1,3 @@
-/** The orb, back to front: glow, glass ball, lines, dots and dashes, and the curious light passing by. */
 import { Camera, Scene, type ShaderMaterial } from "three";
 import { blotsLayer } from "./blots.js";
 import { COMMON } from "./glsl.js";
@@ -6,7 +5,6 @@ import { auraMeshes, coverGeometry, coverMesh, type Uniforms } from "./kit.js";
 import { linesLayer } from "./lines.js";
 import type { Frame } from "./motion.js";
 
-/** A dark glass ball under the lines, so they read as lying on something solid. */
 const BALL = /* glsl */ `
 ${COMMON}
 uniform float uRelief;
@@ -31,13 +29,11 @@ void main(){
   gl_FragColor += emit(mix(col, uC, core*0.35), inside)*(1.0 - gl_FragColor.a);
 }`;
 
-/** Body radius at icon sizes and at full detail, 1 = half the canvas. */
 export const RADIUS = { small: 0.78, large: 0.64 } as const;
 
 export interface OrbScene {
   readonly scene: Scene;
   readonly camera: Camera;
-  /** Call before each draw. `px` is the canvas size in device pixels. */
   prepare(frame: Frame, px: number): void;
   dispose(): void;
 }
@@ -54,7 +50,6 @@ export function orbScene(uniforms: Uniforms): OrbScene {
     scene, camera: new Camera(),
     prepare(f, px) {
       lines.fit(px);
-      // What would not show is not drawn: idle has no blots, and only curiosity has the light.
       blots.mesh.visible = f.dotBlots > 0.02 || f.dashBlots > 0.02;
       if (blots.mesh.visible) blots.fit(px);
       front.visible = f.spark > 0.01;

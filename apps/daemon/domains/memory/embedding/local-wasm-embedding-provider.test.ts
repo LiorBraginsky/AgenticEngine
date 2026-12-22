@@ -18,16 +18,14 @@ test("doWarmup early-exits when already ready — a second warmup builds no seco
   try {
     const p = new LocalWasmEmbeddingProvider({ dataDir });
     await p.warmup();
-    await p.warmup(); // second, post-ready — must NOT rebuild
-    expect(createSpy).toHaveBeenCalledTimes(1); // RED (pre-fix): 2
+    await p.warmup();
+    expect(createSpy).toHaveBeenCalledTimes(1);
   } finally {
     createSpy.mockRestore();
     tokSpy.mockRestore();
   }
 });
 
-// Packaged app (bundle-daemon-sidecar): a compiled binary has no node_modules, so the shell
-// points the daemon at the bundled ort files with AGENTIC_ORT_WASM_DIR.
 test("resolveOrtWasmDir: AGENTIC_ORT_WASM_DIR wins and gets a trailing slash", () => {
   const pkg = () => "file:///repo/node_modules/onnxruntime-web/dist/ort.node.min.js";
   expect(resolveOrtWasmDir({ AGENTIC_ORT_WASM_DIR: "/App/Resources/ort-wasm" }, pkg)).toBe("/App/Resources/ort-wasm/");
@@ -51,8 +49,6 @@ test("resolveOrtWasmDir: an unresolvable package is null, not a throw (compiled 
   }
 });
 
-// Memory audit 2026-12-10: the packaged app downloads the model on first start; only the pinned
-// bytes may load.
 test("download integrity: wrong bytes or an unknown file are refused", async () => {
   const { assertPinnedSha256, FILE_SHA256 } = await import("./local-wasm-embedding-provider.js");
   expect(Object.keys(FILE_SHA256).sort()).toEqual(["onnx/model_quantized.onnx", "tokenizer.json"]);

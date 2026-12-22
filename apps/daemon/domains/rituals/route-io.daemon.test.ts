@@ -1,10 +1,3 @@
-/**
- * Producer → consumer for the rituals and commitments routes: the REAL daemon over a real
- * SqliteRitualStore (seeded before boot on the same data dir: a ritual, two due runs, two
- * commitments) answers every route the overlay calls, and each success reply passes the client's
- * check declared in @agentic/contracts ROUTE_IO. The clock is injected. The path that creates
- * runs and commitments (scheduler, brain tools) is covered by rituals.daemon.test.ts.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -81,7 +74,6 @@ test("every rituals route the overlay calls answers what ROUTE_IO declares", asy
   await call("rituals.update", `/rituals/${ids.ritual}`, { enabled: false });
   await call("rituals.delete", `/rituals/${ids.ritual}/delete`, {});
 
-  // The view still parses after every change.
   const after = (await call("rituals.view", "/rituals")) as RitualsView;
   expect(after.rituals).toHaveLength(0);
 });

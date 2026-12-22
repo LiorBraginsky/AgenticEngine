@@ -1,7 +1,3 @@
-/**
- * The conversation feed: pages from the daemon in chronological order, older pages on demand,
- * de-duplicated by id, live turns that give way to their stored copies.
- */
 import { describe, expect, test } from "bun:test";
 import { createConversationFeed } from "./feed.js";
 import { fakeConversation, history } from "./fake-daemon.test-util.js";
@@ -23,7 +19,6 @@ describe("paging and order", () => {
     await feed.loadOlder();
     expect(texts(feed)).toEqual(Array.from({ length: 70 }, (_, i) => `message ${i}`));
     expect(feed.hasOlder()).toBe(false);
-    // At the end: nothing more is asked for.
     const asked = conv.asked.length;
     expect(await feed.loadOlder()).toEqual({ kind: "ok", changed: false });
     expect(conv.asked).toHaveLength(asked);
@@ -53,7 +48,6 @@ describe("paging and order", () => {
     expect(feed.messages()).toHaveLength(41);
     expect(new Set(feed.messages().map((m) => m.key)).size).toBe(41);
     expect(texts(feed).at(-1)).toBe("new one");
-    // The same page again: nothing changed.
     expect(await feed.loadLatest()).toEqual({ kind: "ok", changed: false });
   });
 
@@ -108,16 +102,15 @@ describe("paging and order", () => {
     await feed.loadLatest();
     await feed.loadOlder();
     await feed.loadOlder();
-    expect(feed.messages()).toHaveLength(30); // loading older is what the user asked for
+    expect(feed.messages()).toHaveLength(30);
     conv.all.push(...history(5, Date.UTC(2026, 11, 18, 12, 30), "y"));
     await feed.loadLatest();
-    expect(feed.messages()).toHaveLength(35); // a load never trims on its own (the reader may be up there)
+    expect(feed.messages()).toHaveLength(35);
     expect(feed.trim()).toBe(true);
     expect(feed.messages().length).toBeLessThanOrEqual(25);
     const oldest = texts(feed)[0];
     expect(feed.hasOlder()).toBe(true);
     await feed.loadOlder();
-    // The page right before the kept rows comes back, with no gap and no repeat.
     const all = texts(feed);
     expect(all.indexOf(oldest!)).toBe(10);
     expect(new Set(all).size).toBe(all.length);
@@ -125,7 +118,6 @@ describe("paging and order", () => {
 });
 
 describe("the daemon's order at page boundaries", () => {
-  /** Turns whose question and answer are stored in the same millisecond, as the daemon does. */
   function sameMsTurns(n: number): { id: string; role: string; content: string; created_at: number }[] {
     return Array.from({ length: n * 2 }, (_, i) => ({
       id: `t${i}`,
@@ -136,7 +128,7 @@ describe("the daemon's order at page boundaries", () => {
   }
 
   test("a same-millisecond question and answer split across two pages: question, then answer", async () => {
-    const conv = fakeConversation(sameMsTurns(3), 3); // pages: [q0 a0 q1] [a1 q2 a2]
+    const conv = fakeConversation(sameMsTurns(3), 3);
     const feed = createConversationFeed({ loadPage: conv.loadPage });
     await feed.loadLatest();
     expect(texts(feed)).toEqual(["answer 1", "question 2", "answer 2"]);
@@ -152,7 +144,6 @@ describe("the daemon's order at page boundaries", () => {
     await feed.loadLatest();
     while (feed.hasOlder()) await feed.loadOlder();
     expect(feed.messages().map((m) => m.key)).toEqual(all.map((m) => m.id));
-    // Newer messages of that same time join after them, in the daemon's order.
     conv.all.push({ id: "s50", role: "user", content: "same 50", created_at: at }, { id: "s51", role: "assistant", content: "same 51", created_at: at });
     await feed.loadLatest();
     expect(feed.messages().map((m) => m.key)).toEqual([...all.map((m) => m.id), "s50", "s51"]);
@@ -167,7 +158,6 @@ describe("live turns", () => {
     await feed.loadLatest();
     feed.appendLive("user", "  what time is it  ");
     now += 2_000;
-    // The daemon stores the turn just before it sends the answer.
     conv.all.push({ id: "u1", role: "user", content: "what time is it", created_at: now - 5 });
     conv.all.push({ id: "a1", role: "assistant", content: "Ten past one.", created_at: now - 5 });
     feed.appendLive("engine", "Ten past one.");
@@ -212,8 +202,8 @@ describe("live turns", () => {
     await feed.loadLatest();
     expect(texts(feed).slice(-2)).toEqual(["ok", "Fine."]);
     now += 1_000;
-    feed.appendLive("user", "ok"); // turn 2, still thinking
-    await feed.loadLatest(); // the palette is summoned again: a re-read
+    feed.appendLive("user", "ok");
+    await feed.loadLatest();
     expect(texts(feed).slice(-3)).toEqual(["ok", "Fine.", "ok"]);
     expect(feed.messages().at(-1)?.live).toBe(true);
     await feed.loadLatest();
@@ -232,7 +222,7 @@ describe("live turns", () => {
     await feed.loadLatest();
     feed.appendLive("user", "slow one");
     conv.all.push({ id: "u", role: "user", content: "slow one", created_at: now + 5 }, { id: "a", role: "assistant", content: "Done.", created_at: now + 5 });
-    now += 10 * 60_000; // the answer reaches the screen ten minutes later
+    now += 10 * 60_000;
     feed.appendLive("engine", "Done.");
     await feed.loadLatest();
     expect(texts(feed)).toEqual(["message 0", "message 1", "slow one", "Done."]);

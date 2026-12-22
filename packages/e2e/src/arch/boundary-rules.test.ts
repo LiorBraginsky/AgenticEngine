@@ -1,7 +1,3 @@
-/**
- * Canary for R13-R15: each rule runs on a small in-memory fixture graph with deliberate
- * violations and look-alikes that must stay clean, so a rule that silently stops matching fails here.
- */
 import { describe, expect, test } from "bun:test";
 import { buildGraph, type SourceText } from "./graph.js";
 import type { Layout } from "./layout.js";

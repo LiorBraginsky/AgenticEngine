@@ -1,4 +1,3 @@
-/** The connectors domain's door re-exports, by name and unchanged, what code outside the domain uses. */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";

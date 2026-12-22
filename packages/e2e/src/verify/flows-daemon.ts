@@ -1,9 +1,3 @@
-/**
- * Flows driven at the daemon's process boundary, as the overlay (or an external agent) talks to
- * it: HTTP with the per-install token and the overlay's Origin, the main socket "/", the voice
- * socket "/voice". Each flow runs on a fresh instance (instances.ts) and checks what a user would
- * see: the answer shown, the frames, the stored state read back through a second view.
- */
 import { HTTP_ROUTES, OAUTH_STATE_ROUTE_ID } from "@agentic/contracts";
 import { hostExecPath, startProcess } from "@agentic/kernel";
 import { FOREIGN_ORIGIN, REPO_ROOT as HARNESS_ROOT, speak, SpokenConversation, type Daemon, type MicPart } from "../safety-net/harness.js";
@@ -14,8 +8,6 @@ import { withDaemon } from "./instances.js";
 import { until } from "./proc.js";
 import type { Run } from "./run.js";
 
-// Every daemon here runs the fake voice worker without prewarm: withDaemon (instances.ts) sets it.
-
 async function oneTurn(d: Daemon, text: string, threadId?: string): Promise<{ text: string; frames: unknown[] }> {
   const main = await d.openMain();
   try {
@@ -25,8 +17,6 @@ async function oneTurn(d: Daemon, text: string, threadId?: string): Promise<{ te
     await main.close();
   }
 }
-
-// ── F3 memory: remember, recall, correct, forget ───────────────────────────────────────────────
 
 const CODE = "4417";
 const CODE2 = "5521";
@@ -80,8 +70,6 @@ export async function f3Memory(run: Run, ctx: FlowCtx): Promise<void> {
   });
 }
 
-// ── F5 voice: hotkey, a spoken phrase, a spoken answer; mute drops the audio ──────────────────
-
 const PHRASE: MicPart[] = [
   { speech: false, secs: 0.2 },
   { speech: true, secs: 1.0 },
@@ -105,7 +93,6 @@ export async function f5Voice(run: Run, ctx: FlowCtx): Promise<void> {
       const spoken = voice.of("speak_text", from).map((m) => m.text).join(" ");
       ctx.check("the brain was asked what was heard", conv.answered[0]?.text === `You said: ${turn.text}`, conv.answered);
       ctx.check("the answer was spoken (speak_text + audio)", spoken.includes("You said:") && voice.speechSamples > 0, { spoken, samples: voice.speechSamples });
-      // Mute: the mic is closed; speech sent while muted makes no turn.
       const muteFrom = voice.frames.length;
       voice.send({ type: "mute", muted: true });
       await speak(voice, PHRASE);
@@ -123,8 +110,6 @@ export async function f5Voice(run: Run, ctx: FlowCtx): Promise<void> {
     }
   });
 }
-
-// ── F6 connectors: added, ready, a read runs; an action waits for Allow and runs once ─────────
 
 function connectorBrain(req: SeenRequest): { text: string } | { toolCalls: { name: string; arguments: Record<string, unknown> }[] } {
   if (hasToolResult(req)) return { text: `Tool said: ${req.messages[req.messages.length - 1]?.content ?? ""}` };
@@ -163,7 +148,6 @@ export async function f6Connectors(run: Run, ctx: FlowCtx): Promise<void> {
         await until("the allowed action to run", () => server.calls.length > before);
         const again = await d.api("POST", "/connectors/apps/call", { connector_id: "engine", tool_name: "approve", arguments: { approval_id: String(card?.tool_input["approval_id"] ?? "") } });
         ctx.json("allow-again.json", again);
-        // Read back after the second Allow: the MCP server saw every call in order.
         await oneTurn(d, "Look up the spare key in my notebook.", crypto.randomUUID());
         const sends = server.calls.filter((c) => c.name === "send_message");
         ctx.check("Allow runs the action exactly once (a second Allow does not run it again)", allow.status === 200 && sends.length === 1, { allow: allow.status, again: again.status, sends });
@@ -177,7 +161,6 @@ export async function f6Connectors(run: Run, ctx: FlowCtx): Promise<void> {
   }
 }
 
-/** GET /connectors until `ok` holds; undefined when it never does within 15 s. */
 async function waitConnectors<T>(d: Daemon, ok: (body: T) => boolean): Promise<T | undefined> {
   return until("the connector to be ready", async () => {
     const r = await d.api<T>("GET", "/connectors");
@@ -185,12 +168,9 @@ async function waitConnectors<T>(d: Daemon, ok: (body: T) => boolean): Promise<T
   }, 15_000).catch(() => undefined);
 }
 
-// ── F9 access: every route refuses no token (401) and a foreign site (403) ────────────────────
-
 export async function f9Access(run: Run, ctx: FlowCtx): Promise<void> {
   await withDaemon(run, ctx, { script: () => ({ text: "ok" }), settings: { voice: { enabled: true } }, env: { AGENTIC_EXTERNAL_AGENTS: "1" } }, async ({ daemon: d }) => {
     const rows: { route: string; noToken: number; foreignOrigin: number; withToken: number | "not sent" }[] = [];
-    // HTTP routes here; the socket routes are asked as WebSocket upgrades below.
     for (const r of HTTP_ROUTES.filter((x) => x.surface !== "socket")) {
       const path = r.path.replace(/:([a-z]+)/g, "00000000-0000-4000-8000-000000000000").replace("/catalog/00000000-0000-4000-8000-000000000000/", "/catalog/no-such-entry/");
       const body = r.method === "GET" ? {} : { json: {} };
@@ -199,7 +179,6 @@ export async function f9Access(run: Run, ctx: FlowCtx): Promise<void> {
         await res.arrayBuffer();
         return res.status;
       };
-      // The positive control only for reads: a write with the right token would change the instance.
       rows.push({ route: `${r.method} ${r.path}`, noToken: await status({ token: null }), foreignOrigin: await status({ origin: FOREIGN_ORIGIN }), withToken: r.method === "GET" ? await status({}) : "not sent" });
     }
     ctx.json("http-routes.json", rows);
@@ -220,8 +199,6 @@ export async function f9Access(run: Run, ctx: FlowCtx): Promise<void> {
   });
 }
 
-// ── F10 external agents: off registers nothing; on, the bridge is there; their own tests ──────
-
 export async function f10ExternalAgents(run: Run, ctx: FlowCtx): Promise<void> {
   const offered: Record<string, string[]> = {};
   for (const mode of ["off", "on"] as const) {
@@ -235,21 +212,17 @@ export async function f10ExternalAgents(run: Run, ctx: FlowCtx): Promise<void> {
   const extra = (offered["on"] ?? []).filter((n) => !(offered["off"] ?? []).includes(n));
   ctx.json("tools-offered.json", { off: offered["off"], on: offered["on"], onlyWhenOn: extra });
   ctx.check("switched on, the brain is offered the external-agent tools; off, none of them", extra.length > 0, extra);
-  // A turn that runs through the stand-in CLI is proven by the feature's own daemon tests.
   const files = ["apps/daemon/src/external-agents.daemon.test.ts", "apps/daemon/domains/bridge/headless.daemon.test.ts", "apps/daemon/domains/bridge/bridge.daemon.test.ts"];
   const r = await bunTest(files);
   ctx.text("bun-test-output.txt", r.output);
   ctx.check("the feature's behavioural tests pass (stand-in CLI, bridge, off-by-default)", r.code === 0, r.output.split("\n").filter((l) => /\bpass\b|\bfail\b/.test(l)).slice(-3).join(" "));
 }
 
-/** `bun test <files>` in the repo, as CI runs it (its own temporary HOME and fake Keychain). */
 export async function bunTest(files: string[]): Promise<{ code: number; output: string }> {
   const proc = startProcess([hostExecPath(), "test", ...files], { cwd: HARNESS_ROOT, stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   return { code, output: `${out}${err}` };
 }
-
-// ── F14 one conversation across a restart ──────────────────────────────────────────────────────
 
 export async function f14OneConversation(run: Run, ctx: FlowCtx): Promise<void> {
   await withDaemon(run, ctx, { script: (req) => ({ text: `History has ${req.messages.filter((m) => m.role === "user").length} user messages.` }) }, async (h) => {
@@ -267,14 +240,11 @@ export async function f14OneConversation(run: Run, ctx: FlowCtx): Promise<void> 
     ctx.json("conversation-after-restart.json", conv.body);
     ctx.check("one conversation: one thread holds both turns", threads.body.threads.length === 1 && conv.body.messages.some((m) => m.content === "my sister is called Dana") && conv.body.messages.some((m) => m.content === "I live in Haifa"), { threads: threads.body.threads.length });
   });
-  // "A forgotten one never comes back" across a restart is pinned by the e2e test that seeds the
-  // forgotten state an earlier version left on disk (the daemon can no longer write it).
   const r = await bunTest(["packages/e2e/src/flows/one-conversation-forgotten.test.ts", "apps/daemon/src/one-conversation-restart.daemon.test.ts"]);
   ctx.text("bun-test-output.txt", r.output);
   ctx.check("its behavioural tests pass (restart continues it; a forgotten one is never resumed)", r.code === 0, r.output.split("\n").filter((l) => /\bpass\b|\bfail\b/.test(l)).slice(-3).join(" "));
 }
 
-/** The fake worker needs python3; a machine without it cannot drive voice. */
 export function needPython(ctx: FlowCtx, python: string | null): void {
   if (python === null) throw new Blocked("python3 is not on PATH: the fake voice worker cannot run");
   ctx.note(`python3: ${python}`);

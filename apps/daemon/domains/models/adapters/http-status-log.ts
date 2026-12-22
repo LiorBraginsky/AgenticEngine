@@ -1,9 +1,3 @@
-/**
- * Logs model HTTP attempts that fail or are slow, one line each: vendor, status (or the
- * network error name), retry-after, and time to response headers. Retries happen inside the
- * AI SDK and are otherwise invisible: a slow turn shows up as one long call with no cause.
- * Never logs the URL, headers other than retry-after, or any body.
- */
 const SLOW_MS = 5_000;
 
 export function withHttpStatusLog(

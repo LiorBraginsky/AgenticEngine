@@ -1,4 +1,3 @@
-/** About section (happy-dom): shows the app version, "unknown" when the shell cannot say. */
 import { test, expect, afterEach } from "bun:test";
 import { mountAbout } from "./about.js";
 

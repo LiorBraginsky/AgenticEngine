@@ -1,7 +1,3 @@
-/**
- * actions — DOM builders for forget-confirm + inline-edit. happy-dom via the root bunfig.toml
- * preload (same as render/controller tests). XSS: textContent/createElement only.
- */
 import { test, expect } from "bun:test";
 import { buildForgetControl, buildEditControl } from "./actions.js";
 
@@ -17,15 +13,15 @@ test("forget: first click ARMS (does not confirm), second click confirms exactly
   const btn = buildForgetControl(() => { confirmed += 1; });
   host(btn);
   btn.click();
-  expect(confirmed).toBe(0); // armed, not fired
+  expect(confirmed).toBe(0);
   expect(btn.textContent).toContain("Release the reference");
   btn.click();
-  expect(confirmed).toBe(1); // fired on confirm
-  expect(btn.disabled).toBe(true); // locked after confirm — no double-fire
+  expect(confirmed).toBe(1);
+  expect(btn.disabled).toBe(true);
 });
 
 test("edit: opens a textarea seeded with current text; Save emits the edited text", () => {
-  let saved = ""; // sentinel: onSave always passes non-empty textarea content (avoids TS narrowing a `null` sentinel across the closure boundary)
+  let saved = "";
   const btn = buildEditControl("old", (t) => { saved = t; });
   const parent = host(btn);
   btn.click();
@@ -37,7 +33,7 @@ test("edit: opens a textarea seeded with current text; Save emits the edited tex
 });
 
 test("edit: Cancel closes the editor and re-enables the Edit button", () => {
-  const btn = buildEditControl("old", () => { /* noop */ });
+  const btn = buildEditControl("old", () => {});
   const parent = host(btn);
   btn.click();
   expect(btn.disabled).toBe(true);
@@ -48,11 +44,9 @@ test("edit: Cancel closes the editor and re-enables the Edit button", () => {
 });
 
 test("edit: does not open a second editor on repeated Edit clicks", () => {
-  const btn = buildEditControl("old", () => { /* noop */ });
+  const btn = buildEditControl("old", () => {});
   const parent = host(btn);
   btn.click();
-  btn.click(); // ignored — editor already open (and btn is disabled)
+  btn.click();
   expect(parent.querySelectorAll(".inline-editor").length).toBe(1);
 });
-
-// thread-forget 2e (§3.4): the whole-conversation content-erase control.

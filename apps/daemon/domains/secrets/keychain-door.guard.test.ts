@@ -1,7 +1,3 @@
-/**
- * The kernel's Keychain doors stay behind the test-run guard: under bun test each one is refused
- * exactly like a direct spawn of the same argv, so no test reaches the real Keychain through them.
- */
 import { keychainFind, keychainInteractive, keychainRemove } from "@agentic/kernel";
 import { expect, test } from "bun:test";
 import { keychainGuardInstalled } from "../../../../test-setup/keychain-guard.js";

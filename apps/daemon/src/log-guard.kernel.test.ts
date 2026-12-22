@@ -1,11 +1,9 @@
-/** One secret registry per process: the app's log-guard re-exports the kernel's, never a second copy. */
 import { afterEach, expect, test } from "bun:test";
 import * as kernel from "@agentic/kernel";
 import * as guard from "./log-guard.js";
 
 afterEach(() => kernel._clearRegisteredSecrets());
 
-/** Built at run time, so no secret-shaped literal sits in the repository. */
 const value = (tag: string): string => `${tag}-${"z".repeat(12)}-${"4".repeat(6)}`;
 
 test("the app re-exports the kernel's functions themselves", () => {

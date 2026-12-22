@@ -27,7 +27,6 @@ import { readJson, Run, say, writeJson } from "./run.js";
 
 type Drive = (run: Run, ctx: FlowCtx) => Promise<void>;
 
-/** The automated flows, in the order `drive all` runs them. */
 const FLOWS: Record<string, { title: string; drive: Drive; voice?: boolean }> = {
   F1: { title: "typed turn with an answer", drive: f1TextTurn },
   F2: { title: "first run: onboarding, languages, a key", drive: f2Onboarding },
@@ -51,7 +50,6 @@ const MANUAL: Record<string, string> = {
 
 async function driveFlows(ids: readonly string[], build: boolean): Promise<boolean> {
   const run = Run.currentOrCreate();
-  // This process's own HOME is a throwaway one too, so nothing it starts falls back to the real one.
   const home = join(run.scratch, "home");
   ensureDir(home, { mode: 0o700 });
   setToolchainHome(hostEnv()["HOME"]);

@@ -1,4 +1,3 @@
-/** `bun run map`: writes ARCHITECTURE.md from the code. The architecture-map test fails when it is out of date. */
 import { posix } from "node:path";
 import { writeFileAtomic } from "@agentic/kernel";
 import { mapFromRepo } from "../src/arch/architecture-map-repo.js";

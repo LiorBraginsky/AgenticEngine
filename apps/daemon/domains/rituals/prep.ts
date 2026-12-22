@@ -1,10 +1,3 @@
-/**
- * Background prep (spec rituals-and-commitments §5).
- *
- * One job at a time. The brain model gets the commitment text (and the ritual's purpose) only:
- * no tools, so nothing can leave the device or act, and no memory facts, so forgetting a memory
- * never leaves a copy here. The result is a draft the user copies. Never retried in a loop.
- */
 import { complete, type ModelClient } from "../models/index.js";
 import type { ProactivityPort } from "../proactivity/index.js";
 import type { Commitment, RitualStore } from "./store.js";
@@ -20,9 +13,7 @@ export type PrepPermission = "never" | "once" | "armed";
 
 export interface PrepWorkerOptions {
   store: RitualStore;
-  /** The brain model for one prep (built per job, so a Settings change applies). */
   model: () => ModelClient | undefined;
-  /** settings proactivity.prepare */
   permission: () => PrepPermission;
   proactivity: () => ProactivityPort;
   now?: () => number;
@@ -38,7 +29,6 @@ export class PrepWorker {
     this.now = opts.now ?? Date.now;
   }
 
-  /** Start draining the queue if not already; resolves when the queue is empty (tests await it). */
   kick(): Promise<void> {
     if (this.stopped) return Promise.resolve();
     this.running ??= this.drain().finally(() => {
@@ -47,7 +37,6 @@ export class PrepWorker {
     return this.running;
   }
 
-  /** No new job starts; resolves when the one in flight (if any) has written its end state. */
   stop(): Promise<void> {
     this.stopped = true;
     return this.running ?? Promise.resolve();
@@ -61,7 +50,6 @@ export class PrepWorker {
       if (!job) return;
       store.setPrep(job.id, "running", null, this.now());
       const result = await this.runOne(job);
-      // Always an end state. Closed meanwhile: the draft is dropped (a reopen shows no stale "preparing").
       const cur = store.getCommitment(job.id);
       if (cur) {
         if (cur.status !== "open") store.setPrep(job.id, "none", null, this.now());

@@ -78,7 +78,7 @@ test("serveStdioLines in a child: lines in, writes out, beforeExit runs at end o
     const child = Bun.spawn([process.execPath, script], { stdin: "pipe", stdout: "pipe", stderr: "ignore" });
     child.stdin.write("one\r\n\ntw");
     await child.stdin.flush();
-    child.stdin.write(Buffer.from([0x6f, 0x20, 0xc3])); // "o " + first byte of "é"
+    child.stdin.write(Buffer.from([0x6f, 0x20, 0xc3]));
     await child.stdin.flush();
     child.stdin.write(Buffer.from([0xa9, 0x0a]));
     await child.stdin.end();

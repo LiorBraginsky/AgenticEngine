@@ -1,4 +1,3 @@
-/** Settings sidebar (happy-dom): one section's cards at a time, keyboard, remembered choice. */
 import { test, expect, afterEach } from "bun:test";
 import { readFileSync } from "node:fs";
 import { mountTabs, SECTION_TAB, TABS } from "./tabs.js";
@@ -52,7 +51,6 @@ test("every form card is tagged with a section; nothing in the form is a Save/Re
   const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "T", timeoutMs: 1000 }, root });
   await c.load();
   const cards = [...root.querySelectorAll<HTMLElement>("section[data-section]")];
-  // The env card only shows when the environment overrides something.
   expect(cards.length).toBe(Object.keys(SECTION_TAB).length - 1);
   for (const card of cards) expect(card.dataset["tab"]).toBe(SECTION_TAB[card.dataset["section"] ?? ""]!);
   expect(root.querySelector("[data-action=save], [data-action=revert]")).toBeNull();
@@ -85,7 +83,7 @@ test("clicking selects; ↑/↓ and Home/End move; ⌘digits jump; the choice is
   expect(main.dataset["tab"]).toBe("model");
   key(keys, { key: "8", metaKey: true });
   expect(tabs.current()).toBe("about");
-  key(keys, { key: "3" }); // no modifier: typing a digit in a field never switches sections
+  key(keys, { key: "3" });
   expect(tabs.current()).toBe("about");
   expect(changes[changes.length - 1]).toBe("about");
 });
@@ -118,7 +116,6 @@ test("TABS ids are unique and every card's section exists", () => {
 test("settings.css hides other sections' cards for every section id", () => {
   const css = readFileSync(new URL("./settings.css", import.meta.url), "utf8");
   for (const t of TABS) expect(css).toContain(`main[data-tab="${t.id}"] [data-tab]:not([data-tab="${t.id}"])`);
-  // Control rules set display on buttons; a [hidden] control (e.g. Browse catalog) must stay hidden.
   expect(css).toContain("main [hidden] { display: none !important; }");
 });
 

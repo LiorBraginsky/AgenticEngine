@@ -1,14 +1,3 @@
-/**
- * Engine's actions are kept as short records, so the line under a reply survives a restart.
- *
- * Real daemon, real store, a provider-neutral scripted model and a fake connector port (the only
- * stubs). A turn with a remember, a mark and connector calls writes one record per action (the
- * connector calls folded with a count) holding none of the call's arguments, results or the
- * fact's text; after a restart the feed shows the recall, the named remember with its own fact id
- * (Undo) and the connector line. An older reply without records keeps the old derivation; a store
- * made before records opens and works; records past 90 days go at start; a message or day forget
- * takes its turn's records; a fact forget leaves the record, counted only.
- */
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -25,7 +14,6 @@ const ORIGIN = "tauri://localhost";
 const THREAD = "3c1d2e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
 const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
 const DAY = 24 * 60 * 60 * 1000;
-// Needles with letters that are never hex, so no uuid can hold them by chance.
 const ARG_NEEDLE = "ZQXWV-ARGUMENT";
 const RESULT_NEEDLE = "PLMKJ-RESULT";
 
@@ -53,11 +41,6 @@ const connectorPort: ConnectorToolPort = {
 
 const call = (name: string, input: object) => ({ type: "tool_call" as const, call: { id: `${name}-${Math.random()}`, name, input } });
 
-/**
- * "remember: X." calls memory_remember; "look" adds two Tracker searches, a page read and a failed
- * change, all with the argument needle; "mark" ends the reply with the oolong fact's ordinal;
- * "forget the tea" calls memory_forget. Everything else is a plain answer.
- */
 function scriptedModel(): ModelClient {
   return {
     ref: { provider: "not-a-vendor", model: "m" },
@@ -114,7 +97,6 @@ function runTurn(port: number, token: string, text: string): Promise<void> {
 interface Daemon {
   turn(text: string): Promise<void>;
   page(): Promise<ConversationReply>;
-  /** Each Engine reply's actions, oldest first. */
   lines(): Promise<(ConversationAction[] | undefined)[]>;
   forget(body: object): Promise<number>;
   store: MemoryStore;
@@ -155,7 +137,6 @@ async function withDaemon<T>(
   }
 }
 
-/** Per data folder, the token seeded into it before any daemon there starts (held in memory, never read back). */
 const tokens = new Map<string, string>();
 const token = (dataDir: string): string => tokens.get(dataDir)!;
 
@@ -206,7 +187,6 @@ test("a turn's remember, mark and connector calls are kept as records and the li
         ["connector", "Tracker", "Used a read-only tool", "done", null, 3],
         ["connector", "Tracker", "Used a tool", "failed", null, 1],
       ]);
-      // Nothing of the calls' arguments or results, nor any fact's text, is in any column.
       const all = JSON.stringify(rows);
       for (const needle of [ARG_NEEDLE, RESULT_NEEDLE, "example.org", "plays the cello", "oolong"]) expect(all).not.toContain(needle);
     });
@@ -218,7 +198,6 @@ test("a turn's remember, mark and connector calls are kept as records and the li
         { kind: "remembered", text: "plays the cello", fact_id: cello },
         ...CONNECTOR_LINE,
       ]);
-      // Undo of the named remember (the fact-forget route) leaves the line counted only.
       expect(await d.forget({ target_type: "fact", fact_id: cello })).toBe(204);
       expect((await d.lines())[1]).toEqual([{ kind: "recalled", text: "likes oolong tea", fact_id: tea }, { kind: "remembered" }, ...CONNECTOR_LINE]);
     });
@@ -256,14 +235,11 @@ test("forgetting either message of a turn deletes that turn's records; a day for
       const users = (await d.page()).messages.filter((m) => m.role === "user").reverse();
       const of = (id: string): number => records(d.store).filter((r) => r.message_id === id).length;
       expect([of(replies[0]!.id), of(replies[1]!.id), of(replies[2]!.id)]).toEqual([1, 3, 3]);
-      // The user message of turn 2: its reply's records go; the other turns keep theirs.
       expect(await d.forget({ target_type: "message", message_id: users[1]!.id })).toBe(200);
       expect([of(replies[0]!.id), of(replies[1]!.id), of(replies[2]!.id)]).toEqual([1, 0, 3]);
-      // The reply of turn 3 itself.
       expect(await d.forget({ target_type: "message", message_id: replies[2]!.id })).toBe(200);
       expect(of(replies[2]!.id)).toBe(0);
       expect(of(replies[0]!.id)).toBe(1);
-      // A day forget over every message: nothing is left.
       const now = Date.now();
       expect(await d.forget({ target_type: "day", from: now - DAY, to: now + 1000 })).toBe(200);
       expect(records(d.store)).toEqual([]);

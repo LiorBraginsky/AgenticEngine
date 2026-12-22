@@ -1,8 +1,3 @@
-/**
- * The line under a reply with connector and tool actions (place + the app's summary), its
- * failed and waiting wording, its links (http(s) only, through openLink), and the quiet mark of
- * a spoken user message, drawn by the shared feed view.
- */
 import { afterEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

@@ -1,9 +1,3 @@
-/**
- * Flows driven through the overlay's own pages in Chromium (harness.ts): the palette (index.html),
- * the answer card and onboarding (widget.html), Settings (settings.html). Clicks, keys and the
- * shell's events are what a user's hands and the Mac shell produce; the shell's commands are
- * answered by the Tauri stand-in and recorded (shell-calls.json). See the skill's "Stand-in gaps".
- */
 import { join } from "node:path";
 import { openDb } from "@agentic/kernel";
 import type { Page } from "playwright-core";
@@ -16,15 +10,12 @@ import { engineApi, mainFrames, settingsOf, withOverlay, type OverlayHandle } fr
 import { until } from "./proc.js";
 import type { Run } from "./run.js";
 
-// Every daemon here runs the fake voice worker without prewarm: withOverlay (instances.ts) sets it.
 const echo = (req: SeenRequest): { text: string } => ({ text: `Engine heard: ${lastUserText(req)}` });
 
-/** An event from the Mac shell (lib.rs emits these), delivered to one page. */
 async function shellEvent(page: Page, event: string, payload: unknown = null): Promise<void> {
   await page.evaluate(([e, p]) => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver(e, p), [event, payload] as const);
 }
 
-/** One monitor, as a MacBook alone: windows that place themselves get answers. */
 function oneMonitor(e: Engine): void {
   const ONE = { name: "one", scaleFactor: 1, position: { x: 0, y: 0 }, size: { width: 1440, height: 900 }, workArea: { position: { x: 0, y: 25 }, size: { width: 1440, height: 875 } } };
   e.handlers.set("plugin:window|cursor_position", () => ({ x: 700, y: 400 }));
@@ -53,8 +44,6 @@ async function tab(page: Page, label: string): Promise<void> {
   await page.locator("#settings-sidebar").getByText(label, { exact: true }).click();
 }
 
-// ── F1 a typed turn ────────────────────────────────────────────────────────────────────────────
-
 export async function f1TextTurn(run: Run, ctx: FlowCtx): Promise<void> {
   await withOverlay(run, ctx, { script: echo }, async (h) => {
     const widget = await h.engine.open("widget", "widget.html");
@@ -67,7 +56,6 @@ export async function f1TextTurn(run: Run, ctx: FlowCtx): Promise<void> {
       return where;
     }, 20_000);
     await turnEnded(main);
-    // The page that shows the answer first, after the answer is on it; then the other one.
     if (shown === "palette") {
       await ctx.shot(main, "2-answer-in-palette");
       await ctx.shot(widget, "3-widget-after-turn");
@@ -84,8 +72,6 @@ export async function f1TextTurn(run: Run, ctx: FlowCtx): Promise<void> {
     ctx.check("the model was asked what was typed", h.model?.chats().some((r) => lastUserText(r) === "hello engine") === true);
   });
 }
-
-// ── F2 first run: onboarding, languages, main way; a key into the (fake) Keychain ──────────────
 
 export async function f2Onboarding(run: Run, ctx: FlowCtx): Promise<void> {
   await withOverlay(run, ctx, { script: echo, onboarded: false }, async (h) => {
@@ -119,9 +105,6 @@ export async function f2Onboarding(run: Run, ctx: FlowCtx): Promise<void> {
     const langs = Object.keys((saved as { voice: { tts: { languages: Record<string, string> } } }).voice.tts.languages);
     ctx.check("settings.json holds the languages picked (en first, uk added)", langs.includes("en") && langs.includes("uk"), langs);
     ctx.check("main way keyboard leaves voice off (nothing else turns it on)", (saved as { voice?: { enabled?: boolean } }).voice?.enabled !== true, saved);
-    // A key, as Settings sends it (POST /settings/key). The scripted model on loopback needs none,
-    // so a second model server is added the way Settings' "Custom model servers" saves it: an
-    // https one, which needs a key. Nothing is ever sent to it (it is not used for any role).
     const current = await engineApi<{ settings: Record<string, unknown> & { endpoints: Record<string, unknown> } }>(h.engine, "GET", "/settings");
     const withServer = { ...current.body.settings, endpoints: { ...current.body.settings.endpoints, remote: { baseUrl: "https://models.invalid/v1", profile: "generic" } } };
     const put = await engineApi(h.engine, "PUT", "/settings", withServer);
@@ -141,8 +124,6 @@ export async function f2Onboarding(run: Run, ctx: FlowCtx): Promise<void> {
     await ctx.shot(main, "6-palette-after-onboarding");
   });
 }
-
-// ── F4 settings: change, read back, a bad save refused ────────────────────────────────────────
 
 export async function f4Settings(run: Run, ctx: FlowCtx): Promise<void> {
   await withOverlay(run, ctx, { script: echo }, async (h) => {
@@ -168,8 +149,6 @@ export async function f4Settings(run: Run, ctx: FlowCtx): Promise<void> {
   });
 }
 
-// ── F7 rituals: one made in Settings' route, due, started in the same conversation ─────────────
-
 export async function f7Rituals(run: Run, ctx: FlowCtx): Promise<void> {
   await withOverlay(run, ctx, { script: () => ({ text: "Got it." }) }, async (h) => {
     await h.engine.open("widget", "widget.html");
@@ -182,7 +161,6 @@ export async function f7Rituals(run: Run, ctx: FlowCtx): Promise<void> {
     const ritual = view.body.rituals.find((r) => r.name === "Morning check-in");
     ctx.check("POST /rituals makes it; GET /rituals reads it back", (made.status === 200 || made.status === 201) && ritual !== undefined, { status: made.status, rituals: view.body.rituals });
     if (ritual === undefined) return;
-    // The scheduler's part (a due run at the ritual's time) is written as the scheduler writes it.
     const db = openDb(join(h.engine.dataDir, "rituals.sqlite"));
     try {
       db.query("INSERT INTO ritual_runs (id, ritual_id, scheduled_for, status) VALUES ('verify-run', ?, ?, 'due')").run(ritual.id, Date.now() - 60_000);
@@ -212,8 +190,6 @@ export async function f7Rituals(run: Run, ctx: FlowCtx): Promise<void> {
   });
 }
 
-// ── F8 a proactive card reaches the widget; Never for this is saved ───────────────────────────
-
 export async function f8Proactive(run: Run, ctx: FlowCtx): Promise<void> {
   await withOverlay(run, ctx, { script: echo, settings: { proactivity: { speakFirst: "once" } } }, async (h) => {
     oneMonitor(h.engine);
@@ -238,8 +214,6 @@ export async function f8Proactive(run: Run, ctx: FlowCtx): Promise<void> {
   });
 }
 
-// ── F11 reset: asks first, then the shell wipes and restarts ───────────────────────────────────
-
 export async function f11Reset(run: Run, ctx: FlowCtx): Promise<void> {
   await withOverlay(run, ctx, { script: echo }, async (h) => {
     h.engine.handlers.set("reset_engine", () => ({ ok: true, failed: [] }));
@@ -256,8 +230,6 @@ export async function f11Reset(run: Run, ctx: FlowCtx): Promise<void> {
   });
 }
 
-// ── F13 voice off: the mic is burgundy, a click and the hotkey turn nothing on ─────────────────
-
 export async function f13VoiceOff(run: Run, ctx: FlowCtx): Promise<void> {
   await withOverlay(run, ctx, { script: echo, initScripts: [micShim()] }, async (h) => {
     oneMonitor(h.engine);
@@ -267,7 +239,6 @@ export async function f13VoiceOff(run: Run, ctx: FlowCtx): Promise<void> {
     await shellEvent(main, "panel-shown");
     const mic = main.locator("#voice-toggle");
     await until("the mic marked off", async () => ((await mic.getAttribute("data-voice")) === "off" ? true : undefined));
-    // Burgundy: the error colour darkened, as panel.css draws it, computed in the same page.
     const colours = await main.evaluate(() => {
       const g = globalThis as unknown as { document: { getElementById(id: string): unknown; createElement(t: string): { style: { color: string }; remove(): void }; body: { append(n: unknown): void } }; getComputedStyle(e: unknown): { color: string } };
       const probe = g.document.createElement("span");
@@ -280,15 +251,11 @@ export async function f13VoiceOff(run: Run, ctx: FlowCtx): Promise<void> {
     const label = await mic.getAttribute("aria-label");
     ctx.check("the palette's mic is marked off and drawn burgundy (panel.css's off colour)", colours.mic === colours.want && label === "Voice is off: turn it on in Settings", { ...colours, label });
     await ctx.shot(main, "1-mic-off");
-    // Each action starts on a page that shows the idle "off", so the full refusal text can only
-    // come from that action: the page asked the Engine and was told voice is off.
     const OFF_TEXT = "off: turn voice on in Settings";
     const voiceState = async (): Promise<string> => main.locator("#voice-state").innerText();
     const micOpened = async (): Promise<number> => main.evaluate(() => (globalThis as unknown as { __e2eMic: { opened: number } }).__e2eMic.opened);
     const voiceFrames = (): number => h.frames.filter((f) => f.path === "/voice").length;
     ctx.check("before the hotkey the page shows only the idle state", (await voiceState()) !== OFF_TEXT, await voiceState());
-    // The voice hotkey, as the shell sends it (lib.rs). Sent again only while the page has not
-    // taken it (its listener not registered yet); once taken, the refusal shows within a moment.
     for (let i = 0; i < 3 && (await voiceState()) !== OFF_TEXT; i++) {
       await shellEvent(main, "voice-hotkey");
       await until("the hotkey refused", async () => ((await voiceState()) === OFF_TEXT ? true : undefined), 3_000).catch(() => undefined);
@@ -296,7 +263,6 @@ export async function f13VoiceOff(run: Run, ctx: FlowCtx): Promise<void> {
     ctx.check("the voice hotkey says voice is off", (await voiceState()) === OFF_TEXT, await voiceState());
     ctx.check("the voice hotkey opened no voice socket and no mic", voiceFrames() === 0 && (await micOpened()) === 0, { voiceFrames: voiceFrames(), micOpened: await micOpened() });
     await ctx.shot(main, "2-after-voice-hotkey");
-    // The click, on a fresh page.
     await main.reload();
     await main.getByPlaceholder("Ask Engine anything…").waitFor();
     await shellEvent(main, "panel-shown");
@@ -310,7 +276,6 @@ export async function f13VoiceOff(run: Run, ctx: FlowCtx): Promise<void> {
     ctx.check("the mic was never opened", (await micOpened()) === 0);
     const voiceOn = (): boolean => (settingsOf(h.engine).voice as { enabled?: boolean } | undefined)?.enabled === true;
     ctx.check("voice is still off in settings.json", !voiceOn(), settingsOf(h.engine).voice);
-    // Other settings: none of them turns voice on.
     const s = await h.engine.open("settings", "settings.html");
     await s.getByText("Engine connected").waitFor();
     await s.locator('select[name="usage"]').selectOption("voice");
@@ -322,7 +287,6 @@ export async function f13VoiceOff(run: Run, ctx: FlowCtx): Promise<void> {
     await ctx.shot(s, "4-settings-voice-tab");
     const view = await engineApi<{ settings: { voice: { enabled: boolean } } }>(h.engine, "GET", "/settings");
     ctx.check("after changing the main way to Talk and the pill's place, voice is still off", !voiceOn() && view.body.settings.voice.enabled === false, settingsOf(h.engine).voice);
-    // The control: the explicit switch does turn it on.
     await s.locator('select[name="voice-enabled"]').selectOption("on");
     await until("voice switched on by its own switch", () => (voiceOn() ? true : undefined));
     ctx.check("the Voice switch itself turns voice on (control)", voiceOn());
@@ -330,24 +294,18 @@ export async function f13VoiceOff(run: Run, ctx: FlowCtx): Promise<void> {
   });
 }
 
-// ── F15 "that's all" by voice closes the pill ─────────────────────────────────────────────────
-
 export async function f15VoiceGoodbye(run: Run, ctx: FlowCtx): Promise<void> {
   const brain = (req: SeenRequest): { text: string } | { toolCalls: { name: string; arguments: Record<string, unknown> }[] } => {
     if (hasToolResult(req)) return { text: "Bye, talk soon!" };
     const end = req.tools.find((t) => t.name === "end_conversation");
     return end !== undefined && lastUserText(req).startsWith("fake transcript") ? { toolCalls: [{ name: end.name, arguments: {} }] } : echo(req);
   };
-  // AGENTIC_MODEL_TOOLS: the user's switch that lets a local model call Engine's tools.
   await withOverlay(run, ctx, { script: brain, settings: { voice: { enabled: true } }, env: { AGENTIC_MODEL_TOOLS: "1" }, initScripts: [micShim()] }, async (h) => {
     oneMonitor(h.engine);
     const main = await h.engine.open("main", "index.html");
     await main.getByPlaceholder("Ask Engine anything…").waitFor();
     await until("the mute state read", () => (h.engine.callsOf("voice_muted").length > 0 ? true : undefined));
-    // The default look has an orb, so the voice surface is the companion (the pill without one).
     const surface = main.locator("#companion");
-    // The voice hotkey, as the shell sends it (lib.rs). It toggles, so it is sent again only when
-    // the page did not take the first one (its listener not registered yet).
     for (let i = 0; i < 3 && !(await surface.isVisible()); i++) {
       await shellEvent(main, "voice-hotkey");
       await until("the voice surface on screen", async () => ((await surface.isVisible()) ? true : undefined), 3_000).catch(() => undefined);
@@ -355,8 +313,6 @@ export async function f15VoiceGoodbye(run: Run, ctx: FlowCtx): Promise<void> {
     await until("voice listening", async () => (/^(listening|hearing)$/.test((await surface.getAttribute("data-state")) ?? "") ? true : undefined), 15_000);
     await ctx.shot(main, "1-voice-listening");
     const hidesBefore = hides(h);
-    // The user's phrase: speech, then a pause (the fake worker hears "fake transcript N samples";
-    // a real model hears the words; the scripted brain ends the conversation on any spoken turn).
     const pcm = new Int16Array(16_000 * 1.8);
     pcm.fill(6_000, 0, 16_000);
     await main.evaluate(([b64]) => (globalThis as unknown as { __e2eMic: { play(b: string, r: number): Promise<void> } }).__e2eMic.play(b64, 16_000), [pcmToBase64(pcm)] as const);
@@ -377,8 +333,6 @@ export async function f15VoiceGoodbye(run: Run, ctx: FlowCtx): Promise<void> {
 function hides(h: OverlayHandle): number {
   return h.engine.calls.filter((c) => c.from === "main" && c.cmd === "plugin:window|hide").length;
 }
-
-// ── F16 the brain model changed in Settings answers the next turn, no restart ─────────────────
 
 export async function f16ModelChange(run: Run, ctx: FlowCtx): Promise<void> {
   const byModel = (req: SeenRequest): { text: string } => ({ text: `This is ${req.model}.` });
@@ -409,7 +363,6 @@ export async function f16ModelChange(run: Run, ctx: FlowCtx): Promise<void> {
     const asked = h.model?.chats().map((r) => r.model) ?? [];
     ctx.check("the next turn went to the new model, with no restart asked of the shell", JSON.stringify(asked) === JSON.stringify(["scripted-brain", "scripted-brain-two"]) && h.engine.callsOf("restart_daemon").length === 0, asked);
   });
-  // The restart half (the new model is still used after the daemon restarts): safety net S3.
   const r = await bunTest(["packages/e2e/src/safety-net/s3-settings.test.ts"]);
   ctx.text("bun-test-output.txt", r.output);
   ctx.check("after a restart the new model is still the one used (safety net S3)", r.code === 0, r.output.split("\n").filter((l) => /\bpass\b|\bfail\b/.test(l)).slice(-3).join(" "));

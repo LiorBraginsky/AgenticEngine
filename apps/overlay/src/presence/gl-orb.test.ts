@@ -1,7 +1,3 @@
-/**
- * gl-orb lifecycle with a fake WebGL context (happy-dom has none): the frame loop, the colour
- * flow per state, and freeing the context when the view drops the canvas.
- */
 import { afterEach, expect, test } from "bun:test";
 import { CALM_FRAME_MS, DETACHED_GIVE_UP_MS, HIDDEN_POLL_MS, mountGlOrb, type GlOrbHandle } from "./gl-orb.js";
 import { ORB_LOOKS } from "./orb-look.js";
@@ -27,7 +23,6 @@ class FakeGl {
     return name === "WEBGL_lose_context" ? { loseContext: () => { this.lost = true; } } : null;
   }
 }
-// Every other GL call is recorded and returns an opaque object.
 const gl = new Proxy(new FakeGl(), {
   get(target, prop, recv) {
     if (prop in target) return Reflect.get(target, prop, recv);
@@ -46,12 +41,9 @@ function setup(opts: { initial?: "thinking"; compileOk?: boolean } = {}) {
   (gl as unknown as FakeGl).compileOk = opts.compileOk ?? true;
   const canvas = document.createElement("canvas");
   (canvas as unknown as { getContext: () => unknown }).getContext = () => gl;
-  // happy-dom has no layout: give the canvas a size, as the real pill/palette slot does.
   Object.defineProperty(canvas, "clientWidth", { configurable: true, get: () => 51 });
   Object.defineProperty(canvas, "clientHeight", { configurable: true, get: () => 51 });
   document.body.appendChild(canvas);
-  // A fake clock: timers fire as time advances; animation frames only when frame() runs, as in
-  // WebKit, where a window that is not on screen gets no animation frames.
   let t = 1000;
   let nextId = 1;
   const timers = new Map<number, { at: number; cb: () => void }>();
@@ -72,8 +64,7 @@ function setup(opts: { initial?: "thinking"; compileOk?: boolean } = {}) {
     cancelSleep: (id) => { timers.delete(id as unknown as number); },
     onStop: () => stopped++,
   });
-  if (orb !== null) live.push(orb); // destroyed in afterEach (listeners on the shared document)
-  /** Time passes with the window off screen: timers fire, no animation frames. */
+  if (orb !== null) live.push(orb);
   const advance = (ms: number) => {
     const end = t + ms;
     for (;;) {
@@ -86,13 +77,11 @@ function setup(opts: { initial?: "thinking"; compileOk?: boolean } = {}) {
     }
     t = end;
   };
-  /** The display refreshes: every pending animation frame runs. */
   const frame = () => {
     const due = [...frames.values()];
     frames.clear();
     for (const cb of due) cb(t);
   };
-  /** On screen: time passes, then a display refresh. */
   const tick = (ms: number) => { advance(ms); frame(); };
   const draws = () => (gl as unknown as FakeGl).calls.filter((c) => c.name === "drawArrays").length;
   const colourA = () => {
@@ -134,7 +123,7 @@ test("with a voice level it draws every animation frame", () => {
 
 test("without a voice level it draws at most every CALM_FRAME_MS (about 30 fps)", () => {
   const t = setup();
-  for (let i = 0; i < 6; i++) t.tick(16); // ~100 ms at 60 Hz
+  for (let i = 0; i < 6; i++) t.tick(16);
   expect(t.draws()).toBe(3);
   t.tick(CALM_FRAME_MS);
   expect(t.draws()).toBe(4);
@@ -220,7 +209,7 @@ test("a lost GPU context (GPU switch, sleep) stops the orb and hands back to the
 test("an orb shown again comes back in the current state's colours, not the old ones", () => {
   const t = setup();
   t.tick(CALM_FRAME_MS);
-  Object.defineProperty(t.canvas, "clientWidth", { configurable: true, get: () => 0 }); // hidden
+  Object.defineProperty(t.canvas, "clientWidth", { configurable: true, get: () => 0 });
   t.orb!.setState("listening");
   t.tick(CALM_FRAME_MS);
   Object.defineProperty(t.canvas, "clientWidth", { configurable: true, get: () => 51 });
@@ -240,11 +229,11 @@ test("the caller learns when the first frame is on the canvas (only then hide th
 test("a hidden orb shown again draws on wake, without waiting for the next poll", () => {
   const t = setup();
   Object.defineProperty(t.canvas, "clientWidth", { configurable: true, get: () => 0 });
-  t.tick(16); // hidden: now polling
+  t.tick(16);
   const before = t.draws();
   Object.defineProperty(t.canvas, "clientWidth", { configurable: true, get: () => 51 });
   t.orb!.wake();
-  t.tick(0); // the very next display refresh
+  t.tick(0);
   expect(t.draws()).toBe(before + 1);
 });
 
@@ -254,7 +243,7 @@ test("a window off screen (no animation frames) never draws, and reappears in th
   const before = t.draws();
   t.orb!.setState("thinking");
   t.orb!.setLevel(0.8);
-  t.advance(5_000); // hidden window: document.hidden may stay false, but no frames come
+  t.advance(5_000);
   expect(t.draws()).toBe(before);
   expect(t.gl.lost).toBe(false);
   t.tick(0);
@@ -265,27 +254,27 @@ test("a window off screen (no animation frames) never draws, and reappears in th
 test("a hidden orb fed a voice level every frame stays on its slow poll (palette behind the pill)", () => {
   const t = setup();
   Object.defineProperty(t.canvas, "clientWidth", { configurable: true, get: () => 0 });
-  t.tick(16); // hidden: polling
+  t.tick(16);
   const asked = t.rafCalls();
   for (let i = 0; i < 60; i++) {
     t.orb!.setLevel(0.5);
     t.orb!.setState(i % 2 === 0 ? "speaking" : "listening");
-    t.tick(16); // ~1 s of voice frames
+    t.tick(16);
   }
-  expect(t.rafCalls() - asked).toBeLessThanOrEqual(3); // twice a second, not 60 times
+  expect(t.rafCalls() - asked).toBeLessThanOrEqual(3);
   expect(t.draws()).toBe(0);
 });
 
 test("after a long run a state change moves the swirl by spin x frame time, not t x (change in spin)", () => {
   const t = setup();
   t.tick(16);
-  t.tick(3_600_000); // an hour on screen
+  t.tick(3_600_000);
   const spinT = () => {
     const c = t.gl.calls.filter((x) => x.name === "uniform1f" && (x.args[0] as { name?: string }).name === "uSpinT");
     return c[c.length - 1]!.args[1] as number;
   };
   let prev = spinT();
-  t.orb!.setState("working"); // spin 0.35 -> 1.6
+  t.orb!.setState("working");
   for (let i = 0; i < 20; i++) {
     t.tick(CALM_FRAME_MS);
     const now = spinT();

@@ -1,9 +1,3 @@
-/**
- * A provider that throws (instead of returning its typed error) ends the turn with
- * session_end {reason:"error"} at once, whether or not it had already acked the turn, and the
- * socket carries the next turn. Before, the error escaped the socket's message handler and the
- * overlay got no end for the turn.
- */
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,7 +10,6 @@ let server: ReturnType<typeof import("./index.js").startDaemon>;
 let token: string;
 const ORIGIN = "tauri://localhost";
 
-/** Throws on "boom" (before any frame), on "late boom" (after its early ack); answers otherwise. */
 const provider: AgentProvider = {
   id: "throwing",
   async advance(_state, inbound, hooks) {
@@ -62,7 +55,6 @@ function openSocket(): Promise<WebSocket> {
   });
 }
 
-/** Starts a turn; resolves with every frame of it up to its session_end (or rejects after `ms`). */
 function turn(ws: WebSocket, text: string, ms: number): Promise<Frame[]> {
   return new Promise((resolve, reject) => {
     const cid = crypto.randomUUID();
@@ -92,7 +84,7 @@ test("a provider that throws ends its turn with an error, before or after its ac
     expect(early.map((f) => f.type)).toEqual(["session_ack", "session_end"]);
     expect(early.at(-1)?.reason).toBe("error");
     const late = await turn(ws, "late boom", 3000);
-    expect(late.map((f) => f.type)).toEqual(["session_ack", "session_end"]); // one ack: its own
+    expect(late.map((f) => f.type)).toEqual(["session_ack", "session_end"]);
     expect(late.at(-1)?.reason).toBe("error");
     const next = await turn(ws, "hello", 3000);
     expect(next.at(-1)?.reason).toBe("completed");

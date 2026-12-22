@@ -1,19 +1,3 @@
-/**
- * Integration tests for chunk 2c-02 review FIX 2.
- *
- * Bug: index.ts dropped the whole `priorState` (and with it `memoryActionSlice`,
- * carrying the REAL threadId) whenever `priorMessages.length === 0` — exactly
- * the first "remember X" turn on a brand-new thread with no injected facts.
- * `advance()`'s `turnCtx.threadId` then fell to the `""` defensive floor, so
- * `MemoryActionPort.remember` wrote provenance `"thread:"` and the audit row
- * landed under `thread_id=""` — invisible under the real thread id (ADR-0016
- * dec-4(e) audit-visibility guardrail + spec §3.9 thread-shaped provenance).
- *
- * Uses the REAL daemon (startDaemon on an ephemeral port) with a REAL
- * MemoryStore/WriteGate/RuleBasedScanner/MemoryActionPort. The ONLY stub is
- * the LLM network boundary (a scripted client emitting `tool_use` blocks) —
- * mirrors the pattern in brain-provider.test.ts / memory-mark.daemon.test.ts.
- */
 import { test, expect } from "bun:test";
 import { fakeAnthropicFetch } from "../models/testing/fake-anthropic-fetch.js";
 import { tmpdir } from "node:os";
@@ -46,8 +30,6 @@ interface FakeScriptedResponse {
   stop_reason: string;
 }
 
-/** Scriptable fake client mirroring brain-provider.test.ts's makeScriptedClient,
- *  with a params-capture hook for the "with-facts" test below. */
 function makeScriptedClient(
   responses: FakeScriptedResponse[],
   onCall?: (callIndex: number, params: { system?: unknown; messages: Array<{ role: string; content: unknown }> }) => void,
@@ -65,7 +47,6 @@ function makeScriptedClient(
   };
 }
 
-/** Read the most-recently-created thread_id directly from the DB. */
 function newestThreadId(dataDir: string): string {
   const db = new Database(join(dataDir, "memory.sqlite"));
   const row = db
@@ -76,7 +57,6 @@ function newestThreadId(dataDir: string): string {
   return row.thread_id;
 }
 
-/** Drive one full turn over a real WS connection; resolves with all outbound envelopes. */
 function runTurn(
   port: number,
   token: string,
@@ -107,8 +87,6 @@ test("FIX 2: fresh store, NO injected facts, first 'remember X' turn -> memoryAc
   const dataDir = mkdtempSync(join(tmpdir(), "2c02-fix2-"));
   const prevDataDir = process.env.AGENTIC_DATA_DIR;
   process.env.AGENTIC_DATA_DIR = dataDir;
-  // hybrid-retrieval chunk-03 (reviewer MINOR fix): pin lexical-only so this daemon boot
-  // never constructs a real LocalWasmEmbeddingProvider (ENOENT noise; CI never has the model).
   process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
 
   const portStore = new MemoryStore({ dataDir });
@@ -142,14 +120,12 @@ test("FIX 2: fresh store, NO injected facts, first 'remember X' turn -> memoryAc
 
     const realThreadId = newestThreadId(dataDir);
 
-    // The fact must carry the REAL thread's provenance — NOT the "thread:" floor.
     const facts = portStore.readDistilledFacts(50);
     const inserted = facts.find((f) => f.fact === "loves oolong tea in the afternoon");
     expect(inserted).toBeDefined();
     expect(inserted!.provenance).toBe(`thread:${realThreadId}`);
     expect(inserted!.provenance).not.toBe("thread:");
 
-    // The audit row is queryable under the REAL thread id — not invisible under "".
     const events = portStore.readMemoryActionEvents(realThreadId);
     expect(events.some((e) => e.action === "remember" && e.outcome === "applied")).toBe(true);
     expect(portStore.readMemoryActionEvents("").length).toBe(0);
@@ -164,12 +140,8 @@ test("FIX 2: with-facts case -- fact 1 reaches the model's remembered section an
   const dataDir = mkdtempSync(join(tmpdir(), "2c02-fix2-facts-"));
   const prevDataDir = process.env.AGENTIC_DATA_DIR;
   process.env.AGENTIC_DATA_DIR = dataDir;
-  // hybrid-retrieval chunk-03 (reviewer MINOR fix): pin lexical-only so this daemon boot
-  // never constructs a real LocalWasmEmbeddingProvider (ENOENT noise; CI never has the model).
   process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
 
-  // Seed a cross-thread machine fact BEFORE the daemon boots so retrieve()
-  // injects it on the very first (new-thread) turn.
   const seedStore = new MemoryStore({ dataDir });
   const seedThreadId = seedStore.createThread("seed");
   const factId = seedStore.insertFact(
@@ -226,21 +198,15 @@ test("FIX 2: with-facts case -- fact 1 reaches the model's remembered section an
     const envelopes = await runTurn(p, token, "please forget my favourite colour");
     expect(envelopes.some((e) => e.type === "session_end")).toBe(true);
 
-    // Fact 1 reached the REAL provider call in the system prompt's numbered remembered
-    // section (memory-block.ts), and no longer as a labelled user message.
     expect(firstCallMessages).toBeDefined();
     expect(JSON.stringify(firstCallSystem)).toContain(`## ${MEMORY_SECTION_HEADING}`);
     expect(JSON.stringify(firstCallSystem)).toContain("\\n1. favourite colour: blue");
-    // Phase 2 S1: the AI SDK sends text as content blocks and merges consecutive user
-    // messages into one turn (the Messages API merges them the same way), so look at
-    // every text block on the wire.
     const contents = (firstCallMessages ?? []).flatMap((m) =>
       typeof m.content === "string" ? [m.content] : (m.content as Array<{ type: string; text?: string }>).map((b) => b.text),
     );
     expect(contents.some((t) => (t?.includes("[remembered]") || t?.includes("blue")) ?? false)).toBe(false);
     expect(contents).toContain("please forget my favourite colour");
 
-    // The ordinal round-tripped through the port: the fact is durably gone.
     expect(portStore.readFactById(factId)).toBeNull();
   } finally {
     server.stop(true);
@@ -249,9 +215,6 @@ test("FIX 2: with-facts case -- fact 1 reaches the model's remembered section an
   }
 });
 
-// Phase 2 S1 (ADR-0019 §3): index.ts turns the memory-action slice on from the provider's
-// CAPABILITY, not from `id === "anthropic-api"`. A provider with another id and a
-// non-Anthropic model must still get the indexed facts and round-trip a forget.
 test("S1: capability, not provider id — a non-Anthropic brain gets the indexed slice and forgets by ordinal", async () => {
   const dataDir = mkdtempSync(join(tmpdir(), "s1-capability-"));
   const seedStore = new MemoryStore({ dataDir });

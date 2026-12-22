@@ -54,7 +54,6 @@ describe("quick voice hotkey: one press starts a conversation, the next ends it"
       mode: "pill",
       effects: ["show-pill", "start-voice"],
     });
-    // The stale timer must then do nothing.
     expect(quickVoiceStep("pill", { type: "closing-elapsed" })).toEqual({ mode: "pill", effects: [] });
   });
 

@@ -7,13 +7,13 @@ test("events of one item reach the daemon in order, even when the first post is 
   const post = (id: string, ev: string): Promise<string> =>
     new Promise((resolve) => {
       const done = (): void => { sent.push(`${id}:${ev}`); resolve("ok"); };
-      if (ev === "shown") release.push(done); // the first post hangs until released
+      if (ev === "shown") release.push(done);
       else done();
     });
   const q = createEventQueue(post, "failed");
   const shown = q("a", "shown");
   const withdrawn = q("a", "withdrawn");
-  const other = q("b", "dismissed"); // another item does not wait
+  const other = q("b", "dismissed");
   await other;
   expect(sent).toEqual(["b:dismissed"]);
   release[0]!();

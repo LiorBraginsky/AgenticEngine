@@ -1,8 +1,3 @@
-/**
- * Settings → Model → "Models on this Mac": Engine's own models (size, in use, Remove) and, read
- * only, the models other apps on this Mac already have. Those stay the other app's to delete:
- * Engine never touches their files. DOM via createElement + textContent only.
- */
 import { loadSettings, type SettingsApiDeps } from "./api.js";
 import { h } from "./dom.js";
 import { mountEngineModelsPanel, type EngineModelsPanel } from "./engine-models-panel.js";
@@ -22,7 +17,6 @@ export interface InstalledModels {
 export function mountInstalledModels(el: HTMLElement, deps: InstalledModelsDeps): InstalledModels {
   let run = 0;
   const others = h("div", { className: "em-others", attrs: { "data-panel": "other-apps" } });
-  /** Nothing to show (no server in this build, no other app's models): no card at all. */
   let panelEl: HTMLElement | null = null;
   const sync = (): void => {
     el.hidden = (panelEl?.childElementCount ?? 0) === 0 && others.childElementCount === 0;

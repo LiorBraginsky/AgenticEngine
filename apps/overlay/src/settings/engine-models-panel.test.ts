@@ -1,4 +1,3 @@
-/** Engine's own models panel: DOM tests (happy-dom) against a scripted fake daemon; the poll is fired by hand. */
 import { afterEach, expect, test } from "bun:test";
 import type { SettingsApiDeps } from "./api.js";
 import { mountEngineModelsPanel, type EngineModelsPanel } from "./engine-models-panel.js";

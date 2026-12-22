@@ -1,26 +1,14 @@
-/**
- * Settings → About → Reset Engine (spec reset-engine.md). Two steps: "Reset Engine…" shows what
- * goes and what stays, then "Erase and restart" asks the app shell (`reset_engine`, no arguments)
- * to wipe. Only when it did does this page clear localStorage (shared by every window: the
- * onboarding flag, presence, appearance) and ask the shell to restart (`finish_reset`). Nothing
- * else is deleted from here: the shell decides what is deleted.
- * DOM via createElement + textContent only.
- */
 import { button, group, row } from "../ui/ds.js";
 
 export interface ResetDeps {
-  /** invoke("reset_engine"): the shell stopped the daemon and wiped; resolves with what failed. */
   reset: () => Promise<unknown>;
-  /** localStorage.clear(). */
   clearLocal: () => void;
-  /** invoke("finish_reset"): restart the app. */
   restart: () => Promise<unknown>;
 }
 
 export const GOES = "Settings, memory, conversations, connectors and their sign-ins, onboarding, logs.";
 export const STAYS = "API keys in the Keychain and downloaded models stay.";
 
-/** Why the shell refused, in words. */
 export function refusalText(err: unknown): string {
   const code = typeof err === "string" ? err : "";
   if (code === "foreign-daemon") return "A developer Engine (bun run dev) is running. Stop it, then try again.";
@@ -71,18 +59,14 @@ export function mountReset(host: HTMLElement, deps: ResetDeps): void {
     } catch (e: unknown) {
       note.className = "hint error";
       note.textContent = refusalText(e);
-      // "failed" / "still-running": the shell restarts the app itself; no retry from here.
-      // A partway wipe also drops this page's data, so onboarding runs again.
       if (e === "failed") deps.clearLocal();
       if (e === "failed" || e === "still-running") return;
-      // A refusal before anything was stopped: this page's own data stays too; try again later.
       const text = note.textContent;
       idle();
       note.className = "hint error";
       note.textContent = text;
       return;
     }
-    // The shell wiped. Clear the windows' shared localStorage now, then restart.
     deps.clearLocal();
     const failed = typeof r === "object" && r !== null && Array.isArray((r as { failed?: unknown }).failed)
       ? (r as { failed: unknown[] }).failed.filter((x): x is string => typeof x === "string")

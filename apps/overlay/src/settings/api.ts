@@ -1,7 +1,3 @@
-/**
- * Settings HTTP client: GET/PUT /settings on the local daemon.
- * Token discipline (ADR-0013): Bearer header ONLY, never logged, never in a URL.
- */
 import type { TurnEntry, TurnsView } from "@agentic/contracts";
 import { createDaemonClient, type DaemonClient, type Sent } from "@agentic/daemon-client";
 import type { CatalogEntry, EngineModelsView, EngineSettings, SettingsView, VoiceModelsView } from "./types.js";
@@ -20,20 +16,16 @@ export type LoadResult =
   | { kind: "unauthorized" }
   | { kind: "unreachable" };
 
-/** `conflict`: the copy the write started from is stale; `view` is what the Engine has now. */
 export type SaveResult = LoadResult | { kind: "invalid"; issues: string[] } | { kind: "conflict"; view: SettingsView };
 
-/** The one daemon client, built from these deps. */
 export function clientOf(deps: SettingsApiDeps): DaemonClient {
   return createDaemonClient({ fetchFn: deps.fetchFn, baseUrl: deps.baseUrl, token: deps.token });
 }
 
-/** `deps.timeoutMs` when given, else the route's own timeout (ROUTE_IO); it covers the fetch only. */
 export function timeoutOf(deps: SettingsApiDeps): { timeoutMs?: number } {
   return deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs };
 }
 
-/** The response, or null when the Engine was not reached (no request built, or no answer). */
 export function reached(sent: Sent): Response | null {
   return sent.kind === "response" ? sent.response : null;
 }
@@ -48,7 +40,6 @@ async function toView(res: Response): Promise<LoadResult> {
   try {
     const body: unknown = await res.json();
     if (!isView(body)) return { kind: "unreachable" };
-    // The revision goes back out in a header: keep it only when it is a plain token.
     const { revision, ...rest } = body;
     return { kind: "ok", view: typeof revision === "string" && /^[\w-]{1,128}$/.test(revision) ? body : rest };
   } catch {
@@ -64,11 +55,6 @@ export async function loadSettings(deps: SettingsApiDeps): Promise<LoadResult> {
   return toView(res);
 }
 
-/**
- * PUT the whole settings object. With `ifRevision` (the `revision` of the view the change was
- * made from) the Engine refuses the write when its settings changed since: `conflict`, with
- * the current view to redo the change on. Without it the write is unconditional.
- */
 export async function saveSettings(deps: SettingsApiDeps, settings: EngineSettings, ifRevision?: string): Promise<SaveResult> {
   const res = reached(
     await clientOf(deps).send(
@@ -96,17 +82,10 @@ export async function saveSettings(deps: SettingsApiDeps, settings: EngineSettin
   return toView(res);
 }
 
-/** How many PUTs one change may take: the first try plus two more after a conflict. */
 export const MAX_WRITES = 3;
 
 export type UpdateResult = SaveResult | { kind: "unchanged"; view: SettingsView };
 
-/**
- * Read-modify-write that cannot undo another writer's change: load, apply `change` to the
- * view, save with the view's revision; when the Engine says the copy was stale, apply `change`
- * again to the view it sent back. `change` returns null when there is nothing to write (the
- * result is then `unchanged`). At most MAX_WRITES PUTs; after that the last `conflict` is returned.
- */
 export async function updateSettings(deps: SettingsApiDeps, change: (view: SettingsView) => EngineSettings | null): Promise<UpdateResult> {
   const loaded = await loadSettings(deps);
   if (loaded.kind !== "ok") return loaded;
@@ -122,10 +101,6 @@ export async function updateSettings(deps: SettingsApiDeps, change: (view: Setti
 
 export type KeyResult = LoadResult | { kind: "not-stored"; detail: string };
 
-/**
- * Store one API key in the Keychain through the engine (POST /settings/key).
- * The value travels only in the request body: never logged, never kept by this module.
- */
 export async function storeKey(deps: SettingsApiDeps, provider: string, value: string): Promise<KeyResult> {
   const res = reached(await clientOf(deps).send("settings.key", { body: { provider, value } }, timeoutOf(deps)));
   if (res === null) return { kind: "unreachable" };
@@ -182,17 +157,14 @@ async function toVoiceModels(res: Response | null): Promise<VoiceModelsResult> {
   }
 }
 
-/** GET /settings/voice-models: what is installed, downloading or missing. */
 export async function loadVoiceModels(deps: SettingsApiDeps): Promise<VoiceModelsResult> {
   return toVoiceModels(reached(await clientOf(deps).send("settings.voice-models", undefined, timeoutOf(deps))));
 }
 
-/** POST /settings/voice-models/download: queue one model; the reply carries the new states. */
 export async function requestVoiceDownload(deps: SettingsApiDeps, model: string): Promise<VoiceModelsResult> {
   return toVoiceModels(reached(await clientOf(deps).send("settings.voice-models-download", { body: { model } }, timeoutOf(deps))));
 }
 
-/** POST /settings/voice-models/remove: delete one unused model from this Mac; the reply carries the new states. */
 export async function removeVoiceModel(deps: SettingsApiDeps, model: string): Promise<VoiceModelsResult> {
   return toVoiceModels(reached(await clientOf(deps).send("settings.voice-models-remove", { body: { model } }, timeoutOf(deps))));
 }
@@ -215,7 +187,6 @@ async function toEngineModels(res: Response | null): Promise<EngineModelsResult>
   return isEngineModelsView(r.body) ? { kind: "ok", view: r.body } : { kind: "unreachable" };
 }
 
-/** The shared reading of a library reply: refused with its detail, or the body to check. */
 async function readLibraryReply(res: Response | null): Promise<{ kind: "body"; body: unknown } | { kind: "unauthorized" } | { kind: "unreachable" } | { kind: "refused"; detail: string }> {
   if (res === null) return { kind: "unreachable" };
   if (res.status === 401) return { kind: "unauthorized" };
@@ -235,22 +206,18 @@ async function readLibraryReply(res: Response | null): Promise<{ kind: "body"; b
   }
 }
 
-/** GET /settings/engine-models: the models Engine runs itself and where each download stands. */
 export async function loadEngineModels(deps: SettingsApiDeps): Promise<EngineModelsResult> {
   return toEngineModels(reached(await clientOf(deps).send("settings.engine-models", undefined, timeoutOf(deps))));
 }
 
-/** POST /settings/engine-models/download: queue one; the reply carries the new states. */
 export async function requestEngineDownload(deps: SettingsApiDeps, model: string): Promise<EngineModelsResult> {
   return toEngineModels(reached(await clientOf(deps).send("settings.engine-models-download", { body: { model } }, timeoutOf(deps))));
 }
 
-/** POST /settings/engine-models/remove: delete one unused model; the reply carries the new states. */
 export async function removeEngineModel(deps: SettingsApiDeps, model: string): Promise<EngineModelsResult> {
   return toEngineModels(reached(await clientOf(deps).send("settings.engine-models-remove", { body: { model } }, timeoutOf(deps))));
 }
 
-/** POST /settings/engine-models/add: one catalogue repository; the reply carries the new states. */
 export async function addCatalogModel(deps: SettingsApiDeps, repo: string, licence: string): Promise<EngineModelsResult> {
   return toEngineModels(reached(await clientOf(deps).send("settings.engine-models-add", { body: { repo, licence } }, { timeoutMs: 15_000 })));
 }
@@ -263,7 +230,6 @@ const isCatalogEntry = (x: unknown): x is CatalogEntry => {
   return typeof o["repo"] === "string" && typeof o["publisher"] === "string" && typeof o["downloads"] === "number" && typeof o["licence"] === "string";
 };
 
-/** GET /settings/model-catalog?q=: catalogue rows; malformed rows are dropped. */
 export async function searchCatalog(deps: SettingsApiDeps, q: string): Promise<CatalogResult> {
   const r = await readLibraryReply(reached(await clientOf(deps).send("settings.model-catalog", { query: { q } }, { timeoutMs: 15_000 })));
   if (r.kind !== "body" || typeof r.body !== "object" || r.body === null) return { kind: "unreachable" };
@@ -275,7 +241,6 @@ export type TurnsResult = { kind: "ok"; view: TurnsView } | { kind: "unauthorize
 
 const str = (v: unknown): v is string => typeof v === "string";
 
-/** One trace entry, checked field by field; an unknown or malformed entry is dropped. */
 function parseTurn(x: unknown): TurnEntry | null {
   if (typeof x !== "object" || x === null) return null;
   const o = x as Record<string, unknown>;
@@ -302,7 +267,6 @@ function parseTurn(x: unknown): TurnEntry | null {
   }
 }
 
-/** The /settings/turns reply, checked before use (it crosses the daemon/overlay boundary). */
 export function parseTurnsView(x: unknown): TurnsView | null {
   if (typeof x !== "object" || x === null) return null;
   const o = x as Record<string, unknown>;
@@ -326,7 +290,6 @@ export function parseTurnsView(x: unknown): TurnsView | null {
   };
 }
 
-/** GET /settings/turns: who answers now and the last turns. */
 export async function loadTurns(deps: SettingsApiDeps): Promise<TurnsResult> {
   const res = reached(await clientOf(deps).send("settings.turns", undefined, timeoutOf(deps)));
   if (res === null) return { kind: "unreachable" };
@@ -340,11 +303,6 @@ export async function loadTurns(deps: SettingsApiDeps): Promise<TurnsResult> {
   }
 }
 
-/**
- * Run whole-settings read-modify-writes one at a time. Two writers (presence, usage) that each
- * GET then PUT the whole object would otherwise both start from the same copy, and the second
- * PUT would undo the first one's field.
- */
 export function createSerial(): <T>(task: () => Promise<T>) => Promise<T> {
   let tail: Promise<unknown> = Promise.resolve();
   return <T>(task: () => Promise<T>): Promise<T> => {

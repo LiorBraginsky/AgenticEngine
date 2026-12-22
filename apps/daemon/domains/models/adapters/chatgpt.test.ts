@@ -1,8 +1,3 @@
-/**
- * ChatGPT plan-usage adapter: the REAL AI SDK + @ai-sdk/openai stack against a fake Responses
- * endpoint. Asserts the body the plan route would see (preview limitations), the bearer token
- * per request, and how each plan error reaches the caller.
- */
 import { test, expect, describe, spyOn } from "bun:test";
 import {
   createChatGPTModelClient,

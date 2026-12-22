@@ -1,14 +1,3 @@
-/**
- * ConnectorStore (Phase 3a spec D1): `<dataDir>/connectors.json` + Keychain secrets.
- *
- * - The file is zod-parsed on load; a file that fails is moved aside to
- *   `connectors.json.bad-<ts>` and the store starts empty (logged, never throws).
- * - Writes are atomic (temp file with mode 0600, then rename).
- * - Every env value (except a short non-secret list) and every header value goes to the
- *   Keychain BEFORE the file is written; the file holds only `{ $secret }`.
- * - Import from Claude Desktop is two-step (preview → confirm); imported connectors start
- *   disabled; names that already exist are skipped. Secret VALUES are never returned.
- */
 import { join } from "node:path";
 import { z } from "zod";
 import { parseBaseUrl } from "../models/index.js";
@@ -28,7 +17,6 @@ import {
 
 export const CONNECTORS_FILENAME = "connectors.json";
 
-/** For `registerConnectorValue`: a path-shaped value names a file or folder here (`~/` is the home folder). */
 const onThisDisk = (path: string): boolean => pathExists(path.startsWith("~/") ? join(homeDir(), path.slice(2)) : path);
 
 export const DEFAULT_CLAUDE_DESKTOP_CONFIG = join(
@@ -49,7 +37,6 @@ export interface ImportCandidate {
   exists: boolean;
 }
 
-/** Claude Desktop's `mcpServers` entries (only the fields we map; the rest is ignored). */
 const ClaudeDesktopServer = z.object({
   command: z.string().min(1).max(4096).optional(),
   args: z.array(z.string().max(4096)).max(256).optional(),
@@ -75,16 +62,7 @@ export class ConnectorStore {
   private readonly secrets: ConnectorSecrets;
   private readonly claudeDesktopPath: string;
   private connectors: ConnectorRecord[];
-  /**
-   * Ids handed out by an add() that has not finished yet (it awaits the Keychain). Reserved
-   * synchronously, before the first await, so concurrent adds and imports never share an id.
-   */
   private readonly pendingIds = new Set<string>();
-  /**
-   * In memory only (not in connectors.json): a fresh nonce per record instance, set when a record
-   * is loaded or added and dropped when it is removed. A connector removed and added again under
-   * the same id gets a NEW instance, so anything bound to the old one (a pending approval) is stale.
-   */
   private readonly instances = new Map<string, string>();
 
   constructor(opts: ConnectorStoreOpts) {
@@ -96,7 +74,6 @@ export class ConnectorStore {
     for (const c of this.connectors) this.instances.set(c.id, crypto.randomUUID());
   }
 
-  /** The current record instance of `id` (undefined when there is no such connector). */
   instanceOf(id: string): string | undefined {
     return this.instances.get(id);
   }
@@ -108,7 +85,6 @@ export class ConnectorStore {
       if (parsed.success) {
         const ids = new Set(parsed.data.connectors.map((c) => c.id));
         if (ids.size === parsed.data.connectors.length) {
-          // A reserved id (the Engine's own "engine") can only come from a hand edit: drop it.
           const kept = parsed.data.connectors.filter((c) => !RESERVED_CONNECTOR_IDS.has(c.id));
           if (kept.length !== parsed.data.connectors.length) {
             console.error("[connectors] connectors.json holds a reserved connector id; that entry is ignored");
@@ -117,7 +93,6 @@ export class ConnectorStore {
         }
       }
     } catch {
-      // fall through to quarantine
     }
     const bad = `${this.path}.bad-${Date.now()}`;
     try {
@@ -147,7 +122,6 @@ export class ConnectorStore {
     return this.connectors.some((c) => c.enabled);
   }
 
-  /** Add a connector. Secrets go to the Keychain first; on any failure nothing is kept. */
   async add(
     body: AddConnectorBody,
     source: ConnectorRecord["source"] = "manual",
@@ -162,7 +136,6 @@ export class ConnectorStore {
     }
   }
 
-  /** Ids in the file plus ids reserved by adds still in flight. */
   private takenIds(): Set<string> {
     return new Set([...this.connectors.map((c) => c.id), ...this.pendingIds]);
   }
@@ -174,7 +147,6 @@ export class ConnectorStore {
     enabled: boolean,
   ): Promise<{ ok: true; record: ConnectorRecord } | StoreError> {
     const written: string[] = [];
-    /** Moves each value to the Keychain (except `inline` names) → `{ $secret }`; null on the first failure. */
     const putSecrets = async (
       values: Record<string, string>,
       account: (name: string) => string,
@@ -223,11 +195,6 @@ export class ConnectorStore {
     return { ok: true, record: structuredClone(record) };
   }
 
-  /**
-   * Apply a PATCH (Settings) or an "Always allow" (one tool → auto). Tool keys are spread as OWN
-   * properties. If the file write fails, the in-memory record is put back and the error is
-   * rethrown, so memory and connectors.json never disagree.
-   */
   update(id: string, patch: PatchConnectorBody): ConnectorRecord | undefined {
     const c = this.connectors.find((x) => x.id === id);
     if (!c) return undefined;
@@ -251,7 +218,6 @@ export class ConnectorStore {
     this.save();
   }
 
-  /** Remove the connector and delete its Keychain accounts. */
   async remove(id: string): Promise<boolean> {
     const idx = this.connectors.findIndex((x) => x.id === id);
     if (idx < 0) return false;
@@ -264,7 +230,6 @@ export class ConnectorStore {
     return true;
   }
 
-  /** Resolve `{ $secret }` refs. A missing secret is reported by NAME only, never value. */
   resolveValues(values: Record<string, SecretRef | string>): { ok: true; values: Record<string, string> } | { ok: false; missing: string } {
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(values)) {
@@ -272,7 +237,7 @@ export class ConnectorStore {
       else {
         const s = this.secrets.get(v.$secret);
         if (s === undefined) return { ok: false, missing: k };
-        registerConnectorValue(s, onThisDisk); // never in a log line, whoever quotes it back (the server's stderr, an error)
+        registerConnectorValue(s, onThisDisk);
         out[k] = s;
       }
     }
@@ -282,8 +247,6 @@ export class ConnectorStore {
   get secretStore(): ConnectorSecrets {
     return this.secrets;
   }
-
-  // ── Import from Claude Desktop ──────────────────────────────────────────
 
   private readClaudeDesktop(): { ok: true; entries: Array<{ name: string; body: AddConnectorBody }> } | { ok: false } {
     if (!pathExists(this.claudeDesktopPath)) return { ok: false };

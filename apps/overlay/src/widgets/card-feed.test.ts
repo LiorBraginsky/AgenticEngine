@@ -1,7 +1,3 @@
-/**
- * The answer card's turns come from the daemon's one conversation: earlier turns (also after a
- * restart or a closed card) join the live prompt and answer, and a finished turn shows once.
- */
 import { expect, test } from "bun:test";
 import { createCardFeed } from "./card-feed.js";
 import { fakeConversation, history } from "../conversation/fake-daemon.test-util.js";
@@ -18,7 +14,7 @@ test("the prompt and answer show at once; the daemon's earlier turns join them, 
   const after = await card.refresh();
   expect(texts(after)).toEqual(["message 0", "message 1", "message 2", "message 3", "plan my day", "Here is a plan."]);
   expect(after?.map((t) => t.role)).toEqual(["user", "engine", "user", "engine", "user", "engine"]);
-  expect(await card.refresh()).toBeUndefined(); // nothing new: no redraw
+  expect(await card.refresh()).toBeUndefined();
 });
 
 test("a closed card (reset) still shows the earlier turns next time; a non-string prompt is ignored", async () => {
@@ -46,7 +42,6 @@ test("a prompt whose turn never answered does not leak into the next turn's card
   card.requestSent("lost");
   card.requestSent("kept");
   expect(texts(card.textShown("ok"))).toEqual(["kept", "ok"]);
-  // Closing the card drops a prompt still waiting too.
   card.requestSent("waiting");
   card.reset();
   expect(texts(card.textShown("alone"))).toEqual(["alone"]);

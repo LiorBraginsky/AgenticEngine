@@ -1,15 +1,3 @@
-/**
- * A stand-in microphone for e2e and live runs (never shipped).
- *
- * The overlay's MicCapture calls navigator.mediaDevices.getUserMedia({ audio }). This init script
- * answers that call with the stream of a MediaStreamAudioDestinationNode, so everything after it
- * is the overlay's real code: its AudioWorklet tap, the 16 kHz downsampler, the 40 ms framer, the
- * /voice socket. Only the physical device is replaced. A test then "speaks" with
- * `__e2eMic.play(base64Pcm16, sampleRate)`, which plays the clip into that stream in real time.
- *
- * Between clips the stream carries digital silence, like a quiet room. Written as a string: it
- * runs in the page, not in Bun, and must not be bundled.
- */
 export function micShim(): string {
   return `(() => {
   let ctx = null;
@@ -63,12 +51,10 @@ export function micShim(): string {
 })();`;
 }
 
-/** PCM16 LE mono bytes → base64, for `__e2eMic.play`. */
 export function pcmToBase64(pcm: Int16Array): string {
   return Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString("base64");
 }
 
-/** A tone burst: loud enough for the fake worker's energy VAD (mean |s| > 1000), then silence. */
 export function toneBurst(sampleRate: number, toneMs: number, silenceMs: number, amp = 9000, hz = 220): Int16Array {
   const tone = Math.round((sampleRate * toneMs) / 1000);
   const out = new Int16Array(tone + Math.round((sampleRate * silenceMs) / 1000));

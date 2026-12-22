@@ -1,10 +1,3 @@
-/**
- * The packaged app runs the daemon as a `bun build --compile` binary. The "Engine examples"
- * catalog entry must start the MCP server there, not a second daemon (`/$bunfs/...` is not a
- * file that can be run). This builds the real binary and runs the catalog's own arguments
- * against it: the unit test of engineExamplesArgs alone cannot show the binary honours the flag
- * or embeds the app HTML.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,7 +11,6 @@ let binary = "";
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "engine-examples-compiled-"));
   binary = join(dir, "agentic-daemon");
-  // Same flags as scripts/build-sidecar.ts.
   const r = Bun.spawnSync(
     [process.execPath, "build", "--compile", "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig", DAEMON_ENTRY, "--outfile", binary],
     { stdout: "pipe", stderr: "pipe" },
@@ -31,13 +23,11 @@ afterAll(() => {
 });
 
 test("the compiled daemon started with the catalog's arguments speaks MCP and serves the embedded app HTML", async () => {
-  // What the catalog entry would spawn inside this binary.
   const args = engineExamplesArgs("/$bunfs/root/agentic-daemon");
   const child = Bun.spawn([binary, ...args], {
     stdin: "pipe",
     stdout: "pipe",
     stderr: "pipe",
-    // A daemon started by mistake would bind this port; the MCP server never does.
     env: { PATH: process.env["PATH"] ?? "", AGENTIC_DATA_DIR: dir, AGENTIC_DAEMON_PORT: "1" },
   });
   const timer = setTimeout(() => child.kill(), 20_000);

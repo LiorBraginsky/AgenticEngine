@@ -1,11 +1,3 @@
-/**
- * The Memory window: home is a list of sections; History is the one conversation (latest at the
- * bottom, date and time on each message, a forgotten one as a placeholder); Facts lists what
- * Engine knows with Edit and Forget; Esc or Back returns home. The open section follows the
- * banner's liveness: cleared when the daemon goes down, re-fetched when it is back, no re-fetch
- * on a repeated poll. A History row has a quiet Forget / Forget this whole day, asked in place,
- * then the feed is re-read. happy-dom via test-setup/dom-preload; a fake daemon behind fetchFn.
- */
 import { afterEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,7 +9,6 @@ import { attachFeedView } from "../conversation/feed-view.js";
 
 const NOW = Date.UTC(2026, 11, 18, 12, 30);
 const made: HTMLElement[] = [];
-/** The controller's clock; `later()` moves it past the confirm guard. */
 const clock = { now: NOW };
 const later = (ms = 500): void => { clock.now += ms; };
 afterEach(() => { for (const e of made.splice(0)) e.remove(); clock.now = NOW; });
@@ -38,9 +29,7 @@ interface Daemon {
   down: boolean;
   posts: { url: string; body: unknown }[];
   gets: string[];
-  /** The status the next POSTs answer with (204 when left out). */
   postStatus?: number;
-  /** Hold the next GET answers until release() (to see what happens while a load is out). */
   hold(): void;
   release(): void;
   fetchFn: (url: string, init?: RequestInit) => Promise<Response>;
@@ -120,7 +109,7 @@ test("home is exactly the section list: History and Facts, each with one quiet l
   expect(rows.every((r) => (r.querySelector(".mem-section-sub")?.textContent ?? "").length > 0)).toBe(true);
   expect(els.history.hidden && els.facts.hidden).toBe(true);
   expect(document.body.textContent).not.toMatch(/thread|[0-9a-f]{8}-[0-9a-f]{4}/i);
-  expect(d.gets).toEqual([]); // nothing is fetched until a section opens
+  expect(d.gets).toEqual([]);
 });
 
 test("History opens on the latest messages, with date and time; user and Engine distinct; forgotten is a placeholder", async () => {
@@ -145,7 +134,6 @@ test("History opens on the latest messages, with date and time; user and Engine 
   expect(els.history.textContent).not.toContain("[forgotten]");
   expect(els.history.textContent).not.toMatch(/turn \d/);
   expect(rows.every((r) => /\d:\d\d/.test(r.querySelector(".feed-time")?.textContent ?? ""))).toBe(true);
-  // Older on scroll up, down to the first message, which carries its date.
   for (let i = 0; i < 3; i++) {
     els.history.scrollTop = 0;
     els.history.dispatchEvent(new window.Event("scroll") as unknown as Event);
@@ -171,7 +159,7 @@ test("Esc and Back return from a section to the list", async () => {
   await settle();
   els.back.click();
   expect(c.view()).toBe("home");
-  esc(keys); // at home Esc does nothing
+  esc(keys);
   expect(c.view()).toBe("home");
 });
 
@@ -181,7 +169,7 @@ test("Facts lists every fact; Edit and Forget send the same requests as before a
   section(els, "facts").click();
   await settle();
   expect([...els.facts.querySelectorAll(".fact-text")].map((e) => e.textContent)).toEqual(["Prefers tea", "Lives in Kyiv"]);
-  expect(els.facts.textContent).not.toMatch(/thread:|6f1c2d3e/); // no provenance ids on screen
+  expect(els.facts.textContent).not.toMatch(/thread:|6f1c2d3e/);
 
   els.facts.querySelector<HTMLButtonElement>(".act-edit")!.click();
   els.facts.querySelector("textarea")!.value = "Prefers green tea";
@@ -193,8 +181,8 @@ test("Facts lists every fact; Edit and Forget send the same requests as before a
   expect(els.facts.querySelector("textarea")).toBeNull();
 
   const forget = els.facts.querySelectorAll<HTMLButtonElement>(".act-forget")[1]!;
-  forget.click(); // arm
-  forget.click(); // confirm
+  forget.click();
+  forget.click();
   await settle();
   expect(d.posts[1]).toEqual({ url: "/memory/forget", body: { target_type: "fact", fact_id: "F2", reason: "hatch-forget" } });
   expect([...els.facts.querySelectorAll(".fact-text")]).toHaveLength(1);
@@ -241,7 +229,7 @@ test("liveness: down clears the open section, up re-fetches it, a repeated poll 
   c.onLivenessState("unreachable");
   expect(els.history.textContent).toContain("Daemon unreachable");
   expect(els.history.querySelector(".feed-row")).toBeNull();
-  c.onShown(); // while down the poll owns the view: no fetch
+  c.onShown();
   await settle();
   expect(d.gets.length).toBe(gets);
   d.down = false;
@@ -298,7 +286,6 @@ test("race: History's first load lands after the daemon went down: the down stat
   await settle();
   expect(els.history.textContent).toContain("Daemon unreachable");
   expect(els.history.querySelector(".feed-row")).toBeNull();
-  // Back up: the conversation shows again.
   c.onLivenessState("connected");
   await settle();
   expect(els.history.querySelectorAll(".feed-row")).toHaveLength(30);
@@ -378,7 +365,7 @@ test("Facts writes: unauthorized locks (then recovers on 'connected'), bad_reque
   expect(els.facts.textContent).toContain("Token rejected");
   expect(els.facts.querySelector(".fact-row")).toBeNull();
   d.postStatus = undefined;
-  c.onLivenessState("connected"); // unauthorized -> connected: recovers without a restart
+  c.onLivenessState("connected");
   await settle();
   expect(els.facts.querySelectorAll(".fact-row")).toHaveLength(2);
 
@@ -387,15 +374,15 @@ test("Facts writes: unauthorized locks (then recovers on 'connected'), bad_reque
   await settle();
   expect(els.facts.textContent).toBe("Action rejected by the engine — please refresh and retry.");
 
-  c.home(); // open Facts again
+  c.home();
   section(els, "facts").click();
   await settle();
   d.postStatus = 404;
-  d.facts = d.facts.slice(1); // someone else removed F1 already
+  d.facts = d.facts.slice(1);
   const gets = d.gets.length;
   forgetFirst();
   await settle();
-  expect(d.gets.length).toBe(gets + 1); // a re-fetch reconciles
+  expect(d.gets.length).toBe(gets + 1);
   expect([...els.facts.querySelectorAll(".fact-text")].map((e) => e.textContent)).toEqual(["Lives in Kyiv"]);
 });
 
@@ -429,7 +416,6 @@ test("keyboard: entering a section focuses Back; Back by click returns focus to 
   expect(document.activeElement).toBe(section(els, "history"));
 });
 
-// ── Forget on a History row ──
 const row = (els: MemoryControllerEls, key: string): HTMLElement => els.history.querySelector<HTMLElement>(`[data-key="${key}"]`)!;
 const press = (r: HTMLElement, cls: string): void => { r.querySelector<HTMLElement>(cls)!.click(); };
 async function inHistory(d: Daemon): Promise<{ c: MemoryController; els: MemoryControllerEls; keys: HTMLElement }> {
@@ -462,7 +448,7 @@ test("History Forget asks in place first; Cancel and Esc close the question unse
   row(els, "m60").querySelector(".msg-confirm")!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as unknown as Event);
   expect(row(els, "m60").querySelector(".confirming")).toBeNull();
   expect(c.view()).toBe("history");
-  esc(keys); // with no question open, Esc returns home as before
+  esc(keys);
   expect(c.view()).toBe("home");
   expect(d.posts).toEqual([]);
 });
@@ -473,7 +459,7 @@ test("History Forget confirmed: sends the id, re-reads older pages too, keeps th
   els.history.scrollTop = 0;
   els.history.dispatchEvent(new window.Event("scroll") as unknown as Event);
   await settle();
-  expect(row(els, "m20").querySelector(".turn")!.textContent).toBe("message 20"); // on the older page
+  expect(row(els, "m20").querySelector(".turn")!.textContent).toBe("message 20");
   els.history.scrollTop = 40;
   press(row(els, "m20"), ".msg-forget");
   later();
@@ -502,7 +488,6 @@ test("History Forget this whole day: local midnight to the next local midnight o
   const to = new Date(from);
   to.setDate(to.getDate() + 1);
   expect(d.posts).toEqual([{ url: "/memory/forget", body: { target_type: "day", from: from.getTime(), to: to.getTime() } }]);
-  // The forgotten day is one quiet row, not five.
   expect([...els.history.querySelectorAll(".feed-row")].map((r) => r.querySelector(".feed-forgotten")?.textContent ?? null)).toEqual([null, "5 forgotten messages"]);
 });
 
@@ -534,7 +519,6 @@ test("the palette's feed (no rowActions) has no Forget control", async () => {
   view.dispose();
 });
 
-// ── The question cannot be confirmed by accident ──
 const clickWith = (el: Element, detail: number): void => {
   el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, detail }) as unknown as Event);
 };
@@ -546,10 +530,9 @@ test("a double click on Forget or on Forget this whole day sends nothing; the qu
     clickWith(row(els, "m60").querySelector(cls)!, 1);
     const box = row(els, "m60").querySelector(".msg-actions.confirming")!;
     expect([...box.querySelectorAll("button")].map((b) => b.className)).toEqual(["msg-act msg-cancel", "msg-act msg-confirm"]);
-    // The second press of the double click: on the destructive button, as detail 2, and quick.
     clickWith(row(els, "m60").querySelector(".msg-confirm")!, 2);
     later(100);
-    clickWith(row(els, "m60").querySelector(".msg-confirm")!, 1); // a quick single press, 100 ms in
+    clickWith(row(els, "m60").querySelector(".msg-confirm")!, 1);
     await settle();
     expect(d.posts).toEqual([]);
     expect(row(els, "m60").querySelector(".msg-confirm")!.textContent).not.toBe("Forgetting…");
@@ -560,14 +543,12 @@ test("a double click on Forget or on Forget this whole day sends nothing; the qu
 test("Enter twice quickly on Forget sends nothing: the focus is on Cancel, and Enter on the action is ignored at first", async () => {
   const d = daemon();
   const { els } = await inHistory(d);
-  // Enter on a button is a click with detail 0, on the focused element.
   const enter = (): void => clickWith(document.activeElement!, 0);
   row(els, "m60").querySelector<HTMLElement>(".msg-forget")!.focus();
   enter();
   expect(document.activeElement).toBe(row(els, "m60").querySelector(".msg-cancel"));
-  enter(); // the second Enter cancels
+  enter();
   expect(row(els, "m60").querySelector(".confirming")).toBeNull();
-  // Auto-repeat on the action itself right after asking is ignored too.
   press(row(els, "m60"), ".msg-forget");
   row(els, "m60").querySelector<HTMLElement>(".msg-confirm")!.focus();
   enter();
@@ -626,14 +607,14 @@ test("an open Forget question closes on Esc wherever the focus is, and on leavin
   const d = daemon();
   const { c, els, keys } = await inHistory(d);
   press(row(els, "m60"), ".msg-forget");
-  els.history.focus(); // the focus left the question
+  els.history.focus();
   esc(keys);
   expect(els.history.querySelector(".confirming")).toBeNull();
-  expect(c.view()).toBe("history"); // the first Esc closes the question only
+  expect(c.view()).toBe("history");
   press(row(els, "m60"), ".msg-forget-day");
-  els.back.click(); // leave History with the question open
+  els.back.click();
   expect(c.view()).toBe("home");
-  later(); // past the confirm guard: an open question would be armed now
+  later();
   c.open("history");
   await settle();
   expect(els.history.querySelector(".confirming")).toBeNull();
@@ -646,14 +627,14 @@ test("an open Forget question goes when History shows a state message: Esc then 
   const { c, els, keys } = await inHistory(d);
   c.onLivenessState("connected");
   press(row(els, "m60"), ".msg-forget");
-  c.onLivenessState("unreachable"); // History shows the down message instead of the rows
+  c.onLivenessState("unreachable");
   expect(els.history.querySelector(".confirming")).toBeNull();
-  esc(keys); // not swallowed by a question nobody sees
+  esc(keys);
   expect(c.view()).toBe("home");
   c.open("history");
   await settle();
   press(row(els, "m60"), ".msg-forget-day");
-  c.onLivenessState("connected"); // back up: History re-fetches
+  c.onLivenessState("connected");
   c.onLivenessState("unauthorized");
   later();
   c.onLivenessState("connected");
@@ -667,8 +648,8 @@ test("an open Forget question goes when the window is shown again: Esc then goes
   const d = daemon();
   const { c, els, keys } = await inHistory(d);
   press(row(els, "m60"), ".msg-forget");
-  later(); // past the confirm guard: a question still open would be armed now
-  c.onShown(); // the window was hidden with the question open, and comes back
+  later();
+  c.onShown();
   expect(els.history.querySelector(".confirming")).toBeNull();
   expect(row(els, "m60").querySelector(".msg-forget")).not.toBeNull();
   await settle();
@@ -770,8 +751,7 @@ test("a Facts redraw that removes the focused control puts the focus on the row 
   save.focus();
   save.click();
   await settle();
-  expect(document.activeElement).toBe(els.facts.querySelector(".act-edit")); // the same fact, redrawn
-  // A quiet re-fetch on show redraws the rows under the focus too.
+  expect(document.activeElement).toBe(els.facts.querySelector(".act-edit"));
   els.facts.querySelector<HTMLButtonElement>(".act-forget")!.focus();
   c.onShown();
   await settle();
@@ -795,11 +775,10 @@ test("dropQuestions closes History's question and an armed fact Forget unsent", 
   c.dropQuestions();
   expect(c.asking()).toBe(false);
   expect(forget.textContent).toBe("Forget fact");
-  forget.click(); // asks again, not confirms
+  forget.click();
   expect(d.posts).toEqual([]);
   expect(c.asking()).toBe(true);
   c.home();
-  // An armed button left behind in the hidden Facts list is not a question on screen.
   expect(c.asking()).toBe(false);
   c.open("history");
   await settle();

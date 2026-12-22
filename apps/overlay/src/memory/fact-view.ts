@@ -1,7 +1,3 @@
-/**
- * fact-view — pure display helpers for a fact. Spec ruling 2026-07-02: expiry/confidence shown
- * ONLY when non-default (display-only; no scoring/decay/editing).
- */
 import type { DistilledFactView } from "./types.js";
 
 export function shouldShowExpiry(f: Pick<DistilledFactView, "expiry">): boolean {

@@ -1,17 +1,14 @@
-/** The route table, the surface policies and the Origin allowlist cannot be changed at run time. */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { CLAIM_ORDER, HTTP_ROUTES, SURFACES } from "@agentic/contracts";
 import { ALLOWED_ORIGINS, isOriginAllowed } from "./origin.js";
 import { createSurfaceRouter, surfaceOf, type HttpSurfaceBinding } from "./router.js";
 
-/** Every object reachable from `value` that is not frozen, by its path. */
 function unfrozen(value: unknown, path: string): string[] {
   if (typeof value !== "object" || value === null) return [];
   const own = Object.isFrozen(value) ? [] : [path];
   return [...own, ...Object.entries(value).flatMap(([k, v]) => unfrozen(v, `${path}.${k}`))];
 }
 
-/** A write through a cast, as a careless or hostile caller would try it. */
 type Writable = Record<string, unknown> & unknown[];
 const writable = (v: unknown): Writable => v as Writable;
 
@@ -30,14 +27,12 @@ const memory: HttpSurfaceBinding<"memory"> = {
   fallback: () => new Response("Not Found", { status: 404 }),
 };
 
-// The token refusals below are logged; keep them out of the test output.
 let errorSpy: ReturnType<typeof spyOn> | undefined;
 beforeAll(() => {
   errorSpy = spyOn(console, "error").mockImplementation(() => undefined);
 });
 afterAll(() => errorSpy?.mockRestore());
 
-/** What the router answers to a few requests whose answers depend on the policy data. */
 async function answers(): Promise<string[]> {
   const router = createSurfaceRouter("memory", memory, verifier);
   const ask = async (path: string, headers: Record<string, string>): Promise<string> => {

@@ -1,9 +1,3 @@
-/**
- * Engine examples server, tool level (no child process, no network): the notes tools against a
- * NotesStore on a temp dir (CRUD, persistence across instances, corrupt file, limits, file
- * modes), and the weather tool against an injected fake fetch (success, not found, upstream
- * error, malformed JSON, timeout).
- */
 import { afterEach, expect, test } from "bun:test";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,8 +25,6 @@ async function call(state: ExampleState, name: string, args: unknown): Promise<R
 type NoteView = { id: string; title?: string; text: string; created_at: string };
 const notesOf = (r: Result) => (r.structuredContent as { notes: NoteView[] }).notes;
 
-// ── tool definitions ──────────────────────────────────────────────────────
-
 test("tool definitions: read-only hints, app-only delete, and the app URIs", () => {
   const byName = new Map(EXAMPLE_TOOLS.map((t) => [t.name, t] as const));
   expect(byName.get("notes")!.annotations).toEqual({ readOnlyHint: true });
@@ -48,8 +40,6 @@ test("defaultNotesPath: AGENTIC_DATA_DIR when set, else ~/.agentic-engine", () =
   expect(defaultNotesPath({ AGENTIC_DATA_DIR: "/d", HOME: "/h" })).toBe("/d/examples/notes.json");
   expect(defaultNotesPath({ HOME: "/h" })).toBe("/h/.agentic-engine/examples/notes.json");
 });
-
-// ── notes ─────────────────────────────────────────────────────────────────
 
 test("notes: add, list (newest first), filter, delete; nothing is written until the first add", async () => {
   const path = tempNotesPath();
@@ -89,7 +79,6 @@ test("notes: persist across instances, in a 0600 file inside a 0700 directory", 
   expect(notesOf(await call(later, "notes", {})).map((n) => n.text)).toEqual(["Remember me"]);
   expect(statSync(path).mode & 0o777).toBe(0o600);
   expect(statSync(join(path, "..")).mode & 0o777).toBe(0o700);
-  // Atomic write: no temp file is left behind.
   expect(readdirSync(join(path, "..")).sort()).toEqual(["notes.json"]);
 });
 
@@ -118,14 +107,13 @@ test("notes: a corrupt file is moved aside and the store starts empty", async ()
     const files = readdirSync(join(path, ".."));
     expect(files.some((f) => f.startsWith("notes.json.bad-"))).toBe(true);
     expect(files).not.toContain("notes.json");
-    // and it keeps working afterwards
     expect(notesOf(await call(state, "add_note", { text: "fresh" })).map((n) => n.text)).toEqual(["fresh"]);
   }
 });
 
 test("notes: an I/O error while reading throws and leaves the file where it is (only unparsable content is moved aside)", () => {
   const path = tempNotesPath();
-  mkdirSync(path, { recursive: true }); // notes.json is a directory: readFileSync fails with EISDIR
+  mkdirSync(path, { recursive: true });
   const store = new NotesStore(path);
   expect(() => store.list()).toThrow();
   expect(statSync(path).isDirectory()).toBe(true);
@@ -152,7 +140,6 @@ test("notes: argument limits and the note cap are clear error results", async ()
   expect((await call(state, "delete_note", { id: "../etc" })).isError).toBe(true);
   expect(await call(state, "add_note", { text: "x".repeat(2000) })).not.toHaveProperty("isError");
 
-  // Fill to the cap directly (fast), then the tool refuses one more.
   const store = new NotesStore(path);
   while (store.list().length < MAX_NOTES) store.add({ text: "filler" });
   const full = await call(state, "add_note", { text: "one too many" });
@@ -164,8 +151,6 @@ test("notes: argument limits and the note cap are clear error results", async ()
   expect(listed.content[0]!.text).toContain("older notes not listed");
   expect(JSON.parse(readFileSync(path, "utf8")).notes).toHaveLength(MAX_NOTES);
 });
-
-// ── weather ───────────────────────────────────────────────────────────────
 
 const GEO_OK = { results: [{ name: "Paris", latitude: 48.85, longitude: 2.35, country: "France", admin1: "Île-de-France" }] };
 const FORECAST_OK = {
@@ -181,7 +166,6 @@ const FORECAST_OK = {
   },
 };
 
-/** A fake fetch that answers by URL prefix and records every URL it was asked for. */
 function fakeFetch(answer: (url: URL) => Response | Promise<Response>) {
   const urls: URL[] = [];
   const fn: FetchLike = async (input) => {

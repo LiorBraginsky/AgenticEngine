@@ -1,8 +1,3 @@
-/**
- * OpenAI-compatible adapter (Phase 2 S2b): the REAL AI SDK + @ai-sdk/openai-compatible
- * stack against a fake Chat Completions endpoint. Same scripted cases as the Anthropic
- * adapter: text, tool round, forced final, errors, timeout, keys, cost.
- */
 import { test, expect, describe, spyOn, beforeEach } from "bun:test";
 import { createOpenAICompatModelClient, stallLimitsFor, type OpenAICompatClientOptions } from "./openai-compat.js";
 import { LOCAL_STALL } from "./stall-watch.js";

@@ -1,7 +1,3 @@
-/**
- * ChatGPT token source: fresh token used as is; one refresh per process; the record re-read
- * under the lock; written before use; a failed write ends with an error, never with the token.
- */
 import { test, expect, describe, afterEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,7 +23,6 @@ function rec(over: Partial<ChatGPTRecord> = {}): ChatGPTRecord {
   };
 }
 
-/** In-memory Keychain item; `failWrite` makes the next write fail. */
 function memItem(initial: ChatGPTRecord | null) {
   let value: string | null = initial ? encodeRecord(initial) : null;
   const writes: ChatGPTRecord[] = [];
@@ -128,7 +123,6 @@ describe("token source", () => {
       item: m.item,
       lockPath: lockPath(),
       now: () => NOW,
-      // The "other process" rotates the record between our first read and our lock.
       acquire: async () => {
         m.set(rec({ access: "access-other", refresh: "refresh-other", accessExpiresAt: NOW + 3_600_000 }));
         return { stillHeld: () => true, release: () => {} };
@@ -178,7 +172,7 @@ describe("token source", () => {
     let calls = 0;
     const refresh = async (r: ChatGPTRecord) => {
       calls++;
-      expect(r.refresh).toBe("refresh-old"); // never a spent token
+      expect(r.refresh).toBe("refresh-old");
       await new Promise((res) => setTimeout(res, 20));
       return okTokens(calls);
     };
@@ -224,7 +218,7 @@ describe("token source", () => {
       lockPath: lockPath(),
       now: () => NOW,
       refresh: async () => {
-        m.set(signedIn); // another process (lock taken over) saved a fresh sign-in meanwhile
+        m.set(signedIn);
         return okTokens(1);
       },
     });
@@ -262,7 +256,7 @@ describe("token source", () => {
     const m = memItem(rec());
     let reads = 0;
     const item: KeychainItem = {
-      read: () => (++reads === 3 ? { ok: false, reason: "unreadable" } : m.item.read()), // the CAS re-read fails once
+      read: () => (++reads === 3 ? { ok: false, reason: "unreadable" } : m.item.read()),
       write: m.item.write,
     };
     const src = createChatGPTTokenSource({ item, lockPath: lockPath(), now: () => NOW, refresh: () => Promise.resolve(okTokens(1)) });
@@ -327,7 +321,7 @@ describe("token source", () => {
     const item: KeychainItem = { read: () => (++reads >= 3 ? { ok: true, value: "not-a-record" } : m.item.read()), write: m.item.write };
     const src = createChatGPTTokenSource({ item, lockPath: lockPath(), now: () => NOW, refresh: () => (refreshes++, Promise.resolve(okTokens(1))) });
     expect(await src()).toEqual({ ok: false, detail: expect.stringContaining("not signed in") });
-    expect(refreshes).toBe(1); // the swap landed after the refresh, not before
+    expect(refreshes).toBe(1);
     expect(m.writes).toHaveLength(0);
   });
 

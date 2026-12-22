@@ -1,10 +1,3 @@
-/**
- * The base instance of a verification run: the REAL daemon (`bun apps/daemon/src/index.ts`, as
- * `bun run dev` starts it) on a throwaway HOME and data dir, an ephemeral port (never 7777), the
- * in-memory fake Keychain, and the scripted model (an OpenAI-compatible endpoint on loopback that
- * echoes what it was asked). `launch` starts it and stays in the foreground until `cleanup`;
- * `doctor` checks it read-only; `turn` and `api` drive it by hand.
- */
 import { join } from "node:path";
 import { ensureDir, hostEnv, hostExecPath, hostPlatform, pathExists, readText, removeFile, runProcess, tempDir, which, writeFileAtomic } from "@agentic/kernel";
 import { closeBrowser, getBrowser } from "../harness.js";
@@ -30,7 +23,6 @@ export interface BaseState {
 
 const DAEMON_MARKER = "apps/daemon/src/index.ts";
 const SUPERVISOR_MARKER = "verify.ts launch";
-/** The scripted model's answer: it names what it was asked, so a turn proves the round trip. */
 export const echo = (asked: string): string => `Engine heard: ${asked}`;
 
 export async function gitHead(): Promise<string> {
@@ -38,11 +30,9 @@ export async function gitHead(): Promise<string> {
   return (r.stdout ?? "").trim();
 }
 
-/** `launch`: start the base instance and keep it up until `cleanup` asks it to stop. */
 export async function launch(): Promise<void> {
   const run = Run.create();
   say(`run ${run.id}: evidence in ${run.dir}`);
-  // This process's own HOME is a throwaway one, so nothing it starts falls back to the real one.
   const ownHome = join(run.scratch, "home");
   ensureDir(ownHome, { mode: 0o700 });
   hostEnv()["HOME"] = ownHome;
@@ -78,7 +68,6 @@ export async function launch(): Promise<void> {
     say(`READY daemon pid ${daemonPid} on 127.0.0.1:${d.port}, scripted model ${model.baseUrl}, HOME ${inst.home}`);
     say(`state: ${run.statePath}. Stop with: bun packages/e2e/src/verify/verify.ts cleanup`);
     const stopFile = join(run.dir, "stop");
-    // Stays up until cleanup writes the stop file, or the daemon is gone (killed by hand).
     for (;;) {
       if (pathExists(stopFile)) break;
       if (!(await stillOurs(state.daemon))) {
@@ -103,12 +92,10 @@ function baseState(): { run: Run; state: BaseState } {
   return { run, state };
 }
 
-/** The base instance's token: the daemon wrote it into the throwaway data dir. */
 function tokenOf(state: BaseState): string {
   return readText(join(state.dataDir, "auth-token")).trim();
 }
 
-/** `doctor`: is the base instance worth driving? Read-only; prints one PASS/FAIL line per check. */
 export async function doctor(): Promise<boolean> {
   let ok = true;
   const line = (name: string, pass: boolean, detail = ""): void => {
@@ -118,7 +105,6 @@ export async function doctor(): Promise<boolean> {
   const bunVersion = await runProcess([hostExecPath(), "--version"], { stdout: "pipe", timeoutMs: 10_000 });
   line("bun 1.4.x", /^1\.4\./.test((bunVersion.stdout ?? "").trim()), (bunVersion.stdout ?? "").trim());
   line("python3 on PATH (the fake voice worker)", which("python3") !== null, which("python3") ?? "missing");
-  // The overlay flows' browser, found the way the harness finds it; started headless, then closed.
   const browser = await getBrowser().then((b) => b.version(), (e: unknown) => `missing: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
   await closeBrowser();
   line("a Chromium for the overlay starts (E2E_CHROMIUM_PATH, else the installed one)", !browser.startsWith("missing"), browser);
@@ -145,7 +131,6 @@ export async function doctor(): Promise<boolean> {
   line("its voice worker is the fake one, no prewarm", env.AGENTIC_VOICE_WORKER_CMD === FAKE_WORKER_CMD && env.AGENTIC_VOICE_PREWARM === "0", `${env.AGENTIC_VOICE_WORKER_CMD ?? "unset"} prewarm=${env.AGENTIC_VOICE_PREWARM ?? "unset"}`);
   const uvOnPath = (env.PATH ?? "").split(":").filter((d) => d !== "" && pathExists(join(d, "uv")));
   line("no `uv` on its PATH (a voice model download cannot start)", env.PATH !== undefined && uvOnPath.length === 0, uvOnPath.join(":") || "none");
-  // Every live pid this run recorded (the base daemon, a flow's daemon, what they started).
   const roots: number[] = [];
   for (const p of run.pids()) if (await stillOurs(p)) roots.push(p.pid);
   const forbidden = await forbiddenDescendants(roots);
@@ -170,12 +155,10 @@ async function api(state: BaseState, method: string, path: string, json?: unknow
   try {
     body = text === "" ? null : JSON.parse(text);
   } catch {
-    /* not JSON: kept as text */
   }
   return { status: res.status, body };
 }
 
-/** `api METHOD PATH [json]`: one authorized call to the base instance, as the overlay makes it. */
 export async function apiCommand(method: string, path: string, json: string | undefined): Promise<void> {
   const { run, state } = baseState();
   const r = await api(state, method.toUpperCase(), path, json === undefined ? undefined : JSON.parse(json));
@@ -186,7 +169,6 @@ export async function apiCommand(method: string, path: string, json: string | un
   console.log(JSON.stringify(r.body, null, 2));
 }
 
-/** `turn "<text>"`: one typed turn on the main socket of the base instance; prints what was shown. */
 export async function turnCommand(text: string): Promise<void> {
   const { run, state } = baseState();
   const main = await MainSocket.open(`ws://127.0.0.1:${state.port}/`, tokenOf(state));
@@ -202,7 +184,6 @@ export async function turnCommand(text: string): Promise<void> {
   }
 }
 
-/** `cleanup`: stop everything the current run started, remove its scratch, keep its evidence. */
 export async function cleanup(): Promise<boolean> {
   const run = Run.current();
   if (!run) {
@@ -210,8 +191,6 @@ export async function cleanup(): Promise<boolean> {
     return true;
   }
   let clean = true;
-  // First, while the recorded pids are alive: everything under them goes into the ledger, so a
-  // child that outlives its parent (re-parented, no longer under it) is still stopped by pid.
   const live: number[] = [];
   for (const p of run.pids()) if (await stillOurs(p)) live.push(p.pid);
   const known = new Set(run.pids().map((p) => p.pid));
@@ -229,9 +208,6 @@ export async function cleanup(): Promise<boolean> {
     const gone = await until("the supervisor to stop", async () => !(await stillOurs(state.supervisor)), 30_000).catch(() => false);
     if (!gone) say("the supervisor did not stop in 30 s: stopping its processes by pid");
   }
-  // Whatever still runs from this run (a drive killed half-way, a supervisor that hung), children
-  // first: the tree under each recorded pid, walked again now, then the ledger newest first (a
-  // child is recorded after its parent). Only by pid, and only while its command still matches.
   const stillLive: number[] = [];
   for (const p of run.pids()) if (await stillOurs(p)) stillLive.push(p.pid);
   for (const d of descendants(await processTable(), stillLive).reverse()) {
@@ -242,7 +218,6 @@ export async function cleanup(): Promise<boolean> {
     if (r !== "gone") say(`${p.what} pid ${p.pid}: ${r}`);
   }
   if (pathExists(join(run.dir, "stop"))) removeFile(join(run.dir, "stop"));
-  // Every pid recorded is gone.
   for (const p of run.pids()) {
     const alive = await stillOurs(p);
     clean &&= !alive;
@@ -254,8 +229,6 @@ export async function cleanup(): Promise<boolean> {
     clean &&= l.length === 0;
     say(`${l.length === 0 ? "PASS" : "FAIL"}  port ${state.port} is ${l.length === 0 ? "free" : `held by ${l.join(",")}`}`);
   }
-  // Scratch, after the processes are stopped (a live child could write it again): only folders
-  // this run recorded, directly in the temp folder, with a prefix a harness or this run uses.
   const tmp = tempDir().replace(/\/+$/, "");
   const scratch = [...new Set([...run.scratches().map((x) => x.path), ...(state ? [state.installationRoot] : [])])];
   for (const d of scratch) {

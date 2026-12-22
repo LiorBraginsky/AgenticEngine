@@ -1,14 +1,3 @@
-/**
- * ReplyTap: the brain's reply text as it streams, handed to the voice session in the daemon so
- * speech can start at the first finished sentence instead of after the whole reply (voice
- * latency, spec voice-in-app-v1 "Known limits"). Nothing crosses the frozen overlay protocol:
- * the provider publishes through an in-process hook keyed by the overlay's client_session_id,
- * and the overlay tells its voice socket which voice turn that id belongs to (`turn_link`).
- *
- * In memory only, bounded, never logged. Events published before anyone subscribes are kept
- * briefly (the link can arrive after the first words), then dropped.
- */
-
 import type { ReplyTextEvent } from "../providers/index.js";
 export type { ReplyTextEvent };
 
@@ -23,11 +12,8 @@ interface Entry {
 }
 
 export interface ReplyTapOptions {
-  /** How long a finished or unclaimed reply is kept for a late subscriber. */
   keepMs?: number;
-  /** At most this many replies are tracked; the oldest goes first. */
   maxEntries?: number;
-  /** Buffered text per reply before anyone subscribed; later deltas are dropped. */
   maxBufferedChars?: number;
 }
 
@@ -46,7 +32,7 @@ export class ReplyTap {
   publish(id: string, ev: ReplyTextEvent): void {
     let e = this.entries.get(id);
     if (!e) {
-      if (ev.type === "done") return; // nothing was said and nobody listens
+      if (ev.type === "done") return;
       e = { events: [], bufferedChars: 0, listener: undefined, done: false, expireTimer: undefined };
       this.entries.set(id, e);
       this.evictOldest();
@@ -66,7 +52,6 @@ export class ReplyTap {
     e.events.push(ev);
   }
 
-  /** Replays what was buffered, then streams. One listener per id; returns an unsubscribe. */
   subscribe(id: string, listener: Listener): () => void {
     let e = this.entries.get(id);
     if (!e) {
@@ -77,7 +62,6 @@ export class ReplyTap {
     }
     const entry = e;
     entry.listener = listener;
-    // A subscribed reply lives until it is done or unsubscribed, however long its tool rounds take.
     if (entry.expireTimer) clearTimeout(entry.expireTimer);
     entry.expireTimer = undefined;
     const backlog = entry.events;
@@ -86,12 +70,10 @@ export class ReplyTap {
     for (const ev of backlog) this.deliver(listener, ev);
     if (entry.done) this.drop(id);
     return () => {
-      // Only the current listener may drop the entry (a newer subscriber replaced this one).
       if (this.entries.get(id) === entry && entry.listener === listener) this.drop(id);
     };
   }
 
-  /** Daemon stop / tests. */
   clear(): void {
     for (const id of [...this.entries.keys()]) this.drop(id);
   }
@@ -100,7 +82,6 @@ export class ReplyTap {
     return this.entries.size;
   }
 
-  /** A voice-side failure must never fail the brain turn that publishes. */
   private deliver(listener: Listener, ev: ReplyTextEvent): void {
     try {
       listener(ev);

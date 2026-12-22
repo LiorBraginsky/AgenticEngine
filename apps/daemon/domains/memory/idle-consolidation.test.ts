@@ -37,9 +37,7 @@ test("idleMs 0, cancel and stop arm nothing (the consolidate callback is never c
   idle.cancel("b");
   idle.touch("c");
   idle.stop();
-  idle.touch("d"); // after stop: ignored
-  // A sentinel armed LAST with the same delay: timers fire in order, so once it fired, any timer
-  // the calls above armed would have fired too (no fixed sleep).
+  idle.touch("d");
   const sentinel: string[] = [];
   const s = new IdleConsolidator(20, async (id) => { sentinel.push(id); });
   s.touch("x");

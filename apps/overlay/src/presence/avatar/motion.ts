@@ -1,14 +1,6 @@
-/**
- * The orb's body: turns (activity, mood, level) into the numbers of one frame.
- *
- * DOM-free and deterministic. Two rules keep it smooth:
- *  - nothing is ever set, only eased, so any change can be interrupted by any other;
- *  - speeds are integrated into phases. Multiplying time by a changing speed would lurch.
- */
 import { ACTIVITY_LOOKS, hexToLinear, MOOD_LOOKS, type Rgb } from "./looks.js";
 import { ACTIVITIES, MOODS, type Activity, type Mood } from "./types.js";
 
-/** Time constants, seconds. Activity settles in ~300 ms, mood in ~700 ms. */
 const TAU_HIGHLIGHT = 0.07;
 const TAU_ACTIVITY = 0.12;
 const TAU_SECONDARY = 0.19;
@@ -16,7 +8,6 @@ const TAU_MOOD = 0.26;
 
 export const HISTORY = 16;
 const HISTORY_STEP = 0.022;
-/** Phases wrap here: float32 in the shader loses precision after days of uptime. */
 const PHASE_WRAP = 7200;
 const TURN = Math.PI * 2;
 
@@ -24,7 +15,6 @@ type Vec = Record<string, number>;
 
 const SLOW: ReadonlySet<string> = new Set(["relief", "wave", "waveFreq", "bumps", "bumpHeight", "dotBlots", "dashBlots", "shape"]);
 
-/** A look without its colour entry: the numbers that blend. */
 const without = (look: object, key: string): object =>
   Object.fromEntries(Object.entries(look).filter(([k]) => k !== key));
 const ACTIVITY_VECS = vecs(ACTIVITIES, (k) => without(ACTIVITY_LOOKS[k], "colors"));
@@ -38,7 +28,6 @@ function vecs<K extends string>(keys: readonly K[], pick: (k: K) => object): Rec
   return Object.fromEntries(keys.map((k) => [k, pick(k)])) as Record<K, Vec>;
 }
 
-/** Everything the renderer needs to draw one frame. Mutated in place: no garbage per frame. */
 export interface Frame {
   time: number;
   a: [number, number, number];
@@ -53,7 +42,6 @@ export interface Frame {
   freq: number;
   sharp: number;
   swirl: number;
-  /** How far it has left the ball for its working forms, and which of the four it is in (0..4). */
   shape: number;
   shapePhase: number;
   spark: number;
@@ -68,9 +56,7 @@ export interface Frame {
   focus: number;
   brightness: number;
   level: number;
-  /** Level now .. ~350 ms ago, newest first: voice waves travel through the body. */
   history: Float32Array;
-  /** How hard it draws things in right now, and how far the streams have travelled. */
   pull: number;
   pullPhase: number;
   scale: number;
@@ -88,7 +74,6 @@ class Spring {
   v = 0;
   step(target: number, dt: number, stiffness: number, damping: number): void {
     const w = Math.sqrt(stiffness);
-    // Small fixed steps: stable at any frame rate.
     const n = Math.max(1, Math.ceil(dt / 0.008));
     const h = dt / n;
     for (let i = 0; i < n; i++) {
@@ -136,7 +121,7 @@ export class Motion {
     if (next === this.activity) return;
     this.activity = next;
     this.breathPhase = 0;
-    if (!this.reduced) this.pop.v += 5.5; // a small breath marks the change even at 22 px
+    if (!this.reduced) this.pop.v += 5.5;
   }
 
   setMood(mood: Mood, intensity: number): void {
@@ -148,7 +133,6 @@ export class Motion {
     this.level = clamp01(level);
   }
 
-  /** Skip the easing, e.g. after the window was hidden: reappear as we are now. */
   settle(): void {
     this.approach(1, 1, 1, 1);
     this.swell.x = this.pop.x = this.swell.v = this.pop.v = 0;
@@ -156,7 +140,6 @@ export class Motion {
     this.step(0);
   }
 
-  /** Nothing fast is happening, so fewer frames look the same. */
   get calm(): boolean {
     const moving = Math.abs(this.pop.v) > 0.02 || this.level > 0.01 || this.swell.x > 0.01;
     if (moving) return false;
@@ -205,7 +188,6 @@ export class Motion {
     f.level = Math.max(0, lerp(this.level, this.swell.x, still));
     this.pushHistory(dt, this.level);
 
-    // Attention: a long breath in, harder and harder, then a small gulp as it lands.
     this.breathPhase = (this.breathPhase + dt / 2.8) % 1;
     const p = this.breathPhase;
     const inhale = smooth(p, 0, 0.68) * (1 - smooth(p, 0.72, 0.95));
@@ -232,9 +214,7 @@ export class Motion {
 
   private approach(kAct: number, kHighlight: number, kSecondary: number, kMood: number): void {
     const goalAct = ACTIVITY_VECS[this.activity];
-    // Changing form is a journey for every piece, so it takes longer than changing colour.
     for (const key in this.act) this.act[key] = lerp(this.act[key]!, goalAct[key]!, SLOW.has(key) ? kSecondary : kAct);
-    // Colours arrive one after another, light first: the change flows instead of cross-fading.
     const to = PALETTES[this.activity];
     const rates = [kAct, kSecondary, kHighlight];
     this.palette.forEach((from, i) => {
@@ -247,13 +227,12 @@ export class Motion {
       this.feel[key] = lerp(this.feel[key]!, goal, kMood);
     }
     const tint = TINTS[this.mood];
-    // Neutral has no tint of its own: keep the old hue while its amount fades out.
     if (this.mood !== "neutral") for (let ch = 0; ch < 3; ch++) this.tint[ch] = lerp(this.tint[ch]!, tint[ch]!, kMood);
   }
 
   private mixColors(f: Frame, amount: number, saturation: number): void {
     const out = [f.a, f.b, f.c];
-    const share = [1, 0.8, 0.55]; // the highlight keeps most of the activity's identity
+    const share = [1, 0.8, 0.55];
     out.forEach((dst, i) => {
       const src = this.palette[i]!;
       const k = amount * share[i]!;
@@ -275,7 +254,7 @@ export class Motion {
 }
 
 export function clamp01(v: number): number {
-  return v > 0 ? Math.min(1, v) : 0; // NaN becomes 0
+  return v > 0 ? Math.min(1, v) : 0;
 }
 function smooth(x: number, from: number, to: number): number {
   const t = clamp01((x - from) / (to - from));

@@ -58,8 +58,6 @@ test("classifyTool: unknown tool handled gracefully, no throw", () => {
   expect(classifyTool(undefined)).toEqual({ known: false });
 });
 
-// ── Task 2: ShowTextArgs + show_text in ToolCallPayload + KNOWN_TOOLS ────────
-
 const validTextArgs = { text: { primitive: "text", content: "Sunset orange is #FF5E3A." } };
 
 test("ShowTextArgs composes the text primitive by single reference", () => {
@@ -87,13 +85,11 @@ test("ToolCallPayload still accepts show_color_picker (existing variant unchange
 });
 
 test("ToolCallPayload tool union has exactly 3 known tools", () => {
-  // structural witness: 1 (v0) + show_text + show_app (Phase 3a D4). Asserts ADDITIVE growth.
   expect(ToolCallPayload.options.length).toBe(3);
 });
 
 test("ToolResultPayload does NOT accept show_text (display-only: no result)", () => {
   expect(ToolResultPayload.safeParse({ tool: "show_text", result: { content: "x" } }).success).toBe(false);
-  // and the result union did not grow
   expect(ToolResultPayload.options.length).toBe(1);
 });
 
@@ -101,8 +97,6 @@ test("KNOWN_TOOLS includes show_text; classifyTool knows it", () => {
   expect(KNOWN_TOOLS).toContain("show_text");
   expect(classifyTool("show_text")).toEqual({ known: true, name: "show_text" });
 });
-
-// ── Task 3: TOOL_INTERACTION + toolInteraction ────────────────────────────────
 
 test("TOOL_INTERACTION marks show_text display-only and show_color_picker interactive", () => {
   expect(TOOL_INTERACTION.show_text).toBe("display-only");
@@ -125,7 +119,6 @@ test("toolInteraction: unknown tool => undefined, never throws", () => {
   expect(() => toolInteraction("show_mystery")).not.toThrow();
 });
 
-// ── show_app (Phase 3a spec D4) ─────────────────────────────────────────────
 import { ShowAppArgs, APP_HTML_MAX_CHARS } from "./tools.js";
 
 const validApp = {

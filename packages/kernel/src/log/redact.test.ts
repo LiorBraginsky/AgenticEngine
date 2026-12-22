@@ -1,10 +1,8 @@
-/** The redactor on its own: the registry, the injected path check and the cut. No disk, no daemon. */
 import { afterEach, describe, expect, test } from "bun:test";
 import { _clearRegisteredSecrets, CUT_MARK, readAhead, redact, REDACTED, registerConnectorValue, registerSecret } from "./redact.js";
 
 afterEach(() => _clearRegisteredSecrets());
 
-/** Built at run time, so no secret-shaped literal sits in the repository. */
 const value = (tag: string): string => `${tag}-${"q".repeat(12)}-${"7".repeat(6)}`;
 
 describe("kernel redact", () => {

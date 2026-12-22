@@ -1,12 +1,3 @@
-/**
- * Test support: a fake Anthropic HTTP endpoint behind the REAL adapter stack
- * (ModelClient → AI SDK → @ai-sdk/anthropic → fetch). Tests script responses in
- * the Anthropic Messages shape and assert on the REAL request body the adapter
- * sends (`messages.create`'s `params` = the parsed HTTP JSON body).
- *
- * Only the network is faked; nothing under test is mocked out.
- */
-
 type Block =
   | { type: "text"; text: string }
   | { type: "tool_use"; id: string; name: string; input: unknown };
@@ -17,13 +8,11 @@ export interface FakeAnthropicResponse {
   usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
 }
 
-/** Same shape as the pre-S1 fake Anthropic SDK clients the tests already build. */
 export interface FakeAnthropicClient {
   messages: { create: (params: unknown) => Promise<FakeAnthropicResponse> | FakeAnthropicResponse };
 }
 
 export interface FakeFetchHooks {
-  /** Sees the `x-api-key` header of every request (asserts which key reached the network). */
   onApiKey?: (key: string | null) => void;
 }
 
@@ -70,11 +59,6 @@ function toSse(r: FakeAnthropicResponse): string {
   return sse(events);
 }
 
-/**
- * Build a `fetch` that answers like the Anthropic Messages API. If `create` throws
- * an error carrying a numeric `status`, the fetch returns that HTTP status with an
- * Anthropic error body; any other throw becomes a network failure.
- */
 export function fakeAnthropicFetch(client: FakeAnthropicClient, hooks: FakeFetchHooks = {}): typeof globalThis.fetch {
   const f = async (_input: unknown, init?: RequestInit): Promise<Response> => {
     const headers = new Headers(init?.headers);
@@ -100,7 +84,6 @@ export function fakeAnthropicFetch(client: FakeAnthropicClient, hooks: FakeFetch
   return f as typeof globalThis.fetch;
 }
 
-/** Adapter options that route a client-style fake through the real stack: fake key, no retries. */
 export function fakeAnthropicOpts(
   client: FakeAnthropicClient,
   hooks: FakeFetchHooks = {},
@@ -108,7 +91,6 @@ export function fakeAnthropicOpts(
   return { fetch: fakeAnthropicFetch(client, hooks), maxRetries: 0, apiKey: "sk-ant-test-fake" };
 }
 
-/** The text of a wire message's content: the AI SDK sends user content as text blocks. */
 export function wireText(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";

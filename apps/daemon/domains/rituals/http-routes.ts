@@ -1,12 +1,3 @@
-/**
- * Rituals HTTP surface (spec rituals-and-commitments §6). GET and POST only.
- *
- * The kernel router checks access before any handler here runs (route table in
- * @agentic/contracts): Host is the loopback address and bound port, an Origin, when present, is
- * on the overlay allowlist, and the bearer per-install token is required on every route
- * (commitments are private user content). Bodies are at most 16 KB and parsed with zod; every
- * POST reads its body before anything else.
- */
 import { z } from "zod";
 import type { StartedRunView } from "@agentic/contracts";
 import type { Handler, HttpSurfaceBinding } from "@agentic/kernel";
@@ -18,12 +9,9 @@ const CLOSED_WINDOW_MS = 24 * 60 * 60_000;
 
 export interface RitualsHttpDeps {
   store: RitualStore;
-  /** A prep job may have been queued or unblocked. */
   onChange?: () => void;
   now?: () => number;
-  /** The one conversation's thread id, made when there is none yet: a started run is bound to it. */
   conversation: () => string;
-  /** The one conversation's thread id, or null when there is none; makes nothing. */
   currentConversation: () => string | null;
 }
 
@@ -66,7 +54,6 @@ const RitualBody = z.object({
   days: z.array(z.number().int().min(0).max(6)).max(7).optional(),
   enabled: z.boolean().optional(),
 });
-// An older overlay still sends a thread id: accepted and ignored (the daemon owns the conversation).
 const StartBody = z.object({ threadId: z.string().max(64).optional() });
 const CommitmentBody = z.object({
   status: z.enum(["open", "done", "dropped"]).optional(),
@@ -74,20 +61,14 @@ const CommitmentBody = z.object({
   due: z.string().max(40).nullable().optional(),
 });
 
-/** The overlay's view: one GET has everything the "Rituals & commitments" view shows. */
 export interface RitualsView {
   rituals: Ritual[];
-  /** Runs the user can still start (due, not older than a day), newest first. */
   due: Array<RitualRun & { ritualName: string }>;
-  /** Open commitments plus those closed in the last 24 h, with their drafts. */
   commitments: Commitment[];
-  /** Run in progress (started ≤ 30 min ago), if any. */
   active: (RitualRun & { ritualName: string }) | null;
-  /** When runs were started, newest first (labels in the conversation); no thread ids. */
   started: StartedRunView[];
 }
 
-/** How many past starts the view carries. */
 export const STARTED_RUNS_MAX = 200;
 
 export function ritualsView(store: RitualStore, now: number): RitualsView {
@@ -112,7 +93,6 @@ export function ritualsView(store: RitualStore, now: number): RitualsView {
 const notFound = (): Response => Response.json({ error: "not_found" }, { status: 404 });
 const bad = (error: string): Response => Response.json({ error }, { status: 400 });
 
-/** A POST route: the clock is read first, then the body (at most 16 KB), then `fn` answers. */
 function post(deps: RitualsHttpDeps, fn: (body: unknown, id: string, now: number) => Response): Handler {
   return async (req, { params }) => {
     const now = (deps.now ?? Date.now)();
@@ -122,7 +102,6 @@ function post(deps: RitualsHttpDeps, fn: (body: unknown, id: string, now: number
   };
 }
 
-/** The rituals and commitments routes, bound to the route table's ids. */
 export function ritualsRoutes(deps: RitualsHttpDeps): HttpSurfaceBinding<"rituals"> {
   const { store } = deps;
   return {
@@ -138,8 +117,6 @@ export function ritualsRoutes(deps: RitualsHttpDeps): HttpSurfaceBinding<"ritual
         if (!StartBody.safeParse(body).success) return bad("bad_body");
         const known = store.getRun(id);
         if (!known) return notFound();
-        // Bound to the one conversation. A Start on a started run is a retry (lost reply) only while
-        // the run is in progress on the current conversation. A run that cannot start makes no thread.
         const startable = known.status === "due" || known.status === "missed" || known.status === "skipped";
         const retry =
           known.status === "started" &&
@@ -190,8 +167,6 @@ export function ritualsRoutes(deps: RitualsHttpDeps): HttpSurfaceBinding<"ritual
         return Response.json({ ok: true, commitment: next });
       }),
     },
-    // No route for the path and method. Quirk: a GET is 404, any other method but POST 405, and a
-    // POST reads its body (limit and JSON) before its 404.
     fallback: async (req) => {
       if (req.method === "GET") return notFound();
       if (req.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405 });

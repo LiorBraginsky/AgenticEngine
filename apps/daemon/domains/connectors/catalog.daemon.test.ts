@@ -1,16 +1,3 @@
-/**
- * Connector catalog + Engine examples, REAL daemon (startDaemon on an ephemeral port):
- *   - GET /connectors/catalog and POST /connectors/catalog/:id/add: token, Origin and Host gates;
- *     list; add with params / secrets (secrets go to the Keychain, never back out); bad input 400;
- *     double add 409; the added connector starts enabled.
- *   - Engine examples end to end through the REAL ConnectorManager and the real example server
- *     (a child process): tools and policies, ui:// resources and their MIME, a scripted-model turn
- *     whose show_app passes the overlay's own parser and decider (gate 2), and the checklist's
- *     save callback through POST /connectors/apps/call (ask → refused, auto → saved server-side).
- * Only the model is scripted and the Keychain is in-memory. Route tests that add npx/uvx or
- * remote entries use a manager whose background connect is recorded instead of run, so no test
- * downloads a package or reaches the network.
- */
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,7 +24,6 @@ afterEach(async () => {
 
 const DONE = (stop: "end" | "tool_use"): ModelEvent => ({ type: "done", stopReason: stop, usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } });
 
-/** A manager that records background connects instead of spawning npx / reaching a server. */
 class RecordingManager extends ConnectorManager {
   readonly kicked: string[] = [];
   constructor(opts: ConnectorManagerOpts) {
@@ -116,8 +102,6 @@ async function waitFor<T>(fn: () => Promise<T | undefined>, ms = 8000): Promise<
 type CatalogView = { id: string; name: string; auth: { type: string }; added_id: string | null; params: unknown[]; transport: unknown };
 type ConnectorView = { id: string; name: string; enabled: boolean; source: string; status: string; transport: unknown; tools: Array<{ name: string; policy: string; read_only: boolean; has_app: boolean }> };
 
-// ── Gates ─────────────────────────────────────────────────────────────────
-
 test("catalog routes need the token (401), refuse a foreign Origin and Host (403), and reflect CORS for the overlay", async () => {
   const d = await boot({ recording: true });
   for (const [method, path] of [["GET", "/connectors/catalog"], ["POST", "/connectors/catalog/github/add"]] as const) {
@@ -135,15 +119,12 @@ test("catalog routes need the token (401), refuse a foreign Origin and Host (403
   expect((d.manager as RecordingManager).kicked).toEqual([]);
 });
 
-// ── List + add ────────────────────────────────────────────────────────────
-
 test("GET /connectors/catalog lists every entry, not yet added", async () => {
   const d = await boot({ recording: true });
   const body = (await (await d.api("/connectors/catalog")).json()) as { catalog: CatalogView[] };
   expect(body.catalog.map((e) => e.id)).toEqual(CATALOG.map((e) => e.id));
   expect(body.catalog.every((e) => e.added_id === null)).toBe(true);
   expect(body.catalog.find((e) => e.id === "github")).toMatchObject({ name: "GitHub", auth: { type: "api-key" }, params: [] });
-  // No absolute local path of this install in the view (the add path still uses the real ones).
   expect(body.catalog.find((e) => e.id === "engine-examples")!.transport).toEqual({ type: "stdio", command: "bun (built in)", args: ["engine-examples"] });
   expect(JSON.stringify(body)).not.toContain(ENGINE_EXAMPLES_SERVER_PATH);
 });
@@ -201,8 +182,6 @@ test("unknown entry is 404; a non-JSON body is 400", async () => {
   expect((await d.api("/connectors/catalog/github/add", { method: "POST", body: "not json" })).status).toBe(400);
 });
 
-// ── Engine examples, end to end ───────────────────────────────────────────
-
 function runTurn(port: number, token: string, text: string): Promise<unknown[]> {
   return new Promise((resolve, reject) => {
     const envelopes: unknown[] = [];
@@ -227,7 +206,6 @@ function runTurn(port: number, token: string, text: string): Promise<unknown[]> 
   });
 }
 
-/** Runs one turn and returns the show_app app as the overlay's REAL decider accepts it. */
 async function appFromTurn(d: Awaited<ReturnType<typeof boot>>, text: string) {
   const envelopes = await runTurn(d.port, d.token, text);
   for (const e of envelopes) expect(parseEnvelope(e).kind).toBe("ok");
@@ -256,7 +234,6 @@ test("Engine examples: added from the catalog, its apps reach the overlay, and t
   expect(add.status).toBe(201);
   expect(((await add.json()) as { connector: ConnectorView }).connector.transport).toEqual({ type: "stdio", command: process.execPath, args: [ENGINE_EXAMPLES_SERVER_PATH] });
 
-  // Tools and default policies: read-only app tools are auto, the app-only save tool is ask.
   const view = await waitFor(async () => {
     const r = (await (await d.api("/connectors")).json()) as { connectors: ConnectorView[] };
     return r.connectors[0]?.status === "ready" ? r.connectors[0] : undefined;
@@ -271,7 +248,6 @@ test("Engine examples: added from the catalog, its apps reach the overlay, and t
     ["weather", "auto", true, true],
   ]);
 
-  // The ui:// resources are readable, with the MCP App MIME and the shipped HTML.
   for (const [uri, file] of [[FOCUS_TIMER_URI, "focus-timer.html"], [CHECKLIST_URI, "checklist.html"], [NOTES_URI, "notes.html"], [WEATHER_URI, "weather.html"]] as const) {
     const read = (await d.manager.readResource("engine-examples", uri)) as { contents: Array<{ mimeType: string }> };
     expect(read.contents[0]!.mimeType).toBe(APP_MIME);
@@ -281,7 +257,6 @@ test("Engine examples: added from the catalog, its apps reach the overlay, and t
     expect(app?.resource).toEqual([]);
   }
 
-  // Turn 1: focus timer → show_app the overlay renders, with a CSP that allows no network.
   const timer = await appFromTurn(d, "help me focus for 15 minutes on the spec");
   expect(timer).toMatchObject({ connector_id: "engine-examples", tool_name: "focus_timer", title: "Focus timer", tool_input: { minutes: 15, label: "Write the spec" } });
   expect(timer.tool_result).toMatchObject({ structuredContent: { minutes: 15, label: "Write the spec" } });
@@ -289,7 +264,6 @@ test("Engine examples: added from the catalog, its apps reach the overlay, and t
   const csp = buildAppCsp(timer.csp);
   expect(csp).toContain("default-src 'none'");
   expect(csp).not.toContain("https://");
-  // The model was offered the model-visible tools, never the app-only save / delete tools.
   expect(d.requests[0]!.tools!.map((t) => t.name)).toEqual([
     "engine-examples__focus_timer",
     "engine-examples__checklist",
@@ -298,14 +272,12 @@ test("Engine examples: added from the catalog, its apps reach the overlay, and t
     "engine-examples__weather",
   ]);
 
-  // Turn 2: checklist → show_app carrying the list id the card saves under.
   const list = await appFromTurn(d, "make me a packing list");
   expect(list.tool_name).toBe("checklist");
   const sc = (list.tool_result as { structuredContent: { list_id: string; title: string; items: unknown[] } }).structuredContent;
   expect(sc).toMatchObject({ title: "Trip", items: [{ text: "Passport", done: false }, { text: "Charger", done: false }] });
   const listId = sc.list_id;
 
-  // The card's Save button: tools/call save_checklist → POST /connectors/apps/call.
   const save = { connector_id: "engine-examples", tool_name: "save_checklist", arguments: { list_id: listId, title: "Trip", items: [{ text: "Passport", done: true }, { text: "Charger", done: false }] } };
   const refused = await d.api("/connectors/apps/call", { method: "POST", json: save });
   expect(refused.status).toBe(403);
@@ -315,7 +287,6 @@ test("Engine examples: added from the catalog, its apps reach the overlay, and t
   expect(saved.status).toBe(200);
   expect(await saved.json()).toMatchObject({ result: { content: [{ type: "text", text: "Saved: 1 of 2 done." }] } });
 
-  // State lives server-side: reading the list back by id returns the ticked item.
   const back = await d.api("/connectors/apps/call", { method: "POST", json: { connector_id: "engine-examples", tool_name: "checklist", arguments: { list_id: listId } } });
   expect(back.status).toBe(200);
   expect(((await back.json()) as { result: { structuredContent: unknown } }).result.structuredContent).toEqual({
@@ -324,7 +295,6 @@ test("Engine examples: added from the catalog, its apps reach the overlay, and t
     items: [{ text: "Passport", done: true }, { text: "Charger", done: false }],
   });
 
-  // Untrusted arguments are schema-checked by the server.
   const bad = await d.api("/connectors/apps/call", { method: "POST", json: { connector_id: "engine-examples", tool_name: "save_checklist", arguments: { list_id: "../x", items: [] } } });
   expect(bad.status).toBe(200);
   expect(await bad.json()).toMatchObject({ result: { isError: true } });

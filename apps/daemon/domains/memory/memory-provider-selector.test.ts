@@ -1,14 +1,3 @@
-/**
- * memory-provider-selector.test.ts
- *
- * Tests for selector registration of "smart" (R6). Default IS "smart" (v2-05 cutover). A missing
- * key never selects "dumb-tail": distillation runs on the brain's connection instead.
- * fixed-marker is RETIRED (v2-03) — no entry in REGISTRY.
- *
- * Test seam (Strike-4 — no shell-out in unit tests): buildMemoryProvider accepts an
- * optional `resolveKey` function. Tests inject a fake resolver returning controlled
- * ResolveResult values. Production callers pass nothing (real resolveAnthropicKey).
- */
 import { test, expect, spyOn, beforeEach, afterEach } from "bun:test";
 import type { RoleCredential } from "../models/index.js";
 
@@ -19,7 +8,6 @@ const fakeMissing: RoleCredential = {
   fixHint: "Add your ANTHROPIC_API_KEY to macOS Keychain under 'agentic-engine'.",
 };
 
-// Save + restore MEMORY_PROVIDER around each test
 let savedEnv: string | undefined;
 beforeEach(() => {
   savedEnv = process.env["MEMORY_PROVIDER"];
@@ -34,7 +22,6 @@ afterEach(() => {
 
 test("MEMORY_PROVIDER=smart + resolvable key => provider.id === 'smart'", async () => {
   process.env["MEMORY_PROVIDER"] = "smart";
-  // Dynamic import so the module can re-read the env each test
   const { buildMemoryProvider } = await import("./memory-provider-selector.js");
   const provider = buildMemoryProvider({ resolveKey: () => fakeOk });
   expect(provider.id).toBe("smart");
@@ -53,7 +40,6 @@ test("MEMORY_PROVIDER=smart + memory role set but its key missing => fix hint lo
   const errSpy = spyOn(console, "error").mockImplementation(() => {});
   const env = { ...LOCAL_BRAIN, AGENTIC_MODEL_MEMORY: "anthropic:claude-haiku-5-5" };
   const provider = buildMemoryProvider({ env, resolveKey: () => fakeMissing });
-  // The error message must include the fixHint so the operator knows how to fix it
   const allText = errSpy.mock.calls.map((c) => c.join(" ")).join(" ");
   expect(allText).toContain(fakeMissing.fixHint);
   errSpy.mockRestore();
@@ -143,7 +129,6 @@ test("a loopback memory role needs no key: no Keychain read, and an openai-compa
   });
 });
 
-// Owner rule 2026-12-09: a broken memory-role config is never moved to another vendor or key.
 test("a broken memory-role config stays on that role (off until fixed) and reads no Keychain item", async () => {
   const { resolveMemoryRoleKey, buildMemoryProvider } = await import("./memory-provider-selector.js");
   const err = spyOn(console, "error").mockImplementation(() => {});

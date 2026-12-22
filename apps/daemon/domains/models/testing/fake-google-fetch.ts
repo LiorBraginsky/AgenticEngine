@@ -1,10 +1,3 @@
-/**
- * Test support: a fake Gemini API (`:streamGenerateContent?alt=sse`) behind the REAL adapter
- * stack (ModelClient → AI SDK → @ai-sdk/google → fetch). Tests script replies and assert on
- * the REAL request bodies and headers the adapter sends. Only the network is faked.
- * Mirrors fake-openai-fetch.ts.
- */
-
 export type FakeGoogleReply =
   | { text: string; finish?: "STOP" | "MAX_TOKENS"; usage?: { prompt: number; completion: number; cached?: number } }
   | {
@@ -12,11 +5,8 @@ export type FakeGoogleReply =
       text?: string;
       usage?: { prompt: number; completion: number };
     }
-  /** An HTTP error; `reason` goes into error.details like the real API (e.g. API_KEY_INVALID). */
   | { status: number; reason?: string }
-  /** Never answers until the request is aborted (timeouts). */
   | { hang: true }
-  /** fetch itself rejects, like a refused connection. */
   | { networkError: true };
 
 export interface FakeGoogleRequest {
@@ -54,7 +44,6 @@ function toSse(r: Extract<FakeGoogleReply, { text: string } | { toolCalls: unkno
   return event([{ text: r.text }], r.finish ?? "STOP", usage);
 }
 
-/** Replies in order (the last one repeats); every request is recorded. */
 export function fakeGoogleFetch(replies: FakeGoogleReply[]): { fetch: typeof globalThis.fetch; requests: FakeGoogleRequest[] } {
   const requests: FakeGoogleRequest[] = [];
   const fetchImpl = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {

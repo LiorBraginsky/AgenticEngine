@@ -1,4 +1,3 @@
-/** The "who does the thinking" step: DOM tests (happy-dom) against a scripted fake engine. */
 import { afterEach, expect, test } from "bun:test";
 import type { SettingsApiDeps } from "../settings/api.js";
 import { sampleView } from "../settings/fixtures.test-util.js";
@@ -39,7 +38,6 @@ afterEach(() => {
   host?.remove();
 });
 
-/** Onboarding with the thinking step wired, walked to that step. */
 async function open(api: SettingsApiDeps): Promise<void> {
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -64,7 +62,6 @@ test("with the Engine's address there are six steps and the fourth asks who thin
   expect(host.querySelector(".onboarding-card")!.getAttribute("data-step")).toBe("3");
   expect(host.querySelector(".ob-title")!.textContent).toBe("Who should do my thinking?");
   expect(tiles().map((t) => t.dataset["choice"])).toEqual(["local", "chatgpt", "anthropic", "openai", "custom"]);
-  // Nothing is picked for the user, and no flow is open until a tile is picked.
   expect(tiles().map((t) => t.getAttribute("aria-checked"))).toEqual(["false", "false", "false", "false", "false"]);
   expect(host.querySelector(".ob-flow")!.childElementCount).toBe(0);
   await click(".ob-next");
@@ -90,7 +87,6 @@ test("picking a key provider opens its key field; saving stores the key, points 
   await click('.ob-prov[data-choice="anthropic"]');
   expect(tile("anthropic").getAttribute("aria-checked")).toBe("true");
   const input = host.querySelector<HTMLInputElement>('.ob-flow input[name="setup-key"]')!;
-  // The flow has no Back or Change of its own: the grid above is the way back.
   expect([...host.querySelectorAll(".ob-flow button")].map((b) => b.getAttribute("data-action"))).toEqual(["save-key"]);
   input.value = "sk-test-1";
   await click('.ob-flow [data-action="save-key"]');
@@ -128,7 +124,6 @@ test("arrow keys move the pick over the tiles that can be picked, with one tab s
   expect(tiles().map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1]);
   tile("local").dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
   await flush();
-  // The disabled sign-in tile is stepped over.
   expect(tile("anthropic").getAttribute("aria-checked")).toBe("true");
   expect(tiles().map((t) => t.tabIndex)).toEqual([-1, -1, 0, -1, -1]);
   expect(document.activeElement).toBe(tile("anthropic"));
@@ -179,7 +174,6 @@ test("a tile shows the provider's mark from the catalogue; this Mac has its own;
   const paths = (choice: string): (string | null)[] => [...tile(choice).querySelectorAll(".ob-logo path")].map((p) => p.getAttribute("d"));
   expect(paths("anthropic")).toEqual(["M1 2l3 4z"]);
   expect(tile("local").querySelector("svg.ob-logo")).not.toBeNull();
-  // Every tile keeps a slot of the same size, drawn or not.
   expect(tiles().every((t) => t.querySelector("svg.ob-logo") !== null)).toBe(true);
   expect(paths("chatgpt")).toEqual([]);
   expect(paths("openai")).toEqual([]);

@@ -1,10 +1,3 @@
-/**
- * A remote server of the catalogue (OpenRouter today) after its key is saved: pick one of the
- * models it offers that can call tools. The Engine asks the server (GET /settings/remote-models);
- * the list is public, no key goes with it. Our suggested models already run with Engine's tools;
- * any other one gets them only when the person turns the switch on, after the same warning as
- * "Other…" (owner, 2026-12-19). DOM via createElement + textContent only.
- */
 import { clientOf, timeoutOf, type SettingsApiDeps } from "./api.js";
 import { TOOLS_WARNING } from "./custom-server.js";
 import { h } from "./dom.js";
@@ -17,7 +10,6 @@ export interface RemoteModel {
 
 const ID = /^[A-Za-z0-9._/:-]{1,200}$/;
 
-/** The server's tool-calling models, or null when the Engine could not get them. */
 export async function fetchRemoteModels(api: SettingsApiDeps, endpoint: string): Promise<RemoteModel[] | null> {
   const sent = await clientOf(api).send("settings.remote-models", { query: { endpoint } }, { timeoutMs: Math.max(15_000, timeoutOf(api).timeoutMs ?? 0), read: (res): Promise<unknown> => (res.ok ? res.json() : Promise.resolve(undefined)) });
   if (sent.kind !== "response" || !sent.ok) return null;
@@ -29,7 +21,6 @@ export async function fetchRemoteModels(api: SettingsApiDeps, endpoint: string):
   });
 }
 
-/** Suggested first (as the catalogue orders them), then every other one by name. */
 export function remoteModelPicker(models: readonly RemoteModel[], suggested: readonly string[], use: (model: string, tools: boolean | undefined) => void, row: (submit: () => void) => Node): Node[] {
   const select = h("select", { attrs: { name: "remote-model" } });
   const ours = suggested.flatMap((id) => models.filter((m) => m.id === id));

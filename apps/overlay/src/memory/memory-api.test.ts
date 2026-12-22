@@ -1,7 +1,3 @@
-/**
- * memory-api — token-gated reads, checked with the route's schema. ADR-0013: Bearer header ONLY.
- * Fake fetchFn records the (url, init) it was called with; no real network.
- */
 import { test, expect } from "bun:test";
 import { fetchConversationPage, fetchFacts, type MemoryApiDeps } from "./memory-api.js";
 

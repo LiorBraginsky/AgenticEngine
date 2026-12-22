@@ -3,11 +3,6 @@ import { loadLangStats } from "./text.js";
 import type { SpokenLang } from "@agentic/voice-wire";
 import { isMixedScript, TurnTaker, VAD_FRAME, type TakerState, type TurnWorker } from "./turn-taker.js";
 
-/**
- * Fake worker: the VAD probability of a 512-sample frame is its first sample / 10000, so a test
- * "speaks" by feeding frames filled with round(p * 10000). Smart Turn and STT answers are scripted.
- * Everything resolves at once; `taker.settled()` drains the queue, so no test sleeps.
- */
 class FakeWorker implements TurnWorker {
   turnProb = 0.2;
   sttLang = "uk";
@@ -72,7 +67,6 @@ function setup(opts: { bargeIn?: boolean; interim?: boolean } = {}) {
       onPartial: (text) => partials.push(text),
     },
   });
-  /** Feed `secs` of audio at probability `p`, 4 frames (128 ms) at a time, advancing the clock with it. */
   async function say(p: number, secs: number): Promise<void> {
     const total = Math.round((secs * 16000) / VAD_FRAME);
     for (let done = 0; done < total; done += 4) {
@@ -113,7 +107,7 @@ describe("TurnTaker — ending a turn", () => {
     expect(t.turns).toHaveLength(1);
     const started = t.turns[0]!.startedAt!;
     expect(started).toBeGreaterThanOrEqual(before);
-    expect(started).toBeLessThan(before + 300); // speech began within the first frames, not at the end
+    expect(started).toBeLessThan(before + 300);
   });
 
   test("plain turn: Smart Turn unsure (<0.5) → the turn ends after 1.2 s of silence, not before", async () => {
@@ -125,7 +119,6 @@ describe("TurnTaker — ending a turn", () => {
     await t.silence(0.3);
     expect(t.turns).toEqual([{ turnId: "t1", text: "utterance 1", lang: "uk", startedAt: expect.any(Number) }]);
     expect(t.states).toEqual(["hearing", "thinking"]);
-    // the speculative STT taken at the pause was reused: one STT call in total
     expect(t.worker.sttAudio).toHaveLength(1);
   });
 
@@ -181,9 +174,9 @@ describe("TurnTaker — ending a turn", () => {
       return original(pcm);
     };
     await t.say(0.9, 1.0);
-    for (let i = 0; i < 2; i++) t.taker.feed(new Int16Array(4 * VAD_FRAME)); // 0.26 s pause
+    for (let i = 0; i < 2; i++) t.taker.feed(new Int16Array(4 * VAD_FRAME));
     await t.taker.vadSettled();
-    for (let i = 0; i < 4; i++) t.taker.feed(new Int16Array(4 * VAD_FRAME).fill(9000)); // talks on
+    for (let i = 0; i < 4; i++) t.taker.feed(new Int16Array(4 * VAD_FRAME).fill(9000));
     await t.taker.vadSettled();
     release({ text: "early", lang: "uk" });
     await t.taker.settled();
@@ -195,7 +188,6 @@ describe("TurnTaker — ending a turn", () => {
   });
 
   test("isMixedScript needs two letters of each script", () => {
-    // a Latin brand name counts as mixed: such commands wait 0.8 s (accepted trade-off)
     expect(isMixedScript("Відкрий Slack")).toBe(true);
     expect(isMixedScript("Окей, open it")).toBe(true);
     expect(isMixedScript("open the door")).toBe(false);
@@ -216,10 +208,10 @@ describe("TurnTaker — ending a turn", () => {
   test("resumed speech discards the speculation; the turn uses a fresh STT of all the audio", async () => {
     const t = setup();
     await t.say(0.9, 0.5);
-    await t.silence(0.4); // pause → speculation #1
+    await t.silence(0.4);
     expect(t.worker.sttAudio).toHaveLength(1);
-    await t.say(0.9, 0.5); // resume: speculation #1 is thrown away
-    await t.silence(1.5); // pause → speculation #2, then the 1.2 s rule
+    await t.say(0.9, 0.5);
+    await t.silence(1.5);
     expect(t.turns).toHaveLength(1);
     expect(t.turns[0]!.text).toBe("utterance 2");
     expect(t.worker.sttAudio).toHaveLength(2);
@@ -231,7 +223,7 @@ describe("TurnTaker — ending a turn", () => {
     await t.say(0.4, 1.0);
     expect(t.states).toEqual([]);
     await t.say(0.9, 0.3);
-    await t.say(0.4, 1.0); // above 0.35: still speech, no pause
+    await t.say(0.4, 1.0);
     expect(t.worker.sttAudio).toHaveLength(0);
     await t.silence(1.5);
     expect(t.turns).toHaveLength(1);
@@ -258,13 +250,12 @@ describe("TurnTaker — ending a turn", () => {
   test("a 65 s monologue is one turn: transcribed in parts of 30 s while the user talks, joined in order at the end", async () => {
     const t = setup();
     await t.say(0.9, 65);
-    expect(t.turns).toEqual([]); // nothing is answered while the user is still talking
-    expect(t.worker.sttAudio).toHaveLength(2); // two parts are already transcribed
+    expect(t.turns).toEqual([]);
+    expect(t.worker.sttAudio).toHaveLength(2);
     await t.silence(1.5);
     expect(t.retracted).toEqual([]);
     expect(t.barges()).toBe(0);
     expect(t.turns.map((x) => [x.turnId, x.text])).toEqual([["t1", "utterance 1 utterance 2 utterance 3"]]);
-    // No audio is transcribed twice or lost: the parts add up to the speech (plus pre-roll and end silence).
     for (const n of t.worker.sttAudio) expect(n / 16000).toBeLessThan(30.5);
     const total = t.worker.sttAudio.reduce((a, b) => a + b, 0) / 16000;
     expect(total).toBeGreaterThanOrEqual(65);
@@ -286,11 +277,10 @@ describe("TurnTaker — ending a turn", () => {
     await t.say(0.9, 35);
     await t.silence(1.3);
     expect(t.turns.map((x) => x.text)).toEqual(["utterance 1 utterance 2"]);
-    t.advance(500); // they go on within 2.5 s, before any reply
+    t.advance(500);
     await t.say(0.9, 1.0);
     await t.silence(1.5);
     expect(t.retracted).toEqual(["t1"]);
-    // the first part's text, then one transcript of the retracted tail merged with the new speech
     expect(t.turns.at(-1)!.text).toMatch(/^utterance 1 utterance \d+$/);
     expect(t.turns).toHaveLength(2);
   });
@@ -298,10 +288,9 @@ describe("TurnTaker — ending a turn", () => {
   test("a long turn whose last part has no words takes its language from the text, not from the silence", async () => {
     const t = setup();
     await loadLangStats();
-    // The worker names a language even for an empty transcript (its prior, else "en").
     t.worker.stt = async (pcm: Int16Array) =>
       pcm.length > 5 * 16000 ? { text: "Привіт, як справи? Що нового сьогодні?", lang: "uk" } : { text: "", lang: "en" };
-    await t.say(0.9, 29.8); // the first part closes; the user stops right after it
+    await t.say(0.9, 29.8);
     await t.silence(1.5);
     expect(t.turns.map((x) => [x.text, x.lang])).toEqual([["Привіт, як справи? Що нового сьогодні?", "uk"]]);
   });
@@ -316,7 +305,6 @@ describe("TurnTaker — ending a turn", () => {
     await t.say(0.9, 31);
     await t.silence(1.5);
     expect(t.retracted).toEqual(["t1"]);
-    // no request reaches the 58 s where its start would be dropped
     for (const n of t.worker.sttAudio.slice(before)) expect(n / 16000).toBeLessThan(35);
     expect(t.turns).toHaveLength(2);
     expect(t.turns.at(-1)!.startedAt).toBe(t.turns[0]!.startedAt!);
@@ -328,12 +316,11 @@ describe("TurnTaker — ending a turn", () => {
     await t.silence(1.3);
     expect(t.turns).toHaveLength(1);
     t.advance(500);
-    // 7 voiced frames (224 ms): long enough to take the turn back, too short to be speech.
     t.taker.feed(new Int16Array(7 * VAD_FRAME).fill(9000));
     await t.taker.settled();
     await t.silence(3);
     expect(t.retracted).toEqual(["t1"]);
-    expect(t.turns).toHaveLength(2); // the turn that was taken back comes again
+    expect(t.turns).toHaveLength(2);
     expect(t.turnErrors).toEqual([]);
   });
 
@@ -342,18 +329,17 @@ describe("TurnTaker — ending a turn", () => {
     const ok = t.worker.stt.bind(t.worker);
     let failPart: (() => void) | undefined;
     let calls = 0;
-    // The first part's transcription hangs and fails only after the turn was taken back.
     t.worker.stt = (pcm: Int16Array) =>
       ++calls === 1 ? new Promise((_, reject) => (failPart = () => reject(new Error("stt failed (RuntimeError)")))) : ok(pcm);
     await t.say(0.9, 35);
     for (let i = 0; i < 12; i++) {
-      t.taker.feed(new Int16Array(4 * VAD_FRAME)); // 1.5 s of silence: the turn ends, still waiting for its first part
+      t.taker.feed(new Int16Array(4 * VAD_FRAME));
       t.advance(128);
       await t.taker.vadSettled();
     }
     t.advance(500);
     for (let i = 0; i < 8; i++) {
-      t.taker.feed(new Int16Array(4 * VAD_FRAME).fill(9000)); // they go on: the turn is taken back
+      t.taker.feed(new Int16Array(4 * VAD_FRAME).fill(9000));
       t.advance(128);
       await t.taker.vadSettled();
     }
@@ -386,7 +372,7 @@ describe("TurnTaker — ending a turn", () => {
     const t = setup();
     await t.say(0.9, 310);
     expect(t.turns.map((x) => x.turnId)).toEqual(["t1"]);
-    expect(t.turns[0]!.text.split(" utterance").length).toBeGreaterThanOrEqual(10); // parts of 30 s, joined
+    expect(t.turns[0]!.text.split(" utterance").length).toBeGreaterThanOrEqual(10);
     expect(t.retracted).toEqual([]);
     expect(t.barges()).toBe(0);
   });
@@ -437,7 +423,7 @@ describe("TurnTaker — barge-in and retraction", () => {
     expect(t.turns).toHaveLength(1);
     const id = t.turns[0]!.turnId;
     expect(t.taker.beginReply(id)).toBe(true);
-    t.taker.addPlayback(24000 * 10); // 10 s of speech queued
+    t.taker.addPlayback(24000 * 10);
     expect(t.taker.state).toBe("speaking");
     return id;
   }
@@ -445,8 +431,8 @@ describe("TurnTaker — barge-in and retraction", () => {
   test("barge-in while speaking needs 0.45 s of sustained speech (echo guard), then cancels speech", async () => {
     const t = setup();
     await turnAndSpeak(t);
-    t.advance(3000); // past the continuation window: talking now interrupts, it does not continue
-    await t.say(0.9, 0.3); // a short burst, e.g. our own voice leaking into the mic
+    t.advance(3000);
+    await t.say(0.9, 0.3);
     expect(t.barges()).toBe(0);
     expect(t.taker.state).toBe("speaking");
     await t.say(0.9, 0.26);
@@ -454,7 +440,7 @@ describe("TurnTaker — barge-in and retraction", () => {
     expect(t.taker.state).toBe("hearing");
     expect(t.retracted).toEqual([]);
     await t.say(0.9, 0.5);
-    expect(t.barges()).toBe(1); // once per utterance
+    expect(t.barges()).toBe(1);
   });
 
   test("speech within 3 s of a turn end, before its reply speaks → retract and merge the audio", async () => {
@@ -469,19 +455,16 @@ describe("TurnTaker — barge-in and retraction", () => {
     await t.say(0.9, 0.5);
     expect(t.retracted).toEqual([first]);
     expect(t.barges()).toBe(0);
-    expect(t.taker.beginReply(first)).toBe(false); // its reply is never spoken
+    expect(t.taker.beginReply(first)).toBe(false);
     await t.silence(1.5);
     expect(t.turns).toHaveLength(2);
     const merged = t.worker.sttAudio.at(-1)!;
-    // carried turn + 0.2 s gap + the continuation
     expect(merged).toBeGreaterThan(firstAudio + 3200 + 0.5 * 16000 - 1);
     expect(t.taker.beginReply(t.turns[1]!.turnId)).toBe(true);
   });
 
   test("a retraction before the transcript arrived emits no turn_retracted and no stale user_turn", async () => {
     const t = setup();
-    // Smart Turn 0.5–0.9: the silence rule ends the turn without waiting for the transcript
-    // (a ≥ 0.9 answer waits for it, to check for a mixed-language phrase)
     t.worker.turnProb = 0.7;
     let release: (v: { text: string; lang: string }) => void = () => undefined;
     const original = t.worker.stt.bind(t.worker);
@@ -493,21 +476,17 @@ describe("TurnTaker — barge-in and retraction", () => {
       return original(pcm);
     };
     await t.say(0.9, 0.6);
-    // 0.26 s of silence: the pause asks Smart Turn (0.7 → wait 0.8 s); its STT stays pending
     for (let i = 0; i < 2; i++) t.taker.feed(new Int16Array(4 * VAD_FRAME));
     await t.taker.vadSettled();
-    // the (already resolved) Smart Turn answer runs a few microtasks later
     for (let i = 0; i < 100; i++) await Promise.resolve();
-    // 0.77 s more silence (1.02 s in all) ends the turn by the silence rule
     for (let i = 0; i < 6; i++) t.taker.feed(new Int16Array(4 * VAD_FRAME));
     await t.taker.vadSettled();
     for (let i = 0; i < 100 && t.taker.state !== "thinking"; i++) await Promise.resolve();
     expect(t.taker.state).toBe("thinking");
     t.advance(500);
     t.worker.turnProb = 0.2;
-    // drive frames without settled() blocking on the pending STT
     for (let i = 0; i < 4; i++) t.taker.feed(new Int16Array(4 * VAD_FRAME).fill(9000));
-    await t.taker.vadSettled(); // settled() would wait on the held STT
+    await t.taker.vadSettled();
     expect(t.taker.state).toBe("hearing");
     release({ text: "stale", lang: "uk" });
     await t.taker.settled();
@@ -534,12 +513,12 @@ describe("TurnTaker — barge-in and retraction", () => {
   test("the reply already speaks: speech within 3 s still continues the turn (echo guard 0.45 s), the reply stops", async () => {
     const t = setup();
     const id = await turnAndSpeak(t);
-    await t.say(0.9, 0.3); // a short burst, e.g. our own voice leaking into the mic
+    await t.say(0.9, 0.3);
     expect(t.retracted).toEqual([]);
     expect(t.taker.state).toBe("speaking");
     await t.say(0.9, 0.26);
     expect(t.retracted).toEqual([id]);
-    expect(t.barges()).toBe(0); // not an interruption: the session stops the reply as part of the retraction
+    expect(t.barges()).toBe(0);
     expect(t.taker.state).toBe("hearing");
     expect(t.taker.window.fate(id)).toBe("retracted");
     await t.silence(1.5);
@@ -554,10 +533,10 @@ describe("TurnTaker — barge-in and retraction", () => {
     await t.say(0.9, 1.0);
     await t.silence(1.5);
     expect(t.barges()).toBe(0);
-    expect(t.worker.vadCalls).toBe(vadBefore); // nothing even reached the VAD
+    expect(t.worker.vadCalls).toBe(vadBefore);
     expect(t.turns).toHaveLength(1);
     t.taker.endReply(id);
-    t.advance(10_000); // playback over
+    t.advance(10_000);
     t.taker.tick();
     expect(t.taker.state).toBe("listening");
     t.worker.turnProb = 0.95;
@@ -594,12 +573,10 @@ describe("TurnTaker — captions (interim transcripts)", () => {
   test("interim on: one caption per second of speech, each of the utterance so far, before the turn", async () => {
     const t = setup({ interim: true });
     await t.say(0.9, 2.2);
-    // after ~1 s and ~2 s of speech; each STT covers more audio than the one before
     expect(t.partials).toEqual(["utterance 1", "utterance 2"]);
     expect(t.worker.sttAudio[1]!).toBeGreaterThan(t.worker.sttAudio[0]!);
     expect(t.turns).toHaveLength(0);
     await t.silence(1.5);
-    // the pause speculation is the 3rd STT; its words are the last caption and the turn
     expect(t.partials.at(-1)).toBe("utterance 3");
     expect(t.turns.map((x) => x.text)).toEqual(["utterance 3"]);
   });
@@ -614,13 +591,12 @@ describe("TurnTaker — captions (interim transcripts)", () => {
       if (calls === 1) await new Promise<void>((r) => (release = r));
       return realStt(pcm);
     };
-    // feed without waiting on the held STT: only VAD must settle
     for (let i = 0; i < 20; i++) {
       t.taker.feed(new Int16Array(4 * VAD_FRAME).fill(9000));
       t.advance(128);
       await t.taker.vadSettled();
     }
-    expect(calls).toBe(1); // 2.5 s of speech, but the first interim is still running
+    expect(calls).toBe(1);
     release?.();
     await t.taker.settled();
     expect(t.partials).toEqual(["utterance 1"]);
@@ -639,7 +615,7 @@ describe("TurnTaker — captions (interim transcripts)", () => {
       t.advance(128);
       await t.taker.vadSettled();
     }
-    t.taker.reset(); // mute: the utterance is forgotten
+    t.taker.reset();
     release?.();
     await t.taker.settled();
     expect(t.partials).toEqual([]);
@@ -648,7 +624,7 @@ describe("TurnTaker — captions (interim transcripts)", () => {
   test("captions go on for as long as the user talks", async () => {
     const t = setup({ interim: true });
     await t.say(0.9, 25);
-    expect(t.partials.length).toBeGreaterThanOrEqual(22); // about one per second, also past 15 s
+    expect(t.partials.length).toBeGreaterThanOrEqual(22);
   });
 
   const SEC = 16000;
@@ -657,13 +633,10 @@ describe("TurnTaker — captions (interim transcripts)", () => {
     const t = setup({ interim: true });
     await t.say(0.9, 14);
     const interim = [...t.worker.sttAudio];
-    expect(interim.length).toBeGreaterThanOrEqual(12); // still about one caption per second
-    // No caption re-reads the whole utterance: at most the window plus the second that filled it.
+    expect(interim.length).toBeGreaterThanOrEqual(12);
     expect(Math.max(...interim)).toBeLessThanOrEqual(4.5 * SEC);
-    // 14 s of speech used to cost 1 + 2 + … + 14 = 105 s of audio to transcribe.
     expect(interim.reduce((a, b) => a + b, 0)).toBeLessThan(40 * SEC);
     await t.silence(1.5);
-    // The turn itself is still transcribed whole, once.
     expect(t.worker.sttAudio.length).toBe(interim.length + 1);
     expect(t.worker.sttAudio.at(-1)!).toBeGreaterThan(13.5 * SEC);
     expect(t.turns).toHaveLength(1);
@@ -672,7 +645,6 @@ describe("TurnTaker — captions (interim transcripts)", () => {
   test("the caption keeps the text of closed windows and adds the open one", async () => {
     const t = setup({ interim: true });
     await t.say(0.9, 6.2);
-    // Windows of 1 s and 2 s, then the 3 s window is closed (3) and a new one opens (4, 5), closed again (6).
     expect(t.partials).toEqual([
       "utterance 1",
       "utterance 2",
@@ -686,13 +658,10 @@ describe("TurnTaker — captions (interim transcripts)", () => {
   test("a full window is closed at the quietest recent frame, and the next one starts there", async () => {
     const t = setup({ interim: true });
     await t.say(0.9, 2.5);
-    await t.say(0.6, 0.128); // a dip between words, still speech
+    await t.say(0.6, 0.128);
     await t.say(0.9, 2.5);
     const calls = t.worker.sttAudio;
-    // The third caption closes its window at the end of the dip, not at the newest audio (the
-    // utterance opens the stream, so there is no audio before it to keep).
     expect(calls[2]).toBe(Math.round((2.5 * SEC) / VAD_FRAME) * VAD_FRAME + 4 * VAD_FRAME);
-    // The fourth starts at the dip: it covers the speech after it only.
     expect(calls[3]!).toBeLessThan(1.6 * SEC);
   });
 
@@ -705,7 +674,7 @@ describe("TurnTaker — captions (interim transcripts)", () => {
     expect(t.turns.map((x) => x.text)).toEqual(["first part"]);
     t.worker.sttText = "and more";
     const before = t.worker.sttAudio.length;
-    await t.say(0.9, 1.3); // they kept talking: the turn is taken back and merged
+    await t.say(0.9, 1.3);
     expect(t.retracted).toEqual(["t1"]);
     expect(t.partials.at(-1)).toBe("first part and more");
     expect(t.worker.sttAudio.slice(before).every((n) => n < 1.6 * SEC)).toBe(true);
@@ -722,16 +691,15 @@ describe("TurnTaker — captions (interim transcripts)", () => {
 describe("TurnTaker — continuation window (a pause inside a phrase)", () => {
   test("«Remind me tomorrow morning… [2 s] …to call mum»: one turn, the first half taken back and never final", async () => {
     const t = setup();
-    t.worker.turnProb = 0.95; // Smart Turn hears a finished phrase at the pause
+    t.worker.turnProb = 0.95;
     await t.say(0.9, 1.2);
     await t.silence(0.3);
     expect(t.turns).toHaveLength(1);
     const half = t.turns[0]!.turnId;
     expect(t.taker.window.fate(half)).toBe("open");
-    // a fast brain: its reply to the half already speaks
     expect(t.taker.beginReply(half)).toBe(true);
     t.taker.addPlayback(24000 * 4);
-    await t.silence(1.7); // the user thinks for ~2 s in all
+    await t.silence(1.7);
     expect(t.taker.window.fate(half)).toBe("open");
     t.worker.turnProb = 0.2;
     await t.say(0.9, 1.5);
@@ -741,7 +709,6 @@ describe("TurnTaker — continuation window (a pause inside a phrase)", () => {
     await t.silence(1.5);
     expect(t.turns).toHaveLength(2);
     const whole = t.turns[1]!.turnId;
-    // the merged turn is transcribed from the first half's audio + the rest
     expect(t.worker.sttAudio.at(-1)!).toBeGreaterThan(Math.round(2.7 * 16000));
     expect(t.taker.window.fate(whole)).toBe("open");
     await t.silence(3.1);
@@ -771,11 +738,11 @@ describe("TurnTaker — continuation window (a pause inside a phrase)", () => {
     await t.silence(0.3);
     const id = t.turns[0]!.turnId;
     await t.silence(2.6);
-    await t.say(0.9, 0.13); // a click just before the window ends
-    t.advance(500); // the window is over while the blip is still being heard
+    await t.say(0.9, 0.13);
+    t.advance(500);
     t.taker.tick();
     expect(t.taker.window.fate(id)).toBe("open");
-    await t.silence(0.5); // the blip is dropped
+    await t.silence(0.5);
     expect(t.taker.window.fate(id)).toBe("kept");
     expect(t.retracted).toEqual([]);
   });
@@ -786,7 +753,7 @@ describe("TurnTaker — continuation window (a pause inside a phrase)", () => {
     await t.say(0.9, 0.6);
     await t.silence(0.3);
     const id = t.turns[0]!.turnId;
-    t.taker.endReply(id); // its (short) reply was said already
+    t.taker.endReply(id);
     await t.silence(3.1);
     await t.say(0.9, 0.6);
     await t.silence(0.3);

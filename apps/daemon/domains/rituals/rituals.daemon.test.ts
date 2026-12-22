@@ -1,10 +1,3 @@
-/**
- * Gate 2 (producer → consumer), spec rituals-and-commitments: the REAL daemon, store, scheduler,
- * brain loop, tools, prep worker and HTTP routes. Only the model is scripted and the clock injected.
- * Path: create ritual (HTTP) → time passes (scheduler) → due run + offer → start (bound to the one
- * conversation) → a WS turn of that conversation carries the ritual guide → the model saves commitments → prep drafts →
- * GET /rituals shows the draft → mark it seen / done.
- */
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -90,7 +83,6 @@ test("ritual end to end: due → start in the one conversation → guided turn s
   const auth = { authorization: `Bearer ${token}`, "content-type": "application/json" };
   const get = async (): Promise<RitualsView> => (await (await fetch(`${base}/rituals`, { headers: auth })).json()) as RitualsView;
   try {
-    // Every route needs the token; a foreign Origin is refused; the preflight allows GET/POST only.
     expect((await fetch(`${base}/rituals`)).status).toBe(401);
     expect((await fetch(`${base}/rituals`, { headers: { ...auth, origin: "https://evil.example" } })).status).toBe(403);
     const pre = await fetch(`${base}/commitments/x`, { method: "OPTIONS", headers: { origin: ORIGIN } });
@@ -99,18 +91,14 @@ test("ritual end to end: due → start in the one conversation → guided turn s
     const created = await fetch(`${base}/rituals`, { method: "POST", headers: auth, body: JSON.stringify({ name: "Close the day", purpose: "what to close", times: ["21:30"] }) });
     expect(created.status).toBe(200);
 
-    // The scheduler's first tick ran at start (no backfill); let the time arrive and tick again.
     now = new Date(2026, 11, 10, 21, 30).getTime();
     await until(async () => (await get()).due.length === 1);
     const view = await get();
     const runId = view.due[0]!.id;
     expect(offers[0]).toMatchObject({ trigger: { kind: "ritual", id: runId }, action: { kind: "start_ritual", runId } });
 
-    // Start takes no thread id (the daemon binds the one conversation); the reply gives the
-    // opening the overlay submits.
     const started = (await (await fetch(`${base}/rituals/runs/${runId}/start`, { method: "POST", headers: auth, body: "{}" })).json()) as { opening: string };
     expect(started.opening).toBe("▶ Close the day");
-    // A lost reply can be retried; a started run cannot be skipped.
     expect((await fetch(`${base}/rituals/runs/${runId}/start`, { method: "POST", headers: auth, body: "{}" })).status).toBe(200);
     expect((await fetch(`${base}/rituals/runs/${runId}/skip`, { method: "POST", headers: auth, body: "{}" })).status).toBe(409);
 
@@ -125,10 +113,8 @@ test("ritual end to end: due → start in the one conversation → guided turn s
     expect(dana.prepResult).toContain("Dana");
     expect(after.commitments.find((c) => c.text === "go running")?.prepStatus).toBe("none");
     expect(offers.some((o) => o.trigger.kind === "handoff" && o.trigger.id === runId)).toBe(true);
-    // The prep request had no tools.
     expect(brain.requests.find((r) => r.system === PREP_SYSTEM_PROMPT)?.tools).toBeUndefined();
 
-    // A turn on ANOTHER thread lists the open commitments but gets no ritual guide.
     const before = brain.requests.length;
     await turn(port, token, "what's up", crypto.randomUUID());
     const otherSystem = brain.requests[before]!.system;

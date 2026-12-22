@@ -1,8 +1,3 @@
-/**
- * An L1 daemon (throwaway HOME) never reaches `uv`, so no `bun test` run downloads voice packages
- * or models from the network. Choosing a voice model makes the daemon run `uv run ...
- * snapshot_download`; here a stand-in `uv` sits first on the test's own PATH and records any run.
- */
 import { afterAll, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

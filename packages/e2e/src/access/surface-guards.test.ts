@@ -1,28 +1,9 @@
-/**
- * The Host and Origin guards of every surface, and paths outside every route, on the real daemon
- * (its own process, as the app starts it, with external agents and voice on).
- *
- * Per HTTP prefix of the route table: a request with the right token and a Host other than the
- * loopback one is refused (also one that only looks like it), and so is one with the right token
- * from a foreign Origin or one that only looks like an allowed Origin; the allowed Origins pass and
- * are reflected. The CORS preflight needs no token and lists the methods the table has for the
- * prefix, and its allowed methods and headers are pinned exactly. Per socket path: an upgrade with the right token and an Origin it must not have is
- * refused, a look-alike Origin too, and the main and voice sockets open from each allowed Origin;
- * a Host other than the loopback one is refused before the token. The dev server's Origin passes
- * only a dev daemon, so this one (started as the app starts it) refuses it.
- * An unknown path and a path with dot segments, with the right token, are answered by a gate or
- * a fallback, never by a route's handler; an upgrade on an unknown path is refused, never the main socket.
- *
- * Requests whose Host or Origin must be exact go over a raw TCP socket, so the header is exactly
- * the one written here (an empty Origin included).
- */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { HTTP_ROUTES, type HttpMethod, type Route } from "@agentic/contracts";
 import { ALLOWED_ORIGIN, FOREIGN_ORIGIN, Installation, localModelSettings, type Daemon } from "../safety-net/harness.js";
 import { ScriptedModel } from "../safety-net/scripted-model.js";
 
 const FORBIDDEN_HOST = "403 forbidden host";
-/** Per HTTP prefix of the table: what a foreign Origin gets with the right token. */
 const ORIGIN_REFUSAL: Record<string, string> = {
   "/commitments": "403 Forbidden origin",
   "/connectors": '403 {"error":"forbidden_origin"}',
@@ -32,7 +13,6 @@ const ORIGIN_REFUSAL: Record<string, string> = {
   "/settings": "403 Forbidden origin",
 };
 const SOCKET_ORIGIN_REFUSAL = "403 Forbidden origin";
-/** Per HTTP prefix of the table: the preflight's allowed methods and headers, exactly as answered. */
 const PREFLIGHT: Record<string, { methods: string; headers: string }> = {
   "/commitments": { methods: "GET, POST, OPTIONS", headers: "authorization, content-type" },
   "/connectors": { methods: "GET, POST, PATCH, DELETE, OPTIONS", headers: "authorization, content-type" },
@@ -41,39 +21,28 @@ const PREFLIGHT: Record<string, { methods: string; headers: string }> = {
   "/rituals": { methods: "GET, POST, OPTIONS", headers: "authorization, content-type" },
   "/settings": { methods: "GET, PUT, POST, OPTIONS", headers: "authorization, content-type, if-match" },
 };
-/** The Origins the packaged overlay is served from: exactly these pass the Origin gate. */
 const ALLOWED_ORIGINS = ["tauri://localhost", "http://tauri.localhost"];
-/** Origins that look like an allowed one and are not (the empty one is a header with no value), and the dev server's, which only a dev daemon takes. */
 const LOOK_ALIKE_ORIGINS = ["tauri://localhost.evil.example", "http://localhost:14200", "http://tauri.localhost:80", "tauri://localhost/", "TAURI://LOCALHOST", "null", "", "http://localhost:1420"];
 
 const prefixOf = (path: string): string => `/${path.split("/")[1] ?? ""}`;
 const tokenRoutes = HTTP_ROUTES.filter((r) => r.auth === "token");
-/** One route per HTTP prefix: its first GET, else its first route. */
 const probes: Route[] = [...new Set(tokenRoutes.map((r) => prefixOf(r.path)))].sort().map((prefix) => {
   const routes = tokenRoutes.filter((r) => prefixOf(r.path) === prefix);
   return routes.find((r) => r.method === "GET") ?? routes[0]!;
 });
 const probePath = (r: Route): string => r.path.replace(/:[a-z]+/g, crypto.randomUUID());
 
-// ── One request over a raw socket ─────────────────────────────────────────────────────────────
-
 const CRLF = "\r\n";
 
 interface RawAnswer {
   status: number;
-  /** Header names in lower case. */
   headers: Record<string, string>;
   body: string;
 }
 const text = (a: RawAnswer): string => `${a.status} ${a.body}`;
-/** The CORS headers of an answer, whole: an added one is a wider policy. */
 const corsOf = (a: RawAnswer): Record<string, string> =>
   Object.fromEntries(Object.entries(a.headers).filter(([k]) => k.startsWith("access-control-") || k === "vary"));
 
-/**
- * Sends one HTTP/1.1 request exactly as written and reads the answer: to its Content-Length, to
- * the end of its head when it is a 101, or to the end of the connection. `connection: close` is added unless a Connection header is given.
- */
 function rawExchange(port: number, method: string, path: string, headers: Record<string, string>, body?: string): Promise<RawAnswer> {
   const hasConnection = Object.keys(headers).some((k) => k.toLowerCase() === "connection");
   const lines = [`${method} ${path} HTTP/1.1`, ...Object.entries(headers).map(([k, v]) => `${k}: ${v}`), ...(hasConnection ? [] : ["connection: close"])];
@@ -117,7 +86,6 @@ function rawExchange(port: number, method: string, path: string, headers: Record
           buf = Buffer.concat([buf, chunk]);
           const a = parse();
           const length = a?.headers["content-length"];
-          // A socket that upgraded (101) has no end to read to.
           if (a && (a.status === 101 || (length !== undefined && Buffer.byteLength(a.body) >= Number(length)))) finish(undefined, a);
         },
         close() {
@@ -131,12 +99,10 @@ function rawExchange(port: number, method: string, path: string, headers: Record
   });
 }
 
-/** One request over a raw socket: its status and body. */
 async function rawRequest(port: number, method: string, path: string, headers: Record<string, string>, body?: string): Promise<string> {
   return text(await rawExchange(port, method, path, headers, body));
 }
 
-/** A WebSocket upgrade request with the right token over a raw socket, Origin exactly as given (null: none). */
 async function rawUpgrade(d: Daemon, path: string, origin: string | null, protocol = d.token, host = `127.0.0.1:${d.port}`): Promise<string> {
   return rawRequest(d.port, "GET", path, {
     host,
@@ -149,7 +115,6 @@ async function rawUpgrade(d: Daemon, path: string, origin: string | null, protoc
   });
 }
 
-/** A WebSocket upgrade request that is refused: its status and body. */
 async function upgradeAnswer(d: Daemon, path: string, origin: string | null): Promise<string> {
   const res = await fetch(d.url(path), {
     headers: {
@@ -163,8 +128,6 @@ async function upgradeAnswer(d: Daemon, path: string, origin: string | null): Pr
   });
   return `${res.status} ${await res.text()}`;
 }
-
-// ── The daemon ────────────────────────────────────────────────────────────────────────────────
 
 let model: ScriptedModel | undefined;
 let inst: Installation | undefined;
@@ -181,7 +144,6 @@ afterAll(async () => {
   await model?.stop();
 });
 
-/** The right token and the overlay's Origin, with `host` as the Host header. */
 function ask(r: Route, host: string): Promise<string> {
   const body = r.method === "GET" || r.method === "DELETE" ? undefined : "{}";
   return rawRequest(d.port, r.method, probePath(r), { host, authorization: `Bearer ${d.token}`, origin: ALLOWED_ORIGIN }, body);
@@ -230,7 +192,6 @@ describe("the Host guard and the Origin gate, per HTTP prefix of the route table
       for (const host of [`localhost:${other}`, `LOCALHOST:${d.port}`, `localhost.evil.example:${d.port}`, `127.0.0.1.evil.example:${d.port}`, "127.0.0.1", "localhost"]) {
         expect({ host, answer: await ask(r, host) }).toEqual({ host, answer: FORBIDDEN_HOST });
       }
-      // An empty Host: no URL can be built from it, and the Host guard refuses it.
       expect(await ask(r, "")).toBe(FORBIDDEN_HOST);
       const localhost = await ask(r, `localhost:${d.port}`);
       expect([401, 403].map(String)).not.toContain(localhost.split(" ")[0]);
@@ -264,7 +225,6 @@ describe("the Host guard and the Origin gate, per HTTP prefix of the route table
 describe("the Origin rule of every socket path", () => {
   for (const r of HTTP_ROUTES.filter((x) => x.auth === "socket" || x.auth === "socket-local")) {
     test(`${r.path}: the right token with an Origin it must not have is refused`, async () => {
-      // socket: an allowlisted Origin only; socket-local: no Origin at all.
       const bad = r.auth === "socket" ? [FOREIGN_ORIGIN, null] : [ALLOWED_ORIGIN, FOREIGN_ORIGIN];
       for (const origin of bad) expect(await upgradeAnswer(d, r.path, origin)).toBe(SOCKET_ORIGIN_REFUSAL);
     });

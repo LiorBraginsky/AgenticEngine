@@ -1,14 +1,3 @@
-/**
- * Voice model library panel (like SuperWhisper's model picker): every voice model with what
- * it is, whether it is on this Mac, and a Download button; progress while it downloads.
- * Which model is USED is chosen in the Voice section of the settings form; this panel only
- * fetches files. Mounted once by settings.ts, outside the form that re-renders on each edit.
- *
- * Polls GET /settings/voice-models once a second while anything is queued or downloading,
- * and stops when nothing is, or after a few failed polls in a row (the engine went away; the
- * next focus refresh starts again). Replies are numbered, so a slow, older reply never
- * overwrites a newer one. DOM via createElement + textContent only.
- */
 import { loadVoiceModels, removeVoiceModel, requestVoiceDownload, type SettingsApiDeps, type VoiceModelsResult } from "./api.js";
 import { h } from "./dom.js";
 import type { ModelState, VoiceModelsView } from "./types.js";
@@ -16,7 +5,6 @@ import type { ModelState, VoiceModelsView } from "./types.js";
 export interface VoiceModelsPanelDeps {
   api: SettingsApiDeps;
   pollMs?: number;
-  /** Timer seams for tests. */
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;
 }
@@ -33,7 +21,6 @@ interface Row {
   sizeMb: number;
   isDefault: boolean;
   note?: string;
-  /** Needed by every conversation: never removable. */
   helper?: boolean;
 }
 
@@ -66,7 +53,6 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
   let applied = 0;
   let failures = 0;
   let otherOpen = false;
-  /** The model whose Remove was clicked once (the next click deletes it). */
   let confirming: string | null = null;
 
   const root = h("div", { className: "vm-panel" });
@@ -87,8 +73,6 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
         break;
       case "installed": {
         cell.append(h("span", { className: "vm-ok", text: `✓ On this Mac · ${mb(s.bytes)}` }));
-        // Not in use: it only takes disk space (the owner's Mac had ~9 GB of these). Two clicks: the
-        // first asks, the second deletes.
         if (removable) {
           const asking = confirming === id;
           const b = h("button", { className: asking ? "danger" : "secondary", text: asking ? `Remove ${mb(s.bytes)}?` : "Remove", attrs: { type: "button", "data-remove": id } });
@@ -120,7 +104,6 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
         cell.append(h("span", { className: "error", text: s.detail }), download("Retry"));
         break;
       case "missing":
-        // "In use" but not on this Mac: say so, the badge alone read as "working" (2026-12-10).
         cell.append(download("Download"));
         break;
       default:
@@ -164,8 +147,6 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
         isDefault: m.isDefault,
         ...(m.note ? { note: m.note } : {}),
       });
-      // Owner, 2026-12-10 ("still confusing"): what Engine uses comes first; every other model is
-      // folded under "Other models", with what they take on this Mac (Remove frees it).
       const used = [...v.models.filter((m) => m.stage === "stt"), ...v.models.filter((m) => m.stage === "tts")].filter((m) => v.inUse.includes(m.id));
       const helpers: Row[] = v.helpers.map((x) => ({ id: x.id, label: x.label, meta: `${sizeText(x.sizeMb)} · licence ${x.license}`, sizeMb: x.sizeMb, isDefault: false, helper: true }));
       const others = v.models.filter((m) => !v.inUse.includes(m.id));
@@ -183,8 +164,6 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
       if (others.length > 0) {
         const summary = `Other models (${others.length}) · ${onMacBytes > 0 ? `${mb(onMacBytes)} on this Mac` : "none on this Mac"}`;
         const details = h("details", { className: "vm-other" }, [h("summary", { text: summary }), ...otherGroups]);
-        // Re-renders (polls, clicks) keep it open once the user opened it.
-        // A download running in there opens it, so its progress is never folded out of sight.
         const busyInside = others.some((m) => {
           const st = v.states[m.id]?.state;
           return st === "downloading" || st === "queued" || pending.has(m.id);
@@ -197,7 +176,6 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
     root.replaceChildren(...children.filter((c): c is Node => c !== null));
   }
 
-  /** Apply reply number `n`; false when a newer reply is already shown. */
   function apply(n: number, r: VoiceModelsResult): boolean {
     if (n < applied) return false;
     applied = n;

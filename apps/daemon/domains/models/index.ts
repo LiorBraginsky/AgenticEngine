@@ -1,4 +1,3 @@
-/** The models domain's door: everything code outside the domain may import from it. */
 export { createGoogleModelClient } from "./adapters/google.js";
 export { createOpenAICompatModelClient } from "./adapters/openai-compat.js";
 export { chatgptLockPath } from "./chatgpt-auth/file-lock.js";

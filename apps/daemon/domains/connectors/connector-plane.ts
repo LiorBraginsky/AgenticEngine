@@ -1,25 +1,3 @@
-/**
- * Connector tools as the THIRD tool plane of the brain loop (Phase 3a spec D3, D5, D4-daemon).
- *
- * The provider sees only the ConnectorToolPort (DI seam, like MemoryActionPort) and a per-turn
- * ConnectorTurn: the declared tools, dispatch by qualified name, and the turn's show_app.
- *
- * - Qualified names `<connectorId>__<tool>` (sanitized, ≤ 64, collision suffix).
- * - Policy: `off` ⇒ not offered; `auto` ⇒ runs; `ask` ⇒ offered, and a call runs NOTHING: with
- *   the approval gate (ADR-0022 §5, approvals.ts) it becomes a pending approval and the turn's
- *   show_app is the first-party approval card (it wins over a third-party app); without the gate
- *   it returns a refusal. App-only tools (`_meta.ui.visibility` without "model") are not offered.
- * - Arguments must be a JSON object (the server validates against its own schema).
- * - Results are wrapped as UNTRUSTED DATA, text capped at 16 KB, binary replaced by a placeholder.
- * - At most 8 connector calls per turn.
- * - The LAST successful call of a tool with an app becomes the turn's ONE show_app; its
- *   tool_result is bounded (binary stripped, ≤ 64 KB of JSON) before it goes on the wire.
- * - Time budget: the daemon sends nothing until the tool loop ends and the overlay gives up on a
- *   silent turn after 30 s (DEFAULT_HANDSHAKE_TIMEOUT_MS in apps/overlay/src/ws/session-client.ts).
- *   So all connector work of one turn (listing, connects, calls, the show_app resource read)
- *   shares CONNECTOR_TURN_BUDGET_MS. Each request gets min(CALL_TIMEOUT_MS, what is left); once
- *   it is spent, calls return a "timed out, tell the user" refusal and show_app is skipped.
- */
 import { HTTPS_ORIGIN_RE, ShowAppArgs } from "@agentic/protocol";
 import { z } from "zod";
 import type { ModelToolDef } from "../models/index.js";
@@ -32,43 +10,31 @@ import { approvalCardApp } from "./approval-card.js";
 export const CONNECTOR_CALLS_MAX_PER_TURN = 8;
 export const CONNECTOR_RESULT_MAX_BYTES = 16 * 1024;
 export const APP_MIME = "text/html;profile=mcp-app";
-/** Total connector time per turn; well under the overlay's 30 s silent-turn timeout. */
 export const CONNECTOR_TURN_BUDGET_MS = 20_000;
-/** Max JSON size (UTF-8 bytes) of the tool_result carried in show_app. */
 export const APP_TOOL_RESULT_MAX_BYTES = 64 * 1024;
 const MAX_CSP_DOMAINS = 32;
 
 export interface ConnectorToolSet {
   connectorId: string;
   connectorName: string;
-  /** The record instance (ConnectorStore.instanceOf); an approval is bound to it. */
   connectorInstance?: string;
   tools: Array<ConnectorTool & { policy: Policy }>;
 }
 
-/** Outcome of running an approved call (ConnectorManager.callChecked). */
 export type ApprovedCallOutcome =
   | { ok: true; result: unknown }
   | { ok: false; error: string; message: string };
 
-/** ADR-0022 §5 approval gate: where `ask` calls wait, and how an approved one runs. */
 export interface ApprovalGatePort {
   pending: PendingApprovals;
-  /** Runs an approved call, re-checking connector, tool and policy (never `off`). Never throws. */
   run(approval: PendingApproval, deadlineMs: number): Promise<ApprovedCallOutcome>;
 }
 
-/** The DI seam the provider depends on. Tests inject fakes; production wraps ConnectorManager. */
 export interface ConnectorToolPort {
-  /** Cheap, synchronous: is any connector enabled? (decides whether the turn lists tools) */
   hasEnabledConnectors(): boolean;
-  /** Enabled connectors' tools with their effective policy. Never throws. */
   listTools(): Promise<ConnectorToolSet[]>;
-  /** Runs a tool; resolves to the raw MCP CallToolResult. May throw. `opts.timeoutMs` bounds connect + call. */
   callTool(connectorId: string, toolName: string, args: Record<string, unknown>, opts?: ConnectorCallOpts): Promise<unknown>;
-  /** Reads a resource; resolves to the raw MCP ReadResourceResult. May throw. `opts.timeoutMs` bounds connect + read. */
   readResource(connectorId: string, uri: string, opts?: ConnectorCallOpts): Promise<unknown>;
-  /** The approval gate. Absent ⇒ an `ask` call is refused (the pre-ADR-0022 behaviour). */
   readonly approvals?: ApprovalGatePort;
 }
 
@@ -93,7 +59,6 @@ export function askRefusal(toolName: string): string {
   return `the user has not allowed ${toolName} yet; ask them to allow it in Settings → Connectors`;
 }
 
-/** The tool_result the model gets when an `ask` call became a pending approval. Nothing ran. */
 export function approvalPendingResult(toolName: string): string {
   return JSON.stringify({
     ok: false,
@@ -105,7 +70,6 @@ export function approvalPendingResult(toolName: string): string {
   });
 }
 
-/** Cut to `max` UTF-8 bytes without splitting a character; marks the cut. */
 export function capUtf8(text: string, max: number): string {
   const bytes = new TextEncoder().encode(text);
   if (bytes.length <= max) return text;
@@ -113,7 +77,6 @@ export function capUtf8(text: string, max: number): string {
   return `${cut}\n…[truncated: ${bytes.length - max} more bytes]`;
 }
 
-/** Flattens a CallToolResult's content to text: text kept, binary → one-line placeholder. */
 export function resultText(result: unknown): { text: string; isError: boolean } {
   const parsed = CallToolResultShape.safeParse(result);
   if (!parsed.success) return { text: "[the connector returned a result the Engine could not read]", isError: true };
@@ -139,7 +102,6 @@ export function resultText(result: unknown): { text: string; isError: boolean } 
   return { text: parts.join("\n"), isError: parsed.data.isError === true };
 }
 
-/** The tool_result content the model sees: an UNTRUSTED-DATA envelope, like memory_search. */
 export function wrapConnectorResult(connectorName: string, result: unknown): string {
   return wrapResultText(connectorName, resultText(result));
 }
@@ -152,12 +114,10 @@ function wrapResultText(connectorName: string, { text, isError }: { text: string
   });
 }
 
-/** A tool_result the model sees when a call is refused or fails: `{ ok: false, error }`. */
 export function refusal(message: string): string {
   return JSON.stringify({ ok: false, error: message });
 }
 
-/** `https://host[:port]` only (no path, no wildcard, no credentials); anything else dropped. */
 export function httpsOrigins(values: unknown): string[] {
   if (!Array.isArray(values)) return [];
   const out = new Set<string>();
@@ -171,7 +131,7 @@ export function httpsOrigins(values: unknown): string[] {
     }
     if (u.protocol !== "https:" || u.username || u.password || u.search || u.hash) continue;
     if (u.pathname !== "/" || v.replace(/\/$/, "") !== u.origin) continue;
-    if (!HTTPS_ORIGIN_RE.test(u.origin)) continue; // the wire schema's own rule (show_app csp)
+    if (!HTTPS_ORIGIN_RE.test(u.origin)) continue;
     out.add(u.origin);
     if (out.size >= MAX_CSP_DOMAINS) break;
   }
@@ -194,7 +154,6 @@ const ResourceContents = z.object({
 
 const CspMeta = z.object({ connectDomains: z.unknown().optional(), resourceDomains: z.unknown().optional() }).passthrough();
 
-/** Pulls the app HTML + CSP out of a resources/read result. Undefined when it is not an MCP App. */
 export function appFromResource(uri: string, read: unknown): { html: string; connect: string[]; resource: string[] } | undefined {
   const parsed = ResourceContents.safeParse(read);
   if (!parsed.success) return undefined;
@@ -221,16 +180,10 @@ function jsonBytes(v: unknown): number {
   return new TextEncoder().encode(JSON.stringify(v) ?? "").length;
 }
 
-/** Placeholder text block for content the app's tool_result does not carry. */
 function omitted(what: string): { type: "text"; text: string } {
   return { type: "text", text: `[${what} omitted]` };
 }
 
-/**
- * The tool_result that rides in show_app, bounded: image/audio blocks and binary (blob) embedded
- * resources become a small text placeholder; if the JSON still exceeds `max` bytes, only the
- * text blocks are kept, truncated so the whole result fits.
- */
 export function boundAppToolResult(result: unknown, max = APP_TOOL_RESULT_MAX_BYTES): unknown {
   const parsed = CallToolResultShape.safeParse(result);
   if (!parsed.success) return { content: [omitted("result the Engine could not read")] };
@@ -251,7 +204,6 @@ export function boundAppToolResult(result: unknown, max = APP_TOOL_RESULT_MAX_BY
   const stripped = { ...parsed.data, content };
   if (jsonBytes(stripped) <= max) return stripped;
 
-  // Too big still: text blocks only, cut so the JSON fits.
   const texts: string[] = [];
   for (const raw of content) {
     const b = Block.safeParse(raw);
@@ -274,35 +226,22 @@ export function boundAppToolResult(result: unknown, max = APP_TOOL_RESULT_MAX_BY
     const bounded = shape(out);
     const size = jsonBytes(bounded);
     if (size <= max) return bounded;
-    budget -= size - max + 64; // JSON escaping grew it: shrink by the excess and retry
+    budget -= size - max + 64;
   }
   return shape([]);
 }
 export interface ConnectorTurnOpts {
-  /** Total connector time for the turn (default CONNECTOR_TURN_BUDGET_MS). Ignored with `budget`. */
   budgetMs?: number;
-  /**
-   * A budget already opened for this turn (e.g. charged by a spoken approval run before the
-   * model): the turn spends what is left of it, so the whole turn stays within one budget.
-   */
   budget?: ConnectorTurnBudget;
-  /** The durable thread of this turn: scopes its pending approval (spoken "yes" next turn). */
   threadId?: string;
-  /** Clock seam for tests. */
   now?: () => number;
-  /**
-   * Tool names other planes own (the caller passes the memory tool names). A connector tool never
-   * takes one of them. Absent ⇒ none reserved.
-   */
   reservedToolNames?: Iterable<string>;
 }
 
-/** The model-facing refusal once the turn's connector time is spent. */
 export function budgetRefusal(connectorName: string): string {
   return `the ${connectorName} connector timed out (this turn's time for connectors is used up); tell the user it timed out and answer with what you have`;
 }
 
-/** One turn's connector time. Opened at the start of the turn; everything connector-side shares it. */
 export class ConnectorTurnBudget {
   private readonly start: number;
   constructor(
@@ -321,7 +260,6 @@ export class ConnectorTurn {
   private readonly entries: Map<string, Entry>;
   private calls = 0;
   private lastApp: { entry: Entry; input: Record<string, unknown>; result: unknown } | undefined;
-  /** The approval this turn asked for (at most one per turn). */
   private approval: PendingApproval | undefined;
 
   private constructor(
@@ -333,7 +271,6 @@ export class ConnectorTurn {
   ) {
     this.entries = new Map();
     this.tools = [];
-    // Connector tools never take a reserved name (e.g. the memory plane's tool names).
     const taken = new Set<string>(reservedToolNames);
     for (const set of sets) {
       for (const tool of set.tools) {
@@ -346,10 +283,6 @@ export class ConnectorTurn {
     }
   }
 
-  /**
-   * Lists tools for this turn. Never throws: a broken port yields a turn with no tools.
-   * The turn's connector time budget starts here (listing counts against it).
-   */
   static async open(port: ConnectorToolPort, opts: ConnectorTurnOpts = {}): Promise<ConnectorTurn> {
     const budget = opts.budget ?? new ConnectorTurnBudget(opts.budgetMs ?? CONNECTOR_TURN_BUDGET_MS, opts.now ?? Date.now);
     const reserved = opts.reservedToolNames ?? [];
@@ -362,7 +295,6 @@ export class ConnectorTurn {
     }
   }
 
-  /** Milliseconds of connector time left this turn (≤ 0 once spent). */
   get remainingMs(): number {
     return this.budget.remaining();
   }
@@ -371,7 +303,6 @@ export class ConnectorTurn {
     return this.entries.has(name);
   }
 
-  /** What the app may say about a declared tool: its connector's display name and the tool's declared name and hint. */
   describe(name: string): { connectorName: string; toolName: string; readOnly: boolean } | undefined {
     const e = this.entries.get(name);
     return e === undefined ? undefined : { connectorName: e.connectorName, toolName: e.tool.name, readOnly: e.tool.readOnly };
@@ -381,7 +312,6 @@ export class ConnectorTurn {
     return this.calls;
   }
 
-  /** Runs (or refuses) one model tool call. Never throws; returns the tool_result content. */
   async dispatch(name: string, input: unknown): Promise<string> {
     const e = this.entries.get(name);
     if (!e) return refusal("unknown tool");
@@ -396,7 +326,6 @@ export class ConnectorTurn {
     this.calls++;
     let result: unknown;
     try {
-      // The port gets the same bound; the race is the backstop for a port that ignores it.
       result = await withTimeout(this.port.callTool(e.connectorId, e.tool.name, input, { timeoutMs: ms }), ms, "connector call");
     } catch (err: unknown) {
       if (this.budget.remaining() <= 0) {
@@ -412,7 +341,6 @@ export class ConnectorTurn {
     return wrapResultText(e.connectorName, flat);
   }
 
-  /** `ask`: nothing runs. With the gate, the call waits for the user's approval (one per turn). */
   private askApproval(e: Entry, input: unknown): string {
     const gate = this.port.approvals;
     if (!gate) return refusal(askRefusal(e.tool.name));
@@ -431,16 +359,10 @@ export class ConnectorTurn {
     return approvalPendingResult(e.tool.name);
   }
 
-  /** The approval this turn created, if any (tests, logs). */
   get pendingApproval(): PendingApproval | undefined {
     return this.approval;
   }
 
-  /**
-   * The turn succeeded and `emitted` is the show_app it sent. If that is this turn's approval
-   * card, the approval becomes spoken-eligible (the next reply may answer it); if the card was
-   * not emitted, the approval is dropped (nobody saw a card to answer).
-   */
   settleApproval(emitted: ShowAppArgs | undefined): void {
     const a = this.approval;
     if (!a || !this.port.approvals) return;
@@ -449,15 +371,10 @@ export class ConnectorTurn {
     else this.port.approvals.pending.discard(a.id);
   }
 
-  /** The turn failed: its approval (if any) is dropped entirely; no card was shown. */
   abandon(): void {
     if (this.approval) this.port.approvals?.pending.discard(this.approval.id);
   }
 
-  /**
-   * The turn's ONE show_app, validated. Never throws. A pending approval's card wins; otherwise
-   * the last app-bearing call's app.
-   */
   async showApp(): Promise<ShowAppArgs | undefined> {
     if (this.approval) return approvalCardApp(this.approval);
     const a = this.lastApp;
@@ -495,24 +412,12 @@ export class ConnectorTurn {
   }
 }
 
-// ── Spoken / typed approval (ADR-0022 §5 "voice confirmation of that exact item") ──────────
-
-/** What the daemon did with a pending approval before the model ran; `note` goes to the model. */
 export interface SpokenApprovalOutcome {
   kind: "ran" | "failed" | "declined";
   approval: PendingApproval;
-  /** A JSON note for the model's context; any connector or error text inside is wrapped as UNTRUSTED. */
   note: string;
 }
 
-/**
- * Resolves the thread's pending approval from the user's next message, BEFORE the model runs.
- * Every new turn of the thread consumes its spoken eligibility (PendingApprovals.takeSpoken):
- * only a short, unambiguous yes/no, as the very next reply, within SPOKEN_WINDOW_MS of the card
- * a successful turn emitted, answers it; any other reply leaves it card-only. A "yes" runs the
- * ORIGINAL call (the gate re-checks the connector instance and policy) within `deadlineMs`
- * (the turn's connector budget); a "no" drops it. Never throws.
- */
 export async function resolveSpokenApproval(
   gate: ApprovalGatePort,
   threadId: string | undefined,
@@ -569,12 +474,6 @@ export async function resolveSpokenApproval(
 export const SPOKEN_BLOCK_START = "<engine_note kind=\"pending_action_answered\">";
 export const SPOKEN_BLOCK_END = "</engine_note>";
 
-/**
- * The user's message for this turn with the spoken outcome prepended as one clearly delimited
- * block (never in the system prompt). The block is written by the Engine, not the user; any
- * connector or error text inside is already wrapped as UNTRUSTED DATA. A `</engine_note>` the
- * note might carry is neutralised so the block cannot be closed early.
- */
 export function withSpokenOutcome(userText: string, outcome: SpokenApprovalOutcome): string {
   const note = outcome.note.replaceAll("</engine_note", "<\\/engine_note");
   return [

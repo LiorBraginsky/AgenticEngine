@@ -1,7 +1,3 @@
-/**
- * role-client: a role's config picks the vendor adapter (Phase 2 S2d adds Google).
- * The REAL adapter stack runs; only the network is faked.
- */
 import { test, expect, beforeEach, spyOn } from "bun:test";
 import { createRoleBaseClient, roleCredential } from "./role-client.js";
 import { complete } from "./complete.js";
@@ -34,7 +30,6 @@ test("a Google role's credential is the GOOGLE_API_KEY Keychain item", () => {
   expect(seen).toEqual(["GOOGLE_API_KEY"]);
 });
 
-// Lior 2026-12-09: a broken local-model config must fail, never send prompts to the cloud.
 test("a broken role config fails every call with the config error and sends nothing", async () => {
   const err = spyOn(console, "error").mockImplementation(() => {});
   try {
@@ -96,7 +91,7 @@ test("a ChatGPT role's credential is the sign-in record's presence: never an api
   expect(a).toEqual({ ok: true });
   expect(b).toEqual({ ok: true });
   expect(JSON.stringify(a)).not.toContain("SECRET");
-  expect(reads).toBe(4); // header + chunk, read each time: the record rotates, so it is never memoized
+  expect(reads).toBe(4);
 });
 
 test("a ChatGPT sign-in the Keychain refuses to read is not reported as signed out", () => {

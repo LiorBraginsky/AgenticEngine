@@ -1,7 +1,3 @@
-/**
- * Model ref helpers: `vendor:model` or `openai-compat:model@endpoint` (daemon models/config.ts:
- * split at the FIRST ":" and the LAST "@"). Pure.
- */
 export interface RefParts {
   vendor: string;
   model: string;
@@ -23,7 +19,6 @@ export function parseRef(raw: string | null): RefParts | null {
   return { vendor, model, endpoint };
 }
 
-/** Vendors whose model needs a named endpoint. */
 export function needsEndpoint(vendor: string): boolean {
   return vendor === "openai-compat";
 }

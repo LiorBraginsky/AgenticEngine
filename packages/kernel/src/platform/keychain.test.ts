@@ -1,7 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { keychainFind, keychainInteractive, keychainRemove } from "./keychain.js";
 
-// Bun.spawn / Bun.spawnSync are swapped for recorders, so no `security` ever runs here.
 type Callable = (...args: unknown[]) => unknown;
 const bun = Bun as unknown as Record<string, Callable>;
 const real = { spawn: bun.spawn, spawnSync: bun.spawnSync };

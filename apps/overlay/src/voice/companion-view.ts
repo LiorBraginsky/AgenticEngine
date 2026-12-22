@@ -1,10 +1,3 @@
-/**
- * The companion's DOM (companion.ts; DOM-only, no Tauri): a large orb and, under it, a bubble with
- * the words of whoever is talking. Nothing else: no wave, no dots, no buttons.
- *
- * Built with createElement / textContent only: the bubble's text comes from the daemon (speech)
- * and from the model (replies), never set as HTML. Styles: #companion in panel.css.
- */
 import { mountPresence, type PresenceDeps, type PresenceHandle } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
 import { DRAG_SLOP } from "../lifecycle/drag-window.js";
@@ -13,15 +6,10 @@ import { bubbleText, DOUBLE_CLICK_MS, type TuckSide } from "./companion.js";
 import type { VoiceIndicatorState } from "./voice-controller.js";
 
 export interface CompanionViewOptions {
-  /** One click on the orb (a press that became a drag is not a click), once no second one followed. */
   onOrbClick(): void;
-  /** Two quick clicks on the orb. */
   onOrbDoubleClick?(): void;
-  /** A right click (or Control-click) anywhere on the companion. */
   onMenu?(): void;
-  /** Timer seam (tests pass a manual clock). */
   timers?: { set(fn: () => void, ms: number): unknown; clear(id: unknown): void };
-  /** The bubble appeared or went away: the window makes room for it, or gives the room back. */
   onBubble?(shown: boolean): void;
   presenceDeps?: PresenceDeps;
 }
@@ -29,14 +17,10 @@ export interface CompanionViewOptions {
 export interface CompanionView {
   readonly el: HTMLElement;
   readonly presence: PresenceHandle;
-  /** The bubble is on screen. */
   readonly bubble: boolean;
-  /** `detail` (from the daemon) is shown as text, never as HTML. */
   setState(state: VoiceIndicatorState, detail?: string): void;
   caption(ev: CaptionEvent): void;
-  /** Half behind the screen edge: dimmed, no bubble. `side` is the edge it is tucked behind. */
   setTucked(side: TuckSide | null): void;
-  /** "Show text in bubble": off leaves only the state lines (muted, loading, errors). */
   setWords(on: boolean): void;
 }
 
@@ -51,10 +35,8 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
   const bubble = document.createElement("div");
   bubble.className = "cp-bubble";
   bubble.hidden = true;
-  // Screen readers get the bubble's finished text; a growing phrase would chatter (aria-busy).
   bubble.setAttribute("role", "log");
   bubble.setAttribute("aria-live", "polite");
-  // Three lines at most: a longer phrase keeps its newest words in view (cut at the top by CSS).
   const clip = document.createElement("div");
   clip.className = "cp-clip";
   const words = document.createElement("span");
@@ -70,8 +52,6 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
     clear: (id: unknown): void => clearTimeout(id as ReturnType<typeof setTimeout>),
   };
   let pendingClick: unknown;
-  // A click on the orb, unless the press moved far enough to be a drag of the window. Heard on the
-  // root: a dragged window captures the pointer there (drag-window.ts), and the click follows it.
   let press: { x: number; y: number } | null = null;
   el.addEventListener("pointerdown", (e) => {
     const onOrb = e.button === 0 && e.target instanceof Node && orb.contains(e.target);
@@ -81,7 +61,6 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
     const p = press;
     press = null;
     if (p === null || Math.hypot(e.screenX - p.x, e.screenY - p.y) >= DRAG_SLOP) return;
-    // A single click waits to see that it is not the first half of a double click.
     if (pendingClick !== undefined) {
       timers.clear(pendingClick);
       pendingClick = undefined;
@@ -94,7 +73,7 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
     }, DOUBLE_CLICK_MS);
   });
   el.addEventListener("contextmenu", (e) => {
-    e.preventDefault(); // never the WebView's own menu
+    e.preventDefault();
     opts.onMenu?.();
   });
 

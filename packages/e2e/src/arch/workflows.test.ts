@@ -12,8 +12,9 @@ const ALL_BRANCHES_SCAN = "Scan every branch and tag";
 const READS_SECRETS = /\$\{\{(?:(?!\}\})[\s\S])*\bsecrets\b/;
 
 const PermissionsSchema = z.union([z.string(), z.record(z.string())]).nullish();
-const StepSchema = z.object({ with: z.record(z.unknown()).optional(), name: z.string().optional(), uses: z.string().optional(), run: z.string().optional(), env: z.record(z.string()).optional() });
-const JobSchema = z.object({ uses: z.string().optional(), secrets: z.unknown(), permissions: PermissionsSchema, steps: z.array(StepSchema).default([]) });
+const ConditionsSchema = z.object({ if: z.unknown(), "continue-on-error": z.unknown() });
+const StepSchema = ConditionsSchema.extend({ shell: z.string().optional(), with: z.record(z.unknown()).optional(), name: z.string().optional(), uses: z.string().optional(), run: z.string().optional(), env: z.record(z.string()).optional() });
+const JobSchema = ConditionsSchema.extend({ uses: z.string().optional(), secrets: z.unknown(), permissions: PermissionsSchema, steps: z.array(StepSchema).default([]) });
 const WorkflowSchema = z.object({ permissions: PermissionsSchema, jobs: z.record(JobSchema) });
 
 const workflows = readdirSync(WORKFLOWS)
@@ -71,7 +72,7 @@ describe("the secret scans", () => {
     const job = workflows.flatMap(({ workflow }) => Object.values(workflow.jobs)).find(({ steps }) => steps.some(({ name }) => name === stepName));
     const step = job?.steps.find(({ name }) => name === stepName);
     if (job === undefined || step?.run === undefined) throw new Error(`no workflow step named "${stepName}"`);
-    return { job, run: step.run, env: step.env ?? {} };
+    return { job, step, run: step.run, env: step.env ?? {} };
   }
 
   function history() {
@@ -101,13 +102,13 @@ describe("the secret scans", () => {
     const scanned = join(dir, "scanned.txt");
     writeFileSync(
       join(dir, "gitleaks"),
-      `#!/bin/bash\nrange=--all\nfor arg in "$@"; do case "$arg" in --log-opts=*) range="\${arg#--log-opts=}";; esac; done\ngit rev-list $range >> "${scanned}"\n`,
+      `#!/bin/bash\nrange=--all\nfor arg in "$@"; do case "$arg" in --log-opts=*) range="\${arg#--log-opts=}";; esac; done\ngit rev-list $range >> "${scanned}"\nexit "\${LEAK_EXIT:-0}"\n`,
     );
     chmodSync(join(dir, "gitleaks"), 0o755);
 
-    const scan = (stepName: string, eventName: "pull_request" | "push"): string[] => {
+    const runStep = (stepName: string, eventName: "pull_request" | "push", gitleaksExit = 0): number => {
       git("checkout", "--quiet", eventName === "push" ? "main" : inPr);
-      const step = jobWith(stepName);
+      const { step, run, env: declaredEnv } = jobWith(stepName);
       const pull = {
         "github.event.pull_request.head.sha": inPr,
         "github.event.pull_request.base.sha": inBase,
@@ -121,19 +122,39 @@ describe("the secret scans", () => {
           if (value === undefined) throw new Error(`the scan step uses ${expression}, which this test does not know`);
           return value;
         });
-      const stepEnv = Object.fromEntries(Object.entries(step.env).map(([name, value]) => [name, fill(value)]));
-      const proc = Bun.spawnSync(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", fill(step.run)], {
+      const stepEnv = Object.fromEntries(Object.entries(declaredEnv).map(([name, value]) => [name, fill(value)]));
+      const proc = Bun.spawnSync([...(step.shell === "bash" ? ["bash", "--noprofile", "--norc", "-eo", "pipefail"] : ["bash", "-e"]), "-c", fill(run)], {
         cwd: dir,
-        env: { ...env, GITHUB_BASE_REF: event["github.base_ref"], ...stepEnv },
+        env: { ...env, GITHUB_BASE_REF: event["github.base_ref"], ...stepEnv, LEAK_EXIT: String(gitleaksExit) },
         stdout: "pipe",
         stderr: "pipe",
       });
       expect(proc.stderr.toString()).toBe("");
-      expect(proc.exitCode).toBe(0);
+      return proc.exitCode;
+    };
+    const scan = (stepName: string, eventName: "pull_request" | "push"): string[] => {
+      expect(runStep(stepName, eventName)).toBe(0);
       return readFileSync(scanned, "utf8").trim().split("\n").toSorted();
     };
-    return { firstOnMain, unrelated, lastOnMain, inBase, inPr, scan };
+    return { firstOnMain, unrelated, lastOnMain, inBase, inPr, scan, runStep };
   }
+
+  test("nothing turns a scan off or lets it fail quietly: the only condition is that all branches are not scanned on a pull request", () => {
+    const conditionsOf = (name: string) => {
+      const { job, step } = jobWith(name);
+      return [job, step].map((part) => ({ if: part.if, continueOnError: part["continue-on-error"] }));
+    };
+    const always = { if: undefined, continueOnError: undefined };
+    expect(conditionsOf(CHANGE_SCAN)).toEqual([always, always]);
+    expect(conditionsOf(ALL_BRANCHES_SCAN)).toEqual([{ ...always, if: "github.event_name != 'pull_request'" }, always]);
+  });
+
+  test("a leak that gitleaks finds makes the step fail", () => {
+    const { runStep } = history();
+    expect(runStep(CHANGE_SCAN, "pull_request", 1)).not.toBe(0);
+    expect(runStep(CHANGE_SCAN, "push", 1)).not.toBe(0);
+    expect(runStep(ALL_BRANCHES_SCAN, "push", 1)).not.toBe(0);
+  });
 
   test("a PR stacked on another branch is scanned together with that branch's commits, and no unrelated branch is", () => {
     const { inBase, inPr, scan } = history();

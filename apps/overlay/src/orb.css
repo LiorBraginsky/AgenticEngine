@@ -1,8 +1,6 @@
 @import "./ui/tokens.css";
 @import "./ui/presence.css";
 
-/* The orb on the palette's corner (src/orb.ts): a bare window holding one 76 px orb. Clicks pass
-   through it (lib.rs), so nothing here is interactive. */
 html,
 body {
   margin: 0;

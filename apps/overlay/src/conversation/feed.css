@@ -1,5 +1,3 @@
-/* The conversation feed rows (feed-view.ts), shared by the palette chat and Memory History.
-   Colours come only from --ds-* tokens. The window styles .turn itself (bubble, Engine's orb). */
 .feed-row { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .feed-row.feed-user { align-items: flex-end; }
 .feed-row.feed-engine { align-items: flex-start; }
@@ -36,12 +34,10 @@
   cursor: default;
 }
 .feed-retry-btn:hover { background: var(--ds-sel); }
-/* Who said it, for screen readers only (the look already tells). */
 .feed-sr {
   position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
 }
-/* A label at a point in time (where a ritual started): a quiet centred line between hairlines. */
 .feed-marker {
   display: flex; align-items: center; gap: var(--ds-space-2);
   padding: var(--ds-space-1) 0;
@@ -50,11 +46,8 @@
   text-align: center;
 }
 .feed-marker::before, .feed-marker::after { content: ""; flex: 1; border-top: 1px solid var(--ds-line); }
-/* A run of forgotten messages: one quiet line, not a box per message. */
 .feed-row.feed-forgotten-run { align-items: center; }
 .feed-forgotten-run .feed-forgotten { padding: 0; border: 0; font: italic 400 var(--ds-text-small)/1.3 var(--ds-font); }
-/* What Engine did with memory in a turn (action-line.ts): one quiet line under the reply, a
-   button that opens the list of facts. Same indent as the reply's time. */
 .feed-acts { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding-left: 30px; min-width: 0; max-width: 100%; }
 .feed-acts-toggle {
   padding: 1px var(--ds-space-1);
@@ -67,7 +60,6 @@
   text-align: left;
   cursor: default;
 }
-/* A disclosure chevron: points right when closed, turns to point down when open. */
 .feed-acts-toggle::after {
   content: "›";
   display: inline-block;
@@ -86,7 +78,6 @@
   list-style: none;
   min-width: 0; max-width: 100%;
 }
-/* A group: its verb as a small heading, the fact texts listed bare under it. */
 .feed-acts-group { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .feed-acts-head { color: var(--ds-text-3); font: 500 var(--ds-text-caption)/1.35 var(--ds-font); }
 .feed-acts-items { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; min-width: 0; }
@@ -96,7 +87,6 @@
   font: 400 var(--ds-text-caption)/1.35 var(--ds-font);
   overflow-wrap: anywhere;
 }
-/* A service's records (action-line.ts): indented under the "Used <place>" heading, plain text, never another heading. */
 .feed-acts-services { padding-left: var(--ds-space-2); }
 .feed-act-service { color: var(--ds-text); font-weight: 400; }
 .feed-act-fact, .feed-act-link, .feed-act-undo {
@@ -112,6 +102,5 @@
 .feed-act-undo { color: var(--ds-accent); font-weight: 500; }
 .feed-act-link { margin-left: calc(-1 * var(--ds-space-1)); color: var(--ds-text); text-decoration: underline; text-underline-offset: 2px; }
 .feed-act-fact:hover, .feed-act-link:hover, .feed-act-undo:hover { background: var(--ds-sel); }
-/* A spoken user message: a quiet mic glyph before its time, a step stronger than the time so it shows in both themes. */
 .feed-spoken { display: inline-flex; vertical-align: -1px; margin-right: 3px; color: var(--ds-text-2); }
 .feed-act-error { color: var(--ds-text-2); }

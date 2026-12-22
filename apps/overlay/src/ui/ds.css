@@ -1,12 +1,5 @@
-/* ─────────────────────────────────────────────────────────────────────────
-   Redesign v1 base components (board DS-01/02, G-01..12). Build them with
-   ds.ts so markup and classes stay in step. Values come only from --ds-*
-   tokens in tokens.css; no hex colours here (only the white switch knob
-   and neutral black-alpha shadows, the same in both themes).
-   ───────────────────────────────────────────────────────────────────────── */
 @import "./tokens.css";
 
-/* Root of a redesigned window or surface */
 .ds {
   color-scheme: light dark;
   font-family: var(--ds-font);
@@ -18,10 +11,8 @@
 :root[data-theme="light"] .ds { color-scheme: light; }
 :root[data-theme="dark"] .ds { color-scheme: dark; }
 
-/* Opaque window background (settings, memory). Floating surfaces use .ds-glass. */
 .ds-window { background: var(--ds-win); }
 
-/* Glass: only for the floating layer (palette, voice pill, widget cards). */
 .ds-glass {
   background: var(--ds-glass);
   border-radius: var(--ds-radius-window);
@@ -33,7 +24,6 @@
 
 .ds-title { margin: 0; font: 700 var(--ds-text-title)/1.2 var(--ds-font-display); color: var(--ds-text); }
 
-/* ── Grouped list: the ONE container level (no card inside a card) ─────── */
 .ds-group { display: flex; flex-direction: column; margin: 0; }
 .ds-group-head {
   display: flex; justify-content: space-between; align-items: flex-end;
@@ -46,12 +36,10 @@
   box-shadow: 0 0 0 0.5px var(--ds-line);
 }
 .ds-group-foot { margin: 6px 2px 0; font: 400 var(--ds-text-caption)/1.4 var(--ds-font); color: var(--ds-text-2); }
-/* Hairline between rows, inset from the leading edge like System Settings */
 .ds-group-body > .ds-row + .ds-row::before {
   content: ""; position: absolute; top: 0; left: 12px; right: 0;
   height: 0.5px; background: var(--ds-line);
 }
-/* Nested groups are a design bug: flatten them visually rather than stack cards */
 .ds-group-body .ds-group-body { background: transparent; box-shadow: none; border-radius: 0; }
 
 .ds-row {
@@ -64,7 +52,6 @@
 .ds-row-sub { font: 400 var(--ds-text-caption)/1.35 var(--ds-font); color: var(--ds-text-2); }
 .ds-row-ctl { flex: none; display: flex; align-items: center; gap: var(--ds-space-2); }
 
-/* ── Switch: native checkbox with role="switch" ───────────────────────── */
 .ds-switch {
   appearance: none; -webkit-appearance: none; margin: 0; flex: none;
   position: relative; width: 32px; height: 19px; border-radius: 10px;
@@ -74,7 +61,7 @@
 .ds-switch::after {
   content: ""; position: absolute; top: 2px; left: 2px;
   width: 15px; height: 15px; border-radius: 8px;
-  background: #ffffff; /* the knob is white in both themes, as on macOS */
+  background: #ffffff;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
   transition: transform var(--ds-fast) var(--ds-ease);
 }
@@ -82,13 +69,11 @@
 .ds-switch:checked::after { transform: translateX(13px); }
 .ds-switch:disabled { opacity: 0.45; }
 
-/* ── Popup button: a styled native <select> ───────────────────────────── */
 .ds-popup {
   appearance: none; -webkit-appearance: none; margin: 0;
   height: var(--ds-ctl-h); box-sizing: border-box; padding: 0 24px 0 10px;
   border: 0; border-radius: var(--ds-radius-ctl);
   background-color: var(--ds-ctl);
-  /* Chevron drawn from the text colour so it themes itself */
   background-image:
     linear-gradient(45deg, transparent 50%, var(--ds-text-2) 50%, var(--ds-text-2) calc(50% + 1.5px), transparent calc(50% + 1.5px)),
     linear-gradient(-45deg, transparent 50%, var(--ds-text-2) 50%, var(--ds-text-2) calc(50% + 1.5px), transparent calc(50% + 1.5px));
@@ -100,7 +85,6 @@
 }
 .ds-popup:disabled { opacity: 0.45; }
 
-/* ── Text field ───────────────────────────────────────────────────────── */
 .ds-field {
   height: var(--ds-ctl-h); box-sizing: border-box; padding: 0 8px; margin: 0;
   border: 0; border-radius: var(--ds-radius-ctl);
@@ -109,7 +93,6 @@
 }
 .ds-field::placeholder { color: var(--ds-text-3); }
 
-/* ── Buttons: normal, primary (accent), plain (accent text) ───────────── */
 .ds-btn {
   display: inline-flex; align-items: center; gap: 5px; flex: none; white-space: nowrap;
   height: var(--ds-ctl-h); padding: 0 10px; margin: 0; border: 0;
@@ -124,7 +107,6 @@
 .ds-btn:active:not(:disabled) { filter: brightness(0.94); }
 .ds-btn:disabled { opacity: 0.45; }
 
-/* ── Keycap ───────────────────────────────────────────────────────────── */
 .ds-keys { display: inline-flex; gap: 3px; }
 .ds-key {
   min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box;
@@ -136,7 +118,6 @@
 }
 .ds-keys-small .ds-key { min-width: 18px; height: 18px; }
 
-/* ── Status dot ───────────────────────────────────────────────────────── */
 .ds-status {
   display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
   font: 400 var(--ds-text-small)/1 var(--ds-font); color: var(--ds-text-2);
@@ -146,7 +127,6 @@
 .ds-status[data-kind="warn"]::before { background: var(--ds-warn); }
 .ds-status[data-kind="bad"]::before { background: var(--ds-bad); }
 
-/* ── Sidebar (dimmed, vertical; SET-07) ───────────────────────────────── */
 .ds-sidebar {
   width: var(--ds-sidebar-w); flex: none; box-sizing: border-box;
   padding: 12px 10px; background: var(--ds-side);
@@ -164,10 +144,8 @@
 .ds-side-item[aria-current="page"] .ds-icon { color: var(--ds-accent); }
 .ds-side-foot { margin-top: auto; padding: 6px 8px; }
 
-/* Monochrome line icons (stroke = currentColor) */
 .ds-icon { flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Focus ring: accent, visible in both themes, keyboard only */
 .ds :focus { outline: none; }
 .ds :focus-visible {
   outline: 2px solid var(--ds-accent);

@@ -19,7 +19,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import { ALLOWED_ORIGIN, Installation, localModelSettings, REPO_ROOT, waitFor, type Daemon } from "./harness.js";
-import { ScriptedModel, type SeenTool } from "./scripted-model.js";
+import { lastUserText, ScriptedModel, type SeenTool } from "./scripted-model.js";
 
 /** A real stdio MCP server (the daemon's own test fixture) run by `bun`: a connector with a process. */
 const STDIO_SERVER = join(REPO_ROOT, "apps/daemon/domains/connectors/fixtures/stdio-fixture-server.ts");
@@ -49,14 +49,17 @@ interface Observed {
 }
 
 async function toolsOffered(d: Daemon, scripted: ScriptedModel): Promise<SeenTool[]> {
+  const said = "hello";
   const from = scripted.chats().length;
   const main = await d.openMain();
   try {
-    await main.turn("hello");
+    await main.turn(said);
   } finally {
     await main.close();
   }
-  return scripted.chats()[from]!.tools;
+  const turn = scripted.chats().slice(from).find((r) => lastUserText(r) === said);
+  if (!turn) throw new Error("the model never received the typed turn");
+  return turn.tools;
 }
 
 async function observe(d: Daemon, scripted: ScriptedModel, settle: boolean): Promise<Observed> {

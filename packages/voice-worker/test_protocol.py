@@ -505,7 +505,7 @@ class MacSayTest(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def speak(self, text: str, fails: bool = False) -> list[str]:
+    def speak(self, text: str, fails: bool = False, drain: Any = list) -> list[str]:
         seen: list[list[str]] = []
 
         def fake_say(argv: list[str], **_: Any) -> None:
@@ -522,7 +522,7 @@ class MacSayTest(unittest.TestCase):
                 raise subprocess.CalledProcessError(1, "say")
 
         with mock.patch.object(self.vw.subprocess, "run", fake_say):
-            list(self.vw.MacSay().stream(text, "en"))
+            drain(self.vw.MacSay().stream(text, "en"))
         self.assertEqual(len(seen), 1)
         return seen[0]
 
@@ -537,6 +537,17 @@ class MacSayTest(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.speak("Hello.", fails=True)
         self.assertEqual(list(self.scratch.iterdir()), [])
+
+    def test_the_spoken_audio_file_is_gone_before_the_first_chunk_is_handed_out(self) -> None:
+        left: list[list[Path]] = []
+
+        def first_chunk(stream: Any) -> None:
+            next(stream)
+            left.append(list(self.scratch.iterdir()))
+            stream.close()
+
+        self.speak("Hello.", drain=first_chunk)
+        self.assertEqual(left, [[]])
 
 
 class ErrorTextTest(unittest.TestCase):

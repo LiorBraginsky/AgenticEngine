@@ -2,10 +2,12 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { closeBrowser, Engine } from "./harness.js";
+import { z } from "zod";
+import { closeBrowser, Engine, getBrowser } from "./harness.js";
 
 const T = 60_000;
 const PLANTED_KEY = "sk-test-planted-not-a-real-key";
+const SettingsReplySchema = z.object({ status: z.object({ keys: z.array(z.object({ name: z.string(), state: z.string() })) }) });
 
 const undo: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -37,6 +39,7 @@ async function start(opts: Parameters<typeof Engine.start>[0]): Promise<Engine> 
 test("stopping an engine that was given a HOME removes its own scratch folder and leaves that HOME", async () => {
   const home = tempDir("e2e-given-home-");
   writeFileSync(join(home, "keep.txt"), "mine");
+  await getBrowser();
   setEnv("HOME", home);
   const e = await start({ realHome: true, env: { UV_OFFLINE: "1", HF_HUB_OFFLINE: "1" } });
   expect(e.home).toBe(home);
@@ -63,6 +66,6 @@ test("a .env in the folder the daemon starts in does not give it a key", async (
   expect(existsSync(started)).toBe(true);
   const res = await fetch(`http://127.0.0.1:${e.port}/settings`, { headers: { authorization: `Bearer ${e.token}`, origin: "http://localhost:1420" } });
   expect(res.status).toBe(200);
-  const view = (await res.json()) as { status: { keys: { name: string; state: string }[] } };
+  const view = SettingsReplySchema.parse(await res.json());
   expect(view.status.keys.find((k) => k.name === "OPENAI_API_KEY")?.state).toBe("missing");
 }, T);

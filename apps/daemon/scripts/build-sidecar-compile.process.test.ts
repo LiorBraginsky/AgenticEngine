@@ -24,7 +24,7 @@ test("the daemon is compiled so that it never loads a .env or a bunfig from the 
     chmodSync(join(bin, name), 0o755);
   }
 
-  const proc = Bun.spawn([process.execPath, join(scripts, "build-sidecar.ts")], { env: { ...process.env, PATH: `${bin}:/usr/bin:/bin` }, stdout: "ignore", stderr: "ignore" });
+  const proc = Bun.spawn([process.execPath, join(scripts, "build-sidecar.ts")], { env: { ...process.env, PATH: `${bin}:/usr/bin:/bin` }, stdout: "ignore", stderr: "ignore", timeout: 20_000, killSignal: "SIGKILL" });
   expect(await proc.exited).toBe(7);
   const args = readFileSync(compiled, "utf8").trim().split("\n");
   expect(args.slice(0, 2)).toEqual(["build", "--compile"]);

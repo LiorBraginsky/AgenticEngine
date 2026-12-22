@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 const SCRIPT = resolve(import.meta.dir, "../../../scripts/mac-signing-setup.sh");
 const OURS = "AgenticEngine Local Signing";
 const NEIGHBOUR = "AgenticEngine Local Signing Backup";
+const OLDER = "Old AgenticEngine Local Signing";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -27,7 +28,7 @@ function certificate(dir: string, name: string): { pem: string; sha1: string } {
   return { pem: readFileSync(file, "utf8"), sha1 };
 }
 
-function removeWith(names: readonly string[]) {
+function removeWith(names: readonly string[], { identityStays = false } = {}) {
   if (/\/security\b/.test(readFileSync(SCRIPT, "utf8"))) throw new Error("the script names security by path, so the fake one on PATH would not be used: not running it");
   const root = mkdtempSync(join(tmpdir(), "mac-signing-"));
   dirs.push(root);
@@ -39,7 +40,7 @@ function removeWith(names: readonly string[]) {
   writeFileSync(listed, certs.map(({ pem }) => pem).join(""));
   const programs = {
     uname: "echo Darwin",
-    security: `echo "$@" >> "${log}"\nif [ "$1" = find-certificate ]; then cat "${listed}"; fi`,
+    security: `echo "$@" >> "${log}"\nif [ "$1" = find-certificate ]; then cat "${listed}"; fi\n${identityStays ? '[ "$1" != delete-identity ]' : "exit 0"}`,
   };
   for (const [name, script] of Object.entries(programs)) {
     writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`);
@@ -54,19 +55,26 @@ function removeWith(names: readonly string[]) {
   return { root, code: proc.exitCode, stdout: proc.stdout.toString(), sha1s: certs.map(({ sha1 }) => sha1), changes: calls.filter((call) => !call.startsWith("find-")) };
 }
 
-test("--remove deletes our certificate and leaves one whose name only contains ours", () => {
-  const { root, code, sha1s, changes } = removeWith([NEIGHBOUR, OURS]);
-  const [neighbour, ours] = sha1s;
+test("--remove deletes our certificate and leaves those whose name only starts or ends with ours", () => {
+  const { root, code, sha1s, changes } = removeWith([NEIGHBOUR, OLDER, OURS]);
+  const ours = sha1s[2];
   expect(code).toBe(0);
   expect(changes).toEqual([
     expect.stringMatching(new RegExp(`^remove-trusted-cert .*/${ours}\\.pem$`)),
     `delete-identity -Z ${ours} ${root}/Library/Keychains/login.keychain-db`,
   ]);
-  expect(changes.join("\n")).not.toContain(neighbour!);
 }, 30_000);
 
-test("--remove changes nothing when only another certificate matches the search", () => {
-  const { code, stdout, changes } = removeWith([NEIGHBOUR]);
+test("when our identity cannot be deleted, --remove deletes only our certificate, by its SHA-1", () => {
+  const { root, code, sha1s, changes } = removeWith([NEIGHBOUR, OLDER, OURS], { identityStays: true });
+  const ours = sha1s[2];
+  const keychain = `${root}/Library/Keychains/login.keychain-db`;
+  expect(code).toBe(0);
+  expect(changes.slice(1)).toEqual([`delete-identity -Z ${ours} ${keychain}`, `delete-certificate -Z ${ours} ${keychain}`]);
+}, 30_000);
+
+test("--remove changes nothing when only other certificates match the search", () => {
+  const { code, stdout, changes } = removeWith([NEIGHBOUR, OLDER]);
   expect(code).toBe(0);
   expect(stdout).toContain("Nothing to remove.");
   expect(changes).toEqual([]);

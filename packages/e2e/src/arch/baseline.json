@@ -171,7 +171,6 @@
       "packages/e2e/src/harness.ts",
       "packages/e2e/src/live/run.ts",
       "packages/e2e/src/live/worker.ts",
-      "packages/e2e/src/safety-net/harness.ts",
       "packages/e2e/src/safety-net/keychain-seed.ts",
       "packages/e2e/src/safety-net/stdio-env-server.ts",
       "scripts/smoke/daemon-smoke.ts",

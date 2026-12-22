@@ -2,6 +2,7 @@ import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { resolveSecret, type ResolveOpts } from "../../secrets/index.js";
 import type { ModelClient, ModelErrorKind } from "../types.js";
 import { APICallError } from "ai";
+import { z } from "zod";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, unwrapRetry } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
@@ -18,12 +19,14 @@ export interface GoogleClientOptions {
   timeoutMs?: number;
 }
 
+const ErrorBody = z.object({ error: z.object({ details: z.array(z.object({ reason: z.unknown() })) }) });
+
 function isInvalidKey(err: unknown): boolean {
   const e = unwrapRetry(err);
   if (!APICallError.isInstance(e) || e.statusCode !== 400 || !e.responseBody) return false;
   try {
-    const body = JSON.parse(e.responseBody) as { error?: { details?: Array<{ reason?: unknown }> } };
-    return (body.error?.details ?? []).some((d) => d.reason === "API_KEY_INVALID");
+    const body = ErrorBody.safeParse(JSON.parse(e.responseBody));
+    return body.success && body.data.error.details.some((d) => d.reason === "API_KEY_INVALID");
   } catch {
     return false;
   }

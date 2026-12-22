@@ -1,4 +1,4 @@
-import { listFiles, pathExists, startProcess, type ChildProcess } from "@agentic/kernel";
+import { background, listFiles, pathExists, startProcess, type ChildProcess } from "@agentic/kernel";
 
 export const MODEL_SERVER_PORT = 47781;
 export const MODEL_SERVER_URL = `http://127.0.0.1:${MODEL_SERVER_PORT}/v1`;
@@ -41,10 +41,11 @@ export class ModelServer {
       const child = start(modelServerArgv(program, this.opts.modelsDir), { PATH: "/usr/bin:/bin", HOME: this.opts.modelsDir });
       this.child = child;
       this.opts.log?.(`[model-server] started (${this.models().length} model(s))`);
-      void child.exited.then((code) => {
+      const exit = child.exited.then((code) => {
         if (this.child === child) this.child = null;
         this.opts.log?.(`[model-server] exited (${code})`);
       });
+      background(exit, "model-server");
     } catch {
       this.opts.log?.("[model-server] could not start");
     }

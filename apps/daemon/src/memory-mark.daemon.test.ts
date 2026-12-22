@@ -1,17 +1,17 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { fakeAnthropicFetch } from "../../../../test-setup/model-fakes/fake-anthropic-fetch.js";
+import { fakeAnthropicFetch } from "../../../test-setup/model-fakes/fake-anthropic-fetch.js";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { MemoryStore } from "./store.js";
-import type { AgentProvider } from "../providers/provider.js";
+import { MemoryStore } from "../domains/memory/index.js";
+import type { AgentProvider } from "../domains/providers/index.js";
 import { TokenStore } from "@agentic/kernel";
 
 const ORIGIN = "tauri://localhost";
 
 let dataDir: string;
-let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
+let server: ReturnType<typeof import("./index.js").startDaemon>;
 let PORT: number;
 let token: string;
 
@@ -63,13 +63,13 @@ beforeAll(async () => {
   );
   seedStore.close();
 
-  const { createBrainProvider } = await import("../providers/brain-provider.js");
+  const { createBrainProvider } = await import("../domains/providers/index.js");
   const fakeProvider: AgentProvider = createBrainProvider({
     apiKey: "sk-ant-fake",
     fetch: fakeAnthropicFetch(makeFakeClient(() => modelReply)), maxRetries: 0,
   });
 
-  const { startDaemon } = await import("../../src/index.js");
+  const { startDaemon } = await import("./index.js");
   server = startDaemon(0, fakeProvider);
   PORT = server.port!;
   token = new TokenStore(dataDir).token();

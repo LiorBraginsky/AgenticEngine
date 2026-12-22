@@ -1,9 +1,9 @@
 import { test, expect, describe } from "bun:test";
 import { fakeAnthropicFetch } from "../../../../test-setup/model-fakes/fake-anthropic-fetch.js";
-import type { ProviderInput } from "../providers/provider.js";
+import type { ProviderInput } from "./provider.js";
 
 const { createBrainProvider } = await import(
-  "../providers/brain-provider.js"
+  "./brain-provider.js"
 );
 
 const SESSION_START: Extract<ProviderInput, { type: "session_start" }> = {

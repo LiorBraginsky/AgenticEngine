@@ -1217,3 +1217,24 @@ test("a fact and its search row are written together: when the search row cannot
   }
   store.close();
 });
+
+test("a fact and its topics are written together: when a topic cannot be written, nothing of the fact changes", () => {
+  const { store } = freshStore();
+  const db = store.rawDb();
+  db.run("CREATE TRIGGER block_topic BEFORE INSERT ON fact_topics WHEN new.topic = 'blocked' BEGIN SELECT RAISE(ABORT, 'topic blocked'); END");
+  const insert = (fact: string, topics: string[]) =>
+    store.insertFact({ fact, canonical: fact, provenance: "thread:t1", scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics }, "v");
+  const id = insert("likes tea", ["about-user"]);
+  const snapshot = () => ["distilled_facts", "fact_fts", "fact_topics", "replaced_facts"].map((table) => db.query(`SELECT * FROM ${table}`).all());
+  const before = snapshot();
+
+  const writes: Record<string, () => unknown> = {
+    insert: () => insert("likes coffee", ["drinks", "blocked"]),
+    update: () => store.updateFactById(id, { fact: "likes coffee", canonical: "likes coffee", confidence: 1, topics: ["drinks", "blocked"] }, { actor: "machine" }, "v"),
+  };
+  for (const [name, write] of Object.entries(writes)) {
+    expect(write, name).toThrow("topic blocked");
+    expect(snapshot(), name).toEqual(before);
+  }
+  store.close();
+});

@@ -250,6 +250,18 @@ test("tool names like constructor / toString / __proto__ get normal policies in 
   expect(policies(after.connectors[0]!)).toEqual([["constructor", "auto"], ["toString", "off"], ["__proto__", "ask"]]);
 });
 
+test("apps/call: a call that fails in the daemon is 502 with no reason in the body; the reason stays on the daemon side", async () => {
+  const d = await boot();
+  const command = join(tmpdir(), "private-folder", "missing-server");
+  const added = await d.store.add({ name: "Broken", transport: { type: "stdio", command } });
+  if (!added.ok) throw new Error("add failed");
+  const own = await d.manager.callChecked("broken", "get_weather", {}, { allowAsk: false, deadlineMs: 5_000 });
+  expect(own.ok ? "" : own.message).toContain("missing-server");
+  const res = await d.api("/connectors/apps/call", { method: "POST", json: { connector_id: "broken", tool_name: "get_weather", arguments: {} } });
+  expect(res.status).toBe(502);
+  expect(await res.json()).toEqual({ error: "call_failed" });
+});
+
 test("import from Claude Desktop: preview, confirm (disabled), skip existing; missing file is 404", async () => {
   const cfgDir = mkdtempSync(join(tmpdir(), "claude-cfg-"));
   cleanups.push(() => rmSync(cfgDir, { recursive: true, force: true }));

@@ -526,7 +526,7 @@ export class TurnTaker {
           this.emitPartial(joinText(this.carryText, this.captionDone, close ? "" : text));
         },
         () => {
-          this.interimBusy = false; // a caption is best effort: the final STT reports real failures
+          this.interimBusy = false;
         },
       ),
     );

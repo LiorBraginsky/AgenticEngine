@@ -1,15 +1,3 @@
-/**
- * "engine_approve": the MCP server headless Claude Code calls for permission prompts
- * (`--permission-prompt-tool mcp__engine_approve__approve`, spec claude-code-voice-approvals).
- *
- * Claude Code starts it from the `--mcp-config` file the daemon wrote. Each `approve` call is
- * passed to the daemon over a Unix socket in the 0700 data dir (path + per-run secret in this
- * process's env), the daemon asks the user by voice, and the answer goes back to Claude Code as
- * one text block `{"behavior":"allow"}` or `{"behavior":"deny","message":...}` (docs: errors,
- * "Permission prompt tool returned an invalid result"). Anything that goes wrong is a deny.
- *
- * Hand-rolled JSON-RPC like channel.ts; no tool or input text is logged.
- */
 import { z } from "zod";
 import { connectUnix, serveStdioLines, writeStdout } from "@agentic/kernel";
 

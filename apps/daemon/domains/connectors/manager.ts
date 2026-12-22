@@ -713,7 +713,6 @@ export class ConnectorManager implements ConnectorToolPort {
       );
       if (result !== "AUTHORIZED") return false;
       if (!stillOurs()) {
-        // Removed during the exchange: do not leave its tokens behind in the Keychain.
         await this.store.secretStore.delete(oauthAccount(flow.connectorId));
         return false;
       }

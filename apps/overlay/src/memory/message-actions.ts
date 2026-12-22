@@ -22,7 +22,6 @@ export interface MessageActionsOpts {
   onConfirm(kind: ForgetKind): void;
 }
 
-/** The local calendar day of `at`: local midnight to the next local midnight (23 or 25 h on a DST change). */
 export function localDayBounds(at: number): { from: number; to: number } {
   const d = new Date(at);
   return {

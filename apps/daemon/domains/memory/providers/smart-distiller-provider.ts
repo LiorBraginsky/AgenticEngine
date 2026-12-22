@@ -282,9 +282,6 @@ export class SmartDistillerProvider implements MemoryProvider {
       .map((m) => `[${m.role}|${m.id}] ${m.content}`)
       .join("\n");
 
-    // Phase 4b: hybrid candidate-fetch over the FULL corpus (outside any tx). Below ALL_FACTS_CAP
-    // this is all-facts (unchanged); above it, the hybrid ranker (BM25 ∪ embedding-cosine, RRF)
-    // REPLACES BM25-only — closing the cross-language candidate miss (hybrid-retrieval 2d, spec §3.5).
     const candidates = await store.fetchCandidatesRanked(tailText);
     const candidateIds = candidates.map((c) => c.id);
 

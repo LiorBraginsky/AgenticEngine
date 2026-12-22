@@ -1,13 +1,3 @@
-/**
- * One voice session per `/voice` socket (spec voice-in-app-v1).
- *
- * Text frames are voice-wire JSON (invalid ones ignored); binary frames are mic PCM16 at 16 kHz.
- * The session wires the socket to a TurnTaker (ears) and to the worker's tts (mouth). It never
- * calls the brain: the overlay sends `user_turn.text` as an ordinary session_start on the main
- * socket and sends the reply back here as `speak`.
- *
- * Privacy: no audio, transcript or reply text is logged.
- */
 import {
   parseClientMessage,
   SPEECH_SAMPLE_RATE,

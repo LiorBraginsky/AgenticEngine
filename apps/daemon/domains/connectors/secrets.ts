@@ -57,7 +57,7 @@ export function createKeychainConnectorSecrets(opts: KeychainConnectorSecretsOpt
       const w = await set(service, account, encoded);
       cache.delete(account);
       if (!w.ok) return false;
-      const back = get(service, account); // confirm by read-back (security -i may exit 0 on failure)
+      const back = get(service, account);
       if (!back.ok || back.value !== encoded) return false;
       cache.set(account, value);
       return true;

@@ -7,33 +7,9 @@ import { memDebug, previewStr } from "../debug-log.js";
 
 const RETRIEVE_SLICE_N = 20;
 
-/**
- * DumbTailProvider — v2-03 incremental distiller for tests and development only (MEMORY_PROVIDER=dumb-tail); never picked automatically.
- *
- * id = "dumb-tail". Emits one `op:"new"` FactOp per surviving NEW-TAIL message
- * (verbatim content, canonical = normalizeFactText(content), topics = []).
- * No semantic selection, no LLM call, no candidate fetch.
- *
- * Incremental new-tail op:'new' delta, stored verbatim; selected by name only.
- * Idempotence guaranteed by the registration marker-skip (D-V3b) + the corrected
- * -1-sentinel watermark (3.0a fix: turn_index > -1 includes turn_index=0 on first distill).
- * `retrieve` unchanged.
- */
 export class DumbTailProvider implements MemoryProvider {
   readonly id = "dumb-tail";
 
-  /**
-   * Returns an incremental DistillDelta over the NEW TAIL only (since the last
-   * distilled_through_turn watermark). Each surviving message emits one
-   * `op:"new"` FactOp (verbatim content, normalized canonical, empty topics).
-   *
-   * Filters (same as before):
-   *   - tombstone (content === REDACTION_MARKER)
-   *   - quarantine (isMessageQuarantined)
-   *   - fact-tombstone (isFactTombstoned — MF-05 T1.2)
-   *
-   * Returns {ops, candidateIds:[], distilledThroughMarker, distilledThroughTurn}.
-   */
   async distill(store: MemoryStore, threadId: string): Promise<DistillDelta> {
     const state = store.readThreadDistillState(threadId);
     const sinceTurn = state.distilled_through_turn;

@@ -44,7 +44,6 @@ export class TurnTrace implements TraceSink {
     try {
       if ((statSync(this.file, { throwIfNoEntry: false })?.size ?? 0) > this.maxBytes) renameSync(this.file, `${this.file}.1`);
     } catch {
-      // append() reports a file problem once
     }
   }
 
@@ -55,7 +54,6 @@ export class TurnTrace implements TraceSink {
       mkdirSync(join(this.file, ".."), { recursive: true, mode: 0o700 });
       appendFileSync(this.file, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
     } catch (err) {
-      // The trace must never break a turn: report once and keep the stdout line.
       this.fileFailed = true;
       console.error("[turn] cannot write turns.log:", err instanceof Error ? err.message : String(err));
     }

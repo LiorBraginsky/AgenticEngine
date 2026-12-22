@@ -144,8 +144,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     announcer.textContent = announceFlip ? text : `${text}\u200b`;
   };
   body.append(list, chat, announcer);
-  // Back or Esc at Memory's home: the commands again (leaveMemory moves the focus), and the chat
-  // re-read (a message forgotten in History is gone here too).
   const memory = deps.memory?.(() => { setView("root"); void feedView.refresh({ reread: true }); });
   let memoryOnScreen = false;
   function leaveMemory(): void {

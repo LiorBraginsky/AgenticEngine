@@ -33,8 +33,6 @@ usable() {
   grep -qF "\"$NAME\"" <<<"$ids"
 }
 
-# `security -c` matches a substring, so keep only certificates whose subject CN is exactly ours.
-# Writes them as <sha1>.pem into the directory $1 and prints their SHA-1s.
 our_certs() {
   local dir="$1" all f cn sha
   all="$(security find-certificate -a -c "$NAME" -p "$KEYCHAIN" 2>/dev/null || true)"

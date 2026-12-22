@@ -33,8 +33,6 @@ rmSync(out.dir, { recursive: true, force: true });
 mkdirSync(out.ortDir, { recursive: true });
 
 console.log(`[build-sidecar] compiling the daemon for ${triple} (${target})`);
-// No .env / bunfig.toml autoload: the packaged daemon reads keys from the Keychain only and must
-// not pick up a .env or a bunfig `preload` from whatever directory it starts in.
 run([
   "bun", "build", "--compile", `--target=${target}`,
   "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig",

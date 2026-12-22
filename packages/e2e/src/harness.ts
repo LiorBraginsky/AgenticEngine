@@ -97,11 +97,6 @@ export interface EngineOptions {
   savedAnthropicKey?: boolean;
   llmProvider?: string | null;
   settings?: Record<string, unknown>;
-  /**
-   * Live suite only: run the daemon with the developer's real HOME (Keychain keys, Hugging Face
-   * and uv caches are read from there) and the parent's environment. The data dir stays a
-   * throwaway one, and stop() never removes HOME. Default false: a throwaway HOME.
-   */
   realHome?: boolean;
   env?: Record<string, string>;
   onFrame?: FrameTap;
@@ -160,7 +155,6 @@ export class Engine {
       env.AGENTIC_ENV = "dev";
       env.ANTHROPIC_API_KEY = FAKE_ANTHROPIC_KEY;
     }
-    // --no-env-file: a dev daemon reads keys from the env, so a .env in the repo root must not reach it.
     const proc = Bun.spawn(["bun", "--no-env-file", "run", DAEMON_ENTRY], { cwd: REPO_ROOT, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
     const log = { text: "" };
     void drain(proc.stdout, (s) => { log.text += s; });
@@ -278,7 +272,6 @@ export class Engine {
     this.stopping = true;
     await this.context.close().catch(() => {});
     await killAndWait(this.proc);
-    // Only the scratch dir: with realHome, `home` is the developer's own HOME.
     rmSync(this.scratch, { recursive: true, force: true });
   }
 }

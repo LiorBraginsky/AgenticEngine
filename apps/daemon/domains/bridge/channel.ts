@@ -1,24 +1,4 @@
 #!/usr/bin/env bun
-/**
- * engine-voice: the Claude Code channel that makes Engine a voice front to a Claude Code session
- * (spec claude-code-voice-bridge, phase 1).
- *
- * Claude Code spawns this file over stdio as an MCP server and, because it declares the
- * research-preview `claude/channel` capability, accepts pushed `notifications/claude/channel`
- * events from it (https://code.claude.com/docs/en/channels-reference). Custom channels need
- *   claude --dangerously-load-development-channels server:engine-voice
- * while the feature is in preview.
- *
- *   Engine daemon ──utterance──▶ this process ──notifications/claude/channel──▶ Claude
- *   Engine daemon ◀─speak─────── this process ◀─tools/call speak────────────── Claude
- *
- * This process is a WebSocket CLIENT of the daemon's `/bridge` (token as subprotocol, no Origin);
- * it opens no port of its own. It reconnects when the daemon restarts. No permission relay in
- * phase 1: Claude Code's own permission mode (auto mode by default) and terminal decide.
- *
- * Hand-rolled newline-delimited JSON-RPC (same approach as connectors/examples): no SDK dependency.
- * Privacy: nothing the user said or Claude spoke is logged; stderr gets lifecycle lines only.
- */
 import { join } from "node:path";
 import { z } from "zod";
 import { readText, resolveDataDir, serveStdioLines, writeStdout } from "@agentic/kernel";

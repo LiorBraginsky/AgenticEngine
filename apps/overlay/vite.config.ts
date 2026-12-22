@@ -2,7 +2,6 @@ import { defineConfig, type Plugin } from "vite";
 import { basename, resolve } from "node:path";
 import { pageCsp } from "./src/csp";
 
-/** Puts each page's Content-Security-Policy first in its <head> (src/csp.ts). */
 function contentSecurityPolicy(): Plugin {
   let dev = false;
   return {

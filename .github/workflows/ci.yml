@@ -1,8 +1,3 @@
-# CI gate for every PR and every push to main.
-# Guardrail rules (see CLAUDE.md "Quality & security guardrails"):
-#   - third-party actions are pinned to a full commit SHA (tag in the comment);
-#   - default token is read-only; a job asks for more only if it needs it;
-#   - nothing here reads repository secrets.
 name: CI
 
 on:
@@ -86,16 +81,6 @@ jobs:
           curl -sSfL -o gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  gitleaks.tgz" | sha256sum -c -
           tar xzf gitleaks.tgz gitleaks
-      # The required check scans what THIS change brings in, commit by commit (a secret added
-      # in one commit and removed in the next is still caught):
-      #   - pull request: every commit of the PR head that is not already in main. The range
-      #     is anchored on main, not on the PR's base, so a PR stacked on another branch is
-      #     scanned together with that branch's commits and the result cannot go green by
-      #     pointing the PR at a different base;
-      #   - push to main / manual run: the full history of the checked-out branch.
-      # It does not walk unrelated branches: before, one stray branch with a key-shaped test
-      # fixture turned this check red on every PR. Those are still scanned by the
-      # "Secret scan (all branches)" job below (on every push to main), not a required check.
       - name: Scan this change (PR commits not in main, or full history of main)
         shell: bash
         env:

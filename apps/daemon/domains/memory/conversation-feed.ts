@@ -1,16 +1,3 @@
-/**
- * The conversation feed: every message of every thread as one sequence, newest first, a page at a
- * time. Read-only. What a message shows is what the per-thread archive view shows
- * (store.readThreadArchive): a tombstoned message is its redaction marker, else the latest human
- * correction, else the latest correction, else its content. Quarantined messages stay visible,
- * as they do there. A message of a forgotten thread is always the marker.
- *
- * An Engine reply that is not forgotten carries what Engine did with memory in its turn
- * (feed-actions.ts); `lookup` is the RAM record of the facts each reply drew on or made.
- *
- * Order: created_at DESC, then rowid DESC (one batch of messages shares a created_at; rowid
- * follows insertion). The cursor names the last row of a page, so paging never skips or repeats.
- */
 import { REDACTION_MARKER } from "./schema.js";
 import type { ConversationReply } from "@agentic/contracts";
 import type { MemoryStore } from "./store.js";

@@ -250,6 +250,20 @@ describe("onboarding: main way (ONB-04)", () => {
     await waitFor("the shell asked to re-apply hotkeys", () => e.callsOf("apply_hotkeys").length > applied || undefined);
     expect(main.isClosed()).toBe(false);
   }, T);
+
+  test("Skip with Talk stored but not picked opens the command window, never the microphone", async () => {
+    const e = await start({ settings: { version: 1, usage: "voice" } });
+    await e.open("main", "index.html");
+    const widget = await e.open("widget", "widget.html");
+    await widget.locator(".ob-next").click();
+    await widget.locator('.ob-mode[data-usage="voice"][aria-checked="true"]').waitFor();
+    await widget.locator(".ob-skip").click();
+    const done = await waitFor("onboarding's end told to main", () => e.calls.find((c) => c.cmd === "plugin:event|emit_to" && c.args.event === "onboarding-done"));
+    expect(done.args.payload).toEqual({ way: "keyboard" });
+    await waitFor("main opening the command window", () => e.callsOf("open_window").some((c) => c.from === "main" && c.args["label"] === "main") || undefined);
+    expect(e.callsOf("set_pill_mode").some((c) => c.args["on"] === true)).toBe(false);
+    expect(e.callsOf("note_event").map((c) => c.args["name"])).not.toContain("mic-opened");
+  }, T);
 });
 
 describe("settings: model", () => {

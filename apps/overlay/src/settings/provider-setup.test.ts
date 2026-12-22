@@ -464,6 +464,21 @@ test("Other: a server online with a key and tools on; the warning shows only whi
   expect(currentChoice(e.current().settings)).toBe("custom");
 });
 
+test("Other: the key leaves its input as soon as the form is submitted", async () => {
+  const e = fakeEngine();
+  mount(e.api);
+  await flush();
+  await click('[data-choice="custom"]');
+  typeInto("custom-url", "https://llm.example.net/v1");
+  typeInto("custom-model", "big-model-7b");
+  const typed = ["other", "server", "key"].join("-");
+  typeInto("custom-key", typed);
+  const input = host.querySelector<HTMLInputElement>('input[name="custom-key"]')!;
+  await click('[data-action="use-custom"]');
+  expect(e.reqs.find((r) => r.path === "/settings/key")?.body).toEqual({ provider: "compat:custom", value: typed });
+  expect(input.value).toBe("");
+});
+
 test("Other: a server outside this Mac without a key is refused before anything is written; the typed fields stay", async () => {
   const e = fakeEngine();
   mount(e.api);
@@ -727,6 +742,20 @@ test("remote server: another model gets tools only with the switch on, after the
   const s = e.current().settings;
   expect(s.models.brain).toBe("openai-compat:other/free-one@router");
   expect(s.endpoints["router"]?.tools).toBe(true);
+});
+
+test("remote server: another model gets no tools while the switch is off", async () => {
+  const e = remoteEngine(remoteList);
+  await keyFor(e);
+  const pick = host.querySelector<HTMLSelectElement>('[name="remote-model"]')!;
+  pick.value = "other/free-one";
+  pick.dispatchEvent(new window.Event("change") as unknown as Event);
+  expect(host.querySelector<HTMLInputElement>('[name="remote-tools"]')!.checked).toBe(false);
+  await click('[data-action="use-remote"]');
+  await flush();
+  const s = e.current().settings;
+  expect(s.models.brain).toBe("openai-compat:other/free-one@router");
+  expect(s.endpoints["router"]?.tools).toBe(false);
 });
 
 test("remote server: when its list can't be had, the first suggestion is used", async () => {

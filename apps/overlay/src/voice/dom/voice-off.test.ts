@@ -245,6 +245,22 @@ test("voice off: the companion's menu cannot turn voice on (mute and stop are gr
   expect(sockets).toEqual([]);
 });
 
+test("the orb was summoned but its conversation has not begun: picking mute starts no voice and lifts no mute", async () => {
+  const m = mount(true);
+  await muteRead();
+  deliver(EV_VOICE_HOTKEY);
+  const menu = m.openMenu();
+  menu.pick("mic");
+  expect(m.voice.active).toBe(false);
+  menu.pick("hide");
+  await new Promise<void>((shellAnswered) => setTimeout(shellAnswered, 0));
+  await until("hidden completely", () => !m.quick.isPill && document.documentElement.dataset["layout"] === undefined);
+  expect(m.voice.active).toBe(false);
+  expect(m.voice.muted).toBe(true);
+  expect(settingsCalls).toEqual([]);
+  expect(sockets).toEqual([]);
+});
+
 test("voice on: the companion's menu offers the mic of the running conversation and hides the orb completely; the tray's mute is not lifted", async () => {
   const m = mount(true);
   await muteRead();

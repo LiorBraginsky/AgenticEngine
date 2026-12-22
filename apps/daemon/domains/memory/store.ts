@@ -260,6 +260,7 @@ export class MemoryStore {
     const now = Date.now();
     const base = this.nextTurnIndex(threadId);
     const ids: string[] = [];
+    const mirrorLines: Record<string, unknown>[] = [];
     const insert = this.db.query(
       "INSERT INTO messages (id, thread_id, turn_index, role, content, created_at, session_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
     );
@@ -273,7 +274,7 @@ export class MemoryStore {
         insert.run(id, threadId, base + i, m.role, m.content, now, sessionId);
         insertFts.run(id, m.content);
         ids.push(id);
-        this.mirror(threadId, { event: "message", id, turn_index: base + i, role: m.role, content: m.content, session_id: sessionId, created_at: now });
+        mirrorLines.push({ event: "message", id, turn_index: base + i, role: m.role, content: m.content, session_id: sessionId, created_at: now });
       });
       this.db.query("UPDATE threads SET last_active_at = ? WHERE thread_id = ?").run(now, threadId);
       // v2-02: bump the per-thread mutation marker atomically with the message insert
@@ -287,6 +288,7 @@ export class MemoryStore {
       ).run(threadId);
     });
     tx();
+    this.mirrorCommitted(threadId, mirrorLines);
     // hybrid-retrieval chunk-03: notify AFTER commit, never from inside the tx above —
     // the drain's debounce lives on the subscriber side (Task 5's EmbeddingDrain.kick()).
     this.notifyWrite();
@@ -1659,6 +1661,14 @@ export class MemoryStore {
       .query("SELECT COALESCE(MAX(turn_index) + 1, 0) AS n FROM messages WHERE thread_id = ?")
       .get(threadId) as { n: number };
     return row.n;
+  }
+
+  private mirrorCommitted(threadId: string, payloads: readonly Record<string, unknown>[]): void {
+    try {
+      for (const payload of payloads) this.mirror(threadId, payload);
+    } catch (err) {
+      console.error(`[memory] mirror write failed for thread ${threadId}: ${(err as { code?: unknown }).code ?? "unknown error"}`);
+    }
   }
 
   private mirror(threadId: string, payload: Record<string, unknown>): void {

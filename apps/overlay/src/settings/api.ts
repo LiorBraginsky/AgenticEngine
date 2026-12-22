@@ -36,6 +36,15 @@ function isView(x: unknown): x is SettingsView {
   return typeof o["settings"] === "object" && typeof o["status"] === "object" && typeof o["catalog"] === "object";
 }
 
+export async function refusalBody(res: Response): Promise<Record<string, unknown>> {
+  try {
+    const body: unknown = await res.json();
+    return typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
 async function toView(res: Response): Promise<LoadResult> {
   try {
     const body: unknown = await res.json();
@@ -70,13 +79,9 @@ export async function saveSettings(deps: SettingsApiDeps, settings: EngineSettin
     return cur.kind === "ok" ? { kind: "conflict", view: cur.view } : { kind: "unreachable" };
   }
   if (res.status === 400) {
-    try {
-      const body = (await res.json()) as { issues?: unknown };
-      const issues = Array.isArray(body.issues) ? body.issues.filter((i): i is string => typeof i === "string") : [];
-      return { kind: "invalid", issues: issues.length ? issues : ["The engine rejected these settings."] };
-    } catch {
-      return { kind: "invalid", issues: ["The engine rejected these settings."] };
-    }
+    const listed = (await refusalBody(res))["issues"];
+    const issues = Array.isArray(listed) ? listed.filter((i): i is string => typeof i === "string") : [];
+    return { kind: "invalid", issues: issues.length ? issues : ["The engine rejected these settings."] };
   }
   if (!res.ok) return { kind: "unreachable" };
   return toView(res);
@@ -106,13 +111,8 @@ export async function storeKey(deps: SettingsApiDeps, provider: string, value: s
   if (res === null) return { kind: "unreachable" };
   if (res.status === 401) return { kind: "unauthorized" };
   if (res.status === 422 || res.status === 400) {
-    try {
-      const body = (await res.json()) as { detail?: unknown; error?: unknown };
-      const detail = typeof body.detail === "string" ? body.detail : typeof body.error === "string" ? body.error : "not stored";
-      return { kind: "not-stored", detail };
-    } catch {
-      return { kind: "not-stored", detail: "not stored" };
-    }
+    const { detail, error } = await refusalBody(res);
+    return { kind: "not-stored", detail: typeof detail === "string" ? detail : typeof error === "string" ? error : "not stored" };
   }
   if (!res.ok) return { kind: "unreachable" };
   return toView(res);
@@ -141,12 +141,8 @@ async function toVoiceModels(res: Response | null): Promise<VoiceModelsResult> {
   if (res === null) return { kind: "unreachable" };
   if (res.status === 401) return { kind: "unauthorized" };
   if (res.status === 400 || res.status === 409) {
-    try {
-      const body = (await res.json()) as { detail?: unknown };
-      return { kind: "refused", detail: typeof body.detail === "string" ? body.detail : "refused" };
-    } catch {
-      return { kind: "refused", detail: "refused" };
-    }
+    const { detail } = await refusalBody(res);
+    return { kind: "refused", detail: typeof detail === "string" ? detail : "refused" };
   }
   if (!res.ok) return { kind: "unreachable" };
   try {
@@ -191,12 +187,8 @@ async function readLibraryReply(res: Response | null): Promise<{ kind: "body"; b
   if (res === null) return { kind: "unreachable" };
   if (res.status === 401) return { kind: "unauthorized" };
   if (res.status === 400 || res.status === 409) {
-    try {
-      const body = (await res.json()) as { detail?: unknown };
-      return { kind: "refused", detail: typeof body.detail === "string" ? body.detail : "refused" };
-    } catch {
-      return { kind: "refused", detail: "refused" };
-    }
+    const { detail } = await refusalBody(res);
+    return { kind: "refused", detail: typeof detail === "string" ? detail : "refused" };
   }
   if (!res.ok) return { kind: "unreachable" };
   try {

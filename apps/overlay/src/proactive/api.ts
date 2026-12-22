@@ -1,6 +1,6 @@
 import type { CardEvent, Outbox, ProactiveStatus } from "@agentic/contracts";
 import { parseReply } from "@agentic/daemon-client";
-import { clientOf, reached, timeoutOf, type SettingsApiDeps } from "../settings/api.js";
+import { clientOf, reached, refusalBody, timeoutOf, type SettingsApiDeps } from "../settings/api.js";
 
 export { CHECK_STATES, OutboxItem, ProactiveAction, ProactiveStatus } from "@agentic/contracts";
 export type { CardEvent, Outbox } from "@agentic/contracts";
@@ -29,12 +29,8 @@ export async function postCardEvent(deps: ProactiveApiDeps, id: string, event: C
   if (res === null) return "failed";
   if (res.ok) return "ok";
   if (res.status !== 409) return "failed";
-  try {
-    const error = ((await res.json()) as { error?: unknown }).error;
-    return error === "busy" || error === "say_off" ? error : "voice_off";
-  } catch {
-    return "voice_off";
-  }
+  const { error } = await refusalBody(res);
+  return error === "busy" || error === "say_off" ? error : "voice_off";
 }
 
 export async function fetchProactiveStatus(deps: ProactiveApiDeps): Promise<ProactiveStatus | null> {

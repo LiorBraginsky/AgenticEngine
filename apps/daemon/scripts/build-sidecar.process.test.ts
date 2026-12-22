@@ -41,14 +41,14 @@ function copiedRepo(editLib: (source: string) => string = (s) => s) {
   program(bin, "tar", `echo "$2" >> "${unpacked}"`);
   writeFileSync(
     join(scripts, "run.ts"),
-    `globalThis.fetch = (() => Promise.resolve(new Response(${JSON.stringify(SERVED)}))) as unknown as typeof fetch;\nawait import("./build-sidecar.ts");\n`,
+    'globalThis.fetch = (() => Promise.resolve(new Response(Bun.env.SERVED_BYTES))) as unknown as typeof fetch;\nawait import("./build-sidecar.ts");\n',
   );
   return {
     uvArchive: join(target, `${uv.dir}-${UV_VERSION}.tar.gz`),
     modelServerArchive: join(target, `${modelServer.dir}-${TRIPLE}.tar.gz`),
     unpacked: () => readFileSync(unpacked, "utf8").split("\n").filter(Boolean),
     build: async () => {
-      const proc = Bun.spawn([process.execPath, join(scripts, "run.ts")], { env: { ...process.env, PATH: `${bin}:/usr/bin:/bin` }, stdout: "ignore", stderr: "pipe" });
+      const proc = Bun.spawn([process.execPath, join(scripts, "run.ts")], { env: { ...process.env, PATH: `${bin}:/usr/bin:/bin`, SERVED_BYTES: SERVED }, stdout: "ignore", stderr: "pipe" });
       const [stderr, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
       return { stderr, code };
     },

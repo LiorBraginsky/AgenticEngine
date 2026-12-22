@@ -736,3 +736,15 @@ test("hybrid-05 FIX4: a rejecting ranker never propagates — search() resolves 
 
   store.close();
 });
+
+test("an archive hit carries no message id, so a found message cannot be targeted", async () => {
+  const { store, gate, scanner } = freshPort();
+  const [mid] = store.appendMessages(store.createThread(), [{ role: "user", content: "my deadline is next Friday" }], "s");
+  const port = new MemoryActionPort(store, gate, scanner, stubRanker([], [mid!]));
+  expect(await port.search(turnCtx(), { query: "deadline", scope: "archive" })).toEqual({
+    ok: true,
+    action: "search",
+    results: [{ kind: "archive", source: "you said in a past conversation", text: "my deadline is next Friday" }],
+  });
+  store.close();
+});

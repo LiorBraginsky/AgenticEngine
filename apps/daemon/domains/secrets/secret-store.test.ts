@@ -97,6 +97,27 @@ describe("resolveSecret: one account per secret name", () => {
   });
 });
 
+describe("resolveSecret: the dev fallback log", () => {
+  test("a key taken from the dev env never reaches the console", () => {
+    const value = ["sk", "openai", "dev", "fallback", "probe"].join("-");
+    const logs: string[] = [];
+    const spies = (["log", "error", "warn", "info", "debug"] as const).map((m) =>
+      spyOn(console, m).mockImplementation((...args: unknown[]) => {
+        logs.push(args.map(String).join(" "));
+      }),
+    );
+    try {
+      process.env["AGENTIC_ENV"] = "dev";
+      process.env["OPENAI_API_KEY"] = value;
+      expect(resolveSecret("OPENAI_API_KEY", { keychainGet: fakeKeychain({}).get })).toEqual({ ok: true, key: value, source: "dotenv" });
+      expect(logs.join("\n")).toContain("OPENAI_API_KEY");
+      expect(logs.join("\n")).not.toContain(value);
+    } finally {
+      for (const s of spies) s.mockRestore();
+    }
+  });
+});
+
 describe("SecretStore", () => {
   test("set writes the named account and clears that name's memo", async () => {
     const kc = fakeKeychain({ OPENAI_API_KEY: "sk-openai-test-old" });

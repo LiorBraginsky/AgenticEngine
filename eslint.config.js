@@ -100,6 +100,44 @@ const silentTestExit = {
   },
 };
 
+const oneDaemonEnv = {
+  meta: {
+    type: "problem",
+    schema: [],
+    messages: { env: "This daemon can see the uv, the keys and the clock of this machine. Pass env: daemonEnv({ home, dataDir, port }, { ...what the test needs }) from test-setup/daemon-env.ts." },
+  },
+  create(context) {
+    const { sourceCode } = context;
+    const valueOf = (node) => {
+      if (node?.type !== "Identifier") return node;
+      for (let scope = sourceCode.getScope(node); scope; scope = scope.upper) {
+        const def = scope.set.get(node.name)?.defs[0];
+        if (def) return def.node.type === "VariableDeclarator" && def.node.init ? def.node.init : node;
+      }
+      return node;
+    };
+    const literals = (node, depth = 0) => {
+      const at = valueOf(node);
+      if (!at || depth > 8) return [];
+      if (at.type === "Literal") return typeof at.value === "string" ? [at.value] : [];
+      return (sourceCode.visitorKeys[at.type] ?? []).flatMap((key) => [at[key]].flat().flatMap((child) => literals(child, depth + 1)));
+    };
+    const property = (node, name) => (node?.type === "ObjectExpression" ? node.properties.find((p) => p.key?.name === name)?.value : undefined);
+    const inDaemon = /(^|\/)apps\/daemon\/(src|domains)\//.test(context.filename);
+    const entry = inDaemon ? /^index\.ts$|(^|\/)src\/index\.ts$/ : /(^|\/)daemon\/src\/index\.ts$/;
+    return {
+      "CallExpression:matches([callee.name=/^(startProcess|runProcess|spawn|spawnSync)$/], [callee.property.name=/^(spawn|spawnSync)$/])"(node) {
+        const first = valueOf(node.arguments[0]);
+        const command = property(first, "cmd") ?? first;
+        const words = literals(command);
+        if (words.includes("build") || !words.some((word) => entry.test(word))) return;
+        const env = valueOf(property(valueOf(node.arguments[1]), "env") ?? property(first, "env"));
+        if (env?.type !== "CallExpression" || env.callee.name !== "daemonEnv") context.report({ node, messageId: "env" });
+      },
+    };
+  },
+};
+
 const PRODUCT = {
   files: ["apps/**/*.ts", "packages/**/*.ts"],
   ignores: ["**/*.test.ts", "**/*.fixture.ts", "**/fixtures/**", "**/testing/**", "**/scripts/**", "packages/e2e/**"],
@@ -145,6 +183,12 @@ export default tseslint.config(
     files: ["**/*.test.ts"],
     plugins: { "engine-tests": { rules: { "no-silent-exit": silentTestExit } } },
     rules: { "engine-tests/no-silent-exit": "error" },
+  },
+  {
+    files: ["**/*.test.ts", "packages/e2e/**/*.ts", "test-setup/**/*.ts"],
+    ignores: ["apps/daemon/domains/secrets/test-isolation.test.ts"],
+    plugins: { "engine-daemon": { rules: { "one-env": oneDaemonEnv } } },
+    rules: { "engine-daemon/one-env": "error" },
   },
   { ...PRODUCT, rules: { "no-restricted-syntax": ["error", ...PRODUCT_SYNTAX] } },
 );

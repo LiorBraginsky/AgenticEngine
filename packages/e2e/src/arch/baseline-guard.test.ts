@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
-import { baselineGrowth, commentPolicyGrowth, platformKindsIn, ruleIdsIn } from "./baseline-guard.js";
+import { baselineGrowth, commentPolicyGrowth, commentPolicyProblems, platformKindsIn, ruleIdsIn } from "./baseline-guard.js";
 import { PLATFORM_KINDS } from "./graph.js";
 import { RULE_NAMES, type Baseline } from "./rules.js";
 
@@ -50,6 +50,26 @@ describe("commentPolicyGrowth", () => {
 
   test("one more file exempt as program text fails", () => {
     expect(commentPolicyGrowth(base, { ...base, programText: ["glsl.ts", "x.ts"] })).toEqual([expect.stringContaining("new: x.ts")]);
+  });
+});
+
+describe("commentPolicyProblems", () => {
+  const entry = { file: "a.yml", text: "# stable", why: "approved" as const };
+  const base = { directive: "^// eslint-disable$", link: "^// https://", programText: ["glsl.ts"], allowed: [entry] };
+
+  test("the same policy passes", () => {
+    expect(commentPolicyProblems(base, structuredClone(base))).toEqual([]);
+  });
+
+  test.each(["directive", "link"] as const)("a wider, a narrower and an emptied %s fail, and the message names it", (key) => {
+    for (const pattern of [`${base[key]}|TODO`, `${base[key]}x`, ""]) {
+      expect(commentPolicyProblems(base, { ...base, [key]: pattern })).toEqual([expect.stringContaining(`${key} differs from the base branch`)]);
+    }
+  });
+
+  test("a new allowed comment is still reported next to a changed pattern", () => {
+    const next = { ...base, link: ".", allowed: [entry, { ...entry, text: "# new" }] };
+    expect(commentPolicyProblems(base, next)).toEqual([expect.stringContaining("link differs"), expect.stringContaining("allowed has a new comment for a.yml")]);
   });
 });
 

@@ -342,6 +342,7 @@ describe("HeadlessClaudeCode with the fake claude", () => {
 
   test("the log says what the process does, never what the user or Claude Code said", async () => {
     const output = captureOutput();
+    const spawned = spyOn(Bun, "spawn");
     try {
       const { runner, spoken } = setup(null, { log: undefined, resume: { sessionId: "missing-1", fork: false } });
       runner.forward("marker-spoken");
@@ -357,8 +358,11 @@ describe("HeadlessClaudeCode with the fake claude", () => {
       const logged = output.text();
       expect(logged).toContain("[claude-code] started");
       expect(logged).toContain("[claude-code] exited with code 3");
-      for (const words of ["marker", "You said", "Not logged in"]) expect(logged).not.toContain(words);
+      for (const words of ["marker", "thinking", "You said", "Not logged in"]) expect(logged).not.toContain(words);
+      expect(spawned.mock.calls.length).toBeGreaterThan(1);
+      for (const call of spawned.mock.calls as unknown[][]) expect(call[1]).toMatchObject({ stdout: "pipe", stderr: "ignore" });
     } finally {
+      spawned.mockRestore();
       output.restore();
     }
   });

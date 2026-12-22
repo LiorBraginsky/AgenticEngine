@@ -157,6 +157,13 @@ export function commentPolicyGrowth(base: PolicyEntries, next: PolicyEntries): s
   return comments;
 }
 
+export function commentPolicyProblems(base: CommentPolicy, next: CommentPolicy): string[] {
+  const patterns = (["directive", "link"] as const)
+    .filter((key) => base[key] !== next[key])
+    .map((key) => `${key} differs from the base branch; restore it (which comments a pattern lets through is the owner's decision).`);
+  return [...patterns, ...commentPolicyGrowth(base, next)];
+}
+
 function checkCommentPolicy(ref: string): number {
   const baseText = gitShowAt(ref, COMMENT_POLICY_FILE);
   if (baseText === null) {
@@ -173,12 +180,12 @@ function checkCommentPolicy(ref: string): number {
     console.log(`baseline-guard: ${COMMENT_POLICY_FILE} does not parse; fix it: ${next.error.message}`);
     return 1;
   }
-  const found = commentPolicyGrowth(base.data, next.data);
+  const found = commentPolicyProblems(base.data, next.data);
   if (found.length === 0) {
-    console.log(`baseline-guard: ${COMMENT_POLICY_FILE} did not grow compared with ${ref}.`);
+    console.log(`baseline-guard: ${COMMENT_POLICY_FILE} did not grow or change a pattern compared with ${ref}.`);
     return 0;
   }
-  console.log(`baseline-guard: ${COMMENT_POLICY_FILE} grew compared with ${ref} (${found.length}):`);
+  console.log(`baseline-guard: ${COMMENT_POLICY_FILE} grew or changed a pattern compared with ${ref} (${found.length}):`);
   for (const line of found) console.log(`  ${line}`);
   return 1;
 }

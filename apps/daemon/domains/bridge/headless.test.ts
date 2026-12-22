@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeClaudeBinary } from "./fixtures/fake-claude-bin.js";
-import { childEnv, findClaudeBinary, HeadlessClaudeCode, parseClaudeLine, tooBroad, userLine, VOICE_SYSTEM_PROMPT } from "./headless.js";
+import { childEnv, EXIT_DRAIN_MS, findClaudeBinary, HeadlessClaudeCode, parseClaudeLine, tooBroad, type ClaudeProcess, userLine, VOICE_SYSTEM_PROMPT } from "./headless.js";
 import { MAX_BRIDGE_TEXT } from "./wire.js";
 
 
@@ -213,6 +213,54 @@ describe("HeadlessClaudeCode with the fake claude", () => {
     runner.forward("please fail");
     await until(() => (runner.state === "stopped" && spoken.length > 0 ? true : undefined), "exit handled");
     expect(spoken).toEqual(["Claude Code reported an error. Not logged in."]);
+  });
+
+  function handDrivenProcess() {
+    let stdout!: ReadableStreamDefaultController<Uint8Array>;
+    let exit!: (code: number) => void;
+    const proc: ClaudeProcess = {
+      stdin: { write: () => undefined },
+      stdout: new ReadableStream<Uint8Array>({ start: (c) => void (stdout = c) }),
+      exited: new Promise<number>((r) => (exit = r)),
+      kill: () => undefined,
+    };
+    return { proc, exit, print: (o: unknown) => stdout.enqueue(new TextEncoder().encode(`${JSON.stringify(o)}\n`)), closeStdout: () => stdout.close() };
+  }
+
+  test("the exit is seen before the last line is read: that line is still spoken, and nothing else", async () => {
+    const child = handDrivenProcess();
+    const { runner, spoken } = setup(null, { spawn: () => child.proc });
+    runner.forward("hi");
+    child.exit(1);
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+    child.print({ type: "result", result: "Not logged in.", is_error: true });
+    child.closeStdout();
+    await until(() => (runner.state === "stopped" ? true : undefined), "exit handled");
+    expect(spoken).toEqual(["Claude Code reported an error. Not logged in."]);
+  });
+
+  test("a grandchild that keeps stdout open does not hold the exit past the drain time", async () => {
+    const child = handDrivenProcess();
+    const settle = async () => {
+      for (let i = 0; i < 50; i++) await Promise.resolve();
+    };
+    jest.useFakeTimers();
+    try {
+      const { runner, spoken } = setup(null, { spawn: () => child.proc });
+      runner.forward("hi");
+      child.exit(0);
+      await settle();
+      jest.advanceTimersByTime(EXIT_DRAIN_MS - 1);
+      await settle();
+      expect(runner.state).toBe("working");
+      jest.advanceTimersByTime(1);
+      await settle();
+      expect(runner.state).toBe("stopped");
+      expect(spoken[0]).toContain("stopped before it answered");
+    } finally {
+      jest.useRealTimers();
+      child.closeStdout();
+    }
   });
 
   test("run(): each task's result goes to its own caller, in order; nothing is spoken", async () => {

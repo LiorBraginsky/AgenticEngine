@@ -5,7 +5,7 @@
  * error, malformed JSON, timeout).
  */
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EXAMPLE_TOOLS, ExampleState } from "./engine-examples-server.js";
@@ -91,6 +91,21 @@ test("notes: persist across instances, in a 0600 file inside a 0700 directory", 
   expect(statSync(join(path, "..")).mode & 0o777).toBe(0o700);
   // Atomic write: no temp file is left behind.
   expect(readdirSync(join(path, "..")).sort()).toEqual(["notes.json"]);
+});
+
+test("notes: saving replaces the file whole, the old copy is never written over", () => {
+  const path = tempNotesPath();
+  const store = new NotesStore(path);
+  store.add({ text: "first" });
+  const before = readFileSync(path, "utf8");
+  const old = openSync(path, "r");
+  try {
+    store.add({ text: "second" });
+    expect(readFileSync(old, "utf8")).toBe(before);
+    expect(store.list().map((n) => n.text)).toEqual(["first", "second"]);
+  } finally {
+    closeSync(old);
+  }
 });
 
 test("notes: a corrupt file is moved aside and the store starts empty", async () => {
@@ -243,6 +258,14 @@ test("weather: place not found, upstream 500, malformed JSON, unexpected shape, 
     expect([label, r.isError]).toEqual([label, true]);
     expect([label, r.content[0]!.text]).toEqual([label, expect.stringContaining(message)]);
   }
+});
+
+test("weather: a reply over the size cap is refused even when it is valid", async () => {
+  const padded = JSON.stringify(FORECAST_OK) + " ".repeat(512 * 1024);
+  const f = fakeFetch(() => new Response(padded));
+  const r = await call(new ExampleState({ fetch: f.fn, notesPath: tempNotesPath() }), "weather", { latitude: 1, longitude: 2 });
+  expect(r.isError).toBe(true);
+  expect(r.content[0]!.text).toContain("unexpected reply");
 });
 
 test("weather: a request that hangs is aborted by the timeout", async () => {

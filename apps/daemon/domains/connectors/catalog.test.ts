@@ -3,7 +3,7 @@
  * buildCatalogConnector turns an entry + user values into exactly the normal add body.
  */
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CATALOG, CatalogEntry, RAW_CATALOG, buildCatalogConnector, catalogView, checkDirectory, findCatalogEntry } from "./catalog.js";
@@ -113,6 +113,18 @@ test("directory params: absolute, existing folder, normalised; anything else is 
   for (const v of ["", "relative/path", "~/Documents", file, join(dir, "missing"), `${dir}\n--evil`, `${dir}\u0000`]) {
     expect(checkDirectory(v).ok).toBe(false);
   }
+});
+
+test("directory params: an existing folder with a control character in its name is refused", () => {
+  const dir = join(tempDir(), "docs\n--evil");
+  mkdirSync(dir);
+  expect(checkDirectory(dir)).toEqual({ ok: false, message: "contains control characters" });
+});
+
+test("a value the normal add schema would refuse is refused here too", () => {
+  const longest = "k".repeat(16_384);
+  expect(buildCatalogConnector(entry("brave-search"), { secrets: { BRAVE_API_KEY: longest } }).ok).toBe(true);
+  expect(buildCatalogConnector(entry("hugging-face"), { secrets: { HF_TOKEN: longest } }).ok).toBe(false);
 });
 
 test("filesystem: the folder replaces the whole placeholder argument", () => {

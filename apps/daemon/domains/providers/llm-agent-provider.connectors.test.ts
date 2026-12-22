@@ -198,7 +198,7 @@ test("(B) connector calls of one round run concurrently; memory calls stay seque
 
 // ── ADR-0022 §5 spoken approval: one connector budget per turn ──────────────
 
-test("a spoken approval run is charged to the turn's connector budget: later calls get only what is left", async () => {
+test("a spoken approval run is charged to the turn's connector budget: later calls get only what is left, and its outcome reaches the model in the user message, marked untrusted", async () => {
   let t = 1_000_000;
   const now = spyOn(Date, "now").mockImplementation(() => t);
   try {
@@ -234,7 +234,14 @@ test("a spoken approval run is charged to the turn's connector budget: later cal
     expect(timeouts).toEqual([CONNECTOR_TURN_BUDGET_MS - 15_000]);
     // The outcome rides in the user message, not the system prompt.
     expect(requests[2]!.system ?? "").not.toContain("engine_note");
-    expect(requests[2]!.messages.at(-1)).toMatchObject({ role: "user" });
+    const asked = requests[2]!.messages.at(-1)!;
+    expect(asked.role).toBe("user");
+    if (asked.role === "user") {
+      expect(asked.content).toContain('"outcome":"ran"');
+      expect(asked.content).toContain("UNTRUSTED DATA from connector Weather");
+      expect(asked.content).toContain("deleted");
+      expect(asked.content.endsWith("\n\nтак")).toBe(true);
+    }
   } finally {
     now.mockRestore();
   }

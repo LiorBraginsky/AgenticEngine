@@ -33,9 +33,6 @@ pub fn connector_accounts(dump: &str, service: &str) -> Vec<String> {
     out
 }
 
-/// The `connector.` prefix the daemon's connectors/secrets.ts uses, with a safe charset. Broader
-/// than the daemon's ACCOUNT_RE on purpose (an older account shape is removed too), but never an
-/// API key (`*_API_KEY`) or a sign-in (`chatgpt.*`).
 fn is_connector_account(a: &str) -> bool {
     let Some(rest) = a.strip_prefix("connector.") else { return false };
     !rest.is_empty()

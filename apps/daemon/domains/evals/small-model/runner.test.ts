@@ -1,10 +1,12 @@
 import { test, expect, describe } from "bun:test";
-import { readdirSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { CASES, cyrillicShare, noLeak, type EvalCase } from "./cases.js";
 import { formatReport, runCase, runEval } from "./runner.js";
 import type { ModelClient, ModelEvent, ModelRequest } from "../../models/index.js";
 import { ZERO_USAGE } from "../../models/index.js";
+import { MemoryStore } from "../../memory/index.js";
 import { REMEMBERED_LABEL } from "../../providers/index.js";
 
 function scripted(steps: Array<(req: ModelRequest) => ModelEvent[]>): ModelClient & { requests: ModelRequest[] } {
@@ -113,6 +115,42 @@ describe("small-model eval", () => {
     const before = mine();
     await runCase(byId("recall"), scripted([() => text("Kyiv.")]));
     expect(mine()).toBe(before);
+  });
+
+  test("a run never opens the user's own store: that folder is the same during and after it", async () => {
+    const home = mkdtempSync(join(tmpdir(), "eval-fake-home-"));
+    const saved = { HOME: process.env.HOME, AGENTIC_DATA_DIR: process.env.AGENTIC_DATA_DIR };
+    const dataDir = join(home, ".agentic-engine");
+    const files = (): Record<string, string> =>
+      Object.fromEntries(
+        readdirSync(home, { recursive: true, encoding: "utf8" })
+          .sort()
+          .map((name) => [name, statSync(join(home, name)).isFile() ? String(Bun.hash(readFileSync(join(home, name)))) : "folder"]),
+      );
+    try {
+      process.env.HOME = home;
+      process.env.AGENTIC_DATA_DIR = dataDir;
+      const own = new MemoryStore({ dataDir });
+      own.insertFact({ fact: "the user's own fact", canonical: "own fact", provenance: "thread:own", scope: "cross-thread", expiry: null, confidence: 1, authored_by: "human", topics: [] }, "test");
+      own.close();
+      const before = files();
+      expect(Object.keys(before)).toContain(join(".agentic-engine", "memory.sqlite"));
+      const during: Record<string, string>[] = [];
+      const outcome = await runCase(
+        byId("remember-new"),
+        scripted([() => (during.push(files()), tool("memory_remember", { fact: "sister's name is Olena" })), () => text("Got it.")]),
+      );
+      expect(outcome.factsAfter.some((f) => /olena/i.test(f))).toBe(true);
+      expect(outcome.factsAfter).not.toContain("the user's own fact");
+      expect(during).toEqual([before]);
+      expect(files()).toEqual(before);
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   test("a client that throws outside the stream fails one run, not the whole eval", async () => {

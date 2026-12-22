@@ -171,6 +171,14 @@ const jsonIsUnknown = {
   },
 };
 
+const floating = tseslint.plugin.rules["no-floating-promises"];
+const LOST_FAILURE = "If this promise rejects, the daemon exits, and void does not change that. Await it, add .catch(...), or pass it to background(promise, name) from @agentic/kernel, which logs the failure.";
+
+const noLostFailure = {
+  ...floating,
+  meta: { ...floating.meta, messages: Object.fromEntries(Object.keys(floating.meta.messages).map((id) => [id, LOST_FAILURE])) },
+};
+
 const PRODUCT = {
   files: ["apps/**/*.ts", "packages/**/*.ts"],
   ignores: ["**/*.test.ts", "**/*.fixture.ts", "**/fixtures/**", "**/testing/**", "**/scripts/**", "packages/e2e/**"],
@@ -230,5 +238,11 @@ export default tseslint.config(
     languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
     plugins: { "engine-json": { rules: { "is-unknown": jsonIsUnknown } } },
     rules: { "engine-json/is-unknown": "error" },
+  },
+  {
+    files: ["apps/daemon/**/*.ts", "packages/**/*.ts"],
+    ignores: [...PRODUCT.ignores, "**/*.test-util.ts"],
+    plugins: { "engine-async": { rules: { "no-lost-failure": noLostFailure } } },
+    rules: { "engine-async/no-lost-failure": ["error", { ignoreVoid: false }] },
   },
 );

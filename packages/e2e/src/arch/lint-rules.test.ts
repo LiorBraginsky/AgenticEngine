@@ -55,6 +55,42 @@ export async function read(res: Response, text: string): Promise<unknown> {
   });
 });
 
+describe("the daemon handles the failure of work it does not wait for", () => {
+  const lost = (code: string, file = PRODUCT_FILE): Promise<number[]> => found("engine-async/no-lost-failure", code, file);
+
+  test("a promise dropped bare, with void, in a chain or in a callback is reported", async () => {
+    expect(
+      await lost(`declare function work(): Promise<void>;
+declare function flush(): number | Promise<number>;
+work();
+void work();
+void flush();
+void work().then(() => 1);
+void work().finally(() => 1);
+setInterval(() => void work(), 10);
+`),
+    ).toEqual([3, 4, 5, 6, 7, 8]);
+  });
+
+  test("await, catch and background are not", async () => {
+    expect(
+      await lost(`import { background } from "./platform/background.js";
+declare function work(): Promise<void>;
+await work();
+work().catch(() => undefined);
+background(work(), "work");
+export const later = work();
+`),
+    ).toEqual([]);
+  });
+
+  test("the overlay and tests are left alone", async () => {
+    const code = "declare function work(): Promise<void>;\nvoid work();\n";
+    expect(await lost(code, "apps/overlay/src/main.ts")).toEqual([]);
+    expect(await lost(code, "packages/kernel/src/platform/db.test.ts")).toEqual([]);
+  });
+});
+
 describe("a transaction callback writes only to the database", () => {
   test("files, the mirror, the network and an async callback are reported", async () => {
     expect(

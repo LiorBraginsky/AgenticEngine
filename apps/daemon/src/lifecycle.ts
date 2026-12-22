@@ -6,12 +6,6 @@ export function parseParentPid(raw: string | undefined): number | null {
   return Number.isSafeInteger(pid) && pid > 1 ? pid : null;
 }
 
-export function parseDaemonPort(raw: string | undefined): number | null {
-  if (raw === undefined || !/^\d+$/.test(raw.trim())) return null;
-  const port = Number(raw.trim());
-  return port <= 65535 ? port : null;
-}
-
 export function trackPending<T>(pending: Set<Promise<unknown>>, p: Promise<T>): Promise<T> {
   pending.add(p);
   const forget = (): void => void pending.delete(p);

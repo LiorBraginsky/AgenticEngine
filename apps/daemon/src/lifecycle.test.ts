@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
+import { makeShutdown, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
 function manualTimer() {
   let fn: (() => void) | null = null;
@@ -105,14 +105,6 @@ test("makeShutdown exits 1 when stop() throws", async () => {
     console.error = origErr;
   }
   expect(codes).toEqual([1]);
-});
-
-test("parseDaemonPort accepts 0..65535 and rejects the rest", () => {
-  expect(parseDaemonPort("0")).toBe(0);
-  expect(parseDaemonPort("7777")).toBe(7777);
-  expect(parseDaemonPort(undefined)).toBeNull();
-  expect(parseDaemonPort("x")).toBeNull();
-  expect(parseDaemonPort("70000")).toBeNull();
 });
 
 test("settlePending waits for tracked work, including work added while it waits", async () => {

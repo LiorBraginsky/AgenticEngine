@@ -12,7 +12,7 @@ import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../doma
 import { type EngineTools, externalAgentSockets, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
 import { TurnTrace } from "@agentic/kernel";
 import { installCrashHandlers, installLogGuard, maxLogBytesFromEnv } from "./log-guard.js";
-import { makeShutdown, parseDaemonPort, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
+import { makeShutdown, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
 export const DAEMON_HTTP_IDLE_TIMEOUT_S = 60;
 
@@ -23,7 +23,7 @@ export function requestFailed(err: unknown): Response {
 
 export const DAEMON_HOST = LOOPBACK_HOST;
 export { DAEMON_PORT } from "@agentic/contracts";
-import { DAEMON_PORT } from "@agentic/contracts";
+import { DAEMON_PORT, parseDaemonPort } from "@agentic/contracts";
 
 export { resolveDataDir } from "@agentic/kernel";
 import { resolveDataDir } from "@agentic/kernel";

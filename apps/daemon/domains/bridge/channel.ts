@@ -2,8 +2,7 @@
 import { join } from "node:path";
 import { z } from "zod";
 import { readText, resolveDataDir, serveStdioLines, writeStdout } from "@agentic/kernel";
-import { DAEMON_HOST, DAEMON_PORT } from "@agentic/contracts";
-import { parseDaemonPort } from "../../src/lifecycle.js";
+import { DAEMON_HOST, DAEMON_PORT, parseDaemonPort } from "@agentic/contracts";
 import { BRIDGE_REPLACED_CODE } from "./claude-code-bridge.js";
 import { BRIDGE_WS_PATH, MAX_BRIDGE_TEXT, parseBridgeServerMessage } from "./wire.js";
 

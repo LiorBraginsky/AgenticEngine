@@ -1549,3 +1549,60 @@ test("a stopping session takes no new speech: a listener re-asking on cut is ref
   await t.flush();
   expect(reasked).toEqual({ spoken: false, reason: "Engine voice is not on (no open voice session)" });
 });
+
+test("what the user says and what Engine answers never reach the log, with Engine or Claude Code as the target", async () => {
+  const lines: string[] = [];
+  const keep = (...args: unknown[]) => void lines.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
+  const spies = (["log", "info", "debug", "warn", "error"] as const).map((m) => spyOn(console, m).mockImplementation(keep));
+  try {
+    const worker = new FakeWorker();
+    worker.heard = { text: "my door code is heardsecret", lang: "en" };
+    const out: ServerMessage[] = [];
+    const replies = new ReplyTap();
+    const forwarded: string[] = [];
+    const session = new VoiceSession({
+      send: (m) => out.push(m),
+      sendAudio: () => undefined,
+      interim: true,
+      acquireWorker: () => worker,
+      settings: () => DEFAULT_VOICE_SETTINGS,
+      replies,
+      bridge: { connected: true, forward: (text) => (forwarded.push(text), true) },
+    });
+    sessions.push(session);
+    const send = (m: unknown) => session.handleText(JSON.stringify(m));
+    const flush = async () => {
+      for (let i = 0; i < 5; i++) {
+        await session.turnTaker?.settled();
+        await Promise.resolve();
+      }
+    };
+    const talk = async () => {
+      session.handleBinary(new Uint8Array(new Int16Array(40 * VAD_FRAME).fill(9000).buffer));
+      session.handleBinary(new Uint8Array(new Int16Array(30 * VAD_FRAME).buffer));
+      await flush();
+    };
+    send({ type: "voice_start", reply_lang: "en" });
+    await flush();
+    await talk();
+    const turn = out.find((m) => m.type === "user_turn");
+    expect(turn?.text).toBe("my door code is heardsecret");
+    send({ type: "turn_link", turn_id: turn?.turn_id, client_session_id: "s1" });
+    replies.publish("s1", { type: "delta", text: "Noted, the code is replysecret. " });
+    send({ type: "speak", turn_id: turn?.turn_id, text: "Noted, the code is replysecret." });
+    while (!out.some((m) => m.type === "speak_done")) {
+      worker.finishTts();
+      await new Promise<void>((r) => setImmediate(r));
+    }
+    expect(worker.ttsTexts.join(" ")).toContain("replysecret");
+
+    send({ type: "voice_target", target: "claude_code" });
+    await talk();
+    expect(forwarded).toEqual(["my door code is heardsecret"]);
+    send({ type: "voice_stop" });
+  } finally {
+    for (const s of spies) s.mockRestore();
+  }
+  expect(lines.some((l) => l.startsWith("[voice] session started"))).toBe(true);
+  expect(lines.filter((l) => /secret/.test(l))).toEqual([]);
+});

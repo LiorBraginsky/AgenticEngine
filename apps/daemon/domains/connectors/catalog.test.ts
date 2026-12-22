@@ -77,15 +77,14 @@ test("only sources reviewed as an official vendor or modelcontextprotocol server
 });
 
 test("oauth entries are https remote servers; local entries never use a shell", () => {
-  for (const e of CATALOG) {
-    if (e.auth.type === "oauth") {
-      expect(e.transport.type).toBe("http");
-      if (e.transport.type === "http") expect(e.transport.url.startsWith("https://")).toBe(true);
-    }
-    if (e.transport.type === "stdio") {
-      expect(["npx", "uvx", process.execPath]).toContain(e.transport.command);
-      for (const sh of ["sh", "bash", "zsh", "/bin/sh", "-c"]) expect(e.transport.args).not.toContain(sh);
-    }
+  const oauth = CATALOG.filter((e) => e.auth.type === "oauth");
+  const local = CATALOG.flatMap((e) => (e.transport.type === "stdio" ? [e.transport] : []));
+  expect(oauth.length).toBeGreaterThan(0);
+  expect(local.length).toBeGreaterThan(0);
+  for (const e of oauth) expect(e.transport.type === "http" ? new URL(e.transport.url).protocol : e.transport.type).toBe("https:");
+  for (const transport of local) {
+    expect(["npx", "uvx", process.execPath]).toContain(transport.command);
+    for (const sh of ["sh", "bash", "zsh", "/bin/sh", "-c"]) expect(transport.args).not.toContain(sh);
   }
 });
 

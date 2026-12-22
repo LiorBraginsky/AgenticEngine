@@ -9,7 +9,6 @@ function pemLine(edge: "BEGIN" | "END", kind = ""): string {
   return dashes + [edge, kind + "PRIVATE", "KEY"].join(" ") + dashes;
 }
 
-
 const dirs: string[] = [];
 const restores: Array<() => void> = [];
 afterEach(() => {

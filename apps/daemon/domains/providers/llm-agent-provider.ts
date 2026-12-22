@@ -71,7 +71,6 @@ export function formatErrorEnd(
   ];
 }
 
-
 export const EMPTY_REPLY_FALLBACK_TEXT =
   "I didn't get a reply together for that — could you try again?";
 
@@ -137,7 +136,6 @@ function searchDebugFields(input: unknown): { scope: string; query: string } {
   const scope = i["scope"] === "facts" || i["scope"] === "archive" || i["scope"] === "all" ? i["scope"] : "all";
   return { scope, query: typeof i["query"] === "string" ? i["query"] : "" };
 }
-
 
 export interface LlmAgentProviderOptions {
   id: string;

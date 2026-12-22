@@ -6,7 +6,6 @@ import { fakeClaudeBinary } from "./fixtures/fake-claude-bin.js";
 import { childEnv, EXIT_DRAIN_MS, findClaudeBinary, HeadlessClaudeCode, parseClaudeLine, tooBroad, type ClaudeProcess, userLine, VOICE_SYSTEM_PROMPT } from "./headless.js";
 import { MAX_BRIDGE_TEXT } from "./wire.js";
 
-
 async function until<T>(get: () => T | undefined, what: string, timeoutMs = 5000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {

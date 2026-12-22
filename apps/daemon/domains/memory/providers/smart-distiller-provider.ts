@@ -313,7 +313,6 @@ export class SmartDistillerProvider implements MemoryProvider {
       })),
     });
 
-
     const forgotten = store.readForgottenFacts(FORGOTTEN_NUDGE_MAX);
     const forgottenSection =
       forgotten.length > 0

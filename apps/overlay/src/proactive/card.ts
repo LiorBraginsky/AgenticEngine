@@ -11,7 +11,6 @@ export interface CardHandlers {
 
 const KIND_LABEL: Record<OutboxItem["trigger"]["kind"], string> = { ritual: "Ritual", reminder: "Reminder", handoff: "Ready for you" };
 
-
 export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: CardHandlers): void {
   host.replaceChildren();
   const card = el("div", "color-picker-widget proactive-card");

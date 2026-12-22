@@ -13,7 +13,6 @@ function pemLine(edge: "BEGIN" | "END", kind = ""): string {
   return dashes + [edge, kind + "PRIVATE", "KEY"].join(" ") + dashes;
 }
 
-
 let dir: string;
 let manager: ConnectorManager | undefined;
 beforeEach(() => {

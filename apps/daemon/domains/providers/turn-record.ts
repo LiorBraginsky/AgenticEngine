@@ -2,7 +2,6 @@ import { ENGINE_PLACE, MEMORY_PLACE, type MemoryActionResult, type SessionMessag
 import { toolOutcome } from "./action-record.js";
 import { RememberRecord } from "./remember-record.js";
 
-
 export interface ConnectorToolInfo {
   describe(name: string): { connectorName: string; toolName: string; readOnly: boolean } | undefined;
 }

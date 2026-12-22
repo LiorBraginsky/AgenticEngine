@@ -107,7 +107,6 @@ function toStopReason(finishReason: string): ModelStopReason {
   return "other";
 }
 
-
 function classify(vendor: AiSdkVendor, err: unknown): { kind: ModelErrorKind; detail: string } {
   const stall = findStallError(err);
   return stall ? { kind: "unavailable", detail: stall.message } : vendor.classifyError(err);

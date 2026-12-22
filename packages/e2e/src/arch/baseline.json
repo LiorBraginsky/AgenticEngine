@@ -294,9 +294,7 @@
     "apps/overlay/src/ws/typed-close.realio.test.ts -> packages/kernel/src/auth/token-store.ts",
     "packages/e2e/src/who-answers.test.ts -> packages/kernel/src/auth/token-store.ts"
   ],
-  "R13": [
-    "apps/daemon/domains/bridge/channel.ts -> apps/daemon/src/lifecycle.ts"
-  ],
+  "R13": [],
   "R14": [
     "apps/daemon/domains/bridge/approvals.ts claude",
     "apps/daemon/domains/bridge/approve-server.ts claude",

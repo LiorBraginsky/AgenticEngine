@@ -20,7 +20,7 @@ flowchart TD
   providers --> secrets & models & memory & connectors & protocol
   voice --> models & providers & kernel & voice_wire
   voice -.->|runs| voice_worker
-  bridge --> daemon & models & connectors & providers & voice & kernel & contracts & voice_wire
+  bridge --> models & connectors & providers & voice & kernel & contracts & voice_wire
   proactivity --> settings & voice & kernel
   projects --> models & providers & bridge & kernel
   rituals --> models & providers & proactivity & kernel & contracts

@@ -16,6 +16,7 @@ import {
 } from "./graph.js";
 import { MANIFEST_FILE } from "@agentic/contracts";
 import { r13DomainToApp, r14VendorNames, r15SchemaMirror, r16Manifest } from "./boundary-rules.js";
+import { CommentPolicySchema, isCommentScanned, staleAllowed, strayComments } from "./comment-rules.js";
 import { layout } from "./layout.js";
 import {
   BaselineSchema,
@@ -125,7 +126,7 @@ function assertClean(result: RuleResult): void {
   if (found.length > 0) throw new Error(`${found.length} architecture problem(s):\n${found.join("\n")}`);
 }
 
-const listRules: [Exclude<RuleId, "R7" | "R16">, () => Violation[], () => Violation[]][] = [
+const listRules: [Exclude<RuleId, "R7" | "R16" | "R17">, () => Violation[], () => Violation[]][] = [
   ["R1", () => r1Door(graph, layout), () => []],
   ["R2", () => r2Cycle(graph, layout), () => []],
   ["R3", () => r3AppBoundary(graph, layout), () => []],
@@ -158,6 +159,18 @@ describe("architecture", () => {
     const found = r16Manifest(graph, layout, texts);
     console.log(`R16 manifest: ${layout.domains.length} domains, ${found.length} problem(s)`);
     if (found.length > 0) throw new Error(found.map((v) => v.message).join("\n"));
+  });
+
+  test("R17 code outside ESLint's reach carries no comment beyond comment-policy.json (no baseline)", () => {
+    const policy = CommentPolicySchema.parse(readJson("packages/e2e/src/arch/comment-policy.json"));
+    const read = (path: string): string | null => (graph.tracked.includes(path) ? readFileSync(posix.join(root, path), "utf8") : null);
+    const scanned = graph.tracked.filter(isCommentScanned);
+    const stray = scanned.flatMap((path) =>
+      strayComments(path, read(path) ?? "", policy).map((c) => `R17 comments: ${path}:${c.line} delete this comment, let the code or a test say it: ${c.text.split("\n")[0]}`),
+    );
+    const stale = staleAllowed(policy, read).map((entry) => `R17 comments: no such comment any more, delete its comment-policy.json entry: ${entry}`);
+    console.log(`R17 comments: ${scanned.length} files, ${stray.length} stray, ${stale.length} stale`);
+    if (stray.length + stale.length > 0) throw new Error([...stray, ...stale].join("\n"));
   });
 
   test(`R7 coverage counts stay between the baseline and ${COVERAGE_SLACK} above it`, () => {

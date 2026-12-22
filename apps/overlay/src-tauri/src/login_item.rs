@@ -9,12 +9,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The bundle identifier (`identifier` in tauri.conf.json; keep the two in sync).
 pub const BUNDLE_ID: &str = "com.agentic.overlay";
-/// launchd label and file name.
 pub const LABEL: &str = "com.agentic.overlay.login";
 
-/// The `.app` that contains `exe`, if `exe` is `<X>.app/Contents/MacOS/<name>`.
 pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
     let macos = exe.parent()?;
     let contents = macos.parent()?;
@@ -25,15 +22,11 @@ pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
     is_bundle.then(|| app.to_path_buf())
 }
 
-/// A bundle path that will still be there at the next login: not a mounted disk image and not
-/// an App Translocation copy (macOS runs an unsigned app opened from Downloads from a random
-/// read-only path that disappears).
 pub fn is_stable_location(app: &Path) -> bool {
     let s = app.to_string_lossy();
     !s.starts_with("/Volumes/") && !s.contains("/AppTranslocation/")
 }
 
-/// `~/Library/LaunchAgents/<LABEL>.plist` under `home`.
 pub fn plist_path(home: &Path) -> PathBuf {
     home.join("Library/LaunchAgents").join(format!("{LABEL}.plist"))
 }
@@ -46,7 +39,6 @@ fn xml_escape(s: &str) -> String {
         .replace('\'', "&apos;")
 }
 
-/// The LaunchAgent that opens `app` at login.
 pub fn plist_xml(app: &Path) -> String {
     let app = xml_escape(&app.to_string_lossy());
     format!(
@@ -77,7 +69,6 @@ pub fn is_enabled(home: &Path) -> bool {
     plist_path(home).is_file()
 }
 
-/// Write (atomically, 0644: launchd ignores group/world-writable agents) or remove the agent.
 pub fn set_enabled(home: &Path, app: &Path, on: bool) -> std::io::Result<()> {
     let path = plist_path(home);
     if !on {
@@ -89,8 +80,6 @@ pub fn set_enabled(home: &Path, app: &Path, on: bool) -> std::io::Result<()> {
     let dir = path.parent().expect("plist path has a parent");
     fs::create_dir_all(dir)?;
     let tmp = dir.join(format!(".{LABEL}.plist.tmp"));
-    // Never write through something already at the temp path (e.g. a symlink): remove it and
-    // create the file fresh, failing if anything appears there in between.
     let _ = fs::remove_file(&tmp);
     let mut opts = fs::OpenOptions::new();
     opts.write(true).create_new(true);
@@ -107,13 +96,11 @@ pub fn set_enabled(home: &Path, app: &Path, on: bool) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o644))?; // the umask may mask it
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o644))?;
     }
     fs::rename(&tmp, &path)
 }
 
-/// The app was moved or updated since the agent was written: point the agent at where it runs
-/// now (the user's "on" choice stays). Does nothing when the item is off.
 pub fn refresh(home: &Path, app: &Path) -> std::io::Result<()> {
     match fs::read_to_string(plist_path(home)) {
         Ok(current) if current != plist_xml(app) => set_enabled(home, app, true),
@@ -121,8 +108,6 @@ pub fn refresh(home: &Path, app: &Path) -> std::io::Result<()> {
     }
 }
 
-/// `$HOME`, and the bundle we run from; None for a dev build or a bundle that will not be at
-/// the same path at the next login (then the item is not offered).
 pub fn context() -> Option<(PathBuf, PathBuf)> {
     let home = PathBuf::from(std::env::var("HOME").ok()?);
     let app = bundle_of(&std::env::current_exe().ok()?)?;
@@ -161,7 +146,7 @@ mod tests {
         let old = Path::new("/Users/l/Downloads/overlay.app");
         let new = Path::new("/Applications/overlay.app");
         refresh(&home, new).unwrap();
-        assert!(!is_enabled(&home)); // off stays off
+        assert!(!is_enabled(&home));
         set_enabled(&home, old, true).unwrap();
         refresh(&home, new).unwrap();
         assert_eq!(fs::read_to_string(plist_path(&home)).unwrap(), plist_xml(new));
@@ -213,7 +198,7 @@ mod tests {
         let home = std::env::temp_dir().join(format!("login-item-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
         let app = Path::new("/Applications/overlay.app");
-        assert!(!is_enabled(&home)); // off by default
+        assert!(!is_enabled(&home));
         set_enabled(&home, app, true).unwrap();
         assert!(is_enabled(&home));
         #[cfg(unix)]
@@ -225,7 +210,7 @@ mod tests {
         assert!(fs::read_to_string(plist_path(&home)).unwrap().contains("overlay.app"));
         set_enabled(&home, app, false).unwrap();
         assert!(!is_enabled(&home));
-        set_enabled(&home, app, false).unwrap(); // removing twice is fine
+        set_enabled(&home, app, false).unwrap();
         let _ = fs::remove_dir_all(&home);
     }
 }

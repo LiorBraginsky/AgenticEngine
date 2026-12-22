@@ -1,22 +1,3 @@
-//! The two global hotkeys (palette, quick voice), editable in Settings.
-//!
-//! Source of truth: `hotkeys` in `<dataDir>/settings.json`, written (and validated) by the
-//! daemon's PUT /settings. The shell reads that file itself, at start and when the webview asks
-//! (`apply_hotkeys`, no arguments), so it works before the daemon is up and a webview cannot
-//! hand the shell an arbitrary shortcut. The file is still untrusted input here: anything
-//! missing, oversized or unparsable falls back to the default.
-//!
-//! The voice hotkey is bound whenever voice is on (`voice.enabled`): the default voice hotkey is a
-//! bare PageUp, which must not be taken from every other app for a feature that is off.
-//! settings.json `usage` (the user's main way, onboarding ONB-04) is a preference only and is
-//! not read here: picking a main way never takes the other hotkey away (owner, 2026-12-10).
-//!
-//! The palette hotkey is ALWAYS bound: the user is never left without a
-//! way in. (Live test 2026-12-10: voice-only released it, the voice hotkey registered but never
-//! fired on the owner's Mac, and no hotkey opened anything.) It keeps the previous one
-//! (then the default) if a new one cannot be registered. A voice hotkey that cannot be registered
-//! is simply off.
-
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -25,8 +6,6 @@ use tauri::Manager;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 pub const DEFAULT_PALETTE: &str = "CommandOrControl+Shift+Space";
-/// PageUp alone (owner, 2026-12-10). On a MacBook keyboard that is fn+↑. Keep in step with the
-/// daemon schema DEFAULT_HOTKEYS and the overlay settings/types.ts.
 pub const DEFAULT_VOICE: &str = "PageUp";
 const MAX_LEN: usize = 64;
 
@@ -34,11 +13,9 @@ const MAX_LEN: usize = 64;
 pub struct Wanted {
     pub palette: String,
     pub voice: String,
-    /// settings.json `voice.enabled` (default off). The voice hotkey is bound only while it is on.
     pub voice_enabled: bool,
 }
 
-/// The hotkeys settings.json asks for; `None` (no file) or anything malformed gives defaults.
 pub fn wanted_from_json(text: Option<&str>) -> Wanted {
     let v: serde_json::Value = text
         .and_then(|t| serde_json::from_str(t).ok())
@@ -58,11 +35,9 @@ pub fn wanted_from_json(text: Option<&str>) -> Wanted {
     }
 }
 
-/// Why a hotkey is not in use; sent to the Settings window.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct Problem {
     pub accelerator: String,
-    /// "invalid" (cannot be parsed) or "taken" (registration refused: another app owns it).
     pub problem: &'static str,
 }
 
@@ -78,15 +53,12 @@ struct Bound {
     voice: Option<Shortcut>,
 }
 
-/// Managed state. `bound` is only locked briefly (the shortcut handler reads it); `apply` holds
-/// `applying` for the whole re-registration so two applies never interleave.
 #[derive(Default)]
 pub struct Hotkeys {
     bound: Mutex<Bound>,
     applying: Mutex<()>,
 }
 
-/// Which hotkey a pressed shortcut is, if any.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Which {
     Palette,
@@ -107,7 +79,6 @@ pub fn which(app: &tauri::AppHandle, sc: &Shortcut) -> Option<Which> {
 
 fn read_settings(data_dir: &Path) -> Option<String> {
     let path = data_dir.join("settings.json");
-    // A settings file is a few KB; refuse anything absurd instead of reading it whole.
     let meta = std::fs::metadata(&path).ok()?;
     if meta.len() > 1_000_000 {
         return None;
@@ -115,24 +86,16 @@ fn read_settings(data_dir: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
-/// The mute hotkey (lib.rs MUTE_SHORTCUT) is registered first and never given away.
 pub const RESERVED: &str = "Control+Alt+M";
 
 fn problem(accelerator: &str, p: &'static str) -> Option<Problem> {
     Some(Problem { accelerator: accelerator.to_string(), problem: p })
 }
 
-/// Which hotkeys to bind: `(palette, voice)`. The palette hotkey always, so the user is never
-/// left without a way in; the voice hotkey whenever voice is on.
 fn plan(voice_enabled: bool) -> (bool, bool) {
     (true, voice_enabled)
 }
 
-/// Read settings.json and bind what it asks for. Safe to call again at any time.
-///
-/// Both changing hotkeys are released before either is registered, so swapping the two keys
-/// works in one go. The palette hotkey is never left unbound: if the wanted one is refused, the
-/// old one (then the default) is taken back.
 pub fn apply(app: &tauri::AppHandle) -> Status {
     let state = app.state::<Hotkeys>();
     let _serial = state.applying.lock().unwrap_or_else(|p| p.into_inner());
@@ -158,12 +121,10 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
         status.palette = problem(&wanted.palette, "invalid");
     }
     if palette_on && voice_want.is_some() && voice_want == palette_want {
-        // Two hotkeys on one key (only a hand-edited file: the daemon refuses it): the palette wins.
         voice_want = None;
         status.voice = problem(&wanted.voice, "taken");
     }
 
-    // Release what changes. An invalid wanted palette keeps the current one bound.
     let palette_target = if palette_on { palette_want.or(palette_now) } else { None };
     if let Some(p) = palette_now.filter(|p| Some(*p) != palette_target) {
         let _ = gs.unregister(p);
@@ -172,7 +133,6 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
         let _ = gs.unregister(v);
     }
 
-    // The first candidate that registers; a refused first candidate is reported as "taken".
     let bind_palette = |candidates: &[Option<Shortcut>], status: &mut Status| -> Option<Shortcut> {
         for (i, candidate) in candidates.iter().enumerate() {
             let Some(c) = *candidate else { continue };
@@ -199,7 +159,6 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
     if voice.is_none() {
         if let Some(v) = voice_want {
             if Some(v) == palette {
-                // The palette fell back onto the voice key.
                 status.voice = problem(&wanted.voice, "taken");
             } else {
                 match gs.register(v) {
@@ -220,12 +179,10 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
     status
 }
 
-/// One log line per (re)registration: what is bound and why not, never the keys themselves.
 fn summary(palette_bound: bool, voice_bound: bool, voice_enabled: bool, status: &Status) -> String {
     let why = |p: &Option<Problem>| p.as_ref().map(|p| p.problem).unwrap_or("not registered");
     let palette = if palette_bound {
         match &status.palette {
-            // Bound, but not on the key asked for (the previous one or the default took its place).
             Some(p) => format!("bound to a fallback (wanted one {})", p.problem),
             None => "bound".to_string(),
         }
@@ -242,8 +199,6 @@ fn summary(palette_bound: bool, voice_bound: bool, voice_enabled: bool, status: 
     format!("hotkeys: palette {palette}, voice {voice}")
 }
 
-/// Settings asks the shell to pick up saved hotkeys (or just reports their state). No arguments:
-/// the shell reads the file the daemon validated.
 #[tauri::command]
 pub async fn apply_hotkeys(app: tauri::AppHandle, window: tauri::Window) -> Result<Status, String> {
     if window.label() != "settings" && window.label() != "main" {
@@ -284,27 +239,20 @@ mod tests {
         assert_eq!(w, Wanted { palette: "Alt+K".into(), voice: "Control+Alt+J".into(), voice_enabled: false });
     }
 
-    /// Producer → consumer: the daemon writes this file (store.test.ts checks its own output
-    /// equals it), and the shell must read the same mode and keys from it.
     #[test]
     fn reads_a_settings_file_the_daemon_wrote() {
         let w = wanted_from_json(Some(include_str!("../fixtures/settings-daemon-written.json")));
         assert_eq!(w, Wanted { palette: "Alt+K".into(), voice: "PageUp".into(), voice_enabled: true });
-        // A bare key the daemon accepted is one the shell can register.
         assert!(w.voice.parse::<Shortcut>().is_ok());
         assert_eq!(plan(w.voice_enabled), (true, true));
     }
 
-    /// Regression (live test 2026-12-10): the palette hotkey is never released. Owner, 2026-12-10:
-    /// the main way is a preference only, so both hotkeys are bound while voice is on.
     #[test]
     fn palette_hotkey_always_bound_voice_hotkey_while_voice_is_on() {
         assert_eq!(plan(true), (true, true));
-        // Voice off: PageUp stays free for every other app.
         assert_eq!(plan(false), (true, false));
     }
 
-    /// Any main way (and an older "both") binds the same hotkeys: `usage` is not read.
     #[test]
     fn main_way_never_changes_which_hotkeys_are_bound() {
         for usage in ["keyboard", "voice", "both"] {
@@ -347,8 +295,6 @@ mod tests {
         );
     }
 
-    /// Every key the daemon schema allows (schema.ts HOTKEY_KEYS) with every modifier, in the
-    /// canonical order, parses here: the three grammars stay in step.
     #[test]
     fn every_schema_key_parses_with_all_modifiers() {
         let mut keys: Vec<String> = ('A'..='Z').chain('0'..='9').map(|c| c.to_string()).collect();
@@ -375,7 +321,6 @@ mod tests {
         assert!(DEFAULT_VOICE.parse::<Shortcut>().is_ok());
         assert!("CommandOrControl+Shift+Period".parse::<Shortcut>().is_ok());
         assert!("Alt+Up".parse::<Shortcut>().is_ok());
-        // Keys the schema allows without a modifier (HOTKEY_BARE_KEYS).
         for k in ["PageUp", "PageDown", "F1", "F13", "F20"] {
             assert!(k.parse::<Shortcut>().is_ok(), "{k} does not parse");
         }

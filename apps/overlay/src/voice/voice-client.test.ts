@@ -103,3 +103,15 @@ test("VoiceClient passes the server's close code on; an error and its own close(
   c.client.close();
   expect(c.codes).toEqual([undefined]);
 });
+
+test("VoiceClient.close() does not throw when the socket's own close does, and still ends the session once", () => {
+  const { fake, client, closes } = setup();
+  let asked = 0;
+  fake.ws.close = () => { asked += 1; throw new Error("the socket is already dead"); };
+  client.connect();
+  fake.fire("open");
+  expect(() => client.close()).not.toThrow();
+  expect(asked).toBe(1);
+  expect(closes()).toBe(1);
+  expect(client.isOpen).toBe(false);
+});

@@ -194,6 +194,20 @@ mod tests {
         assert!(xml.contains(&format!("<string>{BUNDLE_ID}</string>")));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn the_agent_is_0644_even_under_a_stricter_umask() {
+        let run = std::process::Command::new("/bin/sh")
+            .args(["-c", "umask 077; exec \"$0\" \"$@\""])
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", "login_item::tests::set_enabled_writes_then_removes_the_agent"])
+            .output()
+            .unwrap();
+        let out = String::from_utf8_lossy(&run.stdout);
+        assert!(out.contains("running 1 test"), "{out}");
+        assert!(run.status.success(), "{out}");
+    }
+
     #[test]
     fn set_enabled_writes_then_removes_the_agent() {
         let home = std::env::temp_dir().join(format!("login-item-test-{}", std::process::id()));

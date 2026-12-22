@@ -292,6 +292,25 @@ describe("rule 5: timeout", () => {
     gone.abort();
     expect(await client({ fetchFn: hangingFetch() }).send("settings.view", undefined, { signal: gone.signal })).toEqual({ kind: "network" });
   });
+
+  test("the caller's signal also ends a read that hangs: unreadable, and the timer is cleared", async () => {
+    const t = fakeTimers();
+    const own = new AbortController();
+    const r = recorder((call) => Promise.resolve(hangingBody(call.init?.signal)));
+    const reading = Promise.withResolvers<undefined>();
+    const p = client({ fetchFn: r.fetchFn, timers: t.timers }).send("connectors.list", undefined, {
+      signal: own.signal,
+      read: (res) => {
+        reading.resolve(undefined);
+        return res.json();
+      },
+    });
+    await reading.promise;
+    own.abort();
+    expect(r.calls[0]?.init?.signal?.aborted).toBe(true);
+    expect(await p).toMatchObject({ kind: "unreadable", status: 200, ok: true });
+    expect(t.pending()).toBe(0);
+  });
 });
 
 describe("rule 6: a refused parameter sends nothing", () => {

@@ -59,3 +59,13 @@ test("a language the user removed stays removed in what is sent, while the serve
   expect(sent.voice.tts.languages).toEqual({ en: "kokoro-en" });
   expect(sent.presence.mode).toBe("voice-only");
 });
+
+test("one server's fields are never mixed from two copies: an edited endpoint list is taken whole", () => {
+  const b = base();
+  b.endpoints = { mine: { baseUrl: "http://127.0.0.1:1234/v1", profile: "generic" } };
+  const draft = structuredClone(b);
+  draft.endpoints["mine"]!.baseUrl = "https://edited.example/v1";
+  const latest = structuredClone(b);
+  latest.endpoints["mine"] = { baseUrl: "http://127.0.0.1:1234/v1", profile: "ollama", tools: true };
+  expect(mergeEdits(b, draft, latest).endpoints).toStrictEqual(draft.endpoints);
+});

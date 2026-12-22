@@ -26,6 +26,22 @@ describe("each overlay page's Content-Security-Policy", () => {
     expect(d["form-action"]).toEqual(["'none'"]);
   });
 
+  test("strict pages load styles, images, fonts and media only from themselves or inline data", () => {
+    for (const page of ["index.html", "settings.html", "memory.html"]) {
+      const d = directives(pageCsp(page, false));
+      expect(d["style-src"]).toEqual(["'self'", "'unsafe-inline'"]);
+      expect(d["img-src"]).toEqual(["'self'", "data:", "blob:"]);
+      expect(d["font-src"]).toEqual(["'self'", "data:"]);
+      expect(d["media-src"]).toEqual(["'self'", "data:", "blob:"]);
+    }
+  });
+
+  test("no page lets a <base> point its links elsewhere", () => {
+    for (const page of ["index.html", "settings.html", "memory.html", "widget.html", "ui-gallery.html"]) {
+      expect(directives(pageCsp(page, false))["base-uri"]).toEqual(["'self'"]);
+    }
+  });
+
   test("the dev server's hot reload socket is allowed in dev only", () => {
     for (const page of ["index.html", "widget.html"]) {
       expect(pageCsp(page, true)).toContain("ws://localhost:1420");

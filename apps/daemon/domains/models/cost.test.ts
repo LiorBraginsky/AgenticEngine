@@ -64,3 +64,28 @@ test("a ChatGPT plan call is recorded with billing \"plan\" and estUsd null; oth
   expect(records[0]).toMatchObject({ provider: "chatgpt", estUsd: null, billing: "plan" });
   expect(records[1]!.billing).toBeUndefined();
 });
+
+const MILLION_OF_EACH = { inputTokens: 1_000_000, outputTokens: 1_000_000, cacheReadTokens: 1_000_000, cacheWriteTokens: 1_000_000 };
+
+async function recordedUsd(model: string, startedAt: string): Promise<number | null> {
+  const records: CostRecord[] = [];
+  const client: ModelClient = {
+    ...fakeClient([{ type: "done", stopReason: "end", usage: MILLION_OF_EACH }]),
+    ref: { provider: "google", model },
+  };
+  const recorded = withCostRecording(client, "brain", (r) => records.push(r), () => Date.parse(startedAt));
+  for await (const _ of recorded.stream({ system: "", messages: [], maxTokens: 1 })) void _;
+  expect(records).toHaveLength(1);
+  return records[0]!.estUsd;
+}
+
+test("Gemini 3.8 Flash keeps the old price through 2026-12-31 UTC and takes the new one from 2027-01-01", async () => {
+  expect(await recordedUsd("gemini-3.8-flash", "2026-12-31T23:59:59.999Z")).toBeCloseTo(0.75 + 3.75 + 0.075, 6);
+  expect(await recordedUsd("gemini-3.8-flash", "2027-01-01T00:00:00.000Z")).toBeCloseTo(1.5 + 7.5 + 0.15, 6);
+});
+
+test("Gemini 4 cache writes are free through 2027-01-11 UTC and cost 1.25 of the input price from 2027-01-12", async () => {
+  const withoutWrites = 1.5 + 7.5 + 0.075;
+  expect(await recordedUsd("gemini-4-hydrogen", "2027-01-11T23:59:59.999Z")).toBeCloseTo(withoutWrites, 6);
+  expect(await recordedUsd("gemini-4-hydrogen", "2027-01-12T00:00:00.000Z")).toBeCloseTo(withoutWrites + 1.5 * 1.25, 6);
+});

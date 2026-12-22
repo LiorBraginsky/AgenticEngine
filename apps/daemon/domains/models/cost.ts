@@ -12,7 +12,6 @@ export const PRICE_TABLE: Readonly<Record<string, ModelPrice>> = {
   "anthropic:claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
   "anthropic:claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
   "anthropic:claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
-  // https://ai.google.dev/pricing: gemini-3.8-flash rises to 1.5 / 7.5 / 0.15 on 2027-01-01
   "google:gemini-3.8-flash": { input: 0.75, output: 3.75, cacheRead: 0.075, cacheWrite: 0 },
   "google:gemini-4-hydrogen": { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
   "google:gemini-3.5-flash-lite": { input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0 },
@@ -21,12 +20,23 @@ export const PRICE_TABLE: Readonly<Record<string, ModelPrice>> = {
   "openai:gpt-6.2-sol": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
 };
 
+// https://ai.google.dev/gemini-api/docs/pricing
+const PRICE_CHANGES: Readonly<Record<string, { fromUtc: number; price: ModelPrice }>> = {
+  "google:gemini-3.8-flash": { fromUtc: Date.UTC(2027, 0, 1), price: { input: 1.5, output: 7.5, cacheRead: 0.15, cacheWrite: 0 } },
+  "google:gemini-4-hydrogen": { fromUtc: Date.UTC(2027, 0, 12), price: { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 1.875 } },
+};
+
+function priceAt(key: string, at: number): ModelPrice | undefined {
+  const change = PRICE_CHANGES[key];
+  return change && at >= change.fromUtc ? change.price : PRICE_TABLE[key];
+}
+
 const PLAN_BILLED: ReadonlySet<string> = new Set(["chatgpt"]);
 
-export function estimateUsd(ref: ModelRef, usage: ModelUsage): number | null {
+export function estimateUsd(ref: ModelRef, usage: ModelUsage, at: number = Date.now()): number | null {
   if (ref.local) return 0;
   if (PLAN_BILLED.has(ref.provider)) return null;
-  const price = PRICE_TABLE[`${ref.provider}:${ref.model}`];
+  const price = priceAt(`${ref.provider}:${ref.model}`, at);
   if (!price) return null;
   const usd =
     (usage.inputTokens * price.input +
@@ -88,7 +98,7 @@ export function withCostRecording(
           model: client.ref.model,
           ...(client.ref.endpoint ? { endpoint: client.ref.endpoint } : {}),
           ...usage,
-          estUsd: estimateUsd(client.ref, usage),
+          estUsd: estimateUsd(client.ref, usage, started),
           ...(PLAN_BILLED.has(client.ref.provider) ? { billing: "plan" as const } : {}),
           latencyMs: now() - started,
           ok,

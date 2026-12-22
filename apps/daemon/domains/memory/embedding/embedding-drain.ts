@@ -1,3 +1,4 @@
+import { background } from "@agentic/kernel";
 import type { MemoryStore } from "../store.js";
 import type { EmbeddingProvider } from "./embedding-provider.js";
 import { encodeVector } from "./vector-codec.js";
@@ -31,7 +32,7 @@ export class EmbeddingDrain {
     if (this.timer !== null) return;
     this.timer = setTimeout(() => {
       this.timer = null;
-      void this.drain();
+      background(this.drain(), "embedding");
     }, this.debounceMs);
   }
 

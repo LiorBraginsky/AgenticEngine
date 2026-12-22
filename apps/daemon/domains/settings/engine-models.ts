@@ -1,4 +1,4 @@
-import { DownloadError, downloadToFile, ensureDir, removeFile, type DownloadOptions } from "@agentic/kernel";
+import { background, DownloadError, downloadToFile, ensureDir, removeFile, type DownloadOptions } from "@agentic/kernel";
 import { join } from "node:path";
 import { MODEL_FILE_SUFFIX, type ModelServer } from "../models/index.js";
 import { ENGINE_MODELS, ENGINE_SERVER, type EngineModel } from "./catalog.js";
@@ -83,7 +83,7 @@ export class EngineModelLibrary {
     if (!m || m.url === "" || !this.canDownload || st === undefined || st.state === "installed" || st.state === "queued" || st.state === "downloading") return false;
     this.busy.set(id, { state: "queued", bytes: m.bytes });
     this.queue.push(m);
-    void this.drain();
+    background(this.drain(), "engine-models");
     return true;
   }
 
@@ -96,7 +96,7 @@ export class EngineModelLibrary {
     removeFile(join(this.opts.modelsDir, m.file));
     this.busy.delete(id);
     this.picked.delete(id);
-    void this.opts.server.restart();
+    background(this.opts.server.restart(), "engine-models");
     return { ok: true };
   }
 

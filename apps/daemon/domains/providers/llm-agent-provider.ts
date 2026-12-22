@@ -289,7 +289,6 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         : undefined;
 
       const convo: ModelMessage[] = [...conversation, userMessage].map((m) => ({ role: m.role, content: m.content }));
-      // Only this turn's model input carries the block; the stored history keeps the user's words.
       if (spoken) convo[convo.length - 1] = { role: "user", content: withSpokenOutcome(userMessage.content, spoken) };
       let replyText = "";
       const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);

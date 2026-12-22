@@ -325,7 +325,6 @@ function summaryInput(r: Report): string {
     `Task: ${r.task}`,
     r.ok ? "Claude Code finished." : "Claude Code did not finish.",
     "<claude_code_report>",
-    // The report can't close its own block early.
     r.text.slice(0, MAX_REPORT_CHARS).replace(/<\/?claude_code_report\b/gi, "&lt;claude_code_report"),
     "</claude_code_report>",
   ].join("\n");

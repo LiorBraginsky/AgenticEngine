@@ -77,7 +77,6 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
       emitTo("widget", EV_VOICE_MIC, { state: mic }).catch(() => {});
     }
     label.dataset["state"] = state;
-    // textContent only: `detail` comes from the daemon / an error message.
     const text =
       state === "error" && detail === VOICE_DISABLED
         ? "off: turn voice on in Settings"
@@ -104,8 +103,6 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     },
   });
 
-  // Privacy: read the tray's mute state before the mic can ever open (a webview reload must not
-  // forget a checked "Mute microphone"). If the read fails, start muted-safe: stay closed.
   let muteKnown = false;
   void invoke<boolean>("voice_muted").then(
     (muted) => {

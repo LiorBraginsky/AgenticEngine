@@ -52,10 +52,6 @@ export const MEMORY_SELF_CONCEPT_WITH_ACTIONS =
 
 export const COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS = `${BASE_SYSTEM_PROMPT}\n\n${MEMORY_SELF_CONCEPT_WITH_ACTIONS}`;
 
-// ── Search addendum (hybrid-retrieval chunk-05, spec §3.6 D6c/D6d) ─────────
-// Appended to the WITH_ACTIONS self-concept ONLY when a ranker is wired (searchPresent).
-// Covers: can-search; search-before-you-say-you-don't-remember; untrusted reference framing;
-// attribution; the out-of-view forget/edit deferral (§0.2); honest empty.
 export const MEMORY_SEARCH_ADDENDUM =
   'You can also SEARCH your memory and the archive of past conversations with the memory_search tool — ' +
   'use it to look for something the user asks about that is NOT in this turn\'s numbered remembered list, ' +

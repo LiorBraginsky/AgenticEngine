@@ -1,11 +1,3 @@
-/**
- * In-memory stand-in for the macOS Keychain: the backend every store uses under `bun test`
- * unless a test injects its own (installed by test-setup/test-isolation.ts).
- *
- * Items are kept per test file (the scope, by default `Bun.main`, which bun test sets to the
- * file it is running), so a value one file writes is never visible in another.
- * Writes are refused exactly where the real `security -i` writer refuses them.
- */
 import type { KeychainBackend, KeychainResult } from "../apps/daemon/domains/secrets/index.js";
 import { isAcceptableKeyValue, securityAddLine, type SetResult } from "../apps/daemon/domains/secrets/keychain-line.js";
 

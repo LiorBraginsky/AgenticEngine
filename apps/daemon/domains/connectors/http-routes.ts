@@ -230,7 +230,6 @@ async function appsCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHttp
   if (r.ok) return Response.json({ result: r.result });
   if (r.error === "not_found") return err(404, "not_found");
   if (r.error === "not_allowed") return err(403, "not_allowed", r.message);
-  // The connector's own error text stays in the daemon log (callChecked logs it).
   return err(502, "call_failed");
 }
 

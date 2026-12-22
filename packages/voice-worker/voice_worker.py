@@ -385,7 +385,6 @@ class MacSay:
         fd, path = tempfile.mkstemp(suffix=".wav")
         os.close(fd)
         try:
-            # Argument array, never a shell string. "--" keeps a reply that starts with "-" as text.
             subprocess.run(
                 [
                     "say",
@@ -405,7 +404,7 @@ class MacSay:
                 self.rate = w.getframerate()
                 pcm = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2")
         finally:
-            os.unlink(path)  # assistant speech only, and gone right after reading
+            os.unlink(path)
         yield pcm.astype(np.float32) / 32768.0
 
 
@@ -744,7 +743,6 @@ class Worker:
             except BadRequest as e:
                 self.error(rid, str(e))
             except Exception as e:
-                # The type only: library messages can quote the text being spoken.
                 log.error("%s failed: %s", op, type(e).__name__, exc_info=DEBUG)
                 self.error(rid, f"{op} failed ({type(e).__name__})")
 

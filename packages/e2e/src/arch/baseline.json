@@ -214,7 +214,6 @@
     "apps/daemon/domains/connectors/manager.ts": 885,
     "apps/daemon/domains/memory/store.ts": 1748,
     "apps/daemon/domains/voice/turn-taker.ts": 721,
-    "apps/daemon/domains/voice/voice-session.ts": 606,
     "apps/daemon/scripts/memory-demo-harness.ts": 1503,
     "apps/overlay/src/main.ts": 1086
   },

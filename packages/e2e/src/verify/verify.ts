@@ -1,19 +1,3 @@
-/**
- * verify-engine: drive Engine the way a user does and keep the proof (.claude/skills/verify-engine).
- *
- *   bun packages/e2e/src/verify/verify.ts launch              start the base instance; stays up (run it in the background)
- *   bun packages/e2e/src/verify/verify.ts doctor              read-only: is the base instance worth driving?
- *   bun packages/e2e/src/verify/verify.ts drive F1 [F3 ...]   drive flows, each on a fresh instance
- *   bun packages/e2e/src/verify/verify.ts drive all           every automated flow (F12 and F17 excluded)
- *   bun packages/e2e/src/verify/verify.ts drive F12 [--build] the built app's daemon (opt-in; --build rebuilds it)
- *   bun packages/e2e/src/verify/verify.ts turn "<text>"       one typed turn on the base instance
- *   bun packages/e2e/src/verify/verify.ts api GET /settings   one authorized call to the base instance
- *   bun packages/e2e/src/verify/verify.ts cleanup             stop what this run started; keep the evidence
- *
- * Isolation, before anything else is imported: this process installs the test Keychain guard and
- * the in-memory fake Keychain (test-setup/child-isolation.ts), so `security` cannot run here and
- * every child process (each daemon, the voice worker, `bun test`) preloads the same guard.
- */
 import "../../../../test-setup/child-isolation.js";
 import { ensureDir, hostEnv, which } from "@agentic/kernel";
 import { join } from "node:path";

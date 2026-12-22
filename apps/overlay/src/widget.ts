@@ -252,7 +252,6 @@ void listen<{ variant: StatusVariant; message: string; offline?: boolean }>(EV_S
   });
 });
 
-// MCP App card (Phase 3a D4). The payload crosses a window boundary, so it is re-validated.
 void listen<unknown>(EV_SHOW_APP, (event) => {
   const parsed = ShowAppArgs.safeParse(event.payload);
   if (!parsed.success) return;

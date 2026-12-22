@@ -133,16 +133,6 @@ async function distillOneThread(
   store.insertDistillationEvent(threadId, "distill", cleanOps.length, providerId);
 }
 
-/**
- * doOneRun — loop over all dismissedThreadIds, calling distillOneThread per thread.
- *
- * FIX-1 (BLOCKER-1 relay-006): v2-03 incremental: handler fires once with the batch;
- * the distiller runs N independent per-thread incremental distills (§3.3 D-V3e).
- * continue-on-error + rethrow-first: one thread's failure must not starve the others.
- * Each thread already records its own failure event + console.error before rethrow.
- *
- * MAJOR-3 promise-queue: KEEP verbatim — the loop runs serialized inside one queued run.
- */
 async function doOneRun(
   store: MemoryStore,
   provider: MemoryProvider,
@@ -155,7 +145,6 @@ async function doOneRun(
       await distillOneThread(store, provider, scanner, id);
     } catch (e) {
       if (!firstErr) firstErr = e;
-      // continue-on-error: other threads still get their distill run
     }
   }
   if (firstErr) throw firstErr;

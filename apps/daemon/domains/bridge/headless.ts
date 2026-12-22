@@ -1,13 +1,3 @@
-/**
- * Headless Claude Code for voice (spec claude-code-headless-voice, phase 1b).
- *
- * When no engine-voice channel is connected, the daemon runs the user's own `claude` binary as
- * `claude -p` with stream-json in and out: one long-lived process, one user line per spoken turn,
- * and each `result` line's text goes to the speech sink. No terminal, no dialogs.
- *
- * Engine never touches Claude credentials: the binary signs in through Anthropic's own flow.
- * Privacy: no turn text, result text or stderr is logged; only exit codes and the session id.
- */
 import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { z } from "zod";
@@ -220,7 +210,6 @@ export class HeadlessClaudeCode {
     if (!proc) return this.startError;
     try {
       proc.stdin.write(userLine(text));
-      // A child that died between turns rejects the flush (EPIPE); its exit is reported by onExit.
       void Promise.resolve(proc.stdin.flush?.()).catch(() => undefined);
     } catch {
       return undefined;

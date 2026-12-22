@@ -193,7 +193,6 @@ export function startDaemon(
     appliedSettings: () => appliedSettings,
     env,
     onKeyStored: rebuildModels,
-    // Key entry writes the Keychain, so it exists only where the Keychain does.
     setKey: opts.setKey ?? (process.platform === "darwin" ? (n: ApiKeyName, v: string) => secretStore.set(n, v) : undefined),
     voiceModels,
   };
@@ -307,9 +306,8 @@ export function startDaemon(
     external?.stop();
     speakFirst.stop();
     voiceHub.stop();
-    modelServer.stop(); // Engine's own model server never outlives the daemon it belongs to
+    modelServer.stop();
     replyTap.clear();
-    // Phase 3a D2: kill every connector child / close every MCP session with the daemon.
     await Promise.all([connectorManager.closeAll(), rawStop(closeActiveConnections)]);
     await settlePending(pendingDismisses);
     await prepDone;

@@ -1,15 +1,3 @@
-/**
- * Voice approvals for headless Claude Code (spec claude-code-voice-approvals).
- *
- * ApprovalHost: a Unix socket in the 0700 data dir (not a network listener) that the
- * engine_approve MCP server (approve-server.ts) connects to, one line per permission prompt,
- * checked against a per-run secret. VoiceApprovals: says the request aloud and takes the user's
- * very next spoken turn as the answer: yes allows, no denies, anything else is asked once more
- * and then denied. No answer in time, voice off or a second prompt while one waits: deny.
- * The model can never answer: only a spoken user turn reaches `answer`.
- *
- * Privacy: no tool input or spoken text is logged.
- */
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
